@@ -3,6 +3,7 @@ package door
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"time"
@@ -75,7 +76,11 @@ type CodeMade struct {
 }
 
 type (
-	none      struct{}
+	none       struct{}
+	personGone struct {
+		ID   int64 `path:"id" min:"1"`
+		Body RemovePerson
+	}
 	personRef struct {
 		ID int64 `path:"id" min:"1"`
 	}
@@ -194,7 +199,7 @@ func (d *Door) addPerson(ctx context.Context, need string, n NewPerson, first fu
 		if made, err = c.newCode(id, rights.PeopleManage, false); err != nil {
 			return err
 		}
-		return c.note("person.added", entry{Person: id, Name: name})
+		return c.note("person.added", entry{Person: id, Name: name, Gained: gained(grant{}, g)})
 	})
 	return made, err
 }
@@ -221,6 +226,7 @@ func (d *Door) peopleSave(ctx context.Context, in personSave) (out Person, err e
 				return err
 			}
 		}
+		was := p.Grant
 		p.Shown, p.Grant, p.Off = shown, g, in.Body.Off
 		p.Revision++
 		if err := people.Put(c.tx, in.ID, &p); err != nil {
@@ -228,9 +234,18 @@ func (d *Door) peopleSave(ctx context.Context, in personSave) (out Person, err e
 		}
 		c.over = append(c.over, in.ID)
 		out = d.shownPerson(in.ID, &p)
-		return c.note("person.changed", entry{Person: in.ID, Name: p.Name})
+		return c.note("person.changed", entry{Person: in.ID, Name: p.Name, Gained: gained(was, g), Lost: gained(g, was)})
 	})
 	return out, err
+}
+
+// gained is what a person has with now and had not with before.
+func gained(before, now grant) []string {
+	more := now.without(before).all()
+	if now.Admin && !before.Admin {
+		more = append(more, adminWord)
+	}
+	return more
 }
 
 // maySave is nil when the caller may change p as in says, to hold g.
@@ -252,8 +267,46 @@ func (d *Door) maySave(c *change, in *personSave, p *person, g grant) error {
 	return err
 }
 
-func (d *Door) peopleRemove(ctx context.Context, in personRef) (api.None, error) {
-	return api.None{}, d.save(ctx, rights.PeopleManage, func(c *change) error {
+// KeyThen is what becomes of a key when its person is removed.
+type KeyThen string
+
+// What can become of a key.
+const (
+	KeyEnds            KeyThen = "ends"
+	KeyGoesOn          KeyThen = "goes_on"
+	KeyGoesOnNewSecret KeyThen = "goes_on_with_new_secret"
+)
+
+// Values lists them.
+func (KeyThen) Values() []string {
+	return []string{string(KeyEnds), string(KeyGoesOn), string(KeyGoesOnNewSecret)}
+}
+
+// KeyFate says what becomes of one key.
+type KeyFate struct {
+	Key int64 `json:"key" min:"1"` // Its number: a name may mean another key by now.
+	// A key that goes on belongs to whoever removes the person, and keeps
+	// only what it could do. The person may still know its secret, so a new
+	// one is better.
+	Then KeyThen `json:"then"`
+}
+
+// RemovePerson says what becomes of the keys of a person who is removed.
+type RemovePerson struct {
+	// Each key that is not itself from another key; those follow it.
+	Keys []KeyFate `json:"keys,omitempty" max:"500"`
+}
+
+// PersonRemoved is what is left of a person.
+type PersonRemoved struct {
+	// The keys that got a new secret, with those that came from them, each
+	// shown this once.
+	Secrets []APIKeyMade `json:"secrets"`
+}
+
+func (d *Door) peopleRemove(ctx context.Context, in personGone) (out PersonRemoved, err error) {
+	out.Secrets = []APIKeyMade{}
+	err = d.save(ctx, rights.PeopleManage, func(c *change) (err error) {
 		p, err := c.somebody(in.ID)
 		if err != nil {
 			return err
@@ -261,20 +314,93 @@ func (d *Door) peopleRemove(ctx context.Context, in personRef) (api.None, error)
 		if err = c.MayTouch(rights.PeopleManage, p.Grant.rights()); err != nil {
 			return refused(err, "id")
 		}
+		if out.Secrets, err = d.settleKeys(c, in.ID, in.Body.Keys); err != nil {
+			return err
+		}
 		theirs, err := under(c.tx.Read(), keysByPerson, number(in.ID))
 		if err != nil {
 			return err
 		}
-		err = errors.Join(c.signOut(in.ID, 0), c.dropCodes(in.ID), removeAll(c.tx, keys, theirs), c.dropPasskeys(in.ID), c.endPauses(in.ID))
+		err = errors.Join(c.signOut(in.ID, 0), c.dropCodes(in.ID), c.dropKeys(theirs), c.dropPasskeys(in.ID), c.endPauses(in.ID))
 		if err != nil {
 			return err
 		}
 		if _, err = people.Delete(c.tx, in.ID); err != nil {
 			return err
 		}
-		c.over = append(append(c.over, theirs...), in.ID)
-		return c.note("person.removed", entry{Person: in.ID, Name: p.Name})
+		c.over = append(c.over, in.ID)
+		return c.note("person.removed", entry{Person: in.ID, Name: p.Name, Lost: gained(grant{}, p.Grant)})
 	})
+	return out, err
+}
+
+// settleKeys lets the keys of a person go on that shall, for whoever removes
+// them. It is refused until every key has been decided on.
+func (d *Door) settleKeys(c *change, person int64, fates []KeyFate) ([]APIKeyMade, error) {
+	made := []APIKeyMade{}
+	theirs, err := under(c.tx.Read(), keysByPerson, number(person))
+	if err != nil {
+		return made, err
+	}
+	then := map[int64]KeyThen{}
+	for _, f := range fates {
+		then[f.Key] = f.Then
+	}
+	going, open := []int64{}, map[string]string{}
+	for _, id := range theirs {
+		k, _, err := keys.Get(c.tx.Read(), id)
+		if err != nil {
+			return made, err
+		}
+		if len(k.Above) > 0 {
+			continue // it follows
+		}
+		switch then[id] {
+		case KeyEnds:
+		case KeyGoesOn, KeyGoesOnNewSecret:
+			going = append(going, id)
+		default:
+			open[k.Name] = strconv.FormatInt(id, 10)
+		}
+	}
+	if len(open) > 0 {
+		e, names, ids := api.Refuse(HasKeys, ""), slices.Sorted(maps.Keys(open)), []string{}
+		for _, n := range names {
+			ids = append(ids, open[n])
+		}
+		e.Detail = map[string]any{detailKeys: names, detailIDs: ids}
+		return made, e
+	}
+	for _, id := range going {
+		one, err := d.inherit(c, person, id, then[id] == KeyGoesOnNewSecret)
+		if err != nil {
+			return made, err
+		}
+		made = append(made, one.Secrets...)
+	}
+	return made, nil
+}
+
+// inherit is takeOver by whoever removes a person: it needs what taking a key
+// over needs.
+func (d *Door) inherit(c *change, from, id int64, fresh bool) (APIKeyTaken, error) {
+	for _, need := range []string{rights.KeysMake, rights.KeysManage} {
+		if err := d.may(c.standing, need, c.now); err != nil {
+			return APIKeyTaken{}, err
+		}
+	}
+	to, err := c.keyFor(0)
+	if err == nil && to == from {
+		err = field("id", "inherits_from_themself")
+	}
+	if err != nil {
+		return APIKeyTaken{}, err
+	}
+	k, _, err := keys.Get(c.tx.Read(), id)
+	if err != nil {
+		return APIKeyTaken{}, err
+	}
+	return d.takeOver(c, id, &k, to, fresh)
 }
 
 func (d *Door) peopleCode(ctx context.Context, in codeNew) (made CodeMade, err error) {

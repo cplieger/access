@@ -66,7 +66,7 @@ func TestAPasskeyOfSomebodySwitchedOffOrRemoved(t *testing.T) {
 	w.addPasskey(bob, "bob", d)
 	w.save(server, id, func(p *personEdit) { p.Off = true }).ok(nil)
 	w.step(obj{"passkey": w.touch(d)}).no("wrong_passkey")
-	w.call(server, "DELETE", "/api/people/"+itoa(id), nil).ok(nil)
+	w.call(server, "POST", "/api/people/"+itoa(id)+"/remove", obj{}).ok(nil)
 	w.step(obj{"passkey": w.touch(d)}).no("wrong_passkey")
 }
 

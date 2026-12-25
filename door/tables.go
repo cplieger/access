@@ -56,18 +56,44 @@ type person struct {
 	Revision int       `json:"revision"`
 }
 
+// key is what one program may do. Its number stands for the program and stays
+// when the secret changes: apps store it with what is the program's.
 type key struct {
-	Person int64     `json:"person"`
-	Hash   string    `json:"hash"`
-	Name   string    `json:"name"`
-	Hint   string    `json:"hint"`
-	Asleep bool      `json:"asleep,omitempty"`
-	Grant  grant     `json:"grant"`
-	Ends   time.Time `json:"ends"` // zero: it does not end
-	Used   time.Time `json:"used"` // zero: never
-	From   string    `json:"from,omitempty"`
-	Above  []int64   `json:"above,omitempty"` // the key that made it, before it that one's maker, and so on
-	Made   time.Time `json:"made"`
+	Person int64  `json:"person"`
+	Name   string `json:"name"` // once in the whole app
+	// Secrets are what the program sends: the newest first, two at most.
+	Secrets []secret  `json:"secrets"`
+	Grant   grant     `json:"grant"`
+	Off     bool      `json:"off,omitempty"`
+	Asleep  bool      `json:"asleep,omitempty"`
+	Ends    time.Time `json:"ends"` // zero: it does not end
+	// Above is the key it came from, before it that one's, and so on. It ends
+	// with them and never holds more than the first of them.
+	Above    []int64   `json:"above,omitempty"`
+	MadeBy   maker     `json:"made_by"`
+	Made     time.Time `json:"made"`
+	Revision int       `json:"revision"`
+}
+
+type secret struct {
+	Hash string    `json:"hash"`
+	Hint string    `json:"hint"`
+	Made time.Time `json:"made"`
+	Ends time.Time `json:"ends"` // zero: with its key
+	Used time.Time `json:"used"` // zero: never
+	From string    `json:"from,omitempty"`
+}
+
+func (s *secret) over(now time.Time) bool { return !s.Ends.IsZero() && !now.Before(s.Ends) }
+
+// secret is the one with a hash that still counts, nil when there is none.
+func (k *key) secret(hash string, now time.Time) *secret {
+	for i := range k.Secrets {
+		if s := &k.Secrets[i]; s.Hash == hash && !s.over(now) {
+			return s
+		}
+	}
+	return nil
 }
 
 type session struct {
@@ -132,6 +158,16 @@ type entry struct {
 	Person int64     `json:"person,omitempty"` // whom it is about
 	Key    int64     `json:"key,omitempty"`
 	Name   string    `json:"name,omitempty"` // of that person or key, as it was then
+	// Who acted, as they were called then: a number says nothing once its
+	// owner is gone.
+	ByName string `json:"by_name,omitempty"`
+	ByKey  string `json:"by_key,omitempty"`
+	// Permissions somebody or a key got or lost by it.
+	Gained []string `json:"gained,omitempty"`
+	Lost   []string `json:"lost,omitempty"`
+	// Whose key it was before somebody took it over.
+	WasPerson int64  `json:"was_person,omitempty"`
+	WasName   string `json:"was_name,omitempty"`
 }
 
 var (
@@ -150,9 +186,15 @@ var (
 
 	peopleByName    = index(people, "name", true, func(p *person) [][]byte { return one([]byte(p.Name)) })
 	peopleByService = index(people, "service", true, func(p *person) [][]byte { return p.Service.key() })
-	keysByHash      = index(keys, "hash", true, func(k *key) [][]byte { return one([]byte(k.Hash)) })
-	keysByPerson    = index(keys, "person", false, func(k *key) [][]byte { return one(number(k.Person)) })
-	keysByAbove     = index(keys, "above", false, func(k *key) [][]byte {
+	keysByHash      = index(keys, "hash", true, func(k *key) [][]byte {
+		out := make([][]byte, 0, len(k.Secrets))
+		for i := range k.Secrets {
+			out = append(out, []byte(k.Secrets[i].Hash))
+		}
+		return out
+	})
+	keysByPerson = index(keys, "person", false, func(k *key) [][]byte { return one(number(k.Person)) })
+	keysByAbove  = index(keys, "above", false, func(k *key) [][]byte {
 		out := make([][]byte, 0, len(k.Above))
 		for _, id := range k.Above {
 			out = append(out, number(id))
@@ -166,8 +208,8 @@ var (
 	codesByPerson        = index(codes, "person", false, func(c *code) [][]byte { return one(number(c.Person)) })
 )
 
-// A person names each of their keys once. Nothing is looked up by it.
-var _ = index(keys, "name", true, func(k *key) [][]byte { return one(append(number(k.Person), k.Name...)) })
+// A key's name is taken once in the whole app. Nothing is looked up by it.
+var _ = index(keys, "name", true, func(k *key) [][]byte { return one([]byte(k.Name)) })
 
 func table[K, V any](ns *bolttable.Namespace, name string, k bolttable.KeyCodec[K]) *bolttable.Table[K, V] {
 	return bolttable.Must(bolttable.DefineTable(ns, name, k, bolttable.JSON[V](), bolttable.TableOptions{ID: "access." + name}))

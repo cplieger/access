@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -33,11 +34,12 @@ import (
 
 // How long things last. How long somebody stays signed in is a setting.
 const (
-	sureFor   = 10 * time.Minute // after a sign-in made once more, sensitive changes do not ask again
-	codeLasts = 24 * time.Hour
-	seenEvery = time.Minute // how exactly "last used" is kept
-	logKeeps  = 10_000
-	pastKeys  = 8 // how many keys can stand above one
+	sureFor        = 10 * time.Minute // after a sign-in made once more, sensitive changes do not ask again
+	codeLasts      = 24 * time.Hour
+	oldSecretLasts = 24 * time.Hour // beside the new one of a key
+	seenEvery      = time.Minute    // how exactly "last used" is kept
+	logKeeps       = 10_000
+	pastKeys       = 8 // how many keys can stand above one
 )
 
 // Options opens a Door.
@@ -196,7 +198,8 @@ func (d *Door) Permissions() []api.Permission {
 // server. The zero caller is nobody.
 type caller struct {
 	session, key int64
-	person       int64 // as admitted; stand reads it anew
+	secret       string // the hash of what a key sent: another one may have replaced it since
+	person       int64  // as admitted; stand reads it anew
 	server       bool
 	at           netip.Addr // of a browser; the zero one when it cannot be told
 	unencrypted  bool       // anybody on the home network could read the request
@@ -262,15 +265,43 @@ func (d *Door) stand(r *bolttable.ReadTx, c caller, now time.Time) (*standing, e
 }
 
 func (s *standing) readKey(tx *bolttable.ReadTx, now time.Time) error {
+	gone := api.Refuse(api.SignInNeeded, "This key does not exist, has ended or got another secret, is switched off, or sleeps since the accounts were restored.")
 	k, found, err := keys.Get(tx, s.key)
 	if err != nil {
 		return err
 	}
-	if !found || k.over(now) || k.Asleep {
-		return api.Refuse(api.SignInNeeded, "This key does not exist, has ended, or sleeps since the accounts were restored.")
+	sent := k.secret(s.secret, now)
+	if !found || sent == nil {
+		return gone
 	}
-	s.keyRow, s.id = k, k.Person
+	if on, err := k.on(tx, now); err != nil {
+		return err
+	} else if !on {
+		return gone
+	}
+	s.keyRow, s.id, s.seen = k, k.Person, sent.Used
 	return nil
+}
+
+// on reports whether a key works now: it, and none it came from, is switched
+// off.
+func (k *key) on(tx *bolttable.ReadTx, now time.Time) (bool, error) {
+	if k.over(now) || k.Asleep || k.Off {
+		return false, nil
+	}
+	off, err := k.offAbove(tx)
+	return err == nil && !off, err
+}
+
+// offAbove reports whether a key that k came from is switched off, or gone.
+func (k *key) offAbove(tx *bolttable.ReadTx) (bool, error) {
+	for _, id := range k.Above {
+		above, found, err := keys.Get(tx, id)
+		if err != nil || !found || above.Off {
+			return true, err
+		}
+	}
+	return false, nil
 }
 
 func (s *standing) readSession(tx *bolttable.ReadTx, r *rules, now time.Time) error {
@@ -299,7 +330,7 @@ func (d *Door) may(s *standing, need string, now time.Time) error {
 	if !s.Holds(need) {
 		e := api.Refuse(api.PermissionNeeded, "You lack the permission named in detail.permission.")
 		if s.key != 0 && d.list.Person(s.person.Grant.rights()).Holds(need) {
-			e.Message = "This key lacks the permission named in detail.permission; the person it belongs to has it. A key's rights never change: ask them for another key."
+			e.Message = "This key lacks the permission named in detail.permission; the person it belongs to has it. Ask them to add it to this key."
 		}
 		e.Detail = map[string]any{detailPermission: need}
 		return e
@@ -321,7 +352,7 @@ func (d *Door) Guard(r *http.Request, need string) (*api.Who, error) {
 		hash := access.APIKeyHash(strings.TrimSpace(token)).Reveal()
 		lookUp = func(tx *bolttable.ReadTx) (caller, error) {
 			id, _, _, err := find(tx, keysByHash, []byte(hash))
-			return caller{key: id, unencrypted: api.Unencrypted(r)}, err
+			return caller{key: id, secret: hash, unencrypted: api.Unencrypted(r)}, err
 		}
 	} else if token := d.cookie.ReadCookie(r); token != "" && !api.Unencrypted(r) {
 		hash := access.SessionHash(token).Reveal()
@@ -480,13 +511,13 @@ func (d *Door) readFor(ctx context.Context, c caller, need string, fn func(*bolt
 // networks: from then on the shorter time holds, also for what is open. A
 // failure costs nobody a call.
 func (d *Door) used(ctx context.Context, r *http.Request, s *standing, now time.Time) {
-	if s.key != 0 && now.Sub(s.keyRow.Used) < seenEvery {
+	if s.key != 0 && now.Sub(s.seen) < seenEvery {
 		return
 	}
 	from, _ := whence(r)
 	d.noted(ctx, func(tx *bolttable.Tx) error {
 		if s.key != 0 {
-			return keyUsed(tx, s.key, from, now)
+			return keyUsed(tx, s.key, s.secret, from, now)
 		}
 		e, found, err := sessions.Get(tx.Read(), s.session)
 		if err != nil || !found {
@@ -504,12 +535,16 @@ func (d *Door) noted(ctx context.Context, save func(*bolttable.Tx) error) {
 	}
 }
 
-func keyUsed(tx *bolttable.Tx, id int64, from string, now time.Time) error {
-	k, found, err := keys.Get(tx.Read(), id)
-	if err != nil || !found || !k.Used.Before(now) {
+func keyUsed(tx *bolttable.Tx, id int64, hash, from string, now time.Time) error {
+	k, _, err := keys.Get(tx.Read(), id)
+	if err != nil {
 		return err
 	}
-	k.Used, k.From = now, from
+	sent := k.secret(hash, now)
+	if sent == nil || !sent.Used.Before(now) {
+		return nil
+	}
+	sent.Used, sent.From = now, from
 	return keys.Put(tx, id, &k)
 }
 
@@ -548,7 +583,7 @@ func (d *Door) tidy(ctx context.Context) error {
 	now := d.now()
 	err := d.db.View(ctx, func(tx *bolttable.ReadTx) error {
 		o, err := ended(tx, d.rules.Load(), now)
-		some = len(o.sessions)+len(o.keys)+len(o.codes)+len(o.spent) > 0
+		some = len(o.sessions)+len(o.keys)+len(o.secrets)+len(o.codes)+len(o.spent) > 0
 		return err
 	})
 	if err != nil || !some {
@@ -564,6 +599,13 @@ func (d *Door) tidy(ctx context.Context) error {
 				return err
 			}
 		}
+		for id, k := range o.secrets {
+			k.Secrets = slices.DeleteFunc(k.Secrets, func(s secret) bool { return s.over(c.now) })
+			if err := keys.Put(c.tx, id, k); err != nil {
+				return err
+			}
+			c.ends(id, true)
+		}
 		c.aged = append(c.aged, o.sessions...)
 		return errors.Join(removeAll(c.tx, sessions, o.sessions), removeAll(c.tx, codes, o.codes), removeAll(c.tx, spent, o.spent))
 	})
@@ -574,18 +616,19 @@ func (c *change) keyEnded(id int64, k *key) error {
 		return err
 	}
 	c.ends(id, true)
-	return c.note("key.ended", entry{Person: k.Person, Key: id, Name: k.Name})
+	return c.note("key.ended", entry{Person: k.Person, Key: id, Name: k.Name, Lost: k.Grant.all()})
 }
 
 // overdue is what has ended by itself.
 type overdue struct {
 	sessions     []int64
 	keys         map[int64]*key
+	secrets      map[int64]*key // keys with an ended secret, not ended themselves
 	codes, spent [][]byte
 }
 
 func ended(tx *bolttable.ReadTx, r *rules, now time.Time) (overdue, error) {
-	o := overdue{keys: map[int64]*key{}}
+	o := overdue{keys: map[int64]*key{}, secrets: map[int64]*key{}}
 	err := errors.Join(
 		sessions.Scan(tx, bolttable.Range{}, func(id int64, e *session) (bool, error) {
 			if r.over(e, e.from(), now) {
@@ -596,6 +639,8 @@ func ended(tx *bolttable.ReadTx, r *rules, now time.Time) (overdue, error) {
 		keys.Scan(tx, bolttable.Range{}, func(id int64, e *key) (bool, error) {
 			if e.over(now) {
 				o.keys[id] = e
+			} else if slices.ContainsFunc(e.Secrets, func(s secret) bool { return s.over(now) }) {
+				o.secrets[id] = e
 			}
 			return true, nil
 		}),

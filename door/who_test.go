@@ -49,7 +49,7 @@ people.get       GET    /api/people/1          server ann ann-old mia k-grave
 people.first     POST   /api/people/first      server ann k-grave
 people.add       POST   /api/people            server ann mia k-grave
 people.save      PUT    /api/people/1          server ann mia k-grave
-people.remove    DELETE /api/people/1          server ann mia k-grave
+people.remove    POST   /api/people/1/remove   server ann mia k-grave
 people.sign_out  POST   /api/people/1/sign-out server ann mia k-grave
 people.code      POST   /api/people/1/code     server ann k-grave
 people.unpause     POST   /api/people/1/unpause     server ann k-grave
@@ -58,6 +58,9 @@ keys.wake        POST   /api/keys/1/wake       server ann k-grave
 people.wake_all  POST   /api/people/wake       server ann k-grave
 keys.list        GET    /api/keys              server ann ann-old k-grave
 keys.make        POST   /api/keys              server ann k-grave
+keys.save        PUT    /api/keys/1            server ann k-grave
+keys.new_secret  POST   /api/keys/1/secret     server ann k-grave
+keys.take_over   POST   /api/keys/1/take-over  server ann k-grave
 keys.withdraw    DELETE /api/keys/1            server ann k-grave
 sign_in_settings.get  GET  /api/settings/sign-in server ann ann-old k-grave
 sign_in_settings.save PUT  /api/settings/sign-in server ann k-grave
@@ -87,7 +90,7 @@ func TestEveryCallWithEveryVisitor(t *testing.T) {
 	w.save(server, offID, func(p *personEdit) { p.Off = true }).ok(nil)
 	never["switched off"], never["key of somebody switched off"] = off, offKey
 	removed, removedID := w.add(old, "ron", "titles.read")
-	w.call(old, "DELETE", "/api/people/"+itoa(removedID), nil).ok(nil)
+	w.call(old, "POST", "/api/people/"+itoa(removedID)+"/remove", obj{}).ok(nil)
 	never["removed"] = removed
 	all := words("people.manage people.recover people.admins keys.make keys.manage signin.settings")
 	v["k-grave"], _ = w.key(old, "grave", words("people.read log.read"), all)

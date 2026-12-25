@@ -273,7 +273,7 @@ func TestRemovingSomebodyTellsOfTheirKeys(t *testing.T) {
 	_, id := w.add(ann, "bob", "titles.read")
 	_, key := w.key(server, "k", words("titles.read"), nil, "person", id)
 	w.ended = nil
-	w.call(ann, "DELETE", "/api/people/"+itoa(id), nil).ok(nil)
+	w.call(ann, "POST", "/api/people/"+itoa(id)+"/remove", obj{"keys": []obj{{"key": key, "then": "ends"}}}).ok(nil)
 	if !slices.Contains(w.ended, key) {
 		t.Errorf("the app heard %v, not of the key %d", w.ended, key)
 	}
@@ -283,7 +283,7 @@ func TestRemovingSomebodyTellsOfTheirKeys(t *testing.T) {
 func TestEveryFieldCodeIsNamed(t *testing.T) {
 	w := newWorld(t)
 	w.first()
-	w.call(server, "POST", "/api/keys", obj{"name": "x"}).no("person:missing")
+	w.call(server, "POST", "/api/keys", obj{"name": "x", "ends": w.now()}).no("ends:in_the_past")
 	w.setRules(server, func(r *door.SignInRules) { r.Networks = []string{"home"} }).no("networks[0]:no_network")
 	if s := w.logged.String(); strings.Contains(s, "does not name this word") {
 		t.Error(s)
