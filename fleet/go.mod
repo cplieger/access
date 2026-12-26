@@ -3,7 +3,7 @@ module github.com/cplieger/access/fleet
 go 1.27.5
 
 require (
-	github.com/cplieger/access v1.0.0-dev.36
+	github.com/cplieger/access v1.0.0-dev.45
 	github.com/cplieger/go/errcode v1.0.0-dev.9
 	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.64
 	github.com/cplieger/go/httpwire v1.0.0-dev.85
