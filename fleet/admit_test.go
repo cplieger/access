@@ -250,7 +250,7 @@ func TestDefaultAllowPassesOnlyAdmins(t *testing.T) {
 			}
 			rec := f.do(t, tc.path, c)
 			env, _ := httpwire.DecodeEnvelope(rec.Body.Bytes())
-			if (f.ran != nil) != (want == "") || want != "" && env.Code != errcode.Code(want) {
+			if (f.ran != nil) != (want == "") || want != "" && (rec.Code != http.StatusForbidden || env.Code != errcode.Code(want)) {
 				t.Errorf("%s as %s ran %v, answered %d %s, want %q", tc.path, who, f.ran != nil, rec.Code, env.Code, want)
 			}
 		}

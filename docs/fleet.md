@@ -83,7 +83,7 @@ The `fleet/fleettest` package builds the guard and the credentials for your tabl
 
 `fleettest.Credentials(t, scopes...)` presents those accounts as `httpwiretest.Credential` values. They are no credential, each session as a `Session`, `SessionStepUp` or `SessionRecent` credential, the three live keys and the expired key, which is the `KeyInvalid` credential. Each names the scopes the default `Allow` passes it.
 
-`fleettest.Expect(row, c)` is the code the guard refuses credential `c` with on `row`, or `""` where it admits it. On a row that takes a session, it gives `auth_recent_auth_required` as the guard and its `Person` do. The sessions that signed in an hour ago get it where the row sets `RecentAuth` or is person-only and lists actions. The stepped-up sessions get it where the row asks `RecentFullSignIn` or is person-only and lists one of the four full sign-in actions.
+`fleettest.Expect(row, c)` is the code the guard refuses credential `c` with on `row`, or `""` where it admits it. On a row that takes a session, it gives `auth_recent_auth_required` as the guard and its `Person` do. The sessions that signed in an hour ago get it where the row sets `RecentAuth` or is person-only and lists actions. The stepped-up sessions get it where the row asks `RecentFullSignIn` or is person-only and lists one of the four full sign-in actions. On a row with a `Scope`, the user's sessions get `auth_forbidden` instead, before any recent sign-in is asked for.
 
 Pass the three to httpwire's access matrix with your `table` and the options you build your API with. It serves every row of the table as each credential, each request marked as passed by httpserver's gate, and holds each answer to `Expect`:
 

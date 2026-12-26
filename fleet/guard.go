@@ -102,12 +102,13 @@ func Principal(ctx context.Context) (access.Principal, bool) {
 	return clonePrincipal(&x.p), true
 }
 
-// ext is a Guard principal's Ext: the gate request that admitted it,
-// which Person refuses it through, and its access principal, which
-// Principal answers a clone of.
+// ext is a Guard principal's Ext: the Guard and the gate request that
+// admitted it, which Person refuses it through, and its access principal,
+// which Principal answers a clone of.
 type ext struct {
-	gate *http.Request
-	p    access.Principal
+	guard *Guard
+	gate  *http.Request
+	p     access.Principal
 }
 
 func clonePrincipal(p *access.Principal) access.Principal {

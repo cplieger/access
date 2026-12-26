@@ -331,9 +331,16 @@ func TestCredentials(t *testing.T) {
 			}
 		case httpwiretest.Key:
 			k.do(t, &k.rows[1], c, "")
-			if k.ran == nil || !k.ran.ok || !slices.Equal(guard.Shape(k.ran.p).Scopes, c.Scopes) {
-				t.Errorf("%s: not admitted on a Key row as a key the Guard passes %q", c.Name, c.Scopes)
+			if k.ran == nil || !k.ran.ok {
+				t.Errorf("%s: not admitted on a Key row", c.Name)
 				continue
+			}
+			var want []string
+			if c.Name == "key, every scope" {
+				want = []string{"read", "write"}
+			}
+			if !slices.Equal(c.Scopes, want) || !slices.Equal(guard.Shape(k.ran.p).Scopes, want) {
+				t.Errorf("%s: Scopes %q and the Guard passes %q, want %q", c.Name, c.Scopes, guard.Shape(k.ran.p).Scopes, want)
 			}
 			held[c.Name] = append([]string{string(k.ran.ap.User.Role)}, slices.Sorted(slices.Values(k.ran.ap.Scopes))...)
 		case httpwiretest.None, httpwiretest.KeyInvalid:
