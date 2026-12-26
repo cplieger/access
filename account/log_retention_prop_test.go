@@ -95,7 +95,10 @@ func TestLogBoundAtAnyTime(t *testing.T) {
 				}
 				step(rt)
 				i := rapid.IntRange(0, len(live)-1).Draw(rt, "deleted")
-				p := f.sessionPrincipal(t, root, clock.now())
+				// DeleteUser re-reads root's session against the Service's
+				// clock, so the session is stamped by it.
+				now := clock.now()
+				p, _ := f.principalOf(t, &access.Session{ID: newSessionID(t), UserID: root.ID, AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: now})
 				if err := f.svc.DeleteUser(t.Context(), p, live[i]); err != nil {
 					rt.Fatalf("DeleteUser: %v", err)
 				}

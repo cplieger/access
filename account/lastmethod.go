@@ -52,12 +52,13 @@ func requireHeld(ctx context.Context, tx Tx, u *access.User, c credential) error
 
 // UsableMethods counts what userID can sign in with under st, read through
 // tx (the Store, or the app's own Update) as the last-method guard counts:
-// a password held, allowed and unlocked in a trust context, or a live
-// temporary password; passkeys under st.RPID and an OIDC link of
-// st.OIDCIssuer, each while st.Rules.MethodUsable allows it. A dormant
-// user's local methods and an owner's link never count. The app decides with
-// access.CanDisableMethod. ErrServiceClosed, ErrRulesInvalid for an invalid
-// st.Rules, ErrNotFound for an unknown user, or the store's error.
+// a password held, allowed, unlocked in a trust context and not behind a
+// code that can never match, or a live temporary password;
+// passkeys under st.RPID and an OIDC link of st.OIDCIssuer, each while
+// st.Rules.MethodUsable allows it. A dormant user's local methods and an
+// owner's link never count. The app decides with access.CanDisableMethod.
+// ErrServiceClosed, ErrRulesInvalid for an invalid st.Rules, ErrNotFound for
+// an unknown user, or the store's error.
 func (s *Service) UsableMethods(ctx context.Context, tx Tx, userID int64, st MethodState) (access.MethodAvailability, error) { //nolint:gocritic // hugeParam: the caller's one MethodState value
 	if s.closed.Load() {
 		return access.MethodAvailability{}, ErrServiceClosed
@@ -99,7 +100,9 @@ func (s *Service) guardLastMethod(ctx context.Context, tx Tx, r opRules, u *acce
 // guardLastMethod: availability under the stored mode as it applies once
 // gone is gone. An owner keeps local access whatever its link, so its link
 // counts for nothing; a user the mode keeps dormant keeps no local method;
-// a live temporary password is a password.
+// a password behind a code none can answer (codeAnswerable) counts for
+// nothing; a live temporary password, whose sign-in asks for no code, is a
+// password.
 func (s *Service) signInAvailability(ctx context.Context, tx Tx, st MethodState, u *access.User, gone credential) (access.MethodAvailability, error) { //nolint:gocritic // hugeParam: the operation's one MethodState value
 	avail, err := s.availability(ctx, tx, st, u, gone)
 	if err != nil {
@@ -115,6 +118,11 @@ func (s *Service) signInAvailability(ctx context.Context, tx Tx, st MethodState,
 	}
 	if mode.dormant(owner, !u.OIDC.IsZero() && gone.method != access.MethodOIDC) {
 		avail.HasPassword, avail.PasskeyCount = false, 0
+	}
+	if avail.HasPassword {
+		if avail.HasPassword, err = s.codeAnswerable(ctx, tx, st.Rules, u); err != nil {
+			return access.MethodAvailability{}, err
+		}
 	}
 	if !avail.HasPassword {
 		if avail.HasPassword, err = s.liveTemporaryPassword(ctx, tx, u.ID); err != nil {
@@ -162,6 +170,31 @@ func (s *Service) availability(ctx context.Context, tx Tx, st MethodState, u *ac
 func (s *Service) passwordSignsIn(ctx context.Context, tx Tx, u *access.User) (bool, error) {
 	locked, err := lockedInBoth(ctx, tx, failureName(s.failureMAC(), u.ID, u.Username), access.MethodPassword)
 	return !locked, err
+}
+
+// codeAnswerable reports whether a code can match where a password sign-in
+// of u asks for one: TOTP is off, or u holds no record, or an answerable one.
+func (s *Service) codeAnswerable(ctx context.Context, tx Tx, r Rules, u *access.User) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	if !s.totpOn(opRules{Rules: r}) {
+		return true, nil
+	}
+	held, answerable, err := s.totpAnswerable(ctx, tx, u)
+	return answerable || !held && err == nil, err
+}
+
+// totpAnswerable reports whether u holds a TOTP record and whether a code
+// can match it: a sealer key opens it and it is unlocked in at least one
+// trust context. It does not read whether the Rules turn TOTP on.
+func (s *Service) totpAnswerable(ctx context.Context, tx Tx, u *access.User) (held, answerable bool, err error) {
+	rec, held, err := tx.TOTPByUserID(ctx, u.ID)
+	if err != nil || !held {
+		return false, false, err
+	}
+	if _, _, openErr := s.openTOTP(&rec); openErr != nil {
+		return true, false, nil
+	}
+	locked, err := lockedInBoth(ctx, tx, failureName(s.failureMAC(), u.ID, u.Username), access.MethodTOTP)
+	return true, err == nil && !locked, err
 }
 
 // passkeysLeft counts userID's passkeys registered under rpID, leaving out

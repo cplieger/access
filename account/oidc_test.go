@@ -822,6 +822,7 @@ func TestOIDCDeviceCookie(t *testing.T) {
 
 func TestUnlinkLastUsable(t *testing.T) {
 	t.Parallel()
+	sealer := access.NewEphemeralSealer()
 	setup := func(t *testing.T, o pwOptions, password bool) (*oidcFixture, *access.User) {
 		t.Helper()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), o)
@@ -878,6 +879,19 @@ func TestUnlinkLastUsable(t *testing.T) {
 		{name: "password_locked_untrusted", password: true, arrange: func(t *testing.T, f *oidcFixture, u *access.User) {
 			lockPassword(t, f.mem, f.svc, u, false)
 		}},
+		{name: "password_and_totp", password: true, arrange: func(t *testing.T, f *oidcFixture, u *access.User) {
+			sealTOTP(t, f.mem, sealer, u)
+		}},
+		// Sign-in asks for a code of the app on record, and none matches.
+		{name: "password_and_unopenable_totp", password: true, want: account.ErrLastMethod, arrange: func(t *testing.T, f *oidcFixture, u *access.User) {
+			sealTOTP(t, f.mem, access.NewEphemeralSealer(), u)
+		}},
+		{name: "password_and_totp_locked_in_both", password: true, want: account.ErrLastMethod, arrange: func(t *testing.T, f *oidcFixture, u *access.User) {
+			sealTOTP(t, f.mem, sealer, u)
+			for _, trusted := range []bool{false, true} {
+				storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Trusted: trusted, Count: account.FailureCap, Locked: true, LockedAt: time.Now()}, "alice")
+			}
+		}},
 		{name: "no_provider", password: true, noOIDC: true},
 		{name: "not_linked", password: true, want: account.ErrNotFound, arrange: func(t *testing.T, f *oidcFixture, u *access.User) {
 			linkIdentity(t, f.mem, storedUser(t, f.mem, u.ID), access.OIDCIdentity{})
@@ -889,8 +903,11 @@ func TestUnlinkLastUsable(t *testing.T) {
 			if tc.rules != nil {
 				o.rules = rulesWith(tc.rules)
 			}
-			if tc.noOIDC {
-				o.edit = func(c *account.Config) { c.OIDC = account.OIDCMethod{} }
+			o.edit = func(c *account.Config) {
+				c.TOTP = account.TOTPConfig{Sealer: sealer, Issuer: testIssuer}
+				if tc.noOIDC {
+					c.OIDC = account.OIDCMethod{}
+				}
 			}
 			f, u := setup(t, o, tc.password)
 			if tc.arrange != nil {
@@ -910,6 +927,15 @@ func TestUnlinkLastUsable(t *testing.T) {
 			}
 		})
 	}
+	t.Run("by_an_admin_beside_an_unopenable_totp", func(t *testing.T) {
+		t.Parallel()
+		f, u := setup(t, pwOptions{edit: func(c *account.Config) { c.TOTP = account.TOTPConfig{Sealer: sealer, Issuer: testIssuer} }}, true)
+		sealTOTP(t, f.mem, access.NewEphemeralSealer(), u)
+		root := f.sessionPrincipal(t, mustOwner(t, f.mem, "root"), time.Now())
+		if err := f.svc.AdminUnlinkOIDC(t.Context(), account.As(root), u.ID); !errors.Is(err, account.ErrLastMethod) {
+			t.Errorf("AdminUnlinkOIDC of the last way in = %v, want ErrLastMethod", err)
+		}
+	})
 	t.Run("stale_session", func(t *testing.T) {
 		t.Parallel()
 		f, u := setup(t, pwOptions{}, true)

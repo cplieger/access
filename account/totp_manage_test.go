@@ -729,6 +729,38 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 			t.Errorf("RemovePasskey of the last usable factor = %v, want ErrLastSecondFactor", err)
 		}
 	})
+	// Sign-in goes on asking for the code of an authenticator app whose
+	// secret no key opens, and no code matches it, so the passkey beside it
+	// is the last way in: it stays, and proves the removal of the dead app
+	// instead.
+	for name, rules := range map[string]account.Rules{
+		"last_way_in_beside_an_unopenable_totp":                {},
+		"last_way_in_beside_an_unopenable_totp_under_the_rule": {RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, u, dev, pk, _ := setup(t, rules)
+			sealTOTP(t, f.mem, access.NewEphemeralSealer(), u)
+			pr := f.sessionPrincipal(t, u, time.Now())
+			assertion := func() account.Removal {
+				t.Helper()
+				pc, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, pr)
+				if err != nil {
+					t.Fatalf("StepUpPasskeyBegin = %v", err)
+				}
+				return account.Removal{Proof: account.ProofPasskey(pc.ID, dev.Assert(pc.Options))}
+			}
+			if listed, err := f.svc.Passkeys(t.Context(), pr); err != nil || len(listed) != 1 || listed[0].Removable {
+				t.Errorf("Passkeys = %+v, %v; want one passkey that is not removable", listed, err)
+			}
+			if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, assertion()); !errors.Is(err, account.ErrLastMethod) {
+				t.Fatalf("RemovePasskey beside a TOTP record no key opens = %v, want ErrLastMethod", err)
+			}
+			if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, assertion()); err != nil {
+				t.Fatalf("RemoveTOTP of the record no key opens = %v, want it gone", err)
+			}
+		})
+	}
 	t.Run("removable_without_a_factor", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})

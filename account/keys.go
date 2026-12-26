@@ -392,17 +392,21 @@ func listKeys(ctx context.Context, tx Tx) ([]ListedKey, error) {
 
 // RevokeAnyAPIKey deletes any user's key with its subtree and their tokens,
 // as RevokeAPIKey does, for the actors AllAPIKeys admits. A key principal's
-// authority is re-read inside the Update with AdminScope (key_not_current),
-// and the actor meets Policy (OpManageAllKeys) before the key is looked up,
-// so a refusal says nothing of which keys exist; an unknown key is
-// ErrNotFound. A key actor then revokes only its own user's keys and a
-// stored RoleUser's (admin_target). Each EventKeyRevoked names a.
+// authority is re-read inside the Update with AdminScope (key_not_current)
+// and a session's as it is stored (ErrSessionGone), and the actor meets
+// Policy (OpManageAllKeys) before the key is looked up, so a refusal says
+// nothing of which keys exist; an unknown key is ErrNotFound. A key actor
+// then revokes only its own user's keys and a stored RoleUser's
+// (admin_target). Each EventKeyRevoked names a.
 func (s *Service) RevokeAnyAPIKey(ctx context.Context, a Actor, id int64) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	if err := s.admitAllKeys(a); err != nil {
 		return err
 	}
 	return s.change(ctx, by(a), func(tx Tx, j *journal) error {
-		actor := a
+		actor, liveErr := s.liveActorIn(ctx, tx, a)
+		if liveErr != nil {
+			return liveErr
+		}
 		if p, ok := a.Principal(); ok && p.IsAPIKey() {
 			var keyErr error
 			if actor, _, keyErr = s.currentKeyActor(ctx, tx, j, OpManageAllKeys, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, s.adminScope); keyErr != nil {

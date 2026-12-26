@@ -14,35 +14,35 @@ type rotated struct {
 }
 
 // rotate gives p's session a new token inside tx, with p's token hash as
-// the compare-and-swap, so a session rotated or ended since p was verified,
-// or one of another user than userID, is ErrSessionGone.
+// the compare-and-swap, so a session rotated, ended or expired since p was
+// verified, or one of another user than userID, is ErrSessionGone.
 func (s *Service) rotate(ctx context.Context, tx Tx, p access.Principal, userID int64, stepUp access.Method) (rotated, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	var at time.Time
 	if stepUp != "" {
 		at = s.now()
 	}
-	return rotateAt(ctx, tx, p, userID, stepUp, at)
+	return s.rotateAt(ctx, tx, p, userID, stepUp, at)
 }
 
 // rotateAt is rotate with the proof time at for a non-empty stepUp: when
 // its proof verified the user.
-func rotateAt(ctx context.Context, tx Tx, p access.Principal, userID int64, stepUp access.Method, at time.Time) (rotated, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	sess, err := principalSession(ctx, tx, p, userID)
+func (s *Service) rotateAt(ctx context.Context, tx Tx, p access.Principal, userID int64, stepUp access.Method, at time.Time) (rotated, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+	sess, err := s.principalSession(ctx, tx, p, userID)
 	if err != nil {
 		return rotated{}, err
 	}
 	return rotateSession(ctx, tx, sess, p.SessionTokenHash(), stepUp, at)
 }
 
-// principalSession reads p's session inside tx; one rotated or ended since
-// p was verified, or of another user than userID, is a refused
-// ErrSessionGone.
-func principalSession(ctx context.Context, tx Tx, p access.Principal, userID int64) (*access.Session, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+// principalSession reads p's session inside tx; one rotated, ended or
+// expired since p was verified, or of another user than userID, is a refused
+// ErrSessionGone. A store may keep an expired session until its sweep.
+func (s *Service) principalSession(ctx context.Context, tx Tx, p access.Principal, userID int64) (*access.Session, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	sess, found, err := sessionByHash(ctx, tx, p.SessionTokenHash())
 	switch {
 	case err != nil:
 		return nil, err
-	case !found || sess.ID != p.SessionID || sess.UserID != userID:
+	case !found || sess.ID != p.SessionID || sess.UserID != userID || access.ValidateSession(sess, s.authn.Timeouts(), s.now()) != nil:
 		return nil, refuse(ErrSessionGone)
 	}
 	return sess, nil
@@ -59,14 +59,43 @@ func (s *Service) ownSessionIn(ctx context.Context, tx Tx, p access.Principal) (
 	case !u.Enabled:
 		return nil, nil, refuse(ErrSessionGone)
 	}
-	sess, err := principalSession(ctx, tx, p, u.ID)
-	switch {
-	case err != nil:
+	sess, err := s.principalSession(ctx, tx, p, u.ID)
+	if err != nil {
 		return nil, nil, err
-	case access.ValidateSession(sess, s.authn.Timeouts(), s.now()) != nil:
-		return nil, nil, refuse(ErrSessionGone)
 	}
 	return u, sess, nil
+}
+
+// liveActorIn is a as tx reads it, for a write a's stored authority decides:
+// a session principal with its user as stored, or ErrSessionGone
+// (ownSessionIn). Any other actor passes as it is.
+func (s *Service) liveActorIn(ctx context.Context, tx Tx, a Actor) (Actor, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+	p, ok := a.Principal()
+	if !ok || !p.IsSession() {
+		return a, nil
+	}
+	u, _, err := s.ownSessionIn(ctx, tx, p)
+	if err != nil {
+		return Actor{}, err
+	}
+	p.User = u
+	return As(p), nil
+}
+
+// recentActorIn is liveActorIn for a write that asks for a recent sign-in,
+// which recent (recentAuth or recentFullAuth) decides again: the one it
+// passed before its Update can run out while it waits for the store.
+func (s *Service) recentActorIn(ctx context.Context, tx Tx, r opRules, a Actor, recent func(opRules, access.Principal) error) (Actor, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+	a, err := s.liveActorIn(ctx, tx, a)
+	if err != nil {
+		return Actor{}, err
+	}
+	if p, ok := a.Principal(); ok {
+		if authErr := recent(r, p); authErr != nil {
+			return Actor{}, refuse(authErr)
+		}
+	}
+	return a, nil
 }
 
 // sessionRecent is access.RequireRecentAuth's window on sess as tx read

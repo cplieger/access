@@ -340,6 +340,8 @@ type appWorld struct {
 	rules  atomic.Pointer[account.Rules]
 }
 
+var appSealer = access.NewEphemeralSealer()
+
 func newAppWorld(t *testing.T, pol account.Policy) *appWorld {
 	t.Helper()
 	w := &appWorld{fs: newFaultStore()}
@@ -349,7 +351,7 @@ func newAppWorld(t *testing.T, pol account.Policy) *appWorld {
 		rules: func() account.Rules { return *w.rules.Load() },
 		edit: func(c *account.Config) {
 			c.Policy = pol
-			c.TOTP = account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: testIssuer}
+			c.TOTP = account.TOTPConfig{Sealer: appSealer, Issuer: testIssuer}
 		},
 	})
 	w.owner = passwordOwner(t, w.pwFixture, "root")
@@ -633,7 +635,7 @@ func rowAnonymousBounds(t *testing.T, ap appPolicy) {
 // settings, TOTP stays an owner's choice, and the owner mints its own key.
 func rowSameEverywhere(t *testing.T, ap appPolicy) {
 	w := newAppWorld(t, ap.policy)
-	storeTOTP(t, w.mem, w.owner)
+	sealTOTP(t, w.mem, appSealer, w.owner)
 	for name, r := range map[string]account.Rules{
 		"require_second_factor": {RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, OIDCMultiFactor: account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}},
 		"oidc_admission":        {OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}},

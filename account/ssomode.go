@@ -250,12 +250,12 @@ func previewOwner(a Actor, users []access.User) *access.User { //nolint:gocritic
 
 // ApplySSO stores mode for a, an out-of-band actor or an owner's secure
 // session within a recent full sign-in (RequireRecentFullAuth), in one Update after reading Config.OIDC.
-// It refuses, writing nothing, a principal that is no owner (ReasonNotOwner)
-// and the state refusal SSOReadiness reports to a; else it ends each
-// non-owner session the mode forbids, withdraws each dormant temporary
-// password it brings back, journals EventSSOModeChanged and, once
-// committed, drops the dormant users' pending sign-ins. The mode already
-// set writes nothing.
+// It refuses, writing nothing, a session that has ended (ErrSessionGone), a
+// principal that is no owner (ReasonNotOwner) and the state refusal
+// SSOReadiness reports to a; else it ends each non-owner session the mode
+// forbids, withdraws each dormant temporary password it brings back,
+// journals EventSSOModeChanged and, once committed, drops the dormant
+// users' pending sign-ins. The mode already set writes nothing.
 func (s *Service) ApplySSO(ctx context.Context, a Actor, mode SSOMode) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	return s.writeSSO(ctx, a, mode, false)
 }
@@ -408,15 +408,20 @@ func (s *Service) withdrawDormant(ctx context.Context, tx Tx, j *journal, userID
 }
 
 // changeReadinessIn is ApplySSO's read of ch by a on the rows tx reads and
-// r's provider, read before tx opened: a principal actor must be an owner
-// as stored (else a *PolicyError with ReasonNotOwner, which is no state
-// refusal), and the state refusal is that owner's.
+// r's provider, read before tx opened: a principal actor's session must be
+// live and recent (recentActorIn) and its user an owner as stored (else a
+// *PolicyError with ReasonNotOwner, which is no state refusal), and the
+// state refusal is that owner's.
 func (s *Service) changeReadinessIn(ctx context.Context, tx Tx, r opRules, a Actor, ch ssoChange) (Readiness, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+	a, err := s.recentActorIn(ctx, tx, r, a, s.recentFullAuth)
+	if err != nil {
+		return Readiness{}, err
+	}
 	users, err := tx.ListUsers(ctx)
 	if err != nil {
 		return Readiness{}, err
 	}
-	actor, isPrincipal := storedActor(a, users).user()
+	actor, isPrincipal := a.user()
 	if isPrincipal && !isOwner(actor) {
 		return Readiness{}, refuse(&PolicyError{Op: OpApplySSO, Reason: ReasonNotOwner})
 	}

@@ -790,7 +790,7 @@ func (s *Service) AdminUnlinkOIDC(ctx context.Context, a Actor, userID int64) er
 		return admitErr
 	}
 	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
-		target, targetErr := s.unlinkTargetIn(ctx, tx, j, a, userID)
+		target, targetErr := s.unlinkTargetIn(ctx, tx, j, r, a, userID)
 		if targetErr != nil {
 			return targetErr
 		}
@@ -827,8 +827,8 @@ func (s *Service) unlinkWriteIn(ctx context.Context, tx Tx, j *journal, a Actor,
 // secret, since an unlink under SSOForLinked restores dormant methods, the
 // Policy and the owner protections, then existence, the key's admin_target
 // rule and a link to remove, returning the target.
-func (s *Service) unlinkTargetIn(ctx context.Context, tx Tx, j *journal, a Actor, userID int64) (*access.User, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	ua, err := s.userAdminIn(ctx, tx, j, OpUnlinkOIDC, a)
+func (s *Service) unlinkTargetIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+	ua, err := s.userAdminIn(ctx, tx, j, r, OpUnlinkOIDC, a)
 	if err != nil {
 		return nil, err
 	}

@@ -27,8 +27,8 @@ type UserFilter struct {
 }
 
 // userAdmin is who performs a user-management write, as its Update decided
-// it: the Actor the Policy sees and, for a key principal, the key as
-// currentKeyActor re-read it.
+// it: the Actor the Policy sees, holding the user as the Update read it, and,
+// for a key principal, the key as currentKeyActor re-read it.
 type userAdmin struct {
 	key   *access.Key
 	actor Actor
@@ -46,13 +46,16 @@ func (s *Service) admitUserAdmin(r opRules, a Actor) error { //nolint:gocritic /
 	return err
 }
 
-// userAdminIn decides a's authority first inside the write's Update: a key
-// principal's from its stored key and user under ManageUsersScope
-// (key_not_current), any other actor as it is.
-func (s *Service) userAdminIn(ctx context.Context, tx Tx, j *journal, op Operation, a Actor) (userAdmin, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+// userAdminIn decides a's authority first inside the write's Update, from
+// the store: a key principal's from its stored key and user under
+// ManageUsersScope (key_not_current), a session's from its live session and
+// enabled user (ErrSessionGone) and its recent sign-in, so the Policy decides
+// on the stored role, and an out-of-band actor as it is.
+func (s *Service) userAdminIn(ctx context.Context, tx Tx, j *journal, r opRules, op Operation, a Actor) (userAdmin, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
 	p, ok := a.Principal()
 	if !ok || !p.IsAPIKey() {
-		return userAdmin{actor: a}, nil
+		actor, err := s.recentActorIn(ctx, tx, r, a, s.recentAuth)
+		return userAdmin{actor: actor}, err
 	}
 	actor, key, err := s.currentKeyActor(ctx, tx, j, op, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, s.usersScope)
 	if err != nil {
@@ -236,7 +239,7 @@ type userUpdate struct {
 }
 
 func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, op Operation, a Actor, userID int64, ch UserChange, res *userUpdate) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
-	ua, err := s.userAdminIn(ctx, tx, j, op, a)
+	ua, err := s.userAdminIn(ctx, tx, j, r, op, a)
 	if err != nil {
 		return err
 	}
@@ -444,7 +447,7 @@ func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int
 		return admitErr
 	}
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
-		ua, uaErr := s.userAdminIn(ctx, tx, j, OpDeleteUser, As(p))
+		ua, uaErr := s.userAdminIn(ctx, tx, j, r, OpDeleteUser, As(p))
 		if uaErr != nil {
 			return uaErr
 		}

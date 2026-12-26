@@ -268,7 +268,7 @@ func (s *Service) AdminRelinkOIDC(ctx context.Context, a Actor, userID int64, in
 		return IssuedTemporaryPassword{}, err
 	}
 	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
-		target, unlinkErr := s.unlinkTargetIn(ctx, tx, j, a, userID)
+		target, unlinkErr := s.unlinkTargetIn(ctx, tx, j, r, a, userID)
 		if unlinkErr != nil {
 			return unlinkErr
 		}

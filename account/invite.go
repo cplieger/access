@@ -25,10 +25,11 @@ type AcceptInvite struct {
 // access.RoleUser), for an admin principal or a ManageUsersScope key (plain:
 // access.ErrHTTPSRequired), and returns its plaintext once. The username rule
 // runs first; a name a user holds is ErrUsernameTaken and Policy (OpInvite)
-// decides, both inside the Update. A key's authority is re-read there
-// (key_not_current) and needs its current secret (key_retiring); its invite
-// carries RoleUser only (admin_target) and expires no later than the key. A
-// ttl of 0 means 7 days; one above MaxInviteTTL is ErrTTLTooLong.
+// decides, both inside the Update. A session's authority is re-read there
+// (ErrSessionGone), and a key's (key_not_current), which needs its current
+// secret (key_retiring); its invite carries RoleUser only (admin_target) and
+// expires no later than the key. A ttl of 0 means 7 days; one above
+// MaxInviteTTL is ErrTTLTooLong.
 func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUser, ttl time.Duration) (IssuedToken, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
@@ -53,7 +54,7 @@ func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUs
 	var rec access.OneTimeToken
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
 		rec = base
-		return s.inviteIn(ctx, tx, j, p, &rec)
+		return s.inviteIn(ctx, tx, j, r, p, &rec)
 	})
 	if err != nil {
 		return IssuedToken{}, err
@@ -63,8 +64,8 @@ func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUs
 
 // inviteIn is CreateInvite's Update: p's authority, the Policy on rec's
 // role, the admin-target rule and rec's name, then rec stored and journalled.
-func (s *Service) inviteIn(ctx context.Context, tx Tx, j *journal, p access.Principal, rec *access.OneTimeToken) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	ua, err := s.userAdminIn(ctx, tx, j, OpInvite, As(p))
+func (s *Service) inviteIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, rec *access.OneTimeToken) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+	ua, err := s.userAdminIn(ctx, tx, j, r, OpInvite, As(p))
 	if err != nil {
 		return err
 	}
@@ -90,12 +91,12 @@ func (s *Service) inviteIn(ctx context.Context, tx Tx, j *journal, p access.Prin
 
 // RevokeInvite deletes the live invite whose ID is id, for the principals
 // CreateInvite admits (plain: access.ErrHTTPSRequired), and journals an
-// EventInviteRevoked. Inside the Update a key's authority is re-read
-// (key_not_current), then Policy (OpInvite) decides on the actor alone,
-// before any write and before existence, so a refusal says nothing of the
-// ID. A key reaches only an invite it or a key it minted issued. An absent,
-// expired or other-purpose token, and an invite the key cannot reach, is
-// ErrNotFound and deletes nothing.
+// EventInviteRevoked. Inside the Update a session's or a key's authority is
+// re-read (ErrSessionGone, key_not_current), then Policy (OpInvite) decides
+// on the actor alone, before any write and before existence, so a refusal
+// says nothing of the ID. A key reaches only an invite it or a key it minted
+// issued. An absent, expired or other-purpose token, and an invite the key
+// cannot reach, is ErrNotFound and deletes nothing.
 func (s *Service) RevokeInvite(ctx context.Context, p access.Principal, id string) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
@@ -105,7 +106,7 @@ func (s *Service) RevokeInvite(ctx context.Context, p access.Principal, id strin
 		return admitErr
 	}
 	return s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
-		ua, err := s.userAdminIn(ctx, tx, j, OpInvite, As(p))
+		ua, err := s.userAdminIn(ctx, tx, j, r, OpInvite, As(p))
 		if err != nil {
 			return err
 		}

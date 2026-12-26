@@ -602,35 +602,44 @@ var opAnswers = map[string]answers{
 	"Users": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		open(access.CodeForbidden),
 	"CreateUser": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeUsernameTaken).
+		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonSingleOwner).
 		with(access.CodeUsernameInvalid, usernameReasons...),
 	"UpdateUser": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound, access.CodeUsernameTaken).
+		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonLastOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonOwnerRole, account.ReasonOwnerTarget, account.ReasonSingleOwner).
 		with(access.CodeInvalidBody, ReasonNoChange).
 		with(access.CodeUsernameInvalid, usernameReasons...),
 	"DeleteUser": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
+		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonLastOwner, account.ReasonOwnerTarget),
 	"SetOwner": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
+		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonLastOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonOwnerTarget),
 	"AdminUnlinkOIDC": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound, access.CodeLastMethod).
+		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonOwnerTarget),
 	"SSOReadiness": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeOIDCUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent).
 		with(access.CodeBadQuery, ""),
 	"ApplySSO": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
+		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
 		with(access.CodeForbidden, account.ReasonNotOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonRegistrationEnabled, account.ReasonSingleOwner).
 		with(access.CodeInvalidBody, ""),
 	"CreateInvite": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeUsernameTaken).
+		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonSingleOwner).
 		with(access.CodeInvalidBody, ReasonTTLNegative, ReasonTTLTooLong).
 		with(access.CodeUsernameInvalid, usernameReasons...),
 	"RevokeInvite": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
+		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent, account.ReasonSingleOwner),
 	"AllAPIKeys": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
 	"RevokeAnyAPIKey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
+		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent),
 	"Tokens": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		open(access.CodeForbidden),
