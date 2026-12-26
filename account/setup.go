@@ -52,7 +52,7 @@ func tokenHash(token access.Secret) access.Hash {
 // HTTPS would add: a plain c is admitted none, and passkeys only at an
 // origin the relying party accepts. It checks no transport, so it answers
 // a plain c, and it writes nothing.
-func (s *Service) State(ctx context.Context, c Client) (State, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) State(ctx context.Context, c Client) (State, error) {
 	r, err := s.begin()
 	if err != nil {
 		return State{}, err
@@ -94,7 +94,7 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) { //nolint
 // (ErrSetupComplete). It asks no Policy: the token creates the account only
 // through setup's own Policy call. It voids every earlier setup token. A
 // ttl of 0 means 24h; one above 7 × 24h is ErrTTLTooLong.
-func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duration) (access.Secret, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duration) (access.Secret, error) {
 	if _, err := s.begin(); err != nil {
 		return access.Secret{}, err
 	}
@@ -137,7 +137,7 @@ func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duratio
 // ViaSetup), the IP limiter, then the breach lookup. A concurrent setup that
 // won is ErrSetupComplete or access.ErrTokenInvalid; a backend error keeps the
 // token usable.
-func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassword) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
+func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassword) (LoginResult, error) {
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return LoginResult{}, err
@@ -215,7 +215,7 @@ func createdAt(u *access.User, sess *access.Session) time.Time {
 // hash nor a ceremony: the user count, the token when the rule asks for
 // one, then the username rule. It returns the hash of the token setup must
 // spend, zero when the rule asks for none, and the canonical username.
-func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token access.Secret, name string) (spend access.Hash, username string, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
+func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token access.Secret, name string) (spend access.Hash, username string, err error) {
 	n, err := s.store.UserCount(ctx)
 	if err != nil {
 		return access.Hash{}, "", storeErr(err)
@@ -237,7 +237,7 @@ func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token ac
 
 // tokenAsked reports whether r's setup rule asks c for a setup token: always
 // while Rules.SetupTokenRequired is nil.
-func tokenAsked(ctx context.Context, r opRules, c Client) bool { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
+func tokenAsked(ctx context.Context, r opRules, c Client) bool {
 	return r.SetupTokenRequired == nil || r.SetupTokenRequired(ctx, c)
 }
 
@@ -246,7 +246,7 @@ func tokenAsked(ctx context.Context, r opRules, c Client) bool { //nolint:gocrit
 // ErrSetupTokenRequired once the rule asks c, the finish's client, for one.
 // A finish carrying the hash of the token its begin verified spends that
 // token instead.
-func tokenlessSetupHolds(ctx context.Context, r opRules, c Client, spend access.Hash) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
+func tokenlessSetupHolds(ctx context.Context, r opRules, c Client, spend access.Hash) error {
 	if spend.IsZero() && tokenAsked(ctx, r, c) {
 		return ErrSetupTokenRequired
 	}
@@ -263,7 +263,7 @@ func (entry *pending) setupDraft() *draftOf {
 
 // draftSetupHolds is tokenlessSetupHolds for the enrolment finish of
 // entry, a setup draft's ticket; nil for every other ticket.
-func draftSetupHolds(ctx context.Context, r opRules, c Client, entry *pending) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
+func draftSetupHolds(ctx context.Context, r opRules, c Client, entry *pending) error {
 	if d := entry.setupDraft(); d != nil {
 		return tokenlessSetupHolds(ctx, r, c, d.token)
 	}

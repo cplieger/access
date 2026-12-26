@@ -44,7 +44,7 @@ var appMethod = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 // A refused entry is an *AppEntryError, after Shutdown ErrServiceClosed, a
 // store error matches access.ErrAuthBackend, and none appends anything. Return
 // the error from the callback, so the app's change rolls back with the entry.
-func (s *Service) AppendLog(ctx context.Context, tx Tx, e AppEntry) (LogEntry, error) { //nolint:gocritic // hugeParam: an AppEntry is built for this one call
+func (s *Service) AppendLog(ctx context.Context, tx Tx, e AppEntry) (LogEntry, error) {
 	if s.closed.Load() {
 		return LogEntry{}, ErrServiceClosed
 	}
@@ -92,7 +92,7 @@ func lineBreaking(r rune) bool {
 // stored keys, as empty when the key is already gone. An operation caches
 // its key actor through currentKeyActor instead; AppendLog has no key
 // authority to check.
-func (j *journal) cacheKeyActor(ctx context.Context, tx Tx, a Actor) error { //nolint:gocritic // hugeParam: as Principal
+func (j *journal) cacheKeyActor(ctx context.Context, tx Tx, a Actor) error {
 	u, ok := a.user()
 	if !ok || a.principal.KeyID == 0 {
 		return nil

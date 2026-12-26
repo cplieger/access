@@ -15,7 +15,7 @@ import (
 // record is ErrNotFound, and an owner it would leave without the
 // break-glass path ErrOwnerNeedsBreakGlass (SetTemporaryPassword recovers
 // one), each writing nothing.
-func (s *Service) ResetSecondFactor(ctx context.Context, a Actor, userID int64) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) ResetSecondFactor(ctx context.Context, a Actor, userID int64) error {
 	r, err := s.begin()
 	if err != nil {
 		return err
@@ -33,7 +33,7 @@ func (s *Service) ResetSecondFactor(ctx context.Context, a Actor, userID int64) 
 // resetIn is ResetSecondFactor's change: the Policy, existence, the
 // break-glass guard, then the deletions. A record kept dormant, by TOTP
 // unwired or off or by the SSO mode, is deleted like a usable one.
-func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64) error {
 	target, err := s.adminTargetIn(ctx, tx, OpResetSecondFactor, a, userID)
 	if err != nil {
 		return err

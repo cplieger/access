@@ -27,6 +27,6 @@ func (s *Service) beginOver(secure bool) (opRules, error) {
 
 // secure is a's transport as the transport checks read it: an out-of-band
 // actor crossed no network, and any other is its principal's.
-func (a Actor) secure() bool { //nolint:gocritic // hugeParam: as Principal
+func (a Actor) secure() bool {
 	return a.kind == actorOutOfBand || a.principal.Secure
 }

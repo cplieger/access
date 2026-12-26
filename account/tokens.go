@@ -13,7 +13,7 @@ import (
 // and Policy allows OpListUsers. Each key-issued row carries its issuer's
 // LineageIDs from a second read; an issuer gone by then leaves it nil. It
 // writes nothing.
-func (s *Service) Tokens(ctx context.Context, p access.Principal) ([]ListedToken, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) Tokens(ctx context.Context, p access.Principal) ([]ListedToken, error) {
 	if err := s.admitAdminScope(p); err != nil {
 		return nil, err
 	}

@@ -45,7 +45,7 @@ func (p SecondFactorProof) IsZero() bool { return p.code == "" && p.ceremony == 
 // ErrTOTPDisabled. An assertion needs a secure c and p and a challenge
 // freshCeremony accepts, and spends its ceremony. The caller's Update
 // commits the result (proven.commit), and the caller settles it.
-func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access.Principal, u *access.User, proof SecondFactorProof) (proven, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
+func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access.Principal, u *access.User, proof SecondFactorProof) (proven, error) {
 	switch {
 	case proof.IsZero():
 		return proven{}, ErrSecondFactorProofRequired
@@ -98,7 +98,7 @@ func (pr *proven) held() *heldProof {
 // verifyCode counts and matches raw, input field, against u's record for a
 // session of u from c, limited on the account and device as a step-up is.
 // invalid is the CodeError Reason of a code that matches no step.
-func (s *Service) verifyCode(ctx context.Context, c Client, u *access.User, raw, field, invalid string) (proven, error) { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) verifyCode(ctx context.Context, c Client, u *access.User, raw, field, invalid string) (proven, error) {
 	ch := s.newCodeCheck(u, raw)
 	ch.field, ch.invalid = field, invalid
 	ch.missing = &CodeError{Reason: invalid}
@@ -124,7 +124,7 @@ func settling(ctx context.Context) (context.Context, context.CancelFunc) {
 
 // commitProof commits pr alone, in its own change by o on p's live
 // session, and settles it by that change's result.
-func (s *Service) commitProof(ctx context.Context, o origin, p access.Principal, pr *proven) error { //nolint:gocritic // hugeParam: the change's one origin and the Principal Authenticate returned
+func (s *Service) commitProof(ctx context.Context, o origin, p access.Principal, pr *proven) error {
 	err := s.change(ctx, o, func(tx Tx, j *journal) error {
 		u, _, liveErr := s.ownSessionIn(ctx, tx, p)
 		if liveErr != nil {
@@ -143,7 +143,7 @@ func (s *Service) commitProof(ctx context.Context, o origin, p access.Principal,
 // one-use proof is spent and a retry needs a fresh one. workErr is then the
 // answer; a commit that fails is the answer instead and fails pr's
 // reservation.
-func (s *Service) settleProof(ctx context.Context, o origin, p access.Principal, pr *proven, workErr error) error { //nolint:gocritic // hugeParam: the change's one origin and the Principal Authenticate returned
+func (s *Service) settleProof(ctx context.Context, o origin, p access.Principal, pr *proven, workErr error) error {
 	sctx, cancel := settling(ctx)
 	defer cancel()
 	if err := s.commitProof(sctx, o, p, pr); err != nil {
@@ -154,7 +154,7 @@ func (s *Service) settleProof(ctx context.Context, o origin, p access.Principal,
 
 // heldWithout is secondFactorHeld once gone is gone: a TOTP that is no
 // longer read, or one passkey fewer.
-func (s *Service) heldWithout(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) heldWithout(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) (bool, error) {
 	if gone.method != access.MethodTOTP {
 		if held, err := s.usableTOTP(ctx, tx, r, u); err != nil || held {
 			return held, err
@@ -170,7 +170,7 @@ func (s *Service) heldWithout(ctx context.Context, tx Tx, r opRules, u *access.U
 // guardSecondFactor is ErrLastSecondFactor's guard, inside tx: under
 // Rules.RequireSecondFactor, a removal of gone that leaves u, who holds a
 // second factor now, none is refused.
-func (s *Service) guardSecondFactor(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) guardSecondFactor(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) error {
 	if !r.RequireSecondFactor {
 		return nil
 	}
@@ -187,7 +187,7 @@ func (s *Service) guardSecondFactor(ctx context.Context, tx Tx, r opRules, u *ac
 // removable reports whether a removal of gone would pass its guards, the
 // last-method guard for a passkey, the second-factor guard and the
 // break-glass guard; a store error is returned as it is.
-func (s *Service) removable(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) removable(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) (bool, error) {
 	err := s.guardSecondFactor(ctx, tx, r, u, gone)
 	if err == nil {
 		err = s.guardBreakGlass(ctx, tx, r, u, gone.method)

@@ -176,7 +176,7 @@ func (w *world) shutdown() {
 
 // writeError is the envelope configuration.md shows: code, detail, reason
 // and fields at the top level.
-func writeError(w http.ResponseWriter, _ *http.Request, e access.Error) { //nolint:gocritic // hugeParam: accesshttp.Config.Errors takes the Error by value
+func writeError(w http.ResponseWriter, _ *http.Request, e access.Error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(e.Status)
 	_ = json.NewEncoder(w).Encode(struct {

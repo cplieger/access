@@ -63,7 +63,7 @@ func (s *Service) keyAuthority(ctx context.Context, tx Tx, op Operation, ref acc
 // a way in: p, the Principal the request authenticated as, must present
 // key's current secret, else a refused key_retiring. key is the key as the
 // operation's Update re-read it, and nil, for an actor with no key, passes.
-func requireCurrentSecret(op Operation, key *access.Key, p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func requireCurrentSecret(op Operation, key *access.Key, p access.Principal) error {
 	if key == nil || p.KeyHash().Equal(key.KeyHash) {
 		return nil
 	}

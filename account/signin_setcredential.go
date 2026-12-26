@@ -14,7 +14,7 @@ import (
 // setCredentialTicket is stepTicket for a NextSetCredential step: a live
 // NextSetCredential ticket, else access.ErrTokenInvalid. Each step checks
 // its own method is listed.
-func (s *Service) setCredentialTicket(ctx context.Context, ticket access.Secret, c Client) (opRules, pending, func(), error) { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) setCredentialTicket(ctx context.Context, ticket access.Secret, c Client) (opRules, pending, func(), error) {
 	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
 	switch {
 	case err != nil:
@@ -30,7 +30,7 @@ func (s *Service) setCredentialTicket(ctx context.Context, ticket access.Secret,
 // unwritten in a NextEnrol sign-in.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
-func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, password access.Secret) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, password access.Secret) (LoginResult, error) {
 	r, entry, release, err := s.setCredentialTicket(ctx, ticket, c)
 	defer release()
 	if err != nil {
@@ -78,7 +78,7 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 // keeping the ticket. Only a value in the one form the ticket's temporary
 // password hash can match is verified against it, so no other password
 // costs a second derivation.
-func (s *Service) chosenPassword(ctx context.Context, r opRules, entry *pending, password access.Secret) (access.Hash, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) chosenPassword(ctx context.Context, r opRules, entry *pending, password access.Secret) (access.Hash, error) {
 	if canonical, ok := temporaryPasswordForm(password.Reveal()); ok && !entry.ticket.temporary.IsZero() {
 		permit, err := s.hashes.backed(ctx, &entry.ticket)
 		if err != nil {
@@ -101,7 +101,7 @@ func (s *Service) chosenPassword(ctx context.Context, r opRules, entry *pending,
 // stagePassword is SetCredentialPassword's replacement under the rule,
 // inside its Update: a NextEnrol ticket of entry's origin holding hash,
 // with the methods ticketMethods gives u at step 1's page, or its refusal.
-func (s *Service) stagePassword(ctx context.Context, tx Tx, r opRules, entry *pending, u *access.User, hash access.Hash) (*pending, error, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) stagePassword(ctx context.Context, tx Tx, r opRules, entry *pending, u *access.User, hash access.Hash) (*pending, error, error) {
 	methods, refused, err := s.ticketMethods(ctx, tx, r, u, entry.ticket.page, NextEnrol, false)
 	if err != nil || refused != nil {
 		return nil, refused, err
@@ -145,7 +145,7 @@ func (s *Service) writeStagedIn(ctx context.Context, tx Tx, j *journal, entry *p
 // taken the old ticket's place (replaceTicket); access.ErrTokenInvalid drops
 // the ticket, and any other refusal keeps it, so a retry decides the
 // replacement's methods again.
-func (s *Service) setAnswered(ticket access.Secret, entry *pending, out LoginResult, err error) (LoginResult, error) { //nolint:gocritic // hugeParam: the step's own result
+func (s *Service) setAnswered(ticket access.Secret, entry *pending, out LoginResult, err error) (LoginResult, error) {
 	switch {
 	case err == nil && out.Pending != nil:
 		return out, nil
@@ -163,7 +163,7 @@ func (s *Service) setAnswered(ticket access.Secret, entry *pending, out LoginRes
 // NextSetCredential ticket names, at c's page origin.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
-func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticket access.Secret) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticket access.Secret) (PendingCeremony, error) {
 	r, entry, release, err := s.setCredentialTicket(ctx, ticket, c)
 	defer release()
 	switch {
@@ -194,7 +194,7 @@ func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticke
 // passkey meets it.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
-func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (CredentialSet, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (CredentialSet, error) {
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return CredentialSet{}, err // before the take: a plain retry keeps the ceremony for its secure one

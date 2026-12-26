@@ -109,7 +109,7 @@ const (
 // first; with access.ErrOIDCFlowInvalid, a req checkBegin refuses, and a
 // request whose Sec-Fetch-Site is present and not same-origin.
 // NewProvider owns the flow cookie's size.
-func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.CookieConfig, req wiring.OIDCBegin) (authURL string, err error) { //nolint:gocritic // hugeParam: the operation set's request, read once
+func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.CookieConfig, req wiring.OIDCBegin) (authURL string, err error) {
 	if len(req.Redirect) > access.MaxOIDCRedirectBytes {
 		return "", access.ErrOIDCRedirectTooLong
 	}

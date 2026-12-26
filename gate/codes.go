@@ -8,7 +8,7 @@ import (
 )
 
 // Codes is every code route r can answer, in access.Codes() order.
-func Codes(r Route) []access.Code { //nolint:gocritic // hugeParam: a Route is the caller's table row
+func Codes(r Route) []access.Code {
 	can := []access.Code{access.CodeMethodNotAllowed}
 	if r.Class != Public {
 		can = append(can, admission.Codes...)

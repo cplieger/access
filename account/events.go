@@ -219,7 +219,7 @@ type EventActor struct {
 // deliver hands ev to Config.OnEvent in the calling goroutine. A panic in
 // the hook is recovered and logged at ERROR (panicAttrs): the write has
 // committed, and the operation must not fail after the fact.
-func (s *Service) deliver(ev Event) { //nolint:gocritic // hugeParam: each event is built for this one call
+func (s *Service) deliver(ev Event) {
 	if s.onEvent == nil {
 		return
 	}

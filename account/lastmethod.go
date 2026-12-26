@@ -59,7 +59,7 @@ func requireHeld(ctx context.Context, tx Tx, u *access.User, c credential) error
 // owner's link never count. The app decides with access.CanDisableMethod.
 // ErrServiceClosed, ErrRulesInvalid for an invalid st.Rules, ErrNotFound for
 // an unknown user, or the store's error.
-func (s *Service) UsableMethods(ctx context.Context, tx Tx, userID int64, st MethodState) (access.MethodAvailability, error) { //nolint:gocritic // hugeParam: the caller's one MethodState value
+func (s *Service) UsableMethods(ctx context.Context, tx Tx, userID int64, st MethodState) (access.MethodAvailability, error) {
 	if s.closed.Load() {
 		return access.MethodAvailability{}, ErrServiceClosed
 	}
@@ -81,7 +81,7 @@ func (s *Service) UsableMethods(ctx context.Context, tx Tx, userID int64, st Met
 // It counts the methods left after gone under r and the published relying
 // party and provider. No method left is a refused ErrLastMethod; a store
 // error is returned as it is.
-func (s *Service) guardLastMethod(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) guardLastMethod(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) error {
 	st := MethodState{Rules: r.Rules, RPID: r.rpID()}
 	if set, err := r.oidcOps(); err == nil {
 		st.OIDCIssuer = set.Issuer
@@ -103,7 +103,7 @@ func (s *Service) guardLastMethod(ctx context.Context, tx Tx, r opRules, u *acce
 // a password behind a code none can answer (codeAnswerable) counts for
 // nothing; a live temporary password, whose sign-in asks for no code, is a
 // password.
-func (s *Service) signInAvailability(ctx context.Context, tx Tx, st MethodState, u *access.User, gone credential) (access.MethodAvailability, error) { //nolint:gocritic // hugeParam: the operation's one MethodState value
+func (s *Service) signInAvailability(ctx context.Context, tx Tx, st MethodState, u *access.User, gone credential) (access.MethodAvailability, error) {
 	avail, err := s.availability(ctx, tx, st, u, gone)
 	if err != nil {
 		return access.MethodAvailability{}, err
@@ -144,7 +144,7 @@ func (s *Service) liveTemporaryPassword(ctx context.Context, tx Tx, userID int64
 // availability is what u, as tx read it, holds and signs in with under st,
 // leaving out gone, with the SSO mode ignored, as an owner counts its
 // methods. A store error is returned as it is.
-func (s *Service) availability(ctx context.Context, tx Tx, st MethodState, u *access.User, gone credential) (access.MethodAvailability, error) { //nolint:gocritic // hugeParam: the operation's one MethodState value
+func (s *Service) availability(ctx context.Context, tx Tx, st MethodState, u *access.User, gone credential) (access.MethodAvailability, error) {
 	usable := func(m access.Method) bool { return methodUsable(ctx, tx, st.Rules, u, m) }
 	var (
 		avail access.MethodAvailability
@@ -174,7 +174,7 @@ func (s *Service) passwordSignsIn(ctx context.Context, tx Tx, u *access.User) (b
 
 // codeAnswerable reports whether a code can match where a password sign-in
 // of u asks for one: TOTP is off, or u holds no record, or an answerable one.
-func (s *Service) codeAnswerable(ctx context.Context, tx Tx, r Rules, u *access.User) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) codeAnswerable(ctx context.Context, tx Tx, r Rules, u *access.User) (bool, error) {
 	if !s.totpOn(opRules{Rules: r}) {
 		return true, nil
 	}

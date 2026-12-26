@@ -42,12 +42,12 @@ func (h *Handler) setDevice(w http.ResponseWriter, device access.Secret) {
 }
 
 // setIssued sets a rotated session's cookie and the device cookie it carries.
-func (h *Handler) setIssued(w http.ResponseWriter, is account.Issued) { //nolint:gocritic // hugeParam: account's own result, read once
+func (h *Handler) setIssued(w http.ResponseWriter, is account.Issued) {
 	h.setSession(w, is.Token)
 	h.setDevice(w, is.DeviceCookie)
 }
 
-func (h *Handler) setSignedIn(w http.ResponseWriter, s account.SignedIn) { //nolint:gocritic // hugeParam: as setIssued
+func (h *Handler) setSignedIn(w http.ResponseWriter, s account.SignedIn) {
 	h.setSession(w, s.Token)
 	h.setDevice(w, s.DeviceCookie)
 }

@@ -65,7 +65,7 @@ var errRecoveryCodeUndrawn = errors.New("account: a recovery code is due and non
 // else after a run whose issue rule found one due rolled back, so fn resets
 // what it sets outside. No hash runs inside a transaction. A failed draw is
 // a *drawError, with no change committed.
-func (s *Service) issuingChange(ctx context.Context, o origin, b backing, drawFirst bool, fn func(tx Tx, j *journal, code *issuable) error) error { //nolint:gocritic // hugeParam: the change's one origin
+func (s *Service) issuingChange(ctx context.Context, o origin, b backing, drawFirst bool, fn func(tx Tx, j *journal, code *issuable) error) error {
 	if !drawFirst {
 		err := s.change(ctx, o, func(tx Tx, j *journal) error { return fn(tx, j, nil) })
 		if !errors.Is(err, errRecoveryCodeUndrawn) {
@@ -94,7 +94,7 @@ func (d *drawError) Unwrap() error { return d.err }
 // stores code's hash, journals EventRecoveryCodeIssued by actor and returns
 // the code to show once; otherwise the zero Secret. A code due with code nil
 // is errRecoveryCodeUndrawn, for issuingChange.
-func (s *Service) issueRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRules, u *access.User, code *issuable, actor EventActor) (access.Secret, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) issueRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRules, u *access.User, code *issuable, actor EventActor) (access.Secret, error) {
 	if u.PasswordHash.IsZero() {
 		return access.Secret{}, nil
 	}
@@ -133,7 +133,7 @@ func (s *Service) storeRecoveryCode(ctx context.Context, tx Tx, j *journal, u *a
 // disabled user when it commits is ErrSessionGone. The new code is drawn
 // and hashed only once the proof verifies; a busy hasher then answers
 // access.ErrHashBusy with the proof spent (settleProof).
-func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access.Principal, proof SecondFactorProof) (access.Secret, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access.Principal, proof SecondFactorProof) (access.Secret, error) {
 	r, _, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return access.Secret{}, err
@@ -170,7 +170,7 @@ func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access
 // regenerateIn is RegenerateRecoveryCode's change on p's live session: the
 // user, the mode and the code it replaces re-read, the proof committed,
 // then code stored.
-func (s *Service) regenerateIn(ctx context.Context, tx Tx, j *journal, p access.Principal, pr *proven, code *issuable) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) regenerateIn(ctx context.Context, tx Tx, j *journal, p access.Principal, pr *proven, code *issuable) error {
 	cur, _, err := s.ownSessionIn(ctx, tx, p)
 	if err != nil {
 		return err

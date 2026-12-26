@@ -87,7 +87,7 @@ func (u *User) Clone() *User {
 // LogValue emits the id, username, role, owner and waiting flags, and
 // presence markers for the password hash, the WebAuthn handle and the OIDC
 // link.
-func (u User) LogValue() slog.Value { //nolint:gocritic // hugeParam: a value receiver applies LogValue to a User value too
+func (u User) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.Int64("id", u.ID),
 		slog.String("username", u.Username),
@@ -128,7 +128,7 @@ type Session struct {
 }
 
 // LogValue emits the session's identity and times, never the hash.
-func (s Session) LogValue() slog.Value { //nolint:gocritic // hugeParam: a value receiver applies LogValue to a Session value too
+func (s Session) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("id", s.ID),
 		slog.Int64("user_id", s.UserID),
@@ -331,7 +331,7 @@ type KeySecret struct {
 
 // ParentKeyID is the key that minted k (the second-last ID of LineageIDs),
 // or 0 for a key a session or an out-of-band actor minted.
-func (k Key) ParentKeyID() int64 { //nolint:gocritic // hugeParam: a value receiver keeps it callable on a non-addressable Key
+func (k Key) ParentKeyID() int64 {
 	if n := len(k.LineageIDs); n >= 2 {
 		return k.LineageIDs[n-2]
 	}
@@ -357,7 +357,7 @@ func (k *Key) Clone() *Key {
 }
 
 // LogValue emits the id, user, prefix, suffix and scopes, never KeyHash.
-func (k Key) LogValue() slog.Value { //nolint:gocritic // hugeParam: a value receiver applies LogValue to a Key value too
+func (k Key) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.Int64("id", k.ID),
 		slog.Int64("user_id", k.UserID),
@@ -396,7 +396,7 @@ type OneTimeToken struct {
 }
 
 // LogValue emits the ID, purpose, issuer key and expiry, never Hash.
-func (t OneTimeToken) LogValue() slog.Value { //nolint:gocritic // hugeParam: a value receiver applies LogValue to a token value too
+func (t OneTimeToken) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("id", t.ID),
 		slog.String("purpose", string(t.Purpose)),
@@ -455,7 +455,7 @@ func (a *KeyAttribution) Clone() *KeyAttribution {
 }
 
 // Contains reports whether keyID is in KeyLineage.
-func (a KeyAttribution) Contains(keyID int64) bool { //nolint:gocritic // hugeParam: a value receiver keeps it callable on a non-addressable record
+func (a KeyAttribution) Contains(keyID int64) bool {
 	return slices.Contains(a.KeyLineage, keyID)
 }
 

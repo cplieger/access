@@ -15,7 +15,7 @@ import (
 // other actor ErrSessionRequired before any read. An unreachable key is ErrNotFound;
 // then Policy (OpRotateKey) decides on the key's user as stored, an expired key is
 // a refused key_expired, and one EventKeyRotated follows the commit.
-func (s *Service) RotateAPIKey(ctx context.Context, a Actor, id int64) (RotatedKey, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) RotateAPIKey(ctx context.Context, a Actor, id int64) (RotatedKey, error) {
 	r, session, err := s.admitRotation(a)
 	if err != nil {
 		return RotatedKey{}, err
@@ -71,7 +71,7 @@ func (s *Service) RotateAPIKey(ctx context.Context, a Actor, id int64) (RotatedK
 // operation's Rules, and for a principal a full session within a recent
 // full sign-in, which it returns; an out-of-band actor gets the zero
 // Principal.
-func (s *Service) admitRotation(a Actor) (opRules, access.Principal, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) admitRotation(a Actor) (opRules, access.Principal, error) {
 	r, err := s.beginOver(a.secure())
 	if err != nil {
 		return opRules{}, access.Principal{}, err
@@ -93,7 +93,7 @@ func (s *Service) admitRotation(a Actor) (opRules, access.Principal, error) { //
 // own user's for a session, every user's otherwise. A key a cannot reach,
 // or whose user tx lacks, is a refused ErrNotFound; then the Policy
 // decides on the key's user, and an expired key is a refused key_expired.
-func (s *Service) keyToRotate(ctx context.Context, tx Tx, a Actor, session access.Principal, id int64, now time.Time) (access.Key, error) { //nolint:gocritic // hugeParam: the operation's Actor and Principal
+func (s *Service) keyToRotate(ctx context.Context, tx Tx, a Actor, session access.Principal, id int64, now time.Time) (access.Key, error) {
 	key, found, err := tx.APIKeyByID(ctx, id)
 	if err != nil {
 		return access.Key{}, err

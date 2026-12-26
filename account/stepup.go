@@ -15,7 +15,7 @@ import (
 // limited on the account and device and counted like PasswordLogin's without
 // an allowance slot. A wrong or locked password is ErrInvalidCredentials, a
 // session rotated or ended meanwhile ErrSessionGone.
-func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Principal, password access.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Principal, password access.Secret) (Issued, error) {
 	r, sess, err := s.passwordStepUpAdmitted(ctx, c, p)
 	if err != nil {
 		return Issued{}, err
@@ -64,7 +64,7 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 
 // passwordStepUpAdmitted is StepUpPassword's refusals before any limiter
 // charge, in its godoc's order, the operation's Rules and p's liveSession.
-func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access.Principal) (opRules, liveSession, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access.Principal) (opRules, liveSession, error) {
 	r, err := s.beginOver(c.Secure && p.Secure)
 	if err != nil {
 		return opRules{}, liveSession{}, err
@@ -89,7 +89,7 @@ func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access
 // second factor (ErrSecondFactorHeld) and a password whose record is unlocked
 // in c's trust context (ErrInvalidCredentials). It answers a refusal or a
 // store error.
-func (s *Service) passwordStepUp(ctx context.Context, tx Tx, r opRules, c Client, u *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value and the request's Client
+func (s *Service) passwordStepUp(ctx context.Context, tx Tx, r opRules, c Client, u *access.User) error {
 	if r.DisablePasswordLogin {
 		return refuse(ErrPasswordLoginDisabled)
 	}
@@ -108,7 +108,7 @@ func (s *Service) passwordStepUp(ctx context.Context, tx Tx, r opRules, c Client
 // refuseLocked is refusal, refused, while u's record of m is locked in the
 // trust context the next counted attempt from c gets (Limiter.Trusted on
 // c's device cookie), read through tx.
-func (s *Service) refuseLocked(ctx context.Context, tx Tx, c Client, u *access.User, m access.Method, refusal error) error { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) refuseLocked(ctx context.Context, tx Tx, c Client, u *access.User, m access.Method, refusal error) error {
 	trusted := s.limiter.Trusted(ratelimit.UserKey(u.ID), c.Device)
 	rec, found, err := tx.AuthFailure(ctx, FailureRef{Name: failureName(s.failureMAC(), u.ID, u.Username), Method: m, Trusted: trusted})
 	switch {
@@ -122,7 +122,7 @@ func (s *Service) refuseLocked(ctx context.Context, tx Tx, c Client, u *access.U
 
 // refuseHeld is a refused ErrSecondFactorHeld, read through tx, for a user
 // holding a second factor: a password alone never steps them up.
-func (s *Service) refuseHeld(ctx context.Context, tx Tx, r opRules, u *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) refuseHeld(ctx context.Context, tx Tx, r opRules, u *access.User) error {
 	held, err := s.secondFactorHeld(ctx, tx, r, u)
 	switch {
 	case err != nil:

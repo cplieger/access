@@ -15,7 +15,7 @@ import (
 // u holds while TOTP is on.
 // A passkey never counts: WebAuthn refuses an IP address as a relying-party
 // ID (WebAuthn Level 3, RP ID), and the break-glass address is one.
-func (s *Service) breakGlassIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone ...access.Method) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) breakGlassIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone ...access.Method) (bool, error) {
 	temp, found, err := tx.TemporaryPasswordByUserID(ctx, u.ID)
 	switch {
 	case err != nil:
@@ -68,7 +68,7 @@ func (s *Service) factorUsableIn(ctx context.Context, tx Tx, u *access.User, gon
 // record tx holds turns it on, for a change that keeps or grants owner
 // authority: sign-in asks what r asks, and reading the record inside the
 // change orders it with the write that applies the rule.
-func breakGlassRuleIn(ctx context.Context, tx Tx, r opRules) (opRules, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func breakGlassRuleIn(ctx context.Context, tx Tx, r opRules) (opRules, error) {
 	p, _, err := tx.SessionPolicy(ctx)
 	r.RequireSecondFactor = r.RequireSecondFactor || p.RequireSecondFactor
 	return r, err
@@ -76,7 +76,7 @@ func breakGlassRuleIn(ctx context.Context, tx Tx, r opRules) (opRules, error) { 
 
 // ownerPathIn is breakGlassIn under breakGlassRuleIn, for a grant of owner
 // authority to u.
-func (s *Service) ownerPathIn(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) ownerPathIn(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) {
 	r, err := breakGlassRuleIn(ctx, tx, r)
 	if err != nil {
 		return false, err
@@ -91,7 +91,7 @@ func (s *Service) ownerPathIn(ctx context.Context, tx Tx, r opRules, u *access.U
 // ErrOwnerNeedsBreakGlass. A non-owner, and an owner already without the
 // path, pass, so the host remediation that adds a credential at a time is
 // never refused.
-func (s *Service) guardBreakGlass(ctx context.Context, tx Tx, r opRules, u *access.User, gone ...access.Method) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) guardBreakGlass(ctx context.Context, tx Tx, r opRules, u *access.User, gone ...access.Method) error {
 	if !isOwner(u) {
 		return nil
 	}
@@ -148,7 +148,7 @@ func (s *Service) BreakGlass(ctx context.Context, tx Tx) ([]int64, error) {
 // from an enabled owner who holds it now, or that turn
 // Rules.RequireSecondFactor on while an enabled owner lacks the path under
 // them, are a *RulesError naming the field that removes it.
-func (s *Service) breakGlassRulesIn(ctx context.Context, tx Tx, cur, next opRules) error { //nolint:gocritic // hugeParam: the two Rules values compared
+func (s *Service) breakGlassRulesIn(ctx context.Context, tx Tx, cur, next opRules) error {
 	users, err := tx.ListUsers(ctx)
 	if err != nil {
 		return err
@@ -172,7 +172,7 @@ func (s *Service) breakGlassRulesIn(ctx context.Context, tx Tx, cur, next opRule
 
 // losesBreakGlass reports whether next leaves u without the break-glass
 // path that cur gives it, or, with turnsOn, without it at all.
-func (s *Service) losesBreakGlass(ctx context.Context, tx Tx, cur, next opRules, u *access.User, turnsOn bool) (bool, error) { //nolint:gocritic // hugeParam: the two Rules values compared
+func (s *Service) losesBreakGlass(ctx context.Context, tx Tx, cur, next opRules, u *access.User, turnsOn bool) (bool, error) {
 	after, err := s.breakGlassIn(ctx, tx, next, u)
 	if err != nil || after {
 		return false, err

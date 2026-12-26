@@ -56,7 +56,7 @@ func (v *apiKeyVerifier) Verify(ctx context.Context, r *http.Request) (Principal
 // write while the previous secret still verifies is [ErrAuthBackend], which
 // the caller answers; any other failure is logged. It writes nothing for a
 // previous secret's principal or a principal not from the API-key verifier.
-func (a *Authenticator) RecordUse(ctx context.Context, p Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (a *Authenticator) RecordUse(ctx context.Context, p Principal) error {
 	if !p.IsAPIKey() || p.viaPrevious {
 		return nil
 	}

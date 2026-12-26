@@ -69,7 +69,7 @@ func (s *routeSpec) auditSuffixes() []string {
 // emit prefixes the event's kind with the route's audit prefix, or its
 // name where it has none, fills its address from the request's Client and
 // hands it to Config.Audit.
-func (h *Handler) emit(c *call, e access.AuditEvent) { //nolint:gocritic // hugeParam: one event, built per request
+func (h *Handler) emit(c *call, e access.AuditEvent) {
 	if h.audit == nil {
 		return
 	}
@@ -84,7 +84,7 @@ func (h *Handler) emit(c *call, e access.AuditEvent) { //nolint:gocritic // huge
 // account carried one (method_locked), else the answer's Reason, else its
 // code without the prefix. A refused credential leaves no principal, so its
 // method and key ID come from the *access.InvalidCredentialError.
-func (h *Handler) auditFailure(c *call, err error, e access.Error) { //nolint:gocritic // hugeParam: the answer just mapped
+func (h *Handler) auditFailure(c *call, err error, e access.Error) {
 	kind := AuditFailure
 	if e.Code == access.CodeRateLimited {
 		kind = AuditRateLimited
@@ -105,7 +105,7 @@ func (h *Handler) auditFailure(c *call, err error, e access.Error) { //nolint:go
 
 // auditSuccess emits a sign-in or a step-up that account committed; u,
 // when known, names the user.
-func (h *Handler) auditSuccess(c *call, u *access.User, s access.Session) { //nolint:gocritic // hugeParam: account's committed session, read once
+func (h *Handler) auditSuccess(c *call, u *access.User, s access.Session) {
 	e := access.AuditEvent{Kind: AuditSuccess, Success: true, SessionID: s.ID, UserID: s.UserID, Method: s.AuthMethod}
 	if u != nil {
 		e.Username = u.Username
@@ -119,7 +119,7 @@ func (h *Handler) auditWaiting(c *call, u *access.User) {
 	h.emit(c, access.AuditEvent{Kind: AuditWaiting, Username: u.Username, UserID: u.ID})
 }
 
-func principalUser(p access.Principal) int64 { //nolint:gocritic // hugeParam: the Principal Authenticate returned
+func principalUser(p access.Principal) int64 {
 	if p.User == nil {
 		return 0
 	}

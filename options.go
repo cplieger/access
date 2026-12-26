@@ -85,7 +85,7 @@ type Config struct {
 
 // resolve returns cfg with its defaults filled in, or the reason [New]
 // refuses it.
-func (cfg Config) resolve() (Config, error) { //nolint:gocritic // hugeParam: the value receiver is the copy resolve fills and returns
+func (cfg Config) resolve() (Config, error) {
 	if cfg.Verifier != nil && nilcheck.Is(cfg.Verifier) {
 		return Config{}, errors.New("access: New: nil Verifier")
 	}

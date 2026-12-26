@@ -125,11 +125,11 @@ type testHooks struct {
 // the security log, moves the failure records to their user-ID names once
 // (moveFailureKeys), sweeps the failure records and applies the session
 // policy, returning any one's error, then sweeps until Shutdown.
-func New(ctx context.Context, cfg Config) (*Service, error) { //nolint:gocritic // hugeParam: a construction input, read once
+func New(ctx context.Context, cfg Config) (*Service, error) {
 	return newService(ctx, cfg, testHooks{})
 }
 
-func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, error) { //nolint:gocritic // hugeParam: as New
+func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, error) {
 	if err := validateConfig(cfg); err != nil {
 		return nil, err
 	}
@@ -247,7 +247,7 @@ func checkSessionCookie(cfg *Config) error {
 	return nil
 }
 
-func validateConfig(cfg Config) error { //nolint:gocritic // hugeParam: as New
+func validateConfig(cfg Config) error {
 	for _, f := range []struct {
 		v    any
 		name string
@@ -349,7 +349,7 @@ func (s *Service) CreateKeysScope() string { return s.keysScope }
 // RequireRecentAuth is access.RequireRecentAuth with the current
 // Rules().RecentAuth and Config.Now; accesshttp's recent_auth guard calls it.
 // An invalid Rules() value is ErrRulesInvalid.
-func (s *Service) RequireRecentAuth(p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) RequireRecentAuth(p access.Principal) error {
 	r, err := s.begin()
 	if err != nil {
 		return err
@@ -357,7 +357,7 @@ func (s *Service) RequireRecentAuth(p access.Principal) error { //nolint:gocriti
 	return s.recentAuth(r, p)
 }
 
-func (s *Service) recentAuth(r opRules, p access.Principal) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+func (s *Service) recentAuth(r opRules, p access.Principal) error {
 	return access.RequireRecentAuth(p, r.RecentAuth, s.now())
 }
 
@@ -365,7 +365,7 @@ func (s *Service) recentAuth(r opRules, p access.Principal) error { //nolint:goc
 // Rules().RecentAuth and Config.Now, for an app's own change to how anyone
 // signs in, who the app believes a client is, or where a secret goes. An
 // invalid Rules() value is ErrRulesInvalid.
-func (s *Service) RequireRecentFullAuth(p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) RequireRecentFullAuth(p access.Principal) error {
 	r, err := s.begin()
 	if err != nil {
 		return err
@@ -373,7 +373,7 @@ func (s *Service) RequireRecentFullAuth(p access.Principal) error { //nolint:goc
 	return s.recentFullAuth(r, p)
 }
 
-func (s *Service) recentFullAuth(r opRules, p access.Principal) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+func (s *Service) recentFullAuth(r opRules, p access.Principal) error {
 	return access.RequireRecentFullAuth(p, r.RecentAuth, s.now())
 }
 
@@ -383,7 +383,7 @@ func (s *Service) recentFullAuth(r opRules, p access.Principal) error { //nolint
 // non-empty. Otherwise ErrSessionRequired when scope is empty, and
 // ErrScopeRequired. It reads the request's principal only: the operation it
 // guards re-reads a key's authority inside its transaction.
-func (s *Service) RequireKeyScope(p access.Principal, scope string) error { //nolint:gocritic // hugeParam: as RequireRecentAuth
+func (s *Service) RequireKeyScope(p access.Principal, scope string) error {
 	if s.closed.Load() {
 		return ErrServiceClosed
 	}
@@ -398,7 +398,7 @@ func (s *Service) RequireKeyScope(p access.Principal, scope string) error { //no
 // key, a custom verifier's principal or a bypass principal when scope is
 // set. It reads the request's principal only: the write it guards
 // re-checks a key's authority inside its Update.
-func (s *Service) RequireKeyPermission(p access.Principal, scope string) error { //nolint:gocritic // hugeParam: as RequireRecentAuth
+func (s *Service) RequireKeyPermission(p access.Principal, scope string) error {
 	r, err := s.begin()
 	if err != nil {
 		return err
@@ -409,7 +409,7 @@ func (s *Service) RequireKeyPermission(p access.Principal, scope string) error {
 // admitKey is the one shape of both guards: a session gets session's
 // answer, an empty scope ErrSessionRequired, a key carrying scope nil, and
 // anything else ErrScopeRequired.
-func admitKey(p access.Principal, scope string, session func() error) error { //nolint:gocritic // hugeParam: as RequireRecentAuth
+func admitKey(p access.Principal, scope string, session func() error) error {
 	switch {
 	case p.IsSession():
 		return session()
@@ -426,7 +426,7 @@ func admitKey(p access.Principal, scope string, session func() error) error { //
 // a session answering recent instead of recentAuth, then the principal's
 // user: the zero Actor and a principal naming no user are
 // ErrSessionRequired.
-func admitPermission(r opRules, a Actor, scope string, recent func(opRules, access.Principal) error) (access.Principal, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func admitPermission(r opRules, a Actor, scope string, recent func(opRules, access.Principal) error) (access.Principal, error) {
 	p, ok := a.Principal()
 	if !ok {
 		return access.Principal{}, ErrSessionRequired
@@ -496,7 +496,7 @@ type opRules struct {
 // operationRules resolves Config.Passkeys and Config.OIDC once for an
 // operation under r. Wired single sign-on is off, unresolved, while r
 // holds it off (ErrOIDCMultiFactorUnset).
-func (s *Service) operationRules(r Rules) opRules { //nolint:gocritic // hugeParam: as withDefaults
+func (s *Service) operationRules(r Rules) opRules {
 	keys, keysOn := wiring.ResolvePasskeys(s.passkeys)
 	out := opRules{Rules: r, passkeys: keys, passkeysOn: keysOn, oidcOff: ErrOIDCUnavailable}
 	if wiring.OIDCWired(s.oidc) && r.multiFactorUnset() {
@@ -522,7 +522,7 @@ func (r *opRules) rpID() string { return r.passkeys.ID }
 // breach mode needs Config.Breach, RequireSecondFactor a wired second
 // factor (Config.TOTP or Config.Passkeys set), and the kept single-user
 // declaration refuses provisioning and registration.
-func (s *Service) checkRules(r Rules) error { //nolint:gocritic // hugeParam: as Rules.Validate
+func (s *Service) checkRules(r Rules) error {
 	if err := r.Validate(); err != nil {
 		return err
 	}
@@ -542,7 +542,7 @@ func (s *Service) checkRules(r Rules) error { //nolint:gocritic // hugeParam: as
 // totpOn reports whether TOTP is usable under r: wired by Config.TOTP and
 // not turned off by Rules.DisableTOTP. Every reader of a TOTP record asks
 // it, so a record reads as absent while it is false.
-func (s *Service) totpOn(r opRules) bool { return s.totp.Sealer != nil && !r.DisableTOTP } //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) totpOn(r opRules) bool { return s.totp.Sealer != nil && !r.DisableTOTP }
 
 func (s *Service) now() time.Time {
 	if s.clock != nil {

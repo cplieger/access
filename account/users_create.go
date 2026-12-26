@@ -20,7 +20,7 @@ type NewUser struct {
 // the Update (ErrSessionGone). A key is re-read there too (key_not_current),
 // needs its current secret (key_retiring), creates a RoleUser only
 // (admin_target), and appends a created attribution with its LineageIDs.
-func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.User, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.User, error) {
 	r, err := s.beginOver(a.secure())
 	if err != nil {
 		return nil, err
@@ -59,7 +59,7 @@ func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.
 // createUserIn is CreateUser's Update: a's authority, the Policy on the
 // user set read in tx, the admin-target rule, the user, and a key's
 // created attribution.
-func (s *Service) createUserIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, user *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func (s *Service) createUserIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, user *access.User) error {
 	ua, err := s.userAdminIn(ctx, tx, j, r, OpCreateUser, a)
 	if err != nil {
 		return err

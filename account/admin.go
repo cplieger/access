@@ -38,7 +38,7 @@ type userAdmin struct {
 // store call: RequireKeyPermission under ManageUsersScope for a principal,
 // which refuses a bypass principal. An out-of-band actor passes; the zero
 // Actor is ErrSessionRequired.
-func (s *Service) admitUserAdmin(r opRules, a Actor) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func (s *Service) admitUserAdmin(r opRules, a Actor) error {
 	if a.isOutOfBand() {
 		return nil
 	}
@@ -51,7 +51,7 @@ func (s *Service) admitUserAdmin(r opRules, a Actor) error { //nolint:gocritic /
 // ManageUsersScope (key_not_current), a session's from its live session and
 // enabled user (ErrSessionGone) and its recent sign-in, so the Policy decides
 // on the stored role, and an out-of-band actor as it is.
-func (s *Service) userAdminIn(ctx context.Context, tx Tx, j *journal, r opRules, op Operation, a Actor) (userAdmin, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func (s *Service) userAdminIn(ctx context.Context, tx Tx, j *journal, r opRules, op Operation, a Actor) (userAdmin, error) {
 	p, ok := a.Principal()
 	if !ok || !p.IsAPIKey() {
 		actor, err := s.recentActorIn(ctx, tx, r, a, s.recentAuth)
@@ -92,7 +92,7 @@ func (ua *userAdmin) issue(tok *access.OneTimeToken) {
 // KeyLineage contains that key, whether the key is live or gone. Each row
 // carries the KeyLineage of the user's most recent record the filter
 // matched. It writes nothing.
-func (s *Service) Users(ctx context.Context, p access.Principal, f UserFilter) ([]ListedUser, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) Users(ctx context.Context, p access.Principal, f UserFilter) ([]ListedUser, error) {
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return nil, err
@@ -180,7 +180,7 @@ func lineageByUser(records []access.KeyAttribution, f UserFilter) map[int64][]in
 // either one on an account above RoleUser every live invite no key issued; a
 // rename keeps every credential. A user left usable loses any Dormant temporary
 // password.
-func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int64, ch UserChange) (*access.User, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int64, ch UserChange) (*access.User, error) {
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return nil, err
@@ -238,7 +238,7 @@ type userUpdate struct {
 	usable                    bool // the stored mode keeps none of the changed user's local methods dormant
 }
 
-func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, op Operation, a Actor, userID int64, ch UserChange, res *userUpdate) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, op Operation, a Actor, userID int64, ch UserChange, res *userUpdate) error {
 	ua, err := s.userAdminIn(ctx, tx, j, r, op, a)
 	if err != nil {
 		return err
@@ -280,7 +280,7 @@ func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, 
 // authorizeChange asks OpSetRole for a set role, then OpSetEnabled for a
 // set enabled state on users with that role applied, then OpRename for a set
 // username, each under the owner protections.
-func (s *Service) authorizeChange(ctx context.Context, actor Actor, target *access.User, users []access.User, userID int64, ch UserChange) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) authorizeChange(ctx context.Context, actor Actor, target *access.User, users []access.User, userID int64, ch UserChange) error {
 	if ch.Role != nil {
 		role := cmp.Or(*ch.Role, access.RoleUser)
 		d := Decision{Op: OpSetRole, Actor: actor, Target: target, Role: role, Users: users}
@@ -316,7 +316,7 @@ func (s *Service) authorizeOwned(ctx context.Context, d *Decision) error {
 // values, with their revocations and a key's attribution, inside tx. An
 // enable grants an owner its authority again, so an owner lacking the
 // break-glass path is refused as a promotion is.
-func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *userAdmin, target *access.User, ch UserChange, res *userUpdate) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *userAdmin, target *access.User, ch UserChange, res *userUpdate) error {
 	res.user = target.Clone()
 	was := target.Role
 	if !setChanged(target, ch, res) {
@@ -373,7 +373,7 @@ func setChanged(target *access.User, ch UserChange, res *userUpdate) bool {
 
 // guardOwnerEnable refuses an enable (moved) that makes target, an owner,
 // enabled while it lacks the break-glass path.
-func (s *Service) guardOwnerEnable(ctx context.Context, tx Tx, r opRules, target *access.User, moved bool) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) guardOwnerEnable(ctx context.Context, tx Tx, r opRules, target *access.User, moved bool) error {
 	if !moved || !isOwner(target) {
 		return nil
 	}
@@ -438,7 +438,7 @@ func (s *Service) addUserUpdate(j *journal, userID int64, actor EventActor, res 
 // call on a missing user is ErrNotFound. A key deletes RoleUser targets only
 // (admin_target). EventUserDeleted names the deleted sessions; one
 // EventKeyRevoked per key and withdrawInvites' events follow.
-func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int64) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int64) error {
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return err
@@ -507,7 +507,7 @@ func deleteUserCascade(ctx context.Context, tx Tx, userID int64) (sessions []str
 // adminTargetIn is an admin-channel verb's authority on userID inside tx,
 // before any write: the Policy on op and the owner protections for a, then
 // existence (ErrNotFound), returning the target.
-func (s *Service) adminTargetIn(ctx context.Context, tx Tx, op Operation, a Actor, userID int64) (*access.User, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) adminTargetIn(ctx context.Context, tx Tx, op Operation, a Actor, userID int64) (*access.User, error) {
 	target, found, users, err := targetIn(ctx, tx, userID)
 	if err != nil {
 		return nil, err

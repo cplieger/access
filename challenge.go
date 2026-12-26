@@ -13,7 +13,7 @@ import (
 // auth_key_required, gets the bare Bearer realm="R"; any other refusal
 // leaves h unchanged. scope is empty
 // or one RFC 6750 scope-token; any other panics, as a programming error.
-func (a *Authenticator) Challenge(h http.Header, e Error, scope string) { //nolint:gocritic // hugeParam: the ErrorWriter takes the Error by value
+func (a *Authenticator) Challenge(h http.Header, e Error, scope string) {
 	if scope != "" && !scopetoken.Valid(scope) {
 		panic("access: Challenge: scope is not an RFC 6750 scope-token")
 	}

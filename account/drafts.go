@@ -52,7 +52,7 @@ func (entry *pending) hash(ctx context.Context, h hashShares, text string) (acce
 // then the ticket's methods, read through the Store; then c's IP attempt,
 // the breach lookup charged by charge (checkBreach) and the hash. A draft
 // replaces its token's earlier one (pendingCache.put).
-func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, password access.Secret, charge func() error, checks func() (access.User, draftOf, error)) (LoginResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, password access.Secret, charge func() error, checks func() (access.User, draftOf, error)) (LoginResult, error) {
 	var (
 		u       access.User
 		d       draftOf
@@ -102,7 +102,7 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 // page: a user a new sign-in would ask for a second factor
 // (asksSecondFactor) is access.ErrTokenInvalid. A recovery's and a
 // temporary password's do not.
-func (s *Service) enrolAccountIn(ctx context.Context, tx Tx, r opRules, entry *pending, acc *accepted) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) enrolAccountIn(ctx context.Context, tx Tx, r opRules, entry *pending, acc *accepted) (*access.User, error) {
 	if entry.ticket.draft != nil {
 		return s.draftAccountIn(ctx, tx, r, entry, acc)
 	}
@@ -126,7 +126,7 @@ func (s *Service) enrolAccountIn(ctx context.Context, tx Tx, r opRules, entry *p
 // registration's admitRegistrantIn under the finish's r, or an
 // invite's stored mode and acceptIn. An invite spent or whose
 // issuer is refused since step 1 sets acc.spent and creates no one.
-func (s *Service) draftAccountIn(ctx context.Context, tx Tx, r opRules, entry *pending, acc *accepted) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) draftAccountIn(ctx context.Context, tx Tx, r opRules, entry *pending, acc *accepted) (*access.User, error) {
 	now := s.now()
 	*acc = accepted{user: entry.user}
 	acc.user.CreatedAt, acc.user.UpdatedAt = now, now

@@ -115,7 +115,7 @@ func (s *Service) MethodReadiness(_ context.Context) ([]MethodReady, error) {
 
 // methodStates derives each method's state from the one opRules every
 // operation runs under, so the read and the operations cannot disagree.
-func (s *Service) methodStates(r opRules) []MethodReady { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) methodStates(r opRules) []MethodReady {
 	causes := [len(readyMethods)]ReadyCause{}
 	if r.DisablePasswordLogin {
 		causes[0] = CauseOff

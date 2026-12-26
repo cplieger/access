@@ -34,7 +34,7 @@ func canonicalUsername(name string) (string, error) {
 // checkPassword is the shared local password rule of every set path:
 // length, the context of username and Rules.ForbiddenWords, then the
 // common-password list. The breach lookup is checkBreach's.
-func checkPassword(r opRules, username string, pw access.Secret) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func checkPassword(r opRules, username string, pw access.Secret) error {
 	text := pw.Reveal()
 	if err := access.ValidatePasswordLength(text); err != nil {
 		return err
@@ -53,7 +53,7 @@ func checkPassword(r opRules, username string, pw access.Secret) error { //nolin
 // BreachOff charges and calls nothing. A caller whose ctx ended, before the
 // charge or during the lookup, gets that context's error under either mode,
 // with no WARN: fail-open covers only the breach service failing to answer.
-func (s *Service) checkBreach(ctx context.Context, r opRules, pw access.Secret, charge func() error) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) checkBreach(ctx context.Context, r opRules, pw access.Secret, charge func() error) error {
 	if r.Breach == BreachOff {
 		return nil
 	}
@@ -83,7 +83,7 @@ func (s *Service) checkBreach(ctx context.Context, r opRules, pw access.Secret, 
 }
 
 // anonymousLookup charges a breach lookup to c's IP request window.
-func (s *Service) anonymousLookup(c Client) func() error { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) anonymousLookup(c Client) func() error {
 	return func() error { return s.limiter.Request(ratelimit.IPKey(c.IP())) }
 }
 

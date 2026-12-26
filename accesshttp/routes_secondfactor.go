@@ -160,7 +160,7 @@ func servePendingPasskeyFinish(h *Handler, c *call) error {
 // enrolled answers a pending enrolment finish or a passkey registration:
 // EnrolmentOutcome's signed_in with the session's cookies, or its
 // credential_set or waiting_approval with none.
-func (h *Handler) enrolled(c *call, out account.EnrolmentResult) { //nolint:gocritic // hugeParam: account's own result, read once
+func (h *Handler) enrolled(c *call, out account.EnrolmentResult) {
 	if wt := out.Waiting; wt != nil {
 		h.auditWaiting(c, wt.User)
 		c.answer(EnrolmentOutcome{WaitingApproval: true, RecoveryCode: wt.RecoveryCode.Reveal()})

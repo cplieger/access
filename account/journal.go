@@ -21,7 +21,7 @@ type origin struct {
 }
 
 // by is a change a makes, from its principal's request address.
-func by(a Actor) origin { //nolint:gocritic // hugeParam: as Principal
+func by(a Actor) origin {
 	o := origin{actor: a}
 	if a.kind == actorPrincipal {
 		o.ip = a.principal.IP
@@ -30,7 +30,7 @@ func by(a Actor) origin { //nolint:gocritic // hugeParam: as Principal
 }
 
 // byClient is a change a makes from c's address.
-func byClient(a Actor, c Client) origin { //nolint:gocritic // hugeParam: as Principal and the request's Client
+func byClient(a Actor, c Client) origin {
 	return origin{actor: a, ip: c.IP(), userAgent: sanitizeUserAgent(c.UserAgent)}
 }
 
@@ -57,7 +57,7 @@ type journal struct {
 // matter. After the commit it dispatches each entry's Event, Seq set, in Seq
 // order. An append or trim error rolls the change back and is answered like
 // any store error.
-func (s *Service) change(ctx context.Context, o origin, fn func(tx Tx, j *journal) error) error { //nolint:gocritic // hugeParam: the change's one origin
+func (s *Service) change(ctx context.Context, o origin, fn func(tx Tx, j *journal) error) error {
 	j := &journal{s: s}
 	err := s.update(ctx, func(tx Tx) error {
 		j.reset(o.ip)
@@ -84,7 +84,7 @@ func (j *journal) reset(ip netip.Addr) {
 
 // cacheActor caches a session actor's record before fn runs, as empty when
 // the session is already gone; a key actor's is cached by currentKeyActor.
-func (j *journal) cacheActor(ctx context.Context, tx Tx, a Actor) error { //nolint:gocritic // hugeParam: as Principal
+func (j *journal) cacheActor(ctx context.Context, tx Tx, a Actor) error {
 	u, ok := a.user()
 	if !ok || a.principal.SessionID == "" {
 		return nil
@@ -110,12 +110,12 @@ func (j *journal) add(evs ...Event) {
 }
 
 // addDetail is add with a library detail (a LogDetail constant).
-func (j *journal) addDetail(ev Event, detail string) { //nolint:gocritic // hugeParam: as add
+func (j *journal) addDetail(ev Event, detail string) {
 	j.record(ev, classOf(ev.Kind), detail, j.s.stamp())
 }
 
 // record is add with the class, detail and stamp the caller supplies.
-func (j *journal) record(ev Event, class LogClass, detail string, at time.Time) { //nolint:gocritic // hugeParam: as add
+func (j *journal) record(ev Event, class LogClass, detail string, at time.Time) {
 	j.entries = append(j.entries, LogEntry{At: at, IP: j.ip, Class: class, Detail: detail, Event: ev})
 }
 

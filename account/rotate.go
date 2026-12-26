@@ -16,7 +16,7 @@ type rotated struct {
 // rotate gives p's session a new token inside tx, with p's token hash as
 // the compare-and-swap, so a session rotated, ended or expired since p was
 // verified, or one of another user than userID, is ErrSessionGone.
-func (s *Service) rotate(ctx context.Context, tx Tx, p access.Principal, userID int64, stepUp access.Method) (rotated, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) rotate(ctx context.Context, tx Tx, p access.Principal, userID int64, stepUp access.Method) (rotated, error) {
 	var at time.Time
 	if stepUp != "" {
 		at = s.now()
@@ -26,7 +26,7 @@ func (s *Service) rotate(ctx context.Context, tx Tx, p access.Principal, userID 
 
 // rotateAt is rotate with the proof time at for a non-empty stepUp: when
 // its proof verified the user.
-func (s *Service) rotateAt(ctx context.Context, tx Tx, p access.Principal, userID int64, stepUp access.Method, at time.Time) (rotated, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) rotateAt(ctx context.Context, tx Tx, p access.Principal, userID int64, stepUp access.Method, at time.Time) (rotated, error) {
 	sess, err := s.principalSession(ctx, tx, p, userID)
 	if err != nil {
 		return rotated{}, err
@@ -37,7 +37,7 @@ func (s *Service) rotateAt(ctx context.Context, tx Tx, p access.Principal, userI
 // principalSession reads p's session inside tx; one rotated, ended or
 // expired since p was verified, or of another user than userID, is a refused
 // ErrSessionGone. A store may keep an expired session until its sweep.
-func (s *Service) principalSession(ctx context.Context, tx Tx, p access.Principal, userID int64) (*access.Session, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) principalSession(ctx context.Context, tx Tx, p access.Principal, userID int64) (*access.Session, error) {
 	sess, found, err := sessionByHash(ctx, tx, p.SessionTokenHash())
 	switch {
 	case err != nil:
@@ -51,7 +51,7 @@ func (s *Service) principalSession(ctx context.Context, tx Tx, p access.Principa
 // ownSessionIn is p's own enabled user and its live session, as tx reads
 // them, for a write p's session authorises. A disabled user, or a session
 // rotated, ended or expired since p was verified, is ErrSessionGone.
-func (s *Service) ownSessionIn(ctx context.Context, tx Tx, p access.Principal) (*access.User, *access.Session, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) ownSessionIn(ctx context.Context, tx Tx, p access.Principal) (*access.User, *access.Session, error) {
 	u, err := ownUserIn(ctx, tx, p)
 	switch {
 	case err != nil:
@@ -69,7 +69,7 @@ func (s *Service) ownSessionIn(ctx context.Context, tx Tx, p access.Principal) (
 // liveActorIn is a as tx reads it, for a write a's stored authority decides:
 // a session principal with its user as stored, or ErrSessionGone
 // (ownSessionIn). Any other actor passes as it is.
-func (s *Service) liveActorIn(ctx context.Context, tx Tx, a Actor) (Actor, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) liveActorIn(ctx context.Context, tx Tx, a Actor) (Actor, error) {
 	p, ok := a.Principal()
 	if !ok || !p.IsSession() {
 		return a, nil
@@ -85,7 +85,7 @@ func (s *Service) liveActorIn(ctx context.Context, tx Tx, a Actor) (Actor, error
 // recentActorIn is liveActorIn for a write that asks for a recent sign-in,
 // which recent (recentAuth or recentFullAuth) decides again: the one it
 // passed before its Update can run out while it waits for the store.
-func (s *Service) recentActorIn(ctx context.Context, tx Tx, r opRules, a Actor, recent func(opRules, access.Principal) error) (Actor, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func (s *Service) recentActorIn(ctx context.Context, tx Tx, r opRules, a Actor, recent func(opRules, access.Principal) error) (Actor, error) {
 	a, err := s.liveActorIn(ctx, tx, a)
 	if err != nil {
 		return Actor{}, err

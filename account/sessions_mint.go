@@ -37,7 +37,7 @@ type draft struct {
 // values one Rules.SessionCaps call returns. It first applies a changed
 // session policy, waiting for one being applied, so the session that store
 // writes takes it.
-func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *sessionOp) draft { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *sessionOp) draft {
 	token, hash := access.GenerateSessionToken()
 	id := make([]byte, 16)
 	_, _ = rand.Read(id) // crypto/rand.Read never fails (Go 1.24+); it crashes the program instead
@@ -99,7 +99,7 @@ var errSecondFactorApplied = fmt.Errorf("account: the second-factor rule applied
 // then, under Rules.MaxSessionsPerUser, the user's least recently active
 // sessions until one more fits, and returns both for the caller's
 // EventSessionRevoked entries (the zero ref for no replacement).
-func (d *draft) store(ctx context.Context, tx Tx, r opRules, userID int64) (replaced access.SessionRef, evicted []string, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (d *draft) store(ctx context.Context, tx Tx, r opRules, userID int64) (replaced access.SessionRef, evicted []string, err error) {
 	d.session.UserID = userID
 	p, set, err := tx.SessionPolicy(ctx)
 	if err != nil {
@@ -179,12 +179,12 @@ func (a *admission) admit() (*ratelimit.Reservation, error) {
 }
 
 // requestLimit charges c's IP request limit.
-func (s *Service) requestLimit(c Client) func() (*ratelimit.Reservation, error) { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) requestLimit(c Client) func() (*ratelimit.Reservation, error) {
 	return func() (*ratelimit.Reservation, error) { return nil, s.limiter.Request(ratelimit.IPKey(c.IP())) }
 }
 
 // ipAttempt reserves an IP-only attempt for c.
-func (s *Service) ipAttempt(c Client) func() (*ratelimit.Reservation, error) { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) ipAttempt(c Client) func() (*ratelimit.Reservation, error) {
 	return func() (*ratelimit.Reservation, error) {
 		return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP())})
 	}
@@ -248,7 +248,7 @@ type sessionOp struct {
 }
 
 // createSession is signIn for an operation with no pend.
-func (s *Service) createSession(ctx context.Context, r opRules, c Client, op *sessionOp) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) createSession(ctx context.Context, r opRules, c Client, op *sessionOp) (SignedIn, error) {
 	out, err := s.signIn(ctx, r, c, op)
 	return out.SignedIn, err
 }
@@ -262,7 +262,7 @@ type completion struct {
 
 // signIn is complete for an op whose in creates no account that waits for
 // approval.
-func (s *Service) signIn(ctx context.Context, r opRules, c Client, op *sessionOp) (LoginResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) signIn(ctx context.Context, r opRules, c Client, op *sessionOp) (LoginResult, error) {
 	out, err := s.complete(ctx, r, c, op)
 	return out.LoginResult, err
 }
@@ -275,7 +275,7 @@ func (s *Service) signIn(ctx context.Context, r opRules, c Client, op *sessionOp
 // check in prepare settled it first, a panic included: a prepare error, a
 // pending or waiting sign-in, which gets no session, an op.credentialOnly
 // write and any other refusal.
-func (s *Service) complete(ctx context.Context, r opRules, c Client, op *sessionOp) (completion, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) complete(ctx context.Context, r opRules, c Client, op *sessionOp) (completion, error) {
 	res, err := op.gate.admit()
 	if err != nil {
 		return completion{}, err
@@ -316,7 +316,7 @@ func (s *Service) complete(ctx context.Context, r opRules, c Client, op *session
 
 // writeAsOwner is writeSession, run as Config.FirstOwner's commit when op
 // creates the first owner.
-func (s *Service) writeAsOwner(ctx context.Context, r opRules, c Client, op *sessionOp, d *draft, full error) (user *access.User, entry *pending, refused, err error) { //nolint:gocritic // hugeParam: as writeSession
+func (s *Service) writeAsOwner(ctx context.Context, r opRules, c Client, op *sessionOp, d *draft, full error) (user *access.User, entry *pending, refused, err error) {
 	write := func(ctx context.Context) (writeErr error) {
 		user, entry, refused, writeErr = s.writeSession(ctx, r, c, op, d, full)
 		return writeErr
@@ -382,7 +382,7 @@ func (s *Service) heldBack(res *ratelimit.Reservation, op *sessionOp, slot *pend
 
 // deviceCookie is the device cookie a completed sign-in or step-up of the
 // user whose ID is userID from c answers.
-func (s *Service) deviceCookie(userID int64, c Client) access.Secret { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) deviceCookie(userID int64, c Client) access.Secret {
 	return s.limiter.DeviceCookie(ratelimit.UserKey(userID), c.Device)
 }
 
@@ -401,7 +401,7 @@ func accountKey(u *access.User) ratelimit.Account {
 // sign-in back, the user waits for approval or op.credentialOnly is set,
 // op.announce's entries with no session. store's errSecondFactorApplied
 // rolls the change back and answers as refused.
-func (s *Service) writeSession(ctx context.Context, r opRules, c Client, op *sessionOp, d *draft, full error) (user *access.User, entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) writeSession(ctx context.Context, r opRules, c Client, op *sessionOp, d *draft, full error) (user *access.User, entry *pending, refused, err error) {
 	err = s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
 		user, entry, refused = nil, nil, nil
 		u, inErr := op.in(tx)
@@ -427,7 +427,7 @@ func (s *Service) writeSession(ctx context.Context, r opRules, c Client, op *ses
 // completeIn is writeSession's part after op.pend let u's sign-in complete:
 // op.bind, then d's session (storeSession), or for a user who waits for
 // approval and an op.credentialOnly write op.announce's entries alone.
-func (s *Service) completeIn(ctx context.Context, tx Tx, j *journal, r opRules, op *sessionOp, d *draft, u *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) completeIn(ctx context.Context, tx Tx, j *journal, r opRules, op *sessionOp, d *draft, u *access.User) error {
 	sess := &d.session
 	if op.sessionless(u) {
 		sess = nil
@@ -469,7 +469,7 @@ func (op *sessionOp) hold(tx Tx, j *journal, u *access.User, full error) (entry 
 
 // storeSession is writeSession's session write for u: op.fill, d's session
 // with the replacement and the evictions, and the entries.
-func (s *Service) storeSession(ctx context.Context, tx Tx, j *journal, r opRules, op *sessionOp, d *draft, u *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) storeSession(ctx context.Context, tx Tx, j *journal, r opRules, op *sessionOp, d *draft, u *access.User) error {
 	if op.fill != nil {
 		op.fill(&d.session)
 	}

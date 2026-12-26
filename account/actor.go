@@ -44,7 +44,7 @@ const (
 )
 
 // As is the actor of a request's principal.
-func As(p access.Principal) Actor { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func As(p access.Principal) Actor {
 	return Actor{principal: p, kind: actorPrincipal}
 }
 
@@ -56,23 +56,23 @@ func OutOfBand(channel string) Actor {
 
 // Principal returns the actor's principal, and false for an out-of-band or
 // the zero Actor.
-func (a Actor) Principal() (access.Principal, bool) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (a Actor) Principal() (access.Principal, bool) {
 	return a.principal, a.kind == actorPrincipal
 }
 
 // OutOfBandChannel returns the channel of an out-of-band actor, and false
 // for any other.
-func (a Actor) OutOfBandChannel() (string, bool) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (a Actor) OutOfBandChannel() (string, bool) {
 	return a.channel, a.kind == actorOutOfBand
 }
 
-func (a Actor) isZero() bool      { return a.kind == actorAnonymous } //nolint:gocritic // hugeParam: as Principal
-func (a Actor) isOutOfBand() bool { return a.kind == actorOutOfBand } //nolint:gocritic // hugeParam: as Principal
+func (a Actor) isZero() bool      { return a.kind == actorAnonymous }
+func (a Actor) isOutOfBand() bool { return a.kind == actorOutOfBand }
 
 // outOfBandOnly is the head of an admin-channel verb, before any store
 // call: any actor but an out-of-band one is refused for op. Its success is
 // the operator that backs the verb's protected hash work.
-func outOfBandOnly(op Operation, a Actor) (operator, error) { //nolint:gocritic // hugeParam: as Principal
+func outOfBandOnly(op Operation, a Actor) (operator, error) {
 	if a.isOutOfBand() {
 		return operator{outOfBand: true}, nil
 	}
@@ -85,7 +85,7 @@ type operator struct{ outOfBand bool }
 func (o operator) backs() bool { return o.outOfBand }
 
 // user returns a principal actor's user, never nil when ok.
-func (a Actor) user() (u *access.User, ok bool) { //nolint:gocritic // hugeParam: as Principal
+func (a Actor) user() (u *access.User, ok bool) {
 	if a.kind != actorPrincipal || a.principal.User == nil {
 		return nil, false
 	}
@@ -98,7 +98,7 @@ func (a Actor) user() (u *access.User, ok bool) { //nolint:gocritic // hugeParam
 // the operation's protected hash work. A key, a custom verifier's principal,
 // a bypass principal and a session with no ID (a store breaking storage
 // rule 17) get ErrSessionRequired, so every liveSession it answers backs.
-func requireSession(p access.Principal) (liveSession, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func requireSession(p access.Principal) (liveSession, error) {
 	if !p.IsSession() || p.User == nil || p.SessionID == "" {
 		return liveSession{}, ErrSessionRequired
 	}
@@ -111,7 +111,7 @@ type liveSession struct{ id string }
 func (l liveSession) backs() bool { return l.id != "" }
 
 // eventActor is a's identity as events carry it.
-func eventActor(a Actor) EventActor { //nolint:gocritic // hugeParam: as Principal
+func eventActor(a Actor) EventActor {
 	switch a.kind {
 	case actorPrincipal:
 		ea := EventActor{SessionID: a.principal.SessionID, KeyID: a.principal.KeyID}

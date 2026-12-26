@@ -115,7 +115,7 @@ func (v viaTx) UpdateSessionActivity(ctx context.Context, tokenHash access.Hash,
 	return v.s.Update(ctx, func(tx account.Tx) error { return tx.UpdateSessionActivity(ctx, tokenHash, act) })
 }
 
-func (v viaTx) RotateSession(ctx context.Context, rot account.Rotation) error { //nolint:gocritic // hugeParam: account.SessionStore's signature
+func (v viaTx) RotateSession(ctx context.Context, rot account.Rotation) error {
 	return v.s.Update(ctx, func(tx account.Tx) error { return tx.RotateSession(ctx, rot) })
 }
 
@@ -199,7 +199,7 @@ func (v viaTx) UpdateAPIKeyLabel(ctx context.Context, ref access.KeyRef, label s
 	return v.s.Update(ctx, func(tx account.Tx) error { return tx.UpdateAPIKeyLabel(ctx, ref, label) })
 }
 
-func (v viaTx) CreateOneTimeToken(ctx context.Context, tok access.OneTimeToken) error { //nolint:gocritic // hugeParam: account.TokenStore's signature
+func (v viaTx) CreateOneTimeToken(ctx context.Context, tok access.OneTimeToken) error {
 	return v.s.Update(ctx, func(tx account.Tx) error { return tx.CreateOneTimeToken(ctx, tok) })
 }
 
@@ -297,7 +297,7 @@ func (v viaTx) AuthFailure(ctx context.Context, ref account.FailureRef) (account
 	return via2(ctx, v.s, func(tx account.Tx) (account.FailureCount, bool, error) { return tx.AuthFailure(ctx, ref) })
 }
 
-func (v viaTx) PutAuthFailure(ctx context.Context, f account.FailureCount) error { //nolint:gocritic // hugeParam: account.FailureStore's signature
+func (v viaTx) PutAuthFailure(ctx context.Context, f account.FailureCount) error {
 	return v.s.Update(ctx, func(tx account.Tx) error { return tx.PutAuthFailure(ctx, f) })
 }
 

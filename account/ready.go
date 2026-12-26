@@ -13,7 +13,7 @@ import (
 // whose user holds a usable TOTP or a usable passkey by the current Rules,
 // and ErrEnableWithoutSecondFactor for any other p, a dormant factor
 // counting for nothing. It writes nothing.
-func (s *Service) CheckSecondFactorReady(ctx context.Context, c Client, p access.Principal) error { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+func (s *Service) CheckSecondFactorReady(ctx context.Context, c Client, p access.Principal) error {
 	r, err := s.beginOver(c.Secure && p.Secure)
 	if err != nil {
 		return err
@@ -42,7 +42,7 @@ func (s *Service) CheckSecondFactorReady(ctx context.Context, c Client, p access
 // second factor that signs in now, whatever Rules.RequireSecondFactor says:
 // a usable TOTP or a usable passkey, neither while the stored mode keeps u
 // dormant.
-func (s *Service) usableFactorHeld(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) usableFactorHeld(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) {
 	mode, err := storedMode(ctx, tx)
 	if err != nil || mode.dormantFor(u) {
 		return false, err

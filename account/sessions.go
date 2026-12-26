@@ -18,7 +18,7 @@ type SessionLabel struct{ ID, Label string }
 // Sessions returns p's own sessions that the session verifier still
 // accepts under Authenticator.Timeouts, oldest first. p must be a full
 // session (ErrSessionRequired).
-func (s *Service) Sessions(ctx context.Context, p access.Principal) ([]access.Session, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) Sessions(ctx context.Context, p access.Principal) ([]access.Session, error) {
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return nil, err
 	}
@@ -43,7 +43,7 @@ func (s *Service) Sessions(ctx context.Context, p access.Principal) ([]access.Se
 // [access.NormalizeDisplayName] form of in.Label, at most 64 code points
 // (*TextError); a label that maps to empty clears it. A session of another
 // user, or none, is ErrNotFound.
-func (s *Service) RenameSession(ctx context.Context, p access.Principal, in SessionLabel) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) RenameSession(ctx context.Context, p access.Principal, in SessionLabel) error {
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
@@ -63,7 +63,7 @@ func (s *Service) RenameSession(ctx context.Context, p access.Principal, in Sess
 // RevokeSession ends one of p's own sessions, the current one included,
 // with its EventSessionRevoked. A session of another
 // user, or none, is ErrNotFound.
-func (s *Service) RevokeSession(ctx context.Context, p access.Principal, id string) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) RevokeSession(ctx context.Context, p access.Principal, id string) error {
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
@@ -83,7 +83,7 @@ func (s *Service) RevokeSession(ctx context.Context, p access.Principal, id stri
 // RevokeOtherSessions ends every session of p's user but p's own. p must be
 // a full session within Rules().RecentAuth. Its EventUserSessionsRevoked
 // names the ended IDs, when there were any.
-func (s *Service) RevokeOtherSessions(ctx context.Context, p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) RevokeOtherSessions(ctx context.Context, p access.Principal) error {
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return err
@@ -101,7 +101,7 @@ func (s *Service) RevokeOtherSessions(ctx context.Context, p access.Principal) e
 
 // endOtherSessionsIn deletes every session of p's user but p's own inside
 // tx, journalling the ended IDs.
-func (s *Service) endOtherSessionsIn(ctx context.Context, tx Tx, j *journal, p access.Principal) error { //nolint:gocritic // hugeParam: the operation's Principal
+func (s *Service) endOtherSessionsIn(ctx context.Context, tx Tx, j *journal, p access.Principal) error {
 	revoked, err := tx.DeleteUserSessions(ctx, p.User.ID, p.SessionID)
 	if err != nil {
 		return err

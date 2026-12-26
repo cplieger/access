@@ -48,7 +48,7 @@ type IssuedTemporaryPassword struct {
 // ErrSSOLinked. Its one Update replaces any record, clears with their locks
 // or, for a dormant user, keeps with their locks (Dormant) the password, TOTP
 // and recovery code, applies the options, and ends sessions.
-func (s *Service) SetTemporaryPassword(ctx context.Context, a Actor, userID int64, in TemporaryPasswordOptions) (IssuedTemporaryPassword, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) SetTemporaryPassword(ctx context.Context, a Actor, userID int64, in TemporaryPasswordOptions) (IssuedTemporaryPassword, error) {
 	r, iss, err := s.prepareIssue(ctx, a, in)
 	if err != nil {
 		return IssuedTemporaryPassword{}, err
@@ -62,7 +62,7 @@ func (s *Service) SetTemporaryPassword(ctx context.Context, a Actor, userID int6
 
 // prepareIssue is an issue's checks before its Update, in order: the
 // actor and the lifetime; then the secret, drawn and hashed.
-func (s *Service) prepareIssue(ctx context.Context, a Actor, in TemporaryPasswordOptions) (opRules, *tempIssue, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) prepareIssue(ctx context.Context, a Actor, in TemporaryPasswordOptions) (opRules, *tempIssue, error) {
 	r, err := s.begin()
 	if err != nil {
 		return opRules{}, nil, err
@@ -104,7 +104,7 @@ type tempIssue struct {
 // issueTemporaryIn is SetTemporaryPassword's change: the actor's
 // authority, the mode's refusal of a linked dormant user, then
 // issueWriteIn.
-func (s *Service) issueTemporaryIn(ctx context.Context, tx Tx, j *journal, a Actor, userID int64, iss *tempIssue) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) issueTemporaryIn(ctx context.Context, tx Tx, j *journal, a Actor, userID int64, iss *tempIssue) error {
 	target, err := s.adminTargetIn(ctx, tx, OpSetTemporaryPassword, a, userID)
 	if err != nil {
 		return err
@@ -122,7 +122,7 @@ func (s *Service) issueTemporaryIn(ctx context.Context, tx Tx, j *journal, a Act
 // issueWriteIn is an issue's writes for target as tx holds it under the
 // stored mode: target with its RecoveryGeneration raised, the record and its
 // arm's writes.
-func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, a Actor, target *access.User, iss *tempIssue, mode SSOMode) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, a Actor, target *access.User, iss *tempIssue, mode SSOMode) error {
 	dormant := mode.dormantFor(target)
 	endRecoveries(target)
 	target.UpdatedAt = s.now()
