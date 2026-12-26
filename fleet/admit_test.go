@@ -222,6 +222,41 @@ func checkBypassRefused(t *testing.T, f *fixture, rec *httptest.ResponseRecorder
 	}
 }
 
+// TestDefaultAllowPassesOnlyAdmins: a Guard with a nil Allow passes a row's
+// Scope to an admin's session and to an admin's key holding it, and to no
+// other user's, whichever kind of row names it.
+func TestDefaultAllowPassesOnlyAdmins(t *testing.T) {
+	f := newFixture(t, setup{defaultAllow: true})
+	for _, tc := range []struct {
+		path string
+		want map[string]access.Code
+	}{
+		{"/me", map[string]access.Code{"admin": "", "user": ""}},
+		{"/feed", map[string]access.Code{"key all": "", "user key all": ""}},
+		{"/roles", map[string]access.Code{"admin": "", "user": access.CodeForbidden}},
+		{"/drafts", map[string]access.Code{"admin": "", "user": access.CodeForbidden}},
+		{"/items", map[string]access.Code{
+			"admin": "", "user": access.CodeForbidden,
+			"key all": "", "key none": access.CodeScopeRequired, "user key all": access.CodeScopeRequired,
+		}},
+		{"/exports", map[string]access.Code{
+			"key all": "", "key read": access.CodeScopeRequired, "user key all": access.CodeScopeRequired,
+		}},
+	} {
+		for who, want := range tc.want {
+			c := cookie(who)
+			if strings.Contains(who, "key") {
+				c = bearer(who)
+			}
+			rec := f.do(t, tc.path, c)
+			env, _ := httpwire.DecodeEnvelope(rec.Body.Bytes())
+			if (f.ran != nil) != (want == "") || want != "" && env.Code != errcode.Code(want) {
+				t.Errorf("%s as %s ran %v, answered %d %s, want %q", tc.path, who, f.ran != nil, rec.Code, env.Code, want)
+			}
+		}
+	}
+}
+
 // TestAdmitMatchesStandaloneGate holds a Guard with a nil Allow to a
 // standalone gate built with a nil Allow: on each class's row, every
 // credential, the bypass and a custom verifier's included, is refused

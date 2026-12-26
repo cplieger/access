@@ -20,8 +20,8 @@ import (
 // openapiJSON stands in for the document wiregen writes from the table.
 var openapiJSON = []byte(`{"openapi":"3.1.0"}`)
 
-// ExampleNew guards a table of a Session row and a Key row, which only a
-// key holding the notify scope may call, and serves the Session row a
+// ExampleNew guards a table of a Session row and a Key row, which only an
+// admin's key holding the notify scope may call, and serves the Session row a
 // request carrying no credential.
 func ExampleNew() {
 	accounts, stop := exampleAccounts()

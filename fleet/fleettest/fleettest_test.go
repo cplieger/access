@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -281,9 +282,10 @@ var accounts = map[string]struct {
 // TestCredentials holds the kit's credential set to its fixture: one with
 // no credential, an owner's, an admin's and a user's session each past its
 // recent sign-in, stepped up by a code since and signed in in full within
-// it, a key holding every scope, one holding none and an expired one, each
-// admitted as the account it names, and each Apply adding its credential
-// to a copy of its request.
+// it, an admin's key holding every scope, one holding none and an expired
+// one, and a user's key holding every scope, each admitted as the account it
+// names with the scopes the Guard passes it, and each Apply adding its
+// credential to a copy of its request.
 func TestCredentials(t *testing.T) {
 	guard := fleettest.Guard(t, vocabulary...)
 	creds := fleettest.Credentials(t, vocabulary...)
@@ -293,7 +295,7 @@ func TestCredentials(t *testing.T) {
 	})
 	kinds := map[httpwiretest.CredentialKind]int{}
 	users := map[string]map[httpwiretest.CredentialKind]bool{} // username to its sessions' kinds
-	var keyScopes [][]string
+	held := map[string][]string{}                              // a key credential's name to the scopes its key holds
 	names := map[string]bool{}
 	for _, c := range creds {
 		kinds[c.Kind]++
@@ -307,9 +309,6 @@ func TestCredentials(t *testing.T) {
 		}
 		switch c.Kind {
 		case httpwiretest.Session, httpwiretest.SessionStepUp, httpwiretest.SessionRecent:
-			if !slices.Equal(c.Scopes, []string{"read", "write"}) {
-				t.Errorf("%s: Scopes %q, want every scope of the vocabulary, sorted", c.Name, c.Scopes)
-			}
 			k.do(t, &k.rows[0], c, "")
 			if k.ran == nil || !k.ran.ok {
 				t.Errorf("%s: not admitted on a Session row", c.Name)
@@ -323,16 +322,24 @@ func TestCredentials(t *testing.T) {
 				users[u.Username] = map[httpwiretest.CredentialKind]bool{}
 			}
 			users[u.Username][c.Kind] = true
+			want := []string{"read", "write"}
+			if u.Role != access.RoleAdmin {
+				want = nil
+			}
+			if !slices.Equal(c.Scopes, want) || !slices.Equal(guard.Shape(k.ran.p).Scopes, want) {
+				t.Errorf("%s: Scopes %q and the Guard passes %q, want %q", c.Name, c.Scopes, guard.Shape(k.ran.p).Scopes, want)
+			}
 		case httpwiretest.Key:
 			k.do(t, &k.rows[1], c, "")
-			if k.ran == nil || !k.ran.ok || !slices.Equal(slices.Sorted(slices.Values(k.ran.ap.Scopes)), c.Scopes) {
-				t.Errorf("%s: not admitted on a Key row as a key holding %q", c.Name, c.Scopes)
+			if k.ran == nil || !k.ran.ok || !slices.Equal(guard.Shape(k.ran.p).Scopes, c.Scopes) {
+				t.Errorf("%s: not admitted on a Key row as a key the Guard passes %q", c.Name, c.Scopes)
+				continue
 			}
-			keyScopes = append(keyScopes, c.Scopes)
+			held[c.Name] = append([]string{string(k.ran.ap.User.Role)}, slices.Sorted(slices.Values(k.ran.ap.Scopes))...)
 		case httpwiretest.None, httpwiretest.KeyInvalid:
 		}
 	}
-	want := map[httpwiretest.CredentialKind]int{httpwiretest.None: 1, httpwiretest.Session: 3, httpwiretest.SessionStepUp: 3, httpwiretest.SessionRecent: 3, httpwiretest.Key: 2, httpwiretest.KeyInvalid: 1}
+	want := map[httpwiretest.CredentialKind]int{httpwiretest.None: 1, httpwiretest.Session: 3, httpwiretest.SessionStepUp: 3, httpwiretest.SessionRecent: 3, httpwiretest.Key: 3, httpwiretest.KeyInvalid: 1}
 	for kind, n := range want {
 		if kinds[kind] != n {
 			t.Errorf("%d credentials of kind %d, want %d", kinds[kind], kind, n)
@@ -346,9 +353,11 @@ func TestCredentials(t *testing.T) {
 	if len(users) != len(accounts) {
 		t.Errorf("sessions of %d accounts %v, want an owner, an admin and a user", len(users), users)
 	}
-	slices.SortFunc(keyScopes, func(a, b []string) int { return len(a) - len(b) })
-	if len(keyScopes) != 2 || len(keyScopes[0]) != 0 || !slices.Equal(keyScopes[1], []string{"read", "write"}) {
-		t.Errorf("key scopes %q, want none and every scope of the vocabulary", keyScopes)
+	wantHeld := map[string][]string{
+		"key, every scope": {"admin", "read", "write"}, "key, no scope": {"admin"}, "user's key, every scope": {"user", "read", "write"},
+	}
+	if !reflect.DeepEqual(held, wantHeld) {
+		t.Errorf("each key's role and scopes = %q, want %q", held, wantHeld)
 	}
 }
 

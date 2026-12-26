@@ -4,13 +4,21 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## An access/fleet guard without its own rule passes a scope only to admins
+
+`fleet.Config.Allow` left nil now decides as `gate.Config.Allow` does since the version before: it passes a row's `Scope` to an admin's session, and to an admin's key that holds it. It used to pass every user's session on every scope, and every API key holding the scope.
+
+- An app whose only user is its admin changes nothing.
+- An app whose other users reach a row with a `Scope` sets `Allow` to say which role passes which scope. Until it does, their session gets 403 `auth_forbidden`, and their key 403 `auth_scope_required`.
+- `fleettest.Credentials` has one credential more, a user's key holding every scope, and the user's sessions name no scope. A test that counts the credentials or looks one up by its scopes changes with it.
+
 ## A gate without its own rule admits only admins to a scoped row
 
 `gate.Config.Allow` left nil used to admit every full session to a `Scoped` row, whatever scope the row named, and every API key holding the row's scope. In an app with users who are not admins, any of them could sign in and reach a row meant for an admin, or give a key of their own the scope, unless the scope was one of the permission scopes the app configured in `account`. Left nil, it now admits an admin's session, and an admin's key that holds the scope.
 
 - An app whose only user is its admin changes nothing.
 - An app that lets other users reach a `Scoped` row, or their keys a `Key` row with a `Scope`, sets `Allow` to say which role passes which scope. Until it does, their session gets 403 `auth_forbidden` on a `Scoped` row, and their key 403 `auth_scope_required` on both.
-- `fleet.Config.Allow` does not change with this version. Until a later version of `access/fleet` follows, nil there still admits every user's session, and every API key holding the scope, so set it yourself.
+- `fleet.Config.Allow` changes in the version after, as the section above says. Until you take it, nil there still admits every user's session, and every API key holding the scope, so set it yourself.
 
 ## An owner's unreadable authenticator app no longer counts as a way in
 
