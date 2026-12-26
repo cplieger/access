@@ -45,8 +45,9 @@ type Route struct {
 type Config struct {
 	Authenticator *access.Authenticator // required; supplies the realm
 	Errors        access.ErrorWriter    // required; the same writer as the auth tree
-	// Allow decides a Scoped row, and a Key row with a Scope. Nil is
-	// p.IsSession() || (p.IsAPIKey() && p.HasScope(scope)).
+	// Allow decides a Scoped row, and a Key row with a Scope. Nil admits an
+	// admin's session, and an admin's API key holding the scope: an app that
+	// gives other users a scoped row says so in its own Allow.
 	Allow func(p access.Principal, scope string) bool
 	// Audit receives one event for each refusal of a presented credential
 	// and each refusal a handler makes through [Refuse], synchronously,
@@ -121,6 +122,9 @@ func New(cfg Config, routes []Route, handlers map[string]http.Handler) (*Gate, e
 }
 
 func defaultAllow(p access.Principal, scope string) bool { //nolint:gocritic // hugeParam: Config.Allow's signature
+	if p.User == nil || p.User.Role != access.RoleAdmin {
+		return false
+	}
 	return p.IsSession() || (p.IsAPIKey() && p.HasScope(scope))
 }
 

@@ -33,8 +33,9 @@ var classRoutes = []gate.Route{
 const ok access.Code = ""
 
 // TestClasses is the class table for each principal, under
-// the default Allow: no principal passes implicitly, and a bypass or custom
-// verifier's principal passes only where Allow says so.
+// the default Allow: no principal passes implicitly, a user that is no admin
+// passes no scope, and a bypass or custom verifier's principal passes only
+// where Allow says so.
 func TestClasses(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -50,6 +51,8 @@ func TestClasses(t *testing.T) {
 		"session":  {g, sessionCred},
 		"key_read": {g, keyReadCred},
 		"key_none": {g, keyNoneCred},
+		"user":     {g, userCred},
+		"user_key": {g, userKeyCred},
 		"bypass":   {bg, noCred},
 		"agent":    {g, agentCred},
 	}
@@ -57,22 +60,26 @@ func TestClasses(t *testing.T) {
 		path string
 		want map[string]access.Code
 	}{
-		{"/pub", map[string]access.Code{"session": ok, "key_read": ok, "key_none": ok, "bypass": ok, "agent": ok}},
+		{"/pub", map[string]access.Code{"session": ok, "key_read": ok, "key_none": ok, "bypass": ok, "agent": ok, "user": ok, "user_key": ok}},
 		{"/sess", map[string]access.Code{
 			"session": ok, "key_read": access.CodePersonRequired, "key_none": access.CodePersonRequired,
 			"bypass": access.CodePersonRequired, "agent": access.CodePersonRequired,
+			"user": ok, "user_key": access.CodePersonRequired,
 		}},
 		{"/key", map[string]access.Code{
 			"session": access.CodeKeyRequired, "key_read": ok, "key_none": ok,
 			"bypass": access.CodeKeyRequired, "agent": access.CodeKeyRequired,
+			"user": access.CodeKeyRequired, "user_key": ok,
 		}},
 		{"/key/read", map[string]access.Code{
 			"session": access.CodeKeyRequired, "key_read": ok, "key_none": access.CodeScopeRequired,
 			"bypass": access.CodeKeyRequired, "agent": access.CodeKeyRequired,
+			"user": access.CodeKeyRequired, "user_key": access.CodeScopeRequired,
 		}},
 		{"/scoped", map[string]access.Code{
 			"session": ok, "key_read": ok, "key_none": access.CodeScopeRequired,
 			"bypass": access.CodeForbidden, "agent": access.CodeForbidden,
+			"user": access.CodeForbidden, "user_key": access.CodeScopeRequired,
 		}},
 	} {
 		for who, want := range tc.want {

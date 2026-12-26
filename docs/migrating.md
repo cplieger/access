@@ -4,6 +4,14 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## A gate without its own rule admits only admins to a scoped row
+
+`gate.Config.Allow` left nil used to admit every full session to a `Scoped` row, whatever scope the row named, and every API key holding that scope. In an app with users who are not admins, any of them could reach a row meant for an admin, by signing in or with a key of their own. Left nil, it now admits an admin's session, and an admin's key that holds the scope.
+
+- An app whose only user is its admin changes nothing.
+- An app whose other users reach `Scoped` rows, or `Key` rows with a `Scope`, sets `Allow` to say which role passes which scope. Until it does, they get 403 `auth_forbidden`, and their keys 403 `auth_scope_required`.
+- `fleet.Config.Allow` follows in a later version of `access/fleet`.
+
 ## An owner's unreadable authenticator app no longer counts as a way in
 
 `Service.BreakGlass` and every check of the owner's break-glass path now ask whether a code can still match the owner's authenticator app. An app whose secret no sealer key opens, as after a lost key, or that is locked in both trust contexts, no longer counts, whether or not `Rules.RequireSecondFactor` is on.
