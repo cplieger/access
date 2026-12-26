@@ -34,6 +34,7 @@ func ssoScenarios() map[scenarioKey]scenario {
 		return r
 	}}
 	out[scenarioKey{apply, access.CodeInvalidBody}] = scenario{arrange: byRoot(apply, `{"mode":"nope"}`)}
+	out[scenarioKey{apply, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: byRoot(apply, body)}
 	out[scenarioKey{apply, access.CodeRecentAuthRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		e.rootSession(t)
 		return e.at(t, apply, "", body, e.codeSteppedUp(t, "root"))

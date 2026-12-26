@@ -125,5 +125,16 @@ func adminScenarios() map[scenarioKey]scenario {
 	}}
 	out[scenarioKey{withdraw, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(withdraw, noInvite, ""))
 	out[scenarioKey{withdraw, access.CodeNotFound}] = scenario{arrange: byRoot(withdraw, noInvite, "")}
+
+	// root's account goes after its request authenticated, as a disable or
+	// a demotion that commits first ends its session.
+	out[scenarioKey{create, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: byRoot(create, missing, newUser("carol"))}
+	out[scenarioKey{update, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: byRoot(update, aliceID, enable)}
+	out[scenarioKey{del, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: byRoot(del, aliceID, "")}
+	out[scenarioKey{unlinkOIDC, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: byRoot(unlinkOIDC, aliceID, "")}
+	out[scenarioKey{invite, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: byRoot(invite, missing, inviteBody("invitee", 0))}
+	out[scenarioKey{withdraw, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: byRoot(withdraw, noInvite, "")}
+	out[scenarioKey{owner, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: byRoot(owner, aliceID, makeOwner)}
+	out[scenarioKey{revoke, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: byRoot(revoke, aliceKey, "")}
 	return out
 }

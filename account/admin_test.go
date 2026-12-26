@@ -351,7 +351,9 @@ func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 			if _, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "other"}, 0); err != nil {
 				t.Fatalf("CreateInvite(other) = %v", err)
 			}
-			key := w.f.mint(t, account.As(w.pr), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
+			// A mint rotates its session, so root mints from another one than w.pr.
+			minter := w.f.sessionPrincipal(t, w.root, time.Now())
+			key := w.f.mint(t, account.As(minter), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
 			keyed, err := w.f.svc.CreateInvite(t.Context(), key.p, account.NewUser{Username: "keyed"}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite(keyed) = %v", err)
@@ -503,4 +505,100 @@ func TestUsersMethods(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestUserAdminRereadsTheSession: every user-management write decides a
+// session's authority from the session and user the store holds inside its
+// Update. ann's request authenticated before root disabled her, and its
+// write runs after: it answers ErrSessionGone and writes nothing. A
+// demotion that kept her session is decided on the stored role, and a
+// sign-in no longer recent once the write runs is ErrRecentAuthRequired.
+func TestUserAdminRereadsTheSession(t *testing.T) {
+	t.Parallel()
+	writes := map[string]func(t *testing.T, w *adminWorld, p access.Principal, invite string) error{
+		"CreateInvite": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
+			_, err := w.f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "late", Role: access.RoleAdmin}, 0)
+			return err
+		},
+		"RevokeInvite": func(t *testing.T, w *adminWorld, p access.Principal, invite string) error {
+			return w.f.svc.RevokeInvite(t.Context(), p, invite)
+		},
+		"CreateUser": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
+			_, err := w.f.svc.CreateUser(t.Context(), account.As(p), account.NewUser{Username: "late", Role: access.RoleAdmin})
+			return err
+		},
+		"UpdateUser": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
+			_, err := w.f.svc.UpdateUser(t.Context(), p, w.alice.ID, account.UserChange{Role: new(access.RoleAdmin)})
+			return err
+		},
+		"DeleteUser": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
+			return w.f.svc.DeleteUser(t.Context(), p, w.alice.ID)
+		},
+		"AdminUnlinkOIDC": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
+			return w.f.svc.AdminUnlinkOIDC(t.Context(), account.As(p), w.alice.ID)
+		},
+	}
+	setup := func(t *testing.T, o options) *adminWorld {
+		t.Helper()
+		w := newAdminWorld(t, o, nil)
+		w.alice.PasswordHash = someHash // what alice signs in with once unlinked
+		linkIdentity(t, w.f.mem, w.alice, access.OIDCIdentity{Issuer: "https://idp.example", Subject: "alice"})
+		return w
+	}
+	invited := func(t *testing.T, w *adminWorld) string {
+		t.Helper()
+		invite, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "colleague"}, 0)
+		if err != nil {
+			t.Fatalf("CreateInvite from root's session = %v", err)
+		}
+		return invite.ID
+	}
+	for name, write := range writes {
+		t.Run(name+"_no_longer_recent", func(t *testing.T) {
+			t.Parallel()
+			clock := laterClock()
+			w := setup(t, options{edit: func(c *account.Config) { c.Now = clock.now }})
+			invite := invited(t, w)
+			before := len(w.f.events.all())
+			w.fs.onUpdate(func(context.Context, int) { clock.add(15 * time.Minute) })
+			if err := write(t, w, w.pr, invite); !errors.Is(err, access.ErrRecentAuthRequired) {
+				t.Errorf("%s once root's sign-in is no longer recent = %v, want ErrRecentAuthRequired", name, err)
+			}
+			if n := len(w.f.events.all()) - before; n != 0 {
+				t.Errorf("%s once root's sign-in is no longer recent journalled %d events, want none", name, n)
+			}
+		})
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := setup(t, options{})
+			ann := mustUser(t, w.f.mem, "ann", access.RoleAdmin)
+			p := w.f.sessionPrincipal(t, ann, time.Now())
+			if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, ann.ID, account.UserChange{Enabled: new(false)}); err != nil {
+				t.Fatalf("disable ann = %v", err)
+			}
+			invite := invited(t, w) // after ann's disable, which withdrew every open invite
+			before := len(w.f.events.all())
+			if err := write(t, w, p, invite); !errors.Is(err, account.ErrSessionGone) {
+				t.Errorf("%s from ann's session after her disable = %v, want ErrSessionGone", name, err)
+			}
+			if n := len(w.f.events.all()) - before; n != 0 {
+				t.Errorf("%s from ann's session after her disable journalled %d events, want none", name, n)
+			}
+		})
+	}
+	t.Run("demoted_keeping_the_session", func(t *testing.T) {
+		t.Parallel()
+		w := newAdminWorld(t, options{}, nil)
+		ann := mustUser(t, w.f.mem, "ann", access.RoleAdmin)
+		p := w.f.sessionPrincipal(t, ann, time.Now())
+		demoted := stored(t, w.f, ann.ID)
+		demoted.Role = access.RoleUser
+		if err := w.f.mem.UpdateUser(t.Context(), demoted); err != nil {
+			t.Fatalf("UpdateUser: %v", err)
+		}
+		_, err := w.f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "late", Role: access.RoleAdmin}, 0)
+		if pe, ok := errors.AsType[*account.PolicyError](err); !ok || pe.Op != account.OpInvite {
+			t.Errorf("CreateInvite from ann's session after her demotion = %v, want the Policy's OpInvite refusal", err)
+		}
+	})
 }

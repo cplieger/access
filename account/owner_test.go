@@ -364,6 +364,76 @@ func TestOwnerProtections(t *testing.T) {
 	}
 }
 
+// TestOwnerWritesRereadTheSession: a change of owner, a change of the single
+// sign-on mode and the revocation of another user's key decide a session's
+// authority from the session the store holds inside their Update. gone's
+// request authenticated before root deleted gone, another owner, and its
+// write runs after: it answers ErrSessionGone and writes nothing.
+func TestOwnerWritesRereadTheSession(t *testing.T) {
+	t.Parallel()
+	for name, write := range map[string]func(t *testing.T, f *oidcFixture, a account.Actor, ann *access.User, keyID int64) error{
+		"SetOwner": func(t *testing.T, f *oidcFixture, a account.Actor, ann *access.User, _ int64) error {
+			_, err := f.svc.SetOwner(t.Context(), a, ann.ID, true)
+			return err
+		},
+		"ApplySSO": func(t *testing.T, f *oidcFixture, a account.Actor, _ *access.User, _ int64) error {
+			return f.svc.ApplySSO(t.Context(), a, account.SSOForLinked)
+		},
+		"RevokeAnyAPIKey": func(t *testing.T, f *oidcFixture, a account.Actor, _ *access.User, keyID int64) error {
+			return f.svc.RevokeAnyAPIKey(t.Context(), a, keyID)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, root := modeFixture(t, pwOptions{})
+			ann := storeUser(t, f.mem, access.User{Username: "ann", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash})
+			key := f.mint(t, socket, ann.ID, account.NewKey{Label: uniqueLabel()})
+			gone := mustOwner(t, f.mem, "gone")
+			p := f.sessionPrincipal(t, gone, time.Now())
+			if err := f.svc.DeleteUser(t.Context(), f.sessionPrincipal(t, root, time.Now()), gone.ID); err != nil {
+				t.Fatalf("DeleteUser(gone) = %v", err)
+			}
+			before := len(f.events.all())
+			if err := write(t, f, account.As(p), ann, key.key.ID); !errors.Is(err, account.ErrSessionGone) {
+				t.Errorf("%s from a deleted owner's session = %v, want ErrSessionGone", name, err)
+			}
+			if n := len(f.events.all()) - before; n != 0 {
+				t.Errorf("%s from a deleted owner's session journalled %d events, want none", name, n)
+			}
+		})
+	}
+}
+
+// TestOwnerWritesNeedARecentSignInWhenTheyRun: root's sign-in is recent as
+// the request asks for it and no longer once the store lets its write run.
+func TestOwnerWritesNeedARecentSignInWhenTheyRun(t *testing.T) {
+	t.Parallel()
+	for name, write := range map[string]func(t *testing.T, f *oidcFixture, a account.Actor, ann *access.User) error{
+		"SetOwner": func(t *testing.T, f *oidcFixture, a account.Actor, ann *access.User) error {
+			_, err := f.svc.SetOwner(t.Context(), a, ann.ID, true)
+			return err
+		},
+		"ApplySSO": func(t *testing.T, f *oidcFixture, a account.Actor, _ *access.User) error {
+			return f.svc.ApplySSO(t.Context(), a, account.SSOForLinked)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fs, clock := newFaultStore(), laterClock()
+			f, root := modeFixture(t, pwOptions{store: fs, edit: func(c *account.Config) { c.Now = clock.now }})
+			ann := storeUser(t, f.mem, access.User{Username: "ann", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash})
+			a := account.As(f.sessionPrincipal(t, root, time.Now()))
+			fs.onUpdate(func(context.Context, int) { clock.add(15 * time.Minute) })
+			if err := write(t, f, a, ann); !errors.Is(err, access.ErrRecentAuthRequired) {
+				t.Errorf("%s once the recent sign-in ran out = %v, want ErrRecentAuthRequired", name, err)
+			}
+			if evs := f.events.all(); len(evs) != 0 {
+				t.Errorf("%s once the recent sign-in ran out journalled %+v, want nothing", name, evs)
+			}
+		})
+	}
+}
+
 // TestRecreatedAccountIsNoOwner: an account re-created after
 // deletion is never an owner.
 func TestRecreatedAccountIsNoOwner(t *testing.T) {

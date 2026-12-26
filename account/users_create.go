@@ -16,10 +16,10 @@ type NewUser struct {
 // then gives a way in, for an admin principal, a ManageUsersScope key or an
 // out-of-band actor; a plain principal is access.ErrHTTPSRequired. The
 // username rule and Policy (OpCreateUser, ViaActor) on the user set read
-// inside the creating Update apply to all three. A key is re-read inside the
-// Update (key_not_current), needs its current secret (key_retiring), creates
-// a RoleUser only (admin_target), and appends a created attribution with its
-// LineageIDs.
+// inside the creating Update apply to all three. A session is re-read inside
+// the Update (ErrSessionGone). A key is re-read there too (key_not_current),
+// needs its current secret (key_retiring), creates a RoleUser only
+// (admin_target), and appends a created attribution with its LineageIDs.
 func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.User, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	r, err := s.beginOver(a.secure())
 	if err != nil {
@@ -44,7 +44,7 @@ func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.
 	var user access.User
 	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
 		user = base
-		if createErr := s.createUserIn(ctx, tx, j, a, &user); createErr != nil {
+		if createErr := s.createUserIn(ctx, tx, j, r, a, &user); createErr != nil {
 			return createErr
 		}
 		j.add(Event{Kind: EventUserCreated, At: now, UserID: user.ID, Role: user.Role, Actor: eventActor(a)})
@@ -59,8 +59,8 @@ func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.
 // createUserIn is CreateUser's Update: a's authority, the Policy on the
 // user set read in tx, the admin-target rule, the user, and a key's
 // created attribution.
-func (s *Service) createUserIn(ctx context.Context, tx Tx, j *journal, a Actor, user *access.User) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	ua, err := s.userAdminIn(ctx, tx, j, OpCreateUser, a)
+func (s *Service) createUserIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, user *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+	ua, err := s.userAdminIn(ctx, tx, j, r, OpCreateUser, a)
 	if err != nil {
 		return err
 	}

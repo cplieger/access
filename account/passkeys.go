@@ -401,7 +401,7 @@ func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Pr
 			return heldErr
 		}
 		var rotErr error
-		if rot, rotErr = rotateAt(ctx, tx, p, u.ID, access.MethodPasskey, proofTime(entry.ceremony.Issued(), s.now())); rotErr != nil {
+		if rot, rotErr = s.rotateAt(ctx, tx, p, u.ID, access.MethodPasskey, proofTime(entry.ceremony.Issued(), s.now())); rotErr != nil {
 			return rotErr
 		}
 		j.add(Event{Kind: EventSteppedUp, At: s.now(), UserID: u.ID, Method: access.MethodPasskey, SessionIDs: []string{rot.session.ID}, Actor: eventActor(As(p))})

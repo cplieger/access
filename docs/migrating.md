@@ -4,6 +4,15 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## An admin's change is refused once their session has ended
+
+A write an admin makes from a session (`CreateInvite`, `RevokeInvite`, `CreateUser`, `UpdateUser`, `DeleteUser`, `AdminUnlinkOIDC`, `SetOwner`, `ApplySSO` and `RevokeAnyAPIKey`) now reads the session and its user again inside its own write, as a key's write reads the key again, and your `Policy` decides on the stored role. Before, a request an admin had sent before they were disabled or deleted could finish after it and leave an invite, an account or a new owner behind.
+
+- A write whose session ended after its request was authenticated answers `account.ErrSessionGone` and writes nothing. Its route (`authAdminInvite`, `authAdminInviteRevoke`, `authAdminUserCreate`, `authAdminUserUpdate`, `authAdminUserDelete`, `authAdminOIDCUnlink`, `authAdminOwner`, `authAdminSSOApply` or `authAdminKeyRevoke`) answers `auth_session_expired` with reason `session_gone`, so a client that labels each route's codes adds it.
+- Each of these methods but `RevokeAnyAPIKey` asks for a recent sign-in, and now checks inside its write that it is still recent. If not, it answers `access.ErrRecentAuthRequired`, as it already does before the write.
+- Every write that gives the session a new token, such as `CreateAPIKey`, `RotateAPIKey`, a password change or a step-up, answers `account.ErrSessionGone` when the session expired before the write ran. Its route answers that code already.
+- A test that calls one of these methods with a principal it built itself signs that user in first, so the store holds the session.
+
 ## access supports Linux only
 
 access and access/fleet support Linux only, by the maintainer's decision for every library. They had no code for another system, so nothing changes on Linux. A service that targets another operating system moves to Linux before it upgrades. The app security standard's rule 7.11 and its checklist line drop their Windows and Unix-like text.

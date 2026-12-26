@@ -221,10 +221,13 @@ func (s *Service) Owner(ctx context.Context) (*access.User, error) {
 // Rules().RecentAuth, or an out-of-band actor, under Policy (OpSetOwner),
 // and returns the user as committed. An owner needs an enabled admin
 // holding the break-glass path, a passkey not counting
-// (owner_needs_break_glass), and the last enabled owner stays (last_owner). A refusal answers before existence
-// and writes nothing, as does the flag it already has. A new owner's
-// dormant temporary password is withdrawn, and an ex-owner now a dormant
-// user loses its sessions of a local method and its pending sign-ins.
+// (owner_needs_break_glass), and the last enabled owner stays (last_owner).
+// A session and its recent sign-in are read again inside the Update
+// (ErrSessionGone, access.ErrRecentAuthRequired). A refusal answers
+// before existence and writes nothing, as does the flag it already has. A
+// new owner's dormant temporary password is withdrawn, and an ex-owner now
+// a dormant user loses its sessions of a local method and its pending
+// sign-ins.
 func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner bool) (*access.User, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	r, err := s.beginOver(a.secure())
 	if err != nil {
@@ -257,15 +260,20 @@ func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner boo
 	return out, nil
 }
 
-// setOwnerIn is SetOwner's Update: the Policy and the owner protections on
-// the rows read in tx, then the flag when it differs. dormant reports an
-// ex-owner whose local methods the stored mode now keeps dormant.
+// setOwnerIn is SetOwner's Update: a's authority (recentActorIn), the Policy
+// and the owner protections on the rows read in tx, then the flag when it
+// differs. dormant reports an ex-owner whose local methods the stored mode
+// now keeps dormant.
 func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64, owner bool) (_ *access.User, dormant bool, _ error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+	a, err := s.recentActorIn(ctx, tx, r, a, s.recentAuth)
+	if err != nil {
+		return nil, false, err
+	}
 	target, found, users, err := targetIn(ctx, tx, userID)
 	if err != nil {
 		return nil, false, err
 	}
-	d := Decision{Op: OpSetOwner, Actor: storedActor(a, users), Target: target, Owner: owner, Users: users}
+	d := Decision{Op: OpSetOwner, Actor: a, Target: target, Owner: owner, Users: users}
 	if polErr := s.authorizeOwned(ctx, &d); polErr != nil {
 		return nil, false, refuse(polErr)
 	}

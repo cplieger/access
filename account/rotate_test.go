@@ -1,6 +1,7 @@
 package account_test
 
 import (
+	"context"
 	"errors"
 	"net/http/httptest"
 	"reflect"
@@ -100,6 +101,36 @@ func TestRotationKeepsSession(t *testing.T) {
 			}
 			if !reflect.DeepEqual(withoutToken(is.Session), withoutToken(after)) || !is.Session.TokenHash.Equal(after.TokenHash) {
 				t.Errorf("Issued.Session = %+v, want the stored %+v", is.Session, after)
+			}
+		})
+	}
+}
+
+// TestRotationNeedsALiveSession: a write that rotates its session refuses one
+// whose lifetime ended while the write waited for the store, though the
+// session is still stored: a key it handed out would outlive it.
+func TestRotationNeedsALiveSession(t *testing.T) {
+	t.Parallel()
+	for name, write := range map[string]func(t *testing.T, w rotWorld) error{
+		"key_minting": func(t *testing.T, w rotWorld) error {
+			_, err := w.f.svc.CreateAPIKey(t.Context(), account.As(w.sess), w.alice.ID, account.NewKey{Label: "late", Scopes: []string{"read"}})
+			return err
+		},
+		"key_rotation": func(t *testing.T, w rotWorld) error {
+			_, err := w.f.svc.RotateAPIKey(t.Context(), account.As(w.sess), w.key.Key.ID)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newRotWorld(t, nil)
+			w.fs.onUpdate(func(context.Context, int) { w.clock.add(25 * time.Hour) })
+			if err := write(t, w); !errors.Is(err, account.ErrSessionGone) {
+				t.Errorf("%s from an expired session = %v, want ErrSessionGone", name, err)
+			}
+			w.unchanged(t)
+			if n := len(keysOf(t, w.f.mem, w.alice.ID)); n != 1 {
+				t.Errorf("keys after the refusal = %d, want the one alice held", n)
 			}
 		})
 	}
