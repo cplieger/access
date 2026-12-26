@@ -6,11 +6,11 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## A gate without its own rule admits only admins to a scoped row
 
-`gate.Config.Allow` left nil used to admit every full session to a `Scoped` row, whatever scope the row named, and every API key holding that scope. In an app with users who are not admins, any of them could reach a row meant for an admin, by signing in or with a key of their own. Left nil, it now admits an admin's session, and an admin's key that holds the scope.
+`gate.Config.Allow` left nil used to admit every full session to a `Scoped` row, whatever scope the row named, and every API key holding the row's scope. In an app with users who are not admins, any of them could sign in and reach a row meant for an admin, or give a key of their own the scope, unless the scope was one of the permission scopes the app configured in `account`. Left nil, it now admits an admin's session, and an admin's key that holds the scope.
 
 - An app whose only user is its admin changes nothing.
-- An app whose other users reach `Scoped` rows, or `Key` rows with a `Scope`, sets `Allow` to say which role passes which scope. Until it does, they get 403 `auth_forbidden`, and their keys 403 `auth_scope_required`.
-- `fleet.Config.Allow` follows in a later version of `access/fleet`.
+- An app that lets other users reach a `Scoped` row, or their keys a `Key` row with a `Scope`, sets `Allow` to say which role passes which scope. Until it does, their session gets 403 `auth_forbidden` on a `Scoped` row, and their key 403 `auth_scope_required` on both.
+- `fleet.Config.Allow` does not change with this version. Until a later version of `access/fleet` follows, nil there still admits every user's session, and every API key holding the scope, so set it yourself.
 
 ## An owner's unreadable authenticator app no longer counts as a way in
 

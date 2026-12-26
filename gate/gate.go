@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/access/internal/admission"
 	"github.com/cplieger/access/internal/crossorigin"
 	"github.com/cplieger/access/internal/refusal"
+	"github.com/cplieger/access/internal/scoperule"
 )
 
 // Class is what a row admits.
@@ -107,7 +108,7 @@ func New(cfg Config, routes []Route, handlers map[string]http.Handler) (*Gate, e
 		return nil, err
 	}
 	if cfg.Allow == nil {
-		cfg.Allow = defaultAllow
+		cfg.Allow = scoperule.Default
 	}
 	if cfg.Origins == nil {
 		cfg.Origins = func() []access.Origin { return nil }
@@ -119,13 +120,6 @@ func New(cfg Config, routes []Route, handlers map[string]http.Handler) (*Gate, e
 		}
 	}
 	return g, nil
-}
-
-func defaultAllow(p access.Principal, scope string) bool { //nolint:gocritic // hugeParam: Config.Allow's signature
-	if p.User == nil || p.User.Role != access.RoleAdmin {
-		return false
-	}
-	return p.IsSession() || (p.IsAPIKey() && p.HasScope(scope))
 }
 
 func (g *Gate) row(rt *Route, next http.Handler) *row {

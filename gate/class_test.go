@@ -114,7 +114,7 @@ func TestCustomAllow(t *testing.T) {
 		mu.Lock()
 		scopes = append(scopes, scope)
 		mu.Unlock()
-		return p.Method == agentMethod && p.HasScope(scope)
+		return p.Method == agentMethod && p.HasScope(scope) || p.IsSession() && p.User.Role == access.RoleUser
 	}
 	g := mustGate(t, gate.Config{Authenticator: f.authn, Allow: allow}, classRoutes, &served{})
 	for _, tc := range []struct {
@@ -124,6 +124,7 @@ func TestCustomAllow(t *testing.T) {
 	}{
 		{"scoped_agent", "/scoped", agentCred, ok},
 		{"scoped_session", "/scoped", sessionCred, access.CodeForbidden},
+		{"scoped_user_session", "/scoped", userCred, ok},
 		{"scoped_key", "/scoped", keyReadCred, access.CodeScopeRequired},
 		{"key_scoped_key", "/key/read", keyReadCred, access.CodeScopeRequired},
 		{"key_unscoped_key", "/key", keyReadCred, ok},
@@ -135,8 +136,8 @@ func TestCustomAllow(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(scopes) != 4 {
-		t.Fatalf("Allow asked %d times, want 4 (never for an unscoped Key row): %q", len(scopes), scopes)
+	if len(scopes) != 5 {
+		t.Fatalf("Allow asked %d times, want 5 (never for an unscoped Key row): %q", len(scopes), scopes)
 	}
 	for _, s := range scopes {
 		if s != "read" {
