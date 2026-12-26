@@ -58,6 +58,10 @@ type fixture struct {
 	stale   string // a session last active ten minutes ago
 	keyRead string // a key with scope "read"
 	keyNone string // a key with no scope
+	// userSession and userKeyRead, with scope "read", belong to a user
+	// that is no admin.
+	userSession string
+	userKeyRead string
 	// keyExpired is past its ExpiresAt, keyRetired a rotated key's previous
 	// secret past its overlap, and keyDisabled and disabledSession belong
 	// to a disabled user.
@@ -78,7 +82,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	ctx := t.Context()
 	f := &fixture{store: accesstest.NewMemStore(), logs: &syncBuffer{}}
-	u := &access.User{Username: "alice", Role: access.RoleUser, Enabled: true}
+	u := &access.User{Username: "alice", Role: access.RoleAdmin, Enabled: true}
 	if err := f.store.CreateUser(ctx, u); err != nil {
 		t.Fatal(err)
 	}
@@ -92,6 +96,12 @@ func newFixture(t *testing.T) *fixture {
 	f.keyExpired, f.keyExpiredID = f.addKey(t, &access.Key{Label: "expired", ExpiresAt: now.Add(-time.Minute)})
 	f.keyRetired, f.keyRetiredID = f.addKey(t, &access.Key{Label: "rotated"})
 	f.retire(t, f.keyRetiredID, f.keyRetired, now.Add(-time.Minute))
+	carol := &access.User{Username: "carol", Role: access.RoleUser, Enabled: true}
+	if err := f.store.CreateUser(ctx, carol); err != nil {
+		t.Fatal(err)
+	}
+	f.userSession = f.addSession(t, &access.Session{ID: "carol", UserID: carol.ID, AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: now})
+	f.userKeyRead, _ = f.addKey(t, &access.Key{UserID: carol.ID, Label: "carol's", Scopes: []string{"read"}})
 	off := &access.User{Username: "bob", Role: access.RoleUser}
 	if err := f.store.CreateUser(ctx, off); err != nil {
 		t.Fatal(err)
@@ -196,6 +206,8 @@ var (
 	goneCred     = withCookie(func(*fixture) string { return "no-such-session" })
 	keyReadCred  = withBearer(func(f *fixture) string { return f.keyRead })
 	keyNoneCred  = withBearer(func(f *fixture) string { return f.keyNone })
+	userCred     = withCookie(func(f *fixture) string { return f.userSession })
+	userKeyCred  = withBearer(func(f *fixture) string { return f.userKeyRead })
 	unknownKey   = withBearer(func(*fixture) string { return "ak_test-key-unknown" })
 	agentCred    = withAgent("ok")
 	expiredKey   = withBearer(func(f *fixture) string { return f.keyExpired })
