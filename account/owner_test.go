@@ -366,9 +366,10 @@ func TestOwnerProtections(t *testing.T) {
 
 // TestOwnerWritesRereadTheSession: a change of owner, a change of the single
 // sign-on mode and the revocation of another user's key decide a session's
-// authority from the session the store holds inside their Update. gone's
-// request authenticated before root deleted gone, another owner, and its
-// write runs after: it answers ErrSessionGone and writes nothing.
+// authority from the session the store holds inside their Update. The
+// request of gone, another owner, authenticated before root deleted gone, or
+// before gone ended that session from another one, and its write runs after:
+// it answers ErrSessionGone and writes nothing.
 func TestOwnerWritesRereadTheSession(t *testing.T) {
 	t.Parallel()
 	for name, write := range map[string]func(t *testing.T, f *oidcFixture, a account.Actor, ann *access.User, keyID int64) error{
@@ -383,24 +384,33 @@ func TestOwnerWritesRereadTheSession(t *testing.T) {
 			return f.svc.RevokeAnyAPIKey(t.Context(), a, keyID)
 		},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			f, root := modeFixture(t, pwOptions{})
-			ann := storeUser(t, f.mem, access.User{Username: "ann", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash})
-			key := f.mint(t, socket, ann.ID, account.NewKey{Label: uniqueLabel()})
-			gone := mustOwner(t, f.mem, "gone")
-			p := f.sessionPrincipal(t, gone, time.Now())
-			if err := f.svc.DeleteUser(t.Context(), f.sessionPrincipal(t, root, time.Now()), gone.ID); err != nil {
-				t.Fatalf("DeleteUser(gone) = %v", err)
-			}
-			before := len(f.events.all())
-			if err := write(t, f, account.As(p), ann, key.key.ID); !errors.Is(err, account.ErrSessionGone) {
-				t.Errorf("%s from a deleted owner's session = %v, want ErrSessionGone", name, err)
-			}
-			if n := len(f.events.all()) - before; n != 0 {
-				t.Errorf("%s from a deleted owner's session journalled %d events, want none", name, n)
-			}
-		})
+		for ended, end := range map[string]func(t *testing.T, f *oidcFixture, root, gone *access.User, p access.Principal) error{
+			"deleted": func(t *testing.T, f *oidcFixture, root, gone *access.User, _ access.Principal) error {
+				return f.svc.DeleteUser(t.Context(), f.sessionPrincipal(t, root, time.Now()), gone.ID)
+			},
+			"session_revoked": func(t *testing.T, f *oidcFixture, _, gone *access.User, p access.Principal) error {
+				return f.svc.RevokeSession(t.Context(), f.sessionPrincipal(t, gone, time.Now()), p.SessionID)
+			},
+		} {
+			t.Run(name+"_"+ended, func(t *testing.T) {
+				t.Parallel()
+				f, root := modeFixture(t, pwOptions{})
+				ann := storeUser(t, f.mem, access.User{Username: "ann", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash})
+				key := f.mint(t, socket, ann.ID, account.NewKey{Label: uniqueLabel()})
+				gone := mustOwner(t, f.mem, "gone")
+				p := f.sessionPrincipal(t, gone, time.Now())
+				if err := end(t, f, root, gone, p); err != nil {
+					t.Fatalf("end gone's session = %v", err)
+				}
+				before := len(f.events.all())
+				if err := write(t, f, account.As(p), ann, key.key.ID); !errors.Is(err, account.ErrSessionGone) {
+					t.Errorf("%s from an owner's ended session = %v, want ErrSessionGone", name, err)
+				}
+				if n := len(f.events.all()) - before; n != 0 {
+					t.Errorf("%s from an owner's ended session journalled %d events, want none", name, n)
+				}
+			})
+		}
 	}
 }
 

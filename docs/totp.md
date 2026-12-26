@@ -47,7 +47,7 @@ Each wrong code counts against the account in the code's own failure record, bef
 
 A record whose sealer key is gone cannot check any code. It answers 503 `auth_second_factor_unavailable`, is logged at ERROR and counts as no failure. The user's way back is the recovery code or an admin's reset.
 
-Until a record that cannot be read, or that is locked in both trust contexts, is gone, the password beside it does not count as a way to sign in. A change that would leave the user nothing else, such as removing their last passkey or their single sign-on link, answers 409 `auth_last_method`. `Service.UsableMethods` counts the same way, so your app's own check before a settings change sees it too. A user who still has a passkey can remove the record with it and enrol the app again.
+While authenticator apps are on, a record that cannot be read, or that is locked in both trust contexts, stops the ordinary password beside it from counting as a way to sign in. A temporary password still counts, because its sign-in asks for no code. A change that would leave the user nothing else, such as removing their last passkey or their single sign-on link, answers 409 `auth_last_method`. `Service.UsableMethods` counts the same way, so your app's own check before a settings change sees it too. A user who still has a passkey can remove the record with it and enrol the app again. The owner's [break-glass path](identity.md#owners) counts the same way, except that a recovery code keeps it: without one, `Service.BreakGlass` lists that owner, and turning on single sign-on only is refused with `owner_needs_break_glass`.
 
 ## The recovery code
 

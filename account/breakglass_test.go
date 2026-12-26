@@ -251,8 +251,9 @@ func TestOwnerLackingPathMayAddCredentials(t *testing.T) {
 // TestBreakGlassReportsOwners checks the read behind the standard's rule
 // 1.4 "MUST show the host remediation": BreakGlass names each enabled
 // owner without a password that signs in plus, while a second factor is
-// required, an authenticator app or a recovery code unlocked in a trust
-// context; a live temporary password counts whole, and a passkey, an
+// required or an authenticator app is on record, an app its sealer opens or
+// a recovery code, unlocked in a trust context; a live temporary password
+// counts whole, and a passkey, an
 // admin who is no owner and a disabled owner never count. It reads
 // through the Store or the caller's own Update alike.
 func TestBreakGlassReportsOwners(t *testing.T) {
@@ -261,6 +262,11 @@ func TestBreakGlassReportsOwners(t *testing.T) {
 	root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
 	pk := storeHolding(t, f, "pk", true, access.MethodPasskey)
 	locked := storeHolding(t, f, "locked", true, access.MethodPassword, access.MethodTOTP)
+	unopenable := storeHolding(t, f, "unopenable", true, access.MethodPassword)
+	withCode := storeHolding(t, f, "withcode", true, access.MethodPassword, access.MethodRecoveryCode)
+	for _, h := range []heldAccount{unopenable, withCode} {
+		sealTOTP(t, f.mem, access.NewEphemeralSealer(), h.u)
+	}
 	lockedPW := storeHolding(t, f, "lockedpw", true, access.MethodPassword, access.MethodTOTP, access.MethodRecoveryCode)
 	temp := storeHolding(t, f, "temp", true, access.MethodPasskey)
 	storeHolding(t, f, "admin", false, access.MethodPasskey)
@@ -275,7 +281,7 @@ func TestBreakGlassReportsOwners(t *testing.T) {
 	}
 	lockMethod(t, f, root.u.Username, access.MethodTOTP, false)
 	issueTemp(t, f, socket, temp.u)
-	want := []int64{pk.u.ID, locked.u.ID, lockedPW.u.ID}
+	want := []int64{pk.u.ID, locked.u.ID, unopenable.u.ID, lockedPW.u.ID}
 	slices.Sort(want)
 	if got := lacking(t, f); !slices.Equal(got, want) {
 		t.Errorf("BreakGlass = %v, want %v", got, want)
@@ -290,8 +296,38 @@ func TestBreakGlassReportsOwners(t *testing.T) {
 		t.Errorf("BreakGlass inside an Update = %v, %v; want %v", inside, err, want)
 	}
 	f.set(secondFactorRule(false))
-	if want := []int64{pk.u.ID, lockedPW.u.ID}; !slices.Equal(lacking(t, f), want) {
-		t.Errorf("BreakGlass with the rule off = %v, want %v, a password alone being the path", lacking(t, f), want)
+	// A password alone is the path now, but its sign-in still asks for the
+	// code of an authenticator app on record.
+	if got := lacking(t, f); !slices.Equal(got, want) {
+		t.Errorf("BreakGlass with the rule off = %v, want %v", got, want)
+	}
+	if err := f.mem.DeleteTOTP(t.Context(), unopenable.u.ID); err != nil {
+		t.Fatalf("DeleteTOTP: %v", err)
+	}
+	want = slices.DeleteFunc(want, func(id int64) bool { return id == unopenable.u.ID })
+	if got := lacking(t, f); !slices.Equal(got, want) {
+		t.Errorf("BreakGlass once the unopenable TOTP is gone = %v, want %v", got, want)
+	}
+}
+
+// TestSSOOnlyNeedsAnAnswerableCode: with only a provider left for everybody
+// else, an owner whose authenticator app no sealer key opens could not sign
+// in at the break-glass address, unless a recovery code stands in.
+func TestSSOOnlyNeedsAnAnswerableCode(t *testing.T) {
+	t.Parallel()
+	f, root := modeFixture(t, pwOptions{edit: func(c *account.Config) {
+		c.TOTP = account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: testIssuer}
+	}})
+	sealTOTP(t, f.mem, access.NewEphemeralSealer(), root)
+	apply := func() error {
+		return f.svc.ApplySSO(t.Context(), account.As(f.sessionPrincipal(t, root, time.Now())), account.SSOOnly)
+	}
+	if pe, ok := errors.AsType[*account.PolicyError](apply()); !ok || pe.Reason != account.ReasonOwnerNeedsBreakGlass {
+		t.Fatalf("ApplySSO(SSOOnly) by an owner whose TOTP no key opens = %v, want owner_needs_break_glass", pe)
+	}
+	storeRecoveryCode(t, f.mem, root)
+	if err := apply(); err != nil {
+		t.Errorf("ApplySSO(SSOOnly) once the owner holds a recovery code = %v, want it applied", err)
 	}
 }
 

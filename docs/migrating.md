@@ -4,6 +4,13 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## An owner's unreadable authenticator app no longer counts as a way in
+
+`Service.BreakGlass` and every check of the owner's break-glass path now ask whether a code can still match the owner's authenticator app. An app whose secret no sealer key opens, as after a lost key, or that is locked in both trust contexts, no longer counts, whether or not `Rules.RequireSecondFactor` is on.
+
+- `Service.BreakGlass` can name an owner it did not name before. Show the host remediation as for any other: a temporary password from the admin channel, then a new enrolment.
+- Until then `ApplySSO` to `SSOOnly`, `SetOwner` for that account and turning `RequireSecondFactor` on are refused, with the reasons they already use. An owner with a saved recovery code is not affected.
+
 ## An admin's change is refused once their session has ended
 
 A write an admin makes from a session (`CreateInvite`, `RevokeInvite`, `CreateUser`, `UpdateUser`, `DeleteUser`, `AdminUnlinkOIDC`, `SetOwner`, `ApplySSO` and `RevokeAnyAPIKey`) now reads the session and its user again inside its own write, as a key's write reads the key again, and your `Policy` decides on the stored role. Before, a request an admin had sent before they were disabled or deleted could finish after it and leave an invite, an account or a new owner behind.

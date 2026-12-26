@@ -218,16 +218,13 @@ func (s *Service) Owner(ctx context.Context) (*access.User, error) {
 }
 
 // SetOwner sets userID's owner flag for an owner's full session within
-// Rules().RecentAuth, or an out-of-band actor, under Policy (OpSetOwner),
-// and returns the user as committed. An owner needs an enabled admin
-// holding the break-glass path, a passkey not counting
-// (owner_needs_break_glass), and the last enabled owner stays (last_owner).
-// A session and its recent sign-in are read again inside the Update
-// (ErrSessionGone, access.ErrRecentAuthRequired). A refusal answers
-// before existence and writes nothing, as does the flag it already has. A
-// new owner's dormant temporary password is withdrawn, and an ex-owner now
-// a dormant user loses its sessions of a local method and its pending
-// sign-ins.
+// Rules().RecentAuth, both read again inside the Update, or an out-of-band
+// actor, under Policy (OpSetOwner), and returns the user as committed. An
+// owner needs an enabled admin holding the break-glass path
+// (owner_needs_break_glass), and the last enabled owner stays (last_owner). A
+// refusal answers before existence and writes nothing. A new owner's dormant
+// temporary password is withdrawn; an ex-owner now a dormant user loses its
+// sessions of a local method and its pending sign-ins.
 func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner bool) (*access.User, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	r, err := s.beginOver(a.secure())
 	if err != nil {

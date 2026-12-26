@@ -53,7 +53,7 @@ func requireHeld(ctx context.Context, tx Tx, u *access.User, c credential) error
 // UsableMethods counts what userID can sign in with under st, read through
 // tx (the Store, or the app's own Update) as the last-method guard counts:
 // a password held, allowed, unlocked in a trust context and not behind a
-// code none can answer (codeAnswerable), or a live temporary password;
+// code that can never match, or a live temporary password;
 // passkeys under st.RPID and an OIDC link of st.OIDCIssuer, each while
 // st.Rules.MethodUsable allows it. A dormant user's local methods and an
 // owner's link never count. The app decides with access.CanDisableMethod.
@@ -173,21 +173,28 @@ func (s *Service) passwordSignsIn(ctx context.Context, tx Tx, u *access.User) (b
 }
 
 // codeAnswerable reports whether a code can match where a password sign-in
-// of u asks for one: u holds no usable TOTP record, or one that a sealer key
-// opens and that is unlocked in at least one trust context.
+// of u asks for one: TOTP is off, or u holds no record, or an answerable one.
 func (s *Service) codeAnswerable(ctx context.Context, tx Tx, r Rules, u *access.User) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if !s.totpOn(opRules{Rules: r}) {
 		return true, nil
 	}
-	rec, found, err := tx.TOTPByUserID(ctx, u.ID)
-	if err != nil || !found {
-		return err == nil, err
+	held, answerable, err := s.totpAnswerable(ctx, tx, u)
+	return answerable || !held && err == nil, err
+}
+
+// totpAnswerable reports whether u holds a TOTP record and whether a code
+// can match it: a sealer key opens it and it is unlocked in at least one
+// trust context. It does not read whether the Rules turn TOTP on.
+func (s *Service) totpAnswerable(ctx context.Context, tx Tx, u *access.User) (held, answerable bool, err error) {
+	rec, held, err := tx.TOTPByUserID(ctx, u.ID)
+	if err != nil || !held {
+		return false, false, err
 	}
 	if _, _, openErr := s.openTOTP(&rec); openErr != nil {
-		return false, nil
+		return true, false, nil
 	}
 	locked, err := lockedInBoth(ctx, tx, failureName(s.failureMAC(), u.ID, u.Username), access.MethodTOTP)
-	return !locked, err
+	return true, err == nil && !locked, err
 }
 
 // passkeysLeft counts userID's passkeys registered under rpID, leaving out

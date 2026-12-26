@@ -10,8 +10,9 @@ import (
 // breakGlassIn reports whether u, read through tx under r, holds the
 // break-glass path once gone is gone: a password that signs in
 // (availability) or a live temporary password, whose ticket binds the rest
-// on any browser, and under Rules.RequireSecondFactor a TOTP record or a
-// recovery code, either unlocked in a trust context, while TOTP is usable.
+// on any browser, and a second factor (factorUsableIn) where that password's
+// sign-in asks for one: under Rules.RequireSecondFactor, or for a TOTP record
+// u holds while TOTP is on.
 // A passkey never counts: WebAuthn refuses an IP address as a relying-party
 // ID (WebAuthn Level 3, RP ID), and the break-glass address is one.
 func (s *Service) breakGlassIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone ...access.Method) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
@@ -27,50 +28,40 @@ func (s *Service) breakGlassIn(ctx context.Context, tx Tx, r opRules, u *access.
 		without.method = access.MethodPassword
 	}
 	avail, err := s.availability(ctx, tx, MethodState{Rules: r.Rules}, u, without)
-	if err != nil || !avail.HasPassword || !r.RequireSecondFactor {
-		return avail.HasPassword, err
+	if err != nil || !avail.HasPassword {
+		return false, err
 	}
 	if !s.totpOn(r) {
-		return false, nil
+		return !r.RequireSecondFactor, nil
+	}
+	if !r.RequireSecondFactor {
+		if slices.Contains(gone, access.MethodTOTP) {
+			return true, nil
+		}
+		if _, held, err := tx.TOTPByUserID(ctx, u.ID); err != nil || !held {
+			return err == nil, err
+		}
 	}
 	return s.factorUsableIn(ctx, tx, u, gone)
 }
 
-// factorUsableIn reports whether u holds a TOTP record or a recovery code,
-// leaving out gone, that is not locked in both trust contexts.
+// factorUsableIn reports whether, leaving out gone, u holds a TOTP record
+// whose codes can match (totpAnswerable) or a recovery code that is not
+// locked in both trust contexts.
 func (s *Service) factorUsableIn(ctx context.Context, tx Tx, u *access.User, gone []access.Method) (bool, error) {
-	name := failureName(s.failureMAC(), u.ID, u.Username)
-	for _, m := range []access.Method{access.MethodTOTP, access.MethodRecoveryCode} {
-		if slices.Contains(gone, m) {
-			continue
-		}
-		held, err := factorStoredIn(ctx, tx, u.ID, m)
-		if err != nil {
-			return false, err
-		}
-		if !held {
-			continue
-		}
-		locked, err := lockedInBoth(ctx, tx, name, m)
-		if err != nil {
-			return false, err
-		}
-		if !locked {
-			return true, nil
+	if !slices.Contains(gone, access.MethodTOTP) {
+		if _, answerable, err := s.totpAnswerable(ctx, tx, u); err != nil || answerable {
+			return answerable, err
 		}
 	}
-	return false, nil
-}
-
-// factorStoredIn reports whether userID holds a TOTP record (m
-// MethodTOTP) or a recovery code.
-func factorStoredIn(ctx context.Context, tx Tx, userID int64, m access.Method) (bool, error) {
-	if m == access.MethodTOTP {
-		_, found, err := tx.TOTPByUserID(ctx, userID)
-		return found, err
+	if slices.Contains(gone, access.MethodRecoveryCode) {
+		return false, nil
 	}
-	_, found, err := tx.RecoveryCodeByUserID(ctx, userID)
-	return found, err
+	if _, found, err := tx.RecoveryCodeByUserID(ctx, u.ID); err != nil || !found {
+		return false, err
+	}
+	locked, err := lockedInBoth(ctx, tx, failureName(s.failureMAC(), u.ID, u.Username), access.MethodRecoveryCode)
+	return !locked, err
 }
 
 // breakGlassRuleIn is r with the second-factor rule on while r or the
@@ -120,11 +111,12 @@ func (s *Service) guardBreakGlass(ctx context.Context, tx Tx, r opRules, u *acce
 
 // BreakGlass returns, ascending, the IDs of the enabled owners lacking the
 // break-glass path under the current Rules (a live temporary password, or a
-// password that signs in plus, under RequireSecondFactor, an authenticator
-// app or recovery code; never a passkey), read through tx: the Store or the
-// app's own Update. While any lacks it,
-// the app shows the host remediation, an admin-channel temporary password,
-// and is not ready. ErrServiceClosed, the Rules' error, or the store's.
+// password that signs in plus, under RequireSecondFactor or with an
+// authenticator app on record, an app that can check a code or a recovery
+// code; never a passkey), read through tx: the Store or the app's own
+// Update. While any lacks it, the app shows the host remediation, an
+// admin-channel temporary password, and is not ready. ErrServiceClosed, the
+// Rules' error, or the store's.
 func (s *Service) BreakGlass(ctx context.Context, tx Tx) ([]int64, error) {
 	r, err := s.begin()
 	if err != nil {

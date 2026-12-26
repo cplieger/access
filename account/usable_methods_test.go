@@ -19,7 +19,6 @@ const (
 	thirdRP       = "third.example"
 )
 
-// usableSealer is usableFixture's TOTP sealer.
 var usableSealer = access.NewEphemeralSealer()
 
 // usableFixture is a Service whose published state counts nothing: no

@@ -509,8 +509,9 @@ func TestUsersMethods(t *testing.T) {
 
 // TestUserAdminRereadsTheSession: every user-management write decides a
 // session's authority from the session and user the store holds inside its
-// Update. ann's request authenticated before root disabled her, and its
-// write runs after: it answers ErrSessionGone and writes nothing. A
+// Update. ann's request authenticated before root disabled her, or before
+// she ended that session from another one, and its write runs after: it
+// answers ErrSessionGone and writes nothing. A
 // demotion that kept her session is decided on the stored role, and a
 // sign-in no longer recent once the write runs is ErrRecentAuthRequired.
 func TestUserAdminRereadsTheSession(t *testing.T) {
@@ -568,23 +569,33 @@ func TestUserAdminRereadsTheSession(t *testing.T) {
 				t.Errorf("%s once root's sign-in is no longer recent journalled %d events, want none", name, n)
 			}
 		})
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			w := setup(t, options{})
-			ann := mustUser(t, w.f.mem, "ann", access.RoleAdmin)
-			p := w.f.sessionPrincipal(t, ann, time.Now())
-			if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, ann.ID, account.UserChange{Enabled: new(false)}); err != nil {
-				t.Fatalf("disable ann = %v", err)
-			}
-			invite := invited(t, w) // after ann's disable, which withdrew every open invite
-			before := len(w.f.events.all())
-			if err := write(t, w, p, invite); !errors.Is(err, account.ErrSessionGone) {
-				t.Errorf("%s from ann's session after her disable = %v, want ErrSessionGone", name, err)
-			}
-			if n := len(w.f.events.all()) - before; n != 0 {
-				t.Errorf("%s from ann's session after her disable journalled %d events, want none", name, n)
-			}
-		})
+		for ended, end := range map[string]func(t *testing.T, w *adminWorld, ann *access.User, p access.Principal) error{
+			"disabled": func(t *testing.T, w *adminWorld, ann *access.User, _ access.Principal) error {
+				_, err := w.f.svc.UpdateUser(t.Context(), w.pr, ann.ID, account.UserChange{Enabled: new(false)})
+				return err
+			},
+			"session_revoked": func(t *testing.T, w *adminWorld, ann *access.User, p access.Principal) error {
+				return w.f.svc.RevokeSession(t.Context(), w.f.sessionPrincipal(t, ann, time.Now()), p.SessionID)
+			},
+		} {
+			t.Run(name+"_"+ended, func(t *testing.T) {
+				t.Parallel()
+				w := setup(t, options{})
+				ann := mustUser(t, w.f.mem, "ann", access.RoleAdmin)
+				p := w.f.sessionPrincipal(t, ann, time.Now())
+				if err := end(t, w, ann, p); err != nil {
+					t.Fatalf("end ann's session = %v", err)
+				}
+				invite := invited(t, w) // last, since a disable withdraws every open invite
+				before := len(w.f.events.all())
+				if err := write(t, w, p, invite); !errors.Is(err, account.ErrSessionGone) {
+					t.Errorf("%s from ann's ended session = %v, want ErrSessionGone", name, err)
+				}
+				if n := len(w.f.events.all()) - before; n != 0 {
+					t.Errorf("%s from ann's ended session journalled %d events, want none", name, n)
+				}
+			})
+		}
 	}
 	t.Run("demoted_keeping_the_session", func(t *testing.T) {
 		t.Parallel()
