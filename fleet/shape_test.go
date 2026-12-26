@@ -50,6 +50,10 @@ func TestShape(t *testing.T) {
 	if got := f.guard.Shape(httpwire.KeyPrincipal("key:other", "not fleet's")); !sameShape(got, httpwire.Shape{Principal: httpwire.ShapeKey}) {
 		t.Errorf("Shape of another guard's key = %+v, want a key with no scopes", got)
 	}
+	f.do(t, "/me", credentialNamed("admin"))
+	if got := newFixture(t, setup{}).guard.Shape(f.ran.p); !sameShape(got, httpwire.Shape{Principal: httpwire.ShapeSession}) {
+		t.Errorf("Shape of a session another fleet Guard admitted = %+v, want a session with no scopes", got)
+	}
 }
 
 // TestShapes holds Shapes to the anonymous shape and every subset of

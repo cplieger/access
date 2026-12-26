@@ -138,7 +138,7 @@ func (g *Guard) decide(w http.ResponseWriter, r *http.Request) {
 		refuse(w, r, e)
 		return
 	}
-	ad.admitted, ad.scheme = k.principal(p.SessionID, p.KeyID, p.User.ID, ext{p: clonePrincipal(&p), gate: r}), k.scheme()
+	ad.admitted, ad.scheme = k.principal(p.SessionID, p.KeyID, p.User.ID, ext{p: clonePrincipal(&p), gate: r, guard: g}), k.scheme()
 }
 
 // refuse answers e, a refusal of the principal the gate row admitted r

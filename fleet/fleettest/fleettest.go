@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,18 +42,20 @@ var fixtureAccounts = []fixtureAccount{
 	{name: "user", role: access.RoleUser},
 }
 
-// The names of the admin's keys Guard stores.
+// The names of the keys Guard stores, the admin's but keyUser.
 const (
 	keyAll     = "key, every scope"
 	keyNone    = "key, no scope"
 	keyExpired = "key, expired"
+	keyUser    = "user's key, every scope"
 )
 
 // Guard is a fleet.Guard with the gate's default Allow and scopes as
 // Config.Scopes, over an in-memory store holding an owner, an admin and a
 // user, each with the three sessions of fixtureAccount, and the admin's
-// keys holding every scope, none, and every scope but expired: the
-// accounts Credentials presents, given the same scopes. It fails t on
+// keys holding every scope, none, and every scope but expired, and the
+// user's holding every scope: the accounts Credentials presents, given the
+// same scopes. It fails t on
 // scopes fleet.New refuses; its account service stops at t's cleanup.
 func Guard(t testing.TB, scopes ...string) *fleet.Guard {
 	t.Helper()
@@ -64,14 +67,17 @@ func Guard(t testing.TB, scopes ...string) *fleet.Guard {
 		t.Fatalf("fleettest: Guard: access.New: %v", err)
 	}
 	now := time.Now()
-	var admin int64
+	var admin, user int64
 	for _, a := range fixtureAccounts {
 		u := &access.User{Username: a.name, Role: a.role, Owner: a.owner, Enabled: true}
 		if err = store.CreateUser(ctx, u); err != nil {
 			t.Fatalf("fleettest: Guard: %v", err)
 		}
-		if a.name == "admin" {
+		switch a.name {
+		case "admin":
 			admin = u.ID
+		case "user":
+			user = u.ID
 		}
 		addSession(ctx, t, store, u.ID, a.name+" session", now.Add(-time.Hour), time.Time{})
 		addSession(ctx, t, store, u.ID, a.name+" session, stepped up", now.Add(-time.Hour), now)
@@ -80,6 +86,7 @@ func Guard(t testing.TB, scopes ...string) *fleet.Guard {
 	addKey(ctx, t, store, admin, keyAll, scopes, time.Time{})
 	addKey(ctx, t, store, admin, keyNone, nil, time.Time{})
 	addKey(ctx, t, store, admin, keyExpired, scopes, now.Add(-time.Hour))
+	addKey(ctx, t, store, user, keyUser, scopes, time.Time{})
 	g, err := fleet.New(fleet.Config{Accounts: service(t, store, authn, logger), Logger: logger, Scopes: scopes})
 	if err != nil {
 		t.Fatalf("fleettest: Guard: %v", err)
@@ -91,9 +98,11 @@ func Guard(t testing.TB, scopes ...string) *fleet.Guard {
 // built with the same scopes: no credential; the owner's, the admin's and
 // the user's sessions, Session past their recent sign-in, SessionStepUp
 // stepped up by a code since and SessionRecent signed in in full within
-// it, each holding every scope, as the default Allow passes a session; a
-// Key holding every scope and one holding none; and the expired key,
-// KeyInvalid. It fails t on scopes fleet.New refuses.
+// it; the admin's Key holding every scope and the one holding none; the
+// user's Key; and the expired key, KeyInvalid. Its Scopes are those the
+// default Allow passes the credential: every scope for the owner's and the
+// admin's sessions, none for the user's session and key. It fails t on
+// scopes fleet.New refuses.
 func Credentials(t testing.TB, scopes ...string) []httpwiretest.Credential {
 	t.Helper()
 	vocab, err := policy.Scopes(scopes)
@@ -102,24 +111,29 @@ func Credentials(t testing.TB, scopes ...string) []httpwiretest.Credential {
 	}
 	out := []httpwiretest.Credential{{Name: "no credential", Kind: httpwiretest.None, Apply: present(nil)}}
 	for _, a := range fixtureAccounts {
+		passed := vocab
+		if a.role != access.RoleAdmin {
+			passed = nil
+		}
 		out = append(out,
-			sessionCredential(a.name+" session", httpwiretest.Session, vocab),
-			sessionCredential(a.name+" session, stepped up", httpwiretest.SessionStepUp, vocab),
-			sessionCredential(a.name+" session, recent", httpwiretest.SessionRecent, vocab))
+			sessionCredential(a.name+" session", httpwiretest.Session, passed),
+			sessionCredential(a.name+" session, stepped up", httpwiretest.SessionStepUp, passed),
+			sessionCredential(a.name+" session, recent", httpwiretest.SessionRecent, passed))
 	}
 	return append(out,
 		keyCredential(keyAll, httpwiretest.Key, vocab),
 		keyCredential(keyNone, httpwiretest.Key, nil),
+		keyCredential(keyUser, httpwiretest.Key, nil),
 		keyCredential(keyExpired, httpwiretest.KeyInvalid, nil))
 }
 
 // Expect is the code a Guard refuses c with on row ep, "" where it admits
 // c, for the Credentials of its scopes, in the order the Guard decides: a
 // key's scopes against the Scope of the gate row fleet decides the row by,
-// a kind the row does not take, then a session's recent sign-in on a
-// RecentAuth row and, on a PersonOnly row, for each of its PersonActions,
-// which Person decides. A session passes every Scope, as the gate's
-// default Allow does.
+// a kind the row does not take, a user's session on a row with a Scope,
+// then a session's recent sign-in on a RecentAuth row and, on a PersonOnly
+// row, for each of its PersonActions, which Person decides. The owner's and
+// the admin's sessions pass every Scope, as the default Allow does.
 func Expect(ep *httpwire.Endpoint, c httpwiretest.Credential) errcode.Code {
 	a := ep.Access
 	row, ok := policy.RowOf(a)
@@ -143,6 +157,8 @@ func Expect(ep *httpwire.Endpoint, c httpwiretest.Credential) errcode.Code {
 		switch {
 		case !row.Sessions:
 			code = access.CodeKeyRequired
+		case row.Scope != "" && !adminSession(c.Name):
+			code = access.CodeForbidden
 		case !passes(c.Kind, a.RecentAuth) || a.PersonOnly && slices.ContainsFunc(ep.PersonActions, func(action string) bool {
 			return !passes(c.Kind, personRecency(action))
 		}):
@@ -150,6 +166,14 @@ func Expect(ep *httpwire.Endpoint, c httpwiretest.Credential) errcode.Code {
 		}
 	}
 	return errcode.Code(code)
+}
+
+// adminSession reports whether name is a session Credentials presents of an
+// account with the admin role.
+func adminSession(name string) bool {
+	return slices.ContainsFunc(fixtureAccounts, func(a fixtureAccount) bool {
+		return a.role == access.RoleAdmin && strings.HasPrefix(name, a.name+" session")
+	})
 }
 
 // passes reports whether a session credential of kind passes a recent

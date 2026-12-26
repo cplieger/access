@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/fleet/internal/policy"
+	"github.com/cplieger/access/internal/scoperule"
 	"github.com/cplieger/go/httpwire"
 )
 
@@ -32,7 +33,8 @@ type Config struct {
 	// reads each credential, and it decides a recent sign-in.
 	Accounts *account.Service
 	// Allow decides a Scoped row, a Key row with a Scope and a session on a
-	// session-only row with a Scope; nil is gate.Config.Allow's default.
+	// session-only row with a Scope; nil passes an admin's session, and an
+	// admin's key holding the scope, as gate.Config.Allow's default does.
 	Allow func(p access.Principal, scope string) bool
 	// Audit receives the gate's audit event of each refusal Admit, Person
 	// and Refused record, with the request Admit was given: httpwire's
@@ -72,15 +74,9 @@ func New(cfg Config) (*Guard, error) {
 	}
 	g := &Guard{cfg: cfg, authn: cfg.Accounts.Authenticator(), allow: cfg.Allow, scopes: scopes}
 	if g.allow == nil {
-		g.allow = defaultAllow
+		g.allow = scoperule.Default
 	}
 	return g, nil
-}
-
-// defaultAllow is gate.Config.Allow's nil default, which gate does not
-// export.
-func defaultAllow(p access.Principal, scope string) bool { //nolint:gocritic // hugeParam: Config.Allow's signature
-	return p.IsSession() || (p.IsAPIKey() && p.HasScope(scope))
 }
 
 // Schemes are the Table.Schemes a Guard admits by: SchemeSession, the
@@ -106,12 +102,13 @@ func Principal(ctx context.Context) (access.Principal, bool) {
 	return clonePrincipal(&x.p), true
 }
 
-// ext is a Guard principal's Ext: the gate request that admitted it,
-// which Person refuses it through, and its access principal, which
-// Principal answers a clone of.
+// ext is a Guard principal's Ext: the Guard and the gate request that
+// admitted it, which Person refuses it through, and its access principal,
+// which Principal answers a clone of.
 type ext struct {
-	gate *http.Request
-	p    access.Principal
+	guard *Guard
+	gate  *http.Request
+	p     access.Principal
 }
 
 func clonePrincipal(p *access.Principal) access.Principal {

@@ -14,7 +14,7 @@ var _ httpwire.ShapeGuard = (*Guard)(nil)
 // another guard built have their kind and no scopes.
 func (g *Guard) Shape(p httpwire.Principal) httpwire.Shape {
 	x, ok := p.Ext().(ext)
-	if !ok {
+	if !ok || x.guard != g {
 		return httpwire.Shape{Principal: p.Kind()}
 	}
 	var scopes []string

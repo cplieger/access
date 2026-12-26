@@ -127,6 +127,7 @@ func newFixture(t *testing.T, s setup) *fixture {
 	f.addKey(t, "key read", scopeRead)
 	f.addKey(t, "key all", scopeRead, scopeWrite, scopeAdmin)
 	f.addKey(t, "key none")
+	f.addKeyOf(t, f.bob, "user key all", scopeRead, scopeWrite, scopeAdmin)
 	logger := slog.New(slog.NewTextHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	cfg := access.Config{Verifier: agentVerifier{}, Logger: logger, Cookie: access.CookieConfig{Name: "fleet_session"}}
 	if s.bypass {
@@ -201,11 +202,16 @@ func (f *fixture) addSession(t *testing.T, name string, user int64, authTime, st
 // addKey stores alice's key holding scopes.
 func (f *fixture) addKey(t *testing.T, name string, scopes ...string) {
 	t.Helper()
+	f.addKeyOf(t, f.alice, name, scopes...)
+}
+
+func (f *fixture) addKeyOf(t *testing.T, user int64, name string, scopes ...string) {
+	t.Helper()
 	g, err := access.GenerateAPIKey("ak_")
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := &access.Key{UserID: f.alice, Label: name, Scopes: scopes, KeyHash: g.Hash, KeyPrefix: g.DisplayPrefix, KeySuffix: g.DisplaySuffix, CreatedAt: time.Now()}
+	k := &access.Key{UserID: user, Label: name, Scopes: scopes, KeyHash: g.Hash, KeyPrefix: g.DisplayPrefix, KeySuffix: g.DisplaySuffix, CreatedAt: time.Now()}
 	if err := f.store.CreateAPIKey(t.Context(), k); err != nil {
 		t.Fatal(err)
 	}
