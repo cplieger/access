@@ -69,7 +69,7 @@ func singleUserFit(users []access.User) (*access.User, error) {
 // the path is journalled so and logged as an ERROR naming the host
 // remediation; New starts either way. Each flag written is journalled by
 // actorMigration, and a flag that already holds is not written.
-func (s *Service) markOwners(ctx context.Context, r opRules) error { //nolint:gocritic // hugeParam: New's one Rules value
+func (s *Service) markOwners(ctx context.Context, r opRules) error {
 	var bare *access.User
 	err := s.change(ctx, by(OutOfBand(actorMigration)), func(tx Tx, j *journal) error {
 		var err error
@@ -85,7 +85,7 @@ func (s *Service) markOwners(ctx context.Context, r opRules) error { //nolint:go
 
 // markOwnersIn is markOwners inside tx. bare is the owner it marked when
 // that owner lacks the break-glass path.
-func (s *Service) markOwnersIn(ctx context.Context, tx Tx, j *journal, r opRules) (bare *access.User, err error) { //nolint:gocritic // hugeParam: New's one Rules value
+func (s *Service) markOwnersIn(ctx context.Context, tx Tx, j *journal, r opRules) (bare *access.User, err error) {
 	users, err := tx.ListUsers(ctx)
 	if err != nil || len(users) == 0 {
 		return nil, err
@@ -113,7 +113,7 @@ func (s *Service) markOwnersIn(ctx context.Context, tx Tx, j *journal, r opRules
 // leaveOneFlag sets the owner flag on ownerID and clears it on every other
 // user, writing only the flags that differ. bare is the owner it flagged
 // when that owner lacks the break-glass path under r.
-func (s *Service) leaveOneFlag(ctx context.Context, tx Tx, j *journal, r opRules, users []access.User, ownerID int64) (bare *access.User, err error) { //nolint:gocritic // hugeParam: New's one Rules value
+func (s *Service) leaveOneFlag(ctx context.Context, tx Tx, j *journal, r opRules, users []access.User, ownerID int64) (bare *access.User, err error) {
 	for i := range users {
 		want := users[i].ID == ownerID
 		if users[i].Owner == want {
@@ -138,7 +138,7 @@ func (s *Service) leaveOneFlag(ctx context.Context, tx Tx, j *journal, r opRules
 // pickOwner is the enabled admin with the earliest CreatedAt, ties by
 // username, preferring one that holds the break-glass path; path reports
 // whether the pick holds it. IDs are never read: a store may reuse them.
-func (s *Service) pickOwner(ctx context.Context, tx Tx, r opRules, users []access.User) (pick *access.User, path bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) pickOwner(ctx context.Context, tx Tx, r opRules, users []access.User) (pick *access.User, path bool, err error) {
 	var admins []*access.User
 	for i := range users {
 		if users[i].Enabled && users[i].Role == access.RoleAdmin {
@@ -163,7 +163,7 @@ func (s *Service) pickOwner(ctx context.Context, tx Tx, r opRules, users []acces
 // writeOwner stores u with its owner flag set to owner and journals
 // owner_set or owner_removed by a. An owner_set whose owner lacks the
 // break-glass path (path false) carries LogDetailOwnerNeedsBreakGlass.
-func (s *Service) writeOwner(ctx context.Context, tx Tx, j *journal, u *access.User, owner bool, a Actor, path bool) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) writeOwner(ctx context.Context, tx Tx, j *journal, u *access.User, owner bool, a Actor, path bool) error {
 	u.Owner = owner
 	u.UpdatedAt = s.now()
 	endRecoveries(u)
@@ -225,7 +225,7 @@ func (s *Service) Owner(ctx context.Context) (*access.User, error) {
 // refusal answers before existence and writes nothing. A new owner's dormant
 // temporary password is withdrawn; an ex-owner now a dormant user loses its
 // sessions of a local method and its pending sign-ins.
-func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner bool) (*access.User, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner bool) (*access.User, error) {
 	r, err := s.beginOver(a.secure())
 	if err != nil {
 		return nil, err
@@ -261,7 +261,7 @@ func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner boo
 // and the owner protections on the rows read in tx, then the flag when it
 // differs. dormant reports an ex-owner whose local methods the stored mode
 // now keeps dormant.
-func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64, owner bool) (_ *access.User, dormant bool, _ error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64, owner bool) (_ *access.User, dormant bool, _ error) {
 	a, err := s.recentActorIn(ctx, tx, r, a, s.recentAuth)
 	if err != nil {
 		return nil, false, err
@@ -323,7 +323,7 @@ func (s *Service) ownerModeIn(ctx context.Context, tx Tx, j *journal, u *access.
 // read inside the Update: an owner flag changes without ending sessions,
 // so the principal's copy can be stale. A principal whose user is gone
 // keeps its copy, which the Policy refuses as any other.
-func storedActor(a Actor, users []access.User) Actor { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func storedActor(a Actor, users []access.User) Actor {
 	u, ok := a.user()
 	if !ok {
 		return a

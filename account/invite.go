@@ -30,7 +30,7 @@ type AcceptInvite struct {
 // secret (key_retiring); its invite carries RoleUser only (admin_target) and
 // expires no later than the key. A ttl of 0 means 7 days; one above
 // MaxInviteTTL is ErrTTLTooLong.
-func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUser, ttl time.Duration) (IssuedToken, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUser, ttl time.Duration) (IssuedToken, error) {
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return IssuedToken{}, err
@@ -64,7 +64,7 @@ func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUs
 
 // inviteIn is CreateInvite's Update: p's authority, the Policy on rec's
 // role, the admin-target rule and rec's name, then rec stored and journalled.
-func (s *Service) inviteIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, rec *access.OneTimeToken) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+func (s *Service) inviteIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, rec *access.OneTimeToken) error {
 	ua, err := s.userAdminIn(ctx, tx, j, r, OpInvite, As(p))
 	if err != nil {
 		return err
@@ -97,7 +97,7 @@ func (s *Service) inviteIn(ctx context.Context, tx Tx, j *journal, r opRules, p 
 // says nothing of the ID. A key reaches only an invite it or a key it minted
 // issued. An absent, expired or other-purpose token, and an invite the key
 // cannot reach, is ErrNotFound and deletes nothing.
-func (s *Service) RevokeInvite(ctx context.Context, p access.Principal, id string) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) RevokeInvite(ctx context.Context, p access.Principal, id string) error {
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return err
@@ -199,7 +199,7 @@ func nameFreeIn(ctx context.Context, tx Tx, name string) error {
 // invite usable. One Update consumes it and creates the user and session; a
 // key-issued invite's refused issuer deletes it and answers
 // access.ErrTokenInvalid, an accepted one appends a record.
-func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptInvite) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
+func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptInvite) (LoginResult, error) {
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return LoginResult{}, err
@@ -259,7 +259,7 @@ func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptI
 // inviteChecks is the acceptance's refusals before the limiter: liveInvite,
 // the password rules, the Policy (OpCreateUser, ViaInvite), the stored SSO
 // mode. It returns the live invite and the draftOf that creates its account.
-func (s *Service) inviteChecks(ctx context.Context, r opRules, in AcceptInvite) (access.OneTimeToken, draftOf, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its input
+func (s *Service) inviteChecks(ctx context.Context, r opRules, in AcceptInvite) (access.OneTimeToken, draftOf, error) {
 	invite, err := s.liveInvite(ctx, tokenHash(in.Token))
 	if err != nil {
 		return access.OneTimeToken{}, draftOf{}, err
@@ -378,7 +378,7 @@ func (s *Service) peekTokenHash(ctx context.Context, hash access.Hash, purpose a
 // the admin-target rule on role. It calls keyAuthority, not currentKeyActor,
 // because the issuer is not the change's actor. current is false on any
 // refusal; err is the store's.
-func (s *Service) tokenIssuer(ctx context.Context, tx Tx, keyID int64, d Decision, role access.Role) (key *access.Key, current bool, err error) { //nolint:gocritic // hugeParam: the Decision is built for this one call
+func (s *Service) tokenIssuer(ctx context.Context, tx Tx, keyID int64, d Decision, role access.Role) (key *access.Key, current bool, err error) {
 	actor, key, err := s.keyAuthority(ctx, tx, d.Op, access.KeyRef{ID: keyID}, s.usersScope)
 	if _, refused := errors.AsType[*refusal](err); refused {
 		return nil, false, nil

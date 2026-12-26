@@ -234,7 +234,7 @@ func (rw *row) admit(w http.ResponseWriter, r *http.Request) {
 }
 
 // decide is the class table: the code that refuses p on rt, or "" to admit.
-func (g *Gate) decide(rt *Route, p access.Principal) access.Code { //nolint:gocritic // hugeParam: the Principal Authenticate returned
+func (g *Gate) decide(rt *Route, p access.Principal) access.Code {
 	switch rt.Class {
 	case Session:
 		if !p.IsSession() {
@@ -272,7 +272,7 @@ func (g *Gate) unauthenticated(w http.ResponseWriter, r *http.Request, rt *Route
 
 // refuse answers e through Config.Errors; refusal.Write owns the headers
 // set before it.
-func (g *Gate) refuse(w http.ResponseWriter, r *http.Request, scope string, e access.Error) { //nolint:gocritic // hugeParam: the ErrorWriter takes the Error by value
+func (g *Gate) refuse(w http.ResponseWriter, r *http.Request, scope string, e access.Error) {
 	refusal.Write(w, r, g.cfg.Authenticator, g.cfg.Errors, e, scope)
 }
 
@@ -313,7 +313,7 @@ func Principal(ctx context.Context) (access.Principal, bool) {
 // without the auth_ prefix; then Config.Errors gets e behind the headers
 // every gate refusal sets, a scope_required challenge naming no scope. It
 // panics on a request no gate row served.
-func Refuse(w http.ResponseWriter, r *http.Request, e access.Error) { //nolint:gocritic // hugeParam: the ErrorWriter takes the Error by value
+func Refuse(w http.ResponseWriter, r *http.Request, e access.Error) {
 	a, ok := r.Context().Value(servedKey{}).(*servedRow)
 	if !ok {
 		panic("gate: Refuse: the request was not served by a gate row")

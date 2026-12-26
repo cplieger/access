@@ -42,7 +42,7 @@ func (m *minter) principal() access.Principal {
 // RoleAdmin user (permission_not_admin); Label and ExpiresIn meet NewKey's
 // rules. A key actor's parent is re-read in the Update, needs its current
 // secret (key_retiring), and bounds the child's scopes, expiry and depth.
-func (s *Service) CreateAPIKey(ctx context.Context, a Actor, userID int64, in NewKey) (CreatedKey, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) CreateAPIKey(ctx context.Context, a Actor, userID int64, in NewKey) (CreatedKey, error) {
 	r, err := s.beginOver(a.secure())
 	if err != nil {
 		return CreatedKey{}, err
@@ -104,7 +104,7 @@ func (s *Service) CreateAPIKey(ctx context.Context, a Actor, userID int64, in Ne
 // admitMinter is CreateAPIKey's actor check, before any store call:
 // RequireKeyPermission's answer for a principal under a recent full
 // sign-in, which refuses a bypass principal, and the own-user rule.
-func (s *Service) admitMinter(r opRules, a Actor, userID int64) (minter, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func (s *Service) admitMinter(r opRules, a Actor, userID int64) (minter, error) {
 	if a.isOutOfBand() {
 		return minter{actor: a, op: OpCreateKeyFor}, nil
 	}
@@ -121,7 +121,7 @@ func (s *Service) admitMinter(r opRules, a Actor, userID int64) (minter, error) 
 // checkKeyInput is the shared rule on a minted key's request: known scopes,
 // a label checkKeyLabel accepts, a non-negative expiry. It answers the label
 // to store.
-func checkKeyInput(r opRules, in NewKey) (string, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func checkKeyInput(r opRules, in NewKey) (string, error) {
 	for _, scope := range in.Scopes {
 		if !slices.Contains(r.Scopes, scope) {
 			return "", ErrUnknownScope
@@ -140,7 +140,7 @@ func checkKeyInput(r opRules, in NewKey) (string, error) { //nolint:gocritic // 
 // authorizeMint decides a mint inside its Update. A key minter's parent is
 // re-read first, and key takes its path; then the Policy, then the key's user as
 // tx reads it must be enabled and, for a permission scope, RoleAdmin.
-func (s *Service) authorizeMint(ctx context.Context, tx Tx, j *journal, m minter, key *access.Key) error { //nolint:gocritic // hugeParam: the minter admitMinter built
+func (s *Service) authorizeMint(ctx context.Context, tx Tx, j *journal, m minter, key *access.Key) error {
 	actor := m.actor
 	if m.key {
 		var (
@@ -215,7 +215,7 @@ func (s *Service) permissionScopes(op Operation, holder *access.User, scopes []s
 
 // APIKeys returns p's own keys, expired ones included, by ID, for a
 // principal admitOwnKeys admits.
-func (s *Service) APIKeys(ctx context.Context, p access.Principal) ([]access.Key, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) APIKeys(ctx context.Context, p access.Principal) ([]access.Key, error) {
 	if err := s.admitOwnKeys(p); err != nil {
 		return nil, err
 	}
@@ -237,7 +237,7 @@ func (s *Service) APIKeys(ctx context.Context, p access.Principal) ([]access.Key
 // admitOwnKeys admits p to its own user's keys: a full session, or a
 // built-in key carrying Config.CreateKeysScope when that is set; else
 // ErrSessionRequired with the scope unset, and ErrScopeRequired.
-func (s *Service) admitOwnKeys(p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) admitOwnKeys(p access.Principal) error {
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
@@ -261,7 +261,7 @@ type keyRead func(ctx context.Context, tx Tx, op Operation, ref access.KeyRef, s
 // keys as CreateAPIKey's key arm does: its authority re-read under
 // CreateKeysScope, then the Policy's OpCreateOwnKey on that user. A session
 // asks no Policy.
-func (s *Service) ownKeysIn(ctx context.Context, tx Tx, p access.Principal, read keyRead) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) ownKeysIn(ctx context.Context, tx Tx, p access.Principal, read keyRead) error {
 	if !p.IsAPIKey() {
 		return nil
 	}
@@ -281,7 +281,7 @@ func (s *Service) ownKeysIn(ctx context.Context, tx Tx, p access.Principal, read
 // one EventKeyRevoked per key follows the commit. p is a principal
 // admitOwnKeys admits, and a key may revoke itself; a key of another user,
 // or none, is ErrNotFound.
-func (s *Service) RevokeAPIKey(ctx context.Context, p access.Principal, id int64) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) RevokeAPIKey(ctx context.Context, p access.Principal, id int64) error {
 	if err := s.admitOwnKeys(p); err != nil {
 		return err
 	}
@@ -306,7 +306,7 @@ func (s *Service) RevokeAPIKey(ctx context.Context, p access.Principal, id int64
 // NewKey.Label's rule, the key's own label aside, so a key can be recased.
 // p is a principal admitOwnKeys admits; a key of another user, or none, is
 // ErrNotFound. A rename changes no authority and logs no event.
-func (s *Service) RenameAPIKey(ctx context.Context, p access.Principal, id int64, label string) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) RenameAPIKey(ctx context.Context, p access.Principal, id int64, label string) error {
 	if err := s.admitOwnKeys(p); err != nil {
 		return err
 	}
@@ -341,7 +341,7 @@ func (s *Service) RenameAPIKey(ctx context.Context, p access.Principal, id int64
 // and the users are read in that transaction, so each Username is the name
 // the key's own snapshot holds; a key whose user that snapshot lacks lists
 // an empty Username.
-func (s *Service) AllAPIKeys(ctx context.Context, a Actor) ([]ListedKey, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) AllAPIKeys(ctx context.Context, a Actor) ([]ListedKey, error) {
 	if err := s.admitAllKeys(a); err != nil {
 		return nil, err
 	}
@@ -398,7 +398,7 @@ func listKeys(ctx context.Context, tx Tx) ([]ListedKey, error) {
 // nothing of which keys exist; an unknown key is ErrNotFound. A key actor
 // then revokes only its own user's keys and a stored RoleUser's
 // (admin_target). Each EventKeyRevoked names a.
-func (s *Service) RevokeAnyAPIKey(ctx context.Context, a Actor, id int64) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) RevokeAnyAPIKey(ctx context.Context, a Actor, id int64) error {
 	if err := s.admitAllKeys(a); err != nil {
 		return err
 	}
@@ -433,7 +433,7 @@ func (s *Service) RevokeAnyAPIKey(ctx context.Context, a Actor, id int64) error 
 // admin-target rule for a key actor: its own user's keys and a stored
 // RoleUser's pass, any other holder is a refused admin_target. An unknown
 // key is a refused ErrNotFound.
-func keyHolderIn(ctx context.Context, tx Tx, a Actor, id int64) (int64, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func keyHolderIn(ctx context.Context, tx Tx, a Actor, id int64) (int64, error) {
 	key, found, err := tx.APIKeyByID(ctx, id)
 	if err != nil {
 		return 0, err
@@ -460,7 +460,7 @@ func keyHolderIn(ctx context.Context, tx Tx, a Actor, id int64) (int64, error) {
 // store call: ErrServiceClosed after Shutdown for every actor, then
 // RequireKeyScope's answer under AdminScope for a principal. An out-of-band actor passes;
 // the zero Actor is ErrSessionRequired.
-func (s *Service) admitAllKeys(a Actor) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) admitAllKeys(a Actor) error {
 	if _, err := s.beginOver(a.secure()); err != nil {
 		return err
 	}
@@ -532,7 +532,7 @@ func (s *Service) addKeysRevoked(j *journal, userID int64, ids []int64, actor Ev
 // admitAdminScope is an operation's first check: beginOver, which reads
 // Rules() once and refuses a plain principal, then RequireKeyScope under
 // AdminScope.
-func (s *Service) admitAdminScope(p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) admitAdminScope(p access.Principal) error {
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}

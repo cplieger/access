@@ -183,7 +183,7 @@ func (s *Service) declared(err error) bool {
 
 // CheckSetupToken reports whether token is the live setup token, spending
 // nothing: CheckSetupTokenTx over the Store.
-func (s *Service) CheckSetupToken(ctx context.Context, c Client, token access.Secret) (bool, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) CheckSetupToken(ctx context.Context, c Client, token access.Secret) (bool, error) {
 	return s.CheckSetupTokenTx(ctx, s.store, c, token)
 }
 
@@ -195,7 +195,7 @@ func (s *Service) CheckSetupToken(ctx context.Context, c Client, token access.Se
 // store's. The charge is per call and outside tx, so a callback the store
 // runs more than once (Store.Update's rule 5) charges per run: call it from
 // a read transaction or a callback that runs once.
-func (s *Service) CheckSetupTokenTx(ctx context.Context, tx Tx, c Client, token access.Secret) (bool, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) CheckSetupTokenTx(ctx context.Context, tx Tx, c Client, token access.Secret) (bool, error) {
 	if _, err := s.beginOver(c.Secure); err != nil {
 		return false, err
 	}

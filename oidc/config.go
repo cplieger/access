@@ -74,14 +74,14 @@ const maxNameRunes = 64
 // a non-negative HTTPClient.Timeout; and a largest flow that seals and fits
 // its cookie. It makes no request. Every refusal matches ErrConfigInvalid,
 // and NewProvider refuses no other config with it.
-func (c Config) Validate() error { //nolint:gocritic // hugeParam: a value receiver keeps it callable on a non-addressable config
+func (c Config) Validate() error {
 	_, err := c.checked()
 	return err
 }
 
 // checked is c as NewProvider keeps it, its Name enforced and its defaults
 // filled, or Validate's refusal.
-func (c Config) checked() (Config, error) { //nolint:gocritic // hugeParam: returns a checked copy, leaving c the caller's
+func (c Config) checked() (Config, error) {
 	if err := checkSettingURL("IssuerURL", c.IssuerURL, true); err != nil {
 		return Config{}, err
 	}
@@ -112,7 +112,7 @@ func (c Config) checked() (Config, error) { //nolint:gocritic // hugeParam: retu
 // withDefaults is c with the Scopes, FlowSealer and Now NewProvider uses
 // when they are unset. A sealed value's length depends only on its
 // payload's, so a fit check under one ephemeral sealer holds for any other.
-func (c Config) withDefaults() Config { //nolint:gocritic // hugeParam: returns a filled copy, leaving c the caller's
+func (c Config) withDefaults() Config {
 	c.Scopes = slices.Clone(c.Scopes)
 	if c.Scopes == nil {
 		c.Scopes = slices.Clone(defaultScopes)
@@ -162,7 +162,7 @@ type Provider struct {
 // object, names another issuer, has no accepted algorithm or, naming the field,
 // an endpoint outside the https rule (http only under a loopback http issuer),
 // or a JWK Set that is malformed or holds no usable key.
-func NewProvider(ctx context.Context, cfg Config) (*Provider, error) { //nolint:gocritic // hugeParam: by value, so the caller's config stays its own while NewProvider fills defaults
+func NewProvider(ctx context.Context, cfg Config) (*Provider, error) {
 	cfg, err := cfg.checked()
 	if err != nil {
 		return nil, err

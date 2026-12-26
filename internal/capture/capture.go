@@ -84,8 +84,6 @@ func (*Recorder) Enabled(context.Context, slog.Level) bool { return true }
 
 // Handle records r with the handler's attributes and groups applied. It
 // satisfies slog.Handler.
-//
-//nolint:gocritic // Handle's signature is fixed by the slog.Handler interface; r cannot be a pointer.
 func (rec *Recorder) Handle(_ context.Context, r slog.Record) error {
 	attrs := make([]slog.Attr, 0, r.NumAttrs())
 	r.Attrs(func(a slog.Attr) bool {

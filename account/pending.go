@@ -219,7 +219,7 @@ func newPendingID() string {
 // earlier entry of purpose or takes the place its owner's slot holds. A
 // newcomer to a full list is refused with a *ratelimit.RefusedError
 // retrying when the earliest entry expires.
-func (c *pendingCache) put(purpose pendingPurpose, v pending, now time.Time) (string, error) { //nolint:gocritic // hugeParam: the entry keeps its own copy
+func (c *pendingCache) put(purpose pendingPurpose, v pending, now time.Time) (string, error) {
 	l := purpose.list()
 	e := newEntry(purpose, v, now, c.lists[l].lifetime)
 	c.mu.Lock()
@@ -239,7 +239,7 @@ func (c *pendingCache) put(purpose pendingPurpose, v pending, now time.Time) (st
 
 // newEntry is v's entry of purpose under a new ID, expiring lifetime after
 // now.
-func newEntry(purpose pendingPurpose, v pending, now time.Time, lifetime time.Duration) *pendingEntry { //nolint:gocritic // hugeParam: the entry keeps its own copy
+func newEntry(purpose pendingPurpose, v pending, now time.Time, lifetime time.Duration) *pendingEntry {
 	e := &pendingEntry{id: newPendingID(), purpose: purpose, value: v, expires: now.Add(lifetime)}
 	e.owner, e.owned = purpose.ownerOf(&e.value)
 	return e
@@ -319,7 +319,7 @@ func (c *pendingCache) reserve(purpose pendingPurpose, userID int64, now time.Ti
 // fill stores v, the entry sl was held for, under a new ID and ends sl. It
 // replaces v's owner's earlier entry and never refuses: the held place
 // counted toward the cap since reserve.
-func (sl *pendingSlot) fill(v pending, now time.Time) string { //nolint:gocritic // hugeParam: the entry keeps its own copy
+func (sl *pendingSlot) fill(v pending, now time.Time) string {
 	e := newEntry(sl.owner.purpose, v, now, sl.c.lists[sl.owner.purpose.list()].lifetime)
 	c := sl.c
 	c.mu.Lock()
@@ -373,7 +373,7 @@ func (c *pendingCache) shareLocked(e *pendingEntry, shares bool) {
 // and owner v keeps; the old entry goes with its ceremony. false, storing
 // nothing, when oldID's has ended, so a ticket a credential change or a new
 // step 1 ended is never brought back. A full list never refuses it.
-func (c *pendingCache) replace(oldID string, v pending, now time.Time) (string, bool) { //nolint:gocritic // hugeParam: the entry keeps its own copy
+func (c *pendingCache) replace(oldID string, v pending, now time.Time) (string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	old, ok := c.byID[oldID]
@@ -391,7 +391,7 @@ func (c *pendingCache) replace(oldID string, v pending, now time.Time) (string, 
 // one; false when the ticket is gone. The ceremony lasts
 // access.PasskeyCeremonyTimeout from now and never past its ticket's expiry,
 // and it ends with its ticket, so the ticket lists bound it.
-func (c *pendingCache) putOnTicket(ticketID string, purpose pendingPurpose, v pending, now time.Time) (string, bool) { //nolint:gocritic // hugeParam: the entry keeps its own copy
+func (c *pendingCache) putOnTicket(ticketID string, purpose pendingPurpose, v pending, now time.Time) (string, bool) {
 	e := &pendingEntry{id: newPendingID(), purpose: purpose, value: v, expires: now.Add(access.PasskeyCeremonyTimeout)}
 	c.mu.Lock()
 	defer c.mu.Unlock()

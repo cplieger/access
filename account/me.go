@@ -13,7 +13,7 @@ import (
 // verified under. A plain c or p is access.ErrHTTPSRequired, any but a full
 // session ErrSessionRequired; a user deleted since p was verified is
 // ErrSessionGone. It writes nothing.
-func (s *Service) Me(ctx context.Context, c Client, p access.Principal) (Me, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+func (s *Service) Me(ctx context.Context, c Client, p access.Principal) (Me, error) {
 	r, err := s.beginOver(c.Secure && p.Secure)
 	if err != nil {
 		return Me{}, err
@@ -37,7 +37,7 @@ func (s *Service) Me(ctx context.Context, c Client, p access.Principal) (Me, err
 
 // meIn is p's own view of u from c under r, its methods read from tx (the
 // store itself for single calls). A read error is returned as it is.
-func (s *Service) meIn(ctx context.Context, tx Tx, r opRules, c Client, u *access.User, p access.Principal) (Me, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, the request's Client and the Principal Authenticate returned
+func (s *Service) meIn(ctx context.Context, tx Tx, r opRules, c Client, u *access.User, p access.Principal) (Me, error) {
 	m, err := s.methods(ctx, tx, r, c, u)
 	if err != nil {
 		return Me{}, err
@@ -63,7 +63,7 @@ func (s *Service) meIn(ctx context.Context, tx Tx, r opRules, c Client, u *acces
 // itself for single calls): its passkey count, its TOTP record and recovery
 // code, whether it holds a second factor, the methods c may step up with,
 // and the locks of its failure records. A read error is returned as it is.
-func (s *Service) methods(ctx context.Context, tx Tx, r opRules, c Client, u *access.User) (Methods, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and the request's Client
+func (s *Service) methods(ctx context.Context, tx Tx, r opRules, c Client, u *access.User) (Methods, error) {
 	passkeys, err := s.passkeyRows(ctx, tx, u.ID)
 	if err != nil {
 		return Methods{}, err
@@ -113,7 +113,7 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, c Client, u *ac
 // (passwordStepUp, passkeyStepUp at c's page origin, oidcStepUp,
 // totpStepUp) admits u from c under r, read through tx, so the offer never
 // names a start that refuses. A store error is returned as it is.
-func (s *Service) stepUpMethods(ctx context.Context, tx Tx, r opRules, c Client, u *access.User) ([]access.Method, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and the request's Client
+func (s *Service) stepUpMethods(ctx context.Context, tx Tx, r opRules, c Client, u *access.User) ([]access.Method, error) {
 	admissions := []struct {
 		admit  func() error
 		method access.Method
@@ -138,7 +138,7 @@ func (s *Service) stepUpMethods(ctx context.Context, tx Tx, r opRules, c Client,
 }
 
 // totpState is u's TOTP record as its own view reads it through tx.
-func (s *Service) totpState(ctx context.Context, tx Tx, r opRules, u *access.User) (TOTPState, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) totpState(ctx context.Context, tx Tx, r opRules, u *access.User) (TOTPState, error) {
 	rec, found, err := tx.TOTPByUserID(ctx, u.ID)
 	if err != nil || !found {
 		return TOTPState{}, err

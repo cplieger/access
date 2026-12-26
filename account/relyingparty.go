@@ -19,7 +19,7 @@ type RelyingParty struct {
 // party refuses, as State.Passkeys: ok answers where a passkey works.
 // ErrServiceClosed after Shutdown; ErrRulesInvalid while Config.Rules
 // answers invalid rules.
-func (s *Service) RelyingParty(_ context.Context, c Client) (rp RelyingParty, ok bool, err error) { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) RelyingParty(_ context.Context, c Client) (rp RelyingParty, ok bool, err error) {
 	if s.closed.Load() {
 		return rp, false, ErrServiceClosed
 	}

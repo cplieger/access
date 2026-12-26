@@ -51,7 +51,7 @@ type Authenticator struct {
 // throttle, a throttle not below the idle timeout, a Realm holding '"', '\'
 // or a control character, and a Cookie [CookieConfig.Validate] refuses, so a
 // miswired app fails at startup. It WARNs once on the default cookie name.
-func New(store AuthenticatorStore, cfg Config) (*Authenticator, error) { //nolint:gocritic // hugeParam: by-value Config is the public signature, so a caller builds it inline
+func New(store AuthenticatorStore, cfg Config) (*Authenticator, error) {
 	if nilcheck.Is(store) {
 		return nil, errors.New("access: New: nil AuthenticatorStore")
 	}
@@ -163,7 +163,7 @@ func (a *Authenticator) Authenticate(r *http.Request) (Principal, error) {
 // Rechecker's ok false with a nil error, and any principal no verifier can
 // recheck, is [ErrNotRecheckable]. Its errors and its refusal of a granted
 // principal are Authenticate's.
-func (a *Authenticator) Recheck(ctx context.Context, p Principal) (Principal, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (a *Authenticator) Recheck(ctx context.Context, p Principal) (Principal, error) {
 	var (
 		q   Principal
 		ok  = true
@@ -209,7 +209,7 @@ func (a *Authenticator) warnUnlistedProxy(r *http.Request, ca ClientAddr) {
 // with its User and Scopes copied: a verifier or store may hand every
 // request the same pointer or slice, and without the copies one handler's
 // change would reach the next.
-func grant(p Principal) (Principal, error) { //nolint:gocritic // hugeParam: p is the caller's copy, returned changed
+func grant(p Principal) (Principal, error) {
 	if err := refuseGrant(&p); err != nil {
 		return Principal{}, err
 	}

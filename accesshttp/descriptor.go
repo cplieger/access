@@ -765,7 +765,7 @@ type DescriptorConfig struct {
 
 // Descriptors returns every route's Descriptor, in Routes order, with no
 // Account: for values New accepts it equals the Descriptors of New's Routes.
-func Descriptors(cfg DescriptorConfig) []Descriptor { //nolint:gocritic // hugeParam: as New
+func Descriptors(cfg DescriptorConfig) []Descriptor {
 	out := make([]Descriptor, len(specs))
 	for i := range specs {
 		out[i] = specs[i].descriptor(&cfg)

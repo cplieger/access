@@ -296,7 +296,7 @@ func newToken(purpose access.TokenPurpose, expires time.Time) access.OneTimeToke
 	}
 }
 
-func mustToken(t *testing.T, s account.Store, tok access.OneTimeToken) { //nolint:gocritic // hugeParam: mirrors CreateOneTimeToken
+func mustToken(t *testing.T, s account.Store, tok access.OneTimeToken) {
 	t.Helper()
 	if err := s.CreateOneTimeToken(t.Context(), tok); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)

@@ -28,7 +28,7 @@ type RegistrationPasskey struct {
 // owner setup too; the name and password rules; the Policy (ViaRegistration);
 // ErrSSOOnly; ErrRegistrationFull; c's IP attempt; the breach lookup;
 // ErrUsernameTaken; a full table of drafts *ratelimit.RefusedError.
-func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registration) (RegistrationResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
+func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registration) (RegistrationResult, error) {
 	r, err := s.registrationBegin(c)
 	if err != nil {
 		return RegistrationResult{}, err
@@ -84,7 +84,7 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 // refusals before its IP attempt but the password rule, then a full table
 // of registration ceremonies *ratelimit.RefusedError. A passkey meets
 // Rules.RequireSecondFactor, so no draft is kept.
-func (s *Service) RegisterPasskeyBegin(ctx context.Context, c Client, in RegistrationPasskey) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
+func (s *Service) RegisterPasskeyBegin(ctx context.Context, c Client, in RegistrationPasskey) (PendingCeremony, error) {
 	r, err := s.registrationBegin(c)
 	if err != nil {
 		return PendingCeremony{}, err
@@ -117,7 +117,7 @@ func (s *Service) RegisterPasskeyBegin(ctx context.Context, c Client, in Registr
 // issuance, under RegistrationApproval
 // Waiting. A plain c is access.ErrHTTPSRequired, an unknown, spent, expired or
 // other ceremony access.ErrCeremonyInvalid, and a taken name ErrUsernameTaken.
-func (s *Service) RegisterPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) RegisterPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (EnrolmentResult, error) {
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return EnrolmentResult{}, err
@@ -173,7 +173,7 @@ func (s *Service) RegisterPasskeyFinish(ctx context.Context, c Client, ceremonyI
 // call is counted too and one address bounds its breach lookups, store
 // reads and hashes. RegisterPasskeyFinish charges nothing: it completes
 // only the take-once ceremony a charged begin stored.
-func (s *Service) registrationBegin(c Client) (opRules, error) { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) registrationBegin(c Client) (opRules, error) {
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return opRules{}, err
@@ -188,7 +188,7 @@ func (s *Service) registrationBegin(c Client) (opRules, error) { //nolint:gocrit
 // the password rule: the mode and owner setup, the username rule, the
 // Policy, the stored SSO mode, and the waiting cap. It returns the canonical
 // username.
-func (s *Service) registrationChecks(ctx context.Context, r opRules, name string) (string, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) registrationChecks(ctx context.Context, r opRules, name string) (string, error) {
 	if r.Registration == RegistrationOff {
 		return "", ErrRegistrationClosed
 	}
@@ -214,7 +214,7 @@ func (s *Service) registrationChecks(ctx context.Context, r opRules, name string
 // admitRegistrantIn is registrantIn for an operation whose own begin
 // checked nothing under its r, a draft's or a passkey registration's
 // finish: ErrRegistrationClosed while the mode is off, then the Policy.
-func (s *Service) admitRegistrantIn(ctx context.Context, tx Tx, r opRules, u *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) admitRegistrantIn(ctx context.Context, tx Tx, r opRules, u *access.User) error {
 	if r.Registration == RegistrationOff {
 		return refuse(ErrRegistrationClosed)
 	}
@@ -228,7 +228,7 @@ func (s *Service) admitRegistrantIn(ctx context.Context, tx Tx, r opRules, u *ac
 // the operation's r, re-checking the stored state its checks read: refused
 // before owner setup, under the stored mode SSOOnly and at the waiting cap.
 // Under RegistrationApproval u is created disabled and waiting for approval.
-func registrantIn(ctx context.Context, tx Tx, r opRules, u *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func registrantIn(ctx context.Context, tx Tx, r opRules, u *access.User) error {
 	if err := ownerSetUp(ctx, tx); err != nil {
 		return err
 	}
@@ -259,7 +259,7 @@ func ownerSetUp(ctx context.Context, tx Tx) error {
 
 // waitingRoom refuses a registration under RegistrationApproval while tx
 // holds Rules.MaxWaitingRegistrations waiting accounts: ErrRegistrationFull.
-func waitingRoom(ctx context.Context, tx Tx, r opRules) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func waitingRoom(ctx context.Context, tx Tx, r opRules) error {
 	if r.Registration != RegistrationApproval {
 		return nil
 	}

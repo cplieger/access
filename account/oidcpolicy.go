@@ -43,7 +43,7 @@ func (a OIDCAdmission) Validate() error {
 }
 
 // admit is nil when a admits claims, else ErrNotAdmitted.
-func (a OIDCAdmission) admit(claims wiring.OIDCClaims) error { //nolint:gocritic // hugeParam: the claims are plain data, passed as the caller holds them
+func (a OIDCAdmission) admit(claims wiring.OIDCClaims) error {
 	if a.Claim == "" {
 		return nil
 	}
@@ -70,7 +70,7 @@ func (r *Rules) multiFactorUnset() bool {
 // assured is nil when r needs no second factor, or claims carry
 // r.OIDCMultiFactor's evidence; else ErrOIDCAssurance, also while r names
 // no claim.
-func (r *Rules) assured(claims wiring.OIDCClaims) error { //nolint:gocritic // hugeParam: as admit
+func (r *Rules) assured(claims wiring.OIDCClaims) error {
 	if !r.RequireSecondFactor || r.proves(claims) {
 		return nil
 	}
@@ -79,7 +79,7 @@ func (r *Rules) assured(claims wiring.OIDCClaims) error { //nolint:gocritic // h
 
 // proves reports whether claims carry the evidence r.OIDCMultiFactor names,
 // whatever RequireSecondFactor says, so a session records it for the rule.
-func (r *Rules) proves(claims wiring.OIDCClaims) bool { //nolint:gocritic // hugeParam: as admit
+func (r *Rules) proves(claims wiring.OIDCClaims) bool {
 	return r.OIDCMultiFactor.Claim != "" && r.OIDCMultiFactor.admit(claims) == nil
 }
 
@@ -126,7 +126,7 @@ func (p Provisioning) Validate() error {
 // admin value, else the base Role, a claim absent or of another shape
 // included, since it asserts no privilege
 // (OpenID Connect Core 1.0 section 5.1).
-func (p Provisioning) role(claims wiring.OIDCClaims) access.Role { //nolint:gocritic // hugeParam: as Validate, and the claims are plain data
+func (p Provisioning) role(claims wiring.OIDCClaims) access.Role {
 	if p.RoleClaim != "" && slices.ContainsFunc(claims.Strings[p.RoleClaim], func(v string) bool { return slices.Contains(p.AdminValues, v) }) {
 		return access.RoleAdmin
 	}

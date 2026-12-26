@@ -17,7 +17,7 @@ import (
 // the password rules, and for a held password only once current verified. One
 // Update writes the hash, ends its locks, rotates p's session and ends the
 // user's others; a first password also issues a recovery code.
-func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal, current, password access.Secret) (PasswordSet, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal, current, password access.Secret) (PasswordSet, error) {
 	r, sess, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return PasswordSet{}, err
@@ -51,7 +51,7 @@ func sameNFC(a, b access.Secret) bool {
 	return subtle.ConstantTimeCompare([]byte(norm.NFC.String(a.Reveal())), []byte(norm.NFC.String(b.Reveal()))) == 1
 }
 
-func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p access.Principal, sess liveSession, password access.Secret) (PasswordSet, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
+func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p access.Principal, sess liveSession, password access.Secret) (PasswordSet, error) {
 	if breachErr := s.checkBreach(ctx, r, password, s.accountLookup(ratelimit.UserKey(p.User.ID))); breachErr != nil {
 		return PasswordSet{}, breachErr
 	}
@@ -96,7 +96,7 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 // verifies, so a caller without current spends neither p's lookup window
 // nor a derivation; a refused or failed lookup or a busy hasher then
 // answers with that check settled (settleVerified).
-func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p access.Principal, sess liveSession, current, password access.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
+func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p access.Principal, sess liveSession, current, password access.Secret) (Issued, error) {
 	res, err := s.ownCheck(c, p.User.ID)
 	if err != nil {
 		return Issued{}, err
@@ -148,7 +148,7 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 // settleWait, so the password's failure record resets as a verified one's
 // does; then a.res succeeds and workErr is the answer. A commit that fails
 // is the answer instead and fails a.res.
-func (s *Service) settleVerified(ctx context.Context, o origin, p access.Principal, a *passwordAttempt, workErr error) error { //nolint:gocritic // hugeParam: the change's one origin and the Principal Authenticate returned
+func (s *Service) settleVerified(ctx context.Context, o origin, p access.Principal, a *passwordAttempt, workErr error) error {
 	sctx, cancel := settling(ctx)
 	defer cancel()
 	err := s.change(sctx, o, func(tx Tx, j *journal) error {
@@ -177,7 +177,7 @@ func (s *Service) settleVerified(ctx context.Context, o origin, p access.Princip
 // It commits only while both guards pass and the verified hash is stored, resets
 // the failure record of c's trust context, deletes the TOTP record and recovery
 // code it protected, and rotates p's session into Issued with the device cookie.
-func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Principal, current access.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Principal, current access.Secret) (Issued, error) {
 	r, sess, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return Issued{}, err
@@ -227,7 +227,7 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 // removePasswordIn is RemovePassword's change: the verified hash still
 // stored and both guards re-run in tx, then the removal, the rotation and
 // the entries.
-func (s *Service) removePasswordIn(ctx context.Context, tx Tx, j *journal, r opRules, a *passwordAttempt, p access.Principal) (rotated, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+func (s *Service) removePasswordIn(ctx context.Context, tx Tx, j *journal, r opRules, a *passwordAttempt, p access.Principal) (rotated, error) {
 	stored, cleared, err := commitVerified(ctx, tx, a)
 	if err != nil {
 		return rotated{}, err
@@ -268,7 +268,7 @@ func (s *Service) dropSecondFactors(ctx context.Context, tx Tx, j *journal, u *a
 
 // beginRecentSession is the head of a change to p's own credential:
 // beginOver, then recentSession, whose liveSession it answers.
-func (s *Service) beginRecentSession(secure bool, p access.Principal) (opRules, liveSession, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) beginRecentSession(secure bool, p access.Principal) (opRules, liveSession, error) {
 	r, err := s.beginOver(secure)
 	if err != nil {
 		return opRules{}, liveSession{}, err
@@ -281,7 +281,7 @@ func (s *Service) beginRecentSession(secure bool, p access.Principal) (opRules, 
 }
 
 // recentSession admits a full session within r.RecentAuth.
-func (s *Service) recentSession(r opRules, p access.Principal) (liveSession, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+func (s *Service) recentSession(r opRules, p access.Principal) (liveSession, error) {
 	sess, err := requireSession(p)
 	if err != nil {
 		return liveSession{}, err
@@ -294,7 +294,7 @@ func (s *Service) recentSession(r opRules, p access.Principal) (liveSession, err
 
 // ownUser reads p's user as stored; one deleted since p was verified is
 // ErrSessionGone.
-func (s *Service) ownUser(ctx context.Context, p access.Principal) (*access.User, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) ownUser(ctx context.Context, p access.Principal) (*access.User, error) {
 	u, found, err := s.store.UserByID(ctx, p.User.ID)
 	switch {
 	case err != nil:
@@ -308,7 +308,7 @@ func (s *Service) ownUser(ctx context.Context, p access.Principal) (*access.User
 // ownCheck reserves a check of userID's own secret from c on the limiter's
 // account and device dimensions only: the caller holds a full session for
 // that account, which backs the compare.
-func (s *Service) ownCheck(c Client, userID int64) (*ratelimit.Reservation, error) { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) ownCheck(c Client, userID int64) (*ratelimit.Reservation, error) {
 	return s.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(userID), Device: c.Device})
 }
 
@@ -325,7 +325,7 @@ type credentialChange struct {
 // Rules.RevokeKeysOnCredentialChange, deletes the user's keys and their
 // tokens, all in the caller's Update. A u, as tx read it, that is a dormant
 // user is ErrSSOOnly.
-func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, p access.Principal, u *access.User, ch *credentialChange) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, p access.Principal, u *access.User, ch *credentialChange) error {
 	*ch = credentialChange{}
 	if err := requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
 		return err
@@ -353,7 +353,7 @@ func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, p acce
 
 // addCredentialChange adds a credential change's entries: kind, the
 // revoked sessions, then one EventKeyRevoked per deleted key.
-func (s *Service) addCredentialChange(j *journal, kind EventKind, p access.Principal, ch *credentialChange) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) addCredentialChange(j *journal, kind EventKind, p access.Principal, ch *credentialChange) {
 	actor, userID := eventActor(As(p)), p.User.ID
 	j.add(Event{Kind: kind, At: s.now(), UserID: userID, Method: access.MethodPassword, Actor: actor})
 	s.addRevoked(j, userID, ch.sessions, actor)

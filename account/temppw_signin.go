@@ -46,7 +46,7 @@ func (s *Service) liveTemporaryIn(ctx context.Context, tx Tx, userID int64, veri
 // place's reservation, answered before the spend. The ticket carries a's
 // reservation's binding, as pendAt's does.
 // reenabled is resetFailures' answer.
-func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRules, page access.Origin, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword, full error) (entry *pending, refused error, reenabled bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRules, page access.Origin, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword, full error) (entry *pending, refused error, reenabled bool, err error) {
 	modeRefused, err := refusedDormant(ctx, tx, u, rec)
 	switch {
 	case err != nil:

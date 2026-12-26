@@ -112,13 +112,13 @@ func (g *Guard) gateFor(rt *gate.Route) *gate.Gate {
 	return gt
 }
 
-func recordRefusal(_ http.ResponseWriter, r *http.Request, e access.Error) { //nolint:gocritic // hugeParam: access.ErrorWriter's signature
+func recordRefusal(_ http.ResponseWriter, r *http.Request, e access.Error) {
 	admissionOf(r).refusal = &e
 }
 
 // audit hands Config.Audit each gate event with Admit's request, and keeps
 // the principal a gate.forbidden event names for the refusal's hint.
-func (g *Guard) audit(r *http.Request, e access.AuditEvent) { //nolint:gocritic // hugeParam: gate.Config.Audit's signature
+func (g *Guard) audit(r *http.Request, e access.AuditEvent) {
 	ad := admissionOf(r)
 	if e.Kind == gate.KindForbidden {
 		ad.refused = refusedOf(&e)
@@ -145,7 +145,7 @@ func (g *Guard) decide(w http.ResponseWriter, r *http.Request) {
 // for, through gate.Refuse, which hands Config.Audit its gate.forbidden
 // event. An outage is answered with no event, as the gate answers a 503
 // of its own (docs/gate.md, "The audit").
-func refuse(w http.ResponseWriter, r *http.Request, e access.Error) { //nolint:gocritic // hugeParam: as gate.Refuse
+func refuse(w http.ResponseWriter, r *http.Request, e access.Error) {
 	if e.Code == access.CodeAccountsUnavailable {
 		recordRefusal(w, r, e)
 		return

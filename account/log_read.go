@@ -43,7 +43,7 @@ type LogPage struct {
 // principal never learns whether f is valid; an invalid f is a
 // *LogFilterError, refused before any store read. It reads outside Update,
 // so it never waits on a commit.
-func (s *Service) SecurityLog(ctx context.Context, p access.Principal, f LogFilter) (LogPage, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) SecurityLog(ctx context.Context, p access.Principal, f LogFilter) (LogPage, error) {
 	if err := s.AdmitsSecurityLog(ctx, p); err != nil {
 		return LogPage{}, err
 	}
@@ -66,7 +66,7 @@ func (s *Service) SecurityLog(ctx context.Context, p access.Principal, f LogFilt
 // OpListUsers; else the refusal SecurityLog answers it. It asks the Policy
 // and reads no store, so an app relaying accounts events may call it per
 // event and per recipient.
-func (s *Service) AdmitsSecurityLog(ctx context.Context, p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) AdmitsSecurityLog(ctx context.Context, p access.Principal) error {
 	if err := s.admitAdminScope(p); err != nil {
 		return err
 	}

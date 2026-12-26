@@ -18,7 +18,7 @@ import (
 // or mode that cannot link is one ErrInvalidCredentials after one hash,
 // counted on c's IP and the identity; a verified secret then meets
 // adminLinkPend's refusals. The name's lock spans all.
-func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, attempt PendingAttempt, username string, secret access.Secret) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, attempt PendingAttempt, username string, secret access.Secret) (SignedIn, error) {
 	rules, set, err := s.admitOIDC(c)
 	if err != nil {
 		return SignedIn{}, err
@@ -262,7 +262,7 @@ func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.
 // way back in. The issue sees the unlinked row: under SSOOnly it keeps the
 // dormant methods beside a record for the admin link, and under the other
 // modes it replaces them.
-func (s *Service) AdminRelinkOIDC(ctx context.Context, a Actor, userID int64, in TemporaryPasswordOptions) (IssuedTemporaryPassword, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) AdminRelinkOIDC(ctx context.Context, a Actor, userID int64, in TemporaryPasswordOptions) (IssuedTemporaryPassword, error) {
 	r, iss, err := s.prepareIssue(ctx, a, in)
 	if err != nil {
 		return IssuedTemporaryPassword{}, err

@@ -70,13 +70,13 @@ const (
 )
 
 // HasScope reports whether scope is among p's Scopes.
-func (p Principal) HasScope(scope string) bool { //nolint:gocritic // hugeParam: a value receiver applies it to a Principal value too
+func (p Principal) HasScope(scope string) bool {
 	return slices.Contains(p.Scopes, scope)
 }
 
 // SessionTokenHash returns the stored hash of the session that produced p,
 // or the zero Hash for any other principal.
-func (p Principal) SessionTokenHash() Hash { //nolint:gocritic // hugeParam: a value receiver applies it to a Principal value too
+func (p Principal) SessionTokenHash() Hash {
 	if p.source != sourceSession {
 		return Hash{}
 	}
@@ -86,7 +86,7 @@ func (p Principal) SessionTokenHash() Hash { //nolint:gocritic // hugeParam: a v
 // KeyHash returns the hash of the key secret that produced p, the previous
 // secret's for a principal verified during a rotation's overlap, or the zero
 // Hash for any other principal.
-func (p Principal) KeyHash() Hash { //nolint:gocritic // hugeParam: a value receiver applies it to a Principal value too
+func (p Principal) KeyHash() Hash {
 	if p.source != sourceAPIKey {
 		return Hash{}
 	}
@@ -95,20 +95,20 @@ func (p Principal) KeyHash() Hash { //nolint:gocritic // hugeParam: a value rece
 
 // IsSession reports a principal the built-in session verifier produced.
 // Keys, custom verifiers and the bypass never pass it.
-func (p Principal) IsSession() bool { //nolint:gocritic // hugeParam: a value receiver applies it to a Principal value too
+func (p Principal) IsSession() bool {
 	return p.source == sourceSession
 }
 
 // IsAPIKey reports a principal the built-in API-key verifier produced. A
 // custom verifier's principal never passes it, whatever its Method and
 // KeyID.
-func (p Principal) IsAPIKey() bool { //nolint:gocritic // hugeParam: a value receiver applies it to a Principal value too
+func (p Principal) IsAPIKey() bool {
 	return p.source == sourceAPIKey
 }
 
 // LogValue emits the method, the user's ID, the session ID, the key ID and
 // the scopes; never the credential hash.
-func (p Principal) LogValue() slog.Value { //nolint:gocritic // hugeParam: a value receiver applies it to a Principal value too
+func (p Principal) LogValue() slog.Value {
 	attrs := []slog.Attr{slog.String("method", string(p.Method))}
 	if p.User != nil {
 		attrs = append(attrs, slog.Int64("user_id", p.User.ID))
@@ -127,7 +127,7 @@ func (p Principal) LogValue() slog.Value { //nolint:gocritic // hugeParam: a val
 // custom verifier's included, gets [ErrRecentAuthRequired]. A time after now
 // is refused on purpose: this gate guards a sensitive operation and fails
 // closed where it cannot place the proof of a sign-in.
-func RequireRecentAuth(p Principal, maxAge time.Duration, now time.Time) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func RequireRecentAuth(p Principal, maxAge time.Duration, now time.Time) error {
 	switch {
 	case !p.Secure:
 		return ErrHTTPSRequired
@@ -143,7 +143,7 @@ func RequireRecentAuth(p Principal, maxAge time.Duration, now time.Time) error {
 // does not satisfy it. Its refusal of a secure principal is
 // [ErrRecentAuthRequired] with the reason full_sign_in, which [ErrorFor]
 // answers, so a client asks for a full sign-in and not a code.
-func RequireRecentFullAuth(p Principal, maxAge time.Duration, now time.Time) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func RequireRecentFullAuth(p Principal, maxAge time.Duration, now time.Time) error {
 	switch {
 	case !p.Secure:
 		return ErrHTTPSRequired

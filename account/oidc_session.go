@@ -21,7 +21,7 @@ func sessionDigest(h access.Hash) []byte {
 
 // ownsSession reports whether p is the session a flow began on: its user,
 // its ID and the token it was begun with.
-func ownsSession(p access.Principal, userID int64, sessionID string, digest []byte) bool { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func ownsSession(p access.Principal, userID int64, sessionID string, digest []byte) bool {
 	return p.IsSession() && p.User != nil && p.User.ID == userID && p.SessionID == sessionID &&
 		subtle.ConstantTimeCompare(sessionDigest(p.SessionTokenHash()), digest) == 1
 }
@@ -43,7 +43,7 @@ type sessionProof struct {
 // admission is read; then a token OIDCAdmission refuses is journalled and
 // ErrNotAdmitted, and a session cookie that does not verify is
 // ErrSessionGone.
-func (s *Service) sessionCallback(ctx context.Context, r *opRules, c Client, p access.Principal, req *http.Request, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the callback's Client and Principal
+func (s *Service) sessionCallback(ctx context.Context, r *opRules, c Client, p access.Principal, req *http.Request, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims, admitted bool) (OIDCOutcome, error) {
 	own := ownsSession(p, flow.UserID, flow.SessionID, flow.SessionDigest)
 	session := s.authn.Cookie()
 	switch {
@@ -64,7 +64,7 @@ func (s *Service) sessionCallback(ctx context.Context, r *opRules, c Client, p a
 // refuseSessionFlow journals the refused token of flow, a link or step-up,
 // as its session's, and answers ErrNotAdmitted; a session gone since the
 // begin is ErrSessionGone.
-func (s *Service) refuseSessionFlow(ctx context.Context, c Client, flow *wiring.OIDCFlow) error { //nolint:gocritic // hugeParam: the callback's Client
+func (s *Service) refuseSessionFlow(ctx context.Context, c Client, flow *wiring.OIDCFlow) error {
 	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
 		u, sess, err := s.flowSession(ctx, tx, *flow)
 		if err != nil {
@@ -83,7 +83,7 @@ func (s *Service) refuseSessionFlow(ctx context.Context, c Client, flow *wiring.
 // commitSessionProof commits proof under r on the session stored under
 // hash. An identity the commit's Rules no longer admit is journalled as
 // refuseSessionFlow does and ErrNotAdmitted.
-func (s *Service) commitSessionProof(ctx context.Context, r *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) commitSessionProof(ctx context.Context, r *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) {
 	var (
 		out OIDCOutcome
 		err error
@@ -126,7 +126,7 @@ func (s *Service) proofSession(ctx context.Context, tx Tx, proof *sessionProof, 
 // sign-in within RecentAuth (else access.ErrRecentAuthRequired), then
 // linkIn, rotating the session by hash to proof's sign-in time, from c's
 // address.
-func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) {
 	var l linked
 	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
 		r, err := s.admittedIn(begun.oidc.Binding, admitsClaims(proof.claims))
@@ -162,7 +162,7 @@ func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash
 // the user's other sessions on a change, then a rotation by hash to
 // MethodOIDC and proof's sign-in time, with a device cookie that keeps the
 // ID of c.Device when that is valid for the user.
-func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) {
 	var (
 		user *access.User
 		rot  rotated

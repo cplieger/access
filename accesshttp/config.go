@@ -89,7 +89,7 @@ type Route struct {
 // a path of one or more non-empty segments, such as "/api/auth", an Admit
 // and AdmitCodes that checkAdmit refuses, and a Pages path that is not a
 // local absolute path.
-func New(cfg Config) (*Handler, error) { //nolint:gocritic // hugeParam: a construction-time config, read once
+func New(cfg Config) (*Handler, error) {
 	if cfg.Account == nil {
 		return nil, errors.New("accesshttp: Config.Account is required")
 	}
@@ -97,7 +97,7 @@ func New(cfg Config) (*Handler, error) { //nolint:gocritic // hugeParam: a const
 }
 
 // newHandler builds the handler over acct, which tests replace.
-func newHandler(cfg Config, acct accountAPI) (*Handler, error) { //nolint:gocritic // hugeParam: as New
+func newHandler(cfg Config, acct accountAPI) (*Handler, error) {
 	if cfg.Errors == nil {
 		return nil, errors.New("accesshttp: Config.Errors is required")
 	}

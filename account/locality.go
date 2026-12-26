@@ -50,7 +50,7 @@ func (l Locality) Local(c access.ClientAddr) bool {
 // canonicalised the same way. An empty or unparsable Host requires one.
 // The Host rule closes DNS rebinding: a page that rebinds its own name to
 // the server sends that name from a local peer.
-func (l Locality) TokenRequired(_ context.Context, c Client) bool { //nolint:gocritic // hugeParam: Rules.SetupTokenRequired's signature
+func (l Locality) TokenRequired(_ context.Context, c Client) bool {
 	if !l.Local(c.ClientAddr) {
 		return true
 	}

@@ -16,7 +16,7 @@ func canonical(username string) string {
 }
 
 // signedIn sets the new session's cookies and answers SignedInResponse.
-func (h *Handler) signedIn(c *call, s account.SignedIn) { //nolint:gocritic // hugeParam: account's own result, read once
+func (h *Handler) signedIn(c *call, s account.SignedIn) {
 	h.setSignedIn(c.w, s)
 	h.auditSuccess(c, s.User, s.Session)
 	c.answer(signedInResponse(s))
@@ -69,7 +69,7 @@ func serveLoginPassword(h *Handler, c *call) error {
 // loginOutcome answers a sign-in step: SignInOutcome's signed_in with the
 // session's cookies, or its pending or credential_set with no cookie, since
 // the ticket rides the body only and a replacement signs nobody in.
-func (h *Handler) loginOutcome(c *call, out account.LoginResult) { //nolint:gocritic // hugeParam: account's own result, read once
+func (h *Handler) loginOutcome(c *call, out account.LoginResult) {
 	if set := out.CredentialSet; set != nil {
 		c.answer(SignInOutcome{CredentialSet: h.credentialSet(c, set)})
 		return
@@ -86,7 +86,7 @@ func (h *Handler) credentialSet(c *call, set *account.CredentialSet) *Credential
 }
 
 // signInArms sets out's cookies and audits it, and returns its one arm.
-func (h *Handler) signInArms(c *call, out account.LoginResult) (*SignedInResponse, *Pending) { //nolint:gocritic // hugeParam: account's own result, read once
+func (h *Handler) signInArms(c *call, out account.LoginResult) (*SignedInResponse, *Pending) {
 	if p := out.Pending; p != nil {
 		h.emit(c, access.AuditEvent{Kind: AuditPending, Username: c.username, Method: access.MethodPassword})
 		return nil, pendingView(p)

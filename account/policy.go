@@ -100,7 +100,7 @@ var (
 )
 
 // Authorize applies the two-role rules to d.
-func (p RolePolicy) Authorize(_ context.Context, d Decision) error { //nolint:gocritic // hugeParam: Policy's signature passes the Decision by value
+func (p RolePolicy) Authorize(_ context.Context, d Decision) error {
 	actor, isPrincipal := d.Actor.user()
 	switch d.Op {
 	case OpCreateUser:
@@ -135,7 +135,7 @@ func (p RolePolicy) Authorize(_ context.Context, d Decision) error { //nolint:go
 
 // createUser allows a creation through a consumed setup, invite,
 // provisioning or registration step, and an admin's or an out-of-band one.
-func createUser(d Decision, actor *access.User, isPrincipal bool) error { //nolint:gocritic // hugeParam: the Decision Authorize received
+func createUser(d Decision, actor *access.User, isPrincipal bool) error {
 	switch {
 	case d.Via != ViaActor:
 		return createViaZeroActor(d)
@@ -147,7 +147,7 @@ func createUser(d Decision, actor *access.User, isPrincipal bool) error { //noli
 
 // ownKey is the rule on a principal acting on a key of its own user: an
 // enabled user, and an admin under KeysAdminOnly.
-func (p RolePolicy) ownKey(d Decision, actor *access.User, isPrincipal bool) error { //nolint:gocritic // hugeParam: the Decision Authorize received
+func (p RolePolicy) ownKey(d Decision, actor *access.User, isPrincipal bool) error {
 	if !isPrincipal || !actor.Enabled {
 		return &PolicyError{Op: d.Op, Reason: ReasonNotEnabledUser}
 	}
@@ -159,7 +159,7 @@ func (p RolePolicy) ownKey(d Decision, actor *access.User, isPrincipal bool) err
 
 // rotateKey allows an out-of-band actor on an enabled target, and a
 // principal on its own enabled user under ownKey's rule.
-func (p RolePolicy) rotateKey(d Decision, actor *access.User, isPrincipal bool) error { //nolint:gocritic // hugeParam: the Decision Authorize received
+func (p RolePolicy) rotateKey(d Decision, actor *access.User, isPrincipal bool) error {
 	if d.Actor.isOutOfBand() {
 		return outOfBandOn(d, enabled)
 	}
@@ -180,7 +180,7 @@ func (RolePolicy) SingleUser() bool { return false }
 
 // changeUser decides a delete, role change, enable change or rename: an admin
 // actor and no self-delete. The owner rules keep an enabled admin.
-func changeUser(d Decision, actor *access.User, isPrincipal bool) error { //nolint:gocritic // hugeParam: the Decision Authorize received
+func changeUser(d Decision, actor *access.User, isPrincipal bool) error {
 	if err := requireAdmin(d, actor, isPrincipal); err != nil {
 		return err
 	}
@@ -192,7 +192,7 @@ func changeUser(d Decision, actor *access.User, isPrincipal bool) error { //noli
 
 // outOfBandOn allows only an out-of-band actor, on a target eligible holds
 // for.
-func outOfBandOn(d Decision, eligible func(*access.User) bool) error { //nolint:gocritic // hugeParam: the Decision Authorize received
+func outOfBandOn(d Decision, eligible func(*access.User) bool) error {
 	if !d.Actor.isOutOfBand() {
 		return &PolicyError{Op: d.Op, Reason: ReasonOutOfBandOnly}
 	}
@@ -211,7 +211,7 @@ type SingleOwnerPolicy struct{}
 func (SingleOwnerPolicy) SingleUser() bool { return true }
 
 // Authorize applies the single-owner rules to d.
-func (SingleOwnerPolicy) Authorize(_ context.Context, d Decision) error { //nolint:gocritic // hugeParam: Policy's signature passes the Decision by value
+func (SingleOwnerPolicy) Authorize(_ context.Context, d Decision) error {
 	refuse := func(reason string) error { return &PolicyError{Op: d.Op, Reason: reason} }
 	actor, isPrincipal := d.Actor.user()
 	requireOwner := func() error {
@@ -242,7 +242,7 @@ func (SingleOwnerPolicy) Authorize(_ context.Context, d Decision) error { //noli
 
 // createViaZeroActor allows a creation that a consumed setup, invite or
 // provisioning step authorises, and only from the zero Actor.
-func createViaZeroActor(d Decision) error { //nolint:gocritic // hugeParam: the Decision Authorize received
+func createViaZeroActor(d Decision) error {
 	switch d.Via {
 	case ViaSetup, ViaInvite, ViaProvisioning, ViaRegistration:
 	default:
@@ -256,7 +256,7 @@ func createViaZeroActor(d Decision) error { //nolint:gocritic // hugeParam: the 
 
 func enabled(u *access.User) bool { return u.Enabled }
 
-func requireAdmin(d Decision, actor *access.User, isPrincipal bool) error { //nolint:gocritic // hugeParam: the Decision Authorize received
+func requireAdmin(d Decision, actor *access.User, isPrincipal bool) error {
 	if !isPrincipal || !actor.Enabled || actor.Role != access.RoleAdmin {
 		return &PolicyError{Op: d.Op, Reason: ReasonNotAdmin}
 	}
@@ -267,7 +267,7 @@ func requireAdmin(d Decision, actor *access.User, isPrincipal bool) error { //no
 // single-user declaration it first refuses every creation but setup, every
 // invite and every enable (ReasonSingleOwner), so no path adds an enabled
 // account whatever the Policy would answer.
-func (s *Service) authorize(ctx context.Context, d Decision) error { //nolint:gocritic // hugeParam: the Decision is built for this one call
+func (s *Service) authorize(ctx context.Context, d Decision) error {
 	if s.singleUser && addsAccount(d) {
 		return &PolicyError{Op: d.Op, Reason: ReasonSingleOwner}
 	}
@@ -275,7 +275,7 @@ func (s *Service) authorize(ctx context.Context, d Decision) error { //nolint:go
 }
 
 // addsAccount reports whether d could raise the count of enabled accounts.
-func addsAccount(d Decision) bool { //nolint:gocritic // hugeParam: as authorize
+func addsAccount(d Decision) bool {
 	switch d.Op {
 	case OpCreateUser:
 		return d.Via != ViaSetup

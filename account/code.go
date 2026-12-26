@@ -239,7 +239,7 @@ func (pr *proven) backs() bool { return pr != nil && (pr.check != nil || pr.asse
 // reads it (ErrPasskeysUnavailable), then its custody update over the
 // credential it verified against (assertedIn), so the update commits only
 // with the change.
-func (pr *proven) commit(ctx context.Context, s *Service, tx Tx, j *journal, p access.Principal, u *access.User) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (pr *proven) commit(ctx context.Context, s *Service, tx Tx, j *journal, p access.Principal, u *access.User) error {
 	if pr.asserted != nil {
 		if !passkeysAllowed(ctx, tx, pr.rules, pr.rpID, u) {
 			return refuse(ErrPasskeysUnavailable)

@@ -128,7 +128,7 @@ func pendingClaimNames(r *Rules) []string {
 
 // pendingClaimsOf are the verified values of the claims r names, a nil
 // value for one claims does not hold as a string or an array of strings.
-func pendingClaimsOf(claims wiring.OIDCClaims, r *Rules) map[string][]string { //nolint:gocritic // hugeParam: the claims are plain data, passed as the caller holds them
+func pendingClaimsOf(claims wiring.OIDCClaims, r *Rules) map[string][]string {
 	names := pendingClaimNames(r)
 	if len(names) == 0 {
 		return nil
@@ -411,7 +411,7 @@ func (s *Service) endedPending(w http.ResponseWriter, err error) error {
 // decides it again (admittedIn): claims that cannot decide it are
 // ErrConfirmRequired, and refused ones are journalled as refuseIdentity
 // says and answer ErrNotAdmitted.
-func (s *Service) admitPending(ctx context.Context, c Client, p *pendingLink, r *Rules) error { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) admitPending(ctx context.Context, c Client, p *pendingLink, r *Rules) error {
 	admitted, err := p.admittedUnder(r)
 	switch {
 	case err != nil:
@@ -451,7 +451,7 @@ func (s *Service) EndPendingOIDC(w http.ResponseWriter) {
 // OIDCStart is before the cookie is read; a cookie that is absent, lapsed,
 // does not open, or names another provider's identity or browser session is
 // ErrNotFound. It writes nothing.
-func (s *Service) PendingOIDC(c Client, r *http.Request) (PendingLinkView, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) PendingOIDC(c Client, r *http.Request) (PendingLinkView, error) {
 	rules, set, err := s.admitOIDC(c)
 	if err != nil {
 		return PendingLinkView{}, err
@@ -484,7 +484,7 @@ func (s *Service) requireFresh(p *pendingLink, r *Rules) error {
 // another provider's or browser session's (cleared on w), or another
 // attempt is ErrNotFound. The provider is asked to sign the person in
 // again, and oidcConfirm answers the callback. It signs no one in.
-func (s *Service) OIDCStartConfirm(c Client, w http.ResponseWriter, r *http.Request, attempt PendingAttempt) (string, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) OIDCStartConfirm(c Client, w http.ResponseWriter, r *http.Request, attempt PendingAttempt) (string, error) {
 	_, set, err := s.admitOIDC(c)
 	if err != nil {
 		return "", err
@@ -503,7 +503,7 @@ func (s *Service) OIDCStartConfirm(c Client, w http.ResponseWriter, r *http.Requ
 // identity OIDCAdmission no longer admits is ErrNotAdmitted with the cookie
 // cleared. Else the link is sealed again with claims' proof, hints and the
 // claims r names, keeping its attempt, offer and suggested name.
-func (s *Service) oidcConfirm(ctx context.Context, r *opRules, c Client, w http.ResponseWriter, req *http.Request, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims, admitted bool) (oidcResult, error) { //nolint:gocritic // hugeParam: the callback's Client
+func (s *Service) oidcConfirm(ctx context.Context, r *opRules, c Client, w http.ResponseWriter, req *http.Request, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims, admitted bool) (oidcResult, error) {
 	held, err := s.currentPending(w, req, &r.oidc, c.Presented)
 	switch {
 	case err != nil:

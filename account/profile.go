@@ -15,7 +15,7 @@ const maxDisplayRunes = 128
 // (ErrSessionRequired); a user deleted since p was verified is
 // ErrSessionGone. It returns p's Me view from c as committed, read inside
 // the same Update, so a failed read rolls the name back.
-func (s *Service) UpdateProfile(ctx context.Context, c Client, p access.Principal, displayName string) (Me, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+func (s *Service) UpdateProfile(ctx context.Context, c Client, p access.Principal, displayName string) (Me, error) {
 	r, beginErr := s.beginOver(c.Secure && p.Secure)
 	if beginErr != nil {
 		return Me{}, beginErr

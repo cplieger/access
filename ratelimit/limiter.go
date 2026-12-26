@@ -179,7 +179,7 @@ type Limiter struct {
 // Shutdown. It refuses non-positive limits and windows, an IPv6Prefix
 // outside 48 to 128, a non-positive MaxEntries or Prune, and a nil Devices,
 // each with *ConfigError naming the field.
-func New(ctx context.Context, cfg Config) (*Limiter, error) { //nolint:gocritic // hugeParam: by-value Config is the public signature, so a caller passes an edited DefaultConfig() copy
+func New(ctx context.Context, cfg Config) (*Limiter, error) {
 	return newLimiter(ctx, &cfg, time.Now)
 }
 
@@ -252,7 +252,7 @@ var (
 // Attempt missing a dimension its flags need fails with another error. A
 // reservation is a recorded failure until Succeed or Cancel, so an abandoned
 // one never leaks a free attempt.
-func (l *Limiter) Attempt(a Attempt) (*Reservation, error) { //nolint:gocritic // hugeParam: by-value Attempt is the public signature, built once per attempt
+func (l *Limiter) Attempt(a Attempt) (*Reservation, error) {
 	switch {
 	case a.OmitIP && a.Account.isZero():
 		return nil, errNoDimension

@@ -87,12 +87,12 @@ func (t *ticket) backs() bool { return t != nil && t.next != "" && t.draft == ni
 // r, holds a second factor: a usable TOTP record, or under
 // Rules.RequireSecondFactor a password and a usable passkey. Held means
 // usable, so a record totpOn turns off reads as absent.
-func (s *Service) secondFactorHeld(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) secondFactorHeld(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) {
 	return s.heldWithout(ctx, tx, r, u, credential{})
 }
 
 // usableTOTP reports whether u holds a TOTP record that reads as present.
-func (s *Service) usableTOTP(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) usableTOTP(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) {
 	if !s.totpOn(r) {
 		return false, nil
 	}
@@ -102,14 +102,14 @@ func (s *Service) usableTOTP(ctx context.Context, tx Tx, r opRules, u *access.Us
 
 // passkeysAllowed reports whether passkeys sign u in under r with rpID
 // published: rpID is set and Rules.MethodUsable allows passkeys.
-func passkeysAllowed(ctx context.Context, tx Tx, r Rules, rpID string, u *access.User) bool { //nolint:gocritic // hugeParam: the operation's one Rules value
+func passkeysAllowed(ctx context.Context, tx Tx, r Rules, rpID string, u *access.User) bool {
 	return rpID != "" && methodUsable(ctx, tx, r, u, access.MethodPasskey)
 }
 
 // usablePasskeys counts u's passkeys that sign in now, leaving out gone:
 // registered under rpID while passkeysAllowed. It is the one passkey count
 // of every reader, so a passkey under an old relying-party ID never counts.
-func usablePasskeys(ctx context.Context, tx Tx, r Rules, rpID string, u *access.User, gone credential) (int, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func usablePasskeys(ctx context.Context, tx Tx, r Rules, rpID string, u *access.User, gone credential) (int, error) {
 	if !passkeysAllowed(ctx, tx, r, rpID, u) {
 		return 0, nil
 	}
@@ -119,7 +119,7 @@ func usablePasskeys(ctx context.Context, tx Tx, r Rules, rpID string, u *access.
 // pageOrigin is the origin of the page c's request came from, c.Origin;
 // the zero Origin for a plain c, since the standard offers a passkey over
 // a secure transport only (rule 1.9).
-func pageOrigin(c Client) access.Origin { //nolint:gocritic // hugeParam: the request's Client, read once
+func pageOrigin(c Client) access.Origin {
 	if !c.Secure {
 		return access.Origin{}
 	}
@@ -135,7 +135,7 @@ func (r *opRules) passkeyOffered(page access.Origin) bool {
 }
 
 // methodUsable is Rules.MethodUsable, nil allowing every method.
-func methodUsable(ctx context.Context, tx Tx, r Rules, u *access.User, m access.Method) bool { //nolint:gocritic // hugeParam: the operation's one Rules value
+func methodUsable(ctx context.Context, tx Tx, r Rules, u *access.User, m access.Method) bool {
 	return r.MethodUsable == nil || r.MethodUsable(ctx, tx, u, m)
 }
 
@@ -144,7 +144,7 @@ func methodUsable(ctx context.Context, tx Tx, r Rules, u *access.User, m access.
 // ErrNoUsableMethod for an empty set, then ErrEnrolNeedsKnownDevice for a
 // NextEnrol of an existing account from a device that is not known
 // (unknownDevice). refused is the mint's answer; err a store error.
-func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, next Next, unknownDevice bool) (methods []access.Method, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, next Next, unknownDevice bool) (methods []access.Method, refused, err error) {
 	set, err := s.appMethods(ctx, tx, r, u, page, next)
 	switch {
 	case err != nil:
@@ -164,7 +164,7 @@ func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access
 // the break-glass path), and recovery_code when held and the enrolment it
 // leads to is not empty. Under the rule a set password must still enrol, so
 // it needs that enrolment too.
-func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, next Next) ([]access.Method, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, next Next) ([]access.Method, error) {
 	rpID := r.rpID()
 	passkeys := r.passkeyOffered(page) && passkeysAllowed(ctx, tx, r.Rules, rpID, u)
 	var enrol []access.Method
@@ -194,7 +194,7 @@ func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.Us
 // secondFactors is appMethods' NextSecondFactor set: a usable TOTP, a usable
 // passkey while passkeys are allowed, and a recovery code held while the
 // enrolment it leads to is not empty.
-func (s *Service) secondFactors(ctx context.Context, tx Tx, r opRules, u *access.User, rpID string, passkeys, canEnrol bool) ([]access.Method, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) secondFactors(ctx context.Context, tx Tx, r opRules, u *access.User, rpID string, passkeys, canEnrol bool) ([]access.Method, error) {
 	var set []access.Method
 	held, err := s.usableTOTP(ctx, tx, r, u)
 	if err != nil {
@@ -231,7 +231,7 @@ func (s *Service) secondFactors(ctx context.Context, tx Tx, r opRules, u *access
 // Rules.RequireSecondFactor a held recovery code is a second factor (NIST
 // SP 800-63B-4, saved recovery codes), so it is asked before any enrolment,
 // on every device.
-func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, binding ratelimit.Binding) (entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, binding ratelimit.Binding) (entry *pending, refused, err error) {
 	asks, err := s.asksSecondFactor(ctx, tx, r, u, page)
 	switch {
 	case err != nil:
@@ -255,7 +255,7 @@ func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, 
 // (secondFactorHeld), or, under Rules.RequireSecondFactor, the app's set
 // offers a second step there, a saved recovery code included. It decides
 // the branch only: ticketMethods can still refuse the offer.
-func (s *Service) asksSecondFactor(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) asksSecondFactor(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin) (bool, error) {
 	held, err := s.secondFactorHeld(ctx, tx, r, u)
 	if err != nil || held || !r.RequireSecondFactor {
 		return held, err

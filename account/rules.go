@@ -247,7 +247,7 @@ const (
 // OIDCMultiFactor, Provisioning, Registration, and HTTPSOrigin's and
 // Origins' form. The error is a *RulesError naming the field, which matches
 // ErrRulesInvalid. The zero Rules are valid.
-func (r Rules) Validate() error { //nolint:gocritic // hugeParam: Rules is the value Config.Rules returns
+func (r Rules) Validate() error {
 	switch {
 	case r.RecentAuth != 0 && r.RecentAuth < minRecentAuth:
 		return &RulesError{Field: "RecentAuth", Reason: "below 1m"}
@@ -335,7 +335,7 @@ func isHTTPSOrigin(s string) bool {
 }
 
 // withDefaults returns r with each zero field that has a default set to it.
-func (r Rules) withDefaults() Rules { //nolint:gocritic // hugeParam: Rules is the value Config.Rules returns
+func (r Rules) withDefaults() Rules {
 	if r.RecentAuth == 0 {
 		r.RecentAuth = defaultRecentAuth
 	}

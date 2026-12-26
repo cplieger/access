@@ -38,7 +38,7 @@ func (e *authnError) Error() string { return e.err.Error() }
 
 func (e *authnError) Unwrap() error { return e.err }
 
-func (h *Handler) admit(d *Descriptor, p access.Principal) error { //nolint:gocritic // hugeParam: the Principal Authenticate returned
+func (h *Handler) admit(d *Descriptor, p access.Principal) error {
 	if d.FullSignIn && p.IsSession() {
 		return h.acct.RequireRecentFullAuth(p)
 	}

@@ -16,7 +16,7 @@ import (
 // Role) before admission, so a flow begun before a restart or a Policy
 // change meets both again. Then acceptOIDC creates the account the invite
 // names.
-func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash access.Hash, claims wiring.OIDCClaims, admitted bool) (oidcResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and claims
+func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash access.Hash, claims wiring.OIDCClaims, admitted bool) (oidcResult, error) {
 	if err := s.inviteAuthorized(ctx, hash); err != nil {
 		return oidcResult{}, err
 	}
@@ -46,7 +46,7 @@ func (s *Service) inviteAuthorized(ctx context.Context, hash access.Hash) error 
 // refuseIdentity journals id, an identity OIDCAdmission refused, in one
 // change (refuseIdentityIn) and answers ErrNotAdmitted: the one answer of
 // every denial, whatever the store holds for id.
-func (s *Service) refuseIdentity(ctx context.Context, c Client, id access.OIDCIdentity) error { //nolint:gocritic // hugeParam: the callback's Client
+func (s *Service) refuseIdentity(ctx context.Context, c Client, id access.OIDCIdentity) error {
 	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
 		return s.refuseIdentityIn(ctx, tx, j, id)
 	})
@@ -78,7 +78,7 @@ var errDeniedAtCommit = fmt.Errorf("%w: at the commit", ErrNotAdmitted)
 
 // deniedAtCommit is err, or for errDeniedAtCommit refuseIdentity's answer
 // for id.
-func (s *Service) deniedAtCommit(ctx context.Context, c Client, id access.OIDCIdentity, err error) error { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) deniedAtCommit(ctx context.Context, c Client, id access.OIDCIdentity, err error) error {
 	if !errors.Is(err, errDeniedAtCommit) {
 		return err
 	}
@@ -132,7 +132,7 @@ type oidcAcceptance struct {
 // identity already linked is ErrOIDCIdentityTaken; else acceptIn creates
 // the account the invite names, with its role. A spent invite, a taken name
 // or a refused issuer is access.ErrTokenInvalid.
-func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, in *oidcAcceptance) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, in *oidcAcceptance) (SignedIn, error) {
 	var (
 		acc         accepted
 		multiFactor bool

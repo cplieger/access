@@ -282,7 +282,7 @@ func newSigningKey(alg, kid string) (idpKey, error) {
 // fails the test on an unknown IdPOptions.Algorithm, a URL outside its
 // rule, or an EmailVerified or Groups value that does not encode as JSON.
 //
-//nolint:revive,gocritic // IdP is the usual spelling of identity provider (OpenID Connect Core 1.0 section 1.2); options by value let a call site pass a literal, and freezeOptions keeps no reference into them.
+//nolint:revive // IdP is the usual spelling of identity provider (OpenID Connect Core 1.0 section 1.2).
 func NewIdP(t testing.TB, opts IdPOptions) *IdP {
 	t.Helper()
 	cfg, err := freezeOptions(&opts)

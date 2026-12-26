@@ -401,7 +401,7 @@ func (t *memTx) owned(ref access.SessionRef) (access.HashKey, bool) {
 	return key, true
 }
 
-func (t *memTx) RotateSession(_ context.Context, rot account.Rotation) error { //nolint:gocritic // hugeParam: account.SessionStore's signature
+func (t *memTx) RotateSession(_ context.Context, rot account.Rotation) error {
 	key, ok := t.owned(access.SessionRef{ID: rot.ID, UserID: rot.UserID})
 	if !ok {
 		return account.ErrNotFound
@@ -741,7 +741,7 @@ func (t *memTx) UpdateAPIKeyLabel(_ context.Context, ref access.KeyRef, label st
 
 // --- One-time tokens ---
 
-func (t *memTx) CreateOneTimeToken(_ context.Context, tok access.OneTimeToken) error { //nolint:gocritic // hugeParam: account.TokenStore's signature
+func (t *memTx) CreateOneTimeToken(_ context.Context, tok access.OneTimeToken) error {
 	switch {
 	case tok.Hash.IsZero():
 		return errNoHash
@@ -944,7 +944,7 @@ func (t *memTx) AuthFailure(_ context.Context, ref account.FailureRef) (account.
 	return f, ok, nil
 }
 
-func (t *memTx) PutAuthFailure(_ context.Context, f account.FailureCount) error { //nolint:gocritic // hugeParam: account.FailureStore's signature
+func (t *memTx) PutAuthFailure(_ context.Context, f account.FailureCount) error {
 	t.s.failures[f.FailureRef] = f
 	return nil
 }
@@ -1310,7 +1310,7 @@ func (m *MemStore) UpdateSessionActivity(_ context.Context, tokenHash access.Has
 }
 
 // RotateSession implements [account.SessionStore].
-func (m *MemStore) RotateSession(ctx context.Context, rot account.Rotation) error { //nolint:gocritic // hugeParam: account.SessionStore's signature
+func (m *MemStore) RotateSession(ctx context.Context, rot account.Rotation) error {
 	return m.write(func(tx *memTx) (bool, error) { return true, tx.RotateSession(ctx, rot) })
 }
 
@@ -1431,7 +1431,7 @@ func (m *MemStore) UpdateAPIKeyLabel(ctx context.Context, ref access.KeyRef, lab
 }
 
 // CreateOneTimeToken implements [account.TokenStore].
-func (m *MemStore) CreateOneTimeToken(ctx context.Context, tok access.OneTimeToken) error { //nolint:gocritic // hugeParam: account.TokenStore's signature
+func (m *MemStore) CreateOneTimeToken(ctx context.Context, tok access.OneTimeToken) error {
 	return m.write(func(tx *memTx) (bool, error) { return true, tx.CreateOneTimeToken(ctx, tok) })
 }
 
@@ -1506,7 +1506,7 @@ func (m *MemStore) AuthFailure(ctx context.Context, ref account.FailureRef) (acc
 }
 
 // PutAuthFailure implements [account.FailureStore].
-func (m *MemStore) PutAuthFailure(ctx context.Context, f account.FailureCount) error { //nolint:gocritic // hugeParam: account.FailureStore's signature
+func (m *MemStore) PutAuthFailure(ctx context.Context, f account.FailureCount) error {
 	return m.write(func(tx *memTx) (bool, error) { return true, tx.PutAuthFailure(ctx, f) })
 }
 

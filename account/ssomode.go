@@ -155,7 +155,7 @@ type Readiness struct {
 // give the reader: an owner session's own change, any other reader's
 // out-of-band one. Its errors: the admission's, ErrOIDCUnavailable while
 // Config.OIDC is unset, ErrUnknownSSOMode, and a store error.
-func (s *Service) SSOReadiness(ctx context.Context, a Actor, mode SSOMode) (Readiness, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) SSOReadiness(ctx context.Context, a Actor, mode SSOMode) (Readiness, error) {
 	r, err := s.admitReadiness(a, mode)
 	if err != nil {
 		return Readiness{}, err
@@ -186,7 +186,7 @@ func (s *Service) SSOReadiness(ctx context.Context, a Actor, mode SSOMode) (Read
 // admitReadiness is SSOReadiness's checks before any store read: the
 // Service and its Rules, a secure request, single sign-on wired, a known
 // mode, and the reader as RequireKeyScope admits it under AdminScope.
-func (s *Service) admitReadiness(a Actor, mode SSOMode) (opRules, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) admitReadiness(a Actor, mode SSOMode) (opRules, error) {
 	r, err := s.beginOver(a.secure())
 	switch {
 	case err != nil:
@@ -217,7 +217,7 @@ func (s *Service) admitReadiness(a Actor, mode SSOMode) (opRules, error) { //nol
 // readerIn is a's authority for an admin read inside tx: a key's re-read
 // under AdminScope, then Policy OpListUsers for any principal. An
 // out-of-band actor asks no Policy.
-func (s *Service) readerIn(ctx context.Context, tx Tx, a Actor) (Actor, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) readerIn(ctx context.Context, tx Tx, a Actor) (Actor, error) {
 	p, ok := a.Principal()
 	if !ok {
 		return a, nil
@@ -238,7 +238,7 @@ func (s *Service) readerIn(ctx context.Context, tx Tx, a Actor) (Actor, error) {
 // previewOwner is the owner whose own ApplySSO a's preview shows: an owner
 // session's user as users holds it. Every other reader gets nil, the
 // out-of-band change's rule.
-func previewOwner(a Actor, users []access.User) *access.User { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func previewOwner(a Actor, users []access.User) *access.User {
 	if p, ok := a.Principal(); !ok || !p.IsSession() {
 		return nil
 	}
@@ -256,7 +256,7 @@ func previewOwner(a Actor, users []access.User) *access.User { //nolint:gocritic
 // forbids, withdraws each dormant temporary password it brings back,
 // journals EventSSOModeChanged and, once committed, drops the dormant
 // users' pending sign-ins. The mode already set writes nothing.
-func (s *Service) ApplySSO(ctx context.Context, a Actor, mode SSOMode) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) ApplySSO(ctx context.Context, a Actor, mode SSOMode) error {
 	return s.writeSSO(ctx, a, mode, false)
 }
 
@@ -271,7 +271,7 @@ func (s *Service) MigrateSSO(ctx context.Context, mode SSOMode) error {
 // beginSSO is the checks of every mode operation before any store read:
 // the Service and its Rules, single sign-on wired, a known mode, and the
 // actor.
-func (s *Service) beginSSO(a Actor, mode SSOMode) (opRules, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) beginSSO(a Actor, mode SSOMode) (opRules, error) {
 	r, err := s.begin()
 	switch {
 	case err != nil:
@@ -296,7 +296,7 @@ func (s *Service) beginSSO(a Actor, mode SSOMode) (opRules, error) { //nolint:go
 	return r, nil
 }
 
-func (s *Service) writeSSO(ctx context.Context, a Actor, mode SSOMode, migrate bool) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) writeSSO(ctx context.Context, a Actor, mode SSOMode, migrate bool) error {
 	r, err := s.beginSSO(a, mode)
 	if err != nil {
 		return err
@@ -343,7 +343,7 @@ type ssoChange struct{ from, to SSOMode }
 // of each user the new mode makes dormant that it forbids, and the dormant
 // temporary password of each user it brings back. It returns the IDs of
 // the users the new mode keeps dormant.
-func (s *Service) applyModeIn(ctx context.Context, tx Tx, j *journal, a Actor, ch ssoChange) ([]int64, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) applyModeIn(ctx context.Context, tx Tx, j *journal, a Actor, ch ssoChange) ([]int64, error) {
 	users, err := tx.ListUsers(ctx)
 	if err != nil {
 		return nil, err
@@ -412,7 +412,7 @@ func (s *Service) withdrawDormant(ctx context.Context, tx Tx, j *journal, userID
 // live and recent (recentActorIn) and its user an owner as stored (else a
 // *PolicyError with ReasonNotOwner, which is no state refusal), and the
 // state refusal is that owner's.
-func (s *Service) changeReadinessIn(ctx context.Context, tx Tx, r opRules, a Actor, ch ssoChange) (Readiness, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func (s *Service) changeReadinessIn(ctx context.Context, tx Tx, r opRules, a Actor, ch ssoChange) (Readiness, error) {
 	a, err := s.recentActorIn(ctx, tx, r, a, s.recentFullAuth)
 	if err != nil {
 		return Readiness{}, err
@@ -430,7 +430,7 @@ func (s *Service) changeReadinessIn(ctx context.Context, tx Tx, r opRules, a Act
 
 // readinessIn is ch's state refusal and counts over users, the rows tx
 // reads; owner is the acting owner, nil for the out-of-band rule.
-func (s *Service) readinessIn(ctx context.Context, tx Tx, r opRules, users []access.User, owner *access.User, ch ssoChange) (Readiness, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) readinessIn(ctx context.Context, tx Tx, r opRules, users []access.User, owner *access.User, ch ssoChange) (Readiness, error) {
 	var rd Readiness
 	var err error
 	if rd.Refusal, err = s.stateRefusal(ctx, tx, r, owner, users, ch.to); err != nil {
@@ -447,7 +447,7 @@ func (s *Service) readinessIn(ctx context.Context, tx Tx, r opRules, users []acc
 // stateRefusal is the change's refusal for a state its owner fixes
 // elsewhere, or nil. actor is the acting owner, nil for out of band, when
 // the one owner whose break-glass path SSOOnly needs may be any owner.
-func (s *Service) stateRefusal(ctx context.Context, tx Tx, r opRules, actor *access.User, users []access.User, to SSOMode) (refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) stateRefusal(ctx context.Context, tx Tx, r opRules, actor *access.User, users []access.User, to SSOMode) (refused, err error) {
 	switch {
 	case r.oidcOff != nil:
 		return r.oidcOff, nil
@@ -519,7 +519,7 @@ func (s *Service) holdsLocal(ctx context.Context, tx Tx, u *access.User) (bool, 
 // off for want of Rules.OIDCMultiFactor where the rules in force do not; and
 // rules taking the break-glass path from an enabled owner who holds it, or
 // turning RequireSecondFactor on while one lacks it.
-func (s *Service) CheckRules(ctx context.Context, tx Tx, r Rules) error { //nolint:gocritic // hugeParam: as Rules.Validate
+func (s *Service) CheckRules(ctx context.Context, tx Tx, r Rules) error {
 	if s.closed.Load() {
 		return ErrServiceClosed
 	}

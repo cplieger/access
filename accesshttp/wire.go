@@ -903,6 +903,6 @@ func pendingView(p *account.Pending) *Pending {
 	return &Pending{Ticket: p.Ticket.Reveal(), Next: p.Next, Methods: methods, Recovered: p.Recovered}
 }
 
-func signedInResponse(s account.SignedIn) SignedInResponse { //nolint:gocritic // hugeParam: account's own result, read once
+func signedInResponse(s account.SignedIn) SignedInResponse {
 	return SignedInResponse{User: userView(s.User), SessionID: s.Session.ID, RecoveryCode: s.RecoveryCode.Reveal(), CloneWarning: s.CloneWarning}
 }
