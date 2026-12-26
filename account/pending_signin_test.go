@@ -586,6 +586,7 @@ func TestTicketsEnd(t *testing.T) {
 	t.Run("admin_unlink", func(t *testing.T) {
 		t.Parallel()
 		f, u, p := setup(t)
+		sealTOTP(t, f.mem, f.sealer, u) // one that opens, so the unlink leaves her password a way in
 		u.OIDC = access.OIDCIdentity{Issuer: "https://idp.example.com", Subject: "alice"}
 		if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)

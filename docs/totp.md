@@ -47,6 +47,8 @@ Each wrong code counts against the account in the code's own failure record, bef
 
 A record whose sealer key is gone cannot check any code. It answers 503 `auth_second_factor_unavailable`, is logged at ERROR and counts as no failure. The user's way back is the recovery code or an admin's reset.
 
+Until a record that cannot be read, or that is locked in both trust contexts, is gone, the password beside it does not count as a way to sign in. A change that would leave the user nothing else, such as removing their last passkey or their single sign-on link, answers 409 `auth_last_method`. `Service.UsableMethods` counts the same way, so your app's own check before a settings change sees it too. A user who still has a passkey can remove the record with it and enrol the app again.
+
 ## The recovery code
 
 A user whose password sign-in asks for a second factor holds one recovery code, the saved recovery code of [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html) section 4.2.1.1. That is a password user with a usable TOTP, or, under `RequireSecondFactor`, with a usable passkey. The code holds 80 random bits, shown as `XXXX-XXXX-XXXX-XXXX` in [Crockford's base32](https://www.crockford.com/base32.html), and is stored only as a salted hash from the password hasher.

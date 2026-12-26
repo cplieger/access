@@ -19,6 +19,9 @@ const (
 	thirdRP       = "third.example"
 )
 
+// usableSealer is usableFixture's TOTP sealer.
+var usableSealer = access.NewEphemeralSealer()
+
 // usableFixture is a Service whose published state counts nothing: no
 // relying party, no provider, and Rules that disable password sign-in and
 // refuse every method. Every method UsableMethods counts therefore comes
@@ -35,6 +38,7 @@ func usableFixture(t *testing.T) *pwFixture {
 		edit: func(c *account.Config) {
 			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return nil })
 			c.OIDC = oidc.Method(func() *oidc.Provider { return nil })
+			c.TOTP = account.TOTPConfig{Sealer: usableSealer, Issuer: testIssuer}
 		},
 	})
 }
@@ -74,6 +78,17 @@ func TestUsableMethods(t *testing.T) {
 			}
 		}
 	}
+	// totpUnder gives the user an authenticator app sealed under sealer and
+	// locks its codes in contexts.
+	totpUnder := func(sealer *access.Sealer, contexts ...bool) func(*testing.T, *pwFixture, *access.User) {
+		return func(t *testing.T, p *pwFixture, u *access.User) {
+			sealTOTP(t, p.mem, sealer, u)
+			for _, trusted := range contexts {
+				storeFailure(t, p.mem, p.svc, account.FailureCount{Method: access.MethodTOTP, Trusted: trusted, Count: account.FailureCap, Locked: true, LockedAt: time.Now()}, u.Username)
+			}
+		}
+	}
+	unopenable := access.NewEphemeralSealer()
 	cases := []struct {
 		seed  func(*testing.T, *pwFixture, *access.User)
 		edit  func(*account.MethodState)
@@ -99,6 +114,33 @@ func TestUsableMethods(t *testing.T) {
 		{
 			name: "password_not_usable", edit: func(s *account.MethodState) { s.Rules.MethodUsable = usableExcept(access.MethodPassword) },
 			avail: access.MethodAvailability{PasskeyCount: 2, OIDCEnabled: true, OIDCLinked: true},
+		},
+		{name: "totp_beside_the_password", seed: totpUnder(usableSealer), avail: all},
+		{name: "totp_locked_untrusted_only", seed: totpUnder(usableSealer, false), avail: all},
+		{
+			name: "totp_locked_in_both_contexts", seed: totpUnder(usableSealer, false, true),
+			avail: access.MethodAvailability{PasskeyCount: 2, OIDCEnabled: true, OIDCLinked: true},
+		},
+		{
+			name: "totp_no_key_opens", seed: totpUnder(unopenable),
+			avail: access.MethodAvailability{PasskeyCount: 2, OIDCEnabled: true, OIDCLinked: true},
+		},
+		{
+			name: "totp_no_key_opens_turned_off", edit: func(s *account.MethodState) { s.Rules.DisableTOTP = true },
+			seed: totpUnder(unopenable), avail: all,
+		},
+		{
+			// A temporary password's sign-in asks for no code.
+			name: "totp_no_key_opens_beside_a_temporary_password", held: func(h *heldMethods) { h.issuer = "" },
+			seed: func(t *testing.T, p *pwFixture, u *access.User) {
+				totpUnder(unopenable)(t, p, u)
+				storeMode(t, p.mem, account.SSOOnly)
+				now := time.Now()
+				if err := p.mem.SetTemporaryPassword(t.Context(), access.TemporaryPassword{UserID: u.ID, Hash: access.NewHash("temp"), CreatedAt: now, ExpiresAt: now.Add(time.Hour), Dormant: true}); err != nil {
+					t.Fatalf("SetTemporaryPassword: %v", err)
+				}
+			},
+			avail: access.MethodAvailability{HasPassword: true},
 		},
 		{
 			name: "no_passkeys_held", held: func(h *heldMethods) { h.passkeys = nil },
@@ -283,6 +325,13 @@ func (f failingTx) PasskeysByUserID(ctx context.Context, userID int64) ([]access
 	return f.Tx.PasskeysByUserID(ctx, userID)
 }
 
+func (f failingTx) TOTPByUserID(ctx context.Context, userID int64) (access.TOTP, bool, error) {
+	if f.fail == "totp" {
+		return access.TOTP{}, false, errRead
+	}
+	return f.Tx.TOTPByUserID(ctx, userID)
+}
+
 func (f failingTx) AuthFailure(ctx context.Context, ref account.FailureRef) (account.FailureCount, bool, error) {
 	if f.fail == "failure_record" {
 		return account.FailureCount{}, false, errRead
@@ -322,7 +371,7 @@ func TestUsableMethodsRefusals(t *testing.T) {
 			return err
 		}},
 	}
-	for _, read := range []string{"user", "passkeys", "failure_record"} {
+	for _, read := range []string{"user", "passkeys", "failure_record", "totp"} {
 		cases = append(cases, struct {
 			call func(*testing.T, *pwFixture, *access.User) error
 			want error
