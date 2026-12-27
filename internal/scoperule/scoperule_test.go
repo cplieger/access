@@ -9,7 +9,7 @@ import (
 
 // TestDefaultNeedsProvenance: a principal no built-in verifier produced
 // passes no scope, without a user or posing as an admin that holds it. The
-// tests of gate and access/fleet cover the sessions and keys.
+// tests of gate and access/accesswire cover the sessions and keys.
 func TestDefaultNeedsProvenance(t *testing.T) {
 	t.Parallel()
 	for name, p := range map[string]access.Principal{

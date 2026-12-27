@@ -1,9 +1,9 @@
-package fleet
+package accesswire
 
 import (
 	"slices"
 
-	"github.com/cplieger/access/fleet/internal/policy"
+	"github.com/cplieger/access/accesswire/internal/policy"
 	"github.com/cplieger/go/httpwire"
 )
 

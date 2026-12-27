@@ -1,10 +1,10 @@
-package fleet
+package accesswire
 
 import (
 	"slices"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/fleet/internal/policy"
+	"github.com/cplieger/access/accesswire/internal/policy"
 	"github.com/cplieger/access/gate"
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpwire"
@@ -12,7 +12,7 @@ import (
 
 // Codes are the codes the guard may answer on a row with Access a, in
 // access.Codes order: the gate's for the class that decides the row but
-// its 405, which httpwire answers for a fleet row, then auth_key_required
+// its 405, which httpwire answers for its rows, then auth_key_required
 // on a row taking no session, auth_recent_auth_required on a RecentAuth
 // row that takes a session and auth_forbidden on a session-only row with
 // a Scope.
@@ -36,7 +36,7 @@ func codes(a httpwire.Access) []errcode.Code {
 	var out []errcode.Code
 	for _, c := range access.Codes() {
 		if c != access.CodeMethodNotAllowed && slices.Contains(can, c) {
-			out = append(out, errcode.Code(c))
+			out = append(out, c)
 		}
 	}
 	return out

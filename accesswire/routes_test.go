@@ -1,4 +1,4 @@
-package fleet_test
+package accesswire_test
 
 import (
 	"net/http"
@@ -11,8 +11,8 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesshttp"
+	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/fleet"
 	"github.com/cplieger/go/httpwire"
 )
 
@@ -51,11 +51,11 @@ func routesFixture(t *testing.T, edit func(*account.Config)) (*fixture, *budget)
 		}
 	}
 	b := &budget{spent: map[string]int{}, left: 1}
-	catalog, err := httpwire.NewCatalog(fleet.Specs(), fleet.RouteSpecs())
+	catalog, err := httpwire.NewCatalog(accesswire.Specs(), accesswire.RouteSpecs())
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := f.guard.Routes(fleet.RoutesConfig{Catalog: catalog, KeyRate: b, Prefix: "/api"})
+	a, err := f.guard.Routes(accesswire.RoutesConfig{Catalog: catalog, KeyRate: b, Prefix: "/api"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func wantCode(t *testing.T, what string, rec *httptest.ResponseRecorder, status 
 }
 
 // TestRoutesAreRows: httpwire takes every route access has, with and without
-// key scopes, each under the name and path docs/fleet.md states.
+// key scopes, each under the name and path docs/accesswire.md states.
 func TestRoutesAreRows(t *testing.T) {
 	t.Parallel()
 	for name, edit := range map[string]func(*account.Config){"sessions_only": nil, "with_keys": keyScopes} {
@@ -137,7 +137,7 @@ func TestRoutesAreRows(t *testing.T) {
 			served := map[string]string{}
 			for i := range f.api.Table().Endpoints {
 				ep := &f.api.Table().Endpoints[i]
-				if ep.Adapter == fleet.RoutesName {
+				if ep.Adapter == accesswire.RoutesName {
 					served[ep.Method+" "+f.api.Table().Path(ep)] = ep.Name
 				}
 			}
@@ -367,11 +367,11 @@ func TestRoutesStateWhatTheyAnswer(t *testing.T) {
 func TestRoutesConfig(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, setup{})
-	catalog, err := httpwire.NewCatalog(fleet.Specs(), fleet.RouteSpecs())
+	catalog, err := httpwire.NewCatalog(accesswire.Specs(), accesswire.RouteSpecs())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, cfg := range map[string]fleet.RoutesConfig{
+	for name, cfg := range map[string]accesswire.RoutesConfig{
 		"Catalog": {KeyRate: &budget{}, Prefix: "/api"},
 		"KeyRate": {Catalog: catalog, Prefix: "/api"},
 		"Prefix":  {Catalog: catalog, KeyRate: &budget{}, Prefix: "api/"},
@@ -429,12 +429,12 @@ func TestRoutesCodesAreInTheCatalog(t *testing.T) {
 	table, seen := f.api.Table(), 0
 	for i := range table.Endpoints {
 		ep := &table.Endpoints[i]
-		if ep.Adapter != fleet.RoutesName {
+		if ep.Adapter != accesswire.RoutesName {
 			continue
 		}
 		for _, code := range ep.Codes {
 			spec, ok := table.Catalog.Lookup(code)
-			if want := access.StatusOf(access.Code(code)); !ok || want != 0 && spec.Status != want {
+			if want := access.StatusOf(code); !ok || want != 0 && spec.Status != want {
 				t.Errorf("%s: %s is %d in the catalog, access answers %d", ep.Name, code, spec.Status, want)
 			}
 			seen++
@@ -457,7 +457,7 @@ func TestRoutesTryEveryVisitor(t *testing.T) {
 	pages := map[string]string{"admin older": f.hint(t, cookie("admin older"))}
 	for i := range table.Endpoints {
 		ep := &table.Endpoints[i]
-		if ep.Adapter != fleet.RoutesName || ep.Access.Class == httpwire.Public {
+		if ep.Adapter != accesswire.RoutesName || ep.Access.Class == httpwire.Public {
 			continue
 		}
 		want := map[string]string{"none": "auth_required", "key invalid": "auth_key_invalid", "session gone": "auth_session_expired", "mixed": "auth_mixed_credentials", "plain": "auth_https_required"}

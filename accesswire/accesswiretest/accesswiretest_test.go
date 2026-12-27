@@ -1,4 +1,4 @@
-package fleettest_test
+package accesswiretest_test
 
 import (
 	"context"
@@ -13,8 +13,8 @@ import (
 	"testing"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/fleet"
-	"github.com/cplieger/access/fleet/fleettest"
+	"github.com/cplieger/access/accesswire"
+	"github.com/cplieger/access/accesswire/accesswiretest"
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
@@ -35,25 +35,25 @@ type ran struct {
 	row string
 	p   httpwire.Principal
 	ap  access.Principal
-	ok  bool // fleet.Principal's
+	ok  bool // accesswire.Principal's
 }
 
 // kit is an API of rows served by the kit's Guard.
 type kit struct {
-	guard *fleet.Guard
+	guard *accesswire.Guard
 	api   *httpwire.API
 	ran   *ran
 	rows  []httpwire.Endpoint
 }
 
-func newKit(t *testing.T, guard *fleet.Guard, rows []httpwire.Endpoint) *kit {
+func newKit(t *testing.T, guard *accesswire.Guard, rows []httpwire.Endpoint) *kit {
 	t.Helper()
 	k := &kit{guard: guard, rows: rows}
 	table := &httpwire.Table{Catalog: catalog(t), Prefix: "/api", Schemes: guard.Schemes(), Areas: rowsArea, Endpoints: rows}
 	bs := make([]httpwire.Binding, 0, len(rows))
 	for _, ep := range rows {
 		bs = append(bs, httpwire.Bind(ep.Name, func(ctx context.Context, _ call) (httpwire.None, error) {
-			ap, ok := fleet.Principal(ctx)
+			ap, ok := accesswire.Principal(ctx)
 			k.ran = &ran{row: ep.Name, p: httpwire.PrincipalOf(ctx), ap: ap, ok: ok}
 			return httpwire.None{}, nil
 		}))
@@ -82,7 +82,7 @@ func options(t *testing.T) []httpwire.Option {
 
 func catalog(t *testing.T) *httpwire.Catalog {
 	t.Helper()
-	c, err := httpwire.NewCatalog(fleet.Specs())
+	c, err := httpwire.NewCatalog(accesswire.Specs())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,12 +114,12 @@ func endpoint(i int, method string, a httpwire.Access) httpwire.Endpoint {
 // derivable is every Access httpwire.Derive accepts on a GET row of a
 // table holding the schemes it names, up to the Scope's value: in the
 // vocabulary or outside it.
-func derivable(t *testing.T, g *fleet.Guard) []httpwire.Access {
+func derivable(t *testing.T, g *accesswire.Guard) []httpwire.Access {
 	t.Helper()
 	cat := catalog(t)
 	var out []httpwire.Access
 	for _, class := range []httpwire.Class{httpwire.Public, httpwire.Session, httpwire.Key, httpwire.Scoped} {
-		for _, schemes := range [][]string{nil, {fleet.SchemeSession}, {fleet.SchemeKey}, {fleet.SchemeSession, fleet.SchemeKey}} {
+		for _, schemes := range [][]string{nil, {accesswire.SchemeSession}, {accesswire.SchemeKey}, {accesswire.SchemeSession, accesswire.SchemeKey}} {
 			for _, scope := range []string{"", "read", "admin"} {
 				for flags := range 12 {
 					a := httpwire.Access{Class: class, Schemes: schemes, Scope: scope, RecentAuth: httpwire.Recency(flags % 3), PersonOnly: flags&4 != 0, Passive: flags&8 != 0}
@@ -145,7 +145,7 @@ func derivable(t *testing.T, g *fleet.Guard) []httpwire.Access {
 // PersonOnly one listing admin_account, which a step-up by a code passes,
 // and a Session one listing key_rotate, whose handler would decide the
 // action itself.
-func kitRows(t *testing.T, g *fleet.Guard) []httpwire.Endpoint {
+func kitRows(t *testing.T, g *accesswire.Guard) []httpwire.Endpoint {
 	t.Helper()
 	accesses := derivable(t, g)
 	checkCoverage(t, accesses)
@@ -153,7 +153,7 @@ func kitRows(t *testing.T, g *fleet.Guard) []httpwire.Endpoint {
 	for i, a := range accesses {
 		rows = append(rows, endpoint(i, http.MethodGet, a))
 	}
-	session := []string{fleet.SchemeSession}
+	session := []string{accesswire.SchemeSession}
 	for _, w := range []struct {
 		action string
 		a      httpwire.Access
@@ -176,8 +176,8 @@ func kitRows(t *testing.T, g *fleet.Guard) []httpwire.Endpoint {
 // the credential's principal, its shape holding exactly the credential's
 // scopes.
 func TestExpect(t *testing.T) {
-	guard := fleettest.Guard(t, vocabulary...)
-	creds := fleettest.Credentials(t, vocabulary...)
+	guard := accesswiretest.Guard(t, vocabulary...)
+	creds := accesswiretest.Credentials(t, vocabulary...)
 	kinds := map[httpwiretest.CredentialKind]bool{}
 	for _, c := range creds {
 		kinds[c.Kind] = true
@@ -192,7 +192,7 @@ func TestExpect(t *testing.T) {
 		for _, c := range creds {
 			t.Run(ep.Name+" as "+c.Name, func(t *testing.T) {
 				rec := k.do(t, ep, c, hints[c.Name])
-				want := fleettest.Expect(ep, c)
+				want := accesswiretest.Expect(ep, c)
 				if want != "" {
 					checkRefused(t, k, rec, want)
 					return
@@ -209,9 +209,9 @@ func TestExpect(t *testing.T) {
 // TestAccessMatrix runs httpwiretest.AccessMatrix over kitRows with the
 // kit's Guard, Credentials and Expect, as an app's test does.
 func TestAccessMatrix(t *testing.T) {
-	guard := fleettest.Guard(t, vocabulary...)
+	guard := accesswiretest.Guard(t, vocabulary...)
 	table := &httpwire.Table{Catalog: catalog(t), Prefix: "/api", Schemes: guard.Schemes(), Areas: rowsArea, Endpoints: kitRows(t, guard)}
-	httpwiretest.AccessMatrix(t, table, guard, fleettest.Credentials(t, vocabulary...), fleettest.Expect, options(t)...)
+	httpwiretest.AccessMatrix(t, table, guard, accesswiretest.Credentials(t, vocabulary...), accesswiretest.Expect, options(t)...)
 }
 
 // checkCoverage fails t unless the derivable Accesses hold every class,
@@ -247,8 +247,8 @@ func checkRefused(t *testing.T, k *kit, rec *httptest.ResponseRecorder, want err
 	if err != nil {
 		t.Fatalf("answered %d with no envelope: %v; Expect gives %s", rec.Code, err, want)
 	}
-	if env.Code != want || rec.Code != access.StatusOf(access.Code(want)) {
-		t.Errorf("answered %d %s, Expect gives %d %s", rec.Code, env.Code, access.StatusOf(access.Code(want)), want)
+	if env.Code != want || rec.Code != access.StatusOf(want) {
+		t.Errorf("answered %d %s, Expect gives %d %s", rec.Code, env.Code, access.StatusOf(want), want)
 	}
 	if k.ran != nil {
 		t.Errorf("the row ran for a request Expect refuses")
@@ -287,11 +287,11 @@ var accounts = map[string]struct {
 // names with the scopes the Guard passes it, and each Apply adding its
 // credential to a copy of its request.
 func TestCredentials(t *testing.T) {
-	guard := fleettest.Guard(t, vocabulary...)
-	creds := fleettest.Credentials(t, vocabulary...)
+	guard := accesswiretest.Guard(t, vocabulary...)
+	creds := accesswiretest.Credentials(t, vocabulary...)
 	k := newKit(t, guard, []httpwire.Endpoint{
-		endpoint(0, http.MethodGet, httpwire.Access{Class: httpwire.Session, Schemes: []string{fleet.SchemeSession}}),
-		endpoint(1, http.MethodGet, httpwire.Access{Class: httpwire.Key, Schemes: []string{fleet.SchemeKey}}),
+		endpoint(0, http.MethodGet, httpwire.Access{Class: httpwire.Session, Schemes: []string{accesswire.SchemeSession}}),
+		endpoint(1, http.MethodGet, httpwire.Access{Class: httpwire.Key, Schemes: []string{accesswire.SchemeKey}}),
 	})
 	kinds := map[httpwiretest.CredentialKind]int{}
 	users := map[string]map[httpwiretest.CredentialKind]bool{} // username to its sessions' kinds
@@ -368,7 +368,7 @@ func TestCredentials(t *testing.T) {
 	}
 }
 
-// TestKitRefusesVocabulary fails a test whose vocabulary fleet.New would
+// TestKitRefusesVocabulary fails a test whose vocabulary accesswire.New would
 // refuse, at Guard and at Credentials alike.
 func TestKitRefusesVocabulary(t *testing.T) {
 	over := make([]string, 13)
@@ -384,15 +384,18 @@ func TestKitRefusesVocabulary(t *testing.T) {
 		{"twice", []string{"read", "write", "read"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if !fails(t, func(tb testing.TB) { fleettest.Guard(tb, c.scopes...) }) {
+			if !fails(t, func(tb testing.TB) { accesswiretest.Guard(tb, c.scopes...) }) {
 				t.Error("Guard passed")
 			}
-			if !fails(t, func(tb testing.TB) { fleettest.Credentials(tb, c.scopes...) }) {
+			if !fails(t, func(tb testing.TB) { accesswiretest.Credentials(tb, c.scopes...) }) {
 				t.Error("Credentials passed")
 			}
 		})
 	}
-	if fails(t, func(tb testing.TB) { fleettest.Guard(tb, over[:12]...); fleettest.Credentials(tb, over[:12]...) }) {
+	if fails(t, func(tb testing.TB) {
+		accesswiretest.Guard(tb, over[:12]...)
+		accesswiretest.Credentials(tb, over[:12]...)
+	}) {
 		t.Error("12 scopes failed")
 	}
 }

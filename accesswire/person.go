@@ -1,11 +1,11 @@
-package fleet
+package accesswire
 
 import (
 	"context"
 	"net/http"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/fleet/internal/policy"
+	"github.com/cplieger/access/accesswire/internal/policy"
 	"github.com/cplieger/go/httpwire"
 )
 

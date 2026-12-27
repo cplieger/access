@@ -1,7 +1,7 @@
-// Package fleet is access's adapter onto httpwire: a [Guard] that admits
+// Package accesswire is access's adapter onto httpwire: a [Guard] that admits
 // each row of an app's table through access's gate, and the catalog entries
 // of the codes it answers.
-package fleet
+package accesswire
 
 import (
 	"context"
@@ -13,8 +13,8 @@ import (
 	"sync"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesswire/internal/policy"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/fleet/internal/policy"
 	"github.com/cplieger/access/internal/scoperule"
 	"github.com/cplieger/go/httpwire"
 )
@@ -66,11 +66,11 @@ var _ httpwire.Guard = (*Guard)(nil)
 // Config.Scopes outside its rules.
 func New(cfg Config) (*Guard, error) {
 	if cfg.Accounts == nil {
-		return nil, errors.New("fleet: New: nil Config.Accounts")
+		return nil, errors.New("accesswire: New: nil Config.Accounts")
 	}
 	scopes, err := policy.Scopes(cfg.Scopes)
 	if err != nil {
-		return nil, fmt.Errorf("fleet: New: Config.Scopes: %w", err)
+		return nil, fmt.Errorf("accesswire: New: Config.Scopes: %w", err)
 	}
 	g := &Guard{cfg: cfg, authn: cfg.Accounts.Authenticator(), allow: cfg.Allow, scopes: scopes}
 	if g.allow == nil {

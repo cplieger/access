@@ -1,4 +1,4 @@
-package fleet
+package accesswire
 
 import (
 	"context"
@@ -9,9 +9,8 @@ import (
 	"strconv"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/fleet/internal/policy"
+	"github.com/cplieger/access/accesswire/internal/policy"
 	"github.com/cplieger/access/gate"
-	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpwire"
 )
 
@@ -55,7 +54,7 @@ func passiveRead(r *http.Request) bool {
 }
 
 func wireError(e *access.Error) *httpwire.Error {
-	return &httpwire.Error{Code: errcode.Code(e.Code), Message: e.Detail, Reason: e.Reason, RetryAfter: e.RetryAfter}
+	return &httpwire.Error{Code: e.Code, Message: e.Detail, Reason: e.Reason, RetryAfter: e.RetryAfter}
 }
 
 // admission is one Admit call, carried on the gate request's context so
@@ -105,7 +104,7 @@ func (g *Guard) gateFor(rt *gate.Route) *gate.Gate {
 	cfg := gate.Config{Authenticator: g.authn, Errors: recordRefusal, Allow: g.allow, Audit: g.audit, Logger: g.cfg.Logger}
 	gt, err := gate.New(cfg, []gate.Route{*rt}, map[string]http.Handler{rt.Name: http.HandlerFunc(g.decide)})
 	if err != nil {
-		panic("fleet: Admit: an Access httpwire.Derive refuses: " + err.Error())
+		panic("accesswire: Admit: an Access httpwire.Derive refuses: " + err.Error())
 	}
 	v, _ := g.gates.LoadOrStore(*rt, gt)
 	gt, _ = v.(*gate.Gate)
@@ -183,10 +182,10 @@ func (g *Guard) stepUp(ctx context.Context, p *access.Principal, full bool) (acc
 	e, mapped := access.ErrorFor(err)
 	switch {
 	case !mapped:
-		g.log().ErrorContext(ctx, "fleet: the recent sign-in check failed", "err_class", fmt.Sprintf("%T", err))
+		g.log().ErrorContext(ctx, "accesswire: the recent sign-in check failed", "err_class", fmt.Sprintf("%T", err))
 		e = access.NewError(access.CodeAccountsUnavailable, "", err)
 	case e.Code == access.CodeAccountsUnavailable:
-		g.log().WarnContext(ctx, "fleet: the recent sign-in check is unavailable", "err_class", fmt.Sprintf("%T", err))
+		g.log().WarnContext(ctx, "accesswire: the recent sign-in check is unavailable", "err_class", fmt.Sprintf("%T", err))
 	}
 	return e, true
 }
