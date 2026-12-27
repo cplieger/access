@@ -50,12 +50,17 @@ func keyOptions(o options, policy account.Policy) options {
 	return o
 }
 
-// bearer is the principal the Authenticator grants for key plaintext.
+// bearer is the principal the Authenticator grants for key plaintext on a
+// request a route admits, so the key's use is recorded.
 func (f *fixture) bearer(t testing.TB, plaintext access.Secret) (access.Principal, error) {
 	t.Helper()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/", http.NoBody)
 	req.Header.Set("Authorization", "Bearer "+plaintext.Reveal())
-	return f.authn.Authenticate(req)
+	p, err := f.authn.Authenticate(req)
+	if err != nil {
+		return access.Principal{}, err
+	}
+	return p, f.authn.RecordUse(req.Context(), p)
 }
 
 // minted is a key CreateAPIKey returned, with its principal.

@@ -105,7 +105,7 @@ type RegisterPasskeyBeginRequest struct {
 	Username string `json:"username"`
 }
 
-// RedirectRequest is the OIDC link and step-up starts' body.
+// RedirectRequest is the OIDC sign-in, link and step-up starts' body.
 type RedirectRequest struct {
 	Redirect string `json:"redirect,omitempty"` // the app's return path, at most access.MaxOIDCRedirectBytes
 }
@@ -387,7 +387,7 @@ type PasskeyRegisteredResponse struct {
 	Passkey      PasskeyView `json:"passkey"`
 }
 
-// OIDCStartResponse is the link, step-up and invite starts' answer.
+// OIDCStartResponse is every OIDC start's answer.
 type OIDCStartResponse struct {
 	URL string `json:"url"`
 }
@@ -606,11 +606,6 @@ type LogActorView struct {
 }
 
 // A query struct's JSON names are its query keys (query.go).
-
-// OIDCSignInQuery is authOIDCStartSignIn's query.
-type OIDCSignInQuery struct {
-	Redirect string `json:"redirect,omitempty"`
-}
 
 // OIDCCallbackQuery is what the IdP sends on its redirect (RFC 6749
 // sections 4.1.2 and 4.1.2.1). It converts to access.OIDCCallback, which compiles

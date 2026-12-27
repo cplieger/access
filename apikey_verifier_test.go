@@ -100,8 +100,8 @@ func TestAPIKeyExpiryInstant(t *testing.T) {
 	a, store, clock, key := clockedKey(t, &Key{ID: 9, ExpiresAt: expiry}, Config{})
 
 	clock.Set(expiry.Add(-time.Nanosecond))
-	if p, err := a.Authenticate(bearerRequest(key)); err != nil || p.KeyID != 9 {
-		t.Fatalf("Authenticate 1 ns before ExpiresAt = (%+v, %v), want the key", p, err)
+	if p := used(t, a, bearerRequest(key)); p.KeyID != 9 {
+		t.Fatalf("Authenticate 1 ns before ExpiresAt = %+v, want the key", p)
 	}
 	if n := store.touches.Load(); n != 1 {
 		t.Fatalf("touches before expiry = %d, want 1", n)
@@ -268,8 +268,8 @@ func TestGuardNeverRotatedTouchFailureGrants(t *testing.T) {
 	}
 	logger, h := capture.New()
 	a := mustAuthenticator(t, failingTouchStore{f.store}, Config{Logger: logger})
-	if p, err := a.Authenticate(bearerRequest(f.key)); err != nil || p.KeyID != f.keyID {
-		t.Fatalf("Authenticate = (%+v, %v), want the key despite the failed touch", p, err)
+	if p := used(t, a, bearerRequest(f.key)); p.KeyID != f.keyID {
+		t.Fatalf("Authenticate = %+v, want the key despite the failed touch", p)
 	}
 	if n := h.CountMsg("API key touch failed"); n != 1 {
 		t.Errorf("logged %d touch warnings, want 1", n)
@@ -384,9 +384,7 @@ func TestPreviousSecret(t *testing.T) {
 		t.Parallel()
 		a, store, _, old := clockedKey(t, &Key{ID: 9}, Config{})
 		current := rotateKey(t, store, 9, old, until)
-		if _, err := a.Authenticate(bearerRequest(current)); err != nil {
-			t.Fatalf("Authenticate(current) error = %v", err)
-		}
+		used(t, a, bearerRequest(current))
 		_, err := a.Authenticate(bearerRequest(old))
 		wantRetired(t, "previous after first use", err, 9)
 	})
@@ -408,13 +406,13 @@ func TestPreviousSecret(t *testing.T) {
 		a, store, clock, old := clockedKey(t, &Key{ID: 9, LastUsedAt: sessionT0.Add(-time.Minute)}, Config{ActivityThrottle: 10 * time.Minute})
 		current := rotateKey(t, store, 9, old, until)
 		clock.Set(sessionT0.Add(time.Minute))
-		mustAuthenticate(t, a, passive(bearerRequest(current)))
+		used(t, a, passive(bearerRequest(current)))
 		if k := store.apiKey(9); store.touches.Load() != 1 || !k.LastUsedAt.Equal(sessionT0.Add(time.Minute)) {
 			t.Errorf("first use: %d touches, LastUsedAt %v, want 1 touch writing %v", store.touches.Load(), k.LastUsedAt, sessionT0.Add(time.Minute))
 		}
 		clock.Set(sessionT0.Add(2 * time.Minute))
-		mustAuthenticate(t, a, bearerRequest(current))
-		mustAuthenticate(t, a, passive(bearerRequest(current)))
+		used(t, a, bearerRequest(current))
+		used(t, a, passive(bearerRequest(current)))
 		if n := store.touches.Load(); n != 1 {
 			t.Errorf("touches after two later uses inside the throttle = %d, want 1", n)
 		}
@@ -424,7 +422,7 @@ func TestPreviousSecret(t *testing.T) {
 	t.Run("a never-used key's first use is written under Passive", func(t *testing.T) {
 		t.Parallel()
 		a, store, _, key := clockedKey(t, &Key{ID: 9}, Config{ActivityThrottle: 10 * time.Minute})
-		mustAuthenticate(t, a, passive(bearerRequest(key)))
+		used(t, a, passive(bearerRequest(key)))
 		if k := store.apiKey(9); !k.LastUsedAt.Equal(sessionT0) {
 			t.Errorf("LastUsedAt after a passive first use = %v, want %v", k.LastUsedAt, sessionT0)
 		}
@@ -434,7 +432,7 @@ func TestPreviousSecret(t *testing.T) {
 		a, store, _, old := clockedKey(t, &Key{ID: 9}, Config{})
 		var current string
 		store.beforeWrite = func() { current = rotateKey(t, store, 9, old, until) }
-		mustAuthenticate(t, a, bearerRequest(old))
+		used(t, a, bearerRequest(old))
 		store.beforeWrite = nil
 		if k := store.apiKey(9); !k.LastUsedAt.IsZero() || !k.KeyHash.Equal(APIKeyHash(current)) {
 			t.Fatalf("after the late touch: LastUsedAt %v, want zero on the rotated key", k.LastUsedAt)
@@ -482,7 +480,7 @@ func TestPreviousSecretDeadline(t *testing.T) {
 		a, store, _, old := clockedKey(t, &Key{ID: 9}, Config{})
 		current := rotateKey(t, store, 9, old, until)
 		p := mustAuthenticate(t, a, bearerRequest(old))
-		c := mustAuthenticate(t, a, bearerRequest(current))
+		c := used(t, a, bearerRequest(current))
 		_, err := a.Recheck(t.Context(), p)
 		wantRetired(t, "Recheck(previous)", err, 9)
 		if q, err := a.Recheck(t.Context(), c); err != nil || q.KeyID != 9 {
@@ -500,10 +498,10 @@ func TestPreviousSecretDeadline(t *testing.T) {
 	})
 }
 
-// TestFirstUseTouchFailure: while the
-// previous secret still verifies, the new secret's first use is granted
-// only once its touch is written, so no client sees the new secret work
-// while the old one still does.
+// TestFirstUseTouchFailure: while the previous secret still verifies,
+// the new secret's first use is admitted only once RecordUse writes it, so
+// no client sees the new secret work while the old one still does (the
+// standard's rule 3.6); past the overlap a failed write is only logged.
 func TestFirstUseTouchFailure(t *testing.T) {
 	t.Parallel()
 	until := sessionT0.Add(time.Hour)
@@ -511,16 +509,16 @@ func TestFirstUseTouchFailure(t *testing.T) {
 		t.Parallel()
 		a, store, _, old := clockedKey(t, &Key{ID: 9}, Config{})
 		current := rotateKey(t, store, 9, old, until)
+		p := mustAuthenticate(t, a, bearerRequest(current))
 		store.writeFails.Store(1)
-		p, err := a.Authenticate(bearerRequest(current))
-		if !errors.Is(err, ErrAuthBackend) || !errors.Is(err, errWriteFailed) || !isZeroPrincipal(p) {
-			t.Fatalf("Authenticate(current) with a failing first touch = (%+v, %v), want (zero, ErrAuthBackend wrapping the store's error)", p, err)
+		if err := a.RecordUse(t.Context(), p); !errors.Is(err, ErrAuthBackend) || !errors.Is(err, errWriteFailed) {
+			t.Fatalf("RecordUse with a failing first write = %v, want ErrAuthBackend wrapping the store's error", err)
 		}
 		if p, err := a.Authenticate(bearerRequest(old)); err != nil || p.KeyID != 9 {
-			t.Errorf("Authenticate(previous) after the failed touch = (%+v, %v), want key 9", p, err)
+			t.Errorf("Authenticate(previous) after the failed write = (%+v, %v), want key 9", p, err)
 		}
-		mustAuthenticate(t, a, bearerRequest(current))
-		_, err = a.Authenticate(bearerRequest(old))
+		used(t, a, bearerRequest(current))
+		_, err := a.Authenticate(bearerRequest(old))
 		wantRetired(t, "previous after the retried first use", err, 9)
 	})
 	t.Run("past the bound", func(t *testing.T) {
@@ -528,9 +526,10 @@ func TestFirstUseTouchFailure(t *testing.T) {
 		a, store, clock, old := clockedKey(t, &Key{ID: 9}, Config{})
 		current := rotateKey(t, store, 9, old, until)
 		clock.Set(until)
+		p := mustAuthenticate(t, a, bearerRequest(current))
 		store.writeFails.Store(1)
-		if p, err := a.Authenticate(bearerRequest(current)); err != nil || p.KeyID != 9 {
-			t.Errorf("Authenticate(current) with a failing touch once the previous secret is dead = (%+v, %v), want key 9", p, err)
+		if err := a.RecordUse(t.Context(), p); err != nil {
+			t.Errorf("RecordUse with a failing write once the previous secret is dead = %v, want nil", err)
 		}
 	})
 }
@@ -544,7 +543,7 @@ func TestKeyVerifierFailReasons(t *testing.T) {
 	expired, _, _, expiredKey := clockedKey(t, &Key{ID: 9, ExpiresAt: sessionT0}, Config{})
 	retired, store, _, old := clockedKey(t, &Key{ID: 9}, Config{})
 	current := rotateKey(t, store, 9, old, until)
-	mustAuthenticate(t, retired, bearerRequest(current))
+	used(t, retired, bearerRequest(current))
 	f := newChainFixture(t)
 	f.store.users = map[int64]userAnswer{f.user.ID: {user: &User{ID: f.user.ID}, found: true}}
 	disabled := mustAuthenticator(t, f.store, Config{})
@@ -572,4 +571,67 @@ func TestKeyVerifierFailReasons(t *testing.T) {
 			t.Errorf("%s: ErrorFor = (%+v, %v), want auth_key_invalid with no reason", name, e, ok)
 		}
 	}
+}
+
+// used is what a route that admits r's key does: Authenticate, then
+// RecordUse.
+func used(t *testing.T, a *Authenticator, r *http.Request) Principal {
+	t.Helper()
+	p := mustAuthenticate(t, a, r)
+	if err := a.RecordUse(r.Context(), p); err != nil {
+		t.Fatalf("RecordUse error = %v", err)
+	}
+	return p
+}
+
+// TestRecordUseEndsTheOverlap pins the standard's rule 3.6 and rule 4.3: a
+// rotated key's previous secret verifies until the new secret is used, and
+// a use is recorded only once a route admits it, so Authenticate alone
+// writes nothing and ends no overlap. RecordUse writes the first use, which
+// ends it, and writes nothing for a previous secret or a session.
+func TestRecordUseEndsTheOverlap(t *testing.T) {
+	t.Parallel()
+	until := sessionT0.Add(time.Hour)
+	t.Run("authenticate alone writes nothing", func(t *testing.T) {
+		t.Parallel()
+		a, store, _, old := clockedKey(t, &Key{ID: 9}, Config{})
+		current := rotateKey(t, store, 9, old, until)
+		mustAuthenticate(t, a, bearerRequest(current))
+		if k := store.apiKey(9); store.touches.Load() != 0 || !k.LastUsedAt.IsZero() {
+			t.Errorf("after Authenticate(current): %d touches, LastUsedAt %v; want none and zero", store.touches.Load(), k.LastUsedAt)
+		}
+		if p, err := a.Authenticate(bearerRequest(old)); err != nil || p.KeyID != 9 {
+			t.Errorf("Authenticate(previous) after an unrecorded new-secret use = (%+v, %v), want key 9: the overlap is open", p, err)
+		}
+	})
+	t.Run("the recorded first use ends the overlap", func(t *testing.T) {
+		t.Parallel()
+		a, store, _, old := clockedKey(t, &Key{ID: 9}, Config{})
+		current := rotateKey(t, store, 9, old, until)
+		used(t, a, bearerRequest(current))
+		if k := store.apiKey(9); store.touches.Load() != 1 || !k.LastUsedAt.Equal(sessionT0) {
+			t.Errorf("after RecordUse: %d touches, LastUsedAt %v; want 1 writing %v", store.touches.Load(), k.LastUsedAt, sessionT0)
+		}
+		_, err := a.Authenticate(bearerRequest(old))
+		wantRetired(t, "previous after the recorded first use", err, 9)
+	})
+	t.Run("a previous secret's use writes nothing", func(t *testing.T) {
+		t.Parallel()
+		a, store, _, old := clockedKey(t, &Key{ID: 9}, Config{})
+		rotateKey(t, store, 9, old, until)
+		used(t, a, bearerRequest(old))
+		if n := store.touches.Load(); n != 0 {
+			t.Errorf("previous-secret RecordUse made %d touches, want 0", n)
+		}
+	})
+	t.Run("a session principal writes nothing", func(t *testing.T) {
+		t.Parallel()
+		f := newChainFixture(t)
+		a := mustAuthenticator(t, f.store, Config{})
+		p := mustAuthenticate(t, a, sessionRequest(t.Context(), f.session))
+		before := f.store.writes()
+		if err := a.RecordUse(t.Context(), p); err != nil || f.store.writes() != before {
+			t.Errorf("RecordUse(session) = %v with %d writes, want nil and none", err, f.store.writes()-before)
+		}
+	})
 }

@@ -92,8 +92,10 @@ type state struct {
 	failures     map[account.FailureRef]account.FailureCount
 	log          map[account.LogClass]classLog
 	attributions []access.KeyAttribution // ascending ID
+	policy       account.SessionPolicy
 	ssoMode      account.SSOMode
 	ssoSet       bool
+	policySet    bool
 	// The high-water marks of rules 17 and 22: a delete or a prune never
 	// lowers them, and a rolled-back Update discards its copy, so no ID or
 	// Seq is ever handed out twice.
@@ -866,6 +868,15 @@ func (t *memTx) SetSSOMode(_ context.Context, mode account.SSOMode) error {
 	return nil
 }
 
+func (t *memTx) SessionPolicy(context.Context) (account.SessionPolicy, bool, error) {
+	return t.s.policy, t.s.policySet, nil
+}
+
+func (t *memTx) SetSessionPolicy(_ context.Context, p account.SessionPolicy) error {
+	t.s.policy, t.s.policySet = p, true
+	return nil
+}
+
 // --- Key attributions ---
 
 func (t *memTx) CreateKeyAttribution(_ context.Context, a *access.KeyAttribution) error {
@@ -1227,6 +1238,16 @@ func (m *MemStore) SSOMode(ctx context.Context) (account.SSOMode, bool, error) {
 // SetSSOMode implements [account.SSOModeStore].
 func (m *MemStore) SetSSOMode(ctx context.Context, mode account.SSOMode) error {
 	return m.write(func(tx *memTx) (bool, error) { return true, tx.SetSSOMode(ctx, mode) })
+}
+
+// SessionPolicy implements [account.SessionPolicyStore].
+func (m *MemStore) SessionPolicy(ctx context.Context) (account.SessionPolicy, bool, error) {
+	return m.view().SessionPolicy(ctx)
+}
+
+// SetSessionPolicy implements [account.SessionPolicyStore].
+func (m *MemStore) SetSessionPolicy(ctx context.Context, p account.SessionPolicy) error {
+	return m.write(func(tx *memTx) (bool, error) { return true, tx.SetSessionPolicy(ctx, p) })
 }
 
 // CreateSession implements [account.SessionStore].

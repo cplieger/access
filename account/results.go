@@ -283,7 +283,7 @@ type ListedUser struct {
 	// keeping the user's password and passkeys dormant.
 	LocalMethodsDormant bool
 	// RoleFromProvider is whether Rules.Provisioning.SyncRole, read once for
-	// the list, sets the user's role at each OIDC sign-in.
+	// the list, sets the user's role at each OIDC sign-in and step-up.
 	RoleFromProvider bool
 	// TOTP is whether the user holds a TOTP record.
 	TOTP bool

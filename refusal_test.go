@@ -33,6 +33,7 @@ var specCodes = []struct {
 	{"auth_https_required", "This needs HTTPS.", 403},
 	{"auth_forbidden", "This action is not allowed.", 403},
 	{"auth_rate_limited", "Too many attempts. Try again later.", 429},
+	{"held_limit", "Wait for an open request or stream to end, then retry.", 429},
 	{"auth_busy", "The server is busy. Try again shortly.", 503},
 	{"auth_unavailable", "The service is unavailable. Try again shortly.", 503},
 	{"auth_bad_request", "The request is malformed.", 400},
@@ -164,6 +165,9 @@ func TestErrorFor(t *testing.T) {
 		{name: "https_required", err: access.ErrHTTPSRequired, code: "auth_https_required", status: 403, detail: "This needs HTTPS."},
 		{name: "recent_auth", err: access.ErrRecentAuthRequired, code: "auth_recent_auth_required", status: 403, detail: "Confirm it is you to continue."},
 		{name: "backend", err: fmt.Errorf("%w: %w", access.ErrAuthBackend, errors.New("disk")), code: "auth_unavailable", status: 503, detail: "The service is unavailable. Try again shortly.", retryAfter: 5 * time.Second},
+		// RFC 6585 section 4: a client past a limit gets 429, under the fleet's
+		// code for a cap on open held requests and streams.
+		{name: "too_many_holds", err: access.ErrTooManyHolds, code: "held_limit", status: 429, detail: "Wait for an open request or stream to end, then retry."},
 		{name: "wrapped", err: fmt.Errorf("verify: %w", &access.InvalidCredentialError{Method: access.MethodAPIKey, Err: access.ErrInvalidAPIKey}), code: "auth_key_invalid", status: 401, detail: "The API key is not valid."},
 	}
 	for _, row := range rows {

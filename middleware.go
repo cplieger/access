@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -12,12 +13,13 @@ import (
 
 	"github.com/cplieger/access/internal/bearer"
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/access/internal/holds"
 	"github.com/cplieger/access/internal/nilcheck"
 	"github.com/cplieger/access/internal/warnlimit"
 )
 
 // AuthenticatorStore is the store [New] takes: the session, user and API-key
-// reads, the session activity write and the key touch.
+// reads, the session activity write and the key touch RecordUse makes.
 type AuthenticatorStore interface {
 	SessionReader
 	SessionActivityUpdater
@@ -33,25 +35,25 @@ type Authenticator struct {
 	proxyWarn warnlimit.Limiter
 	sessions  *sessionVerifier
 	keys      *apiKeyVerifier
+	holds     holds.Registry
 	// chain is sessions, Config.Verifier if set, then keys, which refuses
 	// every Bearer value it cannot find, so nothing after it would see a
 	// Bearer credential.
-	chain  []verifyStep
-	cfg    Config
-	limits sessionLimits
+	chain []verifyStep
+	cfg   Config
 	// bypassOn is the bypass hook's answer on the last request that asked
 	// it, so each off-to-on edge warns once.
 	bypassOn atomic.Bool
 }
 
-// New builds the one session configuration (cookie, timeouts, throttle) and
-// the chain: the session verifier, cfg.Verifier if set, then the API-key
-// verifier. Every zero field of cfg means its default (see [Config]). It
-// refuses, before building any verifier, a nil store, a store or cfg.Verifier
-// holding a nil pointer, map, slice, func or chan, a negative timeout or
-// throttle, a throttle not below the idle timeout, a Realm holding '"', '\'
-// or a control character, and a Cookie [CookieConfig.Validate] refuses, so a
-// miswired app fails at startup. It WARNs once on the default cookie name.
+// New builds the session configuration and the chain: the session
+// verifier, cfg.Verifier if set, then the API-key verifier, each zero field
+// of cfg its default (see [Config]). Before building any, it refuses a nil
+// store, a store or cfg.Verifier holding a nil pointer, map, slice, func or
+// chan, a negative timeout, throttle or hold cap, a hold recheck outside 1s
+// to 15s, a throttle not below the idle timeout, a Realm holding '"', '\' or
+// a control character, and a Cookie [CookieConfig.Validate] refuses. It WARNs
+// once on the default cookie name.
 func New(store AuthenticatorStore, cfg Config) (*Authenticator, error) { //nolint:gocritic // hugeParam: by-value Config is the public signature, so a caller builds it inline
 	if nilcheck.Is(store) {
 		return nil, errors.New("access: New: nil AuthenticatorStore")
@@ -61,7 +63,7 @@ func New(store AuthenticatorStore, cfg Config) (*Authenticator, error) { //nolin
 		return nil, err
 	}
 	a := &Authenticator{cfg: cfg}
-	a.sessions = &sessionVerifier{store: store, cfg: &a.cfg, limits: &a.limits, now: time.Now}
+	a.sessions = &sessionVerifier{store: store, cfg: &a.cfg, now: time.Now}
 	a.keys = &apiKeyVerifier{store: store, cfg: &a.cfg, now: time.Now}
 	a.chain = []verifyStep{a.sessions.verify}
 	if cfg.Verifier != nil {
@@ -90,12 +92,11 @@ func addrless(v CredentialVerifier) verifyStep {
 	}
 }
 
-// syntheticAdminUser is the VALUE copied for each request the configured
-// bypass function (see Config.Bypass) grants. It is deliberately not a *User:
-// handing every bypassed request one shared pointer makes the granted
-// principal process-global mutable state, so a consumer that annotates "its"
-// user (an audit field, a role downgrade) silently rewrites the principal
-// every later bypassed request receives. Authenticate copies it per call.
+// syntheticAdminUser is the VALUE bypassPrincipal copies. It is deliberately
+// not a *User: handing every bypassed request one shared pointer makes the
+// granted principal process-global mutable state, so a consumer that
+// annotates "its" user (an audit field, a role downgrade) silently rewrites
+// the principal every later bypassed request receives.
 var syntheticAdminUser = User{
 	ID:       0,
 	Username: string(RoleAdmin),
@@ -103,27 +104,25 @@ var syntheticAdminUser = User{
 	Enabled:  true,
 }
 
-// Authenticate runs the chain on r and returns the first [Principal] a
-// verifier grants, with IP and Secure from [Authenticator.ClientAddr]'s answer
-// and copies of User and Scopes; else the first error matching
-// [ErrUnauthenticated] a verifier returned, or bare ErrUnauthenticated, and
-// any other verifier error at once. A granted principal with a nil or disabled
-// User, or an empty Method, is an [*InvalidCredentialError]. Before the bypass
-// and the chain, a plain request gets [ErrHTTPSRequired] (one claiming https
-// also logs a rate-limited WARN), then a mixed one [ErrMixedCredentials].
+// Authenticate runs the chain on r and returns the first [Principal] granted,
+// with IP and Secure from [Authenticator.ClientAddr] and copies of User and
+// Scopes; else the first [ErrUnauthenticated] a verifier returned, or bare
+// ErrUnauthenticated, and any other verifier error at once. A nil or disabled
+// User, or an empty Method, is an [*InvalidCredentialError]. A plain request
+// gets [ErrHTTPSRequired] (logging a WARN when it claims https), then a mixed
+// one [ErrMixedCredentials], before the bypass. It writes a session's
+// activity but no key use, which the caller records with [Authenticator.RecordUse].
 func (a *Authenticator) Authenticate(r *http.Request) (Principal, error) {
 	ca := a.ClientAddr(r)
 	a.warnUnlistedProxy(r, ca)
 	if !ca.Secure {
 		return Principal{}, ErrHTTPSRequired
 	}
-	if a.mixedCredentials(r) {
+	if bearer.Mixed(r, a.cfg.Cookie.CookieName()) {
 		return Principal{}, failreason.Wrap(ErrMixedCredentials, failreason.MixedCredentials)
 	}
 	if a.bypassed() {
-		// A deep copy per request, so no consumer can mutate the principal
-		// handed to any other request: User holds a slice.
-		return Principal{User: syntheticAdminUser.Clone(), Method: MethodBypass, IP: ca.IP(), Secure: ca.Secure}, nil
+		return bypassPrincipal(ca.IP(), ca.Secure), nil
 	}
 
 	ctx := r.Context()
@@ -159,11 +158,12 @@ func (a *Authenticator) Authenticate(r *http.Request) (Principal, error) {
 
 // Recheck re-validates p for a long-lived connection and returns it with
 // its deadlines re-read, writing no activity. A session principal re-reads
-// its session and user, a key principal its key and user, and any other
-// principal goes to Config.Verifier when it implements [Rechecker]; a
-// Rechecker's ok false with a nil error, and any principal no verifier can
-// recheck, is [ErrNotRecheckable]. Its errors and its refusal of a granted
-// principal are Authenticate's.
+// its session and user, a key principal its key and user, a bypass
+// principal asks Config.Bypass again (bare [ErrUnauthenticated] once it
+// reports false), and a custom verifier's goes to Config.Verifier when it
+// implements [Rechecker]; a Rechecker's ok false with a nil error, and any
+// principal no verifier can recheck, is [ErrNotRecheckable]. Its errors and
+// its refusal of a granted principal are Authenticate's.
 func (a *Authenticator) Recheck(ctx context.Context, p Principal) (Principal, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	var (
 		q   Principal
@@ -175,6 +175,11 @@ func (a *Authenticator) Recheck(ctx context.Context, p Principal) (Principal, er
 		q, err = a.sessions.recheck(ctx, &p)
 	case sourceAPIKey:
 		q, err = a.keys.recheck(ctx, &p)
+	case sourceBypass:
+		if !a.bypassed() {
+			return Principal{}, ErrUnauthenticated
+		}
+		q = bypassPrincipal(p.IP, p.Secure)
 	case sourceExternal:
 		rc, custom := a.cfg.Verifier.(Rechecker)
 		if !custom {
@@ -190,15 +195,6 @@ func (a *Authenticator) Recheck(ctx context.Context, p Principal) (Principal, er
 	}
 	q.IP, q.Secure = p.IP, p.Secure
 	return grant(q)
-}
-
-// mixedCredentials reports whether r carries a cookie of the session's name,
-// any count or value, and an Authorization line of the Bearer scheme, any
-// position or token: RFC 6750 sec. 2 allows one method per request, and
-// counting each credential's carrier rather than its verifier's answer keeps
-// a planted cookie or a second header line from choosing the principal.
-func (a *Authenticator) mixedCredentials(r *http.Request) bool {
-	return len(r.CookiesNamed(a.cfg.Cookie.CookieName())) > 0 && bearer.Sent(r.Header)
 }
 
 // warnUnlistedProxy logs when ca is not Secure but r's first
@@ -226,6 +222,12 @@ func grant(p Principal) (Principal, error) { //nolint:gocritic // hugeParam: p i
 	p.User = p.User.Clone()
 	p.Scopes = slices.Clone(p.Scopes)
 	return p, nil
+}
+
+// bypassPrincipal is the principal a bypassed request acts as, its User a
+// deep copy per call: User holds a slice.
+func bypassPrincipal(ip netip.Addr, secure bool) Principal {
+	return Principal{User: syntheticAdminUser.Clone(), Method: MethodBypass, IP: ip, Secure: secure, source: sourceBypass}
 }
 
 // bypassed asks the Config.Bypass hook, if any, and warns on each off-to-on
@@ -264,11 +266,11 @@ func refuseGrant(p *Principal) error {
 // reads.
 func (a *Authenticator) Cookie() CookieConfig { return a.cfg.Cookie }
 
-// Timeouts returns the session timeouts in force now: the
-// Config.TimeoutSource value, each non-positive field replaced by the static
-// configured one, except a raised field an account.Service has not yet
-// applied (see [Config].TimeoutSource), which keeps its applied value.
-func (a *Authenticator) Timeouts() SessionTimeouts { return a.limits.current(a.cfg.timeouts()) }
+// Timeouts returns the session timeouts in force now: under an
+// account.Service the ones it last applied (see [Config].TimeoutSource),
+// else the Config.TimeoutSource value, each non-positive field replaced by
+// the static configured one.
+func (a *Authenticator) Timeouts() SessionTimeouts { return a.sessions.applied() }
 
 // HasRole reports whether the user is authorized for the given role. A nil
 // user has no role.

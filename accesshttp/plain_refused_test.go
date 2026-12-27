@@ -262,3 +262,36 @@ func TestPlainRequestPresentsNoCookie(t *testing.T) {
 		t.Error("the presented session ended over plain HTTP, want it kept")
 	}
 }
+
+// TestPlainDecidedBeforeOrigin pins standard rule 5.1's order: the
+// transport is decided before any other check, so a plain request that
+// proves no origin, sending neither Sec-Fetch-Site nor Origin, gets 403
+// auth_https_required on every unsafe route, never auth_cross_origin (rule
+// 11.3's refusal), and reaches no audit event (rule 10.5). ASVS 5.0
+// V12.2.1.
+func TestPlainDecidedBeforeOrigin(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	e.createUser(t, "alice", access.RoleUser)
+	cookie := e.signedInNow(t, "alice")
+	checked := 0
+	for _, rt := range e.h.Routes() {
+		if rt.Method == http.MethodGet || specNamed(t, rt.Name).plainOK {
+			continue
+		}
+		checked++
+		t.Run(rt.Name, func(t *testing.T) {
+			path := strings.ReplaceAll(rt.Path, "{id}", censusPathValue(t, rt))
+			r := requestAt(plainOrigin, path, rt, censusBody(t, rt), cookie)
+			r.Header.Del("Sec-Fetch-Site")
+			r.Header.Del("Origin")
+			audits := len(e.audits.all())
+			requireHTTPSRequired(t, e.observe(t, rt, r))
+			if ev := e.audits.all()[audits:]; len(ev) != 0 {
+				t.Errorf("audit %+v, want none", ev)
+			}
+		})
+	}
+	if checked < 50 {
+		t.Errorf("%d unsafe routes checked, want every one", checked)
+	}
+}

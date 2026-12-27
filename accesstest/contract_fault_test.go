@@ -353,6 +353,14 @@ func (f *faultStore) SetSSOMode(ctx context.Context, mode account.SSOMode) error
 	return f.commit(func(tx *memTx) error { return tx.SetSSOMode(ctx, mode) })
 }
 
+func (f *faultStore) SessionPolicy(ctx context.Context) (account.SessionPolicy, bool, error) {
+	return f.view().SessionPolicy(ctx)
+}
+
+func (f *faultStore) SetSessionPolicy(ctx context.Context, p account.SessionPolicy) error {
+	return f.commit(func(tx *memTx) error { return tx.SetSessionPolicy(ctx, p) })
+}
+
 func (f *faultStore) CreateSession(ctx context.Context, sess *access.Session) error {
 	return f.commit(func(tx *memTx) error { return tx.CreateSession(ctx, sess) })
 }

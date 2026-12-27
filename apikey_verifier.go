@@ -27,9 +27,9 @@ type apiKeyVerifier struct {
 // scheme, or no single Authorization header, is not its credential. A key it
 // cannot use is [ErrInvalidCredential] with [MethodAPIKey]; a value
 // [GenerateAPIKey] cannot return is refused so with no store read. A store
-// error is [ErrAuthBackend]. Keys are never read from a URL query parameter,
-// which leaks into access logs, browser history and the Referer header
-// (CWE-598).
+// error is [ErrAuthBackend]. It writes nothing. Keys are never read from a
+// URL query parameter, which leaks into access logs, browser history and
+// the Referer header (CWE-598).
 func (v *apiKeyVerifier) Verify(ctx context.Context, r *http.Request) (Principal, bool, error) {
 	key, ok := bearerToken(r)
 	if !ok {
@@ -39,39 +39,43 @@ func (v *apiKeyVerifier) Verify(ctx context.Context, r *http.Request) (Principal
 		v.cfg.log().Debug("access: Bearer value is not an API key")
 		return Principal{}, false, failreason.Wrap(&InvalidCredentialError{Err: ErrInvalidAPIKey, Method: MethodAPIKey}, failreason.KeyUnknown)
 	}
-	now := v.now()
 	hash := APIKeyHash(key)
-	k, user, previous, err := v.resolve(ctx, hash, now)
+	k, user, previous, err := v.resolve(ctx, hash, v.now())
 	if err != nil {
 		return Principal{}, false, err
-	}
-	if !previous {
-		if err := v.touch(ctx, k, hash, now); err != nil {
-			return Principal{}, false, err
-		}
 	}
 	return keyPrincipal(k, user, hash, previous), true, nil
 }
 
-// touch records a use of k's current secret once the stored LastUsedAt is
-// the throttle old; the stored time is the throttle's only state, so a
-// failed touch is retried by the next request. A first use is written
-// whatever the throttle and [Passive] say, because it ends a rotation's
-// overlap. While the previous secret still verifies, a failed first touch
-// refuses the request, so no client sees the new secret work while the old
-// one still does.
-func (v *apiKeyVerifier) touch(ctx context.Context, k *Key, hash Hash, now time.Time) error {
-	if !k.LastUsedAt.IsZero() && (IsPassive(ctx) || now.Sub(k.LastUsedAt) < v.cfg.ActivityThrottle) {
+// RecordUse records p's key use once a route admits p; Authenticate records
+// none, so a key a route refuses changes nothing. It writes LastUsedAt once
+// the stored one is [Config].ActivityThrottle old and ctx is not [Passive],
+// and a first use, which ends a rotation's overlap and, once written, the
+// holds of its previous secret before it returns, always. A failed first
+// write while the previous secret still verifies is [ErrAuthBackend], which
+// the caller answers; any other failure is logged. It writes nothing for a
+// previous secret's principal or a principal not from the API-key verifier.
+func (a *Authenticator) RecordUse(ctx context.Context, p Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+	if !p.IsAPIKey() || p.viaPrevious {
 		return nil
 	}
-	err := v.store.TouchAPIKey(ctx, k.ID, hash, now)
+	v := a.keys
+	now := v.now()
+	if !p.keyUsedAt.IsZero() && (IsPassive(ctx) || now.Sub(p.keyUsedAt) < v.cfg.ActivityThrottle) {
+		return nil
+	}
+	err := v.store.TouchAPIKey(ctx, p.KeyID, p.credential, now)
+	endsOverlap := p.keyUsedAt.IsZero() && now.Before(p.keyOverlapUntil)
 	switch {
 	case err == nil:
+		if endsOverlap {
+			a.holds.EndKey(p.KeyID, true, holdEnded(keyRefusal(p.KeyID, ErrInvalidAPIKey, failreason.KeyRetired)))
+		}
 		return nil
-	case k.PreviousSecretUsable(now):
+	case endsOverlap:
 		return fmt.Errorf("%w: %w", ErrAuthBackend, err)
 	default:
-		v.warn.Log(v.cfg.log(), "access: API key touch failed", "key_id", k.ID, "err_class", errclass.Of(err))
+		v.warn.Log(v.cfg.log(), "access: API key touch failed", "key_id", p.KeyID, "err_class", errclass.Of(err))
 		return nil
 	}
 }
@@ -99,16 +103,13 @@ func (v *apiKeyVerifier) resolve(ctx context.Context, hash Hash, now time.Time) 
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("%w: %w", ErrAuthBackend, err)
 	}
-	refuse := func(cause error, reason string) error {
-		return failreason.Wrap(&InvalidCredentialError{Err: cause, Method: MethodAPIKey, KeyID: key.ID}, reason)
-	}
 	if keyExpired(key, now) {
 		v.cfg.log().Debug("access: API key expired", "key_id", key.ID)
-		return nil, nil, false, refuse(ErrInvalidAPIKey, failreason.KeyExpired)
+		return nil, nil, false, keyRefusal(key.ID, ErrInvalidAPIKey, failreason.KeyExpired)
 	}
 	if previous && !key.PreviousSecretUsable(now) {
 		v.cfg.log().Debug("access: API key previous secret retired", "key_id", key.ID)
-		return nil, nil, false, refuse(ErrInvalidAPIKey, failreason.KeyRetired)
+		return nil, nil, false, keyRefusal(key.ID, ErrInvalidAPIKey, failreason.KeyRetired)
 	}
 	user, found, err := v.store.UserByID(ctx, key.UserID)
 	if err != nil {
@@ -116,9 +117,15 @@ func (v *apiKeyVerifier) resolve(ctx context.Context, hash Hash, now time.Time) 
 	}
 	if !found || user == nil || !user.Enabled {
 		v.cfg.log().Debug("access: API key resolved to missing or disabled user", "key_id", key.ID, "user_id", key.UserID)
-		return nil, nil, false, refuse(ErrAccountDisabled, failreason.AccountDisabled)
+		return nil, nil, false, keyRefusal(key.ID, ErrAccountDisabled, failreason.AccountDisabled)
 	}
 	return key, user, previous, nil
+}
+
+// keyRefusal is the refusal of the stored key id, cause for the client and
+// reason for the audit.
+func keyRefusal(id int64, cause error, reason string) error {
+	return failreason.Wrap(&InvalidCredentialError{Err: cause, Method: MethodAPIKey, KeyID: id}, reason)
 }
 
 // keyPrincipal is key's principal for the presented hash. A previous
@@ -129,7 +136,14 @@ func keyPrincipal(key *Key, user *User, hash Hash, previous bool) Principal {
 	if previous && (deadline.IsZero() || key.PreviousUntil.Before(deadline)) {
 		deadline = key.PreviousUntil
 	}
+	var overlap time.Time
+	if !key.PreviousHash.IsZero() {
+		overlap = key.PreviousUntil
+	}
 	return Principal{
+		keyUsedAt:        key.LastUsedAt,
+		keyOverlapUntil:  overlap,
+		viaPrevious:      previous,
 		User:             user,
 		Method:           MethodAPIKey,
 		KeyID:            key.ID,

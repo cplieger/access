@@ -2,6 +2,7 @@ package accesshttp
 
 import (
 	"cmp"
+	"errors"
 	"strings"
 
 	"github.com/cplieger/access"
@@ -24,7 +25,8 @@ func (h *Handler) emit(c *call, e access.AuditEvent) { //nolint:gocritic // huge
 
 // auditFailure emits a refusal: Reason is the internal failure reason when
 // account carried one (method_locked), else the answer's Reason, else its
-// code without the prefix.
+// code without the prefix. A refused credential leaves no principal, so its
+// method and key ID come from the *access.InvalidCredentialError.
 func (h *Handler) auditFailure(c *call, err error, e access.Error) { //nolint:gocritic // hugeParam: the answer just mapped
 	kind := "failure"
 	if e.Code == access.CodeRateLimited {
@@ -37,7 +39,11 @@ func (h *Handler) auditFailure(c *call, err error, e access.Error) { //nolint:go
 	if reason == "" {
 		reason = strings.TrimPrefix(string(e.Code), "auth_")
 	}
-	h.emit(c, access.AuditEvent{Kind: kind, Username: c.username, Method: c.p.Method, Reason: reason, UserID: principalUser(c.p), SessionID: c.p.SessionID, KeyID: c.p.KeyID})
+	method, keyID := c.p.Method, c.p.KeyID
+	if ice, ok := errors.AsType[*access.InvalidCredentialError](err); ok && method == "" {
+		method, keyID = ice.Method, ice.KeyID
+	}
+	h.emit(c, access.AuditEvent{Kind: kind, Username: c.username, Method: method, Reason: reason, UserID: principalUser(c.p), SessionID: c.p.SessionID, KeyID: keyID})
 }
 
 // auditSuccess emits a sign-in or a step-up that account committed; u,

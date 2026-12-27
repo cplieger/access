@@ -170,14 +170,14 @@
     "doc": "Ends the presented session and clears its cookie."
   },
   {
-    "request": null,
-    "response": null,
+    "request": "RedirectRequest",
+    "response": "OIDCStartResponse",
     "name": "authOIDCStartSignIn",
-    "method": "GET",
+    "method": "POST",
     "path": "{oidcPrefix}/start/signin",
-    "kind": "redirect",
+    "kind": "json",
     "array": false,
-    "doc": "Redirects to the identity provider to sign in."
+    "doc": "Answers the identity provider URL that signs in."
   },
   {
     "request": "RedirectRequest",

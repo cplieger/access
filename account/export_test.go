@@ -222,6 +222,18 @@ func EventActorOf(a Actor) EventActor { return eventActor(a) }
 // Deliver hands ev to s's OnEvent the way every committed change does.
 func Deliver(s *Service, ev Event) { s.deliver(ev) }
 
+// HoldScopeOf is which holds an event of kind k ends, "kept", "sessions",
+// "key" or "user", and whether k's row names that scope itself.
+func HoldScopeOf(k EventKind) (scope string, classified bool) {
+	for i := range eventKinds {
+		if eventKinds[i].kind == k {
+			classified = eventKinds[i].ends != holdsUnclassified
+		}
+	}
+	names := map[holdEnd]string{holdsUnclassified: "unclassified", holdsKept: "kept", holdsOfSessions: "sessions", holdsOfKey: "key", holdsOfUser: "user"}
+	return names[holdScopeOf(k)], classified
+}
+
 // Begin is the first call of every operation.
 func Begin(s *Service) (Rules, error) {
 	r, err := s.begin()

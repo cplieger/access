@@ -136,6 +136,7 @@ const bindings: Readonly<Record<string, Binding>> = {
     credential: true,
   },
   authLogout: { method: "logout", call: (c) => c.logout() },
+  authOIDCStartSignIn: { method: "oidcStartSignIn", call: (c, b) => c.oidcStartSignIn(b) },
   authOIDCStartLink: { method: "oidcStartLink", call: (c, b) => c.oidcStartLink(b) },
   authOIDCStartStepUp: { method: "oidcStartStepUp", call: (c, b) => c.oidcStartStepUp(b) },
   authOIDCStartConfirm: { method: "oidcStartConfirm", call: (c, b) => c.oidcStartConfirm(b) },
@@ -324,8 +325,8 @@ describe("the route table", () => {
     const methods = Object.keys(client).filter(
       (k) => typeof client[k as keyof AuthClient] === "function",
     );
-    expect(methods).toHaveLength(71);
-    expect(jsonRoutes).toHaveLength(71);
+    expect(methods).toHaveLength(72);
+    expect(jsonRoutes).toHaveLength(72);
     expect(Object.keys(bindings).sort()).toEqual(jsonRoutes.map((r) => r.name).sort());
     expect(
       Object.values(bindings)
@@ -335,13 +336,10 @@ describe("the route table", () => {
     expect(new Set(routes.map((r) => r.name)).size).toBe(routes.length);
   });
 
-  it("leaves only the two OIDC navigations to oidcSignInURL and the IdP", () => {
-    expect(
-      routes
-        .filter((r) => r.kind === "redirect")
-        .map((r) => r.name)
-        .sort(),
-    ).toEqual(["authOIDCCallback", "authOIDCStartSignIn"]);
+  it("leaves only the OIDC callback, the identity provider's navigation, as a redirect", () => {
+    expect(routes.filter((r) => r.kind === "redirect").map((r) => r.name)).toEqual([
+      "authOIDCCallback",
+    ]);
   });
 
   it("has no two routes on one method and path", () => {

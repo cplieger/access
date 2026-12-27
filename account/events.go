@@ -53,8 +53,8 @@ const (
 	// acceptance, a pending creation or admin link, and for an identity no
 	// account is linked to.
 	EventOIDCNotAdmitted EventKind = "oidc_not_admitted"
-	// EventRoleSynced is a role an OIDC sign-in's SyncRole changed, naming
-	// the user's sessions the change ended.
+	// EventRoleSynced is a role SyncRole changed at an OIDC sign-in or
+	// step-up, naming the user's sessions the change ended.
 	EventRoleSynced   EventKind = "role_synced"
 	EventTOTPAdded    EventKind = "totp_added"
 	EventTOTPReplaced EventKind = "totp_replaced"
@@ -82,55 +82,68 @@ const (
 	EventRegistrationExpired EventKind = "registration_expired"
 )
 
+// holdEnd is which held requests a committed event of a kind ends.
+type holdEnd uint8
+
+const (
+	holdsUnclassified holdEnd = iota // a row not yet decided
+	holdsKept
+	holdsOfSessions // the holds of Event.SessionIDs
+	holdsOfKey      // the holds of Event.KeyID, both secrets
+	holdsOfUser     // every hold acting as Event.UserID, whatever its credential
+)
+
 // eventKinds is every EventKind in declaration order, with the class its
-// log entries take. The zero class marks the kind the log never holds: an
-// entry of it fails its change.
+// log entries take and the holds a committed event of it ends. The zero
+// class marks the kind the log never holds: an entry of it fails its
+// change.
 var eventKinds = [...]struct {
 	kind  EventKind
 	class LogClass
+	ends  holdEnd
 }{
-	{EventSignedIn, LogClassSession},
-	{EventSessionRevoked, LogClassSession},
-	{EventUserSessionsRevoked, LogClassChange},
-	{EventSessionsExpired, ""},
-	{EventPasswordSet, LogClassChange},
-	{EventPasswordChanged, LogClassChange},
-	{EventPasswordRemoved, LogClassChange},
-	{EventPasskeyAdded, LogClassChange},
-	{EventPasskeyRemoved, LogClassChange},
-	{EventOIDCLinked, LogClassChange},
-	{EventOIDCUnlinked, LogClassChange},
-	{EventSetupTokenIssued, LogClassChange},
-	{EventKeyMinted, LogClassChange},
-	{EventKeyRevoked, LogClassChange},
-	{EventKeyRotated, LogClassChange},
-	{EventSteppedUp, LogClassSession},
-	{EventUserDisabled, LogClassChange},
-	{EventUserEnabled, LogClassChange},
-	{EventUserDeleted, LogClassChange},
-	{EventRoleChanged, LogClassChange},
-	{EventUserCreated, LogClassChange},
-	{EventInviteIssued, LogClassChange},
-	{EventMethodLocked, LogClassChange},
-	{EventMethodReenabled, LogClassChange},
-	{EventOwnerSet, LogClassChange},
-	{EventOwnerRemoved, LogClassChange},
-	{EventSSOModeChanged, LogClassChange},
-	{EventTemporaryPasswordWithdrawn, LogClassChange},
-	{EventTemporaryPasswordSet, LogClassChange},
-	{EventTemporaryPasswordUsed, LogClassSession},
-	{EventOIDCNotAdmitted, LogClassSession},
-	{EventRoleSynced, LogClassChange},
-	{EventTOTPAdded, LogClassChange},
-	{EventTOTPReplaced, LogClassChange},
-	{EventTOTPRemoved, LogClassChange},
-	{EventRecoveryCodeIssued, LogClassChange},
-	{EventRecoveryCodeUsed, LogClassChange},
-	{EventRecoveryCodeReplaced, LogClassChange},
-	{EventSecondFactorFailed, LogClassSession},
-	{EventSecondFactorReset, LogClassChange},
-	{EventUserApproved, LogClassChange},
-	{EventRegistrationExpired, LogClassChange},
+	{EventSignedIn, LogClassSession, holdsKept},
+	{EventSessionRevoked, LogClassSession, holdsOfSessions},
+	{EventUserSessionsRevoked, LogClassChange, holdsOfSessions},
+	{EventSessionsExpired, "", holdsOfSessions},
+	{EventPasswordSet, LogClassChange, holdsOfUser},
+	{EventPasswordChanged, LogClassChange, holdsOfUser},
+	{EventPasswordRemoved, LogClassChange, holdsOfUser},
+	{EventPasskeyAdded, LogClassChange, holdsOfUser},
+	{EventPasskeyRemoved, LogClassChange, holdsOfUser},
+	{EventOIDCLinked, LogClassChange, holdsOfUser},
+	{EventOIDCUnlinked, LogClassChange, holdsOfUser},
+	{EventSetupTokenIssued, LogClassChange, holdsKept},
+	{EventKeyMinted, LogClassChange, holdsOfUser},
+	{EventKeyRevoked, LogClassChange, holdsOfKey},
+	{EventKeyRotated, LogClassChange, holdsOfUser},
+	{EventSteppedUp, LogClassSession, holdsOfSessions},
+	{EventUserDisabled, LogClassChange, holdsOfUser},
+	{EventUserEnabled, LogClassChange, holdsKept},
+	{EventUserDeleted, LogClassChange, holdsOfUser},
+	{EventRoleChanged, LogClassChange, holdsOfUser},
+	{EventUserCreated, LogClassChange, holdsKept},
+	{EventInviteIssued, LogClassChange, holdsKept},
+	{EventMethodLocked, LogClassChange, holdsKept},
+	{EventMethodReenabled, LogClassChange, holdsKept},
+	{EventOwnerSet, LogClassChange, holdsOfUser},
+	{EventOwnerRemoved, LogClassChange, holdsOfUser},
+	{EventSSOModeChanged, LogClassChange, holdsKept},
+	{EventTemporaryPasswordWithdrawn, LogClassChange, holdsOfUser},
+	{EventTemporaryPasswordSet, LogClassChange, holdsOfUser},
+	{EventTemporaryPasswordUsed, LogClassSession, holdsKept},
+	{EventOIDCNotAdmitted, LogClassSession, holdsKept},
+	{EventRoleSynced, LogClassChange, holdsOfUser},
+	{EventTOTPAdded, LogClassChange, holdsOfUser},
+	{EventTOTPReplaced, LogClassChange, holdsOfUser},
+	{EventTOTPRemoved, LogClassChange, holdsOfUser},
+	{EventRecoveryCodeIssued, LogClassChange, holdsOfUser},
+	{EventRecoveryCodeUsed, LogClassChange, holdsOfUser},
+	{EventRecoveryCodeReplaced, LogClassChange, holdsOfUser},
+	{EventSecondFactorFailed, LogClassSession, holdsKept},
+	{EventSecondFactorReset, LogClassChange, holdsOfUser},
+	{EventUserApproved, LogClassChange, holdsKept},
+	{EventRegistrationExpired, LogClassChange, holdsOfUser},
 }
 
 // EventKinds returns every EventKind, in declaration order.
@@ -140,6 +153,23 @@ func EventKinds() []EventKind {
 		kinds[i] = eventKinds[i].kind
 	}
 	return kinds
+}
+
+// EndsStreams reports whether a committed event of kind k ends the held
+// requests ([access.Authenticator.Hold]) of the sessions, key or user it is
+// about. A kind this package does not declare, such as an app's own, ends
+// them.
+func (k EventKind) EndsStreams() bool { return holdScopeOf(k) != holdsKept }
+
+// holdScopeOf is which holds an event of kind k ends: its user's for a
+// kind with no row or an unclassified one.
+func holdScopeOf(k EventKind) holdEnd {
+	for i := range eventKinds {
+		if eventKinds[i].kind == k && eventKinds[i].ends != holdsUnclassified {
+			return eventKinds[i].ends
+		}
+	}
+	return holdsOfUser
 }
 
 // classOf is k's retention class; empty for a kind the log never holds.

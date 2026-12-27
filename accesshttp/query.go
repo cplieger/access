@@ -7,16 +7,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/cplieger/access"
 )
 
 // This file holds accesshttp's only reads of a request's query: a handler
 // receives its route's decoded Query struct and cannot read an undeclared
 // key.
-
-// signInRedirect is the one query key the sign-in start repairs to "/".
-const signInRedirect = "redirect"
 
 // callbackParams are the parameters RFC 6749 §4.1.2 and §4.1.2.1, OpenID
 // Connect Core 1.0 §3.1.2.5 and RFC 9207 §2 define for an authorization
@@ -28,8 +23,8 @@ var callbackParams = []string{"code", "state", "error", "error_description", "er
 // nil Value for a route that accepts none. A token route refuses a token
 // in its query: a URL is logged and kept in history, a body is not. A
 // callback repeating one of callbackParams, or holding a malformed one,
-// decodes as the zero query, whose empty state Finish refuses after it
-// clears the flow cookie, before any token call.
+// decodes as the zero query, whose empty state Finish refuses before any
+// token call.
 func decodeQuery(s *routeSpec, r *http.Request) (reflect.Value, error) {
 	pairs := queryPairs(r.URL.RawQuery)
 	if s.tokenBody && slices.ContainsFunc(pairs, func(p queryPair) bool { return p.names("token") }) {
@@ -50,7 +45,7 @@ func decodeQuery(s *routeSpec, r *http.Request) (reflect.Value, error) {
 		key, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 		vals, malformed := valuesOf(pairs, key)
 		if s.redirect {
-			setLenient(s, key, vals, malformed, out.Field(i))
+			setLenient(vals, out.Field(i))
 			continue
 		}
 		if malformed || len(vals) > 1 || (len(vals) == 1 && !setStrict(vals[0], out.Field(i))) {
@@ -142,28 +137,12 @@ func setStrict(raw string, field reflect.Value) bool {
 	return true
 }
 
-// setLenient sets a redirect route's key, which refuses nothing, so the
-// callback's Finish clears the flow cookie on every outcome and the sign-in
-// start falls back to "/".
-func setLenient(s *routeSpec, key string, vals []string, malformed bool, field reflect.Value) {
-	if s.name == routeOIDCStartSignIn && key == signInRedirect {
-		if len(vals) > 0 || malformed {
-			field.SetString(signInTarget(vals, malformed))
-		}
-		return
-	}
+// setLenient sets the callback's key, which refuses nothing: Finish, not
+// the decode, answers a callback that is not its flow's.
+func setLenient(vals []string, field reflect.Value) {
 	if len(vals) > 0 {
 		field.SetString(vals[0])
 	}
-}
-
-// signInTarget is the sign-in start's redirect: one well-formed value that
-// ValidateRedirectURI keeps and that fits access.MaxOIDCRedirectBytes, else "/".
-func signInTarget(vals []string, malformed bool) string {
-	if malformed || len(vals) != 1 || len(vals[0]) > access.MaxOIDCRedirectBytes {
-		return "/"
-	}
-	return access.ValidateRedirectURI(vals[0])
 }
 
 // positiveDecimal parses a canonical positive decimal int64: digits only,

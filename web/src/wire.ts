@@ -1191,6 +1191,7 @@ export const CODES = [
   "auth_https_required",
   "auth_forbidden",
   "auth_rate_limited",
+  "held_limit",
   "auth_busy",
   "auth_unavailable",
   "auth_bad_request",

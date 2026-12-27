@@ -219,7 +219,7 @@ These are left out on purpose. [Non-goals](docs/non-goals.md) gives the reason f
 - [Guarding your own routes](docs/gate.md) explains the gate's route classes, matching, codes, challenge and audit events.
 - [Configuration](docs/configuration.md) lists every setting and default, the session cookie, the rate limiter's limits, the key permissions and the HTTP handlers' error contract.
 - [HTTPS only](docs/plain-http.md) says what a request without TLS still gets, how an admin keeps a way in while the proxy is down, and what a sign-in screen learns.
-- [Passwords, sessions and tokens](docs/primitives.md) covers each building block in detail.
+- [Passwords, sessions and tokens](docs/primitives.md) covers each building block in detail, and how a long wait, a stream or a WebSocket is held and ends with its credential ([held requests](docs/primitives.md#held-requests)).
 - [Implementing the store](docs/storage.md) explains the transaction boundary, the store contract and what each write costs.
 - [The security log](docs/security-log.md) lists what is logged, how long it is kept, and who can read it.
 - [Passkeys](docs/webauthn.md) explains how ceremonies check origins and what registration requires.

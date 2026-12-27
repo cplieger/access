@@ -135,15 +135,28 @@ func authorize(t testing.TB, idp *accesstest.IdP, authURL string) *http.Request 
 	return httptest.NewRequestWithContext(t.Context(), http.MethodGet, loc.String(), nil)
 }
 
-// startSignIn serves the sign-in start with rawQuery and returns its
+// startSignIn serves the sign-in start with redirect and returns its
 // authorization URL.
-func (e *env) startSignIn(t testing.TB, b *browser, rawQuery string) string {
+func (e *env) startSignIn(t testing.TB, b *browser, redirect string) string {
 	t.Helper()
-	w := b.send(e.route(t, "authOIDCStartSignIn"), get(e.route(t, "authOIDCStartSignIn"), rawQuery))
-	if w.Code != http.StatusFound {
-		t.Fatalf("sign-in start = %d, want 302", w.Code)
+	rt := e.route(t, "authOIDCStartSignIn")
+	return startURL(t, b.send(rt, signInStart(t, rt, redirect)))
+}
+
+// signInStart is a same-origin sign-in start request for rt with redirect.
+func signInStart(t testing.TB, rt Route, redirect string) *http.Request {
+	t.Helper()
+	return request(rt, jsonBody(t, RedirectRequest{Redirect: redirect}))
+}
+
+// startURL is the authorization URL a start answered in w.
+func startURL(t testing.TB, w *httptest.ResponseRecorder) string {
+	t.Helper()
+	var out OIDCStartResponse
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.URL == "" {
+		t.Fatalf("start = %d %q, want 200 with the provider URL", w.Code, w.Body.String())
 	}
-	return w.Header().Get("Location")
+	return out.URL
 }
 
 // startSession serves the link or step-up start route with target as its
@@ -168,11 +181,11 @@ func (e *env) callback(t testing.TB, b *browser, r *http.Request) *httptest.Resp
 	return b.send(e.route(t, "authOIDCCallback"), r)
 }
 
-// signInFlow is a whole sign-in flow from b, returning the callback's
-// response.
-func (e *env) signInFlow(t testing.TB, b *browser, idp *accesstest.IdP, rawQuery string) *httptest.ResponseRecorder {
+// signInFlow is a whole sign-in flow from b back to redirect, returning the
+// callback's response.
+func (e *env) signInFlow(t testing.TB, b *browser, idp *accesstest.IdP, redirect string) *httptest.ResponseRecorder {
 	t.Helper()
-	return e.callback(t, b, authorize(t, idp, e.startSignIn(t, b, rawQuery)))
+	return e.callback(t, b, authorize(t, idp, e.startSignIn(t, b, redirect)))
 }
 
 // sessionFlow is a whole link or step-up flow from b back to target,
@@ -240,9 +253,9 @@ func (e *env) notLinkedCookie(t testing.TB) *http.Cookie {
 	t.Helper()
 	b := newBrowser(t)
 	rt := e.route(t, "authOIDCStartSignIn")
-	r := get(rt, "")
+	r := signInStart(t, rt, "")
 	r.RemoteAddr = pendingStartRemote
-	return e.followToPending(t, b, location(t, b.send(rt, r)))
+	return e.followToPending(t, b, startURL(t, b.send(rt, r)))
 }
 
 // confirmedCookie is notLinkedCookie confirmed at the same IdP, in a
@@ -257,9 +270,9 @@ func (e *env) confirmedCookie(t testing.TB) *http.Cookie {
 func (e *env) notLinkedIn(t testing.TB, b *browser) {
 	t.Helper()
 	rt := e.route(t, "authOIDCStartSignIn")
-	r := get(rt, "")
+	r := signInStart(t, rt, "")
 	r.RemoteAddr = pendingStartRemote
-	e.followToPending(t, b, location(t, b.send(rt, r)))
+	e.followToPending(t, b, startURL(t, b.send(rt, r)))
 }
 
 // linkConfirmedIn gives b, which holds a session, notLinkedIn confirmed in

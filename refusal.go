@@ -20,7 +20,7 @@ type Error struct {
 	Code       Code          // stable data a client branches on
 	Detail     string        // safe to show; never a secret or a raw cause
 	Reason     string        // a stable sub-reason a client may branch on
-	RetryAfter time.Duration // set with 429 and every 503 but auth_second_factor_unavailable
+	RetryAfter time.Duration // set with auth_rate_limited and every 503 but auth_second_factor_unavailable
 	Status     int
 }
 
@@ -40,6 +40,7 @@ const (
 	CodeHTTPSRequired           Code = "auth_https_required"
 	CodeForbidden               Code = "auth_forbidden"
 	CodeRateLimited             Code = "auth_rate_limited"
+	CodeHeldLimit               Code = "held_limit"
 	CodeBusy                    Code = "auth_busy"
 	CodeUnavailable             Code = "auth_unavailable"
 	CodeBadRequest              Code = "auth_bad_request"
@@ -98,6 +99,7 @@ var codeTable = [...]codeRow{
 	{CodeHTTPSRequired, "This needs HTTPS.", http.StatusForbidden},
 	{CodeForbidden, "This action is not allowed.", http.StatusForbidden},
 	{CodeRateLimited, "Too many attempts. Try again later.", http.StatusTooManyRequests},
+	{CodeHeldLimit, "Wait for an open request or stream to end, then retry.", http.StatusTooManyRequests},
 	{CodeBusy, "The server is busy. Try again shortly.", http.StatusServiceUnavailable},
 	{CodeUnavailable, "The service is unavailable. Try again shortly.", http.StatusServiceUnavailable},
 	{CodeBadRequest, "The request is malformed.", http.StatusBadRequest},
@@ -190,11 +192,12 @@ func NewError(code Code, reason string, err error) Error {
 	return e
 }
 
-// ErrorFor maps an error [Authenticator.Authenticate], [RequireRecentAuth]
-// or [RequireRecentFullAuth] returned to its refusal. Its Reason is empty,
-// so the answer names no stored state, except for [ErrRecentAuthRequired]
-// the reason the refusal carries and for [ErrMixedCredentials]
-// mixed_credentials. It reports false for any other error.
+// ErrorFor maps an error [Authenticator.Authenticate], [Authenticator.Hold],
+// [RequireRecentAuth] or [RequireRecentFullAuth] returned to its refusal.
+// Its Reason is empty, so the answer names no stored state, except for
+// [ErrRecentAuthRequired] the reason the refusal carries and for
+// [ErrMixedCredentials] mixed_credentials. It reports false for any other
+// error.
 func ErrorFor(err error) (Error, bool) {
 	code, ok := authenticationCode(err)
 	if !ok {
@@ -220,6 +223,9 @@ func authenticationCode(err error) (Code, bool) {
 	}
 	if errors.Is(err, ErrRecentAuthRequired) {
 		return CodeRecentAuthRequired, true
+	}
+	if errors.Is(err, ErrTooManyHolds) {
+		return CodeHeldLimit, true
 	}
 	if ice, isICE := errors.AsType[*InvalidCredentialError](err); isICE {
 		if ice.Method == MethodAPIKey {

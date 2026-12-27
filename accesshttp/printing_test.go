@@ -353,7 +353,7 @@ func checkRequestLogs(t *testing.T) {
 	do(me, request(me, "", cookie))
 	do(me, request(me, "", &http.Cookie{Name: cookie.Name, Value: printingToken}))
 	for _, k := range []access.Secret{key.Plaintext, unknownKey.Plaintext} {
-		do(me, bearer(request(me, ""), k))
+		do(me, withBearer(request(me, ""), k))
 	}
 	breachDown.Store(true)
 	do(e.route(t, "authPasswordSet"), e.post(t, "authPasswordSet", passwordSetBody(t, testPassword, newPassword), cookie))

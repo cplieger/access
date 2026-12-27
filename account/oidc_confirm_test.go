@@ -144,8 +144,8 @@ func TestOIDCConfirm(t *testing.T) {
 		other := account.PendingCookie(t, f.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "subject-w"}})
 		cb := f.rig.confirmCallback(t, f.svc, cookie)
 		cb.r.AddCookie(other)
-		if _, renewed, err := finishPending(t, f.svc, localClient, cb); !errors.Is(err, account.ErrInvalidCredentials) || renewed != nil {
-			t.Fatalf("a confirm returning with another pending identity = %v, pending cookie %v; want ErrInvalidCredentials and the cookie kept", err, renewed)
+		if _, renewed, err := finishPending(t, f.svc, localClient, cb); !errors.Is(err, account.ErrNotFound) || renewed != nil {
+			t.Fatalf("a confirm returning with another pending identity = %v, pending cookie %v; want ErrNotFound and the cookie kept", err, renewed)
 		}
 		requireStale(t, f, access.Principal{}, other)
 	})
@@ -159,8 +159,8 @@ func TestOIDCConfirm(t *testing.T) {
 		swapped := account.PendingCookie(t, f.svc, account.PendingState{Identity: f.rig.identity()})
 		cb := f.rig.confirmCallback(t, f.svc, cookie)
 		cb.r.AddCookie(swapped)
-		if _, renewed, err := finishPending(t, f.svc, localClient, cb); !errors.Is(err, account.ErrInvalidCredentials) || renewed != nil {
-			t.Fatalf("a confirm begun for subject-y proving the swapped-in subject-w = %v, pending cookie %v; want ErrInvalidCredentials and the cookie kept", err, renewed)
+		if _, renewed, err := finishPending(t, f.svc, localClient, cb); !errors.Is(err, account.ErrNotFound) || renewed != nil {
+			t.Fatalf("a confirm begun for subject-y proving the swapped-in subject-w = %v, pending cookie %v; want ErrNotFound and the cookie kept", err, renewed)
 		}
 		requireStale(t, f, access.Principal{}, swapped)
 	})
@@ -309,6 +309,34 @@ func TestOIDCConfirm(t *testing.T) {
 			t.Fatalf("CreatePendingOIDC after the confirm = %v, want created", err)
 		}
 	})
+}
+
+// TestConfirmRenewsTheAttemptItBegan: a confirm renews the pending identity
+// the page showed when it began, never one that replaced it meanwhile
+// (OWASP Transaction Authorization Cheat Sheet, "what you see is what you
+// sign"): a newer attempt for the same identity is not renewed by the older
+// confirm's callback, which answers ErrNotFound and keeps the newer cookie,
+// and the newer attempt's own confirm renews it under its own name.
+func TestConfirmRenewsTheAttemptItBegan(t *testing.T) {
+	t.Parallel()
+	f, older := unconfirmed(t, pwOptions{}, accesstest.IdPOptions{})
+	cb := f.rig.confirmCallback(t, f.svc, older)
+	newer := notLinked(t, f.svc, localClient, f.signInFlow(t))
+	if account.AttemptOf(f.svc, newer) == account.AttemptOf(f.svc, older) {
+		t.Fatalf("the second sign-in kept attempt %q, want a new one", account.AttemptOf(f.svc, older))
+	}
+	cb.r.AddCookie(newer)
+	if out, renewed, err := finishPending(t, f.svc, localClient, cb); !errors.Is(err, account.ErrNotFound) || renewed != nil {
+		t.Fatalf("the older attempt's confirm callback = %+v, %v, pending cookie %v; want ErrNotFound and the newer cookie kept", out, err, renewed)
+	}
+	requireStale(t, f, access.Principal{}, newer)
+	renewed := f.confirmed(t, newer)
+	if got, want := account.AttemptOf(f.svc, renewed), account.AttemptOf(f.svc, newer); got != want {
+		t.Errorf("the newer attempt's confirm renewed attempt %q, want %q", got, want)
+	}
+	if v := pendingView(t, f.svc, localClient, renewed); !v.Fresh {
+		t.Errorf("pending view %+v, want the newer attempt fresh", v)
+	}
 }
 
 // TestOIDCStartConfirmRefusals: the confirm's start is admitted as the

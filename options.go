@@ -18,6 +18,16 @@ const (
 	DefaultAbsTimeout  = 24 * time.Hour
 )
 
+// DefaultMaxHolds is what a zero Config.MaxHolds means: one browser session
+// keeps a stream open in 16 tabs, while one stolen credential holds no more
+// connections than that.
+const DefaultMaxHolds = 16
+
+// DefaultHoldRecheck is what a zero Config.HoldRecheck means and the most it
+// may be: the standard's 15-second bound on a held request's recheck (rule
+// 2.10), so one ends within 15 seconds of a change access raises nothing for.
+const DefaultHoldRecheck = 15 * time.Second
+
 // DefaultRealm is what an empty Config.Realm means.
 const DefaultRealm = "access"
 
@@ -26,8 +36,9 @@ const DefaultRealm = "access"
 // TimeoutSource is the static timeouts, a nil ClientAddr is the default
 // resolver, a nil Verifier is none, the zero Cookie is the default session
 // cookie, an empty Realm is [DefaultRealm], zero IdleTimeout and AbsTimeout
-// are [DefaultIdleTimeout] and [DefaultAbsTimeout], and a zero
-// ActivityThrottle writes activity on every request.
+// are [DefaultIdleTimeout] and [DefaultAbsTimeout], a zero ActivityThrottle
+// writes activity on every request, and zero MaxHolds and HoldRecheck are
+// [DefaultMaxHolds] and [DefaultHoldRecheck].
 type Config struct {
 	// Logger receives the warnings and debug lines.
 	Logger *slog.Logger
@@ -38,18 +49,19 @@ type Config struct {
 	// Bypass reports whether authentication is bypassed. While it returns
 	// true, [Authenticator.Authenticate] grants [MethodBypass] to every
 	// secure request, with its own copy of a synthetic admin user whose ID
-	// is 0, which names no stored user.
+	// is 0, which names no stored user, and [Authenticator.Recheck] asks it
+	// again for that principal.
 	// [New] logs one Info line when it is set; each request that finds it on
 	// after one that found it off, the first included, logs a WARN.
 	Bypass func() bool
-	// TimeoutSource is read on every verification, so a hot-reloaded value
-	// applies without a new Authenticator, within each session's own
-	// IdleCap and AbsoluteCap. A lowered value applies at once; under an
-	// account.Service a raised one applies only once that Service's sweep
-	// under the previous values commits, and a process started after the
-	// raise applies it with no sweep. Each non-positive field falls back to
-	// IdleTimeout or AbsTimeout, and ActivityThrottle's clamp applies to the
-	// idle timeout.
+	// TimeoutSource is read on every verification and must not block. Each
+	// non-positive field falls back to IdleTimeout or AbsTimeout, and
+	// ActivityThrottle's clamp applies to the idle timeout. With no
+	// account.Service a value applies whole at once. Under one, a value that
+	// differs from the policy the Service applied applies once the Service's
+	// write recording it commits: a lowered value lowers every live session's
+	// IdleCap and AbsoluteCap and ends the sessions it expires in that write,
+	// and a raised one reaches only sessions created after it.
 	TimeoutSource func() SessionTimeouts
 	// ClientAddr is the app's one client resolver, served by
 	// [Authenticator.ClientAddr]. Its answer's Via says how the request
@@ -82,6 +94,16 @@ type Config struct {
 	// by its IdleCap), so a session in use never expires between two writes. [New] refuses a
 	// negative throttle and one at or above the idle timeout.
 	ActivityThrottle time.Duration
+	// MaxHolds is the most requests one credential may hold open at once
+	// through [Authenticator.Hold]: one session, one key whichever of its
+	// secrets is presented, one custom verifier's method and user, or the
+	// bypass, which every bypassed request shares. [New] refuses a negative
+	// cap.
+	MaxHolds int
+	// HoldRecheck is how often [Authenticator.Hold] checks each held request
+	// again, at most the shortest keepalive the app's streams send. [New]
+	// refuses one under a second or over [DefaultHoldRecheck].
+	HoldRecheck time.Duration
 }
 
 // resolve returns cfg with its defaults filled in, or the reason [New]
@@ -99,6 +121,8 @@ func (cfg Config) resolve() (Config, error) { //nolint:gocritic // hugeParam: th
 	}
 	cfg.IdleTimeout = cmp.Or(cfg.IdleTimeout, DefaultIdleTimeout)
 	cfg.AbsTimeout = cmp.Or(cfg.AbsTimeout, DefaultAbsTimeout)
+	cfg.MaxHolds = cmp.Or(cfg.MaxHolds, DefaultMaxHolds)
+	cfg.HoldRecheck = cmp.Or(cfg.HoldRecheck, DefaultHoldRecheck)
 	if cfg.ClientAddr == nil {
 		cfg.ClientAddr = defaultClientAddr
 	}
@@ -109,6 +133,12 @@ func (cfg Config) resolve() (Config, error) { //nolint:gocritic // hugeParam: th
 	}
 	if cfg.AbsTimeout < 0 {
 		return Config{}, fmt.Errorf("access: absolute timeout must be positive, got %s", cfg.AbsTimeout)
+	}
+	if cfg.MaxHolds < 0 {
+		return Config{}, fmt.Errorf("access: hold cap must not be negative, got %d", cfg.MaxHolds)
+	}
+	if cfg.HoldRecheck < time.Second || cfg.HoldRecheck > DefaultHoldRecheck {
+		return Config{}, fmt.Errorf("access: hold recheck must be between %s and %s, got %s", time.Second, DefaultHoldRecheck, cfg.HoldRecheck)
 	}
 	if cfg.ActivityThrottle < 0 {
 		return Config{}, fmt.Errorf("access: activity throttle must not be negative, got %s", cfg.ActivityThrottle)

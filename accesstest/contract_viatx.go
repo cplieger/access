@@ -269,6 +269,14 @@ func (v viaTx) SetSSOMode(ctx context.Context, mode account.SSOMode) error {
 	return v.s.Update(ctx, func(tx account.Tx) error { return tx.SetSSOMode(ctx, mode) })
 }
 
+func (v viaTx) SessionPolicy(ctx context.Context) (account.SessionPolicy, bool, error) {
+	return via2(ctx, v.s, func(tx account.Tx) (account.SessionPolicy, bool, error) { return tx.SessionPolicy(ctx) })
+}
+
+func (v viaTx) SetSessionPolicy(ctx context.Context, p account.SessionPolicy) error {
+	return v.s.Update(ctx, func(tx account.Tx) error { return tx.SetSessionPolicy(ctx, p) })
+}
+
 func (v viaTx) CreateKeyAttribution(ctx context.Context, a *access.KeyAttribution) error {
 	return v.s.Update(ctx, func(tx account.Tx) error { return tx.CreateKeyAttribution(ctx, a) })
 }

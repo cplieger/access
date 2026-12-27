@@ -386,7 +386,8 @@ func TestSecondFactorRuleRefusesWeakSession(t *testing.T) {
 			a, store, clock, token := clockedSession(t, &Session{ID: "s", CreatedAt: sessionT0, LastActivity: sessionT0, MultiFactor: tc.multiFactor}, Config{})
 			var required atomic.Bool
 			if tc.install {
-				sessionrule.Install(a, required.Load, nil)
+				src := &fixedSource{ts: a.Timeouts(), required: &required}
+				sessionrule.Install(a, src.Verify, src.Applied)
 			}
 			p, err := a.Authenticate(sessionRequest(t.Context(), token))
 			if err != nil {
@@ -422,5 +423,44 @@ func TestSessionRuleInstallRefusesAnotherValue(t *testing.T) {
 			t.Error("Install of a value that is no *Authenticator returned, want a panic")
 		}
 	}()
-	sessionrule.Install(struct{}{}, func() bool { return true }, nil)
+	src := &fixedSource{}
+	sessionrule.Install(struct{}{}, src.Verify, src.Applied)
+}
+
+// fixedSource is an installed policy of ts, its rule whatever required
+// holds; it applies nothing.
+type fixedSource struct {
+	required *atomic.Bool
+	ts       SessionTimeouts
+	verified atomic.Int64
+}
+
+func (s *fixedSource) Verify(context.Context) sessionrule.Policy {
+	s.verified.Add(1)
+	return s.Applied()
+}
+
+func (s *fixedSource) Applied() sessionrule.Policy {
+	return sessionrule.Policy{Idle: s.ts.Idle, Absolute: s.ts.Absolute, SecondFactor: s.required != nil && s.required.Load()}
+}
+
+// TestInstalledPolicyGovernsVerification: the standard's rule 2.4 (a
+// session is verified under the limits the app applied). Once a policy is
+// installed, every verification runs under its timeouts, not the
+// configured ones, and Timeouts answers them.
+func TestInstalledPolicyGovernsVerification(t *testing.T) {
+	t.Parallel()
+	a, _, clock, token := clockedSession(t, &Session{ID: "s", CreatedAt: sessionT0, LastActivity: sessionT0, MultiFactor: true}, Config{})
+	src := &fixedSource{ts: SessionTimeouts{Idle: 10 * time.Minute, Absolute: time.Hour}}
+	sessionrule.Install(a, src.Verify, src.Applied)
+	if got := a.Timeouts(); got != src.ts {
+		t.Errorf("Timeouts() = %+v, want the installed %+v", got, src.ts)
+	}
+	clock.Set(sessionT0.Add(11 * time.Minute))
+	if _, err := a.Authenticate(sessionRequest(t.Context(), token)); !errors.Is(err, ErrSessionExpired) {
+		t.Errorf("Authenticate 11 minutes idle under an installed 10-minute idle limit = %v, want ErrSessionExpired", err)
+	}
+	if n := src.verified.Load(); n != 1 {
+		t.Errorf("Verify calls for one verification = %d, want 1", n)
+	}
 }

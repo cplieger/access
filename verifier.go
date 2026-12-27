@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"net/http"
+	"time"
 )
 
 // CredentialVerifier resolves one credential type. ok true with a nil error
@@ -22,4 +23,12 @@ type CredentialVerifier interface {
 // non-nil error is the re-validation's refusal.
 type Rechecker interface {
 	Recheck(ctx context.Context, p Principal) (q Principal, ok bool, err error)
+}
+
+// HoldLifetimer gives [Authenticator.Hold] the lifetime of a principal
+// Config.Verifier produced but cannot recheck: ok true with a non-nil done
+// holds it until done closes or until passes, a zero until setting no
+// deadline. A verifier that is also a [Rechecker] is rechecked instead.
+type HoldLifetimer interface {
+	HoldLifetime(p Principal) (until time.Time, done <-chan struct{}, ok bool)
 }

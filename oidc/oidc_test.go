@@ -117,6 +117,7 @@ func TestFlowFrame(t *testing.T) {
 				s.flow.InviteHash = rapid.SliceOfN(rapid.Byte(), 1, maxInviteHashBytes).Draw(t, "inviteHash")
 			case wiring.OIDCConfirm:
 				s.flow.Subject = string(rapid.SliceOfN(rapid.ByteRange(0x20, 0x7e), 1, maxSubjectBytes).Draw(t, "subject"))
+				s.flow.Attempt = rapid.StringN(1, -1, maxAttemptBytes).Draw(t, "attempt")
 			}
 			got, ok := decodeFlowState(s.encode())
 			if !ok {
@@ -148,6 +149,7 @@ func TestFlowFrame(t *testing.T) {
 		cases := map[string][]byte{
 			"trailing byte": append(slices.Clone(frame), 0),
 			"version 6":     append([]byte{6}, frame[1:]...),
+			"version 4":     version4Frame(&good),
 			"version 3":     version3Frame(&good),
 			"version 2":     version2Frame(&good),
 			"version 1":     version1Frame(&good),
@@ -170,16 +172,23 @@ func TestFlowFrame(t *testing.T) {
 			"invite without a hash":     func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCInvite} },
 			"invite with a session":     func(s *flowState) { s.flow.Intent, s.flow.InviteHash = wiring.OIDCInvite, hash },
 			"invite with a long hash":   func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCInvite, InviteHash: append(hash, 'f')} },
-			"confirm without a subject": func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm} },
-			"step-up with a subject":    func(s *flowState) { s.flow.Subject = "alice" },
+			"confirm without a subject": func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm, Attempt: "a"} },
+			"confirm without an attempt": func(s *flowState) {
+				s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm, Subject: "alice"}
+			},
+			"confirm with a long attempt": func(s *flowState) {
+				s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm, Subject: "alice", Attempt: strings.Repeat("a", maxAttemptBytes+1)}
+			},
+			"step-up with an attempt": func(s *flowState) { s.flow.Attempt = "a" },
+			"step-up with a subject":  func(s *flowState) { s.flow.Subject = "alice" },
 			"confirm with a session": func(s *flowState) {
-				s.flow.Intent, s.flow.Subject = wiring.OIDCConfirm, "alice"
+				s.flow.Intent, s.flow.Subject, s.flow.Attempt = wiring.OIDCConfirm, "alice", "a"
 			},
 			"confirm with a long subject": func(s *flowState) {
-				s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm, Subject: strings.Repeat("a", maxSubjectBytes+1)}
+				s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm, Subject: strings.Repeat("a", maxSubjectBytes+1), Attempt: "a"}
 			},
 			"confirm with a control byte": func(s *flowState) {
-				s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm, Subject: "ali\nce"}
+				s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm, Subject: "ali\nce", Attempt: "a"}
 			},
 		} {
 			s := sampleFlowState()
@@ -198,6 +207,15 @@ func TestFlowFrame(t *testing.T) {
 			}
 		}
 	})
+}
+
+// version4Frame is s in the frame before the attempt: version byte 4 and
+// no trailing attempt field, refused so a confirm begun under that layout
+// fails closed.
+func version4Frame(s *flowState) []byte {
+	b := version3Frame(s)
+	b[0] = 4
+	return appendString(b, string(s.flow.SessionDigest))
 }
 
 // version3Frame is s in the frame before the session digest: version byte
@@ -297,7 +315,7 @@ func TestBeginConfirmFits(t *testing.T) {
 		state: rand.Text(), nonce: rand.Text(), verifier: oauth2.GenerateVerifier(),
 		issuer: cfg.IssuerURL, clientID: cfg.ClientID, redirectURL: cfg.RedirectURL,
 		flow: wiring.OIDCFlow{
-			Intent: wiring.OIDCConfirm, Subject: strings.Repeat("~", maxSubjectBytes),
+			Intent: wiring.OIDCConfirm, Subject: strings.Repeat("~", maxSubjectBytes), Attempt: strings.Repeat("a", maxAttemptBytes),
 			Redirect: "/" + strings.Repeat("r", access.MaxOIDCRedirectBytes-1), BeganAt: now,
 		},
 	}

@@ -400,18 +400,22 @@ func addInviteScenarios(out map[scenarioKey]scenario) {
 
 func addStartScenarios(out map[scenarioKey]scenario) {
 	const signIn = "authOIDCStartSignIn"
-	signInGet := func(t *testing.T, e *env) *http.Request { return get(e.route(t, signIn), "") }
+	signInPost := func(t *testing.T, e *env) *http.Request { return signInStart(t, e.route(t, signIn), "") }
 	out[scenarioKey{signIn, access.CodeRateLimited}] = scenario{opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		e.spendRequest(t)
-		return signInGet(t, e)
+		return signInPost(t, e)
 	}}
 	out[scenarioKey{signIn, access.CodeUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		e.shutdown(t)
-		return signInGet(t, e)
+		return signInPost(t, e)
 	}}
-	out[scenarioKey{signIn, access.CodeOIDCUnavailable}] = scenario{arrange: signInGet}
+	out[scenarioKey{signIn, access.CodeOIDCUnavailable}] = scenario{arrange: signInPost}
+	out[scenarioKey{signIn, access.CodeBadRequest}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		return signInStart(t, e.route(t, signIn), "/"+strings.Repeat("a", 512))
+	}}
 	for _, route := range []string{"authOIDCStartLink", "authOIDCStartStepUp"} {
 		start := func(t *testing.T, e *env, body string) *http.Request {
 			b := e.signedInBrowser(t, "alice")
