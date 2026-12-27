@@ -529,7 +529,7 @@ cfg.Admit = func(r *http.Request, route string) error {
 cfg.AdmitCodes = []access.Code{access.CodePasswordLoginDisabled}
 ```
 
-`AdmitCaller` is the same step after the guard. It gets the principal access admitted, so it can compare the account a page was made for with the session's, and spend an API key's budget once for all of your app's calls. A key it refuses is not recorded as used. It answers as `Admit` does and may also answer `rate_limited` with a `RetryAfter`. `Audit` receives each of its refusals as the route's `failure`, with the code as the reason.
+`AdmitCaller` is the same step after the guard. It gets the principal access admitted, so it can compare the account a page was made for with the session's, and spend an API key's budget once for all of your app's calls. A key it refuses is not recorded as used. It answers as `Admit` does and may also answer `rate_limited` with a `RetryAfter`. `Audit` receives each of its refusals as the route's `failure`, with the error's `Reason`, or its code where it has none.
 
 One public route asks it: `authLogout`, for the session it is about to end, so that a page one person left open never signs out the next. No other public route does. A sign-in, a first setup and an accepted invite prove who is there by themselves, end the session the browser had before, and name the new person to `Answering`. The single sign-on callback is a navigation, which carries no header of a page, and finishes a link or a step-up only on the session that began it.
 

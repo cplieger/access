@@ -181,22 +181,42 @@ func TestAdmitCallerSignOut(t *testing.T) {
 	}}
 	e := callerEnv(t, hook)
 	root := e.rootSession(t) // and alice
-	alice := e.sessionCookie(t, "alice")
+	var alice *http.Cookie
 	logout := e.route(t, "authLogout")
+	// Half an hour of silence, so that any read that counts as activity would write.
+	idle := func(cookie *http.Cookie) time.Time {
+		s, found, err := e.mem.SessionByHash(t.Context(), access.SessionHash(cookie.Value))
+		if err != nil || !found {
+			t.Fatalf("SessionByHash: %v, %v", found, err)
+		}
+		return s.LastActivity
+	}
+	alice = e.storedSession(t, "alice", 30*time.Minute, 30*time.Minute)
+	last := idle(alice)
 	w := do(logout, e.post(t, "authLogout", "", alice))
+	if got := idle(alice); !got.Equal(last) {
+		t.Errorf("a refused sign-out moved the last activity from %v to %v", last, got)
+	}
 	if w.Code != http.StatusConflict || len(w.Result().Cookies()) != 0 || !e.authenticates(t, alice) {
 		t.Errorf("refused sign-out = %d with cookies %v, want 409, no Set-Cookie and the session alive", w.Code, w.Result().Cookies())
 	}
 	if audits := e.audits.all(); len(audits) != 1 || audits[0].Kind != "authLogout."+AuditFailure || audits[0].UserID == 0 {
 		t.Errorf("Audit received %+v, want one authLogout.failure naming alice", audits)
 	}
+	e.setUser(t, "alice", func(u *access.User) { u.Enabled = false })
 	hook.take()
-	for range 2 { // the second time the session is gone
+	e.requireStatus(t, do(logout, e.post(t, "authLogout", "", alice)), http.StatusNoContent) // it admits nobody any more
+	for range 2 {                                                                            // the second time the session is gone
 		e.requireStatus(t, do(logout, e.post(t, "authLogout", "", root)), http.StatusNoContent)
 	}
 	e.requireStatus(t, do(logout, e.post(t, "authLogout", "")), http.StatusNoContent)
 	if seen, _ := hook.take(); !slices.Equal(seen, []string{"authLogout by root"}) {
 		t.Errorf("the hook saw %q, want the one session that ended", seen)
+	}
+	kept := e.post(t, "authLogout", "", e.sessionCookie(t, "root"))
+	e.shutdown(t)
+	if w := do(logout, kept); w.Code != http.StatusServiceUnavailable || len(w.Result().Cookies()) != 0 {
+		t.Errorf("a stopped store = %d with cookies %v, want 503 and no Set-Cookie", w.Code, w.Result().Cookies())
 	}
 }
 

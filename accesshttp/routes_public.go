@@ -125,14 +125,16 @@ func serveLoginPasskeyFinish(h *Handler, c *call) error {
 // decides on that session first, so the page one person left open never ends
 // the session of another.
 func serveLogout(h *Handler, c *call) error {
-	c.r = c.r.WithContext(access.Passive(c.r.Context()))
-	p, err := h.requestSession(c)
-	if err != nil {
-		return err
-	}
-	if p.IsSession() {
-		if err := h.admitCaller(c); err != nil {
+	if (h.caller != nil || h.answering != nil) && !c.client.Presented.IsZero() {
+		c.r = c.r.WithContext(access.Passive(c.r.Context()))
+		p, err := h.requestSession(c)
+		if err != nil {
 			return err
+		}
+		if p.IsSession() {
+			if err := h.admitCaller(c); err != nil {
+				return err
+			}
 		}
 	}
 	if err := h.acct.Logout(c.r.Context(), c.client.Presented); err != nil {
