@@ -147,3 +147,20 @@ func TestHoldSaysEndedBeforeFull(t *testing.T) {
 		t.Errorf("Hold of the older request = %v, want ErrHoldEnded", err)
 	}
 }
+
+// TestHoldOfAPrincipalTheAppBuilt: one that never went through Authenticate is
+// not held either once its user changed during Hold.
+func TestHoldOfAPrincipalTheAppBuilt(t *testing.T) {
+	t.Parallel()
+	a := mustAuthenticator(t, newFakeSessionStore(), Config{Verifier: lifetimeVerifier{done: make(chan struct{}), ok: true}})
+	p := agentPrincipal()
+	p.User.ID = 7
+	_, _, _, err := a.Hold(t.Context(), p, func(Principal) error {
+		holds.Of(a).EndUser(7, false, ErrHoldEnded)
+		return nil
+	})
+	if !errors.Is(err, ErrHoldEnded) {
+		t.Errorf("Hold = %v, want ErrHoldEnded", err)
+	}
+	mustHold(t, a, p)
+}

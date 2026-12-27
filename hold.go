@@ -26,6 +26,9 @@ func (a *Authenticator) Hold(ctx context.Context, p Principal, admit func(Princi
 	if admit == nil {
 		return nil, Principal{}, nil, errors.New("access: Hold: nil admit")
 	}
+	if p.since == 0 { // built by the app: a change from here on counts
+		p.since = a.holds.Now()
+	}
 	h, q, err := a.register(ctx, p, admit)
 	if errors.Is(err, ErrHoldEnded) && ctx.Err() == nil {
 		// The change committed before its scan, so this check reads it, or
