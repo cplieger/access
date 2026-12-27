@@ -175,7 +175,7 @@ func lineageByUser(records []access.KeyAttribution, f UserFilter) map[int64][]in
 // one after it, a taken one ErrUsernameTaken.
 // Only an owner's session changes somebody who manages users (admin_target) or
 // gives access.RightUsers (not_owner), and nobody gives a right they lack
-// (right_not_held). A key enables only with its current secret
+// (right_not_held). A key enables and gives a right only with its current secret
 // (key_retiring); enabling an owner needs its break-glass path. Rights count
 // from the next request on. Giving or taking access.RightUsers also ends the
 // sessions, a disable the sessions, the keys and their tokens, and either one
@@ -280,12 +280,28 @@ func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, 
 	if !found {
 		return refuse(ErrNotFound)
 	}
+	if keyErr := currentToGive(ua.key, a, target, ch); keyErr != nil {
+		return keyErr
+	}
 	if applyErr := s.applyUserChange(ctx, tx, r, &ua, target, ch, res); applyErr != nil {
 		return applyErr
 	}
 	mode, err := storedMode(ctx, tx)
 	res.usable = err == nil && !mode.dormantFor(target)
 	return err
+}
+
+// currentToGive refuses a key with a replaced secret (key_retiring) when ch
+// gives target a right; taking one away stays open to it.
+func currentToGive(key *access.Key, a Actor, target *access.User, ch UserChange) error {
+	if ch.Rights == nil {
+		return nil
+	}
+	if added, _ := changedRights(target.Rights, *ch.Rights); len(added) == 0 {
+		return nil
+	}
+	p, _ := a.Principal()
+	return requireCurrentSecret(OpSetRights, key, p)
 }
 
 // authorizeChange asks OpSetRights for set rights, then OpSetEnabled for a

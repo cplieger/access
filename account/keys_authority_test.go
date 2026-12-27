@@ -207,7 +207,7 @@ func TestRevokeAnyKeyGuardsTarget(t *testing.T) {
 	held := func(u *access.User, id int64) bool {
 		return slices.Contains(keyIDs(keysOf(t, f.mem, u.ID)), id)
 	}
-	for _, u := range []*access.User{owner, other} {
+	for _, u := range []*access.User{owner, other, admin} { // the key's own user too: it has no api_keys
 		k := keyOf(u)
 		before := len(eventsOf(f.events, account.EventKeyRevoked))
 		err := f.svc.RevokeAnyAPIKey(t.Context(), account.As(actor.p), k.key.ID)
@@ -218,11 +218,11 @@ func TestRevokeAnyKeyGuardsTarget(t *testing.T) {
 			t.Errorf("the refused revocation of %s's key wrote", u.Username)
 		}
 	}
-	for _, u := range []*access.User{alice, admin} {
-		k := keyOf(u)
-		if err := f.svc.RevokeAnyAPIKey(t.Context(), account.As(actor.p), k.key.ID); err != nil || held(u, k.key.ID) {
-			t.Errorf("an admin key revoking %s's key = %v, held %v; want revoked", u.Username, err, held(u, k.key.ID))
-		}
+	if k := keyOf(alice); f.svc.RevokeAnyAPIKey(t.Context(), account.As(actor.p), k.key.ID) != nil || held(alice, k.key.ID) {
+		t.Error("an admin key did not revoke alice's key")
+	}
+	if k := keyOf(admin); f.svc.RevokeAnyAPIKey(t.Context(), account.As(f.sessionPrincipal(t, admin, time.Now())), k.key.ID) != nil || held(admin, k.key.ID) {
+		t.Error("an admin's session did not revoke their own key")
 	}
 	for name, a := range map[string]account.Actor{"owner_session": account.As(f.sessionPrincipal(t, owner, time.Now())), "out_of_band": socket} {
 		for _, u := range []*access.User{owner, other} {
