@@ -5,11 +5,18 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/nilcheck"
 )
 
 // AuthStore returns the [access.AuthenticatorStore] that [access.New] takes,
 // over s: each read runs in its own View and each write in its own Update.
-func AuthStore(s Store) access.AuthenticatorStore { return authStore{s} }
+// It returns nil for a nil s, which access.New refuses.
+func AuthStore(s Store) access.AuthenticatorStore {
+	if nilcheck.Is(s) {
+		return nil
+	}
+	return authStore{s}
+}
 
 type authStore struct{ s Store }
 

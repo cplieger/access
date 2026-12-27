@@ -24,6 +24,17 @@ func (c *contract) fidelity(t *testing.T) {
 		s := c.store(t)
 		checkFidelity(t, writeFilled(t, s), s)
 	})
+	t.Run("write_read_in_update", func(t *testing.T) {
+		s := c.store(t)
+		written := writeFilled(t, s)
+		check(t, "Update", s.Update(t.Context(), func(tx account.Tx) error {
+			checkFidelity(t, written, struct {
+				account.Store
+				account.Tx
+			}{s, tx})
+			return nil
+		}))
+	})
 	t.Run("update_read", func(t *testing.T) {
 		s, ctx := c.store(t), t.Context()
 		f := &filler{t: t}

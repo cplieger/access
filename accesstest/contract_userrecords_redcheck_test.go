@@ -48,11 +48,11 @@ var recordVariants = map[string]variant{
 	},
 	"drops-user-owner": {
 		make:  brokenTx(func(v vtx) account.Tx { return dropOwnerStore{v} }),
-		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"User.Owner"}, only: true,
+		fails: []string{"rule_20_fidelity/write_read", "rule_20_fidelity/write_read_in_update"}, mention: []string{"User.Owner"}, only: true,
 	},
 	"drops-user-recovery-generation": {
 		make:  brokenTx(func(v vtx) account.Tx { return dropGenerationStore{v} }),
-		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"User.RecoveryGeneration"}, only: true,
+		fails: []string{"rule_20_fidelity/write_read", "rule_20_fidelity/write_read_in_update"}, mention: []string{"User.RecoveryGeneration"}, only: true,
 	},
 	"update-drops-recovery-generation": {
 		make:  brokenTx(func(v vtx) account.Tx { return updateDropsGenerationStore{v} }),
@@ -104,15 +104,15 @@ var recordVariants = map[string]variant{
 	},
 	"tx-totp-read-blind": {
 		make:  txBlindVariant(blindTOTP),
-		fails: []string{"rule_05_update/reads_own_writes"}, only: true,
+		fails: []string{"rule_05_update/reads_own_writes", "rule_20_fidelity/write_read_in_update"}, only: true,
 	},
 	"tx-recovery-read-blind": {
 		make:  txBlindVariant(blindRecoveryCode),
-		fails: []string{"rule_05_update/reads_own_writes"}, only: true,
+		fails: []string{"rule_05_update/reads_own_writes", "rule_20_fidelity/write_read_in_update"}, only: true,
 	},
 	"tx-temporary-read-blind": {
 		make:  txBlindVariant(blindTemporaryPassword),
-		fails: []string{"rule_05_update/reads_own_writes"}, only: true,
+		fails: []string{"rule_05_update/reads_own_writes", "rule_20_fidelity/write_read_in_update"}, only: true,
 	},
 	"tx-sso-mode-read-unset": {
 		make:  txBlindVariant(blindSSOMode),
@@ -120,7 +120,7 @@ var recordVariants = map[string]variant{
 	},
 	"tx-user-by-id-not-found": {
 		make:  txBlindVariant(blindUserByID),
-		fails: []string{"rule_05_update/reads_own_writes"}, only: true,
+		fails: []string{"rule_05_update/reads_own_writes", "rule_20_fidelity/write_read_in_update"}, only: true,
 	},
 	"tx-sso-mode-not-committed": {
 		make:  memVariant(func(m *MemStore) account.Store { return &txSSOModeUncommittedStore{m} }),

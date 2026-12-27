@@ -319,6 +319,14 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &unisolatedUpdateStore{m} }),
 		fails: []string{"rule_05_update/failure_write_back"},
 	},
+	"update-reads-less": {
+		make:  memVariant(func(m *MemStore) account.Store { return &rolelessUpdateStore{m} }),
+		fails: []string{"rule_20_fidelity/write_read_in_update"}, mention: []string{"User.Role"}, only: true,
+	},
+	"sweep-unordered": {
+		make:  memVariant(func(m *MemStore) account.Store { return &unorderedSweepStore{m} }),
+		fails: []string{"rule_05_update/sweep_beside_update"},
+	},
 	"rotation-refuses-stored-hash": {
 		make:  brokenTx(func(v vtx) account.Tx { return storedHashRotationStore{v} }),
 		fails: []string{"rule_21_activity/rotation_in_place"}, only: true,
@@ -1195,6 +1203,33 @@ func (s failureDeleteAbsentStore) DeleteAuthFailure(ctx context.Context, ref acc
 		return cmp.Or(err, errors.New("no such failure record"))
 	}
 	return s.Tx.DeleteAuthFailure(ctx, ref)
+}
+
+// rolelessUpdateStore's Update reads a user without the role View reads.
+type rolelessUpdateStore struct{ *MemStore }
+
+func (s *rolelessUpdateStore) Update(ctx context.Context, fn func(account.Tx) error) error {
+	return s.MemStore.Update(ctx, func(tx account.Tx) error { return fn(rolelessTx{tx}) })
+}
+
+type rolelessTx struct{ account.Tx }
+
+func (t rolelessTx) UserByID(ctx context.Context, id int64) (*access.User, bool, error) {
+	u, found, err := t.Tx.UserByID(ctx, id)
+	if found {
+		u.Role = ""
+	}
+	return u, found, err
+}
+
+// unorderedSweepStore's session sweep publishes without the writer lock.
+type unorderedSweepStore struct{ *MemStore }
+
+func (s *unorderedSweepStore) CleanupExpiredSessions(_ context.Context, now time.Time, timeouts access.SessionTimeouts, limit int) ([]access.SessionRef, error) {
+	tx := &memTx{s: s.snap.Load().clone()}
+	refs := tx.cleanup(now, timeouts, limit)
+	s.snap.Store(tx.s)
+	return refs, nil
 }
 
 // unisolatedUpdateStore runs each Update on the state of its start, without

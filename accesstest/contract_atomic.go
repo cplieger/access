@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -186,6 +187,7 @@ func (c *contract) update(t *testing.T) {
 	t.Run("reads_own_writes", c.updateReadsOwn)
 	t.Run("serialisable", c.updateSerialisable)
 	t.Run("failure_write_back", c.updateFailureWriteBack)
+	t.Run("sweep_beside_update", c.sweepBesideUpdate)
 	t.Run("rerun_keeps_last", c.updateRerun)
 	t.Run("grouped_commit", c.groupedCommit)
 }
@@ -444,6 +446,48 @@ func changeFailure(ctx context.Context, tx account.Tx, ref account.FailureRef, p
 		return tx.PutAuthFailure(ctx, account.FailureCount{FailureRef: ref, Count: writtenCount})
 	}
 	return tx.DeleteAuthFailures(ctx, ref.Name, []access.Method{ref.Method})
+}
+
+// sweepBesideUpdate: a sweep made while an Update is open and that Update
+// both last. A save that publishes the copy it began with, or a sweep outside
+// the writers' order, brings the swept session back or loses the save.
+func (c *contract) sweepBesideUpdate(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	now := epoch.Add(48 * time.Hour)
+	sess := newSession(mustUser(t, s, "swept").ID, epoch)
+	mustSession(t, s, sess)
+	var swept error
+	done := make(chan struct{})
+	var once sync.Once
+	err := s.Update(ctx, func(tx account.Tx) error {
+		if _, _, err := tx.SessionByHash(ctx, sess.TokenHash); err != nil {
+			return err
+		}
+		once.Do(func() {
+			go func() {
+				defer close(done)
+				_, swept = s.CleanupExpiredSessions(ctx, now, access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}, 10)
+			}()
+		})
+		select {
+		case <-done:
+		case <-time.After(writeBackWait):
+		}
+		return tx.CreateUser(ctx, newUser("saved"))
+	})
+	check(t, "Update", err)
+	select {
+	case <-done:
+	case <-time.After(changeWait):
+		t.Fatalf("CleanupExpiredSessions had not returned %v after the Update", changeWait)
+	}
+	check(t, "CleanupExpiredSessions", swept)
+	if _, found := sessionFound(t, s, sess.TokenHash); found {
+		t.Error("the session a sweep deleted during an Update is back after it")
+	}
+	if _, found, err := s.UserByUsername(ctx, "saved"); err != nil || !found {
+		t.Errorf("the user an Update made during a sweep = (%t, %v), want it found", found, err)
+	}
 }
 
 func (c *contract) updateRerun(t *testing.T) {
