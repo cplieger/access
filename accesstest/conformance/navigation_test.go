@@ -41,7 +41,7 @@ func declared(t testing.TB, w *world, route, loc string) bool {
 func TestRedirectRoutesByNavigation(t *testing.T) {
 	t.Parallel()
 	for _, pol := range policies {
-		t.Run(pol.name+"/signed_in", func(t *testing.T) {
+		t.Run(pol.name+"_signed_in", func(t *testing.T) {
 			t.Parallel()
 			w := newWorld(t, pol, options{owner: true})
 			idp := w.useIdP(t)
@@ -62,7 +62,7 @@ func TestRedirectRoutesByNavigation(t *testing.T) {
 				t.Error("the flow cookie outlived the sign-in")
 			}
 		})
-		t.Run(pol.name+"/not_linked", func(t *testing.T) {
+		t.Run(pol.name+"_not_linked", func(t *testing.T) {
 			t.Parallel()
 			w := newWorld(t, pol, options{owner: true})
 			w.useIdP(t)
@@ -75,7 +75,7 @@ func TestRedirectRoutesByNavigation(t *testing.T) {
 				t.Errorf("Location %q, want %q with declared markers", loc, want)
 			}
 		})
-		t.Run(pol.name+"/provider_refused", func(t *testing.T) {
+		t.Run(pol.name+"_provider_refused", func(t *testing.T) {
 			t.Parallel()
 			w := newWorld(t, pol, options{owner: true})
 			w.useIdP(t)
@@ -98,7 +98,7 @@ func TestRedirectRoutesByNavigation(t *testing.T) {
 				t.Error("the refused flow kept its cookie")
 			}
 		})
-		t.Run(pol.name+"/state_lost", func(t *testing.T) {
+		t.Run(pol.name+"_state_lost", func(t *testing.T) {
 			t.Parallel()
 			w := newWorld(t, pol, options{owner: true})
 			w.useIdP(t)
@@ -109,7 +109,7 @@ func TestRedirectRoutesByNavigation(t *testing.T) {
 				t.Errorf("callback %d Location %q, want 302 to %s", a.status, loc, want)
 			}
 		})
-		t.Run(pol.name+"/change_password", func(t *testing.T) {
+		t.Run(pol.name+"_change_password", func(t *testing.T) {
 			t.Parallel()
 			w := newWorld(t, pol, options{owner: true})
 			r, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, origin+"/.well-known/change-password", http.NoBody)

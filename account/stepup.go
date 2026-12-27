@@ -16,27 +16,30 @@ import (
 // an allowance slot. A wrong or locked password is ErrInvalidCredentials, a
 // session rotated or ended meanwhile ErrSessionGone.
 func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Principal, password access.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	r, sess, err := s.passwordStepUpAdmitted(ctx, c, p)
+	r, sess, stored, err := s.passwordStepUpAdmitted(ctx, c, p)
 	if err != nil {
 		return Issued{}, err
 	}
-	canonical := p.User.Username
-	res, err := s.ownCheck(c, p.User.ID)
+	res, err := s.ownCheck(c, stored)
 	if err != nil {
 		return Issued{}, err
 	}
 	defer res.Cancel() // a panic past the proof; every return settles res first
-	a := s.newAttempt(res, p.User.ID, canonical)
+	a := s.newAttempt(res, stored.ID, "")
 	a.by = sess
-	if verifyErr := s.verifyCounted(ctx, a, canonical, password, false); verifyErr != nil {
+	if verifyErr := s.verifyCounted(ctx, a, password, false); verifyErr != nil {
 		return Issued{}, verifyErr
 	}
-	var rot rotated
-	err = s.change(ctx, byClient(As(p), c), func(tx Tx, j *journal) error {
+	var (
+		rot    rotated
+		signed *access.User
+	)
+	err = s.change(ctx, byClient(As(p), c), func(tx Tx, j *journal, w writeActor) error {
 		u, cleared, commitErr := commitVerified(ctx, tx, a)
 		if commitErr != nil {
 			return commitErr
 		}
+		signed = u
 		if modeErr := requireLocal(ctx, tx, u, ErrSSOOnly); modeErr != nil {
 			return modeErr
 		}
@@ -44,7 +47,7 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 			return heldErr
 		}
 		var rotErr error
-		if rot, rotErr = s.rotate(ctx, tx, p, u.ID, access.MethodPassword); rotErr != nil {
+		if rot, rotErr = w.rotate(ctx, tx, access.MethodPassword, s.now()); rotErr != nil {
 			return rotErr
 		}
 		actor := EventActor{SessionID: rot.session.ID, UserID: rot.session.UserID}
@@ -58,29 +61,30 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 		return Issued{}, err
 	}
 	a.res.Succeed()
-	device := s.deviceCookie(p.User.ID, c)
+	device := s.deviceCookie(signed, c)
 	return Issued{Token: rot.token, DeviceCookie: device, Session: rot.session}, nil
 }
 
 // passwordStepUpAdmitted is StepUpPassword's refusals before any limiter
-// charge, in its godoc's order, the operation's Rules and p's liveSession.
-func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access.Principal) (opRules, liveSession, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+// charge, in its godoc's order, the operation's Rules, p's liveSession and
+// p's user as stored.
+func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access.Principal) (opRules, liveSession, *access.User, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginOver(c.Secure && p.Secure)
 	if err != nil {
-		return opRules{}, liveSession{}, err
+		return opRules{}, liveSession{}, nil, err
 	}
 	sess, err := requireSession(p)
 	if err != nil {
-		return opRules{}, liveSession{}, err
+		return opRules{}, liveSession{}, nil, err
 	}
 	u, err := s.ownUser(ctx, p)
 	if err != nil {
-		return opRules{}, liveSession{}, err
+		return opRules{}, liveSession{}, nil, err
 	}
 	if stepErr := answer(s.passwordStepUp(ctx, s.store, r, c, u)); stepErr != nil {
-		return opRules{}, liveSession{}, stepErr
+		return opRules{}, liveSession{}, nil, stepErr
 	}
-	return r, sess, nil
+	return r, sess, u, nil
 }
 
 // passwordStepUp is the password's step-up admission of u from c under r,
@@ -107,9 +111,9 @@ func (s *Service) passwordStepUp(ctx context.Context, tx Tx, r opRules, c Client
 
 // refuseLocked is refusal, refused, while u's record of m is locked in the
 // trust context the next counted attempt from c gets (Limiter.Trusted on
-// c's device cookie), read through tx.
+// c's device cookie under u's device generation), read through tx.
 func (s *Service) refuseLocked(ctx context.Context, tx Tx, c Client, u *access.User, m access.Method, refusal error) error { //nolint:gocritic // hugeParam: the request's Client
-	trusted := s.limiter.Trusted(ratelimit.UserKey(u.ID), c.Device)
+	trusted := s.limiter.Trusted(ratelimit.UserKey(u.ID), u.DeviceGeneration, c.Device)
 	rec, found, err := tx.AuthFailure(ctx, FailureRef{Name: failureName(s.failureMAC(), u.ID, u.Username), Method: m, Trusted: trusted})
 	switch {
 	case err != nil:

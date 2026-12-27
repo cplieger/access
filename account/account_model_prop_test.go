@@ -18,6 +18,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/admincode"
 	"github.com/cplieger/access/ratelimit"
 	"golang.org/x/text/unicode/norm"
 	"pgregory.net/rapid"
@@ -25,8 +26,8 @@ import (
 
 // TestAccountModel runs random sequences of account operations against a
 // model of what each commits, and checks the store against it after every
-// step: one enabled owner and an enabled admin, no spent or cancelled
-// temporary password that redeems, no session of a disabled, deleted or
+// step: one enabled owner and an enabled admin, no spent, replaced or ended
+// admin code that redeems, no session of a disabled, deleted or
 // re-roled user that verifies (OWASP ASVS 5.0 requirement 7.4.2), keys
 // inside their parent's scopes and expiry (RFC 6749 §6).
 func TestAccountModel(t *testing.T) {
@@ -38,8 +39,8 @@ func TestAccountModel(t *testing.T) {
 		rt.Repeat(map[string]func(*rapid.T){
 			"createUser":    m.createUser,
 			"signIn":        m.signIn,
-			"issueTemp":     m.issueTemp,
-			"redeemTemp":    m.redeemTemp,
+			"issueCode":     m.issueCode,
+			"redeemCode":    m.redeemCode,
 			"replaySpent":   m.replaySpent,
 			"setPassword":   m.setPassword,
 			"stepUp":        m.stepUp,
@@ -99,16 +100,17 @@ func modelDigest(salt []byte, password string) string {
 }
 
 type modelUser struct {
-	temp     access.Secret // the live temporary password; zero for none
+	code     access.Secret // the live admin code; zero for none
+	codeLost account.Lost
 	name     string
 	password string // "" holds none
 	role     access.Role
 	id       int64
 	enabled  bool
 	owner    bool
-	// tempDormant is the record's Dormant: issued while the mode kept the
-	// user's local methods dormant.
-	tempDormant bool
+	// codeLink is a link code: issued while the mode kept the user's local
+	// methods dormant.
+	codeLink bool
 }
 
 type modelSession struct {
@@ -142,7 +144,7 @@ type accountModel struct {
 	sessions []modelSession
 	retired  []modelSession
 	revoked  []access.Secret
-	spent    []credentialUse // temporary passwords spent, burned, replaced, withdrawn or deleted
+	spent    []credentialUse // admin codes spent, replaced or ended
 	gone     []credentialUse // deleted users' last passwords
 	mode     account.SSOMode
 	n        int
@@ -313,8 +315,17 @@ func (m *accountModel) revokeKeys(userID int64) {
 }
 
 func (m *accountModel) spend(u *modelUser) {
-	m.spent = append(m.spent, credentialUse{secret: u.temp, name: u.name})
-	u.temp, u.tempDormant = access.Secret{}, false
+	m.spent = append(m.spent, credentialUse{secret: u.code, name: u.name})
+	u.code, u.codeLost, u.codeLink = access.Secret{}, "", false
+}
+
+// endCode spends u's sign-in code, which a change of its account ended (the
+// recovery generation raised, or the account deleted). A link code is
+// answered from the code table alone, so it stays.
+func (m *accountModel) endCode(u *modelUser) {
+	if !u.code.IsZero() && !u.codeLink {
+		m.spend(u)
+	}
 }
 
 func requireErr(rt *rapid.T, what string, err, want error) {
@@ -364,7 +375,7 @@ func (m *accountModel) signIn(rt *rapid.T) {
 		}
 	}
 	out, err := m.f.svc.PasswordLogin(m.t.Context(), m.client(), account.Credentials{Username: target.name, Password: access.NewSecret(pw)})
-	if u == nil || !u.enabled || u.password == "" || pw != u.password || !u.temp.IsZero() || m.dormant(u) {
+	if u == nil || !u.enabled || u.password == "" || pw != u.password || m.dormant(u) {
 		requireErr(rt, "PasswordLogin("+target.name+")", err, account.ErrInvalidCredentials)
 		return
 	}
@@ -375,63 +386,92 @@ func (m *accountModel) signIn(rt *rapid.T) {
 	m.sessions = append(m.sessions, modelSession{token: in.Token, userID: u.id})
 }
 
-// issueTemp is an out-of-band temporary password for an enabled user.
-func (m *accountModel) issueTemp(rt *rapid.T) {
+// issueCode is an out-of-band admin code for an enabled user under a drawn
+// answer: a link code while the mode keeps the user dormant, and the
+// clearing table's effects on what the model holds.
+func (m *accountModel) issueCode(rt *rapid.T) {
 	u := m.pickUser(rt, "target", func(u *modelUser) bool { return u.enabled })
+	lost := rapid.SampledFrom([]account.Lost{account.LostNothing, account.LostSecondFactor, account.LostEverything}).Draw(rt, "lost")
 	keep := rapid.Bool().Draw(rt, "keepKeys")
-	issued, err := m.f.svc.SetTemporaryPassword(m.t.Context(), socket, u.id, account.TemporaryPasswordOptions{KeepKeys: keep})
-	dormant := m.dormant(u)
-	if err != nil || issued.Dormant != dormant {
-		rt.Fatalf("SetTemporaryPassword(%s) = dormant %v, %v; want dormant %v", u.name, issued.Dormant, err, dormant)
+	issued, err := m.f.svc.IssueAdminCode(m.t.Context(), socket, u.id, account.AdminCodeOptions{Lost: lost, KeepKeys: keep})
+	link := m.dormant(u)
+	if lost == account.LostNothing && !link && u.password == "" {
+		requireErr(rt, "IssueAdminCode(nothing) for "+u.name+" holding no password", err, account.ErrAdminCodeUnredeemable)
+		return
 	}
-	if !u.temp.IsZero() {
+	if err != nil || issued.Link != link {
+		rt.Fatalf("IssueAdminCode(%s, %s) = link %v, %v; want link %v", u.name, lost, issued.Link, err, link)
+	}
+	if !u.code.IsZero() {
 		m.spend(u)
 	}
-	u.temp, u.tempDormant = issued.Password, dormant
-	if !dormant {
-		u.password = ""
+	u.code, u.codeLost, u.codeLink = issued.Code, lost, link
+	if lost == account.LostNothing {
+		return
 	}
 	m.endSessions(u.id, nil)
-	if !keep {
-		m.revokeKeys(u.id)
+	if lost == account.LostEverything {
+		u.password = ""
+		if !keep {
+			m.revokeKeys(u.id)
+		}
 	}
 }
 
-// redeemTemp signs in with a live temporary password, and chooses a new
-// password when the step allows it.
-func (m *accountModel) redeemTemp(rt *rapid.T) {
-	u := m.pickUser(rt, "holder", func(u *modelUser) bool { return !u.temp.IsZero() })
+// redeemCode redeems a live admin code: a link code answers Link and
+// spends nothing; a sign-in code misses while the mode keeps its account
+// dormant, and that miss deletes it (a code whose kind no longer fits),
+// and else is spent and opens the password sign-in or, with no
+// password left, the set-credential step, which a new password may
+// complete.
+func (m *accountModel) redeemCode(rt *rapid.T) {
+	u := m.pickUser(rt, "holder", func(u *modelUser) bool { return !u.code.IsZero() })
 	c := m.client()
-	out, err := m.f.svc.PasswordLogin(m.t.Context(), c, account.Credentials{Username: u.name, Password: u.temp})
-	what := fmt.Sprintf("PasswordLogin(%s, its temporary password)", u.name)
+	out, err := m.f.svc.RedeemAdminCode(m.t.Context(), c, u.code)
+	what := fmt.Sprintf("RedeemAdminCode(%s, %s)", u.name, u.codeLost)
 	switch {
-	case !u.enabled, m.dormant(u):
-		requireErr(rt, what, err, account.ErrInvalidCredentials)
+	case u.codeLink:
+		if err != nil || !out.Link {
+			rt.Fatalf("%s of a link code = %+v, %v; want Link", what, out, err)
+		}
 		return
-	case err != nil || out.Pending == nil || out.Pending.Next != account.NextSetCredential:
-		rt.Fatalf("%s = %+v, %v; want a set_credential ticket", what, out.Pending, err)
+	case m.dormant(u):
+		requireErr(rt, what+" while the mode keeps the account dormant", err, access.ErrTokenInvalid)
+		m.spend(u)
+		return
+	case err != nil:
+		rt.Fatalf("%s = %v", what, err)
 	}
 	m.spend(u)
+	if u.password != "" {
+		if out.Pending != nil || out.Username != u.name {
+			rt.Fatalf("%s = %+v; want the password sign-in of %s", what, out, u.name)
+		}
+		return
+	}
+	if out.Pending == nil || out.Pending.Next != account.NextSetCredential {
+		rt.Fatalf("%s = %+v; want a set_credential ticket", what, out.Pending)
+	}
 	if !rapid.Bool().Draw(rt, "complete") {
 		return
 	}
 	pw := m.newPassword()
 	set, err := m.f.svc.SetCredentialPassword(m.t.Context(), c, out.Pending.Ticket, access.NewSecret(pw))
-	if err != nil || set.CredentialSet == nil {
-		rt.Fatalf("SetCredentialPassword(%s) = %+v, %v; want the credential set with no session", u.name, set, err)
+	if err != nil || set.Pending != nil || set.SignedIn.User == nil {
+		rt.Fatalf("SetCredentialPassword(%s) = %+v, %v; want a sign-in", u.name, set, err)
 	}
 	u.password = pw
+	m.sessions = append(m.sessions, modelSession{token: set.SignedIn.Token, userID: u.id})
 }
 
-// replaySpent presents a temporary password already spent, burned,
-// replaced, withdrawn or deleted.
+// replaySpent presents an admin code already spent, replaced or ended.
 func (m *accountModel) replaySpent(rt *rapid.T) {
 	if len(m.spent) == 0 {
 		rt.Skip("nothing spent")
 	}
 	use := rapid.SampledFrom(m.spent).Draw(rt, "spent")
-	_, err := m.f.svc.PasswordLogin(m.t.Context(), m.client(), account.Credentials{Username: use.name, Password: use.secret})
-	requireErr(rt, "a spent temporary password of "+use.name, err, account.ErrInvalidCredentials)
+	_, err := m.f.svc.RedeemAdminCode(m.t.Context(), m.client(), use.secret)
+	requireErr(rt, "a spent admin code of "+use.name, err, access.ErrTokenInvalid)
 }
 
 func (m *accountModel) setPassword(rt *rapid.T) {
@@ -464,6 +504,7 @@ func (m *accountModel) setPassword(rt *rapid.T) {
 		rt.Fatalf("SetPassword(%s) = %v", u.name, err)
 	}
 	u.password = pw
+	m.endCode(u)
 	next := m.rotate(s, set.Issued.Token)
 	m.endSessions(u.id, &next)
 }
@@ -537,6 +578,7 @@ func (m *accountModel) updateUser(rt *rapid.T) {
 	if err != nil {
 		rt.Fatalf("UpdateUser(%s, role %v, enabled %v) = %v", u.name, flipRole, !flipRole, err)
 	}
+	m.endCode(u)
 	switch {
 	case flipRole:
 		u.role = role
@@ -563,9 +605,7 @@ func (m *accountModel) deleteUser(rt *rapid.T) {
 	}
 	m.endSessions(u.id, nil)
 	m.revokeKeys(u.id)
-	if !u.temp.IsZero() {
-		m.spend(u)
-	}
+	m.endCode(u)
 	if u.password != "" {
 		m.gone = append(m.gone, credentialUse{secret: access.NewSecret(u.password), name: u.name})
 	}
@@ -674,12 +714,13 @@ func (m *accountModel) rotateKey(rt *rapid.T) {
 }
 
 // applySSO stores a mode out of band: SSOOnly needs an owner holding a
-// password or a live temporary password; it ends every non-owner's local
-// sessions, and leaving it withdraws each dormant temporary password.
+// password or a live second_factor or everything admin code; it ends every
+// non-owner's local sessions.
 func (m *accountModel) applySSO(rt *rapid.T) {
 	to := rapid.SampledFrom([]account.SSOMode{account.SSOAlongside, account.SSOForLinked, account.SSOOnly}).Draw(rt, "mode")
 	err := m.f.svc.ApplySSO(m.t.Context(), socket, to)
-	if to == account.SSOOnly && m.owner().password == "" && m.owner().temp.IsZero() {
+	owner := m.owner()
+	if to == account.SSOOnly && owner.password == "" && (owner.code.IsZero() || owner.codeLost == account.LostNothing) {
 		if reasonOf(err) != account.ReasonOwnerNeedsBreakGlass {
 			rt.Fatalf("ApplySSO(only) with an owner holding no password = %v, want owner_needs_break_glass", err)
 		}
@@ -693,8 +734,6 @@ func (m *accountModel) applySSO(rt *rapid.T) {
 		case u.owner:
 		case to == account.SSOOnly:
 			m.endSessions(u.id, nil)
-		case m.mode == account.SSOOnly && u.tempDormant:
-			m.spend(u)
 		}
 	}
 	m.mode = to
@@ -741,12 +780,14 @@ func (m *accountModel) check(rt *rapid.T) {
 	m.checkKeys(rt, stored)
 }
 
-// checkRecords holds u's temporary password and sessions as stored against
-// the model's.
+// checkRecords holds u's live admin code, as the code table keeps it, and
+// its sessions as stored against the model's.
 func (m *accountModel) checkRecords(rt *rapid.T, su *access.User, mu *modelUser) {
-	rec, found, err := m.f.mem.TemporaryPasswordByUserID(m.t.Context(), su.ID)
-	if err != nil || found != !mu.temp.IsZero() || (found && rec.Dormant != mu.tempDormant) {
-		rt.Fatalf("user %s's temporary password: stored %v (dormant %v), %v; the model holds %v (dormant %v)", su.Username, found, rec.Dormant, err, !mu.temp.IsZero(), mu.tempDormant)
+	if !mu.code.IsZero() {
+		want, _ := admincode.Parse(mu.code.Reveal())
+		if digest, lost, link, ok := account.LiveAdminCode(m.f.svc, su.ID); !ok || digest != want || lost != mu.codeLost || link != mu.codeLink {
+			rt.Fatalf("user %s's code in the table: held %t, %s, link %t; the model holds %s, link %t", su.Username, ok, lost, link, mu.codeLost, mu.codeLink)
+		}
 	}
 	sessions, err := m.f.mem.SessionsByUserID(m.t.Context(), su.ID)
 	if err != nil || len(sessions) != len(m.sessionsWhere(func(s modelSession, _ *modelUser) bool { return s.userID == su.ID })) {

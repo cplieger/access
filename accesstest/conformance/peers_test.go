@@ -126,7 +126,7 @@ func TestPeerObjects(t *testing.T) {
 	t.Parallel()
 	for _, row := range peerRows(t) {
 		for _, via := range []string{"go", "http"} {
-			t.Run(row.route+"/"+via, func(t *testing.T) {
+			t.Run(row.route+"_"+via, func(t *testing.T) {
 				t.Parallel()
 				w, alice, bob := peers(t)
 				id := row.target(t, w, bob)

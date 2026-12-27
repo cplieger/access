@@ -173,7 +173,7 @@ func TestManageUsersKeyRecovery(t *testing.T) {
 				return err
 			},
 			"StepUpCode": func() error {
-				_, err := w.f.svc.StepUpCode(ctx, localClient, p, "000000")
+				_, err := w.f.svc.StepUpCode(ctx, localClient, p, access.NewSecret("000000"))
 				return err
 			},
 		} {

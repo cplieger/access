@@ -450,7 +450,7 @@ func TestIdPEndpointBodyBytes(t *testing.T) {
 		return b
 	}
 	for _, path := range []string{"/.well-known/openid-configuration", "/jwks"} {
-		t.Run(strings.Trim(path, "/."), func(t *testing.T) {
+		t.Run(strings.ReplaceAll(strings.Trim(path, "/."), "/", "_"), func(t *testing.T) {
 			resp, err := idp.Client().Get(idp.Issuer() + path)
 			if err != nil {
 				t.Fatal(err)

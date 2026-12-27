@@ -40,17 +40,18 @@ func refusedFetch(t *testing.T, what string, err error) {
 // a terminating "/", followed by /.well-known/openid-configuration.
 func TestFetch_WellKnownURL(t *testing.T) {
 	t.Parallel()
-	for issuer, want := range map[string]string{
-		"https://idp.example":              "https://idp.example/.well-known/openid-configuration",
-		"https://idp.example/":             "https://idp.example/.well-known/openid-configuration",
-		"https://idp.example/realms/main":  "https://idp.example/realms/main/.well-known/openid-configuration",
-		"https://idp.example/realms/main/": "https://idp.example/realms/main/.well-known/openid-configuration",
-		"https://tenant.auth0.com/":        "https://tenant.auth0.com/.well-known/openid-configuration",
-		"https://idp.example:8443/x":       "https://idp.example:8443/x/.well-known/openid-configuration",
-		"https://idp.example//":            "https://idp.example//.well-known/openid-configuration",
+	for _, c := range []struct{ name, issuer, want string }{
+		{"host", "https://idp.example", "https://idp.example/.well-known/openid-configuration"},
+		{"host_terminating_slash", "https://idp.example/", "https://idp.example/.well-known/openid-configuration"},
+		{"path", "https://idp.example/realms/main", "https://idp.example/realms/main/.well-known/openid-configuration"},
+		{"path_terminating_slash", "https://idp.example/realms/main/", "https://idp.example/realms/main/.well-known/openid-configuration"},
+		{"other_host_terminating_slash", "https://tenant.auth0.com/", "https://tenant.auth0.com/.well-known/openid-configuration"},
+		{"port_and_path", "https://idp.example:8443/x", "https://idp.example:8443/x/.well-known/openid-configuration"},
+		{"two_terminating_slashes", "https://idp.example//", "https://idp.example//.well-known/openid-configuration"},
 	} {
-		t.Run(issuer, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
+			issuer := c.issuer
 			body := docFor(t, issuer, nil)
 			idp := &fakeIdP{serve: func(*http.Request) *http.Response { return answer(http.StatusOK, bytes.NewReader(body)) }}
 			var asked atomic.Int32
@@ -58,8 +59,8 @@ func TestFetch_WellKnownURL(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Fetch = %v, want nil", err)
 			}
-			if got := idp.requested(); !slices.Equal(got, []string{want}) {
-				t.Errorf("requested %q, want [%q]", got, want)
+			if got := idp.requested(); !slices.Equal(got, []string{c.want}) {
+				t.Errorf("requested %q, want [%q]", got, c.want)
 			}
 			base := strings.TrimSuffix(issuer, "/")
 			wantDoc := discovery.Document{

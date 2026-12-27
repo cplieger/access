@@ -16,6 +16,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/admincode"
 	"github.com/cplieger/go/errcode"
 )
 
@@ -128,9 +129,10 @@ func memberName(f *reflect.StructField) string {
 // that its value must meet, so typedStage refuses it beside every other
 // member.
 const (
-	ruleNonempty = "nonempty" // a string the request always needs: "" is required
-	ruleObject   = "object"   // a JSON object, its content its reader's to judge
-	ruleChoice   = "choice"   // a JSON object of at most maxSetupChoiceBytes
+	ruleNonempty  = "nonempty"  // a string the request always needs: "" is required
+	ruleAdminCode = "admincode" // a nonempty string admincode.Parse reads as a code
+	ruleObject    = "object"    // a JSON object, its content its reader's to judge
+	ruleChoice    = "choice"    // a JSON object of at most maxSetupChoiceBytes
 )
 
 // maxSetupChoiceBytes caps setup_choice, the bound bolttable's lifecycle
@@ -145,14 +147,27 @@ func memberFields(key string, f *reflect.StructField, value jsontext.Value) []er
 	}
 	rule := f.Tag.Get("wire")
 	switch {
-	case rule == ruleNonempty && string(value) == `""`:
+	case (rule == ruleNonempty || rule == ruleAdminCode) && string(value) == `""`:
 		return []errcode.Field{{Path: key, Code: errcode.FieldRequired}}
+	case rule == ruleAdminCode && !isAdminCode(value):
+		return []errcode.Field{{Path: key, Code: errcode.FieldPattern}}
 	case (rule == ruleObject || rule == ruleChoice) && value.Kind() != '{':
 		return []errcode.Field{{Path: key, Code: errcode.FieldMalformed}}
 	case rule == ruleChoice && len(value) > maxSetupChoiceBytes:
 		return []errcode.Field{{Path: key, Code: errcode.FieldRange, Range: &errcode.Range{Max: new(int64(maxSetupChoiceBytes)), Of: errcode.RangeBytes}}}
 	}
 	return nil
+}
+
+// isAdminCode reports whether value, a JSON string, is one admincode.Parse
+// reads as a code: its format and checksum, with no lookup.
+func isAdminCode(value jsontext.Value) bool {
+	var typed string
+	if json.Unmarshal(value, &typed) != nil {
+		return false
+	}
+	_, ok := admincode.Parse(typed)
+	return ok
 }
 
 // armFields refuses the arms of union t, whose members carry an `arm` tag,
@@ -283,7 +298,7 @@ func decodeRemoval(w http.ResponseWriter, r *http.Request) (account.Removal, err
 func proofOf(req SecondFactorProof) account.SecondFactorProof {
 	switch {
 	case req.Code != "":
-		return account.ProofCode(req.Code)
+		return account.ProofCode(access.NewSecret(req.Code))
 	case req.Ceremony != "":
 		return account.ProofPasskey(req.Ceremony, req.Assertion)
 	}

@@ -118,8 +118,11 @@ func TestFlowFrame(t *testing.T) {
 			case wiring.OIDCConfirm:
 				s.flow.Subject = string(rapid.SliceOfN(rapid.ByteRange(0x20, 0x7e), 1, maxSubjectBytes).Draw(t, "subject"))
 				s.flow.Attempt = rapid.StringN(1, -1, maxAttemptBytes).Draw(t, "attempt")
-			case wiring.OIDCSignIn, wiring.OIDCRecover:
+			case wiring.OIDCRecover:
+				s.flow.CodeDigest = rapid.SliceOfN(rapid.Byte(), codeDigestBytes, codeDigestBytes).Draw(t, "codeDigest")
+			case wiring.OIDCSignIn:
 			}
+			s.flow.Deadline = s.flow.BeganAt.Add(flowLifetime)
 			got, ok := decodeFlowState(s.encode())
 			if !ok {
 				t.Fatalf("decodeFlowState(encode(%+v)) refused", s)
@@ -149,7 +152,8 @@ func TestFlowFrame(t *testing.T) {
 		}
 		cases := map[string][]byte{
 			"trailing byte": append(slices.Clone(frame), 0),
-			"version 6":     append([]byte{6}, frame[1:]...),
+			"version 7":     append([]byte{7}, frame[1:]...),
+			"version 5":     version5Frame(&good),
 			"version 4":     version4Frame(&good),
 			"version 3":     version3Frame(&good),
 			"version 2":     version2Frame(&good),
@@ -191,6 +195,11 @@ func TestFlowFrame(t *testing.T) {
 			"confirm with a control byte": func(s *flowState) {
 				s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm, Subject: "ali\nce", Attempt: "a"}
 			},
+			"recovery without a digest": func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCRecover} },
+			"recovery with a short digest": func(s *flowState) {
+				s.flow = wiring.OIDCFlow{Intent: wiring.OIDCRecover, CodeDigest: make([]byte, codeDigestBytes-1)}
+			},
+			"step-up with a code digest": func(s *flowState) { s.flow.CodeDigest = make([]byte, codeDigestBytes) },
 		} {
 			s := sampleFlowState()
 			mod(&s)
@@ -208,6 +217,15 @@ func TestFlowFrame(t *testing.T) {
 			}
 		}
 	})
+}
+
+// version5Frame is s in the frame before the code digest: version byte 5
+// and no trailing digest field, refused so a recovery begun under that
+// layout fails closed.
+func version5Frame(s *flowState) []byte {
+	b := version4Frame(s)
+	b[0] = 5
+	return appendString(b, s.flow.Attempt)
 }
 
 // version4Frame is s in the frame before the attempt: version byte 4 and
@@ -392,8 +410,9 @@ func TestBeginFitsTheFlowNewProviderSized(t *testing.T) {
 	session := access.CookieConfig{Name: strings.Repeat("n", access.MaxCookieNameBytes)}
 	redirect := "/" + strings.Repeat("a", access.MaxOIDCRedirectBytes-1)
 	for name, req := range map[string]wiring.OIDCBegin{
-		"step_up": {Intent: wiring.OIDCStepUp, SessionID: strings.Repeat("f", maxSessionIDBytes), SessionDigest: make([]byte, maxSessionDigestBytes), UserID: math.MaxInt64, Redirect: redirect},
-		"invite":  {Intent: wiring.OIDCInvite, InviteHash: []byte(strings.Repeat("f", maxInviteHashBytes)), Redirect: redirect},
+		"step_up":  {Intent: wiring.OIDCStepUp, SessionID: strings.Repeat("f", maxSessionIDBytes), SessionDigest: make([]byte, maxSessionDigestBytes), UserID: math.MaxInt64, Redirect: redirect},
+		"invite":   {Intent: wiring.OIDCInvite, InviteHash: []byte(strings.Repeat("f", maxInviteHashBytes)), Redirect: redirect},
+		"recovery": {Intent: wiring.OIDCRecover, CodeDigest: make([]byte, codeDigestBytes), Redirect: redirect},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -420,6 +439,18 @@ func TestCheckBeginInviteHash(t *testing.T) {
 		req := wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: make([]byte, n)}
 		if err := checkBegin(&req); (err == nil) != ok || err != nil && !errors.Is(err, access.ErrOIDCFlowInvalid) {
 			t.Errorf("check() of a %d-byte invite hash = %v, want ok %t, else access.ErrOIDCFlowInvalid", n, err, ok)
+		}
+	}
+}
+
+// TestCheckBeginCodeDigest is checkBegin's recovery arm: a code digest of
+// exactly codeDigestBytes, which no other intent carries.
+func TestCheckBeginCodeDigest(t *testing.T) {
+	t.Parallel()
+	for n, ok := range map[int]bool{0: false, 1: false, codeDigestBytes - 1: false, codeDigestBytes: true, codeDigestBytes + 1: false} {
+		req := wiring.OIDCBegin{Intent: wiring.OIDCRecover, CodeDigest: make([]byte, n)}
+		if err := checkBegin(&req); (err == nil) != ok || err != nil && !errors.Is(err, access.ErrOIDCFlowInvalid) {
+			t.Errorf("check() of a %d-byte code digest = %v, want ok %t, else access.ErrOIDCFlowInvalid", n, err, ok)
 		}
 	}
 }

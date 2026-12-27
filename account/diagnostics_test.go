@@ -35,19 +35,7 @@ type foreignStore struct {
 	account.Store
 	panicTokens atomic.Bool // the next token cleanup panics
 	failUpdates atomic.Bool // every Update rolls back, answering errForeign
-	failDeletes atomic.Bool // likewise each Update deleting a temporary password
 	failSweeps  atomic.Bool // every sweep call outside an Update fails, answering errForeign
-}
-
-// deleteSpy records whether its Update deleted a temporary password.
-type deleteSpy struct {
-	account.Tx
-	deleted bool
-}
-
-func (tx *deleteSpy) DeleteTemporaryPassword(ctx context.Context, userID int64) error {
-	tx.deleted = true
-	return tx.Tx.DeleteTemporaryPassword(ctx, userID)
 }
 
 func (s *foreignStore) CleanupExpiredOneTimeTokens(ctx context.Context, now time.Time) (int64, error) {
@@ -83,11 +71,10 @@ func (s *foreignStore) UsersWaiting(ctx context.Context, limit int) ([]access.Us
 
 func (s *foreignStore) Update(ctx context.Context, fn func(account.Tx) error) error {
 	return s.Store.Update(ctx, func(tx account.Tx) error {
-		spy := &deleteSpy{Tx: tx}
-		if err := fn(spy); err != nil {
+		if err := fn(tx); err != nil {
 			return err
 		}
-		if s.failUpdates.Load() || spy.deleted && s.failDeletes.Load() {
+		if s.failUpdates.Load() {
 			return errForeign
 		}
 		return nil

@@ -53,7 +53,7 @@ func (w *world) enrolTOTP(t testing.TB, name string) access.Secret {
 	if err != nil {
 		t.Fatalf("BeginTOTP: %v", err)
 	}
-	out, err := w.svc.FinishTOTP(t.Context(), client(), p, account.TOTPFinish{Ticket: en.Ticket, Code: codeNow(secretOf(t, en.Text))})
+	out, err := w.svc.FinishTOTP(t.Context(), client(), p, account.TOTPFinish{Ticket: en.Ticket, Code: access.NewSecret(codeNow(secretOf(t, en.Text)))})
 	if err != nil {
 		t.Fatalf("FinishTOTP: %v", err)
 	}
@@ -77,7 +77,7 @@ func (w *world) enrolPasskey(t testing.TB, name string) *accesstest.PasskeyDevic
 }
 
 // pending is name's pending sign-in after a correct secret, which its
-// second factor, the second-factor rule or a temporary password makes pend.
+// second factor or the second-factor rule makes pend.
 func (w *world) pending(t testing.TB, name string, secret access.Secret) access.Secret {
 	t.Helper()
 	out, err := w.svc.PasswordLogin(t.Context(), client(), account.Credentials{Username: name, Password: secret})
@@ -87,14 +87,19 @@ func (w *world) pending(t testing.TB, name string, secret access.Secret) access.
 	return out.Pending.Ticket
 }
 
-// temporaryPassword issues name a temporary password out of band.
-func (w *world) temporaryPassword(t testing.TB, name string) access.Secret {
+// setCredentialTicket issues name an everything admin code out of band and
+// redeems it, answering the set-credential step it opens.
+func (w *world) setCredentialTicket(t testing.TB, name string) access.Secret {
 	t.Helper()
-	out, err := w.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("conformance"), w.user(t, name).ID, account.TemporaryPasswordOptions{})
+	issued, err := w.svc.IssueAdminCode(t.Context(), account.OutOfBand("conformance"), w.user(t, name).ID, account.AdminCodeOptions{Lost: account.LostEverything})
 	if err != nil {
-		t.Fatalf("SetTemporaryPassword: %v", err)
+		t.Fatalf("IssueAdminCode: %v", err)
 	}
-	return out.Password
+	out, err := w.svc.RedeemAdminCode(t.Context(), client(), issued.Code)
+	if err != nil || out.Pending == nil {
+		t.Fatalf("RedeemAdminCode(%s) = %+v, %v; want a set-credential step", name, out, err)
+	}
+	return out.Pending.Ticket
 }
 
 // post is a same-origin request for name's route carrying c.

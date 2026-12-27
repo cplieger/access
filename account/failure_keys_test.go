@@ -48,7 +48,7 @@ func TestFailureKeysMovedOnce(t *testing.T) {
 	}
 	start := func(t *testing.T, p *pwFixture) (*account.Service, error) {
 		t.Helper()
-		svc, err := account.New(t.Context(), otherProcess(t, p.cfg))
+		svc, err := p.newService(t.Context(), otherProcess(t, p.cfg), account.Hooks{})
 		if err == nil {
 			t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
 		}
@@ -219,7 +219,7 @@ func TestFailureKeysMovedOnce(t *testing.T) {
 			fs, p, _ := upgraded(t)
 			legacy := account.LegacyFailureName(p.svc, "alice")
 			fs.refuseCall("PutAuthFailure", fmt.Errorf("store: record %s: %w", legacy, errFault))
-			_, err := account.New(ctxOf(t), otherProcess(t, p.cfg))
+			_, err := p.newService(ctxOf(t), otherProcess(t, p.cfg), account.Hooks{})
 			if !errors.Is(err, account.ErrFailureMoveUnconfirmed) || !errors.Is(err, cause) || errors.Is(err, access.ErrAuthBackend) {
 				t.Fatalf("New whose context ended (%v) = %v, want ErrFailureMoveUnconfirmed with that cause and no backend failure", cause, err)
 			}

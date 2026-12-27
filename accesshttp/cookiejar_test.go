@@ -290,12 +290,9 @@ func TestCookiesHTTPSOnly(t *testing.T) {
 }
 
 // sessionCookieCases are the passthrough cases whose answer sets a session
-// cookie: all but the refused sign-in, the key-authenticated mint, which
-// has no session to rotate, and a temporary password's replacements, which
-// issue none.
+// cookie: all but the refusals and the cookieless successes.
 func sessionCookieCases() []passthroughCase {
-	sessionless := []string{"key_mint_key", "set_credential_password", "set_credential_passkey"}
-	return slices.DeleteFunc(passthroughCases(), func(c passthroughCase) bool { return c.want != "" || slices.Contains(sessionless, c.name) })
+	return slices.DeleteFunc(passthroughCases(), func(c passthroughCase) bool { return c.want != "" || c.cookieless })
 }
 
 // TestSessionCookieLifetimeHTTP pins each cookie's lifetime on a secure

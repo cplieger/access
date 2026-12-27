@@ -2,7 +2,6 @@ package account_test
 
 import (
 	"errors"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -11,19 +10,19 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// authTimeIn fails unless got is the auth_time an IdP wrote offset from a
-// provider sign-in between lo and hi, to the second a NumericDate carries.
-func authTimeIn(t *testing.T, what string, got, lo, hi time.Time, offset time.Duration) {
+// authTimeAt fails unless got is the auth_time an IdP wrote for a provider
+// sign-in at at, to the second a NumericDate carries.
+func authTimeAt(t *testing.T, what string, got, at time.Time) {
 	t.Helper()
-	if s := got.Unix(); got.IsZero() || s < lo.Add(offset).Unix() || s > hi.Add(offset).Unix() {
-		t.Errorf("%s AuthTime = %v, want the provider's auth_time, %v from a sign-in between %v and %v", what, got, offset, lo, hi)
+	if want := at.Truncate(time.Second); !got.Equal(want) {
+		t.Errorf("%s AuthTime = %v, want the provider's auth_time %v", what, got, want)
 	}
 }
 
-// clockedOIDC is an OIDC fixture for o whose Service, provider and IdP read
-// one test clock, so a forced flow's provider sign-in and its callback can
-// fall at different times.
-func clockedOIDC(t *testing.T, o pwOptions) (*oidcFixture, *testClock) {
+// clockedOIDC is an OIDC fixture for o and an IdP for idp whose Service,
+// provider and IdP read one test clock, so a provider sign-in and its
+// callback can fall at different times.
+func clockedOIDC(t *testing.T, o pwOptions, idp accesstest.IdPOptions) (*oidcFixture, *testClock) {
 	t.Helper()
 	clock := newTestClock(time.Now())
 	edit := o.edit
@@ -33,7 +32,8 @@ func clockedOIDC(t *testing.T, o pwOptions) (*oidcFixture, *testClock) {
 			edit(c)
 		}
 	}
-	return newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Now: clock.now}), o), clock
+	idp.Now = clock.now
+	return newOIDCFixture(t, newOIDCRig(t, idp), o), clock
 }
 
 // sessionAt is a full password session of u, signed in and active at at.
@@ -44,8 +44,8 @@ func sessionAt(t *testing.T, u *access.User, at time.Time) access.Session {
 	return s
 }
 
-// callbackDelay is how long after a forced flow's provider sign-in the
-// clocked cases run its callback.
+// callbackDelay is how long after a provider sign-in the clocked cases run
+// its callback.
 const callbackDelay = 30 * time.Second
 
 // recentAuth is RequireRecentAuth of the session token names on f.
@@ -58,17 +58,17 @@ func recentAuth(t *testing.T, f *oidcFixture, token access.Secret) error {
 	return f.svc.RequireRecentAuth(p)
 }
 
-// eventsWithin fails unless every entry of kind f journalled is stamped
-// between lo and hi, the operation's time rather than the provider's.
-func eventsWithin(t *testing.T, f *oidcFixture, kind account.EventKind, lo, hi time.Time) {
+// eventsAt fails unless every entry of kind f journalled is stamped at, the
+// operation's time rather than the provider's.
+func eventsAt(t *testing.T, f *oidcFixture, kind account.EventKind, at time.Time) {
 	t.Helper()
 	evs := eventsOf(f.events, kind)
 	if len(evs) == 0 {
 		t.Fatalf("no %s entry", kind)
 	}
 	for _, ev := range evs {
-		if ev.At.Before(lo) || ev.At.After(hi) {
-			t.Errorf("%s at %v, want the operation's time, between %v and %v", kind, ev.At, lo, hi)
+		if !ev.At.Equal(at) {
+			t.Errorf("%s at %v, want the operation's time %v", kind, ev.At, at)
 		}
 	}
 }
@@ -81,68 +81,72 @@ func eventsWithin(t *testing.T, f *oidcFixture, kind account.EventKind, lo, hi t
 // operation's time.
 func TestOIDCSessionAuthTime(t *testing.T) {
 	t.Parallel()
-	// signIn is alice, linked to an IdP for o, signed in through it, with
-	// the times before the IdP started and after the finish.
-	signIn := func(t *testing.T, o accesstest.IdPOptions) (f *oidcFixture, in account.SignedIn, lo, hi time.Time) {
+	// signIn is alice, linked to an IdP for o, signed in through it
+	// callbackDelay after the IdP started, whose silent sign-in is at started.
+	signIn := func(t *testing.T, o accesstest.IdPOptions) (f *oidcFixture, clock *testClock, in account.SignedIn, started time.Time) {
 		t.Helper()
-		lo = time.Now()
-		f = newOIDCFixture(t, newOIDCRig(t, o), pwOptions{})
+		f, clock = clockedOIDC(t, pwOptions{}, o)
+		started = clock.now()
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		linkIdentity(t, f.mem, u, f.rig.identity())
-		out, err := f.complete(t, localClient, f.signInFlow(t))
+		cb := f.signInFlow(t)
+		clock.add(callbackDelay)
+		out, err := f.complete(t, localClient, cb)
 		if err != nil || out.Kind != account.OutcomeSignedIn {
 			t.Fatalf("OIDCFinish = %+v, %v; want SignedIn", out, err)
 		}
-		return f, out.SignedIn, lo, time.Now()
+		return f, clock, out.SignedIn, started
 	}
 	t.Run("sign_in_missing_then_step_up", func(t *testing.T) {
 		t.Parallel()
-		f, in, lo, hi := signIn(t, accesstest.IdPOptions{OmitAuthTime: true})
+		f, clock, in, started := signIn(t, accesstest.IdPOptions{OmitAuthTime: true})
 		if got := storedSession(t, f.mem, in.User.ID, in.Session.ID); !got.AuthTime.IsZero() || !in.Session.AuthTime.IsZero() {
 			t.Errorf("stored AuthTime %v, answered %v; want the zero time for a provider that stated none", got.AuthTime, in.Session.AuthTime)
 		}
-		eventsWithin(t, f, account.EventSignedIn, lo, hi)
+		eventsAt(t, f, account.EventSignedIn, started.Add(callbackDelay))
 		if err := recentAuth(t, f, in.Token); !errors.Is(err, access.ErrRecentAuthRequired) {
 			t.Fatalf("RequireRecentAuth after a sign-in with no auth_time = %v, want ErrRecentAuthRequired", err)
 		}
-		*f.rig = *newOIDCRig(t, accesstest.IdPOptions{})
+		*f.rig = *newOIDCRig(t, accesstest.IdPOptions{Now: clock.now})
 		p, err := f.authenticate(t.Context(), in.Token)
 		if err != nil {
 			t.Fatalf("Authenticate = %v", err)
 		}
-		mid := time.Now()
-		out, err := f.complete(t, localClient, f.sessionFlow(t, startStepUp, p))
+		signedIn := clock.now()
+		cb := f.sessionFlow(t, startStepUp, p)
+		clock.add(callbackDelay)
+		out, err := f.complete(t, localClient, cb)
 		if err != nil || out.Kind != account.OutcomeSteppedUp {
 			t.Fatalf("step-up = %+v, %v; want SteppedUp", out, err)
 		}
-		authTimeIn(t, "stepped-up", storedSession(t, f.mem, in.User.ID, in.Session.ID).AuthTime, mid, time.Now(), 0)
+		authTimeAt(t, "stepped-up", storedSession(t, f.mem, in.User.ID, in.Session.ID).AuthTime, signedIn)
 		if err := recentAuth(t, f, out.Issued.Token); err != nil {
 			t.Errorf("RequireRecentAuth after the step-up = %v, want nil", err)
 		}
 	})
 	t.Run("sign_in_older_than_recent_auth", func(t *testing.T) {
 		t.Parallel()
-		f, in, lo, hi := signIn(t, accesstest.IdPOptions{AuthTimeOffset: -time.Hour})
-		authTimeIn(t, "stored", storedSession(t, f.mem, in.User.ID, in.Session.ID).AuthTime, lo, hi, -time.Hour)
-		eventsWithin(t, f, account.EventSignedIn, lo, hi)
+		f, _, in, started := signIn(t, accesstest.IdPOptions{AuthTimeOffset: -time.Hour})
+		authTimeAt(t, "stored", storedSession(t, f.mem, in.User.ID, in.Session.ID).AuthTime, started.Add(-time.Hour))
+		eventsAt(t, f, account.EventSignedIn, started.Add(callbackDelay))
 		if err := recentAuth(t, f, in.Token); !errors.Is(err, access.ErrRecentAuthRequired) {
 			t.Errorf("RequireRecentAuth after a sign-in an hour old at the provider = %v, want ErrRecentAuthRequired", err)
 		}
 	})
 	t.Run("sign_in_fresh", func(t *testing.T) {
 		t.Parallel()
-		f, in, lo, hi := signIn(t, accesstest.IdPOptions{AuthTimeOffset: -30 * time.Second})
-		authTimeIn(t, "stored", storedSession(t, f.mem, in.User.ID, in.Session.ID).AuthTime, lo, hi, -30*time.Second)
+		f, _, in, started := signIn(t, accesstest.IdPOptions{AuthTimeOffset: -30 * time.Second})
+		authTimeAt(t, "stored", storedSession(t, f.mem, in.User.ID, in.Session.ID).AuthTime, started.Add(-30*time.Second))
 		if err := recentAuth(t, f, in.Token); err != nil {
-			t.Errorf("RequireRecentAuth after a sign-in 30 s old at the provider = %v, want nil", err)
+			t.Errorf("RequireRecentAuth after a sign-in a minute old at the provider = %v, want nil", err)
 		}
 	})
 	t.Run("sign_in_ahead_within_skew", func(t *testing.T) {
 		t.Parallel()
-		f, in, _, _ := signIn(t, accesstest.IdPOptions{AuthTimeOffset: 2 * time.Minute})
+		f, _, in, started := signIn(t, accesstest.IdPOptions{AuthTimeOffset: 2 * time.Minute})
 		got := storedSession(t, f.mem, in.User.ID, in.Session.ID)
-		if !got.AuthTime.Equal(got.CreatedAt) {
-			t.Errorf("stored AuthTime %v, want now, the session's CreatedAt %v: an auth_time ahead within the skew is not later than now", got.AuthTime, got.CreatedAt)
+		if at := started.Add(callbackDelay); !got.AuthTime.Equal(at) || !got.CreatedAt.Equal(at) {
+			t.Errorf("stored AuthTime %v, CreatedAt %v; want both the callback's %v: an auth_time ahead within the skew is not later than now", got.AuthTime, got.CreatedAt, at)
 		}
 		if err := recentAuth(t, f, in.Token); err != nil {
 			t.Errorf("RequireRecentAuth = %v, want nil", err)
@@ -150,7 +154,7 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 	})
 	t.Run("step_up", func(t *testing.T) {
 		t.Parallel()
-		f, clock := clockedOIDC(t, pwOptions{})
+		f, clock := clockedOIDC(t, pwOptions{}, accesstest.IdPOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		linkIdentity(t, f.mem, u, f.rig.identity())
 		s := sessionAt(t, u, clock.now())
@@ -162,12 +166,12 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 		if out, err := f.complete(t, localClient, cb); err != nil || out.Kind != account.OutcomeSteppedUp {
 			t.Fatalf("step-up = %+v, %v; want SteppedUp", out, err)
 		}
-		authTimeIn(t, "stepped-up", storedSession(t, f.mem, u.ID, s.ID).AuthTime, signedIn, signedIn, 0)
-		eventsWithin(t, f, account.EventSteppedUp, clock.now(), clock.now())
+		authTimeAt(t, "stepped-up", storedSession(t, f.mem, u.ID, s.ID).AuthTime, signedIn)
+		eventsAt(t, f, account.EventSteppedUp, clock.now())
 	})
 	t.Run("link_leaving_methods_dormant", func(t *testing.T) {
 		t.Parallel()
-		f, clock := clockedOIDC(t, pwOptions{})
+		f, clock := clockedOIDC(t, pwOptions{}, accesstest.IdPOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		storeMode(t, f.mem, account.SSOOnly)
 		s := sessionAt(t, u, clock.now())
@@ -182,11 +186,11 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 		if got.AuthMethod != access.MethodOIDC {
 			t.Fatalf("stored session by %s, want oidc: the link leaves the password dormant", got.AuthMethod)
 		}
-		authTimeIn(t, "linked", got.AuthTime, signedIn, signedIn, 0)
+		authTimeAt(t, "linked", got.AuthTime, signedIn)
 	})
 	t.Run("invite", func(t *testing.T) {
 		t.Parallel()
-		f, clock := clockedOIDC(t, pwOptions{})
+		f, clock := clockedOIDC(t, pwOptions{}, accesstest.IdPOptions{})
 		mustOwner(t, f.mem, "owner")
 		signedIn := clock.now()
 		cb := f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil))
@@ -195,8 +199,8 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 		if err != nil || out.Kind != account.OutcomeSignedIn {
 			t.Fatalf("OIDCFinish = %+v, %v; want SignedIn", out, err)
 		}
-		authTimeIn(t, "invited", storedSession(t, f.mem, out.SignedIn.User.ID, out.SignedIn.Session.ID).AuthTime, signedIn, signedIn, 0)
-		eventsWithin(t, f, account.EventSignedIn, clock.now(), clock.now())
+		authTimeAt(t, "invited", storedSession(t, f.mem, out.SignedIn.User.ID, out.SignedIn.Session.ID).AuthTime, signedIn)
+		eventsAt(t, f, account.EventSignedIn, clock.now())
 	})
 	for name, tc := range map[string]struct {
 		o      accesstest.IdPOptions
@@ -208,10 +212,13 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			lo := time.Now()
-			f := newOIDCFixture(t, newOIDCRig(t, tc.o), pwOptions{rules: provisioningOn()})
+			f, clock := clockedOIDC(t, pwOptions{rules: provisioningOn()}, tc.o)
+			started := clock.now()
 			passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
-			cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
+			cb := f.signInFlow(t)
+			clock.add(callbackDelay)
+			cookie := notLinked(t, f.svc, localClient, cb)
+			clock.add(callbackDelay)
 			in, _, err := createPending(t, f.svc, localClient, cookie, "carol")
 			if err != nil {
 				t.Fatalf("CreatePendingOIDC = %v", err)
@@ -222,39 +229,37 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 					t.Errorf("stored AuthTime %v, want the zero time the callback carried", got)
 				}
 			} else {
-				authTimeIn(t, "created", got, lo, time.Now(), tc.offset)
+				authTimeAt(t, "created", got, started.Add(tc.offset))
 			}
 			if err := recentAuth(t, f, in.Token); !errors.Is(err, access.ErrRecentAuthRequired) {
 				t.Errorf("RequireRecentAuth = %v, want ErrRecentAuthRequired", err)
 			}
 		})
 	}
-	// The admin link needs a confirmed proof, whose flow forces a provider
-	// sign-in, so its session takes the confirm's recent time.
-	t.Run("admin_link_confirmed", func(t *testing.T) {
+	// A recovery's flow forces a provider sign-in, so its session takes
+	// that sign-in's time.
+	t.Run("recovery", func(t *testing.T) {
 		t.Parallel()
 		o := pwOptions{}
 		o.options = keyOptions(o.options, nil)
-		f, clock := clockedOIDC(t, o)
+		f, clock := clockedOIDC(t, o, accesstest.IdPOptions{})
 		passwordOwner(t, f.pwFixture, "root")
 		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		storeMode(t, f.mem, account.SSOOnly)
-		pending := notLinked(t, f.svc, localClient, f.signInFlow(t))
+		issued, err := f.svc.IssueAdminCode(t.Context(), socket, alice.ID, account.AdminCodeOptions{Lost: account.LostNothing})
+		if err != nil || !issued.Link {
+			t.Fatalf("IssueAdminCode = link %t, %v; want a link code", issued.Link, err)
+		}
 		signedIn := clock.now()
-		issued := issueFor(t, f, socket, storedUser(t, f.mem, alice.ID), account.TemporaryPasswordOptions{})
-		cb := f.rig.confirmFlowAs(t, f.svc, pending, access.Principal{})
+		cb := f.recoverWith(t, issued.Code)
 		clock.add(callbackDelay)
-		out, cookie, err := finishPending(t, f.svc, localClient, cb)
-		if err != nil || out.Kind != account.OutcomeConfirmed || cookie == nil {
-			t.Fatalf("the confirm's OIDCFinish = %+v, %v, pending cookie %v; want Confirmed with the cookie", out, err, cookie)
+		out, err := f.complete(t, localClient, cb)
+		if err != nil || out.Kind != account.OutcomeSignedIn {
+			t.Fatalf("the recovery's OIDCFinish = %+v, %v; want signed in", out, err)
 		}
-		in, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "alice", issued.Password)
-		if err != nil {
-			t.Fatalf("LinkPendingOIDCByAdmin = %v", err)
-		}
-		authTimeIn(t, "linked", storedSession(t, f.mem, alice.ID, in.Session.ID).AuthTime, signedIn, signedIn, 0)
-		if err := recentAuth(t, f, in.Token); err != nil {
-			t.Errorf("RequireRecentAuth = %v, want nil: the confirm made the provider sign alice in 30 seconds ago", err)
+		authTimeAt(t, "recovered", storedSession(t, f.mem, alice.ID, out.SignedIn.Session.ID).AuthTime, signedIn)
+		if err := recentAuth(t, f, out.SignedIn.Token); err != nil {
+			t.Errorf("RequireRecentAuth = %v, want nil: the recovery made the provider sign alice in 30 seconds ago", err)
 		}
 	})
 }

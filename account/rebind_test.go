@@ -192,8 +192,8 @@ func TestSetPasswordClearsItsLocks(t *testing.T) {
 }
 
 // TestSetCredentialClearsItsLocks: NIST SP 800-63B-4 sec. 3.2.2. The
-// password chosen in place of a temporary password is a new binding, so a
-// lock set in the other trust context since the issue ends with it.
+// password an admin code's set-credential step chooses is a new binding, so
+// a lock set in the other trust context since the issue ends with it.
 func TestSetCredentialClearsItsLocks(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, account.Rules{}, pwOptions{})
@@ -201,10 +201,8 @@ func TestSetCredentialClearsItsLocks(t *testing.T) {
 	lockMethod(t, f, "alice", access.MethodPassword, true)
 	before := len(f.events.all())
 	out, err := f.svc.SetCredentialPassword(t.Context(), clientAt(1), ticket, access.NewSecret(chosenPassword))
-	if err != nil || out.CredentialSet == nil {
-		t.Fatalf("SetCredentialPassword = %+v, %v; want the credential set", out, err)
-	}
-	requireRebound(t, f, before, "alice", access.MethodPassword, account.EventPasswordSet, account.EventActor{UserID: alice.ID}, true)
+	in := requireSetSignedIn(t, out, err, alice.ID)
+	requireRebound(t, f, before, "alice", access.MethodPassword, account.EventPasswordSet, account.EventActor{UserID: alice.ID, SessionID: in.Session.ID}, true)
 	trusted := clientAt(2)
 	trusted.Device = f.knownDevice("alice")
 	if _, err := completed(f.svc.PasswordLogin(t.Context(), trusted, account.Credentials{Username: "alice", Password: access.NewSecret(chosenPassword)})); err != nil {
@@ -231,7 +229,7 @@ func TestFinishTOTPClearsItsLocks(t *testing.T) {
 	secret := secretOf(t, e)
 	f.nextStep()
 	before := len(f.events.all())
-	if _, err := f.svc.FinishTOTP(t.Context(), trusted, pr, account.TOTPFinish{Ticket: e.Ticket, Code: codeAt(secret, f.now()), CurrentCode: codeAt(old, f.now())}); err != nil {
+	if _, err := f.svc.FinishTOTP(t.Context(), trusted, pr, account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(codeAt(secret, f.now())), CurrentCode: access.NewSecret(codeAt(old, f.now()))}); err != nil {
 		t.Fatalf("FinishTOTP replacing from a trusted browser = %v", err)
 	}
 	requireRebound(t, f, before, "alice", access.MethodTOTP, account.EventTOTPReplaced, account.EventActor{UserID: u.ID, SessionID: pr.SessionID}, false)
@@ -272,7 +270,7 @@ func TestRegenerateClearsItsLocks(t *testing.T) {
 	storeFailure(t, f.mem, f.svc, unreported, "alice")
 	pr := f.sessionPrincipal(t, u, time.Now())
 	before := len(f.events.all())
-	if _, err := f.svc.RegenerateRecoveryCode(t.Context(), clientAt(1), pr, account.ProofCode(codeNow(secret))); err != nil {
+	if _, err := f.svc.RegenerateRecoveryCode(t.Context(), clientAt(1), pr, account.ProofCode(access.NewSecret(codeNow(secret)))); err != nil {
 		t.Fatalf("RegenerateRecoveryCode = %v", err)
 	}
 	actor := account.EventActor{UserID: u.ID, SessionID: pr.SessionID}

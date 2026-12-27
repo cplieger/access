@@ -211,9 +211,9 @@ describe("the route table", () => {
     expect("reenableMethod" in client).toBe(false);
   });
 
-  it("offers no admin call that issues a credential or resets a second factor", () => {
+  it("offers no admin call that issues an admin code or relinks single sign-on", () => {
     const { client } = stub(204);
-    for (const name of ["adminTemporaryPassword", "adminResetSecondFactor", "adminRelinkOIDC"]) {
+    for (const name of ["adminIssueAdminCode", "adminRelinkOIDC"]) {
       expect(name in client, name).toBe(false);
     }
   });
@@ -897,38 +897,6 @@ describe.each([
 
   it("refuses a bare SignedInResponse", async () => {
     expect((await call(stub(200, fixture("SignedInResponse")).client)).ok).toBe(false);
-  });
-});
-
-// The standard's rule 6.5: a temporary password allows one replacement and then a normal
-// sign-in, so each step that writes the replacement answers credential_set, with its recovery
-// code when it bound a second factor, and never a session.
-describe.each([
-  ["loginSetPassword", "SignInOutcome", (c: AuthClient) => c.loginSetPassword("t", "p")],
-  [
-    "loginSetPasskeyFinish",
-    "SignInOutcome",
-    (c: AuthClient) => c.loginSetPasskeyFinish(CEREMONY, credential),
-  ],
-  ["pendingTOTPFinish", "EnrolmentOutcome", (c: AuthClient) => c.pendingTOTPFinish("t", "123456")],
-  [
-    "pendingPasskeyFinish",
-    "EnrolmentOutcome",
-    (c: AuthClient) => c.pendingPasskeyFinish(CEREMONY, credential),
-  ],
-] as const)("%s()", (_, type, call) => {
-  it("decodes the credential_set arm, with and without its recovery code", async () => {
-    const withCode = fixture(`${type}.credentialSet`);
-    expect(withCode).toEqual({ credential_set: { recovery_code: "ABCD-EFGH-JKMN-PQRS" } });
-    expect(await call(stub(200, withCode).client)).toMatchObject({ ok: true, data: withCode });
-    const bare = { credential_set: {} };
-    expect(await call(stub(200, bare).client)).toMatchObject({ ok: true, data: bare });
-  });
-
-  it("refuses credential_set beside a session", async () => {
-    const both = { ...(fixture(type) as object), credential_set: {} };
-    expect((await call(stub(200, both).client)).ok).toBe(false);
-    expect((await call(stub(200, { credential_set: true }).client)).ok).toBe(false);
   });
 });
 

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/access"
@@ -45,28 +46,32 @@ func reported(t testing.TB, attachment *string, transports []string) func([]byte
 // and a key's whole ancestor path, which a user it created records.
 func TestViewsWhole(t *testing.T) {
 	t.Run("user", func(t *testing.T) {
-		e := newEnv(t, envOptions{})
-		root := e.rootSession(t)
-		e.createUser(t, "bob", access.RoleUser)
-		alice := e.user(t, "alice")
-		alice.Email, alice.UpdatedAt = "alice@example.com", time.Now().Add(-time.Hour)
-		if err := e.mem.UpdateUser(t.Context(), alice); err != nil {
-			t.Fatalf("UpdateUser(alice): %v", err)
-		}
-		listed := map[string]UserView{}
-		for _, v := range decoded[[]UserView](t, e, do(e.route(t, "authAdminUsers"), e.post(t, "authAdminUsers", "", root)), http.StatusOK) {
-			listed[v.Username] = v
-		}
-		if listed["alice"].Email != "alice@example.com" || listed["bob"].Email != "" {
-			t.Errorf("emails alice %q, bob %q; want alice's verified address and none for bob", listed["alice"].Email, listed["bob"].Email)
-		}
-		if !listed["alice"].UpdatedAt.Equal(alice.UpdatedAt) {
-			t.Errorf("alice's updated_at %v, want the stored %v", listed["alice"].UpdatedAt, alice.UpdatedAt)
-		}
-		changed := decoded[UserView](t, e, do(e.route(t, "authAdminUserUpdate"), e.at(t, "authAdminUserUpdate", e.userID(t, "alice"), `{"role":"admin"}`, root)), http.StatusOK)
-		if !changed.UpdatedAt.After(alice.UpdatedAt) {
-			t.Errorf("updated_at after a role change %v, want after %v", changed.UpdatedAt, alice.UpdatedAt)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			e := newEnv(t, envOptions{})
+			root := e.rootSession(t)
+			e.createUser(t, "bob", access.RoleUser)
+			alice := e.user(t, "alice")
+			alice.Email, alice.UpdatedAt = "alice@example.com", time.Now().Add(-time.Hour)
+			if err := e.mem.UpdateUser(t.Context(), alice); err != nil {
+				t.Fatalf("UpdateUser(alice): %v", err)
+			}
+			listed := map[string]UserView{}
+			for _, v := range decoded[[]UserView](t, e, do(e.route(t, "authAdminUsers"), e.post(t, "authAdminUsers", "", root)), http.StatusOK) {
+				listed[v.Username] = v
+			}
+			if listed["alice"].Email != "alice@example.com" || listed["bob"].Email != "" {
+				t.Errorf("emails alice %q, bob %q; want alice's verified address and none for bob", listed["alice"].Email, listed["bob"].Email)
+			}
+			if !listed["alice"].UpdatedAt.Equal(alice.UpdatedAt) {
+				t.Errorf("alice's updated_at %v, want the stored %v", listed["alice"].UpdatedAt, alice.UpdatedAt)
+			}
+			time.Sleep(1500 * time.Millisecond)
+			now := time.Now()
+			changed := decoded[UserView](t, e, do(e.route(t, "authAdminUserUpdate"), e.at(t, "authAdminUserUpdate", e.userID(t, "alice"), `{"role":"admin"}`, root)), http.StatusOK)
+			if row := e.user(t, "alice"); !row.UpdatedAt.Equal(now) || !changed.UpdatedAt.Equal(row.UpdatedAt) {
+				t.Errorf("stored updated_at %v, answered %v after a role change; want both the change's %v", row.UpdatedAt, changed.UpdatedAt, now)
+			}
+		})
 	})
 	t.Run("passkey", func(t *testing.T) {
 		e := newEnv(t, passkeys)

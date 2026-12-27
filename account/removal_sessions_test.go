@@ -28,7 +28,7 @@ func removals() []removal {
 		{name: "totp", prep: func(t *testing.T, w *opWorld) func(context.Context, access.Principal, bool) error {
 			secret := sealTOTP(t, w.mem, w.sealer, w.alice)
 			return func(ctx context.Context, p access.Principal, end bool) error {
-				return w.svc.RemoveTOTP(ctx, w.client, p, account.Removal{Proof: account.ProofCode(codeNow(secret)), EndOtherSessions: end})
+				return w.svc.RemoveTOTP(ctx, w.client, p, account.Removal{Proof: account.ProofCode(access.NewSecret(codeNow(secret))), EndOtherSessions: end})
 			}
 		}},
 	}

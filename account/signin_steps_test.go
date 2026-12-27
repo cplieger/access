@@ -19,8 +19,8 @@ import (
 // accepting stops authenticating at once (NIST SP 800-63B-4 §4.5, prompt
 // invalidation), so a password's pending sign-in ends once
 // Rules.DisablePasswordLogin turns on, whatever second factor finishes it,
-// while a temporary password's ticket, the recovery that rule leaves open,
-// still finishes.
+// while an admin code's ticket, the recovery that rule leaves open, still
+// finishes.
 func TestPasswordTicketRechecksRule(t *testing.T) {
 	t.Parallel()
 	off := func(f *sfFixture) {
@@ -33,7 +33,7 @@ func TestPasswordTicketRechecksRule(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		off(f)
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, access.ErrTokenInvalid) {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(codeNow(secret))); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Fatalf("a code for a password's ticket after password sign-in was turned off = %v, want ErrTokenInvalid", err)
 		}
 		if live(f, ticket) {
@@ -60,40 +60,39 @@ func TestPasswordTicketRechecksRule(t *testing.T) {
 			t.Error("the refused ticket stayed live")
 		}
 	})
-	t.Run("temporary_password_recovery", func(t *testing.T) {
+	t.Run("admin_code_recovery", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		off(f)
 		in, err := setPasskey(t, f, localClient, ticket, accesstest.NewPasskeyDevice(t))
 		if err != nil || in.User == nil || in.User.ID != alice.ID {
-			t.Fatalf("a passkey for a temporary password's ticket after password sign-in was turned off = %+v, %v; want alice signed in", in.User, err)
+			t.Fatalf("a passkey for an admin code's ticket after password sign-in was turned off = %+v, %v; want alice signed in", in.User, err)
 		}
 	})
 }
 
 // TestDuplicateStepWaitsForTheFirst: a code accepted once is refused the
 // second time (RFC 6238 section 5.2). A duplicate step of the same ticket,
-// sent while the first one is signing in, waits for it and then finds the
-// ticket ended: it answers access.ErrTokenInvalid and journals no failed
-// second factor, since none was sent. Another ticket's step does not wait.
+// sent while the first one has counted its code, waits for it and then
+// finds the ticket ended: it answers access.ErrTokenInvalid and journals no
+// failed second factor, since none was sent. Another ticket's step does not
+// wait.
 func TestDuplicateStepWaitsForTheFirst(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var (
-			fired      atomic.Bool
+			armed      atomic.Bool
 			duplicated = make(chan error, 1)
 			meanwhile  func()
 		)
-		f := newSF(t, account.Rules{}, pwOptions{edit: func(c *account.Config) {
-			record := c.OnEvent
-			c.OnEvent = func(ev account.Event) {
-				record(ev)
-				if ev.Kind == account.EventSignedIn && fired.CompareAndSwap(false, true) {
-					meanwhile()
-				}
+		o := pwOptions{}
+		o.hooks.CodeCounted = func(context.Context) {
+			if armed.CompareAndSwap(true, false) {
+				meanwhile()
 			}
-		}})
+		}
+		f := newSF(t, account.Rules{}, o)
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
 		bobSecret := sealTOTP(t, f.mem, f.sealer, bob)
@@ -102,7 +101,7 @@ func TestDuplicateStepWaitsForTheFirst(t *testing.T) {
 		code := codeNow(secret)
 		meanwhile = func() {
 			go func() {
-				_, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, code)
+				_, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(code))
 				duplicated <- err
 			}()
 			synctest.Wait()
@@ -112,11 +111,12 @@ func TestDuplicateStepWaitsForTheFirst(t *testing.T) {
 				duplicated <- err
 			default:
 			}
-			if out, err := f.svc.SignInWithCode(t.Context(), clientAt(2), bobTicket, codeNow(bobSecret)); err != nil || out.SignedIn.User == nil {
+			if out, err := f.svc.SignInWithCode(t.Context(), clientAt(2), bobTicket, access.NewSecret(codeNow(bobSecret))); err != nil || out.SignedIn.User == nil {
 				t.Errorf("bob's step while alice's ticket is held = %+v, %v; want a sign-in", out, err)
 			}
 		}
-		if out, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, code); err != nil || out.SignedIn.User == nil {
+		armed.Store(true)
+		if out, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(code)); err != nil || out.SignedIn.User == nil {
 			t.Fatalf("the first step = %+v, %v; want a sign-in", out, err)
 		}
 		if err := <-duplicated; !errors.Is(err, access.ErrTokenInvalid) {

@@ -297,7 +297,7 @@ func TestBeginTOTPOwnEntry(t *testing.T) {
 		return f.svc.BeginTOTP(t.Context(), pr)
 	}
 	finish := func(t *testing.T, f *sfFixture, pr access.Principal, e account.TOTPEnrolment) error {
-		_, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: codeAt(secretOf(t, e), t0)})
+		_, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(codeAt(secretOf(t, e), t0))})
 		return err
 	}
 	t.Run("flood_leaves_the_victim", func(t *testing.T) {

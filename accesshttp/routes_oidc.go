@@ -61,7 +61,11 @@ func serveOIDCStartConfirm(h *Handler, c *call) error {
 }
 
 func serveOIDCStartRecover(h *Handler, c *call) error {
-	authURL, err := h.acct.OIDCStartRecover(c.client, c.w, c.r)
+	req, err := decodeJSON[AdminCodeRequest](c.w, c.r)
+	if err != nil {
+		return err
+	}
+	authURL, err := h.acct.OIDCStartRecover(c.client, c.w, c.r, access.NewSecret(req.Code))
 	if err != nil {
 		return err
 	}
@@ -170,21 +174,6 @@ func serveOIDCCreatePending(h *Handler, c *call) error {
 		return err
 	}
 	out, err := h.acct.CreatePendingOIDC(c.r.Context(), c.client, c.w, c.r, account.PendingAttempt(req.Attempt), req.Username)
-	if err != nil {
-		return err
-	}
-	h.signedIn(c, out)
-	return nil
-}
-
-func serveOIDCLinkByAdmin(h *Handler, c *call) error {
-	req, err := decodeJSON[PendingLinkByAdminRequest](c.w, c.r)
-	if err != nil {
-		return err
-	}
-	secret := access.NewSecret(req.TemporaryPassword)
-	c.username = canonical(req.Username)
-	out, err := h.acct.LinkPendingOIDCByAdmin(c.r.Context(), c.client, c.w, c.r, account.PendingAttempt(req.Attempt), req.Username, secret)
 	if err != nil {
 		return err
 	}

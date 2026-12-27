@@ -14,19 +14,16 @@ import (
 // chosenPassword is a password a set_credential step accepts for alice.
 const chosenPassword = "lantern orbit maple quiet 42" // gitleaks:allow (test fixture password)
 
-// temporaryTicket issues name a temporary password out of band and answers
-// it with the set_credential ticket its step 1 mints.
-func (e *env) temporaryTicket(t testing.TB, name string) (ticket string, issued access.Secret) {
+// codeTicket issues name an everything admin code out of band and answers
+// it with the set_credential ticket its redemption mints.
+func (e *env) codeTicket(t testing.TB, name string) (ticket string, code access.Secret) {
 	t.Helper()
-	got, err := e.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), e.user(t, name).ID, account.TemporaryPasswordOptions{})
-	if err != nil {
-		t.Fatalf("SetTemporaryPassword: %v", err)
-	}
-	out, err := e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: name, Password: got.Password})
+	issued := e.adminCode(t, name, account.LostEverything)
+	out, err := e.svc.RedeemAdminCode(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, issued.Code)
 	if err != nil || out.Pending == nil || out.Pending.Next != account.NextSetCredential {
-		t.Fatalf("PasswordLogin with the temporary password = %+v, %v; want a set_credential ticket", out.Pending, err)
+		t.Fatalf("RedeemAdminCode = %+v, %v; want a set_credential ticket", out.Pending, err)
 	}
-	return out.Pending.Ticket.Reveal(), got.Password
+	return out.Pending.Ticket.Reveal(), issued.Code
 }
 
 // setPassword is authLoginSetPassword's request for ticket and password at
@@ -52,92 +49,73 @@ func signInOutcome(t *testing.T, e *env, w *httptest.ResponseRecorder) SignInOut
 	return out
 }
 
-// credentialSetOnly decodes w's 200 body as an outcome holding the
-// credential_set arm alone, refusing any other member.
-func credentialSetOnly(t *testing.T, e *env, w *httptest.ResponseRecorder) *CredentialSetResponse {
+// signedInOnly decodes w's 200 body as an outcome holding the signed_in arm
+// alone, refusing any other member, and requires the session cookie.
+func signedInOnly(t *testing.T, e *env, w *httptest.ResponseRecorder) *SignedInResponse {
 	t.Helper()
 	e.requireStatus(t, w, http.StatusOK)
 	var out struct {
-		CredentialSet *CredentialSetResponse `json:"credential_set"`
+		SignedIn *SignedInResponse `json:"signed_in"`
 	}
 	strictDecode(t, w.Body.Bytes(), &out)
-	if out.CredentialSet == nil {
-		t.Fatalf("answer %s, want {credential_set}", w.Body.Bytes())
+	if out.SignedIn == nil {
+		t.Fatalf("answer %s, want {signed_in}", w.Body.Bytes())
 	}
-	return out.CredentialSet
+	if !sessionCookieSet(e, w) {
+		t.Errorf("Set-Cookie %v, want the session cookie", w.Result().Cookies())
+	}
+	return out.SignedIn
 }
 
-// TestTemporaryReplacementIssuesNoSessionMounted checks the standard's rule
-// 6.5 on the wire: every route that writes a temporary password's
-// replacement answers {credential_set} with no cookie and leaves no
-// session, its audit event login.credential_set, and the new password then
-// signs in through authLoginPassword (ASVS 5.0 V6.4.3; OWASP Forgot
-// Password Cheat Sheet).
-func TestTemporaryReplacementIssuesNoSessionMounted(t *testing.T) {
+// TestSetCredentialStepEndsSignedInMounted checks on the wire that every
+// route that completes a set-credential step answers {signed_in} with the
+// session cookie and one login.success by its user, the step's recovery
+// code shown only when it bound a second factor.
+func TestSetCredentialStepEndsSignedInMounted(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		opts envOptions
-		// write runs the route that writes the replacement for ticket.
+		// write runs the route that completes the step for ticket.
 		write func(t *testing.T, e *env, ticket string) *httptest.ResponseRecorder
-		// code is whether the replacement binds a second factor and so
-		// shows a recovery code; next is the new password's sign-in.
+		// code is whether the step binds a second factor and so shows a
+		// recovery code.
 		code bool
-		next func(out SignInOutcome) bool
 	}{
 		{"set_password", envOptions{}, func(t *testing.T, e *env, ticket string) *httptest.ResponseRecorder {
 			return do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, chosenPassword))
-		}, false, func(out SignInOutcome) bool { return out.SignedIn != nil }},
+		}, false},
 		{"set_passkey", passkeys, func(t *testing.T, e *env, ticket string) *httptest.ResponseRecorder {
 			return do(e.route(t, "authLoginSetPasskeyFinish"), e.setPasskeyFinish(t, ticket, nil, nil, nil))
-		}, false, nil},
+		}, false},
 		{"staged_password_enrolment", requireRule, func(t *testing.T, e *env, ticket string) *httptest.ResponseRecorder {
 			staged := signInOutcome(t, e, do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, chosenPassword)))
 			if staged.Pending == nil {
 				t.Fatalf("set-password under the rule = %+v, want {pending} enrol", staged)
 			}
 			return do(e.route(t, "authPendingPasskeyFinish"), e.pendingPasskeyFinish(t, staged.Pending.Ticket, nil, nil, nil))
-		}, true, func(out SignInOutcome) bool {
-			return out.Pending != nil && out.Pending.Next == account.NextSecondFactor
-		}},
+		}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, tc.opts)
 			e.createUser(t, "alice", access.RoleUser)
-			ticket, _ := e.temporaryTicket(t, "alice")
-			w := tc.write(t, e, ticket)
-			set := credentialSetOnly(t, e, w)
-			if (set.RecoveryCode != "") != tc.code {
-				t.Errorf("recovery_code %q, want one: %t", set.RecoveryCode, tc.code)
+			ticket, _ := e.codeTicket(t, "alice")
+			signed := signedInOnly(t, e, tc.write(t, e, ticket))
+			if (signed.RecoveryCode != "") != tc.code {
+				t.Errorf("recovery_code %q, want one: %t", signed.RecoveryCode, tc.code)
 			}
-			if c := w.Result().Cookies(); len(c) != 0 {
-				t.Errorf("the replacement set cookies %v, want none", c)
+			if ss, err := e.mem.SessionsByUserID(t.Context(), e.user(t, "alice").ID); err != nil || len(ss) != 1 {
+				t.Errorf("alice holds %d sessions (%v), want the step's one", len(ss), err)
 			}
-			if ss, err := e.mem.SessionsByUserID(t.Context(), e.user(t, "alice").ID); err != nil || len(ss) != 0 {
-				t.Errorf("alice holds %d sessions (%v), want none", len(ss), err)
-			}
-			var sets, successes int
+			var successes int
 			for _, ev := range e.audits.all() {
-				switch ev.Kind {
-				case "login.credential_set":
-					sets++
-					if ev.Username != "alice" || ev.UserID != e.user(t, "alice").ID || ev.Success {
-						t.Errorf("the replacement's event %+v, want alice's, not a success", ev)
-					}
-				case "login.success":
+				if ev.Kind == "login.success" && ev.Username == "alice" && ev.Success {
 					successes++
 				}
 			}
-			if sets != 1 || successes != 0 {
-				t.Errorf("events %+v, want one login.credential_set and no login.success", e.audits.all())
-			}
-			if tc.next == nil {
-				return
-			}
-			login := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice", Password: chosenPassword})))
-			if !tc.next(signInOutcome(t, e, login)) {
-				t.Errorf("the new password's sign-in answers %s", login.Body.Bytes())
+			if successes != 1 {
+				t.Errorf("events %+v, want one login.success by alice", e.audits.all())
 			}
 		})
 	}
@@ -154,7 +132,7 @@ func TestLoginSetPassword(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, requireRule)
 		e.createUser(t, "alice", access.RoleUser)
-		ticket, _ := e.temporaryTicket(t, "alice")
+		ticket, _ := e.codeTicket(t, "alice")
 		w := do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, chosenPassword))
 		out := signInOutcome(t, e, w)
 		if out.SignedIn != nil || out.Pending == nil || out.Pending.Next != account.NextEnrol || !slices.Equal(out.Pending.Methods, []PendingMethod{PendingPasskey}) || out.Pending.Ticket == ticket {
@@ -167,17 +145,17 @@ func TestLoginSetPassword(t *testing.T) {
 			t.Errorf("alice holds a password before the enrolment finished")
 		}
 	})
-	// is_temporary_password, the ticket kept.
-	t.Run("is_temporary_password", func(t *testing.T) {
+	// is_admin_code, the ticket kept.
+	t.Run("is_admin_code", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
 		e.createUser(t, "alice", access.RoleUser)
-		ticket, issued := e.temporaryTicket(t, "alice")
-		got := e.requireRefused(t, do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, issued.Reveal())), access.CodePasswordRejected)
-		if got.Reason != string(access.PasswordIsTemporary) {
-			t.Errorf("reason %q, want %q", got.Reason, access.PasswordIsTemporary)
+		ticket, code := e.codeTicket(t, "alice")
+		got := e.requireRefused(t, do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, code.Reveal())), access.CodePasswordRejected)
+		if got.Reason != string(access.PasswordIsAdminCode) {
+			t.Errorf("reason %q, want %q", got.Reason, access.PasswordIsAdminCode)
 		}
-		credentialSetOnly(t, e, do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, chosenPassword)))
+		signedInOnly(t, e, do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, chosenPassword)))
 	})
 	// auth_password_login_disabled, register a
 	// passkey instead; the ticket stays.
@@ -185,17 +163,17 @@ func TestLoginSetPassword(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, with(passkeys, envOptions{rules: func(r *account.Rules) { r.DisablePasswordLogin = true }}))
 		e.createUser(t, "alice", access.RoleUser)
-		ticket, _ := e.temporaryTicket(t, "alice")
+		ticket, _ := e.codeTicket(t, "alice")
 		e.requireRefused(t, do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, chosenPassword)), access.CodePasswordLoginDisabled)
 		id, options := e.begin(t, "authLoginSetPasskeyBegin", "", jsonBody(t, TicketRequest{Ticket: ticket}))
-		credentialSetOnly(t, e, do(e.route(t, "authLoginSetPasskeyFinish"), finish(e.route(t, "authLoginSetPasskeyFinish"), id, accesstest.NewPasskeyDevice(t).Register(options))))
+		signedInOnly(t, e, do(e.route(t, "authLoginSetPasskeyFinish"), finish(e.route(t, "authLoginSetPasskeyFinish"), id, accesstest.NewPasskeyDevice(t).Register(options))))
 	})
 }
 
 // TestLoginSetPasskey checks authLoginSetPasskeyBegin and Finish, where a
 // registered passkey meets the rule: the finish answers SignInOutcome's
-// {credential_set} with no session cookie under either setting, and the
-// passkey is the user's.
+// {signed_in} with the session cookie under either setting, and the passkey
+// is the user's.
 func TestLoginSetPasskey(t *testing.T) {
 	t.Parallel()
 	for name, opts := range map[string]envOptions{"rule_off": passkeys, "rule_on": requireRule} {
@@ -203,15 +181,12 @@ func TestLoginSetPasskey(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, opts)
 			e.createUser(t, "alice", access.RoleUser)
-			ticket, _ := e.temporaryTicket(t, "alice")
+			ticket, _ := e.codeTicket(t, "alice")
 			id, options := e.begin(t, "authLoginSetPasskeyBegin", "", jsonBody(t, TicketRequest{Ticket: ticket}))
 			rt := e.route(t, "authLoginSetPasskeyFinish")
 			w := do(rt, finish(rt, id, accesstest.NewPasskeyDevice(t).Register(options)))
-			if set := credentialSetOnly(t, e, w); set.RecoveryCode != "" {
-				t.Errorf("a passkey alone was shown a recovery code %q", set.RecoveryCode)
-			}
-			if sessionCookieSet(e, w) {
-				t.Errorf("Set-Cookie %v, want no session cookie", w.Result().Cookies())
+			if signed := signedInOnly(t, e, w); signed.RecoveryCode != "" {
+				t.Errorf("a passkey alone was shown a recovery code %q", signed.RecoveryCode)
 			}
 			if pks, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID); err != nil || len(pks) != 1 {
 				t.Errorf("alice's passkeys %d (%v), want the registered one", len(pks), err)

@@ -1,8 +1,10 @@
 package account_test
 
 import (
+	"bytes"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/access"
@@ -28,7 +30,7 @@ func codeSteppedUp(t *testing.T, f *sfFixture) (*access.User, access.Principal) 
 	t.Helper()
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	secret := sealTOTP(t, f.mem, f.sealer, u)
-	is, err := f.svc.StepUpCode(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now().Add(-time.Hour)), codeNow(secret))
+	is, err := f.svc.StepUpCode(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now().Add(-time.Hour)), access.NewSecret(codeNow(secret)))
 	if err != nil {
 		t.Fatalf("StepUpCode = %v", err)
 	}
@@ -57,71 +59,96 @@ func TestTOTPStepUpIsNotFullSignIn(t *testing.T) {
 	}
 	t.Run("code", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		secret := sealTOTP(t, f.mem, f.sealer, u)
-		signedIn := time.Now().Add(-time.Hour)
-		pr := f.sessionPrincipal(t, u, signedIn)
-		before := time.Now()
-		is, err := f.svc.StepUpCode(t.Context(), clientAt(1), pr, codeNow(secret))
-		if err != nil {
-			t.Fatalf("StepUpCode = %v", err)
-		}
-		stored := storedSession(t, f.mem, u.ID, pr.SessionID)
-		for name, s := range map[string]access.Session{"answered": is.Session, "stored": stored} {
-			if !s.AuthTime.Equal(signedIn) || s.StepUpTime.Before(before) || s.StepUpTime.After(time.Now()) {
-				t.Errorf("%s session AuthTime %v StepUpTime %v, want AuthTime kept at %v and StepUpTime now", name, s.AuthTime, s.StepUpTime, signedIn)
+		synctest.Test(t, func(t *testing.T) {
+			f := newSF(t, account.Rules{}, pwOptions{})
+			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			secret := sealTOTP(t, f.mem, f.sealer, u)
+			signedIn := time.Now().Add(-time.Hour)
+			pr := f.sessionPrincipal(t, u, signedIn)
+			time.Sleep(1500 * time.Millisecond)
+			now := time.Now()
+			is, err := f.svc.StepUpCode(t.Context(), clientAt(1), pr, access.NewSecret(codeNow(secret)))
+			if err != nil {
+				t.Fatalf("StepUpCode = %v", err)
 			}
-		}
-		recent(t, f.svc, f.principal(t, is.Token), false)
+			stored := storedSession(t, f.mem, u.ID, pr.SessionID)
+			for name, s := range map[string]access.Session{"answered": is.Session, "stored": stored} {
+				if !s.AuthTime.Equal(signedIn) || !s.StepUpTime.Equal(now) {
+					t.Errorf("%s session AuthTime %v StepUpTime %v, want AuthTime kept at %v and StepUpTime the step-up's %v", name, s.AuthTime, s.StepUpTime, signedIn, now)
+				}
+			}
+			recent(t, f.svc, f.principal(t, is.Token), false)
+		})
 	})
 	t.Run("passkey", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		dev := accesstest.NewPasskeyDevice(t)
-		f.enrol(t, u, dev)
-		pr := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
-		before := time.Now()
-		is, err := f.stepUpPasskey(t, clientAt(1), pr, dev)
-		if err != nil {
-			t.Fatalf("StepUpPasskeyFinish = %v", err)
-		}
-		if s := is.Session; s.AuthTime.Before(before.Add(-time.Second)) || !s.StepUpTime.Equal(s.AuthTime) {
-			t.Errorf("session AuthTime %v StepUpTime %v, want both the challenge's issuance", s.AuthTime, s.StepUpTime)
-		}
-		recent(t, f.svc, f.principal(t, is.Token), true)
+		synctest.Test(t, func(t *testing.T) {
+			f := newSF(t, account.Rules{}, pwOptions{})
+			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			dev := accesstest.NewPasskeyDevice(t)
+			f.enrol(t, u, dev)
+			pr := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
+			time.Sleep(1500 * time.Millisecond)
+			issued := time.Now()
+			pc, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, pr)
+			if err != nil {
+				t.Fatalf("StepUpPasskeyBegin = %v", err)
+			}
+			body := dev.Assert(pc.Options)
+			time.Sleep(1500 * time.Millisecond)
+			is, err := f.svc.StepUpPasskeyFinish(t.Context(), clientAt(1), pr, pc.ID, bytes.NewReader(body))
+			if err != nil {
+				t.Fatalf("StepUpPasskeyFinish = %v", err)
+			}
+			for name, s := range map[string]access.Session{"answered": is.Session, "stored": storedSession(t, f.mem, u.ID, pr.SessionID)} {
+				if !s.AuthTime.Equal(issued) || !s.StepUpTime.Equal(issued) {
+					t.Errorf("%s session AuthTime %v StepUpTime %v, want both the challenge's issuance %v", name, s.AuthTime, s.StepUpTime, issued)
+				}
+			}
+			recent(t, f.svc, f.principal(t, is.Token), true)
+		})
 	})
 	t.Run("password", func(t *testing.T) {
 		t.Parallel()
-		p := newPW(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		pr := p.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
-		before := time.Now()
-		is, err := p.stepUp(t.Context(), localClient, pr, goodPassword)
-		if err != nil {
-			t.Fatalf("StepUpPassword = %v", err)
-		}
-		if s := is.Session; s.AuthTime.Before(before) || !s.StepUpTime.Equal(s.AuthTime) {
-			t.Errorf("session AuthTime %v StepUpTime %v, want both now", s.AuthTime, s.StepUpTime)
-		}
-		pa, err := p.authenticate(t.Context(), is.Token)
-		if err != nil {
-			t.Fatalf("Authenticate: %v", err)
-		}
-		recent(t, p.svc, pa, true)
+		synctest.Test(t, func(t *testing.T) {
+			p := newPW(t, pwOptions{})
+			u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+			pr := p.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
+			time.Sleep(1500 * time.Millisecond)
+			now := time.Now()
+			is, err := p.stepUp(t.Context(), localClient, pr, goodPassword)
+			if err != nil {
+				t.Fatalf("StepUpPassword = %v", err)
+			}
+			for name, s := range map[string]access.Session{"answered": is.Session, "stored": storedSession(t, p.mem, u.ID, pr.SessionID)} {
+				if !s.AuthTime.Equal(now) || !s.StepUpTime.Equal(now) {
+					t.Errorf("%s session AuthTime %v StepUpTime %v, want both the step-up's %v", name, s.AuthTime, s.StepUpTime, now)
+				}
+			}
+			pa, err := p.authenticate(t.Context(), is.Token)
+			if err != nil {
+				t.Fatalf("Authenticate: %v", err)
+			}
+			recent(t, p.svc, pa, true)
+		})
 	})
 	t.Run("single_sign_on", func(t *testing.T) {
 		t.Parallel()
-		f, alice := linkFixture(t, pwOptions{})
+		f, clock := clockedOIDC(t, pwOptions{}, accesstest.IdPOptions{Subject: new("subject-y")})
+		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		linkIdentity(t, f.mem, alice, f.rig.identity())
-		p := f.sessionPrincipal(t, alice, time.Now().Add(-time.Hour))
-		out, err := f.complete(t, clientAt(2), f.sessionFlow(t, startStepUp, p))
+		p := f.sessionPrincipal(t, alice, clock.now().Add(-time.Hour))
+		signedIn := clock.now()
+		cb := f.sessionFlow(t, startStepUp, p)
+		clock.add(callbackDelay)
+		out, err := f.complete(t, clientAt(2), cb)
 		if err != nil || out.Kind != account.OutcomeSteppedUp {
 			t.Fatalf("callback = %+v, %v; want stepped up", out, err)
 		}
-		if s := out.Issued.Session; s.AuthTime.Before(time.Now().Add(-time.Minute)) || !s.StepUpTime.Equal(s.AuthTime) {
-			t.Errorf("session AuthTime %v StepUpTime %v, want both the provider's sign-in", s.AuthTime, s.StepUpTime)
+		for name, s := range map[string]access.Session{"answered": out.Issued.Session, "stored": storedSession(t, f.mem, alice.ID, p.SessionID)} {
+			if want := signedIn.Truncate(time.Second); !s.AuthTime.Equal(want) || !s.StepUpTime.Equal(want) {
+				t.Errorf("%s session AuthTime %v StepUpTime %v, want both the provider's sign-in %v", name, s.AuthTime, s.StepUpTime, want)
+			}
 		}
 		recent(t, f.svc, f.principal(t, out.Issued.Token), true)
 	})

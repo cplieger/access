@@ -17,7 +17,6 @@ import (
 func (c *contract) userRecords(t *testing.T) {
 	t.Run("totp", func(t *testing.T) { perUserCases(t, c, totpKind) })
 	t.Run("recovery_code", func(t *testing.T) { perUserCases(t, c, recoveryKind) })
-	t.Run("temporary_password", func(t *testing.T) { perUserCases(t, c, temporaryKind) })
 	t.Run("list_totp", c.listTOTP)
 }
 
@@ -54,31 +53,12 @@ var recoveryKind = perUser[access.RecoveryCode]{
 	del: func(ctx context.Context, tx account.Tx, id int64) error { return tx.DeleteRecoveryCode(ctx, id) },
 }
 
-var temporaryKind = perUser[access.TemporaryPassword]{
-	version: newTemporaryPassword,
-	get: func(ctx context.Context, tx account.Tx, id int64) (access.TemporaryPassword, bool, error) {
-		return tx.TemporaryPasswordByUserID(ctx, id)
-	},
-	set: func(ctx context.Context, tx account.Tx, r access.TemporaryPassword) error {
-		return tx.SetTemporaryPassword(ctx, r)
-	},
-	del: func(ctx context.Context, tx account.Tx, id int64) error { return tx.DeleteTemporaryPassword(ctx, id) },
-}
-
 func newTOTP(userID int64, n int) access.TOTP {
 	return access.TOTP{CreatedAt: epoch.Add(time.Duration(n) * time.Minute), Sealed: fresh("sealed"), UserID: userID, LastStep: int64(60_000_000 + n)}
 }
 
 func newRecoveryCode(userID int64, n int) access.RecoveryCode {
 	return access.RecoveryCode{CreatedAt: epoch.Add(time.Duration(n) * time.Minute), Hash: access.NewHash(fresh("recovery")), UserID: userID}
-}
-
-func newTemporaryPassword(userID int64, n int) access.TemporaryPassword {
-	at := epoch.Add(time.Duration(n) * time.Minute)
-	return access.TemporaryPassword{
-		CreatedAt: at, ExpiresAt: at.Add(24 * time.Hour), Hash: access.NewHash(fresh("temporary")),
-		UserID: userID, Dormant: n%2 == 1,
-	}
 }
 
 // expectRecord fails t unless userID's record on s reads as want, or as

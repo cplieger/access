@@ -98,7 +98,7 @@ func TestAdmissionDenialOneAnswer(t *testing.T) {
 	staff := rulesWith(staffAdmission)
 	states := []string{"linked", "unlinked", "disabled"}
 	for mode, policy := range map[string]account.Policy{"multi_user": nil, "single_user": account.SingleOwnerPolicy{}} {
-		t.Run(mode+"/sign_in", func(t *testing.T) {
+		t.Run(mode+"_sign_in", func(t *testing.T) {
 			t.Parallel()
 			var calls [][]string
 			for _, state := range states {
@@ -121,7 +121,7 @@ func TestAdmissionDenialOneAnswer(t *testing.T) {
 				}
 			}
 		})
-		t.Run(mode+"/link", func(t *testing.T) {
+		t.Run(mode+"_link", func(t *testing.T) {
 			t.Parallel()
 			w := newDenialWorld(t, policy, staff, "unlinked")
 			p, _ := w.signedInVia(t, w.holder, access.MethodPassword)
@@ -129,7 +129,7 @@ func TestAdmissionDenialOneAnswer(t *testing.T) {
 			w.denied(t, "a link", err, w.holder.ID)
 			requireUnlinked(t, w.oidcFixture, w.holder)
 		})
-		t.Run(mode+"/step_up", func(t *testing.T) {
+		t.Run(mode+"_step_up", func(t *testing.T) {
 			t.Parallel()
 			w := newDenialWorld(t, policy, staff, "linked")
 			p, _ := w.signedInVia(t, w.holder, access.MethodPassword)
@@ -137,7 +137,7 @@ func TestAdmissionDenialOneAnswer(t *testing.T) {
 			w.denied(t, "a step-up", err, w.holder.ID)
 		})
 	}
-	t.Run("multi_user/invite", func(t *testing.T) {
+	t.Run("multi_user_invite", func(t *testing.T) {
 		t.Parallel()
 		for _, state := range states {
 			w := newDenialWorld(t, nil, staff, state)
@@ -149,7 +149,7 @@ func TestAdmissionDenialOneAnswer(t *testing.T) {
 			}
 		}
 	})
-	t.Run("multi_user/confirm", func(t *testing.T) {
+	t.Run("multi_user_confirm", func(t *testing.T) {
 		t.Parallel()
 		live := newLiveRules(account.Rules{})
 		w := newDenialWorld(t, nil, live.get, "unlinked")

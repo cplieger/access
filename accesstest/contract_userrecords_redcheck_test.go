@@ -22,10 +22,6 @@ var recordVariants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &recoveryKeepsFirstStore{m} }),
 		fails: []string{"rule_24_user_records/recovery_code/one_per_user"}, only: true,
 	},
-	"temporary-delete-clears-all": {
-		make:  memVariant(func(m *MemStore) account.Store { return &temporaryDeleteAllStore{m} }),
-		fails: []string{"rule_24_user_records/temporary_password/one_per_user"}, only: true,
-	},
 	"list-totp-includes-after": {
 		make:  memVariant(func(m *MemStore) account.Store { return &listTOTPInclusiveStore{m} }),
 		fails: []string{"rule_24_user_records/list_totp"}, only: true,
@@ -42,10 +38,6 @@ var recordVariants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &dropLastStepStore{m} }),
 		fails: []string{"rule_20_fidelity/write_read", "rule_24_user_records/totp/one_per_user"}, mention: []string{"TOTP.LastStep"},
 	},
-	"drops-temporary-dormant": {
-		make:  memVariant(func(m *MemStore) account.Store { return &dropDormantStore{m} }),
-		fails: []string{"rule_20_fidelity/write_read", "rule_24_user_records/temporary_password/one_per_user"}, mention: []string{"TemporaryPassword.Dormant"},
-	},
 	"drops-user-owner": {
 		make:  memVariant(func(m *MemStore) account.Store { return &dropOwnerStore{m} }),
 		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"User.Owner"}, only: true,
@@ -57,6 +49,14 @@ var recordVariants = map[string]variant{
 	"update-drops-recovery-generation": {
 		make:  memVariant(func(m *MemStore) account.Store { return &updateDropsGenerationStore{m} }),
 		fails: []string{"rule_20_fidelity/update_read"}, mention: []string{"User.RecoveryGeneration"}, only: true,
+	},
+	"drops-user-device-generation": {
+		make:  memVariant(func(m *MemStore) account.Store { return &dropDeviceGenerationStore{m} }),
+		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"User.DeviceGeneration"}, only: true,
+	},
+	"update-drops-device-generation": {
+		make:  memVariant(func(m *MemStore) account.Store { return &updateDropsDeviceGenerationStore{m} }),
+		fails: []string{"rule_20_fidelity/update_read"}, mention: []string{"User.DeviceGeneration"}, only: true,
 	},
 	"drops-waiting-approval": {
 		make:  memVariant(func(m *MemStore) account.Store { return &dropWaitingStore{m} }),
@@ -98,10 +98,6 @@ var recordVariants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &txRecoveryDeleteNoopStore{m} }),
 		fails: []string{"via_tx/rule_24_user_records/recovery_code/one_per_user"}, only: true,
 	},
-	"tx-temporary-delete-keeps-record": {
-		make:  memVariant(func(m *MemStore) account.Store { return &txTemporaryDeleteNoopStore{m} }),
-		fails: []string{"via_tx/rule_24_user_records/temporary_password/one_per_user"}, only: true,
-	},
 	"tx-totp-read-blind": {
 		make:  txBlindVariant(blindTOTP),
 		fails: []string{"rule_05_update/reads_own_writes", "via_tx/rule_05_atomicity/delete_user_cascade", "via_tx/rule_11_time", "via_tx/rule_20_fidelity/write_read", "via_tx/rule_24_user_records/totp/one_per_user", "via_tx/rule_24_user_records/totp/rolls_back"}, only: true,
@@ -109,10 +105,6 @@ var recordVariants = map[string]variant{
 	"tx-recovery-read-blind": {
 		make:  txBlindVariant(blindRecoveryCode),
 		fails: []string{"rule_05_update/reads_own_writes", "via_tx/rule_04_uniqueness/hash_round_trip", "via_tx/rule_05_atomicity/delete_user_cascade", "via_tx/rule_11_time", "via_tx/rule_20_fidelity/write_read", "via_tx/rule_24_user_records/recovery_code/one_per_user", "via_tx/rule_24_user_records/recovery_code/rolls_back"}, only: true,
-	},
-	"tx-temporary-read-blind": {
-		make:  txBlindVariant(blindTemporaryPassword),
-		fails: []string{"rule_05_update/reads_own_writes", "via_tx/rule_04_uniqueness/hash_round_trip", "via_tx/rule_05_atomicity/delete_user_cascade", "via_tx/rule_11_time", "via_tx/rule_20_fidelity/write_read", "via_tx/rule_24_user_records/temporary_password/one_per_user", "via_tx/rule_24_user_records/temporary_password/rolls_back"}, only: true,
 	},
 	"tx-sso-mode-read-unset": {
 		make:  txBlindVariant(blindSSOMode),
@@ -156,18 +148,6 @@ func (s *txRecoveryDeleteNoopStore) Update(ctx context.Context, fn func(account.
 
 func (txRecoveryDeleteNoopTx) DeleteRecoveryCode(context.Context, int64) error { return nil }
 
-// txTemporaryDeleteNoopStore never deletes a temporary password inside an
-// Update, so a spent one stays usable.
-type txTemporaryDeleteNoopStore struct{ *MemStore }
-
-type txTemporaryDeleteNoopTx struct{ *memTx }
-
-func (s *txTemporaryDeleteNoopStore) Update(ctx context.Context, fn func(account.Tx) error) error {
-	return s.MemStore.Update(ctx, func(tx account.Tx) error { return fn(txTemporaryDeleteNoopTx{tx.(*memTx)}) })
-}
-
-func (txTemporaryDeleteNoopTx) DeleteTemporaryPassword(context.Context, int64) error { return nil }
-
 // txSSOModeUncommittedStore commits every write of an Update but the SSO
 // mode, which reads as set only inside that Update.
 type txSSOModeUncommittedStore struct{ *MemStore }
@@ -196,13 +176,6 @@ func (s *recoveryKeepsFirstStore) SetRecoveryCode(ctx context.Context, rec acces
 	return s.MemStore.SetRecoveryCode(ctx, rec)
 }
 
-// temporaryDeleteAllStore deletes every user's temporary password.
-type temporaryDeleteAllStore struct{ *MemStore }
-
-func (s *temporaryDeleteAllStore) DeleteTemporaryPassword(context.Context, int64) error {
-	return edit(s.MemStore, func(st *state) { clear(st.temporary) })
-}
-
 // listTOTPInclusiveStore lists from afterUserID itself.
 type listTOTPInclusiveStore struct{ *MemStore }
 
@@ -217,14 +190,14 @@ func (s *listTOTPUnlimitedStore) ListTOTP(ctx context.Context, after int64, _ in
 	return s.MemStore.ListTOTP(ctx, after, 1<<30)
 }
 
-// userKeepsRecordsStore leaves a deleted user's three per-user records.
+// userKeepsRecordsStore leaves a deleted user's two per-user records.
 type userKeepsRecordsStore struct{ *MemStore }
 
 func (s *userKeepsRecordsStore) DeleteUser(ctx context.Context, id int64) error {
 	return s.write(func(tx *memTx) (bool, error) {
-		totp, recovery, temporary := maps.Clone(tx.s.totp), maps.Clone(tx.s.recovery), maps.Clone(tx.s.temporary)
+		totp, recovery := maps.Clone(tx.s.totp), maps.Clone(tx.s.recovery)
 		err := tx.DeleteUser(ctx, id)
-		tx.s.totp, tx.s.recovery, tx.s.temporary = totp, recovery, temporary
+		tx.s.totp, tx.s.recovery = totp, recovery
 		return true, err
 	})
 }
@@ -235,14 +208,6 @@ type dropLastStepStore struct{ *MemStore }
 func (s *dropLastStepStore) SetTOTP(ctx context.Context, rec access.TOTP) error {
 	rec.LastStep = 0
 	return s.MemStore.SetTOTP(ctx, rec)
-}
-
-// dropDormantStore writes every temporary password without Dormant.
-type dropDormantStore struct{ *MemStore }
-
-func (s *dropDormantStore) SetTemporaryPassword(ctx context.Context, rec access.TemporaryPassword) error {
-	rec.Dormant = false
-	return s.MemStore.SetTemporaryPassword(ctx, rec)
 }
 
 // dropOwnerStore writes every user without Owner.
@@ -275,6 +240,29 @@ func (s *updateDropsGenerationStore) UpdateUser(ctx context.Context, u *access.U
 	cp := u.Clone()
 	if stored, found, err := s.UserByID(ctx, u.ID); err == nil && found {
 		cp.RecoveryGeneration = stored.RecoveryGeneration
+	}
+	return s.MemStore.UpdateUser(ctx, cp)
+}
+
+// dropDeviceGenerationStore creates every user without DeviceGeneration.
+type dropDeviceGenerationStore struct{ *MemStore }
+
+func (s *dropDeviceGenerationStore) CreateUser(ctx context.Context, u *access.User) error {
+	cp := u.Clone()
+	cp.DeviceGeneration = 0
+	err := s.MemStore.CreateUser(ctx, cp)
+	u.ID = cp.ID
+	return err
+}
+
+// updateDropsDeviceGenerationStore updates every user keeping its stored
+// DeviceGeneration.
+type updateDropsDeviceGenerationStore struct{ *MemStore }
+
+func (s *updateDropsDeviceGenerationStore) UpdateUser(ctx context.Context, u *access.User) error {
+	cp := u.Clone()
+	if stored, found, err := s.UserByID(ctx, u.ID); err == nil && found {
+		cp.DeviceGeneration = stored.DeviceGeneration
 	}
 	return s.MemStore.UpdateUser(ctx, cp)
 }
@@ -366,7 +354,6 @@ type blindRead int
 const (
 	blindTOTP blindRead = iota
 	blindRecoveryCode
-	blindTemporaryPassword
 	blindSSOMode
 	blindUserByID
 )
@@ -403,13 +390,6 @@ func (t txBlindTx) RecoveryCodeByUserID(ctx context.Context, id int64) (access.R
 		return access.RecoveryCode{}, false, nil
 	}
 	return t.memTx.RecoveryCodeByUserID(ctx, id)
-}
-
-func (t txBlindTx) TemporaryPasswordByUserID(ctx context.Context, id int64) (access.TemporaryPassword, bool, error) {
-	if t.read == blindTemporaryPassword {
-		return access.TemporaryPassword{}, false, nil
-	}
-	return t.memTx.TemporaryPasswordByUserID(ctx, id)
 }
 
 func (t txBlindTx) SSOMode(ctx context.Context) (account.SSOMode, bool, error) {

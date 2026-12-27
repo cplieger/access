@@ -28,7 +28,7 @@ func TestPendingProofBothBounds(t *testing.T) {
 	world := func(t *testing.T, rules func() account.Rules, edit func(*account.Config)) (*oidcFixture, *testClock, *faultStore, *access.User) {
 		t.Helper()
 		fs := newFaultStore()
-		f, clock := clockedOIDC(t, pwOptions{store: fs, rules: rules, edit: edit})
+		f, clock := clockedOIDC(t, pwOptions{store: fs, rules: rules, edit: edit}, accesstest.IdPOptions{})
 		return f, clock, fs, passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	}
 	t.Run("link_clock_behind_confirm", func(t *testing.T) {
@@ -46,23 +46,6 @@ func TestPendingProofBothBounds(t *testing.T) {
 		_, _, err := f.svc.LinkPendingOIDC(t.Context(), localClient, p, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
 		if !errors.Is(err, account.ErrConfirmRequired) {
 			t.Errorf("LinkPendingOIDC with the clock behind the confirm = %v, want ErrConfirmRequired", err)
-		}
-		requireUnlinked(t, f, alice)
-	})
-	t.Run("admin_link_clock_behind_confirm", func(t *testing.T) {
-		t.Parallel()
-		f, clock, _, alice := world(t, keyRules, func(c *account.Config) {
-			c.ManageUsersScope, c.CreateKeysScope, c.AdminScope = scopeUsers, scopeKeys, scopeAdmin
-		})
-		storeMode(t, f.mem, account.SSOOnly)
-		mustOwner(t, f.mem, "root")
-		secret := issueFor(t, f, socket, storedUser(t, f.mem, alice.ID), account.TemporaryPasswordOptions{}).Password
-		start := clock.now()
-		cookie := pendingOf(t, f.svc, id)
-		clock.set(start.Add(-2 * time.Minute))
-		_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "alice", secret)
-		if !errors.Is(err, account.ErrConfirmRequired) {
-			t.Errorf("LinkPendingOIDCByAdmin with the clock behind the confirm = %v, want ErrConfirmRequired", err)
 		}
 		requireUnlinked(t, f, alice)
 	})

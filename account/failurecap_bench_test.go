@@ -21,7 +21,7 @@ import (
 func BenchmarkCountCommit(b *testing.B) {
 	for _, grouped := range []bool{false, true} {
 		for _, callers := range []int{1, 16} {
-			b.Run(fmt.Sprintf("grouped_%t/callers_%d", grouped, callers), func(b *testing.B) {
+			b.Run(fmt.Sprintf("grouped_%t_callers_%d", grouped, callers), func(b *testing.B) {
 				fs := newFaultStore()
 				if grouped {
 					fs.group(10 * time.Millisecond)

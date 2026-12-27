@@ -151,11 +151,17 @@ func TestViewsCarryEveryField(t *testing.T) {
 		Session: CurrentSessionView{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), StepUpTime: at(4), IdleDeadline: at(2), AbsoluteDeadline: at(3)},
 	}
 	wantSignedIn := SignedInResponse{User: wantUser, SessionID: "sess", RecoveryCode: "ABCD-EFGH-JKMN-PQRS", CloneWarning: true}
-	listed := account.ListedUser{User: *user, KeyLineage: []int64{3, 5}, PasskeyCount: 2, LocalMethodsDormant: true, RoleFromProvider: true, TOTP: true, TemporaryPasswordExpiresAt: at(4)}
+	listed := account.ListedUser{
+		User: *user, KeyLineage: []int64{3, 5}, PasskeyCount: 2, LocalMethodsDormant: true, RoleFromProvider: true, TOTP: true,
+		AdminCode: &account.AdminCodeState{ExpiresAt: at(5), Lost: account.LostEverything}, Locks: []account.MethodLock{{Method: access.MethodTOTP, Untrusted: true, Trusted: true}},
+	}
 	listed.User.PasswordHash = access.NewHash("$argon2id$stored")
 	listed.User.WaitingApproval = true
 	wantListed := wantUser
-	wantListed.Methods = &UserMethodsView{Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RoleFromProvider: true, TOTP: true, TemporaryPassword: &TemporaryPasswordView{ExpiresAt: at(4)}, WaitingApproval: true}
+	wantListed.Methods = &UserMethodsView{
+		Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RoleFromProvider: true, TOTP: true, WaitingApproval: true,
+		AdminCode: &AdminCodeView{ExpiresAt: at(5), Lost: account.LostEverything}, Locks: []MethodLockView{{Method: access.MethodTOTP, Untrusted: true, Trusted: true}},
+	}
 	wantListed.KeyLineage = []int64{3, 5}
 	passkey := account.Passkey{Credential: access.PasskeyCredential{
 		ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: at(1), LastUsedAt: at(2),
@@ -199,10 +205,10 @@ func TestViewsCarryEveryField(t *testing.T) {
 	wantRotated := wantKey
 	wantRotated.LastUsedAt, wantRotated.PreviousUntil = time.Time{}, at(5)
 	token := account.ListedToken{IssuerLineage: []int64{3, 5}, Token: access.OneTimeToken{
-		ID: "0123456789abcdef0123456789abcdef", Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol", IssuedByKey: 5, CreatedAt: at(1), ExpiresAt: at(5),
+		ID: "0123456789abcdef0123456789abcdef", Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol", IssuedByUser: 7, IssuedByKey: 5, CreatedAt: at(1), ExpiresAt: at(5),
 	}}
 	wantToken := TokenView{
-		ID: "0123456789abcdef0123456789abcdef", Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol", IssuedByKey: 5, IssuerLineage: []int64{3, 5},
+		ID: "0123456789abcdef0123456789abcdef", Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol", IssuedByUser: 7, IssuedByKey: 5, IssuerLineage: []int64{3, 5},
 		CreatedAt: at(1), ExpiresAt: at(5),
 	}
 	logPage := account.LogPage{
@@ -318,8 +324,8 @@ func TestViewsCarryEveryField(t *testing.T) {
 	})
 	t.Run("listed_user_without_password", func(t *testing.T) {
 		got := listedUserView(&account.ListedUser{User: *user})
-		if got.Methods == nil || *got.Methods != (UserMethodsView{}) || got.KeyLineage != nil {
-			t.Errorf("view %+v, methods %+v; want no password, no passkey and no lineage", got, got.Methods)
+		if got.Methods == nil || !reflect.DeepEqual(*got.Methods, UserMethodsView{Locks: []MethodLockView{}}) || got.KeyLineage != nil {
+			t.Errorf("view %+v, methods %+v; want no password, no passkey, locks [] and no lineage", got, got.Methods)
 		}
 	})
 	t.Run("key_scopes_owned_and_never_null", func(t *testing.T) {

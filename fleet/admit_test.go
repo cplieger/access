@@ -351,11 +351,15 @@ func TestAdmitRefusesBypassWrite(t *testing.T) {
 // key admits the current one.
 func TestAdmitRefusedKeyUnused(t *testing.T) {
 	f := newFixture(t, setup{})
-	for _, path := range []string{"/me/keyed", "/feed/cookie", "/exports/cookie"} {
-		t.Run(path, func(t *testing.T) {
-			name := "rotated " + path
+	for _, c := range []struct{ name, path string }{
+		{"me_keyed", "/me/keyed"},
+		{"feed_cookie", "/feed/cookie"},
+		{"exports_cookie", "/exports/cookie"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			name := "rotated " + c.path
 			f.addRotatedKey(t, name, scopeRead, scopeWrite, scopeAdmin)
-			checkRefused(t, f, f.do(t, path, bearer(name)), pr)
+			checkRefused(t, f, f.do(t, c.path, bearer(name)), pr)
 			if k := f.storedKey(t, name); !k.LastUsedAt.IsZero() || !k.PreviousSecretUsable(time.Now()) {
 				t.Fatalf("the refused key has LastUsedAt %v, which ends its overlap", k.LastUsedAt)
 			}
@@ -649,16 +653,16 @@ func (f *fixture) lastActivity(t *testing.T, name string) int64 {
 func TestAdmitRecency(t *testing.T) {
 	f := newFixture(t, setup{})
 	for _, c := range []struct {
-		path, cred   string
-		want, reason string
+		name, path, cred string
+		want, reason     string
 	}{
-		{"/me/recent", "admin stepped", "", ""},
-		{"/me/full", "admin stepped", string(ra), "full_sign_in"},
-		{"/me/recent", "admin stale", string(ra), ""},
-		{"/me/full", "admin stale", string(ra), "full_sign_in"},
-		{"/me/full", "admin", "", ""},
+		{"recent_after_step_up", "/me/recent", "admin stepped", "", ""},
+		{"full_after_step_up", "/me/full", "admin stepped", string(ra), "full_sign_in"},
+		{"recent_when_stale", "/me/recent", "admin stale", string(ra), ""},
+		{"full_when_stale", "/me/full", "admin stale", string(ra), "full_sign_in"},
+		{"full_after_full_sign_in", "/me/full", "admin", "", ""},
 	} {
-		t.Run(c.path+" as "+c.cred, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			rec := f.do(t, c.path, cookie(c.cred))
 			if c.want == "" {
 				if f.ran == nil {

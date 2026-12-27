@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/access"
@@ -27,7 +28,7 @@ func enrolTOTP(t *testing.T, f *sfFixture, pr access.Principal) []byte {
 		t.Fatalf("BeginTOTP = %v", err)
 	}
 	secret := secretOf(t, e)
-	if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: codeNow(secret)}); err != nil {
+	if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(codeNow(secret))}); err != nil {
 		t.Fatalf("FinishTOTP = %v", err)
 	}
 	return secret
@@ -138,8 +139,11 @@ func TestFinishTOTP(t *testing.T) {
 		e, secret := begin(t, f, pr)
 		minted := totp.Step(time.Now()) // the finish may run a step later, inside the window
 		code := totp.Code(secret, minted)
-		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: code}); err != nil {
+		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(code)}); err != nil {
 			t.Fatalf("FinishTOTP = %v", err)
+		}
+		if account.PendingOf(f.svc).Peek(e.Ticket.Reveal(), account.PurposeEnrolTOTP, time.Now()) {
+			t.Error("the finish left its enrolment ticket in memory, want it ended with the write")
 		}
 		rec, found := totpRecord(t, f.mem, u.ID)
 		if !found || rec.LastStep != minted {
@@ -155,10 +159,10 @@ func TestFinishTOTP(t *testing.T) {
 		if evs := eventsOf(f.events, account.EventTOTPAdded); len(evs) != 1 || evs[0].UserID != u.ID || evs[0].Actor.SessionID != pr.SessionID {
 			t.Errorf("totp_added events = %+v, want one by the session", evs)
 		}
-		if _, err := f.svc.StepUpCode(t.Context(), clientAt(1), pr, code); codeReason(err) != account.ReasonCodeReused {
+		if _, err := f.svc.StepUpCode(t.Context(), clientAt(1), pr, access.NewSecret(code)); codeReason(err) != account.ReasonCodeReused {
 			t.Errorf("the confirming code at step-up = %v, want code_reused (RFC 6238 §5.2)", err)
 		}
-		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: code}); !errors.Is(err, access.ErrTokenInvalid) {
+		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(code)}); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("the spent ticket again = %v, want access.ErrTokenInvalid", err)
 		}
 	})
@@ -168,10 +172,10 @@ func TestFinishTOTP(t *testing.T) {
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		e, secret := begin(t, f, pr)
-		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: codeAt(secret, time.Now().Add(-5*totp.Period))}); codeReason(err) != account.ReasonCodeInvalid {
+		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(codeAt(secret, time.Now().Add(-5*totp.Period)))}); codeReason(err) != account.ReasonCodeInvalid {
 			t.Fatalf("a wrong code = %v, want code_invalid", err)
 		}
-		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: "12 34"}); func() bool {
+		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret("12 34")}); func() bool {
 			me, ok := errors.AsType[*account.MalformedError](err)
 			return !ok || me.Field != "code"
 		}() {
@@ -180,7 +184,7 @@ func TestFinishTOTP(t *testing.T) {
 		if _, found := totpRecord(t, f.mem, u.ID); found {
 			t.Fatal("a refused finish stored a record")
 		}
-		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: codeNow(secret)}); err != nil {
+		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(codeNow(secret))}); err != nil {
 			t.Errorf("the right code after a wrong one = %v", err)
 		}
 	})
@@ -191,7 +195,7 @@ func TestFinishTOTP(t *testing.T) {
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		e, secret := begin(t, f, f.sessionPrincipal(t, u, time.Now()))
 		other := f.sessionPrincipal(t, u, time.Now())
-		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), other, account.TOTPFinish{Ticket: e.Ticket, Code: codeNow(secret)}); !errors.Is(err, access.ErrTokenInvalid) {
+		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), other, account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(codeNow(secret))}); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("another session's finish = %v, want access.ErrTokenInvalid", err)
 		}
 	})
@@ -203,15 +207,15 @@ func TestFinishTOTP(t *testing.T) {
 		pr := f.sessionPrincipal(t, u, time.Now())
 		old := enrolTOTP(t, f, pr)
 		e, secret := begin(t, f, pr)
-		in := account.TOTPFinish{Ticket: e.Ticket, Code: codeNow(secret)}
+		in := account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(codeNow(secret))}
 		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, in); !errors.Is(err, account.ErrSecondFactorProofRequired) {
 			t.Fatalf("a replacement with no current code = %v, want ErrSecondFactorProofRequired", err)
 		}
-		in.CurrentCode = codeAt(old, time.Now().Add(-5*totp.Period))
+		in.CurrentCode = access.NewSecret(codeAt(old, time.Now().Add(-5*totp.Period)))
 		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, in); codeReason(err) != account.ReasonCurrentCodeInvalid {
 			t.Fatalf("a wrong current code = %v, want current_code_invalid", err)
 		}
-		in.CurrentCode = "x"
+		in.CurrentCode = access.NewSecret("x")
 		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, in); func() bool {
 			me, ok := errors.AsType[*account.MalformedError](err)
 			return !ok || me.Field != "current_code"
@@ -222,8 +226,8 @@ func TestFinishTOTP(t *testing.T) {
 			t.Errorf("TOTP failures = %d, want the one wrong current code", rec.Count)
 		}
 		f.nextStep()
-		in.CurrentCode = codeAt(old, f.now())
-		in.Code = codeAt(secret, f.now())
+		in.CurrentCode = access.NewSecret(codeAt(old, f.now()))
+		in.Code = access.NewSecret(codeAt(secret, f.now()))
 		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, in); err != nil {
 			t.Fatalf("a replacement with the current code = %v", err)
 		}
@@ -234,7 +238,7 @@ func TestFinishTOTP(t *testing.T) {
 			t.Error("the replacement left the old secret's failures")
 		}
 		f.nextStep()
-		if _, err := f.svc.StepUpCode(t.Context(), clientAt(1), pr, codeAt(old, f.now())); codeReason(err) != account.ReasonCodeInvalid {
+		if _, err := f.svc.StepUpCode(t.Context(), clientAt(1), pr, access.NewSecret(codeAt(old, f.now()))); codeReason(err) != account.ReasonCodeInvalid {
 			t.Errorf("the old secret after the replacement = %v, want code_invalid", err)
 		}
 	})
@@ -248,7 +252,7 @@ func TestFinishTOTP(t *testing.T) {
 		time.Sleep(2 * time.Millisecond) // the records' CreatedAt is at the millisecond (rule 11)
 		fresh := enrolTOTP(t, f, pr)
 		f.nextStep()
-		in := account.TOTPFinish{Ticket: stale.Ticket, Code: codeAt(staleSecret, f.now()), CurrentCode: codeAt(fresh, f.now())}
+		in := account.TOTPFinish{Ticket: stale.Ticket, Code: access.NewSecret(codeAt(staleSecret, f.now())), CurrentCode: access.NewSecret(codeAt(fresh, f.now()))}
 		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, in); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("a ticket older than the record = %v, want access.ErrTokenInvalid", err)
 		}
@@ -272,7 +276,7 @@ func TestFinishTOTP(t *testing.T) {
 				}
 			})
 		})
-		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: codeNow(secret)}); !errors.Is(err, account.ErrPasswordRequired) {
+		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(codeNow(secret))}); !errors.Is(err, account.ErrPasswordRequired) {
 			t.Fatalf("FinishTOTP after the password went = %v, want ErrPasswordRequired", err)
 		}
 		if _, found := totpRecord(t, f.mem, u.ID); found {
@@ -286,7 +290,7 @@ func TestFinishTOTP(t *testing.T) {
 		pr := f.sessionPrincipal(t, u, time.Now())
 		e, secret := begin(t, f, pr)
 		f.set(account.Rules{DisableTOTP: true})
-		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: codeNow(secret)}); !errors.Is(err, account.ErrTOTPDisabled) {
+		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(codeNow(secret))}); !errors.Is(err, account.ErrTOTPDisabled) {
 			t.Errorf("FinishTOTP under DisableTOTP = %v, want ErrTOTPDisabled", err)
 		}
 	})
@@ -305,7 +309,7 @@ func TestRemoveTOTP(t *testing.T) {
 	t.Run("with_a_code", func(t *testing.T) {
 		t.Parallel()
 		f, u, pr, secret := setup(t, account.Rules{})
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{Proof: account.ProofCode(codeNow(secret))}); err != nil {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{Proof: account.ProofCode(access.NewSecret(codeNow(secret)))}); err != nil {
 			t.Fatalf("RemoveTOTP = %v", err)
 		}
 		if _, found := totpRecord(t, f.mem, u.ID); found {
@@ -333,7 +337,7 @@ func TestRemoveTOTP(t *testing.T) {
 	t.Run("wrong_code", func(t *testing.T) {
 		t.Parallel()
 		f, u, pr, secret := setup(t, account.Rules{})
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{Proof: account.ProofCode(codeAt(secret, time.Now().Add(-5*totp.Period)))}); codeReason(err) != account.ReasonCodeInvalid {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{Proof: account.ProofCode(access.NewSecret(codeAt(secret, time.Now().Add(-5*totp.Period))))}); codeReason(err) != account.ReasonCodeInvalid {
 			t.Fatalf("RemoveTOTP with a wrong code = %v, want code_invalid", err)
 		}
 		if _, found := totpRecord(t, f.mem, u.ID); !found {
@@ -384,7 +388,7 @@ func TestRemoveTOTP(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now()), account.Removal{Proof: account.ProofCode("123456")}); !errors.Is(err, account.ErrNotFound) {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now()), account.Removal{Proof: account.ProofCode(access.NewSecret("123456"))}); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("RemoveTOTP with no record = %v, want ErrNotFound", err)
 		}
 	})
@@ -394,7 +398,7 @@ func TestRemoveTOTP(t *testing.T) {
 		t.Parallel()
 		f, u, pr, secret := setup(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin})
 		addPasskey(t, f.mem, u, "old.example.com")
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{Proof: account.ProofCode(codeNow(secret))}); !errors.Is(err, account.ErrLastSecondFactor) || !errors.Is(err, account.ErrLastMethod) {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{Proof: account.ProofCode(access.NewSecret(codeNow(secret)))}); !errors.Is(err, account.ErrLastSecondFactor) || !errors.Is(err, account.ErrLastMethod) {
 			t.Fatalf("RemoveTOTP of the last usable factor = %v, want ErrLastSecondFactor", err)
 		}
 		if _, found := totpFailures(t, f.mem, f.svc, "alice", false); found {
@@ -405,7 +409,7 @@ func TestRemoveTOTP(t *testing.T) {
 			t.Errorf("Me totp = %+v, %v; want usable and not removable", me.Methods.TOTP, err)
 		}
 		addPasskey(t, f.mem, u, rpID)
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{Proof: account.ProofCode(codeNow(secret))}); err != nil {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{Proof: account.ProofCode(access.NewSecret(codeNow(secret)))}); err != nil {
 			t.Errorf("RemoveTOTP with a usable passkey kept = %v", err)
 		}
 	})
@@ -416,7 +420,7 @@ func TestRemoveTOTP(t *testing.T) {
 		for _, tc := range []struct {
 			name  string
 			proof account.SecondFactorProof
-		}{{name: "empty"}, {name: "with_a_code", proof: account.ProofCode("000000")}} {
+		}{{name: "empty"}, {name: "with_a_code", proof: account.ProofCode(access.NewSecret("000000"))}} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				f, u, pr, _ := setup(t, account.Rules{DisableTOTP: true})
@@ -454,27 +458,31 @@ func TestStepUpCode(t *testing.T) {
 	t.Parallel()
 	t.Run("rotates_to_totp", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		secret := sealTOTP(t, f.mem, f.sealer, u)
-		pr := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
-		code := codeNow(secret)
-		is, err := f.svc.StepUpCode(t.Context(), clientAt(1), pr, code)
-		if err != nil {
-			t.Fatalf("StepUpCode = %v", err)
-		}
-		if is.Session.AuthMethod != access.MethodTOTP || !is.Session.AuthTime.Equal(pr.AuthTime) || time.Since(is.Session.StepUpTime) > time.Minute || is.Session.ID != pr.SessionID {
-			t.Errorf("session = %+v, want p's session by totp at StepUpTime now, AuthTime kept", is.Session)
-		}
-		if is.Token.IsZero() || is.DeviceCookie.IsZero() {
-			t.Error("a step-up answered no token or no device cookie")
-		}
-		if evs := eventsOf(f.events, account.EventSteppedUp); len(evs) != 1 || evs[0].Method != access.MethodTOTP {
-			t.Errorf("stepped_up events = %+v, want one by totp", evs)
-		}
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), again(t, f, clientAt(1)), code); codeReason(err) != account.ReasonCodeReused {
-			t.Errorf("the step-up's code at sign-in = %v, want code_reused", err)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			f := newSF(t, account.Rules{}, pwOptions{})
+			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			secret := sealTOTP(t, f.mem, f.sealer, u)
+			pr := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
+			time.Sleep(1500 * time.Millisecond)
+			now := time.Now()
+			code := codeNow(secret)
+			is, err := f.svc.StepUpCode(t.Context(), clientAt(1), pr, access.NewSecret(code))
+			if err != nil {
+				t.Fatalf("StepUpCode = %v", err)
+			}
+			if s := is.Session; s.AuthMethod != access.MethodTOTP || !s.AuthTime.Equal(pr.AuthTime) || !s.StepUpTime.Equal(now) || s.ID != pr.SessionID {
+				t.Errorf("session = %+v, want p's session by totp at StepUpTime %v, AuthTime kept", is.Session, now)
+			}
+			if is.Token.IsZero() || is.DeviceCookie.IsZero() {
+				t.Error("a step-up answered no token or no device cookie")
+			}
+			if evs := eventsOf(f.events, account.EventSteppedUp); len(evs) != 1 || evs[0].Method != access.MethodTOTP {
+				t.Errorf("stepped_up events = %+v, want one by totp", evs)
+			}
+			if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), again(t, f, clientAt(1)), access.NewSecret(code)); codeReason(err) != account.ReasonCodeReused {
+				t.Errorf("the step-up's code at sign-in = %v, want code_reused", err)
+			}
+		})
 	})
 	t.Run("101_step_ups_never_lock", func(t *testing.T) {
 		t.Parallel()
@@ -483,7 +491,7 @@ func TestStepUpCode(t *testing.T) {
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		for i := range 101 {
-			is, err := f.svc.StepUpCode(t.Context(), clientAt(1), pr, codeAt(secret, f.nextStep()))
+			is, err := f.svc.StepUpCode(t.Context(), clientAt(1), pr, access.NewSecret(codeAt(secret, f.nextStep())))
 			if err != nil {
 				t.Fatalf("step-up %d = %v", i+1, err)
 			}
@@ -507,7 +515,7 @@ func TestStepUpCode(t *testing.T) {
 		u = passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		pr := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
-		if _, err := f.svc.StepUpCode(t.Context(), clientAt(1), pr, codeNow(secret)); codeReason(err) != account.ReasonCodeInvalid {
+		if _, err := f.svc.StepUpCode(t.Context(), clientAt(1), pr, access.NewSecret(codeNow(secret))); codeReason(err) != account.ReasonCodeInvalid {
 			t.Errorf("the old secret's code = %v, want code_invalid", err)
 		}
 		if evs := eventsOf(f.events, account.EventSteppedUp); len(evs) != 0 {
@@ -538,7 +546,7 @@ func TestStepUpCode(t *testing.T) {
 			}
 			c := clientAt(1)
 			c.Secure = !tc.plain
-			_, err := f.svc.StepUpCode(t.Context(), c, f.sessionPrincipal(t, u, time.Now()), code)
+			_, err := f.svc.StepUpCode(t.Context(), c, f.sessionPrincipal(t, u, time.Now()), access.NewSecret(code))
 			switch {
 			case tc.none && codeReason(err) != account.ReasonCodeInvalid:
 				t.Errorf("StepUpCode with no record = %v, want code_invalid", err)
@@ -605,10 +613,10 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 			t.Fatalf("PasskeyRegisterBegin with no proof = %v, want ErrSecondFactorProofRequired", err)
 		}
 		code := codeNow(secret)
-		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(code)); err != nil {
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(access.NewSecret(code))); err != nil {
 			t.Fatalf("PasskeyRegisterBegin with a code = %v", err)
 		}
-		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(code)); codeReason(err) != account.ReasonCodeReused {
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(access.NewSecret(code))); codeReason(err) != account.ReasonCodeReused {
 			t.Errorf("the proof's code again = %v, want code_reused", err)
 		}
 	})
@@ -623,14 +631,14 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		cache.SetMax(account.PurposeAddPasskey, 1)
 		other := mustPut(t, cache, account.PurposeAddPasskey, access.User{ID: 999}, time.Now())
 		code := codeNow(secret)
-		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(code)); !isRefused(err) {
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(access.NewSecret(code))); !isRefused(err) {
 			t.Fatalf("PasskeyRegisterBegin with the list full = %v, want refused", err)
 		}
 		if rec, _ := totpRecord(t, f.mem, u.ID); rec.LastStep != 0 {
 			t.Errorf("LastStep after the refused begin = %d, want 0: the proof's code was spent", rec.LastStep)
 		}
 		cache.Drop(other)
-		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(code)); err != nil {
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(access.NewSecret(code))); err != nil {
 			t.Errorf("the same code once a place freed = %v, want the ceremony", err)
 		}
 	})
@@ -664,13 +672,13 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		pr := f.sessionPrincipal(t, u, time.Now())
 		code := codeNow(secret)
 		var oe *access.OriginError
-		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), onPage(clientAt(1), rejectedOrigin(t)), pr, account.ProofCode(code)); !errors.As(err, &oe) {
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), onPage(clientAt(1), rejectedOrigin(t)), pr, account.ProofCode(access.NewSecret(code))); !errors.As(err, &oe) {
 			t.Fatalf("PasskeyRegisterBegin at a rejected origin = %v, want *access.OriginError", err)
 		}
 		if rec, _ := totpRecord(t, f.mem, u.ID); rec.LastStep != 0 {
 			t.Errorf("LastStep after the rejected origin = %d, want 0: the proof's code was spent", rec.LastStep)
 		}
-		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(code)); err != nil {
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(access.NewSecret(code))); err != nil {
 			t.Errorf("the same code at the relying party's origin = %v, want the ceremony", err)
 		}
 	})
@@ -698,7 +706,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, account.Removal{}); !errors.Is(err, account.ErrSecondFactorProofRequired) {
 			t.Fatalf("RemovePasskey with no proof = %v, want ErrSecondFactorProofRequired", err)
 		}
-		if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, account.Removal{Proof: account.ProofCode(codeNow(secret))}); err != nil {
+		if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, account.Removal{Proof: account.ProofCode(access.NewSecret(codeNow(secret)))}); err != nil {
 			t.Fatalf("RemovePasskey with a code = %v", err)
 		}
 	})
@@ -907,7 +915,7 @@ func TestResealTOTP(t *testing.T) {
 			}
 			once.Do(func() {
 				minted = totp.Step(time.Now())
-				if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, totp.Code(secret, minted)); err != nil {
+				if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(totp.Code(secret, minted))); err != nil {
 					t.Errorf("the sign-in during the walk = %v", err)
 				}
 			})

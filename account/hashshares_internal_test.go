@@ -54,14 +54,12 @@ func TestBackedRefusesAbsentBacking(t *testing.T) {
 	}{
 		{name: "none"},
 		{name: "session", b: liveSession{}},
-		{name: "operator", b: operator{}},
 		{name: "known_browser", b: knownDevice{}},
 		{name: "unverified_password", b: &passwordAttempt{}},
 		{name: "unverified_proof", b: &proven{}},
 		{name: "tokenless_draft", b: &draftOf{via: ViaSetup}},
 		{name: "draft_ticket", b: &ticket{next: NextEnrol, draft: &draftOf{token: access.NewHash("invite")}}},
 		{name: "no_ticket", b: &ticket{}},
-		{name: "unnamed_link", b: &pendingLink{}},
 	}
 	for _, tc := range absent {
 		t.Run(tc.name, func(t *testing.T) {
@@ -83,13 +81,11 @@ func TestBackedRefusesAbsentBacking(t *testing.T) {
 		name string
 	}{
 		{name: "session", b: liveSession{id: "s1"}},
-		{name: "operator", b: operator{outOfBand: true}},
 		{name: "known_browser", b: knownDevice{user: &access.User{ID: 1}}},
 		{name: "verified_password", b: &passwordAttempt{verified: access.NewHash("stored")}},
 		{name: "code_proof", b: &proven{check: &codeCheck{}}},
 		{name: "token_draft", b: &draftOf{token: access.NewHash("invite"), via: ViaInvite}},
 		{name: "user_ticket", b: &ticket{next: NextSecondFactor}},
-		{name: "named_link", b: &pendingLink{Subject: "sub"}},
 	}
 	for _, tc := range present {
 		t.Run(tc.name, func(t *testing.T) {

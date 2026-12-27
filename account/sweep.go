@@ -142,7 +142,7 @@ func (s *Service) expireRegistrations(ctx context.Context, waiting []access.User
 // approval or a delete since the read leaves it alone.
 func (s *Service) expireRegistration(ctx context.Context, userID int64, cutoff time.Time) (bool, error) {
 	var gone bool
-	err := s.change(ctx, origin{}, func(tx Tx, j *journal) error {
+	err := s.changeFrom(ctx, func(tx Tx, j *journal) error {
 		gone = false
 		u, found, err := tx.UserByID(ctx, userID)
 		if err != nil || !found || !u.WaitingApproval || u.Enabled || !u.CreatedAt.Before(cutoff) {
@@ -155,9 +155,6 @@ func (s *Service) expireRegistration(ctx context.Context, userID int64, cutoff t
 		gone = true
 		return nil
 	})
-	if err == nil && gone {
-		s.pending.dropUser(userID)
-	}
 	return gone, err
 }
 
@@ -190,18 +187,13 @@ func (s *Service) sweepRetiredKeySecrets(ctx context.Context, now time.Time) int
 func (s *Service) sweepSessions(ctx context.Context, now time.Time) int {
 	deleted := 0
 	for {
-		p := s.applyPolicyLogged(ctx, true)
-		refs, err := s.store.CleanupExpiredSessions(ctx, now, p.Timeouts, MaxSweepBatch)
+		n, err := s.sweepSessionCall(ctx, now)
 		if err != nil {
 			s.logger().Warn("account: expired-session sweep failed; retrying next tick", "err_class", errclass.Of(err))
 			return deleted
 		}
-		deleted += len(refs)
-		events := sessionsExpired(refs, now)
-		for i := range events {
-			s.deliver(events[i])
-		}
-		if len(refs) < MaxSweepBatch {
+		deleted += n
+		if n < MaxSweepBatch {
 			return deleted
 		}
 		if s.hooks.betweenSessionCalls != nil {
@@ -211,6 +203,21 @@ func (s *Service) sweepSessions(ctx context.Context, now time.Time) int {
 			return deleted
 		}
 	}
+}
+
+// sweepSessionCall is one call of sweepSessions: the configured policy
+// applied, then one CleanupExpiredSessions call, the events of both
+// delivered on every exit. It returns how many sessions the call deleted.
+func (s *Service) sweepSessionCall(ctx context.Context, now time.Time) (int, error) {
+	var box outbox
+	defer s.send(&box)
+	p := s.applyPolicyLogged(ctx, &box, true)
+	refs, err := s.store.CleanupExpiredSessions(ctx, now, p.Timeouts, MaxSweepBatch)
+	if err != nil {
+		return 0, err
+	}
+	box.expired(refs, now)
+	return len(refs), nil
 }
 
 // sweepFailuresLogged is sweepFailures with its error logged at ERROR; it
@@ -236,7 +243,7 @@ func (s *Service) sweepFailures(ctx context.Context) error {
 	if s.hooks.failureSweep != nil {
 		s.hooks.failureSweep(ctx)
 	}
-	err := s.change(ctx, origin{}, func(tx Tx, j *journal) error {
+	err := s.changeFrom(ctx, func(tx Tx, j *journal) error {
 		users, err := tx.ListUsers(ctx)
 		if err != nil {
 			return err
@@ -367,7 +374,7 @@ var errFailureMoveUnconfirmed = errors.New("account: could not confirm the move 
 // store answered, else with access.ErrAuthBackend. The sweep prunes a
 // record whose old name is no user's.
 func (s *Service) moveFailureKeys(ctx context.Context) error {
-	err := s.change(ctx, origin{}, func(tx Tx, _ *journal) error {
+	err := s.changeFrom(ctx, func(tx Tx, _ *journal) error {
 		if _, moved, err := tx.AuthFailure(ctx, failureKeysMoved); err != nil || moved {
 			return err
 		}

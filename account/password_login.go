@@ -39,11 +39,11 @@ func (s *Service) nameAttempt(ctx context.Context, ip ratelimit.IP, device acces
 			return nil, 0, nil, nil, storeErr(err)
 		}
 	}
-	key := ratelimit.NameKey(canonical)
+	key, generation := ratelimit.NameKey(canonical), uint64(0)
 	if u != nil {
-		key, userID = ratelimit.UserKey(u.ID), u.ID
+		key, userID, generation = ratelimit.UserKey(u.ID), u.ID, u.DeviceGeneration
 	}
-	if res, err = s.limiter.Attempt(ratelimit.Attempt{IP: ip, Account: key, Device: device, MaskAccountLimit: true}); err != nil {
+	if res, err = s.limiter.Attempt(ratelimit.Attempt{IP: ip, Account: key, Device: device, Generation: generation, MaskAccountLimit: true}); err != nil {
 		return res, userID, nil, nil, err
 	}
 	return res, userID, browser, held, nil
@@ -56,11 +56,11 @@ type knownDevice struct{ user *access.User }
 func (k knownDevice) backs() bool { return k.user != nil }
 
 // knownBrowser is the user device was sealed for when KnownBrowser admits it
-// and that user, read by ID, holds canonical and is enabled, else none, with
-// no store read when KnownBrowser does not admit it. It never reads the
-// typed name.
+// and that user, read by ID, holds canonical, is enabled and still holds the
+// device generation the cookie seals, else none, with no store read when
+// KnownBrowser does not admit it. It never reads the typed name.
 func (s *Service) knownBrowser(ctx context.Context, device access.Secret, canonical string) (knownDevice, error) {
-	id, ok := s.limiter.KnownBrowser(device)
+	id, generation, ok := s.limiter.KnownBrowser(device)
 	if !ok {
 		return knownDevice{}, nil
 	}
@@ -68,7 +68,7 @@ func (s *Service) knownBrowser(ctx context.Context, device access.Secret, canoni
 	switch {
 	case err != nil:
 		return knownDevice{}, storeErr(err)
-	case !found || u == nil || u.ID != id || u.Username != canonical || !u.Enabled:
+	case !found || u == nil || u.ID != id || u.Username != canonical || !u.Enabled || u.DeviceGeneration != generation:
 		return knownDevice{}, nil
 	}
 	return knownDevice{user: u}, nil
@@ -82,11 +82,12 @@ type Credentials struct {
 
 // PasswordLogin is a password sign-in's step 1. It refuses a plain c and a
 // bad name before any store call, then admits the attempt as nameAttempt
-// says. It compares one counted hash, the live temporary password, else
-// PasswordHash unless Rules.DisablePasswordLogin, locking at FailureCap;
-// every other arm, a full account window included, is ErrInvalidCredentials
-// after the same work.
+// says. It compares one counted hash, PasswordHash unless
+// Rules.DisablePasswordLogin, locking at FailureCap; every other arm, a full
+// account window included, is ErrInvalidCredentials after the same work.
 func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
+	var box outbox
+	defer s.send(&box)
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return LoginResult{}, err
@@ -96,20 +97,15 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 		userID    int64
 		a         *passwordAttempt
 		reenabled bool
-		temporary access.TemporaryPassword
-		unlock    func()
 		known     backing
 		anonymous hashPermit
 	)
 	defer func() {
-		if unlock != nil {
-			unlock()
-		}
 		if anonymous != nil {
 			anonymous.Release()
 		}
 	}()
-	return s.signIn(ctx, r, c, &sessionOp{
+	return s.signIn(ctx, &box, r, c, &sessionOp{
 		method: access.MethodPassword,
 		gate: admission{
 			refusals: func() error {
@@ -125,26 +121,10 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 		prepare: func(res *ratelimit.Reservation) error {
 			a = s.newAttempt(res, userID, canonical)
 			a.by, a.anonymous = known, anonymous
-			var lockErr error
-			if unlock, lockErr = s.lockAccount(ctx, a.ref.Name); lockErr != nil {
-				return busy(lockErr)
-			}
-			a.signIn, a.passwordOff = true, r.DisablePasswordLogin
-			return s.verifyCounted(ctx, a, canonical, in.Password, !a.res.Trusted())
+			a.passwordOff = r.DisablePasswordLogin
+			return s.verifyCounted(ctx, a, in.Password, !a.res.Trusted())
 		},
-		reserve: func() (*pendingSlot, error) {
-			if !a.viaTemporary {
-				return nil, nil
-			}
-			return s.pending.reserve(purposeSignIn, a.user.ID, s.now())
-		},
-		in: func(tx Tx) (*access.User, error) {
-			reenabled = false
-			if a.viaTemporary {
-				u, rec, err := s.liveTemporaryIn(ctx, tx, a.user.ID, a.verified)
-				temporary = rec
-				return u, err
-			}
+		in: func(ctx context.Context, tx Tx) (*access.User, error) {
 			u, cleared, err := commitVerified(ctx, tx, a)
 			if err != nil {
 				return nil, err
@@ -152,13 +132,8 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 			reenabled = cleared
 			return u, requireLocal(ctx, tx, u, ErrInvalidCredentials)
 		},
-		pend: func(tx Tx, j *journal, u *access.User, full error) (*pending, error, error) {
-			if !a.viaTemporary {
-				return s.pendAt(ctx, tx, r, u, pageOrigin(c), a.res.Binding())
-			}
-			entry, refused, cleared, err := s.pendTemporary(ctx, tx, j, r, pageOrigin(c), a, u, &temporary, full)
-			reenabled = cleared
-			return entry, refused, err
+		pend: func(ctx context.Context, tx Tx, _ *journal, u *access.User) (*pending, error, error) {
+			return s.pendAt(ctx, tx, r, u, pageOrigin(c), a.res.Binding())
 		},
 		announce: func(j *journal, u *access.User, sess *access.Session) {
 			at, actor := s.signInActor(u, sess)

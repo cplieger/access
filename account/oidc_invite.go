@@ -16,18 +16,18 @@ import (
 // Role) before admission, so a flow begun before a restart or a Policy
 // change meets both again. Then acceptOIDC creates the account the invite
 // names.
-func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash access.Hash, claims wiring.OIDCClaims, admitted bool) (oidcResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and claims
+func (s *Service) oidcInvite(ctx context.Context, box *outbox, r opRules, c Client, hash access.Hash, claims wiring.OIDCClaims, admitted bool) (oidcResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and claims
 	if err := s.inviteAuthorized(ctx, hash); err != nil {
 		return oidcResult{}, err
 	}
 	if !admitted {
-		return oidcResult{}, s.refuseIdentity(ctx, c, claims.Identity)
+		return oidcResult{}, s.refuseIdentity(ctx, box, c, claims.Identity)
 	}
-	in, err := s.acceptOIDC(ctx, r, c, &oidcAcceptance{
+	in, err := s.acceptOIDC(ctx, box, r, c, &oidcAcceptance{
 		hash: hash, id: claims.Identity, authTime: claims.AuthTime, admits: admitsClaims(&claims),
 		proves: func(r *Rules) bool { return r.proves(claims) },
 	})
-	if deniedErr := s.deniedAtCommit(ctx, c, claims.Identity, err); deniedErr != nil {
+	if deniedErr := s.deniedAtCommit(ctx, box, c, claims.Identity, err); deniedErr != nil {
 		return oidcResult{}, deniedErr
 	}
 	return oidcResult{out: OIDCOutcome{Kind: OutcomeSignedIn, SignedIn: in}}, nil
@@ -46,8 +46,8 @@ func (s *Service) inviteAuthorized(ctx context.Context, hash access.Hash) error 
 // refuseIdentity journals id, an identity OIDCAdmission refused, in one
 // change (refuseIdentityIn) and answers ErrNotAdmitted: the one answer of
 // every denial, whatever the store holds for id.
-func (s *Service) refuseIdentity(ctx context.Context, c Client, id access.OIDCIdentity) error { //nolint:gocritic // hugeParam: the callback's Client
-	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
+func (s *Service) refuseIdentity(ctx context.Context, box *outbox, c Client, id access.OIDCIdentity) error { //nolint:gocritic // hugeParam: the callback's Client
+	err := s.stageFrom(ctx, box, addressOf(c), func(tx Tx, j *journal) error {
 		return s.refuseIdentityIn(ctx, tx, j, id)
 	})
 	if err != nil {
@@ -78,11 +78,11 @@ var errDeniedAtCommit = fmt.Errorf("%w: at the commit", ErrNotAdmitted)
 
 // deniedAtCommit is err, or for errDeniedAtCommit refuseIdentity's answer
 // for id.
-func (s *Service) deniedAtCommit(ctx context.Context, c Client, id access.OIDCIdentity, err error) error { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) deniedAtCommit(ctx context.Context, box *outbox, c Client, id access.OIDCIdentity, err error) error { //nolint:gocritic // hugeParam: the request's Client
 	if !errors.Is(err, errDeniedAtCommit) {
 		return err
 	}
-	return s.refuseIdentity(ctx, c, id)
+	return s.refuseIdentity(ctx, box, c, id)
 }
 
 // admitsClaims is OIDCAdmission's decision on claims under the Rules a
@@ -132,15 +132,15 @@ type oidcAcceptance struct {
 // identity already linked is ErrOIDCIdentityTaken; else acceptIn creates
 // the account the invite names, with its role. A spent invite, a taken name
 // or a refused issuer is access.ErrTokenInvalid.
-func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, in *oidcAcceptance) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) acceptOIDC(ctx context.Context, box *outbox, r opRules, c Client, in *oidcAcceptance) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	var (
 		acc         accepted
 		multiFactor bool
 	)
-	signedIn, err := s.createSession(ctx, r, c, &sessionOp{
+	signedIn, err := s.createSession(ctx, box, r, c, &sessionOp{
 		method:   access.MethodOIDC,
 		authTime: in.authTime,
-		in: func(tx Tx) (*access.User, error) {
+		in: func(ctx context.Context, tx Tx) (*access.User, error) {
 			acc = accepted{user: *s.newOIDCUser("", "", in.id)}
 			commit, admitErr := s.admittedIn(r.oidc.Binding, in.admits)
 			if admitErr != nil {

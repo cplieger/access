@@ -44,7 +44,7 @@ var (
 	invite = wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: []byte(strings.Repeat("0f", oidc.MaxInviteHashBytes/2)), Redirect: "/welcome"}
 	// confirm re-proves the default IdP's subject.
 	confirm  = wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: accesstest.DefaultIdPSubject, Attempt: "attempt-1", Redirect: "/"}
-	recovery = wiring.OIDCBegin{Intent: wiring.OIDCRecover, Redirect: "/"}
+	recovery = wiring.OIDCBegin{Intent: wiring.OIDCRecover, CodeDigest: bytes.Repeat([]byte{0xc6}, oidc.CodeDigestBytes), Redirect: "/"}
 )
 
 func configFor(idp *accesstest.IdP) oidc.Config {
@@ -172,7 +172,7 @@ func (b *browser) run(idp *accesstest.IdP, p *oidc.Provider, req wiring.OIDCBegi
 // returned.
 func wantFlow(t *testing.T, got wiring.OIDCFlow, req wiring.OIDCBegin) {
 	t.Helper()
-	if got.Intent != req.Intent || got.SessionID != req.SessionID || !bytes.Equal(got.SessionDigest, req.SessionDigest) || got.UserID != req.UserID || got.Redirect != req.Redirect || !bytes.Equal(got.InviteHash, req.InviteHash) || got.Subject != req.Subject || got.Attempt != req.Attempt || got.BeganAt.IsZero() {
+	if got.Intent != req.Intent || got.SessionID != req.SessionID || !bytes.Equal(got.SessionDigest, req.SessionDigest) || got.UserID != req.UserID || got.Redirect != req.Redirect || !bytes.Equal(got.InviteHash, req.InviteHash) || !bytes.Equal(got.CodeDigest, req.CodeDigest) || got.Subject != req.Subject || got.Attempt != req.Attempt || got.BeganAt.IsZero() || !got.Deadline.Equal(got.BeganAt.Add(10*time.Minute)) {
 		t.Errorf("Flow = %+v, want the sealed %+v", got, req)
 	}
 }
@@ -496,7 +496,7 @@ func flowCookie(t *testing.T) {
 		"redirect":  func(c *oidc.Config) { c.RedirectURL = "https://app.example/other" },
 	}
 	for name, edit := range edits {
-		t.Run("provider_edited/"+name, func(t *testing.T) {
+		t.Run("provider_edited_"+name, func(t *testing.T) {
 			t.Parallel()
 			cfg := configFor(idp)
 			cfg.FlowSealer = access.NewEphemeralSealer()
@@ -728,8 +728,13 @@ func flowBeginGuard(t *testing.T) {
 			"invite with no hash":  {Intent: wiring.OIDCInvite},
 			"invite with a user":   {Intent: wiring.OIDCInvite, InviteHash: invite.InviteHash, SessionID: "s", UserID: 1},
 			"invite hash too long": {Intent: wiring.OIDCInvite, InviteHash: make([]byte, oidc.MaxInviteHashBytes+1)},
-			"recovery with a user": {Intent: wiring.OIDCRecover, SessionID: "s", SessionDigest: []byte("d"), UserID: 1},
-			"recovery with a hash": {Intent: wiring.OIDCRecover, InviteHash: invite.InviteHash},
+			"recovery with a user": {Intent: wiring.OIDCRecover, CodeDigest: recovery.CodeDigest, SessionID: "s", SessionDigest: []byte("d"), UserID: 1},
+			"recovery with a hash": {Intent: wiring.OIDCRecover, CodeDigest: recovery.CodeDigest, InviteHash: invite.InviteHash},
+			"recovery, no digest":  {Intent: wiring.OIDCRecover},
+			"short code digest":    {Intent: wiring.OIDCRecover, CodeDigest: recovery.CodeDigest[1:]},
+			"long code digest":     {Intent: wiring.OIDCRecover, CodeDigest: append(slices.Clone(recovery.CodeDigest), 0)},
+			"sign-in with a code":  {Intent: wiring.OIDCSignIn, CodeDigest: recovery.CodeDigest},
+			"invite with a code":   {Intent: wiring.OIDCInvite, InviteHash: invite.InviteHash, CodeDigest: recovery.CodeDigest},
 		} {
 			if _, set, err := newBrowser(t).begin(p, req, nil); !errors.Is(err, access.ErrOIDCFlowInvalid) || len(set) != 0 {
 				t.Errorf("%s: Begin = %v with %d cookies, want ErrOIDCFlowInvalid and none", name, err, len(set))
@@ -1866,7 +1871,7 @@ func TestBeginConfirm(t *testing.T) {
 			"sign-in with subject":  {Intent: wiring.OIDCSignIn, Subject: "alice"},
 			"step-up with subject":  {Intent: wiring.OIDCStepUp, SessionID: "s", SessionDigest: []byte("d"), UserID: 1, Subject: "alice"},
 			"invite with subject":   {Intent: wiring.OIDCInvite, InviteHash: invite.InviteHash, Subject: "alice"},
-			"recovery with subject": {Intent: wiring.OIDCRecover, Subject: "alice"},
+			"recovery with subject": {Intent: wiring.OIDCRecover, CodeDigest: recovery.CodeDigest, Subject: "alice"},
 		} {
 			if _, set, err := newBrowser(t).begin(p, req, nil); !errors.Is(err, access.ErrOIDCFlowInvalid) || len(set) != 0 {
 				t.Errorf("%s: Begin = %v with %d cookies, want ErrOIDCFlowInvalid and none", name, err, len(set))

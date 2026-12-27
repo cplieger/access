@@ -347,22 +347,6 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 			t.Errorf("bob holds %d sessions, want none", n)
 		}
 	})
-	t.Run("admin_link_answered_with_another_users_row", func(t *testing.T) {
-		t.Parallel()
-		ls := newLooseStore()
-		f, _, _ := adminLinkFixture(t, pwOptions{edit: withLoose(ls)}, nil)
-		bob := passwordUser(t, f.mem, f.hasher, "bob", bobPassword)
-		issued := issueFor(t, f, socket, bob, account.TemporaryPasswordOptions{})
-		ls.answerName("alice", "bob")
-		id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "pending-sub"}
-		if err := f.adminLink(t, localClient, pendingOf(t, f.svc, id), "alice", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Errorf("an admin link naming alice with bob's temporary password = %v, want ErrInvalidCredentials", err)
-		}
-		requireUnlinked(t, f, bob)
-		if _, found := tempRecord(t, f.mem, bob.ID); !found {
-			t.Error("the refused link spent bob's temporary password")
-		}
-	})
 	linkedBob := func(t *testing.T, ls *looseStore, rules func() account.Rules) (*oidcFixture, *access.User) {
 		t.Helper()
 		f := newOIDCFixture(t, rigFor(t, "carol-sub"), pwOptions{edit: withLoose(ls), rules: rules})
@@ -446,7 +430,7 @@ func TestFailureMissReadsAsZero(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{store: fs})
 		_, ticket, _ := codeTicket(t, f, clientAt(1))
 		fs.dirtyMisses.Store(true)
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, "000000"); codeReason(err) != account.ReasonCodeInvalid {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret("000000")); codeReason(err) != account.ReasonCodeInvalid {
 			t.Fatalf("a wrong code on a miss = %v, want a CodeError of ReasonCodeInvalid", err)
 		}
 		unlocked(t, f.mem, f.svc, access.MethodTOTP, 1)

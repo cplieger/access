@@ -117,18 +117,6 @@
   },
   {
     "audience": "accounts",
-    "kind": "temporary_password_withdrawn"
-  },
-  {
-    "audience": "accounts",
-    "kind": "temporary_password_set"
-  },
-  {
-    "audience": "own",
-    "kind": "temporary_password_used"
-  },
-  {
-    "audience": "accounts",
     "kind": "oidc_not_admitted"
   },
   {
@@ -165,7 +153,11 @@
   },
   {
     "audience": "accounts",
-    "kind": "second_factor_reset"
+    "kind": "admin_code_issued"
+  },
+  {
+    "audience": "own",
+    "kind": "admin_code_redeemed"
   },
   {
     "audience": "accounts",

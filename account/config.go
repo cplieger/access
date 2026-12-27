@@ -41,10 +41,14 @@ type Config struct {
 	// owner. New refuses one whose OwnerCodes is empty, holds a code outside
 	// errcode's grammar, or holds one twice.
 	FirstOwner FirstOwner
-	// OnEvent receives every Event after its commit, in Seq order,
-	// synchronously in the committing goroutine. It must not block. Delivery
-	// is at most once; the security log, appended in the same Update, is
-	// the durable record.
+	// OnEvent receives every Event after its commit, synchronously in the
+	// goroutine that called the operation (the sweep's for the sweep's),
+	// once the operation holds no Service lock, so it may call back into
+	// the Service. One operation's events arrive in commit order, each
+	// commit's in Seq order with its EventSessionsExpired (Seq 0) after
+	// them; concurrent operations' deliveries interleave, so Seq, not
+	// arrival, orders the log. It must not block. Delivery is at most once;
+	// the security log, appended in the same Update, is the durable record.
 	OnEvent func(Event)
 	// Breach is the client for the breached-password check. A Rules value
 	// whose Breach is not BreachOff is invalid while it is nil, at New and

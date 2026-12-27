@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/access"
@@ -116,9 +117,10 @@ func TestAdminUsersCarryMethods(t *testing.T) {
 		t.Fatalf("CreateUser: %v", err)
 	}
 	views := decoded[[]UserView](t, e, do(e.route(t, "authAdminUsers"), e.post(t, "authAdminUsers", "", root)), http.StatusOK)
-	want := map[string]UserMethodsView{"root": {Password: true}, "alice": {Password: true, PasskeyCount: 2}, "bob": {}}
+	none := []MethodLockView{}
+	want := map[string]UserMethodsView{"root": {Password: true, Locks: none}, "alice": {Password: true, PasskeyCount: 2, Locks: none}, "bob": {Locks: none}}
 	for _, v := range views {
-		if w, ok := want[v.Username]; !ok || v.Methods == nil || *v.Methods != w {
+		if w, ok := want[v.Username]; !ok || v.Methods == nil || !reflect.DeepEqual(*v.Methods, w) {
 			t.Errorf("%s methods %+v, want %+v", v.Username, v.Methods, w)
 		}
 	}
@@ -170,13 +172,14 @@ func TestCreateUserRefusesPassword(t *testing.T) {
 
 // TestAdminCredentialRoutesNotMounted pins the security standard's rule
 // 6.4: no route issues, chooses or receives another user's credential or
-// erases their second factor, so no admin route takes a temporary
-// password, a second-factor reset or a link replacement.
+// erases their second factor, so no admin route on a user issues an admin
+// code, resets a second factor or replaces a link.
 func TestAdminCredentialRoutesNotMounted(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	for _, rt := range e.h.Routes() {
 		switch {
-		case strings.HasSuffix(rt.Path, "/temporary-password"), strings.HasSuffix(rt.Path, "/second-factor"), strings.HasSuffix(rt.Path, "/oidc/relink"):
+		case !strings.Contains(rt.Path, "/users/"):
+		case strings.HasSuffix(rt.Path, "/admin-code"), strings.HasSuffix(rt.Path, "/second-factor"), strings.HasSuffix(rt.Path, "/oidc/relink"):
 			t.Errorf("route %s %s %s is mounted, want no admin credential route", rt.Name, rt.Method, rt.Path)
 		}
 	}
@@ -207,14 +210,21 @@ func TestRouteAuthAdminUserDelete(t *testing.T) {
 
 func TestRouteAuthAdminInvite(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
-		e := newEnv(t, envOptions{})
-		cookie := e.rootSession(t)
-		start := time.Now()
-		resp := decoded[TokenResponse](t, e, do(e.route(t, "authAdminInvite"), e.post(t, "authAdminInvite", `{"username":"invitee","role":"user"}`, cookie)), http.StatusCreated)
-		week := 7 * 24 * time.Hour
-		if resp.Token == "" || resp.ExpiresAt.Before(start.Add(week).Truncate(time.Second)) || resp.ExpiresAt.After(time.Now().Add(week)) {
-			t.Errorf("response %+v, want a token expiring in 7 days", resp)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			e := newEnv(t, envOptions{})
+			cookie := e.rootSession(t)
+			req := e.post(t, "authAdminInvite", `{"username":"invitee","role":"user"}`, cookie)
+			time.Sleep(1500 * time.Millisecond)
+			now := time.Now()
+			w := do(e.route(t, "authAdminInvite"), req)
+			resp := decoded[TokenResponse](t, e, w, http.StatusCreated)
+			if resp.Token == "" || !resp.ExpiresAt.Equal(now.Add(7*24*time.Hour)) {
+				t.Errorf("response %+v, want a token expiring 7 days after the request's %v", resp, now)
+			}
+			if live := e.liveTokens(t); len(live) != 1 || !live[0].ExpiresAt.Equal(resp.ExpiresAt) {
+				t.Errorf("stored invites %+v, want one expiring at the answered %v", live, resp.ExpiresAt)
+			}
+		})
 	})
 	t.Run("negative_hours", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
@@ -323,13 +333,13 @@ func TestAdminTokensListsLiveTokens(t *testing.T) {
 		}
 		switch {
 		case v.IssuedByKey == k3.Key.ID && v.Purpose == access.PurposeInvite:
-			sawInvite = v.Role == access.RoleUser && slices.Equal(v.IssuerLineage, path)
+			sawInvite = v.Role == access.RoleUser && slices.Equal(v.IssuerLineage, path) && v.IssuedByUser == rootID
 		case v.IssuedByKey == 0:
-			sawSession = v.Role == access.RoleAdmin && v.IssuerLineage == nil
+			sawSession = v.Role == access.RoleAdmin && v.IssuerLineage == nil && v.IssuedByUser == rootID
 		}
 	}
 	if len(views) != 2 || !sawInvite || !sawSession {
-		t.Errorf("tokens %+v, want k3's invite with k3's path and root's invite with none", views)
+		t.Errorf("tokens %+v, want k3's invite with k3's path and root's invite with none, both issued by root", views)
 	}
 	body := w.Body.String()
 	secrets := []string{keyInvite.Plaintext.Reveal(), sessionInvite.Plaintext.Reveal(), setupPlain.Reveal(), expiredPlain.Reveal(), setupHash.Reveal(), expiredHash.Reveal()}
@@ -579,9 +589,8 @@ func TestKeysAdminOnlyRoute(t *testing.T) {
 	})
 }
 
-// TestShownOnceRoutes: each answer of a minted key, invite token or
-// temporary password holds its plaintext exactly once, and a key or token
-// works.
+// TestShownOnceRoutes: each answer of a minted key or invite token holds its
+// plaintext exactly once, and a key or token works.
 func TestShownOnceRoutes(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	root := e.rootSession(t)
@@ -865,6 +874,33 @@ func TestSecurityLogKindsRepeated(t *testing.T) {
 	} {
 		if got := e.requireRefused(t, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, raw, root)), access.CodeBadQuery); got.Reason+" "+fieldsText(got) != want {
 			t.Errorf("%s: %q, want %q", raw, got.Reason+" "+fieldsText(got), want)
+		}
+	}
+}
+
+// TestAdminUsersSecondFactorRows checks the UserMethodsView's totp: the
+// admin list reads it from the user's TOTP record.
+func TestAdminUsersSecondFactorRows(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	root := e.rootSession(t)
+	e.createUser(t, "bob", access.RoleUser)
+	alice := e.user(t, "alice")
+	if err := e.mem.SetTOTP(t.Context(), access.TOTP{UserID: alice.ID, Sealed: "sealed", CreatedAt: time.Now().UTC().Truncate(time.Second)}); err != nil {
+		t.Fatalf("SetTOTP: %v", err)
+	}
+	w := do(e.route(t, "authAdminUsers"), e.post(t, "authAdminUsers", "", root))
+	views := decoded[[]UserView](t, e, w, http.StatusOK)
+	want := map[string]UserMethodsView{
+		"root":  {Password: true, Locks: []MethodLockView{}},
+		"alice": {Password: true, TOTP: true, Locks: []MethodLockView{}},
+		"bob":   {Password: true, Locks: []MethodLockView{}},
+	}
+	if len(views) != len(want) {
+		t.Errorf("listed %d users, want %d", len(views), len(want))
+	}
+	for _, v := range views {
+		if w, ok := want[v.Username]; !ok || v.Methods == nil || !reflect.DeepEqual(*v.Methods, w) {
+			t.Errorf("%s methods %s, want %+v", v.Username, indexedJSON(t, v.Methods), w)
 		}
 	}
 }

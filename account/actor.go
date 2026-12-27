@@ -70,19 +70,13 @@ func (a Actor) isZero() bool      { return a.kind == actorAnonymous } //nolint:g
 func (a Actor) isOutOfBand() bool { return a.kind == actorOutOfBand } //nolint:gocritic // hugeParam: as Principal
 
 // outOfBandOnly is the head of an admin-channel verb, before any store
-// call: any actor but an out-of-band one is refused for op. Its success is
-// the operator that backs the verb's protected hash work.
-func outOfBandOnly(op Operation, a Actor) (operator, error) { //nolint:gocritic // hugeParam: as Principal
+// call: any actor but an out-of-band one is refused for op.
+func outOfBandOnly(op Operation, a Actor) error { //nolint:gocritic // hugeParam: as Principal
 	if a.isOutOfBand() {
-		return operator{outOfBand: true}, nil
+		return nil
 	}
-	return operator{}, &PolicyError{Op: op, Reason: ReasonOutOfBandOnly}
+	return &PolicyError{Op: op, Reason: ReasonOutOfBandOnly}
 }
-
-// operator is outOfBandOnly's success: an out-of-band actor admitted.
-type operator struct{ outOfBand bool }
-
-func (o operator) backs() bool { return o.outOfBand }
 
 // user returns a principal actor's user, never nil when ok.
 func (a Actor) user() (u *access.User, ok bool) { //nolint:gocritic // hugeParam: as Principal

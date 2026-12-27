@@ -143,7 +143,7 @@ func TestAcceptInviteOIDCBegin(t *testing.T) {
 				return storeInvite(t, s, access.RoleUser, func(r *access.OneTimeToken) { r.Purpose = access.PurposeSetup })
 			},
 		} {
-			t.Run(name+"/token_"+tokenName, func(t *testing.T) {
+			t.Run(name+"_token_"+tokenName, func(t *testing.T) {
 				t.Parallel()
 				f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: func(c *account.Config) { c.Policy = pol }})
 				mustOwner(t, f.mem, "owner")
@@ -156,7 +156,7 @@ func TestAcceptInviteOIDCBegin(t *testing.T) {
 		}
 	}
 	for name, pol := range singleUserPolicies() {
-		t.Run(name+"/stored_invite", func(t *testing.T) {
+		t.Run(name+"_stored_invite", func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: func(c *account.Config) { c.Policy = pol }})
 			mustOwner(t, f.mem, "owner")
@@ -343,7 +343,7 @@ func TestOIDCInvite(t *testing.T) {
 	// the identity, a not-admitted one included.
 	for name, pol := range singleUserPolicies() {
 		for _, admission := range []bool{false, true} {
-			t.Run(name+"/single_user_admission_"+map[bool]string{false: "unset", true: "refusing"}[admission], func(t *testing.T) {
+			t.Run(name+"_single_user_admission_"+map[bool]string{false: "unset", true: "refusing"}[admission], func(t *testing.T) {
 				t.Parallel()
 				rules := rulesWith(func(*account.Rules) {})
 				if admission {
@@ -355,7 +355,7 @@ func TestOIDCInvite(t *testing.T) {
 				cb := f.rig.inviteFlow(t, f.svc, token)
 				cfg := otherProcess(t, f.cfg)
 				cfg.Policy = pol
-				single, err := account.New(t.Context(), cfg)
+				single, err := f.newService(t.Context(), cfg, account.Hooks{})
 				if err != nil {
 					t.Fatalf("account.New: %v", err)
 				}
@@ -401,7 +401,7 @@ func TestOIDCInvite(t *testing.T) {
 			rig := newOIDCRig(t, accesstest.IdPOptions{Subject: &subject, PreferredUsername: &subject})
 			cfg := otherProcess(t, f.cfg)
 			rig.withOIDC(&cfg)
-			svc, err := account.New(t.Context(), cfg)
+			svc, err := f.newService(t.Context(), cfg, account.Hooks{})
 			if err != nil {
 				t.Fatalf("account.New: %v", err)
 			}

@@ -12,12 +12,11 @@ import (
 
 // The suffixes of an access.AuditEvent kind, after the route's audit name.
 const (
-	AuditFailure       = "failure"
-	AuditRateLimited   = "rate_limited"
-	AuditSuccess       = "success"
-	AuditPending       = "pending"
-	AuditCredentialSet = "credential_set" //nolint:gosec // G101: an event name, not a credential
-	AuditWaiting       = "waiting"
+	AuditFailure     = "failure"
+	AuditRateLimited = "rate_limited"
+	AuditSuccess     = "success"
+	AuditPending     = "pending"
+	AuditWaiting     = "waiting"
 )
 
 // AuditKinds returns every access.AuditEvent kind a route can send, each
@@ -49,16 +48,11 @@ func (s *routeSpec) auditSuffixes() []string {
 	switch s.response {
 	case typeOf[SignInOutcome](), typeOf[RegistrationOutcome]():
 		out = append(out, AuditSuccess, AuditPending)
-	case typeOf[EnrolmentOutcome](), typeOf[SignedInResponse]():
+	case typeOf[EnrolmentOutcome](), typeOf[SignedInResponse](), typeOf[AdminCodeOutcome]():
 		out = append(out, AuditSuccess)
 	}
 	if s.audit == auditStepUp || s.name == routeOIDCCallback {
 		out = append(out, AuditSuccess)
-	}
-	// Only a sign-in replaces a temporary password; an enrolment or a
-	// registration can leave the account waiting for approval.
-	if s.audit == auditLogin && (s.response == typeOf[SignInOutcome]() || s.response == typeOf[EnrolmentOutcome]()) {
-		out = append(out, AuditCredentialSet)
 	}
 	if s.response == typeOf[RegistrationOutcome]() || s.response == typeOf[EnrolmentOutcome]() {
 		out = append(out, AuditWaiting)

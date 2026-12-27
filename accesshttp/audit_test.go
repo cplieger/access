@@ -166,8 +166,8 @@ func TestEveryRouteAudits(t *testing.T) {
 
 // routeFailureKinds is each route's refusal kind as docs/configuration.md
 // "HTTP handlers" names it: the routes of one flow share setup, login,
-// stepup, register, invite.accept, password.set, password.remove,
-// oidc.start, oidc.invite, oidc.callback, oidc.create and oidc.admin_link,
+// login.admin_code, stepup, register, invite.accept, password.set,
+// password.remove, oidc.start, oidc.invite, oidc.callback and oidc.create,
 // and every other route uses its own name.
 var routeFailureKinds = map[string]string{
 	"authState":                    "authState.failure",
@@ -177,6 +177,7 @@ var routeFailureKinds = map[string]string{
 	"authLoginSecondPasskeyBegin":  "authLoginSecondPasskeyBegin.failure",
 	"authLoginSecondPasskeyFinish": "login.failure",
 	"authLoginRecoveryCode":        "login.failure",
+	"authLoginAdminCode":           "login.admin_code.failure",
 	"authLoginSetPassword":         "login.failure",
 	"authLoginSetPasskeyBegin":     "authLoginSetPasskeyBegin.failure",
 	"authLoginSetPasskeyFinish":    "login.failure",
@@ -191,12 +192,11 @@ var routeFailureKinds = map[string]string{
 	"authOIDCStartLink":            "authOIDCStartLink.failure",
 	"authOIDCStartStepUp":          "authOIDCStartStepUp.failure",
 	"authOIDCStartConfirm":         "authOIDCStartConfirm.failure",
-	"authOIDCStartRecover":         "authOIDCStartRecover.failure",
+	"authOIDCStartRecover":         "login.admin_code.failure",
 	"authInviteAcceptOIDC":         "oidc.invite.failure",
 	"authOIDCCallback":             "oidc.callback.failure",
 	"authOIDCPending":              "authOIDCPending.failure",
 	"authOIDCCreatePending":        "oidc.create.failure",
-	"authOIDCLinkByAdmin":          "oidc.admin_link.failure",
 	"authOIDCLinkPending":          "authOIDCLinkPending.failure",
 	"authOIDCUnlink":               "authOIDCUnlink.failure",
 	"authInviteAcceptPassword":     "invite.accept.failure",

@@ -162,7 +162,7 @@ func TestDraftOutcome(t *testing.T) {
 		"authInviteAcceptPassword": func(t *testing.T, e *env) string { return inviteBody(t, e.storedInvite(t), testPassword) },
 	}
 	for name, body := range routes {
-		t.Run(name+"/pending", func(t *testing.T) {
+		t.Run(name+"_pending", func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, with(requireRule, totpOn))
 			w := do(e.route(t, name), e.post(t, name, body(t, e)))
@@ -180,7 +180,7 @@ func TestDraftOutcome(t *testing.T) {
 		})
 		// Under the rule the password routes mint a draft, and an
 		// app allowing no enrolment method answers no_usable_method.
-		t.Run(name+"/no_usable_method", func(t *testing.T) {
+		t.Run(name+"_no_usable_method", func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, with(requireRule, envOptions{rules: refusePasskeys}))
 			w := do(e.route(t, name), e.post(t, name, body(t, e)))
@@ -188,7 +188,7 @@ func TestDraftOutcome(t *testing.T) {
 				t.Errorf("answer = %d %+v, want 403 auth_forbidden with no_usable_method", w.Code, got)
 			}
 		})
-		t.Run(name+"/signed_in", func(t *testing.T) {
+		t.Run(name+"_signed_in", func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, envOptions{})
 			w := do(e.route(t, name), e.post(t, name, body(t, e)))

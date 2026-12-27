@@ -142,9 +142,6 @@ type Readiness struct {
 	// holding a password or passkey that the change makes dormant or brings
 	// back; each is zero in the direction that does not apply.
 	MethodsMadeDormant, MethodsRestored int
-	// TemporaryPasswordsWithdrawn counts the dormant temporary passwords of
-	// the accounts the change brings back, which it deletes.
-	TemporaryPasswordsWithdrawn int
 }
 
 // SSOReadiness reports what changing the stored mode to mode would do now,
@@ -249,13 +246,12 @@ func previewOwner(a Actor, users []access.User) *access.User { //nolint:gocritic
 }
 
 // ApplySSO stores mode for a, an out-of-band actor or an owner's secure
-// session within a recent full sign-in (RequireRecentFullAuth), in one Update after reading Config.OIDC.
-// It refuses, writing nothing, a principal that is no owner (ReasonNotOwner)
-// and the state refusal SSOReadiness reports to a; else it ends each
-// non-owner session the mode forbids, withdraws each dormant temporary
-// password it brings back, journals EventSSOModeChanged and, once
-// committed, drops the dormant users' pending sign-ins. The mode already
-// set writes nothing.
+// session within a recent full sign-in (RequireRecentFullAuth), in one Update
+// after reading Config.OIDC. It refuses, writing nothing, a principal that is
+// no owner (ReasonNotOwner) and the state refusal SSOReadiness reports to a;
+// else it ends each non-owner session the mode forbids, journals
+// EventSSOModeChanged and, once committed, drops the dormant users' pending
+// sign-ins. The mode already set writes nothing.
 func (s *Service) ApplySSO(ctx context.Context, a Actor, mode SSOMode) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	return s.writeSSO(ctx, a, mode, false)
 }
@@ -301,15 +297,13 @@ func (s *Service) writeSSO(ctx context.Context, a Actor, mode SSOMode, migrate b
 	if err != nil {
 		return err
 	}
-	var dormant []int64
-	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
-		dormant = nil
+	return s.change(ctx, by(a), func(tx Tx, j *journal, w writeActor) error {
 		cur, set, txErr := tx.SSOMode(ctx)
 		if txErr != nil || (migrate && set) {
 			return txErr
 		}
 		ch := ssoChange{from: cur, to: mode}
-		rd, txErr := s.changeReadinessIn(ctx, tx, r, a, ch)
+		rd, txErr := s.changeReadinessIn(ctx, tx, r, w.Actor, ch)
 		switch {
 		case txErr != nil:
 			return txErr
@@ -321,59 +315,46 @@ func (s *Service) writeSSO(ctx context.Context, a Actor, mode SSOMode, migrate b
 		if setErr := tx.SetSSOMode(ctx, mode); setErr != nil {
 			return setErr
 		}
-		if dormant, txErr = s.applyModeIn(ctx, tx, j, a, ch); txErr != nil {
-			return txErr
+		if applyErr := s.applyModeIn(ctx, tx, j, w.Actor, ch); applyErr != nil {
+			return applyErr
 		}
-		j.add(Event{Kind: EventSSOModeChanged, At: s.now(), SSOMode: mode, PreviousSSOMode: cur, Actor: eventActor(a)})
+		j.add(Event{Kind: EventSSOModeChanged, At: s.now(), SSOMode: mode, PreviousSSOMode: cur, Actor: eventActor(w.Actor)})
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	for _, id := range dormant {
-		s.pending.dropUser(id)
-	}
-	return nil
 }
 
 // ssoChange is a change of the stored mode.
 type ssoChange struct{ from, to SSOMode }
 
-// applyModeIn is the change's effect on every user tx reads: the sessions
-// of each user the new mode makes dormant that it forbids, and the dormant
-// temporary password of each user it brings back. It returns the IDs of
-// the users the new mode keeps dormant.
-func (s *Service) applyModeIn(ctx context.Context, tx Tx, j *journal, a Actor, ch ssoChange) ([]int64, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+// applyModeIn is the change's effect on every user tx reads: each user the
+// new mode keeps dormant loses the sessions it forbids and its pending
+// sign-in.
+func (s *Service) applyModeIn(ctx context.Context, tx Tx, j *journal, a Actor, ch ssoChange) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	users, err := tx.ListUsers(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var dormant []int64
 	for i := range users {
 		u := &users[i]
-		switch was, is := ch.from.dormantFor(u), ch.to.dormantFor(u); {
-		case is:
-			ended, endErr := endForbiddenSessions(ctx, tx, u)
-			if endErr != nil {
-				return nil, endErr
-			}
-			s.addRevoked(j, u.ID, ended, eventActor(a))
-			dormant = append(dormant, u.ID)
-		case was:
-			if err := s.withdrawDormant(ctx, tx, j, u.ID, eventActor(a)); err != nil {
-				return nil, err
-			}
+		if !ch.to.dormantFor(u) {
+			continue
 		}
+		ended, endErr := endForbiddenSessions(ctx, tx, u)
+		if endErr != nil {
+			return endErr
+		}
+		s.addRevoked(j, u.ID, ended, eventActor(a))
+		j.endsPending(u.ID)
 	}
-	return dormant, nil
+	return nil
 }
 
 // endForbiddenSessions ends, inside tx, each session of u whose AuthMethod
 // is a local method, for a u whose local methods the stored mode now keeps
 // dormant, and returns their IDs for the caller's entry. AuthMethod is the
-// session's latest proof, which a step-up replaces. Each caller drops the
-// user's pending sign-ins once its Update commits, the cache being outside
-// the store; each completion's own requireLocal stays the guard.
+// session's latest proof, which a step-up replaces. Each caller's run also
+// ends the user's pending sign-in (journal.endsPending); each completion's
+// own requireLocal stays the guard.
 func endForbiddenSessions(ctx context.Context, tx Tx, u *access.User) ([]string, error) {
 	sessions, err := tx.SessionsByUserID(ctx, u.ID)
 	if err != nil {
@@ -392,31 +373,16 @@ func endForbiddenSessions(ctx context.Context, tx Tx, u *access.User) ([]string,
 	return ended, nil
 }
 
-// withdrawDormant deletes, inside tx, userID's temporary password when it
-// is Dormant, for a change that makes the user's methods usable, and
-// journals EventTemporaryPasswordWithdrawn.
-func (s *Service) withdrawDormant(ctx context.Context, tx Tx, j *journal, userID int64, actor EventActor) error {
-	rec, found, err := tx.TemporaryPasswordByUserID(ctx, userID)
-	if err != nil || !found || !rec.Dormant {
-		return err
-	}
-	if err := tx.DeleteTemporaryPassword(ctx, userID); err != nil {
-		return err
-	}
-	j.add(Event{Kind: EventTemporaryPasswordWithdrawn, At: s.now(), UserID: userID, Actor: actor})
-	return nil
-}
-
-// changeReadinessIn is ApplySSO's read of ch by a on the rows tx reads and
-// r's provider, read before tx opened: a principal actor must be an owner
-// as stored (else a *PolicyError with ReasonNotOwner, which is no state
-// refusal), and the state refusal is that owner's.
+// changeReadinessIn is ApplySSO's read of ch by a, as the run resolved it,
+// on the rows tx reads and r's provider, read before tx opened: a principal
+// actor must be an owner (else a *PolicyError with ReasonNotOwner, which is
+// no state refusal), and the state refusal is that owner's.
 func (s *Service) changeReadinessIn(ctx context.Context, tx Tx, r opRules, a Actor, ch ssoChange) (Readiness, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
 	users, err := tx.ListUsers(ctx)
 	if err != nil {
 		return Readiness{}, err
 	}
-	actor, isPrincipal := storedActor(a, users).user()
+	actor, isPrincipal := a.user()
 	if isPrincipal && !isOwner(actor) {
 		return Readiness{}, refuse(&PolicyError{Op: OpApplySSO, Reason: ReasonNotOwner})
 	}
@@ -469,15 +435,6 @@ func (s *Service) stateRefusal(ctx context.Context, tx Tx, r opRules, actor *acc
 // countChange adds u to rd's counts for ch.
 func (s *Service) countChange(ctx context.Context, tx Tx, rd *Readiness, u *access.User, ch ssoChange) error {
 	was, is := ch.from.dormantFor(u), ch.to.dormantFor(u)
-	if was && !is {
-		rec, found, err := tx.TemporaryPasswordByUserID(ctx, u.ID)
-		if err != nil {
-			return err
-		}
-		if found && rec.Dormant {
-			rd.TemporaryPasswordsWithdrawn++
-		}
-	}
 	if !u.Enabled || was == is {
 		return nil
 	}
@@ -508,24 +465,31 @@ func (s *Service) holdsLocal(ctx context.Context, tx Tx, u *access.User) (bool, 
 
 // CheckRules reports whether r would pass every operation's Rules check,
 // reading stored state through tx, the Update that writes r, so a racing
-// write is refused in the save's own transaction. It also refuses, each a
-// *RulesError on its field: a registration mode under the stored SSOOnly;
-// rules holding single sign-on, on now (Config.OIDC resolves a provider),
-// off for want of Rules.OIDCMultiFactor where the rules in force do not; and
-// rules taking the break-glass path from an enabled owner who holds it, or
-// turning RequireSecondFactor on while one lacks it.
+// write is refused in the save's own transaction. Each refusal is a
+// *RulesError on its field: rules leaving no owner the break-glass path
+// (noPathField, before checkWiring, since no wiring gives it); single
+// sign-on on now held off for want of Rules.OIDCMultiFactor where the rules
+// in force are not; rules taking the path from an owner or turning
+// RequireSecondFactor on while one lacks it; registration under SSOOnly.
 func (s *Service) CheckRules(ctx context.Context, tx Tx, r Rules) error { //nolint:gocritic // hugeParam: as Rules.Validate
 	if s.closed.Load() {
 		return ErrServiceClosed
 	}
-	if err := s.checkRules(r); err != nil {
+	if err := r.Validate(); err != nil {
 		return err
 	}
 	current := s.rulesFn()
+	if field := s.noPathField(&current, &r); field != "" {
+		return &RulesError{Field: field, Reason: noPathReason}
+	}
+	if err := s.checkWiring(r); err != nil {
+		return err
+	}
 	if _, on := wiring.ResolveOIDC(s.oidc); on && r.multiFactorUnset() && !current.multiFactorUnset() {
 		return &RulesError{Field: fieldOIDCMultiFactor, Reason: "RequireSecondFactor with single sign-on on needs the provider's multi-factor claim"}
 	}
-	if err := s.breakGlassRulesIn(ctx, tx, s.operationRules(current.withDefaults()), s.operationRules(r.withDefaults())); err != nil {
+	cur, next := s.operationRules(current.withDefaults()), s.operationRules(r.withDefaults())
+	if err := s.breakGlassRulesIn(ctx, tx, cur, next); err != nil {
 		if _, rulesErr := errors.AsType[*RulesError](err); rulesErr {
 			return err
 		}

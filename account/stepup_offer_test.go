@@ -41,7 +41,7 @@ func TestStepUpOfferIsAdmission(t *testing.T) {
 			if w.secret != nil {
 				code = codeNow(w.secret)
 			}
-			_, err := w.f.svc.StepUpCode(t.Context(), w.c, pr, code)
+			_, err := w.f.svc.StepUpCode(t.Context(), w.c, pr, access.NewSecret(code))
 			return err
 		}},
 	}

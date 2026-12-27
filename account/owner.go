@@ -67,20 +67,27 @@ func singleUserFit(users []access.User) (*access.User, error) {
 // multi-user store with users and no owner marks its earliest enabled admin,
 // preferring one holding the break-glass path. An owner it marks without
 // the path is journalled so and logged as an ERROR naming the host
-// remediation; New starts either way. Each flag written is journalled by
+// remediation, or the rules fix while the rules leave no owner the path;
+// New starts either way. Each flag written is journalled by
 // actorMigration, and a flag that already holds is not written.
 func (s *Service) markOwners(ctx context.Context, r opRules) error { //nolint:gocritic // hugeParam: New's one Rules value
 	var bare *access.User
-	err := s.change(ctx, by(OutOfBand(actorMigration)), func(tx Tx, j *journal) error {
+	err := s.change(ctx, by(OutOfBand(actorMigration)), func(tx Tx, j *journal, _ writeActor) error {
 		var err error
 		bare, err = s.markOwnersIn(ctx, tx, j, r)
 		return err
 	})
-	if err == nil && bare != nil {
-		s.logger().Error("account: the owner lacks the break-glass path, a password with an authenticator app or a recovery code; issue it a temporary password at the admin socket",
-			"user_id", bare.ID)
+	if err != nil || bare == nil {
+		return err
 	}
-	return err
+	if field := s.noPathField(&r.Rules, &r.Rules); field != "" {
+		s.logger().Error("account: the owner lacks the break-glass path, a password that signs in, with an authenticator app or a recovery code under RequireSecondFactor, and the rules leave no owner that path; change the rules",
+			"user_id", bare.ID, "field", field)
+		return nil
+	}
+	s.logger().Error("account: the owner lacks the break-glass path, a password with an authenticator app or a recovery code; issue it an admin code at the admin socket",
+		"user_id", bare.ID)
+	return nil
 }
 
 // markOwnersIn is markOwners inside tx. bare is the owner it marked when
@@ -161,8 +168,10 @@ func (s *Service) pickOwner(ctx context.Context, tx Tx, r opRules, users []acces
 }
 
 // writeOwner stores u with its owner flag set to owner and journals
-// owner_set or owner_removed by a. An owner_set whose owner lacks the
-// break-glass path (path false) carries LogDetailOwnerNeedsBreakGlass.
+// owner_set or owner_removed by a. An owner_removed deletes the invites u
+// issued, which its owner authority backed, in the same write. An owner_set
+// whose owner lacks the break-glass path (path false) carries
+// LogDetailOwnerNeedsBreakGlass.
 func (s *Service) writeOwner(ctx context.Context, tx Tx, j *journal, u *access.User, owner bool, a Actor, path bool) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	u.Owner = owner
 	u.UpdatedAt = s.now()
@@ -172,6 +181,9 @@ func (s *Service) writeOwner(ctx context.Context, tx Tx, j *journal, u *access.U
 	}
 	ev := Event{Kind: EventOwnerRemoved, At: u.UpdatedAt, UserID: u.ID, Actor: eventActor(a)}
 	if !owner {
+		if _, err := tx.DeleteInvitesIssuedByUser(ctx, u.ID); err != nil {
+			return err
+		}
 		j.add(ev)
 		return nil
 	}
@@ -218,13 +230,12 @@ func (s *Service) Owner(ctx context.Context) (*access.User, error) {
 }
 
 // SetOwner sets userID's owner flag for an owner's full session within
-// Rules().RecentAuth, or an out-of-band actor, under Policy (OpSetOwner),
-// and returns the user as committed. An owner needs an enabled admin
-// holding the break-glass path, a passkey not counting
-// (owner_needs_break_glass), and the last enabled owner stays (last_owner). A refusal answers before existence
-// and writes nothing, as does the flag it already has. A new owner's
-// dormant temporary password is withdrawn, and an ex-owner now a dormant
-// user loses its sessions of a local method and its pending sign-ins.
+// Rules().RecentAuth, or an out-of-band actor, under Policy (OpSetOwner), and
+// returns the user as committed. An owner needs an enabled admin holding the
+// break-glass path, a passkey not counting (owner_needs_break_glass), and the
+// last enabled owner stays (last_owner). A refusal answers before existence
+// and writes nothing, as does the flag it already has. An ex-owner now a
+// dormant user loses its sessions of a local method and its pending sign-ins.
 func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner bool) (*access.User, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	r, err := s.beginOver(a.secure())
 	if err != nil {
@@ -239,79 +250,75 @@ func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner boo
 			return nil, authErr
 		}
 	}
-	var (
-		out     *access.User
-		dormant bool
-	)
-	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
+	var out *access.User
+	err = s.change(ctx, by(a), func(tx Tx, j *journal, w writeActor) error {
 		var setErr error
-		out, dormant, setErr = s.setOwnerIn(ctx, tx, j, r, a, userID, owner)
+		out, setErr = s.setOwnerIn(ctx, tx, j, r, w.Actor, userID, owner)
 		return setErr
 	})
 	if err != nil {
 		return nil, err
 	}
-	if dormant {
-		s.pending.dropUser(userID)
-	}
 	return out, nil
 }
 
-// setOwnerIn is SetOwner's Update: the Policy and the owner protections on
-// the rows read in tx, then the flag when it differs. dormant reports an
-// ex-owner whose local methods the stored mode now keeps dormant.
-func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64, owner bool) (_ *access.User, dormant bool, _ error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+// setOwnerIn is SetOwner's Update by a, as the run resolved it: the Policy
+// and the owner protections on the rows read in tx, then the flag when it
+// differs.
+func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64, owner bool) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
 	target, found, users, err := targetIn(ctx, tx, userID)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	d := Decision{Op: OpSetOwner, Actor: storedActor(a, users), Target: target, Owner: owner, Users: users}
+	d := Decision{Op: OpSetOwner, Actor: a, Target: target, Owner: owner, Users: users}
 	if polErr := s.authorizeOwned(ctx, &d); polErr != nil {
-		return nil, false, refuse(polErr)
+		return nil, refuse(polErr)
 	}
 	if !found {
-		return nil, false, refuse(ErrNotFound)
+		return nil, refuse(ErrNotFound)
 	}
 	if target.Owner == owner {
-		return target.Clone(), false, nil
+		return target.Clone(), nil
 	}
-	if owner {
-		path, pathErr := s.ownerPathIn(ctx, tx, r, target)
-		switch {
-		case pathErr != nil:
-			return nil, false, pathErr
-		case !path || !target.Enabled || target.Role != access.RoleAdmin:
-			return nil, false, refuse(&PolicyError{Op: OpSetOwner, Reason: ReasonOwnerNeedsBreakGlass})
-		}
+	if owner && (!target.Enabled || target.Role != access.RoleAdmin) {
+		return nil, refuse(&PolicyError{Op: OpSetOwner, Reason: ReasonOwnerNeedsBreakGlass})
 	}
 	if writeErr := s.writeOwner(ctx, tx, j, target, owner, a, true); writeErr != nil {
-		return nil, false, writeErr
+		return nil, writeErr
 	}
-	dormant, err = s.ownerModeIn(ctx, tx, j, target, eventActor(a))
-	if err != nil {
-		return nil, false, err
+	if owner { // judged on target as written: its raised RecoveryGeneration ends an older admin code
+		path, pathErr := s.ownerPathIn(ctx, tx, r, target, s.codes.live(target.ID, s.now()))
+		switch {
+		case pathErr != nil:
+			return nil, pathErr
+		case !path:
+			return nil, refuse(&PolicyError{Op: OpSetOwner, Reason: ReasonOwnerNeedsBreakGlass})
+		}
 	}
-	return target.Clone(), dormant, nil
+	if err := s.ownerModeIn(ctx, tx, j, target, eventActor(a)); err != nil {
+		return nil, err
+	}
+	return target.Clone(), nil
 }
 
 // ownerModeIn is the stored mode's effect of u's new owner flag, inside
-// tx: an owner's methods are usable, so its dormant temporary password is
-// withdrawn; an ex-owner the mode keeps dormant loses its sessions of a
-// local method, and dormant reports it.
-func (s *Service) ownerModeIn(ctx context.Context, tx Tx, j *journal, u *access.User, actor EventActor) (dormant bool, _ error) {
+// tx: an ex-owner the mode keeps dormant loses its sessions of a local
+// method and its pending sign-in.
+func (s *Service) ownerModeIn(ctx context.Context, tx Tx, j *journal, u *access.User, actor EventActor) error {
 	if u.Owner {
-		return false, s.withdrawDormant(ctx, tx, j, u.ID, actor)
+		return nil
 	}
 	mode, err := storedMode(ctx, tx)
 	if err != nil || !mode.dormantFor(u) {
-		return false, err
+		return err
 	}
 	ended, err := endForbiddenSessions(ctx, tx, u)
 	if err != nil {
-		return false, err
+		return err
 	}
 	s.addRevoked(j, u.ID, ended, actor)
-	return true, nil
+	j.endsPending(u.ID)
+	return nil
 }
 
 // storedActor is a with a principal's user replaced by its row in users,

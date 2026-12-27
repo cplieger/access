@@ -13,60 +13,10 @@ type rotated struct {
 	session access.Session
 }
 
-// rotate gives p's session a new token inside tx, with p's token hash as
-// the compare-and-swap, so a session rotated or ended since p was verified,
-// or one of another user than userID, is ErrSessionGone.
-func (s *Service) rotate(ctx context.Context, tx Tx, p access.Principal, userID int64, stepUp access.Method) (rotated, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	var at time.Time
-	if stepUp != "" {
-		at = s.now()
-	}
-	return rotateAt(ctx, tx, p, userID, stepUp, at)
-}
-
-// rotateAt is rotate with the proof time at for a non-empty stepUp: when
-// its proof verified the user.
-func rotateAt(ctx context.Context, tx Tx, p access.Principal, userID int64, stepUp access.Method, at time.Time) (rotated, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	sess, err := principalSession(ctx, tx, p, userID)
-	if err != nil {
-		return rotated{}, err
-	}
-	return rotateSession(ctx, tx, sess, p.SessionTokenHash(), stepUp, at)
-}
-
-// principalSession reads p's session inside tx; one rotated or ended since
-// p was verified, or of another user than userID, is a refused
-// ErrSessionGone.
-func principalSession(ctx context.Context, tx Tx, p access.Principal, userID int64) (*access.Session, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	sess, found, err := sessionByHash(ctx, tx, p.SessionTokenHash())
-	switch {
-	case err != nil:
-		return nil, err
-	case !found || sess.ID != p.SessionID || sess.UserID != userID:
-		return nil, refuse(ErrSessionGone)
-	}
-	return sess, nil
-}
-
-// ownSessionIn is p's own enabled user and its live session, as tx reads
-// them, for a write p's session authorises. A disabled user, or a session
-// rotated, ended or expired since p was verified, is ErrSessionGone.
-func (s *Service) ownSessionIn(ctx context.Context, tx Tx, p access.Principal) (*access.User, *access.Session, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	u, err := ownUserIn(ctx, tx, p)
-	switch {
-	case err != nil:
-		return nil, nil, err
-	case !u.Enabled:
-		return nil, nil, refuse(ErrSessionGone)
-	}
-	sess, err := principalSession(ctx, tx, p, u.ID)
-	switch {
-	case err != nil:
-		return nil, nil, err
-	case access.ValidateSession(sess, s.authn.Timeouts(), s.now()) != nil:
-		return nil, nil, refuse(ErrSessionGone)
-	}
-	return u, sess, nil
+// rotate gives w's session a new token inside tx, compared and swapped
+// against the hash the run resolved it by (rotateSession).
+func (w *writeActor) rotate(ctx context.Context, tx Tx, method access.Method, at time.Time) (rotated, error) {
+	return rotateSession(ctx, tx, w.session, w.session.TokenHash, method, at)
 }
 
 // sessionRecent is access.RequireRecentAuth's window on sess as tx read

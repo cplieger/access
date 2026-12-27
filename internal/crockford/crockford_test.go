@@ -166,3 +166,12 @@ func TestNormalize(t *testing.T) {
 		}
 	})
 }
+
+func TestGroupFours(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{"": "", "ABC": "ABC", "ABCD": "ABCD", "ABCDE": "ABCD-E", "ABCDEFGH": "ABCD-EFGH"} {
+		if got := GroupFours(in); got != want {
+			t.Errorf("GroupFours(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

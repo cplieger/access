@@ -141,7 +141,7 @@ func TestGuardTOTPEnrolmentBoundToSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BeginTOTP on A = %v", err)
 	}
-	in := account.TOTPFinish{Ticket: e.Ticket, Code: codeNow(secretOf(t, e))}
+	in := account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(codeNow(secretOf(t, e)))}
 	if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), b, in); !errors.Is(err, access.ErrTokenInvalid) {
 		t.Errorf("FinishTOTP on B = %v, want ErrTokenInvalid", err)
 	}

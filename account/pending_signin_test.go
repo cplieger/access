@@ -68,13 +68,14 @@ func (f *sfFixture) nextStep() time.Time {
 	return next
 }
 
-// knownDevice is a device cookie for name's user sealed by a secure sign-in.
+// knownDevice is a device cookie for name's user, sealed directly under the
+// user's stored device generation, as a completed sign-in seals one.
 func (f *sfFixture) knownDevice(name string) access.Secret {
 	u, found, err := f.mem.UserByUsername(context.Background(), name)
 	if err != nil || !found {
 		panic(fmt.Sprintf("knownDevice(%q): found %v, %v", name, found, err))
 	}
-	return f.limiter.DeviceCookie(ratelimit.UserKey(u.ID), access.Secret{})
+	return f.limiter.DeviceCookie(ratelimit.UserKey(u.ID), u.DeviceGeneration, access.Secret{})
 }
 
 // storeTOTP gives u a TOTP record; nothing here opens it.
@@ -450,7 +451,7 @@ func TestPasswordSignInOffersTheRecoveryCode(t *testing.T) {
 			}
 			out, err := f.step1(t.Context(), c, "alice", goodPassword)
 			ticket := pending(t, out, err, account.NextSecondFactor, access.MethodRecoveryCode).Ticket
-			out, err = f.svc.SignInWithRecoveryCode(t.Context(), c, ticket, knownRecoveryShown)
+			out, err = f.svc.SignInWithRecoveryCode(t.Context(), c, ticket, access.NewSecret(knownRecoveryShown))
 			next := recovered(t, out, err, access.MethodTOTP, access.MethodPasskey).Ticket
 			in, _, err := pendingEnrolTOTP(t, f, c, next)
 			if err != nil || in.User == nil || in.User.ID != u.ID {
@@ -567,21 +568,25 @@ func TestTicketsEnd(t *testing.T) {
 		}
 		gone(t, f, p)
 	})
-	t.Run("temporary_password", func(t *testing.T) {
+	for _, lost := range []account.Lost{account.LostSecondFactor, account.LostEverything} {
+		t.Run("admin_code_"+string(lost), func(t *testing.T) {
+			t.Parallel()
+			f, u, p := setup(t)
+			if _, err := f.svc.IssueAdminCode(t.Context(), account.OutOfBand("test"), u.ID, account.AdminCodeOptions{Lost: lost}); err != nil {
+				t.Fatalf("IssueAdminCode: %v", err)
+			}
+			gone(t, f, p)
+		})
+	}
+	t.Run("admin_code_nothing_keeps_it", func(t *testing.T) {
 		t.Parallel()
 		f, u, p := setup(t)
-		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("test"), u.ID, account.TemporaryPasswordOptions{}); err != nil {
-			t.Fatalf("SetTemporaryPassword: %v", err)
+		if _, err := f.svc.IssueAdminCode(t.Context(), account.OutOfBand("test"), u.ID, account.AdminCodeOptions{Lost: account.LostNothing}); err != nil {
+			t.Fatalf("IssueAdminCode: %v", err)
 		}
-		gone(t, f, p)
-	})
-	t.Run("second_factor_reset", func(t *testing.T) {
-		t.Parallel()
-		f, u, p := setup(t)
-		if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("test"), u.ID); err != nil {
-			t.Fatalf("ResetSecondFactor: %v", err)
+		if _, ok := account.TicketOf(f.svc, p.Ticket); !ok {
+			t.Error("a nothing code ended the pending sign-in")
 		}
-		gone(t, f, p)
 	})
 	t.Run("admin_unlink", func(t *testing.T) {
 		t.Parallel()

@@ -165,6 +165,14 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// The account lock's keys: failure-record names, each kept
 			// only while its verifier runs.
 			"keylock.Set[string].m",
+			// A live admin code's SHA-256 digest, and the copy a
+			// set-credential ticket keeps: redeeming it still needs the
+			// code's 112 random bits (NIST SP 800-63B-4 §3.1.2). Its answer
+			// is what its admin_code_issued entry logs.
+			"account.adminCode.digest", "account.adminCodes.byDigest", "account.adminCode.lost", "account.ticket.code",
+			// The page an admin code was printed for: a scheme, a host and an
+			// optional port.
+			"account.adminCode.page",
 			"accesshttp.TokenView.Purpose", "accesshttp.TokenView.Role", "accesshttp.TokenView.Username", "accesshttp.TokenView.ID", "accesshttp.TokenView.IssuerLineage",
 		},
 	}
@@ -246,7 +254,7 @@ func inventory(t *testing.T) []inventoryRow {
 	client := account.Client{Secure: true, Host: "app.example.com", Origin: testOriginOf(t), UserAgent: "test", Device: signed.DeviceCookie}
 	pw, tok := access.NewSecret(printingPassword), access.NewSecret(printingToken)
 	attempt := ratelimit.Attempt{IP: ratelimit.IPKey(netip.MustParseAddr("192.0.2.1")), Device: signed.DeviceCookie, Account: ratelimit.UserKey(alice.ID)}
-	deviceCookie := e.limiter.DeviceCookie(ratelimit.UserKey(alice.ID), access.Secret{})
+	deviceCookie := e.limiter.DeviceCookie(ratelimit.UserKey(alice.ID), 0, access.Secret{})
 	pendingLogin := account.LoginResult{Pending: &account.Pending{Ticket: access.NewSecret(printingToken), Next: account.NextSecondFactor, Methods: []access.Method{access.MethodTOTP}}}
 
 	return []inventoryRow{

@@ -95,8 +95,7 @@ func TestLogBoundAtAnyTime(t *testing.T) {
 				}
 				step(rt)
 				i := rapid.IntRange(0, len(live)-1).Draw(rt, "deleted")
-				p := f.sessionPrincipal(t, root, clock.now())
-				if err := f.svc.DeleteUser(t.Context(), p, live[i]); err != nil {
+				if err := f.svc.DeleteUser(t.Context(), f.sessionAt(t, root, clock.now()), live[i]); err != nil {
 					rt.Fatalf("DeleteUser: %v", err)
 				}
 				live = slices.Delete(live, i, i+1)
@@ -104,8 +103,7 @@ func TestLogBoundAtAnyTime(t *testing.T) {
 			},
 			"revoke_session": func(rt *rapid.T) {
 				step(rt)
-				p := f.sessionPrincipal(t, root, clock.now())
-				other := f.sessionPrincipal(t, root, clock.now())
+				p, other := f.sessionAt(t, root, clock.now()), f.sessionAt(t, root, clock.now())
 				if err := f.svc.RevokeSession(t.Context(), p, other.SessionID); err != nil {
 					rt.Fatalf("RevokeSession: %v", err)
 				}

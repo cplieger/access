@@ -12,11 +12,11 @@ type LogClass string
 // The log classes.
 const (
 	LogClassChange  LogClass = "change"  // account, credential, key, policy and app changes
-	LogClassSession LogClass = "session" // sign-ins, step-ups, session revocations, refused second steps and admissions, spent temporary passwords
+	LogClassSession LogClass = "session" // sign-ins, step-ups, session revocations, refused second steps and admissions, redeemed admin codes
 )
 
-// The library's LogEntry.Detail values: one on a session_revoked entry, one
-// on a user_sessions_revoked entry, one on an owner_set entry.
+// The library's named LogEntry.Detail values. The Event kinds that carry
+// another Detail (a code's Lost answer, a CodeError Reason) say so.
 const (
 	// LogDetailSignedInAgain is the session a fresh sign-in replaced: the
 	// one its request presented (Client.Presented).
@@ -25,8 +25,8 @@ const (
 	// Rules.RequireSecondFactor turned on ended because their sign-in
 	// proved no second factor.
 	LogDetailSecondFactorRule = "second_factor_rule"
-	// LogDetailOwnerNeedsBreakGlass is an owner New marked in a multi-user
-	// store that lacks the break-glass path (BreakGlass).
+	// LogDetailOwnerNeedsBreakGlass is an owner New marked that lacks the
+	// break-glass path (BreakGlass).
 	LogDetailOwnerNeedsBreakGlass = ReasonOwnerNeedsBreakGlass
 )
 
@@ -46,8 +46,8 @@ type LogEntry struct {
 	ActorLabel     string // the acting session's Label, or the acting key's Label
 	ActorUserAgent string // the acting session's UserAgent
 	ActorKeySuffix string // the acting key's Suffix
-	// Detail is an app entry's own detail, or one of the library's LogDetail
-	// values; empty on every other library entry.
+	// Detail is an app entry's own detail, or the detail a library entry's
+	// LogDetail value or Event kind names; empty on every other library entry.
 	Detail string
 	Event  Event // Kind, the subject, the actor's IDs, the kind's fields, and Seq
 }

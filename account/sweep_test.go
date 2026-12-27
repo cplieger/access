@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/capture"
 )
@@ -152,6 +153,78 @@ func (s *timeoutSource) set(idle, absolute time.Duration) {
 
 func withInterval(c *account.Config) { c.CleanupInterval = sweepEvery }
 
+// unreportedLock stores an enabled user named name with an unreported
+// password lock, which the next failure leg reports, and returns its ref.
+func unreportedLock(t *testing.T, f *fixture, name string) account.FailureRef {
+	t.Helper()
+	u := mustUser(t, f.mem, name, access.RoleUser)
+	ref := account.FailureRef{Name: account.FailureName(f.svc, u.Username), Method: access.MethodPassword}
+	if err := f.mem.PutAuthFailure(t.Context(), account.FailureCount{
+		FailureRef: ref, Count: account.FailureCap, Locked: true, Unreported: true, LockedAt: time.Now(),
+	}); err != nil {
+		t.Fatalf("PutAuthFailure: %v", err)
+	}
+	return ref
+}
+
+// reported fails t unless the failure leg named leg reported ref's lock.
+func reported(t *testing.T, s *accesstest.MemStore, ref account.FailureRef, leg string) {
+	t.Helper()
+	if rec, found, err := s.AuthFailure(t.Context(), ref); err != nil || !found || rec.Unreported {
+		t.Errorf("%s left the lock %+v (found %t, %v), want it reported", leg, rec, found, err)
+	}
+}
+
+// wakeFailureLeg takes the untrusted allowance's last slot with a failed
+// password sign-in on ctx, which wakes the failure leg alone, and waits
+// until the bubble is idle again.
+func wakeFailureLeg(ctx context.Context, t *testing.T, svc *account.Service) {
+	t.Helper()
+	account.LeaveAllowance(svc, 1)
+	_, err := svc.PasswordLogin(ctx, clientAt(0), account.Credentials{Username: "flood", Password: access.NewSecret(wrongPassword)})
+	if !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Fatalf("the sign-in taking the allowance's last slot = %v, want ErrInvalidCredentials", err)
+	}
+	synctest.Wait()
+}
+
+// liveTick is what seedLiveTick stored so that each sweep leg that calls
+// the store only on data has data at the next tick: an unreported lock, a
+// registration waiting past WaitingRegistrationLifetime, and session
+// timeouts lowered below the applied policy's.
+type liveTick struct {
+	lock    account.FailureRef
+	waiting int64
+	lowered access.SessionTimeouts
+}
+
+func seedLiveTick(t *testing.T, f *fixture, src *timeoutSource) liveTick {
+	t.Helper()
+	waiting := &access.User{
+		Username: "waiting", Role: access.RoleUser, WaitingApproval: true, WebAuthnHandle: access.GenerateWebAuthnHandle(),
+		CreatedAt: time.Now().Add(-account.WaitingRegistrationLifetime - time.Second),
+	}
+	if err := f.mem.CreateUser(t.Context(), waiting); err != nil {
+		t.Fatalf("CreateUser(waiting): %v", err)
+	}
+	l := liveTick{lock: unreportedLock(t, f, "bob"), waiting: waiting.ID, lowered: access.SessionTimeouts{Idle: time.Hour, Absolute: 12 * time.Hour}}
+	src.set(l.lowered.Idle, l.lowered.Absolute)
+	return l
+}
+
+// check fails t unless the tick that ran by now reported the lock, deleted
+// the waiting registration and stored the lowered timeouts.
+func (l liveTick) check(t *testing.T, s *accesstest.MemStore) {
+	t.Helper()
+	reported(t, s, l.lock, "the tick's failure leg")
+	if _, found, err := s.UserByID(t.Context(), l.waiting); err != nil || found {
+		t.Errorf("the registration waiting past its lifetime after the tick: found %t, %v; want it deleted", found, err)
+	}
+	if p, set, err := s.SessionPolicy(t.Context()); err != nil || !set || p.Timeouts != l.lowered {
+		t.Errorf("the stored session policy after the tick = %+v (set %t, %v), want the lowered timeouts %+v", p.Timeouts, set, err, l.lowered)
+	}
+}
+
 func TestSweepUsesAuthenticatorTimeouts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		src := newTimeoutSource(2*time.Hour, 24*time.Hour)
@@ -191,6 +264,15 @@ type ctxStore struct {
 	key   any
 	calls []string
 	mu    sync.Mutex
+}
+
+// take returns the calls noted since the last take and forgets them.
+func (s *ctxStore) take() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	calls := s.calls
+	s.calls = nil
+	return calls
 }
 
 func (s *ctxStore) note(ctx context.Context, name string) {
@@ -244,33 +326,40 @@ type ctxKey struct{}
 func TestSweepContext(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mem := &ctxStore{key: ctxKey{}}
+		src := newTimeoutSource(2*time.Hour, 24*time.Hour)
 		parent, cancel := context.WithCancel(context.WithValue(t.Context(), ctxKey{}, "tag"))
-		f := newFixture(t, options{ctx: parent, edit: func(c *account.Config) {
+		f := newFixture(t, options{ctx: parent, timeouts: src.get, edit: func(c *account.Config) {
 			withInterval(c)
 			mem.Store = c.Store
 			c.Store = mem
 		}})
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
-		if err := f.mem.PutAuthFailure(t.Context(), account.FailureCount{
-			Name: account.FailureName(f.svc, u.Username), Method: access.MethodPassword,
-			Count: account.FailureCap, Locked: true, Unreported: true, LockedAt: time.Now(),
-		}); err != nil {
-			t.Fatalf("PutAuthFailure: %v", err)
-		}
+		lock := unreportedLock(t, f, "alice")
+		mem.take()
 		cancel()
+		wakeFailureLeg(context.WithValue(t.Context(), ctxKey{}, "tag"), t, f.svc)
+		reported(t, f.mem, lock, "the woken failure leg")
+		woken := mem.take()
+		live := seedLiveTick(t, f, src)
+		mem.take()
 		tick()
-		mem.mu.Lock()
-		calls := slices.Clone(mem.calls)
-		mem.mu.Unlock()
-		for _, name := range []string{"CleanupExpiredSessions", "CleanupExpiredOneTimeTokens", "Update", "ListUsers", "UnreportedLocks", "PutAuthFailure", "PruneAuthFailures"} {
-			want := name + " value=tag live=true"
-			if !slices.Contains(calls, want) {
-				t.Errorf("the sweep after New's context ended made no call %q; calls: %q", want, calls)
+		live.check(t, f.mem)
+		for _, phase := range []struct {
+			name  string
+			calls []string
+			want  []string
+		}{
+			{"the woken failure leg", woken, []string{"UnreportedLocks", "PruneAuthFailures"}},
+			{"the tick", mem.take(), []string{"CleanupExpiredSessions", "CleanupExpiredOneTimeTokens", "Update", "ListUsers", "UnreportedLocks", "PutAuthFailure", "PruneAuthFailures"}},
+		} {
+			for _, name := range phase.want {
+				if want := name + " value=tag live=true"; !slices.Contains(phase.calls, want) {
+					t.Errorf("%s after New's context ended made no call %q; calls: %q", phase.name, want, phase.calls)
+				}
 			}
-		}
-		for _, c := range calls {
-			if c[len(c)-len("value=tag live=true"):] != "value=tag live=true" {
-				t.Errorf("sweep call %q lacks New's value or ran on an ended context", c)
+			for _, c := range phase.calls {
+				if !strings.HasSuffix(c, " value=tag live=true") {
+					t.Errorf("%s's call %q lacks New's value or ran on an ended context", phase.name, c)
+				}
 			}
 		}
 	})

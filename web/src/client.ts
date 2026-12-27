@@ -7,6 +7,7 @@ import type {
 } from "./transport.js";
 import {
   list,
+  parseAdminCodeOutcome,
   parseCreationCeremonyResponse,
   parseRequestCeremonyResponse,
   parseKeyCreatedResponse,
@@ -34,6 +35,7 @@ import {
   parseWebAuthnSignals,
 } from "./wire.js";
 import type {
+  AdminCodeOutcome,
   AssertionJSON,
   AttestationJSON,
   CeremonyResponse,
@@ -54,7 +56,6 @@ import type {
   PasswordRequest,
   PendingAttemptRequest,
   PendingCreateRequest,
-  PendingLinkByAdminRequest,
   PendingLinkResponse,
   ProfileRequest,
   Readiness,
@@ -174,7 +175,13 @@ export interface AuthClient {
   ): Promise<Settled<SignInOutcome>>;
   /** A pending sign-in's recovery-code step: a pending enrolment marked recovered, never a session. */
   loginRecoveryCode(ticket: string, code: string): Promise<Settled<SignInOutcome>>;
-  /** A set_credential step's password: credential_set, or pending enrol under "Require a second factor". */
+  /**
+   * Redeems an admin code, typed with or without its separators: sign_in, the username of a
+   * password sign-in on this browser, now known; pending, the set-credential step; sso, a link
+   * code this spends nothing of, which oidcStartRecover takes.
+   */
+  loginAdminCode(code: string): Promise<Settled<AdminCodeOutcome>>;
+  /** A set_credential step's password: signed in, or pending enrol under "Require a second factor". */
   loginSetPassword(ticket: string, password: string): Promise<Settled<SignInOutcome>>;
   /** loginSetPasskey's begin: a registration for the ticket's user. */
   loginSetPasskeyBegin(
@@ -186,7 +193,7 @@ export interface AuthClient {
   ): Promise<Settled<SignInOutcome>>;
   /** A pending enrolment's TOTP begin; the ticket keeps the secret for pendingTOTPFinish. */
   pendingTOTPBegin(r: TicketRequest): Promise<Settled<PendingTOTPBeginResponse>>;
-  /** Binds the authenticator pendingTOTPBegin showed: signed in, or credential_set after a temporary password. */
+  /** Binds the authenticator pendingTOTPBegin showed: signed in, or a new account waiting for approval. */
   pendingTOTPFinish(ticket: string, code: string): Promise<Settled<EnrolmentOutcome>>;
   /** pendingPasskey's begin: a registration for the ticket's user. */
   pendingPasskeyBegin(
@@ -210,17 +217,16 @@ export interface AuthClient {
   /** Renew the pending identity's proof: go to the answer's URL, which returns with oidc=confirmed. */
   oidcStartConfirm(r: PendingAttemptRequest): Promise<Settled<OIDCStartResponse>>;
   /**
-   * Recover an account by single sign-on: go to the answer's URL, which returns with
-   * oidc=not_linked and the identity waiting for oidcLinkByAdmin. It creates and signs in no account.
+   * Recover a single sign-on account with its link code: go to the answer's URL. The callback
+   * links the identity the provider proves to that account and signs it in, and spends the code
+   * there, so a person who gives up at the provider keeps it.
    */
-  oidcStartRecover(): Promise<Settled<OIDCStartResponse>>;
+  oidcStartRecover(code: string): Promise<Settled<OIDCStartResponse>>;
   /** Accept an invite by single sign-on: go to the answer's URL. The token travels in the body only. */
   inviteAcceptOIDC(r: TokenRequest): Promise<Settled<OIDCStartResponse>>;
   oidcPending(): Promise<Settled<PendingLinkResponse>>;
   /** The pending screen's "Create a new account"; a taken name keeps the pending state. */
   oidcCreatePending(r: PendingCreateRequest): Promise<Settled<SignedInResponse>>;
-  /** Under sso "only": link the pending identity to an account with its admin's temporary password. */
-  oidcLinkByAdmin(r: PendingLinkByAdminRequest): Promise<Settled<SignedInResponse>>;
   oidcLinkPending(r: PendingAttemptRequest): Promise<Settled<MeResponse>>;
   oidcUnlink(): Promise<Settled<void>>;
   /**
@@ -588,6 +594,8 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       json("POST", p("/login/recovery-code"), parseSignInOutcome, {
         body: { ticket, code },
       }),
+    loginAdminCode: (code) =>
+      json("POST", p("/login/admin-code"), parseAdminCodeOutcome, { body: { code } }),
     loginSetPassword: (ticket, password) =>
       json("POST", p("/login/set-password"), parseSignInOutcome, {
         body: { ticket, password },
@@ -617,15 +625,12 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       json("POST", o("/start/confirm"), parseOIDCStartResponse, {
         body: r,
       }),
-    oidcStartRecover: () => json("POST", o("/start/recover"), parseOIDCStartResponse),
+    oidcStartRecover: (code) =>
+      json("POST", o("/start/recover"), parseOIDCStartResponse, { body: { code } }),
     inviteAcceptOIDC: (r) => json("POST", o("/start/invite"), parseOIDCStartResponse, { body: r }),
     oidcPending: () => json("GET", p("/oidc/pending"), parsePendingLinkResponse),
     oidcCreatePending: (r) =>
       json("POST", p("/oidc/pending/create-account"), parseSignedInResponse, {
-        body: r,
-      }),
-    oidcLinkByAdmin: (r) =>
-      json("POST", p("/oidc/pending/link"), parseSignedInResponse, {
         body: r,
       }),
     oidcLinkPending: (r) => json("POST", p("/oidc/link"), parseMeResponse, { body: r }),

@@ -14,15 +14,17 @@ import (
 )
 
 // FirstOwner is a hook first setup runs around the write that creates the
-// first owner, once every check of the setup has passed and its IP attempt
-// is reserved. Owner receives the request's setup_choice bytes, nil when it
-// has none, and commit, which runs that write at most once, before Owner
-// returns, and answers the new owner's PersonID. Owner answering nil or
-// commit's error itself, unwrapped and unjoined, answers commit's outcome;
-// any other error, or a second commit, is an *OwnerError. A refusal carries an *access.Error
-// whose Code OwnerCodes lists; OwnerCodes declares at least one.
+// first owner, once setup's checks passed and its IP attempt is reserved.
+// Owner receives the request's setup_choice bytes (nil for none) and
+// commit, which runs that write under the ctx it is handed, at most once,
+// before Owner returns, and answers the new owner's PersonID. Owner's nil
+// once commit ran, or commit's own error unchanged with no OwnerCodes code
+// on its chain, answers commit's outcome; any other answer, nil with no
+// commit run included, or a second commit is an *OwnerError.
 type FirstOwner interface {
 	Owner(ctx context.Context, choice []byte, commit func(context.Context) (string, error)) error
+	// OwnerCodes lists one or more Codes; Owner refuses with an
+	// *access.Error carrying one of them.
 	OwnerCodes() []errcode.Code
 }
 
@@ -34,9 +36,6 @@ type FirstOwner interface {
 // the request's setup_choice.
 type OwnerError struct {
 	Err error
-	// committed is a commit that succeeded before Owner answered: the owner
-	// exists.
-	committed bool
 }
 
 func (e *OwnerError) Error() string {
@@ -135,7 +134,7 @@ func (s *Service) owned(ctx context.Context, choice []byte, write func(context.C
 		writeErr      error
 		failed        *commitError // nil while commit succeeded or has not run
 	)
-	hookErr := s.firstOwner.Owner(ctx, choice, func(ctx context.Context) (string, error) {
+	commit := func(ctx context.Context) (string, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		switch {
@@ -156,18 +155,25 @@ func (s *Service) owned(ctx context.Context, choice []byte, write func(context.C
 			return "", failed
 		}
 		return person, nil
-	})
-	mu.Lock()
-	defer mu.Unlock()
-	returned = true
-	wrote := ran && failed == nil
+	}
+	hookErr := func() error {
+		// Owner's exit, a panic included, closes commit once a write in
+		// flight has answered, so a commit the hook kept writes nothing and
+		// nothing below races one.
+		defer func() {
+			mu.Lock()
+			returned = true
+			mu.Unlock()
+		}()
+		return s.firstOwner.Owner(ctx, choice, commit)
+	}()
 	switch {
 	case twice:
-		return &OwnerError{Err: errCommitTwice, committed: wrote}
+		return &OwnerError{Err: errCommitTwice}
 	case failed != nil && hookErr == error(failed) && !s.declared(hookErr):
 		return writeErr
 	case hookErr != nil:
-		return &OwnerError{Err: hookErr, committed: wrote}
+		return &OwnerError{Err: hookErr}
 	case !ran:
 		return &OwnerError{Err: errOwnerSkipped}
 	}

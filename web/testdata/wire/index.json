@@ -1,4 +1,6 @@
 [
+  "AdminCodeOutcome",
+  "AdminCodeRequest",
   "AuthenticationResponseJSON",
   "CeremonyResponse",
   "CodeRequest",
@@ -23,7 +25,6 @@
   "PasswordRequest",
   "PendingAttemptRequest",
   "PendingCreateRequest",
-  "PendingLinkByAdminRequest",
   "PendingLinkResponse",
   "PendingTOTPBeginResponse",
   "ProfileRequest",

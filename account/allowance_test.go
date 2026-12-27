@@ -216,7 +216,7 @@ func TestUncountedRecoveryCodeSpendsNoAllowance(t *testing.T) {
 	_, ticket, _ := recoveryTicket(t, f, clientAt(1))
 	before := account.AllowanceUsed(f.svc)
 	fs.failWrite(1)
-	if _, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown); !errors.Is(err, access.ErrAuthBackend) {
+	if _, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, access.NewSecret(knownRecoveryShown)); !errors.Is(err, access.ErrAuthBackend) {
 		t.Fatalf("recovery code whose count Update fails = %v, want access.ErrAuthBackend", err)
 	}
 	fs.failWrite(0)
@@ -224,7 +224,7 @@ func TestUncountedRecoveryCodeSpendsNoAllowance(t *testing.T) {
 		t.Errorf("untrusted slots taken = %d, want %d: an uncounted recovery code spends none", got, before)
 	}
 	lockMethod(t, f, "alice", access.MethodRecoveryCode, false)
-	if _, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown); !errors.Is(err, account.ErrCodeInvalid) {
+	if _, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, access.NewSecret(knownRecoveryShown)); !errors.Is(err, account.ErrCodeInvalid) {
 		t.Fatalf("recovery code whose record is locked = %v, want ErrCodeInvalid", err)
 	}
 	if got := account.AllowanceUsed(f.svc); got != before {

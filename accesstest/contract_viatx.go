@@ -227,6 +227,10 @@ func (v viaTx) DeleteOneTimeTokensIssuedBy(ctx context.Context, keyIDs []int64) 
 	return via1(ctx, v.s, func(tx account.Tx) (int, error) { return tx.DeleteOneTimeTokensIssuedBy(ctx, keyIDs) })
 }
 
+func (v viaTx) DeleteInvitesIssuedByUser(ctx context.Context, userID int64) (int, error) {
+	return via1(ctx, v.s, func(tx account.Tx) (int, error) { return tx.DeleteInvitesIssuedByUser(ctx, userID) })
+}
+
 func (v viaTx) TOTPByUserID(ctx context.Context, userID int64) (access.TOTP, bool, error) {
 	return via2(ctx, v.s, func(tx account.Tx) (access.TOTP, bool, error) { return tx.TOTPByUserID(ctx, userID) })
 }
@@ -253,20 +257,6 @@ func (v viaTx) SetRecoveryCode(ctx context.Context, rec access.RecoveryCode) err
 
 func (v viaTx) DeleteRecoveryCode(ctx context.Context, userID int64) error {
 	return v.s.Update(ctx, func(tx account.Tx) error { return tx.DeleteRecoveryCode(ctx, userID) })
-}
-
-func (v viaTx) TemporaryPasswordByUserID(ctx context.Context, userID int64) (access.TemporaryPassword, bool, error) {
-	return via2(ctx, v.s, func(tx account.Tx) (access.TemporaryPassword, bool, error) {
-		return tx.TemporaryPasswordByUserID(ctx, userID)
-	})
-}
-
-func (v viaTx) SetTemporaryPassword(ctx context.Context, rec access.TemporaryPassword) error {
-	return v.s.Update(ctx, func(tx account.Tx) error { return tx.SetTemporaryPassword(ctx, rec) })
-}
-
-func (v viaTx) DeleteTemporaryPassword(ctx context.Context, userID int64) error {
-	return v.s.Update(ctx, func(tx account.Tx) error { return tx.DeleteTemporaryPassword(ctx, userID) })
 }
 
 func (v viaTx) SSOMode(ctx context.Context) (account.SSOMode, bool, error) {

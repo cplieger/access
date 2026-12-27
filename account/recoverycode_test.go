@@ -85,7 +85,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 		if err != nil {
 			t.Fatalf("BeginTOTP = %v", err)
 		}
-		done, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: codeNow(secretOf(t, e))})
+		done, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(codeNow(secretOf(t, e)))})
 		if err != nil {
 			t.Fatalf("FinishTOTP = %v", err)
 		}
@@ -107,7 +107,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 		if err != nil {
 			t.Fatalf("BeginTOTP = %v", err)
 		}
-		done, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: codeNow(secretOf(t, e)), CurrentCode: codeNow(old)})
+		done, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(codeNow(secretOf(t, e))), CurrentCode: access.NewSecret(codeNow(old))})
 		if err != nil {
 			t.Fatalf("FinishTOTP = %v", err)
 		}
@@ -246,7 +246,7 @@ func TestRegenerateRecoveryCode(t *testing.T) {
 		f, u, pr, secret := setup(t)
 		before, _, _ := f.mem.RecoveryCodeByUserID(t.Context(), u.ID)
 		code := codeNow(secret)
-		shown, err := f.svc.RegenerateRecoveryCode(t.Context(), clientAt(1), pr, account.ProofCode(code))
+		shown, err := f.svc.RegenerateRecoveryCode(t.Context(), clientAt(1), pr, account.ProofCode(access.NewSecret(code)))
 		if err != nil {
 			t.Fatalf("RegenerateRecoveryCode = %v", err)
 		}
@@ -258,7 +258,7 @@ func TestRegenerateRecoveryCode(t *testing.T) {
 			t.Errorf("recovery_code_replaced events = %+v, want one by the session", evs)
 		}
 		// RFC 6238 §5.2: the proof's code is spent.
-		if _, err := f.svc.StepUpCode(t.Context(), clientAt(1), pr, code); codeReason(err) != account.ReasonCodeReused {
+		if _, err := f.svc.StepUpCode(t.Context(), clientAt(1), pr, access.NewSecret(code)); codeReason(err) != account.ReasonCodeReused {
 			t.Errorf("the proof's code at step-up = %v, want code_reused", err)
 		}
 	})
@@ -289,7 +289,7 @@ func TestRegenerateRecoveryCode(t *testing.T) {
 	}{
 		{name: "no_proof", want: account.ErrSecondFactorProofRequired, proof: func([]byte) account.SecondFactorProof { return account.SecondFactorProof{} }},
 		{name: "wrong_code", want: account.ErrCodeInvalid, proof: func(s []byte) account.SecondFactorProof {
-			return account.ProofCode(codeAt(s, time.Now().Add(-time.Hour)))
+			return account.ProofCode(access.NewSecret(codeAt(s, time.Now().Add(-time.Hour))))
 		}},
 		{name: "plain", want: access.ErrHTTPSRequired, edit: func(_ *testing.T, _ *sfFixture, _ *access.User, pr *access.Principal) { pr.Secure = false }},
 		{name: "not_recent", want: access.ErrRecentAuthRequired, edit: func(t *testing.T, f *sfFixture, u *access.User, pr *access.Principal) {
@@ -308,7 +308,7 @@ func TestRegenerateRecoveryCode(t *testing.T) {
 			if tc.edit != nil {
 				tc.edit(t, f, u, &pr)
 			}
-			proof := account.ProofCode(codeNow(secret))
+			proof := account.ProofCode(access.NewSecret(codeNow(secret)))
 			if tc.proof != nil {
 				proof = tc.proof(secret)
 			}
@@ -373,9 +373,9 @@ func TestEveryOwnerHoldsCodeOrTOTP(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, ruleOn, pwOptions{})
 		root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
-		out, err := f.step1(t.Context(), localClient, "root", issueTemp(t, f, socket, root.u))
-		set := pending(t, out, err, account.NextSetCredential, access.MethodPassword)
-		out, err = f.svc.SetCredentialPassword(t.Context(), localClient, set.Ticket, access.NewSecret(chosenPassword))
+		redeemed := redeemCode(t, f, localClient, issueCode(t, f, root.u, account.AdminCodeOptions{Lost: account.LostEverything}).Code)
+		set := pending(t, account.LoginResult{Pending: redeemed.Pending}, nil, account.NextSetCredential, access.MethodPassword)
+		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, set.Ticket, access.NewSecret(chosenPassword))
 		enrol := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
 		if ids := lacking(t, f); !slices.Equal(ids, []int64{root.u.ID}) {
 			t.Errorf("BreakGlass before the enrolment = %v, want the owner", ids)

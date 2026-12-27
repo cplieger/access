@@ -99,17 +99,6 @@ func TestBodyStages(t *testing.T) {
 			}
 		})
 	}
-	attempt := []tc{
-		{"empty_attempt_beside_an_empty_password", `{"attempt":"","username":"a","temporary_password":""}`, "invalid_body  attempt:required temporary_password:required"},
-	}
-	for _, c := range attempt {
-		t.Run(c.name, func(t *testing.T) {
-			_, err := decodeBody[PendingLinkByAdminRequest](t, "application/json", c.body)
-			if got := refusalOf(err); got != c.want {
-				t.Errorf("decode %q = %q, want %q", c.body, got, c.want)
-			}
-		})
-	}
 	t.Run("nested_repeat_names_its_path", func(t *testing.T) {
 		body := `{"ceremony":"c","assertion":{"response":{"clientDataJSON":"a","clientDataJSON":"b"}}}`
 		_, err := decodeBody[SecondFactorProof](t, "application/json", body)
@@ -146,9 +135,9 @@ func TestFieldCase(t *testing.T) {
 
 // TestWireRulesClassified: every request member's wire tag names a rule
 // its type can carry, and every required string member either carries
-// wire:"nonempty" or is one account refuses empty by its own answer, so a
-// new member cannot leave "" to a check that runs once every other member
-// has passed.
+// wire:"nonempty" or wire:"admincode" or is one account refuses empty by
+// its own answer, so a new member cannot leave "" to a check that runs once
+// every other member has passed.
 func TestWireRulesClassified(t *testing.T) {
 	judged := []string{"username", "code", "display_name", "name", "label", "role", "mode"}
 	for i := range specs {
@@ -162,7 +151,7 @@ func TestWireRulesClassified(t *testing.T) {
 			rule := f.Tag.Get("wire")
 			switch rule {
 			case "":
-			case ruleNonempty:
+			case ruleNonempty, ruleAdminCode:
 				if f.Type.Kind() != reflect.String {
 					t.Errorf("%s: wire:%q on a %s", at, rule, f.Type)
 				}

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesshttp"
 	"github.com/cplieger/access/account"
 )
@@ -29,7 +30,7 @@ func TestRemoveFactorEndsOtherSessions(t *testing.T) {
 			p := w.principal(t, c)
 			return jsonOf(t, accesshttp.FactorRemovalRequest{Code: code, EndOtherSessions: end}),
 				func() error {
-					return w.svc.RemoveTOTP(t.Context(), client(), p, account.Removal{Proof: account.ProofCode(code), EndOtherSessions: end})
+					return w.svc.RemoveTOTP(t.Context(), client(), p, account.Removal{Proof: account.ProofCode(access.NewSecret(code)), EndOtherSessions: end})
 				},
 				func() bool {
 					_, found, err := w.mem.TOTPByUserID(t.Context(), w.user(t, "root").ID)
@@ -54,7 +55,7 @@ func TestRemoveFactorEndsOtherSessions(t *testing.T) {
 		for _, rm := range removals {
 			for _, via := range []string{"go", "http"} {
 				for _, end := range []bool{false, true} {
-					t.Run(pol.name+"/"+rm.name+"/"+via+"/end_"+strconv.FormatBool(end), func(t *testing.T) {
+					t.Run(pol.name+"_"+rm.name+"_"+via+"_end_"+strconv.FormatBool(end), func(t *testing.T) {
 						t.Parallel()
 						w := newWorld(t, pol, options{owner: true})
 						caller := sessionCred(w.session(t, "root", 0))

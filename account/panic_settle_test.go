@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 )
@@ -229,35 +231,35 @@ func TestPanicSettlesReservation(t *testing.T) {
 			h, pr, _ := holding(t, f)
 			return own(h.u), func() {
 				hk.at.arm(func(context.Context) { hk.at.disarm(); panic(injected("code counted")) })
-				_, _ = f.svc.StepUpCode(t.Context(), localClient, pr, wrongCodeAt(h.secret, f.now()))
+				_, _ = f.svc.StepUpCode(t.Context(), localClient, pr, access.NewSecret(wrongCodeAt(h.secret, f.now())))
 			}
 		}},
 		{name: "a_code_hook_after_an_unstaged_refusal", want: givenBack, arrange: func(t *testing.T, f *sfFixture, _ *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
 			h, pr, _ := holding(t, f)
 			return own(h.u), func() {
 				hk.at.arm(func(context.Context) { hk.at.disarm(); panic(injected("code counted")) })
-				_, _ = f.svc.StepUpCode(t.Context(), localClient, pr, "abcdef")
+				_, _ = f.svc.StepUpCode(t.Context(), localClient, pr, access.NewSecret("abcdef"))
 			}
 		}},
 		{name: "a_code_count_with_a_matching_code", want: givenBack, arrange: func(t *testing.T, f *sfFixture, _ *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
 			h, pr, code := holding(t, f)
 			return own(h.u), func() {
 				hk.at.arm(func(context.Context) { hk.at.disarm(); panic(injected("code counted")) })
-				_, _ = f.svc.StepUpCode(t.Context(), localClient, pr, code)
+				_, _ = f.svc.StepUpCode(t.Context(), localClient, pr, access.NewSecret(code))
 			}
 		}},
 		{name: "a_code_step_up_write_after_its_match", want: givenBack, arrange: func(t *testing.T, f *sfFixture, fs *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
 			h, pr, code := holding(t, f)
 			return own(h.u), func() {
 				afterCount(hk, fs)
-				_, _ = f.svc.StepUpCode(t.Context(), localClient, pr, code)
+				_, _ = f.svc.StepUpCode(t.Context(), localClient, pr, access.NewSecret(code))
 			}
 		}},
 		{name: "a_recovery_code_replacement_after_its_proof", want: givenBack, arrange: func(t *testing.T, f *sfFixture, fs *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
 			h, pr, code := holding(t, f)
 			return own(h.u), func() {
 				afterCount(hk, fs)
-				_, _ = f.svc.RegenerateRecoveryCode(t.Context(), clientAt(1), pr, account.ProofCode(code))
+				_, _ = f.svc.RegenerateRecoveryCode(t.Context(), clientAt(1), pr, account.ProofCode(access.NewSecret(code)))
 			}
 		}},
 		{name: "a_totp_replacement_after_its_proof", want: givenBack, arrange: func(t *testing.T, f *sfFixture, fs *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
@@ -266,7 +268,7 @@ func TestPanicSettlesReservation(t *testing.T) {
 			if err != nil {
 				t.Fatalf("BeginTOTP = %v", err)
 			}
-			in := account.TOTPFinish{Ticket: e.Ticket, Code: codeAt(secretOf(t, e), f.now()), CurrentCode: code}
+			in := account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(codeAt(secretOf(t, e), f.now())), CurrentCode: access.NewSecret(code)}
 			return own(h.u), func() {
 				afterCount(hk, fs)
 				_, _ = f.svc.FinishTOTP(t.Context(), clientAt(1), pr, in)
@@ -276,35 +278,46 @@ func TestPanicSettlesReservation(t *testing.T) {
 			h, pr, code := holding(t, f)
 			return own(h.u), func() {
 				afterCount(hk, fs)
-				_ = f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{Proof: account.ProofCode(code)})
+				_ = f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{Proof: account.ProofCode(access.NewSecret(code))})
 			}
 		}},
 		{name: "a_passkey_removal_after_its_proof", want: givenBack, arrange: func(t *testing.T, f *sfFixture, fs *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
 			h, pr, code := holding(t, f)
 			return own(h.u), func() {
 				afterCount(hk, fs)
-				_ = f.svc.RemovePasskey(t.Context(), clientAt(1), pr, h.passkey, account.Removal{Proof: account.ProofCode(code)})
+				_ = f.svc.RemovePasskey(t.Context(), clientAt(1), pr, h.passkey, account.Removal{Proof: account.ProofCode(access.NewSecret(code))})
 			}
 		}},
 		{name: "a_passkey_registration_begin_after_its_proof", want: givenBack, arrange: func(t *testing.T, f *sfFixture, fs *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
 			h, pr, code := holding(t, f)
 			return own(h.u), func() {
 				afterCount(hk, fs)
-				_, _ = f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(code))
+				_, _ = f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(access.NewSecret(code)))
 			}
 		}},
 		{name: "a_recovery_code_count_before_its_compare", want: failed, slots: 1, arrange: func(t *testing.T, f *sfFixture, _ *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
 			u, ticket, _ := recoveryTicket(t, f, clientAt(1))
 			return own(u), func() {
 				hk.at.arm(func(context.Context) { hk.at.disarm(); panic(injected("code counted")) })
-				_, _ = f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
+				_, _ = f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, access.NewSecret(knownRecoveryShown))
+			}
+		}},
+		{name: "a_second_step_user_read_after_its_admission", want: givenBack, arrange: func(t *testing.T, f *sfFixture, fs *faultStore, _ *panicHooks) (ratelimit.Attempt, func()) {
+			u, ticket, _ := recoveryTicket(t, f, clientAt(1))
+			return own(u), func() {
+				fs.onRead(func(name string) {
+					if name == "UserByID" {
+						panic(injected("store"))
+					}
+				})
+				_, _ = f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, access.NewSecret(knownRecoveryShown))
 			}
 		}},
 		{name: "a_recovery_code_clear_after_its_match", want: givenBack, slots: 1, arrange: func(t *testing.T, f *sfFixture, fs *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
 			u, ticket, _ := recoveryTicket(t, f, clientAt(1))
 			return own(u), func() {
 				afterCount(hk, fs)
-				_, _ = f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
+				_, _ = f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, access.NewSecret(knownRecoveryShown))
 			}
 		}},
 	} {
@@ -340,58 +353,82 @@ func TestPanicSettlesReservation(t *testing.T) {
 	}
 }
 
-// TestAdminLinkLookupPanicGivesBack pins that a panic in the admin link's
-// read-only lookup, after its admission, gives back the attempt: the check
-// counted nothing.
-func TestAdminLinkLookupPanicGivesBack(t *testing.T) {
+// TestPanicAfterALockReleasesIt pins a panic between a lock's acquisition
+// and its hand-over, here from a configured clock that panics on its reads
+// counted from the lock wait: the redemption's per-user lock and a second
+// step's ticket lock, also when the panic comes before its ceremony take,
+// are released, so the next issue of the user, or the next step of the
+// ticket, takes them.
+func TestPanicAfterALockReleasesIt(t *testing.T) {
 	t.Parallel()
-	fs := newFaultStore()
-	o := pwOptions{store: fs, limiter: func(c *ratelimit.Config) { c.IP = ratelimit.Rate{Limit: settleWindow, Window: time.Hour} }}
-	o.hooks.Admitted = func(context.Context) {
-		fs.onRead(func(name string) {
-			if name == "TemporaryPasswordByUserID" {
-				fs.onRead(nil)
-				panic(injected("store"))
+	ticketFree := func(f *sfFixture, ticket access.Secret) func(context.Context) error {
+		return func(ctx context.Context) error {
+			release, err := account.HoldTicket(ctx, f.svc, ticket)
+			if err == nil {
+				release()
 			}
-		})
-	}
-	f, _, alice := adminLinkFixture(t, o, nil)
-	secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
-	pending := f.pendingFor(t, "alice-sub")
-	probe := ratelimit.Attempt{IP: ratelimit.IPKey(localClient.IP())}
-	seedFailure(t, f.limiter, probe)
-	mustPanicInjected(t, func() { _ = f.adminLink(t, localClient, pending, "alice", secret) })
-	if got := settledAs(t, f.limiter, probe); got != givenBack {
-		t.Errorf("the admin link's reservation settled as %q, want %q", got, givenBack)
-	}
-}
-
-// TestAdminLinkTakesNoAllowanceSlot pins that an untrusted admin link takes
-// no slot of the allowance, which bounds the failure records the store
-// keeps: an admin link writes none, so a spent allowance refuses none of
-// its tries, and its failures still count on the limiter.
-func TestAdminLinkTakesNoAllowanceSlot(t *testing.T) {
-	t.Parallel()
-	f, _, alice := adminLinkFixture(t, pwOptions{edit: noTick, limiter: func(c *ratelimit.Config) {
-		c.Account = ratelimit.Rate{Limit: 2, Window: time.Hour}
-	}}, nil)
-	secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
-	account.LeaveAllowance(f.svc, 0)
-	attacker := f.pendingFor(t, "attacker-sub")
-	for i := range 2 {
-		if err := f.adminLink(t, localClient, attacker, "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Fatalf("wrong secret %d with the allowance spent = %v, want ErrInvalidCredentials", i+1, err)
+			return err
 		}
 	}
-	var refused *ratelimit.RefusedError
-	if err := f.adminLink(t, localClient, attacker, "alice", secret); !errors.As(err, &refused) || refused.Dimension == "untrusted" {
-		t.Errorf("the third try on the identity = %v, want the limiter's refusal of its two failures", err)
-	}
-	if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "alice", secret); err != nil {
-		t.Errorf("alice's own link with the allowance spent = %v, want linked", err)
-	}
-	if got := account.AllowanceUsed(f.svc); got != account.MaxUntrustedCounts {
-		t.Errorf("untrusted slots taken = %d, want %d: the links took none and gave none back", got, account.MaxUntrustedCounts)
+	for _, tc := range []struct {
+		// run arranges the world on f and answers the operation, which
+		// panics, and the next taker of its lock.
+		run   func(t *testing.T, f *sfFixture) (op func(), next func(context.Context) error)
+		name  string
+		rules account.Rules
+		reads int64 // the clock read, from the lock wait's hook on, that panics
+	}{
+		{name: "a_redemption_after_its_code_lock", reads: 1, run: func(t *testing.T, f *sfFixture) (func(), func(context.Context) error) {
+			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			issued := issueCode(t, f, u, account.AdminCodeOptions{Lost: account.LostNothing})
+			return func() { _, _ = f.svc.RedeemAdminCode(t.Context(), clientAt(1), issued.Code) }, func(ctx context.Context) error {
+				_, err := f.svc.IssueAdminCode(ctx, socket, u.ID, account.AdminCodeOptions{Lost: account.LostNothing})
+				return err
+			}
+		}},
+		{name: "a_second_step_after_its_ticket_lock", reads: 1, run: func(t *testing.T, f *sfFixture) (func(), func(context.Context) error) {
+			_, ticket, _ := recoveryTicket(t, f, clientAt(1))
+			return func() { _, _ = f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret("000000")) }, ticketFree(f, ticket)
+		}},
+		{name: "a_ceremony_take_after_its_ticket_lock", reads: 2, rules: account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, run: func(t *testing.T, f *sfFixture) (func(), func(context.Context) error) {
+			f.enrol(t, passwordUser(t, f.mem, f.hasher, "alice", goodPassword), accesstest.NewPasskeyDevice(t))
+			out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+			ticket := pending(t, out, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode).Ticket
+			pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket)
+			if err != nil {
+				t.Fatalf("the begin = %v", err)
+			}
+			return func() { _, _ = f.svc.SecondFactorPasskeyFinish(t.Context(), clientAt(1), pc.ID, unreadBody{t}) }, ticketFree(f, ticket)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var armed atomic.Bool
+			var reads atomic.Int64
+			arm := func() {
+				if armed.CompareAndSwap(true, false) {
+					reads.Store(tc.reads)
+				}
+			}
+			o := pwOptions{edit: func(c *account.Config) {
+				next := c.Now
+				c.Now = func() time.Time {
+					if reads.Add(-1) == 0 {
+						panic(injected("clock"))
+					}
+					return next()
+				}
+			}, hooks: account.Hooks{StepLockWait: func(context.Context) { arm() }, CodeLockWait: func(context.Context, int64) { arm() }}}
+			f := newSF(t, tc.rules, o)
+			op, next := tc.run(t, f)
+			armed.Store(true)
+			mustPanicInjected(t, op)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			if err := next(ctx); err != nil {
+				t.Errorf("the lock's next taker after the panic = %v, want the lock free", err)
+			}
+		})
 	}
 }
 

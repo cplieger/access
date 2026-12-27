@@ -13,8 +13,7 @@ import (
 // TestAuditKinds: docs/configuration.md "HTTP handlers" names an event's
 // kind as the route's audit name, then failure or rate_limited for a
 // refusal, success for a sign-in or step-up, pending for a step that leaves
-// the sign-in pending, credential_set for a temporary password's
-// replacement and waiting for an account that waits for approval.
+// the sign-in pending and waiting for an account that waits for approval.
 // AuditKinds lists each kind once, every route's failure kind among them;
 // a route reading no credential has none.
 func TestAuditKinds(t *testing.T) {
@@ -33,18 +32,18 @@ func TestAuditKinds(t *testing.T) {
 	}
 	for _, k := range []string{
 		"setup.success", "setup.pending", "setup.rate_limited",
-		"login.success", "login.pending", "login.credential_set", "login.waiting", "login.rate_limited",
+		"login.success", "login.pending", "login.waiting", "login.rate_limited",
 		"stepup.success", "stepup.rate_limited",
 		"register.success", "register.pending", "register.waiting",
 		"invite.accept.success", "invite.accept.pending",
-		"oidc.callback.success", "oidc.create.success", "oidc.admin_link.success",
+		"oidc.callback.success", "oidc.create.success",
 		"oidc.start.rate_limited", "authKeyCreate.failure", "authTOTPBegin.rate_limited",
 	} {
 		if !seen[k] {
 			t.Errorf("AuditKinds lacks %q", k)
 		}
 	}
-	for _, k := range []string{"authKeyCreate.success", "authState.rate_limited", "setup.credential_set", "register.credential_set", "invite.accept.credential_set", "password.remove.success", "oidc.start.success", "authMe.waiting"} {
+	for _, k := range []string{"authKeyCreate.success", "authState.rate_limited", "login.credential_set", "password.remove.success", "oidc.start.success", "authMe.waiting"} {
 		if seen[k] {
 			t.Errorf("AuditKinds lists %q, which no route sends", k)
 		}
@@ -79,7 +78,7 @@ func TestEveryPresentedCredentialRefusalAudited(t *testing.T) {
 			continue
 		}
 		for _, cred := range presented {
-			t.Run(rt.Name+"/"+cred.name, func(t *testing.T) {
+			t.Run(rt.Name+"_"+cred.name, func(t *testing.T) {
 				r := requestFor(rt, censusPathValue(t, rt), censusBody(t, rt))
 				cred.send(r)
 				before := len(e.audits.all())

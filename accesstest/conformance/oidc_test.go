@@ -187,25 +187,6 @@ func oidcProofCases() []proofCase {
 				},
 			}
 		}},
-		{route: "authOIDCLinkByAdmin", multiUser: true, events: []account.EventKind{account.EventOIDCLinked, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
-			w.useIdP(t)
-			b := w.notLinked(t, cred{}, true)
-			if err := w.mem.SetSSOMode(t.Context(), account.SSOOnly); err != nil {
-				t.Fatalf("SetSSOMode: %v", err)
-			}
-			w.createUser(t, "alice", access.RoleUser, false)
-			secret := w.temporaryPassword(t, "alice")
-			at := b.attempt(t)
-			return attempt{
-				req: func() *http.Request {
-					return b.pendingRequest(t, "authOIDCLinkByAdmin", jsonOf(t, accesshttp.PendingLinkByAdminRequest{Attempt: at, Username: "alice", TemporaryPassword: secret.Reveal()}))
-				},
-				call: func(ctx context.Context) error {
-					_, err := w.svc.LinkPendingOIDCByAdmin(ctx, client(), httptest.NewRecorder(), b.goRequest(ctx), account.PendingAttempt(at), "alice", secret)
-					return err
-				},
-			}
-		}},
 		{route: "authOIDCLinkPending", multiUser: true, events: []account.EventKind{account.EventOIDCLinked}, arrange: func(t testing.TB, w *world) attempt {
 			w.useIdP(t)
 			c := sessionCred(w.session(t, "root", 0))

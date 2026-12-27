@@ -43,14 +43,14 @@ type sessionProof struct {
 // admission is read; then a token OIDCAdmission refuses is journalled and
 // ErrNotAdmitted, and a session cookie that does not verify is
 // ErrSessionGone.
-func (s *Service) sessionCallback(ctx context.Context, r *opRules, c Client, p access.Principal, req *http.Request, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the callback's Client and Principal
+func (s *Service) sessionCallback(ctx context.Context, box *outbox, r *opRules, c Client, p access.Principal, req *http.Request, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the callback's Client and Principal
 	own := ownsSession(p, flow.UserID, flow.SessionID, flow.SessionDigest)
 	session := s.authn.Cookie()
 	switch {
 	case !own && (p.IsSession() || session.ReadCookie(req) == ""):
 		return OIDCOutcome{}, ErrSessionRequired
 	case !admitted:
-		return OIDCOutcome{}, s.refuseSessionFlow(ctx, c, flow)
+		return OIDCOutcome{}, s.refuseSessionFlow(ctx, box, c, flow)
 	case !own:
 		return OIDCOutcome{}, ErrSessionGone
 	}
@@ -58,14 +58,14 @@ func (s *Service) sessionCallback(ctx context.Context, r *opRules, c Client, p a
 		at: proofTime(claims.AuthTime, s.now()), claims: claims,
 		sessionID: flow.SessionID, intent: flow.Intent, userID: flow.UserID,
 	}
-	return s.commitSessionProof(ctx, r, c, p.SessionTokenHash(), &proof)
+	return s.commitSessionProof(ctx, box, r, c, p.SessionTokenHash(), &proof)
 }
 
 // refuseSessionFlow journals the refused token of flow, a link or step-up,
 // as its session's, and answers ErrNotAdmitted; a session gone since the
 // begin is ErrSessionGone.
-func (s *Service) refuseSessionFlow(ctx context.Context, c Client, flow *wiring.OIDCFlow) error { //nolint:gocritic // hugeParam: the callback's Client
-	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
+func (s *Service) refuseSessionFlow(ctx context.Context, box *outbox, c Client, flow *wiring.OIDCFlow) error { //nolint:gocritic // hugeParam: the callback's Client
+	err := s.stageFrom(ctx, box, addressOf(c), func(tx Tx, j *journal) error {
 		u, sess, err := s.flowSession(ctx, tx, *flow)
 		if err != nil {
 			return err
@@ -83,42 +83,20 @@ func (s *Service) refuseSessionFlow(ctx context.Context, c Client, flow *wiring.
 // commitSessionProof commits proof under r on the session stored under
 // hash. An identity the commit's Rules no longer admit is journalled as
 // refuseSessionFlow does and ErrNotAdmitted.
-func (s *Service) commitSessionProof(ctx context.Context, r *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) commitSessionProof(ctx context.Context, box *outbox, r *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the request's Client
 	var (
 		out OIDCOutcome
 		err error
 	)
 	if proof.intent == wiring.OIDCStepUp {
-		out, err = s.commitStepUp(ctx, r, c, hash, proof)
+		out, err = s.commitStepUp(ctx, box, r, c, hash, proof)
 	} else {
-		out, err = s.commitLink(ctx, r, c, hash, proof)
+		out, err = s.commitLink(ctx, box, r, c, hash, proof)
 	}
 	if errors.Is(err, errDeniedAtCommit) {
-		return OIDCOutcome{}, s.refuseSessionFlow(ctx, c, &wiring.OIDCFlow{UserID: proof.userID, SessionID: proof.sessionID})
+		return OIDCOutcome{}, s.refuseSessionFlow(ctx, box, c, &wiring.OIDCFlow{UserID: proof.userID, SessionID: proof.sessionID})
 	}
 	return out, err
-}
-
-// proofSession is proof's user, enabled, and its session as tx reads it
-// under hash, which access.ValidateSession accepts; else ErrSessionGone.
-// SessionsByUserID returns idle-expired sessions until the sweep, so
-// without ValidateSession a step-up would revive one.
-func (s *Service) proofSession(ctx context.Context, tx Tx, proof *sessionProof, hash access.Hash) (*access.User, *access.Session, error) {
-	u, found, err := tx.UserByID(ctx, proof.userID)
-	switch {
-	case err != nil:
-		return nil, nil, err
-	case !found || !u.Enabled:
-		return nil, nil, refuse(ErrSessionGone)
-	}
-	sess, found, err := sessionByHash(ctx, tx, hash)
-	switch {
-	case err != nil:
-		return nil, nil, err
-	case !found || sess.ID != proof.sessionID || sess.UserID != u.ID || access.ValidateSession(sess, s.authn.Timeouts(), s.now()) != nil:
-		return nil, nil, refuse(ErrSessionGone)
-	}
-	return u, sess, nil
 }
 
 // commitLink links proof's identity to its user in one Update under the
@@ -126,23 +104,20 @@ func (s *Service) proofSession(ctx context.Context, tx Tx, proof *sessionProof, 
 // sign-in within RecentAuth (else access.ErrRecentAuthRequired), then
 // linkIn, rotating the session by hash to proof's sign-in time, from c's
 // address.
-func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) commitLink(ctx context.Context, box *outbox, begun *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the request's Client
 	var l linked
-	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
+	err := s.stage(ctx, box, throughSession(c, hash, proof), func(tx Tx, j *journal, w writeActor) error {
 		r, err := s.admittedIn(begun.oidc.Binding, admitsClaims(proof.claims))
 		if err != nil {
 			return err
 		}
-		u, sess, err := s.proofSession(ctx, tx, proof, hash)
-		if err != nil {
-			return err
-		}
-		j.actorSession(sess)
+		u, _ := w.user()
+		sess := w.session
 		if !sessionRecent(sess, r.RecentAuth, s.now()) {
 			return refuse(access.ErrRecentAuthRequired)
 		}
 		ls := linkSession{sess: sess, expect: hash, at: proof.at}
-		if err := s.linkIn(ctx, tx, sessionActor(u, sess), u, ls, proof.claims.Identity, &l); err != nil {
+		if err := s.linkIn(ctx, tx, w.Actor, u, ls, proof.claims.Identity, &l); err != nil {
 			return err
 		}
 		s.addLinked(j, &l)
@@ -151,7 +126,6 @@ func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash
 	if err != nil {
 		return OIDCOutcome{}, err
 	}
-	s.dropDormant(&l)
 	return OIDCOutcome{Kind: OutcomeLinked, Issued: Issued{Token: l.rot.token, Session: l.rot.session}}, nil
 }
 
@@ -162,21 +136,18 @@ func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash
 // the user's other sessions on a change, then a rotation by hash to
 // MethodOIDC and proof's sign-in time, with a device cookie that keeps the
 // ID of c.Device when that is valid for the user.
-func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) commitStepUp(ctx context.Context, box *outbox, begun *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the request's Client
 	var (
 		user *access.User
 		rot  rotated
 	)
-	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
+	err := s.stage(ctx, box, throughSession(c, hash, proof), func(tx Tx, j *journal, w writeActor) error {
 		r, err := s.admittedIn(begun.oidc.Binding, admitsClaims(proof.claims))
 		if err != nil {
 			return err
 		}
-		u, sess, err := s.proofSession(ctx, tx, proof, hash)
-		if err != nil {
-			return err
-		}
-		j.actorSession(sess)
+		u, _ := w.user()
+		sess := w.session
 		if u.OIDC.IsZero() || u.OIDC != proof.claims.Identity {
 			return refuse(ErrInvalidCredentials)
 		}
@@ -194,7 +165,7 @@ func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, ha
 	if err != nil {
 		return OIDCOutcome{}, err
 	}
-	device := s.deviceCookie(user.ID, c)
+	device := s.deviceCookie(user, c)
 	return OIDCOutcome{Kind: OutcomeSteppedUp, Issued: Issued{Token: rot.token, DeviceCookie: device, Session: rot.session}}, nil
 }
 

@@ -61,12 +61,20 @@ type User struct {
 	WebAuthnHandle []byte `json:"-"`
 
 	ID int64 `json:"id"`
-	// RecoveryGeneration is raised by every change that ends the user's
-	// temporary-password sign-ins in progress: an issue, SetPassword, a
-	// role, owner or enabled-state change, and each finish of one. A store
-	// keeps it as written.
+	// RecoveryGeneration is raised by every change that ends the user's admin
+	// codes and their sign-ins in progress: an everything code's issue,
+	// SetPassword, a change of the user's role (an admin's or single sign-on's
+	// role sync), username or owner flag, a disable, and a set-credential or
+	// staged-enrolment finish. An activation alone, an enable or an approval
+	// with no other change, keeps it. A store keeps it as written.
 	RecoveryGeneration uint64 `json:"-"`
-	Enabled            bool   `json:"-"`
+	// DeviceGeneration is the generation every device cookie of the user
+	// seals when it is issued; one sealed under another counts as no cookie,
+	// so a raise makes every browser the user signed in on a new device.
+	// Only an admin code issued with the answer second_factor or everything
+	// raises it. A store keeps it as written.
+	DeviceGeneration uint64 `json:"-"`
+	Enabled          bool   `json:"-"`
 	// Owner marks a break-glass account; an owner always has RoleAdmin.
 	Owner bool `json:"-"`
 	// WaitingApproval marks a registration an admin has not approved yet;
@@ -388,6 +396,10 @@ type OneTimeToken struct {
 	// Username is the canonical name of the account a PurposeInvite token
 	// creates; empty for every other purpose.
 	Username string
+	// IssuedByUser is the account whose session or key issued this invite;
+	// 0 for a token no account issued. A role change, a disable or a
+	// deletion of that account deletes the invite in the same write.
+	IssuedByUser int64
 	// IssuedByKey is the API key whose principal issued this invite; 0 when
 	// a session or an out-of-band actor issued it. A key-issued token
 	// expires no later than that key, dies with it, and is re-checked
@@ -395,11 +407,13 @@ type OneTimeToken struct {
 	IssuedByKey int64
 }
 
-// LogValue emits the ID, purpose, issuer key and expiry, never Hash.
+// LogValue emits the ID, purpose, issuing account and key and expiry,
+// never Hash.
 func (t OneTimeToken) LogValue() slog.Value { //nolint:gocritic // hugeParam: a value receiver applies LogValue to a token value too
 	return slog.GroupValue(
 		slog.String("id", t.ID),
 		slog.String("purpose", string(t.Purpose)),
+		slog.Int64("issued_by_user", t.IssuedByUser),
 		slog.Int64("issued_by_key", t.IssuedByKey),
 		slog.Time("expires_at", t.ExpiresAt),
 	)
@@ -407,7 +421,8 @@ func (t OneTimeToken) LogValue() slog.Value { //nolint:gocritic // hugeParam: a 
 
 // NewOneTimeToken mints a 256-bit token expiring ttl after now, with a
 // fresh ID. Store only the record; hand out only the plaintext.
-// IssuedByKey, Role and Username are left for the issuer to set.
+// IssuedByUser, IssuedByKey, Role and Username are left for the issuer to
+// set.
 func NewOneTimeToken(purpose TokenPurpose, ttl time.Duration, now time.Time) (plaintext Secret, rec OneTimeToken) {
 	plaintext, hash := GenerateOpaqueToken()
 	return plaintext, OneTimeToken{
@@ -493,27 +508,5 @@ func (c RecoveryCode) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.Int64("user_id", c.UserID),
 		slog.Time("created_at", c.CreatedAt),
-	)
-}
-
-// TemporaryPassword is a single-use password an admin issued on the admin
-// channel, one per user, kept apart from [User.PasswordHash], so a store
-// that drops it fails closed. Dormant marks one issued while the user's
-// local methods were dormant, whose one use is the admin link.
-type TemporaryPassword struct {
-	CreatedAt time.Time
-	ExpiresAt time.Time
-	Hash      Hash `json:"-"`
-	UserID    int64
-	Dormant   bool
-}
-
-// LogValue emits every field but Hash.
-func (p TemporaryPassword) LogValue() slog.Value {
-	return slog.GroupValue(
-		slog.Int64("user_id", p.UserID),
-		slog.Bool("dormant", p.Dormant),
-		slog.Time("created_at", p.CreatedAt),
-		slog.Time("expires_at", p.ExpiresAt),
 	)
 }

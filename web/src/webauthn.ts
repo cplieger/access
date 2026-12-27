@@ -54,8 +54,7 @@ export type SetPasskeyOutcome =
 
 /**
  * A passkey enrolment's answer, pendingPasskey's and signUpWithPasskey's: the sign-in it
- * completed, the temporary password's replacement it wrote or the account it made wait for
- * approval, or why no passkey was bound.
+ * completed or the account it made wait for approval, or why no passkey was bound.
  */
 export type PasskeyEnrolmentOutcome =
   | { readonly kind: "answered"; readonly result: EnrolmentOutcome }
@@ -477,7 +476,7 @@ export async function loginSecondPasskey(
   return res.ok ? { kind: "answered", result: res.data } : assertionRefused(res, got);
 }
 
-/** Registers a passkey in place of the temporary password that minted ticket: credential_set, no session. */
+/** Registers a set-credential step's passkey for ticket, which signs in. */
 export async function loginSetPasskey(
   c: AuthClient,
   ticket: string,

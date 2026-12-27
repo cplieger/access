@@ -66,20 +66,25 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 	t.Parallel()
 	required := mfaRules("amr", "mfa", "hwk")
 	// signIn is alice's sign-in under rules through an IdP of o.
-	signIn := func(t *testing.T, rules func() account.Rules, o accesstest.IdPOptions) (*oidcFixture, *access.User, account.OIDCOutcome, error) {
+	// signIn is alice, linked to an IdP for o, signing in through it
+	// callbackDelay after the IdP started, whose silent sign-in is at started.
+	signIn := func(t *testing.T, rules func() account.Rules, o accesstest.IdPOptions) (f *oidcFixture, alice *access.User, out account.OIDCOutcome, started time.Time, err error) {
 		t.Helper()
-		f := newOIDCFixture(t, newOIDCRig(t, o), pwOptions{rules: rules})
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		f, clock := clockedOIDC(t, pwOptions{rules: rules}, o)
+		started = clock.now()
+		alice = passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		linkIdentity(t, f.mem, alice, f.rig.identity())
-		out, err := f.complete(t, localClient, f.signInFlow(t))
-		return f, alice, out, err
+		cb := f.signInFlow(t)
+		clock.add(callbackDelay)
+		out, err = f.complete(t, localClient, cb)
+		return f, alice, out, started, err
 	}
 	for name, raw := range map[string]string{
 		"password_only": `["pwd"]`, "absent": "", "string": `"mfa"`, "other_values": `["pwd","otp"]`, "empty_array": `[]`, "null": `null`,
 	} {
 		t.Run("sign_in_refused_"+name, func(t *testing.T) {
 			t.Parallel()
-			f, alice, out, err := signIn(t, required, claimIdP("amr", raw))
+			f, alice, out, _, err := signIn(t, required, claimIdP("amr", raw))
 			refusedAssurance(t, "a sign-in with amr "+raw, err)
 			if out.SignedIn.User != nil {
 				t.Errorf("signed in %+v, want no one", out.SignedIn.User)
@@ -94,12 +99,12 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 			t.Parallel()
 			o := claimIdP("amr", raw)
 			o.AuthTimeOffset = -2 * time.Minute
-			lo := time.Now()
-			_, alice, out, err := signIn(t, required, o)
+			f, alice, out, started, err := signIn(t, required, o)
 			if err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.ID != alice.ID {
 				t.Fatalf("a sign-in with amr %s = %+v, %v; want alice signed in", raw, out, err)
 			}
-			authTimeIn(t, "the session's", out.SignedIn.Session.AuthTime, lo, time.Now(), -2*time.Minute)
+			authTimeAt(t, "the answered session's", out.SignedIn.Session.AuthTime, started.Add(-2*time.Minute))
+			authTimeAt(t, "the stored session's", storedSession(t, f.mem, alice.ID, out.SignedIn.Session.ID).AuthTime, started.Add(-2*time.Minute))
 		})
 	}
 	for name, tc := range map[string]struct {
@@ -114,7 +119,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 	} {
 		t.Run("sign_in_"+name, func(t *testing.T) {
 			t.Parallel()
-			_, _, out, err := signIn(t, mfaRules("acr", "gold"), claimIdP("acr", tc.raw))
+			_, _, out, _, err := signIn(t, mfaRules("acr", "gold"), claimIdP("acr", tc.raw))
 			if tc.want == nil && (err != nil || out.Kind != account.OutcomeSignedIn) {
 				t.Errorf("a sign-in with acr %s = %+v, %v; want signed in", tc.raw, out, err)
 			}
@@ -128,7 +133,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 		off := rulesWith(func(r *account.Rules) {
 			r.OIDCMultiFactor = account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}
 		})
-		if _, _, out, err := signIn(t, off, claimIdP("amr", `["pwd"]`)); err != nil || out.Kind != account.OutcomeSignedIn {
+		if _, _, out, _, err := signIn(t, off, claimIdP("amr", `["pwd"]`)); err != nil || out.Kind != account.OutcomeSignedIn {
 			t.Errorf("a password-only sign-in with no second factor required = %+v, %v; want signed in", out, err)
 		}
 	})
@@ -137,17 +142,20 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 	for name, raw := range map[string]string{"step_up_refused": `["pwd"]`, "step_up": `["pwd","mfa"]`} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := newOIDCFixture(t, newOIDCRig(t, claimIdP("amr", raw)), pwOptions{rules: required})
+			f, clock := clockedOIDC(t, pwOptions{rules: required}, claimIdP("amr", raw))
 			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 			linkIdentity(t, f.mem, alice, f.rig.identity())
-			sess := liveSession(t, alice)
-			sess.AuthTime = time.Now().Add(-time.Hour)
+			sess := sessionAt(t, alice, clock.now())
+			sess.AuthTime = clock.now().Add(-time.Hour)
 			p, _ := f.principalOf(t, &sess)
-			out, err := f.complete(t, localClient, f.sessionFlow(t, startStepUp, p))
+			signedIn := clock.now()
+			cb := f.sessionFlow(t, startStepUp, p)
+			clock.add(callbackDelay)
+			out, err := f.complete(t, localClient, cb)
 			got := storedSession(t, f.mem, alice.ID, sess.ID)
 			if name == "step_up" {
-				if err != nil || out.Kind != account.OutcomeSteppedUp || time.Since(got.AuthTime) > time.Minute || got.StepUpTime.IsZero() {
-					t.Errorf("a step-up with amr %s = %+v, %v, session %+v; want stepped up, both times now", raw, out, err, got)
+				if err != nil || out.Kind != account.OutcomeSteppedUp || !got.AuthTime.Equal(signedIn.Truncate(time.Second)) || !got.StepUpTime.Equal(got.AuthTime) {
+					t.Errorf("a step-up with amr %s = %+v, %v, session %+v; want stepped up, both times the provider's sign-in %v", raw, out, err, got, signedIn.Truncate(time.Second))
 				}
 				return
 			}
@@ -255,26 +263,6 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 				t.Errorf("LinkPendingOIDC carrying %v = %v, link %+v; want %v and no link", tc.claims, err, linked, tc.want)
 			}
 		})
-		t.Run("pending_admin_link_"+name, func(t *testing.T) {
-			t.Parallel()
-			f, _, alice := adminLinkFixture(t, pwOptions{rules: required}, nil)
-			issued := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{})
-			id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}
-			err := f.adminLink(t, localClient, pendingWith(t, f.svc, id, tc.claims, access.Principal{}), "alice", issued.Password.Reveal())
-			linked := storedUser(t, f.mem, alice.ID).OIDC
-			if tc.want == nil {
-				if err != nil || linked != id {
-					t.Errorf("LinkPendingOIDCByAdmin carrying %v = %v, link %+v; want linked", tc.claims, err, linked)
-				}
-				return
-			}
-			if !errors.Is(err, tc.want) || !linked.IsZero() {
-				t.Errorf("LinkPendingOIDCByAdmin carrying %v = %v, link %+v; want %v and no link", tc.claims, err, linked, tc.want)
-			}
-			if _, found := tempRecord(t, f.mem, alice.ID); !found {
-				t.Error("the refused link spent the temporary password")
-			}
-		})
 	}
 	// The callback carries the evidence it verified; claims too large for
 	// the cookie keep the listed values, and a rule whose values moved
@@ -332,18 +320,5 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 		}, ruleOn(live))
 		refusedAssurance(t, "CreatePendingOIDC with the rule turned on while it waited", err)
 		requireNoAccount(t, f)
-	})
-	t.Run("pending_admin_link_rule_on_while_waiting", func(t *testing.T) {
-		t.Parallel()
-		fs, live := newFaultStore(), lateRule()
-		f, _, alice := adminLinkFixture(t, pwOptions{store: fs, rules: live.get}, nil)
-		issued := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{})
-		cookie := pendingWith(t, f.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}, withoutEvidence, access.Principal{})
-		err := heldWrite(t, fs, func(ctx context.Context) error {
-			_, err := f.svc.LinkPendingOIDCByAdmin(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie), "alice", issued.Password)
-			return err
-		}, ruleOn(live))
-		refusedAssurance(t, "LinkPendingOIDCByAdmin with the rule turned on while it waited", err)
-		requireUnlinked(t, f, alice)
 	})
 }

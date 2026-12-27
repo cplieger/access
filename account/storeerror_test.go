@@ -38,14 +38,14 @@ func countedChecks() []countedCheck {
 		{name: "recovery_code", method: access.MethodRecoveryCode, slot: true, prep: func(t *testing.T, f *sfFixture) func() error {
 			_, ticket, _ := recoveryTicket(t, f, clientAt(1))
 			return func() error {
-				_, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, "0000-0000-0000-0000")
+				_, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, access.NewSecret("0000-0000-0000-0000"))
 				return err
 			}
 		}},
 		{name: "totp_code", method: access.MethodTOTP, prep: func(t *testing.T, f *sfFixture) func() error {
 			_, ticket, _ := codeTicket(t, f, clientAt(1))
 			return func() error {
-				_, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, "000000")
+				_, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret("000000"))
 				return err
 			}
 		}},
@@ -62,7 +62,7 @@ func TestCountChargesFollowTheStore(t *testing.T) {
 	t.Parallel()
 	for _, c := range countedChecks() {
 		for _, published := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/published_%t", c.name, published), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s_published_%t", c.name, published), func(t *testing.T) {
 				t.Parallel()
 				fs := newFaultStore()
 				f := newSF(t, account.Rules{}, pwOptions{store: fs, limiter: twoPerHour})
@@ -232,7 +232,7 @@ func TestRecoveryCodeChargesFollowTheClear(t *testing.T) {
 			alice, ticket, _ := recoveryTicket(t, f, clientAt(1))
 			used := account.AllowanceUsed(f.svc)
 			afterCount = c.arm(t, f, fs, alice)
-			if _, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown); !errors.Is(err, c.want) {
+			if _, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, access.NewSecret(knownRecoveryShown)); !errors.Is(err, c.want) {
 				t.Fatalf("a right recovery code = %v, want %v", err, c.want)
 			}
 			if _, found := failureOf(t, f.mem, f.svc, "alice", access.MethodRecoveryCode, false); found != c.counts {
@@ -354,7 +354,7 @@ func isWrite(name string) bool {
 	case "UserByID", "UserByUsername", "UserByOIDC", "UserByWebAuthnHandle", "ListUsers", "UserCount",
 		"SessionByHash", "SessionsByUserID", "PasskeysByUserID", "APIKeyByHash", "APIKeyByID", "ListAPIKeysByUserID",
 		"ListAPIKeys", "OneTimeTokenByHash", "LiveOneTimeTokens", "ListKeyAttributions", "AuthFailure",
-		"UnreportedLocks", "SSOMode", "SessionPolicy", "TemporaryPasswordByUserID", "TOTPByUserID", "RecoveryCodeByUserID", "ListTOTP", "UsersWaiting":
+		"UnreportedLocks", "SSOMode", "SessionPolicy", "TOTPByUserID", "RecoveryCodeByUserID", "ListTOTP", "UsersWaiting":
 		return false
 	}
 	return true

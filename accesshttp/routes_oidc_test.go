@@ -61,13 +61,23 @@ func TestOIDCSignInCallback(t *testing.T) {
 	e.requireTrustedDevice(t, "alice", cookieNamed(w, device))
 }
 
-// TestRecoverMounted: authOIDCStartRecover answers the provider URL, and
-// its callback lands on SignInPath with the pending marker and the pending
-// cookie alone under provisioning too, a fresh identity for the admin link
-// (the standard's rule 6.4) and no account or session.
+// TestRecoverMounted: authOIDCStartRecover takes a link code as
+// AdminCodeRequest and answers the provider URL with the flow cookie alone;
+// the callback links the identity the provider proved to the code's account
+// and signs it in, setting the session cookie, under provisioning too and
+// with no account created.
 func TestRecoverMounted(t *testing.T) {
 	e := newEnv(t, envOptions{rules: provisionOn})
 	idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+	e.createUser(t, "root", access.RoleAdmin)
+	e.createUser(t, "alice", access.RoleUser)
+	if err := e.mem.SetSSOMode(t.Context(), account.SSOOnly); err != nil {
+		t.Fatalf("SetSSOMode: %v", err)
+	}
+	issued := e.adminCode(t, "alice", account.LostNothing)
+	if !issued.Link {
+		t.Fatal("alice's code under SSOOnly is no link code")
+	}
 	users, err := e.mem.UserCount(t.Context())
 	if err != nil {
 		t.Fatalf("UserCount: %v", err)
@@ -77,7 +87,7 @@ func TestRecoverMounted(t *testing.T) {
 	if rt.Method != http.MethodPost || rt.Path != "/api/auth/oidc/start/recover" || rt.Class != ClassPublic {
 		t.Errorf("route %s %s class %v, want POST /api/auth/oidc/start/recover, public", rt.Method, rt.Path, rt.Class)
 	}
-	w := b.send(rt, request(rt, ""))
+	w := b.send(rt, request(rt, jsonBody(t, AdminCodeRequest{Code: issued.Code.Reveal()})))
 	var out OIDCStartResponse
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.URL == "" {
 		t.Fatalf("start = %d %q, want 200 OIDCStartResponse", w.Code, w.Body.String())
@@ -86,21 +96,18 @@ func TestRecoverMounted(t *testing.T) {
 		t.Errorf("start set %v, want the flow cookie alone", w.Result().Cookies())
 	}
 	w = e.callback(t, b, authorize(t, idp, out.URL))
-	if loc := location(t, w); loc != "/signin?oidc=not_linked" {
-		t.Errorf("callback Location %q, want /signin?oidc=not_linked", loc)
+	session, _ := e.names()
+	if c := setCookies(t, w)[session]; c == nil || c.MaxAge <= 0 {
+		t.Errorf("callback set %v, want the session cookie", w.Result().Cookies())
 	}
-	set := setCookies(t, w)
-	session, device := e.names()
-	if c := set[e.pendingCookieName()]; c == nil || c.MaxAge <= 0 || set[session] != nil || set[device] != nil {
-		t.Errorf("callback set %v, want the pending cookie and no session or device cookie", w.Result().Cookies())
+	if loc := location(t, w); strings.Contains(loc, "auth_error") {
+		t.Errorf("callback Location %q, want a signed-in landing", loc)
+	}
+	if got := e.user(t, "alice").OIDC; got.IsZero() {
+		t.Error("the recovery left alice unlinked")
 	}
 	if n, err := e.mem.UserCount(t.Context()); err != nil || n != users {
 		t.Errorf("UserCount after the recovery = %d, %v; want %d", n, err, users)
-	}
-	pending := e.route(t, "authOIDCPending")
-	got := decoded[PendingLinkResponse](t, e, b.send(pending, get(pending, "")), http.StatusOK)
-	if !got.Fresh || got.CanCreate {
-		t.Errorf("pending %+v, want fresh with no creation offered", got)
 	}
 }
 
@@ -120,7 +127,8 @@ func TestCallbackRedirects(t *testing.T) {
 	}
 	t.Run("stepped_up", func(t *testing.T) {
 		e := newEnv(t, trustLimits)
-		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		signedIn := time.Now().Add(-time.Minute)
+		idp := e.useIdPThrough(t, func() time.Time { return signedIn }, func(next http.RoundTripper) http.RoundTripper { return next })
 		old := e.signedInBrowser(t, "alice")
 		e.linkUser(t, "alice", idpIdentity(testIssuer))
 		before := old.jar.Cookies(old.app)
@@ -133,8 +141,8 @@ func TestCallbackRedirects(t *testing.T) {
 		if sc == nil || cookieNamed(w, device) == nil || slices.ContainsFunc(before, func(c *http.Cookie) bool { return c.Value == sc.Value }) {
 			t.Fatalf("Set-Cookie %v, want a new session cookie and a device cookie", w.Result().Cookies())
 		}
-		if p := e.principal(t, sc); p.Method != access.MethodOIDC || time.Since(p.AuthTime) > time.Minute {
-			t.Errorf("rotated session by %s at %v, want oidc now", p.Method, p.AuthTime)
+		if p := e.principal(t, sc); p.Method != access.MethodOIDC || !p.AuthTime.Equal(signedIn.Truncate(time.Second)) {
+			t.Errorf("rotated session by %s at %v, want oidc at the provider's sign-in %v", p.Method, p.AuthTime, signedIn.Truncate(time.Second))
 		}
 		if lifetime := int(e.authn.Timeouts().Absolute / time.Second); sc.MaxAge != lifetime {
 			t.Errorf("session cookie Max-Age %d, want the absolute timeout %d", sc.MaxAge, lifetime)
@@ -301,7 +309,7 @@ func TestCrossSiteOIDCStart(t *testing.T) {
 			"sec_fetch_site_none":       func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "none") },
 			"foreign_origin":            func(r *http.Request) { r.Header.Del("Sec-Fetch-Site"); r.Header.Set("Origin", evilOrigin) },
 		} {
-			t.Run(route+"/"+name, func(t *testing.T) {
+			t.Run(route+"_"+name, func(t *testing.T) {
 				e := newEnv(t, envOptions{})
 				e.useIdP(t, accesstest.IdPOptions{}, nil)
 				b := e.signedInBrowser(t, "alice")
@@ -322,7 +330,7 @@ func TestCrossSiteOIDCStart(t *testing.T) {
 				}
 			})
 		}
-		t.Run(route+"/get", func(t *testing.T) {
+		t.Run(route+"_get", func(t *testing.T) {
 			e := newEnv(t, envOptions{})
 			rt := e.route(t, route)
 			if w := do(rt, get(rt, "")); w.Code != http.StatusMethodNotAllowed {

@@ -41,7 +41,7 @@ func TestRecoveryEndsOtherSessions(t *testing.T) {
 			laptop := sessionOf(t, f.mem, u, 2*time.Minute)
 			bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
 			bobs := sessionOf(t, f.mem, bob, time.Minute)
-			out, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
+			out, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, access.NewSecret(knownRecoveryShown))
 			next := recovered(t, out, err, access.MethodTOTP, access.MethodPasskey).Ticket
 			if n := len(sessionIDsOf(t, f.fixture, u.ID)); n != 2 {
 				t.Fatalf("sessions after the recovery-code step = %d, want both kept until the enrolment", n)

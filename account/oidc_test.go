@@ -86,11 +86,12 @@ func TestOIDCSignIn(t *testing.T) {
 	t.Parallel()
 	t.Run("linked", func(t *testing.T) {
 		t.Parallel()
-		start := time.Now()
-		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
+		f, clock := clockedOIDC(t, pwOptions{}, accesstest.IdPOptions{})
+		started := clock.now()
 		u := passwordUser(t, f.mem, nil, "alice", "")
 		linkIdentity(t, f.mem, u, f.rig.identity())
 		cb := f.signInFlow(t)
+		clock.add(callbackDelay)
 		out, err := f.complete(t, localClient, cb)
 		if err != nil {
 			t.Fatalf("OIDCFinish = %v", err)
@@ -105,7 +106,7 @@ func TestOIDCSignIn(t *testing.T) {
 		if sess.AuthMethod != access.MethodOIDC {
 			t.Errorf("stored session = %+v, want a full OIDC session", sess)
 		}
-		authTimeIn(t, "stored", sess.AuthTime, start, time.Now(), 0)
+		authTimeAt(t, "stored", sess.AuthTime, started)
 		if pr, err := f.authenticate(t.Context(), out.SignedIn.Token); err != nil || pr.User.ID != u.ID {
 			t.Errorf("Authenticate(the issued token) = %v, %v; want alice", pr.User, err)
 		}
@@ -655,23 +656,24 @@ func TestOIDCLinkIntent(t *testing.T) {
 func TestOIDCStepUp(t *testing.T) {
 	t.Parallel()
 	// setup is alice linked to the IdP's identity, holding a session signed
-	// in an hour ago, as stored once Authenticate verified it, and its
-	// principal.
-	setup := func(t *testing.T) (*oidcFixture, *access.User, access.Session, access.Principal) {
+	// in an hour ago, as stored once Authenticate verified it, its principal
+	// and the clock the Service and the IdP read.
+	setup := func(t *testing.T) (*oidcFixture, *access.User, access.Session, access.Principal, *testClock) {
 		t.Helper()
-		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
+		f, clock := clockedOIDC(t, pwOptions{}, accesstest.IdPOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		linkIdentity(t, f.mem, u, f.rig.identity())
-		s := liveSession(t, u)
-		s.AuthTime = time.Now().Add(-time.Hour)
+		s := sessionAt(t, u, clock.now())
+		s.AuthTime = clock.now().Add(-time.Hour)
 		p, _ := f.principalOf(t, &s)
-		return f, u, storedSession(t, f.mem, u.ID, s.ID), p
+		return f, u, storedSession(t, f.mem, u.ID, s.ID), p, clock
 	}
 	t.Run("rotates", func(t *testing.T) {
 		t.Parallel()
-		f, u, sess, p := setup(t)
-		start := time.Now()
+		f, u, sess, p, clock := setup(t)
+		signedIn := clock.now()
 		cb := f.sessionFlow(t, startStepUp, p)
+		clock.add(callbackDelay)
 		out, err := f.complete(t, localClient, cb)
 		if err != nil {
 			t.Fatalf("OIDCFinish = %v", err)
@@ -683,7 +685,7 @@ func TestOIDCStepUp(t *testing.T) {
 		if !got.TokenHash.Equal(access.SessionHash(out.Issued.Token.Reveal())) || got.AuthMethod != access.MethodOIDC {
 			t.Errorf("stored session = %+v, want the issued token and AuthMethod oidc", got)
 		}
-		authTimeIn(t, "stepped-up", got.AuthTime, start, time.Now(), 0)
+		authTimeAt(t, "stepped-up", got.AuthTime, signedIn)
 		evs := f.events.all()
 		if len(evs) != 1 || evs[0].Kind != account.EventSteppedUp || evs[0].Method != access.MethodOIDC || !slices.Equal(evs[0].SessionIDs, []string{sess.ID}) {
 			t.Errorf("events = %+v, want one OIDC EventSteppedUp for sess", evs)
@@ -715,7 +717,7 @@ func TestOIDCStepUp(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f, u, sess, p := setup(t)
+			f, u, sess, p, _ := setup(t)
 			cb := f.sessionFlow(t, startStepUp, p)
 			if tc.session != nil {
 				sess = reshapeSession(t, f.mem, sess, tc.session)
@@ -741,7 +743,7 @@ func TestOIDCStepUp(t *testing.T) {
 	// unlinked user with nothing to compare.
 	t.Run("zero_identity_unlinked_user", func(t *testing.T) {
 		t.Parallel()
-		f, u, _, p := setup(t)
+		f, u, _, p, _ := setup(t)
 		linkIdentity(t, f.mem, storedUser(t, f.mem, u.ID), access.OIDCIdentity{})
 		flow := wiring.OIDCFlow{Intent: wiring.OIDCStepUp, SessionID: p.SessionID, UserID: u.ID, BeganAt: time.Now(), Redirect: "/settings"}
 		if _, err := account.CompleteOIDC(t.Context(), f.svc, localClient, p, flow, wiring.OIDCClaims{}); !errors.Is(err, account.ErrInvalidCredentials) {

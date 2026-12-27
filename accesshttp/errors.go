@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/ceremonyfail"
+	"github.com/cplieger/access/internal/lockwait"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/errcode"
 )
@@ -62,6 +63,10 @@ var sentinelCodes = []struct {
 	// mapping one answers a store or a wiring the operator must repair.
 	{account.ErrNoOwner, access.CodeAccountsUnavailable, ""},
 	{account.ErrNotSingleUser, access.CodeAccountsUnavailable, ""},
+	// IssueAdminCode's own refusals reach none either: it is out of band.
+	{account.ErrAdminCodeUnredeemable, access.CodeAccountsUnavailable, ""},
+	{account.ErrAdminCodesFull, access.CodeAccountsUnavailable, ""},
+	{account.ErrUnknownLost, access.CodeAccountsUnavailable, ""},
 	{account.ErrTTLTooLong, access.CodeInvalidBody, ReasonTTLTooLong},
 	{account.ErrTTLNegative, access.CodeInvalidBody, ReasonTTLNegative},
 	{account.ErrNoChange, access.CodeInvalidBody, ReasonNoChange},
@@ -179,6 +184,10 @@ func ceremonyCode(cer ceremony) (access.Code, bool) {
 
 // typedCode maps the error types whose fields carry the Reason.
 func typedCode(err error) (code access.Code, reason string, ok bool) {
+	// A step whose client left in its ticket's lock wait is an outage.
+	if _, is := errors.AsType[*lockwait.Error](err); is {
+		return access.CodeAccountsUnavailable, "", true
+	}
 	if re, is := errors.AsType[*requestError](err); is {
 		return re.code, re.reason, true
 	}

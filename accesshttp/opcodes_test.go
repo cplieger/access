@@ -3,6 +3,7 @@ package accesshttp
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -28,6 +29,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/ceremonyfail"
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/access/internal/lockwait"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
 )
@@ -415,6 +417,10 @@ var refutedReasons = func() []refutedReason {
 		"authInviteAcceptOIDC")
 	add(access.CodeInvalidBody, "redirect_too_long", "OIDCStartConfirm begins the confirm intent with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
 		"authOIDCStartConfirm")
+	add(access.CodeInvalidBody, "redirect_too_long", "OIDCStartRecover begins the recovery intent with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
+		"authOIDCStartRecover")
+	add(access.CodeSecondFactorRequired, ReasonEnrolNeedsKnownDevice, "stagePassword mints its NextEnrol with unknownDevice false, since the set-credential ticket's recovery is the issuer's trust, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there",
+		"authLoginSetPassword")
 	add(access.CodeInvalidBody, "current_password_required", "PasswordRemoveRequest's current_password is wire:\"nonempty\", so decoding refuses it empty by its field before RemovePassword's zero-secret arm (TestPasswordRemoveCurrentHTTP)",
 		"authPasswordRemove")
 	return out
@@ -446,7 +452,6 @@ var refuted = []struct {
 	{route: "authOIDCStartStepUp", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and startSession passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which checkBegin's session-bound arms accept"},
 	{route: "authOIDCStartConfirm", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and OIDCStartConfirm's subject is the pending identity's, sealed only from an ID token whose sub checkIDToken bounded as checkBegin's confirm arm does"},
 	{route: "authOIDCStartRecover", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and OIDCStartRecover's request is the recovery intent with no session, user, invite or subject, which checkBegin accepts"},
-	{route: "authOIDCStartRecover", code: access.CodeInvalidBody, invariant: "OIDCStartRecover begins the recovery intent with no redirect, so the engine's begin cannot answer access.ErrOIDCRedirectTooLong"},
 	{route: "authAdminSSOReadiness", code: access.CodeInvalidBody, invariant: "serveAdminSSOReadiness refuses a mode account.ParseSSOMode rejects before it calls SSOReadiness, so SSOReadiness's ErrUnknownSSOMode arm cannot fire there"},
 	{route: "authLoginCode", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
 	{route: "authLoginSecondPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
@@ -464,15 +469,12 @@ var refuted = []struct {
 	{route: "authInviteAcceptPassword", code: access.CodeSecondFactorRequired, invariant: "passwordDraft mints a new account's NextEnrol with unknownDevice false, since only an existing account's enrolment needs a known device, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
 	{route: "authRegisterPassword", code: access.CodeSecondFactorRequired, invariant: "passwordDraft mints a new account's NextEnrol with unknownDevice false, since only an existing account's enrolment needs a known device, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
 	{route: "authLoginRecoveryCode", code: access.CodeSecondFactorRequired, invariant: "clearRecoveryIn decides its NextEnrol's methods with unknownDevice false, since step 1 settled the device before minting the ticket the recovery code replaces, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
-	{route: "authLoginSetPassword", code: access.CodeSecondFactorRequired, invariant: "stagePassword mints its NextEnrol with unknownDevice false, since a temporary password is the issuer's trust and its step 1 reads no device, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
 	{route: "authRegisterPasskeyFinish", code: access.CodeRateLimited, invariant: noPendRefuted},
 	{route: "authLoginPassword", code: access.CodeTokenInvalid, invariant: noReplaceRefuted},
 	{route: "authLoginPasskeyFinish", code: access.CodeTokenInvalid, invariant: noReplaceRefuted},
-	{route: "authOIDCLinkByAdmin", code: access.CodeTokenInvalid, invariant: noReplaceRefuted},
 	{route: "authOIDCCreatePending", code: access.CodeTokenInvalid, invariant: noReplaceRefuted},
 	{route: "authRegisterPassword", code: access.CodeTokenInvalid, invariant: noReplaceRefuted},
 	{route: "authRegisterPasskeyFinish", code: access.CodeTokenInvalid, invariant: noReplaceRefuted},
-	{route: "authLoginSetPassword", leaf: modulePath + ".ErrHashInvalid", invariant: "chosenPassword verifies against the ticket's temporary-password hash, which step 1 verified on the same Hasher, whose parameters never change, so Verify's costlier-hash ErrHashInvalid arm cannot fire there"},
 	{route: "authKeyCreate", leaf: modulePath + ".ErrInvalidKeyPrefix", invariant: "CreateAPIKey's begin validates the Rules value it mints under, and Rules.Validate's KeyPrefix check refuses a KeyPrefix access.ValidateKeyPrefix refuses, so GenerateAPIKey in CreateAPIKey cannot"},
 	{route: "authKeyRotate", leaf: modulePath + ".ErrInvalidKeyPrefix", invariant: "admitRotation's begin validates the Rules value RotateAPIKey generates under, and Rules.Validate's KeyPrefix check refuses a KeyPrefix access.ValidateKeyPrefix refuses, so GenerateAPIKey in RotateAPIKey cannot"},
 	{route: "authOIDCStartSignIn", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
@@ -498,6 +500,7 @@ const noReplaceRefuted = "the operation's sessionOp sets no replaces, and only o
 
 var producerErrors = map[string]error{
 	modulePath + "/internal/ceremonyfail.Error":          &ceremonyfail.Error{Err: errors.New("the passkey engine refused the response")},
+	modulePath + "/internal/lockwait.Error":              &lockwait.Error{Err: context.Canceled},
 	modulePath + "/accesshttp.errMethodNotAllowed":       errMethodNotAllowed,
 	modulePath + "/accesshttp.errCrossOrigin":            errCrossOrigin,
 	modulePath + "/accesshttp.errNoDocument":             errNoDocument,

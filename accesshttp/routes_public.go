@@ -66,23 +66,38 @@ func serveLoginPassword(h *Handler, c *call) error {
 	return nil
 }
 
-// loginOutcome answers a sign-in step: SignInOutcome's signed_in with the
-// session's cookies, or its pending or credential_set with no cookie, since
-// the ticket rides the body only and a replacement signs nobody in.
-func (h *Handler) loginOutcome(c *call, out account.LoginResult) { //nolint:gocritic // hugeParam: account's own result, read once
-	if set := out.CredentialSet; set != nil {
-		c.answer(SignInOutcome{CredentialSet: h.credentialSet(c, set)})
-		return
+// serveLoginAdminCode answers a redeemed code with the device cookie its
+// redemption leaves, if any, and audits it, or a link code, which redeems
+// nothing here, with neither.
+func serveLoginAdminCode(h *Handler, c *call) error {
+	req, err := decodeJSON[AdminCodeRequest](c.w, c.r)
+	if err != nil {
+		return err
 	}
-	signed, pending := h.signInArms(c, out)
-	c.answer(SignInOutcome{SignedIn: signed, Pending: pending})
+	out, err := h.acct.RedeemAdminCode(c.r.Context(), c.client, access.NewSecret(req.Code))
+	if err != nil {
+		return err
+	}
+	if out.Link {
+		c.answer(AdminCodeOutcome{SSO: true})
+		return nil
+	}
+	h.setDevice(c.w, out.DeviceCookie)
+	h.emit(c, access.AuditEvent{Kind: AuditSuccess, Success: true, Username: out.Username})
+	if out.Pending != nil {
+		c.answer(AdminCodeOutcome{Pending: pendingView(out.Pending)})
+		return nil
+	}
+	c.answer(AdminCodeOutcome{SignIn: out.Username})
+	return nil
 }
 
-// credentialSet audits set, a temporary password's replacement, and
-// answers its arm.
-func (h *Handler) credentialSet(c *call, set *account.CredentialSet) *CredentialSetResponse {
-	h.emit(c, access.AuditEvent{Kind: AuditCredentialSet, Username: set.User.Username, UserID: set.User.ID})
-	return &CredentialSetResponse{RecoveryCode: set.RecoveryCode.Reveal()}
+// loginOutcome answers a sign-in step: SignInOutcome's signed_in with the
+// session's cookies, or its pending with no cookie, since the ticket rides
+// the body only.
+func (h *Handler) loginOutcome(c *call, out account.LoginResult) { //nolint:gocritic // hugeParam: account's own result, read once
+	signed, pending := h.signInArms(c, out)
+	c.answer(SignInOutcome{SignedIn: signed, Pending: pending})
 }
 
 // signInArms sets out's cookies and audits it, and returns its one arm.

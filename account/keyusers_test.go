@@ -240,7 +240,7 @@ func TestKeyNoAdminTarget(t *testing.T) {
 			high := mustUser(t, w.f.mem, "high", access.RoleAdmin)
 			cfg := otherProcess(t, w.f.cfg)
 			cfg.Policy = tc.policy
-			svc, err := account.New(t.Context(), cfg)
+			svc, err := w.f.newService(t.Context(), cfg, account.Hooks{})
 			if err != nil {
 				t.Fatalf("account.New: %v", err)
 			}

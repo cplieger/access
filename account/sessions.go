@@ -41,8 +41,9 @@ func (s *Service) Sessions(ctx context.Context, p access.Principal) ([]access.Se
 
 // RenameSession labels one of p's own sessions with the
 // [access.NormalizeDisplayName] form of in.Label, at most 64 code points
-// (*TextError); a label that maps to empty clears it. A session of another
-// user, or none, is ErrNotFound.
+// (*TextError); a label that maps to empty clears it. It writes only on p's
+// live session (ErrSessionGone). A session of another user, or none, is
+// ErrNotFound.
 func (s *Service) RenameSession(ctx context.Context, p access.Principal, in SessionLabel) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
@@ -54,15 +55,16 @@ func (s *Service) RenameSession(ctx context.Context, p access.Principal, in Sess
 	if err != nil {
 		return err
 	}
-	if err = s.store.UpdateSessionLabel(ctx, access.SessionRef{ID: in.ID, UserID: p.User.ID}, label); err != nil {
-		return answer(refusedBy(err, ErrNotFound))
-	}
-	return nil
+	return s.change(ctx, by(As(p)), func(tx Tx, _ *journal, _ writeActor) error {
+		return refusedBy(tx.UpdateSessionLabel(ctx, access.SessionRef{ID: in.ID, UserID: p.User.ID}, label), ErrNotFound)
+	})
 }
 
-// RevokeSession ends one of p's own sessions, the current one included,
-// with its EventSessionRevoked. A session of another
-// user, or none, is ErrNotFound.
+// RevokeSession ends one of p's own sessions with its
+// EventSessionRevoked. The current one ends by its token hash, as Logout
+// ends it, so one already gone answers nil; another one ends only on p's
+// live session (ErrSessionGone). A session of another user, or none, is
+// ErrNotFound.
 func (s *Service) RevokeSession(ctx context.Context, p access.Principal, id string) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
@@ -70,12 +72,15 @@ func (s *Service) RevokeSession(ctx context.Context, p access.Principal, id stri
 	if _, err := requireSession(p); err != nil {
 		return err
 	}
+	if id == p.SessionID {
+		return s.endByHash(ctx, p.SessionTokenHash())
+	}
 	userID := p.User.ID
-	return s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
+	return s.change(ctx, by(As(p)), func(tx Tx, j *journal, w writeActor) error {
 		if err := tx.DeleteSession(ctx, access.SessionRef{ID: id, UserID: userID}); err != nil {
 			return refusedBy(err, ErrNotFound)
 		}
-		j.add(Event{Kind: EventSessionRevoked, At: s.now(), UserID: userID, SessionIDs: []string{id}, Actor: eventActor(As(p))})
+		j.add(Event{Kind: EventSessionRevoked, At: s.now(), UserID: userID, SessionIDs: []string{id}, Actor: eventActor(w.Actor)})
 		return nil
 	})
 }
@@ -94,8 +99,9 @@ func (s *Service) RevokeOtherSessions(ctx context.Context, p access.Principal) e
 	if authErr := s.recentAuth(r, p); authErr != nil {
 		return authErr
 	}
-	return s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
-		return s.endOtherSessionsIn(ctx, tx, j, p)
+	return s.change(ctx, by(As(p)), func(tx Tx, j *journal, w writeActor) error {
+		wp, _ := w.Principal()
+		return s.endOtherSessionsIn(ctx, tx, j, wp)
 	})
 }
 
@@ -117,10 +123,16 @@ func (s *Service) Logout(ctx context.Context, tokenHash access.Hash) error {
 	if _, err := s.begin(); err != nil {
 		return err
 	}
+	return s.endByHash(ctx, tokenHash)
+}
+
+// endByHash ends the session whose token hash is tokenHash, as Logout
+// does: none such, or a zero hash, is nil.
+func (s *Service) endByHash(ctx context.Context, tokenHash access.Hash) error {
 	if tokenHash.IsZero() {
 		return nil
 	}
-	return s.change(ctx, origin{}, func(tx Tx, j *journal) error {
+	return s.changeFrom(ctx, func(tx Tx, j *journal) error {
 		sess, found, err := sessionByHash(ctx, tx, tokenHash)
 		if err != nil || !found {
 			return err

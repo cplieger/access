@@ -22,6 +22,7 @@ import {
   EVENT_KINDS,
   HTTPS_FEATURES,
   LOG_CLASSES,
+  LOST_ANSWERS,
   METHODS,
   NEXT_STEPS,
   PENDING_METHODS,
@@ -35,6 +36,7 @@ import {
   authReason,
   errorReason,
   refusedFields,
+  parseAdminCodeOutcome,
   parseCeremonyResponse,
   parseCreationCeremonyResponse,
   parseEnrolmentOutcome,
@@ -245,8 +247,9 @@ describe("wire fixtures", () => {
 
   it("has the absent-optional variants and one variant per further union arm", () => {
     expect(variants.sort()).toEqual([
+      "AdminCodeOutcome.signIn",
+      "AdminCodeOutcome.sso",
       "CeremonyResponse.creation",
-      "EnrolmentOutcome.credentialSet",
       "EnrolmentOutcome.waiting",
       "FactorRemovalRequest.passkey",
       "PasskeyEndpointsResponse.noCapabilities",
@@ -258,7 +261,6 @@ describe("wire fixtures", () => {
       "RegistrationOutcome.waiting",
       "SecondFactorProof.passkey",
       "SetupPasswordRequest.noToken",
-      "SignInOutcome.credentialSet",
       "SignInOutcome.pending",
       "SignedInResponse.noCode",
       "TOTPFinishRequest.noCurrent",
@@ -267,6 +269,7 @@ describe("wire fixtures", () => {
 
   it("these are the unions", () => {
     expect([...unions].sort()).toEqual([
+      "AdminCodeOutcome",
       "EnrolmentOutcome",
       "FactorRemovalRequest",
       "RegistrationOutcome",
@@ -356,6 +359,9 @@ function enumSites(
     return [];
   }
   return rows.flatMap((row) => {
+    if (!Object.hasOwn(v, row.name)) {
+      return [];
+    }
     const x = v[row.name];
     const path = [...at, row.name];
     const values = row.values;
@@ -422,6 +428,7 @@ describe("value sets", () => {
     REGISTRATION_MODES,
     NEXT_STEPS,
     PENDING_METHODS,
+    LOST_ANSWERS,
     CODES,
   ];
 
@@ -1008,11 +1015,39 @@ describe("WaitingApproval", () => {
     ).toBeUndefined();
   });
 
-  // Go's RegistrationOutcome has no credential_set arm: a registration replaces no temporary
-  // password.
-  it("refuses credential_set on a registration", () => {
-    expect(parseRegistrationOutcome({ credential_set: {} })).toBeUndefined();
-    expect(parseSignInOutcome({ credential_set: {} })).toEqual({ credential_set: {} });
+  // The set-credential step and its enrolment end signed in, so no answer carries credential_set.
+  it("refuses credential_set on every outcome", () => {
+    for (const parse of [parseSignInOutcome, parseEnrolmentOutcome, parseRegistrationOutcome]) {
+      expect(parse({ credential_set: {} })).toBeUndefined();
+    }
+  });
+});
+
+// A redeemed admin code answers one keyed arm: { sign_in: username }, { pending } or
+// { sso: true }; a half arm, an empty username or two arms are no answer.
+describe("AdminCodeOutcome", () => {
+  const pending = { ticket: "t", next: "set_credential", methods: ["password"] };
+
+  it("decodes each arm", () => {
+    expect(parseAdminCodeOutcome({ sign_in: "alice" })).toEqual({ sign_in: "alice" });
+    expect(parseAdminCodeOutcome({ sso: true })).toEqual({ sso: true });
+    expect(parseAdminCodeOutcome({ pending })).toEqual({ pending });
+  });
+
+  it("refuses an empty sign_in, sso other than true, two arms and the next key", () => {
+    for (const v of [
+      { sign_in: "" },
+      { sso: false },
+      { sso: "true" },
+      { sign_in: "alice", sso: true },
+      { sign_in: "alice", pending },
+      { sso: true, pending },
+      { next: "sign_in", username: "alice" },
+      { next: "sso" },
+      {},
+    ]) {
+      expect(parseAdminCodeOutcome(v), JSON.stringify(v)).toBeUndefined();
+    }
   });
 });
 

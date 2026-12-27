@@ -29,22 +29,11 @@ type Waiting struct {
 	RecoveryCode access.Secret
 }
 
-// CredentialSet is a temporary password's replacement, written with no
-// session: the person signs in with the new credential next.
-type CredentialSet struct {
-	User *access.User
-	// RecoveryCode is the recovery code the replacement's binding issued,
-	// shown only here; zero when it issued none.
-	RecoveryCode access.Secret
-}
-
-// EnrolmentResult is a pending enrolment finish's answer: Waiting when it created
-// an account that waits for approval, CredentialSet when it completed a
-// temporary password's replacement, else SignedIn.
+// EnrolmentResult is a pending enrolment finish's answer: Waiting when it
+// created an account that waits for approval, else SignedIn.
 type EnrolmentResult struct {
-	Waiting       *Waiting
-	CredentialSet *CredentialSet
-	SignedIn      SignedIn
+	Waiting  *Waiting
+	SignedIn SignedIn
 }
 
 // RegistrationResult is a password registration's answer: Pending under
@@ -119,9 +108,8 @@ type PendingCeremony struct {
 // a not-linked callback left in the pending cookie; it never holds the
 // identity's subject.
 type PendingLinkView struct {
-	// Attempt names this identity; CreatePendingOIDC, LinkPendingOIDC,
-	// LinkPendingOIDCByAdmin and OIDCStartConfirm act only on the attempt
-	// they are given.
+	// Attempt names this identity; CreatePendingOIDC, LinkPendingOIDC and
+	// OIDCStartConfirm act only on the attempt they are given.
 	Attempt      PendingAttempt
 	Issuer       string
 	UsernameHint string // preferred_username as sent, display only
@@ -132,9 +120,8 @@ type PendingLinkView struct {
 	// CanCreate reports whether CreatePendingOIDC may create an account for
 	// the identity: provisioning offered one at the callback and is on now.
 	CanCreate bool
-	// Fresh reports whether the identity's proof lets LinkPendingOIDC and
-	// LinkPendingOIDCByAdmin link it now; when false, OIDCStartConfirm
-	// renews it.
+	// Fresh reports whether the identity's proof lets LinkPendingOIDC link
+	// it now; when false, OIDCStartConfirm renews it.
 	Fresh bool
 }
 
@@ -275,14 +262,21 @@ type Me struct {
 
 // ListedUser is one row of the admin user list.
 type ListedUser struct {
-	// TemporaryPasswordExpiresAt is the expiry of the user's live temporary
-	// password; zero when they hold none or it has expired.
-	TemporaryPasswordExpiresAt time.Time
+	// AdminCode is the user's live admin code while its answer is possible
+	// under the current rules and recovery generation, at the page it was
+	// printed for, on the account as activated (an owner's only while that
+	// enable would pass its break-glass guard); nil with none, past its
+	// expiry, or of a kind the stored mode no longer fits. It is no promise:
+	// a redemption reads the account again, and a link code shows while
+	// single sign-on is off.
+	AdminCode *AdminCodeState
 	// KeyLineage is the KeyLineage of the user's most recent KeyAttribution
 	// that the filter matched (of its most recent one, unfiltered), derived
 	// at read; nil when no key has acted on the user.
 	KeyLineage []int64
-	User       access.User
+	// Locks is the user's locked methods, as Methods.Locks reads them.
+	Locks []MethodLock
+	User  access.User
 	// PasskeyCount is how many passkeys the user holds, read with the list,
 	// 0 while Config.Passkeys is unwired; with User.PasswordHash and
 	// User.OIDC it is the user's sign-in methods on the admin list.
@@ -295,6 +289,12 @@ type ListedUser struct {
 	RoleFromProvider bool
 	// TOTP is whether the user holds a TOTP record.
 	TOTP bool
+}
+
+// AdminCodeState is a listed user's live admin code.
+type AdminCodeState struct {
+	ExpiresAt time.Time
+	Lost      Lost
 }
 
 // ListedKey is one row of the admin key list.

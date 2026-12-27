@@ -29,6 +29,8 @@ type RegistrationPasskey struct {
 // ErrSSOOnly; ErrRegistrationFull; c's IP attempt; the breach lookup;
 // ErrUsernameTaken; a full table of drafts *ratelimit.RefusedError.
 func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registration) (RegistrationResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
+	var box outbox
+	defer s.send(&box)
 	r, err := s.registrationBegin(c)
 	if err != nil {
 		return RegistrationResult{}, err
@@ -51,7 +53,7 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 		return RegistrationResult{Pending: out.Pending}, draftErr
 	}
 	var base access.User
-	out, err := s.complete(ctx, r, c, &sessionOp{
+	out, err := s.complete(ctx, &box, r, c, &sessionOp{
 		method: access.MethodPassword,
 		gate:   admission{refusals: checks, limit: s.ipAttempt(c)},
 		prepare: func(*ratelimit.Reservation) error {
@@ -63,7 +65,7 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 			base.PasswordHash = hash
 			return hashErr
 		},
-		in: func(tx Tx) (*access.User, error) {
+		in: func(ctx context.Context, tx Tx) (*access.User, error) {
 			user := base
 			return &user, registrantIn(ctx, tx, r, &user)
 		},
@@ -118,6 +120,8 @@ func (s *Service) RegisterPasskeyBegin(ctx context.Context, c Client, in Registr
 // Waiting. A plain c is access.ErrHTTPSRequired, an unknown, spent, expired or
 // other ceremony access.ErrCeremonyInvalid, and a taken name ErrUsernameTaken.
 func (s *Service) RegisterPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	var box outbox
+	defer s.send(&box)
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return EnrolmentResult{}, err
@@ -127,7 +131,7 @@ func (s *Service) RegisterPasskeyFinish(ctx context.Context, c Client, ceremonyI
 		entry pending
 		cred  access.PasskeyCredential
 	)
-	out, err := s.complete(ctx, r, c, &sessionOp{
+	out, err := s.complete(ctx, &box, r, c, &sessionOp{
 		method:      access.MethodPasskey,
 		multiFactor: true,
 		prepare: func(*ratelimit.Reservation) error {
@@ -144,7 +148,7 @@ func (s *Service) RegisterPasskeyFinish(ctx context.Context, c Client, ceremonyI
 			cred, verifyErr = set.FinishRegistration(&entry.user, entry.ceremony, body, now)
 			return verifyErr
 		},
-		in: func(tx Tx) (*access.User, error) {
+		in: func(ctx context.Context, tx Tx) (*access.User, error) {
 			now := s.now()
 			user := entry.user
 			user.CreatedAt, user.UpdatedAt = now, now

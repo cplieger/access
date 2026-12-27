@@ -3,6 +3,7 @@ package account_test
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -35,10 +36,13 @@ func requireAuthTime(t *testing.T, f *sfFixture, sess access.Session, issued tim
 	if !sess.AuthTime.Equal(issued) {
 		t.Errorf("the answered session's AuthTime = %v, want the challenge's issuance %v", sess.AuthTime, issued)
 	}
-	for _, stored := range sessionsOf(t, f.mem, sess.UserID) {
-		if stored.ID == sess.ID && !stored.AuthTime.Equal(issued) {
-			t.Errorf("the stored session's AuthTime = %v, want the challenge's issuance %v", stored.AuthTime, issued)
-		}
+	stored := sessionsOf(t, f.mem, sess.UserID)
+	i := slices.IndexFunc(stored, func(s access.Session) bool { return s.ID == sess.ID })
+	switch {
+	case i < 0:
+		t.Errorf("no stored session of user %d has the answered session's ID", sess.UserID)
+	case !stored[i].AuthTime.Equal(issued):
+		t.Errorf("the stored session's AuthTime = %v, want the challenge's issuance %v", stored[i].AuthTime, issued)
 	}
 }
 
@@ -108,7 +112,7 @@ func TestPasskeyChallengeTime(t *testing.T) {
 		fu := newFactorUser(t, f)
 		f.set(account.Rules{RecentAuth: challengeWindow})
 		later(f, f.now(), 4*time.Minute)
-		fresh, err := f.svc.StepUpCode(t.Context(), clientAt(1), fu.pr, codeAt(fu.totp, f.now()))
+		fresh, err := f.svc.StepUpCode(t.Context(), clientAt(1), fu.pr, access.NewSecret(codeAt(fu.totp, f.now())))
 		if err != nil {
 			t.Fatalf("StepUpCode: %v", err)
 		}
@@ -180,11 +184,28 @@ func TestPasskeyChallengeTime(t *testing.T) {
 		}
 		requireAuthTime(t, f, out.SignedIn.Session, issued)
 	})
+	t.Run("set_credential", func(t *testing.T) {
+		t.Parallel()
+		f := issueFixture(t, account.Rules{}, nil)
+		_, ticket, _ := codeStep(t, f, clientAt(1), access.MethodPassword, access.MethodPasskey)
+		issued := pinned(f)
+		pc, err := f.svc.SetCredentialPasskeyBegin(t.Context(), clientAt(1), ticket)
+		if err != nil {
+			t.Fatalf("SetCredentialPasskeyBegin: %v", err)
+		}
+		body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
+		later(f, issued, 2*time.Minute)
+		in, err := f.svc.SetCredentialPasskeyFinish(t.Context(), clientAt(1), pc.ID, bytes.NewReader(body))
+		if err != nil {
+			t.Fatalf("SetCredentialPasskeyFinish: %v", err)
+		}
+		requireAuthTime(t, f, in.Session, issued)
+	})
 	t.Run("recovered_enrolment", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		_, ticket, _ := recoveryTicket(t, f, clientAt(1))
-		step, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
+		step, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, access.NewSecret(knownRecoveryShown))
 		next := recovered(t, step, err, access.MethodTOTP, access.MethodPasskey).Ticket
 		issued := pinned(f)
 		pc, err := f.svc.PendingPasskeyBegin(t.Context(), clientAt(1), next)

@@ -874,6 +874,113 @@
     "well_known": false
   },
   {
+    "request": "AdminCodeRequest",
+    "response": "AdminCodeOutcome",
+    "query": null,
+    "name": "authLoginAdminCode",
+    "method": "POST",
+    "path": "{prefix}/login/admin-code",
+    "kind": "json",
+    "class": "public",
+    "scope": "",
+    "resend": "converging",
+    "doc": "Redeems an admin code and answers the password sign-in it allows on this browser, the set-credential step it opens, or that it is a link code.",
+    "params": [],
+    "markers": [],
+    "codes": [
+      {
+        "code": "auth_https_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "rate_limited",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "accounts_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "bad_body",
+        "reasons": [
+          "body",
+          "malformed_json",
+          "trailing_data"
+        ],
+        "open": false
+      },
+      {
+        "code": "invalid_body",
+        "reasons": [
+          "",
+          "body",
+          "unknown_field"
+        ],
+        "open": false
+      },
+      {
+        "code": "unsupported_media_type",
+        "reasons": [
+          "content_type"
+        ],
+        "open": false
+      },
+      {
+        "code": "body_too_large",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_token_invalid",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_cross_origin",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "method_not_allowed",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      }
+    ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
+    "array": false,
+    "person_only": false,
+    "plain_http": false,
+    "full_sign_in": false,
+    "passive": false,
+    "well_known": false
+  },
+  {
     "request": "SetPasswordRequest",
     "response": "SignInOutcome",
     "query": null,
@@ -884,7 +991,7 @@
     "class": "public",
     "scope": "",
     "resend": "single_use",
-    "doc": "Sets the password chosen after a temporary password and answers the credential set, with no session, or a pending sign-in.",
+    "doc": "Sets a set-credential step's password and answers a session, or a pending sign-in that enrols a second factor.",
     "params": [],
     "markers": [],
     "codes": [
@@ -969,7 +1076,7 @@
           "common",
           "contains_forbidden_word",
           "contains_username",
-          "is_temporary_password",
+          "is_admin_code",
           "too_long",
           "too_short"
         ],
@@ -984,6 +1091,13 @@
       },
       {
         "code": "auth_password_login_disabled",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_second_factor_required",
         "reasons": [
           ""
         ],
@@ -1032,7 +1146,7 @@
     "class": "public",
     "scope": "",
     "resend": "replaces_secret",
-    "doc": "Starts the passkey registration that replaces a temporary password.",
+    "doc": "Starts a set-credential step's passkey registration.",
     "params": [],
     "markers": [],
     "codes": [
@@ -1157,7 +1271,7 @@
     "class": "public",
     "scope": "",
     "resend": "single_use",
-    "doc": "Finishes the passkey registration that replaces a temporary password and answers the credential set, with no session.",
+    "doc": "Finishes a set-credential step's passkey registration and answers the session.",
     "params": [],
     "markers": [],
     "codes": [
@@ -1413,7 +1527,7 @@
     "class": "public",
     "scope": "",
     "resend": "single_use",
-    "doc": "Enrols a pending sign-in's authenticator app with its first code and signs in, or answers a temporary password's replacement set, with no session.",
+    "doc": "Enrols a pending sign-in's authenticator app with its first code and signs in, or answers that the new account waits for approval.",
     "params": [],
     "markers": [],
     "codes": [
@@ -1709,7 +1823,7 @@
     "class": "public",
     "scope": "",
     "resend": "single_use",
-    "doc": "Finishes a pending sign-in's passkey registration and signs in, or answers a temporary password's replacement set, with no session.",
+    "doc": "Finishes a pending sign-in's passkey registration and signs in, or answers that the new account waits for approval.",
     "params": [],
     "markers": [],
     "codes": [
@@ -2686,7 +2800,7 @@
     "well_known": false
   },
   {
-    "request": null,
+    "request": "AdminCodeRequest",
     "response": "OIDCStartResponse",
     "query": null,
     "name": "authOIDCStartRecover",
@@ -2696,7 +2810,7 @@
     "class": "public",
     "scope": "",
     "resend": "replaces_secret",
-    "doc": "Answers the identity provider URL that recovers an account: the identity waits to be linked by an admin's temporary password, and no account is created or signed in.",
+    "doc": "Answers the identity provider URL that recovers a single sign-on account with its link code: the callback links the identity the provider proves to that account and signs it in; the code is spent there, not here.",
     "params": [],
     "markers": [],
     "codes": [
@@ -2723,6 +2837,45 @@
       },
       {
         "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "bad_body",
+        "reasons": [
+          "body",
+          "malformed_json",
+          "trailing_data"
+        ],
+        "open": false
+      },
+      {
+        "code": "invalid_body",
+        "reasons": [
+          "",
+          "body",
+          "unknown_field"
+        ],
+        "open": false
+      },
+      {
+        "code": "unsupported_media_type",
+        "reasons": [
+          "content_type"
+        ],
+        "open": false
+      },
+      {
+        "code": "body_too_large",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_token_invalid",
         "reasons": [
           ""
         ],
@@ -3042,6 +3195,7 @@
       {
         "code": "auth_oidc_failed",
         "reasons": [
+          "confirm_required",
           "exchange_failed",
           "flow_invalid",
           "nonce_mismatch",
@@ -3271,171 +3425,6 @@
       },
       {
         "code": "auth_identity_taken",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_cross_origin",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_oidc_unavailable",
-        "reasons": [
-          "",
-          "oidc_multi_factor_unset"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_oidc_failed",
-        "reasons": [
-          "confirm_required"
-        ],
-        "open": false
-      },
-      {
-        "code": "not_found",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
-        "code": "method_not_allowed",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      }
-    ],
-    "request_headers": [],
-    "response_headers": [],
-    "status": 200,
-    "array": false,
-    "person_only": false,
-    "plain_http": false,
-    "full_sign_in": false,
-    "passive": false,
-    "well_known": false
-  },
-  {
-    "request": "PendingLinkByAdminRequest",
-    "response": "SignedInResponse",
-    "query": null,
-    "name": "authOIDCLinkByAdmin",
-    "method": "POST",
-    "path": "{prefix}/oidc/pending/link",
-    "kind": "json",
-    "class": "public",
-    "scope": "",
-    "resend": "single_use",
-    "doc": "Links the waiting identity to an account named with the temporary password an admin issued it, and signs it in.",
-    "params": [],
-    "markers": [],
-    "codes": [
-      {
-        "code": "auth_invalid_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_https_required",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_forbidden",
-        "reasons": [
-          "not_admitted"
-        ],
-        "open": false
-      },
-      {
-        "code": "rate_limited",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_busy",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
-        "code": "accounts_unavailable",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_mixed_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
-        "code": "bad_body",
-        "reasons": [
-          "body",
-          "malformed_json",
-          "trailing_data"
-        ],
-        "open": false
-      },
-      {
-        "code": "invalid_body",
-        "reasons": [
-          "",
-          "body",
-          "unknown_field"
-        ],
-        "open": false
-      },
-      {
-        "code": "unsupported_media_type",
-        "reasons": [
-          "content_type"
-        ],
-        "open": false
-      },
-      {
-        "code": "body_too_large",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_second_factor_required",
-        "reasons": [
-          "",
-          "oidc_assurance"
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_identity_taken",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
-        "code": "auth_already_linked",
         "reasons": [
           ""
         ],
@@ -6866,7 +6855,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -7409,7 +7399,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -7551,7 +7542,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -7654,7 +7646,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -8028,7 +8021,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -8308,7 +8302,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -8519,7 +8514,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -8687,7 +8683,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -8865,7 +8862,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -9126,7 +9124,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -9284,7 +9283,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -9409,7 +9409,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -9536,7 +9537,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -9802,7 +9804,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -9918,7 +9921,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },

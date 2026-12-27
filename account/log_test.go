@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -52,14 +53,14 @@ func logSince(t testing.TB, s account.Store, before []account.LogEntry) []accoun
 
 // kindClasses is each kind's class, written by hand: the session
 // class holds sign-ins, step-ups and session revocations (docs/security-log.md
-// "What is logged"), refused OIDC admissions, and refused
-// second steps and spent temporary passwords; every other
-// kind is a change. sessions_expired is never logged.
+// "What is logged"), refused OIDC admissions, refused second
+// steps and redeemed admin codes; every other kind is a change.
+// sessions_expired is never logged.
 var kindClasses = func() map[account.EventKind]account.LogClass {
 	m := map[account.EventKind]account.LogClass{account.EventSessionsExpired: ""}
 	for _, k := range []account.EventKind{
 		account.EventSignedIn, account.EventSteppedUp, account.EventSessionRevoked,
-		account.EventOIDCNotAdmitted, account.EventSecondFactorFailed, account.EventTemporaryPasswordUsed,
+		account.EventOIDCNotAdmitted, account.EventSecondFactorFailed, account.EventAdminCodeRedeemed,
 	} {
 		m[k] = account.LogClassSession
 	}
@@ -70,8 +71,7 @@ var kindClasses = func() map[account.EventKind]account.LogClass {
 		account.EventUserDisabled, account.EventUserEnabled, account.EventUserDeleted, account.EventRoleChanged, account.EventUserRenamed,
 		account.EventUserCreated, account.EventInviteIssued, account.EventInviteRevoked, account.EventMethodLocked, account.EventMethodReenabled,
 		account.EventOwnerSet, account.EventOwnerRemoved, account.EventSSOModeChanged, account.EventRoleSynced,
-		account.EventTemporaryPasswordSet, account.EventTemporaryPasswordWithdrawn,
-		account.EventTOTPAdded, account.EventTOTPReplaced, account.EventTOTPRemoved, account.EventSecondFactorReset,
+		account.EventTOTPAdded, account.EventTOTPReplaced, account.EventTOTPRemoved, account.EventAdminCodeIssued,
 		account.EventRecoveryCodeIssued, account.EventRecoveryCodeUsed, account.EventRecoveryCodeReplaced,
 		account.EventUserApproved, account.EventRegistrationExpired,
 	} {
@@ -159,7 +159,7 @@ func stateVariants() []operation {
 			if err != nil {
 				t.Fatalf("BeginTOTP = %v", err)
 			}
-			in := account.TOTPFinish{Ticket: e.Ticket, Code: codeNow(secretOf(t, e)), CurrentCode: codeNow(old)}
+			in := account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(codeNow(secretOf(t, e))), CurrentCode: access.NewSecret(codeNow(old))}
 			return opCall{
 				run: func(ctx context.Context) error { _, err := w.svc.FinishTOTP(ctx, w.client, p, in); return err },
 				want: events(
@@ -175,34 +175,13 @@ func stateVariants() []operation {
 			wrong := totp.Code(secret, totp.Step(time.Now().Add(-20*totp.Period)))
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.SignInWithCode(ctx, w.client, ticket, wrong)
+					_, err := w.svc.SignInWithCode(ctx, w.client, ticket, access.NewSecret(wrong))
 					if errors.Is(err, account.ErrCodeInvalid) {
 						return nil
 					}
 					return fmt.Errorf("a wrong code = %v, want ErrCodeInvalid", err)
 				},
 				want: events(account.Event{Kind: account.EventSecondFactorFailed, UserID: w.alice.ID, Method: access.MethodTOTP}),
-			}
-		}},
-		// A temporary password matched at step 1 is spent and
-		// journalled temporary_password_used with its transport.
-		{name: "PasswordLogin_temporary_password", class: classPublic, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			target := passwordUser(t, w.mem, nil, w.name("user"), "")
-			issued, err := w.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), target.ID, account.TemporaryPasswordOptions{})
-			if err != nil {
-				t.Fatalf("SetTemporaryPassword = %v", err)
-			}
-			return opCall{
-				run: func(ctx context.Context) error {
-					out, err := w.svc.PasswordLogin(ctx, w.client, account.Credentials{Username: target.Username, Password: issued.Password})
-					if err == nil && out.Pending == nil {
-						return errors.New("a temporary password signed in, want a pending sign-in")
-					}
-					return err
-				},
-				want: func() []account.Event {
-					return []account.Event{{Kind: account.EventTemporaryPasswordUsed, UserID: target.ID}}
-				},
 			}
 		}},
 		{name: "SetOwner_remove", class: classRecentAuth, ownerOnly: true, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
@@ -291,14 +270,23 @@ func TestLogMatchesEventsEveryOperation(t *testing.T) {
 		}
 		t.Run(op.name, func(t *testing.T) {
 			t.Parallel()
-			w := newOpWorld(t, worldOptions{empty: op.empty, rules: op.rules})
+			// The world runs on the wall clock until the call, which runs at
+			// one pinned instant a second past its preparation.
+			var pinned atomic.Pointer[time.Time]
+			now := func() time.Time {
+				if at := pinned.Load(); at != nil {
+					return *at
+				}
+				return time.Now()
+			}
+			w := newOpWorld(t, worldOptions{empty: op.empty, rules: op.rules, now: now})
 			call := op.prep(t, w, w.actorFor(t, op.class))
 			mark, before := len(w.events.all()), logOf(t, w.mem)
-			start := time.Now().Truncate(time.Millisecond)
+			at := time.Now().Add(time.Second)
+			pinned.Store(&at)
 			if err := call.run(t.Context()); err != nil {
 				t.Fatalf("%s = %v", op.name, err)
 			}
-			end := time.Now()
 			got := w.events.all()[mark:]
 			if g, want := comparableEvents(t, got), comparableEvents(t, withAt(call.want())); !reflect.DeepEqual(g, want) {
 				t.Errorf("%s emitted\n%+v\nwant\n%+v", op.name, g, want)
@@ -315,8 +303,8 @@ func TestLogMatchesEventsEveryOperation(t *testing.T) {
 				if want := classOf(ev.Kind); e.Class != want {
 					t.Errorf("entry %d (%s) class = %q, want %q", i, ev.Kind, e.Class, want)
 				}
-				if e.At.Before(start) || e.At.After(end) || !e.At.Equal(e.At.Truncate(time.Millisecond)) {
-					t.Errorf("entry %d At = %v, want the call's clock at millisecond precision, in [%v, %v]", i, e.At, start, end)
+				if want := at.Truncate(time.Millisecond); !e.At.Equal(want) {
+					t.Errorf("entry %d At = %v, want the call's clock to the millisecond, %v", i, e.At, want)
 				}
 			}
 		})
@@ -400,6 +388,7 @@ func wantShown(before, after records, e *account.LogEntry) shown {
 				return s
 			}
 		}
+		return shown{userAgent: localClient.UserAgent} // no session made: the anonymous client's, every fixture client's agent
 	}
 	return shown{}
 }
@@ -634,17 +623,18 @@ func TestLogActorSnapshot(t *testing.T) {
 			t.Errorf("eviction entry = %+v, want one session_revoked naming %s with the created session's UserAgent", e, old.ID)
 		}
 	})
+	// A change's own write never runs on a gone session (it answers
+	// ErrSessionGone), so an app's entry is the one whose actor can be gone.
 	t.Run("actor_deleted_before", func(t *testing.T) {
 		t.Parallel()
 		w := newOpWorld(t, worldOptions{})
 		p := labeledPrincipal(t, w.fixture, w.root, access.MethodPassword)
-		other := putSession(t, w.mem, liveSession(t, w.root))
 		if err := w.mem.DeleteSession(t.Context(), access.SessionRef{ID: p.SessionID, UserID: w.root.ID}); err != nil {
 			t.Fatalf("DeleteSession: %v", err)
 		}
 		mark := logOf(t, w.mem)
-		if err := w.svc.RevokeSession(t.Context(), p, other.ID); err != nil {
-			t.Fatalf("RevokeSession = %v", err)
+		if _, err := appendApp(t.Context(), w.svc, w.mem, account.AppEntry{Kind: "app.x", Actor: account.As(p)}); err != nil {
+			t.Fatalf("AppendLog = %v", err)
 		}
 		entries := logSince(t, w.mem, mark)
 		if len(entries) != 1 || shownOf(&entries[0]) != (shown{}) || entries[0].Event.Actor.SessionID != p.SessionID {
@@ -692,9 +682,9 @@ func mustPrincipal(t *testing.T, f *fixture, token access.Secret) access.Princip
 // clientOperations take a Client, whose IP their entries record.
 var clientOperations = []string{
 	"SetupWithPassword", "PasswordLogin", "PasskeyLoginFinish", "OIDCFinish",
-	"AcceptInvitePassword", "CreatePendingOIDC", "LinkPendingOIDCByAdmin", "StepUpPassword", "StepUpPasskeyFinish", "SetPassword", "RemovePassword",
+	"AcceptInvitePassword", "CreatePendingOIDC", "StepUpPassword", "StepUpPasskeyFinish", "SetPassword", "RemovePassword",
 	"SignInWithCode", "SecondFactorPasskeyFinish", "StepUpCode", "SignInWithRecoveryCode", "PendingTOTPFinish", "PendingPasskeyFinish",
-	"SetCredentialPassword", "SetCredentialPasskeyFinish", "RegisterPassword", "RegisterPasskeyFinish",
+	"SetCredentialPassword", "SetCredentialPasskeyFinish", "RegisterPassword", "RegisterPasskeyFinish", "RedeemAdminCode",
 }
 
 func TestLogIP(t *testing.T) {
@@ -740,27 +730,30 @@ func TestLockEntryWrittenBySweep(t *testing.T) {
 	t.Parallel()
 	t.Run("reported_by_sweep", func(t *testing.T) {
 		t.Parallel()
-		p := newPW(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		p.failN(t, clientAt(1), "alice", account.FailureCap)
-		if got := logOf(t, p.mem); len(got) != 0 {
-			t.Fatalf("log after %d failures = %+v, want empty", account.FailureCap, got)
-		}
-		rec, _ := record(t, p.mem, p.svc, "alice", false)
-		start := time.Now().Truncate(time.Millisecond)
-		sweepFailures(t, p.svc)
-		entries := logOf(t, p.mem)
-		if len(entries) != 1 {
-			t.Fatalf("log after the sweep = %+v, want one method_locked", entries)
-		}
-		e := entries[0]
-		if e.Event.Kind != account.EventMethodLocked || e.Event.UserID != u.ID || !e.Event.At.Equal(rec.LockedAt) || e.At.Before(start) || e.Class != account.LogClassChange {
-			t.Errorf("entry = %+v, want method_locked at the lock time %v, appended at the report", e, rec.LockedAt)
-		}
-		locked := eventsOf(p.events, account.EventMethodLocked)
-		if len(locked) != 1 || locked[0].Seq != e.Event.Seq {
-			t.Errorf("EventMethodLocked = %+v, want one with Seq %d", locked, e.Event.Seq)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			p := newPW(t, pwOptions{})
+			u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+			p.failN(t, clientAt(1), "alice", account.FailureCap)
+			if got := logOf(t, p.mem); len(got) != 0 {
+				t.Fatalf("log after %d failures = %+v, want empty", account.FailureCap, got)
+			}
+			rec, _ := record(t, p.mem, p.svc, "alice", false)
+			time.Sleep(time.Second + 1500*time.Microsecond)
+			now := time.Now()
+			sweepFailures(t, p.svc)
+			entries := logOf(t, p.mem)
+			if len(entries) != 1 {
+				t.Fatalf("log after the sweep = %+v, want one method_locked", entries)
+			}
+			e := entries[0]
+			if e.Event.Kind != account.EventMethodLocked || e.Event.UserID != u.ID || !e.Event.At.Equal(rec.LockedAt) || !e.At.Equal(now.Truncate(time.Millisecond)) || e.Class != account.LogClassChange {
+				t.Errorf("entry = %+v, want method_locked at the lock time %v, appended at the report's %v to the millisecond", e, rec.LockedAt, now)
+			}
+			locked := eventsOf(p.events, account.EventMethodLocked)
+			if len(locked) != 1 || locked[0].Seq != e.Event.Seq {
+				t.Errorf("EventMethodLocked = %+v, want one with Seq %d", locked, e.Event.Seq)
+			}
+		})
 	})
 	t.Run("append_fails", func(t *testing.T) {
 		t.Parallel()

@@ -70,7 +70,6 @@ func NewMemStore() *MemStore {
 		tokens:     map[access.HashKey]access.OneTimeToken{},
 		totp:       map[int64]access.TOTP{},
 		recovery:   map[int64]access.RecoveryCode{},
-		temporary:  map[int64]access.TemporaryPassword{},
 		failures:   map[account.FailureRef]account.FailureCount{},
 		log:        map[account.LogClass]classLog{},
 	})
@@ -92,9 +91,8 @@ type state struct {
 	keys         map[int64]access.Key
 	keyHashes    map[access.HashKey]int64
 	tokens       map[access.HashKey]access.OneTimeToken
-	totp         map[int64]access.TOTP // by UserID, as are recovery and temporary
+	totp         map[int64]access.TOTP // by UserID, as is recovery
 	recovery     map[int64]access.RecoveryCode
-	temporary    map[int64]access.TemporaryPassword
 	failures     map[account.FailureRef]account.FailureCount
 	log          map[account.LogClass]classLog
 	attributions []access.KeyAttribution // ascending ID
@@ -130,7 +128,6 @@ func (s *state) clone() *state {
 	c.tokens = maps.Clone(s.tokens)
 	c.totp = maps.Clone(s.totp)
 	c.recovery = maps.Clone(s.recovery)
-	c.temporary = maps.Clone(s.temporary)
 	c.failures = maps.Clone(s.failures)
 	c.attributions = slices.Clone(s.attributions)
 	c.log = make(map[account.LogClass]classLog, len(s.log))
@@ -308,7 +305,6 @@ func (t *memTx) DeleteUser(_ context.Context, id int64) error {
 	t.s.attributions = slices.DeleteFunc(t.s.attributions, func(a access.KeyAttribution) bool { return a.UserID == id })
 	delete(t.s.totp, id)
 	delete(t.s.recovery, id)
-	delete(t.s.temporary, id)
 	return nil
 }
 
@@ -837,7 +833,17 @@ func (t *memTx) DeleteOneTimeTokensIssuedBy(_ context.Context, keyIDs []int64) (
 	return t.deleteIssuedBy(keyIDs), nil
 }
 
-// --- Second factors, temporary passwords and the SSO mode ---
+func (t *memTx) DeleteInvitesIssuedByUser(_ context.Context, userID int64) (int, error) {
+	return t.deleteInvitesOf(userID), nil
+}
+
+func (t *memTx) deleteInvitesOf(userID int64) int {
+	return t.deleteTokens(func(tok access.OneTimeToken) bool {
+		return userID != 0 && tok.Purpose == access.PurposeInvite && tok.IssuedByUser == userID
+	})
+}
+
+// --- Second factors and the SSO mode ---
 
 func (t *memTx) TOTPByUserID(_ context.Context, userID int64) (access.TOTP, bool, error) {
 	rec, ok := t.s.totp[userID]
@@ -879,21 +885,6 @@ func (t *memTx) SetRecoveryCode(_ context.Context, rec access.RecoveryCode) erro
 
 func (t *memTx) DeleteRecoveryCode(_ context.Context, userID int64) error {
 	delete(t.s.recovery, userID)
-	return nil
-}
-
-func (t *memTx) TemporaryPasswordByUserID(_ context.Context, userID int64) (access.TemporaryPassword, bool, error) {
-	rec, ok := t.s.temporary[userID]
-	return rec, ok, nil
-}
-
-func (t *memTx) SetTemporaryPassword(_ context.Context, rec access.TemporaryPassword) error {
-	t.s.temporary[rec.UserID] = rec
-	return nil
-}
-
-func (t *memTx) DeleteTemporaryPassword(_ context.Context, userID int64) error {
-	delete(t.s.temporary, userID)
 	return nil
 }
 
@@ -1253,21 +1244,6 @@ func (m *MemStore) DeleteRecoveryCode(ctx context.Context, userID int64) error {
 	return m.write(func(tx *memTx) (bool, error) { return true, tx.DeleteRecoveryCode(ctx, userID) })
 }
 
-// TemporaryPasswordByUserID implements [account.TemporaryPasswordStore].
-func (m *MemStore) TemporaryPasswordByUserID(ctx context.Context, userID int64) (access.TemporaryPassword, bool, error) {
-	return m.view().TemporaryPasswordByUserID(ctx, userID)
-}
-
-// SetTemporaryPassword implements [account.TemporaryPasswordStore].
-func (m *MemStore) SetTemporaryPassword(ctx context.Context, rec access.TemporaryPassword) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.SetTemporaryPassword(ctx, rec) })
-}
-
-// DeleteTemporaryPassword implements [account.TemporaryPasswordStore].
-func (m *MemStore) DeleteTemporaryPassword(ctx context.Context, userID int64) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.DeleteTemporaryPassword(ctx, userID) })
-}
-
 // SSOMode implements [account.SSOModeStore].
 func (m *MemStore) SSOMode(ctx context.Context) (account.SSOMode, bool, error) {
 	return m.view().SSOMode(ctx)
@@ -1485,6 +1461,16 @@ func (m *MemStore) DeleteOneTimeTokensIssuedBy(_ context.Context, keyIDs []int64
 	var n int
 	err := m.write(func(tx *memTx) (bool, error) {
 		n = tx.deleteIssuedBy(keyIDs)
+		return n > 0, nil
+	})
+	return n, err
+}
+
+// DeleteInvitesIssuedByUser implements [account.TokenStore].
+func (m *MemStore) DeleteInvitesIssuedByUser(_ context.Context, userID int64) (int, error) {
+	var n int
+	err := m.write(func(tx *memTx) (bool, error) {
+		n = tx.deleteInvitesOf(userID)
 		return n > 0, nil
 	})
 	return n, err

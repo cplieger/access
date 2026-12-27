@@ -705,7 +705,7 @@ func TestNewStoredMode(t *testing.T) {
 			storeMode(t, f.mem, tc.mode)
 			cfg := f.cfg
 			tc.edit(&cfg)
-			svc, err := account.New(t.Context(), otherProcess(t, cfg))
+			svc, err := f.newService(t.Context(), otherProcess(t, cfg), account.Hooks{})
 			if err == nil {
 				t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
 			}
@@ -732,7 +732,7 @@ func TestSSOReadinessCounts(t *testing.T) {
 	t.Parallel()
 	f, _ := modeFixture(t, pwOptions{})
 	linkedUser(t, f.pwFixture, "linked", "linked")
-	plain := passwordUser(t, f.mem, f.hasher, "plain", goodPassword)
+	passwordUser(t, f.mem, f.hasher, "plain", goodPassword)
 	mustUser(t, f.mem, "bare", access.RoleUser)
 	off := linkedUser(t, f.pwFixture, "off", "off")
 	off.Enabled = false
@@ -754,81 +754,15 @@ func TestSSOReadinessCounts(t *testing.T) {
 		t.Errorf("alongside to for_linked = %+v, want %+v", got, want)
 	}
 	storeMode(t, f.mem, account.SSOOnly)
-	if err := f.mem.SetTemporaryPassword(t.Context(), access.TemporaryPassword{UserID: plain.ID, Hash: plain.PasswordHash, CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour), Dormant: true}); err != nil {
-		t.Fatalf("SetTemporaryPassword: %v", err)
-	}
-	if got, want := read(account.SSOAlongside), (account.Readiness{MethodsRestored: 2, TemporaryPasswordsWithdrawn: 1}); got != want {
+	if got, want := read(account.SSOAlongside), (account.Readiness{MethodsRestored: 2}); got != want {
 		t.Errorf("only to alongside = %+v, want %+v", got, want)
 	}
-	if got, want := read(account.SSOForLinked), (account.Readiness{MethodsRestored: 1, TemporaryPasswordsWithdrawn: 1}); got != want {
+	if got, want := read(account.SSOForLinked), (account.Readiness{MethodsRestored: 1}); got != want {
 		t.Errorf("only to for_linked = %+v, want %+v", got, want)
 	}
 	if got := read(account.SSOOnly); got != (account.Readiness{}) {
 		t.Errorf("only to only = %+v, want zero", got)
 	}
-}
-
-// Loosening and
-// SetOwner(true) withdraw a Dormant record, a passkey-only holder's
-// included.
-func TestDormantTemporaryPasswordWithdrawn(t *testing.T) {
-	t.Parallel()
-	record := func(t *testing.T, f *oidcFixture, u *access.User, dormant bool) {
-		t.Helper()
-		rec := access.TemporaryPassword{UserID: u.ID, Hash: access.NewHash("x"), CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour), Dormant: dormant}
-		if err := f.mem.SetTemporaryPassword(t.Context(), rec); err != nil {
-			t.Fatalf("SetTemporaryPassword: %v", err)
-		}
-	}
-	held := func(t *testing.T, f *oidcFixture, u *access.User) bool {
-		t.Helper()
-		_, found, err := f.mem.TemporaryPasswordByUserID(t.Context(), u.ID)
-		if err != nil {
-			t.Fatalf("TemporaryPasswordByUserID: %v", err)
-		}
-		return found
-	}
-	t.Run("loosening", func(t *testing.T) {
-		t.Parallel()
-		f, _ := modeFixture(t, pwOptions{})
-		passkeyOnly := mustUser(t, f.mem, "pk", access.RoleUser)
-		addPasskey(t, f.mem, passkeyOnly, rpID)
-		live := passwordUser(t, f.mem, f.hasher, "live", goodPassword)
-		storeMode(t, f.mem, account.SSOOnly)
-		record(t, f, passkeyOnly, true)
-		record(t, f, live, false)
-		if err := f.svc.ApplySSO(t.Context(), socket, account.SSOAlongside); err != nil {
-			t.Fatalf("ApplySSO = %v", err)
-		}
-		if held(t, f, passkeyOnly) || !held(t, f, live) {
-			t.Errorf("records held: dormant %t, live %t; want the dormant one withdrawn", held(t, f, passkeyOnly), held(t, f, live))
-		}
-		ev := eventsOf(f.events, account.EventTemporaryPasswordWithdrawn)
-		if len(ev) != 1 || ev[0].UserID != passkeyOnly.ID || ev[0].Actor.OutOfBand != "admin-socket" {
-			t.Errorf("withdrawn events = %+v, want one for pk by the socket", ev)
-		}
-	})
-	t.Run("set_owner", func(t *testing.T) {
-		t.Parallel()
-		f, root := modeFixture(t, pwOptions{})
-		admin := passwordUser(t, f.mem, f.hasher, "ann", goodPassword)
-		admin.Role = access.RoleAdmin
-		if err := f.mem.UpdateUser(t.Context(), admin); err != nil {
-			t.Fatalf("UpdateUser: %v", err)
-		}
-		storeMode(t, f.mem, account.SSOOnly)
-		record(t, f, admin, true)
-		pr, _ := f.signedInVia(t, root, access.MethodPassword)
-		if _, err := f.svc.SetOwner(t.Context(), account.As(pr), admin.ID, true); err != nil {
-			t.Fatalf("SetOwner = %v", err)
-		}
-		if held(t, f, admin) {
-			t.Error("SetOwner(true) kept the dormant record")
-		}
-		if ev := eventsOf(f.events, account.EventTemporaryPasswordWithdrawn); len(ev) != 1 || ev[0].Actor.UserID != root.ID {
-			t.Errorf("withdrawn events = %+v, want one by the owner", ev)
-		}
-	})
 }
 
 // SetOwner(false) on an owner the mode then keeps dormant ends
@@ -915,8 +849,8 @@ func TestSetOwnerUnderMode(t *testing.T) {
 			t.Errorf("the ex-owner holds %d sessions, want none", n)
 		}
 	})
-	// A methodless owner refused by admission recovers
-	// through an OutOfBand temporary password.
+	// A methodless owner refused by admission recovers through an
+	// OutOfBand admin code.
 	t.Run("methodless_owner_recovers", func(t *testing.T) {
 		t.Parallel()
 		f, _ := modeFixture(t, pwOptions{rules: rulesWith(staffAdmission)})
@@ -927,16 +861,14 @@ func TestSetOwnerUnderMode(t *testing.T) {
 		if _, err := f.complete(t, localClient, cb); !errors.Is(err, account.ErrNotAdmitted) {
 			t.Fatalf("the owner's SSO sign-in outside the group = %v, want ErrNotAdmitted", err)
 		}
-		issued, err := f.svc.SetTemporaryPassword(t.Context(), socket, boss.ID, account.TemporaryPasswordOptions{})
+		issued, err := f.svc.IssueAdminCode(t.Context(), socket, boss.ID, account.AdminCodeOptions{Lost: account.LostEverything})
 		if err != nil {
-			t.Fatalf("SetTemporaryPassword(socket) = %v", err)
+			t.Fatalf("IssueAdminCode(socket) = %v", err)
 		}
-		out, err := f.step1(t.Context(), localClient, "boss", issued.Password.Reveal())
-		p := pending(t, out, err, account.NextSetCredential, access.MethodPassword)
+		out, err := f.svc.RedeemAdminCode(t.Context(), localClient, issued.Code)
+		p := pending(t, account.LoginResult{Pending: out.Pending}, err, account.NextSetCredential, access.MethodPassword)
 		set, err := f.svc.SetCredentialPassword(t.Context(), localClient, p.Ticket, access.NewSecret(newPassword))
-		if err != nil || set.CredentialSet == nil || set.CredentialSet.User.ID != boss.ID {
-			t.Fatalf("SetCredentialPassword = %+v, %v; want boss's password set", set, err)
-		}
+		requireSetSignedIn(t, set, err, boss.ID)
 		if in, err := f.login(t.Context(), clientAt(2), "boss", newPassword); err != nil || in.User == nil || in.User.ID != boss.ID {
 			t.Errorf("boss's sign-in with the new password = %+v, %v; want boss signed in", in.User, err)
 		}
@@ -1004,15 +936,15 @@ func TestLinkUnderMode(t *testing.T) {
 		for _, mode := range []account.SSOMode{account.SSOAlongside, account.SSOForLinked} {
 			t.Run(path+"_"+mode.String(), func(t *testing.T) {
 				t.Parallel()
-				f, u := linkFixture(t, pwOptions{rules: rulesWith(func(r *account.Rules) { r.RevokeKeysOnCredentialChange = true })})
+				f, clock := clockedOIDC(t, pwOptions{rules: rulesWith(func(r *account.Rules) { r.RevokeKeysOnCredentialChange = true })}, accesstest.IdPOptions{Subject: new("subject-y")})
+				u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 				addPasskey(t, f.mem, u, rpID)
 				f.keyPrincipalFor(t, nil, u, time.Time{}, nil)
 				storeMode(t, f.mem, mode)
-				authTime := time.Now().Add(-2 * time.Minute)
-				cur := liveSession(t, u)
+				authTime := clock.now().Add(-2 * time.Minute)
+				cur := sessionAt(t, u, clock.now())
 				cur.AuthTime = authTime
 				other := putSession(t, f.mem, liveSession(t, u))
-				before := time.Now()
 				if err := link(t, f, u, cur); err != nil {
 					t.Fatalf("link = %v", err)
 				}
@@ -1046,10 +978,12 @@ func TestLinkUnderMode(t *testing.T) {
 				if got.AuthMethod != wantMethod {
 					t.Errorf("current session's method = %q, want %q", got.AuthMethod, wantMethod)
 				}
-				// The provider's auth_time is whole seconds (a NumericDate).
-				stamped := !got.AuthTime.Before(before.Truncate(time.Second))
-				if want := dormant && path == "intent_link"; stamped != want {
-					t.Errorf("current session's AuthTime %v moved %t, want %t", got.AuthTime, stamped, want)
+				wantAuth := authTime
+				if dormant && path == "intent_link" {
+					wantAuth = clock.now().Truncate(time.Second)
+				}
+				if !got.AuthTime.Equal(wantAuth) {
+					t.Errorf("current session's AuthTime %v, want %v: the provider's sign-in for a link that leaves the methods dormant, else as it was", got.AuthTime, wantAuth)
 				}
 				want := []account.EventKind{account.EventOIDCLinked}
 				if dormant {

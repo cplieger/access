@@ -58,7 +58,6 @@ func oidcScenarios() map[scenarioKey]scenario {
 	addStartScenarios(out)
 	addLinkScenarios(out)
 	addCreatePendingScenarios(out)
-	addAdminLinkScenarios(out)
 	addInviteScenarios(out)
 	return out
 }
@@ -178,70 +177,6 @@ func addCreatePendingScenarios(out map[scenarioKey]scenario) {
 	})
 	out[scenarioKey{route, access.CodeSecondFactorRequired}] = ruleShift(func(r *account.Rules) { provisionOn(r); mfaClaim(r) }, nil, secondFactorOn, func(t *testing.T, e *env, shift func()) *http.Request {
 		r := create(t, e, offer(t, e), "alice_2")
-		shift()
-		return r
-	})
-}
-
-func addAdminLinkScenarios(out map[scenarioKey]scenario) {
-	const route = "authOIDCLinkByAdmin"
-	// link is alice's admin link with her temporary password under SSOOnly,
-	// with the IdP on unless off.
-	link := func(t *testing.T, e *env, off bool) *http.Request {
-		secret := e.issueForAdminLink(t, !off)
-		return e.adminLink(t, "alice", secret.Reveal(), !off)
-	}
-	out[scenarioKey{route, access.CodeRateLimited}] = scenario{opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
-		r := link(t, e, false)
-		e.spendRequest(t)
-		return r
-	}}
-	out[scenarioKey{route, access.CodeBusy}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		r := link(t, e, false)
-		e.holdBudget(t)
-		return r
-	}}
-	out[scenarioKey{route, access.CodeAccountsUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		r := link(t, e, false)
-		e.shutdown(t)
-		return r
-	}}
-	out[scenarioKey{route, access.CodeInvalidCredentials}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		e.issueForAdminLink(t, true)
-		return e.adminLink(t, "alice", "AAAA-AAAA-AAAA-AAAA", true)
-	}}
-	out[scenarioKey{route, access.CodeAlreadyLinked}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		r := link(t, e, false)
-		e.linkUser(t, "alice", otherIdentity)
-		return r
-	}}
-	out[scenarioKey{route, access.CodeIdentityTaken}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		r := link(t, e, false)
-		e.createUser(t, "bob", access.RoleUser)
-		e.linkUser(t, "bob", idpIdentity(testIssuer))
-		return r
-	}}
-	out[scenarioKey{route, access.CodeOIDCUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		return link(t, e, true)
-	}}
-	out[scenarioKey{route, access.CodeForbidden}] = ruleShift(nil, admitStaff, admitContractors, func(t *testing.T, e *env, shift func()) *http.Request {
-		e.useIdP(t, staffIdP, nil)
-		secret := e.issueForAdminLink(t, false)
-		r := e.adminLink(t, "alice", secret.Reveal(), true)
-		shift()
-		return r
-	})
-	out[scenarioKey{route, access.CodeOIDCFailed}] = ruleShift(nil, nil, admitStaff, func(t *testing.T, e *env, shift func()) *http.Request {
-		r := link(t, e, false)
-		shift()
-		return r
-	})
-	out[scenarioKey{route, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		secret := e.issueForAdminLink(t, true)
-		return e.adminLink(t, "alice", secret.Reveal(), false)
-	}}
-	out[scenarioKey{route, access.CodeSecondFactorRequired}] = ruleShift(mfaClaim, nil, secondFactorOn, func(t *testing.T, e *env, shift func()) *http.Request {
-		r := link(t, e, false)
 		shift()
 		return r
 	})
@@ -488,7 +423,13 @@ func addStartScenarios(out map[scenarioKey]scenario) {
 		return confirmPost(t, e, false)
 	}}
 	const recovery = "authOIDCStartRecover"
-	recoveryPost := func(t *testing.T, e *env) *http.Request { return request(e.route(t, recovery), "") }
+	recoveryPost := func(t *testing.T, e *env) *http.Request {
+		return request(e.route(t, recovery), jsonBody(t, AdminCodeRequest{Code: strangerCode()}))
+	}
+	out[scenarioKey{recovery, access.CodeTokenInvalid}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		return recoveryPost(t, e)
+	}}
 	out[scenarioKey{recovery, access.CodeRateLimited}] = scenario{opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		e.spendRequest(t)

@@ -186,7 +186,7 @@ func newFactorUser(t *testing.T, f *sfFixture) *factorUser {
 	secret := enrolTOTP(t, f, setup)
 	fu.totp = secret
 	fu.pr, _ = f.signedInVia(t, fu.u, access.MethodPassword)
-	pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), fu.pr, account.ProofCode(codeAt(secret, f.nextStep())))
+	pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), fu.pr, account.ProofCode(access.NewSecret(codeAt(secret, f.nextStep()))))
 	if err != nil {
 		t.Fatalf("PasskeyRegisterBegin: %v", err)
 	}
@@ -261,7 +261,7 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr, _ := f.signedInVia(t, u, access.MethodPassword)
 		secret := enrolTOTP(t, f, pr)
-		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(codeAt(secret, f.nextStep())))
+		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(access.NewSecret(codeAt(secret, f.nextStep()))))
 		if err != nil {
 			t.Fatalf("PasskeyRegisterBegin with a code: %v", err)
 		}
@@ -429,7 +429,7 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 		if err := f.mem.DeleteSession(t.Context(), access.SessionRef{ID: pr.SessionID, UserID: u.ID}); err != nil {
 			t.Fatalf("DeleteSession: %v", err)
 		}
-		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: codeNow(secretOf(t, e))}); !errors.Is(err, account.ErrSessionGone) {
+		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(codeNow(secretOf(t, e)))}); !errors.Is(err, account.ErrSessionGone) {
 			t.Errorf("an enrolment finished on a revoked session = %v, want ErrSessionGone", err)
 		}
 		if _, held := totpRecord(t, f.mem, u.ID); held {

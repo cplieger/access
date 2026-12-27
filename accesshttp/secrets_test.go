@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +20,9 @@ import (
 )
 
 const secretsPassword = "correct-horse-battery-staple-9" // gitleaks:allow (test fixture password)
+
+// adminCodeText is the first code of web/testdata/admin-code/vectors.json.
+const adminCodeText = "000G-40R4-0M30-E209-185G-R3EG"
 
 // recordingAccount records, per operation, the Reveal of every Secret a
 // handler passes, and answers success; the guard still runs on the real
@@ -84,6 +88,41 @@ func (a *recordingAccount) RemovePassword(_ context.Context, _ account.Client, _
 	return account.Issued{}, nil
 }
 
+func (a *recordingAccount) SignInWithCode(_ context.Context, _ account.Client, ticket, code access.Secret) (account.LoginResult, error) {
+	a.record("authLoginCode", ticket, code)
+	return account.LoginResult{SignedIn: signedIn}, nil
+}
+
+func (a *recordingAccount) SignInWithRecoveryCode(_ context.Context, _ account.Client, ticket, code access.Secret) (account.LoginResult, error) {
+	a.record("authLoginRecoveryCode", ticket, code)
+	return account.LoginResult{SignedIn: signedIn}, nil
+}
+
+func (a *recordingAccount) PendingTOTPFinish(_ context.Context, _ account.Client, ticket, code access.Secret) (account.EnrolmentResult, error) {
+	a.record("authPendingTOTPFinish", ticket, code)
+	return account.EnrolmentResult{SignedIn: signedIn}, nil
+}
+
+func (a *recordingAccount) RedeemAdminCode(_ context.Context, _ account.Client, code access.Secret) (account.AdminCodeResult, error) {
+	a.record("authLoginAdminCode", code)
+	return account.AdminCodeResult{Link: true}, nil
+}
+
+func (a *recordingAccount) OIDCStartRecover(_ account.Client, _ http.ResponseWriter, _ *http.Request, code access.Secret) (string, error) {
+	a.record("authOIDCStartRecover", code)
+	return "https://idp.example.com/authorize", nil
+}
+
+func (a *recordingAccount) StepUpCode(_ context.Context, _ account.Client, _ access.Principal, code access.Secret) (account.Issued, error) {
+	a.record("authStepUpCode", code)
+	return account.Issued{}, nil
+}
+
+func (a *recordingAccount) FinishTOTP(_ context.Context, _ account.Client, _ access.Principal, in account.TOTPFinish) (account.Enrolled, error) {
+	a.record("authTOTPFinish", in.Ticket, in.Code, in.CurrentCode)
+	return account.Enrolled{}, nil
+}
+
 func newService(t *testing.T) (*account.Service, *access.Authenticator, *accesstest.MemStore) {
 	t.Helper()
 	mem := accesstest.NewMemStore()
@@ -114,8 +153,9 @@ func newService(t *testing.T) (*account.Service, *access.Authenticator, *accesst
 	return svc, authn, mem
 }
 
-// secretKeys are the request keys that carry a password or a token.
-var secretKeys = []string{"password", "token", "current_password"}
+// secretKeys are the request keys that carry a password, a token or a
+// one-time code.
+var secretKeys = []string{"password", "token", "current_password", "code", "current_code"}
 
 // secretCase is one secret-bearing request route's valid body, the secrets
 // account must receive from it, and the ones whose absence is a refusal.
@@ -177,9 +217,18 @@ func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler,
 		"authStepUpPassword":       {cookie: session, body: map[string]string{"password": "pw-stepup"}, want: []string{"pw-stepup"}, required: []string{"password"}},
 		"authPasswordSet":          {cookie: session, body: map[string]string{"current_password": "pw-current", "password": "pw-next"}, want: []string{"pw-current", "pw-next"}, required: []string{"password"}},
 		"authPasswordRemove":       {cookie: session, body: map[string]string{"current_password": "pw-removed"}, want: []string{"pw-removed"}},
+		"authLoginCode":            {body: map[string]string{"ticket": "tk-code", "code": "123 456"}, want: []string{"tk-code", "123 456"}, required: []string{"ticket"}},
+		"authLoginRecoveryCode":    {body: map[string]string{"ticket": "tk-recovery", "code": "rc-recovery"}, want: []string{"tk-recovery", "rc-recovery"}, required: []string{"ticket"}},
+		"authPendingTOTPFinish":    {body: map[string]string{"ticket": "tk-pending", "code": "234567"}, want: []string{"tk-pending", "234567"}, required: []string{"ticket"}},
+		"authLoginAdminCode":       {body: map[string]string{"code": adminCodeText}, want: []string{adminCodeText}, required: []string{"code"}},
+		"authOIDCStartRecover":     {body: map[string]string{"code": adminCodeText}, want: []string{adminCodeText}, required: []string{"code"}},
+		"authStepUpCode":           {cookie: session, body: map[string]string{"code": "345678"}, want: []string{"345678"}},
+		"authTOTPFinish":           {cookie: session, body: map[string]string{"ticket": "tk-totp", "code": "456789", "current_code": "567890"}, want: []string{"tk-totp", "456789", "567890"}, required: []string{"ticket"}},
 	}
 	for _, rt := range h.Routes() {
-		if rt.Request == nil {
+		// A proof's code reaches account inside an opaque proof value,
+		// which a recorder cannot read.
+		if rt.Request == nil || rt.Request == reflect.TypeFor[accesshttp.SecondFactorProof]() || rt.Request == reflect.TypeFor[accesshttp.FactorRemovalRequest]() {
 			continue
 		}
 		holds := false

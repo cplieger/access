@@ -86,16 +86,24 @@ func TestReadinessCauses(t *testing.T) {
 				}
 				return
 			}
-			f := newSF(t, tc.rules, pwOptions{edit: tc.edit})
-			read := f.nextStep()
+			clock := newTestClock(time.Now())
+			built := clock.now()
+			f := newSF(t, tc.rules, pwOptions{edit: func(c *account.Config) {
+				if tc.edit != nil {
+					tc.edit(c)
+				}
+				c.Now = clock.now
+			}})
+			clock.add(time.Minute)
 			first := readyAt(t, f.svc)[tc.method]
 			if first.State != account.ReadyStateUnavailable || first.Cause != tc.cause {
 				t.Fatalf("%s = %s %q, want unavailable %q", tc.method, first.State, first.Cause, tc.cause)
 			}
-			if first.Since.IsZero() || !first.Since.Before(read) {
-				t.Errorf("Since = %v, want New's time, before the first read at %v", first.Since, read)
+			if !first.Since.Equal(built) {
+				t.Errorf("Since = %v, want %v, the Service clock's instant at New", first.Since, built)
 			}
-			later := f.nextStep()
+			clock.add(time.Minute)
+			later := clock.now()
 			if again := readyAt(t, f.svc)[tc.method]; !again.Since.Equal(first.Since) {
 				t.Errorf("Since after an unchanged read = %v, want %v", again.Since, first.Since)
 			}

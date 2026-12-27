@@ -14,7 +14,7 @@ import (
 // needs one: a TOTP code, or an assertion from a ceremony
 // StepUpPasskeyBegin began on the same session. The zero value is no proof.
 type SecondFactorProof struct {
-	code      string
+	code      access.Secret
 	ceremony  string
 	assertion []byte
 }
@@ -28,7 +28,7 @@ type Removal struct {
 }
 
 // ProofCode is a proof by TOTP code.
-func ProofCode(code string) SecondFactorProof { return SecondFactorProof{code: code} }
+func ProofCode(code access.Secret) SecondFactorProof { return SecondFactorProof{code: code} }
 
 // ProofPasskey is a proof by the passkey assertion that answers ceremony.
 func ProofPasskey(ceremony string, assertion []byte) SecondFactorProof {
@@ -36,7 +36,7 @@ func ProofPasskey(ceremony string, assertion []byte) SecondFactorProof {
 }
 
 // IsZero reports no proof.
-func (p SecondFactorProof) IsZero() bool { return p.code == "" && p.ceremony == "" }
+func (p SecondFactorProof) IsZero() bool { return p.code.IsZero() && p.ceremony == "" }
 
 // verifyProof is the one proof verifier of every change that needs a
 // current second factor of u, p's own user. No proof is
@@ -49,7 +49,7 @@ func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access
 	switch {
 	case proof.IsZero():
 		return proven{}, ErrSecondFactorProofRequired
-	case proof.code != "":
+	case !proof.code.IsZero():
 		if !s.totpOn(r) {
 			return proven{}, ErrTOTPDisabled
 		}
@@ -98,14 +98,15 @@ func (pr *proven) held() *heldProof {
 // verifyCode counts and matches raw, input field, against u's record for a
 // session of u from c, limited on the account and device as a step-up is.
 // invalid is the CodeError Reason of a code that matches no step.
-func (s *Service) verifyCode(ctx context.Context, c Client, u *access.User, raw, field, invalid string) (proven, error) { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) verifyCode(ctx context.Context, c Client, u *access.User, raw access.Secret, field, invalid string) (proven, error) { //nolint:gocritic // hugeParam: the request's Client
 	ch := s.newCodeCheck(u, raw)
 	ch.field, ch.invalid = field, invalid
 	ch.missing = &CodeError{Reason: invalid}
-	res, err := s.ownCheck(c, u.ID)
+	res, err := s.ownCheck(c, u)
 	if err != nil {
 		return proven{}, err
 	}
+	ch.recheck = func(ctx context.Context, tx Tx) error { return generationStands(ctx, tx, res, u.ID, ch.missing) }
 	m, err := s.countCode(ctx, res, &ch)
 	if err != nil {
 		return proven{}, err
@@ -122,31 +123,31 @@ func settling(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), settleWait)
 }
 
-// commitProof commits pr alone, in its own change by o on p's live
-// session, and settles it by that change's result.
-func (s *Service) commitProof(ctx context.Context, o origin, p access.Principal, pr *proven) error { //nolint:gocritic // hugeParam: the change's one origin and the Principal Authenticate returned
-	err := s.change(ctx, o, func(tx Tx, j *journal) error {
-		u, _, liveErr := s.ownSessionIn(ctx, tx, p)
-		if liveErr != nil {
-			return liveErr
-		}
-		return pr.commit(ctx, s, tx, j, p, u)
+// commitProof commits pr alone, in its own change by o's session, its
+// events joining box, and settles it by that change's result.
+func (s *Service) commitProof(ctx context.Context, box *outbox, o origin, pr *proven) error { //nolint:gocritic // hugeParam: the change's one origin
+	err := s.stage(ctx, box, o, func(tx Tx, j *journal, w writeActor) error {
+		p, _ := w.Principal()
+		return pr.commit(ctx, s, tx, j, p, p.User)
 	})
 	pr.settle(err)
 	return err
 }
 
-// settleProof settles pr, verified for p's change, when the work it backs
+// settleProof settles pr, verified for o's change, when the work it backs
 // failed with workErr before that change ran, a busy hasher: pr's own
 // effects commit alone (commitProof), a code's step and failure reset or an
 // assertion's custody update, past ctx's end within settleWait, so a
 // one-use proof is spent and a retry needs a fresh one. workErr is then the
 // answer; a commit that fails is the answer instead and fails pr's
-// reservation.
-func (s *Service) settleProof(ctx context.Context, o origin, p access.Principal, pr *proven, workErr error) error { //nolint:gocritic // hugeParam: the change's one origin and the Principal Authenticate returned
+// reservation. Like change, it serves an operation that holds no lock and
+// commits nothing after it.
+func (s *Service) settleProof(ctx context.Context, o origin, pr *proven, workErr error) error { //nolint:gocritic // hugeParam: the change's one origin
+	var box outbox
+	defer s.send(&box)
 	sctx, cancel := settling(ctx)
 	defer cancel()
-	if err := s.commitProof(sctx, o, p, pr); err != nil {
+	if err := s.commitProof(sctx, &box, o, pr); err != nil {
 		return err
 	}
 	return workErr
@@ -190,7 +191,7 @@ func (s *Service) guardSecondFactor(ctx context.Context, tx Tx, r opRules, u *ac
 func (s *Service) removable(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	err := s.guardSecondFactor(ctx, tx, r, u, gone)
 	if err == nil {
-		err = s.guardBreakGlass(ctx, tx, r, u, gone.method)
+		err = s.guardBreakGlass(ctx, tx, r, u, gone)
 	}
 	if err == nil && gone.method == access.MethodPasskey {
 		err = s.guardLastMethod(ctx, tx, r, u, gone)

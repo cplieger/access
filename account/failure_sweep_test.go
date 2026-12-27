@@ -52,7 +52,7 @@ func TestLockReportedBySweep(t *testing.T) {
 		mustOwner(t, p.mem, "root")
 		cfg := otherProcess(t, p.cfg)
 		cfg.OnEvent = events.record
-		next, err := account.New(t.Context(), cfg)
+		next, err := p.newService(t.Context(), cfg, account.Hooks{})
 		if err != nil {
 			t.Fatalf("New: %v", err)
 		}
@@ -83,7 +83,7 @@ func TestLockReportedBySweep(t *testing.T) {
 		mustOwner(t, p.mem, "root")
 		cfg := otherProcess(t, p.cfg)
 		cfg.OnEvent = events.record
-		next, err := account.New(t.Context(), cfg)
+		next, err := p.newService(t.Context(), cfg, account.Hooks{})
 		if err != nil {
 			t.Fatalf("New: %v", err)
 		}
@@ -183,7 +183,7 @@ func TestFailureNames(t *testing.T) {
 		p.failN(t, localClient, "alice", 3)
 		cfg := otherProcess(t, p.cfg)
 		cfg.FailureKey = []byte("another-failure-key-of-32-bytes!")
-		other, err := account.New(t.Context(), cfg)
+		other, err := p.newService(t.Context(), cfg, account.Hooks{})
 		if err != nil {
 			t.Fatalf("New: %v", err)
 		}
@@ -270,7 +270,7 @@ func TestWokenSweepFailure(t *testing.T) {
 	t.Parallel()
 	fs := newFaultStore()
 	var hk armed
-	p := newPW(t, pwOptions{edit: noTick, store: fs, hooks: account.Hooks{FailureSweep: hk.hook}})
+	p := newPW(t, pwOptions{edit: noTick, store: fs, hooks: account.Hooks{FailureSweep: hk.hook, SweepContext: armedSweep}})
 	loggedIn := make(chan struct{})
 	hk.arm(func(ctx context.Context) {
 		hk.disarm()

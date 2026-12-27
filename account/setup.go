@@ -28,15 +28,15 @@ type SetupPassword struct {
 }
 
 // tokenTTL is ttl, or def for 0, refusing a negative one with
-// ErrTTLNegative and one over maxTTLFactor × def with ErrTTLTooLong.
-func tokenTTL(ttl, def time.Duration) (time.Duration, error) {
+// ErrTTLNegative and one over maxTTL with ErrTTLTooLong.
+func tokenTTL(ttl, def, maxTTL time.Duration) (time.Duration, error) {
 	switch {
 	case ttl == 0:
 		return def, nil
 	case ttl < 0:
 		return 0, fmt.Errorf("%w: %s", ErrTTLNegative, ttl)
-	case ttl > maxTTLFactor*def:
-		return 0, fmt.Errorf("%w: %s is above %s", ErrTTLTooLong, ttl, maxTTLFactor*def)
+	case ttl > maxTTL:
+		return 0, fmt.Errorf("%w: %s is above %s", ErrTTLTooLong, ttl, maxTTL)
 	}
 	return ttl, nil
 }
@@ -98,15 +98,15 @@ func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duratio
 	if _, err := s.begin(); err != nil {
 		return access.Secret{}, err
 	}
-	if _, err := outOfBandOnly(OpCreateUser, a); err != nil {
+	if err := outOfBandOnly(OpCreateUser, a); err != nil {
 		return access.Secret{}, err
 	}
-	ttl, err := tokenTTL(ttl, defaultSetupTTL)
+	ttl, err := tokenTTL(ttl, defaultSetupTTL, maxTTLFactor*defaultSetupTTL)
 	if err != nil {
 		return access.Secret{}, err
 	}
 	plaintext, rec := access.NewOneTimeToken(access.PurposeSetup, ttl, s.now())
-	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
+	err = s.change(ctx, by(a), func(tx Tx, j *journal, _ writeActor) error {
 		n, countErr := tx.UserCount(ctx)
 		switch {
 		case countErr != nil:
@@ -138,6 +138,8 @@ func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duratio
 // won is ErrSetupComplete or access.ErrTokenInvalid; a backend error keeps the
 // token usable.
 func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassword) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
+	var box outbox
+	defer s.send(&box)
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return LoginResult{}, err
@@ -166,7 +168,7 @@ func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassw
 			return s.firstAccount(username), draftOf{token: spend, via: ViaSetup, choice: choice}, nil
 		})
 	}
-	return s.signIn(ctx, r, c, &sessionOp{
+	return s.signIn(ctx, &box, r, c, &sessionOp{
 		method: access.MethodPassword,
 		gate:   admission{refusals: checks, limit: s.ipAttempt(c)},
 		prepare: func(*ratelimit.Reservation) error {
@@ -178,7 +180,7 @@ func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassw
 			base.PasswordHash = hash
 			return hashErr
 		},
-		in: func(tx Tx) (*access.User, error) {
+		in: func(ctx context.Context, tx Tx) (*access.User, error) {
 			user := base
 			return &user, s.createFirstUser(ctx, tx, spend, &user)
 		},

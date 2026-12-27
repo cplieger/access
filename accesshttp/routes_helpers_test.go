@@ -190,6 +190,87 @@ func (v vanishing) drop(ctx context.Context, p access.Principal) {
 	_ = v.mem.DeleteUser(ctx, p.User.ID)
 }
 
+func (v vanishing) dropActor(ctx context.Context, a account.Actor) {
+	if p, ok := a.Principal(); ok {
+		v.drop(ctx, p)
+	}
+}
+
+func (v vanishing) CreateUser(ctx context.Context, a account.Actor, in account.NewUser) (*access.User, error) {
+	v.dropActor(ctx, a)
+	return v.accountAPI.CreateUser(ctx, a, in)
+}
+
+func (v vanishing) UpdateUser(ctx context.Context, p access.Principal, userID int64, ch account.UserChange) (*access.User, error) {
+	v.drop(ctx, p)
+	return v.accountAPI.UpdateUser(ctx, p, userID, ch)
+}
+
+func (v vanishing) DeleteUser(ctx context.Context, p access.Principal, userID int64) error {
+	v.drop(ctx, p)
+	return v.accountAPI.DeleteUser(ctx, p, userID)
+}
+
+func (v vanishing) AdminUnlinkOIDC(ctx context.Context, a account.Actor, userID int64) error {
+	v.dropActor(ctx, a)
+	return v.accountAPI.AdminUnlinkOIDC(ctx, a, userID)
+}
+
+func (v vanishing) CreateInvite(ctx context.Context, p access.Principal, in account.NewUser, ttl time.Duration) (account.IssuedToken, error) {
+	v.drop(ctx, p)
+	return v.accountAPI.CreateInvite(ctx, p, in, ttl)
+}
+
+func (v vanishing) RevokeInvite(ctx context.Context, p access.Principal, id string) error {
+	v.drop(ctx, p)
+	return v.accountAPI.RevokeInvite(ctx, p, id)
+}
+
+func (v vanishing) RenamePasskey(ctx context.Context, p access.Principal, id int64, name string) error {
+	v.drop(ctx, p)
+	return v.accountAPI.RenamePasskey(ctx, p, id, name)
+}
+
+func (v vanishing) RenameSession(ctx context.Context, p access.Principal, in account.SessionLabel) error {
+	v.drop(ctx, p)
+	return v.accountAPI.RenameSession(ctx, p, in)
+}
+
+func (v vanishing) RevokeSession(ctx context.Context, p access.Principal, id string) error {
+	v.drop(ctx, p)
+	return v.accountAPI.RevokeSession(ctx, p, id)
+}
+
+func (v vanishing) RevokeOtherSessions(ctx context.Context, p access.Principal) error {
+	v.drop(ctx, p)
+	return v.accountAPI.RevokeOtherSessions(ctx, p)
+}
+
+func (v vanishing) RenameAPIKey(ctx context.Context, p access.Principal, id int64, label string) error {
+	v.drop(ctx, p)
+	return v.accountAPI.RenameAPIKey(ctx, p, id, label)
+}
+
+func (v vanishing) RevokeAPIKey(ctx context.Context, p access.Principal, id int64) error {
+	v.drop(ctx, p)
+	return v.accountAPI.RevokeAPIKey(ctx, p, id)
+}
+
+func (v vanishing) SetOwner(ctx context.Context, a account.Actor, userID int64, owner bool) (*access.User, error) {
+	v.dropActor(ctx, a)
+	return v.accountAPI.SetOwner(ctx, a, userID, owner)
+}
+
+func (v vanishing) ApplySSO(ctx context.Context, a account.Actor, mode account.SSOMode) error {
+	v.dropActor(ctx, a)
+	return v.accountAPI.ApplySSO(ctx, a, mode)
+}
+
+func (v vanishing) RevokeAnyAPIKey(ctx context.Context, a account.Actor, id int64) error {
+	v.dropActor(ctx, a)
+	return v.accountAPI.RevokeAnyAPIKey(ctx, a, id)
+}
+
 func (v vanishing) LinkPendingOIDC(ctx context.Context, c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, attempt account.PendingAttempt) (account.Issued, account.Me, error) {
 	v.drop(ctx, p)
 	return v.accountAPI.LinkPendingOIDC(ctx, c, p, w, r, attempt)
@@ -205,7 +286,7 @@ func (v vanishing) UnlinkOIDC(ctx context.Context, p access.Principal) error {
 	return v.accountAPI.UnlinkOIDC(ctx, p)
 }
 
-func (v vanishing) StepUpCode(ctx context.Context, c account.Client, p access.Principal, code string) (account.Issued, error) {
+func (v vanishing) StepUpCode(ctx context.Context, c account.Client, p access.Principal, code access.Secret) (account.Issued, error) {
 	v.drop(ctx, p)
 	return v.accountAPI.StepUpCode(ctx, c, p, code)
 }

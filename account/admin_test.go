@@ -19,7 +19,7 @@ var writeCalls = []string{
 	"CreatePasskey", "UpdatePasskeyAfterLogin", "RenamePasskey", "DeletePasskey", "DeleteUserPasskeys",
 	"CreateAPIKey", "DeleteAPIKey", "DeleteUserAPIKeys", "TouchAPIKey", "UpdateAPIKeySecret", "UpdateAPIKeyLabel",
 	"CreateOneTimeToken",
-	"ConsumeOneTimeToken", "DeleteOneTimeToken", "DeleteOneTimeTokens", "DeleteOneTimeTokensIssuedBy", "CreateKeyAttribution",
+	"ConsumeOneTimeToken", "DeleteOneTimeToken", "DeleteOneTimeTokens", "DeleteOneTimeTokensIssuedBy", "DeleteInvitesIssuedByUser", "CreateKeyAttribution",
 	"PutAuthFailure", "DeleteAuthFailures", "PruneAuthFailures", "Descope",
 }
 
@@ -427,4 +427,95 @@ func TestUsersMethods(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestUsersSecondFactorRows checks the ListedUser row's TOTP: the admin list
+// reads it from the user's TOTP record.
+func TestUsersSecondFactorRows(t *testing.T) {
+	t.Parallel()
+	f := issueFixture(t, account.Rules{}, nil)
+	root := mustOwner(t, f.mem, "root")
+	alice := mustUser(t, f.mem, "alice", access.RoleUser)
+	mustUser(t, f.mem, "bob", access.RoleUser)
+	storeTOTP(t, f.mem, alice)
+	users, err := f.svc.Users(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.UserFilter{})
+	if err != nil {
+		t.Fatalf("Users = %v", err)
+	}
+	byName := map[string]account.ListedUser{}
+	for _, l := range users {
+		byName[l.User.Username] = l
+	}
+	if !byName["alice"].TOTP || byName["bob"].TOTP {
+		t.Errorf("rows = alice totp %t, bob totp %t; want true, false", byName["alice"].TOTP, byName["bob"].TOTP)
+	}
+}
+
+// TestUserAdminRereadsTheSession: every user-management write decides a
+// session's authority from the session and user the store holds inside its
+// Update. ann's request authenticated before root disabled her, and its
+// write runs after: it answers ErrSessionGone and writes nothing. A
+// demotion that kept her session is decided on the stored role.
+func TestUserAdminRereadsTheSession(t *testing.T) {
+	t.Parallel()
+	writes := map[string]func(t *testing.T, w *adminWorld, p access.Principal, invite string) error{
+		"CreateInvite": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
+			_, err := w.f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "late", Role: access.RoleAdmin}, 0)
+			return err
+		},
+		"RevokeInvite": func(t *testing.T, w *adminWorld, p access.Principal, invite string) error {
+			return w.f.svc.RevokeInvite(t.Context(), p, invite)
+		},
+		"CreateUser": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
+			_, err := w.f.svc.CreateUser(t.Context(), account.As(p), account.NewUser{Username: "late", Role: access.RoleAdmin})
+			return err
+		},
+		"UpdateUser": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
+			_, err := w.f.svc.UpdateUser(t.Context(), p, w.alice.ID, account.UserChange{Role: new(access.RoleAdmin)})
+			return err
+		},
+		"DeleteUser": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
+			return w.f.svc.DeleteUser(t.Context(), p, w.alice.ID)
+		},
+		"AdminUnlinkOIDC": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
+			return w.f.svc.AdminUnlinkOIDC(t.Context(), account.As(p), w.alice.ID)
+		},
+	}
+	for name, write := range writes {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newAdminWorld(t, options{}, nil)
+			ann := mustUser(t, w.f.mem, "ann", access.RoleAdmin)
+			p := w.f.sessionPrincipal(t, ann, time.Now())
+			invite, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "colleague"}, 0)
+			if err != nil {
+				t.Fatalf("CreateInvite from root's session = %v", err)
+			}
+			if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, ann.ID, account.UserChange{Enabled: new(false)}); err != nil {
+				t.Fatalf("disable ann = %v", err)
+			}
+			before := len(w.f.events.all())
+			if err := write(t, w, p, invite.ID); !errors.Is(err, account.ErrSessionGone) {
+				t.Errorf("%s from ann's session after her disable = %v, want ErrSessionGone", name, err)
+			}
+			if n := len(w.f.events.all()) - before; n != 0 {
+				t.Errorf("%s from ann's session after her disable journalled %d events, want none", name, n)
+			}
+		})
+	}
+	t.Run("demoted_keeping_the_session", func(t *testing.T) {
+		t.Parallel()
+		w := newAdminWorld(t, options{}, nil)
+		ann := mustUser(t, w.f.mem, "ann", access.RoleAdmin)
+		p := w.f.sessionPrincipal(t, ann, time.Now())
+		demoted := stored(t, w.f, ann.ID)
+		demoted.Role = access.RoleUser
+		if err := w.f.mem.UpdateUser(t.Context(), demoted); err != nil {
+			t.Fatalf("UpdateUser: %v", err)
+		}
+		_, err := w.f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "late", Role: access.RoleAdmin}, 0)
+		if pe, ok := errors.AsType[*account.PolicyError](err); !ok || pe.Op != account.OpInvite {
+			t.Errorf("CreateInvite from ann's session after her demotion = %v, want the Policy's OpInvite refusal", err)
+		}
+	})
 }

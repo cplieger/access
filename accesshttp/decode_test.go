@@ -113,7 +113,7 @@ func TestPathValuesSession(t *testing.T) {
 		{"hex_one_long", valid + "0", ""},
 	} {
 		for _, kind := range []pathID{pathSession, pathInvite} {
-			t.Run(fmt.Sprint(tc.name, "/", kind.paramType()), func(t *testing.T) {
+			t.Run(fmt.Sprint(tc.name, "_", kind.paramType()), func(t *testing.T) {
 				r := httptest.NewRequest(http.MethodDelete, "/", nil)
 				r.SetPathValue("id", tc.id)
 				var c call

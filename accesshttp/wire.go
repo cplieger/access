@@ -13,9 +13,9 @@ import (
 
 // Every password or token field of a request is a string the handler wraps
 // in access.NewSecret. A string every request needs carries
-// `wire:"nonempty"` and a raw member `wire:"object"` or `wire:"choice"`,
-// the rules decoding checks beside every other member. No request struct is
-// printed, logged, stored or passed on.
+// `wire:"nonempty"`, an admin code `wire:"admincode"`, and a raw member
+// `wire:"object"` or `wire:"choice"`, the rules decoding checks beside every
+// other member. No request struct is printed, logged, stored or passed on.
 
 // SetupPasswordRequest is authSetupPassword's body.
 type SetupPasswordRequest struct {
@@ -43,14 +43,6 @@ type PendingAttemptRequest struct {
 type PendingCreateRequest struct {
 	Attempt  string `json:"attempt" wire:"nonempty"`
 	Username string `json:"username"`
-}
-
-// PendingLinkByAdminRequest is authOIDCLinkByAdmin's body: the attempt, the
-// account's name and the temporary password an admin issued it.
-type PendingLinkByAdminRequest struct {
-	Attempt           string `json:"attempt" wire:"nonempty"`
-	Username          string `json:"username"`
-	TemporaryPassword string `json:"temporary_password" wire:"nonempty"`
 }
 
 // CodeRequest is a pending sign-in step's body: its ticket and a code, six
@@ -152,6 +144,13 @@ type AuthenticatorAssertionResponseJSON struct {
 	UserHandle        string `json:"userHandle,omitempty"`
 }
 
+// AdminCodeRequest is the body of authLoginAdminCode and of
+// authOIDCStartRecover, which takes a link code: an admin code as typed,
+// ASCII hyphens and spaces dropped and ASCII letters read in either case.
+type AdminCodeRequest struct {
+	Code string `json:"code" wire:"admincode"`
+}
+
 // LoginRequest is authLoginPassword's body.
 type LoginRequest struct {
 	Username string `json:"username"`
@@ -249,11 +248,10 @@ type SSOReadinessQuery struct {
 type Readiness struct {
 	// Refusal is the state refusal authAdminSSOApply would answer, as its
 	// error body would carry it; absent when the change would be made.
-	Refusal                     *ReadinessRefusal `json:"refusal,omitempty"`
-	LockedOut                   int               `json:"locked_out"`
-	MethodsMadeDormant          int               `json:"methods_made_dormant"`
-	MethodsRestored             int               `json:"methods_restored"`
-	TemporaryPasswordsWithdrawn int               `json:"temporary_passwords_withdrawn"`
+	Refusal            *ReadinessRefusal `json:"refusal,omitempty"`
+	LockedOut          int               `json:"locked_out"`
+	MethodsMadeDormant int               `json:"methods_made_dormant"`
+	MethodsRestored    int               `json:"methods_restored"`
 }
 
 // ReadinessRefusal is a state refusal's code and reason.
@@ -320,38 +318,29 @@ type UserView struct {
 // UserMethodsView is a listed user's sign-in methods and the facts about
 // them the admin list reads with the page.
 type UserMethodsView struct {
-	// TemporaryPassword is the user's live temporary password; absent when
-	// they hold none.
-	TemporaryPassword   *TemporaryPasswordView `json:"temporary_password,omitempty"`
-	PasskeyCount        int                    `json:"passkey_count"`
-	Password            bool                   `json:"password"`
-	LocalMethodsDormant bool                   `json:"local_methods_dormant"`
-	RoleFromProvider    bool                   `json:"role_from_provider"`
-	TOTP                bool                   `json:"totp"` // the user holds a TOTP record
+	// AdminCode is account.ListedUser.AdminCode; absent with no live code.
+	AdminCode           *AdminCodeView   `json:"admin_code,omitempty"`
+	Locks               []MethodLockView `json:"locks"` // [] when none
+	PasskeyCount        int              `json:"passkey_count"`
+	Password            bool             `json:"password"`
+	LocalMethodsDormant bool             `json:"local_methods_dormant"`
+	RoleFromProvider    bool             `json:"role_from_provider"`
+	TOTP                bool             `json:"totp"` // the user holds a TOTP record
 	// WaitingApproval marks a registration no admin has approved; enabling
 	// the user approves it.
 	WaitingApproval bool `json:"waiting_approval"`
 }
 
-// TemporaryPasswordView is a listed user's live temporary password.
-type TemporaryPasswordView struct {
-	ExpiresAt time.Time `json:"expires_at"`
+// AdminCodeView is a listed user's live admin code: its answer and expiry.
+type AdminCodeView struct {
+	ExpiresAt time.Time    `json:"expires_at"`
+	Lost      account.Lost `json:"lost"`
 }
 
 // SignInOutcome is a sign-in step's answer, in which exactly one arm is set.
 type SignInOutcome struct {
-	SignedIn      *SignedInResponse      `json:"signed_in,omitempty"`
-	Pending       *Pending               `json:"pending,omitempty"`
-	CredentialSet *CredentialSetResponse `json:"credential_set,omitempty"`
-}
-
-// CredentialSetResponse is account.CredentialSet: a temporary password's
-// replacement is written and no session is issued, so the person signs in
-// with the new credential next.
-type CredentialSetResponse struct {
-	// RecoveryCode is the recovery code the replacement's binding issued,
-	// shown once; absent when it issued none.
-	RecoveryCode string `json:"recovery_code,omitempty"`
+	SignedIn *SignedInResponse `json:"signed_in,omitempty"`
+	Pending  *Pending          `json:"pending,omitempty"`
 }
 
 // Pending is account.Pending: the client continues with the newest
@@ -386,13 +375,11 @@ type SignedInResponse struct {
 }
 
 // EnrolmentOutcome is a pending enrolment finish's and a passkey
-// registration's answer, in which exactly one arm is set: signed_in,
-// credential_set for a temporary password's replacement, or
-// waiting_approval for an account a registration made wait for approval;
-// the last two hold no session.
+// registration's answer, in which exactly one arm is set: signed_in, or
+// waiting_approval for an account a registration made wait for approval,
+// which holds no session.
 type EnrolmentOutcome struct {
-	SignedIn      *SignedInResponse      `json:"signed_in,omitempty"`
-	CredentialSet *CredentialSetResponse `json:"credential_set,omitempty"`
+	SignedIn *SignedInResponse `json:"signed_in,omitempty"`
 	// RecoveryCode is the recovery code the waiting account's binding
 	// issued, shown once; absent when it issued none.
 	RecoveryCode string `json:"recovery_code,omitempty" arm:"waiting_approval"`
@@ -409,6 +396,17 @@ type RegistrationOutcome struct {
 	SignedIn        *SignedInResponse `json:"signed_in,omitempty"`
 	Pending         *Pending          `json:"pending,omitempty"`
 	WaitingApproval bool              `json:"waiting_approval,omitempty" arm:"waiting_approval"`
+}
+
+// AdminCodeOutcome is authLoginAdminCode's answer, in which exactly one arm
+// is set: sign_in, the username this browser may now sign in as with its
+// password; pending for the set-credential step; or sso, true, for a link
+// code, which this route spends nothing of: the page posts the same code to
+// authOIDCStartRecover.
+type AdminCodeOutcome struct {
+	Pending *Pending `json:"pending,omitempty"`
+	SignIn  string   `json:"sign_in,omitempty" arm:"sign_in"`
+	SSO     bool     `json:"sso,omitempty" arm:"sso"`
 }
 
 // CeremonyResponse is a begun WebAuthn ceremony.
@@ -655,6 +653,9 @@ type TokenView struct {
 	// a token no key issued.
 	IssuerLineage []int64 `json:"issuer_lineage,omitempty"`
 	IssuedByKey   int64   `json:"issued_by_key,omitempty"`
+	// IssuedByUser is the account whose session or key issued the invite;
+	// omitted for an invite stored before tokens recorded it.
+	IssuedByUser int64 `json:"issued_by_user,omitempty"`
 }
 
 // SecurityLogView is one authAdminSecurityLog page.
@@ -763,11 +764,11 @@ func listedUserView(l *account.ListedUser) UserView {
 	v := userView(&l.User)
 	v.KeyLineage = l.KeyLineage
 	v.Methods = &UserMethodsView{
-		Password: !l.User.PasswordHash.IsZero(), PasskeyCount: l.PasskeyCount, TOTP: l.TOTP,
+		Password: !l.User.PasswordHash.IsZero(), PasskeyCount: l.PasskeyCount, TOTP: l.TOTP, Locks: lockViews(l.Locks),
 		LocalMethodsDormant: l.LocalMethodsDormant, RoleFromProvider: l.RoleFromProvider, WaitingApproval: l.User.WaitingApproval,
 	}
-	if !l.TemporaryPasswordExpiresAt.IsZero() {
-		v.Methods.TemporaryPassword = &TemporaryPasswordView{ExpiresAt: l.TemporaryPasswordExpiresAt}
+	if l.AdminCode != nil {
+		v.Methods.AdminCode = &AdminCodeView{ExpiresAt: l.AdminCode.ExpiresAt, Lost: l.AdminCode.Lost}
 	}
 	return v
 }
@@ -821,7 +822,7 @@ func keyView(k *access.Key, username string, now time.Time) KeyView {
 func tokenView(l *account.ListedToken) TokenView {
 	t := &l.Token
 	return TokenView{
-		ID: t.ID, Purpose: t.Purpose, Role: t.Role, Username: t.Username, IssuedByKey: t.IssuedByKey,
+		ID: t.ID, Purpose: t.Purpose, Role: t.Role, Username: t.Username, IssuedByUser: t.IssuedByUser, IssuedByKey: t.IssuedByKey,
 		IssuerLineage: l.IssuerLineage, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt,
 	}
 }
@@ -859,11 +860,16 @@ func logEntryView(e *account.LogEntry) LogEntryView {
 	return v
 }
 
-func methodsView(m *account.Methods) MethodsView {
-	locks := make([]MethodLockView, 0, len(m.Locks))
-	for _, l := range m.Locks {
-		locks = append(locks, MethodLockView{Method: l.Method, Untrusted: l.Untrusted, Trusted: l.Trusted})
+// lockViews is locks on the wire, [] for none.
+func lockViews(locks []account.MethodLock) []MethodLockView {
+	views := make([]MethodLockView, 0, len(locks))
+	for _, l := range locks {
+		views = append(views, MethodLockView{Method: l.Method, Untrusted: l.Untrusted, Trusted: l.Trusted})
 	}
+	return views
+}
+
+func methodsView(m *account.Methods) MethodsView {
 	return MethodsView{
 		Password:          m.HasPassword,
 		PasskeyCount:      m.PasskeyCount,
@@ -874,7 +880,7 @@ func methodsView(m *account.Methods) MethodsView {
 		RecoveryCode:      m.RecoveryCode,
 		SecondFactorHeld:  m.SecondFactorHeld,
 		StepUp:            append([]access.Method{}, m.StepUp...),
-		Locks:             locks,
+		Locks:             lockViews(m.Locks),
 		TOTP:              TOTPView{Since: m.TOTP.Since, Enrolled: m.TOTP.Enrolled, Usable: m.TOTP.Usable, Removable: m.TOTP.Removable},
 	}
 }

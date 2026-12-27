@@ -231,11 +231,11 @@ func TestSingleUserMigrationJournalsThePath(t *testing.T) {
 }
 
 // remediationErrors counts the ERROR records naming userID and the admin
-// socket's temporary password.
+// socket's admin code.
 func remediationErrors(rec *capture.Recorder, userID int64) int {
 	n := 0
 	for _, r := range rec.Records("") {
-		if text := recordText(r); r.Level == slog.LevelError && strings.Contains(text, "temporary password at the admin socket") && strings.Contains(text, fmt.Sprintf("user_id=%d", userID)) {
+		if text := recordText(r); r.Level == slog.LevelError && strings.Contains(text, "admin code at the admin socket") && strings.Contains(text, fmt.Sprintf("user_id=%d", userID)) {
 			n++
 		}
 	}
@@ -677,36 +677,20 @@ func TestPolicyRowsSingleAndMulti(t *testing.T) {
 		_, err = m.svc.SetOwner(t.Context(), account.As(m.ownerP), carol.User.ID, true)
 		allowed(t, "multi: the owner making carol an owner", err)
 	})
-	t.Run("temporary_password", func(t *testing.T) {
+	t.Run("admin_code", func(t *testing.T) {
 		t.Parallel()
+		issue := func(svc *account.Service, a account.Actor, id int64) error {
+			_, err := svc.IssueAdminCode(t.Context(), a, id, account.AdminCodeOptions{Lost: account.LostSecondFactor})
+			return err
+		}
 		s := newAppWorld(t, account.SingleOwnerPolicy{})
-		_, err := s.svc.SetTemporaryPassword(t.Context(), account.As(s.ownerP), s.extra.ID, account.TemporaryPasswordOptions{})
-		refusedFor(t, "single: the owner's issue", err, account.ReasonOutOfBandOnly)
-		_, err = s.svc.SetTemporaryPassword(t.Context(), socket, s.owner.ID, account.TemporaryPasswordOptions{})
-		allowed(t, "single: an out-of-band issue for the owner", err)
+		refusedFor(t, "single: the owner's issue", issue(s.svc, account.As(s.ownerP), s.extra.ID), account.ReasonOutOfBandOnly)
+		allowed(t, "single: an out-of-band issue for the owner", issue(s.svc, socket, s.owner.ID))
 		m, bob, carol := multiWorld(t)
-		_, err = m.svc.SetTemporaryPassword(t.Context(), account.As(m.ownerP), bob.User.ID, account.TemporaryPasswordOptions{})
-		refusedFor(t, "multi: the owner's issue for bob", err, account.ReasonOutOfBandOnly)
-		_, err = m.svc.SetTemporaryPassword(t.Context(), account.As(carol), m.owner.ID, account.TemporaryPasswordOptions{})
-		refusedFor(t, "multi: an admin's issue for the owner", err, account.ReasonOutOfBandOnly)
-		_, err = m.svc.SetTemporaryPassword(t.Context(), socket, bob.User.ID, account.TemporaryPasswordOptions{})
-		allowed(t, "multi: an out-of-band issue for bob", err)
-		_, err = m.svc.SetTemporaryPassword(t.Context(), socket, m.owner.ID, account.TemporaryPasswordOptions{})
-		allowed(t, "multi: an out-of-band issue for the owner", err)
-	})
-	t.Run("reset_second_factor", func(t *testing.T) {
-		t.Parallel()
-		s := newAppWorld(t, account.SingleOwnerPolicy{})
-		storeTOTP(t, s.mem, s.owner)
-		refusedFor(t, "single: the owner's reset", s.svc.ResetSecondFactor(t.Context(), account.As(s.ownerP), s.extra.ID), account.ReasonOutOfBandOnly)
-		allowed(t, "single: an out-of-band reset of the owner", s.svc.ResetSecondFactor(t.Context(), socket, s.owner.ID))
-		m, bob, carol := multiWorld(t)
-		storeTOTP(t, m.mem, bob.User)
-		storeTOTP(t, m.mem, m.owner)
-		refusedFor(t, "multi: the owner's reset of bob", m.svc.ResetSecondFactor(t.Context(), account.As(m.ownerP), bob.User.ID), account.ReasonOutOfBandOnly)
-		refusedFor(t, "multi: an admin's reset of the owner", m.svc.ResetSecondFactor(t.Context(), account.As(carol), m.owner.ID), account.ReasonOutOfBandOnly)
-		allowed(t, "multi: an out-of-band reset of bob", m.svc.ResetSecondFactor(t.Context(), socket, bob.User.ID))
-		allowed(t, "multi: an out-of-band reset of the owner", m.svc.ResetSecondFactor(t.Context(), socket, m.owner.ID))
+		refusedFor(t, "multi: the owner's issue for bob", issue(m.svc, account.As(m.ownerP), bob.User.ID), account.ReasonOutOfBandOnly)
+		refusedFor(t, "multi: an admin's issue for the owner", issue(m.svc, account.As(carol), m.owner.ID), account.ReasonOutOfBandOnly)
+		allowed(t, "multi: an out-of-band issue for bob", issue(m.svc, socket, bob.User.ID))
+		allowed(t, "multi: an out-of-band issue for the owner", issue(m.svc, socket, m.owner.ID))
 	})
 	t.Run("delete_disable_demote", func(t *testing.T) {
 		t.Parallel()

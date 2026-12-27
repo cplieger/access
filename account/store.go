@@ -23,8 +23,8 @@ type UserStore interface {
 	UpdateUser(ctx context.Context, user *access.User) error
 	// DeleteUser removes the user and, in the same transaction, every
 	// session, passkey and key of the user, every KeyAttribution whose
-	// UserID is the user, and the user's TOTP, RecoveryCode and
-	// TemporaryPassword. ErrNotFound when no user has id.
+	// UserID is the user, and the user's TOTP and RecoveryCode. ErrNotFound
+	// when no user has id.
 	DeleteUser(ctx context.Context, id int64) error
 	UserCount(ctx context.Context) (int, error)
 	// UsersWaiting returns at most limit users whose WaitingApproval is
@@ -131,6 +131,9 @@ type TokenStore interface {
 	// in keyIDs, of any purpose, and never one whose
 	// IssuedByKey is 0.
 	DeleteOneTimeTokensIssuedBy(ctx context.Context, keyIDs []int64) (int, error)
+	// DeleteInvitesIssuedByUser removes every invite whose IssuedByUser is
+	// userID, expired or not, and never one whose IssuedByUser is 0.
+	DeleteInvitesIssuedByUser(ctx context.Context, userID int64) (int, error)
 }
 
 // SecondFactorStore holds each user's TOTP record and recovery code, at
@@ -147,15 +150,6 @@ type SecondFactorStore interface {
 	// SetRecoveryCode writes rec over any code rec.UserID holds.
 	SetRecoveryCode(ctx context.Context, rec access.RecoveryCode) error
 	DeleteRecoveryCode(ctx context.Context, userID int64) error // idempotent
-}
-
-// TemporaryPasswordStore holds each user's temporary password, at most one,
-// keyed by UserID (rule 24).
-type TemporaryPasswordStore interface {
-	TemporaryPasswordByUserID(ctx context.Context, userID int64) (rec access.TemporaryPassword, found bool, err error)
-	// SetTemporaryPassword writes rec over any record rec.UserID holds.
-	SetTemporaryPassword(ctx context.Context, rec access.TemporaryPassword) error
-	DeleteTemporaryPassword(ctx context.Context, userID int64) error // idempotent
 }
 
 // SSOModeStore holds the one stored [SSOMode] and whether it was ever set
@@ -291,7 +285,6 @@ type Tx interface {
 	KeyStore
 	TokenStore
 	SecondFactorStore
-	TemporaryPasswordStore
 	SSOModeStore
 	SessionPolicyStore
 	AttributionStore

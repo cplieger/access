@@ -96,19 +96,17 @@ func TestCheckedLookupsEverywhere(t *testing.T) {
 			t.Errorf("alice's link = %+v, want %+v", got, f.rig.identity())
 		}
 	})
-	t.Run("admin_link_identity_answered_with_another_users_link", func(t *testing.T) {
+	t.Run("recovery_identity_answered_with_another_users_link", func(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
-		f, _, alice := adminLinkFixture(t, pwOptions{edit: withLoose(ls)}, nil)
-		issued := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{})
-		withBob(t, f)
-		id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "pending-sub"}
-		ls.answerLink(id, bobIdentity)
-		if err := f.adminLink(t, localClient, pendingOf(t, f.svc, id), "alice", issued.Password.Reveal()); err != nil {
-			t.Fatalf("an admin link of a free identity the store answers with bob's = %v, want it linked", err)
+		w := newLinkCodeWorld(t, linkOptions{edit: withLoose(ls)})
+		withBob(t, w.oidcFixture)
+		ls.answerLink(w.rig.identity(), bobIdentity)
+		if _, err := w.complete(t, localClient, w.recoverWith(t, w.code)); err != nil {
+			t.Fatalf("a recovery of a free identity the store answers with bob's = %v, want it linked", err)
 		}
-		if got := storedUser(t, f.mem, alice.ID).OIDC; got != id {
-			t.Errorf("alice's link = %+v, want %+v", got, id)
+		if got := storedUser(t, w.mem, w.alice.ID).OIDC; got != w.rig.identity() {
+			t.Errorf("alice's link = %+v, want %+v", got, w.rig.identity())
 		}
 	})
 	t.Run("passkey_login_handle_answered_with_another_user", func(t *testing.T) {

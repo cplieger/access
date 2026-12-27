@@ -73,13 +73,21 @@ The provider names come from the [passkey authenticator AAGUID list](https://git
 
 A sign-in's or step-up's finish verifies the assertion with no store access of its own: `account` finds the credential for it, then records the custody in one transaction: it keeps the larger of the stored and the new sign count, sets the clone warning when the new count is not above the one stored at that moment, keeps a warning already stored, and stores the new flags and time, so two concurrent sign-ins never lower the count, clear a warning or hide a repeated count. The assertion names the credential record it verified against, and the transaction that writes the session, the rotated step-up session or a second step's session writes it only while that record is still stored for the user under the relying party's ID, with the same credential ID and public key. A passkey removed in between, by the user or by an administrator's recovery that also ends every session, answers `access.ErrUnknownCredential` and signs no one in. A step-up's assertion sent as a second-factor proof writes its custody in the transaction of the change it authorises, under the same check, so a refused change leaves the sign count as it was.
 
-A change a session authorises to the user's authenticators commits only while the user is enabled and the session is still stored, with the token it presented, within its idle and absolute limits. Otherwise it answers `account.ErrSessionGone` and stores nothing. These changes are adding or removing a passkey, removing TOTP, enrolling TOTP and replacing the recovery code.
+A change a session authorises to the user's authenticators commits only while the user is enabled and the session is still stored, with the token it presented, within its idle and absolute limits. Otherwise it answers `account.ErrSessionGone` and stores no change. A passkey add's finish has taken its ceremony by then ([Ceremony lifetime and retries](#ceremony-lifetime-and-retries)). These changes are adding or removing a passkey, removing TOTP, enrolling TOTP and replacing the recovery code.
 
-A passkey add's finish checks again, in its own transaction, the second factor its begin proved, while the user holds one. A begin that took no proof, because the user then held none, answers `account.ErrSecondFactorProofRequired` when the user has bound a second factor since. So does a proof that no longer stands: the proving passkey removed, or the TOTP record the code matched removed or enrolled again. A proving passkey the rules no longer allow answers `account.ErrPasskeysUnavailable`. Each stores nothing, and the add begins again with a current proof.
+A passkey add's finish checks again, in its own transaction, the second factor its begin proved, while the user holds one. A begin that took no proof, because the user then held none, answers `account.ErrSecondFactorProofRequired` when the user has bound a second factor since. So does a proof that no longer stands: the proving passkey removed, or the TOTP record the code matched removed or enrolled again. A proving passkey the rules no longer allow answers `account.ErrPasskeysUnavailable`. Each stores nothing, and the add begins again with a current proof ([Ceremony lifetime and retries](#ceremony-lifetime-and-retries)).
 
 A user who holds no second factor any more needs no proof, as at a begin: whoever holds the live session is the user. Ending a stolen session is then the removal's opt-in `EndOtherSessions`, below.
 
 Removing a passkey (`RemovePasskey`, `authPasskeyRemove`) can remove and end all other sessions: with `account.Removal.EndOtherSessions` (`end_other_sessions` in the body, `{ endOtherSessions: true }` in the client) the write that deletes the passkey also ends every other session of the user, so either both happen or neither does, and the session that removed it stays signed in. `RemoveTOTP` takes the same option.
+
+### Ceremony lifetime and retries
+
+Each ceremony ID is used once. The finish that takes a ceremony removes it, whatever the finish then answers, so after its refusal the user begins again. A finish takes only a ceremony begun for its own kind of finish: one begun for another kind stays in place, and the finish answers `access.ErrCeremonyInvalid`.
+
+A refusal before the finish takes the ceremony leaves a live one usable. The HTTP routes check the body first ([JSON request bodies](configuration.md#json-request-bodies)). A passkey add's finish also checks the transport, the session's recent sign-in and that passkeys are wired before it takes the ceremony.
+
+A store error after the finish's change was staged follows [storage rule 10](storage.md#the-contract-rules).
 
 ## The algorithms offered
 
@@ -140,7 +148,7 @@ Each response is read so that it has one meaning:
 
 - `access.ErrUnknownCredential` reports a sign-in with a passkey you deleted on the server, or one the account does not hold, also when it was deleted after the assertion verified. Use it to tell the client to forget that passkey. It wraps nothing.
 - `access.ErrNotDiscoverable` reports a registration that cannot be used to sign in.
-- `access.ErrCeremonyInvalid` reports a ceremony that is unknown, past its five minutes, or begun for another kind of finish, for another user, on another session or under another relying-party ID, and a step-up or second-factor proof whose challenge was issued outside `Rules.RecentAuth`.
+- `access.ErrCeremonyInvalid` reports a ceremony that is unknown, past its five minutes, or begun for another kind of finish, for another user, on another session or under another relying-party ID, and a step-up or second-factor proof whose challenge was issued outside `Rules.RecentAuth`. [Ceremony lifetime and retries](#ceremony-lifetime-and-retries) says when a refusal spends the ceremony.
 - `access.ErrPasskeyResponseTooLarge` reports a response over `access.MaxPasskeyResponseBytes`, 64 KiB.
 - `*access.OriginError` reports a refused origin, and its `Reason` field names why.
 - A store failure in the lookup or the custody write matches `access.ErrAuthBackend`.

@@ -91,6 +91,13 @@ func DefaultConfig() Config {
 	}
 }
 
+// The admin code route's rates are fixed, never configured: a granted
+// cookie's device bucket, and an IP key's admin-code misses.
+var (
+	grantedRate   = Rate{Limit: 3, Window: time.Hour}
+	adminCodeRate = Rate{Limit: 10, Window: 15 * time.Minute}
+)
+
 var (
 	// ErrRefused is matched by every *RefusedError.
 	ErrRefused = errors.New("ratelimit: too many attempts")
@@ -98,8 +105,9 @@ var (
 	ErrConfigInvalid = errors.New("ratelimit: invalid config")
 )
 
-// RefusedError is a refused Attempt, Request or Lookup. Dimension is "ip",
-// "account", "device", "request" or "lookup", whichever waits longest, and
+// RefusedError is a refused Attempt, Request, Lookup or AdminCodeMiss.
+// Dimension is "ip", "account", "device", "granted_device", "request",
+// "lookup" or "admin_code", whichever waits longest, and
 // RetryAfter is exactly how long until that key's oldest live entry ages
 // out. Another package may refuse with a dimension of its own and the same
 // RetryAfter rule, as account does for a full table of in-flight entries.
@@ -143,7 +151,7 @@ func (c *Config) validate() error {
 		return &ConfigError{Field: "MaxEntries"}
 	case c.Prune <= 0:
 		return &ConfigError{Field: "Prune"}
-	case c.Devices == nil:
+	case c.Devices.IsZero():
 		return &ConfigError{Field: "Devices"}
 	}
 	return nil
@@ -160,16 +168,20 @@ type Limiter struct {
 	ip      *dimension[netip.Addr]
 	account *dimension[Account]
 	device  *dimension[deviceKey]
+	// granted is the device bucket of GrantedCookie's cookies.
+	granted *dimension[deviceKey]
 	trusted *dimension[int64]
 	request *dimension[netip.Addr]
 	lookup  *dimension[Account]
+	// adminCode counts admin-code misses per IP key (AdminCodeMiss).
+	adminCode *dimension[netip.Addr]
 	// unknownWarn limits the WARN that the shared unknown IP key was used.
 	unknownWarn warnlimit.Limiter
 	prune       time.Duration
 	ipv6Prefix  int
 	maxEntries  int
 	lastID      uint64
-	mu          sync.Mutex // guards ip, account, device, trusted, lookup, lastID and each Reservation's settled
+	mu          sync.Mutex // guards ip, account, device, granted, trusted, lookup, adminCode, lastID and each Reservation's settled
 	// requestMu guards request alone, so a flood of Request calls
 	// never queues sign-in admission behind its evictions.
 	requestMu sync.Mutex
@@ -177,8 +189,8 @@ type Limiter struct {
 
 // New returns a Limiter whose prune goroutine runs until ctx ends or
 // Shutdown. It refuses non-positive limits and windows, an IPv6Prefix
-// outside 48 to 128, a non-positive MaxEntries or Prune, and a nil Devices,
-// each with *ConfigError naming the field.
+// outside 48 to 128, a non-positive MaxEntries or Prune, and a Devices that
+// holds no key (access.Sealer.IsZero), each with *ConfigError naming the field.
 func New(ctx context.Context, cfg Config) (*Limiter, error) { //nolint:gocritic // hugeParam: by-value Config is the public signature, so a caller passes an edited DefaultConfig() copy
 	return newLimiter(ctx, &cfg, time.Now)
 }
@@ -202,9 +214,11 @@ func newLimiter(ctx context.Context, cfg *Config, now func() time.Time) (*Limite
 	l.ip = newDimension[netip.Addr]("ip", cfg.IP, cfg.MaxEntries)
 	l.account = newDimension[Account]("account", cfg.Account, cfg.MaxEntries)
 	l.device = newDimension[deviceKey]("device", cfg.Device, cfg.MaxEntries)
+	l.granted = newDimension[deviceKey]("granted_device", grantedRate, cfg.MaxEntries)
 	l.trusted = newDimension[int64]("trusted", cfg.Trusted, cfg.MaxEntries)
 	l.request = newDimension[netip.Addr]("request", cfg.Request, cfg.MaxEntries)
 	l.lookup = newDimension[Account]("lookup", cfg.Lookup, cfg.MaxEntries)
+	l.adminCode = newDimension[netip.Addr]("admin_code", adminCodeRate, cfg.MaxEntries)
 	go l.pruneLoop(ctx)
 	return l, nil
 }
@@ -234,9 +248,13 @@ type Attempt struct {
 	// It needs an Account and the IP dimension.
 	MaskAccountLimit bool
 	// Binding is the first step's Reservation.Binding for a later step of
-	// its sign-in, so the step trusts Device only as a cookie of the user
-	// and device that step trusted, and none after an untrusted one.
+	// its sign-in, so the step trusts Device only as the cookie Binding
+	// trusts, and none after an untrusted one.
 	Binding Binding
+	// Generation is Account's stored device generation
+	// (access.User.DeviceGeneration): only a device cookie sealed under it
+	// is trusted.
+	Generation uint64
 }
 
 var (
@@ -262,9 +280,9 @@ func (l *Limiter) Attempt(a Attempt) (*Reservation, error) { //nolint:gocritic /
 	if !a.OmitIP {
 		l.warnUnknown(a.IP)
 	}
-	r := &Reservation{l: l, ip: a.IP.bucket(l.ipv6Prefix), account: a.Account, ipOmitted: a.OmitIP, binding: Binding{state: boundUntrusted}}
-	if id, ok := l.openDevice(a.Account, a.Device, l.now()); ok && a.Binding.admits(a.Account, id) {
-		r.binding = Binding{state: boundTrusted, userID: a.Account.id, device: id}
+	r := &Reservation{l: l, ip: a.IP.bucket(l.ipv6Prefix), account: a.Account, ipOmitted: a.OmitIP, binding: untrusting(a.Account, a.Generation)}
+	if d, ok := l.openDevice(a.Account, a.Generation, a.Device, l.now()); ok && a.Binding.admits(a.Account, a.Generation, d) {
+		r.binding = trusting(a.Account, a.Generation, d)
 	}
 	if err := l.reserve(r, a.MaskAccountLimit); err != nil {
 		return nil, err
@@ -291,7 +309,8 @@ func (l *Limiter) reserve(r *Reservation, mask bool) error {
 	}
 	switch {
 	case r.Trusted():
-		refuse(l.device.name, l.device.check(r.deviceKey(), now))
+		dim := r.deviceDimension()
+		refuse(dim.name, dim.check(r.deviceKey(), now))
 	case !r.account.isZero():
 		if wait := l.account.check(r.account, now); wait > 0 && mask {
 			r.masked, r.account = true, Account{}
@@ -310,7 +329,7 @@ func (l *Limiter) reserve(r *Reservation, mask bool) error {
 	}
 	switch {
 	case r.Trusted():
-		l.device.add(r.deviceKey(), e)
+		r.deviceDimension().add(r.deviceKey(), e)
 	case !r.account.isZero():
 		l.account.add(r.account, e)
 	}
@@ -320,22 +339,25 @@ func (l *Limiter) reserve(r *Reservation, mask bool) error {
 // KnownBrowser opens presented, a device cookie, and counts one sign-in in
 // the Trusted window of the user it seals, before any store read, so a
 // cookie's own lookup is bounded by its account's window. It answers that
-// user ID. ok is false, counting nothing, for a cookie that does not open
-// now and past a full window: the caller then takes the request as a new
-// device's, so a cookie that fills the window refuses no other browser.
-func (l *Limiter) KnownBrowser(presented access.Secret) (userID int64, ok bool) {
-	userID, _, ok = l.openCookie(presented, l.now())
+// user ID and the device generation the cookie seals, which the caller
+// compares with the user's stored one. ok is false, counting nothing, for a
+// cookie that does not open now and past a full window: the caller then
+// takes the request as a new device's, so a cookie that fills the window
+// refuses no other browser.
+func (l *Limiter) KnownBrowser(presented access.Secret) (userID int64, generation uint64, ok bool) {
+	d, ok := l.openCookie(presented, l.now())
 	if !ok {
-		return 0, false
+		return 0, 0, false
 	}
+	userID, generation = d.userID, d.generation
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now() // read under the lock, as reserve does, so a window's entries stay in time order
 	if l.trusted.check(userID, now) > 0 {
-		return 0, false
+		return 0, 0, false
 	}
 	l.trusted.add(userID, entry{at: now})
-	return userID, true
+	return userID, generation, true
 }
 
 // CheckIP refuses with *RefusedError when ip's failure window is full, and
@@ -365,6 +387,23 @@ func (l *Limiter) Request(ip IP) error {
 		return &RefusedError{Dimension: l.request.name, RetryAfter: wait}
 	}
 	l.request.add(key, entry{at: now})
+	return nil
+}
+
+// AdminCodeMiss counts one admin-code miss from ip, refusing with
+// *RefusedError when ip's window of adminCodeRate is full; a refused miss is
+// not counted. The code route calls it for a miss only, so the window
+// changes a miss's answer and never refuses a right code.
+func (l *Limiter) AdminCodeMiss(ip IP) error {
+	l.warnUnknown(ip)
+	key := ip.bucket(l.ipv6Prefix)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	if wait := l.adminCode.check(key, now); wait > 0 {
+		return &RefusedError{Dimension: l.adminCode.name, RetryAfter: wait}
+	}
+	l.adminCode.add(key, entry{at: now})
 	return nil
 }
 
@@ -439,8 +478,10 @@ func (l *Limiter) pruneAll() {
 	l.ip.prune(now)
 	l.account.prune(now)
 	l.device.prune(now)
+	l.granted.prune(now)
 	l.trusted.prune(now)
 	l.lookup.prune(now)
+	l.adminCode.prune(now)
 	l.mu.Unlock()
 	l.requestMu.Lock()
 	defer l.requestMu.Unlock()
@@ -455,9 +496,10 @@ func (l *Limiter) reportEvictions() {
 		dim string
 		n   int
 	}
-	counts := make([]evicted, 0, 6)
+	counts := make([]evicted, 0, 8)
 	l.mu.Lock()
-	counts = append(counts, evicted{l.ip.name, l.ip.drain()}, evicted{l.account.name, l.account.drain()}, evicted{l.device.name, l.device.drain()}, evicted{l.trusted.name, l.trusted.drain()}, evicted{l.lookup.name, l.lookup.drain()})
+	counts = append(counts, evicted{l.ip.name, l.ip.drain()}, evicted{l.account.name, l.account.drain()}, evicted{l.device.name, l.device.drain()}, evicted{l.granted.name, l.granted.drain()},
+		evicted{l.trusted.name, l.trusted.drain()}, evicted{l.lookup.name, l.lookup.drain()}, evicted{l.adminCode.name, l.adminCode.drain()})
 	l.mu.Unlock()
 	l.requestMu.Lock()
 	counts = append(counts, evicted{l.request.name, l.request.drain()})

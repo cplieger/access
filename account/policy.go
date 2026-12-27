@@ -11,23 +11,20 @@ type Operation string
 
 // The operations a Policy decides.
 const (
-	OpCreateUser    Operation = "create_user" // admin create, invite accept, JIT provisioning
-	OpDeleteUser    Operation = "delete_user"
-	OpSetRole       Operation = "set_role"
-	OpSetEnabled    Operation = "set_enabled"
-	OpRename        Operation = "rename" // Target's username
-	OpInvite        Operation = "invite"
-	OpListUsers     Operation = "list_users"      // the admin user list, the live invite tokens and the security log
-	OpManageAllKeys Operation = "manage_all_keys" // list and revoke every user's keys
-	OpCreateKeyFor  Operation = "create_key_for"  // an out-of-band actor mints a key for Target
-	OpCreateOwnKey  Operation = "create_own_key"  // a session or a key mints a key for its own user
-	OpRotateKey     Operation = "rotate_key"      // a new secret for Target's key, by OutOfBand or Target's own session
-	OpSetOwner      Operation = "set_owner"       // Target's owner flag, to Decision.Owner
-	// OpSetTemporaryPassword issues Target a temporary password, out of
-	// band only.
-	OpSetTemporaryPassword Operation = "set_temporary_password"
-	OpResetSecondFactor    Operation = "reset_second_factor" // delete Target's TOTP and recovery code, out of band only
-	OpUnlinkOIDC           Operation = "unlink_oidc"         // remove Target's identity-provider link for them
+	OpCreateUser     Operation = "create_user" // admin create, invite accept, JIT provisioning
+	OpDeleteUser     Operation = "delete_user"
+	OpSetRole        Operation = "set_role"
+	OpSetEnabled     Operation = "set_enabled"
+	OpRename         Operation = "rename" // Target's username
+	OpInvite         Operation = "invite"
+	OpListUsers      Operation = "list_users"       // the admin user list, the live invite tokens and the security log
+	OpManageAllKeys  Operation = "manage_all_keys"  // list and revoke every user's keys
+	OpCreateKeyFor   Operation = "create_key_for"   // an out-of-band actor mints a key for Target
+	OpCreateOwnKey   Operation = "create_own_key"   // a session or a key mints a key for its own user
+	OpRotateKey      Operation = "rotate_key"       // a new secret for Target's key, by OutOfBand or Target's own session
+	OpSetOwner       Operation = "set_owner"        // Target's owner flag, to Decision.Owner
+	OpIssueAdminCode Operation = "issue_admin_code" // issue Target an admin code, out of band only
+	OpUnlinkOIDC     Operation = "unlink_oidc"      // remove Target's identity-provider link for them
 	// OpApplySSO is a change of the stored SSO mode. account decides it
 	// itself, owners and out-of-band actors only, and asks no Policy; it
 	// names the operation of its PolicyErrors.
@@ -69,10 +66,9 @@ type Decision struct {
 
 // Policy decides who may change the user set and mint credentials. An
 // OutOfBand actor reaches it for OpCreateUser, OpCreateKeyFor,
-// OpManageAllKeys, OpRotateKey, OpSetOwner, OpSetTemporaryPassword,
-// OpResetSecondFactor and OpUnlinkOIDC, so an app's own Policy decides each;
-// account refuses any other actor OpSetTemporaryPassword and
-// OpResetSecondFactor itself.
+// OpManageAllKeys, OpRotateKey, OpSetOwner, OpIssueAdminCode and
+// OpUnlinkOIDC, so an app's own Policy decides each; account refuses any
+// other actor OpIssueAdminCode itself.
 // OpRotateKey's Target is the key's user as stored. account applies the
 // owner protections itself, after Authorize allows, whatever the Policy.
 type Policy interface {
@@ -111,9 +107,8 @@ func (p RolePolicy) Authorize(_ context.Context, d Decision) error { //nolint:go
 		return outOfBandOn(d, enabled)
 	case OpRotateKey:
 		return p.rotateKey(d, actor, isPrincipal)
-	case OpSetTemporaryPassword, OpResetSecondFactor:
-		_, err := outOfBandOnly(d.Op, d.Actor)
-		return err
+	case OpIssueAdminCode:
+		return outOfBandOnly(d.Op, d.Actor)
 	case OpManageAllKeys, OpUnlinkOIDC:
 		if d.Actor.isOutOfBand() {
 			return nil
@@ -233,7 +228,7 @@ func (SingleOwnerPolicy) Authorize(_ context.Context, d Decision) error { //noli
 		return requireOwner()
 	case OpCreateOwnKey, OpListUsers:
 		return requireOwner()
-	case OpCreateKeyFor, OpSetTemporaryPassword, OpResetSecondFactor, OpUnlinkOIDC:
+	case OpCreateKeyFor, OpIssueAdminCode, OpUnlinkOIDC:
 		return outOfBandOn(d, isOwner)
 	default:
 		return refuse(ReasonSingleOwner)

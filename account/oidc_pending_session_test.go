@@ -213,22 +213,4 @@ func TestPendingLinkSession(t *testing.T) {
 		_, renewed, err := finishPending(t, f.svc, presenting(localClient, prBob), cb)
 		requirePendingEnded(t, "a confirm alice began whose callback carries bob's session", renewed, err)
 	})
-	t.Run("admin_link_after_a_sign_in", func(t *testing.T) {
-		t.Parallel()
-		f, root, alice := adminLinkFixture(t, pwOptions{}, nil)
-		secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
-		pending := f.confirmed(t, notLinked(t, f.svc, localClient, f.signInFlow(t)))
-		pr, _ := f.signedInVia(t, root, access.MethodPassword)
-		hashes := len(f.counted.verified())
-		if err := f.adminLink(t, presenting(localClient, pr), pending, "alice", secret); !errors.Is(err, account.ErrNotFound) {
-			t.Errorf("an admin link after a sign-in in the browser = %v, want ErrNotFound", err)
-		}
-		if n := len(f.counted.verified()) - hashes; n != 0 {
-			t.Errorf("the refusal computed %d hashes, want none", n)
-		}
-		requireUnlinked(t, f, alice)
-		if _, held := tempRecord(t, f.mem, alice.ID); !held {
-			t.Error("the refused admin link spent alice's temporary password")
-		}
-	})
 }

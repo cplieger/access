@@ -103,9 +103,14 @@ func TestSealAtRestSeparation(t *testing.T) {
 		t.Parallel()
 		checkRefusedAtRest(t, s, "totp:1", cookie)
 	})
-	for _, purpose := range []string{"access/at-rest\x00totp:1", "\x00", "a\x00b"} {
-		t.Run("nul_purpose_panics_"+strings.ReplaceAll(purpose, "\x00", "NUL"), func(t *testing.T) {
+	for _, c := range []struct{ name, purpose string }{
+		{"at_rest_prefix", "access/at-rest\x00totp:1"},
+		{"nul_alone", "\x00"},
+		{"nul_inside", "a\x00b"},
+	} {
+		t.Run("nul_purpose_panics_"+c.name, func(t *testing.T) {
 			t.Parallel()
+			purpose := c.purpose
 			for name, call := range map[string]func(){
 				"Seal": func() { _, _ = s.Seal(purpose, payload, far) },
 				"Open": func() { _, _ = s.Open(purpose, atRest, sealNow) },

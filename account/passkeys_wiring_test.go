@@ -140,11 +140,11 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 	p.enrol(t, alice, dev)
 	bob := passwordUser(t, p.mem, p.hasher, "bob", goodPassword)
 	bobClient := localClient // a known device, which a first enrolment needs
-	bobClient.Device = p.limiter.DeviceCookie(ratelimit.UserKey(bob.ID), access.Secret{})
+	bobClient.Device = p.limiter.DeviceCookie(ratelimit.UserKey(bob.ID), 0, access.Secret{})
 	carol := passwordUser(t, p.mem, p.hasher, "carol", goodPassword)
-	temp, err := p.svc.SetTemporaryPassword(t.Context(), socket, carol.ID, account.TemporaryPasswordOptions{})
+	code, err := p.svc.IssueAdminCode(t.Context(), socket, carol.ID, account.AdminCodeOptions{Lost: account.LostEverything})
 	if err != nil {
-		t.Fatalf("SetTemporaryPassword: %v", err)
+		t.Fatalf("IssueAdminCode: %v", err)
 	}
 	strict.Store(true)
 	pr, _ := p.signedInVia(t, alice, access.MethodPassword)
@@ -198,9 +198,9 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 			_, err := p.svc.PendingPasskeyFinish(t.Context(), bobClient, enrol.ID, bytes.NewReader(accesstest.NewPasskeyDevice(t).Register(enrol.Options)))
 			return err
 		}},
-		{name: "temporary_password_sign_in", run: func() error {
-			out, err := p.step1(t.Context(), localClient, "carol", temp.Password.Reveal())
-			return ticketOf(&setTicket, out, err)
+		{name: "admin_code_redemption", run: func() error {
+			out, err := p.svc.RedeemAdminCode(t.Context(), localClient, code.Code)
+			return ticketOf(&setTicket, account.LoginResult{Pending: out.Pending}, err)
 		}},
 		{name: "set_credential_passkey_begin", run: func() (err error) {
 			set, err = p.svc.SetCredentialPasskeyBegin(t.Context(), localClient, setTicket)

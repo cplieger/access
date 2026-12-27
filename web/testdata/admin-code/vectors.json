@@ -1,0 +1,60 @@
+{
+  "source": "hand-written: each check, shown form and digest computed from CRC-8/SMBUS's catalogue definition, Crockford's symbol table and SHA-256 over \"admin-code;\" and the 15 bytes, never by the code under test",
+  "codes": [
+    {
+      "random": "000102030405060708090a0b0c0d",
+      "check": "d0",
+      "shown": "000G-40R4-0M30-E209-185G-R3EG",
+      "digest": "d56d079262a17b57e1aaa5452a34ac81e9758e7731bfa421d5bc15e80e7e85d1"
+    },
+    {
+      "random": "ffffffffffffffffffffffffffff",
+      "check": "93",
+      "shown": "ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZWK",
+      "digest": "79f5b7633bd2355648f413c9805422ed92dfb8a6ad5b77ef8051805f4eb9404c"
+    },
+    {
+      "random": "9f3a61c2d48e07b5a1ec5236f04d",
+      "check": "49",
+      "shown": "KWX6-3GPM-HR3V-B8FC-A8VF-0KA9",
+      "digest": "c1cbc89f65f55ed7754567b700f1dff5e6fec0cb98f87270ff58074c7330e1ca"
+    }
+  ],
+  "typed": [
+    {
+      "typed": "kwx6-3gpm-hr3v-b8fc-a8vf-0ka9",
+      "shown": "KWX6-3GPM-HR3V-B8FC-A8VF-0KA9"
+    },
+    {
+      "typed": "KWX63GPMHR3VB8FCA8VF0KA9",
+      "shown": "KWX6-3GPM-HR3V-B8FC-A8VF-0KA9"
+    },
+    {
+      "typed": "KWX6 3GPM HR3V B8FC A8VF OKA9",
+      "shown": "KWX6-3GPM-HR3V-B8FC-A8VF-0KA9"
+    },
+    {
+      "typed": "ooOG-4oR4-oM3o-E2o9-i85G-R3EG",
+      "shown": "000G-40R4-0M30-E209-185G-R3EG"
+    },
+    {
+      "typed": "000G-40R4-0M30-E209-L85G-R3EG",
+      "shown": "000G-40R4-0M30-E209-185G-R3EG"
+    }
+  ],
+  "refused": [
+    "",
+    "KWX6-3GPM-HR3V-B8FC-A8VF-0KA8",
+    "KWX6-3GPM-HR3V-B8FC-A8VF-0AK9",
+    "KWX6-3GPM-HR3V-B8FC-A8VF-0KA",
+    "KWX6-3GPM-HR3V-B8FC-A8VF-0KA90",
+    "KWX6-3GPM-HR3V-B8FC-A8VF-0KA9-00",
+    "KWX6-3GPM-HR3V-B8FC-A8VF-0KAU",
+    "KWX6-3GPM-HR3V-B8FC-A8VF-0KAß",
+    "KWX6_3GPM_HR3V_B8FC_A8VF_0KA9",
+    "KWX6-3GPM-HR3V-B8FC-A8VF-0KA9\n",
+    "KWX6-3GPM-HR3V\r\nB8FC-A8VF-0KA9",
+    "KWX6-3GPM-HR3V\rB8FC-A8VF-0KA9",
+    "ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZWZ"
+  ]
+}

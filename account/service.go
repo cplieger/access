@@ -46,15 +46,16 @@ type Service struct {
 	pending       *pendingCache
 	logins        loginCeremonies
 	ready         *readiness // each sign-in method's last observed readiness
-	// names orders the verifiers of one account's temporary password: at
-	// most one holds the account's lock, keyed by its failure-record name
-	// (the user's ID, or a typed name no user holds), from admission
-	// through its success Update.
-	names *keylock.Set[string]
 	// steps orders the steps of one pending sign-in: a step holds its
 	// ticket's lock from its read of the ticket until its answer is settled
 	// in the cache.
 	steps *keylock.Set[string]
+	// codeLocks orders an admin code's issue and its redemption for one
+	// user ID: each holds it around its Update and its code table step,
+	// never inside an Update, and its events are delivered after its release
+	// (outbox).
+	codeLocks *keylock.Set[int64]
+	codes     *adminCodes
 	// allowance bounds the untrusted counted attempts between two
 	// failure-record prunes.
 	allowance *allowance
@@ -97,7 +98,7 @@ type testHooks struct {
 	// wrapHasher wraps Config.Hasher, to count or stall its reservations.
 	wrapHasher func(hashing) hashing
 	// betweenSessionCalls runs on the sweep goroutine after a full
-	// CleanupExpiredSessions call's events are dispatched, before the next.
+	// CleanupExpiredSessions call's events are delivered, before the next.
 	betweenSessionCalls func(ctx context.Context)
 	// failureSweep runs before every failure-record leg, New's included.
 	failureSweep func(ctx context.Context)
@@ -108,13 +109,17 @@ type testHooks struct {
 	beforeVerify func(ctx context.Context)
 	// afterVerify runs once Verify returned true, before the rehash.
 	afterVerify func(ctx context.Context)
-	// nameLockWait runs before a verifier waits on the account lock key.
-	nameLockWait func(ctx context.Context, key string)
 	// codeCounted runs once a code's count Update returned, whether it
 	// stored a count or not, before its success Update.
 	codeCounted func(ctx context.Context)
 	// stepLockWait runs before a step waits on its ticket's lock.
 	stepLockWait func(ctx context.Context)
+	// codeLockWait runs before an admin code's issue or redemption waits on
+	// its user's lock.
+	codeLockWait func(ctx context.Context, userID int64)
+	// sweepContext wraps the sweep's ctx, so a test store can tell the
+	// sweep's calls from the calls the test makes.
+	sweepContext func(ctx context.Context) context.Context
 }
 
 // New refuses a nil collaborator, a FailureKey that is not 32 bytes, a
@@ -158,8 +163,9 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		logSessions:   cmp.Or(cfg.LogMaxSessions, DefaultLogMaxSessions),
 		done:          make(chan struct{}),
 		allowance:     newAllowance(),
-		names:         keylock.New(strings.Compare),
 		steps:         keylock.New(strings.Compare),
+		codeLocks:     keylock.New(cmp.Compare[int64]),
+		codes:         newAdminCodes(),
 		singleUser:    cfg.Policy.SingleUser(),
 		totp:          cfg.TOTP,
 		firstOwner:    cfg.FirstOwner,
@@ -200,14 +206,22 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	}); err != nil {
 		return nil, err
 	}
-	if err := s.markOwners(ctx, s.operationRules(rules.withDefaults())); err != nil {
+	op := s.operationRules(rules.withDefaults())
+	s.logNoPath(op)
+	if err := s.markOwners(ctx, op); err != nil {
 		return nil, err
 	}
-	if _, err := s.applyPolicy(ctx, true); err != nil {
+	var box outbox
+	_, err := s.applyPolicy(ctx, &box, true)
+	s.send(&box)
+	if err != nil {
 		return nil, err
 	}
 	sessionrule.Install(s.authn, s.verifyPolicy, s.appliedRule)
 	sweepCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	if hooks.sweepContext != nil {
+		sweepCtx = hooks.sweepContext(sweepCtx)
+	}
 	s.cancel = cancel
 	go s.run(sweepCtx)
 	return s, nil
@@ -299,7 +313,7 @@ func validateConfig(cfg Config) error { //nolint:gocritic // hugeParam: as New
 }
 
 // Shutdown stops the sweep and waits for a sweep in progress, or returns
-// ctx's error when ctx ends first; the sweep then still dispatches the
+// ctx's error when ctx ends first; the sweep then still delivers the
 // events of a cleanup call that returned and stops before the next. Every
 // operation called after Shutdown begins returns ErrServiceClosed. A second
 // Shutdown waits the same way.
@@ -518,19 +532,24 @@ func (r *opRules) oidcOps() (wiring.OIDCOps, error) { return r.oidc, r.oidcOff }
 // rpID is the operation's relying party ID, empty while passkeys are off.
 func (r *opRules) rpID() string { return r.passkeys.ID }
 
-// checkRules is Rules.Validate plus the rules Validate cannot see: a
-// breach mode needs Config.Breach, RequireSecondFactor a wired second
-// factor (Config.TOTP or Config.Passkeys set), and the kept single-user
-// declaration refuses provisioning and registration.
+// checkRules is Rules.Validate plus checkWiring.
 func (s *Service) checkRules(r Rules) error { //nolint:gocritic // hugeParam: as Rules.Validate
 	if err := r.Validate(); err != nil {
 		return err
 	}
+	return s.checkWiring(r)
+}
+
+// checkWiring is the rules Validate cannot see: a breach mode needs
+// Config.Breach, RequireSecondFactor a wired second factor (Config.TOTP or
+// Config.Passkeys set), and the kept single-user declaration refuses
+// provisioning and registration.
+func (s *Service) checkWiring(r Rules) error { //nolint:gocritic // hugeParam: as Rules.Validate
 	switch {
 	case r.Breach != BreachOff && s.breach == nil:
 		return &RulesError{Field: "Breach", Reason: "a breach mode needs Config.Breach"}
 	case r.RequireSecondFactor && s.totp.Sealer == nil && !wiring.PasskeysWired(s.passkeys):
-		return &RulesError{Field: "RequireSecondFactor", Reason: "no second factor is wired: set Config.TOTP or Config.Passkeys"}
+		return &RulesError{Field: fieldRequireSecondFactor, Reason: "no second factor is wired: set Config.TOTP or Config.Passkeys"}
 	case r.Provisioning.Enabled && s.singleUser:
 		return &RulesError{Field: "Provisioning", Reason: "a single-user Policy admits no provisioned account"}
 	case r.Registration != RegistrationOff && s.singleUser:

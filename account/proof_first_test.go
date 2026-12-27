@@ -28,7 +28,7 @@ func TestProofBeforeHash(t *testing.T) {
 		storeRecoveryCode(t, f.mem, u)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		hashed := f.counted.hashed.Load()
-		_, err := f.svc.RegenerateRecoveryCode(t.Context(), clientAt(1), pr, account.ProofCode(wrongCodeAt(secret, time.Now())))
+		_, err := f.svc.RegenerateRecoveryCode(t.Context(), clientAt(1), pr, account.ProofCode(access.NewSecret(wrongCodeAt(secret, time.Now()))))
 		if !errors.Is(err, account.ErrCodeInvalid) {
 			t.Fatalf("RegenerateRecoveryCode with a wrong code = %v, want ErrCodeInvalid", err)
 		}
@@ -133,7 +133,7 @@ func TestProofSettlesWhenHashBusy(t *testing.T) {
 		if err != nil {
 			t.Fatalf("BeginTOTP = %v", err)
 		}
-		in := account.TOTPFinish{Ticket: e.Ticket, Code: codeAt(secretOf(t, e), f.now()), CurrentCode: codeAt(old, f.now())}
+		in := account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(codeAt(secretOf(t, e), f.now())), CurrentCode: access.NewSecret(codeAt(old, f.now()))}
 		fs.refuseCall("RecoveryCodeByUserID", errFault)
 		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, in); err == nil {
 			t.Fatal("FinishTOTP with its recovery code read failing = nil, want the store's error")
@@ -152,13 +152,14 @@ func proofSettles(t *testing.T, ended bool) {
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		storeRecoveryCode(t, f.mem, u)
-		pr := f.sessionPrincipal(t, u, f.now())
-		if _, err := f.svc.RegenerateRecoveryCode(stop.arm(t), clientAt(1), pr, account.ProofCode(codeAt(secret, f.now()))); !errors.Is(err, access.ErrHashBusy) {
+		at := f.now()
+		pr := f.sessionPrincipal(t, u, at)
+		if _, err := f.svc.RegenerateRecoveryCode(stop.arm(t), clientAt(1), pr, account.ProofCode(access.NewSecret(codeAt(secret, at)))); !errors.Is(err, access.ErrHashBusy) {
 			t.Fatalf("RegenerateRecoveryCode with its work stopped after a right code = %v, want access.ErrHashBusy", err)
 		}
 		stop.disarm()
-		if got := storedTOTP(t, f.mem, u).LastStep; got != totp.Step(f.now()) {
-			t.Errorf("LastStep after the stopped work = %d, want %d: the verified code was not spent (RFC 6238 §5.2: a validated code is never accepted again)", got, totp.Step(f.now()))
+		if got := storedTOTP(t, f.mem, u).LastStep; got != totp.Step(at) {
+			t.Errorf("LastStep after the stopped work = %d, want %d: the verified code was not spent (RFC 6238 §5.2: a validated code is never accepted again)", got, totp.Step(at))
 		}
 		if rc := storedRecoveryCode(t, f.mem, u); !rc.Hash.Equal(access.NewHash("recovery")) {
 			t.Error("the stopped work replaced the recovery code")
@@ -167,7 +168,7 @@ func proofSettles(t *testing.T, ended bool) {
 			t.Errorf("EventRecoveryCodeReplaced = %d, want 0", n)
 		}
 		f.nextStep()
-		if _, err := f.svc.RegenerateRecoveryCode(t.Context(), clientAt(1), pr, account.ProofCode(codeAt(secret, f.now()))); err != nil {
+		if _, err := f.svc.RegenerateRecoveryCode(t.Context(), clientAt(1), pr, account.ProofCode(access.NewSecret(codeAt(secret, f.now())))); err != nil {
 			t.Errorf("a fresh code after the stopped work = %v, want nil: the verified code's reservation was charged", err)
 		}
 	})
@@ -211,18 +212,18 @@ func proofSettles(t *testing.T, ended bool) {
 		if err != nil {
 			t.Fatalf("BeginTOTP = %v", err)
 		}
-		fresh := secretOf(t, e)
-		in := account.TOTPFinish{Ticket: e.Ticket, Code: codeAt(fresh, f.now()), CurrentCode: codeAt(old, f.now())}
+		fresh, at := secretOf(t, e), f.now()
+		in := account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(codeAt(fresh, at)), CurrentCode: access.NewSecret(codeAt(old, at))}
 		if _, err := f.svc.FinishTOTP(stop.arm(t), clientAt(1), pr, in); !errors.Is(err, access.ErrHashBusy) {
 			t.Fatalf("FinishTOTP with its work stopped after a right current code = %v, want access.ErrHashBusy", err)
 		}
 		stop.disarm()
 		rec := storedTOTP(t, f.mem, u)
-		if !rec.CreatedAt.Equal(before.CreatedAt) || rec.LastStep != totp.Step(f.now()) {
-			t.Errorf("TOTP after the stopped work = created %v step %d, want the old record at step %d: the current code was not spent alone (RFC 6238 §5.2)", rec.CreatedAt, rec.LastStep, totp.Step(f.now()))
+		if !rec.CreatedAt.Equal(before.CreatedAt) || rec.LastStep != totp.Step(at) {
+			t.Errorf("TOTP after the stopped work = created %v step %d, want the old record at step %d: the current code was not spent alone (RFC 6238 §5.2)", rec.CreatedAt, rec.LastStep, totp.Step(at))
 		}
 		f.nextStep()
-		in = account.TOTPFinish{Ticket: e.Ticket, Code: codeAt(fresh, f.now()), CurrentCode: codeAt(old, f.now())}
+		in = account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(codeAt(fresh, f.now())), CurrentCode: access.NewSecret(codeAt(old, f.now()))}
 		done, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, in)
 		if err != nil {
 			t.Fatalf("FinishTOTP with fresh codes on the kept ticket = %v, want nil", err)

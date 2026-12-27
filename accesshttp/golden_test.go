@@ -58,7 +58,10 @@ type fixture struct {
 	name  string
 	// absent is the JSON key a variant leaves out; such a variant is not a
 	// type's main fixture and is not walked for zero fields.
-	absent  string
+	absent string
+	// unset are the paths, as zeroFields names them, of the fields the
+	// fixture's route never sends in it, which the walk lets stay zero.
+	unset   []string
 	request bool
 }
 
@@ -75,7 +78,8 @@ func goldenUser() UserView {
 		ID: 7, Username: "alice", DisplayName: "Alice", Role: access.RoleAdmin, Enabled: true, OIDCLinked: true, Owner: true,
 		CreatedAt: goldenTime, UpdatedAt: goldenLater, Email: "alice@example.com", KeyLineage: []int64{3, 5}, Methods: &UserMethodsView{
 			Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RoleFromProvider: true, TOTP: true, WaitingApproval: true,
-			TemporaryPassword: &TemporaryPasswordView{ExpiresAt: goldenLater},
+			AdminCode: &AdminCodeView{ExpiresAt: goldenLater, Lost: account.LostSecondFactor},
+			Locks:     []MethodLockView{{Method: access.MethodPassword, Untrusted: true, Trusted: true}},
 		},
 	}
 }
@@ -115,7 +119,6 @@ func fixtures() []fixture {
 		{name: "CodeRequest", request: true, value: CodeRequest{Ticket: "fixture-ticket", Code: "123456"}},
 		{name: "TicketRequest", request: true, value: TicketRequest{Ticket: "fixture-ticket"}},
 		{name: "SetPasswordRequest", request: true, value: SetPasswordRequest{Ticket: "fixture-ticket", Password: "fixture-password"}},
-		{name: "PendingLinkByAdminRequest", request: true, value: PendingLinkByAdminRequest{Attempt: goldenAttempt, Username: "alice", TemporaryPassword: "fixture-temporary-password"}},
 		{name: "PendingAttemptRequest", request: true, value: PendingAttemptRequest{Attempt: goldenAttempt}},
 		{name: "StepUpCodeRequest", request: true, value: StepUpCodeRequest{Code: "123456"}},
 		{name: "TOTPFinishRequest", request: true, value: TOTPFinishRequest{Ticket: "fixture-ticket", Code: "123456", CurrentCode: "654321"}},
@@ -136,6 +139,7 @@ func fixtures() []fixture {
 			},
 		}},
 		{name: "LoginRequest", request: true, value: LoginRequest{Username: "alice", Password: "fixture-password"}},
+		{name: "AdminCodeRequest", request: true, value: AdminCodeRequest{Code: "KWX6-3GPM-HR3V-B8FC-A8VF-0KA9"}},
 		{name: "RedirectRequest", request: true, value: RedirectRequest{Redirect: "/settings"}},
 		{name: "InviteAcceptRequest", request: true, value: InviteAcceptRequest{Token: "fixture-invite-token", Password: "fixture-password"}},
 		{name: "ProfileRequest", request: true, value: ProfileRequest{DisplayName: "Alice"}},
@@ -161,23 +165,26 @@ func fixtures() []fixture {
 		}},
 		{name: "Readiness", value: Readiness{
 			Refusal:   &ReadinessRefusal{Code: access.CodeForbidden, Reason: account.ReasonOwnerNeedsBreakGlass},
-			LockedOut: 3, MethodsMadeDormant: 5, MethodsRestored: 4, TemporaryPasswordsWithdrawn: 2,
+			LockedOut: 3, MethodsMadeDormant: 5, MethodsRestored: 4,
 		}},
 		{name: "SignedInResponse", value: SignedInResponse{SessionID: "s1", User: goldenUser(), RecoveryCode: "ABCD-EFGH-JKMN-PQRS", CloneWarning: true}},
 		{name: "SignedInResponse.noCode", absent: "recovery_code", value: SignedInResponse{SessionID: "s1", User: goldenUser()}},
 		{name: "SignInOutcome", value: SignInOutcome{SignedIn: &SignedInResponse{SessionID: "s1", User: goldenUser(), RecoveryCode: "ABCD-EFGH-JKMN-PQRS", CloneWarning: true}}},
 		{name: "SignInOutcome.pending", value: SignInOutcome{Pending: &Pending{
-			Ticket: "fixture-ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP, PendingPasskey, PendingRecoveryCode, PendingPassword}, Recovered: true,
+			Ticket: "fixture-ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP, PendingPasskey}, Recovered: true,
 		}}},
-		{name: "SignInOutcome.credentialSet", value: SignInOutcome{CredentialSet: &CredentialSetResponse{RecoveryCode: "ABCD-EFGH-JKMN-PQRS"}}},
 		{name: "EnrolmentOutcome", value: EnrolmentOutcome{SignedIn: &SignedInResponse{SessionID: "s1", User: goldenUser(), RecoveryCode: "ABCD-EFGH-JKMN-PQRS", CloneWarning: true}}},
 		{name: "EnrolmentOutcome.waiting", value: EnrolmentOutcome{WaitingApproval: true, RecoveryCode: "ABCD-EFGH-JKMN-PQRS"}},
-		{name: "EnrolmentOutcome.credentialSet", value: EnrolmentOutcome{CredentialSet: &CredentialSetResponse{RecoveryCode: "ABCD-EFGH-JKMN-PQRS"}}},
 		{name: "RegistrationOutcome", value: RegistrationOutcome{SignedIn: &SignedInResponse{SessionID: "s1", User: goldenUser(), RecoveryCode: "ABCD-EFGH-JKMN-PQRS", CloneWarning: true}}},
-		{name: "RegistrationOutcome.pending", value: RegistrationOutcome{Pending: &Pending{
-			Ticket: "fixture-ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP, PendingPasskey, PendingRecoveryCode, PendingPassword}, Recovered: true,
+		{name: "RegistrationOutcome.pending", unset: []string{"RegistrationOutcome.Pending.Recovered"}, value: RegistrationOutcome{Pending: &Pending{
+			Ticket: "fixture-ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP, PendingPasskey},
 		}}},
 		{name: "RegistrationOutcome.waiting", value: RegistrationOutcome{WaitingApproval: true}},
+		{name: "AdminCodeOutcome", unset: []string{"AdminCodeOutcome.Pending.Recovered"}, value: AdminCodeOutcome{Pending: &Pending{
+			Ticket: "fixture-ticket", Next: account.NextSetCredential, Methods: []PendingMethod{PendingPassword, PendingPasskey},
+		}}},
+		{name: "AdminCodeOutcome.signIn", value: AdminCodeOutcome{SignIn: "alice"}},
+		{name: "AdminCodeOutcome.sso", value: AdminCodeOutcome{SSO: true}},
 		{name: "RegisterPasswordRequest", value: RegisterPasswordRequest{Username: "alice", Password: "correct horse battery"}},
 		{name: "RegisterPasskeyBeginRequest", value: RegisterPasskeyBeginRequest{Username: "alice"}},
 		{name: "PendingTOTPBeginResponse", value: PendingTOTPBeginResponse{URI: "otpauth://totp/Example:alice?secret=GEZDGNBVGY3TQOJQ&issuer=Example&algorithm=SHA1&digits=6&period=30", Text: "GEZDGNBVGY3TQOJQ"}},
@@ -217,7 +224,7 @@ func fixtures() []fixture {
 		{name: "TokenResponse", value: TokenResponse{ExpiresAt: goldenLater, Token: "fixture-token"}},
 		{name: "TokenView", value: TokenView{
 			ID: "0123456789abcdef0123456789abcdef", CreatedAt: goldenTime, ExpiresAt: goldenLater, Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol",
-			IssuerLineage: []int64{3, 5}, IssuedByKey: 5,
+			IssuerLineage: []int64{3, 5}, IssuedByKey: 5, IssuedByUser: 7,
 		}},
 		{name: "PasskeyEndpointsResponse", value: PasskeyEndpointsResponse{
 			Enroll: "https://app.example.com/account/passkeys/new", Manage: "https://app.example.com/account/passkeys",
@@ -902,8 +909,8 @@ func writeWireDir(t *testing.T, files map[string][]byte, engine map[string]bool)
 
 // checkFixture decodes f's wire bytes strictly back into its type: a
 // request equals the value that wrote it, a variant lacks its absent key,
-// and every main fixture sets every field, so no omitempty key is missing
-// from the file.
+// and every main fixture sets every field but its unset ones, so no
+// omitempty key its route sends is missing from the file.
 func checkFixture(t *testing.T, f *fixture) {
 	t.Helper()
 	b := fixtureBytes(t, f)
@@ -928,11 +935,13 @@ func checkFixture(t *testing.T, f *fixture) {
 		return
 	}
 	if isUnion(t, typ) {
-		checkArm(t, got.Elem())
+		checkArm(t, got.Elem(), f.unset)
 		return
 	}
 	for _, path := range zeroFields(got.Elem(), typ.Name()) {
-		t.Errorf("%s is zero in the fixture", path)
+		if !slices.Contains(f.unset, path) {
+			t.Errorf("%s is zero in the fixture", path)
+		}
 	}
 }
 
@@ -949,8 +958,8 @@ func fieldsType(t *testing.T, name string) reflect.Type {
 }
 
 // checkArm requires union value v to set exactly one arm, and every field
-// of that arm and every field beside the arms.
-func checkArm(t *testing.T, v reflect.Value) {
+// of that arm and every field beside the arms but the unset ones.
+func checkArm(t *testing.T, v reflect.Value, unset []string) {
 	t.Helper()
 	typ := v.Type()
 	fields := map[string][]int{} // an arm: its fields
@@ -974,9 +983,74 @@ func checkArm(t *testing.T, v reflect.Value) {
 			f = f.Elem()
 		}
 		for _, path := range zeroFields(f, typ.Name()+"."+typ.Field(i).Name) {
-			t.Errorf("%s is zero in the fixture", path)
+			if !slices.Contains(unset, path) {
+				t.Errorf("%s is zero in the fixture", path)
+			}
 		}
 	}
+}
+
+// requireAnswerShape requires body, a route's real answer, to have the
+// shape of the fixture file name (answerShape): the same object keys, the
+// same next, methods and recovered values, and each other value of the same
+// JSON kind.
+func requireAnswerShape(t *testing.T, name string, body []byte) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(wireDir, name+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want, got any
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(answerShape(got), answerShape(want)) {
+		t.Errorf("answer %s has not the shape of fixture %s: %s", body, name, raw)
+	}
+}
+
+// answerShape is v with each value replaced by its JSON kind, an array's
+// elements included, but a pending step's next, methods and recovered,
+// which the route decides and the fixture must state as it does.
+func answerShape(v any) any {
+	switch x := v.(type) {
+	case nil:
+		return "null"
+	case map[string]any:
+		out := map[string]any{}
+		for k, e := range x {
+			if stepField(k, e) {
+				out[k] = e
+				continue
+			}
+			out[k] = answerShape(e)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = answerShape(e)
+		}
+		return out
+	}
+	return reflect.TypeOf(v).String()
+}
+
+// stepField reports whether key k with value e is a pending step's next
+// (a string), methods (an array) or recovered (a boolean).
+func stepField(k string, e any) bool {
+	switch e.(type) {
+	case string:
+		return k == "next"
+	case []any:
+		return k == "methods"
+	case bool:
+		return k == "recovered"
+	}
+	return false
 }
 
 // zeroFields names every exported field under v left at its zero value.

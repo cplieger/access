@@ -236,7 +236,7 @@ func registrationFullScenarios() map[string]scenario {
 func TestRegistrationFullIsClosed(t *testing.T) {
 	t.Parallel()
 	for route, sc := range registrationFullScenarios() {
-		t.Run(route+"/full", func(t *testing.T) {
+		t.Run(route+"_full", func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, sc.opts)
 			got := e.requireRefused(t, do(e.route(t, route), sc.arrange(t, e)), access.CodeRegistrationClosed)
@@ -245,7 +245,7 @@ func TestRegistrationFullIsClosed(t *testing.T) {
 			}
 		})
 	}
-	t.Run("authRegisterPassword/off", func(t *testing.T) {
+	t.Run("authRegisterPassword_off", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{owner: true})
 		w := do(e.route(t, "authRegisterPassword"), e.post(t, "authRegisterPassword", registerBody(t, "carol", testPassword)))

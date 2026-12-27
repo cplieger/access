@@ -144,8 +144,9 @@ func TestRouteExpectations(t *testing.T) {
 
 // TestDescriptorAnswersReasons: a route's Answers carry each reason its
 // operation can refuse with. A chosen password is refused for every
-// PasswordRejection but the temporary one, which only the password
-// replacing a temporary password can be.
+// PasswordRejection but the admin code one, which only the password an
+// admin code's set-credential step sets can be, and unchanged, which only
+// a change can be.
 func TestDescriptorAnswersReasons(t *testing.T) {
 	t.Parallel()
 	reasonsOf := func(name string, code access.Code) []string {
@@ -158,12 +159,15 @@ func TestDescriptorAnswersReasons(t *testing.T) {
 	}
 	var chosen []string
 	for _, r := range access.PasswordRejections() {
-		if r != access.PasswordIsTemporary && r != access.PasswordUnchanged {
+		if r != access.PasswordIsAdminCode && r != access.PasswordUnchanged {
 			chosen = append(chosen, string(r))
 		}
 	}
-	also := func(r access.PasswordRejection) []string {
-		out := append(slices.Clone(chosen), string(r))
+	also := func(rs ...access.PasswordRejection) []string {
+		out := slices.Clone(chosen)
+		for _, r := range rs {
+			out = append(out, string(r))
+		}
 		slices.Sort(out)
 		return out
 	}
@@ -175,7 +179,7 @@ func TestDescriptorAnswersReasons(t *testing.T) {
 	}{
 		{"authPasswordSet", access.CodePasswordRejected, also(access.PasswordUnchanged)},
 		{"authRegisterPassword", access.CodePasswordRejected, chosen},
-		{"authLoginSetPassword", access.CodePasswordRejected, also(access.PasswordIsTemporary)},
+		{"authLoginSetPassword", access.CodePasswordRejected, also(access.PasswordIsAdminCode)},
 	} {
 		if got := reasonsOf(c.route, c.code); !slices.Equal(got, c.want) {
 			t.Errorf("%s %s reasons %q, want %q", c.route, c.code, got, c.want)

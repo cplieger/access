@@ -118,18 +118,25 @@ func TestDefaultConfig(t *testing.T) {
 	}
 }
 
-func TestNewRefusesNilDevices(t *testing.T) {
+func TestNewRefusesDevicesWithoutAKey(t *testing.T) {
 	t.Parallel()
-	l, err := New(t.Context(), DefaultConfig())
-	var ce *ConfigError
-	if l != nil || !errors.As(err, &ce) {
-		t.Fatalf("New(DefaultConfig()) = (%v, %v), want (nil, *ConfigError)", l, err)
-	}
-	if ce.Field != "Devices" {
-		t.Errorf("Field = %q, want Devices", ce.Field)
-	}
-	if !errors.Is(err, ErrConfigInvalid) {
-		t.Errorf("errors.Is(%v, ErrConfigInvalid) = false", err)
+	for name, devices := range map[string]*access.Sealer{"nil": nil, "zero Sealer": new(access.Sealer)} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cfg := DefaultConfig()
+			cfg.Devices = devices
+			l, err := New(t.Context(), cfg)
+			var ce *ConfigError
+			if l != nil || !errors.As(err, &ce) {
+				t.Fatalf("New with a %s Devices = (%v, %v), want (nil, *ConfigError)", name, l, err)
+			}
+			if ce.Field != "Devices" {
+				t.Errorf("Field = %q, want Devices", ce.Field)
+			}
+			if !errors.Is(err, ErrConfigInvalid) {
+				t.Errorf("errors.Is(%v, ErrConfigInvalid) = false", err)
+			}
+		})
 	}
 }
 
@@ -208,7 +215,7 @@ func TestAttemptConcurrentExact(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			l, _ := newTest(t, cfg)
-			cookie := l.DeviceCookie(UserKey(1), access.Secret{})
+			cookie := l.DeviceCookie(UserKey(1), 0, access.Secret{})
 			attempts := make([]Attempt, n)
 			for i := range attempts {
 				attempts[i] = mk(cookie, i)
@@ -337,7 +344,7 @@ func TestCancelDoesNotCount(t *testing.T) {
 	t.Run("device", func(t *testing.T) {
 		t.Parallel()
 		l, _ := newTest(t, cfg)
-		cookie := l.DeviceCookie(UserKey(1), access.Secret{})
+		cookie := l.DeviceCookie(UserKey(1), 0, access.Secret{})
 		trusted := func(ip string) Attempt {
 			return Attempt{IP: ipOf(ip), Account: UserKey(1), Device: cookie}
 		}
@@ -373,7 +380,7 @@ func TestSucceedKeepsPendingAttempts(t *testing.T) {
 			alice := UserKey(1)
 			var cookie access.Secret
 			if name == "device" {
-				cookie = l.DeviceCookie(alice, access.Secret{})
+				cookie = l.DeviceCookie(alice, 0, access.Secret{})
 			}
 			attempt := func(ip string) Attempt { return Attempt{IP: ipOf(ip), Account: alice, Device: cookie} }
 			admit(t, l, attempt("192.0.2.1")).Fail()
@@ -440,16 +447,16 @@ func TestIPv6Slash64(t *testing.T) {
 		prefix int
 		shared bool
 	}{
-		{"one /64", ipOf("2001:db8::1"), ipOf("2001:db8::ffff:ffff:ffff:ffff"), 64, true},
-		{"next /64", ipOf("2001:db8::1"), ipOf("2001:db8:0:1::1"), 64, false},
+		{"one 64-bit prefix", ipOf("2001:db8::1"), ipOf("2001:db8::ffff:ffff:ffff:ffff"), 64, true},
+		{"next 64-bit prefix", ipOf("2001:db8::1"), ipOf("2001:db8:0:1::1"), 64, false},
 		{"4in6", ipOf("::ffff:192.0.2.1"), ipOf("192.0.2.1"), 64, true},
-		{"IPv4 /32", ipOf("192.0.2.1"), ipOf("192.0.2.2"), 64, false},
+		{"IPv4 per address", ipOf("192.0.2.1"), ipOf("192.0.2.2"), 64, false},
 		{"zones", ipOf("fe80::1%eth0"), ipOf("fe80::2%eth1"), 64, true},
 		{"unknown", IPKey(netip.Addr{}), IP{}, 64, true},
 		{"unknown apart from ::", IPKey(netip.Addr{}), ipOf("::"), 64, false},
-		{"one /48", ipOf("2001:db8::1"), ipOf("2001:db8:0:ffff::1"), 48, true},
-		{"next /48", ipOf("2001:db8::1"), ipOf("2001:db8:1::1"), 48, false},
-		{"/128", ipOf("2001:db8::1"), ipOf("2001:db8::2"), 128, false},
+		{"one 48-bit prefix", ipOf("2001:db8::1"), ipOf("2001:db8:0:ffff::1"), 48, true},
+		{"next 48-bit prefix", ipOf("2001:db8::1"), ipOf("2001:db8:1::1"), 48, false},
+		{"128-bit prefix", ipOf("2001:db8::1"), ipOf("2001:db8::2"), 128, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -625,7 +632,7 @@ func TestDeviceBucketIsolation(t *testing.T) {
 		t.Helper()
 		l, _ := newTest(t, cfg)
 		admit(t, l, Attempt{IP: browser, Account: alice}).Succeed()
-		cookie := l.DeviceCookie(alice, access.Secret{})
+		cookie := l.DeviceCookie(alice, 0, access.Secret{})
 		for i := range 3 {
 			admit(t, l, Attempt{IP: nthIP(i), Account: alice}).Fail()
 		}
@@ -650,7 +657,7 @@ func TestDeviceBucketIsolation(t *testing.T) {
 			admit(t, l, Attempt{IP: browser, Account: alice, Device: cookie}).Fail()
 		}
 		refuseIn(t, l, Attempt{IP: browser, Account: alice, Device: cookie}, "device")
-		other := l.DeviceCookie(alice, access.Secret{})
+		other := l.DeviceCookie(alice, 0, access.Secret{})
 		if !admit(t, l, Attempt{IP: browser, Account: alice, Device: other}).Trusted() {
 			t.Error("a second device of alice is untrusted")
 		}
@@ -672,7 +679,7 @@ func TestDeviceBucketIsolation(t *testing.T) {
 		c.Device = Rate{Limit: 10, Window: time.Hour}
 		l, _ := newTest(t, c)
 		admit(t, l, Attempt{IP: browser, Account: alice}).Succeed()
-		cookie := l.DeviceCookie(alice, access.Secret{})
+		cookie := l.DeviceCookie(alice, 0, access.Secret{})
 		for range 3 {
 			admit(t, l, Attempt{IP: browser, Account: alice, Device: cookie}).Fail()
 		}
@@ -700,7 +707,7 @@ func TestDeviceCookiePayloadSize(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			cookie := l.DeviceCookie(acct, access.Secret{})
+			cookie := l.DeviceCookie(acct, 0, access.Secret{})
 			if got := len(cookie.Reveal()); got != 98 {
 				t.Errorf("device cookie is %d characters, want 98", got)
 			}
@@ -976,7 +983,7 @@ func TestRefusedAttemptAddsNothing(t *testing.T) {
 		c := cfg
 		c.Device.Limit = 2
 		l, _ := newTest(t, c)
-		cookie := l.DeviceCookie(alice, access.Secret{})
+		cookie := l.DeviceCookie(alice, 0, access.Secret{})
 		dev := admit(t, l, Attempt{IP: ipA, Account: alice, Device: cookie})
 		dev.Fail()
 		admit(t, l, Attempt{IP: ipB, Account: alice, Device: cookie}).Fail()
@@ -998,7 +1005,7 @@ func TestRefusedAttemptAddsNothing(t *testing.T) {
 		refuseIn(t, l, Attempt{IP: ipA, Account: alice}, "ip")
 		refuseIn(t, l, Attempt{IP: ipA, Account: UserKey(3)}, "ip")
 		dave := UserKey(4)
-		refuseIn(t, l, Attempt{IP: ipA, Account: dave, Device: l.DeviceCookie(dave, access.Secret{})}, "ip")
+		refuseIn(t, l, Attempt{IP: ipA, Account: dave, Device: l.DeviceCookie(dave, 0, access.Secret{})}, "ip")
 		after := stateOfAttempts(l)
 		checkKept(t, "ip", before.ip, after.ip, keyA)
 		checkKept(t, "account", before.account, after.account, alice, bob)
@@ -1202,13 +1209,13 @@ func TestPrune(t *testing.T) {
 	l, clk := newTest(t, cfg)
 	stale := Attempt{IP: ipOf("192.0.2.1"), Account: UserKey(6)}
 	admit(t, l, stale).Fail()
-	cookie := l.DeviceCookie(UserKey(1), access.Secret{})
+	cookie := l.DeviceCookie(UserKey(1), 0, access.Secret{})
 	admit(t, l, Attempt{IP: ipOf("192.0.2.1"), Account: UserKey(1), Device: cookie}).Fail()
 	if err := l.Request(stale.IP); err != nil {
 		t.Fatal(err)
 	}
 	known := func(id int64) {
-		if _, ok := l.KnownBrowser(l.DeviceCookie(UserKey(id), access.Secret{})); !ok {
+		if _, _, ok := l.KnownBrowser(l.DeviceCookie(UserKey(id), 0, access.Secret{})); !ok {
 			t.Fatalf("KnownBrowser(user %d) = false", id)
 		}
 	}
@@ -1445,7 +1452,7 @@ func TestEvictionWarningPerDimension(t *testing.T) {
 	admit(t, l, Attempt{IP: nthIP(1), Account: NameKey("a")}).Fail()
 	admit(t, l, Attempt{IP: nthIP(2), Account: NameKey("b")}).Fail()
 	c := UserKey(3)
-	for i, cookie := range []access.Secret{l.DeviceCookie(c, access.Secret{}), l.DeviceCookie(c, access.Secret{})} {
+	for i, cookie := range []access.Secret{l.DeviceCookie(c, 0, access.Secret{}), l.DeviceCookie(c, 0, access.Secret{})} {
 		r := admit(t, l, Attempt{IP: nthIP(3 + i), Account: c, Device: cookie})
 		if !r.Trusted() {
 			t.Fatalf("device %d untrusted", i)
@@ -1458,8 +1465,25 @@ func TestEvictionWarningPerDimension(t *testing.T) {
 		}
 	}
 	for _, id := range []int64{3, 4} {
-		if _, ok := l.KnownBrowser(l.DeviceCookie(UserKey(id), access.Secret{})); !ok {
+		if _, _, ok := l.KnownBrowser(l.DeviceCookie(UserKey(id), 0, access.Secret{})); !ok {
 			t.Fatalf("KnownBrowser(user %d) = false", id)
+		}
+	}
+	// The granted bucket and the admin-code window have fixed rates (3 and
+	// 10), so each fills one key to its limit before a second key evicts it;
+	// the granted attempts omit the IP, which keeps the ip count above.
+	first, _ := l.GrantedCookie(c, 0, access.Secret{})
+	second, _ := l.GrantedCookie(c, 0, access.Secret{})
+	for i, cookie := range []access.Secret{first, second} {
+		for range 3 - 2*i {
+			admit(t, l, Attempt{Account: c, Device: cookie, OmitIP: true}).Fail()
+		}
+	}
+	for i, n := range []int{10, 1} {
+		for range n {
+			if err := l.AdminCodeMiss(nthIP(1 + i)); err != nil {
+				t.Fatalf("AdminCodeMiss %d: %v", i, err)
+			}
 		}
 	}
 	l.tick()
@@ -1470,7 +1494,7 @@ func TestEvictionWarningPerDimension(t *testing.T) {
 		}
 		got[wn.dim] += wn.evicted
 	}
-	want := map[string]int64{"ip": 3, "account": 1, "device": 1, "request": 1, "trusted": 1}
+	want := map[string]int64{"ip": 3, "account": 1, "device": 1, "granted_device": 1, "request": 1, "trusted": 1, "admin_code": 1}
 	if !maps.Equal(got, want) || len(w.all()) != len(want) {
 		t.Errorf("warnings = %+v, want one per dimension with evicted %v", w.all(), want)
 	}
@@ -1715,7 +1739,7 @@ func TestMaskAccountLimit(t *testing.T) {
 	t.Run("a valid device cookie's full bucket still refuses", func(t *testing.T) {
 		t.Parallel()
 		l, _ := newTest(t, cfg)
-		cookie := l.DeviceCookie(UserKey(1), access.Secret{})
+		cookie := l.DeviceCookie(UserKey(1), 0, access.Secret{})
 		admit(t, l, masked(ip, 1, cookie)).Fail()
 		refuseIn(t, l, masked(other, 1, cookie), "device")
 	})
@@ -1780,7 +1804,7 @@ func TestAttemptOmitIP(t *testing.T) {
 	t.Run("device window still refuses", func(t *testing.T) {
 		t.Parallel()
 		l, _ := newTest(t, cfg)
-		cookie := l.DeviceCookie(UserKey(1), access.Secret{})
+		cookie := l.DeviceCookie(UserKey(1), 0, access.Secret{})
 		r := admit(t, l, omitted(1, cookie))
 		if !r.Trusted() {
 			t.Fatal("the device cookie was not trusted")

@@ -89,23 +89,6 @@ func TestOIDCConfirmRoute(t *testing.T) {
 		}
 		e.requireLinkRotated(t, w, "alice")
 	})
-	t.Run("admin_link_needs_a_confirm", func(t *testing.T) {
-		e := newEnv(t, envOptions{})
-		secret := e.issueForAdminLink(t, true)
-		b := newBrowser(t, e.notLinkedCookie(t))
-		rt := e.route(t, "authOIDCLinkByAdmin")
-		body := jsonBody(t, PendingLinkByAdminRequest{Attempt: b.attempt(t, e), Username: "alice", TemporaryPassword: secret.Reveal()})
-		w := b.send(rt, request(rt, body))
-		if got := e.requireRefused(t, w, access.CodeOIDCFailed); got.Reason != ReasonConfirmRequired {
-			t.Fatalf("an admin link before the confirm: %s/%s, want confirm_required", got.Code, got.Reason)
-		}
-		if loc := location(t, e.confirmLanding(t, b, e.idp)); loc != "/signin?oidc=confirmed" {
-			t.Fatalf("confirm callback Location %q, want /signin?oidc=confirmed", loc)
-		}
-		if w := b.send(rt, request(rt, body)); w.Code != http.StatusOK || e.user(t, "alice").OIDC != idpIdentity(testIssuer) {
-			t.Fatalf("the admin link after the confirm = %d %s, want alice linked", w.Code, w.Body.String())
-		}
-	})
 	t.Run("other_provider_account", func(t *testing.T) {
 		e, b, _ := notLinked(t, envOptions{})
 		subject := "other-subject"

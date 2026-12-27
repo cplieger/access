@@ -236,7 +236,7 @@ var inviteWrite = keyWrite{
 	check: func(t *testing.T, e *raceEnv, change int) {
 		toks := e.kTokens(t)
 		switch change {
-		case 1, 2, 5, 6:
+		case 1, 2, 5, 6, 7:
 			if len(toks) != 0 {
 				t.Errorf("after change %d K's invite is still stored", change)
 			}
@@ -248,7 +248,7 @@ var inviteWrite = keyWrite{
 			if len(toks) != 1 || toks[0].ExpiresAt.After(e.t) {
 				t.Errorf("after the expiry K's tokens are %+v, want one expiring with K", toks)
 			}
-		case 4, 7:
+		case 4:
 			if len(toks) != 1 {
 				t.Errorf("after change %d K's tokens are %d, want the invite it issued, refused at redemption", change, len(toks))
 			}
@@ -463,11 +463,11 @@ func TestKeyWriteRaces(t *testing.T) {
 			changes = append(slices.Clone(keyChanges), promoteTarget)
 		}
 		for _, ch := range changes {
-			t.Run(w.name+"/change_first/"+ch.name, func(t *testing.T) {
+			t.Run(w.name+"_change_first_"+ch.name, func(t *testing.T) {
 				t.Parallel()
 				raceRun(t, w, ch, policy, true, refusal(ch.n))
 			})
-			t.Run(w.name+"/write_first/"+ch.name, func(t *testing.T) {
+			t.Run(w.name+"_write_first_"+ch.name, func(t *testing.T) {
 				t.Parallel()
 				raceRun(t, w, ch, policy, false, committed)
 			})
@@ -475,7 +475,7 @@ func TestKeyWriteRaces(t *testing.T) {
 	}
 	demote := keyChanges[6]
 	for order, changeFirst := range map[string]bool{"change_first": true, "write_first": false} {
-		t.Run("CreateAPIKey/demotion_without_keys_admin_only/"+order, func(t *testing.T) {
+		t.Run("CreateAPIKey_demotion_without_keys_admin_only_"+order, func(t *testing.T) {
 			t.Parallel()
 			raceRun(t, mintOf("read"), demote, account.RolePolicy{}, changeFirst, committed)
 		})
@@ -522,7 +522,7 @@ var acceptWrite = keyWrite{
 		}
 		left := len(e.kTokens(t))
 		switch change {
-		case 1, 2, 5, 6:
+		case 1, 2, 5, 6, 7:
 			if left != 0 {
 				t.Errorf("after change %d K's spare invite is still stored", change)
 			}
@@ -550,11 +550,11 @@ func TestKeyConsumptionRaces(t *testing.T) {
 	}
 	policy := account.RolePolicy{KeysAdminOnly: true}
 	for _, ch := range keyChanges {
-		t.Run("AcceptInvitePassword/change_first/"+ch.name, func(t *testing.T) {
+		t.Run("AcceptInvitePassword_change_first_"+ch.name, func(t *testing.T) {
 			t.Parallel()
 			raceRun(t, acceptWrite, ch, policy, true, refused)
 		})
-		t.Run("AcceptInvitePassword/accept_first/"+ch.name, func(t *testing.T) {
+		t.Run("AcceptInvitePassword_accept_first_"+ch.name, func(t *testing.T) {
 			t.Parallel()
 			raceRun(t, acceptWrite, ch, policy, false, committed)
 		})

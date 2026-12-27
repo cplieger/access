@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/errcode"
@@ -26,9 +27,11 @@ type fakeOwner struct {
 	after  error
 	race   func()            // runs before commit
 	wrap   func(error) error // when set, what Owner answers for commit's error
-	codes  []errcode.Code
-	mu     sync.Mutex
-	calls  []ownerCall
+	// commitCtx, when set, is the context Owner hands commit, from its own.
+	commitCtx func(context.Context) context.Context
+	codes     []errcode.Code
+	mu        sync.Mutex
+	calls     []ownerCall
 }
 
 type ownerCall struct {
@@ -56,6 +59,9 @@ func (o *fakeOwner) Owner(ctx context.Context, choice []byte, commit func(contex
 	}
 	if o.race != nil {
 		o.race()
+	}
+	if o.commitCtx != nil {
+		ctx = o.commitCtx(ctx)
 	}
 	call.person, call.commitErr = commit(ctx)
 	switch {
@@ -233,6 +239,69 @@ func TestFirstOwnerRunsAroundTheOwnerWrite(t *testing.T) {
 			t.Errorf("Owner calls = %+v, want one at the finish with the draft's choice and the owner's ID", calls)
 		}
 	})
+}
+
+// commitMark is the value the context a fakeOwner hands commit carries.
+type commitMark struct{}
+
+func TestFirstOwnerWriteRunsUnderCommitsContext(t *testing.T) {
+	t.Parallel()
+	for _, flow := range []string{"setup", "totp_enrolment", "passkey_enrolment"} {
+		t.Run(flow, func(t *testing.T) {
+			t.Parallel()
+			fs := newFaultStore()
+			var handed context.Context
+			deadline := time.Now().Add(time.Hour)
+			o := &fakeOwner{codes: lifecycleCodes, commitCtx: func(ctx context.Context) context.Context {
+				var cancel context.CancelFunc
+				handed, cancel = context.WithDeadline(context.WithValue(context.WithoutCancel(ctx), commitMark{}, flow), deadline)
+				t.Cleanup(cancel)
+				return handed
+			}}
+			r := ruleOn
+			if flow == "setup" {
+				r = noSetupToken()
+			}
+			f := newSF(t, r, pwOptions{store: fs, edit: func(c *account.Config) { c.FirstOwner = o }})
+			o.store = f.mem
+			var err error
+			switch flow {
+			case "setup":
+				fs.resetRecord()
+				_, err = f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
+			case "totp_enrolment":
+				ticket := setupDraft(t, f, localClient, setupIn("owner"), access.MethodTOTP, access.MethodPasskey)
+				fs.resetRecord()
+				_, _, err = pendingEnrolTOTP(t, f, localClient, ticket)
+			default:
+				ticket := setupDraft(t, f, localClient, setupIn("owner"), access.MethodTOTP, access.MethodPasskey)
+				fs.resetRecord()
+				_, err = pendingEnrolPasskey(t, f, localClient, ticket, accesstest.NewPasskeyDevice(t))
+			}
+			if err != nil {
+				t.Fatalf("%s = %v, want the owner created", flow, err)
+			}
+			calls := fs.recorded()
+			write := 0
+			for _, c := range calls {
+				if c.name == "CreateInitialUser" {
+					write = c.update
+				}
+			}
+			if write == 0 {
+				t.Fatal("no Update created the owner")
+			}
+			for _, c := range calls {
+				if c.update != write {
+					continue
+				}
+				got, has := c.ctx.Deadline()
+				if c.ctx.Value(commitMark{}) != flow || c.ctx.Done() != handed.Done() || !has || !got.Equal(deadline) {
+					t.Errorf("the owner write's %s ran under another context than the one Owner handed commit", c.name)
+				}
+			}
+		})
+	}
 }
 
 // skippingOwner answers nil without running commit.

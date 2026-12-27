@@ -1,6 +1,7 @@
 package accesshttp
 
 import (
+	"context"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -32,6 +33,23 @@ func (e *env) setPasskeyFinish(t testing.TB, ticket string, dev *accesstest.Pass
 	return finish(e.route(t, "authLoginSetPasskeyFinish"), pc.ID, body)
 }
 
+// ruleAtUpdate turns the second-factor rule on before the first Update
+// after armed is set runs, as another verification under the rule would
+// while a step runs.
+type ruleAtUpdate struct {
+	account.Store
+	armed *atomic.Bool
+}
+
+func (s ruleAtUpdate) Update(ctx context.Context, fn func(tx account.Tx) error) error {
+	if s.armed.CompareAndSwap(true, false) {
+		if err := s.SetSessionPolicy(ctx, account.SessionPolicy{RequireSecondFactor: true}); err != nil {
+			return err
+		}
+	}
+	return s.Store.Update(ctx, fn)
+}
+
 func setCredentialScenarios() map[scenarioKey]scenario {
 	out := map[scenarioKey]scenario{}
 	addSetPasswordScenarios(out)
@@ -44,7 +62,7 @@ func addSetPasswordScenarios(out map[scenarioKey]scenario) {
 	own := func(password string) func(t *testing.T, e *env) *http.Request {
 		return func(t *testing.T, e *env) *http.Request {
 			e.createUser(t, "alice", access.RoleUser)
-			ticket, _ := e.temporaryTicket(t, "alice")
+			ticket, _ := e.codeTicket(t, "alice")
 			return e.setPassword(t, testOrigin, ticket, password)
 		}
 	}
@@ -73,6 +91,13 @@ func addSetPasswordScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{route, access.CodePasswordLoginDisabled}] = scenario{opts: with(passkeys, envOptions{rules: func(r *account.Rules) { r.DisablePasswordLogin = true }}), arrange: own(chosenPassword)}
 	out[scenarioKey{route, access.CodePasswordRejected}] = scenario{arrange: own("short")}
 	out[scenarioKey{route, access.CodeBreachCheckUnavailable}] = scenario{opts: breachDown, arrange: own(chosenPassword)}
+	// The rule applied while the step ran refuses its one-factor session.
+	armed := &atomic.Bool{}
+	out[scenarioKey{route, access.CodeSecondFactorRequired}] = scenario{opts: envOptions{store: func(m *accesstest.MemStore) account.Store { return ruleAtUpdate{Store: m, armed: armed} }}, arrange: func(t *testing.T, e *env) *http.Request {
+		r := own(chosenPassword)(t, e)
+		armed.Store(true)
+		return r
+	}}
 }
 
 func addSetPasskeyScenarios(out map[scenarioKey]scenario) {
@@ -82,7 +107,7 @@ func addSetPasskeyScenarios(out map[scenarioKey]scenario) {
 	}
 	ownTicket := func(t *testing.T, e *env) string {
 		e.createUser(t, "alice", access.RoleUser)
-		ticket, _ := e.temporaryTicket(t, "alice")
+		ticket, _ := e.codeTicket(t, "alice")
 		return ticket
 	}
 	beginOwn := func(t *testing.T, e *env) *http.Request { return beginOf(t, e, ownTicket(t, e)) }

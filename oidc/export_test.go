@@ -25,3 +25,6 @@ var ErrResponseTooLarge = bodycap.ErrTooLarge
 
 // MaxInviteHashBytes is the longest invite hash a flow accepts.
 const MaxInviteHashBytes = maxInviteHashBytes
+
+// CodeDigestBytes is the size of a recovery flow's code digest.
+const CodeDigestBytes = codeDigestBytes

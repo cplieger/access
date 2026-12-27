@@ -156,15 +156,14 @@ func TestEqualWorkArms(t *testing.T) {
 			for _, c := range calls {
 				shape = append(shape, fmt.Sprintf("%s@%d", c.name, c.update))
 			}
-			// Every arm reads the name's user once before the limiter,
-			// then its temporary password, user ID 0 for an unknown name,
-			// so a record's absence costs the same.
-			want := []string{"UserByUsername@0", "Update" + count, "UserByUsername" + count, "TemporaryPasswordByUserID" + count, "SSOMode" + count, "AuthFailure" + count, "PutAuthFailure" + count}
+			// Every arm reads the name's user once before the limiter and
+			// makes the same count, so a record's absence costs the same.
+			want := []string{"UserByUsername@0", "Update" + count, "UserByUsername" + count, "SSOMode" + count, "AuthFailure" + count, "PutAuthFailure" + count}
 			if !slices.Equal(shape, want) {
 				t.Fatalf("store calls = %v, want %v and nothing after", shape, want)
 			}
-			if name := calls[5].arg; !isHexName(name) || calls[6].arg != name {
-				t.Errorf("record names = %q read, %q written; want one 64-hex name", name, calls[6].arg)
+			if name := calls[4].arg; !isHexName(name) || calls[5].arg != name {
+				t.Errorf("record names = %q read, %q written; want one 64-hex name", name, calls[5].arg)
 			}
 			if got := p.events.all(); len(got) != 0 {
 				t.Errorf("events = %v, want none", got)
@@ -248,7 +247,7 @@ func TestCapPerTrustContext(t *testing.T) {
 		hk.arm(func(ctx context.Context) {
 			hk.disarm()
 			clearPasswordRecords(ctx, t, p)
-			// The sign-in holds alice's name lock here, so the failures
+			// The sign-in waits in this hook, so the failures
 			// that relock come from step-up, which counts the same record.
 			p.failStepUps(t, clientAt(2), pr, account.FailureCap)
 			relock, _ = record(t, p.mem, p.svc, "alice", false)
@@ -520,7 +519,7 @@ func TestKillBetweenCountAndVerify(t *testing.T) {
 	passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 	mustOwner(t, p.mem, "root")
 	fresh := func() *account.Service {
-		svc, err := account.New(t.Context(), otherProcess(t, p.cfg))
+		svc, err := p.newService(t.Context(), otherProcess(t, p.cfg), account.Hooks{})
 		if err != nil {
 			t.Fatalf("New: %v", err)
 		}
@@ -913,5 +912,42 @@ func clearPasswordRecords(ctx context.Context, t *testing.T, p *pwFixture) {
 	t.Helper()
 	if err := p.mem.DeleteAuthFailures(ctx, account.FailureName(p.svc, "alice"), []access.Method{access.MethodPassword}); err != nil {
 		t.Errorf("DeleteAuthFailures between the count and the success = %v", err)
+	}
+}
+
+// TestSignInFormRefusesTemporaryPassword: the sign-in form has no recovery
+// arm. An admin code typed as the password, grouped or not, and a value of
+// the old temporary-password form are wrong passwords, counted as any other
+// and signing nothing in; the code still redeems afterwards, on its own
+// route alone.
+func TestSignInFormRefusesTemporaryPassword(t *testing.T) {
+	t.Parallel()
+	f := issueFixture(t, account.Rules{}, nil)
+	mustOwner(t, f.mem, "root")
+	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	code := issueCode(t, f, alice, account.AdminCodeOptions{Lost: account.LostNothing}).Code
+	typed := []string{code.Reveal(), strings.ReplaceAll(code.Reveal(), "-", ""), "ABCD-EFGH-JKMN-PQRS"}
+	for i, pw := range typed {
+		if _, err := f.step1(t.Context(), clientAt(i+1), "alice", pw); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Errorf("step 1 with %q as the password = %v, want ErrInvalidCredentials", pw, err)
+		}
+	}
+	if rec, _ := record(t, f.mem, f.svc, "alice", false); rec.Count != len(typed) {
+		t.Errorf("alice's failure count = %d, want %d", rec.Count, len(typed))
+	}
+	redeemCode(t, f, clientAt(9), code)
+}
+
+// TestPasswordLoginOffIsAWrongPassword: under Rules.DisablePasswordLogin a
+// password typed on the form, its own or an unknown name's, answers
+// invalid credentials, never password_login_disabled.
+func TestPasswordLoginOffIsAWrongPassword(t *testing.T) {
+	t.Parallel()
+	f := newSF(t, account.Rules{DisablePasswordLogin: true}, pwOptions{})
+	passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
+	for _, name := range []string{"bob", "nobody"} {
+		if _, err := f.step1(t.Context(), localClient, name, goodPassword); !errors.Is(err, account.ErrInvalidCredentials) || errors.Is(err, account.ErrPasswordLoginDisabled) {
+			t.Errorf("a password for %s under DisablePasswordLogin = %v, want ErrInvalidCredentials", name, err)
+		}
 	}
 }

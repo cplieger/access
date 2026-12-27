@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import {
+  parseAdminCodeOutcome,
   parseCeremonyResponse,
   parseKeyCreatedResponse,
   parseKeyView,
@@ -40,6 +41,7 @@ import {
   ssoMode,
 } from "../wire.js";
 import type {
+  AdminCodeRequest,
   AssertionJSON,
   AttestationJSON,
   CodeRequest,
@@ -56,7 +58,6 @@ import type {
   PasswordRequest,
   PendingAttemptRequest,
   PendingCreateRequest,
-  PendingLinkByAdminRequest,
   ProfileRequest,
   RedirectRequest,
   RegisterPasskeyBeginRequest,
@@ -88,6 +89,8 @@ const parseLoginRequest: Validator<LoginRequest> = object({
   username: req(str),
   password: req(str),
 });
+
+const parseAdminCodeRequest: Validator<AdminCodeRequest> = object({ code: req(str) });
 
 const parseRegisterPasswordRequest: Validator<RegisterPasswordRequest> = object({
   username: req(str),
@@ -237,12 +240,6 @@ const parsePendingCreateRequest: Validator<PendingCreateRequest> = object({
   username: req(str),
 });
 
-const parsePendingLinkByAdminRequest: Validator<PendingLinkByAdminRequest> = object({
-  attempt: req(str),
-  username: req(str),
-  temporary_password: req(str),
-});
-
 const parseOwnerRequest: Validator<OwnerRequest> = object({
   owner: req(bool),
 });
@@ -260,6 +257,8 @@ const parseInviteRequest: Validator<InviteRequest> = object({
 // Keyed by the Go type name the fixtures use; wire.node.test.ts pins the keys against index.json
 // in both directions.
 export const validators: Readonly<Record<string, Validator<unknown>>> = {
+  AdminCodeOutcome: parseAdminCodeOutcome,
+  AdminCodeRequest: parseAdminCodeRequest,
   AuthenticationResponseJSON: parseAuthenticationResponseJSON,
   CeremonyResponse: parseCeremonyResponse,
   RegistrationResponseJSON: parseRegistrationResponseJSON,
@@ -277,7 +276,6 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   OwnerRequest: parseOwnerRequest,
   PendingAttemptRequest: parsePendingAttemptRequest,
   PendingCreateRequest: parsePendingCreateRequest,
-  PendingLinkByAdminRequest: parsePendingLinkByAdminRequest,
   Readiness: parseReadiness,
   SSORequest: parseSSORequest,
   PasskeyView: parsePasskeyView,

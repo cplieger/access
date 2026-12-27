@@ -158,8 +158,8 @@ func TestKeyIssuedTokens(t *testing.T) {
 		if err != nil || !found {
 			t.Fatalf("invite not stored: %v", err)
 		}
-		if stored.IssuedByKey != ki.k.key.ID || !stored.ExpiresAt.Equal(ki.k.key.ExpiresAt) || !inv.ExpiresAt.Equal(stored.ExpiresAt) {
-			t.Errorf("invite: issued by %d, stored expiry %v, returned %v; want K %d and K's %v", stored.IssuedByKey, stored.ExpiresAt, inv.ExpiresAt, ki.k.key.ID, ki.k.key.ExpiresAt)
+		if stored.IssuedByKey != ki.k.key.ID || stored.IssuedByUser != ki.root.ID || !stored.ExpiresAt.Equal(ki.k.key.ExpiresAt) || !inv.ExpiresAt.Equal(stored.ExpiresAt) {
+			t.Errorf("invite: issued by key %d of account %d, stored expiry %v, returned %v; want K %d of root %d and K's %v", stored.IssuedByKey, stored.IssuedByUser, stored.ExpiresAt, inv.ExpiresAt, ki.k.key.ID, ki.root.ID, ki.k.key.ExpiresAt)
 		}
 		open := newKeyIssuer(t, 0)
 		now := open.clock.now()
@@ -172,7 +172,7 @@ func TestKeyIssuedTokens(t *testing.T) {
 		return func(t *testing.T, ki *keyIssuer) *account.Service {
 			cfg := otherProcess(t, ki.f.cfg)
 			cfg.ManageUsersScope = scope
-			svc, err := account.New(t.Context(), cfg)
+			svc, err := ki.f.newService(t.Context(), cfg, account.Hooks{})
 			if err != nil {
 				t.Fatalf("account.New: %v", err)
 			}
@@ -387,4 +387,99 @@ func TestKeyExpiryRefusesEveryUse(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestRevokingChangeEndsIssuedInvites walks an offboarded admin back in
+// through her own invite: ann issues an admin-role invite from her session
+// and an invite from her key, a change revokes her standing, and she accepts
+// the first with a password under each mode that admits a password
+// acceptance. The change deletes both invites, so no account comes of them,
+// and root's invite stays usable.
+func TestRevokingChangeEndsIssuedInvites(t *testing.T) {
+	t.Parallel()
+	changes := map[string]func(t *testing.T, w *adminWorld, ann *access.User) error{
+		"disable": func(t *testing.T, w *adminWorld, ann *access.User) error {
+			_, err := w.f.svc.UpdateUser(t.Context(), w.pr, ann.ID, account.UserChange{Enabled: new(false)})
+			return err
+		},
+		"demote": func(t *testing.T, w *adminWorld, ann *access.User) error {
+			_, err := w.f.svc.UpdateUser(t.Context(), w.pr, ann.ID, account.UserChange{Role: new(access.RoleUser)})
+			return err
+		},
+		"delete": func(t *testing.T, w *adminWorld, ann *access.User) error {
+			return w.f.svc.DeleteUser(t.Context(), w.pr, ann.ID)
+		},
+	}
+	for _, mode := range []account.SSOMode{account.SSOAlongside, account.SSOForLinked} {
+		for name, change := range changes {
+			t.Run(mode.String()+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				w := newAdminWorld(t, options{}, nil)
+				if err := w.f.mem.SetSSOMode(t.Context(), mode); err != nil {
+					t.Fatalf("SetSSOMode: %v", err)
+				}
+				ann := mustUser(t, w.f.mem, "ann", access.RoleAdmin)
+				own, err := w.f.svc.CreateInvite(t.Context(), w.f.sessionPrincipal(t, ann, time.Now()), account.NewUser{Username: "annagain", Role: access.RoleAdmin}, 0)
+				if err != nil {
+					t.Fatalf("CreateInvite from ann's session = %v", err)
+				}
+				key := w.f.mint(t, account.OutOfBand("socket"), ann.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
+				if _, err := w.f.svc.CreateInvite(t.Context(), key.p, account.NewUser{Username: "keyed"}, 0); err != nil {
+					t.Fatalf("CreateInvite from ann's key = %v", err)
+				}
+				kept, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "colleague"}, 0)
+				if err != nil {
+					t.Fatalf("CreateInvite from root's session = %v", err)
+				}
+				if err := change(t, w, ann); err != nil {
+					t.Fatalf("%s ann = %v", name, err)
+				}
+				live, err := w.f.mem.LiveOneTimeTokens(t.Context(), []access.TokenPurpose{access.PurposeInvite}, time.Now())
+				if err != nil {
+					t.Fatalf("LiveOneTimeTokens: %v", err)
+				}
+				if len(live) != 1 || live[0].ID != kept.ID {
+					t.Errorf("after the %s the store holds %d invites, want root's alone", name, len(live))
+				}
+				if _, err := w.f.accept(t, own.Plaintext); !errors.Is(err, access.ErrTokenInvalid) {
+					t.Errorf("accepting ann's invite after the %s = %v, want access.ErrTokenInvalid", name, err)
+				}
+				if usernameTaken(t, w.f, "annagain") {
+					t.Errorf("ann's invite created an account after the %s", name)
+				}
+				if _, err := w.f.accept(t, kept.Plaintext); err != nil {
+					t.Errorf("accepting root's invite after ann's %s = %v, want an account", name, err)
+				}
+			})
+		}
+	}
+}
+
+// TestRevokingChangeEndsExpiredInvites: the revoking change deletes an
+// invite of the account that expired and is not swept yet, so a clock
+// stepped back across its expiry does not make it usable again.
+func TestRevokingChangeEndsExpiredInvites(t *testing.T) {
+	t.Parallel()
+	clock := newTestClock(time.Now())
+	w := newAdminWorld(t, options{edit: func(c *account.Config) { c.Now, c.CleanupInterval = clock.now, 1000*time.Hour }}, nil)
+	ann := mustUser(t, w.f.mem, "ann", access.RoleAdmin)
+	at := clock.now()
+	annP, _ := w.f.principalOf(t, &access.Session{ID: newSessionID(t), UserID: ann.ID, AuthMethod: access.MethodPassword, CreatedAt: at, LastActivity: at, AuthTime: at})
+	own, err := w.f.svc.CreateInvite(t.Context(), annP, account.NewUser{Username: "annagain", Role: access.RoleAdmin}, time.Hour)
+	if err != nil {
+		t.Fatalf("CreateInvite from ann's session = %v", err)
+	}
+	clock.add(2 * time.Hour)
+	at = clock.now()
+	root, _ := w.f.principalOf(t, &access.Session{ID: newSessionID(t), UserID: w.root.ID, AuthMethod: access.MethodPassword, CreatedAt: at, LastActivity: at, AuthTime: at})
+	if _, err := w.f.svc.UpdateUser(t.Context(), root, ann.ID, account.UserChange{Enabled: new(false)}); err != nil {
+		t.Fatalf("disable ann = %v", err)
+	}
+	clock.add(-2 * time.Hour)
+	if _, err := w.f.accept(t, own.Plaintext); !errors.Is(err, access.ErrTokenInvalid) {
+		t.Errorf("accepting ann's invite with the clock stepped back = %v, want access.ErrTokenInvalid", err)
+	}
+	if usernameTaken(t, w.f, "annagain") {
+		t.Error("ann's expired invite created an account once the clock stepped back")
+	}
 }

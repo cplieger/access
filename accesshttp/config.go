@@ -31,8 +31,8 @@ type Config struct {
 	Prefix     string       // required, e.g. "/api/auth"; every path not under OIDCPrefix starts with it
 	OIDCPrefix string       // required, the OIDC start and callback routes' prefix
 	// SignInPath is where the OIDC callback sends a browser on a not-linked
-	// outcome and on a failure other than a failed link or step-up, which
-	// returns to its flow's redirect. A value access.ValidateRedirectURI
+	// outcome and on a failure other than an opened link or step-up flow's,
+	// which returns to its flow's redirect. A value access.ValidateRedirectURI
 	// refuses, empty included, is "/".
 	SignInPath string
 	// Pages are the app's own account pages the two .well-known routes

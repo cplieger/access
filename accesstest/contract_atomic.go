@@ -132,22 +132,21 @@ func (c *contract) deleteUserCascade(t *testing.T) {
 		}
 		check(t, "SetTOTP", s.SetTOTP(ctx, newTOTP(holder.ID, 1)))
 		check(t, "SetRecoveryCode", s.SetRecoveryCode(ctx, newRecoveryCode(holder.ID, 1)))
-		check(t, "SetTemporaryPassword", s.SetTemporaryPassword(ctx, newTemporaryPassword(holder.ID, 1)))
 	}
 	if err := s.DeleteUser(ctx, u.ID); err != nil {
 		t.Fatalf("DeleteUser: %v", err)
 	}
-	if got := userRows(t, s, u.ID); got != [7]int{} {
-		t.Errorf("after DeleteUser, sessions, passkeys, keys, attributions, TOTP, recovery code, temporary password = %v, want none", got)
+	if got := userRows(t, s, u.ID); got != [6]int{} {
+		t.Errorf("after DeleteUser, sessions, passkeys, keys, attributions, TOTP, recovery code = %v, want none", got)
 	}
-	if got := userRows(t, s, other.ID); got != [7]int{1, 1, 1, 1, 1, 1, 1} {
+	if got := userRows(t, s, other.ID); got != [6]int{1, 1, 1, 1, 1, 1} {
 		t.Errorf("another user's rows = %v, want one of each untouched", got)
 	}
 }
 
 // userRows counts id's sessions, passkeys, keys, key attributions, TOTP
-// record, recovery code and temporary password.
-func userRows(t *testing.T, s account.Store, id int64) [7]int {
+// record and recovery code.
+func userRows(t *testing.T, s account.Store, id int64) [6]int {
 	t.Helper()
 	ctx := t.Context()
 	sessions, err1 := s.SessionsByUserID(ctx, id)
@@ -156,8 +155,7 @@ func userRows(t *testing.T, s account.Store, id int64) [7]int {
 	attributions, err4 := s.ListKeyAttributions(ctx)
 	_, totp, err5 := s.TOTPByUserID(ctx, id)
 	_, code, err6 := s.RecoveryCodeByUserID(ctx, id)
-	_, temp, err7 := s.TemporaryPasswordByUserID(ctx, id)
-	check(t, "reading the user's rows", errors.Join(err1, err2, err3, err4, err5, err6, err7))
+	check(t, "reading the user's rows", errors.Join(err1, err2, err3, err4, err5, err6))
 	held := func(found bool) int {
 		if found {
 			return 1
@@ -165,7 +163,7 @@ func userRows(t *testing.T, s account.Store, id int64) [7]int {
 		return 0
 	}
 	attributed := countIf(attributions, func(a *access.KeyAttribution) bool { return a.UserID == id })
-	return [7]int{len(sessions), len(passkeys), len(keys), attributed, held(totp), held(code), held(temp)}
+	return [6]int{len(sessions), len(passkeys), len(keys), attributed, held(totp), held(code)}
 }
 
 func countIf[T any](xs []T, match func(*T) bool) int {
@@ -290,7 +288,6 @@ func (c *contract) updateReadsOwn(t *testing.T) {
 		}
 		readsOwnRecord(t, tx, totpKind, u.ID)
 		readsOwnRecord(t, tx, recoveryKind, u.ID)
-		readsOwnRecord(t, tx, temporaryKind, u.ID)
 		check(t, "tx.SetSSOMode", tx.SetSSOMode(ctx, account.SSOOnly))
 		if mode, set, err := tx.SSOMode(ctx); err != nil || mode != account.SSOOnly || !set {
 			t.Errorf("tx.SSOMode after the callback's own SetSSOMode(SSOOnly) = (%d, set %t, %v)", mode, set, err)

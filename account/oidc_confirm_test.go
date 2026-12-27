@@ -80,29 +80,6 @@ func TestOIDCConfirm(t *testing.T) {
 			t.Errorf("%d events after the refusal, want none", n)
 		}
 	})
-	t.Run("admin_link_not_fresh", func(t *testing.T) {
-		t.Parallel()
-		f, _, alice := adminLinkFixture(t, pwOptions{limiter: ipLimit(1)}, nil)
-		cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
-		secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
-		if err := f.adminLink(t, localClient, cookie, "alice", secret); !errors.Is(err, account.ErrConfirmRequired) {
-			t.Fatalf("LinkPendingOIDCByAdmin = %v, want ErrConfirmRequired", err)
-		}
-		if n := len(f.counted.verified()); n != 0 {
-			t.Errorf("%d derivations, want none before a fresh proof", n)
-		}
-		if _, held, err := f.mem.TemporaryPasswordByUserID(t.Context(), alice.ID); err != nil || !held {
-			t.Fatalf("temporary password held %t, %v; want it kept", held, err)
-		}
-		requireUnlinked(t, f, alice)
-		// The refusal counted no attempt: the IP's one attempt still links.
-		if err := f.adminLink(t, localClient, f.confirmedAs(t, cookie, access.Principal{}), "alice", secret); err != nil {
-			t.Fatalf("LinkPendingOIDCByAdmin after the confirm = %v, want linked", err)
-		}
-		if got := storedUser(t, f.mem, alice.ID).OIDC; got != f.rig.identity() {
-			t.Errorf("stored link %+v, want %+v", got, f.rig.identity())
-		}
-	})
 	t.Run("confirm_links", func(t *testing.T) {
 		t.Parallel()
 		f, u, pr, cookie := unconfirmedIn(t, pwOptions{}, accesstest.IdPOptions{})

@@ -269,7 +269,7 @@ func TestSingleUserOIDCIdentity(t *testing.T) {
 			t.Helper()
 			return newOIDCRig(t, accesstest.IdPOptions{Subject: new("other-subject"), Groups: groups})
 		}
-		t.Run(name+"/other_identity_sign_in", func(t *testing.T) {
+		t.Run(name+"_other_identity_sign_in", func(t *testing.T) {
 			t.Parallel()
 			f, _ := setup(t, nil, "staff")
 			*f.rig = *other(t, "staff")
@@ -285,7 +285,7 @@ func TestSingleUserOIDCIdentity(t *testing.T) {
 				t.Errorf("events = %+v, want none", evs)
 			}
 		})
-		t.Run(name+"/other_identity_step_up", func(t *testing.T) {
+		t.Run(name+"_other_identity_step_up", func(t *testing.T) {
 			t.Parallel()
 			f, owner := setup(t, nil, "staff")
 			p, _ := f.signedInVia(t, owner, access.MethodPassword)
@@ -295,7 +295,7 @@ func TestSingleUserOIDCIdentity(t *testing.T) {
 				t.Errorf("a step-up by another identity = %v, want ErrInvalidCredentials", err)
 			}
 		})
-		t.Run(name+"/admission_unknown_identity", func(t *testing.T) {
+		t.Run(name+"_admission_unknown_identity", func(t *testing.T) {
 			t.Parallel()
 			f, _ := setup(t, rulesWith(staffAdmission), "staff")
 			*f.rig = *other(t, nil)
@@ -304,7 +304,7 @@ func TestSingleUserOIDCIdentity(t *testing.T) {
 				t.Errorf("an unknown identity outside the group = %v, want ErrNotAdmitted, the owner's identity's answer too", err)
 			}
 		})
-		t.Run(name+"/admission_owner_identity", func(t *testing.T) {
+		t.Run(name+"_admission_owner_identity", func(t *testing.T) {
 			t.Parallel()
 			f, _ := setup(t, rulesWith(staffAdmission), "guests")
 			cb := f.signInFlow(t)
@@ -313,7 +313,7 @@ func TestSingleUserOIDCIdentity(t *testing.T) {
 			}
 		})
 		for _, allowed := range []bool{false, true} {
-			t.Run(name+"/owner_link_admitted_"+map[bool]string{false: "false", true: "true"}[allowed], func(t *testing.T) {
+			t.Run(name+"_owner_link_admitted_"+map[bool]string{false: "false", true: "true"}[allowed], func(t *testing.T) {
 				t.Parallel()
 				f, owner := setup(t, rulesWith(staffAdmission), "staff")
 				linkIdentity(t, f.mem, owner, access.OIDCIdentity{})

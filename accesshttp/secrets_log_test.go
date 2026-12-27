@@ -85,18 +85,15 @@ func TestNoSecretInLogsMounted(t *testing.T) {
 	refused("an unknown member", post("authLoginPassword", fmt.Sprintf(`{"username":"owner","password":%q,"secret":%q}`, wrong, repeated)))
 	refused("a password where a name goes", post("authLoginPassword", fmt.Sprintf(`{"username":%q,"password":%q}`, repeated, wrong)))
 
-	issued, err := e.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), e.user(t, "owner").ID, account.TemporaryPasswordOptions{})
-	if err != nil {
-		t.Fatalf("SetTemporaryPassword(out of band): %v", err)
-	}
-	scan.Add("the temporary password", issued.Password.Reveal())
-	scan.Add("the temporary password's canonical form", strings.ReplaceAll(issued.Password.Reveal(), "-", ""))
-	out := signInOutcome(t, e, post("authLoginPassword", jsonBody(t, LoginRequest{Username: "owner", Password: issued.Password.Reveal()})))
+	everything := e.adminCode(t, "owner", account.LostEverything).Code.Reveal()
+	scan.Add("an everything admin code", everything)
+	scan.Add("an everything admin code's canonical form", strings.ReplaceAll(everything, "-", ""))
+	out := adminCodeOutcome(t, e, post("authLoginAdminCode", jsonBody(t, AdminCodeRequest{Code: everything})))
 	if out.Pending == nil {
-		t.Fatalf("the temporary password = %+v, want a pending sign-in", out)
+		t.Fatalf("the everything admin code = %+v, want a set-credential step", out)
 	}
 	scan.Add("the pending sign-in's ticket", out.Pending.Ticket)
-	refused("the temporary password as the new one", post("authLoginSetPassword", jsonBody(t, SetPasswordRequest{Ticket: out.Pending.Ticket, Password: issued.Password.Reveal()})))
+	refused("the admin code as the new password", post("authLoginSetPassword", jsonBody(t, SetPasswordRequest{Ticket: out.Pending.Ticket, Password: everything})))
 	chosen := `ch0sen "pass<&>/ word-staple`
 	scan.Add("the chosen password", chosen)
 	if w := post("authLoginSetPassword", jsonBody(t, SetPasswordRequest{Ticket: out.Pending.Ticket, Password: chosen})); w.Code != http.StatusOK {
@@ -106,7 +103,7 @@ func TestNoSecretInLogsMounted(t *testing.T) {
 	tampered := &http.Cookie{Name: set.Name, Value: printcheck.Tampered(set.Value)}
 	scan.Add("a tampered session cookie", tampered.Value)
 	refused("a tampered session cookie", post("authMe", "", tampered))
-	refused("a spent temporary password", post("authLoginPassword", jsonBody(t, LoginRequest{Username: "owner", Password: issued.Password.Reveal()})))
+	refused("a spent everything admin code", post("authLoginAdminCode", jsonBody(t, AdminCodeRequest{Code: everything})))
 	refused("a spent ticket", post("authLoginSetPassword", jsonBody(t, SetPasswordRequest{Ticket: out.Pending.Ticket, Password: chosen})))
 	refused("the session the issue ended", post("authMe", "", owner))
 
@@ -128,6 +125,20 @@ func TestNoSecretInLogsMounted(t *testing.T) {
 		t.Fatalf("RevokeAnyAPIKey: %v", err)
 	}
 	refused("a revoked key", send(testOrigin, "authAdminKeys", "", keyed(key.Plaintext.Reveal())))
+	code := e.adminCode(t, "owner", account.LostNothing).Code.Reveal()
+	scan.Add("an admin code", code)
+	scan.Add("an admin code's canonical form", strings.ReplaceAll(code, "-", ""))
+	last := "0"
+	if strings.HasSuffix(code, last) {
+		last = "1"
+	}
+	mistyped := code[:len(code)-1] + last
+	scan.Add("a mistyped admin code", mistyped)
+	refused("a mistyped admin code", post("authLoginAdminCode", jsonBody(t, AdminCodeRequest{Code: mistyped})))
+	if w := post("authLoginAdminCode", jsonBody(t, AdminCodeRequest{Code: code})); w.Code != http.StatusOK {
+		t.Fatalf("the admin code = %d %s, want 200", w.Code, w.Body.Bytes())
+	}
+	refused("a spent admin code", post("authLoginAdminCode", jsonBody(t, AdminCodeRequest{Code: code})))
 	unknown, _ := access.GenerateSessionToken()
 	stale := &http.Cookie{Name: owner.Name, Value: unknown.Reveal()}
 	scan.Add("an unknown session cookie", stale.Value)

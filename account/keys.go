@@ -72,9 +72,11 @@ func (s *Service) CreateAPIKey(ctx context.Context, a Actor, userID int64, in Ne
 		rot rotated
 	)
 	session := m.principal()
-	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
+	err = s.change(ctx, by(a), func(tx Tx, j *journal, w writeActor) error {
 		key, rot = *draft.Clone(), rotated{}
-		if mintErr := s.authorizeMint(ctx, tx, j, m, &key); mintErr != nil {
+		run := m
+		run.actor = w.Actor
+		if mintErr := s.authorizeMint(ctx, tx, j, run, &key); mintErr != nil {
 			return mintErr
 		}
 		if labelErr := labelFreeIn(ctx, tx, userID, key.Label, now); labelErr != nil {
@@ -84,11 +86,11 @@ func (s *Service) CreateAPIKey(ctx context.Context, a Actor, userID int64, in Ne
 			return createErr
 		}
 		j.add(Event{Kind: EventKeyMinted, At: now, UserID: userID, KeyID: key.ID, Actor: eventActor(a)})
-		if !session.IsSession() {
+		if w.session == nil {
 			return nil
 		}
 		var rotErr error
-		rot, rotErr = s.rotate(ctx, tx, session, userID, "")
+		rot, rotErr = w.rotate(ctx, tx, "", time.Time{})
 		return rotErr
 	})
 	if err != nil {
@@ -286,7 +288,7 @@ func (s *Service) RevokeAPIKey(ctx context.Context, p access.Principal, id int64
 		return err
 	}
 	userID := p.User.ID
-	return s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
+	return s.change(ctx, by(As(p)), func(tx Tx, j *journal, _ writeActor) error {
 		read := func(ctx context.Context, tx Tx, op Operation, ref access.KeyRef, scope string) (Actor, *access.Key, error) {
 			return s.currentKeyActor(ctx, tx, j, op, ref, scope)
 		}
@@ -315,7 +317,7 @@ func (s *Service) RenameAPIKey(ctx context.Context, p access.Principal, id int64
 		return textErr
 	}
 	ref, now := access.KeyRef{ID: id, UserID: p.User.ID}, s.now()
-	return s.update(ctx, func(tx Tx) error {
+	return s.change(ctx, by(As(p)), func(tx Tx, _ *journal, _ writeActor) error {
 		if err := s.ownKeysIn(ctx, tx, p, s.keyAuthority); err != nil {
 			return err
 		}
@@ -401,8 +403,8 @@ func (s *Service) RevokeAnyAPIKey(ctx context.Context, a Actor, id int64) error 
 	if err := s.admitAllKeys(a); err != nil {
 		return err
 	}
-	return s.change(ctx, by(a), func(tx Tx, j *journal) error {
-		actor := a
+	return s.change(ctx, by(a), func(tx Tx, j *journal, w writeActor) error {
+		actor := w.Actor
 		if p, ok := a.Principal(); ok && p.IsAPIKey() {
 			var keyErr error
 			if actor, _, keyErr = s.currentKeyActor(ctx, tx, j, OpManageAllKeys, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, s.adminScope); keyErr != nil {
@@ -496,15 +498,21 @@ func revokeSubtree(ctx context.Context, tx Tx, userID, id int64) ([]int64, error
 	return ids, deleteIssuedTokens(ctx, tx, ids)
 }
 
-// deleteUserKeys deletes every key of userID and every token they issued,
-// inside tx, and returns the deleted IDs ascending.
-func deleteUserKeys(ctx context.Context, tx Tx, userID int64) ([]int64, error) {
+// deleteIssued deletes, inside tx, every key of userID, every token those
+// keys issued and every invite userID issued, expired ones included, and
+// returns the deleted key IDs ascending. Whatever ends an account's keys as
+// possibly another holder's ends its invites in the same write.
+func deleteIssued(ctx context.Context, tx Tx, userID int64) ([]int64, error) {
 	ids, err := tx.DeleteUserAPIKeys(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 	slices.Sort(ids)
-	return ids, deleteIssuedTokens(ctx, tx, ids)
+	if tokErr := deleteIssuedTokens(ctx, tx, ids); tokErr != nil {
+		return nil, tokErr
+	}
+	_, err = tx.DeleteInvitesIssuedByUser(ctx, userID)
+	return ids, err
 }
 
 // deleteIssuedTokens is the half of every key deletion that shares its

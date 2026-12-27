@@ -77,10 +77,7 @@ func serveAdminSSOReadiness(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	v := Readiness{
-		LockedOut: rd.LockedOut, MethodsMadeDormant: rd.MethodsMadeDormant, MethodsRestored: rd.MethodsRestored,
-		TemporaryPasswordsWithdrawn: rd.TemporaryPasswordsWithdrawn,
-	}
+	v := Readiness{LockedOut: rd.LockedOut, MethodsMadeDormant: rd.MethodsMadeDormant, MethodsRestored: rd.MethodsRestored}
 	if rd.Refusal != nil {
 		e, broken := routeError(rd.Refusal, ceremonyNone, c.desc.Codes)
 		if broken {

@@ -96,6 +96,14 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &issuedByAllStore{m} }),
 		fails: []string{"rule_06_scoping/issued_by"},
 	},
+	"token-reads-drop-issuer": {
+		make:  memVariant(func(m *MemStore) account.Store { return &dropIssuerStore{m} }),
+		fails: []string{"rule_20_fidelity/token_reads"},
+	},
+	"invites-by-user-keeps-expired": {
+		make:  memVariant(func(m *MemStore) account.Store { return &liveInvitesOnlyStore{m} }),
+		fails: []string{"rule_06_scoping/invites_by_user"},
+	},
 	"delete-by-id-ignores-purpose": {
 		make:  memVariant(func(m *MemStore) account.Store { return &anyPurposeStore{m} }),
 		fails: []string{"rule_06_scoping/delete_by_id"},
@@ -1327,4 +1335,47 @@ func (s *unisolatedUpdateStore) Update(_ context.Context, fn func(account.Tx) er
 	}
 	s.snap.Store(tx.s)
 	return nil
+}
+
+// liveInvitesOnlyStore deletes a user's invites but keeps the expired ones.
+type liveInvitesOnlyStore struct{ *MemStore }
+
+func (s *liveInvitesOnlyStore) DeleteInvitesIssuedByUser(_ context.Context, userID int64) (int, error) {
+	var n int
+	err := s.write(func(tx *memTx) (bool, error) {
+		n = tx.deleteTokens(func(tok access.OneTimeToken) bool {
+			return userID != 0 && tok.Purpose == access.PurposeInvite && tok.IssuedByUser == userID && tok.ExpiresAt.After(epoch)
+		})
+		return n > 0, nil
+	})
+	return n, err
+}
+
+// dropIssuerStore answers an invite from its list, consume and delete
+// without the account that issued it.
+type dropIssuerStore struct{ *MemStore }
+
+func dropIssuer(tok access.OneTimeToken) access.OneTimeToken {
+	if tok.Purpose == access.PurposeInvite {
+		tok.IssuedByUser = 0
+	}
+	return tok
+}
+
+func (s *dropIssuerStore) LiveOneTimeTokens(ctx context.Context, purposes []access.TokenPurpose, now time.Time) ([]access.OneTimeToken, error) {
+	toks, err := s.MemStore.LiveOneTimeTokens(ctx, purposes, now)
+	for i := range toks {
+		toks[i] = dropIssuer(toks[i])
+	}
+	return toks, err
+}
+
+func (s *dropIssuerStore) ConsumeOneTimeToken(ctx context.Context, hash access.Hash, now time.Time) (access.OneTimeToken, bool, error) {
+	tok, found, err := s.MemStore.ConsumeOneTimeToken(ctx, hash, now)
+	return dropIssuer(tok), found, err
+}
+
+func (s *dropIssuerStore) DeleteOneTimeToken(ctx context.Context, id string, purpose access.TokenPurpose) (access.OneTimeToken, error) {
+	tok, err := s.MemStore.DeleteOneTimeToken(ctx, id, purpose)
+	return dropIssuer(tok), err
 }

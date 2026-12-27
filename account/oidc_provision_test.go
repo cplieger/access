@@ -82,7 +82,8 @@ func TestRoleSync(t *testing.T) {
 // change. A sync that changes the role ends the user's other sessions in the
 // sign-in's Update and names them in role_synced, as UpdateUser's role change
 // does (OWASP Session Management Cheat Sheet, "Renew the Session ID After Any
-// Privilege Level Change"); one that keeps the role ends none.
+// Privilege Level Change"), and deletes the invites the user issued there;
+// one that keeps the role ends none and keeps them.
 func TestRoleSyncEndsOtherSessions(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -104,6 +105,7 @@ func TestRoleSyncEndsOtherSessions(t *testing.T) {
 			u.Role = tc.start
 			linkIdentity(t, f.mem, u, f.rig.identity())
 			phone := liveSession(t, u)
+			invite := storeInvite(t, f.mem, access.RoleAdmin, func(r *access.OneTimeToken) { r.IssuedByUser = u.ID })
 			if before, _ := f.principalOf(t, &phone); before.User.Role != tc.start {
 				t.Fatalf("the phone's session before the sync has role %s, want %s", before.User.Role, tc.start)
 			}
@@ -124,6 +126,9 @@ func TestRoleSyncEndsOtherSessions(t *testing.T) {
 			slices.Sort(want)
 			if !slices.Equal(stored, want) {
 				t.Errorf("alice's sessions after the sync = %v, want %v", stored, want)
+			}
+			if kept := inviteUsable(t, f.mem, invite); kept == tc.ends {
+				t.Errorf("alice's invite kept after the sync = %t, want %t", kept, !tc.ends)
 			}
 			if _, err := f.authenticate(t.Context(), out.SignedIn.Token); err != nil {
 				t.Errorf("the laptop's new session = %v, want it to authenticate", err)

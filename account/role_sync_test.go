@@ -2,7 +2,6 @@ package account_test
 
 import (
 	"errors"
-	"net/http/httptest"
 	"slices"
 	"testing"
 	"time"
@@ -64,17 +63,17 @@ type syncPath func(t *testing.T, raw string) (f *oidcFixture, alice *access.User
 // TestRoleSyncOnEveryPath: standard rule 1.12 ("With SyncRole, a sign-in whose
 // role claim is missing or unreadable takes the base role, and a change of role
 // ends the user's other sessions in the same write") on each single sign-on
-// path that signs a linked account in: a sign-in, the admin link's recovery
-// sign-in and a step-up, the only single sign-on renewal. A claim absent, null,
-// of another shape (OpenID Connect Core 1.0 section 5.1) or without the admin
-// value demotes a linked admin; the admin value keeps the role and every
-// session.
+// path that signs a linked account in: a sign-in, a link code's recovery and a
+// step-up. A claim absent, null, of another shape
+// (OpenID Connect Core 1.0 section 5.1) or without the admin value demotes a
+// linked admin and raises its RecoveryGeneration, which ends its admin codes;
+// the admin value keeps the role, the generation and every session.
 func TestRoleSyncOnEveryPath(t *testing.T) {
 	t.Parallel()
 	paths := map[string]syncPath{
-		"sign_in":    syncSignIn,
-		"admin_link": syncAdminLink,
-		"step_up":    syncStepUp,
+		"sign_in":  syncSignIn,
+		"recovery": syncRecovery,
+		"step_up":  syncStepUp,
 	}
 	claims := []struct {
 		name string
@@ -89,27 +88,35 @@ func TestRoleSyncOnEveryPath(t *testing.T) {
 	}
 	for pathName, path := range paths {
 		for _, tc := range claims {
-			t.Run(pathName+"/"+tc.name, func(t *testing.T) {
+			t.Run(pathName+"_"+tc.name, func(t *testing.T) {
 				t.Parallel()
 				f, alice, phone, signed := path(t, tc.raw)
 				mark := len(f.events.all())
+				generation := storedUser(t, f.mem, alice.ID).RecoveryGeneration
 				sess := signed()
-				if got := storedUser(t, f.mem, alice.ID).Role; got != tc.want {
-					t.Errorf("alice's role = %s, want %s", got, tc.want)
+				stored := storedUser(t, f.mem, alice.ID)
+				if stored.Role != tc.want {
+					t.Errorf("alice's role = %s, want %s", stored.Role, tc.want)
 				}
 				demoted := tc.want != access.RoleAdmin
+				if demoted {
+					generation++
+				}
+				if stored.RecoveryGeneration != generation {
+					t.Errorf("alice's RecoveryGeneration = %d, want %d", stored.RecoveryGeneration, generation)
+				}
 				want := []string{sess.ID}
 				if !demoted {
 					want = append(want, phone.ID)
 				}
-				var stored []string
+				var kept []string
 				for _, s := range sessionsOf(t, f.mem, alice.ID) {
-					stored = append(stored, s.ID)
+					kept = append(kept, s.ID)
 				}
-				slices.Sort(stored)
+				slices.Sort(kept)
 				slices.Sort(want)
-				if !slices.Equal(stored, want) {
-					t.Errorf("alice's sessions = %v, want %v", stored, want)
+				if !slices.Equal(kept, want) {
+					t.Errorf("alice's sessions = %v, want %v", kept, want)
 				}
 				var synced []account.Event
 				var kinds []account.EventKind
@@ -169,35 +176,33 @@ func syncSignIn(t *testing.T, raw string) (*oidcFixture, *access.User, access.Se
 	}
 }
 
-// syncAdminLink recovers alice's lost provider account under SSOOnly: the
-// admin channel's relink, then a recovery flow and the admin link's
-// sign-in with the temporary password.
-func syncAdminLink(t *testing.T, raw string) (*oidcFixture, *access.User, access.Session, func() access.Session) {
-	f, alice := recoverFixture(t, "alice-new", accesstest.IdPOptions{Groups: groupsClaim(raw)}, syncRules)
+// syncRecovery recovers alice's lost provider account under SSOOnly with a
+// link code: the recovery's callback links her and signs her in.
+func syncRecovery(t *testing.T, raw string) (*oidcFixture, *access.User, access.Session, func() access.Session) {
+	t.Helper()
+	w := newLinkCodeWorld(t, linkOptions{idp: accesstest.IdPOptions{Groups: groupsClaim(raw)}, rules: func() account.Rules {
+		r := keyRules()
+		r.Provisioning.Enabled = true
+		syncRules(&r)
+		return r
+	}})
+	alice := w.alice
 	alice.Role = access.RoleAdmin
-	if err := f.mem.UpdateUser(t.Context(), alice); err != nil {
+	if err := w.mem.UpdateUser(t.Context(), alice); err != nil {
 		t.Fatalf("UpdateUser(admin): %v", err)
 	}
-	issued, err := f.svc.AdminRelinkOIDC(t.Context(), socket, alice.ID, account.TemporaryPasswordOptions{})
-	if err != nil {
-		t.Fatalf("AdminRelinkOIDC = %v", err)
-	}
 	phone := liveSession(t, alice)
-	f.principalOf(t, &phone)
-	cb, _ := f.recoverFlow(t)
-	out, cookie, err := finishPending(t, f.svc, localClient, cb)
-	if err != nil || out.Kind != account.OutcomeNotLinked || cookie == nil {
-		t.Fatalf("the recovery's OIDCFinish = %+v, %v, pending cookie %v; want NotLinked with the cookie", out, err, cookie)
-	}
-	return f, storedUser(t, f.mem, alice.ID), phone, func() access.Session {
-		in, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "alice", issued.Password)
-		if err != nil {
-			t.Fatalf("LinkPendingOIDCByAdmin = %v", err)
+	w.principalOf(t, &phone)
+	cb := w.recoverWith(t, w.code)
+	return w.oidcFixture, storedUser(t, w.mem, alice.ID), phone, func() access.Session {
+		out, err := w.complete(t, localClient, cb)
+		if err != nil || out.Kind != account.OutcomeSignedIn {
+			t.Fatalf("the recovery's OIDCFinish = %+v, %v; want signed in", out, err)
 		}
-		if in.User.Role != storedUser(t, f.mem, alice.ID).Role {
-			t.Errorf("the admin link answered role %s, want the stored one", in.User.Role)
+		if out.SignedIn.User.Role != storedUser(t, w.mem, alice.ID).Role {
+			t.Errorf("the recovery answered role %s, want the stored one", out.SignedIn.User.Role)
 		}
-		return in.Session
+		return out.SignedIn.Session
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/admincode"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
 )
@@ -22,9 +23,10 @@ type Hooks struct {
 	Admitted            func(ctx context.Context)
 	BeforeVerify        func(ctx context.Context)
 	AfterVerify         func(ctx context.Context)
-	NameLockWait        func(ctx context.Context, key string)
 	CodeCounted         func(ctx context.Context)
 	StepLockWait        func(ctx context.Context)
+	CodeLockWait        func(ctx context.Context, userID int64)
+	SweepContext        func(ctx context.Context) context.Context
 }
 
 // Hashing is the hasher boundary WrapHasher wraps.
@@ -38,7 +40,8 @@ func NewWithHooks(ctx context.Context, cfg Config, h Hooks) (*Service, error) {
 	return newService(ctx, cfg, testHooks{
 		wrapHasher: h.WrapHasher, betweenSessionCalls: h.BetweenSessionCalls, failureSweep: h.FailureSweep,
 		admitted: h.Admitted, beforeVerify: h.BeforeVerify, afterVerify: h.AfterVerify,
-		nameLockWait: h.NameLockWait, codeCounted: h.CodeCounted, stepLockWait: h.StepLockWait,
+		codeCounted: h.CodeCounted, stepLockWait: h.StepLockWait, codeLockWait: h.CodeLockWait,
+		sweepContext: h.SweepContext,
 	})
 }
 
@@ -65,6 +68,8 @@ func SweepLog(ctx context.Context, s *Service) { s.sweepLog(ctx, s.now()) }
 // callback request that carries no cookie and verified as p; a
 // session-bound flow is sealed to p's session, as its begin seals it.
 func CompleteOIDC(ctx context.Context, s *Service, c Client, p access.Principal, flow wiring.OIDCFlow, claims wiring.OIDCClaims) (OIDCOutcome, error) {
+	var box outbox
+	defer s.send(&box)
 	r, err := s.begin()
 	if err != nil {
 		return OIDCOutcome{}, err
@@ -73,7 +78,7 @@ func CompleteOIDC(ctx context.Context, s *Service, c Client, p access.Principal,
 		flow.SessionDigest = sessionDigest(p.SessionTokenHash())
 	}
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://app.example/auth/oidc/callback", http.NoBody)
-	done, err := s.oidcComplete(ctx, r, c, p, httptest.NewRecorder(), req, flow, claims)
+	done, err := s.oidcComplete(ctx, &box, r, c, p, httptest.NewRecorder(), req, flow, claims)
 	return done.out, err
 }
 
@@ -343,11 +348,13 @@ func PendingOf(s *Service) PendingCache { return PendingCache{s.pending} }
 // MintSession creates the session a sign-in would for c and userID,
 // through createSession with no admission.
 func MintSession(ctx context.Context, s *Service, c Client, userID int64) (access.Session, error) {
+	var box outbox
+	defer s.send(&box)
 	r, err := s.begin()
 	if err != nil {
 		return access.Session{}, err
 	}
-	in, err := s.createSession(ctx, r, c, &sessionOp{method: access.MethodPassword, in: func(tx Tx) (*access.User, error) {
+	in, err := s.createSession(ctx, &box, r, c, &sessionOp{method: access.MethodPassword, in: func(ctx context.Context, tx Tx) (*access.User, error) {
 		u, found, err := tx.UserByID(ctx, userID)
 		if err == nil && !found {
 			err = ErrNotFound
@@ -368,8 +375,8 @@ type Ticket struct {
 	// account's name; "" for an existing user's ticket.
 	Draft    CreateVia
 	Username string
-	// Temporary is a ticket a temporary password minted.
-	Temporary bool
+	// Recovers is a recovery's ticket, one an admin code minted.
+	Recovers bool
 	// Bound is a ticket carrying its first step's device trust, Trusted
 	// whether that trust is a device's.
 	Bound, Trusted bool
@@ -387,7 +394,7 @@ func TicketOf(s *Service, ticket access.Secret) (Ticket, bool) {
 	v := e.value
 	out := Ticket{
 		Next: v.ticket.next, Methods: v.ticket.methods, Digest: v.ticket.digest, UserID: v.user.ID,
-		Recovered: v.ticket.recovered != access.HashKey{}, Username: v.user.Username, Temporary: !v.ticket.temporary.IsZero(),
+		Recovered: v.ticket.recovered != access.HashKey{}, Username: v.user.Username, Recovers: v.ticket.recovers(),
 		Bound: v.ticket.binding != ratelimit.Binding{}, Trusted: v.ticket.binding.Trusted(),
 	}
 	if d := v.ticket.draft; d != nil {
@@ -398,27 +405,6 @@ func TicketOf(s *Service, ticket access.Secret) (Ticket, bool) {
 
 // CountedMethods is the methods with failure records.
 func CountedMethods() []access.Method { return countedMethods }
-
-// NewTemporaryPassword draws a temporary password: its shown and canonical forms.
-func NewTemporaryPassword() (access.Secret, string) { return newTemporaryPassword() }
-
-// TemporaryPasswordFrom is the canonical temporary password of eight random bytes.
-func TemporaryPasswordFrom(random [temporaryPasswordRandomBytes]byte) string {
-	return temporaryPasswordFrom(random)
-}
-
-// TemporaryPasswordForm is a presented value's canonical form, and whether it is one.
-func TemporaryPasswordForm(presented string) (string, bool) { return temporaryPasswordForm(presented) }
-
-// LockName takes the account lock sign-in takes for username: its user's,
-// or its canonical form's when no user holds it.
-func LockName(ctx context.Context, s *Service, username string) (unlock func(), err error) {
-	canonical, err := canonicalUsername(username)
-	if err != nil {
-		return nil, err
-	}
-	return s.names.Lock(ctx, FailureName(s, canonical))
-}
 
 // FailureKeysMoved is the marker record of the one-time move to user-ID
 // failure names.
@@ -432,4 +418,23 @@ var ErrFailureMoveUnconfirmed = errFailureMoveUnconfirmed
 // names gave canonical, under s's key.
 func LegacyFailureName(s *Service, canonical string) string {
 	return legacyFailureName(s.failureMAC(), canonical)
+}
+
+// LiveAdminCode is userID's unexpired code in s's table, as the table keeps
+// it: its digest, answer and kind; ok false for none.
+func LiveAdminCode(s *Service, userID int64) (d admincode.Digest, lost Lost, link, ok bool) {
+	c := s.codes.live(userID, s.now())
+	if c == nil {
+		return admincode.Digest{}, "", false, false
+	}
+	return c.digest, c.lost, c.link, true
+}
+
+// HeldAdminCode reports whether s's table holds a code for userID, expired
+// or not.
+func HeldAdminCode(s *Service, userID int64) bool {
+	s.codes.mu.Lock()
+	defer s.codes.mu.Unlock()
+	p := s.codes.places[userID]
+	return p != nil && p.code != nil
 }

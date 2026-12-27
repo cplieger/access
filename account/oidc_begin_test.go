@@ -34,7 +34,7 @@ func anonymousCalls() map[string]anonymousCall {
 		},
 		"OIDCStartRecover": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
 			rec := httptest.NewRecorder()
-			_, err := f.svc.OIDCStartRecover(c, rec, startRequest(t))
+			_, err := f.svc.OIDCStartRecover(c, rec, startRequest(t), access.NewSecret(strangerCode()))
 			return rec, err
 		},
 		"AcceptInviteOIDCBegin": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
@@ -56,12 +56,6 @@ func anonymousCalls() map[string]anonymousCall {
 			_, err := f.svc.CreatePendingOIDC(t.Context(), c, rec, pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending), "newcomer")
 			return rec, err
 		},
-		"LinkPendingOIDCByAdmin": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
-			rec := httptest.NewRecorder()
-			pending := anonymousPending(t, f)
-			_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), c, rec, pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending), "alice", access.NewSecret("AAAA-AAAA-AAAA-AAAA"))
-			return rec, err
-		},
 	}
 }
 
@@ -73,7 +67,7 @@ func anonymousPending(t *testing.T, f *fixture) *http.Cookie {
 }
 
 // TestOIDCAnonymousAdmission: the sign-in, recovery and invite begins, the
-// callback and the pending-link read, create and admin link answer
+// callback and the pending-link read and create answer
 // ErrServiceClosed, then access.ErrHTTPSRequired for a plain Client, then
 // ErrOIDCUnavailable, each charging nothing, setting no cookie and leaving
 // the pending cookie as it is, and only then charge the IP's request
@@ -82,7 +76,7 @@ func TestOIDCAnonymousAdmission(t *testing.T) {
 	t.Parallel()
 	rig := newOIDCRig(t, accesstest.IdPOptions{})
 	for name, call := range anonymousCalls() {
-		t.Run(name+"/closed", func(t *testing.T) {
+		t.Run(name+"_closed", func(t *testing.T) {
 			t.Parallel()
 			f, limiter := admitFixture(t, rig.provider)
 			if err := f.svc.Shutdown(t.Context()); err != nil {
@@ -97,7 +91,7 @@ func TestOIDCAnonymousAdmission(t *testing.T) {
 			}
 			requireUncharged(t, limiter, localClient)
 		})
-		t.Run(name+"/plain", func(t *testing.T) {
+		t.Run(name+"_plain", func(t *testing.T) {
 			t.Parallel()
 			for _, provider := range []*oidc.Provider{rig.provider, nil} {
 				f, limiter := admitFixture(t, provider)
@@ -110,7 +104,7 @@ func TestOIDCAnonymousAdmission(t *testing.T) {
 				requireUncharged(t, limiter, plain)
 			}
 		})
-		t.Run(name+"/unavailable", func(t *testing.T) {
+		t.Run(name+"_unavailable", func(t *testing.T) {
 			t.Parallel()
 			f, limiter := admitFixture(t, nil)
 			rec, err := call(t, f, localClient)
@@ -120,7 +114,7 @@ func TestOIDCAnonymousAdmission(t *testing.T) {
 			noCookie(t, rec)
 			requireUncharged(t, limiter, localClient)
 		})
-		t.Run(name+"/charges_the_request_window", func(t *testing.T) {
+		t.Run(name+"_charges_the_request_window", func(t *testing.T) {
 			t.Parallel()
 			f, _ := admitFixture(t, rig.provider)
 			mustOwner(t, f.mem, "owner")
@@ -170,7 +164,7 @@ func TestOIDCSessionStartAdmission(t *testing.T) {
 		return f, limiter, f.sessionPrincipal(t, u, time.Now())
 	}
 	for name, call := range sessionCalls() {
-		t.Run(name+"/closed", func(t *testing.T) {
+		t.Run(name+"_closed", func(t *testing.T) {
 			t.Parallel()
 			f, _, p := world(t, rig.provider)
 			if err := f.svc.Shutdown(t.Context()); err != nil {
@@ -186,7 +180,7 @@ func TestOIDCSessionStartAdmission(t *testing.T) {
 				noCookie(t, rec)
 			}
 		})
-		t.Run(name+"/plain", func(t *testing.T) {
+		t.Run(name+"_plain", func(t *testing.T) {
 			t.Parallel()
 			for _, provider := range []*oidc.Provider{rig.provider, nil} {
 				f, limiter, p := world(t, provider)
@@ -210,7 +204,7 @@ func TestOIDCSessionStartAdmission(t *testing.T) {
 				requireUncharged(t, limiter, localClient)
 			}
 		})
-		t.Run(name+"/not_a_session", func(t *testing.T) {
+		t.Run(name+"_not_a_session", func(t *testing.T) {
 			t.Parallel()
 			f, _, p := world(t, rig.provider)
 			key, _ := f.keyPrincipalFor(t, f.authn, p.User, time.Time{}, nil)
@@ -231,7 +225,7 @@ func TestOIDCSessionStartAdmission(t *testing.T) {
 				noCookie(t, rec)
 			}
 		})
-		t.Run(name+"/unavailable", func(t *testing.T) {
+		t.Run(name+"_unavailable", func(t *testing.T) {
 			t.Parallel()
 			f, _, p := world(t, nil)
 			rec, err := call(t, f, localClient, p)
@@ -240,7 +234,7 @@ func TestOIDCSessionStartAdmission(t *testing.T) {
 			}
 			noCookie(t, rec)
 		})
-		t.Run(name+"/spent_address", func(t *testing.T) {
+		t.Run(name+"_spent_address", func(t *testing.T) {
 			t.Parallel()
 			f, limiter, p := world(t, rig.provider)
 			if err := limiter.Request(ratelimit.IPKey(localClient.IP())); err != nil {

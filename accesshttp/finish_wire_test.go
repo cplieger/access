@@ -60,7 +60,7 @@ func TestProofAssertionNotObjectKeepsCeremony_WebAuthnL3(t *testing.T) {
 	t.Parallel()
 	for _, route := range []string{"authRecoveryCodeRegenerate", "authTOTPRemove"} {
 		for name, assertion := range map[string]string{"array": `[1]`, "string": `"a"`, "number": `7`} {
-			t.Run(route+"/"+name, func(t *testing.T) {
+			t.Run(route+"_"+name, func(t *testing.T) {
 				t.Parallel()
 				e := newEnv(t, with(passkeys, totpOn))
 				dev := e.enrolFrom(t, e.recentSession(t, "alice"))

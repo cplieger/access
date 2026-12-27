@@ -24,6 +24,7 @@ func (c *contract) fidelity(t *testing.T) {
 		s := c.store(t)
 		checkFidelity(t, writeFilled(t, s), s)
 	})
+	t.Run("token_reads", c.tokenReads)
 	t.Run("update_read", func(t *testing.T) {
 		s, ctx := c.store(t), t.Context()
 		f := &filler{t: t}
@@ -148,7 +149,6 @@ type fidelityRecords struct {
 	log         *account.LogEntry
 	totp        *access.TOTP
 	recovery    *access.RecoveryCode
-	temporary   *access.TemporaryPassword
 }
 
 // writeFilled writes one filled record of each type through its SPI write
@@ -174,7 +174,7 @@ func writeFilled(t *testing.T, s account.Store) *fidelityRecords {
 	r.passkey.UserPresent, r.passkey.UserVerified, r.passkey.BackupEligible, r.passkey.BackupState = access.DecodePasskeyFlags(0x1D)
 	check(t, "CreatePasskey", s.CreatePasskey(ctx, r.passkey))
 	r.token = filled[access.OneTimeToken](f)
-	r.token.IssuedByKey = r.key.ID
+	r.token.IssuedByUser, r.token.IssuedByKey = r.user.ID, r.key.ID
 	check(t, "CreateOneTimeToken", s.CreateOneTimeToken(ctx, *r.token))
 	r.attribution = filled[access.KeyAttribution](f)
 	r.attribution.UserID, r.attribution.KeyLineage = r.user.ID, slices.Clone(r.key.LineageIDs)
@@ -191,10 +191,44 @@ func writeFilled(t *testing.T, s account.Store) *fidelityRecords {
 	r.recovery = filled[access.RecoveryCode](f)
 	r.recovery.UserID = r.user.ID
 	check(t, "SetRecoveryCode", s.SetRecoveryCode(ctx, *r.recovery))
-	r.temporary = filled[access.TemporaryPassword](f)
-	r.temporary.UserID = r.user.ID
-	check(t, "SetTemporaryPassword", s.SetTemporaryPassword(ctx, *r.temporary))
 	return r
+}
+
+// tokenReads: the invite LiveOneTimeTokens lists, ConsumeOneTimeToken takes
+// and DeleteOneTimeToken removes reads back as written, every field set
+// (rule 20).
+func (c *contract) tokenReads(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	f := &filler{t: t}
+	listed, consumed, deleted := filled[access.OneTimeToken](f), filled[access.OneTimeToken](f), filled[access.OneTimeToken](f)
+	for _, tok := range []*access.OneTimeToken{listed, consumed, deleted} {
+		tok.Purpose, tok.ExpiresAt = access.PurposeInvite, epoch.Add(time.Hour)
+		check(t, "CreateOneTimeToken", s.CreateOneTimeToken(ctx, *tok))
+	}
+	live, err := s.LiveOneTimeTokens(ctx, []access.TokenPurpose{access.PurposeInvite}, epoch)
+	check(t, opLiveTokens, err)
+	gotConsumed, found, err := s.ConsumeOneTimeToken(ctx, consumed.Hash, epoch)
+	check(t, opConsumeToken, err)
+	if !found {
+		t.Fatalf("rule 20: %s found no live invite it was given", opConsumeToken)
+	}
+	gotDeleted, err := s.DeleteOneTimeToken(ctx, deleted.ID, deleted.Purpose)
+	check(t, "DeleteOneTimeToken", err)
+	var gotListed *access.OneTimeToken
+	for i := range live {
+		if live[i].ID == listed.ID {
+			gotListed = &live[i]
+		}
+	}
+	for name, p := range map[string]struct{ want, got *access.OneTimeToken }{
+		opLiveTokens:         {listed, gotListed},
+		opConsumeToken:       {consumed, &gotConsumed},
+		"DeleteOneTimeToken": {deleted, &gotDeleted},
+	} {
+		if path := firstDiff(reflect.ValueOf(p.want).Elem(), reflect.ValueOf(p.got), "OneTimeToken"); path != "" {
+			t.Errorf("rule 20: %s does not answer %s as written", name, path)
+		}
+	}
 }
 
 func check(t *testing.T, what string, err error) {
@@ -229,8 +263,6 @@ func checkFidelity(t *testing.T, w *fidelityRecords, s account.Store) {
 	check(t, "TOTPByUserID", err)
 	recovery, _, err := s.RecoveryCodeByUserID(ctx, w.user.ID)
 	check(t, "RecoveryCodeByUserID", err)
-	temporary, _, err := s.TemporaryPasswordByUserID(ctx, w.user.ID)
-	check(t, "TemporaryPasswordByUserID", err)
 	pairs := []struct {
 		want, got any
 	}{
@@ -244,7 +276,6 @@ func checkFidelity(t *testing.T, w *fidelityRecords, s account.Store) {
 		{w.log, byID(entries, int64(w.log.Event.Seq), func(e account.LogEntry) int64 { return int64(e.Event.Seq) })}, //nolint:gosec // G115: rule 22 bounds Seq to 2^53 − 1
 		{w.totp, &totp},
 		{w.recovery, &recovery},
-		{w.temporary, &temporary},
 	}
 	for _, p := range pairs {
 		want, got := reflect.ValueOf(p.want), reflect.ValueOf(p.got)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"strings"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/crockford"
@@ -22,19 +21,7 @@ func newRecoveryCode() (shown access.Secret, canonical string) {
 	b := make([]byte, recoveryCodeBytes)
 	_, _ = rand.Read(b) // crypto/rand.Read never fails (Go 1.24+); it crashes the program instead
 	canonical = crockford.Encode(b)
-	return access.NewSecret(groupFours(canonical)), canonical
-}
-
-// groupFours is s in groups of four joined by dashes.
-func groupFours(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); i += 4 {
-		if i > 0 {
-			b.WriteByte('-')
-		}
-		b.WriteString(s[i:min(i+4, len(s))])
-	}
-	return b.String()
+	return access.NewSecret(crockford.GroupFours(canonical)), canonical
 }
 
 // issuable is a recovery code drawn and hashed before the Update that may
@@ -65,9 +52,9 @@ var errRecoveryCodeUndrawn = errors.New("account: a recovery code is due and non
 // else after a run whose issue rule found one due rolled back, so fn resets
 // what it sets outside. No hash runs inside a transaction. A failed draw is
 // a *drawError, with no change committed.
-func (s *Service) issuingChange(ctx context.Context, o origin, b backing, drawFirst bool, fn func(tx Tx, j *journal, code *issuable) error) error { //nolint:gocritic // hugeParam: the change's one origin
+func (s *Service) issuingChange(ctx context.Context, o origin, b backing, drawFirst bool, fn func(tx Tx, j *journal, w writeActor, code *issuable) error) error { //nolint:gocritic // hugeParam: the change's one origin
 	if !drawFirst {
-		err := s.change(ctx, o, func(tx Tx, j *journal) error { return fn(tx, j, nil) })
+		err := s.change(ctx, o, func(tx Tx, j *journal, w writeActor) error { return fn(tx, j, w, nil) })
 		if !errors.Is(err, errRecoveryCodeUndrawn) {
 			return err
 		}
@@ -76,7 +63,7 @@ func (s *Service) issuingChange(ctx context.Context, o origin, b backing, drawFi
 	if err != nil {
 		return &drawError{err: err}
 	}
-	return s.change(ctx, o, func(tx Tx, j *journal) error { return fn(tx, j, &code) })
+	return s.change(ctx, o, func(tx Tx, j *journal, w writeActor) error { return fn(tx, j, w, &code) })
 }
 
 // drawError is issuingChange's answer for a recovery code whose draw
@@ -155,10 +142,10 @@ func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access
 	defer pr.cancel()
 	code, err := prepareRecoveryCode(func(text string) (access.Hash, error) { return s.hashes.derive(ctx, &pr, text) })
 	if err != nil {
-		return access.Secret{}, s.settleProof(ctx, by(As(p)), p, &pr, err)
+		return access.Secret{}, s.settleProof(ctx, by(As(p)), &pr, err)
 	}
-	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
-		return s.regenerateIn(ctx, tx, j, p, &pr, &code)
+	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal, w writeActor) error {
+		return s.regenerateIn(ctx, tx, j, w, &pr, &code)
 	})
 	pr.settle(err)
 	if err != nil {
@@ -167,14 +154,11 @@ func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access
 	return code.shown, nil
 }
 
-// regenerateIn is RegenerateRecoveryCode's change on p's live session: the
-// user, the mode and the code it replaces re-read, the proof committed,
-// then code stored.
-func (s *Service) regenerateIn(ctx context.Context, tx Tx, j *journal, p access.Principal, pr *proven, code *issuable) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	cur, _, err := s.ownSessionIn(ctx, tx, p)
-	if err != nil {
-		return err
-	}
+// regenerateIn is RegenerateRecoveryCode's change by w: the mode and the
+// code it replaces re-read, the proof committed, then code stored.
+func (s *Service) regenerateIn(ctx context.Context, tx Tx, j *journal, w writeActor, pr *proven, code *issuable) error { //nolint:gocritic // hugeParam: writeActor is passed by value like the Actor it holds
+	p, _ := w.Principal()
+	cur := p.User
 	if modeErr := requireLocal(ctx, tx, cur, ErrSSOOnly); modeErr != nil {
 		return modeErr
 	}

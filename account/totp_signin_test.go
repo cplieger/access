@@ -49,6 +49,39 @@ func live(f *sfFixture, ticket access.Secret) bool {
 	return ok
 }
 
+func TestCodeStepSignsInTheUserItsWriteRead(t *testing.T) {
+	t.Parallel()
+	fs := newFaultStore()
+	var hk armed
+	f := newSF(t, account.Rules{}, pwOptions{store: fs, hooks: account.Hooks{CodeCounted: hk.hook}})
+	u, ticket, secret := codeTicket(t, f, clientAt(1))
+	name := func(ctx context.Context, display string) {
+		stored, _, err := f.mem.UserByID(ctx, u.ID)
+		if err != nil {
+			t.Errorf("UserByID: %v", err)
+			return
+		}
+		stored.DisplayName = display
+		if err := f.mem.UpdateUser(ctx, stored); err != nil {
+			t.Errorf("UpdateUser: %v", err)
+		}
+	}
+	hk.arm(func(ctx context.Context) {
+		ctx = context.WithoutCancel(ctx)
+		name(ctx, "Alice A.")
+		fs.onReRun(func() { name(ctx, "Alice B.") })
+		fs.reRun(true)
+	})
+	out, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(codeNow(secret)))
+	hk.disarm()
+	if err != nil || out.SignedIn.User == nil {
+		t.Fatalf("SignInWithCode = %+v, %v; want a sign-in", out, err)
+	}
+	if got := out.SignedIn.User.DisplayName; got != "Alice B." {
+		t.Errorf("the signed-in user's DisplayName = %q, want the kept run's \"Alice B.\"", got)
+	}
+}
+
 // TestSignInWithCode checks the code step against RFC 6238.
 func TestSignInWithCode(t *testing.T) {
 	t.Parallel()
@@ -57,7 +90,7 @@ func TestSignInWithCode(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u, ticket, secret := codeTicket(t, f, clientAt(1))
 		minted := totp.Step(time.Now()) // the sign-in may run a step later, inside the window
-		out, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, totp.Code(secret, minted))
+		out, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(totp.Code(secret, minted)))
 		if err != nil || out.Pending != nil || out.SignedIn.User == nil || out.SignedIn.User.ID != u.ID {
 			t.Fatalf("SignInWithCode = %+v, %v, want alice signed in", out.Pending, err)
 		}
@@ -98,7 +131,7 @@ func TestSignInWithCode(t *testing.T) {
 			now := time.Now()
 			f.at.Store(&now)
 			_, ticket, secret := codeTicket(t, f, clientAt(1))
-			_, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeAt(secret, now.Add(tc.offset)))
+			_, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(codeAt(secret, now.Add(tc.offset))))
 			switch {
 			case tc.ok && err != nil:
 				t.Errorf("a code %s off = %v, want a sign-in", tc.offset, err)
@@ -112,7 +145,7 @@ func TestSignInWithCode(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		wrong := codeAt(secret, time.Now().Add(-10*totp.Period))
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, wrong); codeReason(err) != account.ReasonCodeInvalid {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(wrong)); codeReason(err) != account.ReasonCodeInvalid {
 			t.Fatalf("a wrong code = %v, want code_invalid", err)
 		}
 		if !live(f, ticket) {
@@ -121,7 +154,7 @@ func TestSignInWithCode(t *testing.T) {
 		if rec, _ := totpFailures(t, f.mem, f.svc, "alice", false); rec.Count != 1 {
 			t.Errorf("TOTP failure count = %d, want 1", rec.Count)
 		}
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); err != nil {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(codeNow(secret))); err != nil {
 			t.Fatalf("the right code after a wrong one = %v", err)
 		}
 		if _, found := totpFailures(t, f.mem, f.svc, "alice", false); found {
@@ -159,7 +192,7 @@ func TestSignInWithCode(t *testing.T) {
 			u, ticket, secret := codeTicket(t, f, clientAt(1))
 			tc.change(t, f, storedUser(t, f.mem, u.ID))
 			wrong := codeAt(secret, time.Now().Add(-10*totp.Period))
-			if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, wrong); !errors.Is(err, access.ErrTokenInvalid) {
+			if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(wrong)); !errors.Is(err, access.ErrTokenInvalid) {
 				t.Errorf("a wrong code on the stale ticket = %v, want access.ErrTokenInvalid", err)
 			}
 			if live(f, ticket) {
@@ -176,10 +209,10 @@ func TestSignInWithCode(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		code := codeNow(secret)
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, code); err != nil {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(code)); err != nil {
 			t.Fatalf("first use = %v", err)
 		}
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), again(t, f, clientAt(1)), code); codeReason(err) != account.ReasonCodeReused {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), again(t, f, clientAt(1)), access.NewSecret(code)); codeReason(err) != account.ReasonCodeReused {
 			t.Errorf("the replay = %v, want code_reused", err)
 		}
 	})
@@ -190,10 +223,10 @@ func TestSignInWithCode(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		code := codeNow(secret)
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, code[:3]+" "+code[3:]); err != nil {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(code[:3]+" "+code[3:])); err != nil {
 			t.Fatalf("a spaced code = %v, want a sign-in", err)
 		}
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), again(t, f, clientAt(1)), code); codeReason(err) != account.ReasonCodeReused {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), again(t, f, clientAt(1)), access.NewSecret(code)); codeReason(err) != account.ReasonCodeReused {
 			t.Errorf("the unspaced replay = %v, want code_reused", err)
 		}
 	})
@@ -203,7 +236,7 @@ func TestSignInWithCode(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{limiter: ipLimit(2)})
 		_, ticket, _ := codeTicket(t, f, clientAt(1))
 		for _, raw := range []string{"", "12345", "1234567", "١٢٣٤٥٦", "123-456", "12345\t6", "abcdef"} {
-			_, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, raw)
+			_, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(raw))
 			if me, ok := errors.AsType[*account.MalformedError](err); !ok || me.Field != "code" {
 				t.Errorf("SignInWithCode(%q) = %v, want a MalformedError for code", raw, err)
 			}
@@ -230,7 +263,7 @@ func TestSignInWithCode(t *testing.T) {
 		var ticket access.Secret
 		var secret []byte
 		u, ticket, secret = codeTicket(t, f, clientAt(1))
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, access.ErrTokenInvalid) {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(codeNow(secret))); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("the old secret's code = %v, want access.ErrTokenInvalid", err)
 		}
 		if ss := sessionsOf(t, f.mem, u.ID); len(ss) != 0 {
@@ -246,21 +279,21 @@ func TestSignInWithCode(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		f.set(account.Rules{DisableTOTP: true})
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, account.ErrTOTPDisabled) {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(codeNow(secret))); !errors.Is(err, account.ErrTOTPDisabled) {
 			t.Fatalf("SignInWithCode under DisableTOTP = %v, want ErrTOTPDisabled", err)
 		}
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), access.NewSecret("unknown"), "123456"); !errors.Is(err, account.ErrTOTPDisabled) {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), access.NewSecret("unknown"), access.NewSecret("123456")); !errors.Is(err, account.ErrTOTPDisabled) {
 			t.Errorf("an unknown ticket under DisableTOTP = %v, want ErrTOTPDisabled before the ticket is read", err)
 		}
 		f.set(account.Rules{})
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); err != nil {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(codeNow(secret))); err != nil {
 			t.Errorf("the kept ticket once TOTP is back = %v", err)
 		}
 	})
 	t.Run("unknown_ticket", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), access.NewSecret("unknown"), "123456"); !errors.Is(err, access.ErrTokenInvalid) {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), access.NewSecret("unknown"), access.NewSecret("123456")); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("an unknown ticket = %v, want access.ErrTokenInvalid", err)
 		}
 	})
@@ -299,7 +332,7 @@ func TestSignInWithCode(t *testing.T) {
 			f := newSF(t, account.Rules{}, pwOptions{})
 			u, ticket, secret := codeTicket(t, f, clientAt(1))
 			tc.change(t, f, u)
-			if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, access.ErrTokenInvalid) {
+			if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(codeNow(secret))); !errors.Is(err, access.ErrTokenInvalid) {
 				t.Fatalf("SignInWithCode = %v, want access.ErrTokenInvalid", err)
 			}
 			if live(f, ticket) {
@@ -317,7 +350,7 @@ func TestSignInWithCode(t *testing.T) {
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		secret := sealTOTP(t, f.mem, access.NewEphemeralSealer(), u)
 		ticket := again(t, f, clientAt(1))
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, account.ErrSecondFactorUnavailable) {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(codeNow(secret))); !errors.Is(err, account.ErrSecondFactorUnavailable) {
 			t.Fatalf("SignInWithCode on an unopenable record = %v, want ErrSecondFactorUnavailable", err)
 		}
 		if _, found := totpFailures(t, f.mem, f.svc, "alice", false); found {
@@ -337,7 +370,7 @@ func TestSignInWithCode(t *testing.T) {
 		u, ticket, secret := codeTicket(t, f, clientAt(1))
 		wrong := codeAt(secret, time.Now().Add(-10*totp.Period))
 		for range 2 {
-			if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, wrong); codeReason(err) != account.ReasonCodeInvalid {
+			if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(wrong)); codeReason(err) != account.ReasonCodeInvalid {
 				t.Fatalf("a wrong code = %v", err)
 			}
 		}
@@ -362,7 +395,7 @@ func TestSignInWithCode(t *testing.T) {
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		plain := clientAt(1)
 		plain.Secure = false
-		if _, err := f.svc.SignInWithCode(t.Context(), plain, ticket, codeNow(secret)); !errors.Is(err, access.ErrHTTPSRequired) {
+		if _, err := f.svc.SignInWithCode(t.Context(), plain, ticket, access.NewSecret(codeNow(secret))); !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Fatalf("a code step over plain HTTP = %v, want access.ErrHTTPSRequired", err)
 		}
 		if !live(f, ticket) {
@@ -380,13 +413,13 @@ func TestSignInWithCode(t *testing.T) {
 			t.Fatalf("PutAuthFailure: %v", err)
 		}
 		wrong := codeAt(secret, time.Now().Add(-10*totp.Period))
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, wrong); codeReason(err) != account.ReasonCodeInvalid {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(wrong)); codeReason(err) != account.ReasonCodeInvalid {
 			t.Fatalf("the hundredth wrong code = %v", err)
 		}
 		if rec, _ := totpFailures(t, f.mem, f.svc, "alice", false); !rec.Locked || !rec.Unreported {
 			t.Fatalf("record after the hundredth wrong code = %+v, want an unreported lock", rec)
 		}
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); codeReason(err) != account.ReasonMethodLocked {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(codeNow(secret))); codeReason(err) != account.ReasonMethodLocked {
 			t.Errorf("the right code on a locked method = %v, want method_locked", err)
 		}
 	})
@@ -397,7 +430,7 @@ func TestSignInWithCode(t *testing.T) {
 		wrong := codeAt(secret, time.Now().Add(-10*totp.Period))
 		var err error
 		for range 4 {
-			_, err = f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, wrong)
+			_, err = f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(wrong))
 		}
 		if _, limited := errors.AsType[*ratelimit.RefusedError](err); !limited {
 			t.Errorf("the fourth wrong code from one IP under a limit of three = %v, want a *ratelimit.RefusedError", err)
@@ -411,7 +444,7 @@ func TestSignInWithCode(t *testing.T) {
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		wrong := codeAt(secret, time.Now().Add(-10*totp.Period))
 		for i := range 2 {
-			if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, wrong); codeReason(err) != account.ReasonCodeInvalid {
+			if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(wrong)); codeReason(err) != account.ReasonCodeInvalid {
 				t.Fatalf("wrong code %d = %v, want code_invalid", i+1, err)
 			}
 			ticket = again(t, f, clientAt(1))
@@ -437,7 +470,7 @@ func TestSignInWithCode(t *testing.T) {
 			_, ticket, secret := codeTicket(t, f, clientAt(1))
 			late := start.Add(tc.after)
 			f.at.Store(&late)
-			_, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeAt(secret, late))
+			_, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(codeAt(secret, late)))
 			if tc.live && err != nil {
 				t.Errorf("the right code %v after step 1 = %v, want a sign-in", tc.after, err)
 			}
@@ -475,7 +508,7 @@ func TestSignInWithCode(t *testing.T) {
 				done := make(chan struct{})
 				wg.Go(func() {
 					defer close(done)
-					_, errs[i] = f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, code)
+					_, errs[i] = f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(code))
 				})
 				select {
 				case <-counted:
@@ -516,7 +549,7 @@ func TestSignInWithCode(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{store: fs})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		fs.failCall("CreateSession")
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, access.ErrAuthBackend) {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(codeNow(secret))); !errors.Is(err, access.ErrAuthBackend) {
 			t.Fatalf("SignInWithCode with a failing session write = %v, want access.ErrAuthBackend", err)
 		}
 		if rec, _ := totpFailures(t, f.mem, f.svc, "alice", false); rec.Count != 1 {
@@ -533,7 +566,7 @@ func TestSignInWithCode(t *testing.T) {
 			t.Fatalf("UpdateUser: %v", err)
 		}
 		secret := sealTOTP(t, f.mem, f.sealer, u)
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), again(t, f, clientAt(1)), codeNow(secret)); err != nil {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), again(t, f, clientAt(1)), access.NewSecret(codeNow(secret))); err != nil {
 			t.Fatalf("the code step after a rehashing step 1 = %v", err)
 		}
 		if f.hasher.NeedsRehash(storedUser(t, f.mem, u.ID).PasswordHash) {
@@ -553,7 +586,7 @@ func TestCodeStepNeverLocksGoodSignIns(t *testing.T) {
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		for i := range 101 {
 			at := f.nextStep()
-			if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), again(t, f, clientAt(1)), codeAt(secret, at)); err != nil {
+			if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), again(t, f, clientAt(1)), access.NewSecret(codeAt(secret, at))); err != nil {
 				t.Fatalf("good two-step sign-in %d = %v", i+1, err)
 			}
 		}
@@ -569,15 +602,15 @@ func TestCodeStepNeverLocksGoodSignIns(t *testing.T) {
 		wrong := func(at time.Time) string { return codeAt(secret, at.Add(-10*totp.Period)) }
 		at := f.nextStep()
 		ticket := again(t, f, clientAt(1))
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, wrong(at)); codeReason(err) != account.ReasonCodeInvalid {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(wrong(at))); codeReason(err) != account.ReasonCodeInvalid {
 			t.Fatalf("the typo = %v", err)
 		}
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeAt(secret, at)); err != nil {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(codeAt(secret, at))); err != nil {
 			t.Fatalf("the success = %v", err)
 		}
 		ticket = again(t, f, clientAt(1))
 		for range 99 {
-			if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, wrong(at)); codeReason(err) != account.ReasonCodeInvalid {
+			if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(wrong(at))); codeReason(err) != account.ReasonCodeInvalid {
 				t.Fatalf("a typo = %v, want code_invalid", err)
 			}
 		}

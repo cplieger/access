@@ -25,8 +25,9 @@ type AcceptInvite struct {
 // access.RoleUser), for an admin principal or a ManageUsersScope key (plain:
 // access.ErrHTTPSRequired), and returns its plaintext once. The username rule
 // runs first; a name a user holds is ErrUsernameTaken and Policy (OpInvite)
-// decides, both inside the Update. A key's authority is re-read there
-// (key_not_current) and needs its current secret (key_retiring); its invite
+// decides, both inside the Update. A session's authority is re-read there
+// (ErrSessionGone), and a key's (key_not_current), which needs its current
+// secret (key_retiring); its invite
 // carries RoleUser only (admin_target) and expires no later than the key. A
 // ttl of 0 means 7 days; one above MaxInviteTTL is ErrTTLTooLong.
 func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUser, ttl time.Duration) (IssuedToken, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
@@ -41,7 +42,7 @@ func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUs
 	if err != nil {
 		return IssuedToken{}, err
 	}
-	if ttl, err = tokenTTL(ttl, defaultInviteTTL); err != nil {
+	if ttl, err = tokenTTL(ttl, defaultInviteTTL, MaxInviteTTL); err != nil {
 		return IssuedToken{}, err
 	}
 	role := in.Role
@@ -51,9 +52,9 @@ func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUs
 	plaintext, base := access.NewOneTimeToken(access.PurposeInvite, ttl, s.now())
 	base.Role, base.Username = role, username
 	var rec access.OneTimeToken
-	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
+	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal, w writeActor) error {
 		rec = base
-		return s.inviteIn(ctx, tx, j, p, &rec)
+		return s.inviteIn(ctx, tx, j, w, &rec)
 	})
 	if err != nil {
 		return IssuedToken{}, err
@@ -61,13 +62,14 @@ func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUs
 	return IssuedToken{Plaintext: plaintext, ExpiresAt: rec.ExpiresAt, ID: rec.ID}, nil
 }
 
-// inviteIn is CreateInvite's Update: p's authority, the Policy on rec's
+// inviteIn is CreateInvite's Update: w's authority, the Policy on rec's
 // role, the admin-target rule and rec's name, then rec stored and journalled.
-func (s *Service) inviteIn(ctx context.Context, tx Tx, j *journal, p access.Principal, rec *access.OneTimeToken) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	ua, err := s.userAdminIn(ctx, tx, j, OpInvite, As(p))
+func (s *Service) inviteIn(ctx context.Context, tx Tx, j *journal, w writeActor, rec *access.OneTimeToken) error { //nolint:gocritic // hugeParam: writeActor is passed by value like the Actor it holds
+	ua, err := s.userAdminIn(ctx, tx, j, OpInvite, w)
 	if err != nil {
 		return err
 	}
+	p, _ := w.Principal()
 	if keyErr := requireCurrentSecret(OpInvite, ua.key, p); keyErr != nil {
 		return keyErr
 	}
@@ -84,14 +86,15 @@ func (s *Service) inviteIn(ctx context.Context, tx Tx, j *journal, p access.Prin
 	if createErr := tx.CreateOneTimeToken(ctx, *rec); createErr != nil {
 		return createErr
 	}
-	j.add(Event{Kind: EventInviteIssued, At: rec.CreatedAt, Role: rec.Role, Actor: eventActor(As(p))})
+	j.add(Event{Kind: EventInviteIssued, At: rec.CreatedAt, Role: rec.Role, Actor: eventActor(w.Actor)})
 	return nil
 }
 
 // RevokeInvite deletes the live invite whose ID is id, for the principals
 // CreateInvite admits (plain: access.ErrHTTPSRequired), and journals an
-// EventInviteRevoked. Inside the Update a key's authority is re-read
-// (key_not_current), then Policy (OpInvite) decides on the actor alone,
+// EventInviteRevoked. Inside the Update a session's or a key's authority is
+// re-read (ErrSessionGone, key_not_current), then Policy (OpInvite) decides
+// on the actor alone,
 // before any write and before existence, so a refusal says nothing of the
 // ID. A key reaches only an invite it or a key it minted issued. An absent,
 // expired or other-purpose token, and an invite the key cannot reach, is
@@ -104,8 +107,8 @@ func (s *Service) RevokeInvite(ctx context.Context, p access.Principal, id strin
 	if admitErr := s.admitUserAdmin(r, As(p)); admitErr != nil {
 		return admitErr
 	}
-	return s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
-		ua, err := s.userAdminIn(ctx, tx, j, OpInvite, As(p))
+	return s.change(ctx, by(As(p)), func(tx Tx, j *journal, w writeActor) error {
+		ua, err := s.userAdminIn(ctx, tx, j, OpInvite, w)
 		if err != nil {
 			return err
 		}
@@ -124,7 +127,7 @@ func (s *Service) RevokeInvite(ctx context.Context, p access.Principal, id strin
 		if reachErr := ua.reaches(ctx, tx, &tok); reachErr != nil {
 			return reachErr
 		}
-		j.add(Event{Kind: EventInviteRevoked, At: s.now(), Role: tok.Role, Actor: eventActor(As(p))})
+		j.add(Event{Kind: EventInviteRevoked, At: s.now(), Role: tok.Role, Actor: eventActor(w.Actor)})
 		return nil
 	})
 }
@@ -171,6 +174,8 @@ func nameFreeIn(ctx context.Context, tx Tx, name string) error {
 // key-issued invite's refused issuer deletes it and answers
 // access.ErrTokenInvalid, an accepted one appends a record.
 func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptInvite) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
+	var box outbox
+	defer s.send(&box)
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return LoginResult{}, err
@@ -190,7 +195,7 @@ func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptI
 		base   access.User
 		acc    accepted
 	)
-	out, err := s.signIn(ctx, r, c, &sessionOp{
+	out, err := s.signIn(ctx, &box, r, c, &sessionOp{
 		method: access.MethodPassword,
 		gate: admission{
 			refusals: func() error {
@@ -209,7 +214,7 @@ func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptI
 			base.PasswordHash = hash
 			return hashErr
 		},
-		in: func(tx Tx) (*access.User, error) {
+		in: func(ctx context.Context, tx Tx) (*access.User, error) {
 			acc = accepted{user: base}
 			if modeErr := requireLocal(ctx, tx, &acc.user, ErrSSOOnly); modeErr != nil {
 				return nil, modeErr

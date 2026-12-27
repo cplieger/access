@@ -32,7 +32,7 @@ func TestPasskeyAddFinishRechecksTheProof(t *testing.T) {
 	t.Parallel()
 	passkeyProof := func(_ *testing.T, _ *sfFixture, fu *factorUser) account.SecondFactorProof { return fu.proof() }
 	codeProof := func(_ *testing.T, f *sfFixture, fu *factorUser) account.SecondFactorProof {
-		return account.ProofCode(codeAt(fu.totp, f.nextStep()))
+		return account.ProofCode(access.NewSecret(codeAt(fu.totp, f.nextStep())))
 	}
 	cases := []struct {
 		name  string
@@ -130,7 +130,7 @@ func TestPasskeyAddFinishRechecksTheProof(t *testing.T) {
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr, _ := f.signedInVia(t, u, access.MethodPassword)
 		secret := enrolTOTP(t, f, pr)
-		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(codeAt(secret, f.nextStep())))
+		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(access.NewSecret(codeAt(secret, f.nextStep()))))
 		if err != nil {
 			t.Fatalf("PasskeyRegisterBegin with a code: %v", err)
 		}

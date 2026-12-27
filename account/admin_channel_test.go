@@ -20,19 +20,15 @@ type recoveryVerb struct {
 }
 
 func recoveryVerbs() []recoveryVerb {
-	issue := account.TemporaryPasswordOptions{}
 	return []recoveryVerb{
-		{name: "SetTemporaryPassword", arrange: func(*testing.T, *sfFixture, *access.User) {}, run: func(ctx context.Context, f *sfFixture, a account.Actor, id int64) error {
-			_, err := f.svc.SetTemporaryPassword(ctx, a, id, issue)
+		{name: "IssueAdminCode", arrange: func(*testing.T, *sfFixture, *access.User) {}, run: func(ctx context.Context, f *sfFixture, a account.Actor, id int64) error {
+			_, err := f.svc.IssueAdminCode(ctx, a, id, account.AdminCodeOptions{Lost: account.LostNothing})
 			return err
-		}},
-		{name: "ResetSecondFactor", arrange: func(t *testing.T, f *sfFixture, u *access.User) { storeTOTP(t, f.mem, u) }, run: func(ctx context.Context, f *sfFixture, a account.Actor, id int64) error {
-			return f.svc.ResetSecondFactor(ctx, a, id)
 		}},
 		{name: "AdminRelinkOIDC", arrange: func(t *testing.T, f *sfFixture, u *access.User) {
 			linkIdentity(t, f.mem, u, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "relinked-" + u.Username})
 		}, run: func(ctx context.Context, f *sfFixture, a account.Actor, id int64) error {
-			_, err := f.svc.AdminRelinkOIDC(ctx, a, id, issue)
+			_, err := f.svc.AdminRelinkOIDC(ctx, a, id, account.AdminCodeOptions{Lost: account.LostNothing})
 			return err
 		}},
 	}
@@ -40,11 +36,11 @@ func recoveryVerbs() []recoveryVerb {
 
 // TestRecoveryVerbsOutOfBandOnly pins the security standard's rule 6.4 and
 // ASVS 5.0 V6.4.6 (an administrator may start a reset but never choose the
-// password): issuing a temporary password, resetting a second factor and
-// replacing a single sign-on link run only for an out-of-band actor. An
-// admin session and a manage_users key are refused out_of_band_only before
-// any store call, under every Policy, an allow-all one included, and the
-// out-of-band actor runs each verb.
+// password): issuing an admin code and replacing a single sign-on link run
+// only for an out-of-band actor. An admin session and a manage_users key
+// are refused out_of_band_only before any store call, leaving no code,
+// under every Policy, an allow-all one included, and the out-of-band actor
+// runs each verb.
 func TestRecoveryVerbsOutOfBandOnly(t *testing.T) {
 	t.Parallel()
 	for _, pol := range []struct {
@@ -56,7 +52,7 @@ func TestRecoveryVerbsOutOfBandOnly(t *testing.T) {
 		{name: "allow_all", policy: allowAll{}},
 	} {
 		for _, verb := range recoveryVerbs() {
-			t.Run(pol.name+"/"+verb.name, func(t *testing.T) {
+			t.Run(pol.name+"_"+verb.name, func(t *testing.T) {
 				t.Parallel()
 				fs := newFaultStore()
 				f := newSF(t, account.Rules{Scopes: keyRules().Scopes}, pwOptions{options: keyOptions(options{store: fs}, pol.policy)})
@@ -85,6 +81,9 @@ func TestRecoveryVerbsOutOfBandOnly(t *testing.T) {
 						t.Errorf("%s by an %s emitted %d events, want none", verb.name, who, n)
 					}
 				}
+				if _, _, _, ok := account.LiveAdminCode(f.svc, alice.ID); ok {
+					t.Errorf("a refused %s left a code", verb.name)
+				}
 				if err := verb.run(t.Context(), f, account.OutOfBand("admin-socket"), root.ID); err != nil {
 					t.Errorf("%s by the admin socket = %v, want it to run", verb.name, err)
 				}
@@ -93,14 +92,12 @@ func TestRecoveryVerbsOutOfBandOnly(t *testing.T) {
 	}
 	// The two library policies answer the same for an app that asks them
 	// itself.
-	for _, op := range []account.Operation{account.OpSetTemporaryPassword, account.OpResetSecondFactor} {
-		for name, pol := range map[string]account.Policy{"role": account.RolePolicy{}, "single_owner": account.SingleOwnerPolicy{}} {
-			admin := &access.User{ID: 1, Username: "root", Role: access.RoleAdmin, Enabled: true, Owner: true}
-			target := &access.User{ID: 2, Username: "alice", Role: access.RoleUser, Enabled: true}
-			d := account.Decision{Op: op, Actor: account.As(access.Principal{User: admin}), Target: target, Users: []access.User{*admin, *target}}
-			if err := pol.Authorize(t.Context(), d); reason(err) != account.ReasonOutOfBandOnly {
-				t.Errorf("%s policy on %s by an admin = %v, want out_of_band_only", name, op, err)
-			}
+	for name, pol := range map[string]account.Policy{"role": account.RolePolicy{}, "single_owner": account.SingleOwnerPolicy{}} {
+		admin := &access.User{ID: 1, Username: "root", Role: access.RoleAdmin, Enabled: true, Owner: true}
+		target := &access.User{ID: 2, Username: "alice", Role: access.RoleUser, Enabled: true}
+		d := account.Decision{Op: account.OpIssueAdminCode, Actor: account.As(access.Principal{User: admin}), Target: target, Users: []access.User{*admin, *target}}
+		if err := pol.Authorize(t.Context(), d); reason(err) != account.ReasonOutOfBandOnly {
+			t.Errorf("%s policy by an admin = %v, want out_of_band_only", name, err)
 		}
 	}
 }
@@ -110,7 +107,7 @@ func TestRecoveryVerbsOutOfBandOnly(t *testing.T) {
 // refused) and ASVS 5.0 V6.4.4: AdminUnlinkOIDC answers ErrLastMethod and
 // writes nothing for every actor when the link is the account's one way
 // in, and unlinks once a password is left. AdminRelinkOIDC still replaces
-// that only link, because it leaves a temporary password in its place.
+// that only link, because it leaves an admin code in its place.
 func TestAdminUnlinkKeepsLastMethod(t *testing.T) {
 	t.Parallel()
 	setup := func(t *testing.T) (*oidcFixture, *access.User, *access.User) {
@@ -164,13 +161,13 @@ func TestAdminUnlinkKeepsLastMethod(t *testing.T) {
 	t.Run("relink_replaces_the_only_method", func(t *testing.T) {
 		t.Parallel()
 		f, _, alice := setup(t)
-		issued, err := f.svc.AdminRelinkOIDC(t.Context(), account.OutOfBand("admin-socket"), alice.ID, account.TemporaryPasswordOptions{})
+		issued, err := f.svc.AdminRelinkOIDC(t.Context(), account.OutOfBand("admin-socket"), alice.ID, account.AdminCodeOptions{Lost: account.LostEverything})
 		if err != nil {
 			t.Fatalf("AdminRelinkOIDC of an account whose link is its only method = %v, want nil", err)
 		}
 		requireUnlinked(t, f, alice)
-		if _, found := tempRecord(t, f.mem, alice.ID); !found || issued.Password.IsZero() {
-			t.Error("the relink left no temporary password")
+		if _, _, _, ok := account.LiveAdminCode(f.svc, alice.ID); !ok || issued.Code.IsZero() {
+			t.Error("the relink left no admin code")
 		}
 	})
 }

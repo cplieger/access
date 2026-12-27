@@ -9,7 +9,6 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/internal/crockford"
 )
 
 // costlierHash is text hashed at twice fastParams' memory, a HashCost above
@@ -148,30 +147,9 @@ func TestUniformHashPermit(t *testing.T) {
 		if err := f.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: u.ID, Hash: costlierHash(t, knownRecoveryCode)}); err != nil {
 			t.Fatalf("SetRecoveryCode: %v", err)
 		}
-		_, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
+		_, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, access.NewSecret(knownRecoveryShown))
 		if ce, ok := errors.AsType[*account.CodeError](err); !ok || ce.Reason != account.ReasonCodeInvalid {
 			t.Errorf("the right recovery code under a costlier stored hash = %v, want a CodeError of ReasonCodeInvalid", err)
-		}
-		requireUnlistedRefusals(t, f.pwFixture, 1)
-	})
-	t.Run("costlier_temporary_password_refused_at_admin_link", func(t *testing.T) {
-		t.Parallel()
-		f, _, alice := adminLinkFixture(t, pwOptions{}, nil)
-		issued := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{})
-		rec, found, err := f.mem.TemporaryPasswordByUserID(t.Context(), alice.ID)
-		if err != nil || !found {
-			t.Fatalf("TemporaryPasswordByUserID = %v, %v", found, err)
-		}
-		rec.Hash = costlierHash(t, crockford.Normalize(issued.Password.Reveal()))
-		if err := f.mem.SetTemporaryPassword(t.Context(), rec); err != nil {
-			t.Fatalf("SetTemporaryPassword: %v", err)
-		}
-		id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}
-		if err := f.adminLink(t, localClient, pendingOf(t, f.svc, id), "alice", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Errorf("an admin link with the right temporary password under a costlier stored hash = %v, want ErrInvalidCredentials", err)
-		}
-		if ss := sessionsOf(t, f.mem, alice.ID); len(ss) != 0 {
-			t.Errorf("alice's sessions = %d, want none: nothing was linked", len(ss))
 		}
 		requireUnlistedRefusals(t, f.pwFixture, 1)
 	})

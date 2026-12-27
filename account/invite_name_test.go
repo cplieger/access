@@ -146,7 +146,7 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 		f := newSF(t, ruleOff, pwOptions{})
 		cfg := otherProcess(t, f.cfg)
 		cfg.Policy = nameInWindow{t: t, mem: f.mem, name: "bob", once: &sync.Once{}}
-		svc, err := account.New(t.Context(), cfg)
+		svc, err := f.newService(t.Context(), cfg, account.Hooks{})
 		if err != nil {
 			t.Fatalf("account.New: %v", err)
 		}

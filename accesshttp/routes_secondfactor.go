@@ -11,7 +11,7 @@ func serveLoginCode(h *Handler, c *call) error {
 		return err
 	}
 	ticket := access.NewSecret(req.Ticket)
-	out, err := h.acct.SignInWithCode(c.r.Context(), c.client, ticket, req.Code)
+	out, err := h.acct.SignInWithCode(c.r.Context(), c.client, ticket, access.NewSecret(req.Code))
 	if err != nil {
 		return err
 	}
@@ -52,7 +52,7 @@ func serveLoginRecoveryCode(h *Handler, c *call) error {
 		return err
 	}
 	ticket := access.NewSecret(req.Ticket)
-	out, err := h.acct.SignInWithRecoveryCode(c.r.Context(), c.client, ticket, req.Code)
+	out, err := h.acct.SignInWithRecoveryCode(c.r.Context(), c.client, ticket, access.NewSecret(req.Code))
 	if err != nil {
 		return err
 	}
@@ -94,11 +94,11 @@ func serveLoginSetPasskeyFinish(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	set, err := h.acct.SetCredentialPasskeyFinish(c.r.Context(), c.client, c.r.Header.Get(CeremonyHeader), body)
+	signed, err := h.acct.SetCredentialPasskeyFinish(c.r.Context(), c.client, c.r.Header.Get(CeremonyHeader), body)
 	if err != nil {
 		return err
 	}
-	h.loginOutcome(c, account.LoginResult{CredentialSet: &set})
+	h.loginOutcome(c, account.LoginResult{SignedIn: signed})
 	return nil
 }
 
@@ -122,7 +122,7 @@ func servePendingTOTPFinish(h *Handler, c *call) error {
 		return err
 	}
 	ticket := access.NewSecret(req.Ticket)
-	in, err := h.acct.PendingTOTPFinish(c.r.Context(), c.client, ticket, req.Code)
+	in, err := h.acct.PendingTOTPFinish(c.r.Context(), c.client, ticket, access.NewSecret(req.Code))
 	if err != nil {
 		return err
 	}
@@ -159,15 +159,11 @@ func servePendingPasskeyFinish(h *Handler, c *call) error {
 
 // enrolled answers a pending enrolment finish or a passkey registration:
 // EnrolmentOutcome's signed_in with the session's cookies, or its
-// credential_set or waiting_approval with none.
+// waiting_approval with none.
 func (h *Handler) enrolled(c *call, out account.EnrolmentResult) { //nolint:gocritic // hugeParam: account's own result, read once
 	if wt := out.Waiting; wt != nil {
 		h.auditWaiting(c, wt.User)
 		c.answer(EnrolmentOutcome{WaitingApproval: true, RecoveryCode: wt.RecoveryCode.Reveal()})
-		return
-	}
-	if set := out.CredentialSet; set != nil {
-		c.answer(EnrolmentOutcome{CredentialSet: h.credentialSet(c, set)})
 		return
 	}
 	s := out.SignedIn
@@ -192,7 +188,7 @@ func serveTOTPFinish(h *Handler, c *call) error {
 		return err
 	}
 	ticket := access.NewSecret(req.Ticket)
-	in := account.TOTPFinish{Ticket: ticket, Code: req.Code, CurrentCode: req.CurrentCode}
+	in := account.TOTPFinish{Ticket: ticket, Code: access.NewSecret(req.Code), CurrentCode: access.NewSecret(req.CurrentCode)}
 	done, err := h.acct.FinishTOTP(c.r.Context(), c.client, c.p, in)
 	if err != nil {
 		return err
@@ -231,7 +227,7 @@ func serveStepUpCode(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	is, err := h.acct.StepUpCode(c.r.Context(), c.client, c.p, req.Code)
+	is, err := h.acct.StepUpCode(c.r.Context(), c.client, c.p, access.NewSecret(req.Code))
 	if err != nil {
 		return err
 	}

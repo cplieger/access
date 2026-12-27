@@ -458,8 +458,6 @@ func perUserCalls(tx account.Tx, sd *seeded) []namedCall {
 		{func(ctx context.Context) error { _, err := tx.ListTOTP(ctx, 0, 10); return err }, "ListTOTP"},
 		{func(ctx context.Context) error { return tx.SetRecoveryCode(ctx, newRecoveryCode(id, 1)) }, "SetRecoveryCode"},
 		{func(ctx context.Context) error { _, _, err := tx.RecoveryCodeByUserID(ctx, id); return err }, "RecoveryCodeByUserID"},
-		{func(ctx context.Context) error { return tx.SetTemporaryPassword(ctx, newTemporaryPassword(id, 1)) }, "SetTemporaryPassword"},
-		{func(ctx context.Context) error { _, _, err := tx.TemporaryPasswordByUserID(ctx, id); return err }, "TemporaryPasswordByUserID"},
 		{func(ctx context.Context) error { return tx.SetSSOMode(ctx, account.SSOForLinked) }, "SetSSOMode"},
 		{func(ctx context.Context) error { _, _, err := tx.SSOMode(ctx); return err }, "SSOMode"},
 		{func(ctx context.Context) error {
@@ -548,6 +546,7 @@ func deleteCalls(tx account.Tx, sd *seeded) []namedCall {
 			return err
 		}, "DeleteOneTimeToken"},
 		{func(ctx context.Context) error { _, err := tx.DeleteOneTimeTokensIssuedBy(ctx, []int64{7}); return err }, "DeleteOneTimeTokensIssuedBy"},
+		{func(ctx context.Context) error { _, err := tx.DeleteInvitesIssuedByUser(ctx, 7); return err }, "DeleteInvitesIssuedByUser"},
 		{func(ctx context.Context) error {
 			return tx.DeleteAuthFailure(ctx, account.FailureRef{Name: "ctx", Method: access.MethodPassword})
 		}, "DeleteAuthFailure"},
@@ -568,7 +567,6 @@ func deleteCalls(tx account.Tx, sd *seeded) []namedCall {
 		{func(ctx context.Context) error { _, err := tx.DeleteUserAPIKeys(ctx, sd.user.ID); return err }, "DeleteUserAPIKeys"},
 		{func(ctx context.Context) error { return tx.DeleteTOTP(ctx, sd.user.ID) }, "DeleteTOTP"},
 		{func(ctx context.Context) error { return tx.DeleteRecoveryCode(ctx, sd.user.ID) }, "DeleteRecoveryCode"},
-		{func(ctx context.Context) error { return tx.DeleteTemporaryPassword(ctx, sd.user.ID) }, "DeleteTemporaryPassword"},
 		{func(ctx context.Context) error { return tx.DeleteUser(ctx, sd.user.ID) }, "DeleteUser"},
 	}
 }

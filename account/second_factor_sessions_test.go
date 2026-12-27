@@ -58,7 +58,7 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		step1, err := f.step1(t.Context(), localClient, "alice", goodPassword)
 		p := pending(t, step1, err, account.NextSecondFactor, access.MethodTOTP)
-		out, err := f.svc.SignInWithCode(t.Context(), localClient, p.Ticket, codeNow(secret))
+		out, err := f.svc.SignInWithCode(t.Context(), localClient, p.Ticket, access.NewSecret(codeNow(secret)))
 		in := requireSignedIn(t, out, err, u.ID)
 		if !in.Session.MultiFactor || !onlySessionOf(t, f.mem, u).MultiFactor {
 			t.Error("a password and a code made a session that did not prove two factors")
@@ -136,7 +136,7 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 			}
 		})
 	}
-	// The invite, the pending creation and the admin link record the
+	// The invite, the pending creation and the recovery record the
 	// evidence their commit read, the rule on or off.
 	flows := map[string]struct {
 		rules func() account.Rules
@@ -179,16 +179,14 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 				t.Errorf("a pending creation carrying amr %v: MultiFactor %t, want %t", tc.amr, got, tc.want)
 			}
 		})
-		t.Run("sso_admin_link_"+name, func(t *testing.T) {
+		t.Run("sso_recovery_"+name, func(t *testing.T) {
 			t.Parallel()
-			f, _, alice := adminLinkFixture(t, pwOptions{rules: tc.rules}, nil)
-			issued := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{})
-			id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}
-			if err := f.adminLink(t, localClient, pendingWith(t, f.svc, id, map[string][]string{"amr": tc.amr}, access.Principal{}), "alice", issued.Password.Reveal()); err != nil {
-				t.Fatalf("LinkPendingOIDCByAdmin = %v", err)
+			w := newLinkCodeWorld(t, linkOptions{idp: accesstest.IdPOptions{Claims: map[string]any{"amr": tc.amr}}, rules: tc.rules})
+			if _, err := w.complete(t, localClient, w.recoverWith(t, w.code)); err != nil {
+				t.Fatalf("the recovery = %v", err)
 			}
-			if got := onlySessionOf(t, f.mem, alice).MultiFactor; got != tc.want {
-				t.Errorf("an admin link carrying amr %v: MultiFactor %t, want %t", tc.amr, got, tc.want)
+			if got := onlySessionOf(t, w.mem, w.alice).MultiFactor; got != tc.want {
+				t.Errorf("a recovery proving amr %v: MultiFactor %t, want %t", tc.amr, got, tc.want)
 			}
 		})
 	}
@@ -213,7 +211,7 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 			}
 			steps := map[string]func(access.Principal) (account.Issued, error){
 				"code": func(p access.Principal) (account.Issued, error) {
-					return f.svc.StepUpCode(t.Context(), clientAt(1), p, codeAt(secret, f.now()))
+					return f.svc.StepUpCode(t.Context(), clientAt(1), p, access.NewSecret(codeAt(secret, f.now())))
 				},
 				"passkey": func(p access.Principal) (account.Issued, error) { return f.stepUpPasskey(t, clientAt(1), p, dev) },
 			}

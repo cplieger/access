@@ -41,6 +41,7 @@ func operationScenarios() map[scenarioKey]scenario {
 	maps.Copy(out, totpScenarios())
 	maps.Copy(out, enrolScenarios())
 	maps.Copy(out, setCredentialScenarios())
+	maps.Copy(out, adminCodeScenarios())
 	maps.Copy(out, registerScenarios())
 	maps.Copy(out, plainScenarios())
 	return out

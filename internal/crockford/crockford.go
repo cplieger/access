@@ -4,6 +4,8 @@
 // has no check symbol; a caller that wants one carries its own.
 package crockford
 
+import "strings"
+
 // alphabet is the encode symbol set, indexed by symbol value.
 const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
@@ -93,4 +95,17 @@ func Normalize(s string) string {
 		out = append(out, c)
 	}
 	return string(out)
+}
+
+// GroupFours is s in groups of four symbols joined by dashes, the shown
+// form of a code Normalize reads back.
+func GroupFours(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i += 4 {
+		if i > 0 {
+			b.WriteByte('-')
+		}
+		b.WriteString(s[i:min(i+4, len(s))])
+	}
+	return b.String()
 }

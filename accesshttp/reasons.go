@@ -23,7 +23,7 @@ const (
 	ReasonNonceMismatch           = "nonce_mismatch"
 	ReasonProvisioningDisabled    = "provisioning_disabled"
 	ReasonNotAdmitted             = "not_admitted"
-	ReasonConfirmRequired         = "confirm_required"         // auth_oidc_failed: the pending link needs a new provider sign-in
+	ReasonConfirmRequired         = "confirm_required"         // auth_oidc_failed: a pending link or a recovery needs a new provider sign-in
 	ReasonTrailingData            = "trailing_data"            // bad_body: data after the JSON value
 	ReasonMalformedJSON           = "malformed_json"           // bad_body: the body is not one JSON value, repeats a member name or holds invalid UTF-8
 	ReasonContentType             = "content_type"             // unsupported_media_type: the body is not application/json

@@ -96,17 +96,27 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, c Client, u *ac
 		SecondFactorHeld:  held,
 		StepUp:            stepUp,
 	}
-	name := failureName(s.failureMAC(), u.ID, u.Username)
-	for _, method := range countedMethods {
-		lock, lockErr := lockOf(ctx, tx, name, method)
-		if lockErr != nil {
-			return Methods{}, lockErr
-		}
-		if lock.Untrusted || lock.Trusted {
-			m.Locks = append(m.Locks, lock)
-		}
+	if m.Locks, err = s.methodLocks(ctx, tx, u); err != nil {
+		return Methods{}, err
 	}
 	return m, nil
+}
+
+// methodLocks is u's locked methods, read from tx, each with the trust
+// contexts it is locked in; nil for none.
+func (s *Service) methodLocks(ctx context.Context, tx Tx, u *access.User) ([]MethodLock, error) {
+	name := failureName(s.failureMAC(), u.ID, u.Username)
+	var locks []MethodLock
+	for _, method := range countedMethods {
+		lock, err := lockOf(ctx, tx, name, method)
+		if err != nil {
+			return nil, err
+		}
+		if lock.Untrusted || lock.Trusted {
+			locks = append(locks, lock)
+		}
+	}
+	return locks, nil
 }
 
 // stepUpMethods is Methods.StepUp: each method whose own step-up admission

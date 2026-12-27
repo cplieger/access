@@ -89,7 +89,7 @@ func FuzzDeviceCookie(f *testing.F) {
 			}
 			r.Cancel()
 		}
-		if _, ok := l.openDevice(alice, l.DeviceCookie(alice, presented), l.now()); !ok {
+		if _, ok := l.openDevice(alice, 0, l.DeviceCookie(alice, 0, presented), l.now()); !ok {
 			t.Fatal("DeviceCookie minted a cookie invalid for its account")
 		}
 	})

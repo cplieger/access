@@ -73,24 +73,6 @@ func TestPendingWriteNamesItsAttemptMounted(t *testing.T) {
 			t.Errorf("a creation from the current attempt = %d %s, want carol created and linked", w.Code, w.Body.String())
 		}
 	})
-	t.Run("admin_link", func(t *testing.T) {
-		t.Parallel()
-		e := newEnv(t, envOptions{})
-		secret := e.issueForAdminLink(t, true)
-		b := newBrowser(t)
-		stale, current := twice(t, e, b, func() { e.notLinkedIn(t, b); e.confirmIn(t, b) })
-		rt := e.route(t, "authOIDCLinkByAdmin")
-		body := func(attempt string) string {
-			return jsonBody(t, PendingLinkByAdminRequest{Attempt: attempt, Username: "alice", TemporaryPassword: secret.Reveal()})
-		}
-		refusedKept(t, e, "an admin link of the stale attempt", b.send(rt, request(rt, body(stale))))
-		if !e.user(t, "alice").OIDC.IsZero() {
-			t.Fatal("the stale attempt linked alice")
-		}
-		if w := b.send(rt, request(rt, body(current))); w.Code != http.StatusOK || e.user(t, "alice").OIDC != idpIdentity(testIssuer) {
-			t.Errorf("an admin link of the current attempt = %d %s, want alice linked with the temporary password unspent by the refusal", w.Code, w.Body.String())
-		}
-	})
 	t.Run("link", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
@@ -131,8 +113,6 @@ func TestPendingWriteNamesItsAttemptMounted(t *testing.T) {
 			{"authOIDCLinkPending", `{"attempt":""}`},
 			{"authOIDCCreatePending", `{"username":"carol"}`},
 			{"authOIDCCreatePending", `{"attempt":"","username":"carol"}`},
-			{"authOIDCLinkByAdmin", `{"username":"alice","temporary_password":"AAAA-AAAA-AAAA-AAAA"}`},
-			{"authOIDCLinkByAdmin", `{"attempt":"","username":"alice","temporary_password":"AAAA-AAAA-AAAA-AAAA"}`},
 		} {
 			rt := e.route(t, c.route)
 			w := b.send(rt, request(rt, c.body))

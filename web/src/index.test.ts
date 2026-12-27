@@ -1,6 +1,9 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import * as auth from "./index.js";
 import type {
+  AdminCodeOutcome,
+  AdminCodeRequest,
+  AdminCodeView,
   AuthClient,
   AuthErr,
   AuthMethod,
@@ -21,6 +24,7 @@ import type {
   KeyCreatedResponse,
   KeyView,
   LoginRequest,
+  Lost,
   MeResponse,
   MethodLockView,
   MethodsView,
@@ -39,7 +43,6 @@ import type {
   Pending,
   PendingAttemptRequest,
   PendingCreateRequest,
-  PendingLinkByAdminRequest,
   PendingLinkResponse,
   PendingMethod,
   ProfileRequest,
@@ -51,7 +54,6 @@ import type {
   SessionView,
   SetupPasswordRequest,
   SignInOutcome,
-  CredentialSetResponse,
   SignedInResponse,
   SSOMode,
   SSORequest,
@@ -63,7 +65,6 @@ import type {
   TokenRequest,
   TokenResponse,
   PasskeyEndpointsResponse,
-  TemporaryPasswordView,
   TokenView,
   UserMethodsView,
   UserUpdateRequest,
@@ -103,6 +104,9 @@ import type {
 // The types of the published surface: the import above fails the typecheck when one is no
 // longer exported.
 type Surface = [
+  AdminCodeOutcome,
+  AdminCodeRequest,
+  AdminCodeView,
   AuthClient,
   AuthErr,
   AuthMethod,
@@ -123,6 +127,7 @@ type Surface = [
   KeyCreatedResponse,
   KeyView,
   LoginRequest,
+  Lost,
   MeResponse,
   MethodLockView,
   MethodsView,
@@ -141,7 +146,6 @@ type Surface = [
   Pending,
   PendingAttemptRequest,
   PendingCreateRequest,
-  PendingLinkByAdminRequest,
   PendingLinkResponse,
   PendingMethod,
   ProfileRequest,
@@ -153,7 +157,6 @@ type Surface = [
   SessionView,
   SetupPasswordRequest,
   SignInOutcome,
-  CredentialSetResponse,
   SignedInResponse,
   SSOMode,
   SSORequest,
@@ -165,7 +168,6 @@ type Surface = [
   TokenRequest,
   TokenResponse,
   PasskeyEndpointsResponse,
-  TemporaryPasswordView,
   TokenView,
   UserMethodsView,
   UserUpdateRequest,
@@ -218,7 +220,6 @@ const helpers = [
   "createAuthClient",
   "loginSecondPasskey",
   "loginSetPasskey",
-  "looksLikeTemporaryPassword",
   "pendingPasskey",
   "passkeyProof",
   "passkeySupport",
@@ -238,6 +239,8 @@ const helpers = [
 
 // One validator per response type; request types are checked by the tests alone.
 const validators = [
+  "parseAdminCodeOutcome",
+  "parseAdminCodeView",
   "parseCeremonyResponse",
   "parseCreationCeremonyResponse",
   "parseRequestCeremonyResponse",
@@ -255,7 +258,6 @@ const validators = [
   "parseRegistrationOutcome",
   "parseSessionView",
   "parseSignInOutcome",
-  "parseCredentialSetResponse",
   "parseSignedInResponse",
   "parseStateResponse",
   "parseTOTPBeginResponse",
@@ -267,7 +269,6 @@ const validators = [
   "parseTOTPView",
   "parseTokenResponse",
   "parsePasskeyEndpointsResponse",
-  "parseTemporaryPasswordView",
   "parseTokenView",
   "parseUserMethodsView",
   "parseUserView",
@@ -290,11 +291,6 @@ describe("package root (browser)", () => {
       "auth_session_expired",
       "auth_key_invalid",
     ]);
-  });
-
-  it("keeps looksLikeTemporaryPassword's signature", () => {
-    expectTypeOf(auth.looksLikeTemporaryPassword).toEqualTypeOf<(value: string) => boolean>();
-    expect(auth.looksLikeTemporaryPassword.length).toBe(1);
   });
 
   it("exports continuation as an object with put and take", () => {

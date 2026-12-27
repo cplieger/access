@@ -212,6 +212,36 @@
     },
     {
       "policy": "single_owner",
+      "route": "authLoginAdminCode",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginAdminCode",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginAdminCode",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginAdminCode",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginAdminCode",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
       "route": "authLoginSetPassword",
       "presented": "anonymous",
       "code": ""
@@ -777,36 +807,6 @@
     {
       "policy": "single_owner",
       "route": "authOIDCCreatePending",
-      "presented": "bypass",
-      "code": ""
-    },
-    {
-      "policy": "single_owner",
-      "route": "authOIDCLinkByAdmin",
-      "presented": "anonymous",
-      "code": ""
-    },
-    {
-      "policy": "single_owner",
-      "route": "authOIDCLinkByAdmin",
-      "presented": "all_scopes_key",
-      "code": ""
-    },
-    {
-      "policy": "single_owner",
-      "route": "authOIDCLinkByAdmin",
-      "presented": "wrong_scope_key",
-      "code": ""
-    },
-    {
-      "policy": "single_owner",
-      "route": "authOIDCLinkByAdmin",
-      "presented": "stale_session",
-      "code": ""
-    },
-    {
-      "policy": "single_owner",
-      "route": "authOIDCLinkByAdmin",
       "presented": "bypass",
       "code": ""
     },
@@ -2492,6 +2492,36 @@
     },
     {
       "policy": "multi_user",
+      "route": "authLoginAdminCode",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginAdminCode",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginAdminCode",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginAdminCode",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginAdminCode",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
       "route": "authLoginSetPassword",
       "presented": "anonymous",
       "code": ""
@@ -3057,36 +3087,6 @@
     {
       "policy": "multi_user",
       "route": "authOIDCCreatePending",
-      "presented": "bypass",
-      "code": ""
-    },
-    {
-      "policy": "multi_user",
-      "route": "authOIDCLinkByAdmin",
-      "presented": "anonymous",
-      "code": ""
-    },
-    {
-      "policy": "multi_user",
-      "route": "authOIDCLinkByAdmin",
-      "presented": "all_scopes_key",
-      "code": ""
-    },
-    {
-      "policy": "multi_user",
-      "route": "authOIDCLinkByAdmin",
-      "presented": "wrong_scope_key",
-      "code": ""
-    },
-    {
-      "policy": "multi_user",
-      "route": "authOIDCLinkByAdmin",
-      "presented": "stale_session",
-      "code": ""
-    },
-    {
-      "policy": "multi_user",
-      "route": "authOIDCLinkByAdmin",
       "presented": "bypass",
       "code": ""
     },

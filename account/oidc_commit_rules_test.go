@@ -3,7 +3,6 @@ package account_test
 import (
 	"context"
 	"errors"
-	"net/http"
 	"net/http/httptest"
 	"sync"
 	"sync/atomic"
@@ -325,57 +324,5 @@ func TestDecisionsAtCommit(t *testing.T) {
 		if evs := notAdmittedStored(t, w.mem); len(evs) != 1 || evs[0].UserID != alice.ID {
 			t.Errorf("stored oidc_not_admitted %+v, want one naming alice", evs)
 		}
-	})
-	// adminLinkWorld is adminLinkFixture over a faultStore under rules,
-	// with alice's temporary password.
-	adminLinkWorld := func(t *testing.T, rules func() account.Rules, edit func(*account.Config)) (*oidcFixture, *faultStore, *access.User, access.Secret) {
-		t.Helper()
-		fs := newFaultStore()
-		f, _, alice := adminLinkFixture(t, pwOptions{store: fs, rules: rules, edit: edit}, nil)
-		return f, fs, alice, issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password
-	}
-	// adminLinkHeld is LinkPendingOIDCByAdmin of cookie for alice, its
-	// write held while during runs, and whether it cleared the cookie.
-	adminLinkHeld := func(t *testing.T, f *oidcFixture, fs *faultStore, cookie *http.Cookie, secret access.Secret, during func()) (error, bool) {
-		t.Helper()
-		rec := httptest.NewRecorder()
-		err := heldWrite(t, fs, func(ctx context.Context) error {
-			_, err := f.svc.LinkPendingOIDCByAdmin(ctx, localClient, rec, pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie), "alice", secret)
-			return err
-		}, during)
-		left := pendingCookieOf(f.svc, rec)
-		return err, left != nil && left.MaxAge < 0
-	}
-	t.Run("admin_link_admission_withdrawn", func(t *testing.T) {
-		t.Parallel()
-		live := newLiveRules(keyRules())
-		live.edit(func(r *account.Rules) {
-			r.OIDCAdmission = account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}
-		})
-		f, fs, alice, secret := adminLinkWorld(t, live.get, nil)
-		cookie := account.PendingCookie(t, f.svc, account.PendingState{
-			Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}, Fresh: true,
-			Claims: map[string][]string{"groups": {"staff"}},
-		})
-		err, cleared := adminLinkHeld(t, f, fs, cookie, secret, func() { live.edit(withdraw) })
-		if !errors.Is(err, account.ErrNotAdmitted) || !cleared {
-			t.Errorf("LinkPendingOIDCByAdmin = %v (cookie cleared %t), want ErrNotAdmitted with the cookie cleared", err, cleared)
-		}
-		requireUnlinked(t, f, alice)
-		if evs := notAdmittedStored(t, f.mem); len(evs) != 1 || evs[0].UserID != 0 {
-			t.Errorf("stored oidc_not_admitted %+v, want one naming no account", evs)
-		}
-	})
-	t.Run("admin_link_freshness_at_commit", func(t *testing.T) {
-		t.Parallel()
-		clock := newTestClock(time.Now())
-		rules := func() account.Rules { r := keyRules(); r.RecentAuth = 2 * time.Minute; return r }
-		f, fs, alice, secret := adminLinkWorld(t, rules, func(c *account.Config) { c.Now = clock.now })
-		cookie := pendingOf(t, f.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"})
-		err, _ := adminLinkHeld(t, f, fs, cookie, secret, func() { clock.add(3 * time.Minute) })
-		if !errors.Is(err, account.ErrConfirmRequired) {
-			t.Errorf("an admin link whose proof aged past RecentAuth while it waited = %v, want ErrConfirmRequired", err)
-		}
-		requireUnlinked(t, f, alice)
 	})
 }

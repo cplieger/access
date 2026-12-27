@@ -385,49 +385,6 @@ func TestPendingLinkRechecks(t *testing.T) {
 			t.Fatalf("LinkPendingOIDC with a role claim the link did not carry = %v, want linked", err)
 		}
 	})
-	adminUnder := func(t *testing.T) (*oidcFixture, *liveRules, *access.User, access.Secret, *http.Cookie) {
-		t.Helper()
-		live := newLiveRules(staff)
-		f, _, alice := adminLinkFixture(t, pwOptions{rules: live.get}, nil)
-		issued := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{})
-		cookie := account.PendingCookie(t, f.svc, account.PendingState{
-			Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"},
-			Claims:   map[string][]string{"groups": {"staff"}}, Fresh: true,
-		})
-		return f, live, alice, issued.Password, cookie
-	}
-	adminRefused := func(t *testing.T, f *oidcFixture, alice *access.User, secret access.Secret, cookie *http.Cookie, want error) {
-		t.Helper()
-		if err := f.adminLink(t, localClient, cookie, "alice", secret.Reveal()); !errors.Is(err, want) {
-			t.Fatalf("LinkPendingOIDCByAdmin = %v, want %v", err, want)
-		}
-		requireUnlinked(t, f, alice)
-		if _, held, err := f.mem.TemporaryPasswordByUserID(t.Context(), alice.ID); err != nil || !held {
-			t.Errorf("temporary password held = %t, %v; want it kept", held, err)
-		}
-	}
-	t.Run("admin_link_admitted", func(t *testing.T) {
-		t.Parallel()
-		f, _, _, secret, cookie := adminUnder(t)
-		if err := f.adminLink(t, localClient, cookie, "alice", secret.Reveal()); err != nil {
-			t.Fatalf("LinkPendingOIDCByAdmin under unchanged Rules = %v", err)
-		}
-	})
-	t.Run("admin_link_not_admitted", func(t *testing.T) {
-		t.Parallel()
-		f, live, alice, secret, cookie := adminUnder(t)
-		live.edit(func(r *account.Rules) { r.OIDCAdmission.AllowedValues = []string{"contractors"} })
-		adminRefused(t, f, alice, secret, cookie, account.ErrNotAdmitted)
-		if evs := notAdmittedEvents(f); len(evs) != 1 || evs[0].UserID != 0 {
-			t.Errorf("not-admitted events %+v, want one naming no account", evs)
-		}
-	})
-	t.Run("admin_link_confirm_required", func(t *testing.T) {
-		t.Parallel()
-		f, live, alice, secret, cookie := adminUnder(t)
-		live.edit(func(r *account.Rules) { r.OIDCAdmission.Claim = "roles" })
-		adminRefused(t, f, alice, secret, cookie, account.ErrConfirmRequired)
-	})
 	// cleared requires rec to clear the pending cookie.
 	cleared := func(t *testing.T, s *account.Service, rec *httptest.ResponseRecorder) {
 		t.Helper()
@@ -460,22 +417,6 @@ func TestPendingLinkRechecks(t *testing.T) {
 		requireUnlinked(t, f, alice)
 		if _, found, err := f.mem.UserByUsername(t.Context(), "picked"); err != nil || found {
 			t.Errorf("UserByUsername(picked) = %t, %v; want nothing created", found, err)
-		}
-	})
-	t.Run("other_issuer_admin_link", func(t *testing.T) {
-		t.Parallel()
-		f, _, alice := adminLinkFixture(t, pwOptions{}, nil)
-		issued := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{})
-		cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
-		*f.rig = *rigAt(t, "https://sso.example.org")
-		rec := httptest.NewRecorder()
-		if _, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "alice", issued.Password); !errors.Is(err, account.ErrNotFound) {
-			t.Fatalf("LinkPendingOIDCByAdmin of another issuer's link = %v, want ErrNotFound", err)
-		}
-		cleared(t, f.svc, rec)
-		requireUnlinked(t, f, alice)
-		if _, held, err := f.mem.TemporaryPasswordByUserID(t.Context(), alice.ID); err != nil || !held {
-			t.Errorf("temporary password held = %t, %v; want it kept", held, err)
 		}
 	})
 }
@@ -512,7 +453,6 @@ func TestPendingClaimsNeverLogged(t *testing.T) {
 	cookies := map[string]*http.Cookie{
 		"created": signedOut,
 		"linked":  f.confirmedAs(t, notLinked(t, f.svc, presenting(localClient, pr), f.signInFlow(t)), pr),
-		"admin":   f.confirmed(t, signedOut),
 	}
 	for _, tc := range []struct {
 		change func(*account.Rules)
@@ -528,8 +468,6 @@ func TestPendingClaimsNeverLogged(t *testing.T) {
 		refused(tc.name+": CreatePendingOIDC", err, tc.want)
 		_, _, _, err = (&pendingFixture{oidcFixture: f, u: alice}).linkPending(t, pr, cookies["linked"])
 		refused(tc.name+": LinkPendingOIDC", err, tc.want)
-		_, err = f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookies["admin"]), account.AttemptOf(f.svc, cookies["admin"]), "alice", access.NewSecret("not-a-temporary-password"))
-		refused(tc.name+": LinkPendingOIDCByAdmin", err, tc.want)
 	}
 	live.set(at)
 	live.edit(func(r *account.Rules) { r.Provisioning.RoleClaim = "roles" })
@@ -539,7 +477,7 @@ func TestPendingClaimsNeverLogged(t *testing.T) {
 	requireUnlinked(t, f, alice)
 	wide := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: manyGroups(secretGroup, "staff")}), pwOptions{rules: live.get})
 	notLinked(t, wide.svc, localClient, wide.signInFlow(t))
-	if len(notAdmittedEvents(f)) != 3 {
+	if len(notAdmittedEvents(f)) != 2 {
 		t.Errorf("oidc_not_admitted events %d, want one per refused submit", len(notAdmittedEvents(f)))
 	}
 	var scan secretScan

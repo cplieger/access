@@ -104,29 +104,6 @@ func TestPendingWriteNamesItsAttempt(t *testing.T) {
 			t.Errorf("alice's link = %+v, want %+v", got, f.rig.identity())
 		}
 	})
-	t.Run("admin_link", func(t *testing.T) {
-		t.Parallel()
-		f, _, alice := adminLinkFixture(t, pwOptions{}, nil)
-		secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password
-		first, second := attemptsInSequence(t, f.svc, func() *http.Cookie { return f.confirmed(t, notLinked(t, f.svc, localClient, f.signInFlow(t))) })
-		hashes := len(f.counted.verified())
-		for name, attempt := range map[string]account.PendingAttempt{"stale": account.AttemptOf(f.svc, first), "none": ""} {
-			rec := httptest.NewRecorder()
-			_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, rec, pendingRequest(t.Context(), second), attempt, "alice", secret)
-			refusedKept(t, f.svc, "an admin link of the "+name+" attempt", rec, err)
-		}
-		if n := len(f.counted.verified()) - hashes; n != 0 {
-			t.Errorf("the refusals computed %d hashes, want none", n)
-		}
-		requireUnlinked(t, f, alice)
-		if _, held := tempRecord(t, f.mem, alice.ID); !held {
-			t.Fatal("a refused admin link spent alice's temporary password")
-		}
-		in, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), second), account.AttemptOf(f.svc, second), "alice", secret)
-		if err != nil || in.User == nil || in.User.ID != alice.ID {
-			t.Errorf("an admin link of the current attempt = %+v, %v; want alice signed in", in.User, err)
-		}
-	})
 }
 
 // TestPendingWithoutAttemptReadsAsAbsent: a pending cookie that names no

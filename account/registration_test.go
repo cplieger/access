@@ -155,7 +155,7 @@ func TestRegistrationModes(t *testing.T) {
 		if err != nil {
 			t.Fatalf("PendingTOTPBegin = %v", err)
 		}
-		done, err := f.svc.PendingTOTPFinish(t.Context(), localClient, p.Ticket, codeNow(secretOf(t, account.TOTPEnrolment{URI: e.URI, Text: e.Text})))
+		done, err := f.svc.PendingTOTPFinish(t.Context(), localClient, p.Ticket, access.NewSecret(codeNow(secretOf(t, account.TOTPEnrolment{URI: e.URI, Text: e.Text}))))
 		if err != nil || done.SignedIn.User != nil || !done.SignedIn.Token.IsZero() {
 			t.Fatalf("PendingTOTPFinish = %+v, %v; want a waiting answer and no session", done, err)
 		}
@@ -391,7 +391,7 @@ func pendingEnrolTOTPRaw(t *testing.T, f *sfFixture, c account.Client, ticket ac
 		t.Fatalf("PendingTOTPBegin = %v", err)
 	}
 	secret := secretOf(t, account.TOTPEnrolment{URI: e.URI, Text: e.Text})
-	_, err = f.svc.PendingTOTPFinish(t.Context(), c, ticket, codeNow(secret))
+	_, err = f.svc.PendingTOTPFinish(t.Context(), c, ticket, access.NewSecret(codeNow(secret)))
 	return err
 }
 

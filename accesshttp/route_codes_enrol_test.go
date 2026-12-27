@@ -30,7 +30,7 @@ func (e *env) recoveryTicket(t testing.TB, name string) string {
 // matched.
 func (e *env) recoveredTicket(t testing.TB, name string) string {
 	t.Helper()
-	out, err := e.svc.SignInWithRecoveryCode(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(e.recoveryTicket(t, name)), knownRecoveryCode)
+	out, err := e.svc.SignInWithRecoveryCode(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(e.recoveryTicket(t, name)), access.NewSecret(knownRecoveryCode))
 	if err != nil || out.Pending == nil {
 		t.Fatalf("SignInWithRecoveryCode = %v, want a recovered enrolment", err)
 	}

@@ -333,18 +333,6 @@ func (f *faultStore) DeleteRecoveryCode(ctx context.Context, id int64) error {
 	return f.commit(func(tx *memTx) error { return tx.DeleteRecoveryCode(ctx, id) })
 }
 
-func (f *faultStore) TemporaryPasswordByUserID(ctx context.Context, id int64) (access.TemporaryPassword, bool, error) {
-	return f.view().TemporaryPasswordByUserID(ctx, id)
-}
-
-func (f *faultStore) SetTemporaryPassword(ctx context.Context, rec access.TemporaryPassword) error {
-	return f.commit(func(tx *memTx) error { return tx.SetTemporaryPassword(ctx, rec) })
-}
-
-func (f *faultStore) DeleteTemporaryPassword(ctx context.Context, id int64) error {
-	return f.commit(func(tx *memTx) error { return tx.DeleteTemporaryPassword(ctx, id) })
-}
-
 func (f *faultStore) SSOMode(ctx context.Context) (account.SSOMode, bool, error) {
 	return f.view().SSOMode(ctx)
 }
@@ -503,6 +491,12 @@ func (f *faultStore) LiveOneTimeTokens(ctx context.Context, ps []access.TokenPur
 func (f *faultStore) DeleteOneTimeTokensIssuedBy(ctx context.Context, ids []int64) (int, error) {
 	var n int
 	err := f.commit(func(tx *memTx) (err error) { n, err = tx.DeleteOneTimeTokensIssuedBy(ctx, ids); return err })
+	return n, err
+}
+
+func (f *faultStore) DeleteInvitesIssuedByUser(ctx context.Context, userID int64) (int, error) {
+	var n int
+	err := f.commit(func(tx *memTx) (err error) { n, err = tx.DeleteInvitesIssuedByUser(ctx, userID); return err })
 	return n, err
 }
 

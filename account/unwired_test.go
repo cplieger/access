@@ -14,9 +14,10 @@ import (
 )
 
 // unwiredWorld is a Service with passkeys wired and TOTP unwired, under
-// RequireSecondFactor, and alice holding a password, a usable passkey, a
-// recovery code and a TOTP record sealed under a sealer the Service never
-// holds, so opening the record cannot succeed.
+// RequireSecondFactor with HTTPSOrigin the origin its caller gives, and
+// alice holding a password, a usable passkey, a recovery code and a TOTP
+// record sealed under a sealer the Service never holds, so opening the
+// record cannot succeed.
 type unwiredWorld struct {
 	*pkFixture
 	alice  *access.User
@@ -25,9 +26,9 @@ type unwiredWorld struct {
 	stored access.TOTP
 }
 
-func newUnwiredWorld(t *testing.T) *unwiredWorld {
+func newUnwiredWorld(t *testing.T, origin string) *unwiredWorld {
 	t.Helper()
-	f := newPK(t, pwOptions{rules: func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} }})
+	f := newPK(t, pwOptions{rules: func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: origin} }})
 	mustOwner(t, f.mem, "root")
 	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	f.enrol(t, alice, accesstest.NewPasskeyDevice(t))
@@ -63,11 +64,11 @@ func TestTOTPUnwired(t *testing.T) {
 		call func(t *testing.T, w *unwiredWorld) error
 	}{
 		{"SignInWithCode", func(t *testing.T, w *unwiredWorld) error {
-			_, err := w.svc.SignInWithCode(t.Context(), localClient, ticket, codeNow(w.secret))
+			_, err := w.svc.SignInWithCode(t.Context(), localClient, ticket, access.NewSecret(codeNow(w.secret)))
 			return err
 		}},
 		{"StepUpCode", func(t *testing.T, w *unwiredWorld) error {
-			_, err := w.svc.StepUpCode(t.Context(), localClient, w.pr, codeNow(w.secret))
+			_, err := w.svc.StepUpCode(t.Context(), localClient, w.pr, access.NewSecret(codeNow(w.secret)))
 			return err
 		}},
 		{"BeginTOTP", func(t *testing.T, w *unwiredWorld) error {
@@ -79,7 +80,7 @@ func TestTOTPUnwired(t *testing.T) {
 			return err
 		}},
 		{"FinishTOTP", func(t *testing.T, w *unwiredWorld) error {
-			_, err := w.svc.FinishTOTP(t.Context(), localClient, w.pr, account.TOTPFinish{Ticket: ticket, Code: "123456", CurrentCode: codeNow(w.secret)})
+			_, err := w.svc.FinishTOTP(t.Context(), localClient, w.pr, account.TOTPFinish{Ticket: ticket, Code: access.NewSecret("123456"), CurrentCode: access.NewSecret(codeNow(w.secret))})
 			return err
 		}},
 		{"PendingTOTPBegin", func(t *testing.T, w *unwiredWorld) error {
@@ -87,7 +88,7 @@ func TestTOTPUnwired(t *testing.T) {
 			return err
 		}},
 		{"PendingTOTPFinish", func(t *testing.T, w *unwiredWorld) error {
-			_, err := w.svc.PendingTOTPFinish(t.Context(), localClient, ticket, "123456")
+			_, err := w.svc.PendingTOTPFinish(t.Context(), localClient, ticket, access.NewSecret("123456"))
 			return err
 		}},
 		{"ResealTOTP", func(t *testing.T, w *unwiredWorld) error {
@@ -95,21 +96,21 @@ func TestTOTPUnwired(t *testing.T) {
 			return err
 		}},
 		{"RegenerateRecoveryCode_code_proof", func(t *testing.T, w *unwiredWorld) error {
-			_, err := w.svc.RegenerateRecoveryCode(t.Context(), localClient, w.pr, account.ProofCode(codeNow(w.secret)))
+			_, err := w.svc.RegenerateRecoveryCode(t.Context(), localClient, w.pr, account.ProofCode(access.NewSecret(codeNow(w.secret))))
 			return err
 		}},
 		{"PasskeyRegisterBegin_code_proof", func(t *testing.T, w *unwiredWorld) error {
-			_, err := w.svc.PasskeyRegisterBegin(t.Context(), localClient, w.pr, account.ProofCode(codeNow(w.secret)))
+			_, err := w.svc.PasskeyRegisterBegin(t.Context(), localClient, w.pr, account.ProofCode(access.NewSecret(codeNow(w.secret))))
 			return err
 		}},
 		{"RemovePasskey_code_proof", func(t *testing.T, w *unwiredWorld) error {
 			extra := addPasskey(t, w.mem, w.alice, rpID) // a second one, so the removal passes its guards
-			return w.svc.RemovePasskey(t.Context(), localClient, w.pr, extra.ID, account.Removal{Proof: account.ProofCode(codeNow(w.secret))})
+			return w.svc.RemovePasskey(t.Context(), localClient, w.pr, extra.ID, account.Removal{Proof: account.ProofCode(access.NewSecret(codeNow(w.secret)))})
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			w := newUnwiredWorld(t)
+			w := newUnwiredWorld(t, testHTTPSOrigin)
 			if err := tc.call(t, w); !errors.Is(err, account.ErrTOTPDisabled) {
 				t.Errorf("%s with TOTP unwired = %v, want ErrTOTPDisabled", tc.name, err)
 			}
@@ -118,7 +119,7 @@ func TestTOTPUnwired(t *testing.T) {
 	}
 	t.Run("RemoveTOTP_dormant_arm", func(t *testing.T) {
 		t.Parallel()
-		w := newUnwiredWorld(t)
+		w := newUnwiredWorld(t, testHTTPSOrigin)
 		if err := w.svc.RemoveTOTP(t.Context(), localClient, w.pr, account.Removal{}); err != nil {
 			t.Fatalf("RemoveTOTP with TOTP unwired = %v, want the dormant arm", err)
 		}
@@ -126,19 +127,19 @@ func TestTOTPUnwired(t *testing.T) {
 			t.Error("the record is still stored")
 		}
 	})
-	t.Run("ResetSecondFactor", func(t *testing.T) {
+	t.Run("IssueAdminCode", func(t *testing.T) {
 		t.Parallel()
-		w := newUnwiredWorld(t)
-		if err := w.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), w.alice.ID); err != nil {
-			t.Fatalf("ResetSecondFactor with TOTP unwired = %v, want nil", err)
+		w := newUnwiredWorld(t, "https://"+rpID) // the code's sign-in enrols a passkey at its page, the one second factor left
+		if _, err := w.svc.IssueAdminCode(t.Context(), account.OutOfBand("cli"), w.alice.ID, account.AdminCodeOptions{Lost: account.LostSecondFactor}); err != nil {
+			t.Fatalf("IssueAdminCode with TOTP unwired = %v, want it issued", err)
 		}
 		if !secondFactorGone(t, w.mem, w.alice) {
-			t.Error("the reset left alice's TOTP record or recovery code")
+			t.Error("the issue left alice's TOTP record or recovery code")
 		}
 	})
 	t.Run("readers", func(t *testing.T) {
 		t.Parallel()
-		w := newUnwiredWorld(t)
+		w := newUnwiredWorld(t, testHTTPSOrigin)
 		st, err := w.svc.State(t.Context(), localClient)
 		if err != nil || st.TOTP {
 			t.Errorf("State = %+v, %v; want TOTP false", st, err)
@@ -183,8 +184,10 @@ func TestTOTPUnwiredRecordReadsAbsent(t *testing.T) {
 }
 
 // TestRequireSecondFactorNeedsAWiredFactor checks the refusal of
-// RequireSecondFactor with neither TOTP nor passkeys wired, at every
-// operation after a reload and at CheckRules, as New refuses it.
+// RequireSecondFactor with neither TOTP nor passkeys wired at every
+// operation after a reload, as New refuses it, and CheckRules' refusal of
+// the rule for the break-glass path, which no passkey gives, whether
+// passkeys are wired or not: a save is told the fix that gives the path.
 func TestRequireSecondFactorNeedsAWiredFactor(t *testing.T) {
 	t.Parallel()
 	refused := func(t *testing.T, what string, err error) {
@@ -194,6 +197,12 @@ func TestRequireSecondFactorNeedsAWiredFactor(t *testing.T) {
 			t.Errorf("%s = %v, want a *RulesError for RequireSecondFactor naming the unwired second factor", what, err)
 		}
 	}
+	noPath := func(t *testing.T, what string, err error) {
+		t.Helper()
+		if re, ok := errors.AsType[*account.RulesError](err); !ok || re.Field != "RequireSecondFactor" || re.Reason != noPathReason {
+			t.Errorf("%s = %v, want a *RulesError for RequireSecondFactor with Reason %q", what, err, noPathReason)
+		}
+	}
 	ruleOn := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
 	t.Run("nothing_wired", func(t *testing.T) {
 		t.Parallel()
@@ -201,7 +210,7 @@ func TestRequireSecondFactorNeedsAWiredFactor(t *testing.T) {
 		r.Store(&account.Rules{})
 		f := newPW(t, pwOptions{rules: func() account.Rules { return *r.Load() }})
 		passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		refused(t, "CheckRules", f.svc.CheckRules(t.Context(), f.mem, ruleOn))
+		noPath(t, "CheckRules with nothing wired", f.svc.CheckRules(t.Context(), f.mem, ruleOn))
 		r.Store(&ruleOn)
 		_, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
 		refused(t, "PasswordLogin after a reload", err)
@@ -209,8 +218,6 @@ func TestRequireSecondFactorNeedsAWiredFactor(t *testing.T) {
 	t.Run("passkeys_wired", func(t *testing.T) {
 		t.Parallel()
 		f := newPK(t, pwOptions{})
-		if err := f.svc.CheckRules(t.Context(), f.mem, ruleOn); err != nil {
-			t.Errorf("CheckRules with passkeys wired and TOTP unwired = %v, want nil", err)
-		}
+		noPath(t, "CheckRules with passkeys wired and TOTP unwired", f.svc.CheckRules(t.Context(), f.mem, ruleOn))
 	})
 }

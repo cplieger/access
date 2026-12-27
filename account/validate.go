@@ -11,8 +11,7 @@ import (
 )
 
 // countedMethods are the methods with failure records: a creating Update
-// deletes the new name's records of each, and Me reports their locks. A
-// temporary password counts as the password, typed on its form.
+// deletes the new name's records of each, and Me reports their locks.
 var countedMethods = []access.Method{access.MethodPassword, access.MethodTOTP, access.MethodRecoveryCode}
 
 // canonicalUsername is the shared username rule of every creation path,

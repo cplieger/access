@@ -17,6 +17,7 @@ import (
 func (c *contract) scoping(t *testing.T) {
 	t.Run("wrong_user", c.wrongUser)
 	t.Run("issued_by", c.issuedBy)
+	t.Run("invites_by_user", c.invitesByUser)
 	t.Run("delete_by_id", c.deleteByID)
 }
 
@@ -117,6 +118,72 @@ func (c *contract) issuedBy(t *testing.T) {
 		if want := tok.IssuedByKey != 7; err != nil || found != want || (found && got.IssuedByKey != tok.IssuedByKey) {
 			t.Errorf("token issued by %d: (found %t, IssuedByKey %d, %v), want found %t", tok.IssuedByKey, found, got.IssuedByKey, err, want)
 		}
+	}
+}
+
+// invitesByUser: DeleteInvitesIssuedByUser removes exactly the invites its
+// user issued, from a session or a key, expired ones included; a 0 matches
+// nothing, a second call finds nothing, and a rolled-back call removes
+// nothing.
+func (c *contract) invitesByUser(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	issued := func(purpose access.TokenPurpose, user, key int64, expires time.Time) access.OneTimeToken {
+		tok := newToken(purpose, expires)
+		tok.IssuedByUser, tok.IssuedByKey = user, key
+		mustToken(t, s, tok)
+		return tok
+	}
+	live := epoch.Add(time.Hour)
+	gone := []access.OneTimeToken{
+		issued(access.PurposeInvite, 7, 0, live),
+		issued(access.PurposeInvite, 7, 3, live),
+		issued(access.PurposeInvite, 7, 0, epoch),
+	}
+	kept := []access.OneTimeToken{
+		issued(access.PurposeInvite, 8, 0, live),
+		issued(access.PurposeInvite, 0, 3, live),
+		issued(access.PurposeSetup, 0, 0, live),
+		issued(purposeApp, 7, 0, live),
+	}
+	for _, call := range []struct {
+		user int64
+		want int
+	}{{0, 0}, {7, len(gone)}, {7, 0}} {
+		if n, err := s.DeleteInvitesIssuedByUser(ctx, call.user); err != nil || n != call.want {
+			t.Errorf("DeleteInvitesIssuedByUser(%d) = (%d, %v), want (%d, nil)", call.user, n, err, call.want)
+		}
+	}
+	for i := range gone {
+		if _, found, err := s.OneTimeTokenByHash(ctx, gone[i].Hash); err != nil || found {
+			t.Errorf("invite %d of user 7 (key %d, expires %v): found %t, %v; want deleted", i, gone[i].IssuedByKey, gone[i].ExpiresAt, found, err)
+		}
+	}
+	for i := range kept {
+		if got, found, err := s.OneTimeTokenByHash(ctx, kept[i].Hash); err != nil || !found || got.IssuedByUser != kept[i].IssuedByUser {
+			t.Errorf("%s token of user %d: (found %t, IssuedByUser %d, %v), want kept", kept[i].Purpose, kept[i].IssuedByUser, found, got.IssuedByUser, err)
+		}
+	}
+	invitesRolledBack(t, s, issued(access.PurposeInvite, 9, 0, live))
+}
+
+// invitesRolledBack: a DeleteInvitesIssuedByUser inside an Update whose
+// callback fails removes nothing (rule 5), so held, an invite of user 9,
+// stays.
+func invitesRolledBack(t *testing.T, s account.Store, held access.OneTimeToken) { //nolint:gocritic // hugeParam: a test's one token
+	t.Helper()
+	ctx := t.Context()
+	errAbort := errors.New("abort")
+	err := s.Update(ctx, func(tx account.Tx) error {
+		if _, delErr := tx.DeleteInvitesIssuedByUser(ctx, held.IssuedByUser); delErr != nil {
+			return delErr
+		}
+		return errAbort
+	})
+	if !errors.Is(err, errAbort) {
+		t.Errorf("Update = %v, want the callback's error", err)
+	}
+	if _, found, err := s.OneTimeTokenByHash(ctx, held.Hash); err != nil || !found {
+		t.Errorf("an invite of a rolled-back DeleteInvitesIssuedByUser: found %t, %v; want kept", found, err)
 	}
 }
 

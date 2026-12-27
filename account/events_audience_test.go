@@ -24,14 +24,15 @@ var eventAudiences = map[account.EventKind]account.Audience{
 	account.EventUserCreated: account.AudienceAccounts, account.EventInviteIssued: account.AudienceAccounts, account.EventInviteRevoked: account.AudienceAccounts,
 	account.EventMethodLocked: account.AudienceAccounts, account.EventMethodReenabled: account.AudienceAccounts,
 	account.EventOwnerSet: account.AudienceAccounts, account.EventOwnerRemoved: account.AudienceAccounts,
-	account.EventSSOModeChanged: account.AudienceAccounts, account.EventTemporaryPasswordWithdrawn: account.AudienceAccounts,
-	account.EventTemporaryPasswordSet: account.AudienceAccounts, account.EventTemporaryPasswordUsed: account.AudienceOwn,
+	account.EventSSOModeChanged:  account.AudienceAccounts,
 	account.EventOIDCNotAdmitted: account.AudienceAccounts, account.EventRoleSynced: account.AudienceAccounts,
 	account.EventTOTPAdded: account.AudienceOwn, account.EventTOTPReplaced: account.AudienceOwn,
 	account.EventTOTPRemoved: account.AudienceOwn, account.EventRecoveryCodeIssued: account.AudienceOwn,
 	account.EventRecoveryCodeUsed: account.AudienceOwn, account.EventRecoveryCodeReplaced: account.AudienceOwn,
-	account.EventSecondFactorFailed: account.AudienceAccounts, account.EventSecondFactorReset: account.AudienceAccounts,
-	account.EventUserApproved: account.AudienceAccounts, account.EventRegistrationExpired: account.AudienceAccounts,
+	account.EventSecondFactorFailed: account.AudienceAccounts,
+	account.EventAdminCodeIssued:    account.AudienceAccounts, account.EventAdminCodeRedeemed: account.AudienceOwn,
+	account.EventUserApproved:        account.AudienceAccounts,
+	account.EventRegistrationExpired: account.AudienceAccounts,
 }
 
 // TestEveryEventKindHasAudience: every kind EventKinds lists has the

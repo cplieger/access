@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/access"
@@ -24,45 +25,49 @@ func TestRenameUser(t *testing.T) {
 	t.Parallel()
 	t.Run("signs_in_by_the_new_name", func(t *testing.T) {
 		t.Parallel()
-		p := newPK(t, pwOptions{})
-		root := mustOwner(t, p.mem, "root")
-		pr := p.sessionPrincipal(t, root, time.Now())
-		alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		dev := accesstest.NewPasskeyDevice(t)
-		p.enrol(t, alice, dev)
-		session, token := p.signedInVia(t, alice, access.MethodPassword)
-		storeFailure(t, p.mem, p.svc, account.FailureCount{Method: access.MethodPassword, Count: 3}, "carol")
-		start := time.Now()
-		got, err := p.svc.UpdateUser(t.Context(), pr, alice.ID, account.UserChange{Username: new("Carol")})
-		if err != nil {
-			t.Fatalf("UpdateUser(rename) = %v", err)
-		}
-		if got.Username != "carol" || stored(t, p.fixture, alice.ID).Username != "carol" {
-			t.Errorf("renamed to %q, stored %q; want the canonical carol", got.Username, stored(t, p.fixture, alice.ID).Username)
-		}
-		if got.UpdatedAt.Before(start) {
-			t.Errorf("updated_at %v, want the rename's time, after %v", got.UpdatedAt, start)
-		}
-		if _, found := failureOf(t, p.mem, p.svc, "carol", access.MethodPassword, false); found {
-			t.Error("the renamed user inherited the new name's failure record")
-		}
-		if _, err := p.login(t.Context(), localClient, "carol", goodPassword); err != nil {
-			t.Errorf("password sign-in by the new name = %v", err)
-		}
-		if _, err := p.login(t.Context(), localClient, "alice", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Errorf("password sign-in by the old name = %v, want ErrInvalidCredentials", err)
-		}
-		in, err := p.signIn(t.Context(), t, localClient, dev)
-		if err != nil || in.User.ID != alice.ID || in.User.Username != "carol" {
-			t.Errorf("passkey sign-in after the rename = %v, %+v; want alice's account as carol", err, in.User)
-		}
-		if pr2 := p.principal(t, token); pr2.SessionID != session.SessionID {
-			t.Errorf("the session before the rename authenticates as %q, want %q", pr2.SessionID, session.SessionID)
-		}
-		evs := eventsOf(p.events, account.EventUserRenamed)
-		if len(evs) != 1 || evs[0].UserID != alice.ID || evs[0].Actor.UserID != root.ID {
-			t.Errorf("EventUserRenamed = %+v, want one for alice by root", evs)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			p := newPK(t, pwOptions{})
+			root := mustOwner(t, p.mem, "root")
+			pr := p.sessionPrincipal(t, root, time.Now())
+			alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+			dev := accesstest.NewPasskeyDevice(t)
+			p.enrol(t, alice, dev)
+			session, token := p.signedInVia(t, alice, access.MethodPassword)
+			storeFailure(t, p.mem, p.svc, account.FailureCount{Method: access.MethodPassword, Count: 3}, "carol")
+			time.Sleep(1500 * time.Millisecond)
+			now := time.Now()
+			got, err := p.svc.UpdateUser(t.Context(), pr, alice.ID, account.UserChange{Username: new("Carol")})
+			if err != nil {
+				t.Fatalf("UpdateUser(rename) = %v", err)
+			}
+			row := stored(t, p.fixture, alice.ID)
+			if got.Username != "carol" || row.Username != "carol" {
+				t.Errorf("renamed to %q, stored %q; want the canonical carol", got.Username, row.Username)
+			}
+			if !row.UpdatedAt.Equal(now) || !got.UpdatedAt.Equal(row.UpdatedAt) {
+				t.Errorf("stored updated_at %v, answered %v; want both the rename's %v", row.UpdatedAt, got.UpdatedAt, now)
+			}
+			if _, found := failureOf(t, p.mem, p.svc, "carol", access.MethodPassword, false); found {
+				t.Error("the renamed user inherited the new name's failure record")
+			}
+			if _, err := p.login(t.Context(), localClient, "carol", goodPassword); err != nil {
+				t.Errorf("password sign-in by the new name = %v", err)
+			}
+			if _, err := p.login(t.Context(), localClient, "alice", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+				t.Errorf("password sign-in by the old name = %v, want ErrInvalidCredentials", err)
+			}
+			in, err := p.signIn(t.Context(), t, localClient, dev)
+			if err != nil || in.User.ID != alice.ID || in.User.Username != "carol" {
+				t.Errorf("passkey sign-in after the rename = %v, %+v; want alice's account as carol", err, in.User)
+			}
+			if pr2 := p.principal(t, token); pr2.SessionID != session.SessionID {
+				t.Errorf("the session before the rename authenticates as %q, want %q", pr2.SessionID, session.SessionID)
+			}
+			evs := eventsOf(p.events, account.EventUserRenamed)
+			if len(evs) != 1 || evs[0].UserID != alice.ID || evs[0].Actor.UserID != root.ID {
+				t.Errorf("EventUserRenamed = %+v, want one for alice by root", evs)
+			}
+		})
 	})
 	t.Run("reused_name_inherits_nothing", func(t *testing.T) {
 		t.Parallel()
@@ -264,4 +269,49 @@ func TestRenameUser(t *testing.T) {
 			t.Errorf("a rename under SingleOwnerPolicy = %v, want single_owner", err)
 		}
 	})
+}
+
+// TestOwnPasswordCheckAcrossARename: the rename lands after the check's
+// admission, before its count.
+func TestOwnPasswordCheckAcrossARename(t *testing.T) {
+	t.Parallel()
+	for _, op := range []string{"step_up", "password_change", "removal"} {
+		t.Run(op, func(t *testing.T) {
+			t.Parallel()
+			var hk armed
+			f := newSF(t, secondFactorRule(false), pwOptions{hooks: account.Hooks{Admitted: hk.hook}})
+			h := storeHolding(t, f, "alice", false, access.MethodPassword)
+			c := clientAt(1)
+			if op == "removal" {
+				addPasskey(t, f.mem, h.u, f.rp.ID())
+				c = localClient
+			}
+			pr := f.sessionPrincipal(t, h.u, time.Now())
+			hk.arm(func(ctx context.Context) {
+				ctx = context.WithoutCancel(ctx)
+				u, _, err := f.mem.UserByID(ctx, h.u.ID)
+				if err != nil {
+					t.Errorf("UserByID: %v", err)
+					return
+				}
+				u.Username = "alicia"
+				if err := f.mem.UpdateUser(ctx, u); err != nil {
+					t.Errorf("UpdateUser: %v", err)
+				}
+			})
+			var err error
+			switch op {
+			case "step_up":
+				_, err = f.svc.StepUpPassword(t.Context(), c, pr, access.NewSecret(goodPassword))
+			case "password_change":
+				_, err = f.svc.SetPassword(t.Context(), c, pr, access.NewSecret(goodPassword), access.NewSecret(newPassword))
+			default:
+				_, err = f.svc.RemovePassword(t.Context(), c, pr, access.NewSecret(goodPassword))
+			}
+			hk.disarm()
+			if err != nil {
+				t.Errorf("%s with the right password across a rename = %v, want it done", op, err)
+			}
+		})
+	}
 }

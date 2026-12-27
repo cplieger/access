@@ -489,7 +489,7 @@ func TestLastMethodConcurrent(t *testing.T) {
 	}
 	for _, st := range stores {
 		for _, order := range orders {
-			t.Run(st.name+"/"+order.name, func(t *testing.T) {
+			t.Run(st.name+"_"+order.name, func(t *testing.T) {
 				t.Parallel()
 				f := fixture{fs: newFaultStore(), hk: &armed{}}
 				f.fs.delayReads(st.readDelay)

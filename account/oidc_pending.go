@@ -66,7 +66,7 @@ type pendingLink struct {
 	// but its name was taken.
 	Offer bool `json:"offer,omitempty"`
 	// Forced is set when the callback's flow made the provider sign the
-	// person in again (prompt=login, max_age=0): a confirm or a recovery.
+	// person in again (prompt=login, max_age=0): a confirm.
 	Forced bool `json:"forced,omitempty"`
 }
 
@@ -87,9 +87,6 @@ func (p *pendingLink) identity() access.OIDCIdentity {
 	return access.OIDCIdentity{Issuer: p.Issuer, Subject: p.Subject}
 }
 
-// backs reports whether p names an identity.
-func (p *pendingLink) backs() bool { return p != nil && p.Subject != "" }
-
 // authTime is p.AuthTime as a time, zero when the provider stated none.
 func (p *pendingLink) authTime() time.Time {
 	if p.AuthTime == nil {
@@ -105,13 +102,9 @@ func (p *pendingLink) canCreate(r *Rules) bool {
 }
 
 // fresh reports whether p's proof links now under recentAuth: a forced
-// provider sign-in whose sign-in time lies in [now - recentAuth, now]
-// (OpenID Connect Core 1.0 §2), so a clock stepped back behind the confirm
-// refuses it. The zero time of a provider that stated none is before every
-// window.
+// provider sign-in that is a recentProof.
 func (p *pendingLink) fresh(now time.Time, recentAuth time.Duration) bool {
-	at := p.authTime()
-	return p.Forced && !at.Before(now.Add(-recentAuth)) && !at.After(now)
+	return p.Forced && recentProof(p.authTime(), now, recentAuth)
 }
 
 // pendingClaimNames are the claims r's OIDCAdmission, OIDCMultiFactor and
@@ -411,13 +404,13 @@ func (s *Service) endedPending(w http.ResponseWriter, err error) error {
 // decides it again (admittedIn): claims that cannot decide it are
 // ErrConfirmRequired, and refused ones are journalled as refuseIdentity
 // says and answer ErrNotAdmitted.
-func (s *Service) admitPending(ctx context.Context, c Client, p *pendingLink, r *Rules) error { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) admitPending(ctx context.Context, box *outbox, c Client, p *pendingLink, r *Rules) error { //nolint:gocritic // hugeParam: the request's Client, read once
 	admitted, err := p.admittedUnder(r)
 	switch {
 	case err != nil:
 		return err
 	case !admitted:
-		return s.refuseIdentity(ctx, c, p.identity())
+		return s.refuseIdentity(ctx, box, c, p.identity())
 	}
 	return nil
 }
@@ -503,7 +496,7 @@ func (s *Service) OIDCStartConfirm(c Client, w http.ResponseWriter, r *http.Requ
 // identity OIDCAdmission no longer admits is ErrNotAdmitted with the cookie
 // cleared. Else the link is sealed again with claims' proof, hints and the
 // claims r names, keeping its attempt, offer and suggested name.
-func (s *Service) oidcConfirm(ctx context.Context, r *opRules, c Client, w http.ResponseWriter, req *http.Request, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims, admitted bool) (oidcResult, error) { //nolint:gocritic // hugeParam: the callback's Client
+func (s *Service) oidcConfirm(ctx context.Context, box *outbox, r *opRules, c Client, w http.ResponseWriter, req *http.Request, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims, admitted bool) (oidcResult, error) { //nolint:gocritic // hugeParam: the callback's Client
 	held, err := s.currentPending(w, req, &r.oidc, c.Presented)
 	switch {
 	case err != nil:
@@ -514,7 +507,7 @@ func (s *Service) oidcConfirm(ctx context.Context, r *opRules, c Client, w http.
 		return oidcResult{}, ErrInvalidCredentials
 	case !admitted:
 		s.clearPending(w)
-		return oidcResult{}, s.refuseIdentity(ctx, c, held.identity())
+		return oidcResult{}, s.refuseIdentity(ctx, box, c, held.identity())
 	}
 	p := pendingFor(*claims, &r.Rules, s.now())
 	p.Attempt, p.Offer, p.Suggested, p.Forced = held.Attempt, held.Offer, held.Suggested, true

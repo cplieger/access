@@ -81,12 +81,12 @@ func copied(t *testing.T, f *sfFixture, h *heldHasher, ticket access.Secret) (re
 	}
 }
 
-// recoveryOf issues u a temporary password out of band and answers u's
-// NextSetCredential ticket over HTTPS, listing password and passkey.
-func recoveryOf(t *testing.T, f *sfFixture, u *access.User) access.Secret {
+// recoveryOf issues u an everything admin code out of band, redeems it over
+// HTTPS and answers u's NextSetCredential ticket, listing methods.
+func recoveryOf(t *testing.T, f *sfFixture, u *access.User, methods ...access.Method) access.Secret {
 	t.Helper()
-	out, err := f.step1(t.Context(), localClient, u.Username, issueTemp(t, f, account.OutOfBand("cli"), u))
-	return pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
+	out := redeemCode(t, f, localClient, issueCode(t, f, u, account.AdminCodeOptions{Lost: account.LostEverything}).Code)
+	return pending(t, account.LoginResult{Pending: out.Pending}, nil, account.NextSetCredential, methods...).Ticket
 }
 
 // requireEnded requires the copied finish to be refused as a ticket gone,
@@ -109,7 +109,7 @@ func requireEnded(t *testing.T, f *sfFixture, err error, u *access.User, sets in
 // (RFC 6749 §10.5; OWASP Forgot Password Cheat Sheet), and a recovery or a
 // change to the account voids every outstanding one (OWASP, "Account
 // Recovery After Suspected Compromise"). A copy of its ticket taken before a
-// reissue, SetPassword, or a role, owner or enabled-state change completes
+// reissue, SetPassword, a role or owner change or a disable completes
 // nothing, and every finish raises the generation itself.
 func TestTicketRecoveryGeneration(t *testing.T) {
 	t.Parallel()
@@ -119,22 +119,22 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		f, h := heldFixture(t, account.Rules{}, nil)
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		resume := copied(t, f, h, recoveryOf(t, f, alice))
-		next := recoveryOf(t, f, alice)
+		resume := copied(t, f, h, recoveryOf(t, f, alice, access.MethodPassword, access.MethodPasskey))
+		next := recoveryOf(t, f, alice, access.MethodPassword, access.MethodPasskey)
 		requireEnded(t, f, resume(), alice, 0)
 		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, next, access.NewSecret(chosenPassword))
-		requireCredentialSet(t, f, out, err, alice.ID)
+		requireSetSignedIn(t, out, err, alice.ID)
 	})
-	// SetPassword revokes the temporary password; removing that password
-	// again leaves the account as the copy found it.
+	// SetPassword ends the code's ticket; removing that password again
+	// leaves the account as the copy found it.
 	t.Run("credential_change", func(t *testing.T) {
 		t.Parallel()
 		f, h := heldFixture(t, account.Rules{}, nil)
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		resume := copied(t, f, h, recoveryOf(t, f, alice, access.MethodPassword, access.MethodPasskey))
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, alice, dev)
-		resume := copied(t, f, h, recoveryOf(t, f, alice))
 		in, err := f.signIn(t.Context(), t, localClient, dev)
 		if err != nil {
 			t.Fatalf("passkey sign-in = %v", err)
@@ -154,12 +154,7 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		f, h := heldFixture(t, account.Rules{}, nil)
 		root := mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		issued, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, account.TemporaryPasswordOptions{})
-		if err != nil {
-			t.Fatalf("SetTemporaryPassword = %v", err)
-		}
-		out, err := f.step1(t.Context(), localClient, "alice", issued.Password.Reveal())
-		resume := copied(t, f, h, pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket)
+		resume := copied(t, f, h, recoveryOf(t, f, alice, access.MethodPassword, access.MethodPasskey))
 		admin := access.RoleAdmin
 		if _, err := f.svc.UpdateUser(t.Context(), f.sessionPrincipal(t, root, time.Now()), alice.ID, account.UserChange{Role: &admin}); err != nil {
 			t.Fatalf("UpdateUser(role) = %v", err)
@@ -171,8 +166,7 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		f, h := heldFixture(t, account.Rules{}, nil)
 		mustOwner(t, f.mem, "root")
 		alice := mustOwner(t, f.mem, "alice")
-		out, err := f.step1(t.Context(), localClient, "alice", issueTemp(t, f, account.OutOfBand("cli"), alice))
-		resume := copied(t, f, h, pending(t, out, err, account.NextSetCredential, access.MethodPassword).Ticket)
+		resume := copied(t, f, h, recoveryOf(t, f, alice, access.MethodPassword))
 		if _, err := f.svc.SetOwner(t.Context(), account.OutOfBand("cli"), alice.ID, false); err != nil {
 			t.Fatalf("SetOwner = %v", err)
 		}
@@ -183,7 +177,7 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		f, h := heldFixture(t, account.Rules{}, nil)
 		root := mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		resume := copied(t, f, h, recoveryOf(t, f, alice))
+		resume := copied(t, f, h, recoveryOf(t, f, alice, access.MethodPassword, access.MethodPasskey))
 		pr := f.sessionPrincipal(t, root, time.Now())
 		for _, on := range []bool{false, true} {
 			if _, err := f.svc.UpdateUser(t.Context(), pr, alice.ID, account.UserChange{Enabled: &on}); err != nil {
@@ -192,8 +186,8 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		}
 		requireEnded(t, f, resume(), alice, 0)
 	})
-	// Every finish that completes a temporary password's ticket stores the
-	// user's generation raised, the password-setting ones included.
+	// Every finish that completes an admin code's ticket stores the user's
+	// generation raised, the password-setting ones included.
 	t.Run("finish_spends", func(t *testing.T) {
 		t.Parallel()
 		on := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
@@ -219,10 +213,10 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 				f := newSF(t, tc.rules, pwOptions{})
 				mustOwner(t, f.mem, "root")
 				alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-				ticket := recoveryOf(t, f, alice)
+				ticket := recoveryOf(t, f, alice, access.MethodPassword, access.MethodPasskey)
 				minted := storedUser(t, f.mem, alice.ID).RecoveryGeneration
 				if err := tc.finish(t, f, ticket); err != nil {
-					t.Fatalf("the finish = %v, want the credential set", err)
+					t.Fatalf("the finish = %v, want a sign-in", err)
 				}
 				if got := storedUser(t, f.mem, alice.ID).RecoveryGeneration; got <= minted {
 					t.Errorf("RecoveryGeneration after the finish = %d, want above %d", got, minted)
@@ -230,6 +224,47 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 			})
 		}
 	})
+}
+
+// TestActivationKeepsRecoveryGeneration pins UpdateUser's raises: an enable,
+// and the approval of a waiting registration, with no other change keep the
+// user's RecoveryGeneration; a disable, a rename, a role change and an enable
+// with either of them each raise it.
+func TestActivationKeepsRecoveryGeneration(t *testing.T) {
+	t.Parallel()
+	off, on := false, true
+	admin, rename := access.RoleAdmin, "alice2"
+	for _, tc := range []struct {
+		ch                        account.UserChange
+		name                      string
+		disabled, waiting, raises bool
+	}{
+		{name: "enable", ch: account.UserChange{Enabled: &on}, disabled: true},
+		{name: "approve", ch: account.UserChange{Enabled: &on}, disabled: true, waiting: true},
+		{name: "enable_and_rename", ch: account.UserChange{Enabled: &on, Username: &rename}, disabled: true, raises: true},
+		{name: "enable_and_promote", ch: account.UserChange{Enabled: &on, Role: &admin}, disabled: true, raises: true},
+		{name: "disable", ch: account.UserChange{Enabled: &off}, raises: true},
+		{name: "rename", ch: account.UserChange{Username: &rename}, raises: true},
+		{name: "promote", ch: account.UserChange{Role: &admin}, raises: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, account.Rules{}, pwOptions{})
+			root := mustOwner(t, f.mem, "root")
+			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			u.Enabled, u.WaitingApproval = !tc.disabled, tc.waiting
+			if err := f.mem.UpdateUser(t.Context(), u); err != nil {
+				t.Fatal(err)
+			}
+			before := storedUser(t, f.mem, u.ID).RecoveryGeneration
+			if _, err := f.svc.UpdateUser(t.Context(), f.sessionPrincipal(t, root, time.Now()), u.ID, tc.ch); err != nil {
+				t.Fatalf("UpdateUser(%s) = %v", tc.name, err)
+			}
+			if got := storedUser(t, f.mem, u.ID).RecoveryGeneration; (got > before) != tc.raises {
+				t.Errorf("RecoveryGeneration %d after %d, want raised %t", got, before, tc.raises)
+			}
+		})
+	}
 }
 
 // staged answers SetCredentialPassword's NextEnrol ticket for ticket under

@@ -221,7 +221,6 @@ func TestRecordPrinting(t *testing.T) {
 	tok := OneTimeToken{Purpose: PurposeInvite, IssuedByKey: 4242, Hash: NewHash(known)}
 	totp := TOTP{UserID: 4242, Sealed: "sealed-at-rest", LastStep: 1}
 	code := RecoveryCode{UserID: 4242, Hash: NewHash(known)}
-	temp := TemporaryPassword{UserID: 4242, Hash: NewHash(known)}
 	values := map[string]any{
 		"User": u, "*User": &u,
 		"Session": s, "*Session": &s,
@@ -229,7 +228,6 @@ func TestRecordPrinting(t *testing.T) {
 		"OneTimeToken": tok, "*OneTimeToken": &tok,
 		"TOTP": totp, "*TOTP": &totp,
 		"RecoveryCode": code, "*RecoveryCode": &code,
-		"TemporaryPassword": temp, "*TemporaryPassword": &temp,
 	}
 	// No marker where fmt prints no decimal: %x and %X print hex, %q runes,
 	// %T the type, and %p of a pointer or a []any, or any verb on a []any
@@ -255,7 +253,7 @@ func TestRecordPrinting(t *testing.T) {
 		t.Parallel()
 		checkTypes(t, printcheck.Allow{Fields: recordFields, Types: []string{"time.Time"}}, reflect.TypeFor[*User](), reflect.TypeFor[*Session](),
 			reflect.TypeFor[*Key](), reflect.TypeFor[*OneTimeToken](), reflect.TypeFor[*TOTP](),
-			reflect.TypeFor[*RecoveryCode](), reflect.TypeFor[*TemporaryPassword]())
+			reflect.TypeFor[*RecoveryCode]())
 	})
 }
 
@@ -350,9 +348,9 @@ func TestRecordLogValue(t *testing.T) {
 		},
 		{
 			name: "OneTimeToken",
-			v:    OneTimeToken{ID: "tok-7", Purpose: PurposeInvite, Role: RoleUser, IssuedByKey: 3, ExpiresAt: at, Hash: NewHash("h")},
+			v:    OneTimeToken{ID: "tok-7", Purpose: PurposeInvite, Role: RoleUser, IssuedByUser: 5, IssuedByKey: 3, ExpiresAt: at, Hash: NewHash("h")},
 			want: map[string]any{
-				"id": "tok-7", "purpose": "invite", "issued_by_key": int64(3), "expires_at": at,
+				"id": "tok-7", "purpose": "invite", "issued_by_user": int64(5), "issued_by_key": int64(3), "expires_at": at,
 			},
 		},
 		{
@@ -364,11 +362,6 @@ func TestRecordLogValue(t *testing.T) {
 			name: "RecoveryCode",
 			v:    RecoveryCode{UserID: 5, Hash: NewHash("h"), CreatedAt: at},
 			want: map[string]any{"user_id": int64(5), "created_at": at},
-		},
-		{
-			name: "TemporaryPassword",
-			v:    TemporaryPassword{UserID: 5, Hash: NewHash("h"), CreatedAt: at, ExpiresAt: at.Add(24 * time.Hour), Dormant: true},
-			want: map[string]any{"user_id": int64(5), "dormant": true, "created_at": at, "expires_at": at.Add(24 * time.Hour)},
 		},
 	}
 	for _, tc := range tests {

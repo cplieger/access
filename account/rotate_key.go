@@ -29,10 +29,10 @@ func (s *Service) RotateAPIKey(ctx context.Context, a Actor, id int64) (RotatedK
 		key access.Key
 		rot rotated
 	)
-	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
+	err = s.change(ctx, by(a), func(tx Tx, j *journal, w writeActor) error {
 		rot = rotated{}
 		var findErr error
-		if key, findErr = s.keyToRotate(ctx, tx, a, session, id, now); findErr != nil {
+		if key, findErr = s.keyToRotate(ctx, tx, w, id, now); findErr != nil {
 			return findErr
 		}
 		sec := access.KeySecret{
@@ -50,11 +50,11 @@ func (s *Service) RotateAPIKey(ctx context.Context, a Actor, id int64) (RotatedK
 		key.KeyHash, key.KeyPrefix, key.KeySuffix = sec.KeyHash, sec.KeyPrefix, sec.KeySuffix
 		key.PreviousHash, key.PreviousUntil, key.LastUsedAt = sec.PreviousHash, sec.PreviousUntil, time.Time{}
 		j.add(Event{Kind: EventKeyRotated, At: now, UserID: key.UserID, KeyID: key.ID, Actor: eventActor(a)})
-		if !session.IsSession() {
+		if w.session == nil {
 			return nil
 		}
 		var rotErr error
-		rot, rotErr = s.rotate(ctx, tx, session, session.User.ID, "")
+		rot, rotErr = w.rotate(ctx, tx, "", time.Time{})
 		return rotErr
 	})
 	if err != nil {
@@ -89,16 +89,17 @@ func (s *Service) admitRotation(a Actor) (opRules, access.Principal, error) { //
 	return r, p, nil
 }
 
-// keyToRotate reads key id inside tx among the keys a reaches: session's
-// own user's for a session, every user's otherwise. A key a cannot reach,
-// or whose user tx lacks, is a refused ErrNotFound; then the Policy
-// decides on the key's user, and an expired key is a refused key_expired.
-func (s *Service) keyToRotate(ctx context.Context, tx Tx, a Actor, session access.Principal, id int64, now time.Time) (access.Key, error) { //nolint:gocritic // hugeParam: the operation's Actor and Principal
+// keyToRotate reads key id inside tx among the keys w reaches: its
+// session's own user's for a session, every user's otherwise. A key w
+// cannot reach, or whose user tx lacks, is a refused ErrNotFound; then the
+// Policy decides on the key's user, and an expired key is a refused
+// key_expired.
+func (s *Service) keyToRotate(ctx context.Context, tx Tx, w writeActor, id int64, now time.Time) (access.Key, error) { //nolint:gocritic // hugeParam: writeActor is passed by value like the Actor it holds
 	key, found, err := tx.APIKeyByID(ctx, id)
 	if err != nil {
 		return access.Key{}, err
 	}
-	if !found || (session.IsSession() && key.UserID != session.User.ID) {
+	if !found || (w.session != nil && key.UserID != w.session.UserID) {
 		return access.Key{}, refuse(ErrNotFound)
 	}
 	holder, found, err := tx.UserByID(ctx, key.UserID)
@@ -108,7 +109,7 @@ func (s *Service) keyToRotate(ctx context.Context, tx Tx, a Actor, session acces
 	case !found:
 		return access.Key{}, refuse(ErrNotFound)
 	}
-	if polErr := s.authorize(ctx, Decision{Op: OpRotateKey, Actor: a, Target: holder}); polErr != nil {
+	if polErr := s.authorize(ctx, Decision{Op: OpRotateKey, Actor: w.Actor, Target: holder}); polErr != nil {
 		return access.Key{}, refuse(polErr)
 	}
 	if keyExpired(key, now) {

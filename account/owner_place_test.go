@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 )
@@ -39,7 +40,7 @@ func TestOwnerHoldsOnePlace(t *testing.T) {
 		begin = func() error {
 			proof := account.SecondFactorProof{}
 			if secret != nil {
-				proof = account.ProofCode(wrongCodeAt(secret, time.Now()))
+				proof = account.ProofCode(access.NewSecret(wrongCodeAt(secret, time.Now())))
 			}
 			_, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, proof)
 			return err

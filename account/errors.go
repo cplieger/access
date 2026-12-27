@@ -48,10 +48,11 @@ var (
 	// ErrServiceClosed is every operation called after Shutdown began; it
 	// matches access.ErrAuthBackend.
 	ErrServiceClosed = fmt.Errorf("account: service closed: %w", access.ErrAuthBackend)
-	// ErrTTLTooLong is a token lifetime above 7 times its kind's default.
+	// ErrTTLTooLong is a token lifetime above its kind's maximum: 7 times
+	// its default, or 24 hours for an admin code.
 	ErrTTLTooLong = errors.New("account: token lifetime too long")
-	// ErrTTLNegative is a negative token lifetime given to CreateInvite or
-	// IssueSetupToken.
+	// ErrTTLNegative is a negative token lifetime given to CreateInvite,
+	// IssueSetupToken or IssueAdminCode.
 	ErrTTLNegative        = errors.New("account: token lifetime must not be negative")
 	ErrSetupTokenRequired = errors.New("account: a setup token is required")
 	// ErrPolicyRefused is matched by every *PolicyError.
@@ -73,11 +74,12 @@ var (
 	// ErrPendingTooLarge is a not-linked callback whose pending link does
 	// not fit its cookie; no cookie is set.
 	ErrPendingTooLarge = errors.New("account: the pending link does not fit its cookie")
-	// ErrConfirmRequired is a pending link whose carried claims cannot
-	// decide the Rules as they stand: one the Rules name is not carried, or
-	// the claims were narrowed for other Rules. A new provider sign-in
-	// carries what the Rules read now.
-	ErrConfirmRequired = errors.New("account: the pending link needs a new provider sign-in")
+	// ErrConfirmRequired asks for a new provider sign-in: a pending link or
+	// a link code's recovery whose provider sign-in is not within
+	// Rules.RecentAuth before now, or a pending link whose carried claims
+	// cannot decide the Rules as they stand (one the Rules name is not
+	// carried, or the claims were narrowed for other Rules).
+	ErrConfirmRequired = errors.New("account: the link needs a new provider sign-in")
 	// ErrUnknownScope is a key scope outside Rules.Scopes.
 	ErrUnknownScope = errors.New("account: unknown key scope")
 	// ErrBreachCheckUnavailable is access's sentinel, so either name matches
@@ -141,10 +143,25 @@ var (
 	// ErrSSOOnly is a local-method operation the stored SSO mode forbids
 	// for the user.
 	ErrSSOOnly = errors.New("account: the identity provider is this account's only sign-in")
-	// ErrSSOLinked is a temporary password for a linked user whose local
-	// methods the stored mode keeps dormant, which could neither sign in nor
-	// link; it matches ErrSSOOnly.
+	// ErrSSOLinked is an admin code for a linked user whose local methods
+	// the stored mode keeps dormant, which could neither sign in nor link;
+	// it matches ErrSSOOnly.
 	ErrSSOLinked = fmt.Errorf("account: a linked account signs in only by single sign-on: %w", ErrSSOOnly)
+	// ErrAdminCodeUnredeemable is an issue whose code's answer would not be
+	// possible on the row its writes leave, under the rules the issue reads:
+	// no password, a password the rules refuse or lock for trusted browsers,
+	// no second factor to give or enrol, second factors locked for trusted
+	// browsers, no set-credential method, or an owner's enable without the
+	// break-glass path; never a link code. The wrapped error's text gives
+	// that reason, then the answers that would redeem or the rules fix; this
+	// text is generic.
+	ErrAdminCodeUnredeemable = errors.New("account: this admin code could not be redeemed")
+	// ErrAdminCodesFull is an issue while all 1,024 places of the code
+	// table are taken, each by a live code or an issue in flight.
+	ErrAdminCodesFull = errors.New("account: all 1,024 admin code places are taken by live codes and issues in flight; issue again once a code is redeemed or expires (at most 24 hours), or restart the service, which voids them all")
+	// ErrUnknownLost is an AdminCodeOptions.Lost that is none of the
+	// answers.
+	ErrUnknownLost = errors.New("account: unknown admin code answer")
 )
 
 // The PolicyError Reasons, in PolicyReasons order. RolePolicy and
@@ -257,9 +274,11 @@ func (e *CodeError) Error() string { return "account: code refused: " + e.Reason
 // Is reports ErrCodeInvalid.
 func (*CodeError) Is(target error) bool { return target == ErrCodeInvalid }
 
-// MalformedError is a code that cannot be one: not six ASCII digits once
-// spaces are removed. Field names the input that held it. Nothing is
-// counted for it. It matches ErrCodeMalformed.
+// MalformedError is a code that cannot be one: an authenticator code that
+// is not six ASCII digits once spaces are removed, a value
+// SignInWithRecoveryCode reads as no recovery code, or one RedeemAdminCode
+// or OIDCStartRecover reads as no admin code. Field names the input that held
+// it. Nothing is counted for it. It matches ErrCodeMalformed.
 type MalformedError struct {
 	Field string
 }
@@ -450,6 +469,38 @@ func refuse(err error) error { return &refusal{err: err} }
 // is, and any other error through storeErr.
 func (s *Service) update(ctx context.Context, fn func(tx Tx) error) error {
 	return answer(s.store.Update(ctx, fn))
+}
+
+// outcome is what an Update's caller knows of its write, which a deferred
+// settle reads during a panic too: unstaged leaves nothing visible
+// (storage rule 5); staged, once the callback's last run returned nil, may
+// be published whatever follows (rule 10); confirmed is Update's nil.
+type outcome uint8
+
+const (
+	unstaged outcome = iota
+	staged
+	confirmed
+)
+
+// held reports whether the store may hold the write.
+func (o outcome) held() bool { return o != unstaged }
+
+// tracked is update keeping *out, which starts unstaged, as fn's runs and
+// Update's return decide it.
+func (s *Service) tracked(ctx context.Context, out *outcome, fn func(tx Tx) error) error {
+	err := s.update(ctx, func(tx Tx) error {
+		*out = unstaged
+		if err := fn(tx); err != nil {
+			return err
+		}
+		*out = staged
+		return nil
+	})
+	if err == nil {
+		*out = confirmed
+	}
+	return err
 }
 
 // answer is a check's result as the operation returns it: a refusal's

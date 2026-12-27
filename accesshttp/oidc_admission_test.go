@@ -22,7 +22,7 @@ func TestOIDCCallbackAdmissionDenial(t *testing.T) {
 	t.Parallel()
 	for mode, policy := range map[string]account.Policy{"single_user": account.SingleOwnerPolicy{}, "multi_user": nil} {
 		for _, state := range []string{"unlinked", "linked", "disabled"} {
-			t.Run(mode+"/"+state, func(t *testing.T) {
+			t.Run(mode+"_"+state, func(t *testing.T) {
 				t.Parallel()
 				opts := staffOnly
 				if policy != nil {

@@ -188,13 +188,14 @@ const (
 	OIDCStepUp  OIDCIntent = "stepup"  // from a session; re-proves on return
 	OIDCInvite  OIDCIntent = "invite"  // from an invite; creates the account on return
 	OIDCConfirm OIDCIntent = "confirm" // from a pending identity; re-proves it on return
-	OIDCRecover OIDCIntent = "recover" // from the recovery screen; holds the identity on return
+	OIDCRecover OIDCIntent = "recover" // from a link code; links its account on return
 )
 
 // OIDCBegin is what a flow is begun for. SessionID, SessionDigest and
 // UserID belong to OIDCLink and OIDCStepUp, InviteHash to OIDCInvite,
-// Subject and Attempt to OIDCConfirm: the pending identity's subject and the
-// attempt the confirm renews. SessionDigest and Attempt are opaque to the
+// CodeDigest to OIDCRecover (the link code's digest), Subject and Attempt
+// to OIDCConfirm: the pending identity's subject and the attempt the
+// confirm renews. SessionDigest, CodeDigest and Attempt are opaque to the
 // provider.
 type OIDCBegin struct {
 	Intent        OIDCIntent
@@ -204,12 +205,16 @@ type OIDCBegin struct {
 	Attempt       string
 	SessionDigest []byte
 	InviteHash    []byte
+	CodeDigest    []byte
 	UserID        int64
 }
 
-// OIDCFlow is the flow Finish opened from the flow cookie.
+// OIDCFlow is the flow Finish opened from the flow cookie. Deadline is
+// BeganAt, read from the cookie to the millisecond, plus the flow's
+// lifetime: a recovery's write at or after it refuses the flow.
 type OIDCFlow struct {
 	BeganAt       time.Time
+	Deadline      time.Time
 	Intent        OIDCIntent
 	SessionID     string
 	Redirect      string
@@ -217,6 +222,7 @@ type OIDCFlow struct {
 	Attempt       string
 	SessionDigest []byte
 	InviteHash    []byte
+	CodeDigest    []byte
 	UserID        int64
 }
 

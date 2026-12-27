@@ -27,8 +27,9 @@ func (s *Service) appliedPolicy() SessionPolicy { return *s.applied.Load() }
 // applied one, in one Update (applyPolicyIn), and answers the policy in
 // force. An apply already running makes it wait with wait set, else answer
 // the applied policy at once. The applied policy changes only once the
-// Update commits, so a failed one answers it unchanged with the error.
-func (s *Service) applyPolicy(ctx context.Context, wait bool) (SessionPolicy, error) {
+// Update commits, so a failed one answers it unchanged with the error. Its
+// events, the sessions it expired after its entries, join box.
+func (s *Service) applyPolicy(ctx context.Context, box *outbox, wait bool) (SessionPolicy, error) {
 	next := s.configuredPolicy()
 	if p, ok := s.settled(next); ok {
 		return p, nil
@@ -43,7 +44,7 @@ func (s *Service) applyPolicy(ctx context.Context, wait bool) (SessionPolicy, er
 		return p, nil
 	}
 	var out policyApply
-	err := s.change(ctx, origin{}, func(tx Tx, j *journal) error {
+	err := s.stageFrom(ctx, box, address{}, func(tx Tx, j *journal) error {
 		var err error
 		out, err = s.applyPolicyIn(ctx, tx, j, next)
 		return err
@@ -61,10 +62,7 @@ func (s *Service) applyPolicy(ctx context.Context, wait bool) (SessionPolicy, er
 	} else {
 		s.held.Store(nil)
 	}
-	events := sessionsExpired(out.expired, s.now())
-	for i := range events {
-		s.deliver(events[i])
-	}
+	box.expired(out.expired, s.now())
 	return out.policy, nil
 }
 
@@ -86,8 +84,8 @@ func (s *Service) settled(next SessionPolicy) (SessionPolicy, bool) {
 
 // applyPolicyLogged is applyPolicy for a caller that goes on under the
 // applied policy when the apply fails, logging the failure.
-func (s *Service) applyPolicyLogged(ctx context.Context, wait bool) SessionPolicy {
-	p, err := s.applyPolicy(ctx, wait)
+func (s *Service) applyPolicyLogged(ctx context.Context, box *outbox, wait bool) SessionPolicy {
+	p, err := s.applyPolicy(ctx, box, wait)
 	if err != nil {
 		s.policyWarn.Log(s.logger(), "account: a changed session policy waits until its write commits; the next verification retries", "err_class", errclass.Of(err))
 	}
@@ -95,7 +93,9 @@ func (s *Service) applyPolicyLogged(ctx context.Context, wait bool) SessionPolic
 }
 
 // logRuleHeld logs, at most once a warnlimit.Interval, the ERROR naming
-// the owner whose missing break-glass path holds the second-factor rule off.
+// the owner whose missing break-glass path holds the second-factor rule
+// off, and its remediation: an admin code, or the rules fix while the
+// rules leave no owner the path.
 func (s *Service) logRuleHeld(userID int64) {
 	ok, n := s.heldLog.Allow()
 	if !ok {
@@ -105,7 +105,12 @@ func (s *Service) logRuleHeld(userID int64) {
 	if n > 0 {
 		args = append(args, "suppressed", n)
 	}
-	s.logger().Error("account: the second-factor rule waits until every owner holds the break-glass path, a password with an authenticator app or a recovery code; issue the owner a temporary password at the admin socket", args...)
+	r := s.operationRules(s.rulesFn().withDefaults())
+	if field := s.noPathField(&r.Rules, &r.Rules); field != "" {
+		s.logger().Error("account: the second-factor rule waits until every owner holds the break-glass path, a password with an authenticator app or a recovery code, and the rules leave no owner that path; change the rules", append(args, "field", field)...)
+		return
+	}
+	s.logger().Error("account: the second-factor rule waits until every owner holds the break-glass path, a password with an authenticator app or a recovery code; issue the owner an admin code at the admin socket", args...)
 }
 
 // policyApply is what applyPolicyIn wrote.
@@ -254,7 +259,9 @@ func (s *Service) verifyPolicy(ctx context.Context) sessionrule.Policy {
 	if s.closed.Load() {
 		return s.appliedRule()
 	}
-	return rulePolicy(s.applyPolicyLogged(ctx, false))
+	var box outbox
+	defer s.send(&box)
+	return rulePolicy(s.applyPolicyLogged(ctx, &box, false))
 }
 
 // appliedRule is the applied policy as the Authenticator reads it.

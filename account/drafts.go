@@ -95,22 +95,27 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 	return LoginResult{Pending: minted}, nil
 }
 
-// enrolAccountIn is a pending enrolment finish's user inside tx under the
-// finish's r: a draft's new account (draftAccountIn), with acc what its
-// creation did, or the ticket's user re-checked (ticketUserIn). A ticket a
-// password minted to enrol also needs step 1's reason to hold at step 1's
-// page: a user a new sign-in would ask for a second factor
-// (asksSecondFactor) is access.ErrTokenInvalid. A recovery's and a
-// temporary password's do not.
+// enrolAccountIn is a pending enrolment finish's user in tx under r: a draft's
+// new account (draftAccountIn), acc saying what its creation did, or the
+// ticket's user re-checked (ticketUserIn). Any ticket with a staged password
+// is access.ErrTokenInvalid, writing none, once r denies that user a password
+// sign-in (Rules.DisablePasswordLogin, Rules.MethodUsable through tx). So is a
+// password's enrolment ticket, but no recovery's or admin code's, once a new
+// sign-in at step 1's page would ask for a second factor (asksSecondFactor).
 func (s *Service) enrolAccountIn(ctx context.Context, tx Tx, r opRules, entry *pending, acc *accepted) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if entry.ticket.draft != nil {
 		return s.draftAccountIn(ctx, tx, r, entry, acc)
 	}
-	u, err := s.ticketUserIn(ctx, tx, entry)
-	if err != nil || !entry.byPassword() || entry.ticket.recovered != (access.HashKey{}) {
+	u, err := ticketUserIn(ctx, tx, entry)
+	switch {
+	case err != nil:
 		return u, err
+	case !entry.ticket.staged.IsZero() && (r.DisablePasswordLogin || !methodUsable(ctx, tx, r.Rules, u, access.MethodPassword)):
+		return nil, refuse(access.ErrTokenInvalid)
+	case !entry.byPassword() || entry.ticket.recovered != (access.HashKey{}):
+		return u, nil
 	}
-	asks, err := s.asksSecondFactor(ctx, tx, r, u, entry.ticket.page)
+	asks, err := s.asksSecondFactor(ctx, tx, r, u, r.passkeyOffered(entry.ticket.page), credential{})
 	switch {
 	case err != nil:
 		return nil, err

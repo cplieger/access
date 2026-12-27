@@ -94,14 +94,14 @@ type Rules struct {
 	// provenance. Nil means always; [Locality.TokenRequired] is the
 	// library's rule for a local client.
 	SetupTokenRequired func(ctx context.Context, c Client) bool
-	// MethodUsable reports whether m can sign u in now under the app's own
-	// rules (Config.Passkeys and Config.OIDC read as published); nil allows
-	// every held method. The last-method guard and UsableMethods AND it into
-	// the methods they count, a live temporary password aside. A ticket asks
-	// it for passkeys at its offer, each passkey begin (tx the Store) and
-	// finish (tx the deciding Update; u a draft's account, created there),
-	// and a change's passkey proof before and in its Update. An app may
-	// type-assert tx, and must not block or call the Store outside it.
+	// MethodUsable reports whether m, held or only a candidate, can sign u
+	// in under the app's own rules (Config.Passkeys and Config.OIDC read as
+	// published); nil allows every method. The last-method guard,
+	// UsableMethods and an admin code's issue AND it into what they judge.
+	// It decides from u, authoritative for the account's own fields (a
+	// draft's account, or one an issue cleared or activated), and from the
+	// app's own records through tx, the deciding Update or the Store; never
+	// from access's security log. It may type-assert tx and never blocks.
 	MethodUsable func(ctx context.Context, tx Tx, u *access.User, m access.Method) bool
 	// SessionCaps returns per-session limits for a session about to be
 	// created for c by sign-in method m, read once before the change that
@@ -114,10 +114,11 @@ type Rules struct {
 	// KeyPrefix starts every minted key's plaintext; see access.GenerateAPIKey.
 	KeyPrefix string
 	// HTTPSOrigin is the app's HTTPS address, "https://host[:port]", which
-	// State answers on a plain request so its screen can link there, and a
-	// temporary-password issue answers beside the secret. With Origins it is
-	// what Service.Origins answers; Validate checks only its form. Empty
-	// means none.
+	// State answers on a plain request so its screen can link there, and an
+	// admin code's issue prints beside the code and judges its passkey offer
+	// at; while it is empty nothing is printed and the issue judges at the
+	// relying party's pages. With Origins it is what Service.Origins answers;
+	// Validate checks only its form.
 	HTTPSOrigin string
 	// Origins are the app's other public addresses, each an https origin in
 	// HTTPSOrigin's canonical form, such as the URL a reverse proxy serves.
@@ -163,10 +164,10 @@ type Rules struct {
 	// ends the user's least recently active. Zero is unlimited.
 	MaxSessionsPerUser int
 	// DisablePasswordLogin refuses password step-up with
-	// ErrPasswordLoginDisabled; a password sign-in then verifies only a live
-	// temporary password, answering any other value as a wrong password, and
-	// a password's pending sign-in ends at its next step. The zero value
-	// allows them.
+	// ErrPasswordLoginDisabled; a password sign-in then answers every value
+	// as a wrong password, a password's pending sign-in ends at its next
+	// step, and an enrolment finish holding a staged password ends without
+	// writing it. The zero value allows them.
 	DisablePasswordLogin bool
 	// DisableTOTP turns TOTP enrolment and the code step off; a stored
 	// record is kept, reads as absent, and works again once this is off.
@@ -180,9 +181,9 @@ type Rules struct {
 	// authenticates or is created. It needs Config.TOTP or Config.Passkeys
 	// set. The zero value is off.
 	RequireSecondFactor bool
-	// RevokeKeysOnCredentialChange deletes the user's API keys and their
-	// tokens when SetPassword sets or changes the password. Disable and
-	// delete always delete keys, whatever this says.
+	// RevokeKeysOnCredentialChange deletes the user's API keys, their tokens
+	// and the invites the user issued when SetPassword sets or changes the
+	// password. Disable and delete always delete them, whatever this says.
 	RevokeKeysOnCredentialChange bool
 }
 

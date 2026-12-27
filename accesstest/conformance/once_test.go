@@ -80,7 +80,7 @@ func proofCases() []proofCase {
 					return w.post(t, "authLoginCode", "", jsonOf(t, accesshttp.CodeRequest{Ticket: ticket.Reveal(), Code: code}), cred{})
 				},
 				call: func(ctx context.Context) error {
-					_, err := w.svc.SignInWithCode(ctx, client(), ticket, code)
+					_, err := w.svc.SignInWithCode(ctx, client(), ticket, access.NewSecret(code))
 					return err
 				},
 			}
@@ -107,13 +107,13 @@ func proofCases() []proofCase {
 					return w.post(t, "authLoginRecoveryCode", "", jsonOf(t, accesshttp.CodeRequest{Ticket: ticket.Reveal(), Code: code.Reveal()}), cred{})
 				},
 				call: func(ctx context.Context) error {
-					_, err := w.svc.SignInWithRecoveryCode(ctx, client(), ticket, code.Reveal())
+					_, err := w.svc.SignInWithRecoveryCode(ctx, client(), ticket, code)
 					return err
 				},
 			}
 		}},
-		{route: "authLoginSetPassword", events: []account.EventKind{account.EventPasswordSet}, arrange: func(t testing.TB, w *world) attempt {
-			ticket := w.pending(t, "root", w.temporaryPassword(t, "root"))
+		{route: "authLoginSetPassword", events: []account.EventKind{account.EventPasswordSet, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
+			ticket := w.setCredentialTicket(t, "root")
 			return attempt{
 				req: func() *http.Request {
 					return w.post(t, "authLoginSetPassword", "", jsonOf(t, accesshttp.SetPasswordRequest{Ticket: ticket.Reveal(), Password: newPassword}), cred{})
@@ -126,9 +126,9 @@ func proofCases() []proofCase {
 		}},
 		// An owner's set credential is never a passkey, and the single-owner
 		// policy holds no other account.
-		{route: "authLoginSetPasskeyFinish", multiUser: true, events: []account.EventKind{account.EventPasskeyAdded}, arrange: func(t testing.TB, w *world) attempt {
+		{route: "authLoginSetPasskeyFinish", multiUser: true, events: []account.EventKind{account.EventPasskeyAdded, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
 			w.createUser(t, "alice", access.RoleUser, false)
-			pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), client(), w.pending(t, "alice", w.temporaryPassword(t, "alice")))
+			pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), client(), w.setCredentialTicket(t, "alice"))
 			if err != nil {
 				t.Fatalf("SetCredentialPasskeyBegin: %v", err)
 			}
@@ -148,7 +148,10 @@ func proofCases() []proofCase {
 				req: func() *http.Request {
 					return w.withDevice(w.post(t, "authPendingTOTPFinish", "", jsonOf(t, accesshttp.CodeRequest{Ticket: ticket.Reveal(), Code: code}), cred{}), cl)
 				},
-				call: func(ctx context.Context) error { _, err := w.svc.PendingTOTPFinish(ctx, cl, ticket, code); return err },
+				call: func(ctx context.Context) error {
+					_, err := w.svc.PendingTOTPFinish(ctx, cl, ticket, access.NewSecret(code))
+					return err
+				},
 			}
 		}},
 		{route: "authPendingPasskeyFinish", events: []account.EventKind{account.EventPasskeyAdded, account.EventRecoveryCodeIssued, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
@@ -240,7 +243,10 @@ func proofCases() []proofCase {
 				req: func() *http.Request {
 					return w.post(t, "authStepUpCode", "", jsonOf(t, accesshttp.StepUpCodeRequest{Code: code}), c)
 				},
-				call: func(ctx context.Context) error { _, err := w.svc.StepUpCode(ctx, client(), p, code); return err },
+				call: func(ctx context.Context) error {
+					_, err := w.svc.StepUpCode(ctx, client(), p, access.NewSecret(code))
+					return err
+				},
 			}
 		}},
 		// A change spends the current password it verified and the session it
@@ -273,7 +279,7 @@ func proofCases() []proofCase {
 					return w.post(t, "authRecoveryCodeRegenerate", "", jsonOf(t, accesshttp.SecondFactorProof{Code: code}), c)
 				},
 				call: func(ctx context.Context) error {
-					_, err := w.svc.RegenerateRecoveryCode(ctx, client(), p, account.ProofCode(code))
+					_, err := w.svc.RegenerateRecoveryCode(ctx, client(), p, account.ProofCode(access.NewSecret(code)))
 					return err
 				},
 			}
@@ -291,7 +297,7 @@ func proofCases() []proofCase {
 					return w.post(t, "authTOTPFinish", "", jsonOf(t, accesshttp.TOTPFinishRequest{Ticket: en.Ticket.Reveal(), Code: code}), c)
 				},
 				call: func(ctx context.Context) error {
-					_, err := w.svc.FinishTOTP(ctx, client(), p, account.TOTPFinish{Ticket: en.Ticket, Code: code})
+					_, err := w.svc.FinishTOTP(ctx, client(), p, account.TOTPFinish{Ticket: en.Ticket, Code: access.NewSecret(code)})
 					return err
 				},
 			}
@@ -355,7 +361,7 @@ func TestOneTimeProofSpentOnce(t *testing.T) {
 				continue
 			}
 			for _, via := range []string{"go", "http"} {
-				t.Run(pol.name+"/"+c.route+"/"+via, func(t *testing.T) {
+				t.Run(pol.name+"_"+c.route+"_"+via, func(t *testing.T) {
 					t.Parallel()
 					w := newWorld(t, pol, options{owner: !c.noOwner})
 					a := c.arrange(t, w)

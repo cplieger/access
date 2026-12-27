@@ -99,8 +99,8 @@ func TestProxySchemeDecidesSecure(t *testing.T) {
 // RFC 9110 sec. 4.2.2: a request the client sent over "http" crossed the
 // network in clear. Through a trusted proxy that reaches the app over TLS
 // and says X-Forwarded-Proto: http, the documented mapping reads it plain,
-// so a sign-in is refused before its body is read and the temporary
-// password it carried is neither verified nor spent.
+// so a sign-in is refused before its body is read and the admin code it
+// carried is neither checked nor spent.
 func TestProxySchemeRefusesPlainSignIn(t *testing.T) {
 	t.Parallel()
 	resolver := func(_ *env, c *access.Config) {
@@ -112,20 +112,12 @@ func TestProxySchemeRefusesPlainSignIn(t *testing.T) {
 	e := newEnv(t, envOptions{authn: resolver})
 	e.createUser(t, "root", access.RoleAdmin)
 	e.createUser(t, "alice", access.RoleUser)
-	alice := e.user(t, "alice")
-	issued, err := e.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, account.TemporaryPasswordOptions{})
-	if err != nil {
-		t.Fatalf("SetTemporaryPassword = %v", err)
-	}
-	rt := e.route(t, "authLoginPassword")
-	r := requestAt(testOrigin, rt.Path, rt, jsonBody(t, LoginRequest{Username: "alice", Password: issued.Password.Reveal()}))
+	issued := e.adminCode(t, "alice", account.LostNothing)
+	rt := e.route(t, "authLoginAdminCode")
+	r := e.redeem(t, testOrigin, issued.Code.Reveal())
 	r.Header.Set("X-Forwarded-Proto", "http")
 	if r.TLS == nil {
 		t.Fatal("the request reached the app without TLS, want the proxy's TLS hop")
-	}
-	held, _, err := e.mem.TemporaryPasswordByUserID(t.Context(), alice.ID)
-	if err != nil {
-		t.Fatalf("TemporaryPasswordByUserID: %v", err)
 	}
 	before := len(e.errs.all())
 	w := do(rt, r)
@@ -133,8 +125,8 @@ func TestProxySchemeRefusesPlainSignIn(t *testing.T) {
 	if errs := e.errs.all()[before:]; len(errs) != 1 || errs[0].Code != access.CodeHTTPSRequired || errs[0].Reason != "" {
 		t.Errorf("errors = %+v, want one auth_https_required with no reason", errs)
 	}
-	if rec, found, err := e.mem.TemporaryPasswordByUserID(t.Context(), alice.ID); err != nil || !found || !rec.Hash.Equal(held.Hash) {
-		t.Errorf("alice's temporary password after a plain entry: found %t, %v; want it untouched", found, err)
+	if _, err := e.svc.RedeemAdminCode(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, issued.Code); err != nil {
+		t.Errorf("alice's admin code after a plain entry = %v, want it redeemed", err)
 	}
 }
 

@@ -21,7 +21,7 @@ func TestFirstSetupOnce(t *testing.T) {
 	t.Parallel()
 	for _, pol := range policies {
 		for _, via := range []string{"go", "http"} {
-			t.Run(pol.name+"/"+via, func(t *testing.T) {
+			t.Run(pol.name+"_"+via, func(t *testing.T) {
 				t.Parallel()
 				w := newWorld(t, pol, options{})
 				names := []string{"first", "second"}

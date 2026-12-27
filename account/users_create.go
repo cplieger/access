@@ -12,12 +12,12 @@ type NewUser struct {
 	Role     access.Role // empty is access.RoleUser
 }
 
-// CreateUser creates a user with no sign-in method, which SetTemporaryPassword
+// CreateUser creates a user with no sign-in method, which IssueAdminCode
 // then gives a way in, for an admin principal, a ManageUsersScope key or an
 // out-of-band actor; a plain principal is access.ErrHTTPSRequired. The
 // username rule and Policy (OpCreateUser, ViaActor) on the user set read
-// inside the creating Update apply to all three. A key is re-read inside the
-// Update (key_not_current), needs its current secret (key_retiring), creates
+// inside the creating Update apply to all three. A session is re-read inside
+// the Update (ErrSessionGone). A key is re-read there too (key_not_current), needs its current secret (key_retiring), creates
 // a RoleUser only (admin_target), and appends a created attribution with its
 // LineageIDs.
 func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.User, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
@@ -42,12 +42,12 @@ func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.
 		WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now,
 	}
 	var user access.User
-	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
+	err = s.change(ctx, by(a), func(tx Tx, j *journal, w writeActor) error {
 		user = base
-		if createErr := s.createUserIn(ctx, tx, j, a, &user); createErr != nil {
+		if createErr := s.createUserIn(ctx, tx, j, w, &user); createErr != nil {
 			return createErr
 		}
-		j.add(Event{Kind: EventUserCreated, At: now, UserID: user.ID, Role: user.Role, Actor: eventActor(a)})
+		j.add(Event{Kind: EventUserCreated, At: now, UserID: user.ID, Role: user.Role, Actor: eventActor(w.Actor)})
 		return nil
 	})
 	if err != nil {
@@ -56,15 +56,15 @@ func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.
 	return user.Clone(), nil
 }
 
-// createUserIn is CreateUser's Update: a's authority, the Policy on the
+// createUserIn is CreateUser's Update: w's authority, the Policy on the
 // user set read in tx, the admin-target rule, the user, and a key's
 // created attribution.
-func (s *Service) createUserIn(ctx context.Context, tx Tx, j *journal, a Actor, user *access.User) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	ua, err := s.userAdminIn(ctx, tx, j, OpCreateUser, a)
+func (s *Service) createUserIn(ctx context.Context, tx Tx, j *journal, w writeActor, user *access.User) error { //nolint:gocritic // hugeParam: writeActor is passed by value like the Actor it holds
+	ua, err := s.userAdminIn(ctx, tx, j, OpCreateUser, w)
 	if err != nil {
 		return err
 	}
-	p, _ := a.Principal()
+	p, _ := w.Principal()
 	if keyErr := requireCurrentSecret(OpCreateUser, ua.key, p); keyErr != nil {
 		return keyErr
 	}

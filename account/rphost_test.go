@@ -110,7 +110,7 @@ func TestPasskeyOffRPOrigin_WebAuthnL3RPID(t *testing.T) {
 		}
 		for _, h := range rpHosts {
 			on := cfg.on(h.exact, h.subdomains)
-			t.Run(cfg.name+"/second_factor_"+h.host, func(t *testing.T) {
+			t.Run(cfg.name+"_second_factor_"+h.host, func(t *testing.T) {
 				t.Parallel()
 				f := newSF(t, account.Rules{HTTPSOrigin: testHTTPSOrigin}, pwOptions{edit: withRP})
 				u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
@@ -125,7 +125,7 @@ func TestPasskeyOffRPOrigin_WebAuthnL3RPID(t *testing.T) {
 				}
 				pending(t, out, err, account.NextSecondFactor, want...)
 			})
-			t.Run(cfg.name+"/enrol_"+h.host, func(t *testing.T) {
+			t.Run(cfg.name+"_enrol_"+h.host, func(t *testing.T) {
 				t.Parallel()
 				f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{edit: withRP})
 				passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
@@ -150,7 +150,7 @@ func TestStatePasskeysOffRPOrigin_WebAuthnL3RPID(t *testing.T) {
 	for _, cfg := range rpConfigs(t) {
 		for _, h := range rpHosts {
 			on := cfg.on(h.exact, h.subdomains)
-			t.Run(cfg.name+"/"+h.host, func(t *testing.T) {
+			t.Run(cfg.name+"_"+h.host, func(t *testing.T) {
 				t.Parallel()
 				f := stateFixture(t, stateConfig{passkeys: true, setupDone: true, rp: cfg.rp})
 				c := localClient

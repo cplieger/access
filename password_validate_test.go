@@ -9,11 +9,11 @@ import (
 
 // TestPasswordRejections pins the list to the wire values and to this
 // package's validators: each validator rejection is listed, and each listed
-// value but the last three, breached, is_temporary_password and
-// unchanged, which account produces, comes from a validator.
+// value but the last three, breached, is_admin_code and unchanged, which
+// account produces, comes from a validator.
 func TestPasswordRejections(t *testing.T) {
 	t.Parallel()
-	want := []PasswordRejection{"too_short", "too_long", "contains_username", "contains_forbidden_word", "common", "breached", "is_temporary_password", "unchanged"}
+	want := []PasswordRejection{"too_short", "too_long", "contains_username", "contains_forbidden_word", "common", "breached", "is_admin_code", "unchanged"}
 	if got := PasswordRejections(); !slices.Equal(got, want) {
 		t.Fatalf("PasswordRejections() = %v, want %v", got, want)
 	}

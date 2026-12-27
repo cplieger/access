@@ -219,8 +219,8 @@ func TestAnonymousPermitReleasedOnPanic(t *testing.T) {
 
 // TestBackedWorkWithAnonymousShareFull: hash work a check backs runs in the
 // protected share, so it goes on while the anonymous share is full: a
-// session's first and changed password, its step-up, a recovery code
-// replaced on a verified proof, and an operator's temporary password.
+// session's first and changed password, its step-up, and a recovery code
+// replaced on a verified proof.
 func TestBackedWorkWithAnonymousShareFull(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, account.Rules{}, pwOptions{})
@@ -241,10 +241,7 @@ func TestBackedWorkWithAnonymousShareFull(t *testing.T) {
 	if _, err := f.stepUp(t.Context(), localClient, f.sessionPrincipal(t, carol, f.now()), goodPassword); err != nil {
 		t.Errorf("a step-up = %v, want the session rotated", err)
 	}
-	if _, err := f.svc.RegenerateRecoveryCode(t.Context(), clientAt(1), f.sessionPrincipal(t, bob, f.now()), account.ProofCode(codeAt(secret, f.now()))); err != nil {
+	if _, err := f.svc.RegenerateRecoveryCode(t.Context(), clientAt(1), f.sessionPrincipal(t, bob, f.now()), account.ProofCode(access.NewSecret(codeAt(secret, f.now())))); err != nil {
 		t.Errorf("a recovery code replaced on a right code = %v, want the new code", err)
-	}
-	if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), carol.ID, account.TemporaryPasswordOptions{}); err != nil {
-		t.Errorf("an operator's temporary password = %v, want it issued", err)
 	}
 }

@@ -141,6 +141,11 @@ func (s *countingStore) DeleteOneTimeTokensIssuedBy(ctx context.Context, a1 []in
 	return s.next.DeleteOneTimeTokensIssuedBy(ctx, a1)
 }
 
+func (s *countingStore) DeleteInvitesIssuedByUser(ctx context.Context, a1 int64) (int, error) {
+	s.count(ctx, "DeleteInvitesIssuedByUser")
+	return s.next.DeleteInvitesIssuedByUser(ctx, a1)
+}
+
 func (s *countingStore) DeletePasskey(ctx context.Context, a1 access.PasskeyRef) error {
 	s.count(ctx, "DeletePasskey")
 	return s.next.DeletePasskey(ctx, a1)
@@ -164,11 +169,6 @@ func (s *countingStore) DeleteSessionByHash(ctx context.Context, a1 access.Hash)
 func (s *countingStore) DeleteTOTP(ctx context.Context, a1 int64) error {
 	s.count(ctx, "DeleteTOTP")
 	return s.next.DeleteTOTP(ctx, a1)
-}
-
-func (s *countingStore) DeleteTemporaryPassword(ctx context.Context, a1 int64) error {
-	s.count(ctx, "DeleteTemporaryPassword")
-	return s.next.DeleteTemporaryPassword(ctx, a1)
 }
 
 func (s *countingStore) DeleteUser(ctx context.Context, a1 int64) error {
@@ -321,19 +321,9 @@ func (s *countingStore) SetTOTP(ctx context.Context, a1 access.TOTP) error {
 	return s.next.SetTOTP(ctx, a1)
 }
 
-func (s *countingStore) SetTemporaryPassword(ctx context.Context, a1 access.TemporaryPassword) error {
-	s.count(ctx, "SetTemporaryPassword")
-	return s.next.SetTemporaryPassword(ctx, a1)
-}
-
 func (s *countingStore) TOTPByUserID(ctx context.Context, a1 int64) (access.TOTP, bool, error) {
 	s.count(ctx, "TOTPByUserID")
 	return s.next.TOTPByUserID(ctx, a1)
-}
-
-func (s *countingStore) TemporaryPasswordByUserID(ctx context.Context, a1 int64) (access.TemporaryPassword, bool, error) {
-	s.count(ctx, "TemporaryPasswordByUserID")
-	return s.next.TemporaryPasswordByUserID(ctx, a1)
 }
 
 func (s *countingStore) TouchAPIKey(ctx context.Context, a1 int64, a2 access.Hash, a3 time.Time) error {

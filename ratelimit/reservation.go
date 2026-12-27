@@ -33,7 +33,7 @@ func (r *Reservation) Succeed() {
 		r.removeIP()
 		switch {
 		case r.Trusted():
-			r.l.device.forgive(r.deviceKey(), r.id)
+			r.deviceDimension().forgive(r.deviceKey(), r.id)
 		case !r.account.isZero():
 			r.l.account.forgive(r.account, r.id)
 		}
@@ -45,7 +45,7 @@ func (r *Reservation) Fail() {
 	r.settle(func() {
 		switch {
 		case r.Trusted():
-			r.l.device.fail(r.deviceKey(), r.id)
+			r.deviceDimension().fail(r.deviceKey(), r.id)
 		case !r.account.isZero():
 			r.l.account.fail(r.account, r.id)
 		}
@@ -63,7 +63,7 @@ func (r *Reservation) Cancel() {
 		r.removeIP()
 		switch {
 		case r.Trusted():
-			r.l.device.remove(r.deviceKey(), r.id)
+			r.deviceDimension().remove(r.deviceKey(), r.id)
 		case !r.account.isZero():
 			r.l.account.remove(r.account, r.id)
 		}
@@ -86,6 +86,15 @@ func (r *Reservation) Binding() Binding { return r.binding }
 
 // deviceKey is r's device bucket key, meaningful only when r is trusted.
 func (r *Reservation) deviceKey() deviceKey { return deviceKey{acct: r.account, id: r.binding.device} }
+
+// deviceDimension is r's device bucket's dimension, meaningful only when r
+// is trusted: a granted cookie's, or every other device cookie's.
+func (r *Reservation) deviceDimension() *dimension[deviceKey] {
+	if r.binding.granted {
+		return r.l.granted
+	}
+	return r.l.device
+}
 
 // Masked reports whether a MaskAccountLimit attempt found its account's
 // window full and was admitted on the IP dimension alone.

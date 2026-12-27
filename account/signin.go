@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/admincode"
 	"github.com/cplieger/access/ratelimit"
 )
 
@@ -38,12 +39,10 @@ type Pending struct {
 }
 
 // LoginResult is a password sign-in's answer: Pending when the sign-in
-// needs another step, CredentialSet when the step replaced a temporary
-// password, else SignedIn.
+// needs another step, else SignedIn.
 type LoginResult struct {
-	Pending       *Pending
-	CredentialSet *CredentialSet
-	SignedIn      SignedIn
+	Pending  *Pending
+	SignedIn SignedIn
 }
 
 // ticket is what a pending sign-in carries to its next step.
@@ -51,10 +50,6 @@ type ticket struct {
 	// draft is the creation a draft's enrolment finish runs; nil for an
 	// existing user's ticket.
 	draft *draftOf
-	// temporary is the hash of the temporary password that minted the
-	// ticket or its predecessor, which SetCredentialPassword refuses as the
-	// new password; zero for a ticket a password minted.
-	temporary access.Hash
 	// staged is the password SetCredentialPassword hashed under
 	// Rules.RequireSecondFactor, which the enrolment finish writes.
 	staged access.Hash
@@ -67,9 +62,12 @@ type ticket struct {
 	// binding is step 1's device trust, its reservation's: the sign-in's
 	// one trust decision, which every later step's Attempt passes.
 	binding ratelimit.Binding
-	// generation is the user's RecoveryGeneration a temporary password's
-	// ticket was minted under; the ticket goes on only while it is stored.
+	// generation is the user's RecoveryGeneration an admin code's ticket was
+	// minted under; the ticket goes on only while it is stored.
 	generation uint64
+	// code is the digest of the admin code that minted the ticket or its
+	// predecessor; zero for any other ticket.
+	code admincode.Digest
 	// digest is the PasswordHash step 1 left stored; the next step goes on
 	// only while the stored hash still matches it.
 	digest access.HashKey
@@ -82,6 +80,10 @@ type ticket struct {
 // backs reports whether t is an existing user's ticket: a next step and no
 // draft. A draft's ticket backs nothing; its draft backs its creation.
 func (t *ticket) backs() bool { return t != nil && t.next != "" && t.draft == nil }
+
+// recovers reports whether t is a recovery's ticket, one an admin code
+// minted, which its finish spends (spendTicketIn).
+func (t *ticket) recovers() bool { return t.code != admincode.Digest{} }
 
 // secondFactorHeld is the one predicate of whether u, read through tx under
 // r, holds a second factor: a usable TOTP record, or under
@@ -145,7 +147,7 @@ func methodUsable(ctx context.Context, tx Tx, r Rules, u *access.User, m access.
 // NextEnrol of an existing account from a device that is not known
 // (unknownDevice). refused is the mint's answer; err a store error.
 func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, next Next, unknownDevice bool) (methods []access.Method, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
-	set, err := s.appMethods(ctx, tx, r, u, page, next)
+	set, err := s.appMethods(ctx, tx, r, u, r.passkeyOffered(page), next, credential{})
 	switch {
 	case err != nil:
 		return nil, nil, err
@@ -159,14 +161,15 @@ func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access
 
 // appMethods is next's methods under the app's switches, one per method:
 // totp by totpOn, password by Rules.DisablePasswordLogin, passkey by
-// passkeysAllowed at a page passkeyOffered admits (and, as a second factor, a
-// usable passkey held; as an owner's set credential never, which would take
-// the break-glass path), and recovery_code when held and the enrolment it
-// leads to is not empty. Under the rule a set password must still enrol, so
-// it needs that enrolment too.
-func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, next Next) ([]access.Method, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+// passkeysAllowed while offered, a passkey ceremony able to start where the
+// step runs (passkeyOffered at its page; and, as a second factor, a usable
+// passkey held; as an owner's set credential never, which would take the
+// break-glass path), and recovery_code when held and the enrolment it leads
+// to is not empty. Under the rule a set password must still enrol, so it
+// needs that enrolment too.
+func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.User, offered bool, next Next, gone credential) ([]access.Method, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	rpID := r.rpID()
-	passkeys := r.passkeyOffered(page) && passkeysAllowed(ctx, tx, r.Rules, rpID, u)
+	passkeys := offered && passkeysAllowed(ctx, tx, r.Rules, rpID, u)
 	var enrol []access.Method
 	if s.totpOn(r) {
 		enrol = append(enrol, access.MethodTOTP)
@@ -179,7 +182,7 @@ func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.Us
 		return enrol, nil
 	case NextSetCredential:
 		var set []access.Method
-		if !r.DisablePasswordLogin && (!r.RequireSecondFactor || len(enrol) > 0) {
+		if !r.DisablePasswordLogin && (!r.RequireSecondFactor || len(enrol) > 0) && methodUsable(ctx, tx, r.Rules, u, access.MethodPassword) {
 			set = append(set, access.MethodPassword)
 		}
 		if passkeys && !isOwner(u) {
@@ -187,24 +190,26 @@ func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.Us
 		}
 		return set, nil
 	default:
-		return s.secondFactors(ctx, tx, r, u, rpID, passkeys, len(enrol) > 0)
+		return s.secondFactors(ctx, tx, r, u, rpID, passkeys, len(enrol) > 0, gone)
 	}
 }
 
-// secondFactors is appMethods' NextSecondFactor set: a usable TOTP, a usable
-// passkey while passkeys are allowed, and a recovery code held while the
-// enrolment it leads to is not empty.
-func (s *Service) secondFactors(ctx context.Context, tx Tx, r opRules, u *access.User, rpID string, passkeys, canEnrol bool) ([]access.Method, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+// secondFactors is appMethods' NextSecondFactor set, leaving out gone: a
+// usable TOTP, a usable passkey while passkeys are allowed, and a recovery
+// code held while the enrolment it leads to is not empty.
+func (s *Service) secondFactors(ctx context.Context, tx Tx, r opRules, u *access.User, rpID string, passkeys, canEnrol bool, gone credential) ([]access.Method, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	var set []access.Method
-	held, err := s.usableTOTP(ctx, tx, r, u)
-	if err != nil {
-		return nil, err
-	}
-	if held {
-		set = append(set, access.MethodTOTP)
+	if gone.method != access.MethodTOTP {
+		held, err := s.usableTOTP(ctx, tx, r, u)
+		if err != nil {
+			return nil, err
+		}
+		if held {
+			set = append(set, access.MethodTOTP)
+		}
 	}
 	if passkeys {
-		n, err := passkeysLeft(ctx, tx, u.ID, rpID, credential{})
+		n, err := passkeysLeft(ctx, tx, u.ID, rpID, gone)
 		if err != nil {
 			return nil, err
 		}
@@ -232,16 +237,9 @@ func (s *Service) secondFactors(ctx context.Context, tx Tx, r opRules, u *access
 // SP 800-63B-4, saved recovery codes), so it is asked before any enrolment,
 // on every device.
 func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, binding ratelimit.Binding) (entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
-	asks, err := s.asksSecondFactor(ctx, tx, r, u, page)
-	switch {
-	case err != nil:
+	next, err := s.secondStepIn(ctx, tx, r, u, r.passkeyOffered(page), credential{})
+	if err != nil || next == "" {
 		return nil, nil, err
-	case !asks && !r.RequireSecondFactor:
-		return nil, nil, nil
-	}
-	next := NextSecondFactor
-	if !asks {
-		next = NextEnrol
 	}
 	methods, refused, err := s.ticketMethods(ctx, tx, r, u, page, next, !binding.Trusted())
 	if err != nil || refused != nil {
@@ -250,17 +248,33 @@ func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, 
 	return &pending{user: *u, ticket: ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), binding: binding, page: page}}, nil, nil
 }
 
-// asksSecondFactor reports whether a password sign-in of u at page takes
-// pendAt's NextSecondFactor branch: u holds a second factor
-// (secondFactorHeld), or, under Rules.RequireSecondFactor, the app's set
-// offers a second step there, a saved recovery code included. It decides
-// the branch only: ticketMethods can still refuse the offer.
-func (s *Service) asksSecondFactor(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
-	held, err := s.secondFactorHeld(ctx, tx, r, u)
+// secondStepIn is the step a password sign-in of u takes once its password
+// verified, where a passkey ceremony can start while offered: "" with a
+// nil error when it asks no further step.
+func (s *Service) secondStepIn(ctx context.Context, tx Tx, r opRules, u *access.User, offered bool, gone credential) (Next, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	asks, err := s.asksSecondFactor(ctx, tx, r, u, offered, gone)
+	switch {
+	case err != nil:
+		return "", err
+	case asks:
+		return NextSecondFactor, nil
+	case r.RequireSecondFactor:
+		return NextEnrol, nil
+	}
+	return "", nil
+}
+
+// asksSecondFactor reports whether a password sign-in of u, where a passkey
+// ceremony can start while offered, asks a second factor, leaving out
+// gone: u holds one (heldWithout), or, under Rules.RequireSecondFactor,
+// the app's set offers a second step there, a saved recovery code
+// included. It does not judge the offer's methods (ticketMethods).
+func (s *Service) asksSecondFactor(ctx context.Context, tx Tx, r opRules, u *access.User, offered bool, gone credential) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	held, err := s.heldWithout(ctx, tx, r, u, gone)
 	if err != nil || held || !r.RequireSecondFactor {
 		return held, err
 	}
-	codes, err := s.appMethods(ctx, tx, r, u, page, NextSecondFactor)
+	codes, err := s.appMethods(ctx, tx, r, u, offered, NextSecondFactor, gone)
 	return len(codes) > 0, err
 }
 

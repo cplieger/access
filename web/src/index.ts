@@ -18,7 +18,6 @@ export {
 export type { OIDCReturn } from "./oidc.js";
 export { storePasswordCredential } from "./password-credential.js";
 export { withStepUp } from "./stepup.js";
-export { looksLikeTemporaryPassword } from "./temporary-password.js";
 export type {
   StepUpClient,
   StepUpMethod,
@@ -65,6 +64,8 @@ export {
   EVENT_KINDS,
   MAX_FIELDS,
   refusedFields,
+  parseAdminCodeOutcome,
+  parseAdminCodeView,
   parseCeremonyResponse,
   parseCreationCeremonyResponse,
   parseRequestCeremonyResponse,
@@ -82,7 +83,6 @@ export {
   parseReadiness,
   parseSessionView,
   parseSignInOutcome,
-  parseCredentialSetResponse,
   parseSignedInResponse,
   parseStateResponse,
   parseTOTPBeginResponse,
@@ -94,13 +94,15 @@ export {
   parseTOTPView,
   parseTokenResponse,
   parsePasskeyEndpointsResponse,
-  parseTemporaryPasswordView,
   parseTokenView,
   parseUserMethodsView,
   parseUserView,
   parseWebAuthnSignals,
 } from "./wire.js";
 export type {
+  AdminCodeOutcome,
+  AdminCodeRequest,
+  AdminCodeView,
   AssertionJSON,
   AttestationJSON,
   AuthCode,
@@ -123,6 +125,7 @@ export type {
   LogClassView,
   LogEntryView,
   LoginRequest,
+  Lost,
   RegisterPasskeyBeginRequest,
   RegisterPasswordRequest,
   RegistrationMode,
@@ -144,7 +147,6 @@ export type {
   Pending,
   PendingAttemptRequest,
   PendingCreateRequest,
-  PendingLinkByAdminRequest,
   PendingLinkResponse,
   PendingMethod,
   ProfileRequest,
@@ -158,7 +160,6 @@ export type {
   SetPasswordRequest,
   SetupPasswordRequest,
   SignInOutcome,
-  CredentialSetResponse,
   SignedInResponse,
   SSOMode,
   SSORequest,
@@ -177,7 +178,6 @@ export type {
   TokenRequest,
   TokenResponse,
   PasskeyEndpointsResponse,
-  TemporaryPasswordView,
   TokenView,
   UserMethodsView,
   UserUpdateRequest,

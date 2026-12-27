@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/access"
@@ -666,20 +667,29 @@ func TestRouteAuthKeys(t *testing.T) {
 
 func TestRouteAuthKeyCreate(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
-		e := newEnv(t, envOptions{})
-		cookie := e.aliceSession(t)
-		created := decoded[KeyCreatedResponse](t, e, do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "ci", Scopes: []string{}, ExpiresInDays: 2}), cookie)), http.StatusCreated)
-		keys, err := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, "alice").ID)
-		if err != nil || len(keys) != 1 {
-			t.Fatalf("stored keys %d, %v; want one", len(keys), err)
-		}
-		d := created.Details
-		if d.ID != keys[0].ID || d.Label != "ci" || d.UserID != keys[0].UserID || !d.ExpiresAt.Equal(keys[0].ExpiresAt) || time.Until(d.ExpiresAt).Round(time.Hour) != 48*time.Hour {
-			t.Errorf("details %+v, want the stored key expiring in 2 days", d)
-		}
-		if d.Prefix != keys[0].KeyPrefix || d.Suffix != keys[0].KeySuffix || !d.CreatedAt.Equal(keys[0].CreatedAt) || d.Username != "" {
-			t.Errorf("details %+v, want the stored key's prefix, suffix and creation time with no username", d)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			e := newEnv(t, envOptions{})
+			cookie := e.aliceSession(t)
+			req := e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "ci", Scopes: []string{}, ExpiresInDays: 2}), cookie)
+			time.Sleep(1500 * time.Millisecond)
+			now := time.Now()
+			w := do(e.route(t, "authKeyCreate"), req)
+			created := decoded[KeyCreatedResponse](t, e, w, http.StatusCreated)
+			keys, err := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, "alice").ID)
+			if err != nil || len(keys) != 1 {
+				t.Fatalf("stored keys %d, %v; want one", len(keys), err)
+			}
+			d, k := created.Details, keys[0]
+			if d.ID != k.ID || d.Label != "ci" || d.UserID != k.UserID || d.Prefix != k.KeyPrefix || d.Suffix != k.KeySuffix || d.Username != "" {
+				t.Errorf("details %+v, want stored key %d's label, owner, prefix and suffix with no username", d, k.ID)
+			}
+			if !k.CreatedAt.Equal(now) || !d.CreatedAt.Equal(k.CreatedAt) {
+				t.Errorf("stored created_at %v, answered %v; want both the request's %v", k.CreatedAt, d.CreatedAt, now)
+			}
+			if !k.ExpiresAt.Equal(now.Add(48*time.Hour)) || !d.ExpiresAt.Equal(k.ExpiresAt) {
+				t.Errorf("stored expires_at %v, answered %v; want both 2 days after the request's %v", k.ExpiresAt, d.ExpiresAt, now)
+			}
+		})
 	})
 }
 
@@ -752,34 +762,42 @@ func TestRouteAuthKeyRotate(t *testing.T) {
 		return do(e.route(t, "authKeyRotate"), e.at(t, "authKeyRotate", strconv.FormatInt(id, 10), "", cookie))
 	}
 	t.Run("success", func(t *testing.T) {
-		e := newEnv(t, envOptions{})
-		cookie := e.aliceSession(t)
-		old := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
-		e.keyPrincipal(t, old.Plaintext)
-		w := rotate(t, e, old.Key.ID, cookie)
-		if strings.Contains(w.Body.String(), `"last_used_at"`) {
-			t.Errorf("body %s carries last_used_at, want it absent until the new secret is used", w.Body)
-		}
-		rotated := decoded[KeyCreatedResponse](t, e, w, http.StatusOK)
-		d := rotated.Details
-		if rotated.Key == "" || rotated.Key == old.Plaintext.Reveal() {
-			t.Fatalf("key %q, want a new plaintext", rotated.Key)
-		}
-		if d.ID != old.Key.ID || d.Label != "ci" || !d.CreatedAt.Equal(old.Key.CreatedAt) || d.Prefix == old.Key.KeyPrefix && d.Suffix == old.Key.KeySuffix {
-			t.Errorf("details %+v, want key %d with its label and creation time and the new secret's display parts", d, old.Key.ID)
-		}
-		if until := time.Until(d.PreviousUntil).Round(time.Minute); until != time.Hour {
-			t.Errorf("previous_until in %v, want the default overlap of 1h", until)
-		}
-		if p := e.keyPrincipal(t, old.Plaintext); p.KeyID != old.Key.ID {
-			t.Errorf("the old secret authenticates key %d, want %d through the overlap", p.KeyID, old.Key.ID)
-		}
-		e.useKey(t, access.NewSecret(rotated.Key))
-		sessionName, _ := e.names()
-		views := decoded[[]KeyView](t, e, do(e.route(t, "authKeys"), e.post(t, "authKeys", "", cookieNamed(w, sessionName))), http.StatusOK)
-		if len(views) != 1 || !views[0].PreviousUntil.IsZero() || views[0].LastUsedAt.IsZero() {
-			t.Errorf("keys %+v, want the one key used, with no previous_until once its new secret is used", views)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			e := newEnv(t, envOptions{})
+			cookie := e.aliceSession(t)
+			old := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+			e.keyPrincipal(t, old.Plaintext)
+			time.Sleep(1500 * time.Millisecond)
+			now := time.Now()
+			w := rotate(t, e, old.Key.ID, cookie)
+			if strings.Contains(w.Body.String(), `"last_used_at"`) {
+				t.Errorf("body %s carries last_used_at, want it absent until the new secret is used", w.Body)
+			}
+			rotated := decoded[KeyCreatedResponse](t, e, w, http.StatusOK)
+			d := rotated.Details
+			if rotated.Key == "" || rotated.Key == old.Plaintext.Reveal() {
+				t.Fatalf("key %q, want a new plaintext", rotated.Key)
+			}
+			if d.ID != old.Key.ID || d.Label != "ci" || !d.CreatedAt.Equal(old.Key.CreatedAt) || d.Prefix == old.Key.KeyPrefix && d.Suffix == old.Key.KeySuffix {
+				t.Errorf("details %+v, want key %d with its label and creation time and the new secret's display parts", d, old.Key.ID)
+			}
+			keys, err := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, "alice").ID)
+			if err != nil || len(keys) != 1 {
+				t.Fatalf("stored keys %d, %v; want one", len(keys), err)
+			}
+			if !keys[0].PreviousUntil.Equal(now.Add(time.Hour)) || !d.PreviousUntil.Equal(keys[0].PreviousUntil) {
+				t.Errorf("stored previous_until %v, answered %v; want both the default overlap of 1h after the rotation's %v", keys[0].PreviousUntil, d.PreviousUntil, now)
+			}
+			if p := e.keyPrincipal(t, old.Plaintext); p.KeyID != old.Key.ID {
+				t.Errorf("the old secret authenticates key %d, want %d through the overlap", p.KeyID, old.Key.ID)
+			}
+			e.useKey(t, access.NewSecret(rotated.Key))
+			sessionName, _ := e.names()
+			views := decoded[[]KeyView](t, e, do(e.route(t, "authKeys"), e.post(t, "authKeys", "", cookieNamed(w, sessionName))), http.StatusOK)
+			if len(views) != 1 || !views[0].PreviousUntil.IsZero() || views[0].LastUsedAt.IsZero() {
+				t.Errorf("keys %+v, want the one key used, with no previous_until once its new secret is used", views)
+			}
+		})
 	})
 	t.Run("other_users_key", func(t *testing.T) {
 		e := newEnv(t, envOptions{})

@@ -1,6 +1,7 @@
 import type { AuthClient, PublicKeyCredentialJSON, RemovalOptions } from "../client.js";
 import type { AuthResult } from "../transport.js";
 import type {
+  AdminCodeRequest,
   CodeRequest,
   FactorRemovalRequest,
   SecondFactorProof,
@@ -63,6 +64,10 @@ export const bindings: Readonly<Record<string, Binding>> = {
     method: "loginRecoveryCode",
     call: (c, b: CodeRequest) => c.loginRecoveryCode(b.ticket, b.code),
   },
+  authLoginAdminCode: {
+    method: "loginAdminCode",
+    call: (c, b: AdminCodeRequest) => c.loginAdminCode(b.code),
+  },
   authLoginSetPassword: {
     method: "loginSetPassword",
     call: (c, b: SetPasswordRequest) => c.loginSetPassword(b.ticket, b.password),
@@ -103,14 +108,16 @@ export const bindings: Readonly<Record<string, Binding>> = {
   authOIDCStartLink: { method: "oidcStartLink", call: (c, b) => c.oidcStartLink(b) },
   authOIDCStartStepUp: { method: "oidcStartStepUp", call: (c, b) => c.oidcStartStepUp(b) },
   authOIDCStartConfirm: { method: "oidcStartConfirm", call: (c, b) => c.oidcStartConfirm(b) },
-  authOIDCStartRecover: { method: "oidcStartRecover", call: (c) => c.oidcStartRecover() },
+  authOIDCStartRecover: {
+    method: "oidcStartRecover",
+    call: (c, b: AdminCodeRequest) => c.oidcStartRecover(b.code),
+  },
   authInviteAcceptOIDC: { method: "inviteAcceptOIDC", call: (c, b) => c.inviteAcceptOIDC(b) },
   authOIDCPending: { method: "oidcPending", call: (c) => c.oidcPending() },
   authOIDCCreatePending: {
     method: "oidcCreatePending",
     call: (c, b) => c.oidcCreatePending(b),
   },
-  authOIDCLinkByAdmin: { method: "oidcLinkByAdmin", call: (c, b) => c.oidcLinkByAdmin(b) },
   authOIDCLinkPending: { method: "oidcLinkPending", call: (c, b) => c.oidcLinkPending(b) },
   authOIDCUnlink: { method: "oidcUnlink", call: (c) => c.oidcUnlink() },
   authInviteAcceptPassword: {

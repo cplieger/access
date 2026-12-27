@@ -19,8 +19,8 @@ import (
 )
 
 // TestNoSecretInLogs runs the account flows with dummy secrets: passwords
-// right and wrong, a temporary password, session, ticket, device and key
-// tokens, setup tokens, a TOTP secret and its codes, and recovery codes,
+// right and wrong, an admin code, session, ticket, device and key tokens,
+// setup tokens, a TOTP secret and its codes, and recovery codes,
 // with tampered session, ticket and device values. No log record, error
 // text, event or stored security-log entry may hold one in any form
 // printcheck.Scan names (OWASP Logging Cheat Sheet, "Data to exclude"). It
@@ -75,11 +75,11 @@ func TestNoSecretInLogs(t *testing.T) {
 	scan.add("the TOTP key", string(secret))
 	stale := codeAt(secret, f.now().Add(-5*totp.Period))
 	scan.code("a stale code", stale)
-	_, err = f.svc.FinishTOTP(ctx, localClient, p, account.TOTPFinish{Ticket: e.Ticket, Code: stale})
+	_, err = f.svc.FinishTOTP(ctx, localClient, p, account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(stale)})
 	scan.refused(t, "a stale code", err)
 	code := codeAt(secret, f.now())
 	scan.code("the enrolment's code", code)
-	enrolled, err := f.svc.FinishTOTP(ctx, localClient, p, account.TOTPFinish{Ticket: e.Ticket, Code: code})
+	enrolled, err := f.svc.FinishTOTP(ctx, localClient, p, account.TOTPFinish{Ticket: e.Ticket, Code: access.NewSecret(code)})
 	if err != nil {
 		t.Fatalf("FinishTOTP = %v", err)
 	}
@@ -95,16 +95,16 @@ func TestNoSecretInLogs(t *testing.T) {
 		return out.Pending.Ticket
 	}
 	tk := ticket(localClient, "root", ownerPw)
-	_, err = f.svc.SignInWithCode(ctx, localClient, tk, stale)
+	_, err = f.svc.SignInWithCode(ctx, localClient, tk, access.NewSecret(stale))
 	scan.refused(t, "a stale code at sign-in", err)
 	f.nextStep()
 	code = codeAt(secret, f.now())
 	scan.code("a sign-in's code", code)
 	forgedTicket := access.NewSecret(printcheck.Tampered(tk.Reveal()))
 	scan.secret("a tampered ticket", forgedTicket)
-	_, err = f.svc.SignInWithCode(ctx, localClient, forgedTicket, code)
+	_, err = f.svc.SignInWithCode(ctx, localClient, forgedTicket, access.NewSecret(code))
 	scan.refused(t, "a tampered ticket", err)
-	byCode, err := completed(f.svc.SignInWithCode(ctx, localClient, tk, code))
+	byCode, err := completed(f.svc.SignInWithCode(ctx, localClient, tk, access.NewSecret(code)))
 	if err != nil {
 		t.Fatalf("SignInWithCode = %v", err)
 	}
@@ -122,9 +122,9 @@ func TestNoSecretInLogs(t *testing.T) {
 	ticket(forgedDevice, "root", ownerPw)
 	tk = ticket(localClient, "root", ownerPw)
 	scan.add("a wrong recovery code", "7ZZZ-ZZZZ-ZZZZ-ZZZ7")
-	_, err = f.svc.SignInWithRecoveryCode(ctx, localClient, tk, "7ZZZ-ZZZZ-ZZZZ-ZZZ7")
+	_, err = f.svc.SignInWithRecoveryCode(ctx, localClient, tk, access.NewSecret("7ZZZ-ZZZZ-ZZZZ-ZZZ7"))
 	scan.refused(t, "a wrong recovery code", err)
-	out, err := f.svc.SignInWithRecoveryCode(ctx, localClient, tk, enrolled.RecoveryCode.Reveal())
+	out, err := f.svc.SignInWithRecoveryCode(ctx, localClient, tk, enrolled.RecoveryCode)
 	if err != nil || out.Pending == nil || !out.Pending.Recovered {
 		t.Fatalf("SignInWithRecoveryCode = %+v, %v; want a recovered enrolment", out, err)
 	}
@@ -137,28 +137,33 @@ func TestNoSecretInLogs(t *testing.T) {
 	scan.secret("the new TOTP URI", pe.URI)
 	code = codeAt(secretOf(t, account.TOTPEnrolment{URI: pe.URI, Text: pe.Text}), f.now())
 	scan.code("the new enrolment's code", code)
-	re, err := f.svc.PendingTOTPFinish(ctx, localClient, out.Pending.Ticket, code)
+	re, err := f.svc.PendingTOTPFinish(ctx, localClient, out.Pending.Ticket, access.NewSecret(code))
 	if err != nil {
 		t.Fatalf("PendingTOTPFinish = %v", err)
 	}
 	byRecovery := re.SignedIn
 	scan.signedIn("a recovered sign-in", byRecovery)
-	_, err = f.svc.SignInWithRecoveryCode(ctx, localClient, ticket(localClient, "root", ownerPw), enrolled.RecoveryCode.Reveal())
+	_, err = f.svc.SignInWithRecoveryCode(ctx, localClient, ticket(localClient, "root", ownerPw), enrolled.RecoveryCode)
 	scan.refused(t, "a spent recovery code", err)
 
 	alice, err := f.svc.CreateUser(ctx, socket, account.NewUser{Username: "alice"})
 	if err != nil {
 		t.Fatalf("CreateUser = %v", err)
 	}
-	issued, err := f.svc.SetTemporaryPassword(ctx, socket, alice.ID, account.TemporaryPasswordOptions{})
+	issued, err := f.svc.IssueAdminCode(ctx, socket, alice.ID, account.AdminCodeOptions{Lost: account.LostEverything})
 	if err != nil {
-		t.Fatalf("SetTemporaryPassword = %v", err)
+		t.Fatalf("IssueAdminCode = %v", err)
 	}
-	scan.secret("the temporary password", issued.Password)
-	scan.add("the temporary password's canonical form", strings.ReplaceAll(issued.Password.Reveal(), "-", ""))
-	set := ticket(other, "alice", issued.Password.Reveal())
-	_, err = f.svc.SetCredentialPassword(ctx, other, set, issued.Password)
-	scan.refused(t, "the temporary password as the new one", err)
+	scan.secret("the admin code", issued.Code)
+	scan.add("the admin code's canonical form", strings.ReplaceAll(issued.Code.Reveal(), "-", ""))
+	redeemed, err := f.svc.RedeemAdminCode(ctx, other, issued.Code)
+	if err != nil || redeemed.Pending == nil {
+		t.Fatalf("RedeemAdminCode = %+v, %v; want a set-credential step", redeemed, err)
+	}
+	set := redeemed.Pending.Ticket
+	scan.secret("the set-credential ticket", set)
+	_, err = f.svc.SetCredentialPassword(ctx, other, set, issued.Code)
+	scan.refused(t, "the admin code as the new password", err)
 	chosen := `ch0sen "pass<&>/ word-staple`
 	scan.add("alice's chosen password", chosen)
 	if _, err := f.svc.SetCredentialPassword(ctx, other, set, access.NewSecret(chosen)); err != nil {
@@ -169,8 +174,8 @@ func TestNoSecretInLogs(t *testing.T) {
 		t.Fatalf("PasswordLogin with the chosen password = %v", err)
 	}
 	scan.signedIn("a sign-in after the set-credential", byChosen)
-	_, err = f.svc.PasswordLogin(ctx, other, creds("alice", issued.Password.Reveal()))
-	scan.refused(t, "a spent temporary password", err)
+	_, err = f.svc.RedeemAdminCode(ctx, other, issued.Code)
+	scan.refused(t, "a spent admin code", err)
 
 	created, err := f.svc.CreateAPIKey(ctx, socket, setup.User.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
 	if err != nil {

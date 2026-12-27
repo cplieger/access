@@ -52,12 +52,12 @@ func requireHeld(ctx context.Context, tx Tx, u *access.User, c credential) error
 
 // UsableMethods counts what userID can sign in with under st, read through
 // tx (the Store, or the app's own Update) as the last-method guard counts:
-// a password held, allowed and unlocked in a trust context, or a live
-// temporary password; passkeys under st.RPID and an OIDC link of
-// st.OIDCIssuer, each while st.Rules.MethodUsable allows it. A dormant
-// user's local methods and an owner's link never count. The app decides with
-// access.CanDisableMethod. ErrServiceClosed, ErrRulesInvalid for an invalid
-// st.Rules, ErrNotFound for an unknown user, or the store's error.
+// a password held, allowed and unlocked in a trust context; passkeys under
+// st.RPID and an OIDC link of st.OIDCIssuer, each while
+// st.Rules.MethodUsable allows it. A dormant user's local methods and an
+// owner's link never count. The app decides with access.CanDisableMethod.
+// ErrServiceClosed, ErrRulesInvalid for an invalid st.Rules, ErrNotFound for
+// an unknown user, or the store's error.
 func (s *Service) UsableMethods(ctx context.Context, tx Tx, userID int64, st MethodState) (access.MethodAvailability, error) { //nolint:gocritic // hugeParam: the caller's one MethodState value
 	if s.closed.Load() {
 		return access.MethodAvailability{}, ErrServiceClosed
@@ -98,8 +98,7 @@ func (s *Service) guardLastMethod(ctx context.Context, tx Tx, r opRules, u *acce
 // signInAvailability is the one count of UsableMethods and
 // guardLastMethod: availability under the stored mode as it applies once
 // gone is gone. An owner keeps local access whatever its link, so its link
-// counts for nothing; a user the mode keeps dormant keeps no local method;
-// a live temporary password is a password.
+// counts for nothing; a user the mode keeps dormant keeps no local method.
 func (s *Service) signInAvailability(ctx context.Context, tx Tx, st MethodState, u *access.User, gone credential) (access.MethodAvailability, error) { //nolint:gocritic // hugeParam: the operation's one MethodState value
 	avail, err := s.availability(ctx, tx, st, u, gone)
 	if err != nil {
@@ -116,21 +115,7 @@ func (s *Service) signInAvailability(ctx context.Context, tx Tx, st MethodState,
 	if mode.dormant(owner, !u.OIDC.IsZero() && gone.method != access.MethodOIDC) {
 		avail.HasPassword, avail.PasskeyCount = false, 0
 	}
-	if !avail.HasPassword {
-		if avail.HasPassword, err = s.liveTemporaryPassword(ctx, tx, u.ID); err != nil {
-			return access.MethodAvailability{}, err
-		}
-	}
 	return avail, nil
-}
-
-// liveTemporaryPassword reports whether userID holds an unexpired
-// temporary password, which counts as a password whatever
-// DisablePasswordLogin or the mode says: it is the way back in the guard
-// exists to keep.
-func (s *Service) liveTemporaryPassword(ctx context.Context, tx Tx, userID int64) (bool, error) {
-	rec, found, err := tx.TemporaryPasswordByUserID(ctx, userID)
-	return found && rec.ExpiresAt.After(s.now()), err
 }
 
 // availability is what u, as tx read it, holds and signs in with under st,
@@ -142,7 +127,7 @@ func (s *Service) availability(ctx context.Context, tx Tx, st MethodState, u *ac
 		avail access.MethodAvailability
 		err   error
 	)
-	if gone.method != access.MethodPassword && !u.PasswordHash.IsZero() && !st.Rules.DisablePasswordLogin && usable(access.MethodPassword) {
+	if gone.method != access.MethodPassword && passwordOpen(ctx, tx, &st.Rules, u) {
 		if avail.HasPassword, err = s.passwordSignsIn(ctx, tx, u); err != nil {
 			return access.MethodAvailability{}, err
 		}
@@ -155,6 +140,13 @@ func (s *Service) availability(ctx context.Context, tx Tx, st MethodState, u *ac
 		avail.OIDCEnabled = st.OIDCIssuer != "" && u.OIDC.Issuer == st.OIDCIssuer
 	}
 	return avail, nil
+}
+
+// passwordOpen reports whether the rules let u sign in by the password it
+// holds, read through tx: held, password sign-in on, and Rules.MethodUsable
+// allowing it.
+func passwordOpen(ctx context.Context, tx Tx, r *Rules, u *access.User) bool {
+	return !u.PasswordHash.IsZero() && !r.DisablePasswordLogin && methodUsable(ctx, tx, *r, u, access.MethodPassword)
 }
 
 // passwordSignsIn reports whether u's password is unlocked in at least one
@@ -185,13 +177,14 @@ func passkeysLeft(ctx context.Context, tx Tx, userID int64, rpID string, gone cr
 // so it signs in from no browser.
 func lockedInBoth(ctx context.Context, tx Tx, name string, m access.Method) (bool, error) {
 	for _, trusted := range []bool{false, true} {
-		rec, found, err := tx.AuthFailure(ctx, FailureRef{Name: name, Method: m, Trusted: trusted})
-		if err != nil {
+		if locked, err := lockedIn(ctx, tx, name, m, trusted); err != nil || !locked {
 			return false, err
-		}
-		if !found || !rec.Locked {
-			return false, nil
 		}
 	}
 	return true, nil
+}
+
+func lockedIn(ctx context.Context, tx Tx, name string, m access.Method, trusted bool) (bool, error) {
+	rec, found, err := tx.AuthFailure(ctx, FailureRef{Name: name, Method: m, Trusted: trusted})
+	return found && rec.Locked, err
 }

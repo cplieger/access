@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/access"
@@ -42,53 +43,59 @@ func TestStepUpPassword(t *testing.T) {
 	t.Parallel()
 	t.Run("rotates_and_resets", func(t *testing.T) {
 		t.Parallel()
-		p := newPW(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		pr, oldToken := p.signedInVia(t, u, access.MethodPasskey)
-		p.failStepUps(t, localClient, pr, 3)
-		if rec, _ := record(t, p.mem, p.svc, "alice", false); rec.Count != 3 {
-			t.Fatalf("untrusted record after three wrong step-ups = %+v, want count 3", rec)
-		}
-		before := time.Now()
-		is, err := p.stepUp(t.Context(), localClient, pr, goodPassword)
-		if err != nil {
-			t.Fatalf("StepUpPassword = %v, want a rotation", err)
-		}
-		if is.Token.IsZero() || is.DeviceCookie.IsZero() {
-			t.Errorf("Issued token zero %t, device cookie zero %t; want both set", is.Token.IsZero(), is.DeviceCookie.IsZero())
-		}
-		if is.Session.ID != pr.SessionID || is.Session.AuthMethod != access.MethodPassword || is.Session.AuthTime.Before(before) {
-			t.Errorf("Issued.Session = %+v, want session %s with AuthMethod password and AuthTime from now", is.Session, pr.SessionID)
-		}
-		if _, err := p.authenticate(t.Context(), oldToken); err == nil {
-			t.Error("the pre-rotation token still authenticates")
-		}
-		next, err := p.authenticate(t.Context(), is.Token)
-		if err != nil {
-			t.Fatalf("the rotated token = %v, want a principal", err)
-		}
-		if next.SessionID != pr.SessionID || next.Method != access.MethodPassword || !next.AuthTime.Equal(is.Session.AuthTime) {
-			t.Errorf("rotated principal = %+v, want session %s re-proved by password at %v", next, pr.SessionID, is.Session.AuthTime)
-		}
-		for _, trusted := range []bool{false, true} {
-			if rec, found := record(t, p.mem, p.svc, "alice", trusted); found {
-				t.Errorf("record (trusted %t) = %+v after the step-up, want none", trusted, rec)
+		synctest.Test(t, func(t *testing.T) {
+			p := newPW(t, pwOptions{})
+			u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+			pr, oldToken := p.signedInVia(t, u, access.MethodPasskey)
+			p.failStepUps(t, localClient, pr, 3)
+			if rec, _ := record(t, p.mem, p.svc, "alice", false); rec.Count != 3 {
+				t.Fatalf("untrusted record after three wrong step-ups = %+v, want count 3", rec)
 			}
-		}
-		up := eventsOf(p.events, account.EventSteppedUp)
-		want := account.EventActor{SessionID: pr.SessionID, UserID: u.ID}
-		if len(up) != 1 || up[0].UserID != u.ID || up[0].Method != access.MethodPassword || up[0].Actor != want ||
-			len(up[0].SessionIDs) != 1 || up[0].SessionIDs[0] != pr.SessionID {
-			t.Errorf("EventSteppedUp = %+v, want one for alice's session %s by password", up, pr.SessionID)
-		}
-		cookie := localClient
-		cookie.Device = is.DeviceCookie
-		if _, err := p.stepUp(t.Context(), cookie, next, wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Fatalf("wrong step-up with the issued device cookie = %v", err)
-		}
-		if rec, _ := record(t, p.mem, p.svc, "alice", true); rec.Count != 1 {
-			t.Errorf("trusted record after a wrong step-up with the issued cookie = %+v, want count 1", rec)
-		}
+			time.Sleep(1500 * time.Millisecond)
+			now := time.Now()
+			is, err := p.stepUp(t.Context(), localClient, pr, goodPassword)
+			if err != nil {
+				t.Fatalf("StepUpPassword = %v, want a rotation", err)
+			}
+			if is.Token.IsZero() || is.DeviceCookie.IsZero() {
+				t.Errorf("Issued token zero %t, device cookie zero %t; want both set", is.Token.IsZero(), is.DeviceCookie.IsZero())
+			}
+			if is.Session.ID != pr.SessionID || is.Session.AuthMethod != access.MethodPassword || !is.Session.AuthTime.Equal(now) {
+				t.Errorf("Issued.Session = %+v, want session %s with AuthMethod password and AuthTime the step-up's %v", is.Session, pr.SessionID, now)
+			}
+			if got := storedSession(t, p.mem, u.ID, pr.SessionID).AuthTime; !got.Equal(now) {
+				t.Errorf("stored AuthTime %v, want the step-up's %v", got, now)
+			}
+			if _, err := p.authenticate(t.Context(), oldToken); err == nil {
+				t.Error("the pre-rotation token still authenticates")
+			}
+			next, err := p.authenticate(t.Context(), is.Token)
+			if err != nil {
+				t.Fatalf("the rotated token = %v, want a principal", err)
+			}
+			if next.SessionID != pr.SessionID || next.Method != access.MethodPassword || !next.AuthTime.Equal(is.Session.AuthTime) {
+				t.Errorf("rotated principal = %+v, want session %s re-proved by password at %v", next, pr.SessionID, is.Session.AuthTime)
+			}
+			for _, trusted := range []bool{false, true} {
+				if rec, found := record(t, p.mem, p.svc, "alice", trusted); found {
+					t.Errorf("record (trusted %t) = %+v after the step-up, want none", trusted, rec)
+				}
+			}
+			up := eventsOf(p.events, account.EventSteppedUp)
+			want := account.EventActor{SessionID: pr.SessionID, UserID: u.ID}
+			if len(up) != 1 || up[0].UserID != u.ID || up[0].Method != access.MethodPassword || up[0].Actor != want ||
+				len(up[0].SessionIDs) != 1 || up[0].SessionIDs[0] != pr.SessionID {
+				t.Errorf("EventSteppedUp = %+v, want one for alice's session %s by password", up, pr.SessionID)
+			}
+			cookie := localClient
+			cookie.Device = is.DeviceCookie
+			if _, err := p.stepUp(t.Context(), cookie, next, wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+				t.Fatalf("wrong step-up with the issued device cookie = %v", err)
+			}
+			if rec, _ := record(t, p.mem, p.svc, "alice", true); rec.Count != 1 {
+				t.Errorf("trusted record after a wrong step-up with the issued cookie = %+v, want count 1", rec)
+			}
+		})
 	})
 	t.Run("wrong_password_keeps_session", func(t *testing.T) {
 		t.Parallel()
@@ -288,7 +295,7 @@ func TestStepUpLockedRefusedBeforeLimiter(t *testing.T) {
 				fill(t, f.limiter, u)
 			}
 			for _, code := range []string{codeNow(secret), "not a code", codeNow(secret)} {
-				_, err := f.svc.StepUpCode(t.Context(), localClient, pr, code)
+				_, err := f.svc.StepUpCode(t.Context(), localClient, pr, access.NewSecret(code))
 				if ce, ok := errors.AsType[*account.CodeError](err); !ok || ce.Reason != account.ReasonMethodLocked {
 					t.Fatalf("step-up with %q on a locked code = %v, want a CodeError with reason method_locked", code, err)
 				}

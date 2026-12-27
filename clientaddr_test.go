@@ -109,15 +109,17 @@ func TestConfigClientAddrServed(t *testing.T) {
 	if got := a.ClientAddr(r); got != want {
 		t.Errorf("ClientAddr = %+v, want the resolver's %+v", got, want)
 	}
+	before := time.Now()
 	if _, err := a.Authenticate(r); err != nil {
 		t.Fatalf("Authenticate(session) error = %v", err)
 	}
+	after := time.Now()
 	sess, _, _ := f.store.SessionByHash(t.Context(), SessionHash(f.session))
 	if sess.LastIP != "203.0.113.9" {
 		t.Errorf("LastIP = %q, want the resolver's IP 203.0.113.9", sess.LastIP)
 	}
-	if time.Since(sess.LastActivity) > time.Minute {
-		t.Errorf("LastActivity = %v, want the activity just written", sess.LastActivity)
+	if sess.LastActivity.Before(before) || sess.LastActivity.After(after) {
+		t.Errorf("LastActivity = %v, want the activity Authenticate wrote, between %v and %v", sess.LastActivity, before, after)
 	}
 }
 

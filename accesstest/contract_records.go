@@ -53,10 +53,6 @@ func (c *contract) absence(t *testing.T) {
 			v, f, err := s.RecoveryCodeByUserID(ctx, 1)
 			return reflect.ValueOf(v).IsZero(), f, err
 		},
-		"TemporaryPasswordByUserID": func() (bool, bool, error) {
-			v, f, err := s.TemporaryPasswordByUserID(ctx, 1)
-			return reflect.ValueOf(v).IsZero(), f, err
-		},
 	}
 	for name, lookup := range lookups {
 		if isNil, found, err := lookup(); !isNil || found || err != nil {
@@ -389,12 +385,6 @@ func (c *contract) hashRoundTrip(t *testing.T) {
 	if !mustFind(t, "RecoveryCodeByUserID", gotCode, found, err).Hash.Equal(code.Hash) {
 		t.Error("RecoveryCode.Hash reads back unequal to the hash written")
 	}
-	temp := newTemporaryPassword(u.ID, 1)
-	check(t, "SetTemporaryPassword", s.SetTemporaryPassword(ctx, temp))
-	gotTemp, found, err := s.TemporaryPasswordByUserID(ctx, u.ID)
-	if !mustFind(t, "TemporaryPasswordByUserID", gotTemp, found, err).Hash.Equal(temp.Hash) {
-		t.Error("TemporaryPassword.Hash reads back unequal to the hash written")
-	}
 }
 
 // flags: rule 8.
@@ -544,11 +534,6 @@ func recordTimeRoundTrip(t *testing.T, s account.Store, userID int64, at time.Ti
 	check(t, "SetRecoveryCode", s.SetRecoveryCode(ctx, access.RecoveryCode{CreatedAt: at, Hash: access.NewHash(fresh("time")), UserID: userID}))
 	code, found, err := s.RecoveryCodeByUserID(ctx, userID)
 	same("RecoveryCode.CreatedAt", mustFind(t, "RecoveryCodeByUserID", code, found, err).CreatedAt)
-	check(t, "SetTemporaryPassword", s.SetTemporaryPassword(ctx, access.TemporaryPassword{CreatedAt: at, ExpiresAt: at, Hash: access.NewHash(fresh("time")), UserID: userID}))
-	temp, found, err := s.TemporaryPasswordByUserID(ctx, userID)
-	temp = mustFind(t, "TemporaryPasswordByUserID", temp, found, err)
-	same("TemporaryPassword.CreatedAt", temp.CreatedAt)
-	same("TemporaryPassword.ExpiresAt", temp.ExpiresAt)
 }
 
 // mustFind returns v, failing the test unless the read that made it found

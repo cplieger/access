@@ -1,4 +1,52 @@
 {
+  "AdminCodeOutcome": [
+    {
+      "name": "pending",
+      "fields": [
+        {
+          "name": "ticket"
+        },
+        {
+          "name": "next",
+          "values": [
+            "second_factor",
+            "set_credential",
+            "enrol"
+          ]
+        },
+        {
+          "name": "methods",
+          "values": [
+            "totp",
+            "passkey",
+            "recovery_code",
+            "password"
+          ]
+        },
+        {
+          "name": "recovered",
+          "optional": true
+        }
+      ],
+      "optional": true,
+      "arm": "pending"
+    },
+    {
+      "name": "sign_in",
+      "optional": true,
+      "arm": "sign_in"
+    },
+    {
+      "name": "sso",
+      "optional": true,
+      "arm": "sso"
+    }
+  ],
+  "AdminCodeRequest": [
+    {
+      "name": "code"
+    }
+  ],
   "AuthenticationResponseJSON": [
     {
       "name": "response",
@@ -75,13 +123,45 @@
               "name": "methods",
               "fields": [
                 {
-                  "name": "temporary_password",
+                  "name": "admin_code",
                   "fields": [
                     {
                       "name": "expires_at"
+                    },
+                    {
+                      "name": "lost",
+                      "values": [
+                        "nothing",
+                        "second_factor",
+                        "everything"
+                      ]
                     }
                   ],
                   "optional": true
+                },
+                {
+                  "name": "locks",
+                  "fields": [
+                    {
+                      "name": "method",
+                      "values": [
+                        "password",
+                        "passkey",
+                        "oidc",
+                        "totp",
+                        "recovery_code",
+                        "api_key",
+                        "bypass"
+                      ],
+                      "open": true
+                    },
+                    {
+                      "name": "untrusted"
+                    },
+                    {
+                      "name": "trusted"
+                    }
+                  ]
                 },
                 {
                   "name": "passkey_count"
@@ -148,17 +228,6 @@
       ],
       "optional": true,
       "arm": "signed_in"
-    },
-    {
-      "name": "credential_set",
-      "fields": [
-        {
-          "name": "recovery_code",
-          "optional": true
-        }
-      ],
-      "optional": true,
-      "arm": "credential_set"
     },
     {
       "name": "recovery_code",
@@ -458,13 +527,45 @@
           "name": "methods",
           "fields": [
             {
-              "name": "temporary_password",
+              "name": "admin_code",
               "fields": [
                 {
                   "name": "expires_at"
+                },
+                {
+                  "name": "lost",
+                  "values": [
+                    "nothing",
+                    "second_factor",
+                    "everything"
+                  ]
                 }
               ],
               "optional": true
+            },
+            {
+              "name": "locks",
+              "fields": [
+                {
+                  "name": "method",
+                  "values": [
+                    "password",
+                    "passkey",
+                    "oidc",
+                    "totp",
+                    "recovery_code",
+                    "api_key",
+                    "bypass"
+                  ],
+                  "open": true
+                },
+                {
+                  "name": "untrusted"
+                },
+                {
+                  "name": "trusted"
+                }
+              ]
             },
             {
               "name": "passkey_count"
@@ -731,17 +832,6 @@
       "name": "username"
     }
   ],
-  "PendingLinkByAdminRequest": [
-    {
-      "name": "attempt"
-    },
-    {
-      "name": "username"
-    },
-    {
-      "name": "temporary_password"
-    }
-  ],
   "PendingLinkResponse": [
     {
       "name": "attempt"
@@ -858,9 +948,6 @@
     },
     {
       "name": "methods_restored"
-    },
-    {
-      "name": "temporary_passwords_withdrawn"
     }
   ],
   "RecoveryCodeIssuedResponse": [
@@ -917,13 +1004,45 @@
               "name": "methods",
               "fields": [
                 {
-                  "name": "temporary_password",
+                  "name": "admin_code",
                   "fields": [
                     {
                       "name": "expires_at"
+                    },
+                    {
+                      "name": "lost",
+                      "values": [
+                        "nothing",
+                        "second_factor",
+                        "everything"
+                      ]
                     }
                   ],
                   "optional": true
+                },
+                {
+                  "name": "locks",
+                  "fields": [
+                    {
+                      "name": "method",
+                      "values": [
+                        "password",
+                        "passkey",
+                        "oidc",
+                        "totp",
+                        "recovery_code",
+                        "api_key",
+                        "bypass"
+                      ],
+                      "open": true
+                    },
+                    {
+                      "name": "untrusted"
+                    },
+                    {
+                      "name": "trusted"
+                    }
+                  ]
                 },
                 {
                   "name": "passkey_count"
@@ -1347,13 +1466,45 @@
               "name": "methods",
               "fields": [
                 {
-                  "name": "temporary_password",
+                  "name": "admin_code",
                   "fields": [
                     {
                       "name": "expires_at"
+                    },
+                    {
+                      "name": "lost",
+                      "values": [
+                        "nothing",
+                        "second_factor",
+                        "everything"
+                      ]
                     }
                   ],
                   "optional": true
+                },
+                {
+                  "name": "locks",
+                  "fields": [
+                    {
+                      "name": "method",
+                      "values": [
+                        "password",
+                        "passkey",
+                        "oidc",
+                        "totp",
+                        "recovery_code",
+                        "api_key",
+                        "bypass"
+                      ],
+                      "open": true
+                    },
+                    {
+                      "name": "untrusted"
+                    },
+                    {
+                      "name": "trusted"
+                    }
+                  ]
                 },
                 {
                   "name": "passkey_count"
@@ -1451,17 +1602,6 @@
       ],
       "optional": true,
       "arm": "pending"
-    },
-    {
-      "name": "credential_set",
-      "fields": [
-        {
-          "name": "recovery_code",
-          "optional": true
-        }
-      ],
-      "optional": true,
-      "arm": "credential_set"
     }
   ],
   "SignedInResponse": [
@@ -1485,13 +1625,45 @@
           "name": "methods",
           "fields": [
             {
-              "name": "temporary_password",
+              "name": "admin_code",
               "fields": [
                 {
                   "name": "expires_at"
+                },
+                {
+                  "name": "lost",
+                  "values": [
+                    "nothing",
+                    "second_factor",
+                    "everything"
+                  ]
                 }
               ],
               "optional": true
+            },
+            {
+              "name": "locks",
+              "fields": [
+                {
+                  "name": "method",
+                  "values": [
+                    "password",
+                    "passkey",
+                    "oidc",
+                    "totp",
+                    "recovery_code",
+                    "api_key",
+                    "bypass"
+                  ],
+                  "open": true
+                },
+                {
+                  "name": "untrusted"
+                },
+                {
+                  "name": "trusted"
+                }
+              ]
             },
             {
               "name": "passkey_count"
@@ -1701,6 +1873,10 @@
     {
       "name": "issued_by_key",
       "optional": true
+    },
+    {
+      "name": "issued_by_user",
+      "optional": true
     }
   ],
   "UserUpdateRequest": [
@@ -1733,13 +1909,45 @@
       "name": "methods",
       "fields": [
         {
-          "name": "temporary_password",
+          "name": "admin_code",
           "fields": [
             {
               "name": "expires_at"
+            },
+            {
+              "name": "lost",
+              "values": [
+                "nothing",
+                "second_factor",
+                "everything"
+              ]
             }
           ],
           "optional": true
+        },
+        {
+          "name": "locks",
+          "fields": [
+            {
+              "name": "method",
+              "values": [
+                "password",
+                "passkey",
+                "oidc",
+                "totp",
+                "recovery_code",
+                "api_key",
+                "bypass"
+              ],
+              "open": true
+            },
+            {
+              "name": "untrusted"
+            },
+            {
+              "name": "trusted"
+            }
+          ]
         },
         {
           "name": "passkey_count"

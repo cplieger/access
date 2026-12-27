@@ -107,7 +107,7 @@ func TestOwnContextReset(t *testing.T) {
 		u, ticket, secret := codeTicket(t, f, clientAt(1))
 		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap - 1}, "alice")
 		sweepOnce(t, &hk, f.svc)
-		out, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret))
+		out, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(codeNow(secret)))
 		if err != nil || out.Pending != nil {
 			t.Fatalf("the right code at FailureCap-1 = %+v, %v; want a sign-in", out, err)
 		}
@@ -124,7 +124,7 @@ func TestOwnContextReset(t *testing.T) {
 		pr := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
 		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap - 1}, "alice")
 		sweepOnce(t, &hk, f.svc)
-		if _, err := f.svc.StepUpCode(t.Context(), clientAt(1), pr, codeNow(secret)); err != nil {
+		if _, err := f.svc.StepUpCode(t.Context(), clientAt(1), pr, access.NewSecret(codeNow(secret))); err != nil {
 			t.Fatalf("StepUpCode with the right code at FailureCap-1 = %v", err)
 		}
 		requireReenabled(t, f, u, access.MethodTOTP, account.EventActor{UserID: u.ID, SessionID: pr.SessionID})
@@ -140,7 +140,7 @@ func TestOwnContextReset(t *testing.T) {
 		pr := f.sessionPrincipal(t, u, time.Now())
 		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap - 1}, "alice")
 		sweepOnce(t, &hk, f.svc)
-		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(codeNow(secret))); err != nil {
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(access.NewSecret(codeNow(secret)))); err != nil {
 			t.Fatalf("PasskeyRegisterBegin with the right proof code at FailureCap-1 = %v", err)
 		}
 		requireReenabled(t, f, u, access.MethodTOTP, account.EventActor{UserID: u.ID, SessionID: pr.SessionID})
@@ -154,7 +154,7 @@ func TestOwnContextReset(t *testing.T) {
 		u, ticket, _ := recoveryTicket(t, f, clientAt(1))
 		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodRecoveryCode, Count: account.FailureCap - 1}, "alice")
 		sweepOnce(t, &hk, f.svc)
-		out, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
+		out, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, access.NewSecret(knownRecoveryShown))
 		recovered(t, out, err, access.MethodTOTP, access.MethodPasskey)
 		requireReenabled(t, f, u, access.MethodRecoveryCode, account.EventActor{UserID: u.ID})
 	})
@@ -167,7 +167,7 @@ func TestOwnContextReset(t *testing.T) {
 		}
 		f = newSF(t, account.Rules{}, o)
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); err != nil {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(codeNow(secret))); err != nil {
 			t.Fatalf("the right code counted before another attempt locked = %v, want a sign-in", err)
 		}
 		requireKeptLock(t, f, access.MethodTOTP, otherLock)
@@ -181,7 +181,7 @@ func TestOwnContextReset(t *testing.T) {
 		}
 		f = newSF(t, account.Rules{}, o)
 		_, ticket, _ := recoveryTicket(t, f, clientAt(1))
-		out, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
+		out, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, access.NewSecret(knownRecoveryShown))
 		recovered(t, out, err, access.MethodTOTP, access.MethodPasskey)
 		requireKeptLock(t, f, access.MethodRecoveryCode, otherLock)
 	})
@@ -204,7 +204,7 @@ func TestOwnContextReset(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Trusted: true, Count: 5}, "alice")
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); err != nil {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, access.NewSecret(codeNow(secret))); err != nil {
 			t.Fatalf("SignInWithCode = %v", err)
 		}
 		if rec, found := failureOf(t, f.mem, f.svc, "alice", access.MethodTOTP, true); !found || rec.Count != 5 || rec.Locked {
@@ -232,7 +232,7 @@ func TestOwnContextReset(t *testing.T) {
 					secret := sealTOTP(t, f.mem, f.sealer, u)
 					ticket := pending(t, mustStep1(t, f, trusted), nil, account.NextSecondFactor, access.MethodTOTP).Ticket
 					run = func() error {
-						_, err := f.svc.SignInWithCode(t.Context(), trusted, ticket, codeNow(secret))
+						_, err := f.svc.SignInWithCode(t.Context(), trusted, ticket, access.NewSecret(codeNow(secret)))
 						return err
 					}
 				default:
@@ -240,7 +240,7 @@ func TestOwnContextReset(t *testing.T) {
 					storeKnownRecoveryCode(t, f, u)
 					ticket := pending(t, mustStep1(t, f, trusted), nil, account.NextSecondFactor, access.MethodTOTP, access.MethodRecoveryCode).Ticket
 					run = func() error {
-						_, err := f.svc.SignInWithRecoveryCode(t.Context(), trusted, ticket, knownRecoveryShown)
+						_, err := f.svc.SignInWithRecoveryCode(t.Context(), trusted, ticket, access.NewSecret(knownRecoveryShown))
 						return err
 					}
 				}

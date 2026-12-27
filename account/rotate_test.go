@@ -1,6 +1,7 @@
 package account_test
 
 import (
+	"bytes"
 	"errors"
 	"net/http/httptest"
 	"reflect"
@@ -17,52 +18,64 @@ import (
 func TestRotationKeepsSession(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		rotate func(t *testing.T, p *pkFixture, rig *oidcRig, pr access.Principal) (account.Issued, error)
+		rotate func(t *testing.T, p *pkFixture, rig *oidcRig, clock *testClock, pr access.Principal) (account.Issued, error)
 		name   string
 		stepUp access.Method // the method a step-up records; empty for any other rotation
 	}{
-		{name: "password_step_up", stepUp: access.MethodPassword, rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {
+		{name: "password_step_up", stepUp: access.MethodPassword, rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, _ *testClock, pr access.Principal) (account.Issued, error) {
 			return p.stepUp(t.Context(), localClient, pr, goodPassword)
 		}},
-		{name: "passkey_step_up", stepUp: access.MethodPasskey, rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {
+		{name: "passkey_step_up", stepUp: access.MethodPasskey, rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, clock *testClock, pr access.Principal) (account.Issued, error) {
 			dev := accesstest.NewPasskeyDevice(t)
 			p.enrol(t, pr.User, dev)
-			return p.stepUpPasskey(t, localClient, pr, dev)
+			pc, err := p.svc.StepUpPasskeyBegin(t.Context(), localClient, pr)
+			if err != nil {
+				return account.Issued{}, err
+			}
+			body := dev.Assert(pc.Options)
+			clock.add(time.Second)
+			return p.svc.StepUpPasskeyFinish(t.Context(), localClient, pr, pc.ID, bytes.NewReader(body))
 		}},
-		{name: "set_password", rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {
+		{name: "set_password", rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, _ *testClock, pr access.Principal) (account.Issued, error) {
 			return p.setPassword(t.Context(), pr, goodPassword, newPassword)
 		}},
-		{name: "passkey_enrolment", rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {
+		{name: "passkey_enrolment", rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, _ *testClock, pr access.Principal) (account.Issued, error) {
 			reg, err := p.register(t, pr, accesstest.NewPasskeyDevice(t))
 			return reg.Issued, err
 		}},
-		{name: "oidc_step_up", stepUp: access.MethodOIDC, rotate: func(t *testing.T, p *pkFixture, rig *oidcRig, pr access.Principal) (account.Issued, error) {
+		{name: "oidc_step_up", stepUp: access.MethodOIDC, rotate: func(t *testing.T, p *pkFixture, rig *oidcRig, clock *testClock, pr access.Principal) (account.Issued, error) {
 			linkIdentity(t, p.mem, storedUser(t, p.mem, pr.User.ID), rig.identity())
-			out, err := complete(t, p.svc, localClient, rig.sessionFlow(t, p.svc, startStepUp, pr))
+			cb := rig.sessionFlow(t, p.svc, startStepUp, pr)
+			clock.add(callbackDelay)
+			out, err := complete(t, p.svc, localClient, cb)
 			return out.Issued, err
 		}},
-		{name: "oidc_link", rotate: func(t *testing.T, p *pkFixture, rig *oidcRig, pr access.Principal) (account.Issued, error) {
+		{name: "oidc_link", rotate: func(t *testing.T, p *pkFixture, rig *oidcRig, _ *testClock, pr access.Principal) (account.Issued, error) {
 			out, err := complete(t, p.svc, localClient, rig.sessionFlow(t, p.svc, startLink, pr))
 			return out.Issued, err
 		}},
-		{name: "oidc_pending_link", rotate: func(t *testing.T, p *pkFixture, rig *oidcRig, pr access.Principal) (account.Issued, error) {
+		{name: "oidc_pending_link", rotate: func(t *testing.T, p *pkFixture, rig *oidcRig, _ *testClock, pr access.Principal) (account.Issued, error) {
 			pending := linkCookie(t, p.svc, rig.identity(), pr)
 			is, _, err := p.svc.LinkPendingOIDC(t.Context(), localClient, pr, httptest.NewRecorder(), pendingRequest(t.Context(), pending), account.AttemptOf(p.svc, pending))
 			return is, err
 		}},
-		{name: "password_removal", rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {
+		{name: "password_removal", rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, _ *testClock, pr access.Principal) (account.Issued, error) {
 			p.enrol(t, pr.User, accesstest.NewPasskeyDevice(t))
 			return p.svc.RemovePassword(t.Context(), localClient, pr, access.NewSecret(goodPassword))
 		}},
-		{name: "key_minting", rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {
+		{name: "key_minting", rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, _ *testClock, pr access.Principal) (account.Issued, error) {
 			created, err := p.svc.CreateAPIKey(t.Context(), account.As(pr), pr.User.ID, account.NewKey{Label: "ci"})
 			return created.Issued, err
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			rig := newOIDCRig(t, accesstest.IdPOptions{})
-			p := newPK(t, pwOptions{edit: rig.withOIDC})
+			clock := newTestClock(time.Now())
+			rig := newOIDCRig(t, accesstest.IdPOptions{Now: clock.now})
+			p := newPK(t, pwOptions{edit: func(c *account.Config) {
+				rig.withOIDC(c)
+				c.Now = clock.now
+			}})
 			u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 			now := time.Now().Truncate(time.Second)
 			sess := &access.Session{
@@ -73,8 +86,9 @@ func TestRotationKeepsSession(t *testing.T) {
 			}
 			pr, _ := p.principalOf(t, sess)
 			before := storedSession(t, p.mem, u.ID, sess.ID)
-			start := time.Now()
-			is, err := tc.rotate(t, p, rig, pr)
+			clock.add(time.Minute)
+			stepped := clock.now()
+			is, err := tc.rotate(t, p, rig, clock, pr)
 			if err != nil {
 				t.Fatalf("rotation = %v", err)
 			}
@@ -84,11 +98,16 @@ func TestRotationKeepsSession(t *testing.T) {
 			}
 			kept := after
 			if tc.stepUp != "" {
-				// A single sign-on step-up's AuthTime is the provider's auth_time, in
-				// whole seconds (OpenID Connect Core 1.0 §2, a NumericDate).
-				// Each of these step-ups is a full sign-in, so it sets both times.
-				if after.AuthMethod != tc.stepUp || after.AuthTime.Before(start.Truncate(time.Second)) || !after.StepUpTime.Equal(after.AuthTime) {
-					t.Errorf("AuthMethod %q, AuthTime %v, StepUpTime %v; want %q and both one time from the step-up on", after.AuthMethod, after.AuthTime, after.StepUpTime, tc.stepUp)
+				// Each of these step-ups is a full sign-in, so it sets both times to
+				// its proof: the password's check, the passkey challenge's issuance,
+				// or the provider's auth_time in whole seconds
+				// (OpenID Connect Core 1.0 §2, a NumericDate).
+				want := stepped
+				if tc.stepUp == access.MethodOIDC {
+					want = stepped.Truncate(time.Second)
+				}
+				if after.AuthMethod != tc.stepUp || !after.AuthTime.Equal(want) || !after.StepUpTime.Equal(want) {
+					t.Errorf("AuthMethod %q, AuthTime %v, StepUpTime %v; want %q and both %v", after.AuthMethod, after.AuthTime, after.StepUpTime, tc.stepUp, want)
 				}
 				kept.AuthTime, kept.StepUpTime, kept.AuthMethod = before.AuthTime, before.StepUpTime, before.AuthMethod
 			}

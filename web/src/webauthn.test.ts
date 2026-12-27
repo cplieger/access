@@ -414,18 +414,18 @@ describe("pendingPasskey", () => {
   });
 });
 
-// A passkey registered in place of a temporary password answers credential_set, no session.
+// A set-credential step's passkey counts as both factors and signs in.
 describe("loginSetPasskey", () => {
   it("sends the ticket, then the registration, and answers the sign-in step's outcome", async () => {
     bareplatform();
     credentialsCreate(attests);
     const s = fakeServer({
       "POST /api/auth/login/set-passkey/begin": creation,
-      "POST /api/auth/login/set-passkey/finish": ok("SignInOutcome.credentialSet"),
+      "POST /api/auth/login/set-passkey/finish": ok("SignInOutcome"),
     });
     expect(await loginSetPasskey(s.client, "t-1")).toEqual({
       kind: "answered",
-      result: fixture("SignInOutcome.credentialSet"),
+      result: fixture("SignInOutcome"),
     });
     expect(s.sent[0]?.body).toEqual({ ticket: "t-1" });
     expect(s.sent[1]?.body).toEqual(attestationJSON);

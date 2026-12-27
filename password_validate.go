@@ -49,9 +49,9 @@ type PasswordRejection string
 // The rejections, in PasswordRejections order. This package's validators
 // return the first five. account produces the last three: PasswordBreached
 // for a password [CheckBreachedPassword] reports breached,
-// PasswordIsTemporary for a chosen password equal to the temporary password
-// it replaces, and PasswordUnchanged for a new password equal to the
-// current password given with it.
+// PasswordIsAdminCode for a chosen password that is the admin code whose
+// set-credential step it completes, and PasswordUnchanged for a new password
+// equal to the current password given with it.
 const (
 	PasswordTooShort              PasswordRejection = "too_short"
 	PasswordTooLong               PasswordRejection = "too_long"
@@ -59,13 +59,13 @@ const (
 	PasswordContainsForbiddenWord PasswordRejection = "contains_forbidden_word"
 	PasswordCommon                PasswordRejection = "common"
 	PasswordBreached              PasswordRejection = "breached"
-	PasswordIsTemporary           PasswordRejection = "is_temporary_password"
+	PasswordIsAdminCode           PasswordRejection = "is_admin_code"
 	PasswordUnchanged             PasswordRejection = "unchanged"
 )
 
 // PasswordRejections returns every PasswordRejection, in a stable order.
 func PasswordRejections() []PasswordRejection {
-	return []PasswordRejection{PasswordTooShort, PasswordTooLong, PasswordContainsUsername, PasswordContainsForbiddenWord, PasswordCommon, PasswordBreached, PasswordIsTemporary, PasswordUnchanged}
+	return []PasswordRejection{PasswordTooShort, PasswordTooLong, PasswordContainsUsername, PasswordContainsForbiddenWord, PasswordCommon, PasswordBreached, PasswordIsAdminCode, PasswordUnchanged}
 }
 
 // PasswordError reports a policy refusal. Min and Max carry the length

@@ -317,9 +317,13 @@ func TestSetPasswordCurrent(t *testing.T) {
 			p := newPW(t, pwOptions{})
 			u := passwordUser(t, p.mem, nil, "alice", "")
 			pr, _ := p.signedInVia(t, u, access.MethodPasskey)
+			pending := pendingSignIn(t, p.svc, u)
 			is, err := p.setPassword(t.Context(), pr, current, newPassword)
 			if err != nil {
 				t.Fatalf("first SetPassword with current %q = %v", current, err)
+			}
+			if pending() {
+				t.Errorf("current %q: the first password left the pending sign-in, want it dropped (docs/configuration.md, Pending sign-ins)", current)
 			}
 			if !p.verifies(t, u, newPassword) {
 				t.Errorf("current %q: the first password is not stored", current)
@@ -350,8 +354,10 @@ func TestSetPasswordCurrent(t *testing.T) {
 			t.Fatalf("the unheld first password = %v", err)
 		}
 		release()
-		if err := <-held; !errors.Is(err, account.ErrCurrentPasswordRequired) {
-			t.Errorf("the held first password = %v, want ErrCurrentPasswordRequired", err)
+		// The committed first password ended every other session, so the held
+		// one's run finds its session gone and writes nothing.
+		if err := <-held; !errors.Is(err, account.ErrSessionGone) {
+			t.Errorf("the held first password = %v, want ErrSessionGone", err)
 		}
 		if !p.verifies(t, u, newPassword) {
 			t.Error("the stored password is not the one that committed first")

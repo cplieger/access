@@ -181,6 +181,11 @@ export interface LoginRequest {
   readonly password: string;
 }
 
+/** loginAdminCode's and oidcStartRecover's body: an admin code as typed, separators and case free. */
+export interface AdminCodeRequest {
+  readonly code: string;
+}
+
 /** registerPassword's body: the password is checked against the username too. */
 export interface RegisterPasswordRequest {
   readonly username: string;
@@ -229,7 +234,7 @@ export interface NewKeyRequest {
   readonly expires_in_days?: number;
 }
 
-/** The account is created with no sign-in method; the admin socket issues its temporary password. */
+/** The account is created with no sign-in method; an admin code from the admin socket lets it in. */
 export interface NewUserRequest {
   readonly username: string;
   readonly role: Role;
@@ -337,13 +342,6 @@ export interface PendingCreateRequest {
   readonly username: string;
 }
 
-export interface PendingLinkByAdminRequest {
-  /** PendingLinkResponse.attempt of the identity the page shows. */
-  readonly attempt: string;
-  readonly username: string;
-  readonly temporary_password: string;
-}
-
 export interface OwnerRequest {
   readonly owner: boolean;
 }
@@ -410,6 +408,7 @@ export interface StateResponse {
   /** "Create an account" shows unless "off": always "off" in a single-user app and under sso "only". */
   readonly registration: RegistrationMode;
 }
+/** Validates a {@link StateResponse}. */
 export const parseStateResponse: Validator<StateResponse> = object({
   setup_required: req(bool),
   password_login: req(bool),
@@ -424,12 +423,32 @@ export const parseStateResponse: Validator<StateResponse> = object({
   registration: req(oneOf(...REGISTRATION_MODES)),
 });
 
-/** A listed user's live temporary password. */
-export interface TemporaryPasswordView {
+/** @internal Go's account.Lost constants. */
+export const LOST_ANSWERS = ["nothing", "second_factor", "everything"] as const;
+/** An admin code's answer to what its person lost, which decided what its issue cleared. */
+export type Lost = (typeof LOST_ANSWERS)[number];
+
+/** A listed user's live admin code. */
+export interface AdminCodeView {
   readonly expires_at: string;
+  readonly lost: Lost;
 }
-export const parseTemporaryPasswordView: Validator<TemporaryPasswordView> = object({
+/** Validates a {@link AdminCodeView}. */
+export const parseAdminCodeView: Validator<AdminCodeView> = object({
   expires_at: req(time),
+  lost: req(oneOf(...LOST_ANSWERS)),
+});
+
+export interface MethodLockView {
+  readonly method: Method;
+  readonly untrusted: boolean;
+  readonly trusted: boolean;
+}
+/** Validates a {@link MethodLockView}. */
+export const parseMethodLockView: Validator<MethodLockView> = object({
+  method: req(method),
+  untrusted: req(bool),
+  trusted: req(bool),
 });
 
 export interface UserMethodsView {
@@ -437,8 +456,10 @@ export interface UserMethodsView {
   readonly passkey_count: number;
   /** The user holds a TOTP record. */
   readonly totp: boolean;
-  /** Absent when the user holds no live temporary password. */
-  readonly temporary_password?: TemporaryPasswordView;
+  /** Absent when the user holds no live admin code. */
+  readonly admin_code?: AdminCodeView;
+  /** The user's locked methods, per trust context; empty when none. */
+  readonly locks: readonly MethodLockView[];
   /** The SSO mode keeps this user's password and passkeys dormant. */
   readonly local_methods_dormant: boolean;
   /** The role syncs from the identity provider: an in-app change lasts until the next sign-in. */
@@ -446,11 +467,13 @@ export interface UserMethodsView {
   /** A registration no admin has approved: "Approve" enables the user, "Delete" deletes it. */
   readonly waiting_approval: boolean;
 }
+/** Validates a {@link UserMethodsView}. */
 export const parseUserMethodsView: Validator<UserMethodsView> = object({
   password: req(bool),
   passkey_count: req(count),
   totp: req(bool),
-  temporary_password: opt(parseTemporaryPasswordView),
+  admin_code: opt(parseAdminCodeView),
+  locks: req(list(parseMethodLockView)),
   local_methods_dormant: req(bool),
   role_from_provider: req(bool),
   waiting_approval: req(bool),
@@ -474,6 +497,7 @@ export interface UserView {
   readonly key_lineage?: readonly number[];
   readonly methods?: UserMethodsView;
 }
+/** Validates a {@link UserView}. */
 export const parseUserView: Validator<UserView> = object({
   id: req(id),
   username: req(str),
@@ -496,6 +520,7 @@ export interface SignedInResponse {
   readonly recovery_code?: string;
   readonly clone_warning?: boolean;
 }
+/** Validates a {@link SignedInResponse}. */
 export const parseSignedInResponse: Validator<SignedInResponse> = object({
   user: req(parseUserView),
   session_id: req(str),
@@ -523,6 +548,7 @@ export interface Pending {
   /** Set after a recovery code: the enrolment that follows completes the recovery. */
   readonly recovered?: boolean;
 }
+/** Validates a {@link Pending}. */
 export const parsePending: Validator<Pending> = object({
   ticket: req(str),
   next: req(oneOf(...NEXT_STEPS)),
@@ -530,34 +556,18 @@ export const parsePending: Validator<Pending> = object({
   recovered: opt(bool),
 });
 
-/**
- * A temporary password's replacement, written with no session: show recovery_code once when
- * set, then send the person to sign in with the new credential.
- */
-export interface CredentialSetResponse {
-  readonly recovery_code?: string;
-}
-export const parseCredentialSetResponse: Validator<CredentialSetResponse> = object({
-  recovery_code: opt(str),
-});
-
 const signedInArm = object<{ readonly signed_in: SignedInResponse }>({
   signed_in: req(parseSignedInResponse),
 });
 const pendingArm = object<{ readonly pending: Pending }>({ pending: req(parsePending) });
-const credentialSetArm = object<{ readonly credential_set: CredentialSetResponse }>({
-  credential_set: req(parseCredentialSetResponse),
-});
 
 /** A sign-in step's answer. Always continue with the newest ticket. */
 export type SignInOutcome =
-  | { readonly signed_in: SignedInResponse }
-  | { readonly pending: Pending }
-  | { readonly credential_set: CredentialSetResponse };
+  { readonly signed_in: SignedInResponse } | { readonly pending: Pending };
+/** Validates a {@link SignInOutcome}. */
 export const parseSignInOutcome: Validator<SignInOutcome> = anyOf<SignInOutcome>(
   signedInArm,
   pendingArm,
-  credentialSetArm,
 );
 
 /**
@@ -568,26 +578,38 @@ export interface WaitingApproval {
   readonly waiting_approval: true;
   readonly recovery_code?: string;
 }
-const waitingApproval = (v: unknown): true | undefined => (v === true ? true : undefined);
+const isTrue = (v: unknown): true | undefined => (v === true ? true : undefined);
 
 /** A pending enrolment finish's and signUpWithPasskey's answer. */
-export type EnrolmentOutcome =
-  | { readonly signed_in: SignedInResponse }
-  | { readonly credential_set: CredentialSetResponse }
-  | WaitingApproval;
+export type EnrolmentOutcome = { readonly signed_in: SignedInResponse } | WaitingApproval;
+/** Validates a {@link EnrolmentOutcome}. */
 export const parseEnrolmentOutcome: Validator<EnrolmentOutcome> = anyOf<EnrolmentOutcome>(
   signedInArm,
-  credentialSetArm,
-  object<WaitingApproval>({ waiting_approval: req(waitingApproval), recovery_code: opt(str) }),
+  object<WaitingApproval>({ waiting_approval: req(isTrue), recovery_code: opt(str) }),
 );
 
 /** registerPassword's answer; its waiting answer never carries a recovery code. */
 export type RegistrationOutcome =
   { readonly signed_in: SignedInResponse } | { readonly pending: Pending } | WaitingApproval;
+/** Validates a {@link RegistrationOutcome}. */
 export const parseRegistrationOutcome: Validator<RegistrationOutcome> = anyOf<RegistrationOutcome>(
   signedInArm,
   pendingArm,
-  object<{ readonly waiting_approval: true }>({ waiting_approval: req(waitingApproval) }),
+  object<{ readonly waiting_approval: true }>({ waiting_approval: req(isTrue) }),
+);
+
+/**
+ * loginAdminCode's answer: sign_in, the username this browser may now sign in as with its
+ * password; pending, the set-credential step; or sso, a link code's single sign-on recovery,
+ * which oidcStartRecover starts with the same code.
+ */
+export type AdminCodeOutcome =
+  { readonly pending: Pending } | { readonly sign_in: string } | { readonly sso: true };
+/** Validates a {@link AdminCodeOutcome}. */
+export const parseAdminCodeOutcome: Validator<AdminCodeOutcome> = anyOf<AdminCodeOutcome>(
+  pendingArm,
+  object<{ readonly sign_in: string }>({ sign_in: req(nonEmpty) }),
+  object<{ readonly sso: true }>({ sso: req(isTrue) }),
 );
 
 /**
@@ -693,6 +715,7 @@ export const parseCeremonyResponse: Validator<CeremonyResponse> = anyOf<Ceremony
 export interface OIDCStartResponse {
   readonly url: string;
 }
+/** Validates a {@link OIDCStartResponse}. */
 export const parseOIDCStartResponse: Validator<OIDCStartResponse> = object({ url: req(str) });
 
 /** A begun TOTP enrolment, shown once: keep it in memory until finishTOTP or discard. */
@@ -704,6 +727,7 @@ export interface TOTPBeginResponse {
   /** What finishTOTP takes, for ten minutes, from this session. */
   readonly ticket: string;
 }
+/** Validates a {@link TOTPBeginResponse}. */
 export const parseTOTPBeginResponse: Validator<TOTPBeginResponse> = object({
   uri: req(str),
   text: req(str),
@@ -717,6 +741,7 @@ export interface PendingTOTPBeginResponse {
   /** The secret in base32, for typing in: group it in fours. */
   readonly text: string;
 }
+/** Validates a {@link PendingTOTPBeginResponse}. */
 export const parsePendingTOTPBeginResponse: Validator<PendingTOTPBeginResponse> = object({
   uri: req(str),
   text: req(str),
@@ -727,6 +752,7 @@ export interface RecoveryCodeIssuedResponse {
   /** The recovery code this change issued: show it once. */
   readonly recovery_code?: string;
 }
+/** Validates a {@link RecoveryCodeIssuedResponse}. */
 export const parseRecoveryCodeIssuedResponse: Validator<RecoveryCodeIssuedResponse> = object({
   recovery_code: opt(str),
 });
@@ -736,6 +762,7 @@ export interface RecoveryCodeResponse {
   /** The new recovery code: show it once. */
   readonly recovery_code: string;
 }
+/** Validates a {@link RecoveryCodeResponse}. */
 export const parseRecoveryCodeResponse: Validator<RecoveryCodeResponse> = object({
   recovery_code: req(str),
 });
@@ -756,6 +783,7 @@ export interface PendingLinkResponse {
   /** A link may use the identity's proof now; when false, confirmPendingLink renews it first. */
   readonly fresh: boolean;
 }
+/** Validates a {@link PendingLinkResponse}. */
 export const parsePendingLinkResponse: Validator<PendingLinkResponse> = object({
   attempt: req(str),
   issuer: req(str),
@@ -764,17 +792,6 @@ export const parsePendingLinkResponse: Validator<PendingLinkResponse> = object({
   can_create: req(bool),
   suggested_username: opt(str),
   fresh: req(bool),
-});
-
-export interface MethodLockView {
-  readonly method: Method;
-  readonly untrusted: boolean;
-  readonly trusted: boolean;
-}
-export const parseMethodLockView: Validator<MethodLockView> = object({
-  method: req(method),
-  untrusted: req(bool),
-  trusted: req(bool),
 });
 
 /** The user's authenticator app. */
@@ -786,6 +803,7 @@ export interface TOTPView {
   /** removeTOTP would remove it. */
   readonly removable: boolean;
 }
+/** Validates a {@link TOTPView}. */
 export const parseTOTPView: Validator<TOTPView> = object({
   enrolled: req(bool),
   since: opt(time),
@@ -809,6 +827,7 @@ export interface MethodsView {
   readonly totp: TOTPView;
   readonly locks: readonly MethodLockView[];
 }
+/** Validates a {@link MethodsView}. */
 export const parseMethodsView: Validator<MethodsView> = object({
   password: req(bool),
   passkey_count: req(count),
@@ -833,6 +852,7 @@ export interface CurrentSessionView {
   readonly idle_deadline: string;
   readonly absolute_deadline: string;
 }
+/** Validates a {@link CurrentSessionView}. */
 export const parseCurrentSessionView: Validator<CurrentSessionView> = object({
   id: req(str),
   method: req(method),
@@ -853,6 +873,7 @@ export interface MeResponse {
   readonly single_user: boolean;
   readonly session: CurrentSessionView;
 }
+/** Validates a {@link MeResponse}. */
 export const parseMeResponse: Validator<MeResponse> = object({
   user: req(parseUserView),
   methods: req(parseMethodsView),
@@ -879,6 +900,7 @@ export interface PasskeyView {
   /** removePasskey would remove it. */
   readonly removable: boolean;
 }
+/** Validates a {@link PasskeyView}. */
 export const parsePasskeyView: Validator<PasskeyView> = object({
   id: req(id),
   name: req(str),
@@ -899,6 +921,7 @@ export interface PasskeyRegisteredResponse {
   /** The recovery code this registration issued: show it once. */
   readonly recovery_code?: string;
 }
+/** Validates a {@link PasskeyRegisteredResponse}. */
 export const parsePasskeyRegisteredResponse: Validator<PasskeyRegisteredResponse> = object({
   passkey: req(parsePasskeyView),
   recovery_code: opt(str),
@@ -920,6 +943,7 @@ export interface SessionView {
   readonly absolute_deadline: string;
   readonly current: boolean;
 }
+/** Validates a {@link SessionView}. */
 export const parseSessionView: Validator<SessionView> = object({
   id: req(str),
   label: opt(str),
@@ -955,6 +979,7 @@ export interface KeyView {
   readonly previous_until?: string;
   readonly parent_key_id?: number;
 }
+/** Validates a {@link KeyView}. */
 export const parseKeyView: Validator<KeyView> = object({
   id: req(id),
   user_id: req(id),
@@ -976,6 +1001,7 @@ export interface KeyCreatedResponse {
   readonly key: string;
   readonly details: KeyView;
 }
+/** Validates a {@link KeyCreatedResponse}. */
 export const parseKeyCreatedResponse: Validator<KeyCreatedResponse> = object({
   key: req(str),
   details: req(parseKeyView),
@@ -995,6 +1021,7 @@ export interface PasskeyEndpointsResponse {
     readonly pubKeyCredParams: readonly PublicKeyCredentialParameters[];
   };
 }
+/** Validates a {@link PasskeyEndpointsResponse}. */
 export const parsePasskeyEndpointsResponse: Validator<PasskeyEndpointsResponse> = object({
   enroll: opt(str),
   manage: opt(str),
@@ -1014,6 +1041,7 @@ export interface TokenResponse {
   readonly token: string;
   readonly expires_at: string;
 }
+/** Validates a {@link TokenResponse}. */
 export const parseTokenResponse: Validator<TokenResponse> = object({
   token: req(str),
   expires_at: req(time),
@@ -1029,9 +1057,12 @@ export interface TokenView {
   readonly username?: string;
   readonly created_at: string;
   readonly expires_at: string;
+  /** The account whose session or key issued it; absent for an invite stored before tokens recorded it. */
+  readonly issued_by_user?: number;
   readonly issued_by_key?: number;
   readonly issuer_lineage?: readonly number[];
 }
+/** Validates a {@link TokenView}. */
 export const parseTokenView: Validator<TokenView> = object({
   id: req(str),
   purpose: req(purpose),
@@ -1039,6 +1070,7 @@ export const parseTokenView: Validator<TokenView> = object({
   username: opt(str),
   created_at: req(time),
   expires_at: req(time),
+  issued_by_user: opt(id),
   issued_by_key: opt(id),
   issuer_lineage: opt(ids),
 });
@@ -1082,9 +1114,6 @@ export const EVENT_KINDS = [
   { kind: "owner_set", audience: "accounts" },
   { kind: "owner_removed", audience: "accounts" },
   { kind: "sso_mode_changed", audience: "accounts" },
-  { kind: "temporary_password_withdrawn", audience: "accounts" },
-  { kind: "temporary_password_set", audience: "accounts" },
-  { kind: "temporary_password_used", audience: "own" },
   { kind: "oidc_not_admitted", audience: "accounts" },
   { kind: "role_synced", audience: "accounts" },
   { kind: "totp_added", audience: "own" },
@@ -1094,7 +1123,8 @@ export const EVENT_KINDS = [
   { kind: "recovery_code_used", audience: "own" },
   { kind: "recovery_code_replaced", audience: "own" },
   { kind: "second_factor_failed", audience: "accounts" },
-  { kind: "second_factor_reset", audience: "accounts" },
+  { kind: "admin_code_issued", audience: "accounts" },
+  { kind: "admin_code_redeemed", audience: "own" },
   { kind: "user_approved", audience: "accounts" },
   { kind: "registration_expired", audience: "accounts" },
 ] as const;
@@ -1113,9 +1143,11 @@ export const AUDIT_KINDS = [
   "login.rate_limited",
   "login.success",
   "login.pending",
-  "login.credential_set",
   "authLoginSecondPasskeyBegin.failure",
   "authLoginSecondPasskeyBegin.rate_limited",
+  "login.admin_code.failure",
+  "login.admin_code.rate_limited",
+  "login.admin_code.success",
   "authLoginSetPasskeyBegin.failure",
   "authLoginSetPasskeyBegin.rate_limited",
   "authPendingTOTPBegin.failure",
@@ -1132,8 +1164,6 @@ export const AUDIT_KINDS = [
   "authOIDCStartStepUp.failure",
   "authOIDCStartConfirm.failure",
   "authOIDCStartConfirm.rate_limited",
-  "authOIDCStartRecover.failure",
-  "authOIDCStartRecover.rate_limited",
   "oidc.invite.failure",
   "oidc.invite.rate_limited",
   "oidc.callback.failure",
@@ -1144,9 +1174,6 @@ export const AUDIT_KINDS = [
   "oidc.create.failure",
   "oidc.create.rate_limited",
   "oidc.create.success",
-  "oidc.admin_link.failure",
-  "oidc.admin_link.rate_limited",
-  "oidc.admin_link.success",
   "authOIDCLinkPending.failure",
   "authOIDCUnlink.failure",
   "invite.accept.failure",
@@ -1220,6 +1247,7 @@ export interface LogActorView {
   readonly user_agent?: string;
   readonly key_suffix?: string;
 }
+/** Validates a {@link LogActorView}. */
 export const parseLogActorView: Validator<LogActorView> = object({
   user_id: opt(id),
   session_id: opt(str),
@@ -1252,6 +1280,7 @@ export interface LogEntryView {
   readonly trusted?: boolean;
   readonly detail?: string;
 }
+/** Validates a {@link LogEntryView}. */
 export const parseLogEntryView: Validator<LogEntryView> = object({
   seq: req(id),
   at: req(time),
@@ -1278,6 +1307,7 @@ export interface LogClassView {
   readonly count: number;
   readonly evicted: number;
 }
+/** Validates a {@link LogClassView}. */
 export const parseLogClassView: Validator<LogClassView> = object({
   class: req(logClass),
   count: req(count),
@@ -1289,6 +1319,7 @@ export interface SecurityLogView {
   readonly entries: readonly LogEntryView[];
   readonly classes: readonly LogClassView[];
 }
+/** Validates a {@link SecurityLogView}. */
 export const parseSecurityLogView: Validator<SecurityLogView> = object({
   entries: req(list(parseLogEntryView)),
   classes: req(list(parseLogClassView)),
@@ -1308,6 +1339,7 @@ export interface WebAuthnSignals {
     readonly allAcceptedCredentialIds: readonly string[];
   };
 }
+/** Validates a {@link WebAuthnSignals}. */
 export const parseWebAuthnSignals: Validator<WebAuthnSignals> = object({
   currentUserDetails: req(
     object({ rpId: req(str), userId: req(base64url), name: req(str), displayName: req(str) }),
@@ -1424,7 +1456,7 @@ export const REASONS = [
   "contains_forbidden_word",
   "common",
   "breached",
-  "is_temporary_password",
+  "is_admin_code",
   "unchanged",
   "out_of_band_only",
   "key_not_current",
@@ -1669,8 +1701,8 @@ export interface Readiness {
   readonly locked_out: number;
   readonly methods_made_dormant: number;
   readonly methods_restored: number;
-  readonly temporary_passwords_withdrawn: number;
 }
+/** Validates a {@link Readiness}. */
 export const parseReadiness: Validator<Readiness> = object({
   refusal: opt(
     object<ReadinessRefusal>({ code: req(oneOf(...CODES)), reason: opt(oneOf(...REASONS)) }),
@@ -1678,5 +1710,4 @@ export const parseReadiness: Validator<Readiness> = object({
   locked_out: req(count),
   methods_made_dormant: req(count),
   methods_restored: req(count),
-  temporary_passwords_withdrawn: req(count),
 });

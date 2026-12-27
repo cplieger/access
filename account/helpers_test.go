@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -33,6 +34,7 @@ type fixture struct {
 	events *eventLog
 	logs   *capture.Recorder
 	cfg    account.Config
+	faulty bool // the Store is options.store, a faultStore
 }
 
 // options adjust a fixture before New.
@@ -56,7 +58,7 @@ func newFixture(t testing.TB, o options) *fixture {
 	f := &fixture{mem: accesstest.NewMemStore(), events: o.events}
 	var store account.Store = f.mem
 	if o.store != nil {
-		f.mem, store = o.store.mem, o.store
+		f.mem, store, f.faulty = o.store.mem, o.store, true
 	}
 	if f.events == nil {
 		f.events = &eventLog{}
@@ -105,13 +107,26 @@ func newFixture(t testing.TB, o options) *fixture {
 	if o.hook != nil {
 		hooks.BetweenSessionCalls = o.hook
 	}
-	svc, err := account.NewWithHooks(ctx, f.cfg, hooks)
+	svc, err := f.newService(ctx, f.cfg, hooks)
 	if err != nil {
 		t.Fatalf("account.New: %v", err)
 	}
 	f.svc = svc
 	t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
 	return f
+}
+
+// newService starts a Service over cfg through account.New, or through
+// NewWithHooks when hooks set one or f's Store is a fault store, with
+// SweepContext markSweep unless hooks set it.
+func (f *fixture) newService(ctx context.Context, cfg account.Config, hooks account.Hooks) (*account.Service, error) {
+	if !f.faulty && reflect.ValueOf(hooks).IsZero() {
+		return account.New(ctx, cfg)
+	}
+	if hooks.SweepContext == nil {
+		hooks.SweepContext = markSweep
+	}
+	return account.NewWithHooks(ctx, cfg, hooks)
 }
 
 // storeHandle is another Store value over the same records, as another
@@ -220,6 +235,15 @@ func (f *fixture) sessionPrincipal(t *testing.T, u *access.User, authTime time.T
 		AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: authTime,
 	}
 	p, _ := f.principalOf(t, sess)
+	return p
+}
+
+// sessionAt stores a session of u created, last active and signed in at
+// at, the Service clock's now in a test that moves it, and returns its
+// principal: every write re-reads its session against that clock.
+func (f *fixture) sessionAt(t testing.TB, u *access.User, at time.Time) access.Principal {
+	t.Helper()
+	p, _ := f.principalOf(t, &access.Session{ID: newSessionID(t), UserID: u.ID, AuthMethod: access.MethodPassword, CreatedAt: at, LastActivity: at, AuthTime: at})
 	return p
 }
 

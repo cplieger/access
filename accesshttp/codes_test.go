@@ -107,6 +107,9 @@ var accountSentinels = []struct {
 	{name: "sso_only", err: account.ErrSSOOnly, code: access.CodeSSOOnly},
 	{name: "sso_linked", err: account.ErrSSOLinked, code: access.CodeSSOOnly},
 	{name: "unknown_sso_mode", err: account.ErrUnknownSSOMode, code: access.CodeInvalidBody},
+	{name: "admin_code_unredeemable", err: account.ErrAdminCodeUnredeemable, code: access.CodeAccountsUnavailable},
+	{name: "admin_codes_full", err: account.ErrAdminCodesFull, code: access.CodeAccountsUnavailable},
+	{name: "unknown_lost", err: account.ErrUnknownLost, code: access.CodeAccountsUnavailable},
 	{name: "not_admitted", err: account.ErrNotAdmitted, code: access.CodeForbidden},
 	{name: "provisioning_disabled", err: account.ErrProvisioningDisabled, code: access.CodeForbidden},
 }

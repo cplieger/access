@@ -42,21 +42,14 @@ const (
 	EventOwnerSet            EventKind = "owner_set"
 	EventOwnerRemoved        EventKind = "owner_removed"
 	EventSSOModeChanged      EventKind = "sso_mode_changed"
-	// EventTemporaryPasswordWithdrawn is a dormant temporary password a
-	// change that brings the user's methods back deleted.
-	EventTemporaryPasswordWithdrawn EventKind = "temporary_password_withdrawn"
-	// EventTemporaryPasswordSet is SetTemporaryPassword's issue.
-	EventTemporaryPasswordSet EventKind = "temporary_password_set"
-	// EventTemporaryPasswordUsed is a temporary password a password sign-in
-	// matched and deleted, spent into a pending sign-in.
-	EventTemporaryPasswordUsed EventKind = "temporary_password_used"
 	// EventOIDCNotAdmitted is a token, or a pending link's carried claims,
 	// Rules.OIDCAdmission refused; its UserID is zero at an invite
-	// acceptance, a pending creation or admin link, and for an identity no
-	// account is linked to.
+	// acceptance or a pending creation, and for an identity no account is
+	// linked to.
 	EventOIDCNotAdmitted EventKind = "oidc_not_admitted"
-	// EventRoleSynced is a role SyncRole changed at an OIDC sign-in or
-	// step-up, naming the user's sessions the change ended.
+	// EventRoleSynced is a role SyncRole changed at an OIDC sign-in, a
+	// step-up or a link code's recovery, naming the user's sessions the
+	// change ended.
 	EventRoleSynced   EventKind = "role_synced"
 	EventTOTPAdded    EventKind = "totp_added"
 	EventTOTPReplaced EventKind = "totp_replaced"
@@ -73,9 +66,13 @@ const (
 	// failure record counts them. A refused code's entry carries the
 	// CodeError Reason as its Detail.
 	EventSecondFactorFailed EventKind = "second_factor_failed"
-	// EventSecondFactorReset is ResetSecondFactor's deletion of a user's
-	// TOTP record and recovery code.
-	EventSecondFactorReset EventKind = "second_factor_reset"
+	// EventAdminCodeIssued is IssueAdminCode's issue; its entry's Detail is
+	// the code's Lost answer.
+	EventAdminCodeIssued EventKind = "admin_code_issued"
+	// EventAdminCodeRedeemed is RedeemAdminCode's redemption of a sign-in
+	// code, or a link code's single sign-on recovery; its entry's Detail is
+	// the code's Lost answer.
+	EventAdminCodeRedeemed EventKind = "admin_code_redeemed"
 	// EventUserApproved is the enable of an account waiting for approval,
 	// in place of EventUserEnabled.
 	EventUserApproved EventKind = "user_approved"
@@ -144,9 +141,6 @@ var eventKinds = [...]struct {
 	{EventOwnerSet, LogClassChange, AudienceAccounts},
 	{EventOwnerRemoved, LogClassChange, AudienceAccounts},
 	{EventSSOModeChanged, LogClassChange, AudienceAccounts},
-	{EventTemporaryPasswordWithdrawn, LogClassChange, AudienceAccounts},
-	{EventTemporaryPasswordSet, LogClassChange, AudienceAccounts},
-	{EventTemporaryPasswordUsed, LogClassSession, AudienceOwn},
 	{EventOIDCNotAdmitted, LogClassSession, AudienceAccounts},
 	{EventRoleSynced, LogClassChange, AudienceAccounts},
 	{EventTOTPAdded, LogClassChange, AudienceOwn},
@@ -156,7 +150,8 @@ var eventKinds = [...]struct {
 	{EventRecoveryCodeUsed, LogClassChange, AudienceOwn},
 	{EventRecoveryCodeReplaced, LogClassChange, AudienceOwn},
 	{EventSecondFactorFailed, LogClassSession, AudienceAccounts},
-	{EventSecondFactorReset, LogClassChange, AudienceAccounts},
+	{EventAdminCodeIssued, LogClassChange, AudienceAccounts},
+	{EventAdminCodeRedeemed, LogClassSession, AudienceOwn},
 	{EventUserApproved, LogClassChange, AudienceAccounts},
 	{EventRegistrationExpired, LogClassChange, AudienceAccounts},
 }
@@ -182,7 +177,7 @@ func classOf(k EventKind) LogClass {
 
 // Event is one committed change, delivered to Config.OnEvent after the
 // Update that made it returns nil. Delivery is at most once: a crash
-// between the commit and the dispatch loses the event, never its log entry.
+// between the commit and the delivery loses the event, never its log entry.
 type Event struct {
 	At     time.Time
 	Kind   EventKind
@@ -231,10 +226,34 @@ func (s *Service) deliver(ev Event) { //nolint:gocritic // hugeParam: each event
 	s.onEvent(ev)
 }
 
-// sessionsExpired groups one cleanup call's refs into one
-// EventSessionsExpired per user, in ascending UserID, each with its IDs
+// outbox is one operation's committed events in commit order: each
+// commit's entries in Seq order, then the EventSessionsExpired it made. The
+// operation defers send before it takes its first lock, so Config.OnEvent
+// runs once every lock is released, on a panic's unwinding too, and a hook
+// may call back into the Service. A helper that commits under an
+// operation's lock adds to the operation's outbox, never sends its own.
+type outbox []Event
+
+// committed adds entries' events in Seq order.
+func (b *outbox) committed(entries []LogEntry) {
+	slices.SortFunc(entries, func(a, b LogEntry) int { return cmp.Compare(a.Event.Seq, b.Event.Seq) })
+	for i := range entries {
+		*b = append(*b, entries[i].Event)
+	}
+}
+
+// send delivers b's events and empties it.
+func (s *Service) send(b *outbox) {
+	for i := range *b {
+		s.deliver((*b)[i])
+	}
+	*b = nil
+}
+
+// expired adds one EventSessionsExpired per user of refs, the sessions one
+// commit or cleanup call expired, in ascending UserID, each with its IDs
 // sorted, from the refs alone.
-func sessionsExpired(refs []access.SessionRef, at time.Time) []Event {
+func (b *outbox) expired(refs []access.SessionRef, at time.Time) {
 	byUser := make(map[int64][]string)
 	for _, r := range refs {
 		byUser[r.UserID] = append(byUser[r.UserID], r.ID)
@@ -245,5 +264,5 @@ func sessionsExpired(refs []access.SessionRef, at time.Time) []Event {
 		events = append(events, Event{Kind: EventSessionsExpired, At: at, UserID: userID, SessionIDs: ids})
 	}
 	slices.SortFunc(events, func(a, b Event) int { return cmp.Compare(a.UserID, b.UserID) })
-	return events
+	*b = append(*b, events...)
 }

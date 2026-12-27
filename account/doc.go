@@ -7,17 +7,17 @@
 //
 // Every hash the SPI carries, as a record field (User.PasswordHash,
 // Session.TokenHash, Key.KeyHash, OneTimeToken.Hash, RecoveryCode.Hash,
-// TemporaryPassword.Hash, Rotation.ExpectHash) or
-// as a by-hash key, is an [access.Hash], and so are the by-hash parameters of
-// the root roles ([access.SessionReader], [access.SessionActivityUpdater],
-// [access.APIKeyReader]). A store persists and indexes h.Reveal() when it
-// writes, rebuilds the field with access.NewHash(stored) when it reads, and
-// treats two hashes as the same key exactly when their texts are equal,
-// which is what [access.Hash.Equal] reports. An index held in memory keys on
-// h.Key(), the comparable [access.HashKey], so no map key holds a hash text
-// and no store defines a comparable form of its own. A store maps each
-// field explicitly and never encodes a record through encoding/json: the
-// record fields carry `json:"-"`, and Hash has no decoder.
+// Rotation.ExpectHash) or as a by-hash key, is an [access.Hash], and so are
+// the by-hash parameters of the root roles ([access.SessionReader],
+// [access.SessionActivityUpdater], [access.APIKeyReader]). A store persists
+// and indexes h.Reveal() when it writes, rebuilds the field with
+// access.NewHash(stored) when it reads, and treats two hashes as the same key
+// exactly when their texts are equal, which is what [access.Hash.Equal]
+// reports. An index held in memory keys on h.Key(), the comparable
+// [access.HashKey], so no map key holds a hash text and no store defines a
+// comparable form of its own. A store maps each field explicitly and never
+// encodes a record through encoding/json: the record fields carry `json:"-"`,
+// and Hash has no decoder.
 //
 // # Transactions
 //
@@ -33,7 +33,7 @@
 // admin, last method, user count) is race-free without an in-process lock.
 // The callback resets, then fills, its local results and log entries on
 // each run, so a re-run under a grouped commit appends and reports nothing
-// twice, and no event is dispatched until Update returns nil.
+// twice, and no event is delivered until Update returns nil.
 //
 // An Update commits every record set it touches as one unit. A store that
 // spreads its records over several files must still publish one Update
@@ -74,8 +74,8 @@
 //     are each linearisable: concurrent calls on the same key give exactly
 //     one success. CreatePasskey's uniqueness holds under concurrent
 //     inserts. DeleteUser's cascade (sessions, passkeys, keys, the user's
-//     key attributions, TOTP, recovery code and temporary password) is one
-//     transaction. A failed single-call write leaves no partial state. In
+//     key attributions, TOTP and recovery code) is one transaction. A
+//     failed single-call write leaves no partial state. In
 //     Update, a callback returning an error, or panicking, leaves no write
 //     visible; a nil return only stages its writes, and Update's nil return
 //     makes them all visible at once and durably (an error after the final
@@ -95,6 +95,9 @@
 //     ref ([access.PasskeyRef], [access.KeyRef], [access.SessionRef]) matches
 //     nothing. DeleteOneTimeTokensIssuedBy removes exactly the tokens whose
 //     IssuedByKey it lists, and an empty list or a 0 matches nothing.
+//     DeleteInvitesIssuedByUser removes exactly the invites whose
+//     IssuedByUser is its user, expired ones included, and a 0 matches
+//     nothing.
 //     DeleteOneTimeToken matches a token by its ID and its purpose both,
 //     and an empty ID matches nothing.
 //  7. Expiry at consume. ConsumeOneTimeToken refuses an expired token at
@@ -106,18 +109,12 @@
 //  9. Handle probing. UserByWebAuthnHandle answers an unknown handle and a
 //     malformed one the same way.
 //  10. Durability. A write or an Update returns nil only when its new state
-//     is durable in the store's medium. On an error account answers
-//     [access.ErrAuthBackend], fires no event and treats the operation as not
-//     done, except a failed attempt's count, whose Update may have published
-//     before it erred once the callback's final run returned nil: that
-//     attempt stays counted, keeping its rate-limit and allowance charges.
-//     account holds no state that could diverge, because every record it
-//     decides on lives in the store. A medium that can publish before it
-//     confirms durability (a file store whose directory sync fails after its
-//     rename) therefore returns an error there; how that store then stays
-//     consistent, for example by fencing writes until a durable rewrite, is
-//     its own business. bbolt's db.Update reports durability with its
-//     commit.
+//     is durable in the store's medium; on an error account answers
+//     [access.ErrAuthBackend] and fires no event. An Update that erred once
+//     the callback's final run returned nil may have published, and the
+//     store guide's rule 10 says what account then settles. A medium that
+//     can publish before it confirms durability returns an error there.
+//     bbolt's db.Update reports durability with its commit.
 //  11. Time. Stored time.Time values round-trip to at least millisecond
 //     precision, and a zero Session.AuthTime or Session.StepUpTime reads
 //     back zero.
@@ -214,7 +211,7 @@
 //     rotated can therefore never bring it back.
 //  20. Fidelity. Every exported field of every record a store keeps
 //     (User, Session, PasskeyCredential, Key, OneTimeToken, KeyAttribution,
-//     TOTP, RecoveryCode, TemporaryPassword, [FailureCount], [LogEntry],
+//     TOTP, RecoveryCode, [FailureCount], [LogEntry],
 //     and the structs they embed or hold,
 //     OIDCIdentity, [FailureRef], [Event] and [EventActor]) reads back as it
 //     was written, by a create, an update or a rotation, apart from what the store
@@ -291,16 +288,15 @@
 //     from a list read before it, so a rotation committed meanwhile keeps
 //     its new previous secret. It clears at most limit keys, never writes
 //     KeyHash, and a count below limit left no key to clear at now.
-//  24. Per-user records. A user holds at most one TOTP, one RecoveryCode
-//     and one TemporaryPassword, each keyed by its UserID, and a write or
-//     delete for one user touches no other user's. A by-user lookup reports
-//     absence through found (rule 1). SetTOTP, SetRecoveryCode and
-//     SetTemporaryPassword write the whole record over any the user holds;
-//     DeleteTOTP, DeleteRecoveryCode and DeleteTemporaryPassword remove it,
-//     returning nil when there is none. ListTOTP pages in ascending UserID
-//     strictly above afterUserID, at most limit records (a limit below 1
-//     may be refused), so a walk that passes each page's last UserID meets
-//     every record once. DeleteUser removes all three (rule 5).
+//  24. Per-user records. A user holds at most one TOTP and one
+//     RecoveryCode, each keyed by its UserID, and a write or delete for one
+//     user touches no other user's. A by-user lookup reports absence
+//     through found (rule 1). SetTOTP and SetRecoveryCode write the whole
+//     record over any the user holds; DeleteTOTP and DeleteRecoveryCode
+//     remove it, returning nil when there is none. ListTOTP pages in
+//     ascending UserID strictly above afterUserID, at most limit records (a
+//     limit below 1 may be refused), so a walk that passes each page's last
+//     UserID meets every record once. DeleteUser removes both (rule 5).
 //  25. Waiting users. UsersWaiting returns at most limit users whose
 //     WaitingApproval is set, oldest CreatedAt first and equal times in
 //     ascending ID; a limit below 1 may be refused. An UpdateUser that

@@ -455,7 +455,7 @@ func TestSweepPrunesLogByAge(t *testing.T) {
 	t.Run("store_error_retried", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			fs := newFaultStore()
-			f := newFixture(t, options{store: fs, edit: edit})
+			f := newFixture(t, options{store: fs, edit: edit, hooks: account.Hooks{SweepContext: armedSweep}})
 			old := time.Now().Add(-maxAge - time.Second)
 			stale := fill(t, fs.mem, account.LogClassChange, 2, old)
 			fill(t, fs.mem, account.LogClassSession, 2, old)

@@ -353,7 +353,7 @@ func TestRotateAPIKey(t *testing.T) {
 		t.Parallel()
 		w := newRotWorld(t, nil)
 		w.clock.add(49 * time.Hour)
-		late := w.f.sessionPrincipal(t, w.alice, w.clock.now())
+		late := w.f.sessionAt(t, w.alice, w.clock.now())
 		for name, a := range map[string]account.Actor{"session": account.As(late), "out_of_band": account.OutOfBand("admin socket")} {
 			t.Run(name, func(t *testing.T) {
 				_, err := w.f.svc.RotateAPIKey(t.Context(), a, w.key.Key.ID)
@@ -587,7 +587,7 @@ func TestRotateAPIKeyConcurrent(t *testing.T) {
 				r.KeyRotationOverlap = 24 * time.Hour
 				return r
 			}
-			svc, err := account.New(t.Context(), cfg)
+			svc, err := f.newService(t.Context(), cfg, account.Hooks{})
 			if err != nil {
 				t.Fatalf("New after the restart = %v", err)
 			}
@@ -621,7 +621,7 @@ func TestRotateAPIKeyConcurrent(t *testing.T) {
 				t.Fatalf("Shutdown = %v", err)
 			}
 			again := ownAuthenticator(t, cfg)
-			third, err := account.New(t.Context(), again)
+			third, err := f.newService(t.Context(), again, account.Hooks{})
 			if err != nil {
 				t.Fatalf("a second restart = %v", err)
 			}

@@ -27,8 +27,8 @@ type UserFilter struct {
 }
 
 // userAdmin is who performs a user-management write, as its Update decided
-// it: the Actor the Policy sees and, for a key principal, the key as
-// currentKeyActor re-read it.
+// it: the Actor the Policy sees, holding the user as the Update read it, and,
+// for a key principal, the key as currentKeyActor re-read it.
 type userAdmin struct {
 	key   *access.Key
 	actor Actor
@@ -46,13 +46,14 @@ func (s *Service) admitUserAdmin(r opRules, a Actor) error { //nolint:gocritic /
 	return err
 }
 
-// userAdminIn decides a's authority first inside the write's Update: a key
-// principal's from its stored key and user under ManageUsersScope
-// (key_not_current), any other actor as it is.
-func (s *Service) userAdminIn(ctx context.Context, tx Tx, j *journal, op Operation, a Actor) (userAdmin, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	p, ok := a.Principal()
+// userAdminIn decides w's authority first inside the write's Update, from
+// the store: a key principal's from its stored key and user under
+// ManageUsersScope (key_not_current); any other actor as the run resolved
+// it, so the Policy decides a session on its stored role.
+func (s *Service) userAdminIn(ctx context.Context, tx Tx, j *journal, op Operation, w writeActor) (userAdmin, error) { //nolint:gocritic // hugeParam: writeActor is passed by value like the Actor it holds
+	p, ok := w.Principal()
 	if !ok || !p.IsAPIKey() {
-		return userAdmin{actor: a}, nil
+		return userAdmin{actor: w.Actor}, nil
 	}
 	actor, key, err := s.currentKeyActor(ctx, tx, j, op, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, s.usersScope)
 	if err != nil {
@@ -71,9 +72,12 @@ func (ua *userAdmin) target(op Operation, roles ...access.Role) error {
 	return requireUserTarget(op, roles...)
 }
 
-// issue marks a token a key actor mints: IssuedByKey, and an expiry no
-// later than the key's.
+// issue marks a token ua mints with its account and, for a key actor,
+// IssuedByKey and an expiry no later than the key's.
 func (ua *userAdmin) issue(tok *access.OneTimeToken) {
+	if p, ok := ua.actor.Principal(); ok {
+		tok.IssuedByUser = p.User.ID
+	}
 	if ua.key == nil {
 		return
 	}
@@ -124,7 +128,7 @@ func (s *Service) Users(ctx context.Context, p access.Principal, f UserFilter) (
 			User: users[i], KeyLineage: slices.Clone(path),
 			LocalMethodsDormant: mode.dormantFor(&users[i]), RoleFromProvider: r.Provisioning.syncs(&users[i]),
 		}
-		if err := s.secondFactorRow(ctx, &row); err != nil {
+		if err := s.methodsRow(ctx, r, mode, &row); err != nil {
 			return nil, storeErr(err)
 		}
 		listed = append(listed, row)
@@ -132,9 +136,7 @@ func (s *Service) Users(ctx context.Context, p access.Principal, f UserFilter) (
 	return listed, nil
 }
 
-// secondFactorRow reads row.User's passkey count, TOTP record and live
-// temporary password into row.
-func (s *Service) secondFactorRow(ctx context.Context, row *ListedUser) error {
+func (s *Service) methodsRow(ctx context.Context, r opRules, mode SSOMode, row *ListedUser) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	id := row.User.ID
 	passkeys, err := s.passkeyRows(ctx, s.store, id)
 	if err != nil {
@@ -144,14 +146,28 @@ func (s *Service) secondFactorRow(ctx context.Context, row *ListedUser) error {
 	if _, row.TOTP, err = s.store.TOTPByUserID(ctx, id); err != nil {
 		return err
 	}
-	temp, found, err := s.store.TemporaryPasswordByUserID(ctx, id)
-	if err != nil {
+	if row.AdminCode, err = s.listedCodeIn(ctx, r, mode, &row.User); err != nil {
 		return err
 	}
-	if found && temp.ExpiresAt.After(s.now()) {
-		row.TemporaryPasswordExpiresAt = temp.ExpiresAt
+	row.Locks, err = s.methodLocks(ctx, s.store, &row.User)
+	return err
+}
+
+// listedCodeIn is u's code as the admin list shows it, nil for none: still
+// u's code as activated (current, kindFits) and redeeming once u is active
+// (answerOnceActiveIn) under the current rules, at the page it was printed
+// for.
+func (s *Service) listedCodeIn(ctx context.Context, r opRules, mode SSOMode, u *access.User) (*AdminCodeState, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	now := s.now()
+	c, a := s.codes.live(u.ID, now), activated(u)
+	if c == nil || !c.current(a, now) || !c.kindFits(a, mode.dormantFor(a)) {
+		return nil, nil
 	}
-	return nil
+	miss, err := s.answerOnceActiveIn(ctx, s.store, r, c, u, r.offeredAt(c.page))
+	if err != nil || miss != "" {
+		return nil, err
+	}
+	return &AdminCodeState{ExpiresAt: c.expires, Lost: c.lost}, nil
 }
 
 // lineageByUser is each user's KeyLineage of its most recent record f
@@ -173,8 +189,8 @@ func lineageByUser(records []access.KeyAttribution, f UserFilter) map[int64][]in
 // name is a *UsernameError before any store call, a taken one ErrUsernameTaken.
 // A key acts on RoleUser only (admin_target) and enables only with its current
 // secret (key_retiring); enabling an owner needs its break-glass path. A role
-// change ends the sessions, a disable the keys and their tokens too; a rename
-// keeps every credential. A user left usable loses any Dormant temporary password.
+// change ends the sessions and every invite the account issued, a disable
+// its keys too; a rename keeps every credential.
 func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int64, ch UserChange) (*access.User, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
@@ -201,22 +217,19 @@ func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int
 		ch.Username = &name
 	}
 	var res userUpdate
-	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
+	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal, w writeActor) error {
 		res = userUpdate{}
-		if updErr := s.updateUser(ctx, tx, j, r, op, As(p), userID, ch, &res); updErr != nil {
+		if updErr := s.updateUser(ctx, tx, j, r, op, w, userID, ch, &res); updErr != nil {
 			return updErr
 		}
-		s.addUserUpdate(j, userID, eventActor(As(p)), &res)
-		if !res.usable {
-			return nil
+		s.addUserUpdate(j, userID, eventActor(w.Actor), &res)
+		if !res.user.Enabled {
+			j.endsPending(userID)
 		}
-		return s.withdrawDormant(ctx, tx, j, userID, eventActor(As(p)))
+		return nil
 	})
 	if err != nil {
 		return nil, err
-	}
-	if !res.user.Enabled {
-		s.pending.dropUser(userID)
 	}
 	return res.user, nil
 }
@@ -229,16 +242,15 @@ type userUpdate struct {
 	roleChanged, enabledMoved bool
 	renamed                   bool
 	approved                  bool // the enable approved a waiting registration
-	usable                    bool // the stored mode keeps none of the changed user's local methods dormant
 }
 
-func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, op Operation, a Actor, userID int64, ch UserChange, res *userUpdate) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
-	ua, err := s.userAdminIn(ctx, tx, j, op, a)
+func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, op Operation, w writeActor, userID int64, ch UserChange, res *userUpdate) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its writeActor
+	ua, err := s.userAdminIn(ctx, tx, j, op, w)
 	if err != nil {
 		return err
 	}
 	if ch.Enabled != nil && *ch.Enabled {
-		p, _ := a.Principal()
+		p, _ := w.Principal()
 		if keyErr := requireCurrentSecret(OpSetEnabled, ua.key, p); keyErr != nil {
 			return keyErr
 		}
@@ -263,12 +275,7 @@ func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, 
 	if !found {
 		return refuse(ErrNotFound)
 	}
-	if applyErr := s.applyUserChange(ctx, tx, r, &ua, target, ch, res); applyErr != nil {
-		return applyErr
-	}
-	mode, err := storedMode(ctx, tx)
-	res.usable = err == nil && !mode.dormantFor(target)
-	return err
+	return s.applyUserChange(ctx, tx, r, &ua, target, ch, res)
 }
 
 // authorizeChange asks OpSetRole for a set role, then OpSetEnabled for a
@@ -307,7 +314,8 @@ func (s *Service) authorizeOwned(ctx context.Context, d *Decision) error {
 }
 
 // applyUserChange writes the fields that differ from target's stored
-// values, with their revocations and a key's attribution, inside tx. An
+// values, with their revocations and a key's attribution, inside tx. Every
+// change but an activation (activates) raises its RecoveryGeneration. An
 // enable grants an owner its authority again, so an owner lacking the
 // break-glass path is refused as a promotion is.
 func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *userAdmin, target *access.User, ch UserChange, res *userUpdate) error { //nolint:gocritic // hugeParam: the operation's one Rules value
@@ -315,13 +323,15 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *use
 	if !setChanged(target, ch, res) {
 		return nil
 	}
-	if err := s.guardOwnerEnable(ctx, tx, r, target, res.enabledMoved); err != nil {
-		return err
-	}
 	target.UpdatedAt = s.now()
-	endRecoveries(target)
+	if !res.activates(target) {
+		endRecoveries(target)
+	}
 	if err := tx.UpdateUser(ctx, target); err != nil {
 		return refusedBy(err, ErrUsernameTaken)
+	}
+	if err := s.guardOwnerEnable(ctx, tx, r, target, res.enabledMoved); err != nil {
+		return err
 	}
 	res.user = target.Clone()
 	disabled := res.enabledMoved && !target.Enabled
@@ -358,32 +368,46 @@ func setChanged(target *access.User, ch UserChange, res *userUpdate) bool {
 	return res.roleChanged || res.enabledMoved || res.renamed
 }
 
+// activates reports whether the change only activated u: an enable, an
+// approval included, with no other field moved. It alone keeps u's
+// RecoveryGeneration: no admin code redeems while an account is inactive
+// (answerIn), so a code issued then redeems after it, and every loss of
+// standing still ends the codes issued before it.
+func (res *userUpdate) activates(u *access.User) bool {
+	return res.enabledMoved && u.Enabled && !res.roleChanged && !res.renamed
+}
+
 // guardOwnerEnable refuses an enable (moved) that makes target, an owner,
-// enabled while it lacks the break-glass path.
+// enabled while it lacks the break-glass path, judged in tx on target as
+// the change wrote it, so a refusal rolls the write back.
 func (s *Service) guardOwnerEnable(ctx context.Context, tx Tx, r opRules, target *access.User, moved bool) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if !moved || !isOwner(target) {
 		return nil
 	}
-	path, err := s.ownerPathIn(ctx, tx, r, target)
+	path, err := s.ownerPathIn(ctx, tx, r, target, s.codes.live(target.ID, s.now()))
 	if err != nil || path {
 		return err
 	}
 	return refuse(&PolicyError{Op: OpSetEnabled, Reason: ReasonOwnerNeedsBreakGlass})
 }
 
-// revokeForChange deletes userID's sessions after a role change or a
-// disable, and on a disable every key and the tokens those keys issued.
+// revokeForChange deletes userID's sessions and the invites it issued after
+// a role change or a disable, and on a disable every key and the tokens
+// those keys issued (deleteIssued).
 func revokeForChange(ctx context.Context, tx Tx, userID int64, disabled bool, res *userUpdate) error {
+	if !res.roleChanged && !disabled {
+		return nil
+	}
 	var err error
-	if res.roleChanged || disabled {
-		if res.sessions, err = tx.DeleteUserSessions(ctx, userID, ""); err != nil {
-			return err
-		}
-		slices.Sort(res.sessions)
+	if res.sessions, err = tx.DeleteUserSessions(ctx, userID, ""); err != nil {
+		return err
 	}
+	slices.Sort(res.sessions)
 	if disabled {
-		res.keys, err = deleteUserKeys(ctx, tx, userID)
+		res.keys, err = deleteIssued(ctx, tx, userID)
+		return err
 	}
+	_, err = tx.DeleteInvitesIssuedByUser(ctx, userID)
 	return err
 }
 
@@ -417,12 +441,12 @@ func (s *Service) addUserUpdate(j *journal, userID int64, actor EventActor, res 
 
 // DeleteUser deletes a user (the Policy decides self-deletion) with every
 // session, passkey, key, attribution record and token of theirs, and every
-// token their keys issued, in one Update, for an admin principal or a
-// ManageUsersScope key. The Policy (OpDeleteUser) answers before existence:
-// a refusal is ErrPolicyRefused whether or not userID exists, and an
-// allowed call on a missing user is ErrNotFound. A key deletes RoleUser
-// targets only (admin_target). EventUserDeleted names the deleted
-// sessions; one EventKeyRevoked per key follows.
+// invite they issued from a session or a key, in one Update, for an admin
+// principal or a ManageUsersScope key. The Policy (OpDeleteUser) answers
+// before existence: a refusal is ErrPolicyRefused whether or not userID
+// exists, and an allowed call on a missing user is ErrNotFound. A key
+// deletes RoleUser targets only (admin_target). EventUserDeleted names the
+// deleted sessions; one EventKeyRevoked per key follows.
 func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int64) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
@@ -431,8 +455,8 @@ func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int
 	if admitErr := s.admitUserAdmin(r, As(p)); admitErr != nil {
 		return admitErr
 	}
-	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
-		ua, uaErr := s.userAdminIn(ctx, tx, j, OpDeleteUser, As(p))
+	return s.change(ctx, by(As(p)), func(tx Tx, j *journal, w writeActor) error {
+		ua, uaErr := s.userAdminIn(ctx, tx, j, OpDeleteUser, w)
 		if uaErr != nil {
 			return uaErr
 		}
@@ -453,20 +477,17 @@ func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int
 		if cascadeErr != nil {
 			return cascadeErr
 		}
-		actor := eventActor(As(p))
+		actor := eventActor(w.Actor)
 		j.add(Event{Kind: EventUserDeleted, At: s.now(), UserID: userID, SessionIDs: sessions, Actor: actor})
 		s.addKeysRevoked(j, userID, keys, actor)
+		j.endsPending(userID)
 		return nil
 	})
-	if err == nil {
-		s.pending.dropUser(userID)
-	}
-	return err
 }
 
 // deleteUserCascade reads userID's session and key IDs for the events,
-// deletes the tokens those keys issued, then the user with the store's
-// cascade, inside tx.
+// deletes the tokens those keys issued and the invites userID issued, then
+// the user with the store's cascade, inside tx.
 func deleteUserCascade(ctx context.Context, tx Tx, userID int64) (sessions []string, keys []int64, err error) {
 	ss, err := tx.SessionsByUserID(ctx, userID)
 	if err != nil {
@@ -482,6 +503,9 @@ func deleteUserCascade(ctx context.Context, tx Tx, userID int64) (sessions []str
 	}
 	keys = keyIDsOf(ks)
 	if err := deleteIssuedTokens(ctx, tx, keys); err != nil {
+		return nil, nil, err
+	}
+	if _, err := tx.DeleteInvitesIssuedByUser(ctx, userID); err != nil {
 		return nil, nil, err
 	}
 	return sessions, keys, tx.DeleteUser(ctx, userID)

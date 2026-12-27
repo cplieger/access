@@ -93,7 +93,7 @@ func restarted(t *testing.T, f *fixture, src *timeoutSource) *fixture {
 	}
 	cfg := f.cfg
 	cfg.Store, cfg.Authenticator = &storeHandle{Store: cfg.Store}, authn
-	svc, err := account.New(t.Context(), cfg)
+	svc, err := f.newService(t.Context(), cfg, account.Hooks{})
 	if err != nil {
 		t.Fatalf("account.New after the restart: %v", err)
 	}

@@ -24,18 +24,22 @@ type codeCheck struct {
 	// missing answers a user with no record: the code step's ticket ends,
 	// every other site refuses the code.
 	missing error
-	// recheck, when set, runs first in the count's Update, so a refusal
-	// there writes no failure record: the code step's ticket re-check.
-	recheck func(tx Tx) error
-	raw     string
+	// recheck, when set, runs first in the count's Update, under its ctx,
+	// so a refusal writes nothing: the code step's ticket re-check or a
+	// session's device generation (generationStands).
+	recheck func(ctx context.Context, tx Tx) error
+	raw     access.Secret
 	field   string     // the input's name, for a MalformedError
 	invalid string     // the CodeError Reason of a code that matches no step
 	ref     FailureRef // the TOTP record, in the trust context countCode binds
 	userID  int64
+	// binding is the device trust countCode's reservation fixed, which
+	// commitCode asks of the user the success write read.
+	binding ratelimit.Binding
 }
 
 // newCodeCheck is a check of raw for u, for countCode, which owns it.
-func (s *Service) newCodeCheck(u *access.User, raw string) codeCheck {
+func (s *Service) newCodeCheck(u *access.User, raw access.Secret) codeCheck {
 	return codeCheck{
 		ref:     FailureRef{Name: failureName(s.failureMAC(), u.ID, u.Username), Method: access.MethodTOTP},
 		userID:  u.ID,
@@ -55,19 +59,20 @@ func (s *Service) newCodeCheck(u *access.User, raw string) codeCheck {
 // res's trust context and settles res on every refusal; a panic fails res
 // only while the store may hold an unmatched count, else cancels it.
 func (s *Service) countCode(ctx context.Context, res *ratelimit.Reservation, ch *codeCheck) (codeMatch, error) {
-	var stored, matched, handed bool
+	var out outcome
+	var matched, handed bool
 	defer func() {
 		switch {
 		case handed:
-		case stored && !matched:
+		case out.held() && !matched:
 			res.Fail()
 		default:
 			res.Cancel()
 		}
 	}()
-	ch.ref.Trusted = res.Trusted()
+	ch.ref.Trusted, ch.binding = res.Trusted(), res.Binding()
 	var got counted
-	unconfirmed, err := s.countUpdate(ctx, &stored, func(tx Tx) error {
+	err := s.tracked(ctx, &out, func(tx Tx) error {
 		var countErr error
 		got, countErr = s.countIn(ctx, tx, ch)
 		return countErr
@@ -90,7 +95,7 @@ func (s *Service) countCode(ctx context.Context, res *ratelimit.Reservation, ch 
 			err = &CodeError{Reason: ch.invalid}
 		}
 	}
-	settleRefused(res, nil, err, unconfirmed)
+	settleRefused(res, nil, err, out)
 	return codeMatch{}, err
 }
 
@@ -113,7 +118,7 @@ type counted struct {
 // countIn is countCode's Update, inside tx.
 func (s *Service) countIn(ctx context.Context, tx Tx, ch *codeCheck) (counted, error) {
 	if ch.recheck != nil {
-		if err := ch.recheck(tx); err != nil {
+		if err := ch.recheck(ctx, tx); err != nil {
 			return counted{}, err
 		}
 	}
@@ -129,7 +134,7 @@ func (s *Service) countIn(ctx context.Context, tx Tx, ch *codeCheck) (counted, e
 		return counted{unopenable: true}, refuse(ErrSecondFactorUnavailable)
 	}
 	got := counted{record: rec.CreatedAt}
-	if got.step, got.result = totp.Match(secret, ch.raw, s.now(), rec.LastStep); got.result == totp.Malformed {
+	if got.step, got.result = totp.Match(secret, ch.raw.Reveal(), s.now(), rec.LastStep); got.result == totp.Malformed {
 		return counted{}, refuse(&MalformedError{Field: ch.field})
 	}
 	got.lockedAt, err = s.addFailure(ctx, tx, ch.ref)
@@ -156,12 +161,13 @@ func (s *Service) addFailure(ctx context.Context, tx Tx, ref FailureRef) (locked
 	return f.LockedAt, tx.PutAuthFailure(ctx, f)
 }
 
-// settleRefused settles res for a code check that answered err, unconfirmed
-// as countUpdate reported it. A count the store may hold fails res and
-// keeps hold's allowance slot. Otherwise the slot goes back, a refused
-// code, a locked one included, fails res, and any other answer cancels it.
-func settleRefused(res *ratelimit.Reservation, hold *countHold, err error, unconfirmed bool) {
-	if unconfirmed {
+// settleRefused settles res for a code check that answered err after its
+// count's Update ended as out. A count the store may hold that Update did
+// not confirm fails res and keeps hold's allowance slot. Otherwise the slot
+// goes back, a refused code, a locked one included, fails res, and any
+// other answer cancels it.
+func settleRefused(res *ratelimit.Reservation, hold *countHold, err error, out outcome) {
+	if out == staged {
 		res.Fail()
 		return
 	}
@@ -173,14 +179,17 @@ func settleRefused(res *ratelimit.Reservation, hold *countHold, err error, uncon
 	res.Cancel()
 }
 
-// commitCode is the head of a matched code's success Update, inside tx: it
-// re-reads the record, answers one replaced since the count as gone (ch's
-// missing), refuses a step at or below its LastStep (RFC 6238 §5.2's one
-// acceptance), so of two parallel matches of one step only one commits
-// (Gitea GHSA-gx3v-q759-g323), then writes the step with the secret sealed
-// under the first key and runs resetFailures on the check's record,
-// returning its answer.
-func (s *Service) commitCode(ctx context.Context, tx Tx, ch *codeCheck, m codeMatch) (reenabled bool, err error) {
+// commitCode commits m in tx, its success Update, for u, the user that
+// Update read. A device trust ch's binding no longer holds for u, or a
+// record replaced since the count, answers ch's missing; a step at or below
+// the record's LastStep is reused (RFC 6238 §5.2's one acceptance), so of
+// two parallel matches of one step only one commits (Gitea
+// GHSA-gx3v-q759-g323). It then writes the step, the secret sealed under the
+// first key, and resets the check's failures (resetFailures).
+func (s *Service) commitCode(ctx context.Context, tx Tx, ch *codeCheck, m codeMatch, u *access.User) (reenabled bool, err error) {
+	if !ch.binding.Holds(u.DeviceGeneration) {
+		return false, refuse(ch.missing)
+	}
 	rec, found, err := tx.TOTPByUserID(ctx, ch.userID)
 	switch {
 	case err != nil:
@@ -198,8 +207,8 @@ func (s *Service) commitCode(ctx context.Context, tx Tx, ch *codeCheck, m codeMa
 		return false, err
 	}
 	rec.LastStep = m.step
-	if err := tx.SetTOTP(ctx, rec); err != nil {
-		return false, err
+	if setErr := tx.SetTOTP(ctx, rec); setErr != nil {
+		return false, setErr
 	}
 	return resetFailures(ctx, tx, ch.ref, m.lockedAt)
 }
@@ -234,11 +243,11 @@ type proven struct {
 // assertion.
 func (pr *proven) backs() bool { return pr != nil && (pr.check != nil || pr.asserted != nil) }
 
-// commit is commitCode for a code, journalling a cleared reported lock by
-// p; for an assertion, the passkey rule for u, p's user as the change's tx
-// reads it (ErrPasskeysUnavailable), then its custody update over the
-// credential it verified against (assertedIn), so the update commits only
-// with the change.
+// commit commits pr in the change's tx for u, p's user as tx read it: a
+// code through commitCode, journalling a cleared reported lock by p; an
+// assertion's custody update over the credential it verified against, once
+// the passkey rule allows u (ErrPasskeysUnavailable), so the update
+// commits only with the change.
 func (pr *proven) commit(ctx context.Context, s *Service, tx Tx, j *journal, p access.Principal, u *access.User) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	if pr.asserted != nil {
 		if !passkeysAllowed(ctx, tx, pr.rules, pr.rpID, u) {
@@ -254,7 +263,7 @@ func (pr *proven) commit(ctx context.Context, s *Service, tx Tx, j *journal, p a
 	if pr.check == nil {
 		return nil
 	}
-	reenabled, err := s.commitCode(ctx, tx, pr.check, pr.match)
+	reenabled, err := s.commitCode(ctx, tx, pr.check, pr.match, u)
 	if err == nil {
 		j.addReenabled(reenabled, pr.check.ref, s.now(), eventActor(As(p)))
 	}

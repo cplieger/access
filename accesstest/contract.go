@@ -209,6 +209,8 @@ const (
 	purposeApp access.TokenPurpose = "contract-app"
 
 	opSessionByHash  = "SessionByHash"
+	opLiveTokens     = "LiveOneTimeTokens"
+	opConsumeToken   = "ConsumeOneTimeToken"
 	opUserByUsername = "UserByUsername"
 	opListAllKeys    = "ListAPIKeys"
 	opKeyByHash      = "APIKeyByHash"
