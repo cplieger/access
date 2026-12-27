@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/go/errcode"
 )
 
 func newChallenger(t *testing.T, realm string) *access.Authenticator {
@@ -18,11 +19,11 @@ func newChallenger(t *testing.T, realm string) *access.Authenticator {
 	return a
 }
 
-func challengeOf(a *access.Authenticator, code access.Code, scope string) []string {
+func challengeOf(a *access.Authenticator, code errcode.Code, scope string) []string {
 	return reasonChallengeOf(a, code, "", scope)
 }
 
-func reasonChallengeOf(a *access.Authenticator, code access.Code, reason, scope string) []string {
+func reasonChallengeOf(a *access.Authenticator, code errcode.Code, reason, scope string) []string {
 	h := http.Header{}
 	a.Challenge(h, access.Error{Code: code, Reason: reason, Status: access.StatusOf(code)}, scope)
 	return h.Values("WWW-Authenticate")
@@ -38,7 +39,7 @@ func TestChallenge(t *testing.T) {
 	const bare = `Bearer realm="access"`
 	rows := []struct {
 		name  string
-		code  access.Code
+		code  errcode.Code
 		scope string
 		want  string
 	}{
@@ -58,7 +59,7 @@ func TestChallenge(t *testing.T) {
 		{"rfc6750_3_second_factor_code", "auth_code_invalid", "", bare},
 		{"rfc6750_3_1_invalid_request", "auth_mixed_credentials", "", `Bearer realm="access", error="invalid_request"`},
 	}
-	challenged := map[access.Code]bool{}
+	challenged := map[errcode.Code]bool{}
 	for _, tc := range rows {
 		challenged[tc.code] = true
 		t.Run(tc.name, func(t *testing.T) {

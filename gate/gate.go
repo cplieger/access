@@ -19,6 +19,7 @@ import (
 	"github.com/cplieger/access/internal/crossorigin"
 	"github.com/cplieger/access/internal/refusal"
 	"github.com/cplieger/access/internal/scoperule"
+	"github.com/cplieger/go/errcode"
 )
 
 // Class is what a row admits.
@@ -234,7 +235,7 @@ func (rw *row) admit(w http.ResponseWriter, r *http.Request) {
 }
 
 // decide is the class table: the code that refuses p on rt, or "" to admit.
-func (g *Gate) decide(rt *Route, p access.Principal) access.Code {
+func (g *Gate) decide(rt *Route, p access.Principal) errcode.Code {
 	switch rt.Class {
 	case Session:
 		if !p.IsSession() {

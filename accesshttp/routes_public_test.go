@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 // secureState is want as a secure request reads it: Secure, nothing HTTPS
@@ -327,7 +328,7 @@ func TestRefusedAdmissionHashesNothing(t *testing.T) {
 		route   string
 		body    func(t *testing.T, e *env) string
 		refused bool
-		want    access.Code
+		want    errcode.Code
 	}{
 		{"login_rate_limited", limited, "authLoginPassword", func(t *testing.T, e *env) string { e.spendAttempt(t); return signInBody(t, "alice") }, true, access.CodeRateLimited},
 		{"login_admitted", limited, "authLoginPassword", func(t *testing.T, _ *env) string { return signInBody(t, "alice") }, false, access.CodeBusy},

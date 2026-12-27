@@ -59,7 +59,7 @@ func FieldMessage(code errcode.Code) string {
 	if m, ok := fieldMessages[code]; ok {
 		return m
 	}
-	if i, ok := codeIndex[Code(code)]; ok {
+	if i, ok := codeIndex[code]; ok {
 		return codeTable[i].detail
 	}
 	return ""

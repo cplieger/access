@@ -148,7 +148,7 @@ func writeError(w http.ResponseWriter, _ *http.Request, e access.Error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(e.Status)
 	_ = json.NewEncoder(w).Encode(struct {
-		Code   access.Code        `json:"code"`
+		Code   errcode.Code       `json:"code"`
 		Detail string             `json:"detail"`
 		Reason string             `json:"reason,omitempty"`
 		Fields []access.FieldView `json:"fields,omitempty"`

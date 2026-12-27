@@ -11,6 +11,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 // admitAll is a route admission check every principal passes.
@@ -63,7 +64,7 @@ func wantHeld(t *testing.T, name string, held context.Context) {
 }
 
 // wantCode fails t unless access.ErrorFor answers held's cause with code.
-func wantCode(t *testing.T, held context.Context, code access.Code) {
+func wantCode(t *testing.T, held context.Context, code errcode.Code) {
 	t.Helper()
 	e, ok := access.ErrorFor(context.Cause(held))
 	if !ok || e.Code != code {

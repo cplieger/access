@@ -20,6 +20,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/ceremonyfail"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/errcode"
 )
 
 // accountSentinels is the code table: each error an account call
@@ -31,7 +32,7 @@ import (
 var accountSentinels = []struct {
 	err  error
 	name string
-	code access.Code
+	code errcode.Code
 }{
 	{name: "invalid_credentials", err: account.ErrInvalidCredentials, code: access.CodeInvalidCredentials},
 	{name: "recent_auth", err: access.ErrRecentAuthRequired, code: access.CodeRecentAuthRequired},
@@ -115,7 +116,7 @@ var accountSentinels = []struct {
 // finishFailure is the code a WebAuthn finish route answers a refusal of the
 // response with (a *ceremonyfail.Error) that the table does not otherwise
 // name.
-var finishFailure = map[ceremony]access.Code{ceremonyAssertion: access.CodeAssertionFailed, ceremonyRegistration: access.CodeRegistrationFailed}
+var finishFailure = map[ceremony]errcode.Code{ceremonyAssertion: access.CodeAssertionFailed, ceremonyRegistration: access.CodeRegistrationFailed}
 
 // TestAccountSentinelsCoverAccount parses account's non-test files for its
 // exported Err* values and the types whose Is method matches one, and this
@@ -233,7 +234,7 @@ func accountSelector(e ast.Expr) (string, bool) {
 
 // answer serves r on rt and returns the code it refused with, from the
 // ErrorWriter or a redirect's auth_error, and the contract breaks it logged.
-func (e *env) answer(t *testing.T, rt Route, r *http.Request) (code access.Code, breaks int) {
+func (e *env) answer(t *testing.T, rt Route, r *http.Request) (code errcode.Code, breaks int) {
 	t.Helper()
 	got, _, breaks := e.refusalOf(t, rt, r)
 	return got.Code, breaks
@@ -274,12 +275,12 @@ type boundaryCase struct {
 	// build returns the env and route that serve the case and its request.
 	build func(t *testing.T) (*env, Route, *http.Request)
 	name  string
-	want  access.Code
+	want  errcode.Code
 }
 
 // run serves the case and returns the code it answered and the contract
 // breaks it logged, failing t on a Reason its route's answers do not give.
-func (bc *boundaryCase) run(t *testing.T) (got access.Code, breaks int) {
+func (bc *boundaryCase) run(t *testing.T) (got errcode.Code, breaks int) {
 	t.Helper()
 	e, rt, r := bc.build(t)
 	refusal, redirected, breaks := e.refusalOf(t, rt, r)
@@ -300,7 +301,7 @@ func (c *census) boundaryCases(t *testing.T, rt Route) []boundaryCase {
 	s := specNamed(t, rt.Name)
 	path, body := censusPathValue(t, rt), censusBody(t, rt)
 	var cases []boundaryCase
-	add := func(name string, want access.Code, build func() *http.Request) {
+	add := func(name string, want errcode.Code, build func() *http.Request) {
 		cases = append(cases, boundaryCase{name: name, want: want, build: func(*testing.T) (*env, Route, *http.Request) {
 			return c.env, rt, build()
 		}})
@@ -428,8 +429,8 @@ func TestDescriptorCodes(t *testing.T) {
 			bypass.stub.Store(true)
 			for i, rt := range c.h.Routes() {
 				t.Run(rt.Name, func(t *testing.T) {
-					answered := map[access.Code]bool{}
-					expect := func(t *testing.T, want, got access.Code, breaks int) {
+					answered := map[errcode.Code]bool{}
+					expect := func(t *testing.T, want, got errcode.Code, breaks int) {
 						t.Helper()
 						if breaks == 0 {
 							answered[got] = true
@@ -466,7 +467,7 @@ func TestDescriptorCodes(t *testing.T) {
 // sweepSentinels has rt's account call answer each sentinel in turn and
 // adds what rt answers with no contract break to answered. A route that
 // makes no account call answers from its own state.
-func (c *census) sweepSentinels(t *testing.T, rt Route, answered map[access.Code]bool) {
+func (c *census) sweepSentinels(t *testing.T, rt Route, answered map[errcode.Code]bool) {
 	t.Helper()
 	s := specNamed(t, rt.Name)
 	pass := c.passing(t, rt)
@@ -518,7 +519,7 @@ func TestDescriptorCodesReached(t *testing.T) {
 			c := newCensus(t, set, false)
 			for _, rt := range c.h.Routes() {
 				t.Run(rt.Name, func(t *testing.T) {
-					boundary := map[access.Code]boundaryCase{}
+					boundary := map[errcode.Code]boundaryCase{}
 					for _, bc := range c.boundaryCases(t, rt) {
 						if _, written := ops[scenarioKey{rt.Name, bc.want}]; !written && boundary[bc.want].build == nil {
 							boundary[bc.want] = bc
@@ -546,7 +547,7 @@ func TestDescriptorCodesReached(t *testing.T) {
 		})
 	}
 	t.Run("operation", func(t *testing.T) {
-		byRoute := map[string][]access.Code{}
+		byRoute := map[string][]errcode.Code{}
 		for k := range ops {
 			byRoute[k.route] = append(byRoute[k.route], k.code)
 		}
@@ -575,7 +576,7 @@ func TestDescriptorCodesReached(t *testing.T) {
 
 // runScenario runs sc on its own env: route answers exactly code, at its
 // table status or as a redirect's auth_error, with no contract break.
-func runScenario(t *testing.T, route string, code access.Code, sc scenario) {
+func runScenario(t *testing.T, route string, code errcode.Code, sc scenario) {
 	t.Helper()
 	e := newEnv(t, sc.opts)
 	r := sc.arrange(t, e)

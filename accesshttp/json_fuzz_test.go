@@ -13,6 +13,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 // fuzzCodeHeader carries the refusal code the fuzz ErrorWriter answers, so
@@ -84,14 +85,14 @@ func (z *jsonFuzz) mint(tb testing.TB) {
 
 // serve sends body on rt and returns the status, the code the ErrorWriter
 // answered ("" for none) and whether an account operation ran.
-func (z *jsonFuzz) serve(t *testing.T, rt Route, body []byte) (status int, code access.Code, reached bool) {
+func (z *jsonFuzz) serve(t *testing.T, rt Route, body []byte) (status int, code errcode.Code, reached bool) {
 	t.Helper()
 	if time.Since(z.minted) > time.Minute {
 		z.mint(t)
 	}
 	before := z.reached.Load()
 	w := do(rt, requestFor(rt, censusPathValue(t, rt), string(body), z.session))
-	return w.Code, access.Code(w.Header().Get(fuzzCodeHeader)), z.reached.Load() != before
+	return w.Code, errcode.Code(w.Header().Get(fuzzCodeHeader)), z.reached.Load() != before
 }
 
 // wantRefused fails t unless rt refuses body before its operation: 413
@@ -100,7 +101,7 @@ func (z *jsonFuzz) wantRefused(t *testing.T, arm string, rt Route, body []byte) 
 	t.Helper()
 	wantCodes := bodyRefusals
 	if len(body) > z.caps[rt.Name] {
-		wantCodes = []access.Code{access.CodeBodyTooLarge}
+		wantCodes = []errcode.Code{access.CodeBodyTooLarge}
 	}
 	if status, code, reached := z.serve(t, rt, body); status != access.StatusOf(code) || !slices.Contains(wantCodes, code) || reached {
 		t.Fatalf("%s on %s: %d %q, operation called %v; want one of %v at its status before the operation; body %q", arm, rt.Name, status, code, reached, wantCodes, body)
@@ -109,7 +110,7 @@ func (z *jsonFuzz) wantRefused(t *testing.T, arm string, rt Route, body []byte) 
 
 // bodyRefusals are the codes a refused body within its cap answers; an
 // empty body is sent with no Content-Type.
-var bodyRefusals = []access.Code{access.CodeBadBody, access.CodeInvalidBody, access.CodeUnsupportedMediaType}
+var bodyRefusals = []errcode.Code{access.CodeBadBody, access.CodeInvalidBody, access.CodeUnsupportedMediaType}
 
 // jsonNames are rt's request members' exact JSON names.
 func jsonNames(rt Route) []string {

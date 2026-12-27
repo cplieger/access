@@ -71,7 +71,7 @@ func TestFirstOwnerStandalone(t *testing.T) {
 		name   string
 		refuse error
 		status int
-		code   access.Code
+		code   errcode.Code
 	}{
 		{name: "declared_conflict", refuse: &access.Error{Code: "setup_busy", Status: http.StatusConflict, Detail: "Another setup is running."}, status: http.StatusConflict, code: "setup_busy"},
 		{name: "declared_bad_request", refuse: &access.Error{Code: "setup_choice_invalid", Status: http.StatusBadRequest, Detail: "Pick an export again."}, status: http.StatusBadRequest, code: "setup_choice_invalid"},
@@ -195,7 +195,7 @@ func TestOwnerCodesOnDescriptors(t *testing.T) {
 	e := newEnv(t, withOwner(&testOwner{codes: ownerCodes}))
 	for _, rt := range e.h.Routes() {
 		owner := slices.Contains([]string{"authSetupPassword", "authPendingTOTPFinish", "authPendingPasskeyFinish"}, rt.Name)
-		for _, c := range []access.Code{"setup_busy", "setup_choice_invalid", access.CodeInternalError} {
+		for _, c := range []errcode.Code{"setup_busy", "setup_choice_invalid", access.CodeInternalError} {
 			if slices.Contains(rt.Codes, c) != owner {
 				t.Errorf("%s lists %s: %t, want %t", rt.Name, c, !owner, owner)
 			}
@@ -220,7 +220,7 @@ func TestOwnerCodesCollision(t *testing.T) {
 		t.Run(string(tc.code), func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, envOptions{})
-			_, err := newHandler(Config{Errors: e.h.errors, Prefix: "/api/auth", OIDCPrefix: "/api/auth/oidc"}, ownerCodesOf{e.svc, []access.Code{access.Code(tc.code)}})
+			_, err := newHandler(Config{Errors: e.h.errors, Prefix: "/api/auth", OIDCPrefix: "/api/auth/oidc"}, ownerCodesOf{e.svc, []errcode.Code{tc.code}})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("New with owner code %s = %v, want a refusal saying %q", tc.code, err, tc.want)
 			}
@@ -231,10 +231,10 @@ func TestOwnerCodesCollision(t *testing.T) {
 // ownerCodesOf is svc declaring codes as its FirstOwner's.
 type ownerCodesOf struct {
 	*account.Service
-	codes []access.Code
+	codes []errcode.Code
 }
 
-func (o ownerCodesOf) OwnerCodes() []access.Code { return o.codes }
+func (o ownerCodesOf) OwnerCodes() []errcode.Code { return o.codes }
 
 // TestOwnerCodesAdmitCollision: New refuses a code both the Admit hook and
 // the FirstOwner hook declare, which two hooks would answer on one route.
@@ -242,14 +242,14 @@ func TestOwnerCodesAdmitCollision(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, envOptions{})
 	admit := func(*http.Request, string) error { return nil }
-	build := func(admitCodes []access.Code) error {
-		_, err := newHandler(Config{Errors: e.h.errors, Prefix: "/api/auth", OIDCPrefix: "/api/auth/oidc", Admit: admit, AdmitCodes: admitCodes}, ownerCodesOf{e.svc, []access.Code{"setup_busy"}})
+	build := func(admitCodes []errcode.Code) error {
+		_, err := newHandler(Config{Errors: e.h.errors, Prefix: "/api/auth", OIDCPrefix: "/api/auth/oidc", Admit: admit, AdmitCodes: admitCodes}, ownerCodesOf{e.svc, []errcode.Code{"setup_busy"}})
 		return err
 	}
-	if err := build([]access.Code{"setup_busy"}); err == nil {
+	if err := build([]errcode.Code{"setup_busy"}); err == nil {
 		t.Error("New with setup_busy in both hooks' codes = nil, want a refusal")
 	}
-	if err := build([]access.Code{"maintenance"}); err != nil {
+	if err := build([]errcode.Code{"maintenance"}); err != nil {
 		t.Errorf("New with distinct hook codes = %v, want nil", err)
 	}
 }

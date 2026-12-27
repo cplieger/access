@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 // Class is who a route admits; its guard enforces it.
@@ -54,7 +55,7 @@ const (
 // Answer is one code a route can answer, with the Reason values it
 // carries there.
 type Answer struct {
-	Code access.Code
+	Code errcode.Code
 	// Reasons are the Reason values the route fixes, sorted, "" being the
 	// answer with none.
 	Reasons []string
@@ -121,7 +122,7 @@ type Descriptor struct {
 	// Codes is every code this route can answer: its class guard's, its
 	// transport's and its account operation's in [access.Codes] order, then
 	// [Config.AdmitCodes] in theirs.
-	Codes []access.Code
+	Codes []errcode.Code
 	// Answers is each of Codes, in its order, with its reasons.
 	Answers []Answer
 	Params  []Param  // one per wildcard of Path
@@ -207,7 +208,7 @@ type reasonSet struct {
 
 // answer is one code a part of a route can answer, with its reasons there.
 type answer struct {
-	code access.Code
+	code errcode.Code
 	reasonSet
 }
 
@@ -215,7 +216,7 @@ type answer struct {
 type answers []answer
 
 // none is codes, each answered with no Reason.
-func none(codes ...access.Code) answers {
+func none(codes ...errcode.Code) answers {
 	as := make(answers, len(codes))
 	for i, c := range codes {
 		as[i] = answer{code: c, listed: []string{""}}
@@ -224,12 +225,12 @@ func none(codes ...access.Code) answers {
 }
 
 // with adds code, answered with one of reasons, "" for none.
-func (as answers) with(code access.Code, reasons ...string) answers {
+func (as answers) with(code errcode.Code, reasons ...string) answers {
 	return append(as, answer{code: code, listed: reasons})
 }
 
 // open adds code marked open, beside the reasons it carries fixed.
-func (as answers) open(code access.Code, reasons ...string) answers {
+func (as answers) open(code errcode.Code, reasons ...string) answers {
 	return append(as, answer{code: code, listed: reasons, open: true})
 }
 
@@ -253,8 +254,8 @@ func (as answers) merged() []Answer {
 }
 
 // codes is as's codes, deduped, in access.Codes order.
-func (as answers) codes() []access.Code {
-	codes := make([]access.Code, len(as))
+func (as answers) codes() []errcode.Code {
+	codes := make([]errcode.Code, len(as))
 	for i := range as {
 		codes[i] = as[i].code
 	}
@@ -770,9 +771,9 @@ type DescriptorConfig struct {
 	AdminScope       string
 	ManageUsersScope string
 	CreateKeysScope  string
-	AdmitCodes       []access.Code
-	AdmitCallerCodes []access.Code
-	OwnerCodes       []access.Code
+	AdmitCodes       []errcode.Code
+	AdmitCallerCodes []errcode.Code
+	OwnerCodes       []errcode.Code
 }
 
 // Descriptors returns every route's Descriptor, in Routes order, with no
@@ -812,7 +813,7 @@ func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 		hooks = append(hooks, hookAnswers(dc.AdmitCallerCodes)...)
 	}
 	answers := slices.Concat(s.answers(class), hooks, s.ownerAnswers(dc.OwnerCodes)).merged()
-	codes := make([]access.Code, len(answers))
+	codes := make([]errcode.Code, len(answers))
 	for i := range answers {
 		codes[i] = answers[i].Code
 	}
@@ -912,7 +913,7 @@ func (s *routeSpec) wireRequest() reflect.Type {
 
 // ownerAnswers is hookAnswers of codes on a route that may create the
 // first owner, none on any other.
-func (s *routeSpec) ownerAnswers(codes []access.Code) answers {
+func (s *routeSpec) ownerAnswers(codes []errcode.Code) answers {
 	if !s.firstOwner {
 		return nil
 	}
@@ -921,7 +922,7 @@ func (s *routeSpec) ownerAnswers(codes []access.Code) answers {
 
 // hookAnswers is what a hook declaring codes can answer: each of
 // them with a reason of its own, and internal_error.
-func hookAnswers(codes []access.Code) answers {
+func hookAnswers(codes []errcode.Code) answers {
 	if len(codes) == 0 {
 		return nil
 	}
@@ -933,9 +934,9 @@ func hookAnswers(codes []access.Code) answers {
 }
 
 // codeRank is each code's position in access.Codes().
-var codeRank = func() map[access.Code]int {
+var codeRank = func() map[errcode.Code]int {
 	codes := access.Codes()
-	m := make(map[access.Code]int, len(codes))
+	m := make(map[errcode.Code]int, len(codes))
 	for i, c := range codes {
 		m[c] = i
 	}
@@ -944,18 +945,18 @@ var codeRank = func() map[access.Code]int {
 
 // inCodesOrder dedupes codes and orders them as access.Codes() does, a code
 // it does not list after them in first-seen order.
-func inCodesOrder(codes []access.Code) []access.Code {
-	out := make([]access.Code, 0, len(codes))
+func inCodesOrder(codes []errcode.Code) []errcode.Code {
+	out := make([]errcode.Code, 0, len(codes))
 	for _, c := range codes {
 		if !slices.Contains(out, c) {
 			out = append(out, c)
 		}
 	}
-	slices.SortStableFunc(out, func(a, b access.Code) int { return rank(a) - rank(b) })
+	slices.SortStableFunc(out, func(a, b errcode.Code) int { return rank(a) - rank(b) })
 	return out
 }
 
-func rank(c access.Code) int {
+func rank(c errcode.Code) int {
 	if r, ok := codeRank[c]; ok {
 		return r
 	}

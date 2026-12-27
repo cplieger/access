@@ -14,10 +14,11 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/go/errcode"
 )
 
 // Codes is every code Answer answers.
-var Codes = []access.Code{
+var Codes = []errcode.Code{
 	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid,
 	access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeMixedCredentials,
 }

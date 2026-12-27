@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/errcode"
 )
 
 func routeNames(rs []Route) []string {
@@ -133,7 +134,7 @@ func (a *admitHook) calls() []string {
 	return slices.Clone(a.seen)
 }
 
-func hookEnv(t *testing.T, hook *admitHook, codes ...access.Code) *env {
+func hookEnv(t *testing.T, hook *admitHook, codes ...errcode.Code) *env {
 	t.Helper()
 	return newEnv(t, envOptions{handler: func(c *Config) { c.Admit, c.AdmitCodes = hook.admit, codes }})
 }
@@ -159,7 +160,7 @@ func TestAdmitOrder(t *testing.T) {
 		mixed := withBearer(request(login, body, e.sessionCookie(t, "alice")), access.NewSecret("ak_x"))
 		for name, tc := range map[string]struct {
 			r    *http.Request
-			want access.Code
+			want errcode.Code
 		}{
 			"cross_origin":      {crossSite, access.CodeCrossOrigin},
 			"method":            {wrongMethod, access.CodeMethodNotAllowed},
@@ -226,7 +227,7 @@ func TestAdmitCodes(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
 		hook := func(*http.Request, string) error { return nil }
-		build := func(admit func(*http.Request, string) error, codes ...access.Code) error {
+		build := func(admit func(*http.Request, string) error, codes ...errcode.Code) error {
 			_, err := New(Config{
 				Account: e.svc, Errors: func(http.ResponseWriter, *http.Request, access.Error) {},
 				Prefix: "/api/auth", OIDCPrefix: "/api/auth/oidc", Admit: admit, AdmitCodes: codes,
@@ -235,18 +236,18 @@ func TestAdmitCodes(t *testing.T) {
 		}
 		for _, tc := range []struct {
 			name  string
-			codes []access.Code
+			codes []errcode.Code
 			want  string
 		}{
-			{"grammar", []access.Code{"Bad-Code"}, `"Bad-Code"`},
-			{"empty", []access.Code{""}, `""`},
-			{"repeated", []access.Code{"app_x", "app_x"}, `"app_x" is listed twice`},
-			{"bad_body", []access.Code{access.CodeBadBody}, `"bad_body" is a reserved code`},
-			{"bad_request", []access.Code{"bad_request"}, `"bad_request" is a reserved code`},
-			{"internal_error", []access.Code{access.CodeInternalError}, `"internal_error" is a reserved code`},
-			{"cross_origin", []access.Code{access.CodeCrossOrigin}, `"auth_cross_origin" is a reserved code`},
-			{"https", []access.Code{access.CodeHTTPSRequired}, `"auth_https_required" is a reserved code`},
-			{"rate_limited", []access.Code{access.CodeRateLimited}, `"rate_limited" is a reserved code`},
+			{"grammar", []errcode.Code{"Bad-Code"}, `"Bad-Code"`},
+			{"empty", []errcode.Code{""}, `""`},
+			{"repeated", []errcode.Code{"app_x", "app_x"}, `"app_x" is listed twice`},
+			{"bad_body", []errcode.Code{access.CodeBadBody}, `"bad_body" is a reserved code`},
+			{"bad_request", []errcode.Code{"bad_request"}, `"bad_request" is a reserved code`},
+			{"internal_error", []errcode.Code{access.CodeInternalError}, `"internal_error" is a reserved code`},
+			{"cross_origin", []errcode.Code{access.CodeCrossOrigin}, `"auth_cross_origin" is a reserved code`},
+			{"https", []errcode.Code{access.CodeHTTPSRequired}, `"auth_https_required" is a reserved code`},
+			{"rate_limited", []errcode.Code{access.CodeRateLimited}, `"rate_limited" is a reserved code`},
 		} {
 			if err := build(hook, tc.codes...); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("%s: New = %v, want a refusal naming %s", tc.name, err, tc.want)
@@ -272,7 +273,7 @@ func TestAdmitCodes(t *testing.T) {
 		for _, tc := range []struct {
 			err                   error
 			name                  string
-			code                  access.Code
+			code                  errcode.Code
 			detail, reason, retry string
 			status                int
 			logged                bool
@@ -302,14 +303,14 @@ func TestAdmitCodes(t *testing.T) {
 	t.Run("every_route_lists_them", func(t *testing.T) {
 		t.Parallel()
 		hook := &admitHook{refuse: func(string) error { return nil }}
-		codes := []access.Code{"app_maintenance", access.CodePasswordLoginDisabled, "app_closed"}
+		codes := []errcode.Code{"app_maintenance", access.CodePasswordLoginDisabled, "app_closed"}
 		e := hookEnv(t, hook, codes...)
 		want := Descriptors(DescriptorConfig{Prefix: "/api/auth", OIDCPrefix: "/api/auth/oidc", AdmitCodes: codes})
 		for i, rt := range e.h.Routes() {
 			if n := len(rt.Codes); n < 2 || rt.Codes[n-2] != "app_maintenance" || rt.Codes[n-1] != "app_closed" {
 				t.Errorf("%s: Codes end %q, want the app codes last in their declared order", rt.Name, rt.Codes)
 			}
-			for _, c := range []access.Code{access.CodePasswordLoginDisabled, access.CodeInternalError} {
+			for _, c := range []errcode.Code{access.CodePasswordLoginDisabled, access.CodeInternalError} {
 				if !slices.Contains(rt.Codes, c) {
 					t.Errorf("%s: Codes lack %s", rt.Name, c)
 				}

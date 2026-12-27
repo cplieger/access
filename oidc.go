@@ -130,7 +130,7 @@ func (e *OIDCDiscoveryError) Unwrap() []error {
 // Malformed is a callback that repeats a response parameter (code, state,
 // error, error_description, error_uri and RFC 9207's iss; RFC 6749 section
 // 3.1) or holds a malformed one: its State is kept only when it was sent
-// once and well formed, so a callback of this flow still ends it, and Code
+// once and well formed, so a callback of this flow still ends it, and errcode.Code
 // and Error are empty. Finish refuses it before any token call.
 type OIDCCallback struct {
 	State     string

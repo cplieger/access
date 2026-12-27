@@ -49,7 +49,7 @@ type Config struct {
 	// refused without it. An access code answers with access's status and
 	// detail, any other with the *access.Error's own Status (400 to 599)
 	// and Detail. The codes join every route's Codes.
-	AdmitCodes []access.Code
+	AdmitCodes []errcode.Code
 	// AdmitCaller runs on every route that admits a caller, with the route's
 	// name and the principal its guard admitted, before the path value, the
 	// query or the body is read and before a key's use is recorded: an app
@@ -61,7 +61,7 @@ type Config struct {
 	// AdmitCallerCodes is every code AdmitCaller answers, required with it
 	// and refused without it, under AdmitCodes' rules; rate_limited is
 	// allowed too. The codes join the Codes of each route it runs on.
-	AdmitCallerCodes []access.Code
+	AdmitCallerCodes []errcode.Code
 	// Answering names the account the answer speaks for, before its first
 	// byte. With changed false, u is the person of the session the request
 	// carries, on an answer that refuses that session too. With changed true,
@@ -95,8 +95,8 @@ type Handler struct {
 	logger    *slog.Logger
 	signIn    string
 	pages     AccountPages
-	hookCodes []access.Code
-	callCodes []access.Code
+	hookCodes []errcode.Code
+	callCodes []errcode.Code
 	routes    []Route
 }
 
@@ -169,7 +169,7 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) {
 // reservedCodes are the codes access answers at its own stages around
 // Admit, plus bad_request, left to a request decoder inside a handler that
 // may have acted: a hook's refusal with one could not be told from them.
-var reservedCodes = []access.Code{
+var reservedCodes = []errcode.Code{
 	"bad_request",
 	access.CodeMixedCredentials, access.CodeBadBody, access.CodeInvalidBody, access.CodeBadQuery,
 	access.CodeBodyTooLarge, access.CodeUnsupportedMediaType, access.CodeNotFound, access.CodeMethodNotAllowed,
@@ -179,18 +179,18 @@ var reservedCodes = []access.Code{
 
 // callerReserved is reservedCodes for AdmitCaller, which may answer an app's
 // own budget as rate_limited.
-var callerReserved = slices.DeleteFunc(slices.Clone(reservedCodes), func(c access.Code) bool { return c == access.CodeRateLimited })
+var callerReserved = slices.DeleteFunc(slices.Clone(reservedCodes), func(c errcode.Code) bool { return c == access.CodeRateLimited })
 
 // checkAdmit refuses the codes of hook name without the hook or the hook
 // without them, and a code outside errcode's grammar, listed twice, or in
 // reserved.
-func checkAdmit(name string, hook bool, codes, reserved []access.Code) error {
+func checkAdmit(name string, hook bool, codes, reserved []errcode.Code) error {
 	if hook != (len(codes) > 0) {
 		return fmt.Errorf("accesshttp: Config.%s and Config.%sCodes are set together", name, name)
 	}
 	for i, c := range codes {
 		switch {
-		case !errcode.Code(c).Valid():
+		case !c.Valid():
 			return fmt.Errorf("accesshttp: Config.%sCodes: %q is not a code of a-z, 0-9 and _", name, c)
 		case slices.Contains(codes[:i], c):
 			return fmt.Errorf("accesshttp: Config.%sCodes: %q is listed twice", name, c)
@@ -204,7 +204,7 @@ func checkAdmit(name string, hook bool, codes, reserved []access.Code) error {
 // checkOwnerCodes refuses an account.Config.FirstOwner code in
 // reservedCodes or admit, or one a route that may create the first owner
 // answers itself.
-func checkOwnerCodes(codes, admit []access.Code) error {
+func checkOwnerCodes(codes, admit []errcode.Code) error {
 	for _, c := range codes {
 		switch {
 		case slices.Contains(reservedCodes, c):

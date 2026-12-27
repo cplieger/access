@@ -15,6 +15,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/go/errcode"
 )
 
 // canary is request text shaped like a secret. An error about untrusted
@@ -83,7 +84,7 @@ func TestRequestBytesReachNoLogOrAnswer(t *testing.T) {
 		{"admit_hook_error", envOptions{handler: func(c *Config) {
 			c.Admit, c.AdmitCodes = func(*http.Request, string) error {
 				return fmt.Errorf("parse tenant %q: %w", canary, &access.Error{Code: "tenant_unknown", Status: http.StatusBadRequest, Detail: "Pick a tenant."})
-			}, []access.Code{"tenant_unknown"}
+			}, []errcode.Code{"tenant_unknown"}
 		}}, func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			rt := e.route(t, "authState")
 			w := do(rt, request(rt, ""))
@@ -91,7 +92,7 @@ func TestRequestBytesReachNoLogOrAnswer(t *testing.T) {
 			return w
 		}},
 		{"admit_hook_undeclared_error", envOptions{handler: func(c *Config) {
-			c.Admit, c.AdmitCodes = func(*http.Request, string) error { return errors.New("parse tenant " + canary) }, []access.Code{"tenant_unknown"}
+			c.Admit, c.AdmitCodes = func(*http.Request, string) error { return errors.New("parse tenant " + canary) }, []errcode.Code{"tenant_unknown"}
 		}}, func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			rt := e.route(t, "authState")
 			w := do(rt, request(rt, ""))
@@ -163,7 +164,7 @@ func canaryOwner() *testOwner {
 }
 
 // requireAppCode requires w to answer 400 with an app's own code.
-func requireAppCode(t *testing.T, e *env, w *httptest.ResponseRecorder, code access.Code) {
+func requireAppCode(t *testing.T, e *env, w *httptest.ResponseRecorder, code errcode.Code) {
 	t.Helper()
 	if errs := e.errs.all(); w.Code != http.StatusBadRequest || len(errs) != 1 || errs[0].Code != code {
 		t.Fatalf("answered %d %+v, want 400 %s", w.Code, errs, code)
@@ -172,7 +173,7 @@ func requireAppCode(t *testing.T, e *env, w *httptest.ResponseRecorder, code acc
 
 // requireMarker requires w to redirect to the sign-in page with
 // auth_error=code.
-func requireMarker(t *testing.T, w *httptest.ResponseRecorder, code access.Code) {
+func requireMarker(t *testing.T, w *httptest.ResponseRecorder, code errcode.Code) {
 	t.Helper()
 	loc, err := url.Parse(location(t, w))
 	if err != nil || loc.Query().Get(markerError) != string(code) {
@@ -188,7 +189,7 @@ func TestHookCauseKeepsTheChain(t *testing.T) {
 	e := newEnv(t, envOptions{handler: func(c *Config) {
 		c.Admit, c.AdmitCodes = func(*http.Request, string) error {
 			return fmt.Errorf("parse tenant %q: %w", canary, errors.Join(sentinel, &access.Error{Code: "tenant_unknown", Status: http.StatusBadRequest}))
-		}, []access.Code{"tenant_unknown"}
+		}, []errcode.Code{"tenant_unknown"}
 	}})
 	rt := e.route(t, "authState")
 	do(rt, request(rt, ""))
