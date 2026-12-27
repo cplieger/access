@@ -75,19 +75,18 @@ func (s *Service) passkeyBegin(ctx context.Context, r *opRules, c Client, ticket
 	if _, err := s.requestLimit(c)(); err != nil {
 		return set, nil, nil, err
 	}
-	u, err := s.beginUser(ctx, ticket, entry)
+	var creds []access.PasskeyCredential
+	u, err := s.beginUserWith(ctx, ticket, entry, func(tx Tx, u *access.User) (err error) {
+		if !passkeysAllowed(ctx, tx, r.Rules, set.ID, u) {
+			return refuse(ErrPasskeysUnavailable)
+		}
+		creds, err = tx.PasskeysByUserID(ctx, u.ID)
+		return err
+	})
 	if err != nil {
 		return set, nil, nil, err
 	}
-	allowed, err := read(ctx, s, func(tx Tx) (bool, error) { return passkeysAllowed(ctx, tx, r.Rules, set.ID, u), nil })
-	switch {
-	case err != nil:
-		return set, nil, nil, err
-	case !allowed:
-		return set, nil, nil, ErrPasskeysUnavailable
-	}
-	creds, err := s.storedPasskeys(ctx, u)
-	return set, u, creds, err
+	return set, u, creds, nil
 }
 
 // passkeyHolderIn is u, the account a pending passkey finish's deciding

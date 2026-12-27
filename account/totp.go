@@ -374,11 +374,13 @@ func (s *Service) stepUpCodeUser(ctx context.Context, c Client, p access.Princip
 	if _, sessErr := requireSession(p); sessErr != nil {
 		return nil, sessErr
 	}
-	u, err := s.ownUser(ctx, p)
-	if err != nil {
-		return nil, err
-	}
-	return u, s.view(ctx, func(tx Tx) error { return s.totpStepUp(ctx, tx, r, c, u) })
+	return read(ctx, s, func(tx Tx) (*access.User, error) {
+		u, err := ownUserIn(ctx, tx, p)
+		if err != nil {
+			return nil, err
+		}
+		return u, s.totpStepUp(ctx, tx, r, c, u)
+	})
 }
 
 // totpStepUp is the code's step-up admission of u from c under r, read

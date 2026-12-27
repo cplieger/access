@@ -128,6 +128,10 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &lockedViewStore{m} }),
 		fails: []string{"rule_28_view/beside_update"}, only: true,
 	},
+	"view-reads-live": {
+		make:  memVariant(func(m *MemStore) account.Store { return &liveViewStore{m} }),
+		fails: []string{"rule_28_view/one_snapshot"}, only: true,
+	},
 	"view-drops-error": {
 		make:  memVariant(func(m *MemStore) account.Store { return &errorDroppingViewStore{m} }),
 		fails: []string{"rule_28_view/returns_fn_error"}, only: true,

@@ -6,9 +6,9 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## A store reads several records from one moment
 
-`account.Store` has one more method, `View(ctx, fn func(tx account.Tx) error) error`. Everything access reads outside an `Update` goes through it now, so records it reads together never mix two saves.
+`account.Store` has one more method, `View(ctx, fn func(tx account.Tx) error) error`. Everything `account` reads outside an `Update` goes through it now, so records it reads together never mix two saves. The `Authenticator` still looks up a session, a user or a key directly on the store.
 
-- A store of your own implements `View`: one read-only transaction over the last committed state, as `db.View` gives it on bbolt. A write inside it fails and changes nothing, and `View` returns the callback's error as it is. `accesstest.StoreContract` checks it as rule 28.
+- A store of your own implements `View`: one read-only transaction over the last committed state. [Rule 28](storage.md#the-contract-rules) says how on SQLite, PostgreSQL and bbolt. A write inside it fails and changes nothing, and `View` returns the callback's error as it is. `accesstest.StoreContract` checks it as rule 28.
 - `Rules.MethodUsable` gets that `View`'s `tx` where it got the store itself.
 - A test wrapper that catches a read on the `Store` value catches it on `View`'s `tx` instead, as it does for `Update`.
 

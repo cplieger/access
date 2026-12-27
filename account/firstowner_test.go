@@ -486,7 +486,7 @@ func TestCheckSetupTokenSpendsNothing(t *testing.T) {
 				t.Fatalf("wrong check %d = %t, %v; want false, nil", i, ok, err)
 			}
 		}
-		if _, err := f.svc.CheckSetupToken(t.Context(), localClient, wrong); !errors.Is(err, ratelimit.ErrRefused) {
+		if _, err := f.svc.CheckSetupToken(t.Context(), localClient, wrong); !errors.Is(err, ratelimit.ErrRefused) || errors.Is(err, access.ErrAuthBackend) {
 			t.Errorf("third wrong check = %v, want the IP limit's refusal", err)
 		}
 		other := localClient
@@ -512,7 +512,7 @@ func TestCheckSetupTokenSpendsNothing(t *testing.T) {
 		if err := f.svc.Shutdown(t.Context()); err != nil {
 			t.Fatalf("Shutdown: %v", err)
 		}
-		if _, err := f.svc.CheckSetupToken(t.Context(), localClient, tok); !errors.Is(err, account.ErrServiceClosed) {
+		if _, err := f.svc.CheckSetupToken(t.Context(), localClient, tok); !errors.Is(err, account.ErrServiceClosed) || errors.Is(err, access.ErrAuthBackend) {
 			t.Errorf("check after Shutdown = %v, want ErrServiceClosed", err)
 		}
 	})
@@ -521,7 +521,7 @@ func TestCheckSetupTokenSpendsNothing(t *testing.T) {
 		f := newFixture(t, options{})
 		plain := localClient
 		plain.Secure = false
-		if _, err := f.svc.CheckSetupToken(t.Context(), plain, setupToken(t, f.svc)); !errors.Is(err, access.ErrHTTPSRequired) {
+		if _, err := f.svc.CheckSetupToken(t.Context(), plain, setupToken(t, f.svc)); !errors.Is(err, access.ErrHTTPSRequired) || errors.Is(err, access.ErrAuthBackend) {
 			t.Errorf("plain check = %v, want access.ErrHTTPSRequired", err)
 		}
 	})

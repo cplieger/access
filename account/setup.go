@@ -2,6 +2,7 @@ package account
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"time"
@@ -229,7 +230,14 @@ func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token ac
 		return access.Hash{}, "", ErrSetupComplete
 	}
 	if tokenAsked(ctx, r, c) {
-		if tokErr := s.view(ctx, func(tx Tx) error { return peekSetupToken(ctx, tx, token, s.now()) }); tokErr != nil {
+		tokErr := s.view(ctx, func(tx Tx) error {
+			// Counted again beside the token: a setup that finished since has spent it.
+			if again, countErr := tx.UserCount(ctx); countErr != nil || again != 0 {
+				return cmp.Or(countErr, refuse(ErrSetupComplete))
+			}
+			return peekSetupToken(ctx, tx, token, s.now())
+		})
+		if tokErr != nil {
 			return access.Hash{}, "", tokErr
 		}
 		spend = tokenHash(token)

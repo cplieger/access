@@ -182,9 +182,9 @@ func (s *Service) declared(err error) bool {
 }
 
 // CheckSetupToken reports whether token is the live setup token, spending
-// nothing: CheckSetupTokenTx in a View.
+// nothing: CheckSetupTokenTx with a View of its own.
 func (s *Service) CheckSetupToken(ctx context.Context, c Client, token access.Secret) (bool, error) {
-	return read(ctx, s, func(tx Tx) (bool, error) { return s.CheckSetupTokenTx(ctx, tx, c, token) })
+	return s.checkSetupToken(ctx, c, token, func(peek func(tx Tx) error) error { return s.view(ctx, peek) })
 }
 
 // CheckSetupTokenTx reports whether token is the live setup token, read in
@@ -196,6 +196,12 @@ func (s *Service) CheckSetupToken(ctx context.Context, c Client, token access.Se
 // runs more than once (Store.Update's rule 5) charges per run: call it from
 // a read transaction or a callback that runs once.
 func (s *Service) CheckSetupTokenTx(ctx context.Context, tx Tx, c Client, token access.Secret) (bool, error) {
+	return s.checkSetupToken(ctx, c, token, func(peek func(tx Tx) error) error { return answer(peek(tx)) })
+}
+
+// checkSetupToken is both checks, the token read in the transaction in opens:
+// the charge stays outside it, since a store may run a callback again.
+func (s *Service) checkSetupToken(ctx context.Context, c Client, token access.Secret, in func(peek func(tx Tx) error) error) (bool, error) {
 	if _, err := s.beginOver(c.Secure); err != nil {
 		return false, err
 	}
@@ -204,7 +210,7 @@ func (s *Service) CheckSetupTokenTx(ctx context.Context, tx Tx, c Client, token 
 		return false, err
 	}
 	defer res.Cancel() // only a reservation's first settle acts
-	switch err := peekSetupToken(ctx, tx, token, s.now()); {
+	switch err := in(func(tx Tx) error { return peekSetupToken(ctx, tx, token, s.now()) }); {
 	case err == nil:
 		return true, nil
 	case errors.Is(err, access.ErrTokenInvalid), errors.Is(err, ErrSetupTokenRequired):

@@ -320,8 +320,8 @@
 //     commit and roll back with their Update (rule 5) and survive a close
 //     and a reopen (rule 20).
 //  28. View. View runs its callback on one snapshot of the last committed
-//     state: every read in it sees an Update committed before View began
-//     and none of one that commits while it runs, and it never waits on
+//     state: every read in it sees an Update committed before its first
+//     read and none of one that commits after that, and it never waits on
 //     an Update (rule 16). Every write through its tx returns an error and
 //     changes nothing, also when the callback then returns nil. View
 //     returns the callback's error so errors.Is and errors.As match it.
