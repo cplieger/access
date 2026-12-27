@@ -76,9 +76,10 @@ const logColumns = `seq, class, at, ip, actor_label, actor_user_agent, actor_key
 func scanLog(r *sql.Rows) (e account.LogEntry, err error) {
 	var ip string
 	v := &e.Event
-	if err = r.Scan(&v.Seq, &e.Class, timeOf{&e.At}, &ip, &e.ActorLabel, &e.ActorUserAgent, &e.ActorKeySuffix, &e.Detail, &v.Kind,
+	err = r.Scan(&v.Seq, &e.Class, timeOf{&e.At}, &ip, &e.ActorLabel, &e.ActorUserAgent, &e.ActorKeySuffix, &e.Detail, &v.Kind,
 		timeOf{&v.At}, &v.Method, &v.Role, listOf{&v.SessionIDs}, &v.Actor.UserID, &v.Actor.SessionID, &v.Actor.KeyID, &v.Actor.OutOfBand,
-		&v.UserID, &v.KeyID, &v.PasskeyID, &v.SSOMode, &v.PreviousSSOMode, &v.Trusted); err != nil {
+		&v.UserID, &v.KeyID, &v.PasskeyID, &v.SSOMode, &v.PreviousSSOMode, &v.Trusted)
+	if err != nil {
 		return e, err
 	}
 	if ip != "" {

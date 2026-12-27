@@ -66,7 +66,8 @@ func takeOver(ctx context.Context, today, tx *sqlitestore.Tx) error {
 			for i := range row {
 				into[i] = &row[i]
 			}
-			if err = r.Scan(into...); err != nil {
+			err = r.Scan(into...)
+			if err != nil {
 				return err
 			}
 			_, err = tx.ExecContext(ctx, "insert into "+name+"("+strings.Join(columns, ", ")+") values(?"+strings.Repeat(", ?", len(columns)-1)+")", row...)
