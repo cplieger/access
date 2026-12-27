@@ -4,6 +4,10 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## A program beside your proxy that calls over TLS itself is secure
+
+If your resolver follows [the example for `httpserver`](configuration.md#authenticator-configuration), take its new version with `ForwardingSeen`. A trusted peer that sends none of the headers a proxy writes speaks for itself, so `Secure` is `r.TLS != nil` for it. Before, such a call over HTTPS was refused as plain, for example one container calling another in a network you listed as trusted.
+
 ## access/fleet is called access/accesswire
 
 The module has the name of what it brings: access's rules on the rows of an httpwire table. `access/fleet` gets no further version, and its old tags stay.

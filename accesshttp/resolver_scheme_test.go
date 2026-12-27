@@ -25,6 +25,7 @@ type clientResolution struct {
 	PeerTrusted         bool
 	Forwarded           bool
 	UntrustedForwarding bool
+	ForwardingSeen      bool
 	ForwardedHTTPS      bool
 }
 
@@ -36,8 +37,9 @@ func clientAddr(r *http.Request, res clientResolution) access.ClientAddr {
 	switch {
 	case res.Forwarded:
 		c.Forwarded, c.Secure = res.IP, res.ForwardedHTTPS
-	case res.PeerTrusted:
+	case res.PeerTrusted && res.ForwardingSeen:
 		c.Secure = res.ForwardedHTTPS
+	case res.PeerTrusted: // a neighbour of the proxy, calling for itself
 	case !res.UntrustedForwarding:
 		c.Direct = true
 	}
@@ -53,16 +55,18 @@ var (
 // hop used TLS, which only the proxy facing the client can say, in the
 // X-Forwarded-Proto it sets. For a trusted peer the documented mapping reads
 // that scheme alone, whatever the proxy's own hop to the app used; a
-// missing or ambiguous scheme is plain. Each resolution is what
+// missing or ambiguous scheme is plain. A trusted peer that sent no header a
+// proxy writes is no proxy, so its own hop decides. Each resolution is what
 // httpserver.ResolveClient answers for the request named: its
 // ForwardedHTTPS holds only for exactly one field holding the one token
 // https.
 func TestProxySchemeDecidesSecure(t *testing.T) {
 	t.Parallel()
-	trusted := clientResolution{IP: clientIP, Peer: proxyPeer, PeerTrusted: true, Forwarded: true}
+	trusted := clientResolution{IP: clientIP, Peer: proxyPeer, PeerTrusted: true, Forwarded: true, ForwardingSeen: true}
 	httpsClient := trusted
 	httpsClient.ForwardedHTTPS = true
-	noClient := clientResolution{IP: proxyPeer, Peer: proxyPeer, PeerTrusted: true}
+	noClient := clientResolution{IP: proxyPeer, Peer: proxyPeer, PeerTrusted: true, ForwardingSeen: true}
+	neighbour := clientResolution{IP: proxyPeer, Peer: proxyPeer, PeerTrusted: true}
 	untrusted := clientResolution{IP: proxyPeer, Peer: proxyPeer, UntrustedForwarding: true}
 	direct := clientResolution{IP: clientIP, Peer: clientIP}
 	for _, tc := range []struct {
@@ -78,6 +82,8 @@ func TestProxySchemeDecidesSecure(t *testing.T) {
 		{"no_scheme_tls_upstream", true, trusted, false},
 		{"scheme_list_tls_upstream", true, trusted, false},
 		{"two_fields_tls_upstream", true, trusted, false},
+		{"neighbour_over_tls", true, neighbour, true},
+		{"neighbour_plain", false, neighbour, false},
 		{"untrusted_peer_over_tls", true, untrusted, true},
 		{"untrusted_peer_plain", false, untrusted, false},
 		{"direct_tls", true, direct, true},
