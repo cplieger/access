@@ -1,6 +1,7 @@
 package account_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"sync"
@@ -191,6 +192,51 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 			}
 		}
 		requireEnded(t, f, resume(), alice, 0)
+	})
+	// Password sign-in turned off after the person chose a password: the
+	// enrolment would report a password set that signs nobody in.
+	t.Run("password_sign_in_turned_off", func(t *testing.T) {
+		t.Parallel()
+		// Each begins the enrolment, turns password sign-in off, then finishes.
+		for name, enrol := range map[string]func(t *testing.T, f *sfFixture, ticket access.Secret, off func()) error{
+			"totp": func(t *testing.T, f *sfFixture, ticket access.Secret, off func()) error {
+				e, err := f.svc.PendingTOTPBegin(t.Context(), localClient, ticket)
+				if err != nil {
+					t.Fatalf("PendingTOTPBegin = %v", err)
+				}
+				off()
+				_, err = f.svc.PendingTOTPFinish(t.Context(), localClient, ticket, codeNow(secretOf(t, account.TOTPEnrolment{URI: e.URI, Text: e.Text})))
+				return err
+			},
+			"passkey": func(t *testing.T, f *sfFixture, ticket access.Secret, off func()) error {
+				pc, err := f.svc.PendingPasskeyBegin(t.Context(), localClient, ticket)
+				if err != nil {
+					t.Fatalf("PendingPasskeyBegin = %v", err)
+				}
+				off()
+				_, err = f.svc.PendingPasskeyFinish(t.Context(), localClient, pc.ID, bytes.NewReader(accesstest.NewPasskeyDevice(t).Register(pc.Options)))
+				return err
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				on := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
+				f := newSF(t, on, pwOptions{})
+				mustOwner(t, f.mem, "root")
+				alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+				ticket := staged(t, f, recoveryOf(t, f, alice))
+				off := func() {
+					on.DisablePasswordLogin = true
+					f.set(on)
+				}
+				if err := enrol(t, f, ticket, off); !errors.Is(err, access.ErrTokenInvalid) {
+					t.Errorf("the enrolment of a chosen password that may not sign in = %v, want ErrTokenInvalid", err)
+				}
+				if got := storedUser(t, f.mem, alice.ID); !got.PasswordHash.IsZero() {
+					t.Error("the chosen password was written")
+				}
+			})
+		}
 	})
 	// Every finish that completes a temporary password's ticket stores the
 	// user's generation raised, the password-setting ones included.

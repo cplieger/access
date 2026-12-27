@@ -280,17 +280,18 @@ func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 	if target.Owner == owner {
 		return target.Clone(), false, nil
 	}
-	if owner {
-		path, pathErr := s.ownerPathIn(ctx, tx, r, target)
-		switch {
-		case pathErr != nil:
-			return nil, false, pathErr
-		case !path || !target.Enabled || target.Role != access.RoleAdmin:
-			return nil, false, refuse(&PolicyError{Op: OpSetOwner, Reason: ReasonOwnerNeedsBreakGlass})
-		}
+	needsPath := refuse(&PolicyError{Op: OpSetOwner, Reason: ReasonOwnerNeedsBreakGlass})
+	if owner && (!target.Enabled || target.Role != access.RoleAdmin) {
+		return nil, false, needsPath
 	}
 	if writeErr := s.writeOwner(ctx, tx, j, target, owner, a, true); writeErr != nil {
 		return nil, false, writeErr
+	}
+	if owner {
+		// Judged on the row as written, since Rules.MethodUsable may read it.
+		if path, pathErr := s.ownerPathIn(ctx, tx, r, target); pathErr != nil || !path {
+			return nil, false, cmp.Or(pathErr, needsPath)
+		}
 	}
 	dormant, err = s.ownerModeIn(ctx, tx, j, target, eventActor(a))
 	if err != nil {

@@ -4,6 +4,15 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Small repairs to sign-in and to the config checks
+
+- `ratelimit.New` refuses a `Devices` that holds no key, the zero `access.Sealer`, and `oidc.Config.Validate` and `NewProvider` refuse such a `FlowSealer`. Before, the app crashed when it first sealed a cookie.
+- A person who is renamed while their own password is being checked keeps their check: a step-up, a password change and a password removal no longer refuse the right password then.
+- An owner can be enabled again, and an admin made an owner, in an app whose `Rules.MethodUsable` reads the account through its transaction. It read the account as it was before the change, so either could always be refused.
+- A role sync by single sign-on ends a temporary password's step already open, as an admin's role change does. The step answers `access.ErrTokenInvalid`.
+- When password sign-in is turned off after a person chose a new password with a temporary one, the enrolment that would finish it answers `access.ErrTokenInvalid`. It reported the password as set before, though it signed nobody in. Issue a new temporary password.
+- The app security standard's rule 6.5 says that the admin hands a temporary password to its holder alone, outside the app.
+
 ## Every change is refused once its session has ended
 
 A change a person makes to their own account now reads their session and user again inside its own write, as an admin's change already does. Before, a request sent just before the session was ended, or before the person was disabled, could still finish after it.

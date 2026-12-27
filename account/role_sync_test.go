@@ -93,12 +93,17 @@ func TestRoleSyncOnEveryPath(t *testing.T) {
 				t.Parallel()
 				f, alice, phone, signed := path(t, tc.raw)
 				invite := storeInvite(t, f.mem, access.RoleAdmin, nil)
-				mark := len(f.events.all())
+				mark, generation := len(f.events.all()), storedUser(t, f.mem, alice.ID).RecoveryGeneration
 				sess := signed()
 				if got := storedUser(t, f.mem, alice.ID).Role; got != tc.want {
 					t.Errorf("alice's role = %s, want %s", got, tc.want)
 				}
 				demoted := tc.want != access.RoleAdmin
+				// Raised, it ends a temporary password's step already open
+				// (TestTicketRecoveryGeneration).
+				if raised := storedUser(t, f.mem, alice.ID).RecoveryGeneration > generation; demoted && !raised {
+					t.Errorf("the change of role left alice's RecoveryGeneration at %d", generation)
+				}
 				if usable := inviteUsable(t, f.mem, invite); usable == demoted {
 					t.Errorf("the open admin invite is usable: %t, want %t", usable, !demoted)
 				}
