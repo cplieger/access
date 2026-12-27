@@ -42,6 +42,17 @@ func TestConfigZeroValueDefaults(t *testing.T) {
 			t.Errorf("activity writes = %d, want 3 (one per request)", n)
 		}
 	})
+	t.Run("hold cap", func(t *testing.T) {
+		t.Parallel()
+		f := newChainFixture(t)
+		a := mustAuthenticator(t, f.store, Config{})
+		p := mustAuthenticate(t, a, withSession(bearerRequest(""), f.session))
+		for range DefaultMaxHolds {
+			mustHold(t, a, p)
+		}
+		_, _, _, err := a.Hold(t.Context(), p, admitAll)
+		wantTooManyHolds(t, "the hold past the default cap", err)
+	})
 	t.Run("default client resolver", func(t *testing.T) {
 		t.Parallel()
 		a := mustAuthenticator(t, newFakeSessionStore(), Config{})

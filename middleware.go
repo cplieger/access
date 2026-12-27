@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/cplieger/access/internal/bearer"
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/access/internal/holds"
 	"github.com/cplieger/access/internal/nilcheck"
 	"github.com/cplieger/access/internal/warnlimit"
 )
@@ -33,6 +35,7 @@ type Authenticator struct {
 	proxyWarn warnlimit.Limiter
 	sessions  *sessionVerifier
 	keys      *apiKeyVerifier
+	holds     holds.Registry
 	// chain is sessions, Config.Verifier if set, then keys, which refuses
 	// every Bearer value it cannot find, so nothing after it would see a
 	// Bearer credential.
@@ -47,8 +50,9 @@ type Authenticator struct {
 // the chain: the session verifier, cfg.Verifier if set, then the API-key
 // verifier. Every zero field of cfg means its default (see [Config]). It
 // refuses, before building any verifier, a nil store, a store or cfg.Verifier
-// holding a nil pointer, map, slice, func or chan, a negative timeout or
-// throttle, a throttle not below the idle timeout, a Realm holding '"', '\'
+// holding a nil pointer, map, slice, func or chan, a negative timeout,
+// throttle or hold cap, a hold recheck outside 1s to 15s, a throttle not below
+// the idle timeout, a Realm holding '"', '\'
 // or a control character, and a Cookie [CookieConfig.Validate] refuses, so a
 // miswired app fails at startup. It WARNs once on the default cookie name.
 func New(store AuthenticatorStore, cfg Config) (*Authenticator, error) {
@@ -89,12 +93,11 @@ func addrless(v CredentialVerifier) verifyStep {
 	}
 }
 
-// syntheticAdminUser is the VALUE copied for each request the configured
-// bypass function (see Config.Bypass) grants. It is deliberately not a *User:
-// handing every bypassed request one shared pointer makes the granted
-// principal process-global mutable state, so a consumer that annotates "its"
-// user (an audit field, a role downgrade) silently rewrites the principal
-// every later bypassed request receives. Authenticate copies it per call.
+// syntheticAdminUser is the VALUE bypassPrincipal copies. It is deliberately
+// not a *User: handing every bypassed request one shared pointer makes the
+// granted principal process-global mutable state, so a consumer that
+// annotates "its" user (an audit field, a role downgrade) silently rewrites
+// the principal every later bypassed request receives.
 var syntheticAdminUser = User{
 	ID:       0,
 	Username: string(RoleAdmin),
@@ -120,9 +123,7 @@ func (a *Authenticator) Authenticate(r *http.Request) (Principal, error) {
 		return Principal{}, ErrMixedCredentials
 	}
 	if a.bypassed() {
-		// A deep copy per request, so no consumer can mutate the principal
-		// handed to any other request: User holds a slice.
-		return Principal{User: syntheticAdminUser.Clone(), Method: MethodBypass, IP: ca.IP(), Secure: ca.Secure}, nil
+		return bypassPrincipal(ca.IP(), ca.Secure), nil
 	}
 
 	ctx := r.Context()
@@ -158,8 +159,10 @@ func (a *Authenticator) Authenticate(r *http.Request) (Principal, error) {
 
 // Recheck re-validates p for a long-lived connection and returns it with
 // its deadlines re-read, writing no activity. A session principal re-reads
-// its session and user, a key principal its key and user, and any other
-// principal goes to Config.Verifier when it implements [Rechecker]; a
+// its session and user, a key principal its key and user, a bypass principal
+// asks Config.Bypass again (bare [ErrUnauthenticated] once it reports false),
+// and a custom verifier's goes to Config.Verifier when it implements
+// [Rechecker]; a
 // Rechecker's ok false with a nil error, and any principal no verifier can
 // recheck, is [ErrNotRecheckable]. Its errors and its refusal of a granted
 // principal are Authenticate's.
@@ -174,6 +177,11 @@ func (a *Authenticator) Recheck(ctx context.Context, p Principal) (Principal, er
 		q, err = a.sessions.recheck(ctx, &p)
 	case sourceAPIKey:
 		q, err = a.keys.recheck(ctx, &p)
+	case sourceBypass:
+		if !a.bypassed() {
+			return Principal{}, ErrUnauthenticated
+		}
+		q = bypassPrincipal(p.IP, p.Secure)
 	case sourceExternal:
 		rc, custom := a.cfg.Verifier.(Rechecker)
 		if !custom {
@@ -216,6 +224,12 @@ func grant(p Principal) (Principal, error) {
 	p.User = p.User.Clone()
 	p.Scopes = slices.Clone(p.Scopes)
 	return p, nil
+}
+
+// bypassPrincipal is the principal a bypassed request acts as, its User a
+// deep copy per call: User holds a slice.
+func bypassPrincipal(ip netip.Addr, secure bool) Principal {
+	return Principal{User: syntheticAdminUser.Clone(), Method: MethodBypass, IP: ip, Secure: secure, source: sourceBypass}
 }
 
 // bypassed asks the Config.Bypass hook, if any, and warns on each off-to-on

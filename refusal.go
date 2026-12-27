@@ -51,6 +51,7 @@ const (
 	CodeHTTPSRequired           Code = "auth_https_required"
 	CodeForbidden               Code = "auth_forbidden"
 	CodeRateLimited             Code = "rate_limited"
+	CodeHeldLimit               Code = "held_limit"
 	CodeBusy                    Code = "auth_busy"
 	CodeAccountsUnavailable     Code = "accounts_unavailable"
 	CodeMixedCredentials        Code = "auth_mixed_credentials" //nolint:gosec // G101: an error code, not a credential
@@ -114,6 +115,7 @@ var codeTable = [...]codeRow{
 	{CodeHTTPSRequired, "This needs HTTPS.", http.StatusForbidden},
 	{CodeForbidden, "This action is not allowed.", http.StatusForbidden},
 	{CodeRateLimited, "Too many attempts. Try again later.", http.StatusTooManyRequests},
+	{CodeHeldLimit, "Wait for an open request or stream to end, then retry.", http.StatusTooManyRequests},
 	{CodeBusy, "The server is busy. Try again shortly.", http.StatusServiceUnavailable},
 	{CodeAccountsUnavailable, "The service is unavailable. Try again shortly.", http.StatusServiceUnavailable},
 	{CodeMixedCredentials, "Send one credential, a session cookie or an API key, not both.", http.StatusBadRequest},
@@ -211,8 +213,8 @@ func NewError(code Code, reason string, err error) Error {
 	return e
 }
 
-// ErrorFor maps an error [Authenticator.Authenticate], [RequireRecentAuth]
-// or [RequireRecentFullAuth] returned to its refusal. Its Reason is empty,
+// ErrorFor maps an error [Authenticator.Authenticate], [Authenticator.Hold],
+// [RequireRecentAuth] or [RequireRecentFullAuth] returned to its refusal. Its Reason is empty,
 // so the answer names no stored state, except for [ErrRecentAuthRequired]
 // the reason the refusal carries. It reports false for any other error.
 func ErrorFor(err error) (Error, bool) {
@@ -238,6 +240,9 @@ func authenticationCode(err error) (Code, bool) {
 	}
 	if errors.Is(err, ErrRecentAuthRequired) {
 		return CodeRecentAuthRequired, true
+	}
+	if errors.Is(err, ErrTooManyHolds) {
+		return CodeHeldLimit, true
 	}
 	if ice, isICE := errors.AsType[*InvalidCredentialError](err); isICE {
 		if ice.Method == MethodAPIKey {

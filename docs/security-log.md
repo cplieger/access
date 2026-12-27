@@ -73,6 +73,8 @@ These are left out, each for its reason:
 - The log's own pruning, which is counted instead ([Retention](#retention)).
 - Changes to your `Rules` or `Policy`. `Rules` is a function and `Policy` is your code, so the library sees no change to either. Log such a change yourself with `AppendLog`, in the write that makes it.
 
+`EventKind.EndsStreams` reports whether a committed event of a kind ends the [held requests](primitives.md#held-requests) of the sessions, key or user it is about. Every kind does but `signed_in`, `setup_token_issued`, `user_enabled`, `user_approved`, `user_created`, `user_renamed`, `invite_issued`, `invite_revoked`, `method_locked`, `method_reenabled`, `sso_mode_changed`, `temporary_password_used`, `oidc_not_admitted` and `second_factor_failed`, which change no session, key, role or deadline a request was held on. A mode change ends the sessions it forbids through their own `user_sessions_revoked`. A kind `account` does not declare, such as one of your app's own, counts as ending them.
+
 ## Failed sign-ins and locks
 
 A failed attempt writes no entry. Each attempt's failure count is committed before the password is verified, successful attempts included, so an entry written there would record every success as a failure first, and the log cannot correct an entry. An entry written after verification would be a second write after the change, and would make a failed attempt cost more than a successful one.

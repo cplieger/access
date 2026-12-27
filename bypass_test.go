@@ -1,6 +1,7 @@
 package access
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -25,11 +26,8 @@ func TestAuthenticate_bypass(t *testing.T) {
 		if p.User == nil || p.User.Role != RoleAdmin || p.User.ID != 0 || p.Method != MethodBypass {
 			t.Errorf("Authenticate(bypass enabled) = %+v, want MethodBypass with a synthetic admin of ID 0", p)
 		}
-		if p.IsSession() {
-			t.Error("bypass principal passes IsSession, want not")
-		}
-		if _, err := on.Recheck(t.Context(), p); !errors.Is(err, ErrNotRecheckable) {
-			t.Errorf("Recheck(bypass principal) error = %v, want ErrNotRecheckable", err)
+		if p.IsSession() || p.IsAPIKey() {
+			t.Error("bypass principal passes IsSession or IsAPIKey, want neither")
 		}
 	})
 	t.Run("inactive hook does not authenticate", func(t *testing.T) {
@@ -66,6 +64,50 @@ func TestAuthenticate_bypass(t *testing.T) {
 				third.Role, third.Username, RoleAdmin, string(RoleAdmin))
 		}
 	})
+}
+
+// TestRecheckBypass checks that a bypass principal is checked again against
+// the bypass hook, which granted it, while the hook reports true and refused
+// once it reports false, and never handed to Config.Verifier, which did not
+// produce it.
+func TestRecheckBypass(t *testing.T) {
+	t.Parallel()
+	var on atomic.Bool
+	on.Store(true)
+	var calls atomic.Int32
+	rc := countingRechecker{calls: &calls}
+	a := mustAuthenticator(t, newFakeSessionStore(), Config{Bypass: on.Load, Verifier: rc})
+	p, err := a.Authenticate(httptest.NewRequest(http.MethodGet, "https://app.example/", nil))
+	if err != nil {
+		t.Fatalf("Authenticate(bypass on) error = %v", err)
+	}
+	q, err := a.Recheck(t.Context(), p)
+	if err != nil || q.Method != MethodBypass || q.User == nil || q.User.ID != 0 || q.User.Role != RoleAdmin || q.IP != p.IP || q.Secure != p.Secure {
+		t.Errorf("Recheck(bypass principal, hook on) = (%+v, %v), want the synthetic admin with the same IP and Secure", q, err)
+	}
+	if q.User == p.User {
+		t.Error("Recheck returned the bypass principal's own User pointer, want a copy")
+	}
+	on.Store(false)
+	if _, err := a.Recheck(t.Context(), p); !errors.Is(err, ErrUnauthenticated) {
+		t.Errorf("Recheck(bypass principal, hook off) error = %v, want ErrUnauthenticated", err)
+	}
+	if n := calls.Load(); n != 0 {
+		t.Errorf("Config.Verifier's Recheck ran %d times for a bypass principal, want 0", n)
+	}
+}
+
+// countingRechecker grants nothing and counts the rechecks it is asked for,
+// answering each as its own.
+type countingRechecker struct{ calls *atomic.Int32 }
+
+func (countingRechecker) Verify(context.Context, *http.Request) (Principal, bool, error) {
+	return Principal{}, false, nil
+}
+
+func (c countingRechecker) Recheck(_ context.Context, p Principal) (Principal, bool, error) {
+	c.calls.Add(1)
+	return p, true, nil
 }
 
 // TestBypassWarnsOnEachEdge pins the bypass logging: one Info line when the

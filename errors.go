@@ -5,8 +5,8 @@ import "errors"
 // Errors of authentication. A verifier's or the [Authenticator]'s refusal
 // carries one of the first three, [ErrHTTPSRequired] or
 // [ErrMixedCredentials]; the rest are
-// details or the answers of [RequireRecentAuth], [RequireRecentFullAuth] and
-// [Authenticator.Recheck].
+// details or the answers of [RequireRecentAuth], [RequireRecentFullAuth],
+// [Authenticator.Recheck] and [Authenticator.Hold].
 var (
 	// ErrUnauthenticated means no usable credential. It is bare when none
 	// was presented, and wraps [ErrSessionExpired] or [ErrSessionNotFound]
@@ -24,6 +24,14 @@ var (
 	// ErrNotRecheckable is the answer for a principal no verifier can
 	// re-validate.
 	ErrNotRecheckable = errors.New("access: principal cannot be rechecked")
+	// ErrTooManyHolds is [Authenticator.Hold]'s refusal of a credential
+	// already holding [Config.MaxHolds] requests.
+	ErrTooManyHolds = errors.New("access: too many held requests")
+	// ErrHoldEnded is the cause of a held context [Authenticator.Hold]
+	// ended, wrapping the refusal that ended it, or none when
+	// [Authenticator.EndHolds], a change to its user's account or a recheck
+	// answering another role, owner flag or set of scopes ended it.
+	ErrHoldEnded = errors.New("access: held request ended")
 	// ErrAccountDisabled is the detail for a credential whose user is
 	// missing or disabled.
 	ErrAccountDisabled = errors.New("access: account disabled")

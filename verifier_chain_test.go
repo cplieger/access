@@ -69,6 +69,10 @@ type recordingStore struct {
 	// touch, so a test can hold a write in flight. Change it only while no
 	// request is.
 	beforeWrite func()
+	// afterSessionRead, when set, runs after each session read has its
+	// answer, so a test can change the store between a read and its use.
+	// Change it only while no request is.
+	afterSessionRead func()
 	// writeFails is how many of the next activity writes and touches fail
 	// with errWriteFailed, each counted and storing nothing.
 	writeFails atomic.Int32
@@ -104,7 +108,11 @@ func (s *recordingStore) SessionByHash(ctx context.Context, h Hash) (*Session, b
 	if s.sessErr != nil {
 		return nil, false, s.sessErr
 	}
-	return s.fakeSessionStore.SessionByHash(ctx, h)
+	sess, ok, err := s.fakeSessionStore.SessionByHash(ctx, h)
+	if s.afterSessionRead != nil {
+		s.afterSessionRead()
+	}
+	return sess, ok, err
 }
 
 func (s *recordingStore) UserByID(ctx context.Context, id int64) (*User, bool, error) {
