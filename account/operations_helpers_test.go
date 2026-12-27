@@ -65,6 +65,7 @@ type worldOptions struct {
 	rules   func(*account.Rules)    // edits the world's rules
 	limiter func(*ratelimit.Config) // edits the permissive limits
 	hooks   account.Hooks           // the Service's test hooks
+	now     func() time.Time        // the Service's clock; the real one when nil
 	scoped  bool                    // the three key scopes configured
 	empty   bool                    // no user stored
 }
@@ -86,6 +87,9 @@ func newOpWorld(t *testing.T, o worldOptions) *opWorld {
 		c.TOTP = account.TOTPConfig{Sealer: w.sealer, Issuer: testIssuer}
 		if o.policy != nil {
 			c.Policy = o.policy
+		}
+		if o.now != nil {
+			c.Now = o.now
 		}
 	}}
 	if o.scoped {
@@ -306,7 +310,6 @@ type operation struct {
 	transport opTransport
 	empty     bool // the call needs a store with no user
 	readOnly  bool // the call writes nothing
-	direct    bool // the call writes through one store call outside Update
 	ownerOnly bool // only an owner principal passes the Policy
 	step      bool // the call reads a pending sign-in's ticket
 }
@@ -821,7 +824,7 @@ func sessionOperations() []operation {
 		{name: "Passkeys", class: classSession, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.Passkeys(ctx, p); return err }, want: none}
 		}},
-		{name: "RenamePasskey", class: classSession, transport: plainRefused, direct: true, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "RenamePasskey", class: classSession, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			id := w.storedPasskey(t, w.owner(t, p))
 			return opCall{run: func(ctx context.Context) error { return w.svc.RenamePasskey(ctx, p, id, "renamed") }, want: none}
 		}},
@@ -831,7 +834,7 @@ func sessionOperations() []operation {
 		{name: "Sessions", class: classSession, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.Sessions(ctx, p); return err }, want: none}
 		}},
-		{name: "RenameSession", class: classSession, transport: plainRefused, direct: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "RenameSession", class: classSession, transport: plainRefused, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error {
 				return w.svc.RenameSession(ctx, p, account.SessionLabel{ID: p.SessionID, Label: "laptop"})
 			}, want: none}

@@ -582,6 +582,7 @@ func TestRevokeDeletesIssuedTokens(t *testing.T) {
 			pr := f.sessionPrincipal(t, admin, time.Now())
 			if expired {
 				clock.add(2 * time.Hour)
+				pr = f.sessionPrincipalAt(t, admin, clock.now(), clock.now())
 				keys, err := f.svc.APIKeys(t.Context(), pr)
 				if err != nil || len(keys) != 4 {
 					t.Fatalf("APIKeys after expiry = %d, %v; want the expired keys still listed", len(keys), err)
@@ -616,16 +617,22 @@ func TestRevokeDeletesIssuedTokens(t *testing.T) {
 					}
 					fs := newFaultStore()
 					f, admin, fam, tok := setup(t, fs, c)
-					pr := f.sessionPrincipal(t, admin, time.Now())
+					now := time.Now()
 					if expired {
 						c.add(2 * time.Hour)
+						now = c.now()
 					}
+					pr := f.sessionPrincipalAt(t, admin, now, now)
 					if panics {
 						fs.panicWrite(n)
-						crash(func() { _ = f.svc.RevokeAPIKey(t.Context(), pr, fam.p.key.ID) })
+						if !crash(func() { _ = f.svc.RevokeAPIKey(t.Context(), pr, fam.p.key.ID) }) {
+							t.Errorf("write %d did not panic", n)
+						}
 					} else {
 						fs.failWrite(n)
-						_ = f.svc.RevokeAPIKey(t.Context(), pr, fam.p.key.ID)
+						if err := f.svc.RevokeAPIKey(t.Context(), pr, fam.p.key.ID); !errors.Is(err, access.ErrAuthBackend) {
+							t.Errorf("RevokeAPIKey with write %d failing = %v, want ErrAuthBackend", n, err)
+						}
 					}
 					if got := len(keysOf(t, f.mem, admin.ID)); got != 4 {
 						t.Errorf("write %d, panic %t: keys = %d, want all four", n, panics, got)

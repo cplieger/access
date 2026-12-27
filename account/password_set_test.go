@@ -332,6 +332,28 @@ func TestSetPasswordCurrent(t *testing.T) {
 			}
 		}
 	})
+	t.Run("first_password_after_another", func(t *testing.T) {
+		t.Parallel()
+		fs := newFaultStore()
+		p := newPW(t, pwOptions{store: fs})
+		u := passwordUser(t, p.mem, nil, "alice", "")
+		pr, _ := p.signedInVia(t, u, access.MethodPasskey)
+		other := seedHash(t, p.hasher, newPassword)
+		fs.onUpdate(func(ctx context.Context, _ int) {
+			fs.onUpdate(nil)
+			cur := storedUser(t, p.mem, u.ID)
+			cur.PasswordHash = other
+			if err := p.mem.UpdateUser(ctx, cur); err != nil {
+				t.Errorf("UpdateUser: %v", err)
+			}
+		})
+		if _, err := p.setPassword(t.Context(), pr, "", "first-horse-battery-1"); !errors.Is(err, account.ErrCurrentPasswordRequired) {
+			t.Errorf("a first password after another was stored = %v, want ErrCurrentPasswordRequired", err)
+		}
+		if !p.verifies(t, u, newPassword) {
+			t.Error("the stored password is not the one that was stored first")
+		}
+	})
 	t.Run("racing_first_passwords", func(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
@@ -350,8 +372,9 @@ func TestSetPasswordCurrent(t *testing.T) {
 			t.Fatalf("the unheld first password = %v", err)
 		}
 		release()
-		if err := <-held; !errors.Is(err, account.ErrCurrentPasswordRequired) {
-			t.Errorf("the held first password = %v, want ErrCurrentPasswordRequired", err)
+		// The one that committed first ended every other session of alice.
+		if err := <-held; !errors.Is(err, account.ErrSessionGone) {
+			t.Errorf("the held first password = %v, want ErrSessionGone", err)
 		}
 		if !p.verifies(t, u, newPassword) {
 			t.Error("the stored password is not the one that committed first")

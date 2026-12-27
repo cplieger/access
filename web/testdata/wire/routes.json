@@ -6866,7 +6866,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -7409,7 +7410,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -7551,7 +7553,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -7654,7 +7657,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -8028,7 +8032,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -8308,7 +8313,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },

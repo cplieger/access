@@ -12,8 +12,8 @@ const maxDisplayRunes = 128
 // UpdateProfile sets p's own display name to the
 // [access.NormalizeDisplayName] form of displayName, at most 128 code points
 // (*TextError); a name that maps to empty clears it. p must be a full session
-// (ErrSessionRequired); a user deleted since p was verified is
-// ErrSessionGone. It returns p's Me view from c as committed, read inside
+// (ErrSessionRequired), live when the name is written (ErrSessionGone). It
+// logs no event and returns p's Me view from c as committed, read inside
 // the same Update, so a failed read rolls the name back.
 func (s *Service) UpdateProfile(ctx context.Context, c Client, p access.Principal, displayName string) (Me, error) {
 	r, beginErr := s.beginOver(c.Secure && p.Secure)
@@ -28,13 +28,10 @@ func (s *Service) UpdateProfile(ctx context.Context, c Client, p access.Principa
 		return Me{}, textErr
 	}
 	var me Me
-	err := s.update(ctx, func(tx Tx) error {
-		u, found, err := tx.UserByID(ctx, p.User.ID)
-		switch {
-		case err != nil:
+	err := s.change(ctx, byClient(As(p), c), func(tx Tx, _ *journal) error {
+		u, err := ownUserIn(ctx, tx, p)
+		if err != nil {
 			return err
-		case !found:
-			return refuse(ErrSessionGone)
 		}
 		u.DisplayName, u.UpdatedAt = displayName, s.now()
 		if updErr := tx.UpdateUser(ctx, u); updErr != nil {

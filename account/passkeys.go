@@ -243,7 +243,7 @@ func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal,
 		rot   rotated
 		shown access.Secret
 	)
-	err = s.issuingChange(ctx, by(As(p)), sess, false, func(tx Tx, j *journal, code *issuable) error {
+	err = s.issuingChange(ctx, by(As(p)).within(s.recentAuth, r), sess, false, func(tx Tx, j *journal, code *issuable) error {
 		u, userErr := s.addAuthorityIn(ctx, tx, r, p, entry.proof)
 		if userErr != nil {
 			return userErr
@@ -489,7 +489,8 @@ func (s *Service) Passkeys(ctx context.Context, p access.Principal) ([]Passkey, 
 // RenamePasskey renames p's own passkey id, for a full session, with
 // passkeys on or not, to the [access.NormalizeDisplayName] form of name, at
 // most 128 code points (a *TextError with Field label); a name that maps to
-// empty clears it. A passkey p's user does not hold is ErrNotFound.
+// empty clears it. A passkey p's user does not hold is ErrNotFound, and a p
+// no longer live ErrSessionGone.
 func (s *Service) RenamePasskey(ctx context.Context, p access.Principal, id int64, name string) error {
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
@@ -501,10 +502,9 @@ func (s *Service) RenamePasskey(ctx context.Context, p access.Principal, id int6
 	if err != nil {
 		return err
 	}
-	if err = s.store.RenamePasskey(ctx, access.PasskeyRef{ID: id, UserID: p.User.ID}, name); err != nil {
-		return answer(refusedBy(err, ErrNotFound))
-	}
-	return nil
+	return s.change(ctx, by(As(p)), func(tx Tx, _ *journal) error {
+		return refusedBy(tx.RenamePasskey(ctx, access.PasskeyRef{ID: id, UserID: p.User.ID}, name), ErrNotFound)
+	})
 }
 
 // RemovePasskey removes p's own passkey id, for a full session within
@@ -539,7 +539,7 @@ func (s *Service) RemovePasskey(ctx context.Context, c Client, p access.Principa
 		}
 	}
 	defer pr.cancel()
-	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
+	err = s.change(ctx, by(As(p)).within(s.recentAuth, r), func(tx Tx, j *journal) error {
 		return s.removePasskeyIn(ctx, tx, j, r, p, gone, held, &pr, rm.EndOtherSessions)
 	})
 	pr.settle(err)
