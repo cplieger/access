@@ -113,9 +113,9 @@ var (
 	ErrNoUsableMethod = errors.New("account: this app allows no method this sign-in's next step needs")
 	// ErrResetLeavesEnrolment is a ResetSecondFactor under
 	// Rules.RequireSecondFactor that would leave the user a password and no
-	// second factor: only a known browser could bind the next one, which
-	// after a lost phone is the phone's. SetTemporaryPassword recovers the
-	// user from any browser.
+	// second factor: only a known browser could bind the next one, and
+	// after a lost phone the phone's is one. SetTemporaryPassword recovers
+	// the user from any browser.
 	ErrResetLeavesEnrolment = errors.New("account: the reset would leave only an enrolment from a known browser; issue a temporary password instead")
 	// ErrEnrolNeedsKnownDevice is a password sign-in that would bind the
 	// account's first second factor from a device no secure sign-in of it

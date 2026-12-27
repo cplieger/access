@@ -33,8 +33,9 @@ func (s *Service) ResetSecondFactor(ctx context.Context, a Actor, userID int64) 
 }
 
 // resetIn is ResetSecondFactor's change: the Policy, existence, the
-// break-glass guard, then the deletions and the enrolment they may leave. A record kept dormant, by TOTP
-// unwired or off or by the SSO mode, is deleted like a usable one.
+// break-glass guard, then the deletions and the enrolment they would leave.
+// A record kept dormant, by TOTP unwired or off or by the SSO mode, is
+// deleted like a usable one.
 func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64) error {
 	target, err := s.adminTargetIn(ctx, tx, OpResetSecondFactor, a, userID)
 	if err != nil {
@@ -67,14 +68,14 @@ func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, r opRules, a A
 	return s.endInvitesIn(ctx, tx, j, target, actor)
 }
 
-// enrolmentLeftIn refuses, as ErrResetLeavesEnrolment, a u with no second
-// factor left whose next password sign-in would have to bind one.
+// enrolmentLeftIn refuses, as ErrResetLeavesEnrolment, a u with a password
+// and no second factor left, under breakGlassRuleIn: the next password
+// sign-in would have to bind one. A password the SSO mode or
+// Rules.DisablePasswordLogin rests counts too, since a later change of
+// either wakes it.
 func (s *Service) enrolmentLeftIn(ctx context.Context, tx Tx, r opRules, u *access.User) error {
-	if !r.RequireSecondFactor || u.PasswordHash.IsZero() {
-		return nil
-	}
-	mode, err := storedMode(ctx, tx)
-	if err != nil || mode.dormantFor(u) {
+	r, err := breakGlassRuleIn(ctx, tx, r)
+	if err != nil || !r.RequireSecondFactor || u.PasswordHash.IsZero() {
 		return err
 	}
 	held, err := s.secondFactorHeld(ctx, tx, r, u)

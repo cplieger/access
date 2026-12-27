@@ -4,12 +4,13 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
-## A second-factor reset no longer leaves the lost phone in charge
+## A second-factor reset is refused where it would leave the lost phone in charge
 
-While `Rules.RequireSecondFactor` is on, a user with a password and no second factor binds one at the next sign-in, from a browser the account already knows. After `ResetSecondFactor` for a lost phone that was the phone's own browser, and the holder's new one was refused.
+While `Rules.RequireSecondFactor` is on, a user with a password and no second factor binds one at the next sign-in, from a browser the account already knows. After `ResetSecondFactor` for a lost phone, the phone's own browser was still known, and the holder's new one was refused.
 
 - `ResetSecondFactor` now answers `account.ErrResetLeavesEnrolment` and changes nothing for a user it would leave a password and no usable passkey, while the rule is on.
-- Show the host the remedy: `SetTemporaryPassword`, which clears the lost second factor too and opens the enrolment on any browser.
+- Show the host the remedy: `SetTemporaryPassword`, which clears the lost second factor too and opens the enrolment on any browser. It deletes the user's API keys unless `KeepKeys` is set.
+- A reset made while the rule is off does not end the phone's trust. [The admin's reset](totp.md#the-admins-reset) says what to do before you turn the rule on.
 
 ## An admin's invites end when their account is given back
 

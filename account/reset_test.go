@@ -249,8 +249,8 @@ func TestResetSecondFactorDormant(t *testing.T) {
 // user left with a password alone binds a first factor at the next sign-in,
 // from a known browser only. After a lost phone that is the phone's browser,
 // and the holder's new one is not, so the reset refuses and changes nothing.
-// A user a usable passkey is left to, or without the rule, or whose password
-// the SSO mode keeps dormant, is reset.
+// A user a usable passkey is left to, or without the rule or a password, is
+// reset. A dormant password refuses too: a later SSO mode wakes it.
 func TestResetSecondFactorLeavesNoEnrolment(t *testing.T) {
 	t.Parallel()
 	required := func(r *account.Rules) { r.RequireSecondFactor = true }
@@ -273,7 +273,7 @@ func TestResetSecondFactorLeavesNoEnrolment(t *testing.T) {
 			w.alice.PasswordHash = access.Hash{}
 			linkIdentity(t, w.mem, w.alice, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice"})
 		}},
-		{name: "dormant_password", rules: required, arrange: func(t *testing.T, w *opWorld) {
+		{name: "dormant_password", rules: required, want: account.ErrResetLeavesEnrolment, arrange: func(t *testing.T, w *opWorld) {
 			linkIdentity(t, w.mem, w.alice, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice"})
 			if err := w.mem.SetSSOMode(t.Context(), account.SSOForLinked); err != nil {
 				t.Fatalf("SetSSOMode: %v", err)
@@ -287,6 +287,9 @@ func TestResetSecondFactorLeavesNoEnrolment(t *testing.T) {
 				t.Fatalf("DeleteUserPasskeys: %v", err)
 			}
 			sealTOTP(t, w.mem, w.sealer, w.alice)
+			if err := w.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: w.alice.ID, Hash: someHash}); err != nil {
+				t.Fatalf("SetRecoveryCode: %v", err)
+			}
 			putSession(t, w.mem, liveSession(t, w.alice))
 			if tc.arrange != nil {
 				tc.arrange(t, w)
@@ -299,6 +302,9 @@ func TestResetSecondFactorLeavesNoEnrolment(t *testing.T) {
 			_, held := totpRecord(t, w.mem, w.alice.ID)
 			if held != (tc.want != nil) {
 				t.Errorf("alice holds an authenticator app after the reset: %t, want %t", held, tc.want != nil)
+			}
+			if _, found, err := w.mem.RecoveryCodeByUserID(t.Context(), w.alice.ID); err != nil || found != (tc.want != nil) {
+				t.Errorf("alice holds a recovery code after the reset: %t, %v; want %t", found, err, tc.want != nil)
 			}
 			if tc.want == nil {
 				return
