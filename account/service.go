@@ -15,6 +15,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/nilcheck"
+	"github.com/cplieger/access/internal/rightlist"
 	"github.com/cplieger/access/internal/sessionrule"
 	"github.com/cplieger/access/internal/warnlimit"
 	"github.com/cplieger/access/internal/wiring"
@@ -209,6 +210,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		return nil, err
 	}
 	sessionrule.Install(s.authn, s.verifyPolicy, s.appliedRule)
+	rightlist.Set(s.authn, s.everyRight())
 	sweepCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.cancel = cancel
 	go s.run(sweepCtx)

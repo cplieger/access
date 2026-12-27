@@ -302,8 +302,12 @@ func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 	if owner && !target.Enabled {
 		return nil, false, needsPath
 	}
+	managed := manages(target)
 	if writeErr := s.writeOwner(ctx, tx, j, target, owner, a, true); writeErr != nil {
 		return nil, false, writeErr
+	}
+	if endErr := s.endFlagSessions(ctx, tx, j, target, managed, eventActor(a)); endErr != nil {
+		return nil, false, endErr
 	}
 	if owner {
 		// Judged on the row as written, since Rules.MethodUsable may read it.
@@ -316,6 +320,22 @@ func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 		return nil, false, err
 	}
 	return target.Clone(), dormant, nil
+}
+
+// endFlagSessions ends every session of u, whose owner flag changed, when that
+// gave them access.RightUsers or took it, as giving or taking the right does;
+// managed is whether they had it before.
+func (s *Service) endFlagSessions(ctx context.Context, tx Tx, j *journal, u *access.User, managed bool, actor EventActor) error {
+	if managed == manages(u) {
+		return nil
+	}
+	ended, err := tx.DeleteUserSessions(ctx, u.ID, "")
+	if err != nil {
+		return err
+	}
+	slices.Sort(ended)
+	s.addRevoked(j, u.ID, ended, actor)
+	return nil
 }
 
 // ownerModeIn is the stored mode's effect of u's new owner flag, inside
@@ -339,7 +359,7 @@ func (s *Service) ownerModeIn(ctx context.Context, tx Tx, j *journal, u *access.
 }
 
 // storedActor is a with a principal's user replaced by its row in users,
-// read inside the Update: an owner flag changes without ending sessions,
+// read inside the Update: an owner flag can change without ending sessions,
 // so the principal's copy can be stale. A principal whose user is gone
 // keeps its copy, which the Policy refuses as any other.
 func storedActor(a Actor, users []access.User) Actor {
@@ -357,7 +377,8 @@ func storedActor(a Actor, users []access.User) Actor {
 // every Policy, before any write: only an owner's session acts on an owner
 // (owner_target) and on somebody who manages users (admin_target), an owner's
 // rights never change (owner_rights), and no change leaves no enabled owner
-// (last_owner). An out-of-band actor passes the first two. A nil Target passes, so existence is answered after.
+// (last_owner). An out-of-band actor
+// passes the first two. A nil Target passes, so existence is answered after.
 func ownerGuard(d *Decision) error {
 	t := d.Target
 	switch {
@@ -371,6 +392,15 @@ func ownerGuard(d *Decision) error {
 		return &PolicyError{Op: d.Op, Reason: ReasonOwnerRights}
 	case removesOwner(d) && isOwner(t) && !otherOwner(d.Users, t.ID):
 		return &PolicyError{Op: d.Op, Reason: ReasonLastOwner}
+	}
+	return nil
+}
+
+// flagGuard is the rule on the owner flag, for every Policy: only an owner's
+// session or an out-of-band actor gives or takes it.
+func flagGuard(d *Decision) error {
+	if d.Op == OpSetOwner && !d.Actor.isOutOfBand() && !actsAsOwner(d) {
+		return &PolicyError{Op: d.Op, Reason: ReasonNotOwner}
 	}
 	return nil
 }

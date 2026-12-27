@@ -353,7 +353,7 @@ func (s *Service) AllAPIKeys(ctx context.Context, a Actor) ([]ListedKey, error) 
 			return refuse(polErr)
 		}
 		var listErr error
-		listed, listErr = listKeys(ctx, tx)
+		listed, listErr = s.listKeys(ctx, tx)
 		return listErr
 	})
 	if err != nil {
@@ -364,7 +364,7 @@ func (s *Service) AllAPIKeys(ctx context.Context, a Actor) ([]ListedKey, error) 
 
 // listKeys reads every key by ID with its user's username from tx; a key
 // whose user tx lacks gets an empty Username.
-func listKeys(ctx context.Context, tx Tx) ([]ListedKey, error) {
+func (s *Service) listKeys(ctx context.Context, tx Tx) ([]ListedKey, error) {
 	keys, err := tx.ListAPIKeys(ctx)
 	if err != nil {
 		return nil, err
@@ -382,7 +382,7 @@ func listKeys(ctx context.Context, tx Tx) ([]ListedKey, error) {
 	for i := range keys {
 		listed[i] = ListedKey{Key: keys[i]}
 		if u := holders[keys[i].UserID]; u != nil {
-			listed[i].Username, listed[i].Counting = u.Username, CountingRights(&keys[i], u)
+			listed[i].Username, listed[i].Counting = u.Username, s.CountingRights(&keys[i], u)
 		}
 	}
 	return listed, nil

@@ -301,7 +301,7 @@ type ListedUser struct {
 // ListedKey is one row of the admin key list.
 type ListedKey struct {
 	Username string // the key's user's username; empty when its user row is gone
-	// Counting are the rights of Key that count now (CountingRights).
+	// Counting are the rights of Key that count now (Service.CountingRights).
 	Counting []string
 	Key      access.Key
 }

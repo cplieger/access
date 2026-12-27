@@ -89,7 +89,7 @@ func (s *Service) KeyLive(ctx context.Context, tx Tx, id int64) (KeyLiveness, er
 		out.State = KeyStateOwnerDisabled
 	default:
 		out.State, out.PreviousLive = KeyStateLive, key.PreviousSecretUsable(now)
-		out.Rights = CountingRights(key, holder)
+		out.Rights = s.CountingRights(key, holder)
 	}
 	return out, nil
 }

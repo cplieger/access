@@ -232,7 +232,7 @@ func serveKeys(h *Handler, c *call) error {
 	}
 	views, now := make([]KeyView, len(keys)), time.Now()
 	for i := range keys {
-		views[i] = keyView(&keys[i], account.CountingRights(&keys[i], c.p.User), "", now)
+		views[i] = keyView(&keys[i], h.acct.CountingRights(&keys[i], c.p.User), "", now)
 	}
 	c.answer(views)
 	return nil
@@ -254,7 +254,7 @@ func serveKeyCreate(h *Handler, c *call) error {
 		h.setIssued(c.w, created.Issued)
 	}
 	c.created(strconv.FormatInt(created.Key.ID, 10))
-	c.answer(KeyCreatedResponse{Key: created.Plaintext.Reveal(), Details: keyView(&created.Key, account.CountingRights(&created.Key, c.p.User), "", time.Now())})
+	c.answer(KeyCreatedResponse{Key: created.Plaintext.Reveal(), Details: keyView(&created.Key, h.acct.CountingRights(&created.Key, c.p.User), "", time.Now())})
 	return nil
 }
 
@@ -278,7 +278,7 @@ func serveKeyRotate(h *Handler, c *call) error {
 		return err
 	}
 	h.setIssued(c.w, rotated.Issued)
-	c.answer(KeyCreatedResponse{Key: rotated.Plaintext.Reveal(), Details: keyView(&rotated.Key, account.CountingRights(&rotated.Key, c.p.User), "", time.Now())})
+	c.answer(KeyCreatedResponse{Key: rotated.Plaintext.Reveal(), Details: keyView(&rotated.Key, h.acct.CountingRights(&rotated.Key, c.p.User), "", time.Now())})
 	return nil
 }
 

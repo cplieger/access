@@ -9102,6 +9102,7 @@
         "reasons": [
           "admin_target",
           "last_owner",
+          "not_owner",
           "owner_needs_break_glass",
           "owner_target"
         ],

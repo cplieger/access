@@ -32,6 +32,27 @@ func (s stubVerifier) Verify(context.Context, *http.Request) (Principal, bool, e
 	return s.p, s.ok, s.err
 }
 
+// A custom verifier that hands back a principal a built-in verifier made, such
+// as one kept behind a short-lived ticket, grants its own: no session, no key
+// and no right.
+func TestCustomVerifierGrantsNoBuiltInPrincipal(t *testing.T) {
+	t.Parallel()
+	for name, source := range map[string]principalSource{"session": sourceSession, "key": sourceAPIKey, "bypass": sourceBypass} {
+		kept := Principal{User: &User{ID: 7, Username: "root", Owner: true, Enabled: true}, Method: "ticket", Rights: adminRights, source: source}
+		a, err := New(newFakeSessionStore(), Config{Verifier: stubVerifier{p: kept, ok: true}})
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		got, err := a.Authenticate(bearerRequest("ticket"))
+		if err != nil {
+			t.Fatalf("%s: Authenticate = %v", name, err)
+		}
+		if got.IsSession() || got.IsAPIKey() || got.May("read") {
+			t.Errorf("%s: session %t, key %t, May(read) %t; want none", name, got.IsSession(), got.IsAPIKey(), got.May("read"))
+		}
+	}
+}
+
 // isZeroPrincipal reports whether every field of p is zero.
 func isZeroPrincipal(p Principal) bool {
 	return reflect.ValueOf(p).IsZero()

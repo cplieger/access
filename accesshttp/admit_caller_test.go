@@ -142,6 +142,22 @@ func TestAdmitCallerDecides(t *testing.T) {
 	}
 }
 
+// A hook that asks for a right names it as access does.
+func TestAdmitCallerNamesTheRight(t *testing.T) {
+	t.Parallel()
+	hook := &callerHook{refuse: func(string, access.Principal) error {
+		e := access.RightRequired("read", nil)
+		return &e
+	}}
+	e := newEnv(t, envOptions{handler: func(c *Config) {
+		c.AdmitCaller, c.AdmitCallerCodes = hook.admit, []errcode.Code{access.CodeRightRequired}
+	}})
+	got := e.requireRefused(t, do(e.route(t, "authSessions"), e.post(t, "authSessions", "", e.rootSession(t))), access.CodeRightRequired)
+	if got.Right != "read" || !strings.Contains(got.Detail, `"read"`) {
+		t.Errorf("right %q, detail %q; want read in both", got.Right, got.Detail)
+	}
+}
+
 // TestAdmitCallerRateLimits: RFC 9110 §10.2.3 and RFC 6585 §4. The app's own
 // budget for a key answers 429 with Retry-After, though access answers that
 // code itself elsewhere.

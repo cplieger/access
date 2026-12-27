@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/access/gate"
+	"github.com/cplieger/access/internal/rightlist"
 )
 
 // TestNewRefuses: every table New must refuse comes back as an error naming
@@ -123,5 +124,21 @@ func TestNewAccepts(t *testing.T) {
 	}
 	if _, err := gate.New(gate.Config{Authenticator: f.authn, Errors: writeError}, routes, handlersFor(&served{}, routes)); err != nil {
 		t.Errorf("New: %v", err)
+	}
+}
+
+// Once account.New named the app's rights to the Authenticator, a row with
+// another one is a misspelling, which would admit owners alone.
+func TestNewRefusesARightOutsideTheList(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	rightlist.Set(f.authn, []string{"read"})
+	for right, want := range map[string]string{"read": "", "raed": `"raed" is not in account.Config.Rights`} {
+		_, err := gate.New(gate.Config{Authenticator: f.authn, Errors: writeError}, []gate.Route{
+			{Name: "x", Method: http.MethodGet, Path: "/x", Class: gate.Either, Right: right},
+		}, map[string]http.Handler{"x": http.NotFoundHandler()})
+		if got := err != nil; got != (want != "") || got && !strings.Contains(err.Error(), want) {
+			t.Errorf("a row with the right %q = %v, want an error with %q", right, err, want)
+		}
 	}
 }

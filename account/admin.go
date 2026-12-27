@@ -312,9 +312,13 @@ func (s *Service) authorizeChange(ctx context.Context, actor Actor, target *acce
 	return s.authorizeOwned(ctx, &Decision{Op: OpRename, Actor: actor, Target: target, Users: users})
 }
 
-// authorizeOwned is authorize, then ownerGuard and givesGuard on the allowed d.
+// authorizeOwned is authorize, then flagGuard, ownerGuard and givesGuard on
+// the allowed d.
 func (s *Service) authorizeOwned(ctx context.Context, d *Decision) error {
 	if err := s.authorize(ctx, *d); err != nil {
+		return err
+	}
+	if err := flagGuard(d); err != nil {
 		return err
 	}
 	if err := ownerGuard(d); err != nil {

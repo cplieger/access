@@ -169,16 +169,18 @@ func (s *Service) checkRuleNames(r *Rules) error {
 // nothing.
 func (s *Service) noneLeft(rights []string) bool { return len(rights) == 0 && len(s.rights) != 0 }
 
-// CountingRights is the rights of k that count while its user is u: those u has
-// as well.
-func CountingRights(k *access.Key, u *access.User) []string {
-	var out []string
-	for _, right := range k.Rights {
-		if u.May(right) {
-			out = append(out, right)
-		}
-	}
-	return out
+// counted is u with the rights of the app's list alone, as an actor's user is
+// read inside an Update; the Authenticator cuts a request's the same way.
+func (s *Service) counted(u *access.User) *access.User {
+	c := u.Clone()
+	c.Rights = s.orderRights(u.Rights)
+	return c
+}
+
+// CountingRights is the rights of k that count while its user is u: those of
+// the app's list that u has as well.
+func (s *Service) CountingRights(k *access.Key, u *access.User) []string {
+	return slices.DeleteFunc(s.orderRights(k.Rights), func(right string) bool { return !u.May(right) })
 }
 
 // manages reports whether u manages the others: an owner or a holder of

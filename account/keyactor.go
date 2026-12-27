@@ -39,7 +39,7 @@ func (s *Service) keyAuthority(ctx context.Context, tx Tx, op Operation, ref acc
 	if !found ||
 		(ref.UserID != 0 && key.UserID != ref.UserID) ||
 		keyExpired(key, s.now()) ||
-		!slices.Contains(key.Rights, right) {
+		!s.hasRight(right) || !slices.Contains(key.Rights, right) {
 		return Actor{}, nil, notCurrent
 	}
 	holder, found, err := tx.UserByID(ctx, key.UserID)
@@ -50,11 +50,11 @@ func (s *Service) keyAuthority(ctx context.Context, tx Tx, op Operation, ref acc
 		return Actor{}, nil, notCurrent
 	}
 	return As(access.Principal{
-		User:             holder,
+		User:             s.counted(holder),
 		Method:           access.MethodAPIKey,
 		KeyID:            key.ID,
 		KeyLabel:         key.Label,
-		Rights:           slices.Clone(key.Rights),
+		Rights:           s.orderRights(key.Rights),
 		AbsoluteDeadline: key.ExpiresAt,
 	}), key, nil
 }

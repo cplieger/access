@@ -313,6 +313,9 @@ func (h *Handler) hookRefusal(c *call, err error, declared []errcode.Code) acces
 	case !ok || !slices.Contains(declared, ae.Code):
 	case access.StatusOf(ae.Code) != 0:
 		e := access.NewError(ae.Code, ae.Reason, cause)
+		if ae.Code == access.CodeRightRequired && ae.Right != "" {
+			e = access.RightRequired(ae.Right, cause)
+		}
 		if ae.RetryAfter > 0 {
 			e.RetryAfter = ae.RetryAfter
 		}

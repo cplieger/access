@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/rightlist"
 	"github.com/cplieger/access/internal/scopetoken"
 )
 
@@ -42,7 +44,7 @@ func checkTable(cfg *Config, routes []Route, handlers map[string]http.Handler) e
 		} else {
 			patterns[pattern] = true
 		}
-		errs = append(errs, checkRoute(rt)...)
+		errs = append(errs, checkRoute(cfg.Authenticator, rt)...)
 		if handlers[rt.Name] == nil {
 			errs = append(errs, fmt.Errorf("gate: New: route %q has no handler", rt.Name))
 		}
@@ -61,7 +63,7 @@ func checkTable(cfg *Config, routes []Route, handlers map[string]http.Handler) e
 }
 
 // checkRoute returns every way rt breaks Route's rules.
-func checkRoute(rt *Route) []error {
+func checkRoute(authn *access.Authenticator, rt *Route) []error {
 	var errs []error
 	bad := func(format string, args ...any) {
 		errs = append(errs, fmt.Errorf("gate: New: route %q: "+format, append([]any{rt.Name}, args...)...))
@@ -84,8 +86,12 @@ func checkRoute(rt *Route) []error {
 	default:
 		bad("class %d is not Public, Session, Key or Either", rt.Class)
 	}
-	if rt.Right != "" && !scopetoken.Valid(rt.Right) {
+	switch {
+	case rt.Right == "":
+	case !scopetoken.Valid(rt.Right):
 		bad("right %q is not one RFC 6750 scope-token", rt.Right)
+	case authn != nil && !rightlist.Known(authn, rt.Right):
+		bad("right %q is not in account.Config.Rights", rt.Right)
 	}
 	if rt.Passive && rt.Class == Public {
 		bad("Passive on a Public route, which authenticates nothing")

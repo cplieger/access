@@ -165,7 +165,7 @@ func (h *hold) admits(q *Principal, done <-chan struct{}) error {
 // deadline, so a store that does not answer keeps no hold open.
 func (h *hold) check(p Principal) (Principal, error) { //nolint:gocritic // hugeParam: p is the caller's copy, as Recheck takes it
 	if h.lifetime {
-		return grant(p)
+		return h.a.grant(p)
 	}
 	now := h.a.sessions.now()
 	end := now.Add(h.a.cfg.HoldRecheck)

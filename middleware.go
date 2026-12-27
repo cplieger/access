@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/internal/holds"
 	"github.com/cplieger/access/internal/nilcheck"
+	"github.com/cplieger/access/internal/rightlist"
 	"github.com/cplieger/access/internal/warnlimit"
 )
 
@@ -44,6 +45,23 @@ type Authenticator struct {
 	// bypassOn is the bypass hook's answer on the last request that asked
 	// it, so each off-to-on edge warns once.
 	bypassOn atomic.Bool
+	// rights is the names of the app's list (rightlist.Set); nil until then.
+	rights atomic.Pointer[[]string]
+}
+
+func init() {
+	rightlist.Set = func(authn any, names []string) {
+		names = slices.Clone(names)
+		authenticatorOf("rightlist.Set", authn).rights.Store(&names)
+	}
+	rightlist.Known = func(authn any, right string) bool {
+		return authenticatorOf("rightlist.Known", authn).knowsRight(right)
+	}
+}
+
+func (a *Authenticator) knowsRight(right string) bool {
+	known := a.rights.Load()
+	return known == nil || slices.Contains(*known, right)
 }
 
 // New builds the one session configuration (cookie, timeouts, throttle) and
@@ -68,7 +86,7 @@ func New(store AuthenticatorStore, cfg Config) (*Authenticator, error) {
 	a.keys = &apiKeyVerifier{store: store, cfg: &a.cfg, now: time.Now}
 	a.chain = []verifyStep{a.sessions.verify}
 	if cfg.Verifier != nil {
-		a.chain = append(a.chain, addrless(cfg.Verifier))
+		a.chain = append(a.chain, external(cfg.Verifier))
 	}
 	a.chain = append(a.chain, addrless(a.keys))
 	if cfg.Cookie.baseName() == defaultCookieName {
@@ -90,6 +108,18 @@ type verifyStep func(ctx context.Context, r *http.Request, ca ClientAddr) (Princ
 func addrless(v CredentialVerifier) verifyStep {
 	return func(ctx context.Context, r *http.Request, _ ClientAddr) (Principal, bool, error) {
 		return v.Verify(ctx, r)
+	}
+}
+
+// external is addrless for the app's own verifier. What it grants is its own
+// principal, also where it hands back one a built-in verifier made earlier:
+// that one's rights are of then, and its session or key may be gone.
+func external(v CredentialVerifier) verifyStep {
+	verify := addrless(v)
+	return func(ctx context.Context, r *http.Request, ca ClientAddr) (Principal, bool, error) {
+		p, ok, err := verify(ctx, r, ca)
+		p.source = sourceExternal
+		return p, ok, err
 	}
 }
 
@@ -159,7 +189,7 @@ func (a *Authenticator) authenticate(r *http.Request) (Principal, error) {
 			continue
 		}
 		p.IP, p.Secure = ca.IP(), ca.Secure
-		return grant(p)
+		return a.grant(p)
 	}
 	if unusable != nil {
 		return Principal{}, unusable
@@ -198,6 +228,7 @@ func (a *Authenticator) Recheck(ctx context.Context, p Principal) (Principal, er
 			return Principal{}, ErrNotRecheckable
 		}
 		q, ok, err = rc.Recheck(ctx, p)
+		q.source = sourceExternal
 	}
 	if err != nil {
 		return Principal{}, err
@@ -206,7 +237,7 @@ func (a *Authenticator) Recheck(ctx context.Context, p Principal) (Principal, er
 		return Principal{}, ErrNotRecheckable
 	}
 	q.IP, q.Secure, q.since = p.IP, p.Secure, p.since
-	return grant(q)
+	return a.grant(q)
 }
 
 // warnUnlistedProxy logs when ca is not Secure but r's first
@@ -226,13 +257,18 @@ func (a *Authenticator) warnUnlistedProxy(r *http.Request, ca ClientAddr) {
 // grant refuses p if no request may act as it, and otherwise returns it
 // with its User and Rights copied: a verifier or store may hand every
 // request the same pointer or slice, and without the copies one handler's
-// change would reach the next.
-func grant(p Principal) (Principal, error) {
+// change would reach the next. A session's and a key's rights are cut to those
+// of the app's list.
+func (a *Authenticator) grant(p Principal) (Principal, error) {
 	if err := refuseGrant(&p); err != nil {
 		return Principal{}, err
 	}
 	p.User = p.User.Clone()
 	p.Rights = slices.Clone(p.Rights)
+	if p.source == sourceSession || p.source == sourceAPIKey {
+		unknown := func(right string) bool { return !a.knowsRight(right) }
+		p.User.Rights, p.Rights = slices.DeleteFunc(p.User.Rights, unknown), slices.DeleteFunc(p.Rights, unknown)
+	}
 	return p, nil
 }
 

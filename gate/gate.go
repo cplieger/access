@@ -96,8 +96,9 @@ var (
 // row, by Name. It returns an error, never panics, for: a nil
 // Authenticator or Errors; a duplicate Name; a Method or Path outside
 // Route's rules; two rows with one method and path; paths net/http.ServeMux
-// would refuse to register together; a Right on Public or outside the
-// charset of an RFC 6750 scope-token; Passive on Public; a row with no
+// would refuse to register together; a Right on Public, outside the
+// charset of an RFC 6750 scope-token, or missing from the app's list once
+// account.New gave it to the Authenticator; Passive on Public; a row with no
 // handler; and a handler with no row.
 func New(cfg Config, routes []Route, handlers map[string]http.Handler) (*Gate, error) {
 	if err := checkTable(&cfg, routes, handlers); err != nil {

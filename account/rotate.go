@@ -78,7 +78,7 @@ func (s *Service) liveActorIn(ctx context.Context, tx Tx, a Actor) (Actor, error
 	if err != nil {
 		return Actor{}, err
 	}
-	p.User = u
+	p.User = s.counted(u)
 	return As(p), nil
 }
 

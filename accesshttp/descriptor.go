@@ -623,7 +623,7 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonLastOwner, account.ReasonOwnerTarget),
 	"SetOwner": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
-		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonLastOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonOwnerTarget),
+		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonLastOwner, account.ReasonNotOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonOwnerTarget),
 	"AdminUnlinkOIDC": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeAccountsUnavailable, access.CodeNotFound, access.CodeLastMethod).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonOwnerTarget),

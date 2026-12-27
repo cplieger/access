@@ -18,6 +18,7 @@ type accountAPI interface {
 	Authenticator() *access.Authenticator
 	Origins() []access.Origin
 	Rights() []account.Right
+	CountingRights(k *access.Key, u *access.User) []string
 	OwnerCodes() []errcode.Code
 	RequireRecentAuth(p access.Principal) error
 	RequireRecentFullAuth(p access.Principal) error

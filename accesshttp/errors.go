@@ -132,6 +132,7 @@ func routeError(err error, cer ceremony, codes []errcode.Code) (e access.Error, 
 	if pe, is := errors.AsType[*account.PolicyError](err); is && e.Code == access.CodeRightRequired && !slices.Contains(codes, e.Code) {
 		// The app's own Policy asks a right of an operation access asks none of.
 		e = access.NewError(access.CodeForbidden, pe.Reason, err)
+		e.Right = pe.Right
 	}
 	return e, !ok || !slices.Contains(codes, e.Code)
 }

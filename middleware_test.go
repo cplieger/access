@@ -547,12 +547,12 @@ func TestRecheckWritesNothing(t *testing.T) {
 
 // TestAuthenticatorPrinting pins that every text-capable field an
 // Authenticator reaches is a reviewed non-secret one: the app's own store,
-// verifier and logger, the chain of its verifiers, and the cookie's
-// attributes.
+// verifier and logger, the chain of its verifiers, the names of the app's
+// rights, and the cookie's attributes.
 func TestAuthenticatorPrinting(t *testing.T) {
 	t.Parallel()
 	checkTypes(t, printcheck.Allow{Fields: []string{
-		"access.Authenticator.chain",
+		"access.Authenticator.chain", "access.Authenticator.rights",
 		"access.sessionVerifier.store", "access.apiKeyVerifier.store",
 		"access.Config.Logger", "access.Config.Verifier", "access.Config.Realm",
 		"access.CookieConfig.Name",

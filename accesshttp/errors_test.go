@@ -334,7 +334,7 @@ func TestPolicyRightOnARouteWithoutOne(t *testing.T) {
 	e := newEnv(t, envOptions{edit: func(c *account.Config) { c.Policy = ownersNeedUsers{} }})
 	root := e.rootSession(t)
 	got := e.requireRefused(t, do(e.route(t, "authAdminOwner"), e.at(t, "authAdminOwner", e.userID(t, "alice@home"), `{"owner":true}`, root)), access.CodeForbidden)
-	if got.Reason != account.ReasonRightRequired {
-		t.Errorf("reason %q, want right_required", got.Reason)
+	if got.Reason != account.ReasonRightRequired || got.Right != access.RightUsers {
+		t.Errorf("reason %q and right %q, want right_required and users", got.Reason, got.Right)
 	}
 }
