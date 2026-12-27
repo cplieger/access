@@ -39,20 +39,24 @@ func TestEndHoldsEndsUserHolds(t *testing.T) {
 		}
 		now := time.Now()
 		bobSession := f.addSession(t, &Session{ID: "sess-bob", UserID: bob.ID, AuthMethod: MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: now})
-		ps := map[string]Principal{
-			"the session":          mustAuthenticate(t, a, withSession(bearerRequest(""), f.session)),
-			"the key":              mustAuthenticate(t, a, bearerRequest(f.key)),
-			"the custom principal": agent,
+		signIn := func() map[string]Principal {
+			return map[string]Principal{
+				"the session":          mustAuthenticate(t, a, withSession(bearerRequest(""), f.session)),
+				"the key":              mustAuthenticate(t, a, bearerRequest(f.key)),
+				"the custom principal": agent,
+			}
 		}
+		ps := signIn()
 		ended := make(map[string]context.Context, len(ps))
 		for name, p := range ps {
 			ended[name], _ = mustHold(t, a, p)
 		}
 		kept, _ := mustHold(t, a, mustAuthenticate(t, a, withSession(bearerRequest(""), bobSession)))
 		a.EndHolds(f.user.ID)
+		again := signIn()
 		for name, held := range ended {
 			wantEndedByApp(t, name, held)
-			mustHold(t, a, ps[name])
+			mustHold(t, a, again[name])
 		}
 		wantHeld(t, "another user's session", kept)
 	})

@@ -7,6 +7,7 @@ import (
 	"context"
 	"strconv"
 	"sync"
+	"sync/atomic"
 )
 
 // Entry is one held request.
@@ -18,8 +19,13 @@ type Entry struct {
 	Credential string
 	// UserID is the user the entry's principal acts as.
 	UserID int64
+	// Since is [Registry.Now] before the request's credential was read, or 0
+	// for a principal nobody read here.
+	Since uint64
 	// ViaPrevious marks a key's entry held through its previous secret.
 	ViaPrevious bool
+	// Unchecked marks an entry whose user no store read follows.
+	Unchecked bool
 }
 
 // KeyCredential is the Credential of key id's entries, both secrets alike.
@@ -37,23 +43,45 @@ var Of func(authn any) *Registry
 type Registry struct {
 	held    map[*Entry]struct{}
 	perCred map[string]int
+	ended   map[int64]lastEnd
+	ends    atomic.Uint64
 	mu      sync.Mutex
 }
 
-// Register adds e unless its credential already holds limit entries, and
-// reports whether it did.
-func (r *Registry) Register(e *Entry, limit int) bool {
+// lastEnd is which end last named a user: any, and one of the app's.
+type lastEnd struct{ any, app uint64 }
+
+// Now counts the ends of users so far, from 1.
+func (r *Registry) Now() uint64 { return r.ends.Load() + 1 }
+
+// Refusal is why Register added nothing.
+type Refusal int
+
+// The refusals.
+const (
+	Registered Refusal = iota
+	Full               // the credential holds limit entries
+	Ended              // the user's entries were ended after e.Since
+)
+
+// Register adds e, unless its credential already holds limit entries, or its
+// user was ended after e.Since in a way no later check of e would see: by the
+// app, or by anybody for an Unchecked entry.
+func (r *Registry) Register(e *Entry, limit int) Refusal {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.perCred[e.Credential] >= limit {
-		return false
+		return Full
+	}
+	if last := r.ended[e.UserID]; e.Since > 0 && (last.app >= e.Since || e.Unchecked && last.any >= e.Since) {
+		return Ended
 	}
 	if r.held == nil {
 		r.held, r.perCred = make(map[*Entry]struct{}), make(map[string]int)
 	}
 	r.held[e] = struct{}{}
 	r.perCred[e.Credential]++
-	return true
+	return Registered
 }
 
 // Mark sets whether e is held through its key's previous secret.
@@ -92,9 +120,20 @@ func (r *Registry) EndSessions(ids []string, cause error) {
 }
 
 // EndUser removes the entries acting as user id and cancels each with
-// cause before it returns.
-func (r *Registry) EndUser(id int64, cause error) {
-	r.end(func(e *Entry) bool { return e.UserID == id }, cause)
+// cause before it returns. byApp marks an end for the app's own rules.
+func (r *Registry) EndUser(id int64, byApp bool, cause error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ended == nil {
+		r.ended = make(map[int64]lastEnd)
+	}
+	last := r.ended[id]
+	last.any = r.ends.Add(1)
+	if byApp {
+		last.app = last.any
+	}
+	r.ended[id] = last
+	r.endLocked(func(e *Entry) bool { return e.UserID == id }, cause)
 }
 
 // end removes every entry match reports and cancels it with cause. It holds
@@ -102,6 +141,10 @@ func (r *Registry) EndUser(id int64, cause error) {
 func (r *Registry) end(match func(*Entry) bool, cause error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.endLocked(match, cause)
+}
+
+func (r *Registry) endLocked(match func(*Entry) bool, cause error) {
 	for e := range r.held {
 		if match(e) {
 			r.remove(e)

@@ -57,6 +57,9 @@ type Principal struct {
 	// or Recheck's input's; false for a principal built elsewhere.
 	Secure      bool
 	viaPrevious bool
+	// since is the hold registry's Now before Authenticate or Recheck read
+	// anything; 0 for a principal built elsewhere.
+	since uint64
 }
 
 // principalSource is which verifier produced a Principal. Its zero value is

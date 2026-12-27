@@ -20,14 +20,16 @@ import (
 // check answered. held, ctx's child, ends with a cause matching
 // [ErrHoldEnded], wrapping the refusal, or alone once a recheck answers
 // another role, owner flag or scope set; a registration a change ends is
-// retried once. release, safe to repeat, frees its [Config.MaxHolds] place.
+// retried once, unless its check cannot see that change: then the request
+// has to authenticate again. release, safe to repeat, frees its [Config.MaxHolds] place.
 func (a *Authenticator) Hold(ctx context.Context, p Principal, admit func(Principal) error) (held context.Context, q Principal, release func(), err error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	if admit == nil {
 		return nil, Principal{}, nil, errors.New("access: Hold: nil admit")
 	}
 	h, q, err := a.register(ctx, p, admit)
 	if errors.Is(err, ErrHoldEnded) && ctx.Err() == nil {
-		// The change committed before its scan, so this check reads it.
+		// The change committed before its scan, so this check reads it, or
+		// the registry refuses what no check reads.
 		h, q, err = a.register(ctx, p, admit)
 	}
 	if err != nil {
@@ -43,9 +45,15 @@ func (a *Authenticator) register(ctx context.Context, p Principal, admit func(Pr
 	until, done := a.lifetimeOf(&p)
 	h := &hold{a: a, admit: admit, lifetime: done != nil}
 	h.held, h.cancel = context.WithCancelCause(ctx)
-	h.entry = &holds.Entry{Cancel: h.cancel, Credential: holdCredential(&p), UserID: userOf(&p), ViaPrevious: p.viaPrevious}
-	if !a.holds.Register(h.entry, a.cfg.MaxHolds) {
+	h.entry = &holds.Entry{
+		Cancel: h.cancel, Credential: holdCredential(&p), UserID: userOf(&p), ViaPrevious: p.viaPrevious,
+		Since: p.since, Unchecked: h.lifetime,
+	}
+	if refused := a.holds.Register(h.entry, a.cfg.MaxHolds); refused != holds.Registered {
 		h.cancel(nil)
+		if refused == holds.Ended {
+			return nil, Principal{}, ErrHoldEnded
+		}
 		return nil, Principal{}, ErrTooManyHolds
 	}
 	context.AfterFunc(h.held, h.release) // a scan ends held alone; the timer must stop with it
@@ -85,9 +93,10 @@ func (a *Authenticator) register(ctx context.Context, p Principal, admit func(Pr
 
 // EndHolds ends every hold acting as user userID before it returns, with the
 // cause [ErrHoldEnded] alone, which [ErrorFor] does not map. Call it after
-// the commit that narrows your own authorization of that user. It waits on
-// no handler. The bypass acts as user 0.
-func (a *Authenticator) EndHolds(userID int64) { a.holds.EndUser(userID, ErrHoldEnded) }
+// the commit that narrows your own authorization of that user. A request that
+// authenticated before the call, and so may have read your rule before it, is
+// not held after it. It waits on no handler. The bypass acts as user 0.
+func (a *Authenticator) EndHolds(userID int64) { a.holds.EndUser(userID, true, ErrHoldEnded) }
 
 // lifetimeOf is the HoldLifetimer lifetime of a custom principal no
 // Rechecker checks, or a nil done, so that Recheck checks p or refuses it

@@ -114,6 +114,16 @@ var syntheticAdminUser = User{
 // carrying more than one credential [ErrMixedCredentials], before the bypass. It writes a session's
 // activity but no key use, which the caller records with [Authenticator.RecordUse].
 func (a *Authenticator) Authenticate(r *http.Request) (Principal, error) {
+	since := a.holds.Now()
+	p, err := a.authenticate(r)
+	if err != nil {
+		return Principal{}, err
+	}
+	p.since = since
+	return p, nil
+}
+
+func (a *Authenticator) authenticate(r *http.Request) (Principal, error) {
 	ca := a.ClientAddr(r)
 	a.warnUnlistedProxy(r, ca)
 	if !ca.Secure {
@@ -168,9 +178,10 @@ func (a *Authenticator) Authenticate(r *http.Request) (Principal, error) {
 // principal are Authenticate's.
 func (a *Authenticator) Recheck(ctx context.Context, p Principal) (Principal, error) {
 	var (
-		q   Principal
-		ok  = true
-		err error
+		q     Principal
+		ok    = true
+		err   error
+		since = a.holds.Now()
 	)
 	switch p.source {
 	case sourceSession:
@@ -195,7 +206,7 @@ func (a *Authenticator) Recheck(ctx context.Context, p Principal) (Principal, er
 	if !ok {
 		return Principal{}, ErrNotRecheckable
 	}
-	q.IP, q.Secure = p.IP, p.Secure
+	q.IP, q.Secure, q.since = p.IP, p.Secure, since
 	return grant(q)
 }
 
