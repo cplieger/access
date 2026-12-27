@@ -61,7 +61,7 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 		t.Parallel()
 		w := newAdminWorld(t, options{}, nil)
 		before := len(w.f.events.all())
-		for _, name := range []string{"alice@home", "Alice"} {
+		for _, name := range []string{"alice@home", "Alice@Home"} {
 			if _, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: name}, 0); !errors.Is(err, account.ErrUsernameTaken) {
 				t.Errorf("CreateInvite(%q) = %v, want ErrUsernameTaken", name, err)
 			}

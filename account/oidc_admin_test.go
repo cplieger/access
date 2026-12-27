@@ -680,7 +680,7 @@ func TestAdminRelinkOIDC(t *testing.T) {
 		}{
 			{name: "neither", keys: false, passkeys: true},
 			{name: "keep_keys", in: account.TemporaryPasswordOptions{KeepKeys: true}, keys: true, passkeys: true},
-			{name: "revoke_passkeys", in: account.TemporaryPasswordOptions{RevokePasskeys: true}, keys: false, passkeys: false},
+			{name: "revoke_passkeys", in: account.TemporaryPasswordOptions{ResetSecondFactor: true}, keys: false, passkeys: false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()

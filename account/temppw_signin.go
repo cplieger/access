@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"slices"
 
 	"github.com/cplieger/access"
 )
@@ -41,8 +42,8 @@ func (s *Service) liveTemporaryIn(ctx context.Context, tx Tx, userID int64, veri
 
 // pendTemporary is step 1's decision, in its success Update, for u whose
 // temporary password rec verified: a dormant user's is refused as a wrong
-// secret, committing nothing; else the spend into a NextSetCredential
-// ticket, which only a held place allows: full is the refusal of that
+// secret, committing nothing; else the spend into a ticket of
+// temporaryNext's step, which only a held place allows: full is the refusal of that
 // place's reservation, answered before the spend. The ticket carries a's
 // reservation's binding, as pendAt's does.
 // reenabled is resetFailures' answer.
@@ -57,7 +58,11 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	if reenabled, err = resetFailures(ctx, tx, a.ref, a.lockedAt); err != nil {
 		return nil, nil, false, err
 	}
-	methods, refused, err := s.ticketMethods(ctx, tx, r, u, page, NextSetCredential, false)
+	next, err := s.temporaryNext(ctx, tx, r, u, page)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	methods, refused, err := s.ticketMethods(ctx, tx, r, u, page, next, false)
 	switch {
 	case err != nil:
 		return nil, nil, false, err
@@ -66,11 +71,112 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	case full != nil:
 		return nil, full, reenabled, nil
 	}
+	if next == NextSecondFactor {
+		if ends, err := s.leadsNowhereIn(ctx, tx, r, u, page, methods); err != nil || ends {
+			return nil, ErrNoUsableMethod, reenabled, err
+		}
+	}
 	if err := s.useTemporaryIn(ctx, tx, j, u); err != nil {
 		return nil, nil, false, err
 	}
-	t := ticket{next: NextSetCredential, methods: methods, digest: u.PasswordHash.Key(), temporary: rec.Hash, generation: u.RecoveryGeneration, binding: a.res.Binding(), page: page}
+	t := ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), temporary: rec.Hash, generation: u.RecoveryGeneration, binding: a.res.Binding(), page: page}
 	return &pending{user: *u, ticket: t}, nil, reenabled, nil
+}
+
+// leadsNowhereIn reports whether a temporary password would be spent for
+// nothing: page's second-factor methods hold none that u can pass, or no
+// credential can be set at page afterwards. A ticket keeps its page and its
+// methods, so no other address helps it later.
+func (s *Service) leadsNowhereIn(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, methods []access.Method) (bool, error) {
+	set, err := s.appMethods(ctx, tx, r, u, page, NextSetCredential)
+	if err != nil || len(set) == 0 || slices.Contains(methods, access.MethodPasskey) {
+		return len(set) == 0, err
+	}
+	passes, err := s.factorUsableIn(ctx, tx, r, u, nil)
+	return !passes, err
+}
+
+// temporaryNext is the step u's temporary password opens at page: the second
+// factor a password sign-in of u would ask, on any device, while u holds one,
+// else NextSetCredential. A passkey that is held and not offered at page is
+// asked too, which ticketMethods refuses, so no other address opens the
+// account without it.
+func (s *Service) temporaryNext(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin) (Next, error) {
+	asks, err := s.asksSecondFactor(ctx, tx, r, u, page)
+	if err == nil && !asks && r.RequireSecondFactor {
+		var n int
+		n, err = usablePasskeys(ctx, tx, r.Rules, r.rpID(), u, credential{})
+		asks = n > 0
+	}
+	if err != nil {
+		return "", err
+	}
+	if asks {
+		return NextSecondFactor, nil
+	}
+	return NextSetCredential, nil
+}
+
+// keptFactorStuckIn reports whether u's sign-in with a temporary password
+// asks for a second factor that u can never pass: an authenticator app and a
+// recovery code each absent, locked in both trust contexts or unreadable, and
+// no usable passkey.
+func (s *Service) keptFactorStuckIn(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) {
+	n, err := usablePasskeys(ctx, tx, r.Rules, r.rpID(), u, credential{})
+	if err != nil || n > 0 {
+		return false, err
+	}
+	passes, err := s.temporaryPasses(ctx, tx, r, u, nil)
+	return !passes, err
+}
+
+// temporaryPasses reports whether, leaving out gone and with no passkey, u
+// gets from a temporary password to the new credential: no second factor is
+// asked, or one that can be passed (factorUsableIn).
+func (s *Service) temporaryPasses(ctx context.Context, tx Tx, r opRules, u *access.User, gone []access.Method) (bool, error) {
+	asked := false
+	if !slices.Contains(gone, access.MethodTOTP) {
+		held, err := s.usableTOTP(ctx, tx, r, u)
+		if err != nil {
+			return false, err
+		}
+		asked = held
+	}
+	if !asked && r.RequireSecondFactor && !slices.Contains(gone, access.MethodRecoveryCode) {
+		_, held, err := tx.RecoveryCodeByUserID(ctx, u.ID)
+		if err != nil {
+			return false, err
+		}
+		asked = held
+	}
+	if !asked && r.RequireSecondFactor { // temporaryNext asks a held passkey too
+		n, err := usablePasskeys(ctx, tx, r.Rules, r.rpID(), u, credential{})
+		if err != nil {
+			return false, err
+		}
+		asked = n > 0
+	}
+	if !asked {
+		return true, nil
+	}
+	return s.factorUsableIn(ctx, tx, r, u, gone)
+}
+
+// afterFactorIn is a temporary password's ticket after its second factor
+// passed, inside that step's change: a proved NextSetCredential in its place,
+// or its refusal; nothing for a password's ticket, whose step signs in.
+func (s *Service) afterFactorIn(ctx context.Context, tx Tx, r opRules, entry *pending, u *access.User) (*pending, error, error) {
+	if entry.ticket.temporary.IsZero() {
+		return nil, nil, nil
+	}
+	methods, refused, err := s.ticketMethods(ctx, tx, r, u, entry.ticket.page, NextSetCredential, false)
+	if err != nil || refused != nil {
+		return nil, refused, err
+	}
+	next := *entry
+	next.user = *u
+	next.ticket.next, next.ticket.methods, next.ticket.proved, next.ticket.failed = NextSetCredential, methods, true, false
+	return &next, nil, nil
 }
 
 // refusedDormant reports whether step 1 refuses u's temporary password rec as

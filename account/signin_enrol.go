@@ -28,11 +28,13 @@ type PendingTOTP struct {
 type recoveryMatch struct {
 	lockedAt time.Time
 	hash     access.Hash
+	next     Next
 	methods  []access.Method
 }
 
 // SignInWithRecoveryCode verifies a saved recovery code and returns a
-// recovered NextEnrol ticket. The enrolment finish spends the saved code.
+// recovered NextEnrol ticket, or NextSetCredential after a temporary
+// password. The finish of that step spends the saved code.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
 func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket access.Secret, code string) (LoginResult, error) {
@@ -53,7 +55,7 @@ func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket a
 		return s.stepAnswered(ctx, c, ticket, &entry, access.MethodRecoveryCode, LoginResult{}, err)
 	}
 	next := entry
-	next.ticket.next, next.ticket.methods, next.ticket.failed = NextEnrol, m.methods, false
+	next.ticket.next, next.ticket.methods, next.ticket.failed = m.next, m.methods, false
 	next.ticket.recovered = m.hash.Key()
 	minted, err := s.replaceTicket(ticket, &next)
 	if err != nil {
@@ -132,7 +134,8 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 // resetFailures on ref with m's LockedAt once the user's recovery code still
 // has m's hash (one replaced or deleted since the count is
 // access.ErrTokenInvalid, so a stale code clears no newer code's count),
-// then m's NextEnrol methods for the user this write read at step 1's page;
+// then the step m opens, NextEnrol or a temporary password's
+// NextSetCredential, and its methods for the user this write read at step 1's page;
 // refused is an empty set's answer, which still commits the reset.
 func (s *Service) clearRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRules, entry *pending, m *recoveryMatch, ref FailureRef) (refused, err error) {
 	u, err := s.ticketUserIn(ctx, tx, entry)
@@ -152,7 +155,11 @@ func (s *Service) clearRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRu
 	}
 	at, actor := s.signInActor(u, nil)
 	j.addReenabled(reenabled, ref, at, actor)
-	m.methods, refused, err = s.ticketMethods(ctx, tx, r, u, entry.ticket.page, NextEnrol, false)
+	m.next = NextEnrol
+	if !entry.ticket.temporary.IsZero() {
+		m.next = NextSetCredential
+	}
+	m.methods, refused, err = s.ticketMethods(ctx, tx, r, u, entry.ticket.page, m.next, false)
 	return refused, err
 }
 

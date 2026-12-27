@@ -115,6 +115,7 @@ var sentinelCodes = []struct {
 	{account.ErrOIDCAssurance, access.CodeSecondFactorRequired, ReasonOIDCAssurance},
 	{account.ErrSecondFactorRequired, access.CodeSecondFactorRequired, ""},
 	{account.ErrNoUsableMethod, access.CodeForbidden, ReasonNoUsableMethod},
+	{account.ErrSecondFactorUnusable, access.CodeForbidden, ReasonNoUsableMethod},
 	{account.ErrSecondFactorUnavailable, access.CodeSecondFactorUnavailable, ""},
 	{account.ErrTOTPDisabled, access.CodeTOTPDisabled, ""},
 	{account.ErrRegistrationClosed, access.CodeRegistrationClosed, ""},

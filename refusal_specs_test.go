@@ -29,6 +29,9 @@ var afterCount = []errcode.Code{
 	"auth_sso_only",                  // the SSO mode re-read in a step-up's or change's write
 	"internal_error",                 // the server broke after a write, or before
 	"not_found",                      // a removal's credential gone after its proof
+	"auth_ceremony_invalid",          // a relying party moved mid-ceremony, after the refused proof's log entry
+	"auth_unknown_credential",        // a second step's refused passkey, after its log entry
+	"auth_assertion_failed",          // the same
 }
 
 // TestCodeSpecs holds access.CodeSpecs to errcode's Spec: one spec per code

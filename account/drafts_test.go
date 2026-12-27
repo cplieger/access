@@ -78,7 +78,7 @@ func TestSetupDraft(t *testing.T) {
 		if err != nil {
 			t.Fatalf("IssueSetupToken: %v", err)
 		}
-		in := setupIn("Owner")
+		in := setupIn("Owner@home")
 		in.Token = tok
 		setupDraft(t, f, localClient, in, access.MethodTOTP, access.MethodPasskey)
 		requireNoUsers(t, f.mem)

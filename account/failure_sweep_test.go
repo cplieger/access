@@ -221,7 +221,7 @@ func TestFailureNames(t *testing.T) {
 			t.Fatalf("DeleteUser: %v", err)
 		}
 		sweepFailures(t, p.svc)
-		for name, want := range map[string]bool{"ghost": false, "carol": false, "dave": true} {
+		for name, want := range map[string]bool{"ghost": false, "carol@home": false, "dave@home": true} {
 			if _, found := record(t, p.mem, p.svc, name, false); found != want {
 				t.Errorf("%s's record after the sweep: found %t, want %t", name, found, want)
 			}

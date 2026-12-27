@@ -366,7 +366,7 @@
     "class": "public",
     "scope": "",
     "resend": "single_use",
-    "doc": "Completes a pending sign-in with an authenticator app code.",
+    "doc": "Completes a pending sign-in with an authenticator app code or, after a temporary password, answers the step that sets a new credential.",
     "params": [],
     "markers": [],
     "codes": [
@@ -374,6 +374,13 @@
         "code": "auth_https_required",
         "reasons": [
           ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_forbidden",
+        "reasons": [
+          "no_usable_method"
         ],
         "open": false
       },
@@ -621,7 +628,7 @@
     "class": "public",
     "scope": "",
     "resend": "single_use",
-    "doc": "Finishes the passkey assertion that completes a pending sign-in.",
+    "doc": "Finishes the passkey assertion that completes a pending sign-in or, after a temporary password, answers the step that sets a new credential.",
     "params": [],
     "markers": [],
     "codes": [
@@ -629,6 +636,13 @@
         "code": "auth_https_required",
         "reasons": [
           ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_forbidden",
+        "reasons": [
+          "no_usable_method"
         ],
         "open": false
       },
@@ -756,7 +770,7 @@
     "class": "public",
     "scope": "",
     "resend": "single_use",
-    "doc": "Checks a recovery code on a pending sign-in and answers the step that enrols a new second factor.",
+    "doc": "Checks a recovery code on a pending sign-in and answers the next step: enrolling a new second factor or, after a temporary password, setting a new credential.",
     "params": [],
     "markers": [],
     "codes": [

@@ -253,7 +253,7 @@ func TestOwnerLackingPathMayAddCredentials(t *testing.T) {
 // owner without a password that signs in plus, while a second factor is
 // required or an authenticator app is on record, an app its sealer opens or
 // a recovery code, unlocked in a trust context; a live temporary password
-// counts whole, and a passkey, an
+// counts while its sign-in can be finished there, and a passkey, an
 // admin who is no owner and a disabled owner never count. It reads
 // through the Store or the caller's own Update alike.
 func TestBreakGlassReportsOwners(t *testing.T) {
@@ -280,8 +280,13 @@ func TestBreakGlassReportsOwners(t *testing.T) {
 		lockPassword(t, f.mem, f.svc, lockedPW.u, trusted)
 	}
 	lockMethod(t, f, root.u.Username, access.MethodTOTP, false)
-	issueTemp(t, f, socket, temp.u)
-	want := []int64{pk.u.ID, locked.u.ID, unopenable.u.ID, lockedPW.u.ID}
+	if _, err := f.svc.SetTemporaryPassword(t.Context(), socket, temp.u.ID, account.TemporaryPasswordOptions{ResetSecondFactor: true}); err != nil {
+		t.Fatalf("SetTemporaryPassword = %v", err)
+	}
+	// Its sign-in asks for the passkey, which works at no IP address.
+	kept := storeHolding(t, f, "kept", true, access.MethodPasskey)
+	issueTemp(t, f, socket, kept.u)
+	want := []int64{pk.u.ID, locked.u.ID, unopenable.u.ID, lockedPW.u.ID, kept.u.ID}
 	slices.Sort(want)
 	if got := lacking(t, f); !slices.Equal(got, want) {
 		t.Errorf("BreakGlass = %v, want %v", got, want)
@@ -296,6 +301,7 @@ func TestBreakGlassReportsOwners(t *testing.T) {
 		t.Errorf("BreakGlass inside an Update = %v, %v; want %v", inside, err, want)
 	}
 	f.set(secondFactorRule(false))
+	want = slices.DeleteFunc(want, func(id int64) bool { return id == kept.u.ID }) // no passkey is asked now
 	// A password alone is the path now, but its sign-in still asks for the
 	// code of an authenticator app on record.
 	if got := lacking(t, f); !slices.Equal(got, want) {
