@@ -306,6 +306,7 @@ func TestProvisionName_OIDCCore5_1(t *testing.T) {
 		{name: "unverified_email", opts: accesstest.IdPOptions{EmailVerified: false, Claims: map[string]any{"preferred_username": nil, "email": "erin@example.com"}}},
 		{name: "refused_preferred_username", opts: accesstest.IdPOptions{PreferredUsername: new("a b"), EmailVerified: false}},
 		{name: "refused_email", opts: accesstest.IdPOptions{PreferredUsername: new("frank"), Claims: map[string]any{"email": "a b@example.com"}}},
+		{name: "email_that_is_no_address", opts: accesstest.IdPOptions{PreferredUsername: new("frank"), Claims: map[string]any{"email": "frank"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

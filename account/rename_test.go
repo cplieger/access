@@ -224,6 +224,23 @@ func TestRenameUser(t *testing.T) {
 			t.Errorf("the refused name reached the store: %v", calls)
 		}
 	})
+	// An account from before, or one a login service named, may keep a name
+	// that is no address when a form sends it back with another change.
+	t.Run("an_older_name_stays", func(t *testing.T) {
+		t.Parallel()
+		w := newAdminWorld(t, options{}, nil)
+		old := mustUser(t, w.f.mem, "older", access.RoleUser)
+		if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, old.ID, account.UserChange{Username: new("Older"), Role: new(access.RoleAdmin)}); err != nil {
+			t.Fatalf("UpdateUser(the same name and a role) = %v", err)
+		}
+		_, err := w.f.svc.UpdateUser(t.Context(), w.pr, old.ID, account.UserChange{Username: new("newer"), Role: new(access.RoleUser)})
+		if ue, ok := errors.AsType[*account.UsernameError](err); !ok || ue.Reason != account.ReasonNotAnAddress {
+			t.Errorf("UpdateUser(another name that is no address) = %v, want not_an_address", err)
+		}
+		if u := stored(t, w.f, old.ID); u.Username != "older" || u.Role != access.RoleAdmin {
+			t.Errorf("the account is %q, %s; want older, admin", u.Username, u.Role)
+		}
+	})
 	t.Run("same_name_writes_nothing", func(t *testing.T) {
 		t.Parallel()
 		w := newAdminWorld(t, options{}, nil)

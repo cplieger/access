@@ -409,38 +409,36 @@ func (s *Service) syncRoleTo(ctx context.Context, tx Tx, u *access.User, role ac
 }
 
 // provisionName is the username provisioning gives claims, and false when
-// usernameCandidate gives none or the username rule refuses it.
+// usernameCandidate gives none or its rule refuses it: an email is an
+// address, a preferred_username need not be one.
 func provisionName(claims wiring.OIDCClaims) (string, bool) {
-	name, ok := usernameCandidate(claims)
-	if !ok {
-		return "", false
+	name, email := usernameCandidate(claims)
+	rule := canonicalUsername
+	if email {
+		rule = canonicalAddress
 	}
-	username, err := canonicalUsername(name)
+	username, err := rule(name)
 	return username, err == nil
 }
 
 // usernameCandidate is what provisioning names an account after: the email
 // when it is verified, else the preferred_username (OpenID Connect Core 1.0
-// §5.1), so a claim anybody can edit is never taken for an address.
-func usernameCandidate(claims wiring.OIDCClaims) (string, bool) {
-	name := claims.PreferredUsername
+// §5.1), so a claim anybody can edit is never taken for an address. It
+// reports whether it is the email.
+func usernameCandidate(claims wiring.OIDCClaims) (name string, email bool) {
 	if claims.EmailVerified && claims.Email != "" {
-		name = claims.Email
+		return claims.Email, true
 	}
-	return name, name != ""
+	return claims.PreferredUsername, false
 }
 
 // suggestedName is an address beside name, which is taken: "+2" before its
-// "@", which many providers deliver to the same mailbox, trimmed to fit
-// MaxUsernameLength; empty when name is no address. It reads no user, so the
-// pending answer names nothing the store holds.
+// "@", which many providers deliver to the same mailbox; empty when name is no
+// address or leaves no room. It reads no user, so the pending answer names
+// nothing the store holds.
 func suggestedName(name string) string {
 	local, host, _ := strings.Cut(name, "@")
-	suffix := "+2@" + host
-	if room := MaxUsernameLength - len(suffix); len(local) > room {
-		local = strings.ToValidUTF8(local[:max(room, 0)], "")
-	}
-	candidate, err := canonicalAddress(local + suffix)
+	candidate, err := canonicalAddress(local + "+2@" + host)
 	if err != nil {
 		return ""
 	}

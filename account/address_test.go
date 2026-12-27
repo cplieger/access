@@ -2,6 +2,7 @@ package account_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/access"
@@ -24,6 +25,12 @@ func TestUsernameIsAnAddress(t *testing.T) {
 		"no_at":            {in: "alice", reason: account.ReasonNotAnAddress},
 		"nothing_before":   {in: "@example.com", reason: account.ReasonNotAnAddress},
 		"nothing_behind":   {in: "alice@", reason: account.ReasonNotAnAddress},
+		"dots":             {in: "a.b.c@example.com", stored: "a.b.c@example.com"},
+		"dot_first":        {in: ".alice@example.com", reason: account.ReasonNotAnAddress},
+		"dot_last":         {in: "alice.@example.com", reason: account.ReasonNotAnAddress},
+		"two_dots":         {in: "alice..smith@example.com", reason: account.ReasonNotAnAddress},
+		"label_of_63":      {in: "a@" + strings.Repeat("b", 63), stored: "a@" + strings.Repeat("b", 63)},
+		"label_of_64":      {in: "a@" + strings.Repeat("b", 64), reason: account.ReasonNotAnAddress},
 		"two_ats":          {in: "alice@home@example.com", reason: account.ReasonNotAnAddress},
 		"list_of_two":      {in: "alice,bob@example.com", reason: account.ReasonNotAnAddress},
 		"angle_brackets":   {in: "<alice@example.com>", reason: account.ReasonNotAnAddress},

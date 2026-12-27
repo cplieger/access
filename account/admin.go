@@ -179,7 +179,8 @@ func lineageByUser(records []access.KeyAttribution, f UserFilter) map[int64][]in
 // UpdateUser sets any of ch's fields (none is ErrNoChange) for an admin or a
 // ManageUsersScope key and returns the committed user. Policy asks OpSetRole,
 // OpSetEnabled under the new role, then OpRename, before ErrNotFound; a bad
-// name is a *UsernameError before any store call, a taken one ErrUsernameTaken.
+// name is a *UsernameError before any store call, a new one that is no address
+// one after it, a taken one ErrUsernameTaken.
 // A key acts on RoleUser only (admin_target) and enables only with its current
 // secret (key_retiring); enabling an owner needs its break-glass path. A role
 // change ends the sessions, a disable the keys and their tokens too, and
@@ -205,7 +206,7 @@ func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int
 		return nil, ErrNoChange
 	}
 	if ch.Username != nil {
-		name, nameErr := canonicalAddress(*ch.Username)
+		name, nameErr := canonicalUsername(*ch.Username)
 		if nameErr != nil {
 			return nil, nameErr
 		}
@@ -327,6 +328,9 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *use
 	was := target.Role
 	if !setChanged(target, ch, res) {
 		return nil
+	}
+	if res.renamed && !isAddress(target.Username) { // the name an older account has may stay
+		return refuse(&UsernameError{Reason: ReasonNotAnAddress})
 	}
 	target.UpdatedAt = s.now()
 	if res.roleChanged || res.enabledMoved { // a rename takes no standing away

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/cplieger/access"
@@ -45,17 +46,17 @@ func canonicalAddress(name string) (string, error) {
 }
 
 // isAddress reports whether a canonical name has the shape of a mail address:
-// one "@" with something on both sides, before it no character that a mail
-// header needs quoted (RFC 5322 §3.2.3) and behind it a host in its ASCII
-// form. No dot is asked of the host, so an app without mail takes me@home.
+// one "@", before it a dot-atom, which needs no quotes in a mail header (RFC
+// 5322 §3.2.3), and behind it a host in its ASCII form. No dot is asked of the
+// host, so an app without mail takes me@home.
 func isAddress(name string) bool {
 	local, host, found := strings.Cut(name, "@")
-	return found && local != "" && !strings.ContainsAny(local, `"(),:;<>[\]`) && isHost(host)
+	return found && !slices.Contains(strings.Split(local, "."), "") && !strings.ContainsAny(local, `"(),:;<>[\]`) && isHost(host)
 }
 
 func isHost(host string) bool {
 	for label := range strings.SplitSeq(host, ".") {
-		if label == "" || label[0] == '-' || label[len(label)-1] == '-' || strings.Trim(label, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' || strings.Trim(label, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
 			return false
 		}
 	}
