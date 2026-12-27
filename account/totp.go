@@ -287,7 +287,7 @@ func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, r opRules
 	if err := s.deleteTOTPIn(ctx, tx, j, cur, eventActor(As(p))); err != nil || !endOthers {
 		return err
 	}
-	return s.endOtherSessionsIn(ctx, tx, j, p)
+	return s.endOthersIn(ctx, tx, j, p, cur)
 }
 
 // totpRemovalProof is RemoveTOTP's admission of u's removal: while TOTP is
@@ -359,7 +359,7 @@ func (s *Service) StepUpCode(ctx context.Context, c Client, p access.Principal, 
 	if err != nil {
 		return Issued{}, err
 	}
-	return Issued{Token: rot.token, DeviceCookie: s.deviceCookie(u.ID, c), Session: rot.session}, nil
+	return Issued{Token: rot.token, DeviceCookie: s.deviceCookie(u, c), Session: rot.session}, nil
 }
 
 // stepUpCodeUser is StepUpCode's refusals before the limiter, in its godoc's

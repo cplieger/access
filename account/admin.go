@@ -323,7 +323,9 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *use
 		return nil
 	}
 	target.UpdatedAt = s.now()
-	endRecoveries(target)
+	if res.roleChanged || res.enabledMoved { // a rename takes no standing away
+		endRecoveries(target)
+	}
 	if err := tx.UpdateUser(ctx, target); err != nil {
 		return refusedBy(err, ErrUsernameTaken)
 	}

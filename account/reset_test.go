@@ -105,26 +105,6 @@ func TestResetSecondFactor(t *testing.T) {
 			t.Errorf("password sign-in after the reset = %+v, %v; want a session with no second step", out.Pending, err)
 		}
 	})
-	// Under the rule the next password sign-in reaches NextEnrol, from
-	// a known device.
-	t.Run("rule_reaches_enrol", func(t *testing.T) {
-		t.Parallel()
-		f := issueFixture(t, account.Rules{}, nil)
-		mustOwner(t, f.mem, "root")
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		storeTOTP(t, f.mem, u)
-		storeRecoveryCode(t, f.mem, u)
-		f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, Scopes: keyRules().Scopes})
-		if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); err != nil {
-			t.Fatalf("ResetSecondFactor = %v", err)
-		}
-		c := clientAt(1)
-		c.Device = f.knownDevice("alice")
-		out, err := f.step1(t.Context(), c, "alice", goodPassword)
-		if err != nil || out.Pending == nil || out.Pending.Next != account.NextEnrol || !slices.Contains(out.Pending.Methods, access.MethodTOTP) {
-			t.Fatalf("step 1 after the reset = %+v, %v; want NextEnrol offering totp", out.Pending, err)
-		}
-	})
 	// A target holding neither record answers
 	// ErrNotFound and nothing is written.
 	t.Run("nothing_held", func(t *testing.T) {
@@ -263,4 +243,222 @@ func TestResetSecondFactorDormant(t *testing.T) {
 			t.Error("the reset cleared the dormant password")
 		}
 	})
+}
+
+// TestResetSecondFactorLeavesNoEnrolment: under Rules.RequireSecondFactor a
+// user left with a password alone binds a first factor at the next sign-in,
+// from a browser signed in on since. The reset itself makes every browser a
+// new one, so it refuses and changes nothing.
+// A user a usable passkey is left to, or without the rule or a password, is
+// reset. A dormant password refuses too: a later SSO mode wakes it.
+func TestResetSecondFactorLeavesNoEnrolment(t *testing.T) {
+	t.Parallel()
+	required := func(r *account.Rules) { r.RequireSecondFactor = true }
+	for _, tc := range []struct {
+		name    string
+		rules   func(*account.Rules)
+		arrange func(t *testing.T, w *opWorld)
+		want    error
+	}{
+		{name: "password_alone", rules: required, want: account.ErrResetLeavesEnrolment},
+		{name: "passkey_left", rules: required, arrange: func(t *testing.T, w *opWorld) { w.storedPasskey(t, w.alice) }},
+		{name: "passkey_of_another_address", rules: required, want: account.ErrResetLeavesEnrolment, arrange: func(t *testing.T, w *opWorld) {
+			cred := &access.PasskeyCredential{UserID: w.alice.ID, CredentialID: []byte("old"), PublicKey: []byte("public-key"), RPID: "old.example", CreatedAt: time.Now()}
+			if err := w.mem.CreatePasskey(t.Context(), cred); err != nil {
+				t.Fatalf("CreatePasskey: %v", err)
+			}
+		}},
+		{name: "rule_off"},
+		{name: "no_password", rules: required, arrange: func(t *testing.T, w *opWorld) {
+			w.alice.PasswordHash = access.Hash{}
+			linkIdentity(t, w.mem, w.alice, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice"})
+		}},
+		{name: "dormant_password", rules: required, want: account.ErrResetLeavesEnrolment, arrange: func(t *testing.T, w *opWorld) {
+			linkIdentity(t, w.mem, w.alice, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice"})
+			if err := w.mem.SetSSOMode(t.Context(), account.SSOForLinked); err != nil {
+				t.Fatalf("SetSSOMode: %v", err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			w := newOpWorld(t, worldOptions{rules: tc.rules})
+			if _, err := w.mem.DeleteUserPasskeys(t.Context(), w.alice.ID); err != nil {
+				t.Fatalf("DeleteUserPasskeys: %v", err)
+			}
+			sealTOTP(t, w.mem, w.sealer, w.alice)
+			if err := w.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: w.alice.ID, Hash: someHash}); err != nil {
+				t.Fatalf("SetRecoveryCode: %v", err)
+			}
+			putSession(t, w.mem, liveSession(t, w.alice))
+			if tc.arrange != nil {
+				tc.arrange(t, w)
+			}
+			names := []string{w.alice.Username}
+			before := snapshot(t, w, names)
+			if err := w.svc.ResetSecondFactor(t.Context(), account.OutOfBand("socket"), w.alice.ID); !errors.Is(err, tc.want) {
+				t.Fatalf("ResetSecondFactor = %v, want %v", err, tc.want)
+			}
+			_, held := totpRecord(t, w.mem, w.alice.ID)
+			if held != (tc.want != nil) {
+				t.Errorf("alice holds an authenticator app after the reset: %t, want %t", held, tc.want != nil)
+			}
+			if _, found, err := w.mem.RecoveryCodeByUserID(t.Context(), w.alice.ID); err != nil || found != (tc.want != nil) {
+				t.Errorf("alice holds a recovery code after the reset: %t, %v; want %t", found, err, tc.want != nil)
+			}
+			if tc.want == nil {
+				return
+			}
+			for _, d := range stateDiff(before, snapshot(t, w, names)) {
+				t.Errorf("the refused reset changed the store: %s", d)
+			}
+		})
+	}
+}
+
+// TestResetForgetsTheLostPhone: a reset ends what the lost phone's browser
+// may do towards a new second factor, whatever settings come later. A reset
+// made while the rule is off, or that leaves a passkey that later stops
+// counting, leaves a password alone once the rule or the passkeys change:
+// the phone's browser may not bind the next factor, and a browser the user
+// signed in on after the reset may.
+func TestResetForgetsTheLostPhone(t *testing.T) {
+	t.Parallel()
+	off := account.Rules{HTTPSOrigin: testHTTPSOrigin}
+	on := off
+	on.RequireSecondFactor = true
+	noPasskey := on
+	noPasskey.MethodUsable = refusePasskeys
+	for name, tc := range map[string]struct {
+		reset, later account.Rules
+		passkey      bool
+	}{
+		"rule_turned_on_later":  {reset: off, later: on},
+		"passkey_refused_later": {reset: on, later: noPasskey, passkey: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, off, pwOptions{})
+			mustOwner(t, f.mem, "root")
+			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			phone, laptop := clientAt(1), clientAt(2)
+			phone.Device = f.deviceCookie(t, phone, "alice", goodPassword)
+			storeTOTP(t, f.mem, alice)
+			if tc.passkey {
+				addPasskey(t, f.mem, alice, rpID)
+			}
+			f.set(tc.reset)
+			if err := f.svc.ResetSecondFactor(t.Context(), socket, alice.ID); err != nil {
+				t.Fatalf("ResetSecondFactor = %v", err)
+			}
+			f.set(off)
+			laptop.Device = f.deviceCookie(t, laptop, "alice", goodPassword)
+			f.set(tc.later)
+			if _, err := f.step1(t.Context(), phone, "alice", goodPassword); !errors.Is(err, account.ErrEnrolNeedsKnownDevice) {
+				t.Errorf("the lost phone's browser after the reset = %v, want ErrEnrolNeedsKnownDevice", err)
+			}
+			out, err := f.step1(t.Context(), laptop, "alice", goodPassword)
+			if err != nil || out.Pending == nil || out.Pending.Next != account.NextEnrol {
+				t.Errorf("the browser signed in on since = %+v, %v; want NextEnrol", out.Pending, err)
+			}
+		})
+	}
+}
+
+// TestPasswordChangeKeepsTheBrowserKnown: a password set or changed from a
+// known browser answers its device cookie anew, so that browser may still bind a first
+// second factor once the rule comes on, and the user's others may not until
+// they sign in again.
+func TestPasswordChangeKeepsTheBrowserKnown(t *testing.T) {
+	t.Parallel()
+	off := account.Rules{HTTPSOrigin: testHTTPSOrigin}
+	on := off
+	on.RequireSecondFactor = true
+	for _, first := range []bool{true, false} {
+		t.Run(map[bool]string{true: "first_password", false: "changed_password"}[first], func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, off, pwOptions{})
+			mustOwner(t, f.mem, "root")
+			held, hasher := goodPassword, f.hasher
+			if first {
+				held, hasher = "", nil
+			}
+			alice := passwordUser(t, f.mem, hasher, "alice", held)
+			before := clientAt(3)
+			before.Device = f.knownDevice("alice")
+			c := clientAt(1)
+			c.Device = f.knownDevice("alice")
+			pr := f.sessionPrincipal(t, alice, time.Now())
+			set, err := f.svc.SetPassword(t.Context(), c, pr, secretOrZero(held), access.NewSecret(newPassword))
+			if err != nil {
+				t.Fatalf("SetPassword = %v", err)
+			}
+			c.Device = set.Issued.DeviceCookie
+			f.set(on)
+			out, err := f.step1(t.Context(), c, "alice", newPassword)
+			if err != nil || out.Pending == nil || out.Pending.Next != account.NextEnrol {
+				t.Errorf("the browser that set the password = %+v, %v; want NextEnrol", out.Pending, err)
+			}
+			if _, err := f.step1(t.Context(), before, "alice", newPassword); !errors.Is(err, account.ErrEnrolNeedsKnownDevice) {
+				t.Errorf("a browser known before the change = %v, want ErrEnrolNeedsKnownDevice", err)
+			}
+		})
+	}
+}
+
+// TestRemovalForgetsOtherBrowsers: whoever removes a factor and ends the
+// other sessions with it makes the browsers behind them new ones for a first
+// second factor, as a reset does. A removal alone leaves them known.
+func TestRemovalForgetsOtherBrowsers(t *testing.T) {
+	t.Parallel()
+	off := account.Rules{HTTPSOrigin: testHTTPSOrigin}
+	on := off
+	on.RequireSecondFactor = true
+	for _, ends := range []bool{true, false} {
+		t.Run(map[bool]string{true: "ending_others", false: "alone"}[ends], func(t *testing.T) {
+			t.Parallel()
+			sealer := access.NewEphemeralSealer()
+			f := newSFSealed(t, sealer, off, pwOptions{})
+			mustOwner(t, f.mem, "root")
+			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			phone := clientAt(1)
+			phone.Device = f.knownDevice("alice")
+			secret := sealTOTP(t, f.mem, sealer, alice)
+			rm := account.Removal{Proof: account.ProofCode(codeNow(secret)), EndOtherSessions: ends}
+			if err := f.svc.RemoveTOTP(t.Context(), clientAt(2), f.sessionPrincipal(t, alice, time.Now()), rm); err != nil {
+				t.Fatalf("RemoveTOTP = %v", err)
+			}
+			f.set(on)
+			_, err := f.step1(t.Context(), phone, "alice", goodPassword)
+			if errors.Is(err, account.ErrEnrolNeedsKnownDevice) != ends || !ends && err != nil {
+				t.Errorf("the phone's browser after the removal = %v, want it refused: %t", err, ends)
+			}
+		})
+	}
+}
+
+// TestRecoveryCodeAcrossAChangeOfRole: a recovery code opens the enrolment on
+// any browser, so a change of role between the password and the code ends
+// nothing.
+func TestRecoveryCodeAcrossAChangeOfRole(t *testing.T) {
+	t.Parallel()
+	f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
+	root := mustOwner(t, f.mem, "root")
+	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	const code = "7K3M9QW2XZ8R4T6V"
+	if err := f.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: alice.ID, Hash: seedHash(t, f.hasher, code)}); err != nil {
+		t.Fatalf("SetRecoveryCode: %v", err)
+	}
+	out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+	ticket := pending(t, out, err, account.NextSecondFactor, access.MethodRecoveryCode).Ticket
+	if _, err := f.svc.UpdateUser(t.Context(), f.sessionPrincipal(t, root, time.Now()), alice.ID, account.UserChange{Role: new(access.RoleAdmin)}); err != nil {
+		t.Fatalf("UpdateUser(role) = %v", err)
+	}
+	rec, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, code)
+	if err != nil || rec.Pending == nil {
+		t.Fatalf("SignInWithRecoveryCode = %+v, %v; want the enrolment", rec.Pending, err)
+	}
+	if _, err := f.svc.PendingTOTPBegin(t.Context(), clientAt(1), rec.Pending.Ticket); err != nil {
+		t.Errorf("the enrolment a recovery code opened = %v, want it to go on", err)
+	}
 }
