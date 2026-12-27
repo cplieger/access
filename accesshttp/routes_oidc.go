@@ -122,7 +122,7 @@ func (h *Handler) requestSession(c *call) (access.Principal, error) {
 func (h *Handler) land(c *call, out *account.OIDCOutcome) error {
 	switch out.Kind {
 	case account.OutcomeSignedIn:
-		h.setSignedIn(c.w, out.SignedIn)
+		h.setSignedIn(c, out.SignedIn)
 		h.auditSuccess(c, out.SignedIn.User, out.SignedIn.Session)
 		c.redirect(out.Redirect)
 	case account.OutcomeLinked:

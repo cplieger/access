@@ -4,6 +4,13 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## An app can decide on the caller access admitted
+
+`accesshttp.Config` has two hooks more. Both are optional, and an app that sets neither changes nothing.
+
+- `AdmitCaller` runs after access's own guard, with the principal it admitted and before the request's body is read, and on a sign-out with the session it ends. An app compares the account a page was made for there, and spends an API key's budget. List its codes in `AdmitCallerCodes`, and pass the same to `DescriptorConfig.AdmitCallerCodes`.
+- `Answering` is told whose account an answer speaks for: the session's person, the person a sign-in signed in, or nobody after a sign-out.
+
 ## A second-factor reset no longer leaves the lost phone in charge
 
 While `Rules.RequireSecondFactor` is on, a user with a password and no second factor binds one at the next sign-in, from a browser the account already knows. After `ResetSecondFactor` for a lost phone, the phone's own browser was still known, and the holder's new one was refused.

@@ -17,7 +17,7 @@ func canonical(username string) string {
 
 // signedIn sets the new session's cookies and answers SignedInResponse.
 func (h *Handler) signedIn(c *call, s account.SignedIn) {
-	h.setSignedIn(c.w, s)
+	h.setSignedIn(c, s)
 	h.auditSuccess(c, s.User, s.Session)
 	c.answer(signedInResponse(s))
 }
@@ -91,7 +91,7 @@ func (h *Handler) signInArms(c *call, out account.LoginResult) (*SignedInRespons
 		h.emit(c, access.AuditEvent{Kind: AuditPending, Username: c.username, Method: access.MethodPassword})
 		return nil, pendingView(p)
 	}
-	h.setSignedIn(c.w, out.SignedIn)
+	h.setSignedIn(c, out.SignedIn)
 	h.auditSuccess(c, out.SignedIn.User, out.SignedIn.Session)
 	signed := signedInResponse(out.SignedIn)
 	return &signed, nil
@@ -121,11 +121,26 @@ func serveLoginPasskeyFinish(h *Handler, c *call) error {
 
 // serveLogout ends the session the request presented, if any, and clears
 // the cookie. A refusal keeps the cookie, so the browser can retry the
-// logout instead of forgetting a token whose session still lives.
+// logout instead of forgetting a token whose session still lives. The app
+// decides on that session first, so the page one person left open never ends
+// the session of another.
 func serveLogout(h *Handler, c *call) error {
+	if (h.caller != nil || h.answering != nil) && !c.client.Presented.IsZero() {
+		c.r = c.r.WithContext(access.Passive(c.r.Context()))
+		p, err := h.requestSession(c)
+		if err != nil {
+			return err
+		}
+		if p.IsSession() {
+			if err := h.admitCaller(c); err != nil {
+				return err
+			}
+		}
+	}
 	if err := h.acct.Logout(c.r.Context(), c.client.Presented); err != nil {
 		return err
 	}
+	h.speaksFor(c, nil)
 	h.clearSession(c.w)
 	c.done()
 	return nil

@@ -18,7 +18,7 @@ func Write(w http.ResponseWriter, r *http.Request, a *access.Authenticator, writ
 	h.Set("Cache-Control", "no-store")
 	a.Challenge(h, e, scope)
 	if e.RetryAfter > 0 {
-		h.Set("Retry-After", strconv.FormatInt(int64((e.RetryAfter+time.Second-1)/time.Second), 10))
+		h.Set("Retry-After", strconv.FormatInt(int64((e.RetryAfter-1)/time.Second)+1, 10))
 	}
 	write(w, r, e)
 }
