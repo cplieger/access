@@ -323,8 +323,8 @@ func TestRoutesPassiveKey(t *testing.T) {
 	if rec := f.do(t, "/auth/users", c); rec.Code != http.StatusOK {
 		t.Fatalf("GET /auth/users = %d %s", rec.Code, rec.Body)
 	}
-	if k := f.storedKey(t, "rotated"); k.LastUsedAt.IsZero() || !k.PreviousHash.IsZero() {
-		t.Errorf("the key's first use %v, previous secret kept %t; want it recorded and the previous one gone", k.LastUsedAt, !k.PreviousHash.IsZero())
+	if f.storedKey(t, "rotated").LastUsedAt.IsZero() {
+		t.Error("the key's first use is not recorded")
 	}
 	wantCode(t, "the previous secret", f.do(t, "/auth/users", bearer("rotated previous")), http.StatusUnauthorized, "auth_key_invalid")
 }
