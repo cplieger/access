@@ -50,6 +50,23 @@ type Config struct {
 	// detail, any other with the *access.Error's own Status (400 to 599)
 	// and Detail. The codes join every route's Codes.
 	AdmitCodes []access.Code
+	// AdmitCaller runs on every route that admits a caller, with the route's
+	// name and the principal its guard admitted, before the path value, the
+	// query or the body is read: an app compares the account a page was made
+	// for there, and spends an API key's budget. It answers as Admit does,
+	// with the codes of AdmitCallerCodes. Optional.
+	AdmitCaller func(r *http.Request, route string, p access.Principal) error
+	// AdmitCallerCodes is every code AdmitCaller answers, required with it
+	// and refused without it, under AdmitCodes' rules; rate_limited is
+	// allowed too. The codes join the Codes of each route that admits a
+	// caller.
+	AdmitCallerCodes []access.Code
+	// Answering names the account the answer speaks for, before its first
+	// byte: the person of the session the guard admitted, the person a
+	// sign-in signed in, and nil after a sign-out. A later call on the same
+	// request replaces the earlier one; an API key's request and a public
+	// route that signs nobody in call it never. Optional.
+	Answering func(r *http.Request, u *access.User)
 }
 
 // AccountPages are paths of the app's own pages, each a local absolute
@@ -71,10 +88,13 @@ type Handler struct {
 	errors    access.ErrorWriter
 	audit     func(r *http.Request, e access.AuditEvent)
 	hook      func(r *http.Request, route string) error
+	caller    func(r *http.Request, route string, p access.Principal) error
+	answering func(r *http.Request, u *access.User)
 	logger    *slog.Logger
 	signIn    string
 	pages     AccountPages
 	hookCodes []access.Code
+	callCodes []access.Code
 	routes    []Route
 }
 
@@ -87,7 +107,7 @@ type Route struct {
 
 // New refuses a nil Account or Errors, a Prefix or OIDCPrefix that is not
 // a path of one or more non-empty segments, such as "/api/auth", an Admit
-// and AdmitCodes that checkAdmit refuses, and a Pages path that is not a
+// or AdmitCaller and its codes that checkAdmit refuses, and a Pages path that is not a
 // local absolute path.
 func New(cfg Config) (*Handler, error) {
 	if cfg.Account == nil {
@@ -106,7 +126,10 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) {
 			return nil, fmt.Errorf("accesshttp: Config.%s is not a path to mount the routes under, such as /api/auth", f.name)
 		}
 	}
-	if err := checkAdmit(cfg.Admit != nil, cfg.AdmitCodes); err != nil {
+	if err := checkAdmit("Admit", cfg.Admit != nil, cfg.AdmitCodes, reservedCodes); err != nil {
+		return nil, err
+	}
+	if err := checkAdmit("AdmitCaller", cfg.AdmitCaller != nil, cfg.AdmitCallerCodes, callerReserved); err != nil {
 		return nil, err
 	}
 	if err := checkPages(cfg.Pages); err != nil {
@@ -121,6 +144,9 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) {
 		audit:     cfg.Audit,
 		hook:      cfg.Admit,
 		hookCodes: slices.Clone(cfg.AdmitCodes),
+		caller:    cfg.AdmitCaller,
+		callCodes: slices.Clone(cfg.AdmitCallerCodes),
+		answering: cfg.Answering,
 		logger:    cfg.Logger,
 		signIn:    access.ValidateRedirectURI(cfg.SignInPath),
 		pages:     cfg.Pages,
@@ -128,7 +154,7 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) {
 	dc := DescriptorConfig{
 		Prefix: cfg.Prefix, OIDCPrefix: cfg.OIDCPrefix,
 		AdminScope: acct.AdminScope(), ManageUsersScope: acct.ManageUsersScope(), CreateKeysScope: acct.CreateKeysScope(),
-		AdmitCodes: h.hookCodes, OwnerCodes: acct.OwnerCodes(),
+		AdmitCodes: h.hookCodes, AdmitCallerCodes: h.callCodes, OwnerCodes: acct.OwnerCodes(),
 	}
 	for i := range specs {
 		s := &specs[i]
@@ -149,20 +175,25 @@ var reservedCodes = []access.Code{
 	access.CodeHTTPSRequired, access.CodeCrossOrigin,
 }
 
-// checkAdmit refuses AdmitCodes without Admit or Admit without them, and a
-// code outside errcode's grammar, listed twice, or in reservedCodes.
-func checkAdmit(hook bool, codes []access.Code) error {
+// callerReserved is reservedCodes for AdmitCaller, which may answer an app's
+// own budget as rate_limited.
+var callerReserved = slices.DeleteFunc(slices.Clone(reservedCodes), func(c access.Code) bool { return c == access.CodeRateLimited })
+
+// checkAdmit refuses the codes of hook name without the hook or the hook
+// without them, and a code outside errcode's grammar, listed twice, or in
+// reserved.
+func checkAdmit(name string, hook bool, codes, reserved []access.Code) error {
 	if hook != (len(codes) > 0) {
-		return errors.New("accesshttp: Config.Admit and Config.AdmitCodes are set together")
+		return fmt.Errorf("accesshttp: Config.%s and Config.%sCodes are set together", name, name)
 	}
 	for i, c := range codes {
 		switch {
 		case !errcode.Code(c).Valid():
-			return fmt.Errorf("accesshttp: Config.AdmitCodes: %q is not a code of a-z, 0-9 and _", c)
+			return fmt.Errorf("accesshttp: Config.%sCodes: %q is not a code of a-z, 0-9 and _", name, c)
 		case slices.Contains(codes[:i], c):
-			return fmt.Errorf("accesshttp: Config.AdmitCodes: %q is listed twice", c)
-		case slices.Contains(reservedCodes, c):
-			return fmt.Errorf("accesshttp: Config.AdmitCodes: %q is a reserved code", c)
+			return fmt.Errorf("accesshttp: Config.%sCodes: %q is listed twice", name, c)
+		case slices.Contains(reserved, c):
+			return fmt.Errorf("accesshttp: Config.%sCodes: %q is a reserved code", name, c)
 		}
 	}
 	return nil

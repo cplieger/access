@@ -756,7 +756,7 @@ func permission(scope string) (class Class, required string) {
 }
 
 // DescriptorConfig is what a route's Path, access level and codes read:
-// Config's two prefixes and AdmitCodes, and account.Config's three key
+// Config's two prefixes, AdmitCodes and AdmitCallerCodes, and account.Config's three key
 // scopes and its FirstOwner's OwnerCodes, which join the codes of the
 // routes that may create the first owner.
 type DescriptorConfig struct {
@@ -766,6 +766,7 @@ type DescriptorConfig struct {
 	ManageUsersScope string
 	CreateKeysScope  string
 	AdmitCodes       []access.Code
+	AdmitCallerCodes []access.Code
 	OwnerCodes       []access.Code
 }
 
@@ -798,7 +799,11 @@ func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 	if s.redirect {
 		kind = KindRedirect
 	}
-	answers := slices.Concat(s.answers(class), hookAnswers(dc.AdmitCodes), s.ownerAnswers(dc.OwnerCodes)).merged()
+	hooks := hookAnswers(dc.AdmitCodes)
+	if class != ClassPublic {
+		hooks = append(hooks, hookAnswers(dc.AdmitCallerCodes)...)
+	}
+	answers := slices.Concat(s.answers(class), hooks, s.ownerAnswers(dc.OwnerCodes)).merged()
 	codes := make([]access.Code, len(answers))
 	for i := range answers {
 		codes[i] = answers[i].Code
@@ -905,7 +910,7 @@ func (s *routeSpec) ownerAnswers(codes []access.Code) answers {
 	return hookAnswers(codes)
 }
 
-// hookAnswers is what an Admit hook declaring codes can answer: each of
+// hookAnswers is what a hook declaring codes can answer: each of
 // them with a reason of its own, and internal_error.
 func hookAnswers(codes []access.Code) answers {
 	if len(codes) == 0 {

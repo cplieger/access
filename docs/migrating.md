@@ -4,6 +4,13 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## An app can decide on the caller access admitted
+
+`accesshttp.Config` has two hooks more. Both are optional, and an app that sets neither changes nothing.
+
+- `AdmitCaller` runs after access's own guard, with the principal it admitted and before the request's body is read. An app compares the account a page was made for there, and spends an API key's budget. List its codes in `AdmitCallerCodes`, and pass the same to `DescriptorConfig.AdmitCallerCodes`.
+- `Answering` is told whose account an answer speaks for: the session's person, the person a sign-in signed in, or nobody after a sign-out.
+
 ## Small repairs to sign-in and to the config checks
 
 - `ratelimit.New` refuses a `Devices` that holds no key, the zero `access.Sealer`, and `oidc.Config.Validate` and `NewProvider` refuse such a `FlowSealer`. Before, the app crashed: at its first device cookie, or inside the OIDC check itself.

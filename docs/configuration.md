@@ -503,6 +503,9 @@ The library adds no vendor prefixes, since no list could be complete. A peer beh
 | `SignInPath` | Where the OIDC callback sends a browser on a not-linked outcome and on a failure, except a failed link or step-up, which returns to the page its flow began on. A value that is not a safe relative path, as `access.ValidateRedirectURI` judges it, is replaced by `/` | `/` |
 | `Admit` | `func(r *http.Request, route string) error`, run on every route with the route's name after the plain, method, cross-origin and cookie-and-key refusals and before any credential or body is read, described below | nil: none |
 | `AdmitCodes` | Every code `Admit` answers, required with `Admit`; each joins every route's `Codes` | nil |
+| `AdmitCaller` | `func(r *http.Request, route string, p access.Principal) error`, run on every route that admits a caller, with the principal its guard admitted, before the path value, query or body is read, described below | nil: none |
+| `AdmitCallerCodes` | Every code `AdmitCaller` answers, required with it; each joins the `Codes` of every route that admits a caller | nil |
+| `Answering` | `func(r *http.Request, u *access.User)`, told whose account the answer speaks for before its first byte, described below | nil: none |
 | `Pages` | Your own account pages the two `.well-known` routes name: `ChangePassword`, `PasskeyEnroll` and `PasskeyManage`, each a local absolute path such as `/account/password` (`/` first, not `//`, RFC 3986 path characters other than `%`, so no scheme, host, query or fragment), described below | empty: each route or member left out |
 | `Logger` | The `*slog.Logger`. A contract break logs at ERROR with the route, the code and the error's Go type as `err_class`, never its text; an `Authenticate` error logs as on a gate row ([The classes](gate.md#the-classes)) | `slog.Default()` at each call |
 
@@ -525,6 +528,10 @@ cfg.Admit = func(r *http.Request, route string) error {
 }
 cfg.AdmitCodes = []access.Code{access.CodePasswordLoginDisabled}
 ```
+
+`AdmitCaller` is the same step after the guard. It gets the principal access admitted, so it can compare the account a page was made for with the session's, and spend an API key's budget once for all of your app's calls. It answers as `Admit` does, may also answer `rate_limited` with a `RetryAfter`, and never runs on a public route, since a sign-in, a first setup and an accepted invite have no caller yet.
+
+`Answering` is for a header that tells a page whose account an answer speaks for. access calls it with the person of the session its guard admitted, with the person a sign-in signed in, whatever session the request carried, and with nil after a sign-out. When it is called twice on one request, the later call counts. An API key's request names nobody.
 
 ### The `.well-known` routes
 

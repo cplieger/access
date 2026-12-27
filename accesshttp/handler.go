@@ -157,8 +157,8 @@ func (h *Handler) serve(c *call) {
 // prepare refuses a secure request carrying the session cookie beside a
 // Bearer credential on every route, since presented reads that cookie on
 // every route but the well-known ones (the standard's rule 3.7), then runs
-// the Admit hook, then the class guard, then parses the path value and the
-// query.
+// the Admit hook, the class guard and, for the caller it admitted, the
+// AdmitCaller hook, then parses the path value and the query.
 func (h *Handler) prepare(c *call) error {
 	session := h.acct.Authenticator().Cookie()
 	if c.client.Secure && bearer.Mixed(c.r, session.CookieName()) {
@@ -166,13 +166,16 @@ func (h *Handler) prepare(c *call) error {
 	}
 	if h.hook != nil {
 		if err := h.hook(c.r, c.desc.Name); err != nil {
-			return &hookError{err: err}
+			return &hookError{err: err, codes: h.hookCodes}
 		}
 	}
 	r, p, guardErr := h.guard(c.r, c.desc)
 	c.r, c.p = r, p
 	if guardErr != nil {
 		return guardErr
+	}
+	if err := h.admitCaller(c); err != nil {
+		return err
 	}
 	if err := pathValues(c.spec, c.r, c); err != nil {
 		return err
@@ -185,12 +188,38 @@ func (h *Handler) prepare(c *call) error {
 	return nil
 }
 
+// admitCaller names the admitted session's account to Answering, then asks
+// the AdmitCaller hook, on every route but a public one.
+func (h *Handler) admitCaller(c *call) error {
+	if c.desc.Class == ClassPublic {
+		return nil
+	}
+	if c.p.IsSession() {
+		h.speaksFor(c, c.p.User)
+	}
+	if h.caller == nil {
+		return nil
+	}
+	if err := h.caller(c.r, c.desc.Name, c.p); err != nil {
+		return &hookError{err: err, codes: h.callCodes}
+	}
+	return nil
+}
+
+// speaksFor tells the app whose account c's answer speaks for, nil for
+// nobody's.
+func (h *Handler) speaksFor(c *call, u *access.User) {
+	if h.answering != nil {
+		h.answering(c.r, u)
+	}
+}
+
 // fail answers err through the ErrorWriter.
 func (h *Handler) fail(c *call, err error) {
 	refusal.Write(c.w, c.r, h.acct.Authenticator(), h.errors, h.refusal(c, err), c.desc.Scope)
 }
 
-// refusal answers a refusal of Admit or of account.Config.FirstOwner by
+// refusal answers a refusal of Admit, AdmitCaller or account.Config.FirstOwner by
 // hookRefusal against the codes that hook declared, and an admission error by
 // admission.Answer, as the gate does. Any other err maps for c's route
 // through routeError and is audited unless it came before any credential
@@ -199,7 +228,7 @@ func (h *Handler) fail(c *call, err error) {
 // answered accounts_unavailable.
 func (h *Handler) refusal(c *call, err error) access.Error {
 	if he, ok := errors.AsType[*hookError](err); ok {
-		return h.hookRefusal(c, he.err, h.hookCodes)
+		return h.hookRefusal(c, he.err, he.codes)
 	}
 	if oe, ok := errors.AsType[*account.OwnerError](err); ok {
 		return h.hookRefusal(c, oe.Err, h.acct.OwnerCodes())
@@ -248,8 +277,11 @@ func beforeCredential(c *call, err error, code access.Code) bool {
 // hookError is a hook's refusal, which refusal answers by hookRefusal
 // alone, and the Err that answer carries: its text is fixed, since a
 // hook's error may quote the request, and its chain is the hook's, for
-// errors.Is and errors.As.
-type hookError struct{ err error }
+// errors.Is and errors.As. codes are the codes that hook declared.
+type hookError struct {
+	err   error
+	codes []access.Code
+}
 
 func (*hookError) Error() string { return "accesshttp: the app's hook refused the request" }
 
