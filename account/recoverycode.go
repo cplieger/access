@@ -144,7 +144,7 @@ func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access
 	if err != nil {
 		return access.Secret{}, s.settleProof(ctx, by(As(p)), &pr, err)
 	}
-	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal, w writeActor) error {
+	err = s.change(ctx, by(As(p)).recent(r.RecentAuth), func(tx Tx, j *journal, w writeActor) error {
 		return s.regenerateIn(ctx, tx, j, w, &pr, &code)
 	})
 	pr.settle(err)

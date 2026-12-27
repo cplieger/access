@@ -52,7 +52,7 @@ func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUs
 	plaintext, base := access.NewOneTimeToken(access.PurposeInvite, ttl, s.now())
 	base.Role, base.Username = role, username
 	var rec access.OneTimeToken
-	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal, w writeActor) error {
+	err = s.change(ctx, by(As(p)).recent(r.RecentAuth), func(tx Tx, j *journal, w writeActor) error {
 		rec = base
 		return s.inviteIn(ctx, tx, j, w, &rec)
 	})
@@ -107,7 +107,7 @@ func (s *Service) RevokeInvite(ctx context.Context, p access.Principal, id strin
 	if admitErr := s.admitUserAdmin(r, As(p)); admitErr != nil {
 		return admitErr
 	}
-	return s.change(ctx, by(As(p)), func(tx Tx, j *journal, w writeActor) error {
+	return s.change(ctx, by(As(p)).recent(r.RecentAuth), func(tx Tx, j *journal, w writeActor) error {
 		ua, err := s.userAdminIn(ctx, tx, j, OpInvite, w)
 		if err != nil {
 			return err

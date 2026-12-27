@@ -39,7 +39,7 @@ func TestLogActorSnapshotJournal(t *testing.T) {
 			st := &appendStore{tx: &appendTx{}}
 			s := &Service{store: st}
 			sess := access.Session{ID: "sess-1", Label: "laptop", UserAgent: "agent"}
-			err := s.changeFrom(t.Context(), func(_ Tx, j *journal) error {
+			err := s.changeFrom(t.Context(), address{}, func(_ Tx, j *journal) error {
 				if addFirst {
 					j.add(Event{Kind: EventUserCreated, UserID: 1})
 				}
@@ -72,7 +72,7 @@ func TestLogFailsClosed(t *testing.T) {
 			t.Parallel()
 			st := &appendStore{tx: &appendTx{}}
 			s := &Service{store: st}
-			err := s.changeFrom(t.Context(), func(_ Tx, j *journal) error {
+			err := s.changeFrom(t.Context(), address{}, func(_ Tx, j *journal) error {
 				j.add(Event{Kind: EventUserCreated, UserID: 2})
 				j.add(ev)
 				return nil
@@ -96,7 +96,7 @@ func TestLogFailsClosed(t *testing.T) {
 			t.Parallel()
 			st := &appendStore{tx: &appendTx{}}
 			s := &Service{store: st}
-			err := s.changeFrom(t.Context(), func(_ Tx, j *journal) error {
+			err := s.changeFrom(t.Context(), address{}, func(_ Tx, j *journal) error {
 				j.actorSession(&access.Session{ID: "read", Label: "laptop"})
 				j.add(Event{Kind: EventUserDisabled, UserID: 2, Actor: a})
 				return nil

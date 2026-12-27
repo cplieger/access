@@ -96,8 +96,24 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &issuedByAllStore{m} }),
 		fails: []string{"rule_06_scoping/issued_by"},
 	},
-	"token-reads-drop-issuer": {
-		make:  memVariant(func(m *MemStore) account.Store { return &dropIssuerStore{m} }),
+	"token-by-hash-drops-issuer": {
+		make:  memVariant(func(m *MemStore) account.Store { return &dropIssuerStore{MemStore: m, path: opTokenByHash} }),
+		fails: []string{"rule_20_fidelity/token_reads"},
+	},
+	"token-list-drops-issuer": {
+		make:  memVariant(func(m *MemStore) account.Store { return &dropIssuerStore{MemStore: m, path: opLiveTokens} }),
+		fails: []string{"rule_20_fidelity/token_reads"},
+	},
+	"token-consume-drops-issuer": {
+		make:  memVariant(func(m *MemStore) account.Store { return &dropIssuerStore{MemStore: m, path: opConsumeToken} }),
+		fails: []string{"rule_20_fidelity/token_reads"},
+	},
+	"token-delete-drops-issuer": {
+		make:  memVariant(func(m *MemStore) account.Store { return &dropIssuerStore{MemStore: m, path: opDeleteToken} }),
+		fails: []string{"rule_20_fidelity/token_reads"},
+	},
+	"token-reads-drop-session-issuer": {
+		make:  memVariant(func(m *MemStore) account.Store { return &dropIssuerStore{MemStore: m, sessionOnly: true} }),
 		fails: []string{"rule_20_fidelity/token_reads"},
 	},
 	"invites-by-user-keeps-expired": {
@@ -1351,31 +1367,41 @@ func (s *liveInvitesOnlyStore) DeleteInvitesIssuedByUser(_ context.Context, user
 	return n, err
 }
 
-// dropIssuerStore answers an invite from its list, consume and delete
-// without the account that issued it.
-type dropIssuerStore struct{ *MemStore }
+// dropIssuerStore answers an invite without its IssuedByUser through the
+// one read path names, as an invite-specific decoder may; with sessionOnly,
+// through every read, but only for an invite with no IssuedByKey.
+type dropIssuerStore struct {
+	*MemStore
+	path        string
+	sessionOnly bool
+}
 
-func dropIssuer(tok access.OneTimeToken) access.OneTimeToken {
-	if tok.Purpose == access.PurposeInvite {
+func (s *dropIssuerStore) drop(path string, tok access.OneTimeToken) access.OneTimeToken {
+	if tok.Purpose == access.PurposeInvite && (path == s.path || s.sessionOnly && tok.IssuedByKey == 0) {
 		tok.IssuedByUser = 0
 	}
 	return tok
 }
 
+func (s *dropIssuerStore) OneTimeTokenByHash(ctx context.Context, hash access.Hash) (access.OneTimeToken, bool, error) {
+	tok, found, err := s.MemStore.OneTimeTokenByHash(ctx, hash)
+	return s.drop(opTokenByHash, tok), found, err
+}
+
 func (s *dropIssuerStore) LiveOneTimeTokens(ctx context.Context, purposes []access.TokenPurpose, now time.Time) ([]access.OneTimeToken, error) {
 	toks, err := s.MemStore.LiveOneTimeTokens(ctx, purposes, now)
 	for i := range toks {
-		toks[i] = dropIssuer(toks[i])
+		toks[i] = s.drop(opLiveTokens, toks[i])
 	}
 	return toks, err
 }
 
 func (s *dropIssuerStore) ConsumeOneTimeToken(ctx context.Context, hash access.Hash, now time.Time) (access.OneTimeToken, bool, error) {
 	tok, found, err := s.MemStore.ConsumeOneTimeToken(ctx, hash, now)
-	return dropIssuer(tok), found, err
+	return s.drop(opConsumeToken, tok), found, err
 }
 
 func (s *dropIssuerStore) DeleteOneTimeToken(ctx context.Context, id string, purpose access.TokenPurpose) (access.OneTimeToken, error) {
 	tok, err := s.MemStore.DeleteOneTimeToken(ctx, id, purpose)
-	return dropIssuer(tok), err
+	return s.drop(opDeleteToken, tok), err
 }

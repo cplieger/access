@@ -211,6 +211,8 @@ const (
 	opSessionByHash  = "SessionByHash"
 	opLiveTokens     = "LiveOneTimeTokens"
 	opConsumeToken   = "ConsumeOneTimeToken"
+	opTokenByHash    = "OneTimeTokenByHash"
+	opDeleteToken    = "DeleteOneTimeToken"
 	opUserByUsername = "UserByUsername"
 	opListAllKeys    = "ListAPIKeys"
 	opKeyByHash      = "APIKeyByHash"

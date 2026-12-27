@@ -73,7 +73,7 @@ func (s *Service) RevokeSession(ctx context.Context, p access.Principal, id stri
 		return err
 	}
 	if id == p.SessionID {
-		return s.endByHash(ctx, p.SessionTokenHash())
+		return s.endByHash(ctx, p.SessionTokenHash(), address{ip: p.IP})
 	}
 	userID := p.User.ID
 	return s.change(ctx, by(As(p)), func(tx Tx, j *journal, w writeActor) error {
@@ -99,7 +99,7 @@ func (s *Service) RevokeOtherSessions(ctx context.Context, p access.Principal) e
 	if authErr := s.recentAuth(r, p); authErr != nil {
 		return authErr
 	}
-	return s.change(ctx, by(As(p)), func(tx Tx, j *journal, w writeActor) error {
+	return s.change(ctx, by(As(p)).recent(r.RecentAuth), func(tx Tx, j *journal, w writeActor) error {
 		wp, _ := w.Principal()
 		return s.endOtherSessionsIn(ctx, tx, j, wp)
 	})
@@ -123,16 +123,16 @@ func (s *Service) Logout(ctx context.Context, tokenHash access.Hash) error {
 	if _, err := s.begin(); err != nil {
 		return err
 	}
-	return s.endByHash(ctx, tokenHash)
+	return s.endByHash(ctx, tokenHash, address{})
 }
 
-// endByHash ends the session whose token hash is tokenHash, as Logout
-// does: none such, or a zero hash, is nil.
-func (s *Service) endByHash(ctx context.Context, tokenHash access.Hash) error {
+// endByHash ends the session whose token hash is tokenHash, from a: none
+// such, or a zero hash, is nil.
+func (s *Service) endByHash(ctx context.Context, tokenHash access.Hash, a address) error {
 	if tokenHash.IsZero() {
 		return nil
 	}
-	return s.changeFrom(ctx, func(tx Tx, j *journal) error {
+	return s.changeFrom(ctx, a, func(tx Tx, j *journal) error {
 		sess, found, err := sessionByHash(ctx, tx, tokenHash)
 		if err != nil || !found {
 			return err

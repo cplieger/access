@@ -194,41 +194,69 @@ func writeFilled(t *testing.T, s account.Store) *fidelityRecords {
 	return r
 }
 
-// tokenReads: the invite LiveOneTimeTokens lists, ConsumeOneTimeToken takes
-// and DeleteOneTimeToken removes reads back as written, every field set
-// (rule 20).
+// inviteShapes are the issuers an invite records: a session's account, a
+// key with its account, an out-of-band actor's (neither), and a key's from
+// before IssuedByUser (the key alone).
+var inviteShapes = []struct {
+	name          string
+	byUser, byKey bool
+}{{"session", true, false}, {"key", true, true}, {"out_of_band", false, false}, {"key_only", false, true}}
+
+// tokenReads: an invite of each issuance shape reads back as written,
+// every field set, through OneTimeTokenByHash, LiveOneTimeTokens,
+// ConsumeOneTimeToken and DeleteOneTimeToken (rule 20).
 func (c *contract) tokenReads(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
 	f := &filler{t: t}
-	listed, consumed, deleted := filled[access.OneTimeToken](f), filled[access.OneTimeToken](f), filled[access.OneTimeToken](f)
-	for _, tok := range []*access.OneTimeToken{listed, consumed, deleted} {
-		tok.Purpose, tok.ExpiresAt = access.PurposeInvite, epoch.Add(time.Hour)
-		check(t, "CreateOneTimeToken", s.CreateOneTimeToken(ctx, *tok))
+	for _, shape := range inviteShapes {
+		invite := func() *access.OneTimeToken {
+			tok := filled[access.OneTimeToken](f)
+			tok.Purpose, tok.ExpiresAt = access.PurposeInvite, epoch.Add(time.Hour)
+			if !shape.byUser {
+				tok.IssuedByUser = 0
+			}
+			if !shape.byKey {
+				tok.IssuedByKey = 0
+			}
+			check(t, "CreateOneTimeToken", s.CreateOneTimeToken(ctx, *tok))
+			return tok
+		}
+		want := map[string]*access.OneTimeToken{opTokenByHash: invite(), opLiveTokens: invite(), opConsumeToken: invite(), opDeleteToken: invite()}
+		for path, got := range readInvites(t, s, want) {
+			if got == nil {
+				t.Errorf("rule 20: %s found no %s invite it was given", path, shape.name)
+			} else if diff := firstDiff(reflect.ValueOf(want[path]).Elem(), reflect.ValueOf(got), "OneTimeToken"); diff != "" {
+				t.Errorf("rule 20: %s does not answer the %s invite's %s as written", path, shape.name, diff)
+			}
+		}
+	}
+}
+
+// readInvites reads each invite of want back through the read it is keyed
+// by, nil for one that read did not find.
+func readInvites(t *testing.T, s account.Store, want map[string]*access.OneTimeToken) map[string]*access.OneTimeToken {
+	t.Helper()
+	ctx := t.Context()
+	got := map[string]*access.OneTimeToken{opTokenByHash: nil, opLiveTokens: nil, opConsumeToken: nil, opDeleteToken: nil}
+	byHash, found, err := s.OneTimeTokenByHash(ctx, want[opTokenByHash].Hash)
+	check(t, opTokenByHash, err)
+	if found {
+		got[opTokenByHash] = &byHash
 	}
 	live, err := s.LiveOneTimeTokens(ctx, []access.TokenPurpose{access.PurposeInvite}, epoch)
 	check(t, opLiveTokens, err)
-	gotConsumed, found, err := s.ConsumeOneTimeToken(ctx, consumed.Hash, epoch)
+	if i := slices.IndexFunc(live, func(tok access.OneTimeToken) bool { return tok.ID == want[opLiveTokens].ID }); i >= 0 {
+		got[opLiveTokens] = &live[i]
+	}
+	consumed, found, err := s.ConsumeOneTimeToken(ctx, want[opConsumeToken].Hash, epoch)
 	check(t, opConsumeToken, err)
-	if !found {
-		t.Fatalf("rule 20: %s found no live invite it was given", opConsumeToken)
+	if found {
+		got[opConsumeToken] = &consumed
 	}
-	gotDeleted, err := s.DeleteOneTimeToken(ctx, deleted.ID, deleted.Purpose)
-	check(t, "DeleteOneTimeToken", err)
-	var gotListed *access.OneTimeToken
-	for i := range live {
-		if live[i].ID == listed.ID {
-			gotListed = &live[i]
-		}
-	}
-	for name, p := range map[string]struct{ want, got *access.OneTimeToken }{
-		opLiveTokens:         {listed, gotListed},
-		opConsumeToken:       {consumed, &gotConsumed},
-		"DeleteOneTimeToken": {deleted, &gotDeleted},
-	} {
-		if path := firstDiff(reflect.ValueOf(p.want).Elem(), reflect.ValueOf(p.got), "OneTimeToken"); path != "" {
-			t.Errorf("rule 20: %s does not answer %s as written", name, path)
-		}
-	}
+	deleted, err := s.DeleteOneTimeToken(ctx, want[opDeleteToken].ID, access.PurposeInvite)
+	check(t, opDeleteToken, err)
+	got[opDeleteToken] = &deleted
+	return got
 }
 
 func check(t *testing.T, what string, err error) {
@@ -250,7 +278,7 @@ func checkFidelity(t *testing.T, w *fidelityRecords, s account.Store) {
 	key, _, err := s.APIKeyByHash(ctx, w.key.KeyHash)
 	check(t, opKeyByHash, err)
 	token, _, err := s.OneTimeTokenByHash(ctx, w.token.Hash)
-	check(t, "OneTimeTokenByHash", err)
+	check(t, opTokenByHash, err)
 	failure, _, err := s.AuthFailure(ctx, w.failure.FailureRef)
 	check(t, "AuthFailure", err)
 	passkeys, err := s.PasskeysByUserID(ctx, w.user.ID)

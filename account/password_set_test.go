@@ -363,6 +363,39 @@ func TestSetPasswordCurrent(t *testing.T) {
 			t.Error("the stored password is not the one that committed first")
 		}
 	})
+	// Another writer that binds a password and leaves this session live, as
+	// a recovery ticket's password does beside an OIDC session under
+	// SSOAlongside, meets the first-password guard inside the run.
+	t.Run("first_password_after_another_writer", func(t *testing.T) {
+		t.Parallel()
+		fs := newFaultStore()
+		p := newPW(t, pwOptions{store: fs})
+		u := passwordUser(t, p.mem, nil, "alice", "")
+		pr, _ := p.signedInVia(t, u, access.MethodPasskey)
+		bound, err := p.hasher.Hash(t.Context(), "recovery-horse-battery-7")
+		if err != nil {
+			t.Fatalf("Hash: %v", err)
+		}
+		entered, release := fs.holdUpdate()
+		held := make(chan error, 1)
+		go func() {
+			_, err := p.setPassword(t.Context(), pr, "", newPassword)
+			held <- err
+		}()
+		<-entered
+		cur := storedUser(t, p.mem, u.ID)
+		cur.PasswordHash = bound
+		if err := p.mem.UpdateUser(t.Context(), cur); err != nil {
+			t.Fatalf("UpdateUser: %v", err)
+		}
+		release()
+		if err := <-held; !errors.Is(err, account.ErrCurrentPasswordRequired) {
+			t.Errorf("the held first password = %v, want ErrCurrentPasswordRequired", err)
+		}
+		if !p.verifies(t, u, "recovery-horse-battery-7") {
+			t.Error("the other writer's password is replaced, want it kept")
+		}
+	})
 }
 
 // replacePassword arms hk so that, once the next verification passes, a

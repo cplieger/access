@@ -2,6 +2,7 @@ package account_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -12,7 +13,8 @@ import (
 
 // staleModes end p's stored session after p was verified, each a way a
 // session ends without the request knowing: a revocation, a rotation by a
-// concurrent write, and the absolute and idle deadlines passing.
+// concurrent write, and the idle and the absolute deadline passing, each
+// alone.
 var staleModes = map[string]func(t *testing.T, mem *accesstest.MemStore, p access.Principal){
 	"revoked": func(t *testing.T, mem *accesstest.MemStore, p access.Principal) {
 		t.Helper()
@@ -24,11 +26,17 @@ var staleModes = map[string]func(t *testing.T, mem *accesstest.MemStore, p acces
 		t.Helper()
 		rewriteSession(t, mem, p, func(s *access.Session) { _, s.TokenHash = access.GenerateSessionToken() })
 	},
-	"expired": func(t *testing.T, mem *accesstest.MemStore, p access.Principal) {
+	"idle_expired": func(t *testing.T, mem *accesstest.MemStore, p access.Principal) {
 		t.Helper()
 		rewriteSession(t, mem, p, func(s *access.Session) {
-			s.CreatedAt = s.CreatedAt.AddDate(-1, 0, 0)
+			s.CreatedAt, s.IdleCap = s.CreatedAt.Add(-time.Hour), time.Minute
 			s.LastActivity = s.CreatedAt
+		})
+	},
+	"absolute_expired": func(t *testing.T, mem *accesstest.MemStore, p access.Principal) {
+		t.Helper()
+		rewriteSession(t, mem, p, func(s *access.Session) {
+			s.CreatedAt, s.AbsoluteCap = s.CreatedAt.Add(-time.Hour), time.Minute
 		})
 	},
 }
@@ -280,18 +288,25 @@ func TestApplySSOResolvesTheSession(t *testing.T) {
 }
 
 // TestRevokeSessionEndsTheCurrentOneByItsHash pins that revoking the
-// current session ends it by its token hash, as Logout does: once that
-// session is gone the revocation answers nil, and a stale credential ends
-// nothing else.
+// current session ends it by its token hash, as Logout does, logged from
+// the request's address: once that session is gone the revocation answers
+// nil, and a stale credential ends nothing else.
 func TestRevokeSessionEndsTheCurrentOneByItsHash(t *testing.T) {
 	t.Parallel()
 	w := newAdminWorld(t, options{}, nil)
 	p := w.f.sessionPrincipal(t, w.root, time.Now())
+	mark := logOf(t, w.f.mem)
 	if err := w.f.svc.RevokeSession(t.Context(), p, p.SessionID); err != nil {
 		t.Fatalf("RevokeSession(current) = %v, want nil", err)
 	}
 	if _, found, err := w.f.mem.SessionByHash(t.Context(), p.SessionTokenHash()); err != nil || found {
 		t.Fatalf("the current session after its revocation = %v, %v; want gone", found, err)
+	}
+	if !p.IP.IsValid() {
+		t.Fatalf("the principal's IP = %v, want the request's address", p.IP)
+	}
+	if entries := logSince(t, w.f.mem, mark); len(entries) != 1 || entries[0].IP != p.IP {
+		t.Errorf("the revocation's log = %+v, want one entry from %v (docs/security-log.md)", entries, p.IP)
 	}
 	before := len(w.f.events.all())
 	if err := w.f.svc.RevokeSession(t.Context(), p, p.SessionID); err != nil {
@@ -301,4 +316,84 @@ func TestRevokeSessionEndsTheCurrentOneByItsHash(t *testing.T) {
 		t.Errorf("RevokeSession(current) once it is gone journalled %d events, want none", n)
 	}
 	sessionStored(t, w.f.mem, w.pr)
+}
+
+// TestRevokeSessionByARotatedToken pins that revoking the current session
+// by a token a rotation replaced ends nothing: the old hash names no
+// session, so the revocation answers nil and the replacement, under the
+// same ID, stays.
+func TestRevokeSessionByARotatedToken(t *testing.T) {
+	t.Parallel()
+	w := newAdminWorld(t, options{}, nil)
+	p := w.f.sessionPrincipal(t, w.root, time.Now())
+	staleModes["rotated"](t, w.f.mem, p)
+	before := len(w.f.events.all())
+	if err := w.f.svc.RevokeSession(t.Context(), p, p.SessionID); err != nil {
+		t.Errorf("RevokeSession(current) by the replaced token = %v, want nil", err)
+	}
+	if n := len(w.f.events.all()) - before; n != 0 {
+		t.Errorf("RevokeSession(current) by the replaced token journalled %d events, want none", n)
+	}
+	held, err := w.f.mem.SessionsByUserID(t.Context(), w.root.ID)
+	if err != nil || !slices.ContainsFunc(held, func(s access.Session) bool { return s.ID == p.SessionID }) {
+		t.Errorf("root's sessions = %d, %v; want the replacement of %s kept", len(held), err, p.SessionID)
+	}
+}
+
+// ageSignIn stores p's session again with its sign-in an hour old and no
+// step-up, outside Rules.RecentAuth, as that window ending while a write
+// waits in the store leaves it; p keeps the recent copy it was admitted on.
+func ageSignIn(t *testing.T, mem *accesstest.MemStore, p access.Principal) {
+	t.Helper()
+	rewriteSession(t, mem, p, func(s *access.Session) {
+		s.AuthTime, s.StepUpTime = s.AuthTime.Add(-time.Hour), time.Time{}
+	})
+}
+
+// recentAuthClasses are the operation classes a session enters only on a
+// recent sign-in.
+var recentAuthClasses = []opClass{classRecentAuth, classManageUsers, classCreateKeys}
+
+// TestRecentAuthJudgedOnTheStoredSession pins that every write needing a
+// recent sign-in judges it again on the session its own Update resolves: a
+// request admitted while recent whose stored sign-in then falls outside
+// Rules.RecentAuth writes nothing and answers ErrRecentAuthRequired, so a
+// write waiting in the store commits only on the freshness and the
+// authority it holds then.
+func TestRecentAuthJudgedOnTheStoredSession(t *testing.T) {
+	t.Parallel()
+	for _, op := range operations() {
+		if op.readOnly || !slices.Contains(recentAuthClasses, op.class) {
+			continue
+		}
+		t.Run(op.name, func(t *testing.T) {
+			t.Parallel()
+			w := newOpWorld(t, worldOptions{empty: op.empty, rules: op.rules})
+			p := w.actorFor(t, op.class)
+			call := op.prep(t, w, p)
+			before := len(w.events.all())
+			ageSignIn(t, w.mem, p)
+			if err := call.run(t.Context()); !errors.Is(err, access.ErrRecentAuthRequired) {
+				t.Errorf("%s once the stored sign-in aged out = %v, want access.ErrRecentAuthRequired", op.name, err)
+			}
+			if n := len(w.events.all()) - before; n != 0 {
+				t.Errorf("%s once the stored sign-in aged out journalled %d events, want none", op.name, n)
+			}
+		})
+	}
+	// A record TOTP no longer reads is removed on recent auth alone.
+	t.Run("RemoveTOTP_dormant", func(t *testing.T) {
+		t.Parallel()
+		f := newPK(t, pwOptions{})
+		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		sealTOTP(t, f.mem, access.NewEphemeralSealer(), u)
+		p := f.sessionPrincipal(t, u, time.Now())
+		ageSignIn(t, f.mem, p)
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), p, account.Removal{}); !errors.Is(err, access.ErrRecentAuthRequired) {
+			t.Errorf("RemoveTOTP of a dormant record once the stored sign-in aged out = %v, want access.ErrRecentAuthRequired", err)
+		}
+		if _, found := totpRecord(t, f.mem, u.ID); !found {
+			t.Error("the dormant record is removed, want it kept")
+		}
+	})
 }

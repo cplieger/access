@@ -64,7 +64,7 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 		ch    credentialChange
 		shown access.Secret
 	)
-	err = s.issuingChange(ctx, byClient(As(p), c), sess, false, func(tx Tx, j *journal, w writeActor, code *issuable) error {
+	err = s.issuingChange(ctx, byClient(As(p), c).recent(r.RecentAuth), sess, false, func(tx Tx, j *journal, w writeActor, code *issuable) error {
 		u, _ := w.user()
 		if !u.PasswordHash.IsZero() {
 			return refuse(ErrCurrentPasswordRequired)
@@ -117,7 +117,7 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 		ch     credentialChange
 		signed *access.User
 	)
-	err = s.change(ctx, byClient(As(p), c), func(tx Tx, j *journal, w writeActor) error {
+	err = s.change(ctx, byClient(As(p), c).recent(r.RecentAuth), func(tx Tx, j *journal, w writeActor) error {
 		u, cleared, commitErr := commitVerified(ctx, tx, a)
 		if commitErr != nil {
 			return commitErr
@@ -212,7 +212,7 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 		rot    rotated
 		signed *access.User
 	)
-	err = s.change(ctx, byClient(As(p), c), func(tx Tx, j *journal, w writeActor) error {
+	err = s.change(ctx, byClient(As(p), c).recent(r.RecentAuth), func(tx Tx, j *journal, w writeActor) error {
 		var removeErr error
 		rot, signed, removeErr = s.removePasswordIn(ctx, tx, j, r, a, w)
 		j.endsPending(p.User.ID)

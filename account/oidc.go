@@ -728,7 +728,7 @@ func (s *Service) UnlinkOIDC(ctx context.Context, p access.Principal) error { //
 		return err
 	}
 	gone := credential{method: access.MethodOIDC}
-	return s.change(ctx, by(As(p)), func(tx Tx, j *journal, w writeActor) error {
+	return s.change(ctx, by(As(p)).recent(r.RecentAuth), func(tx Tx, j *journal, w writeActor) error {
 		u, _ := w.user()
 		if heldErr := requireHeld(ctx, tx, u, gone); heldErr != nil {
 			return heldErr
@@ -761,7 +761,7 @@ func (s *Service) AdminUnlinkOIDC(ctx context.Context, a Actor, userID int64) er
 	if admitErr := s.admitUserAdmin(r, a); admitErr != nil {
 		return admitErr
 	}
-	return s.change(ctx, by(a), func(tx Tx, j *journal, w writeActor) error {
+	return s.change(ctx, by(a).recent(r.RecentAuth), func(tx Tx, j *journal, w writeActor) error {
 		target, targetErr := s.unlinkTargetIn(ctx, tx, j, w, userID)
 		if targetErr != nil {
 			return targetErr

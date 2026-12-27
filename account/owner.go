@@ -251,7 +251,7 @@ func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner boo
 		}
 	}
 	var out *access.User
-	err = s.change(ctx, by(a), func(tx Tx, j *journal, w writeActor) error {
+	err = s.change(ctx, by(a).recent(r.RecentAuth), func(tx Tx, j *journal, w writeActor) error {
 		var setErr error
 		out, setErr = s.setOwnerIn(ctx, tx, j, r, w.Actor, userID, owner)
 		return setErr

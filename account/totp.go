@@ -104,7 +104,7 @@ func (s *Service) FinishTOTP(ctx context.Context, c Client, p access.Principal, 
 	}
 	defer pr.cancel()
 	var done Enrolled
-	err = s.issuingChange(ctx, by(As(p)), back, !codeHeld, func(tx Tx, j *journal, w writeActor, code *issuable) error {
+	err = s.issuingChange(ctx, by(As(p)).recent(r.RecentAuth), back, !codeHeld, func(tx Tx, j *journal, w writeActor, code *issuable) error {
 		var inErr error
 		done, inErr = s.storeEnrolment(ctx, tx, j, r, w, &pr, e, code)
 		j.endsTicket(in.Ticket)
@@ -241,7 +241,11 @@ func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, 
 		return err
 	}
 	defer pr.cancel()
-	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal, w writeActor) error {
+	o := by(As(p))
+	if !usable { // admitted on recent auth alone (totpRemovalProof)
+		o = o.recent(r.RecentAuth)
+	}
+	err = s.change(ctx, o, func(tx Tx, j *journal, w writeActor) error {
 		return s.removeTOTPIn(ctx, tx, j, r, w, usable, &pr, rm.EndOtherSessions)
 	})
 	pr.settle(err)

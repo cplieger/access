@@ -247,7 +247,7 @@ func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal,
 		rot   rotated
 		shown access.Secret
 	)
-	err = s.issuingChange(ctx, by(As(p)), sess, false, func(tx Tx, j *journal, w writeActor, code *issuable) error {
+	err = s.issuingChange(ctx, by(As(p)).recent(r.RecentAuth), sess, false, func(tx Tx, j *journal, w writeActor, code *issuable) error {
 		u, userErr := s.addAuthorityIn(ctx, tx, r, w, entry.proof)
 		if userErr != nil {
 			return userErr
@@ -536,7 +536,7 @@ func (s *Service) RemovePasskey(ctx context.Context, c Client, p access.Principa
 		}
 	}
 	defer pr.cancel()
-	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal, w writeActor) error {
+	err = s.change(ctx, by(As(p)).recent(r.RecentAuth), func(tx Tx, j *journal, w writeActor) error {
 		return s.removePasskeyIn(ctx, tx, j, r, w, gone, held, &pr, rm.EndOtherSessions)
 	})
 	pr.settle(err)

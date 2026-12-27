@@ -42,7 +42,7 @@ func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.
 		WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now,
 	}
 	var user access.User
-	err = s.change(ctx, by(a), func(tx Tx, j *journal, w writeActor) error {
+	err = s.change(ctx, by(a).recent(r.RecentAuth), func(tx Tx, j *journal, w writeActor) error {
 		user = base
 		if createErr := s.createUserIn(ctx, tx, j, w, &user); createErr != nil {
 			return createErr

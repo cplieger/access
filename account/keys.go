@@ -72,7 +72,7 @@ func (s *Service) CreateAPIKey(ctx context.Context, a Actor, userID int64, in Ne
 		rot rotated
 	)
 	session := m.principal()
-	err = s.change(ctx, by(a), func(tx Tx, j *journal, w writeActor) error {
+	err = s.change(ctx, by(a).recentFull(r.RecentAuth), func(tx Tx, j *journal, w writeActor) error {
 		key, rot = *draft.Clone(), rotated{}
 		run := m
 		run.actor = w.Actor

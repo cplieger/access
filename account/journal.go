@@ -25,10 +25,46 @@ func addressOf(c Client) address { //nolint:gocritic // hugeParam: the request's
 
 // origin is who makes a logged change and from which address. via is the
 // session the change acts through, which every run resolves; nil for none.
+// fresh is the sign-in the change needs, which each run judges on that
+// session as it reads it.
 type origin struct {
 	via *presented
 	address
 	actor Actor
+	fresh recency
+}
+
+// recency is how recent a sign-in a change needs: within maxAge, by
+// access.RequireRecentFullAuth when full, else access.RequireRecentAuth;
+// none when maxAge is zero.
+type recency struct {
+	maxAge time.Duration
+	full   bool
+}
+
+// recent is o for a change that needs a sign-in within maxAge, judged as
+// access.RequireRecentAuth on the session each run resolves.
+func (o origin) recent(maxAge time.Duration) origin { //nolint:gocritic // hugeParam: as by
+	o.fresh = recency{maxAge: maxAge}
+	return o
+}
+
+// recentFull is recent judged as access.RequireRecentFullAuth.
+func (o origin) recentFull(maxAge time.Duration) origin { //nolint:gocritic // hugeParam: as by
+	o.fresh = recency{maxAge: maxAge, full: true}
+	return o
+}
+
+// judge is p's refusal under f at now, nil when f needs nothing.
+func (f recency) judge(p access.Principal, now time.Time) error { //nolint:gocritic // hugeParam: as access.RequireRecentAuth
+	switch {
+	case f.maxAge == 0:
+		return nil
+	case f.full:
+		return access.RequireRecentFullAuth(p, f.maxAge, now)
+	default:
+		return access.RequireRecentAuth(p, f.maxAge, now)
+	}
 }
 
 // presented is a session as a request presented it: its token hash, its ID
@@ -143,12 +179,12 @@ func (s *Service) commit(ctx context.Context, box *outbox, o origin, out *outcom
 	})
 }
 
-// changeFrom is change for work no session or key authorises and no
-// client sends, such as a logout by token hash or a sweep. Its runs resolve
-// no actor.
-func (s *Service) changeFrom(ctx context.Context, fn func(tx Tx, j *journal) error) error {
+// changeFrom is change for work no session or key authorises, from a: a
+// logout by token hash, or a sweep from no address. Its runs resolve no
+// actor.
+func (s *Service) changeFrom(ctx context.Context, a address, fn func(tx Tx, j *journal) error) error {
 	var box outbox
-	err := s.stageFrom(ctx, &box, address{}, fn)
+	err := s.stageFrom(ctx, &box, a, fn)
 	s.send(&box)
 	return err
 }
@@ -211,8 +247,9 @@ func (s *Service) endPending(j *journal) {
 // refused ErrSessionGone, so a request in flight across a disable, a role
 // change, a deletion, a revocation, a rotation or an expiry writes nothing
 // (rule 3.8). Its actor is rebuilt on the stored user and session, which
-// the run caches for the journal. Any other actor is o's, for its
-// operation to decide.
+// the run caches for the journal, and o.fresh is judged on that actor, so a
+// sign-in that ages out while the write waits refuses it. Any other actor
+// is o's, for its operation to decide.
 func (s *Service) resolve(ctx context.Context, tx Tx, j *journal, o origin) (writeActor, error) { //nolint:gocritic // hugeParam: the change's one origin
 	v := o.via
 	if v == nil {
@@ -225,20 +262,25 @@ func (s *Service) resolve(ctx context.Context, tx Tx, j *journal, o origin) (wri
 	case !found || u.ID != v.userID || !u.Enabled:
 		return writeActor{}, refuse(ErrSessionGone)
 	}
+	now := s.now()
 	sess, found, err := sessionByHash(ctx, tx, v.hash)
 	switch {
 	case err != nil:
 		return writeActor{}, err
-	case !found || sess.ID != v.id || sess.UserID != u.ID || access.ValidateSession(sess, s.authn.Timeouts(), s.now()) != nil:
+	case !found || sess.ID != v.id || sess.UserID != u.ID || access.ValidateSession(sess, s.authn.Timeouts(), now) != nil:
 		return writeActor{}, refuse(ErrSessionGone)
 	}
-	j.actorSession(sess)
 	a := sessionActor(u, sess)
 	if p, ok := o.actor.Principal(); ok {
 		p.User, p.Method, p.AuthTime, p.StepUpTime = u, sess.AuthMethod, sess.AuthTime, sess.StepUpTime
 		p.IdleDeadline, p.AbsoluteDeadline = access.SessionDeadlines(sess, s.authn.Timeouts())
 		a = As(p)
 	}
+	p, _ := a.Principal()
+	if freshErr := o.fresh.judge(p, now); freshErr != nil {
+		return writeActor{}, refuse(freshErr)
+	}
+	j.actorSession(sess)
 	return writeActor{Actor: a, session: sess}, nil
 }
 

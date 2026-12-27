@@ -297,7 +297,7 @@ func (s *Service) writeSSO(ctx context.Context, a Actor, mode SSOMode, migrate b
 	if err != nil {
 		return err
 	}
-	return s.change(ctx, by(a), func(tx Tx, j *journal, w writeActor) error {
+	return s.change(ctx, by(a).recentFull(r.RecentAuth), func(tx Tx, j *journal, w writeActor) error {
 		cur, set, txErr := tx.SSOMode(ctx)
 		if txErr != nil || (migrate && set) {
 			return txErr

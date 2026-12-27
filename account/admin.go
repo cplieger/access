@@ -217,7 +217,7 @@ func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int
 		ch.Username = &name
 	}
 	var res userUpdate
-	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal, w writeActor) error {
+	err = s.change(ctx, by(As(p)).recent(r.RecentAuth), func(tx Tx, j *journal, w writeActor) error {
 		res = userUpdate{}
 		if updErr := s.updateUser(ctx, tx, j, r, op, w, userID, ch, &res); updErr != nil {
 			return updErr
@@ -455,7 +455,7 @@ func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int
 	if admitErr := s.admitUserAdmin(r, As(p)); admitErr != nil {
 		return admitErr
 	}
-	return s.change(ctx, by(As(p)), func(tx Tx, j *journal, w writeActor) error {
+	return s.change(ctx, by(As(p)).recent(r.RecentAuth), func(tx Tx, j *journal, w writeActor) error {
 		ua, uaErr := s.userAdminIn(ctx, tx, j, OpDeleteUser, w)
 		if uaErr != nil {
 			return uaErr
@@ -485,9 +485,9 @@ func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int
 	})
 }
 
-// deleteUserCascade reads userID's session and key IDs for the events,
-// deletes the tokens those keys issued and the invites userID issued, then
-// the user with the store's cascade, inside tx.
+// deleteUserCascade reads userID's session IDs for the events, deletes its
+// keys, their tokens and its invites (deleteIssued), then the user with
+// the store's cascade, inside tx.
 func deleteUserCascade(ctx context.Context, tx Tx, userID int64) (sessions []string, keys []int64, err error) {
 	ss, err := tx.SessionsByUserID(ctx, userID)
 	if err != nil {
@@ -497,15 +497,7 @@ func deleteUserCascade(ctx context.Context, tx Tx, userID int64) (sessions []str
 		sessions = append(sessions, ss[i].ID)
 	}
 	slices.Sort(sessions)
-	ks, err := tx.ListAPIKeysByUserID(ctx, userID)
-	if err != nil {
-		return nil, nil, err
-	}
-	keys = keyIDsOf(ks)
-	if err := deleteIssuedTokens(ctx, tx, keys); err != nil {
-		return nil, nil, err
-	}
-	if _, err := tx.DeleteInvitesIssuedByUser(ctx, userID); err != nil {
+	if keys, err = deleteIssued(ctx, tx, userID); err != nil {
 		return nil, nil, err
 	}
 	return sessions, keys, tx.DeleteUser(ctx, userID)
