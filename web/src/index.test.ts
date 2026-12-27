@@ -253,6 +253,7 @@ const validators = [
   "parsePendingLinkResponse",
   "parseReadiness",
   "parseRegistrationOutcome",
+  "parseRight",
   "parseSessionView",
   "parseSignInOutcome",
   "parseCredentialSetResponse",
