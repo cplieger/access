@@ -8,9 +8,13 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 `access/fleet` has `Guard.Routes`, which answers access's own routes as an adapter of your app's table, and `fleet.RouteSpecs` for their codes. [access's own routes](fleet.md#accesss-own-routes) shows the wiring. An app that mounts `accesshttp` itself changes nothing. When you move, take your registration of `accesshttp`'s handlers out in the same change, send `Account-Expect` with every write of a signed-in person, and use the paths below `/auth`. If your single sign-on routes had another prefix, change the return address in your `oidc.Config` and at the identity provider with it. Route `/.well-known/` on your root mux to the API.
 
-The route that links a waiting identity with an admin's temporary password (`authOIDCLinkByAdmin`) is now `POST {prefix}/oidc/pending/link-by-admin`. Bring server and page out together.
+## Small changes to access's routes
 
-`accesshttp.Descriptor` has `SetsSession`, which says that a success may set or clear the session cookie.
+- `accesshttp.Config.Answering` takes a third argument, `changed`: true for the person a sign-in signed in and for nobody after a sign-out, false for the person of the session a request carries. It is called for a session access refuses too, such as one whose sign-in is no longer recent.
+- The route that links a waiting identity with an admin's temporary password (`authOIDCLinkByAdmin`) is now `POST {prefix}/oidc/pending/link-by-admin`. Bring server and page out together.
+- The security log takes `oldest_first=false` as well as `true`.
+- A hook's refusal keeps the `Fields` of its `*access.Error`.
+- `accesshttp.Descriptor` has `SetsSession`, which says that a success may set or clear the session cookie.
 
 ## Settings and temporary passwords that lock an owner out are refused
 

@@ -309,6 +309,26 @@ func TestRoutesPassiveRead(t *testing.T) {
 	}
 }
 
+// TestRoutesPassiveKey: the mark holds back no first use of a rotated key's new
+// secret, which ends the old one's overlap.
+func TestRoutesPassiveKey(t *testing.T) {
+	t.Parallel()
+	f, b := routesFixture(t, keyScopes)
+	b.left = 5
+	f.addRotatedKey(t, "rotated", scopeAdmin)
+	c := credential{name: "marked", apply: func(f *fixture, r *http.Request) {
+		bearer("rotated").apply(f, r)
+		r.Header.Set("Wire-Passive", "?1")
+	}}
+	if rec := f.do(t, "/auth/users", c); rec.Code != http.StatusOK {
+		t.Fatalf("GET /auth/users = %d %s", rec.Code, rec.Body)
+	}
+	if k := f.storedKey(t, "rotated"); k.LastUsedAt.IsZero() || !k.PreviousHash.IsZero() {
+		t.Errorf("the key's first use %v, previous secret kept %t; want it recorded and the previous one gone", k.LastUsedAt, !k.PreviousHash.IsZero())
+	}
+	wantCode(t, "the previous secret", f.do(t, "/auth/users", bearer("rotated previous")), http.StatusUnauthorized, "auth_key_invalid")
+}
+
 // TestRoutesStateWhatTheyAnswer: a secret shown once is marked, a session-only
 // row lists no budget, and the callback says how a flow went.
 func TestRoutesStateWhatTheyAnswer(t *testing.T) {
