@@ -14,6 +14,25 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 - One session or key holds at most `Config.MaxHolds` requests, 16 by default. The next one gets 429 with the new code `held_limit`.
 - `EventKind.EndsStreams` says which events end holds.
 
+## Small changes to access's routes
+
+- `accesshttp.Config.Answering` takes a third argument, `changed`: true for the person a sign-in signed in and for nobody after a sign-out, false for the person of the session a request carries. It is called for a session access refuses too, such as one whose sign-in is no longer recent.
+- The route that links a waiting identity with an admin's temporary password (`authOIDCLinkByAdmin`) is now `POST {prefix}/oidc/pending/link-by-admin`. Bring server and page out together.
+- The security log takes `oldest_first=false` as well as `true`.
+- A hook's refusal keeps the `Fields` of its `*access.Error`.
+- `accesshttp.Descriptor` has `SetsSession`, which says that a success may set or clear the session cookie.
+
+## Settings and temporary passwords that lock an owner out are refused
+
+An owner signs in with a password while the identity provider or the proxy is down. Some settings left no owner that way, and a temporary password could clear an owner's account and lead nowhere.
+
+- `Service.CheckRules` refuses `DisablePasswordLogin`, and `RequireSecondFactor` with authenticator apps off or `Config.TOTP` unset, whatever the owners hold. The `*RulesError` names the field, with the reason that no owner could hold the break-glass path. An app that offers one of these switches takes it away, or shows the refusal. While the stored rules hold such a value, every save of the rules is refused, so clear the stored value in the same release.
+- To send everybody but the owners through the provider, use the mode `SSOOnly` in place of the switch. First turn `DisablePasswordLogin` off, link the users to the provider, and set `Rules.Registration` to `RegistrationOff`. Then an owner who holds the break-glass path calls `ApplySSO`. The users' own passwords and passkeys rest under that mode and come back with a looser one.
+- `New` still starts under such rules and logs one ERROR that names the field.
+- `SetTemporaryPassword` and `AdminRelinkOIDC` answer `account.ErrNoUsableMethod` and change nothing when the step after the temporary password could offer no method. For an owner that is whenever `DisablePasswordLogin` is on: turn it off before you issue.
+- A temporary password counts as an owner's way in only while it is not locked and its next step can set a password. For the last-method checks it counts for anyone only while it is not locked and its next step can set something.
+- A disabled owner under `SSOOnly` or `SSOForLinked` gets a temporary password that signs in, linked or not, so that the account can be enabled again. A linked one answered `account.ErrSSOLinked` before.
+
 ## An app can decide on the caller access admitted
 
 `accesshttp.Config` has two hooks more. Both are optional, and an app that sets neither changes nothing.

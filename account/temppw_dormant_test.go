@@ -29,10 +29,10 @@ func TestDormantIssueAdminLinkOnly(t *testing.T) {
 		return storedUser(t, f.mem, u.ID)
 	}
 	enabled := func(on bool) account.UserChange { return account.UserChange{Enabled: &on} }
-	// Under SSOOnly a disabled owner is no owner, so an out-of-band issue
-	// to it is Dormant; re-enabling it, which needs its password for the
-	// break-glass path, withdraws the record, journalled by the admin, and
-	// the secret then signs in nowhere.
+	// A Dormant record a disabled owner holds, as an earlier release issued
+	// it under SSOOnly: re-enabling the owner, which needs its password for
+	// the break-glass path, withdraws the record, journalled by the admin,
+	// and the secret then signs in nowhere.
 	t.Run("reenabled_owner", func(t *testing.T) {
 		t.Parallel()
 		f, root, _ := adminLinkFixture(t, pwOptions{}, nil)
@@ -45,9 +45,14 @@ func TestDormantIssueAdminLinkOnly(t *testing.T) {
 		if err := f.mem.UpdateUser(t.Context(), pk); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
-		issued := issueFor(t, f, account.OutOfBand("cli"), pk, account.TemporaryPasswordOptions{})
-		if !issued.Dormant {
-			t.Fatalf("the issue to a disabled owner = %+v, want a dormant one", issued)
+		shown, canonical := account.NewTemporaryPassword()
+		tempHash, err := f.hasher.Hash(t.Context(), canonical)
+		if err != nil {
+			t.Fatalf("Hash: %v", err)
+		}
+		rec := access.TemporaryPassword{UserID: pk.ID, Hash: tempHash, CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour), Dormant: true}
+		if err := f.mem.SetTemporaryPassword(t.Context(), rec); err != nil {
+			t.Fatalf("SetTemporaryPassword: %v", err)
 		}
 		pr, _ := f.signedInVia(t, root, access.MethodPassword)
 		if _, err := f.svc.UpdateUser(t.Context(), pr, pk.ID, enabled(true)); err != nil {
@@ -59,7 +64,7 @@ func TestDormantIssueAdminLinkOnly(t *testing.T) {
 		if ev := eventsOf(f.events, account.EventTemporaryPasswordWithdrawn); len(ev) != 1 || ev[0].UserID != pk.ID || ev[0].Actor.UserID != root.ID {
 			t.Errorf("withdrawn events = %+v, want one for pk by root", ev)
 		}
-		if _, err := f.step1(t.Context(), localClient, "pk", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := f.step1(t.Context(), localClient, "pk", shown.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("the withdrawn secret = %v, want ErrInvalidCredentials", err)
 		}
 	})

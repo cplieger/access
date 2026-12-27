@@ -797,7 +797,7 @@ func TestAdminSecurityLog(t *testing.T) {
 			}
 			refusals[key+"=1&"+key+"=2"] = " " + key + ":duplicate"
 		}
-		for _, raw := range []string{"oldest_first=false", "oldest_first=1", "oldest_first="} {
+		for _, raw := range []string{"oldest_first=TRUE", "oldest_first=1", "oldest_first="} {
 			refusals[raw] = " oldest_first:malformed"
 		}
 		refusals["oldest_first=true&oldest_first=true"] = " oldest_first:duplicate"

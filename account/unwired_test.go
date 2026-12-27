@@ -183,8 +183,10 @@ func TestTOTPUnwiredRecordReadsAbsent(t *testing.T) {
 }
 
 // TestRequireSecondFactorNeedsAWiredFactor checks the refusal of
-// RequireSecondFactor with neither TOTP nor passkeys wired, at every
-// operation after a reload and at CheckRules, as New refuses it.
+// RequireSecondFactor with neither TOTP nor passkeys wired at every
+// operation after a reload, as New refuses it, and CheckRules' refusal of
+// the rule for the break-glass path, which no passkey gives, whether
+// passkeys are wired or not: a save is told the fix that gives the path.
 func TestRequireSecondFactorNeedsAWiredFactor(t *testing.T) {
 	t.Parallel()
 	refused := func(t *testing.T, what string, err error) {
@@ -194,6 +196,12 @@ func TestRequireSecondFactorNeedsAWiredFactor(t *testing.T) {
 			t.Errorf("%s = %v, want a *RulesError for RequireSecondFactor naming the unwired second factor", what, err)
 		}
 	}
+	noPath := func(t *testing.T, what string, err error) {
+		t.Helper()
+		if re, ok := errors.AsType[*account.RulesError](err); !ok || re.Field != "RequireSecondFactor" || re.Reason != noPathReason {
+			t.Errorf("%s = %v, want a *RulesError for RequireSecondFactor with Reason %q", what, err, noPathReason)
+		}
+	}
 	ruleOn := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
 	t.Run("nothing_wired", func(t *testing.T) {
 		t.Parallel()
@@ -201,7 +209,7 @@ func TestRequireSecondFactorNeedsAWiredFactor(t *testing.T) {
 		r.Store(&account.Rules{})
 		f := newPW(t, pwOptions{rules: func() account.Rules { return *r.Load() }})
 		passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		refused(t, "CheckRules", f.svc.CheckRules(t.Context(), f.mem, ruleOn))
+		noPath(t, "CheckRules with nothing wired", f.svc.CheckRules(t.Context(), f.mem, ruleOn))
 		r.Store(&ruleOn)
 		_, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
 		refused(t, "PasswordLogin after a reload", err)
@@ -209,8 +217,6 @@ func TestRequireSecondFactorNeedsAWiredFactor(t *testing.T) {
 	t.Run("passkeys_wired", func(t *testing.T) {
 		t.Parallel()
 		f := newPK(t, pwOptions{})
-		if err := f.svc.CheckRules(t.Context(), f.mem, ruleOn); err != nil {
-			t.Errorf("CheckRules with passkeys wired and TOTP unwired = %v, want nil", err)
-		}
+		noPath(t, "CheckRules with passkeys wired and TOTP unwired", f.svc.CheckRules(t.Context(), f.mem, ruleOn))
 	})
 }

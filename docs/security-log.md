@@ -172,7 +172,7 @@ Entries never change after they are written, so a copy never needs to read an en
 | `before` | `BeforeSeq` |
 | `limit` | `Limit` |
 | `kinds` | `Kinds`, one key per kind |
-| `oldest_first` | `OldestFirst`, `true` or absent |
+| `oldest_first` | `OldestFirst`, `true` or `false` |
 
 Every key but `kinds` and `oldest_first` is a positive decimal. A zero, negative or malformed one is answered 400 `bad_query` with a `malformed` field at the key, and a repeated one with a `duplicate` field; a key the log does not take, such as `kind`, is refused with an `unknown` field at it. `oldest_first` takes only `true`, and `false` or any other value is refused the same way. `kinds` is the one key that repeats: `?kinds=signed_in&kinds=myapp.x` filters to both kinds, and no `kinds` key is every kind. A malformed `kinds` pair is refused with a `malformed` field at `kinds`, an empty value with a `malformed` field at its index (`kinds[1]` for the second), and a kind that is neither an `EventKinds()` value nor a well-formed app kind, such as `signed_in,myapp.x`, with reason `log_kind` and an `enum` field at its index. An invalid filter is answered 400 `bad_query` with the filter's reason, and a `limit` above 500 with a `range` field at `limit`.
 

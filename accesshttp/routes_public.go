@@ -132,6 +132,7 @@ func serveLogout(h *Handler, c *call) error {
 			return err
 		}
 		if p.IsSession() {
+			h.speaksFor(c, p.User, false)
 			if err := h.admitCaller(c); err != nil {
 				return err
 			}
@@ -140,7 +141,7 @@ func serveLogout(h *Handler, c *call) error {
 	if err := h.acct.Logout(c.r.Context(), c.client.Presented); err != nil {
 		return err
 	}
-	h.speaksFor(c, nil)
+	h.speaksFor(c, nil, true)
 	h.clearSession(c.w)
 	c.done()
 	return nil

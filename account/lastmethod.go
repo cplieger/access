@@ -125,20 +125,33 @@ func (s *Service) signInAvailability(ctx context.Context, tx Tx, st MethodState,
 		}
 	}
 	if !avail.HasPassword {
-		if avail.HasPassword, err = s.liveTemporaryPassword(ctx, tx, u.ID); err != nil {
+		if avail.HasPassword, err = s.liveTemporaryPassword(ctx, tx, st, u); err != nil {
 			return access.MethodAvailability{}, err
 		}
 	}
 	return avail, nil
 }
 
-// liveTemporaryPassword reports whether userID holds an unexpired
-// temporary password, which counts as a password whatever
-// DisablePasswordLogin or the mode says: it is the way back in the guard
-// exists to keep.
-func (s *Service) liveTemporaryPassword(ctx context.Context, tx Tx, userID int64) (bool, error) {
-	rec, found, err := tx.TemporaryPasswordByUserID(ctx, userID)
-	return found && rec.ExpiresAt.After(s.now()), err
+// liveTemporaryPassword reports whether u holds an unexpired temporary
+// password that lets it back in under st, which counts as a password
+// whatever the mode says: it is the way back in the guard exists to keep. One
+// that is not Dormant signs in while the password's record is not locked in
+// both trust contexts, and its next step must offer a method (settable); a
+// Dormant one is the admin link's.
+func (s *Service) liveTemporaryPassword(ctx context.Context, tx Tx, st MethodState, u *access.User) (bool, error) {
+	rec, found, err := tx.TemporaryPasswordByUserID(ctx, u.ID)
+	if err != nil || !found || !rec.ExpiresAt.After(s.now()) {
+		return false, err
+	}
+	if rec.Dormant {
+		return true, nil
+	}
+	passkeys := passkeysAllowed(ctx, tx, st.Rules, st.RPID, u)
+	canEnrol := passkeys || s.totpOn(opRules{Rules: st.Rules})
+	if len(settable(st.Rules, asEnabled(u), canEnrol, passkeys)) == 0 {
+		return false, nil
+	}
+	return s.passwordSignsIn(ctx, tx, u)
 }
 
 // availability is what u, as tx read it, holds and signs in with under st,

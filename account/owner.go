@@ -67,7 +67,8 @@ func singleUserFit(users []access.User) (*access.User, error) {
 // multi-user store with users and no owner marks its earliest enabled admin,
 // preferring one holding the break-glass path. An owner it marks without
 // the path is journalled so and logged as an ERROR naming the host
-// remediation; New starts either way. Each flag written is journalled by
+// remediation, or the rules to change while they leave no owner the path;
+// New starts either way. Each flag written is journalled by
 // actorMigration, and a flag that already holds is not written.
 func (s *Service) markOwners(ctx context.Context, r opRules) error {
 	var bare *access.User
@@ -76,11 +77,17 @@ func (s *Service) markOwners(ctx context.Context, r opRules) error {
 		bare, err = s.markOwnersIn(ctx, tx, j, r)
 		return err
 	})
-	if err == nil && bare != nil {
-		s.logger().Error("account: the owner lacks the break-glass path, a password with an authenticator app or a recovery code; issue it a temporary password at the admin socket",
-			"user_id", bare.ID)
+	if err != nil || bare == nil {
+		return err
 	}
-	return err
+	if field := s.noPathField(r, r); field != "" {
+		s.logger().Error("account: the owner lacks the break-glass path, a password with an authenticator app or a recovery code, and the rules leave no owner that path; change the rules",
+			"user_id", bare.ID, "field", field)
+		return nil
+	}
+	s.logger().Error("account: the owner lacks the break-glass path, a password with an authenticator app or a recovery code; issue it a temporary password at the admin socket",
+		"user_id", bare.ID)
+	return nil
 }
 
 // markOwnersIn is markOwners inside tx. bare is the owner it marked when
