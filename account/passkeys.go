@@ -608,11 +608,13 @@ func (s *Service) WebAuthnSignals(ctx context.Context, p access.Principal) (json
 	if !on {
 		return nil, ErrPasskeysUnavailable
 	}
-	u, err := s.ownUser(ctx, p)
-	if err != nil {
-		return nil, err
-	}
-	creds, err := s.storedPasskeys(ctx, u)
+	var u *access.User
+	creds, err := read(ctx, s, func(tx Tx) (creds []access.PasskeyCredential, err error) {
+		if u, err = ownUserIn(ctx, tx, p); err != nil {
+			return nil, err
+		}
+		return tx.PasskeysByUserID(ctx, u.ID)
+	})
 	if err != nil {
 		return nil, err
 	}

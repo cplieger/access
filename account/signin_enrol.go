@@ -199,6 +199,9 @@ func (s *Service) totpEnrolTicket(ctx context.Context, ticket access.Secret, c C
 // beginUser is a pending step begin's user: a draft's would-be account, or
 // the ticket's user re-checked, dropping a ticket that ends.
 func (s *Service) beginUser(ctx context.Context, ticket access.Secret, entry *pending) (*access.User, error) {
+	if entry.ticket.draft != nil { // held by the ticket, not by the store
+		return entry.user.Clone(), nil
+	}
 	return s.beginUserWith(ctx, ticket, entry, func(Tx, *access.User) error { return nil })
 }
 
