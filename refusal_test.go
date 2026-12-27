@@ -241,7 +241,7 @@ func TestErrorFor(t *testing.T) {
 func TestGuardErrorForHidesKeyReason(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := accesstest.NewMemStore()
+	store := accesstest.Direct(accesstest.NewMemStore())
 	u := &access.User{Username: "alice", Role: access.RoleUser, Enabled: true}
 	if err := store.CreateUser(ctx, u); err != nil {
 		t.Fatal(err)

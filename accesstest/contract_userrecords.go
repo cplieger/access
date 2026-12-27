@@ -102,7 +102,7 @@ func expectRecord[T any](t *testing.T, s account.Tx, k perUser[T], when string, 
 
 // checkPerUser: one record per user, written whole over the last, read by
 // its user alone, and deleted idempotently.
-func checkPerUser[T any](t *testing.T, s account.Store, k perUser[T]) {
+func checkPerUser[T any](t *testing.T, s DirectStore, k perUser[T]) {
 	ctx := t.Context()
 	set := func(rec T) error { return k.set(ctx, s, rec) }
 	del := func(id int64) error { return k.del(ctx, s, id) }
@@ -129,7 +129,7 @@ func checkPerUser[T any](t *testing.T, s account.Store, k perUser[T]) {
 
 // perUserRollsBack: a set or a delete inside an Update that returns an
 // error leaves the record as it was.
-func perUserRollsBack[T any](t *testing.T, s account.Store, k perUser[T]) {
+func perUserRollsBack[T any](t *testing.T, s DirectStore, k perUser[T]) {
 	ctx := t.Context()
 	u := mustUser(t, s, "holder")
 	first := k.version(u.ID, 1)
@@ -184,7 +184,7 @@ func (c *contract) listTOTP(t *testing.T) {
 
 // walkTOTP reads every TOTP record in pages of size, passing each page's
 // last UserID, for at most pages pages; a page over size fails the test.
-func walkTOTP(t *testing.T, s account.Store, size, pages int) []access.TOTP {
+func walkTOTP(t *testing.T, s DirectStore, size, pages int) []access.TOTP {
 	t.Helper()
 	var all []access.TOTP
 	after := int64(0)
@@ -340,7 +340,7 @@ func (c *contract) sessionPolicy(t *testing.T) {
 // sessionPolicyRollsBack: a SetSessionPolicy in a failed Update leaves the
 // previous policy, or none, in force.
 func (c *contract) sessionPolicyRollsBack(t *testing.T) {
-	failed := func(s account.Store, inside bool) {
+	failed := func(s DirectStore, inside bool) {
 		t.Helper()
 		err := s.Update(t.Context(), func(tx account.Tx) error {
 			if serr := tx.SetSessionPolicy(t.Context(), sessionPolicies[1]); serr != nil {

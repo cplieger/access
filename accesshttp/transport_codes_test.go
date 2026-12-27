@@ -142,18 +142,11 @@ func (s failingReads) Update(ctx context.Context, fn func(account.Tx) error) err
 	return s.Store.Update(ctx, fn)
 }
 
-func (s failingReads) UserByUsername(ctx context.Context, name string) (*access.User, bool, error) {
+func (s failingReads) View(ctx context.Context, fn func(account.Tx) error) error {
 	if s.down.Load() {
-		return nil, false, errStoreDown
+		return errStoreDown
 	}
-	return s.Store.UserByUsername(ctx, name)
-}
-
-func (s failingReads) SessionByHash(ctx context.Context, h access.Hash) (*access.Session, bool, error) {
-	if s.down.Load() {
-		return nil, false, errStoreDown
-	}
-	return s.Store.SessionByHash(ctx, h)
+	return s.Store.View(ctx, fn)
 }
 
 // TestAccountsUnavailableNeverCounted is the standard's rule 12.2 and
@@ -164,7 +157,7 @@ func (s failingReads) SessionByHash(ctx context.Context, h access.Hash) (*access
 func TestAccountsUnavailableNeverCounted(t *testing.T) {
 	t.Parallel()
 	down := &atomic.Bool{}
-	e := newEnv(t, with(limited, envOptions{store: func(m *accesstest.MemStore) account.Store { return failingReads{Store: m, down: down} }}))
+	e := newEnv(t, with(limited, envOptions{store: func(m accesstest.DirectStore) account.Store { return failingReads{Store: m, down: down} }}))
 	e.createUser(t, "alice", access.RoleUser)
 	cookie := e.sessionCookie(t, "alice")
 	down.Store(true)

@@ -10,6 +10,9 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 - A store of your own implements `View`: one read-only transaction over the last committed state. [Rule 28](storage.md#the-contract-rules) says how on SQLite, PostgreSQL and bbolt. A write inside it fails and changes nothing, and `View` returns the callback's error as it is. `accesstest.StoreContract` checks it as rule 28.
 - `Rules.MethodUsable` gets that `View`'s `tx` where it got the store itself.
+- `account.Store` is now `Update`, `View` and the three cleanups of `Sweeper`. A store of your own keeps each other function once, on the `tx` its `Update` and `View` hand out, and deletes the direct copy.
+- Pass `account.AuthStore(store)` to `access.New`.
+- In a test, `accesstest.Direct(store)` reaches a store one call at a time.
 - A test wrapper that catches a read on the `Store` value catches it on `View`'s `tx` instead, as it does for `Update`.
 
 ## access's error codes have the shared type

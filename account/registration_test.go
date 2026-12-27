@@ -33,7 +33,7 @@ func newRegSF(t *testing.T, r account.Rules, o pwOptions) *sfFixture {
 // beside newRegSF's owner.
 func requireNoRegistrant(t *testing.T, s account.Store) {
 	t.Helper()
-	if n, err := s.UserCount(t.Context()); err != nil || n != 1 {
+	if n, err := accesstest.Direct(s).UserCount(t.Context()); err != nil || n != 1 {
 		t.Fatalf("users = %d, %v; want the owner alone", n, err)
 	}
 }

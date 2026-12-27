@@ -181,7 +181,7 @@ func (e *env) invite(t testing.TB) access.Secret {
 // the guard and the operation.
 type vanishing struct {
 	accountAPI
-	mem *accesstest.MemStore
+	mem accesstest.DirectStore
 }
 
 func vanish(e *env, s *account.Service) accountAPI { return vanishing{accountAPI: s, mem: e.mem} }
@@ -370,7 +370,7 @@ func (v vanishing) RevokeAPIKey(ctx context.Context, p access.Principal, id int6
 // so the operation's rotation finds it gone.
 type ending struct {
 	accountAPI
-	mem *accesstest.MemStore
+	mem accesstest.DirectStore
 }
 
 func (x ending) drop(ctx context.Context, p access.Principal) {

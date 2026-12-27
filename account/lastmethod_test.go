@@ -47,7 +47,7 @@ func newProvider(t testing.TB, idp *accesstest.IdP) *oidc.Provider {
 func addPasskey(t testing.TB, s account.Store, u *access.User, rp string) access.PasskeyCredential {
 	t.Helper()
 	cred := access.PasskeyCredential{UserID: u.ID, CredentialID: []byte(newSessionID(t)), PublicKey: []byte("pk"), RPID: rp, Name: "key", CreatedAt: time.Now()}
-	if err := s.CreatePasskey(t.Context(), &cred); err != nil {
+	if err := accesstest.Direct(s).CreatePasskey(t.Context(), &cred); err != nil {
 		t.Fatalf("CreatePasskey: %v", err)
 	}
 	return cred
@@ -60,7 +60,7 @@ func lockPassword(t testing.TB, s account.Store, svc *account.Service, u *access
 		Name: account.FailureName(svc, u.Username), Method: access.MethodPassword, Trusted: trusted,
 		Count: account.FailureCap, Locked: true, LockedAt: time.Now().Truncate(time.Millisecond),
 	}
-	if err := s.PutAuthFailure(t.Context(), rec); err != nil {
+	if err := accesstest.Direct(s).PutAuthFailure(t.Context(), rec); err != nil {
 		t.Fatalf("PutAuthFailure: %v", err)
 	}
 }
@@ -70,7 +70,7 @@ func lockPassword(t testing.TB, s account.Store, svc *account.Service, u *access
 func countPassword(t testing.TB, s account.Store, svc *account.Service, u *access.User, trusted bool) {
 	t.Helper()
 	rec := account.FailureCount{Name: account.FailureName(svc, u.Username), Method: access.MethodPassword, Trusted: trusted, Count: 1}
-	if err := s.PutAuthFailure(t.Context(), rec); err != nil {
+	if err := accesstest.Direct(s).PutAuthFailure(t.Context(), rec); err != nil {
 		t.Fatalf("PutAuthFailure: %v", err)
 	}
 }
@@ -79,7 +79,7 @@ func countPassword(t testing.TB, s account.Store, svc *account.Service, u *acces
 func linkUser(t testing.TB, s account.Store, u *access.User, issuer string) {
 	t.Helper()
 	u.OIDC = access.OIDCIdentity{Issuer: issuer, Subject: "sub-" + u.Username}
-	if err := s.UpdateUser(t.Context(), u); err != nil {
+	if err := accesstest.Direct(s).UpdateUser(t.Context(), u); err != nil {
 		t.Fatalf("UpdateUser: %v", err)
 	}
 }
@@ -530,7 +530,7 @@ func TestLastMethodConcurrent(t *testing.T) {
 // passkeysOf reads userID's passkeys as stored.
 func passkeysOf(t testing.TB, s account.Store, userID int64) []access.PasskeyCredential {
 	t.Helper()
-	keys, err := s.PasskeysByUserID(t.Context(), userID)
+	keys, err := accesstest.Direct(s).PasskeysByUserID(t.Context(), userID)
 	if err != nil {
 		t.Fatalf("PasskeysByUserID: %v", err)
 	}

@@ -22,7 +22,7 @@ import (
 func Example_heldStream() {
 	ctx := context.Background()
 	store := accesstest.NewMemStore()
-	authn, err := access.New(store, access.Config{Cookie: access.CookieConfig{Name: "app_session"}})
+	authn, err := access.New(account.AuthStore(store), access.Config{Cookie: access.CookieConfig{Name: "app_session"}})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -123,15 +123,16 @@ func Example_heldStream() {
 
 	// alice signed in earlier: her browser holds this session's cookie.
 	alice := &access.User{Username: "alice", Role: access.RoleUser, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
-	if err := store.CreateUser(ctx, alice); err != nil {
+	if err := store.Update(ctx, func(tx account.Tx) error { return tx.CreateUser(ctx, alice) }); err != nil {
 		log.Fatal(err)
 	}
 	token, hash := access.GenerateSessionToken()
 	now := time.Now()
-	if err := store.CreateSession(ctx, &access.Session{
+	laptop := &access.Session{
 		ID: "alice-laptop", UserID: alice.ID, TokenHash: hash, MultiFactor: true,
 		AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: now,
-	}); err != nil {
+	}
+	if err := store.Update(ctx, func(tx account.Tx) error { return tx.CreateSession(ctx, laptop) }); err != nil {
 		log.Fatal(err)
 	}
 	cookieConfig := authn.Cookie()

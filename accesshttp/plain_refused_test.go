@@ -215,7 +215,7 @@ func TestPlainRequestPresentsNoCookie(t *testing.T) {
 	cs := &countingStore{mark: plainCall{}}
 	spy := presentedSpy{states: &recorded[account.Client]{}, ops: &recorded[string]{}}
 	e := newEnv(t, envOptions{
-		store: func(m *accesstest.MemStore) account.Store {
+		store: func(m accesstest.DirectStore) account.Store {
 			cs.wrap(m)
 			cs.seen = func(ctx context.Context, call string, _ bool) {
 				if ctx.Value(plainCall{}) != nil && strings.Contains(call, "Session") {

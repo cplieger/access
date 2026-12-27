@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
@@ -128,7 +129,7 @@ func (s *looseStore) redirect(m map[access.HashKey]access.Hash, h access.Hash) a
 }
 
 func (s *looseStore) SessionByHash(ctx context.Context, h access.Hash) (*access.Session, bool, error) {
-	return s.Store.SessionByHash(ctx, s.redirect(s.reads, h))
+	return accesstest.Direct(s.Store).SessionByHash(ctx, s.redirect(s.reads, h))
 }
 
 func (s *looseStore) Update(ctx context.Context, fn func(account.Tx) error) error {
@@ -195,7 +196,7 @@ func putToken(t *testing.T, s account.Store, plain access.Secret, purpose access
 	t.Helper()
 	now := time.Now()
 	h := tokenHashOf(plain)
-	if err := s.CreateOneTimeToken(t.Context(), access.OneTimeToken{ID: h.Reveal()[:32], Hash: h, Purpose: purpose, Role: role, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := accesstest.Direct(s).CreateOneTimeToken(t.Context(), access.OneTimeToken{ID: h.Reveal()[:32], Hash: h, Purpose: purpose, Role: role, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
 	return h
@@ -204,7 +205,7 @@ func putToken(t *testing.T, s account.Store, plain access.Secret, purpose access
 // tokenKept fails t unless a live token is stored under h.
 func tokenKept(t *testing.T, s account.Store, h access.Hash, what string) {
 	t.Helper()
-	if _, found, err := s.OneTimeTokenByHash(t.Context(), h); err != nil || !found {
+	if _, found, err := accesstest.Direct(s).OneTimeTokenByHash(t.Context(), h); err != nil || !found {
 		t.Errorf("%s after the refusal: found %t, %v; want it kept", what, found, err)
 	}
 }
@@ -212,7 +213,7 @@ func tokenKept(t *testing.T, s account.Store, h access.Hash, what string) {
 // noUser fails t when name is a stored user.
 func noUser(t *testing.T, s account.Store, name string) {
 	t.Helper()
-	if u, found, err := s.UserByUsername(t.Context(), name); err != nil || found {
+	if u, found, err := accesstest.Direct(s).UserByUsername(t.Context(), name); err != nil || found {
 		t.Errorf("user %s = %+v, %t, %v; want none", name, u, found, err)
 	}
 }

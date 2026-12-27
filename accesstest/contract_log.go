@@ -55,9 +55,6 @@ func (c *contract) logClauses() []logClause {
 // securityLog: rule 22.
 func (c *contract) securityLog(t *testing.T) {
 	for _, cl := range c.logClauses() {
-		if c.viaTx && storeOnly["rule_22_log/"+cl.name] {
-			continue
-		}
 		t.Run(cl.name, func(t *testing.T) {
 			cl.run(t)
 			if t.Failed() {
@@ -82,7 +79,7 @@ func logEntry(class account.LogClass, at time.Time) *account.LogEntry {
 	}
 }
 
-func mustAppend(t *testing.T, s account.Store, e *account.LogEntry) uint64 {
+func mustAppend(t *testing.T, s DirectStore, e *account.LogEntry) uint64 {
 	t.Helper()
 	if err := s.AppendLog(t.Context(), e); err != nil {
 		t.Fatalf("AppendLog: %v", err)
@@ -91,7 +88,7 @@ func mustAppend(t *testing.T, s account.Store, e *account.LogEntry) uint64 {
 }
 
 // appendN appends n entries of class at at and returns their Seqs.
-func appendN(t *testing.T, s account.Store, class account.LogClass, at time.Time, n int) []uint64 {
+func appendN(t *testing.T, s DirectStore, class account.LogClass, at time.Time, n int) []uint64 {
 	t.Helper()
 	seqs := make([]uint64, n)
 	for i := range seqs {
@@ -100,7 +97,7 @@ func appendN(t *testing.T, s account.Store, class account.LogClass, at time.Time
 	return seqs
 }
 
-func listLog(t *testing.T, s account.Store, r account.LogRange) []account.LogEntry {
+func listLog(t *testing.T, s DirectStore, r account.LogRange) []account.LogEntry {
 	t.Helper()
 	got, err := s.ListLog(t.Context(), r)
 	if err != nil {
@@ -110,7 +107,7 @@ func listLog(t *testing.T, s account.Store, r account.LogRange) []account.LogEnt
 }
 
 // wholeLog returns every committed entry in ascending Seq.
-func wholeLog(t *testing.T, s account.Store) []account.LogEntry {
+func wholeLog(t *testing.T, s DirectStore) []account.LogEntry {
 	t.Helper()
 	return listLog(t, s, account.LogRange{Limit: logPage})
 }
@@ -124,7 +121,7 @@ func seqsOf(entries []account.LogEntry) []uint64 {
 }
 
 // classSeqs returns the Seqs the log holds for class, ascending.
-func classSeqs(t *testing.T, s account.Store, class account.LogClass) []uint64 {
+func classSeqs(t *testing.T, s DirectStore, class account.LogClass) []uint64 {
 	t.Helper()
 	var out []uint64
 	entries := wholeLog(t, s)
@@ -136,7 +133,7 @@ func classSeqs(t *testing.T, s account.Store, class account.LogClass) []uint64 {
 	return out
 }
 
-func mustPrune(t *testing.T, s account.Store, p account.LogPrune) int {
+func mustPrune(t *testing.T, s DirectStore, p account.LogPrune) int {
 	t.Helper()
 	n, err := s.PruneLog(t.Context(), p)
 	if err != nil {
@@ -146,14 +143,14 @@ func mustPrune(t *testing.T, s account.Store, p account.LogPrune) int {
 }
 
 // pruneAll removes every entry of class by age.
-func pruneAll(t *testing.T, s account.Store, class account.LogClass) int {
+func pruneAll(t *testing.T, s DirectStore, class account.LogClass) int {
 	t.Helper()
 	return mustPrune(t, s, account.LogPrune{Class: class, Before: epoch.Add(1000 * time.Hour), Limit: logPage})
 }
 
 // stats returns LogStats keyed by class, failing on a class listed twice or
 // out of LogClasses order.
-func stats(t *testing.T, s account.Store) map[account.LogClass]account.LogClassStats {
+func stats(t *testing.T, s DirectStore) map[account.LogClass]account.LogClassStats {
 	t.Helper()
 	got, err := s.LogStats(t.Context())
 	if err != nil {
@@ -199,7 +196,7 @@ func (c *contract) seqVisibleInOrder(t *testing.T) {
 		raceN(writers, func(w int) {
 			defer running.Add(-1)
 			var err error
-			if got[w], err = appendAlternating(ctx, s, w, perWriter); err != nil {
+			if got[w], err = appendEach(ctx, s, perWriter); err != nil {
 				t.Errorf("append: %v", err)
 			}
 		})
@@ -230,20 +227,13 @@ func (c *contract) seqVisibleInOrder(t *testing.T) {
 	}
 }
 
-// appendAlternating appends n change entries, alternating from first the
-// single-call AppendLog with an Update's tx.AppendLog, since a store may
-// number the two paths apart, and returns their Seqs.
-func appendAlternating(ctx context.Context, s account.Store, first, n int) ([]uint64, error) {
+// appendEach appends n change entries, each in its own Update, and returns
+// their Seqs.
+func appendEach(ctx context.Context, s DirectStore, n int) ([]uint64, error) {
 	seqs := make([]uint64, 0, n)
-	for i := range n {
+	for range n {
 		e := logEntry(account.LogClassChange, epoch)
-		var err error
-		if (first+i)%2 == 0 {
-			err = s.AppendLog(ctx, e)
-		} else {
-			err = s.Update(ctx, func(tx account.Tx) error { return tx.AppendLog(ctx, e) })
-		}
-		if err != nil {
+		if err := s.Update(ctx, func(tx account.Tx) error { return tx.AppendLog(ctx, e) }); err != nil {
 			return seqs, err
 		}
 		seqs = append(seqs, e.Event.Seq)
@@ -263,7 +253,7 @@ func increasing(seqs []uint64) bool {
 // logPoller reads the log from the largest Seq it has seen.
 type logPoller struct {
 	t    *testing.T
-	s    account.Store
+	s    DirectStore
 	seen map[uint64]bool
 	last uint64
 }
@@ -630,7 +620,7 @@ func (c *contract) listNeverWaits(t *testing.T) {
 
 // logReadsBeforeCommit requires ListLog and LogStats to return, within
 // 1 s, the log holding only committed while an Update is in progress.
-func logReadsBeforeCommit(t *testing.T, s account.Store, committed uint64) {
+func logReadsBeforeCommit(t *testing.T, s DirectStore, committed uint64) {
 	t.Helper()
 	ctx := t.Context()
 	reads := map[string]func() error{
@@ -674,7 +664,7 @@ func logCalls(tx account.Tx) []namedCall {
 
 // logTimeRoundTrip appends one entry whose At and Event.At are at and
 // reads both back through same (rule 11).
-func logTimeRoundTrip(t *testing.T, s account.Store, at time.Time, same func(string, time.Time)) {
+func logTimeRoundTrip(t *testing.T, s DirectStore, at time.Time, same func(string, time.Time)) {
 	t.Helper()
 	e := logEntry(account.LogClassChange, at)
 	mustAppend(t, s, e)

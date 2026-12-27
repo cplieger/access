@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -16,12 +17,33 @@ import (
 
 var (
 	_ account.Store             = (*accesstest.MemStore)(nil)
-	_ access.AuthenticatorStore = (*accesstest.MemStore)(nil)
+	_ access.AuthenticatorStore = accesstest.DirectStore(nil)
+	_ access.AuthenticatorStore = account.AuthStore(nil)
 )
+
+// TestMemStoreSurface pins the store's shape: a Store holds no Tx method of
+// its own, so every record call runs in an Update or a View.
+func TestMemStoreSurface(t *testing.T) {
+	t.Parallel()
+	own := map[string]bool{}
+	for m := range reflect.TypeFor[*accesstest.MemStore]().Methods() {
+		own[m.Name] = true
+	}
+	for m := range reflect.TypeFor[account.Tx]().Methods() {
+		if own[m.Name] {
+			t.Errorf("MemStore has the Tx method %s outside a transaction", m.Name)
+		}
+	}
+	for m := range reflect.TypeFor[account.Store]().Methods() {
+		if !own[m.Name] {
+			t.Errorf("MemStore lacks the Store method %s", m.Name)
+		}
+	}
+}
 
 var t0 = time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC)
 
-func mustCreateUser(t *testing.T, store *accesstest.MemStore, u *access.User) *access.User {
+func mustCreateUser(t *testing.T, store accesstest.DirectStore, u *access.User) *access.User {
 	t.Helper()
 	if err := store.CreateUser(t.Context(), u); err != nil {
 		t.Fatalf("CreateUser(%q): %v", u.Username, err)
@@ -29,14 +51,14 @@ func mustCreateUser(t *testing.T, store *accesstest.MemStore, u *access.User) *a
 	return u
 }
 
-func mustCreateSession(t *testing.T, store *accesstest.MemStore, s *access.Session) {
+func mustCreateSession(t *testing.T, store accesstest.DirectStore, s *access.Session) {
 	t.Helper()
 	if err := store.CreateSession(t.Context(), s); err != nil {
 		t.Fatalf("CreateSession(%s): %v", s.ID, err)
 	}
 }
 
-func sessionFound(t *testing.T, store *accesstest.MemStore, h access.Hash) bool {
+func sessionFound(t *testing.T, store accesstest.DirectStore, h access.Hash) bool {
 	t.Helper()
 	_, found, err := store.SessionByHash(t.Context(), h)
 	if err != nil {
@@ -48,7 +70,8 @@ func sessionFound(t *testing.T, store *accesstest.MemStore, h access.Hash) bool 
 func TestMemStorePrintingDoesNotRevealHash(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := accesstest.NewMemStore()
+	mem := accesstest.NewMemStore()
+	store := accesstest.Direct(mem)
 	sessionText, keyText, tokenText := access.HexSHA256("session"), access.HexSHA256("key"), access.HexSHA256("token")
 	mustCreateSession(t, store, &access.Session{ID: "s1", TokenHash: access.NewHash(sessionText), UserID: 1, CreatedAt: t0, LastActivity: t0})
 	if err := store.CreateAPIKey(ctx, &access.Key{KeyHash: access.NewHash(keyText), UserID: 1}); err != nil {
@@ -58,8 +81,8 @@ func TestMemStorePrintingDoesNotRevealHash(t *testing.T) {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
 
-	snap := accesstest.Snapshot(store)
-	printed := map[string]any{"store": store, "snapshot": snap, "snapshot pointer": &snap}
+	snap := accesstest.Snapshot(mem)
+	printed := map[string]any{"store": mem, "snapshot": snap, "snapshot pointer": &snap}
 	for name, v := range printed {
 		for _, verb := range []string{"%v", "%+v", "%#v"} {
 			out := fmt.Sprintf(verb, v)
@@ -85,7 +108,7 @@ func TestMemStorePrintingDoesNotRevealHash(t *testing.T) {
 func TestMemStoreActivityMonotonic(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := accesstest.NewMemStore()
+	store := accesstest.Direct(accesstest.NewMemStore())
 	h := access.NewHash("session")
 	mustCreateSession(t, store, &access.Session{ID: "s1", TokenHash: h, UserID: 1, CreatedAt: t0.Add(-time.Hour), LastActivity: t0.Add(-time.Hour)})
 	later := t0.Add(30 * time.Minute)
@@ -148,7 +171,7 @@ func TestMemStoreActivityMonotonic(t *testing.T) {
 func TestMemStoreCleanupReturnsDeleted(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := accesstest.NewMemStore()
+	store := accesstest.Direct(accesstest.NewMemStore())
 	timeouts := access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}
 	stale := t0.Add(-2 * time.Hour)
 	sessions := []access.Session{
@@ -208,7 +231,7 @@ func TestMemStoreCleanupReturnsDeleted(t *testing.T) {
 func TestMemStoreLiveTokens(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := accesstest.NewMemStore()
+	store := accesstest.Direct(accesstest.NewMemStore())
 	var live []access.Hash
 	seq := 0
 	for _, p := range []access.TokenPurpose{access.PurposeSetup, access.PurposeInvite, "app"} {
@@ -247,7 +270,7 @@ func TestMemStoreLiveTokens(t *testing.T) {
 func TestMemStoreHandleNotAliased(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := accesstest.NewMemStore()
+	store := accesstest.Direct(accesstest.NewMemStore())
 	u := mustCreateUser(t, store, &access.User{Username: "u", Role: access.RoleUser, Enabled: true, WebAuthnHandle: []byte{1, 2}})
 	u.WebAuthnHandle[0] = 9
 
@@ -271,7 +294,7 @@ func TestMemStoreHandleNotAliased(t *testing.T) {
 func TestMemStoreIsolatesStoredValues(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := accesstest.NewMemStore()
+	store := accesstest.Direct(accesstest.NewMemStore())
 	timeouts := access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}
 
 	sess := &access.Session{ID: "s1", TokenHash: access.NewHash("h"), UserID: 1, CreatedAt: t0, LastActivity: t0}
@@ -320,7 +343,7 @@ func TestMemStoreIsolatesStoredValues(t *testing.T) {
 func TestUpdatePanicRollsBack(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := accesstest.NewMemStore()
+	store := accesstest.Direct(accesstest.NewMemStore())
 	errRefused := errors.New("refused")
 	write := func(tx account.Tx) {
 		if err := tx.CreateUser(ctx, &access.User{Username: "u"}); err != nil {
@@ -369,7 +392,7 @@ func TestUpdatePanicRollsBack(t *testing.T) {
 func TestMemStoreLineageAndAttributions(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := accesstest.NewMemStore()
+	store := accesstest.Direct(accesstest.NewMemStore())
 	alice := mustCreateUser(t, store, &access.User{Username: "alice"})
 	bob := mustCreateUser(t, store, &access.User{Username: "bob"})
 
@@ -429,7 +452,7 @@ func TestMemStoreLineageAndAttributions(t *testing.T) {
 
 func TestMemStoreDeleteUserSessionsKeepsExcepted(t *testing.T) {
 	t.Parallel()
-	store := accesstest.NewMemStore()
+	store := accesstest.Direct(accesstest.NewMemStore())
 	for _, s := range []access.Session{{ID: "keep", UserID: 1}, {ID: "drop", UserID: 1}, {ID: "other", UserID: 2}} {
 		s.TokenHash = access.NewHash(s.ID)
 		mustCreateSession(t, store, &s)
@@ -449,7 +472,7 @@ func TestMemStoreDeleteUserSessionsKeepsExcepted(t *testing.T) {
 func TestMemStoreAbsentRows(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := accesstest.NewMemStore()
+	store := accesstest.Direct(accesstest.NewMemStore())
 
 	if u, found, err := store.UserByID(ctx, 999); err != nil || found || u != nil {
 		t.Errorf("UserByID(999) = (%+v, %t, %v), want (nil, false, nil)", u, found, err)
@@ -476,7 +499,7 @@ func TestMemStoreAbsentRows(t *testing.T) {
 
 func TestMemStoreLog(t *testing.T) {
 	t.Parallel()
-	ctx, store := t.Context(), accesstest.NewMemStore()
+	ctx, store := t.Context(), accesstest.Direct(accesstest.NewMemStore())
 	holder := mustCreateUser(t, store, &access.User{Username: "log-holder", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0, UpdatedAt: t0})
 	appendAt := func(class account.LogClass, at time.Time) uint64 {
 		t.Helper()

@@ -289,7 +289,7 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 
 // restoreInvite stores token's invite again with role, as an admin's edit
 // of the stored invite would leave it.
-func restoreInvite(t *testing.T, s *accesstest.MemStore, token access.Secret, role access.Role) {
+func restoreInvite(t *testing.T, s accesstest.DirectStore, token access.Secret, role access.Role) {
 	t.Helper()
 	hash := access.NewHash(access.HexSHA256(token.Reveal()))
 	err := s.Update(t.Context(), func(tx account.Tx) error {

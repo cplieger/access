@@ -60,7 +60,7 @@ var fastParams = access.Argon2Params{Memory: 7168, Iterations: 5, Parallelism: 1
 // world is one app: a Service over a MemStore, its accesshttp routes on a
 // mux as an app mounts them, served over TLS.
 type world struct {
-	mem    *accesstest.MemStore
+	mem    accesstest.DirectStore
 	authn  *access.Authenticator
 	svc    *account.Service
 	h      *accesshttp.Handler
@@ -86,7 +86,7 @@ type options struct {
 
 func newWorld(t testing.TB, pol policy, o options) *world {
 	t.Helper()
-	w := &world{mem: accesstest.NewMemStore(), sealer: access.NewEphemeralSealer()}
+	w := &world{mem: accesstest.Direct(accesstest.NewMemStore()), sealer: access.NewEphemeralSealer()}
 	authn, err := access.New(w.mem, access.Config{Bypass: func() bool { return o.bypass }, Logger: quiet})
 	if err != nil {
 		t.Fatalf("access.New: %v", err)

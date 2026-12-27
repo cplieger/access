@@ -30,7 +30,7 @@ func (c *contract) view(t *testing.T) {
 }
 
 // inView runs fn in one View on s and fails the test on View's error.
-func inView(t *testing.T, s account.Store, fn func(tx account.Tx) error) {
+func inView(t *testing.T, s DirectStore, fn func(tx account.Tx) error) {
 	t.Helper()
 	if err := s.View(t.Context(), fn); err != nil {
 		t.Fatalf("View: %v", err)
@@ -91,7 +91,7 @@ func (c *contract) viewRefusesWrites(t *testing.T) {
 }
 
 // dumpStore is every record viewRefusesWrites's calls could change.
-func dumpStore(t *testing.T, s account.Store, sd *seeded) []any {
+func dumpStore(t *testing.T, s DirectStore, sd *seeded) []any {
 	t.Helper()
 	ctx, id := t.Context(), sd.user.ID
 	var d []any
@@ -174,7 +174,7 @@ func (c *contract) viewBesideUpdate(t *testing.T) {
 
 // holdUpdate runs write in an Update on its own goroutine and holds the
 // Update open after write until release; result answers once it returns.
-func holdUpdate(t *testing.T, s account.Store, write func(account.Tx) error) (release func(), result <-chan error) {
+func holdUpdate(t *testing.T, s DirectStore, write func(account.Tx) error) (release func(), result <-chan error) {
 	t.Helper()
 	written, held, out := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go func() {
@@ -208,7 +208,7 @@ type sight struct {
 
 // viewWithin runs read in one View on its own goroutine. waited reports
 // that the View took longer than d; late then answers once it returns.
-func viewWithin(ctx context.Context, s account.Store, d time.Duration, read func(account.Tx) (bool, bool, error)) (got sight, waited bool, late <-chan sight) {
+func viewWithin(ctx context.Context, s DirectStore, d time.Duration, read func(account.Tx) (bool, bool, error)) (got sight, waited bool, late <-chan sight) {
 	out := make(chan sight, 1)
 	go func() {
 		var g sight

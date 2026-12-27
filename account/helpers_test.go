@@ -27,7 +27,7 @@ const testHTTPSOrigin = "https://grelot.example"
 // fixture is one Service over a MemStore, with the collaborators a test
 // reads back.
 type fixture struct {
-	mem    *accesstest.MemStore
+	mem    accesstest.DirectStore
 	authn  *access.Authenticator
 	svc    *account.Service
 	events *eventLog
@@ -53,7 +53,7 @@ type options struct {
 // time.
 func newFixture(t testing.TB, o options) *fixture {
 	t.Helper()
-	f := &fixture{mem: accesstest.NewMemStore(), events: o.events}
+	f := &fixture{mem: accesstest.Direct(accesstest.NewMemStore()), events: o.events}
 	var store account.Store = f.mem
 	if o.store != nil {
 		f.mem, store = o.store.mem, o.store
@@ -130,7 +130,7 @@ func otherProcess(t testing.TB, cfg account.Config) account.Config {
 // with cfg's cookie and timeouts.
 func ownAuthenticator(t testing.TB, cfg account.Config) account.Config {
 	t.Helper()
-	authn, err := access.New(cfg.Store, access.Config{Cookie: cfg.Authenticator.Cookie(), TimeoutSource: cfg.Authenticator.Timeouts})
+	authn, err := access.New(account.AuthStore(cfg.Store), access.Config{Cookie: cfg.Authenticator.Cookie(), TimeoutSource: cfg.Authenticator.Timeouts})
 	if err != nil {
 		t.Fatalf("access.New: %v", err)
 	}
@@ -194,7 +194,7 @@ func recordText(r slog.Record) string {
 func mustUser(t *testing.T, s account.Store, name string, role access.Role) *access.User {
 	t.Helper()
 	u := &access.User{Username: name, Role: role, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
-	if err := s.CreateUser(t.Context(), u); err != nil {
+	if err := accesstest.Direct(s).CreateUser(t.Context(), u); err != nil {
 		t.Fatalf("CreateUser(%s): %v", name, err)
 	}
 	return u
@@ -204,7 +204,7 @@ func mustUser(t *testing.T, s account.Store, name string, role access.Role) *acc
 func mustOwner(t *testing.T, s account.Store, name string) *access.User {
 	t.Helper()
 	u := &access.User{Username: name, Role: access.RoleAdmin, Enabled: true, Owner: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
-	if err := s.CreateUser(t.Context(), u); err != nil {
+	if err := accesstest.Direct(s).CreateUser(t.Context(), u); err != nil {
 		t.Fatalf("CreateUser(%s): %v", name, err)
 	}
 	return u

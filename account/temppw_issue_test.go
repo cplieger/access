@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -27,7 +28,7 @@ func issueFixture(t *testing.T, r account.Rules, policy account.Policy) *sfFixtu
 // tempRecord is userID's stored temporary password.
 func tempRecord(t testing.TB, s account.Store, userID int64) (access.TemporaryPassword, bool) {
 	t.Helper()
-	rec, found, err := s.TemporaryPasswordByUserID(t.Context(), userID)
+	rec, found, err := accesstest.Direct(s).TemporaryPasswordByUserID(t.Context(), userID)
 	if err != nil {
 		t.Fatalf("TemporaryPasswordByUserID: %v", err)
 	}
@@ -36,7 +37,7 @@ func tempRecord(t testing.TB, s account.Store, userID int64) (access.TemporaryPa
 
 func setMode(t testing.TB, s account.Store, mode account.SSOMode) {
 	t.Helper()
-	if err := s.SetSSOMode(t.Context(), mode); err != nil {
+	if err := accesstest.Direct(s).SetSSOMode(t.Context(), mode); err != nil {
 		t.Fatalf("SetSSOMode: %v", err)
 	}
 }

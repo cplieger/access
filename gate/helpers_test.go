@@ -50,7 +50,7 @@ func (agentVerifier) Verify(ctx context.Context, r *http.Request) (access.Princi
 
 // fixture is one store with every credential the gate tests present.
 type fixture struct {
-	store   *accesstest.MemStore
+	store   accesstest.DirectStore
 	authn   *access.Authenticator
 	bypass  *access.Authenticator
 	cookie  string
@@ -82,7 +82,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	ctx := t.Context()
-	f := &fixture{store: accesstest.NewMemStore(), logs: &syncBuffer{}}
+	f := &fixture{store: accesstest.Direct(accesstest.NewMemStore()), logs: &syncBuffer{}}
 	u := &access.User{Username: "alice", Role: access.RoleAdmin, Enabled: true}
 	if err := f.store.CreateUser(ctx, u); err != nil {
 		t.Fatal(err)

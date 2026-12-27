@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -37,7 +38,7 @@ func failureHeld(t testing.TB, f *sfFixture, u *access.User, m access.Method) bo
 func secondFactorGone(t testing.TB, s account.Store, u *access.User) bool {
 	t.Helper()
 	_, totpHeld := totpRecord(t, s, u.ID)
-	_, codeHeld, err := s.RecoveryCodeByUserID(t.Context(), u.ID)
+	_, codeHeld, err := accesstest.Direct(s).RecoveryCodeByUserID(t.Context(), u.ID)
 	if err != nil {
 		t.Fatalf("RecoveryCodeByUserID: %v", err)
 	}

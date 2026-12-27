@@ -19,7 +19,7 @@ import (
 // Serve wires passkeys, sso and totp into a Service over an in-memory
 // store, mounts every route on one mux and serves it on localhost:8080.
 func Serve(ctx context.Context, passkeys account.PasskeyMethod, sso account.OIDCMethod, totp account.TOTPConfig) error {
-	store := accesstest.NewMemStore()
+	store := accesstest.Direct(accesstest.NewMemStore())
 	authn, err := access.New(store, access.Config{})
 	if err != nil {
 		return err

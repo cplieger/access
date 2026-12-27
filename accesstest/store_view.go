@@ -8,9 +8,10 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// readTx is View's tx: memTx's reads over the published snapshot, which a
-// write would change in place, so every write is refused here.
-type readTx struct{ *memTx }
+// readTx is View's tx: the reads of the tx it holds, over the published
+// snapshot, which a write would change in place, so every write is refused
+// here.
+type readTx struct{ account.Tx }
 
 var _ account.Tx = readTx{}
 

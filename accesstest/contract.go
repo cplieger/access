@@ -12,18 +12,13 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// Every account.Store is also the Authenticator's store.
-var _ access.AuthenticatorStore = account.Store(nil)
-
 // StoreContract runs every contract rule of account's package doc against
 // stores made by newStore; each call must return an empty, independent store.
-// It then runs the rules again in the via_tx subtests, each Tx method called
-// inside its own Update, since account calls most of them inside one.
+// A case reaches a Tx method in its own transaction, through [Direct], or
+// in an Update or View it opens itself.
 func StoreContract(t *testing.T, newStore func(t *testing.T) account.Store, cfg ContractConfig) {
 	t.Helper()
-	c := &contract{newStore: newStore, cfg: cfg}
-	c.rules(t)
-	t.Run("via_tx", func(t *testing.T) { c.throughUpdate().rules(t) })
+	(&contract{newStore: newStore, cfg: cfg}).rules(t)
 }
 
 // ContractConfig configures StoreContract. Every zero value is the default:
@@ -32,7 +27,7 @@ func StoreContract(t *testing.T, newStore func(t *testing.T) account.Store, cfg 
 type ContractConfig struct {
 	// NewFaulty makes stores whose medium the returned DurabilityFaults can
 	// fail and count; rule 10's cases, rule 5's grouped-commit case, the
-	// re-run cases of rules 14 and 22 and rule 16's direct-write case run
+	// re-run cases of rules 14 and 22 and rule 16's Sweeper-write case run
 	// on them. Nil skips those subtests.
 	NewFaulty func(t *testing.T) (account.Store, DurabilityFaults)
 	// Reopen closes old, a store newStore made and the suite wrote to, and
@@ -56,9 +51,9 @@ type DurabilityFaults struct {
 	// Required.
 	Publishes func() int
 	// HoldPublish blocks the medium's next publish until release, and
-	// pending reports the writes, Updates and single-call writes alike,
+	// pending reports the writes, Updates and Sweeper calls alike,
 	// waiting for a publish. Nil for a store that groups by delay (bbolt's
-	// db.Batch), which skips rule 16's direct-write case.
+	// db.Batch), which skips rule 16's Sweeper-write case.
 	HoldPublish func() (pending func() int, release func())
 }
 
@@ -75,45 +70,6 @@ type cleanupWindow interface {
 type contract struct {
 	newStore func(t *testing.T) account.Store
 	cfg      ContractConfig
-	viaTx    bool // every store newStore makes is a throughUpdate
-}
-
-// throughUpdate is c with every store it makes wrapped by [throughUpdate].
-func (c *contract) throughUpdate() *contract {
-	cfg := ContractConfig{}
-	if f := c.cfg.NewFaulty; f != nil {
-		cfg.NewFaulty = func(t *testing.T) (account.Store, DurabilityFaults) {
-			s, faults := f(t)
-			return throughUpdate(s), faults
-		}
-	}
-	if r := c.cfg.Reopen; r != nil {
-		cfg.Reopen = func(t *testing.T, old account.Store) account.Store {
-			v, ok := old.(viaTx)
-			if !ok {
-				t.Fatalf("via_tx: Reopen was given a %T, not a throughUpdate store", old)
-			}
-			return throughUpdate(r(t, v.s))
-		}
-	}
-	return &contract{newStore: func(t *testing.T) account.Store { return throughUpdate(c.store(t)) }, cfg: cfg, viaTx: true}
-}
-
-// storeOnly names the rules and cases the via_tx run leaves out. Through
-// throughUpdate every call is its own Update, so a read waits behind a held
-// writer by construction (rule 16, rule 22's list_never_waits), rule 5's
-// Update cases and rule 13's concurrent calls would test Update twice, and
-// the Sweeper methods of rule 14 and rule 23's clear cases pass through
-// untouched.
-var storeOnly = map[string]bool{
-	"rule_05_update":                    true,
-	"rule_13_concurrency":               true,
-	"rule_14_cleanup":                   true,
-	"rule_16_reads_never_wait":          true,
-	"rule_22_log/list_never_waits":      true,
-	"rule_23_key_secrets/clear_retired": true,
-	"rule_23_key_secrets/clear_bound":   true,
-	"rule_28_view":                      true,
 }
 
 func (c *contract) rules(t *testing.T) {
@@ -152,24 +108,22 @@ func (c *contract) rules(t *testing.T) {
 		{c.sessionPolicy, "rule_27_session_policy"},
 		{c.view, "rule_28_view"},
 	} {
-		if !c.viaTx || !storeOnly[r.name] {
-			t.Run(r.name, r.run)
-		}
+		t.Run(r.name, r.run)
 	}
 }
 
 // store makes a fresh store and fails the test when newStore returns nil.
-func (c *contract) store(t *testing.T) account.Store {
+func (c *contract) store(t *testing.T) DirectStore {
 	t.Helper()
 	s := c.newStore(t)
 	if s == nil {
 		t.Fatal("newStore returned nil")
 	}
-	return s
+	return Direct(s)
 }
 
 // faulty makes a store through NewFaulty, or skips naming rule.
-func (c *contract) faulty(t *testing.T, rule string) (account.Store, DurabilityFaults) {
+func (c *contract) faulty(t *testing.T, rule string) (DirectStore, DurabilityFaults) {
 	t.Helper()
 	if c.cfg.NewFaulty == nil {
 		t.Skipf("%s: needs ContractConfig.NewFaulty", rule)
@@ -178,17 +132,25 @@ func (c *contract) faulty(t *testing.T, rule string) (account.Store, DurabilityF
 	if s == nil || f.BeforePublish == nil || f.Publishes == nil {
 		t.Fatalf("%s: NewFaulty must return a store, BeforePublish and Publishes", rule)
 	}
-	return s, f
+	return Direct(s), f
 }
 
 // reopen reopens s through Reopen, or skips naming rule.
-func (c *contract) reopen(t *testing.T, rule string, s account.Store) account.Store {
+func (c *contract) reopen(t *testing.T, rule string, s DirectStore) DirectStore {
 	t.Helper()
-	r := c.cfg.Reopen(t, s)
+	r := c.cfg.Reopen(t, storeOf(s))
 	if r == nil {
 		t.Fatalf("%s: Reopen returned nil", rule)
 	}
-	return r
+	return Direct(r)
+}
+
+// storeOf returns the store s wraps, the one newStore or NewFaulty made.
+func storeOf(s DirectStore) account.Store {
+	if d, ok := s.(direct); ok {
+		return d.s
+	}
+	return s
 }
 
 // needReopen skips the test naming rule when the config has no Reopen.
@@ -239,7 +201,7 @@ func newUser(name string) *access.User {
 	}
 }
 
-func mustUser(t *testing.T, s account.Store, name string) *access.User {
+func mustUser(t *testing.T, s DirectStore, name string) *access.User {
 	t.Helper()
 	u := newUser(name)
 	if err := s.CreateUser(t.Context(), u); err != nil {
@@ -263,7 +225,7 @@ func newSession(userID int64, last time.Time) *access.Session {
 	}
 }
 
-func mustSession(t *testing.T, s account.Store, sess *access.Session) {
+func mustSession(t *testing.T, s DirectStore, sess *access.Session) {
 	t.Helper()
 	if err := s.CreateSession(t.Context(), sess); err != nil {
 		t.Fatalf("CreateSession(%s): %v", sess.ID, err)
@@ -281,7 +243,7 @@ func newKey(userID int64) *access.Key {
 	}
 }
 
-func mustKey(t *testing.T, s account.Store, k *access.Key) {
+func mustKey(t *testing.T, s DirectStore, k *access.Key) {
 	t.Helper()
 	if err := s.CreateAPIKey(t.Context(), k); err != nil {
 		t.Fatalf("CreateAPIKey: %v", err)
@@ -298,7 +260,7 @@ func newToken(purpose access.TokenPurpose, expires time.Time) access.OneTimeToke
 	}
 }
 
-func mustToken(t *testing.T, s account.Store, tok access.OneTimeToken) {
+func mustToken(t *testing.T, s DirectStore, tok access.OneTimeToken) {
 	t.Helper()
 	if err := s.CreateOneTimeToken(t.Context(), tok); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
@@ -317,7 +279,7 @@ func newPasskey(userID int64) *access.PasskeyCredential {
 	}
 }
 
-func mustPasskey(t *testing.T, s account.Store, p *access.PasskeyCredential) {
+func mustPasskey(t *testing.T, s DirectStore, p *access.PasskeyCredential) {
 	t.Helper()
 	if err := s.CreatePasskey(t.Context(), p); err != nil {
 		t.Fatalf("CreatePasskey: %v", err)
@@ -326,7 +288,7 @@ func mustPasskey(t *testing.T, s account.Store, p *access.PasskeyCredential) {
 
 func refOf(s *access.Session) access.SessionRef { return access.SessionRef{ID: s.ID, UserID: s.UserID} }
 
-func sessionFound(t *testing.T, s account.Store, h access.Hash) (*access.Session, bool) {
+func sessionFound(t *testing.T, s DirectStore, h access.Hash) (*access.Session, bool) {
 	t.Helper()
 	sess, found, err := s.SessionByHash(t.Context(), h)
 	if err != nil {
@@ -335,7 +297,7 @@ func sessionFound(t *testing.T, s account.Store, h access.Hash) (*access.Session
 	return sess, found
 }
 
-func userFound(t *testing.T, s account.Store, name string) bool {
+func userFound(t *testing.T, s DirectStore, name string) bool {
 	t.Helper()
 	_, found, err := s.UserByUsername(t.Context(), name)
 	if err != nil {

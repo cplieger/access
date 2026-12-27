@@ -269,7 +269,7 @@ type expiringStore struct {
 func (s *expiringStore) CleanupExpiredSessions(ctx context.Context, now time.Time, ts access.SessionTimeouts, limit int) ([]access.SessionRef, error) {
 	refs, err := s.Store.CleanupExpiredSessions(ctx, now, ts, limit)
 	if ref := s.target.Swap(nil); err == nil && ref != nil {
-		if err = s.DeleteSession(ctx, *ref); err == nil {
+		if err = s.Update(ctx, func(tx account.Tx) error { return tx.DeleteSession(ctx, *ref) }); err == nil {
 			refs = append(refs, *ref)
 		}
 	}

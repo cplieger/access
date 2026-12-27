@@ -676,10 +676,9 @@ func TestRevokeDeletesIssuedTokens(t *testing.T) {
 }
 
 // userTear is a Store whose Update transactions list no user gone, and
-// which renames user rename to "robert" once a key read ends: when the
-// Update whose transaction read the keys returns, or when a key list read
-// outside a transaction returns. Any snapshot taken after the key read
-// sees a different user than the one the key read saw.
+// which renames user rename to "robert" once the Update whose transaction
+// read the keys returns. Any snapshot taken after the key read sees a
+// different user than the one the key read saw.
 type userTear struct {
 	account.Store
 	gone, rename *atomic.Int64
@@ -715,24 +714,19 @@ func (s userTear) Update(ctx context.Context, fn func(tx account.Tx) error) erro
 	return err
 }
 
-func (s userTear) ListAPIKeys(ctx context.Context) ([]access.Key, error) {
-	keys, err := s.Store.ListAPIKeys(ctx)
-	if rErr := s.renameNow(ctx); rErr != nil {
-		return nil, rErr
-	}
-	return keys, err
-}
-
 func (s userTear) renameNow(ctx context.Context) error {
-	if id := s.rename.Swap(0); id != 0 {
-		u, found, uErr := s.UserByID(ctx, id)
+	id := s.rename.Swap(0)
+	if id == 0 {
+		return nil
+	}
+	return s.Store.Update(ctx, func(tx account.Tx) error {
+		u, found, uErr := tx.UserByID(ctx, id)
 		if uErr != nil || !found {
 			return fmt.Errorf("rename user %d: %t, %w", id, found, uErr)
 		}
 		u.Username = "robert"
-		return s.UpdateUser(ctx, u)
-	}
-	return nil
+		return tx.UpdateUser(ctx, u)
+	})
 }
 
 func TestAllAPIKeysUsername(t *testing.T) {

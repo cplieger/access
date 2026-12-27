@@ -12,7 +12,7 @@ import (
 
 func newChallenger(t *testing.T, realm string) *access.Authenticator {
 	t.Helper()
-	a, err := access.New(accesstest.NewMemStore(), access.Config{Realm: realm})
+	a, err := access.New(accesstest.Direct(accesstest.NewMemStore()), access.Config{Realm: realm})
 	if err != nil {
 		t.Fatalf("New(Realm %q): %v", realm, err)
 	}
@@ -163,7 +163,7 @@ func TestRealmValidation(t *testing.T) {
 	} {
 		t.Run("refuses_"+tc.name, func(t *testing.T) {
 			t.Parallel()
-			a, err := access.New(accesstest.NewMemStore(), access.Config{Realm: tc.realm})
+			a, err := access.New(accesstest.Direct(accesstest.NewMemStore()), access.Config{Realm: tc.realm})
 			if a != nil || err == nil || !strings.Contains(err.Error(), "realm") {
 				t.Errorf("New(Realm %q) = (%p, %v), want a refusal naming the realm", tc.realm, a, err)
 			}

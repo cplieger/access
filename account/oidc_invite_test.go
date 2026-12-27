@@ -29,7 +29,7 @@ func storeInvite(t *testing.T, s account.Store, role access.Role, edit func(*acc
 	if edit != nil {
 		edit(&rec)
 	}
-	if err := s.CreateOneTimeToken(t.Context(), rec); err != nil {
+	if err := accesstest.Direct(s).CreateOneTimeToken(t.Context(), rec); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
 	return plaintext
@@ -38,7 +38,7 @@ func storeInvite(t *testing.T, s account.Store, role access.Role, edit func(*acc
 // inviteUsable reports whether token is still stored.
 func inviteUsable(t *testing.T, s account.Store, token access.Secret) bool {
 	t.Helper()
-	_, found, err := s.OneTimeTokenByHash(t.Context(), access.NewHash(access.HexSHA256(token.Reveal())))
+	_, found, err := accesstest.Direct(s).OneTimeTokenByHash(t.Context(), access.NewHash(access.HexSHA256(token.Reveal())))
 	if err != nil {
 		t.Fatalf("OneTimeTokenByHash: %v", err)
 	}

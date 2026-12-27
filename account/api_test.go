@@ -71,7 +71,8 @@ type handInKey struct {
 	in    bool
 }
 
-// storeInterfaces answers pkg's Store and every interface it embeds.
+// storeInterfaces answers pkg's Store, the Tx its Update and View hand in,
+// and every interface either embeds.
 func storeInterfaces(pkg *types.Package) map[*types.Named]bool {
 	stores := map[*types.Named]bool{}
 	var add func(types.Type)
@@ -86,8 +87,10 @@ func storeInterfaces(pkg *types.Package) map[*types.Named]bool {
 			add(e)
 		}
 	}
-	if obj := pkg.Scope().Lookup("Store"); obj != nil {
-		add(obj.Type())
+	for _, name := range []string{"Store", "Tx"} {
+		if obj := pkg.Scope().Lookup(name); obj != nil {
+			add(obj.Type())
+		}
 	}
 	return stores
 }

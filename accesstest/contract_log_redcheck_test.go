@@ -18,12 +18,12 @@ import (
 // and 20.
 var logVariants = map[string]variant{
 	"log-seq-highest-live-plus-one": {
-		make:  memVariant(func(m *MemStore) account.Store { return &logHighestPlusOneStore{m} }),
+		make:  brokenTx(func(v vtx) account.Tx { return logHighestPlusOneStore{v} }),
 		fails: []string{"rule_22_log/seq_never_reused"},
 	},
 	"log-seq-recomputed-on-reopen": {
 		make:  mediumVariant(func(m *medium) { m.reload = recomputeLogSeq }),
-		fails: []string{"rule_22_log/seq_never_reused_reopen", "via_tx/rule_22_log/seq_never_reused_reopen"}, only: true,
+		fails: []string{"rule_22_log/seq_never_reused_reopen"}, only: true,
 	},
 	"log-append-survives-rollback": {
 		make:  memVariant(func(m *MemStore) account.Store { return &rollbackKeepsLogStore{m} }),
@@ -33,81 +33,72 @@ var logVariants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &seqBeforeLockStore{MemStore: m, seen: make(chan struct{})} }),
 		fails: []string{"rule_22_log/seq_visible_in_order"},
 	},
-	"log-single-call-seq-before-lock": {
-		make: memVariant(func(m *MemStore) account.Store {
-			return &seqBeforeLockStore{MemStore: m, seen: make(chan struct{}), singleCallOnly: true}
-		}),
-		fails: []string{"rule_22_log/seq_visible_in_order"},
-	},
 	"log-seq-past-json-bound": {
-		make:  memVariant(func(m *MemStore) account.Store { return &seqPastBoundStore{m} }),
+		make:  brokenTx(func(v vtx) account.Tx { return seqPastBoundStore{v} }),
 		fails: []string{"rule_22_log/seq_bound"},
 	},
 	"log-list-always-descending": {
-		make:  memVariant(func(m *MemStore) account.Store { return &descendingListStore{m} }),
-		fails: []string{"rule_22_log/seq_increasing", "rule_22_log/list_range"},
+		make:  brokenTx(func(v vtx) account.Tx { return descendingListStore{v} }),
+		fails: []string{"rule_22_log/list_range", "rule_22_log/seq_increasing"},
 	},
 	"log-list-includes-after": {
-		make:  memVariant(func(m *MemStore) account.Store { return &inclusiveAfterStore{m} }),
+		make:  brokenTx(func(v vtx) account.Tx { return inclusiveAfterStore{v} }),
 		fails: []string{"rule_22_log/list_range"},
 	},
 	"log-aliases-session-ids": {
 		make: memVariant(func(m *MemStore) account.Store {
-			return &aliasSessionIDsStore{MemStore: m, kept: map[uint64][]string{}}
+			k := &keptSessionIDs{kept: map[uint64][]string{}}
+			return &txVariant{MemStore: m, wrap: func(v vtx) account.Tx { return aliasSessionIDsTx{v, k} }}
 		}),
 		fails: []string{"rule_22_log/list_copies"},
 	},
 	"log-drops-method": {
-		make:  memVariant(func(m *MemStore) account.Store { return &dropMethodStore{m} }),
+		make:  brokenTx(func(v vtx) account.Tx { return dropMethodStore{v} }),
 		fails: []string{"rule_22_log/list_copies"},
 	},
 	"log-prune-ignores-class": {
-		make:  memVariant(func(m *MemStore) account.Store { return &pruneEveryClassStore{m} }),
+		make:  brokenTx(func(v vtx) account.Tx { return pruneEveryClassStore{v} }),
 		fails: []string{"rule_22_log/prune_class"},
 	},
 	"log-keep-removes-newest": {
-		make:  memVariant(func(m *MemStore) account.Store { return &keepNewestStore{m} }),
+		make:  brokenTx(func(v vtx) account.Tx { return keepNewestStore{v} }),
 		fails: []string{"rule_22_log/prune_keep"},
 	},
 	"log-before-inclusive": {
-		make:  memVariant(func(m *MemStore) account.Store { return &inclusiveBeforeStore{m} }),
+		make:  brokenTx(func(v vtx) account.Tx { return inclusiveBeforeStore{v} }),
 		fails: []string{"rule_22_log/prune_before"},
 	},
 	"log-prune-ignores-limit": {
-		make:  memVariant(func(m *MemStore) account.Store { return &unlimitedPruneStore{m} }),
+		make:  brokenTx(func(v vtx) account.Tx { return unlimitedPruneStore{v} }),
 		fails: []string{"rule_22_log/prune_limit"},
 	},
 	"log-prune-keep-wins": {
-		make:  memVariant(func(m *MemStore) account.Store { return &keepWinsStore{m} }),
+		make:  brokenTx(func(v vtx) account.Tx { return keepWinsStore{v} }),
 		fails: []string{"rule_22_log/prune_one_criterion"},
 	},
 	"log-stats-count-includes-evicted": {
-		make:  memVariant(func(m *MemStore) account.Store { return &countEvictedStore{m} }),
+		make:  brokenTx(func(v vtx) account.Tx { return countEvictedStore{v} }),
 		fails: []string{"rule_22_log/stats_count"},
 	},
 	"log-noop-prune-writes-stats": {
-		make:  memVariant(func(m *MemStore) account.Store { return &noopPruneStatsStore{m} }),
+		make:  brokenTx(func(v vtx) account.Tx { return noopPruneStatsStore{v} }),
 		fails: []string{"rule_22_log/stats_count"},
 	},
 	"log-keep-not-evicted": {
-		make:  memVariant(func(m *MemStore) account.Store { return &keepUncountedStore{m} }),
+		make:  brokenTx(func(v vtx) account.Tx { return keepUncountedStore{v} }),
 		fails: []string{"rule_22_log/stats_evicted"},
 	},
 	"log-before-evicts": {
-		make:  memVariant(func(m *MemStore) account.Store { return &beforeCountedStore{m} }),
+		make:  brokenTx(func(v vtx) account.Tx { return beforeCountedStore{v} }),
 		fails: []string{"rule_22_log/stats_evicted"},
 	},
 	"log-evicted-lost-on-reopen": {
 		make:  mediumVariant(func(m *medium) { m.reload = dropEvicted }),
-		fails: []string{"rule_22_log/stats_reopen", "via_tx/rule_22_log/stats_reopen"}, only: true,
+		fails: []string{"rule_22_log/stats_reopen"}, only: true,
 	},
 	"log-delete-user-deletes-entries": {
-		make:  memVariant(func(m *MemStore) account.Store { return &userDropsLogStore{m} }),
+		make:  brokenTx(func(v vtx) account.Tx { return userDropsLogStore{v} }),
 		fails: []string{"rule_22_log/delete_user_keeps"},
-	},
-	"log-reads-take-writer-lock": {
-		make:  memVariant(func(m *MemStore) account.Store { return &lockedLogReadsStore{m} }),
-		fails: []string{"rule_22_log/list_never_waits"},
 	},
 	"log-re-run-keeps-earlier-appends": {
 		make:  faultStoreVariant(func(f *faultStore) account.Store { return &keptAppendsStore{f} }),
@@ -115,14 +106,14 @@ var logVariants = map[string]variant{
 	},
 	"log-user-agent-lost-on-reopen": {
 		make:  mediumVariant(func(m *medium) { m.reload = dropActorUserAgents }),
-		fails: []string{"rule_20_fidelity/reopen", "via_tx/rule_20_fidelity/reopen"}, mention: []string{"LogEntry.ActorUserAgent"}, only: true,
+		fails: []string{"rule_20_fidelity/reopen"}, mention: []string{"LogEntry.ActorUserAgent"}, only: true,
 	},
 	"log-append-replaces-context": {
-		make:  memVariant(func(m *MemStore) account.Store { return &ownContextLogStore{m} }),
+		make:  brokenTx(func(v vtx) account.Tx { return ownContextLogStore{v} }),
 		fails: []string{"rule_18_context"},
 	},
 	"log-at-whole-seconds": {
-		make:  memVariant(func(m *MemStore) account.Store { return &secondsLogStore{m} }),
+		make:  brokenTx(func(v vtx) account.Tx { return secondsLogStore{v} }),
 		fails: []string{"rule_11_time"},
 	},
 }
@@ -131,7 +122,7 @@ var logVariants = map[string]variant{
 // its subtest.
 var logClauseVariants = map[string][]string{
 	"seq_increasing":          {"log-list-always-descending"},
-	"seq_visible_in_order":    {"log-seq-before-lock", "log-single-call-seq-before-lock"},
+	"seq_visible_in_order":    {"log-seq-before-lock"},
 	"seq_never_reused":        {"log-seq-highest-live-plus-one"},
 	"seq_never_reused_reopen": {"log-seq-recomputed-on-reopen"},
 	"seq_bound":               {"log-seq-past-json-bound"},
@@ -148,7 +139,7 @@ var logClauseVariants = map[string][]string{
 	"stats_evicted":           {"log-keep-not-evicted", "log-before-evicts"},
 	"stats_reopen":            {"log-evicted-lost-on-reopen"},
 	"delete_user_keeps":       {"log-delete-user-deletes-entries"},
-	"list_never_waits":        {"log-reads-take-writer-lock"},
+	"list_never_waits":        {"view-waits-on-update"},
 }
 
 // TestLogClausesRedChecked pins rule 22's clause table to the red-check
@@ -183,21 +174,19 @@ func redCheckVariants() map[string]variant {
 	return all
 }
 
-// edit changes m's published state in place of a correct write.
-func edit(m *MemStore, fn func(s *state)) error {
-	return m.write(func(tx *memTx) (bool, error) {
-		fn(tx.s)
-		return true, nil
-	})
+// edit changes t's state in place of a correct write.
+func edit(t *memTx, fn func(s *state)) error {
+	fn(t.s)
+	return nil
 }
 
 // logHighestPlusOneStore lowers its Seq counter to the highest live Seq on
 // every prune.
-type logHighestPlusOneStore struct{ *MemStore }
+type logHighestPlusOneStore struct{ vtx }
 
-func (s *logHighestPlusOneStore) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
-	n, err := s.MemStore.PruneLog(ctx, p)
-	return n, errors.Join(err, edit(s.MemStore, func(st *state) { *st = *recomputeLogSeq(st) }))
+func (s logHighestPlusOneStore) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
+	n, err := s.Tx.PruneLog(ctx, p)
+	return n, errors.Join(err, edit(s.m, func(st *state) { *st = *recomputeLogSeq(st) }))
 }
 
 // recomputeLogSeq is a medium that recomputes its Seq counter from the
@@ -225,49 +214,35 @@ func (s *rollbackKeepsLogStore) Update(ctx context.Context, fn func(account.Tx) 
 	})
 	if err != nil {
 		for i := range kept {
-			_ = s.AppendLog(ctx, &kept[i])
+			_ = s.MemStore.Update(ctx, func(tx account.Tx) error { return tx.AppendLog(ctx, &kept[i]) })
 		}
 	}
 	return err
 }
 
-// seqBeforeLockStore reserves each write's Seq before it takes the writer
-// lock: every write's, or with singleCallOnly only the single-call
-// AppendLog's, an Update numbering under the lock. Its first reserving write
-// with a competitor holds between the reservation and the lock until a
-// ListLog has returned a larger Seq, so that larger Seq is visible before
-// the smaller one commits.
+// seqBeforeLockStore reserves each Update's Seq before it takes the writer
+// lock. Its first Update with a competitor holds between the reservation
+// and the lock until a ListLog has returned a larger Seq, so that larger
+// Seq is visible before the smaller one commits.
 type seqBeforeLockStore struct {
 	*MemStore
-	seen           chan struct{}
-	seenOnce       sync.Once
-	next           atomic.Uint64
-	held           atomic.Uint64
-	pending        atomic.Int64
-	holdOnce       atomic.Bool
-	singleCallOnly bool
+	seen     chan struct{}
+	seenOnce sync.Once
+	next     atomic.Uint64
+	held     atomic.Uint64
+	pending  atomic.Int64
+	holdOnce atomic.Bool
 }
 
 func (s *seqBeforeLockStore) Update(ctx context.Context, fn func(account.Tx) error) error {
-	return s.write(ctx, !s.singleCallOnly, fn)
-}
-
-func (s *seqBeforeLockStore) AppendLog(ctx context.Context, e *account.LogEntry) error {
-	return s.write(ctx, true, func(tx account.Tx) error { return tx.AppendLog(ctx, e) })
-}
-
-func (s *seqBeforeLockStore) write(ctx context.Context, reserve bool, fn func(account.Tx) error) error {
 	s.pending.Add(1)
 	defer s.pending.Add(-1)
-	var seq uint64
-	if reserve {
-		seq = s.next.Add(1)
-		if s.holdOnce.CompareAndSwap(false, true) && waitFor(100*time.Millisecond, func() bool { return s.pending.Load() > 1 }) {
-			s.held.Store(seq)
-			select {
-			case <-s.seen:
-			case <-time.After(5 * time.Second):
-			}
+	seq := s.next.Add(1)
+	if s.holdOnce.CompareAndSwap(false, true) && waitFor(100*time.Millisecond, func() bool { return s.pending.Load() > 1 }) {
+		s.held.Store(seq)
+		select {
+		case <-s.seen:
+		case <-time.After(5 * time.Second):
 		}
 	}
 	return s.MemStore.Update(ctx, func(tx account.Tx) error {
@@ -275,10 +250,20 @@ func (s *seqBeforeLockStore) write(ctx context.Context, reserve bool, fn func(ac
 	})
 }
 
-func (s *seqBeforeLockStore) ListLog(ctx context.Context, r account.LogRange) ([]account.LogEntry, error) {
-	out, err := s.MemStore.ListLog(ctx, r)
-	if held := s.held.Load(); held != 0 && slices.ContainsFunc(out, func(e account.LogEntry) bool { return e.Event.Seq > held }) {
-		s.seenOnce.Do(func() { close(s.seen) })
+func (s *seqBeforeLockStore) View(ctx context.Context, fn func(account.Tx) error) error {
+	return s.MemStore.View(ctx, func(tx account.Tx) error { return fn(seenListTx{tx, s}) })
+}
+
+// seenListTx's ListLog closes seen once it returns a Seq above the held one.
+type seenListTx struct {
+	account.Tx
+	s *seqBeforeLockStore
+}
+
+func (t seenListTx) ListLog(ctx context.Context, r account.LogRange) ([]account.LogEntry, error) {
+	out, err := t.Tx.ListLog(ctx, r)
+	if held := t.s.held.Load(); held != 0 && slices.ContainsFunc(out, func(e account.LogEntry) bool { return e.Event.Seq > held }) {
+		t.s.seenOnce.Do(func() { close(t.s.seen) })
 	}
 	return out, err
 }
@@ -306,47 +291,51 @@ func (t *reservedSeqTx) AppendLog(_ context.Context, e *account.LogEntry) error 
 }
 
 // seqPastBoundStore hands back Seqs above 2^53 − 1.
-type seqPastBoundStore struct{ *MemStore }
+type seqPastBoundStore struct{ vtx }
 
-func (s *seqPastBoundStore) AppendLog(ctx context.Context, e *account.LogEntry) error {
-	err := s.MemStore.AppendLog(ctx, e)
+func (s seqPastBoundStore) AppendLog(ctx context.Context, e *account.LogEntry) error {
+	err := s.Tx.AppendLog(ctx, e)
 	e.Event.Seq += maxID
 	return err
 }
 
 // descendingListStore ignores Descending and always lists newest first.
-type descendingListStore struct{ *MemStore }
+type descendingListStore struct{ vtx }
 
-func (s *descendingListStore) ListLog(ctx context.Context, r account.LogRange) ([]account.LogEntry, error) {
+func (s descendingListStore) ListLog(ctx context.Context, r account.LogRange) ([]account.LogEntry, error) {
 	r.Descending = true
-	return s.MemStore.ListLog(ctx, r)
+	return s.Tx.ListLog(ctx, r)
 }
 
 // inclusiveAfterStore includes the entry at AfterSeq.
-type inclusiveAfterStore struct{ *MemStore }
+type inclusiveAfterStore struct{ vtx }
 
-func (s *inclusiveAfterStore) ListLog(ctx context.Context, r account.LogRange) ([]account.LogEntry, error) {
+func (s inclusiveAfterStore) ListLog(ctx context.Context, r account.LogRange) ([]account.LogEntry, error) {
 	r.AfterSeq = max(r.AfterSeq, 1) - 1
-	return s.MemStore.ListLog(ctx, r)
+	return s.Tx.ListLog(ctx, r)
 }
 
-// aliasSessionIDsStore keeps the caller's SessionIDs and returns them.
-type aliasSessionIDsStore struct {
-	*MemStore
+// aliasSessionIDsTx keeps the caller's SessionIDs and returns them.
+type aliasSessionIDsTx struct {
+	vtx
+	*keptSessionIDs
+}
+
+type keptSessionIDs struct {
 	kept map[uint64][]string
 	mu   sync.Mutex
 }
 
-func (s *aliasSessionIDsStore) AppendLog(ctx context.Context, e *account.LogEntry) error {
-	err := s.MemStore.AppendLog(ctx, e)
+func (s aliasSessionIDsTx) AppendLog(ctx context.Context, e *account.LogEntry) error {
+	err := s.Tx.AppendLog(ctx, e)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.kept[e.Event.Seq] = e.Event.SessionIDs
 	return err
 }
 
-func (s *aliasSessionIDsStore) ListLog(ctx context.Context, r account.LogRange) ([]account.LogEntry, error) {
-	out, err := s.MemStore.ListLog(ctx, r)
+func (s aliasSessionIDsTx) ListLog(ctx context.Context, r account.LogRange) ([]account.LogEntry, error) {
+	out, err := s.Tx.ListLog(ctx, r)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range out {
@@ -357,25 +346,25 @@ func (s *aliasSessionIDsStore) ListLog(ctx context.Context, r account.LogRange) 
 	return out, err
 }
 
-// dropMethodStore stores each single-call entry without its Event.Method.
-type dropMethodStore struct{ *MemStore }
+// dropMethodStore stores each entry without its Event.Method.
+type dropMethodStore struct{ vtx }
 
-func (s *dropMethodStore) AppendLog(ctx context.Context, e *account.LogEntry) error {
+func (s dropMethodStore) AppendLog(ctx context.Context, e *account.LogEntry) error {
 	cp := cloneEntry(e)
 	cp.Event.Method = ""
-	err := s.MemStore.AppendLog(ctx, &cp)
+	err := s.Tx.AppendLog(ctx, &cp)
 	e.Event.Seq = cp.Event.Seq
 	return err
 }
 
 // pruneEveryClassStore applies a prune to every class.
-type pruneEveryClassStore struct{ *MemStore }
+type pruneEveryClassStore struct{ vtx }
 
-func (s *pruneEveryClassStore) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
+func (s pruneEveryClassStore) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
 	var total int
 	for _, class := range account.LogClasses() {
 		p.Class = class
-		n, err := s.MemStore.PruneLog(ctx, p)
+		n, err := s.Tx.PruneLog(ctx, p)
 		if err != nil {
 			return total, err
 		}
@@ -385,14 +374,14 @@ func (s *pruneEveryClassStore) PruneLog(ctx context.Context, p account.LogPrune)
 }
 
 // keepNewestStore's Keep prune removes the newest entries instead.
-type keepNewestStore struct{ *MemStore }
+type keepNewestStore struct{ vtx }
 
-func (s *keepNewestStore) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
+func (s keepNewestStore) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
 	if p.Keep <= 0 || !p.Before.IsZero() {
-		return s.MemStore.PruneLog(ctx, p)
+		return s.Tx.PruneLog(ctx, p)
 	}
 	var n int
-	err := edit(s.MemStore, func(st *state) {
+	err := edit(s.m, func(st *state) {
 		l := st.log[p.Class]
 		n = min(p.Limit, max(len(l.entries)-p.Keep, 0))
 		l.entries = l.entries[:len(l.entries)-n]
@@ -403,38 +392,38 @@ func (s *keepNewestStore) PruneLog(ctx context.Context, p account.LogPrune) (int
 }
 
 // inclusiveBeforeStore's Before prune also removes an entry at Before.
-type inclusiveBeforeStore struct{ *MemStore }
+type inclusiveBeforeStore struct{ vtx }
 
-func (s *inclusiveBeforeStore) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
+func (s inclusiveBeforeStore) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
 	if !p.Before.IsZero() {
 		p.Before = p.Before.Add(time.Nanosecond)
 	}
-	return s.MemStore.PruneLog(ctx, p)
+	return s.Tx.PruneLog(ctx, p)
 }
 
 // unlimitedPruneStore ignores Limit.
-type unlimitedPruneStore struct{ *MemStore }
+type unlimitedPruneStore struct{ vtx }
 
-func (s *unlimitedPruneStore) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
+func (s unlimitedPruneStore) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
 	p.Limit = math.MaxInt
-	return s.MemStore.PruneLog(ctx, p)
+	return s.Tx.PruneLog(ctx, p)
 }
 
 // keepWinsStore applies Keep and ignores Before when both are set.
-type keepWinsStore struct{ *MemStore }
+type keepWinsStore struct{ vtx }
 
-func (s *keepWinsStore) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
+func (s keepWinsStore) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
 	if p.Keep > 0 {
 		p.Before = time.Time{}
 	}
-	return s.MemStore.PruneLog(ctx, p)
+	return s.Tx.PruneLog(ctx, p)
 }
 
 // countEvictedStore counts evicted entries as held.
-type countEvictedStore struct{ *MemStore }
+type countEvictedStore struct{ vtx }
 
-func (s *countEvictedStore) LogStats(ctx context.Context) ([]account.LogClassStats, error) {
-	out, err := s.MemStore.LogStats(ctx)
+func (s countEvictedStore) LogStats(ctx context.Context) ([]account.LogClassStats, error) {
+	out, err := s.Tx.LogStats(ctx)
 	for i := range out {
 		out[i].Count += int(out[i].Evicted)
 	}
@@ -443,31 +432,24 @@ func (s *countEvictedStore) LogStats(ctx context.Context) ([]account.LogClassSta
 
 // noopPruneStatsStore gives a class its stats row on any prune, one of a
 // class that never held an entry included.
-type noopPruneStatsStore struct{ *MemStore }
+type noopPruneStatsStore struct{ vtx }
 
-func (s *noopPruneStatsStore) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
-	var n int
-	err := s.Update(ctx, func(tx account.Tx) error {
-		mt := tx.(*memTx)
-		if _, ok := mt.s.log[p.Class]; !ok {
-			mt.s.log[p.Class] = classLog{}
-		}
-		var err error
-		n, err = mt.pruneLog(p)
-		return err
-	})
-	return n, err
+func (s noopPruneStatsStore) PruneLog(_ context.Context, p account.LogPrune) (int, error) {
+	if _, ok := s.m.s.log[p.Class]; !ok {
+		s.m.s.log[p.Class] = classLog{}
+	}
+	return s.m.pruneLog(p)
 }
 
 // keepUncountedStore's Keep prune does not raise Evicted.
-type keepUncountedStore struct{ *MemStore }
+type keepUncountedStore struct{ vtx }
 
-func (s *keepUncountedStore) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
-	n, err := s.MemStore.PruneLog(ctx, p)
+func (s keepUncountedStore) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
+	n, err := s.Tx.PruneLog(ctx, p)
 	if err != nil || p.Keep <= 0 {
 		return n, err
 	}
-	return n, edit(s.MemStore, func(st *state) {
+	return n, edit(s.m, func(st *state) {
 		l := st.log[p.Class]
 		l.evicted -= uint64(n)
 		st.log[p.Class] = l
@@ -475,14 +457,14 @@ func (s *keepUncountedStore) PruneLog(ctx context.Context, p account.LogPrune) (
 }
 
 // beforeCountedStore's Before prune raises Evicted too.
-type beforeCountedStore struct{ *MemStore }
+type beforeCountedStore struct{ vtx }
 
-func (s *beforeCountedStore) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
-	n, err := s.MemStore.PruneLog(ctx, p)
+func (s beforeCountedStore) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
+	n, err := s.Tx.PruneLog(ctx, p)
 	if err != nil || p.Before.IsZero() {
 		return n, err
 	}
-	return n, edit(s.MemStore, func(st *state) {
+	return n, edit(s.m, func(st *state) {
 		l := st.log[p.Class]
 		l.evicted += uint64(n)
 		st.log[p.Class] = l
@@ -512,10 +494,10 @@ func dropActorUserAgents(committed *state) *state {
 }
 
 // userDropsLogStore's DeleteUser also deletes the entries naming the user.
-type userDropsLogStore struct{ *MemStore }
+type userDropsLogStore struct{ vtx }
 
-func (s *userDropsLogStore) DeleteUser(ctx context.Context, id int64) error {
-	return errors.Join(s.MemStore.DeleteUser(ctx, id), edit(s.MemStore, func(st *state) {
+func (s userDropsLogStore) DeleteUser(ctx context.Context, id int64) error {
+	return errors.Join(s.Tx.DeleteUser(ctx, id), edit(s.m, func(st *state) {
 		for class, l := range st.log {
 			l.entries = slices.DeleteFunc(l.entries, func(e account.LogEntry) bool {
 				return e.Event.UserID == id || e.Event.Actor.UserID == id
@@ -523,21 +505,6 @@ func (s *userDropsLogStore) DeleteUser(ctx context.Context, id int64) error {
 			st.log[class] = l
 		}
 	}))
-}
-
-// lockedLogReadsStore's log reads take the writer lock.
-type lockedLogReadsStore struct{ *MemStore }
-
-func (s *lockedLogReadsStore) ListLog(ctx context.Context, r account.LogRange) ([]account.LogEntry, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.view().ListLog(ctx, r)
-}
-
-func (s *lockedLogReadsStore) LogStats(ctx context.Context) ([]account.LogClassStats, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.view().LogStats(ctx)
 }
 
 // keptAppendsStore re-appends, on each run of an Update's callback, every
@@ -569,9 +536,9 @@ func (t *keepingTx) AppendLog(ctx context.Context, e *account.LogEntry) error {
 // ownContextLogStore runs AppendLog on a context of its own, which it
 // cancels when the caller's has ended, so it reports a cancellation that
 // is not the caller's.
-type ownContextLogStore struct{ *MemStore }
+type ownContextLogStore struct{ vtx }
 
-func (s *ownContextLogStore) AppendLog(ctx context.Context, e *account.LogEntry) error {
+func (s ownContextLogStore) AppendLog(ctx context.Context, e *account.LogEntry) error {
 	own, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 	if ctx.Err() != nil {
@@ -580,16 +547,16 @@ func (s *ownContextLogStore) AppendLog(ctx context.Context, e *account.LogEntry)
 	if err := own.Err(); err != nil {
 		return err
 	}
-	return s.MemStore.AppendLog(own, e)
+	return s.Tx.AppendLog(own, e)
 }
 
 // secondsLogStore keeps LogEntry.At to whole seconds.
-type secondsLogStore struct{ *MemStore }
+type secondsLogStore struct{ vtx }
 
-func (s *secondsLogStore) AppendLog(ctx context.Context, e *account.LogEntry) error {
+func (s secondsLogStore) AppendLog(ctx context.Context, e *account.LogEntry) error {
 	cp := cloneEntry(e)
 	cp.At = cp.At.Truncate(time.Second)
-	err := s.MemStore.AppendLog(ctx, &cp)
+	err := s.Tx.AppendLog(ctx, &cp)
 	e.Event.Seq = cp.Event.Seq
 	return err
 }

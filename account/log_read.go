@@ -41,7 +41,7 @@ type LogPage struct {
 // first when f.OldestFirst is set, at most f.Limit of them, and every
 // class's stats, for a principal AdmitsSecurityLog admits. A refused
 // principal never learns whether f is valid; an invalid f is a
-// *LogFilterError, refused before any store read. It reads outside Update,
+// *LogFilterError, refused before any store read. It reads in one View,
 // so it never waits on a commit.
 func (s *Service) SecurityLog(ctx context.Context, p access.Principal, f LogFilter) (LogPage, error) {
 	if err := s.AdmitsSecurityLog(ctx, p); err != nil {

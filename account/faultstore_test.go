@@ -23,7 +23,7 @@ var errFault = errors.New("faultstore: injected fault")
 // option is off until set, and the setters may be called while operations
 // run.
 type faultStore struct {
-	mem *accesstest.MemStore
+	mem accesstest.DirectStore
 	// faultTx serves the single calls outside Update, with update 0.
 	faultTx
 	beforeUpdate  func(ctx context.Context, n int) // runs as an Update starts
@@ -82,7 +82,7 @@ type commitRecord struct {
 }
 
 func newFaultStore() *faultStore {
-	s := &faultStore{mem: accesstest.NewMemStore()}
+	s := &faultStore{mem: accesstest.Direct(accesstest.NewMemStore())}
 	s.faultTx = faultTx{inner: s.mem, s: s}
 	return s
 }

@@ -243,7 +243,7 @@ func TestContextPassthroughEveryRoute(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				p := &passthrough{}
-				e := newEnv(t, with(tc.opts, envOptions{store: func(m *accesstest.MemStore) account.Store {
+				e := newEnv(t, with(tc.opts, envOptions{store: func(m accesstest.DirectStore) account.Store {
 					s := &countingStore{seen: p.seen}
 					s.wrap(m)
 					return s

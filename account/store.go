@@ -325,7 +325,6 @@ type Sweeper interface {
 
 // Store is everything account reads and writes.
 type Store interface {
-	Tx
 	Sweeper
 	// Update runs fn in one serialisable read-write transaction. fn's nil
 	// return stages its writes, and Update's nil return confirms them, all

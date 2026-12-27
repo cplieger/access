@@ -37,7 +37,7 @@ func expiredSession(userID int64, now time.Time) *access.Session {
 }
 
 // sweep runs one CleanupExpiredSessions and fails on its error.
-func sweep(t *testing.T, s account.Store, now time.Time, timeouts access.SessionTimeouts, limit int) []access.SessionRef {
+func sweep(t *testing.T, s DirectStore, now time.Time, timeouts access.SessionTimeouts, limit int) []access.SessionRef {
 	t.Helper()
 	refs, err := s.CleanupExpiredSessions(t.Context(), now, timeouts, limit)
 	if err != nil {
@@ -60,7 +60,7 @@ func sameRefs(got []access.SessionRef, want ...*access.Session) bool {
 }
 
 // present reports which of sessions SessionByHash still finds.
-func present(t *testing.T, s account.Store, sessions ...*access.Session) []bool {
+func present(t *testing.T, s DirectStore, sessions ...*access.Session) []bool {
 	t.Helper()
 	out := make([]bool, len(sessions))
 	for i, sess := range sessions {
@@ -166,7 +166,7 @@ func (c *contract) deletedSet(t *testing.T, reopen bool) {
 }
 
 // sessionIDs returns, sorted, the IDs of every session of users.
-func sessionIDs(t *testing.T, s account.Store, users ...int64) []string {
+func sessionIDs(t *testing.T, s DirectStore, users ...int64) []string {
 	t.Helper()
 	var ids []string
 	for _, id := range users {
@@ -220,11 +220,11 @@ func (c *contract) cleanupBound(t *testing.T) {
 // raceArm is the call rule 14's concurrent case races the cleanup against:
 // it reports whether the call found S gone and what S must look like after
 // the round.
-type raceArm func(t *testing.T, s account.Store, sess *access.Session, now time.Time) (gone bool, check func() error)
+type raceArm func(t *testing.T, s DirectStore, sess *access.Session, now time.Time) (gone bool, check func() error)
 
 var errArm = errors.New("unexpected session state")
 
-func raceDelete(t *testing.T, s account.Store, sess *access.Session, _ time.Time) (gone bool, check func() error) {
+func raceDelete(t *testing.T, s DirectStore, sess *access.Session, _ time.Time) (gone bool, check func() error) {
 	err := s.DeleteSession(t.Context(), refOf(sess))
 	if err != nil && !errors.Is(err, account.ErrNotFound) {
 		t.Errorf("DeleteSession: %v", err)
@@ -237,7 +237,7 @@ func raceDelete(t *testing.T, s account.Store, sess *access.Session, _ time.Time
 	}
 }
 
-func raceRotate(t *testing.T, s account.Store, sess *access.Session, now time.Time) (gone bool, check func() error) {
+func raceRotate(t *testing.T, s DirectStore, sess *access.Session, now time.Time) (gone bool, check func() error) {
 	next := *sess
 	next.TokenHash, next.LastActivity = access.NewHash(fresh("rotated")), now
 	err := s.RotateSession(t.Context(), account.Rotation{ID: sess.ID, UserID: sess.UserID, Next: next})
@@ -258,7 +258,7 @@ func raceRotate(t *testing.T, s account.Store, sess *access.Session, now time.Ti
 func (c *contract) cleanupRace(t *testing.T, arm raceArm) {
 	s := c.store(t)
 	now := epoch.Add(48 * time.Hour)
-	window, stepped := s.(cleanupWindow)
+	window, stepped := storeOf(s).(cleanupWindow)
 	for round := range rounds {
 		sess := expiredSession(1, now)
 		mustSession(t, s, sess)
@@ -320,7 +320,7 @@ func (c *contract) cleanupRerun(t *testing.T) {
 
 // rerunRound shares one grouped commit between a cleanup of three expired
 // sessions and eight Updates whose callbacks fail.
-func rerunRound(t *testing.T, s account.Store, f DurabilityFaults, round int) {
+func rerunRound(t *testing.T, s DirectStore, f DurabilityFaults, round int) {
 	t.Helper()
 	const failing = 8
 	ctx := t.Context()
@@ -371,7 +371,7 @@ func (c *contract) activity(t *testing.T) {
 	t.Run("concurrent", c.activityConcurrent)
 }
 
-func readSession(t *testing.T, s account.Store, h access.Hash) *access.Session {
+func readSession(t *testing.T, s DirectStore, h access.Hash) *access.Session {
 	t.Helper()
 	sess, found := sessionFound(t, s, h)
 	if !found {

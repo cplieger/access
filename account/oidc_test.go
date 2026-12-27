@@ -517,11 +517,11 @@ func linkFixture(t *testing.T, o pwOptions) (*oidcFixture, *access.User) {
 // record under the same ID and token, and returns it as stored.
 func reshapeSession(t testing.TB, s account.Store, sess access.Session, edit func(*access.Session)) access.Session {
 	t.Helper()
-	if err := s.DeleteSession(t.Context(), access.SessionRef{ID: sess.ID, UserID: sess.UserID}); err != nil {
+	if err := accesstest.Direct(s).DeleteSession(t.Context(), access.SessionRef{ID: sess.ID, UserID: sess.UserID}); err != nil {
 		t.Fatalf("DeleteSession: %v", err)
 	}
 	edit(&sess)
-	if err := s.CreateSession(t.Context(), &sess); err != nil {
+	if err := accesstest.Direct(s).CreateSession(t.Context(), &sess); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
 	return sess

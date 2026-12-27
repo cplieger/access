@@ -43,7 +43,7 @@ func TestNewSessionCookieWithSingleSignOn(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			cfg := otherProcess(t, base)
-			authn, err := access.New(cfg.Store, access.Config{Cookie: access.CookieConfig{SameSite: tc.sameSite}})
+			authn, err := access.New(account.AuthStore(cfg.Store), access.Config{Cookie: access.CookieConfig{SameSite: tc.sameSite}})
 			if err != nil {
 				t.Fatalf("access.New: %v", err)
 			}
@@ -68,7 +68,7 @@ func TestNewSessionCookieWithSingleSignOn(t *testing.T) {
 func TestNewRefuses(t *testing.T) {
 	t.Parallel()
 	base := newFixture(t, options{}).cfg
-	var nilStore *accesstest.MemStore
+	var nilStore accesstest.DirectStore
 	cases := []struct {
 		edit  func(*account.Config)
 		name  string

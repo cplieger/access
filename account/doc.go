@@ -1,6 +1,7 @@
 // Package account defines the store SPI: the role interfaces a store
-// implements, the [Tx] that groups them inside one [Store.Update], the
-// [Sweeper] the background sweep calls, and the contract every store keeps.
+// implements, the [Tx] that groups them inside one [Store.Update] or
+// [Store.View], the [Sweeper] the background sweep calls, and the contract
+// every store keeps.
 // accesstest.StoreContract tests each rule below.
 //
 // # Hashes
@@ -28,9 +29,9 @@
 // the callback re-reads what it decides on, so a check made before the slow
 // step is never trusted.
 //
-// Two Updates never interleave, and a single-call write outside Update is
-// ordered against them, so a read-check-write inside one callback (last
-// admin, last method, user count) is race-free without an in-process lock.
+// Two Updates never interleave, and a Sweeper write is ordered against
+// them, so a read-check-write inside one callback (last admin, last
+// method, user count) is race-free without an in-process lock.
 // The callback resets, then fills, its local results and log entries on
 // each run, so a re-run under a grouped commit appends and reports nothing
 // twice, and no event is dispatched until Update returns nil.
@@ -78,7 +79,7 @@
 //     one success. CreatePasskey's uniqueness holds under concurrent
 //     inserts. DeleteUser's cascade (sessions, passkeys, keys, the user's
 //     key attributions, TOTP, recovery code and temporary password) is one
-//     transaction. A failed single-call write leaves no partial state. In
+//     transaction. A failed Sweeper write leaves no partial state. In
 //     Update, a callback returning an error, or panicking, leaves no write
 //     visible; a nil return only stages its writes, and Update's nil return
 //     makes them all visible at once and durably (an error after the final
@@ -86,9 +87,8 @@
 //     concurrent Updates are serialisable, also when the store groups them
 //     into one commit; a read inside the callback sees the callback's own
 //     earlier writes. A callback the store re-runs leaves only its last
-//     run's writes. The same rules hold when the callback's writes are
-//     single-call writes through tx. A store with a durable medium groups
-//     concurrently pending Updates into shared durable commits.
+//     run's writes. A store with a durable medium groups concurrently
+//     pending Updates into shared durable commits.
 //  6. Scoping. User-scoped operations affect nothing when the user does
 //     not match, and they report [ErrNotFound] as for an absent row, so
 //     there is no ownership oracle. The operations: DeletePasskey,
@@ -172,7 +172,7 @@
 //     Service: two over one store each admit their own.
 //  16. Reads never wait across a write's fsync or rename. A read sees the
 //     last committed state and never blocks on an in-progress Update or
-//     single-call write. bbolt's read transactions give this, except that a
+//     Sweeper write. bbolt's read transactions give this, except that a
 //     commit growing the file past its mapping remaps under db.mmaplock,
 //     which new read transactions wait out (go.etcd.io/bbolt@v1.5.0
 //     db.go:457 and db.go:801); that is file growth, which an attacker

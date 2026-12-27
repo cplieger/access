@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -18,7 +19,7 @@ func seedLock(t *testing.T, s account.Store, svc *account.Service, name string, 
 		Name: account.FailureName(svc, name), Method: access.MethodPassword, Trusted: trusted,
 		Count: account.FailureCap, Locked: true, LockedAt: time.Now().Add(-time.Hour).Truncate(time.Second), Unreported: unreported,
 	}
-	if err := s.PutAuthFailure(t.Context(), rec); err != nil {
+	if err := accesstest.Direct(s).PutAuthFailure(t.Context(), rec); err != nil {
 		t.Fatalf("PutAuthFailure: %v", err)
 	}
 	return rec

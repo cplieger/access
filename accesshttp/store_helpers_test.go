@@ -15,8 +15,9 @@ import (
 // View's fn gets the transaction behind a countingStore too: its calls
 // reach seen but count only as the Update or View.
 type countingStore struct {
+	// next is the transaction a countingStore in a fn passes calls on to.
 	next account.Tx
-	// store is the store next is; nil in a transaction's view.
+	// store is the store passed on to; nil in a transaction's view.
 	store account.Store
 	mark  any
 	// seen, when set, gets every call: its name, its context and whether
@@ -28,7 +29,7 @@ type countingStore struct {
 var _ account.Store = (*countingStore)(nil)
 
 // wrap makes st the store s passes calls on to.
-func (s *countingStore) wrap(st account.Store) { s.next, s.store = st, st }
+func (s *countingStore) wrap(st account.Store) { s.store = st }
 
 func (s *countingStore) count(ctx context.Context, call string) {
 	if s.store != nil && (s.mark == nil || ctx.Value(s.mark) != nil) {

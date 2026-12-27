@@ -4,9 +4,9 @@ access stores nothing itself. This page is for the developer writing the storage
 
 ## The interfaces
 
-A store implements `account.Store`: the roles `UserStore`, `SessionStore`, `PasskeyStore`, `KeyStore`, `TokenStore`, `SecondFactorStore`, `TemporaryPasswordStore`, `SSOModeStore`, `SessionPolicyStore`, `AttributionStore`, `FailureStore` and `LogStore`, grouped as `account.Tx` inside `Store.Update` and `Store.View`, plus the `Sweeper` cleanups the background sweep calls.
+A store implements `account.Store`: `Store.Update` and `Store.View`, which hand their callback an `account.Tx`, plus the three `Sweeper` cleanups the background sweep calls. `Tx` groups the roles `UserStore`, `SessionStore`, `PasskeyStore`, `KeyStore`, `TokenStore`, `SecondFactorStore`, `TemporaryPasswordStore`, `SSOModeStore`, `SessionPolicyStore`, `AttributionStore`, `FailureStore` and `LogStore`. The store itself has no role method: every record is read and written inside a transaction.
 
-`access.New` takes an `AuthenticatorStore`, the read side it needs: session lookup and activity updates, user lookup by ID, API-key lookup by hash, and `TouchAPIKey`, which records the last use of a key's current secret. An `account.Store` satisfies it. `account.New` keys its one-live-Service rule on the `Store` value you pass, so that value must be comparable: pass a pointer to your store, not a struct that holds a slice, map or func. `account` records a passkey sign-in's custody itself, in one `Update` that keeps the larger sign count and either clone warning, so a store written for `account` needs nothing more.
+`access.New` takes an `AuthenticatorStore`, the read side it needs: session lookup and activity updates, user lookup by ID, API-key lookup by hash, and `TouchAPIKey`, which records the last use of a key's current secret. Pass `account.AuthStore(store)`, which runs each of those reads in its own `View` and each write in its own `Update`. `account.New` keys its one-live-Service rule on the `Store` value you pass, so that value must be comparable: pass a pointer to your store, not a struct that holds a slice, map or func. `account` records a passkey sign-in's custody itself, in one `Update` that keeps the larger sign count and either clone warning, so a store written for `account` needs nothing more.
 
 ## The transaction boundary
 
@@ -14,7 +14,7 @@ Every `account` operation that changes more than one record runs wholly inside o
 
 What your store must give that callback:
 
-- Two `Update`s never interleave, and a single-call write outside `Update` is ordered against them. A last-admin, last-method or user-count check inside one callback is then race-free with no lock in the app.
+- Two `Update`s never interleave, and a `Sweeper` write is ordered against them. A last-admin, last-method or user-count check inside one callback is then race-free with no lock in the app.
 - An `Update` commits every record it touches as one unit. A store that spreads records over several files publishes one `Update` with one atomic step: every file written into a new generation directory and published by one rename of a pointer, or every record kept in one file. Two renames in sequence break the rule, because a crash between them leaves half the writes durable.
 - The store may run a callback more than once, as bbolt's `db.Batch` does. `account` rebuilds its results, events and log entries on each run and emits nothing until `Update` returns nil, so only the last run's writes may remain.
 - Every read `account` makes outside an `Update` runs in one `Store.View`: a read-only transaction over one snapshot of the last committed state, so the records it reads together never mix two commits. A write through a `View`'s `tx` returns an error and changes nothing, and `View` returns the callback's error as it is (rule 28).
@@ -28,7 +28,7 @@ What your store must give that callback:
 
 ## The contract rules
 
-Each rule below is one line of the package documentation's numbered list. `accesstest.StoreContract` runs a case per rule against your store, then runs the rules again with every `Tx` method called inside its own `Update`, because `account` calls most of them inside an `Update`. The second run, the `via_tx` subtests, leaves out the cases whose subject is `Update` itself or a `Sweeper` method: rule 5's `Update` cases, rule 13, rule 14, rule 16, rule 22's never-waits case, rule 23's clear cases and rule 28.
+Each rule below is one line of the package documentation's numbered list. `accesstest.StoreContract` runs a case per rule against your store, reaching every `Tx` method inside an `Update` or a `View`, as `account` does.
 
 1. **Absence.** A lookup by key returns `(value, found, err)`. Absence is `found == false` with a nil error, never a nil value with a nil error and never an error. A list is a search, and an empty slice with a nil error is its correct empty answer.
 2. **Ownership.** A lookup returns values the caller owns, deep copies of every slice and pointer field included, and a write never keeps a pointer or slice it was given. The library reads a returned session while another request may update the same one, and a shared pointer there is a data race no lock inside the store can fix. A store that scans each query into a fresh value meets this already. An in-memory or caching store must copy.
@@ -166,11 +166,11 @@ A change entry with its actor's label and user agent and an IPv6 address is abou
 
 ## The test store
 
-`accesstest.NewMemStore` returns an in-memory `account.Store` for your tests. Every read returns a copy and every write stores one, so a test can change what it receives without touching the store. It is meant for tests only.
+`accesstest.NewMemStore` returns an in-memory `account.Store` for your tests. Every read returns a copy and every write stores one, so a test can change what it receives without touching the store. It is meant for tests only. `accesstest.Direct` wraps any `account.Store` so a test can seed or inspect it one call at a time: each `Tx` method runs in its own `View` for a read or its own `Update` for a write.
 
 ```go
 store := accesstest.NewMemStore()
-err := store.CreateUser(ctx, &access.User{Username: "test", Role: access.RoleUser, Enabled: true})
+err := accesstest.Direct(store).CreateUser(ctx, &access.User{Username: "test", Role: access.RoleUser, Enabled: true})
 ```
 
 Run `accesstest.StoreContract` against your own store to check every rule above. access's own tests also run the contract on stores built to break one rule each, a read that skips the writer's lock, a consume that keeps an expired token, a key looked up by the lowest ID, a delete by ID that ignores the purpose and more, and require each run to fail on that rule's case, so a case that cannot fail is caught.

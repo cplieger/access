@@ -49,7 +49,7 @@ func setupIn(name string) account.SetupPassword {
 // requireNoUsers fails when s holds any account.
 func requireNoUsers(t *testing.T, s account.Store) {
 	t.Helper()
-	if n, err := s.UserCount(t.Context()); err != nil || n != 0 {
+	if n, err := accesstest.Direct(s).UserCount(t.Context()); err != nil || n != 0 {
 		t.Fatalf("users = %d, %v; want no account", n, err)
 	}
 }
@@ -57,7 +57,7 @@ func requireNoUsers(t *testing.T, s account.Store) {
 // tokenLive reports whether the token hash names is stored and unexpired.
 func tokenLive(t testing.TB, s account.Store, hash access.Hash) bool {
 	t.Helper()
-	tok, found, err := s.OneTimeTokenByHash(t.Context(), hash)
+	tok, found, err := accesstest.Direct(s).OneTimeTokenByHash(t.Context(), hash)
 	if err != nil {
 		t.Fatalf("OneTimeTokenByHash: %v", err)
 	}
@@ -341,7 +341,7 @@ func TestInviteDraft(t *testing.T) {
 
 func usernameTakenIn(t *testing.T, s account.Store, name string) bool {
 	t.Helper()
-	_, found, err := s.UserByUsername(t.Context(), name)
+	_, found, err := accesstest.Direct(s).UserByUsername(t.Context(), name)
 	if err != nil {
 		t.Fatalf("UserByUsername: %v", err)
 	}

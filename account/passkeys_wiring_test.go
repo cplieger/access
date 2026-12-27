@@ -30,7 +30,7 @@ type countingRows struct {
 
 func (c countingRows) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {
 	c.n.Add(1)
-	return c.Store.PasskeysByUserID(ctx, userID)
+	return accesstest.Direct(c.Store).PasskeysByUserID(ctx, userID)
 }
 
 func (c countingRows) Update(ctx context.Context, fn func(tx account.Tx) error) error {

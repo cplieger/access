@@ -80,7 +80,7 @@ func main() {
 	ctx := context.Background()
 	store := accesstest.NewMemStore() // use your database-backed account.Store here
 
-	authn, err := access.New(store, access.Config{
+	authn, err := access.New(account.AuthStore(store), access.Config{
 		IdleTimeout: time.Hour,
 		AbsTimeout:  24 * time.Hour,
 		Cookie:      access.CookieConfig{Name: "myapp_session"}, // a name of your app's own

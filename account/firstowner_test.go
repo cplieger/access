@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/errcode"
@@ -41,7 +42,7 @@ type ownerCall struct {
 func (o *fakeOwner) OwnerCodes() []errcode.Code { return o.codes }
 
 func (o *fakeOwner) Owner(ctx context.Context, choice []byte, commit func(context.Context) (string, error)) error {
-	n, err := o.store.UserCount(ctx)
+	n, err := accesstest.Direct(o.store).UserCount(ctx)
 	if err != nil {
 		return err
 	}

@@ -36,7 +36,7 @@ type target struct {
 }
 
 // ops are rule 6's user-scoped operations, each aimed at tg.
-func (o owned) ops(t *testing.T, s account.Store, tg target) map[string]func() error {
+func (o owned) ops(t *testing.T, s DirectStore, tg target) map[string]func() error {
 	ctx := t.Context()
 	sref := access.SessionRef{ID: tg.sessionID, UserID: tg.userID}
 	pref := access.PasskeyRef{ID: tg.passkeyID, UserID: tg.userID}
@@ -63,7 +63,7 @@ func (o owned) ops(t *testing.T, s account.Store, tg target) map[string]func() e
 }
 
 // unchanged reports what about o's rows changed since they were written.
-func (o owned) unchanged(t *testing.T, s account.Store) []string {
+func (o owned) unchanged(t *testing.T, s DirectStore) []string {
 	ctx := t.Context()
 	var changed []string
 	if p, err := s.PasskeysByUserID(ctx, o.passkey.UserID); err != nil || len(p) != 1 || p[0].Name != o.passkey.Name || p[0].SignCount != o.passkey.SignCount {
@@ -163,7 +163,7 @@ func (c *contract) deleteByID(t *testing.T) {
 
 // issueTokens writes a setup, an invite and an app-defined token from each
 // issuer.
-func issueTokens(t *testing.T, s account.Store, issuers ...int64) []access.OneTimeToken {
+func issueTokens(t *testing.T, s DirectStore, issuers ...int64) []access.OneTimeToken {
 	t.Helper()
 	out := make([]access.OneTimeToken, 0, 3*len(issuers))
 	for _, issuer := range issuers {
@@ -393,7 +393,7 @@ func deleteFailures(ctx context.Context, del func(context.Context, account.Failu
 
 // presentFailures returns the Count of each of records still found, failing
 // on one that reads back otherwise than written.
-func presentFailures(t *testing.T, s account.Store, records []account.FailureCount) []int {
+func presentFailures(t *testing.T, s DirectStore, records []account.FailureCount) []int {
 	t.Helper()
 	var out []int
 	for i := range records {

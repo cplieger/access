@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/webauthn"
@@ -171,7 +172,7 @@ func TestSetPasswordRevokesKeysInSameUpdate(t *testing.T) {
 
 func keysOf(t *testing.T, s account.Store, userID int64) []access.Key {
 	t.Helper()
-	keys, err := s.ListAPIKeysByUserID(t.Context(), userID)
+	keys, err := accesstest.Direct(s).ListAPIKeysByUserID(t.Context(), userID)
 	if err != nil {
 		t.Fatalf("ListAPIKeysByUserID: %v", err)
 	}

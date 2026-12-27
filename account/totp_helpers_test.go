@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/totp"
 )
@@ -26,7 +27,7 @@ func sealTOTP(t testing.TB, s account.Store, sealer *access.Sealer, u *access.Us
 		t.Fatalf("SealAtRest: %v", err)
 	}
 	created := time.Now().Add(-time.Minute) // before any enrolment the test then begins
-	if err := s.SetTOTP(t.Context(), access.TOTP{UserID: u.ID, Sealed: sealed, CreatedAt: created}); err != nil {
+	if err := accesstest.Direct(s).SetTOTP(t.Context(), access.TOTP{UserID: u.ID, Sealed: sealed, CreatedAt: created}); err != nil {
 		t.Fatalf("SetTOTP: %v", err)
 	}
 	return secret
@@ -40,7 +41,7 @@ func replaceTOTP(t testing.TB, s account.Store, sealer *access.Sealer, u *access
 	if err != nil {
 		t.Fatalf("SealAtRest: %v", err)
 	}
-	if err := s.SetTOTP(t.Context(), access.TOTP{UserID: u.ID, Sealed: sealed, CreatedAt: time.Now()}); err != nil {
+	if err := accesstest.Direct(s).SetTOTP(t.Context(), access.TOTP{UserID: u.ID, Sealed: sealed, CreatedAt: time.Now()}); err != nil {
 		t.Fatalf("SetTOTP: %v", err)
 	}
 }
@@ -79,7 +80,7 @@ func secretOf(t testing.TB, e account.TOTPEnrolment) []byte {
 // totpRecord is u's stored TOTP record.
 func totpRecord(t testing.TB, s account.Store, userID int64) (access.TOTP, bool) {
 	t.Helper()
-	rec, found, err := s.TOTPByUserID(t.Context(), userID)
+	rec, found, err := accesstest.Direct(s).TOTPByUserID(t.Context(), userID)
 	if err != nil {
 		t.Fatalf("TOTPByUserID: %v", err)
 	}
@@ -89,7 +90,7 @@ func totpRecord(t testing.TB, s account.Store, userID int64) (access.TOTP, bool)
 // totpFailures is u's TOTP failure record in one trust context.
 func totpFailures(t testing.TB, s account.Store, svc *account.Service, name string, trusted bool) (account.FailureCount, bool) {
 	t.Helper()
-	rec, found, err := s.AuthFailure(t.Context(), account.FailureRef{Name: account.FailureName(svc, name), Method: access.MethodTOTP, Trusted: trusted})
+	rec, found, err := accesstest.Direct(s).AuthFailure(t.Context(), account.FailureRef{Name: account.FailureName(svc, name), Method: access.MethodTOTP, Trusted: trusted})
 	if err != nil {
 		t.Fatalf("AuthFailure: %v", err)
 	}

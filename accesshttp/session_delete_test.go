@@ -21,8 +21,18 @@ type pausingStore struct {
 	hash          access.Hash
 }
 
-func (s *pausingStore) SessionByHash(ctx context.Context, h access.Hash) (*access.Session, bool, error) {
-	sess, found, err := s.Store.SessionByHash(ctx, h)
+func (s *pausingStore) View(ctx context.Context, fn func(account.Tx) error) error {
+	return s.Store.View(ctx, func(tx account.Tx) error { return fn(pausingTx{tx, s}) })
+}
+
+type pausingTx struct {
+	account.Tx
+	s *pausingStore
+}
+
+func (t pausingTx) SessionByHash(ctx context.Context, h access.Hash) (*access.Session, bool, error) {
+	s := t.s
+	sess, found, err := t.Tx.SessionByHash(ctx, h)
 	if h.Equal(s.hash) {
 		s.once.Do(func() {
 			close(s.read)
@@ -65,7 +75,7 @@ func TestDirectSessionDeleteHTTP(t *testing.T) {
 	})
 	t.Run("paused_verification", func(t *testing.T) {
 		paused := &pausingStore{read: make(chan struct{}), release: make(chan struct{})}
-		e := newEnv(t, envOptions{store: func(m *accesstest.MemStore) account.Store { paused.Store = m; return paused }})
+		e := newEnv(t, envOptions{store: func(m accesstest.DirectStore) account.Store { paused.Store = m; return paused }})
 		e.createUser(t, "alice", access.RoleUser)
 		cookie := e.sessionCookie(t, "alice")
 		paused.hash = access.SessionHash(cookie.Value)

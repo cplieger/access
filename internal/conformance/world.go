@@ -83,7 +83,7 @@ func (h *host) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 // world is one app: a Service over a MemStore and its accesshttp routes on
 // a mux as an app mounts them.
 type world struct {
-	mem     *accesstest.MemStore
+	mem     accesstest.DirectStore
 	authn   *access.Authenticator
 	svc     *account.Service
 	limiter *ratelimit.Limiter
@@ -109,7 +109,7 @@ func newWorld(ctx context.Context, sp spec, o resetRequest) (*world, error) {
 	default:
 		return nil, errUnknownPolicy
 	}
-	w := &world{mem: accesstest.NewMemStore(), sealer: access.NewEphemeralSealer()}
+	w := &world{mem: accesstest.Direct(accesstest.NewMemStore()), sealer: access.NewEphemeralSealer()}
 	cfg := access.Config{Bypass: func() bool { return o.Bypass }, Logger: quiet}
 	if sp.loopback {
 		cfg.ClientAddr = loopbackAddr

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -13,7 +14,7 @@ import (
 func storeFailure(t testing.TB, s account.Store, svc *account.Service, f account.FailureCount, name string) {
 	t.Helper()
 	f.Name = account.FailureName(svc, name)
-	if err := s.PutAuthFailure(t.Context(), f); err != nil {
+	if err := accesstest.Direct(s).PutAuthFailure(t.Context(), f); err != nil {
 		t.Fatalf("PutAuthFailure: %v", err)
 	}
 }
@@ -21,7 +22,7 @@ func storeFailure(t testing.TB, s account.Store, svc *account.Service, f account
 // failureOf is name's record of method in one trust context.
 func failureOf(t testing.TB, s account.Store, svc *account.Service, name string, m access.Method, trusted bool) (account.FailureCount, bool) {
 	t.Helper()
-	rec, found, err := s.AuthFailure(t.Context(), account.FailureRef{Name: account.FailureName(svc, name), Method: m, Trusted: trusted})
+	rec, found, err := accesstest.Direct(s).AuthFailure(t.Context(), account.FailureRef{Name: account.FailureName(svc, name), Method: m, Trusted: trusted})
 	if err != nil {
 		t.Fatalf("AuthFailure: %v", err)
 	}

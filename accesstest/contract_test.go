@@ -30,7 +30,7 @@ func TestStoreContractMemStoreSkips(t *testing.T) {
 		"TestStoreContractMemStore/rule_10_durability",
 		"TestStoreContractMemStore/rule_14_cleanup/deleted_set_reopen",
 		"TestStoreContractMemStore/rule_14_cleanup/rerun",
-		"TestStoreContractMemStore/rule_16_reads_never_wait/direct_write",
+		"TestStoreContractMemStore/rule_16_reads_never_wait/sweeper_write",
 		"TestStoreContractMemStore/rule_17_ids_and_lineage/reopen_keys",
 		"TestStoreContractMemStore/rule_17_ids_and_lineage/reopen_users",
 		"TestStoreContractMemStore/rule_20_fidelity/reopen",
@@ -39,15 +39,6 @@ func TestStoreContractMemStoreSkips(t *testing.T) {
 		"TestStoreContractMemStore/rule_22_log/stats_reopen",
 		"TestStoreContractMemStore/rule_26_sso_mode/reopen",
 		"TestStoreContractMemStore/rule_27_session_policy/reopen",
-		"TestStoreContractMemStore/via_tx/rule_10_durability",
-		"TestStoreContractMemStore/via_tx/rule_17_ids_and_lineage/reopen_keys",
-		"TestStoreContractMemStore/via_tx/rule_17_ids_and_lineage/reopen_users",
-		"TestStoreContractMemStore/via_tx/rule_20_fidelity/reopen",
-		"TestStoreContractMemStore/via_tx/rule_22_log/seq_never_reused_reopen",
-		"TestStoreContractMemStore/via_tx/rule_22_log/seq_re_run",
-		"TestStoreContractMemStore/via_tx/rule_22_log/stats_reopen",
-		"TestStoreContractMemStore/via_tx/rule_26_sso_mode/reopen",
-		"TestStoreContractMemStore/via_tx/rule_27_session_policy/reopen",
 	}
 	if got := reported(out, "SKIP"); !slices.Equal(got, want) {
 		t.Errorf("skipped subtests = %v, want exactly %v", got, want)
@@ -58,7 +49,7 @@ func TestStoreContractMemStoreSkips(t *testing.T) {
 // left out of txCalls fails here.
 func TestTxCallsCoverTx(t *testing.T) {
 	t.Parallel()
-	s := NewMemStore()
+	s := Direct(NewMemStore())
 	calls := map[string]bool{}
 	for _, call := range txCalls(s, seedRows(t, s)) {
 		if calls[call.name] {

@@ -309,7 +309,7 @@ func TestGateLogsNoErrorText(t *testing.T) {
 		t.Run(tc.agent, func(t *testing.T) {
 			logs := &syncBuffer{}
 			logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-			authn, err := access.New(accesstest.NewMemStore(), access.Config{Verifier: driverVerifier{}, Logger: logger})
+			authn, err := access.New(accesstest.Direct(accesstest.NewMemStore()), access.Config{Verifier: driverVerifier{}, Logger: logger})
 			if err != nil {
 				t.Fatal(err)
 			}

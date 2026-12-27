@@ -349,7 +349,7 @@ func checkRequestLogs(t *testing.T) {
 		authn:  func(_ *env, c *access.Config) { c.Logger = logger },
 		limits: func(c *ratelimit.Config) { c.Logger = logger },
 		edit:   func(c *account.Config) { c.Logger = logger },
-		store:  func(m *accesstest.MemStore) account.Store { return failingActivity{m} },
+		store:  func(m accesstest.DirectStore) account.Store { return failingActivity{m} },
 		rules: func(r *account.Rules) {
 			if breachDown.Load() {
 				r.Breach = account.BreachFailOpen

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/webauthn"
@@ -195,7 +196,7 @@ func TestMeCurrentSessionCapped(t *testing.T) {
 // storedSession reads userID's session id from s.
 func storedSession(t *testing.T, s account.Store, userID int64, id string) access.Session {
 	t.Helper()
-	sessions, err := s.SessionsByUserID(t.Context(), userID)
+	sessions, err := accesstest.Direct(s).SessionsByUserID(t.Context(), userID)
 	if err != nil {
 		t.Fatalf("SessionsByUserID: %v", err)
 	}
