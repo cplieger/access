@@ -59,6 +59,7 @@ httpwiretest.AccessMatrix(t, table, fleettest.Guard(t, "notify"), fleettest.Cred
 ## API
 
 - `New` builds a `Guard` from a `Config`. A `Guard` is an `httpwire.Guard`, `ShapeGuard`, `PersonGuard` and `RefusalAuditor`, and `Schemes` answers the table schemes `SchemeSession` and `SchemeKey`.
+- `Guard.Routes` answers access's own routes as an adapter of your table, and `RouteSpecs` the catalog entries of their codes ([access's own routes](../docs/fleet.md#accesss-own-routes)).
 - `Specs` is the catalog entry of every code a `Guard` answers, and `Principal` reads the access principal of an admitted request.
 - `fleettest` holds `Guard`, `Credentials` and `Expect`.
 

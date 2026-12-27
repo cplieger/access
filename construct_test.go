@@ -71,6 +71,10 @@ func TestNewRefusesUnusableConfig(t *testing.T) {
 		{name: "throttle equal to idle", cfg: Config{IdleTimeout: time.Hour, ActivityThrottle: time.Hour}, want: "must be less than the idle timeout"},
 		{name: "throttle at the default idle", cfg: Config{ActivityThrottle: DefaultIdleTimeout}, want: "must be less than the idle timeout"},
 		{name: "negative throttle", cfg: Config{ActivityThrottle: -time.Second}, want: "activity throttle must not be negative"},
+		{name: "negative hold cap", cfg: Config{MaxHolds: -1}, want: "hold cap must not be negative"},
+		{name: "negative hold recheck", cfg: Config{HoldRecheck: -time.Second}, want: "hold recheck must be between 1s and 15s"},
+		{name: "hold recheck under a second", cfg: Config{HoldRecheck: 500 * time.Millisecond}, want: "hold recheck must be between 1s and 15s"},
+		{name: "hold recheck over the keepalive bound", cfg: Config{HoldRecheck: 16 * time.Second}, want: "hold recheck must be between 1s and 15s"},
 		{name: "negative absolute timeout", cfg: Config{AbsTimeout: -time.Hour}, want: "absolute timeout must be positive"},
 		// A negative idle timeout survives the zero-only default and would
 		// expire every session at once.
@@ -85,6 +89,14 @@ func TestNewRefusesUnusableConfig(t *testing.T) {
 			}
 		})
 	}
+	t.Run("hold recheck at its bounds", func(t *testing.T) {
+		t.Parallel()
+		for _, every := range []time.Duration{time.Second, 15 * time.Second} {
+			if _, err := New(newFakeSessionStore(), Config{HoldRecheck: every}); err != nil {
+				t.Errorf("New with HoldRecheck %s error = %v, want nil", every, err)
+			}
+		}
+	})
 	t.Run("throttle just below idle", func(t *testing.T) {
 		t.Parallel()
 		if _, err := New(newFakeSessionStore(), Config{IdleTimeout: time.Hour, ActivityThrottle: time.Hour - time.Nanosecond}); err != nil {

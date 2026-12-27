@@ -228,7 +228,7 @@ func (k kind) principal(sessionID string, keyID, userID int64, x any) httpwire.P
 	case session:
 		return httpwire.SessionPrincipal("session:"+sessionID, hintOf(userID), x)
 	case key:
-		return httpwire.KeyPrincipal("key:"+strconv.FormatInt(keyID, 10), x)
+		return httpwire.KeyPrincipal(keyCredential(keyID), x)
 	}
 	return httpwire.Principal{}
 }

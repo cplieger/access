@@ -20,8 +20,9 @@ type Principal struct {
 	// nothing else happens. A session's are its [SessionDeadlines]; a key's
 	// AbsoluteDeadline is its non-zero ExpiresAt, or for a previous secret
 	// the earlier of that and PreviousUntil, and its IdleDeadline zero; both
-	// are zero for a key with no expiry and for every other principal. A
-	// stream ends itself at the earlier non-zero one without a store read.
+	// are zero for a key with no expiry and for every other principal.
+	// [Authenticator.Hold] ends a held request at AbsoluteDeadline without a
+	// store read.
 	IdleDeadline     time.Time
 	AbsoluteDeadline time.Time
 	// keyUsedAt, keyOverlapUntil and viaPrevious are what RecordUse needs of
@@ -48,9 +49,9 @@ type Principal struct {
 	Scopes []string
 	// KeyID is the authenticating key; MethodAPIKey only.
 	KeyID int64
-	// source is set only by the built-in session and API-key verifiers, so a
-	// custom verifier that fills SessionID and AuthTime, or Method and KeyID,
-	// cannot pass IsSession, RequireRecentAuth or IsAPIKey.
+	// source is set only by the built-in session and API-key verifiers and
+	// the bypass, so a custom verifier that fills SessionID and AuthTime, or
+	// Method and KeyID, cannot pass IsSession, RequireRecentAuth or IsAPIKey.
 	source principalSource
 	// Secure is the [ClientAddr.Secure] of the request Authenticate verified,
 	// or Recheck's input's; false for a principal built elsewhere.
@@ -59,14 +60,15 @@ type Principal struct {
 }
 
 // principalSource is which verifier produced a Principal. Its zero value is
-// a custom verifier or the bypass, so a Principal built outside this package
-// carries no built-in provenance.
+// a custom verifier, so a Principal built outside this package carries no
+// built-in provenance.
 type principalSource uint8
 
 const (
 	sourceExternal principalSource = iota
 	sourceSession
 	sourceAPIKey
+	sourceBypass
 )
 
 // HasScope reports whether scope is among p's Scopes.

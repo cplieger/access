@@ -3,6 +3,7 @@ package account
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 
 	"github.com/cplieger/access"
@@ -31,13 +32,24 @@ type appendStore struct {
 
 func (s *appendStore) Update(_ context.Context, fn func(Tx) error) error { return fn(s.tx) }
 
+// journalAuthn is an Authenticator for a Service built by hand, whose
+// committed changes end holds through it.
+func journalAuthn(t *testing.T) *access.Authenticator {
+	t.Helper()
+	a, err := access.New(&appendStore{}, access.Config{Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatalf("access.New: %v", err)
+	}
+	return a
+}
+
 func TestLogActorSnapshotJournal(t *testing.T) {
 	t.Parallel()
 	for name, addFirst := range map[string]bool{"added_before_created": true, "added_after_created": false} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			st := &appendStore{tx: &appendTx{}}
-			s := &Service{store: st}
+			s := &Service{store: st, authn: journalAuthn(t)}
 			sess := access.Session{ID: "sess-1", Label: "laptop", UserAgent: "agent"}
 			err := s.change(t.Context(), origin{}, func(_ Tx, j *journal) error {
 				if addFirst {
@@ -71,7 +83,7 @@ func TestLogFailsClosed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			st := &appendStore{tx: &appendTx{}}
-			s := &Service{store: st}
+			s := &Service{store: st, authn: journalAuthn(t)}
 			err := s.change(t.Context(), origin{}, func(_ Tx, j *journal) error {
 				j.add(Event{Kind: EventUserCreated, UserID: 2})
 				j.add(ev)
@@ -95,7 +107,7 @@ func TestLogFailsClosed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			st := &appendStore{tx: &appendTx{}}
-			s := &Service{store: st}
+			s := &Service{store: st, authn: journalAuthn(t)}
 			err := s.change(t.Context(), origin{}, func(_ Tx, j *journal) error {
 				j.actorSession(&access.Session{ID: "read", Label: "laptop"})
 				j.add(Event{Kind: EventUserDisabled, UserID: 2, Actor: a})

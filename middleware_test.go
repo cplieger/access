@@ -591,6 +591,8 @@ func TestAuthenticatorPrinting(t *testing.T) {
 		"access.sessionVerifier.store", "access.apiKeyVerifier.store",
 		"access.Config.Logger", "access.Config.Verifier", "access.Config.Realm",
 		"access.CookieConfig.Name",
+		// A session ID or key ID, which Principal.LogValue prints too.
+		"holds.Entry.Credential", "holds.Registry.perCred",
 	}, Types: []string{"time.Time"}}, reflect.TypeFor[*Authenticator]())
 }
 
