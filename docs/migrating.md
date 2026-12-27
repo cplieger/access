@@ -4,6 +4,12 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## access's routes can stand in an httpwire table
+
+`access/fleet` has `Guard.Routes`, which answers access's own routes as an adapter of your app's table, and `fleet.RouteSpecs` for their codes. [access's own routes](fleet.md#accesss-own-routes) shows the wiring. An app that mounts `accesshttp` itself changes nothing. When you move, take your registration of `accesshttp`'s handlers out in the same change, send `Account-Expect` with every write of a signed-in person, and use the paths below `/auth`.
+
+`accesshttp.Descriptor` has `SetsSession`, which says that a success may set or clear the session cookie.
+
 ## An app can decide on the caller access admitted
 
 `accesshttp.Config` has two hooks more. Both are optional, and an app that sets neither changes nothing.

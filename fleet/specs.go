@@ -1,6 +1,8 @@
 package fleet
 
 import (
+	"net/http"
+
 	"github.com/cplieger/access"
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpwire"
@@ -22,6 +24,32 @@ func Specs() map[errcode.Code]httpwire.Spec {
 			e := access.NewError(access.Code(code), "", nil)
 			out[code] = httpwire.Spec{Status: access.StatusOf(e.Code), Remediation: e.Detail, RetryAfter: e.RetryAfter, NoEffect: true, PreLookup: true}
 		}
+	}
+	return out
+}
+
+// RouteSpecs is the catalog entry of every code only access's own routes
+// answer ([Guard.Routes]), a set for httpwire.NewCatalog beside [Specs]:
+// access's status and its detail as the remediation. A code httpwire or
+// httpserver has too is left to them. No entry is NoEffect: a refused attempt
+// is counted. Each call answers a new map.
+func RouteSpecs() map[errcode.Code]httpwire.Spec {
+	own, err := httpwire.NewCatalog(Specs())
+	if err != nil {
+		panic("fleet: RouteSpecs: httpwire refuses Specs: " + err.Error())
+	}
+	out := map[errcode.Code]httpwire.Spec{}
+	for _, c := range access.Codes() {
+		code := errcode.Code(c)
+		if _, given := own.Lookup(code); given {
+			continue
+		}
+		e := access.NewError(c, "", nil)
+		spec := httpwire.Spec{Status: access.StatusOf(c), Remediation: e.Detail}
+		if spec.Status == http.StatusTooManyRequests { // any other wait travels with its own error
+			spec.RetryAfter = e.RetryAfter
+		}
+		out[code] = spec
 	}
 	return out
 }

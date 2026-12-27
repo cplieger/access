@@ -573,6 +573,7 @@ A domain refusal that concerns one member names it in a field too: a too-long la
 
 A `Descriptor` carries what a generator needs to write an API reference or a client without reading accesshttp's code:
 
+- `SetsSession` is set where a success may set or clear the session cookie.
 - `Class` and `Scope` are who the route admits, and `PersonOnly` is set where only a signed-in person's session is admitted, never a key (classes `session` and `recent_auth`).
 - `Params` gives each `{name}` wildcard of `Path` with its type: `integer`, a canonical positive decimal, `session_id`, a session's 32 lowercase hex characters, or `invite_id`, an invite's 32 lowercase hex characters. Any other value answers 404 `not_found`.
 - `Request`, `Query` and `Response` are the body, query and answer types. A passkey finish's `Request` is `RegistrationResponseJSON` or `AuthenticationResponseJSON`, the browser's `PublicKeyCredential.toJSON()` ([WebAuthn Level 3 §5.1.8 and §5.1.9](https://www.w3.org/TR/webauthn-3/#dictdef-registrationresponsejson)) as plain structs of access's own: the ceremony still reads the body as it came.

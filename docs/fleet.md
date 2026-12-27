@@ -75,6 +75,31 @@ The guard records its refusals the way access's gate records its own, through `C
 
 The guard is also httpwire's `RefusalAuditor`. httpwire hands its `Refused` the 403s it sends after admission that neither `Admit` nor `Person` returned: a handler's own refusal, a hold's, and the `person_required` that `httpwire.RequirePerson` answers an API key with. It hands no replay of a kept refusal, and no 403 that `Person` decided, which `Person` records itself. [httpwire's binder guide](https://github.com/cplieger/go/blob/dev/httpwire/docs/binder.md#refusals-the-guard-did-not-decide) says which answers it hands. Each 403 httpwire hands `Refused` is one `gate.forbidden` event, with the request the guard's `Admit` was given, headers included. It names the admitted principal, or no principal on a `Public` row whatever credential the request carried, and its `Reason` is the code without an `auth_` prefix. Its address is the client your `access.Config.ClientAddr` resolver gives. For an admitted principal, it is the address the gate resolved when it admitted the request, from a copy of that request with the method `GET` and the path `/` unless your middleware passed on the request `Authenticator.ResolveClient` returned. For no principal, it is resolved from the request `Admit` was given, or from the request httpwire handed `Refused` when no guard admitted it. A resolver that reads only the peer address and the headers gives the same client either way. It records the code alone, never the refusal's reason or detail. Any other status, and a refusal before admission, records nothing there, so your request log records those.
 
+## access's own routes
+
+`guard.Routes` answers access's own routes, such as signing in and the list of API keys, as an adapter of your table. They then stand in your API's document and in your generated client, and share your table's version check and error form.
+
+```go
+catalog, err := httpwire.NewCatalog(fleet.Specs(), fleet.RouteSpecs(), appSpecs)
+routes, err := guard.Routes(fleet.RoutesConfig{Catalog: catalog, KeyRate: keyRate, Prefix: "/api"})
+table.Adapters = []httpwire.AdapterUse{{Adapter: routes, Mount: mounted, Skip: skipped, Admits: true}}
+```
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `Catalog` | required | The table's catalog, which renders each refusal. Build it with `fleet.Specs()` and `fleet.RouteSpecs()` |
+| `KeyRate` | required | The limiter you give `httpwire.WithKeyRate`, so an API key has one budget for your rows and access's |
+| `Prefix` | the root | The table's `Prefix` |
+| `Admit`, `AdmitCodes`, `SignInPath`, `Pages` | _(unset)_ | As in [`accesshttp.Config`](configuration.md#http-handlers) |
+
+- **Paths and names are the same in every app.** The routes lie below the prefix and `/auth`, single sign-on's below `/auth/oidc`, and the two `.well-known` routes at the root. A row is named `auth`, then the words of its path, such as `auth.login.password` for `/auth/login/password`. A row that deletes ends in `delete`, and one that answers 201 in `create`.
+- **`Admits: true` says that access decides who may call these rows.** Your guard is not asked. access reads the credential once, and the handler acts for the person it found, never for another one.
+- **A page made for one account never acts for another.** Once access knows whose session a request carries, it compares `Account-Expect` with it, and answers 409 `account_mismatch` where they differ. A sign-out is compared too. A sign-in, a first setup and an accepted invite are not, since the person proves who they are in that request.
+- **`Account-Hint` names the person** an answer is for, the new one after a sign-in, and nobody after a sign-out.
+- **`Mount` and `Skip` name every row.** A route that a later version adds stops your app at the start until you put it into one of them.
+
+The handlers use `Config.Accounts`, `Config.Audit` and `Config.Logger` of the guard. Do not register `accesshttp`'s handlers beside these rows, or each route has a second way in.
+
 ## Testing your table
 
 The `fleet/fleettest` package builds the guard and the credentials for your table's tests. Pass both the same scopes, the ones your rows name.
