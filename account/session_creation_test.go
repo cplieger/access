@@ -34,14 +34,14 @@ type creationPath struct {
 func creationPaths() []creationPath {
 	return []creationPath{
 		{name: "password_login", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
-			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			putSession(t, f.mem, liveSession(t, u))
 			old := sessionIDsOf(t, f.fixture, u.ID)
-			in, err := f.login(t.Context(), c, "alice", goodPassword)
+			in, err := f.login(t.Context(), c, "alice@home", goodPassword)
 			return in, old, err
 		}},
 		{name: "passkey_login", multiFactor: true, run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
-			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			dev := accesstest.NewPasskeyDevice(t)
 			f.enrol(t, u, dev)
 			old := sessionIDsOf(t, f.fixture, u.ID)
@@ -49,7 +49,7 @@ func creationPaths() []creationPath {
 			return in, old, err
 		}},
 		{name: "oidc_sign_in", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
-			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			linkIdentity(t, f.mem, u, f.rig.identity())
 			putSession(t, f.mem, liveSession(t, u))
 			old := sessionIDsOf(t, f.fixture, u.ID)
@@ -58,18 +58,18 @@ func creationPaths() []creationPath {
 			return out.SignedIn, old, err
 		}},
 		{name: "oidc_provisioning", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
-			mustUser(t, f.mem, "owner", access.RoleAdmin)
-			*f.rig = *newOIDCRig(t, accesstest.IdPOptions{Subject: &f.rig.subject, PreferredUsername: new("newcomer")})
+			mustUser(t, f.mem, "owner@home", access.RoleAdmin)
+			*f.rig = *newOIDCRig(t, accesstest.IdPOptions{Subject: &f.rig.subject, PreferredUsername: new("newcomer@home")})
 			out, err := f.complete(t, c, f.signInFlow(t))
 			return out.SignedIn, nil, err
 		}},
 		{name: "setup_password", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
-			in, err := completed(f.svc.SetupWithPassword(t.Context(), c, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}))
+			in, err := completed(f.svc.SetupWithPassword(t.Context(), c, account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)}))
 			return in, nil, err
 		}},
 		{name: "invite", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
 			admin := mustUser(t, f.mem, "inviter", access.RoleAdmin)
-			inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, admin, time.Now()), account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
+			inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, admin, time.Now()), account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -222,7 +222,7 @@ func limitedPaths() []limitedPath {
 		if e.inviter == nil {
 			e.inviter = mustUser(t, e.mem, "inviter", access.RoleAdmin)
 		}
-		inv, err := e.svc.CreateInvite(t.Context(), e.sessionPrincipal(t, e.inviter, time.Now()), account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
+		inv, err := e.svc.CreateInvite(t.Context(), e.sessionPrincipal(t, e.inviter, time.Now()), account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -236,8 +236,8 @@ func limitedPaths() []limitedPath {
 		{
 			name: "password_login",
 			valid: func(t *testing.T, e *limitEnv) error {
-				passwordUser(t, e.mem, e.hasher, "alice", goodPassword)
-				_, err := e.login(t.Context(), localClient, "alice", goodPassword)
+				passwordUser(t, e.mem, e.hasher, "alice@home", goodPassword)
+				_, err := e.login(t.Context(), localClient, "alice@home", goodPassword)
 				return err
 			},
 			refusals: []refusal{
@@ -250,23 +250,23 @@ func limitedPaths() []limitedPath {
 		{
 			name: "setup_password",
 			valid: func(t *testing.T, e *limitEnv) error {
-				return setupPassword(e, t, setupToken(t, e.svc), "owner", goodPassword)
+				return setupPassword(e, t, setupToken(t, e.svc), "owner@home", goodPassword)
 			},
 			refusals: []refusal{
 				{name: "user_present", want: is(account.ErrSetupComplete), call: func(t *testing.T, e *limitEnv) error {
-					return userPresent(t, e, func() error { return setupPassword(e, t, access.Secret{}, "owner", goodPassword) })
+					return userPresent(t, e, func() error { return setupPassword(e, t, access.Secret{}, "owner@home", goodPassword) })
 				}},
 				{name: "missing_token", want: is(account.ErrSetupTokenRequired), call: func(t *testing.T, e *limitEnv) error {
-					return setupPassword(e, t, access.Secret{}, "owner", goodPassword)
+					return setupPassword(e, t, access.Secret{}, "owner@home", goodPassword)
 				}},
 				{name: "invalid_token", want: is(access.ErrTokenInvalid), call: func(t *testing.T, e *limitEnv) error {
-					return setupPassword(e, t, forged, "owner", goodPassword)
+					return setupPassword(e, t, forged, "owner@home", goodPassword)
 				}},
 				{name: "refused_name", want: isUsernameError, call: func(t *testing.T, e *limitEnv) error {
 					return setupPassword(e, t, setupToken(t, e.svc), "two words", goodPassword)
 				}},
 				{name: "refused_password", want: isPasswordError, call: func(t *testing.T, e *limitEnv) error {
-					return setupPassword(e, t, setupToken(t, e.svc), "owner", "short")
+					return setupPassword(e, t, setupToken(t, e.svc), "owner@home", "short")
 				}},
 			},
 		},
@@ -281,7 +281,7 @@ func limitedPaths() []limitedPath {
 				}},
 				{name: "name_taken", want: is(access.ErrTokenInvalid), call: func(t *testing.T, e *limitEnv) error {
 					tok := invite(t, e)
-					u := mustUser(t, e.mem, "invitee", access.RoleUser)
+					u := mustUser(t, e.mem, "invitee@home", access.RoleUser)
 					err := accept(e, t, tok, goodPassword)
 					if delErr := e.mem.DeleteUser(t.Context(), u.ID); delErr != nil {
 						t.Fatalf("DeleteUser: %v", delErr)
@@ -358,7 +358,7 @@ func (e *noUserEnv) session(t *testing.T) access.Principal {
 // invite is a RoleUser invite p issues.
 func (e *noUserEnv) invite(t *testing.T, p access.Principal) account.IssuedToken {
 	t.Helper()
-	inv, err := e.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
+	inv, err := e.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite = %v", err)
 	}
@@ -390,7 +390,7 @@ func (e *noUserEnv) consumeAfterPeek(t *testing.T, tok account.IssuedToken) {
 }
 
 func noUserPaths() []noUserPath {
-	invitee := func(t *testing.T, e *noUserEnv) bool { return usernameTaken(t, e.fixture, "invitee") }
+	invitee := func(t *testing.T, e *noUserEnv) bool { return usernameTaken(t, e.fixture, "invitee@home") }
 	return []noUserPath{
 		{name: "invite_consumed", made: invitee, refused: func(t *testing.T, e *noUserEnv) error {
 			inv := e.invite(t, e.session(t))
@@ -418,7 +418,7 @@ func TestNoUserCommitKeepsSlotEveryPath(t *testing.T) {
 			t.Parallel()
 			e := &noUserEnv{fs: newFaultStore()}
 			e.pwFixture = newPW(t, pwOptions{options: keyOptions(options{store: e.fs}, issuerPolicy{off: &e.issuerOff}), limiter: ipLimit(1)})
-			e.root = mustUser(t, e.mem, "root", access.RoleAdmin)
+			e.root = mustUser(t, e.mem, "root@home", access.RoleAdmin)
 			if err := p.refused(t, e); !errors.Is(err, access.ErrTokenInvalid) {
 				t.Fatalf("the %s call = %v, want access.ErrTokenInvalid", p.name, err)
 			}
@@ -455,13 +455,13 @@ func TestSessionCapsEveryCreation(t *testing.T) {
 				}
 			}),
 		})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		first, err := p.login(t.Context(), localClient, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+		first, err := p.login(t.Context(), localClient, "alice@home", goodPassword)
 		if err != nil {
 			t.Fatalf("first sign-in = %v", err)
 		}
 		capped.Store(false)
-		second, err := p.login(t.Context(), localClient, "alice", goodPassword)
+		second, err := p.login(t.Context(), localClient, "alice@home", goodPassword)
 		if err != nil {
 			t.Fatalf("second sign-in = %v", err)
 		}
@@ -496,7 +496,7 @@ func TestSessionUserAgentStored(t *testing.T) {
 	t.Parallel()
 	atCap := strings.Repeat("a", 256)
 	p := newPW(t, pwOptions{})
-	passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	for _, tc := range []struct {
 		name, in, want string
 	}{
@@ -511,7 +511,7 @@ func TestSessionUserAgentStored(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := localClient
 			c.UserAgent = tc.in
-			in, err := p.login(t.Context(), c, "alice", goodPassword)
+			in, err := p.login(t.Context(), c, "alice@home", goodPassword)
 			if err != nil {
 				t.Fatalf("PasswordLogin = %v", err)
 			}
@@ -533,8 +533,8 @@ func TestGuardSessionCapsEitherOrder(t *testing.T) {
 			return 2 * time.Hour, time.Hour
 		}
 	})})
-	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-	in, err := p.login(t.Context(), localClient, "alice", goodPassword)
+	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+	in, err := p.login(t.Context(), localClient, "alice@home", goodPassword)
 	if err != nil {
 		t.Fatalf("sign-in under caps idle 2h, absolute 1h = %v, want a session", err)
 	}

@@ -53,7 +53,7 @@ func TestOIDCGoogleIssuerForms(t *testing.T) {
 			f := newOIDCFixture(t, linkRig, pwOptions{rules: provisioningOn(), edit: func(c *account.Config) {
 				c.OIDC = oidc.Method(func() *oidc.Provider { return cur.Load().provider })
 			}})
-			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 
 			p, _ := f.signedInVia(t, u, access.MethodPassword)
 			if out, err := f.complete(t, localClient, linkRig.sessionFlow(t, f.svc, startLink, p)); err != nil || out.Kind != account.OutcomeLinked {

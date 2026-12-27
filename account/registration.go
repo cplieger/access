@@ -195,7 +195,7 @@ func (s *Service) registrationChecks(ctx context.Context, r opRules, name string
 	if err := s.view(ctx, func(tx Tx) error { return ownerSetUp(ctx, tx) }); err != nil {
 		return "", err
 	}
-	username, err := canonicalUsername(name)
+	username, err := canonicalAddress(name)
 	if err != nil {
 		return "", err
 	}

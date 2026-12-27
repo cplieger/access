@@ -24,7 +24,7 @@ func TestProofBeforeHash(t *testing.T) {
 	t.Run("regenerate_recovery_code", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		storeRecoveryCode(t, f.mem, u)
 		pr := f.sessionPrincipal(t, u, time.Now())
@@ -40,7 +40,7 @@ func TestProofBeforeHash(t *testing.T) {
 	t.Run("change_password", func(t *testing.T) {
 		t.Parallel()
 		f := newPW(t, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		hashed := f.counted.hashed.Load()
 		if _, err := f.setPassword(t.Context(), pr, "wrong-horse-battery-9", newPassword); !errors.Is(err, account.ErrInvalidCredentials) {
@@ -127,7 +127,7 @@ func TestProofSettlesWhenHashBusy(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		f := newSF(t, account.Rules{}, pwOptions{store: fs, limiter: accountLimitOne})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr := f.sessionPrincipal(t, u, f.now())
 		old := sealTOTP(t, f.mem, f.sealer, u)
 		e, err := f.svc.BeginTOTP(t.Context(), pr)
@@ -150,7 +150,7 @@ func proofSettles(t *testing.T, ended bool) {
 		t.Parallel()
 		stop := &derivationStop{ended: ended}
 		f := newSF(t, account.Rules{}, pwOptions{limiter: accountLimitOne, hooks: account.Hooks{WrapHasher: stop.wrap}})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		storeRecoveryCode(t, f.mem, u)
 		pr := f.sessionPrincipal(t, u, f.now())
@@ -176,7 +176,7 @@ func proofSettles(t *testing.T, ended bool) {
 		t.Parallel()
 		stop := &derivationStop{ended: ended}
 		p := newPW(t, pwOptions{limiter: accountLimit(2), hooks: account.Hooks{WrapHasher: stop.wrap}})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		if _, err := p.setPassword(t.Context(), pr, wrongPassword, newPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("SetPassword with a wrong current password = %v, want ErrInvalidCredentials", err)
@@ -185,7 +185,7 @@ func proofSettles(t *testing.T, ended bool) {
 			t.Fatalf("SetPassword with its work stopped after the right current password = %v, want access.ErrHashBusy", err)
 		}
 		stop.disarm()
-		if _, found := record(t, p.mem, p.svc, "alice", false); found {
+		if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
 			t.Error("the failure record stayed after the right current password verified")
 		}
 		if !p.verifies(t, u, goodPassword) {
@@ -204,7 +204,7 @@ func proofSettles(t *testing.T, ended bool) {
 		t.Parallel()
 		stop := &derivationStop{ended: ended}
 		f := newSF(t, account.Rules{}, pwOptions{limiter: accountLimitOne, hooks: account.Hooks{WrapHasher: stop.wrap}})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr := f.sessionPrincipal(t, u, f.now())
 		old := sealTOTP(t, f.mem, f.sealer, u)
 		before := storedTOTP(t, f.mem, u)

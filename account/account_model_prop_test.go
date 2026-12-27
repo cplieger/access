@@ -170,11 +170,11 @@ func newAccountModel(t *testing.T, rt *rapid.T, rig *oidcRig) *accountModel {
 	}, nil)
 	m := &accountModel{rt: rt, t: t, f: newFixture(t, o), limiter: l, users: map[int64]*modelUser{}, keys: map[int64]*modelKey{}}
 	pw := m.newPassword()
-	in, err := completed(m.f.svc.SetupWithPassword(m.t.Context(), localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(pw)}))
+	in, err := completed(m.f.svc.SetupWithPassword(m.t.Context(), localClient, account.SetupPassword{Username: "owner@home", Password: access.NewSecret(pw)}))
 	if err != nil {
 		rt.Fatalf("SetupWithPassword = %v", err)
 	}
-	m.users[in.User.ID] = &modelUser{name: "owner", password: pw, role: access.RoleAdmin, id: in.User.ID, enabled: true, owner: true}
+	m.users[in.User.ID] = &modelUser{name: "owner@home", password: pw, role: access.RoleAdmin, id: in.User.ID, enabled: true, owner: true}
 	m.sessions = append(m.sessions, modelSession{token: in.Token, userID: in.User.ID})
 	return m
 }
@@ -333,7 +333,7 @@ func (m *accountModel) createUser(rt *rapid.T) {
 	if admins := m.sessionsWhere(adminSession); len(admins) > 0 && rapid.Bool().Draw(rt, "bySession") {
 		actor = account.As(m.principal(rt, rapid.SampledFrom(admins).Draw(rt, "admin")))
 	}
-	name := fmt.Sprintf("user%d", m.next())
+	name := fmt.Sprintf("user%d@home", m.next())
 	u, err := m.f.svc.CreateUser(m.t.Context(), actor, account.NewUser{Username: name, Role: role})
 	if err != nil {
 		rt.Fatalf("CreateUser(%s, %s) = %v", name, role, err)
@@ -629,7 +629,7 @@ func (m *accountModel) mintChain(rt *rapid.T) {
 	if len(roots) == 0 {
 		rt.Skip("no key mints without an expiry")
 	}
-	for k := m.keys[rapid.SampledFrom(roots).Draw(rt, "root")]; k != nil; {
+	for k := m.keys[rapid.SampledFrom(roots).Draw(rt, "root@home")]; k != nil; {
 		k = m.mintFrom(rt, k, k.scopes, 0)
 	}
 }

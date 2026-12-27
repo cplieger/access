@@ -48,16 +48,16 @@ func TestNoSecretInLogs(t *testing.T) {
 		t.Fatalf("IssueSetupToken = %v", err)
 	}
 	scan.secret("the setup token", token)
-	_, err = f.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Token: stalePw, Username: "root", Password: access.NewSecret(ownerPw)})
+	_, err = f.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Token: stalePw, Username: "root@home", Password: access.NewSecret(ownerPw)})
 	scan.refused(t, "a voided setup token", err)
-	setup, err := completed(f.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Token: token, Username: "root", Password: access.NewSecret(ownerPw)}))
+	setup, err := completed(f.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Token: token, Username: "root@home", Password: access.NewSecret(ownerPw)}))
 	if err != nil {
 		t.Fatalf("SetupWithPassword = %v", err)
 	}
 	scan.signedIn("setup", setup)
 	wrong := `wr0ng "pass<&>/ word-9`
 	scan.add("a wrong password", wrong)
-	_, err = f.svc.PasswordLogin(ctx, clientAt(3), creds("root", wrong))
+	_, err = f.svc.PasswordLogin(ctx, clientAt(3), creds("root@home", wrong))
 	scan.refused(t, "a wrong password", err)
 
 	p, err := f.authenticate(ctx, setup.Token)
@@ -94,7 +94,7 @@ func TestNoSecretInLogs(t *testing.T) {
 		scan.secret("a pending sign-in's ticket", out.Pending.Ticket)
 		return out.Pending.Ticket
 	}
-	tk := ticket(localClient, "root", ownerPw)
+	tk := ticket(localClient, "root@home", ownerPw)
 	_, err = f.svc.SignInWithCode(ctx, localClient, tk, stale)
 	scan.refused(t, "a stale code at sign-in", err)
 	f.nextStep()
@@ -119,8 +119,8 @@ func TestNoSecretInLogs(t *testing.T) {
 	forgedDevice := localClient
 	forgedDevice.Device = access.NewSecret(printcheck.Tampered(byCode.DeviceCookie.Reveal()))
 	scan.secret("a tampered device cookie", forgedDevice.Device)
-	ticket(forgedDevice, "root", ownerPw)
-	tk = ticket(localClient, "root", ownerPw)
+	ticket(forgedDevice, "root@home", ownerPw)
+	tk = ticket(localClient, "root@home", ownerPw)
 	scan.add("a wrong recovery code", "7ZZZ-ZZZZ-ZZZZ-ZZZ7")
 	_, err = f.svc.SignInWithRecoveryCode(ctx, localClient, tk, "7ZZZ-ZZZZ-ZZZZ-ZZZ7")
 	scan.refused(t, "a wrong recovery code", err)
@@ -143,10 +143,10 @@ func TestNoSecretInLogs(t *testing.T) {
 	}
 	byRecovery := re.SignedIn
 	scan.signedIn("a recovered sign-in", byRecovery)
-	_, err = f.svc.SignInWithRecoveryCode(ctx, localClient, ticket(localClient, "root", ownerPw), enrolled.RecoveryCode.Reveal())
+	_, err = f.svc.SignInWithRecoveryCode(ctx, localClient, ticket(localClient, "root@home", ownerPw), enrolled.RecoveryCode.Reveal())
 	scan.refused(t, "a spent recovery code", err)
 
-	alice, err := f.svc.CreateUser(ctx, socket, account.NewUser{Username: "alice"})
+	alice, err := f.svc.CreateUser(ctx, socket, account.NewUser{Username: "alice@home"})
 	if err != nil {
 		t.Fatalf("CreateUser = %v", err)
 	}
@@ -156,7 +156,7 @@ func TestNoSecretInLogs(t *testing.T) {
 	}
 	scan.secret("the temporary password", issued.Password)
 	scan.add("the temporary password's canonical form", strings.ReplaceAll(issued.Password.Reveal(), "-", ""))
-	set := ticket(other, "alice", issued.Password.Reveal())
+	set := ticket(other, "alice@home", issued.Password.Reveal())
 	_, err = f.svc.SetCredentialPassword(ctx, other, set, issued.Password)
 	scan.refused(t, "the temporary password as the new one", err)
 	chosen := `ch0sen "pass<&>/ word-staple`
@@ -164,12 +164,12 @@ func TestNoSecretInLogs(t *testing.T) {
 	if _, err := f.svc.SetCredentialPassword(ctx, other, set, access.NewSecret(chosen)); err != nil {
 		t.Fatalf("SetCredentialPassword = %v", err)
 	}
-	byChosen, err := completed(f.svc.PasswordLogin(ctx, other, creds("alice", chosen)))
+	byChosen, err := completed(f.svc.PasswordLogin(ctx, other, creds("alice@home", chosen)))
 	if err != nil {
 		t.Fatalf("PasswordLogin with the chosen password = %v", err)
 	}
 	scan.signedIn("a sign-in after the set-credential", byChosen)
-	_, err = f.svc.PasswordLogin(ctx, other, creds("alice", issued.Password.Reveal()))
+	_, err = f.svc.PasswordLogin(ctx, other, creds("alice@home", issued.Password.Reveal()))
 	scan.refused(t, "a spent temporary password", err)
 
 	created, err := f.svc.CreateAPIKey(ctx, socket, setup.User.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
@@ -222,8 +222,8 @@ func TestNoSecretInLogsSingleSignOn(t *testing.T) {
 	defaults := capture.Default(t)
 	ctx := t.Context()
 	f := newOIDCFixture(t, rigFor(t, "subject-s"), pwOptions{})
-	mustOwner(t, f.mem, "root")
-	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	mustOwner(t, f.mem, "root@home")
+	alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	echo := &printcheck.EchoTokens{}
 	fe := newOIDCFixture(t, echoRig(t, echo), pwOptions{})
 	var scan secretScan
@@ -244,7 +244,7 @@ func TestNoSecretInLogsSingleSignOn(t *testing.T) {
 	scan.add("a tampered pending cookie", forged.Value)
 	_, err := f.svc.PendingOIDC(localClient, pendingRequest(ctx, forged))
 	scan.refused(t, "a tampered pending cookie's read", err)
-	_, _, err = createPending(t, f.svc, localClient, forged, "picked")
+	_, _, err = createPending(t, f.svc, localClient, forged, "picked@home")
 	scan.refused(t, "a tampered pending cookie's creation", err)
 
 	linkIdentity(t, f.mem, alice, f.rig.identity())

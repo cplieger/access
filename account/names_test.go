@@ -23,7 +23,7 @@ type nameWorld struct {
 func newNameWorld(t *testing.T) *nameWorld {
 	t.Helper()
 	f := newFixture(t, keyOptions(options{}, nil))
-	u := mustUser(t, f.mem, "alice", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 	return &nameWorld{
 		f: f, u: u, pr: f.sessionPrincipal(t, u, time.Now()),
 		pk: addPasskey(t, f.mem, u, "example.com"), key: seedKey(t, f.mem, u.ID, "Agent", time.Time{}),

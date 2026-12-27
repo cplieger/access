@@ -89,14 +89,14 @@ func TestAdmitCallerDecides(t *testing.T) {
 	t.Parallel()
 	mismatch := &access.Error{Status: http.StatusConflict, Code: codeMismatch, Detail: "This page was made for another account."}
 	hook := &callerHook{refuse: func(route string, p access.Principal) error {
-		if p.User.Username == "alice" || route == "authAdminSecurityLog" {
+		if p.User.Username == "alice@home" || route == "authAdminSecurityLog" {
 			return mismatch
 		}
 		return nil
 	}}
 	e := callerEnv(t, hook)
 	root := e.rootSession(t) // and alice
-	alice := e.sessionCookie(t, "alice")
+	alice := e.sessionCookie(t, "alice@home")
 	profile, revoke, log := e.route(t, "authProfile"), e.route(t, "authKeyRevoke"), e.route(t, "authAdminSecurityLog")
 	for name, tc := range map[string]struct {
 		rt Route
@@ -113,7 +113,7 @@ func TestAdmitCallerDecides(t *testing.T) {
 			t.Errorf("%s: %d %+v, want 409 account_mismatch", name, w.Code, errs)
 		}
 	}
-	if u, _, err := e.mem.UserByUsername(t.Context(), "alice"); err != nil || u.DisplayName != "" {
+	if u, _, err := e.mem.UserByUsername(t.Context(), "alice@home"); err != nil || u.DisplayName != "" {
 		t.Errorf("alice's display name = %q, %v; want the refused change unwritten", u.DisplayName, err)
 	}
 	audits := e.audits.all()
@@ -127,16 +127,16 @@ func TestAdmitCallerDecides(t *testing.T) {
 	}
 	hook.take()
 	e.requireStatus(t, do(profile, e.post(t, "authProfile", jsonBody(t, ProfileRequest{DisplayName: "Root"}), root)), http.StatusOK)
-	k := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
+	k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
 	e.requireStatus(t, do(e.route(t, "authKeys"), withBearer(e.post(t, "authKeys", ""), k.Plaintext)), http.StatusOK)
-	if seen, _ := hook.take(); !slices.Equal(seen, []string{"authProfile by root", "authKeys by key of root"}) {
+	if seen, _ := hook.take(); !slices.Equal(seen, []string{"authProfile by root@home", "authKeys by key of root@home"}) {
 		t.Errorf("the hook saw %q, want each admitted caller once", seen)
 	}
 	if w := do(profile, e.post(t, "authProfile", jsonBody(t, ProfileRequest{DisplayName: "X"}))); w.Code != http.StatusUnauthorized {
 		t.Errorf("no credential answered %d, want 401", w.Code)
 	}
 	login := e.route(t, "authLoginPassword")
-	do(login, request(login, jsonBody(t, LoginRequest{Username: "alice", Password: testPassword})))
+	do(login, request(login, jsonBody(t, LoginRequest{Username: "alice@home", Password: testPassword})))
 	if seen, _ := hook.take(); len(seen) != 0 {
 		t.Errorf("the hook saw %q, want nobody for a caller refused and a public route", seen)
 	}
@@ -155,7 +155,7 @@ func TestAdmitCallerRateLimits(t *testing.T) {
 	}}
 	e := callerEnv(t, hook)
 	e.rootSession(t)
-	k := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
+	k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
 	w := do(e.route(t, "authKeys"), withBearer(e.post(t, "authKeys", ""), k.Plaintext))
 	if p := e.keyPrincipal(t, k.Plaintext); !p.IsAPIKey() {
 		t.Fatalf("the key admits %+v", p)
@@ -178,7 +178,7 @@ func TestAdmitCallerRateLimits(t *testing.T) {
 func TestAdmitCallerSignOut(t *testing.T) {
 	t.Parallel()
 	hook := &callerHook{refuse: func(_ string, p access.Principal) error {
-		if p.User.Username == "alice" {
+		if p.User.Username == "alice@home" {
 			return &access.Error{Status: http.StatusConflict, Code: codeMismatch}
 		}
 		return nil
@@ -195,7 +195,7 @@ func TestAdmitCallerSignOut(t *testing.T) {
 		}
 		return s.LastActivity
 	}
-	alice = e.storedSession(t, "alice", 30*time.Minute, 30*time.Minute)
+	alice = e.storedSession(t, "alice@home", 30*time.Minute, 30*time.Minute)
 	last := idle(alice)
 	w := do(logout, e.post(t, "authLogout", "", alice))
 	if got := idle(alice); !got.Equal(last) {
@@ -207,17 +207,17 @@ func TestAdmitCallerSignOut(t *testing.T) {
 	if audits := e.audits.all(); len(audits) != 1 || audits[0].Kind != "authLogout."+AuditFailure || audits[0].UserID == 0 {
 		t.Errorf("Audit received %+v, want one authLogout.failure naming alice", audits)
 	}
-	e.setUser(t, "alice", func(u *access.User) { u.Enabled = false })
+	e.setUser(t, "alice@home", func(u *access.User) { u.Enabled = false })
 	hook.take()
 	e.requireStatus(t, do(logout, e.post(t, "authLogout", "", alice)), http.StatusNoContent) // it admits nobody any more
 	for range 2 {                                                                            // the second time the session is gone
 		e.requireStatus(t, do(logout, e.post(t, "authLogout", "", root)), http.StatusNoContent)
 	}
 	e.requireStatus(t, do(logout, e.post(t, "authLogout", "")), http.StatusNoContent)
-	if seen, _ := hook.take(); !slices.Equal(seen, []string{"authLogout by root"}) {
+	if seen, _ := hook.take(); !slices.Equal(seen, []string{"authLogout by root@home"}) {
 		t.Errorf("the hook saw %q, want the one session that ended", seen)
 	}
-	kept := e.post(t, "authLogout", "", e.sessionCookie(t, "root"))
+	kept := e.post(t, "authLogout", "", e.sessionCookie(t, "root@home"))
 	e.shutdown(t)
 	if w := do(logout, kept); w.Code != http.StatusServiceUnavailable || len(w.Result().Cookies()) != 0 {
 		t.Errorf("a stopped store = %d with cookies %v, want 503 and no Set-Cookie", w.Code, w.Result().Cookies())
@@ -277,11 +277,11 @@ func TestAnsweringNamesTheAccount(t *testing.T) {
 	hook := &callerHook{}
 	e := callerEnv(t, hook)
 	root := e.rootSession(t) // and alice
-	alice, other, third := e.sessionCookie(t, "alice"), e.sessionCookie(t, "alice"), e.sessionCookie(t, "alice")
-	k := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
+	alice, other, third := e.sessionCookie(t, "alice@home"), e.sessionCookie(t, "alice@home"), e.sessionCookie(t, "alice@home")
+	k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
 	login, logout, me := e.route(t, "authLoginPassword"), e.route(t, "authLogout"), e.route(t, "authMe")
 	signIn := func(password string, cookies ...*http.Cookie) *http.Request {
-		return request(login, jsonBody(t, LoginRequest{Username: "alice", Password: password}), cookies...)
+		return request(login, jsonBody(t, LoginRequest{Username: "alice@home", Password: password}), cookies...)
 	}
 	for _, tc := range []struct {
 		name string
@@ -289,16 +289,16 @@ func TestAnsweringNamesTheAccount(t *testing.T) {
 		r    *http.Request
 		want []string
 	}{
-		{"session", me, request(me, "", alice), []string{"alice"}},
-		{"sign_in", login, signIn(testPassword), []string{"alice!"}},
-		{"sign_in_from_another_session", login, signIn(testPassword, root), []string{"alice!"}},
+		{"session", me, request(me, "", alice), []string{"alice@home"}},
+		{"sign_in", login, signIn(testPassword), []string{"alice@home!"}},
+		{"sign_in_from_another_session", login, signIn(testPassword, root), []string{"alice@home!"}},
 		{"refused_sign_in", login, signIn("wrong-horse-battery-1"), nil},
 		{"key", e.route(t, "authKeys"), withBearer(e.post(t, "authKeys", ""), k.Plaintext), nil},
-		{"own_session_ended", e.route(t, "authSessionRevoke"), e.at(t, "authSessionRevoke", e.sessionIDOf(t, other), "", other), []string{"alice", "nobody!"}},
-		{"another_session_ended", e.route(t, "authSessionRevoke"), e.at(t, "authSessionRevoke", e.sessionIDOf(t, third), "", alice), []string{"alice"}},
-		{"sign_out", logout, e.post(t, "authLogout", "", alice), []string{"alice", "nobody!"}},
+		{"own_session_ended", e.route(t, "authSessionRevoke"), e.at(t, "authSessionRevoke", e.sessionIDOf(t, other), "", other), []string{"alice@home", "nobody!"}},
+		{"another_session_ended", e.route(t, "authSessionRevoke"), e.at(t, "authSessionRevoke", e.sessionIDOf(t, third), "", alice), []string{"alice@home"}},
+		{"sign_out", logout, e.post(t, "authLogout", "", alice), []string{"alice@home", "nobody!"}},
 		{"sign_out_without_a_session", logout, e.post(t, "authLogout", ""), []string{"nobody!"}},
-		{"refused_session", e.route(t, "authTOTPBegin"), e.post(t, "authTOTPBegin", "", e.storedSession(t, "alice", time.Hour, time.Minute)), []string{"alice"}},
+		{"refused_session", e.route(t, "authTOTPBegin"), e.post(t, "authTOTPBegin", "", e.storedSession(t, "alice@home", time.Hour, time.Minute)), []string{"alice@home"}},
 	} {
 		hook.take()
 		next := tc.rt.Handler

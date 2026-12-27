@@ -88,7 +88,7 @@ func TestHoldEndsWhenRouteNoLongerAdmits(t *testing.T) {
 	setup := func(t *testing.T, policy account.Policy) world {
 		t.Helper()
 		w := newAdminWorld(t, options{}, policy)
-		bob := mustUser(t, w.f.mem, "bob", access.RoleAdmin)
+		bob := mustUser(t, w.f.mem, "bob@home", access.RoleAdmin)
 		m := w.f.mint(t, account.OutOfBand("socket"), bob.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeAdmin}})
 		admit := func(p access.Principal) error { return w.f.svc.AdmitsSecurityLog(t.Context(), p) }
 		return world{
@@ -151,7 +151,7 @@ func TestHoldEndsOnRoleChangeStillAdmitted(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			w := newAdminWorld(t, options{}, nil)
-			bob := mustUser(t, w.f.mem, "bob", tc.from)
+			bob := mustUser(t, w.f.mem, "bob@home", tc.from)
 			anyone := func(p access.Principal) error { return w.f.svc.RequireKeyScope(p, "read") }
 			m := w.f.mint(t, account.OutOfBand("socket"), bob.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
 			session := w.f.holdAdmitted(t, w.f.sessionPrincipal(t, bob, time.Now()), anyone)

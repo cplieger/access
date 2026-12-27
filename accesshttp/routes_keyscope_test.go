@@ -25,8 +25,8 @@ func TestKeyScopeRoutes(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, allScopes)
 		e.rootSession(t)
-		k := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
-		sibling := e.mintKey(t, "root", account.NewKey{Label: "agent"})
+		k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
+		sibling := e.mintKey(t, "root@home", account.NewKey{Label: "agent"})
 		id := strconv.FormatInt(sibling.Key.ID, 10)
 		if w := do(e.route(t, "authKeys"), withBearer(e.at(t, "authKeys", "", ""), k.Plaintext)); w.Code != http.StatusOK {
 			t.Errorf("GET /apikeys by key = %d %s", w.Code, w.Body)
@@ -42,7 +42,7 @@ func TestKeyScopeRoutes(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, allScopes)
 		e.rootSession(t)
-		k := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{"read"}})
+		k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Scopes: []string{"read"}})
 		w := do(e.route(t, "authKeys"), withBearer(e.at(t, "authKeys", "", ""), k.Plaintext))
 		e.requireRefused(t, w, access.CodeScopeRequired)
 	})
@@ -50,7 +50,7 @@ func TestKeyScopeRoutes(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, allScopes)
 		e.rootSession(t)
-		k := e.mintKey(t, "root", account.NewKey{Label: "ops", Scopes: []string{scopeAdminName}})
+		k := e.mintKey(t, "root@home", account.NewKey{Label: "ops", Scopes: []string{scopeAdminName}})
 		if w := do(e.route(t, "authAdminSSOReadiness"), withBearer(e.at(t, "authAdminSSOReadiness", "", ""), k.Plaintext)); w.Code != http.StatusOK {
 			t.Errorf("GET /sso/readiness by an AdminScope key = %d %s", w.Code, w.Body)
 		}
@@ -59,8 +59,8 @@ func TestKeyScopeRoutes(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
 		e.rootSession(t)
-		e.createUser(t, "kim", access.RoleAdmin)
-		stale := e.storedSession(t, "kim", time.Hour, 0)
+		e.createUser(t, "kim@home", access.RoleAdmin)
+		stale := e.storedSession(t, "kim@home", time.Hour, 0)
 		if w := do(e.route(t, "authAdminSSOReadiness"), e.at(t, "authAdminSSOReadiness", "", "", stale)); w.Code != http.StatusOK {
 			t.Errorf("GET /sso/readiness by a non-owner admin an hour after sign-in = %d %s", w.Code, w.Body)
 		}
@@ -77,9 +77,9 @@ func TestKeyScopeRoutes(t *testing.T) {
 func TestMixedCredentialsMounted(t *testing.T) {
 	e := newEnv(t, allScopes)
 	e.useIdP(t, accesstest.IdPOptions{}, nil)
-	e.createUser(t, "root", access.RoleAdmin)
-	cookie := e.sessionCookie(t, "root")
-	key := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{scopeAdminName, scopeUsersName, scopeKeysName}})
+	e.createUser(t, "root@home", access.RoleAdmin)
+	cookie := e.sessionCookie(t, "root@home")
+	key := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Scopes: []string{scopeAdminName, scopeUsersName, scopeKeysName}})
 	activity := func(t *testing.T) time.Time {
 		t.Helper()
 		s, found, err := e.mem.SessionByHash(t.Context(), access.SessionHash(cookie.Value))
@@ -136,11 +136,11 @@ func TestMixedCredentialsMounted(t *testing.T) {
 // leaves the previous secret verifying (rule 3.6).
 func TestKeyOnPersonOnlyRoutePersonRequired(t *testing.T) {
 	e := newEnv(t, allScopes)
-	e.createUser(t, "root", access.RoleAdmin)
-	e.sessionCookie(t, "root")
+	e.createUser(t, "root@home", access.RoleAdmin)
+	e.sessionCookie(t, "root@home")
 	scopes := []string{scopeAdminName, scopeUsersName, scopeKeysName}
-	key := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: scopes})
-	old := e.mintKey(t, "root", account.NewKey{Label: "rotating", Scopes: scopes})
+	key := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Scopes: scopes})
+	old := e.mintKey(t, "root@home", account.NewKey{Label: "rotating", Scopes: scopes})
 	rotated, err := e.svc.RotateAPIKey(t.Context(), account.OutOfBand("test"), old.Key.ID)
 	if err != nil {
 		t.Fatalf("RotateAPIKey: %v", err)
@@ -202,8 +202,8 @@ func TestKeyOnPersonOnlyRoutePersonRequired(t *testing.T) {
 func TestAdminKeyRevokeGuardsTarget(t *testing.T) {
 	e := newEnv(t, allScopes)
 	cookie := e.rootSession(t)
-	e.createUser(t, "kim", access.RoleAdmin)
-	actor := e.mintKey(t, "kim", account.NewKey{Label: "ops", Scopes: []string{scopeAdminName}})
+	e.createUser(t, "kim@home", access.RoleAdmin)
+	actor := e.mintKey(t, "kim@home", account.NewKey{Label: "ops", Scopes: []string{scopeAdminName}})
 	revoke := func(t *testing.T, id int64, r ...*http.Cookie) *httptest.ResponseRecorder {
 		t.Helper()
 		req := e.at(t, "authAdminKeyRevoke", strconv.FormatInt(id, 10), "", r...)
@@ -212,7 +212,7 @@ func TestAdminKeyRevokeGuardsTarget(t *testing.T) {
 		}
 		return do(e.route(t, "authAdminKeyRevoke"), req)
 	}
-	ownerKey := e.mintKey(t, "root", account.NewKey{Label: "ci"})
+	ownerKey := e.mintKey(t, "root@home", account.NewKey{Label: "ci"})
 	got := e.requireRefused(t, revoke(t, ownerKey.Key.ID), access.CodeForbidden)
 	if got.Reason != account.ReasonAdminTarget {
 		t.Errorf("reason %q, want admin_target", got.Reason)
@@ -220,7 +220,7 @@ func TestAdminKeyRevokeGuardsTarget(t *testing.T) {
 	if !slices.Contains(e.route(t, "authAdminKeyRevoke").Codes, access.CodeForbidden) {
 		t.Errorf("authAdminKeyRevoke's Codes lack auth_forbidden")
 	}
-	aliceKey := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+	aliceKey := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
 	e.requireStatus(t, revoke(t, aliceKey.Key.ID), http.StatusNoContent)
 	e.requireStatus(t, revoke(t, ownerKey.Key.ID, cookie), http.StatusNoContent)
 }

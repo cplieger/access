@@ -127,7 +127,7 @@ func TestPasskeyAddFinishRechecksTheProof(t *testing.T) {
 		// control that ends a stolen session.
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr, _ := f.signedInVia(t, u, access.MethodPassword)
 		secret := enrolTOTP(t, f, pr)
 		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(codeAt(secret, f.nextStep())))

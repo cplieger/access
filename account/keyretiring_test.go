@@ -23,9 +23,9 @@ func newRetireWorld(t *testing.T) retireWorld {
 	t.Helper()
 	w := retireWorld{fs: newFaultStore()}
 	w.f = newFixture(t, keyOptions(options{store: w.fs}, nil))
-	w.boss = mustUser(t, w.f.mem, "boss", access.RoleAdmin)
-	w.alice = mustUser(t, w.f.mem, "alice", access.RoleUser)
-	w.dave = mustUser(t, w.f.mem, "dave", access.RoleUser)
+	w.boss = mustUser(t, w.f.mem, "boss@home", access.RoleAdmin)
+	w.alice = mustUser(t, w.f.mem, "alice@home", access.RoleUser)
+	w.dave = mustUser(t, w.f.mem, "dave@home", access.RoleUser)
 	w.dave.Enabled = false
 	if err := w.f.mem.Update(t.Context(), func(tx account.Tx) error { return tx.UpdateUser(t.Context(), w.dave) }); err != nil {
 		t.Fatalf("disable dave: %v", err)
@@ -103,11 +103,11 @@ func issuingOperations() []issuing {
 			return err
 		}},
 		{name: "CreateUser", op: account.OpCreateUser, run: func(ctx context.Context, w retireWorld, p access.Principal) error {
-			_, err := w.f.svc.CreateUser(ctx, account.As(p), account.NewUser{Username: "carol"})
+			_, err := w.f.svc.CreateUser(ctx, account.As(p), account.NewUser{Username: "carol@home"})
 			return err
 		}},
 		{name: "CreateInvite", op: account.OpInvite, run: func(ctx context.Context, w retireWorld, p access.Principal) error {
-			_, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee"}, 0)
+			_, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home"}, 0)
 			return err
 		}},
 		{name: "UpdateUser_enable", op: account.OpSetEnabled, run: update(account.UserChange{Enabled: &enable})},
@@ -209,7 +209,7 @@ func TestGuardCurrentKeyCreateUserAndCreateAPIKeyPass(t *testing.T) {
 			t.Parallel()
 			w := newRetireWorld(t)
 			p := current(w, t)
-			if _, err := w.f.svc.CreateUser(t.Context(), account.As(p), account.NewUser{Username: "carol"}); err != nil {
+			if _, err := w.f.svc.CreateUser(t.Context(), account.As(p), account.NewUser{Username: "carol@home"}); err != nil {
 				t.Errorf("CreateUser = %v, want nil", err)
 			}
 			if _, err := w.f.svc.CreateAPIKey(t.Context(), account.As(p), w.boss.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeKeys}}); err != nil {

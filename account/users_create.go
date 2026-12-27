@@ -28,7 +28,7 @@ func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.
 	if admitErr := s.admitUserAdmin(r, a); admitErr != nil {
 		return nil, admitErr
 	}
-	username, err := canonicalUsername(in.Username)
+	username, err := canonicalAddress(in.Username)
 	if err != nil {
 		return nil, err
 	}

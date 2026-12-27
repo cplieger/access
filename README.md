@@ -219,7 +219,7 @@ These are left out on purpose. [Non-goals](docs/non-goals.md) gives the reason f
 - WebAuthn metadata-service verification, attestation conveyance and filtering authenticators by AAGUID.
 - Role hierarchies and permission sets. Each user has one role, and `HasRole` passes when it matches the role a route needs or when the user is an admin.
 - Encrypting or signing the session cookie, because it holds only a random token.
-- SMS and email codes, and recovery by an emailed link. The library stores no phone number or address.
+- SMS and email codes, and recovery by an emailed link. The library stores no phone number and sends no mail. A mail address is only the name of an account.
 
 ## Documentation
 

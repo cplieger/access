@@ -28,8 +28,8 @@ type unwiredWorld struct {
 func newUnwiredWorld(t *testing.T) *unwiredWorld {
 	t.Helper()
 	f := newPK(t, pwOptions{rules: func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} }})
-	mustOwner(t, f.mem, "root")
-	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	mustOwner(t, f.mem, "root@home")
+	alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	f.enrol(t, alice, accesstest.NewPasskeyDevice(t))
 	storeRecoveryCode(t, f.mem, alice)
 	secret := sealTOTP(t, f.mem, access.NewEphemeralSealer(), alice)
@@ -45,7 +45,7 @@ func (w *unwiredWorld) untouched(t *testing.T) {
 		t.Errorf("TOTP record = %+v, %t; want it as stored, %+v", rec, found, w.stored)
 	}
 	for _, trusted := range []bool{false, true} {
-		if n, found := totpFailures(t, w.mem, w.svc, "alice", trusted); found {
+		if n, found := totpFailures(t, w.mem, w.svc, "alice@home", trusted); found {
 			t.Errorf("a TOTP failure was counted (trusted %t): %+v", trusted, n)
 		}
 	}
@@ -157,12 +157,12 @@ func TestTOTPUnwired(t *testing.T) {
 func TestTOTPUnwiredRecordReadsAbsent(t *testing.T) {
 	t.Parallel()
 	f := newPK(t, pwOptions{})
-	bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
+	bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
 	stored := access.TOTP{UserID: bob.ID, Sealed: "sealed", CreatedAt: time.Now()}
 	if err := f.mem.SetTOTP(t.Context(), stored); err != nil {
 		t.Fatalf("SetTOTP: %v", err)
 	}
-	signedIn, err := f.login(t.Context(), clientAt(1), "bob", goodPassword)
+	signedIn, err := f.login(t.Context(), clientAt(1), "bob@home", goodPassword)
 	if err != nil {
 		t.Fatalf("password sign-in of a user with an unwired TOTP record = %v, want signed in", err)
 	}
@@ -208,10 +208,10 @@ func TestRequireSecondFactorNeedsAWiredFactor(t *testing.T) {
 		var r atomic.Pointer[account.Rules]
 		r.Store(&account.Rules{})
 		f := newPW(t, pwOptions{rules: func() account.Rules { return *r.Load() }})
-		passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		noPath(t, "CheckRules with nothing wired", f.svc.CheckRules(t.Context(), f.mem, ruleOn))
 		r.Store(&ruleOn)
-		_, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+		_, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 		refused(t, "PasswordLogin after a reload", err)
 	})
 	t.Run("passkeys_wired", func(t *testing.T) {

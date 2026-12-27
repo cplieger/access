@@ -77,12 +77,12 @@ func TestPasskeyRowsReadOnlyWhenWired(t *testing.T) {
 				}
 				c.Store = countingRows{Store: c.Store, n: &n}
 			}})
-			alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+			alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 			addPasskey(t, p.mem, alice, rpID)
-			admin := mustUser(t, p.mem, "root", access.RoleAdmin)
+			admin := mustUser(t, p.mem, "root@home", access.RoleAdmin)
 			adminPr, _ := p.signedInVia(t, admin, access.MethodPassword)
 			n.Store(0)
-			in, err := p.login(t.Context(), localClient, "alice", goodPassword)
+			in, err := p.login(t.Context(), localClient, "alice@home", goodPassword)
 			if err != nil {
 				t.Fatalf("password sign-in = %v", err)
 			}
@@ -139,13 +139,13 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { calls.Add(1); return rp })
 		},
 	})
-	alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	dev := accesstest.NewPasskeyDevice(t)
 	p.enrol(t, alice, dev)
-	bob := passwordUser(t, p.mem, p.hasher, "bob", goodPassword)
+	bob := passwordUser(t, p.mem, p.hasher, "bob@home", goodPassword)
 	bobClient := localClient // a known device, which a first enrolment needs
 	bobClient.Device = p.limiter.DeviceCookie(ratelimit.UserKey(bob.ID), 0, access.Secret{})
-	carol := passwordUser(t, p.mem, p.hasher, "carol", goodPassword)
+	carol := passwordUser(t, p.mem, p.hasher, "carol@home", goodPassword)
 	temp, err := p.svc.SetTemporaryPassword(t.Context(), socket, carol.ID, account.TemporaryPasswordOptions{})
 	if err != nil {
 		t.Fatalf("SetTemporaryPassword: %v", err)
@@ -179,7 +179,7 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 		name string
 	}{
 		{name: "password_sign_in", run: func() error {
-			out, err := p.step1(t.Context(), localClient, "alice", goodPassword)
+			out, err := p.step1(t.Context(), localClient, "alice@home", goodPassword)
 			return ticketOf(&sfTicket, out, err)
 		}},
 		{name: "second_factor_begin", run: func() (err error) {
@@ -191,7 +191,7 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 			return err
 		}},
 		{name: "enrolling_sign_in", run: func() error {
-			out, err := p.step1(t.Context(), bobClient, "bob", goodPassword)
+			out, err := p.step1(t.Context(), bobClient, "bob@home", goodPassword)
 			return ticketOf(&enrolTicket, out, err)
 		}},
 		{name: "pending_passkey_begin", run: func() (err error) {
@@ -203,7 +203,7 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 			return err
 		}},
 		{name: "temporary_password_sign_in", run: func() error {
-			out, err := p.step1(t.Context(), localClient, "carol", temp.Password.Reveal())
+			out, err := p.step1(t.Context(), localClient, "carol@home", temp.Password.Reveal())
 			return ticketOf(&setTicket, out, err)
 		}},
 		{name: "set_credential_passkey_begin", run: func() (err error) {
@@ -293,7 +293,7 @@ func TestPasskeyBinding_WebAuthn7(t *testing.T) {
 			var current atomic.Pointer[webauthn.RelyingParty]
 			current.Store(build(t, base))
 			p := newPW(t, pwOptions{edit: func(c *account.Config) { c.Passkeys = webauthn.Method(current.Load) }})
-			alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+			alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 			pr, _ := p.signedInVia(t, alice, access.MethodPassword)
 			check := func(t *testing.T, ceremony string, err error) {
 				t.Helper()
@@ -349,7 +349,7 @@ func TestPasskeyBinding_WebAuthn7(t *testing.T) {
 func TestPasskeySignalsAfterTheLastPasskey(t *testing.T) {
 	t.Parallel()
 	p := newPK(t, pwOptions{})
-	alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	pk := p.enrol(t, alice, accesstest.NewPasskeyDevice(t))
 	pr, _ := p.signedInVia(t, alice, access.MethodPassword)
 	if err := p.svc.RemovePasskey(t.Context(), localClient, pr, pk.ID, account.Removal{}); err != nil {
@@ -372,7 +372,7 @@ func TestPasskeyCeremonyReadsConfigNow_WebAuthn13_4_3(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		frozen := time.Now()
 		p := newPK(t, pwOptions{edit: func(c *account.Config) { c.Now = func() time.Time { return frozen } }})
-		alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		p.enrol(t, alice, dev)
 		login, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)

@@ -26,7 +26,7 @@ func newIssuerWorld(t *testing.T) *issuerWorld {
 	t.Helper()
 	fs := newFaultStore()
 	w := &issuerWorld{pwFixture: newPW(t, pwOptions{options: keyOptions(options{store: fs}, nil)}), fs: fs}
-	w.root = mustUser(t, w.mem, "root", access.RoleAdmin)
+	w.root = mustUser(t, w.mem, "root@home", access.RoleAdmin)
 	w.pr = w.sessionPrincipal(t, w.root, time.Now())
 	p := w.mint(t, account.As(w.pr), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers, scopeKeys}})
 	w.pr = w.sessionPrincipal(t, w.root, time.Now())
@@ -64,7 +64,7 @@ func storedLink(t *testing.T, kr *issuerWorld, tok account.IssuedToken) *access.
 func keyIssuedPaths() []keyIssuedPath {
 	return []keyIssuedPath{
 		{name: "AcceptInvitePassword", arrange: func(t *testing.T, kr *issuerWorld) issuedLink {
-			inv, err := kr.svc.CreateInvite(t.Context(), kr.k.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
+			inv, err := kr.svc.CreateInvite(t.Context(), kr.k.p, account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite from K = %v", err)
 			}

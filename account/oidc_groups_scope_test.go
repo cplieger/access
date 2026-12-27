@@ -25,7 +25,7 @@ func TestSignInAsksForTheScopeARuleNeeds(t *testing.T) {
 	t.Run("a sign-in", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, needScope), pwOptions{rules: rulesWith(staffAdmission)})
-		linkIdentity(t, f.mem, passwordUser(t, f.mem, f.hasher, "alice", goodPassword), f.rig.identity())
+		linkIdentity(t, f.mem, passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword), f.rig.identity())
 		if out, err := f.complete(t, localClient, f.signInFlow(t)); err != nil || out.Kind != account.OutcomeSignedIn {
 			t.Errorf("OIDCFinish = %+v, %v; want alice of staff signed in", out, err)
 		}
@@ -36,7 +36,7 @@ func TestSignInAsksForTheScopeARuleNeeds(t *testing.T) {
 	t.Run("a step-up", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, needScope), pwOptions{rules: rulesWith(staffAdmission)})
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		linkIdentity(t, f.mem, alice, f.rig.identity())
 		p, _ := f.signedInVia(t, alice, access.MethodPassword)
 		if _, err := f.complete(t, localClient, f.sessionFlow(t, startStepUp, p)); err != nil {
@@ -67,7 +67,7 @@ func TestSignInAsksForTheScopeARuleNeeds(t *testing.T) {
 	t.Run("a provider that lists no such scope", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: rulesWith(staffAdmission)})
-		linkIdentity(t, f.mem, passwordUser(t, f.mem, f.hasher, "alice", goodPassword), f.rig.identity())
+		linkIdentity(t, f.mem, passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword), f.rig.identity())
 		for range 2 {
 			if _, err := f.complete(t, localClient, f.signInFlow(t)); !errors.Is(err, account.ErrNotAdmitted) {
 				t.Errorf("OIDCFinish without the claim = %v, want ErrNotAdmitted", err)

@@ -18,7 +18,7 @@ import (
 func TestHoldServesThePrincipalItChecked(t *testing.T) {
 	t.Parallel()
 	w := newAdminWorld(t, options{}, nil)
-	bob := mustUser(t, w.f.mem, "bob", access.RoleAdmin)
+	bob := mustUser(t, w.f.mem, "bob@home", access.RoleAdmin)
 	m := w.f.mint(t, account.OutOfBand("socket"), bob.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
 	admit := func(p access.Principal) error { return w.f.svc.RequireKeyScope(p, "read") }
 	if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, bob.ID, account.UserChange{Role: new(access.RoleUser)}); err != nil {
@@ -47,7 +47,7 @@ func TestHoldRetriesARegistrationAChangeEnds(t *testing.T) {
 	t.Run("a change ends it once", func(t *testing.T) {
 		t.Parallel()
 		w := newAdminWorld(t, options{}, nil)
-		bob := mustUser(t, w.f.mem, "bob", access.RoleAdmin)
+		bob := mustUser(t, w.f.mem, "bob@home", access.RoleAdmin)
 		m := w.f.mint(t, account.OutOfBand("socket"), bob.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
 		var admits atomic.Int32
 		admit := func(access.Principal) error {
@@ -74,7 +74,7 @@ func TestHoldRetriesARegistrationAChangeEnds(t *testing.T) {
 	t.Run("a change ends it twice", func(t *testing.T) {
 		t.Parallel()
 		w := newAdminWorld(t, options{}, nil)
-		bob := mustUser(t, w.f.mem, "bob", access.RoleUser)
+		bob := mustUser(t, w.f.mem, "bob@home", access.RoleUser)
 		m := w.f.mint(t, account.OutOfBand("socket"), bob.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
 		roles := []access.Role{access.RoleAdmin, access.RoleUser}
 		var admits atomic.Int32

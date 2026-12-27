@@ -182,7 +182,7 @@ func removalTxs(t *testing.T, rp *webauthn.RelyingParty, remove func(*pwFixture,
 			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp })
 		},
 	})
-	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	pk := addPasskey(t, p.mem, u, rpID)
 	addPasskey(t, p.mem, u, rpID)
 	pr, _ := p.signedInVia(t, u, access.MethodPassword)
@@ -202,7 +202,7 @@ func TestLastMethodUsable(t *testing.T) {
 	removePasskey := func(t *testing.T, e lastMethodEnv, seed func(*testing.T, *pwFixture, *access.User)) error {
 		t.Helper()
 		p := e.fixture(t)
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		pk := addPasskey(t, p.mem, u, rpID)
 		if seed != nil {
 			seed(t, p, u)
@@ -223,7 +223,7 @@ func TestLastMethodUsable(t *testing.T) {
 	removePassword := func(t *testing.T, e lastMethodEnv, seed func(*testing.T, *pwFixture, *access.User)) error {
 		t.Helper()
 		p := e.fixture(t)
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		seed(t, p, u)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		_, err := p.svc.RemovePassword(t.Context(), localClient, pr, access.NewSecret(goodPassword))
@@ -349,10 +349,10 @@ func TestLastMethodUsable(t *testing.T) {
 func TestRequireHeld(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{})
-	alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	linkUser(t, p.mem, alice, "https://idp.example")
 	own := addPasskey(t, p.mem, alice, rpID)
-	bob := passwordUser(t, p.mem, nil, "bob", "")
+	bob := passwordUser(t, p.mem, nil, "bob@home", "")
 	bobs := addPasskey(t, p.mem, bob, rpID)
 	cases := []struct {
 		want      error
@@ -404,7 +404,7 @@ func TestLastMethodUsableSeesTheUpdate(t *testing.T) {
 		},
 		edit: func(c *account.Config) { c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp }) },
 	})
-	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	addPasskey(t, p.mem, u, rpID)
 	pr, _ := p.signedInVia(t, u, access.MethodPassword)
 	hk.arm(func(ctx context.Context) {
@@ -515,7 +515,7 @@ func TestLastMethodConcurrent(t *testing.T) {
 					hooks: account.Hooks{AfterVerify: f.hk.hook},
 					edit:  func(c *account.Config) { c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp }) },
 				})
-				f.u = passwordUser(t, f.p.mem, f.p.hasher, "alice", goodPassword)
+				f.u = passwordUser(t, f.p.mem, f.p.hasher, "alice@home", goodPassword)
 				f.usable = addPasskey(t, f.p.mem, f.u, rpID)
 				addPasskey(t, f.p.mem, f.u, foreignRP)
 				f.pr, _ = f.p.signedInVia(t, f.u, access.MethodPassword)

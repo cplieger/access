@@ -185,7 +185,7 @@ func newEnv(t testing.TB, o envOptions) *env {
 		e.rp.Store(rp)
 	}
 	if o.owner {
-		e.createUser(t, "root", access.RoleAdmin)
+		e.createUser(t, "root@home", access.RoleAdmin)
 	}
 	logger, logs := capture.New()
 	e.logs = logs
@@ -351,7 +351,7 @@ func (e *env) createUser(t testing.TB, name string, role access.Role) {
 	hash := seedHash(t, e.hasher, testPassword)
 	now := time.Now()
 	// root stands for the owner account.New marks at start.
-	owner := name == "root" && role == access.RoleAdmin
+	owner := name == "root@home" && role == access.RoleAdmin
 	u := &access.User{Username: name, PasswordHash: hash, Role: role, Enabled: true, Owner: owner, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
 	if err := e.mem.CreateUser(t.Context(), u); err != nil {
 		t.Fatalf("CreateUser: %v", err)

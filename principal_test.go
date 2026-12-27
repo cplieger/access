@@ -60,7 +60,7 @@ func TestPrincipalPrinting(t *testing.T) {
 var principalFields = []string{
 	"access.Principal.Method", "access.Principal.SessionID", "access.Principal.Scopes",
 	"access.Principal.KeyLabel",
-	"access.User.Username", "access.User.Email", "access.User.DisplayName", "access.User.Role",
+	"access.User.Username", "access.User.DisplayName", "access.User.Role",
 	"access.User.WebAuthnHandle", "access.OIDCIdentity.Issuer", "access.OIDCIdentity.Subject",
 }
 

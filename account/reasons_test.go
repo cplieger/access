@@ -27,7 +27,7 @@ func TestReasonLists(t *testing.T) {
 			"single_owner", "not_owner", "unknown_via", "via_with_actor", "owner_target", "owner_role", "last_owner", "owner_needs_break_glass",
 			"registration_enabled",
 		}},
-		{"UsernameReasons", account.UsernameReasons(), []string{"empty", "disallowed_character", "too_long"}},
+		{"UsernameReasons", account.UsernameReasons(), []string{"empty", "disallowed_character", "too_long", "not_an_address"}},
 		{"TextErrorReasons", account.TextErrorReasons(), []string{"empty", "disallowed_character", "too_long"}},
 		{"TextErrorFields", account.TextErrorFields(), []string{"label", "display_name"}},
 		{"LogFilterReasons", account.LogFilterReasons(), []string{"log_limit", "log_range", "log_kind", "log_id"}},

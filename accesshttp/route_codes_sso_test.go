@@ -22,7 +22,7 @@ func ssoScenarios() map[scenarioKey]scenario {
 	for name, b := range map[string]string{readiness: "", apply: body} {
 		out[scenarioKey{name, access.CodeForbidden}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 			e.rootSession(t)
-			return e.at(t, name, "", b, e.sessionCookie(t, "alice"))
+			return e.at(t, name, "", b, e.sessionCookie(t, "alice@home"))
 		}}
 		out[scenarioKey{name, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(name, b))
 		out[scenarioKey{name, access.CodeOIDCUnavailable}] = scenario{opts: unwired, arrange: byRoot(name, b)}
@@ -37,7 +37,7 @@ func ssoScenarios() map[scenarioKey]scenario {
 	out[scenarioKey{apply, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: byRoot(apply, body)}
 	out[scenarioKey{apply, access.CodeRecentAuthRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		e.rootSession(t)
-		return e.at(t, apply, "", body, e.codeSteppedUp(t, "root"))
+		return e.at(t, apply, "", body, e.codeSteppedUp(t, "root@home"))
 	}}
 	return out
 }
@@ -56,7 +56,7 @@ func TestSSOReadinessRefusalIsApplysAnswer(t *testing.T) {
 		{name: "provider_off", mode: "for_linked", want: ReadinessRefusal{Code: access.CodeOIDCUnavailable}},
 		{name: "owner_without_local_method", mode: "only", want: ReadinessRefusal{Code: access.CodeForbidden, Reason: account.ReasonOwnerNeedsBreakGlass}, arrange: func(t *testing.T, e *env) {
 			e.useIdP(t, accesstest.IdPOptions{}, nil)
-			root := e.user(t, "root")
+			root := e.user(t, "root@home")
 			root.PasswordHash = access.Hash{}
 			if err := e.mem.UpdateUser(t.Context(), root); err != nil {
 				t.Fatalf("UpdateUser: %v", err)

@@ -45,8 +45,7 @@ type pendingLink struct {
 	AuthTime     *int64 `json:"auth_time,omitempty"`
 	Issuer       string `json:"iss"`
 	Subject      string `json:"sub"`
-	UsernameHint string `json:"hint,omitempty"`  // preferred_username as sent, display only
-	Email        string `json:"email,omitempty"` // only when email_verified
+	UsernameHint string `json:"hint,omitempty"` // usernameCandidate as sent, display only
 	// Suggested is the default name for CreatePendingOIDC, set only when it
 	// may create one; it may be taken too.
 	Suggested string `json:"suggested,omitempty"`
@@ -461,7 +460,7 @@ func (s *Service) PendingOIDC(c Client, r *http.Request) (PendingLinkView, error
 		return PendingLinkView{}, err
 	}
 	v := PendingLinkView{
-		Attempt: p.Attempt, Issuer: p.Issuer, UsernameHint: p.UsernameHint, Email: p.Email,
+		Attempt: p.Attempt, Issuer: p.Issuer, UsernameHint: p.UsernameHint,
 		CanCreate: p.canCreate(&rules.Rules), Fresh: p.fresh(s.now(), rules.RecentAuth),
 	}
 	if v.CanCreate {

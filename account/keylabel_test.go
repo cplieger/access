@@ -31,7 +31,7 @@ func seedKey(t *testing.T, s account.Store, userID int64, label string, expires 
 func TestKeyLabelRequired(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, keyOptions(options{}, nil))
-	u := mustUser(t, f.mem, "alice", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 	_, err := f.svc.CreateAPIKey(t.Context(), account.OutOfBand("admin-socket"), u.ID, account.NewKey{Scopes: []string{"read"}})
 	if te, ok := errors.AsType[*account.TextError](err); !ok || *te != (account.TextError{Field: account.TextFieldLabel, Reason: account.ReasonEmpty}) {
 		t.Errorf("CreateAPIKey with no label = %v, want TextError{label, empty}", err)
@@ -55,7 +55,7 @@ func TestKeyLabelUnique(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, keyOptions(options{}, nil))
-			u := mustUser(t, f.mem, "alice", access.RoleUser)
+			u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 			f.mint(t, oob, u.ID, account.NewKey{Label: tc.first, Scopes: []string{"read"}})
 			before := len(eventsOf(f.events, account.EventKeyMinted))
 			if _, err := f.svc.CreateAPIKey(t.Context(), oob, u.ID, account.NewKey{Label: tc.second, Scopes: []string{"read"}}); !errors.Is(err, account.ErrKeyLabelTaken) {
@@ -72,29 +72,29 @@ func TestKeyLabelUnique(t *testing.T) {
 	t.Run("distinct", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, nil))
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		f.mint(t, oob, u.ID, account.NewKey{Label: "Agent", Scopes: []string{"read"}})
 		f.mint(t, oob, u.ID, account.NewKey{Label: "Agent 2", Scopes: []string{"read"}})
 	})
 	t.Run("another_user", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, nil))
-		alice := mustUser(t, f.mem, "alice", access.RoleUser)
-		bob := mustUser(t, f.mem, "bob", access.RoleUser)
+		alice := mustUser(t, f.mem, "alice@home", access.RoleUser)
+		bob := mustUser(t, f.mem, "bob@home", access.RoleUser)
 		f.mint(t, oob, alice.ID, account.NewKey{Label: "Agent", Scopes: []string{"read"}})
 		f.mint(t, oob, bob.ID, account.NewKey{Label: "Agent", Scopes: []string{"read"}})
 	})
 	t.Run("expired_key_frees_its_label", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, nil))
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		seedKey(t, f.mem, u.ID, "Agent", time.Now().Add(-time.Minute))
 		f.mint(t, oob, u.ID, account.NewKey{Label: "agent", Scopes: []string{"read"}})
 	})
 	t.Run("unexpired_expiring_key_holds_its_label", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, nil))
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		seedKey(t, f.mem, u.ID, "Agent", time.Now().Add(time.Hour))
 		if _, err := f.svc.CreateAPIKey(t.Context(), oob, u.ID, account.NewKey{Label: "agent", Scopes: []string{"read"}}); !errors.Is(err, account.ErrKeyLabelTaken) {
 			t.Errorf("CreateAPIKey over an unexpired key's label = %v, want ErrKeyLabelTaken", err)
@@ -103,7 +103,7 @@ func TestKeyLabelUnique(t *testing.T) {
 	t.Run("policy_answers_before_the_label", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, nil))
-		u := mustUser(t, f.mem, "carol", access.RoleUser)
+		u := mustUser(t, f.mem, "carol@home", access.RoleUser)
 		seedKey(t, f.mem, u.ID, "Agent", time.Time{})
 		u.Enabled = false
 		if err := f.mem.UpdateUser(t.Context(), u); err != nil {
@@ -121,7 +121,7 @@ func TestKeyLabelUnique(t *testing.T) {
 func TestGuardExistingDuplicateLabelsReadable(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, keyOptions(options{}, nil))
-	u := mustUser(t, f.mem, "alice", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 	seeded := []access.Key{
 		seedKey(t, f.mem, u.ID, "Agent", time.Time{}),
 		seedKey(t, f.mem, u.ID, "agent", time.Time{}),

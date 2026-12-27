@@ -1263,7 +1263,7 @@ func TestFaultStoreDescope(t *testing.T) {
 	t.Parallel()
 	setup := func(t *testing.T) (*faultStore, access.Key) {
 		s := newFaultStore()
-		u := mustUser(t, s.mem, "alice", access.RoleAdmin)
+		u := mustUser(t, s.mem, "alice@home", access.RoleAdmin)
 		key := access.Key{UserID: u.ID, KeyHash: access.APIKeyHash("descope-key"), Scopes: []string{"read", "create_keys"}}
 		if err := s.mem.CreateAPIKey(t.Context(), &key); err != nil {
 			t.Fatalf("CreateAPIKey: %v", err)

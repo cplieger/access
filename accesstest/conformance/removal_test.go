@@ -25,27 +25,27 @@ func TestRemoveFactorEndsOtherSessions(t *testing.T) {
 	}
 	removals := []removal{
 		{name: "totp", arrange: func(t testing.TB, w *world, c cred, end bool) (string, func() error, func() bool) {
-			code := codeNow(w.giveTOTP(t, "root"))
+			code := codeNow(w.giveTOTP(t, "root@home"))
 			p := w.principal(t, c)
 			return jsonOf(t, accesshttp.FactorRemovalRequest{Code: code, EndOtherSessions: end}),
 				func() error {
 					return w.svc.RemoveTOTP(t.Context(), client(), p, account.Removal{Proof: account.ProofCode(code), EndOtherSessions: end})
 				},
 				func() bool {
-					_, found, err := w.mem.TOTPByUserID(t.Context(), w.user(t, "root").ID)
+					_, found, err := w.mem.TOTPByUserID(t.Context(), w.user(t, "root@home").ID)
 					return err == nil && !found
 				}
 		}},
 		{name: "passkey", arrange: func(t testing.TB, w *world, c cred, end bool) (string, func() error, func() bool) {
-			w.enrolPasskey(t, "root")
+			w.enrolPasskey(t, "root@home")
 			p := w.principal(t, c)
 			return jsonOf(t, accesshttp.FactorRemovalRequest{EndOtherSessions: end}),
 				func() error {
-					pks, _ := w.mem.PasskeysByUserID(t.Context(), w.user(t, "root").ID)
+					pks, _ := w.mem.PasskeysByUserID(t.Context(), w.user(t, "root@home").ID)
 					return w.svc.RemovePasskey(t.Context(), client(), p, pks[0].ID, account.Removal{EndOtherSessions: end})
 				},
 				func() bool {
-					pks, err := w.mem.PasskeysByUserID(t.Context(), w.user(t, "root").ID)
+					pks, err := w.mem.PasskeysByUserID(t.Context(), w.user(t, "root@home").ID)
 					return err == nil && len(pks) == 0
 				}
 		}},
@@ -57,8 +57,8 @@ func TestRemoveFactorEndsOtherSessions(t *testing.T) {
 					t.Run(pol.name+"/"+rm.name+"/"+via+"/end_"+strconv.FormatBool(end), func(t *testing.T) {
 						t.Parallel()
 						w := newWorld(t, pol, options{owner: true})
-						caller := sessionCred(w.session(t, "root", 0))
-						other := sessionCred(w.session(t, "root", 0))
+						caller := sessionCred(w.session(t, "root@home", 0))
+						other := sessionCred(w.session(t, "root@home", 0))
 						body, call, gone := rm.arrange(t, w, caller, end)
 						if via == "go" {
 							if err := call(); err != nil {
@@ -67,7 +67,7 @@ func TestRemoveFactorEndsOtherSessions(t *testing.T) {
 						} else {
 							route, id := "authTOTPRemove", ""
 							if rm.name == "passkey" {
-								pks, _ := w.mem.PasskeysByUserID(t.Context(), w.user(t, "root").ID)
+								pks, _ := w.mem.PasskeysByUserID(t.Context(), w.user(t, "root@home").ID)
 								route, id = "authPasskeyRemove", strconv.FormatInt(pks[0].ID, 10)
 							}
 							if a := w.call(t, route, id, body, caller); a.status != http.StatusNoContent {

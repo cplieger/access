@@ -16,9 +16,9 @@ import (
 func TestAdminUsersSecondFactorRows(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	root := e.rootSession(t)
-	e.createUser(t, "bob", access.RoleUser)
+	e.createUser(t, "bob@home", access.RoleUser)
 	now := time.Now().UTC().Truncate(time.Second)
-	alice, bob := e.user(t, "alice"), e.user(t, "bob")
+	alice, bob := e.user(t, "alice@home"), e.user(t, "bob@home")
 	if err := e.mem.SetTOTP(t.Context(), access.TOTP{UserID: alice.ID, Sealed: "sealed", CreatedAt: now}); err != nil {
 		t.Fatalf("SetTOTP: %v", err)
 	}
@@ -31,9 +31,9 @@ func TestAdminUsersSecondFactorRows(t *testing.T) {
 	w := do(e.route(t, "authAdminUsers"), e.post(t, "authAdminUsers", "", root))
 	views := decoded[[]UserView](t, e, w, http.StatusOK)
 	want := map[string]UserMethodsView{
-		"root":  {Password: true},
-		"alice": {Password: true, TOTP: true, TemporaryPassword: &TemporaryPasswordView{ExpiresAt: live}},
-		"bob":   {Password: true},
+		"root@home":  {Password: true},
+		"alice@home": {Password: true, TOTP: true, TemporaryPassword: &TemporaryPasswordView{ExpiresAt: live}},
+		"bob@home":   {Password: true},
 	}
 	for _, v := range views {
 		if w, ok := want[v.Username]; !ok || v.Methods == nil || !reflect.DeepEqual(*v.Methods, w) {

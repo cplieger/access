@@ -35,7 +35,7 @@ func TestAssertedIn(t *testing.T) {
 		{name: "the verified record", edit: func(*access.PasskeyCredential) {}, live: true},
 		{name: "another record ID", edit: func(pk *access.PasskeyCredential) { pk.ID = 8 }},
 		{name: "another relying party's ID", edit: func(pk *access.PasskeyCredential) { pk.RPID = "other.example" }},
-		{name: "another credential ID", edit: func(pk *access.PasskeyCredential) { pk.CredentialID = []byte("other") }},
+		{name: "another credential ID", edit: func(pk *access.PasskeyCredential) { pk.CredentialID = []byte("other@home") }},
 		{name: "another public key", edit: func(pk *access.PasskeyCredential) { pk.PublicKey = []byte("replaced") }},
 	} {
 		t.Run(c.name, func(t *testing.T) {

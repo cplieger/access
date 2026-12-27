@@ -54,8 +54,8 @@ func offerUnder(t *testing.T, o accesstest.IdPOptions, at account.Rules) (*oidcF
 	t.Helper()
 	live := newLiveRules(at)
 	f := newOIDCFixture(t, newOIDCRig(t, o), pwOptions{rules: live.get})
-	mustOwner(t, f.mem, "root")
-	passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
+	mustOwner(t, f.mem, "root@home")
+	passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPEmail, goodPassword)
 	cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
 	if v := pendingView(t, f.svc, localClient, cookie); !v.CanCreate {
 		t.Fatalf("pending link %+v, want a creation offered", v)
@@ -97,7 +97,7 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 	staff := accesstest.IdPOptions{Groups: []string{"staff", "ops"}}
 	created := func(t *testing.T, f *oidcFixture, cookie *http.Cookie, want access.Role) {
 		t.Helper()
-		in, cleared, err := createPending(t, f.svc, localClient, cookie, "picked")
+		in, cleared, err := createPending(t, f.svc, localClient, cookie, "picked@home")
 		if err != nil {
 			t.Fatalf("CreatePendingOIDC = %v, want the account", err)
 		}
@@ -110,7 +110,7 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 	}
 	refused := func(t *testing.T, f *oidcFixture, cookie *http.Cookie, want error) {
 		t.Helper()
-		_, left, err := createPending(t, f.svc, localClient, cookie, "picked")
+		_, left, err := createPending(t, f.svc, localClient, cookie, "picked@home")
 		if !errors.Is(err, want) {
 			t.Fatalf("CreatePendingOIDC = %v, want %v", err, want)
 		}
@@ -130,13 +130,13 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 	t.Run("admin_value_dropped", func(t *testing.T) {
 		t.Parallel()
 		f, live, cookie := offerUnder(t, staff, staffOps())
-		live.edit(func(r *account.Rules) { r.Provisioning.AdminValues = []string{"root"} })
+		live.edit(func(r *account.Rules) { r.Provisioning.AdminValues = []string{"root@home"} })
 		created(t, f, cookie, access.RoleUser)
 	})
 	t.Run("admin_value_added", func(t *testing.T) {
 		t.Parallel()
 		at := staffOps()
-		at.Provisioning.AdminValues = []string{"root"}
+		at.Provisioning.AdminValues = []string{"root@home"}
 		f, live, cookie := offerUnder(t, staff, at)
 		live.edit(func(r *account.Rules) { r.Provisioning.AdminValues = []string{"ops"} })
 		created(t, f, cookie, access.RoleAdmin)
@@ -222,7 +222,7 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 		at := staffOps()
 		at.Provisioning.RoleClaim = "roles"
 		f, live, cookie := offerUnder(t, accesstest.IdPOptions{Groups: manyGroups("staff")}, at)
-		live.edit(func(r *account.Rules) { r.Provisioning.AdminValues = []string{"root"} })
+		live.edit(func(r *account.Rules) { r.Provisioning.AdminValues = []string{"root@home"} })
 		created(t, f, cookie, access.RoleUser)
 	})
 	// A rule moved onto another carried claim keeps that claim's values
@@ -332,7 +332,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 		live := newLiveRules(staff)
 		subject := "subject-y"
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Subject: &subject, Groups: []string{"staff"}}), pwOptions{rules: live.get})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		return &pendingFixture{oidcFixture: f, u: u}, live
 	}
 	// linkRefused links f's pending cookie, confirmed for the link before
@@ -398,7 +398,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 	}
 	adminRefused := func(t *testing.T, f *oidcFixture, alice *access.User, secret access.Secret, cookie *http.Cookie, want error) {
 		t.Helper()
-		if err := f.adminLink(t, localClient, cookie, "alice", secret.Reveal()); !errors.Is(err, want) {
+		if err := f.adminLink(t, localClient, cookie, "alice@home", secret.Reveal()); !errors.Is(err, want) {
 			t.Fatalf("LinkPendingOIDCByAdmin = %v, want %v", err, want)
 		}
 		requireUnlinked(t, f, alice)
@@ -409,7 +409,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 	t.Run("admin_link_admitted", func(t *testing.T) {
 		t.Parallel()
 		f, _, _, secret, cookie := adminUnder(t)
-		if err := f.adminLink(t, localClient, cookie, "alice", secret.Reveal()); err != nil {
+		if err := f.adminLink(t, localClient, cookie, "alice@home", secret.Reveal()); err != nil {
 			t.Fatalf("LinkPendingOIDCByAdmin under unchanged Rules = %v", err)
 		}
 	})
@@ -439,15 +439,15 @@ func TestPendingLinkRechecks(t *testing.T) {
 		t.Parallel()
 		live := newLiveRules(account.Rules{Provisioning: account.Provisioning{Enabled: true}})
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: live.get})
-		mustOwner(t, f.mem, "root")
-		alice := passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
+		mustOwner(t, f.mem, "root@home")
+		alice := passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPEmail, goodPassword)
 		cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
 		*f.rig = *rigAt(t, "https://sso.example.org")
 		if _, err := f.svc.PendingOIDC(localClient, pendingRequest(t.Context(), cookie)); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("PendingOIDC of another issuer's link = %v, want ErrNotFound", err)
 		}
 		rec := httptest.NewRecorder()
-		if _, err := f.svc.CreatePendingOIDC(t.Context(), localClient, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "picked"); !errors.Is(err, account.ErrNotFound) {
+		if _, err := f.svc.CreatePendingOIDC(t.Context(), localClient, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "picked@home"); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("CreatePendingOIDC of another issuer's link = %v, want ErrNotFound", err)
 		}
 		cleared(t, f.svc, rec)
@@ -458,7 +458,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 		}
 		cleared(t, f.svc, rec)
 		requireUnlinked(t, f, alice)
-		if _, found, err := f.mem.UserByUsername(t.Context(), "picked"); err != nil || found {
+		if _, found, err := f.mem.UserByUsername(t.Context(), "picked@home"); err != nil || found {
 			t.Errorf("UserByUsername(picked) = %t, %v; want nothing created", found, err)
 		}
 	})
@@ -469,7 +469,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 		cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
 		*f.rig = *rigAt(t, "https://sso.example.org")
 		rec := httptest.NewRecorder()
-		if _, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "alice", issued.Password); !errors.Is(err, account.ErrNotFound) {
+		if _, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "alice@home", issued.Password); !errors.Is(err, account.ErrNotFound) {
 			t.Fatalf("LinkPendingOIDCByAdmin of another issuer's link = %v, want ErrNotFound", err)
 		}
 		cleared(t, f.svc, rec)
@@ -493,8 +493,8 @@ func TestPendingClaimsNeverLogged(t *testing.T) {
 	live := newLiveRules(at)
 	subject := "subject-z"
 	f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Subject: &subject, Groups: []string{"staff", secretGroup}}), pwOptions{rules: live.get})
-	mustOwner(t, f.mem, "root")
-	alice := passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
+	mustOwner(t, f.mem, "root@home")
+	alice := passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPEmail, goodPassword)
 	var errs []error
 	refused := func(what string, err, want error) {
 		t.Helper()
@@ -524,16 +524,16 @@ func TestPendingClaimsNeverLogged(t *testing.T) {
 	} {
 		live.set(at)
 		live.edit(tc.change)
-		_, _, err := createPending(t, f.svc, localClient, cookies["created"], "picked")
+		_, _, err := createPending(t, f.svc, localClient, cookies["created"], "picked@home")
 		refused(tc.name+": CreatePendingOIDC", err, tc.want)
 		_, _, _, err = (&pendingFixture{oidcFixture: f, u: alice}).linkPending(t, pr, cookies["linked"])
 		refused(tc.name+": LinkPendingOIDC", err, tc.want)
-		_, err = f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookies["admin"]), account.AttemptOf(f.svc, cookies["admin"]), "alice", access.NewSecret("not-a-temporary-password"))
+		_, err = f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookies["admin"]), account.AttemptOf(f.svc, cookies["admin"]), "alice@home", access.NewSecret("not-a-temporary-password"))
 		refused(tc.name+": LinkPendingOIDCByAdmin", err, tc.want)
 	}
 	live.set(at)
 	live.edit(func(r *account.Rules) { r.Provisioning.RoleClaim = "roles" })
-	_, _, err = createPending(t, f.svc, localClient, cookies["created"], "picked")
+	_, _, err = createPending(t, f.svc, localClient, cookies["created"], "picked@home")
 	refused("role claim not carried: CreatePendingOIDC", err, account.ErrConfirmRequired)
 	live.set(at)
 	requireUnlinked(t, f, alice)
@@ -567,7 +567,7 @@ func TestPendingViewOffersWhatCreateDoes(t *testing.T) {
 		if v := pendingView(t, f.svc, localClient, cookie); v.CanCreate || v.SuggestedUsername != "" {
 			t.Errorf("pending link %+v with provisioning off, want no creation and no suggested name", v)
 		}
-		if _, _, err := createPending(t, f.svc, localClient, cookie, "carol"); !errors.Is(err, account.ErrProvisioningDisabled) {
+		if _, _, err := createPending(t, f.svc, localClient, cookie, "carol@home"); !errors.Is(err, account.ErrProvisioningDisabled) {
 			t.Errorf("CreatePendingOIDC = %v, want ErrProvisioningDisabled, as the view said", err)
 		}
 		live.set(account.Rules{Provisioning: account.Provisioning{Enabled: true}})

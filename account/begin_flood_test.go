@@ -22,7 +22,7 @@ func TestBeginFloodDoesNotEvictLiveCeremony(t *testing.T) {
 	t.Run("sign_in", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{edit: func(c *account.Config) { c.MaxPending = maxPending }})
-		alice, dev := passkeyHolder(t, p, "alice")
+		alice, dev := passkeyHolder(t, p, "alice@home")
 		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
 		if err != nil {
 			t.Fatalf("PasskeyLoginBegin = %v", err)
@@ -40,13 +40,13 @@ func TestBeginFloodDoesNotEvictLiveCeremony(t *testing.T) {
 	t.Run("registration", func(t *testing.T) {
 		t.Parallel()
 		f := newRegSF(t, regRules(account.RegistrationOpen, false), pwOptions{edit: func(c *account.Config) { c.MaxPending = maxPending }})
-		pc, err := f.svc.RegisterPasskeyBegin(t.Context(), localClient, account.RegistrationPasskey{Username: "newcomer"})
+		pc, err := f.svc.RegisterPasskeyBegin(t.Context(), localClient, account.RegistrationPasskey{Username: "newcomer@home"})
 		if err != nil {
 			t.Fatalf("RegisterPasskeyBegin = %v", err)
 		}
 		admitted := 1
 		for i := range 4 * maxPending {
-			_, err := f.svc.RegisterPasskeyBegin(t.Context(), clientAt(i), account.RegistrationPasskey{Username: fmt.Sprintf("flood%d", i)})
+			_, err := f.svc.RegisterPasskeyBegin(t.Context(), clientAt(i), account.RegistrationPasskey{Username: fmt.Sprintf("flood%d@home", i)})
 			switch {
 			case err == nil:
 				admitted++
@@ -58,7 +58,7 @@ func TestBeginFloodDoesNotEvictLiveCeremony(t *testing.T) {
 			t.Errorf("registration begins admitted = %d, want the table's %d", admitted, maxPending)
 		}
 		out, err := f.svc.RegisterPasskeyFinish(t.Context(), localClient, pc.ID, bytes.NewReader(accesstest.NewPasskeyDevice(t).Register(pc.Options)))
-		if err != nil || out.SignedIn.User == nil || out.SignedIn.User.Username != "newcomer" {
+		if err != nil || out.SignedIn.User == nil || out.SignedIn.User.Username != "newcomer@home" {
 			t.Errorf("the first registration's finish after the flood = %+v, %v; want newcomer signed in", out, err)
 		}
 	})

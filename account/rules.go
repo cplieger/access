@@ -203,9 +203,10 @@ type MethodState struct {
 }
 
 const (
-	// MaxUsernameLength is the longest username, in runes after
-	// access.NormalizeUsername, that any creation path accepts.
-	MaxUsernameLength = 64
+	// MaxUsernameLength is the longest username, in bytes after
+	// access.NormalizeUsername, that any creation path accepts: the longest
+	// mail address SMTP carries (RFC 5321 §4.5.3.1.3, less its two brackets).
+	MaxUsernameLength = 254
 	// FailureCap is the consecutive-failure count, per (name, method) and
 	// trust context, at which the method locks for that context.
 	FailureCap = 100

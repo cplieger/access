@@ -33,9 +33,9 @@ func TestRulesSecondFactorWithoutOrigin(t *testing.T) {
 	if err := svc.Shutdown(t.Context()); err != nil {
 		t.Errorf("Shutdown = %v", err)
 	}
-	passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	f.set(rule)
-	if _, err := f.step1(t.Context(), localClient, "alice", goodPassword); err == nil {
+	if _, err := f.step1(t.Context(), localClient, "alice@home", goodPassword); err == nil {
 		t.Error("PasswordLogin under the reloaded rule signed in with a password alone")
 	}
 }

@@ -51,7 +51,7 @@ func TestPasskeyCeremonies(t *testing.T) {
 	t.Run("registration", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		first, err := p.register(t, pr, accesstest.NewPasskeyDevice(t))
 		if err != nil {
@@ -79,7 +79,7 @@ func TestPasskeyCeremonies(t *testing.T) {
 	t.Run("sign_in", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		p.enrol(t, u, dev)
 		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
@@ -111,7 +111,7 @@ func TestPasskeyCeremonies(t *testing.T) {
 	t.Run("step_up", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		p.enrol(t, u, dev)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
@@ -130,7 +130,7 @@ func TestPasskeyCeremonies(t *testing.T) {
 	t.Run("unknown_credential_after_deletion", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		pk := p.enrol(t, u, dev)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
@@ -148,8 +148,8 @@ func TestPasskeyCeremonies(t *testing.T) {
 	t.Run("duplicate_across_users", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{})
-		alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		bob := passwordUser(t, p.mem, p.hasher, "bob", goodPassword)
+		alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+		bob := passwordUser(t, p.mem, p.hasher, "bob@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		p.enrol(t, alice, dev)
 		pr, _ := p.signedInVia(t, bob, access.MethodPassword)
@@ -166,7 +166,7 @@ func TestPasskeyCeremonies(t *testing.T) {
 	t.Run("clone_warning", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		p.enrol(t, u, dev)
 		first, err := p.signIn(t.Context(), t, localClient, dev)
@@ -183,7 +183,7 @@ func TestPasskeyCeremonies(t *testing.T) {
 		t.Parallel()
 		edit, reached := failingCustody()
 		p := newPK(t, pwOptions{edit: edit})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		p.enrol(t, u, dev)
 		before := len(sessionsOf(t, p.mem, u.ID))
@@ -197,7 +197,7 @@ func TestPasskeyCeremonies(t *testing.T) {
 	t.Run("disabled_user", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		p.enrol(t, u, dev)
 		cur := storedUser(t, p.mem, u.ID)
@@ -247,8 +247,8 @@ func TestPasskeyCeremonyRefusals(t *testing.T) {
 	p := newPK(t, pwOptions{edit: func(c *account.Config) {
 		c.Now = func() time.Time { return time.Now().Add(time.Duration(offset.Load())) }
 	}})
-	alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-	bob := passwordUser(t, p.mem, p.hasher, "bob", goodPassword)
+	alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+	bob := passwordUser(t, p.mem, p.hasher, "bob@home", goodPassword)
 	dev := accesstest.NewPasskeyDevice(t)
 	p.enrol(t, alice, dev)
 	aliceP, _ := p.signedInVia(t, alice, access.MethodPassword)
@@ -310,7 +310,7 @@ func TestPasskeyCeremonyRefusals(t *testing.T) {
 func TestCeremonyBeginRecordsItsUser(t *testing.T) {
 	t.Parallel()
 	w := newPK(t, pwOptions{})
-	alice := passwordUser(t, w.mem, w.hasher, "alice", goodPassword)
+	alice := passwordUser(t, w.mem, w.hasher, "alice@home", goodPassword)
 	session, _ := w.signedInVia(t, alice, access.MethodPassword)
 	for _, tc := range []struct {
 		begin   func(t *testing.T) (account.PendingCeremony, error)
@@ -331,7 +331,7 @@ func TestCeremonyBeginRecordsItsUser(t *testing.T) {
 				t.Fatalf("begin = %v", err)
 			}
 			u, ok := account.PendingOf(w.svc).Take(pc.ID, tc.purpose, time.Now())
-			if !ok || u.ID != alice.ID || u.Username != "alice" {
+			if !ok || u.ID != alice.ID || u.Username != "alice@home" {
 				t.Errorf("pending entry = user %d %q (found %t), want alice, user %d", u.ID, u.Username, ok, alice.ID)
 			}
 		})
@@ -359,7 +359,7 @@ func passkeysUnavailable(t *testing.T, wire func(*account.Config)) {
 	oneRequest := func(c *ratelimit.Config) { c.Request = ratelimit.Rate{Limit: 1, Window: time.Hour} }
 	p := newPW(t, pwOptions{limiter: oneRequest, edit: wire})
 	open := newPW(t, pwOptions{edit: wire, rules: rulesWith(func(r *account.Rules) { r.Registration = account.RegistrationOpen })})
-	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	pr, _ := p.signedInVia(t, u, access.MethodPassword)
 	origin, err := access.ParseOrigin("https://" + rpID)
 	if err != nil {
@@ -376,7 +376,7 @@ func passkeysUnavailable(t *testing.T, wire func(*account.Config)) {
 			return err
 		},
 		"registration_begin": func() error {
-			_, err := open.svc.RegisterPasskeyBegin(t.Context(), onPage(localClient, origin), account.RegistrationPasskey{Username: "bob"})
+			_, err := open.svc.RegisterPasskeyBegin(t.Context(), onPage(localClient, origin), account.RegistrationPasskey{Username: "bob@home"})
 			return err
 		},
 		"registration_finish": func() error {
@@ -420,7 +420,7 @@ func passkeysUnavailable(t *testing.T, wire func(*account.Config)) {
 func TestPasskeysManagedWhileUnwired(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{})
-	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	kept, gone := addPasskey(t, p.mem, u, rpID), addPasskey(t, p.mem, u, rpID)
 	pr, _ := p.signedInVia(t, u, access.MethodPassword)
 	t.Run("list", func(t *testing.T) {
@@ -448,9 +448,9 @@ func TestPasskeysManagedWhileUnwired(t *testing.T) {
 		}
 	})
 	t.Run("delete_cascade", func(t *testing.T) {
-		carol := passwordUser(t, p.mem, p.hasher, "carol", goodPassword)
+		carol := passwordUser(t, p.mem, p.hasher, "carol@home", goodPassword)
 		addPasskey(t, p.mem, carol, rpID)
-		admin := mustUser(t, p.mem, "root", access.RoleAdmin)
+		admin := mustUser(t, p.mem, "root@home", access.RoleAdmin)
 		adminPr, _ := p.signedInVia(t, admin, access.MethodPassword)
 		if err := p.svc.DeleteUser(t.Context(), adminPr, carol.ID); err != nil {
 			t.Fatalf("DeleteUser = %v", err)
@@ -464,7 +464,7 @@ func TestPasskeysManagedWhileUnwired(t *testing.T) {
 func TestPasskeySessionPrecondition(t *testing.T) {
 	t.Parallel()
 	p := newPK(t, pwOptions{})
-	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	pk := p.enrol(t, u, accesstest.NewPasskeyDevice(t))
 	ops := map[string]func(access.Principal) error{
 		"register_begin": func(pr access.Principal) error {
@@ -527,7 +527,7 @@ func TestRemovePasskeyLastUsable(t *testing.T) {
 		if password {
 			h = p.hasher
 		}
-		u := passwordUser(t, p.mem, h, "alice", goodPassword)
+		u := passwordUser(t, p.mem, h, "alice@home", goodPassword)
 		pr, _ := p.signedInVia(t, u, access.MethodPasskey)
 		return env{p: p, u: u, pr: pr}
 	}
@@ -585,7 +585,7 @@ func TestRemovePasskeyLastUsable(t *testing.T) {
 		t.Parallel()
 		e := setup(t, account.Rules{}, true)
 		addPasskey(t, e.p.mem, e.u, rpID)
-		bob := passwordUser(t, e.p.mem, e.p.hasher, "bob", goodPassword)
+		bob := passwordUser(t, e.p.mem, e.p.hasher, "bob@home", goodPassword)
 		bobs := addPasskey(t, e.p.mem, bob, rpID)
 		remove(t, e, bobs.ID, account.ErrNotFound)
 		if n := len(passkeysOf(t, e.p.mem, bob.ID)); n != 1 {
@@ -603,8 +603,8 @@ func TestRemovePasskeyLastUsable(t *testing.T) {
 func TestRenamePasskey(t *testing.T) {
 	t.Parallel()
 	p := newPK(t, pwOptions{})
-	alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-	bob := passwordUser(t, p.mem, p.hasher, "bob", goodPassword)
+	alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+	bob := passwordUser(t, p.mem, p.hasher, "bob@home", goodPassword)
 	own := addPasskey(t, p.mem, alice, rpID)
 	bobs := addPasskey(t, p.mem, bob, rpID)
 	pr, _ := p.signedInVia(t, alice, access.MethodPassword)
@@ -662,8 +662,8 @@ func TestRenamePasskey(t *testing.T) {
 func TestPasskeysAndSignals(t *testing.T) {
 	t.Parallel()
 	p := newPK(t, pwOptions{})
-	alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-	bob := passwordUser(t, p.mem, p.hasher, "bob", goodPassword)
+	alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+	bob := passwordUser(t, p.mem, p.hasher, "bob@home", goodPassword)
 	usable := p.enrol(t, alice, accesstest.NewPasskeyDevice(t))
 	foreign := addPasskey(t, p.mem, alice, foreignRP)
 	addPasskey(t, p.mem, bob, rpID)
@@ -685,7 +685,7 @@ func TestPasskeysAndSignals(t *testing.T) {
 	if acc.RPID != rpID || acc.UserID != b64(alice.WebAuthnHandle) || !slices.Equal(acc.IDs, []string{b64(usable.CredentialID)}) {
 		t.Errorf("allAcceptedCredentials = %+v, want only alice's passkey under %s", acc, rpID)
 	}
-	if cur := sig.CurrentUserDetails; cur.RPID != rpID || cur.Name != "alice" || cur.UserID != b64(alice.WebAuthnHandle) {
+	if cur := sig.CurrentUserDetails; cur.RPID != rpID || cur.Name != "alice@home" || cur.UserID != b64(alice.WebAuthnHandle) {
 		t.Errorf("currentUserDetails = %+v, want alice under %s", cur, rpID)
 	}
 }
@@ -725,8 +725,8 @@ func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 func TestStepUpPasskeyRefusals(t *testing.T) {
 	t.Parallel()
 	p := newPK(t, pwOptions{})
-	alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-	bob := passwordUser(t, p.mem, p.hasher, "bob", goodPassword)
+	alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+	bob := passwordUser(t, p.mem, p.hasher, "bob@home", goodPassword)
 	t.Run("no_passkey", func(t *testing.T) {
 		pr, _ := p.signedInVia(t, alice, access.MethodPassword)
 		if _, err := p.svc.StepUpPasskeyBegin(t.Context(), localClient, pr); !errors.Is(err, account.ErrNotFound) {
@@ -734,7 +734,7 @@ func TestStepUpPasskeyRefusals(t *testing.T) {
 		}
 	})
 	t.Run("foreign_rp_only", func(t *testing.T) {
-		carol := passwordUser(t, p.mem, p.hasher, "carol", goodPassword)
+		carol := passwordUser(t, p.mem, p.hasher, "carol@home", goodPassword)
 		addPasskey(t, p.mem, carol, foreignRP)
 		pr, _ := p.signedInVia(t, carol, access.MethodPassword)
 		before := account.PendingOf(p.svc).Len()
@@ -772,16 +772,16 @@ func TestPasskeyDeviceCookie(t *testing.T) {
 	}
 	setup := func(t *testing.T) env {
 		p := newPK(t, pwOptions{limiter: oneFailure})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		p.enrol(t, u, dev)
-		cookie := p.deviceCookie(t, localClient, "alice", goodPassword)
+		cookie := p.deviceCookie(t, localClient, "alice@home", goodPassword)
 		c := localClient
 		c.Device = cookie
-		if _, err := p.login(t.Context(), c, "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := p.login(t.Context(), c, "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("wrong password on the device = %v", err)
 		}
-		if _, err := p.login(t.Context(), c, "alice", goodPassword); !errors.Is(err, ratelimit.ErrRefused) {
+		if _, err := p.login(t.Context(), c, "alice@home", goodPassword); !errors.Is(err, ratelimit.ErrRefused) {
 			t.Fatalf("a second attempt on the spent device = %v, want refused", err)
 		}
 		return env{p: p, u: u, dev: dev, spent: cookie}
@@ -795,7 +795,7 @@ func TestPasskeyDeviceCookie(t *testing.T) {
 		}
 		c := localClient
 		c.Device = cookie
-		_, err := e.p.login(t.Context(), c, "alice", goodPassword)
+		_, err := e.p.login(t.Context(), c, "alice@home", goodPassword)
 		return errors.Is(err, ratelimit.ErrRefused)
 	}
 	t.Run("sign_in", func(t *testing.T) {
@@ -828,9 +828,9 @@ func TestPasskeyDeviceCookie(t *testing.T) {
 	t.Run("another_accounts_cookie", func(t *testing.T) {
 		t.Parallel()
 		e := setup(t)
-		passwordUser(t, e.p.mem, e.p.hasher, "bob", goodPassword)
+		passwordUser(t, e.p.mem, e.p.hasher, "bob@home", goodPassword)
 		c := localClient
-		c.Device = e.p.deviceCookie(t, localClient, "bob", goodPassword)
+		c.Device = e.p.deviceCookie(t, localClient, "bob@home", goodPassword)
 		in, err := e.p.signIn(t.Context(), t, c, e.dev)
 		if err != nil {
 			t.Fatalf("passkey sign-in = %v", err)
@@ -844,7 +844,7 @@ func TestPasskeyDeviceCookie(t *testing.T) {
 func TestPasskeySignInLeavesFailureRecords(t *testing.T) {
 	t.Parallel()
 	p := newPK(t, pwOptions{})
-	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	dev := accesstest.NewPasskeyDevice(t)
 	p.enrol(t, u, dev)
 	lockPassword(t, p.mem, p.svc, u, false)
@@ -852,13 +852,13 @@ func TestPasskeySignInLeavesFailureRecords(t *testing.T) {
 	if err := p.mem.PutAuthFailure(t.Context(), trusted); err != nil {
 		t.Fatalf("PutAuthFailure: %v", err)
 	}
-	beforeU, _ := record(t, p.mem, p.svc, "alice", false)
-	beforeT, _ := record(t, p.mem, p.svc, "alice", true)
+	beforeU, _ := record(t, p.mem, p.svc, "alice@home", false)
+	beforeT, _ := record(t, p.mem, p.svc, "alice@home", true)
 	if _, err := p.signIn(t.Context(), t, localClient, dev); err != nil {
 		t.Fatalf("passkey sign-in = %v", err)
 	}
-	afterU, foundU := record(t, p.mem, p.svc, "alice", false)
-	afterT, foundT := record(t, p.mem, p.svc, "alice", true)
+	afterU, foundU := record(t, p.mem, p.svc, "alice@home", false)
+	afterT, foundT := record(t, p.mem, p.svc, "alice@home", true)
 	if !foundU || !afterU.Locked || afterU.Count != beforeU.Count || !afterU.LockedAt.Equal(beforeU.LockedAt) {
 		t.Errorf("untrusted record after the passkey sign-in = %+v, want %+v unchanged", afterU, beforeU)
 	}

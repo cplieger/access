@@ -113,7 +113,8 @@ func ValidatePasswordLength(password string) error {
 // ForbiddenWords compare against nothing, so a partial literal silently
 // validates less. Populate every field the account has.
 type PasswordContext struct {
-	// Username is compared only when it has at least four runes after NFC.
+	// Username is compared only when it has at least four runes after NFC,
+	// and so is the part before the "@" of a mail address.
 	Username string
 	// ForbiddenWords are app-specific words (site name, product name) the
 	// password must not be; an entry of only digits, spaces and punctuation
@@ -135,8 +136,11 @@ func ValidatePasswordContext(password string, pctx PasswordContext) error {
 			return &PasswordError{Reason: PasswordContainsForbiddenWord}
 		}
 	}
-	if utf8.RuneCountInString(norm.NFC.String(pctx.Username)) >= contextMinUsernameRunes && matchesWord(folded, blocklist.Fold(pctx.Username)) {
-		return &PasswordError{Reason: PasswordContainsUsername}
+	local, _, _ := strings.Cut(pctx.Username, "@")
+	for _, name := range []string{pctx.Username, local} {
+		if utf8.RuneCountInString(norm.NFC.String(name)) >= contextMinUsernameRunes && matchesWord(folded, blocklist.Fold(name)) {
+			return &PasswordError{Reason: PasswordContainsUsername}
+		}
 	}
 	return nil
 }

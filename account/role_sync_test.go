@@ -164,8 +164,8 @@ func linkedAdmin(t *testing.T, f *oidcFixture, alice *access.User, id access.OID
 
 func syncSignIn(t *testing.T, raw string) (*oidcFixture, *access.User, access.Session, func() access.Session) {
 	f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: groupsClaim(raw)}), pwOptions{rules: rulesWith(syncRules)})
-	mustOwner(t, f.mem, "root")
-	alice, phone := linkedAdmin(t, f, passwordUser(t, f.mem, f.hasher, "alice", goodPassword), f.rig.identity())
+	mustOwner(t, f.mem, "root@home")
+	alice, phone := linkedAdmin(t, f, passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword), f.rig.identity())
 	return f, alice, phone, func() access.Session {
 		out, err := f.complete(t, localClient, f.signInFlow(t))
 		if err != nil || out.Kind != account.OutcomeSignedIn {
@@ -199,7 +199,7 @@ func syncAdminLink(t *testing.T, raw string) (*oidcFixture, *access.User, access
 		t.Fatalf("the recovery's OIDCFinish = %+v, %v, pending cookie %v; want NotLinked with the cookie", out, err, cookie)
 	}
 	return f, storedUser(t, f.mem, alice.ID), phone, func() access.Session {
-		in, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "alice", issued.Password)
+		in, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "alice@home", issued.Password)
 		if err != nil {
 			t.Fatalf("LinkPendingOIDCByAdmin = %v", err)
 		}
@@ -214,8 +214,8 @@ func syncAdminLink(t *testing.T, raw string) (*oidcFixture, *access.User, access
 // stepped-up session must then authenticate under the synced role.
 func syncStepUp(t *testing.T, raw string) (*oidcFixture, *access.User, access.Session, func() access.Session) {
 	f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: groupsClaim(raw)}), pwOptions{rules: rulesWith(syncRules)})
-	mustOwner(t, f.mem, "root")
-	alice, phone := linkedAdmin(t, f, passwordUser(t, f.mem, f.hasher, "alice", goodPassword), f.rig.identity())
+	mustOwner(t, f.mem, "root@home")
+	alice, phone := linkedAdmin(t, f, passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword), f.rig.identity())
 	own := liveSession(t, alice)
 	own.AuthTime = time.Now().Add(-time.Hour)
 	p, _ := f.principalOf(t, &own)

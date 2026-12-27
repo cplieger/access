@@ -79,7 +79,7 @@ func TestOnePredicateBothTrees(t *testing.T) {
 			},
 			writer: func(*env) access.ErrorWriter { return writeCode },
 		})
-		e.createUser(t, "alice", access.RoleUser)
+		e.createUser(t, "alice@home", access.RoleUser)
 		logger, logs := capture.New()
 		tw := &twin{e: e, glogs: logs, gaudit: &recorded[access.AuditEvent]{}}
 		g, err := gate.New(gate.Config{
@@ -105,7 +105,7 @@ func TestOnePredicateBothTrees(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GenerateAPIKey: %v", err)
 		}
-		k := &access.Key{UserID: e.user(t, "alice").ID, Label: "twin", Scopes: scopes, KeyHash: gen.Hash, KeyPrefix: gen.DisplayPrefix, KeySuffix: gen.DisplaySuffix, CreatedAt: time.Now()}
+		k := &access.Key{UserID: e.user(t, "alice@home").ID, Label: "twin", Scopes: scopes, KeyHash: gen.Hash, KeyPrefix: gen.DisplayPrefix, KeySuffix: gen.DisplaySuffix, CreatedAt: time.Now()}
 		if err := e.mem.CreateAPIKey(t.Context(), k); err != nil {
 			t.Fatalf("CreateAPIKey: %v", err)
 		}
@@ -123,8 +123,8 @@ func TestOnePredicateBothTrees(t *testing.T) {
 		cred   func(t *testing.T, tw *twin, r *http.Request)
 	}{
 		{name: "none", cred: func(*testing.T, *twin, *http.Request) {}},
-		{name: "session", cred: func(t *testing.T, tw *twin, r *http.Request) { r.AddCookie(tw.e.sessionCookie(t, "alice")) }},
-		{name: "stale_session", cred: func(t *testing.T, tw *twin, r *http.Request) { r.AddCookie(tw.e.staleSession(t, "alice")) }},
+		{name: "session", cred: func(t *testing.T, tw *twin, r *http.Request) { r.AddCookie(tw.e.sessionCookie(t, "alice@home")) }},
+		{name: "stale_session", cred: func(t *testing.T, tw *twin, r *http.Request) { r.AddCookie(tw.e.staleSession(t, "alice@home")) }},
 		{name: "key_scoped", cred: func(t *testing.T, tw *twin, r *http.Request) {
 			r.Header.Set("Authorization", "Bearer "+key(t, tw, "read"))
 		}},

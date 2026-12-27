@@ -38,7 +38,7 @@ func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUs
 	if admitErr := s.admitUserAdmin(r, As(p)); admitErr != nil {
 		return IssuedToken{}, admitErr
 	}
-	username, err := canonicalUsername(in.Username)
+	username, err := canonicalAddress(in.Username)
 	if err != nil {
 		return IssuedToken{}, err
 	}

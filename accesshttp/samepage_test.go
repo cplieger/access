@@ -80,9 +80,9 @@ func TestPasskeyBeginSiblingPage(t *testing.T) {
 	t.Parallel()
 	const sibling = "https://sibling." + testRPID
 	e := newEnv(t, with(passkeys, envOptions{rules: func(r *account.Rules) { r.HTTPSOrigin, r.Origins = testOrigin, []string{sibling} }}))
-	cookie := e.recentSession(t, "alice")
+	cookie := e.recentSession(t, "alice@home")
 	dev := e.enrolFrom(t, cookie)
-	cookie = e.storedSession(t, "alice", 0, 0)
+	cookie = e.storedSession(t, "alice@home", 0, 0)
 	id, options := e.begin(t, "authStepUpPasskeyBegin", "", "", cookie)
 	rt := e.route(t, "authStepUpPasskeyBegin")
 	r := request(rt, "", cookie)
@@ -103,9 +103,9 @@ func TestPasskeyBeginSiblingPage(t *testing.T) {
 func TestPasskeyBeginStrippedPort(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, passkeys)
-	cookie := e.recentSession(t, "alice")
+	cookie := e.recentSession(t, "alice@home")
 	dev := e.enrolFrom(t, cookie)
-	cookie = e.storedSession(t, "alice", 0, 0)
+	cookie = e.storedSession(t, "alice@home", 0, 0)
 	rt := e.route(t, "authStepUpPasskeyBegin")
 	r := request(rt, "", cookie)
 	r.Header.Set("Origin", testOrigin+":8443")
@@ -155,9 +155,9 @@ func TestStepUpOfferMatchesBegin(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, passkeys)
-			cookie := e.recentSession(t, "alice")
+			cookie := e.recentSession(t, "alice@home")
 			e.enrolFrom(t, cookie)
-			cookie = e.storedSession(t, "alice", 0, 0)
+			cookie = e.storedSession(t, "alice@home", 0, 0)
 			shape := func(r *http.Request) *http.Request {
 				r.Host = tc.host
 				r.Header.Del("Origin")

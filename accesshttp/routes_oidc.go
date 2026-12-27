@@ -158,7 +158,7 @@ func serveOIDCPending(h *Handler, c *call) error {
 		return err
 	}
 	c.answer(PendingLinkResponse{
-		Attempt: string(v.Attempt), Issuer: v.Issuer, UsernameHint: v.UsernameHint, Email: v.Email,
+		Attempt: string(v.Attempt), Issuer: v.Issuer, UsernameHint: v.UsernameHint,
 		CanCreate: v.CanCreate, SuggestedUsername: v.SuggestedUsername, Fresh: v.Fresh,
 	})
 	return nil

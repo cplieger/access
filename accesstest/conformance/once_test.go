@@ -64,17 +64,17 @@ func proofCases() []proofCase {
 			}
 			return attempt{
 				req: func() *http.Request {
-					return w.post(t, "authSetupPassword", "", jsonOf(t, accesshttp.SetupPasswordRequest{Token: token.Reveal(), Username: "root", Password: password}), cred{})
+					return w.post(t, "authSetupPassword", "", jsonOf(t, accesshttp.SetupPasswordRequest{Token: token.Reveal(), Username: "root@home", Password: password}), cred{})
 				},
 				call: func(ctx context.Context) error {
-					_, err := w.svc.SetupWithPassword(ctx, client(), account.SetupPassword{Token: token, Username: "root", Password: access.NewSecret(password)})
+					_, err := w.svc.SetupWithPassword(ctx, client(), account.SetupPassword{Token: token, Username: "root@home", Password: access.NewSecret(password)})
 					return err
 				},
 			}
 		}},
 		{route: "authLoginCode", events: []account.EventKind{account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
-			code := codeNow(w.giveTOTP(t, "root"))
-			ticket := w.pending(t, "root", access.NewSecret(password))
+			code := codeNow(w.giveTOTP(t, "root@home"))
+			ticket := w.pending(t, "root@home", access.NewSecret(password))
 			return attempt{
 				req: func() *http.Request {
 					return w.post(t, "authLoginCode", "", jsonOf(t, accesshttp.CodeRequest{Ticket: ticket.Reveal(), Code: code}), cred{})
@@ -86,9 +86,9 @@ func proofCases() []proofCase {
 			}
 		}},
 		{route: "authLoginSecondPasskeyFinish", events: []account.EventKind{account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
-			dev := w.enrolPasskey(t, "root")
+			dev := w.enrolPasskey(t, "root@home")
 			w.turnOn(requireSecondFactor)
-			pc, err := w.svc.SecondFactorPasskeyBegin(t.Context(), client(), w.pending(t, "root", access.NewSecret(password)))
+			pc, err := w.svc.SecondFactorPasskeyBegin(t.Context(), client(), w.pending(t, "root@home", access.NewSecret(password)))
 			if err != nil {
 				t.Fatalf("SecondFactorPasskeyBegin: %v", err)
 			}
@@ -100,8 +100,8 @@ func proofCases() []proofCase {
 		// The recovery-code step writes only its failure count; the code is
 		// spent by the enrolment that follows it.
 		{route: "authLoginRecoveryCode", arrange: func(t testing.TB, w *world) attempt {
-			code := w.enrolTOTP(t, "root")
-			ticket := w.pending(t, "root", access.NewSecret(password))
+			code := w.enrolTOTP(t, "root@home")
+			ticket := w.pending(t, "root@home", access.NewSecret(password))
 			return attempt{
 				req: func() *http.Request {
 					return w.post(t, "authLoginRecoveryCode", "", jsonOf(t, accesshttp.CodeRequest{Ticket: ticket.Reveal(), Code: code.Reveal()}), cred{})
@@ -113,7 +113,7 @@ func proofCases() []proofCase {
 			}
 		}},
 		{route: "authLoginSetPassword", events: []account.EventKind{account.EventPasswordSet}, arrange: func(t testing.TB, w *world) attempt {
-			ticket := w.pending(t, "root", w.temporaryPassword(t, "root"))
+			ticket := w.pending(t, "root@home", w.temporaryPassword(t, "root@home"))
 			return attempt{
 				req: func() *http.Request {
 					return w.post(t, "authLoginSetPassword", "", jsonOf(t, accesshttp.SetPasswordRequest{Ticket: ticket.Reveal(), Password: newPassword}), cred{})
@@ -127,8 +127,8 @@ func proofCases() []proofCase {
 		// An owner's set credential is never a passkey, and the single-owner
 		// policy holds no other account.
 		{route: "authLoginSetPasskeyFinish", multiUser: true, events: []account.EventKind{account.EventPasskeyAdded}, arrange: func(t testing.TB, w *world) attempt {
-			w.createUser(t, "alice", access.RoleUser, false)
-			pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), client(), w.pending(t, "alice", w.temporaryPassword(t, "alice")))
+			w.createUser(t, "alice@home", access.RoleUser, false)
+			pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), client(), w.pending(t, "alice@home", w.temporaryPassword(t, "alice@home")))
 			if err != nil {
 				t.Fatalf("SetCredentialPasskeyBegin: %v", err)
 			}
@@ -138,7 +138,7 @@ func proofCases() []proofCase {
 			})
 		}},
 		{route: "authPendingTOTPFinish", events: []account.EventKind{account.EventTOTPAdded, account.EventRecoveryCodeIssued, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
-			cl, ticket := w.enrolling(t, "root")
+			cl, ticket := w.enrolling(t, "root@home")
 			en, err := w.svc.PendingTOTPBegin(t.Context(), cl, ticket)
 			if err != nil {
 				t.Fatalf("PendingTOTPBegin: %v", err)
@@ -152,7 +152,7 @@ func proofCases() []proofCase {
 			}
 		}},
 		{route: "authPendingPasskeyFinish", events: []account.EventKind{account.EventPasskeyAdded, account.EventRecoveryCodeIssued, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
-			cl, ticket := w.enrolling(t, "root")
+			cl, ticket := w.enrolling(t, "root@home")
 			pc, err := w.svc.PendingPasskeyBegin(t.Context(), cl, ticket)
 			if err != nil {
 				t.Fatalf("PendingPasskeyBegin: %v", err)
@@ -169,7 +169,7 @@ func proofCases() []proofCase {
 			}
 		}},
 		{route: "authLoginPasskeyFinish", events: []account.EventKind{account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
-			dev := w.enrolPasskey(t, "root")
+			dev := w.enrolPasskey(t, "root@home")
 			pc, err := w.svc.PasskeyLoginBegin(t.Context(), client())
 			if err != nil {
 				t.Fatalf("PasskeyLoginBegin: %v", err)
@@ -180,7 +180,7 @@ func proofCases() []proofCase {
 			})
 		}},
 		{route: "authInviteAcceptPassword", multiUser: true, spent: access.PurposeInvite, events: []account.EventKind{account.EventUserCreated, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
-			inv, err := w.svc.CreateInvite(t.Context(), w.principal(t, sessionCred(w.session(t, "root", 0))), account.NewUser{Username: "alice"}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.principal(t, sessionCred(w.session(t, "root@home", 0))), account.NewUser{Username: "alice@home"}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite: %v", err)
 			}
@@ -196,7 +196,7 @@ func proofCases() []proofCase {
 		}},
 		{route: "authRegisterPasskeyFinish", multiUser: true, events: []account.EventKind{account.EventUserCreated, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
 			w.turnOn(func(r *account.Rules) { r.Registration = account.RegistrationOpen })
-			pc, err := w.svc.RegisterPasskeyBegin(t.Context(), client(), account.RegistrationPasskey{Username: "carol"})
+			pc, err := w.svc.RegisterPasskeyBegin(t.Context(), client(), account.RegistrationPasskey{Username: "carol@home"})
 			if err != nil {
 				t.Fatalf("RegisterPasskeyBegin: %v", err)
 			}
@@ -208,7 +208,7 @@ func proofCases() []proofCase {
 		// With the second-factor rule off a passkey is no second factor, so
 		// no recovery code is owed.
 		{route: "authPasskeyRegisterFinish", events: []account.EventKind{account.EventPasskeyAdded}, arrange: func(t testing.TB, w *world) attempt {
-			c := sessionCred(w.session(t, "root", 0))
+			c := sessionCred(w.session(t, "root@home", 0))
 			p := w.principal(t, c)
 			pc, err := w.svc.PasskeyRegisterBegin(t.Context(), client(), p, account.SecondFactorProof{})
 			if err != nil {
@@ -220,8 +220,8 @@ func proofCases() []proofCase {
 			})
 		}},
 		{route: "authStepUpPasskeyFinish", events: []account.EventKind{account.EventSteppedUp}, arrange: func(t testing.TB, w *world) attempt {
-			dev := w.enrolPasskey(t, "root")
-			c := sessionCred(w.session(t, "root", 0))
+			dev := w.enrolPasskey(t, "root@home")
+			c := sessionCred(w.session(t, "root@home", 0))
 			p := w.principal(t, c)
 			pc, err := w.svc.StepUpPasskeyBegin(t.Context(), client(), p)
 			if err != nil {
@@ -233,8 +233,8 @@ func proofCases() []proofCase {
 			})
 		}},
 		{route: "authStepUpCode", events: []account.EventKind{account.EventSteppedUp}, arrange: func(t testing.TB, w *world) attempt {
-			code := codeNow(w.giveTOTP(t, "root"))
-			c := sessionCred(w.session(t, "root", 0))
+			code := codeNow(w.giveTOTP(t, "root@home"))
+			c := sessionCred(w.session(t, "root@home", 0))
 			p := w.principal(t, c)
 			return attempt{
 				req: func() *http.Request {
@@ -246,7 +246,7 @@ func proofCases() []proofCase {
 		// A change spends the current password it verified and the session it
 		// rotates, so a resend of the same body is refused.
 		{route: "authPasswordSet", events: []account.EventKind{account.EventPasswordChanged}, arrange: func(t testing.TB, w *world) attempt {
-			c := sessionCred(w.session(t, "root", 0))
+			c := sessionCred(w.session(t, "root@home", 0))
 			p := w.principal(t, c)
 			return attempt{
 				req: func() *http.Request {
@@ -261,12 +261,12 @@ func proofCases() []proofCase {
 		// The proof is a TOTP step or a passkey ceremony, each spent once
 		// (RFC 6238 sec. 5.2), so a resend issues no second code.
 		{route: "authRecoveryCodeRegenerate", events: []account.EventKind{account.EventRecoveryCodeReplaced}, arrange: func(t testing.TB, w *world) attempt {
-			code := codeNow(w.giveTOTP(t, "root"))
-			held := access.RecoveryCode{UserID: w.user(t, "root").ID, Hash: access.NewHash(access.HexSHA256("held")), CreatedAt: time.Now().Add(-time.Minute)}
+			code := codeNow(w.giveTOTP(t, "root@home"))
+			held := access.RecoveryCode{UserID: w.user(t, "root@home").ID, Hash: access.NewHash(access.HexSHA256("held")), CreatedAt: time.Now().Add(-time.Minute)}
 			if err := w.mem.SetRecoveryCode(t.Context(), held); err != nil {
 				t.Fatalf("SetRecoveryCode: %v", err)
 			}
-			c := sessionCred(w.session(t, "root", 0))
+			c := sessionCred(w.session(t, "root@home", 0))
 			p := w.principal(t, c)
 			return attempt{
 				req: func() *http.Request {
@@ -279,7 +279,7 @@ func proofCases() []proofCase {
 			}
 		}},
 		{route: "authTOTPFinish", events: []account.EventKind{account.EventTOTPAdded, account.EventRecoveryCodeIssued}, arrange: func(t testing.TB, w *world) attempt {
-			c := sessionCred(w.session(t, "root", 0))
+			c := sessionCred(w.session(t, "root@home", 0))
 			p := w.principal(t, c)
 			en, err := w.svc.BeginTOTP(t.Context(), p)
 			if err != nil {

@@ -485,7 +485,7 @@ describe("field narrowing", () => {
   // owner on the wire is only the owner flag (UserView, MeResponse).
   it("names a key's user username and refuses owner", () => {
     const key = fixture("KeyView") as Record<string, unknown>;
-    expect(parseKeyView(key)?.username).toBe("alice");
+    expect(parseKeyView(key)?.username).toBe("alice@home");
     const { username, ...own } = key;
     expect(parseKeyView(own)?.username).toBeUndefined();
     expect(parseKeyView({ ...own, owner: username })).toBeUndefined();

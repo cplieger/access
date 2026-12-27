@@ -67,18 +67,18 @@ func TestPendingWriteNamesItsAttempt(t *testing.T) {
 	t.Run("create", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, rigFor(t, "subject-c"), pwOptions{rules: provisioningOn()})
-		mustOwner(t, f.mem, "root")
-		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
+		mustOwner(t, f.mem, "root@home")
+		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPEmail, goodPassword)
 		first, second := attemptsInSequence(t, f.svc, func() *http.Cookie { return notLinked(t, f.svc, localClient, f.signInFlow(t)) })
 		for name, attempt := range map[string]account.PendingAttempt{"stale": account.AttemptOf(f.svc, first), "none": ""} {
 			rec := httptest.NewRecorder()
-			_, err := f.svc.CreatePendingOIDC(t.Context(), localClient, rec, pendingRequest(t.Context(), second), attempt, "carol")
+			_, err := f.svc.CreatePendingOIDC(t.Context(), localClient, rec, pendingRequest(t.Context(), second), attempt, "carol@home")
 			refusedKept(t, f.svc, "a creation from the "+name+" attempt", rec, err)
-			if _, found, err := f.mem.UserByUsername(t.Context(), "carol"); err != nil || found {
+			if _, found, err := f.mem.UserByUsername(t.Context(), "carol@home"); err != nil || found {
 				t.Fatalf("carol stored %t, %v after the %s attempt; want no account", found, err, name)
 			}
 		}
-		in, err := f.svc.CreatePendingOIDC(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), second), account.AttemptOf(f.svc, second), "carol")
+		in, err := f.svc.CreatePendingOIDC(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), second), account.AttemptOf(f.svc, second), "carol@home")
 		if err != nil || in.User == nil || in.User.OIDC != f.rig.identity() {
 			t.Errorf("a creation from the current attempt = %+v, %v; want carol linked", in.User, err)
 		}
@@ -86,7 +86,7 @@ func TestPendingWriteNamesItsAttempt(t *testing.T) {
 	t.Run("link", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, rigFor(t, "subject-k"), pwOptions{})
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr, _ := f.signedInVia(t, alice, access.MethodPassword)
 		first, second := attemptsInSequence(t, f.svc, func() *http.Cookie {
 			return f.confirmedAs(t, notLinked(t, f.svc, presenting(localClient, pr), f.signInFlow(t)), pr)
@@ -112,7 +112,7 @@ func TestPendingWriteNamesItsAttempt(t *testing.T) {
 		hashes := len(f.counted.verified())
 		for name, attempt := range map[string]account.PendingAttempt{"stale": account.AttemptOf(f.svc, first), "none": ""} {
 			rec := httptest.NewRecorder()
-			_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, rec, pendingRequest(t.Context(), second), attempt, "alice", secret)
+			_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, rec, pendingRequest(t.Context(), second), attempt, "alice@home", secret)
 			refusedKept(t, f.svc, "an admin link of the "+name+" attempt", rec, err)
 		}
 		if n := len(f.counted.verified()) - hashes; n != 0 {
@@ -122,7 +122,7 @@ func TestPendingWriteNamesItsAttempt(t *testing.T) {
 		if _, held := tempRecord(t, f.mem, alice.ID); !held {
 			t.Fatal("a refused admin link spent alice's temporary password")
 		}
-		in, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), second), account.AttemptOf(f.svc, second), "alice", secret)
+		in, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), second), account.AttemptOf(f.svc, second), "alice@home", secret)
 		if err != nil || in.User == nil || in.User.ID != alice.ID {
 			t.Errorf("an admin link of the current attempt = %+v, %v; want alice signed in", in.User, err)
 		}
@@ -135,15 +135,15 @@ func TestPendingWriteNamesItsAttempt(t *testing.T) {
 func TestPendingWithoutAttemptReadsAsAbsent(t *testing.T) {
 	t.Parallel()
 	f := newOIDCFixture(t, rigFor(t, "subject-e"), pwOptions{rules: provisioningOn()})
-	mustOwner(t, f.mem, "root")
+	mustOwner(t, f.mem, "root@home")
 	pending := account.PendingCookieWithout(t, f.svc, account.PendingState{Identity: f.rig.identity(), Offer: true, Fresh: true}, "attempt")
 	if _, err := f.svc.PendingOIDC(localClient, pendingRequest(t.Context(), pending)); !errors.Is(err, account.ErrNotFound) {
 		t.Errorf("the pending read = %v, want ErrNotFound", err)
 	}
-	if _, _, err := createPending(t, f.svc, localClient, pending, "carol"); !errors.Is(err, account.ErrNotFound) {
+	if _, _, err := createPending(t, f.svc, localClient, pending, "carol@home"); !errors.Is(err, account.ErrNotFound) {
 		t.Errorf("a creation naming no attempt = %v, want ErrNotFound", err)
 	}
-	if _, found, err := f.mem.UserByUsername(t.Context(), "carol"); err != nil || found {
+	if _, found, err := f.mem.UserByUsername(t.Context(), "carol@home"); err != nil || found {
 		t.Errorf("carol stored %t, %v; want no account", found, err)
 	}
 }

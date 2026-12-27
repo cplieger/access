@@ -29,8 +29,8 @@ func linkedAlice(t *testing.T, o envOptions) (*env, *accesstest.IdP) {
 	t.Helper()
 	e := newEnv(t, o)
 	idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-	e.createUser(t, "alice", access.RoleUser)
-	e.linkUser(t, "alice", idpIdentity(testIssuer))
+	e.createUser(t, "alice@home", access.RoleUser)
+	e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 	return e, idp
 }
 
@@ -46,7 +46,7 @@ func TestOIDCSignInCallback(t *testing.T) {
 	if sc == nil || sc.Value == "" || cookieNamed(w, device) == nil {
 		t.Fatalf("Set-Cookie %v, want a session and a device cookie", w.Result().Cookies())
 	}
-	if p := e.principal(t, sc); p.User.Username != "alice" || p.Method != access.MethodOIDC {
+	if p := e.principal(t, sc); p.User.Username != "alice@home" || p.Method != access.MethodOIDC {
 		t.Errorf("session for %s by %s, want alice by oidc", p.User.Username, p.Method)
 	}
 	if lifetime := int(e.authn.Timeouts().Absolute / time.Second); sc.MaxAge != lifetime {
@@ -56,10 +56,10 @@ func TestOIDCSignInCallback(t *testing.T) {
 		t.Errorf("flow cookie %v, want cleared", fc)
 	}
 	audits := e.audits.all()
-	if len(audits) != 1 || audits[0].Kind != "oidc.callback.success" || audits[0].UserID != e.user(t, "alice").ID || audits[0].SessionID == "" {
+	if len(audits) != 1 || audits[0].Kind != "oidc.callback.success" || audits[0].UserID != e.user(t, "alice@home").ID || audits[0].SessionID == "" {
 		t.Errorf("audits %+v, want one oidc.callback.success for alice's session", audits)
 	}
-	e.requireTrustedDevice(t, "alice", cookieNamed(w, device))
+	e.requireTrustedDevice(t, "alice@home", cookieNamed(w, device))
 }
 
 // TestRecoverMounted: authOIDCStartRecover answers the provider URL, and
@@ -113,17 +113,17 @@ func TestCallbackRedirects(t *testing.T) {
 		t.Helper()
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, o, nil)
-		b := e.signedInBrowser(t, "alice")
+		b := e.signedInBrowser(t, "alice@home")
 		if linked {
-			e.linkUser(t, "alice", idpIdentity(testIssuer))
+			e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 		}
 		return e, e.sessionFlow(t, b, idp, route, target, nil)
 	}
 	t.Run("stepped_up", func(t *testing.T) {
 		e := newEnv(t, trustLimits)
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		old := e.signedInBrowser(t, "alice")
-		e.linkUser(t, "alice", idpIdentity(testIssuer))
+		old := e.signedInBrowser(t, "alice@home")
+		e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 		before := old.jar.Cookies(old.app)
 		w := e.sessionFlow(t, old, idp, "authOIDCStartStepUp", "/keys?new=1", nil)
 		if loc := location(t, w); loc != "/keys?new=1&oidc=stepped_up" {
@@ -140,17 +140,17 @@ func TestCallbackRedirects(t *testing.T) {
 		if lifetime := int(e.authn.Timeouts().Absolute / time.Second); sc.MaxAge != lifetime {
 			t.Errorf("session cookie Max-Age %d, want the absolute timeout %d", sc.MaxAge, lifetime)
 		}
-		e.requireTrustedDevice(t, "alice", cookieNamed(w, device))
+		e.requireTrustedDevice(t, "alice@home", cookieNamed(w, device))
 	})
 	t.Run("linked", func(t *testing.T) {
 		e, w := session(t, accesstest.IdPOptions{}, "authOIDCStartLink", "/settings", false)
 		if loc := location(t, w); loc != "/settings?oidc=linked" {
 			t.Errorf("Location %q, want /settings?oidc=linked", loc)
 		}
-		if got := e.user(t, "alice").OIDC; got != idpIdentity(testIssuer) {
+		if got := e.user(t, "alice@home").OIDC; got != idpIdentity(testIssuer) {
 			t.Errorf("alice linked to %+v, want the IdP's identity", got)
 		}
-		e.requireLinkRotated(t, w, "alice")
+		e.requireLinkRotated(t, w, "alice@home")
 	})
 	for _, tc := range []struct {
 		name, route, target, want string
@@ -237,7 +237,7 @@ func TestCallbackRedirects(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		sealer := access.NewEphemeralSealer()
 		idp := e.useIdP(t, accesstest.IdPOptions{}, sealer)
-		b := e.signedInBrowser(t, "alice")
+		b := e.signedInBrowser(t, "alice@home")
 		w := e.sessionFlow(t, b, idp, "authOIDCStartLink", "/settings", func() {
 			e.useIdP(t, accesstest.IdPOptions{URL: "https://idp2.example.com"}, sealer)
 		})
@@ -249,8 +249,8 @@ func TestCallbackRedirects(t *testing.T) {
 		for _, route := range []string{"authOIDCStartSignIn", "authOIDCStartLink", "authOIDCStartStepUp"} {
 			e := newEnv(t, envOptions{})
 			e.useIdP(t, accesstest.IdPOptions{}, nil)
-			b := e.signedInBrowser(t, "alice")
-			e.linkUser(t, "alice", idpIdentity(testIssuer))
+			b := e.signedInBrowser(t, "alice@home")
+			e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 			rt := e.route(t, route)
 			w := b.send(rt, request(rt, jsonBody(t, RedirectRequest{Redirect: "/" + strings.Repeat("a", 512)})))
 			errs := e.errs.all()
@@ -305,8 +305,8 @@ func TestCrossSiteOIDCStart(t *testing.T) {
 			t.Run(route+"/"+name, func(t *testing.T) {
 				e := newEnv(t, envOptions{})
 				e.useIdP(t, accesstest.IdPOptions{}, nil)
-				b := e.signedInBrowser(t, "alice")
-				e.linkUser(t, "alice", idpIdentity(testIssuer))
+				b := e.signedInBrowser(t, "alice@home")
+				e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 				rt := e.route(t, route)
 				r := request(rt, jsonBody(t, RedirectRequest{Redirect: "/settings"}))
 				set(r)
@@ -385,7 +385,7 @@ func TestSignInStartIsAGuardedPost(t *testing.T) {
 
 func TestOIDCProviderSwap(t *testing.T) {
 	e := newEnv(t, envOptions{})
-	b := e.signedInBrowser(t, "alice")
+	b := e.signedInBrowser(t, "alice@home")
 	starts := func(t *testing.T) []*httptest.ResponseRecorder {
 		t.Helper()
 		link := e.route(t, "authOIDCStartLink")
@@ -426,8 +426,8 @@ func TestFlowSealerAcrossRebuild(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	sealer := access.NewEphemeralSealer()
 	idp := e.useIdP(t, accesstest.IdPOptions{}, sealer)
-	e.createUser(t, "alice", access.RoleUser)
-	e.linkUser(t, "alice", idpIdentity(testIssuer))
+	e.createUser(t, "alice@home", access.RoleUser)
+	e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 	for _, tc := range []struct {
 		name   string
 		sealer *access.Sealer
@@ -502,7 +502,7 @@ func TestNotLinkedIdenticalShape(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 		if nameExists {
-			e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser)
+			e.createUser(t, accesstest.DefaultIdPEmail, access.RoleUser)
 		}
 		w := e.signInFlow(t, newBrowser(t), idp, "")
 		value := regexp.MustCompile(`^([^=]+)=([^;]*)`)
@@ -622,9 +622,9 @@ func TestPendingTooLarge(t *testing.T) {
 	for _, exists := range []bool{true, false} {
 		t.Run("local_user_"+map[bool]string{true: "yes", false: "no"}[exists], func(t *testing.T) {
 			e := newEnv(t, envOptions{})
-			idp := e.useIdP(t, accesstest.IdPOptions{PreferredUsername: &hint}, nil)
+			idp := e.useIdP(t, accesstest.IdPOptions{PreferredUsername: &hint, EmailVerified: false}, nil)
 			if exists {
-				e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser)
+				e.createUser(t, accesstest.DefaultIdPEmail, access.RoleUser)
 			}
 			w := e.signInFlow(t, newBrowser(t), idp, "")
 			if loc := location(t, w); loc != "/signin?auth_error=auth_oidc_failed" {
@@ -649,7 +649,7 @@ func TestOIDCPendingRoutes(t *testing.T) {
 		t.Helper()
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		b := e.signedInBrowser(t, "alice")
+		b := e.signedInBrowser(t, "alice@home")
 		if loc := location(t, e.signInFlow(t, b, idp, "")); loc != "/signin?oidc=not_linked" {
 			t.Fatalf("Location %q, want not_linked", loc)
 		}
@@ -663,7 +663,7 @@ func TestOIDCPendingRoutes(t *testing.T) {
 		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil {
 			t.Fatalf("status %d body %q, want 200 PendingLinkResponse", w.Code, w.Body.String())
 		}
-		want := PendingLinkResponse{Attempt: got.Attempt, Issuer: testIssuer, UsernameHint: accesstest.DefaultIdPUsername, Email: accesstest.DefaultIdPEmail}
+		want := PendingLinkResponse{Attempt: got.Attempt, Issuer: testIssuer, UsernameHint: accesstest.DefaultIdPEmail}
 		if got != want || len(got.Attempt) != 22 {
 			t.Errorf("pending %+v, want %+v", got, want)
 		}
@@ -680,16 +680,16 @@ func TestOIDCPendingRoutes(t *testing.T) {
 		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &me) != nil {
 			t.Fatalf("status %d body %q, want 200 MeResponse", w.Code, w.Body.String())
 		}
-		if !me.User.OIDCLinked || !me.Methods.OIDCLinked || !me.Methods.OIDCAvailable || me.CanLinkOIDC || me.User.Username != "alice" {
+		if !me.User.OIDCLinked || !me.Methods.OIDCLinked || !me.Methods.OIDCAvailable || me.CanLinkOIDC || me.User.Username != "alice@home" {
 			t.Errorf("Me %+v, want alice linked with OIDC available", me)
 		}
-		if got := e.user(t, "alice").OIDC; got != idpIdentity(testIssuer) {
+		if got := e.user(t, "alice@home").OIDC; got != idpIdentity(testIssuer) {
 			t.Errorf("alice linked to %+v, want the pending identity", got)
 		}
 		if pc := cookieNamed(w, e.pendingCookieName()); pc == nil || pc.MaxAge >= 0 {
 			t.Errorf("pending cookie %v, want cleared", pc)
 		}
-		e.requireLinkRotated(t, w, "alice")
+		e.requireLinkRotated(t, w, "alice@home")
 	})
 	t.Run("pending_does_not_open", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
@@ -717,7 +717,7 @@ func TestOIDCPendingRoutes(t *testing.T) {
 			c.Store = passkeyReadsFail{Store: c.Store, inUpdate: &inUpdate, single: &single}
 		}})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		b := e.signedInBrowser(t, "alice")
+		b := e.signedInBrowser(t, "alice@home")
 		if loc := location(t, e.signInFlow(t, b, idp, "")); loc != "/signin?oidc=not_linked" {
 			t.Fatalf("Location %q, want not_linked", loc)
 		}
@@ -733,7 +733,7 @@ func TestOIDCPendingRoutes(t *testing.T) {
 		if len(w.Result().Cookies()) != 0 {
 			t.Errorf("Set-Cookie %v on a link that rolled back", w.Result().Cookies())
 		}
-		if got := e.user(t, "alice").OIDC; !got.IsZero() {
+		if got := e.user(t, "alice@home").OIDC; !got.IsZero() {
 			t.Errorf("alice linked to %+v by a rolled-back link", got)
 		}
 		single.Store(true)
@@ -746,7 +746,7 @@ func TestOIDCPendingRoutes(t *testing.T) {
 	t.Run("refused_link_keeps_cookie", func(t *testing.T) {
 		e, b := notLinked(t)
 		e.confirmIn(t, b)
-		e.linkUser(t, "alice", otherIdentity)
+		e.linkUser(t, "alice@home", otherIdentity)
 		rt := e.route(t, "authOIDCLinkPending")
 		w := b.send(rt, request(rt, attemptBody(t, b.attempt(t, e))))
 		if errs := e.errs.all(); w.Code != http.StatusConflict || len(errs) != 1 || errs[0].Code != access.CodeAlreadyLinked {
@@ -759,13 +759,13 @@ func TestOIDCPendingRoutes(t *testing.T) {
 	t.Run("unlink", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		b := e.signedInBrowser(t, "alice")
-		e.linkUser(t, "alice", idpIdentity(testIssuer))
+		b := e.signedInBrowser(t, "alice@home")
+		e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 		rt := e.route(t, "authOIDCUnlink")
 		if w := b.send(rt, request(rt, "")); w.Code != http.StatusNoContent {
 			t.Errorf("unlink = %d, want 204", w.Code)
 		}
-		if got := e.user(t, "alice").OIDC; !got.IsZero() {
+		if got := e.user(t, "alice@home").OIDC; !got.IsZero() {
 			t.Errorf("alice still linked to %+v", got)
 		}
 	})

@@ -119,7 +119,7 @@ func newRaceEnv(t *testing.T, scope string, policy account.Policy) *raceEnv {
 	f := newFixture(t, keyOptions(options{store: fs, edit: func(c *account.Config) {
 		c.CleanupInterval = 1000 * time.Hour
 	}}, policy))
-	e := &raceEnv{f: f, fs: fs, admin: mustUser(t, f.mem, "root", access.RoleAdmin), boss: mustUser(t, f.mem, "boss", access.RoleAdmin)}
+	e := &raceEnv{f: f, fs: fs, admin: mustUser(t, f.mem, "root@home", access.RoleAdmin), boss: mustUser(t, f.mem, "boss@home", access.RoleAdmin)}
 	e.pr = f.sessionPrincipal(t, e.admin, time.Now())
 	e.bp = f.sessionPrincipal(t, e.boss, time.Now())
 	parentScopes := []string{scope, scopeKeys}
@@ -134,7 +134,7 @@ func newRaceEnv(t *testing.T, scope string, policy account.Policy) *raceEnv {
 	}
 	e.k = f.mint(t, account.As(e.parent.p), e.admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: kScopes, ExpiresIn: time.Hour})
 	e.t = e.k.key.ExpiresAt
-	e.alice = mustUser(t, f.mem, "alice", access.RoleUser)
+	e.alice = mustUser(t, f.mem, "alice@home", access.RoleUser)
 	e.target = f.mint(t, account.OutOfBand("admin-socket"), e.alice.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
 	return e
 }
@@ -226,7 +226,7 @@ func mintOf(scopes ...string) keyWrite {
 var inviteWrite = keyWrite{
 	name: "CreateInvite", scope: scopeUsers,
 	run: func(t *testing.T, e *raceEnv) error {
-		tok, err := e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
+		tok, err := e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
 		if err == nil {
 			e.issued = tok
 		}
@@ -279,18 +279,18 @@ var (
 	createUserWrite = keyWrite{
 		name: "CreateUser", scope: scopeUsers,
 		run: func(t *testing.T, e *raceEnv) error {
-			_, err := e.f.svc.CreateUser(t.Context(), account.As(e.k.p), account.NewUser{Username: "newbie"})
+			_, err := e.f.svc.CreateUser(t.Context(), account.As(e.k.p), account.NewUser{Username: "newbie@home"})
 			return err
 		},
 		produced: func(t *testing.T, e *raceEnv) int {
-			_, found, err := e.f.mem.UserByUsername(t.Context(), "newbie")
+			_, found, err := e.f.mem.UserByUsername(t.Context(), "newbie@home")
 			if err != nil {
 				t.Fatalf("UserByUsername: %v", err)
 			}
 			return b2i(found) + countEvents(e.f.events, account.EventUserCreated, func(ev account.Event) bool { return ev.Actor.KeyID == e.k.key.ID })
 		},
 		check: func(t *testing.T, e *raceEnv, change int) {
-			u, found, err := e.f.mem.UserByUsername(t.Context(), "newbie")
+			u, found, err := e.f.mem.UserByUsername(t.Context(), "newbie@home")
 			if err != nil || !found {
 				t.Fatalf("after change %d the created user is gone: %v", change, err)
 			}
@@ -489,10 +489,10 @@ var acceptWrite = keyWrite{
 	setup: func(t *testing.T, e *raceEnv) {
 		t.Helper()
 		var err error
-		if e.issued, err = e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "joiner", Role: access.RoleUser}, 0); err != nil {
+		if e.issued, err = e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "joiner@home", Role: access.RoleUser}, 0); err != nil {
 			t.Fatalf("CreateInvite from K = %v", err)
 		}
-		if e.spare, err = e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "spare", Role: access.RoleUser}, 0); err != nil {
+		if e.spare, err = e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "spare@home", Role: access.RoleUser}, 0); err != nil {
 			t.Fatalf("CreateInvite from K = %v", err)
 		}
 	},
@@ -501,14 +501,14 @@ var acceptWrite = keyWrite{
 		return err
 	},
 	produced: func(t *testing.T, e *raceEnv) int {
-		_, found, err := e.f.mem.UserByUsername(t.Context(), "joiner")
+		_, found, err := e.f.mem.UserByUsername(t.Context(), "joiner@home")
 		if err != nil {
 			t.Fatalf("UserByUsername: %v", err)
 		}
 		return b2i(found) + len(eventsOf(e.f.events, account.EventUserCreated)) + len(eventsOf(e.f.events, account.EventSignedIn))
 	},
 	check: func(t *testing.T, e *raceEnv, change int) {
-		u, found, err := e.f.mem.UserByUsername(t.Context(), "joiner")
+		u, found, err := e.f.mem.UserByUsername(t.Context(), "joiner@home")
 		if err != nil || !found {
 			t.Fatalf("after change %d the invited user is gone: %v", change, err)
 		}
@@ -541,7 +541,7 @@ func TestKeyConsumptionRaces(t *testing.T) {
 		if !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("the redemption after the change = %v, want access.ErrTokenInvalid", err)
 		}
-		if _, found, _ := e.f.mem.UserByUsername(t.Context(), "joiner"); found {
+		if _, found, _ := e.f.mem.UserByUsername(t.Context(), "joiner@home"); found {
 			t.Error("the refused redemption created its user")
 		}
 		if _, found, _ := e.f.mem.OneTimeTokenByHash(t.Context(), access.NewHash(access.HexSHA256(e.issued.Plaintext.Reveal()))); found {

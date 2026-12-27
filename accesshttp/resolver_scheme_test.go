@@ -110,15 +110,15 @@ func TestProxySchemeRefusesPlainSignIn(t *testing.T) {
 		}
 	}
 	e := newEnv(t, envOptions{authn: resolver})
-	e.createUser(t, "root", access.RoleAdmin)
-	e.createUser(t, "alice", access.RoleUser)
-	alice := e.user(t, "alice")
+	e.createUser(t, "root@home", access.RoleAdmin)
+	e.createUser(t, "alice@home", access.RoleUser)
+	alice := e.user(t, "alice@home")
 	issued, err := e.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, account.TemporaryPasswordOptions{})
 	if err != nil {
 		t.Fatalf("SetTemporaryPassword = %v", err)
 	}
 	rt := e.route(t, "authLoginPassword")
-	r := requestAt(testOrigin, rt.Path, rt, jsonBody(t, LoginRequest{Username: "alice", Password: issued.Password.Reveal()}))
+	r := requestAt(testOrigin, rt.Path, rt, jsonBody(t, LoginRequest{Username: "alice@home", Password: issued.Password.Reveal()}))
 	r.Header.Set("X-Forwarded-Proto", "http")
 	if r.TLS == nil {
 		t.Fatal("the request reached the app without TLS, want the proxy's TLS hop")

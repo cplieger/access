@@ -46,15 +46,15 @@ func TestForeignCookieNeverLooksUpTypedName(t *testing.T) {
 		t.Helper()
 		fs := newFaultStore()
 		p := newPW(t, pwOptions{store: fs, limiter: ipLimit(1)})
-		alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		passwordUser(t, p.mem, p.hasher, "bob", goodPassword)
+		alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+		passwordUser(t, p.mem, p.hasher, "bob@home", goodPassword)
 		return p, fs, alice
 	}
-	for _, typed := range []string{"bob", "nobody"} {
+	for _, typed := range []string{"bob@home", "nobody"} {
 		t.Run("typing_"+typed+"_from_a_full_IP", func(t *testing.T) {
 			t.Parallel()
 			p, fs, alice := setup(t)
-			if _, err := p.login(t.Context(), clientAt(1), "carol", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+			if _, err := p.login(t.Context(), clientAt(1), "carol@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 				t.Fatalf("the IP's one attempt = %v, want ErrInvalidCredentials", err)
 			}
 			c := clientAt(1)
@@ -75,7 +75,7 @@ func TestForeignCookieNeverLooksUpTypedName(t *testing.T) {
 		c := clientAt(2)
 		c.Device = p.limiter.DeviceCookie(ratelimit.UserKey(alice.ID), 0, access.Secret{})
 		fs.resetRecord()
-		if _, err := p.login(t.Context(), c, "alice", goodPassword); err != nil {
+		if _, err := p.login(t.Context(), c, "alice@home", goodPassword); err != nil {
 			t.Fatalf("alice's known browser = %v, want a sign-in", err)
 		}
 		calls := fs.recorded()
@@ -93,16 +93,16 @@ func TestForeignCookieNeverLooksUpTypedName(t *testing.T) {
 		p, _, alice := setup(t)
 		c := clientAt(2)
 		c.Device = p.limiter.DeviceCookie(ratelimit.UserKey(alice.ID), 0, access.Secret{})
-		if _, err := p.login(t.Context(), c, "bob", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := p.login(t.Context(), c, "bob@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("alice's cookie typing a wrong password for bob = %v, want ErrInvalidCredentials", err)
 		}
-		untrusted, _ := failureOf(t, p.mem, p.svc, "bob", access.MethodPassword, false)
-		if _, found := failureOf(t, p.mem, p.svc, "bob", access.MethodPassword, true); found || untrusted.Count != 1 {
+		untrusted, _ := failureOf(t, p.mem, p.svc, "bob@home", access.MethodPassword, false)
+		if _, found := failureOf(t, p.mem, p.svc, "bob@home", access.MethodPassword, true); found || untrusted.Count != 1 {
 			t.Errorf("bob's untrusted record = %+v, trusted record found = %t, want the failure counted as a new device's", untrusted, found)
 		}
 		c.Peer = clientAt(3).Peer // the IP's one attempt is spent
-		in, err := p.login(t.Context(), c, "bob", goodPassword)
-		if err != nil || in.User == nil || in.User.Username != "bob" {
+		in, err := p.login(t.Context(), c, "bob@home", goodPassword)
+		if err != nil || in.User == nil || in.User.Username != "bob@home" {
 			t.Fatalf("alice's cookie typing bob's password = %+v, %v, want bob signed in", in.User, err)
 		}
 	})
@@ -115,11 +115,11 @@ func TestForeignCookieNeverLooksUpTypedName(t *testing.T) {
 		}
 		c := clientAt(2)
 		c.Device = p.limiter.DeviceCookie(ratelimit.UserKey(alice.ID), 0, access.Secret{})
-		if _, err := p.login(t.Context(), c, "alice", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := p.login(t.Context(), c, "alice@home", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("a disabled account's known browser = %v, want ErrInvalidCredentials", err)
 		}
-		untrusted, _ := failureOf(t, p.mem, p.svc, "alice", access.MethodPassword, false)
-		if _, found := failureOf(t, p.mem, p.svc, "alice", access.MethodPassword, true); found || untrusted.Count != 1 {
+		untrusted, _ := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword, false)
+		if _, found := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword, true); found || untrusted.Count != 1 {
 			t.Errorf("untrusted record = %+v, trusted record found = %t, want the failure counted as a new device's", untrusted, found)
 		}
 	})
@@ -144,7 +144,7 @@ func TestTrustedWindowCountsEveryTry(t *testing.T) {
 				edit(c)
 			}
 		}})
-		return p, fs, passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		return p, fs, passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	}
 	browser := func(p *pwFixture, i int, u *access.User) account.Client {
 		c := clientAt(i)
@@ -156,12 +156,12 @@ func TestTrustedWindowCountsEveryTry(t *testing.T) {
 	asNewDevice := func(t *testing.T, p *pwFixture, fs *faultStore, c account.Client, i int) {
 		t.Helper()
 		fs.resetRecord()
-		if _, err := p.login(t.Context(), c, "alice", goodPassword); err != nil {
+		if _, err := p.login(t.Context(), c, "alice@home", goodPassword); err != nil {
 			t.Fatalf("a try past the window = %v, want a sign-in as a new device", err)
 		}
 		past := callNames(fs.recorded())
 		fs.resetRecord()
-		if _, err := p.login(t.Context(), clientAt(i), "alice", goodPassword); err != nil {
+		if _, err := p.login(t.Context(), clientAt(i), "alice@home", goodPassword); err != nil {
 			t.Fatalf("a sign-in without a cookie = %v", err)
 		}
 		if plain := callNames(fs.recorded()); !slices.Equal(past, plain) {
@@ -171,19 +171,19 @@ func TestTrustedWindowCountsEveryTry(t *testing.T) {
 	t.Run("every_browser_and_every_answer", func(t *testing.T) {
 		t.Parallel()
 		p, fs, alice := setup(t, nil)
-		bob := passwordUser(t, p.mem, p.hasher, "bob", goodPassword)
-		if _, err := p.login(t.Context(), browser(p, 1, alice), "alice", goodPassword); err != nil {
+		bob := passwordUser(t, p.mem, p.hasher, "bob@home", goodPassword)
+		if _, err := p.login(t.Context(), browser(p, 1, alice), "alice@home", goodPassword); err != nil {
 			t.Fatalf("alice's first browser = %v, want a sign-in", err)
 		}
-		if _, err := p.login(t.Context(), browser(p, 2, alice), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := p.login(t.Context(), browser(p, 2, alice), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("alice's second browser = %v, want ErrInvalidCredentials", err)
 		}
-		if _, err := p.login(t.Context(), browser(p, 3, alice), "bob", goodPassword); err != nil {
+		if _, err := p.login(t.Context(), browser(p, 3, alice), "bob@home", goodPassword); err != nil {
 			t.Fatalf("alice's third browser typing bob = %v, want bob signed in", err)
 		}
 		asNewDevice(t, p, fs, browser(p, 4, alice), 5)
 		fs.resetRecord()
-		if _, err := p.login(t.Context(), browser(p, 6, bob), "bob", goodPassword); err != nil {
+		if _, err := p.login(t.Context(), browser(p, 6, bob), "bob@home", goodPassword); err != nil {
 			t.Fatalf("bob's browser after alice's window filled = %v, want a sign-in", err)
 		}
 		if names := callNames(fs.recorded()); len(names) == 0 || names[0] != "UserByID" {
@@ -200,7 +200,7 @@ func TestTrustedWindowCountsEveryTry(t *testing.T) {
 		}
 		for i := range limit + 2 {
 			fs.resetRecord()
-			if _, err := p.login(t.Context(), c, "alice", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+			if _, err := p.login(t.Context(), c, "alice@home", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 				t.Fatalf("a disabled account's cookie = %v, want ErrInvalidCredentials", err)
 			}
 			want := 0
@@ -219,7 +219,7 @@ func TestTrustedWindowCountsEveryTry(t *testing.T) {
 		c.Device = p.limiter.DeviceCookie(ratelimit.UserKey(1<<40), 0, access.Secret{})
 		for i := range limit {
 			fs.resetRecord()
-			if _, err := p.login(t.Context(), c, "alice", goodPassword); err != nil {
+			if _, err := p.login(t.Context(), c, "alice@home", goodPassword); err != nil {
 				t.Fatalf("a missing user's cookie typing alice = %v, want alice signed in as a new device", err)
 			}
 			if names := callNames(fs.recorded()); len(names) == 0 || names[0] != "UserByID" || byIDReads(fs) != 1 {
@@ -235,29 +235,29 @@ func TestTrustedWindowCountsEveryTry(t *testing.T) {
 			c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour}
 		})
 		for i := range limit {
-			if _, err := p.login(t.Context(), browser(p, 10+i, alice), "alice", goodPassword); err != nil {
+			if _, err := p.login(t.Context(), browser(p, 10+i, alice), "alice@home", goodPassword); err != nil {
 				t.Fatalf("alice's browser %d = %v, want a sign-in", i, err)
 			}
 		}
-		if _, err := p.login(t.Context(), clientAt(20), "carol", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := p.login(t.Context(), clientAt(20), "carol@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("the address's one attempt = %v, want ErrInvalidCredentials", err)
 		}
 		fs.resetRecord()
-		_, err := p.login(t.Context(), browser(p, 20, alice), "alice", goodPassword)
+		_, err := p.login(t.Context(), browser(p, 20, alice), "alice@home", goodPassword)
 		if refused, ok := errors.AsType[*ratelimit.RefusedError](err); !ok || refused.Dimension != "ip" {
 			t.Errorf("a try past the window from a full IP = %v, want the IP's refusal", err)
 		}
 		if names := callNames(fs.recorded()); len(names) != 0 {
 			t.Errorf("a try past the window from a full IP made the store calls %v, want none", names)
 		}
-		if _, err := p.login(t.Context(), clientAt(21), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := p.login(t.Context(), clientAt(21), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("alice's one new-device failure = %v, want ErrInvalidCredentials", err)
 		}
-		_, err = p.login(t.Context(), browser(p, 22, alice), "alice", goodPassword)
+		_, err = p.login(t.Context(), browser(p, 22, alice), "alice@home", goodPassword)
 		if !errors.Is(err, account.ErrInvalidCredentials) || failreason.Of(err) != failreason.AccountLimited {
 			t.Errorf("a try past the window on a full new-device window = %v (reason %q), want the masked answer", err, failreason.Of(err))
 		}
-		if rec, _ := failureOf(t, p.mem, p.svc, "alice", access.MethodPassword, false); rec.Count != 1 {
+		if rec, _ := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword, false); rec.Count != 1 {
 			t.Errorf("alice's new-device record = %+v after the masked try, want its one failure alone", rec)
 		}
 	})
@@ -287,7 +287,7 @@ func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 	setup := func(t *testing.T, edit func(*ratelimit.Config)) (*sfFixture, *access.User, []byte) {
 		t.Helper()
 		f := fixture(t, account.Rules{}, edit)
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		return f, u, sealTOTP(t, f.mem, f.sealer, u)
 	}
 	// fullAccountWindow fills alice's window of attempts without a device
@@ -295,7 +295,7 @@ func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 	fullAccountWindow := func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour} }
 	fillAccountWindow := func(t *testing.T, f *sfFixture) {
 		t.Helper()
-		if _, err := f.login(t.Context(), clientAt(9), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := f.login(t.Context(), clientAt(9), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("the window's one new-device failure = %v, want ErrInvalidCredentials", err)
 		}
 	}
@@ -324,7 +324,7 @@ func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 	}
 	ticketFrom := func(t *testing.T, f *sfFixture, c account.Client, methods ...access.Method) access.Secret {
 		t.Helper()
-		out, err := f.step1(t.Context(), c, "alice", goodPassword)
+		out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
 		return pending(t, out, err, account.NextSecondFactor, methods...).Ticket
 	}
 	// countedTrusted makes one wrong-code try on ticket from c and answers
@@ -334,8 +334,8 @@ func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 		if _, err := f.svc.SignInWithCode(t.Context(), c, ticket, wrongCodeAt(secret, f.now())); codeReason(err) != account.ReasonCodeInvalid {
 			t.Fatalf("a wrong code = %v, want ReasonCodeInvalid", err)
 		}
-		trusted, inTrusted := totpFailures(t, f.mem, f.svc, "alice", true)
-		untrusted, inUntrusted := totpFailures(t, f.mem, f.svc, "alice", false)
+		trusted, inTrusted := totpFailures(t, f.mem, f.svc, "alice@home", true)
+		untrusted, inUntrusted := totpFailures(t, f.mem, f.svc, "alice@home", false)
 		switch {
 		case inTrusted && trusted.Count == 1 && !inUntrusted:
 			return true
@@ -348,7 +348,7 @@ func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 	t.Run("step_ones_cookie_keeps_its_trust", func(t *testing.T) {
 		t.Parallel()
 		f, _, secret := setup(t, nil)
-		x := f.knownDevice("alice")
+		x := f.knownDevice("alice@home")
 		if !countedTrusted(t, f, from(1, x), ticketFrom(t, f, from(1, x), access.MethodTOTP), secret) {
 			t.Error("a second step from step 1's known browser counted as a new device's")
 		}
@@ -358,7 +358,7 @@ func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 	t.Run("a_fresh_seal_of_step_ones_device_keeps_its_trust", func(t *testing.T) {
 		t.Parallel()
 		f, u, secret := setup(t, nil)
-		x := f.knownDevice("alice")
+		x := f.knownDevice("alice@home")
 		ticket := ticketFrom(t, f, from(1, x), access.MethodTOTP)
 		if !countedTrusted(t, f, from(1, f.limiter.DeviceCookie(ratelimit.UserKey(u.ID), 0, x)), ticket, secret) {
 			t.Error("a second step from a fresh seal of step 1's device counted as a new device's")
@@ -372,7 +372,7 @@ func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 		t.Run(name+"_is_a_new_device", func(t *testing.T) {
 			t.Parallel()
 			f, _, secret := setup(t, nil)
-			step1, step2 := cookies(f.knownDevice("alice"), f.knownDevice("alice"))
+			step1, step2 := cookies(f.knownDevice("alice@home"), f.knownDevice("alice@home"))
 			if countedTrusted(t, f, from(1, step2), ticketFrom(t, f, from(1, step1), access.MethodTOTP), secret) {
 				t.Error("a second step trusted a cookie step 1 did not")
 			}
@@ -381,7 +381,7 @@ func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 	t.Run("a_try_past_the_trusted_window_stays_a_new_device", func(t *testing.T) {
 		t.Parallel()
 		f, _, secret := setup(t, nil)
-		x := f.knownDevice("alice")
+		x := f.knownDevice("alice@home")
 		ticketFrom(t, f, from(1, x), access.MethodTOTP)
 		past := ticketFrom(t, f, from(1, x), access.MethodTOTP)
 		if countedTrusted(t, f, from(1, x), past, secret) {
@@ -395,7 +395,7 @@ func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 	for name, swap := range map[string]bool{"keeps_step_ones_cookie": false, "refuses_another_cookie": true} {
 		finish := func(f *sfFixture, x access.Secret) account.Client {
 			if swap {
-				return from(1, f.knownDevice("alice"))
+				return from(1, f.knownDevice("alice@home"))
 			}
 			return from(1, x)
 		}
@@ -403,7 +403,7 @@ func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 			t.Parallel()
 			f, u, _ := setup(t, fullAccountWindow)
 			storeKnownRecoveryCode(t, f, u)
-			x, other := f.knownDevice("alice"), f.knownDevice("alice")
+			x, other := f.knownDevice("alice@home"), f.knownDevice("alice@home")
 			ticket := ticketFrom(t, f, from(1, x), access.MethodTOTP, access.MethodRecoveryCode)
 			out, err := f.svc.SignInWithRecoveryCode(t.Context(), from(1, other), ticket, knownRecoveryShown)
 			replaced := recovered(t, out, err, access.MethodTOTP, access.MethodPasskey).Ticket
@@ -413,11 +413,11 @@ func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 		t.Run("a_staged_password_ticket_"+name, func(t *testing.T) {
 			t.Parallel()
 			f := fixture(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, fullAccountWindow)
-			mustOwner(t, f.mem, "root")
-			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			mustOwner(t, f.mem, "root@home")
+			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			temporary := issueTemp(t, f, account.OutOfBand("cli"), alice)
-			x, other := f.knownDevice("alice"), f.knownDevice("alice")
-			out, err := f.step1(t.Context(), from(1, x), "alice", temporary)
+			x, other := f.knownDevice("alice@home"), f.knownDevice("alice@home")
+			out, err := f.step1(t.Context(), from(1, x), "alice@home", temporary)
 			ticket := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
 			out, err = f.svc.SetCredentialPassword(t.Context(), from(1, other), ticket, access.NewSecret(chosenPassword))
 			staged := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
@@ -438,22 +438,22 @@ func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 		}
 		f, u, _ := setup(t, nil)
 		storeKnownRecoveryCode(t, f, u)
-		x := f.knownDevice("alice")
+		x := f.knownDevice("alice@home")
 		bound(t, f, "a password from a new device", ticketFrom(t, f, from(2, access.Secret{}), access.MethodTOTP, access.MethodRecoveryCode), false)
 		ticket := ticketFrom(t, f, from(1, x), access.MethodTOTP, access.MethodRecoveryCode)
 		bound(t, f, "a password from a known browser", ticket, true)
 		out, err := f.svc.SignInWithRecoveryCode(t.Context(), from(1, x), ticket, knownRecoveryShown)
 		bound(t, f, "the recovered replacement", recovered(t, out, err, access.MethodTOTP, access.MethodPasskey).Ticket, true)
 		g := fixture(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, nil)
-		mustOwner(t, g.mem, "root")
-		alice := passwordUser(t, g.mem, g.hasher, "alice", goodPassword)
-		y := g.knownDevice("alice")
-		out, err = g.step1(t.Context(), from(1, y), "alice", issueTemp(t, g, account.OutOfBand("cli"), alice))
+		mustOwner(t, g.mem, "root@home")
+		alice := passwordUser(t, g.mem, g.hasher, "alice@home", goodPassword)
+		y := g.knownDevice("alice@home")
+		out, err = g.step1(t.Context(), from(1, y), "alice@home", issueTemp(t, g, account.OutOfBand("cli"), alice))
 		ticket = pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
 		bound(t, g, "a temporary password from a known browser", ticket, true)
 		out, err = g.svc.SetCredentialPassword(t.Context(), from(1, y), ticket, access.NewSecret(chosenPassword))
 		bound(t, g, "the staged replacement", pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket, true)
-		out, err = g.step1(t.Context(), from(3, access.Secret{}), "alice", issueTemp(t, g, account.OutOfBand("cli"), alice))
+		out, err = g.step1(t.Context(), from(3, access.Secret{}), "alice@home", issueTemp(t, g, account.OutOfBand("cli"), alice))
 		bound(t, g, "a temporary password from a new device", pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket, false)
 	})
 }
@@ -472,15 +472,15 @@ func TestPasskeySecondStepKeepsStepOnesDevice(t *testing.T) {
 				rules:   func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} },
 				limiter: func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour} },
 			})
-			u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+			u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 			dev := accesstest.NewPasskeyDevice(t)
 			p.enrol(t, u, dev)
 			x := p.limiter.DeviceCookie(ratelimit.UserKey(u.ID), 0, access.Secret{})
 			step1 := clientAt(1)
 			step1.Device = x
-			out, err := p.step1(t.Context(), step1, "alice", goodPassword)
+			out, err := p.step1(t.Context(), step1, "alice@home", goodPassword)
 			ticket := pending(t, out, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode).Ticket
-			if _, err := p.login(t.Context(), clientAt(9), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+			if _, err := p.login(t.Context(), clientAt(9), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 				t.Fatalf("the window's one new-device failure = %v, want ErrInvalidCredentials", err)
 			}
 			finish := clientAt(1)

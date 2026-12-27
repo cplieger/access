@@ -113,12 +113,12 @@ func TestPasskeyOffRPOrigin_WebAuthnL3RPID(t *testing.T) {
 			t.Run(cfg.name+"/second_factor_"+h.host, func(t *testing.T) {
 				t.Parallel()
 				f := newSF(t, account.Rules{HTTPSOrigin: testHTTPSOrigin}, pwOptions{edit: withRP})
-				u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+				u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 				storeTOTP(t, f.mem, u)
 				addPasskey(t, f.mem, u, cfg.rp.ID())
 				c := clientAt(1)
 				c.Host, c.Origin = h.host, originOf("https://"+h.host)
-				out, err := f.step1(t.Context(), c, "alice", goodPassword)
+				out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
 				want := []access.Method{access.MethodTOTP}
 				if on {
 					want = append(want, access.MethodPasskey)
@@ -128,10 +128,10 @@ func TestPasskeyOffRPOrigin_WebAuthnL3RPID(t *testing.T) {
 			t.Run(cfg.name+"/enrol_"+h.host, func(t *testing.T) {
 				t.Parallel()
 				f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{edit: withRP})
-				passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+				passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 				c := clientAt(1)
-				c.Host, c.Origin, c.Device = h.host, originOf("https://"+h.host), f.knownDevice("alice")
-				out, err := f.step1(t.Context(), c, "alice", goodPassword)
+				c.Host, c.Origin, c.Device = h.host, originOf("https://"+h.host), f.knownDevice("alice@home")
+				out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
 				want := []access.Method{access.MethodTOTP}
 				if on {
 					want = append(want, access.MethodPasskey)

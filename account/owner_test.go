@@ -87,32 +87,32 @@ func TestMigrationPrefersBreakGlass(t *testing.T) {
 		{
 			name: "earliest_admin_with_the_path",
 			users: []access.User{
-				{Username: "ex", Role: access.RoleAdmin, PasswordHash: someHash, CreatedAt: t0},
-				{Username: "bare", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0.Add(time.Hour)},
-				{Username: "late", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0.Add(3 * time.Hour)},
-				{Username: "local", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0.Add(2 * time.Hour)},
-				{Username: "user", Role: access.RoleUser, Enabled: true, PasswordHash: someHash, CreatedAt: t0},
+				{Username: "ex@home", Role: access.RoleAdmin, PasswordHash: someHash, CreatedAt: t0},
+				{Username: "bare@home", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0.Add(time.Hour)},
+				{Username: "late@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0.Add(3 * time.Hour)},
+				{Username: "local@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0.Add(2 * time.Hour)},
+				{Username: "user@home", Role: access.RoleUser, Enabled: true, PasswordHash: someHash, CreatedAt: t0},
 			},
-			wantOwners: []string{"local"},
+			wantOwners: []string{"local@home"},
 		},
 		{
 			name: "passkey_admin_passed_over",
 			users: []access.User{
-				{Username: "pk", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0},
-				{Username: "pw", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0.Add(time.Hour)},
+				{Username: "pk@home", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0},
+				{Username: "pw@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0.Add(time.Hour)},
 			},
-			passkeys:   []string{"pk"},
-			wantOwners: []string{"pw"},
+			passkeys:   []string{"pk@home"},
+			wantOwners: []string{"pw@home"},
 		},
 		{
 			name: "no_admin_holds_the_path",
 			users: []access.User{
-				{Username: "sso", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "s"}},
-				{Username: "later", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0.Add(time.Hour)},
-				{Username: "pk", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0.Add(2 * time.Hour)},
+				{Username: "sso@home", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "s"}},
+				{Username: "later@home", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0.Add(time.Hour)},
+				{Username: "pk@home", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0.Add(2 * time.Hour)},
 			},
-			passkeys:   []string{"pk"},
-			wantOwners: []string{"sso"},
+			passkeys:   []string{"pk@home"},
+			wantOwners: []string{"sso@home"},
 			wantDetail: account.LogDetailOwnerNeedsBreakGlass,
 			wantErrors: 1,
 		},
@@ -161,20 +161,20 @@ func TestMigrationPrefersBreakGlass(t *testing.T) {
 	t.Run("an_owner_exists", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{})
-		mustOwner(t, f.mem, "late")
-		storeUser(t, f.mem, access.User{Username: "early", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
+		mustOwner(t, f.mem, "late@home")
+		storeUser(t, f.mem, access.User{Username: "early@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
 		if _, err := restart(t, f); err != nil {
 			t.Fatalf("New = %v", err)
 		}
-		if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"late"}) || len(ownerEntries(t, f.mem)) != 0 {
+		if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"late@home"}) || len(ownerEntries(t, f.mem)) != 0 {
 			t.Errorf("owners = %v, entries %v; want late alone and nothing journalled", got, ownerEntries(t, f.mem))
 		}
 	})
 	t.Run("no_enabled_admin", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{})
-		storeUser(t, f.mem, access.User{Username: "ex", Role: access.RoleAdmin, PasswordHash: someHash, CreatedAt: t0})
-		storeUser(t, f.mem, access.User{Username: "user", Role: access.RoleUser, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
+		storeUser(t, f.mem, access.User{Username: "ex@home", Role: access.RoleAdmin, PasswordHash: someHash, CreatedAt: t0})
+		storeUser(t, f.mem, access.User{Username: "user@home", Role: access.RoleUser, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
 		_, err := restart(t, f)
 		if !errors.Is(err, account.ErrNoOwner) || !strings.Contains(err.Error(), "enable an admin") {
 			t.Errorf("New = %v, want ErrNoOwner naming the store repair", err)
@@ -198,7 +198,7 @@ func TestMigrationPrefersBreakGlass(t *testing.T) {
 func TestSetupMarksOwner(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{rules: noSetupToken})
-	in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}))
+	in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)}))
 	if err != nil {
 		t.Fatalf("SetupWithPassword = %v", err)
 	}
@@ -216,9 +216,9 @@ func TestSetOwner(t *testing.T) {
 	t.Run("needs_the_break_glass_path", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{})
-		owner := mustOwner(t, p.mem, "owner")
+		owner := mustOwner(t, p.mem, "owner@home")
 		pr := p.sessionPrincipal(t, owner, time.Now())
-		passkeyOnly := storeUser(t, p.mem, access.User{Username: "pk", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0})
+		passkeyOnly := storeUser(t, p.mem, access.User{Username: "pk@home", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0})
 		if err := p.mem.CreatePasskey(t.Context(), &access.PasskeyCredential{UserID: passkeyOnly.ID, CredentialID: []byte("pk-cred"), RPID: p.rp.ID(), CreatedAt: t0}); err != nil {
 			t.Fatalf("CreatePasskey: %v", err)
 		}
@@ -227,11 +227,11 @@ func TestSetOwner(t *testing.T) {
 			name   string
 			reason string
 		}{
-			{name: "password_admin", user: access.User{Username: "pw", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash}},
-			{name: "no_method", reason: account.ReasonOwnerNeedsBreakGlass, user: access.User{Username: "bare", Role: access.RoleAdmin, Enabled: true}},
-			{name: "oidc_only", reason: account.ReasonOwnerNeedsBreakGlass, user: access.User{Username: "sso", Role: access.RoleAdmin, Enabled: true, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "s"}}},
-			{name: "role_user", reason: account.ReasonOwnerNeedsBreakGlass, user: access.User{Username: "plain", Role: access.RoleUser, Enabled: true, PasswordHash: someHash}},
-			{name: "disabled_admin", reason: account.ReasonOwnerNeedsBreakGlass, user: access.User{Username: "off", Role: access.RoleAdmin, PasswordHash: someHash}},
+			{name: "password_admin", user: access.User{Username: "pw@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash}},
+			{name: "no_method", reason: account.ReasonOwnerNeedsBreakGlass, user: access.User{Username: "bare@home", Role: access.RoleAdmin, Enabled: true}},
+			{name: "oidc_only", reason: account.ReasonOwnerNeedsBreakGlass, user: access.User{Username: "sso@home", Role: access.RoleAdmin, Enabled: true, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "s"}}},
+			{name: "role_user", reason: account.ReasonOwnerNeedsBreakGlass, user: access.User{Username: "plain@home", Role: access.RoleUser, Enabled: true, PasswordHash: someHash}},
+			{name: "disabled_admin", reason: account.ReasonOwnerNeedsBreakGlass, user: access.User{Username: "off@home", Role: access.RoleAdmin, PasswordHash: someHash}},
 		} {
 			u := storeUser(t, p.mem, tc.user)
 			got, err := p.svc.SetOwner(t.Context(), account.As(pr), u.ID, true)
@@ -250,9 +250,9 @@ func TestSetOwner(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		f := newFixture(t, keyOptions(options{store: fs}, nil))
-		owner := mustOwner(t, f.mem, "owner")
-		admin := storeUser(t, f.mem, access.User{Username: "admin", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash})
-		target := storeUser(t, f.mem, access.User{Username: "target", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash})
+		owner := mustOwner(t, f.mem, "owner@home")
+		admin := storeUser(t, f.mem, access.User{Username: "admin@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash})
+		target := storeUser(t, f.mem, access.User{Username: "target@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash})
 		for _, tc := range []struct {
 			want  error
 			actor account.Actor
@@ -298,8 +298,8 @@ func TestSetOwner(t *testing.T) {
 	t.Run("last_owner", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{})
-		owner := mustOwner(t, f.mem, "owner")
-		storeUser(t, f.mem, access.User{Username: "admin", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash})
+		owner := mustOwner(t, f.mem, "owner@home")
+		storeUser(t, f.mem, access.User{Username: "admin@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash})
 		pr := f.sessionPrincipal(t, owner, time.Now())
 		if _, err := f.svc.SetOwner(t.Context(), account.As(pr), owner.ID, false); reason(err) != account.ReasonLastOwner {
 			t.Errorf("the last owner removing its own flag = %v, want last_owner", err)
@@ -324,9 +324,9 @@ func TestOwnerProtections(t *testing.T) {
 	t.Parallel()
 	fs := newFaultStore()
 	f := newFixture(t, options{store: fs})
-	owner := mustOwner(t, f.mem, "owner")
-	other := mustOwner(t, f.mem, "other")
-	admin := storeUser(t, f.mem, access.User{Username: "admin", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash})
+	owner := mustOwner(t, f.mem, "owner@home")
+	other := mustOwner(t, f.mem, "other@home")
+	admin := storeUser(t, f.mem, access.User{Username: "admin@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash})
 	byAdmin := f.sessionPrincipal(t, admin, time.Now())
 	byOther := f.sessionPrincipal(t, other, time.Now())
 	for _, tc := range []struct {
@@ -396,9 +396,9 @@ func TestOwnerWritesRereadTheSession(t *testing.T) {
 			t.Run(name+"_"+ended, func(t *testing.T) {
 				t.Parallel()
 				f, root := modeFixture(t, pwOptions{})
-				ann := storeUser(t, f.mem, access.User{Username: "ann", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash})
+				ann := storeUser(t, f.mem, access.User{Username: "ann@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash})
 				key := f.mint(t, socket, ann.ID, account.NewKey{Label: uniqueLabel()})
-				gone := mustOwner(t, f.mem, "gone")
+				gone := mustOwner(t, f.mem, "gone@home")
 				p := f.sessionPrincipal(t, gone, time.Now())
 				if err := end(t, f, root, gone, p); err != nil {
 					t.Fatalf("end gone's session = %v", err)
@@ -432,7 +432,7 @@ func TestOwnerWritesNeedARecentSignInWhenTheyRun(t *testing.T) {
 			t.Parallel()
 			fs, clock := newFaultStore(), laterClock()
 			f, root := modeFixture(t, pwOptions{store: fs, edit: func(c *account.Config) { c.Now = clock.now }})
-			ann := storeUser(t, f.mem, access.User{Username: "ann", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash})
+			ann := storeUser(t, f.mem, access.User{Username: "ann@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash})
 			a := account.As(f.sessionPrincipal(t, root, time.Now()))
 			fs.onUpdate(func(context.Context, int) { clock.add(15 * time.Minute) })
 			if err := write(t, f, a, ann); !errors.Is(err, access.ErrRecentAuthRequired) {
@@ -450,13 +450,13 @@ func TestOwnerWritesNeedARecentSignInWhenTheyRun(t *testing.T) {
 func TestRecreatedAccountIsNoOwner(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{})
-	owner := mustOwner(t, f.mem, "owner")
-	gone := mustOwner(t, f.mem, "gone")
+	owner := mustOwner(t, f.mem, "owner@home")
+	gone := mustOwner(t, f.mem, "gone@home")
 	pr := f.sessionPrincipal(t, owner, time.Now())
 	if err := f.svc.DeleteUser(t.Context(), pr, gone.ID); err != nil {
 		t.Fatalf("DeleteUser = %v", err)
 	}
-	again, err := f.svc.CreateUser(t.Context(), account.As(pr), account.NewUser{Username: "gone", Role: access.RoleAdmin})
+	again, err := f.svc.CreateUser(t.Context(), account.As(pr), account.NewUser{Username: "gone@home", Role: access.RoleAdmin})
 	if err != nil {
 		t.Fatalf("CreateUser = %v", err)
 	}

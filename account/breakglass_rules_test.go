@@ -152,9 +152,9 @@ func TestRemediationNamesTheRulesFix(t *testing.T) {
 	t.Run("rule_held", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, ruled(), pwOptions{})
-		root := storeHolding(t, f, "root", true, access.MethodPassword)
-		passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
-		weak, err := f.login(t.Context(), localClient, "bob", goodPassword)
+		root := storeHolding(t, f, "root@home", true, access.MethodPassword)
+		passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
+		weak, err := f.login(t.Context(), localClient, "bob@home", goodPassword)
 		if err != nil {
 			t.Fatalf("bob's password sign-in = %v", err)
 		}
@@ -201,7 +201,7 @@ func TestTemporaryPasswordLeadsSomewhere(t *testing.T) {
 		owner, disabled bool
 		refused         bool
 	}{
-		{name: "owner", r: ruled(), owner: true},
+		{name: "owner@home", r: ruled(), owner: true},
 		{name: "owner_password_off", r: ruled(offPassword), owner: true, refused: true},
 		{name: "disabled_owner_password_off", r: ruled(offPassword), owner: true, disabled: true, refused: true},
 		{name: "owner_rule_on", r: ruled(onRule), owner: true},
@@ -212,8 +212,8 @@ func TestTemporaryPasswordLeadsSomewhere(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, tc.r, tc.o)
-			mustOwner(t, f.mem, "root")
-			u := mustUser(t, f.mem, "ann", access.RoleUser)
+			mustOwner(t, f.mem, "root@home")
+			u := mustUser(t, f.mem, "ann@home", access.RoleUser)
 			if tc.owner {
 				u.Role, u.Owner = access.RoleAdmin, true
 			}
@@ -277,13 +277,13 @@ func TestTemporaryPasswordAsThePath(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, ruled(), tc.o)
-			root := mustOwner(t, f.mem, "root")
+			root := mustOwner(t, f.mem, "root@home")
 			if _, err := f.svc.SetTemporaryPassword(t.Context(), socket, root.ID, account.TemporaryPasswordOptions{}); err != nil {
 				t.Fatalf("SetTemporaryPassword = %v", err)
 			}
 			for _, trusted := range tc.locked {
 				rec := account.FailureCount{
-					Name: account.FailureName(f.svc, "root"), Method: access.MethodPassword, Trusted: trusted,
+					Name: account.FailureName(f.svc, "root@home"), Method: access.MethodPassword, Trusted: trusted,
 					Count: account.FailureCap, Locked: true, LockedAt: time.Now().Truncate(time.Millisecond),
 				}
 				if err := f.mem.PutAuthFailure(t.Context(), rec); err != nil {
@@ -305,8 +305,8 @@ func TestTemporaryPasswordAsThePath(t *testing.T) {
 func TestDisabledOwnerIsHelpedAsAnOwner(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, ruled(), pwOptions{})
-	root := storeHolding(t, f, "root", true, access.MethodPassword)
-	ann := mustOwner(t, f.mem, "ann")
+	root := storeHolding(t, f, "root@home", true, access.MethodPassword)
+	ann := mustOwner(t, f.mem, "ann@home")
 	ann.Enabled = false
 	if err := f.mem.UpdateUser(t.Context(), ann); err != nil {
 		t.Fatalf("UpdateUser: %v", err)
@@ -319,19 +319,19 @@ func TestDisabledOwnerIsHelpedAsAnOwner(t *testing.T) {
 		t.Fatalf("SetTemporaryPassword for a disabled owner = dormant %t, %v; want one that signs in", issued.Dormant, err)
 	}
 	// Nobody gets in before an owner enables the account, and the try spends nothing.
-	if out, err := f.step1(t.Context(), localClient, "ann", issued.Password.Reveal()); err == nil {
+	if out, err := f.step1(t.Context(), localClient, "ann@home", issued.Password.Reveal()); err == nil {
 		t.Fatalf("a disabled owner's temporary password answered %+v, want a refusal", out)
 	}
 	if _, err := f.svc.UpdateUser(t.Context(), f.sessionPrincipal(t, root.u, time.Now()), ann.ID, account.UserChange{Enabled: new(true)}); err != nil {
 		t.Errorf("enabling the owner who holds it = %v", err)
 	}
-	out, err := f.step1(t.Context(), localClient, "ann", issued.Password.Reveal())
+	out, err := f.step1(t.Context(), localClient, "ann@home", issued.Password.Reveal())
 	step := pending(t, out, err, account.NextSetCredential, access.MethodPassword)
 	set, err := f.svc.SetCredentialPassword(t.Context(), localClient, step.Ticket, access.NewSecret(chosenPassword))
 	if err != nil || set.CredentialSet == nil {
 		t.Fatalf("SetCredentialPassword = %+v, %v; want the password set", set, err)
 	}
-	if in, err := f.step1(t.Context(), localClient, "ann", chosenPassword); err != nil || in.Pending != nil {
+	if in, err := f.step1(t.Context(), localClient, "ann@home", chosenPassword); err != nil || in.Pending != nil {
 		t.Errorf("signing in with the chosen password = %+v, %v; want a session", in, err)
 	}
 }
@@ -345,12 +345,12 @@ func TestLinkedDisabledOwnerIsHelped(t *testing.T) {
 		t.Run(mode.String(), func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, ruled(), pwOptions{})
-			mustOwner(t, f.mem, "root")
-			ann := mustOwner(t, f.mem, "ann")
+			mustOwner(t, f.mem, "root@home")
+			ann := mustOwner(t, f.mem, "ann@home")
 			ann.Enabled = false
-			linkIdentity(t, f.mem, ann, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "ann"})
-			bob := mustUser(t, f.mem, "bob", access.RoleUser)
-			linkIdentity(t, f.mem, bob, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "bob"})
+			linkIdentity(t, f.mem, ann, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "ann@home"})
+			bob := mustUser(t, f.mem, "bob@home", access.RoleUser)
+			linkIdentity(t, f.mem, bob, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "bob@home"})
 			if err := f.mem.SetSSOMode(t.Context(), mode); err != nil {
 				t.Fatalf("SetSSOMode: %v", err)
 			}
@@ -369,9 +369,9 @@ func TestLinkedDisabledOwnerIsHelped(t *testing.T) {
 func TestRelinkThatLeadsNowhere(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, ruled(offPassword), pwOptions{})
-	mustOwner(t, f.mem, "root")
-	ann := mustOwner(t, f.mem, "ann")
-	id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "ann"}
+	mustOwner(t, f.mem, "root@home")
+	ann := mustOwner(t, f.mem, "ann@home")
+	id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "ann@home"}
 	linkIdentity(t, f.mem, ann, id)
 	if _, err := f.svc.AdminRelinkOIDC(t.Context(), socket, ann.ID, account.TemporaryPasswordOptions{}); !errors.Is(err, account.ErrNoUsableMethod) {
 		t.Errorf("AdminRelinkOIDC = %v, want ErrNoUsableMethod", err)
@@ -393,8 +393,8 @@ func TestIssueJudgesAfterItsRevocations(t *testing.T) {
 		}
 	})
 	f := newSF(t, r, pwOptions{})
-	mustOwner(t, f.mem, "root")
-	bob := mustUser(t, f.mem, "bob", access.RoleUser)
+	mustOwner(t, f.mem, "root@home")
+	bob := mustUser(t, f.mem, "bob@home", access.RoleUser)
 	addPasskey(t, f.mem, bob, f.rp.ID())
 	if _, err := f.svc.SetTemporaryPassword(t.Context(), socket, bob.ID, account.TemporaryPasswordOptions{RevokePasskeys: true}); !errors.Is(err, account.ErrNoUsableMethod) {
 		t.Errorf("an issue that revokes the last passkey = %v, want ErrNoUsableMethod", err)

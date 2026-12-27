@@ -37,7 +37,7 @@ func (a *recordingAccount) record(op string, secrets ...access.Secret) {
 	}
 }
 
-var signedIn = account.SignedIn{User: &access.User{ID: 1, Username: "x"}}
+var signedIn = account.SignedIn{User: &access.User{ID: 1, Username: "x@home"}}
 
 func (a *recordingAccount) SetupWithPassword(_ context.Context, _ account.Client, in account.SetupPassword) (account.LoginResult, error) {
 	a.record("authSetupPassword", in.Token, in.Password)
@@ -131,7 +131,7 @@ type secretCase struct {
 func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler, *recordingAccount, map[string]secretCase) {
 	t.Helper()
 	svc, authn, mem := newService(t)
-	alice, err := svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "alice", Role: access.RoleAdmin})
+	alice, err := svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "alice@home", Role: access.RoleAdmin})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler,
 		t.Fatal(err)
 	}
 	cfg := authn.Cookie()
-	out, err := svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: "app.example.com"}, account.Credentials{Username: "alice", Password: access.NewSecret(secretsPassword)})
+	out, err := svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: "app.example.com"}, account.Credentials{Username: "alice@home", Password: access.NewSecret(secretsPassword)})
 	if err != nil || out.Pending != nil {
 		t.Fatalf("PasswordLogin = %+v, %v, want a session", out.Pending, err)
 	}
@@ -168,12 +168,12 @@ func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler,
 	// whether setup needs one), an absent current password is account's to
 	// refuse.
 	cases := map[string]secretCase{
-		"authSetupPassword":        {body: map[string]string{"token": "tok-setup", "username": "bob", "password": "pw-setup"}, want: []string{"tok-setup", "pw-setup"}, required: []string{"password"}},
-		"authLoginPassword":        {body: map[string]string{"username": "bob", "password": "pw-login"}, want: []string{"pw-login"}, required: []string{"password"}},
+		"authSetupPassword":        {body: map[string]string{"token": "tok-setup", "username": "bob@home", "password": "pw-setup"}, want: []string{"tok-setup", "pw-setup"}, required: []string{"password"}},
+		"authLoginPassword":        {body: map[string]string{"username": "bob@home", "password": "pw-login"}, want: []string{"pw-login"}, required: []string{"password"}},
 		"authLoginSetPassword":     {body: map[string]string{"ticket": "tk-set", "password": "pw-set"}, want: []string{"tk-set", "pw-set"}, required: []string{"ticket", "password"}},
 		"authInviteAcceptPassword": {body: map[string]string{"token": "tok-invite", "password": "pw-invite"}, want: []string{"tok-invite", "pw-invite"}, required: []string{"token", "password"}},
 		"authInviteAcceptOIDC":     {body: map[string]string{"token": "tok-invite-oidc"}, want: []string{"tok-invite-oidc"}, required: []string{"token"}},
-		"authRegisterPassword":     {body: map[string]string{"username": "carol", "password": "pw-register"}, want: []string{"pw-register"}, required: []string{"password"}},
+		"authRegisterPassword":     {body: map[string]string{"username": "carol@home", "password": "pw-register"}, want: []string{"pw-register"}, required: []string{"password"}},
 		"authStepUpPassword":       {cookie: session, body: map[string]string{"password": "pw-stepup"}, want: []string{"pw-stepup"}, required: []string{"password"}},
 		"authPasswordSet":          {cookie: session, body: map[string]string{"current_password": "pw-current", "password": "pw-next"}, want: []string{"pw-current", "pw-next"}, required: []string{"password"}},
 		"authPasswordRemove":       {cookie: session, body: map[string]string{"current_password": "pw-removed"}, want: []string{"pw-removed"}},

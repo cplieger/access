@@ -289,8 +289,8 @@ func TestBeginTOTPOwnEntry(t *testing.T) {
 	world := func(t *testing.T) (*sfFixture, access.Principal, access.Principal) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		f.at.Store(&t0)
-		alice := f.sessionPrincipal(t, passwordUser(t, f.mem, f.hasher, "alice", goodPassword), t0)
-		mallory := f.sessionPrincipal(t, passwordUser(t, f.mem, f.hasher, "mallory", goodPassword), t0)
+		alice := f.sessionPrincipal(t, passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword), t0)
+		mallory := f.sessionPrincipal(t, passwordUser(t, f.mem, f.hasher, "mallory@home", goodPassword), t0)
 		return f, alice, mallory
 	}
 	begin := func(t *testing.T, f *sfFixture, pr access.Principal) (account.TOTPEnrolment, error) {
@@ -340,7 +340,7 @@ func TestBeginTOTPOwnEntry(t *testing.T) {
 		if errA != nil || errM != nil {
 			t.Fatalf("filling begins = %v, %v", errA, errM)
 		}
-		carol := f.sessionPrincipal(t, passwordUser(t, f.mem, f.hasher, "carol", goodPassword), t0)
+		carol := f.sessionPrincipal(t, passwordUser(t, f.mem, f.hasher, "carol@home", goodPassword), t0)
 		_, err := begin(t, f, carol)
 		requireFull(t, err, t0, t0, 10*time.Minute)
 		if err := finish(t, f, alice, ea); err != nil {
@@ -362,18 +362,18 @@ func TestStepOneFullList(t *testing.T) {
 	login := func(name string) (account.LoginResult, error) {
 		return f.svc.PasswordLogin(t.Context(), localClient, account.Credentials{Username: name, Password: access.NewSecret(goodPassword)})
 	}
-	for _, name := range []string{"alice", "bob"} {
+	for _, name := range []string{"alice@home", "bob@home"} {
 		storeTOTP(t, f.mem, passwordUser(t, f.mem, f.hasher, name, goodPassword))
 	}
 	account.PendingOf(f.svc).SetMax(account.PurposeSignIn, 1)
-	out, err := login("alice")
+	out, err := login("alice@home")
 	ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
-	_, err = login("bob")
+	_, err = login("bob@home")
 	requireFull(t, err, t0, t0, 10*time.Minute)
 	if _, live := account.TicketOf(f.svc, ticket); !live {
 		t.Error("alice's ticket is gone after bob's refused step 1")
 	}
-	out, err = login("alice")
+	out, err = login("alice@home")
 	if again := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket; again.Reveal() == ticket.Reveal() {
 		t.Error("alice's step 1 again answered her old ticket")
 	}

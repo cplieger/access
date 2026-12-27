@@ -19,8 +19,8 @@ func TestActivityNeverMovesAuthTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const throttle, recent = time.Minute, 10 * time.Minute
 		e := newEnv(t, envOptions{authn: func(_ *env, c *access.Config) { c.ActivityThrottle = throttle }})
-		e.createUser(t, "alice", access.RoleUser)
-		cookie := e.sessionCookie(t, "alice")
+		e.createUser(t, "alice@home", access.RoleUser)
+		cookie := e.sessionCookie(t, "alice@home")
 		stored := func() access.Session {
 			t.Helper()
 			s, found, err := e.mem.SessionByHash(t.Context(), access.SessionHash(cookie.Value))

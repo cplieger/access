@@ -304,8 +304,8 @@ func TestDomainFields(t *testing.T) {
 // refusal.
 func TestNoncharactersDecode(t *testing.T) {
 	for _, body := range []string{
-		`{"username":"alice","password":"p\ufdd0\uffff"}`,
-		"{\"username\":\"alice\",\"password\":\"p\uFDD0\uFFFF\U0010FFFE\"}",
+		`{"username":"alice@home","password":"p\ufdd0\uffff"}`,
+		"{\"username\":\"alice@home\",\"password\":\"p\uFDD0\uFFFF\U0010FFFE\"}",
 	} {
 		if _, err := decodeBody[LoginRequest](t, "application/json", body); err != nil {
 			t.Errorf("decode %q = %v, want none", body, err)

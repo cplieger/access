@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"time"
 
 	"github.com/cplieger/access"
 )
@@ -204,7 +205,7 @@ func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int
 		return nil, ErrNoChange
 	}
 	if ch.Username != nil {
-		name, nameErr := canonicalUsername(*ch.Username)
+		name, nameErr := canonicalAddress(*ch.Username)
 		if nameErr != nil {
 			return nil, nameErr
 		}
@@ -365,7 +366,7 @@ func setChanged(target *access.User, ch UserChange, res *userUpdate) bool {
 	res.enabledMoved = ch.Enabled != nil && *ch.Enabled != target.Enabled
 	res.renamed = ch.Username != nil && *ch.Username != target.Username
 	if res.renamed {
-		target.Username = *ch.Username
+		target.Username, target.ConfirmedAt = *ch.Username, time.Time{}
 	}
 	if res.roleChanged {
 		target.Role = cmp.Or(*ch.Role, access.RoleUser)

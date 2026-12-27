@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"unicode/utf8"
+	"strings"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
@@ -15,9 +15,9 @@ import (
 // temporary password counts as the password, typed on its form.
 var countedMethods = []access.Method{access.MethodPassword, access.MethodTOTP, access.MethodRecoveryCode}
 
-// canonicalUsername is the shared username rule of every creation path,
-// run before any limiter call or hash: access.NormalizeUsername, then
-// MaxUsernameLength runes.
+// canonicalUsername is the name rule of every creation path, run before any
+// limiter call or hash: access.NormalizeUsername, then MaxUsernameLength. A
+// person of a login service may have a name that is no address.
 func canonicalUsername(name string) (string, error) {
 	canonical, err := access.NormalizeUsername(name)
 	switch {
@@ -25,10 +25,41 @@ func canonicalUsername(name string) (string, error) {
 		return "", &UsernameError{Reason: ReasonEmpty}
 	case err != nil:
 		return "", &UsernameError{Reason: ReasonDisallowedCharacter}
-	case utf8.RuneCountInString(canonical) > MaxUsernameLength:
+	case len(canonical) > MaxUsernameLength:
 		return "", &UsernameError{Reason: ReasonTooLong}
 	}
 	return canonical, nil
+}
+
+// canonicalAddress is canonicalUsername for a name a person or an admin
+// types, which is a mail address (isAddress).
+func canonicalAddress(name string) (string, error) {
+	canonical, err := canonicalUsername(name)
+	if err == nil && !isAddress(canonical) {
+		err = &UsernameError{Reason: ReasonNotAnAddress}
+	}
+	if err != nil {
+		return "", err
+	}
+	return canonical, nil
+}
+
+// isAddress reports whether a canonical name has the shape of a mail address:
+// one "@" with something on both sides, before it no character that a mail
+// header needs quoted (RFC 5322 §3.2.3) and behind it a host in its ASCII
+// form. No dot is asked of the host, so an app without mail takes me@home.
+func isAddress(name string) bool {
+	local, host, found := strings.Cut(name, "@")
+	return found && local != "" && !strings.ContainsAny(local, `"(),:;<>[\]`) && isHost(host)
+}
+
+func isHost(host string) bool {
+	for label := range strings.SplitSeq(host, ".") {
+		if label == "" || label[0] == '-' || label[len(label)-1] == '-' || strings.Trim(label, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
+			return false
+		}
+	}
+	return true
 }
 
 // checkPassword is the shared local password rule of every set path:

@@ -60,7 +60,7 @@ func TestSSOReadinessReaders(t *testing.T) {
 	t.Run("key_of_a_non_admin", func(t *testing.T) {
 		t.Parallel()
 		f, _ := modeFixture(t, adminScoped)
-		ann := passwordUser(t, f.mem, f.hasher, "ann", goodPassword)
+		ann := passwordUser(t, f.mem, f.hasher, "ann@home", goodPassword)
 		p, _ := f.keyPrincipalFor(t, f.authn, ann, time.Time{}, nil, scopeAdmin)
 		if err := read(t, f, p); !errors.Is(err, account.ErrPolicyRefused) || reasonOf(err) != account.ReasonNotAdmin {
 			t.Errorf("SSOReadiness by a RoleUser's AdminScope key = %v, want not_admin", err)
@@ -69,7 +69,7 @@ func TestSSOReadinessReaders(t *testing.T) {
 	t.Run("key_reread_inside_the_read", func(t *testing.T) {
 		t.Parallel()
 		f, _ := modeFixture(t, adminScoped)
-		kim := storedAdmin(t, f, "kim")
+		kim := storedAdmin(t, f, "kim@home")
 		p, _ := f.keyPrincipalFor(t, f.authn, kim, time.Time{}, nil, scopeAdmin)
 		kim.Enabled = false
 		if err := f.mem.UpdateUser(t.Context(), kim); err != nil {
@@ -82,7 +82,7 @@ func TestSSOReadinessReaders(t *testing.T) {
 	t.Run("non_owner_admin_without_step_up", func(t *testing.T) {
 		t.Parallel()
 		f, _ := modeFixture(t, pwOptions{})
-		ann := storedAdmin(t, f, "ann")
+		ann := storedAdmin(t, f, "ann@home")
 		p := f.sessionPrincipal(t, ann, time.Now().Add(-time.Hour))
 		if err := read(t, f, p); err != nil {
 			t.Errorf("SSOReadiness by a non-owner admin's full session = %v", err)
@@ -97,12 +97,12 @@ func TestSSOReadinessReaders(t *testing.T) {
 	t.Run("non_admin_session", func(t *testing.T) {
 		t.Parallel()
 		f, _ := modeFixture(t, pwOptions{})
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		if err := read(t, f, f.sessionPrincipal(t, alice, time.Now())); !errors.Is(err, account.ErrPolicyRefused) || reasonOf(err) != account.ReasonNotAdmin {
 			t.Errorf("SSOReadiness by a RoleUser's session = %v, want not_admin", err)
 		}
 	})
-	t.Run("plain", func(t *testing.T) {
+	t.Run("plain@home", func(t *testing.T) {
 		t.Parallel()
 		f, root := modeFixture(t, pwOptions{})
 		p := f.sessionPrincipal(t, root, time.Now())
@@ -121,7 +121,7 @@ func TestSSOReadinessRefusalIsTheReaders(t *testing.T) {
 	t.Run("acting_owner_without_break_glass", func(t *testing.T) {
 		t.Parallel()
 		f, _ := modeFixture(t, adminScoped)
-		bare := mustOwner(t, f.mem, "bare")
+		bare := mustOwner(t, f.mem, "bare@home")
 		pr, _ := f.signedInVia(t, bare, access.MethodOIDC)
 		rd, err := f.svc.SSOReadiness(t.Context(), account.As(pr), account.SSOOnly)
 		if err != nil || !errors.Is(rd.Refusal, account.ErrPolicyRefused) || reasonOf(rd.Refusal) != account.ReasonOwnerNeedsBreakGlass {
@@ -133,7 +133,7 @@ func TestSSOReadinessRefusalIsTheReaders(t *testing.T) {
 		others := map[string]account.Actor{"out_of_band": socket}
 		key, _ := f.keyPrincipalFor(t, f.authn, bare, time.Time{}, nil, scopeAdmin)
 		others["owner_key"] = account.As(key)
-		others["non_owner_admin"] = account.As(f.sessionPrincipal(t, storedAdmin(t, f, "ann"), time.Now()))
+		others["non_owner_admin"] = account.As(f.sessionPrincipal(t, storedAdmin(t, f, "ann@home"), time.Now()))
 		for name, a := range others {
 			if rd, err := f.svc.SSOReadiness(t.Context(), a, account.SSOOnly); err != nil || rd.Refusal != nil {
 				t.Errorf("%s's preview = %+v, %v; want the out-of-band rule, met by root's password", name, rd, err)
@@ -143,7 +143,7 @@ func TestSSOReadinessRefusalIsTheReaders(t *testing.T) {
 	t.Run("no_owner_with_break_glass", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, rigFor(t, "subject-y"), adminScoped)
-		bare := mustOwner(t, f.mem, "bare")
+		bare := mustOwner(t, f.mem, "bare@home")
 		key, _ := f.keyPrincipalFor(t, f.authn, bare, time.Time{}, nil, scopeAdmin)
 		rd, err := f.svc.SSOReadiness(t.Context(), account.As(key), account.SSOOnly)
 		if err != nil || reasonOf(rd.Refusal) != account.ReasonOwnerNeedsBreakGlass {

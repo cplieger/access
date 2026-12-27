@@ -50,7 +50,7 @@ func TestSealedLoginCeremony(t *testing.T) {
 	t.Run("a_refused_assertion_leaves_it_open", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{})
-		alice, dev := passkeyHolder(t, p, "alice")
+		alice, dev := passkeyHolder(t, p, "alice@home")
 		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
 		if err != nil {
 			t.Fatalf("PasskeyLoginBegin = %v", err)
@@ -66,7 +66,7 @@ func TestSealedLoginCeremony(t *testing.T) {
 	t.Run("a_finish_at_another_origin_is_refused", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{})
-		alice, dev := passkeyHolder(t, p, "alice")
+		alice, dev := passkeyHolder(t, p, "alice@home")
 		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
 		if err != nil {
 			t.Fatalf("PasskeyLoginBegin = %v", err)
@@ -82,7 +82,7 @@ func TestSealedLoginCeremony(t *testing.T) {
 	t.Run("concurrent_replays_sign_in_once", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{})
-		alice, dev := passkeyHolder(t, p, "alice")
+		alice, dev := passkeyHolder(t, p, "alice@home")
 		before := len(sessionsOf(t, p.mem, alice.ID))
 		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
 		if err != nil {
@@ -114,7 +114,7 @@ func TestSealedLoginCeremony(t *testing.T) {
 	t.Run("an_altered_id_does_not_open", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{})
-		_, dev := passkeyHolder(t, p, "alice")
+		_, dev := passkeyHolder(t, p, "alice@home")
 		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
 		if err != nil {
 			t.Fatalf("PasskeyLoginBegin = %v", err)
@@ -132,7 +132,7 @@ func TestSealedLoginCeremony(t *testing.T) {
 	t.Run("another_service_cannot_open_it", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{})
-		_, dev := passkeyHolder(t, p, "alice")
+		_, dev := passkeyHolder(t, p, "alice@home")
 		pc, err := newPK(t, pwOptions{}).svc.PasskeyLoginBegin(t.Context(), localClient)
 		if err != nil {
 			t.Fatalf("PasskeyLoginBegin = %v", err)
@@ -144,7 +144,7 @@ func TestSealedLoginCeremony(t *testing.T) {
 	t.Run("it_opens_across_a_key_change", func(t *testing.T) {
 		t.Parallel()
 		p, at := frozenPK(t, nil)
-		alice, dev := passkeyHolder(t, p, "alice")
+		alice, dev := passkeyHolder(t, p, "alice@home")
 		t0 := *at.Load()
 		if _, err := p.svc.PasskeyLoginBegin(t.Context(), localClient); err != nil {
 			t.Fatalf("PasskeyLoginBegin = %v", err)
@@ -167,7 +167,7 @@ func TestSealedLoginCeremony(t *testing.T) {
 	t.Run("a_used_id_is_refused_before_its_body_is_read", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{})
-		_, dev := passkeyHolder(t, p, "alice")
+		_, dev := passkeyHolder(t, p, "alice@home")
 		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
 		if err != nil {
 			t.Fatalf("PasskeyLoginBegin = %v", err)
@@ -183,7 +183,7 @@ func TestSealedLoginCeremony(t *testing.T) {
 		t.Parallel()
 		edit, reached := failingCustody()
 		p := newPK(t, pwOptions{edit: edit})
-		_, dev := passkeyHolder(t, p, "alice")
+		_, dev := passkeyHolder(t, p, "alice@home")
 		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
 		if err != nil {
 			t.Fatalf("PasskeyLoginBegin = %v", err)
@@ -199,8 +199,8 @@ func TestSealedLoginCeremony(t *testing.T) {
 	t.Run("a_stalled_finish_cannot_sign_in_twice", func(t *testing.T) {
 		t.Parallel()
 		p, at := frozenPK(t, nil)
-		alice, dev := passkeyHolder(t, p, "alice")
-		_, bobDev := passkeyHolder(t, p, "bob")
+		alice, dev := passkeyHolder(t, p, "alice@home")
+		_, bobDev := passkeyHolder(t, p, "bob@home")
 		t0 := *at.Load()
 		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
 		if err != nil {
@@ -232,7 +232,7 @@ func TestSealedLoginCeremony(t *testing.T) {
 	t.Run("an_unused_finish_stalled_past_expiry_is_refused", func(t *testing.T) {
 		t.Parallel()
 		p, at := frozenPK(t, nil)
-		_, dev := passkeyHolder(t, p, "alice")
+		_, dev := passkeyHolder(t, p, "alice@home")
 		t0 := *at.Load()
 		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
 		if err != nil {
@@ -255,7 +255,7 @@ func TestSealedLoginCeremony(t *testing.T) {
 	t.Run("a_full_share_in_the_sealing_key_frees_when_it_goes", func(t *testing.T) {
 		t.Parallel()
 		p, at := frozenPK(t, nil)
-		alice, dev := passkeyHolder(t, p, "alice")
+		alice, dev := passkeyHolder(t, p, "alice@home")
 		t0 := *at.Load()
 		signInTimes(t, p, dev, share)
 		begun := t0.Add(10 * time.Second)
@@ -274,8 +274,8 @@ func TestSealedLoginCeremony(t *testing.T) {
 	t.Run("a_full_share_in_the_previous_key_frees_when_it_goes", func(t *testing.T) {
 		t.Parallel()
 		p, at := frozenPK(t, nil)
-		alice, dev := passkeyHolder(t, p, "alice")
-		_, bobDev := passkeyHolder(t, p, "bob")
+		alice, dev := passkeyHolder(t, p, "alice@home")
+		_, bobDev := passkeyHolder(t, p, "bob@home")
 		t0 := *at.Load()
 		signInTimes(t, p, dev, share)
 		changed := t0.Add(access.PasskeyCeremonyTimeout + time.Second)
@@ -304,8 +304,8 @@ func TestSealedLoginCeremony(t *testing.T) {
 	t.Run("a_full_share_waits_only_for_its_own_oldest_key", func(t *testing.T) {
 		t.Parallel()
 		p, at := frozenPK(t, nil)
-		alice, dev := passkeyHolder(t, p, "alice")
-		_, bobDev := passkeyHolder(t, p, "bob")
+		alice, dev := passkeyHolder(t, p, "alice@home")
+		_, bobDev := passkeyHolder(t, p, "bob@home")
 		t0 := *at.Load()
 		if _, err := p.signIn(t.Context(), t, localClient, bobDev); err != nil {
 			t.Fatalf("bob's sign-in = %v", err)
@@ -335,7 +335,7 @@ func TestSealedLoginCeremony(t *testing.T) {
 	t.Run("a_share_split_across_both_keys_frees_with_the_older", func(t *testing.T) {
 		t.Parallel()
 		p, at := frozenPK(t, nil)
-		alice, dev := passkeyHolder(t, p, "alice")
+		alice, dev := passkeyHolder(t, p, "alice@home")
 		t0 := *at.Load()
 		signInTimes(t, p, dev, 1)
 		changed := t0.Add(access.PasskeyCeremonyTimeout + time.Second)
@@ -362,8 +362,8 @@ func TestSealedLoginCeremony(t *testing.T) {
 	t.Run("a_clock_step_back_cannot_revive_it", func(t *testing.T) {
 		t.Parallel()
 		p, at := frozenPK(t, nil)
-		_, dev := passkeyHolder(t, p, "alice")
-		_, bobDev := passkeyHolder(t, p, "bob")
+		_, dev := passkeyHolder(t, p, "alice@home")
+		_, bobDev := passkeyHolder(t, p, "bob@home")
 		t0 := *at.Load()
 		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
 		if err != nil {
@@ -387,8 +387,8 @@ func TestSealedLoginCeremony(t *testing.T) {
 	t.Run("one_user_fills_only_its_share", func(t *testing.T) {
 		t.Parallel()
 		p, _ := frozenPK(t, nil)
-		_, dev := passkeyHolder(t, p, "alice")
-		bob, bobDev := passkeyHolder(t, p, "bob")
+		_, dev := passkeyHolder(t, p, "alice@home")
+		bob, bobDev := passkeyHolder(t, p, "bob@home")
 		signInTimes(t, p, dev, share)
 		if _, err := p.signIn(t.Context(), t, localClient, dev); !errors.Is(err, ratelimit.ErrRefused) {
 			t.Errorf("alice's sign-in past her share = %v, want a *ratelimit.RefusedError", err)

@@ -110,11 +110,11 @@ func unsetFields(v reflect.Value, path string, skip []string) []string {
 func TestViewsCarryEveryField(t *testing.T) {
 	created := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	user := &access.User{
-		ID: 7, Username: "alice", DisplayName: "Alice", Role: access.RoleAdmin, Enabled: true, Owner: true,
-		OIDC: access.OIDCIdentity{Issuer: testIssuer, Subject: "s"}, CreatedAt: created, UpdatedAt: created.Add(time.Minute), Email: "alice@example.com",
+		ID: 7, Username: "alice@home", DisplayName: "Alice", Role: access.RoleAdmin, Enabled: true, Owner: true,
+		OIDC: access.OIDCIdentity{Issuer: testIssuer, Subject: "s"}, CreatedAt: created, UpdatedAt: created.Add(time.Minute), ConfirmedAt: created,
 	}
 	wantUser := UserView{
-		ID: 7, Username: "alice", DisplayName: "Alice", Email: "alice@example.com", Role: access.RoleAdmin, Enabled: true, OIDCLinked: true, Owner: true,
+		ID: 7, Username: "alice@home", DisplayName: "Alice", AddressConfirmed: true, Role: access.RoleAdmin, Enabled: true, OIDCLinked: true, Owner: true,
 		CreatedAt: created, UpdatedAt: created.Add(time.Minute),
 	}
 	// unsetByDesign is the admin list's extras, and the KeyView fields one key
@@ -191,7 +191,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 		PreviousHash: access.APIKeyHash("superseded"), PreviousUntil: at(5),
 	}
 	wantKey := KeyView{
-		ID: 5, UserID: 7, Username: "alice", Label: "ci", Prefix: "ak_7", Suffix: "wxyz", Scopes: []string{"read"},
+		ID: 5, UserID: 7, Username: "alice@home", Label: "ci", Prefix: "ak_7", Suffix: "wxyz", Scopes: []string{"read"},
 		CreatedAt: at(1), ExpiresAt: at(4), LastUsedAt: at(2), ParentKeyID: 3, LineageIDs: []int64{3, 5},
 	}
 	rotated := key
@@ -199,10 +199,10 @@ func TestViewsCarryEveryField(t *testing.T) {
 	wantRotated := wantKey
 	wantRotated.LastUsedAt, wantRotated.PreviousUntil = time.Time{}, at(5)
 	token := account.ListedToken{IssuerLineage: []int64{3, 5}, Token: access.OneTimeToken{
-		ID: "0123456789abcdef0123456789abcdef", Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol", IssuedByKey: 5, CreatedAt: at(1), ExpiresAt: at(5),
+		ID: "0123456789abcdef0123456789abcdef", Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol@home", IssuedByKey: 5, CreatedAt: at(1), ExpiresAt: at(5),
 	}}
 	wantToken := TokenView{
-		ID: "0123456789abcdef0123456789abcdef", Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol", IssuedByKey: 5, IssuerLineage: []int64{3, 5},
+		ID: "0123456789abcdef0123456789abcdef", Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol@home", IssuedByKey: 5, IssuerLineage: []int64{3, 5},
 		CreatedAt: at(1), ExpiresAt: at(5),
 	}
 	logPage := account.LogPage{
@@ -241,8 +241,8 @@ func TestViewsCarryEveryField(t *testing.T) {
 		{name: "ListedUserView", got: listedUserView(&listed), want: wantListed},
 		{name: "PasskeyView", got: passkeyView(&passkey), want: wantPasskey},
 		{name: "SessionView", got: sessionView(&session, timeouts, "sess"), want: wantSession},
-		{name: "KeyView", got: keyView(&key, "alice", at(3)), want: wantKey},
-		{name: "RotatedKeyView", got: keyView(&rotated, "alice", at(3)), want: wantRotated},
+		{name: "KeyView", got: keyView(&key, "alice@home", at(3)), want: wantKey},
+		{name: "RotatedKeyView", got: keyView(&rotated, "alice@home", at(3)), want: wantRotated},
 		{name: "TokenView", got: tokenView(&token), want: wantToken},
 		{name: "SecurityLogView", got: securityLogView(&logPage), want: wantLogPage},
 	} {
@@ -312,7 +312,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 		}
 	})
 	t.Run("session_not_current", func(t *testing.T) {
-		if got := sessionView(&session, timeouts, "other"); got.Current {
+		if got := sessionView(&session, timeouts, "other@home"); got.Current {
 			t.Errorf("view %+v of another session is current", got)
 		}
 	})

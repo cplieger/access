@@ -59,7 +59,7 @@ func newJSONFuzz(tb testing.TB) *jsonFuzz {
 			c.Logger = slog.New(slog.DiscardHandler)
 		},
 	})
-	z.e.createUser(tb, "root", access.RoleAdmin)
+	z.e.createUser(tb, "root@home", access.RoleAdmin)
 	for _, rt := range z.e.h.Routes() {
 		if specNamed(tb, rt.Name).request != nil {
 			z.routes = append(z.routes, rt)
@@ -79,7 +79,7 @@ func newJSONFuzz(tb testing.TB) *jsonFuzz {
 // once a minute.
 func (z *jsonFuzz) mint(tb testing.TB) {
 	tb.Helper()
-	z.session = z.e.storedSession(tb, "root", 0, 0)
+	z.session = z.e.storedSession(tb, "root@home", 0, 0)
 	z.minted = time.Now()
 }
 

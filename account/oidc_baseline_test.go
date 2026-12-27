@@ -22,8 +22,8 @@ func TestOIDCIdentityBaseline(t *testing.T) {
 	t.Run("same_subject_at_another_issuer", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
-		mustOwner(t, f.mem, "root")
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		mustOwner(t, f.mem, "root@home")
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		other := access.OIDCIdentity{Issuer: "https://other.example", Subject: accesstest.DefaultIdPSubject}
 		linkIdentity(t, f.mem, alice, other)
 		out, err := f.complete(t, localClient, f.signInFlow(t))
@@ -41,10 +41,10 @@ func TestOIDCIdentityBaseline(t *testing.T) {
 	// its account's email and name.
 	t.Run("step_up_by_email_and_name", func(t *testing.T) {
 		t.Parallel()
-		subject, name := "subject-t", "alice"
+		subject, name := "subject-t", "alice@home"
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Subject: &subject, PreferredUsername: &name, EmailVerified: true}), pwOptions{})
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		alice.Email = accesstest.DefaultIdPEmail
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+		alice.Username = accesstest.DefaultIdPEmail
 		if err := f.mem.UpdateUser(t.Context(), alice); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
@@ -68,7 +68,7 @@ func TestOIDCIdentityBaseline(t *testing.T) {
 			none := ""
 			rig := newOIDCRig(t, accesstest.IdPOptions{PreferredUsername: &none, EmailVerified: verified})
 			f := newOIDCFixture(t, rig, pwOptions{rules: rulesWith(func(r *account.Rules) { r.Provisioning.Enabled = true })})
-			mustOwner(t, f.mem, "root")
+			mustOwner(t, f.mem, "root@home")
 			out, cookie, err := finishPending(t, f.svc, localClient, f.signInFlow(t))
 			if err != nil {
 				t.Fatalf("OIDCFinish = %v", err)
@@ -86,7 +86,7 @@ func TestOIDCIdentityBaseline(t *testing.T) {
 			if out.Kind != account.OutcomeNotLinked || found || cookie == nil {
 				t.Fatalf("an unverified email = %+v, account found %t; want NotLinked and no account", out, found)
 			}
-			if v := pendingView(t, f.svc, localClient, cookie); v.Email != "" || v.SuggestedUsername != "" || !v.CanCreate {
+			if v := pendingView(t, f.svc, localClient, cookie); v.UsernameHint != "" || v.SuggestedUsername != "" || !v.CanCreate {
 				t.Errorf("pending link = %+v, want a create offer with no email and no suggested name", v)
 			}
 			if n := userCount(t, f.fixture); n != 1 {
@@ -101,14 +101,14 @@ func TestOIDCIdentityBaseline(t *testing.T) {
 		claims map[string]any
 		local  func(u *access.User)
 	}{
-		"local_fields_hold_the_value": {local: func(u *access.User) { u.DisplayName, u.Email = "staff", "staff" }},
+		"local_fields_hold_the_value": {local: func(u *access.User) { u.DisplayName = "staff" }},
 		"claim_name_case_differs":     {claims: map[string]any{"Groups": []string{"staff"}}},
 		"claim_nested":                {claims: map[string]any{"realm_access": map[string]any{"groups": []string{"staff"}}}},
 	} {
 		t.Run("admission_"+name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Claims: tc.claims}), pwOptions{rules: admitted})
-			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			if tc.local != nil {
 				tc.local(alice)
 				if err := f.mem.UpdateUser(t.Context(), alice); err != nil {

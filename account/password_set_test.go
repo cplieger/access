@@ -69,7 +69,7 @@ func accountLimitOne(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 1,
 func TestSetPasswordRevokesOthers(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{})
-	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	pr, oldToken := p.signedInVia(t, u, access.MethodPassword)
 	others := []access.Principal{}
 	for range 2 {
@@ -117,7 +117,7 @@ func TestSetPasswordRevokesKeysInSameUpdate(t *testing.T) {
 			store: fs,
 			rules: func() account.Rules { return account.Rules{RevokeKeysOnCredentialChange: true} },
 		})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		p.keyPrincipal(t, u, "read")
 		p.keyPrincipal(t, u, "write")
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
@@ -184,7 +184,7 @@ func TestSetPasswordCurrent(t *testing.T) {
 	t.Run("right", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		p.failStepUps(t, localClient, pr, 2)
 		is, err := p.setPassword(t.Context(), pr, goodPassword, newPassword)
@@ -194,7 +194,7 @@ func TestSetPasswordCurrent(t *testing.T) {
 		if is.DeviceCookie.IsZero() {
 			t.Error("Issued.DeviceCookie is zero, want the verified password's device cookie")
 		}
-		if _, found := record(t, p.mem, p.svc, "alice", false); found {
+		if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
 			t.Error("the untrusted record survived the verified change")
 		}
 		if !p.verifies(t, u, newPassword) {
@@ -205,7 +205,7 @@ func TestSetPasswordCurrent(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		p := newPW(t, pwOptions{store: fs, limiter: accountLimitOne})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		fs.resetRecord()
 		if _, err := p.setPassword(t.Context(), pr, "", newPassword); !errors.Is(err, account.ErrCurrentPasswordRequired) {
@@ -214,7 +214,7 @@ func TestSetPasswordCurrent(t *testing.T) {
 		if n := updates(fs); n != 0 {
 			t.Errorf("Updates = %d, want none", n)
 		}
-		if _, found := record(t, p.mem, p.svc, "alice", false); found {
+		if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
 			t.Error("a failure record exists, want no count")
 		}
 		if _, err := p.setPassword(t.Context(), pr, goodPassword, newPassword); err != nil {
@@ -229,7 +229,7 @@ func TestSetPasswordCurrent(t *testing.T) {
 		const kelvin = "Kelvin-horse-battery-7"
 		fs := newFaultStore()
 		p := newPW(t, pwOptions{store: fs, limiter: accountLimitOne})
-		u := passwordUser(t, p.mem, p.hasher, "alice", kelvin)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", kelvin)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		fs.resetRecord()
 		for _, next := range []string{kelvin, "\u212aelvin-horse-battery-7"} {
@@ -239,7 +239,7 @@ func TestSetPasswordCurrent(t *testing.T) {
 		if n := updates(fs); n != 0 {
 			t.Errorf("Updates = %d, want none", n)
 		}
-		if _, found := record(t, p.mem, p.svc, "alice", false); found {
+		if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
 			t.Error("a failure record exists, want no count")
 		}
 		if _, err := p.setPassword(t.Context(), pr, kelvin, newPassword); err != nil {
@@ -249,13 +249,13 @@ func TestSetPasswordCurrent(t *testing.T) {
 	t.Run("wrong", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		other, _ := p.signedInVia(t, u, access.MethodPasskey)
 		if _, err := p.setPassword(t.Context(), pr, wrongPassword, newPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("SetPassword with a wrong current = %v, want ErrInvalidCredentials", err)
 		}
-		if rec, _ := record(t, p.mem, p.svc, "alice", false); rec.Count != 1 {
+		if rec, _ := record(t, p.mem, p.svc, "alice@home", false); rec.Count != 1 {
 			t.Errorf("untrusted record = %+v, want count 1", rec)
 		}
 		if !p.verifies(t, u, goodPassword) {
@@ -268,14 +268,14 @@ func TestSetPasswordCurrent(t *testing.T) {
 	t.Run("locked", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		for range account.FailureCap {
 			if _, err := p.setPassword(t.Context(), pr, wrongPassword, newPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 				t.Fatalf("wrong change = %v, want ErrInvalidCredentials", err)
 			}
 		}
-		if rec, _ := record(t, p.mem, p.svc, "alice", false); !rec.Locked {
+		if rec, _ := record(t, p.mem, p.svc, "alice@home", false); !rec.Locked {
 			t.Fatalf("untrusted record after %d wrong changes = %+v, want locked", account.FailureCap, rec)
 		}
 		if _, err := p.setPassword(t.Context(), pr, goodPassword, newPassword); !errors.Is(err, account.ErrInvalidCredentials) {
@@ -289,7 +289,7 @@ func TestSetPasswordCurrent(t *testing.T) {
 		t.Parallel()
 		var hk armed
 		p := newPW(t, pwOptions{hooks: account.Hooks{AfterVerify: hk.hook}})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		replaced := replacePassword(t, p, u, &hk)
 		if _, err := p.setPassword(t.Context(), pr, goodPassword, newPassword); !errors.Is(err, account.ErrInvalidCredentials) {
@@ -302,13 +302,13 @@ func TestSetPasswordCurrent(t *testing.T) {
 	t.Run("new_hash_busy", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{wait: 10 * time.Millisecond})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		p.holdBudget(t)
 		if _, err := p.setPassword(t.Context(), pr, goodPassword, newPassword); !errors.Is(err, access.ErrHashBusy) {
 			t.Fatalf("SetPassword under a held budget = %v, want ErrHashBusy", err)
 		}
-		if _, found := record(t, p.mem, p.svc, "alice", false); found {
+		if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
 			t.Error("a failure record exists, want nothing counted")
 		}
 	})
@@ -316,7 +316,7 @@ func TestSetPasswordCurrent(t *testing.T) {
 		t.Parallel()
 		for _, current := range []string{"", "ignored-horse-battery-3"} {
 			p := newPW(t, pwOptions{})
-			u := passwordUser(t, p.mem, nil, "alice", "")
+			u := passwordUser(t, p.mem, nil, "alice@home", "")
 			pr, _ := p.signedInVia(t, u, access.MethodPasskey)
 			is, err := p.setPassword(t.Context(), pr, current, newPassword)
 			if err != nil {
@@ -337,7 +337,7 @@ func TestSetPasswordCurrent(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		p := newPW(t, pwOptions{store: fs})
-		u := passwordUser(t, p.mem, nil, "alice", "")
+		u := passwordUser(t, p.mem, nil, "alice@home", "")
 		pr, _ := p.signedInVia(t, u, access.MethodPasskey)
 		other := seedHash(t, p.hasher, newPassword)
 		fs.onUpdate(func(ctx context.Context, _ int) {
@@ -359,7 +359,7 @@ func TestSetPasswordCurrent(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		p := newPW(t, pwOptions{store: fs})
-		u := passwordUser(t, p.mem, nil, "alice", "")
+		u := passwordUser(t, p.mem, nil, "alice@home", "")
 		first, _ := p.signedInVia(t, u, access.MethodPasskey)
 		second, _ := p.signedInVia(t, u, access.MethodPasskey)
 		entered, release := fs.holdUpdate()
@@ -416,7 +416,7 @@ func TestRemovePasswordCurrent(t *testing.T) {
 			}
 		}
 		p := newPW(t, o)
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		if passkey {
 			addPasskey(t, p.mem, u, rpID)
 		}
@@ -429,7 +429,7 @@ func TestRemovePasswordCurrent(t *testing.T) {
 	passkeyOnly := func(t *testing.T, o pwOptions) (*pwFixture, *access.User, access.Principal) {
 		o.edit = func(c *account.Config) { c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp }) }
 		p := newPW(t, o)
-		u := passwordUser(t, p.mem, nil, "alice", "")
+		u := passwordUser(t, p.mem, nil, "alice@home", "")
 		addPasskey(t, p.mem, u, rpID)
 		pr, _ := p.signedInVia(t, u, access.MethodPasskey)
 		return p, u, pr
@@ -447,7 +447,7 @@ func TestRemovePasswordCurrent(t *testing.T) {
 		if n := updates(fs); n != 0 {
 			t.Errorf("Updates = %d, want none", n)
 		}
-		if _, found := record(t, p.mem, p.svc, "alice", false); found {
+		if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
 			t.Error("a failure record exists, want nothing counted")
 		}
 		if n := len(p.events.all()); n != 0 {
@@ -465,7 +465,7 @@ func TestRemovePasswordCurrent(t *testing.T) {
 		if _, err := p.setPassword(t.Context(), pr, "", newPassword); err != nil {
 			t.Fatalf("the first SetPassword after the refused removals = %v", err)
 		}
-		if _, err := p.login(t.Context(), localClient, "alice", newPassword); err != nil {
+		if _, err := p.login(t.Context(), localClient, "alice@home", newPassword); err != nil {
 			t.Errorf("PasswordLogin with the first password = %v, want it unlocked and admitted", err)
 		}
 	})
@@ -475,7 +475,7 @@ func TestRemovePasswordCurrent(t *testing.T) {
 		if _, err := remove(t, p, pr, ""); !errors.Is(err, account.ErrCurrentPasswordRequired) {
 			t.Fatalf("RemovePassword with no current = %v, want ErrCurrentPasswordRequired", err)
 		}
-		if _, found := record(t, p.mem, p.svc, "alice", false); found {
+		if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
 			t.Error("a failure record exists, want no count")
 		}
 		if storedUser(t, p.mem, u.ID).PasswordHash.IsZero() {
@@ -491,7 +491,7 @@ func TestRemovePasswordCurrent(t *testing.T) {
 		if _, err := remove(t, p, pr, wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("RemovePassword with a wrong current = %v, want ErrInvalidCredentials", err)
 		}
-		if rec, _ := record(t, p.mem, p.svc, "alice", false); rec.Count != 1 {
+		if rec, _ := record(t, p.mem, p.svc, "alice@home", false); rec.Count != 1 {
 			t.Errorf("untrusted record = %+v, want count 1", rec)
 		}
 		if storedUser(t, p.mem, u.ID).PasswordHash.IsZero() {
@@ -509,7 +509,7 @@ func TestRemovePasswordCurrent(t *testing.T) {
 		if !storedUser(t, p.mem, u.ID).PasswordHash.IsZero() {
 			t.Error("the password is still stored")
 		}
-		if _, found := record(t, p.mem, p.svc, "alice", false); found {
+		if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
 			t.Error("the untrusted record survived the verified removal")
 		}
 		if is.DeviceCookie.IsZero() || is.Token.IsZero() || is.Session.ID != pr.SessionID {
@@ -570,7 +570,7 @@ func TestRulesReloadInvalid(t *testing.T) {
 				return rules
 			},
 		})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		mu.Lock()
 		rules = account.Rules{Breach: account.BreachFailOpen}

@@ -128,7 +128,7 @@ func TestTokenOnlyInQueryRefused(t *testing.T) {
 	t.Run("through_the_route", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		rt := e.route(t, "authInviteAcceptPassword")
-		r := request(rt, `{"token":"abc","username":"bob","password":"pw"}`)
+		r := request(rt, `{"token":"abc","username":"bob@home","password":"pw"}`)
 		r.URL.RawQuery = "token=abc"
 		w := do(rt, r)
 		errs := e.errs.all()

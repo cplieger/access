@@ -16,7 +16,7 @@ import (
 func TestMintedKeysStayInsideParent(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, keyOptions(options{}, nil))
-	admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+	admin := mustUser(t, f.mem, "root@home", access.RoleAdmin)
 	parentScopes := []string{scopeKeys, "read"}
 	parent := f.mint(t, account.OutOfBand("cli"), admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: parentScopes, ExpiresIn: time.Hour})
 	for _, tc := range []struct {
@@ -58,7 +58,7 @@ func TestMintedKeysStayInsideParent(t *testing.T) {
 	if _, err := f.svc.CreateAPIKey(t.Context(), account.As(reader.p), admin.ID, account.NewKey{Label: uniqueLabel(), ExpiresIn: time.Second}); !errors.Is(err, account.ErrScopeRequired) {
 		t.Errorf("a key without the mint scope minting = %v, want ErrScopeRequired", err)
 	}
-	other := mustUser(t, f.mem, "bob", access.RoleAdmin)
+	other := mustUser(t, f.mem, "bob@home", access.RoleAdmin)
 	if _, err := f.svc.CreateAPIKey(t.Context(), account.As(parent.p), other.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}, ExpiresIn: time.Minute}); reason(err) != account.ReasonOtherUser {
 		t.Errorf("a key minting for another user = %v, want other_user", err)
 	}
@@ -67,7 +67,7 @@ func TestMintedKeysStayInsideParent(t *testing.T) {
 	t.Run("demoted_holder", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, nil))
-		admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+		admin := mustUser(t, f.mem, "root@home", access.RoleAdmin)
 		k := f.mint(t, account.OutOfBand("cli"), admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeKeys, scopeUsers}})
 		admin.Role = access.RoleUser
 		if err := f.mem.UpdateUser(t.Context(), admin); err != nil {
@@ -98,9 +98,9 @@ type recoveryWorld struct {
 func newRecoveryWorld(t *testing.T) *recoveryWorld {
 	t.Helper()
 	f := issueFixture(t, account.Rules{}, nil)
-	w := &recoveryWorld{f: f, root: mustOwner(t, f.mem, "root"), second: mustOwner(t, f.mem, "second")}
+	w := &recoveryWorld{f: f, root: mustOwner(t, f.mem, "root@home"), second: mustOwner(t, f.mem, "second@home")}
 	w.admin = mustUser(t, f.mem, "admin", access.RoleAdmin)
-	w.alice = passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	w.alice = passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	for _, u := range []*access.User{w.alice, w.admin, w.second} {
 		storeTOTP(t, f.mem, u)
 		storeRecoveryCode(t, f.mem, u)
@@ -195,10 +195,10 @@ func TestManageUsersKeyRecovery(t *testing.T) {
 func TestRevokeAnyKeyGuardsTarget(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, keyOptions(options{}, nil))
-	owner := mustOwner(t, f.mem, "olga")
-	admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+	owner := mustOwner(t, f.mem, "olga@home")
+	admin := mustUser(t, f.mem, "root@home", access.RoleAdmin)
 	other := mustUser(t, f.mem, "bea", access.RoleAdmin)
-	alice := mustUser(t, f.mem, "alice", access.RoleUser)
+	alice := mustUser(t, f.mem, "alice@home", access.RoleUser)
 	socket := account.OutOfBand("admin-socket")
 	actor := f.mint(t, socket, admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeAdmin}})
 	keyOf := func(u *access.User) minted {

@@ -49,13 +49,13 @@ func TestFreshSignInReplacesPresented(t *testing.T) {
 		p := newPW(t, pwOptions{
 			rules: rulesWith(func(r *account.Rules) { r.MaxSessionsPerUser = maxSessions }),
 		})
-		return p, passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		return p, passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	}
 	signIn := func(t *testing.T, p *pwFixture, presented access.Hash) account.SignedIn {
 		t.Helper()
 		c := clientAt(1)
 		c.Presented = presented
-		in, err := p.login(t.Context(), c, "alice", goodPassword)
+		in, err := p.login(t.Context(), c, "alice@home", goodPassword)
 		if err != nil {
 			t.Fatalf("PasswordLogin = %v", err)
 		}
@@ -125,7 +125,7 @@ func TestSignInEndsPresentedOtherUser(t *testing.T) {
 			f := newOIDCFixture(t, rigFor(t, "subject-"+path.name), pwOptions{rules: func() account.Rules {
 				return account.Rules{Provisioning: account.Provisioning{Enabled: true}}
 			}})
-			bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
+			bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
 			presented := sessionOf(t, f.mem, bob, time.Minute)
 			c := localClient
 			c.Presented = presented.TokenHash

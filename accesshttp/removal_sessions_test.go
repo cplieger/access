@@ -22,29 +22,29 @@ func TestFactorRemovalEndsOthersMounted(t *testing.T) {
 		remove func(t *testing.T, e *env, cookie *http.Cookie, end bool) *http.Request
 	}{
 		{route: "authTOTPRemove", opts: totpOn, remove: func(t *testing.T, e *env, cookie *http.Cookie, end bool) *http.Request {
-			secret := e.giveTOTP(t, "alice", e.sealer)
+			secret := e.giveTOTP(t, "alice@home", e.sealer)
 			return e.post(t, "authTOTPRemove", jsonBody(t, FactorRemovalRequest{Code: codeNow(secret), EndOtherSessions: end}), cookie)
 		}},
 		{route: "authPasskeyRemove", opts: passkeys, remove: func(t *testing.T, e *env, cookie *http.Cookie, end bool) *http.Request {
-			e.enrol(t, "alice")
+			e.enrol(t, "alice@home")
 			body := jsonBody(t, FactorRemovalRequest{EndOtherSessions: end})
-			return e.at(t, "authPasskeyRemove", strconv.FormatInt(e.passkeyID(t, "alice"), 10), body, cookie)
+			return e.at(t, "authPasskeyRemove", strconv.FormatInt(e.passkeyID(t, "alice@home"), 10), body, cookie)
 		}},
 	}
 	for _, tc := range cases {
 		for _, end := range []bool{false, true} {
 			t.Run(tc.route+"_"+strconv.FormatBool(end), func(t *testing.T) {
 				e := newEnv(t, tc.opts)
-				cookie := e.recentSession(t, "alice")
-				e.storedSession(t, "alice", 0, 0)
+				cookie := e.recentSession(t, "alice@home")
+				e.storedSession(t, "alice@home", 0, 0)
 				r := tc.remove(t, e, cookie, end)
-				before := e.sessionIDs(t, "alice")
+				before := e.sessionIDs(t, "alice@home")
 				e.requireStatus(t, do(e.route(t, tc.route), r), http.StatusNoContent)
 				want := []string{e.sessionIDOf(t, cookie)}
 				if !end {
 					want = before
 				}
-				if got := e.sessionIDs(t, "alice"); !slices.Equal(got, want) {
+				if got := e.sessionIDs(t, "alice@home"); !slices.Equal(got, want) {
 					t.Errorf("alice's sessions = %v, want %v", got, want)
 				}
 			})
@@ -57,19 +57,19 @@ func TestFactorRemovalEndsOthersMounted(t *testing.T) {
 // at end_other_sessions, before anything is removed or ended.
 func TestFactorRemovalEndOthersTyped(t *testing.T) {
 	e := newEnv(t, passkeys)
-	cookie := e.recentSession(t, "alice")
-	e.enrol(t, "alice")
-	id := e.passkeyID(t, "alice")
-	before := e.sessionIDs(t, "alice")
+	cookie := e.recentSession(t, "alice@home")
+	e.enrol(t, "alice@home")
+	id := e.passkeyID(t, "alice@home")
+	before := e.sessionIDs(t, "alice@home")
 	w := do(e.route(t, "authPasskeyRemove"), e.at(t, "authPasskeyRemove", strconv.FormatInt(id, 10), `{"end_other_sessions":"yes"}`, cookie))
 	got := e.requireRefused(t, w, access.CodeInvalidBody)
 	if want := (errcode.FieldErrors{{Path: "end_other_sessions", Code: errcode.FieldMalformed}}); !slices.Equal(got.Fields, want) {
 		t.Errorf("fields = %v, want %v", got.Fields, want)
 	}
-	if got := e.sessionIDs(t, "alice"); !slices.Equal(got, before) {
+	if got := e.sessionIDs(t, "alice@home"); !slices.Equal(got, before) {
 		t.Errorf("alice's sessions = %v, want %v kept", got, before)
 	}
-	if e.passkeyID(t, "alice") != id {
+	if e.passkeyID(t, "alice@home") != id {
 		t.Errorf("passkey %d not kept", id)
 	}
 }

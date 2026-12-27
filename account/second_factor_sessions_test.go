@@ -54,9 +54,9 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 	t.Run("password_then_code", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
-		step1, err := f.step1(t.Context(), localClient, "alice", goodPassword)
+		step1, err := f.step1(t.Context(), localClient, "alice@home", goodPassword)
 		p := pending(t, step1, err, account.NextSecondFactor, access.MethodTOTP)
 		out, err := f.svc.SignInWithCode(t.Context(), localClient, p.Ticket, codeNow(secret))
 		in := requireSignedIn(t, out, err, u.ID)
@@ -67,10 +67,10 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 	t.Run("password_then_passkey", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, secondFactorOn(account.Rules{}), pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
-		step1, err := f.step1(t.Context(), localClient, "alice", goodPassword)
+		step1, err := f.step1(t.Context(), localClient, "alice@home", goodPassword)
 		p := pending(t, step1, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode)
 		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), localClient, p.Ticket)
 		if err != nil {
@@ -85,10 +85,10 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 	t.Run("password_then_enrolment", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, secondFactorOn(account.Rules{}), pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		c := localClient
-		c.Device = f.knownDevice("alice")
-		step1, err := f.step1(t.Context(), c, "alice", goodPassword)
+		c.Device = f.knownDevice("alice@home")
+		step1, err := f.step1(t.Context(), c, "alice@home", goodPassword)
 		p := pending(t, step1, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
 		if _, _, err := pendingEnrolTOTP(t, f, c, p.Ticket); err != nil {
 			t.Fatalf("PendingTOTPFinish = %v", err)
@@ -100,8 +100,8 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 	t.Run("password_alone", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		if _, err := p.login(t.Context(), localClient, "alice", goodPassword); err != nil {
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+		if _, err := p.login(t.Context(), localClient, "alice@home", goodPassword); err != nil {
 			t.Fatalf("PasswordLogin = %v", err)
 		}
 		if onlySessionOf(t, p.mem, u).MultiFactor {
@@ -125,7 +125,7 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, claimIdP("amr", tc.amr)), pwOptions{rules: tc.rules})
-			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			linkIdentity(t, f.mem, alice, f.rig.identity())
 			out, err := f.complete(t, localClient, f.signInFlow(t))
 			if err != nil || out.Kind != account.OutcomeSignedIn {
@@ -153,7 +153,7 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 		t.Run("sso_invite_"+name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, claimIdP("amr", amrJSON)), pwOptions{rules: tc.rules})
-			mustOwner(t, f.mem, "owner")
+			mustOwner(t, f.mem, "owner@home")
 			out, err := f.complete(t, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil)))
 			if err != nil || out.Kind != account.OutcomeSignedIn {
 				t.Fatalf("invite callback = %+v, %v; want signed in", out, err)
@@ -169,9 +169,9 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 				r.Provisioning.Enabled = true
 				return r
 			}})
-			mustOwner(t, f.mem, "owner")
+			mustOwner(t, f.mem, "owner@home")
 			cookie := pendingWith(t, f.svc, f.rig.identity(), map[string][]string{"amr": tc.amr}, access.Principal{})
-			in, _, err := createPending(t, f.svc, localClient, cookie, "carol")
+			in, _, err := createPending(t, f.svc, localClient, cookie, "carol@home")
 			if err != nil || in.User == nil {
 				t.Fatalf("CreatePendingOIDC = %v, want the account", err)
 			}
@@ -184,7 +184,7 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 			f, _, alice := adminLinkFixture(t, pwOptions{rules: tc.rules}, nil)
 			issued := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{})
 			id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}
-			if err := f.adminLink(t, localClient, pendingWith(t, f.svc, id, map[string][]string{"amr": tc.amr}, access.Principal{}), "alice", issued.Password.Reveal()); err != nil {
+			if err := f.adminLink(t, localClient, pendingWith(t, f.svc, id, map[string][]string{"amr": tc.amr}, access.Principal{}), "alice@home", issued.Password.Reveal()); err != nil {
 				t.Fatalf("LinkPendingOIDCByAdmin = %v", err)
 			}
 			if got := onlySessionOf(t, f.mem, alice).MultiFactor; got != tc.want {
@@ -196,7 +196,7 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 	t.Run("step_ups_keep_it", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
@@ -251,9 +251,9 @@ func twoFactorSession(t *testing.T, f *fixture, u *access.User) (string, access.
 func TestRuleOnEndsWeakSessions(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, account.Rules{}, pwOptions{})
-	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-	bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
-	carol := passwordUser(t, f.mem, f.hasher, "carol", goodPassword)
+	alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+	bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
+	carol := passwordUser(t, f.mem, f.hasher, "carol@home", goodPassword)
 	weak := map[int64][]string{}
 	var tokens []access.Secret
 	for _, u := range []*access.User{alice, alice, bob} {
@@ -346,10 +346,10 @@ func TestSignInBegunBeforeTheRuleMeetsIt(t *testing.T) {
 		}
 	}
 	f = newSF(t, account.Rules{}, o)
-	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-	_, other = twoFactorSession(t, f.fixture, mustUser(t, f.mem, "root", access.RoleAdmin))
+	alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+	_, other = twoFactorSession(t, f.fixture, mustUser(t, f.mem, "root@home", access.RoleAdmin))
 	armed.Store(true)
-	_, err := f.login(t.Context(), localClient, "alice", goodPassword)
+	_, err := f.login(t.Context(), localClient, "alice@home", goodPassword)
 	if !errors.Is(err, account.ErrSecondFactorRequired) {
 		t.Fatalf("the sign-in the rule met while it ran = %v, want ErrSecondFactorRequired", err)
 	}
@@ -363,7 +363,7 @@ func TestSignInBegunBeforeTheRuleMeetsIt(t *testing.T) {
 	if n := len(sessionsOf(t, f.mem, alice.ID)); n != 0 {
 		t.Errorf("alice's sessions once the rule is off again = %d, want none", n)
 	}
-	if _, err := f.login(t.Context(), localClient, "alice", goodPassword); err != nil {
+	if _, err := f.login(t.Context(), localClient, "alice@home", goodPassword); err != nil {
 		t.Errorf("alice's sign-in with the rule off again = %v, want it: the refused sign-in counted a failure", err)
 	}
 }

@@ -29,7 +29,7 @@ type principals struct {
 
 func newPrincipals(t *testing.T, f *fixture) principals {
 	t.Helper()
-	u := mustUser(t, f.mem, "owner", access.RoleAdmin)
+	u := mustUser(t, f.mem, "owner@home", access.RoleAdmin)
 	ps := principals{
 		fresh:             f.sessionPrincipal(t, u, time.Now()),
 		stale:             f.sessionPrincipal(t, u, time.Now().Add(-time.Hour)),
