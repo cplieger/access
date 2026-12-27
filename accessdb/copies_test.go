@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -82,6 +83,16 @@ func TestBackupHoldsNoSecret(t *testing.T) {
 	storetest.Backup(t, d, filepath.Join("testdata", "backup.txt"))
 }
 
+// lose empties the folder of a closed store, as on a new server.
+func lose(t *testing.T, p place) {
+	t.Helper()
+	files, err := os.ReadDir(p.cfg.Dir)
+	check(t, err)
+	for _, f := range files {
+		check(t, os.RemoveAll(filepath.Join(p.cfg.Dir, f.Name())))
+	}
+}
+
 // restoredInto makes a backup with alice an admin and bob on, changes both,
 // and restores it, with or without what the running app has.
 func restoredInto(t *testing.T, withoutToday bool) (accesstest.DirectStore, *access.User, *access.User) {
@@ -98,7 +109,10 @@ func restoredInto(t *testing.T, withoutToday bool) (accesstest.DirectStore, *acc
 	check(t, now.UpdateUser(ctx, alice))
 	person(t, s, "carol", access.RoleUser)
 	check(t, p.set.Close(ctx))
-	check(t, sqlitestore.Restore(ctx, p.cfg, sqlitestore.Restoring{File: "app", Backup: file, WithoutToday: withoutToday}))
+	if withoutToday {
+		lose(t, p)
+	}
+	check(t, sqlitestore.Restore(ctx, p.cfg, sqlitestore.Restoring{File: "app", Backup: file}))
 	return accesstest.Direct(open(t, p.cfg, sqlitestore.Open)), alice, bob
 }
 
@@ -172,22 +186,47 @@ func wantNobodyIn(t *testing.T, s accesstest.DirectStore) {
 	}
 }
 
-// TestBackAfterAnUpdateEndsSignIns: the version before cannot read the file of today, so
-// the accounts are those from before the update, and every sign-in ends.
-func TestBackAfterAnUpdateEndsSignIns(t *testing.T) {
+// updatedAndBack is what bob, who was there before an update, and the store
+// look like after going back from it, with carol made since and bob switched
+// off. more is a step the update brings to access's own tables.
+func updatedAndBack(t *testing.T, more ...sqlitestore.Step) (accesstest.DirectStore, *access.User) {
+	t.Helper()
 	s, ctx := newStore(t), t.Context()
 	bob := person(t, s, "bob", access.RoleUser)
 	_, p := db(t, s)
 	check(t, p.set.Close(ctx))
-	next := p.cfg
+	next, part := p.cfg, accessdb.Part()
 	next.Version = "2"
-	next.Files = []sqlitestore.File{{Name: "app", Parts: []sqlitestore.Part{accessdb.Part(), {Name: "app", Steps: []sqlitestore.Step{{SQL: "create table more(id integer primary key) strict"}}}}}}
+	part.Steps = append(part.Steps, more...)
+	next.Files = []sqlitestore.File{{Name: "app", Parts: []sqlitestore.Part{part, {Name: "app", Steps: []sqlitestore.Step{{SQL: "create table more(id integer primary key) strict"}}}}}}
 	newer := open(t, next, sqlitestore.Open)
 	person(t, newer, "carol", access.RoleUser)
+	off := *bob
+	off.Enabled = false
+	check(t, accesstest.Direct(newer).UpdateUser(ctx, &off))
 	_, q := db(t, newer)
 	check(t, q.set.Close(ctx))
-	check(t, sqlitestore.Back(ctx, p.cfg))
-	before := accesstest.Direct(open(t, p.cfg, sqlitestore.Open))
+	check(t, sqlitestore.Back(ctx, p.cfg, ""))
+	return accesstest.Direct(open(t, p.cfg, sqlitestore.Open)), bob
+}
+
+// TestBackKeepsTheAccountsOfToday: an update that left access's tables as they
+// were is taken back without the accounts, so a user switched off since stays off.
+func TestBackKeepsTheAccountsOfToday(t *testing.T) {
+	s, bob := updatedAndBack(t)
+	if u, found, err := s.UserByID(t.Context(), bob.ID); err != nil || !found || u.Enabled {
+		t.Errorf("bob, switched off since the update = (%+v, %t, %v), want him off", u, found, err)
+	}
+	if n, err := s.UserCount(t.Context()); err != nil || n != 2 {
+		t.Errorf("users = (%d, %v), want carol of today too", n, err)
+	}
+}
+
+// TestBackFromAnUpdateOfTheAccountsEndsSignIns: the version before cannot read
+// today's accounts then, so they are those from before the update.
+func TestBackFromAnUpdateOfTheAccountsEndsSignIns(t *testing.T) {
+	before, bob := updatedAndBack(t, sqlitestore.Step{SQL: "create table access_more(id integer primary key) strict"})
+	ctx := t.Context()
 	if n, err := before.UserCount(ctx); err != nil || n != 1 {
 		t.Errorf("users = (%d, %v), want the one from before the update", n, err)
 	}
@@ -241,10 +280,13 @@ func TestTakingOverKeepsRowsOfUsersWhoStay(t *testing.T) {
 	s, cfg := withNotes(t)
 	ctx := t.Context()
 	alice, bob := person(t, s, "alice", access.RoleAdmin), person(t, s, "bob", access.RoleUser)
+	gone := person(t, s, "gone", access.RoleUser)
 	note(t, s, alice.ID)
+	note(t, s, gone.ID)
 	d, p := db(t, s)
 	file := filepath.Join(t.TempDir(), "backup.db")
 	check(t, d.Backup(ctx, file))
+	check(t, accesstest.Direct(s).DeleteUser(ctx, gone.ID))
 	note(t, s, alice.ID)
 	note(t, s, bob.ID)
 	check(t, s.Update(ctx, func(tx account.Tx) error {
@@ -263,13 +305,16 @@ func TestTakingOverKeepsRowsOfUsersWhoStay(t *testing.T) {
 	if a, b := notesOf(t, restored, alice.ID), notesOf(t, restored, bob.ID); a != 1 || b != 0 {
 		t.Errorf("notes after the restore = %d of alice, %d of bob, want the one of the backup", a, b)
 	}
+	if n := notesOf(t, restored, gone.ID); n != 0 {
+		t.Errorf("notes of a user deleted since the backup = %d, want none", n)
+	}
 	if u, found, err := accesstest.Direct(restored).UserByUsername(ctx, "alice"); err != nil || !found || u.ID != bob.ID {
 		t.Errorf("the user named alice after the restore = (%+v, %t, %v), want bob, who took the name", u, found, err)
 	}
 	_, p = db(t, restored)
 	check(t, p.set.Close(ctx))
 
-	check(t, sqlitestore.Back(ctx, cfg))
+	check(t, sqlitestore.Back(ctx, cfg, ""))
 	back := open(t, cfg, sqlitestore.Open)
 	if a, b := notesOf(t, back, alice.ID), notesOf(t, back, bob.ID); a != 2 || b != 1 {
 		t.Errorf("notes after going back = %d of alice, %d of bob, want all three", a, b)
@@ -300,7 +345,8 @@ func TestABackupSomebodyMadeBringsNoKey(t *testing.T) {
 		check(t, err)
 	}
 	check(t, made.Close())
-	check(t, sqlitestore.Restore(ctx, p.cfg, sqlitestore.Restoring{File: "app", Backup: file, WithoutToday: true}))
+	lose(t, p)
+	check(t, sqlitestore.Restore(ctx, p.cfg, sqlitestore.Restoring{File: "app", Backup: file}))
 	now := accesstest.Direct(open(t, p.cfg, sqlitestore.Open))
 	if _, found, err := now.APIKeyByHash(ctx, access.NewHash("planted")); err != nil || found {
 		t.Errorf("the planted key = (%t, %v), want it gone", found, err)
