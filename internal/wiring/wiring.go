@@ -204,7 +204,9 @@ type OIDCBegin struct {
 	Attempt       string
 	SessionDigest []byte
 	InviteHash    []byte
-	UserID        int64
+	// Claims are the ID token's claims the caller's rules read.
+	Claims []string
+	UserID int64
 }
 
 // OIDCFlow is the flow Finish opened from the flow cookie.

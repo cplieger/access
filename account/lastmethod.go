@@ -101,7 +101,7 @@ func (s *Service) guardLastMethod(ctx context.Context, tx Tx, r opRules, u *acce
 // gone is gone. An owner keeps local access whatever its link, so its link
 // counts for nothing; a user the mode keeps dormant keeps no local method;
 // a password behind a code none can answer (codeAnswerable) counts for
-// nothing; a live temporary password, whose sign-in asks for no code, is a
+// nothing; a live temporary password whose sign-in can be finished is a
 // password.
 func (s *Service) signInAvailability(ctx context.Context, tx Tx, st MethodState, u *access.User, gone credential) (access.MethodAvailability, error) {
 	avail, err := s.availability(ctx, tx, st, u, gone)
@@ -125,7 +125,7 @@ func (s *Service) signInAvailability(ctx context.Context, tx Tx, st MethodState,
 		}
 	}
 	if !avail.HasPassword {
-		if avail.HasPassword, err = s.liveTemporaryPassword(ctx, tx, st, u); err != nil {
+		if avail.HasPassword, err = s.liveTemporaryPassword(ctx, tx, st, u, gone); err != nil {
 			return access.MethodAvailability{}, err
 		}
 	}
@@ -136,9 +136,10 @@ func (s *Service) signInAvailability(ctx context.Context, tx Tx, st MethodState,
 // password that lets it back in under st, which counts as a password
 // whatever the mode says: it is the way back in the guard exists to keep. One
 // that is not Dormant signs in while the password's record is not locked in
-// both trust contexts, and its next step must offer a method (settable); a
+// both trust contexts, any second factor it asks can be passed, and its
+// set-credential step must offer a method (settable); a
 // Dormant one is the admin link's.
-func (s *Service) liveTemporaryPassword(ctx context.Context, tx Tx, st MethodState, u *access.User) (bool, error) {
+func (s *Service) liveTemporaryPassword(ctx context.Context, tx Tx, st MethodState, u *access.User, gone credential) (bool, error) {
 	rec, found, err := tx.TemporaryPasswordByUserID(ctx, u.ID)
 	if err != nil || !found || !rec.ExpiresAt.After(s.now()) {
 		return false, err
@@ -150,6 +151,10 @@ func (s *Service) liveTemporaryPassword(ctx context.Context, tx Tx, st MethodSta
 	canEnrol := passkeys || s.totpOn(opRules{Rules: st.Rules})
 	if len(settable(st.Rules, asEnabled(u), canEnrol, passkeys)) == 0 {
 		return false, nil
+	}
+	// A passkey that would pass it signs in by itself.
+	if passes, err := s.temporaryPasses(ctx, tx, opRules{Rules: st.Rules}, u, []access.Method{gone.method}); err != nil || !passes {
+		return false, err
 	}
 	return s.passwordSignsIn(ctx, tx, u)
 }

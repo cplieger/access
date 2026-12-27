@@ -4,7 +4,6 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
@@ -75,13 +74,17 @@ func TestHoldRetriesARegistrationAChangeEnds(t *testing.T) {
 	t.Run("a change ends it twice", func(t *testing.T) {
 		t.Parallel()
 		w := newAdminWorld(t, options{}, nil)
+		bob := mustUser(t, w.f.mem, "bob", access.RoleUser)
+		m := w.f.mint(t, account.OutOfBand("socket"), bob.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
+		roles := []access.Role{access.RoleAdmin, access.RoleUser}
 		var admits atomic.Int32
-		admit := func(p access.Principal) error {
-			admits.Add(1)
-			w.f.authn.EndHolds(p.User.ID)
+		admit := func(access.Principal) error {
+			if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, bob.ID, account.UserChange{Role: &roles[admits.Add(1)-1]}); err != nil {
+				t.Errorf("UpdateUser(role): %v", err)
+			}
 			return nil
 		}
-		_, _, _, err := w.f.authn.Hold(t.Context(), w.f.sessionPrincipal(t, w.alice, time.Now()), admit)
+		_, _, _, err := w.f.authn.Hold(t.Context(), m.p, admit)
 		if !errors.Is(err, access.ErrHoldEnded) {
 			t.Fatalf("Hold = %v, want the change's ErrHoldEnded", err)
 		}

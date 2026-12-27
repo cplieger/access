@@ -219,6 +219,16 @@ func addCodeStepScenarios(out map[scenarioKey]scenario) {
 		off.Store(true)
 		return post(t, e, m.ticket, codeNow(m.secret))
 	}}
+	// A temporary password's second step whose set-credential step the app
+	// then leaves empty: password sign-in off and no passkey wired.
+	emptied := &atomic.Bool{}
+	out[scenarioKey{route, access.CodeForbidden}] = scenario{opts: with(totpOn, flag(emptied, func(r *account.Rules) { r.DisablePasswordLogin = true })), arrange: func(t *testing.T, e *env) *http.Request {
+		e.createUser(t, "alice", access.RoleUser)
+		secret := e.giveTOTP(t, "alice", e.sealer)
+		ticket := e.keptFactorTicket(t, "alice")
+		emptied.Store(true)
+		return post(t, e, ticket, codeNow(secret))
+	}}
 }
 
 func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
@@ -292,6 +302,25 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 		}
 	})}
 	out[scenarioKey{finishRoute, access.CodeAssertionFailed}] = scenario{opts: opts, arrange: finishWith(func([]byte) []byte { return []byte(`{}`) }, nil)}
+	// An owner sets a password only, which the app then turns off.
+	emptied := &atomic.Bool{}
+	out[scenarioKey{finishRoute, access.CodeForbidden}] = scenario{opts: with(opts, flag(emptied, func(r *account.Rules) { r.DisablePasswordLogin = true })), arrange: func(t *testing.T, e *env) *http.Request {
+		e.createUser(t, "second", access.RoleAdmin)
+		dev := e.enrol(t, "second")
+		u := e.user(t, "second")
+		u.Owner = true
+		if err := e.mem.UpdateUser(t.Context(), u); err != nil {
+			t.Fatal(err)
+		}
+		e.giveTOTP(t, "second", e.sealer)
+		ticket := e.keptFactorTicket(t, "second")
+		pc, err := e.svc.SecondFactorPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket))
+		if err != nil {
+			t.Fatalf("SecondFactorPasskeyBegin: %v", err)
+		}
+		emptied.Store(true)
+		return finish(e.route(t, finishRoute), pc.ID, dev.Assert(pc.Options))
+	}}
 }
 
 func addStepUpCodeScenarios(out map[scenarioKey]scenario) {

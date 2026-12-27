@@ -3,10 +3,10 @@ module github.com/cplieger/access/accesswire
 go 1.27.5
 
 require (
-	github.com/cplieger/access v1.0.0-dev.58
+	github.com/cplieger/access v1.0.0-dev.61
 	github.com/cplieger/go/errcode v1.0.0-dev.9
 	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.77
-	github.com/cplieger/go/httpwire v1.0.0-dev.104
+	github.com/cplieger/go/httpwire v1.0.0-dev.105
 )
 
 require (

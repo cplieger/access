@@ -373,7 +373,11 @@ func TestEveryOwnerHoldsCodeOrTOTP(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, ruleOn, pwOptions{})
 		root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
-		out, err := f.step1(t.Context(), localClient, "root", issueTemp(t, f, socket, root.u))
+		issued, err := f.svc.SetTemporaryPassword(t.Context(), socket, root.u.ID, account.TemporaryPasswordOptions{ResetSecondFactor: true})
+		if err != nil {
+			t.Fatalf("SetTemporaryPassword = %v", err)
+		}
+		out, err := f.step1(t.Context(), localClient, "root", issued.Password.Reveal())
 		set := pending(t, out, err, account.NextSetCredential, access.MethodPassword)
 		out, err = f.svc.SetCredentialPassword(t.Context(), localClient, set.Ticket, access.NewSecret(chosenPassword))
 		enrol := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)

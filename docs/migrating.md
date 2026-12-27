@@ -11,6 +11,16 @@ The module has the name of what it brings: access's rules on the rows of an http
 - Import `github.com/cplieger/access/accesswire` where you imported `github.com/cplieger/access/fleet`, and `accesswire/accesswiretest` for `fleet/fleettest`. The package names change with the paths. Every type and function keeps its name.
 - Its codes are `errcode.Code` as access's are, so drop conversions between the two.
 - `accesswire.RouteSpecs` marks a code `NoEffect` where a refusal wrote nothing, as `access.CodeSpecs` does. It marked none before.
+- `accesswire.Specs` no longer marks `auth_forbidden` and `auth_session_expired` as `NoEffect`, because access's own routes can answer both after a write. A client asks before it sends such a write again.
+
+## A temporary password leaves the second factor on
+
+`SetTemporaryPassword` deletes the password and keeps the authenticator app, the recovery code and the passkeys. The sign-in with the temporary password asks for one of them before the new password is set. Before this, it deleted the authenticator app and the recovery code each time.
+
+- `TemporaryPasswordOptions.ResetSecondFactor` takes the place of `RevokePasskeys`. It deletes the authenticator app, the recovery code and the passkeys. Set it where your command helps somebody who lost their phone, and offer it as an option of that command.
+- `AdminRelinkOIDC` takes the same options. Set `ResetSecondFactor` there when the account goes to somebody else.
+- An issue is refused with `account.ErrSecondFactorUnusable` when the kept second factor is locked or cannot be read. Tell the admin to add the option.
+- Your sign-in screen needs nothing new: `second_factor` can now be followed by `set_credential`, and both are steps it has.
 
 ## A store reads several records from one moment
 

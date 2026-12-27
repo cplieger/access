@@ -4,7 +4,7 @@ This page explains how the `access/accesswire` module admits each row of an [htt
 
 ## Wiring the guard
 
-`accesswire.New` builds a `Guard` from a `accesswire.Config`:
+`accesswire.New` builds a `Guard` from an `accesswire.Config`:
 
 | Field | Default | Description |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ This page explains how the `access/accesswire` module admits each row of an [htt
 
 Give the table `guard.Schemes()` as `Table.Schemes`. It names two schemes: `accesswire.SchemeSession`, the `Authenticator`'s session cookie, and `accesswire.SchemeKey`, an `Authorization: Bearer` API key. A table where no row lists one of them leaves that one out, because httpwire refuses a scheme no row accepts.
 
-Give `httpwire.NewCatalog` the set `accesswire.Specs()` answers, then your own. It holds every code the guard can answer, each with access's status, access's message as the remediation and access's retry delay. Each one is marked as answered before any lookup, because the guard refuses before anything runs. Each is also marked as having had no effect, except `auth_invalid_credentials`, because access counts a wrong password at a sign-in.
+Give `httpwire.NewCatalog` the set `accesswire.Specs()` answers, then your own. It holds every code the guard can answer, each with access's status, access's message as the remediation and access's retry delay. Each one is marked as answered before any lookup, because the guard refuses before anything runs. Each is also marked as having had no effect, except three that access's own routes can answer after a write: `auth_invalid_credentials`, since access counts a wrong password at a sign-in, `auth_forbidden` and `auth_session_expired`.
 
 ## Cross-origin writes
 

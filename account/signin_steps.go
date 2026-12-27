@@ -171,7 +171,8 @@ func (s *Service) stepAttempt(c Client, entry *pending) func() (*ratelimit.Reser
 }
 
 // SignInWithCode completes the pending sign-in ticket names with a TOTP
-// code, as a session of MethodPassword.
+// code, as a session of MethodPassword, or opens a temporary password's
+// NextSetCredential in its place (afterFactorIn).
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
 func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Secret, code string) (LoginResult, error) {
@@ -194,6 +195,7 @@ func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Se
 		method:      access.MethodPassword,
 		multiFactor: true,
 		gate:        admission{limit: s.stepAttempt(c, &entry)},
+		replaces:    ticket,
 		prepare: func(res *ratelimit.Reservation) error {
 			ch = s.newCodeCheck(&entry.user, code)
 			ch.missing = access.ErrTokenInvalid
@@ -214,6 +216,9 @@ func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Se
 			reenabled, commitErr = s.commitCode(ctx, tx, &ch, m)
 			return u, commitErr
 		},
+		pend: func(tx Tx, _ *journal, u *access.User, _ error) (*pending, error, error) {
+			return s.afterFactorIn(ctx, tx, r, &entry, u)
+		},
 		announce: func(j *journal, u *access.User, sess *access.Session) {
 			at, actor := s.signInActor(u, sess)
 			j.addReenabled(reenabled, ch.ref, at, actor)
@@ -222,13 +227,16 @@ func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Se
 	return s.stepAnswered(ctx, c, ticket, &entry, access.MethodTOTP, out, err)
 }
 
-// stepAnswered settles a second step's answer in the cache: a sign-in
+// stepAnswered settles a second step's answer in the cache: a replacement
+// has taken the ticket's place already (replaceTicket), a sign-in
 // drops the user's tickets, access.ErrTokenInvalid drops the ticket, any
 // other refusal keeps it, and the ticket's first refusal of the proof
 // itself (refusedProof) journals EventSecondFactorFailed, with a refused
 // code's Reason as its Detail.
 func (s *Service) stepAnswered(ctx context.Context, c Client, ticket access.Secret, entry *pending, m access.Method, out LoginResult, err error) (LoginResult, error) {
 	switch {
+	case err == nil && out.Pending != nil:
+		return out, nil
 	case err == nil:
 		s.pending.dropUser(entry.user.ID)
 		return out, nil
@@ -331,6 +339,7 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 		method:      access.MethodPassword,
 		multiFactor: true,
 		gate:        admission{limit: s.stepAttempt(c, &entry)},
+		replaces:    ticket,
 		prepare: func(res *ratelimit.Reservation) error {
 			var verifyErr error
 			if asserted, verifyErr = s.reauthenticate(ctx, &set, &cer.user, cer.ceremony, body, s.now()); verifyErr != nil {
@@ -349,8 +358,11 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 			}
 			return u, nil
 		},
+		pend: func(tx Tx, _ *journal, u *access.User, _ error) (*pending, error, error) {
+			return s.afterFactorIn(ctx, tx, r, &entry, u)
+		},
 		fill: func(sess *access.Session) { sess.AuthTime = proofTime(cer.ceremony.Issued(), sess.CreatedAt) },
 	})
-	out.SignedIn.CloneWarning = err == nil && asserted.Update.CloneWarning
+	out.SignedIn.CloneWarning = err == nil && out.Pending == nil && asserted.Update.CloneWarning
 	return s.stepAnswered(ctx, c, ticket, &entry, access.MethodPasskey, out, err)
 }

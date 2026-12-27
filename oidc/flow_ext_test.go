@@ -261,6 +261,17 @@ func flowAccepted(t *testing.T) {
 	if got := q.Get("scope"); got != "openid profile email" {
 		t.Errorf("scope = %q, want the default openid profile email", got)
 	}
+	t.Run("the app's own scopes stay as they are", func(t *testing.T) {
+		idp := accesstest.NewIdP(t, accesstest.IdPOptions{GroupsNeedScope: true})
+		cfg := configFor(idp)
+		cfg.Scopes = []string{"openid"}
+		begin := signIn
+		begin.Claims = []string{"groups"}
+		newBrowser(t).run(idp, mustProvider(t, cfg), begin)
+		if got := idp.Authorizations()[0].Get("scope"); got != "openid" {
+			t.Errorf("scope = %q, want the configured openid alone", got)
+		}
+	})
 	t.Run("exp_inside_the_skew", func(t *testing.T) {
 		// exp one minute past is inside the 5-minute skew
 		// (OpenID Connect Core 1.0 §3.1.3.7 step 9; RFC 7519 §4.1.4).
@@ -1339,8 +1350,8 @@ func TestProviderPrinting(t *testing.T) {
 				"oidc.Config.Logger",
 				// The caller's own transport and jar, the SSRF guard among them.
 				"http.Client.Transport", "http.Client.Jar",
-				// The discovered public endpoint URLs and algorithm rows.
-				"oidc.Provider.endpoint", "oidc.Provider.algs",
+				// The discovered public endpoint URLs, algorithm rows and scope names.
+				"oidc.Provider.endpoint", "oidc.Provider.algs", "oidc.Provider.claimScopes",
 				// The discovered jwks_uri and the public keys fetched from it.
 				"oidc.Provider.keys",
 				// The SHA-256 of the issuer, client ID and redirect URL above.

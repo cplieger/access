@@ -112,6 +112,11 @@ var (
 	// no method for, so the account can take no step this app allows, and a
 	// temporary password's issue that would lead to such a step.
 	ErrNoUsableMethod = errors.New("account: this app allows no method this sign-in's next step needs")
+	// ErrSecondFactorUnusable refuses a temporary password for a user whose
+	// authenticator app and recovery code are locked or cannot be read: the
+	// sign-in would ask for one that never passes. Set
+	// TemporaryPasswordOptions.ResetSecondFactor.
+	ErrSecondFactorUnusable = errors.New("account: the user's second factor is locked or cannot be read; reset it with the temporary password")
 	// ErrResetLeavesEnrolment is a ResetSecondFactor under
 	// Rules.RequireSecondFactor that would leave the user a password and no
 	// second factor: the reset makes every browser a new one for it, so none
