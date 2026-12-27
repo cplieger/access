@@ -390,10 +390,15 @@ func TestTemporaryPasswordIsAWayIn(t *testing.T) {
 		name    string
 		rules   account.Rules
 		expires time.Duration
+		owner   bool
+		locked  bool
 		want    bool
 	}{
 		{name: "live", expires: time.Hour, want: true},
 		{name: "live_password_login_off", rules: account.Rules{DisablePasswordLogin: true}, expires: time.Hour, want: true},
+		{name: "owner_password_login_off", rules: account.Rules{DisablePasswordLogin: true}, expires: time.Hour, owner: true},
+		{name: "nothing_to_set", rules: account.Rules{DisablePasswordLogin: true, MethodUsable: refusePasskeys}, expires: time.Hour},
+		{name: "locked_in_both_contexts", expires: time.Hour, locked: true},
 		{name: "expired", expires: -time.Second, want: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -401,7 +406,22 @@ func TestTemporaryPasswordIsAWayIn(t *testing.T) {
 			f := issueFixture(t, tc.rules, nil)
 			mustOwner(t, f.mem, "root")
 			u := mustUser(t, f.mem, "alice", access.RoleUser)
+			if tc.owner {
+				u = mustOwner(t, f.mem, "ann")
+			}
 			now := time.Now()
+			for _, trusted := range []bool{false, true} {
+				if !tc.locked {
+					break
+				}
+				rec := account.FailureCount{
+					Name: account.FailureName(f.svc, u.Username), Method: access.MethodPassword, Trusted: trusted,
+					Count: account.FailureCap, Locked: true, LockedAt: now.Truncate(time.Millisecond),
+				}
+				if err := f.mem.PutAuthFailure(t.Context(), rec); err != nil {
+					t.Fatalf("PutAuthFailure: %v", err)
+				}
+			}
 			if err := f.mem.SetTemporaryPassword(t.Context(), access.TemporaryPassword{UserID: u.ID, Hash: access.NewHash("temp"), CreatedAt: now, ExpiresAt: now.Add(tc.expires)}); err != nil {
 				t.Fatalf("SetTemporaryPassword: %v", err)
 			}

@@ -183,17 +183,24 @@ func (s *Service) methodsWhere(ctx context.Context, tx Tx, r opRules, u *access.
 	case NextEnrol:
 		return enrol, nil
 	case NextSetCredential:
-		var set []access.Method
-		if !r.DisablePasswordLogin && (!r.RequireSecondFactor || len(enrol) > 0) {
-			set = append(set, access.MethodPassword)
-		}
-		if passkeys && !isOwner(u) {
-			set = append(set, access.MethodPasskey)
-		}
-		return set, nil
+		return settable(r.Rules, u, len(enrol) > 0, passkeys), nil
 	default:
 		return s.secondFactors(ctx, tx, r, u, rpID, passkeys, len(enrol) > 0)
 	}
+}
+
+// settable is appMethods' NextSetCredential set for u, where canEnrol says
+// whether a second factor may be enrolled and passkeys whether passkeys are
+// offered.
+func settable(r Rules, u *access.User, canEnrol, passkeys bool) []access.Method {
+	var set []access.Method
+	if !r.DisablePasswordLogin && (!r.RequireSecondFactor || canEnrol) {
+		set = append(set, access.MethodPassword)
+	}
+	if passkeys && !isOwner(u) {
+		set = append(set, access.MethodPasskey)
+	}
+	return set
 }
 
 // secondFactors is appMethods' NextSecondFactor set: a usable TOTP, a usable

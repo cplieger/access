@@ -317,3 +317,74 @@ func TestDisabledOwnerIsHelpedAsAnOwner(t *testing.T) {
 	out, err := f.step1(t.Context(), localClient, "ann", issued.Password.Reveal())
 	pending(t, out, err, account.NextSetCredential, access.MethodPassword)
 }
+
+// TestLinkedDisabledOwnerIsHelped: a linked owner signs in locally once
+// enabled, so a disabled one is issued a temporary password where a linked
+// account that is no owner's is refused.
+func TestLinkedDisabledOwnerIsHelped(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []account.SSOMode{account.SSOForLinked, account.SSOOnly} {
+		t.Run(mode.String(), func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, ruled(), pwOptions{})
+			mustOwner(t, f.mem, "root")
+			ann := mustOwner(t, f.mem, "ann")
+			ann.Enabled = false
+			linkIdentity(t, f.mem, ann, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "ann"})
+			bob := mustUser(t, f.mem, "bob", access.RoleUser)
+			linkIdentity(t, f.mem, bob, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "bob"})
+			if err := f.mem.SetSSOMode(t.Context(), mode); err != nil {
+				t.Fatalf("SetSSOMode: %v", err)
+			}
+			if issued, err := f.svc.SetTemporaryPassword(t.Context(), socket, ann.ID, account.TemporaryPasswordOptions{}); err != nil || issued.Dormant {
+				t.Errorf("the issue to a linked disabled owner = dormant %t, %v; want one that signs in", issued.Dormant, err)
+			}
+			if _, err := f.svc.SetTemporaryPassword(t.Context(), socket, bob.ID, account.TemporaryPasswordOptions{}); !errors.Is(err, account.ErrSSOLinked) {
+				t.Errorf("the issue to a linked user = %v, want ErrSSOLinked", err)
+			}
+		})
+	}
+}
+
+// TestRelinkThatLeadsNowhere: a relink whose temporary password could set
+// nothing is refused, and the link stays.
+func TestRelinkThatLeadsNowhere(t *testing.T) {
+	t.Parallel()
+	f := newSF(t, ruled(offPassword), pwOptions{})
+	mustOwner(t, f.mem, "root")
+	ann := mustOwner(t, f.mem, "ann")
+	id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "ann"}
+	linkIdentity(t, f.mem, ann, id)
+	if _, err := f.svc.AdminRelinkOIDC(t.Context(), socket, ann.ID, account.TemporaryPasswordOptions{}); !errors.Is(err, account.ErrNoUsableMethod) {
+		t.Errorf("AdminRelinkOIDC = %v, want ErrNoUsableMethod", err)
+	}
+	if got := storedUser(t, f.mem, ann.ID).OIDC; got != id {
+		t.Errorf("the link after the refused relink = %+v, want %+v", got, id)
+	}
+}
+
+// TestIssueJudgesAfterItsRevocations: an app that offers a passkey only
+// beside one the user holds leaves nothing once the issue revoked the
+// passkeys, with password sign-in off.
+func TestIssueJudgesAfterItsRevocations(t *testing.T) {
+	t.Parallel()
+	r := ruled(offPassword, func(r *account.Rules) {
+		r.MethodUsable = func(ctx context.Context, tx account.Tx, u *access.User, m access.Method) bool {
+			held, err := tx.PasskeysByUserID(ctx, u.ID)
+			return m != access.MethodPasskey || err == nil && len(held) > 0
+		}
+	})
+	f := newSF(t, r, pwOptions{})
+	mustOwner(t, f.mem, "root")
+	bob := mustUser(t, f.mem, "bob", access.RoleUser)
+	addPasskey(t, f.mem, bob, f.rp.ID())
+	if _, err := f.svc.SetTemporaryPassword(t.Context(), socket, bob.ID, account.TemporaryPasswordOptions{RevokePasskeys: true}); !errors.Is(err, account.ErrNoUsableMethod) {
+		t.Errorf("an issue that revokes the last passkey = %v, want ErrNoUsableMethod", err)
+	}
+	if n := len(passkeysOf(t, f.mem, bob.ID)); n != 1 {
+		t.Errorf("bob holds %d passkeys after the refused issue, want 1", n)
+	}
+	if _, err := f.svc.SetTemporaryPassword(t.Context(), socket, bob.ID, account.TemporaryPasswordOptions{}); err != nil {
+		t.Errorf("an issue that keeps the passkey = %v, want it", err)
+	}
+}

@@ -152,15 +152,16 @@ func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, r opRules
 		if err := s.clearLocalIn(ctx, tx, target); err != nil {
 			return err
 		}
-		next, err := s.methodsWhere(ctx, tx, r, asEnabled(target), r.passkeysOn, NextSetCredential)
-		if err != nil {
-			return err
-		}
-		if len(next) == 0 {
-			return refuse(ErrNoUsableMethod)
-		}
 	}
-	return s.revokeForIssueIn(ctx, tx, j, target, iss.opts, actor)
+	if err := s.revokeForIssueIn(ctx, tx, j, target, iss.opts, actor); err != nil || dormant {
+		return err
+	}
+	// Judged once everything is cleared, since Rules.MethodUsable may read it.
+	next, err := s.methodsWhere(ctx, tx, r, asEnabled(target), r.passkeysOn, NextSetCredential)
+	if err != nil || len(next) > 0 {
+		return err
+	}
+	return refuse(ErrNoUsableMethod)
 }
 
 // clearLocalIn deletes u's password, TOTP and recovery code with their
