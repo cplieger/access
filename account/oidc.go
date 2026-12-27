@@ -226,13 +226,17 @@ func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, p acces
 	return done, nil
 }
 
-// warnMissingClaims logs, at most once a warnlimit.Interval, a claim that
-// decides who may sign in, or as what, and that the provider did not send.
+// warnMissingClaims logs, at most once a warnlimit.Interval, the claims that
+// decide who may sign in, or as what, and that this token lacks.
 func (s *Service) warnMissingClaims(r *Rules, claims wiring.OIDCClaims) { //nolint:gocritic // hugeParam: as oidcComplete
+	var missing []string
 	for _, name := range []string{r.OIDCAdmission.Claim, r.Provisioning.RoleClaim} {
-		if _, sent := claims.Strings[name]; name != "" && !sent {
-			s.claimWarn.Log(s.logger(), "access: the sign-in provider sent no such claim, so the rule that reads it matches nobody; let this client ask for its scope at the provider", "claim", name)
+		if _, sent := claims.Strings[name]; name != "" && !sent && !slices.Contains(missing, name) {
+			missing = append(missing, name)
 		}
+	}
+	if len(missing) > 0 {
+		s.claimWarn.Log(s.logger(), "access: a single sign-on token lacks a claim that a rule reads; if it is missing for everybody, check that the app asks for its scope and that the provider allows it to this client", "claims", missing)
 	}
 }
 
