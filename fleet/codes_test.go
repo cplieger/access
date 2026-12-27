@@ -167,8 +167,8 @@ func TestSpecsCoverEveryCode(t *testing.T) {
 			t.Errorf("%s: Remediation %q, want access's detail %q", code, s.Remediation, e.Detail)
 		case s.RetryAfter != e.RetryAfter:
 			t.Errorf("%s: RetryAfter %v, want access's %v", code, s.RetryAfter, e.RetryAfter)
-		case !s.NoEffect || !s.PreLookup:
-			t.Errorf("%s: NoEffect %v PreLookup %v, want both", code, s.NoEffect, s.PreLookup)
+		case s.NoEffect == (code == "auth_invalid_credentials") || !s.PreLookup: // a wrong password is counted
+			t.Errorf("%s: NoEffect %v PreLookup %v, want both, and no NoEffect for a wrong password alone", code, s.NoEffect, s.PreLookup)
 		case s.Detail != nil:
 			t.Errorf("%s: Detail %v, want none", code, s.Detail)
 		}

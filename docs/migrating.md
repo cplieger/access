@@ -15,6 +15,10 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 - One session or key holds at most `Config.MaxHolds` requests, 16 by default. The next one gets 429 with the new code `held_limit`.
 - `EventKind.EndsStreams` says which events end holds.
 
+## access's routes can stand in an httpwire table
+
+`access/fleet` has `Guard.Routes`, which answers access's own routes as an adapter of your app's table, and `fleet.RouteSpecs` for their codes. [access's own routes](fleet.md#accesss-own-routes) shows the wiring. An app that mounts `accesshttp` itself changes nothing. When you move, take your registration of `accesshttp`'s handlers out in the same change, send `Account-Expect` with every write of a signed-in person, and use the paths below `/auth`. If your single sign-on routes had another prefix, change the return address in your `oidc.Config` and at the identity provider with it. Route `/.well-known/` on your root mux to the API.
+
 ## Small changes to access's routes
 
 - `accesshttp.Config.Answering` takes a third argument, `changed`: true for the person a sign-in signed in and for nobody after a sign-out, false for the person of the session a request carries. It is called for a session access refuses too, such as one whose sign-in is no longer recent.
@@ -39,7 +43,7 @@ An owner signs in with a password while the identity provider or the proxy is do
 `accesshttp.Config` has two hooks more. Both are optional, and an app that sets neither changes nothing.
 
 - `AdmitCaller` runs after access's own guard, with the principal it admitted and before the request's body is read, and on a sign-out with the session it ends. An app compares the account a page was made for there, and spends an API key's budget. List its codes in `AdmitCallerCodes`, and pass the same to `DescriptorConfig.AdmitCallerCodes`.
-- `Answering` is told whose account an answer speaks for: the session's person, the person a sign-in signed in, or nobody after a sign-out.
+- `Answering` is told whose account an answer speaks for: the session's person, the person a sign-in signed in, or nobody after a sign-out. Its `changed` is true for the last two.
 
 ## A second-factor reset no longer leaves the lost phone in charge
 

@@ -61,6 +61,7 @@ func appAllow(p access.Principal, scope string) bool {
 // setup is how newFixture builds its Guard.
 type setup struct {
 	rules         func() account.Rules
+	edit          func(*account.Config)
 	bypass        bool // the Authenticator's bypass hook answers true
 	allowAll      bool // Config.Allow passes every principal on every scope
 	defaultAllow  bool // Config.Allow is nil
@@ -140,7 +141,7 @@ func newFixture(t *testing.T, s setup) *fixture {
 	if f.authn, err = access.New(f.store, cfg); err != nil {
 		t.Fatal(err)
 	}
-	f.accounts = newService(t, f.store, f.authn, s.rules, logger)
+	f.accounts = newService(t, f.store, f.authn, s.rules, s.edit, logger)
 	gcfg := fleet.Config{Accounts: f.accounts, Allow: appAllow, Audit: f.recordAudit, Logger: logger, Scopes: []string{scopeWrite, scopeRead, scopeAdmin}}
 	switch {
 	case s.allowAll:
@@ -158,7 +159,7 @@ func newFixture(t *testing.T, s setup) *fixture {
 	return f
 }
 
-func newService(t *testing.T, store *accesstest.MemStore, authn *access.Authenticator, rules func() account.Rules, logger *slog.Logger) *account.Service {
+func newService(t *testing.T, store *accesstest.MemStore, authn *access.Authenticator, rules func() account.Rules, edit func(*account.Config), logger *slog.Logger) *account.Service {
 	t.Helper()
 	hasher, err := access.NewHasher(access.HasherConfig{})
 	if err != nil {
@@ -174,10 +175,14 @@ func newService(t *testing.T, store *accesstest.MemStore, authn *access.Authenti
 	if rules == nil {
 		rules = func() account.Rules { return account.Rules{} }
 	}
-	svc, err := account.New(t.Context(), account.Config{
+	cfg := account.Config{
 		Store: store, Policy: account.RolePolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
 		Rules: rules, Logger: logger, FailureKey: []byte("fleet-test-failure-key-32-bytes!"),
-	})
+	}
+	if edit != nil {
+		edit(&cfg)
+	}
+	svc, err := account.New(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
