@@ -1,11 +1,13 @@
 # @cplieger/access
 
+There is no stable release yet. The API can change between `-dev` releases.
+
 `@cplieger/access` is the browser half of [cplieger/access](https://github.com/cplieger/access): a typed client for the JSON routes the Go package `accesshttp` serves, with the passkey ceremonies, OIDC redirects and step-up flow those routes expect. Every response is validated against the server's wire types before your code sees it.
 
 ## Install
 
 ```sh
-npm install @cplieger/access @cplieger/httpwire@dev
+npm install @cplieger/access@dev @cplieger/httpwire@dev
 ```
 
 The package ships TypeScript source as ES modules. Its one peer dependency is `@cplieger/httpwire` (1.0.0-dev.6 or later), whose `parseInstant` checks every instant in a body; it needs no `@cplieger/reactive`, and it runs as well over a transport you write on plain `fetch`. Its tests install the packed package with that one peer and nothing else, and run it against the real `accesshttp` routes. The usage below builds its transport with `@cplieger/reactive`'s `createFetch`; to follow it as written, install that too (`npm install @cplieger/reactive@dev`). The client sends through the transport you pass as `fetch`: an `@cplieger/reactive/fetch` instance from `createFetch`, so your credentials mode and error hook apply to every call, or any object whose `requestRaw(method, path, options)` resolves an `AuthResult` and never rejects for a failed request (`AuthTransport`). The client hands the transport an absolute URL, so build the transport with no `baseUrl`. Each view keeps an instant as the server's RFC 3339 text: compare or format one through httpwire's `parseInstant`, which answers its Unix milliseconds and throws a `SyntaxError` on any other text, never as text.
