@@ -24,7 +24,7 @@ type Entry struct {
 	Since uint64
 	// ViaPrevious marks a key's entry held through its previous secret.
 	ViaPrevious bool
-	// Unchecked marks an entry whose user no store read follows.
+	// Unchecked marks an entry whose user access does not read again.
 	Unchecked bool
 }
 
@@ -70,11 +70,11 @@ const (
 func (r *Registry) Register(e *Entry, limit int) Refusal {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.perCred[e.Credential] >= limit {
-		return Full
-	}
 	if last := r.ended[e.UserID]; e.Since > 0 && (last.app >= e.Since || e.Unchecked && last.any >= e.Since) {
 		return Ended
+	}
+	if r.perCred[e.Credential] >= limit {
+		return Full
 	}
 	if r.held == nil {
 		r.held, r.perCred = make(map[*Entry]struct{}), make(map[string]int)

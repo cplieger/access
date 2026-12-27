@@ -16,6 +16,18 @@ type boundVerifier struct {
 	p Principal
 }
 
+// snapshotVerifier rechecks its principal from a copy of its own, which a
+// change of the account does not reach.
+type snapshotVerifier struct{ p Principal }
+
+func (v snapshotVerifier) Verify(context.Context, *http.Request) (Principal, bool, error) {
+	return v.p, true, nil
+}
+
+func (v snapshotVerifier) Recheck(context.Context, Principal) (Principal, bool, error) {
+	return v.p, true, nil
+}
+
 func (v boundVerifier) Verify(context.Context, *http.Request) (Principal, bool, error) {
 	return v.p, true, nil
 }
@@ -42,6 +54,7 @@ func TestHoldRefusesUserEndedBeforeIt(t *testing.T) {
 		{"a lifetime, the app's rule", Config{Verifier: bound}, func() *http.Request { return bearerRequest("") }, byApp, false},
 		{"a session, the app's rule", Config{}, func() *http.Request { return withSession(bearerRequest(""), f.session) }, byApp, false},
 		{"a key, the app's rule", Config{}, func() *http.Request { return bearerRequest(f.key) }, byApp, false},
+		{"a verifier's own copy, a changed account", Config{Verifier: snapshotVerifier{agent}}, func() *http.Request { return bearerRequest("") }, byAccount, false},
 		// Its check reads the account anew.
 		{"a session, a changed account", Config{}, func() *http.Request { return withSession(bearerRequest(""), f.session) }, byAccount, true},
 	} {
@@ -72,5 +85,65 @@ func TestHoldRefusesUserEndedBeforeIt(t *testing.T) {
 				t.Errorf("%s, %s: Hold after a new sign-in = %v", tc.name, when, err)
 			}
 		}
+	}
+}
+
+// TestRecheckKeepsWhenItSignedIn: an app may read its rule, recheck the
+// principal and only then hold it, so a recheck does not make the rule new.
+func TestRecheckKeepsWhenItSignedIn(t *testing.T) {
+	t.Parallel()
+	f := newChainFixture(t)
+	a := mustAuthenticator(t, f.store, Config{})
+	p := mustAuthenticate(t, a, bearerRequest(f.key))
+	a.EndHolds(f.user.ID)
+	q, err := a.Recheck(t.Context(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := a.Hold(t.Context(), q, admitAll); !errors.Is(err, ErrHoldEnded) {
+		t.Errorf("Hold after EndHolds and a Recheck = %v, want ErrHoldEnded", err)
+	}
+}
+
+// TestHoldRefusesALifetimeThatIsOver: nothing is served on a lifetime that
+// ended before Hold, not even for a moment.
+func TestHoldRefusesALifetimeThatIsOver(t *testing.T) {
+	t.Parallel()
+	done := make(chan struct{})
+	close(done)
+	a := mustAuthenticator(t, newFakeSessionStore(), Config{Verifier: lifetimeVerifier{done: done, ok: true}})
+	if held, _, _, err := a.Hold(t.Context(), agentPrincipal(), admitAll); !errors.Is(err, ErrUnauthenticated) || held != nil {
+		t.Errorf("Hold on an ended lifetime = (%v, %v), want ErrUnauthenticated", held, err)
+	}
+}
+
+// otherUserVerifier rechecks its principal as somebody else.
+type otherUserVerifier struct{ snapshotVerifier }
+
+func (otherUserVerifier) Recheck(context.Context, Principal) (Principal, bool, error) {
+	other := agentPrincipal()
+	other.User.ID = 99
+	return other, true, nil
+}
+
+func TestHoldRefusesARecheckAsSomebodyElse(t *testing.T) {
+	t.Parallel()
+	a := mustAuthenticator(t, newFakeSessionStore(), Config{Verifier: otherUserVerifier{snapshotVerifier{agentPrincipal()}}})
+	if _, _, _, err := a.Hold(t.Context(), mustAuthenticate(t, a, bearerRequest("")), admitAll); !errors.Is(err, ErrUnauthenticated) {
+		t.Errorf("Hold rechecked as another user = %v, want ErrUnauthenticated", err)
+	}
+}
+
+// TestHoldSaysEndedBeforeFull: a request that has to sign in again hears that,
+// also while newer ones fill its credential's places.
+func TestHoldSaysEndedBeforeFull(t *testing.T) {
+	t.Parallel()
+	f := newChainFixture(t)
+	a := mustAuthenticator(t, f.store, Config{MaxHolds: 1})
+	old := mustAuthenticate(t, a, bearerRequest(f.key))
+	a.EndHolds(f.user.ID)
+	mustHold(t, a, mustAuthenticate(t, a, bearerRequest(f.key)))
+	if _, _, _, err := a.Hold(t.Context(), old, admitAll); !errors.Is(err, ErrHoldEnded) {
+		t.Errorf("Hold of the older request = %v, want ErrHoldEnded", err)
 	}
 }

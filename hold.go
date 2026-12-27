@@ -47,7 +47,7 @@ func (a *Authenticator) register(ctx context.Context, p Principal, admit func(Pr
 	h.held, h.cancel = context.WithCancelCause(ctx)
 	h.entry = &holds.Entry{
 		Cancel: h.cancel, Credential: holdCredential(&p), UserID: userOf(&p), ViaPrevious: p.viaPrevious,
-		Since: p.since, Unchecked: h.lifetime,
+		Since: p.since, Unchecked: p.source == sourceExternal,
 	}
 	if refused := a.holds.Register(h.entry, a.cfg.MaxHolds); refused != holds.Registered {
 		h.cancel(nil)
@@ -68,10 +68,7 @@ func (a *Authenticator) register(ctx context.Context, p Principal, admit func(Pr
 		q.AbsoluteDeadline = until
 	}
 	if err == nil {
-		err = lapse(&q, a.sessions.now(), true)
-	}
-	if err == nil {
-		err = admit(q)
+		err = h.admits(&q, done)
 	}
 	if cause := context.Cause(h.held); cause != nil {
 		err = cause
@@ -89,6 +86,31 @@ func (a *Authenticator) register(ctx context.Context, p Principal, admit func(Pr
 		go h.endOn(done)
 	}
 	return h, q, nil
+}
+
+// admits is the refusal of q, checked and about to be held for h's user and,
+// when done is not nil, for the lifetime it ends.
+func (h *hold) admits(q *Principal, done <-chan struct{}) error {
+	if err := lapse(q, h.a.sessions.now(), true); err != nil {
+		return err
+	}
+	if err := h.admit(*q); err != nil {
+		return err
+	}
+	if userOf(q) != h.entry.UserID || isClosed(done) {
+		return holdEnded(ErrUnauthenticated)
+	}
+	return nil
+}
+
+// isClosed reports whether done is closed; a nil one never is.
+func isClosed(done <-chan struct{}) bool {
+	select {
+	case <-done:
+		return true
+	default:
+		return false
+	}
 }
 
 // EndHolds ends every hold acting as user userID before it returns, with the
@@ -223,10 +245,10 @@ func (h *hold) fire() {
 	h.arm(h.a.sessions.now())
 }
 
-// sameView reports whether granted q has granted p's role, owner flag and
-// set of scopes, the inputs of what a held request may show its reader.
+// sameView reports whether granted q is granted p's user, with p's role,
+// owner flag and set of scopes, the inputs of what a held request may show its reader.
 func sameView(p, q *Principal) bool {
-	return p.User.Role == q.User.Role && p.User.Owner == q.User.Owner && slices.Equal(scopeSet(p.Scopes), scopeSet(q.Scopes))
+	return p.User.ID == q.User.ID && p.User.Role == q.User.Role && p.User.Owner == q.User.Owner && slices.Equal(scopeSet(p.Scopes), scopeSet(q.Scopes))
 }
 
 // scopeSet is scopes sorted with each repeat dropped: [Principal.HasScope]

@@ -178,10 +178,9 @@ func (a *Authenticator) authenticate(r *http.Request) (Principal, error) {
 // principal are Authenticate's.
 func (a *Authenticator) Recheck(ctx context.Context, p Principal) (Principal, error) {
 	var (
-		q     Principal
-		ok    = true
-		err   error
-		since = a.holds.Now()
+		q   Principal
+		ok  = true
+		err error
 	)
 	switch p.source {
 	case sourceSession:
@@ -206,7 +205,7 @@ func (a *Authenticator) Recheck(ctx context.Context, p Principal) (Principal, er
 	if !ok {
 		return Principal{}, ErrNotRecheckable
 	}
-	q.IP, q.Secure, q.since = p.IP, p.Secure, since
+	q.IP, q.Secure, q.since = p.IP, p.Secure, p.since
 	return grant(q)
 }
 
