@@ -16,7 +16,7 @@ import (
 // A passkey never counts: WebAuthn refuses an IP address as a relying-party
 // ID (WebAuthn Level 3, RP ID), and the break-glass address is one.
 func (s *Service) breakGlassIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone ...access.Method) (bool, error) {
-	if path, err := s.temporaryPathIn(ctx, tx, r, u); err != nil || path {
+	if path, err := s.temporaryPathIn(ctx, tx, r, u, gone); err != nil || path {
 		return path, err
 	}
 	var without credential
@@ -42,15 +42,19 @@ func (s *Service) breakGlassIn(ctx context.Context, tx Tx, r opRules, u *access.
 }
 
 // temporaryPathIn reports whether u holds a live temporary password that
-// signs in, not locked in both trust contexts, and whose next step offers a
-// password at the break-glass address, where no passkey works.
-func (s *Service) temporaryPathIn(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) {
+// signs in, not locked in both trust contexts, whose second factor, if it
+// asks one, can be passed once gone is gone, and whose set-credential step
+// offers a password at the break-glass address, where no passkey works.
+func (s *Service) temporaryPathIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone []access.Method) (bool, error) {
 	temp, found, err := tx.TemporaryPasswordByUserID(ctx, u.ID)
 	if err != nil || !found || temp.Dormant || !temp.ExpiresAt.After(s.now()) {
 		return false, err
 	}
 	next, err := s.methodsWhere(ctx, tx, r, u, false, NextSetCredential)
 	if err != nil || !slices.Contains(next, access.MethodPassword) {
+		return false, err
+	}
+	if passes, err := s.temporaryPasses(ctx, tx, r, u, gone); err != nil || !passes {
 		return false, err
 	}
 	return s.passwordSignsIn(ctx, tx, u)

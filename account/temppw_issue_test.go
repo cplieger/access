@@ -75,7 +75,7 @@ func loadUser(t *testing.T, f *sfFixture, name string) loaded {
 func TestSetTemporaryPassword(t *testing.T) {
 	t.Parallel()
 	// A usable user's password, TOTP and recovery code go, with the
-	// keys, sessions and locks; the passkeys stay without RevokePasskeys.
+	// keys, sessions and locks; the passkeys stay without ResetSecondFactor.
 	t.Run("usable", func(t *testing.T) {
 		t.Parallel()
 		f := issueFixture(t, account.Rules{}, nil)
@@ -114,14 +114,14 @@ func TestSetTemporaryPassword(t *testing.T) {
 		if u := storedUser(t, f.mem, l.user.ID); !u.PasswordHash.IsZero() {
 			t.Error("the user's password survived the issue")
 		}
-		if _, held := totpRecord(t, f.mem, l.user.ID); held {
-			t.Error("the user's TOTP survived the issue")
+		if _, held := totpRecord(t, f.mem, l.user.ID); !held {
+			t.Error("the issue deleted the user's TOTP without ResetSecondFactor")
 		}
-		if _, held, _ := f.mem.RecoveryCodeByUserID(t.Context(), l.user.ID); held {
-			t.Error("the user's recovery code survived the issue")
+		if _, held, _ := f.mem.RecoveryCodeByUserID(t.Context(), l.user.ID); !held {
+			t.Error("the issue deleted the user's recovery code without ResetSecondFactor")
 		}
 		if pks, _ := f.mem.PasskeysByUserID(t.Context(), l.user.ID); len(pks) != 1 {
-			t.Errorf("passkeys = %d, want the one kept without RevokePasskeys", len(pks))
+			t.Errorf("passkeys = %d, want the one kept without ResetSecondFactor", len(pks))
 		}
 		if keys, _ := f.mem.ListAPIKeysByUserID(t.Context(), l.user.ID); len(keys) != 0 {
 			t.Errorf("keys = %d, want none without KeepKeys", len(keys))
@@ -146,18 +146,18 @@ func TestSetTemporaryPassword(t *testing.T) {
 			}
 		}
 	})
-	// RevokePasskeys deletes them, journalling passkey_removed for
+	// ResetSecondFactor deletes them, journalling passkey_removed for
 	// each; KeepKeys keeps the keys.
 	t.Run("options", func(t *testing.T) {
 		t.Parallel()
 		f := issueFixture(t, account.Rules{}, nil)
 		mustOwner(t, f.mem, "root")
 		l := loadUser(t, f, "alice")
-		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), l.user.ID, account.TemporaryPasswordOptions{RevokePasskeys: true, KeepKeys: true}); err != nil {
+		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), l.user.ID, account.TemporaryPasswordOptions{ResetSecondFactor: true, KeepKeys: true}); err != nil {
 			t.Fatalf("SetTemporaryPassword = %v", err)
 		}
 		if pks, _ := f.mem.PasskeysByUserID(t.Context(), l.user.ID); len(pks) != 0 {
-			t.Errorf("passkeys = %d, want none under RevokePasskeys", len(pks))
+			t.Errorf("passkeys = %d, want none under ResetSecondFactor", len(pks))
 		}
 		if keys, _ := f.mem.ListAPIKeysByUserID(t.Context(), l.user.ID); len(keys) != 1 {
 			t.Errorf("keys = %d, want the one KeepKeys keeps", len(keys))
@@ -448,7 +448,7 @@ func TestUsersSecondFactorRows(t *testing.T) {
 	alice := mustUser(t, f.mem, "alice", access.RoleUser)
 	bob := mustUser(t, f.mem, "bob", access.RoleUser)
 	storeTOTP(t, f.mem, alice)
-	issued, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, account.TemporaryPasswordOptions{KeepKeys: true})
+	issued, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, account.TemporaryPasswordOptions{KeepKeys: true, ResetSecondFactor: true})
 	if err != nil {
 		t.Fatalf("SetTemporaryPassword = %v", err)
 	}

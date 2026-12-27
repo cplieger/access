@@ -396,7 +396,7 @@ func TestIssueJudgesAfterItsRevocations(t *testing.T) {
 	mustOwner(t, f.mem, "root")
 	bob := mustUser(t, f.mem, "bob", access.RoleUser)
 	addPasskey(t, f.mem, bob, f.rp.ID())
-	if _, err := f.svc.SetTemporaryPassword(t.Context(), socket, bob.ID, account.TemporaryPasswordOptions{RevokePasskeys: true}); !errors.Is(err, account.ErrNoUsableMethod) {
+	if _, err := f.svc.SetTemporaryPassword(t.Context(), socket, bob.ID, account.TemporaryPasswordOptions{ResetSecondFactor: true}); !errors.Is(err, account.ErrNoUsableMethod) {
 		t.Errorf("an issue that revokes the last passkey = %v, want ErrNoUsableMethod", err)
 	}
 	if n := len(passkeysOf(t, f.mem, bob.ID)); n != 1 {

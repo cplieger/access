@@ -47,7 +47,7 @@ Each wrong code counts against the account in the code's own failure record, bef
 
 A record whose sealer key is gone cannot check any code. It answers 503 `auth_second_factor_unavailable`, is logged at ERROR and counts as no failure. The user's way back is the recovery code, an admin's reset or a temporary password.
 
-While authenticator apps are on, a record that cannot be read, or that is locked in both trust contexts, stops the ordinary password beside it from counting as a way to sign in. A temporary password still counts, because its sign-in asks for no code. A change that would leave the user nothing else, such as removing their last passkey or their single sign-on link, answers 409 `auth_last_method`. `Service.UsableMethods` counts the same way, so your app's own check before a settings change sees it too. A user who still has a passkey can remove the record with it and enrol the app again. The owner's [break-glass path](identity.md#owners) counts the same way, except that a recovery code keeps it: without one, `Service.BreakGlass` lists that owner, and turning on single sign-on only is refused with `owner_needs_break_glass`.
+While authenticator apps are on, a record that cannot be read, or that is locked in both trust contexts, stops the ordinary password beside it from counting as a way to sign in. A temporary password counts only while its sign-in can be finished: when it was issued with `ResetSecondFactor`, or a passkey, a readable code or a recovery code can pass its second step. A change that would leave the user nothing else, such as removing their last passkey or their single sign-on link, answers 409 `auth_last_method`. `Service.UsableMethods` counts the same way, so your app's own check before a settings change sees it too. A user who still has a passkey can remove the record with it and enrol the app again. The owner's [break-glass path](identity.md#owners) counts the same way, except that a recovery code keeps it: without one, `Service.BreakGlass` lists that owner, and turning on single sign-on only is refused with `owner_needs_break_glass`.
 
 ## The recovery code
 
@@ -86,7 +86,7 @@ After a reset, only a browser on which the user signs in again may bind their ne
 - A person removes their own second factor from Account with a current factor.
 - A user holding neither record answers `ErrNotFound`, and nothing is written.
 
-For a lost device that held passkeys, issue a temporary password with `RevokePasskeys` set.
+To help a user who lost everything, issue a temporary password with `ResetSecondFactor` set.
 
 ## The temporary password
 
@@ -94,11 +94,20 @@ An admin makes a user, or lets one back in, with a temporary password, on the ad
 
 The secret is 16 characters of Crockford's base32, shown as `XXXX-XXXX-XXXX-XXXX`: 64 random bits and the low 16 bits of their CRC-32. The check protects nothing. It lets the sign-in screen recognise a temporary password without asking the server. It lives 24 hours by default and 7 days at most.
 
+### Which way for which loss
+
+| The user lost | The way back |
+| --- | --- |
+| The password, or a stranger locked it | A temporary password. The authenticator app, the recovery code and the passkeys stay, and the sign-in asks for one of them. |
+| The authenticator app | Their recovery code at the sign-in. Without one, `ResetSecondFactor`, or a temporary password with `ResetSecondFactor` set. |
+| Everything | A temporary password with `ResetSecondFactor` set. It deletes the authenticator app, the recovery code and every passkey. |
+
 ### Issuing
 
 - It runs only for an `account.OutOfBand` caller, such as your admin socket, which crosses no network. Any other actor, an admin session or a key with `ManageUsersScope` included, is refused with a `*PolicyError` whose reason is `out_of_band_only` before anything is read, whatever your `Policy`: an admin over HTTP never chooses, issues or receives another user's credential. No HTTP route serves it.
 - Your `Policy` still decides `OpSetTemporaryPassword` for the out-of-band caller, and the user that caller names may be an owner.
-- Issuing replaces any earlier temporary password, clears the user's password, TOTP and recovery code, deletes their API keys and the links those keys issued, withdraws for an admin every open invite no key issued, ends their sessions and the locks of what it clears, and drops their pending sign-ins. `KeepKeys` keeps the keys and the invites, and `RevokePasskeys` also deletes the passkeys.
+- Issuing replaces any earlier temporary password, clears the user's password, deletes their API keys and the links those keys issued, withdraws for an admin every open invite no key issued, ends their sessions and the locks of what it clears, and drops their pending sign-ins. `KeepKeys` keeps the keys and the invites. The second factor stays, with any lock it holds, unless `ResetSecondFactor` is set: that deletes the TOTP record, the recovery code and the passkeys.
+- An issue that keeps a second factor nobody can pass is refused with `account.ErrSecondFactorUnusable` and clears nothing: the authenticator app and the recovery code are each absent, locked in both trust contexts or unreadable, and no passkey is usable. Issue it with `ResetSecondFactor`.
 - Under `account.SSOOnly`, an unlinked account other than an owner's keeps its password, TOTP and recovery code, which are dormant, with any lock they hold. Such a temporary password is marked dormant, and its one use is the admin link ([Identity and single sign-on](identity.md#linking-with-an-admins-consent)): password sign-in answers it as a wrong password. A change that brings the account's local methods back withdraws it in the same transaction and logs `temporary_password_withdrawn`: re-enabling an owner, `SetOwner` making it an owner, and `ApplySSO` or `MigrateSSO` loosening the mode.
 - Under `SSOForLinked` and `SSOOnly`, a linked account other than an owner's is refused with `account.ErrSSOLinked`, which matches `ErrSSOOnly`, because it signs in only by single sign-on. For an identity that changed hands, use `AdminRelinkOIDC` ([Unlinking](identity.md#unlinking)).
 - A disabled owner is helped as an owner under every mode, linked or not, so that the account can be enabled again.
@@ -109,10 +118,11 @@ The answer's `https_origin` is `Rules.HTTPSOrigin` as the issue read it: show it
 ### Using it
 
 - The sign-in form checks a live temporary password first, normalised as a recovery code is. A correct one is spent when it opens the pending step that follows, so it opens that step only once.
-- The pending step that follows offers `password` and, to anyone but an owner, `passkey`, each only where it may be set and used. `SetCredentialPassword` (`authLoginSetPassword`) checks the chosen password as every password write does, and refuses the temporary password itself with reason `is_temporary_password`. Every check reads the chosen password NFC-normalised, as it is hashed, so a spelling with other code points for the same characters, such as U+212A KELVIN SIGN for `K`, is refused as the temporary password too. `SetCredentialPasskeyBegin` and `SetCredentialPasskeyFinish` register a passkey instead.
+- For a user who kept a second factor, the pending step that follows is `second_factor`, as at a password sign-in and on a remembered browser too. A code or a passkey opens the set-credential step. A recovery code opens it as well, and the finish of that recovery spends the code and enrols a new second factor.
+- The set-credential step offers `password` and, to anyone but an owner, `passkey`, each only where it may be set and used. `SetCredentialPassword` (`authLoginSetPassword`) checks the chosen password as every password write does, and refuses the temporary password itself with reason `is_temporary_password`. Every check reads the chosen password NFC-normalised, as it is hashed, so a spelling with other code points for the same characters, such as U+212A KELVIN SIGN for `K`, is refused as the temporary password too. `SetCredentialPasskeyBegin` and `SetCredentialPasskeyFinish` register a passkey instead.
 - The step writes the new credential and signs nobody in: it answers `account.CredentialSet` (`credential_set` on the wire) with no session and no cookie, and the person then signs in with the new credential as anyone does, its second factor included. The credential is the account's from that write, so a person who leaves before signing in signs in with it later.
 - The pending step is one grant. Its finish, a new issue, `SetPassword`, and a role, owner or enabled-state change each end every copy of its ticket, a request already under way included: such a copy answers 401 `auth_token_invalid` and sets nothing. A user promoted after the issue therefore finishes no recovery under the new role.
-- Under `RequireSecondFactor`, the chosen password is written only with the second factor the next step enrols, and that enrolment's finish answers `CredentialSet` with the recovery code it issued in place of a session. An abandoned enrolment leaves the account with no password, and the person needs a new temporary password.
+- Under `RequireSecondFactor`, a user who passed a kept second factor needs no new one. For anybody else the chosen password is written only with the second factor the next step enrols, and that enrolment's finish answers `CredentialSet` with the recovery code it issued in place of a session. An abandoned enrolment leaves the account with no password, and the person needs a new temporary password.
 - Under `Rules.DisablePasswordLogin`, the form still accepts a live temporary password, and the next step offers only `passkey`. An owner's issue is refused then, so an app whose recovery verb helps an owner turns password sign-in back on before it issues.
 
 ### Keeping it off plain HTTP

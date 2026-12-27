@@ -102,6 +102,7 @@ var accountSentinels = []struct {
 	{name: "reset_leaves_enrolment", err: account.ErrResetLeavesEnrolment, code: access.CodeSecondFactorRequired},
 	{name: "enable_without_second_factor", err: account.ErrEnableWithoutSecondFactor, code: access.CodeSecondFactorRequired},
 	{name: "no_usable_method", err: account.ErrNoUsableMethod, code: access.CodeForbidden},
+	{name: "second_factor_unusable", err: account.ErrSecondFactorUnusable, code: access.CodeForbidden},
 	{name: "second_factor_unavailable", err: account.ErrSecondFactorUnavailable, code: access.CodeSecondFactorUnavailable},
 	{name: "totp_disabled", err: account.ErrTOTPDisabled, code: access.CodeTOTPDisabled},
 	{name: "registration_closed", err: account.ErrRegistrationClosed, code: access.CodeRegistrationClosed},

@@ -77,6 +77,10 @@ type ticket struct {
 	// enrolment finish spends that code. Zero when none matched.
 	recovered access.HashKey
 	failed    bool // a second step on it was refused and journalled
+	// proved marks a temporary password's NextSetCredential reached through
+	// the second factor the user kept, so the chosen password needs no
+	// enrolment under Rules.RequireSecondFactor.
+	proved bool
 }
 
 // backs reports whether t is an existing user's ticket: a next step and no

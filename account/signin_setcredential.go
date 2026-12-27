@@ -26,8 +26,9 @@ func (s *Service) setCredentialTicket(ctx context.Context, ticket access.Secret,
 }
 
 // SetCredentialPassword completes ticket's NextSetCredential step with a
-// chosen password, written or, under Rules.RequireSecondFactor, held
-// unwritten in a NextEnrol sign-in.
+// chosen password, written or, after a recovery code and under
+// Rules.RequireSecondFactor with no kept factor proved, held unwritten in a
+// NextEnrol sign-in.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
 func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, password access.Secret) (LoginResult, error) {
@@ -56,7 +57,7 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 		},
 		in: func(tx Tx) (*access.User, error) { return s.ticketUserIn(ctx, tx, &entry) },
 		pend: func(tx Tx, _ *journal, u *access.User, _ error) (*pending, error, error) {
-			if !r.RequireSecondFactor {
+			if entry.ticket.recovered == (access.HashKey{}) && (!r.RequireSecondFactor || entry.ticket.proved) {
 				return nil, nil, nil
 			}
 			return s.stagePassword(ctx, tx, r, &entry, u, hash)
@@ -228,6 +229,9 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 		},
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
 			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {
+				return spendErr
+			}
+			if spendErr := s.spendRecoveryIn(ctx, tx, j, &entry, u, EventActor{UserID: u.ID}); spendErr != nil {
 				return spendErr
 			}
 			pk, addErr := s.addPasskey(ctx, tx, &set, u.ID, &cred, ErrDuplicateCredential)
