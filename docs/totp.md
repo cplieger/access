@@ -75,7 +75,9 @@ A passkey-only user gets no recovery code, since no step accepts one without a p
 
 ## The admin's reset
 
-`ResetSecondFactor` is for a lost phone whose passkeys are still the user's. It deletes the user's TOTP record and recovery code, ends their sessions, drops their pending sign-ins ([Pending sign-ins](configuration.md#pending-sign-ins) says what a drop leaves), clears both locks and appends `second_factor_reset`. The password, passkeys and API keys stay.
+`ResetSecondFactor` is for a lost phone whose passkeys are still the user's. It deletes the user's TOTP record and recovery code, ends their sessions, drops their pending sign-ins ([Pending sign-ins](configuration.md#pending-sign-ins) says what a drop leaves), clears both locks and appends `second_factor_reset`. The password, passkeys and API keys stay. For an admin it also withdraws every open invite no key issued.
+
+While `Rules.RequireSecondFactor` is on, it refuses with `account.ErrResetLeavesEnrolment` a user it would leave a password and no usable passkey. That user could bind a new second factor only from a browser the account already knows, which after a lost phone is the phone's own browser. Issue a [temporary password](#the-temporary-password) instead: it opens the enrolment on any browser.
 
 - It runs only for an `account.OutOfBand` caller, such as your admin socket. Any other actor, an admin session or a key with `ManageUsersScope` included, is refused with a `*PolicyError` whose reason is `out_of_band_only` before anything is read, whatever your `Policy`, because erasing a factor over HTTP removes its holder's protection without their proof. No HTTP route serves it.
 - Your `Policy` still decides `OpResetSecondFactor` for the out-of-band caller, and the user that caller names may be an owner.

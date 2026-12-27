@@ -105,26 +105,6 @@ func TestResetSecondFactor(t *testing.T) {
 			t.Errorf("password sign-in after the reset = %+v, %v; want a session with no second step", out.Pending, err)
 		}
 	})
-	// Under the rule the next password sign-in reaches NextEnrol, from
-	// a known device.
-	t.Run("rule_reaches_enrol", func(t *testing.T) {
-		t.Parallel()
-		f := issueFixture(t, account.Rules{}, nil)
-		mustOwner(t, f.mem, "root")
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		storeTOTP(t, f.mem, u)
-		storeRecoveryCode(t, f.mem, u)
-		f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, Scopes: keyRules().Scopes})
-		if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); err != nil {
-			t.Fatalf("ResetSecondFactor = %v", err)
-		}
-		c := clientAt(1)
-		c.Device = f.knownDevice("alice")
-		out, err := f.step1(t.Context(), c, "alice", goodPassword)
-		if err != nil || out.Pending == nil || out.Pending.Next != account.NextEnrol || !slices.Contains(out.Pending.Methods, access.MethodTOTP) {
-			t.Fatalf("step 1 after the reset = %+v, %v; want NextEnrol offering totp", out.Pending, err)
-		}
-	})
 	// A target holding neither record answers
 	// ErrNotFound and nothing is written.
 	t.Run("nothing_held", func(t *testing.T) {
@@ -263,4 +243,69 @@ func TestResetSecondFactorDormant(t *testing.T) {
 			t.Error("the reset cleared the dormant password")
 		}
 	})
+}
+
+// TestResetSecondFactorLeavesNoEnrolment: under Rules.RequireSecondFactor a
+// user left with a password alone binds a first factor at the next sign-in,
+// from a known browser only. After a lost phone that is the phone's browser,
+// and the holder's new one is not, so the reset refuses and changes nothing.
+// A user a usable passkey is left to, or without the rule, or whose password
+// the SSO mode keeps dormant, is reset.
+func TestResetSecondFactorLeavesNoEnrolment(t *testing.T) {
+	t.Parallel()
+	required := func(r *account.Rules) { r.RequireSecondFactor = true }
+	for _, tc := range []struct {
+		name    string
+		rules   func(*account.Rules)
+		arrange func(t *testing.T, w *opWorld)
+		want    error
+	}{
+		{name: "password_alone", rules: required, want: account.ErrResetLeavesEnrolment},
+		{name: "passkey_left", rules: required, arrange: func(t *testing.T, w *opWorld) { w.storedPasskey(t, w.alice) }},
+		{name: "passkey_of_another_address", rules: required, want: account.ErrResetLeavesEnrolment, arrange: func(t *testing.T, w *opWorld) {
+			cred := &access.PasskeyCredential{UserID: w.alice.ID, CredentialID: []byte("old"), PublicKey: []byte("public-key"), RPID: "old.example", CreatedAt: time.Now()}
+			if err := w.mem.CreatePasskey(t.Context(), cred); err != nil {
+				t.Fatalf("CreatePasskey: %v", err)
+			}
+		}},
+		{name: "rule_off"},
+		{name: "no_password", rules: required, arrange: func(t *testing.T, w *opWorld) {
+			w.alice.PasswordHash = access.Hash{}
+			linkIdentity(t, w.mem, w.alice, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice"})
+		}},
+		{name: "dormant_password", rules: required, arrange: func(t *testing.T, w *opWorld) {
+			linkIdentity(t, w.mem, w.alice, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice"})
+			if err := w.mem.SetSSOMode(t.Context(), account.SSOForLinked); err != nil {
+				t.Fatalf("SetSSOMode: %v", err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			w := newOpWorld(t, worldOptions{rules: tc.rules})
+			if _, err := w.mem.DeleteUserPasskeys(t.Context(), w.alice.ID); err != nil {
+				t.Fatalf("DeleteUserPasskeys: %v", err)
+			}
+			sealTOTP(t, w.mem, w.sealer, w.alice)
+			putSession(t, w.mem, liveSession(t, w.alice))
+			if tc.arrange != nil {
+				tc.arrange(t, w)
+			}
+			names := []string{w.alice.Username}
+			before := snapshot(t, w, names)
+			if err := w.svc.ResetSecondFactor(t.Context(), account.OutOfBand("socket"), w.alice.ID); !errors.Is(err, tc.want) {
+				t.Fatalf("ResetSecondFactor = %v, want %v", err, tc.want)
+			}
+			_, held := totpRecord(t, w.mem, w.alice.ID)
+			if held != (tc.want != nil) {
+				t.Errorf("alice holds an authenticator app after the reset: %t, want %t", held, tc.want != nil)
+			}
+			if tc.want == nil {
+				return
+			}
+			for _, d := range stateDiff(before, snapshot(t, w, names)) {
+				t.Errorf("the refused reset changed the store: %s", d)
+			}
+		})
+	}
 }

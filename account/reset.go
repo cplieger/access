@@ -13,8 +13,10 @@ import (
 // OpResetSecondFactor; the password, passkeys and keys stay. A Policy
 // refusal answers before existence, a missing user or one holding neither
 // record is ErrNotFound, and an owner it would leave without the
-// break-glass path ErrOwnerNeedsBreakGlass (SetTemporaryPassword recovers
-// one), each writing nothing.
+// break-glass path ErrOwnerNeedsBreakGlass, and under
+// Rules.RequireSecondFactor a user it would leave a password alone
+// ErrResetLeavesEnrolment (SetTemporaryPassword recovers either), each
+// writing nothing.
 func (s *Service) ResetSecondFactor(ctx context.Context, a Actor, userID int64) error {
 	r, err := s.begin()
 	if err != nil {
@@ -31,7 +33,7 @@ func (s *Service) ResetSecondFactor(ctx context.Context, a Actor, userID int64) 
 }
 
 // resetIn is ResetSecondFactor's change: the Policy, existence, the
-// break-glass guard, then the deletions. A record kept dormant, by TOTP
+// break-glass guard, then the deletions and the enrolment they may leave. A record kept dormant, by TOTP
 // unwired or off or by the SSO mode, is deleted like a usable one.
 func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64) error {
 	target, err := s.adminTargetIn(ctx, tx, OpResetSecondFactor, a, userID)
@@ -51,6 +53,9 @@ func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, r opRules, a A
 	if delErr := s.deleteSecondFactorIn(ctx, tx, target); delErr != nil {
 		return delErr
 	}
+	if leftErr := s.enrolmentLeftIn(ctx, tx, r, target); leftErr != nil {
+		return leftErr
+	}
 	sessions, err := tx.DeleteUserSessions(ctx, userID, "")
 	if err != nil {
 		return err
@@ -60,6 +65,23 @@ func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, r opRules, a A
 	j.add(Event{Kind: EventSecondFactorReset, At: s.now(), UserID: userID, Actor: actor})
 	s.addRevoked(j, userID, sessions, actor)
 	return s.endInvitesIn(ctx, tx, j, target, actor)
+}
+
+// enrolmentLeftIn refuses, as ErrResetLeavesEnrolment, a u with no second
+// factor left whose next password sign-in would have to bind one.
+func (s *Service) enrolmentLeftIn(ctx context.Context, tx Tx, r opRules, u *access.User) error {
+	if !r.RequireSecondFactor || u.PasswordHash.IsZero() {
+		return nil
+	}
+	mode, err := storedMode(ctx, tx)
+	if err != nil || mode.dormantFor(u) {
+		return err
+	}
+	held, err := s.secondFactorHeld(ctx, tx, r, u)
+	if err != nil || held {
+		return err
+	}
+	return refuse(ErrResetLeavesEnrolment)
 }
 
 // deleteSecondFactorIn deletes u's TOTP record and recovery code with their
