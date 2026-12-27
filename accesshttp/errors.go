@@ -110,6 +110,7 @@ var sentinelCodes = []struct {
 	{account.ErrSecondFactorHeld, access.CodeSecondFactorRequired, ReasonSecondFactorHeld},
 	{account.ErrPasswordRequired, access.CodeForbidden, ReasonTOTPNeedsPassword},
 	{account.ErrEnrolNeedsKnownDevice, access.CodeSecondFactorRequired, ReasonEnrolNeedsKnownDevice},
+	{account.ErrResetLeavesEnrolment, access.CodeSecondFactorRequired, ReasonEnrolNeedsKnownDevice},
 	{account.ErrEnableWithoutSecondFactor, access.CodeSecondFactorRequired, ReasonEnableWithoutSecondFactor},
 	{account.ErrOIDCAssurance, access.CodeSecondFactorRequired, ReasonOIDCAssurance},
 	{account.ErrSecondFactorRequired, access.CodeSecondFactorRequired, ""},
