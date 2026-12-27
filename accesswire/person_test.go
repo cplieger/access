@@ -263,7 +263,7 @@ func (f *fixture) refuseEvent(t *testing.T, c personAudit) (access.AuditEvent, i
 	}
 	rt := gate.Route{Name: "row", Method: http.MethodGet, Path: c.path, Class: c.class}
 	g, err := gate.New(gate.Config{
-		Authenticator: f.authn, Allow: appAllow, Errors: func(http.ResponseWriter, *http.Request, access.Error) {},
+		Authenticator: f.authn, Errors: func(http.ResponseWriter, *http.Request, access.Error) {},
 		Audit: func(_ *http.Request, e access.AuditEvent) { got, n = e, n+1 },
 	}, []gate.Route{rt}, map[string]http.Handler{rt.Name: http.HandlerFunc(refuse)})
 	if err != nil {

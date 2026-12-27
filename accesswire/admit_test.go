@@ -28,7 +28,7 @@ const (
 	ki = access.CodeKeyInvalid
 	pr = access.CodePersonRequired
 	kr = access.CodeKeyRequired
-	sc = access.CodeScopeRequired
+	sc = access.CodeRightRequired
 	fb = access.CodeForbidden
 	ra = access.CodeRecentAuthRequired
 	hr = access.CodeHTTPSRequired
@@ -38,7 +38,7 @@ const (
 
 // tableWant is each row's answer to each of credentials, in their order,
 // "" where the row runs. It is written from docs/gate.md "The classes" and
-// httpwire's Access rules: a session's Scope before its step-up, RecentAuth
+// httpwire's Access rules: the right a row's Scope names before a session's step-up, RecentAuth
 // stepping up sessions only, a Scoped row naming one scheme admitting only
 // that credential, and a row taking no key a Session gate row, which
 // refuses every principal but a session person_required, and a session the
@@ -52,17 +52,17 @@ var tableWant = map[string][]errcode.Code{
 	"me.passive":     {ar, "", "", "", "", pr, pr, pr, ki, se, pr, mx, hr},
 	"me.keyed":       {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, pr, mx, hr},
 	"security.get":   {ar, "", "", "", "", pr, pr, pr, ki, se, pr, mx, hr},
-	"roles.get":      {ar, "", "", fb, fb, pr, pr, pr, ki, se, pr, mx, hr},
+	"roles.get":      {ar, "", "", sc, sc, pr, pr, pr, ki, se, pr, mx, hr},
 	"feed.get":       {ar, kr, kr, kr, kr, "", "", "", ki, se, kr, mx, hr},
 	"feed.recent":    {ar, kr, kr, kr, kr, "", "", "", ki, se, kr, mx, hr},
 	"feed.cookie":    {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, pr, mx, hr},
 	"exports.get":    {ar, kr, kr, kr, kr, sc, "", sc, ki, se, kr, mx, hr},
-	"exports.cookie": {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, pr, mx, hr},
-	"items.get":      {ar, "", "", "", "", "", "", sc, ki, se, fb, mx, hr},
-	"items.admin":    {ar, "", "", fb, fb, sc, "", sc, ki, se, fb, mx, hr},
-	"keys.permit":    {ar, "", ra, fb, fb, sc, "", sc, ki, se, fb, mx, hr},
+	"exports.cookie": {ar, kr, kr, sc, sc, pr, pr, pr, ki, se, pr, mx, hr},
+	"items.get":      {ar, "", "", "", "", "", "", sc, ki, se, sc, mx, hr},
+	"items.admin":    {ar, "", "", sc, sc, sc, "", sc, ki, se, sc, mx, hr},
+	"keys.permit":    {ar, "", ra, sc, sc, sc, "", sc, ki, se, sc, mx, hr},
 	"jobs.get":       {ar, kr, kr, kr, kr, sc, "", sc, ki, se, kr, mx, hr},
-	"drafts.get":     {ar, "", "", fb, fb, pr, pr, pr, ki, se, pr, mx, hr},
+	"drafts.get":     {ar, "", "", sc, sc, pr, pr, pr, ki, se, pr, mx, hr},
 }
 
 // TestAdmit serves every row as every credential through httpwire.New and
@@ -100,7 +100,7 @@ func checkRefused(t *testing.T, f *fixture, rec *httptest.ResponseRecorder, want
 		t.Errorf("a 401 with WWW-Authenticate %q", challenge)
 	}
 	if want == sc && !strings.Contains(challenge, `error="insufficient_scope"`) {
-		t.Errorf("auth_scope_required with WWW-Authenticate %q", challenge)
+		t.Errorf("auth_right_required with WWW-Authenticate %q", challenge)
 	}
 	if f.ran != nil {
 		t.Errorf("the row ran for a refused request")
@@ -130,16 +130,17 @@ func checkRan(t *testing.T, f *fixture, rw row, c credential, rec *httptest.Resp
 			t.Errorf("ran as kind %d %q, access session %q; want session:%s", p.Kind(), p.Credential(), ap.SessionID, id)
 		}
 	}
-	if !f.ran.accessOK || strings.HasSuffix(ap.User.Username, "!") || c.name == "key all" && ap.Scopes[0] != scopeRead {
-		t.Errorf("accesswire.Principal answered ok %v, user %q, scopes %v: a change to one read reached the next", f.ran.accessOK, ap.User.Username, ap.Scopes)
+	if !f.ran.accessOK || strings.HasSuffix(ap.User.Username, "!") || c.name == "key all" && ap.Rights[0] != rightRead {
+		t.Errorf("accesswire.Principal answered ok %v, user %q, rights %v: a change to one read reached the next", f.ran.accessOK, ap.User.Username, ap.Rights)
 	}
 }
 
 // bypassWant is each row's answer to a principal whose Method is the
-// bypass's, under an Allow that passes it: a Public row runs anonymously,
+// bypass's: a Public row runs anonymously,
 // a row whose gate class refuses it answers that class's code (a row
 // taking no key is a Session gate row), and every other row
-// auth_forbidden.
+// auth_forbidden, but for a custom verifier's, which has no right,
+// auth_right_required.
 var bypassWant = map[string]errcode.Code{
 	"open.get": "", "me.get": pr, "me.recent": pr, "me.full": pr, "me.passive": pr, "me.keyed": pr, "security.get": pr, "roles.get": pr,
 	"feed.get": kr, "feed.recent": kr, "feed.cookie": pr, "exports.get": kr, "exports.cookie": pr,
@@ -160,7 +161,7 @@ var bypassCredentials = []credential{credentialNamed("none"), cookie("admin"), b
 // auth_https_required and a secure one auth_mixed_credentials, with no
 // event.
 func TestAdmitRefusesBypass(t *testing.T) {
-	b, a := newFixture(t, setup{bypass: true, allowAll: true}), newFixture(t, setup{allowAll: true})
+	b, a := newFixture(t, setup{bypass: true}), newFixture(t, setup{})
 	posing := credential{name: "agent bypass", apply: func(_ *fixture, r *http.Request) { r.Header.Set(agentHeader, "bypass") }}
 	for _, c := range append(slices.Clone(bypassCredentials), posing) {
 		f, userID := b, int64(0)
@@ -172,6 +173,9 @@ func TestAdmitRefusesBypass(t *testing.T) {
 				f.audits = nil
 				rec := f.do(t, rw.path, c)
 				want := bypassWant[rw.name]
+				if want == fb && c.name == posing.name {
+					want = sc
+				}
 				if want == "" {
 					checkRan(t, f, rw, c, rec)
 					if len(f.audits) != 0 {
@@ -222,55 +226,33 @@ func checkBypassRefused(t *testing.T, f *fixture, rec *httptest.ResponseRecorder
 	}
 }
 
-// TestDefaultAllowPassesOnlyAdmins: a Guard with a nil Allow passes a row's
-// Scope to an admin's session and to an admin's key holding it, and to no
-// other user's, whichever kind of row names it.
-func TestDefaultAllowPassesOnlyAdmins(t *testing.T) {
-	f := newFixture(t, setup{defaultAllow: true})
-	for _, tc := range []struct {
-		path string
-		want map[string]errcode.Code
-	}{
-		{"/me", map[string]errcode.Code{"admin": "", "user": ""}},
-		{"/feed", map[string]errcode.Code{"key all": "", "user key all": ""}},
-		{"/roles", map[string]errcode.Code{"admin": "", "user": access.CodeForbidden}},
-		{"/drafts", map[string]errcode.Code{"admin": "", "user": access.CodeForbidden}},
-		{"/items", map[string]errcode.Code{
-			"admin": "", "user": access.CodeForbidden,
-			"key all": "", "key none": access.CodeScopeRequired, "user key all": access.CodeScopeRequired,
-		}},
-		{"/exports", map[string]errcode.Code{
-			"key all": "", "key read": access.CodeScopeRequired, "user key all": access.CodeScopeRequired,
-		}},
-	} {
-		for who, want := range tc.want {
-			c := cookie(who)
-			if strings.Contains(who, "key") {
-				c = bearer(who)
-			}
-			rec := f.do(t, tc.path, c)
-			env, _ := httpwire.DecodeEnvelope(rec.Body.Bytes())
-			if (f.ran != nil) != (want == "") || want != "" && (rec.Code != http.StatusForbidden || env.Code != want) {
-				t.Errorf("%s as %s ran %v, answered %d %s, want %q", tc.path, who, f.ran != nil, rec.Code, env.Code, want)
-			}
+// TestAKeyNeedsItsUsersRight: a key with every right does on each row only what
+// its user may, however the row is reached.
+func TestAKeyNeedsItsUsersRight(t *testing.T) {
+	f := newFixture(t, setup{})
+	for path, want := range map[string]errcode.Code{"/feed": "", "/items": "", "/items/admin": sc, "/exports": sc, "/jobs": sc} {
+		rec := f.do(t, path, bearer("user key all"))
+		env, _ := httpwire.DecodeEnvelope(rec.Body.Bytes())
+		if (f.ran != nil) != (want == "") || want != "" && (rec.Code != http.StatusForbidden || env.Code != want) {
+			t.Errorf("%s ran %v, answered %d %s, want %q", path, f.ran != nil, rec.Code, env.Code, want)
 		}
 	}
 }
 
-// TestAdmitMatchesStandaloneGate holds a Guard with a nil Allow to a
-// standalone gate built with a nil Allow: on each class's row, every
+// TestAdmitMatchesStandaloneGate holds a Guard to a standalone gate: on each
+// class's row, every
 // credential, the bypass and a custom verifier's included, is refused
 // with the gate's code and challenge or admitted where the gate admits it.
 func TestAdmitMatchesStandaloneGate(t *testing.T) {
 	for _, bypass := range []bool{false, true} {
-		f := newFixture(t, setup{defaultAllow: true, bypass: bypass})
+		f := newFixture(t, setup{bypass: bypass})
 		creds := credentials
 		if bypass {
 			creds = []credential{credentialNamed("none")}
 		}
 		for _, rw := range rows {
 			rt, ok := standaloneRoute(rw)
-			if !ok {
+			if !ok || bypass && rt.Class == gate.Either { // which the gate lets the bypass pass, and a Guard never
 				continue
 			}
 			var got access.Error
@@ -306,14 +288,14 @@ func TestAdmitMatchesStandaloneGate(t *testing.T) {
 	}
 }
 
-// standaloneRoute is the gate row a row of the fixture with no step-up,
-// no session scope and both of its class's schemes is, as an app guarding
+// standaloneRoute is the gate row a row of the fixture with no step-up
+// and both of its class's schemes is, as an app guarding
 // it with gate alone writes it.
 func standaloneRoute(rw row) (gate.Route, bool) {
 	a := rw.access
-	rt := gate.Route{Name: rw.name, Method: http.MethodGet, Path: rw.path, Scope: a.Scope}
+	rt := gate.Route{Name: rw.name, Method: http.MethodGet, Path: rw.path, Right: a.Scope}
 	switch {
-	case a.RecentAuth != 0 || a.Scope != "" && a.Class == httpwire.Session || len(a.Schemes) == 1 && a.Class == httpwire.Scoped,
+	case a.RecentAuth != 0 || len(a.Schemes) == 1 && a.Class == httpwire.Scoped,
 		a.Class == httpwire.Session && !slices.Contains(a.Schemes, accesswire.SchemeSession),
 		a.Class == httpwire.Key && !slices.Contains(a.Schemes, accesswire.SchemeKey):
 		return gate.Route{}, false
@@ -322,7 +304,7 @@ func standaloneRoute(rw row) (gate.Route, bool) {
 	case a.Class == httpwire.Key:
 		rt.Class = gate.Key
 	case a.Class == httpwire.Scoped:
-		rt.Class = gate.Scoped
+		rt.Class = gate.Either
 	default:
 		return gate.Route{}, false
 	}
@@ -336,7 +318,7 @@ func standaloneRoute(rw row) (gate.Route, bool) {
 // the row never runs, whether the write carries no credential, which
 // httpserver's gate does not check, or a valid session the hook replaces.
 func TestAdmitRefusesBypassWrite(t *testing.T) {
-	f := newFixture(t, setup{bypass: true, allowAll: true})
+	f := newFixture(t, setup{bypass: true})
 	catalog, err := httpwire.NewCatalog(accesswire.Specs())
 	if err != nil {
 		t.Fatal(err)
@@ -348,7 +330,7 @@ func TestAdmitRefusesBypassWrite(t *testing.T) {
 	}
 	table := &httpwire.Table{Catalog: catalog, Prefix: "/api", Schemes: f.guard.Schemes(), Endpoints: []httpwire.Endpoint{{
 		Name: "items.write", Method: http.MethodPost, Path: "/items/write", Summary: "Write an item", Description: "Writes an item.",
-		Access: httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: scopeWrite},
+		Access: httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: rightWrite},
 	}}}
 	table.Areas = areas(table.Endpoints)
 	keyRate, err := httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{})
@@ -389,7 +371,7 @@ func TestAdmitRefusedKeyUnused(t *testing.T) {
 	for _, path := range []string{"/me/keyed", "/feed/cookie", "/exports/cookie"} {
 		t.Run(path, func(t *testing.T) {
 			name := "rotated " + path
-			f.addRotatedKey(t, name, scopeRead, scopeWrite, scopeAdmin)
+			f.addRotatedKey(t, name, rightRead, rightWrite, rightAdmin)
 			checkRefused(t, f, f.do(t, path, bearer(name)), pr)
 			if k := f.storedKey(t, name); !k.LastUsedAt.IsZero() || !k.PreviousSecretUsable(time.Now()) {
 				t.Fatalf("the refused key has LastUsedAt %v, which ends its overlap", k.LastUsedAt)
@@ -431,7 +413,7 @@ func TestAdmitHints(t *testing.T) {
 	}
 	for _, c := range []struct{ path, cred, want string }{
 		{"/feed", "admin", admin},            // the gate's class refusal
-		{"/roles", "user", user},             // the Guard's scope refusal
+		{"/roles", "user", user},             // the right refused
 		{"/me/recent", "admin stale", admin}, // the step-up refusal
 		{"/me", "none", ""},
 		{"/me", "session gone", ""},
@@ -453,7 +435,7 @@ func TestAdmitAudit(t *testing.T) {
 	f.do(t, "/me", credentialNamed("admin"))
 	want := []struct{ path, kind, reason string }{
 		{"/api/feed", "gate.forbidden", "key_required"},
-		{"/api/roles", "gate.forbidden", "forbidden"},
+		{"/api/roles", "gate.forbidden", "right_required"},
 		{"/api/me", "gate.failure", "key_unknown"},
 	}
 	if len(f.audits) != len(want) {
@@ -466,7 +448,7 @@ func TestAdmitAudit(t *testing.T) {
 		}
 	}
 	if f.audits[1].event.UserID != f.bob || f.audits[1].event.SessionID != f.sessions["user"] {
-		t.Errorf("the scope refusal names user %d session %q, want bob's", f.audits[1].event.UserID, f.audits[1].event.SessionID)
+		t.Errorf("the right's refusal names user %d session %q, want bob's", f.audits[1].event.UserID, f.audits[1].event.SessionID)
 	}
 }
 
@@ -775,32 +757,24 @@ func TestAdmitDefaultLogger(t *testing.T) {
 	}
 }
 
-// TestNewRefuses holds New to refusing a Config it cannot serve: no
-// account service, and a scope vocabulary Shapes cannot answer.
+// TestNewRefuses holds New to refusing a Config without an account service.
 func TestNewRefuses(t *testing.T) {
+	if g, err := accesswire.New(accesswire.Config{}); g != nil || err == nil {
+		t.Errorf("New = %v, %v; want an error", g, err)
+	}
+}
+
+// TestCodesPanicsOnAnUnlistedRight: a row whose Scope the app's list lacks
+// stops httpwire.New, which asks for its codes, and refuses nobody later.
+func TestCodesPanicsOnAnUnlistedRight(t *testing.T) {
 	f := newFixture(t, setup{})
-	over := make([]string, 13)
-	for i := range over {
-		over[i] = "s" + strconv.Itoa(i)
-	}
-	for _, c := range []struct {
-		name string
-		cfg  accesswire.Config
-	}{
-		{"nil accounts", accesswire.Config{}},
-		{"over 12 scopes", accesswire.Config{Accounts: f.accounts, Scopes: over}},
-		{"scope outside the grammar", accesswire.Config{Accounts: f.accounts, Scopes: []string{"read", "Write"}}},
-		{"scope twice", accesswire.Config{Accounts: f.accounts, Scopes: []string{"read", "write", "read"}}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			if g, err := accesswire.New(c.cfg); g != nil || err == nil {
-				t.Errorf("New = %v, %v; want an error", g, err)
-			}
-		})
-	}
-	if g, err := accesswire.New(accesswire.Config{Accounts: f.accounts, Scopes: over[:12]}); g == nil || err != nil {
-		t.Errorf("New with 12 scopes = %v, %v; want a Guard", g, err)
-	}
+	defer func() {
+		if v, _ := recover().(string); !strings.Contains(v, `"raed"`) {
+			t.Errorf("Codes panicked with %q, want the misspelt right named", v)
+		}
+	}()
+	f.guard.Codes(httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: "raed"})
+	t.Error("Codes answered for a right outside the list")
 }
 
 // TestSchemes holds Schemes to the session cookie the Authenticator reads

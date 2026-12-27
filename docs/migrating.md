@@ -4,9 +4,18 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## access/accesswire asks for the rights of your app
+
+A row's `Scope` is the name of one of your [rights](configuration.md#rights), and the guard reads the list from your account service. Take this version together with [the rights in access](#each-app-names-what-people-and-keys-may-do).
+
+- Delete `Allow` and `Scopes` from `accesswire.Config`. A `Session` row can name a right too, and an owner passes every row.
+- Rename each row's `Scope` to a name of your list. One that is not in it stops `httpwire.New` with a panic that names it.
+- A person without the right gets `auth_right_required` now, as a key does. It was `auth_forbidden`.
+- `accesswiretest.Guard` and `Credentials` take your list, `[]account.Right`, where they took the scopes. The user they store has no right.
+
 ## Each app names what people and keys may do
 
-Roles and scopes are gone. A user and an API key have rights: names from a list your app writes in `account.Config.Rights`. An owner has every right, and everybody else has what was ticked for them. [Rights](configuration.md#rights) has the rules and an example. An app that uses `access/accesswire` takes this version together with the next version of that module, since the two change at once.
+Roles and scopes are gone. A user and an API key have rights: names from a list your app writes in `account.Config.Rights`. An owner has every right, and everybody else has what was ticked for them. [Rights](configuration.md#rights) has the rules and an example. An app that uses `access/accesswire` takes this version together with [the next version of that module](#accessaccesswire-asks-for-the-rights-of-your-app), since the two change at once.
 
 1. **Write your list.** `Config.Rights` takes the six names access brings (`view`, `settings`, `connections`, `commands`, `users`, `api_keys`) and your own. A right of your own needs a label and a sentence. access's own names bring their label, so leave it empty. `Rules.Scopes`, `Config.AdminScope`, `Config.ManageUsersScope` and `Config.CreateKeysScope` are gone: `users` and `api_keys` do their work, for people and for keys.
 2. **Ask for a right.** `Principal.May("delete")` takes the place of `HasRole` and `HasScope`. In a table for `access/gate`, `Scope` is `Right`, `Scoped` is `Either`, and a `Session` row takes a `Right` as well. `gate.Config.Allow` is gone. `account.RolePolicy` is `account.RightsPolicy`, without `KeysAdminOnly`: whoever has `api_keys` makes keys. `account.RequireKeyScope` and `RequireKeyPermission` are `RequireKeyRight` and `RequireRecentOrKeyRight`, `accesshttp.ClassKeyScope` and `ClassKeyPermission` are `ClassKeyRight` and `ClassRecentOrKeyRight`, a `Descriptor` and a `KeyLiveness` name rights, and `Authenticator.Challenge` loses its last parameter.

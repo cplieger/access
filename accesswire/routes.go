@@ -236,11 +236,11 @@ func rowAccess(d *accesshttp.Descriptor) httpwire.Access {
 		return httpwire.Access{Class: httpwire.Public}
 	case accesshttp.ClassRecentAuth:
 		a.RecentAuth = httpwire.RecentStepUp
-	case accesshttp.ClassKeyPermission:
+	case accesshttp.ClassRecentOrKeyRight:
 		a.RecentAuth = httpwire.RecentStepUp
 		fallthrough
-	case accesshttp.ClassKeyScope:
-		a.Class, a.Scope = httpwire.Scoped, d.Scope
+	case accesshttp.ClassKeyRight:
+		a.Class, a.Scope = httpwire.Scoped, d.Right
 		a.Schemes = append(a.Schemes, SchemeKey)
 	default:
 	}

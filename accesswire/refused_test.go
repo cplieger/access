@@ -42,7 +42,7 @@ func refusingAPI(t *testing.T, f *fixture, guard httpwire.Guard, runs *rowRuns) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	read := httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: scopeRead}
+	read := httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: rightRead}
 	refuse := func(code errcode.Code) httpwire.Handler[httpwire.None, httpwire.None, httpwire.None, httpwire.None, httpwire.None] {
 		return func(context.Context, call) (httpwire.None, error) {
 			return httpwire.None{}, &httpwire.Error{Code: code}
@@ -67,7 +67,7 @@ func refusingAPI(t *testing.T, f *fixture, guard httpwire.Guard, runs *rowRuns) 
 		{Name: "items.archive", Method: http.MethodPost, Path: "/items/archive", Summary: "Archive an item", Description: "Archives an item.", Access: read, PersonActions: []string{"archive"}},
 		{Name: "items.purge", Method: http.MethodPost, Path: "/items/purge", Summary: "Purge an item", Description: "Purges an item.", Access: httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, PersonOnly: true}, PersonActions: []string{"archive"}},
 		{Name: "items.watch", Method: http.MethodGet, Path: "/items/watch", Summary: "Watch an item", Description: "Watches an item.", Access: read, Held: true, Codes: []errcode.Code{codeHeld}},
-		{Name: "items.freeze", Method: http.MethodPost, Path: "/items/freeze", Summary: "Freeze an item", Description: "Freezes an item.", Access: httpwire.Access{Class: httpwire.Scoped, Schemes: sessionOnly, Scope: scopeRead}, Keyed: true, Codes: []errcode.Code{codeFrozen}},
+		{Name: "items.freeze", Method: http.MethodPost, Path: "/items/freeze", Summary: "Freeze an item", Description: "Freezes an item.", Access: httpwire.Access{Class: httpwire.Scoped, Schemes: sessionOnly, Scope: rightRead}, Keyed: true, Codes: []errcode.Code{codeFrozen}},
 	}}
 	table.Areas = areas(table.Endpoints)
 	keyRate, err := httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{})
@@ -137,13 +137,13 @@ const clientIP = "198.51.100.7"
 // gateRefusal is the event a standalone gate's Config.Audit gets when its
 // route of class admits c's request and its handler refuses it with code
 // through gate.Refuse, the record the Guard's Refused must match.
-func (f *fixture) gateRefusal(t *testing.T, class gate.Class, scope string, c credential, code errcode.Code) access.AuditEvent {
+func (f *fixture) gateRefusal(t *testing.T, class gate.Class, right string, c credential, code errcode.Code) access.AuditEvent {
 	t.Helper()
 	var got []access.AuditEvent
-	rt := gate.Route{Name: "row", Method: http.MethodGet, Path: "/{$}", Class: class, Scope: scope}
+	rt := gate.Route{Name: "row", Method: http.MethodGet, Path: "/{$}", Class: class, Right: right}
 	refuse := func(w http.ResponseWriter, r *http.Request) { gate.Refuse(w, r, access.Error{Code: code}) }
 	g, err := gate.New(gate.Config{
-		Authenticator: f.authn, Allow: appAllow, Errors: func(http.ResponseWriter, *http.Request, access.Error) {},
+		Authenticator: f.authn, Errors: func(http.ResponseWriter, *http.Request, access.Error) {},
 		Audit: func(_ *http.Request, e access.AuditEvent) { got = append(got, e) },
 	}, []gate.Route{rt}, map[string]http.Handler{rt.Name: http.HandlerFunc(refuse)})
 	if err != nil {
@@ -172,12 +172,12 @@ func TestRefused(t *testing.T) {
 	guard, runs := &admitRecorder{Guard: f.guard}, &rowRuns{}
 	api := refusingAPI(t, f, guard, runs)
 	anonymous := access.AuditEvent{Kind: gate.KindForbidden, Reason: string(codeLocked), IP: clientIP}
-	session := f.gateRefusal(t, gate.Scoped, scopeRead, credentialNamed("admin"), codeLocked)
-	key := f.gateRefusal(t, gate.Scoped, scopeRead, credentialNamed("key read"), codeLocked)
-	keyPerson := f.gateRefusal(t, gate.Scoped, scopeRead, credentialNamed("key read"), pr)
+	session := f.gateRefusal(t, gate.Either, rightRead, credentialNamed("admin"), codeLocked)
+	key := f.gateRefusal(t, gate.Either, rightRead, credentialNamed("key read"), codeLocked)
+	keyPerson := f.gateRefusal(t, gate.Either, rightRead, credentialNamed("key read"), pr)
 	stalePerson := f.gateRefusal(t, gate.Session, "", credentialNamed("admin stale"), ra)
-	held := f.gateRefusal(t, gate.Scoped, scopeRead, credentialNamed("admin"), codeHeld)
-	frozen := f.gateRefusal(t, gate.Scoped, scopeRead, credentialNamed("admin"), codeFrozen)
+	held := f.gateRefusal(t, gate.Either, rightRead, credentialNamed("admin"), codeHeld)
+	frozen := f.gateRefusal(t, gate.Either, rightRead, credentialNamed("admin"), codeFrozen)
 	hint := f.hintOf(t, "/me", credentialNamed("admin"))
 	// write is a write by one of alice's sessions, naming her account, and
 	// on a Keyed row the API's Wire-Version and one idempotency key.

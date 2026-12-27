@@ -16,8 +16,7 @@ import (
 
 // Admit decides r on a row with Access a: Anonymous on a Public row, with no
 // credential read; else access's gate, whose class follows the kinds the row
-// takes, then auth_key_required for a session the row does not take, Allow on
-// a session-only row's Scope, and the recent sign-in the row's RecentAuth asks
+// takes, then auth_key_required for a session the row does not take, and the recent sign-in the row's RecentAuth asks
 // of all but a key. It admits session:<ID> and key:<ID> and refuses any other
 // principal (access.Config.Bypass's included) with the gate's code or else
 // auth_forbidden; a refused session's Account-Hint is named but on Unknown's
@@ -101,7 +100,7 @@ func (g *Guard) gateFor(rt *gate.Route) *gate.Gate {
 		gt, _ := v.(*gate.Gate)
 		return gt
 	}
-	cfg := gate.Config{Authenticator: g.authn, Errors: recordRefusal, Allow: g.allow, Audit: g.audit, Logger: g.cfg.Logger}
+	cfg := gate.Config{Authenticator: g.authn, Errors: recordRefusal, Audit: g.audit, Logger: g.cfg.Logger}
 	gt, err := gate.New(cfg, []gate.Route{*rt}, map[string]http.Handler{rt.Name: http.HandlerFunc(g.decide)})
 	if err != nil {
 		panic("accesswire: Admit: an Access httpwire.Derive refuses: " + err.Error())
@@ -160,8 +159,6 @@ func (g *Guard) refusal(ctx context.Context, ad *admission, p *access.Principal,
 		return access.NewError(access.CodeForbidden, "", nil), true
 	case k != key && !row.Sessions:
 		return access.NewError(access.CodeKeyRequired, "", nil), true
-	case row.Gate.Class == gate.Session && row.Scope != "" && !g.allow(*p, row.Scope):
-		return access.NewError(access.CodeForbidden, "", nil), true
 	case ad.recent == 0 || k == key:
 		return access.Error{}, false
 	}

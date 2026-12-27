@@ -84,9 +84,9 @@ func routesFixture(t *testing.T, edit func(*account.Config)) (*fixture, *budget)
 	return f, b
 }
 
-// keyScopes opens the routes that take a key.
-func keyScopes(c *account.Config) {
-	c.AdminScope, c.ManageUsersScope, c.CreateKeysScope = scopeAdmin, "users", "api_keys"
+// keyRights lists the two rights access's own routes ask for.
+func keyRights(c *account.Config) {
+	c.Rights = append(slices.Clone(fixtureRights), account.Right{Name: access.RightUsers}, account.Right{Name: access.RightAPIKeys})
 }
 
 // write is c's POST of body to path, from a page made for the account with
@@ -127,10 +127,10 @@ func wantCode(t *testing.T, what string, rec *httptest.ResponseRecorder, status 
 }
 
 // TestRoutesAreRows: httpwire takes every route access has, with and without
-// key scopes, each under the name and path docs/accesswire.md states.
+// its two rights in the app's list, each under the name and path docs/accesswire.md states.
 func TestRoutesAreRows(t *testing.T) {
 	t.Parallel()
-	for name, edit := range map[string]func(*account.Config){"sessions_only": nil, "with_keys": keyScopes} {
+	for name, edit := range map[string]func(*account.Config){"sessions_only": nil, "with_keys": keyRights} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f, _ := routesFixture(t, edit)
@@ -233,7 +233,7 @@ func TestRoutesNameWhoSignedIn(t *testing.T) {
 // come back.
 func TestRoutesSpendTheKeysOneBudget(t *testing.T) {
 	t.Parallel()
-	f, b := routesFixture(t, keyScopes)
+	f, b := routesFixture(t, keyRights)
 	k := bearer("key all")
 	if rec := f.do(t, "/feed", k); rec.Code != http.StatusNoContent {
 		t.Fatalf("the app's row = %d %s, want it served", rec.Code, rec.Body)
@@ -313,9 +313,9 @@ func TestRoutesPassiveRead(t *testing.T) {
 // secret, which ends the old one's overlap.
 func TestRoutesPassiveKey(t *testing.T) {
 	t.Parallel()
-	f, b := routesFixture(t, keyScopes)
+	f, b := routesFixture(t, keyRights)
 	b.left = 5
-	f.addRotatedKey(t, "rotated", scopeAdmin)
+	f.addRotatedKey(t, "rotated", access.RightUsers)
 	c := credential{name: "marked", apply: func(f *fixture, r *http.Request) {
 		bearer("rotated").apply(f, r)
 		r.Header.Set("Wire-Passive", "?1")
@@ -333,7 +333,7 @@ func TestRoutesPassiveKey(t *testing.T) {
 // row lists no budget, and the callback says how a flow went.
 func TestRoutesStateWhatTheyAnswer(t *testing.T) {
 	t.Parallel()
-	f, _ := routesFixture(t, keyScopes)
+	f, _ := routesFixture(t, keyRights)
 	rows := map[string]*httpwire.Endpoint{}
 	for i := range f.api.Table().Endpoints {
 		rows[f.api.Table().Endpoints[i].Name] = &f.api.Table().Endpoints[i]
@@ -386,7 +386,7 @@ func TestRoutesConfig(t *testing.T) {
 // the keys, in order, and the optional ones accesshttp declares.
 func TestRouteQueriesAreDescribed(t *testing.T) {
 	t.Parallel()
-	f, _ := routesFixture(t, keyScopes)
+	f, _ := routesFixture(t, keyRights)
 	tags := func(q reflect.Type) (out []string) {
 		for f := range q.Fields() {
 			out = append(out, f.Tag.Get("json"))
@@ -425,7 +425,7 @@ func TestRouteQueriesAreDescribed(t *testing.T) {
 // status there, so an answer and the document agree.
 func TestRoutesCodesAreInTheCatalog(t *testing.T) {
 	t.Parallel()
-	f, _ := routesFixture(t, keyScopes)
+	f, _ := routesFixture(t, keyRights)
 	table, seen := f.api.Table(), 0
 	for i := range table.Endpoints {
 		ep := &table.Endpoints[i]
@@ -450,7 +450,7 @@ func TestRoutesCodesAreInTheCatalog(t *testing.T) {
 // with less than the row states.
 func TestRoutesTryEveryVisitor(t *testing.T) {
 	t.Parallel()
-	f, b := routesFixture(t, keyScopes)
+	f, b := routesFixture(t, keyRights)
 	b.left = 1 << 20
 	f.addSession(t, "admin older", f.alice, time.Now().Add(-time.Hour), time.Time{})
 	table, tried := f.api.Table(), 0
@@ -462,7 +462,7 @@ func TestRoutesTryEveryVisitor(t *testing.T) {
 		}
 		want := map[string]string{"none": "auth_required", "key invalid": "auth_key_invalid", "session gone": "auth_session_expired", "mixed": "auth_mixed_credentials", "plain": "auth_https_required"}
 		if ep.Access.Class == httpwire.Scoped {
-			want["key none"] = "auth_scope_required"
+			want["key none"] = "auth_right_required"
 		} else {
 			want["key all"] = "person_required"
 		}

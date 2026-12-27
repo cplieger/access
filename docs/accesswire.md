@@ -8,13 +8,11 @@ This page explains how the `access/accesswire` module admits each row of an [htt
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `Accounts` | required | Your `account.Service`. Its `Authenticator` reads each credential, and its rules decide a recent sign-in |
-| `Allow` | an admin's full session, or an admin's key holding the scope | Decides a row's `Scope`, as the gate's [`Config.Allow`](gate.md#the-classes) does. An app whose other users reach a row with a `Scope` sets its own |
+| `Accounts` | required | Your `account.Service`. Its `Authenticator` reads each credential, its rules decide a recent sign-in, and its list of [rights](configuration.md#rights) is what a row's `Scope` names |
 | `Audit` | _(unset)_ | Receives the gate's audit event for each refusal the guard records, with the request the guard was given. See [The audit](#the-audit) |
 | `Logger` | `slog.Default()` at each call | Receives the gate's log lines and the guard's |
-| `Scopes` | _(unset)_ | Every scope your rows name, at most 12, each of lowercase letters, digits and underscores, none twice |
 
-`New` refuses a nil `Accounts` and a `Scopes` list outside those rules.
+`New` refuses a nil `Accounts`. A row's `Scope` is the name of one of your rights. httpwire asks the guard for each row's codes as it builds the API, and there the guard panics on a `Scope` your list does not have, so a misspelt right stops the start.
 
 Give the table `guard.Schemes()` as `Table.Schemes`. It names two schemes: `accesswire.SchemeSession`, the `Authenticator`'s session cookie, and `accesswire.SchemeKey`, an `Authorization: Bearer` API key. A table where no row lists one of them leaves that one out, because httpwire refuses a scheme no row accepts.
 
@@ -34,17 +32,17 @@ A `Public` row admits every request as anonymous and reads no credential. Every 
 
 | The row takes | Gate class | A refused caller gets |
 | --- | --- | --- |
-| a session only | `Session` | a key: 403 `person_required`. When the row has a `Scope`, a session `Allow` refuses: 403 `auth_forbidden` |
-| a key only | `Key` with the row's `Scope` | a session: 403 `auth_key_required`. A key `Allow` refuses: 403 `auth_scope_required` |
-| a session and a key | `Scoped` | a key `Allow` refuses: 403 `auth_scope_required`. Any other caller `Allow` refuses: 403 `auth_forbidden` |
+| a session only | `Session` | a key: 403 `person_required`. A session without the row's right: 403 `auth_right_required` |
+| a key only | `Key` | a session: 403 `auth_key_required`. A key without the row's right: 403 `auth_right_required` |
+| a session and a key | `Either` | anybody without the row's right: 403 `auth_right_required` |
 
-So a `Scoped` row whose `Schemes` lists one scheme admits only that kind of caller. A `Session` or `Key` row whose `Schemes` leaves out its class's scheme takes no one. It runs the gate's `Session` class, which refuses every caller but a session with `person_required`, and the guard then refuses a session with `auth_key_required`. A key's use is recorded only once a row admits it ([The classes](gate.md#the-classes)), so a key refused there leaves a rotated key's overlap open. A later httpwire refusal with `account_mismatch`, `rate_limited` or `held_limit` leaves an admitted key's use recorded. On [access's own routes](#accesss-own-routes) those two come before the use is recorded.
+An owner has every right, and a key has one only while its user has it too. So a `Scoped` row whose `Schemes` lists one scheme admits only that kind of caller. A `Session` or `Key` row whose `Schemes` leaves out its class's scheme takes no one. It runs the gate's `Session` class, which refuses every caller but a session with `person_required`, and the guard then refuses a session that has the row's right with `auth_key_required`. A key's use is recorded only once a row admits it ([The classes](gate.md#the-classes)), so a key refused there leaves a rotated key's overlap open. A later httpwire refusal with `account_mismatch`, `rate_limited` or `held_limit` leaves an admitted key's use recorded. On [access's own routes](#accesss-own-routes) those two come before the use is recorded.
 
 Every row but a `Public` one also answers the refusals of a credential the `Authenticator` refuses, listed in [The classes](gate.md#the-classes): `auth_required`, `auth_session_expired`, `auth_key_invalid`, `auth_invalid_credentials`, `auth_https_required`, `auth_mixed_credentials` and `accounts_unavailable`. A row with `Passive` set reads the session without counting the request as activity, and so does a read whose client marks it `Wire-Passive: ?1`, as httpwire's clients do on a read they start on their own.
 
 On a row whose `RecentAuth` is `httpwire.RecentStepUp`, a session that has neither signed in nor stepped up within the recent sign-in window of [`account.Rules`](configuration.md#rules) is refused with 403 `auth_recent_auth_required`. On a `httpwire.RecentFullSignIn` row only a full sign-in counts, and the refusal carries the reason `full_sign_in`. A key is never asked for a recent sign-in.
 
-A row admits only a session or a key. Any other principal is refused on every row but a `Public` one, whatever `Allow` passes for it, with the gate's own code where its class refuses it and with `auth_forbidden` elsewhere, and its refusal names no account hint. That covers a custom verifier's principal and the one `access.Config.Bypass` grants. The bypass answers before any verifier runs, so a valid cookie or key the request also carries does not help. A test of your table signs in, or uses the kit in [Testing your table](#testing-your-table).
+A row admits only a session or a key. Any other principal is refused on every row but a `Public` one, with the gate's own code where its class or the row's right refuses it and with `auth_forbidden` elsewhere, and its refusal names no account hint. That covers a custom verifier's principal and the one `access.Config.Bypass` grants. The bypass answers before any verifier runs, so a valid cookie or key the request also carries does not help. A test of your table signs in, or uses the kit in [Testing your table](#testing-your-table).
 
 `guard.Codes` lists, for each row, the codes in this section that row can answer.
 
@@ -59,7 +57,7 @@ A handler reads the access principal behind it with `accesswire.Principal(ctx)`,
 
 An admitted `Held` or `Stream` row runs under the request's own context, so it does not end when its credential is revoked. Until access/accesswire carries a hold's context, the row's handler calls `Authenticator.Recheck` on the principal `accesswire.Principal` answers at the stream's keepalive interval, and ends the stream when it answers an error, as rule 2.10 of the [security standard](app-security-standard.md) says.
 
-`guard.Shape` gives a principal's kind and the scopes from `Scopes` that `Allow` passes for it. `guard.Shapes` lists the anonymous shape and, for each of a session and a key, one shape per subset of `Scopes`. That is why `Scopes` holds at most 12.
+`guard.Shape` gives a principal's kind and the rights that count for it, as the shape's `Scopes`. `guard.Shapes` lists the anonymous shape and, for each of a session and a key, one shape per subset of your rights.
 
 ## Person-only actions
 
@@ -103,18 +101,18 @@ The handlers use `Config.Accounts`, `Config.Audit` and `Config.Logger` of the gu
 
 ## Testing your table
 
-The `accesswire/accesswiretest` package builds the guard and the credentials for your table's tests. Pass both the same scopes, the ones your rows name.
+The `accesswire/accesswiretest` package builds the guard and the credentials for your table's tests. Pass both your app's list, the one you give `account.Config.Rights`.
 
-`accesswiretest.Guard(t, scopes...)` is a guard with the default `Allow` over an in-memory store. The store holds an owner, an admin and a user. Each has three sessions: one that signed in an hour ago, one that signed in an hour ago and stepped up by an authenticator-app code now, and one that signed in now. The admin also has three keys. One holds every scope, one holds none, and one holds every scope and has expired. The user has one key that holds every scope, which the default `Allow` passes no scope. The guard logs to the test's output, and its account service stops when the test ends.
+`accesswiretest.Guard(t, rights)` is a guard over an in-memory store. The store holds an owner, an admin with every right and a user with none. Each has three sessions: one that signed in an hour ago, one that signed in an hour ago and stepped up by an authenticator-app code now, and one that signed in now. The admin also has three keys. One has every right, one has none, and one has every right and has expired. The user has one key with every right, none of which counts, since its user has none. The guard logs to the test's output, and its account service stops when the test ends.
 
-`accesswiretest.Credentials(t, scopes...)` presents those accounts as `httpwiretest.Credential` values. They are no credential, each session as a `Session`, `SessionStepUp` or `SessionRecent` credential, the three live keys and the expired key, which is the `KeyInvalid` credential. Each names the scopes the default `Allow` passes it.
+`accesswiretest.Credentials(t, rights)` presents those accounts as `httpwiretest.Credential` values. They are no credential, each session as a `Session`, `SessionStepUp` or `SessionRecent` credential, the three live keys and the expired key, which is the `KeyInvalid` credential. Each names the rights that count for it.
 
-`accesswiretest.Expect(row, c)` is the code the guard refuses credential `c` with on `row`, or `""` where it admits it. On a row that takes a session, it gives `auth_recent_auth_required` as the guard and its `Person` do. The sessions that signed in an hour ago get it where the row sets `RecentAuth` or is person-only and lists actions. The stepped-up sessions get it where the row asks `RecentFullSignIn` or is person-only and lists one of the four full sign-in actions. On a row with a `Scope`, the user's sessions get `auth_forbidden` instead, before any recent sign-in is asked for.
+`accesswiretest.Expect(row, c)` is the code the guard refuses credential `c` with on `row`, or `""` where it admits it. On a row that takes a session, it gives `auth_recent_auth_required` as the guard and its `Person` do. The sessions that signed in an hour ago get it where the row sets `RecentAuth` or is person-only and lists actions. The stepped-up sessions get it where the row asks `RecentFullSignIn` or is person-only and lists one of the four full sign-in actions. On a row with a `Scope`, the user's sessions get `auth_right_required` instead, before any recent sign-in is asked for.
 
 Pass the three to httpwire's access matrix with your `table` and the options you build your API with. It serves every row of the table as each credential, each request marked as passed by httpserver's gate, and holds each answer to `Expect`:
 
 ```go
-httpwiretest.AccessMatrix(t, table, accesswiretest.Guard(t, scopes...), accesswiretest.Credentials(t, scopes...), accesswiretest.Expect,
+httpwiretest.AccessMatrix(t, table, accesswiretest.Guard(t, rights), accesswiretest.Credentials(t, rights), accesswiretest.Expect,
 	httpwire.WithSchema(openapiJSON), httpwire.WithKeyRate(keyRate),
 	httpwire.WithCursorOwner(func(p httpwire.Principal) string { return cmp.Or(p.Hint(), p.Credential()) }))
 ```
