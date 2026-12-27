@@ -152,15 +152,8 @@ func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, r opRules
 	iss.out = IssuedTemporaryPassword{ExpiresAt: rec.ExpiresAt, Dormant: dormant, PasswordKept: dormant && !target.PasswordHash.IsZero()}
 	actor := eventActor(a)
 	j.add(Event{Kind: EventTemporaryPasswordSet, At: s.now(), UserID: target.ID, Actor: actor})
-	switch {
-	case !dormant:
-		if err := s.clearLocalIn(ctx, tx, target, iss.opts.ResetSecondFactor); err != nil {
-			return err
-		}
-	case iss.opts.ResetSecondFactor:
-		if err := s.deleteSecondFactorIn(ctx, tx, target); err != nil {
-			return err
-		}
+	if err := s.clearLocalIn(ctx, tx, target, dormant, iss.opts.ResetSecondFactor); err != nil {
+		return err
 	}
 	if err := s.revokeForIssueIn(ctx, tx, j, target, iss.opts, actor); err != nil || dormant {
 		return err
@@ -179,18 +172,21 @@ func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, r opRules
 	return refuse(ErrNoUsableMethod)
 }
 
-// clearLocalIn deletes u's password, and with factors its TOTP and recovery
-// code, with their failure records inside tx, so a password an attacker knew
-// stops working.
-func (s *Service) clearLocalIn(ctx context.Context, tx Tx, u *access.User, factors bool) error {
-	if !u.PasswordHash.IsZero() {
-		u.PasswordHash, u.UpdatedAt = access.Hash{}, s.now()
-		if err := tx.UpdateUser(ctx, u); err != nil {
+// clearLocalIn deletes u's password with its failure records, unless u is
+// dormant, so a password an attacker knew stops working, and with factors its
+// TOTP and recovery code with theirs, inside tx.
+func (s *Service) clearLocalIn(ctx context.Context, tx Tx, u *access.User, dormant, factors bool) error {
+	if factors {
+		if err := s.deleteSecondFactorIn(ctx, tx, u); err != nil {
 			return err
 		}
 	}
-	if factors {
-		if err := s.deleteSecondFactorIn(ctx, tx, u); err != nil {
+	if dormant {
+		return nil
+	}
+	if !u.PasswordHash.IsZero() {
+		u.PasswordHash, u.UpdatedAt = access.Hash{}, s.now()
+		if err := tx.UpdateUser(ctx, u); err != nil {
 			return err
 		}
 	}

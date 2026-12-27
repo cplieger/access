@@ -301,6 +301,7 @@ func TestBreakGlassReportsOwners(t *testing.T) {
 		t.Errorf("BreakGlass inside an Update = %v, %v; want %v", inside, err, want)
 	}
 	f.set(secondFactorRule(false))
+	want = slices.DeleteFunc(want, func(id int64) bool { return id == kept.u.ID }) // no passkey is asked now
 	// A password alone is the path now, but its sign-in still asks for the
 	// code of an authenticator app on record.
 	if got := lacking(t, f); !slices.Equal(got, want) {
