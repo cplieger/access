@@ -18,7 +18,7 @@ A single-user app has one account, its owner, and accepts no other SSO identity.
 
 ### Break-glass sign-in
 
-The break-glass address is the app's own HTTPS port at its IP address, which an admin opens while the proxy or the identity provider is down. WebAuthn refuses an IP address as a relying-party ID ([WebAuthn Level 3, RP ID](https://www.w3.org/TR/webauthn-3/#rp-id)), so no passkey signs in there. Every owner therefore keeps the break-glass path: a password that signs in (held, allowed by your rules and not locked in both trust contexts) or a live temporary password, and while `Rules.RequireSecondFactor` is on an authenticator app or a recovery code, either one not locked in both trust contexts, with TOTP wired and on. A passkey never counts, and an account that is no owner may sign in by passkey alone.
+The break-glass address is the app's own HTTPS port at its IP address, which an admin opens while the proxy or the identity provider is down. WebAuthn refuses an IP address as a relying-party ID ([WebAuthn Level 3, RP ID](https://www.w3.org/TR/webauthn-3/#rp-id)), so no passkey signs in there. Every owner therefore keeps the break-glass path: a password that signs in (held, allowed by your rules and not locked in both trust contexts) or a live temporary password that is not locked in both and whose next step can set a password, and while `Rules.RequireSecondFactor` is on an authenticator app or a recovery code, either one not locked in both trust contexts, with TOTP wired and on. A passkey never counts, and an account that is no owner may sign in by passkey alone.
 
 access checks the path inside the write that commits each change:
 
@@ -29,9 +29,7 @@ access checks the path inside the write that commits each change:
 - First setup creates its owner with the path, and `account.New`, marking an owner in a multi-user store with none, prefers the enabled admin created first that holds it. An owner it marks without the path, there or as a single-user app's one admin, is journalled with `Detail` `owner_needs_break_glass` and logged as an ERROR naming the host remediation.
 - While `RequireSecondFactor` is on, a password sign-in of an account holding a recovery code and no authenticator app or passkey asks for the code at its second step (`Methods` `["recovery_code"]`) on every device, and the code leads to enrolling a new factor, so a recovery code is a break-glass second factor wherever the account signs in.
 
-An owner that already lacks the path, as an earlier release or `account.New` could leave one, may still add a password and then a second factor one change at a time; a removal from it is decided by the last-method guard alone. `Service.BreakGlass(ctx, tx)` returns the IDs of the enabled owners lacking the path, read through your Store or your own transaction. While it answers any, show the host remediation, a temporary password issued at the admin socket, and do not report the app ready for break-glass sign-in. A restore hook calls it inside the install.
-
-One more case is access's gap: `BreakGlass` counts an authenticator app record without opening it, so a record sealed under another key, as after a restore under the wrong key file, counts though it verifies no code.
+An owner that already lacks the path, as an earlier release or `account.New` could leave one, may still add a password and then a second factor one change at a time; a removal from it is decided by the last-method guard alone. `Service.BreakGlass(ctx, tx)` returns the IDs of the enabled owners lacking the path, read through your Store or your own transaction. While it answers any, show the host remediation, a temporary password issued at the admin socket, or the rules to change where `CheckRules` refuses them for the path, and do not report the app ready for break-glass sign-in. A restore hook calls it inside the install.
 
 ## The SSO mode
 
@@ -47,7 +45,7 @@ A local method the mode forbids is dormant. It is kept, never deleted, and a loo
 
 Before an owner applies a mode, the settings screen shows `Service.SSOReadiness` (`authAdminSSOReadiness`). It counts the accounts the mode leaves unable to sign in, those that lose or regain their local methods, and the temporary passwords it withdraws. `ApplySSO` ends each session the new mode forbids, in the same change.
 
-`ApplySSO` refuses `SSOOnly` until the owner applying it holds a password or passkey it signs in with, or, for an out-of-band caller, until any owner does, and while `Rules.Registration` is anything but `RegistrationOff`. It refuses every mode but `SSOAlongside` in a single-user app, whose one account is an owner.
+`ApplySSO` refuses `SSOOnly` until the owner applying it holds the [break-glass path](#break-glass-sign-in), or, for an out-of-band caller, until any owner does, and while `Rules.Registration` is anything but `RegistrationOff`. It refuses every mode but `SSOAlongside` in a single-user app, whose one account is an owner.
 
 API keys stay allowed under every mode. An app that wants none for its users sets `RolePolicy.KeysAdminOnly`.
 

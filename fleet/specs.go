@@ -9,9 +9,11 @@ import (
 )
 
 // Specs is the catalog entry of every code a [Guard] answers, one of
-// httpwire.NewCatalog's sets: access's status, its detail as the
-// remediation and its retry delay, each NoEffect and PreLookup, since a
-// guard refuses before anything runs. Each call answers a new map.
+// httpwire.NewCatalog's sets: access's status, its detail as the remediation
+// and its retry delay, each PreLookup, since a guard refuses before anything
+// runs, and each NoEffect but auth_invalid_credentials, which access's own
+// routes answer too, for a wrong password they have counted. Each call answers
+// a new map.
 func Specs() map[errcode.Code]httpwire.Spec {
 	out := map[errcode.Code]httpwire.Spec{}
 	// Every Access answers a subset of these two rows' codes together: a
@@ -22,7 +24,7 @@ func Specs() map[errcode.Code]httpwire.Spec {
 		a := httpwire.Access{Class: class, Scope: "scope", RecentAuth: httpwire.RecentStepUp}
 		for _, code := range codes(a) {
 			e := access.NewError(access.Code(code), "", nil)
-			out[code] = httpwire.Spec{Status: access.StatusOf(e.Code), Remediation: e.Detail, RetryAfter: e.RetryAfter, NoEffect: true, PreLookup: true}
+			out[code] = httpwire.Spec{Status: access.StatusOf(e.Code), Remediation: e.Detail, RetryAfter: e.RetryAfter, NoEffect: code != errcode.Code(access.CodeInvalidCredentials), PreLookup: true}
 		}
 	}
 	return out

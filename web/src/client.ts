@@ -625,7 +625,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
         body: r,
       }),
     oidcLinkByAdmin: (r) =>
-      json("POST", p("/oidc/pending/link"), parseSignedInResponse, {
+      json("POST", p("/oidc/pending/link-by-admin"), parseSignedInResponse, {
         body: r,
       }),
     oidcLinkPending: (r) => json("POST", p("/oidc/link"), parseMeResponse, { body: r }),

@@ -56,30 +56,56 @@ func (g *Guard) Routes(cfg RoutesConfig) (*httpwire.Adapter, error) {
 	case cfg.KeyRate == nil:
 		return nil, errors.New("fleet: Routes: nil RoutesConfig.KeyRate")
 	}
-	h, err := accesshttp.New(accesshttp.Config{
+	hc := accesshttp.Config{
 		Account: g.cfg.Accounts, Audit: g.cfg.Audit, Logger: g.cfg.Logger,
 		Prefix: cfg.Prefix + authPath, OIDCPrefix: cfg.Prefix + oidcPath,
 		SignInPath: cfg.SignInPath, Pages: cfg.Pages,
 		Admit: cfg.Admit, AdmitCodes: cfg.AdmitCodes,
-		AdmitCaller:      func(r *http.Request, _ string, p access.Principal) error { return admitCaller(r, &p, cfg.KeyRate) },
-		AdmitCallerCodes: []access.Code{access.Code(httpwire.CodeAccountMismatch), access.CodeRateLimited},
-		Answering:        answering,
 		Errors: func(w http.ResponseWriter, r *http.Request, e access.Error) {
 			out := wireError(&e)
 			out.Fields = e.Fields
 			cfg.Catalog.WriteError(w, r, out)
 		},
-	})
+	}
+	plain, err := accesshttp.New(hc) // what each route answers by itself
+	if err != nil {
+		return nil, fmt.Errorf("fleet: Routes: %w", err)
+	}
+	hc.AdmitCaller = func(r *http.Request, _ string, p access.Principal) error { return admitCaller(r, &p, cfg.KeyRate) }
+	hc.AdmitCallerCodes = []access.Code{codeAccountMismatch, access.CodeRateLimited}
+	hc.Answering = answering
+	h, err := accesshttp.New(hc)
 	if err != nil {
 		return nil, fmt.Errorf("fleet: Routes: %w", err)
 	}
 	a := &httpwire.Adapter{Name: RoutesName, Areas: []httpwire.Area{{Name: "auth", Description: "Signing in and out, one's own account, and the people and API keys of the app."}}}
-	for _, rt := range h.Routes() {
-		ep := endpoint(&rt.Descriptor, cfg.Prefix)
+	described := plain.Routes()
+	for i, rt := range h.Routes() {
+		d := &described[i].Descriptor
+		ep := endpoint(d, cfg.Prefix)
+		if slices.Contains(rt.Codes, codeAccountMismatch) { // the caller is asked about
+			ep.Codes = append(ep.Codes, httpwire.CodeAccountMismatch)
+			if ep.Access.Class == httpwire.Scoped && !slices.Contains(ep.Codes, httpwire.CodeRateLimited) {
+				ep.Codes = append(ep.Codes, httpwire.CodeRateLimited)
+			}
+		}
 		a.Endpoints = append(a.Endpoints, ep)
-		a.Bindings = append(a.Bindings, httpwire.BindHandler(ep.Name, rt.Handler))
+		a.Bindings = append(a.Bindings, httpwire.BindHandler(ep.Name, passive(rt.Handler)))
 	}
 	return a, nil
+}
+
+const codeAccountMismatch = access.Code(httpwire.CodeAccountMismatch)
+
+// passive runs h so that a read its client marked as one it started on its own
+// counts as no activity of the session, as on the app's own rows.
+func passive(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if passiveRead(r) {
+			r = r.WithContext(access.Passive(r.Context()))
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 // admitCaller refuses a request built for another account than p's
@@ -102,11 +128,13 @@ func admitCaller(r *http.Request, p *access.Principal, rate httpwire.KeyLimiter)
 	return nil
 }
 
-// answering names the account a sign-in or sign-out leaves. On every other
-// row ExpectAccount has named it already.
-func answering(r *http.Request, u *access.User) {
+// answering names the account of every answer: that of the session the
+// request carries, a refused one included, and once a sign-in or sign-out
+// succeeded the one it leaves.
+func answering(r *http.Request, u *access.User, changed bool) {
 	switch {
-	case !httpwire.SetsCredential(r.Context()):
+	case !changed:
+		_ = httpwire.ExpectAccount(r, hintOf(u.ID)) // admitCaller asks for the refusal
 	case u == nil:
 		httpwire.SetAccountHint(r.Context(), "")
 	default:
@@ -120,7 +148,7 @@ func endpoint(d *accesshttp.Descriptor, prefix string) httpwire.Endpoint {
 		Adapter: RoutesName, Name: rowName(d, prefix), Method: d.Method, Path: d.Path,
 		Summary: strings.TrimSuffix(d.Doc, "."), Description: d.Doc,
 		Request: d.Request, Query: queries[d.Query], Response: d.Response,
-		Status: d.Status, SetsCredential: d.SetsSession, Access: rowAccess(d),
+		Status: d.Status, SetsCredential: d.SetsSession, ShownOnce: shownOnce(d.Response), Access: rowAccess(d),
 		Reasons: map[errcode.Code]httpwire.ReasonSet{},
 	}
 	if !d.WellKnown {
@@ -128,6 +156,9 @@ func endpoint(d *accesshttp.Descriptor, prefix string) httpwire.Endpoint {
 	}
 	if d.Kind == accesshttp.KindRedirect {
 		ep.Kind = httpwire.Redirect
+	}
+	for _, m := range d.Markers {
+		ep.Description += " It tells the page how that went by `" + m.Key + "` in the query of the address: `" + strings.Join(m.Values, "`, `") + "`."
 	}
 	if d.Array {
 		ep.Response = reflect.SliceOf(d.Response)
@@ -150,6 +181,29 @@ func endpoint(d *accesshttp.Descriptor, prefix string) httpwire.Endpoint {
 		}
 	}
 	return ep
+}
+
+// secretMembers are the members of an answer that hold a secret nothing answers
+// again: a recovery code, an API key, an invite's token and an authenticator
+// app's address.
+var secretMembers = map[string]bool{"recovery_code": true, "key": true, "token": true, "uri": true}
+
+// shownOnce reports whether an answer of type t can hold one of secretMembers
+// as a text.
+func shownOnce(t reflect.Type) bool {
+	for t != nil && (t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice) {
+		t = t.Elem()
+	}
+	if t == nil || t.Kind() != reflect.Struct {
+		return false
+	}
+	for f := range t.Fields() {
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if secretMembers[name] && f.Type.Kind() == reflect.String || shownOnce(f.Type) {
+			return true
+		}
+	}
+	return false
 }
 
 // rowName is d's row: "auth", the literal segments of its path below the

@@ -17,10 +17,10 @@ type number int64
 
 func (number) Range() (lo, hi int64) { return 1, 1<<53 - 1 }
 
-// pageLimit is the entries of one page of the security log; 0 is the default.
+// pageLimit is the entries of one page of the security log.
 type pageLimit int64
 
-func (pageLimit) Range() (lo, hi int64) { return 0, account.MaxLogPage }
+func (pageLimit) Range() (lo, hi int64) { return 1, account.MaxLogPage }
 
 // hexID is a session's or an invite's ID.
 type hexID string

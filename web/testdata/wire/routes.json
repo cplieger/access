@@ -3329,7 +3329,7 @@
     "query": null,
     "name": "authOIDCLinkByAdmin",
     "method": "POST",
-    "path": "{prefix}/oidc/pending/link",
+    "path": "{prefix}/oidc/pending/link-by-admin",
     "kind": "json",
     "class": "public",
     "scope": "",

@@ -18,7 +18,7 @@ This page explains how the `access/fleet` module admits each row of an [httpwire
 
 Give the table `guard.Schemes()` as `Table.Schemes`. It names two schemes: `fleet.SchemeSession`, the `Authenticator`'s session cookie, and `fleet.SchemeKey`, an `Authorization: Bearer` API key. A table where no row lists one of them leaves that one out, because httpwire refuses a scheme no row accepts.
 
-Give `httpwire.NewCatalog` the set `fleet.Specs()` answers, then your own. It holds every code the guard can answer, each with access's status, access's message as the remediation and access's retry delay. Each one is marked as having had no effect and as answered before any lookup, because the guard refuses before anything runs.
+Give `httpwire.NewCatalog` the set `fleet.Specs()` answers, then your own. It holds every code the guard can answer, each with access's status, access's message as the remediation and access's retry delay. Each one is marked as answered before any lookup, because the guard refuses before anything runs. Each is also marked as having had no effect, except `auth_invalid_credentials`, because access counts a wrong password at a sign-in.
 
 ## Cross-origin writes
 
@@ -38,7 +38,7 @@ A `Public` row admits every request as anonymous and reads no credential. Every 
 | a key only | `Key` with the row's `Scope` | a session: 403 `auth_key_required`. A key `Allow` refuses: 403 `auth_scope_required` |
 | a session and a key | `Scoped` | a key `Allow` refuses: 403 `auth_scope_required`. Any other caller `Allow` refuses: 403 `auth_forbidden` |
 
-So a `Scoped` row whose `Schemes` lists one scheme admits only that kind of caller. A `Session` or `Key` row whose `Schemes` leaves out its class's scheme takes no one. It runs the gate's `Session` class, which refuses every caller but a session with `person_required`, and the guard then refuses a session with `auth_key_required`. A key's use is recorded only once a row admits it ([The classes](gate.md#the-classes)), so a key refused there leaves a rotated key's overlap open. A later httpwire refusal with `account_mismatch`, `rate_limited` or `held_limit` leaves an admitted key's use recorded, as with access's own handlers.
+So a `Scoped` row whose `Schemes` lists one scheme admits only that kind of caller. A `Session` or `Key` row whose `Schemes` leaves out its class's scheme takes no one. It runs the gate's `Session` class, which refuses every caller but a session with `person_required`, and the guard then refuses a session with `auth_key_required`. A key's use is recorded only once a row admits it ([The classes](gate.md#the-classes)), so a key refused there leaves a rotated key's overlap open. A later httpwire refusal with `account_mismatch`, `rate_limited` or `held_limit` leaves an admitted key's use recorded. On [access's own routes](#accesss-own-routes) those two come before the use is recorded.
 
 Every row but a `Public` one also answers the refusals of a credential the `Authenticator` refuses, listed in [The classes](gate.md#the-classes): `auth_required`, `auth_session_expired`, `auth_key_invalid`, `auth_invalid_credentials`, `auth_https_required`, `auth_mixed_credentials` and `accounts_unavailable`. A row with `Passive` set reads the session without counting the request as activity, and so does a read whose client marks it `Wire-Passive: ?1`, as httpwire's clients do on a read they start on their own.
 
@@ -95,7 +95,8 @@ table.Adapters = []httpwire.AdapterUse{{Adapter: routes, Mount: mounted, Skip: s
 - **Paths and names are the same in every app.** The routes lie below the prefix and `/auth`, single sign-on's below `/auth/oidc`, and the two `.well-known` routes at the root. A row is named `auth`, then the words of its path, such as `auth.login.password` for `/auth/login/password`. A row that deletes ends in `delete`, and one that answers 201 in `create`.
 - **`Admits: true` says that access decides who may call these rows.** Your guard is not asked. access reads the credential once, and the handler acts for the person it found, never for another one.
 - **A page made for one account never acts for another.** Once access knows whose session a request carries, it compares `Account-Expect` with it, and answers 409 `account_mismatch` where they differ. A sign-out is compared too. A sign-in, a first setup and an accepted invite are not, since the person proves who they are in that request.
-- **`Account-Hint` names the person** an answer is for, the new one after a sign-in, and nobody after a sign-out.
+- **`Account-Hint` names the person** whose session a request carries, also on a refusal, the new person after a sign-in, and nobody after a sign-out. An answer to a request with no live session has none.
+- **Paths outside your prefix.** Route `/.well-known/` on your root mux to the API, or put those two rows into `Skip`. Your identity provider sends people back to `/auth/oidc/callback` below the prefix, so register that address there.
 - **`Mount` and `Skip` name every row.** A route that a later version adds stops your app at the start until you put it into one of them.
 
 The handlers use `Config.Accounts`, `Config.Audit` and `Config.Logger` of the guard. Do not register `accesshttp`'s handlers beside these rows, or each route has a second way in.

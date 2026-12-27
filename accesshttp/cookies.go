@@ -49,7 +49,7 @@ func (h *Handler) setIssued(w http.ResponseWriter, is account.Issued) {
 
 // setSignedIn sets a sign-in's cookies, and names its person to Answering.
 func (h *Handler) setSignedIn(c *call, s account.SignedIn) {
-	h.speaksFor(c, s.User)
+	h.speaksFor(c, s.User, true)
 	h.setSession(c.w, s.Token)
 	h.setDevice(c.w, s.DeviceCookie)
 }

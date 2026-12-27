@@ -6,16 +6,29 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## access's routes can stand in an httpwire table
 
-`access/fleet` has `Guard.Routes`, which answers access's own routes as an adapter of your app's table, and `fleet.RouteSpecs` for their codes. [access's own routes](fleet.md#accesss-own-routes) shows the wiring. An app that mounts `accesshttp` itself changes nothing. When you move, take your registration of `accesshttp`'s handlers out in the same change, send `Account-Expect` with every write of a signed-in person, and use the paths below `/auth`.
+`access/fleet` has `Guard.Routes`, which answers access's own routes as an adapter of your app's table, and `fleet.RouteSpecs` for their codes. [access's own routes](fleet.md#accesss-own-routes) shows the wiring. An app that mounts `accesshttp` itself changes nothing. When you move, take your registration of `accesshttp`'s handlers out in the same change, send `Account-Expect` with every write of a signed-in person, and use the paths below `/auth`. If your single sign-on routes had another prefix, change the return address in your `oidc.Config` and at the identity provider with it. Route `/.well-known/` on your root mux to the API.
+
+The route that links a waiting identity with an admin's temporary password (`authOIDCLinkByAdmin`) is now `POST {prefix}/oidc/pending/link-by-admin`. Bring server and page out together.
 
 `accesshttp.Descriptor` has `SetsSession`, which says that a success may set or clear the session cookie.
+
+## Settings and temporary passwords that lock an owner out are refused
+
+An owner signs in with a password while the identity provider or the proxy is down. Some settings left no owner that way, and a temporary password could clear an owner's account and lead nowhere.
+
+- `Service.CheckRules` refuses `DisablePasswordLogin`, and `RequireSecondFactor` with authenticator apps off or `Config.TOTP` unset, whatever the owners hold. The `*RulesError` names the field, with the reason that no owner could hold the break-glass path. An app that offers one of these switches takes it away, or shows the refusal. While the stored rules hold such a value, every save of the rules is refused, so clear the stored value in the same release.
+- To send everybody but the owners through the provider, use the mode `SSOOnly` in place of the switch. First turn `DisablePasswordLogin` off, link the users to the provider, and set `Rules.Registration` to `RegistrationOff`. Then an owner who holds the break-glass path calls `ApplySSO`. The users' own passwords and passkeys rest under that mode and come back with a looser one.
+- `New` still starts under such rules and logs one ERROR that names the field.
+- `SetTemporaryPassword` and `AdminRelinkOIDC` answer `account.ErrNoUsableMethod` and change nothing when the step after the temporary password could offer no method. For an owner that is whenever `DisablePasswordLogin` is on: turn it off before you issue.
+- A temporary password counts as an owner's way in only while it is not locked and its next step can set a password. For the last-method checks it counts for anyone only while it is not locked and its next step can set something.
+- A disabled owner under `SSOOnly` or `SSOForLinked` gets a temporary password that signs in, linked or not, so that the account can be enabled again. A linked one answered `account.ErrSSOLinked` before.
 
 ## An app can decide on the caller access admitted
 
 `accesshttp.Config` has two hooks more. Both are optional, and an app that sets neither changes nothing.
 
 - `AdmitCaller` runs after access's own guard, with the principal it admitted and before the request's body is read, and on a sign-out with the session it ends. An app compares the account a page was made for there, and spends an API key's budget. List its codes in `AdmitCallerCodes`, and pass the same to `DescriptorConfig.AdmitCallerCodes`.
-- `Answering` is told whose account an answer speaks for: the session's person, the person a sign-in signed in, or nobody after a sign-out.
+- `Answering` is told whose account an answer speaks for: the session's person, the person a sign-in signed in, or nobody after a sign-out. Its `changed` is true for the last two.
 
 ## A second-factor reset no longer leaves the lost phone in charge
 

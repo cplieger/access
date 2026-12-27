@@ -270,10 +270,77 @@ func TestRoutesRefusalsAreEnvelopes(t *testing.T) {
 	if n := len(f.audits); n != 0 {
 		t.Errorf("%d audit events, want none before a credential was read", n)
 	}
-	wantCode(t, "a stale session", f.write(t, "/auth/totp/begin", "", f.hint(t, cookie("admin stale")), cookie("admin stale")), http.StatusForbidden, "auth_recent_auth_required")
+	stale := f.write(t, "/auth/totp/begin", "", f.hint(t, cookie("admin stale")), cookie("admin stale"))
+	wantCode(t, "a stale session", stale, http.StatusForbidden, "auth_recent_auth_required")
+	if got := stale.Header().Get("Account-Hint"); got != `"`+f.hint(t, cookie("admin"))+`"` {
+		t.Errorf("a refused session's answer names %s, want its person", got)
+	}
 	if n := len(f.audits); n != 1 {
 		t.Errorf("%d audit events, want one of the refused session", n)
 	}
+}
+
+// TestRoutesPassiveRead: a read the page marks as started on its own keeps no
+// session alive, on access's rows as on the app's.
+func TestRoutesPassiveRead(t *testing.T) {
+	t.Parallel()
+	f, _ := routesFixture(t, nil)
+	active := func() time.Time {
+		s, found, err := f.store.SessionByHash(t.Context(), access.SessionHash(f.tokens["admin"]))
+		if err != nil || !found {
+			t.Fatalf("SessionByHash: %v, %v", found, err)
+		}
+		return s.LastActivity
+	}
+	before := active()
+	for _, mark := range []string{"?1", ""} {
+		c := credential{name: "marked", apply: func(f *fixture, r *http.Request) {
+			cookie("admin").apply(f, r)
+			if mark != "" {
+				r.Header.Set("Wire-Passive", mark)
+			}
+		}}
+		if rec := f.do(t, "/auth/sessions", c); rec.Code != http.StatusOK {
+			t.Fatalf("GET /auth/sessions = %d %s", rec.Code, rec.Body)
+		}
+		if moved := !active().Equal(before); moved != (mark == "") {
+			t.Errorf("Wire-Passive %q: the session's activity moved: %t", mark, moved)
+		}
+	}
+}
+
+// TestRoutesStateWhatTheyAnswer: a secret shown once is marked, a session-only
+// row lists no budget, and the callback says how a flow went.
+func TestRoutesStateWhatTheyAnswer(t *testing.T) {
+	t.Parallel()
+	f, _ := routesFixture(t, keyScopes)
+	rows := map[string]*httpwire.Endpoint{}
+	for i := range f.api.Table().Endpoints {
+		rows[f.api.Table().Endpoints[i].Name] = &f.api.Table().Endpoints[i]
+	}
+	for name, want := range map[string]bool{
+		"auth.apikeys.create": true, "auth.apikeys.rotate": true, "auth.invites.create": true, "auth.recovery_code": true,
+		"auth.totp.begin": true, "auth.pending.totp.begin": true, "auth.login.set_password": true,
+		"auth.me": false, "auth.apikeys": false, "auth.users": false, "auth.tokens": false, "auth.sessions": false, "auth.state": false,
+	} {
+		if rows[name] == nil || rows[name].ShownOnce != want {
+			t.Errorf("%s: ShownOnce is not %t", name, want)
+		}
+	}
+	for name, want := range map[string]bool{"auth.me": false, "auth.logout": false, "auth.users": true, "auth.login.password": true} {
+		if got := slices.Contains(rows[name].Codes, httpwire.CodeRateLimited); got != want {
+			t.Errorf("%s lists rate_limited: %t, want %t", name, got, want)
+		}
+	}
+	if d := rows["auth.oidc.callback"].Description; !strings.Contains(d, "`oidc`") || !strings.Contains(d, "`linked`") || !strings.Contains(d, "`auth_error`") {
+		t.Errorf("the callback is described as %q, want its answers in the address", d)
+	}
+	for _, q := range []string{"limit=1&oldest_first=true", "limit=500&oldest_first=false", "kinds=signed_in&user=1&actor=1&after=1&before=9"} {
+		if rec := f.do(t, "/auth/security-log?"+q, cookie("admin")); rec.Code != http.StatusOK {
+			t.Errorf("the security log with %s = %d %s, want 200", q, rec.Code, rec.Body)
+		}
+	}
+	wantCode(t, "a page of 0", f.do(t, "/auth/security-log?limit=0", cookie("admin")), http.StatusBadRequest, "bad_query")
 }
 
 // TestRoutesConfig: a catalog and a limiter are required.

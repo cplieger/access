@@ -63,11 +63,12 @@ type Config struct {
 	// allowed too. The codes join the Codes of each route it runs on.
 	AdmitCallerCodes []access.Code
 	// Answering names the account the answer speaks for, before its first
-	// byte: the person of the session AdmitCaller is asked about, the person
-	// a sign-in signed in, and nil after a sign-out. A later call on the same
-	// request replaces the earlier one. An API key's request never calls it,
-	// nor does a public route that signs nobody in or out. Optional.
-	Answering func(r *http.Request, u *access.User)
+	// byte. With changed false, u is the person of the session the request
+	// carries, on an answer that refuses that session too. With changed true,
+	// u is the person a sign-in signed in, or nil after a sign-out; it
+	// replaces the earlier call. An API key's request never calls it, nor
+	// does a public route that signs nobody in or out. Optional.
+	Answering func(r *http.Request, u *access.User, changed bool)
 }
 
 // AccountPages are paths of the app's own pages, each a local absolute
@@ -90,7 +91,7 @@ type Handler struct {
 	audit     func(r *http.Request, e access.AuditEvent)
 	hook      func(r *http.Request, route string) error
 	caller    func(r *http.Request, route string, p access.Principal) error
-	answering func(r *http.Request, u *access.User)
+	answering func(r *http.Request, u *access.User, changed bool)
 	logger    *slog.Logger
 	signIn    string
 	pages     AccountPages
