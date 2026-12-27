@@ -280,7 +280,7 @@ func (s *Service) ownKeysIn(ctx context.Context, tx Tx, p access.Principal, read
 // LineageIDs holds it, and every token those keys issued, in one Update;
 // one EventKeyRevoked per key follows the commit. p is a principal
 // admitOwnKeys admits, and a key may revoke itself; a key of another user,
-// or none, is ErrNotFound.
+// or none, is ErrNotFound, and a session no longer live ErrSessionGone.
 func (s *Service) RevokeAPIKey(ctx context.Context, p access.Principal, id int64) error {
 	if err := s.admitOwnKeys(p); err != nil {
 		return err
@@ -305,7 +305,8 @@ func (s *Service) RevokeAPIKey(ctx context.Context, p access.Principal, id int64
 // RenameAPIKey sets the label of p's own key id, expired or not, under
 // NewKey.Label's rule, the key's own label aside, so a key can be recased.
 // p is a principal admitOwnKeys admits; a key of another user, or none, is
-// ErrNotFound. A rename changes no authority and logs no event.
+// ErrNotFound, and a session no longer live ErrSessionGone. A rename changes
+// no authority and logs no event.
 func (s *Service) RenameAPIKey(ctx context.Context, p access.Principal, id int64, label string) error {
 	if err := s.admitOwnKeys(p); err != nil {
 		return err

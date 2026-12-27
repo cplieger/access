@@ -42,7 +42,7 @@ func (s *Service) Sessions(ctx context.Context, p access.Principal) ([]access.Se
 // RenameSession labels one of p's own sessions with the
 // [access.NormalizeDisplayName] form of in.Label, at most 64 code points
 // (*TextError); a label that maps to empty clears it. A session of another
-// user, or none, is ErrNotFound.
+// user, or none, is ErrNotFound, and a p no longer live ErrSessionGone.
 func (s *Service) RenameSession(ctx context.Context, p access.Principal, in SessionLabel) error {
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
@@ -61,7 +61,7 @@ func (s *Service) RenameSession(ctx context.Context, p access.Principal, in Sess
 
 // RevokeSession ends one of p's own sessions, the current one included,
 // with its EventSessionRevoked. A session of another
-// user, or none, is ErrNotFound.
+// user, or none, is ErrNotFound, and a p no longer live ErrSessionGone.
 func (s *Service) RevokeSession(ctx context.Context, p access.Principal, id string) error {
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
@@ -81,7 +81,8 @@ func (s *Service) RevokeSession(ctx context.Context, p access.Principal, id stri
 
 // RevokeOtherSessions ends every session of p's user but p's own. p must be
 // a full session within Rules().RecentAuth. Its EventUserSessionsRevoked
-// names the ended IDs, when there were any.
+// names the ended IDs, when there were any. A p no longer live is
+// ErrSessionGone.
 func (s *Service) RevokeOtherSessions(ctx context.Context, p access.Principal) error {
 	r, err := s.beginOver(p.Secure)
 	if err != nil {

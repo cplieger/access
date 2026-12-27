@@ -70,8 +70,9 @@ type journal struct {
 }
 
 // change is changeFrom for a change o's actor makes. Each run first reads a
-// session actor's live session: one ended since the request was verified, or
-// of a user disabled or deleted since, is ErrSessionGone, and then a sign-in
+// session actor's live session: one ended or given a new token since the
+// request was verified, or of a user disabled or deleted since, is
+// ErrSessionGone, and then a sign-in
 // o.recent no longer admits is its refusal. Either authorises no write.
 func (s *Service) change(ctx context.Context, o origin, fn func(tx Tx, j *journal) error) error {
 	return s.changeFrom(ctx, o.source, func(tx Tx, j *journal) error {
@@ -82,8 +83,10 @@ func (s *Service) change(ctx context.Context, o origin, fn func(tx Tx, j *journa
 	})
 }
 
-// changeFrom runs fn in one Store.Update as a change no signed-in actor
-// makes: a sign-in, a sign-out or a sweep. When fn returns nil it appends
+// changeFrom runs fn in one Store.Update as a change that names no actor of
+// its own: a sign-in, a sign-out or a sweep. A provider's callback for a
+// signed-in person uses it too and reads their session in fn (proofSession,
+// flowSession). When fn returns nil it appends
 // fn's entries through the same tx in add order, each snapshot resolved only
 // then, and trims their classes to their caps, so a delete in fn never
 // blanks an actor and the order of add and created inside fn does not

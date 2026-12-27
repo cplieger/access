@@ -489,7 +489,8 @@ func (s *Service) Passkeys(ctx context.Context, p access.Principal) ([]Passkey, 
 // RenamePasskey renames p's own passkey id, for a full session, with
 // passkeys on or not, to the [access.NormalizeDisplayName] form of name, at
 // most 128 code points (a *TextError with Field label); a name that maps to
-// empty clears it. A passkey p's user does not hold is ErrNotFound.
+// empty clears it. A passkey p's user does not hold is ErrNotFound, and a p
+// no longer live ErrSessionGone.
 func (s *Service) RenamePasskey(ctx context.Context, p access.Principal, id int64, name string) error {
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err

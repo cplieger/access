@@ -312,7 +312,7 @@ func windowProbe(t *testing.T, f *sfFixture, name string) ratelimit.Attempt {
 func TestStoreErrorAfterApply(t *testing.T) {
 	t.Parallel()
 	for _, op := range operations() {
-		if op.readOnly || op.direct {
+		if op.readOnly {
 			continue
 		}
 		t.Run(op.name, func(t *testing.T) {

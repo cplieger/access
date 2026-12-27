@@ -746,7 +746,7 @@ func (s *Service) addLinked(j *journal, l *linked) {
 // UnlinkOIDC removes p's own user's OIDC link, for a full session within
 // RecentAuth, in one Update: a user with no link is ErrNotFound, and a
 // removal that leaves no method able to sign the user in now ErrLastMethod,
-// both with nothing written.
+// both with nothing written, as is a p no longer live, ErrSessionGone.
 func (s *Service) UnlinkOIDC(ctx context.Context, p access.Principal) error {
 	r, _, err := s.beginRecentSession(p.Secure, p)
 	if err != nil {
