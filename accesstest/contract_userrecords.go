@@ -149,7 +149,7 @@ func perUserRollsBack[T any](t *testing.T, s account.Store, k perUser[T]) {
 	}
 }
 
-// listTOTP: ListTOTP pages by UserID, so ResealTOTP's walk meets every record
+// listTOTP: ListTOTP pages by UserID, so a walk over every record meets each
 // once.
 func (c *contract) listTOTP(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
@@ -246,28 +246,27 @@ func (c *contract) waitingUsers(t *testing.T) {
 	}
 }
 
-// ssoMode: rule 26, the stored SSO mode and its set bit.
+// ssoMode: rule 26, the stored SSO mode, the zero SSOMode until one is set.
 func (c *contract) ssoMode(t *testing.T) {
-	read := func(t *testing.T, s account.SSOModeStore, when string, want account.SSOMode, wantSet bool) {
+	read := func(t *testing.T, s account.SSOModeStore, when string, want account.SSOMode) {
 		t.Helper()
-		mode, set, err := s.SSOMode(t.Context())
-		if err != nil || mode != want || set != wantSet {
-			t.Errorf("%s: SSOMode = (%d, set %t, %v), want (%d, set %t, nil)", when, mode, set, err, want, wantSet)
+		if mode, err := s.SSOMode(t.Context()); err != nil || mode != want {
+			t.Errorf("%s: SSOMode = (%q, %v), want (%q, nil)", when, mode, err, want)
 		}
 	}
 	t.Run("unset", func(t *testing.T) {
-		read(t, c.store(t), "a new store", account.SSOAlongside, false)
+		read(t, c.store(t), "a new store", "")
 	})
 	t.Run("set_alongside", func(t *testing.T) {
 		s := c.store(t)
 		check(t, "SetSSOMode", s.SetSSOMode(t.Context(), account.SSOAlongside))
-		read(t, s, "after SetSSOMode(SSOAlongside)", account.SSOAlongside, true)
+		read(t, s, "after SetSSOMode(SSOAlongside)", account.SSOAlongside)
 	})
 	t.Run("each_mode", func(t *testing.T) {
 		s := c.store(t)
 		for _, m := range []account.SSOMode{account.SSOOnly, account.SSOForLinked, account.SSOAlongside} {
 			check(t, "SetSSOMode", s.SetSSOMode(t.Context(), m))
-			read(t, s, "after a SetSSOMode", m, true)
+			read(t, s, "after a SetSSOMode", m)
 		}
 	})
 	t.Run("rolls_back", func(t *testing.T) {
@@ -276,20 +275,137 @@ func (c *contract) ssoMode(t *testing.T) {
 			if err := tx.SetSSOMode(t.Context(), account.SSOOnly); err != nil {
 				return err
 			}
-			read(t, tx, "inside the Update that set it", account.SSOOnly, true)
+			read(t, tx, "inside the Update that set it", account.SSOOnly)
 			return errContract
 		})
 		if !errors.Is(err, errContract) {
 			t.Fatalf("Update = %v, want the callback's error", err)
 		}
-		read(t, s, "after a rolled-back SetSSOMode", account.SSOAlongside, false)
+		read(t, s, "after a rolled-back SetSSOMode", "")
 	})
 	t.Run("reopen", func(t *testing.T) {
-		c.needReopen(t, "rule 26 (the mode and its set bit across a reopen)")
+		c.needReopen(t, "rule 26 (the mode across a reopen)")
 		for _, m := range []account.SSOMode{account.SSOAlongside, account.SSOForLinked} {
 			s := c.store(t)
 			check(t, "SetSSOMode", s.SetSSOMode(t.Context(), m))
-			read(t, c.reopen(t, "rule 26", s), "after a reopen", m, true)
+			read(t, c.reopen(t, "rule 26", s), "after a reopen", m)
 		}
+	})
+}
+
+// sessionPolicies are three distinct policies rule 27's cases write.
+var sessionPolicies = []account.SessionPolicy{
+	{Timeouts: access.SessionTimeouts{Idle: 30 * time.Minute, Absolute: 24 * time.Hour}, RequireSecondFactor: true},
+	{Timeouts: access.SessionTimeouts{Idle: time.Hour, Absolute: 12 * time.Hour}},
+	{Timeouts: access.SessionTimeouts{Idle: 15 * time.Minute, Absolute: 7 * 24 * time.Hour}, RequireSecondFactor: true},
+}
+
+func readPolicy(t *testing.T, s account.SessionPolicyStore, when string, want account.SessionPolicy, wantSet bool) {
+	t.Helper()
+	p, set, err := s.SessionPolicy(t.Context())
+	if err != nil || p != want || set != wantSet {
+		t.Errorf("%s: SessionPolicy = (%+v, set %t, %v), want (%+v, set %t, nil)", when, p, set, err, want, wantSet)
+	}
+}
+
+// sessionPolicy: rule 27, the stored session policy and its set bit.
+func (c *contract) sessionPolicy(t *testing.T) {
+	t.Run("unset", func(t *testing.T) {
+		readPolicy(t, c.store(t), "a new store", account.SessionPolicy{}, false)
+	})
+	t.Run("set_zero", func(t *testing.T) {
+		s := c.store(t)
+		check(t, "SetSessionPolicy", s.SetSessionPolicy(t.Context(), account.SessionPolicy{}))
+		readPolicy(t, s, "after SetSessionPolicy of the zero policy", account.SessionPolicy{}, true)
+	})
+	t.Run("each_policy", func(t *testing.T) {
+		s := c.store(t)
+		for _, p := range sessionPolicies {
+			check(t, "SetSessionPolicy", s.SetSessionPolicy(t.Context(), p))
+			readPolicy(t, s, "after a SetSessionPolicy", p, true)
+		}
+	})
+	t.Run("rolls_back", c.sessionPolicyRollsBack)
+	t.Run("reopen", func(t *testing.T) {
+		c.needReopen(t, "rule 27 (the session policy and its set bit across a reopen)")
+		for _, p := range append([]account.SessionPolicy{{}}, sessionPolicies...) {
+			s := c.store(t)
+			check(t, "SetSessionPolicy", s.SetSessionPolicy(t.Context(), p))
+			readPolicy(t, c.reopen(t, "rule 27", s), "after a reopen", p, true)
+		}
+	})
+}
+
+// sessionPolicyRollsBack: a SetSessionPolicy in a failed Update leaves the
+// previous policy, or none, in force.
+func (c *contract) sessionPolicyRollsBack(t *testing.T) {
+	failed := func(s account.Store, inside bool) {
+		t.Helper()
+		err := s.Update(t.Context(), func(tx account.Tx) error {
+			if serr := tx.SetSessionPolicy(t.Context(), sessionPolicies[1]); serr != nil {
+				return serr
+			}
+			if inside {
+				readPolicy(t, tx, "inside the Update that set it", sessionPolicies[1], true)
+			}
+			return errContract
+		})
+		if !errors.Is(err, errContract) {
+			t.Fatalf("Update = %v, want the callback's error", err)
+		}
+	}
+	s := c.store(t)
+	check(t, "SetSessionPolicy", s.SetSessionPolicy(t.Context(), sessionPolicies[0]))
+	failed(s, true)
+	readPolicy(t, s, "after a rolled-back SetSessionPolicy", sessionPolicies[0], true)
+	fresh := c.store(t)
+	failed(fresh, false)
+	readPolicy(t, fresh, "after the only SetSessionPolicy rolled back", account.SessionPolicy{}, false)
+}
+
+// failureKeys are two distinct stored values rule 28's cases write; the
+// contract treats them as opaque strings, as a store must.
+var failureKeys = [2]string{"sealed-failure-key-one", "sealed-failure-key-two"}
+
+func readFailureKey(t *testing.T, s account.FailureStore, when, want string, wantFound bool) {
+	t.Helper()
+	v, found, err := s.FailureKey(t.Context())
+	if err != nil || v != want || found != wantFound {
+		t.Errorf("%s: FailureKey = (%q, found %t, %v), want (%q, found %t, nil)", when, v, found, err, want, wantFound)
+	}
+}
+
+// failureKey: rule 28, the stored failure key.
+func (c *contract) failureKey(t *testing.T) {
+	t.Run("unset", func(t *testing.T) {
+		readFailureKey(t, c.store(t), "a new store", "", false)
+	})
+	t.Run("set_replaces", func(t *testing.T) {
+		s := c.store(t)
+		for _, v := range failureKeys {
+			check(t, "SetFailureKey", s.SetFailureKey(t.Context(), v))
+			readFailureKey(t, s, "after a SetFailureKey", v, true)
+		}
+	})
+	t.Run("rolls_back", func(t *testing.T) {
+		s := c.store(t)
+		check(t, "SetFailureKey", s.SetFailureKey(t.Context(), failureKeys[0]))
+		err := s.Update(t.Context(), func(tx account.Tx) error {
+			if serr := tx.SetFailureKey(t.Context(), failureKeys[1]); serr != nil {
+				return serr
+			}
+			readFailureKey(t, tx, "inside the Update that set it", failureKeys[1], true)
+			return errContract
+		})
+		if !errors.Is(err, errContract) {
+			t.Fatalf("Update = %v, want the callback's error", err)
+		}
+		readFailureKey(t, s, "after a rolled-back SetFailureKey", failureKeys[0], true)
+	})
+	t.Run("reopen", func(t *testing.T) {
+		c.needReopen(t, "rule 28 (the failure key across a reopen)")
+		s := c.store(t)
+		check(t, "SetFailureKey", s.SetFailureKey(t.Context(), failureKeys[1]))
+		readFailureKey(t, c.reopen(t, "rule 28", s), "after a reopen", failureKeys[1], true)
 	})
 }

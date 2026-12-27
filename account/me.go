@@ -40,7 +40,7 @@ func (s *Service) meIn(ctx context.Context, tx Tx, r opRules, u *access.User, p 
 	if err != nil {
 		return Me{}, err
 	}
-	mode, err := storedMode(ctx, tx)
+	mode, err := s.modeIn(ctx, tx)
 	if err != nil {
 		return Me{}, err
 	}
@@ -72,7 +72,7 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, u *access.User)
 	if err != nil {
 		return Methods{}, err
 	}
-	mode, err := storedMode(ctx, tx)
+	mode, err := s.modeIn(ctx, tx)
 	if err != nil {
 		return Methods{}, err
 	}

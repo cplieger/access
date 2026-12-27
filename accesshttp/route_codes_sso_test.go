@@ -54,7 +54,7 @@ func TestSSOReadinessRefusalIsApplysAnswer(t *testing.T) {
 	}{
 		{name: "provider_off", mode: "for_linked", want: ReadinessRefusal{Code: access.CodeOIDCUnavailable}},
 		{name: "owner_without_local_method", mode: "only", want: ReadinessRefusal{Code: access.CodeForbidden, Reason: account.ReasonOwnerNeedsBreakGlass}, arrange: func(t *testing.T, e *env) {
-			e.useIdP(t, accesstest.IdPOptions{}, nil)
+			e.useIdP(t, accesstest.IdPOptions{})
 			root := e.user(t, "root")
 			root.PasswordHash = access.Hash{}
 			if err := e.mem.UpdateUser(t.Context(), root); err != nil {
@@ -82,8 +82,8 @@ func TestSSOReadinessRefusalIsApplysAnswer(t *testing.T) {
 			if len(errs) != 1 || errs[0].Code != rd.Refusal.Code || errs[0].Reason != rd.Refusal.Reason {
 				t.Errorf("apply = %d %+v, want exactly the readiness refusal %+v", w.Code, errs, *rd.Refusal)
 			}
-			if mode, set, err := e.mem.SSOMode(t.Context()); err != nil || set || mode != account.SSOAlongside {
-				t.Errorf("stored mode = %v, set %t, %v; want nothing written", mode, set, err)
+			if mode, err := e.mem.SSOMode(t.Context()); err != nil || mode != "" {
+				t.Errorf("stored mode = %v, %v; want nothing written", mode, err)
 			}
 		})
 	}

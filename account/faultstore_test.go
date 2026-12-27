@@ -803,9 +803,9 @@ func (t *faultTx) DeleteTemporaryPassword(ctx context.Context, userID int64) err
 	return t.inner.DeleteTemporaryPassword(ctx, userID)
 }
 
-func (t *faultTx) SSOMode(ctx context.Context) (mode account.SSOMode, found bool, err error) {
-	if err = t.s.refusableRead(ctx, t.update, "SSOMode"); err != nil {
-		return mode, false, err
+func (t *faultTx) SSOMode(ctx context.Context) (account.SSOMode, error) {
+	if err := t.s.refusableRead(ctx, t.update, "SSOMode"); err != nil {
+		return "", err
 	}
 	return t.inner.SSOMode(ctx)
 }
@@ -815,6 +815,41 @@ func (t *faultTx) SetSSOMode(ctx context.Context, mode account.SSOMode) error {
 		return err
 	}
 	return t.inner.SetSSOMode(ctx, mode)
+}
+
+func (t *faultTx) FailureKey(ctx context.Context) (sealed string, found bool, err error) {
+	if err = t.s.refusableRead(ctx, t.update, "FailureKey"); err != nil {
+		return "", false, err
+	}
+	return t.inner.FailureKey(ctx)
+}
+
+func (t *faultTx) Generation(ctx context.Context) (account.StoreGeneration, error) {
+	if err := t.s.refusableRead(ctx, t.update, "Generation"); err != nil {
+		return account.StoreGeneration{}, err
+	}
+	return t.inner.Generation(ctx)
+}
+
+func (t *faultTx) SetFailureKey(ctx context.Context, sealed string) error {
+	if err := t.s.write(ctx, t.update, "SetFailureKey", ""); err != nil {
+		return err
+	}
+	return t.inner.SetFailureKey(ctx, sealed)
+}
+
+func (t *faultTx) SessionPolicy(ctx context.Context) (p account.SessionPolicy, set bool, err error) {
+	if err = t.s.refusableRead(ctx, t.update, "SessionPolicy"); err != nil {
+		return p, false, err
+	}
+	return t.inner.SessionPolicy(ctx)
+}
+
+func (t *faultTx) SetSessionPolicy(ctx context.Context, p account.SessionPolicy) error {
+	if err := t.s.write(ctx, t.update, "SetSessionPolicy", ""); err != nil {
+		return err
+	}
+	return t.inner.SetSessionPolicy(ctx, p)
 }
 
 func (t *faultTx) CreateKeyAttribution(ctx context.Context, a *access.KeyAttribution) error {

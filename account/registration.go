@@ -7,11 +7,12 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 // Registration is the input of RegisterPassword.
 type Registration struct {
-	Password access.Secret
+	Password masked.Secret
 	Username string
 }
 
@@ -108,7 +109,7 @@ func (s *Service) RegisterPasskeyBegin(ctx context.Context, c Client, in Registr
 }
 
 // RegisterPasskeyFinish verifies the attestation of the registration ceremonyID
-// began, then in one Update re-checks the mode, the Policy, the stored SSO mode
+// began, then in one Update re-checks the mode, the Policy, the SSO mode in force
 // and the cap (admitRegistrantIn) and creates the account with its passkey:
 // under RegistrationOpen signed in by passkey, AuthTime the challenge's
 // issuance, under RegistrationApproval
@@ -183,7 +184,7 @@ func (s *Service) registrationBegin(c Client) (opRules, error) { //nolint:gocrit
 
 // registrationChecks is a registration's refusals before its IP attempt, but
 // the password rule: the mode and owner setup, the username rule, the
-// Policy, the stored SSO mode, and the waiting cap. It returns the canonical
+// Policy, the SSO mode in force, and the waiting cap. It returns the canonical
 // username.
 func (s *Service) registrationChecks(ctx context.Context, r opRules, name string) (string, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if r.Registration == RegistrationOff {
@@ -223,13 +224,13 @@ func (s *Service) admitRegistrantIn(ctx context.Context, tx Tx, r opRules, u *ac
 
 // registrantIn creates u, a registration's regular account, inside tx under
 // the operation's r, re-checking the stored state its checks read: refused
-// before owner setup, under the stored mode SSOOnly and at the waiting cap.
+// before owner setup, under SSOOnly and at the waiting cap.
 // Under RegistrationApproval u is created disabled and waiting for approval.
 func (s *Service) registrantIn(ctx context.Context, tx Tx, r opRules, u *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if err := ownerSetUp(ctx, tx); err != nil {
 		return err
 	}
-	if err := requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
+	if err := s.requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
 		return err
 	}
 	if err := waitingRoom(ctx, tx, r); err != nil {

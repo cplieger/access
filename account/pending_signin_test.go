@@ -13,13 +13,15 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 // sfFixture is a pkFixture with TOTP wired and Rules a test changes between
 // calls.
 type sfFixture struct {
 	*pkFixture
-	sealer *access.Sealer // Config.TOTP.Sealer
+	sealer *sealed.Sealer // Config.Sealer
 	rules  atomic.Pointer[account.Rules]
 	// at is Config.Now when set, so a test can reach a later TOTP step;
 	// nil runs on time.Now.
@@ -28,18 +30,18 @@ type sfFixture struct {
 
 func newSF(t testing.TB, r account.Rules, o pwOptions) *sfFixture {
 	t.Helper()
-	return newSFSealed(t, access.NewEphemeralSealer(), r, o)
+	return newSFSealed(t, sealed.NewEphemeral(), r, o)
 }
 
-// newSFSealed is newSF with sealer as Config.TOTP.Sealer.
-func newSFSealed(t testing.TB, sealer *access.Sealer, r account.Rules, o pwOptions) *sfFixture {
+// newSFSealed is newSF with sealer as Config.Sealer.
+func newSFSealed(t testing.TB, sealer *sealed.Sealer, r account.Rules, o pwOptions) *sfFixture {
 	t.Helper()
 	f := &sfFixture{sealer: sealer}
 	f.rules.Store(&r)
 	o.rules = func() account.Rules { return *f.rules.Load() }
 	edit := o.edit
 	o.edit = func(c *account.Config) {
-		c.TOTP = account.TOTPConfig{Sealer: f.sealer, Issuer: testIssuer}
+		c.Sealer, c.TOTP = f.sealer, account.TOTPConfig{Issuer: testIssuer}
 		c.Now = f.now
 		if edit != nil {
 			edit(c)
@@ -67,11 +69,12 @@ func (f *sfFixture) nextStep() time.Time {
 }
 
 // knownDevice is a device cookie for name sealed by a secure sign-in.
-func (f *sfFixture) knownDevice(name string) access.Secret {
-	return f.limiter.DeviceCookie(ratelimit.AccountKey(name), access.Secret{})
+func (f *sfFixture) knownDevice(t testing.TB, name string) masked.Secret {
+	return account.IssueDeviceCookie(f.svc, userNamed(t, f.mem, name), masked.Secret{})
 }
 
-// storeTOTP gives u a TOTP record; nothing here opens it.
+// storeTOTP gives u a TOTP record no key opens, which counts as no second
+// factor; sealTOTP stores one that opens.
 func storeTOTP(t testing.TB, s account.Store, u *access.User) {
 	t.Helper()
 	if err := s.SetTOTP(t.Context(), access.TOTP{UserID: u.ID, Sealed: "sealed", CreatedAt: time.Now()}); err != nil {
@@ -163,7 +166,7 @@ func TestStepOnePends(t *testing.T) {
 			}
 			c := clientAt(1)
 			if tc.known {
-				c.Device = f.knownDevice("alice")
+				c.Device = f.knownDevice(t, "alice")
 			}
 			out, err := f.step1(t.Context(), c, "alice", goodPassword)
 			switch {
@@ -231,7 +234,7 @@ func TestStepOneDisableTOTP(t *testing.T) {
 	}
 	f.set(account.Rules{DisableTOTP: true, RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin})
 	c := clientAt(2)
-	c.Device = f.knownDevice("alice")
+	c.Device = f.knownDevice(t, "alice")
 	out, err := f.step1(t.Context(), c, "alice", goodPassword)
 	pending(t, out, err, account.NextEnrol, access.MethodPasskey)
 }
@@ -359,7 +362,7 @@ func TestStepOneSettles(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{limiter: func(c *ratelimit.Config) { c.Device = ratelimit.Rate{Limit: 10, Window: time.Hour} }})
 		totpUser(t, f)
 		c := clientAt(1)
-		c.Device = f.knownDevice("alice")
+		c.Device = f.knownDevice(t, "alice")
 		for range 10 {
 			out, err := f.step1(t.Context(), c, "alice", goodPassword)
 			pending(t, out, err, account.NextSecondFactor, access.MethodTOTP)
@@ -413,7 +416,7 @@ func TestEveryFirstFactorUnderTheRule(t *testing.T) {
 			for _, known := range []bool{false, true} {
 				c := clientAt(1)
 				if known {
-					c.Device = f.knownDevice("alice")
+					c.Device = f.knownDevice(t, "alice")
 				}
 				out, err := f.step1(t.Context(), c, "alice", goodPassword)
 				if err == nil && out.Pending == nil {
@@ -422,6 +425,50 @@ func TestEveryFirstFactorUnderTheRule(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestPasswordSignInOffersTheRecoveryCode checks the saved recovery code of
+// NIST SP 800-63B-4 §4.2.1.1 as the standard's rule 1.4 break-glass path:
+// under the rule, a password user holding a recovery code and no
+// authenticator app or passkey is asked for the code at the second step,
+// from a known and from an unknown device alike, and the code leads to
+// enrolling a factor that signs in with a second factor proven. With the
+// rule off the password signs in alone.
+func TestPasswordSignInOffersTheRecoveryCode(t *testing.T) {
+	t.Parallel()
+	for _, known := range []bool{true, false} {
+		t.Run(map[bool]string{true: "known_device", false: "unknown_device"}[known], func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, secondFactorRule(true), pwOptions{})
+			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			storeKnownRecoveryCode(t, f, u)
+			c := clientAt(1)
+			if known {
+				c.Device = f.knownDevice(t, "alice")
+			}
+			out, err := f.step1(t.Context(), c, "alice", goodPassword)
+			ticket := pending(t, out, err, account.NextSecondFactor, access.MethodRecoveryCode).Ticket
+			out, err = f.svc.SignInWithRecoveryCode(t.Context(), c, ticket, knownRecoveryShown)
+			next := recovered(t, out, err, access.MethodTOTP, access.MethodPasskey).Ticket
+			in, _, err := pendingEnrolTOTP(t, f, c, next)
+			if err != nil || in.User == nil || in.User.ID != u.ID {
+				t.Fatalf("PendingTOTPFinish = %v, want alice signed in", err)
+			}
+			if sess := storedSession(t, f.mem, u.ID, in.Session.ID); !sess.MultiFactor {
+				t.Error("the recovered sign-in's session holds no proven second factor")
+			}
+		})
+	}
+	t.Run("rule_off", func(t *testing.T) {
+		t.Parallel()
+		f := newSF(t, secondFactorRule(false), pwOptions{})
+		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		storeKnownRecoveryCode(t, f, u)
+		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+		if err != nil || out.Pending != nil || out.SignedIn.Token.IsZero() {
+			t.Fatalf("PasswordLogin = %+v, %v, want the password to sign in alone", out.Pending, err)
+		}
+	})
 }
 
 // TestKnownDeviceAtStepOne checks the known-device rule: only a cookie a
@@ -434,11 +481,11 @@ func TestKnownDeviceAtStepOne(t *testing.T) {
 
 	f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin})
 	for name, tc := range map[string]struct {
-		cookie access.Secret
+		cookie masked.Secret
 		known  bool
 	}{
 		"sealed_on_a_sign_in": {sealed, true},
-		"no_cookie":           {access.Secret{}, false},
+		"no_cookie":           {masked.Secret{}, false},
 	} {
 		c := clientAt(4)
 		c.Device = tc.cookie
@@ -486,7 +533,7 @@ func TestTicketsEnd(t *testing.T) {
 		t.Parallel()
 		f, u, p := setup(t)
 		pr := f.sessionPrincipal(t, u, time.Now())
-		if _, err := f.svc.SetPassword(t.Context(), clientAt(2), pr, access.NewSecret(goodPassword), access.NewSecret("another-horse-battery-9")); err != nil {
+		if _, err := f.svc.SetPassword(t.Context(), clientAt(2), pr, masked.NewSecret(goodPassword), masked.NewSecret("another-horse-battery-9")); err != nil {
 			t.Fatalf("SetPassword: %v", err)
 		}
 		gone(t, f, p)
@@ -496,7 +543,7 @@ func TestTicketsEnd(t *testing.T) {
 		f, u, p := setup(t)
 		addPasskey(t, f.mem, u, f.rp.ID())
 		pr := f.sessionPrincipal(t, u, time.Now())
-		if _, err := f.svc.RemovePassword(t.Context(), clientAt(2), pr, access.NewSecret(goodPassword)); err != nil {
+		if _, err := f.svc.RemovePassword(t.Context(), clientAt(2), pr, masked.NewSecret(goodPassword)); err != nil {
 			t.Fatalf("RemovePassword: %v", err)
 		}
 		gone(t, f, p)
@@ -572,14 +619,6 @@ func TestTicketsEnd(t *testing.T) {
 		f, _, _, p := dormant(t, account.SSOAlongside, false)
 		if err := f.svc.ApplySSO(t.Context(), socket, account.SSOOnly); err != nil {
 			t.Fatalf("ApplySSO: %v", err)
-		}
-		gone(t, f, p)
-	})
-	t.Run("migrate_sso_only", func(t *testing.T) {
-		t.Parallel()
-		f, _, _, p := dormant(t, account.SSOAlongside, false)
-		if err := f.svc.MigrateSSO(t.Context(), account.SSOOnly); err != nil {
-			t.Fatalf("MigrateSSO: %v", err)
 		}
 		gone(t, f, p)
 	})

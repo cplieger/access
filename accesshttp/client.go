@@ -5,6 +5,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // client is what the request tells account about its caller, from the
@@ -21,7 +22,7 @@ func (h *Handler) client(r *http.Request) account.Client {
 		c.Presented = access.SessionHash(token)
 	}
 	device := deviceCookie(session)
-	c.Device = access.NewSecret(device.ReadCookie(r))
+	c.Device = masked.NewSecret(device.ReadCookie(r))
 	return c
 }
 

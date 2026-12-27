@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/crockford"
+	"github.com/cplieger/go/masked"
 )
 
 // recoveryCodeBytes is a recovery code's entropy: 80 bits, above the 64
@@ -18,11 +19,11 @@ const recoveryCodeBytes = 10
 // newRecoveryCode draws a recovery code from crypto/rand: shown is its
 // displayed form, XXXX-XXXX-XXXX-XXXX, and canonical the 16 symbols its
 // hash covers.
-func newRecoveryCode() (shown access.Secret, canonical string) {
+func newRecoveryCode() (shown masked.Secret, canonical string) {
 	b := make([]byte, recoveryCodeBytes)
 	_, _ = rand.Read(b) // crypto/rand.Read never fails (Go 1.24+); it crashes the program instead
 	canonical = crockford.Encode(b)
-	return access.NewSecret(groupFours(canonical)), canonical
+	return masked.NewSecret(groupFours(canonical)), canonical
 }
 
 // groupFours is s in groups of four joined by dashes.
@@ -40,7 +41,7 @@ func groupFours(s string) string {
 // issuable is a recovery code drawn and hashed before the Update that may
 // issue it: a hash is too slow to run inside a transaction.
 type issuable struct {
-	shown access.Secret
+	shown masked.Secret
 	hash  access.Hash
 }
 
@@ -86,23 +87,23 @@ func (s *Service) issuingChange(ctx context.Context, o origin, drawFirst bool, f
 // stores code's hash, journals EventRecoveryCodeIssued by actor and returns
 // the code to show once; otherwise the zero Secret. A code due with code nil
 // is errRecoveryCodeUndrawn, for issuingChange.
-func (s *Service) issueRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRules, u *access.User, code *issuable, actor EventActor) (access.Secret, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) issueRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRules, u *access.User, code *issuable, actor EventActor) (masked.Secret, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if u.PasswordHash.IsZero() {
-		return access.Secret{}, nil
+		return masked.Secret{}, nil
 	}
 	held, err := s.secondFactorHeld(ctx, tx, r, u)
 	if err != nil || !held {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	_, found, err := tx.RecoveryCodeByUserID(ctx, u.ID)
 	if err != nil || found {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	if code == nil {
-		return access.Secret{}, refuse(errRecoveryCodeUndrawn)
+		return masked.Secret{}, refuse(errRecoveryCodeUndrawn)
 	}
 	if err := s.storeRecoveryCode(ctx, tx, j, u, code, actor); err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	j.add(Event{Kind: EventRecoveryCodeIssued, At: s.now(), UserID: u.ID, Actor: actor})
 	return code.shown, nil
@@ -123,35 +124,35 @@ func (s *Service) storeRecoveryCode(ctx context.Context, tx Tx, j *journal, u *a
 // answers). A dormant user is ErrSSOOnly and a user holding no recovery
 // code ErrNotFound, both before any count; a session ended, expired or of a
 // disabled user when it commits is ErrSessionGone.
-func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access.Principal, proof SecondFactorProof) (access.Secret, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access.Principal, proof SecondFactorProof) (masked.Secret, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	u, err := s.ownUser(ctx, p)
 	if err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	if modeErr := s.localAllowed(ctx, u); modeErr != nil {
-		return access.Secret{}, modeErr
+		return masked.Secret{}, modeErr
 	}
 	if _, found, readErr := s.store.RecoveryCodeByUserID(ctx, u.ID); readErr != nil || !found {
-		return access.Secret{}, answer(foundOr(readErr, found))
+		return masked.Secret{}, answer(foundOr(readErr, found))
 	}
 	code, err := s.prepareRecoveryCode(ctx)
 	if err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	pr, err := s.verifyProof(ctx, r, c, p, u, proof)
 	if err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
 		return s.regenerateIn(ctx, tx, j, p, &pr, &code)
 	})
 	pr.settle(err)
 	if err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	return code.shown, nil
 }
@@ -164,7 +165,7 @@ func (s *Service) regenerateIn(ctx context.Context, tx Tx, j *journal, p access.
 	if err != nil {
 		return err
 	}
-	if modeErr := requireLocal(ctx, tx, cur, ErrSSOOnly); modeErr != nil {
+	if modeErr := s.requireLocal(ctx, tx, cur, ErrSSOOnly); modeErr != nil {
 		return modeErr
 	}
 	if _, found, readErr := tx.RecoveryCodeByUserID(ctx, cur.ID); readErr != nil || !found {

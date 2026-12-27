@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 // stepTicket is the head of every second step: the Rules, then
@@ -16,7 +17,7 @@ import (
 // without removing it. A password's ticket under Rules.DisablePasswordLogin
 // is dropped, as access.ErrTokenInvalid. found is false for no live ticket,
 // which each step answers itself.
-func (s *Service) stepTicket(ticket access.Secret, c Client) (r opRules, entry pending, found bool, err error) { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) stepTicket(ticket masked.Secret, c Client) (r opRules, entry pending, found bool, err error) { //nolint:gocritic // hugeParam: the request's Client
 	if r, err = s.beginOver(c.Secure); err != nil {
 		return opRules{}, pending{}, false, err
 	}
@@ -59,7 +60,7 @@ func lists(entry *pending, found bool, m access.Method) bool {
 
 // ticketUserIn is a later step's re-check, inside tx, of what step 1
 // verified: the ticket's user still stored and enabled, its PasswordHash
-// still the one step 1 left, and the stored mode not keeping it dormant.
+// still the one step 1 left, and the mode in force not keeping it dormant.
 // A ticket of temporary-password origin also needs PasswordHash zero, no
 // live temporary password, since step 1 spent it, and the RecoveryGeneration
 // it was minted under. Any miss ends the ticket as a refused
@@ -81,14 +82,14 @@ func (s *Service) ticketUserIn(ctx context.Context, tx Tx, entry *pending) (*acc
 			return nil, refuse(access.ErrTokenInvalid)
 		}
 	}
-	return u, requireLocal(ctx, tx, u, access.ErrTokenInvalid)
+	return u, s.requireLocal(ctx, tx, u, access.ErrTokenInvalid)
 }
 
 // stepAttempt is a second step's limiter key: the request's IP, the
 // ticket's account and the request's device.
-func (s *Service) stepAttempt(c Client, entry *pending) func() (*ratelimit.Reservation, error) { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) stepAttempt(ctx context.Context, c Client, entry *pending) func() (*ratelimit.Reservation, error) { //nolint:gocritic // hugeParam: the request's Client
 	return func() (*ratelimit.Reservation, error) {
-		return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: ratelimit.AccountKey(entry.user.Username), Device: c.Device})
+		return s.attempt(ctx, ratelimit.Attempt{IP: ratelimit.IPKey(c.IP())}, entry.user.Username, c)
 	}
 }
 
@@ -100,7 +101,7 @@ func (s *Service) stepAttempt(c Client, entry *pending) func() (*ratelimit.Reser
 // before anything is counted, or a record that is gone ends the ticket as
 // access.ErrTokenInvalid. A wrong code keeps the ticket, and the first one
 // journals EventSecondFactorFailed.
-func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Secret, code string) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket masked.Secret, code string) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, found, err := s.stepTicket(ticket, c)
 	switch {
 	case err != nil:
@@ -118,7 +119,7 @@ func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Se
 	out, err := s.signIn(ctx, r, c, &sessionOp{
 		method:      access.MethodPassword,
 		multiFactor: true,
-		gate:        admission{limit: s.stepAttempt(c, &entry)},
+		gate:        admission{limit: s.stepAttempt(ctx, c, &entry)},
 		prepare: func(res *ratelimit.Reservation) error {
 			ch = s.newCodeCheck(res, &entry.user, code)
 			ch.missing = access.ErrTokenInvalid
@@ -151,7 +152,7 @@ func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Se
 // drops the user's tickets, a refusal that ends the ticket drops it, and
 // the ticket's first refused proof journals EventSecondFactorFailed, with
 // a refused code's Reason as its Detail.
-func (s *Service) stepAnswered(ctx context.Context, c Client, ticket access.Secret, entry *pending, m access.Method, out LoginResult, err error) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and the step's own result
+func (s *Service) stepAnswered(ctx context.Context, c Client, ticket masked.Secret, entry *pending, m access.Method, out LoginResult, err error) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and the step's own result
 	switch {
 	case err == nil:
 		s.pending.dropUser(entry.user.ID)
@@ -201,7 +202,7 @@ func refusedProof(err error, m access.Method) bool {
 // ErrPasskeysUnavailable; c's IP request limit; a user ticketUserIn no
 // longer passes, access.ErrTokenInvalid ending the ticket; no passkey under
 // the relying party's ID, access.ErrTokenInvalid; its *access.OriginError.
-func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket access.Secret, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket masked.Secret, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, found, err := s.stepTicket(ticket, c)
 	if err != nil {
 		return PendingCeremony{}, err
@@ -270,7 +271,7 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 	out, err := s.signIn(ctx, r, c, &sessionOp{
 		method:      access.MethodPassword,
 		multiFactor: true,
-		gate:        admission{limit: s.stepAttempt(c, &entry)},
+		gate:        admission{limit: s.stepAttempt(ctx, c, &entry)},
 		prepare: func(res *ratelimit.Reservation) error {
 			var verifyErr error
 			if asserted, verifyErr = s.reauthenticate(ctx, set, &cer.user, cer.ceremony, body, s.now()); verifyErr != nil {

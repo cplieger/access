@@ -172,7 +172,7 @@ func TestFrontAnswersFromProducers(t *testing.T) {
 		serve := p.produced(t, p.serveFunc(t, s), s.cer, func(chain) {})
 		for _, dc := range scopeConfigs {
 			class, _ := s.classFor(&dc)
-			for code, rs := range slices.Concat(guardAnswers(class), s.transportAnswers()).reasons() {
+			for code, rs := range slices.Concat(guardAnswers(class, s.fullSignIn), s.transportAnswers()).reasons() {
 				anywhere[code] = mergeReasons(anywhere[code], rs)
 				if len(rs.listed) == 1 && !rs.open {
 					continue // its boundary case answers it, with that one reason
@@ -391,6 +391,10 @@ var refutedReasons = func() []refutedReason {
 		"authInviteAcceptOIDC")
 	add(access.CodeBadRequest, "redirect_too_long", "OIDCStartConfirm begins the confirm intent with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
 		"authOIDCStartConfirm")
+	add(access.CodeBadRequest, "redirect_too_long", "OIDCStartRecover begins the recovery intent with no redirect, so the engine's begin cannot answer access.ErrOIDCRedirectTooLong",
+		"authOIDCStartRecover")
+	add(access.CodeBadRequest, "", "the list routes pass firstPage, which names no cursor and the largest limit, so the list call's ErrCursorInvalid and ErrPageLimit arms cannot fire there",
+		"authPasskeys", "authSessions", "authKeys", "authAdminUsers", "authAdminKeys", "authAdminTokens")
 	return out
 }()
 
@@ -398,10 +402,6 @@ type refutedReason struct {
 	route, reason, invariant string
 	code                     access.Code
 }
-
-// oidcConfigRefuted is why no validated configuration reaches Begin's
-// oidc.ErrConfigInvalid arm.
-const oidcConfigRefuted = "Begin's seal arm is ruled out by NewProvider's checkFlowFits, which seals the largest flow under a cookie Name of at most access.MaxCookieNameBytes, the cap CookieConfig.Validate enforces at access.New"
 
 // refuted is each path the analysis follows that the runtime rules out: a
 // code the route's producers seem to answer, or, with leaf set, an error
@@ -411,13 +411,18 @@ var refuted = []struct {
 	code                   access.Code
 }{
 	{route: "authKeyCreate", code: access.CodeNotFound, invariant: "serveKeyCreate passes account.As(c.p), which is never out of band, so admitMinter picks OpCreateOwnKey and the ErrNotFound arm for OpCreateKeyFor in authorizeMint cannot run"},
-	{route: "authOIDCStartSignIn", code: access.CodeBadRequest, invariant: "the sign-in query decode's signInTarget replaces a redirect over access.MaxOIDCRedirectBytes with /, so the engine's begin cannot answer access.ErrOIDCRedirectTooLong"},
-	{route: "authOIDCStartSignIn", code: access.CodeOIDCFailed, invariant: "OIDCStart begins the sign-in intent with no session or user, which checkBegin's sign-in arm accepts, and the engine's begin skips its Sec-Fetch-Site check for a sign-in"},
+	{route: "authOIDCStartSignIn", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and OIDCStart begins the sign-in intent with no session or user, which checkBegin's sign-in arm accepts"},
 	{route: "authOIDCStartLink", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and startSession passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which checkBegin's session-bound arms accept"},
 	{route: "authOIDCStartStepUp", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and startSession passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which checkBegin's session-bound arms accept"},
 	{route: "authOIDCStartConfirm", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and OIDCStartConfirm's subject is the pending identity's, sealed only from an ID token whose sub checkIDToken bounded as checkBegin's confirm arm does"},
-	{route: "authOIDCStartRecover", code: access.CodeBadRequest, invariant: "OIDCStartRecover begins the recovery intent with no redirect, so the engine's begin cannot answer access.ErrOIDCRedirectTooLong"},
 	{route: "authOIDCStartRecover", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and OIDCStartRecover's request is the recovery intent with no session, user, invite or subject, which checkBegin accepts"},
+	{route: "authLoginCode", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
+	{route: "authLoginSecondPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
+	{route: "authLoginSetPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
+	{route: "authPendingTOTPFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
+	{route: "authPendingPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
+	{route: "authLoginPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
+	{route: "authRegisterPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
 	{route: "authInviteAcceptOIDC", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and AcceptInviteOIDCBegin's request is the invite intent with a 64-byte hex SHA-256 and no redirect, which checkBegin's invite arm accepts"},
 	{route: "authTOTPFinish", code: access.CodeUnknownCredential, invariant: "FinishTOTP's proof is verifyCode's, a code check that sets no asserted, so proven.commit's assertion arm and its assertedIn refusal cannot run there"},
 	{route: "authTOTPRemove", code: access.CodeTOTPDisabled, invariant: "RemoveTOTP enters verifyProof only while totpOn holds for the Rules value it began with, the one verifyProof's code arm reads, so that arm's ErrTOTPDisabled cannot fire there"},
@@ -437,15 +442,13 @@ var refuted = []struct {
 	{route: "authLoginSetPassword", leaf: modulePath + ".ErrHashInvalid", invariant: "chosenPassword verifies against the ticket's temporary-password hash, which step 1 verified on the same Hasher, whose parameters never change, so Verify's costlier-hash ErrHashInvalid arm cannot fire there"},
 	{route: "authKeyCreate", leaf: modulePath + ".ErrInvalidKeyPrefix", invariant: "CreateAPIKey's begin validates the Rules value it mints under, and Rules.Validate's KeyPrefix check refuses a KeyPrefix access.ValidateKeyPrefix refuses, so GenerateAPIKey in CreateAPIKey cannot"},
 	{route: "authKeyRotate", leaf: modulePath + ".ErrInvalidKeyPrefix", invariant: "admitRotation's begin validates the Rules value RotateAPIKey generates under, and Rules.Validate's KeyPrefix check refuses a KeyPrefix access.ValidateKeyPrefix refuses, so GenerateAPIKey in RotateAPIKey cannot"},
-	{route: "authOIDCStartSignIn", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
-	{route: "authOIDCStartLink", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
-	{route: "authOIDCStartStepUp", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
-	{route: "authInviteAcceptOIDC", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
-	{route: "authOIDCStartConfirm", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
-	{route: "authOIDCStartRecover", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
 }
 
 const modulePath = "github.com/cplieger/access"
+
+// multiFactorRefuted is why a sign-in that proves two factors never meets
+// draft.store's refusal of a one-factor session under the recorded rule.
+const multiFactorRefuted = "the operation's sessionOp sets multiFactor true and its fill leaves it, so draft.store's refusal of a session without MultiFactor cannot fire"
 
 // noPendRefuted is why no passkey ceremony's finish mints a pending sign-in.
 const noPendRefuted = "the finish's sessionOp sets no pend, and only op.pend gives complete a pending sign-in to mint, so mintTicket's full-list refusal cannot fire there"
@@ -487,6 +490,8 @@ var producerErrors = map[string]error{
 	modulePath + "/account.ErrTTLTooLong":                account.ErrTTLTooLong,
 	modulePath + "/account.ErrTTLNegative":               account.ErrTTLNegative,
 	modulePath + "/account.ErrNoChange":                  account.ErrNoChange,
+	modulePath + "/account.ErrPageLimit":                 account.ErrPageLimit,
+	modulePath + "/account.ErrCursorInvalid":             account.ErrCursorInvalid,
 	modulePath + "/account.ErrKeyExpiryInvalid":          account.ErrKeyExpiryInvalid,
 	modulePath + "/account.ErrCurrentPasswordRequired":   account.ErrCurrentPasswordRequired,
 	modulePath + "/account.ErrUsernameTaken":             account.ErrUsernameTaken,
@@ -522,6 +527,7 @@ var producerErrors = map[string]error{
 	modulePath + "/account.ErrLastSecondFactor":          account.ErrLastSecondFactor,
 	modulePath + "/account.ErrOwnerNeedsBreakGlass":      account.ErrOwnerNeedsBreakGlass,
 	modulePath + "/account.ErrSecondFactorHeld":          account.ErrSecondFactorHeld,
+	modulePath + "/account.ErrSecondFactorRequired":      account.ErrSecondFactorRequired,
 	modulePath + "/account.ErrOIDCAssurance":             account.ErrOIDCAssurance,
 	modulePath + "/account.ErrPasswordRequired":          account.ErrPasswordRequired,
 	modulePath + "/account.ErrTOTPDisabled":              account.ErrTOTPDisabled,
@@ -539,13 +545,12 @@ var producerErrors = map[string]error{
 	modulePath + ".ErrOIDCTokenInvalid":                  access.ErrOIDCTokenInvalid,
 	modulePath + ".ErrOIDCNonceMismatch":                 access.ErrOIDCNonceMismatch,
 	modulePath + ".ErrOIDCKeysStale":                     access.ErrOIDCKeysStale,
+	modulePath + ".ErrOIDCProviderInvalid":               access.ErrOIDCProviderInvalid,
+	modulePath + ".OIDCDiscoveryError":                   &access.OIDCDiscoveryError{Status: 503},
 	modulePath + ".OIDCProviderError":                    &access.OIDCProviderError{Code: "access_denied"},
 	modulePath + "/oidc.ErrConfigInvalid":                oidc.ErrConfigInvalid,
-	modulePath + ".ErrSealTooLarge":                      access.ErrSealTooLarge,
 	modulePath + ".ErrHashInvalid":                       access.ErrHashInvalid,
 	modulePath + ".ErrInvalidKeyPrefix":                  access.ErrInvalidKeyPrefix,
-	modulePath + ".ErrSealExpired":                       access.ErrSealExpired,
-	modulePath + ".ErrSealInvalid":                       access.ErrSealInvalid,
 }
 
 // termKind is what one part of an error chain is.

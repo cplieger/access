@@ -16,10 +16,39 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/capture"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/sealed/v2"
 )
 
-// testFailureKey is a fixed 32-byte failure key.
-var testFailureKey = []byte("account-test-failure-key-32bytes")
+// failureKeyPurpose is the at-rest purpose docs/storage.md names for the
+// stored failure key.
+const failureKeyPurpose sealed.Purpose = "access/failure-key"
+
+// storedFailureKey opens the failure key st holds under sealer.
+func storedFailureKey(t testing.TB, st account.Store, sealer *sealed.Sealer) []byte {
+	t.Helper()
+	v, found, err := st.FailureKey(t.Context())
+	if err != nil || !found {
+		t.Fatalf("FailureKey = found %t, %v; want a stored key", found, err)
+	}
+	key, _, err := sealer.OpenAtRest(failureKeyPurpose, v)
+	if err != nil {
+		t.Fatalf("OpenAtRest(the stored failure key): %v", err)
+	}
+	return key
+}
+
+// storeFailureKey seals key at rest under sealer and stores it.
+func storeFailureKey(t testing.TB, st account.Store, sealer *sealed.Sealer, key []byte) {
+	t.Helper()
+	v, err := sealer.SealAtRest(failureKeyPurpose, key)
+	if err != nil {
+		t.Fatalf("SealAtRest: %v", err)
+	}
+	if err := st.SetFailureKey(t.Context(), v); err != nil {
+		t.Fatalf("SetFailureKey: %v", err)
+	}
+}
 
 // testHTTPSOrigin is the Rules.HTTPSOrigin of every test that declares one.
 const testHTTPSOrigin = "https://grelot.example"
@@ -71,7 +100,6 @@ func newFixture(t testing.TB, o options) *fixture {
 		t.Fatalf("access.NewHasher: %v", err)
 	}
 	lcfg := ratelimit.DefaultConfig()
-	lcfg.Devices = access.NewEphemeralSealer()
 	limiter, err := ratelimit.New(t.Context(), lcfg)
 	if err != nil {
 		t.Fatalf("ratelimit.New: %v", err)
@@ -84,15 +112,16 @@ func newFixture(t testing.TB, o options) *fixture {
 		rules = func() account.Rules { return account.Rules{} }
 	}
 	f.cfg = account.Config{
-		Store:         store,
-		Policy:        account.RolePolicy{},
-		Authenticator: authn,
-		Hasher:        hasher,
-		Limiter:       limiter,
-		Rules:         rules,
-		OnEvent:       f.events.record,
-		Logger:        logger,
-		FailureKey:    slices.Clone(testFailureKey),
+		Store:          store,
+		Policy:         account.RolePolicy{},
+		Authenticator:  authn,
+		Hasher:         hasher,
+		Limiter:        limiter,
+		Rules:          rules,
+		OnEvent:        f.events.record,
+		Logger:         logger,
+		Sealer:         sealed.NewEphemeral(),
+		InitialSSOMode: account.SSOAlongside,
 	}
 	if o.edit != nil {
 		o.edit(&f.cfg)
@@ -226,7 +255,7 @@ func (f *fixture) sessionPrincipal(t *testing.T, u *access.User, authTime time.T
 // principalOf stores sess under a fresh token, as a sign-in that met the
 // second-factor rule wrote it, and returns the principal the Authenticator
 // grants for it, and the token.
-func (f *fixture) principalOf(t testing.TB, sess *access.Session) (access.Principal, access.Secret) {
+func (f *fixture) principalOf(t testing.TB, sess *access.Session) (access.Principal, masked.Secret) {
 	t.Helper()
 	token, hash := access.GenerateSessionToken()
 	sess.TokenHash, sess.MultiFactor = hash, true
@@ -242,7 +271,7 @@ func (f *fixture) principalOf(t testing.TB, sess *access.Session) (access.Princi
 
 // authenticate runs the Authenticator on a request carrying token as its
 // session cookie.
-func (f *fixture) authenticate(ctx context.Context, token access.Secret) (access.Principal, error) {
+func (f *fixture) authenticate(ctx context.Context, token masked.Secret) (access.Principal, error) {
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://example.com/", http.NoBody)
 	cookie := f.authn.Cookie()
 	req.AddCookie(&http.Cookie{Name: cookie.CookieName(), Value: token.Reveal()})
@@ -375,3 +404,7 @@ func revokedEntries(t *testing.T, s account.Store) []account.LogEntry {
 	}
 	return out
 }
+
+// items is a list call's first page as a slice, for a test that reads
+// fewer rows than one page holds.
+func items[T any](page account.Page[T], err error) ([]T, error) { return page.Items, err }

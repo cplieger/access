@@ -12,6 +12,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/masked"
 )
 
 // issueTemp issues u a temporary password as a and returns its shown form.
@@ -415,7 +416,7 @@ func TestSetPasswordDeletesTemporaryPassword(t *testing.T) {
 	alice := passwordUser(t, f.mem, nil, "alice", "")
 	issueTemp(t, f, account.OutOfBand("cli"), alice)
 	p := f.sessionPrincipal(t, alice, time.Now())
-	if _, err := f.svc.SetPassword(t.Context(), localClient, p, access.Secret{}, access.NewSecret(goodPassword)); err != nil {
+	if _, err := f.svc.SetPassword(t.Context(), localClient, p, masked.Secret{}, masked.NewSecret(goodPassword)); err != nil {
 		t.Fatalf("SetPassword = %v", err)
 	}
 	if _, found := tempRecord(t, f.mem, alice.ID); found {

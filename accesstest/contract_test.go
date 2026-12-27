@@ -14,7 +14,7 @@ import (
 )
 
 func TestStoreContractMemStore(t *testing.T) {
-	StoreContract(t, func(*testing.T) account.Store { return NewMemStore() }, ContractConfig{})
+	StoreContract(t, func(*testing.T) account.Store { return NewMemStore() }, ContractConfig{Restore: restoreMemStore})
 }
 
 // TestStoreContractMemStoreSkips reads the skip set from a child run, since
@@ -38,6 +38,9 @@ func TestStoreContractMemStoreSkips(t *testing.T) {
 		"TestStoreContractMemStore/rule_22_log/seq_re_run",
 		"TestStoreContractMemStore/rule_22_log/stats_reopen",
 		"TestStoreContractMemStore/rule_26_sso_mode/reopen",
+		"TestStoreContractMemStore/rule_27_session_policy/reopen",
+		"TestStoreContractMemStore/rule_28_failure_key/reopen",
+		"TestStoreContractMemStore/rule_29_generation/reopen",
 		"TestStoreContractMemStore/via_tx/rule_10_durability",
 		"TestStoreContractMemStore/via_tx/rule_17_ids_and_lineage/reopen_keys",
 		"TestStoreContractMemStore/via_tx/rule_17_ids_and_lineage/reopen_users",
@@ -46,6 +49,9 @@ func TestStoreContractMemStoreSkips(t *testing.T) {
 		"TestStoreContractMemStore/via_tx/rule_22_log/seq_re_run",
 		"TestStoreContractMemStore/via_tx/rule_22_log/stats_reopen",
 		"TestStoreContractMemStore/via_tx/rule_26_sso_mode/reopen",
+		"TestStoreContractMemStore/via_tx/rule_27_session_policy/reopen",
+		"TestStoreContractMemStore/via_tx/rule_28_failure_key/reopen",
+		"TestStoreContractMemStore/via_tx/rule_29_generation/reopen",
 	}
 	if got := reported(out, "SKIP"); !slices.Equal(got, want) {
 		t.Errorf("skipped subtests = %v, want exactly %v", got, want)
@@ -106,4 +112,16 @@ func reported(out, verdict string) []string {
 	}
 	slices.Sort(paths)
 	return paths
+}
+
+// restoreMemStore restores s from a copy of its own records.
+func restoreMemStore(t *testing.T, s account.Store) {
+	t.Helper()
+	m, ok := s.(*MemStore)
+	if !ok {
+		t.Fatalf("Restore was given a %T, not a *MemStore", s)
+	}
+	backup := NewMemStore()
+	backup.Restore(m)
+	m.Restore(backup)
 }

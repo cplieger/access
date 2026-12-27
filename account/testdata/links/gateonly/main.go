@@ -38,9 +38,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	limits := ratelimit.DefaultConfig()
-	limits.Devices = access.NewEphemeralSealer()
-	limiter, err := ratelimit.New(ctx, limits)
+	limiter, err := ratelimit.New(ctx, ratelimit.DefaultConfig())
 	if err != nil {
 		log.Fatal(err)
 	}

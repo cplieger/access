@@ -1,8 +1,6 @@
 package account_test
 
 import (
-	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,9 +16,11 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/internal/printcheck"
+	"github.com/cplieger/access/internal/capture"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/masked/maskedtest"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 // RFC 6265bis §5.2: a SameSite=Strict cookie is not sent on a cross-site
@@ -81,9 +81,8 @@ func TestNewRefuses(t *testing.T) {
 		{name: "nil_hasher", field: "Hasher", edit: func(c *account.Config) { c.Hasher = nil }},
 		{name: "nil_limiter", field: "Limiter", edit: func(c *account.Config) { c.Limiter = nil }},
 		{name: "nil_rules", field: "Rules", edit: func(c *account.Config) { c.Rules = nil }},
-		{name: "failure_key_31", field: "FailureKey", edit: func(c *account.Config) { c.FailureKey = c.FailureKey[:31] }},
-		{name: "failure_key_33", field: "FailureKey", edit: func(c *account.Config) { c.FailureKey = append(c.FailureKey, 'x') }},
-		{name: "failure_key_nil", field: "FailureKey", edit: func(c *account.Config) { c.FailureKey = nil }},
+		{name: "nil_sealer", field: "Sealer", edit: func(c *account.Config) { c.Sealer = nil }},
+		{name: "keyless_sealer", field: "Sealer", edit: func(c *account.Config) { c.Sealer = new(sealed.Sealer) }},
 		{name: "users_equals_keys", field: "CreateKeysScope", edit: func(c *account.Config) {
 			c.ManageUsersScope, c.CreateKeysScope = "delegate", "delegate"
 		}},
@@ -109,19 +108,9 @@ func TestNewRefuses(t *testing.T) {
 		{name: "breach_fail_closed_without_client", field: "Breach", edit: func(c *account.Config) {
 			c.Rules = func() account.Rules { return account.Rules{Breach: account.BreachFailClosed} }
 		}},
-		// Config.TOTP is optional, and a half-set value is refused.
-		{name: "totp_sealer_without_issuer", field: "TOTP.Issuer", edit: func(c *account.Config) {
-			c.TOTP = account.TOTPConfig{Sealer: access.NewEphemeralSealer()}
-		}},
-		{name: "totp_issuer_without_sealer", field: "TOTP.Sealer", edit: func(c *account.Config) { c.TOTP = account.TOTPConfig{Issuer: "Example"} }},
-		{name: "totp_zero_sealer", field: "TOTP.Sealer", edit: func(c *account.Config) {
-			c.TOTP = account.TOTPConfig{Sealer: &access.Sealer{}, Issuer: "Example"}
-		}},
-		// Config.PendingSealer is optional, and a Sealer holding no key is refused.
-		{name: "pending_zero_sealer", field: "PendingSealer", edit: func(c *account.Config) { c.PendingSealer = &access.Sealer{} }},
 		// Key Uri Format: the issuer prefixes the label, where a colon is the separator.
 		{name: "totp_issuer_colon", field: "TOTP.Issuer", edit: func(c *account.Config) {
-			c.TOTP = account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: "Ex:ample"}
+			c.TOTP = account.TOTPConfig{Issuer: "Ex:ample"}
 		}},
 		// RequireSecondFactor with no wired second factor.
 		{name: "require_second_factor_unwired", field: "RequireSecondFactor", edit: func(c *account.Config) {
@@ -132,7 +121,6 @@ func TestNewRefuses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			cfg := base
-			cfg.FailureKey = bytes.Clone(base.FailureKey)
 			tc.edit(&cfg)
 			svc, err := account.New(t.Context(), cfg)
 			if err == nil {
@@ -144,9 +132,6 @@ func TestNewRefuses(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), tc.field) {
 				t.Errorf("New() error = %q, want it to name %s", err, tc.field)
-			}
-			if printcheck.Leak(err.Error(), string(testFailureKey[:31])) {
-				t.Errorf("New() error = %q holds the failure key", err)
 			}
 		})
 	}
@@ -165,7 +150,7 @@ func TestNewRefuses(t *testing.T) {
 		t.Parallel()
 		for name, edit := range map[string]func(*account.Config){
 			"totp": func(c *account.Config) {
-				c.TOTP = account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: "Example"}
+				c.TOTP = account.TOTPConfig{Issuer: "Example"}
 			},
 			"passkeys": func(c *account.Config) { c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return nil }) },
 		} {
@@ -200,35 +185,6 @@ func TestNewRefuses(t *testing.T) {
 			t.Errorf("New(BreachFailOpen, nil client) error = %v, want a *RulesError for Breach matching ErrRulesInvalid", err)
 		}
 	})
-	t.Run("caller_key_slice_not_kept", func(t *testing.T) {
-		t.Parallel()
-		cfg := otherProcess(t, base)
-		cfg.FailureKey = bytes.Clone(testFailureKey)
-		svc, err := account.New(t.Context(), cfg)
-		if err != nil {
-			t.Fatalf("New: %v", err)
-		}
-		t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
-		names := []string{"alice", "bob", ""}
-		before := make([]string, len(names))
-		for i, n := range names {
-			before[i] = account.FailureName(svc, n)
-		}
-		clear(cfg.FailureKey)
-		for i, n := range names {
-			if got := account.FailureName(svc, n); got != before[i] {
-				t.Errorf("FailureName(%q) after zeroing the caller's key = %s, want %s", n, got, before[i])
-			}
-		}
-		other, err := account.New(t.Context(), otherProcess(t, cfg))
-		if err != nil {
-			t.Fatalf("New(zeroed key): %v", err)
-		}
-		t.Cleanup(func() { _ = other.Shutdown(context.Background()) })
-		if account.FailureName(other, "alice") == before[0] {
-			t.Error("a Service under another key names alice's records the same")
-		}
-	})
 }
 
 func TestServicePrinting(t *testing.T) {
@@ -239,6 +195,7 @@ func TestServicePrinting(t *testing.T) {
 	if got := account.FailureName(f.svc, "alice"); len(got) != 64 {
 		t.Fatalf("FailureName = %q, want 64 hex characters", got)
 	}
+	key := storedFailureKey(t, f.mem, f.cfg.Sealer)
 	t.Run("routes", func(t *testing.T) {
 		t.Parallel()
 		// %p and the value form reach the fields by reflection, without any
@@ -254,29 +211,44 @@ func TestServicePrinting(t *testing.T) {
 		slog.New(slog.NewJSONHandler(&js, nil)).Info("s", "svc", f.svc, "value", value)
 		routes["slog text"], routes["slog json"] = text.String(), js.String()
 		for route, got := range routes {
-			if printcheck.Leak(got, string(testFailureKey)) {
+			if maskedtest.Leak(got, string(key)) {
 				t.Errorf("%s printed the failure key in a KeyForms form: %s", route, got)
 			}
 		}
 	})
+	t.Run("format", func(t *testing.T) {
+		t.Parallel()
+		// go vet's printf check refuses %s on a type with no Format; a
+		// Service carries nothing an operator reads, so it prints its name.
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x"} {
+			if got := fmt.Sprintf(verb, f.svc); got != "account.Service" {
+				t.Errorf("Sprintf(%s, svc) = %q, want account.Service", verb, got)
+			}
+		}
+		var text strings.Builder
+		slog.New(slog.NewTextHandler(&text, nil)).Info("s", "svc", f.svc)
+		if !strings.Contains(text.String(), "svc=account.Service") {
+			t.Errorf("slog text = %s, want svc=account.Service", text.String())
+		}
+	})
 	t.Run("type_graph", func(t *testing.T) {
 		t.Parallel()
-		allow := printcheck.Allow{
-			Masked: []reflect.Type{reflect.TypeFor[access.Secret](), reflect.TypeFor[access.Hash]()},
+		roots := []reflect.Type{reflect.TypeFor[*account.Service]()}
+		allow := capture.Allow(t, roots,
 			// Each has its own printing test, or holds no secret: the app's
 			// store and policy, the shared collaborators, and the pending
 			// ceremonies' public challenge state and user records.
-			Types: []string{
+			[]string{
 				"access.Authenticator", "ratelimit.Limiter", "http.Client",
 				"slog.Logger", "wiring.Ceremony", "access.User", "time.Time",
-				"access.Sealer",
+				"sealed.Sealer",
 			},
-			Fields: []string{
+			[]string{
 				"account.Service.store", "account.Service.policy",
 				// Config.Hasher behind the hashing interface: Argon2
 				// parameters and a budget, no secret.
 				"account.Service.hasher",
-				"account.Service.adminScope", "account.Service.usersScope", "account.Service.keysScope",
+				"account.Service.adminScope", "account.Service.usersScope", "account.Service.keysScope", "account.Service.initialMode",
 				// The 256-bit ceremony ID only names an entry, as the map key
 				// and on the entry; finishing a ceremony still needs the
 				// authenticator's signature.
@@ -299,8 +271,8 @@ func TestServicePrinting(t *testing.T) {
 				// holds them, each kept only while its verifier runs.
 				"keylock.Set[string].m",
 			},
-		}
-		for _, line := range printcheck.Unmasked(allow, reflect.TypeFor[*account.Service]()) {
+		)
+		for _, line := range maskedtest.Unmasked(allow, roots...) {
 			t.Error(line)
 		}
 	})
@@ -312,7 +284,7 @@ func TestRulesValidate(t *testing.T) {
 		{},
 		{RecentAuth: time.Minute, MaxSessionsPerUser: 50, Breach: account.BreachFailClosed},
 		{Provisioning: account.Provisioning{Enabled: true}, OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}},
-		{Provisioning: account.Provisioning{Role: access.RoleAdmin, RoleClaim: "groups", AdminValues: []string{"ops"}, SyncRole: true}},
+		{Provisioning: account.Provisioning{Role: access.RoleUser, RoleClaim: "groups", AdminValues: []string{"ops"}, SyncRole: true}},
 		{Scopes: []string{"read", "manage_users", "files:write"}},
 		{KeyRotationOverlap: time.Minute},
 		{KeyRotationOverlap: 24 * time.Hour},

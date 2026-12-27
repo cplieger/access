@@ -36,10 +36,10 @@ func TestExactOriginMounted(t *testing.T) {
 	login := target{route: "authLoginPassword", body: jsonBody(t, LoginRequest{Username: "alice", Password: testPassword}), creds: func(*http.Request) {}}
 	keyRename := target{
 		route: "authKeyRename", path: "/api/auth/apikeys/" + strconv.FormatInt(key.Key.ID, 10),
-		body: jsonBody(t, NameRequest{Name: "renamed"}), creds: func(r *http.Request) { bearer(r, key.Plaintext) },
+		body: jsonBody(t, NameRequest{Name: "renamed"}), creds: func(r *http.Request) { withBearer(r, key.Plaintext) },
 	}
 	loginWithKey := login
-	loginWithKey.creds = func(r *http.Request) { bearer(r, key.Plaintext) }
+	loginWithKey.creds = func(r *http.Request) { withBearer(r, key.Plaintext) }
 	cases := []struct {
 		name     string
 		target   target

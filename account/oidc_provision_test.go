@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // opsAdmin maps the groups claim's "ops" to an admin, syncing at each
@@ -241,7 +242,7 @@ func TestUsersRoleFromProvider(t *testing.T) {
 			linked := passwordUser(t, f.mem, f.hasher, "linked", goodPassword)
 			linkIdentity(t, f.mem, linked, f.rig.identity())
 			passwordUser(t, f.mem, f.hasher, "local", goodPassword)
-			listed, err := f.svc.Users(t.Context(), f.sessionPrincipal(t, owner, time.Now()), account.UserFilter{})
+			listed, err := items(f.svc.Users(t.Context(), f.sessionPrincipal(t, owner, time.Now()), account.UserFilter{}, account.PageRequest{}))
 			if err != nil {
 				t.Fatalf("Users = %v", err)
 			}
@@ -553,7 +554,7 @@ func TestSessionCapsByMethod(t *testing.T) {
 	f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: rules})
 	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	linkIdentity(t, f.mem, alice, f.rig.identity())
-	in, err := completed(f.svc.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "alice", Password: access.NewSecret(goodPassword)}))
+	in, err := completed(f.svc.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "alice", Password: masked.NewSecret(goodPassword)}))
 	if err != nil {
 		t.Fatalf("PasswordLogin = %v", err)
 	}
@@ -575,7 +576,7 @@ func TestSessionCapsByMethod(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Authenticate: %v", err)
 	}
-	stepped, err := f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword))
+	stepped, err := f.svc.StepUpPassword(t.Context(), localClient, pr, masked.NewSecret(goodPassword))
 	if err != nil {
 		t.Fatalf("StepUpPassword = %v", err)
 	}

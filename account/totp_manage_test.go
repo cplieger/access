@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +15,8 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 // enrolTOTP runs BeginTOTP and FinishTOTP for pr's user with the new
@@ -145,7 +146,7 @@ func TestFinishTOTP(t *testing.T) {
 		if !found || rec.LastStep != minted {
 			t.Fatalf("record = %+v, %t, want one whose LastStep is the confirming step", rec, found)
 		}
-		opened, current, err := f.sealer.OpenAtRest("totp:"+strconv.FormatInt(u.ID, 10), rec.Sealed)
+		opened, current, err := f.sealer.OpenAtRest(totpPurpose(u.ID), rec.Sealed)
 		if err != nil || !current || !bytes.Equal(opened, secret) {
 			t.Errorf("the stored secret opens as %v, %t, %v; want the enrolled secret under the first key", opened, current, err)
 		}
@@ -439,7 +440,7 @@ func TestRemoveTOTP(t *testing.T) {
 		t.Parallel()
 		f := newPK(t, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		sealTOTP(t, f.mem, access.NewEphemeralSealer(), u)
+		sealTOTP(t, f.mem, sealed.NewEphemeral(), u)
 		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now()), account.SecondFactorProof{}); err != nil {
 			t.Fatalf("RemoveTOTP with TOTP unwired = %v, want the dormant arm", err)
 		}
@@ -559,7 +560,7 @@ func TestStepUpPasswordWhileHeld(t *testing.T) {
 	sealTOTP(t, f.mem, f.sealer, u)
 	pr := f.sessionPrincipal(t, u, time.Now())
 	reserved := f.counted.reserved.Load()
-	_, err := f.svc.StepUpPassword(t.Context(), clientAt(1), pr, access.NewSecret(goodPassword))
+	_, err := f.svc.StepUpPassword(t.Context(), clientAt(1), pr, masked.NewSecret(goodPassword))
 	if !errors.Is(err, account.ErrSecondFactorHeld) || !errors.Is(err, account.ErrSecondFactorRequired) {
 		t.Fatalf("StepUpPassword while a factor is held = %v, want ErrSecondFactorHeld", err)
 	}
@@ -579,7 +580,7 @@ func TestStepUpPasswordWhileHeld(t *testing.T) {
 		t.Error("the refused step-up refreshed the session")
 	}
 	bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
-	if _, err := f.svc.StepUpPassword(t.Context(), clientAt(1), f.sessionPrincipal(t, bob, time.Now()), access.NewSecret(goodPassword)); err != nil {
+	if _, err := f.svc.StepUpPassword(t.Context(), clientAt(1), f.sessionPrincipal(t, bob, time.Now()), masked.NewSecret(goodPassword)); err != nil {
 		t.Errorf("a user with no factor stepping up by password = %v", err)
 	}
 }
@@ -721,7 +722,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		t.Parallel()
 		f, u, _, pk, _ := setup(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true})
 		pr := f.sessionPrincipal(t, u, time.Now())
-		listed, err := f.svc.Passkeys(t.Context(), pr)
+		listed, err := items(f.svc.Passkeys(t.Context(), pr, account.PageRequest{}))
 		if err != nil || len(listed) != 1 || listed[0].Removable {
 			t.Fatalf("Passkeys = %+v, %v; want one passkey that is not removable", listed, err)
 		}
@@ -735,7 +736,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pk := f.enrol(t, u, accesstest.NewPasskeyDevice(t))
 		pr := f.sessionPrincipal(t, u, time.Now())
-		if listed, err := f.svc.Passkeys(t.Context(), pr); err != nil || len(listed) != 1 || !listed[0].Removable {
+		if listed, err := items(f.svc.Passkeys(t.Context(), pr, account.PageRequest{})); err != nil || len(listed) != 1 || !listed[0].Removable {
 			t.Fatalf("Passkeys = %+v, %v; want one removable passkey", listed, err)
 		}
 		if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, account.SecondFactorProof{}); err != nil {
@@ -790,7 +791,7 @@ func TestRemovePasswordDropsSecondFactors(t *testing.T) {
 	sealTOTP(t, f.mem, f.sealer, u)
 	storeRecoveryCode(t, f.mem, u)
 	pr := f.sessionPrincipal(t, u, time.Now())
-	if _, err := f.svc.RemovePassword(t.Context(), clientAt(1), pr, access.NewSecret(goodPassword)); err != nil {
+	if _, err := f.svc.RemovePassword(t.Context(), clientAt(1), pr, masked.NewSecret(goodPassword)); err != nil {
 		t.Fatalf("RemovePassword = %v", err)
 	}
 	if _, found := totpRecord(t, f.mem, u.ID); found {
@@ -802,128 +803,4 @@ func TestRemovePasswordDropsSecondFactors(t *testing.T) {
 	if evs := eventsOf(f.events, account.EventTOTPRemoved); len(evs) != 1 || evs[0].Actor.SessionID != pr.SessionID {
 		t.Errorf("totp_removed events = %+v, want one by the session", evs)
 	}
-}
-
-// TestResealTOTP checks the re-sealing and its return contract: the
-// counts so far, stopping at the first store error.
-func TestResealTOTP(t *testing.T) {
-	t.Parallel()
-	oldKey, newKey := access.GenerateSealerKey(), access.GenerateSealerKey()
-	sealer := func(t *testing.T, keys ...[]byte) *access.Sealer {
-		t.Helper()
-		s, err := access.NewSealer(keys...)
-		if err != nil {
-			t.Fatalf("NewSealer: %v", err)
-		}
-		return s
-	}
-	t.Run("four_arms", func(t *testing.T) {
-		t.Parallel()
-		fs := newFaultStore()
-		f := newSFSealed(t, sealer(t, newKey, oldKey), account.Rules{}, pwOptions{store: fs})
-		users := make([]*access.User, 4)
-		for i, name := range []string{"aold", "bcurrent", "clost", "dgone"} {
-			users[i] = passwordUser(t, f.mem, f.hasher, name, goodPassword)
-		}
-		oldSecret := sealTOTP(t, f.mem, sealer(t, oldKey), users[0])
-		rec, _ := totpRecord(t, f.mem, users[0].ID)
-		rec.LastStep = 42
-		if err := f.mem.SetTOTP(t.Context(), rec); err != nil {
-			t.Fatalf("SetTOTP: %v", err)
-		}
-		sealTOTP(t, f.mem, sealer(t, newKey), users[1])
-		current, _ := totpRecord(t, f.mem, users[1].ID)
-		sealTOTP(t, f.mem, access.NewEphemeralSealer(), users[2])
-		sealTOTP(t, f.mem, sealer(t, oldKey), users[3])
-		var once sync.Once
-		fs.onUpdate(func(ctx context.Context, _ int) {
-			once.Do(func() {
-				if err := f.mem.Update(ctx, func(tx account.Tx) error { return tx.DeleteTOTP(ctx, users[3].ID) }); err != nil {
-					t.Errorf("DeleteTOTP: %v", err)
-				}
-			})
-		})
-		resealed, unopenable, err := f.svc.ResealTOTP(t.Context())
-		if err != nil || resealed != 1 || unopenable != 1 {
-			t.Fatalf("ResealTOTP = %d, %d, %v; want 1 resealed and 1 unopenable", resealed, unopenable, err)
-		}
-		after, _ := totpRecord(t, f.mem, users[0].ID)
-		opened, cur, err := sealer(t, newKey).OpenAtRest("totp:"+strconv.FormatInt(users[0].ID, 10), after.Sealed)
-		if err != nil || !cur || !bytes.Equal(opened, oldSecret) || after.LastStep != 42 {
-			t.Errorf("the resealed record opens as %v, %t, %v with LastStep %d; want the secret under the new key alone, LastStep 42", opened, cur, err, after.LastStep)
-		}
-		if kept, _ := totpRecord(t, f.mem, users[1].ID); kept.Sealed != current.Sealed {
-			t.Error("a record already under the first key was rewritten")
-		}
-		if errorLogs(f.logs) == 0 {
-			t.Error("the unopenable record logged nothing at ERROR")
-		}
-	})
-	t.Run("pages", func(t *testing.T) {
-		t.Parallel()
-		f := newSFSealed(t, sealer(t, newKey, oldKey), account.Rules{}, pwOptions{})
-		old := sealer(t, oldKey)
-		n := account.MaxSweepBatch + 1
-		for id := int64(1); id <= int64(n); id++ {
-			sealed, err := old.SealAtRest("totp:"+strconv.FormatInt(id, 10), totp.NewSecret())
-			if err != nil {
-				t.Fatalf("SealAtRest: %v", err)
-			}
-			if err := f.mem.SetTOTP(t.Context(), access.TOTP{UserID: id, Sealed: sealed, CreatedAt: time.Now()}); err != nil {
-				t.Fatalf("SetTOTP: %v", err)
-			}
-		}
-		if resealed, unopenable, err := f.svc.ResealTOTP(t.Context()); err != nil || resealed != n || unopenable != 0 {
-			t.Errorf("ResealTOTP over two pages = %d, %d, %v; want %d, 0", resealed, unopenable, err, n)
-		}
-	})
-	t.Run("stops_at_a_store_error", func(t *testing.T) {
-		t.Parallel()
-		fs := newFaultStore()
-		f := newSFSealed(t, sealer(t, newKey, oldKey), account.Rules{}, pwOptions{store: fs})
-		for _, name := range []string{"a", "b", "c"} {
-			sealTOTP(t, f.mem, sealer(t, oldKey), passwordUser(t, f.mem, f.hasher, name, goodPassword))
-		}
-		fs.failCallNth("SetTOTP", 2)
-		resealed, unopenable, err := f.svc.ResealTOTP(t.Context())
-		if !errors.Is(err, access.ErrAuthBackend) || resealed != 1 || unopenable != 0 {
-			t.Errorf("ResealTOTP with the second write failing = %d, %d, %v; want 1, 0 and the store's error", resealed, unopenable, err)
-		}
-	})
-	// A sign-in setting LastStep during the walk is kept.
-	t.Run("keeps_a_concurrent_last_step", func(t *testing.T) {
-		t.Parallel()
-		fs := newFaultStore()
-		f := newSFSealed(t, sealer(t, newKey, oldKey), account.Rules{}, pwOptions{store: fs})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		secret := sealTOTP(t, f.mem, sealer(t, oldKey), u)
-		ticket := again(t, f, clientAt(1))
-		type walk struct{}
-		var once sync.Once
-		var minted int64
-		fs.onUpdate(func(ctx context.Context, _ int) {
-			if ctx.Value(walk{}) == nil {
-				return
-			}
-			once.Do(func() {
-				minted = totp.Step(time.Now())
-				if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, totp.Code(secret, minted)); err != nil {
-					t.Errorf("the sign-in during the walk = %v", err)
-				}
-			})
-		})
-		if _, _, err := f.svc.ResealTOTP(context.WithValue(t.Context(), walk{}, true)); err != nil {
-			t.Fatalf("ResealTOTP = %v", err)
-		}
-		if rec, _ := totpRecord(t, f.mem, u.ID); rec.LastStep != minted {
-			t.Errorf("LastStep after the walk = %d, want the sign-in's %d: a burned code would match again", rec.LastStep, minted)
-		}
-	})
-	t.Run("unwired", func(t *testing.T) {
-		t.Parallel()
-		f := newPK(t, pwOptions{})
-		if _, _, err := f.svc.ResealTOTP(t.Context()); !errors.Is(err, account.ErrTOTPDisabled) {
-			t.Errorf("ResealTOTP with TOTP unwired = %v, want ErrTOTPDisabled", err)
-		}
-	})
 }

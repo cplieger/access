@@ -95,7 +95,7 @@ func (s *Service) guardLastMethod(ctx context.Context, tx Tx, r opRules, u *acce
 }
 
 // signInAvailability is the one count of UsableMethods and
-// guardLastMethod: availability under the stored mode as it applies once
+// guardLastMethod: availability under the mode in force as it applies once
 // gone is gone. An owner keeps local access whatever its link, so its link
 // counts for nothing; a user the mode keeps dormant keeps no local method;
 // a live temporary password is a password.
@@ -104,7 +104,7 @@ func (s *Service) signInAvailability(ctx context.Context, tx Tx, st MethodState,
 	if err != nil {
 		return access.MethodAvailability{}, err
 	}
-	mode, err := storedMode(ctx, tx)
+	mode, err := s.modeIn(ctx, tx)
 	if err != nil {
 		return access.MethodAvailability{}, err
 	}

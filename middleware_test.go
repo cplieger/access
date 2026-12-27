@@ -12,8 +12,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/cplieger/access/internal/printcheck"
 )
 
 func TestCanDisableMethodRemaining(t *testing.T) {
@@ -586,12 +584,12 @@ func TestRecheckWritesNothing(t *testing.T) {
 // attributes.
 func TestAuthenticatorPrinting(t *testing.T) {
 	t.Parallel()
-	checkTypes(t, printcheck.Allow{Fields: []string{
+	checkTypes(t, []string{
 		"access.Authenticator.chain",
 		"access.sessionVerifier.store", "access.apiKeyVerifier.store",
 		"access.Config.Logger", "access.Config.Verifier", "access.Config.Realm",
 		"access.CookieConfig.Name",
-	}, Types: []string{"time.Time"}}, reflect.TypeFor[*Authenticator]())
+	}, []reflect.Type{reflect.TypeFor[time.Time]()}, reflect.TypeFor[*Authenticator]())
 }
 
 func TestAuthenticateSetsPrincipalIP(t *testing.T) {

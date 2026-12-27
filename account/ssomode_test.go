@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/masked"
 )
 
 // modeFixture is a Service with password, passkeys and OIDC wired, and an
@@ -52,11 +53,11 @@ func storeMode(t *testing.T, s *accesstest.MemStore, mode account.SSOMode) {
 
 func modeOf(t *testing.T, s *accesstest.MemStore) (account.SSOMode, bool) {
 	t.Helper()
-	mode, set, err := s.SSOMode(t.Context())
+	mode, err := s.SSOMode(t.Context())
 	if err != nil {
 		t.Fatalf("SSOMode: %v", err)
 	}
-	return mode, set
+	return mode, mode != ""
 }
 
 func reasonOf(err error) string {
@@ -68,27 +69,20 @@ func reasonOf(err error) string {
 
 var socket = account.OutOfBand("admin-socket")
 
-// The mode's wire names.
+// docs/configuration.md "The SSO mode": the modes are their wire names,
+// and any other name is no mode.
 func TestSSOModeNames(t *testing.T) {
 	t.Parallel()
-	for mode, name := range map[account.SSOMode]account.SSOModeName{account.SSOAlongside: "alongside", account.SSOForLinked: "for_linked", account.SSOOnly: "only"} {
-		if got := mode.Name(); got != name {
-			t.Errorf("%d.Name() = %q, want %q", int(mode), got, name)
-		}
-		if got := mode.String(); got != string(name) {
-			t.Errorf("%d.String() = %q, want %q", int(mode), got, name)
-		}
-		if got, ok := account.ParseSSOMode(name); !ok || got != mode {
-			t.Errorf("ParseSSOMode(%q) = %v, %t; want %v", name, got, ok, mode)
+	for mode, name := range map[account.SSOMode]string{account.SSOAlongside: "alongside", account.SSOForLinked: "for_linked", account.SSOOnly: "only"} {
+		if string(mode) != name {
+			t.Errorf("mode %q, want the wire name %q", mode, name)
 		}
 	}
-	for _, name := range []account.SSOModeName{"", "Alongside", "for-linked", "3"} {
-		if _, ok := account.ParseSSOMode(name); ok {
-			t.Errorf("ParseSSOMode(%q) accepted", name)
+	f, _ := modeFixture(t, pwOptions{})
+	for _, name := range []account.SSOMode{"Alongside", "for-linked", "1", "only "} {
+		if err := f.svc.ApplySSO(t.Context(), socket, name); !errors.Is(err, account.ErrUnknownSSOMode) {
+			t.Errorf("ApplySSO(%q) = %v, want ErrUnknownSSOMode", name, err)
 		}
-	}
-	if got, name := account.SSOMode(3).String(), account.SSOMode(3).Name(); got != "SSOMode(3)" || name != "" {
-		t.Errorf("SSOMode(3) = %q, name %q", got, name)
 	}
 }
 
@@ -106,7 +100,7 @@ func TestSSOModeLocalSignIn(t *testing.T) {
 		{account.SSOOnly, true, false},
 		{account.SSOOnly, false, false},
 	} {
-		t.Run(tc.mode.String()+map[bool]string{true: "_linked", false: "_unlinked"}[tc.linked], func(t *testing.T) {
+		t.Run(string(tc.mode)+map[bool]string{true: "_linked", false: "_unlinked"}[tc.linked], func(t *testing.T) {
 			t.Parallel()
 			f, root := modeFixture(t, pwOptions{})
 			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
@@ -271,7 +265,7 @@ func TestSSOOnlyRefusesPasswordInvite(t *testing.T) {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
 	storeMode(t, f.mem, account.SSOOnly)
-	in := account.AcceptInvite{Token: token, Password: access.NewSecret(goodPassword)}
+	in := account.AcceptInvite{Token: token, Password: masked.NewSecret(goodPassword)}
 	if _, err := f.svc.AcceptInvitePassword(t.Context(), localClient, in); !errors.Is(err, account.ErrSSOOnly) {
 		t.Errorf("AcceptInvitePassword under only = %v, want ErrSSOOnly", err)
 	}
@@ -469,7 +463,7 @@ func checkStateRefusal(t *testing.T, f *oidcFixture, a account.Actor, mode accou
 	if err := f.svc.ApplySSO(t.Context(), a, mode); !errors.Is(err, want) || reasonOf(err) != reason || err.Error() != rd.Refusal.Error() {
 		t.Errorf("ApplySSO = %v, want exactly the readiness refusal %v", err, rd.Refusal)
 	}
-	if got, set := modeOf(t, f.mem); got != account.SSOAlongside || set || len(f.events.all()) != mark {
+	if got, set := modeOf(t, f.mem); got != "" || set || len(f.events.all()) != mark {
 		t.Errorf("after the refusal: mode %v, set %t, %d events; want nothing written", got, set, len(f.events.all())-mark)
 	}
 }
@@ -486,9 +480,6 @@ func TestSSOModeUnwired(t *testing.T) {
 	if err := p.svc.ApplySSO(t.Context(), socket, account.SSOAlongside); !errors.Is(err, account.ErrOIDCUnavailable) {
 		t.Errorf("ApplySSO = %v", err)
 	}
-	if err := p.svc.MigrateSSO(t.Context(), account.SSOForLinked); !errors.Is(err, account.ErrOIDCUnavailable) {
-		t.Errorf("MigrateSSO = %v", err)
-	}
 	if _, set := modeOf(t, p.mem); set {
 		t.Error("an unwired mode operation set the mode")
 	}
@@ -498,98 +489,12 @@ func TestSSOModeUnwired(t *testing.T) {
 func TestApplySSOUnknownMode(t *testing.T) {
 	t.Parallel()
 	f, _ := modeFixture(t, pwOptions{})
-	if err := f.svc.ApplySSO(t.Context(), socket, account.SSOMode(7)); !errors.Is(err, account.ErrUnknownSSOMode) {
-		t.Errorf("ApplySSO(SSOMode(7)) = %v, want ErrUnknownSSOMode", err)
+	if err := f.svc.ApplySSO(t.Context(), socket, "seven"); !errors.Is(err, account.ErrUnknownSSOMode) {
+		t.Errorf("ApplySSO(seven) = %v, want ErrUnknownSSOMode", err)
 	}
 	if _, set := modeOf(t, f.mem); set {
 		t.Error("an unknown mode set the stored one")
 	}
-}
-
-// MigrateSSO: its condition is inside its write; a refusal leaves
-// the mode unset for the next call.
-func TestMigrateSSO(t *testing.T) {
-	t.Parallel()
-	t.Run("unset", func(t *testing.T) {
-		t.Parallel()
-		f, _ := modeFixture(t, pwOptions{})
-		if err := f.svc.MigrateSSO(t.Context(), account.SSOForLinked); err != nil {
-			t.Fatalf("MigrateSSO = %v", err)
-		}
-		if mode, set := modeOf(t, f.mem); mode != account.SSOForLinked || !set {
-			t.Errorf("mode = %v, set %t", mode, set)
-		}
-		if ev := eventsOf(f.events, account.EventSSOModeChanged); len(ev) != 1 || ev[0].Actor.OutOfBand != "migration" {
-			t.Errorf("sso_mode_changed = %+v, want one by the migration", ev)
-		}
-	})
-	t.Run("owner_chose_alongside", func(t *testing.T) {
-		t.Parallel()
-		f, root := modeFixture(t, pwOptions{})
-		pr, _ := f.signedInVia(t, root, access.MethodPassword)
-		if err := f.svc.ApplySSO(t.Context(), account.As(pr), account.SSOAlongside); err != nil {
-			t.Fatalf("ApplySSO = %v", err)
-		}
-		if err := f.svc.MigrateSSO(t.Context(), account.SSOForLinked); err != nil {
-			t.Fatalf("MigrateSSO = %v", err)
-		}
-		if mode, set := modeOf(t, f.mem); mode != account.SSOAlongside || !set {
-			t.Errorf("mode = %v, set %t; want the owner's alongside", mode, set)
-		}
-		if n := len(eventsOf(f.events, account.EventSSOModeChanged)); n != 1 {
-			t.Errorf("%d sso_mode_changed, want the owner's one", n)
-		}
-	})
-	t.Run("retries_after_refusal", func(t *testing.T) {
-		t.Parallel()
-		var on atomic.Bool
-		rig := rigFor(t, "subject-y")
-		f := newOIDCFixture(t, rig, pwOptions{edit: func(c *account.Config) {
-			c.OIDC = oidc.Method(func() *oidc.Provider {
-				if on.Load() {
-					return rig.provider
-				}
-				return nil
-			})
-		}})
-		passwordOwner(t, f.pwFixture, "root")
-		if err := f.svc.MigrateSSO(t.Context(), account.SSOForLinked); !errors.Is(err, account.ErrOIDCUnavailable) {
-			t.Fatalf("MigrateSSO with the provider off = %v", err)
-		}
-		if _, set := modeOf(t, f.mem); set {
-			t.Fatal("a refused migration set the mode")
-		}
-		on.Store(true)
-		if err := f.svc.MigrateSSO(t.Context(), account.SSOForLinked); err != nil {
-			t.Fatalf("MigrateSSO once configured = %v", err)
-		}
-		if mode, _ := modeOf(t, f.mem); mode != account.SSOForLinked {
-			t.Errorf("mode = %v", mode)
-		}
-	})
-	t.Run("owner_commits_while_migration_waits", func(t *testing.T) {
-		t.Parallel()
-		fs := newFaultStore()
-		f := newOIDCFixture(t, rigFor(t, "subject-y"), pwOptions{store: fs})
-		root := passwordOwner(t, f.pwFixture, "root")
-		pr, _ := f.signedInVia(t, root, access.MethodPassword)
-		entered, release := fs.holdUpdate()
-		done := make(chan error, 1)
-		go func() { done <- f.svc.MigrateSSO(context.Background(), account.SSOForLinked) }()
-		<-entered
-		applied := make(chan error, 1)
-		go func() { applied <- f.svc.ApplySSO(context.Background(), account.As(pr), account.SSOAlongside) }()
-		if err := <-applied; err != nil {
-			t.Fatalf("ApplySSO = %v", err)
-		}
-		release()
-		if err := <-done; err != nil {
-			t.Fatalf("MigrateSSO = %v", err)
-		}
-		if mode, set := modeOf(t, fs.mem); mode != account.SSOAlongside || !set {
-			t.Errorf("mode = %v, set %t; want the owner's alongside", mode, set)
-		}
-	})
 }
 
 // ApplySSO reads Config.OIDC before its Update opens.
@@ -933,7 +838,7 @@ func TestSetOwnerUnderMode(t *testing.T) {
 		}
 		out, err := f.step1(t.Context(), localClient, "boss", issued.Password.Reveal())
 		p := pending(t, out, err, account.NextSetCredential, access.MethodPassword)
-		set, err := f.svc.SetCredentialPassword(t.Context(), localClient, p.Ticket, access.NewSecret(newPassword))
+		set, err := f.svc.SetCredentialPassword(t.Context(), localClient, p.Ticket, masked.NewSecret(newPassword))
 		if err != nil || set.CredentialSet == nil || set.CredentialSet.User.ID != boss.ID {
 			t.Fatalf("SetCredentialPassword = %+v, %v; want boss's password set", set, err)
 		}
@@ -952,7 +857,7 @@ func TestLastMethodUnderMode(t *testing.T) {
 		f, root := modeFixture(t, pwOptions{})
 		linkIdentity(t, f.mem, storedUser(t, f.mem, root.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "root"})
 		pr, _ := f.signedInVia(t, root, access.MethodPassword)
-		if _, err := f.svc.RemovePassword(t.Context(), localClient, pr, access.NewSecret(goodPassword)); !errors.Is(err, account.ErrLastMethod) {
+		if _, err := f.svc.RemovePassword(t.Context(), localClient, pr, masked.NewSecret(goodPassword)); !errors.Is(err, account.ErrLastMethod) {
 			t.Errorf("an owner removing its one local method = %v, want ErrLastMethod", err)
 		}
 	})
@@ -1002,7 +907,7 @@ func TestLinkUnderMode(t *testing.T) {
 	}
 	for path, link := range paths {
 		for _, mode := range []account.SSOMode{account.SSOAlongside, account.SSOForLinked} {
-			t.Run(path+"_"+mode.String(), func(t *testing.T) {
+			t.Run(path+"_"+string(mode), func(t *testing.T) {
 				t.Parallel()
 				f, u := linkFixture(t, pwOptions{rules: rulesWith(func(r *account.Rules) { r.RevokeKeysOnCredentialChange = true })})
 				addPasskey(t, f.mem, u, rpID)
@@ -1114,7 +1019,7 @@ func TestUsersLocalMethodsDormant(t *testing.T) {
 		{account.SSOOnly, map[int64]bool{root.ID: false, linked.ID: true, plain.ID: true}},
 	} {
 		storeMode(t, f.mem, tc.mode)
-		rows, err := f.svc.Users(t.Context(), pr, account.UserFilter{})
+		rows, err := items(f.svc.Users(t.Context(), pr, account.UserFilter{}, account.PageRequest{}))
 		if err != nil {
 			t.Fatalf("Users = %v", err)
 		}

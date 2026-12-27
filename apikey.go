@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/cplieger/go/masked"
 )
 
 // ErrInvalidAPIKey is returned when an API key cannot be verified.
@@ -28,7 +30,7 @@ const keyDisplayPrefixLength = 8
 // DisplayPrefix and DisplaySuffix are what a store keeps.
 type GeneratedKey struct {
 	// Plaintext is the prefix followed by 64 hex characters (256 random bits).
-	Plaintext Secret
+	Plaintext masked.Secret
 	// Hash is the [APIKeyHash] of Plaintext.
 	Hash Hash
 	// DisplayPrefix is the first 8 bytes of Plaintext, all ASCII.
@@ -47,7 +49,7 @@ func GenerateAPIKey(prefix string) (GeneratedKey, error) {
 	}
 	plaintext := prefix + generateRandomHex(apiKeyRandomBytes)
 	return GeneratedKey{
-		Plaintext:     NewSecret(plaintext),
+		Plaintext:     masked.NewSecret(plaintext),
 		Hash:          APIKeyHash(plaintext),
 		DisplayPrefix: plaintext[:keyDisplayPrefixLength],
 		DisplaySuffix: plaintext[len(plaintext)-4:],

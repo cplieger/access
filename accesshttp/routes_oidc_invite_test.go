@@ -6,6 +6,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/go/masked"
 )
 
 // TestInviteAcceptOIDC accepts an invite by SSO through the routes: POST
@@ -15,7 +16,7 @@ func TestInviteAcceptOIDC(t *testing.T) {
 	t.Run("signs_in_the_invited_account", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
-		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		idp := e.useIdP(t, accesstest.IdPOptions{})
 		token := e.invite(t)
 		b := newBrowser(t)
 		cb := authorize(t, idp, e.startInvite(t, b, token))
@@ -43,7 +44,7 @@ func TestInviteAcceptOIDC(t *testing.T) {
 	t.Run("failure_returns_to_sign_in", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
-		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		idp := e.useIdP(t, accesstest.IdPOptions{})
 		token := e.invite(t)
 		b := newBrowser(t)
 		cb := authorize(t, idp, e.startInvite(t, b, token))
@@ -57,7 +58,7 @@ func TestInviteAcceptOIDC(t *testing.T) {
 	t.Run("create_without_pending", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
-		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		e.useIdP(t, accesstest.IdPOptions{})
 		rt := e.route(t, "authOIDCCreatePending")
 		w := do(rt, request(rt, jsonBody(t, PendingCreateRequest{Attempt: noAttempt, Username: "x"})))
 		if errs := e.errs.all(); w.Code != http.StatusNotFound || len(errs) != 1 || errs[0].Code != access.CodeNotFound {
@@ -67,7 +68,7 @@ func TestInviteAcceptOIDC(t *testing.T) {
 }
 
 // wantInviteSpent fails unless the invite token is no longer stored.
-func (e *env) wantInviteSpent(t *testing.T, token access.Secret) {
+func (e *env) wantInviteSpent(t *testing.T, token masked.Secret) {
 	t.Helper()
 	if _, found, err := e.mem.OneTimeTokenByHash(t.Context(), access.NewHash(storedHash(token))); err != nil || found {
 		t.Errorf("the invite is still stored (%t, %v) after its acceptance", found, err)

@@ -10,6 +10,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // registration is the rules with registration in mode, over a store whose
@@ -53,7 +54,7 @@ func (e *env) signUpFinish(t *testing.T, name string, edit func([]byte) []byte, 
 // the rule.
 func (e *env) registrationDraftTicket(t testing.TB) string {
 	t.Helper()
-	out, err := e.svc.RegisterPassword(t.Context(), account.Client{Secure: true}, account.Registration{Username: "carol", Password: access.NewSecret(testPassword)})
+	out, err := e.svc.RegisterPassword(t.Context(), account.Client{Secure: true}, account.Registration{Username: "carol", Password: masked.NewSecret(testPassword)})
 	if err != nil || out.Pending == nil {
 		t.Fatalf("RegisterPassword = %v, want a draft", err)
 	}

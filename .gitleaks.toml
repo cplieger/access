@@ -20,3 +20,14 @@ targetRules = ["generic-api-key"]
 paths = [
   '''^webauthn/testdata/vectors/[^/]+\.json$''',
 ]
+
+# account/testdata/upgrade/ holds one user's records as the releases before
+# go/sealed stored them: the throwaway sealer key, TOTP secret and password
+# they were made with, published so the upgrade test reproduces them. They
+# guard nothing. Only generic-api-key is relaxed, only for those files.
+[[allowlists]]
+description = "Upgrade fixture: a throwaway sealer key and TOTP secret written to reproduce a record sealed before go/sealed, not credentials."
+targetRules = ["generic-api-key"]
+paths = [
+  '''^account/testdata/upgrade/[^/]+\.json$''',
+]

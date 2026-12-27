@@ -94,7 +94,7 @@ func TestMethod_OIDCCore3_1_intents(t *testing.T) {
 			}
 			b := newBrowser(t)
 			began := httptest.NewRecorder()
-			authURL, err := set.Begin(began, httptest.NewRequest(http.MethodPost, b.app.String()+"auth/start", nil), b.session, req)
+			authURL, err := set.Begin(began, httptest.NewRequest(http.MethodPost, b.app.String()+"auth/start", nil), b.session, b.flow, req)
 			if err != nil {
 				t.Fatalf("Begin: %v", err)
 			}
@@ -104,7 +104,7 @@ func TestMethod_OIDCCore3_1_intents(t *testing.T) {
 			for _, c := range b.jar.Cookies(b.app) {
 				back.AddCookie(c)
 			}
-			flow, claims, err := set.Finish(httptest.NewRecorder(), back, b.session, cb)
+			flow, claims, err := set.Finish(httptest.NewRecorder(), back, b.session, b.flow, cb)
 			if err != nil {
 				t.Fatalf("Finish: %v", err)
 			}

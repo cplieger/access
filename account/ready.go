@@ -40,10 +40,10 @@ func (s *Service) CheckSecondFactorReady(ctx context.Context, c Client, p access
 
 // usableFactorHeld reports whether u, read through tx under r, holds a
 // second factor that signs in now, whatever Rules.RequireSecondFactor says:
-// a usable TOTP or a usable passkey, neither while the stored mode keeps u
+// a usable TOTP or a usable passkey, neither while the mode in force keeps u
 // dormant.
 func (s *Service) usableFactorHeld(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
-	mode, err := storedMode(ctx, tx)
+	mode, err := s.modeIn(ctx, tx)
 	if err != nil || mode.dormantFor(u) {
 		return false, err
 	}

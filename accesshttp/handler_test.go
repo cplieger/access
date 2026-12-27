@@ -13,6 +13,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // requireNoStore checks that the response w sent carries Cache-Control:
@@ -65,7 +66,7 @@ func TestNoStoreEverywhere(t *testing.T) {
 	}
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		idp := e.useIdP(t, accesstest.IdPOptions{})
 		e.createUser(t, "alice", access.RoleAdmin)
 		e.linkUser(t, "alice", idpIdentity(testIssuer))
 		for _, tc := range []struct {
@@ -114,7 +115,7 @@ func (c *countingAccount) PasswordLogin(ctx context.Context, cl account.Client, 
 	return c.accountAPI.PasswordLogin(ctx, cl, in)
 }
 
-func (c *countingAccount) RemovePassword(ctx context.Context, cl account.Client, p access.Principal, current access.Secret) (account.Issued, error) {
+func (c *countingAccount) RemovePassword(ctx context.Context, cl account.Client, p access.Principal, current masked.Secret) (account.Issued, error) {
 	c.calls.Add(1)
 	return c.accountAPI.RemovePassword(ctx, cl, p, current)
 }

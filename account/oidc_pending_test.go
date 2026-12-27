@@ -9,14 +9,15 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 // TestPendingCookie_RFC6265bis: a not-linked callback on a secure request
@@ -36,62 +37,85 @@ func TestPendingCookie_RFC6265bis(t *testing.T) {
 	}
 }
 
-// TestPendingLifetime: the pending link opens for ten minutes after its
-// callback on Config.Now, the clock every other expiry of the Service
-// reads, and not after.
-func TestPendingLifetime(t *testing.T) {
-	t.Parallel()
-	var ahead atomic.Int64
-	f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: func(c *account.Config) {
-		c.Now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
-	}})
-	cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
-	ahead.Store(int64(10*time.Minute - 5*time.Second))
-	if _, err := f.svc.PendingOIDC(localClient, pendingRequest(t.Context(), cookie)); err != nil {
-		t.Errorf("PendingOIDC just inside ten minutes on Config.Now = %v, want the link", err)
-	}
-	ahead.Store(int64(10*time.Minute + 5*time.Second))
-	if _, err := f.svc.PendingOIDC(localClient, pendingRequest(t.Context(), cookie)); !errors.Is(err, account.ErrNotFound) {
-		t.Errorf("PendingOIDC past ten minutes on Config.Now = %v, want ErrNotFound", err)
-	}
-}
-
-// TestPendingSealer: under one Config.PendingSealer a pending link set
-// before a restart opens after it; under the ephemeral sealer a nil one
-// gives, it does not.
-func TestPendingSealer(t *testing.T) {
+// docs/configuration.md, "The key file": the pending cookie lasts ten
+// minutes from its callback, on go/sealed's clock (Seal's ttl, Open's
+// ErrExpired).
+func TestPendingLinkExpiresInTenMinutes(t *testing.T) {
 	t.Parallel()
 	rig := newOIDCRig(t, accesstest.IdPOptions{})
-	key, err := access.NewSealer(access.GenerateSealerKey())
-	if err != nil {
-		t.Fatalf("NewSealer: %v", err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		f := newOIDCFixture(t, rig, pwOptions{})
+		cookie := pendingOf(t, f.svc, rig.identity())
+		time.Sleep(10*time.Minute - time.Second)
+		if _, err := f.svc.PendingOIDC(localClient, pendingRequest(t.Context(), cookie)); err != nil {
+			t.Errorf("PendingOIDC a second before ten minutes = %v, want the link", err)
+		}
+		time.Sleep(time.Second)
+		if _, err := f.svc.PendingOIDC(localClient, pendingRequest(t.Context(), cookie)); !errors.Is(err, account.ErrNotFound) {
+			t.Errorf("PendingOIDC at ten minutes = %v, want ErrNotFound", err)
+		}
+	})
+}
+
+// go/sealed's README, "Values": the pending cookie's sealer is derived from
+// Config.Sealer under its own label, so a link set before a restart over the
+// same key file opens after it, and one under another key file does not.
+func TestPendingLinkSurvivesARestart(t *testing.T) {
+	t.Parallel()
+	rig := newOIDCRig(t, accesstest.IdPOptions{})
+	keys := sealed.NewEphemeral()
 	// One store across the restarts, as a deployment keeps its store, with
 	// one Service over it at a time.
 	fs := newFaultStore()
 	var live *oidcFixture
-	service := func(sealer *access.Sealer) *oidcFixture {
+	service := func(sealer *sealed.Sealer) *oidcFixture {
 		t.Helper()
 		if live != nil {
 			if err := live.svc.Shutdown(t.Context()); err != nil {
 				t.Fatalf("Shutdown: %v", err)
 			}
 		}
-		live = newOIDCFixture(t, rig, pwOptions{store: fs, edit: func(c *account.Config) { c.PendingSealer = sealer }})
+		live = newOIDCFixture(t, rig, pwOptions{store: fs, edit: func(c *account.Config) { c.Sealer = sealer }})
 		return live
 	}
-	before := service(key)
+	before := service(keys)
 	cookie := notLinked(t, before.svc, localClient, before.signInFlow(t))
-	if v, err := service(key).svc.PendingOIDC(localClient, pendingRequest(t.Context(), cookie)); err != nil || v.Issuer != oidcIssuer {
-		t.Errorf("PendingOIDC after a restart under the same PendingSealer = %+v, %v; want the link", v, err)
+	if v, err := service(keys).svc.PendingOIDC(localClient, pendingRequest(t.Context(), cookie)); err != nil || v.Issuer != oidcIssuer {
+		t.Errorf("PendingOIDC after a restart over the same Config.Sealer = %+v, %v; want the link", v, err)
 	}
-	if _, err := service(nil).svc.PendingOIDC(localClient, pendingRequest(t.Context(), cookie)); !errors.Is(err, account.ErrNotFound) {
-		t.Errorf("PendingOIDC after a restart under an ephemeral sealer = %v, want ErrNotFound", err)
+	if _, err := service(sealed.NewEphemeral()).svc.PendingOIDC(localClient, pendingRequest(t.Context(), cookie)); !errors.Is(err, account.ErrNotFound) {
+		t.Errorf("PendingOIDC after a restart over another Config.Sealer = %v, want ErrNotFound", err)
 	}
-	ephemeral := service(nil)
-	cookie = notLinked(t, ephemeral.svc, localClient, ephemeral.signInFlow(t))
-	if _, err := service(nil).svc.PendingOIDC(localClient, pendingRequest(t.Context(), cookie)); !errors.Is(err, account.ErrNotFound) {
-		t.Errorf("an ephemeral sealer's link after a restart = %v, want ErrNotFound", err)
+}
+
+// docs/configuration.md, "The key file": the pending cookie's sealer is
+// Config.Sealer derived under access/pending-link, so its payload sealed on
+// a sealer derived under another of access's labels, or on Config.Sealer
+// itself, does not open as a pending link.
+func TestPendingLinkOpensOnlyUnderItsLabel(t *testing.T) {
+	t.Parallel()
+	f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
+	cookie := pendingOf(t, f.svc, f.rig.identity())
+	payload := account.PendingPayload(t, f.svc, cookie)
+	for name, s := range map[string]*sealed.Sealer{
+		"its_label":    f.cfg.Sealer.Derive("access/pending-link"),
+		"the_flow":     f.cfg.Sealer.Derive("access/oidc-flow"),
+		"the_device":   f.cfg.Sealer.Derive("access/device"),
+		"the_key_file": f.cfg.Sealer,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			value, err := s.Seal("access/pending-link", payload, time.Minute)
+			if err != nil {
+				t.Fatalf("Seal: %v", err)
+			}
+			resealed := *cookie
+			resealed.Value = value
+			_, err = f.svc.PendingOIDC(localClient, pendingRequest(t.Context(), &resealed))
+			if want := name == "its_label"; (err == nil) != want {
+				t.Errorf("PendingOIDC of the payload resealed on %s = %v, want opened %t", name, err, want)
+			}
+		})
 	}
 }
 
@@ -143,18 +167,15 @@ func TestPendingTooLarge(t *testing.T) {
 	}
 	const sealRefused = 4 << 10
 	over := callback(t, strings.Repeat("u", sealRefused))
-	if over.payload <= access.MaxSealPayload {
-		t.Fatalf("a %d-byte hint gave a %d-byte payload, want one past MaxSealPayload", sealRefused, over.payload)
+	if over.payload <= sealed.MaxPayload {
+		t.Fatalf("a %d-byte hint gave a %d-byte payload, want one past sealed.MaxPayload", sealRefused, over.payload)
 	}
 	overhead := over.payload - sealRefused
-	// The value is the unpadded base64url of the nonce, the expiry frame,
-	// the payload and the tag, 40 octets besides the payload.
-	sealed := func(payload int) int { return ((payload+40)*8 + 5) / 6 }
 	// hintFor is the hint whose cookie's name and value are total octets.
 	hintFor := func(t *testing.T, total int) string {
 		t.Helper()
-		for p := overhead; p <= access.MaxSealPayload; p++ {
-			if len(over.name)+sealed(p) == total {
+		for p := overhead; p <= sealed.MaxPayload; p++ {
+			if len(over.name)+sealed.ExpiringLen(p) == total {
 				return strings.Repeat("u", p-overhead)
 			}
 		}
@@ -164,10 +185,10 @@ func TestPendingTooLarge(t *testing.T) {
 	t.Run("seal_refuses", func(t *testing.T) { refused(t, over) })
 	t.Run("cookie_over_4096", func(t *testing.T) {
 		t.Parallel()
-		a := callback(t, strings.Repeat("u", access.MaxSealPayload-overhead))
+		a := callback(t, strings.Repeat("u", sealed.MaxPayload-overhead))
 		refused(t, a)
-		if a.payload != access.MaxSealPayload {
-			t.Errorf("payload %d, want MaxSealPayload, which Seal accepts", a.payload)
+		if a.payload != sealed.MaxPayload {
+			t.Errorf("payload %d, want sealed.MaxPayload, which Seal accepts", a.payload)
 		}
 	})
 	t.Run("fits_at_4096", func(t *testing.T) {

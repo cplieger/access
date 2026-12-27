@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/masked"
 )
 
 // countedMethods are the methods with failure records: a creating Update
@@ -35,7 +36,7 @@ func canonicalUsername(name string) (string, error) {
 // then the breach check per r.Breach. A caller whose ctx ended during the
 // breach check gets that context's error under either mode, with no WARN:
 // fail-open covers only the breach service failing to answer.
-func (s *Service) checkPassword(ctx context.Context, r opRules, username string, pw access.Secret) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) checkPassword(ctx context.Context, r opRules, username string, pw masked.Secret) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	text := pw.Reveal()
 	if err := access.ValidatePasswordLength(text); err != nil {
 		return err

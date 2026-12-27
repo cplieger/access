@@ -10,6 +10,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // ruleOff is ruleOn with the second-factor rule off.
@@ -41,10 +42,10 @@ type acceptAnswer struct {
 	hashes int64
 }
 
-func acceptOnce(t *testing.T, f *sfFixture, token access.Secret) acceptAnswer {
+func acceptOnce(t *testing.T, f *sfFixture, token masked.Secret) acceptAnswer {
 	t.Helper()
 	before := f.counted.hashed.Load()
-	_, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: token, Password: access.NewSecret(goodPassword)})
+	_, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: token, Password: masked.NewSecret(goodPassword)})
 	if !errors.Is(err, access.ErrTokenInvalid) {
 		t.Fatalf("AcceptInvitePassword = %v, want access.ErrTokenInvalid", err)
 	}
@@ -70,7 +71,7 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 		if _, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{}, 0); !errors.As(err, &ue) || ue.Reason != account.ReasonEmpty {
 			t.Errorf("CreateInvite with no name = %v, want the empty-name UsernameError", err)
 		}
-		if listed, err := w.f.svc.Tokens(t.Context(), w.pr); err != nil || len(listed) != 0 {
+		if listed, err := items(w.f.svc.Tokens(t.Context(), w.pr, account.PageRequest{})); err != nil || len(listed) != 0 {
 			t.Errorf("Tokens = %+v, %v; want none stored", listed, err)
 		}
 		if evs := w.f.events.all()[before:]; len(evs) != 0 {
@@ -84,7 +85,7 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
-		listed, err := w.f.svc.Tokens(t.Context(), w.pr)
+		listed, err := items(w.f.svc.Tokens(t.Context(), w.pr, account.PageRequest{}))
 		if err != nil || len(listed) != 1 || listed[0].Token.Username != "newcomer" || listed[0].Token.Role != access.RoleAdmin {
 			t.Fatalf("Tokens = %+v, %v; want the invite naming newcomer as an admin", listed, err)
 		}
@@ -103,7 +104,7 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 				if err != nil {
 					t.Fatalf("CreateInvite(carol) = %v", err)
 				}
-				if _, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: spent.Plaintext, Password: access.NewSecret(goodPassword)}); err != nil {
+				if _, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: spent.Plaintext, Password: masked.NewSecret(goodPassword)}); err != nil {
 					t.Fatalf("AcceptInvitePassword(carol) = %v", err)
 				}
 				if rules.RequireSecondFactor {
@@ -157,7 +158,7 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 			t.Fatalf("CreateInvite = %v", err)
 		}
 		before := len(f.events.all())
-		if _, err := svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)}); !errors.Is(err, access.ErrTokenInvalid) {
+		if _, err := svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: masked.NewSecret(goodPassword)}); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("an acceptance whose name was taken before its commit = %v, want access.ErrTokenInvalid", err)
 		}
 		if n := userCount(t, f.fixture); n != 2 {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 const (
@@ -18,8 +19,8 @@ const (
 
 // SetupPassword is the input of SetupWithPassword.
 type SetupPassword struct {
-	Token    access.Secret // zero when the setup rule asks for none
-	Password access.Secret
+	Token    masked.Secret // zero when the setup rule asks for none
+	Password masked.Secret
 	Username string
 }
 
@@ -38,11 +39,11 @@ func tokenTTL(ttl, def time.Duration) (time.Duration, error) {
 }
 
 // tokenHash is the stored hash of a presented one-time token.
-func tokenHash(token access.Secret) access.Hash {
+func tokenHash(token masked.Secret) access.Hash {
 	return access.NewHash(access.HexSHA256(token.Reveal()))
 }
 
-// State reports whether setup is needed, the stored SSO mode, the
+// State reports whether setup is needed, the SSO mode in force, the
 // registration mode a registration would meet, the single sign-on
 // provider's name, which sign-in methods c's transport admits, and what
 // HTTPS would add: a plain c is admitted none. It checks no transport, so
@@ -56,7 +57,7 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) { //nolint
 	if err != nil {
 		return State{}, storeErr(err)
 	}
-	mode, err := storedMode(ctx, s.store)
+	mode, err := s.modeIn(ctx, s.store)
 	if err != nil {
 		return State{}, storeErr(err)
 	}
@@ -89,16 +90,16 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) { //nolint
 // (ErrSetupComplete). It asks no Policy: the token creates the account only
 // through setup's own Policy call. It voids every earlier setup token. A
 // ttl of 0 means 24h; one above 7 × 24h is ErrTTLTooLong.
-func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duration) (access.Secret, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duration) (masked.Secret, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	if _, err := s.begin(); err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	if err := outOfBandOnly(OpCreateUser, a); err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	ttl, err := tokenTTL(ttl, defaultSetupTTL)
 	if err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	plaintext, rec := access.NewOneTimeToken(access.PurposeSetup, ttl, s.now())
 	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
@@ -119,7 +120,7 @@ func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duratio
 		return nil
 	})
 	if err != nil {
-		return access.Secret{}, err
+		return masked.Secret{}, err
 	}
 	return plaintext, nil
 }
@@ -205,7 +206,7 @@ func createdAt(u *access.User, sess *access.Session) time.Time {
 // hash nor a ceremony: the user count, the token when the rule asks for
 // one, then the username rule. It returns the hash of the token setup must
 // spend, zero when the rule asks for none, and the canonical username.
-func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token access.Secret, name string) (spend access.Hash, username string, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
+func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token masked.Secret, name string) (spend access.Hash, username string, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
 	n, err := s.store.UserCount(ctx)
 	if err != nil {
 		return access.Hash{}, "", storeErr(err)
@@ -285,7 +286,7 @@ func spendSetupToken(ctx context.Context, tx Tx, spend access.Hash, now time.Tim
 // peekSetupToken requires a presented, unexpired setup token without
 // consuming it: ErrSetupTokenRequired when none was presented, else
 // access.ErrTokenInvalid.
-func (s *Service) peekSetupToken(ctx context.Context, token access.Secret) error {
+func (s *Service) peekSetupToken(ctx context.Context, token masked.Secret) error {
 	if token.IsZero() {
 		return ErrSetupTokenRequired
 	}

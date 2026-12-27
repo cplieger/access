@@ -10,6 +10,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // shownForm is the display form: four groups of four Crockford
@@ -212,7 +213,7 @@ func TestSetTemporaryPassword(t *testing.T) {
 			t.Fatalf("a second SetTemporaryPassword = %v", err)
 		}
 		rec, _ := tempRecord(t, f.mem, u.ID)
-		strip := func(s access.Secret) string { return strings.ReplaceAll(s.Reveal(), "-", "") }
+		strip := func(s masked.Secret) string { return strings.ReplaceAll(s.Reveal(), "-", "") }
 		if first.Password.Reveal() == second.Password.Reveal() {
 			t.Fatal("two issues drew the same secret")
 		}
@@ -300,7 +301,7 @@ func TestSetTemporaryPasswordDormant(t *testing.T) {
 	// A linked non-owner under SSOForLinked and SSOOnly is refused
 	// (ErrSSOOnly, linked), and nothing is written.
 	for _, mode := range []account.SSOMode{account.SSOForLinked, account.SSOOnly} {
-		t.Run("linked_under_"+mode.String(), func(t *testing.T) {
+		t.Run("linked_under_"+string(mode), func(t *testing.T) {
 			t.Parallel()
 			f := issueFixture(t, account.Rules{}, nil)
 			mustOwner(t, f.mem, "root")
@@ -436,7 +437,7 @@ func TestUsersSecondFactorRows(t *testing.T) {
 	if err := f.mem.SetTemporaryPassword(t.Context(), access.TemporaryPassword{UserID: bob.ID, Hash: access.NewHash("old"), CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: now.Add(-time.Hour)}); err != nil {
 		t.Fatalf("SetTemporaryPassword: %v", err)
 	}
-	users, err := f.svc.Users(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.UserFilter{})
+	users, err := items(f.svc.Users(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.UserFilter{}, account.PageRequest{}))
 	if err != nil {
 		t.Fatalf("Users = %v", err)
 	}

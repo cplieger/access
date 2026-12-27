@@ -5,6 +5,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 // StepUpPassword re-proves p's user with password and rotates p's session to
@@ -15,13 +16,13 @@ import (
 // The attempt is limited on the account and device and counted like
 // PasswordLogin's without an allowance slot. A wrong or locked password is
 // ErrInvalidCredentials, a session rotated or ended meanwhile ErrSessionGone.
-func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Principal, password access.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Principal, password masked.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.passwordStepUpAdmitted(ctx, c, p)
 	if err != nil {
 		return Issued{}, err
 	}
 	canonical := p.User.Username
-	res, err := s.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.AccountKey(canonical), Device: c.Device})
+	res, err := s.attempt(ctx, ratelimit.Attempt{OmitIP: true}, canonical, c)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -35,7 +36,7 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 		if commitErr != nil {
 			return commitErr
 		}
-		if modeErr := requireLocal(ctx, tx, u, ErrSSOOnly); modeErr != nil {
+		if modeErr := s.requireLocal(ctx, tx, u, ErrSSOOnly); modeErr != nil {
 			return modeErr
 		}
 		if heldErr := s.refuseHeld(ctx, tx, r, u); heldErr != nil {
@@ -56,7 +57,7 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 		return Issued{}, err
 	}
 	a.res.Succeed()
-	device := s.deviceCookie(p.User.Username, c)
+	device := s.deviceCookie(p.User, c)
 	return Issued{Token: rot.token, DeviceCookie: device, Session: rot.session}, nil
 }
 

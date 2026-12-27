@@ -17,7 +17,7 @@ func TestExportsAreClosed(t *testing.T) {
 	t.Parallel()
 	want := []string{
 		"Config", "Config.Validate", "ErrConfigInvalid", "Method",
-		"NewProvider", "Provider", "Provider.Issuer", "Provider.LogValue",
+		"NewProvider", "Provider", "Provider.Issuer", "Provider.LogValue", "Provider.Format",
 	}
 	got := slices.DeleteFunc(golist.Exported(t, "github.com/cplieger/access/oidc"), func(name string) bool {
 		typ, method, isMethod := strings.Cut(name, ".")

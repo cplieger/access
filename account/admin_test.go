@@ -10,6 +10,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/masked"
 )
 
 // writeCalls names every faultStore call that writes.
@@ -78,9 +79,9 @@ func fastHasher(t testing.TB) *access.Hasher {
 }
 
 // accept redeems an invite with goodPassword.
-func (f *fixture) accept(t testing.TB, token access.Secret) (account.SignedIn, error) {
+func (f *fixture) accept(t testing.TB, token masked.Secret) (account.SignedIn, error) {
 	t.Helper()
-	return completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: token, Password: access.NewSecret(goodPassword)}))
+	return completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: token, Password: masked.NewSecret(goodPassword)}))
 }
 
 func TestUpdateUser(t *testing.T) {
@@ -141,7 +142,7 @@ func TestUpdateUser(t *testing.T) {
 		if err != nil {
 			t.Fatalf("UpdateUser = %v", err)
 		}
-		rows, err := w.f.svc.Users(t.Context(), w.pr, account.UserFilter{})
+		rows, err := items(w.f.svc.Users(t.Context(), w.pr, account.UserFilter{}, account.PageRequest{}))
 		if err != nil {
 			t.Fatalf("Users = %v", err)
 		}
@@ -396,7 +397,7 @@ func TestSingleOwnerRefusesAdminOps(t *testing.T) {
 	if u := stored(t, w.f, w.alice.ID); u == nil || !u.Enabled {
 		t.Error("alice changed under SingleOwnerPolicy")
 	}
-	if _, err := w.f.svc.Users(t.Context(), w.pr, account.UserFilter{}); err != nil {
+	if _, err := items(w.f.svc.Users(t.Context(), w.pr, account.UserFilter{}, account.PageRequest{})); err != nil {
 		t.Errorf("Users from the owner = %v, want nil", err)
 	}
 }
@@ -408,7 +409,7 @@ func TestUsersMethods(t *testing.T) {
 	pw := passwordUser(t, w.f.mem, fastHasher(t), "pat", goodPassword)
 	addPasskey(t, w.f.mem, pw, "example.com")
 	addPasskey(t, w.f.mem, pw, "example.com")
-	rows, err := w.f.svc.Users(t.Context(), w.pr, account.UserFilter{})
+	rows, err := items(w.f.svc.Users(t.Context(), w.pr, account.UserFilter{}, account.PageRequest{}))
 	if err != nil {
 		t.Fatalf("Users = %v", err)
 	}

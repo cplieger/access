@@ -3,6 +3,7 @@ package accesshttp
 import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // canonical is the username an audit may name: the normalised form, or ""
@@ -36,7 +37,7 @@ func serveSetupPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	token := access.NewSecret(req.Token)
+	token := masked.NewSecret(req.Token)
 	password, err := requireSecret("password", req.Password)
 	if err != nil {
 		return err

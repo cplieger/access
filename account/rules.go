@@ -153,7 +153,7 @@ type Rules struct {
 	Breach BreachMode
 	// Registration is who may create their own account; the zero value is
 	// off. A single-user Policy refuses it on, and so does
-	// CheckRules while the stored SSO mode is SSOOnly.
+	// CheckRules while the SSO mode in force is SSOOnly.
 	Registration RegistrationMode
 	// MaxWaitingRegistrations bounds the accounts waiting for approval: at
 	// it, a registration under RegistrationApproval is ErrRegistrationFull.
@@ -174,10 +174,11 @@ type Rules struct {
 	DisableTOTP bool
 	// RequireSecondFactor makes every password sign-in prove a second
 	// factor, or bind one first; a passkey sign-in meets it already, and an
-	// OIDC one on OIDCMultiFactor's evidence. While it is on, a session
-	// whose sign-in did not (access.Session.MultiFactor) no longer
-	// authenticates and the sweep ends it. It needs Config.TOTP or
-	// Config.Passkeys set. The zero value is off.
+	// OIDC one on OIDCMultiFactor's evidence. Turning it on ends every
+	// session whose sign-in did not (access.Session.MultiFactor) in the
+	// store write that applies it, and while it is applied no such session
+	// authenticates or is created. It needs Config.TOTP or Config.Passkeys
+	// set. The zero value is off.
 	RequireSecondFactor bool
 	// RevokeKeysOnCredentialChange deletes the user's API keys and their
 	// tokens when SetPassword sets or changes the password. Disable and
@@ -217,8 +218,9 @@ const (
 	// deletes, and so the most IDs one call's EventSessionsExpired events
 	// carry together, the most keys one ClearRetiredAPIKeySecrets call
 	// clears, the most entries one PruneLog call of New's log drain or
-	// the sweep removes, and the most waiting accounts one UsersWaiting call
-	// of the sweep reads; each calls again until a call removes fewer.
+	// the sweep removes, the most entries one ListLog call of SecurityLog
+	// reads, and the most waiting accounts one UsersWaiting call of the
+	// sweep reads; each calls again until a call answers fewer.
 	MaxSweepBatch = 1000
 	// DefaultLogMaxAge is Config.LogMaxAge's default.
 	DefaultLogMaxAge = 365 * 24 * time.Hour

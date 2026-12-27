@@ -22,15 +22,16 @@ var notOperations = map[string]string{
 	"RequireRecentAuth":      "principal guard for accesshttp's recent_auth class; reads no store",
 	"RequireRecentFullAuth":  "principal guard for an app's own handler; reads no store",
 	"Shutdown":               "lifecycle: the call every operation's ErrServiceClosed answers to",
+	"Format":                 "printing: writes a fixed name, reads nothing (TestServicePrinting)",
+	"LogValue":               "printing: Format's text for slog, reads nothing (TestServicePrinting)",
 	"AppendLog":              "appends through the caller's Tx inside the app's own transaction, asks no Policy and reads no Rules (TestAppendLog)",
 	"Owner":                  "a single-user read of the store's owner, asking no Policy (TestServiceOwner)",
 	"CheckRules":             "validates a Rules value; reads no store and asks no Policy (TestCheckRules)",
-	"ResealTOTP":             "a key-rotation walk taking no Actor and asking no Policy (TestResealTOTP)",
 	"CheckSecondFactorReady": "a read of the principal's own factors asking no Policy, whose every refusal but a plain request's is ErrEnableWithoutSecondFactor (TestCheckSecondFactorReady)",
 	"UsableMethods":          "reads through the caller's Tx inside the app's own transaction, whose store errors are the app's (TestUsableMethodsRefusals)",
 	"BreakGlass":             "reads through the caller's Tx inside the app's own transaction, asking no Policy, whose store errors are the app's (TestBreakGlassReportsOwners)",
 	"AdmitsSecurityLog":      "the SecurityLog admission alone; reads no store (TestAdmitsSecurityLog)",
-	"EndPendingOIDC":         "clears the pending cookie on the caller's response; reads no store, asks no Policy and refuses nothing (TestPendingLinkSession, TestEndPendingOIDCUnwired)",
+	"EndPendingOIDC":         "clears the pending and flow cookies on the caller's response; reads no store, asks no Policy and refuses nothing (TestPendingLinkSession, TestEndPendingOIDCUnwired)",
 }
 
 func TestOperationsCatalogueCoversService(t *testing.T) {

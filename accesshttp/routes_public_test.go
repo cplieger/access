@@ -15,12 +15,13 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // secureState is want as a secure request reads it: Secure, nothing HTTPS
 // would add, registration off and the password bounds.
 func secureState(want StateResponse) StateResponse {
-	want.Secure, want.HTTPSRequired, want.SSO = true, []account.HTTPSFeature{}, account.SSONameAlongside
+	want.Secure, want.HTTPSRequired, want.SSO = true, []account.HTTPSFeature{}, account.SSOAlongside
 	want.Registration, want.PasswordLength = account.RegistrationNameOff, passwordBounds
 	return want
 }
@@ -91,7 +92,7 @@ func TestRouteAuthState(t *testing.T) {
 	})
 	t.Run("oidc_provider", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		e.useIdP(t, accesstest.IdPOptions{})
 		if got := read(t, e); !reflect.DeepEqual(got, secureState(StateResponse{SetupRequired: true, PasswordLogin: true, OIDCProvider: "Authelia"})) {
 			t.Errorf("state %+v, want the provider named", got)
 		}
@@ -274,7 +275,7 @@ func (c *tokenCounting) AcceptInvitePassword(ctx context.Context, cl account.Cli
 	return c.accountAPI.AcceptInvitePassword(ctx, cl, in)
 }
 
-func (c *tokenCounting) AcceptInviteOIDCBegin(ctx context.Context, cl account.Client, w http.ResponseWriter, r *http.Request, token access.Secret) (string, error) {
+func (c *tokenCounting) AcceptInviteOIDCBegin(ctx context.Context, cl account.Client, w http.ResponseWriter, r *http.Request, token masked.Secret) (string, error) {
 	c.calls.Add(1)
 	return c.accountAPI.AcceptInviteOIDCBegin(ctx, cl, w, r, token)
 }
@@ -334,7 +335,7 @@ func TestRefusedAdmissionHashesNothing(t *testing.T) {
 		{"setup_token_missing", tokenRequired, "authSetupPassword", func(t *testing.T, _ *env) string { return setupPasswordBody(t, "") }, true, access.CodeSetupTokenRequired},
 		{"setup_rate_limited", limited, "authSetupPassword", func(t *testing.T, e *env) string { e.spendAttempt(t); return setupPasswordBody(t, "") }, true, access.CodeRateLimited},
 		{"invite_token_invalid", envOptions{}, "authInviteAcceptPassword", func(t *testing.T, _ *env) string {
-			return inviteBody(t, access.NewSecret("not-an-invite"), testPassword)
+			return inviteBody(t, masked.NewSecret("not-an-invite"), testPassword)
 		}, true, access.CodeTokenInvalid},
 	}
 	for _, tc := range cases {

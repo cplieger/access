@@ -126,8 +126,8 @@ export type PublicKeyCredentialJSON =
 
 /**
  * One method per JSON route of accesshttp, each decoded through wire.ts: a 2xx body that is not
- * the route's type is the fetch instance's "decode" failure. The two redirect routes are
- * navigations, built by oidcSignInURL.
+ * the route's type is the fetch instance's "decode" failure. The one redirect route, the OIDC
+ * callback, is the identity provider's navigation back to the app.
  */
 export interface AuthClient {
   readonly prefix: string;
@@ -177,6 +177,8 @@ export interface AuthClient {
     credential: PublicKeyCredentialJSON,
   ): Promise<ApiResult<SignedInResponse>>;
   logout(): Promise<ApiResult<void>>;
+  /** Sign in by single sign-on: go to the answer's URL. */
+  oidcStartSignIn(r: RedirectRequest): Promise<ApiResult<OIDCStartResponse>>;
   oidcStartLink(r: RedirectRequest): Promise<ApiResult<OIDCStartResponse>>;
   oidcStartStepUp(r: RedirectRequest): Promise<ApiResult<OIDCStartResponse>>;
   /** Renew the pending identity's proof: go to the answer's URL, which returns with oidc=confirmed. */
@@ -290,15 +292,13 @@ export interface AuthClient {
   adminKeys(): Promise<ApiResult<readonly KeyView[]>>;
   adminRevokeKey(id: number): Promise<ApiResult<void>>;
   /**
-   * Newest first, or oldest first when oldestFirst is true; after and before are bounds only.
+   * The first page, newest first, or oldest first when oldestFirst is true.
    * kinds empty or absent is every kind.
    */
   adminSecurityLog(q?: {
     readonly user?: number;
     readonly actor?: number;
     readonly actorKey?: number;
-    readonly after?: number;
-    readonly before?: number;
     readonly kinds?: readonly string[];
     readonly limit?: number;
     readonly oldestFirst?: boolean;
@@ -395,6 +395,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     loginPasskeyFinish: (c, cred) =>
       json("POST", p("/login/passkey/finish"), parseSignedInResponse, finish(c, cred)),
     logout: () => empty("POST", p("/logout")),
+    oidcStartSignIn: (r) => json("POST", o("/start/signin"), parseOIDCStartResponse, { body: r }),
     oidcStartLink: (r) => json("POST", o("/start/link"), parseOIDCStartResponse, { body: r }),
     oidcStartStepUp: (r) => json("POST", o("/start/stepup"), parseOIDCStartResponse, { body: r }),
     oidcStartConfirm: (r) => json("POST", o("/start/confirm"), parseOIDCStartResponse, { body: r }),
@@ -477,8 +478,6 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
             user: num(q?.user),
             actor: num(q?.actor),
             actor_key: num(q?.actorKey),
-            after: num(q?.after),
-            before: num(q?.before),
             kinds: q?.kinds === undefined || q.kinds.length === 0 ? undefined : q.kinds.join(","),
             limit: num(q?.limit),
             oldest_first: q?.oldestFirst === true ? "true" : undefined,

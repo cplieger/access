@@ -19,6 +19,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // scoped configures the non-empty key scopes and lists them, with read,
@@ -46,12 +47,22 @@ const (
 var allScopes = scoped(scopeAdminName, scopeUsersName, scopeKeysName)
 
 // keyPrincipal is what the Authenticator grants key.
-func (e *env) keyPrincipal(t testing.TB, key access.Secret) access.Principal {
+func (e *env) keyPrincipal(t testing.TB, key masked.Secret) access.Principal {
 	t.Helper()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, testOrigin+"/", http.NoBody)
-	p, err := e.authn.Authenticate(bearer(r, key))
+	p, err := e.authn.Authenticate(withBearer(r, key))
 	if err != nil {
 		t.Fatalf("Authenticate(key): %v", err)
+	}
+	return p
+}
+
+// keyUsed is keyPrincipal on a request a route admitted: its use recorded.
+func (e *env) keyUsed(t testing.TB, key masked.Secret) access.Principal {
+	t.Helper()
+	p := e.keyPrincipal(t, key)
+	if err := e.authn.RecordUse(t.Context(), p); err != nil {
+		t.Fatalf("RecordUse: %v", err)
 	}
 	return p
 }
@@ -261,7 +272,7 @@ func TestAdminTokensListsLiveTokens(t *testing.T) {
 	e.createUser(t, "bob", access.RoleUser)
 	rootID := e.user(t, "root").ID
 	k1 := e.mintKey(t, "root", account.NewKey{Label: "k1", Scopes: []string{scopeUsersName, scopeKeysName}})
-	mintBy := func(parent access.Secret, label string, scopes ...string) account.CreatedKey {
+	mintBy := func(parent masked.Secret, label string, scopes ...string) account.CreatedKey {
 		created, err := e.svc.CreateAPIKey(t.Context(), account.As(e.keyPrincipal(t, parent)), rootID, account.NewKey{Label: label, Scopes: scopes})
 		if err != nil {
 			t.Fatalf("CreateAPIKey(%s): %v", label, err)
@@ -340,7 +351,7 @@ func TestAdminTokensListsLiveTokens(t *testing.T) {
 	t.Run("refused", func(t *testing.T) {
 		alice := e.sessionCookie(t, "alice")
 		for _, name := range []string{"authAdminTokens", "authAdminUsers"} {
-			keyW := do(e.route(t, name), bearer(e.post(t, name, ""), k3.Plaintext))
+			keyW := do(e.route(t, name), withBearer(e.post(t, name, ""), k3.Plaintext))
 			e.requireRefused(t, keyW, access.CodeScopeRequired)
 			e.requireRefused(t, do(e.route(t, name), e.post(t, name, "", alice)), access.CodeForbidden)
 		}
@@ -366,7 +377,7 @@ func TestKeyNeverMints(t *testing.T) {
 		"authAdminInvite":     `{"username":"invitee","role":"user"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := do(e.route(t, name), bearer(e.post(t, name, body), key.Plaintext))
+			w := do(e.route(t, name), withBearer(e.post(t, name, body), key.Plaintext))
 			e.requireRefused(t, w, access.CodePersonRequired)
 		})
 	}
@@ -381,15 +392,15 @@ func TestKeyNeverMints(t *testing.T) {
 func TestKeyPermissionRoutes(t *testing.T) {
 	e := newEnv(t, allScopes)
 	e.rootSession(t)
-	keys := map[string]access.Secret{}
+	keys := map[string]masked.Secret{}
 	for _, scope := range []string{scopeAdminName, scopeUsersName, scopeKeysName} {
 		keys[scope] = e.mintKey(t, "root", account.NewKey{Label: scope, Scopes: []string{scope}}).Plaintext
 	}
 	mint := func(scope string) *httptest.ResponseRecorder {
-		return do(e.route(t, "authKeyCreate"), bearer(e.post(t, "authKeyCreate", keyBody(t, "child")), keys[scope]))
+		return do(e.route(t, "authKeyCreate"), withBearer(e.post(t, "authKeyCreate", keyBody(t, "child")), keys[scope]))
 	}
 	create := func(scope, name string) *httptest.ResponseRecorder {
-		return do(e.route(t, "authAdminUserCreate"), bearer(e.post(t, "authAdminUserCreate", jsonBody(t, NewUserRequest{Username: name})), keys[scope]))
+		return do(e.route(t, "authAdminUserCreate"), withBearer(e.post(t, "authAdminUserCreate", jsonBody(t, NewUserRequest{Username: name})), keys[scope]))
 	}
 	t.Run("create_keys_mints", func(t *testing.T) {
 		w := mint(scopeKeysName)
@@ -424,7 +435,7 @@ func TestKeyAdminTargetRoutes(t *testing.T) {
 	e.createUser(t, "bob", access.RoleUser)
 	key := e.mintKey(t, "root", account.NewKey{Label: "ops", Scopes: []string{scopeUsersName}, ExpiresIn: time.Hour})
 	send := func(name, id, body string) *httptest.ResponseRecorder {
-		return do(e.route(t, name), bearer(e.at(t, name, id, body), key.Plaintext))
+		return do(e.route(t, name), withBearer(e.at(t, name, id, body), key.Plaintext))
 	}
 	rootID, aliceID := e.userID(t, "root"), e.userID(t, "alice")
 
@@ -584,7 +595,7 @@ func TestShownOnceRoutes(t *testing.T) {
 		w := do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", keyBody(t, "ci"), alice))
 		resp := decoded[KeyCreatedResponse](t, e, w, http.StatusCreated)
 		once(t, w.Body.String(), resp.Key)
-		if p := e.keyPrincipal(t, access.NewSecret(resp.Key)); p.KeyID != resp.Details.ID {
+		if p := e.keyPrincipal(t, masked.NewSecret(resp.Key)); p.KeyID != resp.Details.ID {
 			t.Errorf("the key authenticates as key %d, want %d", p.KeyID, resp.Details.ID)
 		}
 	})
@@ -596,7 +607,7 @@ func TestShownOnceRoutes(t *testing.T) {
 		if resp.Key == key.Plaintext.Reveal() {
 			t.Fatal("the rotated key answers the old secret")
 		}
-		if p := e.keyPrincipal(t, access.NewSecret(resp.Key)); p.KeyID != key.Key.ID {
+		if p := e.keyPrincipal(t, masked.NewSecret(resp.Key)); p.KeyID != key.Key.ID {
 			t.Errorf("the rotated key authenticates as key %d, want %d", p.KeyID, key.Key.ID)
 		}
 	})
@@ -604,7 +615,7 @@ func TestShownOnceRoutes(t *testing.T) {
 		w := do(e.route(t, "authAdminInvite"), e.post(t, "authAdminInvite", `{"username":"invitee","role":"user"}`, root))
 		resp := decoded[TokenResponse](t, e, w, http.StatusCreated)
 		once(t, w.Body.String(), resp.Token)
-		in := account.AcceptInvite{Token: access.NewSecret(resp.Token), Password: access.NewSecret(testPassword)}
+		in := account.AcceptInvite{Token: masked.NewSecret(resp.Token), Password: masked.NewSecret(testPassword)}
 		if _, err := e.svc.AcceptInvitePassword(t.Context(), account.Client{Secure: true}, in); err != nil {
 			t.Errorf("AcceptInvitePassword: %v", err)
 		}
@@ -664,15 +675,21 @@ func (e *env) appendApp(t testing.TB, a account.Actor, in account.AppEntry) {
 	}
 }
 
-// filterSpy records the LogFilter each SecurityLog call gets.
-type filterSpy struct {
-	accountAPI
-	got *recorded[account.LogFilter]
+// logRead is one SecurityLog call's filter and page request.
+type logRead struct {
+	f   account.LogFilter
+	req account.PageRequest
 }
 
-func (s filterSpy) SecurityLog(ctx context.Context, p access.Principal, f account.LogFilter) (account.LogPage, error) {
-	s.got.add(f)
-	return s.accountAPI.SecurityLog(ctx, p, f)
+// filterSpy records the logRead each SecurityLog call gets.
+type filterSpy struct {
+	accountAPI
+	got *recorded[logRead]
+}
+
+func (s filterSpy) SecurityLog(ctx context.Context, p access.Principal, f account.LogFilter, req account.PageRequest) (account.LogPage, error) {
+	s.got.add(logRead{f: f, req: req})
+	return s.accountAPI.SecurityLog(ctx, p, f, req)
 }
 
 // requireEntryView checks that v carries every field of the stored e.
@@ -699,7 +716,7 @@ func requireEntryView(t *testing.T, v LogEntryView, e *account.LogEntry) {
 // its refusals and its gate.
 func TestAdminSecurityLog(t *testing.T) {
 	t.Run("page", func(t *testing.T) {
-		spy := &recorded[account.LogFilter]{}
+		spy := &recorded[logRead]{}
 		e := newEnv(t, with(allScopes, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { return filterSpy{accountAPI: s, got: spy} }}))
 		root := e.rootSession(t)
 		rootP := e.principal(t, root)
@@ -707,7 +724,7 @@ func TestAdminSecurityLog(t *testing.T) {
 		if err := e.svc.RenameSession(t.Context(), rootP, account.SessionLabel{ID: rootP.SessionID, Label: "laptop"}); err != nil {
 			t.Fatalf("RenameSession: %v", err)
 		}
-		if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, UserAgent: "Firefox"}, account.Credentials{Username: "alice", Password: access.NewSecret(testPassword)})); err != nil {
+		if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, UserAgent: "Firefox"}, account.Credentials{Username: "alice", Password: masked.NewSecret(testPassword)})); err != nil {
 			t.Fatalf("PasswordLogin: %v", err)
 		}
 		if _, err := e.svc.CreateInvite(t.Context(), rootP, account.NewUser{Username: "invitee", Role: access.RoleAdmin}, 0); err != nil {
@@ -716,7 +733,7 @@ func TestAdminSecurityLog(t *testing.T) {
 		key := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{scopeAdminName}})
 		e.appendApp(t, account.As(rootP), account.AppEntry{Kind: "app.setting", Method: access.MethodPassword, Detail: "password sign-in on"})
 		e.appendApp(t, account.As(e.keyPrincipal(t, key.Plaintext)), account.AppEntry{Kind: "app.reset"})
-		stored, err := e.mem.ListLog(t.Context(), account.LogRange{Limit: account.MaxLogPage, Descending: true})
+		stored, err := e.mem.ListLog(t.Context(), account.LogRange{Limit: account.MaxSweepBatch, Descending: true})
 		if err != nil || len(stored) < 5 {
 			t.Fatalf("ListLog = %d entries, %v; want the fixture's", len(stored), err)
 		}
@@ -737,16 +754,14 @@ func TestAdminSecurityLog(t *testing.T) {
 		}
 
 		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "kinds=", root)), http.StatusOK)
-		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "user=3&actor=4&actor_key=5&after=6&before=9&limit=7&kinds=a.b,signed_in", root)), http.StatusOK)
+		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "user=3&actor=4&actor_key=5&limit=7&kinds=a.b,signed_in", root)), http.StatusOK)
 		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "oldest_first=true", root)), http.StatusOK)
-		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "after=6&oldest_first=true", root)), http.StatusOK)
 		got := spy.all()
-		wantFilters := []account.LogFilter{
+		wantFilters := []logRead{
 			{},
 			{},
-			{UserID: 3, ActorUserID: 4, ActorKeyID: 5, AfterSeq: 6, BeforeSeq: 9, Limit: 7, Kinds: []account.EventKind{"a.b", account.EventSignedIn}},
-			{OldestFirst: true},
-			{AfterSeq: 6, OldestFirst: true},
+			{f: account.LogFilter{UserID: 3, ActorUserID: 4, ActorKeyID: 5, Kinds: []account.EventKind{"a.b", account.EventSignedIn}}, req: account.PageRequest{Limit: 7}},
+			{f: account.LogFilter{OldestFirst: true}},
 		}
 		if len(got) != len(wantFilters) {
 			t.Fatalf("filters %+v, want %+v", got, wantFilters)
@@ -771,12 +786,12 @@ func TestAdminSecurityLog(t *testing.T) {
 		root := e.rootSession(t)
 		refusals := map[string]string{
 			"kinds=a.b,": account.ReasonLogKind,
-			"limit=501":  account.ReasonLogLimit,
+			"limit=201":  "",
 			// 2^32 and 2^32+50, which a 32-bit int would wrap to 0 and 50.
-			"limit=4294967296": account.ReasonLogLimit,
-			"limit=4294967346": account.ReasonLogLimit,
+			"limit=4294967296": "",
+			"limit=4294967346": "",
 		}
-		for _, key := range []string{"user", "actor", "actor_key", "after", "before", "limit"} {
+		for _, key := range []string{"user", "actor", "actor_key", "limit"} {
 			for _, raw := range []string{key + "=0", key + "=-1", key + "=x", key + "=1&" + key + "=2"} {
 				refusals[raw] = key
 			}
@@ -807,18 +822,18 @@ func TestAdminSecurityLog(t *testing.T) {
 		scopedEnv.rootSession(t)
 		admin := scopedEnv.mintKey(t, "root", account.NewKey{Label: "admin", Scopes: []string{scopeAdminName}})
 		read := scopedEnv.mintKey(t, "root", account.NewKey{Label: "read", Scopes: []string{"read"}})
-		decoded[SecurityLogView](t, scopedEnv, do(scopedEnv.route(t, "authAdminSecurityLog"), bearer(scopedEnv.securityLog(t, ""), admin.Plaintext)), http.StatusOK)
-		scopedEnv.requireRefused(t, do(scopedEnv.route(t, "authAdminSecurityLog"), bearer(scopedEnv.securityLog(t, ""), read.Plaintext)), access.CodeScopeRequired)
+		decoded[SecurityLogView](t, scopedEnv, do(scopedEnv.route(t, "authAdminSecurityLog"), withBearer(scopedEnv.securityLog(t, ""), admin.Plaintext)), http.StatusOK)
+		scopedEnv.requireRefused(t, do(scopedEnv.route(t, "authAdminSecurityLog"), withBearer(scopedEnv.securityLog(t, ""), read.Plaintext)), access.CodeScopeRequired)
 		// Standard rule 3.11: a key reads no feed of its own user's or its
 		// own entries without the admin scope.
 		own := scopedEnv.mintKey(t, "alice", account.NewKey{Label: "own", Scopes: []string{"read"}})
 		for _, q := range []string{"user=" + strconv.FormatInt(scopedEnv.user(t, "alice").ID, 10), "actor_key=" + strconv.FormatInt(own.Key.ID, 10)} {
-			scopedEnv.requireRefused(t, do(scopedEnv.route(t, "authAdminSecurityLog"), bearer(scopedEnv.securityLog(t, q), own.Plaintext)), access.CodeScopeRequired)
+			scopedEnv.requireRefused(t, do(scopedEnv.route(t, "authAdminSecurityLog"), withBearer(scopedEnv.securityLog(t, q), own.Plaintext)), access.CodeScopeRequired)
 		}
 
 		open := newEnv(t, envOptions{})
 		open.rootSession(t)
 		k := open.mintKey(t, "root", account.NewKey{Label: "ci"})
-		open.requireRefused(t, do(open.route(t, "authAdminSecurityLog"), bearer(open.securityLog(t, ""), k.Plaintext)), access.CodePersonRequired)
+		open.requireRefused(t, do(open.route(t, "authAdminSecurityLog"), withBearer(open.securityLog(t, ""), k.Plaintext)), access.CodePersonRequired)
 	})
 }

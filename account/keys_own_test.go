@@ -30,7 +30,7 @@ func newOwnKeysWorld(t *testing.T, o options, policy account.Policy, role access
 // ownKeyCalls is the three own-key operations made by p on w's sibling.
 func ownKeyCalls(t *testing.T, w ownKeysWorld, p access.Principal) map[string]error {
 	t.Helper()
-	_, list := w.f.svc.APIKeys(t.Context(), p)
+	_, list := items(w.f.svc.APIKeys(t.Context(), p, account.PageRequest{}))
 	return map[string]error{
 		"APIKeys":      list,
 		"RenameAPIKey": w.f.svc.RenameAPIKey(t.Context(), p, w.sibling.ID, "Deploy bot"),
@@ -61,7 +61,7 @@ func TestOwnKeysByKey(t *testing.T) {
 	t.Run("key_lists_renames_and_revokes", func(t *testing.T) {
 		t.Parallel()
 		w := newOwnKeysWorld(t, options{}, nil, access.RoleAdmin, scopeKeys)
-		keys, err := w.f.svc.APIKeys(t.Context(), w.p)
+		keys, err := items(w.f.svc.APIKeys(t.Context(), w.p, account.PageRequest{}))
 		if err != nil || len(keys) != 2 || keys[0].ID != w.key.ID || keys[1].ID != w.sibling.ID {
 			t.Errorf("APIKeys = %+v, %v; want the key and its sibling by ID", keys, err)
 		}
@@ -127,7 +127,7 @@ func TestOwnKeysByKey(t *testing.T) {
 			t.Errorf("%d decisions, want one per call", len(gate.decisions))
 		}
 		gate.arm(account.OpCreateOwnKey)
-		if keys, err := w.f.svc.APIKeys(t.Context(), w.f.sessionPrincipal(t, w.u, time.Now().Add(-time.Hour))); err != nil || len(keys) != 2 || len(gate.decisions) != 0 {
+		if keys, err := items(w.f.svc.APIKeys(t.Context(), w.f.sessionPrincipal(t, w.u, time.Now().Add(-time.Hour)), account.PageRequest{})); err != nil || len(keys) != 2 || len(gate.decisions) != 0 {
 			t.Errorf("the same user's session: APIKeys = %d keys, %v, %d decisions; want its two keys and no Policy asked", len(keys), err, len(gate.decisions))
 		}
 	})

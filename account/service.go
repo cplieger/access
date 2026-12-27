@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -16,9 +17,12 @@ import (
 	"github.com/cplieger/access/internal/nilcheck"
 	"github.com/cplieger/access/internal/scopetoken"
 	"github.com/cplieger/access/internal/sessionrule"
+	"github.com/cplieger/access/internal/warnlimit"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/keylock"
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 // Service runs the account operations over one Store. Build it with New and
@@ -33,15 +37,12 @@ type Service struct {
 	// once per operation; commitRules resolves oidc again inside a write.
 	passkeys wiring.Passkeys
 	oidc     wiring.OIDC
-	// pendingSealer is Config.PendingSealer, or the ephemeral sealer New
-	// made for a nil one.
-	pendingSealer *access.Sealer
-	rulesFn       func() Rules
-	onEvent       func(Event)
-	breach        *http.Client
-	log           *slog.Logger
-	clock         func() time.Time
-	pending       *pendingCache
+	rulesFn  func() Rules
+	onEvent  func(Event)
+	breach   *http.Client
+	log      *slog.Logger
+	clock    func() time.Time
+	pending  *pendingCache
 	// names orders the verifiers of one account's temporary password: at
 	// most one holds a canonical username's lock, from admission through
 	// its success Update.
@@ -52,22 +53,50 @@ type Service struct {
 	cancel    context.CancelFunc
 	done      chan struct{}
 	hooks     testHooks
-	// failureKey is Config.FailureKey, masked; it is revealed only to build
-	// each failure-record HMAC, so no field holds the key or a keyed HMAC.
-	failureKey  access.Secret
-	adminScope  string
-	usersScope  string
-	keysScope   string
+	// sealer is Config.Sealer; devices, flows, pendingLinks and cursors are
+	// derived from it.
+	sealer       *sealed.Sealer
+	devices      *sealed.Sealer
+	flows        *sealed.Sealer
+	pendingLinks *sealed.Sealer
+	cursors      *sealed.Sealer
+	// failureKey is the stored failure key loadFailureKey opened, masked; it
+	// is revealed only to build each failure-record HMAC, so no field holds
+	// the key or a keyed HMAC.
+	failureKey masked.Secret
+	adminScope string
+	usersScope string
+	keysScope  string
+	// initialMode is the mode in force while the store holds none:
+	// Config.InitialSSOMode, or SSOAlongside when it is unset.
+	initialMode SSOMode
 	totp        TOTPConfig
+	// applied is the session policy the store records, as the last
+	// committed apply wrote or read it.
+	applied atomic.Pointer[SessionPolicy]
+	// held is the configured policy whose second-factor rule the last
+	// apply held off for an owner's missing break-glass path.
+	held        atomic.Pointer[SessionPolicy]
+	policyWarn  warnlimit.Limiter
+	heldLog     warnlimit.Limiter
 	interval    time.Duration
 	logMaxAge   time.Duration
 	logChanges  int
 	logSessions int
-	closed      atomic.Bool
+	// applying serializes the applies of the session policy.
+	applying sync.Mutex
+	closed   atomic.Bool
 	// singleUser is Config.Policy.SingleUser() as New read it; no later
 	// answer of the Policy changes a rule.
 	singleUser bool
 }
+
+// Format writes "account.Service" for every verb fmt routes to it: a
+// Service holds nothing an operator reads, and its fields hold keys.
+func (s *Service) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("account.Service")) }
+
+// LogValue is Format's text.
+func (s *Service) LogValue() slog.Value { return slog.StringValue("account.Service") }
 
 // testHooks are set only from export_test.go; every nil hook is skipped.
 type testHooks struct {
@@ -92,13 +121,15 @@ type testHooks struct {
 	codeCounted func(ctx context.Context)
 }
 
-// New refuses a nil collaborator, a FailureKey that is not 32 bytes, a
-// half-set TOTP, a keyless PendingSealer, a key scope that is not one RFC
-// 6750 scope-token or equals another, a SameSite=Strict session cookie
-// beside a wired OIDC, a negative CleanupInterval, MaxPending or Log* field
-// and a Rules() value checkRules refuses, each naming its field. It trims
-// the security log and sweeps the failure records, returning either's store
-// error, then sweeps until Shutdown.
+// New refuses a nil collaborator, a Sealer holding no key (matching
+// sealed.ErrNoKey), an Issuer holding a colon, a key scope that is not one
+// RFC 6750 scope-token or equals another, a SameSite=Strict session cookie
+// beside a wired OIDC, an InitialSSOMode checkInitialMode refuses, a
+// negative CleanupInterval, MaxPending or Log* field and a Rules() value
+// checkRules refuses, each naming its field. It loads
+// the stored failure key, drawing one where none is stored, trims the
+// security log, sweeps the failure records and applies the session
+// policy, returning any one's store error, then sweeps until Shutdown.
 func New(ctx context.Context, cfg Config) (*Service, error) { //nolint:gocritic // hugeParam: a construction input, read once
 	return newService(ctx, cfg, testHooks{})
 }
@@ -108,42 +139,43 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		return nil, err
 	}
 	s := &Service{
-		store:         cfg.Store,
-		policy:        cfg.Policy,
-		authn:         cfg.Authenticator,
-		hasher:        hasherOf{cfg.Hasher},
-		limiter:       cfg.Limiter,
-		passkeys:      cfg.Passkeys,
-		oidc:          cfg.OIDC,
-		pendingSealer: cfg.PendingSealer,
-		rulesFn:       cfg.Rules,
-		onEvent:       cfg.OnEvent,
-		breach:        cfg.Breach,
-		log:           cfg.Logger,
-		clock:         cfg.Now,
-		hooks:         hooks,
-		adminScope:    cfg.AdminScope,
-		usersScope:    cfg.ManageUsersScope,
-		keysScope:     cfg.CreateKeysScope,
-		failureKey:    access.NewSecret(string(cfg.FailureKey)),
-		interval:      cfg.CleanupInterval,
-		logMaxAge:     cmp.Or(cfg.LogMaxAge, DefaultLogMaxAge),
-		logChanges:    cmp.Or(cfg.LogMaxChanges, DefaultLogMaxChanges),
-		logSessions:   cmp.Or(cfg.LogMaxSessions, DefaultLogMaxSessions),
-		done:          make(chan struct{}),
-		allowance:     newAllowance(),
-		names:         keylock.New(strings.Compare),
-		singleUser:    cfg.Policy.SingleUser(),
-		totp:          cfg.TOTP,
+		store:        cfg.Store,
+		policy:       cfg.Policy,
+		authn:        cfg.Authenticator,
+		hasher:       hasherOf{cfg.Hasher},
+		limiter:      cfg.Limiter,
+		passkeys:     cfg.Passkeys,
+		oidc:         cfg.OIDC,
+		rulesFn:      cfg.Rules,
+		onEvent:      cfg.OnEvent,
+		breach:       cfg.Breach,
+		log:          cfg.Logger,
+		clock:        cfg.Now,
+		hooks:        hooks,
+		adminScope:   cfg.AdminScope,
+		usersScope:   cfg.ManageUsersScope,
+		keysScope:    cfg.CreateKeysScope,
+		sealer:       cfg.Sealer,
+		devices:      cfg.Sealer.Derive(deviceLabel),
+		flows:        cfg.Sealer.Derive(flowLabel),
+		pendingLinks: cfg.Sealer.Derive(pendingLinkLabel),
+		cursors:      cfg.Sealer.Derive(cursorLabel),
+		interval:     cfg.CleanupInterval,
+		logMaxAge:    cmp.Or(cfg.LogMaxAge, DefaultLogMaxAge),
+		logChanges:   cmp.Or(cfg.LogMaxChanges, DefaultLogMaxChanges),
+		logSessions:  cmp.Or(cfg.LogMaxSessions, DefaultLogMaxSessions),
+		done:         make(chan struct{}),
+		allowance:    newAllowance(),
+		names:        keylock.New(strings.Compare),
+		singleUser:   cfg.Policy.SingleUser(),
+		initialMode:  cmp.Or(cfg.InitialSSOMode, SSOAlongside),
+		totp:         cfg.TOTP,
 	}
 	if hooks.wrapHasher != nil {
 		s.hasher = hooks.wrapHasher(s.hasher)
 	}
 	if s.interval == 0 {
 		s.interval = defaultCleanupInterval
-	}
-	if s.pendingSealer == nil {
-		s.pendingSealer = access.NewEphemeralSealer()
 	}
 	maxPending := cfg.MaxPending
 	if maxPending == 0 {
@@ -152,6 +184,9 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	s.pending = newPendingCache(maxPending)
 	rules := cfg.Rules()
 	if err := s.checkRules(rules); err != nil {
+		return nil, err
+	}
+	if err := s.loadFailureKey(ctx); err != nil {
 		return nil, err
 	}
 	if err := s.drainLog(ctx); err != nil {
@@ -166,18 +201,15 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err := s.markOwners(ctx, s.operationRules(rules.withDefaults())); err != nil {
 		return nil, err
 	}
-	sessionrule.Install(s.authn, s.secondFactorRequired, s.sweepExpired)
+	if _, err := s.applyPolicy(ctx, true); err != nil {
+		return nil, err
+	}
+	sessionrule.Install(s.authn, s.verifyPolicy, s.appliedRule)
 	sweepCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.cancel = cancel
 	go s.run(sweepCtx)
 	return s, nil
 }
-
-// secondFactorRequired is Rules.RequireSecondFactor as Config.Rules answers
-// now: the session verifier refuses, and the sweep ends, a session whose
-// sign-in proved no second factor while it holds. An invalid Rules value
-// still answers its flag, so a refusal never waits on a valid save.
-func (s *Service) secondFactorRequired() bool { return s.rulesFn().RequireSecondFactor }
 
 // validateScopes refuses a set scope that is not one scope-token, and two
 // equal set scopes.
@@ -224,15 +256,19 @@ func validateConfig(cfg Config) error { //nolint:gocritic // hugeParam: as New
 		{cfg.Hasher, "Hasher"},
 		{cfg.Limiter, "Limiter"},
 		{cfg.Rules, "Rules"},
+		{cfg.Sealer, "Sealer"},
 	} {
 		if nilcheck.Is(f.v) {
 			return fmt.Errorf("account: Config.%s is nil", f.name)
 		}
 	}
-	if len(cfg.FailureKey) != failureKeySize {
-		return fmt.Errorf("account: Config.FailureKey is %d bytes, want %d", len(cfg.FailureKey), failureKeySize)
+	if cfg.Sealer.KeyIDs().Current == "" {
+		return fmt.Errorf("account: Config.Sealer: %w; create the key file before account.New", sealed.ErrNoKey)
 	}
 	if err := checkSessionCookie(&cfg); err != nil {
+		return err
+	}
+	if err := checkInitialMode(&cfg); err != nil {
 		return err
 	}
 	if err := validateScopes(cfg.AdminScope, cfg.ManageUsersScope, cfg.CreateKeysScope); err != nil {
@@ -240,9 +276,6 @@ func validateConfig(cfg Config) error { //nolint:gocritic // hugeParam: as New
 	}
 	if err := cfg.TOTP.validate(); err != nil {
 		return err
-	}
-	if cfg.PendingSealer != nil && cfg.PendingSealer.IsZero() {
-		return errors.New("account: Config.PendingSealer holds no key; leave it nil for an ephemeral sealer")
 	}
 	if cfg.CleanupInterval < 0 {
 		return fmt.Errorf("account: Config.CleanupInterval must not be negative, got %s", cfg.CleanupInterval)
@@ -495,7 +528,7 @@ func (s *Service) checkRules(r Rules) error { //nolint:gocritic // hugeParam: as
 	switch {
 	case r.Breach != BreachOff && s.breach == nil:
 		return &RulesError{Field: "Breach", Reason: "a breach mode needs Config.Breach"}
-	case r.RequireSecondFactor && s.totp.Sealer == nil && !wiring.PasskeysWired(s.passkeys):
+	case r.RequireSecondFactor && !s.totp.wired() && !wiring.PasskeysWired(s.passkeys):
 		return &RulesError{Field: "RequireSecondFactor", Reason: "no second factor is wired: set Config.TOTP or Config.Passkeys"}
 	case r.Provisioning.Enabled && s.singleUser:
 		return &RulesError{Field: "Provisioning", Reason: "a single-user Policy admits no provisioned account"}
@@ -508,7 +541,7 @@ func (s *Service) checkRules(r Rules) error { //nolint:gocritic // hugeParam: as
 // totpOn reports whether TOTP is usable under r: wired by Config.TOTP and
 // not turned off by Rules.DisableTOTP. Every reader of a TOTP record asks
 // it, so a record reads as absent while it is false.
-func (s *Service) totpOn(r opRules) bool { return s.totp.Sealer != nil && !r.DisableTOTP } //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) totpOn(r opRules) bool { return s.totp.wired() && !r.DisableTOTP } //nolint:gocritic // hugeParam: the operation's one Rules value
 
 func (s *Service) now() time.Time {
 	if s.clock != nil {

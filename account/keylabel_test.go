@@ -127,11 +127,11 @@ func TestGuardExistingDuplicateLabelsReadable(t *testing.T) {
 		seedKey(t, f.mem, u.ID, "", time.Time{}),
 	}
 	pr := f.sessionPrincipal(t, u, time.Now())
-	keys, err := f.svc.APIKeys(t.Context(), pr)
+	keys, err := items(f.svc.APIKeys(t.Context(), pr, account.PageRequest{}))
 	if err != nil || len(keys) != len(seeded) {
 		t.Fatalf("APIKeys = %d keys, %v; want %d", len(keys), err, len(seeded))
 	}
-	all, err := f.svc.AllAPIKeys(t.Context(), account.OutOfBand("admin-socket"))
+	all, err := items(f.svc.AllAPIKeys(t.Context(), account.OutOfBand("admin-socket"), account.PageRequest{}))
 	if err != nil || len(all) != len(seeded) {
 		t.Fatalf("AllAPIKeys = %d keys, %v; want %d", len(all), err, len(seeded))
 	}

@@ -43,7 +43,7 @@ func TestPendingWriteNamesItsAttemptMounted(t *testing.T) {
 	t.Run("confirm_start", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
-		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		e.useIdP(t, accesstest.IdPOptions{})
 		b := newBrowser(t)
 		stale, current := twice(t, e, b, func() { e.notLinkedIn(t, b) })
 		rt := e.route(t, "authOIDCStartConfirm")
@@ -59,7 +59,7 @@ func TestPendingWriteNamesItsAttemptMounted(t *testing.T) {
 	t.Run("create", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, provisioning)
-		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		e.useIdP(t, accesstest.IdPOptions{})
 		e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser)
 		b := newBrowser(t)
 		stale, current := twice(t, e, b, func() { e.notLinkedIn(t, b) })
@@ -94,7 +94,7 @@ func TestPendingWriteNamesItsAttemptMounted(t *testing.T) {
 	t.Run("link", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
-		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		e.useIdP(t, accesstest.IdPOptions{})
 		b := e.signedInBrowser(t, "alice")
 		stale, current := twice(t, e, b, func() { e.linkConfirmedIn(t, b) })
 		rt := e.route(t, "authOIDCLinkPending")
@@ -109,7 +109,7 @@ func TestPendingWriteNamesItsAttemptMounted(t *testing.T) {
 	t.Run("confirm_keeps_the_attempt", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
-		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		e.useIdP(t, accesstest.IdPOptions{})
 		b := newBrowser(t)
 		e.notLinkedIn(t, b)
 		read := b.attempt(t, e)
@@ -121,7 +121,7 @@ func TestPendingWriteNamesItsAttemptMounted(t *testing.T) {
 	t.Run("member_required", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
-		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		e.useIdP(t, accesstest.IdPOptions{})
 		b := e.signedInBrowser(t, "alice")
 		e.notLinkedIn(t, b)
 		for _, c := range []struct{ route, body string }{

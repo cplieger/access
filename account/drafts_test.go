@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // ruleOn is Rules.RequireSecondFactor with setup asking for no token.
@@ -21,7 +22,7 @@ func refusePasskeys(_ context.Context, _ account.Tx, _ *access.User, m access.Me
 
 // setupDraft is a password setup of owner from c, required to answer a
 // draft's NextEnrol listing methods.
-func setupDraft(t *testing.T, f *sfFixture, c account.Client, in account.SetupPassword, methods ...access.Method) access.Secret {
+func setupDraft(t *testing.T, f *sfFixture, c account.Client, in account.SetupPassword, methods ...access.Method) masked.Secret {
 	t.Helper()
 	out, err := f.svc.SetupWithPassword(t.Context(), c, in)
 	p := pending(t, out, err, account.NextEnrol, methods...)
@@ -43,7 +44,7 @@ func canonicalOf(t testing.TB, name string) string {
 }
 
 func setupIn(name string) account.SetupPassword {
-	return account.SetupPassword{Username: name, Password: access.NewSecret(goodPassword)}
+	return account.SetupPassword{Username: name, Password: masked.NewSecret(goodPassword)}
 }
 
 // requireNoUsers fails when s holds any account.
@@ -246,9 +247,9 @@ func (f *sfFixture) invite(t *testing.T, p access.Principal, role access.Role) a
 
 // inviteDraft accepts inv by password from localClient, required to answer
 // a draft's NextEnrol listing totp and passkey.
-func inviteDraft(t *testing.T, f *sfFixture, inv account.IssuedToken) access.Secret {
+func inviteDraft(t *testing.T, f *sfFixture, inv account.IssuedToken) masked.Secret {
 	t.Helper()
-	out, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})
+	out, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: masked.NewSecret(goodPassword)})
 	p := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
 	if got, ok := account.TicketOf(f.svc, p.Ticket); !ok || got.Draft != account.ViaInvite || got.UserID != 0 {
 		t.Fatalf("the ticket = %+v, %t; want an invite's draft with no user", got, ok)
@@ -300,7 +301,7 @@ func TestInviteDraft(t *testing.T) {
 		inv := f.invite(t, p, access.RoleUser)
 		draft := inviteDraft(t, f, inv)
 		f.set(account.Rules{})
-		if _, err := completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})); err != nil {
+		if _, err := completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: masked.NewSecret(goodPassword)})); err != nil {
 			t.Fatalf("accepting the invite with the rule off = %v, want signed in", err)
 		}
 		if _, _, err := pendingEnrolTOTP(t, f, localClient, draft); !errors.Is(err, access.ErrTokenInvalid) {
@@ -332,7 +333,7 @@ func TestInviteDraft(t *testing.T) {
 		t.Parallel()
 		f, p := inviteWorld(t, account.Rules{})
 		inv := f.invite(t, p, access.RoleUser)
-		got, err := completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)}))
+		got, err := completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: masked.NewSecret(goodPassword)}))
 		if err != nil || got.User == nil || got.User.Username != "newcomer" {
 			t.Fatalf("acceptance with the rule off = %+v, %v; want newcomer signed in", got.User, err)
 		}

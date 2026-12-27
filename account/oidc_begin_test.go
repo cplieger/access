@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 // anonymousCall is one anonymous single sign-on operation of f from c,
@@ -59,7 +60,7 @@ func anonymousCalls() map[string]anonymousCall {
 		"LinkPendingOIDCByAdmin": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
 			rec := httptest.NewRecorder()
 			pending := anonymousPending(t, f)
-			_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), c, rec, pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending), "alice", access.NewSecret("AAAA-AAAA-AAAA-AAAA"))
+			_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), c, rec, pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending), "alice", masked.NewSecret("AAAA-AAAA-AAAA-AAAA"))
 			return rec, err
 		},
 	}
@@ -426,6 +427,6 @@ func providerError(code string) func(error) bool {
 }
 
 // tokenHashOf is the hash a one-time token's plaintext is stored under.
-func tokenHashOf(token access.Secret) access.Hash {
+func tokenHashOf(token masked.Secret) access.Hash {
 	return access.NewHash(access.HexSHA256(token.Reveal()))
 }

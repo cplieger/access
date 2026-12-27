@@ -1,6 +1,8 @@
 // Package capture is an access-internal test helper: a slog.Handler that records
-// log records so tests can assert on access's logging decisions, plus a helper to
-// install it as the default logger.
+// log records so tests can assert on access's logging decisions, a helper to
+// install it as the default logger, a Scan of what a test read for its dummy
+// secrets, an OAuth token endpoint that echoes credentials back, and Fields,
+// which names unexported struct types for a maskedtest allow-list.
 //
 // It is deliberately access-internal rather than a dependency on an external
 // logging helper (e.g. slogx/capture): access is a foundational library, and a

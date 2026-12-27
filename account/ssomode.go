@@ -10,62 +10,25 @@ import (
 	"github.com/cplieger/access/internal/wiring"
 )
 
-// SSOMode is how single sign-on sits beside local sign-in for a non-owner.
-// The store holds it ([SSOModeStore]); owners are exempt under every mode.
-// A user whose password and passkeys the stored mode forbids is a dormant
-// user in this package's docs. A store persists the number, so a value
+// SSOMode is how single sign-on sits beside local sign-in for a non-owner,
+// named by its wire name. Config.InitialSSOMode declares it and the store
+// holds an owner's choice ([SSOModeStore]); owners are exempt under every
+// mode. A user whose password and passkeys the mode in force forbids is a
+// dormant user in this package's docs. The zero value is no mode, so a mode
+// left unset never reads as one; a store persists the name, so a value
 // never changes meaning.
-type SSOMode int
+type SSOMode string
 
 const (
 	// SSOAlongside lets every user sign in by SSO or locally.
-	SSOAlongside SSOMode = 0
+	SSOAlongside SSOMode = "alongside"
 	// SSOForLinked keeps a linked non-owner's local methods dormant.
-	SSOForLinked SSOMode = 1
+	SSOForLinked SSOMode = "for_linked"
 	// SSOOnly keeps every non-owner's local methods dormant.
-	SSOOnly SSOMode = 2
+	SSOOnly SSOMode = "only"
 )
 
-// SSOModeName is an SSOMode's wire name.
-type SSOModeName string
-
-// The wire names, in SSOMode order.
-const (
-	SSONameAlongside SSOModeName = "alongside"
-	SSONameForLinked SSOModeName = "for_linked"
-	SSONameOnly      SSOModeName = "only"
-)
-
-var ssoModeNames = [...]SSOModeName{SSOAlongside: SSONameAlongside, SSOForLinked: SSONameForLinked, SSOOnly: SSONameOnly}
-
-// Name is the mode's wire name; empty for a value outside the modes.
-func (m SSOMode) Name() SSOModeName {
-	if m.valid() {
-		return ssoModeNames[m]
-	}
-	return ""
-}
-
-// String is the mode's wire name, and "SSOMode(n)" for a value outside the
-// modes.
-func (m SSOMode) String() string {
-	if m.valid() {
-		return string(ssoModeNames[m])
-	}
-	return fmt.Sprintf("SSOMode(%d)", int(m))
-}
-
-// ParseSSOMode is the mode a wire name names; false for any other name.
-func ParseSSOMode(name SSOModeName) (SSOMode, bool) {
-	for m, n := range ssoModeNames {
-		if n == name {
-			return SSOMode(m), true
-		}
-	}
-	return 0, false
-}
-
-func (m SSOMode) valid() bool { return m >= SSOAlongside && m <= SSOOnly }
+func (m SSOMode) valid() bool { return m == SSOAlongside || m == SSOForLinked || m == SSOOnly }
 
 // dormant reports whether m keeps a user's local methods dormant: never an
 // owner's, every other user's under SSOOnly, and a linked one's under
@@ -84,20 +47,31 @@ func (m SSOMode) dormant(owner, linked bool) bool {
 // dormantFor is dormant for u as stored.
 func (m SSOMode) dormantFor(u *access.User) bool { return m.dormant(isOwner(u), !u.OIDC.IsZero()) }
 
-// storedMode is the mode tx reads; a store that never set one reads
-// SSOAlongside.
-func storedMode(ctx context.Context, tx Tx) (SSOMode, error) {
-	mode, _, err := tx.SSOMode(ctx)
+// modeSetIn is the mode in force as st reads it, and whether a write stored
+// it: the stored mode once set, else the declared initialMode.
+func (s *Service) modeSetIn(ctx context.Context, st SSOModeStore) (mode SSOMode, set bool, err error) {
+	if mode, err = st.SSOMode(ctx); err != nil {
+		return "", false, err
+	}
+	if mode == "" {
+		return s.initialMode, false, nil
+	}
+	return mode, true, nil
+}
+
+// modeIn is modeSetIn's mode.
+func (s *Service) modeIn(ctx context.Context, st SSOModeStore) (SSOMode, error) {
+	mode, _, err := s.modeSetIn(ctx, st)
 	return mode, err
 }
 
 // requireLocal is the mode check, inside tx, of every operation that signs
 // u in, steps it up or adds to it by a local method: refusal when the
-// stored mode keeps u's local methods dormant. Each such Update calls it,
+// mode in force keeps u's local methods dormant. Each such Update calls it,
 // so a sign-in racing ApplySSO commits before the change, and is swept, or
 // after it, and is refused.
-func requireLocal(ctx context.Context, tx Tx, u *access.User, refusal error) error {
-	mode, err := storedMode(ctx, tx)
+func (s *Service) requireLocal(ctx context.Context, tx Tx, u *access.User, refusal error) error {
+	mode, err := s.modeIn(ctx, tx)
 	switch {
 	case err != nil:
 		return err
@@ -110,24 +84,25 @@ func requireLocal(ctx context.Context, tx Tx, u *access.User, refusal error) err
 // localAllowed is requireLocal read from the store before an operation
 // spends a limiter slot or a ceremony on a refusal its Update would give.
 func (s *Service) localAllowed(ctx context.Context, u *access.User) error {
-	return answer(requireLocal(ctx, s.store, u, ErrSSOOnly))
+	return answer(s.requireLocal(ctx, s.store, u, ErrSSOOnly))
 }
 
-// SSO returns the stored mode and whether any ApplySSO or MigrateSSO has
-// set it; a store never set answers SSOAlongside and false.
+// SSO returns the mode in force and whether an ApplySSO stored it; a store
+// never set answers Config.InitialSSOMode (SSOAlongside while single
+// sign-on is unwired) and false.
 func (s *Service) SSO(ctx context.Context) (mode SSOMode, set bool, err error) {
 	if s.closed.Load() {
-		return 0, false, ErrServiceClosed
+		return "", false, ErrServiceClosed
 	}
-	mode, set, err = s.store.SSOMode(ctx)
+	mode, set, err = s.modeSetIn(ctx, s.store)
 	if err != nil {
-		return 0, false, storeErr(err)
+		return "", false, storeErr(err)
 	}
 	return mode, set, nil
 }
 
-// Readiness is what a change of the stored mode to a new one would do, read
-// by SSOReadiness from the stored state.
+// Readiness is what a change of the mode in force to a new one would do,
+// read by SSOReadiness from the stored state.
 type Readiness struct {
 	// Refusal is the state refusal the change would answer, nil when it
 	// would be made: an error matching ErrOIDCUnavailable for a provider
@@ -147,7 +122,7 @@ type Readiness struct {
 	TemporaryPasswordsWithdrawn int
 }
 
-// SSOReadiness reports what changing the stored mode to mode would do now,
+// SSOReadiness reports what changing the mode in force to mode would do now,
 // for an admin's preview, writing nothing. a is an out-of-band actor, a
 // session, or a built-in key carrying Config.AdminScope, its authority
 // re-read inside the read; a principal then meets Policy OpListUsers, and
@@ -170,7 +145,7 @@ func (s *Service) SSOReadiness(ctx context.Context, a Actor, mode SSOMode) (Read
 		if readErr != nil {
 			return readErr
 		}
-		cur, readErr := storedMode(ctx, tx)
+		cur, readErr := s.modeIn(ctx, tx)
 		if readErr != nil {
 			return readErr
 		}
@@ -254,46 +229,6 @@ func previewOwner(a Actor, users []access.User) *access.User { //nolint:gocritic
 // committed, drops the dormant users' pending sign-ins. The mode already
 // set writes nothing.
 func (s *Service) ApplySSO(ctx context.Context, a Actor, mode SSOMode) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	return s.writeSSO(ctx, a, mode, false)
-}
-
-// MigrateSSO is ApplySSO by an out-of-band actor that writes nothing, and
-// returns nil, once any write has set the mode, read inside its Update, so
-// an app's old constant never overrides an owner's choice. A refusal leaves
-// the mode unset, so the next call retries.
-func (s *Service) MigrateSSO(ctx context.Context, mode SSOMode) error {
-	return s.writeSSO(ctx, OutOfBand(actorMigration), mode, true)
-}
-
-// beginSSO is the checks of every mode operation before any store read:
-// the Service and its Rules, single sign-on wired, a known mode, and the
-// actor.
-func (s *Service) beginSSO(a Actor, mode SSOMode) (opRules, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	r, err := s.begin()
-	switch {
-	case err != nil:
-		return opRules{}, err
-	case !wiring.OIDCWired(s.oidc):
-		return opRules{}, ErrOIDCUnavailable
-	case !mode.valid():
-		return opRules{}, ErrUnknownSSOMode
-	case a.isOutOfBand():
-		return r, nil
-	}
-	p, _ := a.Principal()
-	if !p.Secure {
-		return opRules{}, access.ErrHTTPSRequired
-	}
-	if err := requireSession(p); err != nil {
-		return opRules{}, err
-	}
-	if err := s.recentFullAuth(r, p); err != nil {
-		return opRules{}, err
-	}
-	return r, nil
-}
-
-func (s *Service) writeSSO(ctx context.Context, a Actor, mode SSOMode, migrate bool) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	r, err := s.beginSSO(a, mode)
 	if err != nil {
 		return err
@@ -301,8 +236,8 @@ func (s *Service) writeSSO(ctx context.Context, a Actor, mode SSOMode, migrate b
 	var dormant []int64
 	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
 		dormant = nil
-		cur, set, txErr := tx.SSOMode(ctx)
-		if txErr != nil || (migrate && set) {
+		cur, set, txErr := s.modeSetIn(ctx, tx)
+		if txErr != nil {
 			return txErr
 		}
 		ch := ssoChange{from: cur, to: mode}
@@ -333,7 +268,35 @@ func (s *Service) writeSSO(ctx context.Context, a Actor, mode SSOMode, migrate b
 	return nil
 }
 
-// ssoChange is a change of the stored mode.
+// beginSSO is the checks of every mode operation before any store read:
+// the Service and its Rules, single sign-on wired, a known mode, and the
+// actor.
+func (s *Service) beginSSO(a Actor, mode SSOMode) (opRules, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+	r, err := s.begin()
+	switch {
+	case err != nil:
+		return opRules{}, err
+	case !wiring.OIDCWired(s.oidc):
+		return opRules{}, ErrOIDCUnavailable
+	case !mode.valid():
+		return opRules{}, ErrUnknownSSOMode
+	case a.isOutOfBand():
+		return r, nil
+	}
+	p, _ := a.Principal()
+	if !p.Secure {
+		return opRules{}, access.ErrHTTPSRequired
+	}
+	if err := requireSession(p); err != nil {
+		return opRules{}, err
+	}
+	if err := s.recentFullAuth(r, p); err != nil {
+		return opRules{}, err
+	}
+	return r, nil
+}
+
+// ssoChange is a change of the mode in force.
 type ssoChange struct{ from, to SSOMode }
 
 // applyModeIn is the change's effect on every user tx reads: the sessions
@@ -366,7 +329,7 @@ func (s *Service) applyModeIn(ctx context.Context, tx Tx, j *journal, a Actor, c
 }
 
 // endForbiddenSessions ends, inside tx, each session of u whose AuthMethod
-// is a local method, for a u whose local methods the stored mode now keeps
+// is a local method, for a u whose local methods the mode in force now keeps
 // dormant, and returns their IDs for the caller's entry. AuthMethod is the
 // session's latest proof, which a step-up replaces. Each caller drops the
 // user's pending sign-ins once its Update commits, the cache being outside
@@ -503,14 +466,14 @@ func (s *Service) holdsLocal(ctx context.Context, tx Tx, u *access.User) (bool, 
 	return len(passkeys) > 0, err
 }
 
-// CheckRules reports whether r would pass every operation's Rules check,
-// and refuses a registration mode while the stored SSO mode is SSOOnly,
-// rules that would hold wired single sign-on off for want of
-// Rules.OIDCMultiFactor while the rules in force do not, and rules that
-// would take the break-glass path from an enabled owner who holds it or
-// turn RequireSecondFactor on while one lacks it, each a *RulesError on
-// the field that does. An app calls it before it publishes a settings
-// write or a reload.
+// CheckRules reports whether r would pass every operation's Rules check. It
+// also refuses, each a *RulesError on its field: a registration mode while the
+// SSO mode in force is SSOOnly; rules holding single sign-on, configured and on
+// now (Config.OIDC resolves a provider), off for want of Rules.OIDCMultiFactor
+// where the rules in force do not; rules that take the break-glass path from an
+// enabled owner who holds it, or turn RequireSecondFactor on while one lacks
+// it. An app calls it before it publishes a settings write or a reload; the
+// store write applying RequireSecondFactor checks the owners again.
 func (s *Service) CheckRules(ctx context.Context, r Rules) error { //nolint:gocritic // hugeParam: as Rules.Validate
 	if s.closed.Load() {
 		return ErrServiceClosed
@@ -519,8 +482,8 @@ func (s *Service) CheckRules(ctx context.Context, r Rules) error { //nolint:gocr
 		return err
 	}
 	current := s.rulesFn()
-	if r.multiFactorUnset() && wiring.OIDCWired(s.oidc) && !current.multiFactorUnset() {
-		return &RulesError{Field: fieldOIDCMultiFactor, Reason: "RequireSecondFactor with single sign-on wired needs the provider's multi-factor claim"}
+	if _, on := wiring.ResolveOIDC(s.oidc); on && r.multiFactorUnset() && !current.multiFactorUnset() {
+		return &RulesError{Field: fieldOIDCMultiFactor, Reason: "RequireSecondFactor with single sign-on on needs the provider's multi-factor claim"}
 	}
 	if err := s.breakGlassRulesIn(ctx, s.store, s.operationRules(current.withDefaults()), s.operationRules(r.withDefaults())); err != nil {
 		if _, rulesErr := errors.AsType[*RulesError](err); rulesErr {
@@ -531,28 +494,31 @@ func (s *Service) CheckRules(ctx context.Context, r Rules) error { //nolint:gocr
 	if r.Registration == RegistrationOff {
 		return nil
 	}
-	mode, err := storedMode(ctx, s.store)
+	mode, err := s.modeIn(ctx, s.store)
 	switch {
 	case err != nil:
 		return storeErr(err)
 	case mode == SSOOnly:
-		return &RulesError{Field: fieldRegistration, Reason: "the stored SSO mode only admits no local registration; people join through the identity provider"}
+		return &RulesError{Field: fieldRegistration, Reason: "the SSO mode only admits no local registration; people join through the identity provider"}
 	}
 	return nil
 }
 
-// checkStoredMode is New's check of the stored mode: one other than
-// SSOAlongside is refused under a single-user Policy, which no ApplySSO
-// could have written, and while Config.OIDC is unset, which an app that
-// dropped its provider without applying SSOAlongside first leaves. One
-// error names each refusal that holds, with its repair.
+// checkStoredMode is New's check of the stored mode: a value outside the
+// modes is refused, and one other than SSOAlongside under a single-user
+// Policy, which no ApplySSO could have written, and while Config.OIDC is
+// unset, which an app that dropped its provider without applying
+// SSOAlongside first leaves. One error names each refusal that holds, with
+// its repair. validateConfig checks the declared mode.
 func (s *Service) checkStoredMode(ctx context.Context) error {
-	mode, err := storedMode(ctx, s.store)
+	mode, err := s.store.SSOMode(ctx)
 	switch {
 	case err != nil:
 		return storeErr(err)
-	case mode == SSOAlongside:
+	case mode == "" || mode == SSOAlongside:
 		return nil
+	case !mode.valid():
+		return fmt.Errorf("account: the stored SSO mode is %q, no mode; with the app stopped, store alongside, for_linked or only, or delete it so Config.InitialSSOMode applies", string(mode))
 	}
 	var why []string
 	if s.singleUser {
@@ -564,6 +530,27 @@ func (s *Service) checkStoredMode(ctx context.Context) error {
 	if len(why) == 0 {
 		return nil
 	}
-	return errors.New("account: the stored SSO mode is " + mode.String() + ": " + strings.Join(why, "; ") +
+	return errors.New("account: the stored SSO mode is " + string(mode) + ": " + strings.Join(why, "; ") +
 		"; or set the stored mode to alongside with the app stopped")
+}
+
+// checkInitialMode is validateConfig's check of Config.InitialSSOMode: a
+// value outside the modes, none while Config.OIDC is wired, and one other
+// than SSOAlongside while it is unset or under a single-user Policy are
+// refused, naming the field.
+func checkInitialMode(cfg *Config) error {
+	m, wired := cfg.InitialSSOMode, wiring.OIDCWired(cfg.OIDC)
+	switch {
+	case m != "" && !m.valid():
+		return fmt.Errorf("account: Config.InitialSSOMode is %q, no mode; declare SSOAlongside, SSOForLinked or SSOOnly", string(m))
+	case m == "" && wired:
+		return errors.New("account: Config.InitialSSOMode is unset while Config.OIDC is wired; declare SSOAlongside, SSOForLinked or SSOOnly")
+	case m == "" || m == SSOAlongside:
+		return nil
+	case !wired:
+		return fmt.Errorf("account: Config.InitialSSOMode is %s while Config.OIDC is unset; declare SSOAlongside or leave it unset", m)
+	case cfg.Policy.SingleUser():
+		return fmt.Errorf("account: Config.InitialSSOMode is %s; a single-user Policy admits only SSOAlongside", m)
+	}
+	return nil
 }

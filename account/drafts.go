@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/masked"
 )
 
 // draftOf is a draft's creation: the path its enrolment finish creates the
@@ -30,7 +31,7 @@ func (s *Service) newAccount(username string, role access.Role) access.User {
 // ticket holds the account, created only by its enrolment finish, so
 // nothing is written and no token spent. A draft replaces its token's
 // earlier one (pendingCache.put).
-func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, password access.Secret, checks func() (access.User, draftOf, error)) (LoginResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, password masked.Secret, checks func() (access.User, draftOf, error)) (LoginResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	var (
 		u       access.User
 		d       draftOf
@@ -81,7 +82,7 @@ func (s *Service) enrolAccountIn(ctx context.Context, tx Tx, r opRules, entry *p
 // running the draft's admission again: a setup's
 // createFirstUser (no user yet, the token spent, the Policy), a
 // registration's admitRegistrantIn under the finish's r, or an
-// invite's stored mode and acceptIn. An invite spent or whose
+// invite's mode check and acceptIn. An invite spent or whose
 // issuer is refused since step 1 sets acc.spent and creates no one.
 func (s *Service) draftAccountIn(ctx context.Context, tx Tx, r opRules, entry *pending, acc *accepted) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	now := s.now()
@@ -94,7 +95,7 @@ func (s *Service) draftAccountIn(ctx context.Context, tx Tx, r opRules, entry *p
 	case ViaRegistration:
 		return &acc.user, s.admitRegistrantIn(ctx, tx, r, &acc.user)
 	}
-	if err := requireLocal(ctx, tx, &acc.user, ErrSSOOnly); err != nil {
+	if err := s.requireLocal(ctx, tx, &acc.user, ErrSSOOnly); err != nil {
 		return nil, err
 	}
 	if err := s.acceptIn(ctx, tx, d.token, acc); err != nil || acc.spent {

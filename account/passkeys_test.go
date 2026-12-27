@@ -16,6 +16,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 // custodyFailing is a store whose post-login custody write fails inside
@@ -412,7 +413,7 @@ func TestPasskeysManagedWhileUnwired(t *testing.T) {
 	kept, gone := addPasskey(t, p.mem, u, rpID), addPasskey(t, p.mem, u, rpID)
 	pr, _ := p.signedInVia(t, u, access.MethodPassword)
 	t.Run("list", func(t *testing.T) {
-		got, err := p.svc.Passkeys(t.Context(), pr)
+		got, err := items(p.svc.Passkeys(t.Context(), pr, account.PageRequest{}))
 		if err != nil || len(got) != 2 {
 			t.Errorf("Passkeys while unwired = %d passkeys, %v; want both", len(got), err)
 		}
@@ -464,7 +465,7 @@ func TestPasskeySessionPrecondition(t *testing.T) {
 			return err
 		},
 		"passkeys": func(pr access.Principal) error {
-			_, err := p.svc.Passkeys(t.Context(), pr)
+			_, err := items(p.svc.Passkeys(t.Context(), pr, account.PageRequest{}))
 			return err
 		},
 		"rename": func(pr access.Principal) error { return p.svc.RenamePasskey(t.Context(), pr, pk.ID, "laptop") },
@@ -656,7 +657,7 @@ func TestPasskeysAndSignals(t *testing.T) {
 	foreign := addPasskey(t, p.mem, alice, foreignRP)
 	addPasskey(t, p.mem, bob, rpID)
 	pr, _ := p.signedInVia(t, alice, access.MethodPassword)
-	listed, err := p.svc.Passkeys(t.Context(), pr)
+	listed, err := items(p.svc.Passkeys(t.Context(), pr, account.PageRequest{}))
 	if err != nil {
 		t.Fatalf("Passkeys = %v", err)
 	}
@@ -756,7 +757,7 @@ func TestPasskeyDeviceCookie(t *testing.T) {
 		p     *pkFixture
 		u     *access.User
 		dev   *accesstest.PasskeyDevice
-		spent access.Secret // a device cookie of alice's whose bucket is full
+		spent masked.Secret // a device cookie of alice's whose bucket is full
 	}
 	setup := func(t *testing.T) env {
 		p := newPK(t, pwOptions{limiter: oneFailure})
@@ -776,7 +777,7 @@ func TestPasskeyDeviceCookie(t *testing.T) {
 	}
 	// keeps reports whether cookie names the spent device: a password
 	// attempt carrying it is refused by that device's bucket.
-	keeps := func(t *testing.T, e env, cookie access.Secret) bool {
+	keeps := func(t *testing.T, e env, cookie masked.Secret) bool {
 		t.Helper()
 		if cookie.IsZero() {
 			t.Fatal("no device cookie was returned")

@@ -69,7 +69,7 @@ func TestOIDCCallbackInitiatingSession(t *testing.T) {
 	for _, route := range []string{"authOIDCStartLink", "authOIDCStartStepUp"} {
 		t.Run("another_session_"+route, func(t *testing.T) {
 			e := newEnv(t, envOptions{})
-			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+			idp := e.useIdP(t, accesstest.IdPOptions{})
 			b := e.signedInBrowser(t, "alice")
 			if route == "authOIDCStartStepUp" {
 				e.linkUser(t, "alice", idpIdentity(testIssuer))
@@ -97,7 +97,7 @@ func TestOIDCCallbackInitiatingSession(t *testing.T) {
 	for _, route := range []string{"authOIDCStartLink", "authOIDCStartStepUp"} {
 		t.Run("no_session_cookie_"+route, func(t *testing.T) {
 			e := newEnv(t, envOptions{})
-			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+			idp := e.useIdP(t, accesstest.IdPOptions{})
 			b := e.signedInBrowser(t, "alice")
 			if route == "authOIDCStartStepUp" {
 				e.linkUser(t, "alice", idpIdentity(testIssuer))
@@ -120,7 +120,7 @@ func TestOIDCCallbackInitiatingSession(t *testing.T) {
 	}
 	t.Run("own_session_finishes_at_the_callback", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		idp := e.useIdP(t, accesstest.IdPOptions{})
 		b := e.signedInBrowser(t, "alice")
 		w := e.sessionFlow(t, b, idp, "authOIDCStartLink", "/settings", nil)
 		if loc := location(t, w); loc != "/settings?oidc=linked" {
@@ -130,7 +130,7 @@ func TestOIDCCallbackInitiatingSession(t *testing.T) {
 	})
 	t.Run("direct_link_rechecks_the_sessions_sign_in", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		idp := e.useIdP(t, accesstest.IdPOptions{})
 		b := e.signedInBrowser(t, "alice")
 		w := e.sessionFlow(t, b, idp, "authOIDCStartLink", "/settings", func() {
 			e.editSessions(t, "alice", func(s *access.Session) { s.AuthTime = time.Now().Add(-11 * time.Minute) })

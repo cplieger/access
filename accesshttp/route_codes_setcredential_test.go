@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // setPasskeyFinish begins the set_credential passkey registration of
@@ -15,7 +16,7 @@ import (
 // registration (a fresh device when nil), edited, after between runs.
 func (e *env) setPasskeyFinish(t testing.TB, ticket string, dev *accesstest.PasskeyDevice, edit func([]byte) []byte, between func()) *http.Request {
 	t.Helper()
-	pc, err := e.svc.SetCredentialPasskeyBegin(t.Context(), account.Client{Secure: true}, access.NewSecret(ticket), testOriginOf(t))
+	pc, err := e.svc.SetCredentialPasskeyBegin(t.Context(), account.Client{Secure: true}, masked.NewSecret(ticket), testOriginOf(t))
 	if err != nil {
 		t.Fatalf("SetCredentialPasskeyBegin: %v", err)
 	}

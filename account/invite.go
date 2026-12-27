@@ -7,14 +7,15 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 const defaultInviteTTL = 7 * 24 * time.Hour
 
 // AcceptInvite is the input of AcceptInvitePassword.
 type AcceptInvite struct {
-	Token    access.Secret
-	Password access.Secret
+	Token    masked.Secret
+	Password masked.Secret
 }
 
 // CreateInvite mints an invite for the account in names (its Role empty is
@@ -142,7 +143,7 @@ func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptI
 		},
 		in: func(tx Tx) (*access.User, error) {
 			acc = accepted{user: base}
-			if modeErr := requireLocal(ctx, tx, &acc.user, ErrSSOOnly); modeErr != nil {
+			if modeErr := s.requireLocal(ctx, tx, &acc.user, ErrSSOOnly); modeErr != nil {
 				return nil, modeErr
 			}
 			if acceptErr := s.acceptIn(ctx, tx, tokenHash(in.Token), &acc); acceptErr != nil || acc.spent {

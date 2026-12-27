@@ -227,7 +227,7 @@ func TestAdmitsSecurityLog(t *testing.T) {
 			case tc.want != nil && !errors.Is(admitted, tc.want):
 				t.Errorf("AdmitsSecurityLog = %v, want %v", admitted, tc.want)
 			}
-			_, read := f.svc.SecurityLog(t.Context(), p, account.LogFilter{})
+			_, read := f.svc.SecurityLog(t.Context(), p, account.LogFilter{}, account.PageRequest{})
 			if (admitted == nil) != (read == nil) || (read != nil && read.Error() != admitted.Error()) {
 				t.Errorf("SecurityLog = %v where AdmitsSecurityLog = %v, want the same answer", read, admitted)
 			}

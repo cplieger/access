@@ -4,7 +4,7 @@
 
 access gives your Go web service its sign-in: Argon2id passwords, passkeys, authenticator-app codes, OIDC sign-in, sessions, API keys and invites, served as JSON routes you mount on your own mux, with a typed browser client. You write the storage and the pages.
 
-It reads no environment variables, and every setting lives on the value you construct. It is licensed under Apache-2.0. It has five direct dependencies at run time: `github.com/cplieger/go/keylock`, `golang.org/x/crypto`, `golang.org/x/oauth2`, `golang.org/x/sync` and `golang.org/x/text`.
+It reads no environment variables, and every setting lives on the value you construct. It is licensed under Apache-2.0. It has seven direct dependencies at run time: `github.com/cplieger/go/keylock`, `github.com/cplieger/go/masked`, `github.com/cplieger/go/sealed/v2`, `golang.org/x/crypto`, `golang.org/x/oauth2`, `golang.org/x/sync` and `golang.org/x/text`.
 
 ## Why use it
 
@@ -18,7 +18,7 @@ access is built for a Go service that owns its login pages and its database.
 - Passkey ceremonies accept only your exact origin by default.
 - OIDC sign-in sends a PKCE S256 challenge, checks the ID token's nonce and keeps the flow in a sealed cookie, with nothing stored on the server.
 - API keys can carry scopes, and two permissions you grant explicitly let a key manage regular users or mint narrower keys, each act attributed to the key's whole lineage. A key rotates to a new secret in place, and its old secret keeps working through a short overlap.
-- Every credential is an `access.Secret` or an `access.Hash`, which print as redacted wherever they are logged.
+- Every credential is a [go/masked](https://pkg.go.dev/github.com/cplieger/go/masked) `masked.Secret` or an `access.Hash`, which print as redacted wherever they are logged.
 - Sign-ins and credential, key, role and account changes append a security-log entry in the same transaction that makes the change, so the change and its record commit together, and the next failure-record sweep records each lock. The [security log](docs/security-log.md) lists what it leaves out, such as renames and failed attempts.
 
 Consider [Authboss](https://github.com/aarondl/authboss) if you want ready-made registration and recovery flows with HTML views. Consider [Ory Kratos](https://github.com/ory/kratos) if you want identity as a separate server.
@@ -27,11 +27,11 @@ Consider [Authboss](https://github.com/aarondl/authboss) if you want ready-made 
 
 | Package | What it does |
 | --- | --- |
-| `access` | The building blocks: the `Authenticator` that verifies a request, the refusal codes, the password hasher, session and API-key tokens, cookies, `Secret`, `Hash` and `Sealer` |
+| `access` | The building blocks: the `Authenticator` that verifies a request, the refusal codes, the password hasher, session and API-key tokens, cookies and `Hash` |
 | `access/gate` | Guards your own routes: one table of routes, each with the class of caller it admits, answered through your error writer. It needs nothing of passkeys or OIDC |
-| `account` | Sign-in, sessions, passkeys, OIDC, keys, invites, the user set and the [security log](docs/security-log.md), run over your `account.Store` |
+| `account` | Sign-in, sessions, trusted-device cookies, passkeys, OIDC, keys, invites, the user set and the [security log](docs/security-log.md), run over your `account.Store` |
 | `accesshttp` | Every `account` operation as a JSON route with a descriptor, for your own mux |
-| `ratelimit` | Per-IP, per-account and per-device limits on failed attempts, with trusted-device cookies |
+| `ratelimit` | Per-IP, per-account and per-device limits on failed attempts, for a device the caller verified |
 | `totp` | Authenticator-app codes, RFC 6238 |
 | `webauthn` | The passkey relying party, wired into `account` with `Method` |
 | `oidc` | The OpenID Connect provider for sign-in, link, step-up and invite acceptance, wired into `account` with `Method` |
@@ -62,7 +62,6 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/cplieger/access"
@@ -71,11 +70,24 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/gate"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 func main() {
 	ctx := context.Background()
 	store := accesstest.NewMemStore() // use your database-backed account.Store here
+	keys, err := sealed.OpenKeyFile(ctx, "/keys/sealing.key") // in a 0700 directory of its own
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer keys.Close() // last, after everything that uses its Sealer
+	if _, found, err := store.FailureKey(ctx); err != nil {
+		log.Fatal(err)
+	} else if keys.Sealer().KeyIDs().Current == "" && !found { // a first start: nothing is sealed yet
+		if err := keys.Create(ctx); err != nil {
+			log.Fatal(err)
+		}
+	}
 
 	authn, err := access.New(store, access.Config{
 		IdleTimeout: time.Hour,
@@ -89,13 +101,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	devices, err := access.NewSealer(loadKey("device.key")) // persisted, so trusted browsers survive a restart
-	if err != nil {
-		log.Fatal(err)
-	}
-	limits := ratelimit.DefaultConfig()
-	limits.Devices = devices
-	limiter, err := ratelimit.New(ctx, limits)
+	limiter, err := ratelimit.New(ctx, ratelimit.DefaultConfig())
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -107,7 +113,7 @@ func main() {
 		Hasher:        hasher,
 		Limiter:       limiter,
 		Rules:         func() account.Rules { return account.Rules{} },
-		FailureKey:    loadKey("failure.key"),
+		Sealer:        keys.Sealer(),
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -146,15 +152,6 @@ func writeError(w http.ResponseWriter, _ *http.Request, e access.Error) {
 	w.WriteHeader(e.Status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"code": string(e.Code), "reason": e.Reason, "detail": e.Detail})
 }
-
-// loadKey reads a 32-byte key the app generated once with access.GenerateSealerKey.
-func loadKey(path string) []byte {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		log.Fatal(err)
-	}
-	return b
-}
 ```
 
 The service ends TLS itself, so the default resolver reads each request as secure. Behind a TLS proxy, set `Config.ClientAddr` instead ([Authenticator configuration](docs/configuration.md#authenticator-configuration)): a request your resolver reads as plain HTTP is refused, and [HTTPS only](docs/plain-http.md) explains what such a request still gets.
@@ -167,7 +164,7 @@ Neither `accesshttp` nor the gate writes an error body itself: every refusal rea
 
 ## API
 
-- `access`: `New` builds the `Authenticator` that returns a `Principal`, with the refusal types `Error`, `Code` and `ErrorWriter`, the `Hasher`, the token generators, `Secret`, `Hash` and `Sealer`.
+- `access`: `New` builds the `Authenticator` that returns a `Principal`, with the refusal types `Error`, `Code` and `ErrorWriter`, the `Hasher`, the token generators and `Hash`.
 - `access/gate`: `New` builds a `Gate` from a `Config` and a table of `Route` values, `Principal` reads the admitted caller, and `Codes` and `MountCodes` list the codes a route can answer.
 - `account`: `New` builds the `Service` that runs every operation over your `Store`, and `Actor` names who performs each operation.
 - `accesshttp`: `New` builds the `Handler` whose `Route` values carry each operation, and the request and view types are its wire format.

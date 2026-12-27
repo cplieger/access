@@ -19,8 +19,10 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/internal/printcheck"
+	"github.com/cplieger/access/internal/capture"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/masked/maskedtest"
 )
 
 // wholeLog is a LogRange Limit no test log reaches.
@@ -250,7 +252,7 @@ func stateVariants() []operation {
 			q := w.recent(t, u)
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.SetPassword(ctx, localClient, q, access.Secret{}, access.NewSecret(newPassword))
+					_, err := w.svc.SetPassword(ctx, localClient, q, masked.Secret{}, masked.NewSecret(newPassword))
 					return err
 				},
 				want: events(account.Event{Kind: account.EventPasswordSet, UserID: u.ID, Method: access.MethodPassword, Actor: actorOf(q)}),
@@ -680,7 +682,7 @@ func TestLogActorSnapshot(t *testing.T) {
 }
 
 // mustPrincipal is the principal the Authenticator grants for token.
-func mustPrincipal(t *testing.T, f *fixture, token access.Secret) access.Principal {
+func mustPrincipal(t *testing.T, f *fixture, token masked.Secret) access.Principal {
 	t.Helper()
 	p, err := f.authenticate(t.Context(), token)
 	if err != nil {
@@ -855,31 +857,33 @@ func TestLogEntryHoldsNoSecret(t *testing.T) {
 	t.Run("no_secret_type", func(t *testing.T) {
 		t.Parallel()
 		if path, found := secretField(reflect.TypeFor[account.LogEntry](), "LogEntry", map[reflect.Type]bool{}); found {
-			t.Errorf("%s holds an access.Secret or access.Hash", path)
+			t.Errorf("%s holds a masked.Secret or access.Hash", path)
 		}
 	})
 	t.Run("reviewed_text_fields", func(t *testing.T) {
 		t.Parallel()
-		allow := printcheck.Allow{Fields: []string{
+		roots := []reflect.Type{reflect.TypeFor[account.LogEntry]()}
+		allow := capture.Allow(t, roots, []string{"time.Time", "netip.Addr"}, []string{
 			"account.LogEntry.ActorLabel", "account.LogEntry.ActorUserAgent", "account.LogEntry.ActorKeySuffix",
 			"account.LogEntry.Detail", "account.LogEntry.Class",
 			"account.Event.Kind", "account.Event.Method", "account.Event.Role", "account.Event.SessionIDs",
+			"account.Event.SSOMode", "account.Event.PreviousSSOMode",
 			"account.EventActor.SessionID", "account.EventActor.OutOfBand",
-		}, Types: []string{"time.Time", "netip.Addr"}}
-		for _, line := range printcheck.Unmasked(allow, reflect.TypeFor[account.LogEntry]()) {
+		})
+		for _, line := range maskedtest.Unmasked(allow, roots...) {
 			t.Error(line)
 		}
 	})
 }
 
 var (
-	secretType = reflect.TypeFor[access.Secret]()
+	secretType = reflect.TypeFor[masked.Secret]()
 	hashType   = reflect.TypeFor[access.Hash]()
 )
 
 // secretField walks t's type graph through structs, pointers, slices,
 // arrays and maps, and returns the path of the first field whose type is
-// access.Secret or access.Hash.
+// masked.Secret or access.Hash.
 func secretField(t reflect.Type, path string, seen map[reflect.Type]bool) (string, bool) {
 	if t == secretType || t == hashType {
 		return path, true

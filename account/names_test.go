@@ -240,15 +240,15 @@ func TestGuardStoredNamesReadBackAsStored(t *testing.T) {
 	if err != nil || me.User.DisplayName != legacy {
 		t.Errorf("Me = %q, %v; want the display name %q", me.User.DisplayName, err, legacy)
 	}
-	sessions, err := w.f.svc.Sessions(ctx, w.pr)
+	sessions, err := items(w.f.svc.Sessions(ctx, w.pr, account.PageRequest{}))
 	if err != nil || !hasSessionLabel(sessions, w.pr.SessionID, legacy) {
 		t.Errorf("Sessions = %+v, %v; want session %s labelled %q", sessions, err, w.pr.SessionID, legacy)
 	}
-	passkeys, err := w.f.svc.Passkeys(ctx, w.pr)
+	passkeys, err := items(w.f.svc.Passkeys(ctx, w.pr, account.PageRequest{}))
 	if err != nil || len(passkeys) != 1 || passkeys[0].Credential.Name != legacy {
 		t.Errorf("Passkeys = %+v, %v; want one named %q", passkeys, err, legacy)
 	}
-	keys, err := w.f.svc.APIKeys(ctx, w.pr)
+	keys, err := items(w.f.svc.APIKeys(ctx, w.pr, account.PageRequest{}))
 	if err != nil || !hasKeyLabel(keys, key.ID, legacy) {
 		t.Errorf("APIKeys = %+v, %v; want key %d labelled %q", keys, err, key.ID, legacy)
 	}

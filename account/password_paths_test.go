@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // passwordPath is one operation that sets a password a person chose, for
@@ -22,14 +23,14 @@ type passwordPath struct {
 var passwordPaths = []passwordPath{
 	{name: "SetupWithPassword", arrange: func(t *testing.T, f *sfFixture) func(string) error {
 		return func(pw string) error {
-			_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "alice", Password: access.NewSecret(pw)})
+			_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "alice", Password: masked.NewSecret(pw)})
 			return err
 		}
 	}},
 	{name: "RegisterPassword", arrange: func(t *testing.T, f *sfFixture) func(string) error {
 		mustOwner(t, f.mem, "root")
 		return func(pw string) error {
-			_, err := f.svc.RegisterPassword(t.Context(), localClient, account.Registration{Username: "alice", Password: access.NewSecret(pw)})
+			_, err := f.svc.RegisterPassword(t.Context(), localClient, account.Registration{Username: "alice", Password: masked.NewSecret(pw)})
 			return err
 		}
 	}},
@@ -40,7 +41,7 @@ var passwordPaths = []passwordPath{
 			t.Fatalf("CreateInvite = %v", err)
 		}
 		return func(pw string) error {
-			_, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(pw)})
+			_, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: masked.NewSecret(pw)})
 			return err
 		}
 	}},
@@ -49,14 +50,14 @@ var passwordPaths = []passwordPath{
 		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr := f.sessionPrincipal(t, alice, time.Now())
 		return func(pw string) error {
-			_, err := f.svc.SetPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword), access.NewSecret(pw))
+			_, err := f.svc.SetPassword(t.Context(), localClient, pr, masked.NewSecret(goodPassword), masked.NewSecret(pw))
 			return err
 		}
 	}},
 	{name: "SetCredentialPassword", arrange: func(t *testing.T, f *sfFixture) func(string) error {
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		return func(pw string) error {
-			_, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(pw))
+			_, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, masked.NewSecret(pw))
 			return err
 		}
 	}},

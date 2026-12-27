@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // authTimeIn fails unless got is the auth_time an IdP wrote offset from a
@@ -49,7 +50,7 @@ func sessionAt(t *testing.T, u *access.User, at time.Time) access.Session {
 const callbackDelay = 30 * time.Second
 
 // recentAuth is RequireRecentAuth of the session token names on f.
-func recentAuth(t *testing.T, f *oidcFixture, token access.Secret) error {
+func recentAuth(t *testing.T, f *oidcFixture, token masked.Secret) error {
 	t.Helper()
 	p, err := f.authenticate(t.Context(), token)
 	if err != nil {

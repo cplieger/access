@@ -1,5 +1,11 @@
+github.com/cplieger/go/filesafe v1.3.0-dev.2 h1:mrPts+KxdrGB3ZQyacN8IbhljVtUbVQp1qwwhsPKTFk=
+github.com/cplieger/go/filesafe v1.3.0-dev.2/go.mod h1:mBUmKnS8ppoHjE3nfEz2GW7AGfbzG0j9dombWfLbaZU=
 github.com/cplieger/go/keylock v1.2.0-dev.2 h1:CSyqDVWBD3LHe6FlDHsGTB1o4/m5UhqVKD6B3CQKEZU=
 github.com/cplieger/go/keylock v1.2.0-dev.2/go.mod h1:m5AzX5QNeWBAct4zFDXTNwNp6GM8MySDH0eBT1Uayok=
+github.com/cplieger/go/masked v1.1.0-dev.3 h1:nEwyyv7ZxVqFXgimG9qCwxwHGM3mRWK41TWwDehDd9U=
+github.com/cplieger/go/masked v1.1.0-dev.3/go.mod h1:N0eIef0pWyTxOuLGCA1z0aWB1XDMk7SFRePPF39R/eQ=
+github.com/cplieger/go/sealed/v2 v2.0.0-dev.2 h1:rjqH1F2zsssbGJ7Y7SBSIZ1Rimb5SdLTqc9/P19N8HM=
+github.com/cplieger/go/sealed/v2 v2.0.0-dev.2/go.mod h1:AMPNZ2WCaay0FUGwc2t2DXduRSoSHw0JjhloKBiLMSs=
 golang.org/x/crypto v0.61.0 h1:+NM0C+V6ik1W6g+IfnOCluS/oMe9xRcsUPWL5QRmLqU=
 golang.org/x/crypto v0.61.0/go.mod h1:TGXmdml0XUWQoOrnHpTCpkjJrNiVRC+uPNmK7V7E5Zs=
 golang.org/x/oauth2 v0.38.0 h1:uW7XQbcu1eoiQS7uMJvLOjPMl04bTbmY1VeRPxvbspI=

@@ -2,9 +2,9 @@ package access
 
 import (
 	"bytes"
-	"crypto/aes"
-	"crypto/sha256"
+	"encoding"
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"log/slog"
 	"reflect"
@@ -12,8 +12,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/access/internal/printcheck"
+	"github.com/cplieger/access/internal/capture"
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/masked/maskedtest"
 )
+
+// redacted is what go/masked's README says every printing route of a
+// non-zero masked.Secret writes.
+const redacted = "[redacted]"
 
 // runtimeVerb builds a format string at run time, so go vet's printf check
 // cannot see the verb the call uses.
@@ -52,7 +58,7 @@ func maskedRenderings(t *testing.T, v any) map[string]string {
 func checkMasked(t *testing.T, v any, text string) {
 	t.Helper()
 	for route, got := range maskedRenderings(t, v) {
-		if printcheck.Leak(got, text) {
+		if maskedtest.Leak(got, text) {
 			t.Errorf("%s printed the text: %s", route, got)
 		}
 		if route != "%p" && !strings.Contains(got, redacted) {
@@ -61,40 +67,14 @@ func checkMasked(t *testing.T, v any, text string) {
 	}
 }
 
-// maskedTypes are the types printcheck.Unmasked does not enter: the
-// "types" subtest of TestHash pins their fields.
-var maskedTypes = []reflect.Type{reflect.TypeFor[Hash](), reflect.TypeFor[Secret](), reflect.TypeFor[masked]()}
-
 // checkTypes requires that every field of roots' type graphs that can carry
-// text is masked or one of allow's reviewed non-secret fields and types.
-func checkTypes(t *testing.T, allow printcheck.Allow, roots ...reflect.Type) {
+// text is a masked.Secret or one of the reviewed non-secret fields and types.
+func checkTypes(t *testing.T, fields []string, types []reflect.Type, roots ...reflect.Type) {
 	t.Helper()
-	allow.Masked = maskedTypes
-	for _, line := range printcheck.Unmasked(allow, roots...) {
+	allow := capture.Allow(t, roots, nil, fields)
+	allow.Types = types
+	for _, line := range maskedtest.Unmasked(allow, roots...) {
 		t.Error(line)
-	}
-}
-
-// checkMaskedBytes requires that v, a Hash or a Secret, holds exactly the
-// masked bytes of text, a 32-byte tag and the encrypted text, and that they
-// hold no leak form of text: everything a printer that follows the pointer
-// can reach. It reads the field by reflection, so a red-check that changes
-// the field's type still compiles.
-func checkMaskedBytes(t *testing.T, v any, text string) {
-	t.Helper()
-	f := reflect.ValueOf(v).Field(1)
-	if f.Type() != reflect.TypeFor[*masked]() {
-		t.Fatalf("%T holds %s, want *masked", v, f.Type())
-	}
-	if f.IsNil() {
-		t.Fatalf("%T of a non-empty text holds a nil *masked", v)
-	}
-	b := f.Elem().Field(0).Bytes()
-	if got, want := len(b), sha256.Size+len(text); got != want {
-		t.Errorf("%T holds %d masked bytes, want %d", v, got, want)
-	}
-	if printcheck.Leak(string(b), text) {
-		t.Errorf("%T holds the text in its masked bytes: %q", v, b)
 	}
 }
 
@@ -156,47 +136,18 @@ func TestHash(t *testing.T) {
 			t.Error("reflect.DeepEqual of two NewHash of different texts = true, want false")
 		}
 	})
-	t.Run("iv_depends_on_text", func(t *testing.T) {
-		t.Parallel()
-		a, b := text, "X"+text[1:len(text)-1]+"X"
-		ma, mb := mask(a), mask(b)
-		if bytes.Equal(ma.b[:aes.BlockSize], mb.b[:aes.BlockSize]) {
-			t.Error("two texts masked with one IV")
-		}
-		bodies := make([]byte, len(a))
-		texts := make([]byte, len(a))
-		for i := range len(a) {
-			bodies[i] = ma.b[sha256.Size+i] ^ mb.b[sha256.Size+i]
-			texts[i] = a[i] ^ b[i]
-		}
-		if bytes.Equal(bodies, texts) {
-			t.Error("two texts share a keystream: the XOR of their masked bodies is the XOR of the texts")
-		}
-	})
 	t.Run("types", func(t *testing.T) {
 		t.Parallel()
-		ht, st := reflect.TypeFor[Hash](), reflect.TypeFor[Secret]()
+		ht, st := reflect.TypeFor[Hash](), reflect.TypeFor[masked.Secret]()
 		if ht.Comparable() {
 			t.Error("Hash is comparable, want == not to compile")
 		}
-		if st.Comparable() {
-			t.Error("Secret is comparable, want == not to compile")
+		if ht.ConvertibleTo(st) || st.ConvertibleTo(ht) {
+			t.Error("Hash and masked.Secret convert to each other")
 		}
-		if ht.ConvertibleTo(st) {
-			t.Error("Hash converts to Secret")
-		}
-		if st.ConvertibleTo(ht) {
-			t.Error("Secret converts to Hash")
-		}
-		mt := reflect.TypeFor[masked]()
-		if got, want := fieldTypes(mt), []reflect.Type{reflect.TypeFor[[]byte]()}; !slices.Equal(got, want) {
-			t.Errorf("masked field types = %v, want %v", got, want)
-		}
-		want := []reflect.Type{reflect.TypeFor[[0]func()](), reflect.TypeFor[*masked]()}
-		for _, typ := range []reflect.Type{ht, st} {
-			if got := fieldTypes(typ); !slices.Equal(got, want) {
-				t.Errorf("%s field types = %v, want %v", typ, got, want)
-			}
+		want := []reflect.Type{reflect.TypeFor[[0]func()](), st}
+		if got := fieldTypes(ht); !slices.Equal(got, want) {
+			t.Errorf("Hash field types = %v, want %v", got, want)
 		}
 	})
 }
@@ -234,13 +185,9 @@ func TestHashPrinting(t *testing.T) {
 			checkMasked(t, v, known)
 		})
 	}
-	t.Run("masked_bytes", func(t *testing.T) {
-		t.Parallel()
-		checkMaskedBytes(t, h, known)
-	})
 	t.Run("type_graph", func(t *testing.T) {
 		t.Parallel()
-		checkTypes(t, printcheck.Allow{Fields: []string{"access.hashHolder.Label"}}, reflect.TypeFor[*hashHolder]())
+		checkTypes(t, []string{"access.hashHolder.Label"}, nil, reflect.TypeFor[*hashHolder]())
 	})
 	t.Run("zero", func(t *testing.T) {
 		t.Parallel()
@@ -324,9 +271,8 @@ func TestHashKey(t *testing.T) {
 		t.Parallel()
 		// The tag is keyed per process; an unkeyed digest of the text would
 		// fingerprint the hash across processes.
-		h := NewHash(text)
-		if got, want := h.Key(), HashKey(h.h.b[:maskTagSize]); got != want {
-			t.Errorf("Key() = %x, want the masked value's tag %x", got, want)
+		if got, want := NewHash(text).Key(), HashKey(masked.NewSecret(text).Key()); got != want {
+			t.Errorf("Key() = %x, want the masked.Secret's tag %x", got, want)
 		}
 	})
 	t.Run("map_key", func(t *testing.T) {
@@ -343,9 +289,116 @@ func TestHashKey(t *testing.T) {
 		t.Parallel()
 		k := NewHash(text).Key()
 		for _, verb := range []string{"%x", "%s"} {
-			if got := fmt.Sprintf(verb, k); printcheck.Leak(got, text) {
+			if got := fmt.Sprintf(verb, k); maskedtest.Leak(got, text) {
 				t.Errorf("Sprintf(%s, Key()) printed the text: %s", verb, got)
 			}
 		}
 	})
+}
+
+func TestHashHasNoDecoder(t *testing.T) {
+	t.Parallel()
+	const known = "kn0wn-st0red-h4sh-0451"
+	for _, typ := range []reflect.Type{reflect.TypeFor[Hash](), reflect.TypeFor[*Hash]()} {
+		for _, codec := range []reflect.Type{
+			reflect.TypeFor[json.Unmarshaler](),
+			reflect.TypeFor[encoding.TextUnmarshaler](),
+		} {
+			if typ.Implements(codec) {
+				t.Errorf("%s implements %s", typ, codec)
+			}
+		}
+	}
+	var h Hash
+	err := unmarshalInto(&h, `"`+known+`"`)
+	switch {
+	case err == nil:
+		t.Error("json.Unmarshal(string) into a Hash error = nil, want an error")
+	case strings.Contains(err.Error(), known):
+		t.Errorf("json.Unmarshal(string) into a Hash error %q holds the input", err)
+	}
+	for _, in := range []string{`"` + known + `"`, "null", `{"s":"` + known + `"}`} {
+		var z Hash
+		_ = unmarshalInto(&z, in)
+		if !z.IsZero() {
+			t.Errorf("json.Unmarshal(%s) set the Hash, want it left zero", in)
+		}
+	}
+}
+
+// unmarshalInto decodes in into v. The generic indirection keeps staticcheck
+// from reading the concrete struct's lack of a decoder as a dead call: that
+// absence is exactly what the caller asserts.
+func unmarshalInto[T any](v *T, in string) error { return json.Unmarshal([]byte(in), v) }
+
+// TestTokenPrinting: the token generators hand out a masked.Secret and an
+// access.Hash that no printing route shows (go/masked README, "Why use it").
+func TestTokenPrinting(t *testing.T) {
+	t.Parallel()
+	session, sessionHash := GenerateSessionToken()
+	opaque, opaqueHash := GenerateOpaqueToken()
+	for name, tok := range map[string]masked.Secret{"session_token": session, "opaque_token": opaque} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			text := tok.Reveal()
+			checkMasked(t, tok, text)
+			checkMasked(t, &tok, text)
+		})
+	}
+	for name, h := range map[string]Hash{"session_hash": sessionHash, "opaque_hash": opaqueHash} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			text := h.Reveal()
+			checkMasked(t, h, text)
+			checkMasked(t, &h, text)
+		})
+	}
+}
+
+// go/masked v1.1.0-dev.3's README: a set Secret's String, MarshalText and
+// AppendText write its redacted rendering, so a text encoder such as
+// encoding/xml tells a set value from the zero one and writes neither's
+// text. A Hash encodes exactly as the masked.Secret it holds.
+func TestHashTextEncoders(t *testing.T) {
+	t.Parallel()
+	const known = "kn0wn-st0red-h4sh-0451"
+	type hashDoc struct {
+		XMLName xml.Name `xml:"d"`
+		H       Hash     `xml:"h"`
+	}
+	type secretDoc struct {
+		XMLName xml.Name      `xml:"d"`
+		H       masked.Secret `xml:"h"`
+	}
+	for name, tc := range map[string]struct{ hash, secret any }{
+		"set":  {hashDoc{H: NewHash(known)}, secretDoc{H: masked.NewSecret(known)}},
+		"zero": {hashDoc{}, secretDoc{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, err := xml.Marshal(tc.hash)
+			if err != nil {
+				t.Fatalf("xml.Marshal(Hash): %v", err)
+			}
+			want, err := xml.Marshal(tc.secret)
+			if err != nil {
+				t.Fatalf("xml.Marshal(masked.Secret): %v", err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Errorf("a Hash encodes as %s, its masked.Secret as %s", got, want)
+			}
+			if bytes.Contains(got, []byte(known)) {
+				t.Errorf("xml.Marshal wrote the hash text: %s", got)
+			}
+		})
+	}
+	h := NewHash(known)
+	if s, ok := any(h).(fmt.Stringer); !ok || s.String() != masked.NewSecret(known).String() {
+		t.Error("Hash's String is not its masked.Secret's")
+	}
+	if a, ok := any(h).(encoding.TextAppender); !ok {
+		t.Error("Hash is no encoding.TextAppender")
+	} else if b, err := a.AppendText([]byte("x")); err != nil || string(b) != "x"+redacted {
+		t.Errorf("AppendText = %q, %v; want x%s", b, err, redacted)
+	}
 }

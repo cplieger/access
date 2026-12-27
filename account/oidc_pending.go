@@ -17,12 +17,17 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
+	"github.com/cplieger/go/sealed/v2"
 )
 
-// The pending cookie: its seal purpose and lifetime, and the bound on its
-// name plus value, past which a user agent drops it (RFC 6265bis §5.6).
+// pendingLinkLabel derives the pending cookie's sealer from Config.Sealer,
+// and is the purpose of every value on it: a rotation replaces the derived
+// key, so it ends every pending link.
+const pendingLinkLabel sealed.Label = "access/pending-link"
+
+// The pending cookie's lifetime, and the bound on its name plus value, past
+// which a user agent drops it (RFC 6265bis §5.6).
 const (
-	pendingLinkPurpose  = "oidc-pending"
 	pendingLinkLifetime = 10 * time.Minute
 	maxCookieBytes      = 4096
 )
@@ -289,63 +294,68 @@ func (s *Service) pendingCookie() access.CookieConfig {
 // narrowed for r; one that still does not fit sets no cookie and is
 // ErrPendingTooLarge.
 func (s *Service) issuePending(ctx context.Context, w http.ResponseWriter, binding []byte, presented access.Hash, p *pendingLink, r *Rules) error {
-	cfg, exp := s.pendingCookie(), s.now().Add(pendingLinkLifetime)
-	p.Binding, p.Session, p.Expires = binding, pendingSession(presented), exp.Unix()
+	cfg := s.pendingCookie()
+	p.Binding, p.Session, p.Expires = binding, pendingSession(presented), s.now().Add(pendingLinkLifetime).Unix()
 	if p.Attempt == "" {
 		p.Attempt = newAttempt()
 	}
-	sealed, size, err := s.sealPending(cfg, p, exp)
+	value, size, err := s.sealPending(cfg, p)
 	if errors.Is(err, ErrPendingTooLarge) && p.Claims != nil && p.Narrowed == nil {
 		p.narrow(r)
-		sealed, size, err = s.sealPending(cfg, p, exp)
+		value, size, err = s.sealPending(cfg, p)
 	}
 	switch {
 	case errors.Is(err, ErrPendingTooLarge):
 		s.logger().WarnContext(ctx, "account: the OIDC pending link does not fit its cookie; none set", "payload_bytes", size)
 		return err
+	case errors.Is(err, sealed.ErrNoKey):
+		return backend(err)
 	case err != nil:
 		return err
 	}
-	cfg.SetCookie(w, sealed, int(pendingLinkLifetime/time.Second))
+	cfg.SetCookie(w, value, int(pendingLinkLifetime/time.Second))
 	return nil
 }
 
-// sealPending is p sealed for cfg's cookie until exp and the payload's
-// size. A link Seal refuses as too large, or whose cookie name and value
-// pass maxCookieBytes, is ErrPendingTooLarge.
-func (s *Service) sealPending(cfg access.CookieConfig, p *pendingLink, exp time.Time) (sealed string, size int, err error) {
+// sealPending is p sealed for cfg's cookie for pendingLinkLifetime and the
+// payload's size. A link Seal refuses as too large, or whose cookie name and
+// value pass maxCookieBytes, is ErrPendingTooLarge.
+func (s *Service) sealPending(cfg access.CookieConfig, p *pendingLink) (value string, size int, err error) {
 	payload, err := json.Marshal(p)
 	if err != nil {
 		return "", 0, err
 	}
-	sealed, err = s.pendingSealer.Seal(pendingLinkPurpose, payload, exp)
+	value, err = s.pendingLinks.Seal(sealed.Purpose(pendingLinkLabel), payload, pendingLinkLifetime)
 	switch {
-	case errors.Is(err, access.ErrSealTooLarge), err == nil && len(cfg.CookieName())+len(sealed) > maxCookieBytes:
+	case errors.Is(err, sealed.ErrTooLarge), err == nil && len(cfg.CookieName())+len(value) > maxCookieBytes:
 		return "", len(payload), ErrPendingTooLarge
 	case err != nil:
 		return "", len(payload), err
 	}
-	return sealed, len(payload), nil
+	return value, len(payload), nil
 }
 
 // openPending is the pending link r's cookie seals; false when there is
 // none, it does not open, or it names no identity or no attempt, as one an
-// earlier release sealed does.
-func (s *Service) openPending(r *http.Request) (pendingLink, bool) {
+// earlier release sealed does. A keyless sealer is a backend error.
+func (s *Service) openPending(r *http.Request) (pendingLink, bool, error) {
 	cfg := s.pendingCookie()
-	sealed := cfg.ReadCookie(r)
-	if sealed == "" {
-		return pendingLink{}, false
+	value := cfg.ReadCookie(r)
+	if value == "" {
+		return pendingLink{}, false, nil
 	}
-	payload, err := s.pendingSealer.Open(pendingLinkPurpose, sealed, s.now())
-	if err != nil {
-		return pendingLink{}, false
+	payload, _, err := s.pendingLinks.Open(sealed.Purpose(pendingLinkLabel), value)
+	switch {
+	case errors.Is(err, sealed.ErrNoKey):
+		return pendingLink{}, false, backend(err)
+	case err != nil:
+		return pendingLink{}, false, nil
 	}
 	var p pendingLink
 	if err := json.Unmarshal(payload, &p); err != nil || p.Issuer == "" || p.Subject == "" || p.Attempt == "" {
-		return pendingLink{}, false
+		return pendingLink{}, false, nil
 	}
-	return p, true
+	return p, true, nil
 }
 
 // currentPending is the pending link r's cookie seals for set, the
@@ -354,8 +364,10 @@ func (s *Service) openPending(r *http.Request) (pendingLink, bool) {
 // or of another browser session (one signed out or in since), whose cookie
 // is cleared on w when w is not nil.
 func (s *Service) currentPending(w http.ResponseWriter, r *http.Request, set *wiring.OIDCOps, presented access.Hash) (pendingLink, error) {
-	p, ok := s.openPending(r)
+	p, ok, err := s.openPending(r)
 	switch {
+	case err != nil:
+		return pendingLink{}, err
 	case !ok:
 		return pendingLink{}, ErrNotFound
 	case p.Issuer != set.Issuer || !bytes.Equal(p.Binding, set.Binding),
@@ -419,23 +431,28 @@ func (s *Service) admitPending(ctx context.Context, c Client, p *pendingLink, r 
 	return nil
 }
 
-// clearPending clears the pending cookie on w, in place of any Set-Cookie
-// of it w already holds, so a response that clears it twice (a submit, then
-// EndPendingOIDC) sets it once.
-func (s *Service) clearPending(w http.ResponseWriter) {
-	cfg := s.pendingCookie()
+// clearPending clears the pending cookie on w (clearOnce).
+func (s *Service) clearPending(w http.ResponseWriter) { clearOnce(w, s.pendingCookie()) }
+
+// clearOnce clears cfg's cookie on w in place of any Set-Cookie of it w
+// already holds, so a response that clears it twice (a submit or a
+// callback, then EndPendingOIDC) sets it once.
+func clearOnce(w http.ResponseWriter, cfg access.CookieConfig) {
 	h, name := w.Header(), cfg.CookieName()+"="
 	h["Set-Cookie"] = slices.DeleteFunc(h["Set-Cookie"], func(line string) bool { return strings.HasPrefix(line, name) })
 	cfg.ClearCookie(w)
 }
 
-// EndPendingOIDC clears the pending cookie on w when single sign-on is
-// wired. An app that writes the session cookie itself calls it on every
-// response that sets or clears that cookie, as accesshttp does, so no
-// pending identity outlives a sign-in or a sign-out in its browser.
+// EndPendingOIDC ends the browser's pending single sign-on when single
+// sign-on is wired: it clears on w the pending identity's cookie and the
+// cookie of a flow begun and not finished. An app that writes the session
+// cookie itself calls it on every response that sets or clears that cookie,
+// as accesshttp does, so neither outlives a sign-in or a sign-out in its
+// browser.
 func (s *Service) EndPendingOIDC(w http.ResponseWriter) {
 	if wiring.OIDCWired(s.oidc) {
 		s.clearPending(w)
+		clearOnce(w, s.authn.Cookie().Derive("oidc", http.SameSiteLaxMode))
 	}
 }
 
@@ -485,20 +502,23 @@ func (s *Service) OIDCStartConfirm(c Client, w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		return "", err
 	}
-	return set.Begin(w, r, s.authn.Cookie(), wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: held.Subject})
+	return s.beginFlow(&set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: held.Subject, Attempt: string(held.Attempt)})
 }
 
 // oidcConfirm is a confirm callback for claims under r. The pending cookie
-// must hold flow.Subject and claims' identity, else ErrInvalidCredentials
-// with the cookie kept; an identity OIDCAdmission no longer admits is
-// ErrNotAdmitted with the cookie cleared. Else the link is sealed again with
-// claims' proof, hints and the claims r names, keeping its attempt, offer
-// and suggested name.
+// must hold flow.Attempt, else ErrNotFound with the cookie kept, since a
+// newer attempt replaced the one the confirm began for; and flow.Subject and
+// claims' identity, else ErrInvalidCredentials with the cookie kept. An
+// identity OIDCAdmission no longer admits is ErrNotAdmitted with the cookie
+// cleared. Else the link is sealed again with claims' proof, hints and the
+// claims r names, keeping its attempt, offer and suggested name.
 func (s *Service) oidcConfirm(ctx context.Context, r *opRules, c Client, w http.ResponseWriter, req *http.Request, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims, admitted bool) (oidcResult, error) { //nolint:gocritic // hugeParam: the callback's Client
 	held, err := s.currentPending(w, req, &r.oidc, c.Presented)
 	switch {
 	case err != nil:
 		return oidcResult{}, err
+	case subtle.ConstantTimeCompare([]byte(held.Attempt), []byte(flow.Attempt)) != 1:
+		return oidcResult{}, ErrNotFound
 	case held.Subject != flow.Subject || held.identity() != claims.Identity:
 		return oidcResult{}, ErrInvalidCredentials
 	case !admitted:

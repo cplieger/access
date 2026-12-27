@@ -6,21 +6,22 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/masked"
 )
 
 // TOTPEnrolment is a begun TOTP enrolment. URI and Text carry the new
 // secret, shown only in this answer; Ticket is what FinishTOTP takes, for
 // ten minutes, from the session that began it.
 type TOTPEnrolment struct {
-	URI    access.Secret // the Key Uri Format's otpauth URI, for a QR code
-	Text   access.Secret // the secret in base32, for typing in
-	Ticket access.Secret
+	URI    masked.Secret // the Key Uri Format's otpauth URI, for a QR code
+	Text   masked.Secret // the secret in base32, for typing in
+	Ticket masked.Secret
 }
 
 // TOTPFinish is FinishTOTP's input: the enrolment's ticket, a code of the
 // new secret, and, when a record already exists, a current code of it.
 type TOTPFinish struct {
-	Ticket      access.Secret
+	Ticket      masked.Secret
 	Code        string
 	CurrentCode string
 }
@@ -29,7 +30,7 @@ type TOTPFinish struct {
 type Enrolled struct {
 	// RecoveryCode is the recovery code this binding issued, shown only
 	// here; zero when it issued none.
-	RecoveryCode access.Secret
+	RecoveryCode masked.Secret
 }
 
 // BeginTOTP starts enrolling an authenticator app for p's own user, for a
@@ -57,14 +58,14 @@ func (s *Service) BeginTOTP(ctx context.Context, p access.Principal) (TOTPEnrolm
 		return TOTPEnrolment{}, ErrPasswordRequired
 	}
 	secret := totp.NewSecret()
-	id, err := s.pending.put(purposeEnrolTOTP, pending{user: *u, sessionID: p.SessionID, enrol: enrolment{issued: s.stamp(), secret: access.NewSecret(string(secret))}}, s.now())
+	id, err := s.pending.put(purposeEnrolTOTP, pending{user: *u, sessionID: p.SessionID, enrol: enrolment{issued: s.stamp(), secret: masked.NewSecret(string(secret))}}, s.now())
 	if err != nil {
 		return TOTPEnrolment{}, err
 	}
 	return TOTPEnrolment{
-		URI:    access.NewSecret(totp.URI(s.totp.Issuer, u.Username, secret)),
-		Text:   access.NewSecret(totp.Text(secret)),
-		Ticket: access.NewSecret(id),
+		URI:    masked.NewSecret(totp.URI(s.totp.Issuer, u.Username, secret)),
+		Text:   masked.NewSecret(totp.Text(secret)),
+		Ticket: masked.NewSecret(id),
 	}, nil
 }
 
@@ -173,7 +174,7 @@ func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r opRul
 	case u.PasswordHash.IsZero():
 		return Enrolled{}, refuse(ErrPasswordRequired)
 	}
-	if modeErr := requireLocal(ctx, tx, u, ErrSSOOnly); modeErr != nil {
+	if modeErr := s.requireLocal(ctx, tx, u, ErrSSOOnly); modeErr != nil {
 		return Enrolled{}, modeErr
 	}
 	cur, found, err := tx.TOTPByUserID(ctx, u.ID)
@@ -319,7 +320,7 @@ func (s *Service) StepUpCode(ctx context.Context, c Client, p access.Principal, 
 		if userErr != nil {
 			return userErr
 		}
-		if modeErr := requireLocal(ctx, tx, cur, ErrSSOOnly); modeErr != nil {
+		if modeErr := s.requireLocal(ctx, tx, cur, ErrSSOOnly); modeErr != nil {
 			return modeErr
 		}
 		reenabled, commitErr := s.commitCode(ctx, tx, pr.check, pr.match)
@@ -340,7 +341,7 @@ func (s *Service) StepUpCode(ctx context.Context, c Client, p access.Principal, 
 	if err != nil {
 		return Issued{}, err
 	}
-	return Issued{Token: rot.token, DeviceCookie: s.deviceCookie(u.Username, c), Session: rot.session}, nil
+	return Issued{Token: rot.token, DeviceCookie: s.deviceCookie(u, c), Session: rot.session}, nil
 }
 
 // stepUpCodeUser is StepUpCode's refusals before the limiter, in its godoc's
@@ -361,88 +362,4 @@ func (s *Service) stepUpCodeUser(ctx context.Context, c Client, p access.Princip
 		return nil, err
 	}
 	return u, s.localAllowed(ctx, u)
-}
-
-// resealOutcome is what one record's re-seal did.
-type resealOutcome int
-
-const (
-	resealGone resealOutcome = iota // deleted since the page was read
-	resealCurrent
-	resealDone
-	resealUnopenable
-)
-
-// ResealTOTP re-seals every TOTP record under the sealer's first key, in
-// MaxSweepBatch pages, each record in its own Update that re-reads it, so a
-// LastStep a sign-in sets meanwhile is kept. A record the first key already
-// opens is left as is, one no key opens is logged at ERROR and counted in
-// unopenable, and one deleted meanwhile is skipped; none is counted twice.
-// It returns at the first store error with the counts so far, so a nil
-// error means the walk reached the last record. TOTP unwired is
-// ErrTOTPDisabled.
-func (s *Service) ResealTOTP(ctx context.Context) (resealed, unopenable int, err error) {
-	if _, err := s.begin(); err != nil {
-		return 0, 0, err
-	}
-	if s.totp.Sealer == nil {
-		return 0, 0, ErrTOTPDisabled
-	}
-	var after int64
-	for {
-		page, err := s.store.ListTOTP(ctx, after, MaxSweepBatch)
-		if err != nil {
-			return resealed, unopenable, storeErr(err)
-		}
-		for i := range page {
-			out, err := s.resealOne(ctx, page[i].UserID)
-			if err != nil {
-				return resealed, unopenable, err
-			}
-			switch out {
-			case resealDone:
-				resealed++
-			case resealUnopenable:
-				unopenable++
-			default:
-			}
-		}
-		if len(page) < MaxSweepBatch {
-			return resealed, unopenable, nil
-		}
-		after = page[len(page)-1].UserID
-	}
-}
-
-// resealOne is ResealTOTP's Update for userID's record.
-func (s *Service) resealOne(ctx context.Context, userID int64) (resealOutcome, error) {
-	var out resealOutcome
-	err := s.update(ctx, func(tx Tx) error {
-		out = resealGone
-		rec, found, err := tx.TOTPByUserID(ctx, userID)
-		if err != nil || !found {
-			return err
-		}
-		secret, current, openErr := s.openTOTP(&rec)
-		switch {
-		case openErr != nil:
-			out = resealUnopenable
-			return nil
-		case current:
-			out = resealCurrent
-			return nil
-		}
-		if rec.Sealed, err = s.sealTOTP(userID, secret); err != nil {
-			return err
-		}
-		if err := tx.SetTOTP(ctx, rec); err != nil {
-			return err
-		}
-		out = resealDone
-		return nil
-	})
-	if err == nil && out == resealUnopenable {
-		s.logger().Error("account: ResealTOTP left a TOTP record no sealer key opens", "user_id", userID)
-	}
-	return out, err
 }

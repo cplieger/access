@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // TestRecoveryEndsOtherSessions pins ASVS 5.0 V7.4.3 and the standard's
@@ -17,15 +18,15 @@ import (
 // session it creates and every other account's.
 func TestRecoveryEndsOtherSessions(t *testing.T) {
 	t.Parallel()
-	for name, finish := range map[string]func(t *testing.T, f *sfFixture, next access.Secret) account.SignedIn{
-		"by_totp": func(t *testing.T, f *sfFixture, next access.Secret) account.SignedIn {
+	for name, finish := range map[string]func(t *testing.T, f *sfFixture, next masked.Secret) account.SignedIn{
+		"by_totp": func(t *testing.T, f *sfFixture, next masked.Secret) account.SignedIn {
 			in, _, err := pendingEnrolTOTP(t, f, clientAt(1), next)
 			if err != nil {
 				t.Fatalf("PendingTOTPFinish = %v", err)
 			}
 			return in
 		},
-		"by_passkey": func(t *testing.T, f *sfFixture, next access.Secret) account.SignedIn {
+		"by_passkey": func(t *testing.T, f *sfFixture, next masked.Secret) account.SignedIn {
 			in, err := pendingEnrolPasskey(t, f, clientAt(1), next, accesstest.NewPasskeyDevice(t))
 			if err != nil {
 				t.Fatalf("PendingPasskeyFinish = %v", err)

@@ -1,7 +1,6 @@
 package account
 
 import (
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -10,11 +9,10 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/sealed/v2"
 )
 
-// Config configures a Service. It has no LogValue or Format: it is a
-// construction input holding the caller's own key bytes, which New copies
-// into masked state.
+// Config configures a Service.
 type Config struct {
 	Store  Store
 	Policy Policy // RolePolicy or SingleOwnerPolicy, or the app's own
@@ -26,16 +24,16 @@ type Config struct {
 	Limiter       *ratelimit.Limiter
 	Passkeys      PasskeyMethod // webauthn.Method; the zero value wires none
 	OIDC          OIDCMethod    // oidc.Method; the zero value wires none
-	// PendingSealer seals the pending cookie a not-linked single sign-on
-	// callback sets; nil is an ephemeral sealer, whose links a restart
-	// drops, and a non-nil Sealer must hold a key.
-	PendingSealer *access.Sealer
+	// Sealer is the key file's Sealer (sealed.KeyFile.Sealer), required:
+	// access seals what the store keeps at rest on it and derives its own
+	// Sealers for what a client holds, so it seals nothing expiring on it
+	// and WithLongestTTL needs nothing for access.
+	Sealer *sealed.Sealer
 	// Rules is read once per operation, again in a single sign-on write's
-	// Update, and at each verification of a session whose sign-in proved no
-	// second factor (hot reload), so it must not block.
+	// Update, and at every session verification and sweep (hot reload), so
+	// it must not block.
 	Rules func() Rules
-	// TOTP wires authenticator-app codes; the zero value wires none, and
-	// New refuses a half-set value.
+	// TOTP wires authenticator-app codes; the zero value wires none.
 	TOTP TOTPConfig
 	// OnEvent receives every Event after its commit, in Seq order,
 	// synchronously in the committing goroutine. It must not block. Delivery
@@ -46,8 +44,11 @@ type Config struct {
 	// whose Breach is not BreachOff is invalid while it is nil, at New and
 	// at every later Rules() call.
 	Breach *http.Client
-	Logger *slog.Logger     // nil: slog.Default() at each log call
-	Now    func() time.Time // nil: time.Now
+	Logger *slog.Logger // nil: slog.Default() at each log call
+	// Now is the clock for sessions, tokens and every other expiry access
+	// keeps; nil is time.Now. The cookies access seals expire on the real
+	// clock, as go/sealed's Seal and Open do.
+	Now func() time.Time
 	// AdminScope, when set, lets a key carrying it list users, every user's
 	// keys and the live invite tokens, read the security log and revoke its
 	// own user's keys and any RoleUser's, where Policy allows. Empty:
@@ -61,13 +62,10 @@ type Config struct {
 	// for its own user, each no broader and no longer-lived than itself.
 	// Empty: session only, under recent auth.
 	CreateKeysScope string
-	// FailureKey is the HMAC-SHA256 key that names failure records: exactly
-	// 32 bytes, required, persisted by the app beside its device-cookie key
-	// ring. A new key orphans every record, which the next sweep prunes, so
-	// rotating it resets every count and clears every lock with no
-	// EventMethodLocked or EventMethodReenabled for them; keep it for the
-	// store's lifetime. New copies it and keeps no reference to the slice.
-	FailureKey []byte
+	// InitialSSOMode is the SSO mode in force until an owner's ApplySSO
+	// stores one, which then wins over it. Required while OIDC is wired;
+	// unset, or SSOAlongside, while it is not.
+	InitialSSOMode SSOMode
 	// CleanupInterval is how often expired sessions, tokens, pending
 	// ceremonies, failure records of names that are not users and
 	// security-log entries past LogMaxAge are swept, and locks reported;
@@ -92,33 +90,23 @@ type Config struct {
 	LogMaxSessions int
 }
 
-// TOTPConfig wires TOTP. A set value needs both fields.
+// TOTPConfig wires TOTP, sealing each secret at rest on Config.Sealer; the
+// zero value wires none.
 type TOTPConfig struct {
-	// Sealer seals each TOTP secret at rest; keep its ring for the store's
-	// lifetime, since a record no key opens cannot verify a code.
-	Sealer *access.Sealer
 	// Issuer names the app in an authenticator, the otpauth label's
 	// prefix; it holds no colon, the Key Uri Format's label separator.
 	Issuer string
 }
 
-// validate refuses a set value missing a field, a zero Sealer and an
-// Issuer holding a colon.
+// wired reports whether t wires TOTP.
+func (t TOTPConfig) wired() bool { return t.Issuer != "" }
+
+// validate refuses an Issuer holding a colon.
 func (t TOTPConfig) validate() error {
-	switch {
-	case t == TOTPConfig{}:
-		return nil
-	case t.Sealer.IsZero():
-		return errors.New("account: Config.TOTP.Sealer is nil or holds no key; leave Config.TOTP zero to wire no TOTP")
-	case t.Issuer == "":
-		return errors.New("account: Config.TOTP.Issuer is empty; leave Config.TOTP zero to wire no TOTP")
-	case strings.Contains(t.Issuer, ":"):
+	if strings.Contains(t.Issuer, ":") {
 		return fmt.Errorf("account: Config.TOTP.Issuer %q holds a colon, the otpauth label's separator", t.Issuer)
 	}
 	return nil
 }
 
-const (
-	defaultCleanupInterval = 5 * time.Minute
-	failureKeySize         = 32
-)
+const defaultCleanupInterval = 5 * time.Minute

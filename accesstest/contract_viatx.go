@@ -261,12 +261,28 @@ func (v viaTx) DeleteTemporaryPassword(ctx context.Context, userID int64) error 
 	return v.s.Update(ctx, func(tx account.Tx) error { return tx.DeleteTemporaryPassword(ctx, userID) })
 }
 
-func (v viaTx) SSOMode(ctx context.Context) (account.SSOMode, bool, error) {
-	return via2(ctx, v.s, func(tx account.Tx) (account.SSOMode, bool, error) { return tx.SSOMode(ctx) })
+func (v viaTx) SSOMode(ctx context.Context) (account.SSOMode, error) {
+	return via1(ctx, v.s, func(tx account.Tx) (account.SSOMode, error) { return tx.SSOMode(ctx) })
 }
 
 func (v viaTx) SetSSOMode(ctx context.Context, mode account.SSOMode) error {
 	return v.s.Update(ctx, func(tx account.Tx) error { return tx.SetSSOMode(ctx, mode) })
+}
+
+func (v viaTx) FailureKey(ctx context.Context) (sealed string, found bool, err error) {
+	return via2(ctx, v.s, func(tx account.Tx) (string, bool, error) { return tx.FailureKey(ctx) })
+}
+
+func (v viaTx) SetFailureKey(ctx context.Context, sealed string) error {
+	return v.s.Update(ctx, func(tx account.Tx) error { return tx.SetFailureKey(ctx, sealed) })
+}
+
+func (v viaTx) SessionPolicy(ctx context.Context) (account.SessionPolicy, bool, error) {
+	return via2(ctx, v.s, func(tx account.Tx) (account.SessionPolicy, bool, error) { return tx.SessionPolicy(ctx) })
+}
+
+func (v viaTx) SetSessionPolicy(ctx context.Context, p account.SessionPolicy) error {
+	return v.s.Update(ctx, func(tx account.Tx) error { return tx.SetSessionPolicy(ctx, p) })
 }
 
 func (v viaTx) CreateKeyAttribution(ctx context.Context, a *access.KeyAttribution) error {
@@ -315,4 +331,8 @@ func (v viaTx) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
 
 func (v viaTx) LogStats(ctx context.Context) ([]account.LogClassStats, error) {
 	return via1(ctx, v.s, func(tx account.Tx) ([]account.LogClassStats, error) { return tx.LogStats(ctx) })
+}
+
+func (v viaTx) Generation(ctx context.Context) (account.StoreGeneration, error) {
+	return via1(ctx, v.s, func(tx account.Tx) (account.StoreGeneration, error) { return tx.Generation(ctx) })
 }

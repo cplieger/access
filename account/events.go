@@ -53,8 +53,8 @@ const (
 	// acceptance, a pending creation or admin link, and for an identity no
 	// account is linked to.
 	EventOIDCNotAdmitted EventKind = "oidc_not_admitted"
-	// EventRoleSynced is a role an OIDC sign-in's SyncRole changed, naming
-	// the user's sessions the change ended.
+	// EventRoleSynced is a role SyncRole changed at an OIDC sign-in or
+	// step-up, naming the user's sessions the change ended.
 	EventRoleSynced   EventKind = "role_synced"
 	EventTOTPAdded    EventKind = "totp_added"
 	EventTOTPReplaced EventKind = "totp_replaced"
@@ -162,17 +162,17 @@ type Event struct {
 	// Role is the new role of an EventRoleChanged or EventRoleSynced, the
 	// created user's of an EventUserCreated and the invite's of an
 	// EventInviteIssued.
-	Role       access.Role
-	SessionIDs []string // sessions ended or rotated
-	Actor      EventActor
-	UserID     int64 // the account the event is about (target)
+	Role access.Role
+	// SSOMode and PreviousSSOMode are an EventSSOModeChanged's new mode and
+	// the mode in force before it.
+	SSOMode, PreviousSSOMode SSOMode
+	SessionIDs               []string // sessions ended or rotated
+	Actor                    EventActor
+	UserID                   int64 // the account the event is about (target)
 	// KeyID is the key of a key event, and the issuing key of an
 	// invite-accepting EventUserCreated whose token a key issued.
 	KeyID     int64
 	PasskeyID int64 // passkey events
-	// SSOMode and PreviousSSOMode are an EventSSOModeChanged's new and old
-	// stored mode.
-	SSOMode, PreviousSSOMode SSOMode
 	// Seq is the Seq of the log entry this event's commit appended; 0 for
 	// EventSessionsExpired, which the log does not hold.
 	Seq     uint64

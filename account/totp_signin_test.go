@@ -13,11 +13,13 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 // codeTicket gives a password user alice a sealed TOTP record and answers
 // her pending sign-in from c, with the record's secret.
-func codeTicket(t *testing.T, f *sfFixture, c account.Client) (*access.User, access.Secret, []byte) {
+func codeTicket(t *testing.T, f *sfFixture, c account.Client) (*access.User, masked.Secret, []byte) {
 	t.Helper()
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	secret := sealTOTP(t, f.mem, f.sealer, u)
@@ -26,7 +28,7 @@ func codeTicket(t *testing.T, f *sfFixture, c account.Client) (*access.User, acc
 }
 
 // again is alice's next pending sign-in from c.
-func again(t *testing.T, f *sfFixture, c account.Client) access.Secret {
+func again(t *testing.T, f *sfFixture, c account.Client) masked.Secret {
 	t.Helper()
 	out, err := f.step1(t.Context(), c, "alice", goodPassword)
 	if err != nil || out.Pending == nil {
@@ -43,7 +45,7 @@ func codeReason(err error) string {
 	return ""
 }
 
-func live(f *sfFixture, ticket access.Secret) bool {
+func live(f *sfFixture, ticket masked.Secret) bool {
 	_, ok := account.TicketOf(f.svc, ticket)
 	return ok
 }
@@ -226,7 +228,7 @@ func TestSignInWithCode(t *testing.T) {
 		o := pwOptions{}
 		o.hooks.CodeCounted = func(context.Context) { replaceTOTP(t, f.mem, f.sealer, u) }
 		f = newSF(t, account.Rules{}, o)
-		var ticket access.Secret
+		var ticket masked.Secret
 		var secret []byte
 		u, ticket, secret = codeTicket(t, f, clientAt(1))
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, access.ErrTokenInvalid) {
@@ -248,7 +250,7 @@ func TestSignInWithCode(t *testing.T) {
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, account.ErrTOTPDisabled) {
 			t.Fatalf("SignInWithCode under DisableTOTP = %v, want ErrTOTPDisabled", err)
 		}
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), access.NewSecret("unknown"), "123456"); !errors.Is(err, account.ErrTOTPDisabled) {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), masked.NewSecret("unknown"), "123456"); !errors.Is(err, account.ErrTOTPDisabled) {
 			t.Errorf("an unknown ticket under DisableTOTP = %v, want ErrTOTPDisabled before the ticket is read", err)
 		}
 		f.set(account.Rules{})
@@ -259,7 +261,7 @@ func TestSignInWithCode(t *testing.T) {
 	t.Run("unknown_ticket", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), access.NewSecret("unknown"), "123456"); !errors.Is(err, access.ErrTokenInvalid) {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), masked.NewSecret("unknown"), "123456"); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("an unknown ticket = %v, want access.ErrTokenInvalid", err)
 		}
 	})
@@ -314,7 +316,7 @@ func TestSignInWithCode(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		secret := sealTOTP(t, f.mem, access.NewEphemeralSealer(), u)
+		secret := sealTOTP(t, f.mem, sealed.NewEphemeral(), u)
 		ticket := again(t, f, clientAt(1))
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, account.ErrSecondFactorUnavailable) {
 			t.Fatalf("SignInWithCode on an unopenable record = %v, want ErrSecondFactorUnavailable", err)
@@ -581,7 +583,7 @@ func TestCodeStepNeverLocksGoodSignIns(t *testing.T) {
 // TestSecondFactorPasskey checks the passkey second step.
 func TestSecondFactorPasskey(t *testing.T) {
 	t.Parallel()
-	setup := func(t *testing.T) (*sfFixture, *access.User, *accesstest.PasskeyDevice, access.Secret) {
+	setup := func(t *testing.T) (*sfFixture, *access.User, *accesstest.PasskeyDevice, masked.Secret) {
 		t.Helper()
 		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
@@ -590,7 +592,7 @@ func TestSecondFactorPasskey(t *testing.T) {
 		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
 		return f, u, dev, pending(t, out, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode).Ticket
 	}
-	finish := func(t *testing.T, f *sfFixture, ticket access.Secret, dev *accesstest.PasskeyDevice) (account.LoginResult, error) {
+	finish := func(t *testing.T, f *sfFixture, ticket masked.Secret, dev *accesstest.PasskeyDevice) (account.LoginResult, error) {
 		t.Helper()
 		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket, f.origin)
 		if err != nil {
@@ -717,9 +719,9 @@ func TestSecondFactorPasskey(t *testing.T) {
 // factors.
 func TestOIDCSignInNeverAskedForTheCode(t *testing.T) {
 	t.Parallel()
-	sealer := access.NewEphemeralSealer()
+	sealer := sealed.NewEphemeral()
 	f := newOIDCFixture(t, newOIDCRig(t, claimIdP("amr", `["pwd","mfa"]`)), pwOptions{
-		edit:  func(c *account.Config) { c.TOTP = account.TOTPConfig{Sealer: sealer, Issuer: testIssuer} },
+		edit:  func(c *account.Config) { c.Sealer, c.TOTP = sealer, account.TOTPConfig{Issuer: testIssuer} },
 		rules: mfaRules("amr", "mfa"),
 	})
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)

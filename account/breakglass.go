@@ -2,9 +2,11 @@ package account
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 // breakGlassIn reports whether u, read through tx under r, holds the
@@ -44,7 +46,7 @@ func (s *Service) factorUsableIn(ctx context.Context, tx Tx, u *access.User, gon
 		if slices.Contains(gone, m) {
 			continue
 		}
-		held, err := factorStoredIn(ctx, tx, u.ID, m)
+		held, err := s.factorStoredIn(ctx, tx, u.ID, m)
 		if err != nil {
 			return false, err
 		}
@@ -62,26 +64,59 @@ func (s *Service) factorUsableIn(ctx context.Context, tx Tx, u *access.User, gon
 	return false, nil
 }
 
-// factorStoredIn reports whether userID holds a TOTP record (m
-// MethodTOTP) or a recovery code.
-func factorStoredIn(ctx context.Context, tx Tx, userID int64, m access.Method) (bool, error) {
+// factorStoredIn reports whether userID holds a TOTP record that opens (m
+// MethodTOTP), since one that does not can verify no code, or a recovery
+// code. A Sealer holding no key is an error, not an unopenable record.
+func (s *Service) factorStoredIn(ctx context.Context, tx Tx, userID int64, m access.Method) (bool, error) {
 	if m == access.MethodTOTP {
-		_, found, err := tx.TOTPByUserID(ctx, userID)
-		return found, err
+		rec, found, err := tx.TOTPByUserID(ctx, userID)
+		if err != nil || !found {
+			return false, err
+		}
+		_, _, openErr := s.openTOTP(&rec)
+		if errors.Is(openErr, sealed.ErrNoKey) {
+			return false, openErr
+		}
+		return openErr == nil, nil
 	}
 	_, found, err := tx.RecoveryCodeByUserID(ctx, userID)
 	return found, err
 }
 
+// breakGlassRuleIn is r with the second-factor rule on while r or the
+// record tx holds turns it on, for a change that keeps or grants owner
+// authority: sign-in asks what r asks, and reading the record inside the
+// change orders it with the write that applies the rule.
+func breakGlassRuleIn(ctx context.Context, tx Tx, r opRules) (opRules, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	p, _, err := tx.SessionPolicy(ctx)
+	r.RequireSecondFactor = r.RequireSecondFactor || p.RequireSecondFactor
+	return r, err
+}
+
+// ownerPathIn is breakGlassIn under breakGlassRuleIn, for a grant of owner
+// authority to u.
+func (s *Service) ownerPathIn(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	r, err := breakGlassRuleIn(ctx, tx, r)
+	if err != nil {
+		return false, err
+	}
+	return s.breakGlassIn(ctx, tx, r, u)
+}
+
 // guardBreakGlass is the break-glass check of every change that removes a
-// credential, run on u as tx read it, with tx the change's own Update for
-// the check that decides: a change that takes gone from an owner who holds
-// the path and leaves it without is a refused ErrOwnerNeedsBreakGlass. A
-// non-owner, and an owner already without the path, pass, so the host
-// remediation that adds a credential at a time is never refused.
+// credential, run on u as tx read it under breakGlassRuleIn, with tx the
+// change's own Update for the check that decides: a change that takes gone
+// from an owner who holds the path and leaves it without is a refused
+// ErrOwnerNeedsBreakGlass. A non-owner, and an owner already without the
+// path, pass, so the host remediation that adds a credential at a time is
+// never refused.
 func (s *Service) guardBreakGlass(ctx context.Context, tx Tx, r opRules, u *access.User, gone ...access.Method) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if !isOwner(u) {
 		return nil
+	}
+	r, err := breakGlassRuleIn(ctx, tx, r)
+	if err != nil {
+		return err
 	}
 	held, err := s.breakGlassIn(ctx, tx, r, u)
 	if err != nil || !held {
@@ -97,8 +132,7 @@ func (s *Service) guardBreakGlass(ctx context.Context, tx Tx, r opRules, u *acce
 // break-glass path under the current Rules (a live temporary password, or a
 // password that signs in plus, under RequireSecondFactor, an authenticator
 // app or recovery code; never a passkey), read through tx: the Store or the
-// app's own Update. A recovery code counts, though password sign-in offers
-// it only beside a held authenticator app or passkey. While any lacks it,
+// app's own Update. While any lacks it,
 // the app shows the host remediation, an admin-channel temporary password,
 // and is not ready. ErrServiceClosed, the Rules' error, or the store's.
 func (s *Service) BreakGlass(ctx context.Context, tx Tx) ([]int64, error) {

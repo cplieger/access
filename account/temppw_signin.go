@@ -45,7 +45,7 @@ func (s *Service) liveTemporaryIn(ctx context.Context, tx Tx, userID int64, veri
 // place's reservation, answered before the spend. reenabled is
 // resetFailures' answer.
 func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRules, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword, full error) (entry *pending, refused error, reenabled bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
-	modeRefused, err := refusedDormant(ctx, tx, u, rec)
+	modeRefused, err := s.refusedDormant(ctx, tx, u, rec)
 	switch {
 	case err != nil:
 		return nil, nil, false, err
@@ -72,10 +72,10 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 }
 
 // refusedDormant reports whether step 1 refuses u's temporary password rec as
-// a dormant user's: the stored mode keeps u dormant, or rec is Dormant, an
+// a dormant user's: the mode in force keeps u dormant, or rec is Dormant, an
 // issue whose one use is the admin link.
-func refusedDormant(ctx context.Context, tx Tx, u *access.User, rec *access.TemporaryPassword) (bool, error) {
-	mode, err := storedMode(ctx, tx)
+func (s *Service) refusedDormant(ctx context.Context, tx Tx, u *access.User, rec *access.TemporaryPassword) (bool, error) {
+	mode, err := s.modeIn(ctx, tx)
 	return err == nil && (mode.dormantFor(u) || rec.Dormant), err
 }
 

@@ -9,18 +9,24 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 // testIssuer is the TOTPConfig.Issuer every TOTP fixture wires.
 const testIssuer = "Example"
 
+// totpPurpose is the at-rest purpose docs/totp.md names for userID's
+// secret: "access/totp/" and the user ID in decimal.
+func totpPurpose(userID int64) sealed.Purpose {
+	return sealed.Purpose("access/totp/" + strconv.FormatInt(userID, 10))
+}
+
 // sealTOTP stores a fresh TOTP record for u, its secret sealed at rest
-// under sealer with the purpose "totp:" + the user's ID, and
-// returns the secret.
-func sealTOTP(t testing.TB, s account.Store, sealer *access.Sealer, u *access.User) []byte {
+// under sealer for totpPurpose, and returns the secret.
+func sealTOTP(t testing.TB, s account.Store, sealer *sealed.Sealer, u *access.User) []byte {
 	t.Helper()
 	secret := totp.NewSecret()
-	sealed, err := sealer.SealAtRest("totp:"+strconv.FormatInt(u.ID, 10), secret)
+	sealed, err := sealer.SealAtRest(totpPurpose(u.ID), secret)
 	if err != nil {
 		t.Fatalf("SealAtRest: %v", err)
 	}
@@ -33,9 +39,9 @@ func sealTOTP(t testing.TB, s account.Store, sealer *access.Sealer, u *access.Us
 
 // replaceTOTP stores a new enrolment's record for u in place of its own: a
 // new secret, created now, no step used.
-func replaceTOTP(t testing.TB, s account.Store, sealer *access.Sealer, u *access.User) {
+func replaceTOTP(t testing.TB, s account.Store, sealer *sealed.Sealer, u *access.User) {
 	t.Helper()
-	sealed, err := sealer.SealAtRest("totp:"+strconv.FormatInt(u.ID, 10), totp.NewSecret())
+	sealed, err := sealer.SealAtRest(totpPurpose(u.ID), totp.NewSecret())
 	if err != nil {
 		t.Fatalf("SealAtRest: %v", err)
 	}

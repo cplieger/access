@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/netip"
 	"reflect"
 	"strconv"
 	"strings"
@@ -20,15 +19,14 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/capture"
-	"github.com/cplieger/access/internal/printcheck"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/masked/maskedtest"
 )
 
 const (
-	printingSealerKey    = "printing-inventory-sealer-key-32"
 	printingClientSecret = "printing-inventory-oidc-client-secret"
-	printingFailureKey   = "printing-inventory-failure-key-3"
 	printingPassword     = "printing-inventory-known-password"
 	printingToken        = "printing-inventory-known-token-text"
 )
@@ -45,7 +43,7 @@ func row(name string, ptr any, secrets ...string) inventoryRow {
 	return inventoryRow{name: name, ptr: ptr, secrets: secrets}
 }
 
-// leaked reports whether got holds text in a form printcheck.Leak names or
+// leaked reports whether got holds text in a form maskedtest.Leak names or
 // as decimal bytes, the form fmt gives a []byte it reaches by reflection
 // under a verb a pointer does not take (%s and %q of a masked value's
 // pointer print the pointed-to bytes through %v).
@@ -54,7 +52,7 @@ func leaked(got, text string) bool {
 	for i := range len(text) {
 		decimal[i] = strconv.Itoa(int(text[i]))
 	}
-	return printcheck.Leak(got, text) || strings.Contains(got, strings.Join(decimal, " "))
+	return maskedtest.Leak(got, text) || strings.Contains(got, strings.Join(decimal, " "))
 }
 
 // renderings returns v printed through every in-module printer, keyed by
@@ -80,95 +78,93 @@ func renderings(v any) map[string]string {
 
 // inventoryAllow is the inventory's one reviewed allow-list: every field
 // of a row's type graph that can carry text and is not a masked type.
-func inventoryAllow(t *testing.T) printcheck.Allow {
+func inventoryAllow(t *testing.T, roots []reflect.Type) maskedtest.Allow {
 	t.Helper()
-	m := reflect.TypeFor[access.Hash]().Field(1).Type
-	if m.String() != "*access.masked" {
-		t.Fatalf("access.Hash's second field is %s, want *access.masked", m)
-	}
-	return printcheck.Allow{
-		Masked: []reflect.Type{reflect.TypeFor[access.Secret](), reflect.TypeFor[access.Hash](), m.Elem()},
-		// Each has its own printing test or holds no secret: the caller's
-		// transport and logger, times and addresses, the Authenticator and
-		// Limiter (whose Sealer is a row of its own), and a pending
-		// ceremony's public challenge state.
-		Types: []string{
-			"time.Time", "netip.Addr", "http.Client", "slog.Logger",
-			"access.Authenticator", "ratelimit.Limiter", "wiring.Ceremony",
-		},
-		Fields: []string{
-			"access.User.Username", "access.User.DisplayName", "access.User.Email", "access.User.Role",
-			// The user handle a passkey ceremony sends to every authenticator.
-			"access.User.WebAuthnHandle",
-			"access.Session.ID", "access.Session.AuthMethod", "access.Session.Label",
-			"access.Session.LastIP", "access.Session.UserAgent",
-			"access.Key.KeyPrefix", "access.Key.KeySuffix", "access.Key.Label", "access.Key.LineageIDs", "access.Key.Scopes",
-			"access.GeneratedKey.DisplayPrefix", "access.GeneratedKey.DisplaySuffix",
-			"access.OneTimeToken.Purpose", "access.OneTimeToken.Role", "access.OneTimeToken.Username",
-			// A session ID names a session; using one still needs its token.
-			"access.Principal.SessionID", "access.Principal.Method", "access.Principal.Scopes",
-			"access.Principal.KeyLabel",
-			"access.OIDCIdentity.Issuer", "access.OIDCIdentity.Subject",
-			"oidc.Config.IssuerURL", "oidc.Config.ClientID", "oidc.Config.RedirectURL", "oidc.Config.Name", "oidc.Config.Scopes",
-			// The discovered public endpoints and algorithm rows, and the key
-			// set: the jwks_uri and the public keys fetched from it.
-			"oidc.Provider.endpoint", "oidc.Provider.algs", "oidc.Provider.keys",
-			// The SHA-256 of the issuer, client ID and redirect URL above.
-			"oidc.Provider.binding",
-			"account.Rotation.ID", "account.OIDCOutcome.Redirect",
-			"account.Client.Host", "account.Client.UserAgent",
-			"account.Credentials.Username", "account.SetupPassword.Username",
-			"account.ListedToken.IssuerLineage",
-			// The app's name in an authenticator, shown in every otpauth URI.
-			"account.TOTPConfig.Issuer",
-			// A pending sign-in's step and methods are its public answer;
-			// the digest and the matched recovery code's key are HashKeys,
-			// which show no more than the Hash.
-			"account.ticket.next", "account.ticket.methods", "account.ticket.digest", "account.ticket.recovered",
-			// A draft's creation path is a public route's name for it.
-			"account.draftOf.via",
-			// A session ID names a session; only its token signs in.
-			"account.pending.sessionID",
-			"account.Pending.Next", "account.Pending.Methods",
-			// The app's store, policy and Argon2 hasher behind their interfaces,
-			// and the configured scope names.
-			"account.Service.store", "account.Service.policy", "account.Service.hasher",
-			"account.Service.adminScope", "account.Service.usersScope", "account.Service.keysScope",
-			// A ceremony ID names a pending entry; finishing it still needs
-			// the authenticator's signature.
-			"account.pendingEntry.id", "account.pendingCache.byID",
-			// A draft's or a setup ceremony's owner is the HashKey of the
-			// token it spends, which shows no more than the Hash.
-			"account.owner.token",
-			// The SHA-256 of the username, the limiter's account key.
-			"ratelimit.Account.digest",
-			// The name lock's keys: canonical usernames, each kept only
-			// while its verifier runs.
-			"keylock.Set[string].m",
-			"accesshttp.TokenView.Purpose", "accesshttp.TokenView.Role", "accesshttp.TokenView.Username", "accesshttp.TokenView.IssuerLineage",
-		},
-	}
+	return capture.Allow(t, roots, inventoryTypes, inventoryFields)
 }
+
+var (
+	// Each has its own printing test or holds no secret: the caller's
+	// transport and logger, times and addresses, the Authenticator and
+	// the Limiter, which holds no key, go/sealed's Sealer
+	// (go/masked's and sealed's own printing tests), and a pending
+	// ceremony's public challenge state.
+	inventoryTypes = []string{
+		"time.Time", "netip.Addr", "http.Client", "slog.Logger",
+		"access.Authenticator", "ratelimit.Limiter", "wiring.Ceremony",
+		"sealed.Sealer",
+	}
+	inventoryFields = []string{
+		"access.User.Username", "access.User.DisplayName", "access.User.Email", "access.User.Role",
+		// The user handle a passkey ceremony sends to every authenticator.
+		"access.User.WebAuthnHandle",
+		"access.Session.ID", "access.Session.AuthMethod", "access.Session.Label",
+		"access.Session.LastIP", "access.Session.UserAgent",
+		"access.Key.KeyPrefix", "access.Key.KeySuffix", "access.Key.Label", "access.Key.LineageIDs", "access.Key.Scopes",
+		"access.GeneratedKey.DisplayPrefix", "access.GeneratedKey.DisplaySuffix",
+		"access.OneTimeToken.Purpose", "access.OneTimeToken.Role", "access.OneTimeToken.Username",
+		// A session ID names a session; using one still needs its token.
+		"access.Principal.SessionID", "access.Principal.Method", "access.Principal.Scopes",
+		"access.Principal.KeyLabel",
+		"access.OIDCIdentity.Issuer", "access.OIDCIdentity.Subject",
+		"oidc.Config.IssuerURL", "oidc.Config.ClientID", "oidc.Config.RedirectURL", "oidc.Config.Name", "oidc.Config.Scopes",
+		// The discovered public endpoints and algorithm rows, and the key
+		// set: the jwks_uri and the public keys fetched from it.
+		"oidc.Provider.endpoint", "oidc.Provider.algs", "oidc.Provider.keys",
+		// The SHA-256 of the issuer, client ID and redirect URL above.
+		"oidc.Provider.binding",
+		"account.Rotation.ID", "account.OIDCOutcome.Redirect",
+		"account.Client.Host", "account.Client.UserAgent",
+		"account.Credentials.Username", "account.SetupPassword.Username",
+		"account.ListedToken.IssuerLineage",
+		// The app's name in an authenticator, shown in every otpauth URI.
+		"account.TOTPConfig.Issuer",
+		// A pending sign-in's step and methods are its public answer;
+		// the digest and the matched recovery code's key are HashKeys,
+		// which show no more than the Hash.
+		"account.ticket.next", "account.ticket.methods", "account.ticket.digest", "account.ticket.recovered",
+		// A draft's creation path is a public route's name for it.
+		"account.draftOf.via",
+		// A session ID names a session; only its token signs in.
+		"account.pending.sessionID",
+		"account.Pending.Next", "account.Pending.Methods",
+		// The app's store, policy and Argon2 hasher behind their interfaces,
+		// and the configured scope names.
+		"account.Service.store", "account.Service.policy", "account.Service.hasher",
+		"account.Service.adminScope", "account.Service.usersScope", "account.Service.keysScope", "account.Service.initialMode",
+		// A ceremony ID names a pending entry; finishing it still needs
+		// the authenticator's signature.
+		"account.pendingEntry.id", "account.pendingCache.byID",
+		// A draft's or a setup ceremony's owner is the HashKey of the
+		// token it spends, which shows no more than the Hash.
+		"account.owner.token",
+		// The name lock's keys: canonical usernames, each kept only
+		// while its verifier runs.
+		"keylock.Set[string].m",
+		"accesshttp.TokenView.Purpose", "accesshttp.TokenView.Role", "accesshttp.TokenView.Username", "accesshttp.TokenView.IssuerLineage",
+	}
+)
 
 // inventory builds every row of the printing inventory from its producer
 // where one exists, holding known secrets.
 func inventory(t *testing.T) []inventoryRow {
 	t.Helper()
-	sealer, err := access.NewSealer([]byte(printingSealerKey))
+	e := newEnv(t, envOptions{})
+	storedKey, _, err := e.mem.FailureKey(t.Context())
 	if err != nil {
-		t.Fatalf("NewSealer: %v", err)
+		t.Fatalf("store.FailureKey = %v", err)
 	}
-	if _, err := sealer.Seal("printing", []byte("payload"), time.Now().Add(time.Hour)); err != nil {
-		t.Fatalf("Seal: %v", err)
+	failureKey, _, err := e.sealer.OpenAtRest("access/failure-key", storedKey)
+	if err != nil {
+		t.Fatalf("OpenAtRest(the stored failure key): %v", err)
 	}
-	e := newEnv(t, envOptions{edit: func(c *account.Config) { c.FailureKey = []byte(printingFailureKey) }})
 	setupToken, err := e.svc.IssueSetupToken(t.Context(), account.OutOfBand("test"), 0)
 	if err != nil {
 		t.Fatalf("IssueSetupToken: %v", err)
 	}
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: testIssuer, ClientSecret: printingClientSecret})
 	ocfg := oidc.Config{
-		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(printingClientSecret),
+		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: masked.NewSecret(printingClientSecret),
 		RedirectURL: testCallback, HTTPClient: idp.Client(), Name: "Authelia",
 	}
 	provider, err := oidc.NewProvider(t.Context(), ocfg)
@@ -181,16 +177,16 @@ func inventory(t *testing.T) []inventoryRow {
 	e.createUser(t, "root", access.RoleAdmin)
 	e.createUser(t, "alice", access.RoleUser)
 	alice := e.user(t, "alice")
-	if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: "alice", Password: access.NewSecret(printingPassword)})); err == nil {
+	if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: "alice", Password: masked.NewSecret(printingPassword)})); err == nil {
 		t.Fatal("PasswordLogin with a wrong password succeeded")
 	}
-	signed, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: "alice", Password: access.NewSecret(testPassword)}))
+	signed, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: "alice", Password: masked.NewSecret(testPassword)}))
 	if err != nil {
 		t.Fatalf("PasswordLogin: %v", err)
 	}
 	cookie := e.cookie(signed.Token)
 	principal := e.principal(t, cookie)
-	issued, err := e.svc.StepUpPassword(t.Context(), account.Client{Secure: true, Device: signed.DeviceCookie}, principal, access.NewSecret(testPassword))
+	issued, err := e.svc.StepUpPassword(t.Context(), account.Client{Secure: true, Device: signed.DeviceCookie}, principal, masked.NewSecret(testPassword))
 	if err != nil {
 		t.Fatalf("StepUpPassword: %v", err)
 	}
@@ -200,7 +196,8 @@ func inventory(t *testing.T) []inventoryRow {
 	if err != nil {
 		t.Fatalf("CreateInvite: %v", err)
 	}
-	listed, err := e.svc.Tokens(t.Context(), e.principal(t, e.sessionCookie(t, "root")))
+	page, err := e.svc.Tokens(t.Context(), e.principal(t, e.sessionCookie(t, "root")), account.PageRequest{})
+	listed := page.Items
 	if err != nil || len(listed) == 0 {
 		t.Fatalf("Tokens = %d, %v, want the live invite", len(listed), err)
 	}
@@ -224,10 +221,8 @@ func inventory(t *testing.T) []inventoryRow {
 	rotation := account.Rotation{ID: signed.Session.ID, ExpectHash: signed.Session.TokenHash, Next: access.Session{ID: "next", TokenHash: nextHash}, UserID: alice.ID}
 	outcome := account.OIDCOutcome{Issued: issued, SignedIn: signed, Kind: account.OutcomeSignedIn}
 	client := account.Client{Secure: true, Host: "app.example.com", UserAgent: "test", Device: signed.DeviceCookie}
-	pw, tok := access.NewSecret(printingPassword), access.NewSecret(printingToken)
-	attempt := ratelimit.Attempt{IP: ratelimit.IPKey(netip.MustParseAddr("192.0.2.1")), Device: signed.DeviceCookie, Account: ratelimit.AccountKey("alice")}
-	deviceCookie := e.limiter.DeviceCookie(ratelimit.AccountKey("carol"), access.Secret{})
-	pendingLogin := account.LoginResult{Pending: &account.Pending{Ticket: access.NewSecret(printingToken), Next: account.NextSecondFactor, Methods: []access.Method{access.MethodTOTP}}}
+	pw, tok := masked.NewSecret(printingPassword), masked.NewSecret(printingToken)
+	pendingLogin := account.LoginResult{Pending: &account.Pending{Ticket: masked.NewSecret(printingToken), Next: account.NextSecondFactor, Methods: []access.Method{access.MethodTOTP}}}
 
 	return []inventoryRow{
 		row("access.User", alice, alice.PasswordHash.Reveal(), testPassword),
@@ -245,7 +240,6 @@ func inventory(t *testing.T) []inventoryRow {
 		row("GenerateOpaqueToken plaintext", &opaquePlain, opaquePlain.Reveal()),
 		row("Principal.SessionTokenHash", &principalHash, principalHash.Reveal(), cookie.Value),
 		row("Hasher.Hash", &hashed, hashed.Reveal(), printingPassword),
-		row("access.Sealer", sealer, printingSealerKey),
 		row("oidc.Provider", provider, printingClientSecret),
 		row("oidc.Config", &ocfg, printingClientSecret),
 		row("account.Rotation", &rotation, signed.Session.TokenHash.Reveal(), nextHash.Reveal(), nextPlain.Reveal()),
@@ -257,12 +251,10 @@ func inventory(t *testing.T) []inventoryRow {
 		row("account.Credentials", &account.Credentials{Password: pw, Username: "alice"}, printingPassword),
 		row("account.SetupPassword", &account.SetupPassword{Token: tok, Password: pw, Username: "alice"}, printingPassword, printingToken),
 		row("account.AcceptInvite", &account.AcceptInvite{Token: tok, Password: pw}, printingPassword, printingToken),
-		row("account.Service", e.svc, printingFailureKey),
+		row("account.Service", e.svc, string(failureKey)),
 		row("IssueSetupToken", &setupToken, setupToken.Reveal()),
 		row("CreateInvite", &invite, invite.Plaintext.Reveal()),
 		row("NewOneTimeToken plaintext", &otPlain, otPlain.Reveal()),
-		row("ratelimit.Attempt", &attempt, signed.DeviceCookie.Reveal()),
-		row("Limiter.DeviceCookie", &deviceCookie, deviceCookie.Reveal()),
 		row("account.LoginResult", &pendingLogin, pendingLogin.Pending.Ticket.Reveal()),
 		row("account.ListedToken", &listed[0], listed[0].Token.Hash.Reveal(), invite.Plaintext.Reveal()),
 		row("TokenView", &view, listed[0].Token.Hash.Reveal(), invite.Plaintext.Reveal()),
@@ -295,7 +287,7 @@ func TestPrintingInventory(t *testing.T) {
 		for _, r := range rows {
 			roots = append(roots, reflect.TypeOf(r.ptr))
 		}
-		for _, line := range printcheck.Unmasked(inventoryAllow(t), roots...) {
+		for _, line := range maskedtest.Unmasked(inventoryAllow(t, roots), roots...) {
 			t.Error(line)
 		}
 	})
@@ -352,8 +344,8 @@ func checkRequestLogs(t *testing.T) {
 	me := e.route(t, "authMe")
 	do(me, request(me, "", cookie))
 	do(me, request(me, "", &http.Cookie{Name: cookie.Name, Value: printingToken}))
-	for _, k := range []access.Secret{key.Plaintext, unknownKey.Plaintext} {
-		do(me, bearer(request(me, ""), k))
+	for _, k := range []masked.Secret{key.Plaintext, unknownKey.Plaintext} {
+		do(me, withBearer(request(me, ""), k))
 	}
 	breachDown.Store(true)
 	do(e.route(t, "authPasswordSet"), e.post(t, "authPasswordSet", passwordSetBody(t, testPassword, newPassword), cookie))
@@ -368,7 +360,7 @@ func checkRequestLogs(t *testing.T) {
 	for _, clientSecret := range []string{printingClientSecret, "printing-inventory-other-client-secret"} {
 		idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: testIssuer, ClientSecret: clientSecret})
 		p, err := oidc.NewProvider(t.Context(), oidc.Config{
-			IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(printingClientSecret),
+			IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: masked.NewSecret(printingClientSecret),
 			RedirectURL: testCallback, HTTPClient: idp.Client(), Name: "Authelia",
 		})
 		if err != nil {
@@ -384,7 +376,7 @@ func checkRequestLogs(t *testing.T) {
 			levels[r.Level]++
 		}
 	}
-	for _, text := range printcheck.Records(t, logs, e.logs) {
+	for _, text := range capture.Records(t, logs, e.logs) {
 		for _, s := range secrets {
 			if leaked(text, s) {
 				t.Errorf("a log record holds a request secret: %s", text)

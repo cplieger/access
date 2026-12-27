@@ -58,7 +58,7 @@ func TestShutdownEveryOperation(t *testing.T) {
 			t.Fatalf("Shutdown = %v", err)
 		}
 		a := account.OutOfBand("socket")
-		closed(t, w, "AllAPIKeys", func() error { _, err := w.svc.AllAPIKeys(t.Context(), a); return err })
+		closed(t, w, "AllAPIKeys", func() error { _, err := items(w.svc.AllAPIKeys(t.Context(), a, account.PageRequest{})); return err })
 		closed(t, w, "RevokeAnyAPIKey", func() error { return w.svc.RevokeAnyAPIKey(t.Context(), a, k.ID) })
 	})
 }

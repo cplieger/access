@@ -1,4 +1,4 @@
-package printcheck
+package capture
 
 import (
 	"bytes"

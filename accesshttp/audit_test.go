@@ -1,16 +1,17 @@
 package accesshttp
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/go/masked"
 )
 
 func TestAuditRefusalCarriesIP(t *testing.T) {
@@ -19,7 +20,7 @@ func TestAuditRefusalCarriesIP(t *testing.T) {
 		name, route, kind, reason, body string
 		cookies                         []*http.Cookie
 	}{
-		{"guard_refusal", "authStepUpPassword", "stepup.failure", "session_unknown", jsonBody(t, PasswordRequest{Password: testPassword}), []*http.Cookie{e.cookie(access.NewSecret("no-such-session"))}},
+		{"guard_refusal", "authStepUpPassword", "stepup.failure", "session_unknown", jsonBody(t, PasswordRequest{Password: testPassword}), []*http.Cookie{e.cookie(masked.NewSecret("no-such-session"))}},
 		{"operation_refusal", "authLoginPassword", "login.failure", "invalid_credentials", jsonBody(t, LoginRequest{Username: "nobody", Password: testPassword}), nil},
 	}
 	for _, tc := range cases {
@@ -100,7 +101,7 @@ func (lockedAccount) PasswordLogin(context.Context, account.Client, account.Cred
 	return account.LoginResult{}, errLocked
 }
 
-func (lockedAccount) StepUpPassword(context.Context, account.Client, access.Principal, access.Secret) (account.Issued, error) {
+func (lockedAccount) StepUpPassword(context.Context, account.Client, access.Principal, masked.Secret) (account.Issued, error) {
 	return account.Issued{}, errLocked
 }
 
@@ -150,11 +151,129 @@ func TestEveryRouteAudits(t *testing.T) {
 			before := len(c.audits.all())
 			do(rt, r)
 			events := c.audits.all()[before:]
-			want := cmp.Or(specNamed(t, rt.Name).audit, rt.Name) + ".failure"
+			want := routeFailureKinds[rt.Name]
 			if len(events) != 1 || events[0].Kind != want || events[0].IP != "192.0.2.1" {
 				t.Errorf("events %+v, want one %s from 192.0.2.1", events, want)
 			}
 		})
+	}
+}
+
+// routeFailureKinds is each route's refusal kind as docs/configuration.md
+// "HTTP handlers" names it: the routes of one flow share setup, login,
+// stepup, register, invite.accept, password.set, password.remove,
+// oidc.start, oidc.invite, oidc.callback, oidc.create and oidc.admin_link,
+// and every other route uses its own name.
+var routeFailureKinds = map[string]string{
+	"authState":                    "authState.failure",
+	"authSetupPassword":            "setup.failure",
+	"authLoginPassword":            "login.failure",
+	"authLoginCode":                "login.failure",
+	"authLoginSecondPasskeyBegin":  "authLoginSecondPasskeyBegin.failure",
+	"authLoginSecondPasskeyFinish": "login.failure",
+	"authLoginRecoveryCode":        "login.failure",
+	"authLoginSetPassword":         "login.failure",
+	"authLoginSetPasskeyBegin":     "authLoginSetPasskeyBegin.failure",
+	"authLoginSetPasskeyFinish":    "login.failure",
+	"authPendingTOTPBegin":         "authPendingTOTPBegin.failure",
+	"authPendingTOTPFinish":        "login.failure",
+	"authPendingPasskeyBegin":      "authPendingPasskeyBegin.failure",
+	"authPendingPasskeyFinish":     "login.failure",
+	"authLoginPasskeyBegin":        "authLoginPasskeyBegin.failure",
+	"authLoginPasskeyFinish":       "login.failure",
+	"authLogout":                   "authLogout.failure",
+	"authOIDCStartSignIn":          "oidc.start.failure",
+	"authOIDCStartLink":            "authOIDCStartLink.failure",
+	"authOIDCStartStepUp":          "authOIDCStartStepUp.failure",
+	"authOIDCStartConfirm":         "authOIDCStartConfirm.failure",
+	"authOIDCStartRecover":         "authOIDCStartRecover.failure",
+	"authInviteAcceptOIDC":         "oidc.invite.failure",
+	"authOIDCCallback":             "oidc.callback.failure",
+	"authOIDCPending":              "authOIDCPending.failure",
+	"authOIDCCreatePending":        "oidc.create.failure",
+	"authOIDCLinkByAdmin":          "oidc.admin_link.failure",
+	"authOIDCLinkPending":          "authOIDCLinkPending.failure",
+	"authOIDCUnlink":               "authOIDCUnlink.failure",
+	"authInviteAcceptPassword":     "invite.accept.failure",
+	"authRegisterPassword":         "register.failure",
+	"authRegisterPasskeyBegin":     "register.failure",
+	"authRegisterPasskeyFinish":    "register.failure",
+	"authMe":                       "authMe.failure",
+	"authProfile":                  "authProfile.failure",
+	"authStepUpPassword":           "stepup.failure",
+	"authStepUpPasskeyBegin":       "authStepUpPasskeyBegin.failure",
+	"authStepUpPasskeyFinish":      "stepup.failure",
+	"authStepUpCode":               "stepup.failure",
+	"authPasswordSet":              "password.set.failure",
+	"authPasswordRemove":           "password.remove.failure",
+	"authTOTPBegin":                "authTOTPBegin.failure",
+	"authTOTPFinish":               "authTOTPFinish.failure",
+	"authRecoveryCodeRegenerate":   "authRecoveryCodeRegenerate.failure",
+	"authTOTPRemove":               "authTOTPRemove.failure",
+	"authPasskeys":                 "authPasskeys.failure",
+	"authPasskeyRegisterBegin":     "authPasskeyRegisterBegin.failure",
+	"authPasskeyRegisterFinish":    "authPasskeyRegisterFinish.failure",
+	"authPasskeyRename":            "authPasskeyRename.failure",
+	"authPasskeyRemove":            "authPasskeyRemove.failure",
+	"authWebAuthnSignals":          "authWebAuthnSignals.failure",
+	"authSessions":                 "authSessions.failure",
+	"authSessionRename":            "authSessionRename.failure",
+	"authSessionRevoke":            "authSessionRevoke.failure",
+	"authSessionsRevokeOthers":     "authSessionsRevokeOthers.failure",
+	"authKeys":                     "authKeys.failure",
+	"authKeyCreate":                "authKeyCreate.failure",
+	"authKeyRename":                "authKeyRename.failure",
+	"authKeyRotate":                "authKeyRotate.failure",
+	"authKeyRevoke":                "authKeyRevoke.failure",
+	"authAdminUsers":               "authAdminUsers.failure",
+	"authAdminUserCreate":          "authAdminUserCreate.failure",
+	"authAdminUserUpdate":          "authAdminUserUpdate.failure",
+	"authAdminOwner":               "authAdminOwner.failure",
+	"authAdminSSOReadiness":        "authAdminSSOReadiness.failure",
+	"authAdminSSOApply":            "authAdminSSOApply.failure",
+	"authAdminUserDelete":          "authAdminUserDelete.failure",
+	"authAdminOIDCUnlink":          "authAdminOIDCUnlink.failure",
+	"authAdminInvite":              "authAdminInvite.failure",
+	"authAdminKeys":                "authAdminKeys.failure",
+	"authAdminKeyRevoke":           "authAdminKeyRevoke.failure",
+	"authAdminTokens":              "authAdminTokens.failure",
+	"authAdminSecurityLog":         "authAdminSecurityLog.failure",
+}
+
+// Every route Routes serves has a refusal kind in routeFailureKinds, and
+// the table names no route it does not serve.
+func TestAuditTableCoversEveryRoute(t *testing.T) {
+	c := newCensus(t, true, false)
+	served := map[string]bool{}
+	for _, rt := range c.h.Routes() {
+		served[rt.Name] = true
+		if _, ok := routeFailureKinds[rt.Name]; !ok {
+			t.Errorf("route %s has no routeFailureKinds entry", rt.Name)
+		}
+	}
+	for name := range routeFailureKinds {
+		if !served[name] {
+			t.Errorf("routeFailureKinds names %s, which Routes does not serve", name)
+		}
+	}
+}
+
+// The standard's rule 10.5 and ASVS 5.0 V16.3.2: the event for a refused
+// API key names the attempted method and the key's internal ID, an expired
+// key included, though the refusal leaves no principal.
+func TestExpiredKeyEventNamesTheKey(t *testing.T) {
+	minted := time.Now().Add(-time.Hour)
+	e := newEnv(t, with(allScopes, envOptions{edit: func(c *account.Config) { c.Now = func() time.Time { return minted } }}))
+	e.createUser(t, "root", access.RoleAdmin)
+	key := e.mintKey(t, "root", account.NewKey{Label: "reader", Scopes: []string{scopeAdminName}, ExpiresIn: time.Minute})
+	rt := e.route(t, "authAdminKeys")
+	before := len(e.audits.all())
+	if w := do(rt, withBearer(request(rt, ""), key.Plaintext)); w.Code != http.StatusUnauthorized {
+		t.Fatalf("status %d, want 401 for the expired key", w.Code)
+	}
+	events := e.audits.all()[before:]
+	if len(events) != 1 || events[0].Kind != routeFailureKinds[rt.Name] || events[0].Reason != "key_expired" || events[0].Method != access.MethodAPIKey || events[0].KeyID != key.Key.ID {
+		t.Errorf("events %+v, want one %s, key_expired, naming method %s and key %d", events, routeFailureKinds[rt.Name], access.MethodAPIKey, key.Key.ID)
 	}
 }
 
@@ -167,7 +286,7 @@ func TestEveryRouteAudits(t *testing.T) {
 func TestRefusalBeforeCredentialNotAudited(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	e.createUser(t, "alice", access.RoleUser)
-	session, stale := e.sessionCookie(t, "alice"), e.cookie(access.NewSecret("no-such-session"))
+	session, stale := e.sessionCookie(t, "alice"), e.cookie(masked.NewSecret("no-such-session"))
 	type refusal struct {
 		name    string
 		edit    func(*http.Request)
@@ -205,7 +324,7 @@ func TestRefusalBeforeCredentialNotAudited(t *testing.T) {
 					if len(errs) != 1 || errs[0].Code != tc.code {
 						t.Fatalf("status %d errors %+v, want one %s", w.Code, errs, tc.code)
 					}
-					want := cmp.Or(specNamed(t, rt.Name).audit, rt.Name) + ".failure"
+					want := routeFailureKinds[rt.Name]
 					switch {
 					case tc.audited && (len(events) != 1 || events[0].Kind != want):
 						t.Errorf("events %+v, want one %s", events, want)

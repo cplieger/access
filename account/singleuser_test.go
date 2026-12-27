@@ -3,6 +3,8 @@ package account_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -11,6 +13,8 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/capture"
+	"github.com/cplieger/go/masked"
 )
 
 // singleAllowAll declares one account and allows every decision, so only
@@ -119,10 +123,11 @@ func TestNewSingleUserStore(t *testing.T) {
 		})
 	}
 	for _, tc := range []struct {
-		name  string
-		owner access.User
+		name   string
+		detail string
+		owner  access.User
 	}{
-		{name: "oidc_only_admin", owner: access.User{Username: "a", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "s"}}},
+		{name: "oidc_only_admin", detail: account.LogDetailOwnerNeedsBreakGlass, owner: access.User{Username: "a", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "s"}}},
 		{name: "password_admin", owner: access.User{Username: "a", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -133,8 +138,8 @@ func TestNewSingleUserStore(t *testing.T) {
 				t.Fatalf("New = %v", err)
 			}
 			entries := ownerEntries(t, f.mem)
-			if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"a"}) || len(entries) != 1 || entries[0].Detail != "" {
-				t.Errorf("owners %v, entries %+v; want a marked with one plain owner_set", got, entries)
+			if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"a"}) || len(entries) != 1 || entries[0].Detail != tc.detail {
+				t.Errorf("owners %v, entries %+v; want a marked with one owner_set of detail %q", got, entries, tc.detail)
 			}
 		})
 	}
@@ -176,6 +181,68 @@ func TestNewSingleUserStore(t *testing.T) {
 	})
 }
 
+// TestSingleUserMigrationJournalsThePath checks the standard's rule 1.4
+// "at a migration": in a single-user app, New marks the one admin as owner,
+// journals whether it holds the break-glass path (a password, with an
+// authenticator app or a recovery code under the second-factor rule; a
+// passkey never, WebAuthn Level 3, RP ID), logs one ERROR naming the host
+// remediation when it does not, and BreakGlass reports it.
+func TestSingleUserMigrationJournalsThePath(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		holds   []access.Method
+		rule    bool
+		lacking bool
+	}{
+		{name: "passkey_only", holds: []access.Method{access.MethodPasskey}, lacking: true},
+		{name: "password_rule_off", holds: []access.Method{access.MethodPassword}},
+		{name: "password_rule_on", holds: []access.Method{access.MethodPassword}, rule: true, lacking: true},
+		{name: "password_and_totp_rule_on", holds: []access.Method{access.MethodPassword, access.MethodTOTP}, rule: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, secondFactorRule(tc.rule), pwOptions{edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
+			admin := storeHolding(t, f, "a", false, tc.holds...).u
+			errs := remediationErrors(f.logs, admin.ID)
+			svc, err := restart(t, f.fixture)
+			if err != nil {
+				t.Fatalf("New = %v", err)
+			}
+			want := ""
+			if tc.lacking {
+				want = account.LogDetailOwnerNeedsBreakGlass
+			}
+			entries := ownerEntries(t, f.mem)
+			if len(entries) != 1 || entries[0].Event.Kind != account.EventOwnerSet || entries[0].Event.UserID != admin.ID || entries[0].Detail != want {
+				t.Errorf("owner entries = %+v, want one owner_set of the admin with detail %q", entries, want)
+			}
+			if got, want := remediationErrors(f.logs, admin.ID)-errs, map[bool]int{true: 1}[tc.lacking]; got != want {
+				t.Errorf("ERROR records naming the remediation = %d, want %d", got, want)
+			}
+			wantLacking := []int64(nil)
+			if tc.lacking {
+				wantLacking = []int64{admin.ID}
+			}
+			if got, err := svc.BreakGlass(t.Context(), f.mem); err != nil || !slices.Equal(got, wantLacking) {
+				t.Errorf("BreakGlass = %v, %v; want %v", got, err, wantLacking)
+			}
+		})
+	}
+}
+
+// remediationErrors counts the ERROR records naming userID and the admin
+// socket's temporary password.
+func remediationErrors(rec *capture.Recorder, userID int64) int {
+	n := 0
+	for _, r := range rec.Records("") {
+		if text := recordText(r); r.Level == slog.LevelError && strings.Contains(text, "temporary password at the admin socket") && strings.Contains(text, fmt.Sprintf("user_id=%d", userID)) {
+			n++
+		}
+	}
+	return n
+}
+
 // TestServiceOwner: Owner answers the one enabled
 // admin when it alone carries the flag, ErrNotFound before setup, New's
 // error or the restart error on a store changed under it, and
@@ -188,7 +255,7 @@ func TestServiceOwner(t *testing.T) {
 		if u, err := f.svc.Owner(t.Context()); !errors.Is(err, account.ErrNotFound) || u != nil {
 			t.Errorf("Owner before setup = %v, %v; want ErrNotFound and no user", u, err)
 		}
-		in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}))
+		in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner", Password: masked.NewSecret(goodPassword)}))
 		if err != nil {
 			t.Fatalf("SetupWithPassword = %v", err)
 		}
@@ -283,7 +350,7 @@ func newAppWorld(t *testing.T, pol account.Policy) *appWorld {
 		rules: func() account.Rules { return *w.rules.Load() },
 		edit: func(c *account.Config) {
 			c.Policy = pol
-			c.TOTP = account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: testIssuer}
+			c.TOTP = account.TOTPConfig{Issuer: testIssuer}
 		},
 	})
 	w.owner = passwordOwner(t, w.pwFixture, "root")
@@ -378,7 +445,7 @@ func rowCreatingAccounts(t *testing.T, ap appPolicy) {
 			return err
 		}},
 		{name: "accept_a_stored_invite", run: func() error {
-			_, err := w.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: plaintext, Password: access.NewSecret(goodPassword)})
+			_, err := w.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: plaintext, Password: masked.NewSecret(goodPassword)})
 			return err
 		}},
 		{name: "enable_a_disabled_account", run: func() error {
@@ -416,7 +483,7 @@ func rowCreatingAccounts(t *testing.T, ap appPolicy) {
 // rowSetup: first setup creates the owner under every Policy.
 func rowSetup(t *testing.T, ap appPolicy) {
 	f := newFixture(t, options{rules: noSetupToken, edit: func(c *account.Config) { c.Policy = ap.policy }})
-	in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}))
+	in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner", Password: masked.NewSecret(goodPassword)}))
 	if err != nil {
 		t.Fatalf("SetupWithPassword = %v", err)
 	}
@@ -506,12 +573,15 @@ func rowRegistration(t *testing.T, ap appPolicy) {
 func rowSSOMode(t *testing.T, ap appPolicy) {
 	w := newAppWorld(t, ap.policy)
 	err := w.svc.ApplySSO(t.Context(), socket, account.SSOForLinked)
-	mode, _ := modeOf(t, w.mem)
+	mode, _, modeErr := w.svc.SSO(t.Context())
+	if modeErr != nil {
+		t.Fatalf("SSO = %v", modeErr)
+	}
 	switch {
 	case ap.single && (reason(err) != account.ReasonSingleOwner || mode != account.SSOAlongside):
-		t.Errorf("ApplySSO(for_linked) = %v, stored %s; want single_owner and alongside kept", err, mode)
+		t.Errorf("ApplySSO(for_linked) = %v, in force %s; want single_owner and alongside kept", err, mode)
 	case !ap.single && (err != nil || mode != account.SSOForLinked):
-		t.Errorf("ApplySSO(for_linked) = %v, stored %s; want for_linked", err, mode)
+		t.Errorf("ApplySSO(for_linked) = %v, in force %s; want for_linked", err, mode)
 	}
 	storeMode(t, w.mem, account.SSOForLinked)
 	_, err = restart(t, w.fixture)
@@ -567,7 +637,7 @@ func rowAnonymousBounds(t *testing.T, ap appPolicy) {
 // settings, TOTP stays an owner's choice, and the owner mints its own key.
 func rowSameEverywhere(t *testing.T, ap appPolicy) {
 	w := newAppWorld(t, ap.policy)
-	storeTOTP(t, w.mem, w.owner)
+	sealTOTP(t, w.mem, w.cfg.Sealer, w.owner)
 	for name, r := range map[string]account.Rules{
 		"require_second_factor": {RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, OIDCMultiFactor: account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}},
 		"oidc_admission":        {OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}},
@@ -660,14 +730,14 @@ func TestPolicyRowsSingleAndMulti(t *testing.T) {
 	t.Run("every_users_keys", func(t *testing.T) {
 		t.Parallel()
 		s := newAppWorld(t, account.SingleOwnerPolicy{})
-		_, err := s.svc.AllAPIKeys(t.Context(), account.As(s.ownerP))
+		_, err := items(s.svc.AllAPIKeys(t.Context(), account.As(s.ownerP), account.PageRequest{}))
 		allowed(t, "single: the owner listing every key", err)
-		_, err = s.svc.AllAPIKeys(t.Context(), socket)
+		_, err = items(s.svc.AllAPIKeys(t.Context(), socket, account.PageRequest{}))
 		allowed(t, "single: listing every key out of band", err)
 		m, bob, carol := multiWorld(t)
-		_, err = m.svc.AllAPIKeys(t.Context(), account.As(carol))
+		_, err = items(m.svc.AllAPIKeys(t.Context(), account.As(carol), account.PageRequest{}))
 		allowed(t, "multi: an admin listing every key", err)
-		_, err = m.svc.AllAPIKeys(t.Context(), account.As(bob))
+		_, err = items(m.svc.AllAPIKeys(t.Context(), account.As(bob), account.PageRequest{}))
 		refusedFor(t, "multi: a regular user listing every key", err, account.ReasonNotAdmin)
 	})
 	t.Run("key_for_another_user", func(t *testing.T) {

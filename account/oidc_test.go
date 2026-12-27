@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 // oidcFixture is a pkFixture whose OIDC() is rig's Provider.
@@ -232,7 +233,7 @@ func TestOIDCProvisioning(t *testing.T) {
 		if n := userCount(t, f.fixture); n != 0 {
 			t.Fatalf("users = %d, want 0", n)
 		}
-		in := account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}
+		in := account.SetupPassword{Username: "owner", Password: masked.NewSecret(goodPassword)}
 		if _, err := f.svc.SetupWithPassword(t.Context(), localClient, in); !errors.Is(err, account.ErrSetupTokenRequired) {
 			t.Fatalf("setup with no token = %v, want ErrSetupTokenRequired: the token rule still holds", err)
 		}
@@ -758,7 +759,7 @@ func TestOIDCDeviceCookie(t *testing.T) {
 	// One failure fills a device's bucket, so a cookie whose device ID is
 	// kept is refused at once and a fresh device is admitted.
 	oneFailure := func(c *ratelimit.Config) { c.Device = ratelimit.Rate{Limit: 1, Window: time.Hour} }
-	setup := func(t *testing.T) (*oidcFixture, *access.User, access.Secret) {
+	setup := func(t *testing.T) (*oidcFixture, *access.User, masked.Secret) {
 		t.Helper()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{limiter: oneFailure})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
@@ -773,7 +774,7 @@ func TestOIDCDeviceCookie(t *testing.T) {
 	}
 	// keeps reports whether cookie names the spent device: a password
 	// attempt carrying it is refused by that device's bucket.
-	keeps := func(t *testing.T, f *oidcFixture, cookie access.Secret) bool {
+	keeps := func(t *testing.T, f *oidcFixture, cookie masked.Secret) bool {
 		t.Helper()
 		if cookie.IsZero() {
 			t.Fatal("no device cookie was returned")
@@ -783,8 +784,8 @@ func TestOIDCDeviceCookie(t *testing.T) {
 		_, err := f.login(t.Context(), c, "alice", goodPassword)
 		return errors.Is(err, ratelimit.ErrRefused)
 	}
-	for name, outcomeCookie := range map[string]func(t *testing.T, f *oidcFixture, u *access.User, c account.Client) access.Secret{
-		"sign_in": func(t *testing.T, f *oidcFixture, _ *access.User, c account.Client) access.Secret {
+	for name, outcomeCookie := range map[string]func(t *testing.T, f *oidcFixture, u *access.User, c account.Client) masked.Secret{
+		"sign_in": func(t *testing.T, f *oidcFixture, _ *access.User, c account.Client) masked.Secret {
 			cb := f.signInFlow(t)
 			out, err := f.complete(t, c, cb)
 			if err != nil || out.Kind != account.OutcomeSignedIn {
@@ -792,7 +793,7 @@ func TestOIDCDeviceCookie(t *testing.T) {
 			}
 			return out.SignedIn.DeviceCookie
 		},
-		"step_up": func(t *testing.T, f *oidcFixture, u *access.User, c account.Client) access.Secret {
+		"step_up": func(t *testing.T, f *oidcFixture, u *access.User, c account.Client) masked.Secret {
 			p, _ := f.signedInVia(t, u, access.MethodPassword)
 			out, err := f.complete(t, c, f.sessionFlow(t, startStepUp, p))
 			if err != nil || out.Kind != account.OutcomeSteppedUp {

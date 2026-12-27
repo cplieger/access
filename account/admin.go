@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strconv"
 
 	"github.com/cplieger/access"
 )
@@ -80,68 +81,92 @@ func (ua *userAdmin) issue(tok *access.OneTimeToken) {
 	}
 }
 
-// Users lists every user by ID with its passkey count, for a principal
-// RequireKeyScope admits under AdminScope and Policy allows OpListUsers.
-// With f.AttributedToKey set it keeps the users holding a KeyAttribution whose
-// KeyLineage contains that key, whether the key is live or gone. Each row
-// carries the KeyLineage of the user's most recent record the filter
-// matched. It writes nothing.
-func (s *Service) Users(ctx context.Context, p access.Principal, f UserFilter) ([]ListedUser, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+// Users answers the req page of every user by ID with its passkey count,
+// for a principal RequireKeyScope admits under AdminScope and Policy allows
+// OpListUsers. With f.AttributedToKey set it keeps the users holding a
+// KeyAttribution whose KeyLineage contains that key, whether the key is
+// live or gone. Each row carries the KeyLineage of the user's most recent
+// record the filter matched. It reads one snapshot and writes nothing.
+func (s *Service) Users(ctx context.Context, p access.Principal, f UserFilter, req PageRequest) (Page[ListedUser], error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(p.Secure)
+	if err != nil {
+		return Page[ListedUser]{}, err
+	}
+	if admitErr := s.admitKey(p, s.adminScope, func() error { return nil }); admitErr != nil {
+		return Page[ListedUser]{}, admitErr
+	}
+	if polErr := s.authorize(ctx, Decision{Op: OpListUsers, Actor: As(p)}); polErr != nil {
+		return Page[ListedUser]{}, polErr
+	}
+	if reqErr := req.check(); reqErr != nil {
+		return Page[ListedUser]{}, reqErr
+	}
+	l := listing{op: "Users", owner: p.User.ID, order: "id", filters: map[string][]string{
+		"attributed_to_key": {strconv.FormatInt(f.AttributedToKey, 10)},
+	}}
+	var page Page[ListedUser]
+	err = s.update(ctx, func(tx Tx) error {
+		listed, listErr := s.listUsers(ctx, tx, r, f)
+		if listErr != nil {
+			return listErr
+		}
+		page, listErr = pageOf(ctx, s, tx, &l, listed, func(u *ListedUser) []byte { return intKey(nil, u.User.ID) }, req)
+		if listErr != nil {
+			return listErr
+		}
+		for i := range page.Items {
+			if rowErr := s.secondFactorRow(ctx, tx, &page.Items[i]); rowErr != nil {
+				return rowErr
+			}
+		}
+		return nil
+	})
+	return page, err
+}
+
+// listUsers is every user f keeps, without the second-factor fields
+// secondFactorRow reads for a page.
+func (s *Service) listUsers(ctx context.Context, tx Tx, r opRules, f UserFilter) ([]ListedUser, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	users, err := tx.ListUsers(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if admitErr := s.admitKey(p, s.adminScope, func() error { return nil }); admitErr != nil {
-		return nil, admitErr
-	}
-	if polErr := s.authorize(ctx, Decision{Op: OpListUsers, Actor: As(p)}); polErr != nil {
-		return nil, polErr
-	}
-	users, err := s.store.ListUsers(ctx)
+	records, err := tx.ListKeyAttributions(ctx)
 	if err != nil {
-		return nil, storeErr(err)
+		return nil, err
 	}
-	records, err := s.store.ListKeyAttributions(ctx)
+	mode, err := s.modeIn(ctx, tx)
 	if err != nil {
-		return nil, storeErr(err)
-	}
-	mode, err := storedMode(ctx, s.store)
-	if err != nil {
-		return nil, storeErr(err)
+		return nil, err
 	}
 	lineage := lineageByUser(records, f)
-	slices.SortFunc(users, func(a, b access.User) int { return cmp.Compare(a.ID, b.ID) })
 	listed := make([]ListedUser, 0, len(users))
 	for i := range users {
 		path, attributed := lineage[users[i].ID]
 		if f.AttributedToKey != 0 && !attributed {
 			continue
 		}
-		row := ListedUser{
+		listed = append(listed, ListedUser{
 			User: users[i], KeyLineage: slices.Clone(path),
 			LocalMethodsDormant: mode.dormantFor(&users[i]), RoleFromProvider: r.Provisioning.syncs(&users[i]),
-		}
-		if err := s.secondFactorRow(ctx, &row); err != nil {
-			return nil, storeErr(err)
-		}
-		listed = append(listed, row)
+		})
 	}
 	return listed, nil
 }
 
 // secondFactorRow reads row.User's passkey count, TOTP record and live
 // temporary password into row.
-func (s *Service) secondFactorRow(ctx context.Context, row *ListedUser) error {
+func (s *Service) secondFactorRow(ctx context.Context, tx Tx, row *ListedUser) error {
 	id := row.User.ID
-	passkeys, err := s.passkeyRows(ctx, s.store, id)
+	passkeys, err := s.passkeyRows(ctx, tx, id)
 	if err != nil {
 		return err
 	}
 	row.PasskeyCount = len(passkeys)
-	if _, row.TOTP, err = s.store.TOTPByUserID(ctx, id); err != nil {
+	if _, row.TOTP, err = tx.TOTPByUserID(ctx, id); err != nil {
 		return err
 	}
-	temp, found, err := s.store.TemporaryPasswordByUserID(ctx, id)
+	temp, found, err := tx.TemporaryPasswordByUserID(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -165,13 +190,13 @@ func lineageByUser(records []access.KeyAttribution, f UserFilter) map[int64][]in
 }
 
 // UpdateUser changes a user's role, enabled state or both (neither is
-// ErrNoChange) for an admin principal or a ManageUsersScope key, returning
-// the user as committed. One Update asks OpSetRole, then OpSetEnabled with
-// the role applied, so a refusal answers before ErrNotFound. A key acts on
-// RoleUser only (admin_target) and enables only with its current secret
-// (key_retiring). A role change revokes the sessions, a disable every session,
-// key and key-issued token; an enable restores none and approves a waiting
-// user. A user the change leaves usable loses any Dormant temporary password.
+// ErrNoChange) for an admin or a ManageUsersScope key and returns the committed
+// user. Policy asks OpSetRole, then OpSetEnabled under the new role, before
+// ErrNotFound. A key acts on RoleUser only (admin_target) and enables only with
+// its current secret (key_retiring). Enabling an owner needs its break-glass
+// path (owner_needs_break_glass). A role change ends the sessions, a disable
+// the keys and key-issued tokens too; an enable restores none and approves a
+// waiting user. A user left usable loses any Dormant temporary password.
 func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int64, ch UserChange) (*access.User, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
@@ -190,7 +215,7 @@ func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int
 	var res userUpdate
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
 		res = userUpdate{}
-		if updErr := s.updateUser(ctx, tx, j, op, As(p), userID, ch, &res); updErr != nil {
+		if updErr := s.updateUser(ctx, tx, j, r, op, As(p), userID, ch, &res); updErr != nil {
 			return updErr
 		}
 		s.addUserUpdate(j, userID, eventActor(As(p)), &res)
@@ -215,10 +240,10 @@ type userUpdate struct {
 	keys                      []int64
 	roleChanged, enabledMoved bool
 	approved                  bool // the enable approved a waiting registration
-	usable                    bool // the stored mode keeps none of the changed user's local methods dormant
+	usable                    bool // the mode in force keeps none of the changed user's local methods dormant
 }
 
-func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, op Operation, a Actor, userID int64, ch UserChange, res *userUpdate) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, op Operation, a Actor, userID int64, ch UserChange, res *userUpdate) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
 	ua, err := s.userAdminIn(ctx, tx, j, op, a)
 	if err != nil {
 		return err
@@ -249,10 +274,10 @@ func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, op Operatio
 	if !found {
 		return refuse(ErrNotFound)
 	}
-	if applyErr := s.applyUserChange(ctx, tx, &ua, target, ch, res); applyErr != nil {
+	if applyErr := s.applyUserChange(ctx, tx, r, &ua, target, ch, res); applyErr != nil {
 		return applyErr
 	}
-	mode, err := storedMode(ctx, tx)
+	mode, err := s.modeIn(ctx, tx)
 	res.usable = err == nil && !mode.dormantFor(target)
 	return err
 }
@@ -288,8 +313,10 @@ func (s *Service) authorizeOwned(ctx context.Context, d *Decision) error {
 }
 
 // applyUserChange writes the fields that differ from target's stored
-// values, with their revocations and a key's attribution, inside tx.
-func (s *Service) applyUserChange(ctx context.Context, tx Tx, ua *userAdmin, target *access.User, ch UserChange, res *userUpdate) error {
+// values, with their revocations and a key's attribution, inside tx. An
+// enable grants an owner its authority again, so an owner lacking the
+// break-glass path is refused as a promotion is.
+func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *userAdmin, target *access.User, ch UserChange, res *userUpdate) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	res.roleChanged = ch.Role != nil && cmp.Or(*ch.Role, access.RoleUser) != target.Role
 	res.enabledMoved = ch.Enabled != nil && *ch.Enabled != target.Enabled
 	res.user = target.Clone()
@@ -303,6 +330,9 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, ua *userAdmin, tar
 		target.Enabled = *ch.Enabled
 		res.approved = target.Enabled && target.WaitingApproval
 		target.WaitingApproval = false
+	}
+	if err := s.guardOwnerEnable(ctx, tx, r, target, res.enabledMoved); err != nil {
+		return err
 	}
 	target.UpdatedAt = s.now()
 	endRecoveries(target)
@@ -322,6 +352,19 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, ua *userAdmin, tar
 		action = access.AttributionDisabled
 	}
 	return s.attribute(ctx, tx, target.ID, action, ua.key)
+}
+
+// guardOwnerEnable refuses an enable (moved) that makes target, an owner,
+// enabled while it lacks the break-glass path.
+func (s *Service) guardOwnerEnable(ctx context.Context, tx Tx, r opRules, target *access.User, moved bool) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+	if !moved || !isOwner(target) {
+		return nil
+	}
+	path, err := s.ownerPathIn(ctx, tx, r, target)
+	if err != nil || path {
+		return err
+	}
+	return refuse(&PolicyError{Op: OpSetEnabled, Reason: ReasonOwnerNeedsBreakGlass})
 }
 
 // revokeForChange deletes userID's sessions after a role change or a

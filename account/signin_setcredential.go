@@ -8,13 +8,14 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 	"golang.org/x/text/unicode/norm"
 )
 
 // setCredentialTicket is the head of every NextSetCredential step:
 // stepTicket under rule, then a live NextSetCredential ticket (else
 // access.ErrTokenInvalid). Each step checks its own method is listed.
-func (s *Service) setCredentialTicket(ticket access.Secret, c Client) (opRules, pending, error) { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) setCredentialTicket(ticket masked.Secret, c Client) (opRules, pending, error) { //nolint:gocritic // hugeParam: the request's Client
 	r, entry, found, err := s.stepTicket(ticket, c)
 	switch {
 	case err != nil:
@@ -33,7 +34,7 @@ func (s *Service) setCredentialTicket(ticket access.Secret, c Client) (opRules, 
 // sign-in off, ErrPasswordLoginDisabled; the limiter's; *access.PasswordError
 // (PasswordIsTemporary, then checkPassword's), keeping the ticket; the
 // hasher's; a user it no longer signs in, or replaceTicket's, ending it.
-func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, password access.Secret) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, password masked.Secret) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, err := s.setCredentialTicket(ticket, c)
 	if err != nil {
 		return LoginResult{}, err
@@ -45,7 +46,7 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 	out, err := s.signIn(ctx, r, c, &sessionOp{
 		method:         access.MethodPassword,
 		credentialOnly: true,
-		gate:           admission{limit: s.stepAttempt(c, &entry)},
+		gate:           admission{limit: s.stepAttempt(ctx, c, &entry)},
 		replaces:       ticket,
 		prepare: func(*ratelimit.Reservation) error {
 			var prepErr error
@@ -76,8 +77,8 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 // ticket's temporary password hash can match is verified against it, under
 // a hash permit and before checkPassword, so no other password costs a
 // second derivation or a breach lookup.
-func (s *Service) chosenPassword(ctx context.Context, r opRules, entry *pending, password access.Secret) (access.Hash, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
-	password = access.NewSecret(norm.NFC.String(password.Reveal()))
+func (s *Service) chosenPassword(ctx context.Context, r opRules, entry *pending, password masked.Secret) (access.Hash, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	password = masked.NewSecret(norm.NFC.String(password.Reveal()))
 	if canonical, ok := temporaryPasswordForm(password.Reveal()); ok && !entry.ticket.temporary.IsZero() {
 		same, err := s.verifyOnce(ctx, canonical, entry.ticket.temporary)
 		switch {
@@ -151,7 +152,7 @@ func (s *Service) writeStagedIn(ctx context.Context, tx Tx, j *journal, entry *p
 // taken the old ticket's place (replaceTicket); a refusal no retry of the
 // ticket can pass (access.ErrTokenInvalid, an empty enrolment set, a
 // transport the replacement refuses) drops it.
-func (s *Service) setAnswered(ticket access.Secret, entry *pending, out LoginResult, err error) (LoginResult, error) { //nolint:gocritic // hugeParam: the step's own result
+func (s *Service) setAnswered(ticket masked.Secret, entry *pending, out LoginResult, err error) (LoginResult, error) { //nolint:gocritic // hugeParam: the step's own result
 	switch {
 	case err == nil && out.Pending != nil:
 		return out, nil
@@ -171,7 +172,7 @@ func (s *Service) setAnswered(ticket access.Secret, entry *pending, out LoginRes
 // access.ErrTokenInvalid; passkeys off ErrPasskeysUnavailable; c's IP request
 // limit; a user the ticket no longer signs in, access.ErrTokenInvalid; the
 // relying party's *access.OriginError.
-func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticket access.Secret, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticket masked.Secret, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, err := s.setCredentialTicket(ticket, c)
 	switch {
 	case err != nil:
@@ -237,7 +238,7 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 	out, signErr := s.signIn(ctx, r, c, &sessionOp{
 		method:         access.MethodPassword,
 		credentialOnly: true,
-		gate:           admission{limit: s.stepAttempt(c, &entry)},
+		gate:           admission{limit: s.stepAttempt(ctx, c, &entry)},
 		prepare: func(*ratelimit.Reservation) error {
 			var regErr error
 			cred, regErr = set.FinishRegistration(&cer.user, cer.ceremony, body, s.now())

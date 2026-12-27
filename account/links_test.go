@@ -14,12 +14,18 @@ const (
 	oidcPath       = accessModule + "/oidc"
 	accesshttpPath = accessModule + "/accesshttp"
 	keylockModule  = "github.com/cplieger/go/keylock"
+	sealedModule   = "github.com/cplieger/go/sealed/v2"
+	filesafeModule = "github.com/cplieger/go/filesafe"
 	oauth2Module   = "golang.org/x/oauth2"
 )
 
+// accountModules are the modules account links beside rootModules: keylock,
+// and go/sealed with the filesafe it opens a key file through.
+var accountModules = []string{keylockModule, sealedModule, filesafeModule}
+
 // rootModules are the modules root access links; every profile may link
 // them.
-var rootModules = []string{"golang.org/x/crypto", "golang.org/x/sync", "golang.org/x/sys", "golang.org/x/text"}
+var rootModules = []string{"github.com/cplieger/go/masked", "golang.org/x/crypto", "golang.org/x/sync", "golang.org/x/sys", "golang.org/x/text"}
 
 // linkProfile is what the program under testdata/links/<name> may link.
 type linkProfile struct {
@@ -30,11 +36,11 @@ type linkProfile struct {
 
 var linkProfiles = map[string]linkProfile{
 	"gateonly": {links: []string{accessModule + "/gate", accessModule + "/ratelimit"}},
-	"none":     {modules: []string{keylockModule}, links: []string{accesshttpPath}},
-	"passkeys": {modules: []string{keylockModule}, links: []string{accesshttpPath}, engines: []string{webauthnPath}},
-	"oidc":     {modules: []string{keylockModule, oauth2Module}, links: []string{accesshttpPath}, engines: []string{oidcPath}},
+	"none":     {modules: accountModules, links: []string{accesshttpPath}},
+	"passkeys": {modules: accountModules, links: []string{accesshttpPath}, engines: []string{webauthnPath}},
+	"oidc":     {modules: slices.Concat(accountModules, []string{oauth2Module}), links: []string{accesshttpPath}, engines: []string{oidcPath}},
 	"all": {
-		modules: []string{keylockModule, oauth2Module},
+		modules: slices.Concat(accountModules, []string{oauth2Module}),
 		links:   []string{accesshttpPath},
 		engines: []string{webauthnPath, oidcPath},
 	},
@@ -90,6 +96,31 @@ func TestLinksRefuseAnotherProfile(t *testing.T) {
 	for _, want := range []string{"links module " + oauth2Module, "links " + oidcPath, "does not link " + webauthnPath} {
 		if !slices.Contains(got, want) {
 			t.Errorf("the passkeys profile over the oidc program: %q missing from\n%s", want, strings.Join(got, "\n"))
+		}
+	}
+}
+
+// fleetModules are the cplieger application-layer modules core access never
+// links: an app composes them around access, never through it.
+var fleetModules = []string{
+	"github.com/cplieger/go/httpwire", "github.com/cplieger/go/httpserver", "github.com/cplieger/go/ownersock",
+	"github.com/cplieger/go/sse", "github.com/cplieger/go/attention", "github.com/cplieger/go/scheduler",
+	"github.com/cplieger/bolttable",
+}
+
+// No profile's allowlist holds a fleet module, and each profile refuses a
+// program that links one, so the allowlist cannot grow one unseen.
+func TestLinksAllowNoFleetModule(t *testing.T) {
+	t.Parallel()
+	for name, lp := range linkProfiles {
+		for _, m := range fleetModules {
+			if slices.Contains(lp.modules, m) || slices.Contains(rootModules, m) {
+				t.Errorf("%s allows the fleet module %s", name, m)
+			}
+			pkgs := []golist.Package{{ImportPath: m, Module: m}}
+			if got := lp.refusals(pkgs); !slices.Contains(got, "links module "+m) {
+				t.Errorf("%s over a program linking %s: refusals %v, want it named", name, m, got)
+			}
 		}
 	}
 }

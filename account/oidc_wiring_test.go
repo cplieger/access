@@ -13,6 +13,8 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 // TestOIDCUnavailable: with Config.OIDC zero, and with it wired to a
@@ -63,7 +65,6 @@ func TestOIDCUnavailable(t *testing.T) {
 					return rd.Refusal
 				}},
 				{name: "ApplySSO", call: func() error { return p.svc.ApplySSO(ctx, socket, account.SSOForLinked) }},
-				{name: "MigrateSSO", call: func() error { return p.svc.MigrateSSO(ctx, account.SSOForLinked) }},
 			} {
 				unavailable(t, op.name, op.call)
 			}
@@ -105,7 +106,7 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 	alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 	pr := p.sessionPrincipal(t, alice, time.Now())
 	ctx := t.Context()
-	signedIn := func(token access.Secret) error {
+	signedIn := func(token masked.Secret) error {
 		next, err := p.authenticate(ctx, token)
 		if err == nil {
 			pr = next
@@ -197,7 +198,6 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 		}},
 		{name: "sso_readiness", run: func() error { _, err := p.svc.SSOReadiness(ctx, socket, account.SSOForLinked); return err }},
 		{name: "apply_sso", run: func() error { return p.svc.ApplySSO(ctx, socket, account.SSOAlongside) }},
-		{name: "migrate_sso", run: func() error { return p.svc.MigrateSSO(ctx, account.SSOAlongside) }},
 	} {
 		calls.Store(0)
 		if err := step.run(); err != nil {
@@ -216,20 +216,19 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 // TestOIDCBinding_OIDCCore3_1_2_1: a flow is bound by the values its
 // authentication request named, not by the provider's pointer. A callback
 // finishes on the provider Config.OIDC resolves to then: one rebuilt with the
-// same issuer, client ID, redirect URI and flow sealer, under a rotated client
-// secret, finishes it; one with another issuer (RFC 9207 §2.4), client ID or
+// same issuer, client ID and redirect URI, under a rotated client secret,
+// finishes it; one with another issuer (RFC 9207 §2.4), client ID or
 // redirect URI (RFC 6749 §4.1.3) answers access.ErrOIDCFlowInvalid.
 func TestOIDCBinding_OIDCCore3_1_2_1(t *testing.T) {
 	t.Parallel()
 	const otherIssuer = "https://idp.other.example.com"
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: oidcIssuer})
 	other := accesstest.NewIdP(t, accesstest.IdPOptions{URL: otherIssuer})
-	sealer := access.NewEphemeralSealer()
 	build := func(t *testing.T, at *accesstest.IdP, edit func(*oidc.Config)) *oidc.Provider {
 		t.Helper()
 		cfg := oidc.Config{
-			IssuerURL: at.Issuer(), ClientID: at.ClientID(), ClientSecret: access.NewSecret(at.ClientSecret()),
-			RedirectURL: oidcCallback, HTTPClient: at.Client(), FlowSealer: sealer, Name: "Authelia",
+			IssuerURL: at.Issuer(), ClientID: at.ClientID(), ClientSecret: masked.NewSecret(at.ClientSecret()),
+			RedirectURL: oidcCallback, HTTPClient: at.Client(), Name: "Authelia",
 		}
 		if edit != nil {
 			edit(&cfg)
@@ -240,7 +239,7 @@ func TestOIDCBinding_OIDCCore3_1_2_1(t *testing.T) {
 		}
 		return p
 	}
-	rotatedOut := func(c *oidc.Config) { c.ClientSecret = access.NewSecret("a-secret-the-idp-no-longer-accepts") }
+	rotatedOut := func(c *oidc.Config) { c.ClientSecret = masked.NewSecret("a-secret-the-idp-no-longer-accepts") }
 	for _, tc := range []struct {
 		at   *accesstest.IdP
 		edit func(*oidc.Config)
@@ -403,5 +402,27 @@ func TestOIDCRefusedWhileClaimUnset(t *testing.T) {
 	f.set(set)
 	if _, err := f.svc.OIDCStart(localClient, httptest.NewRecorder(), startRequest(t), "/home"); err != nil {
 		t.Errorf("OIDCStart once the claim is set = %v, want nil", err)
+	}
+}
+
+// docs/configuration.md, "The key file": the flow cookie is sealed on
+// Config.Sealer derived under access/oidc-flow, so it opens there under that
+// purpose and on no sealer derived under another of access's labels.
+func TestFlowCookieSealsUnderItsLabel(t *testing.T) {
+	t.Parallel()
+	f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
+	rec := httptest.NewRecorder()
+	if _, err := f.svc.OIDCStart(startClient, rec, startRequest(t), "/home"); err != nil {
+		t.Fatalf("OIDCStart: %v", err)
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("OIDCStart set %d cookies, want the flow cookie alone", len(cookies))
+	}
+	for label, want := range map[sealed.Label]bool{"access/oidc-flow": true, "access/pending-link": false, "access/device": false} {
+		_, _, err := f.cfg.Sealer.Derive(label).Open("access/oidc-flow", cookies[0].Value)
+		if (err == nil) != want {
+			t.Errorf("the flow cookie on Config.Sealer derived under %s opens with %v, want opened %t", label, err, want)
+		}
 	}
 }

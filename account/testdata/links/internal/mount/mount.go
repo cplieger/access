@@ -5,7 +5,6 @@ package mount
 
 import (
 	"context"
-	"crypto/rand"
 	"net/http"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 // Serve wires passkeys, sso and totp into a Service over an in-memory
@@ -28,25 +28,22 @@ func Serve(ctx context.Context, passkeys account.PasskeyMethod, sso account.OIDC
 	if err != nil {
 		return err
 	}
-	limits := ratelimit.DefaultConfig()
-	limits.Devices = access.NewEphemeralSealer()
-	limiter, err := ratelimit.New(ctx, limits)
+	limiter, err := ratelimit.New(ctx, ratelimit.DefaultConfig())
 	if err != nil {
 		return err
 	}
-	failureKey := make([]byte, 32)
-	_, _ = rand.Read(failureKey)
 	svc, err := account.New(ctx, account.Config{
-		Store:         store,
-		Policy:        account.RolePolicy{},
-		Authenticator: authn,
-		Hasher:        hasher,
-		Limiter:       limiter,
-		Passkeys:      passkeys,
-		OIDC:          sso,
-		TOTP:          totp,
-		Rules:         func() account.Rules { return account.Rules{} },
-		FailureKey:    failureKey,
+		Store:          store,
+		Policy:         account.RolePolicy{},
+		Authenticator:  authn,
+		Hasher:         hasher,
+		Limiter:        limiter,
+		Passkeys:       passkeys,
+		OIDC:           sso,
+		InitialSSOMode: account.SSOAlongside,
+		TOTP:           totp,
+		Rules:          func() account.Rules { return account.Rules{} },
+		Sealer:         sealed.NewEphemeral(),
 	})
 	if err != nil {
 		return err

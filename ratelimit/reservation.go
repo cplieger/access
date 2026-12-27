@@ -10,7 +10,7 @@ type Reservation struct {
 	ip        netip.Addr
 	l         *Limiter
 	account   Account
-	device    deviceKey // set for an attempt with an account; its id is valid only when trusted
+	device    deviceKey // set only when trusted
 	id        uint64
 	trusted   bool
 	settled   bool
@@ -19,9 +19,8 @@ type Reservation struct {
 
 // Succeed is for the step that completes a sign-in: it removes this
 // reservation's own entries and clears the succeeding account's bucket for
-// this client (the device bucket for a valid device cookie, else the
-// untrusted bucket). It never touches other accounts' failures in the IP
-// window. The device cookie is Limiter.DeviceCookie's.
+// this client (the device bucket for a trusted attempt, else the untrusted
+// bucket). It never touches other accounts' failures in the IP window.
 func (r *Reservation) Succeed() {
 	r.settle(func() {
 		r.removeIP()
@@ -61,8 +60,8 @@ func (r *Reservation) removeIP() {
 	}
 }
 
-// Trusted reports whether the attempt carried a valid device cookie for its
-// account.
+// Trusted reports whether the attempt named a Device and an Account, so it
+// counts in that device's bucket.
 func (r *Reservation) Trusted() bool { return r.trusted }
 
 // settle runs f under the limiter's lock unless r is already settled.

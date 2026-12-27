@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/access/internal/capture"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 const rehashSkipped = "account: password rehash skipped; the next sign-in retries"
@@ -529,7 +530,7 @@ func TestKillBetweenCountAndVerify(t *testing.T) {
 	if rec, _ := record(t, p.mem, next, "alice", false); rec.Count != account.FailureCap || !rec.Locked {
 		t.Errorf("a new Service reads %+v, want the held attempt counted: count %d and locked", rec, account.FailureCap)
 	}
-	if _, err := completed(next.PasswordLogin(t.Context(), clientAt(3), account.Credentials{Username: "alice", Password: access.NewSecret(goodPassword)})); !errors.Is(err, account.ErrInvalidCredentials) {
+	if _, err := completed(next.PasswordLogin(t.Context(), clientAt(3), account.Credentials{Username: "alice", Password: masked.NewSecret(goodPassword)})); !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Errorf("right password on the new Service = %v, want ErrInvalidCredentials under the lock", err)
 	}
 }
@@ -610,7 +611,7 @@ func TestCredentialChangeBetweenCountAndSuccess(t *testing.T) {
 	changer, _ := p.signedInVia(t, u, access.MethodPasskey)
 	hk.arm(func(ctx context.Context) {
 		hk.disarm()
-		if _, err := p.svc.SetPassword(ctx, localClient, changer, access.NewSecret(goodPassword), access.NewSecret(changed)); err != nil {
+		if _, err := p.svc.SetPassword(ctx, localClient, changer, masked.NewSecret(goodPassword), masked.NewSecret(changed)); err != nil {
 			t.Errorf("SetPassword between the count and the success = %v", err)
 		}
 	})

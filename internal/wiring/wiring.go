@@ -3,7 +3,8 @@
 // internal-directory rule), so only webauthn.Method and oidc.Method build a
 // non-zero carrier, which account names by its PasskeyMethod and OIDCMethod
 // aliases. The types that cross between account and an engine are written in
-// root and standard-library types only, since this package imports no engine.
+// root, go/sealed and standard-library types only, since this package
+// imports no engine.
 package wiring
 
 import (
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 // Passkeys carries the passkey operation set. The zero value wires nothing.
@@ -145,14 +147,13 @@ func SignCountRegressed(stored, asserted uint32) bool {
 
 // OIDCOps is one provider's single sign-on operations.
 type OIDCOps struct {
-	// Begin seals req in the flow cookie derived from session, a cookie
-	// config the caller validated, and answers the provider's authorization
-	// URL.
-	Begin func(w http.ResponseWriter, r *http.Request, session access.CookieConfig, req OIDCBegin) (authURL string, err error)
-	// Finish verifies cb against the flow cookie derived from session, a
-	// cookie config the caller validated, and answers the flow and the ID
-	// token's claims.
-	Finish func(w http.ResponseWriter, r *http.Request, session access.CookieConfig, cb access.OIDCCallback) (OIDCFlow, OIDCClaims, error)
+	// Begin seals req on flow in the flow cookie derived from session, a
+	// cookie config the caller validated, and answers the provider's
+	// authorization URL.
+	Begin func(w http.ResponseWriter, r *http.Request, session access.CookieConfig, flow *sealed.Sealer, req OIDCBegin) (authURL string, err error)
+	// Finish verifies cb against the flow cookie derived from session,
+	// opened on flow, and answers the flow and the ID token's claims.
+	Finish func(w http.ResponseWriter, r *http.Request, session access.CookieConfig, flow *sealed.Sealer, cb access.OIDCCallback) (OIDCFlow, OIDCClaims, error)
 	// Issuer is the provider's issuer identifier.
 	Issuer string
 	// Name is the provider's display name in its RFC 8266 enforced form.
@@ -179,13 +180,15 @@ const (
 
 // OIDCBegin is what a flow is begun for. SessionID, SessionDigest and
 // UserID belong to OIDCLink and OIDCStepUp, InviteHash to OIDCInvite,
-// Subject to OIDCConfirm: the pending identity's subject. SessionDigest is
-// opaque to the provider.
+// Subject and Attempt to OIDCConfirm: the pending identity's subject and the
+// attempt the confirm renews. SessionDigest and Attempt are opaque to the
+// provider.
 type OIDCBegin struct {
 	Intent        OIDCIntent
 	SessionID     string
 	Redirect      string
 	Subject       string
+	Attempt       string
 	SessionDigest []byte
 	InviteHash    []byte
 	UserID        int64
@@ -198,6 +201,7 @@ type OIDCFlow struct {
 	SessionID     string
 	Redirect      string
 	Subject       string
+	Attempt       string
 	SessionDigest []byte
 	InviteHash    []byte
 	UserID        int64

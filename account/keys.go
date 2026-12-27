@@ -1,7 +1,6 @@
 package account
 
 import (
-	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -213,25 +212,29 @@ func (s *Service) permissionScopes(op Operation, holder *access.User, scopes []s
 	return nil
 }
 
-// APIKeys returns p's own keys, expired ones included, by ID, for a
-// principal admitOwnKeys admits.
-func (s *Service) APIKeys(ctx context.Context, p access.Principal) ([]access.Key, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+// APIKeys answers the req page of p's own keys, expired ones included, by
+// ID, for a principal admitOwnKeys admits. It writes nothing.
+func (s *Service) APIKeys(ctx context.Context, p access.Principal, req PageRequest) (Page[access.Key], error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	if err := s.admitOwnKeys(p); err != nil {
-		return nil, err
+		return Page[access.Key]{}, err
 	}
-	var keys []access.Key
+	if err := req.check(); err != nil {
+		return Page[access.Key]{}, err
+	}
+	l := listing{op: "APIKeys", owner: p.User.ID, order: "id"}
+	var page Page[access.Key]
 	err := s.update(ctx, func(tx Tx) error {
 		if err := s.ownKeysIn(ctx, tx, p, s.keyAuthority); err != nil {
 			return err
 		}
-		var listErr error
-		keys, listErr = tx.ListAPIKeysByUserID(ctx, p.User.ID)
-		return listErr
+		keys, err := tx.ListAPIKeysByUserID(ctx, p.User.ID)
+		if err != nil {
+			return err
+		}
+		page, err = pageOf(ctx, s, tx, &l, keys, func(k *access.Key) []byte { return intKey(nil, k.ID) }, req)
+		return err
 	})
-	if err != nil {
-		return nil, err
-	}
-	return byID(keys), nil
+	return page, err
 }
 
 // admitOwnKeys admits p to its own user's keys: a full session, or a
@@ -330,22 +333,27 @@ func (s *Service) RenameAPIKey(ctx context.Context, p access.Principal, id int64
 	})
 }
 
-// AllAPIKeys returns every user's keys by ID, each with its user's
-// username, for an out-of-band actor or a principal RequireKeyScope
-// admits under AdminScope; the zero Actor is ErrSessionRequired. Inside one read
-// transaction a key principal's authority is re-read with AdminScope
-// (key_not_current), and the actor meets Policy (OpManageAllKeys). The keys
-// and the users are read in that transaction, so each Username is the name
-// the key's own snapshot holds; a key whose user that snapshot lacks lists
-// an empty Username.
-func (s *Service) AllAPIKeys(ctx context.Context, a Actor) ([]ListedKey, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+// AllAPIKeys answers the req page of every user's keys by ID, each with
+// its user's username, for an out-of-band actor or a principal
+// RequireKeyScope admits under AdminScope; the zero Actor is
+// ErrSessionRequired. Inside one read transaction a key principal's
+// authority is re-read with AdminScope (key_not_current), and the actor
+// meets Policy (OpManageAllKeys). The keys and the users are read in that
+// transaction, so each Username is the name the key's own snapshot holds;
+// a key whose user that snapshot lacks lists an empty Username.
+func (s *Service) AllAPIKeys(ctx context.Context, a Actor, req PageRequest) (Page[ListedKey], error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	if err := s.admitAllKeys(a); err != nil {
-		return nil, err
+		return Page[ListedKey]{}, err
 	}
-	var listed []ListedKey
+	l := listing{op: "AllAPIKeys", order: "id"}
+	p, isPrincipal := a.Principal()
+	if isPrincipal {
+		l.owner = p.User.ID
+	}
+	var page Page[ListedKey]
 	err := s.update(ctx, func(tx Tx) error {
 		actor := a
-		if p, ok := a.Principal(); ok && p.IsAPIKey() {
+		if isPrincipal && p.IsAPIKey() {
 			var keyErr error
 			if actor, _, keyErr = s.keyAuthority(ctx, tx, OpManageAllKeys, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, s.adminScope); keyErr != nil {
 				return keyErr
@@ -354,18 +362,21 @@ func (s *Service) AllAPIKeys(ctx context.Context, a Actor) ([]ListedKey, error) 
 		if polErr := s.authorize(ctx, Decision{Op: OpManageAllKeys, Actor: actor}); polErr != nil {
 			return refuse(polErr)
 		}
-		var listErr error
-		listed, listErr = listKeys(ctx, tx)
+		if reqErr := req.check(); reqErr != nil {
+			return refuse(reqErr)
+		}
+		listed, listErr := listKeys(ctx, tx)
+		if listErr != nil {
+			return listErr
+		}
+		page, listErr = pageOf(ctx, s, tx, &l, listed, func(k *ListedKey) []byte { return intKey(nil, k.Key.ID) }, req)
 		return listErr
 	})
-	if err != nil {
-		return nil, err
-	}
-	return listed, nil
+	return page, err
 }
 
-// listKeys reads every key by ID with its user's username from tx; a key
-// whose user tx lacks gets an empty Username.
+// listKeys reads every key with its user's username from tx; a key whose
+// user tx lacks gets an empty Username.
 func listKeys(ctx context.Context, tx Tx) ([]ListedKey, error) {
 	keys, err := tx.ListAPIKeys(ctx)
 	if err != nil {
@@ -379,7 +390,6 @@ func listKeys(ctx context.Context, tx Tx) ([]ListedKey, error) {
 	for i := range users {
 		names[users[i].ID] = users[i].Username
 	}
-	keys = byID(keys)
 	listed := make([]ListedKey, len(keys))
 	for i := range keys {
 		listed[i] = ListedKey{Key: keys[i], Username: names[keys[i].UserID]}
@@ -531,10 +541,4 @@ func (s *Service) admitAdminScope(p access.Principal) error { //nolint:gocritic 
 		return err
 	}
 	return s.admitKey(p, s.adminScope, func() error { return nil })
-}
-
-// byID sorts keys by ascending ID.
-func byID(keys []access.Key) []access.Key {
-	slices.SortFunc(keys, func(a, b access.Key) int { return cmp.Compare(a.ID, b.ID) })
-	return keys
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // TestMintedKeysStayInsideParent pins the mint rule against escalation.
@@ -145,11 +146,11 @@ func TestManageUsersKeyRecovery(t *testing.T) {
 		ctx := t.Context()
 		for name, op := range map[string]func() error{
 			"SetPassword": func() error {
-				_, err := w.f.svc.SetPassword(ctx, localClient, p, access.NewSecret(goodPassword), access.NewSecret("another-horse-battery-9"))
+				_, err := w.f.svc.SetPassword(ctx, localClient, p, masked.NewSecret(goodPassword), masked.NewSecret("another-horse-battery-9"))
 				return err
 			},
 			"RemovePassword": func() error {
-				_, err := w.f.svc.RemovePassword(ctx, localClient, p, access.NewSecret(goodPassword))
+				_, err := w.f.svc.RemovePassword(ctx, localClient, p, masked.NewSecret(goodPassword))
 				return err
 			},
 			"BeginTOTP": func() error {
@@ -164,7 +165,7 @@ func TestManageUsersKeyRecovery(t *testing.T) {
 				return err
 			},
 			"Sessions": func() error {
-				_, err := w.f.svc.Sessions(ctx, p)
+				_, err := items(w.f.svc.Sessions(ctx, p, account.PageRequest{}))
 				return err
 			},
 			"RevokeOtherSessions": func() error { return w.f.svc.RevokeOtherSessions(ctx, p) },

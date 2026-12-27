@@ -27,14 +27,14 @@ func TestStateRoute(t *testing.T) {
 	}{
 		{
 			name: "secure", origin: testOrigin,
-			want:   StateResponse{SSO: account.SSONameAlongside, Registration: account.RegistrationNameOff, SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, HTTPSRequired: []account.HTTPSFeature{}},
+			want:   StateResponse{SSO: account.SSOAlongside, Registration: account.RegistrationNameOff, SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, HTTPSRequired: []account.HTTPSFeature{}},
 			raw:    []string{`"https_required":[]`, `"oidc_provider":"Authelia"`},
 			absent: []string{`"https_origin"`, `"oidc":`},
 		},
 		{
 			name: "plain", origin: plainOrigin,
 			want: StateResponse{
-				SSO:           account.SSONameAlongside,
+				SSO:           account.SSOAlongside,
 				Registration:  account.RegistrationNameOff,
 				SetupRequired: true, HTTPSOrigin: origin, OIDCProvider: "Authelia",
 				HTTPSRequired: []account.HTTPSFeature{account.HTTPSPassword, account.HTTPSSetup, account.HTTPSPasskeys, account.HTTPSOIDC},
@@ -43,12 +43,12 @@ func TestStateRoute(t *testing.T) {
 		},
 		{
 			name: "secure_password_login_off", opts: envOptions{rules: func(r *account.Rules) { r.DisablePasswordLogin = true }}, origin: testOrigin,
-			want: StateResponse{SSO: account.SSONameAlongside, Registration: account.RegistrationNameOff, SetupRequired: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, HTTPSRequired: []account.HTTPSFeature{}},
+			want: StateResponse{SSO: account.SSOAlongside, Registration: account.RegistrationNameOff, SetupRequired: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, HTTPSRequired: []account.HTTPSFeature{}},
 		},
 		{
 			name: "plain_oidc_unwired", origin: plainOrigin, unwired: true,
 			want: StateResponse{
-				SSO:           account.SSONameAlongside,
+				SSO:           account.SSOAlongside,
 				Registration:  account.RegistrationNameOff,
 				SetupRequired: true, HTTPSOrigin: origin,
 				HTTPSRequired: []account.HTTPSFeature{account.HTTPSPassword, account.HTTPSSetup, account.HTTPSPasskeys},
@@ -59,7 +59,7 @@ func TestStateRoute(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t, with(passkeys, tc.opts, envOptions{rules: func(r *account.Rules) { r.HTTPSOrigin = origin }}))
 			if !tc.unwired {
-				e.useIdP(t, accesstest.IdPOptions{}, nil)
+				e.useIdP(t, accesstest.IdPOptions{})
 			}
 			rt := e.route(t, "authState")
 			w := do(rt, requestAt(tc.origin, rt.Path, rt, ""))

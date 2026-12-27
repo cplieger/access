@@ -134,13 +134,13 @@ func fixtures() []fixture {
 		{name: "OwnerRequest", request: true, value: OwnerRequest{Owner: true}},
 		{name: "PendingCreateRequest", request: true, value: PendingCreateRequest{Attempt: goldenAttempt, Username: "alice_2"}},
 		{name: "TokenRequest", request: true, value: TokenRequest{Token: "fixture-invite-token"}},
-		{name: "SSORequest", request: true, value: SSORequest{Mode: account.SSONameForLinked}},
+		{name: "SSORequest", request: true, value: SSORequest{Mode: account.SSOForLinked}},
 		{name: "InviteRequest", request: true, value: InviteRequest{Username: "carol", Role: access.RoleUser, Hours: 72}},
 
 		{name: "StateResponse", value: StateResponse{
 			SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true,
 			HTTPSRequired: []account.HTTPSFeature{account.HTTPSPasskeys, account.HTTPSOIDC}, HTTPSOrigin: "https://app.example.com",
-			SSO: account.SSONameForLinked, TOTP: true, Registration: account.RegistrationNameApproval,
+			SSO: account.SSOForLinked, TOTP: true, Registration: account.RegistrationNameApproval,
 			PasswordLength: PasswordLengthView{Min: 15, Max: 128},
 		}},
 		{name: "Readiness", value: Readiness{
@@ -206,7 +206,7 @@ func fixtures() []fixture {
 				Seq: 42, At: goldenLater, OccurredAt: goldenTime, Class: account.LogClassChange, Kind: string(account.EventPasskeyAdded),
 				UserID: 7, IP: "192.0.2.1", SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2,
 				Method: access.MethodPasskey, Role: access.RoleUser, Trusted: true, Detail: "fixture-detail",
-				SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameAlongside,
+				SSOMode: account.SSOOnly, PreviousSSOMode: account.SSOAlongside,
 				Actor: LogActorView{
 					UserID: 7, SessionID: "s1", KeyID: 5, OutOfBand: "cli",
 					Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz",

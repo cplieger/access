@@ -29,7 +29,7 @@ func TestOIDCCallbackAdmissionDenial(t *testing.T) {
 					opts.edit = func(c *account.Config) { c.Policy = policy }
 				}
 				e := newEnv(t, opts)
-				idp := e.useIdP(t, accesstest.IdPOptions{Groups: []string{"guests"}}, nil)
+				idp := e.useIdP(t, accesstest.IdPOptions{Groups: []string{"guests"}})
 				e.createUser(t, "root", access.RoleAdmin)
 				var linkedID int64
 				if state != "unlinked" {
@@ -45,7 +45,7 @@ func TestOIDCCallbackAdmissionDenial(t *testing.T) {
 				if w.Code != http.StatusFound || location(t, w) != "/signin?auth_error=auth_forbidden" {
 					t.Errorf("callback = %d %q, want 302 /signin?auth_error=auth_forbidden", w.Code, location(t, w))
 				}
-				stored, err := e.mem.ListLog(t.Context(), account.LogRange{Limit: account.MaxLogPage})
+				stored, err := e.mem.ListLog(t.Context(), account.LogRange{Limit: account.MaxSweepBatch})
 				if err != nil {
 					t.Fatalf("ListLog: %v", err)
 				}
@@ -75,9 +75,9 @@ func TestOIDCMultiFactorMounted(t *testing.T) {
 	t.Run("claim_unset", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{rules: secondFactorOn})
-		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		e.useIdP(t, accesstest.IdPOptions{})
 		rt := e.route(t, "authOIDCStartSignIn")
-		w := do(rt, get(rt, ""))
+		w := do(rt, signInStart(t, rt, ""))
 		errs := e.errs.all()
 		want := access.NewError(access.CodeOIDCUnavailable, ReasonOIDCMultiFactorUnset, nil)
 		if w.Code != want.Status || len(errs) != 1 || errs[0].Code != want.Code || errs[0].Reason != want.Reason {
@@ -88,7 +88,7 @@ func TestOIDCMultiFactorMounted(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, envOptions{rules: requireMFA})
-			idp := e.useIdP(t, accesstest.IdPOptions{Claims: map[string]any{"amr": amr}}, nil)
+			idp := e.useIdP(t, accesstest.IdPOptions{Claims: map[string]any{"amr": amr}})
 			e.createUser(t, "alice", access.RoleUser)
 			e.linkUser(t, "alice", idpIdentity(testIssuer))
 			w := e.signInFlow(t, newBrowser(t), idp, "")

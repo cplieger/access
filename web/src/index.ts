@@ -4,7 +4,6 @@ export { continuation, takeFragmentToken } from "./continuation.js";
 export {
   completePendingLink,
   confirmPendingLink,
-  oidcSignInURL,
   pendingLink,
   readOIDCReturn,
   startOIDC,

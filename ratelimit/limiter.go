@@ -1,16 +1,16 @@
 // Package ratelimit admits authentication attempts against sliding windows
-// of failures per IP key, per account and per trusted device, and counts
-// requests on anonymous routes per IP key. What it guarantees is a bound
-// on failed attempts, and on those requests, per window, per
-// key, under the key rules of IPKey and AccountKey, for the
-// Config.MaxEntries keys each dimension used most recently; its windows
-// live in memory and reset on restart.
+// of failures per IP key, per account and per device of an account, and
+// counts requests on anonymous routes per IP key. What it guarantees is a
+// bound on failed attempts, and on those requests, per window, per key,
+// under the key rules of IPKey and AccountKey, for the Config.MaxEntries
+// keys each dimension used most recently; its windows live in memory and
+// reset on restart.
 //
-// Devices follow OWASP's device-cookie protocol
-// (https://owasp.org/www-community/Slow_Down_Online_Guessing_Attacks_with_Device_Cookies):
-// a browser that signed in to an account carries a sealed cookie naming it,
-// and its failures count against its own bucket, so locking the account for
-// untrusted clients leaves that browser working.
+// An attempt from a Device the caller verified for its account counts
+// against that device's own bucket, as OWASP's device-cookie protocol has
+// it (https://owasp.org/www-community/Slow_Down_Online_Guessing_Attacks_with_Device_Cookies),
+// so locking the account for untrusted clients leaves that device working.
+// The caller issues and verifies the device cookie; ratelimit holds no key.
 package ratelimit
 
 import (
@@ -22,7 +22,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/warnlimit"
 )
 
@@ -32,13 +31,8 @@ type Rate struct {
 	Window time.Duration
 }
 
-// Config configures a Limiter. Start from DefaultConfig and set Devices.
+// Config configures a Limiter. Start from DefaultConfig.
 type Config struct {
-	// Devices seals and opens device cookies. Required: the device protocol
-	// has no off state. Pass a persisted ring so trusted devices survive a
-	// restart; with access.NewEphemeralSealer() a restart makes every browser
-	// untrusted until a sign-in by another method reissues its cookie.
-	Devices *access.Sealer
 	// Logger receives the eviction and unknown-address warnings; nil uses
 	// slog.Default().
 	Logger *slog.Logger
@@ -46,7 +40,7 @@ type Config struct {
 	IP Rate
 	// Account bounds failures from untrusted clients per account.
 	Account Rate
-	// Device bounds failures per account and device cookie.
+	// Device bounds failures per account and verified Device.
 	Device Rate
 	// Request bounds the requests on anonymous routes per IP key.
 	Request Rate
@@ -68,7 +62,6 @@ type Config struct {
 // DefaultConfig returns the default rates and bounds: 10 per 15m per IP,
 // 100 per hour per account, 10 per hour per device, 60 requests per minute
 // per IP, an IPv6 /64 (RFC 6177), 10000 keys per dimension and a 5m prune.
-// Devices is left nil for the caller to set.
 func DefaultConfig() Config {
 	return Config{
 		IP:         Rate{Limit: 10, Window: 15 * time.Minute},
@@ -133,8 +126,6 @@ func (c *Config) validate() error {
 		return &ConfigError{Field: "MaxEntries"}
 	case c.Prune <= 0:
 		return &ConfigError{Field: "Prune"}
-	case c.Devices == nil:
-		return &ConfigError{Field: "Devices"}
 	}
 	return nil
 }
@@ -143,7 +134,6 @@ func (c *Config) validate() error {
 // concurrent use.
 type Limiter struct {
 	logger  *slog.Logger
-	devices *access.Sealer
 	now     func() time.Time
 	cancel  context.CancelFunc
 	done    chan struct{}
@@ -165,8 +155,8 @@ type Limiter struct {
 
 // New returns a Limiter whose prune goroutine runs until ctx ends or
 // Shutdown. It refuses non-positive limits and windows, an IPv6Prefix
-// outside 48 to 128, a non-positive MaxEntries or Prune, and a nil Devices,
-// each with *ConfigError naming the field.
+// outside 48 to 128, and a non-positive MaxEntries or Prune, each with
+// *ConfigError naming the field.
 func New(ctx context.Context, cfg Config) (*Limiter, error) { //nolint:gocritic // hugeParam: by-value Config is the public signature, so a caller passes an edited DefaultConfig() copy
 	return newLimiter(ctx, &cfg, time.Now)
 }
@@ -178,7 +168,6 @@ func newLimiter(ctx context.Context, cfg *Config, now func() time.Time) (*Limite
 	ctx, cancel := context.WithCancel(ctx)
 	l := &Limiter{
 		logger:     cfg.Logger,
-		devices:    cfg.Devices,
 		now:        now,
 		cancel:     cancel,
 		done:       make(chan struct{}),
@@ -205,8 +194,9 @@ func (l *Limiter) log() *slog.Logger {
 // Attempt is one authentication attempt to admit.
 type Attempt struct {
 	IP IP
-	// Device is the device cookie as presented; zero when absent.
-	Device access.Secret
+	// Device is the device the caller verified for Account; zero for none.
+	// It counts only with a non-zero Account.
+	Device Device
 	// Account is zero for an IP-only attempt (setup and token consumption).
 	Account Account
 	// OmitIP leaves the IP dimension out: IP is neither checked nor charged.
@@ -220,12 +210,12 @@ var errNoDimension = errors.New("ratelimit: an Attempt with OmitIP needs an Acco
 
 // Attempt reserves one failure slot in every applicable dimension under the
 // lock and refuses with *RefusedError when any is full: the IP dimension
-// unless OmitIP, then the device bucket for a valid device cookie of the
-// attempt's account, else the account's untrusted bucket. An OmitIP attempt
+// unless OmitIP, then the device bucket for an attempt naming both a Device
+// and an Account, else the account's untrusted bucket. An OmitIP attempt
 // with no Account is an error that is not a *RefusedError. A reservation is
 // a recorded failure until Succeed or Cancel, so an abandoned one never
 // leaks a free attempt.
-func (l *Limiter) Attempt(a Attempt) (*Reservation, error) {
+func (l *Limiter) Attempt(a Attempt) (*Reservation, error) { //nolint:gocritic // hugeParam: by-value Attempt is the public signature, one literal per call
 	if a.OmitIP && a.Account.isZero() {
 		return nil, errNoDimension
 	}
@@ -233,9 +223,8 @@ func (l *Limiter) Attempt(a Attempt) (*Reservation, error) {
 		l.warnUnknown(a.IP)
 	}
 	r := &Reservation{l: l, ip: a.IP.bucket(l.ipv6Prefix), account: a.Account, ipOmitted: a.OmitIP}
-	if !a.Account.isZero() {
-		r.device.acct = a.Account
-		r.device.id, r.trusted = l.openDevice(a.Account, a.Device, l.now())
+	if !a.Account.isZero() && a.Device != (Device{}) {
+		r.device, r.trusted = deviceKey{acct: a.Account, id: a.Device}, true
 	}
 	if err := l.reserve(r); err != nil {
 		return nil, err

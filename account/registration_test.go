@@ -13,6 +13,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 // regRules is Rules with registration in mode and the rule as given.
@@ -40,7 +41,7 @@ func requireNoRegistrant(t *testing.T, s account.Store) {
 
 // newcomer is a registration of name with goodPassword.
 func newcomer(name string) account.Registration {
-	return account.Registration{Username: name, Password: access.NewSecret(goodPassword)}
+	return account.Registration{Username: name, Password: masked.NewSecret(goodPassword)}
 }
 
 // registerPasskey registers name with dev from c and answers the finish.
@@ -226,7 +227,7 @@ func TestRegistrationRefusals(t *testing.T) {
 	t.Run("short_password", func(t *testing.T) {
 		t.Parallel()
 		f := newRegSF(t, regRules(account.RegistrationOpen, false), pwOptions{})
-		in := account.Registration{Username: "newcomer", Password: access.NewSecret("fourteen-chars")}
+		in := account.Registration{Username: "newcomer", Password: masked.NewSecret("fourteen-chars")}
 		var pe *access.PasswordError
 		if _, err := f.svc.RegisterPassword(t.Context(), localClient, in); !errors.As(err, &pe) || pe.Reason != access.PasswordTooShort {
 			t.Errorf("RegisterPassword with 14 characters = %v, want too_short", err)
@@ -236,7 +237,7 @@ func TestRegistrationRefusals(t *testing.T) {
 	t.Run("password_against_username", func(t *testing.T) {
 		t.Parallel()
 		f := newRegSF(t, regRules(account.RegistrationOpen, true), pwOptions{})
-		in := account.Registration{Username: "longnewcomername", Password: access.NewSecret("longnewcomername-2024")}
+		in := account.Registration{Username: "longnewcomername", Password: masked.NewSecret("longnewcomername-2024")}
 		var pe *access.PasswordError
 		if _, err := f.svc.RegisterPassword(t.Context(), localClient, in); !errors.As(err, &pe) || pe.Reason != access.PasswordContainsUsername {
 			t.Errorf("RegisterPassword with the username and digits as the password = %v, want contains_username (checkPassword with that username)", err)
@@ -376,7 +377,7 @@ func (p refuseRegistration) Authorize(ctx context.Context, d account.Decision) e
 
 // pendingEnrolTOTPRaw is pendingEnrolTOTP answering the finish's error as
 // it is.
-func pendingEnrolTOTPRaw(t *testing.T, f *sfFixture, c account.Client, ticket access.Secret) error {
+func pendingEnrolTOTPRaw(t *testing.T, f *sfFixture, c account.Client, ticket masked.Secret) error {
 	t.Helper()
 	e, err := f.svc.PendingTOTPBegin(t.Context(), c, ticket)
 	if err != nil {
@@ -389,7 +390,7 @@ func pendingEnrolTOTPRaw(t *testing.T, f *sfFixture, c account.Client, ticket ac
 
 // pendingEnrolPasskeyRaw is pendingEnrolPasskey answering the finish as it
 // is.
-func pendingEnrolPasskeyRaw(t *testing.T, f *sfFixture, c account.Client, ticket access.Secret, dev *accesstest.PasskeyDevice) (account.EnrolmentResult, error) {
+func pendingEnrolPasskeyRaw(t *testing.T, f *sfFixture, c account.Client, ticket masked.Secret, dev *accesstest.PasskeyDevice) (account.EnrolmentResult, error) {
 	t.Helper()
 	pc, err := f.svc.PendingPasskeyBegin(t.Context(), c, ticket, f.origin)
 	if err != nil {

@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/masked"
 )
 
 // heldWrite runs run on a context the first Update of which fs holds until
@@ -328,7 +329,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 	})
 	// adminLinkWorld is adminLinkFixture over a faultStore under rules,
 	// with alice's temporary password.
-	adminLinkWorld := func(t *testing.T, rules func() account.Rules, edit func(*account.Config)) (*oidcFixture, *faultStore, *access.User, access.Secret) {
+	adminLinkWorld := func(t *testing.T, rules func() account.Rules, edit func(*account.Config)) (*oidcFixture, *faultStore, *access.User, masked.Secret) {
 		t.Helper()
 		fs := newFaultStore()
 		f, _, alice := adminLinkFixture(t, pwOptions{store: fs, rules: rules, edit: edit}, nil)
@@ -336,7 +337,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 	}
 	// adminLinkHeld is LinkPendingOIDCByAdmin of cookie for alice, its
 	// write held while during runs, and whether it cleared the cookie.
-	adminLinkHeld := func(t *testing.T, f *oidcFixture, fs *faultStore, cookie *http.Cookie, secret access.Secret, during func()) (error, bool) {
+	adminLinkHeld := func(t *testing.T, f *oidcFixture, fs *faultStore, cookie *http.Cookie, secret masked.Secret, during func()) (error, bool) {
 		t.Helper()
 		rec := httptest.NewRecorder()
 		err := heldWrite(t, fs, func(ctx context.Context) error {

@@ -11,7 +11,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/internal/printcheck"
+	"github.com/cplieger/go/masked/maskedtest"
 )
 
 var (
@@ -64,7 +64,7 @@ func TestMemStorePrintingDoesNotRevealHash(t *testing.T) {
 		for _, verb := range []string{"%v", "%+v", "%#v"} {
 			out := fmt.Sprintf(verb, v)
 			for _, text := range []string{sessionText, keyText, tokenText} {
-				if printcheck.Leak(out, text) {
+				if maskedtest.Leak(out, text) {
 					t.Errorf("%s printed with %s holds a stored hash text: %s", name, verb, out)
 				}
 			}

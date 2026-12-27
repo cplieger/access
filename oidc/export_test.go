@@ -20,6 +20,16 @@ func SetDefaultHTTPTimeout(t testing.TB, d time.Duration) {
 // ProviderHTTPClient returns the client p makes its outbound calls with.
 func ProviderHTTPClient(p *Provider) *http.Client { return p.cfg.HTTPClient }
 
+// DirectTransport is the transport a nil Config.HTTPClient gets, built
+// from base as it is from http.DefaultTransport.
+func DirectTransport(base http.RoundTripper) *http.Transport { return directTransport(base) }
+
+// BaseTransport returns the transport under the body cap of a client p built.
+func BaseTransport(c *http.Client) http.RoundTripper {
+	capped, _ := c.Transport.(bodycap.Transport)
+	return capped.Next
+}
+
 // ErrResponseTooLarge is the body cap's error.
 var ErrResponseTooLarge = bodycap.ErrTooLarge
 

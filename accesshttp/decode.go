@@ -13,6 +13,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // maxBodyBytes caps every JSON body (WebAuthn finish bodies have their own
@@ -167,11 +168,11 @@ func fieldRefused(key string) error { return badRequest(key) }
 
 // requireSecret wraps a decoded password or token field; an empty one is
 // the missing field named by key.
-func requireSecret(key, value string) (access.Secret, error) {
+func requireSecret(key, value string) (masked.Secret, error) {
 	if value == "" {
-		return access.Secret{}, fieldRefused(key)
+		return masked.Secret{}, fieldRefused(key)
 	}
-	return access.NewSecret(value), nil
+	return masked.NewSecret(value), nil
 }
 
 // sessionIDLen is a session ID's length: 128 random bits in lowercase hex.

@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/masked"
 )
 
 // Next is the step a pending sign-in needs before it completes, by its wire
@@ -26,14 +27,14 @@ const (
 // only. A restart, the user's next password sign-in, SetPassword,
 // RemovePassword, ResetSecondFactor, SetTemporaryPassword, disabling,
 // deleting, AdminUnlinkOIDC and AdminRelinkOIDC drop it, as do an OIDC link,
-// ApplySSO, MigrateSSO and SetOwner when they leave the user's local methods
+// ApplySSO and SetOwner when they leave the user's local methods
 // dormant. Rules.DisablePasswordLogin ends a password's ticket at its next
 // step, and a role, owner or enabled-state change ends a temporary
 // password's. Methods are what Next accepts on this request's transport, the
 // only one it finishes on. Recovered marks a NextEnrol that completes a
 // recovery.
 type Pending struct {
-	Ticket    access.Secret
+	Ticket    masked.Secret
 	Next      Next
 	Methods   []access.Method
 	Recovered bool
@@ -198,7 +199,9 @@ func (s *Service) secondFactors(ctx context.Context, tx Tx, r opRules, u *access
 // pendAt is step 1's decision, in its change, for u whose password
 // verified: nil and nil sign in; else the pending sign-in to
 // mint, or the refusal that answers instead. known is whether step 1
-// presented a known device.
+// presented a known device. Under Rules.RequireSecondFactor a held recovery
+// code is a second factor (NIST SP 800-63B-4, saved recovery codes), so it
+// is asked before any enrolment, on every device.
 func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, known bool) (entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	held, err := s.secondFactorHeld(ctx, tx, r, u)
 	if err != nil {
@@ -208,7 +211,13 @@ func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, 
 	switch {
 	case held:
 	case r.RequireSecondFactor:
-		next = NextEnrol
+		codes, codesErr := s.appMethods(ctx, tx, r, u, NextSecondFactor)
+		if codesErr != nil {
+			return nil, nil, codesErr
+		}
+		if len(codes) == 0 {
+			next = NextEnrol
+		}
 	default:
 		return nil, nil, nil
 	}
@@ -231,7 +240,7 @@ func (s *Service) mintTicket(entry *pending) (*Pending, error) {
 
 // replaceTicket answers entry in place of ticket's live pending sign-in,
 // or access.ErrTokenInvalid when that one has ended (pendingCache.replace).
-func (s *Service) replaceTicket(ticket access.Secret, entry *pending) (*Pending, error) {
+func (s *Service) replaceTicket(ticket masked.Secret, entry *pending) (*Pending, error) {
 	id, live := s.pending.replace(ticket.Reveal(), *entry, s.now())
 	if !live {
 		return nil, access.ErrTokenInvalid
@@ -253,5 +262,5 @@ func (v *pending) ticketPurpose() pendingPurpose {
 
 // answer is v, a pending sign-in stored under id, as the caller sees it.
 func (v *pending) answer(id string) *Pending {
-	return &Pending{Ticket: access.NewSecret(id), Next: v.ticket.next, Methods: slices.Clone(v.ticket.methods), Recovered: v.ticket.recovered != access.HashKey{}}
+	return &Pending{Ticket: masked.NewSecret(id), Next: v.ticket.next, Methods: slices.Clone(v.ticket.methods), Recovered: v.ticket.recovered != access.HashKey{}}
 }

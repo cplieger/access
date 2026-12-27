@@ -291,8 +291,26 @@
 //     ascending ID; a limit below 1 may be refused. An UpdateUser that
 //     clears the flag takes the user off the list.
 //  26. The SSO mode. SSOMode answers the mode of the last committed
-//     SetSSOMode with set true, and SSOAlongside with set false until one
-//     commits. The set bit is stored beside the mode, never derived from
-//     it, so an SSOAlongside written reads set. Both commit and roll back
-//     with their Update (rule 5) and survive a close and a reopen (rule 20).
+//     SetSSOMode, and the zero SSOMode until one commits. The mode commits
+//     and rolls back with its Update (rule 5) and survives a close and a
+//     reopen (rule 20).
+//  27. The session policy. SessionPolicy answers the policy of the last
+//     committed SetSessionPolicy with set true, and the zero SessionPolicy
+//     with set false until one commits. The set bit is stored beside the
+//     value, never derived from it, so a zero policy written reads set. Both
+//     commit and roll back with their Update (rule 5) and survive a close
+//     and a reopen (rule 20).
+//  28. The failure key. FailureKey answers the string of the last
+//     committed SetFailureKey byte for byte with found true, and "" with
+//     found false until one commits; a SetFailureKey writes over the value
+//     held. It commits and rolls back with its Update (rule 5) and survives
+//     a close and a reopen (rule 20).
+//  29. The store generation. Generation answers the store's
+//     [StoreGeneration]: a Structure that is not empty, drawn when the
+//     store is created, which no other store shares and nothing changes,
+//     and a Generation that only a restore changes. Two reads in one Update
+//     agree, no write changes either, and both survive a close and a reopen
+//     (rule 20). A restore, which replaces the records with a copy's, keeps
+//     the Structure and answers a Generation the store never answered
+//     before. A store that cannot be restored answers Generation 0.
 package account

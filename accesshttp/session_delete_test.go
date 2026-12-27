@@ -97,7 +97,7 @@ func TestDirectSessionDeleteHTTP(t *testing.T) {
 	})
 	t.Run("oidc_link", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		idp := e.useIdP(t, accesstest.IdPOptions{})
 		b := e.signedInBrowser(t, "alice")
 		cookie := e.jarSession(t, b)
 		w := e.sessionFlow(t, b, idp, "authOIDCStartLink", "/settings", func() { e.deleteSession(t, cookie) })

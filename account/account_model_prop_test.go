@@ -19,6 +19,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 	"pgregory.net/rapid"
 )
 
@@ -89,7 +90,7 @@ func modelDigest(salt []byte, password string) string {
 }
 
 type modelUser struct {
-	temp     access.Secret // the live temporary password; zero for none
+	temp     masked.Secret // the live temporary password; zero for none
 	name     string
 	password string // "" holds none
 	role     access.Role
@@ -102,14 +103,14 @@ type modelUser struct {
 }
 
 type modelSession struct {
-	token  access.Secret
+	token  masked.Secret
 	userID int64
 }
 
 type modelKey struct {
-	plaintext access.Secret
+	plaintext masked.Secret
 	expires   time.Time
-	old       []access.Secret // superseded secrets, which a revoke ends too
+	old       []masked.Secret // superseded secrets, which a revoke ends too
 	scopes    []string
 	id        int64
 	userID    int64
@@ -118,7 +119,7 @@ type modelKey struct {
 
 // credentialUse is a name and a secret that must never sign it in again.
 type credentialUse struct {
-	secret access.Secret
+	secret masked.Secret
 	name   string
 }
 
@@ -131,7 +132,7 @@ type accountModel struct {
 	keys     map[int64]*modelKey
 	sessions []modelSession
 	retired  []modelSession
-	revoked  []access.Secret
+	revoked  []masked.Secret
 	spent    []credentialUse // temporary passwords spent, burned, replaced, withdrawn or deleted
 	gone     []credentialUse // deleted users' last passwords
 	mode     account.SSOMode
@@ -160,7 +161,7 @@ func newAccountModel(t *testing.T, rt *rapid.T, rig *oidcRig) *accountModel {
 	}, nil)
 	m := &accountModel{rt: rt, t: t, f: newFixture(t, o), limiter: l, users: map[int64]*modelUser{}, keys: map[int64]*modelKey{}}
 	pw := m.newPassword()
-	in, err := completed(m.f.svc.SetupWithPassword(m.t.Context(), localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(pw)}))
+	in, err := completed(m.f.svc.SetupWithPassword(m.t.Context(), localClient, account.SetupPassword{Username: "owner", Password: masked.NewSecret(pw)}))
 	if err != nil {
 		rt.Fatalf("SetupWithPassword = %v", err)
 	}
@@ -281,7 +282,7 @@ func (m *accountModel) endSessions(userID int64, keep *modelSession) {
 }
 
 // rotate replaces s's token with token, retiring the old one.
-func (m *accountModel) rotate(s modelSession, token access.Secret) modelSession {
+func (m *accountModel) rotate(s modelSession, token masked.Secret) modelSession {
 	next := s
 	next.token = token
 	for i := range m.sessions {
@@ -304,7 +305,7 @@ func (m *accountModel) revokeKeys(userID int64) {
 
 func (m *accountModel) spend(u *modelUser) {
 	m.spent = append(m.spent, credentialUse{secret: u.temp, name: u.name})
-	u.temp, u.tempDormant = access.Secret{}, false
+	u.temp, u.tempDormant = masked.Secret{}, false
 }
 
 func requireErr(rt *rapid.T, what string, err, want error) {
@@ -339,7 +340,7 @@ func (m *accountModel) createUser(rt *rapid.T) {
 func (m *accountModel) signIn(rt *rapid.T) {
 	var targets []credentialUse
 	for _, id := range slices.Sorted(maps.Keys(m.users)) {
-		targets = append(targets, credentialUse{name: m.users[id].name, secret: access.NewSecret(m.users[id].password)})
+		targets = append(targets, credentialUse{name: m.users[id].name, secret: masked.NewSecret(m.users[id].password)})
 	}
 	targets = append(targets, m.gone...)
 	target := rapid.SampledFrom(targets).Draw(rt, "target")
@@ -353,7 +354,7 @@ func (m *accountModel) signIn(rt *rapid.T) {
 			u = mu
 		}
 	}
-	out, err := m.f.svc.PasswordLogin(m.t.Context(), m.client(), account.Credentials{Username: target.name, Password: access.NewSecret(pw)})
+	out, err := m.f.svc.PasswordLogin(m.t.Context(), m.client(), account.Credentials{Username: target.name, Password: masked.NewSecret(pw)})
 	if u == nil || !u.enabled || u.password == "" || pw != u.password || !u.temp.IsZero() || m.dormant(u) {
 		requireErr(rt, "PasswordLogin("+target.name+")", err, account.ErrInvalidCredentials)
 		return
@@ -406,7 +407,7 @@ func (m *accountModel) redeemTemp(rt *rapid.T) {
 		return
 	}
 	pw := m.newPassword()
-	set, err := m.f.svc.SetCredentialPassword(m.t.Context(), c, out.Pending.Ticket, access.NewSecret(pw))
+	set, err := m.f.svc.SetCredentialPassword(m.t.Context(), c, out.Pending.Ticket, masked.NewSecret(pw))
 	if err != nil || set.CredentialSet == nil {
 		rt.Fatalf("SetCredentialPassword(%s) = %+v, %v; want the credential set with no session", u.name, set, err)
 	}
@@ -433,7 +434,7 @@ func (m *accountModel) setPassword(rt *rapid.T) {
 		current = wrongPassword
 	}
 	pw := m.newPassword()
-	set, err := m.f.svc.SetPassword(m.t.Context(), m.client(), m.principal(rt, s), access.NewSecret(current), access.NewSecret(pw))
+	set, err := m.f.svc.SetPassword(m.t.Context(), m.client(), m.principal(rt, s), masked.NewSecret(current), masked.NewSecret(pw))
 	if !correct {
 		requireErr(rt, "SetPassword with a wrong current password", err, account.ErrInvalidCredentials)
 		return
@@ -454,7 +455,7 @@ func (m *accountModel) stepUp(rt *rapid.T) {
 	if !correct {
 		pw = wrongPassword
 	}
-	is, err := m.f.svc.StepUpPassword(m.t.Context(), m.client(), m.principal(rt, s), access.NewSecret(pw))
+	is, err := m.f.svc.StepUpPassword(m.t.Context(), m.client(), m.principal(rt, s), masked.NewSecret(pw))
 	switch {
 	case !correct:
 		requireErr(rt, "StepUpPassword with a wrong password", err, account.ErrInvalidCredentials)
@@ -545,7 +546,7 @@ func (m *accountModel) deleteUser(rt *rapid.T) {
 		m.spend(u)
 	}
 	if u.password != "" {
-		m.gone = append(m.gone, credentialUse{secret: access.NewSecret(u.password), name: u.name})
+		m.gone = append(m.gone, credentialUse{secret: masked.NewSecret(u.password), name: u.name})
 	}
 	delete(m.users, u.id)
 }

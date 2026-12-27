@@ -367,6 +367,7 @@ func (c *contract) activity(t *testing.T) {
 	t.Run("session", c.activitySession)
 	t.Run("key", c.activityKey)
 	t.Run("rotation", c.activityRotation)
+	t.Run("rotation_in_place", c.activityRotationInPlace)
 	t.Run("concurrent", c.activityConcurrent)
 }
 
@@ -431,6 +432,30 @@ func (c *contract) activityRotation(t *testing.T) {
 	}
 	if got := readSession(t, s, next.TokenHash); !got.LastActivity.Equal(epoch.Add(30*time.Minute)) || got.LastIP != ipB {
 		t.Errorf("rotated with an older LastActivity: %v %s, want t+30m 192.0.2.2", got.LastActivity, got.LastIP)
+	}
+}
+
+// activityRotationInPlace rotates a session onto its own TokenHash, as
+// account does to lower a session's caps.
+func (c *contract) activityRotationInPlace(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	sess := newSession(1, epoch)
+	sess.IdleCap, sess.AbsoluteCap = 2*time.Hour, 48*time.Hour
+	mustSession(t, s, sess)
+	if err := s.UpdateSessionActivity(ctx, sess.TokenHash, access.SessionActivity{At: epoch.Add(30 * time.Minute), IP: ipB}); err != nil {
+		t.Fatalf("UpdateSessionActivity: %v", err)
+	}
+	next := *sess
+	next.IdleCap, next.AbsoluteCap = time.Hour, 24*time.Hour
+	if err := s.RotateSession(ctx, account.Rotation{ID: sess.ID, UserID: sess.UserID, ExpectHash: sess.TokenHash, Next: next}); err != nil {
+		t.Fatalf("RotateSession onto the stored TokenHash: %v", err)
+	}
+	got := readSession(t, s, sess.TokenHash)
+	if got.IdleCap != time.Hour || got.AbsoluteCap != 24*time.Hour {
+		t.Errorf("rotated in place: IdleCap %v AbsoluteCap %v, want 1h 24h", got.IdleCap, got.AbsoluteCap)
+	}
+	if !got.LastActivity.Equal(epoch.Add(30*time.Minute)) || got.LastIP != ipB {
+		t.Errorf("rotated in place with an older LastActivity: %v %s, want t+30m 192.0.2.2", got.LastActivity, got.LastIP)
 	}
 }
 

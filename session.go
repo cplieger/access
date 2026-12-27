@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"time"
+
+	"github.com/cplieger/go/masked"
 )
 
 // Sentinel errors for session operations.
@@ -32,9 +34,9 @@ func generateRandomHex(n int) string {
 // (256 bits / 32 bytes). It returns the hex-encoded plaintext token, to
 // Reveal only into the cookie, and its [SessionHash], to store. It cannot
 // fail; see [generateRandomHex].
-func GenerateSessionToken() (plaintext Secret, hash Hash) {
+func GenerateSessionToken() (plaintext masked.Secret, hash Hash) {
 	tok := generateRandomHex(32)
-	return NewSecret(tok), SessionHash(tok)
+	return masked.NewSecret(tok), SessionHash(tok)
 }
 
 // SessionTimeouts groups the idle and absolute session timeouts, so a swap of

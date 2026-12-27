@@ -10,11 +10,12 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 // signedInVia stores a full session of u whose AuthMethod is method,
 // signed in now, and returns its principal and token.
-func (f *fixture) signedInVia(t testing.TB, u *access.User, method access.Method) (access.Principal, access.Secret) {
+func (f *fixture) signedInVia(t testing.TB, u *access.User, method access.Method) (access.Principal, masked.Secret) {
 	t.Helper()
 	now := time.Now()
 	return f.principalOf(t, &access.Session{
@@ -24,7 +25,7 @@ func (f *fixture) signedInVia(t testing.TB, u *access.User, method access.Method
 }
 
 func (p *pwFixture) stepUp(ctx context.Context, c account.Client, pr access.Principal, pw string) (account.Issued, error) {
-	return p.svc.StepUpPassword(ctx, c, pr, access.NewSecret(pw))
+	return p.svc.StepUpPassword(ctx, c, pr, masked.NewSecret(pw))
 }
 
 // failStepUps makes n wrong step-ups of pr from c and requires each to be

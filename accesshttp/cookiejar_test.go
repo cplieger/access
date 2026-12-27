@@ -14,7 +14,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 // The companion cookies' lifetimes in seconds.
@@ -87,13 +87,15 @@ func (e *env) cookieWalk(t *testing.T, idp *accesstest.IdP, origin string) walke
 		return w, got
 	}
 	login := e.route(t, "authLoginPassword")
-	_, signed := step("password sign-in", login, wk.b.request(login, signInBody(t, "alice")), http.StatusOK, n.session, n.device, n.pending)
-	if signed[n.pending].MaxAge >= 0 {
-		t.Errorf("password sign-in at %s set the pending cookie %q, want it cleared", origin, signed[n.pending].Raw)
+	_, signed := step("password sign-in", login, wk.b.request(login, signInBody(t, "alice")), http.StatusOK, n.session, n.device, n.flow, n.pending)
+	for _, name := range []string{n.flow, n.pending} {
+		if signed[name].MaxAge >= 0 {
+			t.Errorf("password sign-in at %s set %q, want it cleared", origin, signed[name].Raw)
+		}
 	}
 	start := e.route(t, "authOIDCStartSignIn")
-	w, _ := step("OIDC sign-in start", start, wk.b.request(start, ""), http.StatusFound, n.flow)
-	cb := authorize(t, idp, w.Header().Get("Location"))
+	w, _ := step("OIDC sign-in start", start, wk.b.request(start, jsonBody(t, RedirectRequest{})), http.StatusOK, n.flow)
+	cb := authorize(t, idp, startURL(t, w))
 	callback := e.route(t, "authOIDCCallback")
 	w, got := step("OIDC callback", callback, httptest.NewRequestWithContext(t.Context(), http.MethodGet, origin+cb.URL.RequestURI(), nil), http.StatusFound, n.flow, n.pending)
 	if loc := w.Header().Get("Location"); loc != "/signin?oidc=not_linked" {
@@ -143,7 +145,7 @@ func (e *env) jarSession(t *testing.T, b *browser) *http.Cookie {
 func TestCookieJarCoexistence(t *testing.T) {
 	t.Run("four_cookies", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		idp := e.useIdP(t, accesstest.IdPOptions{})
 		e.createUser(t, "alice", access.RoleUser)
 		wk := e.cookieWalk(t, idp, testOrigin)
 		want := []string{"__Host-auth_session", "__Host-auth_session_device", "__Host-auth_session_oidc", "__Host-auth_session_oidc_pending"}
@@ -154,7 +156,7 @@ func TestCookieJarCoexistence(t *testing.T) {
 	abandoned := func(route string) func(t *testing.T) {
 		return func(t *testing.T) {
 			e := newEnv(t, envOptions{})
-			e.useIdP(t, accesstest.IdPOptions{}, nil)
+			e.useIdP(t, accesstest.IdPOptions{})
 			b := e.signedInBrowser(t, "alice")
 			if route == "authOIDCStartStepUp" {
 				e.linkUser(t, "alice", idpIdentity(testIssuer))
@@ -178,7 +180,7 @@ func TestCookieJarCoexistence(t *testing.T) {
 	t.Run("abandoned_step_up", abandoned("authOIDCStartStepUp"))
 	t.Run("completed_link", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		idp := e.useIdP(t, accesstest.IdPOptions{})
 		b := e.signedInBrowser(t, "alice")
 		if loc := location(t, e.sessionFlow(t, b, idp, "authOIDCStartLink", "/settings", nil)); loc != "/settings?oidc=linked" {
 			t.Fatalf("link landed on %q, want /settings?oidc=linked", loc)
@@ -189,7 +191,7 @@ func TestCookieJarCoexistence(t *testing.T) {
 	})
 	t.Run("completed_step_up", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		idp := e.useIdP(t, accesstest.IdPOptions{})
 		b := e.signedInBrowser(t, "alice")
 		e.linkUser(t, "alice", idpIdentity(testIssuer))
 		before := e.jarSession(t, b)
@@ -214,7 +216,7 @@ func TestCookieNamesAreTheSetOnes(t *testing.T) {
 	for name, o := range map[string]envOptions{"default": {}, "own_name": ownCookie} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t, o)
-			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+			idp := e.useIdP(t, accesstest.IdPOptions{})
 			e.createUser(t, "alice", access.RoleUser)
 			set := e.cookieWalk(t, idp, testOrigin).set
 			cfg := e.authn.Cookie()
@@ -253,7 +255,7 @@ var ownCookie = envOptions{authn: func(_ *env, c *access.Config) {
 // the HTTPS session presented there is refused the same way.
 func TestCookiesHTTPSOnly(t *testing.T) {
 	e := newEnv(t, ownCookie)
-	idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+	idp := e.useIdP(t, accesstest.IdPOptions{})
 	e.createUser(t, "alice", access.RoleUser)
 	want := map[string]http.SameSite{
 		"__Host-app_session":              http.SameSiteLaxMode,
@@ -321,7 +323,7 @@ func TestSessionCookieLifetimeHTTP(t *testing.T) {
 	})
 	t.Run("companions_keep_their_lifetimes", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		idp := e.useIdP(t, accesstest.IdPOptions{})
 		e.createUser(t, "alice", access.RoleUser)
 		wk := e.cookieWalk(t, idp, testOrigin)
 		n := e.jarNames()
@@ -425,7 +427,7 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 			return do(e.route(t, "authLoginPasskeyFinish"), e.loginFinish(t, nil))
 		}},
 		{name: "oidc_sign_in", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+			idp := e.useIdP(t, accesstest.IdPOptions{})
 			e.createUser(t, "alice", access.RoleUser)
 			e.linkUser(t, "alice", idpIdentity(testIssuer))
 			return e.signInFlow(t, newBrowser(t), idp, "")
@@ -439,7 +441,7 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 			return do(e.route(t, "authStepUpPasskeyFinish"), e.stepUpFinish(t, cookie, e.enrol(t, "alice"), nil, nil))
 		}},
 		{name: "oidc_step_up", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+			idp := e.useIdP(t, accesstest.IdPOptions{})
 			b := e.signedInBrowser(t, "alice")
 			e.linkUser(t, "alice", idpIdentity(testIssuer))
 			return e.sessionFlow(t, b, idp, "authOIDCStartStepUp", "/settings", nil)
@@ -462,13 +464,13 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 		}
 	})
 	t.Run("oidc_sign_in_keeps_device_id", func(t *testing.T) {
-		sealer := access.NewEphemeralSealer()
-		e := newEnv(t, envOptions{limits: func(c *ratelimit.Config) { c.Devices = sealer }})
-		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		sealer := sealed.NewEphemeral()
+		e := newEnv(t, envOptions{sealer: sealer})
+		idp := e.useIdP(t, accesstest.IdPOptions{})
 		e.createUser(t, "alice", access.RoleUser)
 		e.linkUser(t, "alice", idpIdentity(testIssuer))
 		_, deviceName := e.names()
-		// The payload is the account's digest and the device ID, so
+		// The payload is the device ID and the account's digest, so
 		// for one account equal payloads are equal device IDs.
 		payload := func(w *httptest.ResponseRecorder) []byte {
 			t.Helper()
@@ -476,7 +478,7 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 			if c == nil {
 				t.Fatalf("Set-Cookie %v, want a device cookie", w.Result().Cookies())
 			}
-			p, err := sealer.Open("ratelimit-device", c.Value, time.Now())
+			p, _, err := sealer.Derive("access/device").Open("access/device", c.Value)
 			if err != nil {
 				t.Fatalf("Open device cookie: %v", err)
 			}
@@ -498,16 +500,8 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 			e.createUser(t, "alice", access.RoleUser)
 			e.requireUntrustedLocked(t, e.lockUntrusted(t), true)
 		})
-		t.Run("persisted_ring", func(t *testing.T) {
-			current, previous := access.GenerateSealerKey(), access.GenerateSealerKey()
-			ring := func() envOptions {
-				sealer, err := access.NewSealer(current, previous)
-				if err != nil {
-					t.Fatalf("NewSealer: %v", err)
-				}
-				return envOptions{limits: func(c *ratelimit.Config) { c.Devices = sealer }}
-			}
-			first := newEnv(t, ring())
+		t.Run("persisted_key", func(t *testing.T) {
+			first := newEnv(t, envOptions{})
 			first.createUser(t, "root", access.RoleAdmin)
 			first.createUser(t, "alice", access.RoleUser)
 			b := first.lockUntrusted(t)
@@ -515,7 +509,7 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 			if err := first.svc.Shutdown(t.Context()); err != nil {
 				t.Fatalf("Shutdown = %v", err)
 			}
-			rebuilt := newEnv(t, with(ring(), envOptions{mem: first.mem}))
+			rebuilt := newEnv(t, envOptions{mem: first.mem, sealer: first.sealer})
 			rebuilt.requireUntrustedLocked(t, b, false)
 		})
 	})

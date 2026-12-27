@@ -8,7 +8,7 @@ import (
 )
 
 // TestDeviceCookieEveryFullSessionPath holds every path that creates a
-// session to returning a device cookie the limiter trusts for the
+// session to returning a device cookie that names a device of the
 // signed-in account, whatever its limiter reservation was: an IP-only one
 // (password setup, invite acceptance) included.
 func TestDeviceCookieEveryFullSessionPath(t *testing.T) {
@@ -26,13 +26,8 @@ func TestDeviceCookieEveryFullSessionPath(t *testing.T) {
 			if in.DeviceCookie.IsZero() {
 				t.Fatal("no device cookie returned")
 			}
-			res, err := f.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(localClient.IP()), Account: ratelimit.AccountKey(in.User.Username), Device: in.DeviceCookie})
-			if err != nil {
-				t.Fatalf("Attempt: %v", err)
-			}
-			defer res.Cancel()
-			if !res.Trusted() {
-				t.Errorf("the device cookie is not trusted for %s", in.User.Username)
+			if d, err := account.TrustedDevice(t.Context(), f.svc, in.User.Username, in.DeviceCookie); err != nil || d == (ratelimit.Device{}) {
+				t.Errorf("the device cookie names device %x, %v, for %s; want a device", d, err, in.User.Username)
 			}
 		})
 	}

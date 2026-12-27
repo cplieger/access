@@ -108,7 +108,9 @@ func TestStateTransport(t *testing.T) {
 			if err != nil {
 				t.Fatalf("State: %v", err)
 			}
-			requireState(t, got, tc.want)
+			want := tc.want
+			want.SSO = account.SSOAlongside // the mode every fixture declares
+			requireState(t, got, want)
 		})
 	}
 }

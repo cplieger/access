@@ -11,7 +11,7 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// recordVariants are the broken stores for rules 24 to 26 and the new
+// recordVariants are the broken stores for rules 24 to 28 and the new
 // record fields of rules 5 and 20.
 var recordVariants = map[string]variant{
 	"totp-delete-keeps-record": {
@@ -66,13 +66,29 @@ var recordVariants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &waitingByIDStore{m} }),
 		fails: []string{"rule_25_waiting_users"}, only: true,
 	},
-	"sso-set-from-mode": {
-		make:  memVariant(func(m *MemStore) account.Store { return &ssoSetFromModeStore{m} }),
-		fails: []string{"rule_26_sso_mode/set_alongside", "rule_26_sso_mode/each_mode"}, only: true,
+	"sso-unset-reads-alongside": {
+		make:  memVariant(func(m *MemStore) account.Store { return &ssoUnsetAlongsideStore{m} }),
+		fails: []string{"rule_26_sso_mode/unset", "rule_26_sso_mode/rolls_back"}, only: true,
 	},
-	"sso-set-lost-on-reopen": {
-		make:  mediumVariant(func(m *medium) { m.reload = dropSSOSet }),
+	"sso-mode-lost-on-reopen": {
+		make:  mediumVariant(func(m *medium) { m.reload = dropSSOMode }),
 		fails: []string{"rule_26_sso_mode/reopen", "via_tx/rule_26_sso_mode/reopen"}, only: true,
+	},
+	"session-policy-set-noop": {
+		make:  memVariant(func(m *MemStore) account.Store { return &policySetNoopStore{m} }),
+		fails: []string{"rule_27_session_policy/set_zero", "rule_27_session_policy/each_policy", "rule_27_session_policy/rolls_back"}, only: true,
+	},
+	"session-policy-set-from-value": {
+		make:  memVariant(func(m *MemStore) account.Store { return &policySetFromValueStore{m} }),
+		fails: []string{"rule_27_session_policy/set_zero"}, only: true,
+	},
+	"session-policy-set-lost-on-reopen": {
+		make:  mediumVariant(func(m *medium) { m.reload = dropPolicySet }),
+		fails: []string{"rule_27_session_policy/reopen", "via_tx/rule_27_session_policy/reopen"}, only: true,
+	},
+	"tx-session-policy-not-rolled-back": {
+		make:  memVariant(func(m *MemStore) account.Store { return &txPolicyKeptStore{m} }),
+		fails: []string{"rule_27_session_policy/rolls_back", "via_tx/rule_27_session_policy/rolls_back"}, only: true,
 	},
 	"tx-totp-set-keeps-first": {
 		make:  memVariant(func(m *MemStore) account.Store { return &txTOTPKeepsFirstStore{m} }),
@@ -105,6 +121,18 @@ var recordVariants = map[string]variant{
 	"tx-user-by-id-not-found": {
 		make:  txBlindVariant(blindUserByID),
 		fails: []string{"via_tx/rule_02_ownership/user", "via_tx/rule_03_canonical_usernames", "via_tx/rule_11_time", "via_tx/rule_20_fidelity/write_read", "via_tx/rule_20_fidelity/update_read"}, only: true,
+	},
+	"failure-key-set-noop": {
+		make:  memVariant(func(m *MemStore) account.Store { return &failureKeySetNoopStore{m} }),
+		fails: []string{"rule_28_failure_key/set_replaces", "rule_28_failure_key/rolls_back"}, only: true,
+	},
+	"failure-key-lost-on-reopen": {
+		make:  mediumVariant(func(m *medium) { m.reload = dropFailureKey }),
+		fails: []string{"rule_28_failure_key/reopen", "via_tx/rule_28_failure_key/reopen"}, only: true,
+	},
+	"tx-failure-key-not-rolled-back": {
+		make:  memVariant(func(m *MemStore) account.Store { return &txFailureKeyKeptStore{m} }),
+		fails: []string{"rule_28_failure_key/rolls_back", "via_tx/rule_28_failure_key/rolls_back"}, only: true,
 	},
 	"tx-sso-mode-not-committed": {
 		make:  memVariant(func(m *MemStore) account.Store { return &txSSOModeUncommittedStore{m} }),
@@ -153,14 +181,14 @@ func (s *txTemporaryDeleteNoopStore) Update(ctx context.Context, fn func(account
 func (txTemporaryDeleteNoopTx) DeleteTemporaryPassword(context.Context, int64) error { return nil }
 
 // txSSOModeUncommittedStore commits every write of an Update but the SSO
-// mode, which reads as set only inside that Update.
+// mode, which reads as written only inside that Update.
 type txSSOModeUncommittedStore struct{ *MemStore }
 
 func (s *txSSOModeUncommittedStore) Update(_ context.Context, fn func(account.Tx) error) error {
 	return s.write(func(tx *memTx) (bool, error) {
-		mode, set := tx.s.ssoMode, tx.s.ssoSet
+		mode := tx.s.ssoMode
 		err := fn(tx)
-		tx.s.ssoMode, tx.s.ssoSet = mode, set
+		tx.s.ssoMode = mode
 		return true, err
 	})
 }
@@ -283,20 +311,98 @@ func (s *waitingByIDStore) UsersWaiting(ctx context.Context, limit int) ([]acces
 	return all[:min(limit, len(all))], err
 }
 
-// ssoSetFromModeStore keeps no set bit and reports any mode but the zero
-// one as set.
-type ssoSetFromModeStore struct{ *MemStore }
+// ssoUnsetAlongsideStore answers SSOAlongside for a mode never set, reading
+// an unset mode as the permissive one.
+type ssoUnsetAlongsideStore struct{ *MemStore }
 
-func (s *ssoSetFromModeStore) SSOMode(ctx context.Context) (account.SSOMode, bool, error) {
-	mode, _, err := s.MemStore.SSOMode(ctx)
-	return mode, mode != account.SSOAlongside, err
+func (s *ssoUnsetAlongsideStore) SSOMode(ctx context.Context) (account.SSOMode, error) {
+	mode, err := s.MemStore.SSOMode(ctx)
+	return cmp.Or(mode, account.SSOAlongside), err
 }
 
-// dropSSOSet is a medium that never wrote the SSO mode's set bit to disk.
-func dropSSOSet(committed *state) *state {
+// dropSSOMode is a medium that never wrote the SSO mode to disk.
+func dropSSOMode(committed *state) *state {
 	s := committed.clone()
-	s.ssoSet = false
+	s.ssoMode = ""
 	return s
+}
+
+// policySetNoopStore never stores a session policy.
+type policySetNoopStore struct{ *MemStore }
+
+func (*policySetNoopStore) SetSessionPolicy(context.Context, account.SessionPolicy) error {
+	return nil
+}
+
+// policySetFromValueStore keeps no set bit and reports any policy but the
+// zero one as set.
+type policySetFromValueStore struct{ *MemStore }
+
+func (s *policySetFromValueStore) SessionPolicy(ctx context.Context) (account.SessionPolicy, bool, error) {
+	p, _, err := s.MemStore.SessionPolicy(ctx)
+	return p, p != account.SessionPolicy{}, err
+}
+
+// dropPolicySet is a medium that never wrote the session policy's set bit
+// to disk.
+func dropPolicySet(committed *state) *state {
+	s := committed.clone()
+	s.policySet = false
+	return s
+}
+
+// txPolicyKeptStore publishes an Update's session policy even when the
+// Update fails, so a rolled-back SetSessionPolicy stays.
+type txPolicyKeptStore struct{ *MemStore }
+
+func (s *txPolicyKeptStore) Update(_ context.Context, fn func(account.Tx) error) error {
+	var p account.SessionPolicy
+	var set bool
+	err := s.write(func(tx *memTx) (bool, error) {
+		err := fn(tx)
+		p, set = tx.s.policy, tx.s.policySet
+		return true, err
+	})
+	if err != nil && set {
+		_ = s.write(func(tx *memTx) (bool, error) {
+			tx.s.policy, tx.s.policySet = p, set
+			return true, nil
+		})
+	}
+	return err
+}
+
+// failureKeySetNoopStore never stores a failure key.
+type failureKeySetNoopStore struct{ *MemStore }
+
+func (*failureKeySetNoopStore) SetFailureKey(context.Context, string) error { return nil }
+
+// dropFailureKey is a medium that never wrote the failure key to disk.
+func dropFailureKey(committed *state) *state {
+	s := committed.clone()
+	s.failureKey, s.failureSet = "", false
+	return s
+}
+
+// txFailureKeyKeptStore publishes an Update's failure key even when the
+// Update fails, so a rolled-back SetFailureKey stays.
+type txFailureKeyKeptStore struct{ *MemStore }
+
+func (s *txFailureKeyKeptStore) Update(_ context.Context, fn func(account.Tx) error) error {
+	var v string
+	var set bool
+	err := s.write(func(tx *memTx) (bool, error) {
+		err := fn(tx)
+		v, set = tx.s.failureKey, tx.s.failureSet
+		return true, err
+	})
+	if err != nil && set {
+		_ = s.write(func(tx *memTx) (bool, error) {
+			tx.s.failureKey, tx.s.failureSet = v, set
+			return true, nil
+		})
+	}
+	return err
 }
 
 // blindRead names the one Tx read a txBlindStore answers as absent.
@@ -351,9 +457,9 @@ func (t txBlindTx) TemporaryPasswordByUserID(ctx context.Context, id int64) (acc
 	return t.memTx.TemporaryPasswordByUserID(ctx, id)
 }
 
-func (t txBlindTx) SSOMode(ctx context.Context) (account.SSOMode, bool, error) {
+func (t txBlindTx) SSOMode(ctx context.Context) (account.SSOMode, error) {
 	if t.read == blindSSOMode {
-		return account.SSOAlongside, false, nil
+		return "", nil
 	}
 	return t.memTx.SSOMode(ctx)
 }

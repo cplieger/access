@@ -10,6 +10,7 @@ import (
 	"github.com/cplieger/access/internal/crockford"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 // hashing is the part of *access.Hasher the operations call. It is an
@@ -61,7 +62,7 @@ type passwordAttempt struct {
 	// replaces is set when the success Update replaces or removes the hash,
 	// so a rehash of the verified password would be derived for nothing.
 	replaces bool
-	// dormant is the stored SSO mode keeping user's local methods dormant
+	// dormant is the SSO mode in force keeping user's local methods dormant
 	// at the count, which refuses the success Update and so its rehash.
 	dormant bool
 	// signIn marks a password sign-in's step 1, which compares a live
@@ -84,7 +85,7 @@ func (s *Service) newAttempt(res *ratelimit.Reservation, canonical string) *pass
 // verified against a.verified, and the caller's success Update settles
 // a.res. Every other answer has settled a.res: Cancel before the count, Fail
 // from the count on.
-func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonical string, password access.Secret, slot bool) error {
+func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonical string, password masked.Secret, slot bool) error {
 	permit, err := s.admitCount(ctx, a.res, slot)
 	if err != nil {
 		return err
@@ -129,7 +130,7 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 // verifies: a live temporary password's, against password in its normalised
 // form; else PasswordHash unless passwordOff, password as typed; else the
 // zero hash, which fails at full cost so every arm derives once.
-func (a *passwordAttempt) compared(lockedBefore bool, password access.Secret) (hash access.Hash, text string, viaTemporary bool) {
+func (a *passwordAttempt) compared(lockedBefore bool, password masked.Secret) (hash access.Hash, text string, viaTemporary bool) {
 	text = password.Reveal()
 	u := a.user
 	switch {
@@ -192,7 +193,7 @@ func (s *Service) admitCount(ctx context.Context, res *ratelimit.Reservation, sl
 // carrying ctx's error, as a wait for the hash budget answers.
 func busy(ctxErr error) error { return fmt.Errorf("%w: %w", access.ErrHashBusy, ctxErr) }
 
-// count is one Update reading the name's user, the stored SSO mode, at a
+// count is one Update reading the name's user, the SSO mode in force, at a
 // sign-in the user's temporary password, and a's record, adding one,
 // locking at FailureCap, and writing the record, the same calls whether or
 // not a user has the name. It reports whether the record was already locked.
@@ -207,7 +208,7 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical strin
 		if tempErr := s.readTemporary(ctx, tx, a, u, found); tempErr != nil {
 			return tempErr
 		}
-		mode, readErr := storedMode(ctx, tx)
+		mode, readErr := s.modeIn(ctx, tx)
 		if readErr != nil {
 			return readErr
 		}

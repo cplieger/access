@@ -12,11 +12,12 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
-var maskedTypes = []reflect.Type{reflect.TypeFor[access.Secret](), reflect.TypeFor[access.Hash]()}
+var maskedTypes = []reflect.Type{reflect.TypeFor[masked.Secret](), reflect.TypeFor[access.Hash]()}
 
-// heldSecrets names, by field path, every access.Secret or access.Hash t holds
+// heldSecrets names, by field path, every masked.Secret or access.Hash t holds
 // at any depth.
 func heldSecrets(t reflect.Type, path string, seen map[reflect.Type]bool) []string {
 	if slices.Contains(maskedTypes, t) {
@@ -50,7 +51,7 @@ func TestRequestTypesHoldNoSecret(t *testing.T) {
 		}
 	}
 	t.Run("walker_reports_a_nested_secret", func(t *testing.T) {
-		type inner struct{ Key access.Secret }
+		type inner struct{ Key masked.Secret }
 		type outer struct {
 			Name  string
 			Items []inner
@@ -178,7 +179,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 	}
 	wantState := StateResponse{
 		SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
-		HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSOIDC}, SSO: account.SSONameOnly, TOTP: true,
+		HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSOIDC}, SSO: account.SSOOnly, TOTP: true,
 		Registration: account.RegistrationNameApproval, PasswordLength: passwordBounds,
 	}
 	key := access.Key{
@@ -202,7 +203,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 		CreatedAt: at(1), ExpiresAt: at(5),
 	}
 	logPage := account.LogPage{
-		Entries: []account.LogEntry{{
+		Page: account.Page[account.LogEntry]{Items: []account.LogEntry{{
 			At: at(2), IP: netip.MustParseAddr("192.0.2.9"), Class: account.LogClassChange,
 			ActorLabel: "laptop", ActorUserAgent: "Firefox", ActorKeySuffix: "wxyz", Detail: "d",
 			Event: account.Event{
@@ -211,13 +212,13 @@ func TestViewsCarryEveryField(t *testing.T) {
 				SSOMode: account.SSOOnly, PreviousSSOMode: account.SSOForLinked,
 				Actor: account.EventActor{SessionID: "sess", OutOfBand: "cli", UserID: 3, KeyID: 4},
 			},
-		}},
+		}}},
 		Classes: []account.LogClassStats{{Class: account.LogClassChange, Count: 6, Evicted: 8}},
 	}
 	wantLogPage := SecurityLogView{
 		Entries: []LogEntryView{{
 			Seq: 11, At: at(2), OccurredAt: at(1), Class: account.LogClassChange, Kind: "sso_mode_changed",
-			SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameForLinked,
+			SSOMode: account.SSOOnly, PreviousSSOMode: account.SSOForLinked,
 			IP: "192.0.2.9", Method: access.MethodPasskey, Role: access.RoleUser, Detail: "d",
 			SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Trusted: true,
 			Actor: LogActorView{SessionID: "sess", OutOfBand: "cli", Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz", UserID: 3, KeyID: 4},
@@ -229,11 +230,11 @@ func TestViewsCarryEveryField(t *testing.T) {
 		name      string
 	}{
 		{name: "StateResponse", got: stateResponse(&state), want: wantState},
-		{name: "Pending", got: *pendingView(&account.Pending{Ticket: access.NewSecret("ticket"), Next: account.NextEnrol, Methods: []access.Method{access.MethodTOTP}, Recovered: true}), want: Pending{Ticket: "ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP}, Recovered: true}},
+		{name: "Pending", got: *pendingView(&account.Pending{Ticket: masked.NewSecret("ticket"), Next: account.NextEnrol, Methods: []access.Method{access.MethodTOTP}, Recovered: true}), want: Pending{Ticket: "ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP}, Recovered: true}},
 		{name: "UserView", got: userView(user), want: wantUser},
 		{name: "MethodsView", got: methodsView(methods), want: wantMethods},
 		{name: "MeResponse", got: meResponse(&me), want: wantMe},
-		{name: "SignedInResponse", got: signedInResponse(account.SignedIn{User: user, Session: access.Session{ID: "sess"}, RecoveryCode: access.NewSecret("ABCD-EFGH-JKMN-PQRS"), CloneWarning: true}), want: wantSignedIn},
+		{name: "SignedInResponse", got: signedInResponse(account.SignedIn{User: user, Session: access.Session{ID: "sess"}, RecoveryCode: masked.NewSecret("ABCD-EFGH-JKMN-PQRS"), CloneWarning: true}), want: wantSignedIn},
 		{name: "ListedUserView", got: listedUserView(&listed), want: wantListed},
 		{name: "PasskeyView", got: passkeyView(&passkey), want: wantPasskey},
 		{name: "SessionView", got: sessionView(&session, timeouts, "sess"), want: wantSession},

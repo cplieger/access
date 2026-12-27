@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/masked"
 )
 
 // defaultTemporaryPasswordTTL is a temporary password's lifetime when
@@ -31,10 +32,10 @@ type TemporaryPasswordOptions struct {
 type IssuedTemporaryPassword struct {
 	ExpiresAt time.Time
 	// Password is the secret in its displayed form, XXXX-XXXX-XXXX-XXXX.
-	Password access.Secret
+	Password masked.Secret
 	// HTTPSOrigin is Rules.HTTPSOrigin as the issue read it.
 	HTTPSOrigin string
-	// Dormant is the record's Dormant: the stored mode keeps the user's
+	// Dormant is the record's Dormant: the mode in force keeps the user's
 	// local methods dormant, so the issue kept them and the secret's one
 	// use is the admin link.
 	Dormant bool
@@ -94,7 +95,7 @@ func (s *Service) issuedTo(r *Rules, userID int64, iss *tempIssue) IssuedTempora
 // hashed before the Update, and what the committed Update decided.
 type tempIssue struct {
 	hash  access.Hash
-	shown access.Secret
+	shown masked.Secret
 	out   IssuedTemporaryPassword
 	opts  TemporaryPasswordOptions
 	ttl   time.Duration
@@ -108,7 +109,7 @@ func (s *Service) issueTemporaryIn(ctx context.Context, tx Tx, j *journal, a Act
 	if err != nil {
 		return err
 	}
-	mode, err := storedMode(ctx, tx)
+	mode, err := s.modeIn(ctx, tx)
 	if err != nil {
 		return err
 	}
@@ -119,7 +120,7 @@ func (s *Service) issueTemporaryIn(ctx context.Context, tx Tx, j *journal, a Act
 }
 
 // issueWriteIn is an issue's writes for target as tx holds it under the
-// stored mode: target with its RecoveryGeneration raised, the record and its
+// mode in force: target with its RecoveryGeneration raised, the record and its
 // arm's writes.
 func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, a Actor, target *access.User, iss *tempIssue, mode SSOMode) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	dormant := mode.dormantFor(target)

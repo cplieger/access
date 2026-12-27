@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 // pendingFor is the fresh pending cookie an admitted identity of subject
@@ -52,7 +53,7 @@ func issueFor(t *testing.T, f *oidcFixture, a account.Actor, u *access.User, in 
 // ended attempt clear it.
 func (f *oidcFixture) adminLink(t testing.TB, c account.Client, cookie *http.Cookie, name, secret string) error {
 	rec := httptest.NewRecorder()
-	_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), c, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), name, access.NewSecret(secret))
+	_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), c, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), name, masked.NewSecret(secret))
 	if left := pendingCookieOf(f.svc, rec); err != nil && left != nil && !errors.Is(err, account.ErrNotAdmitted) && !errors.Is(err, account.ErrNotFound) {
 		t.Errorf("a refused admin link (%v) set the pending cookie %v, want it kept", err, left)
 	}
@@ -267,7 +268,7 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 	t.Run("only_under_sso_only", func(t *testing.T) {
 		t.Parallel()
 		for _, mode := range []account.SSOMode{account.SSOAlongside, account.SSOForLinked} {
-			t.Run(mode.String(), func(t *testing.T) {
+			t.Run(string(mode), func(t *testing.T) {
 				t.Parallel()
 				f, _, alice := adminLinkFixture(t, pwOptions{}, nil)
 				storeMode(t, f.mem, mode)
@@ -378,7 +379,7 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 		f := newPK(t, pwOptions{})
 		mustOwner(t, f.mem, "root")
 		cookie := pendingOf(t, f.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "x"})
-		if _, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "root", access.NewSecret("x")); !errors.Is(err, account.ErrOIDCUnavailable) {
+		if _, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "root", masked.NewSecret("x")); !errors.Is(err, account.ErrOIDCUnavailable) {
 			t.Errorf("LinkPendingOIDCByAdmin with OIDC unwired = %v, want ErrOIDCUnavailable", err)
 		}
 	})
@@ -528,7 +529,7 @@ func TestAdminRelinkOIDC(t *testing.T) {
 	t.Run("looser_modes_replace", func(t *testing.T) {
 		t.Parallel()
 		for _, mode := range []account.SSOMode{account.SSOAlongside, account.SSOForLinked} {
-			t.Run(mode.String(), func(t *testing.T) {
+			t.Run(string(mode), func(t *testing.T) {
 				t.Parallel()
 				f, _, alice := setup(t, mode, nil)
 				issued, err := f.svc.AdminRelinkOIDC(t.Context(), socket, alice.ID, account.TemporaryPasswordOptions{})

@@ -138,11 +138,11 @@ var (
 	ErrNotSingleUser = errors.New("account: the policy admits more than one account")
 	// ErrUnknownSSOMode is a mode outside the SSOMode constants.
 	ErrUnknownSSOMode = errors.New("account: unknown SSO mode")
-	// ErrSSOOnly is a local-method operation the stored SSO mode forbids
+	// ErrSSOOnly is a local-method operation the SSO mode in force forbids
 	// for the user.
 	ErrSSOOnly = errors.New("account: the identity provider is this account's only sign-in")
 	// ErrSSOLinked is a temporary password for a linked user whose local
-	// methods the stored mode keeps dormant, which could neither sign in nor
+	// methods the mode in force keeps dormant, which could neither sign in nor
 	// link; it matches ErrSSOOnly.
 	ErrSSOLinked = fmt.Errorf("account: a linked account signs in only by single sign-on: %w", ErrSSOOnly)
 )
@@ -274,15 +274,13 @@ var ErrLogFilterInvalid = errors.New("account: log filter invalid")
 
 // The LogFilterError Reasons, in LogFilterReasons order.
 const (
-	ReasonLogLimit = "log_limit" // Limit negative or above MaxLogPage
-	ReasonLogRange = "log_range" // a Seq bound above 2^53 - 1, or no Seq between AfterSeq and BeforeSeq
-	ReasonLogKind  = "log_kind"  // a kind that is neither an EventKinds value nor an app kind
-	ReasonLogID    = "log_id"    // a negative user or key ID
+	ReasonLogKind = "log_kind" // a kind that is neither an EventKinds value nor an app kind
+	ReasonLogID   = "log_id"   // a negative user or key ID
 )
 
 // LogFilterReasons returns every LogFilterError Reason, in a stable order.
 func LogFilterReasons() []string {
-	return []string{ReasonLogLimit, ReasonLogRange, ReasonLogKind, ReasonLogID}
+	return []string{ReasonLogKind, ReasonLogID}
 }
 
 // LogFilterError is a LogFilter SecurityLog refuses, before any store

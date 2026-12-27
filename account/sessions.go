@@ -1,10 +1,8 @@
 package account
 
 import (
-	"cmp"
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/cplieger/access"
 )
@@ -15,28 +13,37 @@ const maxSessionLabelRunes = 64
 // SessionLabel is the input of RenameSession.
 type SessionLabel struct{ ID, Label string }
 
-// Sessions returns p's own sessions that the session verifier still
-// accepts under Authenticator.Timeouts, oldest first. p must be a full
-// session (ErrSessionRequired).
-func (s *Service) Sessions(ctx context.Context, p access.Principal) ([]access.Session, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+// Sessions answers the req page of p's own sessions that the session
+// verifier still accepts under Authenticator.Timeouts, oldest first. p
+// must be a full session (ErrSessionRequired). It reads one snapshot and
+// writes nothing.
+func (s *Service) Sessions(ctx context.Context, p access.Principal, req PageRequest) (Page[access.Session], error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	if _, err := s.beginOver(p.Secure); err != nil {
-		return nil, err
+		return Page[access.Session]{}, err
 	}
 	if err := requireSession(p); err != nil {
-		return nil, err
+		return Page[access.Session]{}, err
 	}
-	all, err := s.store.SessionsByUserID(ctx, p.User.ID)
-	if err != nil {
-		return nil, storeErr(err)
+	if err := req.check(); err != nil {
+		return Page[access.Session]{}, err
 	}
-	timeouts, now := s.authn.Timeouts(), s.now()
-	live := slices.DeleteFunc(all, func(sess access.Session) bool {
-		return access.ValidateSession(&sess, timeouts, now) != nil
+	l := listing{op: "Sessions", owner: p.User.ID, order: "created"}
+	var page Page[access.Session]
+	err := s.update(ctx, func(tx Tx) error {
+		all, err := tx.SessionsByUserID(ctx, p.User.ID)
+		if err != nil {
+			return err
+		}
+		timeouts, now := s.authn.Timeouts(), s.now()
+		live := slices.DeleteFunc(all, func(sess access.Session) bool {
+			return access.ValidateSession(&sess, timeouts, now) != nil
+		})
+		page, err = pageOf(ctx, s, tx, &l, live, func(sess *access.Session) []byte {
+			return append(timeKey(nil, sess.CreatedAt), sess.ID...)
+		}, req)
+		return err
 	})
-	slices.SortFunc(live, func(a, b access.Session) int {
-		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.ID, b.ID))
-	})
-	return live, nil
+	return page, err
 }
 
 // RenameSession labels one of p's own sessions with the

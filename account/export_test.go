@@ -11,6 +11,9 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
+	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 // Hooks are the test hooks of testHooks; each nil one is skipped.
@@ -126,20 +129,27 @@ func PendingCookieWithout(t testing.TB, s *Service, st PendingState, member stri
 	if err != nil {
 		t.Fatalf("marshal the pending members: %v", err)
 	}
-	if cookie.Value, err = s.pendingSealer.Seal(pendingLinkPurpose, payload, s.now().Add(pendingLinkLifetime)); err != nil {
+	if cookie.Value, err = s.pendingLinks.Seal(sealed.Purpose(pendingLinkLabel), payload, pendingLinkLifetime); err != nil {
 		t.Fatalf("seal the pending members: %v", err)
 	}
 	return cookie
+}
+
+// PendingPayload is the payload cookie, a pending cookie of s, seals.
+func PendingPayload(t testing.TB, s *Service, cookie *http.Cookie) []byte {
+	t.Helper()
+	payload, _, err := s.pendingLinks.Open(sealed.Purpose(pendingLinkLabel), cookie.Value)
+	if err != nil {
+		t.Fatalf("open the pending cookie: %v", err)
+	}
+	return payload
 }
 
 // PendingMembers is the JSON object cookie, a pending cookie of s, seals,
 // each member as sealed.
 func PendingMembers(t testing.TB, s *Service, cookie *http.Cookie) map[string]json.RawMessage {
 	t.Helper()
-	payload, err := s.pendingSealer.Open(pendingLinkPurpose, cookie.Value, s.now())
-	if err != nil {
-		t.Fatalf("open the pending cookie: %v", err)
-	}
+	payload := PendingPayload(t, s, cookie)
 	var members map[string]json.RawMessage
 	if err := json.Unmarshal(payload, &members); err != nil {
 		t.Fatalf("the pending cookie's payload %s: %v", payload, err)
@@ -160,7 +170,7 @@ func AttemptOf(s *Service, cookie *http.Cookie) PendingAttempt {
 // AttemptIn is the attempt r's pending cookie of s names; "" when it
 // carries none that opens.
 func AttemptIn(s *Service, r *http.Request) PendingAttempt {
-	p, _ := s.openPending(r)
+	p, _, _ := s.openPending(r)
 	return p.Attempt
 }
 
@@ -272,7 +282,7 @@ func (p PendingCache) PutToken(purpose PendingPurpose, token access.Hash, now ti
 // PutOnTicket stores a ceremony of purpose for user on ticketID's pending
 // sign-in.
 func (p PendingCache) PutOnTicket(ticketID string, purpose PendingPurpose, user access.User, now time.Time) (string, bool) {
-	return p.c.putOnTicket(ticketID, purpose, pending{user: user, ticketID: access.NewSecret(ticketID)}, now)
+	return p.c.putOnTicket(ticketID, purpose, pending{user: user, ticketID: masked.NewSecret(ticketID)}, now)
 }
 
 // Slot is a place held in an owned list.
@@ -359,7 +369,7 @@ type Ticket struct {
 
 // TicketOf returns the live entry ticket names in s's cache, removing
 // nothing.
-func TicketOf(s *Service, ticket access.Secret) (Ticket, bool) {
+func TicketOf(s *Service, ticket masked.Secret) (Ticket, bool) {
 	s.pending.mu.Lock()
 	defer s.pending.mu.Unlock()
 	e, ok := s.pending.byID[ticket.Reveal()]
@@ -378,7 +388,7 @@ func TicketOf(s *Service, ticket access.Secret) (Ticket, bool) {
 func CountedMethods() []access.Method { return countedMethods }
 
 // NewTemporaryPassword draws a temporary password: its shown and canonical forms.
-func NewTemporaryPassword() (access.Secret, string) { return newTemporaryPassword() }
+func NewTemporaryPassword() (masked.Secret, string) { return newTemporaryPassword() }
 
 // TemporaryPasswordFrom is the canonical temporary password of eight random bytes.
 func TemporaryPasswordFrom(random [temporaryPasswordRandomBytes]byte) string {
@@ -395,4 +405,22 @@ func LockName(ctx context.Context, s *Service, username string) (unlock func(), 
 		return nil, err
 	}
 	return s.names.Lock(ctx, canonical)
+}
+
+// IssueDeviceCookie is the device cookie a sign-in of u answers from a
+// client presenting presented.
+func IssueDeviceCookie(s *Service, u *access.User, presented masked.Secret) masked.Secret {
+	return s.deviceCookie(u, Client{Device: presented})
+}
+
+// TrustedDevice is the device presented names for canonical, as a limited
+// attempt reads it.
+func TrustedDevice(ctx context.Context, s *Service, canonical string, presented masked.Secret) (ratelimit.Device, error) {
+	return s.trustedDevice(ctx, canonical, presented)
+}
+
+// LimitedAttempt is the limiter's reservation for an account and device
+// attempt on canonical from a client presenting presented.
+func LimitedAttempt(ctx context.Context, s *Service, canonical string, presented masked.Secret) (*ratelimit.Reservation, error) {
+	return s.attempt(ctx, ratelimit.Attempt{OmitIP: true}, canonical, Client{Device: presented})
 }

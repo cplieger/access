@@ -136,6 +136,7 @@ const bindings: Readonly<Record<string, Binding>> = {
     credential: true,
   },
   authLogout: { method: "logout", call: (c) => c.logout() },
+  authOIDCStartSignIn: { method: "oidcStartSignIn", call: (c, b) => c.oidcStartSignIn(b) },
   authOIDCStartLink: { method: "oidcStartLink", call: (c, b) => c.oidcStartLink(b) },
   authOIDCStartStepUp: { method: "oidcStartStepUp", call: (c, b) => c.oidcStartStepUp(b) },
   authOIDCStartConfirm: { method: "oidcStartConfirm", call: (c, b) => c.oidcStartConfirm(b) },
@@ -324,8 +325,8 @@ describe("the route table", () => {
     const methods = Object.keys(client).filter(
       (k) => typeof client[k as keyof AuthClient] === "function",
     );
-    expect(methods).toHaveLength(71);
-    expect(jsonRoutes).toHaveLength(71);
+    expect(methods).toHaveLength(72);
+    expect(jsonRoutes).toHaveLength(72);
     expect(Object.keys(bindings).sort()).toEqual(jsonRoutes.map((r) => r.name).sort());
     expect(
       Object.values(bindings)
@@ -335,13 +336,10 @@ describe("the route table", () => {
     expect(new Set(routes.map((r) => r.name)).size).toBe(routes.length);
   });
 
-  it("leaves only the two OIDC navigations to oidcSignInURL and the IdP", () => {
-    expect(
-      routes
-        .filter((r) => r.kind === "redirect")
-        .map((r) => r.name)
-        .sort(),
-    ).toEqual(["authOIDCCallback", "authOIDCStartSignIn"]);
+  it("leaves only the OIDC callback, the identity provider's navigation, as a redirect", () => {
+    expect(routes.filter((r) => r.kind === "redirect").map((r) => r.name)).toEqual([
+      "authOIDCCallback",
+    ]);
   });
 
   it("has no two routes on one method and path", () => {
@@ -501,14 +499,10 @@ describe("queries", () => {
     expect(s.sent.map((r) => r.url.search)).toEqual(["?user=3&kinds=a.b%2Csigned_in&limit=20"]);
   });
 
-  it("adminSecurityLog sends oldest_first=true for oldestFirst, beside its bounds", async () => {
+  it("adminSecurityLog sends oldest_first=true for oldestFirst", async () => {
     const s = stub(200, fixture("SecurityLogView"));
     await s.client.adminSecurityLog({ oldestFirst: true });
-    await s.client.adminSecurityLog({ after: 50, oldestFirst: true });
-    expect(s.sent.map((r) => r.url.search)).toEqual([
-      "?oldest_first=true",
-      "?after=50&oldest_first=true",
-    ]);
+    expect(s.sent.map((r) => r.url.search)).toEqual(["?oldest_first=true"]);
   });
 
   it("adminSecurityLog can send exactly its route's keys", async () => {
@@ -517,8 +511,6 @@ describe("queries", () => {
       user: 1,
       actor: 2,
       actorKey: 3,
-      after: 4,
-      before: 5,
       kinds: ["signed_in"],
       limit: 6,
       oldestFirst: true,
@@ -527,8 +519,6 @@ describe("queries", () => {
       user: "1",
       actor: "2",
       actor_key: "3",
-      after: "4",
-      before: "5",
       kinds: "signed_in",
       limit: "6",
       oldest_first: "true",

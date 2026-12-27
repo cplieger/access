@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 const wrongPassword = "wrong-horse-battery-8" // gitleaks:allow (test fixture password)
@@ -92,12 +93,11 @@ func newPW(t testing.TB, o pwOptions) *pwFixture {
 	return p
 }
 
-// permissiveLimits admits every attempt a test makes; Devices is set.
+// permissiveLimits admits every attempt a test makes.
 func permissiveLimits() ratelimit.Config {
 	lc := ratelimit.DefaultConfig()
 	wide := ratelimit.Rate{Limit: 1 << 30, Window: time.Hour}
 	lc.IP, lc.Account, lc.Device, lc.Request = wide, wide, wide, wide
-	lc.Devices = access.NewEphemeralSealer()
 	return lc
 }
 
@@ -212,7 +212,7 @@ func (p *pwFixture) login(ctx context.Context, c account.Client, name, pw string
 
 // step1 is a password sign-in's whole answer.
 func (p *pwFixture) step1(ctx context.Context, c account.Client, name, pw string) (account.LoginResult, error) {
-	return p.svc.PasswordLogin(ctx, c, account.Credentials{Username: name, Password: access.NewSecret(pw)})
+	return p.svc.PasswordLogin(ctx, c, account.Credentials{Username: name, Password: masked.NewSecret(pw)})
 }
 
 // errPendingAnswer is completed's refusal of a pending answer.
@@ -264,7 +264,7 @@ func record(t testing.TB, s account.Store, svc *account.Service, name string, tr
 
 // deviceCookie signs name in with pw from c and returns the device cookie
 // the sign-in issued.
-func (p *pwFixture) deviceCookie(t testing.TB, c account.Client, name, pw string) access.Secret {
+func (p *pwFixture) deviceCookie(t testing.TB, c account.Client, name, pw string) masked.Secret {
 	t.Helper()
 	in, err := p.login(t.Context(), c, name, pw)
 	if err != nil {

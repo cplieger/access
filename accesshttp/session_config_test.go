@@ -93,7 +93,7 @@ func TestOneSessionConfiguration(t *testing.T) {
 					now := time.Now()
 					at.at.Store(&now)
 					e := newEnv(t, with(mv.options(src), envOptions{edit: func(c *account.Config) { c.Now = at.now }}))
-					idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+					idp := e.useIdP(t, accesstest.IdPOptions{})
 					b := e.signedInBrowser(t, "alice")
 					e.linkUser(t, "alice", idpIdentity(testIssuer))
 					w := e.sessionFlow(t, b, idp, "authOIDCStartStepUp", "/settings", func() {

@@ -186,6 +186,16 @@ func (s *countingStore) DeleteUserSessions(ctx context.Context, a1 int64, a2 str
 	return s.next.DeleteUserSessions(ctx, a1, a2)
 }
 
+func (s *countingStore) FailureKey(ctx context.Context) (string, bool, error) {
+	s.count(ctx, "FailureKey")
+	return s.next.FailureKey(ctx)
+}
+
+func (s *countingStore) Generation(ctx context.Context) (account.StoreGeneration, error) {
+	s.count(ctx, "Generation")
+	return s.next.Generation(ctx)
+}
+
 func (s *countingStore) ListAPIKeys(ctx context.Context) ([]access.Key, error) {
 	s.count(ctx, "ListAPIKeys")
 	return s.next.ListAPIKeys(ctx)
@@ -271,7 +281,7 @@ func (s *countingStore) RotateSession(ctx context.Context, a1 account.Rotation) 
 	return s.next.RotateSession(ctx, a1)
 }
 
-func (s *countingStore) SSOMode(ctx context.Context) (account.SSOMode, bool, error) {
+func (s *countingStore) SSOMode(ctx context.Context) (account.SSOMode, error) {
 	s.count(ctx, "SSOMode")
 	return s.next.SSOMode(ctx)
 }
@@ -286,6 +296,11 @@ func (s *countingStore) SessionsByUserID(ctx context.Context, a1 int64) ([]acces
 	return s.next.SessionsByUserID(ctx, a1)
 }
 
+func (s *countingStore) SetFailureKey(ctx context.Context, a1 string) error {
+	s.count(ctx, "SetFailureKey")
+	return s.next.SetFailureKey(ctx, a1)
+}
+
 func (s *countingStore) SetRecoveryCode(ctx context.Context, a1 access.RecoveryCode) error {
 	s.count(ctx, "SetRecoveryCode")
 	return s.next.SetRecoveryCode(ctx, a1)
@@ -294,6 +309,16 @@ func (s *countingStore) SetRecoveryCode(ctx context.Context, a1 access.RecoveryC
 func (s *countingStore) SetSSOMode(ctx context.Context, a1 account.SSOMode) error {
 	s.count(ctx, "SetSSOMode")
 	return s.next.SetSSOMode(ctx, a1)
+}
+
+func (s *countingStore) SessionPolicy(ctx context.Context) (account.SessionPolicy, bool, error) {
+	s.count(ctx, "SessionPolicy")
+	return s.next.SessionPolicy(ctx)
+}
+
+func (s *countingStore) SetSessionPolicy(ctx context.Context, a1 account.SessionPolicy) error {
+	s.count(ctx, "SetSessionPolicy")
+	return s.next.SetSessionPolicy(ctx, a1)
 }
 
 func (s *countingStore) SetTOTP(ctx context.Context, a1 access.TOTP) error {

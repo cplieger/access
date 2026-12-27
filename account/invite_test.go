@@ -10,6 +10,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // refuseInvited refuses only an invite acceptance's OpCreateUser.
@@ -51,7 +52,7 @@ func TestInviteRefusalsLeaveTokenUsable(t *testing.T) {
 	}{
 		"refused_password": {
 			run: func() error {
-				_, err := w.f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret("short")})
+				_, err := w.f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: masked.NewSecret("short")})
 				return err
 			},
 			want: func(err error) bool { return errors.As(err, new(*access.PasswordError)) },
@@ -114,7 +115,7 @@ func TestAcceptInviteOtherPurposeToken(t *testing.T) {
 	if err := w.f.mem.CreateOneTimeToken(t.Context(), rec); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
-	in := account.AcceptInvite{Token: plaintext, Password: access.NewSecret("short")}
+	in := account.AcceptInvite{Token: plaintext, Password: masked.NewSecret("short")}
 	if _, err := w.f.svc.AcceptInvitePassword(t.Context(), localClient, in); !errors.Is(err, access.ErrTokenInvalid) {
 		t.Errorf("a setup token presented as an invite = %v, want access.ErrTokenInvalid before the password rules", err)
 	}
@@ -227,7 +228,7 @@ func TestKeyIssuedTokens(t *testing.T) {
 			}
 			svc := change(t, ki)
 			sessions := len(sessionsOf(t, ki.f.mem, ki.root.ID))
-			_, err = svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})
+			_, err = svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: masked.NewSecret(goodPassword)})
 			if !errors.Is(err, access.ErrTokenInvalid) {
 				t.Errorf("redeeming after %s = %v, want access.ErrTokenInvalid", name, err)
 			}
@@ -254,7 +255,7 @@ func TestKeyIssuedTokens(t *testing.T) {
 		}
 		svc := restart("")(t, ki)
 		ki.fs.refuseCall("ListAPIKeys", errFault)
-		_, err = svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})
+		_, err = svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: masked.NewSecret(goodPassword)})
 		if !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("redeeming with no ManageUsersScope while key reads fail = %v, want access.ErrTokenInvalid with no key read", err)
 		}
@@ -351,7 +352,7 @@ func TestKeyExpiryRefusesEveryUse(t *testing.T) {
 				}
 			}
 		}
-		for name, plaintext := range map[string]access.Secret{"K": kc.Plaintext, "K2": k2c.Plaintext} {
+		for name, plaintext := range map[string]masked.Secret{"K": kc.Plaintext, "K2": k2c.Plaintext} {
 			if _, err := w.f.bearer(t, plaintext); !errors.Is(err, access.ErrInvalidCredential) {
 				t.Errorf("%s at the API-key verifier at T = %v, want ErrInvalidCredential", name, err)
 			}
@@ -366,7 +367,7 @@ func TestKeyExpiryRefusesEveryUse(t *testing.T) {
 			}
 		}
 		w.fs.resetRecord()
-		if _, err := w.f.svc.AcceptInvitePassword(ctx, localClient, account.AcceptInvite{Token: seeded, Password: access.NewSecret(goodPassword)}); !errors.Is(err, access.ErrTokenInvalid) {
+		if _, err := w.f.svc.AcceptInvitePassword(ctx, localClient, account.AcceptInvite{Token: seeded, Password: masked.NewSecret(goodPassword)}); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("the seeded invite of expired K at T = %v, want access.ErrTokenInvalid", err)
 		}
 		if ws := writesOf(w.fs); !slices.Equal(ws, []string{"ConsumeOneTimeToken"}) {
@@ -375,7 +376,7 @@ func TestKeyExpiryRefusesEveryUse(t *testing.T) {
 		if usernameTaken(t, w.f, "late") || tokenStored(t, w.f.mem, seededRec) {
 			t.Error("a refusal at T created a user, or left the seeded invite")
 		}
-		keys, err := w.f.svc.APIKeys(ctx, w.pr)
+		keys, err := items(w.f.svc.APIKeys(ctx, w.pr, account.PageRequest{}))
 		if err != nil || !slices.Contains(keyIDs(keys), kc.Key.ID) || !slices.Contains(keyIDs(keys), k2c.Key.ID) {
 			t.Errorf("APIKeys at T = %v, %v; want K and K2 still listed", keyIDs(keys), err)
 		}

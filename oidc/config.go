@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/access/oidc/internal/bodycap"
 	"github.com/cplieger/access/oidc/internal/discovery"
 	"github.com/cplieger/access/oidc/internal/jwk"
+	"github.com/cplieger/go/masked"
 	"golang.org/x/oauth2"
 )
 
@@ -22,24 +23,21 @@ import (
 // default.
 type Config struct {
 	// HTTPClient is the client for discovery, JWKS and token calls; nil
-	// means a default client. The provider uses a copy: a zero Timeout
+	// means one over a copy of http.DefaultTransport with Proxy nil, which
+	// dials the provider directly. The provider uses a copy: a zero Timeout
 	// becomes 10s, and the transport is wrapped so a response body past 1
 	// MiB is refused, whatever length it declares. A negative Timeout is
 	// refused. Jar and the transport's dialer and TLS settings are kept as
 	// given. No call follows a redirect, so CheckRedirect is never asked.
 	HTTPClient *http.Client
-	// FlowSealer seals the flow cookie; nil means a new ephemeral sealer
-	// per Provider, so a flow begun under one Provider value cannot finish
-	// under a rebuilt one; an app that rebuilds providers passes one sealer
-	// that outlives them.
-	FlowSealer *access.Sealer
-	// Now is the clock for the flow cookie, the ID token's time claims, and
-	// the key set's age and refetch gate; nil means time.Now.
+	// Now is the clock for the ID token's time claims, a flow's start, and
+	// the key set's age and refetch gate; nil means time.Now. The flow
+	// cookie's lapse reads the real clock, as go/sealed's Seal and Open do.
 	Now func() time.Time
 	// Logger receives the key set's WARNs; nil means slog.Default() at
 	// each call.
 	Logger       *slog.Logger
-	ClientSecret access.Secret
+	ClientSecret masked.Secret
 	IssuerURL    string
 	ClientID     string
 	RedirectURL  string
@@ -109,16 +107,12 @@ func (c Config) checked() (Config, error) { //nolint:gocritic // hugeParam: retu
 	return c, nil
 }
 
-// withDefaults is c with the Scopes, FlowSealer and Now NewProvider uses
-// when they are unset. A sealed value's length depends only on its
-// payload's, so a fit check under one ephemeral sealer holds for any other.
+// withDefaults is c with the Scopes and Now NewProvider uses when they are
+// unset.
 func (c Config) withDefaults() Config { //nolint:gocritic // hugeParam: returns a filled copy, leaving c the caller's
 	c.Scopes = slices.Clone(c.Scopes)
 	if c.Scopes == nil {
 		c.Scopes = slices.Clone(defaultScopes)
-	}
-	if c.FlowSealer == nil {
-		c.FlowSealer = access.NewEphemeralSealer()
 	}
 	if c.Now == nil {
 		c.Now = time.Now
@@ -172,7 +166,7 @@ func NewProvider(ctx context.Context, cfg Config) (*Provider, error) { //nolint:
 	if err != nil {
 		return nil, providerFailure(err)
 	}
-	keys, err := discovery.NewKeySet(ctx, cfg.HTTPClient, doc, cfg.Now, cfg.Logger)
+	keys, err := discovery.NewKeySet(ctx, cfg.HTTPClient, cfg.IssuerURL, doc, cfg.Now, cfg.Logger)
 	if err != nil {
 		return nil, providerFailure(err)
 	}
@@ -199,11 +193,15 @@ func providerFailure(err error) error {
 // verifies carries.
 func (p *Provider) Issuer() string { return p.cfg.IssuerURL }
 
-// LogValue prints the issuer and client ID. Provider has no Format: its
-// config holds ClientSecret as an access.Secret, and no field stores an
-// oauth2.Config, which would hold the secret in clear.
+// LogValue prints the issuer and client ID.
 func (p *Provider) LogValue() slog.Value {
 	return slog.GroupValue(slog.String("issuer", p.cfg.IssuerURL), slog.String("client_id", p.cfg.ClientID))
+}
+
+// Format writes LogValue's fields for every verb fmt routes to it, so a
+// Provider prints no field of its config.
+func (p *Provider) Format(f fmt.State, _ rune) {
+	_, _ = fmt.Fprintf(f, "oidc.Provider{issuer=%s client_id=%s}", p.cfg.IssuerURL, p.cfg.ClientID)
 }
 
 // oauth2Config builds the per-call client config without the secret; only
@@ -232,9 +230,24 @@ func providerClient(given *http.Client) *http.Client {
 		c.Timeout = defaultHTTPTimeout
 	}
 	next := c.Transport
-	if next == nil {
+	switch {
+	case given == nil:
+		next = directTransport(http.DefaultTransport)
+	case next == nil:
 		next = http.DefaultTransport
 	}
 	c.Transport = bodycap.Transport{Next: next}
 	return c
+}
+
+// directTransport copies base with no proxy; a base that is no *http.Transport
+// (an app replaced http.DefaultTransport) gives a zero Transport, which has none.
+func directTransport(base http.RoundTripper) *http.Transport {
+	t, ok := base.(*http.Transport)
+	if !ok {
+		return &http.Transport{}
+	}
+	t = t.Clone()
+	t.Proxy = nil
+	return t
 }

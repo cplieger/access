@@ -220,7 +220,7 @@ func TestOwnContextReset(t *testing.T) {
 				f := newSF(t, account.Rules{}, pwOptions{store: fs})
 				u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 				trusted := clientAt(1)
-				trusted.Device = f.knownDevice("alice")
+				trusted.Device = f.knownDevice(t, "alice")
 				for _, isTrusted := range []bool{false, true} {
 					storeFailure(t, f.mem, f.svc, account.FailureCount{Method: m, Trusted: isTrusted, Count: 5}, "alice")
 				}

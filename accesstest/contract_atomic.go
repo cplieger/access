@@ -290,9 +290,11 @@ func (c *contract) updateReadsOwn(t *testing.T) {
 		readsOwnRecord(t, tx, recoveryKind, u.ID)
 		readsOwnRecord(t, tx, temporaryKind, u.ID)
 		check(t, "tx.SetSSOMode", tx.SetSSOMode(ctx, account.SSOOnly))
-		if mode, set, err := tx.SSOMode(ctx); err != nil || mode != account.SSOOnly || !set {
-			t.Errorf("tx.SSOMode after the callback's own SetSSOMode(SSOOnly) = (%d, set %t, %v)", mode, set, err)
+		if mode, err := tx.SSOMode(ctx); err != nil || mode != account.SSOOnly {
+			t.Errorf("tx.SSOMode after the callback's own SetSSOMode(SSOOnly) = (%q, %v)", mode, err)
 		}
+		check(t, "tx.SetSessionPolicy", tx.SetSessionPolicy(ctx, sessionPolicies[0]))
+		readPolicy(t, tx, "tx.SessionPolicy after the callback's own SetSessionPolicy", sessionPolicies[0], true)
 		return nil
 	})
 	if err != nil {

@@ -12,20 +12,21 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/masked"
 )
 
 const newPassword = "fresh-horse-battery-11"
 
 func (p *pwFixture) setPassword(ctx context.Context, pr access.Principal, current, next string) (account.Issued, error) {
-	set, err := p.svc.SetPassword(ctx, localClient, pr, secretOrZero(current), access.NewSecret(next))
+	set, err := p.svc.SetPassword(ctx, localClient, pr, secretOrZero(current), masked.NewSecret(next))
 	return set.Issued, err
 }
 
-func secretOrZero(s string) access.Secret {
+func secretOrZero(s string) masked.Secret {
 	if s == "" {
-		return access.Secret{}
+		return masked.Secret{}
 	}
-	return access.NewSecret(s)
+	return masked.NewSecret(s)
 }
 
 // verifies reports whether u's stored hash verifies pw.

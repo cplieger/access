@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 // putFailure stores one counted failure of u's method m, locked when locked.
@@ -119,7 +120,7 @@ func TestResetSecondFactor(t *testing.T) {
 			t.Fatalf("ResetSecondFactor = %v", err)
 		}
 		c := clientAt(1)
-		c.Device = f.knownDevice("alice")
+		c.Device = f.knownDevice(t, "alice")
 		out, err := f.step1(t.Context(), c, "alice", goodPassword)
 		if err != nil || out.Pending == nil || out.Pending.Next != account.NextEnrol || !slices.Contains(out.Pending.Methods, access.MethodTOTP) {
 			t.Fatalf("step 1 after the reset = %+v, %v; want NextEnrol offering totp", out.Pending, err)
@@ -224,7 +225,7 @@ func TestResetSecondFactorDormant(t *testing.T) {
 		t.Parallel()
 		f := newPK(t, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		sealTOTP(t, f.mem, access.NewEphemeralSealer(), u)
+		sealTOTP(t, f.mem, sealed.NewEphemeral(), u)
 		if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); err != nil {
 			t.Fatalf("ResetSecondFactor with TOTP unwired = %v, want nil", err)
 		}

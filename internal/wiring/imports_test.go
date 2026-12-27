@@ -9,13 +9,14 @@ import (
 )
 
 // go help list, -deps: the closure is every package wiring reaches. wiring
-// imports only access and the standard library, so its closure holds nothing
-// root access does not already link.
-func TestImportsAreAccessAndTheStandardLibrary(t *testing.T) {
+// imports only access, go/sealed and the standard library, so its closure
+// holds nothing that root access or go/sealed does not already link.
+func TestImportsAreAccessSealedAndTheStandardLibrary(t *testing.T) {
 	t.Parallel()
 	const (
-		root = "github.com/cplieger/access"
-		self = root + "/internal/wiring"
+		root   = "github.com/cplieger/access"
+		sealed = "github.com/cplieger/go/sealed/v2"
+		self   = root + "/internal/wiring"
 	)
 	pkgs := map[string]golist.Package{}
 	for _, p := range golist.Deps(t, ".") {
@@ -26,7 +27,7 @@ func TestImportsAreAccessAndTheStandardLibrary(t *testing.T) {
 		t.Fatalf("go list -deps . holds no %s", self)
 	}
 	for _, imp := range w.Imports {
-		if imp != root && !pkgs[imp].Standard {
+		if imp != root && imp != sealed && !pkgs[imp].Standard {
 			t.Errorf("wiring imports %s", imp)
 		}
 	}
@@ -42,9 +43,10 @@ func TestImportsAreAccessAndTheStandardLibrary(t *testing.T) {
 		}
 	}
 	walk(root)
+	walk(sealed)
 	for _, path := range slices.Sorted(maps.Keys(pkgs)) {
 		if path != self && !pkgs[path].Standard && !linked[path] {
-			t.Errorf("wiring's closure holds %s, which access does not link", path)
+			t.Errorf("wiring's closure holds %s, which neither access nor go/sealed links", path)
 		}
 	}
 }

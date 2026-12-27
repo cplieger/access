@@ -16,6 +16,8 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 const secretsPassword = "correct-horse-battery-staple-9" // gitleaks:allow (test fixture password)
@@ -29,7 +31,7 @@ type recordingAccount struct {
 	mu  sync.Mutex
 }
 
-func (a *recordingAccount) record(op string, secrets ...access.Secret) {
+func (a *recordingAccount) record(op string, secrets ...masked.Secret) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, s := range secrets {
@@ -49,7 +51,7 @@ func (a *recordingAccount) PasswordLogin(_ context.Context, _ account.Client, in
 	return account.LoginResult{SignedIn: signedIn}, nil
 }
 
-func (a *recordingAccount) SetCredentialPassword(_ context.Context, _ account.Client, ticket, password access.Secret) (account.LoginResult, error) {
+func (a *recordingAccount) SetCredentialPassword(_ context.Context, _ account.Client, ticket, password masked.Secret) (account.LoginResult, error) {
 	a.record("authLoginSetPassword", ticket, password)
 	return account.LoginResult{SignedIn: signedIn}, nil
 }
@@ -64,22 +66,22 @@ func (a *recordingAccount) RegisterPassword(_ context.Context, _ account.Client,
 	return account.RegistrationResult{SignedIn: signedIn}, nil
 }
 
-func (a *recordingAccount) AcceptInviteOIDCBegin(_ context.Context, _ account.Client, _ http.ResponseWriter, _ *http.Request, token access.Secret) (string, error) {
+func (a *recordingAccount) AcceptInviteOIDCBegin(_ context.Context, _ account.Client, _ http.ResponseWriter, _ *http.Request, token masked.Secret) (string, error) {
 	a.record("authInviteAcceptOIDC", token)
 	return "https://idp.example.com/authorize", nil
 }
 
-func (a *recordingAccount) StepUpPassword(_ context.Context, _ account.Client, _ access.Principal, password access.Secret) (account.Issued, error) {
+func (a *recordingAccount) StepUpPassword(_ context.Context, _ account.Client, _ access.Principal, password masked.Secret) (account.Issued, error) {
 	a.record("authStepUpPassword", password)
 	return account.Issued{}, nil
 }
 
-func (a *recordingAccount) SetPassword(_ context.Context, _ account.Client, _ access.Principal, current, password access.Secret) (account.PasswordSet, error) {
+func (a *recordingAccount) SetPassword(_ context.Context, _ account.Client, _ access.Principal, current, password masked.Secret) (account.PasswordSet, error) {
 	a.record("authPasswordSet", current, password)
 	return account.PasswordSet{}, nil
 }
 
-func (a *recordingAccount) RemovePassword(_ context.Context, _ account.Client, _ access.Principal, current access.Secret) (account.Issued, error) {
+func (a *recordingAccount) RemovePassword(_ context.Context, _ account.Client, _ access.Principal, current masked.Secret) (account.Issued, error) {
 	a.record("authPasswordRemove", current)
 	return account.Issued{}, nil
 }
@@ -96,7 +98,6 @@ func newService(t *testing.T) (*account.Service, *access.Authenticator, *accesst
 		t.Fatal(err)
 	}
 	lcfg := ratelimit.DefaultConfig()
-	lcfg.Devices = access.NewEphemeralSealer()
 	limiter, err := ratelimit.New(t.Context(), lcfg)
 	if err != nil {
 		t.Fatal(err)
@@ -104,8 +105,8 @@ func newService(t *testing.T) (*account.Service, *access.Authenticator, *accesst
 	t.Cleanup(func() { _ = limiter.Shutdown(context.Background()) })
 	svc, err := account.New(t.Context(), account.Config{
 		Store: mem, Policy: account.RolePolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
-		Rules:      func() account.Rules { return account.Rules{} },
-		FailureKey: []byte("accesshttp-test-failure-key-32by"),
+		Rules:  func() account.Rules { return account.Rules{} },
+		Sealer: sealed.NewEphemeral(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +147,7 @@ func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler,
 		t.Fatal(err)
 	}
 	cfg := authn.Cookie()
-	out, err := svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: "alice", Password: access.NewSecret(secretsPassword)})
+	out, err := svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: "alice", Password: masked.NewSecret(secretsPassword)})
 	if err != nil || out.Pending != nil {
 		t.Fatalf("PasswordLogin = %+v, %v, want a session", out.Pending, err)
 	}

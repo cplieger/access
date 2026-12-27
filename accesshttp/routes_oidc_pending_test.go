@@ -18,7 +18,7 @@ import (
 func pendingAfter(t *testing.T, o envOptions, arrange func(e *env)) (*env, *browser, int, []byte) {
 	t.Helper()
 	e := newEnv(t, o)
-	idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+	idp := e.useIdP(t, accesstest.IdPOptions{})
 	e.createUser(t, "root", access.RoleAdmin)
 	if arrange != nil {
 		arrange(e)
@@ -116,7 +116,7 @@ func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
 				before(r)
 			}
 		}})
-		idp := e.useIdP(t, staffIdP, nil)
+		idp := e.useIdP(t, staffIdP)
 		e.createUser(t, "root", access.RoleAdmin)
 		e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser)
 		b = newBrowser(t)
@@ -172,7 +172,7 @@ func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
 	t.Run("other_issuer", func(t *testing.T) {
 		e, b, _ := pendingUnder(t, provisionOn, nil, nil)
 		shown := b.attempt(t, e)
-		e.useIdP(t, accesstest.IdPOptions{URL: "https://sso.example.org"}, nil)
+		e.useIdP(t, accesstest.IdPOptions{URL: "https://sso.example.org"})
 		rt := e.route(t, "authOIDCCreatePending")
 		w := b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Attempt: shown, Username: "picked"})))
 		e.requireRefused(t, w, access.CodeNotFound)

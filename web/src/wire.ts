@@ -405,7 +405,7 @@ export const parseOwnerRequest: Validator<OwnerRequest> = object({
   owner: req(bool),
 });
 
-/** @internal Go's account.SSOModeName constants, in SSOMode order. */
+/** @internal Go's account.SSOMode constants. */
 export const SSO_MODES = ["alongside", "for_linked", "only"] as const;
 /** How single sign-on sits beside local sign-in for every account but the owners. */
 export type SSOMode = (typeof SSO_MODES)[number];
@@ -467,7 +467,7 @@ export interface StateResponse {
   readonly https_origin?: string;
   /** The bounds the server checks every password against, so a form words its limit. */
   readonly password_length: PasswordLengthView;
-  /** The stored SSO mode. */
+  /** The SSO mode in force. */
   readonly sso: SSOMode;
   /** The app offers TOTP (an authenticator app). */
   readonly totp: boolean;
@@ -1310,8 +1310,6 @@ export const REASONS = [
   "label_too_long",
   "display_name_disallowed_character",
   "display_name_too_long",
-  "log_limit",
-  "log_range",
   "log_kind",
   "log_id",
   "malformed",

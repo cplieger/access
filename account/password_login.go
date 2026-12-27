@@ -5,11 +5,12 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 // Credentials is the input of PasswordLogin.
 type Credentials struct {
-	Password access.Secret
+	Password masked.Secret
 	Username string
 }
 
@@ -47,7 +48,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 				return nameErr
 			},
 			limit: func() (*ratelimit.Reservation, error) {
-				return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: ratelimit.AccountKey(canonical), Device: c.Device})
+				return s.attempt(ctx, ratelimit.Attempt{IP: ratelimit.IPKey(c.IP())}, canonical, c)
 			},
 		},
 		prepare: func(res *ratelimit.Reservation) error {
@@ -77,7 +78,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 				return nil, err
 			}
 			reenabled = cleared
-			return u, requireLocal(ctx, tx, u, ErrInvalidCredentials)
+			return u, s.requireLocal(ctx, tx, u, ErrInvalidCredentials)
 		},
 		pend: func(tx Tx, j *journal, u *access.User, full error) (*pending, error, error) {
 			if !a.viaTemporary {

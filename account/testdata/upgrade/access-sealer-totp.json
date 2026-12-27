@@ -1,0 +1,12 @@
+{
+  "sealer_key": "b9ea4f4c467aff4329784a56b35f6cfacd250f3ff7fed3e0b3718ffab8912744",
+  "user_id": 1,
+  "username": "alice",
+  "password": "correct-horse-battery-7",
+  "password_hash": "$argon2id$v=19$m=7168,t=5,p=1$DSEvHHCds2aksjOIoG+Y6Q$uf05TWSPzRlEwoxAMiruN25vD+Q65jzLZtBxTP862I0",
+  "totp_secret": "GW7POYACDRTZUF4NSXROGROB3OCLAS5Q",
+  "totp_sealed": "11pmbFGdKexJCvZzpJsmgFXDD5TQ0OLsplJngHOdd0XMCs5as9UL7YLjFWlG3r6z",
+  "totp_created_at": "2026-12-12T16:42:42Z",
+  "recovery_code": "55N5-STK5-B7YS-02GG",
+  "recovery_code_hash": "$argon2id$v=19$m=7168,t=5,p=1$z9jyEQzoJ/BnQjxFqHGctQ$rWyxXtqz9o9sZel0IQFZELaNN+OydT8n8aIAzgl4i8U"
+}

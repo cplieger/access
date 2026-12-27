@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/access/internal/printcheck"
+	"github.com/cplieger/go/masked/maskedtest"
 )
 
 // fillReferences sets every slice and pointer field of *p to a fresh
@@ -240,7 +240,7 @@ func TestRecordPrinting(t *testing.T) {
 			t.Parallel()
 			isPointer := reflect.ValueOf(v).Kind() == reflect.Pointer
 			for route, got := range recordRenderings(t, v) {
-				if printcheck.Leak(got, known) {
+				if maskedtest.Leak(got, known) {
 					t.Errorf("%s printed the hash: %s", route, got)
 				}
 				verb, nested := strings.CutPrefix(route, "[]any ")
@@ -253,7 +253,7 @@ func TestRecordPrinting(t *testing.T) {
 	}
 	t.Run("type_graph", func(t *testing.T) {
 		t.Parallel()
-		checkTypes(t, printcheck.Allow{Fields: recordFields, Types: []string{"time.Time"}}, reflect.TypeFor[*User](), reflect.TypeFor[*Session](),
+		checkTypes(t, recordFields, []reflect.Type{reflect.TypeFor[time.Time]()}, reflect.TypeFor[*User](), reflect.TypeFor[*Session](),
 			reflect.TypeFor[*Key](), reflect.TypeFor[*OneTimeToken](), reflect.TypeFor[*TOTP](),
 			reflect.TypeFor[*RecoveryCode](), reflect.TypeFor[*TemporaryPassword]())
 	})

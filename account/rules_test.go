@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/oidc"
 )
 
 // NIST SP 800-63B-4 §2.2.2: at AAL2 the claimant and the verifier talk over
@@ -42,9 +43,10 @@ func TestRulesSecondFactorWithoutOrigin(t *testing.T) {
 // TestOIDCMultiFactorRuleOnSave: the standard's rule 12.1 starts the app
 // whatever its configuration holds and fails closed, so New accepts the
 // second-factor rule with single sign-on wired and no multi-factor claim;
-// CheckRules refuses only a save that would hold wired single sign-on off
-// for want of the claim, and accepts any other save of an install already
-// held off.
+// CheckRules refuses only a save that would hold single sign-on that is on
+// now off for want of the claim, and accepts any other save of an install
+// already held off. Under rule 12.5 single sign-on whose provider func
+// answers none is unavailable, so it holds no save back.
 func TestOIDCMultiFactorRuleOnSave(t *testing.T) {
 	t.Parallel()
 	rig := newOIDCRig(t, accesstest.IdPOptions{})
@@ -65,13 +67,15 @@ func TestOIDCMultiFactorRuleOnSave(t *testing.T) {
 		}
 	})
 	for name, tc := range map[string]struct {
-		current, save account.Rules
-		unwired, ok   bool
+		current, save       account.Rules
+		unwired, offNow, ok bool
 	}{
 		"turn_on_without_claim":  {save: on},
 		"clear_claim":            {current: onWithClaim, save: on},
 		"turn_on_with_claim":     {save: onWithClaim, ok: true},
 		"unwired":                {save: on, unwired: true, ok: true},
+		"configured_off_now":     {save: on, offNow: true, ok: true},
+		"clear_claim_off_now":    {current: onWithClaim, save: on, offNow: true, ok: true},
 		"held_off_other_setting": {current: on, save: account.Rules{RequireSecondFactor: true, RecentAuth: 20 * time.Minute}, ok: true},
 		"set_claim_later":        {current: on, save: onWithClaim, ok: true},
 		"turn_off":               {current: on, save: account.Rules{}, ok: true},
@@ -79,7 +83,10 @@ func TestOIDCMultiFactorRuleOnSave(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			var o pwOptions
-			if !tc.unwired {
+			switch {
+			case tc.offNow:
+				o.edit = func(c *account.Config) { c.OIDC = oidc.Method(func() *oidc.Provider { return nil }) }
+			case !tc.unwired:
 				o.edit = rig.withOIDC
 			}
 			f := newSF(t, tc.current, o)

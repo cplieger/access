@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 // testClientIP is httptest.NewRequest's RemoteAddr host, the address the
@@ -163,14 +164,14 @@ func (e *env) enrolFrom(t testing.TB, cookie *http.Cookie) *accesstest.PasskeyDe
 }
 
 // cookie is the session cookie carrying token.
-func (e *env) cookie(token access.Secret) *http.Cookie {
+func (e *env) cookie(token masked.Secret) *http.Cookie {
 	cfg := e.authn.Cookie()
 	return &http.Cookie{Name: cfg.CookieName(), Value: token.Reveal()}
 }
 
 // invite is an invite link for a RoleUser, issued by admin root, which it
 // stores first.
-func (e *env) invite(t testing.TB) access.Secret {
+func (e *env) invite(t testing.TB) masked.Secret {
 	t.Helper()
 	e.createUser(t, "root", access.RoleAdmin)
 	issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root")), account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
@@ -224,9 +225,9 @@ func (v vanishing) RemoveTOTP(ctx context.Context, c account.Client, p access.Pr
 	return v.accountAPI.RemoveTOTP(ctx, c, p, proof)
 }
 
-func (v vanishing) Passkeys(ctx context.Context, p access.Principal) ([]account.Passkey, error) {
+func (v vanishing) Passkeys(ctx context.Context, p access.Principal, req account.PageRequest) (account.Page[account.Passkey], error) {
 	v.drop(ctx, p)
-	return v.accountAPI.Passkeys(ctx, p)
+	return v.accountAPI.Passkeys(ctx, p, req)
 }
 
 func (v vanishing) Me(ctx context.Context, p access.Principal) (account.Me, error) {
@@ -239,17 +240,17 @@ func (v vanishing) UpdateProfile(ctx context.Context, p access.Principal, displa
 	return v.accountAPI.UpdateProfile(ctx, p, displayName)
 }
 
-func (v vanishing) RegenerateRecoveryCode(ctx context.Context, c account.Client, p access.Principal, proof account.SecondFactorProof) (access.Secret, error) {
+func (v vanishing) RegenerateRecoveryCode(ctx context.Context, c account.Client, p access.Principal, proof account.SecondFactorProof) (masked.Secret, error) {
 	v.drop(ctx, p)
 	return v.accountAPI.RegenerateRecoveryCode(ctx, c, p, proof)
 }
 
-func (v vanishing) SetPassword(ctx context.Context, c account.Client, p access.Principal, current, password access.Secret) (account.PasswordSet, error) {
+func (v vanishing) SetPassword(ctx context.Context, c account.Client, p access.Principal, current, password masked.Secret) (account.PasswordSet, error) {
 	v.drop(ctx, p)
 	return v.accountAPI.SetPassword(ctx, c, p, current, password)
 }
 
-func (v vanishing) RemovePassword(ctx context.Context, c account.Client, p access.Principal, current access.Secret) (account.Issued, error) {
+func (v vanishing) RemovePassword(ctx context.Context, c account.Client, p access.Principal, current masked.Secret) (account.Issued, error) {
 	v.drop(ctx, p)
 	return v.accountAPI.RemovePassword(ctx, c, p, current)
 }
@@ -295,7 +296,7 @@ func (x ending) drop(ctx context.Context, p access.Principal) {
 	_ = x.mem.DeleteSession(ctx, access.SessionRef{ID: p.SessionID, UserID: p.User.ID})
 }
 
-func (x ending) StepUpPassword(ctx context.Context, c account.Client, p access.Principal, password access.Secret) (account.Issued, error) {
+func (x ending) StepUpPassword(ctx context.Context, c account.Client, p access.Principal, password masked.Secret) (account.Issued, error) {
 	x.drop(ctx, p)
 	return x.accountAPI.StepUpPassword(ctx, c, p, password)
 }

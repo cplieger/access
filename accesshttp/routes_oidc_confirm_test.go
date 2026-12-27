@@ -47,7 +47,7 @@ func TestOIDCConfirmRoute(t *testing.T) {
 	notLinked := func(t *testing.T, o envOptions) (*env, *browser, *accesstest.IdP) {
 		t.Helper()
 		e := newEnv(t, o)
-		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		idp := e.useIdP(t, accesstest.IdPOptions{})
 		e.createUser(t, "root", access.RoleAdmin)
 		b := e.signedInBrowser(t, "alice")
 		if loc := location(t, e.signInFlow(t, b, idp, "")); loc != "/signin?oidc=not_linked" {
@@ -109,7 +109,7 @@ func TestOIDCConfirmRoute(t *testing.T) {
 	t.Run("other_provider_account", func(t *testing.T) {
 		e, b, _ := notLinked(t, envOptions{})
 		subject := "other-subject"
-		other := e.useIdP(t, accesstest.IdPOptions{Subject: &subject}, nil)
+		other := e.useIdP(t, accesstest.IdPOptions{Subject: &subject})
 		w := e.confirmLanding(t, b, other)
 		if loc := location(t, w); loc != "/signin?auth_error=auth_invalid_credentials" {
 			t.Errorf("confirm callback Location %q, want /signin?auth_error=auth_invalid_credentials", loc)
@@ -136,7 +136,7 @@ func TestOIDCConfirmRoute(t *testing.T) {
 	})
 	t.Run("silent_answer", func(t *testing.T) {
 		e, b, _ := notLinked(t, envOptions{})
-		stale := e.useIdP(t, accesstest.IdPOptions{AuthTimeOffset: -2 * time.Minute}, nil)
+		stale := e.useIdP(t, accesstest.IdPOptions{AuthTimeOffset: -2 * time.Minute})
 		w := e.confirmLanding(t, b, stale)
 		if loc := location(t, w); loc != "/signin?auth_error=auth_oidc_failed" {
 			t.Errorf("confirm callback Location %q, want /signin?auth_error=auth_oidc_failed", loc)
@@ -147,7 +147,7 @@ func TestOIDCConfirmRoute(t *testing.T) {
 	})
 	t.Run("plain_refused", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		e.useIdP(t, accesstest.IdPOptions{})
 		rt := e.route(t, "authOIDCStartConfirm")
 		w := do(rt, requestAt(plainOrigin, rt.Path, rt, ""))
 		e.requireRefused(t, w, access.CodeHTTPSRequired)
@@ -199,7 +199,7 @@ func TestPendingLinkSessionMounted(t *testing.T) {
 	}
 	t.Run("shared_browser", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		e.useIdP(t, accesstest.IdPOptions{})
 		b := e.signedInBrowser(t, "alice")
 		e.linkConfirmedIn(t, b)
 		copied, shown := held(t, e, b), b.attempt(t, e)
@@ -225,7 +225,7 @@ func TestPendingLinkSessionMounted(t *testing.T) {
 	})
 	t.Run("signed_in_and_out_after_a_signed_out_callback", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		e.useIdP(t, accesstest.IdPOptions{})
 		e.createUser(t, "bob", access.RoleUser)
 		b := newBrowser(t, e.notLinkedCookie(t))
 		signIn(t, e, b, "bob")
@@ -242,7 +242,7 @@ func TestPendingLinkSessionMounted(t *testing.T) {
 	})
 	t.Run("signed_in_after_the_callback", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		e.useIdP(t, accesstest.IdPOptions{})
 		e.createUser(t, "alice", access.RoleUser)
 		copied := e.confirmedCookie(t)
 		shown := e.attemptOf(t, copied)

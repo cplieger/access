@@ -10,6 +10,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 const (
@@ -121,7 +122,7 @@ type pending struct {
 	ceremony wiring.Ceremony
 	// ticketID is the pending sign-in a second-factor ceremony was begun
 	// for.
-	ticketID access.Secret
+	ticketID masked.Secret
 	user     access.User // the ceremony's user, the ticket's user (a draft's has ID zero), or zero for a sign-in ceremony
 	// sessionID is the session a session's own entry was begun on: a TOTP
 	// enrolment, adding a passkey or a passkey step-up.
@@ -142,7 +143,7 @@ func (v *pending) ownedBy(p *access.Principal) bool {
 // from a session or inside a pending sign-in.
 type enrolment struct {
 	issued time.Time
-	secret access.Secret
+	secret masked.Secret
 }
 
 type pendingEntry struct {

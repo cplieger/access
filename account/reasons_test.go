@@ -30,7 +30,7 @@ func TestReasonLists(t *testing.T) {
 		{"UsernameReasons", account.UsernameReasons(), []string{"empty", "disallowed_character", "too_long"}},
 		{"TextErrorReasons", account.TextErrorReasons(), []string{"empty", "disallowed_character", "too_long"}},
 		{"TextErrorFields", account.TextErrorFields(), []string{"label", "display_name"}},
-		{"LogFilterReasons", account.LogFilterReasons(), []string{"log_limit", "log_range", "log_kind", "log_id"}},
+		{"LogFilterReasons", account.LogFilterReasons(), []string{"log_kind", "log_id"}},
 		{"AppEntryReasons", account.AppEntryReasons(), []string{"app_kind", "app_detail", "app_method"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

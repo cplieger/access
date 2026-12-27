@@ -137,7 +137,7 @@ func TestReasonTable(t *testing.T) {
 		want = append(want, "code_invalid", "code_reused", "method_locked", "current_code_invalid")
 		want = append(want, account.UsernameReasons()...)
 		want = append(want, "label_empty", "label_disallowed_character", "label_too_long", "display_name_disallowed_character", "display_name_too_long")
-		want = append(want, "log_limit", "log_range", "log_kind", "log_id")
+		want = append(want, "log_kind", "log_id")
 		for _, r := range access.OriginRejections() {
 			want = append(want, string(r))
 		}

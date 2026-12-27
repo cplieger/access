@@ -1,7 +1,9 @@
-package printcheck
+package capture
 
 import (
 	"bytes"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -11,14 +13,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/access/internal/capture"
+	"github.com/cplieger/go/masked/maskedtest"
 )
 
 // Scan holds the dummy secrets a test used and the texts it read (log
 // records, error texts, events, stored entries), and reports every text
-// holding a secret in a form Leak names, or a code in a form Code names. A
-// report names the text's sink and the secret's label, never either text,
-// so a failure prints no secret. The zero value is ready.
+// holding a secret in a form maskedtest.Leak names, or a code in a form Code
+// names. A report names the text's sink and the secret's label, never either
+// text, so a failure prints no secret. The zero value is ready.
 type Scan struct {
 	secrets map[string]string // the secret's text to its label
 	codes   map[string]code   // the code's text to its label and forms
@@ -49,9 +51,9 @@ func (s *Scan) Add(label, secret string) {
 // Code records a one-time code under label. Its digits match in clear
 // only between non-digits, so a longer number holding them does not; its
 // other forms are hex, base64 and every byte percent-encoded
-// (RFC 3986 §2.1), escaping being a no-op on digits. Leak's HMAC pad forms
-// are left out: a code is no key, and its digits XOR 0x5c are lowercase
-// letters any text may hold.
+// (RFC 3986 §2.1), escaping being a no-op on digits. maskedtest.Leak's HMAC
+// pad forms are left out: a code is no key, and its digits XOR 0x5c are
+// lowercase letters any text may hold.
 func (s *Scan) Code(label, c string) {
 	if s.codes == nil {
 		s.codes = map[string]code{}
@@ -61,12 +63,31 @@ func (s *Scan) Code(label, c string) {
 		fmt.Fprintf(&upper, "%%%02X", b)
 		fmt.Fprintf(&lower, "%%%02x", b)
 	}
-	fs := slices.DeleteFunc(forms(c), func(f string) bool { return f == c })
+	h := hex.EncodeToString([]byte(c))
 	s.codes[c] = code{
 		clear: regexp.MustCompile(`(^|\D)` + regexp.QuoteMeta(c) + `(\D|$)`),
 		label: label,
-		forms: append(fs, upper.String(), lower.String()),
+		forms: append(base64Runs(c), h, strings.ToUpper(h), upper.String(), lower.String()),
 	}
+}
+
+// base64Runs returns every run of base64 characters, standard and URL
+// alphabets, that text alone determines at each of the three byte offsets
+// it can start at inside a longer encoded value (RFC 4648 §4 and §5).
+func base64Runs(text string) []string {
+	var out []string
+	for _, enc := range []*base64.Encoding{base64.RawStdEncoding, base64.RawURLEncoding} {
+		for offset := range 3 {
+			encoded := enc.EncodeToString(append(make([]byte, offset), text...))
+			// A character covers 6 bits: skip those that hold a prefix bit and
+			// stop before the one that would hold a bit of what follows text.
+			start, end := (8*offset+5)/6, 8*(offset+len(text))/6
+			if start < end {
+				out = append(out, encoded[start:end])
+			}
+		}
+	}
+	return out
 }
 
 func (c *code) in(text string) bool {
@@ -89,7 +110,7 @@ func (s *Scan) Check(tb testing.TB) {
 		n := read[x.what]
 		read[x.what]++
 		for _, secret := range slices.Sorted(maps.Keys(s.secrets)) {
-			if Leak(x.text, secret) {
+			if maskedtest.Leak(x.text, secret) {
 				tb.Errorf("%s %d holds %s", x.what, n, s.secrets[secret])
 			}
 		}
@@ -103,7 +124,7 @@ func (s *Scan) Check(tb testing.TB) {
 
 // Records is every record of recs as slog's text and JSON handlers write
 // it, so each attribute's LogValue resolves as an app's handler would.
-func Records(tb testing.TB, recs ...*capture.Recorder) []string {
+func Records(tb testing.TB, recs ...*Recorder) []string {
 	tb.Helper()
 	var out []string
 	for _, rec := range recs {

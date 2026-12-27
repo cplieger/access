@@ -12,7 +12,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/cplieger/access/internal/printcheck"
 	"pgregory.net/rapid"
 )
 
@@ -267,7 +266,7 @@ func TestGenerateAPIKeyPrinting(t *testing.T) {
 	}
 	t.Run("type_graph", func(t *testing.T) {
 		t.Parallel()
-		checkTypes(t, printcheck.Allow{Fields: []string{"access.GeneratedKey.DisplayPrefix", "access.GeneratedKey.DisplaySuffix"}},
+		checkTypes(t, []string{"access.GeneratedKey.DisplayPrefix", "access.GeneratedKey.DisplaySuffix"}, nil,
 			reflect.TypeFor[*GeneratedKey]())
 	})
 }

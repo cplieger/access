@@ -10,7 +10,7 @@ import (
 )
 
 // Every password or token field of a request is a string: the handler's
-// first statement wraps it in access.NewSecret, and an empty one is missing.
+// first statement wraps it in masked.NewSecret, and an empty one is missing.
 // No request struct is printed, logged, stored or passed on.
 
 // SetupPasswordRequest is authSetupPassword's body.
@@ -105,7 +105,7 @@ type RegisterPasskeyBeginRequest struct {
 	Username string `json:"username"`
 }
 
-// RedirectRequest is the OIDC link and step-up starts' body.
+// RedirectRequest is the OIDC sign-in, link and step-up starts' body.
 type RedirectRequest struct {
 	Redirect string `json:"redirect,omitempty"` // the app's return path, at most access.MaxOIDCRedirectBytes
 }
@@ -172,12 +172,12 @@ type OwnerRequest struct {
 
 // SSORequest is authAdminSSOApply's body.
 type SSORequest struct {
-	Mode account.SSOModeName `json:"mode"`
+	Mode account.SSOMode `json:"mode"`
 }
 
 // SSOReadinessQuery is authAdminSSOReadiness's query.
 type SSOReadinessQuery struct {
-	Mode account.SSOModeName `json:"mode"`
+	Mode account.SSOMode `json:"mode"`
 }
 
 // Readiness is account.Readiness: what a change of the SSO mode would do.
@@ -210,10 +210,10 @@ type StateResponse struct {
 	HTTPSOrigin string `json:"https_origin,omitempty"`
 	// OIDCProvider is account.State's; absent while single sign-on is
 	// unwired or its provider is not built.
-	OIDCProvider string              `json:"oidc_provider,omitempty"`
-	SSO          account.SSOModeName `json:"sso"` // the stored SSO mode
+	OIDCProvider string          `json:"oidc_provider,omitempty"`
+	SSO          account.SSOMode `json:"sso"` // the SSO mode in force
 	// Registration is account.State's: "off" in a single-user app, before
-	// owner setup and under the stored mode SSOOnly.
+	// owner setup and under SSOOnly.
 	Registration  account.RegistrationModeName `json:"registration"`
 	HTTPSRequired []account.HTTPSFeature       `json:"https_required"`
 	// PasswordLength is the bounds [access.ValidatePasswordLength] enforces.
@@ -387,7 +387,7 @@ type PasskeyRegisteredResponse struct {
 	Passkey      PasskeyView `json:"passkey"`
 }
 
-// OIDCStartResponse is the link, step-up and invite starts' answer.
+// OIDCStartResponse is every OIDC start's answer.
 type OIDCStartResponse struct {
 	URL string `json:"url"`
 }
@@ -460,7 +460,7 @@ type MeResponse struct {
 	Methods     MethodsView        `json:"methods"`
 	User        UserView           `json:"user"`
 	CanLinkOIDC bool               `json:"can_link_oidc"`
-	// SSOOnly is account.Me.SSOOnly: the stored SSO mode keeps this user's
+	// SSOOnly is account.Me.SSOOnly: the SSO mode in force keeps this user's
 	// local methods dormant.
 	SSOOnly    bool `json:"sso_only"`
 	Owner      bool `json:"owner"`
@@ -582,15 +582,15 @@ type LogEntryView struct {
 	Detail     string           `json:"detail,omitempty"`
 	// SSOMode and PreviousSSOMode are an sso_mode_changed entry's new and
 	// old mode; absent on every other kind.
-	SSOMode         account.SSOModeName `json:"sso_mode,omitempty"`
-	PreviousSSOMode account.SSOModeName `json:"previous_sso_mode,omitempty"`
-	SessionIDs      []string            `json:"session_ids,omitempty"`
-	Actor           LogActorView        `json:"actor"`
-	Seq             int64               `json:"seq"`
-	UserID          int64               `json:"user_id,omitempty"`
-	KeyID           int64               `json:"key_id,omitempty"`
-	PasskeyID       int64               `json:"passkey_id,omitempty"`
-	Trusted         bool                `json:"trusted,omitempty"`
+	SSOMode         account.SSOMode `json:"sso_mode,omitempty"`
+	PreviousSSOMode account.SSOMode `json:"previous_sso_mode,omitempty"`
+	SessionIDs      []string        `json:"session_ids,omitempty"`
+	Actor           LogActorView    `json:"actor"`
+	Seq             int64           `json:"seq"`
+	UserID          int64           `json:"user_id,omitempty"`
+	KeyID           int64           `json:"key_id,omitempty"`
+	PasskeyID       int64           `json:"passkey_id,omitempty"`
+	Trusted         bool            `json:"trusted,omitempty"`
 }
 
 // LogActorView is who made a logged change, with the display data the
@@ -606,11 +606,6 @@ type LogActorView struct {
 }
 
 // A query struct's JSON names are its query keys (query.go).
-
-// OIDCSignInQuery is authOIDCStartSignIn's query.
-type OIDCSignInQuery struct {
-	Redirect string `json:"redirect,omitempty"`
-}
 
 // OIDCCallbackQuery is what the IdP sends on its redirect (RFC 6749
 // sections 4.1.2 and 4.1.2.1). It converts to access.OIDCCallback, which compiles
@@ -634,9 +629,7 @@ type AdminSecurityLogQuery struct {
 	User        int64  `json:"user,omitempty"`         // LogFilter.UserID
 	Actor       int64  `json:"actor,omitempty"`        // LogFilter.ActorUserID
 	ActorKey    int64  `json:"actor_key,omitempty"`    // LogFilter.ActorKeyID
-	After       int64  `json:"after,omitempty"`        // LogFilter.AfterSeq
-	Before      int64  `json:"before,omitempty"`       // LogFilter.BeforeSeq
-	Limit       int64  `json:"limit,omitempty"`        // LogFilter.Limit
+	Limit       int64  `json:"limit,omitempty"`        // PageRequest.Limit
 	OldestFirst bool   `json:"oldest_first,omitempty"` // LogFilter.OldestFirst
 }
 
@@ -688,7 +681,7 @@ func passkeyView(pk *account.Passkey) PasskeyView {
 func stateResponse(st *account.State) StateResponse {
 	return StateResponse{
 		SetupRequired: st.SetupRequired, PasswordLogin: st.PasswordLogin, Passkeys: st.Passkeys, Secure: st.Secure,
-		HTTPSRequired: append([]account.HTTPSFeature{}, st.HTTPSRequired...), HTTPSOrigin: st.HTTPSOrigin, OIDCProvider: st.OIDCProvider, SSO: st.SSO.Name(),
+		HTTPSRequired: append([]account.HTTPSFeature{}, st.HTTPSRequired...), HTTPSOrigin: st.HTTPSOrigin, OIDCProvider: st.OIDCProvider, SSO: st.SSO,
 		TOTP: st.TOTP, Registration: st.Registration.Name(),
 		PasswordLength: PasswordLengthView{Min: access.PasswordMinLength, Max: access.PasswordMaxLength},
 	}
@@ -728,9 +721,9 @@ func tokenView(l *account.ListedToken) TokenView {
 
 // securityLogView is p on the wire, Entries never nil.
 func securityLogView(p *account.LogPage) SecurityLogView {
-	entries := make([]LogEntryView, 0, len(p.Entries))
-	for i := range p.Entries {
-		entries = append(entries, logEntryView(&p.Entries[i]))
+	entries := make([]LogEntryView, 0, len(p.Items))
+	for i := range p.Items {
+		entries = append(entries, logEntryView(&p.Items[i]))
 	}
 	classes := make([]LogClassView, 0, len(p.Classes))
 	for _, c := range p.Classes {
@@ -754,7 +747,7 @@ func logEntryView(e *account.LogEntry) LogEntryView {
 		v.IP = e.IP.String()
 	}
 	if ev.Kind == account.EventSSOModeChanged {
-		v.SSOMode, v.PreviousSSOMode = ev.SSOMode.Name(), ev.PreviousSSOMode.Name()
+		v.SSOMode, v.PreviousSSOMode = ev.SSOMode, ev.PreviousSSOMode
 	}
 	return v
 }

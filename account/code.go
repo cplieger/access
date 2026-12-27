@@ -10,6 +10,7 @@ import (
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 // The code inputs a MalformedError names.
@@ -112,7 +113,10 @@ func (s *Service) countIn(ctx context.Context, tx Tx, ch *codeCheck) (counted, e
 		return counted{}, refuse(ch.missing)
 	}
 	secret, _, err := s.openTOTP(&rec)
-	if err != nil {
+	switch {
+	case errors.Is(err, sealed.ErrNoKey):
+		return counted{}, err
+	case err != nil:
 		return counted{unopenable: true}, refuse(ErrSecondFactorUnavailable)
 	}
 	got := counted{record: rec.CreatedAt}
@@ -169,7 +173,10 @@ func (s *Service) commitCode(ctx context.Context, tx Tx, ch *codeCheck, m codeMa
 		return false, refuse(&CodeError{Reason: ReasonCodeReused})
 	}
 	secret, _, err := s.openTOTP(&rec)
-	if err != nil {
+	switch {
+	case errors.Is(err, sealed.ErrNoKey):
+		return false, err
+	case err != nil:
 		return false, refuse(ErrSecondFactorUnavailable)
 	}
 	if rec.Sealed, err = s.sealTOTP(ch.userID, secret); err != nil {
@@ -183,17 +190,20 @@ func (s *Service) commitCode(ctx context.Context, tx Tx, ch *codeCheck, m codeMa
 }
 
 // totpPurpose is the at-rest purpose of userID's TOTP secret, so a record
-// copied onto another user's row does not open.
-func totpPurpose(userID int64) string { return "totp:" + strconv.FormatInt(userID, 10) }
-
-// sealTOTP seals secret at rest for userID under the sealer's first key.
-func (s *Service) sealTOTP(userID int64, secret []byte) (string, error) {
-	return s.totp.Sealer.SealAtRest(totpPurpose(userID), secret)
+// copied onto another user's row does not open: one variable part after a
+// fixed prefix, so no two user IDs share a purpose.
+func totpPurpose(userID int64) sealed.Purpose {
+	return sealed.Purpose("access/totp/" + strconv.FormatInt(userID, 10))
 }
 
-// openTOTP opens rec's secret; current reports the first key opened it.
+// sealTOTP seals secret at rest for userID under Config.Sealer's current key.
+func (s *Service) sealTOTP(userID int64, secret []byte) (string, error) {
+	return s.sealer.SealAtRest(totpPurpose(userID), secret)
+}
+
+// openTOTP opens rec's secret; current reports the current key opened it.
 func (s *Service) openTOTP(rec *access.TOTP) (secret []byte, current bool, err error) {
-	return s.totp.Sealer.OpenAtRest(totpPurpose(rec.UserID), rec.Sealed)
+	return s.sealer.OpenAtRest(totpPurpose(rec.UserID), rec.Sealed)
 }
 
 // proven is a verified code or assertion: a code's match, which the site's

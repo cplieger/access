@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/masked"
 )
 
 const (
@@ -35,7 +36,7 @@ func newRP(t testing.TB) *webauthn.RelyingParty {
 func newProvider(t testing.TB, idp *accesstest.IdP) *oidc.Provider {
 	t.Helper()
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
-		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
+		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: masked.NewSecret(idp.ClientSecret()),
 		RedirectURL: "https://" + rpID + "/auth/oidc/callback", HTTPClient: &http.Client{Timeout: 10 * time.Second}, Name: "Authelia",
 	})
 	if err != nil {
@@ -210,7 +211,7 @@ func TestLastMethodUsable(t *testing.T) {
 		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 		seed(t, p, u)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
-		_, err := p.svc.RemovePassword(t.Context(), localClient, pr, access.NewSecret(goodPassword))
+		_, err := p.svc.RemovePassword(t.Context(), localClient, pr, masked.NewSecret(goodPassword))
 		stored := storedUser(t, p.mem, u.ID)
 		switch {
 		case err == nil && !stored.PasswordHash.IsZero():
@@ -305,7 +306,7 @@ func TestLastMethodUsable(t *testing.T) {
 		}},
 		{name: "password_removal_passes_the_store_then_its_update_tx", run: func(t *testing.T) error {
 			store, updates, usable := removalTxs(t, rp, func(p *pwFixture, _ *access.User, pr access.Principal, _ access.PasskeyCredential) error {
-				_, err := p.svc.RemovePassword(t.Context(), localClient, pr, access.NewSecret(goodPassword))
+				_, err := p.svc.RemovePassword(t.Context(), localClient, pr, masked.NewSecret(goodPassword))
 				return err
 			})
 			if len(usable) < 2 {
@@ -400,7 +401,7 @@ func TestLastMethodUsableSeesTheUpdate(t *testing.T) {
 		}
 	})
 	ctx := context.WithValue(t.Context(), ctxMarker{}, "removal")
-	if _, err := p.svc.RemovePassword(ctx, localClient, pr, access.NewSecret(goodPassword)); err != nil {
+	if _, err := p.svc.RemovePassword(ctx, localClient, pr, masked.NewSecret(goodPassword)); err != nil {
 		t.Fatalf("RemovePassword = %v", err)
 	}
 	mu.Lock()
@@ -433,7 +434,7 @@ func TestLastMethodConcurrent(t *testing.T) {
 		usable access.PasskeyCredential
 	}
 	removePassword := func(t *testing.T, f fixture) error {
-		_, err := f.p.svc.RemovePassword(t.Context(), localClient, f.pr, access.NewSecret(goodPassword))
+		_, err := f.p.svc.RemovePassword(t.Context(), localClient, f.pr, masked.NewSecret(goodPassword))
 		return err
 	}
 	removePasskey := func(t *testing.T, f fixture) error {

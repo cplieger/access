@@ -16,6 +16,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 func sweepFailures(t *testing.T, svc *account.Service) {
@@ -157,11 +158,11 @@ func TestFailureNames(t *testing.T) {
 		fs := newFaultStore()
 		p := newPW(t, pwOptions{store: fs})
 		p.failN(t, localClient, "alice", 1)
-		mac := hmac.New(sha256.New, testFailureKey)
+		mac := hmac.New(sha256.New, storedFailureKey(t, p.mem, p.cfg.Sealer))
 		mac.Write([]byte("alice"))
 		want := hex.EncodeToString(mac.Sum(nil))
 		if rec, found, err := p.mem.AuthFailure(t.Context(), account.FailureRef{Name: want, Method: access.MethodPassword}); err != nil || !found || rec.Count != 1 {
-			t.Errorf("record under hex(HMAC-SHA256(FailureKey, name)) = %+v, %t, %v; want count 1", rec, found, err)
+			t.Errorf("record under hex(HMAC-SHA256(the stored failure key, name)) = %+v, %t, %v; want count 1", rec, found, err)
 		}
 		for _, c := range fs.recorded() {
 			if c.name != "UserByUsername" && strings.Contains(c.arg, "alice") {
@@ -174,7 +175,7 @@ func TestFailureNames(t *testing.T) {
 		p := newPW(t, pwOptions{})
 		p.failN(t, localClient, "alice", 3)
 		cfg := otherProcess(t, p.cfg)
-		cfg.FailureKey = []byte("another-failure-key-of-32-bytes!")
+		storeFailureKey(t, p.mem, cfg.Sealer, []byte("another-failure-key-of-32-bytes!"))
 		other, err := account.New(t.Context(), cfg)
 		if err != nil {
 			t.Fatalf("New: %v", err)
@@ -183,7 +184,7 @@ func TestFailureNames(t *testing.T) {
 		if rec, found := record(t, p.mem, other, "alice", false); found {
 			t.Errorf("a Service under another key reads %+v, want no record", rec)
 		}
-		if _, err := completed(other.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "alice", Password: access.NewSecret(wrongPassword)})); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := completed(other.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "alice", Password: masked.NewSecret(wrongPassword)})); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("PasswordLogin: %v", err)
 		}
 		if rec, _ := record(t, p.mem, other, "alice", false); rec.Count != 1 {

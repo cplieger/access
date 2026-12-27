@@ -10,6 +10,8 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 // unwiredWorld is a Service with passkeys wired and TOTP unwired, under
@@ -31,7 +33,7 @@ func newUnwiredWorld(t *testing.T) *unwiredWorld {
 	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	f.enrol(t, alice, accesstest.NewPasskeyDevice(t))
 	storeRecoveryCode(t, f.mem, alice)
-	secret := sealTOTP(t, f.mem, access.NewEphemeralSealer(), alice)
+	secret := sealTOTP(t, f.mem, sealed.NewEphemeral(), alice)
 	stored, _ := totpRecord(t, f.mem, alice.ID)
 	return &unwiredWorld{pkFixture: f, alice: alice, pr: f.sessionPrincipal(t, alice, time.Now()), secret: secret, stored: stored}
 }
@@ -56,7 +58,7 @@ func (w *unwiredWorld) untouched(t *testing.T) {
 // opened, and the operations on stored records keep working.
 func TestTOTPUnwired(t *testing.T) {
 	t.Parallel()
-	ticket := access.NewSecret("any-ticket")
+	ticket := masked.NewSecret("any-ticket")
 	for _, tc := range []struct {
 		name string
 		call func(t *testing.T, w *unwiredWorld) error
@@ -87,10 +89,6 @@ func TestTOTPUnwired(t *testing.T) {
 		}},
 		{"PendingTOTPFinish", func(t *testing.T, w *unwiredWorld) error {
 			_, err := w.svc.PendingTOTPFinish(t.Context(), localClient, ticket, "123456")
-			return err
-		}},
-		{"ResealTOTP", func(t *testing.T, w *unwiredWorld) error {
-			_, _, err := w.svc.ResealTOTP(t.Context())
 			return err
 		}},
 		{"RegenerateRecoveryCode_code_proof", func(t *testing.T, w *unwiredWorld) error {

@@ -14,6 +14,8 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 // opClass is the principal an operation admits: the class of the accesshttp
@@ -52,7 +54,7 @@ type opWorld struct {
 	// client is the Client every call is made from; a prep arranges its
 	// records from localClient.
 	client account.Client
-	sealer *access.Sealer // Config.TOTP.Sealer
+	sealer *sealed.Sealer // Config.Sealer
 	// census makes an out-of-band operation's Actor As(p) for every p,
 	// the zero principal included.
 	census bool
@@ -69,7 +71,7 @@ type worldOptions struct {
 
 func newOpWorld(t *testing.T, o worldOptions) *opWorld {
 	t.Helper()
-	w := &opWorld{fs: newFaultStore(), devs: map[int64]*accesstest.PasskeyDevice{}, client: localClient, sealer: access.NewEphemeralSealer()}
+	w := &opWorld{fs: newFaultStore(), devs: map[int64]*accesstest.PasskeyDevice{}, client: localClient, sealer: sealed.NewEphemeral()}
 	rules := func() account.Rules {
 		r := keyRules()
 		r.SetupTokenRequired = tokenless
@@ -81,7 +83,7 @@ func newOpWorld(t *testing.T, o worldOptions) *opWorld {
 		return r
 	}
 	opts := options{store: w.fs, rules: rules, edit: func(c *account.Config) {
-		c.TOTP = account.TOTPConfig{Sealer: w.sealer, Issuer: testIssuer}
+		c.Sealer, c.TOTP = w.sealer, account.TOTPConfig{Issuer: testIssuer}
 		if o.policy != nil {
 			c.Policy = o.policy
 		}
@@ -186,7 +188,7 @@ func (w *opWorld) otherSessions(t *testing.T, u *access.User, except string) []s
 // pendingTicket gives alice a TOTP record and answers her pending sign-in
 // from w.client, or from localClient where w.client's step 1 is refused,
 // with the record's secret.
-func (w *opWorld) pendingTicket(t *testing.T) (access.Secret, []byte) {
+func (w *opWorld) pendingTicket(t *testing.T) (masked.Secret, []byte) {
 	t.Helper()
 	secret := sealTOTP(t, w.mem, w.sealer, w.alice)
 	for _, c := range []account.Client{w.client, localClient} {
@@ -196,7 +198,7 @@ func (w *opWorld) pendingTicket(t *testing.T) (access.Secret, []byte) {
 		}
 	}
 	t.Fatal("alice's step 1 answered no pending sign-in")
-	return access.Secret{}, nil
+	return masked.Secret{}, nil
 }
 
 // secondPasskey begins alice's passkey second step from localClient and
@@ -217,7 +219,7 @@ func (w *opWorld) secondPasskey(t *testing.T) (account.PendingCeremony, []byte) 
 
 // recoveryTicket gives alice a TOTP record and a recovery code, and
 // answers her pending sign-in from localClient with that code.
-func (w *opWorld) recoveryTicket(t *testing.T) (access.Secret, string) {
+func (w *opWorld) recoveryTicket(t *testing.T) (masked.Secret, string) {
 	t.Helper()
 	sealTOTP(t, w.mem, w.sealer, w.alice)
 	const code = "7K3M9QW2XZ8R4T6V"
@@ -237,7 +239,7 @@ func (w *opWorld) recoveryTicket(t *testing.T) (access.Secret, string) {
 
 // recoveredTicket is alice's NextEnrol ticket after her recovery code
 // matched, from localClient.
-func (w *opWorld) recoveredTicket(t *testing.T) access.Secret {
+func (w *opWorld) recoveredTicket(t *testing.T) masked.Secret {
 	t.Helper()
 	ticket, code := w.recoveryTicket(t)
 	out, err := w.svc.SignInWithRecoveryCode(t.Context(), localClient, ticket, code)
@@ -250,7 +252,7 @@ func (w *opWorld) recoveredTicket(t *testing.T) access.Secret {
 // setCredentialTicket issues alice a temporary password out of band and
 // answers her NextSetCredential ticket, from c when its step 1 answers one,
 // else from localClient.
-func (w *opWorld) setCredentialTicket(t *testing.T, c account.Client) access.Secret {
+func (w *opWorld) setCredentialTicket(t *testing.T, c account.Client) masked.Secret {
 	t.Helper()
 	issued, err := w.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("socket"), w.alice.ID, account.TemporaryPasswordOptions{})
 	if err != nil {
@@ -263,7 +265,7 @@ func (w *opWorld) setCredentialTicket(t *testing.T, c account.Client) access.Sec
 		}
 	}
 	t.Fatal("alice's temporary password answered no pending sign-in")
-	return access.Secret{}
+	return masked.Secret{}
 }
 
 // recoveryEvents are a recovered enrolment's finish's entries before the
@@ -367,7 +369,7 @@ func publicOperations() []operation {
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
-					in, err = completed(w.svc.SetupWithPassword(ctx, w.client, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}))
+					in, err = completed(w.svc.SetupWithPassword(ctx, w.client, account.SetupPassword{Username: "owner", Password: masked.NewSecret(goodPassword)}))
 					return err
 				},
 				want: func() []account.Event { return setupEvents(in, access.MethodPassword) },
@@ -377,7 +379,7 @@ func publicOperations() []operation {
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) error {
-					out, err := w.svc.RegisterPassword(ctx, w.client, account.Registration{Username: w.name("newcomer"), Password: access.NewSecret(goodPassword)})
+					out, err := w.svc.RegisterPassword(ctx, w.client, account.Registration{Username: w.name("newcomer"), Password: masked.NewSecret(goodPassword)})
 					in = out.SignedIn
 					return err
 				},
@@ -527,7 +529,7 @@ func publicOperations() []operation {
 			ticket := w.setCredentialTicket(t, w.client)
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.SetCredentialPassword(ctx, w.client, ticket, access.NewSecret("a-password-of-alices-own-9"))
+					_, err := w.svc.SetCredentialPassword(ctx, w.client, ticket, masked.NewSecret("a-password-of-alices-own-9"))
 					return err
 				},
 				want: func() []account.Event {
@@ -630,7 +632,7 @@ func publicOperations() []operation {
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
-					in, err = completed(w.svc.AcceptInvitePassword(ctx, w.client, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)}))
+					in, err = completed(w.svc.AcceptInvitePassword(ctx, w.client, account.AcceptInvite{Token: inv.Plaintext, Password: masked.NewSecret(goodPassword)}))
 					return err
 				},
 				want: func() []account.Event {
@@ -810,7 +812,10 @@ func sessionOperations() []operation {
 			}
 		}},
 		{name: "Passkeys", class: classSession, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
-			return opCall{run: func(ctx context.Context) error { _, err := w.svc.Passkeys(ctx, p); return err }, want: none}
+			return opCall{run: func(ctx context.Context) error {
+				_, err := items(w.svc.Passkeys(ctx, p, account.PageRequest{}))
+				return err
+			}, want: none}
 		}},
 		{name: "RenamePasskey", class: classSession, transport: plainRefused, direct: true, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			id := w.storedPasskey(t, w.owner(t, p))
@@ -820,7 +825,10 @@ func sessionOperations() []operation {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.WebAuthnSignals(ctx, p); return err }, want: none}
 		}},
 		{name: "Sessions", class: classSession, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
-			return opCall{run: func(ctx context.Context) error { _, err := w.svc.Sessions(ctx, p); return err }, want: none}
+			return opCall{run: func(ctx context.Context) error {
+				_, err := items(w.svc.Sessions(ctx, p, account.PageRequest{}))
+				return err
+			}, want: none}
 		}},
 		{name: "RenameSession", class: classSession, transport: plainRefused, direct: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error {
@@ -836,7 +844,10 @@ func sessionOperations() []operation {
 			}
 		}},
 		{name: "APIKeys", class: classOwnKeys, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
-			return opCall{run: func(ctx context.Context) error { _, err := w.svc.APIKeys(ctx, p); return err }, want: none}
+			return opCall{run: func(ctx context.Context) error {
+				_, err := items(w.svc.APIKeys(ctx, p, account.PageRequest{}))
+				return err
+			}, want: none}
 		}},
 		{name: "RenameAPIKey", class: classOwnKeys, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			k, label := w.storedKey(t, w.owner(t, p), "read"), w.name("renamed ")
@@ -860,7 +871,7 @@ func recentOperations() []operation {
 			others := w.otherSessions(t, u, p.SessionID)
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.SetPassword(ctx, w.client, p, access.NewSecret(goodPassword), access.NewSecret(newPassword))
+					_, err := w.svc.SetPassword(ctx, w.client, p, masked.NewSecret(goodPassword), masked.NewSecret(newPassword))
 					return err
 				},
 				want: func() []account.Event {
@@ -882,7 +893,7 @@ func recentOperations() []operation {
 			}
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.RemovePassword(ctx, w.client, p, access.NewSecret(goodPassword))
+					_, err := w.svc.RemovePassword(ctx, w.client, p, masked.NewSecret(goodPassword))
 					return err
 				},
 				want: events(account.Event{Kind: account.EventPasswordRemoved, UserID: u.ID, Method: access.MethodPassword, Actor: actorOf(p)}),
@@ -997,16 +1008,28 @@ func recentOperations() []operation {
 func adminOperations() []operation {
 	return []operation{
 		{name: "Users", class: classAdminScope, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpListUsers}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
-			return opCall{run: func(ctx context.Context) error { _, err := w.svc.Users(ctx, p, account.UserFilter{}); return err }, want: none, actor: actorOf(p)}
+			return opCall{run: func(ctx context.Context) error {
+				_, err := items(w.svc.Users(ctx, p, account.UserFilter{}, account.PageRequest{}))
+				return err
+			}, want: none, actor: actorOf(p)}
 		}},
 		{name: "AllAPIKeys", class: classAdminScope, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpManageAllKeys}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
-			return opCall{run: func(ctx context.Context) error { _, err := w.svc.AllAPIKeys(ctx, account.As(p)); return err }, want: none, actor: actorOf(p)}
+			return opCall{run: func(ctx context.Context) error {
+				_, err := items(w.svc.AllAPIKeys(ctx, account.As(p), account.PageRequest{}))
+				return err
+			}, want: none, actor: actorOf(p)}
 		}},
 		{name: "Tokens", class: classAdminScope, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpListUsers}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
-			return opCall{run: func(ctx context.Context) error { _, err := w.svc.Tokens(ctx, p); return err }, want: none, actor: actorOf(p)}
+			return opCall{run: func(ctx context.Context) error {
+				_, err := items(w.svc.Tokens(ctx, p, account.PageRequest{}))
+				return err
+			}, want: none, actor: actorOf(p)}
 		}},
 		{name: "SecurityLog", class: classAdminScope, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpListUsers}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
-			return opCall{run: func(ctx context.Context) error { _, err := w.svc.SecurityLog(ctx, p, account.LogFilter{}); return err }, want: none, actor: actorOf(p)}
+			return opCall{run: func(ctx context.Context) error {
+				_, err := w.svc.SecurityLog(ctx, p, account.LogFilter{}, account.PageRequest{})
+				return err
+			}, want: none, actor: actorOf(p)}
 		}},
 		{name: "RevokeAnyAPIKey", class: classAdminScope, transport: plainRefused, asks: []account.Operation{account.OpManageAllKeys}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			k := w.storedKey(t, w.alice, "read")
@@ -1064,12 +1087,6 @@ func adminOperations() []operation {
 					account.Event{Kind: account.EventTemporaryPasswordWithdrawn, UserID: u.ID, Actor: actorOf(p)},
 					account.Event{Kind: account.EventSSOModeChanged, SSOMode: account.SSOAlongside, PreviousSSOMode: account.SSOOnly, Actor: actorOf(p)},
 				),
-			}
-		}},
-		{name: "MigrateSSO", class: classPublic, transport: plainAllowed, prep: func(_ *testing.T, w *opWorld, _ access.Principal) opCall {
-			return opCall{
-				run:  func(ctx context.Context) error { return w.svc.MigrateSSO(ctx, account.SSOForLinked) },
-				want: events(account.Event{Kind: account.EventSSOModeChanged, SSOMode: account.SSOForLinked, Actor: account.EventActor{OutOfBand: "migration"}}),
 			}
 		}},
 		{name: "SetOwner", class: classRecentAuth, transport: plainRefused, ownerOnly: true, asks: []account.Operation{account.OpSetOwner}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {

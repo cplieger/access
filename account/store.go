@@ -44,10 +44,11 @@ type SessionStore interface {
 	// LastIP included, and returns nil (rule 21).
 	UpdateSessionActivity(ctx context.Context, tokenHash access.Hash, act access.SessionActivity) error
 	// RotateSession writes rot.Next over the session (rot.UserID, rot.ID),
-	// atomically; Next keeps that ID and user, and the stored LastActivity
-	// and LastIP stay when the stored LastActivity is after Next's (rule 21).
-	// ErrNotFound when no session of that user has that ID, or when
-	// ExpectHash is non-zero and not Equal to the session's TokenHash.
+	// atomically; Next keeps that ID and user and may keep its TokenHash,
+	// and the stored LastActivity and LastIP stay when the stored
+	// LastActivity is after Next's (rule 21). ErrNotFound when no session
+	// of that user has that ID, or when ExpectHash is non-zero and not
+	// Equal to the session's TokenHash.
 	RotateSession(ctx context.Context, rot Rotation) error
 	UpdateSessionLabel(ctx context.Context, ref access.SessionRef, label string) error
 	DeleteSession(ctx context.Context, ref access.SessionRef) error
@@ -150,13 +151,30 @@ type TemporaryPasswordStore interface {
 	DeleteTemporaryPassword(ctx context.Context, userID int64) error // idempotent
 }
 
-// SSOModeStore holds the one stored [SSOMode] and whether it was ever set
-// (rule 26).
+// SSOModeStore holds the one stored [SSOMode] (rule 26).
 type SSOModeStore interface {
-	// SSOMode answers SSOAlongside and set false until a SetSSOMode
-	// commits.
-	SSOMode(ctx context.Context) (mode SSOMode, set bool, err error)
+	// SSOMode answers the zero SSOMode, which is no mode, until a
+	// SetSSOMode commits.
+	SSOMode(ctx context.Context) (SSOMode, error)
 	SetSSOMode(ctx context.Context, mode SSOMode) error
+}
+
+// SessionPolicy is the session policy a [Service] last applied to the
+// store's sessions: the timeouts every live session's caps are at or below,
+// and whether the second-factor rule was on. access writes it; no setting of
+// the app carries it.
+type SessionPolicy struct {
+	Timeouts            access.SessionTimeouts
+	RequireSecondFactor bool
+}
+
+// SessionPolicyStore holds the one stored [SessionPolicy] and whether one
+// was ever set (rule 27).
+type SessionPolicyStore interface {
+	// SessionPolicy answers the zero SessionPolicy and set false until a
+	// SetSessionPolicy commits.
+	SessionPolicy(ctx context.Context) (p SessionPolicy, set bool, err error)
+	SetSessionPolicy(ctx context.Context, p SessionPolicy) error
 }
 
 // AttributionStore holds the append-only key attribution records. It has
@@ -206,6 +224,11 @@ type FailureStore interface {
 	// PruneAuthFailures removes every record whose Name is not in keep and
 	// returns how many it removed.
 	PruneAuthFailures(ctx context.Context, keep []string) (int64, error)
+	// FailureKey returns the stored failure key, a sealed value access
+	// wrote, with found false until a SetFailureKey commits (rule 28).
+	FailureKey(ctx context.Context) (sealed string, found bool, err error)
+	// SetFailureKey stores sealed over any value held (rule 28).
+	SetFailureKey(ctx context.Context, sealed string) error
 }
 
 // LogStore holds the append-only security log ([LogEntry]). It has no
@@ -263,9 +286,11 @@ type Tx interface {
 	SecondFactorStore
 	TemporaryPasswordStore
 	SSOModeStore
+	SessionPolicyStore
 	AttributionStore
 	FailureStore
 	LogStore
+	GenerationStore
 }
 
 // Sweeper holds the three cleanups the background sweep calls, each a

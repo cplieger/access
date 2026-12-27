@@ -1,64 +1,80 @@
 package account
 
 import (
-	"cmp"
 	"context"
+	"encoding/binary"
 	"slices"
+	"strconv"
 
 	"github.com/cplieger/access"
 )
 
-// The SecurityLog page sizes.
-const (
-	DefaultLogPage = 50  // a LogFilter's zero Limit
-	MaxLogPage     = 500 // the largest Limit, and the size of each store read
-)
-
-// maxSeq is the largest Seq a store assigns (rule 22: JSON's exact
-// integer range).
-const maxSeq = 1<<53 - 1
-
-// LogFilter narrows SecurityLog; the zero value is the newest DefaultLogPage
-// entries of every kind, app entries included.
+// LogFilter narrows SecurityLog; the zero value is every entry of every
+// kind, app entries included, newest first. Kinds is a set: its order and
+// repeats change neither the answer nor which cursors open.
 type LogFilter struct {
-	Kinds               []EventKind // library or app kinds; nil is every kind
-	AfterSeq, BeforeSeq uint64      // exclusive bounds; 0 is unbounded; neither sets the order
-	UserID              int64       // the subject (Event.UserID); 0 is every entry
-	ActorUserID         int64       // Event.Actor.UserID; 0 is any
-	ActorKeyID          int64       // Event.Actor.KeyID; 0 is any
-	Limit               int         // 0 is DefaultLogPage; at most MaxLogPage
-	OldestFirst         bool        // ascending Seq; false is newest first
+	Kinds       []EventKind // library or app kinds; nil is every kind
+	UserID      int64       // the subject (Event.UserID); 0 is every entry
+	ActorUserID int64       // Event.Actor.UserID; 0 is any
+	ActorKeyID  int64       // Event.Actor.KeyID; 0 is any
+	OldestFirst bool        // ascending Seq; false is newest first
 }
 
-// LogPage is one SecurityLog answer: the matching entries, and every
-// class's count and cap evictions, read from the same store as the page.
+// LogPage is one SecurityLog answer: the req page of the matching entries,
+// and every class's count and cap evictions, read in the same snapshot.
 type LogPage struct {
-	Entries []LogEntry
 	Classes []LogClassStats // one per LogClasses() value; a class never written has zero counts
+	Page[LogEntry]
 }
 
-// SecurityLog returns the entries matching f, newest first, or oldest
-// first when f.OldestFirst is set, at most f.Limit of them, and every
-// class's stats, for a principal AdmitsSecurityLog admits. A refused
-// principal never learns whether f is valid; an invalid f is a
-// *LogFilterError, refused before any store read. It reads outside Update,
-// so it never waits on a commit.
-func (s *Service) SecurityLog(ctx context.Context, p access.Principal, f LogFilter) (LogPage, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+// SecurityLog answers the req page of the entries matching f, newest
+// first, or oldest first when f.OldestFirst is set, and every class's
+// stats, for a principal AdmitsSecurityLog admits. A refused principal
+// never learns whether f or req is valid; an invalid f is a
+// *LogFilterError, refused before any store read. It reads one snapshot
+// and writes nothing.
+func (s *Service) SecurityLog(ctx context.Context, p access.Principal, f LogFilter, req PageRequest) (LogPage, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	if err := s.AdmitsSecurityLog(ctx, p); err != nil {
 		return LogPage{}, err
 	}
 	if err := f.check(); err != nil {
 		return LogPage{}, err
 	}
-	entries, err := s.readLog(ctx, &f)
-	if err != nil {
-		return LogPage{}, storeErr(err)
+	if err := req.check(); err != nil {
+		return LogPage{}, err
 	}
-	stats, err := s.store.LogStats(ctx)
-	if err != nil {
-		return LogPage{}, storeErr(err)
+	kinds := slices.Compact(slices.Sorted(slices.Values(f.Kinds)))
+	f.Kinds = kinds
+	names := make([]string, len(kinds))
+	for i, k := range kinds {
+		names[i] = string(k)
 	}
-	return LogPage{Entries: entries, Classes: everyClass(stats)}, nil
+	l := listing{op: "SecurityLog", owner: p.User.ID, order: "seq_desc", filters: map[string][]string{
+		"kinds": names, "user": {strconv.FormatInt(f.UserID, 10)},
+		"actor": {strconv.FormatInt(f.ActorUserID, 10)}, "actor_key": {strconv.FormatInt(f.ActorKeyID, 10)},
+	}}
+	key := func(e *LogEntry) []byte { return binary.BigEndian.AppendUint64(nil, ^e.Event.Seq) }
+	if f.OldestFirst {
+		l.order = "seq_asc"
+		key = func(e *LogEntry) []byte { return binary.BigEndian.AppendUint64(nil, e.Event.Seq) }
+	}
+	var out LogPage
+	err := s.update(ctx, func(tx Tx) error {
+		entries, err := readLog(ctx, tx, &f)
+		if err != nil {
+			return err
+		}
+		if out.Page, err = pageOf(ctx, s, tx, &l, entries, key, req); err != nil {
+			return err
+		}
+		stats, err := tx.LogStats(ctx)
+		out.Classes = everyClass(stats)
+		return err
+	})
+	if err != nil {
+		return LogPage{}, err
+	}
+	return out, nil
 }
 
 // AdmitsSecurityLog answers nil for a principal SecurityLog admits, what
@@ -75,11 +91,6 @@ func (s *Service) AdmitsSecurityLog(ctx context.Context, p access.Principal) err
 
 func (f *LogFilter) check() error {
 	switch {
-	case f.Limit < 0 || f.Limit > MaxLogPage:
-		return &LogFilterError{Reason: ReasonLogLimit}
-	case f.AfterSeq > maxSeq || f.BeforeSeq > maxSeq ||
-		(f.AfterSeq != 0 && f.BeforeSeq != 0 && f.AfterSeq+1 >= f.BeforeSeq):
-		return &LogFilterError{Reason: ReasonLogRange}
 	case slices.ContainsFunc(f.Kinds, func(k EventKind) bool { return !slices.Contains(EventKinds(), k) && !isAppKind(string(k)) }):
 		return &LogFilterError{Reason: ReasonLogKind}
 	case f.UserID < 0 || f.ActorUserID < 0 || f.ActorKeyID < 0:
@@ -95,40 +106,26 @@ func (f *LogFilter) matches(e *LogEntry) bool {
 		(f.ActorKeyID == 0 || e.Event.Actor.KeyID == f.ActorKeyID)
 }
 
-// readLog pages through the store in f's order from its bound, MaxLogPage
-// entries a read, until f.Limit entries match or the range ends. Entries
-// are immutable, so a prune between reads only ends the range sooner.
-func (s *Service) readLog(ctx context.Context, f *LogFilter) ([]LogEntry, error) {
-	limit := cmp.Or(f.Limit, DefaultLogPage)
-	r := LogRange{AfterSeq: f.AfterSeq, BeforeSeq: f.BeforeSeq, Limit: MaxLogPage, Descending: !f.OldestFirst}
+// readLog is every entry of tx matching f, in ascending Seq, read
+// MaxSweepBatch entries at a time.
+func readLog(ctx context.Context, tx Tx, f *LogFilter) ([]LogEntry, error) {
+	r := LogRange{Limit: MaxSweepBatch}
 	out := []LogEntry{}
 	for {
-		page, err := s.store.ListLog(ctx, r)
+		page, err := tx.ListLog(ctx, r)
 		if err != nil {
 			return nil, err
 		}
-		if out = f.take(out, page, limit); len(out) == limit || len(page) < MaxLogPage {
+		for i := range page {
+			if f.matches(&page[i]) {
+				out = append(out, page[i])
+			}
+		}
+		if len(page) < MaxSweepBatch {
 			return out, nil
 		}
-		if last := page[len(page)-1].Event.Seq; r.Descending {
-			r.BeforeSeq = last
-		} else {
-			r.AfterSeq = last
-		}
+		r.AfterSeq = page[len(page)-1].Event.Seq
 	}
-}
-
-// take appends to out page's entries that match f, until out holds limit.
-func (f *LogFilter) take(out, page []LogEntry, limit int) []LogEntry {
-	for i := range page {
-		if len(out) == limit {
-			break
-		}
-		if f.matches(&page[i]) {
-			out = append(out, page[i])
-		}
-	}
-	return out
 }
 
 // everyClass is stats filled to one row per LogClasses value, in order.

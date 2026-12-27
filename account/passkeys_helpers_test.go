@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/masked"
 )
 
 // pkFixture is a pwFixture whose Service resolves one relying party for
@@ -90,7 +91,7 @@ func (p *pkFixture) stepUpPasskey(t testing.TB, c account.Client, pr access.Prin
 }
 
 // principal is the principal the Authenticator grants for a session token.
-func (p *pkFixture) principal(t testing.TB, token access.Secret) access.Principal {
+func (p *pkFixture) principal(t testing.TB, token masked.Secret) access.Principal {
 	t.Helper()
 	pr, err := p.authenticate(t.Context(), token)
 	if err != nil {

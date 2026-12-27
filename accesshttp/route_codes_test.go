@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 // scenarioKey names one operation code of one route.
@@ -109,6 +110,9 @@ func with(opts ...envOptions) envOptions {
 		}
 		if o.store != nil {
 			out.store = o.store
+		}
+		if o.sealer != nil {
+			out.sealer = o.sealer
 		}
 		if o.mem != nil {
 			out.mem = o.mem
@@ -347,12 +351,12 @@ func publicScenarios() map[scenarioKey]scenario {
 			return e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), testPassword))
 		}},
 		{"authInviteAcceptPassword", access.CodeTokenInvalid}: {arrange: func(t *testing.T, e *env) *http.Request {
-			return e.post(t, "authInviteAcceptPassword", inviteBody(t, access.NewSecret("not-an-invite"), testPassword))
+			return e.post(t, "authInviteAcceptPassword", inviteBody(t, masked.NewSecret("not-an-invite"), testPassword))
 		}},
 	}
 }
 
-func inviteBody(t *testing.T, token access.Secret, password string) string {
+func inviteBody(t *testing.T, token masked.Secret, password string) string {
 	t.Helper()
 	return jsonBody(t, InviteAcceptRequest{Token: token.Reveal(), Password: password})
 }

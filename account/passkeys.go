@@ -13,6 +13,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 // PasskeyLoginBegin starts a discoverable passkey sign-in at origin. A modal
@@ -103,7 +104,7 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID s
 			if _, credErr := assertedIn(ctx, tx, &asserted, rpID); credErr != nil {
 				return nil, credErr
 			}
-			return u, requireLocal(ctx, tx, u, ErrInvalidCredentials)
+			return u, s.requireLocal(ctx, tx, u, ErrInvalidCredentials)
 		},
 		fill: func(sess *access.Session) { sess.AuthTime = proofTime(issued, sess.CreatedAt) },
 	})
@@ -213,7 +214,7 @@ func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal,
 	var (
 		pk    Passkey
 		rot   rotated
-		shown access.Secret
+		shown masked.Secret
 	)
 	err = s.issuingChange(ctx, by(As(p)), false, func(tx Tx, j *journal, code *issuable) error {
 		u, userErr := s.addAuthorityIn(ctx, tx, r, p, entry.proved)
@@ -250,7 +251,7 @@ func (s *Service) addAuthorityIn(ctx context.Context, tx Tx, r opRules, p access
 	if err != nil {
 		return nil, err
 	}
-	if modeErr := requireLocal(ctx, tx, u, ErrSSOOnly); modeErr != nil {
+	if modeErr := s.requireLocal(ctx, tx, u, ErrSSOOnly); modeErr != nil {
 		return nil, modeErr
 	}
 	if heldNow, heldErr := s.secondFactorHeld(ctx, tx, r, u); heldErr != nil || heldNow && !proved {
@@ -341,7 +342,7 @@ func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Pr
 	}
 	var rot rotated
 	err = s.change(ctx, byClient(As(p), c), func(tx Tx, j *journal) error {
-		if heldErr := stepUpHeldIn(ctx, tx, p, &asserted, set.ID); heldErr != nil {
+		if heldErr := s.stepUpHeldIn(ctx, tx, p, &asserted, set.ID); heldErr != nil {
 			return heldErr
 		}
 		var rotErr error
@@ -354,52 +355,75 @@ func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Pr
 	if err != nil {
 		return Issued{}, err
 	}
-	device := s.deviceCookie(u.Username, c)
+	device := s.deviceCookie(u, c)
 	return Issued{Token: rot.token, DeviceCookie: device, Session: rot.session}, nil
 }
 
 // stepUpHeldIn is a passkey step-up's check inside the Update that rotates
 // p's session: p's user still stored and local, and the passkey that made
 // assertion a still held (assertedIn) under rpID.
-func stepUpHeldIn(ctx context.Context, tx Tx, p access.Principal, a *wiring.PasskeyAssertion, rpID string) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) stepUpHeldIn(ctx context.Context, tx Tx, p access.Principal, a *wiring.PasskeyAssertion, rpID string) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	cur, err := ownUserIn(ctx, tx, p)
 	if err != nil {
 		return err
 	}
-	if modeErr := requireLocal(ctx, tx, cur, ErrSSOOnly); modeErr != nil {
+	if modeErr := s.requireLocal(ctx, tx, cur, ErrSSOOnly); modeErr != nil {
 		return modeErr
 	}
 	_, err = assertedIn(ctx, tx, a, rpID)
 	return err
 }
 
-// Passkeys returns p's own passkeys as stored, each with whether
-// RemovePasskey would remove it, for a full session. It works with passkeys
-// off or unwired, so stale passkeys stay listable.
-func (s *Service) Passkeys(ctx context.Context, p access.Principal) ([]Passkey, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+// Passkeys answers the req page of p's own passkeys by ID as stored, each
+// with whether RemovePasskey would remove it, for a full session. It works
+// with passkeys off or unwired, so stale passkeys stay listable. It reads
+// one snapshot and writes nothing.
+func (s *Service) Passkeys(ctx context.Context, p access.Principal, req PageRequest) (Page[Passkey], error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
-		return nil, err
+		return Page[Passkey]{}, err
 	}
 	if sessErr := requireSession(p); sessErr != nil {
-		return nil, sessErr
+		return Page[Passkey]{}, sessErr
 	}
-	u, err := s.ownUser(ctx, p)
-	if err != nil {
-		return nil, err
+	if reqErr := req.check(); reqErr != nil {
+		return Page[Passkey]{}, reqErr
 	}
-	creds, err := s.store.PasskeysByUserID(ctx, u.ID)
-	if err != nil {
-		return nil, storeErr(err)
-	}
-	out := make([]Passkey, len(creds))
-	for i := range creds {
-		out[i].Credential = creds[i]
-		if out[i].Removable, err = s.removable(ctx, s.store, r, u, credential{method: access.MethodPasskey, passkeyID: creds[i].ID}); err != nil {
-			return nil, storeErr(err)
+	l := listing{op: "Passkeys", owner: p.User.ID, order: "id"}
+	var page Page[Passkey]
+	err = s.update(ctx, func(tx Tx) error {
+		u, readErr := ownUserIn(ctx, tx, p)
+		if readErr != nil {
+			return readErr
 		}
+		creds, readErr := tx.PasskeysByUserID(ctx, u.ID)
+		if readErr != nil {
+			return readErr
+		}
+		rows := make([]Passkey, len(creds))
+		for i := range creds {
+			rows[i].Credential = creds[i]
+		}
+		if page, readErr = pageOf(ctx, s, tx, &l, rows, func(pk *Passkey) []byte { return intKey(nil, pk.Credential.ID) }, req); readErr != nil {
+			return readErr
+		}
+		return s.removableRows(ctx, tx, r, u, page.Items)
+	})
+	return page, err
+}
+
+// removableRows sets each of rows' Removable as RemovePasskey would decide
+// it for u in tx.
+func (s *Service) removableRows(ctx context.Context, tx Tx, r opRules, u *access.User, rows []Passkey) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+	for i := range rows {
+		gone := credential{method: access.MethodPasskey, passkeyID: rows[i].Credential.ID}
+		removable, err := s.removable(ctx, tx, r, u, gone)
+		if err != nil {
+			return err
+		}
+		rows[i].Removable = removable
 	}
-	return out, nil
+	return nil
 }
 
 // RenamePasskey renames p's own passkey id, for a full session, with

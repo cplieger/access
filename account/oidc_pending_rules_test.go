@@ -14,8 +14,9 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/internal/printcheck"
+	"github.com/cplieger/access/internal/capture"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/masked"
 )
 
 // liveRules is the Rules a test changes while a sign-in is pending.
@@ -289,7 +290,7 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 
 // restoreInvite stores token's invite again with role, as an admin's edit
 // of the stored invite would leave it.
-func restoreInvite(t *testing.T, s *accesstest.MemStore, token access.Secret, role access.Role) {
+func restoreInvite(t *testing.T, s *accesstest.MemStore, token masked.Secret, role access.Role) {
 	t.Helper()
 	hash := access.NewHash(access.HexSHA256(token.Reveal()))
 	err := s.Update(t.Context(), func(tx account.Tx) error {
@@ -310,7 +311,7 @@ func rigAt(t testing.TB, issuer string) *oidcRig {
 	t.Helper()
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: issuer})
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
-		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
+		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: masked.NewSecret(idp.ClientSecret()),
 		RedirectURL: oidcCallback, HTTPClient: idp.Client(), Name: "Authelia",
 	})
 	if err != nil {
@@ -385,7 +386,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 			t.Fatalf("LinkPendingOIDC with a role claim the link did not carry = %v, want linked", err)
 		}
 	})
-	adminUnder := func(t *testing.T) (*oidcFixture, *liveRules, *access.User, access.Secret, *http.Cookie) {
+	adminUnder := func(t *testing.T) (*oidcFixture, *liveRules, *access.User, masked.Secret, *http.Cookie) {
 		t.Helper()
 		live := newLiveRules(staff)
 		f, _, alice := adminLinkFixture(t, pwOptions{rules: live.get}, nil)
@@ -396,7 +397,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 		})
 		return f, live, alice, issued.Password, cookie
 	}
-	adminRefused := func(t *testing.T, f *oidcFixture, alice *access.User, secret access.Secret, cookie *http.Cookie, want error) {
+	adminRefused := func(t *testing.T, f *oidcFixture, alice *access.User, secret masked.Secret, cookie *http.Cookie, want error) {
 		t.Helper()
 		if err := f.adminLink(t, localClient, cookie, "alice", secret.Reveal()); !errors.Is(err, want) {
 			t.Fatalf("LinkPendingOIDCByAdmin = %v, want %v", err, want)
@@ -484,7 +485,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 // exclude": the claims the pending cookie carries are a person's directory
 // memberships, so no log record, error text, event or stored security-log
 // entry of the pending paths holds one of their values, and the cookie
-// holds none in any form printcheck.Leak names. Each link runs on a
+// holds none in any form maskedtest.Leak names. Each link runs on a
 // confirmed cookie, so it reaches the carried claims and refuses on them.
 func TestPendingClaimsNeverLogged(t *testing.T) {
 	t.Parallel()
@@ -528,7 +529,7 @@ func TestPendingClaimsNeverLogged(t *testing.T) {
 		refused(tc.name+": CreatePendingOIDC", err, tc.want)
 		_, _, _, err = (&pendingFixture{oidcFixture: f, u: alice}).linkPending(t, pr, cookies["linked"])
 		refused(tc.name+": LinkPendingOIDC", err, tc.want)
-		_, err = f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookies["admin"]), account.AttemptOf(f.svc, cookies["admin"]), "alice", access.NewSecret("not-a-temporary-password"))
+		_, err = f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookies["admin"]), account.AttemptOf(f.svc, cookies["admin"]), "alice", masked.NewSecret("not-a-temporary-password"))
 		refused(tc.name+": LinkPendingOIDCByAdmin", err, tc.want)
 	}
 	live.set(at)
@@ -544,7 +545,7 @@ func TestPendingClaimsNeverLogged(t *testing.T) {
 	}
 	var scan secretScan
 	scan.add("a carried claim value", secretGroup)
-	scan.sinks(t, printcheck.Records(t, f.logs, wide.logs), slices.Concat(f.events.all(), wide.events.all()), slices.Concat(logOf(t, f.mem), logOf(t, wide.mem)))
+	scan.sinks(t, capture.Records(t, f.logs, wide.logs), slices.Concat(f.events.all(), wide.events.all()), slices.Concat(logOf(t, f.mem), logOf(t, wide.mem)))
 	for _, err := range errs {
 		scan.refused(t, "a pending submit", err)
 	}

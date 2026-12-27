@@ -10,6 +10,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // attributionsOf is userID's stored records, oldest first.
@@ -75,7 +76,7 @@ func TestKeyManagesUsers(t *testing.T) {
 	if len(recs) != 2 || recs[0].Action != access.AttributionCreated || !slices.Equal(recs[0].KeyLineage, []int64{k.key.ID}) {
 		t.Errorf("una's records after the revocation = %+v, want created then disabled, with the key's path", recs)
 	}
-	rows, err := w.f.svc.Users(ctx, w.pr, account.UserFilter{AttributedToKey: k.key.ID})
+	rows, err := items(w.f.svc.Users(ctx, w.pr, account.UserFilter{AttributedToKey: k.key.ID}, account.PageRequest{}))
 	if err != nil || !slices.Equal(userIDs(rows), []int64{u1.ID}) {
 		t.Errorf("Users attributed to the key = %v, %v; want una alone (victor is deleted)", userIDs(rows), err)
 	}
@@ -274,7 +275,7 @@ func TestKeyChainStaysUser(t *testing.T) {
 			t.Fatalf("CreateUser from the key = %v", err)
 		}
 		givePassword(t, w.f.mem, w.f.cfg.Hasher, u, goodPassword)
-		in, err := completed(w.f.svc.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "uma", Password: access.NewSecret(goodPassword)}))
+		in, err := completed(w.f.svc.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "uma", Password: masked.NewSecret(goodPassword)}))
 		if err != nil {
 			t.Fatalf("PasswordLogin(uma) = %v", err)
 		}
@@ -309,7 +310,7 @@ func TestKeyChainStaysUser(t *testing.T) {
 			t.Fatalf("Authenticate(K2) = %v", err)
 		}
 		refusals := map[string]error{}
-		_, refusals["Users"] = w.f.svc.Users(t.Context(), k2, account.UserFilter{})
+		_, refusals["Users"] = items(w.f.svc.Users(t.Context(), k2, account.UserFilter{}, account.PageRequest{}))
 		_, refusals["CreateUser"] = w.f.svc.CreateUser(t.Context(), account.As(k2), account.NewUser{Username: "more"})
 		_, refusals["UpdateUser"] = w.f.svc.UpdateUser(t.Context(), k2, w.alice.ID, account.UserChange{Enabled: new(false)})
 		refusals["RevokeAnyAPIKey"] = w.f.svc.RevokeAnyAPIKey(t.Context(), account.As(k2), k.key.ID)
@@ -524,7 +525,7 @@ func TestUsersAttributedToKey(t *testing.T) {
 	filters := func(when string) {
 		t.Helper()
 		for _, id := range path {
-			rows, err := w.f.svc.Users(ctx, bp, account.UserFilter{AttributedToKey: id})
+			rows, err := items(w.f.svc.Users(ctx, bp, account.UserFilter{AttributedToKey: id}, account.PageRequest{}))
 			if err != nil || !slices.Equal(userIDs(rows), []int64{u1.ID, u2.ID}) {
 				t.Errorf("%s: Users attributed to %d = %v, %v; want u1 and u2", when, id, userIDs(rows), err)
 				continue
@@ -536,13 +537,13 @@ func TestUsersAttributedToKey(t *testing.T) {
 			}
 		}
 		for _, id := range []int64{other.key.ID, 99999} {
-			if rows, err := w.f.svc.Users(ctx, bp, account.UserFilter{AttributedToKey: id}); err != nil || len(rows) != 0 {
+			if rows, err := items(w.f.svc.Users(ctx, bp, account.UserFilter{AttributedToKey: id}, account.PageRequest{})); err != nil || len(rows) != 0 {
 				t.Errorf("%s: Users attributed to %d = %v, %v; want none", when, id, userIDs(rows), err)
 			}
 		}
 	}
 	filters("after the revocation")
-	all, err := w.f.svc.Users(ctx, bp, account.UserFilter{})
+	all, err := items(w.f.svc.Users(ctx, bp, account.UserFilter{}, account.PageRequest{}))
 	if err != nil {
 		t.Fatalf("Users = %v", err)
 	}
@@ -578,7 +579,7 @@ func TestUsersAttributedToKey(t *testing.T) {
 	}
 	lineageOf := func(f account.UserFilter) map[int64][]int64 {
 		t.Helper()
-		rows, err := w.f.svc.Users(ctx, bp, f)
+		rows, err := items(w.f.svc.Users(ctx, bp, f, account.PageRequest{}))
 		if err != nil {
 			t.Fatalf("Users(%+v) = %v", f, err)
 		}

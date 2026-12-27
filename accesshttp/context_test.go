@@ -84,7 +84,7 @@ func passthroughCases() []passthroughCase {
 	}
 	oidcFlow := func(start string, linked bool) func(t *testing.T, e *env) *httptest.ResponseRecorder {
 		return func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+			idp := e.useIdP(t, accesstest.IdPOptions{})
 			b := e.signedInBrowser(t, "alice")
 			if linked {
 				e.linkUser(t, "alice", idpIdentity(testIssuer))
@@ -114,7 +114,7 @@ func passthroughCases() []passthroughCase {
 		{name: "oidc_link", route: "authOIDCCallback", run: oidcFlow("authOIDCStartLink", false)},
 		{name: "oidc_step_up", route: "authOIDCCallback", run: oidcFlow("authOIDCStartStepUp", true)},
 		{name: "oidc_link_pending", route: "authOIDCLinkPending", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+			idp := e.useIdP(t, accesstest.IdPOptions{})
 			b := e.signedInBrowser(t, "alice")
 			e.signInFlow(t, b, idp, "")
 			e.confirmIn(t, b)
@@ -122,7 +122,7 @@ func passthroughCases() []passthroughCase {
 			return b.send(rt, request(rt, attemptBody(t, b.attempt(t, e))))
 		}},
 		{name: "oidc_create_pending", route: "authOIDCCreatePending", opts: provisioning, run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			e.useIdP(t, accesstest.IdPOptions{}, nil)
+			e.useIdP(t, accesstest.IdPOptions{})
 			e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser)
 			rt := e.route(t, "authOIDCCreatePending")
 			pending := e.notLinkedCookie(t)
@@ -185,7 +185,7 @@ func passthroughCases() []passthroughCase {
 		{name: "key_mint_key", route: "authKeyCreate", opts: createKeys, run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			e.createUser(t, "root", access.RoleAdmin)
 			parent := e.mintKey(t, "root", account.NewKey{Label: "parent", Scopes: []string{scopeKeysName}})
-			r := bearer(e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "child"})), parent.Plaintext)
+			r := withBearer(e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "child"})), parent.Plaintext)
 			return serve(t, e, "authKeyCreate", r)
 		}},
 		{name: "key_rotate_session", route: "authKeyRotate", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {

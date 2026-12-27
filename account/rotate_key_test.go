@@ -13,6 +13,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // rotWorld is alice holding one used key and a recent session, under a
@@ -81,7 +82,7 @@ func (w rotWorld) rotate(t *testing.T) account.RotatedKey {
 }
 
 // grants reports whether plaintext authenticates as key id.
-func (w rotWorld) grants(t *testing.T, plaintext access.Secret, id int64) bool {
+func (w rotWorld) grants(t *testing.T, plaintext masked.Secret, id int64) bool {
 	t.Helper()
 	p, err := w.f.bearer(t, plaintext)
 	return err == nil && p.KeyID == id
@@ -395,7 +396,7 @@ func sameEvent(got, want account.Event) bool {
 }
 
 // verifiesAs reports whether plaintext authenticates through authn as key id.
-func verifiesAs(t *testing.T, authn *access.Authenticator, plaintext access.Secret, id int64) bool {
+func verifiesAs(t *testing.T, authn *access.Authenticator, plaintext masked.Secret, id int64) bool {
 	t.Helper()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/", http.NoBody)
 	req.Header.Set("Authorization", "Bearer "+plaintext.Reveal())
@@ -409,7 +410,7 @@ func verifiesAs(t *testing.T, authn *access.Authenticator, plaintext access.Secr
 // every secret, and the overlap's end is the first rotation's.
 func TestRotateAPIKeyConcurrent(t *testing.T) {
 	t.Parallel()
-	gone := func(t *testing.T, w rotWorld, secrets ...access.Secret) {
+	gone := func(t *testing.T, w rotWorld, secrets ...masked.Secret) {
 		t.Helper()
 		if keys := keysOf(t, w.f.mem, w.alice.ID); len(keys) != 0 {
 			t.Errorf("alice's keys after the revoke = %v, want none", keyIDs(keys))
@@ -481,7 +482,7 @@ func TestRotateAPIKeyConcurrent(t *testing.T) {
 			if revErr != nil {
 				t.Fatalf("RevokeAnyAPIKey = %v, want the revoke to win in either order", revErr)
 			}
-			secrets := []access.Secret{w.key.Plaintext}
+			secrets := []masked.Secret{w.key.Plaintext}
 			switch {
 			case rotErr == nil:
 				secrets = append(secrets, rot.Plaintext)

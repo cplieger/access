@@ -32,13 +32,13 @@ func TestTokensListsLiveTokens(t *testing.T) {
 	seedToken(t, w.f.mem, access.PurposeSetup, 0, time.Hour)
 	seedToken(t, w.f.mem, access.PurposeInvite, 0, -time.Minute)
 	w.fs.resetRecord()
-	rows, err := w.f.svc.Tokens(ctx, w.pr)
+	rows, err := items(w.f.svc.Tokens(ctx, w.pr, account.PageRequest{}))
 	if err != nil {
 		t.Fatalf("Tokens = %v", err)
 	}
 	for _, c := range w.fs.recorded() {
-		if c.name == "Update" {
-			t.Error("Tokens ran an Update")
+		if c.update > 0 && isWrite(c.name) && c.name != "Update" {
+			t.Errorf("Tokens wrote %s", c.name)
 		}
 	}
 	if len(rows) != 3 {
@@ -62,14 +62,14 @@ func TestTokensListsLiveTokens(t *testing.T) {
 	if err := w.f.svc.RevokeAPIKey(ctx, w.pr, grand.key.ID); err != nil {
 		t.Fatalf("RevokeAPIKey(grandchild) = %v", err)
 	}
-	if rows, err := w.f.svc.Tokens(ctx, w.pr); err != nil || len(rows) != 2 || rows[0].Token.IssuedByKey != 0 {
+	if rows, err := items(w.f.svc.Tokens(ctx, w.pr, account.PageRequest{})); err != nil || len(rows) != 2 || rows[0].Token.IssuedByKey != 0 {
 		t.Errorf("Tokens after the grandchild's revocation = %d rows, %v; want its invite gone", len(rows), err)
 	}
 	up := w.f.sessionPrincipal(t, w.alice, time.Now())
-	if _, err := w.f.svc.Tokens(ctx, up); !errors.Is(err, account.ErrPolicyRefused) {
+	if _, err := items(w.f.svc.Tokens(ctx, up, account.PageRequest{})); !errors.Is(err, account.ErrPolicyRefused) {
 		t.Errorf("Tokens from a RoleUser session = %v, want ErrPolicyRefused", err)
 	}
-	if _, err := w.f.svc.Tokens(ctx, root.p); !errors.Is(err, account.ErrScopeRequired) {
+	if _, err := items(w.f.svc.Tokens(ctx, root.p, account.PageRequest{})); !errors.Is(err, account.ErrScopeRequired) {
 		t.Errorf("Tokens from a key without the admin scope = %v, want ErrScopeRequired", err)
 	}
 }

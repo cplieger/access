@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // storeSession writes a session of u whose activity times are created and
@@ -38,7 +39,7 @@ func TestSessionsListsLiveOnly(t *testing.T) {
 	storeSession(t, f.mem, u, now.Add(-25*time.Hour), now.Add(-time.Minute))
 	other := mustUser(t, f.mem, "bob", access.RoleUser)
 	storeSession(t, f.mem, other, now, now)
-	got, err := f.svc.Sessions(t.Context(), pr)
+	got, err := items(f.svc.Sessions(t.Context(), pr, account.PageRequest{}))
 	if err != nil {
 		t.Fatalf("Sessions = %v", err)
 	}
@@ -49,7 +50,7 @@ func TestSessionsListsLiveOnly(t *testing.T) {
 	if want := []string{live.ID, pr.SessionID}; strings.Join(ids, ",") != strings.Join(want, ",") {
 		t.Errorf("Sessions = %v, want the live session then the current one, oldest first: %v", ids, want)
 	}
-	if _, err := f.svc.Sessions(t.Context(), f.keyPrincipal(t, u, "read")); !errors.Is(err, account.ErrSessionRequired) {
+	if _, err := items(f.svc.Sessions(t.Context(), f.keyPrincipal(t, u, "read"), account.PageRequest{})); !errors.Is(err, account.ErrSessionRequired) {
 		t.Errorf("Sessions from a key = %v, want ErrSessionRequired", err)
 	}
 }
@@ -166,7 +167,7 @@ func TestRotationEndsOldTokenStreams(t *testing.T) {
 	f := newPW(t, pwOptions{})
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	old := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
-	stepped, err := f.svc.StepUpPassword(t.Context(), localClient, old, access.NewSecret(goodPassword))
+	stepped, err := f.svc.StepUpPassword(t.Context(), localClient, old, masked.NewSecret(goodPassword))
 	if err != nil {
 		t.Fatalf("StepUpPassword = %v", err)
 	}

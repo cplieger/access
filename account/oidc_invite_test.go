@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // invitedName is the account storeInvite's invites name, never the IdP's
@@ -22,7 +23,7 @@ const invitedName = "invited"
 
 // storeInvite stores an invite of invitedName for role, as CreateInvite
 // would, and returns its plaintext; edit adjusts the record first.
-func storeInvite(t *testing.T, s account.Store, role access.Role, edit func(*access.OneTimeToken)) access.Secret {
+func storeInvite(t *testing.T, s account.Store, role access.Role, edit func(*access.OneTimeToken)) masked.Secret {
 	t.Helper()
 	plaintext, rec := access.NewOneTimeToken(access.PurposeInvite, time.Hour, time.Now())
 	rec.Role, rec.Username = role, invitedName
@@ -36,7 +37,7 @@ func storeInvite(t *testing.T, s account.Store, role access.Role, edit func(*acc
 }
 
 // inviteUsable reports whether token is still stored.
-func inviteUsable(t *testing.T, s account.Store, token access.Secret) bool {
+func inviteUsable(t *testing.T, s account.Store, token masked.Secret) bool {
 	t.Helper()
 	_, found, err := s.OneTimeTokenByHash(t.Context(), access.NewHash(access.HexSHA256(token.Reveal())))
 	if err != nil {
@@ -46,7 +47,7 @@ func inviteUsable(t *testing.T, s account.Store, token access.Secret) bool {
 }
 
 // inviteFlow is the acceptance of token s began that g's IdP answered.
-func (g *oidcRig) inviteFlow(t testing.TB, s *account.Service, token access.Secret) callback {
+func (g *oidcRig) inviteFlow(t testing.TB, s *account.Service, token masked.Secret) callback {
 	t.Helper()
 	authURL, cookie, err := inviteBegin(t, s, startClient, token)
 	if err != nil {
@@ -57,7 +58,7 @@ func (g *oidcRig) inviteFlow(t testing.TB, s *account.Service, token access.Secr
 
 // inviteBegin is AcceptInviteOIDCBegin of token on s from c, with the
 // recorder holding what it set.
-func inviteBegin(t testing.TB, s *account.Service, c account.Client, token access.Secret) (string, *httptest.ResponseRecorder, error) {
+func inviteBegin(t testing.TB, s *account.Service, c account.Client, token masked.Secret) (string, *httptest.ResponseRecorder, error) {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	authURL, err := s.AcceptInviteOIDCBegin(t.Context(), c, rec, startRequest(t), token)
@@ -133,13 +134,13 @@ func TestAcceptInviteOIDCBegin(t *testing.T) {
 	policies := map[string]account.Policy{"role_policy": account.RolePolicy{}}
 	maps.Copy(policies, singleUserPolicies())
 	for name, pol := range policies {
-		for tokenName, mk := range map[string]func(t *testing.T, s account.Store) access.Secret{
-			"made_up": func(*testing.T, account.Store) access.Secret { return access.NewSecret("not-an-invite") },
-			"empty":   func(*testing.T, account.Store) access.Secret { return access.Secret{} },
-			"expired": func(t *testing.T, s account.Store) access.Secret {
+		for tokenName, mk := range map[string]func(t *testing.T, s account.Store) masked.Secret{
+			"made_up": func(*testing.T, account.Store) masked.Secret { return masked.NewSecret("not-an-invite") },
+			"empty":   func(*testing.T, account.Store) masked.Secret { return masked.Secret{} },
+			"expired": func(t *testing.T, s account.Store) masked.Secret {
 				return storeInvite(t, s, access.RoleUser, func(r *access.OneTimeToken) { r.ExpiresAt = time.Now().Add(-time.Second) })
 			},
-			"other_purpose": func(t *testing.T, s account.Store) access.Secret {
+			"other_purpose": func(t *testing.T, s account.Store) masked.Secret {
 				return storeInvite(t, s, access.RoleUser, func(r *access.OneTimeToken) { r.Purpose = access.PurposeSetup })
 			},
 		} {
@@ -251,14 +252,14 @@ func TestOIDCInvite(t *testing.T) {
 	// Provisioning need not be on, and under SSOOnly this is the
 	// only way to accept an invite.
 	for _, mode := range []account.SSOMode{account.SSOAlongside, account.SSOForLinked, account.SSOOnly} {
-		t.Run("mode_"+string(mode.Name()), func(t *testing.T) {
+		t.Run("mode_"+string(mode), func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 			mustOwner(t, f.mem, "owner")
 			storeMode(t, f.mem, mode)
 			cb := f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil))
 			if out, err := f.complete(t, localClient, cb); err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.Role != access.RoleUser {
-				t.Errorf("an invite by SSO under %s = %+v, %v; want a signed-in RoleUser", mode.Name(), out, err)
+				t.Errorf("an invite by SSO under %s = %+v, %v; want a signed-in RoleUser", mode, out, err)
 			}
 		})
 	}

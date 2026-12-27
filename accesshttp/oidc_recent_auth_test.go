@@ -16,7 +16,7 @@ import (
 // views carry no auth_time.
 func TestOIDCSilentSignInNotRecent(t *testing.T) {
 	e := newEnv(t, envOptions{})
-	idp := e.useIdP(t, accesstest.IdPOptions{OmitAuthTime: true}, nil)
+	idp := e.useIdP(t, accesstest.IdPOptions{OmitAuthTime: true})
 	e.createUser(t, "alice", access.RoleUser)
 	e.linkUser(t, "alice", idpIdentity(testIssuer))
 	b := newBrowser(t)
@@ -47,7 +47,7 @@ func TestOIDCSilentSignInNotRecent(t *testing.T) {
 	if v, ok := views[0]["auth_time"]; ok {
 		t.Errorf("authSessions auth_time = %s, want absent", v)
 	}
-	stepUp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+	stepUp := e.useIdP(t, accesstest.IdPOptions{})
 	if loc := location(t, e.sessionFlow(t, b, stepUp, "authOIDCStartStepUp", "/settings", nil)); loc != "/settings?oidc=stepped_up" {
 		t.Fatalf("step-up callback Location %q, want /settings?oidc=stepped_up", loc)
 	}

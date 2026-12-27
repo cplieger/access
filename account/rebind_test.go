@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // seedLock stores the record a FailureCap run of failures leaves for
@@ -79,7 +80,7 @@ func TestSetPasswordClearsItsLocks(t *testing.T) {
 		seedLock(t, p.mem, p.svc, "alice", false, false)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		before := len(p.events.all())
-		if _, err := p.svc.SetPassword(t.Context(), trusted, pr, access.NewSecret(goodPassword), access.NewSecret(newPassword)); err != nil {
+		if _, err := p.svc.SetPassword(t.Context(), trusted, pr, masked.NewSecret(goodPassword), masked.NewSecret(newPassword)); err != nil {
 			t.Fatalf("SetPassword from a trusted browser = %v", err)
 		}
 		for _, ctx := range []bool{false, true} {
@@ -109,7 +110,7 @@ func TestSetPasswordClearsItsLocks(t *testing.T) {
 		lock := seedLock(t, p.mem, p.svc, "alice", false, true)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		fs.resetRecord()
-		if _, err := p.svc.SetPassword(t.Context(), trusted, pr, access.NewSecret(goodPassword), access.NewSecret(newPassword)); err != nil {
+		if _, err := p.svc.SetPassword(t.Context(), trusted, pr, masked.NewSecret(goodPassword), masked.NewSecret(newPassword)); err != nil {
 			t.Fatalf("SetPassword = %v", err)
 		}
 		var appended []account.EventKind
@@ -176,7 +177,7 @@ func TestSetPasswordClearsItsLocks(t *testing.T) {
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		before := len(p.events.all())
 		fs.failCall("DeleteAuthFailures")
-		if _, err := p.svc.SetPassword(t.Context(), trusted, pr, access.NewSecret(goodPassword), access.NewSecret(newPassword)); !errors.Is(err, access.ErrAuthBackend) {
+		if _, err := p.svc.SetPassword(t.Context(), trusted, pr, masked.NewSecret(goodPassword), masked.NewSecret(newPassword)); !errors.Is(err, access.ErrAuthBackend) {
 			t.Errorf("SetPassword over a failing clear = %v, want ErrAuthBackend", err)
 		}
 		if rec, _ := record(t, p.mem, p.svc, "alice", false); rec != lock {
@@ -200,14 +201,14 @@ func TestSetCredentialClearsItsLocks(t *testing.T) {
 	alice, _, ticket := setCredentialTicket(t, f, clientAt(1), access.MethodPassword, access.MethodPasskey)
 	lockMethod(t, f, "alice", access.MethodPassword, true)
 	before := len(f.events.all())
-	out, err := f.svc.SetCredentialPassword(t.Context(), clientAt(1), ticket, access.NewSecret(chosenPassword))
+	out, err := f.svc.SetCredentialPassword(t.Context(), clientAt(1), ticket, masked.NewSecret(chosenPassword))
 	if err != nil || out.CredentialSet == nil {
 		t.Fatalf("SetCredentialPassword = %+v, %v; want the credential set", out, err)
 	}
 	requireRebound(t, f, before, "alice", access.MethodPassword, account.EventPasswordSet, account.EventActor{UserID: alice.ID}, true)
 	trusted := clientAt(2)
-	trusted.Device = f.knownDevice("alice")
-	if _, err := completed(f.svc.PasswordLogin(t.Context(), trusted, account.Credentials{Username: "alice", Password: access.NewSecret(chosenPassword)})); err != nil {
+	trusted.Device = f.knownDevice(t, "alice")
+	if _, err := completed(f.svc.PasswordLogin(t.Context(), trusted, account.Credentials{Username: "alice", Password: masked.NewSecret(chosenPassword)})); err != nil {
 		t.Errorf("the chosen password from a trusted browser = %v, want a sign-in", err)
 	}
 }
@@ -223,7 +224,7 @@ func TestFinishTOTPClearsItsLocks(t *testing.T) {
 	old := enrolTOTP(t, f, pr)
 	lockMethod(t, f, "alice", access.MethodTOTP, false)
 	trusted := clientAt(1)
-	trusted.Device = f.knownDevice("alice")
+	trusted.Device = f.knownDevice(t, "alice")
 	e, err := f.svc.BeginTOTP(t.Context(), pr)
 	if err != nil {
 		t.Fatalf("BeginTOTP = %v", err)
@@ -246,7 +247,7 @@ func TestEnrolmentClearsTOTPLocks(t *testing.T) {
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	lockMethod(t, f, "alice", access.MethodTOTP, false)
 	c := clientAt(1)
-	c.Device = f.knownDevice("alice")
+	c.Device = f.knownDevice(t, "alice")
 	out, err := f.step1(t.Context(), c, "alice", goodPassword)
 	ticket := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
 	before := len(f.events.all())

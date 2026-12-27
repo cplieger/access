@@ -20,14 +20,19 @@ func serveAdminUserCreate(h *Handler, c *call) error {
 	return nil
 }
 
+// firstPage is the page a list route answers: the first, at the largest
+// limit.
+var firstPage = account.PageRequest{Limit: account.MaxPageLimit}
+
 // serveAdminUsers lists the users with their key lineage and methods,
 // which only this list carries.
 func serveAdminUsers(h *Handler, c *call) error {
 	q := queryOf[AdminUsersQuery](c)
-	users, err := h.acct.Users(c.r.Context(), c.p, account.UserFilter{AttributedToKey: q.Key})
+	page, err := h.acct.Users(c.r.Context(), c.p, account.UserFilter{AttributedToKey: q.Key}, firstPage)
 	if err != nil {
 		return err
 	}
+	users := page.Items
 	views := make([]UserView, len(users))
 	for i := range users {
 		views[i] = listedUserView(&users[i])
@@ -66,11 +71,7 @@ func serveAdminOwner(h *Handler, c *call) error {
 // serveAdminSSOReadiness reads what a change of the SSO mode would do; a
 // state refusal is the body's, as authAdminSSOApply would answer it.
 func serveAdminSSOReadiness(h *Handler, c *call) error {
-	mode, ok := account.ParseSSOMode(queryOf[SSOReadinessQuery](c).Mode)
-	if !ok {
-		return account.ErrUnknownSSOMode
-	}
-	rd, err := h.acct.SSOReadiness(c.r.Context(), account.As(c.p), mode)
+	rd, err := h.acct.SSOReadiness(c.r.Context(), account.As(c.p), queryOf[SSOReadinessQuery](c).Mode)
 	if err != nil {
 		return err
 	}
@@ -95,11 +96,7 @@ func serveAdminSSOApply(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	mode, ok := account.ParseSSOMode(req.Mode)
-	if !ok {
-		return account.ErrUnknownSSOMode
-	}
-	if err := h.acct.ApplySSO(c.r.Context(), account.As(c.p), mode); err != nil {
+	if err := h.acct.ApplySSO(c.r.Context(), account.As(c.p), req.Mode); err != nil {
 		return err
 	}
 	c.done()
@@ -137,10 +134,11 @@ func serveAdminInvite(h *Handler, c *call) error {
 }
 
 func serveAdminKeys(h *Handler, c *call) error {
-	keys, err := h.acct.AllAPIKeys(c.r.Context(), account.As(c.p))
+	page, err := h.acct.AllAPIKeys(c.r.Context(), account.As(c.p), firstPage)
 	if err != nil {
 		return err
 	}
+	keys := page.Items
 	views, now := make([]KeyView, len(keys)), time.Now()
 	for i := range keys {
 		views[i] = keyView(&keys[i].Key, keys[i].Username, now)
@@ -158,10 +156,11 @@ func serveAdminKeyRevoke(h *Handler, c *call) error {
 }
 
 func serveAdminTokens(h *Handler, c *call) error {
-	tokens, err := h.acct.Tokens(c.r.Context(), c.p)
+	page, err := h.acct.Tokens(c.r.Context(), c.p, firstPage)
 	if err != nil {
 		return err
 	}
+	tokens := page.Items
 	views := make([]TokenView, len(tokens))
 	for i := range tokens {
 		views[i] = tokenView(&tokens[i])
@@ -175,20 +174,16 @@ func serveAdminTokens(h *Handler, c *call) error {
 // reaches account as an empty kind, which it refuses.
 func serveAdminSecurityLog(h *Handler, c *call) error {
 	q := queryOf[AdminSecurityLogQuery](c)
-	f := account.LogFilter{
-		UserID: q.User, ActorUserID: q.Actor, ActorKeyID: q.ActorKey,
-		AfterSeq: uint64(q.After), BeforeSeq: uint64(q.Before), //nolint:gosec // G115: the query decode admits only positive int64s, which a uint64 holds
-		// Clamped before narrowing: on a 32-bit int an oversized limit would
-		// wrap into a valid one, and account refuses MaxLogPage+1 as it is.
-		Limit:       int(min(q.Limit, account.MaxLogPage+1)),
-		OldestFirst: q.OldestFirst,
-	}
+	f := account.LogFilter{UserID: q.User, ActorUserID: q.Actor, ActorKeyID: q.ActorKey, OldestFirst: q.OldestFirst}
+	// Clamped before narrowing: on a 32-bit int an oversized limit would
+	// wrap into a valid one, and account refuses MaxPageLimit+1 as it is.
+	req := account.PageRequest{Limit: int(min(q.Limit, account.MaxPageLimit+1))}
 	if q.Kinds != "" {
 		for k := range strings.SplitSeq(q.Kinds, ",") {
 			f.Kinds = append(f.Kinds, account.EventKind(k))
 		}
 	}
-	page, err := h.acct.SecurityLog(c.r.Context(), c.p, f)
+	page, err := h.acct.SecurityLog(c.r.Context(), c.p, f, req)
 	if err != nil {
 		return err
 	}

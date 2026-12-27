@@ -13,9 +13,9 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/capture"
-	"github.com/cplieger/access/internal/printcheck"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/masked"
 )
 
 // TestNoSecretInLogs runs the account flows with dummy secrets: passwords
@@ -23,7 +23,7 @@ import (
 // tokens, setup tokens, a TOTP secret and its codes, and recovery codes,
 // with tampered session, ticket and device values. No log record, error
 // text, event or stored security-log entry may hold one in any form
-// printcheck.Scan names (OWASP Logging Cheat Sheet, "Data to exclude"). It
+// capture.Scan names (OWASP Logging Cheat Sheet, "Data to exclude"). It
 // swaps slog's default to catch the loggers that fall back to it, so it
 // does not run in parallel.
 func TestNoSecretInLogs(t *testing.T) {
@@ -33,7 +33,7 @@ func TestNoSecretInLogs(t *testing.T) {
 	var scan secretScan
 	other := clientAt(2)
 	creds := func(name, pw string) account.Credentials {
-		return account.Credentials{Username: name, Password: access.NewSecret(pw)}
+		return account.Credentials{Username: name, Password: masked.NewSecret(pw)}
 	}
 
 	ownerPw := `Tr0ub4dor "&<é>/ 3 horse-staple`
@@ -48,9 +48,9 @@ func TestNoSecretInLogs(t *testing.T) {
 		t.Fatalf("IssueSetupToken = %v", err)
 	}
 	scan.secret("the setup token", token)
-	_, err = f.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Token: stalePw, Username: "root", Password: access.NewSecret(ownerPw)})
+	_, err = f.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Token: stalePw, Username: "root", Password: masked.NewSecret(ownerPw)})
 	scan.refused(t, "a voided setup token", err)
-	setup, err := completed(f.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Token: token, Username: "root", Password: access.NewSecret(ownerPw)}))
+	setup, err := completed(f.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Token: token, Username: "root", Password: masked.NewSecret(ownerPw)}))
 	if err != nil {
 		t.Fatalf("SetupWithPassword = %v", err)
 	}
@@ -85,7 +85,7 @@ func TestNoSecretInLogs(t *testing.T) {
 	}
 	scan.secret("the recovery code", enrolled.RecoveryCode)
 
-	ticket := func(c account.Client, name, pw string) access.Secret {
+	ticket := func(c account.Client, name, pw string) masked.Secret {
 		t.Helper()
 		out, err := f.svc.PasswordLogin(ctx, c, creds(name, pw))
 		if err != nil || out.Pending == nil {
@@ -100,7 +100,7 @@ func TestNoSecretInLogs(t *testing.T) {
 	f.nextStep()
 	code = codeAt(secret, f.now())
 	scan.code("a sign-in's code", code)
-	forgedTicket := access.NewSecret(printcheck.Tampered(tk.Reveal()))
+	forgedTicket := masked.NewSecret(capture.Tampered(tk.Reveal()))
 	scan.secret("a tampered ticket", forgedTicket)
 	_, err = f.svc.SignInWithCode(ctx, localClient, forgedTicket, code)
 	scan.refused(t, "a tampered ticket", err)
@@ -109,7 +109,7 @@ func TestNoSecretInLogs(t *testing.T) {
 		t.Fatalf("SignInWithCode = %v", err)
 	}
 	scan.signedIn("a code sign-in", byCode)
-	forgedSession := access.NewSecret(printcheck.Tampered(byCode.Token.Reveal()))
+	forgedSession := masked.NewSecret(capture.Tampered(byCode.Token.Reveal()))
 	scan.secret("a tampered session token", forgedSession)
 	_, err = f.authenticate(ctx, forgedSession)
 	scan.refused(t, "a tampered session token", err)
@@ -117,7 +117,7 @@ func TestNoSecretInLogs(t *testing.T) {
 		t.Fatal("the code sign-in issued no device cookie")
 	}
 	forgedDevice := localClient
-	forgedDevice.Device = access.NewSecret(printcheck.Tampered(byCode.DeviceCookie.Reveal()))
+	forgedDevice.Device = masked.NewSecret(capture.Tampered(byCode.DeviceCookie.Reveal()))
 	scan.secret("a tampered device cookie", forgedDevice.Device)
 	ticket(forgedDevice, "root", ownerPw)
 	tk = ticket(localClient, "root", ownerPw)
@@ -161,7 +161,7 @@ func TestNoSecretInLogs(t *testing.T) {
 	scan.refused(t, "the temporary password as the new one", err)
 	chosen := `ch0sen "pass<&>/ word-staple`
 	scan.add("alice's chosen password", chosen)
-	if _, err := f.svc.SetCredentialPassword(ctx, other, set, access.NewSecret(chosen)); err != nil {
+	if _, err := f.svc.SetCredentialPassword(ctx, other, set, masked.NewSecret(chosen)); err != nil {
 		t.Fatalf("SetCredentialPassword = %v", err)
 	}
 	byChosen, err := completed(f.svc.PasswordLogin(ctx, other, creds("alice", chosen)))
@@ -190,7 +190,7 @@ func TestNoSecretInLogs(t *testing.T) {
 	forged := []byte(rotated.Plaintext.Reveal())
 	forged[len(forged)-1] ^= 1
 	scan.add("a forged API key", string(forged))
-	_, err = f.bearer(t, access.NewSecret(string(forged)))
+	_, err = f.bearer(t, masked.NewSecret(string(forged)))
 	scan.refused(t, "a forged key", err)
 	if err := f.svc.RevokeAnyAPIKey(ctx, socket, created.Key.ID); err != nil {
 		t.Fatalf("RevokeAnyAPIKey = %v", err)
@@ -204,7 +204,7 @@ func TestNoSecretInLogs(t *testing.T) {
 	_, err = f.authenticate(ctx, byCode.Token)
 	scan.refused(t, "a logged-out session", err)
 
-	records := printcheck.Records(t, defaults, f.logs)
+	records := capture.Records(t, defaults, f.logs)
 	if len(records) == 0 {
 		t.Fatal("no log record; the scan would read none")
 	}
@@ -224,7 +224,7 @@ func TestNoSecretInLogsSingleSignOn(t *testing.T) {
 	f := newOIDCFixture(t, rigFor(t, "subject-s"), pwOptions{})
 	mustOwner(t, f.mem, "root")
 	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-	echo := &printcheck.EchoTokens{}
+	echo := &capture.EchoTokens{}
 	fe := newOIDCFixture(t, echoRig(t, echo), pwOptions{})
 	var scan secretScan
 	scan.add("the client secret", f.rig.idp.ClientSecret())
@@ -240,7 +240,7 @@ func TestNoSecretInLogsSingleSignOn(t *testing.T) {
 	flow("a sign-in no account is linked to", cb)
 	pending := notLinked(t, f.svc, localClient, cb)
 	scan.add("the pending cookie", pending.Value)
-	forged := &http.Cookie{Name: pending.Name, Value: printcheck.Tampered(pending.Value)}
+	forged := &http.Cookie{Name: pending.Name, Value: capture.Tampered(pending.Value)}
 	scan.add("a tampered pending cookie", forged.Value)
 	_, err := f.svc.PendingOIDC(localClient, pendingRequest(ctx, forged))
 	scan.refused(t, "a tampered pending cookie's read", err)
@@ -262,14 +262,14 @@ func TestNoSecretInLogsSingleSignOn(t *testing.T) {
 	flow("a tampered flow", cb)
 	r := httptest.NewRequestWithContext(ctx, http.MethodGet, cb.r.URL.String(), http.NoBody)
 	for _, c := range cb.r.Cookies() {
-		r.AddCookie(&http.Cookie{Name: c.Name, Value: printcheck.Tampered(c.Value)})
-		scan.add("a tampered flow cookie", printcheck.Tampered(c.Value))
+		r.AddCookie(&http.Cookie{Name: c.Name, Value: capture.Tampered(c.Value)})
+		scan.add("a tampered flow cookie", capture.Tampered(c.Value))
 	}
 	_, err = f.complete(t, localClient, callback{r: r, query: cb.query})
 	scan.refused(t, "a tampered flow cookie", err)
 	cb = f.signInFlow(t)
 	flow("a tampered state's flow", cb)
-	cb.query.State = printcheck.Tampered(cb.query.State)
+	cb.query.State = capture.Tampered(cb.query.State)
 	scan.add("a tampered state", cb.query.State)
 	_, err = f.complete(t, localClient, cb)
 	scan.refused(t, "a tampered state", err)
@@ -289,7 +289,7 @@ func TestNoSecretInLogsSingleSignOn(t *testing.T) {
 		scan.add("a credential the token request sent", v)
 	}
 
-	records := printcheck.Records(t, defaults, f.logs, fe.logs)
+	records := capture.Records(t, defaults, f.logs, fe.logs)
 	if len(records) == 0 {
 		t.Fatal("no log record; the scan would read none")
 	}
@@ -299,12 +299,12 @@ func TestNoSecretInLogsSingleSignOn(t *testing.T) {
 
 // echoRig is a rig whose Provider makes its token requests through echo
 // over the IdP's own client.
-func echoRig(t testing.TB, echo *printcheck.EchoTokens) *oidcRig {
+func echoRig(t testing.TB, echo *capture.EchoTokens) *oidcRig {
 	t.Helper()
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: oidcIssuer})
 	echo.Base = idp.Client().Transport
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
-		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
+		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: masked.NewSecret(idp.ClientSecret()),
 		RedirectURL: oidcCallback, HTTPClient: &http.Client{Transport: echo}, Name: "Authelia",
 	})
 	if err != nil {
@@ -313,14 +313,14 @@ func echoRig(t testing.TB, echo *printcheck.EchoTokens) *oidcRig {
 	return &oidcRig{idp: idp, provider: p, subject: accesstest.DefaultIdPSubject}
 }
 
-// secretScan is a printcheck.Scan reading account's results.
-type secretScan struct{ printcheck.Scan }
+// secretScan is a capture.Scan reading account's results.
+type secretScan struct{ capture.Scan }
 
 func (s *secretScan) add(label, v string) { s.Add(label, v) }
 
 func (s *secretScan) code(label, c string) { s.Code(label, c) }
 
-func (s *secretScan) secret(label string, v access.Secret) {
+func (s *secretScan) secret(label string, v masked.Secret) {
 	if !v.IsZero() {
 		s.Add(label, v.Reveal())
 	}
@@ -342,10 +342,10 @@ func (s *secretScan) sinks(t *testing.T, records []string, events []account.Even
 	}
 	s.Read("a log record", records...)
 	for i := range events {
-		s.Read("an event", fmt.Sprintf("%+v", events[i]), printcheck.JSON(t, events[i]))
+		s.Read("an event", fmt.Sprintf("%+v", events[i]), capture.JSON(t, events[i]))
 	}
 	for i := range stored {
-		s.Read("a stored security-log entry", fmt.Sprintf("%+v", stored[i]), printcheck.JSON(t, stored[i]))
+		s.Read("a stored security-log entry", fmt.Sprintf("%+v", stored[i]), capture.JSON(t, stored[i]))
 	}
 }
 

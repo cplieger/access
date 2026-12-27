@@ -6,6 +6,7 @@ package accesstest
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"maps"
 	"slices"
@@ -67,6 +68,7 @@ func NewMemStore() *MemStore {
 		temporary:  map[int64]access.TemporaryPassword{},
 		failures:   map[account.FailureRef]account.FailureCount{},
 		log:        map[account.LogClass]classLog{},
+		structure:  rand.Text(),
 	})
 	return m
 }
@@ -91,14 +93,19 @@ type state struct {
 	temporary    map[int64]access.TemporaryPassword
 	failures     map[account.FailureRef]account.FailureCount
 	log          map[account.LogClass]classLog
-	attributions []access.KeyAttribution // ascending ID
+	failureKey   string
+	structure    string
 	ssoMode      account.SSOMode
-	ssoSet       bool
+	attributions []access.KeyAttribution // ascending ID
+	policy       account.SessionPolicy
+	policySet    bool
+	failureSet   bool
 	// The high-water marks of rules 17 and 22: a delete or a prune never
 	// lowers them, and a rolled-back Update discards its copy, so no ID or
 	// Seq is ever handed out twice.
 	lastUser, lastPasskey, lastKey, lastAttribution int64
 	lastLog                                         uint64
+	generation                                      uint64
 }
 
 // classLog is one class's entries in ascending Seq and its Keep evictions.
@@ -107,29 +114,47 @@ type classLog struct {
 	evicted uint64
 }
 
+// clone is a copy of s that shares no slice backing with it, so no write to
+// one snapshot, a byte of a record's slice included, reaches the other.
 func (s *state) clone() *state {
 	c := *s
-	c.users = maps.Clone(s.users)
+	c.users = cloneRecords(s.users, (*access.User).Clone)
 	c.usernames = maps.Clone(s.usernames)
 	c.oidc = maps.Clone(s.oidc)
 	c.handles = maps.Clone(s.handles)
 	c.sessions = maps.Clone(s.sessions)
 	c.sessionIDs = maps.Clone(s.sessionIDs)
-	c.passkeys = maps.Clone(s.passkeys)
+	c.passkeys = cloneRecords(s.passkeys, (*access.PasskeyCredential).Clone)
 	c.credIDs = maps.Clone(s.credIDs)
-	c.keys = maps.Clone(s.keys)
+	c.keys = cloneRecords(s.keys, (*access.Key).Clone)
 	c.keyHashes = maps.Clone(s.keyHashes)
 	c.tokens = maps.Clone(s.tokens)
 	c.totp = maps.Clone(s.totp)
 	c.recovery = maps.Clone(s.recovery)
 	c.temporary = maps.Clone(s.temporary)
 	c.failures = maps.Clone(s.failures)
-	c.attributions = slices.Clone(s.attributions)
+	c.attributions = make([]access.KeyAttribution, len(s.attributions))
+	for i := range s.attributions {
+		c.attributions[i] = *s.attributions[i].Clone()
+	}
 	c.log = make(map[account.LogClass]classLog, len(s.log))
 	for class, l := range s.log {
-		c.log[class] = classLog{entries: slices.Clone(l.entries), evicted: l.evicted}
+		entries := make([]account.LogEntry, len(l.entries))
+		for i := range l.entries {
+			entries[i] = cloneEntry(&l.entries[i])
+		}
+		c.log[class] = classLog{entries: entries, evicted: l.evicted}
 	}
 	return &c
+}
+
+// cloneRecords is m with each value deep-copied by clone.
+func cloneRecords[K comparable, V any](m map[K]V, clone func(*V) *V) map[K]V {
+	c := make(map[K]V, len(m))
+	for k, v := range m {
+		c[k] = *clone(&v)
+	}
+	return c
 }
 
 func nextID(last *int64) (int64, error) {
@@ -857,12 +882,30 @@ func (t *memTx) DeleteTemporaryPassword(_ context.Context, userID int64) error {
 	return nil
 }
 
-func (t *memTx) SSOMode(context.Context) (account.SSOMode, bool, error) {
-	return t.s.ssoMode, t.s.ssoSet, nil
+func (t *memTx) SSOMode(context.Context) (account.SSOMode, error) {
+	return t.s.ssoMode, nil
 }
 
 func (t *memTx) SetSSOMode(_ context.Context, mode account.SSOMode) error {
-	t.s.ssoMode, t.s.ssoSet = mode, true
+	t.s.ssoMode = mode
+	return nil
+}
+
+func (t *memTx) FailureKey(context.Context) (sealed string, found bool, err error) {
+	return t.s.failureKey, t.s.failureSet, nil
+}
+
+func (t *memTx) SetFailureKey(_ context.Context, sealed string) error {
+	t.s.failureKey, t.s.failureSet = sealed, true
+	return nil
+}
+
+func (t *memTx) SessionPolicy(context.Context) (account.SessionPolicy, bool, error) {
+	return t.s.policy, t.s.policySet, nil
+}
+
+func (t *memTx) SetSessionPolicy(_ context.Context, p account.SessionPolicy) error {
+	t.s.policy, t.s.policySet = p, true
 	return nil
 }
 
@@ -1220,13 +1263,33 @@ func (m *MemStore) DeleteTemporaryPassword(ctx context.Context, userID int64) er
 }
 
 // SSOMode implements [account.SSOModeStore].
-func (m *MemStore) SSOMode(ctx context.Context) (account.SSOMode, bool, error) {
+func (m *MemStore) SSOMode(ctx context.Context) (account.SSOMode, error) {
 	return m.view().SSOMode(ctx)
 }
 
 // SetSSOMode implements [account.SSOModeStore].
 func (m *MemStore) SetSSOMode(ctx context.Context, mode account.SSOMode) error {
 	return m.write(func(tx *memTx) (bool, error) { return true, tx.SetSSOMode(ctx, mode) })
+}
+
+// SessionPolicy implements [account.SessionPolicyStore].
+func (m *MemStore) SessionPolicy(ctx context.Context) (account.SessionPolicy, bool, error) {
+	return m.view().SessionPolicy(ctx)
+}
+
+// SetSessionPolicy implements [account.SessionPolicyStore].
+func (m *MemStore) SetSessionPolicy(ctx context.Context, p account.SessionPolicy) error {
+	return m.write(func(tx *memTx) (bool, error) { return true, tx.SetSessionPolicy(ctx, p) })
+}
+
+// FailureKey implements [account.FailureStore].
+func (m *MemStore) FailureKey(ctx context.Context) (sealed string, found bool, err error) {
+	return m.view().FailureKey(ctx)
+}
+
+// SetFailureKey implements [account.FailureStore].
+func (m *MemStore) SetFailureKey(ctx context.Context, sealed string) error {
+	return m.write(func(tx *memTx) (bool, error) { return true, tx.SetFailureKey(ctx, sealed) })
 }
 
 // CreateSession implements [account.SessionStore].

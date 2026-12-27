@@ -220,6 +220,12 @@ func (f *faultStore) runGroup() {
 // reopen returns a store over f's medium, as a restart would.
 func (f *faultStore) reopen() *faultStore { return openFaultStore(f.med) }
 
+// restore commits f's own records as a restore from a copy of them would,
+// under a raised generation.
+func (f *faultStore) restore() error {
+	return f.commit(func(tx *memTx) error { tx.s.generation++; return nil })
+}
+
 func (f *faultStore) view() *memTx { return f.mem.view() }
 
 // Update implements [account.Store].
@@ -345,12 +351,32 @@ func (f *faultStore) DeleteTemporaryPassword(ctx context.Context, id int64) erro
 	return f.commit(func(tx *memTx) error { return tx.DeleteTemporaryPassword(ctx, id) })
 }
 
-func (f *faultStore) SSOMode(ctx context.Context) (account.SSOMode, bool, error) {
+func (f *faultStore) SSOMode(ctx context.Context) (account.SSOMode, error) {
 	return f.view().SSOMode(ctx)
 }
 
 func (f *faultStore) SetSSOMode(ctx context.Context, mode account.SSOMode) error {
 	return f.commit(func(tx *memTx) error { return tx.SetSSOMode(ctx, mode) })
+}
+
+func (f *faultStore) Generation(ctx context.Context) (account.StoreGeneration, error) {
+	return f.view().Generation(ctx)
+}
+
+func (f *faultStore) FailureKey(ctx context.Context) (string, bool, error) {
+	return f.view().FailureKey(ctx)
+}
+
+func (f *faultStore) SetFailureKey(ctx context.Context, sealed string) error {
+	return f.commit(func(tx *memTx) error { return tx.SetFailureKey(ctx, sealed) })
+}
+
+func (f *faultStore) SessionPolicy(ctx context.Context) (account.SessionPolicy, bool, error) {
+	return f.view().SessionPolicy(ctx)
+}
+
+func (f *faultStore) SetSessionPolicy(ctx context.Context, p account.SessionPolicy) error {
+	return f.commit(func(tx *memTx) error { return tx.SetSessionPolicy(ctx, p) })
 }
 
 func (f *faultStore) CreateSession(ctx context.Context, sess *access.Session) error {
@@ -541,7 +567,8 @@ func (f *faultStore) LogStats(ctx context.Context) ([]account.LogClassStats, err
 }
 
 // faultConfig is the ContractConfig over media that mk wraps: NewFaulty
-// returns every hook, and Reopen reopens the medium.
+// returns every hook, Reopen reopens the medium and Restore restores the
+// store from its own records.
 func faultConfig(mk func(med *medium) account.Store, reopen func(old account.Store) account.Store) (func(*testing.T) account.Store, ContractConfig) {
 	newStore := func(*testing.T) account.Store { return mk(newMedium()) }
 	return newStore, ContractConfig{
@@ -552,6 +579,10 @@ func faultConfig(mk func(med *medium) account.Store, reopen func(old account.Sto
 		Reopen: func(t *testing.T, old account.Store) account.Store {
 			t.Helper()
 			return reopen(old)
+		},
+		Restore: func(t *testing.T, s account.Store) {
+			t.Helper()
+			check(t, "restore", s.(interface{ restore() error }).restore())
 		},
 	}
 }

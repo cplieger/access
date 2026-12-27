@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/masked"
 )
 
 // useIdPThrough starts an IdP presenting testIssuer, its clock now (nil:
@@ -20,7 +21,7 @@ func (e *env) useIdPThrough(t testing.TB, now func() time.Time, wrap func(next h
 	t.Helper()
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: testIssuer, Now: now})
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
-		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
+		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: masked.NewSecret(idp.ClientSecret()),
 		RedirectURL: testCallback, HTTPClient: &http.Client{Transport: wrap(idp.Client().Transport)}, Name: "Authelia", Now: now,
 	})
 	if err != nil {
@@ -46,8 +47,11 @@ func countingTokens(n *atomic.Int32) func(http.RoundTripper) http.RoundTripper {
 // RFC 6749 §3.1 and §4.1.2 with erratum 5708, OpenID Connect Core 1.0
 // §3.1.2.5 and RFC 9207 §2.4: a callback that repeats a parameter those
 // define, or carries a code beside an error, is refused before any token
-// call and its flow cookie cleared, landing a link or step-up on its own
-// page; a repeated parameter none defines changes nothing.
+// call, landing a link or step-up on its own page; a repeated parameter
+// none defines changes nothing. A repeat voids the state, so the refusal
+// leaves the browser's flow cookie (RFC 6749 §10.12: a callback that is
+// not the flow's changes nothing of it); a code beside the flow's own
+// state ends that flow.
 func TestOIDCCallbackStrictParameters(t *testing.T) {
 	// signIn is an env whose alice is linked, its token-call count, and a
 	// fresh sign-in flow's browser and the callback query the IdP sent.
@@ -59,19 +63,19 @@ func TestOIDCCallbackStrictParameters(t *testing.T) {
 		e.createUser(t, "alice", access.RoleUser)
 		e.linkUser(t, "alice", idpIdentity(testIssuer))
 		b := newBrowser(t)
-		v := authorize(t, idp, e.startSignIn(t, b, "redirect=/home")).URL.Query()
+		v := authorize(t, idp, e.startSignIn(t, b, "/home")).URL.Query()
 		if !v.Has("code") || !v.Has("state") || !v.Has("iss") {
 			t.Fatalf("the IdP's redirect carries %v, want code, state and iss", v)
 		}
 		return e, &tokens, b, v
 	}
-	refused := func(t *testing.T, e *env, tokens *atomic.Int32, w *httptest.ResponseRecorder, want string) {
+	refused := func(t *testing.T, e *env, tokens *atomic.Int32, w *httptest.ResponseRecorder, want string, ended bool) {
 		t.Helper()
 		if loc := location(t, w); loc != want {
 			t.Errorf("Location %q, want %q", loc, want)
 		}
-		if fc := cookieNamed(w, e.flowCookieName()); fc == nil || fc.MaxAge >= 0 {
-			t.Errorf("flow cookie %v, want cleared", fc)
+		if fc := cookieNamed(w, e.flowCookieName()); ended != (fc != nil && fc.MaxAge < 0) || (!ended && fc != nil) {
+			t.Errorf("flow cookie %v, want cleared %t and otherwise untouched", fc, ended)
 		}
 		if n := tokens.Load(); n != 0 {
 			t.Errorf("%d token calls, want 0", n)
@@ -104,7 +108,7 @@ func TestOIDCCallbackStrictParameters(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e, tokens, b, v := signIn(t)
 			w := e.callback(t, b, get(e.route(t, "authOIDCCallback"), tc.query(v)))
-			refused(t, e, tokens, w, "/signin?auth_error=auth_oidc_failed")
+			refused(t, e, tokens, w, "/signin?auth_error=auth_oidc_failed", tc.name == "code_with_error")
 		})
 	}
 	for name, extra := range map[string]string{"once_each": "", "unknown_repeated": "&session_state=a&session_state=b"} {
@@ -136,7 +140,7 @@ func TestOIDCCallbackStrictParameters(t *testing.T) {
 			}
 			v := authorize(t, idp, e.startSession(t, b, tc.route, tc.target)).URL.Query()
 			w := e.callback(t, b, get(e.route(t, "authOIDCCallback"), v.Encode()+"&"+tc.repeat+"="+url.QueryEscape(v.Get(tc.repeat))))
-			refused(t, e, &tokens, w, tc.target+"?auth_error=auth_oidc_failed")
+			refused(t, e, &tokens, w, tc.target+"?auth_error=auth_oidc_failed", false)
 			if got := e.user(t, "alice").OIDC; tc.linked != (got == idpIdentity(testIssuer)) {
 				t.Errorf("alice linked to %+v after the refused callback", got)
 			}

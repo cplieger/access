@@ -24,6 +24,12 @@ type Principal struct {
 	// stream ends itself at the earlier non-zero one without a store read.
 	IdleDeadline     time.Time
 	AbsoluteDeadline time.Time
+	// keyUsedAt, keyOverlapUntil and viaPrevious are what RecordUse needs of
+	// a built-in key principal's key as it was read: its LastUsedAt, its
+	// PreviousUntil while it holds a previous secret, and whether that
+	// previous secret is the one presented.
+	keyUsedAt       time.Time
+	keyOverlapUntil time.Time
 	// IP is the client address of the request Authenticate verified,
 	// Recheck's input's for a rechecked principal; zero for a principal
 	// built elsewhere.
@@ -48,7 +54,8 @@ type Principal struct {
 	source principalSource
 	// Secure is the [ClientAddr.Secure] of the request Authenticate verified,
 	// or Recheck's input's; false for a principal built elsewhere.
-	Secure bool
+	Secure      bool
+	viaPrevious bool
 }
 
 // principalSource is which verifier produced a Principal. Its zero value is
@@ -156,9 +163,9 @@ type passiveKey struct{}
 
 // Passive marks a request whose verification must not count as activity:
 // presence receipts, polling, stream reconnects. The credential is still
-// fully verified; only the session's activity write and the key's touch are
-// skipped. A key's first use, LastUsedAt zero, is still touched, because it
-// ends a rotation's overlap.
+// fully verified; only the session's activity write and
+// [Authenticator.RecordUse]'s key touch are skipped. A key's first use,
+// LastUsedAt zero, is still recorded, because it ends a rotation's overlap.
 func Passive(ctx context.Context) context.Context {
 	return context.WithValue(ctx, passiveKey{}, true)
 }

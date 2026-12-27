@@ -45,6 +45,8 @@ var accountSentinels = []struct {
 	{name: "ttl_too_long", err: account.ErrTTLTooLong, code: access.CodeBadRequest},
 	{name: "ttl_negative", err: account.ErrTTLNegative, code: access.CodeBadRequest},
 	{name: "no_change", err: account.ErrNoChange, code: access.CodeBadRequest},
+	{name: "page_limit", err: account.ErrPageLimit, code: access.CodeBadRequest},
+	{name: "cursor_invalid", err: account.ErrCursorInvalid, code: access.CodeBadRequest},
 	{name: "expiry_invalid", err: account.ErrKeyExpiryInvalid, code: access.CodeBadRequest},
 	{name: "redirect_too_long", err: access.ErrOIDCRedirectTooLong, code: access.CodeBadRequest},
 	{name: "current_password_required", err: account.ErrCurrentPasswordRequired, code: access.CodeBadRequest},
@@ -350,7 +352,7 @@ func (c *census) boundaryCases(t *testing.T, rt Route) []boundaryCase {
 	if s.limited {
 		cases = append(cases, boundaryCase{name: "limiter", want: access.CodeRateLimited, build: func(t *testing.T) (*env, Route, *http.Request) {
 			e := newEnv(t, limited)
-			e.useIdP(t, accesstest.IdPOptions{}, nil)
+			e.useIdP(t, accesstest.IdPOptions{})
 			e.spendRequest(t)
 			lrt := e.route(t, rt.Name)
 			if lrt.Method != http.MethodGet {

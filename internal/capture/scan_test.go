@@ -1,4 +1,4 @@
-package printcheck
+package capture
 
 import (
 	"encoding/base64"
@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/access/internal/capture"
+	"github.com/cplieger/go/masked/maskedtest"
 )
 
 // reports is a testing.TB recording what Check reports.
@@ -67,14 +67,14 @@ func TestScan(t *testing.T) {
 			t.Errorf("Check reported\n%q\nwant\n%q", r.got, want)
 		}
 		for _, line := range r.got {
-			if Leak(line, `pa"ss<&>`) || strings.Contains(line, "123456") {
+			if maskedtest.Leak(line, `pa"ss<&>`) || strings.Contains(line, "123456") {
 				t.Errorf("report %q prints the secret it found", line)
 			}
 		}
 	})
 	t.Run("records", func(t *testing.T) {
 		t.Parallel()
-		logger, rec := capture.New()
+		logger, rec := New()
 		logger.With("user_id", 7).WithGroup("g").Debug("account: refused", "v", resolved{})
 		got := Records(t, rec)
 		if len(got) != 2 || !strings.Contains(got[0], `user_id=7 g.v="pa\"ss<&>"`) || !strings.Contains(got[1], `"user_id":7,"g":{"v":"pa\"ss<&>"}`) {

@@ -1,6 +1,7 @@
 package accesshttp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,8 @@ import (
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 const (
@@ -48,8 +51,8 @@ type env struct {
 	idp *accesstest.IdP
 	// around, when set, wraps the handler of every route route returns.
 	around func(Route) http.Handler
-	// sealer is Config.TOTP.Sealer under envOptions.totp.
-	sealer *access.Sealer
+	// sealer is Config.Sealer.
+	sealer *sealed.Sealer
 }
 
 type envOptions struct {
@@ -72,9 +75,12 @@ type envOptions struct {
 	// mem is the MemStore, a new one when nil, so a rebuilt env can share
 	// an earlier env's store.
 	mem *accesstest.MemStore
+	// sealer is Config.Sealer, a new ephemeral one when nil; a rebuilt env
+	// over mem passes the earlier env's, as a restart keeps its key file.
+	sealer *sealed.Sealer
 	// passkeys sets the relying party for testOrigin.
 	passkeys bool
-	// totp wires TOTP with env.sealer.
+	// totp wires TOTP.
 	totp bool
 	// owner stores root, the owner, before account.New, as a completed
 	// setup leaves it.
@@ -107,7 +113,7 @@ func (r *recorded[T]) all() []T {
 
 func newEnv(t testing.TB, o envOptions) *env {
 	t.Helper()
-	e := &env{mem: o.mem, errs: &recorded[access.Error]{}, audits: &recorded[access.AuditEvent]{}}
+	e := &env{mem: o.mem, errs: &recorded[access.Error]{}, audits: &recorded[access.AuditEvent]{}, sealer: cmp.Or(o.sealer, sealed.NewEphemeral())}
 	if e.mem == nil {
 		e.mem = accesstest.NewMemStore()
 	}
@@ -130,7 +136,6 @@ func newEnv(t testing.TB, o envOptions) *env {
 	}
 	e.hasher = hasher
 	lcfg := ratelimit.DefaultConfig()
-	lcfg.Devices = access.NewEphemeralSealer()
 	if o.limits != nil {
 		o.limits(&lcfg)
 	}
@@ -153,13 +158,14 @@ func newEnv(t testing.TB, o envOptions) *env {
 	logger, logs := capture.New()
 	e.logs = logs
 	cfg := account.Config{
-		Store:         store,
-		Policy:        account.RolePolicy{},
-		Authenticator: authn,
-		Hasher:        hasher,
-		Limiter:       limiter,
-		Passkeys:      webauthn.Method(e.rp.Load),
-		OIDC:          oidc.Method(e.provider.Load),
+		Store:          store,
+		Policy:         account.RolePolicy{},
+		Authenticator:  authn,
+		Hasher:         hasher,
+		Limiter:        limiter,
+		Passkeys:       webauthn.Method(e.rp.Load),
+		OIDC:           oidc.Method(e.provider.Load),
+		InitialSSOMode: account.SSOAlongside,
 		Rules: func() account.Rules {
 			r := account.Rules{SetupTokenRequired: func(context.Context, account.Client) bool { return false }}
 			if o.rules != nil {
@@ -167,12 +173,11 @@ func newEnv(t testing.TB, o envOptions) *env {
 			}
 			return r
 		},
-		Logger:     logger,
-		FailureKey: []byte("accesshttp-test-failure-key-32by"),
+		Logger: logger,
+		Sealer: e.sealer,
 	}
 	if o.totp {
-		e.sealer = access.NewEphemeralSealer()
-		cfg.TOTP = account.TOTPConfig{Sealer: e.sealer, Issuer: "Example"}
+		cfg.TOTP = account.TOTPConfig{Issuer: "Example"}
 	}
 	if o.edit != nil {
 		o.edit(&cfg)
@@ -314,7 +319,7 @@ func completed(out account.LoginResult, err error) (account.SignedIn, error) {
 // session cookie.
 func (e *env) sessionCookie(t testing.TB, name string) *http.Cookie {
 	t.Helper()
-	out, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: name, Password: access.NewSecret(testPassword)}))
+	out, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: name, Password: masked.NewSecret(testPassword)}))
 	if err != nil {
 		t.Fatalf("PasswordLogin: %v", err)
 	}

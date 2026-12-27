@@ -5,6 +5,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
 )
 
 // SetPassword sets p's own password, for a full session within RecentAuth
@@ -15,7 +16,7 @@ import (
 // password's locks in both trust contexts, rotates p's session into Issued,
 // revokes the other sessions and, under RevokeKeysOnCredentialChange, the
 // user's keys and tokens; a first password's also runs issueRecoveryIn.
-func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal, current, password access.Secret) (PasswordSet, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal, current, password masked.Secret) (PasswordSet, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return PasswordSet{}, err
@@ -44,14 +45,14 @@ func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal,
 	return PasswordSet{Issued: is}, err
 }
 
-func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p access.Principal, password access.Secret) (PasswordSet, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
+func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p access.Principal, password masked.Secret) (PasswordSet, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
 	hash, err := s.hasher.Hash(ctx, password.Reveal())
 	if err != nil {
 		return PasswordSet{}, err
 	}
 	var (
 		ch    credentialChange
-		shown access.Secret
+		shown masked.Secret
 	)
 	err = s.issuingChange(ctx, byClient(As(p), c), false, func(tx Tx, j *journal, code *issuable) error {
 		u, found, readErr := tx.UserByID(ctx, p.User.ID)
@@ -82,8 +83,8 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 	return PasswordSet{Issued: Issued{Token: ch.rot.token, Session: ch.rot.session}, RecoveryCode: shown}, nil
 }
 
-func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p access.Principal, current, password access.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
-	a, err := s.ownAttempt(c, p)
+func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p access.Principal, current, password masked.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
+	a, err := s.ownAttempt(ctx, c, p)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -118,7 +119,7 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 	}
 	a.res.Succeed()
 	s.pending.dropUser(p.User.ID)
-	return Issued{Token: ch.rot.token, DeviceCookie: s.deviceCookie(p.User.Username, c), Session: ch.rot.session}, nil
+	return Issued{Token: ch.rot.token, DeviceCookie: s.deviceCookie(p.User, c), Session: ch.rot.session}, nil
 }
 
 // RemovePassword removes p's own password, for a full session within RecentAuth
@@ -129,7 +130,7 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 // It commits only while both guards pass and the verified hash is stored, resets
 // the failure record of c's trust context, deletes the TOTP record and recovery
 // code it protected, and rotates p's session into Issued with the device cookie.
-func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Principal, current access.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Principal, current masked.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return Issued{}, err
@@ -151,7 +152,7 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 	if guardErr := answer(s.guardBreakGlass(ctx, s.store, r, u, gone.method)); guardErr != nil {
 		return Issued{}, guardErr
 	}
-	a, err := s.ownAttempt(c, p)
+	a, err := s.ownAttempt(ctx, c, p)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -170,7 +171,7 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 	}
 	a.res.Succeed()
 	s.pending.dropUser(p.User.ID)
-	return Issued{Token: rot.token, DeviceCookie: s.deviceCookie(p.User.Username, c), Session: rot.session}, nil
+	return Issued{Token: rot.token, DeviceCookie: s.deviceCookie(p.User, c), Session: rot.session}, nil
 }
 
 // removePasswordIn is RemovePassword's change: the verified hash still
@@ -253,9 +254,9 @@ func (s *Service) ownUser(ctx context.Context, p access.Principal) (*access.User
 // the account and device dimensions only: the caller already holds a full
 // session for that account. The attempt replaces or removes the hash, so it
 // skips the rehash.
-func (s *Service) ownAttempt(c Client, p access.Principal) (*passwordAttempt, error) { //nolint:gocritic // hugeParam: the request's Client and Principal
+func (s *Service) ownAttempt(ctx context.Context, c Client, p access.Principal) (*passwordAttempt, error) { //nolint:gocritic // hugeParam: the request's Client and Principal
 	canonical := p.User.Username
-	res, err := s.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.AccountKey(canonical), Device: c.Device})
+	res, err := s.attempt(ctx, ratelimit.Attempt{OmitIP: true}, canonical, c)
 	if err != nil {
 		return nil, err
 	}
@@ -279,7 +280,7 @@ type credentialChange struct {
 // user is ErrSSOOnly.
 func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, p access.Principal, u *access.User, ch *credentialChange) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	*ch = credentialChange{}
-	if err := requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
+	if err := s.requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
 		return err
 	}
 	u.UpdatedAt = s.now()

@@ -51,7 +51,7 @@ func TestPassiveRoutes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var writes atomic.Int64
 			e := newEnv(t, activityCounting(&writes))
-			e.useIdP(t, accesstest.IdPOptions{}, nil)
+			e.useIdP(t, accesstest.IdPOptions{})
 			e.createUser(t, "alice", access.RoleUser)
 			b := newBrowser(t, e.sessionCookie(t, "alice"))
 			e.notLinkedIn(t, b)

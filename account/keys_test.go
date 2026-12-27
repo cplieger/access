@@ -130,7 +130,7 @@ func TestKeyMintingPolicy(t *testing.T) {
 		if err != nil {
 			t.Fatalf("out of band for the RoleUser = %v, want a key", err)
 		}
-		keys, err := f.svc.APIKeys(t.Context(), pr)
+		keys, err := items(f.svc.APIKeys(t.Context(), pr, account.PageRequest{}))
 		if err != nil || !slices.Equal(keyIDs(keys), []int64{oob.Key.ID}) {
 			t.Errorf("APIKeys = %v, %v; want the out-of-band key", keyIDs(keys), err)
 		}
@@ -236,7 +236,7 @@ func TestAdminKeyListRevoke(t *testing.T) {
 	adminKey := f.mint(t, account.OutOfBand("admin-socket"), admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
 	userKey := f.mint(t, account.As(upr), u.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
 	ownKey := f.mint(t, account.OutOfBand("admin-socket"), u.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"write"}})
-	all, err := f.svc.AllAPIKeys(t.Context(), account.As(apr))
+	all, err := items(f.svc.AllAPIKeys(t.Context(), account.As(apr), account.PageRequest{}))
 	if err != nil || !slices.Equal(listedKeyIDs(all), []int64{adminKey.key.ID, userKey.key.ID, ownKey.key.ID}) {
 		t.Errorf("AllAPIKeys = %v, %v; want every user's keys by ID", listedKeyIDs(all), err)
 	}
@@ -254,7 +254,7 @@ func TestAdminKeyListRevoke(t *testing.T) {
 		t.Errorf("an admin revoking an unknown key = %v, want ErrNotFound", err)
 	}
 	upr2 := f.sessionPrincipal(t, u, time.Now())
-	if _, err := f.svc.AllAPIKeys(t.Context(), account.As(upr2)); !errors.Is(err, account.ErrPolicyRefused) {
+	if _, err := items(f.svc.AllAPIKeys(t.Context(), account.As(upr2), account.PageRequest{})); !errors.Is(err, account.ErrPolicyRefused) {
 		t.Errorf("a RoleUser's AllAPIKeys = %v, want ErrPolicyRefused", err)
 	}
 	for _, id := range []int64{adminKey.key.ID, 9999} {
@@ -262,7 +262,7 @@ func TestAdminKeyListRevoke(t *testing.T) {
 			t.Errorf("a RoleUser's RevokeAnyAPIKey(%d) = %v, want ErrPolicyRefused whether or not the key exists", id, err)
 		}
 	}
-	own, err := f.svc.APIKeys(t.Context(), upr2)
+	own, err := items(f.svc.APIKeys(t.Context(), upr2, account.PageRequest{}))
 	if err != nil || !slices.Equal(keyIDs(own), []int64{ownKey.key.ID}) {
 		t.Errorf("the user's own APIKeys = %v, %v", keyIDs(own), err)
 	}
@@ -278,7 +278,7 @@ func TestAdminKeyListRevoke(t *testing.T) {
 	t.Run("admin_scope_key", func(t *testing.T) {
 		scoped := f.mint(t, account.OutOfBand("admin-socket"), admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeAdmin}})
 		target := f.mint(t, account.OutOfBand("admin-socket"), u.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
-		if _, err := f.svc.AllAPIKeys(t.Context(), account.As(scoped.p)); err != nil {
+		if _, err := items(f.svc.AllAPIKeys(t.Context(), account.As(scoped.p), account.PageRequest{})); err != nil {
 			t.Errorf("AllAPIKeys from an AdminScope key = %v", err)
 		}
 		if err := f.svc.RevokeAnyAPIKey(t.Context(), account.As(scoped.p), target.key.ID); err != nil {
@@ -582,7 +582,7 @@ func TestRevokeDeletesIssuedTokens(t *testing.T) {
 			pr := f.sessionPrincipal(t, admin, time.Now())
 			if expired {
 				clock.add(2 * time.Hour)
-				keys, err := f.svc.APIKeys(t.Context(), pr)
+				keys, err := items(f.svc.APIKeys(t.Context(), pr, account.PageRequest{}))
 				if err != nil || len(keys) != 4 {
 					t.Fatalf("APIKeys after expiry = %d, %v; want the expired keys still listed", len(keys), err)
 				}
@@ -734,7 +734,7 @@ func TestAllAPIKeysUsername(t *testing.T) {
 	apr := f.sessionPrincipal(t, admin, time.Now())
 	aliceKey := f.mint(t, account.OutOfBand("admin-socket"), alice.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
 	bobKey := f.mint(t, account.OutOfBand("admin-socket"), bob.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
-	all, err := f.svc.AllAPIKeys(t.Context(), account.As(apr))
+	all, err := items(f.svc.AllAPIKeys(t.Context(), account.As(apr), account.PageRequest{}))
 	if err != nil {
 		t.Fatalf("AllAPIKeys = %v", err)
 	}
@@ -750,7 +750,7 @@ func TestAllAPIKeysUsername(t *testing.T) {
 	t.Run("rename_after_key_read", func(t *testing.T) {
 		rename.Store(bob.ID)
 		defer rename.Store(0)
-		all, err := f.svc.AllAPIKeys(t.Context(), account.As(apr))
+		all, err := items(f.svc.AllAPIKeys(t.Context(), account.As(apr), account.PageRequest{}))
 		if err != nil || len(all) != 2 || all[0].Username != "alice" || all[1].Username != "bob" {
 			t.Errorf("AllAPIKeys = %+v, %v; want the usernames of the key read's snapshot, alice and bob", all, err)
 		}
@@ -758,7 +758,7 @@ func TestAllAPIKeysUsername(t *testing.T) {
 	t.Run("user_row_gone", func(t *testing.T) {
 		gone.Store(bob.ID)
 		defer gone.Store(0)
-		all, err := f.svc.AllAPIKeys(t.Context(), account.As(apr))
+		all, err := items(f.svc.AllAPIKeys(t.Context(), account.As(apr), account.PageRequest{}))
 		if err != nil || len(all) != 2 || all[0].Username != "alice" || all[1].Username != "" {
 			t.Errorf("AllAPIKeys with bob absent from the snapshot = %+v, %v; want alice's name and an empty one", all, err)
 		}
@@ -773,7 +773,7 @@ func TestAllKeysActors(t *testing.T) {
 		f := newFixture(t, keyOptions(options{}, nil))
 		u := mustUser(t, f.mem, "alice", access.RoleUser)
 		k := f.mint(t, socket, u.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
-		all, err := f.svc.AllAPIKeys(t.Context(), socket)
+		all, err := items(f.svc.AllAPIKeys(t.Context(), socket, account.PageRequest{}))
 		if err != nil || !slices.Equal(listedKeyIDs(all), []int64{k.key.ID}) || all[0].Username != "alice" {
 			t.Errorf("AllAPIKeys(OutOfBand) = %+v, %v; want alice's key", all, err)
 		}
@@ -803,7 +803,7 @@ func TestAllKeysActors(t *testing.T) {
 		f := newFixture(t, keyOptions(options{}, nil))
 		u := mustUser(t, f.mem, "alice", access.RoleUser)
 		k := f.mint(t, socket, u.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
-		if _, err := f.svc.AllAPIKeys(t.Context(), account.Actor{}); !errors.Is(err, access.ErrHTTPSRequired) {
+		if _, err := items(f.svc.AllAPIKeys(t.Context(), account.Actor{}, account.PageRequest{})); !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Errorf("AllAPIKeys(zero Actor) = %v, want access.ErrHTTPSRequired", err)
 		}
 		if err := f.svc.RevokeAnyAPIKey(t.Context(), account.Actor{}, k.key.ID); !errors.Is(err, access.ErrHTTPSRequired) {
@@ -821,7 +821,7 @@ func TestAllKeysActors(t *testing.T) {
 		if err := f.svc.RevokeAPIKey(t.Context(), apr, scoped.key.ID); err != nil {
 			t.Fatalf("RevokeAPIKey = %v", err)
 		}
-		if all, err := f.svc.AllAPIKeys(t.Context(), account.As(scoped.p)); reason(err) != "key_not_current" || !errors.Is(err, account.ErrPolicyRefused) {
+		if all, err := items(f.svc.AllAPIKeys(t.Context(), account.As(scoped.p), account.PageRequest{})); reason(err) != "key_not_current" || !errors.Is(err, account.ErrPolicyRefused) {
 			t.Errorf("AllAPIKeys from a revoked key = %d rows, %v; want key_not_current", len(all), err)
 		}
 		if err := f.svc.RevokeAnyAPIKey(t.Context(), account.As(scoped.p), target.key.ID); reason(err) != "key_not_current" {

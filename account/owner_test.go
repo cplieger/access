@@ -10,6 +10,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // restart is a second New over f's store and Policy, as an app restart is.
@@ -197,7 +198,7 @@ func TestMigrationPrefersBreakGlass(t *testing.T) {
 func TestSetupMarksOwner(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{rules: noSetupToken})
-	in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}))
+	in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner", Password: masked.NewSecret(goodPassword)}))
 	if err != nil {
 		t.Fatalf("SetupWithPassword = %v", err)
 	}

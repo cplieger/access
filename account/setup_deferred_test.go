@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // askedLater is r with a setup rule that asks a token once asked is set.
@@ -24,11 +25,11 @@ func askedLater(r account.Rules, asked *atomic.Bool) account.Rules {
 // nothing and ends, so setup starts again with the token.
 func TestDeferredSetupRechecksToken(t *testing.T) {
 	t.Parallel()
-	finishes := map[string]func(t *testing.T, f *sfFixture, ticket access.Secret) error{
-		"password_setup_totp_finish": func(t *testing.T, f *sfFixture, ticket access.Secret) error {
+	finishes := map[string]func(t *testing.T, f *sfFixture, ticket masked.Secret) error{
+		"password_setup_totp_finish": func(t *testing.T, f *sfFixture, ticket masked.Secret) error {
 			return pendingEnrolTOTPRaw(t, f, localClient, ticket)
 		},
-		"password_setup_passkey_finish": func(t *testing.T, f *sfFixture, ticket access.Secret) error {
+		"password_setup_passkey_finish": func(t *testing.T, f *sfFixture, ticket masked.Secret) error {
 			_, err := pendingEnrolPasskeyRaw(t, f, localClient, ticket, accesstest.NewPasskeyDevice(t))
 			return err
 		},

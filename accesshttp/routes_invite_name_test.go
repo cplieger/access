@@ -6,6 +6,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/go/masked"
 )
 
 // TestInviteNameOracleMounted: ASVS 5.0 V6.3.8: the invite route names the
@@ -47,10 +48,10 @@ func TestInviteNameOracleMounted(t *testing.T) {
 		}
 	})
 	t.Run("single_sign_on_answers_as_spent", func(t *testing.T) {
-		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		idp := e.useIdP(t, accesstest.IdPOptions{})
 		token := decoded[TokenResponse](t, e, do(e.route(t, "authAdminInvite"), invite("frank")), http.StatusCreated)
 		b := newBrowser(t)
-		cb := authorize(t, idp, e.startInvite(t, b, access.NewSecret(token.Token)))
+		cb := authorize(t, idp, e.startInvite(t, b, masked.NewSecret(token.Token)))
 		e.createUser(t, "frank", access.RoleUser)
 		if loc := location(t, e.callback(t, b, cb)); loc != "/signin?auth_error=auth_token_invalid" {
 			t.Errorf("Location %q, want /signin?auth_error=auth_token_invalid", loc)

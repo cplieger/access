@@ -4,8 +4,8 @@ import (
 	"math"
 	"time"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 func serveMe(h *Handler, c *call) error {
@@ -56,7 +56,7 @@ func servePasswordSet(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	current := access.NewSecret(req.CurrentPassword)
+	current := masked.NewSecret(req.CurrentPassword)
 	password, err := requireSecret("password", req.Password)
 	if err != nil {
 		return err
@@ -77,7 +77,7 @@ func servePasswordRemove(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	current := access.NewSecret(req.CurrentPassword)
+	current := masked.NewSecret(req.CurrentPassword)
 	is, err := h.acct.RemovePassword(c.r.Context(), c.client, c.p, current)
 	if err != nil {
 		return err
@@ -116,10 +116,11 @@ func serveStepUpPasskeyFinish(h *Handler, c *call) error {
 }
 
 func servePasskeys(h *Handler, c *call) error {
-	passkeys, err := h.acct.Passkeys(c.r.Context(), c.p)
+	page, err := h.acct.Passkeys(c.r.Context(), c.p, firstPage)
 	if err != nil {
 		return err
 	}
+	passkeys := page.Items
 	views := make([]PasskeyView, len(passkeys))
 	for i := range passkeys {
 		views[i] = passkeyView(&passkeys[i])
@@ -193,10 +194,11 @@ func serveWebAuthnSignals(h *Handler, c *call) error {
 }
 
 func serveSessions(h *Handler, c *call) error {
-	sessions, err := h.acct.Sessions(c.r.Context(), c.p)
+	page, err := h.acct.Sessions(c.r.Context(), c.p, firstPage)
 	if err != nil {
 		return err
 	}
+	sessions := page.Items
 	timeouts := h.acct.Authenticator().Timeouts()
 	views := make([]SessionView, len(sessions))
 	for i := range sessions {
@@ -240,10 +242,11 @@ func serveSessionsRevokeOthers(h *Handler, c *call) error {
 }
 
 func serveKeys(h *Handler, c *call) error {
-	keys, err := h.acct.APIKeys(c.r.Context(), c.p)
+	page, err := h.acct.APIKeys(c.r.Context(), c.p, firstPage)
 	if err != nil {
 		return err
 	}
+	keys := page.Items
 	views, now := make([]KeyView, len(keys)), time.Now()
 	for i := range keys {
 		views[i] = keyView(&keys[i], "", now)

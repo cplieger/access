@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -10,7 +11,33 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/sealed/v2"
 )
+
+// flowLabel derives the single sign-on flow cookie's sealer from
+// Config.Sealer: a rotation replaces the derived key, so it restarts every
+// flow in progress.
+const flowLabel sealed.Label = "access/oidc-flow"
+
+// beginFlow is set's Begin of req on the session cookie and the flow
+// sealer; a keyless flow sealer is a backend error.
+func (s *Service) beginFlow(set *wiring.OIDCOps, w http.ResponseWriter, r *http.Request, req wiring.OIDCBegin) (string, error) { //nolint:gocritic // hugeParam: the begin request, read once
+	authURL, err := set.Begin(w, r, s.authn.Cookie(), s.flows, req)
+	if errors.Is(err, sealed.ErrNoKey) {
+		return "", backend(err)
+	}
+	return authURL, err
+}
+
+// finishFlow is set's Finish of cb, as beginFlow is set's Begin.
+func (s *Service) finishFlow(set *wiring.OIDCOps, w http.ResponseWriter, r *http.Request, cb access.OIDCCallback) (wiring.OIDCFlow, wiring.OIDCClaims, error) {
+	flow, claims, err := set.Finish(w, r, s.authn.Cookie(), s.flows, cb)
+	if errors.Is(err, sealed.ErrNoKey) {
+		return flow, claims, backend(err)
+	}
+	return flow, claims, err
+}
 
 // admitOIDC is an anonymous single sign-on operation's head, as OIDCStart
 // says, answering the operation's Rules and the one provider it runs on.
@@ -41,7 +68,7 @@ func (s *Service) OIDCStart(c Client, w http.ResponseWriter, r *http.Request, re
 	if err != nil {
 		return "", err
 	}
-	return set.Begin(w, r, s.authn.Cookie(), wiring.OIDCBegin{Intent: wiring.OIDCSignIn, Redirect: redirect})
+	return s.beginFlow(&set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCSignIn, Redirect: redirect})
 }
 
 // OIDCStartRecover begins a recovery from c, admitted as OIDCStart is: the
@@ -54,7 +81,7 @@ func (s *Service) OIDCStartRecover(c Client, w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		return "", err
 	}
-	return set.Begin(w, r, s.authn.Cookie(), wiring.OIDCBegin{Intent: wiring.OIDCRecover})
+	return s.beginFlow(&set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCRecover})
 }
 
 // OIDCStartLink begins linking a single sign-on identity to p's user from
@@ -95,7 +122,7 @@ func (s *Service) startSession(rules opRules, p access.Principal, w http.Respons
 		return "", err
 	}
 	req.SessionID, req.UserID, req.SessionDigest = p.SessionID, p.User.ID, sessionDigest(p.SessionTokenHash())
-	return set.Begin(w, r, s.authn.Cookie(), req)
+	return s.beginFlow(&set, w, r, req)
 }
 
 // AcceptInviteOIDCBegin begins an invite's acceptance by single sign-on
@@ -105,7 +132,7 @@ func (s *Service) startSession(rules opRules, p access.Principal, w http.Respons
 // account) and the Policy asked before the flow begins. The callback asks
 // both again, then creates the account the invite names, linked, with its
 // role.
-func (s *Service) AcceptInviteOIDCBegin(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, token access.Secret) (string, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) AcceptInviteOIDCBegin(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, token masked.Secret) (string, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	_, set, err := s.admitOIDC(c)
 	if err != nil {
 		return "", err
@@ -113,7 +140,7 @@ func (s *Service) AcceptInviteOIDCBegin(ctx context.Context, c Client, w http.Re
 	if err := s.inviteAuthorized(ctx, tokenHash(token)); err != nil {
 		return "", err
 	}
-	return set.Begin(w, r, s.authn.Cookie(), wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: []byte(tokenHash(token).Reveal())})
+	return s.beginFlow(&set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: []byte(tokenHash(token).Reveal())})
 }
 
 // OIDCFinish completes the callback cb on r, admitted as OIDCStart is; p is
@@ -129,7 +156,7 @@ func (s *Service) OIDCFinish(ctx context.Context, c Client, p access.Principal, 
 	if err != nil {
 		return OIDCOutcome{}, "", err
 	}
-	flow, claims, err := set.Finish(w, r, s.authn.Cookie(), cb)
+	flow, claims, err := s.finishFlow(&set, w, r, cb)
 	var done oidcResult
 	if err == nil {
 		done, err = s.oidcComplete(ctx, rules, c, p, w, r, flow, claims)
@@ -323,28 +350,34 @@ func (s *Service) provisionNamedIn(ctx context.Context, tx Tx, claims *wiring.OI
 }
 
 // syncRoleIn re-applies Rules.Provisioning's role mapping to u inside tx
-// when SyncRole applies to u: a changed role is written, every session of u
-// is deleted before the sign-in's own is stored, and EventRoleSynced naming
-// them is kept in res.
+// when SyncRole applies to u, before the sign-in's own session is stored,
+// keeping syncRoleTo's event in res.
 func (s *Service) syncRoleIn(ctx context.Context, tx Tx, r opRules, u *access.User, claims wiring.OIDCClaims, res *signInResult) error { //nolint:gocritic // hugeParam: the operation's one Rules value and claims
 	if !r.Provisioning.syncs(u) {
 		return nil
 	}
-	role := r.Provisioning.role(claims)
+	var err error
+	res.sync, err = s.syncRoleTo(ctx, tx, u, r.Provisioning.role(claims), "")
+	return err
+}
+
+// syncRoleTo writes role to u inside tx when it differs, deleting every
+// session of u but except, and answers EventRoleSynced naming them; nil
+// when u already holds role.
+func (s *Service) syncRoleTo(ctx context.Context, tx Tx, u *access.User, role access.Role, except string) (*Event, error) {
 	if role == u.Role {
-		return nil
+		return nil, nil
 	}
 	u.Role, u.UpdatedAt = role, s.now()
 	if err := tx.UpdateUser(ctx, u); err != nil {
-		return err
+		return nil, err
 	}
-	ended, err := tx.DeleteUserSessions(ctx, u.ID, "")
+	ended, err := tx.DeleteUserSessions(ctx, u.ID, except)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	slices.Sort(ended)
-	res.sync = &Event{Kind: EventRoleSynced, At: s.now(), UserID: u.ID, Role: role, SessionIDs: ended}
-	return nil
+	return &Event{Kind: EventRoleSynced, At: s.now(), UserID: u.ID, Role: role, SessionIDs: ended}, nil
 }
 
 // provisionName is the username provisioning gives claims, and false when
@@ -633,7 +666,7 @@ func (s *Service) linkPendingIn(ctx context.Context, tx Tx, j *journal, binding 
 }
 
 // linked is what a link's Update wrote besides the link: the rotated
-// session and the sessions the stored mode then forbids, ended. dormant
+// session and the sessions the mode in force then forbids, ended. dormant
 // reports the link left the user's local methods dormant, so the caller
 // drops the user's pending sign-ins once the Update commits.
 type linked struct {
@@ -658,7 +691,7 @@ type linkSession struct {
 // linkIn links id to u inside tx and rotates ls's session. A user already
 // linked is ErrAlreadyLinked, then an identity linked to another user
 // ErrOIDCIdentityTaken. When the link leaves u's local methods dormant
-// under the stored mode, the rotation moves the session onto MethodOIDC and
+// under the mode in force, the rotation moves the session onto MethodOIDC and
 // endForbiddenSessions ends u's others.
 func (s *Service) linkIn(ctx context.Context, tx Tx, actor Actor, u *access.User, ls linkSession, id access.OIDCIdentity, l *linked) error { //nolint:gocritic // hugeParam: the operation's Actor
 	*l = linked{userID: u.ID, actor: eventActor(actor)}
@@ -672,7 +705,7 @@ func (s *Service) linkIn(ctx context.Context, tx Tx, actor Actor, u *access.User
 	case taken:
 		return refuse(ErrOIDCIdentityTaken)
 	}
-	mode, err := storedMode(ctx, tx)
+	mode, err := s.modeIn(ctx, tx)
 	if err != nil {
 		return err
 	}

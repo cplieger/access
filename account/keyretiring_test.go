@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/masked"
 )
 
 // retireWorld is boss, an admin holding one key with the user and key
@@ -52,7 +53,7 @@ func (w retireWorld) rotate(ctx context.Context, t *testing.T) account.RotatedKe
 }
 
 // principal is the principal plaintext authenticates as.
-func (w retireWorld) principal(t *testing.T, plaintext access.Secret) access.Principal {
+func (w retireWorld) principal(t *testing.T, plaintext masked.Secret) access.Principal {
 	t.Helper()
 	p, err := w.f.bearer(t, plaintext)
 	if err != nil {

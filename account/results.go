@@ -5,16 +5,17 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/masked"
 )
 
 // SignedIn is a new session for a sign-in, a setup or an invite acceptance.
 type SignedIn struct {
 	User         *access.User
-	Token        access.Secret // the session cookie value
-	DeviceCookie access.Secret // set when non-zero
+	Token        masked.Secret // the session cookie value
+	DeviceCookie masked.Secret // set when non-zero
 	// RecoveryCode is the recovery code the sign-in's binding issued, shown
 	// only here; zero when it issued none.
-	RecoveryCode access.Secret
+	RecoveryCode masked.Secret
 	Session      access.Session
 	CloneWarning bool
 }
@@ -26,7 +27,7 @@ type Waiting struct {
 	User *access.User
 	// RecoveryCode is the recovery code the registration's binding issued,
 	// shown only here; zero when it issued none.
-	RecoveryCode access.Secret
+	RecoveryCode masked.Secret
 }
 
 // CredentialSet is a temporary password's replacement, written with no
@@ -35,7 +36,7 @@ type CredentialSet struct {
 	User *access.User
 	// RecoveryCode is the recovery code the replacement's binding issued,
 	// shown only here; zero when it issued none.
-	RecoveryCode access.Secret
+	RecoveryCode masked.Secret
 }
 
 // EnrolmentResult is a pending enrolment finish's answer: Waiting when it created
@@ -58,8 +59,8 @@ type RegistrationResult struct {
 
 // Issued is a rotated or restricted session.
 type Issued struct {
-	Token        access.Secret
-	DeviceCookie access.Secret // set after a step-up or a verified current password; zero otherwise
+	Token        masked.Secret
+	DeviceCookie masked.Secret // set after a step-up or a verified current password; zero otherwise
 	Session      access.Session
 }
 
@@ -73,13 +74,13 @@ type State struct {
 	// is built, on any transport; empty otherwise. It names the provider,
 	// and HTTPSRequired says whether this transport offers it.
 	OIDCProvider string
+	// SSO is the SSO mode in force.
+	SSO SSOMode
 	// HTTPSRequired is each offered feature the request's transport
 	// withholds, in the HTTPSFeature constants' order; empty when secure.
 	HTTPSRequired []HTTPSFeature
-	// SSO is the stored SSO mode.
-	SSO SSOMode
 	// Registration is Rules.Registration, and RegistrationOff before owner
-	// setup and under the stored mode SSOOnly, which refuse every
+	// setup and under SSOOnly, which refuse every
 	// registration.
 	Registration RegistrationMode
 	// PasswordLogin and Passkeys are each offered and admitted over the
@@ -163,7 +164,7 @@ type OIDCOutcome struct {
 type Registered struct {
 	// RecoveryCode is the recovery code the registration issued, shown
 	// only here; zero when it issued none.
-	RecoveryCode access.Secret
+	RecoveryCode masked.Secret
 	Issued       Issued
 	Passkey      Passkey
 }
@@ -172,7 +173,7 @@ type Registered struct {
 // recovery code a first password issued, shown only here; zero when it
 // issued none.
 type PasswordSet struct {
-	RecoveryCode access.Secret
+	RecoveryCode masked.Secret
 	Issued       Issued
 }
 
@@ -186,7 +187,7 @@ type Passkey struct {
 
 // CreatedKey is a minted key; Plaintext is shown once.
 type CreatedKey struct {
-	Plaintext access.Secret
+	Plaintext masked.Secret
 	Key       access.Key
 	Issued    Issued // zero for an out-of-band or a key actor
 }
@@ -194,7 +195,7 @@ type CreatedKey struct {
 // RotatedKey is a key RotateAPIKey gave a new secret; Plaintext is shown
 // once.
 type RotatedKey struct {
-	Plaintext access.Secret
+	Plaintext masked.Secret
 	Key       access.Key // PreviousUntil set, LastUsedAt zero
 	Issued    Issued     // zero for an out-of-band actor
 }
@@ -202,7 +203,7 @@ type RotatedKey struct {
 // IssuedToken is a minted invite token; Plaintext is shown once.
 type IssuedToken struct {
 	ExpiresAt time.Time // the stored expiry, capped at an issuing key's
-	Plaintext access.Secret
+	Plaintext masked.Secret
 }
 
 // MethodLock is a method locked by the failure cap, per trust context.
@@ -227,7 +228,7 @@ type Methods struct {
 	SecondFactorHeld bool
 	// PasswordStepUp is whether step-up may offer the password: the user
 	// holds one, no second factor is held, and neither DisablePasswordLogin
-	// nor the stored SSO mode refuses it.
+	// nor the SSO mode in force refuses it.
 	PasswordStepUp bool
 }
 
@@ -259,7 +260,7 @@ type Me struct {
 	CanLinkOIDC bool // OIDCAvailable and not OIDCLinked
 	// SingleUser is the Policy's declaration as New kept it.
 	SingleUser bool
-	// SSOOnly is the stored SSO mode keeping the user's local methods
+	// SSOOnly is the SSO mode in force keeping the user's local methods
 	// dormant: adding a password or passkey answers ErrSSOOnly, as does a
 	// step-up by either.
 	SSOOnly bool
@@ -279,11 +280,11 @@ type ListedUser struct {
 	// 0 while Config.Passkeys is unwired; with User.PasswordHash and
 	// User.OIDC it is the user's sign-in methods on the admin list.
 	PasskeyCount int
-	// LocalMethodsDormant is the stored SSO mode, read once for the list,
+	// LocalMethodsDormant is the SSO mode in force, read once for the list,
 	// keeping the user's password and passkeys dormant.
 	LocalMethodsDormant bool
 	// RoleFromProvider is whether Rules.Provisioning.SyncRole, read once for
-	// the list, sets the user's role at each OIDC sign-in.
+	// the list, sets the user's role at each OIDC sign-in and step-up.
 	RoleFromProvider bool
 	// TOTP is whether the user holds a TOTP record.
 	TOTP bool
