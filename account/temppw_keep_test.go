@@ -305,8 +305,37 @@ func TestTemporaryPasswordAsksAKeptPasskey(t *testing.T) {
 			if err != nil || out.CredentialSet == nil {
 				t.Fatalf("SetCredentialPassword = %+v, %v; want the credential set", out, err)
 			}
+			// A password beside a passkey needs a saved code where the rule
+			// asks for a second factor, and beside an app under either rule.
+			due := !tc.keepCode && (tc.rule || tc.totp)
+			_, held, err := f.mem.RecoveryCodeByUserID(t.Context(), alice.ID)
+			if err != nil || held != (due || tc.keepCode) || out.CredentialSet.RecoveryCode.IsZero() == due {
+				t.Errorf("recovery code held %t, shown %t, %v; want one issued: %t", held, !out.CredentialSet.RecoveryCode.IsZero(), err, due)
+			}
 		})
 	}
+}
+
+// TestTemporaryPasswordIsNotSpentForNothing: with password sign-in off a
+// person has to set a passkey, which works at no address without the relying
+// party's name. There step 1 refuses and keeps the secret for the right one.
+func TestTemporaryPasswordIsNotSpentForNothing(t *testing.T) {
+	t.Parallel()
+	r := secondFactorRule(true)
+	r.DisablePasswordLogin = true
+	f, alice, _ := keepFixture(t, secondFactorRule(true))
+	f.set(r)
+	temp := unlock(t, f, alice)
+	c := clientAt(1)
+	c.Host, c.Origin = "192.0.2.10", access.Origin{}
+	if _, err := f.svc.PasswordLogin(t.Context(), c, account.Credentials{Username: "alice", Password: access.NewSecret(temp)}); !errors.Is(err, account.ErrNoUsableMethod) {
+		t.Fatalf("the temporary password at an IP address = %v, want ErrNoUsableMethod", err)
+	}
+	if _, found := tempRecord(t, f.mem, alice.ID); !found {
+		t.Error("the refused step spent the temporary password")
+	}
+	out, err := f.step1(t.Context(), clientAt(1), "alice", temp)
+	pending(t, out, err, account.NextSecondFactor, access.MethodTOTP)
 }
 
 // TestTemporaryPasswordIsOutOfBandOnly checks the standard's rule 6.4: the

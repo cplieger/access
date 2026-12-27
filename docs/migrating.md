@@ -9,6 +9,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 `SetTemporaryPassword` deletes the password and keeps the authenticator app, the recovery code and the passkeys. The sign-in with the temporary password asks for one of them before the new password is set. Before this, it deleted the authenticator app and the recovery code each time.
 
 - `TemporaryPasswordOptions.ResetSecondFactor` takes the place of `RevokePasskeys`. It deletes the authenticator app, the recovery code and the passkeys. Set it where your command helps somebody who lost their phone, and offer it as an option of that command.
+- `AdminRelinkOIDC` takes the same options. Set `ResetSecondFactor` there when the account goes to somebody else.
 - An issue is refused with `account.ErrSecondFactorUnusable` when the kept second factor is locked or cannot be read. Tell the admin to add the option.
 - Your sign-in screen needs nothing new: `second_factor` can now be followed by `set_credential`, and both are steps it has.
 

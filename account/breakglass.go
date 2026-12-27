@@ -38,7 +38,7 @@ func (s *Service) breakGlassIn(ctx context.Context, tx Tx, r opRules, u *access.
 			return err == nil, err
 		}
 	}
-	return s.factorUsableIn(ctx, tx, u, gone)
+	return s.factorUsableIn(ctx, tx, r, u, gone)
 }
 
 // temporaryPathIn reports whether u holds a live temporary password that
@@ -61,10 +61,10 @@ func (s *Service) temporaryPathIn(ctx context.Context, tx Tx, r opRules, u *acce
 }
 
 // factorUsableIn reports whether, leaving out gone, u holds a TOTP record
-// whose codes can match (totpAnswerable) or a recovery code that is not
+// whose codes can match (totpAnswerable) while TOTP is on, or a recovery code that is not
 // locked in both trust contexts.
-func (s *Service) factorUsableIn(ctx context.Context, tx Tx, u *access.User, gone []access.Method) (bool, error) {
-	if !slices.Contains(gone, access.MethodTOTP) {
+func (s *Service) factorUsableIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone []access.Method) (bool, error) {
+	if s.totpOn(r) && !slices.Contains(gone, access.MethodTOTP) {
 		if _, answerable, err := s.totpAnswerable(ctx, tx, u); err != nil || answerable {
 			return answerable, err
 		}

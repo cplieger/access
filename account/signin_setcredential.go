@@ -41,7 +41,11 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 		return LoginResult{}, ErrPasswordLoginDisabled
 	}
 	password = access.NewSecret(norm.NFC.String(password.Reveal()))
-	var hash access.Hash
+	var (
+		hash  access.Hash
+		drawn issuable
+		code  access.Secret // the one issued
+	)
 	out, err := s.signIn(ctx, r, c, &sessionOp{
 		method:         access.MethodPassword,
 		credentialOnly: true,
@@ -52,7 +56,10 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 		replaces: ticket,
 		prepare: func(*ratelimit.Reservation) error {
 			var prepErr error
-			hash, prepErr = s.chosenPassword(ctx, r, &entry, password)
+			if hash, prepErr = s.chosenPassword(ctx, r, &entry, password); prepErr != nil || !entry.ticket.proved {
+				return prepErr
+			}
+			drawn, prepErr = prepareRecoveryCode(func(code string) (access.Hash, error) { return s.hashes.derive(ctx, &entry.ticket, code) })
 			return prepErr
 		},
 		in: func(tx Tx) (*access.User, error) { return s.setterIn(ctx, tx, r, &entry) },
@@ -63,13 +70,29 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 			return s.stagePassword(ctx, tx, r, &entry, u, hash)
 		},
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
-			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {
-				return spendErr
-			}
-			return s.writeChosenIn(ctx, tx, j, u, hash, EventActor{UserID: u.ID})
+			var writeErr error
+			code, writeErr = s.replaceIn(ctx, tx, j, r, &entry, u, hash, &drawn)
+			return writeErr
 		},
 	})
+	if err == nil && out.CredentialSet != nil {
+		out.CredentialSet.RecoveryCode = code
+	}
 	return s.setAnswered(ticket, &entry, out, err)
+}
+
+// replaceIn spends entry's ticket and writes hash as u's password inside tx.
+// A u who passed a kept second factor may hold no recovery code: then drawn is
+// issued and returned.
+func (s *Service) replaceIn(ctx context.Context, tx Tx, j *journal, r opRules, entry *pending, u *access.User, hash access.Hash, drawn *issuable) (access.Secret, error) {
+	if err := s.spendTicketIn(ctx, tx, entry, u); err != nil {
+		return access.Secret{}, err
+	}
+	actor := EventActor{UserID: u.ID}
+	if err := s.writeChosenIn(ctx, tx, j, u, hash, actor); err != nil || !entry.ticket.proved {
+		return access.Secret{}, err
+	}
+	return s.issueRecoveryIn(ctx, tx, j, r, u, drawn, actor)
 }
 
 // setterIn is ticketUserIn for a set-credential finish: a ticket that passed

@@ -15,7 +15,8 @@ import (
 // record is ErrNotFound, and an owner it would leave without the
 // break-glass path ErrOwnerNeedsBreakGlass, and under
 // Rules.RequireSecondFactor a user it would leave a password alone
-// ErrResetLeavesEnrolment (SetTemporaryPassword recovers either), each
+// ErrResetLeavesEnrolment (SetTemporaryPassword with ResetSecondFactor
+// recovers either), each
 // writing nothing.
 func (s *Service) ResetSecondFactor(ctx context.Context, a Actor, userID int64) error {
 	r, err := s.begin()

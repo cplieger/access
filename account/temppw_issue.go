@@ -159,7 +159,7 @@ func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, r opRules
 		return err
 	}
 	// Judged once everything is cleared, since Rules.MethodUsable may read it.
-	if stuck, stuckErr := s.keptFactorStuckIn(ctx, tx, r, target); stuckErr != nil || stuck {
+	if stuck, stuckErr := s.keptFactorStuckIn(ctx, tx, r, asEnabled(target)); stuckErr != nil || stuck {
 		if stuckErr == nil {
 			stuckErr = refuse(ErrSecondFactorUnusable)
 		}

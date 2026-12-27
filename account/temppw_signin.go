@@ -71,15 +71,9 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	case full != nil:
 		return nil, full, reenabled, nil
 	}
-	if next == NextSecondFactor && !slices.Contains(methods, access.MethodPasskey) {
-		// A ticket's methods stay as minted, so one nobody can pass here
-		// would spend the secret for nothing.
-		passes, err := s.factorUsableIn(ctx, tx, u, nil)
-		if err != nil {
-			return nil, nil, false, err
-		}
-		if !passes {
-			return nil, ErrNoUsableMethod, reenabled, nil
+	if next == NextSecondFactor {
+		if ends, err := s.leadsNowhereIn(ctx, tx, r, u, page, methods); err != nil || ends {
+			return nil, ErrNoUsableMethod, reenabled, err
 		}
 	}
 	if err := s.useTemporaryIn(ctx, tx, j, u); err != nil {
@@ -87,6 +81,19 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	}
 	t := ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), temporary: rec.Hash, generation: u.RecoveryGeneration, binding: a.res.Binding(), page: page}
 	return &pending{user: *u, ticket: t}, nil, reenabled, nil
+}
+
+// leadsNowhereIn reports whether a temporary password would be spent for
+// nothing: page's second-factor methods hold none that u can pass, or no
+// credential can be set at page afterwards. A ticket keeps its page and its
+// methods, so no other address helps it later.
+func (s *Service) leadsNowhereIn(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, methods []access.Method) (bool, error) {
+	set, err := s.appMethods(ctx, tx, r, u, page, NextSetCredential)
+	if err != nil || len(set) == 0 || slices.Contains(methods, access.MethodPasskey) {
+		return len(set) == 0, err
+	}
+	passes, err := s.factorUsableIn(ctx, tx, r, u, nil)
+	return !passes, err
 }
 
 // temporaryNext is the step u's temporary password opens at page: the second
@@ -152,7 +159,7 @@ func (s *Service) temporaryPasses(ctx context.Context, tx Tx, r opRules, u *acce
 	if !asked {
 		return true, nil
 	}
-	return s.factorUsableIn(ctx, tx, u, gone)
+	return s.factorUsableIn(ctx, tx, r, u, gone)
 }
 
 // afterFactorIn is a temporary password's ticket after its second factor
