@@ -226,7 +226,7 @@ func stateVariants() []operation {
 				t.Fatal("alice holds no session for the sync to end")
 			}
 			slices.Sort(ended)
-			return oidcSignInCall(t, w, w.rig, account.Event{Kind: account.EventRightsSynced, Added: adminRights, SessionIDs: ended})
+			return oidcSignInCall(t, w, w.rig, account.Event{Kind: account.EventRightsSynced, Added: onlyUsers, SessionIDs: ended})
 		}},
 		// A token OIDCAdmission refuses is journalled and refused.
 		{name: "OIDCFinish_not_admitted", class: classPublic, rules: func(r *account.Rules) {
@@ -444,7 +444,7 @@ func labeledKeyPrincipal(t *testing.T, f *fixture, u *access.User, scopes ...str
 
 // keyScopeOf is the scope a key principal needs for an operation of each
 // class that admits one.
-var keyScopeOf = map[opClass]string{classAdminScope: scopeUsers, classOwnKeys: scopeKeys, classManageUsers: scopeUsers, classCreateKeys: scopeKeys}
+var keyScopeOf = map[opClass][]string{classAdminScope: usersKey, classOwnKeys: {scopeKeys, "read"}, classManageUsers: usersKey, classCreateKeys: {scopeKeys, "read"}}
 
 // labeledActorFor is opWorld.actorFor with a labeled session.
 func labeledActorFor(t *testing.T, w *opWorld, class opClass) access.Principal {
@@ -521,8 +521,8 @@ func TestLogActorSnapshot(t *testing.T) {
 			}
 			t.Run(op.name, func(t *testing.T) {
 				t.Parallel()
-				w := newOpWorld(t, worldOptions{scoped: true})
-				p, key := labeledKeyPrincipal(t, w.fixture, w.root, scope)
+				w := newOpWorld(t, worldOptions{})
+				p, key := labeledKeyPrincipal(t, w.fixture, w.root, scope...)
 				call := op.prep(t, w, p)
 				before, mark := recordsOf(t, w.mem), logOf(t, w.mem)
 				if err := call.run(t.Context()); err != nil {
@@ -656,14 +656,14 @@ func TestLogActorSnapshot(t *testing.T) {
 	})
 	t.Run("frozen_actor", func(t *testing.T) {
 		t.Parallel()
-		w := newOpWorld(t, worldOptions{scoped: true})
+		w := newOpWorld(t, worldOptions{})
 		p := labeledPrincipal(t, w.fixture, w.root, access.MethodPassword)
-		kp, key := labeledKeyPrincipal(t, w.fixture, w.root, scopeUsers)
+		kp, key := labeledKeyPrincipal(t, w.fixture, w.root, usersKey...)
 		other := putSession(t, w.mem, liveSession(t, w.root))
 		if err := w.svc.RevokeSession(t.Context(), p, other.ID); err != nil {
 			t.Fatalf("RevokeSession = %v", err)
 		}
-		if _, err := w.svc.CreateUser(t.Context(), account.As(kp), account.NewUser{Username: w.name("keyed"), Rights: userRights}); err != nil {
+		if _, err := w.svc.CreateUser(t.Context(), account.As(kp), account.NewUser{Username: w.name("keyed"), Rights: plainRights}); err != nil {
 			t.Fatalf("CreateUser = %v", err)
 		}
 		frozen := logOf(t, w.mem)
@@ -866,7 +866,7 @@ func TestLogEntryHoldsNoSecret(t *testing.T) {
 		allow := printcheck.Allow{Fields: []string{
 			"account.LogEntry.ActorLabel", "account.LogEntry.ActorUserAgent", "account.LogEntry.ActorKeySuffix",
 			"account.LogEntry.Detail", "account.LogEntry.Class",
-			"account.Event.Kind", "account.Event.Method", "account.Event.Rights", "account.Event.SessionIDs",
+			"account.Event.Kind", "account.Event.Method", "account.Event.Added", "account.Event.Removed", "account.Event.SessionIDs",
 			"account.EventActor.SessionID", "account.EventActor.OutOfBand",
 		}, Types: []string{"time.Time", "netip.Addr"}}
 		for _, line := range printcheck.Unmasked(allow, reflect.TypeFor[account.LogEntry]()) {

@@ -70,7 +70,7 @@ func TestLogBoundAtAnyTime(t *testing.T) {
 		rt.Repeat(map[string]func(*rapid.T){
 			"create_user": func(rt *rapid.T) {
 				step(rt)
-				u, err := f.svc.CreateUser(t.Context(), account.OutOfBand("prop"), account.NewUser{Username: fmt.Sprintf("prop%d@home", userNames.Add(1))})
+				u, err := f.svc.CreateUser(t.Context(), account.OutOfBand("prop"), account.NewUser{Username: fmt.Sprintf("prop%d@home", userNames.Add(1)), Rights: plainRights})
 				if err != nil {
 					rt.Fatalf("CreateUser: %v", err)
 				}

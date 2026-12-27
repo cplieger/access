@@ -94,7 +94,7 @@ var keyChanges = []keyChange{
 		return e.f.svc.DeleteUser(t.Context(), e.bp, e.admin.ID)
 	}},
 	{n: 7, name: "demote_user", run: func(t *testing.T, e *raceEnv) error {
-		_, err := e.f.svc.UpdateUser(t.Context(), e.bp, e.admin.ID, account.UserChange{Rights: new(userRights)})
+		_, err := e.f.svc.UpdateUser(t.Context(), e.bp, e.admin.ID, account.UserChange{Rights: new(plainRights)})
 		return err
 	}},
 }
@@ -110,8 +110,13 @@ var promoteTarget = keyChange{n: 8, name: "promote_target", run: func(t *testing
 	return err
 }}
 
-// scope is the operation scope K was minted for: its first scope.
-func (m minted) scope() string { return m.key.Rights[0] }
+// scope is the right K was minted for: users, or api_keys without it.
+func (m minted) scope() string {
+	if slices.Contains(m.key.Rights, scopeUsers) {
+		return scopeUsers
+	}
+	return scopeKeys
+}
 
 func newRaceEnv(t *testing.T, scope string, policy account.Policy) *raceEnv {
 	t.Helper()
@@ -119,16 +124,16 @@ func newRaceEnv(t *testing.T, scope string, policy account.Policy) *raceEnv {
 	f := newFixture(t, keyOptions(options{store: fs, edit: func(c *account.Config) {
 		c.CleanupInterval = 1000 * time.Hour
 	}}, policy))
-	e := &raceEnv{f: f, fs: fs, admin: mustUser(t, f.mem, "root@home", adminRights), boss: mustUser(t, f.mem, "boss@home", adminRights)}
+	e := &raceEnv{f: f, fs: fs, admin: mustUser(t, f.mem, "root@home", adminRights), boss: mustOwner(t, f.mem, "boss@home")}
 	e.pr = f.sessionPrincipal(t, e.admin, time.Now())
 	e.bp = f.sessionPrincipal(t, e.boss, time.Now())
-	parentScopes := []string{scope, scopeKeys}
+	parentScopes := adminRights
 	if scope == scopeKeys {
 		parentScopes = []string{scopeKeys, "read"}
 	}
 	e.parent = f.mint(t, account.As(e.pr), e.admin.ID, account.NewKey{Label: uniqueLabel(), Rights: parentScopes})
 	e.pr = f.sessionPrincipal(t, e.admin, time.Now())
-	kScopes := []string{scope}
+	kScopes := usersKey
 	if scope == scopeKeys {
 		kScopes = []string{scopeKeys, "read"}
 	}
@@ -226,7 +231,7 @@ func mintOf(scopes ...string) keyWrite {
 var inviteWrite = keyWrite{
 	name: "CreateInvite", scope: scopeUsers,
 	run: func(t *testing.T, e *raceEnv) error {
-		tok, err := e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+		tok, err := e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 		if err == nil {
 			e.issued = tok
 		}
@@ -279,7 +284,7 @@ var (
 	createUserWrite = keyWrite{
 		name: "CreateUser", scope: scopeUsers,
 		run: func(t *testing.T, e *raceEnv) error {
-			_, err := e.f.svc.CreateUser(t.Context(), account.As(e.k.p), account.NewUser{Username: "newbie@home", Rights: userRights})
+			_, err := e.f.svc.CreateUser(t.Context(), account.As(e.k.p), account.NewUser{Username: "newbie@home", Rights: plainRights})
 			return err
 		},
 		produced: func(t *testing.T, e *raceEnv) int {
@@ -441,10 +446,6 @@ func TestKeyWriteRaces(t *testing.T) {
 		return func(t *testing.T, _ *raceEnv, err error) {
 			t.Helper()
 			switch n {
-			case 7:
-				if !errors.Is(err, account.ErrPolicyRefused) || reason(err) == "key_not_current" {
-					t.Errorf("the write after its user's demotion = %v, want the Policy's ErrPolicyRefused", err)
-				}
 			case 8:
 				if reason(err) != "admin_target" {
 					t.Errorf("the write after its target's promotion = %v, want admin_target", err)
@@ -473,9 +474,13 @@ func TestKeyWriteRaces(t *testing.T) {
 			})
 		}
 	}
-	demote := keyChanges[6]
+	// A user who loses users and keeps api_keys still makes keys.
+	demote := keyChange{n: 7, name: "loses_users", run: func(t *testing.T, e *raceEnv) error {
+		_, err := e.f.svc.UpdateUser(t.Context(), e.bp, e.admin.ID, account.UserChange{Rights: new(userRights)})
+		return err
+	}}
 	for order, changeFirst := range map[string]bool{"change_first": true, "write_first": false} {
-		t.Run("CreateAPIKey/demotion_without_keys_admin_only/"+order, func(t *testing.T) {
+		t.Run("CreateAPIKey/user_keeps_api_keys/"+order, func(t *testing.T) {
 			t.Parallel()
 			raceRun(t, mintOf("read"), demote, account.RightsPolicy{}, changeFirst, committed)
 		})
@@ -489,10 +494,10 @@ var acceptWrite = keyWrite{
 	setup: func(t *testing.T, e *raceEnv) {
 		t.Helper()
 		var err error
-		if e.issued, err = e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "joiner@home", Rights: userRights}, 0); err != nil {
+		if e.issued, err = e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "joiner@home", Rights: plainRights}, 0); err != nil {
 			t.Fatalf("CreateInvite from K = %v", err)
 		}
-		if e.spare, err = e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "spare@home", Rights: userRights}, 0); err != nil {
+		if e.spare, err = e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "spare@home", Rights: plainRights}, 0); err != nil {
 			t.Fatalf("CreateInvite from K = %v", err)
 		}
 	},

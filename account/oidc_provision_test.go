@@ -351,7 +351,7 @@ func TestCreatePendingOIDC(t *testing.T) {
 		t.Parallel()
 		var off atomic.Bool
 		f, pending := takenPending(t, func() account.Rules {
-			return account.Rules{Provisioning: account.Provisioning{Enabled: !off.Load()}}
+			return account.Rules{Provisioning: account.Provisioning{Enabled: !off.Load(), Rights: userRights}}
 		})
 		off.Store(true)
 		if _, _, err := createPending(t, f.svc, localClient, pending, "picked@home"); !errors.Is(err, account.ErrProvisioningDisabled) {

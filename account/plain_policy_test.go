@@ -124,7 +124,7 @@ func TestNoKeyOverPlainHTTP(t *testing.T) {
 		}
 		t.Run(op.name, func(t *testing.T) {
 			t.Parallel()
-			w := newOpWorld(t, worldOptions{scoped: true, limiter: limitsOfOne})
+			w := newOpWorld(t, worldOptions{limiter: limitsOfOne})
 			w.client = plainClientOf()
 			p, _ := w.keyPrincipalFor(t, w.authn, w.root, time.Time{}, nil, scopeUsers, scopeUsers, scopeKeys)
 			p.Secure = false

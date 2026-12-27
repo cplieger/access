@@ -176,7 +176,7 @@ func TestMigrationPrefersBreakGlass(t *testing.T) {
 		storeUser(t, f.mem, access.User{Username: "ex@home", Rights: adminRights, PasswordHash: someHash, CreatedAt: t0})
 		storeUser(t, f.mem, access.User{Username: "user@home", Rights: userRights, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
 		_, err := restart(t, f)
-		if !errors.Is(err, account.ErrNoOwner) || !strings.Contains(err.Error(), "enable an admin") {
+		if !errors.Is(err, account.ErrNoOwner) || !strings.Contains(err.Error(), "enable one") {
 			t.Errorf("New = %v, want ErrNoOwner naming the store repair", err)
 		}
 		if got := ownerNames(t, f.mem); len(got) != 0 {
@@ -230,7 +230,7 @@ func TestSetOwner(t *testing.T) {
 			{name: "password_admin", user: access.User{Username: "pw@home", Rights: adminRights, Enabled: true, PasswordHash: someHash}},
 			{name: "no_method", reason: account.ReasonOwnerNeedsBreakGlass, user: access.User{Username: "bare@home", Rights: adminRights, Enabled: true}},
 			{name: "oidc_only", reason: account.ReasonOwnerNeedsBreakGlass, user: access.User{Username: "sso@home", Rights: adminRights, Enabled: true, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "s"}}},
-			{name: "role_user", reason: account.ReasonOwnerNeedsBreakGlass, user: access.User{Username: "plain@home", Rights: userRights, Enabled: true, PasswordHash: someHash}},
+			{name: "plain_user", user: access.User{Username: "plain@home", Rights: userRights, Enabled: true, PasswordHash: someHash}},
 			{name: "disabled_admin", reason: account.ReasonOwnerNeedsBreakGlass, user: access.User{Username: "off@home", Rights: adminRights, PasswordHash: someHash}},
 		} {
 			u := storeUser(t, p.mem, tc.user)
@@ -397,7 +397,7 @@ func TestOwnerWritesRereadTheSession(t *testing.T) {
 				t.Parallel()
 				f, root := modeFixture(t, pwOptions{})
 				ann := storeUser(t, f.mem, access.User{Username: "ann@home", Rights: adminRights, Enabled: true, PasswordHash: someHash})
-				key := f.mint(t, socket, ann.ID, account.NewKey{Label: uniqueLabel()})
+				key := f.mint(t, socket, ann.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
 				gone := mustOwner(t, f.mem, "gone@home")
 				p := f.sessionPrincipal(t, gone, time.Now())
 				if err := end(t, f, root, gone, p); err != nil {
@@ -462,5 +462,29 @@ func TestRecreatedAccountIsNoOwner(t *testing.T) {
 	}
 	if again.Owner || stored(t, f, again.ID).Owner {
 		t.Error("the re-created account is an owner")
+	}
+}
+
+// TestFormerOwnersInvitesEnd checks that an owner who loses the flag and may
+// manage nobody without it keeps no invite open: an invite they sent while an
+// owner would still bring somebody in, themselves included.
+func TestFormerOwnersInvitesEnd(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, options{})
+	mustOwner(t, f.mem, "root@home")
+	former := mustUser(t, f.mem, "former@home", plainRights)
+	former.Owner = true
+	if err := f.mem.UpdateUser(t.Context(), former); err != nil {
+		t.Fatalf("UpdateUser: %v", err)
+	}
+	inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, former, time.Now()), account.NewUser{Username: "friend@home", Rights: adminRights}, 0)
+	if err != nil {
+		t.Fatalf("CreateInvite by the owner = %v", err)
+	}
+	if _, err := f.svc.SetOwner(t.Context(), account.OutOfBand("cli"), former.ID, false); err != nil {
+		t.Fatalf("SetOwner(false) = %v", err)
+	}
+	if _, err := f.accept(t, inv.Plaintext); !errors.Is(err, access.ErrTokenInvalid) {
+		t.Errorf("the invite of a former owner = %v, want ErrTokenInvalid", err)
 	}
 }

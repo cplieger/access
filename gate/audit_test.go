@@ -79,9 +79,9 @@ func TestAudit(t *testing.T) {
 		{name: "person_required", path: "/sess", creds: []cred{keyReadCred}, want: forbidden("person_required", access.MethodAPIKey, f.userID, f.keyID)},
 		{name: "key_required", path: "/key", creds: []cred{sessionCred}, want: inSession(forbidden("key_required", "", f.userID, 0))},
 		{name: "key_required_agent", path: "/key", creds: []cred{agentCred}, want: forbidden("key_required", agentMethod, 900, 0)},
-		{name: "scope_required", path: "/key/read", creds: []cred{keyNoneCred}, want: forbidden("scope_required", access.MethodAPIKey, f.userID, f.keyNoneID)},
-		{name: "forbidden", path: "/scoped", creds: []cred{agentCred}, want: forbidden("forbidden", agentMethod, 900, 0)},
-		{name: "forbidden_bypass", path: "/scoped", bypass: true, want: forbidden("forbidden", access.MethodBypass, 0, 0)},
+		{name: "right_required", path: "/key/read", creds: []cred{keyNoneCred}, want: forbidden("right_required", access.MethodAPIKey, f.userID, f.keyNoneID)},
+		{name: "right_required_agent", path: "/scoped", creds: []cred{agentCred}, want: forbidden("right_required", agentMethod, 900, 0)},
+		{name: "none_bypass", path: "/scoped", bypass: true},
 		{name: "none_cross_origin", method: http.MethodPost, path: "/sess", creds: []cred{sessionCred, crossSite}},
 		{name: "none_cross_origin_neither_header", method: http.MethodPost, path: "/scoped", creds: []cred{sessionCred, nonBrowser}},
 		{name: "none_mixed_credentials", path: "/key", creds: []cred{sessionCred, keyReadCred}},
@@ -380,7 +380,7 @@ func TestRefuseAuditsAndAnswers(t *testing.T) {
 		{
 			name: "key", path: "/export", creds: []cred{keyReadCred}, status: http.StatusForbidden, code: access.CodeRightRequired,
 			challenge: `Bearer realm="access", error="insufficient_scope"`,
-			want:      forbidden(access.AuditEvent{Reason: "scope_required", Method: access.MethodAPIKey, UserID: f.userID, KeyID: f.keyID}),
+			want:      forbidden(access.AuditEvent{Reason: "right_required", Method: access.MethodAPIKey, UserID: f.userID, KeyID: f.keyID}),
 		},
 		{
 			name: "public", path: "/invite", status: http.StatusNotFound, code: access.CodeNotFound,

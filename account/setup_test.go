@@ -484,11 +484,11 @@ func TestUsernameRuleEveryCreationPath(t *testing.T) {
 			return got.User, err
 		}},
 		{name: "admin_create", create: func(t *testing.T, f *fixture, _ *oidcRig, name string) (*access.User, error) {
-			return f.svc.CreateUser(t.Context(), account.OutOfBand("socket"), account.NewUser{Username: name, Rights: userRights})
+			return f.svc.CreateUser(t.Context(), account.OutOfBand("socket"), account.NewUser{Username: name, Rights: plainRights})
 		}},
 		{name: "invite", create: func(t *testing.T, f *fixture, _ *oidcRig, name string) (*access.User, error) {
 			admin := mustUser(t, f.mem, "inviter@home", adminRights)
-			inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, admin, time.Now()), account.NewUser{Username: name, Rights: userRights}, 0)
+			inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, admin, time.Now()), account.NewUser{Username: name, Rights: plainRights}, 0)
 			if err != nil {
 				return nil, err
 			}
@@ -634,7 +634,7 @@ func TestBreachModes(t *testing.T) {
 	fixtureFor := func(t *testing.T, mode account.BreachMode, h *hibp) *fixture {
 		t.Helper()
 		f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) {
-			r.Breach, r.Registration, r.RegistrationRights = mode, signUpRights, account.RegistrationOpen
+			r.Breach, r.Registration, r.RegistrationRights = mode, account.RegistrationOpen, plainRights
 		}), edit: func(c *account.Config) {
 			c.Breach = &http.Client{Transport: h}
 		}})
@@ -749,34 +749,34 @@ func TestCreateUserOutOfBand(t *testing.T) {
 	if evs := f.events.all(); len(evs) != 1 || evs[0].Kind != account.EventUserCreated || evs[0].UserID != u.ID || evs[0].Actor.OutOfBand != "admin-socket" {
 		t.Errorf("events = %+v, want one EventUserCreated from admin-socket", evs)
 	}
-	nopw, err := f.svc.CreateUser(ctx, oob, account.NewUser{Username: "bob@home", Rights: userRights})
+	nopw, err := f.svc.CreateUser(ctx, oob, account.NewUser{Username: "bob@home", Rights: plainRights})
 	if err != nil || !nopw.PasswordHash.IsZero() || nopw.May(access.RightUsers) {
 		t.Errorf("CreateUser(no role) = %+v, %v, want a RoleUser with no password", nopw, err)
 	}
-	if _, err := f.svc.CreateUser(ctx, oob, account.NewUser{Username: "ALICE@HOME", Rights: userRights}); !errors.Is(err, account.ErrUsernameTaken) {
+	if _, err := f.svc.CreateUser(ctx, oob, account.NewUser{Username: "ALICE@HOME", Rights: plainRights}); !errors.Is(err, account.ErrUsernameTaken) {
 		t.Errorf("CreateUser(a taken name) = %v, want ErrUsernameTaken", err)
 	}
 	t.Run("principals", func(t *testing.T) {
 		admin := f.sessionPrincipal(t, u, time.Now())
-		if _, err := f.svc.CreateUser(ctx, account.As(admin), account.NewUser{Username: "carol@home", Rights: userRights}); err != nil {
+		if _, err := f.svc.CreateUser(ctx, account.As(admin), account.NewUser{Username: "carol@home", Rights: plainRights}); err != nil {
 			t.Errorf("CreateUser from a recent admin session = %v, want nil", err)
 		}
 		stale := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
-		if _, err := f.svc.CreateUser(ctx, account.As(stale), account.NewUser{Username: "dave@home", Rights: userRights}); !errors.Is(err, access.ErrRecentAuthRequired) {
+		if _, err := f.svc.CreateUser(ctx, account.As(stale), account.NewUser{Username: "dave@home", Rights: plainRights}); !errors.Is(err, access.ErrRecentAuthRequired) {
 			t.Errorf("CreateUser from a stale session = %v, want access.ErrRecentAuthRequired", err)
 		}
 		user := f.sessionPrincipal(t, nopw, time.Now())
-		if _, err := f.svc.CreateUser(ctx, account.As(user), account.NewUser{Username: "erin@home", Rights: userRights}); !errors.Is(err, account.ErrPolicyRefused) {
+		if _, err := f.svc.CreateUser(ctx, account.As(user), account.NewUser{Username: "erin@home", Rights: plainRights}); !errors.Is(err, account.ErrPolicyRefused) {
 			t.Errorf("CreateUser from a RoleUser session = %v, want ErrPolicyRefused", err)
 		}
-		if _, err := f.svc.CreateUser(ctx, account.As(f.bypassPrincipal(t)), account.NewUser{Username: "frank@home", Rights: userRights}); !errors.Is(err, account.ErrSessionRequired) {
-			t.Errorf("CreateUser from the bypass with ManageUsersScope empty = %v, want ErrSessionRequired", err)
+		if _, err := f.svc.CreateUser(ctx, account.As(f.bypassPrincipal(t)), account.NewUser{Username: "frank@home", Rights: plainRights}); !errors.Is(err, account.ErrSessionRequired) {
+			t.Errorf("CreateUser from the bypass = %v, want ErrSessionRequired", err)
 		}
 		for name, p := range map[string]access.Principal{
-			"key": f.keyPrincipal(t, u, "admin"),
+			"key": f.keyPrincipal(t, u, scopeKeys),
 		} {
-			if _, err := f.svc.CreateUser(ctx, account.As(p), account.NewUser{Username: "gina@home", Rights: userRights}); !errors.Is(err, account.ErrSessionRequired) {
-				t.Errorf("CreateUser from a %s = %v, want ErrSessionRequired", name, err)
+			if _, err := f.svc.CreateUser(ctx, account.As(p), account.NewUser{Username: "gina@home", Rights: plainRights}); !errors.Is(err, account.ErrRightRequired) {
+				t.Errorf("CreateUser from a %s without users = %v, want ErrRightRequired", name, err)
 			}
 		}
 	})
@@ -786,7 +786,7 @@ func TestCreateUserOutOfBand(t *testing.T) {
 		// or write.
 		pol := &recordingPolicy{}
 		g := newFixture(t, options{edit: func(c *account.Config) { c.Policy = pol }})
-		_, err := g.svc.CreateUser(ctx, account.Actor{}, account.NewUser{Username: "hank@home", Rights: userRights})
+		_, err := g.svc.CreateUser(ctx, account.Actor{}, account.NewUser{Username: "hank@home", Rights: plainRights})
 		if !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Errorf("CreateUser from the zero Actor = %v, want access.ErrHTTPSRequired", err)
 		}
@@ -802,10 +802,10 @@ func TestCreateUserOutOfBand(t *testing.T) {
 		if _, err := g.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)}); err != nil {
 			t.Fatalf("setup under SingleOwnerPolicy: %v", err)
 		}
-		if _, err := g.svc.CreateUser(ctx, oob, account.NewUser{Username: "second@home", Rights: userRights}); !errors.Is(err, account.ErrPolicyRefused) {
+		if _, err := g.svc.CreateUser(ctx, oob, account.NewUser{Username: "second@home", Rights: plainRights}); !errors.Is(err, account.ErrPolicyRefused) {
 			t.Errorf("a second user out of band under SingleOwnerPolicy = %v, want ErrPolicyRefused", err)
 		}
-		if _, err := g.svc.CreateUser(ctx, oob, account.NewUser{Username: "two words", Rights: userRights}); !errors.As(err, new(*account.UsernameError)) {
+		if _, err := g.svc.CreateUser(ctx, oob, account.NewUser{Username: "two words", Rights: plainRights}); !errors.As(err, new(*account.UsernameError)) {
 			t.Errorf("an invalid name out of band = %v, want the username rule before the policy", err)
 		}
 		if n := userCount(t, g); n != 1 {

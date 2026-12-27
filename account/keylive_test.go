@@ -69,7 +69,7 @@ func TestKeyLive(t *testing.T) {
 		w := newRotWorld(t, nil)
 		w.rotate(t)
 		w.clock.set(w.stored(t, w.alice.ID, w.key.Key.ID).ExpiresAt)
-		want(t, live(t, w, w.f.mem, w.key.Key.ID), account.KeyLiveness{State: account.KeyStateExpired, UserID: w.alice.ID, Rights: []string{"read"}})
+		want(t, live(t, w, w.f.mem, w.key.Key.ID), account.KeyLiveness{State: account.KeyStateExpired, UserID: w.alice.ID})
 	})
 	t.Run("missing", func(t *testing.T) {
 		t.Parallel()
@@ -92,7 +92,7 @@ func TestKeyLive(t *testing.T) {
 		if err := w.f.mem.UpdateUser(t.Context(), u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
-		want(t, live(t, w, w.f.mem, w.key.Key.ID), account.KeyLiveness{State: account.KeyStateOwnerDisabled, UserID: w.alice.ID, Rights: []string{"read"}})
+		want(t, live(t, w, w.f.mem, w.key.Key.ID), account.KeyLiveness{State: account.KeyStateOwnerDisabled, UserID: w.alice.ID})
 		if w.grants(t, w.key.Plaintext, w.key.Key.ID) {
 			t.Error("the Authenticator grants the key KeyLive answers owner_disabled")
 		}
@@ -104,7 +104,7 @@ func TestKeyLive(t *testing.T) {
 		if err := w.f.mem.CreateAPIKey(t.Context(), &orphan); err != nil {
 			t.Fatalf("CreateAPIKey: %v", err)
 		}
-		want(t, live(t, w, w.f.mem, orphan.ID), account.KeyLiveness{State: account.KeyStateOwnerMissing, UserID: orphan.UserID, Rights: []string{"write"}})
+		want(t, live(t, w, w.f.mem, orphan.ID), account.KeyLiveness{State: account.KeyStateOwnerMissing, UserID: orphan.UserID})
 	})
 	t.Run("in_the_callers_update", func(t *testing.T) {
 		t.Parallel()

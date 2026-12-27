@@ -408,7 +408,7 @@ func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, 
 	}
 	// A mint rotates its session, so root mints from another one than w.pr.
 	minter := w.f.sessionPrincipal(t, w.root, time.Now())
-	key := w.f.mint(t, account.As(minter), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers}})
+	key := w.f.mint(t, account.As(minter), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
 	invite := func(p access.Principal, u account.NewUser) access.Secret {
 		t.Helper()
 		tok, err := w.f.svc.CreateInvite(t.Context(), p, u, 0)
@@ -417,9 +417,9 @@ func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, 
 		}
 		return tok.Plaintext
 	}
-	own = invite(issuer, account.NewUser{Username: "own@home", Rights: adminRights})
-	other = invite(w.pr, account.NewUser{Username: "other@home", Rights: userRights})
-	keyed = invite(key.p, account.NewUser{Username: "keyed@home", Rights: userRights})
+	own = invite(issuer, account.NewUser{Username: "own@home", Rights: userRights})
+	other = invite(w.pr, account.NewUser{Username: "other@home", Rights: plainRights})
+	keyed = invite(key.p, account.NewUser{Username: "keyed@home", Rights: plainRights})
 	return w, target, own, other, keyed
 }
 
@@ -459,7 +459,7 @@ func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 				}
 			}
 			slices.Sort(withdrawn)
-			if want := slices.Sorted(slices.Values([]string{strings.Join(adminRights, " "), strings.Join(userRights, " ")})); tc.withdrawn && !slices.Equal(withdrawn, want) || !tc.withdrawn && withdrawn != nil {
+			if want := slices.Sorted(slices.Values([]string{strings.Join(userRights, " "), strings.Join(plainRights, " ")})); tc.withdrawn && !slices.Equal(withdrawn, want) || !tc.withdrawn && withdrawn != nil {
 				t.Errorf("EventInviteRevoked for rights %q after %s, want one per invite withdrawn: %t", withdrawn, name, tc.withdrawn)
 			}
 		})
@@ -505,13 +505,13 @@ func TestDisableUserRevokesMintedKeys(t *testing.T) {
 			w := newAdminWorld(t, options{}, nil)
 			holder := mustUser(t, w.f.mem, "holder", adminRights)
 			op1 := w.f.sessionPrincipal(t, holder, time.Now())
-			root := w.f.mint(t, account.As(op1), holder.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers, scopeKeys}})
-			child := w.f.mint(t, account.As(root.p), holder.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers}})
-			invite, err := w.f.svc.CreateInvite(t.Context(), child.p, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+			root := w.f.mint(t, account.As(op1), holder.ID, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
+			child := w.f.mint(t, account.As(root.p), holder.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
+			invite, err := w.f.svc.CreateInvite(t.Context(), child.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite from the child = %v", err)
 			}
-			if _, err := w.f.svc.CreateInvite(t.Context(), root.p, account.NewUser{Username: "invitee@home", Rights: userRights}, 0); err != nil {
+			if _, err := w.f.svc.CreateInvite(t.Context(), root.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0); err != nil {
 				t.Fatalf("CreateInvite from the root = %v", err)
 			}
 			seedToken(t, w.f.mem, access.PurposeInvite, 0, time.Hour)
@@ -556,7 +556,7 @@ func TestSingleOwnerRefusesAdminOps(t *testing.T) {
 	w := newAdminWorld(t, options{}, account.SingleOwnerPolicy{})
 	ops := map[string]func() error{
 		"CreateUser": func() error {
-			_, err := w.f.svc.CreateUser(t.Context(), account.As(w.pr), account.NewUser{Username: "second@home", Rights: userRights})
+			_, err := w.f.svc.CreateUser(t.Context(), account.As(w.pr), account.NewUser{Username: "second@home", Rights: plainRights})
 			return err
 		},
 		"UpdateUser": func() error {
@@ -565,7 +565,7 @@ func TestSingleOwnerRefusesAdminOps(t *testing.T) {
 		},
 		"DeleteUser": func() error { return w.f.svc.DeleteUser(t.Context(), w.pr, w.alice.ID) },
 		"CreateInvite": func() error {
-			_, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+			_, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 			return err
 		},
 	}
@@ -655,7 +655,7 @@ func TestUserAdminRereadsTheSession(t *testing.T) {
 	}
 	invited := func(t *testing.T, w *adminWorld) string {
 		t.Helper()
-		invite, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "colleague@home", Rights: userRights}, 0)
+		invite, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "colleague@home", Rights: plainRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite from root's session = %v", err)
 		}

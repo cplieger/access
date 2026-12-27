@@ -46,7 +46,7 @@ func adminScenarios() map[scenarioKey]scenario {
 	}
 	aliceID := func(t *testing.T, e *env) string { return e.userID(t, "alice@home") }
 	missing := func(*testing.T, *env) string { return missingUserID }
-	newUser := func(name string) string { return `{"username":"` + name + `","role":"user"}` }
+	newUser := func(name string) string { return `{"username":"` + name + `","rights":["read"]}` }
 	enable := `{"enabled":false}`
 
 	for _, name := range []string{"authAdminUsers", "authAdminKeys", "authAdminTokens", "authAdminSecurityLog"} {
@@ -97,7 +97,7 @@ func adminScenarios() map[scenarioKey]scenario {
 
 	const invite = "authAdminInvite"
 	inviteBody := func(name string, n int) string {
-		return `{"username":"` + name + `","role":"user","hours":` + strconv.Itoa(n) + `}`
+		return `{"username":"` + name + `","rights":["read"],"hours":` + strconv.Itoa(n) + `}`
 	}
 	out[scenarioKey{invite, access.CodeForbidden}] = byAlice(invite, inviteBody("invitee@home", 0))
 	out[scenarioKey{invite, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(invite, missing, inviteBody("invitee@home", 0)))
@@ -107,7 +107,7 @@ func adminScenarios() map[scenarioKey]scenario {
 
 	const revoke = "authAdminKeyRevoke"
 	aliceKey := func(t *testing.T, e *env) string {
-		created, err := e.svc.CreateAPIKey(t.Context(), account.OutOfBand("test"), e.user(t, "alice@home").ID, account.NewKey{Label: "ci"})
+		created, err := e.svc.CreateAPIKey(t.Context(), account.OutOfBand("test"), e.user(t, "alice@home").ID, account.NewKey{Label: "ci", Rights: []string{"read"}})
 		if err != nil {
 			t.Fatalf("CreateAPIKey: %v", err)
 		}

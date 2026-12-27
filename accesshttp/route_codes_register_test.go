@@ -15,7 +15,7 @@ import (
 // registration is the rules with registration in mode, over a store whose
 // owner setup is done.
 func registration(mode account.RegistrationMode) envOptions {
-	return envOptions{owner: true, rules: func(r *account.Rules) { r.Registration, r.RegistrationRights = mode, signUpRights }}
+	return envOptions{owner: true, rules: func(r *account.Rules) { r.Registration, r.RegistrationRights = mode, plainRights }}
 }
 
 // fullAt is a waiting cap of one, filled by the scenario's arrange.
@@ -353,7 +353,7 @@ func TestRegistrationRoutes(t *testing.T) {
 	})
 	t.Run("closed_before_owner_setup", func(t *testing.T) {
 		t.Parallel()
-		e := newEnv(t, envOptions{rules: func(r *account.Rules) { r.Registration, r.RegistrationRights = account.RegistrationOpen, signUpRights }})
+		e := newEnv(t, envOptions{rules: func(r *account.Rules) { r.Registration, r.RegistrationRights = account.RegistrationOpen, plainRights }})
 		w := do(e.route(t, "authRegisterPassword"), e.post(t, "authRegisterPassword", registerBody(t, "carol@home", testPassword)))
 		if errs := e.errs.all(); w.Code != http.StatusForbidden || len(errs) != 1 || errs[0].Code != access.CodeRegistrationClosed {
 			t.Errorf("a registration before setup: status %d, errors %+v; want 403 auth_registration_closed", w.Code, errs)

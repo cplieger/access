@@ -19,18 +19,18 @@ func newChallenger(t *testing.T, realm string) *access.Authenticator {
 	return a
 }
 
-func challengeOf(a *access.Authenticator, code errcode.Code, scope string) []string {
-	return reasonChallengeOf(a, code, "", scope)
+func challengeOf(a *access.Authenticator, code errcode.Code, right string) []string {
+	return reasonChallengeOf(a, code, "", right)
 }
 
-func reasonChallengeOf(a *access.Authenticator, code errcode.Code, reason, scope string) []string {
+func reasonChallengeOf(a *access.Authenticator, code errcode.Code, reason, right string) []string {
 	h := http.Header{}
-	a.Challenge(h, access.Error{Code: code, Reason: reason, Status: access.StatusOf(code)}, scope)
+	a.Challenge(h, access.Error{Code: code, Reason: reason, Right: right, Status: access.StatusOf(code)})
 	return h.Values("WWW-Authenticate")
 }
 
 // TestChallenge holds Challenge to RFC 6750: §3.1's error codes go only on a
-// refused Bearer token (invalid_token) and a token lacking scope
+// refused Bearer token (invalid_token) and a token lacking the right
 // (insufficient_scope), and every other 401 carries the bare RFC 6750 §3
 // challenge, since RFC 9110 §15.5.2 requires one on every 401.
 func TestChallenge(t *testing.T) {
@@ -99,7 +99,7 @@ func TestChallenge(t *testing.T) {
 		t.Parallel()
 		for status, want := range map[int][]string{http.StatusUnauthorized: {bare}, http.StatusForbidden: nil} {
 			h := http.Header{}
-			a.Challenge(h, access.Error{Code: "app_signin_paused", Status: status}, "")
+			a.Challenge(h, access.Error{Code: "app_signin_paused", Status: status})
 			if got := h.Values("WWW-Authenticate"); strings.Join(got, "|") != strings.Join(want, "|") {
 				t.Errorf("Challenge(app_signin_paused, %d) = %q, want %q", status, got, want)
 			}
@@ -120,7 +120,7 @@ func TestChallenge(t *testing.T) {
 	t.Run("sets_never_adds", func(t *testing.T) {
 		t.Parallel()
 		h := http.Header{"Www-Authenticate": {"Basic", "Bearer"}}
-		a.Challenge(h, access.Error{Code: "auth_required", Status: http.StatusUnauthorized}, "")
+		a.Challenge(h, access.Error{Code: "auth_required", Status: http.StatusUnauthorized})
 		if got := h.Values("WWW-Authenticate"); len(got) != 1 || got[0] != bare {
 			t.Errorf("WWW-Authenticate = %q, want only [%q]", got, bare)
 		}
@@ -128,7 +128,7 @@ func TestChallenge(t *testing.T) {
 	t.Run("leaves_an_unchallenged_header", func(t *testing.T) {
 		t.Parallel()
 		h := http.Header{"Www-Authenticate": {"Basic"}}
-		a.Challenge(h, access.Error{Code: "auth_forbidden"}, "")
+		a.Challenge(h, access.Error{Code: "auth_forbidden"})
 		if got := h.Values("WWW-Authenticate"); len(got) != 1 || got[0] != "Basic" {
 			t.Errorf("WWW-Authenticate = %q, want [Basic] untouched", got)
 		}
@@ -143,7 +143,7 @@ func TestChallenge(t *testing.T) {
 					t.Errorf("Challenge(auth_right_required, %q) did not panic", scope)
 				}
 			}()
-			a.Challenge(http.Header{}, access.Error{Code: "auth_right_required"}, scope)
+			a.Challenge(http.Header{}, access.Error{Code: "auth_right_required", Right: scope})
 		})
 	}
 }

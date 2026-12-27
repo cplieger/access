@@ -17,7 +17,7 @@ func TestInviteNameOracleMounted(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	root := e.rootSession(t)
 	invite := func(name string) *http.Request {
-		return e.post(t, "authAdminInvite", `{"username":"`+name+`","role":"user"}`, root)
+		return e.post(t, "authAdminInvite", `{"username":"`+name+`","rights":["read"]}`, root)
 	}
 	t.Run("issue_refuses_a_taken_name", func(t *testing.T) {
 		e.requireRefused(t, do(e.route(t, "authAdminInvite"), invite("alice@home")), access.CodeUsernameTaken)

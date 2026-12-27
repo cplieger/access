@@ -166,7 +166,7 @@ func Example_heldStream() {
 	fmt.Println(next())
 
 	// An event that ends no hold reaches the stream.
-	if _, err := svc.CreateUser(ctx, account.OutOfBand("cli"), account.NewUser{Username: "bob@home", Rights: userRights}); err != nil {
+	if _, err := svc.CreateUser(ctx, account.OutOfBand("cli"), account.NewUser{Username: "bob@home", Rights: plainRights}); err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println(next())

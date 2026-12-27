@@ -208,8 +208,13 @@ var (
 	adminRights = []string{"read", "write", access.RightUsers, access.RightAPIKeys}
 )
 
-// signUpRights are the rights a sign-up gives.
-var signUpRights = []string{"read", "write"}
+// plainRights are what a sign-up gives and what these tests invite and create
+// people with, and usersKey the rights of a key that may do so: it gives only
+// what it has.
+var (
+	plainRights = []string{"read", "write"}
+	usersKey    = []string{"read", "write", access.RightUsers}
+)
 
 // onlyUsers is what a change between userRights and adminRights gives or takes.
 var onlyUsers = []string{access.RightUsers}

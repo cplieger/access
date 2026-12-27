@@ -114,13 +114,13 @@ func TestViewsCarryEveryField(t *testing.T) {
 		OIDC: access.OIDCIdentity{Issuer: testIssuer, Subject: "s"}, CreatedAt: created, UpdatedAt: created.Add(time.Minute), ConfirmedAt: created,
 	}
 	wantUser := UserView{
-		ID: 7, Username: "alice@home", DisplayName: "Alice", AddressConfirmed: true, Rights: adminRights, Enabled: true, OIDCLinked: true, Owner: true,
+		ID: 7, Username: "alice@home", DisplayName: "Alice", AddressConfirmed: true, Rights: []RightView{{Name: access.RightView, Counts: true}, {Name: "read", Counts: true}, {Name: access.RightUsers, Counts: true}, {Name: access.RightAPIKeys, Counts: true}}, Enabled: true, OIDCLinked: true, Owner: true,
 		CreatedAt: created, UpdatedAt: created.Add(time.Minute),
 	}
 	// unsetByDesign is the admin list's extras, and the KeyView fields one key
 	// state cannot both set: a used key has no live previous secret.
 	unsetByDesign := []string{
-		"UserView.Methods", "UserView.KeyLineage", "SignedInResponse.User.Methods", "SignedInResponse.User.KeyLineage", "MeResponse.User.Methods", "MeResponse.User.KeyLineage",
+		"UserView.Methods", "UserView.KeyLineage", "UserView.Self", "SignedInResponse.User.Self", "MeResponse.User.Self", "SignedInResponse.User.Methods", "SignedInResponse.User.KeyLineage", "MeResponse.User.Methods", "MeResponse.User.KeyLineage",
 		"KeyView.PreviousUntil", "RotatedKeyView.LastUsedAt",
 	}
 	methods := account.Methods{
@@ -156,6 +156,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 	listed.User.WaitingApproval = true
 	wantListed := wantUser
 	wantListed.Methods = &UserMethodsView{Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, TemporaryPassword: &TemporaryPasswordView{ExpiresAt: at(4)}, WaitingApproval: true}
+	wantListed.Self = true
 	wantListed.KeyLineage = []int64{3, 5}
 	passkey := account.Passkey{Credential: access.PasskeyCredential{
 		ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: at(1), LastUsedAt: at(2),
@@ -178,7 +179,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 	state := account.State{
 		SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
 		HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSOIDC}, SSO: account.SSOOnly, TOTP: true,
-		Registration: account.RegistrationApproval, RegistrationRights: signUpRights,
+		Registration: account.RegistrationApproval,
 	}
 	wantState := StateResponse{
 		SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
@@ -186,12 +187,12 @@ func TestViewsCarryEveryField(t *testing.T) {
 		Registration: account.RegistrationNameApproval, PasswordLength: passwordBounds,
 	}
 	key := access.Key{
-		ID: 5, UserID: 7, Label: "ci", KeyPrefix: "ak_7", KeySuffix: "wxyz", Rights: []string{"read"},
+		ID: 5, UserID: 7, Label: "ci", KeyPrefix: "ak_7", KeySuffix: "wxyz", Rights: []string{"read", "write"},
 		CreatedAt: at(1), ExpiresAt: at(4), LastUsedAt: at(2), LineageIDs: []int64{3, 5},
 		PreviousHash: access.APIKeyHash("superseded"), PreviousUntil: at(5),
 	}
 	wantKey := KeyView{
-		ID: 5, UserID: 7, Username: "alice@home", Label: "ci", Prefix: "ak_7", Suffix: "wxyz", Rights: []string{"read"},
+		ID: 5, UserID: 7, Username: "alice@home", Label: "ci", Prefix: "ak_7", Suffix: "wxyz", Rights: []RightView{{Name: "read", Counts: true}, {Name: "write"}},
 		CreatedAt: at(1), ExpiresAt: at(4), LastUsedAt: at(2), ParentKeyID: 3, LineageIDs: []int64{3, 5},
 	}
 	rotated := key
@@ -210,7 +211,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			At: at(2), IP: netip.MustParseAddr("192.0.2.9"), Class: account.LogClassChange,
 			ActorLabel: "laptop", ActorUserAgent: "Firefox", ActorKeySuffix: "wxyz", Detail: "d",
 			Event: account.Event{
-				At: at(1), Kind: account.EventSSOModeChanged, Method: access.MethodPasskey, Rights: userRights,
+				At: at(1), Kind: account.EventSSOModeChanged, Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"},
 				SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Seq: 11, Trusted: true,
 				SSOMode: account.SSOOnly, PreviousSSOMode: account.SSOForLinked,
 				Actor: account.EventActor{SessionID: "sess", OutOfBand: "cli", UserID: 3, KeyID: 4},
@@ -222,7 +223,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 		Entries: []LogEntryView{{
 			Seq: 11, At: at(2), OccurredAt: at(1), Class: account.LogClassChange, Kind: "sso_mode_changed",
 			SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameForLinked,
-			IP: "192.0.2.9", Method: access.MethodPasskey, Rights: userRights, Detail: "d",
+			IP: "192.0.2.9", Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"}, Detail: "d",
 			SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Trusted: true,
 			Actor: LogActorView{SessionID: "sess", OutOfBand: "cli", Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz", UserID: 3, KeyID: 4},
 		}},
@@ -234,15 +235,15 @@ func TestViewsCarryEveryField(t *testing.T) {
 	}{
 		{name: "StateResponse", got: stateResponse(&state), want: wantState},
 		{name: "Pending", got: *pendingView(&account.Pending{Ticket: access.NewSecret("ticket"), Next: account.NextEnrol, Methods: []access.Method{access.MethodTOTP}, Recovered: true}), want: Pending{Ticket: "ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP}, Recovered: true}},
-		{name: "UserView", got: userView(user), want: wantUser},
+		{name: "UserView", got: userView(appRights, user), want: wantUser},
 		{name: "MethodsView", got: methodsView(&methods), want: wantMethods},
-		{name: "MeResponse", got: meResponse(&me), want: wantMe},
-		{name: "SignedInResponse", got: signedInResponse(account.SignedIn{User: user, Session: access.Session{ID: "sess"}, RecoveryCode: access.NewSecret("ABCD-EFGH-JKMN-PQRS"), CloneWarning: true}), want: wantSignedIn},
-		{name: "ListedUserView", got: listedUserView(&listed), want: wantListed},
+		{name: "MeResponse", got: meResponse(appRights, &me), want: wantMe},
+		{name: "SignedInResponse", got: signedInResponse(appRights, account.SignedIn{User: user, Session: access.Session{ID: "sess"}, RecoveryCode: access.NewSecret("ABCD-EFGH-JKMN-PQRS"), CloneWarning: true}), want: wantSignedIn},
+		{name: "ListedUserView", got: listedUserView(appRights, &listed, 7), want: wantListed},
 		{name: "PasskeyView", got: passkeyView(&passkey), want: wantPasskey},
 		{name: "SessionView", got: sessionView(&session, timeouts, "sess"), want: wantSession},
-		{name: "KeyView", got: keyView(&key, "alice@home", at(3)), want: wantKey},
-		{name: "RotatedKeyView", got: keyView(&rotated, "alice@home", at(3)), want: wantRotated},
+		{name: "KeyView", got: keyView(&key, []string{"read"}, "alice@home", at(3)), want: wantKey},
+		{name: "RotatedKeyView", got: keyView(&rotated, []string{"read"}, "alice@home", at(3)), want: wantRotated},
 		{name: "TokenView", got: tokenView(&token), want: wantToken},
 		{name: "SecurityLogView", got: securityLogView(&logPage), want: wantLogPage},
 	} {
@@ -317,32 +318,32 @@ func TestViewsCarryEveryField(t *testing.T) {
 		}
 	})
 	t.Run("listed_user_without_password", func(t *testing.T) {
-		got := listedUserView(&account.ListedUser{User: *user})
+		got := listedUserView(appRights, &account.ListedUser{User: *user}, 1)
 		if got.Methods == nil || *got.Methods != (UserMethodsView{}) || got.KeyLineage != nil {
 			t.Errorf("view %+v, methods %+v; want no password, no passkey and no lineage", got, got.Methods)
 		}
 	})
-	t.Run("key_scopes_owned_and_never_null", func(t *testing.T) {
+	t.Run("key_rights_owned_and_never_null", func(t *testing.T) {
 		k := key
 		k.Rights = []string{"read"}
-		v := keyView(&k, "", at(3))
+		v := keyView(&k, nil, "", at(3))
 		k.Rights[0] = "write"
-		if v.Rights[0] != "read" {
-			t.Errorf("view scopes %v follow the key's slice", v.Rights)
+		if v.Rights[0].Name != "read" {
+			t.Errorf("view rights %v follow the key's slice", v.Rights)
 		}
 		k.Rights = nil
-		b, err := json.Marshal(keyView(&k, "", at(3)))
-		if err != nil || !strings.Contains(string(b), `"scopes":[]`) {
-			t.Errorf("view of a key with no scopes encodes %s (%v), want \"scopes\":[]", b, err)
+		b, err := json.Marshal(keyView(&k, nil, "", at(3)))
+		if err != nil || !strings.Contains(string(b), `"rights":[]`) {
+			t.Errorf("view of a key without rights encodes %s (%v), want \"rights\":[]", b, err)
 		}
 	})
 	t.Run("previous_until_only_while_the_previous_secret_verifies", func(t *testing.T) {
 		k := rotated
-		if v := keyView(&k, "", at(5)); !v.PreviousUntil.IsZero() {
+		if v := keyView(&k, nil, "", at(5)); !v.PreviousUntil.IsZero() {
 			t.Errorf("at the bound previous_until %v, want absent", v.PreviousUntil)
 		}
 		k.PreviousHash = access.Hash{}
-		if v := keyView(&k, "", at(3)); !v.PreviousUntil.IsZero() {
+		if v := keyView(&k, nil, "", at(3)); !v.PreviousUntil.IsZero() {
 			t.Errorf("with no previous secret previous_until %v, want absent", v.PreviousUntil)
 		}
 	})

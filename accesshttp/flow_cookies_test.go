@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 )
 

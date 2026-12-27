@@ -337,15 +337,16 @@ func TestRotateAPIKey(t *testing.T) {
 		}
 		w.unchanged(t)
 	})
-	t.Run("keys_admin_only", func(t *testing.T) {
+	t.Run("without_api_keys", func(t *testing.T) {
 		t.Parallel()
 		w := newRotWorld(t, nil)
-		// Another process over w's records, under KeysAdminOnly.
-		svc := newFixture(t, keyOptions(options{store: w.fs, edit: func(c *account.Config) {
-			c.Store, c.Now = &storeHandle{Store: c.Store}, w.clock.now
-		}}, account.RightsPolicy{})).svc
-		if _, err := svc.RotateAPIKey(t.Context(), account.As(w.sess), w.key.Key.ID); reason(err) != account.ReasonRightRequired {
-			t.Errorf("a RoleUser's own rotation under KeysAdminOnly = %v, want not_admin", err)
+		u := storedUser(t, w.f.mem, w.alice.ID)
+		u.Rights = plainRights
+		if err := w.f.mem.UpdateUser(t.Context(), u); err != nil {
+			t.Fatalf("UpdateUser: %v", err)
+		}
+		if _, err := w.f.svc.RotateAPIKey(t.Context(), account.As(w.sess), w.key.Key.ID); reason(err) != account.ReasonRightRequired {
+			t.Errorf("the rotation of one's own key without api_keys = %v, want right_required", err)
 		}
 		w.unchanged(t)
 	})

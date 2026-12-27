@@ -67,7 +67,7 @@ func TestSingleUserDeclarationReadOnce(t *testing.T) {
 			f := newFixture(t, options{edit: func(c *account.Config) { c.Policy = flippingPolicy{single: single} }})
 			single.Store(!start)
 			owner := mustOwner(t, f.mem, "owner@home")
-			_, err := f.svc.CreateUser(t.Context(), account.As(f.sessionPrincipal(t, owner, time.Now())), account.NewUser{Username: "second@home", Rights: userRights})
+			_, err := f.svc.CreateUser(t.Context(), account.As(f.sessionPrincipal(t, owner, time.Now())), account.NewUser{Username: "second@home", Rights: plainRights})
 			switch {
 			case start && reason(err) != account.ReasonSingleOwner:
 				t.Errorf("CreateUser after the answer flipped to multi-user = %v, want single_owner", err)
@@ -434,15 +434,15 @@ func rowCreatingAccounts(t *testing.T, ap appPolicy) {
 		name string
 	}{
 		{name: "create_by_owner", run: func() error {
-			_, err := w.svc.CreateUser(t.Context(), account.As(w.ownerP), account.NewUser{Username: "second@home", Rights: userRights})
+			_, err := w.svc.CreateUser(t.Context(), account.As(w.ownerP), account.NewUser{Username: "second@home", Rights: plainRights})
 			return err
 		}},
 		{name: "create_out_of_band", run: func() error {
-			_, err := w.svc.CreateUser(t.Context(), socket, account.NewUser{Username: "third@home", Rights: userRights})
+			_, err := w.svc.CreateUser(t.Context(), socket, account.NewUser{Username: "third@home", Rights: plainRights})
 			return err
 		}},
 		{name: "invite", run: func() error {
-			_, err := w.svc.CreateInvite(t.Context(), w.ownerP, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+			_, err := w.svc.CreateInvite(t.Context(), w.ownerP, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 			return err
 		}},
 		{name: "accept_a_stored_invite", run: func() error {
@@ -564,7 +564,7 @@ func rowProvisioning(t *testing.T, ap appPolicy) {
 // the kept declaration.
 func rowRegistration(t *testing.T, ap appPolicy) {
 	for _, mode := range []account.RegistrationMode{account.RegistrationOpen, account.RegistrationApproval} {
-		requireRulesRefused(t, ap, account.Rules{Registration: mode, RegistrationRights: signUpRights}, "Registration")
+		requireRulesRefused(t, ap, account.Rules{Registration: mode, RegistrationRights: plainRights}, "Registration")
 	}
 }
 
@@ -607,7 +607,7 @@ func rowSingleUser(t *testing.T, ap appPolicy) {
 func rowAnonymousBounds(t *testing.T, ap appPolicy) {
 	w := newAppWorld(t, ap.policy)
 	plain := plainClientOf()
-	w.rules.Store(&account.Rules{Registration: account.RegistrationOpen, RegistrationRights: signUpRights})
+	w.rules.Store(&account.Rules{Registration: account.RegistrationOpen, RegistrationRights: plainRights})
 	st, err := w.svc.State(t.Context(), plain)
 	switch {
 	case ap.single && err == nil:
@@ -644,7 +644,7 @@ func rowSameEverywhere(t *testing.T, ap appPolicy) {
 			t.Errorf("CheckRules(%s) = %v, want nil", name, err)
 		}
 	}
-	if _, err := w.svc.CreateAPIKey(t.Context(), account.As(w.ownerP), w.owner.ID, account.NewKey{Label: "own@home"}); err != nil {
+	if _, err := w.svc.CreateAPIKey(t.Context(), account.As(w.ownerP), w.owner.ID, account.NewKey{Label: "own@home", Rights: []string{"read"}}); err != nil {
 		t.Errorf("the owner's own key = %v, want a key", err)
 	}
 }
@@ -741,12 +741,12 @@ func TestPolicyRowsSingleAndMulti(t *testing.T) {
 	t.Run("key_for_another_user", func(t *testing.T) {
 		t.Parallel()
 		s := newAppWorld(t, account.SingleOwnerPolicy{})
-		_, err := s.svc.CreateAPIKey(t.Context(), socket, s.owner.ID, account.NewKey{Label: "socket"})
+		_, err := s.svc.CreateAPIKey(t.Context(), socket, s.owner.ID, account.NewKey{Label: "socket", Rights: []string{"read"}})
 		allowed(t, "single: an out-of-band key for the owner", err)
-		_, err = s.svc.CreateAPIKey(t.Context(), socket, s.extra.ID, account.NewKey{Label: "socket"})
+		_, err = s.svc.CreateAPIKey(t.Context(), socket, s.extra.ID, account.NewKey{Label: "socket", Rights: []string{"read"}})
 		refusedFor(t, "single: an out-of-band key for another account", err, account.ReasonTargetNotEligible)
 		m, bob, _ := multiWorld(t)
-		_, err = m.svc.CreateAPIKey(t.Context(), socket, bob.User.ID, account.NewKey{Label: "socket"})
+		_, err = m.svc.CreateAPIKey(t.Context(), socket, bob.User.ID, account.NewKey{Label: "socket", Rights: []string{"read"}})
 		allowed(t, "multi: an out-of-band key for bob", err)
 	})
 	t.Run("unlink_for_someone_else", func(t *testing.T) {

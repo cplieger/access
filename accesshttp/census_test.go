@@ -78,7 +78,7 @@ func (p *censusPrincipal) guardAnswer(d *Descriptor) errcode.Code {
 		default:
 		}
 	case credKey:
-		if keyClass && slices.Contains(p.scopes, d.Scope) {
+		if keyClass && slices.Contains(p.scopes, d.Right) {
 			return ""
 		}
 		if keyClass {
@@ -86,7 +86,7 @@ func (p *censusPrincipal) guardAnswer(d *Descriptor) errcode.Code {
 		}
 	default:
 		if keyClass {
-			return access.CodeRightRequired
+			return access.CodePersonRequired
 		}
 	}
 	return access.CodePersonRequired
@@ -117,13 +117,6 @@ func (c *census) principal(t testing.TB, name string) *censusPrincipal {
 	return &c.principals[i]
 }
 
-func scopeLabel(set bool) string {
-	if set {
-		return "scopes_set"
-	}
-	return "scopes_empty"
-}
-
 // agentVerifier is a custom verifier in marotte's agent-key shape: an
 // X-Agent header grants root its comma-separated scopes. X-Agent-Fault
 // "refused" makes it refuse the credential, and "down" fail as its store
@@ -150,18 +143,15 @@ func (v agentVerifier) Verify(ctx context.Context, r *http.Request) (access.Prin
 	return access.Principal{User: u, Method: "agent", Rights: scopes}, true, nil
 }
 
-var censusScopes = []string{scopeAdminName, scopeUsersName, scopeKeysName, "read"}
+var censusScopes = adminRights
 
-// newCensus builds a census env with the three key scopes all set or all
-// empty, every scope name listed in Rules either way; bypass grants every
-// request the bypass principal.
-func newCensus(t *testing.T, set, bypass bool) *census {
+// newCensus builds a census env; bypass grants every request the bypass
+// principal.
+func newCensus(t *testing.T, bypass bool) *census {
 	t.Helper()
 	c := &census{store: &countingStore{mark: censusMark{}}}
 	c.env = newEnv(t, envOptions{
 		edit: func(cfg *account.Config) {
-			if set {
-			}
 			c.store.wrap(cfg.Store)
 			cfg.Store = c.store
 		},
@@ -171,7 +161,6 @@ func newCensus(t *testing.T, set, bypass bool) *census {
 				cfg.Bypass = func() bool { return true }
 			}
 		},
-		rules: func(r *account.Rules) { r.Rights = censusScopes },
 		wrap: func(_ *env, s *account.Service) accountAPI {
 			return stubAccount{accountAPI: s, answer: func(op string) (bool, error) {
 				c.reached.Add(1)
@@ -200,7 +189,7 @@ func newCensus(t *testing.T, set, bypass bool) *census {
 	agent := func(scopes string) func(*http.Request) {
 		return func(r *http.Request) { r.Header.Set("X-Agent", scopes) }
 	}
-	kimKey := key("kim@home", scopeAdminName)
+	kimKey := key("kim@home", scopeUsersName)
 	mixedCookie, mixedKey := cookie(c.storedSession(t, "root@home", 0, 0)), key("root@home", censusScopes...)
 	kim := c.user(t, "kim@home")
 	kim.Rights = userRights
@@ -213,11 +202,11 @@ func newCensus(t *testing.T, set, bypass bool) *census {
 		{name: "full_session", kind: credSession, admin: true, send: cookie(c.storedSession(t, "root@home", time.Hour, 0))},
 		{name: "recent_session", kind: credSession, admin: true, recent: true, send: cookie(c.storedSession(t, "root@home", 0, 0))},
 		{name: "user_recent_session", kind: credSession, recent: true, send: cookie(c.storedSession(t, "alice@home", 0, 0))},
-		{name: "admin_key_admin_scope", kind: credKey, admin: true, scopes: []string{scopeAdminName}, send: key("root@home", scopeAdminName)},
-		{name: "admin_key_no_admin_scope", kind: credKey, admin: true, scopes: []string{"read"}, send: key("root@home", "read")},
-		{name: "user_key_admin_scope", kind: credKey, scopes: []string{scopeAdminName}, send: kimKey},
-		{name: "admin_key_manage_users", kind: credKey, admin: true, scopes: []string{scopeUsersName}, send: key("root@home", scopeUsersName)},
-		{name: "admin_key_create_keys", kind: credKey, admin: true, scopes: []string{scopeKeysName}, send: key("root@home", scopeKeysName)},
+		{name: "admin_key_every_right", kind: credKey, admin: true, scopes: adminRights, send: key("root@home", adminRights...)},
+		{name: "admin_key_read", kind: credKey, admin: true, scopes: []string{"read"}, send: key("root@home", "read")},
+		{name: "users_key_of_a_plain_user", kind: credKey, scopes: nil, send: kimKey},
+		{name: "admin_key_users", kind: credKey, admin: true, scopes: []string{scopeUsersName}, send: key("root@home", scopeUsersName)},
+		{name: "admin_key_api_keys", kind: credKey, admin: true, scopes: []string{scopeKeysName}, send: key("root@home", scopeKeysName)},
 		{name: "agent_no_scopes", kind: credAgent, admin: true, send: agent("")},
 		{name: "agent_every_scope", kind: credAgent, admin: true, send: agent(strings.Join(censusScopes, ","))},
 	}
@@ -301,12 +290,12 @@ func (c *census) serve(t *testing.T, rt Route, p *censusPrincipal, body string) 
 }
 
 // TestCensusMatrix is the census: every principal against every route,
-// under the key scopes all empty and all set. A refused cell runs over the
+// A refused cell runs over the
 // real Service and answers its guard code with no account store call and no
 // operation called, so a guard that lets it through to account, which
 // refuses most of them with the same code and some before any store read,
 // fails. A passing cell reaches its operation, stubbed so no cell writes,
-// except on the admin reads under AdminScope, whose real policy answers
+// except on the admin reads, whose real policy answers
 // admin and non-admin apart.
 func TestCensusMatrix(t *testing.T) {
 	descriptors := func(t *testing.T) {
@@ -331,18 +320,13 @@ func TestCensusMatrix(t *testing.T) {
 		}
 	}
 	t.Run("every_descriptor_has_a_route_fixture_and_class", descriptors)
-	for _, set := range []bool{false, true} {
-		t.Run(scopeLabel(set), func(t *testing.T) {
-			t.Parallel()
-			envs := []*census{newCensus(t, set, false), newCensus(t, set, true)}
-			for i, rt := range envs[0].h.Routes() {
-				t.Run(rt.Name, func(t *testing.T) {
-					for _, c := range envs {
-						for j := range c.principals {
-							t.Run(c.principals[j].name, func(t *testing.T) { c.cell(t, c.h.Routes()[i], &c.principals[j]) })
-						}
-					}
-				})
+	envs := []*census{newCensus(t, false), newCensus(t, true)}
+	for i, rt := range envs[0].h.Routes() {
+		t.Run(rt.Name, func(t *testing.T) {
+			for _, c := range envs {
+				for j := range c.principals {
+					t.Run(c.principals[j].name, func(t *testing.T) { c.cell(t, c.h.Routes()[i], &c.principals[j]) })
+				}
 			}
 		})
 	}
@@ -358,7 +342,7 @@ func typeName(t reflect.Type) string {
 // cell runs one census cell.
 func (c *census) cell(t *testing.T, rt Route, p *censusPrincipal) {
 	want := p.guardAnswer(&rt.Descriptor)
-	viaPolicy := want == "" && rt.Class == ClassKeyRight && specNamed(t, rt.Name).scope == scopeAdmin
+	viaPolicy := want == "" && rt.Class == ClassKeyRight && rt.Right == access.RightUsers
 	c.stub.Store(want == "" && !viaPolicy)
 	defer c.stub.Store(false)
 	reachedBefore := c.reached.Load()
@@ -392,47 +376,40 @@ func (c *census) cell(t *testing.T, rt Route, p *censusPrincipal) {
 
 // TestCensusUserNamingAdminRoutes is the census's policy-before-existence
 // cells: a non-admin's recent session on each user-naming admin route, for
-// an existing and a missing ID with the same body, and, with the scopes
-// set, a manage_users key naming an admin, all answer auth_forbidden alike
+// an existing and a missing ID with the same body, and, a key with
+// users naming an admin, all answer a 403 alike
 // and write nothing.
 func TestCensusUserNamingAdminRoutes(t *testing.T) {
-	for _, set := range []bool{false, true} {
-		t.Run(scopeLabel(set), func(t *testing.T) {
-			t.Parallel()
-			c := newCensus(t, set, false)
-			root := c.user(t, "root@home")
-			rootID := c.userID(t, "root@home")
-			unchanged := jsonBody(t, UserUpdateRequest{Rights: &root.Rights, Enabled: &root.Enabled})
-			bodies := map[string]string{"authAdminUserUpdate": unchanged, "authAdminUserDelete": ""}
-			userSession := &c.principals[slices.IndexFunc(c.principals, func(p censusPrincipal) bool { return p.name == "user_recent_session" })]
-			usersKey := &c.principals[slices.IndexFunc(c.principals, func(p censusPrincipal) bool { return p.name == "admin_key_manage_users" })]
-			for name, body := range bodies {
-				t.Run(name, func(t *testing.T) {
-					rt := c.route(t, name)
-					send := func(p *censusPrincipal, id string) (*httptest.ResponseRecorder, access.Error) {
-						r := requestFor(rt, id, body)
-						p.send(r)
-						before := len(c.errs.all())
-						w := do(rt, r)
-						errs := c.errs.all()[before:]
-						if len(errs) != 1 || errs[0].Code != access.CodeForbidden || strings.Contains(w.Body.String(), "username") {
-							t.Fatalf("id %s: status %d, errors %+v, body %q; want auth_forbidden and no UserView", id, w.Code, errs, w.Body.String())
-						}
-						return w, access.Error{Code: errs[0].Code, Detail: errs[0].Detail, Reason: errs[0].Reason, Status: errs[0].Status}
-					}
-					existing, existingErr := send(userSession, rootID)
-					missing, missingErr := send(userSession, "999999")
-					if !reflect.DeepEqual(existingErr, missingErr) || existing.Code != missing.Code || existing.Body.String() != missing.Body.String() {
-						t.Errorf("existing %d %+v %q, missing %d %+v %q; want identical answers", existing.Code, existingErr, existing.Body, missing.Code, missingErr, missing.Body)
-					}
-					if set {
-						send(usersKey, rootID)
-					}
-				})
+	c := newCensus(t, false)
+	root := c.user(t, "root@home")
+	rootID := c.userID(t, "root@home")
+	unchanged := jsonBody(t, UserUpdateRequest{Rights: &root.Rights, Enabled: &root.Enabled})
+	bodies := map[string]string{"authAdminUserUpdate": unchanged, "authAdminUserDelete": ""}
+	userSession := &c.principals[slices.IndexFunc(c.principals, func(p censusPrincipal) bool { return p.name == "user_recent_session" })]
+	usersKey := &c.principals[slices.IndexFunc(c.principals, func(p censusPrincipal) bool { return p.name == "admin_key_users" })]
+	for name, body := range bodies {
+		t.Run(name, func(t *testing.T) {
+			rt := c.route(t, name)
+			send := func(p *censusPrincipal, id string) (*httptest.ResponseRecorder, access.Error) {
+				r := requestFor(rt, id, body)
+				p.send(r)
+				before := len(c.errs.all())
+				w := do(rt, r)
+				errs := c.errs.all()[before:]
+				if len(errs) != 1 || w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "username") {
+					t.Fatalf("id %s: status %d, errors %+v, body %q; want a 403 and no UserView", id, w.Code, errs, w.Body.String())
+				}
+				return w, access.Error{Code: errs[0].Code, Detail: errs[0].Detail, Reason: errs[0].Reason, Status: errs[0].Status}
 			}
-			if r := c.user(t, "root@home"); !r.May(access.RightUsers) || !r.Enabled || len(c.liveTokens(t)) != 0 {
-				t.Errorf("root %+v, %d live tokens; want nothing written", r, len(c.liveTokens(t)))
+			existing, existingErr := send(userSession, rootID)
+			missing, missingErr := send(userSession, "999999")
+			if !reflect.DeepEqual(existingErr, missingErr) || existing.Code != missing.Code || existing.Body.String() != missing.Body.String() {
+				t.Errorf("existing %d %+v %q, missing %d %+v %q; want identical answers", existing.Code, existingErr, existing.Body, missing.Code, missingErr, missing.Body)
 			}
+			send(usersKey, rootID)
 		})
+	}
+	if r := c.user(t, "root@home"); !r.May(access.RightUsers) || !r.Enabled || len(c.liveTokens(t)) != 0 {
+		t.Errorf("root %+v, %d live tokens; want nothing written", r, len(c.liveTokens(t)))
 	}
 }

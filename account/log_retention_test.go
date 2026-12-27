@@ -95,7 +95,7 @@ func createUsers(t testing.TB, f *fixture, n int) []uint64 {
 	before := len(f.events.all())
 	for range n {
 		name := fmt.Sprintf("logged%d@home", userNames.Add(1))
-		if _, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: name, Rights: userRights}); err != nil {
+		if _, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: name, Rights: plainRights}); err != nil {
 			t.Fatalf("CreateUser(%s): %v", name, err)
 		}
 	}
@@ -214,7 +214,7 @@ func TestLogCapAtAppend(t *testing.T) {
 		createUsers(t, f, 3)
 		before, events := logOf(t, fs.mem), len(f.events.all())
 		fs.failCall("PruneLog")
-		_, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "untrimmed@home", Rights: userRights})
+		_, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "untrimmed@home", Rights: plainRights})
 		if !errors.Is(err, access.ErrAuthBackend) {
 			t.Errorf("CreateUser whose trim fails = %v, want access.ErrAuthBackend", err)
 		}

@@ -72,7 +72,7 @@ func TestPrincipalLogValue(t *testing.T) {
 	}
 	want := map[string]any{
 		"method": "password", "user_id": int64(5), "session_id": "sid",
-		"key_id": int64(3), "scopes": []string{"read"},
+		"key_id": int64(3), "rights": []string{"read"},
 	}
 	if got := logAttrs(t, p); !reflect.DeepEqual(got, want) {
 		t.Errorf("LogValue() = %v, want %v", got, want)
@@ -113,13 +113,6 @@ func TestPrincipalAccessors(t *testing.T) {
 			}
 		})
 	}
-	t.Run("HasScope", func(t *testing.T) {
-		t.Parallel()
-		p := Principal{Rights: []string{"read", "write"}}
-		if !p.May("write") || p.May("admin") || (Principal{}).May("") {
-			t.Errorf("HasScope over %v answered wrongly", p.Rights)
-		}
-	})
 }
 
 type labelVerifier struct{ p Principal }

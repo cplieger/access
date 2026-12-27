@@ -5,8 +5,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/cplieger/access"
 )
 
 // OpenID Connect Core 1.0 §10.1.1: a provider can withdraw a signing key at

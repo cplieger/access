@@ -33,7 +33,7 @@ func newRetireWorld(t *testing.T) retireWorld {
 	linkUser(t, w.f.mem, w.alice, "https://idp.example.com")
 	storeTOTP(t, w.f.mem, w.alice)
 	created, err := w.f.svc.CreateAPIKey(t.Context(), account.OutOfBand("admin socket"), w.boss.ID,
-		account.NewKey{Label: "Automation", Rights: []string{scopeUsers, scopeKeys}})
+		account.NewKey{Label: "Automation", Rights: adminRights})
 	if err != nil {
 		t.Fatalf("CreateAPIKey = %v", err)
 	}
@@ -103,11 +103,11 @@ func issuingOperations() []issuing {
 			return err
 		}},
 		{name: "CreateUser", op: account.OpCreateUser, run: func(ctx context.Context, w retireWorld, p access.Principal) error {
-			_, err := w.f.svc.CreateUser(ctx, account.As(p), account.NewUser{Username: "carol@home", Rights: userRights})
+			_, err := w.f.svc.CreateUser(ctx, account.As(p), account.NewUser{Username: "carol@home", Rights: plainRights})
 			return err
 		}},
 		{name: "CreateInvite", op: account.OpInvite, run: func(ctx context.Context, w retireWorld, p access.Principal) error {
-			_, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+			_, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 			return err
 		}},
 		{name: "UpdateUser_enable", op: account.OpSetEnabled, run: update(account.UserChange{Enabled: &enable})},
@@ -209,7 +209,7 @@ func TestGuardCurrentKeyCreateUserAndCreateAPIKeyPass(t *testing.T) {
 			t.Parallel()
 			w := newRetireWorld(t)
 			p := current(w, t)
-			if _, err := w.f.svc.CreateUser(t.Context(), account.As(p), account.NewUser{Username: "carol@home", Rights: userRights}); err != nil {
+			if _, err := w.f.svc.CreateUser(t.Context(), account.As(p), account.NewUser{Username: "carol@home", Rights: plainRights}); err != nil {
 				t.Errorf("CreateUser = %v, want nil", err)
 			}
 			if _, err := w.f.svc.CreateAPIKey(t.Context(), account.As(p), w.boss.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeKeys}}); err != nil {

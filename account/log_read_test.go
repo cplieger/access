@@ -94,7 +94,7 @@ func TestSecurityLog(t *testing.T) {
 			{name: "user_session", want: account.ErrPolicyRefused, p: func(t *testing.T) access.Principal {
 				return f.sessionPrincipal(t, user, time.Now())
 			}},
-			{name: "key_without_scope", want: account.ErrRightRequired, p: func(t *testing.T) access.Principal { return f.keyPrincipal(t, admin, scopeUsers) }},
+			{name: "key_without_users", want: account.ErrRightRequired, p: func(t *testing.T) access.Principal { return f.keyPrincipal(t, admin, scopeKeys) }},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				_, err := f.svc.SecurityLog(t.Context(), tc.p(t), account.LogFilter{})
@@ -648,9 +648,8 @@ func TestSecurityLogRefusesOwnKey(t *testing.T) {
 		name   string
 		scopes []string
 	}{
-		{name: "no_scope", want: account.ErrRightRequired},
-		{name: "users_scope", want: account.ErrRightRequired, scopes: []string{scopeUsers}},
-		{name: "admin_scope_of_a_user", want: account.ErrPolicyRefused, scopes: []string{scopeUsers}},
+		{name: "no_right", want: account.ErrRightRequired},
+		{name: "users_its_user_lacks", want: account.ErrRightRequired, scopes: []string{scopeUsers}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

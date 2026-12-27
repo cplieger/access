@@ -41,7 +41,7 @@ func usernameTaken(t *testing.T, f *fixture, name string) bool {
 func TestInviteRefusalsLeaveTokenUsable(t *testing.T) {
 	t.Parallel()
 	w := newAdminWorld(t, options{}, nil)
-	inv, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "Newcomer@home", Rights: userRights}, 0)
+	inv, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "Newcomer@home", Rights: plainRights}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite = %v", err)
 	}
@@ -78,7 +78,7 @@ func TestInviteRefusalsLeaveTokenUsable(t *testing.T) {
 	}
 	t.Run("policy", func(t *testing.T) {
 		g := newAdminWorld(t, options{}, refuseInvited{})
-		ginv, err := g.f.svc.CreateInvite(t.Context(), g.pr, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+		ginv, err := g.f.svc.CreateInvite(t.Context(), g.pr, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -140,8 +140,8 @@ func newKeyIssuer(t *testing.T, expiresIn time.Duration) *keyIssuer {
 	w := newAdminWorld(t, options{edit: func(c *account.Config) { c.Now = clock.now }}, nil)
 	ki := &keyIssuer{adminWorld: w, clock: clock, boss: mustOwner(t, w.f.mem, "boss@home")}
 	ki.bp = w.f.sessionPrincipal(t, ki.boss, time.Now())
-	ki.p = w.key(t, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers, scopeKeys}})
-	ki.k = w.f.mint(t, account.As(ki.p.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers}, ExpiresIn: expiresIn})
+	ki.p = w.key(t, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
+	ki.k = w.f.mint(t, account.As(ki.p.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey, ExpiresIn: expiresIn})
 	return ki
 }
 
@@ -150,7 +150,7 @@ func TestKeyIssuedTokens(t *testing.T) {
 	t.Run("expiry_cap", func(t *testing.T) {
 		t.Parallel()
 		ki := newKeyIssuer(t, time.Hour)
-		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -163,7 +163,7 @@ func TestKeyIssuedTokens(t *testing.T) {
 		}
 		open := newKeyIssuer(t, 0)
 		now := open.clock.now()
-		inv, err = open.f.svc.CreateInvite(t.Context(), open.k.p, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+		inv, err = open.f.svc.CreateInvite(t.Context(), open.k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 		if err != nil || !inv.ExpiresAt.Equal(now.Add(7*24*time.Hour)) {
 			t.Errorf("an unexpiring key's default invite = %v, %v; want 7 days", inv.ExpiresAt, err)
 		}
@@ -213,7 +213,7 @@ func TestKeyIssuedTokens(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ki := newKeyIssuer(t, time.Hour)
-			inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+			inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -240,7 +240,7 @@ func TestKeyIssuedTokens(t *testing.T) {
 	t.Run("accepted", func(t *testing.T) {
 		t.Parallel()
 		ki := newKeyIssuer(t, time.Hour)
-		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -263,7 +263,7 @@ func TestKeyExpiryRefusesEveryUse(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newAdminWorld(t, options{edit: func(c *account.Config) { c.CleanupInterval = 2 * time.Hour }}, nil)
 		ctx := t.Context()
-		kc, err := w.f.svc.CreateAPIKey(ctx, account.As(w.pr), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers, scopeKeys}, ExpiresIn: time.Hour})
+		kc, err := w.f.svc.CreateAPIKey(ctx, account.As(w.pr), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: adminRights, ExpiresIn: time.Hour})
 		if err != nil {
 			t.Fatalf("mint K = %v", err)
 		}
@@ -272,7 +272,7 @@ func TestKeyExpiryRefusesEveryUse(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Authenticate(K) = %v", err)
 		}
-		k2c, err := w.f.svc.CreateAPIKey(ctx, account.As(k), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers, scopeKeys}, ExpiresIn: time.Until(at)})
+		k2c, err := w.f.svc.CreateAPIKey(ctx, account.As(k), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: adminRights, ExpiresIn: time.Until(at)})
 		if err != nil || !k2c.Key.ExpiresAt.Equal(at) {
 			t.Fatalf("mint K2 = %+v, %v; want it expiring at K's %v", k2c.Key, err, at)
 		}
@@ -282,7 +282,7 @@ func TestKeyExpiryRefusesEveryUse(t *testing.T) {
 		}
 		var tokens []account.IssuedToken
 		for _, p := range []access.Principal{k, k2} {
-			inv, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+			inv, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -307,15 +307,15 @@ func TestKeyExpiryRefusesEveryUse(t *testing.T) {
 		for name, p := range map[string]access.Principal{"K": k, "K2": k2} {
 			uses := map[string]func() error{
 				"CreateUser": func() error {
-					_, err := w.f.svc.CreateUser(ctx, account.As(p), account.NewUser{Username: "late@home", Rights: userRights})
+					_, err := w.f.svc.CreateUser(ctx, account.As(p), account.NewUser{Username: "late@home", Rights: plainRights})
 					return err
 				},
 				"CreateInvite": func() error {
-					_, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+					_, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 					return err
 				},
 				"CreateAPIKey": func() error {
-					_, err := w.f.svc.CreateAPIKey(ctx, account.As(p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers}, ExpiresIn: time.Minute})
+					_, err := w.f.svc.CreateAPIKey(ctx, account.As(p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey, ExpiresIn: time.Minute})
 					return err
 				},
 			}

@@ -63,7 +63,7 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 		w := newAdminWorld(t, options{}, nil)
 		before := len(w.f.events.all())
 		for _, name := range []string{"alice@home", "Alice@Home"} {
-			if _, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: name, Rights: userRights}, 0); !errors.Is(err, account.ErrUsernameTaken) {
+			if _, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: name, Rights: plainRights}, 0); !errors.Is(err, account.ErrUsernameTaken) {
 				t.Errorf("CreateInvite(%q) = %v, want ErrUsernameTaken", name, err)
 			}
 		}
@@ -100,7 +100,7 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				f, p := inviteWorld(t, rules)
-				spent, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "carol@home", Rights: userRights}, 0)
+				spent, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "carol@home", Rights: plainRights}, 0)
 				if err != nil {
 					t.Fatalf("CreateInvite(carol) = %v", err)
 				}
@@ -110,7 +110,7 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 				if rules.RequireSecondFactor {
 					spendInvite(t, f, spent)
 				}
-				taken, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "bob@home", Rights: userRights}, 0)
+				taken, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "bob@home", Rights: plainRights}, 0)
 				if err != nil {
 					t.Fatalf("CreateInvite(bob) = %v", err)
 				}
@@ -153,7 +153,7 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
 		root := mustOwner(t, f.mem, "root@home")
-		inv, err := svc.CreateInvite(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.NewUser{Username: "bob@home", Rights: userRights}, 0)
+		inv, err := svc.CreateInvite(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.NewUser{Username: "bob@home", Rights: plainRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}

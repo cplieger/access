@@ -38,11 +38,11 @@ func TestRevokeInvite(t *testing.T) {
 	t.Run("by_admin", func(t *testing.T) {
 		t.Parallel()
 		w := newAdminWorld(t, options{}, nil)
-		gone, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "gone@home", Rights: userRights}, 0)
+		gone, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "gone@home", Rights: plainRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite(gone) = %v", err)
 		}
-		kept, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "kept@home", Rights: userRights}, 0)
+		kept, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "kept@home", Rights: plainRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite(kept) = %v", err)
 		}
@@ -91,7 +91,7 @@ func TestRevokeInvite(t *testing.T) {
 	t.Run("expired", func(t *testing.T) {
 		t.Parallel()
 		ki := newKeyIssuer(t, 0)
-		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "late@home", Rights: userRights}, time.Hour)
+		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "late@home", Rights: plainRights}, time.Hour)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -104,12 +104,12 @@ func TestRevokeInvite(t *testing.T) {
 	t.Run("key_lineage", func(t *testing.T) {
 		t.Parallel()
 		ki := newKeyIssuer(t, 0)
-		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "keyed@home", Rights: userRights}, 0)
+		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "keyed@home", Rights: plainRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
 		id := listedInvite(t, ki.f, ki.pr, inv)
-		other := ki.key(t, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers}})
+		other := ki.key(t, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
 		if err := ki.f.svc.RevokeInvite(t.Context(), other.p, id); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("RevokeInvite by a key of another lineage = %v, want ErrNotFound", err)
 		}
@@ -126,7 +126,7 @@ func TestRevokeInvite(t *testing.T) {
 	t.Run("session_invite_by_key", func(t *testing.T) {
 		t.Parallel()
 		ki := newKeyIssuer(t, 0)
-		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.pr, account.NewUser{Username: "byroot@home", Rights: userRights}, 0)
+		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.pr, account.NewUser{Username: "byroot@home", Rights: plainRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}

@@ -31,8 +31,11 @@ func (s *Service) RotateAPIKey(ctx context.Context, a Actor, id int64) (RotatedK
 	)
 	err = s.change(ctx, by(a).within(s.recentFullAuth, r), func(tx Tx, j *journal) error {
 		rot = rotated{}
-		var findErr error
-		if key, findErr = s.keyToRotate(ctx, tx, a, session, id, now); findErr != nil {
+		actor, findErr := s.liveActorIn(ctx, tx, a)
+		if findErr != nil {
+			return findErr
+		}
+		if key, findErr = s.keyToRotate(ctx, tx, actor, session, id, now); findErr != nil {
 			return findErr
 		}
 		sec := access.KeySecret{

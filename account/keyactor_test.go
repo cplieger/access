@@ -130,13 +130,8 @@ func TestCurrentKeyActor(t *testing.T) {
 		if err := f.mem.UpdateUser(ctx, demoted); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
-		actor, _, err := run(nil, access.KeyRef{ID: k.ID, UserID: demoted.ID}, scopeUsers)
-		if err != nil {
-			t.Fatalf("error = %v, want nil", err)
-		}
-		if p, _ := actor.Principal(); p.User == nil || p.User.May(access.RightUsers) {
-			t.Errorf("actor of a key whose user was demoted = %+v, want RoleUser", p.User)
-		}
+		_, _, err := run(nil, access.KeyRef{ID: k.ID, UserID: demoted.ID}, scopeUsers)
+		notCurrent("user_lost_the_right", err)
 	})
 	t.Run("disabled_user", func(t *testing.T) {
 		u := mustUser(t, f.mem, "disabled", adminRights)

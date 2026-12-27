@@ -12,9 +12,6 @@ import (
 // is in no test that ranges over operations(), so its reason must be true
 // and its behaviour tested on its own.
 var notOperations = map[string]string{
-	"AdminScope":              "accessor of Config.AdminScope",
-	"ManageUsersScope":        "accessor of Config.ManageUsersScope",
-	"CreateKeysScope":         "accessor of Config.CreateKeysScope",
 	"Authenticator":           "accessor of Config.Authenticator",
 	"Origins":                 "a read of the Rules' origins for the cross-origin check; reads no store and asks no Policy (TestServiceOrigins)",
 	"RequireKeyRight":         "principal guard for accesshttp's key_scope class; reads no store",
@@ -33,6 +30,7 @@ var notOperations = map[string]string{
 	"BreakGlass":              "reads through the caller's Tx inside the app's own transaction, asking no Policy, whose store errors are the app's (TestBreakGlassReportsOwners)",
 	"CheckSetupToken":         "verifies the setup token in a View, spending nothing, taking no Actor and asking no Policy (TestCheckSetupTokenSpendsNothing)",
 	"CheckSetupTokenTx":       "verifies the setup token through the caller's Tx, spending nothing, taking no Actor and asking no Policy (TestCheckSetupTokenSpendsNothing)",
+	"Rights":                  "accessor of Config.Rights, filled in",
 	"OwnerCodes":              "accessor of Config.FirstOwner's codes",
 	"KeyLive":                 "reads one key and its user through the caller's Tx, taking no Actor and asking no Policy, whose store errors are the app's (TestKeyLive)",
 	"AdmitsSecurityLog":       "the SecurityLog admission alone; reads no store (TestAdmitsSecurityLog)",

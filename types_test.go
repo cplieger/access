@@ -86,11 +86,11 @@ func TestCloneIsDeep(t *testing.T) {
 	t.Parallel()
 	t.Run("User", func(t *testing.T) {
 		t.Parallel()
-		checkDeepClone(t, (*User).Clone, []string{"WebAuthnHandle"})
+		checkDeepClone(t, (*User).Clone, []string{"WebAuthnHandle", "Rights"})
 	})
 	t.Run("Key", func(t *testing.T) {
 		t.Parallel()
-		checkDeepClone(t, (*Key).Clone, []string{"Scopes", "LineageIDs"})
+		checkDeepClone(t, (*Key).Clone, []string{"Rights", "LineageIDs"})
 	})
 	t.Run("KeyAttribution", func(t *testing.T) {
 		t.Parallel()
@@ -300,7 +300,7 @@ func TestRecordLogValue(t *testing.T) {
 				WebAuthnHandle: []byte{1}, OIDC: OIDCIdentity{Issuer: "https://idp.example", Subject: "s"},
 			},
 			want: map[string]any{
-				"id": int64(5), "username": "alice", "role": "admin", "owner": false, "waiting_approval": false,
+				"id": int64(5), "username": "alice", "rights": adminRights, "owner": false, "waiting_approval": false,
 				"has_password": true, "has_webauthn_handle": true, "has_oidc": true,
 			},
 		},
@@ -308,7 +308,7 @@ func TestRecordLogValue(t *testing.T) {
 			name: "User owner",
 			v:    User{ID: 7, Username: "olive", Rights: adminRights, Owner: true},
 			want: map[string]any{
-				"id": int64(7), "username": "olive", "role": "admin", "owner": true, "waiting_approval": false,
+				"id": int64(7), "username": "olive", "rights": adminRights, "owner": true, "waiting_approval": false,
 				"has_password": false, "has_webauthn_handle": false, "has_oidc": false,
 			},
 		},
@@ -316,7 +316,7 @@ func TestRecordLogValue(t *testing.T) {
 			name: "User waiting",
 			v:    User{ID: 8, Username: "wendy", Rights: userRights, WaitingApproval: true},
 			want: map[string]any{
-				"id": int64(8), "username": "wendy", "role": "user", "owner": false, "waiting_approval": true,
+				"id": int64(8), "username": "wendy", "rights": userRights, "owner": false, "waiting_approval": true,
 				"has_password": false, "has_webauthn_handle": false, "has_oidc": false,
 			},
 		},
@@ -324,7 +324,7 @@ func TestRecordLogValue(t *testing.T) {
 			name: "User bare",
 			v:    User{ID: 6, Username: "bob", Rights: userRights},
 			want: map[string]any{
-				"id": int64(6), "username": "bob", "role": "user", "owner": false, "waiting_approval": false,
+				"id": int64(6), "username": "bob", "rights": userRights, "owner": false, "waiting_approval": false,
 				"has_password": false, "has_webauthn_handle": false, "has_oidc": false,
 			},
 		},
@@ -345,7 +345,7 @@ func TestRecordLogValue(t *testing.T) {
 			name: "Key",
 			v:    Key{ID: 3, UserID: 5, KeyPrefix: "pfx", KeySuffix: "sfx", Rights: []string{"read", "write"}, KeyHash: NewHash("h")},
 			want: map[string]any{
-				"id": int64(3), "user_id": int64(5), "prefix": "pfx", "suffix": "sfx", "scopes": []string{"read", "write"},
+				"id": int64(3), "user_id": int64(5), "prefix": "pfx", "suffix": "sfx", "rights": []string{"read", "write"},
 			},
 		},
 		{

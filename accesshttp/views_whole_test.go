@@ -94,14 +94,14 @@ func TestViewsWhole(t *testing.T) {
 		}
 	})
 	t.Run("key_lineage", func(t *testing.T) {
-		e := newEnv(t, scoped("", scopeUsersName, scopeKeysName))
+		e := newEnv(t, envOptions{})
 		root := e.rootSession(t)
 		parent := e.mintKey(t, "root@home", account.NewKey{Label: "parent", Rights: []string{scopeUsersName, scopeKeysName}})
 		child, err := e.svc.CreateAPIKey(t.Context(), account.As(e.keyPrincipal(t, parent.Plaintext)), e.user(t, "root@home").ID, account.NewKey{Label: "child", Rights: []string{scopeUsersName}})
 		if err != nil {
 			t.Fatalf("CreateAPIKey(child) = %v", err)
 		}
-		create := e.at(t, "authAdminUserCreate", "", jsonBody(t, NewUserRequest{Username: "carol@home", Rights: userRights}))
+		create := e.at(t, "authAdminUserCreate", "", jsonBody(t, NewUserRequest{Username: "carol@home", Rights: plainRights}))
 		e.requireStatus(t, do(e.route(t, "authAdminUserCreate"), withBearer(create, child.Plaintext)), http.StatusCreated)
 		want := []int64{parent.Key.ID, child.Key.ID}
 		var childView KeyView

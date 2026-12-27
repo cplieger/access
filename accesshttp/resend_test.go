@@ -49,7 +49,7 @@ func TestResendClasses(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
 		cookie := e.recentSession(t, "alice@home")
-		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 		id := strconv.FormatInt(key.Key.ID, 10)
 		rt := e.route(t, "authKeyRotate")
 		session, _ := e.names()
@@ -225,7 +225,7 @@ func TestResendClasses(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
 		cookie := e.rootSession(t)
-		body := jsonBody(t, InviteRequest{Username: "carol@home", Rights: userRights})
+		body := jsonBody(t, InviteRequest{Username: "carol@home", Rights: plainRights})
 		first, second := sendTwice(t, e, "authAdminInvite", func() *http.Request { return e.post(t, "authAdminInvite", body, cookie) })
 		if first.Code != http.StatusCreated || second.Code != http.StatusCreated {
 			t.Fatalf("statuses %d, %d, want 201 twice", first.Code, second.Code)

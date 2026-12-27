@@ -214,7 +214,7 @@ func inventory(t *testing.T) []inventoryRow {
 	if err != nil {
 		t.Fatalf("StepUpPassword: %v", err)
 	}
-	created := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+	created := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 	keyPrincipal := e.keyPrincipal(t, created.Plaintext)
 	invite, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root@home")), account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
 	if err != nil {
@@ -368,7 +368,7 @@ func checkRequestLogs(t *testing.T) {
 		t.Fatalf("GenerateAPIKey: %v", err)
 	}
 	cookie := e.storedSession(t, "alice@home", 0, 10*time.Minute)
-	key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+	key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 	secrets := []string{
 		testPassword, newPassword, printingPassword, printingToken, printingClientSecret,
 		cookie.Value, access.SessionHash(cookie.Value).Reveal(),

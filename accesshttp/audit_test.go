@@ -142,7 +142,7 @@ func TestAuditInternalReason(t *testing.T) {
 // failure event, named for the route's shared audit name where it has one
 // and for the route otherwise.
 func TestEveryRouteAudits(t *testing.T) {
-	c := newCensus(t, true, false)
+	c := newCensus(t, false)
 	c.stub.Store(true)
 	for _, rt := range c.h.Routes() {
 		t.Run(rt.Name, func(t *testing.T) {
@@ -253,7 +253,7 @@ var routeFailureKinds = map[string]string{
 // Every route Routes serves has a refusal kind in routeFailureKinds, and
 // the table names no route it does not serve.
 func TestAuditTableCoversEveryRoute(t *testing.T) {
-	c := newCensus(t, true, false)
+	c := newCensus(t, false)
 	served := map[string]bool{}
 	for _, rt := range c.h.Routes() {
 		served[rt.Name] = true
@@ -273,9 +273,9 @@ func TestAuditTableCoversEveryRoute(t *testing.T) {
 // key included, though the refusal leaves no principal.
 func TestExpiredKeyEventNamesTheKey(t *testing.T) {
 	minted := time.Now().Add(-time.Hour)
-	e := newEnv(t, with(allScopes, envOptions{edit: func(c *account.Config) { c.Now = func() time.Time { return minted } }}))
+	e := newEnv(t, with(envOptions{}, envOptions{edit: func(c *account.Config) { c.Now = func() time.Time { return minted } }}))
 	e.createUser(t, "root@home", adminRights)
-	key := e.mintKey(t, "root@home", account.NewKey{Label: "reader", Rights: []string{scopeAdminName}, ExpiresIn: time.Minute})
+	key := e.mintKey(t, "root@home", account.NewKey{Label: "reader", Rights: []string{scopeUsersName}, ExpiresIn: time.Minute})
 	rt := e.route(t, "authAdminKeys")
 	before := len(e.audits.all())
 	if w := do(rt, withBearer(request(rt, ""), key.Plaintext)); w.Code != http.StatusUnauthorized {

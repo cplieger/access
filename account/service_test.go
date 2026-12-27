@@ -303,7 +303,7 @@ func TestRulesValidate(t *testing.T) {
 		"breach_unknown":            {field: "Breach", r: account.Rules{Breach: account.BreachFailClosed + 1}},
 		"breach_negative":           {field: "Breach", r: account.Rules{Breach: -1}},
 		"max_sessions_negative":     {field: "MaxSessionsPerUser", r: account.Rules{MaxSessionsPerUser: -1}},
-		"registration_unknown":      {field: "Registration", r: account.Rules{Registration: account.RegistrationApproval, RegistrationRights: signUpRights + 1}},
+		"registration_unknown":      {field: "Registration", r: account.Rules{Registration: account.RegistrationApproval + 1}},
 		"registration_negative":     {field: "Registration", r: account.Rules{Registration: -1}},
 		"max_waiting_negative":      {field: "MaxWaitingRegistrations", r: account.Rules{MaxWaitingRegistrations: -1}},
 		"overlap_below_1m":          {field: "KeyRotationOverlap", r: account.Rules{KeyRotationOverlap: time.Minute - time.Nanosecond}},

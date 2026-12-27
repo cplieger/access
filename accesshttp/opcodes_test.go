@@ -192,23 +192,20 @@ func TestFrontAnswersFromProducers(t *testing.T) {
 	for i := range specs {
 		s := &specs[i]
 		serve := p.produced(t, p.serveFunc(t, s), s.cer, func(chain) {})
-		for _, dc := range scopeConfigs {
-			class, _ := s.classFor(&dc)
-			for code, rs := range slices.Concat(guardAnswers(class, s.fullSignIn), s.transportAnswers()).reasons() {
-				anywhere[code] = mergeReasons(anywhere[code], rs)
-				if len(rs.listed) == 1 && !rs.open {
-					continue // its boundary case answers it, with that one reason
-				}
-				for _, r := range rs.listed {
-					if _, ok := front[code][r]; !ok {
-						if _, ok := serve[code][r]; !ok {
-							t.Errorf("%s: its guard or transport lists reason %q of %s, which nothing before or in its serve function gives", s.name, r, code)
-						}
+		for code, rs := range slices.Concat(guardAnswers(s.class, s.fullSignIn), s.transportAnswers()).reasons() {
+			anywhere[code] = mergeReasons(anywhere[code], rs)
+			if len(rs.listed) == 1 && !rs.open {
+				continue // its boundary case answers it, with that one reason
+			}
+			for _, r := range rs.listed {
+				if _, ok := front[code][r]; !ok {
+					if _, ok := serve[code][r]; !ok {
+						t.Errorf("%s: its guard or transport lists reason %q of %s, which nothing before or in its serve function gives", s.name, r, code)
 					}
 				}
-				if rs.open && !hasFamily(front[code]) && !hasFamily(serve[code]) {
-					t.Errorf("%s: its guard or transport marks %s open, which nothing before or in its serve function answers with a reason the route does not fix", s.name, code)
-				}
+			}
+			if rs.open && !hasFamily(front[code]) && !hasFamily(serve[code]) {
+				t.Errorf("%s: its guard or transport marks %s open, which nothing before or in its serve function answers with a reason the route does not fix", s.name, code)
 			}
 		}
 	}
@@ -222,20 +219,8 @@ func TestFrontAnswersFromProducers(t *testing.T) {
 	p.wantModelled(t)
 }
 
-// scopeConfigs is the two key-scope settings every route's class takes.
-var scopeConfigs = []DescriptorConfig{{}, {AdminScope: "a", ManageUsersScope: "u", CreateKeysScope: "k"}}
-
-// listedAnswers is s's answers under both scope settings, merged by code.
-func listedAnswers(s *routeSpec) map[errcode.Code]reasonSet {
-	out := map[errcode.Code]reasonSet{}
-	for _, dc := range scopeConfigs {
-		class, _ := s.classFor(&dc)
-		for code, rs := range s.answers(class).reasons() {
-			out[code] = mergeReasons(out[code], rs)
-		}
-	}
-	return out
-}
+// listedAnswers is s's answers by code.
+func listedAnswers(s *routeSpec) map[errcode.Code]reasonSet { return s.answers().reasons() }
 
 func mergeReasons(a, b reasonSet) reasonSet {
 	listed := slices.Concat(a.listed, b.listed)

@@ -63,17 +63,17 @@ func TestAuthTreeChallenge(t *testing.T) {
 		challenge(t, rt, request(rt, body), http.StatusUnauthorized, bare)
 	})
 	t.Run("scope_missing", func(t *testing.T) {
-		e := newEnv(t, allScopes)
+		e := newEnv(t, envOptions{})
 		e.createUser(t, "root@home", adminRights)
 		key := e.mintKey(t, "root@home", account.NewKey{Label: "reader", Rights: []string{"read"}})
 		rt := e.route(t, "authAdminKeys")
 		challenge(t, rt, withBearer(request(rt, ""), key.Plaintext), http.StatusForbidden,
-			`Bearer realm="access", error="insufficient_scope", scope="`+scopeAdminName+`"`)
+			`Bearer realm="access", error="insufficient_scope", scope="`+scopeUsersName+`"`)
 	})
 	t.Run("person_required_has_none", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.createUser(t, "alice@home", userRights)
-		key := e.mintKey(t, "alice@home", account.NewKey{Label: "k"})
+		key := e.mintKey(t, "alice@home", account.NewKey{Label: "k", Rights: []string{"read"}})
 		rt := e.route(t, "authMe")
 		challenge(t, rt, withBearer(request(rt, ""), key.Plaintext), http.StatusForbidden, "")
 	})

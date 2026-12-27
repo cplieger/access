@@ -41,7 +41,7 @@ func TestShutdownEveryOperation(t *testing.T) {
 	}
 	t.Run("guards", func(t *testing.T) {
 		t.Parallel()
-		w := newOpWorld(t, worldOptions{scoped: true})
+		w := newOpWorld(t, worldOptions{})
 		p := w.recent(t, w.root)
 		if err := w.svc.Shutdown(t.Context()); err != nil {
 			t.Fatalf("Shutdown = %v", err)
@@ -52,7 +52,7 @@ func TestShutdownEveryOperation(t *testing.T) {
 	})
 	t.Run("out_of_band", func(t *testing.T) {
 		t.Parallel()
-		w := newOpWorld(t, worldOptions{scoped: true})
+		w := newOpWorld(t, worldOptions{})
 		k := w.storedKey(t, w.alice, "read")
 		if err := w.svc.Shutdown(t.Context()); err != nil {
 			t.Fatalf("Shutdown = %v", err)

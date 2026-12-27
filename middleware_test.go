@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -503,7 +504,7 @@ func TestRecheckWritesNothing(t *testing.T) {
 		fresh := Principal{User: &User{Username: "agent", Enabled: true}, Method: "agent_key", Rights: []string{"x"}}
 		a := mustAuthenticator(t, newFakeSessionStore(), Config{Verifier: recheckVerifier{p: fresh, ok: true}})
 		q, err := a.Recheck(t.Context(), custom)
-		if err != nil || !q.May("x") {
+		if err != nil || !slices.Equal(q.Rights, fresh.Rights) {
 			t.Errorf("Recheck(custom) = (%+v, %v), want the Rechecker's answer", q, err)
 		}
 		if q.User == fresh.User {

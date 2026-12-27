@@ -20,19 +20,20 @@ func unrotated(t *testing.T, s account.Store, pr access.Principal) bool {
 	return storedSession(t, s, pr.User.ID, pr.SessionID).TokenHash.Equal(pr.SessionTokenHash())
 }
 
-func TestKeyPermissionScopesAdminOnly(t *testing.T) {
+// TestKeyHasAtMostItsUsersRights checks that no key gets a right its user
+// lacks, whoever makes it.
+func TestKeyHasAtMostItsUsersRights(t *testing.T) {
 	t.Parallel()
-	permissions := []string{scopeUsers, scopeKeys, scopeUsers}
-	t.Run("role_user_refused", func(t *testing.T) {
+	t.Run("a_right_the_user_lacks", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, nil))
-		u := mustUser(t, f.mem, "alice@home", userRights)
+		u := mustUser(t, f.mem, "alice@home", []string{"read", scopeKeys})
 		pr := f.sessionPrincipal(t, u, time.Now())
-		for _, scope := range permissions {
+		for _, right := range []string{"write", scopeUsers} {
 			for name, a := range map[string]account.Actor{"session": account.As(pr), "out_of_band": account.OutOfBand("admin-socket")} {
-				_, err := f.svc.CreateAPIKey(t.Context(), a, u.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read", scope}})
-				if reason(err) != "permission_not_admin" {
-					t.Errorf("%s minting %s for a RoleUser = %v, want permission_not_admin", name, scope, err)
+				_, err := f.svc.CreateAPIKey(t.Context(), a, u.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read", right}})
+				if pe, ok := errors.AsType[*account.PolicyError](err); !ok || pe.Reason != account.ReasonRightNotHeld || pe.Right != right {
+					t.Errorf("%s minting %s = %v, want right_not_held naming it", name, right, err)
 				}
 			}
 		}
@@ -46,14 +47,14 @@ func TestKeyPermissionScopesAdminOnly(t *testing.T) {
 			t.Error("a refused mint rotated the session")
 		}
 		if _, err := f.svc.CreateAPIKey(t.Context(), account.As(pr), u.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}}); err != nil {
-			t.Errorf("the RoleUser minting read only = %v, want a key", err)
+			t.Errorf("minting read = %v, want a key", err)
 		}
 	})
 	t.Run("admin_mints_each", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, nil))
 		admin := mustUser(t, f.mem, "root@home", adminRights)
-		for _, scope := range permissions {
+		for _, scope := range adminRights {
 			pr := f.sessionPrincipal(t, admin, time.Now())
 			if _, err := f.svc.CreateAPIKey(t.Context(), account.As(pr), admin.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scope}}); err != nil {
 				t.Errorf("an admin session minting %s = %v", scope, err)
@@ -63,12 +64,12 @@ func TestKeyPermissionScopesAdminOnly(t *testing.T) {
 			}
 		}
 		pr := f.sessionPrincipal(t, admin, time.Now())
-		parent := f.mint(t, account.As(pr), admin.ID, account.NewKey{Label: uniqueLabel(), Rights: permissions})
-		child, err := f.svc.CreateAPIKey(t.Context(), account.As(parent.p), admin.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers, scopeUsers}})
+		parent := f.mint(t, account.As(pr), admin.ID, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
+		child, err := f.svc.CreateAPIKey(t.Context(), account.As(parent.p), admin.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
 		if err != nil {
 			t.Fatalf("an admin's create_keys key minting the permissions it holds = %v", err)
 		}
-		if !slices.Equal(child.Key.Rights, []string{scopeUsers, scopeUsers}) {
+		if !slices.Equal(child.Key.Rights, usersKey) {
 			t.Errorf("child scopes = %v", child.Key.Rights)
 		}
 	})
@@ -91,8 +92,8 @@ func TestKeyPermissionScopesAdminOnly(t *testing.T) {
 			t.Fatalf("UpdateUser: %v", err)
 		}
 		release()
-		if err := <-done; reason(err) != "permission_not_admin" {
-			t.Errorf("a mint held across its user's demotion = %v, want permission_not_admin", err)
+		if err := <-done; reason(err) != account.ReasonRightNotHeld {
+			t.Errorf("a mint held across its user's demotion = %v, want right_not_held", err)
 		}
 		if n := len(keysOf(t, f.mem, admin.ID)); n != 0 {
 			t.Errorf("keys = %d, want none", n)
@@ -102,15 +103,15 @@ func TestKeyPermissionScopesAdminOnly(t *testing.T) {
 
 func TestKeyMintingPolicy(t *testing.T) {
 	t.Parallel()
-	t.Run("keys_admin_only", func(t *testing.T) {
+	t.Run("user_without_api_keys", func(t *testing.T) {
 		t.Parallel()
 		rec := &recordingPolicy{inner: account.RightsPolicy{}}
 		f := newFixture(t, keyOptions(options{}, rec))
-		u := mustUser(t, f.mem, "alice@home", userRights)
+		u := mustUser(t, f.mem, "alice@home", plainRights)
 		admin := mustUser(t, f.mem, "root@home", adminRights)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		if _, err := f.svc.CreateAPIKey(t.Context(), account.As(pr), u.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}}); !errors.Is(err, account.ErrPolicyRefused) {
-			t.Errorf("a RoleUser session under KeysAdminOnly = %v, want ErrPolicyRefused", err)
+			t.Errorf("a session without api_keys = %v, want ErrPolicyRefused", err)
 		}
 		decisions := rec.taken()
 		if len(decisions) != 1 || decisions[0].Op != account.OpCreateOwnKey || decisions[0].Target == nil || decisions[0].Target.ID != u.ID {
@@ -167,8 +168,8 @@ func TestKeyMintingPolicy(t *testing.T) {
 		if _, err := f.svc.CreateAPIKey(t.Context(), account.As(stale), u.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}}); !errors.Is(err, access.ErrRecentAuthRequired) {
 			t.Errorf("a stale session = %v, want ErrRecentAuthRequired", err)
 		}
-		if _, err := f.svc.CreateAPIKey(t.Context(), account.As(f.bypassPrincipal(t)), u.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}}); !errors.Is(err, account.ErrRightRequired) {
-			t.Errorf("the bypass principal with CreateKeysScope set = %v, want ErrRightRequired", err)
+		if _, err := f.svc.CreateAPIKey(t.Context(), account.As(f.bypassPrincipal(t)), u.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}}); !errors.Is(err, account.ErrSessionRequired) {
+			t.Errorf("the bypass principal = %v, want ErrSessionRequired", err)
 		}
 		if _, err := f.svc.CreateAPIKey(t.Context(), account.Actor{}, u.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}}); !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Errorf("the zero Actor, which is plain = %v, want access.ErrHTTPSRequired", err)
@@ -185,13 +186,13 @@ func TestOutOfBandMinting(t *testing.T) {
 	if _, err := f.svc.CreateAPIKey(t.Context(), oob, u.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"delete_everything"}}); !errors.Is(err, account.ErrUnknownRight) {
 		t.Errorf("an unknown scope = %v, want ErrUnknownRight", err)
 	}
-	if _, err := f.svc.CreateAPIKey(t.Context(), oob, u.ID, account.NewKey{Label: strings.Repeat("a", 129)}); !errors.As(err, &textErr) || textErr.Reason != "too_long" {
+	if _, err := f.svc.CreateAPIKey(t.Context(), oob, u.ID, account.NewKey{Label: strings.Repeat("a", 129), Rights: []string{"read"}}); !errors.As(err, &textErr) || textErr.Reason != "too_long" {
 		t.Errorf("a 129-rune label = %v, want label too_long", err)
 	}
-	if _, err := f.svc.CreateAPIKey(t.Context(), oob, u.ID, account.NewKey{Label: "a\nb"}); !errors.As(err, &textErr) || textErr.Reason != "disallowed_character" {
+	if _, err := f.svc.CreateAPIKey(t.Context(), oob, u.ID, account.NewKey{Label: "a\nb", Rights: []string{"read"}}); !errors.As(err, &textErr) || textErr.Reason != "disallowed_character" {
 		t.Errorf("a two-line label = %v, want label disallowed_character", err)
 	}
-	if _, err := f.svc.CreateAPIKey(t.Context(), oob, u.ID, account.NewKey{Label: uniqueLabel(), ExpiresIn: -time.Second}); !errors.Is(err, account.ErrKeyExpiryInvalid) {
+	if _, err := f.svc.CreateAPIKey(t.Context(), oob, u.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}, ExpiresIn: -time.Second}); !errors.Is(err, account.ErrKeyExpiryInvalid) {
 		t.Errorf("a negative expiry = %v, want ErrKeyExpiryInvalid", err)
 	}
 	if _, err := f.svc.CreateAPIKey(t.Context(), oob, 9999, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}}); !errors.Is(err, account.ErrPolicyRefused) {
@@ -363,7 +364,7 @@ func TestKeyCannotEscalate(t *testing.T) {
 			reason string
 			target int64
 		}{
-			{name: "scope_parent_lacks", in: account.NewKey{Label: uniqueLabel(), Rights: []string{"write"}, ExpiresIn: time.Minute}, reason: "scopes_not_subset", target: admin.ID},
+			{name: "right_the_parent_lacks", in: account.NewKey{Label: uniqueLabel(), Rights: []string{"write"}, ExpiresIn: time.Minute}, reason: account.ReasonRightNotHeld, target: admin.ID},
 			{name: "no_expiry_under_expiring_parent", in: account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}}, reason: "expiry_after_parent", target: admin.ID},
 			{name: "later_expiry", in: account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}, ExpiresIn: 2 * time.Hour}, reason: "expiry_after_parent", target: admin.ID},
 			{name: "another_user", in: account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}, ExpiresIn: time.Minute}, reason: "other_user", target: other.ID},
@@ -877,14 +878,17 @@ func TestRenameAPIKey(t *testing.T) {
 	t.Run("neither_a_session_nor_a_create_keys_key", func(t *testing.T) {
 		t.Parallel()
 		w := setup(t)
-		for name, p := range map[string]access.Principal{
-			"key":    w.f.keyPrincipal(t, w.u, "read"),
-			"bypass": w.f.bypassPrincipal(t),
-			"custom": w.f.customPrincipal(t, access.MethodAPIKey, w.k.ID, scopeKeys),
+		for name, tc := range map[string]struct {
+			p    access.Principal
+			want error
+		}{
+			"key":    {w.f.keyPrincipal(t, w.u, "read"), account.ErrRightRequired},
+			"bypass": {w.f.bypassPrincipal(t), account.ErrSessionRequired},
+			"custom": {w.f.customPrincipal(t, access.MethodAPIKey, w.k.ID, scopeKeys), account.ErrSessionRequired},
 		} {
 			t.Run(name, func(t *testing.T) {
-				if err := w.f.svc.RenameAPIKey(t.Context(), p, w.k.ID, "Renamed"); !errors.Is(err, account.ErrRightRequired) {
-					t.Errorf("RenameAPIKey = %v, want ErrRightRequired", err)
+				if err := w.f.svc.RenameAPIKey(t.Context(), tc.p, w.k.ID, "Renamed"); !errors.Is(err, tc.want) {
+					t.Errorf("RenameAPIKey = %v, want %v", err, tc.want)
 				}
 			})
 		}

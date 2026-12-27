@@ -258,11 +258,11 @@ func TestRenameUser(t *testing.T) {
 		alice := w.f.sessionPrincipal(t, w.alice, time.Now())
 		var pe *account.PolicyError
 		if _, err := w.f.svc.UpdateUser(t.Context(), alice, bob.ID, account.UserChange{Username: new("robert@home")}); !errors.As(err, &pe) || pe.Op != account.OpRename || pe.Reason != account.ReasonRightRequired {
-			t.Errorf("a RoleUser renaming bob = %v, want an OpRename not_admin PolicyError", err)
+			t.Errorf("a RoleUser renaming bob = %v, want an OpRename right_required PolicyError", err)
 		}
-		k := w.key(t, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers}})
-		if _, err := w.f.svc.UpdateUser(t.Context(), k.p, w.root.ID, account.UserChange{Username: new("boss@home")}); !errors.As(err, &pe) || pe.Reason != account.ReasonAdminTarget {
-			t.Errorf("a key renaming the admin owner = %v, want admin_target", err)
+		k := w.key(t, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
+		if _, err := w.f.svc.UpdateUser(t.Context(), k.p, w.root.ID, account.UserChange{Username: new("boss@home")}); !errors.As(err, &pe) || pe.Reason != account.ReasonOwnerTarget {
+			t.Errorf("a key renaming the owner = %v, want owner_target", err)
 		}
 		if _, err := w.f.svc.UpdateUser(t.Context(), k.p, bob.ID, account.UserChange{Username: new("robert@home")}); err != nil {
 			t.Errorf("a key renaming a RoleUser = %v", err)

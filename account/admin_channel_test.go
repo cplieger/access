@@ -209,9 +209,9 @@ func TestAdmitsSecurityLog(t *testing.T) {
 		{name: "code_step_up_only_session", make: stepped},
 		{name: "user_session", want: account.ErrPolicyRefused, make: func(t *testing.T) access.Principal { return f.sessionPrincipal(t, alice, time.Now()) }},
 		{name: "admin_key_allowed", make: func(t *testing.T) access.Principal { return f.keyPrincipal(t, root, scopeUsers) }},
-		{name: "admin_key_denied", want: account.ErrPolicyRefused, make: func(t *testing.T) access.Principal { return f.keyPrincipal(t, alice, scopeUsers) }},
+		{name: "key_of_a_plain_user", want: account.ErrRightRequired, make: func(t *testing.T) access.Principal { return f.keyPrincipal(t, alice, scopeUsers) }},
 		{name: "read_key", want: account.ErrRightRequired, make: func(t *testing.T) access.Principal { return f.keyPrincipal(t, root, "read") }},
-		{name: "bypass", want: account.ErrRightRequired, make: f.bypassPrincipal},
+		{name: "bypass", want: account.ErrSessionRequired, make: f.bypassPrincipal},
 		{name: "plain_session", want: access.ErrHTTPSRequired, make: plain},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

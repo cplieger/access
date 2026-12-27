@@ -195,7 +195,7 @@ func TestPrincipalIdentity(t *testing.T) {
 		t.Errorf("session principal = {IsSession %v, SessionID %q, AuthTime %v, Method %q}, want {true, sess-1, %v, password}",
 			sess.IsSession(), sess.SessionID, sess.AuthTime, sess.Method, stored.AuthTime)
 	}
-	if sess.KeyID != 0 || sess.May("read") {
+	if sess.KeyID != 0 || sess.Rights != nil {
 		t.Error("session principal carries the key's identity")
 	}
 }

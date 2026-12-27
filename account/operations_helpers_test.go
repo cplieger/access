@@ -66,7 +66,6 @@ type worldOptions struct {
 	limiter func(*ratelimit.Config) // edits the permissive limits
 	hooks   account.Hooks           // the Service's test hooks
 	now     func() time.Time        // the Service's clock; the real one when nil
-	scoped  bool                    // the three key scopes configured
 	empty   bool                    // no user stored
 }
 
@@ -77,7 +76,7 @@ func newOpWorld(t *testing.T, o worldOptions) *opWorld {
 		r := keyRules()
 		r.SetupTokenRequired = tokenless
 		r.Provisioning = account.Provisioning{Enabled: true, Rights: userRights}
-		r.Registration, r.RegistrationRights = account.RegistrationOpen, signUpRights
+		r.Registration, r.RegistrationRights = account.RegistrationOpen, plainRights
 		if o.rules != nil {
 			o.rules(&r)
 		}
@@ -92,9 +91,6 @@ func newOpWorld(t *testing.T, o worldOptions) *opWorld {
 			c.Now = o.now
 		}
 	}}
-	if o.scoped {
-		opts = keyOptions(opts, nil)
-	}
 	w.oidcFixture = newOIDCFixture(t, rigFor(t, "op-subject"), pwOptions{options: opts, limiter: o.limiter})
 	if o.empty {
 		return w
@@ -632,7 +628,7 @@ func publicOperations() []operation {
 		// The invite's role is asked before the limiter, then the consumed
 		// invite's inside the Update.
 		{name: "AcceptInvitePassword", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser, account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -643,12 +639,12 @@ func publicOperations() []operation {
 					return err
 				},
 				want: func() []account.Event {
-					return []account.Event{{Kind: account.EventUserCreated, UserID: in.User.ID, Added: userRights}, signedIn(in, access.MethodPassword)}
+					return []account.Event{{Kind: account.EventUserCreated, UserID: in.User.ID, Added: plainRights}, signedIn(in, access.MethodPassword)}
 				},
 			}
 		}},
 		{name: "AcceptInviteOIDCBegin", class: classPublic, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -733,7 +729,7 @@ func publicOperations() []operation {
 // setupEvents are a setup's EventUserCreated of the admin it created, then
 // its EventSignedIn.
 func setupEvents(in account.SignedIn, m access.Method) []account.Event {
-	created := account.Event{Kind: account.EventUserCreated, Added: adminRights}
+	created := account.Event{Kind: account.EventUserCreated, Added: append([]string{access.RightView}, adminRights...)}
 	if in.User != nil {
 		created.UserID = in.User.ID
 	}
@@ -743,7 +739,7 @@ func setupEvents(in account.SignedIn, m access.Method) []account.Event {
 // registeredEvents are a registration's EventUserCreated of the regular
 // user it created, then its EventSignedIn.
 func registeredEvents(in account.SignedIn, m access.Method) []account.Event {
-	created := account.Event{Kind: account.EventUserCreated, Added: userRights}
+	created := account.Event{Kind: account.EventUserCreated, Added: plainRights}
 	if in.User != nil {
 		created.UserID = in.User.ID
 	}
@@ -1034,11 +1030,11 @@ func adminOperations() []operation {
 			return opCall{
 				actor: actorOf(p),
 				run: func(ctx context.Context) (err error) {
-					u, err = w.svc.CreateUser(ctx, account.As(p), account.NewUser{Username: name, Rights: userRights})
+					u, err = w.svc.CreateUser(ctx, account.As(p), account.NewUser{Username: name, Rights: plainRights})
 					return err
 				},
 				want: func() []account.Event {
-					return []account.Event{{Kind: account.EventUserCreated, UserID: u.ID, Added: userRights, Actor: actorOf(p)}}
+					return []account.Event{{Kind: account.EventUserCreated, UserID: u.ID, Added: plainRights, Actor: actorOf(p)}}
 				},
 			}
 		}},
@@ -1161,22 +1157,22 @@ func adminOperations() []operation {
 		{name: "CreateInvite", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpInvite}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+					_, err := w.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 					return err
 				},
-				want:  events(account.Event{Kind: account.EventInviteIssued, Added: userRights, Actor: actorOf(p)}),
+				want:  events(account.Event{Kind: account.EventInviteIssued, Added: plainRights, Actor: actorOf(p)}),
 				actor: actorOf(p),
 			}
 		}},
 		{name: "RevokeInvite", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpInvite}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			_, tok := access.NewOneTimeToken(access.PurposeInvite, 24*time.Hour, time.Now())
-			tok.Rights, tok.Username, tok.IssuedByKey = userRights, "invitee@home"+strconv.FormatInt(w.seq.Add(1), 10), p.KeyID
+			tok.Rights, tok.Username, tok.IssuedByKey = plainRights, "invitee@home"+strconv.FormatInt(w.seq.Add(1), 10), p.KeyID
 			if err := w.mem.CreateOneTimeToken(t.Context(), tok); err != nil {
 				t.Fatalf("CreateOneTimeToken = %v", err)
 			}
 			return opCall{
 				run:   func(ctx context.Context) error { return w.svc.RevokeInvite(ctx, p, tok.ID) },
-				want:  events(account.Event{Kind: account.EventInviteRevoked, Added: userRights, Actor: actorOf(p)}),
+				want:  events(account.Event{Kind: account.EventInviteRevoked, Removed: plainRights, Actor: actorOf(p)}),
 				actor: actorOf(p),
 			}
 		}},

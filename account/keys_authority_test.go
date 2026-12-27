@@ -68,12 +68,12 @@ func TestMintedKeysStayInsideParent(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, nil))
 		admin := mustUser(t, f.mem, "root@home", adminRights)
-		k := f.mint(t, account.OutOfBand("cli"), admin.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeKeys, scopeUsers}})
+		k := f.mint(t, account.OutOfBand("cli"), admin.ID, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
 		admin.Rights = userRights
 		if err := f.mem.UpdateUser(t.Context(), admin); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
-		if _, err := f.svc.CreateAPIKey(t.Context(), account.As(k.p), admin.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers}}); reason(err) != account.ReasonRightNotHeld {
+		if _, err := f.svc.CreateAPIKey(t.Context(), account.As(k.p), admin.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey}); reason(err) != account.ReasonRightNotHeld {
 			t.Errorf("a demoted user's key minting manage_users = %v, want permission_not_admin", err)
 		}
 		if keys := keysOf(t, f.mem, admin.ID); len(keys) != 1 {
@@ -106,7 +106,7 @@ func newRecoveryWorld(t *testing.T) *recoveryWorld {
 		storeRecoveryCode(t, f.mem, u)
 	}
 	var err error
-	if w.k, err = f.svc.CreateAPIKey(t.Context(), account.OutOfBand("cli"), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers}}); err != nil {
+	if w.k, err = f.svc.CreateAPIKey(t.Context(), account.OutOfBand("cli"), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey}); err != nil {
 		t.Fatalf("CreateAPIKey = %v", err)
 	}
 	if w.kp, err = f.bearer(t, w.k.Plaintext); err != nil {
@@ -200,7 +200,7 @@ func TestRevokeAnyKeyGuardsTarget(t *testing.T) {
 	other := mustUser(t, f.mem, "bea", adminRights)
 	alice := mustUser(t, f.mem, "alice@home", userRights)
 	socket := account.OutOfBand("admin-socket")
-	actor := f.mint(t, socket, admin.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers}})
+	actor := f.mint(t, socket, admin.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
 	keyOf := func(u *access.User) minted {
 		return f.mint(t, socket, u.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
 	}
@@ -224,13 +224,21 @@ func TestRevokeAnyKeyGuardsTarget(t *testing.T) {
 			t.Errorf("an admin key revoking %s's key = %v, held %v; want revoked", u.Username, err, held(u, k.key.ID))
 		}
 	}
-	session := f.sessionPrincipal(t, admin, time.Now())
-	for name, a := range map[string]account.Actor{"admin_session": account.As(session), "out_of_band": socket} {
+	for name, a := range map[string]account.Actor{"owner_session": account.As(f.sessionPrincipal(t, owner, time.Now())), "out_of_band": socket} {
 		for _, u := range []*access.User{owner, other} {
 			k := keyOf(u)
 			if err := f.svc.RevokeAnyAPIKey(t.Context(), a, k.key.ID); err != nil || held(u, k.key.ID) {
 				t.Errorf("%s revoking %s's key = %v, held %v; want revoked", name, u.Username, err, held(u, k.key.ID))
 			}
 		}
+	}
+	session := account.As(f.sessionPrincipal(t, admin, time.Now()))
+	for _, u := range []*access.User{owner, other} {
+		if k := keyOf(u); reason(f.svc.RevokeAnyAPIKey(t.Context(), session, k.key.ID)) != account.ReasonAdminTarget || !held(u, k.key.ID) {
+			t.Errorf("a session of somebody who is no owner revoked %s's key, want admin_target", u.Username)
+		}
+	}
+	if k := keyOf(admin); f.svc.RevokeAnyAPIKey(t.Context(), session, k.key.ID) != nil {
+		t.Error("the same session could not revoke a key of its own user")
 	}
 }

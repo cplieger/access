@@ -20,9 +20,8 @@ func TestExactOriginMounted(t *testing.T) {
 	const ipOrigin = "https://192.0.2.10:8443"
 	e := newEnv(t, envOptions{
 		rules: func(r *account.Rules) {
-			r.HTTPSOrigin, r.Origins, r.Rights = ipOrigin, []string{testOrigin}, []string{scopeKeysName}
+			r.HTTPSOrigin, r.Origins = ipOrigin, []string{testOrigin}
 		},
-		edit: func(cfg *account.Config) { cfg.CreateKeysScope = scopeKeysName },
 	})
 	e.createUser(t, "alice@home", userRights)
 	e.createUser(t, "root@home", adminRights)

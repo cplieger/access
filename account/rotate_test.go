@@ -56,7 +56,7 @@ func TestRotationKeepsSession(t *testing.T) {
 			return p.svc.RemovePassword(t.Context(), localClient, pr, access.NewSecret(goodPassword))
 		}},
 		{name: "key_minting", rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {
-			created, err := p.svc.CreateAPIKey(t.Context(), account.As(pr), pr.User.ID, account.NewKey{Label: "ci"})
+			created, err := p.svc.CreateAPIKey(t.Context(), account.As(pr), pr.User.ID, account.NewKey{Label: "ci", Rights: []string{"read"}})
 			return created.Issued, err
 		}},
 	} {

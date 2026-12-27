@@ -21,10 +21,10 @@ func TestReasonLists(t *testing.T) {
 		got, want []string
 	}{
 		{"PolicyReasons", account.PolicyReasons(), []string{
-			"out_of_band_only", "key_not_current", "key_retiring", "key_expired", "admin_target", "scopes_not_subset", "expiry_after_parent",
-			"lineage_too_deep", "permission_not_admin", "other_user", "target_not_eligible",
-			"unknown_operation", "not_enabled_user", "not_admin", "self_delete",
-			"single_owner", "not_owner", "unknown_via", "via_with_actor", "owner_target", "owner_role", "last_owner", "owner_needs_break_glass",
+			"out_of_band_only", "key_not_current", "key_retiring", "key_expired", "admin_target", "right_required", "right_not_held", "expiry_after_parent",
+			"lineage_too_deep", "other_user", "target_not_eligible",
+			"unknown_operation", "not_enabled_user", "self_delete",
+			"single_owner", "not_owner", "unknown_via", "via_with_actor", "owner_target", "owner_rights", "last_owner", "owner_needs_break_glass",
 			"registration_enabled",
 		}},
 		{"UsernameReasons", account.UsernameReasons(), []string{"empty", "disallowed_character", "too_long", "not_an_address"}},

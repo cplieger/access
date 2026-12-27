@@ -25,41 +25,36 @@ func requireNoStore(t *testing.T, what string, w *httptest.ResponseRecorder) {
 }
 
 // TestNoStoreEverywhere runs over every route: every census cell,
-// every boundary case and every sentinel its account call can answer, under
-// the key scopes all empty and all set, and a success through each way a
+// every boundary case and every sentinel its account call can answer; and a success through each way a
 // route writes one (a JSON body, a show-once body, no body and a redirect)
 // answer with Cache-Control: no-store.
 func TestNoStoreEverywhere(t *testing.T) {
-	for _, set := range []bool{false, true} {
-		t.Run(scopeLabel(set), func(t *testing.T) {
-			c, bypass := newCensus(t, set, false), newCensus(t, set, true)
-			for i, rt := range c.h.Routes() {
-				t.Run(rt.Name, func(t *testing.T) {
-					for _, cc := range []*census{c, bypass} {
-						brt := cc.h.Routes()[i]
-						for j := range cc.principals {
-							p := &cc.principals[j]
-							cc.stub.Store(true)
-							w, _, _ := cc.serve(t, brt, p, censusBody(t, brt))
-							cc.stub.Store(false)
-							requireNoStore(t, p.name, w)
-						}
-					}
-					for _, bc := range c.boundaryCases(t, rt) {
-						_, brt, r := bc.build(t)
-						requireNoStore(t, bc.name, do(brt, r))
-					}
-					pass := c.passing(t, rt)
-					c.stub.Store(true)
-					defer c.stub.Store(false)
-					defer c.fault.Store(nil)
-					for _, sentinel := range accountSentinels {
-						c.fault.Store(&sentinel.err)
-						r := requestFor(rt, censusPathValue(t, rt), censusBody(t, rt))
-						pass.send(r)
-						requireNoStore(t, sentinel.name, do(rt, r))
-					}
-				})
+	c, bypass := newCensus(t, false), newCensus(t, true)
+	for i, rt := range c.h.Routes() {
+		t.Run(rt.Name, func(t *testing.T) {
+			for _, cc := range []*census{c, bypass} {
+				brt := cc.h.Routes()[i]
+				for j := range cc.principals {
+					p := &cc.principals[j]
+					cc.stub.Store(true)
+					w, _, _ := cc.serve(t, brt, p, censusBody(t, brt))
+					cc.stub.Store(false)
+					requireNoStore(t, p.name, w)
+				}
+			}
+			for _, bc := range c.boundaryCases(t, rt) {
+				_, brt, r := bc.build(t)
+				requireNoStore(t, bc.name, do(brt, r))
+			}
+			pass := c.passing(t, rt)
+			c.stub.Store(true)
+			defer c.stub.Store(false)
+			defer c.fault.Store(nil)
+			for _, sentinel := range accountSentinels {
+				c.fault.Store(&sentinel.err)
+				r := requestFor(rt, censusPathValue(t, rt), censusBody(t, rt))
+				pass.send(r)
+				requireNoStore(t, sentinel.name, do(rt, r))
 			}
 		})
 	}

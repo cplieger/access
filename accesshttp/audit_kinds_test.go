@@ -58,9 +58,9 @@ func TestAuditKinds(t *testing.T) {
 // kind. A refusal made before the credential is read sends none
 // (TestRefusalBeforeCredentialNotAudited).
 func TestEveryPresentedCredentialRefusalAudited(t *testing.T) {
-	e := newEnv(t, allScopes)
+	e := newEnv(t, envOptions{})
 	e.createUser(t, "root@home", adminRights)
-	revoked := e.mintKey(t, "root@home", account.NewKey{Label: "revoked", Rights: []string{scopeAdminName, scopeUsersName, scopeKeysName}})
+	revoked := e.mintKey(t, "root@home", account.NewKey{Label: "revoked", Rights: []string{scopeUsersName, scopeUsersName, scopeKeysName}})
 	if err := e.svc.RevokeAnyAPIKey(t.Context(), account.OutOfBand("test"), revoked.Key.ID); err != nil {
 		t.Fatalf("RevokeAnyAPIKey: %v", err)
 	}

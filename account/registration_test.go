@@ -18,7 +18,7 @@ import (
 
 // regRules is Rules with registration in mode and the rule as given.
 func regRules(mode account.RegistrationMode, rule bool) account.Rules {
-	return account.Rules{Registration: mode, RegistrationRights: signUpRights, RequireSecondFactor: rule, HTTPSOrigin: testHTTPSOrigin, SetupTokenRequired: tokenless}
+	return account.Rules{Registration: mode, RegistrationRights: plainRights, RequireSecondFactor: rule, HTTPSOrigin: testHTTPSOrigin, SetupTokenRequired: tokenless}
 }
 
 // newRegSF is newSF over a store whose owner setup is done: it holds root,

@@ -739,7 +739,7 @@ func TestCountedMethods(t *testing.T) {
 			t.Fatalf("PutAuthFailure: %v", err)
 		}
 	}
-	if _, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "alice@home", Rights: userRights}); err != nil {
+	if _, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "alice@home", Rights: plainRights}); err != nil {
 		t.Fatalf("CreateUser: %v", err)
 	}
 	fresh := account.FailureName(f.svc, "alice@home")

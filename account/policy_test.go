@@ -102,13 +102,25 @@ func TestRightsPolicyTable(t *testing.T) {
 		t.Parallel()
 		runPolicyTable(t, account.RightsPolicy{}, rows)
 	})
-	t.Run("keys_admin_only", func(t *testing.T) {
+	t.Run("without_api_keys", func(t *testing.T) {
 		t.Parallel()
-		runPolicyTable(t, account.RightsPolicy{}, []policyRow{
-			{op: account.OpCreateOwnKey, allowed: adminOnly},
-			{op: account.OpRotateKey, target: new(userU), allowed: map[string]bool{"out_of_band": true}},
-			{op: account.OpRotateKey, target: new(adminA), allowed: adminOrOOB},
-		})
+		plain := access.User{ID: userU.ID, Rights: plainRights, Enabled: true}
+		actor := account.As(access.Principal{User: &plain, Method: access.MethodPassword})
+		for _, op := range []account.Operation{account.OpCreateOwnKey, account.OpRotateKey} {
+			err := (account.RightsPolicy{}).Authorize(t.Context(), account.Decision{Op: op, Actor: actor, Target: &plain})
+			if pe, ok := errors.AsType[*account.PolicyError](err); !ok || pe.Reason != account.ReasonRightRequired || pe.Right != access.RightAPIKeys {
+				t.Errorf("%s without api_keys = %v, want right_required naming it", op, err)
+			}
+		}
+	})
+	// A key acts with its own rights only, whatever its user may.
+	t.Run("key_without_users", func(t *testing.T) {
+		t.Parallel()
+		a := adminA
+		key := account.As(access.Principal{User: &a, Method: access.MethodAPIKey, KeyID: 7, Rights: []string{"read"}})
+		if err := (account.RightsPolicy{}).Authorize(t.Context(), account.Decision{Op: account.OpListUsers, Actor: key}); !isPolicyRefusal(err, account.OpListUsers) {
+			t.Errorf("list_users by a key without users = %v, want refused", err)
+		}
 	})
 	t.Run("rotate_key_disabled_user", func(t *testing.T) {
 		t.Parallel()
@@ -147,7 +159,7 @@ func TestRightsPolicyTable(t *testing.T) {
 			// Owners replace the last-admin rule, so the Policy
 			// alone no longer keeps an enabled admin.
 			{name: "demote_last_admin", d: account.Decision{Op: account.OpSetRights, Rights: userRights, Actor: actorA, Target: &a, Users: []access.User{a, bDisabled, u}}},
-			{name: "user_actor", reason: "not_admin", d: account.Decision{Op: account.OpSetEnabled, Enabled: false, Actor: actorU, Target: &b, Users: []access.User{a, b, u}}},
+			{name: "user_actor", reason: account.ReasonRightRequired, d: account.Decision{Op: account.OpSetEnabled, Enabled: false, Actor: actorU, Target: &b, Users: []access.User{a, b, u}}},
 		} {
 			err := (account.RightsPolicy{}).Authorize(t.Context(), tc.d)
 			var pe *account.PolicyError

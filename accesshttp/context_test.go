@@ -73,10 +73,7 @@ type passthroughCase struct {
 	opts  envOptions
 }
 
-var createKeys = envOptions{
-	rules: func(r *account.Rules) { r.Rights = []string{scopeKeysName} },
-	edit:  func(c *account.Config) { c.CreateKeysScope = scopeKeysName },
-}
+var createKeys = envOptions{}
 
 func passthroughCases() []passthroughCase {
 	serve := func(t *testing.T, e *env, name string, r *http.Request) *httptest.ResponseRecorder {
@@ -191,7 +188,7 @@ func passthroughCases() []passthroughCase {
 		}},
 		{name: "key_rotate_session", route: "authKeyRotate", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			cookie := e.aliceSession(t)
-			key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+			key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 			return serve(t, e, "authKeyRotate", e.at(t, "authKeyRotate", strconv.FormatInt(key.Key.ID, 10), "", cookie))
 		}},
 	}

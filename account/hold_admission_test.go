@@ -89,7 +89,7 @@ func TestHoldEndsWhenRouteNoLongerAdmits(t *testing.T) {
 		t.Helper()
 		w := newAdminWorld(t, options{}, policy)
 		bob := mustUser(t, w.f.mem, "bob@home", adminRights)
-		m := w.f.mint(t, account.OutOfBand("socket"), bob.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers}})
+		m := w.f.mint(t, account.OutOfBand("socket"), bob.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
 		admit := func(p access.Principal) error { return w.f.svc.AdmitsSecurityLog(t.Context(), p) }
 		return world{
 			w: w, bob: bob,
@@ -105,8 +105,11 @@ func TestHoldEndsWhenRouteNoLongerAdmits(t *testing.T) {
 			if err := x.w.f.mem.UpdateUser(t.Context(), demoted); err != nil {
 				t.Fatalf("UpdateUser: %v", err)
 			}
-			wantEndsAtRecheck(t, account.ErrPolicyRefused, x.session, x.key)
-			wantNotAdmin(t, x.session, x.key)
+			wantEndsAtRecheck(t, access.ErrHoldEnded, x.session, x.key)
+			wantNotAdmin(t, x.session)
+			if cause := context.Cause(x.key); !errors.Is(cause, account.ErrRightRequired) {
+				t.Errorf("the key's hold ended with %v, want ErrRightRequired", cause)
+			}
 		})
 	})
 	t.Run("policy_narrowed", func(t *testing.T) {

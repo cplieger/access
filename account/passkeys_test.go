@@ -358,7 +358,7 @@ func passkeysUnavailable(t *testing.T, wire func(*account.Config)) {
 	// with a *ratelimit.RefusedError.
 	oneRequest := func(c *ratelimit.Config) { c.Request = ratelimit.Rate{Limit: 1, Window: time.Hour} }
 	p := newPW(t, pwOptions{limiter: oneRequest, edit: wire})
-	open := newPW(t, pwOptions{edit: wire, rules: rulesWith(func(r *account.Rules) { r.Registration, r.RegistrationRights = account.RegistrationOpen, signUpRights })})
+	open := newPW(t, pwOptions{edit: wire, rules: rulesWith(func(r *account.Rules) { r.Registration, r.RegistrationRights = account.RegistrationOpen, plainRights })})
 	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	pr, _ := p.signedInVia(t, u, access.MethodPassword)
 	origin, err := access.ParseOrigin("https://" + rpID)

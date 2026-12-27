@@ -25,9 +25,8 @@ import (
 func TestNoSecretInLogsMounted(t *testing.T) {
 	defaults := capture.Default(t)
 	e := newEnv(t, with(strictCookie, envOptions{
-		edit: func(c *account.Config) { c.AdminScope = scopeAdminName },
 		rules: func(r *account.Rules) {
-			r.SetupTokenRequired, r.Rights = nil, []string{scopeAdminName}
+			r.SetupTokenRequired = nil
 		},
 	}))
 	var scan printcheck.Scan
@@ -110,7 +109,7 @@ func TestNoSecretInLogsMounted(t *testing.T) {
 	refused("a spent ticket", post("authLoginSetPassword", jsonBody(t, SetPasswordRequest{Ticket: out.Pending.Ticket, Password: chosen})))
 	refused("the session the issue ended", post("authMe", "", owner))
 
-	key := e.mintKey(t, "owner@home", account.NewKey{Label: "ci", Rights: []string{scopeAdminName}})
+	key := e.mintKey(t, "owner@home", account.NewKey{Label: "ci", Rights: []string{scopeUsersName}})
 	scan.Add("an API key", key.Plaintext.Reveal())
 	forged := []byte(key.Plaintext.Reveal())
 	forged[len(forged)-1] ^= 1

@@ -69,14 +69,14 @@ func TestTransportCodeMap(t *testing.T) {
 		}},
 		{name: "two_authorization_lines", code: "auth_mixed_credentials", build: func(t *testing.T, e *env) (string, *http.Request) {
 			e.createUser(t, "alice@home", userRights)
-			key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+			key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 			r := withBearer(request(e.route(t, "authMe"), ""), key.Plaintext)
 			r.Header.Add("Authorization", "Bearer "+key.Plaintext.Reveal())
 			return "authMe", r
 		}},
 		{name: "cookie_and_bearer", code: "auth_mixed_credentials", build: func(t *testing.T, e *env) (string, *http.Request) {
 			e.createUser(t, "alice@home", userRights)
-			key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+			key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 			return "authMe", withBearer(request(e.route(t, "authMe"), "", e.sessionCookie(t, "alice@home")), key.Plaintext)
 		}},
 		{name: "wrong_method", code: "method_not_allowed", build: func(t *testing.T, e *env) (string, *http.Request) {

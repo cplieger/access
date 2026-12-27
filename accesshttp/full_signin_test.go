@@ -42,7 +42,7 @@ func TestFullSignInRowsAskForAFullSignIn(t *testing.T) {
 		opts              envOptions
 	}{
 		{name: "create_unscoped", route: "authKeyCreate", body: `{"label":"new","scopes":[]}`},
-		{name: "create_scoped", route: "authKeyCreate", body: `{"label":"new","scopes":[]}`, opts: scoped("", "", scopeKeysName)},
+		{name: "create_scoped", route: "authKeyCreate", body: `{"label":"new","scopes":[]}`, opts: envOptions{}},
 		{name: "rotate", route: "authKeyRotate"},
 		{name: "sso_apply", route: "authAdminSSOApply", body: `{"mode":"alongside"}`},
 	} {
@@ -54,7 +54,7 @@ func TestFullSignInRowsAskForAFullSignIn(t *testing.T) {
 				t.Parallel()
 				e := newEnv(t, tc.opts)
 				e.rootSession(t)
-				key := e.mintKey(t, "root@home", account.NewKey{Label: "ci"})
+				key := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 				keys := func() string {
 					t.Helper()
 					ks, err := e.mem.ListAPIKeys(t.Context())
@@ -79,7 +79,7 @@ func TestFullSignInRowsAskForAFullSignIn(t *testing.T) {
 	}
 	t.Run("scoped_key_creates", func(t *testing.T) {
 		t.Parallel()
-		e := newEnv(t, scoped("", "", scopeKeysName))
+		e := newEnv(t, envOptions{})
 		e.rootSession(t)
 		parent := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{scopeKeysName}})
 		rt := e.route(t, "authKeyCreate")

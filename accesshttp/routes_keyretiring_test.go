@@ -29,9 +29,9 @@ var (
 	keyIssuing = map[string]retiringRequest{
 		"authKeyCreate": {body: func(t testing.TB) string { return keyBody(t, "child", scopeKeysName) }},
 		"authAdminUserCreate": {body: func(t testing.TB) string {
-			return jsonBody(t, NewUserRequest{Username: "carol@home", Rights: userRights})
+			return jsonBody(t, NewUserRequest{Username: "carol@home", Rights: plainRights})
 		}},
-		"authAdminInvite": {body: literal(`{"username":"invitee@home","role":"user"}`)},
+		"authAdminInvite": {body: literal(`{"username":"invitee@home","rights":["read"]}`)},
 		// Its disable and role-only bodies stay open: account's TestGuardRetiringKeyDisableAllowed.
 		"authAdminUserUpdate": {target: "dave@home", body: literal(`{"enabled":true}`)},
 		"authAdminOIDCUnlink": {target: "alice@home", body: literal("")},
@@ -53,7 +53,7 @@ func TestKeyRoutesClassified(t *testing.T) {
 	reachable := map[string]bool{}
 	for i := range specs {
 		s := &specs[i]
-		if s.scope == 0 {
+		if s.right == "" {
 			continue
 		}
 		reachable[s.name] = true
@@ -87,7 +87,7 @@ func TestRetiringKeyIssuesNothing(t *testing.T) {
 	for name, req := range keyIssuing {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			e := newEnv(t, allScopes)
+			e := newEnv(t, envOptions{})
 			e.rootSession(t)
 			e.createUser(t, "dave@home", userRights)
 			dave := e.user(t, "dave@home")
@@ -98,7 +98,7 @@ func TestRetiringKeyIssuesNothing(t *testing.T) {
 			if err := e.mem.SetTOTP(t.Context(), access.TOTP{UserID: e.user(t, "alice@home").ID, Sealed: "sealed", CreatedAt: time.Now()}); err != nil {
 				t.Fatalf("SetTOTP: %v", err)
 			}
-			key := e.mintKey(t, "root@home", account.NewKey{Label: "ops", Rights: []string{scopeAdminName, scopeUsersName, scopeKeysName}})
+			key := e.mintKey(t, "root@home", account.NewKey{Label: "ops", Rights: []string{scopeUsersName, scopeUsersName, scopeKeysName}})
 			if _, err := e.svc.RotateAPIKey(t.Context(), account.OutOfBand("test"), key.Key.ID); err != nil {
 				t.Fatalf("RotateAPIKey: %v", err)
 			}

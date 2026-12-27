@@ -64,16 +64,16 @@ type fixture struct {
 }
 
 var (
-	goldenTime  = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	goldenLater = time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
-	goldenRole  = adminRights
-	goldenTrue  = true
-	goldenName  = "carol@home"
+	goldenTime   = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	goldenLater  = time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
+	goldenRights = []string{"read", "users"}
+	goldenTrue   = true
+	goldenName   = "carol@home"
 )
 
 func goldenUser() UserView {
 	return UserView{
-		ID: 7, Username: "alice@example.com", DisplayName: "Alice", Rights: adminRights, Enabled: true, OIDCLinked: true, Owner: true,
+		ID: 7, Username: "alice@example.com", DisplayName: "Alice", Rights: []RightView{{Name: "read", Counts: true}, {Name: "gone"}}, Self: true, Enabled: true, OIDCLinked: true, Owner: true,
 		CreatedAt: goldenTime, UpdatedAt: goldenLater, AddressConfirmed: true, KeyLineage: []int64{3, 5}, Methods: &UserMethodsView{
 			Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, WaitingApproval: true,
 			TemporaryPassword: &TemporaryPasswordView{ExpiresAt: goldenLater},
@@ -93,7 +93,7 @@ func goldenMethods() MethodsView {
 
 func goldenKey() KeyView {
 	return KeyView{
-		ID: 5, UserID: 7, Username: "alice@home", Label: "ci", Prefix: "ak_7", Suffix: "wxyz", Rights: []string{"read"},
+		ID: 5, UserID: 7, Username: "alice@home", Label: "ci", Prefix: "ak_7", Suffix: "wxyz", Rights: []RightView{{Name: "read", Counts: true}, {Name: "write"}},
 		CreatedAt: goldenTime, ExpiresAt: goldenLater, LastUsedAt: goldenTime, PreviousUntil: goldenLater, ParentKeyID: 3,
 		LineageIDs: []int64{3, 5},
 	}
@@ -146,13 +146,13 @@ func fixtures() []fixture {
 		{name: "PasswordRemoveRequest", request: true, value: PasswordRemoveRequest{CurrentPassword: "fixture-password"}},
 		{name: "NameRequest", request: true, value: NameRequest{Name: "laptop"}},
 		{name: "NewKeyRequest", request: true, value: NewKeyRequest{Label: "ci", Rights: []string{"read"}, ExpiresInDays: 30}},
-		{name: "NewUserRequest", request: true, value: NewUserRequest{Username: "bob@home", Rights: userRights}},
-		{name: "UserUpdateRequest", request: true, value: UserUpdateRequest{Rights: &goldenRole, Enabled: &goldenTrue, Username: &goldenName}},
+		{name: "NewUserRequest", request: true, value: NewUserRequest{Username: "bob@home", Rights: plainRights}},
+		{name: "UserUpdateRequest", request: true, value: UserUpdateRequest{Rights: &goldenRights, Enabled: &goldenTrue, Username: &goldenName}},
 		{name: "OwnerRequest", request: true, value: OwnerRequest{Owner: true}},
 		{name: "PendingCreateRequest", request: true, value: PendingCreateRequest{Attempt: goldenAttempt, Username: "alice_2@home"}},
 		{name: "TokenRequest", request: true, value: TokenRequest{Token: "fixture-invite-token"}},
 		{name: "SSORequest", request: true, value: SSORequest{Mode: account.SSONameForLinked}},
-		{name: "InviteRequest", request: true, value: InviteRequest{Username: "carol@home", Rights: userRights, Hours: 72}},
+		{name: "InviteRequest", request: true, value: InviteRequest{Username: "carol@home", Rights: plainRights, Hours: 72}},
 
 		{name: "StateResponse", value: StateResponse{
 			SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true,
@@ -229,7 +229,7 @@ func fixtures() []fixture {
 			Entries: []LogEntryView{{
 				Seq: 42, At: goldenLater, OccurredAt: goldenTime, Class: account.LogClassChange, Kind: string(account.EventPasskeyAdded),
 				UserID: 7, IP: "192.0.2.1", SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2,
-				Method: access.MethodPasskey, Rights: userRights, Trusted: true, Detail: "fixture-detail",
+				Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"}, Trusted: true, Detail: "fixture-detail",
 				SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameAlongside,
 				Actor: LogActorView{
 					UserID: 7, SessionID: "s1", KeyID: 5, OutOfBand: "cli",
@@ -345,7 +345,7 @@ type wireRoute struct {
 	Path       string       `json:"path"`
 	Kind       Kind         `json:"kind"`
 	Class      Class        `json:"class"`
-	Scope      string       `json:"scope"`
+	Right      string       `json:"right,"`
 	Resend     ResendClass  `json:"resend"`
 	Doc        string       `json:"doc"`
 	Params     []wireParam  `json:"params"`
@@ -424,7 +424,7 @@ func wireRoutes(t *testing.T, routes []Route) []wireRoute {
 		row := wireRoute{
 			Name: rt.Name, Method: rt.Method, Path: path, Kind: rt.Kind,
 			Request: wireTypeName(rt.Request), Response: wireTypeName(rt.Response), Query: wireTypeName(rt.Query), Array: rt.Array, Doc: rt.Doc,
-			Class: rt.Class, Scope: rt.Scope, Resend: rt.Resend, PersonOnly: rt.PersonOnly, PlainHTTP: rt.PlainHTTP,
+			Class: rt.Class, Right: rt.Right, Resend: rt.Resend, PersonOnly: rt.PersonOnly, PlainHTTP: rt.PlainHTTP,
 			FullSignIn: rt.FullSignIn, Passive: rt.Passive, WellKnown: rt.WellKnown,
 			Params: []wireParam{}, Markers: []wireMarker{}, Codes: make([]wireAnswer, len(rt.Answers)),
 			Status: rt.Status, ReqHeaders: append([]string{}, rt.RequestHeaders...), ResHeaders: append([]string{}, rt.ResponseHeaders...),
@@ -769,7 +769,7 @@ func TestGoldenWire(t *testing.T) {
 			path := strings.NewReplacer("{oidcPrefix}", goldenOIDCPrefix, "{prefix}", goldenPrefix).Replace(row.Path)
 			if row.Name != rt.Name || row.Method != rt.Method || path != rt.Path || row.Kind != rt.Kind || row.Array != rt.Array || row.Doc != rt.Doc ||
 				!sameTypeName(row.Request, rt.Request) || !sameTypeName(row.Response, rt.Response) || !sameTypeName(row.Query, rt.Query) ||
-				row.Class != rt.Class || row.Scope != rt.Scope || row.Resend != rt.Resend || row.PersonOnly != rt.PersonOnly || row.PlainHTTP != rt.PlainHTTP ||
+				row.Class != rt.Class || row.Right != rt.Right || row.Resend != rt.Resend || row.PersonOnly != rt.PersonOnly || row.PlainHTTP != rt.PlainHTTP ||
 				row.FullSignIn != rt.FullSignIn || row.Passive != rt.Passive || row.WellKnown != rt.WellKnown || len(row.Codes) != len(rt.Codes) || len(row.Params) != len(rt.Params) || len(row.Markers) != len(rt.Markers) ||
 				row.Status != rt.Status || !slices.Equal(row.ReqHeaders, rt.RequestHeaders) || !slices.Equal(row.ResHeaders, rt.ResponseHeaders) {
 				t.Errorf("routes.json row %d = %+v, want route %s %s %s", i, row, rt.Name, rt.Method, rt.Path)

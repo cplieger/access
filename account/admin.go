@@ -281,11 +281,15 @@ func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, 
 
 // authorizeChange asks OpSetRights for set rights, then OpSetEnabled for a
 // set enabled state, then OpRename for a set username, each under the owner
-// protections and the rule on giving rights.
+// protections and the rule on giving rights, on users with those rights
+// applied.
 func (s *Service) authorizeChange(ctx context.Context, actor Actor, target *access.User, users []access.User, ch UserChange) error {
 	if ch.Rights != nil {
 		if err := s.authorizeOwned(ctx, &Decision{Op: OpSetRights, Actor: actor, Target: target, Rights: *ch.Rights, Users: users}); err != nil {
 			return err
+		}
+		if i := slices.IndexFunc(users, func(u access.User) bool { return target != nil && u.ID == target.ID }); i >= 0 {
+			users[i].Rights = *ch.Rights
 		}
 	}
 	if ch.Enabled != nil {

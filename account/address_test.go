@@ -46,7 +46,7 @@ func TestUsernameIsAnAddress(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, options{})
-			u, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: tc.in, Rights: userRights})
+			u, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: tc.in, Rights: plainRights})
 			if tc.reason != "" {
 				if ue, ok := errors.AsType[*account.UsernameError](err); !ok || ue.Reason != tc.reason {
 					t.Fatalf("CreateUser(%q) = %v, want the %s refusal", tc.in, err, tc.reason)

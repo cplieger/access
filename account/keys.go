@@ -135,11 +135,14 @@ func (s *Service) checkKeyInput(in NewKey) (label string, rights []string, err e
 	return label, rights, nil
 }
 
-// authorizeMint decides a mint inside its Update. A key minter's parent is
-// re-read first, and key takes its path; then the Policy, then the key's user as
+// authorizeMint decides a mint inside its Update. A session's user or a key
+// minter's parent is re-read first, and key takes its path; then the Policy, then the key's user as
 // tx reads it must be enabled and have every right of the key.
 func (s *Service) authorizeMint(ctx context.Context, tx Tx, j *journal, m minter, key *access.Key) error {
-	actor := m.actor
+	actor, liveErr := s.liveActorIn(ctx, tx, m.actor)
+	if liveErr != nil {
+		return liveErr
+	}
 	if m.key {
 		var (
 			parent *access.Key

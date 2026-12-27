@@ -177,7 +177,7 @@ func (s *Service) pathAsOwner(ctx context.Context, tx Tx, r opRules, u *access.U
 
 // writeOwner stores u with its owner flag set to owner and journals
 // owner_set or owner_removed by a. Removing it withdraws the invites u may
-// have issued as an owner (endInvitesIn). An owner_set whose owner lacks the
+// have issued as an owner. An owner_set whose owner lacks the
 // break-glass path (path false) carries LogDetailOwnerNeedsBreakGlass.
 func (s *Service) writeOwner(ctx context.Context, tx Tx, j *journal, u *access.User, owner bool, a Actor, path bool) error {
 	u.Owner = owner
@@ -189,7 +189,9 @@ func (s *Service) writeOwner(ctx context.Context, tx Tx, j *journal, u *access.U
 	ev := Event{Kind: EventOwnerRemoved, At: u.UpdatedAt, UserID: u.ID, Actor: eventActor(a)}
 	if !owner {
 		j.add(ev)
-		return s.endInvitesIn(ctx, tx, j, u, ev.Actor)
+		withdrawn, err := s.withdrawInvites(ctx, tx, ev.Actor) // u may manage nobody without the flag
+		j.add(withdrawn...)
+		return err
 	}
 	ev.Kind = EventOwnerSet
 	if !path {

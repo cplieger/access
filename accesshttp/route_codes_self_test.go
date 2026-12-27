@@ -520,7 +520,7 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{create, access.CodeKeyLabelTaken}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		cookie := e.aliceSession(t)
-		e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+		e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 		return e.post(t, create, keyBody(t, "CI"), cookie)
 	}}
 	out[scenarioKey{create, access.CodeUnknownRight}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
@@ -533,8 +533,8 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 	renameOwn := func(name string) func(t *testing.T, e *env) *http.Request {
 		return func(t *testing.T, e *env) *http.Request {
 			cookie := e.aliceSession(t)
-			e.mintKey(t, "alice@home", account.NewKey{Label: "Agent"})
-			k := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+			e.mintKey(t, "alice@home", account.NewKey{Label: "Agent", Rights: []string{"read"}})
+			k := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 			return e.at(t, rename, strconv.FormatInt(k.Key.ID, 10), jsonBody(t, NameRequest{Name: name}), cookie)
 		}
 	}
@@ -547,13 +547,13 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 	}}
 	rotateOwn := func(t *testing.T, e *env) *http.Request {
 		cookie := e.aliceSession(t)
-		k := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+		k := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 		return e.at(t, rotate, strconv.FormatInt(k.Key.ID, 10), "", cookie)
 	}
 	out[scenarioKey{rotate, access.CodeSessionExpired}] = scenario{opts: ends, arrange: rotateOwn}
 	out[scenarioKey{rotate, access.CodeRecentAuthRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		e.aliceSession(t)
-		k := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+		k := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 		return e.at(t, rotate, strconv.FormatInt(k.Key.ID, 10), "", e.codeSteppedUp(t, "alice@home"))
 	}}
 	out[scenarioKey{rotate, access.CodeForbidden}] = scenario{opts: envOptions{edit: refuse(account.OpRotateKey)}, arrange: rotateOwn}
@@ -572,11 +572,7 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 	})
 	// A key acting on its own keys meets the Policy's
 	// create_own_key, which a session never asks.
-	refused := allScopes
-	refused.edit = func(c *account.Config) {
-		allScopes.edit(c)
-		refuse(account.OpCreateOwnKey)(c)
-	}
+	refused := envOptions{edit: refuse(account.OpCreateOwnKey)}
 	byKey := func(name, body string) scenario {
 		return scenario{opts: refused, arrange: func(t *testing.T, e *env) *http.Request {
 			e.rootSession(t)

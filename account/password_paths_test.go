@@ -35,7 +35,7 @@ var passwordPaths = []passwordPath{
 	}},
 	{name: "AcceptInvitePassword", arrange: func(t *testing.T, f *sfFixture) func(string) error {
 		root := mustOwner(t, f.mem, "root@home")
-		inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.NewUser{Username: "alice@home", Rights: userRights}, 0)
+		inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.NewUser{Username: "alice@home", Rights: plainRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -85,7 +85,7 @@ func passwordPathFixture(t *testing.T, wait time.Duration) *sfFixture {
 	r := account.Rules{
 		ForbiddenWords: []string{"grelot"},
 		Breach:         account.BreachFailClosed,
-		Registration:   account.RegistrationOpen, RegistrationRights: signUpRights,
+		Registration:   account.RegistrationOpen, RegistrationRights: plainRights,
 		SetupTokenRequired: tokenless,
 	}
 	return newSF(t, r, pwOptions{wait: wait, edit: func(c *account.Config) { c.Breach = &http.Client{Transport: h} }})

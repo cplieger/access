@@ -73,7 +73,7 @@ const codeMismatch errcode.Code = "account_mismatch"
 
 func callerEnv(t *testing.T, hook *callerHook) *env {
 	t.Helper()
-	o := allScopes
+	o := envOptions{}
 	o.handler = func(c *Config) {
 		c.AdmitCaller, c.AdmitCallerCodes = hook.admit, []errcode.Code{codeMismatch, access.CodeRateLimited}
 		c.Answering = hook.answering

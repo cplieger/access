@@ -69,7 +69,7 @@ func creationPaths() []creationPath {
 		}},
 		{name: "invite", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
 			admin := mustUser(t, f.mem, "inviter", adminRights)
-			inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, admin, time.Now()), account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+			inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, admin, time.Now()), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -222,7 +222,7 @@ func limitedPaths() []limitedPath {
 		if e.inviter == nil {
 			e.inviter = mustUser(t, e.mem, "inviter", adminRights)
 		}
-		inv, err := e.svc.CreateInvite(t.Context(), e.sessionPrincipal(t, e.inviter, time.Now()), account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+		inv, err := e.svc.CreateInvite(t.Context(), e.sessionPrincipal(t, e.inviter, time.Now()), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -358,7 +358,7 @@ func (e *noUserEnv) session(t *testing.T) access.Principal {
 // invite is a RoleUser invite p issues.
 func (e *noUserEnv) invite(t *testing.T, p access.Principal) account.IssuedToken {
 	t.Helper()
-	inv, err := e.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+	inv, err := e.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite = %v", err)
 	}
@@ -401,7 +401,7 @@ func noUserPaths() []noUserPath {
 		{name: "invite_refused_issuer", made: invitee, refused: func(t *testing.T, e *noUserEnv) error {
 			// Revoking the key would delete its invite, so the Policy refuses
 			// the issuer's OpInvite when the Update re-checks it.
-			k := e.mint(t, account.As(e.session(t)), e.root.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers}})
+			k := e.mint(t, account.As(e.session(t)), e.root.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
 			inv := e.invite(t, k.p)
 			e.issuerOff.Store(true)
 			defer e.issuerOff.Store(false)

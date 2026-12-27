@@ -313,7 +313,7 @@ func TestNoncharactersDecode(t *testing.T) {
 	}
 	e := newEnv(t, envOptions{})
 	cookie := e.rootSession(t)
-	got, _, _ := e.refusalOf(t, e.route(t, "authAdminUserCreate"), e.post(t, "authAdminUserCreate", `{"username":"carol\ufdd0","role":"user"}`, cookie))
+	got, _, _ := e.refusalOf(t, e.route(t, "authAdminUserCreate"), e.post(t, "authAdminUserCreate", `{"username":"carol\ufdd0","rights":["read"]}`, cookie))
 	if got.Code != access.CodeUsernameInvalid {
 		t.Errorf("username with U+FDD0 = %s %q %q, want %s", got.Code, got.Reason, fieldsText(got), access.CodeUsernameInvalid)
 	}

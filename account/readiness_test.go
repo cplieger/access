@@ -301,7 +301,7 @@ func TestCheckRulesInCallersTx(t *testing.T) {
 		storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP)
 		fs.resetRecord()
 		save := secondFactorRule(true)
-		save.Registration, save.RegistrationRights = account.RegistrationOpen, signUpRights
+		save.Registration, save.RegistrationRights = account.RegistrationOpen, plainRights
 		err := fs.Update(t.Context(), func(tx account.Tx) error { return f.svc.CheckRules(t.Context(), tx, save) })
 		if err != nil {
 			t.Fatalf("CheckRules = %v", err)

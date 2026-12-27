@@ -34,24 +34,22 @@ func censusPrincipals() []censusPrincipal {
 		}},
 		{name: "recent", make: func(t *testing.T, w *opWorld) access.Principal { return w.recent(t, w.root) }},
 		{name: "recent_user", make: func(t *testing.T, w *opWorld) access.Principal { return w.recent(t, w.alice) }},
-		{name: "admin_key", make: key(root, scopeUsers)},
 		{name: "unscoped_key", make: key(root)},
-		{name: "user_admin_key", make: key(alice, scopeUsers)},
-		{name: "users_key", make: key(root, scopeUsers)},
+		{name: "users_key_of_a_plain_user", make: key(alice, usersKey...)},
+		{name: "users_key", make: key(root, usersKey...)},
 		{name: "keys_key", make: key(root, scopeKeys)},
 		{name: "custom_none", make: func(t *testing.T, w *opWorld) access.Principal { return w.customPrincipal(t, "agent", 0) }},
 		{name: "custom_every", make: func(t *testing.T, w *opWorld) access.Principal {
-			return w.customPrincipal(t, "agent", 0, scopeUsers, scopeUsers, scopeKeys)
+			return w.customPrincipal(t, "agent", 0, adminRights...)
 		}},
 		{name: "bypass", make: func(t *testing.T, w *opWorld) access.Principal { return w.bypassPrincipal(t) }},
 	}
 }
 
-// censusAnswer is the census cell for a principal calling op directly,
-// with the three scopes set or empty: nil where the call goes through. The
-// zero principal is plain, so an operation refusing plain HTTP there
-// refuses it first.
-func censusAnswer(op *operation, scoped bool, who string) error {
+// censusAnswer is the census cell for a principal calling op directly: nil
+// where the call goes through. The zero principal is plain, so an operation
+// refusing plain HTTP there refuses it first.
+func censusAnswer(op *operation, who string) error {
 	if who == "zero" && op.transport == plainRefused {
 		return access.ErrHTTPSRequired
 	}
@@ -68,8 +66,15 @@ func censusAnswer(op *operation, scoped bool, who string) error {
 		switch who {
 		case key:
 			return nil
-		case "zero", "unscoped_key", "admin_key", "user_admin_key", "users_key", "keys_key", "custom_none", "custom_every", "bypass":
+		case "unscoped_key", "users_key_of_a_plain_user", "users_key", "keys_key":
 			return account.ErrRightRequired
+		}
+		return session
+	}
+	// Whoever manages nobody is refused by the Policy, for want of users.
+	manager := func(session error) error {
+		if who == "recent_user" {
+			return account.ErrPolicyRefused
 		}
 		return session
 	}
@@ -82,38 +87,13 @@ func censusAnswer(op *operation, scoped bool, who string) error {
 		}
 		return sessionAnswer("recent", "recent_user")
 	case classAdminScope:
-		session := sessionAnswer("full", "recent", "recent_user")
-		if who == "recent_user" {
-			session = account.ErrPolicyRefused
-		}
-		if !scoped {
-			return session
-		}
-		if who == "user_admin_key" {
-			return account.ErrPolicyRefused
-		}
-		return keyAnswer("admin_key", session)
+		return keyAnswer("users_key", manager(sessionAnswer("full", "recent")))
 	case classManageUsers:
-		session := sessionAnswer("recent", "recent_user")
-		if who == "recent_user" {
-			session = account.ErrPolicyRefused
-		}
-		if !scoped {
-			return session
-		}
-		return keyAnswer("users_key", session)
+		return keyAnswer("users_key", manager(sessionAnswer("recent")))
 	case classOwnKeys:
-		session := sessionAnswer("full", "recent", "recent_user")
-		if !scoped {
-			return session
-		}
-		return keyAnswer("keys_key", session)
+		return keyAnswer("keys_key", sessionAnswer("full", "recent", "recent_user"))
 	case classCreateKeys:
-		session := sessionAnswer("recent", "recent_user")
-		if !scoped {
-			return session
-		}
-		return keyAnswer("keys_key", session)
+		return keyAnswer("keys_key", sessionAnswer("recent", "recent_user"))
 	case classOutOfBand:
 		return account.ErrPolicyRefused
 	default:
@@ -121,40 +101,27 @@ func censusAnswer(op *operation, scoped bool, who string) error {
 	}
 }
 
-// scopedName names a census world.
-func scopedName(scoped bool) string {
-	if scoped {
-		return "scopes_set"
-	}
-	return "scopes_empty"
-}
-
 func TestDirectCensusMatrix(t *testing.T) {
 	t.Parallel()
-	for _, scoped := range []bool{true, false} {
-		t.Run(scopedName(scoped), func(t *testing.T) {
+	for _, op := range operations() {
+		if op.class == classPublic {
+			continue
+		}
+		t.Run(op.name, func(t *testing.T) {
 			t.Parallel()
-			for _, op := range operations() {
-				if op.class == classPublic {
-					continue
+			w := newOpWorld(t, worldOptions{})
+			w.census = true
+			for _, who := range censusPrincipals() {
+				p := who.make(t, w)
+				call := op.prep(t, w, p)
+				want := censusAnswer(&op, who.name)
+				err := call.run(t.Context())
+				switch {
+				case want == nil && err != nil:
+					t.Errorf("%s: %s = %v, want it to go through", who.name, op.name, err)
+				case want != nil && !errors.Is(err, want):
+					t.Errorf("%s: %s = %v, want %v", who.name, op.name, err, want)
 				}
-				t.Run(op.name, func(t *testing.T) {
-					t.Parallel()
-					w := newOpWorld(t, worldOptions{scoped: scoped})
-					w.census = true
-					for _, who := range censusPrincipals() {
-						p := who.make(t, w)
-						call := op.prep(t, w, p)
-						want := censusAnswer(&op, scoped, who.name)
-						err := call.run(t.Context())
-						switch {
-						case want == nil && err != nil:
-							t.Errorf("%s: %s = %v, want it to go through", who.name, op.name, err)
-						case want != nil && !errors.Is(err, want):
-							t.Errorf("%s: %s = %v, want %v", who.name, op.name, err, want)
-						}
-					}
-				})
 			}
 		})
 	}
@@ -162,8 +129,8 @@ func TestDirectCensusMatrix(t *testing.T) {
 }
 
 // censusUserNaming holds the cells of the operations that name a user: a
-// non-admin's recent session is refused alike for an existing and a
-// missing user, and a manage_users key acts on a RoleUser target only.
+// recent session without users is refused alike for an existing and a
+// missing user, and a key with users acts on nobody who manages users.
 func censusUserNaming(t *testing.T) {
 	t.Parallel()
 	const missing = int64(1) << 40
@@ -186,32 +153,27 @@ func censusUserNaming(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			for _, scoped := range []bool{true, false} {
-				w := newOpWorld(t, worldOptions{scoped: scoped})
-				target := w.user(t)
-				existing := tc.call(t, w, w.recent(t, w.alice), target.ID)
-				absent := tc.call(t, w, w.recent(t, w.alice), missing)
-				if !errors.Is(existing, account.ErrPolicyRefused) || !errors.Is(absent, account.ErrPolicyRefused) || existing.Error() != absent.Error() {
-					t.Errorf("%s: a non-admin's recent session on an existing user = %v and on a missing one = %v, want one ErrPolicyRefused for both", scopedName(scoped), existing, absent)
-				}
-				if storedUser(t, w.mem, target.ID) == nil {
-					t.Errorf("%s: the refused call changed the target", scopedName(scoped))
-				}
-				if !scoped {
-					continue
-				}
-				admin := w.user(t)
-				admin.Rights = adminRights
-				if err := w.mem.UpdateUser(t.Context(), admin); err != nil {
-					t.Fatalf("UpdateUser: %v", err)
-				}
-				key, _ := w.keyPrincipalFor(t, w.authn, w.root, time.Time{}, nil, scopeUsers)
-				if err := tc.call(t, w, key, admin.ID); reason(err) != "admin_target" {
-					t.Errorf("a manage_users key on an admin target = %v, want admin_target", err)
-				}
-				if err := tc.call(t, w, key, w.user(t).ID); err != nil {
-					t.Errorf("a manage_users key on a RoleUser target = %v, want it to go through", err)
-				}
+			w := newOpWorld(t, worldOptions{})
+			target := w.user(t)
+			existing := tc.call(t, w, w.recent(t, w.alice), target.ID)
+			absent := tc.call(t, w, w.recent(t, w.alice), missing)
+			if !errors.Is(existing, account.ErrPolicyRefused) || !errors.Is(absent, account.ErrPolicyRefused) || existing.Error() != absent.Error() {
+				t.Errorf("a recent session without users on an existing user = %v and on a missing one = %v, want one ErrPolicyRefused for both", existing, absent)
+			}
+			if storedUser(t, w.mem, target.ID) == nil {
+				t.Error("the refused call changed the target")
+			}
+			admin := w.user(t)
+			admin.Rights = adminRights
+			if err := w.mem.UpdateUser(t.Context(), admin); err != nil {
+				t.Fatalf("UpdateUser: %v", err)
+			}
+			key, _ := w.keyPrincipalFor(t, w.authn, w.root, time.Time{}, nil, adminRights...)
+			if err := tc.call(t, w, key, admin.ID); reason(err) != "admin_target" {
+				t.Errorf("a key with users on somebody who manages users = %v, want admin_target", err)
+			}
+			if err := tc.call(t, w, key, w.user(t).ID); err != nil {
+				t.Errorf("a key with users on a plain target = %v, want it to go through", err)
 			}
 		})
 	}
@@ -230,8 +192,8 @@ func TestKeyAuthorityEveryWrite(t *testing.T) {
 		}
 		t.Run(op.name, func(t *testing.T) {
 			t.Parallel()
-			w := newOpWorld(t, worldOptions{scoped: true})
-			p, _ := w.keyPrincipalFor(t, w.authn, w.root, time.Time{}, nil, scopeUsers, scopeUsers, scopeKeys)
+			w := newOpWorld(t, worldOptions{})
+			p, _ := w.keyPrincipalFor(t, w.authn, w.root, time.Time{}, nil, adminRights...)
 			call := op.prep(t, w, p)
 			w.fs.resetRecord()
 			err := call.run(t.Context())
@@ -239,7 +201,7 @@ func TestKeyAuthorityEveryWrite(t *testing.T) {
 				return
 			}
 			if err != nil {
-				t.Fatalf("%s by a key carrying every scope = %v", op.name, err)
+				t.Fatalf("%s by a key with every right = %v", op.name, err)
 			}
 			calls := w.fs.recorded()
 			for _, n := range mutatingUpdates(calls) {

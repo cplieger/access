@@ -21,27 +21,10 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// scoped configures the non-empty key scopes and lists them, with read,
-// in Rules.Rights.
-func scoped(admin, users, keys string) envOptions {
-	return envOptions{
-		rules: func(r *account.Rules) {
-			for _, s := range []string{admin, users, keys, "read"} {
-				if s != "" {
-				}
-			}
-		},
-	}
-}
-
 const (
-	scopeAdminName = "admin"
-	scopeUsersName = "manage_users"
-	scopeKeysName  = "create_keys"
+	scopeUsersName = access.RightUsers
+	scopeKeysName  = access.RightAPIKeys
 )
-
-// allScopes configures all three key scopes.
-var allScopes = scoped(scopeAdminName, scopeUsersName, scopeKeysName)
 
 // keyPrincipal is what the Authenticator grants key.
 func (e *env) keyPrincipal(t testing.TB, key access.Secret) access.Principal {
@@ -95,7 +78,7 @@ func TestRouteAuthAdminUsers(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.rootSession(t)
 		views := decoded[[]UserView](t, e, do(e.route(t, "authAdminUsers"), e.post(t, "authAdminUsers", "", cookie)), http.StatusOK)
-		if len(views) != 2 || views[0].Username != "root@home" || views[1].Username != "alice@home" || views[1].May(access.RightUsers) || views[0].ID >= views[1].ID {
+		if len(views) != 2 || views[0].Username != "root@home" || views[1].Username != "alice@home" || views[1].Owner || views[0].ID >= views[1].ID {
 			t.Errorf("users %+v, want root then alice by ID", views)
 		}
 	})
@@ -139,9 +122,9 @@ func TestAdminUsersCarryMethods(t *testing.T) {
 func TestRouteAuthAdminUserCreate(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	cookie := e.rootSession(t)
-	view := decoded[UserView](t, e, do(e.route(t, "authAdminUserCreate"), e.post(t, "authAdminUserCreate", jsonBody(t, NewUserRequest{Username: "carol@home", Rights: userRights}), cookie)), http.StatusCreated)
+	view := decoded[UserView](t, e, do(e.route(t, "authAdminUserCreate"), e.post(t, "authAdminUserCreate", jsonBody(t, NewUserRequest{Username: "carol@home", Rights: plainRights}), cookie)), http.StatusCreated)
 	u := e.user(t, "carol@home")
-	if view.ID != u.ID || view.May(access.RightUsers) || !view.Enabled || view.Methods != nil {
+	if view.ID != u.ID || !slices.Equal(view.Rights, []RightView{{Name: "read", Counts: true}}) || !view.Enabled || view.Methods != nil {
 		t.Errorf("view %+v, want the stored user carol", view)
 	}
 	if !u.PasswordHash.IsZero() {
@@ -157,7 +140,7 @@ func TestCreateUserRefusesPassword(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	cookie := e.rootSession(t)
 	rt := e.route(t, "authAdminUserCreate")
-	got, _, _ := e.refusalOf(t, rt, e.post(t, "authAdminUserCreate", `{"username":"carol@home","password":"`+testPassword+`","role":"user"}`, cookie))
+	got, _, _ := e.refusalOf(t, rt, e.post(t, "authAdminUserCreate", `{"username":"carol@home","password":"`+testPassword+`","rights":["read"]}`, cookie))
 	if got.Code != access.CodeInvalidBody || got.Reason != ReasonUnknownField {
 		t.Errorf("a create naming a password = %s %q, want invalid_body unknown_field", got.Code, got.Reason)
 	}
@@ -208,7 +191,7 @@ func TestRouteAuthAdminInvite(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.rootSession(t)
 		start := time.Now()
-		resp := decoded[TokenResponse](t, e, do(e.route(t, "authAdminInvite"), e.post(t, "authAdminInvite", `{"username":"invitee@home","role":"user"}`, cookie)), http.StatusCreated)
+		resp := decoded[TokenResponse](t, e, do(e.route(t, "authAdminInvite"), e.post(t, "authAdminInvite", `{"username":"invitee@home","rights":["read"]}`, cookie)), http.StatusCreated)
 		week := 7 * 24 * time.Hour
 		if resp.Token == "" || resp.ExpiresAt.Before(start.Add(week).Truncate(time.Second)) || resp.ExpiresAt.After(time.Now().Add(week)) {
 			t.Errorf("response %+v, want a token expiring in 7 days", resp)
@@ -217,7 +200,7 @@ func TestRouteAuthAdminInvite(t *testing.T) {
 	t.Run("negative_hours", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.rootSession(t)
-		w := do(e.route(t, "authAdminInvite"), e.post(t, "authAdminInvite", `{"username":"invitee@home","role":"user","hours":-1}`, cookie))
+		w := do(e.route(t, "authAdminInvite"), e.post(t, "authAdminInvite", `{"username":"invitee@home","rights":["read"],"hours":-1}`, cookie))
 		if got := e.requireRefused(t, w, access.CodeInvalidBody); got.Reason != ReasonTTLNegative || len(e.liveTokens(t)) != 0 {
 			t.Errorf("reason %q, %d live tokens; want %s and none", got.Reason, len(e.liveTokens(t)), ReasonTTLNegative)
 		}
@@ -252,7 +235,7 @@ func TestRouteAuthAdminKeyRevoke(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.rootSession(t)
-		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 		e.requireStatus(t, do(e.route(t, "authAdminKeyRevoke"), e.at(t, "authAdminKeyRevoke", strconv.FormatInt(key.Key.ID, 10), "", cookie)), http.StatusNoContent)
 		if keys, err := e.mem.ListAPIKeys(t.Context()); err != nil || len(keys) != 0 {
 			t.Errorf("stored keys %+v, %v; want none", keys, err)
@@ -262,7 +245,7 @@ func TestRouteAuthAdminKeyRevoke(t *testing.T) {
 
 // TestAdminTokensListsLiveTokens checks the view authAdminTokens answers.
 func TestAdminTokensListsLiveTokens(t *testing.T) {
-	e := newEnv(t, allScopes)
+	e := newEnv(t, envOptions{})
 	root := e.rootSession(t)
 	e.createUser(t, "bob@home", userRights)
 	rootID := e.user(t, "root@home").ID
@@ -321,9 +304,9 @@ func TestAdminTokensListsLiveTokens(t *testing.T) {
 		}
 		switch {
 		case v.IssuedByKey == k3.Key.ID && v.Purpose == access.PurposeInvite:
-			sawInvite = !v.May(access.RightUsers) && slices.Equal(v.IssuerLineage, path)
+			sawInvite = !slices.Contains(v.Rights, access.RightUsers) && slices.Equal(v.IssuerLineage, path)
 		case v.IssuedByKey == 0:
-			sawSession = v.May(access.RightUsers) && v.IssuerLineage == nil
+			sawSession = slices.Contains(v.Rights, access.RightUsers) && v.IssuerLineage == nil
 		}
 	}
 	if len(views) != 2 || !sawInvite || !sawSession {
@@ -360,60 +343,38 @@ func TestAdminTokensListsLiveTokens(t *testing.T) {
 	})
 }
 
-// TestKeyNeverMints: with ManageUsersScope and CreateKeysScope empty, an
-// admin's key holding AdminScope mints nothing on the minting routes.
-func TestKeyNeverMints(t *testing.T) {
-	e := newEnv(t, scoped(scopeAdminName, "", ""))
+// TestKeyRightsRoutes: a key does on the minting routes only what its own
+// rights open, and gives a new user only what it has.
+func TestKeyRightsRoutes(t *testing.T) {
+	e := newEnv(t, envOptions{})
 	e.rootSession(t)
-	key := e.mintKey(t, "root@home", account.NewKey{Label: "ops", Rights: []string{scopeAdminName}})
-	for name, body := range map[string]string{
-		"authKeyCreate":       keyBody(t, "child"),
-		"authAdminUserCreate": jsonBody(t, NewUserRequest{Username: "carol@home", Rights: userRights}),
-		"authAdminInvite":     `{"username":"invitee@home","role":"user"}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := do(e.route(t, name), withBearer(e.post(t, name, body), key.Plaintext))
-			e.requireRefused(t, w, access.CodePersonRequired)
-		})
+	mint := func(rights ...string) *http.Response {
+		k := e.mintKey(t, "root@home", account.NewKey{Label: "mint " + strings.Join(rights, " "), Rights: rights})
+		w := do(e.route(t, "authKeyCreate"), withBearer(e.post(t, "authKeyCreate", keyBody(t, "child of "+strings.Join(rights, " "), "read")), k.Plaintext))
+		return w.Result()
 	}
-	keys, err := e.mem.ListAPIKeys(t.Context())
-	if n, _ := e.mem.UserCount(t.Context()); err != nil || len(keys) != 1 || n != 2 || len(e.liveTokens(t)) != 0 {
-		t.Errorf("%d keys (%v), %d users, %d tokens; want the one key, root and alice, no token", len(keys), err, n, len(e.liveTokens(t)))
+	create := func(name string, rights ...string) *httptest.ResponseRecorder {
+		k := e.mintKey(t, "root@home", account.NewKey{Label: "create " + name, Rights: rights})
+		return do(e.route(t, "authAdminUserCreate"), withBearer(e.post(t, "authAdminUserCreate", jsonBody(t, NewUserRequest{Username: name, Rights: plainRights})), k.Plaintext))
 	}
-}
-
-// TestKeyPermissionRoutes: with both permission scopes set, each key mints
-// only what its own permission grants.
-func TestKeyPermissionRoutes(t *testing.T) {
-	e := newEnv(t, allScopes)
-	e.rootSession(t)
-	keys := map[string]access.Secret{}
-	for _, scope := range []string{scopeAdminName, scopeUsersName, scopeKeysName} {
-		keys[scope] = e.mintKey(t, "root@home", account.NewKey{Label: scope, Rights: []string{scope}}).Plaintext
-	}
-	mint := func(scope string) *httptest.ResponseRecorder {
-		return do(e.route(t, "authKeyCreate"), withBearer(e.post(t, "authKeyCreate", keyBody(t, "child")), keys[scope]))
-	}
-	create := func(scope, name string) *httptest.ResponseRecorder {
-		return do(e.route(t, "authAdminUserCreate"), withBearer(e.post(t, "authAdminUserCreate", jsonBody(t, NewUserRequest{Username: name, Rights: userRights})), keys[scope]))
-	}
-	t.Run("create_keys_mints", func(t *testing.T) {
-		w := mint(scopeKeysName)
-		e.requireStatus(t, w, http.StatusCreated)
-		if c := w.Result().Cookies(); len(c) != 0 {
-			t.Errorf("a key's mint set cookies %v", c)
+	t.Run("api_keys_mints", func(t *testing.T) {
+		if r := mint("read", scopeKeysName); r.StatusCode != http.StatusCreated || len(r.Cookies()) != 0 {
+			t.Errorf("a key's mint = %d with cookies %v, want 201 and none", r.StatusCode, r.Cookies())
 		}
 	})
-	t.Run("manage_users_creates", func(t *testing.T) {
-		e.requireStatus(t, create(scopeUsersName, "carol@home"), http.StatusCreated)
+	t.Run("users_creates", func(t *testing.T) {
+		e.requireStatus(t, create("carol@home", "read", scopeUsersName), http.StatusCreated)
 		e.user(t, "carol@home")
 	})
-	t.Run("other_scopes_refused", func(t *testing.T) {
-		for _, scope := range []string{scopeAdminName, scopeUsersName} {
-			e.requireRefused(t, mint(scope), access.CodeRightRequired)
+	t.Run("the_other_right_refused", func(t *testing.T) {
+		if r := mint("read", scopeUsersName); r.StatusCode != http.StatusForbidden {
+			t.Errorf("a mint by a key without api_keys = %d, want 403", r.StatusCode)
 		}
-		for _, scope := range []string{scopeAdminName, scopeKeysName} {
-			e.requireRefused(t, create(scope, "dave@home"), access.CodeRightRequired)
+		if got := e.requireRefused(t, create("dave@home", "read", scopeKeysName), access.CodeRightRequired); got.Right != scopeUsersName || !strings.Contains(got.Detail, scopeUsersName) {
+			t.Errorf("the refusal names %q in %q, want users in both", got.Right, got.Detail)
+		}
+		if got := e.requireRefused(t, create("dave@home", scopeUsersName), access.CodeForbidden); got.Reason != account.ReasonRightNotHeld {
+			t.Errorf("a key giving a right it lacks = %q, want right_not_held", got.Reason)
 		}
 		if _, found, err := e.mem.UserByUsername(t.Context(), "dave@home"); err != nil || found {
 			t.Errorf("dave stored (%v, %v)", found, err)
@@ -421,160 +382,62 @@ func TestKeyPermissionRoutes(t *testing.T) {
 	})
 }
 
-// TestKeyAdminTargetRoutes: a manage_users key acts on RoleUser targets
-// only, its tokens expire with it and die with it, and the users it touched
-// list its lineage.
-func TestKeyAdminTargetRoutes(t *testing.T) {
-	e := newEnv(t, scoped("", scopeUsersName, ""))
+// TestKeyCreateRights is the rule on a new key's rights through authKeyCreate.
+func TestKeyCreateRights(t *testing.T) {
+	e := newEnv(t, envOptions{})
 	root := e.rootSession(t)
-	e.createUser(t, "bob@home", userRights)
-	key := e.mintKey(t, "root@home", account.NewKey{Label: "ops", Rights: []string{scopeUsersName}, ExpiresIn: time.Hour})
-	send := func(name, id, body string) *httptest.ResponseRecorder {
-		return do(e.route(t, name), withBearer(e.at(t, name, id, body), key.Plaintext))
+	e.createUser(t, "bob@home", plainRights)
+	mint := func(cookie *http.Cookie, rights ...string) *httptest.ResponseRecorder {
+		return do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", keyBody(t, "ci "+strings.Join(rights, " "), rights...), cookie))
 	}
-	rootID, aliceID := e.userID(t, "root@home"), e.userID(t, "alice@home")
-
-	t.Run("admin_target_refused", func(t *testing.T) {
-		for _, c := range []struct{ label, name, id, body string }{
-			{"create_admin", "authAdminUserCreate", "", jsonBody(t, NewUserRequest{Username: "eve@home", Rights: adminRights})},
-			{"promote", "authAdminUserUpdate", aliceID, `{"role":"admin"}`},
-			{"invite_admin", "authAdminInvite", "", `{"username":"invitee@home","role":"admin"}`},
-			{"update_admin", "authAdminUserUpdate", rootID, `{"enabled":false}`},
-			{"delete_admin", "authAdminUserDelete", rootID, ""},
-		} {
-			t.Run(c.label, func(t *testing.T) {
-				e.requireRefused(t, send(c.name, c.id, c.body), access.CodeForbidden)
-			})
-		}
-		n, err := e.mem.UserCount(t.Context())
-		if r, a := e.user(t, "root@home"), e.user(t, "alice@home"); err != nil || n != 3 || !r.May(access.RightUsers) || !r.Enabled || a.May(access.RightUsers) || len(e.liveTokens(t)) != 0 {
-			t.Errorf("after the refusals: %d users (%v), root %+v, alice %+v, %d tokens; want nothing written", n, err, r, a, len(e.liveTokens(t)))
-		}
-	})
-
-	var invite TokenResponse
-	t.Run("tokens_expire_with_the_key", func(t *testing.T) {
-		invite = decoded[TokenResponse](t, e, send("authAdminInvite", "", `{"username":"invitee@home","role":"user"}`), http.StatusCreated)
-		if !invite.ExpiresAt.Equal(key.Key.ExpiresAt) {
-			t.Errorf("expires_at %v, want the key's %v", invite.ExpiresAt, key.Key.ExpiresAt)
-		}
-	})
-	e.requireStatus(t, send("authAdminUserCreate", "", jsonBody(t, NewUserRequest{Username: "carol@home", Rights: userRights})), http.StatusCreated)
-	e.requireStatus(t, send("authAdminUserUpdate", e.userID(t, "bob@home"), `{"enabled":false}`), http.StatusOK)
-	e.requireStatus(t, do(e.route(t, "authKeyRevoke"), e.at(t, "authKeyRevoke", strconv.FormatInt(key.Key.ID, 10), "", root)), http.StatusNoContent)
-
-	t.Run("tokens_die_with_the_key", func(t *testing.T) {
-		for name, body := range map[string]string{
-			"authInviteAcceptPassword": jsonBody(t, InviteAcceptRequest{Token: invite.Token, Password: testPassword}),
-		} {
-			w := do(e.route(t, name), e.post(t, name, body))
-			e.requireRefused(t, w, access.CodeTokenInvalid)
-			if c := w.Result().Cookies(); len(c) != 0 {
-				t.Errorf("%s set cookies %v", name, c)
-			}
-		}
-	})
-
-	users := func(rawQuery string) *httptest.ResponseRecorder {
-		r := e.post(t, "authAdminUsers", "", root)
-		r.URL.RawQuery = rawQuery
-		return do(e.route(t, "authAdminUsers"), r)
+	alice, bob := e.sessionCookie(t, "alice@home"), e.sessionCookie(t, "bob@home")
+	if got := e.requireRefused(t, mint(bob, "read"), access.CodeRightRequired); got.Right != scopeKeysName {
+		t.Errorf("a mint by a user without api_keys names %q, want api_keys", got.Right)
 	}
-	t.Run("lineage", func(t *testing.T) {
-		attributed := decoded[[]UserView](t, e, users("key="+strconv.FormatInt(key.Key.ID, 10)), http.StatusOK)
-		names := map[string]bool{}
-		for _, v := range attributed {
-			names[v.Username] = len(v.KeyLineage) > 0 && v.KeyLineage[len(v.KeyLineage)-1] == key.Key.ID
+	if got := e.requireRefused(t, mint(alice, scopeUsersName), access.CodeForbidden); got.Reason != account.ReasonRightNotHeld {
+		t.Errorf("a key with a right its user lacks = %q, want right_not_held", got.Reason)
+	}
+	if got := e.requireRefused(t, mint(alice), access.CodeInvalidBody); got.Reason != ReasonNoRights {
+		t.Errorf("a key without a right = %q, want no_rights", got.Reason)
+	}
+	e.requireRefused(t, mint(alice, "sudo"), access.CodeUnknownRight)
+	for _, name := range []string{"alice@home", "bob@home"} {
+		if keys, err := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, name).ID); err != nil || len(keys) != 0 {
+			t.Errorf("%s holds %d keys (%v) after the refusals", name, len(keys), err)
 		}
-		if len(attributed) != 2 || !names["carol@home"] || !names["bob@home"] {
-			t.Errorf("users attributed to the key %+v, want carol and bob with lineage ending in %d", attributed, key.Key.ID)
-		}
-		for _, v := range decoded[[]UserView](t, e, users(""), http.StatusOK) {
-			if (v.Username == "root@home" || v.Username == "alice@home") && v.KeyLineage != nil {
-				t.Errorf("%s lists key_lineage %v, which no key touched", v.Username, v.KeyLineage)
-			}
-		}
-		updated := do(e.route(t, "authAdminUserUpdate"), e.at(t, "authAdminUserUpdate", e.userID(t, "carol@home"), `{"enabled":true}`, root))
-		e.requireStatus(t, updated, http.StatusOK)
-		carol := e.user(t, "carol@home")
-		hash, err := e.hasher.Hash(t.Context(), testPassword)
-		if err != nil {
-			t.Fatalf("Hash: %v", err)
-		}
-		carol.PasswordHash = hash
-		if err := e.mem.UpdateUser(t.Context(), carol); err != nil {
-			t.Fatalf("UpdateUser(carol): %v", err)
-		}
-		me := do(e.route(t, "authMe"), e.post(t, "authMe", "", e.sessionCookie(t, "carol@home")))
-		e.requireStatus(t, me, http.StatusOK)
-		if _, has := object(t, updated.Body.Bytes())["key_lineage"]; has {
-			t.Errorf("authAdminUserUpdate carries key_lineage: %s", updated.Body.String())
-		}
-		if _, has := object(t, me.Body.Bytes(), "user")["key_lineage"]; has {
-			t.Errorf("authMe carries key_lineage: %s", me.Body.String())
-		}
-	})
-	t.Run("bad_key_query", func(t *testing.T) {
-		for _, q := range []string{"key=0", "key=-1", "key=x", "key=1&key=2"} {
-			want := "key:malformed"
-			if strings.Contains(q, "&") {
-				want = "key:duplicate"
-			}
-			if got := e.requireRefused(t, users(q), access.CodeBadQuery); got.Reason != "" || fieldsText(got) != want {
-				t.Errorf("%s: reason %q fields %q, want %s", q, got.Reason, fieldsText(got), want)
-			}
-		}
-	})
+	}
+	created := decoded[KeyCreatedResponse](t, e, mint(alice, scopeKeysName, "read"), http.StatusCreated)
+	if want := []RightView{{Name: "read", Counts: true}, {Name: scopeKeysName, Counts: true}}; !slices.Equal(created.Details.Rights, want) {
+		t.Errorf("the new key's rights = %+v, want %+v in the list's order", created.Details.Rights, want)
+	}
+	e.requireStatus(t, mint(root, scopeUsersName), http.StatusCreated)
+	// alice loses api_keys: her key keeps the tick, which counts no more.
+	u := e.user(t, "alice@home")
+	u.Rights = plainRights
+	if err := e.mem.UpdateUser(t.Context(), u); err != nil {
+		t.Fatal(err)
+	}
+	listed := decoded[[]KeyView](t, e, do(e.route(t, "authKeys"), e.post(t, "authKeys", "", e.sessionCookie(t, "alice@home"))), http.StatusOK)
+	if want := []RightView{{Name: "read", Counts: true}, {Name: scopeKeysName}}; len(listed) != 1 || !slices.Equal(listed[0].Rights, want) {
+		t.Errorf("alice's keys = %+v, want the one with rights %+v", listed, want)
+	}
 }
 
-// TestKeysAdminOnlyRoute is the key minting policy through authKeyCreate.
-func TestKeysAdminOnlyRoute(t *testing.T) {
-	mint := func(e *env, cookie *http.Cookie, scopes ...string) *httptest.ResponseRecorder {
-		return do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", keyBody(t, "ci "+strings.Join(scopes, " "), scopes...), cookie))
+// TestRightsRoute: the list a form shows, and each person's rights in it.
+func TestRightsRoute(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	root := e.rootSession(t)
+	list := decoded[[]account.Right](t, e, do(e.route(t, "authRights"), e.post(t, "authRights", "", root)), http.StatusOK)
+	if len(list) != len(appRights) || list[0].Label != "View" || list[1].Label != "Read reports" || slices.ContainsFunc(list, func(r account.Right) bool { return r.Label == "" || r.Allows == "" }) {
+		t.Errorf("rights = %+v, want the app's %d with their labels and sentences", list, len(appRights))
 	}
-	// refused checks a refused mint: the code, no key and no rotation.
-	refused := func(t *testing.T, e *env, w *httptest.ResponseRecorder, reason string) {
-		t.Helper()
-		if got := e.requireRefused(t, w, access.CodeForbidden); reason != "" && got.Reason != reason {
-			t.Errorf("reason %q, want %s", got.Reason, reason)
-		}
-		keys, err := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, "alice@home").ID)
-		if err != nil || len(keys) != 0 || len(w.Result().Cookies()) != 0 {
-			t.Errorf("%d keys (%v), cookies %v; want none of either", len(keys), err, w.Result().Cookies())
-		}
+	users := decoded[[]UserView](t, e, do(e.route(t, "authAdminUsers"), e.post(t, "authAdminUsers", "", root)), http.StatusOK)
+	if len(users) != 2 || len(users[0].Rights) != len(appRights) || !users[0].Self || users[1].Self {
+		t.Errorf("users = %+v, want the owner with every right and marked as the caller", users)
 	}
-	t.Run("keys_admin_only", func(t *testing.T) {
-		e := newEnv(t, envOptions{edit: func(c *account.Config) { c.Policy = account.RightsPolicy{} }})
-		root := e.rootSession(t)
-		alice := e.sessionCookie(t, "alice@home")
-		refused(t, e, mint(e, alice), "")
-		e.requireStatus(t, mint(e, root), http.StatusCreated)
-		key := e.mintKey(t, "alice@home", account.NewKey{Label: "oob"})
-		listed := decoded[[]KeyView](t, e, do(e.route(t, "authKeys"), e.post(t, "authKeys", "", alice)), http.StatusOK)
-		if len(listed) != 1 || listed[0].ID != key.Key.ID {
-			t.Fatalf("alice's keys %+v, want the out-of-band one", listed)
-		}
-		e.requireStatus(t, do(e.route(t, "authKeyRevoke"), e.at(t, "authKeyRevoke", strconv.FormatInt(key.Key.ID, 10), "", alice)), http.StatusNoContent)
-	})
-	t.Run("any_user", func(t *testing.T) {
-		e := newEnv(t, envOptions{})
-		e.requireStatus(t, mint(e, e.aliceSession(t)), http.StatusCreated)
-	})
-	t.Run("permission_scopes", func(t *testing.T) {
-		e := newEnv(t, allScopes)
-		root := e.rootSession(t)
-		alice := e.sessionCookie(t, "alice@home")
-		for _, scope := range []string{scopeAdminName, scopeUsersName, scopeKeysName} {
-			refused(t, e, mint(e, alice, scope), account.ReasonRightNotHeld)
-		}
-		e.requireStatus(t, mint(e, alice, "read"), http.StatusCreated)
-		sessionName, _ := e.names()
-		for _, scope := range []string{scopeAdminName, scopeUsersName, scopeKeysName} {
-			w := mint(e, root, scope)
-			e.requireStatus(t, w, http.StatusCreated)
-			root = cookieNamed(w, sessionName)
-		}
-	})
+	if want := []RightView{{Name: "read", Counts: true}, {Name: scopeKeysName, Counts: true}}; len(users) == 2 && !slices.Equal(users[1].Rights, want) {
+		t.Errorf("alice's rights = %+v, want %+v", users[1].Rights, want)
+	}
 }
 
 // TestShownOnceRoutes: each answer of a minted key, invite token or
@@ -599,7 +462,7 @@ func TestShownOnceRoutes(t *testing.T) {
 		}
 	})
 	t.Run("authKeyRotate", func(t *testing.T) {
-		key := e.mintKey(t, "alice@home", account.NewKey{Label: "rotated"})
+		key := e.mintKey(t, "alice@home", account.NewKey{Label: "rotated", Rights: []string{"read"}})
 		w := do(e.route(t, "authKeyRotate"), e.at(t, "authKeyRotate", strconv.FormatInt(key.Key.ID, 10), "", e.sessionCookie(t, "alice@home")))
 		resp := decoded[KeyCreatedResponse](t, e, w, http.StatusOK)
 		once(t, w.Body.String(), resp.Key)
@@ -611,7 +474,7 @@ func TestShownOnceRoutes(t *testing.T) {
 		}
 	})
 	t.Run("authAdminInvite", func(t *testing.T) {
-		w := do(e.route(t, "authAdminInvite"), e.post(t, "authAdminInvite", `{"username":"invitee@home","role":"user"}`, root))
+		w := do(e.route(t, "authAdminInvite"), e.post(t, "authAdminInvite", `{"username":"invitee@home","rights":["read"]}`, root))
 		resp := decoded[TokenResponse](t, e, w, http.StatusCreated)
 		once(t, w.Body.String(), resp.Token)
 		in := account.AcceptInvite{Token: access.NewSecret(resp.Token), Password: access.NewSecret(testPassword)}
@@ -699,7 +562,7 @@ func requireEntryView(t *testing.T, v LogEntryView, e *account.LogEntry) {
 	}
 	if v.Seq != int64(ev.Seq) || !v.At.Equal(e.At) || !v.OccurredAt.Equal(ev.At) || v.Class != e.Class || v.Kind != string(ev.Kind) ||
 		v.UserID != ev.UserID || v.IP != ip || !slices.Equal(v.SessionIDs, ev.SessionIDs) || v.KeyID != ev.KeyID ||
-		v.PasskeyID != ev.PasskeyID || v.Method != ev.Method || !slices.Equal(v.Rights, ev.Rights) || v.Trusted != ev.Trusted ||
+		v.PasskeyID != ev.PasskeyID || v.Method != ev.Method || !slices.Equal(v.Added, ev.Added) || !slices.Equal(v.Removed, ev.Removed) || v.Trusted != ev.Trusted ||
 		v.Detail != e.Detail || v.Actor != want {
 		t.Errorf("view %+v, want the entry %+v", v, *e)
 	}
@@ -710,7 +573,7 @@ func requireEntryView(t *testing.T, v LogEntryView, e *account.LogEntry) {
 func TestAdminSecurityLog(t *testing.T) {
 	t.Run("page", func(t *testing.T) {
 		spy := &recorded[account.LogFilter]{}
-		e := newEnv(t, with(allScopes, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { return filterSpy{accountAPI: s, got: spy} }}))
+		e := newEnv(t, with(envOptions{}, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { return filterSpy{accountAPI: s, got: spy} }}))
 		root := e.rootSession(t)
 		rootP := e.principal(t, root)
 		rootP.IP = netip.MustParseAddr("192.0.2.7")
@@ -723,7 +586,7 @@ func TestAdminSecurityLog(t *testing.T) {
 		if _, err := e.svc.CreateInvite(t.Context(), rootP, account.NewUser{Username: "invitee@home", Rights: adminRights}, 0); err != nil {
 			t.Fatalf("CreateInvite: %v", err)
 		}
-		key := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{scopeAdminName}})
+		key := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{scopeUsersName}})
 		e.appendApp(t, account.As(rootP), account.AppEntry{Kind: "app.setting", Method: access.MethodPassword, Detail: "password sign-in on"})
 		e.appendApp(t, account.As(e.keyPrincipal(t, key.Plaintext)), account.AppEntry{Kind: "app.reset"})
 		stored, err := e.mem.ListLog(t.Context(), account.LogRange{Limit: account.MaxLogPage, Descending: true})
@@ -818,9 +681,9 @@ func TestAdminSecurityLog(t *testing.T) {
 		}
 	})
 	t.Run("keys", func(t *testing.T) {
-		scopedEnv := newEnv(t, scoped(scopeAdminName, "", ""))
+		scopedEnv := newEnv(t, envOptions{})
 		scopedEnv.rootSession(t)
-		admin := scopedEnv.mintKey(t, "root@home", account.NewKey{Label: "admin", Rights: []string{scopeAdminName}})
+		admin := scopedEnv.mintKey(t, "root@home", account.NewKey{Label: "admin", Rights: []string{scopeUsersName}})
 		read := scopedEnv.mintKey(t, "root@home", account.NewKey{Label: "read", Rights: []string{"read"}})
 		decoded[SecurityLogView](t, scopedEnv, do(scopedEnv.route(t, "authAdminSecurityLog"), withBearer(scopedEnv.securityLog(t, ""), admin.Plaintext)), http.StatusOK)
 		scopedEnv.requireRefused(t, do(scopedEnv.route(t, "authAdminSecurityLog"), withBearer(scopedEnv.securityLog(t, ""), read.Plaintext)), access.CodeRightRequired)
@@ -833,7 +696,7 @@ func TestAdminSecurityLog(t *testing.T) {
 
 		open := newEnv(t, envOptions{})
 		open.rootSession(t)
-		k := open.mintKey(t, "root@home", account.NewKey{Label: "ci"})
+		k := open.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 		open.requireRefused(t, do(open.route(t, "authAdminSecurityLog"), withBearer(open.securityLog(t, ""), k.Plaintext)), access.CodePersonRequired)
 	})
 }
