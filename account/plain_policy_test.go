@@ -113,7 +113,7 @@ func TestNoCredentialOverPlainHTTP(t *testing.T) {
 }
 
 // TestNoKeyOverPlainHTTP is the key half of the one plain rule (RFC 6750
-// sec. 5.2: a bearer token only over TLS): an API key carrying every scope,
+// sec. 5.2: a bearer token only over TLS): an API key carrying every right,
 // on a plain request, is refused by every operation a key may call, before
 // any store call.
 func TestNoKeyOverPlainHTTP(t *testing.T) {
@@ -126,7 +126,7 @@ func TestNoKeyOverPlainHTTP(t *testing.T) {
 			t.Parallel()
 			w := newOpWorld(t, worldOptions{limiter: limitsOfOne})
 			w.client = plainClientOf()
-			p, _ := w.keyPrincipalFor(t, w.authn, w.root, time.Time{}, nil, scopeUsers, scopeUsers, scopeKeys)
+			p, _ := w.keyPrincipalFor(t, w.authn, w.root, time.Time{}, nil, access.RightUsers, access.RightAPIKeys)
 			p.Secure = false
 			call := op.prep(t, w, p)
 			w.fs.resetRecord()

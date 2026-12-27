@@ -19,9 +19,9 @@ type censusPrincipal struct {
 }
 
 func censusPrincipals() []censusPrincipal {
-	key := func(user func(w *opWorld) *access.User, scopes ...string) func(t *testing.T, w *opWorld) access.Principal {
+	key := func(user func(w *opWorld) *access.User, rights ...string) func(t *testing.T, w *opWorld) access.Principal {
 		return func(t *testing.T, w *opWorld) access.Principal {
-			p, _ := w.keyPrincipalFor(t, w.authn, user(w), time.Time{}, nil, scopes...)
+			p, _ := w.keyPrincipalFor(t, w.authn, user(w), time.Time{}, nil, rights...)
 			return p
 		}
 	}
@@ -37,7 +37,7 @@ func censusPrincipals() []censusPrincipal {
 		{name: "unscoped_key", make: key(root)},
 		{name: "users_key_of_a_plain_user", make: key(alice, usersKey...)},
 		{name: "users_key", make: key(root, usersKey...)},
-		{name: "keys_key", make: key(root, scopeKeys)},
+		{name: "keys_key", make: key(root, access.RightAPIKeys)},
 		{name: "custom_none", make: func(t *testing.T, w *opWorld) access.Principal { return w.customPrincipal(t, "agent", 0) }},
 		{name: "custom_every", make: func(t *testing.T, w *opWorld) access.Principal {
 			return w.customPrincipal(t, "agent", 0, adminRights...)

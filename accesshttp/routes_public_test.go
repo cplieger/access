@@ -104,7 +104,7 @@ func TestRouteAuthSetupPassword(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.requireLoggedIn(t, do(e.route(t, "authSetupPassword"), e.post(t, "authSetupPassword", setupPasswordBody(t, ""))), "owner@home")
 		if u := e.user(t, "owner@home"); !u.May(access.RightUsers) {
-			t.Errorf("role %s, want admin", u.Rights)
+			t.Errorf("rights %s, want admin", u.Rights)
 		}
 	})
 	t.Run("with_token", func(t *testing.T) {
@@ -195,7 +195,7 @@ func TestRouteAuthInviteAcceptPassword(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.requireLoggedIn(t, do(e.route(t, "authInviteAcceptPassword"), e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), testPassword))), "invitee@home")
 		if u := e.user(t, "invitee@home"); u.May(access.RightUsers) {
-			t.Errorf("role %s, want the invite's user", u.Rights)
+			t.Errorf("rights %s, want the invite's user", u.Rights)
 		}
 	})
 	t.Run("single_owner", func(t *testing.T) {

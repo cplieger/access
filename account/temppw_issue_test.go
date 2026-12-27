@@ -18,7 +18,7 @@ import (
 var shownForm = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$`)
 
 // issueFixture is a second-factor fixture whose Rules carry the key
-// scopes.
+// rights.
 func issueFixture(t *testing.T, r account.Rules, policy account.Policy) *sfFixture {
 	t.Helper()
 	return newSF(t, r, pwOptions{options: keyOptions(options{}, policy)})

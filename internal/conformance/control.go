@@ -200,7 +200,7 @@ func (w *world) credential(ctx context.Context, in credentialRequest) (credentia
 	case "every_right_key":
 		return bearer(adminRights)
 	case "other_right_key":
-		return bearer([]string{"read"})
+		return bearer([]string{rightRead})
 	case "stale_session":
 		return cookie(time.Hour)
 	case "session":

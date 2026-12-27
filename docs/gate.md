@@ -5,7 +5,7 @@ The `access/gate` package guards the routes of your own app with an `access.Auth
 ```go
 g, err := gate.New(gate.Config{Authenticator: authn, Errors: writeError}, []gate.Route{
 	{Name: "me", Method: http.MethodGet, Path: "/api/me", Class: gate.Session},
-	{Name: "notify", Method: http.MethodPost, Path: "/api/notify", Class: gate.Key, Scope: "notify"},
+	{Name: "notify", Method: http.MethodPost, Path: "/api/notify", Class: gate.Key, Right: "notify"},
 }, map[string]http.Handler{"me": me, "notify": notify})
 ```
 
@@ -16,7 +16,7 @@ g, err := gate.New(gate.Config{Authenticator: authn, Errors: writeError}, []gate
 - a `Method` other than GET, POST, PUT, PATCH or DELETE;
 - a `Path` that does not start with `/`, is not clean, names a host, ends in `/`, holds `{$}` anywhere but the root row `/{$}`, or has a segment that does not percent-decode or decodes to `.`, `..` or text holding `/` or `\`, since such a row could match only paths the gate refuses ([Matching](#matching));
 - two rows with one method and path, or patterns `http.ServeMux` refuses to register together;
-- a `Scope` on a `Public` or `Session` row, none on a `Scoped` row, or one that is not a single [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750#section-3) scope-token (printable ASCII other than space, `"` and `\`);
+- a `Right` on a `Public` row, or one that is not a single [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750#section-3) scope-token (printable ASCII other than space, `"` and `\`);
 - `Passive` on a `Public` row;
 - a row with no handler, or a handler with no row.
 
@@ -24,26 +24,26 @@ The gate serves its rows and nothing else. A route with no row cannot be reached
 
 ## The classes
 
-Every class but `Public` runs `Authenticator.Authenticate`, under `access.Passive` when the row sets `Passive`, so a polling route verifies a session without counting as activity. No principal passes a class implicitly: the bypass principal and a custom verifier's principal pass only where `Allow` admits them. Only once the row's class admits an API key does the gate record the key's use (`Authenticator.RecordUse`), so a key a row refuses changes nothing, a rotated key's overlap included, and a refusal by the route's own handler after that keeps the record; a failed first-use write while the previous secret still verifies is answered 503 `accounts_unavailable`.
+Every class but `Public` runs `Authenticator.Authenticate`, under `access.Passive` when the row sets `Passive`, so a polling route verifies a session without counting as activity. No principal passes a class implicitly: a custom verifier's principal has no right, so it passes only an `Either` row that asks for none, and your handler decides the rest. Only once the row's class admits an API key does the gate record the key's use (`Authenticator.RecordUse`), so a key a row refuses changes nothing, a rotated key's overlap included, and a refusal by the route's own handler after that keeps the record; a failed first-use write while the previous secret still verifies is answered 503 `accounts_unavailable`.
 
 | Class | Admits | Refuses |
 | --- | --- | --- |
 | `Public` | every request, with nothing read | nothing. A revoked or unknown credential reaches it as no credential does |
-| `Session` | a full session | anything else: 403 `person_required` |
-| `Key` | an API key, and when the row has a `Scope`, one `Allow` admits | a principal that is not an API key, a custom verifier's included: 403 `auth_key_required`, before `Allow` runs. A key `Allow` refuses: 403 `auth_scope_required` |
-| `Scoped` | a principal `Allow` admits | an API key: 403 `auth_scope_required`. Any other principal: 403 `auth_forbidden` |
+| `Session` | a full session, with the right when the row names one | anything else: 403 `person_required`. A session without the right: 403 `auth_right_required` |
+| `Key` | an API key, with the right when the row names one | a principal that is not an API key: 403 `auth_key_required`. A key without the right: 403 `auth_right_required` |
+| `Either` | a session, an API key or another principal, with the right when the row names one | anybody without the right: 403 `auth_right_required` |
 
-`Config.Allow` decides a `Scoped` row and a `Key` row with a `Scope`, for sessions and keys alike, so a scope lattice or a role cap is yours to write. Left nil, it admits an admin's full session, and an admin's API key holding the row's scope. A user without the admin role then passes no `Scoped` row, and no `Key` row with a `Scope`. An app that gives such users one of these rows writes its own `Allow`, which then decides alone: beyond the default, the gate compares no scopes itself.
+A row asks `Principal.May` for its `Right`. An owner has every right, another person what was ticked for them, and a key what was ticked for it and its user has too. The bypass principal has every right, and passes a `Session` or `Key` row no more than anybody without a session or a key does. The right is one your app lists in `account.Config.Rights` ([Rights](configuration.md#rights)); the gate does not know that list, so a row with a misspelt right admits only owners.
 
 Every authenticating row also answers a credential `Authenticate` refuses, mapped by `access.ErrorFor`: 401 `auth_required` with no credential, `auth_session_expired` for a session cookie whose session is gone, `auth_key_invalid` for a refused API key, `auth_invalid_credentials` for any other refused credential, 403 `auth_https_required` for any plain request, before the origin check and before a credential is read ([HTTPS only](plain-http.md)), and 400 `auth_mixed_credentials` for a request carrying both the session cookie and a Bearer credential, or two `Authorization` lines ([A cookie and a key on one request](#a-cookie-and-a-key-on-one-request)). A store failure is 503 `accounts_unavailable` with `Retry-After: 5`, logged at WARN. An error `ErrorFor` does not map to one of these codes, which only a custom verifier returns, is 503 `accounts_unavailable` too, logged at ERROR, and when it carries the request's own ended context it is the client walking away, logged at DEBUG. Each line names the route and the error's Go type as `err_class`, never the error's text, which a store driver fills with connection strings. The gate writes these lines to `Config.Logger`, which is `slog.Default()` when nil. It does not use the `Authenticator`'s `Logger`, so pass the same logger to both. The handler never runs for a refused request. The auth routes admit through the same code: the plain refusal, `Authenticate` under `Passive`, this mapping, its log lines and the refusals it audits are one implementation, so a gate row and an `accesshttp` route answer each principal alike.
 
 API keys are read from the `Authorization: Bearer` header only.
 
-A `Session` or `Scoped` row whose method is not GET refuses a plain request with 403 `auth_https_required` first, then checks that the request came from your app's own origin, as every unsafe auth route does, and refuses any other with 403 `auth_cross_origin` before its credential is read. It passes a request carrying `Sec-Fetch-Site: same-origin`, which every current browser sends on a same-origin fetch ([Fetch Metadata](https://www.w3.org/TR/fetch-metadata/)), and refuses `same-site`, `none` and `cross-site`. With no `Sec-Fetch-Site`, it passes one `Origin` header equal to an origin `Config.Origins` answers, compared by scheme, host and port after `access.ParseOrigin` folds case and drops a default port ([RFC 6454 section 5](https://www.rfc-editor.org/rfc/rfc6454#section-5)); with `Config.Origins` nil, none does. An app that runs `account` sets `Config.Origins` to `Service.Origins`, so its rows admit the origins the auth routes admit ([Rules](configuration.md#rules)). A request carrying neither header passes only with an `Authorization: Bearer` credential, which a browser never attaches by itself, so a client outside a browser that sends a key needs no header; one that writes through the session cookie sends `Sec-Fetch-Site: same-origin`. A `Key` row admits no session, so it needs no check.
+A `Session` or `Either` row whose method is not GET refuses a plain request with 403 `auth_https_required` first, then checks that the request came from your app's own origin, as every unsafe auth route does, and refuses any other with 403 `auth_cross_origin` before its credential is read. It passes a request carrying `Sec-Fetch-Site: same-origin`, which every current browser sends on a same-origin fetch ([Fetch Metadata](https://www.w3.org/TR/fetch-metadata/)), and refuses `same-site`, `none` and `cross-site`. With no `Sec-Fetch-Site`, it passes one `Origin` header equal to an origin `Config.Origins` answers, compared by scheme, host and port after `access.ParseOrigin` folds case and drops a default port ([RFC 6454 section 5](https://www.rfc-editor.org/rfc/rfc6454#section-5)); with `Config.Origins` nil, none does. An app that runs `account` sets `Config.Origins` to `Service.Origins`, so its rows admit the origins the auth routes admit ([Rules](configuration.md#rules)). A request carrying neither header passes only with an `Authorization: Bearer` credential, which a browser never attaches by itself, so a client outside a browser that sends a key needs no header; one that writes through the session cookie sends `Sec-Fetch-Site: same-origin`. A `Key` row admits no session, so it needs no check.
 
 An admitted request runs its handler with the principal in its context: `gate.Principal(r.Context())` returns it, and reports false on a `Public` row.
 
-A handler that refuses the request itself, such as a person asking for another person's file, answers with `gate.Refuse(w, r, e)` and returns. It records the refusal and answers it in one call, so the two cannot diverge: `Config.Audit` gets a `gate.forbidden` event first ([The audit](#the-audit)), then your `ErrorWriter` gets `e` behind the same `Cache-Control: no-store`, challenge and `Retry-After` headers as every gate refusal. An `auth_scope_required` challenge names no scope, since the scope your handler checked is its own. `Refuse` panics on a request no gate row served, a wiring fault the first such request shows.
+A handler that refuses the request itself, such as a person asking for another person's file, answers with `gate.Refuse(w, r, e)` and returns. It records the refusal and answers it in one call, so the two cannot diverge: `Config.Audit` gets a `gate.forbidden` event first ([The audit](#the-audit)), then your `ErrorWriter` gets `e` behind the same `Cache-Control: no-store`, challenge and `Retry-After` headers as every gate refusal. Where only the content of a request shows that it needs a second right, refuse with `access.RightRequired(right, nil)`, which names it. `Refuse` panics on a request no gate row served, a wiring fault the first such request shows.
 
 ## A cookie and a key on one request
 
@@ -81,16 +81,16 @@ The gate never serves the auth routes, so nothing authenticates an auth route tw
 
 - Every row: `method_not_allowed`.
 - Every row but `Public`: `auth_required`, `auth_session_expired`, `auth_invalid_credentials`, `auth_key_invalid`, `auth_https_required`, `accounts_unavailable` and `auth_mixed_credentials`.
-- `Session`: `person_required`, and `auth_cross_origin` when its method is not GET.
-- `Key`: `auth_key_required`, and `auth_scope_required` with a `Scope`.
-- `Scoped`: `auth_scope_required` and `auth_forbidden`, and `auth_cross_origin` when its method is not GET.
+- `Session`: `person_required`, `auth_right_required` with a `Right`, and `auth_cross_origin` when its method is not GET.
+- `Key`: `auth_key_required`, and `auth_right_required` with a `Right`.
+- `Either`: `auth_right_required` with a `Right`, and `auth_cross_origin` when its method is not GET.
 
 ## The challenge
 
-Before your `ErrorWriter` runs, the gate calls `Authenticator.Challenge` with the refusal and the row's scope, so every 401 carries a `WWW-Authenticate` header, where `R` is `Config.Realm`:
+Before your `ErrorWriter` runs, the gate calls `Authenticator.Challenge` with the refusal, so every 401 carries a `WWW-Authenticate` header, where `R` is `Config.Realm`:
 
 - `auth_key_invalid`: `Bearer realm="R", error="invalid_token"`, the only answer that tells a client to discard its token;
-- `auth_scope_required`: `Bearer realm="R", error="insufficient_scope", scope="S"`, naming the row's scope;
+- `auth_right_required`: `Bearer realm="R", error="insufficient_scope", scope="S"`, where `S` is the right that is missing;
 - `auth_mixed_credentials`: `Bearer realm="R", error="invalid_request"`, [RFC 6750 §3.1](https://www.rfc-editor.org/rfc/rfc6750#section-3.1)'s code for a request that sends its token more than one way;
 - every other 401, and `auth_key_required`: `Bearer realm="R"`, as [RFC 6750 §3](https://www.rfc-editor.org/rfc/rfc6750#section-3) gives a request that carries no Bearer token.
 
@@ -114,7 +114,7 @@ Set `Config.Audit` to receive one `access.AuditEvent` for each refusal of a pres
 
 `key_retired` lasts until the store clears the previous secret, which the account sweep does once it can no longer verify, or until the key is rotated again. After that the old secret is `key_unknown`. `key_expired` is also the reason `account` refuses to rotate an expired key with, since both name the same fact.
 
-`gate.forbidden` (`gate.KindForbidden`) is a 403. Its `Reason` is `person_required`, `key_required`, `scope_required` or `forbidden` for a principal the row's class refuses. A refusal your handler makes through `gate.Refuse` is a `gate.forbidden` event too, whatever its status, a 404 that hides another person's record included; its `Reason` is the one you give, or your code without the `auth_` prefix when you give none, and on a `Public` row it names no principal.
+`gate.forbidden` (`gate.KindForbidden`) is a 403. Its `Reason` is `person_required`, `key_required` or `right_required` for a principal the row's class refuses. A refusal your handler makes through `gate.Refuse` is a `gate.forbidden` event too, whatever its status, a 404 that hides another person's record included; its `Reason` is the one you give, or your code without the `auth_` prefix when you give none, and on a `Public` row it names no principal.
 
 On both kinds, `Method` is `access.MethodAPIKey` for a Bearer key, your custom verifier's own method for its principal, the bypass method for the bypass principal, and empty for a session cookie. `KeyID` and `UserID` are set when the gate knows them, a `gate.forbidden` event for a session names it by `SessionID`, and `IP` is the client address `Authenticator.ClientAddr` resolves.
 

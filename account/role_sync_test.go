@@ -14,14 +14,14 @@ import (
 
 // TestSyncRightsNeedsAnUnprivilegedBase: OpenID Connect Core 1.0 section 5.1
 // makes every claim optional, and under SyncRights an absent or unreadable
-// role claim maps to the base role, so standard rule 1.12 ("a missing or
-// unreadable role claim MUST refuse the privileged access it would grant")
+// rights claim maps to the base rights, so standard rule 1.12 ("a missing or
+// unreadable rights claim MUST refuse the privileged access it would grant")
 // needs that base to be unprivileged: Validate, New and CheckRules refuse
-// SyncRights with a base role of admin, as a *RulesError on Provisioning.
+// SyncRights with a base rights of admin, as a *RulesError on Provisioning.
 func TestSyncRightsNeedsAnUnprivilegedBase(t *testing.T) {
 	t.Parallel()
-	with := func(role []string) account.Rules {
-		return account.Rules{Provisioning: account.Provisioning{Rights: role, RightsClaim: "groups", RightsByValue: map[string][]string{"ops": adminRights}, SyncRights: true}}
+	with := func(rights []string) account.Rules {
+		return account.Rules{Provisioning: account.Provisioning{Rights: rights, RightsClaim: "groups", RightsByValue: map[string][]string{"ops": adminRights}, SyncRights: true}}
 	}
 	onProvisioning := func(err error) bool {
 		re, ok := errors.AsType[*account.RulesError](err)
@@ -43,13 +43,13 @@ func TestSyncRightsNeedsAnUnprivilegedBase(t *testing.T) {
 		}
 		t.Errorf("New(SyncRights, Role admin) = %v, want a *RulesError on Provisioning", err)
 	}
-	for _, role := range [][]string{nil, userRights} {
-		r := with(role)
+	for _, rights := range [][]string{nil, userRights} {
+		r := with(rights)
 		if err := r.Validate(); err != nil {
-			t.Errorf("Validate(SyncRights, Role %q) = %v, want nil", role, err)
+			t.Errorf("Validate(SyncRights, Role %q) = %v, want nil", rights, err)
 		}
 		if err := f.svc.CheckRules(t.Context(), f.mem, r); err != nil {
-			t.Errorf("CheckRules(SyncRights, Role %q) = %v, want nil", role, err)
+			t.Errorf("CheckRules(SyncRights, Role %q) = %v, want nil", rights, err)
 		}
 	}
 	if err := (account.Rules{Provisioning: account.Provisioning{Rights: adminRights, Enabled: true}}).Validate(); err != nil {
@@ -62,13 +62,13 @@ func TestSyncRightsNeedsAnUnprivilegedBase(t *testing.T) {
 type syncPath func(t *testing.T, raw string) (f *oidcFixture, alice *access.User, phone access.Session, signed func() access.Session)
 
 // TestRoleSyncOnEveryPath: standard rule 1.12 ("With SyncRights, a sign-in whose
-// role claim is missing or unreadable takes the base role, and a change of role
+// rights claim is missing or unreadable takes the base rights, and a change of rights
 // ends the user's other sessions in the same write") on each single sign-on
 // path that signs a linked account in: a sign-in, the admin link's recovery
 // sign-in and a step-up, the only single sign-on renewal. A claim absent, null,
 // of another shape (OpenID Connect Core 1.0 section 5.1) or without the admin
 // value demotes a linked admin, whose demotion withdraws the open admin
-// invite; the admin value keeps the role, every session and the invite.
+// invite; the admin value keeps the rights, every session and the invite.
 func TestRoleSyncOnEveryPath(t *testing.T) {
 	t.Parallel()
 	paths := map[string]syncPath{
@@ -96,13 +96,13 @@ func TestRoleSyncOnEveryPath(t *testing.T) {
 				mark, generation := len(f.events.all()), storedUser(t, f.mem, alice.ID).RecoveryGeneration
 				sess := signed()
 				if got := storedUser(t, f.mem, alice.ID).Rights; !slices.Equal(got, tc.want) {
-					t.Errorf("alice's role = %s, want %s", got, tc.want)
+					t.Errorf("alice's rights = %s, want %s", got, tc.want)
 				}
 				demoted := !slices.Equal(tc.want, adminRights)
 				// Raised, it ends a temporary password's step already open
 				// (TestTicketRecoveryGeneration).
 				if raised := storedUser(t, f.mem, alice.ID).RecoveryGeneration > generation; demoted && !raised {
-					t.Errorf("the change of role left alice's RecoveryGeneration at %d", generation)
+					t.Errorf("the change of rights left alice's RecoveryGeneration at %d", generation)
 				}
 				if usable := inviteUsable(t, f.mem, invite); usable == demoted {
 					t.Errorf("the open admin invite is usable: %t, want %t", usable, !demoted)
@@ -130,7 +130,7 @@ func TestRoleSyncOnEveryPath(t *testing.T) {
 				}
 				switch {
 				case !demoted && len(synced) != 0:
-					t.Errorf("role_synced = %+v, want none for a kept role", synced)
+					t.Errorf("role_synced = %+v, want none for a kept rights", synced)
 				case demoted && (len(synced) != 1 || synced[0].UserID != alice.ID || !slices.Equal(synced[0].Removed, onlyUsers) || synced[0].Added != nil || !slices.Equal(synced[0].SessionIDs, []string{phone.ID})):
 					t.Errorf("role_synced = %+v, want one for alice to %s naming the phone's session %s", synced, tc.want, phone.ID)
 				}
@@ -145,7 +145,7 @@ func TestRoleSyncOnEveryPath(t *testing.T) {
 	}
 }
 
-// syncRules maps the groups claim's "ops" to an admin with the base role
+// syncRules maps the groups claim's "ops" to an admin with the base rights
 // user, syncing at each sign-in.
 func syncRules(r *account.Rules) {
 	r.Provisioning = account.Provisioning{Enabled: r.Provisioning.Enabled, Rights: userRights, RightsClaim: "groups", RightsByValue: map[string][]string{"ops": adminRights}, SyncRights: true}
@@ -211,7 +211,7 @@ func syncAdminLink(t *testing.T, raw string) (*oidcFixture, *access.User, access
 }
 
 // syncStepUp steps alice's own session up through single sign-on; the
-// stepped-up session must then authenticate under the synced role.
+// stepped-up session must then authenticate under the synced rights.
 func syncStepUp(t *testing.T, raw string) (*oidcFixture, *access.User, access.Session, func() access.Session) {
 	f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: groupsClaim(raw)}), pwOptions{rules: rulesWith(syncRules)})
 	mustOwner(t, f.mem, "root@home")

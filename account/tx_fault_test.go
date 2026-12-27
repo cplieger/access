@@ -174,7 +174,7 @@ func burden(t *testing.T, w *opWorld, u *access.User) {
 	lockBoth(t, w, u)
 }
 
-// usersKey is a key of root's carrying both permission scopes, minted
+// usersKey is a key of root's carrying both permission rights, minted
 // out of band, with its principal.
 func (w *opWorld) usersKey(t *testing.T) minted {
 	t.Helper()

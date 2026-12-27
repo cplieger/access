@@ -33,10 +33,12 @@ const (
 	password = "correct-horse-battery-staple-9" // gitleaks:allow (test fixture password)
 )
 
+const rightRead = "read"
+
 // What people may do in this app: read, make keys, manage users.
 var (
-	userRights  = []string{"read", access.RightAPIKeys}
-	adminRights = []string{"read", access.RightUsers, access.RightAPIKeys}
+	userRights  = []string{rightRead, access.RightAPIKeys}
+	adminRights = []string{rightRead, access.RightUsers, access.RightAPIKeys}
 )
 
 var quiet = slog.New(slog.DiscardHandler)
@@ -147,8 +149,9 @@ func newWorld(ctx context.Context, sp spec, o resetRequest) (*world, error) {
 			}
 		},
 		Rights: []account.Right{
-			{Name: "read", Label: "Read", Allows: "Read everything."},
-			{Name: access.RightUsers}, {Name: access.RightAPIKeys},
+			{Name: rightRead, Label: "Read", Allows: "Read everything."},
+			{Name: access.RightUsers},
+			{Name: access.RightAPIKeys},
 		},
 		FailureKey: []byte("conformance-test-failure-key-32b"),
 		Logger:     quiet,

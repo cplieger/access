@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 )
 
@@ -47,8 +48,8 @@ func TestShutdownEveryOperation(t *testing.T) {
 			t.Fatalf("Shutdown = %v", err)
 		}
 		closed(t, w, "RequireRecentAuth", func() error { return w.svc.RequireRecentAuth(p) })
-		closed(t, w, "RequireKeyRight", func() error { return w.svc.RequireKeyRight(p, scopeUsers) })
-		closed(t, w, "RequireRecentOrKeyRight", func() error { return w.svc.RequireRecentOrKeyRight(p, scopeUsers) })
+		closed(t, w, "RequireKeyRight", func() error { return w.svc.RequireKeyRight(p, access.RightUsers) })
+		closed(t, w, "RequireRecentOrKeyRight", func() error { return w.svc.RequireRecentOrKeyRight(p, access.RightUsers) })
 	})
 	t.Run("out_of_band", func(t *testing.T) {
 		t.Parallel()

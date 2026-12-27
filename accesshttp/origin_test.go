@@ -26,7 +26,7 @@ func TestExactOriginMounted(t *testing.T) {
 	e.createUser(t, "alice@home", userRights)
 	e.createUser(t, "root@home", adminRights)
 	cookie := e.sessionCookie(t, "alice@home")
-	key := e.mintKey(t, "root@home", account.NewKey{Label: "cli", Rights: []string{scopeKeysName}})
+	key := e.mintKey(t, "root@home", account.NewKey{Label: "cli", Rights: []string{access.RightAPIKeys}})
 	type target struct {
 		route, path, body string
 		creds             func(*http.Request)

@@ -19,7 +19,7 @@ const newPassword = "another-horse-battery-staple-7"
 // otherSessionID is a well-formed session ID no session has.
 const otherSessionID = "00000000000000000000000000000000"
 
-// aliceSession stores RoleUser alice and returns her full password session.
+// aliceSession stores a plain user alice and returns her full password session.
 func (e *env) aliceSession(t testing.TB) *http.Cookie {
 	t.Helper()
 	e.createUser(t, "alice@home", userRights)
@@ -589,7 +589,7 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 	byKey := func(name, body string) scenario {
 		return scenario{opts: refused, arrange: func(t *testing.T, e *env) *http.Request {
 			e.rootSession(t)
-			k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{scopeKeysName}})
+			k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{access.RightAPIKeys}})
 			return withBearer(e.at(t, name, strconv.FormatInt(k.Key.ID, 10), body), k.Plaintext)
 		}}
 	}

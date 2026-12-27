@@ -67,7 +67,7 @@ func TestTokensListsLiveTokens(t *testing.T) {
 	}
 	up := w.f.sessionPrincipal(t, w.alice, time.Now())
 	if _, err := w.f.svc.Tokens(ctx, up); !errors.Is(err, account.ErrPolicyRefused) {
-		t.Errorf("Tokens from a RoleUser session = %v, want ErrPolicyRefused", err)
+		t.Errorf("Tokens from a user without users session = %v, want ErrPolicyRefused", err)
 	}
 	if _, err := w.f.svc.Tokens(ctx, w.key(t, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}}).p); !errors.Is(err, account.ErrRightRequired) {
 		t.Errorf("Tokens from a key without users = %v, want ErrRightRequired", err)

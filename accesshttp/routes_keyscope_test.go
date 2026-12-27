@@ -16,16 +16,16 @@ import (
 	"github.com/cplieger/go/errcode"
 )
 
-// A key under CreateKeysScope lists, renames and revokes its
-// own user's keys, and a key under AdminScope reads SSO readiness; a key
-// without the scope is refused before the operation.
+// A key under the right api_keys lists, renames and revokes its
+// own user's keys, and a key under the right users reads SSO readiness; a key
+// without the right is refused before the operation.
 func TestKeyScopeRoutes(t *testing.T) {
 	t.Parallel()
 	t.Run("own_keys_by_key", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
 		e.rootSession(t)
-		k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{scopeKeysName}})
+		k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{access.RightAPIKeys}})
 		sibling := e.mintKey(t, "root@home", account.NewKey{Label: "agent", Rights: []string{"read"}})
 		id := strconv.FormatInt(sibling.Key.ID, 10)
 		if w := do(e.route(t, "authKeys"), withBearer(e.at(t, "authKeys", "", ""), k.Plaintext)); w.Code != http.StatusOK {
@@ -38,7 +38,7 @@ func TestKeyScopeRoutes(t *testing.T) {
 			t.Errorf("DELETE /apikeys/{id} by key = %d %s", w.Code, w.Body)
 		}
 	})
-	t.Run("own_keys_without_the_scope", func(t *testing.T) {
+	t.Run("own_keys_without_the_right", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
 		e.rootSession(t)
@@ -50,7 +50,7 @@ func TestKeyScopeRoutes(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
 		e.rootSession(t)
-		k := e.mintKey(t, "root@home", account.NewKey{Label: "ops", Rights: []string{scopeUsersName}})
+		k := e.mintKey(t, "root@home", account.NewKey{Label: "ops", Rights: []string{access.RightUsers}})
 		if w := do(e.route(t, "authAdminSSOReadiness"), withBearer(e.at(t, "authAdminSSOReadiness", "", ""), k.Plaintext)); w.Code != http.StatusOK {
 			t.Errorf("GET /sso/readiness by an AdminScope key = %d %s", w.Code, w.Body)
 		}
@@ -79,7 +79,7 @@ func TestMixedCredentialsMounted(t *testing.T) {
 	e.useIdP(t, accesstest.IdPOptions{}, nil)
 	e.createUser(t, "root@home", adminRights)
 	cookie := e.sessionCookie(t, "root@home")
-	key := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{scopeUsersName, scopeUsersName, scopeKeysName}})
+	key := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{access.RightUsers, access.RightAPIKeys}})
 	activity := func(t *testing.T) time.Time {
 		t.Helper()
 		s, found, err := e.mem.SessionByHash(t.Context(), access.SessionHash(cookie.Value))
@@ -131,16 +131,16 @@ func TestMixedCredentialsMounted(t *testing.T) {
 
 // TestKeyOnPersonOnlyRoutePersonRequired: a key on a person-only route is
 // refused with 403 person_required before any effect (the standard's rule
-// 4.3; RFC 9110 sec. 15.5.4), even one holding every scope. No effect
+// 4.3; RFC 9110 sec. 15.5.4), even one holding every right. No effect
 // includes the key's recorded use: a rotated key's new secret sent there
 // leaves the previous secret verifying (rule 3.6).
 func TestKeyOnPersonOnlyRoutePersonRequired(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	e.createUser(t, "root@home", adminRights)
 	e.sessionCookie(t, "root@home")
-	scopes := []string{scopeUsersName, scopeUsersName, scopeKeysName}
-	key := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: scopes})
-	old := e.mintKey(t, "root@home", account.NewKey{Label: "rotating", Rights: scopes})
+	rights := []string{access.RightUsers, access.RightAPIKeys}
+	key := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: rights})
+	old := e.mintKey(t, "root@home", account.NewKey{Label: "rotating", Rights: rights})
 	rotated, err := e.svc.RotateAPIKey(t.Context(), account.OutOfBand("test"), old.Key.ID)
 	if err != nil {
 		t.Fatalf("RotateAPIKey: %v", err)
@@ -203,7 +203,7 @@ func TestAdminKeyRevokeGuardsTarget(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	cookie := e.rootSession(t)
 	e.createUser(t, "kim@home", adminRights)
-	actor := e.mintKey(t, "kim@home", account.NewKey{Label: "ops", Rights: []string{scopeUsersName}})
+	actor := e.mintKey(t, "kim@home", account.NewKey{Label: "ops", Rights: []string{access.RightUsers}})
 	revoke := func(t *testing.T, id int64, r ...*http.Cookie) *httptest.ResponseRecorder {
 		t.Helper()
 		req := e.at(t, "authAdminKeyRevoke", strconv.FormatInt(id, 10), "", r...)

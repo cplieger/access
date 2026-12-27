@@ -90,11 +90,11 @@ func TestSecurityLog(t *testing.T) {
 			{name: "admin_session", p: func(t *testing.T) access.Principal {
 				return f.sessionPrincipal(t, admin, time.Now())
 			}},
-			{name: "admin_scope_key", p: func(t *testing.T) access.Principal { return f.keyPrincipal(t, admin, scopeUsers) }},
+			{name: "admin_right_key", p: func(t *testing.T) access.Principal { return f.keyPrincipal(t, admin, access.RightUsers) }},
 			{name: "user_session", want: account.ErrPolicyRefused, p: func(t *testing.T) access.Principal {
 				return f.sessionPrincipal(t, user, time.Now())
 			}},
-			{name: "key_without_users", want: account.ErrRightRequired, p: func(t *testing.T) access.Principal { return f.keyPrincipal(t, admin, scopeKeys) }},
+			{name: "key_without_users", want: account.ErrRightRequired, p: func(t *testing.T) access.Principal { return f.keyPrincipal(t, admin, access.RightAPIKeys) }},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				_, err := f.svc.SecurityLog(t.Context(), tc.p(t), account.LogFilter{})
@@ -636,7 +636,7 @@ func TestSecurityLogNeverWaits(t *testing.T) {
 }
 
 // TestSecurityLogRefusesOwnKey: a key reads the security log only as an
-// admin-scope key, never its own user's or its own entries through a
+// admin-right key, never its own user's or its own entries through a
 // filter, since a stream and the API are one surface (standard rule 3.11;
 // ASVS 5.0 V8.2.2).
 func TestSecurityLogRefusesOwnKey(t *testing.T) {
@@ -646,14 +646,14 @@ func TestSecurityLogRefusesOwnKey(t *testing.T) {
 	for _, tc := range []struct {
 		want   error
 		name   string
-		scopes []string
+		rights []string
 	}{
 		{name: "no_right", want: account.ErrRightRequired},
-		{name: "users_its_user_lacks", want: account.ErrRightRequired, scopes: []string{scopeUsers}},
+		{name: "users_its_user_lacks", want: account.ErrRightRequired, rights: []string{access.RightUsers}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			p := f.keyPrincipal(t, alice, tc.scopes...)
+			p := f.keyPrincipal(t, alice, tc.rights...)
 			appendEvents(t, f.mem, account.Event{Kind: account.EventKeyMinted, UserID: alice.ID, Actor: account.EventActor{UserID: alice.ID, KeyID: p.KeyID}})
 			for name, filter := range map[string]account.LogFilter{
 				"own_user": {UserID: alice.ID},

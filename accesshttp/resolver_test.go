@@ -192,7 +192,7 @@ func TestSetupProvenanceHTTP(t *testing.T) {
 				t.Fatalf("status %d errors %+v, want a token-free setup", w.Code, e.errs.all())
 			}
 			if u := e.user(t, "owner@home"); !u.May(access.RightUsers) {
-				t.Errorf("owner role %s, want admin", u.Rights)
+				t.Errorf("owner rights %s, want admin", u.Rights)
 			}
 		})
 	}

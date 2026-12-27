@@ -116,7 +116,7 @@ func requireEnded(t *testing.T, f *sfFixture, err error, u *access.User, sets in
 // (RFC 6749 §10.5; OWASP Forgot Password Cheat Sheet), and a recovery or a
 // change to the account voids every outstanding one (OWASP, "Account
 // Recovery After Suspected Compromise"). A copy of its ticket taken before a
-// reissue, SetPassword, or a role, owner or enabled-state change completes
+// reissue, SetPassword, or a rights, owner or enabled-state change completes
 // nothing, and every finish raises the generation itself.
 func TestTicketRecoveryGeneration(t *testing.T) {
 	t.Parallel()
@@ -169,7 +169,7 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		resume := copied(t, f, h, pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket)
 		admin := adminRights
 		if _, err := f.svc.UpdateUser(t.Context(), f.sessionPrincipal(t, root, time.Now()), alice.ID, account.UserChange{Rights: &admin}); err != nil {
-			t.Fatalf("UpdateUser(role) = %v", err)
+			t.Fatalf("UpdateUser(rights) = %v", err)
 		}
 		requireEnded(t, f, resume(), alice, 0)
 	})
@@ -194,10 +194,10 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		})
 		admin := adminRights
 		if _, err := f.svc.UpdateUser(t.Context(), f.sessionPrincipal(t, root, time.Now()), alice.ID, account.UserChange{Rights: &admin}); err != nil {
-			t.Fatalf("UpdateUser(role) = %v", err)
+			t.Fatalf("UpdateUser(rights) = %v", err)
 		}
 		if err := resume(); !errors.Is(err, access.ErrTokenInvalid) {
-			t.Errorf("a first enrolment finished after a change of role = %v, want ErrTokenInvalid", err)
+			t.Errorf("a first enrolment finished after a change of rights = %v, want ErrTokenInvalid", err)
 		}
 		if _, found := totpRecord(t, f.mem, alice.ID); found {
 			t.Error("the ended enrolment bound the authenticator app")

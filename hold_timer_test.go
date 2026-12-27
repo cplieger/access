@@ -193,7 +193,7 @@ func TestHoldStepUpLapseKeeps(t *testing.T) {
 }
 
 // TestHoldEndsWhenItsViewChanges checks the standard's rules 2.10 and 3.11,
-// a held reader whose role, owner flag or set of scopes changes reconnects
+// a held reader whose rights, owner flag or set of rights changes reconnects
 // with its new view: a change made in the store, which raises no
 // event, ends the hold at the next recheck even though the route still
 // admits it, with the cause ErrHoldEnded alone, which ErrorFor does not map.
@@ -204,10 +204,10 @@ func TestHoldEndsWhenItsViewChanges(t *testing.T) {
 		key    bool
 		change func(u *User, k *Key)
 	}{
-		{"a session's role", false, func(u *User, _ *Key) { u.Rights = adminRights }},
-		{"a key's role", true, func(u *User, _ *Key) { u.Rights = adminRights }},
+		{"a session's rights", false, func(u *User, _ *Key) { u.Rights = adminRights }},
+		{"a key's rights", true, func(u *User, _ *Key) { u.Rights = adminRights }},
 		{"a session's owner flag", false, func(u *User, _ *Key) { u.Owner = true }},
-		{"a key's scopes", true, func(_ *User, k *Key) { k.Rights = []string{"read", "write"} }},
+		{"a key's rights", true, func(_ *User, k *Key) { k.Rights = []string{"read", "write"} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -305,7 +305,7 @@ func TestHoldKeepsItsOwnView(t *testing.T) {
 	})
 }
 
-// shuffledVerifier is a Rechecker that answers the same scopes in another
+// shuffledVerifier is a Rechecker that answers the same rights in another
 // order, or repeated, at each recheck, as one reading them from a Go map
 // may.
 type shuffledVerifier struct{ rechecks *atomic.Int32 }
@@ -320,9 +320,9 @@ func (v shuffledVerifier) Recheck(_ context.Context, p Principal) (Principal, bo
 	return p, true, nil
 }
 
-// TestHoldScopesAreASet checks that a recheck answering the hold's scopes
+// TestHoldScopesAreASet checks that a recheck answering the hold's rights
 // in another order, or with one repeated, keeps it: Principal.HasScope
-// reads scopes as a set, so neither changes what the reader may see.
+// reads rights as a set, so neither changes what the reader may see.
 func TestHoldScopesAreASet(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -331,7 +331,7 @@ func TestHoldScopesAreASet(t *testing.T) {
 		held, _ := mustHold(t, a, agentPrincipal())
 		time.Sleep(2 * DefaultHoldRecheck)
 		synctest.Wait()
-		wantHeld(t, "after rechecks answering the same scopes reordered and repeated", held)
+		wantHeld(t, "after rechecks answering the same rights reordered and repeated", held)
 		if n := rechecks.Load(); n != 3 {
 			t.Errorf("Recheck calls = %d, want 3: at Hold and at two rechecks", n)
 		}

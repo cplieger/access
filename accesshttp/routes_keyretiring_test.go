@@ -27,12 +27,12 @@ func literal(body string) func(testing.TB) string { return func(testing.TB) stri
 // writes stay open; keyReads write nothing.
 var (
 	keyIssuing = map[string]retiringRequest{
-		"authKeyCreate": {body: func(t testing.TB) string { return keyBody(t, "child", scopeKeysName) }},
+		"authKeyCreate": {body: func(t testing.TB) string { return keyBody(t, "child", access.RightAPIKeys) }},
 		"authAdminUserCreate": {body: func(t testing.TB) string {
 			return jsonBody(t, NewUserRequest{Username: "carol@home", Rights: plainRights})
 		}},
 		"authAdminInvite": {body: literal(`{"username":"invitee@home","rights":["read"]}`)},
-		// Its disable and role-only bodies stay open: account's TestGuardRetiringKeyDisableAllowed.
+		// Its disable and rights-only bodies stay open: account's TestGuardRetiringKeyDisableAllowed.
 		"authAdminUserUpdate": {target: "dave@home", body: literal(`{"enabled":true}`)},
 		"authAdminOIDCUnlink": {target: "alice@home", body: literal("")},
 	}
@@ -98,7 +98,7 @@ func TestRetiringKeyIssuesNothing(t *testing.T) {
 			if err := e.mem.SetTOTP(t.Context(), access.TOTP{UserID: e.user(t, "alice@home").ID, Sealed: "sealed", CreatedAt: time.Now()}); err != nil {
 				t.Fatalf("SetTOTP: %v", err)
 			}
-			key := e.mintKey(t, "root@home", account.NewKey{Label: "ops", Rights: []string{scopeUsersName, scopeUsersName, scopeKeysName}})
+			key := e.mintKey(t, "root@home", account.NewKey{Label: "ops", Rights: []string{access.RightUsers, access.RightAPIKeys}})
 			if _, err := e.svc.RotateAPIKey(t.Context(), account.OutOfBand("test"), key.Key.ID); err != nil {
 				t.Fatalf("RotateAPIKey: %v", err)
 			}

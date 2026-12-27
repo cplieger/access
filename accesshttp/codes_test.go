@@ -69,7 +69,7 @@ var accountSentinels = []struct {
 	{name: "identity_taken", err: account.ErrOIDCIdentityTaken, code: access.CodeIdentityTaken},
 	{name: "already_linked", err: account.ErrAlreadyLinked, code: access.CodeAlreadyLinked},
 	{name: "duplicate_credential", err: account.ErrDuplicateCredential, code: access.CodeDuplicateCredential},
-	{name: "unknown_scope", err: account.ErrUnknownRight, code: access.CodeUnknownRight},
+	{name: "unknown_right", err: account.ErrUnknownRight, code: access.CodeUnknownRight},
 	{name: "passkeys_unavailable", err: account.ErrPasskeysUnavailable, code: access.CodePasskeysUnavailable},
 	{name: "origin_refused", err: &access.OriginError{Reason: access.OriginRejectNotAllowlisted}, code: access.CodeOriginRefused},
 	{name: "ceremony_invalid", err: access.ErrCeremonyInvalid, code: access.CodeCeremonyInvalid},

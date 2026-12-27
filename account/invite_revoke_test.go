@@ -49,7 +49,7 @@ func TestRevokeInvite(t *testing.T) {
 		id := listedInvite(t, w.f, w.pr, gone)
 		alice := w.f.sessionPrincipal(t, w.alice, time.Now())
 		if err := w.f.svc.RevokeInvite(t.Context(), alice, id); !errors.As(err, new(*account.PolicyError)) {
-			t.Errorf("RevokeInvite by a RoleUser = %v, want a PolicyError", err)
+			t.Errorf("RevokeInvite by a user without users = %v, want a PolicyError", err)
 		}
 		if err := w.f.svc.RevokeInvite(t.Context(), w.pr, id); err != nil {
 			t.Fatalf("RevokeInvite = %v", err)
@@ -65,7 +65,7 @@ func TestRevokeInvite(t *testing.T) {
 		}
 		evs := eventsOf(w.f.events, account.EventInviteRevoked)
 		if len(evs) != 1 || slices.Contains(evs[0].Added, access.RightUsers) || evs[0].Actor.UserID != w.root.ID {
-			t.Errorf("EventInviteRevoked = %+v, want one, role user, by root", evs)
+			t.Errorf("EventInviteRevoked = %+v, want one, rights user, by root", evs)
 		}
 		if _, err := w.f.accept(t, kept.Plaintext); err != nil {
 			t.Errorf("the other invite = %v, want it accepted", err)

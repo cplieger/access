@@ -109,7 +109,7 @@ func TestNoSecretInLogsMounted(t *testing.T) {
 	refused("a spent ticket", post("authLoginSetPassword", jsonBody(t, SetPasswordRequest{Ticket: out.Pending.Ticket, Password: chosen})))
 	refused("the session the issue ended", post("authMe", "", owner))
 
-	key := e.mintKey(t, "owner@home", account.NewKey{Label: "ci", Rights: []string{scopeUsersName}})
+	key := e.mintKey(t, "owner@home", account.NewKey{Label: "ci", Rights: []string{access.RightUsers}})
 	scan.Add("an API key", key.Plaintext.Reveal())
 	forged := []byte(key.Plaintext.Reveal())
 	forged[len(forged)-1] ^= 1

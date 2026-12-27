@@ -11,7 +11,7 @@ import (
 
 // TestAuthTreeChallenge: every 401 the auth tree answers carries the
 // RFC 6750 §3 challenge RFC 9110 §15.5.2 requires, with §3.1's error code
-// only on a refused key or a missing scope, and no 403 but the scope
+// only on a refused key or a missing right, and no 403 but the right
 // refusal carries one.
 func TestAuthTreeChallenge(t *testing.T) {
 	const bare = `Bearer realm="access"`
@@ -68,7 +68,7 @@ func TestAuthTreeChallenge(t *testing.T) {
 		key := e.mintKey(t, "root@home", account.NewKey{Label: "reader", Rights: []string{"read"}})
 		rt := e.route(t, "authAdminKeys")
 		challenge(t, rt, withBearer(request(rt, ""), key.Plaintext), http.StatusForbidden,
-			`Bearer realm="access", error="insufficient_scope", scope="`+scopeUsersName+`"`)
+			`Bearer realm="access", error="insufficient_scope", scope="`+access.RightUsers+`"`)
 	})
 	t.Run("person_required_has_none", func(t *testing.T) {
 		e := newEnv(t, envOptions{})

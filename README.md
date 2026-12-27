@@ -19,7 +19,7 @@ access is built for a Go service that owns its login pages and its database.
 - A password sign-in from a user with an authenticator app asks for its code or a passkey before any session exists, and under `RequireSecondFactor` every password sign-in proves or binds a second factor. A recovery code or an admin's single-use temporary password lets a person back in.
 - Passkey ceremonies accept only your exact origin by default.
 - OIDC sign-in sends a PKCE S256 challenge, checks the ID token's nonce and keeps the flow in a sealed cookie, with nothing stored on the server.
-- API keys can carry scopes, and two permissions you grant explicitly let a key manage regular users or mint narrower keys, each act attributed to the key's whole lineage. A key rotates to a new secret in place, and its old secret keeps working through a short overlap.
+- Each app names what people and API keys may do in it, in a short list of its own. A person or a key starts with none of these rights, a key never does more than its user, and each act of a key is attributed to its whole lineage. A key rotates to a new secret in place, and its old secret keeps working through a short overlap.
 - Every credential is an `access.Secret` or an `access.Hash`, which print as redacted wherever they are logged.
 - Sign-ins and credential, key, role and account changes append a security-log entry in the same transaction that makes the change, so the change and its record commit together, and the next failure-record sweep records each lock. The [security log](docs/security-log.md) lists what it leaves out, such as a passkey or key rename and failed attempts.
 
@@ -105,7 +105,7 @@ func main() {
 
 	svc, err := account.New(ctx, account.Config{
 		Store:         store,
-		Policy:        account.RolePolicy{},
+		Policy:        account.RightsPolicy{},
 		Authenticator: authn,
 		Hasher:        hasher,
 		Limiter:       limiter,
@@ -217,7 +217,7 @@ These are left out on purpose. [Non-goals](docs/non-goals.md) gives the reason f
 - A CSRF token, because every unsafe route refuses a request that does not prove it came from your app's own origin, without needing one.
 - OIDC token refresh, a registry of several providers, back-channel logout and the userinfo endpoint.
 - WebAuthn metadata-service verification, attestation conveyance and filtering authenticators by AAGUID.
-- Role hierarchies and permission sets. Each user has one role, and `HasRole` passes when it matches the role a route needs or when the user is an admin.
+- Roles, groups of rights and rights on single objects. A user and a key have a flat list of rights your app names, and `Principal.May` answers for one of them.
 - Encrypting or signing the session cookie, because it holds only a random token.
 - SMS and email codes, and recovery by an emailed link. The library stores no phone number and sends no mail. A mail address is only the name of an account.
 

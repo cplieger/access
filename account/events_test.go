@@ -192,7 +192,7 @@ func TestLogClassesDeclared(t *testing.T) {
 // rotated session and a disabled or deleted account allow no further use.
 // ASVS 5.0 8.3.2: a change to what authorization is decided on applies at
 // once. The standard's rules 2.7, 2.10 and 3.11: a rotation ends what the
-// old token held, and a role, owner or credential change ends the hold so a
+// old token held, and a rights, owner or credential change ends the hold so a
 // narrowed reader reconnects. A kind is kept only when it changes none of
 // those for any session or key that may be held.
 func TestEventKindEndsStreams(t *testing.T) {
@@ -233,7 +233,7 @@ func TestEventKindEndsStreams(t *testing.T) {
 		account.EventTemporaryPasswordWithdrawn: "user",
 		account.EventKeyMinted:                  "user",
 		account.EventKeyRotated:                 "user",
-		// No held session, key, role or deadline changes; a mode change's
+		// No held session, key, rights or deadline changes; a mode change's
 		// forbidden sessions end through their own user_sessions_revoked.
 		account.EventSignedIn:              "kept",
 		account.EventSetupTokenIssued:      "kept",
@@ -258,12 +258,12 @@ func TestEventKindEndsStreams(t *testing.T) {
 			if !listed {
 				t.Fatalf("%s is not classified here: decide from the rules which holds it ends", k)
 			}
-			scope, classified := account.HoldScopeOf(k)
+			right, classified := account.HoldScopeOf(k)
 			if !classified {
-				t.Errorf("%s's row leaves its hold scope unclassified", k)
+				t.Errorf("%s's row leaves its hold right unclassified", k)
 			}
-			if scope != w {
-				t.Errorf("%s ends the %s holds, want %s", k, scope, w)
+			if right != w {
+				t.Errorf("%s ends the %s holds, want %s", k, right, w)
 			}
 			if got := k.EndsStreams(); got != (w != "kept") {
 				t.Errorf("%s.EndsStreams() = %t, want %t", k, got, w != "kept")
@@ -284,8 +284,8 @@ func TestEventKindEndsStreams(t *testing.T) {
 func TestUnclassifiedKindEndsUser(t *testing.T) {
 	t.Parallel()
 	k := account.EventKind("not_a_kind")
-	if scope, classified := account.HoldScopeOf(k); classified || scope != "user" {
-		t.Errorf("HoldScopeOf(%s) = %s, %t; want user, false", k, scope, classified)
+	if right, classified := account.HoldScopeOf(k); classified || right != "user" {
+		t.Errorf("HoldScopeOf(%s) = %s, %t; want user, false", k, right, classified)
 	}
 	if !k.EndsStreams() {
 		t.Errorf("%s.EndsStreams() = false, want true", k)

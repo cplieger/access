@@ -16,7 +16,7 @@ import (
 // is stored, unexpired and its user exists and is enabled, the checks the
 // Authenticator makes in that order, and a rotated key's previous secret
 // verifies only through its bounded overlap, until the new secret's first
-// use. The read answers the first failed check, the key's user and scopes,
+// use. The read answers the first failed check, the key's user and rights,
 // and nothing of its secret.
 func TestKeyLive(t *testing.T) {
 	t.Parallel()
@@ -163,11 +163,11 @@ func TestKeyLive(t *testing.T) {
 		w := newRotWorld(t, nil)
 		got := live(t, w, w.f.mem, w.key.Key.ID)
 		if len(got.Rights) == 0 {
-			t.Fatalf("KeyLive = %+v, want the key's scopes", got)
+			t.Fatalf("KeyLive = %+v, want the key's rights", got)
 		}
 		got.Rights[0] = "admin"
 		if again := live(t, w, w.f.mem, w.key.Key.ID); !slices.Equal(again.Rights, []string{"read"}) {
-			t.Errorf("scopes after editing an answer = %v, want [read]", again.Rights)
+			t.Errorf("rights after editing an answer = %v, want [read]", again.Rights)
 		}
 	})
 }

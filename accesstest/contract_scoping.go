@@ -204,7 +204,7 @@ func (c *contract) liveTokens(t *testing.T) {
 	mustToken(t, s, newToken(access.PurposeSetup, now.Add(time.Hour)))
 	for _, p := range []access.TokenPurpose{access.PurposeInvite, purposeApp} {
 		tok := newToken(p, now.Add(time.Hour))
-		tok.Rights = []string{"write", "read"}
+		tok.Rights = slices.Clone(contractRights)
 		mustToken(t, s, tok)
 		live[p] = tok
 		mustToken(t, s, newToken(p, now))

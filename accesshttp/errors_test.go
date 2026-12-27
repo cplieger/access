@@ -83,7 +83,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "already_linked", err: account.ErrAlreadyLinked, code: "auth_already_linked"},
 		{name: "cross_origin", err: errCrossOrigin, code: "auth_cross_origin"},
 		{name: "duplicate_credential", err: account.ErrDuplicateCredential, code: "auth_duplicate_credential"},
-		{name: "unknown_scope", err: account.ErrUnknownRight, code: "auth_unknown_right"},
+		{name: "unknown_right", err: account.ErrUnknownRight, code: "auth_unknown_right"},
 		{name: "passkeys_unavailable", err: account.ErrPasskeysUnavailable, code: "auth_passkeys_unavailable"},
 		{name: "origin_refused", err: &access.OriginError{Reason: access.OriginRejectNotAllowlisted}, code: "auth_origin_refused", reason: "not_allowlisted"},
 		{name: "ceremony_invalid", err: access.ErrCeremonyInvalid, code: "auth_ceremony_invalid"},

@@ -90,7 +90,7 @@ func TestNewRefuses(t *testing.T) {
 		{name: "failure_key_33", field: "FailureKey", edit: func(c *account.Config) { c.FailureKey = append(c.FailureKey, 'x') }},
 		{name: "failure_key_nil", field: "FailureKey", edit: func(c *account.Config) { c.FailureKey = nil }},
 		// Config.Rights: a name is stored for good and quoted bare in a
-		// WWW-Authenticate scope attribute (RFC 6750 §3), and a form shows
+		// WWW-Authenticate right attribute (RFC 6750 §3), and a form shows
 		// each label once.
 		{name: "right_name_empty", field: "Rights", edit: withRights(account.Right{Label: "L", Allows: "A."})},
 		{name: "right_name_space", field: "Rights", edit: withRights(account.Right{Name: "delete all", Label: "L", Allows: "A."})},

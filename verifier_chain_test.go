@@ -294,7 +294,7 @@ func TestVerifierChainOrder(t *testing.T) {
 			t.Fatalf("Authenticate(persisted key) error = %v, want nil", err)
 		}
 		if p.Method != MethodAPIKey || p.KeyID != f.keyID || p.User.ID != f.user.ID || !p.May("read") {
-			t.Errorf("Authenticate(persisted key) = %+v, want MethodAPIKey with KeyID %d, user %d and scope read", p, f.keyID, f.user.ID)
+			t.Errorf("Authenticate(persisted key) = %+v, want MethodAPIKey with KeyID %d, user %d and right read", p, f.keyID, f.user.ID)
 		}
 		if calls.Load() != 1 {
 			t.Errorf("custom verifier called %d times, want 1 (it runs before the API-key verifier)", calls.Load())
@@ -607,7 +607,7 @@ func TestBearerShapeGate(t *testing.T) {
 }
 
 // TestGrantedPrincipalCopied pins that a verifier handing out one shared
-// User and Scopes cannot let a handler's change reach a later request.
+// User and Rights cannot let a handler's change reach a later request.
 func TestGrantedPrincipalCopied(t *testing.T) {
 	t.Parallel()
 	shared := Principal{
@@ -631,7 +631,7 @@ func TestGrantedPrincipalCopied(t *testing.T) {
 		t.Error("Authenticate returned a User pointer another caller holds")
 	}
 	if !second.User.May(RightUsers) || second.User.WebAuthnHandle[0] != 1 || second.Rights[0] != "read" {
-		t.Errorf("second principal = {Rights: %s, handle: %v, scopes: %v}, want the verifier's unchanged values",
+		t.Errorf("second principal = {Rights: %s, handle: %v, rights: %v}, want the verifier's unchanged values",
 			second.User.Rights, second.User.WebAuthnHandle, second.Rights)
 	}
 	if !shared.User.May(RightUsers) || shared.Rights[0] != "read" {

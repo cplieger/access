@@ -128,7 +128,7 @@ func TestNoCredentialOverPlainHTTPMounted(t *testing.T) {
 	e.createUser(t, "root@home", adminRights)
 	e.createUser(t, "alice@home", userRights)
 	cookie := e.sessionCookie(t, "root@home")
-	key := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{scopeUsersName}})
+	key := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{access.RightUsers}})
 	stored := func(t *testing.T) *access.Session {
 		t.Helper()
 		s, found, err := e.mem.SessionByHash(t.Context(), access.SessionHash(cookie.Value))

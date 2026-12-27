@@ -127,7 +127,7 @@ func TestAdmitCallerDecides(t *testing.T) {
 	}
 	hook.take()
 	e.requireStatus(t, do(profile, e.post(t, "authProfile", jsonBody(t, ProfileRequest{DisplayName: "Root"}), root)), http.StatusOK)
-	k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{scopeKeysName}})
+	k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{access.RightAPIKeys}})
 	e.requireStatus(t, do(e.route(t, "authKeys"), withBearer(e.post(t, "authKeys", ""), k.Plaintext)), http.StatusOK)
 	if seen, _ := hook.take(); !slices.Equal(seen, []string{"authProfile by root@home", "authKeys by key of root@home"}) {
 		t.Errorf("the hook saw %q, want each admitted caller once", seen)
@@ -155,7 +155,7 @@ func TestAdmitCallerRateLimits(t *testing.T) {
 	}}
 	e := callerEnv(t, hook)
 	e.rootSession(t)
-	k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{scopeKeysName}})
+	k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{access.RightAPIKeys}})
 	w := do(e.route(t, "authKeys"), withBearer(e.post(t, "authKeys", ""), k.Plaintext))
 	if p := e.keyPrincipal(t, k.Plaintext); !p.IsAPIKey() {
 		t.Fatalf("the key admits %+v", p)
@@ -278,7 +278,7 @@ func TestAnsweringNamesTheAccount(t *testing.T) {
 	e := callerEnv(t, hook)
 	root := e.rootSession(t) // and alice
 	alice, other, third := e.sessionCookie(t, "alice@home"), e.sessionCookie(t, "alice@home"), e.sessionCookie(t, "alice@home")
-	k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{scopeKeysName}})
+	k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{access.RightAPIKeys}})
 	login, logout, me := e.route(t, "authLoginPassword"), e.route(t, "authLogout"), e.route(t, "authMe")
 	signIn := func(password string, cookies ...*http.Cookie) *http.Request {
 		return request(login, jsonBody(t, LoginRequest{Username: "alice@home", Password: password}), cookies...)

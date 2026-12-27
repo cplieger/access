@@ -94,7 +94,7 @@ func TestDormantIssueAdminLinkOnly(t *testing.T) {
 		}
 	})
 	// A change that leaves the account dormant keeps its issue for the
-	// admin link: a role change of an unlinked non-owner under SSOOnly.
+	// admin link: a rights change of an unlinked non-owner under SSOOnly.
 	t.Run("change_kept_dormant", func(t *testing.T) {
 		t.Parallel()
 		f, root, alice := adminLinkFixture(t, pwOptions{}, nil)
@@ -102,7 +102,7 @@ func TestDormantIssueAdminLinkOnly(t *testing.T) {
 		pr, _ := f.signedInVia(t, root, access.MethodPassword)
 		admin := adminRights
 		if _, err := f.svc.UpdateUser(t.Context(), pr, alice.ID, account.UserChange{Rights: &admin}); err != nil {
-			t.Fatalf("UpdateUser(role) = %v", err)
+			t.Fatalf("UpdateUser(rights) = %v", err)
 		}
 		if rec, found := tempRecord(t, f.mem, alice.ID); !found || !rec.Dormant {
 			t.Errorf("the record after a change keeping alice dormant = %+v, %t; want it kept", rec, found)

@@ -164,7 +164,7 @@ func (e *env) cookie(token access.Secret) *http.Cookie {
 	return &http.Cookie{Name: cfg.CookieName(), Value: token.Reveal()}
 }
 
-// invite is an invite link for a RoleUser, issued by admin root, which it
+// invite is an invite link for a user without users, issued by admin root, which it
 // stores first.
 func (e *env) invite(t testing.TB) access.Secret {
 	t.Helper()

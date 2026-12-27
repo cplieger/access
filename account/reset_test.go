@@ -157,9 +157,9 @@ func TestResetSecondFactor(t *testing.T) {
 // principal reaches the reset (TestRecoveryVerbsOutOfBandOnly).
 func TestResetSecondFactorWho(t *testing.T) {
 	t.Parallel()
-	enrolled := func(t *testing.T, f *sfFixture, name string, role []string) *access.User {
+	enrolled := func(t *testing.T, f *sfFixture, name string, rights []string) *access.User {
 		t.Helper()
-		u := mustUser(t, f.mem, name, role)
+		u := mustUser(t, f.mem, name, rights)
 		storeTOTP(t, f.mem, u)
 		storeRecoveryCode(t, f.mem, u)
 		return u
@@ -439,7 +439,7 @@ func TestRemovalForgetsOtherBrowsers(t *testing.T) {
 }
 
 // TestRecoveryCodeAcrossAChangeOfRole: a recovery code opens the enrolment on
-// any browser, so a change of role between the password and the code ends
+// any browser, so a change of rights between the password and the code ends
 // nothing.
 func TestRecoveryCodeAcrossAChangeOfRole(t *testing.T) {
 	t.Parallel()
@@ -453,7 +453,7 @@ func TestRecoveryCodeAcrossAChangeOfRole(t *testing.T) {
 	out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 	ticket := pending(t, out, err, account.NextSecondFactor, access.MethodRecoveryCode).Ticket
 	if _, err := f.svc.UpdateUser(t.Context(), f.sessionPrincipal(t, root, time.Now()), alice.ID, account.UserChange{Rights: new(adminRights)}); err != nil {
-		t.Fatalf("UpdateUser(role) = %v", err)
+		t.Fatalf("UpdateUser(rights) = %v", err)
 	}
 	rec, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, code)
 	if err != nil || rec.Pending == nil {

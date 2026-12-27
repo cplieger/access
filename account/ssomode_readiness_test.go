@@ -33,7 +33,7 @@ func TestSSOReadinessReaders(t *testing.T) {
 	t.Run("key_with_users", func(t *testing.T) {
 		t.Parallel()
 		f, root := modeFixture(t, pwOptions{})
-		p, _ := f.keyPrincipalFor(t, f.authn, root, time.Time{}, nil, scopeUsers)
+		p, _ := f.keyPrincipalFor(t, f.authn, root, time.Time{}, nil, access.RightUsers)
 		if err := read(t, f, p); err != nil {
 			t.Errorf("SSOReadiness by a key with users = %v", err)
 		}
@@ -41,7 +41,7 @@ func TestSSOReadinessReaders(t *testing.T) {
 	t.Run("key_without_users", func(t *testing.T) {
 		t.Parallel()
 		f, root := modeFixture(t, pwOptions{})
-		p, _ := f.keyPrincipalFor(t, f.authn, root, time.Time{}, nil, scopeKeys)
+		p, _ := f.keyPrincipalFor(t, f.authn, root, time.Time{}, nil, access.RightAPIKeys)
 		if err := read(t, f, p); !errors.Is(err, account.ErrRightRequired) {
 			t.Errorf("SSOReadiness by a key without users = %v, want ErrRightRequired", err)
 		}
@@ -50,7 +50,7 @@ func TestSSOReadinessReaders(t *testing.T) {
 		t.Parallel()
 		f, _ := modeFixture(t, pwOptions{})
 		ann := passwordUser(t, f.mem, f.hasher, "ann@home", goodPassword)
-		p, _ := f.keyPrincipalFor(t, f.authn, ann, time.Time{}, nil, scopeUsers)
+		p, _ := f.keyPrincipalFor(t, f.authn, ann, time.Time{}, nil, access.RightUsers)
 		if err := read(t, f, p); !errors.Is(err, account.ErrRightRequired) {
 			t.Errorf("SSOReadiness by a key whose user lacks users = %v, want ErrRightRequired", err)
 		}
@@ -59,7 +59,7 @@ func TestSSOReadinessReaders(t *testing.T) {
 		t.Parallel()
 		f, _ := modeFixture(t, pwOptions{})
 		kim := storedAdmin(t, f, "kim@home")
-		p, _ := f.keyPrincipalFor(t, f.authn, kim, time.Time{}, nil, scopeUsers)
+		p, _ := f.keyPrincipalFor(t, f.authn, kim, time.Time{}, nil, access.RightUsers)
 		kim.Enabled = false
 		if err := f.mem.UpdateUser(t.Context(), kim); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
@@ -88,7 +88,7 @@ func TestSSOReadinessReaders(t *testing.T) {
 		f, _ := modeFixture(t, pwOptions{})
 		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		if err := read(t, f, f.sessionPrincipal(t, alice, time.Now())); !errors.Is(err, account.ErrPolicyRefused) || reasonOf(err) != account.ReasonRightRequired {
-			t.Errorf("SSOReadiness by a RoleUser's session = %v, want not_admin", err)
+			t.Errorf("SSOReadiness by a user without users's session = %v, want not_admin", err)
 		}
 	})
 	t.Run("plain@home", func(t *testing.T) {
@@ -120,7 +120,7 @@ func TestSSOReadinessRefusalIsTheReaders(t *testing.T) {
 			t.Errorf("the owner's ApplySSO = %v, want exactly its preview %v", err, rd.Refusal)
 		}
 		others := map[string]account.Actor{"out_of_band": socket}
-		key, _ := f.keyPrincipalFor(t, f.authn, bare, time.Time{}, nil, scopeUsers)
+		key, _ := f.keyPrincipalFor(t, f.authn, bare, time.Time{}, nil, access.RightUsers)
 		others["owner_key"] = account.As(key)
 		others["non_owner_admin"] = account.As(f.sessionPrincipal(t, storedAdmin(t, f, "ann@home"), time.Now()))
 		for name, a := range others {
@@ -133,7 +133,7 @@ func TestSSOReadinessRefusalIsTheReaders(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, rigFor(t, "subject-y"), pwOptions{})
 		bare := mustOwner(t, f.mem, "bare@home")
-		key, _ := f.keyPrincipalFor(t, f.authn, bare, time.Time{}, nil, scopeUsers)
+		key, _ := f.keyPrincipalFor(t, f.authn, bare, time.Time{}, nil, access.RightUsers)
 		rd, err := f.svc.SSOReadiness(t.Context(), account.As(key), account.SSOOnly)
 		if err != nil || reasonOf(rd.Refusal) != account.ReasonOwnerNeedsBreakGlass {
 			t.Errorf("a key's preview with no owner holding the break-glass path = %+v, %v; want owner_needs_break_glass", rd, err)

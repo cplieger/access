@@ -180,7 +180,7 @@ func TestPrincipalIdentity(t *testing.T) {
 		t.Fatalf("Authenticate(key) error = %v", err)
 	}
 	if key.Method != MethodAPIKey || key.KeyID != f.keyID || key.User.ID != f.user.ID || !key.May("read") || len(key.Rights) != 1 {
-		t.Errorf("key principal = {Method %q, KeyID %d, user %d, Scopes %v}, want {%q, %d, %d, [read]}",
+		t.Errorf("key principal = {Method %q, KeyID %d, user %d, Rights %v}, want {%q, %d, %d, [read]}",
 			key.Method, key.KeyID, key.User.ID, key.Rights, MethodAPIKey, f.keyID, f.user.ID)
 	}
 	if key.IsSession() || key.SessionID != "" || !key.SessionTokenHash().IsZero() {

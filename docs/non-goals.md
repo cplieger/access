@@ -4,7 +4,7 @@ These features are left out of access on purpose, and they are not planned. This
 
 | Feature | Reason and alternative |
 | --- | --- |
-| A CSRF token | Every unsafe auth route, and every unsafe `gate.Session` and `gate.Scoped` row, refuses a request with any method other than GET, HEAD or OPTIONS unless it carries `Sec-Fetch-Site: same-origin` or an `Origin` equal to one of your configured origins, with no token ([Guarding your own routes](gate.md#the-classes)). Serve your own cookie-authenticated writes through `access/gate` |
+| A CSRF token | Every unsafe auth route, and every unsafe `gate.Session` and `gate.Either` row, refuses a request with any method other than GET, HEAD or OPTIONS unless it carries `Sec-Fetch-Site: same-origin` or an `Origin` equal to one of your configured origins, with no token ([Guarding your own routes](gate.md#the-classes)). Serve your own cookie-authenticated writes through `access/gate` |
 | Several processes over one store | Every read-check-write decision runs inside one `Store.Update`, whose serialisability your store guarantees, but the rate limiter's windows, the pending passkey ceremonies and the pending sign-ins and enrolments live in the process. Run one process per store, as a bbolt or single-file store already requires |
 | OIDC token refresh | The library handles sign-in, not long-lived API access. Use an `oauth2.TokenSource` from `golang.org/x/oauth2` |
 | A registry of several OIDC providers | `account.Config.OIDC` wires one `oidc.Provider`, so `account` and `accesshttp` sign in through one identity provider. To offer several, put one identity provider in front that brokers the others |
@@ -13,7 +13,7 @@ These features are left out of access on purpose, and they are not planned. This
 | WebAuthn metadata-service verification | `webauthn.New` owns the relying-party configuration. See the note below |
 | WebAuthn attestation conveyance | The default `none` is correct for most relying parties, per FIDO Alliance guidance |
 | Filtering authenticators by AAGUID | `webauthn.New` owns the relying-party configuration. See the note below |
-| Role hierarchies and permission sets | `HasRole` checks one flat role. Use [Apache Casbin](https://github.com/apache/casbin) for ACL, RBAC with domains or ABAC, or [Ory Keto](https://github.com/ory/keto) for relationship-based permissions |
+| Roles, groups of rights and rights on single objects | A user and a key have a flat list of rights ([Rights](configuration.md#rights)). Use [Apache Casbin](https://github.com/apache/casbin) for ACL, RBAC with domains or ABAC, or [Ory Keto](https://github.com/ory/keto) for relationship-based permissions |
 | Session cookie encryption and signing | The session cookie holds only a random token whose hash the store keeps, so it carries no sensitive data. The cookies that do carry state, the OIDC flow cookie, the pending-link cookie and the trusted-device cookie, are sealed with an `access.Sealer` |
 | SMS and email one-time codes, and recovery by an emailed link | The library stores no phone number and sends nothing, and NIST SP 800-63B-4 restricts SMS codes. Use an authenticator app or a passkey as the second factor, and the recovery code or an admin's temporary password for recovery ([Second factors and temporary passwords](totp.md)) |
 

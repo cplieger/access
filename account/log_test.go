@@ -215,7 +215,7 @@ func stateVariants() []operation {
 				want: events(account.Event{Kind: account.EventOwnerRemoved, UserID: target.ID, Actor: actorOf(p)}),
 			}
 		}},
-		// A changed role ends the user's other sessions and names them.
+		// A changed rights ends the user's other sessions and names them.
 		{name: "OIDCFinish_role_synced", class: classPublic, rules: syncRoles, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			*w.rig = *newOIDCRig(t, accesstest.IdPOptions{Subject: &w.rig.subject, Groups: []string{"ops"}})
 			var ended []string
@@ -418,9 +418,9 @@ func labeledPrincipal(t *testing.T, f *fixture, u *access.User, method access.Me
 	return p
 }
 
-// labeledKeyPrincipal stores a key of u with a Label and scopes and returns
+// labeledKeyPrincipal stores a key of u with a Label and rights and returns
 // the principal the Authenticator grants for it.
-func labeledKeyPrincipal(t *testing.T, f *fixture, u *access.User, scopes ...string) (access.Principal, access.Key) {
+func labeledKeyPrincipal(t *testing.T, f *fixture, u *access.User, rights ...string) (access.Principal, access.Key) {
 	t.Helper()
 	g, err := access.GenerateAPIKey("")
 	if err != nil {
@@ -428,7 +428,7 @@ func labeledKeyPrincipal(t *testing.T, f *fixture, u *access.User, scopes ...str
 	}
 	key := &access.Key{
 		UserID: u.ID, KeyHash: g.Hash, KeyPrefix: g.DisplayPrefix, KeySuffix: g.DisplaySuffix,
-		Label: "key-label", Rights: scopes, CreatedAt: time.Now(),
+		Label: "key-label", Rights: rights, CreatedAt: time.Now(),
 	}
 	if err := f.mem.CreateAPIKey(t.Context(), key); err != nil {
 		t.Fatalf("CreateAPIKey: %v", err)
@@ -442,9 +442,9 @@ func labeledKeyPrincipal(t *testing.T, f *fixture, u *access.User, scopes ...str
 	return p, *key
 }
 
-// keyScopeOf is the scope a key principal needs for an operation of each
+// keyRightsOf is the right a key principal needs for an operation of each
 // class that admits one.
-var keyScopeOf = map[opClass][]string{classAdminScope: usersKey, classOwnKeys: {scopeKeys, "read"}, classManageUsers: usersKey, classCreateKeys: {scopeKeys, "read"}}
+var keyRightsOf = map[opClass][]string{classAdminScope: usersKey, classOwnKeys: {access.RightAPIKeys, "read"}, classManageUsers: usersKey, classCreateKeys: {access.RightAPIKeys, "read"}}
 
 // labeledActorFor is opWorld.actorFor with a labeled session.
 func labeledActorFor(t *testing.T, w *opWorld, class opClass) access.Principal {
@@ -515,14 +515,14 @@ func TestLogActorSnapshot(t *testing.T) {
 	t.Run("key_actor", func(t *testing.T) {
 		t.Parallel()
 		for _, op := range operations() {
-			scope, admitsKey := keyScopeOf[op.class]
+			right, admitsKey := keyRightsOf[op.class]
 			if !admitsKey || op.readOnly {
 				continue
 			}
 			t.Run(op.name, func(t *testing.T) {
 				t.Parallel()
 				w := newOpWorld(t, worldOptions{})
-				p, key := labeledKeyPrincipal(t, w.fixture, w.root, scope...)
+				p, key := labeledKeyPrincipal(t, w.fixture, w.root, right...)
 				call := op.prep(t, w, p)
 				before, mark := recordsOf(t, w.mem), logOf(t, w.mem)
 				if err := call.run(t.Context()); err != nil {

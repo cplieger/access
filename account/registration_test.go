@@ -63,7 +63,7 @@ func requireWaiting(t *testing.T, f *sfFixture, w *account.Waiting, name string)
 	}
 	u := storedUser(t, f.mem, w.User.ID)
 	if u.Enabled || !u.WaitingApproval || u.May(access.RightUsers) || u.Owner {
-		t.Errorf("the stored account = enabled %t, waiting %t, role %s, owner %t; want a disabled regular user waiting", u.Enabled, u.WaitingApproval, u.Rights, u.Owner)
+		t.Errorf("the stored account = enabled %t, waiting %t, rights %s, owner %t; want a disabled regular user waiting", u.Enabled, u.WaitingApproval, u.Rights, u.Owner)
 	}
 	if ss := sessionsOf(t, f.mem, u.ID); len(ss) != 0 {
 		t.Errorf("a waiting account holds %d sessions, want none", len(ss))
@@ -80,7 +80,7 @@ func requireRegular(t *testing.T, f *sfFixture, in account.SignedIn, name string
 	}
 	u := storedUser(t, f.mem, in.User.ID)
 	if !u.Enabled || u.WaitingApproval || u.May(access.RightUsers) || u.Owner {
-		t.Errorf("the stored account = enabled %t, waiting %t, role %s, owner %t; want an enabled regular user", u.Enabled, u.WaitingApproval, u.Rights, u.Owner)
+		t.Errorf("the stored account = enabled %t, waiting %t, rights %s, owner %t; want an enabled regular user", u.Enabled, u.WaitingApproval, u.Rights, u.Owner)
 	}
 	if sess := storedSession(t, f.mem, u.ID, in.Session.ID); sess.AuthMethod != m {
 		t.Errorf("session method = %s, want %s", sess.AuthMethod, m)

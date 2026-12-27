@@ -399,21 +399,21 @@ func (s *Service) syncRightsTo(ctx context.Context, tx Tx, u *access.User, right
 	if err := tx.UpdateUser(ctx, u); err != nil {
 		return nil, err
 	}
-	events := []Event{{Kind: EventRightsSynced, At: s.now(), UserID: u.ID, Added: added, Removed: removed}}
+	synced := Event{Kind: EventRightsSynced, At: s.now(), UserID: u.ID, Added: added, Removed: removed}
 	if !moved {
-		return events, nil
+		return []Event{synced}, nil
 	}
 	ended, err := tx.DeleteUserSessions(ctx, u.ID, except)
 	if err != nil {
 		return nil, err
 	}
 	slices.Sort(ended)
-	events[0].SessionIDs = ended
+	synced.SessionIDs = ended
 	if !managed {
-		return events, nil
+		return []Event{synced}, nil
 	}
 	withdrawn, err := s.withdrawInvites(ctx, tx, EventActor{})
-	return append(events, withdrawn...), err
+	return append([]Event{synced}, withdrawn...), err
 }
 
 // provisionName is the username provisioning gives claims, and false when

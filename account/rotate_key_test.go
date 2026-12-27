@@ -250,7 +250,7 @@ func TestRotateAPIKey(t *testing.T) {
 		for name, a := range map[string]account.Actor{
 			"own_key":        account.As(keyP),
 			"bypass":         account.As(w.f.bypassPrincipal(t)),
-			"custom":         account.As(w.f.customPrincipal(t, access.MethodAPIKey, w.key.Key.ID, scopeKeys)),
+			"custom":         account.As(w.f.customPrincipal(t, access.MethodAPIKey, w.key.Key.ID, access.RightAPIKeys)),
 			"zero_principal": account.As(access.Principal{Secure: true}),
 		} {
 			t.Run(name, func(t *testing.T) {

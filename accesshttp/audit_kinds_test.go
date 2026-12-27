@@ -53,14 +53,14 @@ func TestAuditKinds(t *testing.T) {
 
 // TestEveryPresentedCredentialRefusalAudited: the standard's rules 3.10 and
 // 10.5 and ASVS 5.0 V16.3.2. On every route that needs a credential, a
-// revoked key, a key without the route's scope and an expired session
+// revoked key, a key without the route's right and an expired session
 // each reach Config.Audit as exactly one event of the route's refusal
 // kind. A refusal made before the credential is read sends none
 // (TestRefusalBeforeCredentialNotAudited).
 func TestEveryPresentedCredentialRefusalAudited(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	e.createUser(t, "root@home", adminRights)
-	revoked := e.mintKey(t, "root@home", account.NewKey{Label: "revoked", Rights: []string{scopeUsersName, scopeUsersName, scopeKeysName}})
+	revoked := e.mintKey(t, "root@home", account.NewKey{Label: "revoked", Rights: []string{access.RightUsers, access.RightAPIKeys}})
 	if err := e.svc.RevokeAnyAPIKey(t.Context(), account.OutOfBand("test"), revoked.Key.ID); err != nil {
 		t.Fatalf("RevokeAnyAPIKey: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestEveryPresentedCredentialRefusalAudited(t *testing.T) {
 		send func(*http.Request)
 	}{
 		{"revoked_key", func(r *http.Request) { withBearer(r, revoked.Plaintext) }},
-		{"key_without_scope", func(r *http.Request) { withBearer(r, unscoped.Plaintext) }},
+		{"key_without_right", func(r *http.Request) { withBearer(r, unscoped.Plaintext) }},
 		{"expired_session", func(r *http.Request) { r.AddCookie(expired) }},
 	}
 	for _, rt := range e.h.Routes() {

@@ -198,10 +198,10 @@ func FailureName(s *Service, canonical string) string {
 
 // CurrentKeyActor runs the key-authority check inside tx, for a run of its
 // own.
-func CurrentKeyActor(ctx context.Context, s *Service, tx Tx, op Operation, ref access.KeyRef, scope string) (Actor, *access.Key, error) {
+func CurrentKeyActor(ctx context.Context, s *Service, tx Tx, op Operation, ref access.KeyRef, right string) (Actor, *access.Key, error) {
 	j := &journal{s: s}
 	j.reset(netip.Addr{})
-	return s.currentKeyActor(ctx, tx, j, op, ref, scope)
+	return s.currentKeyActor(ctx, tx, j, op, ref, right)
 }
 
 // Attribute appends one attribution record inside tx.
@@ -237,8 +237,8 @@ func EventActorOf(a Actor) EventActor { return eventActor(a) }
 func Deliver(s *Service, ev Event) { s.deliver(ev) }
 
 // HoldScopeOf is which holds an event of kind k ends, "kept", "sessions",
-// "key" or "user", and whether k's row names that scope itself.
-func HoldScopeOf(k EventKind) (scope string, classified bool) {
+// "key" or "user", and whether k's row names that right itself.
+func HoldScopeOf(k EventKind) (right string, classified bool) {
 	for i := range eventKinds {
 		if eventKinds[i].kind == k {
 			classified = eventKinds[i].ends != holdsUnclassified

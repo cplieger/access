@@ -116,7 +116,7 @@ Every hash the store keeps or looks up by is an `access.Hash`: password, recover
 
 ## Key secrets
 
-A key rotation replaces a key's secret and keeps its ID, label, scopes, expiry, lineage and user. The superseded secret keeps working for a bounded overlap, until the new secret's first use or until `Key.PreviousUntil`, whichever comes first. The store holds both secrets, and rule 23 in the [`account` package documentation](https://pkg.go.dev/github.com/cplieger/access/account) owns the exact wording:
+A key rotation replaces a key's secret and keeps its ID, label, rights, expiry, lineage and user. The superseded secret keeps working for a bounded overlap, until the new secret's first use or until `Key.PreviousUntil`, whichever comes first. The store holds both secrets, and rule 23 in the [`account` package documentation](https://pkg.go.dev/github.com/cplieger/access/account) owns the exact wording:
 
 - **Two hashes, one index.** `Key.PreviousHash` is a secret a rotation superseded and kept for its overlap, zero when none, and `Key.PreviousUntil` is the overlap's bound. `APIKeyByHash` finds a key by its `KeyHash` or by its non-zero `PreviousHash`, so index both. Either hash reads the one current record. A store that keeps a copy of the record under each hash rewrites both on every write. Otherwise a touch of the new secret leaves `LastUsedAt` zero behind the previous hash, and the superseded secret keeps working. A zero hash finds nothing. `APIKeyByID` finds a key by its ID and reads the same record; an ID no key has, zero included, finds nothing.
 - **The rotation write.** `Tx.UpdateAPIKeySecret(ctx, ref, s)` writes the five fields of `access.KeySecret` (`KeyHash`, `KeyPrefix`, `KeySuffix`, `PreviousHash` and `PreviousUntil`) and zeroes `LastUsedAt`, in one atomic write. A stored hash it keeps as neither `KeyHash` nor `PreviousHash` leaves the index in that write, so after rotations A to B to C only B and C find the key. A rotation inside a live overlap writes the stored `PreviousHash` and `PreviousUntil` back with a new `KeyHash`, so after it only the kept previous hash and the new one find the key. A ref no key of `ref.UserID` has is `ErrNotFound` (rule 6). Only `account`'s rotation calls it, inside the `Update` that read the key.
@@ -170,7 +170,7 @@ A change entry with its actor's label and user agent and an IPv6 address is abou
 
 ```go
 store := accesstest.NewMemStore()
-err := accesstest.Direct(store).CreateUser(ctx, &access.User{Username: "test", Role: access.RoleUser, Enabled: true})
+err := accesstest.Direct(store).CreateUser(ctx, &access.User{Username: "test", Rights: []string{"view"}, Enabled: true})
 ```
 
 Run `accesstest.StoreContract` against your own store to check every rule above. access's own tests also run the contract on stores built to break one rule each, a read that waits for the writer's lock, a consume that keeps an expired token, a key looked up by the lowest ID, a delete by ID that ignores the purpose and more, and require each run to fail on that rule's case, so a case that cannot fail is caught.

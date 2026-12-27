@@ -9,7 +9,7 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// issueForAdminLink stores the owner root and RoleUser alice under SSOOnly,
+// issueForAdminLink stores the owner root and a plain user alice under SSOOnly,
 // with the IdP on when idp, and returns the temporary password an admin
 // issued alice out of band.
 func (e *env) issueForAdminLink(t testing.TB, idp bool) access.Secret {

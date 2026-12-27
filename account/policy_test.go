@@ -33,7 +33,7 @@ type policyRow struct {
 	op      account.Operation
 	via     account.CreateVia
 	target  *access.User
-	role    []string
+	rights  []string
 	enabled bool
 }
 
@@ -51,7 +51,7 @@ func runPolicyTable(t *testing.T, p account.Policy, rows []policyRow) {
 	users := []access.User{adminA, adminB, userU, userV}
 	for _, r := range rows {
 		for kind, actor := range actorKinds() {
-			d := account.Decision{Op: r.op, Via: r.via, Actor: actor, Target: r.target, Rights: r.role, Enabled: r.enabled, Users: users}
+			d := account.Decision{Op: r.op, Via: r.via, Actor: actor, Target: r.target, Rights: r.rights, Enabled: r.enabled, Users: users}
 			err := p.Authorize(t.Context(), d)
 			want := r.allowed[kind]
 			switch {
@@ -75,18 +75,18 @@ func TestRightsPolicyTable(t *testing.T) {
 	adminOrOOB := map[string]bool{"admin": true, "out_of_band": true}
 	zeroOnly := map[string]bool{"zero": true}
 	rows := []policyRow{
-		{op: account.OpCreateUser, via: account.ViaActor, role: userRights, allowed: adminOrOOB},
-		{op: account.OpCreateUser, via: account.ViaActor, role: adminRights, allowed: adminOrOOB},
-		{op: account.OpCreateUser, via: account.ViaSetup, role: adminRights, allowed: zeroOnly},
-		{op: account.OpCreateUser, via: account.ViaInvite, role: userRights, allowed: zeroOnly},
-		{op: account.OpCreateUser, via: account.ViaProvisioning, role: userRights, allowed: zeroOnly},
-		{op: account.OpCreateUser, via: "unknown", role: userRights},
+		{op: account.OpCreateUser, via: account.ViaActor, rights: userRights, allowed: adminOrOOB},
+		{op: account.OpCreateUser, via: account.ViaActor, rights: adminRights, allowed: adminOrOOB},
+		{op: account.OpCreateUser, via: account.ViaSetup, rights: adminRights, allowed: zeroOnly},
+		{op: account.OpCreateUser, via: account.ViaInvite, rights: userRights, allowed: zeroOnly},
+		{op: account.OpCreateUser, via: account.ViaProvisioning, rights: userRights, allowed: zeroOnly},
+		{op: account.OpCreateUser, via: "unknown", rights: userRights},
 		{op: account.OpDeleteUser, target: new(userU), allowed: adminOnly},
 		{op: account.OpDeleteUser, allowed: adminOnly},
-		{op: account.OpSetRights, target: new(userU), role: adminRights, allowed: adminOnly},
+		{op: account.OpSetRights, target: new(userU), rights: adminRights, allowed: adminOnly},
 		{op: account.OpSetEnabled, target: new(userU), enabled: false, allowed: adminOnly},
 		{op: account.OpSetEnabled, target: new(userV), enabled: true, allowed: adminOnly},
-		{op: account.OpInvite, role: userRights, allowed: adminOnly},
+		{op: account.OpInvite, rights: userRights, allowed: adminOnly},
 		{op: account.OpListUsers, allowed: adminOnly},
 		{op: account.OpManageAllKeys, allowed: adminOrOOB},
 		{op: account.OpCreateKeyFor, target: new(userU), allowed: map[string]bool{"out_of_band": true}},
@@ -177,12 +177,12 @@ func TestSingleOwnerPolicyTable(t *testing.T) {
 	t.Parallel()
 	ownerOnly := map[string]bool{"admin": true}
 	rows := []policyRow{
-		{op: account.OpCreateUser, via: account.ViaSetup, role: adminRights, allowed: map[string]bool{"zero": true}},
-		{op: account.OpCreateUser, via: account.ViaActor, role: userRights},
-		{op: account.OpCreateUser, via: account.ViaInvite, role: userRights},
-		{op: account.OpCreateUser, via: account.ViaProvisioning, role: userRights},
-		{op: account.OpInvite, role: userRights},
-		{op: account.OpSetRights, target: new(userU), role: adminRights},
+		{op: account.OpCreateUser, via: account.ViaSetup, rights: adminRights, allowed: map[string]bool{"zero": true}},
+		{op: account.OpCreateUser, via: account.ViaActor, rights: userRights},
+		{op: account.OpCreateUser, via: account.ViaInvite, rights: userRights},
+		{op: account.OpCreateUser, via: account.ViaProvisioning, rights: userRights},
+		{op: account.OpInvite, rights: userRights},
+		{op: account.OpSetRights, target: new(userU), rights: adminRights},
 		{op: account.OpDeleteUser, target: new(userU)},
 		{op: account.OpSetEnabled, target: new(userU)},
 		{op: account.OpCreateOwnKey, allowed: ownerOnly},

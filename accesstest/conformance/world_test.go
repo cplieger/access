@@ -131,7 +131,8 @@ func newWorld(t testing.TB, pol policy, o options) *world {
 		},
 		Rights: []account.Right{
 			{Name: "read", Label: "Read", Allows: "Read everything."},
-			{Name: access.RightUsers}, {Name: access.RightAPIKeys},
+			{Name: access.RightUsers},
+			{Name: access.RightAPIKeys},
 		},
 		FailureKey: []byte("conformance-test-failure-key-32b"),
 		Logger:     quiet,

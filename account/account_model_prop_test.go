@@ -28,7 +28,7 @@ import (
 // step: one enabled owner and an enabled admin, no spent or cancelled
 // temporary password that redeems, no session of a disabled, deleted or
 // re-roled user that verifies (OWASP ASVS 5.0 requirement 7.4.2), keys
-// inside their parent's scopes and expiry (RFC 6749 §6).
+// inside their parent's rights and expiry (RFC 6749 §6).
 func TestAccountModel(t *testing.T) {
 	t.Parallel()
 	rig := rigFor(t, "subject-y")
@@ -102,7 +102,7 @@ type modelUser struct {
 	temp     access.Secret // the live temporary password; zero for none
 	name     string
 	password string // "" holds none
-	role     []string
+	rights   []string
 	id       int64
 	enabled  bool
 	owner    bool
@@ -120,7 +120,7 @@ type modelKey struct {
 	plaintext access.Secret
 	expires   time.Time
 	old       []access.Secret // superseded secrets, which a revoke ends too
-	scopes    []string
+	rights    []string
 	id        int64
 	userID    int64
 	lineage   []int64
@@ -148,7 +148,7 @@ type accountModel struct {
 	n        int
 }
 
-// newAccountModel is a Service with the key scopes,
+// newAccountModel is a Service with the key rights,
 // single sign-on wired to rig and the model hasher, set up by its owner.
 func newAccountModel(t *testing.T, rt *rapid.T, rig *oidcRig) *accountModel {
 	l, err := ratelimit.New(t.Context(), permissiveLimits())
@@ -174,7 +174,7 @@ func newAccountModel(t *testing.T, rt *rapid.T, rig *oidcRig) *accountModel {
 	if err != nil {
 		rt.Fatalf("SetupWithPassword = %v", err)
 	}
-	m.users[in.User.ID] = &modelUser{name: "owner@home", password: pw, role: slices.Clone(in.User.Rights), id: in.User.ID, enabled: true, owner: true}
+	m.users[in.User.ID] = &modelUser{name: "owner@home", password: pw, rights: slices.Clone(in.User.Rights), id: in.User.ID, enabled: true, owner: true}
 	m.sessions = append(m.sessions, modelSession{token: in.Token, userID: in.User.ID})
 	return m
 }
@@ -258,7 +258,7 @@ func adminSession(_ modelSession, u *modelUser) bool {
 }
 
 // manages reports whether u manages the others.
-func (u *modelUser) manages() bool { return u.owner || slices.Contains(u.role, scopeUsers) }
+func (u *modelUser) manages() bool { return u.owner || slices.Contains(u.rights, access.RightUsers) }
 
 func (m *accountModel) pickKey(rt *rapid.T) *modelKey {
 	if len(m.keys) == 0 {
@@ -327,7 +327,7 @@ func requireErr(rt *rapid.T, what string, err, want error) {
 }
 
 func (m *accountModel) createUser(rt *rapid.T) {
-	role := rapid.SampledFrom([][]string{userRights, adminRights}).Draw(rt, "role")
+	rights := rapid.SampledFrom([][]string{userRights, adminRights}).Draw(rt, "rights")
 	var pw string
 	if rapid.Bool().Draw(rt, "withPassword") {
 		pw = m.newPassword()
@@ -336,21 +336,21 @@ func (m *accountModel) createUser(rt *rapid.T) {
 	if admins := m.sessionsWhere(adminSession); len(admins) > 0 && rapid.Bool().Draw(rt, "bySession") {
 		s := rapid.SampledFrom(admins).Draw(rt, "admin")
 		actor = account.As(m.principal(rt, s))
-		refused = !m.users[s.userID].owner && slices.Contains(role, scopeUsers) // only an owner gives users
+		refused = !m.users[s.userID].owner && slices.Contains(rights, access.RightUsers) // only an owner gives users
 	}
 	name := fmt.Sprintf("user%d@home", m.next())
-	u, err := m.f.svc.CreateUser(m.t.Context(), actor, account.NewUser{Username: name, Rights: role})
+	u, err := m.f.svc.CreateUser(m.t.Context(), actor, account.NewUser{Username: name, Rights: rights})
 	if refused {
 		requireErr(rt, "CreateUser with users by somebody who is no owner", err, account.ErrPolicyRefused)
 		return
 	}
 	if err != nil {
-		rt.Fatalf("CreateUser(%s, %s) = %v", name, role, err)
+		rt.Fatalf("CreateUser(%s, %s) = %v", name, rights, err)
 	}
 	if pw != "" {
 		givePassword(m.t, m.f.mem, modelHasher{}, u, pw)
 	}
-	m.users[u.ID] = &modelUser{name: name, password: pw, role: role, id: u.ID, enabled: true}
+	m.users[u.ID] = &modelUser{name: name, password: pw, rights: rights, id: u.ID, enabled: true}
 }
 
 // signIn is a password step 1 by a stored or a deleted
@@ -522,33 +522,33 @@ func (m *accountModel) revokeOthers(rt *rapid.T) {
 	m.endSessions(s.userID, &s)
 }
 
-// updateUser flips a user's role or enabled state from an admin's session;
+// updateUser flips a user's rights or enabled state from an admin's session;
 // an owner keeps both.
 func (m *accountModel) updateUser(rt *rapid.T) {
 	by := m.pickSession(rt, "by", adminSession)
 	u := m.pickTarget(rt)
 	var ch account.UserChange
-	role, enabled := adminRights, !u.enabled
-	flipRole := rapid.Bool().Draw(rt, "flipRole")
-	if flipRole {
+	rights, enabled := adminRights, !u.enabled
+	flipRights := rapid.Bool().Draw(rt, "flipRights")
+	if flipRights {
 		if u.manages() {
-			role = userRights
+			rights = userRights
 		}
-		ch.Rights = &role
+		ch.Rights = &rights
 	} else {
 		ch.Enabled = &enabled
 	}
 	_, err := m.f.svc.UpdateUser(m.t.Context(), m.principal(rt, by), u.id, ch)
-	if u.owner || !m.users[by.userID].owner && (u.manages() || flipRole) {
+	if u.owner || !m.users[by.userID].owner && (u.manages() || flipRights) {
 		requireErr(rt, "UpdateUser of the owner, or by another of somebody's users right", err, account.ErrPolicyRefused)
 		return
 	}
 	if err != nil {
-		rt.Fatalf("UpdateUser(%s, role %v, enabled %v) = %v", u.name, flipRole, !flipRole, err)
+		rt.Fatalf("UpdateUser(%s, rights %v, enabled %v) = %v", u.name, flipRights, !flipRights, err)
 	}
 	switch {
-	case flipRole:
-		u.role = role
+	case flipRights:
+		u.rights = rights
 		m.endSessions(u.id, nil)
 	case !enabled:
 		u.enabled = false
@@ -581,7 +581,7 @@ func (m *accountModel) deleteUser(rt *rapid.T) {
 	delete(m.users, u.id)
 }
 
-func drawScopes(rt *rapid.T, label string) []string {
+func drawRights(rt *rapid.T, label string) []string {
 	var out []string
 	for _, s := range adminRights {
 		if rapid.Bool().Draw(rt, label+" "+s) {
@@ -591,12 +591,12 @@ func drawScopes(rt *rapid.T, label string) []string {
 	return out
 }
 
-// within reports whether role holds every one of rights.
-func within(rights, role []string) bool {
-	return !slices.ContainsFunc(rights, func(s string) bool { return !slices.Contains(role, s) })
+// within reports whether has holds every one of rights.
+func within(rights, has []string) bool {
+	return !slices.ContainsFunc(rights, func(s string) bool { return !slices.Contains(has, s) })
 }
 
-func sameScopes(a, b []string) bool {
+func sameRights(a, b []string) bool {
 	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
 }
 
@@ -604,37 +604,37 @@ func sameScopes(a, b []string) bool {
 // lacks, and nothing for a disabled user.
 func (m *accountModel) mintKey(rt *rapid.T) {
 	u := m.pickUser(rt, "user", nil)
-	scopes := drawScopes(rt, "scope")
+	rights := drawRights(rt, "right")
 	expiresIn := rapid.SampledFrom([]time.Duration{0, time.Hour, 2 * time.Hour, 3 * time.Hour}).Draw(rt, "expiresIn")
-	created, err := m.f.svc.CreateAPIKey(m.t.Context(), socket, u.id, account.NewKey{Label: uniqueLabel(), Rights: scopes, ExpiresIn: expiresIn})
-	if len(scopes) == 0 {
+	created, err := m.f.svc.CreateAPIKey(m.t.Context(), socket, u.id, account.NewKey{Label: uniqueLabel(), Rights: rights, ExpiresIn: expiresIn})
+	if len(rights) == 0 {
 		requireErr(rt, "CreateAPIKey without a right", err, account.ErrNoRights)
 		return
 	}
-	if !u.enabled || !within(scopes, u.role) {
-		requireErr(rt, fmt.Sprintf("CreateAPIKey(%s, %v)", u.name, scopes), err, account.ErrPolicyRefused)
+	if !u.enabled || !within(rights, u.rights) {
+		requireErr(rt, fmt.Sprintf("CreateAPIKey(%s, %v)", u.name, rights), err, account.ErrPolicyRefused)
 		return
 	}
-	if err != nil || !sameScopes(created.Key.Rights, scopes) {
-		rt.Fatalf("CreateAPIKey(%s, %v) = %v, %v", u.name, scopes, created.Key.Rights, err)
+	if err != nil || !sameRights(created.Key.Rights, rights) {
+		rt.Fatalf("CreateAPIKey(%s, %v) = %v, %v", u.name, rights, created.Key.Rights, err)
 	}
-	m.keys[created.Key.ID] = &modelKey{plaintext: created.Plaintext, expires: created.Key.ExpiresAt, scopes: scopes, id: created.Key.ID, userID: u.id, lineage: []int64{created.Key.ID}}
+	m.keys[created.Key.ID] = &modelKey{plaintext: created.Plaintext, expires: created.Key.ExpiresAt, rights: rights, id: created.Key.ID, userID: u.id, lineage: []int64{created.Key.ID}}
 }
 
 func (m *accountModel) mintChild(rt *rapid.T) {
 	k := m.pickKey(rt)
-	scopes := drawScopes(rt, "scope")
+	rights := drawRights(rt, "right")
 	expiresIn := rapid.SampledFrom([]time.Duration{0, 30 * time.Minute, time.Hour, 2 * time.Hour, 3 * time.Hour}).Draw(rt, "expiresIn")
-	m.mintFrom(rt, k, scopes, expiresIn)
+	m.mintFrom(rt, k, rights, expiresIn)
 }
 
-// mintChain mints from a key holding the mint scope and no expiry, each
-// child with its parent's scopes, until a mint is refused, so a run
+// mintChain mints from a key holding the mint right and no expiry, each
+// child with its parent's rights, until a mint is refused, so a run
 // reaches a full path.
 func (m *accountModel) mintChain(rt *rapid.T) {
 	var roots []int64
 	for _, id := range slices.Sorted(maps.Keys(m.keys)) {
-		if k := m.keys[id]; slices.Contains(k.scopes, scopeKeys) && k.expires.IsZero() {
+		if k := m.keys[id]; slices.Contains(k.rights, access.RightAPIKeys) && k.expires.IsZero() {
 			roots = append(roots, id)
 		}
 	}
@@ -642,37 +642,37 @@ func (m *accountModel) mintChain(rt *rapid.T) {
 		rt.Skip("no key mints without an expiry")
 	}
 	for k := m.keys[rapid.SampledFrom(roots).Draw(rt, "root@home")]; k != nil; {
-		k = m.mintFrom(rt, k, k.scopes, 0)
+		k = m.mintFrom(rt, k, k.rights, 0)
 	}
 }
 
 // mintFrom mints a child of k and returns it, or nil for the refusal the
-// model expects: no mint scope on k, or a scope, expiry or depth past k's.
-func (m *accountModel) mintFrom(rt *rapid.T, k *modelKey, scopes []string, expiresIn time.Duration) *modelKey {
+// model expects: no mint right on k, or a right, expiry or depth past k's.
+func (m *accountModel) mintFrom(rt *rapid.T, k *modelKey, rights []string, expiresIn time.Duration) *modelKey {
 	p, err := m.f.bearer(m.t, k.plaintext)
 	if err != nil {
 		rt.Fatalf("a live key does not verify: %v", err)
 	}
 	u := m.users[k.userID]
 	outlives := !k.expires.IsZero() && (expiresIn == 0 || time.Now().Add(expiresIn).After(k.expires))
-	created, err := m.f.svc.CreateAPIKey(m.t.Context(), account.As(p), k.userID, account.NewKey{Label: uniqueLabel(), Rights: scopes, ExpiresIn: expiresIn})
-	what := fmt.Sprintf("CreateAPIKey from key %d %v: %v for %v", k.id, k.scopes, scopes, expiresIn)
+	created, err := m.f.svc.CreateAPIKey(m.t.Context(), account.As(p), k.userID, account.NewKey{Label: uniqueLabel(), Rights: rights, ExpiresIn: expiresIn})
+	what := fmt.Sprintf("CreateAPIKey from key %d %v: %v for %v", k.id, k.rights, rights, expiresIn)
 	switch {
-	case !slices.Contains(k.scopes, scopeKeys):
+	case !slices.Contains(k.rights, access.RightAPIKeys):
 		requireErr(rt, what, err, account.ErrRightRequired)
 		return nil
-	case len(scopes) == 0:
+	case len(rights) == 0:
 		requireErr(rt, what, err, account.ErrNoRights)
 		return nil
-	case within(scopes, k.scopes) && !outlives && within(scopes, u.role) && len(k.lineage) < account.MaxKeyLineage:
+	case within(rights, k.rights) && !outlives && within(rights, u.rights) && len(k.lineage) < account.MaxKeyLineage:
 	default:
 		requireErr(rt, what, err, account.ErrPolicyRefused)
 		return nil
 	}
-	if err != nil || !sameScopes(created.Key.Rights, scopes) || !slices.Equal(created.Key.LineageIDs, append(slices.Clone(k.lineage), created.Key.ID)) {
+	if err != nil || !sameRights(created.Key.Rights, rights) || !slices.Equal(created.Key.LineageIDs, append(slices.Clone(k.lineage), created.Key.ID)) {
 		rt.Fatalf("%s = %+v, %v", what, created.Key, err)
 	}
-	child := &modelKey{plaintext: created.Plaintext, expires: created.Key.ExpiresAt, scopes: scopes, id: created.Key.ID, userID: k.userID, lineage: slices.Clone(created.Key.LineageIDs)}
+	child := &modelKey{plaintext: created.Plaintext, expires: created.Key.ExpiresAt, rights: rights, id: created.Key.ID, userID: k.userID, lineage: slices.Clone(created.Key.LineageIDs)}
 	m.keys[child.id] = child
 	return child
 }
@@ -680,7 +680,7 @@ func (m *accountModel) mintFrom(rt *rapid.T, k *modelKey, scopes []string, expir
 func (m *accountModel) rotateKey(rt *rapid.T) {
 	k := m.pickKey(rt)
 	rot, err := m.f.svc.RotateAPIKey(m.t.Context(), socket, k.id)
-	if err != nil || rot.Key.ID != k.id || !sameScopes(rot.Key.Rights, k.scopes) {
+	if err != nil || rot.Key.ID != k.id || !sameRights(rot.Key.Rights, k.rights) {
 		rt.Fatalf("RotateAPIKey(%d) = %+v, %v", k.id, rot.Key, err)
 	}
 	k.old = append(k.old, k.plaintext)
@@ -728,8 +728,8 @@ func (m *accountModel) check(rt *rapid.T) {
 		switch {
 		case mu == nil:
 			rt.Fatalf("the store holds user %d the model does not", su.ID)
-		case !slices.Equal(su.Rights, mu.role) || su.Enabled != mu.enabled || su.Owner != mu.owner || su.PasswordHash.IsZero() != (mu.password == ""):
-			rt.Fatalf("user %s = role %s, enabled %v, owner %v, password %v; the model holds %+v", su.Username, su.Rights, su.Enabled, su.Owner, !su.PasswordHash.IsZero(), *mu)
+		case !slices.Equal(su.Rights, mu.rights) || su.Enabled != mu.enabled || su.Owner != mu.owner || su.PasswordHash.IsZero() != (mu.password == ""):
+			rt.Fatalf("user %s = rights %s, enabled %v, owner %v, password %v; the model holds %+v", su.Username, su.Rights, su.Enabled, su.Owner, !su.PasswordHash.IsZero(), *mu)
 		case su.Owner && (!su.Enabled || !su.May(access.RightUsers)):
 			rt.Fatalf("the owner %s is not an enabled admin", su.Username)
 		}
@@ -787,7 +787,7 @@ func (m *accountModel) checkSessions(rt *rapid.T) {
 
 // checkKeys holds the stored keys against the model's, every live secret
 // verifying and every revoked one refused, and each child inside its
-// parent's scopes and expiry.
+// parent's rights and expiry.
 func (m *accountModel) checkKeys(rt *rapid.T, stored map[int64]access.Key) {
 	if !slices.Equal(slices.Sorted(maps.Keys(stored)), slices.Sorted(maps.Keys(m.keys))) {
 		rt.Fatalf("stored keys %v, the model holds %v", slices.Sorted(maps.Keys(stored)), slices.Sorted(maps.Keys(m.keys)))

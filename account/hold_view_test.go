@@ -22,7 +22,7 @@ func TestHoldServesThePrincipalItChecked(t *testing.T) {
 	m := w.f.mint(t, account.OutOfBand("socket"), bob.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
 	admit := func(p access.Principal) error { return w.f.svc.RequireKeyRight(p, "read") }
 	if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, bob.ID, account.UserChange{Rights: new(userRights)}); err != nil {
-		t.Fatalf("UpdateUser(role): %v", err)
+		t.Fatalf("UpdateUser(rights): %v", err)
 	}
 	held, q, release, err := w.f.authn.Hold(t.Context(), m.p, admit)
 	if err != nil {
@@ -32,7 +32,7 @@ func TestHoldServesThePrincipalItChecked(t *testing.T) {
 	if q.User == nil || q.User.May(access.RightUsers) {
 		t.Errorf("Hold returned a principal of role %v, want the stored %q", q.User, userRights)
 	}
-	wantHeld(t, "the demoted key, admitted on the stored role", held)
+	wantHeld(t, "the demoted key, admitted on the stored rights", held)
 }
 
 // TestHoldRetriesARegistrationAChangeEnds: the standard's rule 2.10 (a
@@ -53,7 +53,7 @@ func TestHoldRetriesARegistrationAChangeEnds(t *testing.T) {
 		admit := func(access.Principal) error {
 			if admits.Add(1) == 1 {
 				if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, bob.ID, account.UserChange{Rights: new(userRights)}); err != nil {
-					t.Errorf("UpdateUser(role): %v", err)
+					t.Errorf("UpdateUser(rights): %v", err)
 				}
 			}
 			return nil
@@ -64,7 +64,7 @@ func TestHoldRetriesARegistrationAChangeEnds(t *testing.T) {
 		}
 		t.Cleanup(release)
 		if q.User == nil || q.User.May(access.RightUsers) {
-			t.Errorf("Hold returned a principal of role %v, want the changed %q", q.User, userRights)
+			t.Errorf("Hold returned a principal of rights %v, want the changed %q", q.User, userRights)
 		}
 		if n := admits.Load(); n != 2 {
 			t.Errorf("admit ran %d times, want 2: once per registration", n)
@@ -76,11 +76,11 @@ func TestHoldRetriesARegistrationAChangeEnds(t *testing.T) {
 		w := newAdminWorld(t, options{}, nil)
 		bob := mustUser(t, w.f.mem, "bob@home", userRights)
 		m := w.f.mint(t, account.OutOfBand("socket"), bob.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
-		roles := [][]string{adminRights, userRights}
+		rights := [][]string{adminRights, userRights}
 		var admits atomic.Int32
 		admit := func(access.Principal) error {
-			if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, bob.ID, account.UserChange{Rights: &roles[admits.Add(1)-1]}); err != nil {
-				t.Errorf("UpdateUser(role): %v", err)
+			if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, bob.ID, account.UserChange{Rights: &rights[admits.Add(1)-1]}); err != nil {
+				t.Errorf("UpdateUser(rights): %v", err)
 			}
 			return nil
 		}

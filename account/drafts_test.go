@@ -236,9 +236,9 @@ func inviteWorld(t *testing.T, r account.Rules) (*sfFixture, access.Principal) {
 	return f, f.sessionPrincipal(t, root, time.Now())
 }
 
-func (f *sfFixture) invite(t *testing.T, p access.Principal, role []string) account.IssuedToken {
+func (f *sfFixture) invite(t *testing.T, p access.Principal, rights []string) account.IssuedToken {
 	t.Helper()
-	inv, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "newcomer@home", Rights: role}, 0)
+	inv, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "newcomer@home", Rights: rights}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite: %v", err)
 	}
@@ -292,7 +292,7 @@ func TestInviteDraft(t *testing.T) {
 			t.Error("the finish left the invite live (consumed at the finish)")
 		}
 		if evs := eventsOf(f.events, account.EventUserCreated); len(evs) != 1 || evs[0].UserID != got.User.ID || !slices.Contains(evs[0].Added, access.RightUsers) {
-			t.Errorf("user_created = %+v, want the newcomer's with its role", evs)
+			t.Errorf("user_created = %+v, want the newcomer's with its rights", evs)
 		}
 	})
 	t.Run("invite_used_since_the_draft", func(t *testing.T) {

@@ -138,7 +138,7 @@ func (e *env) assertionProof(t testing.TB, cookie *http.Cookie, dev *accesstest.
 	return proofBody(t, SecondFactorProof{Ceremony: pc.ID, Assertion: json.RawMessage(dev.Assert(pc.Options))})
 }
 
-// recentSession stores name, a RoleUser, with a password session signed in
+// recentSession stores name, a user without users, with a password session signed in
 // now, which no sign-in rule can turn into a pending sign-in.
 func (e *env) recentSession(t testing.TB, name string) *http.Cookie {
 	t.Helper()

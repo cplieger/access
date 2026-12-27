@@ -490,7 +490,7 @@ func TestAdminUnlinkOIDC(t *testing.T) {
 	t.Run("key", func(t *testing.T) {
 		t.Parallel()
 		f, root, alice := setup(t, nil)
-		key := f.keyPrincipal(t, root, scopeUsers)
+		key := f.keyPrincipal(t, root, access.RightUsers)
 		admin := mustUser(t, f.mem, "admin", adminRights)
 		linkIdentity(t, f.mem, admin, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "admin"})
 		if err := f.svc.AdminUnlinkOIDC(t.Context(), account.As(key), admin.ID); reason(err) != account.ReasonAdminTarget {
@@ -532,7 +532,7 @@ func TestAdminUnlinkOIDC(t *testing.T) {
 		t.Parallel()
 		f, root, _ := setup(t, nil)
 		linkIdentity(t, f.mem, root, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "root@home"})
-		key := f.keyPrincipal(t, root, scopeUsers)
+		key := f.keyPrincipal(t, root, access.RightUsers)
 		if err := f.svc.UnlinkOIDC(t.Context(), key); !errors.Is(err, account.ErrSessionRequired) {
 			t.Errorf("UnlinkOIDC by a key = %v, want ErrSessionRequired", err)
 		}

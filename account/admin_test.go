@@ -37,7 +37,7 @@ func writesOf(fs *faultStore) []string {
 }
 
 // adminWorld is a key-scoped fixture over a faultStore with an admin root,
-// root's recent full session pr, and a RoleUser alice.
+// root's recent full session pr, and a user without users alice.
 type adminWorld struct {
 	f     *fixture
 	fs    *faultStore
@@ -161,7 +161,7 @@ func TestUpdateUser(t *testing.T) {
 		for name, id := range map[string]int64{"existing": w.root.ID, "missing": 9999} {
 			got, err := w.f.svc.UpdateUser(t.Context(), up, id, same)
 			if !errors.Is(err, account.ErrPolicyRefused) || got != nil {
-				t.Errorf("%s: a RoleUser's all-equal UpdateUser = %v, %v; want ErrPolicyRefused and no user", name, got, err)
+				t.Errorf("%s: a user without users's all-equal UpdateUser = %v, %v; want ErrPolicyRefused and no user", name, got, err)
 			}
 		}
 		if ds := pol.taken(); len(ds) != 2 || ds[0].Op != account.OpSetRights || ds[1].Op != account.OpSetRights || (ds[0].Target == nil) == (ds[1].Target == nil) {
@@ -195,10 +195,10 @@ func TestUpdateUser(t *testing.T) {
 			t.Fatalf("promote alice = %v", err)
 		}
 		if n := len(sessionsOf(t, w.f.mem, w.alice.ID)); n != 0 {
-			t.Errorf("alice keeps %d sessions after her role change", n)
+			t.Errorf("alice keeps %d sessions after her rights change", n)
 		}
 		if !slices.Contains(keyIDs(keysOf(t, w.f.mem, w.alice.ID)), key.key.ID) {
-			t.Error("a role change deleted alice's key")
+			t.Error("a rights change deleted alice's key")
 		}
 		evs := eventsOf(w.f.events, account.EventRightsChanged)
 		if len(evs) != 1 || evs[0].UserID != w.alice.ID || !slices.Equal(evs[0].SessionIDs, []string{sp.SessionID}) || evs[0].Actor.SessionID != w.pr.SessionID {
@@ -318,7 +318,7 @@ func TestDisableDeletesKeysAndSessions(t *testing.T) {
 // issued. run makes it and answers who made it.
 type inviteCase struct {
 	run       func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error)
-	role      []string
+	rights    []string
 	endKeys   bool // Rules.RevokeKeysOnCredentialChange
 	withdrawn bool
 }
@@ -355,14 +355,14 @@ func inviteCases() map[string]inviteCase {
 	deleteUser := func(ctx context.Context, w *adminWorld, id int64) error { return w.f.svc.DeleteUser(ctx, w.pr, id) }
 	keep := account.TemporaryPasswordOptions{KeepKeys: true}
 	return map[string]inviteCase{
-		"disable_admin": {role: adminRights, withdrawn: true, run: byRoot(updateWith(account.UserChange{Enabled: new(false)}))},
-		"demote_admin":  {role: adminRights, withdrawn: true, run: byRoot(updateWith(account.UserChange{Rights: new(userRights)}))},
-		"delete_admin":  {role: adminRights, withdrawn: true, run: byRoot(deleteUser)},
-		"rename_admin":  {role: adminRights, run: byRoot(updateWith(account.UserChange{Username: new("renamed@home")}))},
-		"disable_user":  {role: userRights, run: byRoot(updateWith(account.UserChange{Enabled: new(false)}))},
-		"promote_user":  {role: userRights, run: byRoot(updateWith(account.UserChange{Rights: new(adminRights)}))},
-		"delete_user":   {role: userRights, run: byRoot(deleteUser)},
-		"remove_owner": {role: adminRights, withdrawn: true, run: func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
+		"disable_admin": {rights: adminRights, withdrawn: true, run: byRoot(updateWith(account.UserChange{Enabled: new(false)}))},
+		"demote_admin":  {rights: adminRights, withdrawn: true, run: byRoot(updateWith(account.UserChange{Rights: new(userRights)}))},
+		"delete_admin":  {rights: adminRights, withdrawn: true, run: byRoot(deleteUser)},
+		"rename_admin":  {rights: adminRights, run: byRoot(updateWith(account.UserChange{Username: new("renamed@home")}))},
+		"disable_user":  {rights: userRights, run: byRoot(updateWith(account.UserChange{Enabled: new(false)}))},
+		"promote_user":  {rights: userRights, run: byRoot(updateWith(account.UserChange{Rights: new(adminRights)}))},
+		"delete_user":   {rights: userRights, run: byRoot(deleteUser)},
+		"remove_owner": {rights: adminRights, withdrawn: true, run: func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
 			target.Owner = true
 			if err := w.f.mem.UpdateUser(t.Context(), target); err != nil {
 				t.Fatalf("UpdateUser: %v", err)
@@ -370,28 +370,28 @@ func inviteCases() map[string]inviteCase {
 			_, err := w.f.svc.SetOwner(t.Context(), account.As(w.pr), target.ID, false)
 			return actorOf(w.pr), err
 		}},
-		"temporary_password":              {role: adminRights, withdrawn: true, run: byHost(issue(account.TemporaryPasswordOptions{}))},
-		"temporary_password_keeping_keys": {role: adminRights, run: byHost(issue(keep))},
-		"temporary_password_of_a_user":    {role: userRights, run: byHost(issue(account.TemporaryPasswordOptions{}))},
-		"relink":                          {role: adminRights, withdrawn: true, run: byHost(relink(account.TemporaryPasswordOptions{}))},
-		"relink_keeping_keys":             {role: adminRights, run: byHost(relink(keep))},
-		"unlink": {role: adminRights, withdrawn: true, run: func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
+		"temporary_password":              {rights: adminRights, withdrawn: true, run: byHost(issue(account.TemporaryPasswordOptions{}))},
+		"temporary_password_keeping_keys": {rights: adminRights, run: byHost(issue(keep))},
+		"temporary_password_of_a_user":    {rights: userRights, run: byHost(issue(account.TemporaryPasswordOptions{}))},
+		"relink":                          {rights: adminRights, withdrawn: true, run: byHost(relink(account.TemporaryPasswordOptions{}))},
+		"relink_keeping_keys":             {rights: adminRights, run: byHost(relink(keep))},
+		"unlink": {rights: adminRights, withdrawn: true, run: func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
 			target.PasswordHash = someHash // what the target signs in with once unlinked
 			linkIdentity(t, w.f.mem, target, access.OIDCIdentity{Issuer: "https://idp.example", Subject: "target"})
 			return actorOf(w.pr), w.f.svc.AdminUnlinkOIDC(t.Context(), account.As(w.pr), target.ID)
 		}},
-		"reset_second_factor": {role: adminRights, withdrawn: true, run: byHost(func(t *testing.T, w *adminWorld, host account.Actor, target *access.User) error {
+		"reset_second_factor": {rights: adminRights, withdrawn: true, run: byHost(func(t *testing.T, w *adminWorld, host account.Actor, target *access.User) error {
 			if err := w.f.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: target.ID, Hash: someHash}); err != nil {
 				t.Fatalf("SetRecoveryCode: %v", err)
 			}
 			return w.f.svc.ResetSecondFactor(t.Context(), host, target.ID)
 		})},
-		"password_change_ending_keys":  {role: adminRights, endKeys: true, withdrawn: true, run: setPassword},
-		"password_change_keeping_keys": {role: adminRights, run: setPassword},
+		"password_change_ending_keys":  {rights: adminRights, endKeys: true, withdrawn: true, run: setPassword},
+		"password_change_keeping_keys": {rights: adminRights, run: setPassword},
 	}
 }
 
-// invited is a world with a target of c's role, one invite the target issued
+// invited is a world with a target of c's rights, one invite the target issued
 // where it is an admin (root otherwise), one root issued, and one root's key
 // issued.
 func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, own, other, keyed access.Secret) {
@@ -401,9 +401,9 @@ func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, 
 		r.RevokeKeysOnCredentialChange = c.endKeys
 		return r
 	}}, nil)
-	target = mustUser(t, w.f.mem, "target", c.role)
+	target = mustUser(t, w.f.mem, "target", c.rights)
 	issuer := w.pr
-	if slices.Equal(c.role, adminRights) {
+	if slices.Equal(c.rights, adminRights) {
 		issuer = w.f.sessionPrincipal(t, target, time.Now())
 	}
 	// A mint rotates its session, so root mints from another one than w.pr.
@@ -423,7 +423,7 @@ func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, 
 	return w, target, own, other, keyed
 }
 
-// An admin who loses the account, the role or the owner flag keeps no way
+// An admin who loses the account, the rights or the owner flag keeps no way
 // back in, and neither does whoever held the account before a change gave it
 // back: each such change withdraws every open invite no key issued, another
 // admin's included since an invite does not name its issuer, and logs each
@@ -619,7 +619,7 @@ func TestUsersMethods(t *testing.T) {
 // Update. ann's request authenticated before root disabled her, or before
 // she ended that session from another one, and its write runs after: it
 // answers ErrSessionGone and writes nothing. A
-// demotion that kept her session is decided on the stored role, and a
+// demotion that kept her session is decided on the stored rights, and a
 // sign-in no longer recent once the write runs is ErrRecentAuthRequired.
 func TestUserAdminRereadsTheSession(t *testing.T) {
 	t.Parallel()

@@ -489,7 +489,7 @@ func rowSetup(t *testing.T, ap appPolicy) {
 		t.Fatalf("SetupWithPassword = %v", err)
 	}
 	if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"owner@home"}) || !in.User.May(access.RightUsers) {
-		t.Errorf("owners %v, role %s; want the setup account an owning admin", got, in.User.Rights)
+		t.Errorf("owners %v, rights %s; want the setup account an owning admin", got, in.User.Rights)
 	}
 }
 
@@ -716,7 +716,7 @@ func TestPolicyRowsSingleAndMulti(t *testing.T) {
 		s := newAppWorld(t, account.SingleOwnerPolicy{})
 		refusedFor(t, "single: deleting an account", s.svc.DeleteUser(t.Context(), s.ownerP, s.extra.ID), account.ReasonSingleOwner)
 		_, err := s.svc.UpdateUser(t.Context(), s.ownerP, s.extra.ID, account.UserChange{Rights: &admin})
-		refusedFor(t, "single: a role change", err, account.ReasonSingleOwner)
+		refusedFor(t, "single: a rights change", err, account.ReasonSingleOwner)
 		m, bob, carol := multiWorld(t)
 		_, err = m.svc.UpdateUser(t.Context(), m.ownerP, bob.User.ID, account.UserChange{Rights: &admin})
 		allowed(t, "multi: the owner promoting bob", err)

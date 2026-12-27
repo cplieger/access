@@ -97,7 +97,7 @@ func TestViewsWhole(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		root := e.rootSession(t)
 		parent := e.mintKey(t, "root@home", account.NewKey{Label: "parent", Rights: adminRights})
-		child, err := e.svc.CreateAPIKey(t.Context(), account.As(e.keyPrincipal(t, parent.Plaintext)), e.user(t, "root@home").ID, account.NewKey{Label: "child", Rights: []string{"read", scopeUsersName}})
+		child, err := e.svc.CreateAPIKey(t.Context(), account.As(e.keyPrincipal(t, parent.Plaintext)), e.user(t, "root@home").ID, account.NewKey{Label: "child", Rights: []string{"read", access.RightUsers}})
 		if err != nil {
 			t.Fatalf("CreateAPIKey(child) = %v", err)
 		}

@@ -41,7 +41,7 @@ func TestCurrentKeyActor(t *testing.T) {
 	ctx := t.Context()
 	// run calls the helper inside one Update, through wrap's view of tx
 	// when wrap is set.
-	run := func(wrap func(account.Tx) account.Tx, ref access.KeyRef, scope string) (account.Actor, *access.Key, error) {
+	run := func(wrap func(account.Tx) account.Tx, ref access.KeyRef, right string) (account.Actor, *access.Key, error) {
 		var actor account.Actor
 		var key *access.Key
 		var opErr error
@@ -49,7 +49,7 @@ func TestCurrentKeyActor(t *testing.T) {
 			if wrap != nil {
 				tx = wrap(tx)
 			}
-			actor, key, opErr = account.CurrentKeyActor(ctx, f.svc, tx, account.OpCreateUser, ref, scope)
+			actor, key, opErr = account.CurrentKeyActor(ctx, f.svc, tx, account.OpCreateUser, ref, right)
 			return nil
 		})
 		return actor, key, errors.Join(err, opErr)
@@ -63,8 +63,8 @@ func TestCurrentKeyActor(t *testing.T) {
 	}
 
 	admin := mustUser(t, f.mem, "admin", adminRights)
-	_, parent := f.keyPrincipalFor(t, nil, admin, time.Time{}, nil, scopeUsers)
-	_, child := f.keyPrincipalFor(t, nil, admin, start.Add(time.Hour), parent.LineageIDs, scopeUsers, scopeKeys)
+	_, parent := f.keyPrincipalFor(t, nil, admin, time.Time{}, nil, access.RightUsers)
+	_, child := f.keyPrincipalFor(t, nil, admin, start.Add(time.Hour), parent.LineageIDs, access.RightUsers, access.RightAPIKeys)
 
 	if err := f.mem.Update(ctx, func(tx account.Tx) error {
 		return tx.UpdateAPIKeyLabel(ctx, access.KeyRef{ID: child.ID, UserID: admin.ID}, "deploy")
@@ -77,7 +77,7 @@ func TestCurrentKeyActor(t *testing.T) {
 			"principal_ref": {ID: child.ID, UserID: admin.ID},
 			"issuer_ref":    {ID: child.ID},
 		} {
-			actor, key, err := run(nil, ref, scopeUsers)
+			actor, key, err := run(nil, ref, access.RightUsers)
 			if err != nil {
 				t.Fatalf("%s: error = %v, want nil", name, err)
 			}
@@ -96,62 +96,62 @@ func TestCurrentKeyActor(t *testing.T) {
 	t.Run("refusals", func(t *testing.T) {
 		for name, tc := range map[string]struct {
 			ref   access.KeyRef
-			scope string
+			right string
 		}{
-			"never_assigned_by_principal": {ref: access.KeyRef{ID: 9999, UserID: admin.ID}, scope: scopeUsers},
-			"never_assigned_by_issuer":    {ref: access.KeyRef{ID: 9999}, scope: scopeUsers},
-			"zero_ref":                    {scope: scopeUsers},
-			"lacks_scope":                 {ref: access.KeyRef{ID: parent.ID, UserID: admin.ID}, scope: scopeKeys},
-			"other_user":                  {ref: access.KeyRef{ID: child.ID, UserID: admin.ID + 1000}, scope: scopeUsers},
+			"never_assigned_by_principal": {ref: access.KeyRef{ID: 9999, UserID: admin.ID}, right: access.RightUsers},
+			"never_assigned_by_issuer":    {ref: access.KeyRef{ID: 9999}, right: access.RightUsers},
+			"zero_ref":                    {right: access.RightUsers},
+			"lacks_right":                 {ref: access.KeyRef{ID: parent.ID, UserID: admin.ID}, right: access.RightAPIKeys},
+			"other_user":                  {ref: access.KeyRef{ID: child.ID, UserID: admin.ID + 1000}, right: access.RightUsers},
 		} {
-			_, _, err := run(nil, tc.ref, tc.scope)
+			_, _, err := run(nil, tc.ref, tc.right)
 			notCurrent(name, err)
 		}
-		_, _, err := run(func(tx account.Tx) account.Tx { return userHidden{tx} }, access.KeyRef{ID: child.ID, UserID: admin.ID}, scopeUsers)
+		_, _, err := run(func(tx account.Tx) account.Tx { return userHidden{tx} }, access.KeyRef{ID: child.ID, UserID: admin.ID}, access.RightUsers)
 		notCurrent("deleted_user", err)
 	})
 	t.Run("expiry", func(t *testing.T) {
 		clock.set(start.Add(time.Hour - time.Nanosecond))
-		if _, _, err := run(nil, access.KeyRef{ID: child.ID}, scopeUsers); err != nil {
+		if _, _, err := run(nil, access.KeyRef{ID: child.ID}, access.RightUsers); err != nil {
 			t.Errorf("before ExpiresAt: error = %v, want nil", err)
 		}
 		clock.set(start.Add(time.Hour))
-		_, _, err := run(nil, access.KeyRef{ID: child.ID}, scopeUsers)
+		_, _, err := run(nil, access.KeyRef{ID: child.ID}, access.RightUsers)
 		notCurrent("at_expires_at", err)
 		clock.add(time.Hour)
-		_, _, err = run(nil, access.KeyRef{ID: child.ID, UserID: admin.ID}, scopeUsers)
+		_, _, err = run(nil, access.KeyRef{ID: child.ID, UserID: admin.ID}, access.RightUsers)
 		notCurrent("past_expires_at", err)
 		clock.set(start)
 	})
 	t.Run("demoted_user", func(t *testing.T) {
 		demoted := mustUser(t, f.mem, "demoted", adminRights)
-		_, k := f.keyPrincipalFor(t, nil, demoted, time.Time{}, nil, scopeUsers)
+		_, k := f.keyPrincipalFor(t, nil, demoted, time.Time{}, nil, access.RightUsers)
 		demoted.Rights = userRights
 		if err := f.mem.UpdateUser(ctx, demoted); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
-		_, _, err := run(nil, access.KeyRef{ID: k.ID, UserID: demoted.ID}, scopeUsers)
+		_, _, err := run(nil, access.KeyRef{ID: k.ID, UserID: demoted.ID}, access.RightUsers)
 		notCurrent("user_lost_the_right", err)
 	})
 	t.Run("disabled_user", func(t *testing.T) {
 		u := mustUser(t, f.mem, "disabled", adminRights)
-		_, k := f.keyPrincipalFor(t, nil, u, time.Time{}, nil, scopeUsers)
+		_, k := f.keyPrincipalFor(t, nil, u, time.Time{}, nil, access.RightUsers)
 		u.Enabled = false
 		if err := f.mem.UpdateUser(ctx, u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
-		_, _, err := run(nil, access.KeyRef{ID: k.ID, UserID: u.ID}, scopeUsers)
+		_, _, err := run(nil, access.KeyRef{ID: k.ID, UserID: u.ID}, access.RightUsers)
 		notCurrent("disabled_user", err)
 	})
 	t.Run("deleted_key", func(t *testing.T) {
 		u := mustUser(t, f.mem, "revoked", adminRights)
-		_, k := f.keyPrincipalFor(t, nil, u, time.Time{}, nil, scopeUsers)
+		_, k := f.keyPrincipalFor(t, nil, u, time.Time{}, nil, access.RightUsers)
 		if err := f.mem.DeleteAPIKey(ctx, access.KeyRef{ID: k.ID, UserID: u.ID}); err != nil {
 			t.Fatalf("DeleteAPIKey: %v", err)
 		}
-		_, _, err := run(nil, access.KeyRef{ID: k.ID, UserID: u.ID}, scopeUsers)
+		_, _, err := run(nil, access.KeyRef{ID: k.ID, UserID: u.ID}, access.RightUsers)
 		notCurrent("deleted_by_principal_ref", err)
-		_, _, err = run(nil, access.KeyRef{ID: k.ID}, scopeUsers)
+		_, _, err = run(nil, access.KeyRef{ID: k.ID}, access.RightUsers)
 		notCurrent("deleted_by_issuer_ref", err)
 	})
 }

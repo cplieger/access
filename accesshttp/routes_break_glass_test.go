@@ -18,15 +18,15 @@ func TestBreakGlassMounted(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		user   string
-		role   []string
+		rights []string
 		status int
 	}{
-		{name: "owner_refused", user: "root@home", role: adminRights, status: http.StatusConflict},
-		{name: "non_owner_removes", user: "alice@home", role: userRights, status: http.StatusNoContent},
+		{name: "owner_refused", user: "root@home", rights: adminRights, status: http.StatusConflict},
+		{name: "non_owner_removes", user: "alice@home", rights: userRights, status: http.StatusNoContent},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t, passkeys)
-			e.createUser(t, tc.user, tc.role)
+			e.createUser(t, tc.user, tc.rights)
 			e.enrol(t, tc.user)
 			before := len(e.errs.all())
 			w := do(e.route(t, remove), e.post(t, remove, passwordRemoveBody(t, testPassword), e.sessionCookie(t, tc.user)))

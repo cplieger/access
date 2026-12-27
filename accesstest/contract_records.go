@@ -133,7 +133,7 @@ func (c *contract) ownKey(t *testing.T) {
 	k := newKey(u.ID)
 	k.LineageIDs = []int64{5}
 	mustKey(t, s, k)
-	wantRights, wantLineage := []string{"read", "write"}, []int64{5, k.ID}
+	wantRights, wantLineage := slices.Clone(contractRights), []int64{5, k.ID}
 	k.Rights[0], k.LineageIDs[0] = mutated, 99
 	mutate := func(got *access.Key) {
 		if len(got.Rights) > 0 && len(got.LineageIDs) > 0 {

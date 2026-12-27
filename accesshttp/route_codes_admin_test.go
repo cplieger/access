@@ -13,7 +13,7 @@ import (
 // missingUserID is a user ID no fixture stores.
 const missingUserID = "999"
 
-// rootSession stores admin root and RoleUser alice, and returns root's full
+// rootSession stores admin root and a plain user alice, and returns root's full
 // password session.
 func (e *env) rootSession(t testing.TB) *http.Cookie {
 	t.Helper()

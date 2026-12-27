@@ -43,7 +43,7 @@ const (
 type censusPrincipal struct {
 	send   func(r *http.Request)
 	name   string
-	scopes []string // a key's scopes
+	rights []string // a key's rights
 	kind   credential
 	fault  errcode.Code // what the Authenticator refuses a fault principal with
 	recent bool         // a session inside RecentAuth
@@ -78,7 +78,7 @@ func (p *censusPrincipal) guardAnswer(d *Descriptor) errcode.Code {
 		default:
 		}
 	case credKey:
-		if keyClass && slices.Contains(p.scopes, d.Right) {
+		if keyClass && slices.Contains(p.rights, d.Right) {
 			return ""
 		}
 		if keyClass {
@@ -118,7 +118,7 @@ func (c *census) principal(t testing.TB, name string) *censusPrincipal {
 }
 
 // agentVerifier is a custom verifier in marotte's agent-key shape: an
-// X-Agent header grants root its comma-separated scopes. X-Agent-Fault
+// X-Agent header grants root its comma-separated rights. X-Agent-Fault
 // "refused" makes it refuse the credential, and "down" fail as its store
 // would.
 type agentVerifier struct{ e *env }
@@ -139,11 +139,11 @@ func (v agentVerifier) Verify(ctx context.Context, r *http.Request) (access.Prin
 	if err != nil || !found {
 		return access.Principal{}, false, err
 	}
-	scopes := strings.FieldsFunc(sent[0], func(r rune) bool { return r == ',' })
-	return access.Principal{User: u, Method: "agent", Rights: scopes}, true, nil
+	rights := strings.FieldsFunc(sent[0], func(r rune) bool { return r == ',' })
+	return access.Principal{User: u, Method: "agent", Rights: rights}, true, nil
 }
 
-var censusScopes = adminRights
+var censusRights = adminRights
 
 // newCensus builds a census env; bypass grants every request the bypass
 // principal.
@@ -181,16 +181,16 @@ func newCensus(t *testing.T, bypass bool) *census {
 	c.createUser(t, "kim@home", adminRights)
 	cookie := func(ck *http.Cookie) func(*http.Request) { return func(r *http.Request) { r.AddCookie(ck) } }
 	minted := 0
-	key := func(username string, scopes ...string) func(*http.Request) {
+	key := func(username string, rights ...string) func(*http.Request) {
 		minted++
-		k := c.mintKey(t, username, account.NewKey{Label: username + " " + strconv.Itoa(minted), Rights: scopes})
+		k := c.mintKey(t, username, account.NewKey{Label: username + " " + strconv.Itoa(minted), Rights: rights})
 		return func(r *http.Request) { withBearer(r, k.Plaintext) }
 	}
-	agent := func(scopes string) func(*http.Request) {
-		return func(r *http.Request) { r.Header.Set("X-Agent", scopes) }
+	agent := func(rights string) func(*http.Request) {
+		return func(r *http.Request) { r.Header.Set("X-Agent", rights) }
 	}
-	kimKey := key("kim@home", scopeUsersName)
-	mixedCookie, mixedKey := cookie(c.storedSession(t, "root@home", 0, 0)), key("root@home", censusScopes...)
+	kimKey := key("kim@home", access.RightUsers)
+	mixedCookie, mixedKey := cookie(c.storedSession(t, "root@home", 0, 0)), key("root@home", censusRights...)
 	kim := c.user(t, "kim@home")
 	kim.Rights = userRights
 	if err := c.mem.UpdateUser(t.Context(), kim); err != nil {
@@ -202,13 +202,13 @@ func newCensus(t *testing.T, bypass bool) *census {
 		{name: "full_session", kind: credSession, admin: true, send: cookie(c.storedSession(t, "root@home", time.Hour, 0))},
 		{name: "recent_session", kind: credSession, admin: true, recent: true, send: cookie(c.storedSession(t, "root@home", 0, 0))},
 		{name: "user_recent_session", kind: credSession, recent: true, send: cookie(c.storedSession(t, "alice@home", 0, 0))},
-		{name: "admin_key_every_right", kind: credKey, admin: true, scopes: adminRights, send: key("root@home", adminRights...)},
-		{name: "admin_key_read", kind: credKey, admin: true, scopes: []string{"read"}, send: key("root@home", "read")},
-		{name: "users_key_of_a_plain_user", kind: credKey, scopes: nil, send: kimKey},
-		{name: "admin_key_users", kind: credKey, admin: true, scopes: []string{scopeUsersName}, send: key("root@home", scopeUsersName)},
-		{name: "admin_key_api_keys", kind: credKey, admin: true, scopes: []string{scopeKeysName}, send: key("root@home", scopeKeysName)},
-		{name: "agent_no_scopes", kind: credAgent, admin: true, send: agent("")},
-		{name: "agent_every_scope", kind: credAgent, admin: true, send: agent(strings.Join(censusScopes, ","))},
+		{name: "admin_key_every_right", kind: credKey, admin: true, rights: adminRights, send: key("root@home", adminRights...)},
+		{name: "admin_key_read", kind: credKey, admin: true, rights: []string{"read"}, send: key("root@home", "read")},
+		{name: "users_key_of_a_plain_user", kind: credKey, rights: nil, send: kimKey},
+		{name: "admin_key_users", kind: credKey, admin: true, rights: []string{access.RightUsers}, send: key("root@home", access.RightUsers)},
+		{name: "admin_key_api_keys", kind: credKey, admin: true, rights: []string{access.RightAPIKeys}, send: key("root@home", access.RightAPIKeys)},
+		{name: "agent_no_right", kind: credAgent, admin: true, send: agent("")},
+		{name: "agent_every_right", kind: credAgent, admin: true, send: agent(strings.Join(censusRights, ","))},
 	}
 	fault := func(how string) func(*http.Request) {
 		return func(r *http.Request) { r.Header.Set("X-Agent-Fault", how) }

@@ -150,7 +150,7 @@ func TestFieldCase(t *testing.T) {
 // new member cannot leave "" to a check that runs once every other member
 // has passed.
 func TestWireRulesClassified(t *testing.T) {
-	judged := []string{"username", "code", "display_name", "name", "label", "role", "mode"}
+	judged := []string{"username", "code", "display_name", "name", "label", "rights", "mode"}
 	for i := range specs {
 		s := &specs[i]
 		if s.request == nil {

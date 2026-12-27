@@ -180,9 +180,14 @@ func (s *Service) authorizeMint(ctx context.Context, tx Tx, j *journal, m minter
 	case !holder.Enabled:
 		return refuse(&PolicyError{Op: m.op, Reason: ReasonTargetNotEligible})
 	}
-	for _, right := range key.Rights {
-		if !holder.May(right) {
-			return refuse(&PolicyError{Op: m.op, Reason: ReasonRightNotHeld, Right: right})
+	return onlyHeld(m.op, key.Rights, holder.May)
+}
+
+// onlyHeld refuses the first of rights that held denies.
+func onlyHeld(op Operation, rights []string, held func(string) bool) error {
+	for _, right := range rights {
+		if !held(right) {
+			return refuse(&PolicyError{Op: op, Reason: ReasonRightNotHeld, Right: right})
 		}
 	}
 	return nil
@@ -191,10 +196,8 @@ func (s *Service) authorizeMint(ctx context.Context, tx Tx, j *journal, m minter
 // childOf is the rule on a key a key mints: no right its parent lacks, no
 // expiry later than an expiring parent's, and room below the parent's path.
 func childOf(op Operation, parent, child *access.Key) error {
-	for _, right := range child.Rights {
-		if !slices.Contains(parent.Rights, right) {
-			return refuse(&PolicyError{Op: op, Reason: ReasonRightNotHeld, Right: right})
-		}
+	if err := onlyHeld(op, child.Rights, func(right string) bool { return slices.Contains(parent.Rights, right) }); err != nil {
+		return err
 	}
 	if !parent.ExpiresAt.IsZero() && (child.ExpiresAt.IsZero() || child.ExpiresAt.After(parent.ExpiresAt)) {
 		return refuse(&PolicyError{Op: op, Reason: ReasonExpiryAfterParent})

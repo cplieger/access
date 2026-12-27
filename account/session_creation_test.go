@@ -355,7 +355,7 @@ func (e *noUserEnv) session(t *testing.T) access.Principal {
 	return e.sessionPrincipal(t, e.root, time.Now())
 }
 
-// invite is a RoleUser invite p issues.
+// invite is a user without users invite p issues.
 func (e *noUserEnv) invite(t *testing.T, p access.Principal) account.IssuedToken {
 	t.Helper()
 	inv, err := e.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)

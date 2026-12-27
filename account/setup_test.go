@@ -751,7 +751,7 @@ func TestCreateUserOutOfBand(t *testing.T) {
 	}
 	nopw, err := f.svc.CreateUser(ctx, oob, account.NewUser{Username: "bob@home", Rights: plainRights})
 	if err != nil || !nopw.PasswordHash.IsZero() || nopw.May(access.RightUsers) {
-		t.Errorf("CreateUser(no role) = %+v, %v, want a RoleUser with no password", nopw, err)
+		t.Errorf("CreateUser(no rights) = %+v, %v, want a user without users with no password", nopw, err)
 	}
 	if _, err := f.svc.CreateUser(ctx, oob, account.NewUser{Username: "ALICE@HOME", Rights: plainRights}); !errors.Is(err, account.ErrUsernameTaken) {
 		t.Errorf("CreateUser(a taken name) = %v, want ErrUsernameTaken", err)
@@ -767,13 +767,13 @@ func TestCreateUserOutOfBand(t *testing.T) {
 		}
 		user := f.sessionPrincipal(t, nopw, time.Now())
 		if _, err := f.svc.CreateUser(ctx, account.As(user), account.NewUser{Username: "erin@home", Rights: plainRights}); !errors.Is(err, account.ErrPolicyRefused) {
-			t.Errorf("CreateUser from a RoleUser session = %v, want ErrPolicyRefused", err)
+			t.Errorf("CreateUser from a user without users session = %v, want ErrPolicyRefused", err)
 		}
 		if _, err := f.svc.CreateUser(ctx, account.As(f.bypassPrincipal(t)), account.NewUser{Username: "frank@home", Rights: plainRights}); !errors.Is(err, account.ErrSessionRequired) {
 			t.Errorf("CreateUser from the bypass = %v, want ErrSessionRequired", err)
 		}
 		for name, p := range map[string]access.Principal{
-			"key": f.keyPrincipal(t, u, scopeKeys),
+			"key": f.keyPrincipal(t, u, access.RightAPIKeys),
 		} {
 			if _, err := f.svc.CreateUser(ctx, account.As(p), account.NewUser{Username: "gina@home", Rights: plainRights}); !errors.Is(err, account.ErrRightRequired) {
 				t.Errorf("CreateUser from a %s without users = %v, want ErrRightRequired", name, err)

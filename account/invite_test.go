@@ -94,7 +94,7 @@ func TestInviteRefusalsLeaveTokenUsable(t *testing.T) {
 		t.Fatalf("the invite after its refusals = %v", err)
 	}
 	if in.User.Username != "newcomer@home" || in.User.May(access.RightUsers) || in.Session.UserID != in.User.ID || in.Token.IsZero() {
-		t.Errorf("accepted = %+v, want a signed-in RoleUser newcomer", in)
+		t.Errorf("accepted = %+v, want a signed-in a plain user newcomer", in)
 	}
 	if recs := attributionsOf(t, w.f, in.User.ID); len(recs) != 0 {
 		t.Errorf("a session-issued invite gave records %+v", recs)
@@ -192,7 +192,7 @@ func TestKeyIssuedTokens(t *testing.T) {
 			return ki.f.svc
 		},
 		"user_demoted": func(t *testing.T, ki *keyIssuer) *account.Service {
-			// An owner's role never changes; demoting one
+			// An owner's rights never changes; demoting one
 			// removes the owner flag first.
 			if _, err := ki.f.svc.SetOwner(t.Context(), account.As(ki.bp), ki.root.ID, false); err != nil {
 				t.Fatalf("remove the owner flag = %v", err)
@@ -203,7 +203,7 @@ func TestKeyIssuedTokens(t *testing.T) {
 			return ki.f.svc
 		},
 		"key_loses_users": func(t *testing.T, ki *keyIssuer) *account.Service {
-			if err := ki.fs.descope(t.Context(), ki.k.key.ID, scopeUsers); err != nil {
+			if err := ki.fs.descope(t.Context(), ki.k.key.ID, access.RightUsers); err != nil {
 				t.Fatalf("descope: %v", err)
 			}
 			return ki.f.svc

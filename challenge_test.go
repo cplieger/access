@@ -40,7 +40,7 @@ func TestChallenge(t *testing.T) {
 	rows := []struct {
 		name  string
 		code  errcode.Code
-		scope string
+		right string
 		want  string
 	}{
 		{"rfc6750_3_1_invalid_token", "auth_key_invalid", "", `Bearer realm="access", error="invalid_token"`},
@@ -64,9 +64,9 @@ func TestChallenge(t *testing.T) {
 		challenged[tc.code] = true
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := challengeOf(a, tc.code, tc.scope)
+			got := challengeOf(a, tc.code, tc.right)
 			if len(got) != 1 || got[0] != tc.want {
-				t.Errorf("Challenge(%s, %q) = %q, want [%q]", tc.code, tc.scope, got, tc.want)
+				t.Errorf("Challenge(%s, %q) = %q, want [%q]", tc.code, tc.right, got, tc.want)
 			}
 		})
 	}
@@ -135,15 +135,15 @@ func TestChallenge(t *testing.T) {
 	})
 	// RFC 6750 §3: scope = scope-token *( SP scope-token ), and a scope-token
 	// is %x21 / %x23-5B / %x5D-7E, so one value never needs escaping.
-	for _, scope := range []string{"a b", `a"b`, `a\b`, "a\x7f", "café"} {
-		t.Run("panics_on_scope_"+strings.NewReplacer(" ", "SP", `"`, "DQUOTE", `\`, "BSLASH", "\x7f", "DEL").Replace(scope), func(t *testing.T) {
+	for _, right := range []string{"a b", `a"b`, `a\b`, "a\x7f", "café"} {
+		t.Run("panics_on_right_"+strings.NewReplacer(" ", "SP", `"`, "DQUOTE", `\`, "BSLASH", "\x7f", "DEL").Replace(right), func(t *testing.T) {
 			t.Parallel()
 			defer func() {
 				if recover() == nil {
-					t.Errorf("Challenge(auth_right_required, %q) did not panic", scope)
+					t.Errorf("Challenge(auth_right_required, %q) did not panic", right)
 				}
 			}()
-			a.Challenge(http.Header{}, access.Error{Code: "auth_right_required", Right: scope})
+			a.Challenge(http.Header{}, access.Error{Code: "auth_right_required", Right: right})
 		})
 	}
 }

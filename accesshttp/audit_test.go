@@ -278,7 +278,7 @@ func TestExpiredKeyEventNamesTheKey(t *testing.T) {
 	minted := time.Now().Add(-time.Hour)
 	e := newEnv(t, with(envOptions{}, envOptions{edit: func(c *account.Config) { c.Now = func() time.Time { return minted } }}))
 	e.createUser(t, "root@home", adminRights)
-	key := e.mintKey(t, "root@home", account.NewKey{Label: "reader", Rights: []string{scopeUsersName}, ExpiresIn: time.Minute})
+	key := e.mintKey(t, "root@home", account.NewKey{Label: "reader", Rights: []string{access.RightUsers}, ExpiresIn: time.Minute})
 	rt := e.route(t, "authAdminKeys")
 	before := len(e.audits.all())
 	if w := do(rt, withBearer(request(rt, ""), key.Plaintext)); w.Code != http.StatusUnauthorized {

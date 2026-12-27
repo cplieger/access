@@ -14,11 +14,6 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-const (
-	scopeUsers = access.RightUsers
-	scopeKeys  = access.RightAPIKeys
-)
-
 // labels numbers uniqueLabel's answers.
 var labels atomic.Int64
 

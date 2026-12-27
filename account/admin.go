@@ -197,22 +197,8 @@ func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int
 	if admitErr := s.admitUserAdmin(r, As(p)); admitErr != nil {
 		return nil, admitErr
 	}
-	if ch.Rights == nil && ch.Enabled == nil && ch.Username == nil {
-		return nil, ErrNoChange
-	}
-	if ch.Rights != nil {
-		rights, rightErr := s.pickRights(*ch.Rights)
-		if rightErr != nil {
-			return nil, rightErr
-		}
-		ch.Rights = &rights
-	}
-	if ch.Username != nil {
-		name, nameErr := canonicalUsername(*ch.Username)
-		if nameErr != nil {
-			return nil, nameErr
-		}
-		ch.Username = &name
+	if ch, err = s.canonicalChange(ch); err != nil {
+		return nil, err
 	}
 	var res userUpdate
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
@@ -233,6 +219,29 @@ func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int
 		s.pending.dropUser(userID)
 	}
 	return res.user, nil
+}
+
+// canonicalChange is ch as it is stored: its rights in the app's order and
+// its username mapped. It refuses a ch that sets nothing.
+func (s *Service) canonicalChange(ch UserChange) (UserChange, error) {
+	if ch.Rights == nil && ch.Enabled == nil && ch.Username == nil {
+		return ch, ErrNoChange
+	}
+	if ch.Rights != nil {
+		rights, err := s.pickRights(*ch.Rights)
+		if err != nil {
+			return ch, err
+		}
+		ch.Rights = &rights
+	}
+	if ch.Username != nil {
+		name, err := canonicalUsername(*ch.Username)
+		if err != nil {
+			return ch, err
+		}
+		ch.Username = &name
+	}
+	return ch, nil
 }
 
 // userUpdate is what one UpdateUser's Update committed.
@@ -335,21 +344,14 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *use
 		return err
 	}
 	res.user = target.Clone()
-	disabled := res.enabledMoved && !target.Enabled
-	if err := revokeForChange(ctx, tx, target.ID, disabled, res); err != nil {
+	if err := s.revokeForChange(ctx, tx, ua.actor, target, res); err != nil {
 		return err
-	}
-	if res.managing && (res.managingMoved || disabled) {
-		var err error
-		if res.invites, err = s.withdrawInvites(ctx, tx, eventActor(ua.actor)); err != nil {
-			return err
-		}
 	}
 	if !res.enabledMoved || ua.key == nil {
 		return nil
 	}
 	action := access.AttributionEnabled
-	if disabled {
+	if !target.Enabled {
 		action = access.AttributionDisabled
 	}
 	return s.attribute(ctx, tx, target.ID, action, ua.key)
@@ -411,18 +413,26 @@ func (s *Service) guardOwnerEnable(ctx context.Context, tx Tx, r opRules, target
 	return refuse(&PolicyError{Op: OpSetEnabled, Reason: ReasonOwnerNeedsBreakGlass})
 }
 
-// revokeForChange deletes userID's sessions after a change of
-// access.RightUsers or a disable, and on a disable every key and the tokens those keys issued.
-func revokeForChange(ctx context.Context, tx Tx, userID int64, disabled bool, res *userUpdate) error {
+// revokeForChange deletes u's sessions after a change of access.RightUsers or
+// a disable, on a disable every key and the tokens those keys issued, and on
+// either, where u managed users, every live invite no key issued.
+func (s *Service) revokeForChange(ctx context.Context, tx Tx, a Actor, u *access.User, res *userUpdate) error {
+	disabled := res.enabledMoved && !u.Enabled
+	if !res.managingMoved && !disabled {
+		return nil
+	}
 	var err error
-	if res.managingMoved || disabled {
-		if res.sessions, err = tx.DeleteUserSessions(ctx, userID, ""); err != nil {
+	if res.sessions, err = tx.DeleteUserSessions(ctx, u.ID, ""); err != nil {
+		return err
+	}
+	slices.Sort(res.sessions)
+	if disabled {
+		if res.keys, err = deleteUserKeys(ctx, tx, u.ID); err != nil {
 			return err
 		}
-		slices.Sort(res.sessions)
 	}
-	if disabled {
-		res.keys, err = deleteUserKeys(ctx, tx, userID)
+	if res.managing {
+		res.invites, err = s.withdrawInvites(ctx, tx, eventActor(a))
 	}
 	return err
 }

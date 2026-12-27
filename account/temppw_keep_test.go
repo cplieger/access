@@ -347,7 +347,7 @@ func TestTemporaryPasswordIsOutOfBandOnly(t *testing.T) {
 	root := mustUser(t, f.mem, "admin", adminRights)
 	for who, p := range map[string]access.Principal{
 		"admin_session": f.sessionPrincipal(t, root, time.Now()),
-		"users_key":     f.keyPrincipal(t, root, scopeUsers),
+		"users_key":     f.keyPrincipal(t, root, access.RightUsers),
 	} {
 		_, err := f.svc.SetTemporaryPassword(t.Context(), account.As(p), alice.ID, keepOpts)
 		if !errors.Is(err, account.ErrPolicyRefused) || reason(err) != account.ReasonOutOfBandOnly {

@@ -71,14 +71,14 @@ func (p keysOffPolicy) Authorize(ctx context.Context, d account.Decision) error 
 
 // TestHoldEndsWhenRouteNoLongerAdmits: the standard's rules 3.8 (decided
 // against the credential's current state) and 3.11 (a key's stream carries
-// what its effective scope can read), and ASVS 5.0 8.3.2 (an authorization
+// what its effective right can read), and ASVS 5.0 8.3.2 (an authorization
 // change applies at once). On the security log's stream, which
 // AdmitsSecurityLog admits, a change that raises no event ends the hold at
 // the next recheck, which runs that check on the principal the store holds
-// now; a role change ends it before the change returns.
+// now; a rights change ends it before the change returns.
 func TestHoldEndsWhenRouteNoLongerAdmits(t *testing.T) {
 	t.Parallel()
-	// world is an admin bob with a held session and a held admin-scope key
+	// world is an admin bob with a held session and a held admin-right key
 	// on the security log's stream.
 	type world struct {
 		w            *adminWorld
@@ -128,7 +128,7 @@ func TestHoldEndsWhenRouteNoLongerAdmits(t *testing.T) {
 		t.Parallel()
 		x := setup(t, nil)
 		if _, err := x.w.f.svc.UpdateUser(t.Context(), x.w.pr, x.bob.ID, account.UserChange{Rights: new(userRights)}); err != nil {
-			t.Fatalf("UpdateUser(role): %v", err)
+			t.Fatalf("UpdateUser(rights): %v", err)
 		}
 		wantEnded(t, "the demoted admin's session", x.session)
 		wantEnded(t, "the demoted admin's key", x.key)
@@ -137,8 +137,8 @@ func TestHoldEndsWhenRouteNoLongerAdmits(t *testing.T) {
 
 // TestHoldEndsOnRoleChangeStillAdmitted: the standard's rules 2.10 and 3.11
 // (a held stream carries what its reader could read when it was admitted,
-// so a reader whose role changes reconnects with its new view). A route
-// every role may use admits both users before and after the change, and the
+// so a reader whose rights changes reconnects with its new view). A route
+// every rights may use admits both users before and after the change, and the
 // change still ends the holds of the user it changed, with a cause
 // access.ErrorFor does not map, since that user's credentials still verify.
 func TestHoldEndsOnRoleChangeStillAdmitted(t *testing.T) {
@@ -161,7 +161,7 @@ func TestHoldEndsOnRoleChangeStillAdmitted(t *testing.T) {
 			key := w.f.holdAdmitted(t, m.p, anyone)
 			kept := w.f.holdAdmitted(t, w.f.sessionPrincipal(t, w.alice, time.Now()), anyone)
 			if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, bob.ID, account.UserChange{Rights: new(tc.to)}); err != nil {
-				t.Fatalf("UpdateUser(role): %v", err)
+				t.Fatalf("UpdateUser(rights): %v", err)
 			}
 			for name, held := range map[string]context.Context{"session": session, "key": key} {
 				wantEnded(t, tc.changedBy+": "+name, held)

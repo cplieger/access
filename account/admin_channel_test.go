@@ -51,7 +51,7 @@ func TestRecoveryVerbsOutOfBandOnly(t *testing.T) {
 		policy account.Policy
 		name   string
 	}{
-		{name: "role", policy: account.RightsPolicy{}},
+		{name: "rights", policy: account.RightsPolicy{}},
 		{name: "single_owner", policy: account.SingleOwnerPolicy{}},
 		{name: "allow_all", policy: allowAll{}},
 	} {
@@ -70,7 +70,7 @@ func TestRecoveryVerbsOutOfBandOnly(t *testing.T) {
 				verb.arrange(t, f, root)
 				for who, p := range map[string]access.Principal{
 					"admin_session": f.sessionPrincipal(t, root, time.Now()),
-					"users_key":     f.keyPrincipal(t, root, scopeUsers),
+					"users_key":     f.keyPrincipal(t, root, access.RightUsers),
 				} {
 					fs.resetRecord()
 					mark := len(f.events.all())
@@ -94,7 +94,7 @@ func TestRecoveryVerbsOutOfBandOnly(t *testing.T) {
 	// The two library policies answer the same for an app that asks them
 	// itself.
 	for _, op := range []account.Operation{account.OpSetTemporaryPassword, account.OpResetSecondFactor} {
-		for name, pol := range map[string]account.Policy{"role": account.RightsPolicy{}, "single_owner": account.SingleOwnerPolicy{}} {
+		for name, pol := range map[string]account.Policy{"rights": account.RightsPolicy{}, "single_owner": account.SingleOwnerPolicy{}} {
 			admin := &access.User{ID: 1, Username: "root@home", Rights: adminRights, Enabled: true, Owner: true}
 			target := &access.User{ID: 2, Username: "alice@home", Rights: userRights, Enabled: true}
 			d := account.Decision{Op: op, Actor: account.As(access.Principal{User: admin}), Target: target, Users: []access.User{*admin, *target}}
@@ -127,7 +127,7 @@ func TestAdminUnlinkKeepsLastMethod(t *testing.T) {
 		sess := putSession(t, f.mem, liveSession(t, alice))
 		for who, a := range map[string]account.Actor{
 			"admin_session": account.As(f.sessionPrincipal(t, root, time.Now())),
-			"users_key":     account.As(f.keyPrincipal(t, root, scopeUsers)),
+			"users_key":     account.As(f.keyPrincipal(t, root, access.RightUsers)),
 			"admin_socket":  account.OutOfBand("admin-socket"),
 		} {
 			mark := len(f.events.all())
@@ -208,8 +208,8 @@ func TestAdmitsSecurityLog(t *testing.T) {
 		{name: "admin_session", make: func(t *testing.T) access.Principal { return f.sessionPrincipal(t, root, time.Now()) }},
 		{name: "code_step_up_only_session", make: stepped},
 		{name: "user_session", want: account.ErrPolicyRefused, make: func(t *testing.T) access.Principal { return f.sessionPrincipal(t, alice, time.Now()) }},
-		{name: "admin_key_allowed", make: func(t *testing.T) access.Principal { return f.keyPrincipal(t, root, scopeUsers) }},
-		{name: "key_of_a_plain_user", want: account.ErrRightRequired, make: func(t *testing.T) access.Principal { return f.keyPrincipal(t, alice, scopeUsers) }},
+		{name: "admin_key_allowed", make: func(t *testing.T) access.Principal { return f.keyPrincipal(t, root, access.RightUsers) }},
+		{name: "key_of_a_plain_user", want: account.ErrRightRequired, make: func(t *testing.T) access.Principal { return f.keyPrincipal(t, alice, access.RightUsers) }},
 		{name: "read_key", want: account.ErrRightRequired, make: func(t *testing.T) access.Principal { return f.keyPrincipal(t, root, "read") }},
 		{name: "bypass", want: account.ErrSessionRequired, make: f.bypassPrincipal},
 		{name: "plain_session", want: access.ErrHTTPSRequired, make: plain},

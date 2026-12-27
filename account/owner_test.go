@@ -261,7 +261,7 @@ func TestSetOwner(t *testing.T) {
 		}{
 			{name: "admin_session", want: account.ErrPolicyRefused, actor: account.As(f.sessionPrincipal(t, admin, time.Now())), id: target.ID},
 			{name: "admin_session_missing_user", want: account.ErrPolicyRefused, actor: account.As(f.sessionPrincipal(t, admin, time.Now())), id: 9999},
-			{name: "owner_key", want: account.ErrSessionRequired, actor: account.As(f.keyPrincipal(t, owner, scopeUsers)), id: target.ID},
+			{name: "owner_key", want: account.ErrSessionRequired, actor: account.As(f.keyPrincipal(t, owner, access.RightUsers)), id: target.ID},
 			{name: "stale_owner_session", want: access.ErrRecentAuthRequired, actor: account.As(f.sessionPrincipal(t, owner, time.Now().Add(-time.Hour))), id: target.ID},
 			{name: "owner_missing_user", want: account.ErrNotFound, actor: account.As(f.sessionPrincipal(t, owner, time.Now())), id: 9999},
 		} {
@@ -318,7 +318,7 @@ func TestSetOwner(t *testing.T) {
 
 // TestOwnerProtections: owners are protected by operation. A
 // principal that is no owner is refused owner_target on an owner target,
-// also when the owner is not the last admin, and an owner's role never
+// also when the owner is not the last admin, and an owner's rights never
 // changes (owner_role); each refusal writes nothing.
 func TestOwnerProtections(t *testing.T) {
 	t.Parallel()

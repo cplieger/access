@@ -25,10 +25,10 @@ const (
 	classPublic opClass = iota // takes no principal
 	classSession
 	classRecentAuth
-	classAdminScope  // key_scope with AdminScope
-	classOwnKeys     // key_scope with CreateKeysScope
-	classManageUsers // key_permission with ManageUsersScope
-	classCreateKeys  // key_permission with CreateKeysScope
+	classAdminScope  // key_scope with the right users
+	classOwnKeys     // key_scope with the right api_keys
+	classManageUsers // key_permission with the right users
+	classCreateKeys  // key_permission with the right api_keys
 	classOutOfBand   // takes an Actor, and admits only an out-of-band one
 )
 
@@ -42,7 +42,7 @@ const (
 )
 
 // opWorld is one Service over a faultStore, with an IdP, an admin root and
-// a RoleUser alice, each holding goodPassword and one passkey.
+// a user without users alice, each holding goodPassword and one passkey.
 type opWorld struct {
 	*oidcFixture
 	fs    *faultStore
@@ -151,17 +151,17 @@ func (w *opWorld) owner(t *testing.T, p access.Principal) *access.User {
 	return storedUser(t, w.mem, w.root.ID)
 }
 
-// user stores a fresh RoleUser holding goodPassword and returns it.
+// user stores a fresh a plain user holding goodPassword and returns it.
 func (w *opWorld) user(t *testing.T) *access.User {
 	t.Helper()
 	return passwordUser(t, w.mem, w.hasher, w.name("user"), goodPassword)
 }
 
-// storedKey stores a key of u carrying scopes, issuing nothing, and
+// storedKey stores a key of u carrying rights, issuing nothing, and
 // returns it.
-func (w *opWorld) storedKey(t *testing.T, u *access.User, scopes ...string) access.Key {
+func (w *opWorld) storedKey(t *testing.T, u *access.User, rights ...string) access.Key {
 	t.Helper()
-	_, k := w.keyPrincipalFor(t, nil, u, time.Time{}, nil, scopes...)
+	_, k := w.keyPrincipalFor(t, nil, u, time.Time{}, nil, rights...)
 	return k
 }
 
@@ -625,7 +625,7 @@ func publicOperations() []operation {
 				want: func() []account.Event { return []account.Event{signedIn(out.SignedIn, access.MethodOIDC)} },
 			}
 		}},
-		// The invite's role is asked before the limiter, then the consumed
+		// The invite's rights is asked before the limiter, then the consumed
 		// invite's inside the Update.
 		{name: "AcceptInvitePassword", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser, account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
@@ -1178,15 +1178,15 @@ func adminOperations() []operation {
 		}},
 		{name: "CreateAPIKey", class: classCreateKeys, transport: plainRefused, asks: []account.Operation{account.OpCreateOwnKey}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
-			scopes := []string{"read"}
+			rights := []string{"read"}
 			if p.IsAPIKey() {
-				scopes = slices.Clone(p.Rights)
+				rights = slices.Clone(p.Rights)
 			}
 			var created account.CreatedKey
 			return opCall{
 				actor: actorOf(p), target: u.ID,
 				run: func(ctx context.Context) (err error) {
-					created, err = w.svc.CreateAPIKey(ctx, account.As(p), u.ID, account.NewKey{Label: uniqueLabel(), Rights: scopes})
+					created, err = w.svc.CreateAPIKey(ctx, account.As(p), u.ID, account.NewKey{Label: uniqueLabel(), Rights: rights})
 					return err
 				},
 				want: func() []account.Event {

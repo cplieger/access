@@ -11,7 +11,7 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// issuerWorld is a fixture over a faultStore with the key scopes, an admin
+// issuerWorld is a fixture over a faultStore with the key rights, an admin
 // root with its recent session pr, and K, a manage_users key of root's
 // minted by root's key P.
 type issuerWorld struct {
@@ -76,7 +76,7 @@ func keyIssuedPaths() []keyIssuedPath {
 					_, err := kr.svc.AcceptInvitePassword(ctx, localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})
 					return err
 				},
-				// An invite's target rule reads the role it carries.
+				// An invite's target rule reads the rights it carries.
 				promote: func(t *testing.T) {
 					if _, _, err := kr.mem.ConsumeOneTimeToken(t.Context(), rec.Hash, time.Now()); err != nil {
 						t.Fatalf("ConsumeOneTimeToken: %v", err)
@@ -124,7 +124,7 @@ func issuerCases() []issuerCase {
 			}
 		}},
 		{name: "issuer_descoped", change: func(t *testing.T, kr *issuerWorld, _ *issuedLink) {
-			if err := kr.fs.descope(t.Context(), kr.k.key.ID, scopeUsers); err != nil {
+			if err := kr.fs.descope(t.Context(), kr.k.key.ID, access.RightUsers); err != nil {
 				t.Fatalf("descope(K) = %v", err)
 			}
 		}},

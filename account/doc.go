@@ -61,9 +61,10 @@
 //     an error. A list is a search: an empty slice with a nil error is its
 //     correct empty answer.
 //  2. Ownership. A lookup returns values the caller owns: deep copies of
-//     User.WebAuthnHandle, Key.Rights, Key.LineageIDs,
-//     KeyAttribution.KeyLineage, PasskeyCredential's byte slices, and every
-//     other reference field. A write never retains a pointer or slice it was
+//     User.WebAuthnHandle, User.Rights, Key.Rights, Key.LineageIDs,
+//     OneTimeToken.Rights, KeyAttribution.KeyLineage, an Event's SessionIDs,
+//     Added and Removed, PasskeyCredential's byte slices, and every other
+//     reference field. A list of rights keeps its order. A write never retains a pointer or slice it was
 //     given.
 //  3. Canonical usernames. account passes [access.NormalizeUsername] output to
 //     CreateUser, UpdateUser and UserByUsername. The store indexes and

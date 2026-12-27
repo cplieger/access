@@ -346,7 +346,7 @@ type wireRoute struct {
 	Path       string       `json:"path"`
 	Kind       Kind         `json:"kind"`
 	Class      Class        `json:"class"`
-	Right      string       `json:"right,"`
+	Right      string       `json:"right"`
 	Resend     ResendClass  `json:"resend"`
 	Doc        string       `json:"doc"`
 	Params     []wireParam  `json:"params"`
