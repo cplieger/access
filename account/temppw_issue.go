@@ -166,7 +166,7 @@ func (s *Service) clearLocalIn(ctx context.Context, tx Tx, u *access.User) error
 
 // revokeForIssueIn is an issue's revocations inside tx: the passkeys under
 // RevokePasskeys, unless KeepKeys the keys, their tokens and an admin's
-// invites (withdrawInvites), then every session, each journalled.
+// invites (endInvitesIn), then every session, each journalled.
 func (s *Service) revokeForIssueIn(ctx context.Context, tx Tx, j *journal, u *access.User, in TemporaryPasswordOptions, actor EventActor) error {
 	if in.RevokePasskeys {
 		ids, err := tx.DeleteUserPasskeys(ctx, u.ID)
@@ -184,11 +184,9 @@ func (s *Service) revokeForIssueIn(ctx context.Context, tx Tx, j *journal, u *ac
 			return err
 		}
 		s.addKeysRevoked(j, u.ID, keys, actor)
-		invites, err := s.withdrawInvites(ctx, tx, u.Role, actor)
-		if err != nil {
+		if err := s.endInvitesIn(ctx, tx, j, u, actor); err != nil {
 			return err
 		}
-		j.add(invites...)
 	}
 	sessions, err := tx.DeleteUserSessions(ctx, u.ID, "")
 	if err != nil {

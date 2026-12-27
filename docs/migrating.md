@@ -9,10 +9,11 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 Whoever takes over an admin account can invite themselves as an admin. A temporary password then gave the account back to its holder, but the invite still worked, for 7 days by default. Now the changes below also withdraw every open invite no key issued, in the same write, as disabling, deleting or changing the role of an admin already does.
 
 - `SetTemporaryPassword` and `AdminRelinkOIDC` for an admin, unless `KeepKeys` is set.
+- `AdminUnlinkOIDC` and `ResetSecondFactor` for an admin.
 - `SetPassword` by an admin while `Rules.RevokeKeysOnCredentialChange` is on.
 - `SetOwner` that takes the owner flag away.
 
-An invite does not record who made it, so the other admins' open invites go too: issue those again. Each withdrawal is an `invite_revoked` entry in the security log. The app security standard's rule 3.12 now asks to disable or delete the account of a person who leaves, since ending sessions and revoking keys leaves them their own password and passkeys.
+An invite does not record who made it, so the other admins' open invites go too: issue those again. Each withdrawal is an `invite_revoked` entry in the security log. The app security standard's rule 3.12 now asks to disable the account of a person who leaves. Ending their sessions and revoking their keys leaves them a password or a passkey the single sign-on mode allows, and provisioning creates a deleted account anew while the provider still admits them.
 
 ## An access/fleet guard without its own rule passes a scope only to admins
 
