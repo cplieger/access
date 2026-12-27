@@ -25,7 +25,7 @@ func newRetireWorld(t *testing.T) retireWorld {
 	w.f = newFixture(t, keyOptions(options{store: w.fs}, nil))
 	w.boss = mustUser(t, w.f.mem, "boss@home", adminRights)
 	w.alice = mustUser(t, w.f.mem, "alice@home", userRights)
-	w.dave = mustUser(t, w.f.mem, "dave@home", userRights)
+	w.dave = mustUser(t, w.f.mem, "dave@home", plainRights)
 	w.dave.Enabled = false
 	if err := w.f.mem.Update(t.Context(), func(tx account.Tx) error { return tx.UpdateUser(t.Context(), w.dave) }); err != nil {
 		t.Fatalf("disable dave: %v", err)
@@ -110,6 +110,7 @@ func issuingOperations() []issuing {
 			_, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 			return err
 		}},
+		{name: "UpdateUser_gives_a_right", op: account.OpSetRights, run: update(account.UserChange{Rights: &rights})},
 		{name: "UpdateUser_enable", op: account.OpSetEnabled, run: update(account.UserChange{Enabled: &enable})},
 		{name: "UpdateUser_role_and_enable", op: account.OpSetEnabled, run: update(account.UserChange{Rights: &rights, Enabled: &enable})},
 		{name: "AdminUnlinkOIDC", op: account.OpUnlinkOIDC, run: func(ctx context.Context, w retireWorld, p access.Principal) error {
@@ -158,14 +159,14 @@ func TestRetiringKeyRefused(t *testing.T) {
 	}
 }
 
-// TestGuardRetiringKeyDisableAllowed: a retiring key's disable, or a rights
-// change alone, restores no way in and is not refused.
+// TestGuardRetiringKeyDisableAllowed: a retiring key's disable, and a change
+// that only takes rights away, restore no way in and are not refused.
 func TestGuardRetiringKeyDisableAllowed(t *testing.T) {
 	t.Parallel()
-	disable, rights := false, userRights
+	disable, rights := false, plainRights
 	for name, ch := range map[string]account.UserChange{
-		"disable":    {Enabled: &disable},
-		"role_alone": {Rights: &rights},
+		"disable":       {Enabled: &disable},
+		"takes_a_right": {Rights: &rights},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

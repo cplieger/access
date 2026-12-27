@@ -394,8 +394,9 @@ func (s *Service) listKeys(ctx context.Context, tx Tx) ([]ListedKey, error) {
 // and a session's as it is stored (ErrSessionGone), and the actor meets
 // Policy (OpManageAllKeys) before the key is looked up, so a refusal says
 // nothing of which keys exist; an unknown key is ErrNotFound. The keys of
-// somebody who manages users are an owner's to revoke, and their own
-// (admin_target). Each EventKeyRevoked names a.
+// somebody who manages users are an owner's session's to revoke, and their own
+// session's (admin_target): a key revokes its user's keys by RevokeAPIKey,
+// which asks for access.RightAPIKeys. Each EventKeyRevoked names a.
 func (s *Service) RevokeAnyAPIKey(ctx context.Context, a Actor, id int64) error {
 	if err := s.admitAllKeys(a); err != nil {
 		return err
@@ -427,9 +428,9 @@ func (s *Service) RevokeAnyAPIKey(ctx context.Context, a Actor, id int64) error 
 	})
 }
 
-// keyHolderIn is the user holding key id, read from tx: a's own keys and
-// those of somebody who does not manage users pass, anybody else's only for an
-// owner's session or an out-of-band actor, else a refused admin_target. An
+// keyHolderIn is the user holding key id, read from tx: the keys of somebody
+// who does not manage users pass, a session's own too, anybody else's only for
+// an owner's session or an out-of-band actor, else a refused admin_target. An
 // unknown key is a refused ErrNotFound.
 func keyHolderIn(ctx context.Context, tx Tx, a Actor, id int64) (int64, error) {
 	key, found, err := tx.APIKeyByID(ctx, id)
@@ -441,7 +442,7 @@ func keyHolderIn(ctx context.Context, tx Tx, a Actor, id int64) (int64, error) {
 	}
 	holder := key.UserID
 	actor, ok := a.user()
-	if !ok || holder == actor.ID || (isOwner(actor) && !a.isKey()) {
+	if !ok || !a.isKey() && (holder == actor.ID || isOwner(actor)) {
 		return holder, nil
 	}
 	u, found, err := tx.UserByID(ctx, holder)

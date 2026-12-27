@@ -10027,7 +10027,7 @@
     "class": "key_right",
     "right": "users",
     "resend": "converging",
-    "doc": "Revokes an account's API key; the keys of somebody who manages users are an owner's to revoke, and their own.",
+    "doc": "Revokes an account's API key; the keys of somebody who manages users are for an owner's session to revoke, and for their own.",
     "params": [
       {
         "name": "id",

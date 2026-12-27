@@ -203,6 +203,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	}
 	op := s.operationRules(rules.withDefaults())
 	s.logNoPath(op)
+	s.logRetiredRights(op)
 	if err := s.markOwners(ctx, op); err != nil {
 		return nil, err
 	}

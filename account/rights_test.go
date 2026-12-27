@@ -117,3 +117,61 @@ func TestOwnerFlagEndsSessionsWhereItMovesUsers(t *testing.T) {
 		})
 	}
 }
+
+// Whoever manages people gives a person only what they have themselves, on
+// every way to give it, and a refusal writes nothing.
+func TestAnAdminGivesOnlyTheirOwnRights(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, options{})
+	mustOwner(t, f.mem, "root@home")
+	admin := mustUser(t, f.mem, "admin@home", []string{"read", access.RightUsers})
+	bob := mustUser(t, f.mem, "bob@home", []string{"read"})
+	more := []string{"read", "write"}
+	for name, give := range map[string]func(p access.Principal) error{
+		"update": func(p access.Principal) error {
+			_, err := f.svc.UpdateUser(t.Context(), p, bob.ID, account.UserChange{Rights: &more})
+			return err
+		},
+		"create": func(p access.Principal) error {
+			_, err := f.svc.CreateUser(t.Context(), account.As(p), account.NewUser{Username: "carol@home", Rights: more})
+			return err
+		},
+		"invite": func(p access.Principal) error {
+			_, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "dave@home", Rights: more}, 0)
+			return err
+		},
+	} {
+		before := len(f.events.all())
+		err := give(f.sessionPrincipal(t, admin, time.Now()))
+		if pe, ok := errors.AsType[*account.PolicyError](err); !ok || pe.Reason != account.ReasonRightNotHeld || pe.Right != "write" {
+			t.Errorf("%s: giving write without it = %v, want right_not_held naming it", name, err)
+		}
+		if n := len(f.events.all()); n != before {
+			t.Errorf("%s: the refusal wrote %d entries", name, n-before)
+		}
+	}
+	users, err := f.mem.ListUsers(t.Context())
+	if err != nil || len(users) != 3 {
+		t.Errorf("%d users after the refusals (%v), want 3", len(users), err)
+	}
+}
+
+// Rules that give new people only a right the app dropped let nobody sign up,
+// and the sign-in page says so; New warns of it.
+func TestSignUpReadsOffWithoutARightLeft(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, options{rules: func() account.Rules {
+		return account.Rules{Registration: account.RegistrationOpen, RegistrationRights: []string{"write"}}
+	}})
+	mustOwner(t, f.mem, "root@home")
+	without := relisted(t, f, slices.DeleteFunc(slices.Clone(appRights), func(r account.Right) bool { return r.Name == "write" }))
+	for name, tc := range map[string]struct {
+		app  *fixture
+		want account.RegistrationMode
+	}{"listed": {f, account.RegistrationOpen}, "dropped": {without, account.RegistrationOff}} {
+		st, err := tc.app.svc.State(t.Context(), account.Client{Secure: true})
+		if err != nil || st.Registration != tc.want {
+			t.Errorf("%s: State answers registration %v, %v; want %v", name, st.Registration, err, tc.want)
+		}
+	}
+}
