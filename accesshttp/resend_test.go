@@ -48,8 +48,8 @@ func TestResendClasses(t *testing.T) {
 	t.Run("replaces_secret", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
-		cookie := e.recentSession(t, "alice")
-		key := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+		cookie := e.recentSession(t, "alice@home")
+		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 		id := strconv.FormatInt(key.Key.ID, 10)
 		rt := e.route(t, "authKeyRotate")
 		session, _ := e.names()
@@ -75,8 +75,8 @@ func TestResendClasses(t *testing.T) {
 	t.Run("creates_revocable", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice", access.RoleUser)
-		first, second := sendTwice(t, e, "authLoginPassword", func() *http.Request { return e.post(t, "authLoginPassword", signInBody(t, "alice")) })
+		e.createUser(t, "alice@home", userRights)
+		first, second := sendTwice(t, e, "authLoginPassword", func() *http.Request { return e.post(t, "authLoginPassword", signInBody(t, "alice@home")) })
 		if first.Code != http.StatusOK || second.Code != http.StatusOK {
 			t.Fatalf("statuses %d, %d, want 200 twice", first.Code, second.Code)
 		}
@@ -99,9 +99,9 @@ func TestResendClasses(t *testing.T) {
 	t.Run("single_use", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{totp: true})
-		e.createUser(t, "alice", access.RoleUser)
-		secret := e.giveTOTP(t, "alice", e.sealer)
-		body := jsonBody(t, CodeRequest{Ticket: e.pendingTicket(t, "alice"), Code: codeNow(secret)})
+		e.createUser(t, "alice@home", userRights)
+		secret := e.giveTOTP(t, "alice@home", e.sealer)
+		body := jsonBody(t, CodeRequest{Ticket: e.pendingTicket(t, "alice@home"), Code: codeNow(secret)})
 		first, second := sendTwice(t, e, "authLoginCode", func() *http.Request { return e.post(t, "authLoginCode", body) })
 		if first.Code != http.StatusOK {
 			t.Fatalf("first status %d, want 200", first.Code)
@@ -177,7 +177,7 @@ func TestResendClasses(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		other := e.sessionCookie(t, "alice")
+		other := e.sessionCookie(t, "alice@home")
 		id := e.sessionIDOf(t, other)
 		first, second := sendTwice(t, e, "authSessionRevoke", func() *http.Request { return e.at(t, "authSessionRevoke", id, "", cookie) })
 		if first.Code != http.StatusNoContent {
@@ -198,8 +198,8 @@ func TestResendClasses(t *testing.T) {
 	t.Run("converging_key_mint", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
-		cookie := e.recentSession(t, "alice")
-		body := jsonBody(t, NewKeyRequest{Label: "ci", Scopes: []string{}})
+		cookie := e.recentSession(t, "alice@home")
+		body := jsonBody(t, NewKeyRequest{Label: "ci", Rights: plainRights})
 		rt := e.route(t, "authKeyCreate")
 		session, _ := e.names()
 		first := do(rt, e.post(t, "authKeyCreate", body, cookie))
@@ -225,7 +225,7 @@ func TestResendClasses(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
 		cookie := e.rootSession(t)
-		body := jsonBody(t, InviteRequest{Username: "carol", Role: access.RoleUser})
+		body := jsonBody(t, InviteRequest{Username: "carol@home", Rights: plainRights})
 		first, second := sendTwice(t, e, "authAdminInvite", func() *http.Request { return e.post(t, "authAdminInvite", body, cookie) })
 		if first.Code != http.StatusCreated || second.Code != http.StatusCreated {
 			t.Fatalf("statuses %d, %d, want 201 twice", first.Code, second.Code)

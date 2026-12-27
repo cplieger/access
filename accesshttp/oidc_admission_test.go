@@ -30,11 +30,11 @@ func TestOIDCCallbackAdmissionDenial(t *testing.T) {
 				}
 				e := newEnv(t, opts)
 				idp := e.useIdP(t, accesstest.IdPOptions{Groups: []string{"guests"}}, nil)
-				e.createUser(t, "root", access.RoleAdmin)
+				e.createUser(t, "root@home", adminRights)
 				var linkedID int64
 				if state != "unlinked" {
-					e.linkUser(t, "root", access.OIDCIdentity{Issuer: idp.Issuer(), Subject: accesstest.DefaultIdPSubject})
-					u := e.user(t, "root")
+					e.linkUser(t, "root@home", access.OIDCIdentity{Issuer: idp.Issuer(), Subject: accesstest.DefaultIdPSubject})
+					u := e.user(t, "root@home")
 					u.Enabled = state != "disabled"
 					if err := e.mem.UpdateUser(t.Context(), u); err != nil {
 						t.Fatalf("UpdateUser: %v", err)
@@ -89,8 +89,8 @@ func TestOIDCMultiFactorMounted(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, envOptions{rules: requireMFA})
 			idp := e.useIdP(t, accesstest.IdPOptions{Claims: map[string]any{"amr": amr}}, nil)
-			e.createUser(t, "alice", access.RoleUser)
-			e.linkUser(t, "alice", idpIdentity(testIssuer))
+			e.createUser(t, "alice@home", userRights)
+			e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 			w := e.signInFlow(t, newBrowser(t), idp, "")
 			session, _ := e.names()
 			issued := slices.ContainsFunc(w.Result().Cookies(), func(c *http.Cookie) bool { return c.Name == session && c.Value != "" })

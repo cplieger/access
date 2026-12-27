@@ -87,7 +87,7 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 		t.Helper()
 		lo = time.Now()
 		f = newOIDCFixture(t, newOIDCRig(t, o), pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		linkIdentity(t, f.mem, u, f.rig.identity())
 		out, err := f.complete(t, localClient, f.signInFlow(t))
 		if err != nil || out.Kind != account.OutcomeSignedIn {
@@ -151,7 +151,7 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 	t.Run("step_up", func(t *testing.T) {
 		t.Parallel()
 		f, clock := clockedOIDC(t, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		linkIdentity(t, f.mem, u, f.rig.identity())
 		s := sessionAt(t, u, clock.now())
 		s.AuthTime = clock.now().Add(-time.Hour)
@@ -168,7 +168,7 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 	t.Run("link_leaving_methods_dormant", func(t *testing.T) {
 		t.Parallel()
 		f, clock := clockedOIDC(t, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		storeMode(t, f.mem, account.SSOOnly)
 		s := sessionAt(t, u, clock.now())
 		p, _ := f.principalOf(t, &s)
@@ -182,14 +182,14 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 		if got.AuthMethod != access.MethodOIDC {
 			t.Fatalf("stored session by %s, want oidc: the link leaves the password dormant", got.AuthMethod)
 		}
-		authTimeIn(t, "linked", got.AuthTime, signedIn, signedIn, 0)
+		authTimeIn(t, "linked@home", got.AuthTime, signedIn, signedIn, 0)
 	})
 	t.Run("invite", func(t *testing.T) {
 		t.Parallel()
 		f, clock := clockedOIDC(t, pwOptions{})
-		mustOwner(t, f.mem, "owner")
+		mustOwner(t, f.mem, "owner@home")
 		signedIn := clock.now()
-		cb := f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil))
+		cb := f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, userRights, nil))
 		clock.add(callbackDelay)
 		out, err := f.complete(t, localClient, cb)
 		if err != nil || out.Kind != account.OutcomeSignedIn {
@@ -210,9 +210,9 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 			t.Parallel()
 			lo := time.Now()
 			f := newOIDCFixture(t, newOIDCRig(t, tc.o), pwOptions{rules: provisioningOn()})
-			passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
+			passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPEmail, goodPassword)
 			cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
-			in, _, err := createPending(t, f.svc, localClient, cookie, "carol")
+			in, _, err := createPending(t, f.svc, localClient, cookie, "carol@home")
 			if err != nil {
 				t.Fatalf("CreatePendingOIDC = %v", err)
 			}
@@ -236,8 +236,8 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 		o := pwOptions{}
 		o.options = keyOptions(o.options, nil)
 		f, clock := clockedOIDC(t, o)
-		passwordOwner(t, f.pwFixture, "root")
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		passwordOwner(t, f.pwFixture, "root@home")
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		storeMode(t, f.mem, account.SSOOnly)
 		pending := notLinked(t, f.svc, localClient, f.signInFlow(t))
 		signedIn := clock.now()
@@ -248,11 +248,11 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 		if err != nil || out.Kind != account.OutcomeConfirmed || cookie == nil {
 			t.Fatalf("the confirm's OIDCFinish = %+v, %v, pending cookie %v; want Confirmed with the cookie", out, err, cookie)
 		}
-		in, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "alice", issued.Password)
+		in, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "alice@home", issued.Password)
 		if err != nil {
 			t.Fatalf("LinkPendingOIDCByAdmin = %v", err)
 		}
-		authTimeIn(t, "linked", storedSession(t, f.mem, alice.ID, in.Session.ID).AuthTime, signedIn, signedIn, 0)
+		authTimeIn(t, "linked@home", storedSession(t, f.mem, alice.ID, in.Session.ID).AuthTime, signedIn, signedIn, 0)
 		if err := recentAuth(t, f, in.Token); err != nil {
 			t.Errorf("RequireRecentAuth = %v, want nil: the confirm made the provider sign alice in 30 seconds ago", err)
 		}
@@ -267,7 +267,7 @@ func TestGuardActivityKeepsAuthTime(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
-			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			s := liveSession(t, u)
 			s.AuthMethod, s.AuthTime, s.LastActivity = access.MethodOIDC, authTime, time.Now().Add(-5*time.Minute)
 			p, _ := f.principalOf(t, &s)
@@ -307,12 +307,12 @@ func TestPendingAuthTimePresence(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, tc.o(time.Now())), pwOptions{rules: provisioningOn()})
-			passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
+			passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPEmail, goodPassword)
 			cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
 			if raw, sealed := account.PendingMembers(t, f.svc, cookie)["auth_time"]; sealed != tc.member || sealed && string(raw) != "0" {
 				t.Errorf("the pending cookie's auth_time = %s (sealed %v), want sealed %v, as 0 when sealed", raw, sealed, tc.member)
 			}
-			in, _, err := createPending(t, f.svc, localClient, cookie, "carol")
+			in, _, err := createPending(t, f.svc, localClient, cookie, "carol@home")
 			if err != nil {
 				t.Fatalf("CreatePendingOIDC = %v", err)
 			}

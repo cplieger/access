@@ -86,11 +86,11 @@ func TestCloneIsDeep(t *testing.T) {
 	t.Parallel()
 	t.Run("User", func(t *testing.T) {
 		t.Parallel()
-		checkDeepClone(t, (*User).Clone, []string{"WebAuthnHandle"})
+		checkDeepClone(t, (*User).Clone, []string{"WebAuthnHandle", "Rights"})
 	})
 	t.Run("Key", func(t *testing.T) {
 		t.Parallel()
-		checkDeepClone(t, (*Key).Clone, []string{"Scopes", "LineageIDs"})
+		checkDeepClone(t, (*Key).Clone, []string{"Rights", "LineageIDs"})
 	})
 	t.Run("KeyAttribution", func(t *testing.T) {
 		t.Parallel()
@@ -215,9 +215,9 @@ func TestRecordPrinting(t *testing.T) {
 		known  = "kn0wn-st0red-h4sh-0451"
 		marker = "4242"
 	)
-	u := User{ID: 4242, Username: "alice", Role: RoleUser, PasswordHash: NewHash(known)}
+	u := User{ID: 4242, Username: "alice", Rights: userRights, PasswordHash: NewHash(known)}
 	s := Session{ID: "sess-4242", UserID: 1, TokenHash: NewHash(known)}
-	k := Key{ID: 4242, UserID: 1, KeyHash: NewHash(known), KeyPrefix: "pfx", Scopes: []string{"read"}}
+	k := Key{ID: 4242, UserID: 1, KeyHash: NewHash(known), KeyPrefix: "pfx", Rights: []string{"read"}}
 	tok := OneTimeToken{Purpose: PurposeInvite, IssuedByKey: 4242, Hash: NewHash(known)}
 	totp := TOTP{UserID: 4242, Sealed: "sealed-at-rest", LastStep: 1}
 	code := RecoveryCode{UserID: 4242, Hash: NewHash(known)}
@@ -264,12 +264,12 @@ func TestRecordPrinting(t *testing.T) {
 // passkey's user handle, which opens nothing, and a TOTP record's sealed
 // secret, which opens only under the Sealer's key.
 var recordFields = []string{
-	"access.User.Username", "access.User.Email", "access.User.DisplayName", "access.User.Role",
+	"access.User.Username", "access.User.DisplayName", "access.User.Rights",
 	"access.User.WebAuthnHandle", "access.OIDCIdentity.Issuer", "access.OIDCIdentity.Subject",
 	"access.Session.ID", "access.Session.AuthMethod", "access.Session.UserAgent",
 	"access.Session.Label", "access.Session.LastIP",
-	"access.Key.KeyPrefix", "access.Key.KeySuffix", "access.Key.Label", "access.Key.Scopes", "access.Key.LineageIDs",
-	"access.OneTimeToken.ID", "access.OneTimeToken.Purpose", "access.OneTimeToken.Role", "access.OneTimeToken.Username", "access.TOTP.Sealed",
+	"access.Key.KeyPrefix", "access.Key.KeySuffix", "access.Key.Label", "access.Key.Rights", "access.Key.LineageIDs",
+	"access.OneTimeToken.ID", "access.OneTimeToken.Purpose", "access.OneTimeToken.Rights", "access.OneTimeToken.Username", "access.TOTP.Sealed",
 }
 
 // logAttrs returns a LogValue group's attributes by key.
@@ -296,35 +296,35 @@ func TestRecordLogValue(t *testing.T) {
 		{
 			name: "User linked",
 			v: User{
-				ID: 5, Username: "alice", Role: RoleAdmin, PasswordHash: NewHash("h"),
+				ID: 5, Username: "alice", Rights: adminRights, PasswordHash: NewHash("h"),
 				WebAuthnHandle: []byte{1}, OIDC: OIDCIdentity{Issuer: "https://idp.example", Subject: "s"},
 			},
 			want: map[string]any{
-				"id": int64(5), "username": "alice", "role": "admin", "owner": false, "waiting_approval": false,
+				"id": int64(5), "username": "alice", "rights": adminRights, "owner": false, "waiting_approval": false,
 				"has_password": true, "has_webauthn_handle": true, "has_oidc": true,
 			},
 		},
 		{
 			name: "User owner",
-			v:    User{ID: 7, Username: "olive", Role: RoleAdmin, Owner: true},
+			v:    User{ID: 7, Username: "olive", Rights: adminRights, Owner: true},
 			want: map[string]any{
-				"id": int64(7), "username": "olive", "role": "admin", "owner": true, "waiting_approval": false,
+				"id": int64(7), "username": "olive", "rights": adminRights, "owner": true, "waiting_approval": false,
 				"has_password": false, "has_webauthn_handle": false, "has_oidc": false,
 			},
 		},
 		{
 			name: "User waiting",
-			v:    User{ID: 8, Username: "wendy", Role: RoleUser, WaitingApproval: true},
+			v:    User{ID: 8, Username: "wendy", Rights: userRights, WaitingApproval: true},
 			want: map[string]any{
-				"id": int64(8), "username": "wendy", "role": "user", "owner": false, "waiting_approval": true,
+				"id": int64(8), "username": "wendy", "rights": userRights, "owner": false, "waiting_approval": true,
 				"has_password": false, "has_webauthn_handle": false, "has_oidc": false,
 			},
 		},
 		{
 			name: "User bare",
-			v:    User{ID: 6, Username: "bob", Role: RoleUser},
+			v:    User{ID: 6, Username: "bob", Rights: userRights},
 			want: map[string]any{
-				"id": int64(6), "username": "bob", "role": "user", "owner": false, "waiting_approval": false,
+				"id": int64(6), "username": "bob", "rights": userRights, "owner": false, "waiting_approval": false,
 				"has_password": false, "has_webauthn_handle": false, "has_oidc": false,
 			},
 		},
@@ -343,14 +343,14 @@ func TestRecordLogValue(t *testing.T) {
 		},
 		{
 			name: "Key",
-			v:    Key{ID: 3, UserID: 5, KeyPrefix: "pfx", KeySuffix: "sfx", Scopes: []string{"read", "write"}, KeyHash: NewHash("h")},
+			v:    Key{ID: 3, UserID: 5, KeyPrefix: "pfx", KeySuffix: "sfx", Rights: []string{"read", "write"}, KeyHash: NewHash("h")},
 			want: map[string]any{
-				"id": int64(3), "user_id": int64(5), "prefix": "pfx", "suffix": "sfx", "scopes": []string{"read", "write"},
+				"id": int64(3), "user_id": int64(5), "prefix": "pfx", "suffix": "sfx", "rights": []string{"read", "write"},
 			},
 		},
 		{
 			name: "OneTimeToken",
-			v:    OneTimeToken{ID: "tok-7", Purpose: PurposeInvite, Role: RoleUser, IssuedByKey: 3, ExpiresAt: at, Hash: NewHash("h")},
+			v:    OneTimeToken{ID: "tok-7", Purpose: PurposeInvite, Rights: userRights, IssuedByKey: 3, ExpiresAt: at, Hash: NewHash("h")},
 			want: map[string]any{
 				"id": "tok-7", "purpose": "invite", "issued_by_key": int64(3), "expires_at": at,
 			},

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/go/sqlitestore"
 )
 
@@ -29,7 +28,7 @@ var owned = []string{
 
 // restored leaves the accounts of a running app as they are today: a backup
 // never brings a person, a right or a password back. Without a file of today,
-// or with one nobody has set up yet, nobody gets in by themselves: whoever was on waits, and nobody is an admin. The
+// or with one nobody has set up yet, nobody gets in by themselves: whoever was on waits, and nobody has a right. The
 // store has emptied what Part leaves out of a backup, whoever made the file.
 func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	if today != nil {
@@ -41,7 +40,7 @@ func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
 			return takeOver(ctx, today, tx)
 		}
 	}
-	_, err := tx.ExecContext(ctx, "update access_users set waiting = max(waiting, enabled), enabled = 0, owner = 0, role = ?", access.RoleUser)
+	_, err := tx.ExecContext(ctx, "update access_users set waiting = max(waiting, enabled), enabled = 0, owner = 0, rights = '[]'")
 	return err
 }
 

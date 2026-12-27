@@ -79,6 +79,11 @@ func TestOpCodesFromProducers(t *testing.T) {
 			addProduced(produced, access.CodeHTTPSRequired, "", "prepare")
 		}
 		listed := listedAnswers(s)
+		// A Policy may miss a right, which routeError answers as
+		// auth_right_required on a route that lists it.
+		if _, asks := produced[access.CodeForbidden][familyPolicy]; asks && len(listed[access.CodeRightRequired].listed) != 0 {
+			addProduced(produced, access.CodeRightRequired, "", "the Policy")
+		}
 		for code, reasons := range produced {
 			rs, ok := listed[code]
 			if !ok {
@@ -192,23 +197,20 @@ func TestFrontAnswersFromProducers(t *testing.T) {
 	for i := range specs {
 		s := &specs[i]
 		serve := p.produced(t, p.serveFunc(t, s), s.cer, func(chain) {})
-		for _, dc := range scopeConfigs {
-			class, _ := s.classFor(&dc)
-			for code, rs := range slices.Concat(guardAnswers(class, s.fullSignIn), s.transportAnswers()).reasons() {
-				anywhere[code] = mergeReasons(anywhere[code], rs)
-				if len(rs.listed) == 1 && !rs.open {
-					continue // its boundary case answers it, with that one reason
-				}
-				for _, r := range rs.listed {
-					if _, ok := front[code][r]; !ok {
-						if _, ok := serve[code][r]; !ok {
-							t.Errorf("%s: its guard or transport lists reason %q of %s, which nothing before or in its serve function gives", s.name, r, code)
-						}
+		for code, rs := range slices.Concat(guardAnswers(s.class, s.fullSignIn), s.transportAnswers()).reasons() {
+			anywhere[code] = mergeReasons(anywhere[code], rs)
+			if len(rs.listed) == 1 && !rs.open {
+				continue // its boundary case answers it, with that one reason
+			}
+			for _, r := range rs.listed {
+				if _, ok := front[code][r]; !ok {
+					if _, ok := serve[code][r]; !ok {
+						t.Errorf("%s: its guard or transport lists reason %q of %s, which nothing before or in its serve function gives", s.name, r, code)
 					}
 				}
-				if rs.open && !hasFamily(front[code]) && !hasFamily(serve[code]) {
-					t.Errorf("%s: its guard or transport marks %s open, which nothing before or in its serve function answers with a reason the route does not fix", s.name, code)
-				}
+			}
+			if rs.open && !hasFamily(front[code]) && !hasFamily(serve[code]) {
+				t.Errorf("%s: its guard or transport marks %s open, which nothing before or in its serve function answers with a reason the route does not fix", s.name, code)
 			}
 		}
 	}
@@ -222,20 +224,8 @@ func TestFrontAnswersFromProducers(t *testing.T) {
 	p.wantModelled(t)
 }
 
-// scopeConfigs is the two key-scope settings every route's class takes.
-var scopeConfigs = []DescriptorConfig{{}, {AdminScope: "a", ManageUsersScope: "u", CreateKeysScope: "k"}}
-
-// listedAnswers is s's answers under both scope settings, merged by code.
-func listedAnswers(s *routeSpec) map[errcode.Code]reasonSet {
-	out := map[errcode.Code]reasonSet{}
-	for _, dc := range scopeConfigs {
-		class, _ := s.classFor(&dc)
-		for code, rs := range s.answers(class).reasons() {
-			out[code] = mergeReasons(out[code], rs)
-		}
-	}
-	return out
-}
+// listedAnswers is s's answers by code.
+func listedAnswers(s *routeSpec) map[errcode.Code]reasonSet { return s.answers().reasons() }
 
 func mergeReasons(a, b reasonSet) reasonSet {
 	listed := slices.Concat(a.listed, b.listed)
@@ -390,7 +380,9 @@ func (p *producers) declNamed(t *testing.T, name string) *ast.FuncDecl {
 // every route whose operation shares the check.
 const (
 	singleOwnerRefuted = "authorize refuses single_owner itself only for a Decision addsAccount holds for (a creation other than setup's, an invite, or an enable), and checkRules refuses registration in a single-user app; this route's operation decides none of them there, so only the app's Policy can answer it"
-	ownerRoleRefuted   = "ownerGuard answers owner_role only to OpSetRole, which UpdateUser alone decides"
+	ownerRightsRefuted = "ownerGuard answers owner_rights only to OpSetRights, which UpdateUser alone decides"
+	noTargetRefuted    = "ownerGuard passes a Decision without a Target, and a creation and an invite have none"
+	givesNoneRefuted   = "givesGuard refuses only a right in Decision.Rights, and this route's operation gives none"
 	lastOwnerRefuted   = "ownerGuard answers last_owner only where removesOwner holds: OpDeleteUser, OpSetEnabled to false and OpSetOwner to false"
 )
 
@@ -408,7 +400,14 @@ var refutedReasons = func() []refutedReason {
 		"authKeys", "authKeyCreate", "authKeyRename", "authKeyRotate", "authKeyRevoke", "authAdminKeys", "authAdminKeyRevoke",
 		"authAdminUsers", "authAdminUserDelete", "authAdminOwner", "authAdminSSOReadiness", "authAdminOIDCUnlink",
 		"authAdminTokens", "authAdminSecurityLog")
-	add(access.CodeForbidden, "owner_role", ownerRoleRefuted,
+	for _, reason := range []string{"owner_target", "admin_target", "owner_rights", "last_owner"} {
+		add(access.CodeForbidden, reason, noTargetRefuted, "authAdminUserCreate", "authAdminInvite")
+	}
+	for _, reason := range []string{"right_not_held", "not_owner"} {
+		add(access.CodeForbidden, reason, givesNoneRefuted, "authAdminUserDelete", "authAdminOIDCUnlink")
+	}
+	add(access.CodeForbidden, "right_not_held", givesNoneRefuted, "authAdminOwner")
+	add(access.CodeForbidden, "owner_rights", ownerRightsRefuted,
 		"authAdminUserDelete", "authAdminOwner", "authAdminOIDCUnlink")
 	add(access.CodeForbidden, "last_owner", lastOwnerRefuted,
 		"authAdminOIDCUnlink")
@@ -519,7 +518,7 @@ var producerErrors = map[string]error{
 	modulePath + ".PasswordError":                        &access.PasswordError{Reason: access.PasswordCommon},
 	modulePath + "/account.ErrSessionRequired":           account.ErrSessionRequired,
 	modulePath + "/account.OwnerError":                   &account.OwnerError{Err: errors.New("hook refused")},
-	modulePath + "/account.ErrScopeRequired":             account.ErrScopeRequired,
+	modulePath + "/account.ErrRightRequired":             account.ErrRightRequired,
 	modulePath + "/account.ErrSSOOnly":                   account.ErrSSOOnly,
 	modulePath + "/account.ErrSSOLinked":                 account.ErrSSOLinked,
 	modulePath + "/account.ErrNotAdmitted":               account.ErrNotAdmitted,
@@ -533,6 +532,8 @@ var producerErrors = map[string]error{
 	modulePath + "/account.ErrTTLTooLong":                account.ErrTTLTooLong,
 	modulePath + "/account.ErrTTLNegative":               account.ErrTTLNegative,
 	modulePath + "/account.ErrNoChange":                  account.ErrNoChange,
+	modulePath + "/account.ErrNoRights":                  account.ErrNoRights,
+	modulePath + "/account.RightError":                   &account.RightError{Right: access.RightUsers},
 	modulePath + "/account.ErrKeyExpiryInvalid":          account.ErrKeyExpiryInvalid,
 	modulePath + "/account.ErrCurrentPasswordRequired":   account.ErrCurrentPasswordRequired,
 	modulePath + "/account.ErrUsernameTaken":             account.ErrUsernameTaken,
@@ -546,7 +547,7 @@ var producerErrors = map[string]error{
 	modulePath + "/account.ErrOIDCIdentityTaken":         account.ErrOIDCIdentityTaken,
 	modulePath + "/account.ErrAlreadyLinked":             account.ErrAlreadyLinked,
 	modulePath + "/account.ErrDuplicateCredential":       account.ErrDuplicateCredential,
-	modulePath + "/account.ErrUnknownScope":              account.ErrUnknownScope,
+	modulePath + "/account.ErrUnknownRight":              account.ErrUnknownRight,
 	modulePath + "/account.ErrPasskeysUnavailable":       account.ErrPasskeysUnavailable,
 	modulePath + ".ErrCeremonyInvalid":                   access.ErrCeremonyInvalid,
 	modulePath + "/account.ErrOIDCUnavailable":           account.ErrOIDCUnavailable,

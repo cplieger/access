@@ -396,19 +396,31 @@ func (c *contract) listCopies(t *testing.T) {
 	s := c.store(t)
 	e := logEntry(account.LogClassChange, epoch)
 	e.Event.Kind, e.Event.Method = account.EventSteppedUp, access.MethodPasskey
-	want := slices.Clone(e.Event.SessionIDs)
+	e.Event.Added, e.Event.Removed = slices.Clone(contractRights), []string{"delete", "commands"}
+	lists := func(e *account.LogEntry) [][]string {
+		return [][]string{e.Event.SessionIDs, e.Event.Added, e.Event.Removed}
+	}
+	want := make([][]string, 0, 3)
+	for _, l := range lists(e) {
+		want = append(want, slices.Clone(l))
+	}
+	same := func(e *account.LogEntry) bool { return slices.EqualFunc(lists(e), want, slices.Equal[[]string]) }
 	mustAppend(t, s, e)
-	e.Event.SessionIDs[0] = mutated
+	for _, l := range lists(e) {
+		l[0] = mutated
+	}
 	got := wholeLog(t, s)
-	if len(got) != 1 || !slices.Equal(got[0].Event.SessionIDs, want) {
-		t.Fatalf("after the caller changed its SessionIDs the stored entry reads %v, want %v", got, want)
+	if len(got) != 1 || !same(&got[0]) {
+		t.Fatalf("after the caller changed its SessionIDs, Added and Removed the stored entry reads %+v, want %v", got, want)
 	}
 	if ev := got[0].Event; ev.Kind != account.EventSteppedUp || ev.Method != access.MethodPasskey {
 		t.Errorf("the stored entry reads Kind %q Method %q, want %q %q as written", ev.Kind, ev.Method, account.EventSteppedUp, access.MethodPasskey)
 	}
-	got[0].Event.SessionIDs[1] = mutated
-	if again := wholeLog(t, s); !slices.Equal(again[0].Event.SessionIDs, want) {
-		t.Errorf("after the reader changed a returned SessionIDs the stored entry reads %v, want %v", again[0].Event.SessionIDs, want)
+	for _, l := range lists(&got[0]) {
+		l[1] = mutated
+	}
+	if again := wholeLog(t, s); !same(&again[0]) {
+		t.Errorf("after the reader changed the returned SessionIDs, Added and Removed the stored entry reads %v, want %v", lists(&again[0]), want)
 	}
 }
 

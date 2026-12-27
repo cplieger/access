@@ -67,9 +67,9 @@ var kindClasses = func() map[account.EventKind]account.LogClass {
 		account.EventUserSessionsRevoked, account.EventPasswordSet, account.EventPasswordChanged, account.EventPasswordRemoved,
 		account.EventPasskeyAdded, account.EventPasskeyRemoved, account.EventOIDCLinked, account.EventOIDCUnlinked,
 		account.EventSetupTokenIssued, account.EventKeyMinted, account.EventKeyRevoked, account.EventKeyRotated,
-		account.EventUserDisabled, account.EventUserEnabled, account.EventUserDeleted, account.EventRoleChanged, account.EventUserRenamed,
+		account.EventUserDisabled, account.EventUserEnabled, account.EventUserDeleted, account.EventRightsChanged, account.EventUserRenamed,
 		account.EventUserCreated, account.EventInviteIssued, account.EventInviteRevoked, account.EventMethodLocked, account.EventMethodReenabled,
-		account.EventOwnerSet, account.EventOwnerRemoved, account.EventSSOModeChanged, account.EventRoleSynced,
+		account.EventOwnerSet, account.EventOwnerRemoved, account.EventSSOModeChanged, account.EventRightsSynced,
 		account.EventTemporaryPasswordSet, account.EventTemporaryPasswordWithdrawn,
 		account.EventTOTPAdded, account.EventTOTPReplaced, account.EventTOTPRemoved, account.EventSecondFactorReset,
 		account.EventRecoveryCodeIssued, account.EventRecoveryCodeUsed, account.EventRecoveryCodeReplaced,
@@ -215,7 +215,7 @@ func stateVariants() []operation {
 				want: events(account.Event{Kind: account.EventOwnerRemoved, UserID: target.ID, Actor: actorOf(p)}),
 			}
 		}},
-		// A changed role ends the user's other sessions and names them.
+		// A changed rights ends the user's other sessions and names them.
 		{name: "OIDCFinish_role_synced", class: classPublic, rules: syncRoles, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			*w.rig = *newOIDCRig(t, accesstest.IdPOptions{Subject: &w.rig.subject, Groups: []string{"ops"}})
 			var ended []string
@@ -226,7 +226,7 @@ func stateVariants() []operation {
 				t.Fatal("alice holds no session for the sync to end")
 			}
 			slices.Sort(ended)
-			return oidcSignInCall(t, w, w.rig, account.Event{Kind: account.EventRoleSynced, Role: access.RoleAdmin, SessionIDs: ended})
+			return oidcSignInCall(t, w, w.rig, account.Event{Kind: account.EventRightsSynced, Added: onlyUsers, SessionIDs: ended})
 		}},
 		// A token OIDCAdmission refuses is journalled and refused.
 		{name: "OIDCFinish_not_admitted", class: classPublic, rules: func(r *account.Rules) {
@@ -246,7 +246,7 @@ func stateVariants() []operation {
 			}
 		}},
 		{name: "SetPassword_first", class: classRecentAuth, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			u := mustUser(t, w.mem, w.name("nopassword"), access.RoleUser)
+			u := mustUser(t, w.mem, w.name("nopassword"), userRights)
 			q := w.recent(t, u)
 			return opCall{
 				run: func(ctx context.Context) error {
@@ -261,7 +261,7 @@ func stateVariants() []operation {
 
 // syncRoles maps the groups claim's "ops" to an admin at each OIDC sign-in.
 func syncRoles(r *account.Rules) {
-	r.Provisioning = account.Provisioning{Enabled: true, RoleClaim: "groups", AdminValues: []string{"ops"}, SyncRole: true}
+	r.Provisioning = account.Provisioning{Enabled: true, Rights: userRights, RightsClaim: "groups", RightsByValue: map[string][]string{"ops": adminRights}, SyncRights: true}
 }
 
 // oidcSignInCall is alice's OIDC sign-in through rig, which journals sync
@@ -418,9 +418,9 @@ func labeledPrincipal(t *testing.T, f *fixture, u *access.User, method access.Me
 	return p
 }
 
-// labeledKeyPrincipal stores a key of u with a Label and scopes and returns
+// labeledKeyPrincipal stores a key of u with a Label and rights and returns
 // the principal the Authenticator grants for it.
-func labeledKeyPrincipal(t *testing.T, f *fixture, u *access.User, scopes ...string) (access.Principal, access.Key) {
+func labeledKeyPrincipal(t *testing.T, f *fixture, u *access.User, rights ...string) (access.Principal, access.Key) {
 	t.Helper()
 	g, err := access.GenerateAPIKey("")
 	if err != nil {
@@ -428,7 +428,7 @@ func labeledKeyPrincipal(t *testing.T, f *fixture, u *access.User, scopes ...str
 	}
 	key := &access.Key{
 		UserID: u.ID, KeyHash: g.Hash, KeyPrefix: g.DisplayPrefix, KeySuffix: g.DisplaySuffix,
-		Label: "key-label", Scopes: scopes, CreatedAt: time.Now(),
+		Label: "key-label", Rights: rights, CreatedAt: time.Now(),
 	}
 	if err := f.mem.CreateAPIKey(t.Context(), key); err != nil {
 		t.Fatalf("CreateAPIKey: %v", err)
@@ -442,9 +442,9 @@ func labeledKeyPrincipal(t *testing.T, f *fixture, u *access.User, scopes ...str
 	return p, *key
 }
 
-// keyScopeOf is the scope a key principal needs for an operation of each
+// keyRightsOf is the right a key principal needs for an operation of each
 // class that admits one.
-var keyScopeOf = map[opClass]string{classAdminScope: scopeAdmin, classOwnKeys: scopeKeys, classManageUsers: scopeUsers, classCreateKeys: scopeKeys}
+var keyRightsOf = map[opClass][]string{classAdminScope: usersKey, classOwnKeys: {access.RightAPIKeys, "read"}, classManageUsers: usersKey, classCreateKeys: {access.RightAPIKeys, "read"}}
 
 // labeledActorFor is opWorld.actorFor with a labeled session.
 func labeledActorFor(t *testing.T, w *opWorld, class opClass) access.Principal {
@@ -515,14 +515,14 @@ func TestLogActorSnapshot(t *testing.T) {
 	t.Run("key_actor", func(t *testing.T) {
 		t.Parallel()
 		for _, op := range operations() {
-			scope, admitsKey := keyScopeOf[op.class]
+			right, admitsKey := keyRightsOf[op.class]
 			if !admitsKey || op.readOnly {
 				continue
 			}
 			t.Run(op.name, func(t *testing.T) {
 				t.Parallel()
-				w := newOpWorld(t, worldOptions{scoped: true})
-				p, key := labeledKeyPrincipal(t, w.fixture, w.root, scope)
+				w := newOpWorld(t, worldOptions{})
+				p, key := labeledKeyPrincipal(t, w.fixture, w.root, right...)
 				call := op.prep(t, w, p)
 				before, mark := recordsOf(t, w.mem), logOf(t, w.mem)
 				if err := call.run(t.Context()); err != nil {
@@ -554,7 +554,7 @@ func TestLogActorSnapshot(t *testing.T) {
 	t.Run("oidc_link", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, rigFor(t, "link-subject"), pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		p := labeledPrincipal(t, f.fixture, u, access.MethodPassword)
 		cb := f.sessionFlow(t, startLink, p)
 		entries := snapshotCall(t, f.mem, func() error { _, err := f.complete(t, localClient, cb); return err })
@@ -565,7 +565,7 @@ func TestLogActorSnapshot(t *testing.T) {
 	t.Run("oidc_step_up", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, rigFor(t, "step-subject"), pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		linkIdentity(t, f.mem, u, f.rig.identity())
 		p := labeledPrincipal(t, f.fixture, u, access.MethodPassword)
 		cb := f.sessionFlow(t, startStepUp, p)
@@ -577,9 +577,9 @@ func TestLogActorSnapshot(t *testing.T) {
 	})
 	t.Run("oidc_jit", func(t *testing.T) {
 		t.Parallel()
-		rig := newOIDCRig(t, accesstest.IdPOptions{Subject: new("jit-subject"), PreferredUsername: new("newcomer")})
+		rig := newOIDCRig(t, accesstest.IdPOptions{Subject: new("jit-subject"), PreferredUsername: new("newcomer@home")})
 		f := newOIDCFixture(t, rig, pwOptions{rules: provisioningOn()})
-		mustUser(t, f.mem, "owner", access.RoleAdmin)
+		mustUser(t, f.mem, "owner@home", adminRights)
 		cb := f.signInFlow(t)
 		entries := snapshotCall(t, f.mem, func() error { _, err := f.complete(t, localClient, cb); return err })
 		if entries[0].Event.Kind != account.EventUserCreated || entries[0].ActorUserAgent != localClient.UserAgent || entries[0].Event.Actor != (account.EventActor{}) {
@@ -590,8 +590,8 @@ func TestLogActorSnapshot(t *testing.T) {
 		t.Parallel()
 		var hk armed
 		p := newPW(t, pwOptions{hooks: account.Hooks{BeforeVerify: hk.hook}})
-		passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		p.failN(t, clientAt(1), "alice", account.FailureCap-1)
+		passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+		p.failN(t, clientAt(1), "alice@home", account.FailureCap-1)
 		hk.arm(func(ctx context.Context) {
 			hk.disarm()
 			if err := account.SweepFailures(ctx, p.svc); err != nil {
@@ -599,7 +599,7 @@ func TestLogActorSnapshot(t *testing.T) {
 			}
 		})
 		before, mark := recordsOf(t, p.mem), logOf(t, p.mem)
-		in, err := p.login(t.Context(), clientAt(1), "alice", goodPassword)
+		in, err := p.login(t.Context(), clientAt(1), "alice@home", goodPassword)
 		if err != nil {
 			t.Fatalf("PasswordLogin = %v", err)
 		}
@@ -616,7 +616,7 @@ func TestLogActorSnapshot(t *testing.T) {
 			t.Fatalf("entries = %+v, want method_reenabled by the created session %s with its UserAgent", entries, in.Session.ID)
 		}
 		frozen := slices.Clone(entries)
-		if err := p.svc.RenameSession(t.Context(), mustPrincipal(t, p.fixture, in.Token), account.SessionLabel{ID: in.Session.ID, Label: "renamed"}); err != nil {
+		if err := p.svc.RenameSession(t.Context(), mustPrincipal(t, p.fixture, in.Token), account.SessionLabel{ID: in.Session.ID, Label: "renamed@home"}); err != nil {
 			t.Fatalf("RenameSession = %v", err)
 		}
 		if after := logSince(t, p.mem, nil); !reflect.DeepEqual(after[len(after)-len(frozen):], frozen) {
@@ -626,9 +626,9 @@ func TestLogActorSnapshot(t *testing.T) {
 	t.Run("eviction", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{rules: rulesWith(func(r *account.Rules) { r.MaxSessionsPerUser = 1 })})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		old := putSession(t, p.mem, liveSession(t, u))
-		entries := snapshotCall(t, p.mem, func() error { _, err := p.login(t.Context(), localClient, "alice", goodPassword); return err })
+		entries := snapshotCall(t, p.mem, func() error { _, err := p.login(t.Context(), localClient, "alice@home", goodPassword); return err })
 		e := &entries[0]
 		if e.Event.Kind != account.EventSessionRevoked || !slices.Equal(e.Event.SessionIDs, []string{old.ID}) || e.ActorUserAgent != localClient.UserAgent {
 			t.Errorf("eviction entry = %+v, want one session_revoked naming %s with the created session's UserAgent", e, old.ID)
@@ -656,18 +656,18 @@ func TestLogActorSnapshot(t *testing.T) {
 	})
 	t.Run("frozen_actor", func(t *testing.T) {
 		t.Parallel()
-		w := newOpWorld(t, worldOptions{scoped: true})
+		w := newOpWorld(t, worldOptions{})
 		p := labeledPrincipal(t, w.fixture, w.root, access.MethodPassword)
-		kp, key := labeledKeyPrincipal(t, w.fixture, w.root, scopeUsers)
+		kp, key := labeledKeyPrincipal(t, w.fixture, w.root, usersKey...)
 		other := putSession(t, w.mem, liveSession(t, w.root))
 		if err := w.svc.RevokeSession(t.Context(), p, other.ID); err != nil {
 			t.Fatalf("RevokeSession = %v", err)
 		}
-		if _, err := w.svc.CreateUser(t.Context(), account.As(kp), account.NewUser{Username: w.name("keyed"), Role: access.RoleUser}); err != nil {
+		if _, err := w.svc.CreateUser(t.Context(), account.As(kp), account.NewUser{Username: w.name("keyed"), Rights: plainRights}); err != nil {
 			t.Fatalf("CreateUser = %v", err)
 		}
 		frozen := logOf(t, w.mem)
-		if err := w.mem.UpdateSessionLabel(t.Context(), access.SessionRef{ID: p.SessionID, UserID: w.root.ID}, "renamed"); err != nil {
+		if err := w.mem.UpdateSessionLabel(t.Context(), access.SessionRef{ID: p.SessionID, UserID: w.root.ID}, "renamed@home"); err != nil {
 			t.Fatalf("UpdateSessionLabel: %v", err)
 		}
 		if err := w.mem.DeleteSession(t.Context(), access.SessionRef{ID: p.SessionID, UserID: w.root.ID}); err != nil {
@@ -744,12 +744,12 @@ func TestLockEntryWrittenBySweep(t *testing.T) {
 	t.Run("reported_by_sweep", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		p.failN(t, clientAt(1), "alice", account.FailureCap)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+		p.failN(t, clientAt(1), "alice@home", account.FailureCap)
 		if got := logOf(t, p.mem); len(got) != 0 {
 			t.Fatalf("log after %d failures = %+v, want empty", account.FailureCap, got)
 		}
-		rec, _ := record(t, p.mem, p.svc, "alice", false)
+		rec, _ := record(t, p.mem, p.svc, "alice@home", false)
 		start := time.Now().Truncate(time.Millisecond)
 		sweepFailures(t, p.svc)
 		entries := logOf(t, p.mem)
@@ -769,13 +769,13 @@ func TestLockEntryWrittenBySweep(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		p := newPW(t, pwOptions{store: fs})
-		passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		p.failN(t, clientAt(1), "alice", account.FailureCap)
+		passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+		p.failN(t, clientAt(1), "alice@home", account.FailureCap)
 		fs.failCall("AppendLog")
 		if err := account.SweepFailures(t.Context(), p.svc); err == nil {
 			t.Fatal("SweepFailures with a failing AppendLog = nil, want its error")
 		}
-		if rec, _ := record(t, p.mem, p.svc, "alice", false); !rec.Unreported {
+		if rec, _ := record(t, p.mem, p.svc, "alice@home", false); !rec.Unreported {
 			t.Errorf("record after the failed report = %+v, want still Unreported", rec)
 		}
 		if got := logOf(t, p.mem); len(got) != 0 {
@@ -793,10 +793,10 @@ func TestLockEntryWrittenBySweep(t *testing.T) {
 	t.Run("own_lock_cleared_by_success", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
-		passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		p.failN(t, clientAt(1), "alice", account.FailureCap-1)
+		passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+		p.failN(t, clientAt(1), "alice@home", account.FailureCap-1)
 		mark := logOf(t, p.mem)
-		if _, err := p.login(t.Context(), clientAt(1), "alice", goodPassword); err != nil {
+		if _, err := p.login(t.Context(), clientAt(1), "alice@home", goodPassword); err != nil {
 			t.Fatalf("PasswordLogin = %v", err)
 		}
 		var kinds []account.EventKind
@@ -813,7 +813,7 @@ func TestFailedSignInWritesNoEntry(t *testing.T) {
 	t.Parallel()
 	fs := newFaultStore()
 	p := newPW(t, pwOptions{store: fs})
-	passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	disabled := passwordUser(t, p.mem, p.hasher, "dora", goodPassword)
 	disabled.Enabled = false
 	if err := p.mem.UpdateUser(t.Context(), disabled); err != nil {
@@ -840,7 +840,7 @@ func TestFailedSignInWritesNoEntry(t *testing.T) {
 		t.Errorf("an unknown user's attempt called AppendLog: %v", unknown)
 	}
 	for name, got := range map[string][]string{
-		"wrong_password": shape("alice", "wrong-password-123"),
+		"wrong_password": shape("alice@home", "wrong-password-123"),
 		"disabled":       shape("dora", goodPassword),
 		"locked":         shape("lockie", goodPassword),
 	} {
@@ -866,7 +866,7 @@ func TestLogEntryHoldsNoSecret(t *testing.T) {
 		allow := printcheck.Allow{Fields: []string{
 			"account.LogEntry.ActorLabel", "account.LogEntry.ActorUserAgent", "account.LogEntry.ActorKeySuffix",
 			"account.LogEntry.Detail", "account.LogEntry.Class",
-			"account.Event.Kind", "account.Event.Method", "account.Event.Role", "account.Event.SessionIDs",
+			"account.Event.Kind", "account.Event.Method", "account.Event.Added", "account.Event.Removed", "account.Event.SessionIDs",
 			"account.EventActor.SessionID", "account.EventActor.OutOfBand",
 		}, Types: []string{"time.Time", "netip.Addr"}}
 		for _, line := range printcheck.Unmasked(allow, reflect.TypeFor[account.LogEntry]()) {
@@ -913,7 +913,7 @@ func secretField(t reflect.Type, path string, seen map[reflect.Type]bool) (strin
 func TestSessionsExpiredNotLogged(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t, options{edit: withInterval})
-		u := mustUser(t, f.mem, "one", access.RoleUser)
+		u := mustUser(t, f.mem, "one", userRights)
 		putSessions(t, f, sessionSpec{user: u.ID, inactive: 48 * time.Hour})
 		tick()
 		got := expiredEvents(f)
@@ -930,9 +930,9 @@ func TestLogReRunKeepsLastRun(t *testing.T) {
 	t.Parallel()
 	fs := newFaultStore()
 	w := newPW(t, pwOptions{store: fs})
-	passwordUser(t, w.mem, w.hasher, "alice", goodPassword)
+	passwordUser(t, w.mem, w.hasher, "alice@home", goodPassword)
 	fs.reRun(true)
-	in, err := w.login(t.Context(), localClient, "alice", goodPassword)
+	in, err := w.login(t.Context(), localClient, "alice@home", goodPassword)
 	if err != nil {
 		t.Fatalf("PasswordLogin = %v", err)
 	}
@@ -982,16 +982,16 @@ func TestEveryLoggedKindHasAProducer(t *testing.T) {
 		t.Run("sweep", func(t *testing.T) {
 			t.Parallel()
 			p := newPW(t, pwOptions{})
-			passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-			p.failN(t, clientAt(1), "alice", account.FailureCap)
+			passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+			p.failN(t, clientAt(1), "alice@home", account.FailureCap)
 			sweepFailures(t, p.svc)
 			note(logOf(t, p.mem))
 		})
 		t.Run("rebind", func(t *testing.T) {
 			t.Parallel()
 			p := newPW(t, pwOptions{})
-			u := mustUser(t, p.mem, "alice", access.RoleUser)
-			p.failN(t, clientAt(1), "alice", account.FailureCap)
+			u := mustUser(t, p.mem, "alice@home", userRights)
+			p.failN(t, clientAt(1), "alice@home", account.FailureCap)
 			pr, _ := p.signedInVia(t, u, access.MethodPasskey)
 			if _, err := p.setPassword(t.Context(), pr, "", newPassword); err != nil {
 				t.Fatalf("a first SetPassword = %v", err)

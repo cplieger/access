@@ -86,7 +86,7 @@ func ExampleVerifyAPIKey() {
 	store := accesstest.Direct(accesstest.NewMemStore())
 	bot := &access.User{
 		Username: "bot",
-		Role:     access.RoleUser,
+		Rights:   []string{access.RightView},
 		Enabled:  true,
 	}
 	if err := store.CreateUser(ctx, bot); err != nil {
@@ -112,14 +112,11 @@ func ExampleVerifyAPIKey() {
 	// Output: true true
 }
 
-func ExampleHasRole() {
-	admin := &access.User{Role: access.RoleAdmin}
-	user := &access.User{Role: access.RoleUser}
-	fmt.Println(access.HasRole(admin, access.RoleUser))
-	fmt.Println(access.HasRole(user, access.RoleAdmin))
-	// Output:
-	// true
-	// false
+func ExampleUser_May() {
+	owner := &access.User{Owner: true}
+	helper := &access.User{Rights: []string{access.RightView, "delete_subtitles"}}
+	fmt.Println(owner.May("delete_subtitles"), helper.May("delete_subtitles"), helper.May(access.RightUsers))
+	// Output: true true false
 }
 
 func ExampleValidateRedirectURI() {

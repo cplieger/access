@@ -142,6 +142,23 @@ func seedHash(t testing.TB, h *access.Hasher, text string) access.Hash {
 	return hash
 }
 
+// appRights is the app's list in these tests: one right of its own beside the
+// shared ones that access asks for.
+var appRights = []account.Right{
+	{Name: access.RightView},
+	{Name: "read", Label: "Read reports", Allows: "Open the reports."},
+	{Name: access.RightUsers},
+	{Name: access.RightAPIKeys},
+}
+
+// plainRights are what these tests create and invite people with, userRights
+// those of a user who also makes keys, and adminRights every one but view.
+var (
+	plainRights = []string{"read"}
+	userRights  = []string{"read", access.RightAPIKeys}
+	adminRights = []string{"read", access.RightUsers, access.RightAPIKeys}
+)
+
 func newEnv(t testing.TB, o envOptions) *env {
 	t.Helper()
 	e := &env{mem: o.mem, errs: &recorded[access.Error]{}, audits: &recorded[access.AuditEvent]{}}
@@ -185,13 +202,14 @@ func newEnv(t testing.TB, o envOptions) *env {
 		e.rp.Store(rp)
 	}
 	if o.owner {
-		e.createUser(t, "root", access.RoleAdmin)
+		e.createUser(t, "root@home", adminRights)
 	}
 	logger, logs := capture.New()
 	e.logs = logs
 	cfg := account.Config{
 		Store:         store,
-		Policy:        account.RolePolicy{},
+		Policy:        account.RightsPolicy{},
+		Rights:        appRights,
 		Authenticator: authn,
 		Hasher:        hasher,
 		Limiter:       limiter,
@@ -346,13 +364,13 @@ func jsonBody(t testing.TB, v any) string {
 
 // createUser stores a user with testPassword straight into the store, so
 // no Rules (a breach check that is down) refuse the fixture.
-func (e *env) createUser(t testing.TB, name string, role access.Role) {
+func (e *env) createUser(t testing.TB, name string, rights []string) {
 	t.Helper()
 	hash := seedHash(t, e.hasher, testPassword)
 	now := time.Now()
 	// root stands for the owner account.New marks at start.
-	owner := name == "root" && role == access.RoleAdmin
-	u := &access.User{Username: name, PasswordHash: hash, Role: role, Enabled: true, Owner: owner, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
+	owner := name == "root@home" && slices.Contains(rights, access.RightUsers)
+	u := &access.User{Username: name, PasswordHash: hash, Rights: slices.Clone(rights), Enabled: true, Owner: owner, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
 	if err := e.mem.CreateUser(t.Context(), u); err != nil {
 		t.Fatalf("CreateUser: %v", err)
 	}

@@ -55,7 +55,7 @@ create table notes(
 
 Refer to `access_users` only. The other tables are emptied and filled again when a backup or an older version comes back, and rows of yours that refer to them would go.
 
-Your own queries can read the `access_` tables, for example to show a user's name beside a row. Change accounts only through `account.Service`: a role changed in SQL ends no open stream and appears in no log.
+Your own queries can read the `access_` tables, for example to show a user's name beside a row. Change accounts only through `account.Service`: a right changed in SQL ends no open stream and appears in no log.
 
 **One save for both.** SQLite takes one save at a time, so a save of your app inside a save of access would wait for itself. Two functions let both share one:
 
@@ -75,19 +75,19 @@ err := db.Save(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error {
 
 ## Backups
 
-A backup made with `db.Backup` holds who your users are: number, names, address, role, whether they are switched on, and their number at the sign-in provider. It also holds how single sign-on is used and how long sessions last. It holds no password, passkey, second factor, API key, session or log entry, so nobody can sign in with what is in it.
+A backup made with `db.Backup` holds who your users are: number, address and whether it is confirmed, display name, rights, whether they are switched on, and their number at the sign-in provider. It also holds how single sign-on is used and how long sessions last. It holds no password, passkey, second factor, API key, session or log entry, so nobody can sign in with what is in it.
 
 `sqlitestore.Restore` and `sqlitestore.Back` run while the file is closed.
 
 | You do | What happens to the accounts |
 | --- | --- |
-| Restore a backup while the file of today is there | They stay as they are today. No user, password or role comes back. |
-| Restore a backup into a new app, before anybody has set it up | Every user who was switched on waits for approval, and nobody is an admin. |
+| Restore a backup while the file of today is there | They stay as they are today. No user, password or right comes back. |
+| Restore a backup into a new app, before anybody has set it up | Every user who was switched on waits for approval and has no right. An owner gives each their rights again. |
 | Go back to the version before an update | They stay as they are today, unless the update changed access's own tables. Then they are as they were before the update, and every session, invite and temporary password ends. |
 
 A backup restored after somebody has set up the new app follows the first line: only the users of the new app remain. To bring back the users of the backup, restore it before anybody sets up the new app.
 
-If the update changed access's own tables, do these again after going back: disable or delete the users you disabled or deleted since the update, take back the admin roles you took, change the passwords you changed, and revoke the API keys, passkeys and sign-in links you revoked.
+If the update changed access's own tables, do these again after going back: disable or delete the users you disabled or deleted since the update, take back the rights you took, change the passwords you changed, and revoke the API keys, passkeys and sign-in links you revoked.
 
 ## API
 

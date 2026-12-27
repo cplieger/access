@@ -110,7 +110,7 @@ func TestZeroConfigGrantsSession(t *testing.T) {
 	db := newFakeSessionStore()
 	ctx := t.Context()
 
-	user := &User{Username: "noopt_user", PasswordHash: NewHash("dummy"), Role: "admin", Enabled: true}
+	user := &User{Username: "noopt_user", PasswordHash: NewHash("dummy"), Rights: adminRights, Enabled: true}
 	if err := db.CreateUser(ctx, user); err != nil {
 		t.Fatal(err)
 	}

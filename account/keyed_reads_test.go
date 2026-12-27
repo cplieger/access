@@ -190,13 +190,13 @@ func (t looseTx) ConsumeOneTimeToken(ctx context.Context, h access.Hash, now tim
 // bobPassword is bob's own password, which alice's name must not sign in.
 const bobPassword = "bob-own-battery-staple-41" // gitleaks:allow (test fixture password)
 
-// putToken stores a live one-time token of purpose and role whose
+// putToken stores a live one-time token of purpose and rights whose
 // plaintext is plain, and returns its hash.
-func putToken(t *testing.T, s account.Store, plain access.Secret, purpose access.TokenPurpose, role access.Role) access.Hash {
+func putToken(t *testing.T, s account.Store, plain access.Secret, purpose access.TokenPurpose, rights []string) access.Hash {
 	t.Helper()
 	now := time.Now()
 	h := tokenHashOf(plain)
-	if err := accesstest.Direct(s).CreateOneTimeToken(t.Context(), access.OneTimeToken{ID: h.Reveal()[:32], Hash: h, Purpose: purpose, Role: role, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := accesstest.Direct(s).CreateOneTimeToken(t.Context(), access.OneTimeToken{ID: h.Reveal()[:32], Hash: h, Purpose: purpose, Rights: rights, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
 	return h
@@ -228,7 +228,7 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
 		f := newFixture(t, options{edit: withLoose(ls)})
-		bob := mustUser(t, f.mem, "bob", access.RoleUser)
+		bob := mustUser(t, f.mem, "bob@home", userRights)
 		sess := sessionOf(t, f.mem, bob, time.Minute)
 		presented := access.SessionHash("a-cookie-no-session-holds")
 		ls.answerInTx(presented, sess.TokenHash)
@@ -248,13 +248,13 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
 		p := newPW(t, pwOptions{edit: withLoose(ls)})
-		alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		other := sessionOf(t, p.mem, alice, time.Minute)
 		presented := access.SessionHash("a-cookie-no-session-holds")
 		ls.answerInTx(presented, other.TokenHash)
 		c := clientAt(1)
 		c.Secure, c.Presented = true, presented
-		in, err := p.login(t.Context(), c, "alice", goodPassword)
+		in, err := p.login(t.Context(), c, "alice@home", goodPassword)
 		if err != nil {
 			t.Fatalf("PasswordLogin = %v", err)
 		}
@@ -268,16 +268,16 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
 		f := newFixture(t, options{edit: withLoose(ls)})
-		held := putToken(t, f.mem, access.NewSecret("the-issued-setup-token"), access.PurposeSetup, "")
+		held := putToken(t, f.mem, access.NewSecret("the-issued-setup-token"), access.PurposeSetup, nil)
 		wrong := access.NewSecret("a-guessed-setup-token")
 		ls.answerRead(tokenHashOf(wrong), held)
 		ls.updates.Store(0)
-		_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: wrong, Username: "root", Password: access.NewSecret(goodPassword)})
+		_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: wrong, Username: "root@home", Password: access.NewSecret(goodPassword)})
 		if !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("setup with a token no record holds = %v, want access.ErrTokenInvalid", err)
 		}
 		tokenKept(t, f.mem, held, "the issued setup token")
-		noUser(t, f.mem, "root")
+		noUser(t, f.mem, "root@home")
 		if n := ls.updates.Load(); n != 0 {
 			t.Errorf("setup ran %d Updates, want none: the token is refused at its read", n)
 		}
@@ -287,23 +287,23 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 		ls := newLooseStore()
 		f := newFixture(t, options{edit: withLoose(ls)})
 		presented := access.NewSecret("the-presented-setup-token")
-		own := putToken(t, f.mem, presented, access.PurposeSetup, "")
-		other := putToken(t, f.mem, access.NewSecret("another-setup-token"), access.PurposeSetup, "")
+		own := putToken(t, f.mem, presented, access.PurposeSetup, nil)
+		other := putToken(t, f.mem, access.NewSecret("another-setup-token"), access.PurposeSetup, nil)
 		ls.answerInTx(own, other)
-		_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: presented, Username: "root", Password: access.NewSecret(goodPassword)})
+		_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: presented, Username: "root@home", Password: access.NewSecret(goodPassword)})
 		if !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("setup whose consume answered another token = %v, want access.ErrTokenInvalid", err)
 		}
 		tokenKept(t, f.mem, own, "the presented setup token")
 		tokenKept(t, f.mem, other, "the other setup token")
-		noUser(t, f.mem, "root")
+		noUser(t, f.mem, "root@home")
 	})
 	t.Run("invite_read_answered_with_another", func(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
 		f := newFixture(t, options{edit: withLoose(ls)})
-		mustUser(t, f.mem, "root", access.RoleAdmin)
-		held := putToken(t, f.mem, access.NewSecret("the-issued-invite"), access.PurposeInvite, access.RoleUser)
+		mustUser(t, f.mem, "root@home", adminRights)
+		held := putToken(t, f.mem, access.NewSecret("the-issued-invite"), access.PurposeInvite, userRights)
 		wrong := access.NewSecret("a-guessed-invite")
 		ls.answerRead(tokenHashOf(wrong), held)
 		ls.updates.Store(0)
@@ -312,7 +312,7 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 			t.Errorf("acceptance of an invite no record holds = %v, want access.ErrTokenInvalid", err)
 		}
 		tokenKept(t, f.mem, held, "the issued invite")
-		noUser(t, f.mem, "carol")
+		noUser(t, f.mem, "carol@home")
 		if n := ls.updates.Load(); n != 0 {
 			t.Errorf("the acceptance ran %d Updates, want none: the invite is refused at its read", n)
 		}
@@ -321,10 +321,10 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
 		f := newFixture(t, options{edit: withLoose(ls)})
-		mustUser(t, f.mem, "root", access.RoleAdmin)
+		mustUser(t, f.mem, "root@home", adminRights)
 		presented := access.NewSecret("the-presented-user-invite")
-		own := putToken(t, f.mem, presented, access.PurposeInvite, access.RoleUser)
-		admin := putToken(t, f.mem, access.NewSecret("an-admin-invite"), access.PurposeInvite, access.RoleAdmin)
+		own := putToken(t, f.mem, presented, access.PurposeInvite, userRights)
+		admin := putToken(t, f.mem, access.NewSecret("an-admin-invite"), access.PurposeInvite, adminRights)
 		ls.answerInTx(own, admin)
 		_, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: presented, Password: access.NewSecret(goodPassword)})
 		if !errors.Is(err, access.ErrTokenInvalid) {
@@ -332,16 +332,16 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 		}
 		tokenKept(t, f.mem, own, "the presented invite")
 		tokenKept(t, f.mem, admin, "the admin invite")
-		noUser(t, f.mem, "carol")
+		noUser(t, f.mem, "carol@home")
 	})
 	t.Run("password_sign_in_answered_with_another_users_row", func(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
 		p := newPW(t, pwOptions{edit: withLoose(ls)})
-		passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		bob := passwordUser(t, p.mem, p.hasher, "bob", bobPassword)
-		ls.answerName("alice", "bob")
-		if _, err := p.login(t.Context(), clientAt(1), "alice", bobPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+		bob := passwordUser(t, p.mem, p.hasher, "bob@home", bobPassword)
+		ls.answerName("alice@home", "bob@home")
+		if _, err := p.login(t.Context(), clientAt(1), "alice@home", bobPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("alice's name with bob's password = %v, want ErrInvalidCredentials", err)
 		}
 		if n := len(sessionsOf(t, p.mem, bob.ID)); n != 0 {
@@ -352,11 +352,11 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
 		f, _, _ := adminLinkFixture(t, pwOptions{edit: withLoose(ls)}, nil)
-		bob := passwordUser(t, f.mem, f.hasher, "bob", bobPassword)
+		bob := passwordUser(t, f.mem, f.hasher, "bob@home", bobPassword)
 		issued := issueFor(t, f, socket, bob, account.TemporaryPasswordOptions{})
-		ls.answerName("alice", "bob")
+		ls.answerName("alice@home", "bob@home")
 		id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "pending-sub"}
-		if err := f.adminLink(t, localClient, pendingOf(t, f.svc, id), "alice", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
+		if err := f.adminLink(t, localClient, pendingOf(t, f.svc, id), "alice@home", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("an admin link naming alice with bob's temporary password = %v, want ErrInvalidCredentials", err)
 		}
 		requireUnlinked(t, f, bob)
@@ -367,7 +367,7 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 	linkedBob := func(t *testing.T, ls *looseStore, rules func() account.Rules) (*oidcFixture, *access.User) {
 		t.Helper()
 		f := newOIDCFixture(t, rigFor(t, "carol-sub"), pwOptions{edit: withLoose(ls), rules: rules})
-		bob := passwordUser(t, f.mem, f.hasher, "bob", bobPassword)
+		bob := passwordUser(t, f.mem, f.hasher, "bob@home", bobPassword)
 		bobID := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "bob-sub"}
 		linkIdentity(t, f.mem, bob, bobID)
 		ls.answerLink(f.rig.identity(), bobID)
@@ -417,7 +417,7 @@ func TestFailureMissReadsAsZero(t *testing.T) {
 	t.Parallel()
 	unlocked := func(t *testing.T, s account.Store, svc *account.Service, m access.Method, count int) {
 		t.Helper()
-		if rec, found := failureOf(t, s, svc, "alice", m, false); !found || rec.Count != count || rec.Locked || rec.Unreported {
+		if rec, found := failureOf(t, s, svc, "alice@home", m, false); !found || rec.Count != count || rec.Locked || rec.Unreported {
 			t.Errorf("alice's %s record after an attempt on a miss = (%+v, %t), want count %d, unlocked", m, rec, found, count)
 		}
 	}
@@ -427,16 +427,16 @@ func TestFailureMissReadsAsZero(t *testing.T) {
 		p := newPW(t, pwOptions{store: fs, limiter: func(c *ratelimit.Config) {
 			c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour}
 		}})
-		passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		fs.dirtyMisses.Store(true)
-		if _, err := p.login(t.Context(), clientAt(1), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) || failreason.Of(err) != "" {
+		if _, err := p.login(t.Context(), clientAt(1), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) || failreason.Of(err) != "" {
 			t.Fatalf("a counted wrong password on a miss = %v, want the bare ErrInvalidCredentials", err)
 		}
 		unlocked(t, p.mem, p.svc, access.MethodPassword, 1)
-		if err := p.mem.DeleteAuthFailures(t.Context(), account.FailureName(p.svc, "alice"), []access.Method{access.MethodPassword}); err != nil {
+		if err := p.mem.DeleteAuthFailures(t.Context(), account.FailureName(p.svc, "alice@home"), []access.Method{access.MethodPassword}); err != nil {
 			t.Fatalf("DeleteAuthFailures: %v", err)
 		}
-		if _, err := p.login(t.Context(), clientAt(2), "alice", wrongPassword); failreason.Of(err) != failreason.AccountLimited {
+		if _, err := p.login(t.Context(), clientAt(2), "alice@home", wrongPassword); failreason.Of(err) != failreason.AccountLimited {
 			t.Fatalf("an attempt past the full window = %v, want a masked one", err)
 		}
 		unlocked(t, p.mem, p.svc, access.MethodPassword, 0)

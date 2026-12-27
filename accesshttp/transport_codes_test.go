@@ -59,25 +59,25 @@ func TestTransportCodeMap(t *testing.T) {
 			return "authLoginCode", e.post(t, "authLoginCode", `{"code":"123456"}`)
 		}},
 		{name: "token_in_query", code: "bad_query", reason: "token_in_query", fields: "token:unknown", build: func(t *testing.T, e *env) (string, *http.Request) {
-			r := e.post(t, "authSetupPassword", jsonBody(t, SetupPasswordRequest{Username: "owner", Password: testPassword}))
+			r := e.post(t, "authSetupPassword", jsonBody(t, SetupPasswordRequest{Username: "owner@home", Password: testPassword}))
 			r.URL.RawQuery = "token=x"
 			return "authSetupPassword", r
 		}},
 		{name: "path_value", code: "not_found", build: func(t *testing.T, e *env) (string, *http.Request) {
-			e.createUser(t, "alice", access.RoleUser)
-			return "authKeyRevoke", requestFor(e.route(t, "authKeyRevoke"), "x1", "", e.sessionCookie(t, "alice"))
+			e.createUser(t, "alice@home", userRights)
+			return "authKeyRevoke", requestFor(e.route(t, "authKeyRevoke"), "x1", "", e.sessionCookie(t, "alice@home"))
 		}},
 		{name: "two_authorization_lines", code: "auth_mixed_credentials", build: func(t *testing.T, e *env) (string, *http.Request) {
-			e.createUser(t, "alice", access.RoleUser)
-			key := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+			e.createUser(t, "alice@home", userRights)
+			key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 			r := withBearer(request(e.route(t, "authMe"), ""), key.Plaintext)
 			r.Header.Add("Authorization", "Bearer "+key.Plaintext.Reveal())
 			return "authMe", r
 		}},
 		{name: "cookie_and_bearer", code: "auth_mixed_credentials", build: func(t *testing.T, e *env) (string, *http.Request) {
-			e.createUser(t, "alice", access.RoleUser)
-			key := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
-			return "authMe", withBearer(request(e.route(t, "authMe"), "", e.sessionCookie(t, "alice")), key.Plaintext)
+			e.createUser(t, "alice@home", userRights)
+			key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
+			return "authMe", withBearer(request(e.route(t, "authMe"), "", e.sessionCookie(t, "alice@home")), key.Plaintext)
 		}},
 		{name: "wrong_method", code: "method_not_allowed", build: func(t *testing.T, e *env) (string, *http.Request) {
 			r := login(e, "")
@@ -88,9 +88,9 @@ func TestTransportCodeMap(t *testing.T) {
 			return "authLoginPassword", login(e, `{"username":"a","password":`+longBody(5<<10)+`}`)
 		}},
 		{name: "rate_limited", code: "rate_limited", opts: limited, build: func(t *testing.T, e *env) (string, *http.Request) {
-			e.createUser(t, "alice", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			e.spendAttempt(t)
-			return "authLoginPassword", login(e, signInBody(t, "alice"))
+			return "authLoginPassword", login(e, signInBody(t, "alice@home"))
 		}},
 	}
 	for _, tc := range cases {
@@ -158,12 +158,12 @@ func TestAccountsUnavailableNeverCounted(t *testing.T) {
 	t.Parallel()
 	down := &atomic.Bool{}
 	e := newEnv(t, with(limited, envOptions{store: func(m accesstest.DirectStore) account.Store { return failingReads{Store: m, down: down} }}))
-	e.createUser(t, "alice", access.RoleUser)
-	cookie := e.sessionCookie(t, "alice")
+	e.createUser(t, "alice@home", userRights)
+	cookie := e.sessionCookie(t, "alice@home")
 	down.Store(true)
 	audits := len(e.audits.all())
 	for name, r := range map[string]*http.Request{
-		"authLoginPassword": e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice", Password: "wrong-horse-battery-staple-9"})), // gitleaks:allow (test fixture password)
+		"authLoginPassword": e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice@home", Password: "wrong-horse-battery-staple-9"})), // gitleaks:allow (test fixture password)
 		"authMe":            request(e.route(t, "authMe"), "", cookie),
 	} {
 		before := len(e.errs.all())
@@ -180,7 +180,7 @@ func TestAccountsUnavailableNeverCounted(t *testing.T) {
 		t.Errorf("audited %+v, want no failure", ev)
 	}
 	down.Store(false)
-	w := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice", Password: "wrong-horse-battery-staple-9"}))) // gitleaks:allow (test fixture password)
+	w := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice@home", Password: "wrong-horse-battery-staple-9"}))) // gitleaks:allow (test fixture password)
 	if got := e.errs.all(); w.Code != http.StatusUnauthorized || got[len(got)-1].Code != access.CodeInvalidCredentials {
 		t.Errorf("the next sign-in = %d %+v, want auth_invalid_credentials: the outage spent the IP's one attempt", w.Code, got[len(got)-1])
 	}

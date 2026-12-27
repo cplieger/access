@@ -113,7 +113,7 @@ func TestNoCredentialOverPlainHTTP(t *testing.T) {
 }
 
 // TestNoKeyOverPlainHTTP is the key half of the one plain rule (RFC 6750
-// sec. 5.2: a bearer token only over TLS): an API key carrying every scope,
+// sec. 5.2: a bearer token only over TLS): an API key carrying every right,
 // on a plain request, is refused by every operation a key may call, before
 // any store call.
 func TestNoKeyOverPlainHTTP(t *testing.T) {
@@ -124,9 +124,9 @@ func TestNoKeyOverPlainHTTP(t *testing.T) {
 		}
 		t.Run(op.name, func(t *testing.T) {
 			t.Parallel()
-			w := newOpWorld(t, worldOptions{scoped: true, limiter: limitsOfOne})
+			w := newOpWorld(t, worldOptions{limiter: limitsOfOne})
 			w.client = plainClientOf()
-			p, _ := w.keyPrincipalFor(t, w.authn, w.root, time.Time{}, nil, scopeAdmin, scopeUsers, scopeKeys)
+			p, _ := w.keyPrincipalFor(t, w.authn, w.root, time.Time{}, nil, access.RightUsers, access.RightAPIKeys)
 			p.Secure = false
 			call := op.prep(t, w, p)
 			w.fs.resetRecord()
@@ -177,7 +177,7 @@ func TestPlainPolicyOutOfBand(t *testing.T) {
 	t.Parallel()
 	w := newOpWorld(t, worldOptions{})
 	a := account.OutOfBand("socket")
-	if _, err := w.svc.CreateAPIKey(t.Context(), a, w.alice.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}}); err != nil {
+	if _, err := w.svc.CreateAPIKey(t.Context(), a, w.alice.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}}); err != nil {
 		t.Errorf("CreateAPIKey(OutOfBand) = %v, want it to go through", err)
 	}
 	k := w.storedKey(t, w.alice, "read")

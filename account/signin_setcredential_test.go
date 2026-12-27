@@ -22,10 +22,10 @@ const chosenPassword = "a-password-of-alices-own-9"
 // step 1's NextSetCredential ticket from c, listing methods.
 func setCredentialTicket(t *testing.T, f *sfFixture, c account.Client, methods ...access.Method) (*access.User, string, access.Secret) {
 	t.Helper()
-	mustOwner(t, f.mem, "root")
-	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	mustOwner(t, f.mem, "root@home")
+	alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	secret := issueTemp(t, f, account.OutOfBand("cli"), alice)
-	out, err := f.step1(t.Context(), c, "alice", secret)
+	out, err := f.step1(t.Context(), c, "alice@home", secret)
 	return alice, secret, pending(t, out, err, account.NextSetCredential, methods...).Ticket
 }
 
@@ -100,7 +100,7 @@ func TestTemporaryReplacementIssuesNoSession(t *testing.T) {
 		if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword)); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("the spent ticket again = %v, want access.ErrTokenInvalid", err)
 		}
-		in, err := f.login(t.Context(), clientAt(2), "alice", chosenPassword)
+		in, err := f.login(t.Context(), clientAt(2), "alice@home", chosenPassword)
 		if err != nil || in.User == nil || in.User.ID != alice.ID || in.Token.IsZero() {
 			t.Errorf("a normal sign-in with the new password = %+v, %v; want alice's session", in.User, err)
 		}
@@ -169,7 +169,7 @@ func TestTemporaryReplacementIssuesNoSession(t *testing.T) {
 			if storedUser(t, f.mem, alice.ID).PasswordHash.IsZero() {
 				t.Error("the finish wrote no password")
 			}
-			next, err := f.step1(t.Context(), clientAt(2), "alice", chosenPassword)
+			next, err := f.step1(t.Context(), clientAt(2), "alice@home", chosenPassword)
 			pending(t, next, err, account.NextSecondFactor, tc.next...)
 		})
 	}
@@ -219,7 +219,7 @@ func TestSetCredentialPassword(t *testing.T) {
 		alice, secret, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
 		requireCredentialSet(t, f, out, err, alice.ID)
-		if _, err := f.step1(t.Context(), clientAt(2), "alice", secret); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := f.step1(t.Context(), clientAt(2), "alice@home", secret); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("the temporary password after set-password = %v, want ErrInvalidCredentials", err)
 		}
 	})
@@ -304,9 +304,9 @@ func TestSetCredentialPassword(t *testing.T) {
 	t.Run("other_ticket", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
 		sealTOTP(t, f.mem, f.sealer, u)
-		out, err := f.step1(t.Context(), localClient, "bob", goodPassword)
+		out, err := f.step1(t.Context(), localClient, "bob@home", goodPassword)
 		p := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP)
 		if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, p.Ticket, access.NewSecret(chosenPassword)); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("SetCredentialPassword on a NextSecondFactor ticket = %v, want access.ErrTokenInvalid", err)
@@ -320,7 +320,7 @@ func TestSetCredentialPassword(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		u := storedUser(t, f.mem, alice.ID)
-		u.PasswordHash = passwordUser(t, f.mem, f.hasher, "carol", goodPassword).PasswordHash
+		u.PasswordHash = passwordUser(t, f.mem, f.hasher, "carol@home", goodPassword).PasswordHash
 		if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
@@ -349,8 +349,8 @@ func TestSetCredentialPassword(t *testing.T) {
 	t.Run("old_hasher_parameters", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{previous: true})
-		mustOwner(t, f.mem, "root")
-		alice := passwordUser(t, f.mem, nil, "alice", "")
+		mustOwner(t, f.mem, "root@home")
+		alice := passwordUser(t, f.mem, nil, "alice@home", "")
 		old, err := access.NewHasher(access.HasherConfig{Params: olderParams})
 		if err != nil {
 			t.Fatalf("NewHasher: %v", err)
@@ -364,14 +364,14 @@ func TestSetCredentialPassword(t *testing.T) {
 		if err := f.mem.SetTemporaryPassword(t.Context(), access.TemporaryPassword{UserID: alice.ID, Hash: hash, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
 			t.Fatalf("SetTemporaryPassword: %v", err)
 		}
-		out, err := f.step1(t.Context(), localClient, "alice", shown.Reveal())
+		out, err := f.step1(t.Context(), localClient, "alice@home", shown.Reveal())
 		p := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
 		out, err = f.svc.SetCredentialPassword(t.Context(), localClient, p.Ticket, access.NewSecret(chosenPassword))
 		requireCredentialSet(t, f, out, err, alice.ID)
-		if _, err := f.login(t.Context(), clientAt(2), "alice", chosenPassword); err != nil {
+		if _, err := f.login(t.Context(), clientAt(2), "alice@home", chosenPassword); err != nil {
 			t.Errorf("the chosen password afterwards = %v, want a session", err)
 		}
-		if _, err := f.step1(t.Context(), clientAt(3), "alice", shown.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := f.step1(t.Context(), clientAt(3), "alice@home", shown.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("the temporary password afterwards = %v, want ErrInvalidCredentials", err)
 		}
 	})
@@ -434,7 +434,7 @@ func TestSetCredentialPasswordUnderTheRule(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, rule, pwOptions{})
 		stage(t, f)
-		if _, err := f.step1(t.Context(), clientAt(2), "alice", chosenPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := f.step1(t.Context(), clientAt(2), "alice@home", chosenPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("the staged password before the finish = %v, want ErrInvalidCredentials", err)
 		}
 	})
@@ -656,8 +656,8 @@ func TestReplacementNormalisedBeforeChecks(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, account.Rules{}, pwOptions{})
-			mustOwner(t, f.mem, "root")
-			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			mustOwner(t, f.mem, "root@home")
+			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			var secret string
 			for range 64 {
 				if secret = issueTemp(t, f, account.OutOfBand("cli"), alice); strings.Contains(secret, "K") {
@@ -667,7 +667,7 @@ func TestReplacementNormalisedBeforeChecks(t *testing.T) {
 			if !strings.Contains(secret, "K") {
 				t.Fatal("64 issues drew no secret holding a K")
 			}
-			out, err := f.step1(t.Context(), localClient, "alice", secret)
+			out, err := f.step1(t.Context(), localClient, "alice@home", secret)
 			ticket := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
 			kelvin := strings.ReplaceAll(tc.typed(secret), "K", "\u212A")
 			_, err = f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(kelvin))
@@ -679,7 +679,7 @@ func TestReplacementNormalisedBeforeChecks(t *testing.T) {
 			}
 			spellings := []string{secret, strings.ReplaceAll(secret, "-", "")}
 			for i, typed := range spellings {
-				if _, err := f.step1(t.Context(), clientAt(i+1), "alice", typed); !errors.Is(err, account.ErrInvalidCredentials) {
+				if _, err := f.step1(t.Context(), clientAt(i+1), "alice@home", typed); !errors.Is(err, account.ErrInvalidCredentials) {
 					t.Errorf("the issued spelling %d afterwards = %v, want ErrInvalidCredentials", i, err)
 				}
 			}
@@ -689,7 +689,7 @@ func TestReplacementNormalisedBeforeChecks(t *testing.T) {
 			}
 			for i, typed := range spellings {
 				c := clientAt(i + 10)
-				if _, err := svc.PasswordLogin(t.Context(), c, account.Credentials{Username: "alice", Password: access.NewSecret(typed)}); !errors.Is(err, account.ErrInvalidCredentials) {
+				if _, err := svc.PasswordLogin(t.Context(), c, account.Credentials{Username: "alice@home", Password: access.NewSecret(typed)}); !errors.Is(err, account.ErrInvalidCredentials) {
 					t.Errorf("the issued spelling %d after a restart = %v, want ErrInvalidCredentials", i, err)
 				}
 			}

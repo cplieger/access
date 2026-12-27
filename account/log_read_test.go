@@ -80,8 +80,8 @@ func TestSecurityLog(t *testing.T) {
 	t.Run("gate", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, nil))
-		admin := mustUser(t, f.mem, "root", access.RoleAdmin)
-		user := mustUser(t, f.mem, "alice", access.RoleUser)
+		admin := mustUser(t, f.mem, "root@home", adminRights)
+		user := mustUser(t, f.mem, "alice@home", userRights)
 		for _, tc := range []struct {
 			p    func(t *testing.T) access.Principal
 			want error
@@ -90,11 +90,11 @@ func TestSecurityLog(t *testing.T) {
 			{name: "admin_session", p: func(t *testing.T) access.Principal {
 				return f.sessionPrincipal(t, admin, time.Now())
 			}},
-			{name: "admin_scope_key", p: func(t *testing.T) access.Principal { return f.keyPrincipal(t, admin, scopeAdmin) }},
+			{name: "admin_right_key", p: func(t *testing.T) access.Principal { return f.keyPrincipal(t, admin, access.RightUsers) }},
 			{name: "user_session", want: account.ErrPolicyRefused, p: func(t *testing.T) access.Principal {
 				return f.sessionPrincipal(t, user, time.Now())
 			}},
-			{name: "key_without_scope", want: account.ErrScopeRequired, p: func(t *testing.T) access.Principal { return f.keyPrincipal(t, admin, scopeUsers) }},
+			{name: "key_without_users", want: account.ErrRightRequired, p: func(t *testing.T) access.Principal { return f.keyPrincipal(t, admin, access.RightAPIKeys) }},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				_, err := f.svc.SecurityLog(t.Context(), tc.p(t), account.LogFilter{})
@@ -107,7 +107,7 @@ func TestSecurityLog(t *testing.T) {
 	t.Run("gate_before_validation", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{})
-		user := mustUser(t, f.mem, "alice", access.RoleUser)
+		user := mustUser(t, f.mem, "alice@home", userRights)
 		p := f.sessionPrincipal(t, user, time.Now())
 		if _, err := f.svc.SecurityLog(t.Context(), p, account.LogFilter{Limit: -1}); !errors.Is(err, account.ErrPolicyRefused) || errors.Is(err, account.ErrLogFilterInvalid) {
 			t.Errorf("a non-admin's invalid filter = %v, want ErrPolicyRefused and not ErrLogFilterInvalid", err)
@@ -123,7 +123,7 @@ func TestSecurityLog(t *testing.T) {
 			}
 			return account.Rules{}
 		}})
-		admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+		admin := mustUser(t, f.mem, "root@home", adminRights)
 		p := f.sessionPrincipal(t, admin, time.Now())
 		fs.resetRecord()
 		if _, err := f.svc.SecurityLog(t.Context(), p, account.LogFilter{}); err != nil {
@@ -145,7 +145,7 @@ func TestSecurityLog(t *testing.T) {
 	t.Run("filters", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{})
-		admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+		admin := mustUser(t, f.mem, "root@home", adminRights)
 		p := f.sessionPrincipal(t, admin, time.Now())
 		seqs := appendEvents(t, f.mem,
 			account.Event{Kind: account.EventUserCreated, UserID: 1, Actor: account.EventActor{UserID: 9}},
@@ -187,7 +187,7 @@ func TestSecurityLog(t *testing.T) {
 	t.Run("zero_filter_newest_page", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{})
-		admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+		admin := mustUser(t, f.mem, "root@home", adminRights)
 		p := f.sessionPrincipal(t, admin, time.Now())
 		seqs := fill(t, f.mem, account.LogClassChange, 60, time.Now())
 		page, err := f.svc.SecurityLog(t.Context(), p, account.LogFilter{})
@@ -204,7 +204,7 @@ func TestSecurityLog(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		f := newFixture(t, options{store: fs})
-		admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+		admin := mustUser(t, f.mem, "root@home", adminRights)
 		p := f.sessionPrincipal(t, admin, time.Now())
 		const top = 1<<53 - 1
 		for _, tc := range []struct {
@@ -261,7 +261,7 @@ func TestSecurityLog(t *testing.T) {
 		t.Run("never_written_class", func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, options{})
-			admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+			admin := mustUser(t, f.mem, "root@home", adminRights)
 			p := f.sessionPrincipal(t, admin, time.Now())
 			fill(t, f.mem, account.LogClassChange, 2, time.Now())
 			page, err := f.svc.SecurityLog(t.Context(), p, account.LogFilter{})
@@ -276,7 +276,7 @@ func TestSecurityLog(t *testing.T) {
 		t.Run("evicted", func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, options{edit: withLogCaps(3, 2)})
-			admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+			admin := mustUser(t, f.mem, "root@home", adminRights)
 			p := f.sessionPrincipal(t, admin, time.Now())
 			createUsers(t, f, 5)
 			page, err := f.svc.SecurityLog(t.Context(), p, account.LogFilter{})
@@ -303,7 +303,7 @@ func TestSecurityLog(t *testing.T) {
 				t.Parallel()
 				fs := newFaultStore()
 				f := newFixture(t, options{store: fs})
-				admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+				admin := mustUser(t, f.mem, "root@home", adminRights)
 				p := f.sessionPrincipal(t, admin, time.Now())
 				fs.refuseCall(name, errFault)
 				if _, err := f.svc.SecurityLog(t.Context(), p, account.LogFilter{}); !errors.Is(err, access.ErrAuthBackend) || !errors.Is(err, errFault) {
@@ -315,7 +315,7 @@ func TestSecurityLog(t *testing.T) {
 	t.Run("closed", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{})
-		admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+		admin := mustUser(t, f.mem, "root@home", adminRights)
 		p := f.sessionPrincipal(t, admin, time.Now())
 		if err := f.svc.Shutdown(t.Context()); err != nil {
 			t.Fatalf("Shutdown = %v", err)
@@ -331,7 +331,7 @@ func TestSecurityLog(t *testing.T) {
 func readOrderFixture(t *testing.T) (*account.Service, access.Principal, []uint64) {
 	t.Helper()
 	f := newFixture(t, options{})
-	admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+	admin := mustUser(t, f.mem, "root@home", adminRights)
 	p := f.sessionPrincipal(t, admin, time.Now())
 	evs := make([]account.Event, 120)
 	for i := range evs {
@@ -401,7 +401,7 @@ func TestSecurityLogBoundsDoNotSetOrder(t *testing.T) {
 func TestSecurityLogPaging(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{})
-	admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+	admin := mustUser(t, f.mem, "root@home", adminRights)
 	p := f.sessionPrincipal(t, admin, time.Now())
 	evs := make([]account.Event, 120)
 	for i := range evs {
@@ -467,7 +467,7 @@ func TestSecurityLogPaging(t *testing.T) {
 	})
 	t.Run("prune_between_pages", func(t *testing.T) {
 		g := newFixture(t, options{})
-		gadmin := mustUser(t, g.mem, "root", access.RoleAdmin)
+		gadmin := mustUser(t, g.mem, "root@home", adminRights)
 		gp := g.sessionPrincipal(t, gadmin, time.Now())
 		gseqs := appendEvents(t, g.mem, evs...)
 		first, err := g.svc.SecurityLog(t.Context(), gp, account.LogFilter{Kinds: keys, Limit: 10})
@@ -509,7 +509,7 @@ func TestSecurityLogPaging(t *testing.T) {
 		// order, so a continuation bound off by one either way duplicates or
 		// drops one.
 		g := newFixture(t, options{})
-		gadmin := mustUser(t, g.mem, "root", access.RoleAdmin)
+		gadmin := mustUser(t, g.mem, "root@home", adminRights)
 		gp := g.sessionPrincipal(t, gadmin, time.Now())
 		big := make([]account.Event, 2*account.MaxLogPage+200)
 		n := len(big)
@@ -595,7 +595,7 @@ func walkLog(ctx context.Context, tb fataler, svc *account.Service, p access.Pri
 func TestSecurityLogNeverWaits(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{})
-	admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+	admin := mustUser(t, f.mem, "root@home", adminRights)
 	p := f.sessionPrincipal(t, admin, time.Now())
 	fill(t, f.mem, account.LogClassChange, 3, time.Now())
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -636,25 +636,24 @@ func TestSecurityLogNeverWaits(t *testing.T) {
 }
 
 // TestSecurityLogRefusesOwnKey: a key reads the security log only as an
-// admin-scope key, never its own user's or its own entries through a
+// admin-right key, never its own user's or its own entries through a
 // filter, since a stream and the API are one surface (standard rule 3.11;
 // ASVS 5.0 V8.2.2).
 func TestSecurityLogRefusesOwnKey(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, keyOptions(options{}, nil))
-	alice := mustUser(t, f.mem, "alice", access.RoleUser)
+	alice := mustUser(t, f.mem, "alice@home", userRights)
 	for _, tc := range []struct {
 		want   error
 		name   string
-		scopes []string
+		rights []string
 	}{
-		{name: "no_scope", want: account.ErrScopeRequired},
-		{name: "users_scope", want: account.ErrScopeRequired, scopes: []string{scopeUsers}},
-		{name: "admin_scope_of_a_user", want: account.ErrPolicyRefused, scopes: []string{scopeAdmin}},
+		{name: "no_right", want: account.ErrRightRequired},
+		{name: "users_its_user_lacks", want: account.ErrRightRequired, rights: []string{access.RightUsers}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			p := f.keyPrincipal(t, alice, tc.scopes...)
+			p := f.keyPrincipal(t, alice, tc.rights...)
 			appendEvents(t, f.mem, account.Event{Kind: account.EventKeyMinted, UserID: alice.ID, Actor: account.EventActor{UserID: alice.ID, KeyID: p.KeyID}})
 			for name, filter := range map[string]account.LogFilter{
 				"own_user": {UserID: alice.ID},

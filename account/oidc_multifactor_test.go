@@ -69,7 +69,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 	signIn := func(t *testing.T, rules func() account.Rules, o accesstest.IdPOptions) (*oidcFixture, *access.User, account.OIDCOutcome, error) {
 		t.Helper()
 		f := newOIDCFixture(t, newOIDCRig(t, o), pwOptions{rules: rules})
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		linkIdentity(t, f.mem, alice, f.rig.identity())
 		out, err := f.complete(t, localClient, f.signInFlow(t))
 		return f, alice, out, err
@@ -138,7 +138,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, claimIdP("amr", raw)), pwOptions{rules: required})
-			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			linkIdentity(t, f.mem, alice, f.rig.identity())
 			sess := liveSession(t, alice)
 			sess.AuthTime = time.Now().Add(-time.Hour)
@@ -161,7 +161,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, rigWith(t, "subject-y", claimIdP("amr", raw)), pwOptions{rules: required})
-			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			sess := liveSession(t, alice)
 			p, _ := f.principalOf(t, &sess)
 			_, err := f.complete(t, localClient, f.sessionFlow(t, startLink, p))
@@ -185,8 +185,8 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, claimIdP("amr", raw)), pwOptions{rules: required})
-			mustOwner(t, f.mem, "owner")
-			token := storeInvite(t, f.mem, access.RoleUser, nil)
+			mustOwner(t, f.mem, "owner@home")
+			token := storeInvite(t, f.mem, userRights, nil)
 			out, err := f.complete(t, localClient, f.rig.inviteFlow(t, f.svc, token))
 			if name == "invite" {
 				if err != nil || out.Kind != account.OutcomeSignedIn {
@@ -217,12 +217,12 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: func() account.Rules {
 				r := required()
-				r.Provisioning.Enabled = true
+				r.Provisioning.Enabled, r.Provisioning.Rights = true, userRights
 				return r
 			}})
-			mustOwner(t, f.mem, "owner")
+			mustOwner(t, f.mem, "owner@home")
 			cookie := pendingWith(t, f.svc, f.rig.identity(), tc.claims, access.Principal{})
-			in, _, err := createPending(t, f.svc, localClient, cookie, "carol")
+			in, _, err := createPending(t, f.svc, localClient, cookie, "carol@home")
 			if tc.want == nil {
 				if err != nil || in.User == nil {
 					t.Errorf("CreatePendingOIDC carrying %v = %v, want the account", tc.claims, err)
@@ -239,7 +239,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 		t.Run("pending_link_"+name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: required})
-			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			sess := liveSession(t, alice)
 			p, _ := f.principalOf(t, &sess)
 			cookie := pendingWith(t, f.svc, f.rig.identity(), tc.claims, p)
@@ -260,7 +260,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 			f, _, alice := adminLinkFixture(t, pwOptions{rules: required}, nil)
 			issued := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{})
 			id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}
-			err := f.adminLink(t, localClient, pendingWith(t, f.svc, id, tc.claims, access.Principal{}), "alice", issued.Password.Reveal())
+			err := f.adminLink(t, localClient, pendingWith(t, f.svc, id, tc.claims, access.Principal{}), "alice@home", issued.Password.Reveal())
 			linked := storedUser(t, f.mem, alice.ID).OIDC
 			if tc.want == nil {
 				if err != nil || linked != id {
@@ -286,8 +286,8 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 	}
 	t.Run("pending_from_callback", func(t *testing.T) {
 		t.Parallel()
-		f, _, cookie := offerUnder(t, claimIdP("amr", `["pwd","mfa"]`), offered(account.Rules{Provisioning: account.Provisioning{Enabled: true}}))
-		if in, _, err := createPending(t, f.svc, localClient, cookie, "picked"); err != nil || in.User == nil {
+		f, _, cookie := offerUnder(t, claimIdP("amr", `["pwd","mfa"]`), offered(account.Rules{Provisioning: account.Provisioning{Enabled: true, Rights: userRights}}))
+		if in, _, err := createPending(t, f.svc, localClient, cookie, "picked@home"); err != nil || in.User == nil {
 			t.Errorf("CreatePendingOIDC of a callback with the evidence = %v, want the account", err)
 		}
 	})
@@ -295,7 +295,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 	t.Run("pending_oversized", func(t *testing.T) {
 		t.Parallel()
 		f, _, cookie := offerUnder(t, oversized, offered(staffOps()))
-		if in, _, err := createPending(t, f.svc, localClient, cookie, "picked"); err != nil || in.User == nil {
+		if in, _, err := createPending(t, f.svc, localClient, cookie, "picked@home"); err != nil || in.User == nil {
 			t.Errorf("CreatePendingOIDC of a narrowed link with the evidence = %v, want the account", err)
 		}
 	})
@@ -303,7 +303,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 		t.Parallel()
 		f, live, cookie := offerUnder(t, oversized, offered(staffOps()))
 		live.edit(func(r *account.Rules) { r.OIDCMultiFactor.AllowedValues = []string{"hwk"} })
-		if _, _, err := createPending(t, f.svc, localClient, cookie, "picked"); !errors.Is(err, account.ErrConfirmRequired) {
+		if _, _, err := createPending(t, f.svc, localClient, cookie, "picked@home"); !errors.Is(err, account.ErrConfirmRequired) {
 			t.Errorf("CreatePendingOIDC of a link narrowed for other values = %v, want ErrConfirmRequired", err)
 		}
 		requireNoAccount(t, f)
@@ -312,7 +312,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 	// that write, in its own Update.
 	lateRule := func() *liveRules {
 		return newLiveRules(account.Rules{
-			HTTPSOrigin: testHTTPSOrigin, Provisioning: account.Provisioning{Enabled: true},
+			HTTPSOrigin: testHTTPSOrigin, Provisioning: account.Provisioning{Enabled: true, Rights: userRights},
 			OIDCMultiFactor: account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}},
 		})
 	}
@@ -324,10 +324,10 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 		t.Parallel()
 		fs, live := newFaultStore(), lateRule()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{store: fs, rules: live.get})
-		mustOwner(t, f.mem, "owner")
+		mustOwner(t, f.mem, "owner@home")
 		cookie := pendingWith(t, f.svc, f.rig.identity(), withoutEvidence, access.Principal{})
 		err := heldWrite(t, fs, func(ctx context.Context) error {
-			_, err := f.svc.CreatePendingOIDC(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie), "carol")
+			_, err := f.svc.CreatePendingOIDC(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie), "carol@home")
 			return err
 		}, ruleOn(live))
 		refusedAssurance(t, "CreatePendingOIDC with the rule turned on while it waited", err)
@@ -340,7 +340,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 		issued := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{})
 		cookie := pendingWith(t, f.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}, withoutEvidence, access.Principal{})
 		err := heldWrite(t, fs, func(ctx context.Context) error {
-			_, err := f.svc.LinkPendingOIDCByAdmin(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie), "alice", issued.Password)
+			_, err := f.svc.LinkPendingOIDCByAdmin(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie), "alice@home", issued.Password)
 			return err
 		}, ruleOn(live))
 		refusedAssurance(t, "LinkPendingOIDCByAdmin with the rule turned on while it waited", err)

@@ -11,12 +11,12 @@ import (
 	"github.com/cplieger/go/sqlitestore"
 )
 
-const userColumns = `id, username, email, display_name, role, coalesce(issuer, ''), coalesce(subject, ''), password,
+const userColumns = `id, username, confirmed_at, display_name, rights, coalesce(issuer, ''), coalesce(subject, ''), password,
 	passkey_handle, coalesce(recovery_generation, 0), enabled, owner, waiting, created_at, updated_at`
 
 func scanUser(r *sql.Rows) (u access.User, err error) {
 	var generation int64
-	err = r.Scan(&u.ID, &u.Username, &u.Email, &u.DisplayName, &u.Role, &u.OIDC.Issuer, &u.OIDC.Subject, hashOf{&u.PasswordHash},
+	err = r.Scan(&u.ID, &u.Username, timeOf{&u.ConfirmedAt}, &u.DisplayName, listOf{&u.Rights}, &u.OIDC.Issuer, &u.OIDC.Subject, hashOf{&u.PasswordHash},
 		&u.WebAuthnHandle, &generation, &u.Enabled, &u.Owner, &u.WaitingApproval, timeOf{&u.CreatedAt}, timeOf{&u.UpdatedAt})
 	u.RecoveryGeneration = uint64(generation) //nolint:gosec // G115: the same 64 bits both ways
 	return u, err
@@ -89,10 +89,10 @@ func (t *tx) CreateUser(ctx context.Context, u *access.User) error {
 		return err
 	}
 	issuer, subject := identity(u.OIDC)
-	id, err := t.insert(ctx, `insert into access_users(id, username, email, display_name, role, issuer, subject, password,
+	id, err := t.insert(ctx, `insert into access_users(id, username, confirmed_at, display_name, rights, issuer, subject, password,
 		passkey_handle, recovery_generation, enabled, owner, waiting, created_at, updated_at)
 		values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict(id) do nothing`,
-		u.Username, u.Email, u.DisplayName, u.Role, issuer, subject, hash(u.PasswordHash), blob(u.WebAuthnHandle),
+		u.Username, ms(u.ConfirmedAt), u.DisplayName, asJSON(u.Rights), issuer, subject, hash(u.PasswordHash), blob(u.WebAuthnHandle),
 		int64(u.RecoveryGeneration), u.Enabled, u.Owner, u.WaitingApproval, ms(u.CreatedAt), ms(u.UpdatedAt)) //nolint:gosec // G115: the same 64 bits both ways
 	if err == nil {
 		u.ID = id
@@ -155,10 +155,10 @@ func (t *tx) UpdateUser(ctx context.Context, u *access.User) error {
 		return err
 	}
 	issuer, subject := identity(u.OIDC)
-	return t.writeOne(ctx, `update access_users set username = ?, email = ?, display_name = ?, role = ?, issuer = ?, subject = ?,
+	return t.writeOne(ctx, `update access_users set username = ?, confirmed_at = ?, display_name = ?, rights = ?, issuer = ?, subject = ?,
 		password = ?, passkey_handle = ?, recovery_generation = ?, enabled = ?, owner = ?, waiting = ?, created_at = ?, updated_at = ?
 		where id = ?`,
-		u.Username, u.Email, u.DisplayName, u.Role, issuer, subject, hash(u.PasswordHash), blob(u.WebAuthnHandle),
+		u.Username, ms(u.ConfirmedAt), u.DisplayName, asJSON(u.Rights), issuer, subject, hash(u.PasswordHash), blob(u.WebAuthnHandle),
 		int64(u.RecoveryGeneration), u.Enabled, u.Owner, u.WaitingApproval, ms(u.CreatedAt), ms(u.UpdatedAt), u.ID) //nolint:gosec // G115: the same 64 bits both ways
 }
 

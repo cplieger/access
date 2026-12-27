@@ -32,13 +32,13 @@ func TestCounterWarningMerges(t *testing.T) {
 	t.Parallel()
 	t.Run("both_read_the_same_count", func(t *testing.T) {
 		t.Parallel()
-		r := newCustodyRun(t, "first", "second")
-		first, second := r.start(t, "first", 51), r.start(t, "second", 51)
+		r := newCustodyRun(t, "first@home", "second@home")
+		first, second := r.start(t, "first@home", 51), r.start(t, "second@home", 51)
 		r.awaitReads(t, 2)
-		if f := r.finish(t, "first", first); f.err != nil || f.in.CloneWarning {
+		if f := r.finish(t, "first@home", first); f.err != nil || f.in.CloneWarning {
 			t.Errorf("the first finish = %v, clone warning %t; want a clean sign-in", f.err, f.in.CloneWarning)
 		}
-		if f := r.finish(t, "second", second); f.err != nil || !f.in.CloneWarning {
+		if f := r.finish(t, "second@home", second); f.err != nil || !f.in.CloneWarning {
 			t.Errorf("the second finish of count 51 over a stored 51 = %v, clone warning %t; want a sign-in with the warning", f.err, f.in.CloneWarning)
 		}
 		if got := r.stored(t); got.SignCount != 51 || !got.CloneWarning {
@@ -60,10 +60,10 @@ func TestCounterWarningMerges(t *testing.T) {
 	t.Run("second_step_answers_the_warning", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		warnStored(t, f.mem, f.enrol(t, u, dev))
-		step, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+		step, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 		ticket := pending(t, step, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode).Ticket
 		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket)
 		if err != nil {

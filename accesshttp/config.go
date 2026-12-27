@@ -155,7 +155,6 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) {
 	}
 	dc := DescriptorConfig{
 		Prefix: cfg.Prefix, OIDCPrefix: cfg.OIDCPrefix,
-		AdminScope: acct.AdminScope(), ManageUsersScope: acct.ManageUsersScope(), CreateKeysScope: acct.CreateKeysScope(),
 		AdmitCodes: h.hookCodes, AdmitCallerCodes: h.callCodes, OwnerCodes: acct.OwnerCodes(),
 	}
 	for i := range specs {
@@ -214,7 +213,7 @@ func checkOwnerCodes(codes, admit []errcode.Code) error {
 		}
 		for i := range specs {
 			s := &specs[i]
-			if s.firstOwner && slices.ContainsFunc(s.answers(s.class), func(a answer) bool { return a.code == c }) {
+			if s.firstOwner && slices.ContainsFunc(s.answers(), func(a answer) bool { return a.code == c }) {
 				return fmt.Errorf("accesshttp: account.Config.FirstOwner: %q is a code %s answers itself", c, s.name)
 			}
 		}

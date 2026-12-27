@@ -52,7 +52,7 @@ func requireReenabled(t *testing.T, f *sfFixture, u *access.User, m access.Metho
 	if len(evs) != 1 || evs[0].Method != m || evs[0].Trusted || evs[0].UserID != u.ID || evs[0].Actor != actor {
 		t.Errorf("method_reenabled events = %+v, want one of %s, untrusted, for user %d by %+v", evs, m, u.ID, actor)
 	}
-	if rec, found := failureOf(t, f.mem, f.svc, "alice", m, false); found {
+	if rec, found := failureOf(t, f.mem, f.svc, "alice@home", m, false); found {
 		t.Errorf("%s record after the success = %+v, want the lock its own count set gone", m, rec)
 	}
 }
@@ -61,7 +61,7 @@ func requireReenabled(t *testing.T, f *sfFixture, u *access.User, m access.Metho
 // lockedAt at Count 0 and no method_reenabled.
 func requireKeptLock(t *testing.T, f *sfFixture, m access.Method, lockedAt time.Time) {
 	t.Helper()
-	rec, found := failureOf(t, f.mem, f.svc, "alice", m, false)
+	rec, found := failureOf(t, f.mem, f.svc, "alice@home", m, false)
 	if !found || !rec.Locked || rec.Count != 0 || !rec.LockedAt.Equal(lockedAt) {
 		t.Errorf("%s record after the success = %+v (found %t), want the other attempt's lock at %v kept at Count 0", m, rec, found, lockedAt)
 	}
@@ -106,7 +106,7 @@ func TestOwnContextReset(t *testing.T) {
 		o.hooks.CodeCounted = hk.hook
 		f := newSF(t, account.Rules{}, o)
 		u, ticket, secret := codeTicket(t, f, clientAt(1))
-		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap - 1}, "alice")
+		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap - 1}, "alice@home")
 		sweepOnce(t, &hk, f.svc)
 		out, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret))
 		if err != nil || out.Pending != nil {
@@ -120,10 +120,10 @@ func TestOwnContextReset(t *testing.T) {
 		o := pwOptions{}
 		o.hooks.CodeCounted = hk.hook
 		f := newSF(t, account.Rules{}, o)
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		pr := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
-		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap - 1}, "alice")
+		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap - 1}, "alice@home")
 		sweepOnce(t, &hk, f.svc)
 		if _, err := f.svc.StepUpCode(t.Context(), clientAt(1), pr, codeNow(secret)); err != nil {
 			t.Fatalf("StepUpCode with the right code at FailureCap-1 = %v", err)
@@ -136,10 +136,10 @@ func TestOwnContextReset(t *testing.T) {
 		o := pwOptions{}
 		o.hooks.CodeCounted = hk.hook
 		f := newSF(t, account.Rules{}, o)
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		pr := f.sessionPrincipal(t, u, time.Now())
-		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap - 1}, "alice")
+		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap - 1}, "alice@home")
 		sweepOnce(t, &hk, f.svc)
 		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(codeNow(secret))); err != nil {
 			t.Fatalf("PasskeyRegisterBegin with the right proof code at FailureCap-1 = %v", err)
@@ -153,7 +153,7 @@ func TestOwnContextReset(t *testing.T) {
 		o.hooks.CodeCounted = hk.hook
 		f := newSF(t, account.Rules{}, o)
 		u, ticket, _ := recoveryTicket(t, f, clientAt(1))
-		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodRecoveryCode, Count: account.FailureCap - 1}, "alice")
+		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodRecoveryCode, Count: account.FailureCap - 1}, "alice@home")
 		sweepOnce(t, &hk, f.svc)
 		out, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
 		recovered(t, out, err, access.MethodTOTP, access.MethodPasskey)
@@ -164,7 +164,7 @@ func TestOwnContextReset(t *testing.T) {
 		var f *sfFixture
 		o := pwOptions{}
 		o.hooks.CodeCounted = func(context.Context) {
-			storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap, Locked: true, LockedAt: otherLock}, "alice")
+			storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap, Locked: true, LockedAt: otherLock}, "alice@home")
 		}
 		f = newSF(t, account.Rules{}, o)
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
@@ -178,7 +178,7 @@ func TestOwnContextReset(t *testing.T) {
 		var f *sfFixture
 		o := pwOptions{}
 		o.hooks.CodeCounted = func(context.Context) {
-			storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodRecoveryCode, Count: account.FailureCap, Locked: true, LockedAt: otherLock}, "alice")
+			storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodRecoveryCode, Count: account.FailureCap, Locked: true, LockedAt: otherLock}, "alice@home")
 		}
 		f = newSF(t, account.Rules{}, o)
 		_, ticket, _ := recoveryTicket(t, f, clientAt(1))
@@ -189,14 +189,14 @@ func TestOwnContextReset(t *testing.T) {
 	t.Run("trusted_password_keeps_the_untrusted_count", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
-		passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		trusted := localClient
-		trusted.Device = p.deviceCookie(t, localClient, "alice", goodPassword)
-		p.failN(t, clientAt(1), "alice", 5)
-		if _, err := p.login(t.Context(), trusted, "alice", goodPassword); err != nil {
+		trusted.Device = p.deviceCookie(t, localClient, "alice@home", goodPassword)
+		p.failN(t, clientAt(1), "alice@home", 5)
+		if _, err := p.login(t.Context(), trusted, "alice@home", goodPassword); err != nil {
 			t.Fatalf("trusted right password = %v, want a sign-in", err)
 		}
-		if rec, found := record(t, p.mem, p.svc, "alice", false); !found || rec.Count != 5 || rec.Locked {
+		if rec, found := record(t, p.mem, p.svc, "alice@home", false); !found || rec.Count != 5 || rec.Locked {
 			t.Errorf("untrusted record after the trusted success = %+v (found %t), want its count of 5 kept", rec, found)
 		}
 	})
@@ -204,11 +204,11 @@ func TestOwnContextReset(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
-		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Trusted: true, Count: 5}, "alice")
+		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Trusted: true, Count: 5}, "alice@home")
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); err != nil {
 			t.Fatalf("SignInWithCode = %v", err)
 		}
-		if rec, found := failureOf(t, f.mem, f.svc, "alice", access.MethodTOTP, true); !found || rec.Count != 5 || rec.Locked {
+		if rec, found := failureOf(t, f.mem, f.svc, "alice@home", access.MethodTOTP, true); !found || rec.Count != 5 || rec.Locked {
 			t.Errorf("trusted TOTP record after an untrusted success = %+v (found %t), want its count of 5 kept", rec, found)
 		}
 	})
@@ -219,16 +219,16 @@ func TestOwnContextReset(t *testing.T) {
 				t.Parallel()
 				fs := newFaultStore()
 				f := newSF(t, account.Rules{}, pwOptions{store: fs})
-				u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+				u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 				trusted := clientAt(1)
-				trusted.Device = f.knownDevice("alice")
+				trusted.Device = f.knownDevice("alice@home")
 				for _, isTrusted := range []bool{false, true} {
-					storeFailure(t, f.mem, f.svc, account.FailureCount{Method: m, Trusted: isTrusted, Count: 5}, "alice")
+					storeFailure(t, f.mem, f.svc, account.FailureCount{Method: m, Trusted: isTrusted, Count: 5}, "alice@home")
 				}
 				var run func() error
 				switch m {
 				case access.MethodPassword:
-					run = func() error { _, err := f.login(t.Context(), trusted, "alice", goodPassword); return err }
+					run = func() error { _, err := f.login(t.Context(), trusted, "alice@home", goodPassword); return err }
 				case access.MethodTOTP:
 					secret := sealTOTP(t, f.mem, f.sealer, u)
 					ticket := pending(t, mustStep1(t, f, trusted), nil, account.NextSecondFactor, access.MethodTOTP).Ticket
@@ -250,10 +250,10 @@ func TestOwnContextReset(t *testing.T) {
 					t.Fatalf("the trusted %s step = %v, want it to pass", m, err)
 				}
 				requireOwnRecordsOnly(t, fs)
-				if rec, found := failureOf(t, f.mem, f.svc, "alice", m, true); found {
+				if rec, found := failureOf(t, f.mem, f.svc, "alice@home", m, true); found {
 					t.Errorf("trusted %s record after its success = %+v, want it gone", m, rec)
 				}
-				if rec, found := failureOf(t, f.mem, f.svc, "alice", m, false); !found || rec.Count != 5 {
+				if rec, found := failureOf(t, f.mem, f.svc, "alice@home", m, false); !found || rec.Count != 5 {
 					t.Errorf("untrusted %s record after the trusted success = %+v (found %t), want its count of 5 kept", m, rec, found)
 				}
 			})
@@ -264,7 +264,7 @@ func TestOwnContextReset(t *testing.T) {
 // mustStep1 is alice's step 1 from c with the right password.
 func mustStep1(t *testing.T, f *sfFixture, c account.Client) account.LoginResult {
 	t.Helper()
-	out, err := f.step1(t.Context(), c, "alice", goodPassword)
+	out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
 	if err != nil {
 		t.Fatalf("step 1 = %v", err)
 	}

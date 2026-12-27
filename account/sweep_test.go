@@ -156,7 +156,7 @@ func TestSweepUsesAuthenticatorTimeouts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		src := newTimeoutSource(2*time.Hour, 24*time.Hour)
 		f := newFixture(t, options{timeouts: src.get, edit: withInterval})
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", userRights)
 		idle90 := f.sessionPrincipal(t, u, time.Now())
 		idle30 := f.sessionPrincipal(t, u, time.Now())
 		time.Sleep(time.Hour)
@@ -250,7 +250,7 @@ func TestSweepContext(t *testing.T) {
 			mem.Store = c.Store
 			c.Store = mem
 		}})
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", userRights)
 		if err := f.mem.PutAuthFailure(t.Context(), account.FailureCount{
 			Name: account.FailureName(f.svc, u.Username), Method: access.MethodPassword,
 			Count: account.FailureCap, Locked: true, Unreported: true, LockedAt: time.Now(),
@@ -299,8 +299,8 @@ func TestShutdownStopsSweep(t *testing.T) {
 		if _, err := account.Begin(f.svc); !errors.Is(err, account.ErrServiceClosed) || !errors.Is(err, access.ErrAuthBackend) {
 			t.Errorf("an operation after Shutdown = %v, want ErrServiceClosed matching access.ErrAuthBackend", err)
 		}
-		if err := f.svc.RequireKeyScope(access.Principal{}, ""); !errors.Is(err, account.ErrServiceClosed) {
-			t.Errorf("RequireKeyScope after Shutdown = %v, want ErrServiceClosed", err)
+		if err := f.svc.RequireKeyRight(access.Principal{}, ""); !errors.Is(err, account.ErrServiceClosed) {
+			t.Errorf("RequireKeyRight after Shutdown = %v, want ErrServiceClosed", err)
 		}
 		if err := f.svc.Shutdown(t.Context()); err != nil {
 			t.Errorf("a second Shutdown = %v, want nil", err)
@@ -318,7 +318,7 @@ func TestShutdownStopsSweep(t *testing.T) {
 					<-release
 				}
 			}})
-			u := mustUser(t, f.mem, "alice", access.RoleUser)
+			u := mustUser(t, f.mem, "alice@home", userRights)
 			putSessions(t, f, sessionSpec{user: u.ID, inactive: 48 * time.Hour})
 			select {
 			case <-entered:
@@ -364,8 +364,8 @@ func TestSweepEmitsSessionsExpired(t *testing.T) {
 			ss.Store = c.Store
 			c.Store = ss
 		}})
-		u1 := mustUser(t, f.mem, "one", access.RoleUser)
-		u2 := mustUser(t, f.mem, "two", access.RoleUser)
+		u1 := mustUser(t, f.mem, "one", userRights)
+		u2 := mustUser(t, f.mem, "two", userRights)
 		if u1.ID >= u2.ID {
 			t.Fatalf("user IDs %d, %d: want user 1's below user 2's", u1.ID, u2.ID)
 		}
@@ -441,9 +441,9 @@ func TestSweepEmitsSessionsExpired(t *testing.T) {
 					}
 				}
 			}})
-			one := mustUser(t, f.mem, "one", access.RoleUser)
+			one := mustUser(t, f.mem, "one", userRights)
 			u1.Store(one.ID)
-			u2 := mustUser(t, f.mem, "two", access.RoleUser)
+			u2 := mustUser(t, f.mem, "two", userRights)
 			putSessions(t, f, sessionSpec{user: one.ID, inactive: 48 * time.Hour}, sessionSpec{user: u2.ID, inactive: 48 * time.Hour})
 			tick()
 			mu.Lock()
@@ -487,7 +487,7 @@ func TestSweepSessionsExpiredBounded(t *testing.T) {
 		f := newFixture(t, o)
 		var users []int64
 		for _, n := range []string{"one", "two", "three"} {
-			users = append(users, mustUser(t, f.mem, n, access.RoleUser).ID)
+			users = append(users, mustUser(t, f.mem, n, userRights).ID)
 		}
 		return f, users
 	}
@@ -694,7 +694,7 @@ func TestNewReturnsSweepError(t *testing.T) {
 func TestSweepPrunesPending(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t, options{edit: withInterval})
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", userRights)
 		cache := account.PendingOf(f.svc)
 		mustPut(t, cache, account.PurposeRegistration, *u, time.Now())
 		time.Sleep(access.PasskeyCeremonyTimeout)
@@ -833,7 +833,7 @@ func TestSweepClearsRetiredKeySecrets(t *testing.T) {
 			ks.Store = c.Store
 			c.Store = ks
 		}})
-		return f, mustUser(t, f.mem, "alice", access.RoleUser).ID
+		return f, mustUser(t, f.mem, "alice@home", userRights).ID
 	}
 	t.Run("drains_in_one_tick", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {

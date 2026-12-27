@@ -162,7 +162,7 @@ describe("first setup through the client", () => {
     const origin = world(policy);
     await reset(origin, { owner: false });
     const answers = await Promise.all(
-      ["alice", "bob"].map((username) =>
+      ["alice@home", "bob@home"].map((username) =>
         clientOn(origin).setupPassword({ username, password: PASSWORD }),
       ),
     );

@@ -212,7 +212,7 @@ type NameRequest struct {
 // NewKeyRequest is authKeyCreate's body.
 type NewKeyRequest struct {
 	Label         string   `json:"label"`
-	Scopes        []string `json:"scopes"`
+	Rights        []string `json:"rights"`
 	ExpiresInDays int      `json:"expires_in_days,omitempty"` // 0 = never
 }
 
@@ -220,15 +220,15 @@ type NewKeyRequest struct {
 // admin never chooses one, and a member the strict decode does not know is
 // refused unknown_field.
 type NewUserRequest struct {
-	Username string      `json:"username"`
-	Role     access.Role `json:"role"`
+	Username string   `json:"username"`
+	Rights   []string `json:"rights"`
 }
 
 // UserUpdateRequest is authAdminUserUpdate's body.
 type UserUpdateRequest struct {
-	Role     *access.Role `json:"role,omitempty"`
-	Enabled  *bool        `json:"enabled,omitempty"`
-	Username *string      `json:"username,omitempty"`
+	Rights   *[]string `json:"rights,omitempty"` // the whole new set
+	Enabled  *bool     `json:"enabled,omitempty"`
+	Username *string   `json:"username,omitempty"`
 }
 
 // OwnerRequest is authAdminOwner's body.
@@ -265,9 +265,9 @@ type ReadinessRefusal struct {
 
 // InviteRequest is authAdminInvite's body: the account the invite names.
 type InviteRequest struct {
-	Username string      `json:"username"`
-	Role     access.Role `json:"role"`
-	Hours    int         `json:"hours,omitempty"`
+	Username string   `json:"username"`
+	Rights   []string `json:"rights"`
+	Hours    int      `json:"hours,omitempty"`
 }
 
 // StateResponse is authState's answer: account.State on the wire, and the
@@ -306,16 +306,27 @@ type UserView struct {
 	Methods     *UserMethodsView `json:"methods,omitempty"`
 	Username    string           `json:"username"`
 	DisplayName string           `json:"display_name,omitempty"`
-	// Email is the address the identity provider verified; absent for one
-	// it did not and for a local account.
-	Email string      `json:"email,omitempty"`
-	Role  access.Role `json:"role"`
+	// Rights are what the user may do now: for an owner every right of the
+	// app. A right the app has no more is there with Counts false.
+	Rights []RightView `json:"rights"`
 	// KeyLineage is account.ListedUser.KeyLineage; set on the admin list only.
 	KeyLineage []int64 `json:"key_lineage,omitempty"`
 	ID         int64   `json:"id"`
 	Enabled    bool    `json:"enabled"`
-	OIDCLinked bool    `json:"oidc_linked"`
-	Owner      bool    `json:"owner"`
+	// AddressConfirmed is set once the user proved that mail to their
+	// username reaches them.
+	AddressConfirmed bool `json:"address_confirmed"`
+	OIDCLinked       bool `json:"oidc_linked"`
+	Owner            bool `json:"owner"`
+	// Self marks the caller's own row; set on the admin list only.
+	Self bool `json:"self,omitempty"`
+}
+
+// RightView is a right a user or a key was given, and whether it counts now: a
+// key's only while its user has it too.
+type RightView struct {
+	Name   string `json:"name"`
+	Counts bool   `json:"counts"`
 }
 
 // UserMethodsView is a listed user's sign-in methods and the facts about
@@ -327,7 +338,7 @@ type UserMethodsView struct {
 	PasskeyCount        int                    `json:"passkey_count"`
 	Password            bool                   `json:"password"`
 	LocalMethodsDormant bool                   `json:"local_methods_dormant"`
-	RoleFromProvider    bool                   `json:"role_from_provider"`
+	RightsFromProvider  bool                   `json:"rights_from_provider"`
 	TOTP                bool                   `json:"totp"` // the user holds a TOTP record
 	// WaitingApproval marks a registration no admin has approved; enabling
 	// the user approves it.
@@ -466,10 +477,11 @@ type OIDCStartResponse struct {
 type PendingLinkResponse struct {
 	// Attempt names this identity; every write on it sends it back and is
 	// refused not_found once a newer sign-in replaced it.
-	Attempt      string `json:"attempt"`
-	Issuer       string `json:"issuer"`
+	Attempt string `json:"attempt"`
+	Issuer  string `json:"issuer"`
+	// UsernameHint is what the provider sent as the name, for display: its
+	// verified email address, else its name for the person.
 	UsernameHint string `json:"username_hint,omitempty"`
-	Email        string `json:"email,omitempty"`
 	// SuggestedUsername is set only with CanCreate, and may be absent then.
 	SuggestedUsername string `json:"suggested_username,omitempty"`
 	CanCreate         bool   `json:"can_create"`
@@ -619,16 +631,16 @@ type KeyView struct {
 	LastUsedAt time.Time `json:"last_used_at,omitzero"`
 	// PreviousUntil is the overlap's bound, set only while the superseded
 	// secret still verifies at the response's now.
-	PreviousUntil time.Time `json:"previous_until,omitzero"`
-	Username      string    `json:"username,omitempty"` // set on the admin list only
-	Label         string    `json:"label"`
-	Prefix        string    `json:"prefix"`
-	Suffix        string    `json:"suffix"`
-	Scopes        []string  `json:"scopes"`
-	LineageIDs    []int64   `json:"lineage_ids"` // access.Key.LineageIDs
-	ID            int64     `json:"id"`
-	UserID        int64     `json:"user_id"`
-	ParentKeyID   int64     `json:"parent_key_id,omitempty"` // Key.ParentKeyID()
+	PreviousUntil time.Time   `json:"previous_until,omitzero"`
+	Username      string      `json:"username,omitempty"` // set on the admin list only
+	Label         string      `json:"label"`
+	Prefix        string      `json:"prefix"`
+	Suffix        string      `json:"suffix"`
+	Rights        []RightView `json:"rights"`
+	LineageIDs    []int64     `json:"lineage_ids"` // access.Key.LineageIDs
+	ID            int64       `json:"id"`
+	UserID        int64       `json:"user_id"`
+	ParentKeyID   int64       `json:"parent_key_id,omitempty"` // Key.ParentKeyID()
 }
 
 // KeyCreatedResponse is a minted key.
@@ -650,7 +662,7 @@ type TokenView struct {
 	ExpiresAt time.Time           `json:"expires_at"`
 	ID        string              `json:"id"`                 // the authAdminInviteRevoke path value
 	Purpose   access.TokenPurpose `json:"purpose"`            // "invite"
-	Role      access.Role         `json:"role,omitempty"`     // invite only
+	Rights    []string            `json:"rights,omitempty"`   // invite only
 	Username  string              `json:"username,omitempty"` // invite only: the account it creates
 	// IssuerLineage is the issuing key's LineageIDs, root first; omitted for
 	// a token no key issued.
@@ -679,8 +691,11 @@ type LogEntryView struct {
 	Kind       string           `json:"kind"`
 	IP         string           `json:"ip,omitempty"`
 	Method     access.Method    `json:"method,omitempty"`
-	Role       access.Role      `json:"role,omitempty"`
-	Detail     string           `json:"detail,omitempty"`
+	// Added and Removed are account.Event's: the rights the change gave and
+	// took.
+	Added   []string `json:"added,omitempty"`
+	Removed []string `json:"removed,omitempty"`
+	Detail  string   `json:"detail,omitempty"`
 	// SSOMode and PreviousSSOMode are an sso_mode_changed entry's new and
 	// old mode; absent on every other kind.
 	SSOMode         account.SSOModeName `json:"sso_mode,omitempty"`
@@ -743,29 +758,55 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func userView(u *access.User) UserView {
+// personRights is u's rights on the wire, in the order of the app's list.
+func personRights(app []account.Right, u *access.User) []RightView {
+	out := []RightView{}
+	for i := range app {
+		if u.May(app[i].Name) {
+			out = append(out, RightView{Name: app[i].Name, Counts: true})
+		}
+	}
+	for _, name := range u.Rights {
+		if !slices.ContainsFunc(app, func(r account.Right) bool { return r.Name == name }) {
+			out = append(out, RightView{Name: name})
+		}
+	}
+	return out
+}
+
+// keyRights is k's rights on the wire, those in counting marked.
+func keyRights(k *access.Key, counting []string) []RightView {
+	out := make([]RightView, len(k.Rights))
+	for i, name := range k.Rights {
+		out[i] = RightView{Name: name, Counts: slices.Contains(counting, name)}
+	}
+	return out
+}
+
+func userView(app []account.Right, u *access.User) UserView {
 	return UserView{
-		ID:          u.ID,
-		Username:    u.Username,
-		DisplayName: u.DisplayName,
-		Role:        u.Role,
-		Enabled:     u.Enabled,
-		OIDCLinked:  !u.OIDC.IsZero(),
-		Owner:       u.Owner,
-		CreatedAt:   u.CreatedAt,
-		UpdatedAt:   u.UpdatedAt,
-		Email:       u.Email,
+		ID:               u.ID,
+		Username:         u.Username,
+		DisplayName:      u.DisplayName,
+		Rights:           personRights(app, u),
+		Enabled:          u.Enabled,
+		OIDCLinked:       !u.OIDC.IsZero(),
+		Owner:            u.Owner,
+		CreatedAt:        u.CreatedAt,
+		UpdatedAt:        u.UpdatedAt,
+		AddressConfirmed: !u.ConfirmedAt.IsZero(),
 	}
 }
 
 // listedUserView is an admin-list row: the user with its key lineage and
 // sign-in methods, which no other UserView carries.
-func listedUserView(l *account.ListedUser) UserView {
-	v := userView(&l.User)
+func listedUserView(app []account.Right, l *account.ListedUser, self int64) UserView {
+	v := userView(app, &l.User)
+	v.Self = l.User.ID == self
 	v.KeyLineage = l.KeyLineage
 	v.Methods = &UserMethodsView{
 		Password: !l.User.PasswordHash.IsZero(), PasskeyCount: l.PasskeyCount, TOTP: l.TOTP,
-		LocalMethodsDormant: l.LocalMethodsDormant, RoleFromProvider: l.RoleFromProvider, WaitingApproval: l.User.WaitingApproval,
+		LocalMethodsDormant: l.LocalMethodsDormant, RightsFromProvider: l.RightsFromProvider, WaitingApproval: l.User.WaitingApproval,
 	}
 	if !l.TemporaryPasswordExpiresAt.IsZero() {
 		v.Methods.TemporaryPassword = &TemporaryPasswordView{ExpiresAt: l.TemporaryPasswordExpiresAt}
@@ -805,11 +846,12 @@ func sessionView(s *access.Session, t access.SessionTimeouts, current string) Se
 	}
 }
 
-// keyView is k at now without its hashes; username is set on the admin list only.
-func keyView(k *access.Key, username string, now time.Time) KeyView {
+// keyView is k at now without its hashes, counting its rights that count;
+// username is set on the admin list only.
+func keyView(k *access.Key, counting []string, username string, now time.Time) KeyView {
 	v := KeyView{
 		ID: k.ID, UserID: k.UserID, Username: username, Label: k.Label, Prefix: k.KeyPrefix, Suffix: k.KeySuffix,
-		Scopes: append([]string{}, k.Scopes...), CreatedAt: k.CreatedAt, ExpiresAt: k.ExpiresAt, LastUsedAt: k.LastUsedAt,
+		Rights: keyRights(k, counting), CreatedAt: k.CreatedAt, ExpiresAt: k.ExpiresAt, LastUsedAt: k.LastUsedAt,
 		ParentKeyID: k.ParentKeyID(), LineageIDs: slices.Clone(k.LineageIDs),
 	}
 	if k.PreviousSecretUsable(now) {
@@ -822,7 +864,7 @@ func keyView(k *access.Key, username string, now time.Time) KeyView {
 func tokenView(l *account.ListedToken) TokenView {
 	t := &l.Token
 	return TokenView{
-		ID: t.ID, Purpose: t.Purpose, Role: t.Role, Username: t.Username, IssuedByKey: t.IssuedByKey,
+		ID: t.ID, Purpose: t.Purpose, Rights: t.Rights, Username: t.Username, IssuedByKey: t.IssuedByKey,
 		IssuerLineage: l.IssuerLineage, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt,
 	}
 }
@@ -845,7 +887,7 @@ func logEntryView(e *account.LogEntry) LogEntryView {
 	v := LogEntryView{
 		Seq: int64(ev.Seq), At: e.At, OccurredAt: ev.At, Class: e.Class, Kind: string(ev.Kind), //nolint:gosec // G115: rule 22 bounds Seq at 2^53 - 1
 		UserID: ev.UserID, SessionIDs: ev.SessionIDs, KeyID: ev.KeyID, PasskeyID: ev.PasskeyID,
-		Method: ev.Method, Role: ev.Role, Trusted: ev.Trusted, Detail: e.Detail,
+		Method: ev.Method, Added: ev.Added, Removed: ev.Removed, Trusted: ev.Trusted, Detail: e.Detail,
 		Actor: LogActorView{
 			UserID: ev.Actor.UserID, SessionID: ev.Actor.SessionID, KeyID: ev.Actor.KeyID, OutOfBand: ev.Actor.OutOfBand,
 			Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix,
@@ -880,9 +922,9 @@ func methodsView(m *account.Methods) MethodsView {
 	}
 }
 
-func meResponse(m *account.Me) MeResponse {
+func meResponse(app []account.Right, m *account.Me) MeResponse {
 	return MeResponse{
-		User:    userView(m.User),
+		User:    userView(app, m.User),
 		Methods: methodsView(&m.Methods),
 		Session: CurrentSessionView{
 			ID: m.Current.ID, Method: m.Current.Method, AuthTime: m.Current.AuthTime, StepUpTime: m.Current.StepUpTime,
@@ -904,6 +946,6 @@ func pendingView(p *account.Pending) *Pending {
 	return &Pending{Ticket: p.Ticket.Reveal(), Next: p.Next, Methods: methods, Recovered: p.Recovered}
 }
 
-func signedInResponse(s account.SignedIn) SignedInResponse {
-	return SignedInResponse{User: userView(s.User), SessionID: s.Session.ID, RecoveryCode: s.RecoveryCode.Reveal(), CloneWarning: s.CloneWarning}
+func signedInResponse(app []account.Right, s account.SignedIn) SignedInResponse {
+	return SignedInResponse{User: userView(app, s.User), SessionID: s.Session.ID, RecoveryCode: s.RecoveryCode.Reveal(), CloneWarning: s.CloneWarning}
 }

@@ -5,8 +5,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/cplieger/access"
 )
 
 // OpenID Connect Core 1.0 §10.1.1: a provider can withdraw a signing key at
@@ -31,8 +29,8 @@ func TestOIDCKeysStaleAnswersUnavailable(t *testing.T) {
 			return next.RoundTrip(r)
 		})
 	})
-	e.createUser(t, "alice", access.RoleUser)
-	e.linkUser(t, "alice", idpIdentity(testIssuer))
+	e.createUser(t, "alice@home", userRights)
+	e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 	first := e.signInFlow(t, newBrowser(t), idp, "/home")
 	if loc := location(t, first); loc != "/home" {
 		t.Fatalf("the first sign-in landed %q, want /home", loc)
@@ -49,7 +47,7 @@ func TestOIDCKeysStaleAnswersUnavailable(t *testing.T) {
 	if loc := location(t, e.sessionFlow(t, b, idp, "authOIDCStartStepUp", "/keys", nil)); loc != "/keys?auth_error=auth_oidc_unavailable" {
 		t.Errorf("a step-up on a 7-day-old key set landed %q, want /keys?auth_error=auth_oidc_unavailable", loc)
 	}
-	if p := e.principal(t, sc); p.User.Username != "alice" {
+	if p := e.principal(t, sc); p.User.Username != "alice@home" {
 		t.Errorf("the session signed in before is %s's, want alice's", p.User.Username)
 	}
 	if n := jwksCalls.Load(); n < 2 {
@@ -82,8 +80,8 @@ func TestOIDCKeyRolloverDuringOutageAnswersUnavailable(t *testing.T) {
 			return next.RoundTrip(r)
 		})
 	})
-	e.createUser(t, "alice", access.RoleUser)
-	e.linkUser(t, "alice", idpIdentity(testIssuer))
+	e.createUser(t, "alice@home", userRights)
+	e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 
 	jwksDown.Store(true)
 	idp.RotateKey()

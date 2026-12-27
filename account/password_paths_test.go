@@ -22,20 +22,20 @@ type passwordPath struct {
 var passwordPaths = []passwordPath{
 	{name: "SetupWithPassword", arrange: func(t *testing.T, f *sfFixture) func(string) error {
 		return func(pw string) error {
-			_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "alice", Password: access.NewSecret(pw)})
+			_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "alice@home", Password: access.NewSecret(pw)})
 			return err
 		}
 	}},
 	{name: "RegisterPassword", arrange: func(t *testing.T, f *sfFixture) func(string) error {
-		mustOwner(t, f.mem, "root")
+		mustOwner(t, f.mem, "root@home")
 		return func(pw string) error {
-			_, err := f.svc.RegisterPassword(t.Context(), localClient, account.Registration{Username: "alice", Password: access.NewSecret(pw)})
+			_, err := f.svc.RegisterPassword(t.Context(), localClient, account.Registration{Username: "alice@home", Password: access.NewSecret(pw)})
 			return err
 		}
 	}},
 	{name: "AcceptInvitePassword", arrange: func(t *testing.T, f *sfFixture) func(string) error {
-		root := mustOwner(t, f.mem, "root")
-		inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.NewUser{Username: "alice", Role: access.RoleUser}, 0)
+		root := mustOwner(t, f.mem, "root@home")
+		inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.NewUser{Username: "alice@home", Rights: plainRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -45,8 +45,8 @@ var passwordPaths = []passwordPath{
 		}
 	}},
 	{name: "SetPassword", arrange: func(t *testing.T, f *sfFixture) func(string) error {
-		mustOwner(t, f.mem, "root")
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		mustOwner(t, f.mem, "root@home")
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr := f.sessionPrincipal(t, alice, time.Now())
 		return func(pw string) error {
 			_, err := f.svc.SetPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword), access.NewSecret(pw))
@@ -66,7 +66,7 @@ var passwordPaths = []passwordPath{
 // none or does not exist.
 func aliceHash(t *testing.T, f *sfFixture) access.Hash {
 	t.Helper()
-	u, found, err := f.mem.UserByUsername(t.Context(), "alice")
+	u, found, err := f.mem.UserByUsername(t.Context(), "alice@home")
 	if err != nil {
 		t.Fatalf("UserByUsername: %v", err)
 	}
@@ -83,9 +83,9 @@ func passwordPathFixture(t *testing.T, wait time.Duration) *sfFixture {
 	t.Helper()
 	h := &hibp{breached: breachedPassword}
 	r := account.Rules{
-		ForbiddenWords:     []string{"grelot"},
-		Breach:             account.BreachFailClosed,
-		Registration:       account.RegistrationOpen,
+		ForbiddenWords: []string{"grelot"},
+		Breach:         account.BreachFailClosed,
+		Registration:   account.RegistrationOpen, RegistrationRights: plainRights,
 		SetupTokenRequired: tokenless,
 	}
 	return newSF(t, r, pwOptions{wait: wait, edit: func(c *account.Config) { c.Breach = &http.Client{Transport: h} }})
@@ -154,7 +154,7 @@ func TestPasswordPolicyEveryPath(t *testing.T) {
 					if n := f.counted.hashed.Load() - hashed; n != 1 {
 						t.Errorf("the accepted password took %d derivations through the Service's Hasher, want 1", n)
 					}
-					u, found, err := f.mem.UserByUsername(t.Context(), "alice")
+					u, found, err := f.mem.UserByUsername(t.Context(), "alice@home")
 					if err != nil || !found {
 						t.Fatalf("UserByUsername(alice) = %v, %t", err, found)
 					}

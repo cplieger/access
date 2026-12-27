@@ -40,10 +40,10 @@ func expectations(t testing.TB) map[string]expectation {
 }
 
 // admissionCodes are the answers of a route's admission: no credential, a
-// credential that is not a person's session, a key without the scope, a
+// credential that is not a person's session, a key without the right, a
 // session past recent authentication.
 var admissionCodes = []errcode.Code{
-	access.CodeAuthRequired, access.CodePersonRequired, access.CodeScopeRequired, access.CodeRecentAuthRequired,
+	access.CodeAuthRequired, access.CodePersonRequired, access.CodeRightRequired, access.CodeRecentAuthRequired,
 }
 
 // presented is one credential the matrix tries on every route.
@@ -51,26 +51,30 @@ type presented int
 
 const (
 	anonymous presented = iota
-	allScopesKey
-	wrongScopeKey
+	everyRightKey
+	otherRightKey
 	staleSession
 	bypass
 )
 
 func (p presented) String() string {
-	return [...]string{"anonymous", "all_scopes_key", "wrong_scope_key", "stale_session", "bypass"}[p]
+	return [...]string{"anonymous", "every_right_key", "other_right_key", "stale_session", "bypass"}[p]
 }
 
 // admission is what the expectation row's class admits p to: "" for
 // admitted, else the admission code the standard's rules 3.4 and 4.1 give
 // it. A person-only route admits only a person's session (rule 4.3): a
-// key, an all-scopes owner key included, and the bypass are refused.
+// key, an owner's key with every right included, is refused, and the bypass,
+// which is nobody, on every route.
 func admission(row expectation, p presented) errcode.Code {
 	if row.Class == string(accesshttp.ClassPublic) {
 		return ""
 	}
 	if p == anonymous {
 		return access.CodeAuthRequired
+	}
+	if p == bypass {
+		return access.CodePersonRequired
 	}
 	switch accesshttp.Class(row.Class) {
 	case accesshttp.ClassSession:
@@ -83,21 +87,21 @@ func admission(row expectation, p presented) errcode.Code {
 			return access.CodeRecentAuthRequired
 		}
 		return access.CodePersonRequired
-	case accesshttp.ClassKeyScope:
+	case accesshttp.ClassKeyRight:
 		switch p {
-		case allScopesKey, staleSession:
+		case everyRightKey, staleSession:
 			return ""
 		default:
-			return access.CodeScopeRequired
+			return access.CodeRightRequired
 		}
-	case accesshttp.ClassKeyPermission:
+	case accesshttp.ClassRecentOrKeyRight:
 		switch p {
-		case allScopesKey:
+		case everyRightKey:
 			return ""
 		case staleSession:
 			return access.CodeRecentAuthRequired
 		default:
-			return access.CodeScopeRequired
+			return access.CodeRightRequired
 		}
 	default:
 		return "unknown class " + errcode.Code(row.Class)
@@ -109,12 +113,12 @@ func admission(row expectation, p presented) errcode.Code {
 func (w *world) presenting(t testing.TB, p presented) cred {
 	t.Helper()
 	switch p {
-	case allScopesKey:
-		return keyCred(w.key(t, "root", account.NewKey{Label: randomHex(t), Scopes: allScopes}).Plaintext)
-	case wrongScopeKey:
-		return keyCred(w.key(t, "root", account.NewKey{Label: randomHex(t), Scopes: []string{"read"}}).Plaintext)
+	case everyRightKey:
+		return keyCred(w.key(t, "root@home", account.NewKey{Label: randomHex(t), Rights: adminRights}).Plaintext)
+	case otherRightKey:
+		return keyCred(w.key(t, "root@home", account.NewKey{Label: randomHex(t), Rights: []string{"read"}}).Plaintext)
 	case staleSession:
-		return sessionCred(w.session(t, "root", time.Hour))
+		return sessionCred(w.session(t, "root@home", time.Hour))
 	default:
 		return cred{}
 	}
@@ -151,8 +155,8 @@ func reached(rt *accesshttp.Route, a answer) bool {
 }
 
 // TestPersonOnlyMatrix tries every route the descriptors list with no
-// credential, an all-scopes key of the owner, a key without the route's
-// scope, a session signed in past recent authentication and the bypass,
+// credential, an owner's key with every right, a key without the route's
+// right, a session signed in past recent authentication and the bypass,
 // under both policies, and holds each answer to what the route's row in
 // the hand-reviewed expectation file admits.
 func TestPersonOnlyMatrix(t *testing.T) {
@@ -164,7 +168,7 @@ func TestPersonOnlyMatrix(t *testing.T) {
 			for p := range bypass + 1 {
 				t.Run(p.String(), func(t *testing.T) {
 					t.Parallel()
-					w := newWorld(t, pol, options{owner: true, bypass: p == bypass, rules: func(r *account.Rules) { r.Scopes = append(r.Scopes, "read") }})
+					w := newWorld(t, pol, options{owner: true, bypass: p == bypass})
 					routes := w.h.Routes()
 					if len(routes) != len(rows) {
 						t.Errorf("%d routes, %d expectation rows", len(routes), len(rows))

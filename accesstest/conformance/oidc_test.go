@@ -172,17 +172,17 @@ func (b *browser) goRequest(ctx context.Context) *http.Request {
 func oidcProofCases() []proofCase {
 	return []proofCase{
 		{route: "authOIDCCreatePending", multiUser: true, events: []account.EventKind{account.EventUserCreated, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
-			w.turnOn(func(r *account.Rules) { r.Provisioning = account.Provisioning{Enabled: true} })
+			w.turnOn(func(r *account.Rules) { r.Provisioning = account.Provisioning{Enabled: true, Rights: userRights} })
 			w.useIdP(t)
-			w.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser, false)
+			w.createUser(t, accesstest.DefaultIdPEmail, userRights, false)
 			b := w.notLinked(t, cred{}, false)
 			at := b.attempt(t)
 			return attempt{
 				req: func() *http.Request {
-					return b.pendingRequest(t, "authOIDCCreatePending", jsonOf(t, accesshttp.PendingCreateRequest{Attempt: at, Username: "picked"}))
+					return b.pendingRequest(t, "authOIDCCreatePending", jsonOf(t, accesshttp.PendingCreateRequest{Attempt: at, Username: "picked@home"}))
 				},
 				call: func(ctx context.Context) error {
-					_, err := w.svc.CreatePendingOIDC(ctx, client(), httptest.NewRecorder(), b.goRequest(ctx), account.PendingAttempt(at), "picked")
+					_, err := w.svc.CreatePendingOIDC(ctx, client(), httptest.NewRecorder(), b.goRequest(ctx), account.PendingAttempt(at), "picked@home")
 					return err
 				},
 			}
@@ -193,22 +193,22 @@ func oidcProofCases() []proofCase {
 			if err := w.mem.SetSSOMode(t.Context(), account.SSOOnly); err != nil {
 				t.Fatalf("SetSSOMode: %v", err)
 			}
-			w.createUser(t, "alice", access.RoleUser, false)
-			secret := w.temporaryPassword(t, "alice")
+			w.createUser(t, "alice@home", userRights, false)
+			secret := w.temporaryPassword(t, "alice@home")
 			at := b.attempt(t)
 			return attempt{
 				req: func() *http.Request {
-					return b.pendingRequest(t, "authOIDCLinkByAdmin", jsonOf(t, accesshttp.PendingLinkByAdminRequest{Attempt: at, Username: "alice", TemporaryPassword: secret.Reveal()}))
+					return b.pendingRequest(t, "authOIDCLinkByAdmin", jsonOf(t, accesshttp.PendingLinkByAdminRequest{Attempt: at, Username: "alice@home", TemporaryPassword: secret.Reveal()}))
 				},
 				call: func(ctx context.Context) error {
-					_, err := w.svc.LinkPendingOIDCByAdmin(ctx, client(), httptest.NewRecorder(), b.goRequest(ctx), account.PendingAttempt(at), "alice", secret)
+					_, err := w.svc.LinkPendingOIDCByAdmin(ctx, client(), httptest.NewRecorder(), b.goRequest(ctx), account.PendingAttempt(at), "alice@home", secret)
 					return err
 				},
 			}
 		}},
 		{route: "authOIDCLinkPending", multiUser: true, events: []account.EventKind{account.EventOIDCLinked}, arrange: func(t testing.TB, w *world) attempt {
 			w.useIdP(t)
-			c := sessionCred(w.session(t, "root", 0))
+			c := sessionCred(w.session(t, "root@home", 0))
 			p := w.principal(t, c)
 			b := w.notLinked(t, c, true)
 			at := b.attempt(t)

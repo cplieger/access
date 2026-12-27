@@ -3,6 +3,7 @@ package accesstest
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -11,6 +12,9 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 )
+
+// contractRights are in no sorted order: a store keeps a list as it comes.
+var contractRights = []string{"write", "read"}
 
 // StoreContract runs every contract rule of account's package doc against
 // stores made by newStore; each call must return an empty, independent store.
@@ -195,7 +199,7 @@ func newUser(name string) *access.User {
 		UpdatedAt:      epoch,
 		Username:       name,
 		PasswordHash:   access.NewHash(fresh("password")),
-		Role:           access.RoleUser,
+		Rights:         slices.Clone(contractRights),
 		WebAuthnHandle: access.GenerateWebAuthnHandle(),
 		Enabled:        true,
 	}
@@ -238,7 +242,7 @@ func newKey(userID int64) *access.Key {
 		KeyHash:   access.NewHash(fresh("key")),
 		KeyPrefix: "ak",
 		Label:     "contract",
-		Scopes:    []string{"read", "write"},
+		Rights:    slices.Clone(contractRights),
 		UserID:    userID,
 	}
 }

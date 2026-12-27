@@ -17,12 +17,12 @@ import (
 // answers for a token that session no longer holds is gone.
 func TestCheckedLookupsEverywhere(t *testing.T) {
 	t.Parallel()
-	provisioning := rulesWith(func(r *account.Rules) { r.Provisioning.Enabled = true })
+	provisioning := rulesWith(func(r *account.Rules) { r.Provisioning.Enabled, r.Provisioning.Rights = true, userRights })
 	bobIdentity := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "bob-sub"}
 	// withBob stores bob, linked to bobIdentity.
 	withBob := func(t *testing.T, f *oidcFixture) *access.User {
 		t.Helper()
-		bob := passwordUser(t, f.mem, f.hasher, "bob", bobPassword)
+		bob := passwordUser(t, f.mem, f.hasher, "bob@home", bobPassword)
 		linkIdentity(t, f.mem, bob, bobIdentity)
 		return bob
 	}
@@ -30,16 +30,16 @@ func TestCheckedLookupsEverywhere(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: withLoose(ls), rules: provisioning})
-		mustOwner(t, f.mem, "root")
-		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
+		mustOwner(t, f.mem, "root@home")
+		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPEmail, goodPassword)
 		cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
 		withBob(t, f)
-		ls.answerName("picked", "bob")
-		in, _, err := createPending(t, f.svc, localClient, cookie, "Picked")
+		ls.answerName("picked@home", "bob@home")
+		in, _, err := createPending(t, f.svc, localClient, cookie, "Picked@Home")
 		if err != nil {
 			t.Fatalf("CreatePendingOIDC of a free name the store answers with bob = %v, want the account created", err)
 		}
-		if u := storedUser(t, f.mem, in.User.ID); u.Username != "picked" || u.OIDC != f.rig.identity() {
+		if u := storedUser(t, f.mem, in.User.ID); u.Username != "picked@home" || u.OIDC != f.rig.identity() {
 			t.Errorf("created %+v, want picked linked to %+v", u, f.rig.identity())
 		}
 	})
@@ -47,22 +47,22 @@ func TestCheckedLookupsEverywhere(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: withLoose(ls), rules: provisioning})
-		mustOwner(t, f.mem, "root")
+		mustOwner(t, f.mem, "root@home")
 		withBob(t, f)
-		ls.answerName(accesstest.DefaultIdPUsername, "bob")
+		ls.answerName(accesstest.DefaultIdPEmail, "bob@home")
 		out, err := f.complete(t, localClient, f.signInFlow(t))
-		if err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.Username != accesstest.DefaultIdPUsername {
-			t.Errorf("a provisioning sign-in whose free name the store answers with bob = %+v, %v; want %s provisioned and signed in", out, err, accesstest.DefaultIdPUsername)
+		if err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.Username != accesstest.DefaultIdPEmail {
+			t.Errorf("a provisioning sign-in whose free name the store answers with bob = %+v, %v; want %s provisioned and signed in", out, err, accesstest.DefaultIdPEmail)
 		}
 	})
 	t.Run("invite_name_answered_with_another_user", func(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: withLoose(ls)})
-		mustOwner(t, f.mem, "root")
+		mustOwner(t, f.mem, "root@home")
 		withBob(t, f)
-		ls.answerName(invitedName, "bob")
-		out, err := f.complete(t, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil)))
+		ls.answerName(invitedName, "bob@home")
+		out, err := f.complete(t, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, userRights, nil)))
 		if err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.Username != invitedName {
 			t.Errorf("an invite whose free name the store answers with bob = %+v, %v; want %s created and signed in", out, err, invitedName)
 		}
@@ -71,10 +71,10 @@ func TestCheckedLookupsEverywhere(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: withLoose(ls)})
-		mustOwner(t, f.mem, "root")
+		mustOwner(t, f.mem, "root@home")
 		withBob(t, f)
 		ls.answerLink(f.rig.identity(), bobIdentity)
-		out, err := f.complete(t, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil)))
+		out, err := f.complete(t, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, userRights, nil)))
 		if err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.OIDC != f.rig.identity() {
 			t.Errorf("an invite of a free identity the store answers with bob's = %+v, %v; want the account created linked to it", out, err)
 		}
@@ -83,7 +83,7 @@ func TestCheckedLookupsEverywhere(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: withLoose(ls)})
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		withBob(t, f)
 		ls.answerLink(f.rig.identity(), bobIdentity)
 		sess := liveSession(t, alice)
@@ -104,7 +104,7 @@ func TestCheckedLookupsEverywhere(t *testing.T) {
 		withBob(t, f)
 		id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "pending-sub"}
 		ls.answerLink(id, bobIdentity)
-		if err := f.adminLink(t, localClient, pendingOf(t, f.svc, id), "alice", issued.Password.Reveal()); err != nil {
+		if err := f.adminLink(t, localClient, pendingOf(t, f.svc, id), "alice@home", issued.Password.Reveal()); err != nil {
 			t.Fatalf("an admin link of a free identity the store answers with bob's = %v, want it linked", err)
 		}
 		if got := storedUser(t, f.mem, alice.ID).OIDC; got != id {
@@ -115,8 +115,8 @@ func TestCheckedLookupsEverywhere(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
 		p := newPK(t, pwOptions{edit: withLoose(ls)})
-		alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		bob := passwordUser(t, p.mem, p.hasher, "bob", bobPassword)
+		alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+		bob := passwordUser(t, p.mem, p.hasher, "bob@home", bobPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		p.enrol(t, alice, dev)
 		held := len(sessionsOf(t, p.mem, alice.ID))

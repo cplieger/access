@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 )
 
@@ -41,18 +42,18 @@ func TestShutdownEveryOperation(t *testing.T) {
 	}
 	t.Run("guards", func(t *testing.T) {
 		t.Parallel()
-		w := newOpWorld(t, worldOptions{scoped: true})
+		w := newOpWorld(t, worldOptions{})
 		p := w.recent(t, w.root)
 		if err := w.svc.Shutdown(t.Context()); err != nil {
 			t.Fatalf("Shutdown = %v", err)
 		}
 		closed(t, w, "RequireRecentAuth", func() error { return w.svc.RequireRecentAuth(p) })
-		closed(t, w, "RequireKeyScope", func() error { return w.svc.RequireKeyScope(p, scopeAdmin) })
-		closed(t, w, "RequireKeyPermission", func() error { return w.svc.RequireKeyPermission(p, scopeUsers) })
+		closed(t, w, "RequireKeyRight", func() error { return w.svc.RequireKeyRight(p, access.RightUsers) })
+		closed(t, w, "RequireRecentOrKeyRight", func() error { return w.svc.RequireRecentOrKeyRight(p, access.RightUsers) })
 	})
 	t.Run("out_of_band", func(t *testing.T) {
 		t.Parallel()
-		w := newOpWorld(t, worldOptions{scoped: true})
+		w := newOpWorld(t, worldOptions{})
 		k := w.storedKey(t, w.alice, "read")
 		if err := w.svc.Shutdown(t.Context()); err != nil {
 			t.Fatalf("Shutdown = %v", err)

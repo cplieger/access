@@ -25,9 +25,8 @@ import (
 func TestNoSecretInLogsMounted(t *testing.T) {
 	defaults := capture.Default(t)
 	e := newEnv(t, with(strictCookie, envOptions{
-		edit: func(c *account.Config) { c.AdminScope = scopeAdminName },
 		rules: func(r *account.Rules) {
-			r.SetupTokenRequired, r.Scopes = nil, []string{scopeAdminName}
+			r.SetupTokenRequired = nil
 		},
 	}))
 	var scan printcheck.Scan
@@ -72,26 +71,26 @@ func TestNoSecretInLogsMounted(t *testing.T) {
 	scan.Add("the setup token", token)
 	ownerPw := `Tr0ub4dor "&<é>/ 3 horse-staple`
 	scan.Add("the owner's password", ownerPw)
-	refused("a voided setup token", post("authSetupPassword", jsonBody(t, SetupPasswordRequest{Token: voided, Username: "owner", Password: ownerPw})))
-	owner := session("setup", post("authSetupPassword", jsonBody(t, SetupPasswordRequest{Token: token, Username: "owner", Password: ownerPw})))
+	refused("a voided setup token", post("authSetupPassword", jsonBody(t, SetupPasswordRequest{Token: voided, Username: "owner@home", Password: ownerPw})))
+	owner := session("setup", post("authSetupPassword", jsonBody(t, SetupPasswordRequest{Token: token, Username: "owner@home", Password: ownerPw})))
 
 	wrong := `wr0ng "pass<&>/ word-9`
 	scan.Add("a wrong password", wrong)
-	refused("a wrong password", post("authLoginPassword", jsonBody(t, LoginRequest{Username: "owner", Password: wrong})))
+	refused("a wrong password", post("authLoginPassword", jsonBody(t, LoginRequest{Username: "owner@home", Password: wrong})))
 	repeated := `repeat3d "pass<&>/ word`
 	scan.Add("a repeated member's password", repeated)
-	refused("a repeated member", post("authLoginPassword", fmt.Sprintf(`{"username":"owner","password":%q,"password":%q}`, wrong, repeated)))
-	refused("invalid UTF-8", post("authLoginPassword", `{"username":"owner","password":"`+wrong+"\xff"+`"}`))
-	refused("an unknown member", post("authLoginPassword", fmt.Sprintf(`{"username":"owner","password":%q,"secret":%q}`, wrong, repeated)))
+	refused("a repeated member", post("authLoginPassword", fmt.Sprintf(`{"username":"owner@home","password":%q,"password":%q}`, wrong, repeated)))
+	refused("invalid UTF-8", post("authLoginPassword", `{"username":"owner@home","password":"`+wrong+"\xff"+`"}`))
+	refused("an unknown member", post("authLoginPassword", fmt.Sprintf(`{"username":"owner@home","password":%q,"secret":%q}`, wrong, repeated)))
 	refused("a password where a name goes", post("authLoginPassword", fmt.Sprintf(`{"username":%q,"password":%q}`, repeated, wrong)))
 
-	issued, err := e.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), e.user(t, "owner").ID, account.TemporaryPasswordOptions{})
+	issued, err := e.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), e.user(t, "owner@home").ID, account.TemporaryPasswordOptions{})
 	if err != nil {
 		t.Fatalf("SetTemporaryPassword(out of band): %v", err)
 	}
 	scan.Add("the temporary password", issued.Password.Reveal())
 	scan.Add("the temporary password's canonical form", strings.ReplaceAll(issued.Password.Reveal(), "-", ""))
-	out := signInOutcome(t, e, post("authLoginPassword", jsonBody(t, LoginRequest{Username: "owner", Password: issued.Password.Reveal()})))
+	out := signInOutcome(t, e, post("authLoginPassword", jsonBody(t, LoginRequest{Username: "owner@home", Password: issued.Password.Reveal()})))
 	if out.Pending == nil {
 		t.Fatalf("the temporary password = %+v, want a pending sign-in", out)
 	}
@@ -102,15 +101,15 @@ func TestNoSecretInLogsMounted(t *testing.T) {
 	if w := post("authLoginSetPassword", jsonBody(t, SetPasswordRequest{Ticket: out.Pending.Ticket, Password: chosen})); w.Code != http.StatusOK {
 		t.Fatalf("set-password = %d %s, want 200", w.Code, w.Body.Bytes())
 	}
-	set := session("a sign-in with the chosen password", post("authLoginPassword", jsonBody(t, LoginRequest{Username: "owner", Password: chosen})))
+	set := session("a sign-in with the chosen password", post("authLoginPassword", jsonBody(t, LoginRequest{Username: "owner@home", Password: chosen})))
 	tampered := &http.Cookie{Name: set.Name, Value: printcheck.Tampered(set.Value)}
 	scan.Add("a tampered session cookie", tampered.Value)
 	refused("a tampered session cookie", post("authMe", "", tampered))
-	refused("a spent temporary password", post("authLoginPassword", jsonBody(t, LoginRequest{Username: "owner", Password: issued.Password.Reveal()})))
+	refused("a spent temporary password", post("authLoginPassword", jsonBody(t, LoginRequest{Username: "owner@home", Password: issued.Password.Reveal()})))
 	refused("a spent ticket", post("authLoginSetPassword", jsonBody(t, SetPasswordRequest{Ticket: out.Pending.Ticket, Password: chosen})))
 	refused("the session the issue ended", post("authMe", "", owner))
 
-	key := e.mintKey(t, "owner", account.NewKey{Label: "ci", Scopes: []string{scopeAdminName}})
+	key := e.mintKey(t, "owner@home", account.NewKey{Label: "ci", Rights: []string{access.RightUsers}})
 	scan.Add("an API key", key.Plaintext.Reveal())
 	forged := []byte(key.Plaintext.Reveal())
 	forged[len(forged)-1] ^= 1
@@ -123,7 +122,7 @@ func TestNoSecretInLogsMounted(t *testing.T) {
 		t.Fatalf("the key = %d, want 200", w.Code)
 	}
 	refused("the key over plain HTTP", send(plainOrigin, "authAdminKeys", "", keyed(key.Plaintext.Reveal())))
-	refused("the chosen password over plain HTTP", send(plainOrigin, "authLoginPassword", jsonBody(t, LoginRequest{Username: "owner", Password: chosen}), nil))
+	refused("the chosen password over plain HTTP", send(plainOrigin, "authLoginPassword", jsonBody(t, LoginRequest{Username: "owner@home", Password: chosen}), nil))
 	if err := e.svc.RevokeAnyAPIKey(t.Context(), account.OutOfBand("cli"), key.Key.ID); err != nil {
 		t.Fatalf("RevokeAnyAPIKey: %v", err)
 	}
@@ -191,8 +190,8 @@ func ssoScan(t *testing.T, scan *printcheck.Scan) *env {
 		t.Fatalf("the tampered pending cookie's read = %d %s, want 404", w.Code, w.Body.String())
 	}
 
-	e.createUser(t, "alice", access.RoleUser)
-	e.linkUser(t, "alice", idpIdentity(testIssuer))
+	e.createUser(t, "alice@home", userRights)
+	e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 	b = newBrowser(t)
 	cb = authorize(t, idp, e.startSignIn(t, b, ""))
 	flowSecrets("a tampered flow", cb, b)

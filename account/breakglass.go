@@ -16,7 +16,7 @@ import (
 // A passkey never counts: WebAuthn refuses an IP address as a relying-party
 // ID (WebAuthn Level 3, RP ID), and the break-glass address is one.
 func (s *Service) breakGlassIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone ...access.Method) (bool, error) {
-	if path, err := s.temporaryPathIn(ctx, tx, r, u); err != nil || path {
+	if path, err := s.temporaryPathIn(ctx, tx, r, u, gone); err != nil || path {
 		return path, err
 	}
 	var without credential
@@ -38,13 +38,14 @@ func (s *Service) breakGlassIn(ctx context.Context, tx Tx, r opRules, u *access.
 			return err == nil, err
 		}
 	}
-	return s.factorUsableIn(ctx, tx, u, gone)
+	return s.factorUsableIn(ctx, tx, r, u, gone)
 }
 
 // temporaryPathIn reports whether u holds a live temporary password that
-// signs in, not locked in both trust contexts, and whose next step offers a
-// password at the break-glass address, where no passkey works.
-func (s *Service) temporaryPathIn(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) {
+// signs in, not locked in both trust contexts, whose second factor, if it
+// asks one, can be passed once gone is gone, and whose set-credential step
+// offers a password at the break-glass address, where no passkey works.
+func (s *Service) temporaryPathIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone []access.Method) (bool, error) {
 	temp, found, err := tx.TemporaryPasswordByUserID(ctx, u.ID)
 	if err != nil || !found || temp.Dormant || !temp.ExpiresAt.After(s.now()) {
 		return false, err
@@ -53,14 +54,17 @@ func (s *Service) temporaryPathIn(ctx context.Context, tx Tx, r opRules, u *acce
 	if err != nil || !slices.Contains(next, access.MethodPassword) {
 		return false, err
 	}
+	if passes, err := s.temporaryPasses(ctx, tx, r, u, gone); err != nil || !passes {
+		return false, err
+	}
 	return s.passwordSignsIn(ctx, tx, u)
 }
 
 // factorUsableIn reports whether, leaving out gone, u holds a TOTP record
-// whose codes can match (totpAnswerable) or a recovery code that is not
+// whose codes can match (totpAnswerable) while TOTP is on, or a recovery code that is not
 // locked in both trust contexts.
-func (s *Service) factorUsableIn(ctx context.Context, tx Tx, u *access.User, gone []access.Method) (bool, error) {
-	if !slices.Contains(gone, access.MethodTOTP) {
+func (s *Service) factorUsableIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone []access.Method) (bool, error) {
+	if s.totpOn(r) && !slices.Contains(gone, access.MethodTOTP) {
 		if _, answerable, err := s.totpAnswerable(ctx, tx, u); err != nil || answerable {
 			return answerable, err
 		}
@@ -232,6 +236,14 @@ func (s *Service) noPathField(cur, next opRules) string {
 func (s *Service) logNoPath(r opRules) {
 	if field := s.noPathField(r, r); field != "" {
 		s.logger().Error("account: the rules leave no owner the break-glass path, a password that signs in, with an authenticator app or a recovery code under RequireSecondFactor; change the rules", "field", field)
+	}
+}
+
+// logRetiredRights is New's one WARN while r gives a right the app's list no
+// longer has, which then counts for nothing.
+func (s *Service) logRetiredRights(r opRules) {
+	if err := s.checkRuleNames(&r.Rules); err != nil {
+		s.logger().Warn("account: the rules give a right that Config.Rights does not list, so nobody gets it; change the rules", "error", err)
 	}
 }
 

@@ -22,7 +22,7 @@ func attributionsOf(t testing.TB, f *fixture, userID int64) []access.KeyAttribut
 	return slices.DeleteFunc(all, func(a access.KeyAttribution) bool { return a.UserID != userID })
 }
 
-// key mints a root key of root's from its session with scopes, then
+// key mints a root key of root's from its session with rights, then
 // replaces pr with a fresh session, since the mint rotated it.
 func (w *adminWorld) key(t *testing.T, in account.NewKey) minted {
 	t.Helper()
@@ -41,21 +41,21 @@ func userIDs(rows []account.ListedUser) []int64 {
 
 func TestKeyManagesUsers(t *testing.T) {
 	t.Parallel()
-	w := newAdminWorld(t, options{}, account.RolePolicy{})
-	k := w.key(t, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
+	w := newAdminWorld(t, options{}, account.RightsPolicy{})
+	k := w.key(t, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
 	ctx := t.Context()
-	u1, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "Una"})
-	if err != nil || u1.Role != access.RoleUser || u1.Username != "una" {
-		t.Fatalf("CreateUser from the key = %+v, %v; want RoleUser una", u1, err)
+	u1, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "Una@home", Rights: plainRights})
+	if err != nil || u1.May(access.RightUsers) || u1.Username != "una@home" {
+		t.Fatalf("CreateUser from the key = %+v, %v; want a plain user una", u1, err)
 	}
 	created := eventsOf(w.f.events, account.EventUserCreated)
 	if len(created) != 1 || created[0].Actor.KeyID != k.key.ID || created[0].UserID != u1.ID {
 		t.Errorf("EventUserCreated = %+v, want one naming the key", created)
 	}
-	if _, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "two words"}); !errors.As(err, new(*account.UsernameError)) {
+	if _, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "two words", Rights: plainRights}); !errors.As(err, new(*account.UsernameError)) {
 		t.Errorf("an invalid name from the key = %v, want *UsernameError", err)
 	}
-	u2, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "victor"})
+	u2, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "victor@home", Rights: plainRights})
 	if err != nil {
 		t.Fatalf("CreateUser(victor) = %v", err)
 	}
@@ -65,7 +65,7 @@ func TestKeyManagesUsers(t *testing.T) {
 	if err := w.f.svc.DeleteUser(ctx, k.p, u2.ID); err != nil {
 		t.Errorf("DeleteUser from the key = %v", err)
 	}
-	if _, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0); err != nil {
+	if _, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0); err != nil {
 		t.Errorf("CreateInvite from the key = %v", err)
 	}
 	if err := w.f.svc.RevokeAPIKey(ctx, w.pr, k.key.ID); err != nil {
@@ -79,35 +79,10 @@ func TestKeyManagesUsers(t *testing.T) {
 	if err != nil || !slices.Equal(userIDs(rows), []int64{u1.ID}) {
 		t.Errorf("Users attributed to the key = %v, %v; want una alone (victor is deleted)", userIDs(rows), err)
 	}
-	t.Run("scope_empty", func(t *testing.T) {
-		f := newFixture(t, options{})
-		admin := mustUser(t, f.mem, "root", access.RoleAdmin)
-		target := mustUser(t, f.mem, "alice", access.RoleUser)
-		kp := f.keyPrincipal(t, admin, scopeUsers)
-		for name, op := range map[string]func() error{
-			"CreateUser": func() error {
-				_, err := f.svc.CreateUser(t.Context(), account.As(kp), account.NewUser{Username: "x"})
-				return err
-			},
-			"UpdateUser": func() error {
-				_, err := f.svc.UpdateUser(t.Context(), kp, target.ID, account.UserChange{Enabled: new(false)})
-				return err
-			},
-			"DeleteUser": func() error { return f.svc.DeleteUser(t.Context(), kp, target.ID) },
-			"CreateInvite": func() error {
-				_, err := f.svc.CreateInvite(t.Context(), kp, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
-				return err
-			},
-		} {
-			if err := op(); !errors.Is(err, account.ErrSessionRequired) {
-				t.Errorf("%s from a key with ManageUsersScope empty = %v, want ErrSessionRequired", name, err)
-			}
-		}
-	})
 	t.Run("single_owner", func(t *testing.T) {
 		g := newAdminWorld(t, options{}, account.SingleOwnerPolicy{})
-		gk := g.key(t, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
-		if _, err := g.f.svc.CreateUser(t.Context(), account.As(gk.p), account.NewUser{Username: "second"}); !errors.Is(err, account.ErrPolicyRefused) {
+		gk := g.key(t, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
+		if _, err := g.f.svc.CreateUser(t.Context(), account.As(gk.p), account.NewUser{Username: "second@home", Rights: plainRights}); !errors.Is(err, account.ErrPolicyRefused) {
 			t.Errorf("CreateUser from the owner's key under SingleOwnerPolicy = %v, want ErrPolicyRefused", err)
 		}
 	})
@@ -134,18 +109,18 @@ func TestKeyNoAdminTarget(t *testing.T) {
 	for _, tc := range []struct {
 		policy account.Policy
 		name   string
-		role   access.Role
+		rights []string
 	}{
-		{name: "role_policy", policy: account.RolePolicy{}, role: access.RoleAdmin},
-		{name: "allow_all", policy: allowAll{}, role: access.RoleAdmin},
-		{name: "app_role", policy: allowAll{}, role: "editor"},
+		{name: "rights_policy", policy: account.RightsPolicy{}, rights: usersKey},
+		{name: "allow_all", policy: allowAll{}, rights: usersKey},
+		{name: "owner_of_the_key", policy: allowAll{}, rights: onlyUsers},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			w := newAdminWorld(t, options{}, tc.policy)
-			k := w.key(t, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
-			high := mustUser(t, w.f.mem, "high", tc.role)
-			off := mustUser(t, w.f.mem, "off", tc.role)
+			k := w.key(t, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
+			high := mustUser(t, w.f.mem, "high", tc.rights)
+			off := mustUser(t, w.f.mem, "off", tc.rights)
 			off.Enabled = false
 			if err := w.f.mem.UpdateUser(t.Context(), off); err != nil {
 				t.Fatalf("UpdateUser: %v", err)
@@ -153,15 +128,15 @@ func TestKeyNoAdminTarget(t *testing.T) {
 			ctx := t.Context()
 			ops := map[string]func() error{
 				"CreateUser": func() error {
-					_, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "made", Role: tc.role})
+					_, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "made@home", Rights: tc.rights})
 					return err
 				},
 				"UpdateUser_promote": func() error {
-					_, err := w.f.svc.UpdateUser(ctx, k.p, w.alice.ID, account.UserChange{Role: new(tc.role)})
+					_, err := w.f.svc.UpdateUser(ctx, k.p, w.alice.ID, account.UserChange{Rights: new(tc.rights)})
 					return err
 				},
 				"UpdateUser_demote": func() error {
-					_, err := w.f.svc.UpdateUser(ctx, k.p, high.ID, account.UserChange{Role: new(access.RoleUser)})
+					_, err := w.f.svc.UpdateUser(ctx, k.p, high.ID, account.UserChange{Rights: new(plainRights)})
 					return err
 				},
 				"UpdateUser_disable": func() error {
@@ -174,12 +149,12 @@ func TestKeyNoAdminTarget(t *testing.T) {
 				},
 				"DeleteUser": func() error { return w.f.svc.DeleteUser(ctx, k.p, high.ID) },
 				"CreateInvite": func() error {
-					_, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "invitee", Role: tc.role}, 0)
+					_, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "invitee@home", Rights: tc.rights}, 0)
 					return err
 				},
 			}
 			wantOp := map[string]account.Operation{
-				"CreateUser": account.OpCreateUser, "UpdateUser_promote": account.OpSetRole, "UpdateUser_demote": account.OpSetRole,
+				"CreateUser": account.OpCreateUser, "UpdateUser_promote": account.OpSetRights, "UpdateUser_demote": account.OpSetRights,
 				"UpdateUser_disable": account.OpSetEnabled, "UpdateUser_enable": account.OpSetEnabled,
 				"DeleteUser": account.OpDeleteUser, "CreateInvite": account.OpInvite,
 			}
@@ -187,8 +162,12 @@ func TestKeyNoAdminTarget(t *testing.T) {
 				w.fs.resetRecord()
 				events := len(w.f.events.all())
 				err := op()
-				if reason(err) != "admin_target" {
-					t.Errorf("%s = %v, want admin_target", name, err)
+				want := account.ReasonAdminTarget
+				if name == "CreateUser" || name == "CreateInvite" || name == "UpdateUser_promote" {
+					want = account.ReasonNotOwner // giving users is an owner's
+				}
+				if reason(err) != want {
+					t.Errorf("%s = %v, want %s", name, err, want)
 				}
 				if pe, ok := errors.AsType[*account.PolicyError](err); !ok || pe.Op != wantOp[name] {
 					t.Errorf("%s = %v, want a PolicyError naming %s", name, err, wantOp[name])
@@ -200,27 +179,27 @@ func TestKeyNoAdminTarget(t *testing.T) {
 					t.Errorf("%s emitted %d events", name, n-events)
 				}
 			}
-			if u := stored(t, w.f, high.ID); u == nil || u.Role != tc.role || !u.Enabled {
+			if u := stored(t, w.f, high.ID); u == nil || !slices.Equal(u.Rights, tc.rights) || !u.Enabled {
 				t.Errorf("high changed: %+v", u)
 			}
 			ok := map[string]func() error{
 				"CreateUser": func() error {
-					_, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "plain"})
+					_, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "plain@home", Rights: plainRights})
 					return err
 				},
 				"UpdateUser": func() error {
-					_, err := w.f.svc.UpdateUser(ctx, k.p, w.alice.ID, account.UserChange{Role: new(access.RoleUser), Enabled: new(false)})
+					_, err := w.f.svc.UpdateUser(ctx, k.p, w.alice.ID, account.UserChange{Rights: new(userRights), Enabled: new(false)})
 					return err
 				},
 				"CreateInvite": func() error {
-					_, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
+					_, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 					return err
 				},
 				"DeleteUser": func() error { return w.f.svc.DeleteUser(ctx, k.p, w.alice.ID) },
 			}
 			for _, name := range []string{"CreateUser", "UpdateUser", "CreateInvite", "DeleteUser"} {
 				if err := ok[name](); err != nil {
-					t.Errorf("%s on a RoleUser = %v, want nil", name, err)
+					t.Errorf("%s on a user without users = %v, want nil", name, err)
 				}
 			}
 		})
@@ -235,9 +214,9 @@ func TestKeyNoAdminTarget(t *testing.T) {
 			{name: "refused", policy: refuseAll{}, existing: "refuse_all", gone: "refuse_all"},
 			{name: "allowed", policy: allowAll{}, existing: "admin_target", gone: ""},
 		} {
-			w := newAdminWorld(t, options{}, account.RolePolicy{})
-			k := w.key(t, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
-			high := mustUser(t, w.f.mem, "high", access.RoleAdmin)
+			w := newAdminWorld(t, options{}, account.RightsPolicy{})
+			k := w.key(t, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
+			high := mustUser(t, w.f.mem, "high", adminRights)
 			cfg := otherProcess(t, w.f.cfg)
 			cfg.Policy = tc.policy
 			svc, err := account.New(t.Context(), cfg)
@@ -266,15 +245,19 @@ func TestKeyNoAdminTarget(t *testing.T) {
 
 func TestKeyChainStaysUser(t *testing.T) {
 	t.Parallel()
-	for _, keysAdminOnly := range []bool{false, true} {
-		w := newAdminWorld(t, options{}, account.RolePolicy{KeysAdminOnly: keysAdminOnly})
-		k := w.key(t, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
-		u, err := w.f.svc.CreateUser(t.Context(), account.As(k.p), account.NewUser{Username: "uma"})
+	for _, mayMint := range []bool{true, false} {
+		rights := userRights
+		if !mayMint {
+			rights = []string{"read"}
+		}
+		w := newAdminWorld(t, options{}, nil)
+		k := w.key(t, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
+		u, err := w.f.svc.CreateUser(t.Context(), account.As(k.p), account.NewUser{Username: "uma@home", Rights: rights})
 		if err != nil {
 			t.Fatalf("CreateUser from the key = %v", err)
 		}
 		givePassword(t, w.f.mem, w.f.cfg.Hasher, u, goodPassword)
-		in, err := completed(w.f.svc.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "uma", Password: access.NewSecret(goodPassword)}))
+		in, err := completed(w.f.svc.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "uma@home", Password: access.NewSecret(goodPassword)}))
 		if err != nil {
 			t.Fatalf("PasswordLogin(uma) = %v", err)
 		}
@@ -282,10 +265,10 @@ func TestKeyChainStaysUser(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Authenticate(uma) = %v", err)
 		}
-		created, err := w.f.svc.CreateAPIKey(t.Context(), account.As(up), u.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
-		if keysAdminOnly {
-			if !errors.Is(err, account.ErrPolicyRefused) {
-				t.Errorf("uma's mint under KeysAdminOnly = %v, want ErrPolicyRefused", err)
+		created, err := w.f.svc.CreateAPIKey(t.Context(), account.As(up), u.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
+		if !mayMint {
+			if reason(err) != account.ReasonRightRequired {
+				t.Errorf("uma's mint without api_keys = %v, want right_required", err)
 			}
 			continue
 		}
@@ -299,10 +282,8 @@ func TestKeyChainStaysUser(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Authenticate(uma rotated) = %v", err)
 		}
-		for _, scope := range []string{scopeUsers, scopeAdmin, scopeKeys} {
-			if _, err := w.f.svc.CreateAPIKey(t.Context(), account.As(up), u.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scope}}); reason(err) != "permission_not_admin" {
-				t.Errorf("uma minting %s = %v, want permission_not_admin", scope, err)
-			}
+		if _, err := w.f.svc.CreateAPIKey(t.Context(), account.As(up), u.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{access.RightUsers}}); reason(err) != account.ReasonRightNotHeld {
+			t.Errorf("uma minting users = %v, want right_not_held", err)
 		}
 		k2, err := w.f.bearer(t, created.Plaintext)
 		if err != nil {
@@ -310,13 +291,13 @@ func TestKeyChainStaysUser(t *testing.T) {
 		}
 		refusals := map[string]error{}
 		_, refusals["Users"] = w.f.svc.Users(t.Context(), k2, account.UserFilter{})
-		_, refusals["CreateUser"] = w.f.svc.CreateUser(t.Context(), account.As(k2), account.NewUser{Username: "more"})
+		_, refusals["CreateUser"] = w.f.svc.CreateUser(t.Context(), account.As(k2), account.NewUser{Username: "more@home", Rights: plainRights})
 		_, refusals["UpdateUser"] = w.f.svc.UpdateUser(t.Context(), k2, w.alice.ID, account.UserChange{Enabled: new(false)})
 		refusals["RevokeAnyAPIKey"] = w.f.svc.RevokeAnyAPIKey(t.Context(), account.As(k2), k.key.ID)
-		refusals["RequireKeyScope"] = w.f.svc.RequireKeyScope(k2, scopeAdmin)
+		refusals["RequireKeyRight"] = w.f.svc.RequireKeyRight(k2, access.RightUsers)
 		for name, err := range refusals {
-			if !errors.Is(err, account.ErrScopeRequired) {
-				t.Errorf("%s from uma's key = %v, want ErrScopeRequired: a RoleUser's key carries no permission", name, err)
+			if !errors.Is(err, account.ErrRightRequired) {
+				t.Errorf("%s from uma's key = %v, want ErrRightRequired: a user without users's key carries no permission", name, err)
 			}
 		}
 		if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, u.ID, account.UserChange{Enabled: new(false)}); err != nil {
@@ -336,8 +317,8 @@ func TestKeyAttributionWrites(t *testing.T) {
 	t.Parallel()
 	clock := laterClock()
 	w := newAdminWorld(t, options{edit: func(c *account.Config) { c.Now = clock.now }}, nil)
-	root := w.key(t, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers, scopeKeys}})
-	k := w.f.mint(t, account.As(root.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
+	root := w.key(t, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
+	k := w.f.mint(t, account.As(root.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
 	ctx := t.Context()
 	want := func(userID int64, action access.AttributionAction) access.KeyAttribution {
 		return access.KeyAttribution{UserID: userID, Action: action, KeyLineage: k.key.LineageIDs, At: clock.now()}
@@ -353,14 +334,14 @@ func TestKeyAttributionWrites(t *testing.T) {
 		}
 		return true
 	}
-	u, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "made"})
+	u, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "made@home", Rights: plainRights})
 	if err != nil {
 		t.Fatalf("CreateUser from K = %v", err)
 	}
 	if got := attributionsOf(t, w.f, u.ID); !same(got, want(u.ID, access.AttributionCreated)) {
 		t.Errorf("after CreateUser: %+v, want one created", got)
 	}
-	inv, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
+	inv, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite from K = %v", err)
 	}
@@ -392,8 +373,8 @@ func TestKeyAttributionWrites(t *testing.T) {
 	}
 	w.fs.resetRecord()
 	none := map[string]func() error{
-		"UpdateUser_same_role_from_K": func() error {
-			_, err := w.f.svc.UpdateUser(ctx, k.p, u.ID, account.UserChange{Role: new(access.RoleUser)})
+		"UpdateUser_same_rights_from_K": func() error {
+			_, err := w.f.svc.UpdateUser(ctx, k.p, u.ID, account.UserChange{Rights: new(plainRights)})
 			return err
 		},
 		"UpdateUser_from_session": func() error {
@@ -404,19 +385,19 @@ func TestKeyAttributionWrites(t *testing.T) {
 			return err
 		},
 		"CreateUser_from_session": func() error {
-			_, err := w.f.svc.CreateUser(ctx, account.As(w.pr), account.NewUser{Username: "bysession"})
+			_, err := w.f.svc.CreateUser(ctx, account.As(w.pr), account.NewUser{Username: "bysession@home", Rights: plainRights})
 			return err
 		},
 		"CreateUser_out_of_band": func() error {
-			_, err := w.f.svc.CreateUser(ctx, account.OutOfBand("socket"), account.NewUser{Username: "byband"})
+			_, err := w.f.svc.CreateUser(ctx, account.OutOfBand("socket"), account.NewUser{Username: "byband@home", Rights: plainRights})
 			return err
 		},
 		"CreateInvite_from_K": func() error {
-			_, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "unaccepted", Role: access.RoleUser}, 0)
+			_, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "unaccepted@home", Rights: plainRights}, 0)
 			return err
 		},
 		"CreateAPIKey_from_root": func() error {
-			_, err := w.f.svc.CreateAPIKey(ctx, account.As(root.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
+			_, err := w.f.svc.CreateAPIKey(ctx, account.As(root.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
 			return err
 		},
 	}
@@ -439,7 +420,7 @@ func TestKeyAttributionWrites(t *testing.T) {
 			name string
 		}{
 			{name: "CreateUser", run: func() error {
-				_, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "rolled"})
+				_, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "rolled@home", Rights: plainRights})
 				return err
 			}},
 			{name: "UpdateUser_disable", run: func() error {
@@ -497,18 +478,18 @@ func TestKeyAttributionWrites(t *testing.T) {
 func TestUsersAttributedToKey(t *testing.T) {
 	t.Parallel()
 	w := newAdminWorld(t, options{}, nil)
-	boss := mustOwner(t, w.f.mem, "boss")
+	boss := mustOwner(t, w.f.mem, "boss@home")
 	bp := w.f.sessionPrincipal(t, boss, time.Now())
-	k := w.key(t, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers, scopeKeys}})
-	k2 := w.f.mint(t, account.As(k.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers, scopeKeys}})
-	k3 := w.f.mint(t, account.As(k2.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
-	other := w.key(t, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
+	k := w.key(t, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
+	k2 := w.f.mint(t, account.As(k.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
+	k3 := w.f.mint(t, account.As(k2.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
+	other := w.key(t, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
 	ctx := t.Context()
-	u1, err := w.f.svc.CreateUser(ctx, account.As(k3.p), account.NewUser{Username: "u1"})
+	u1, err := w.f.svc.CreateUser(ctx, account.As(k3.p), account.NewUser{Username: "u1@home", Rights: plainRights})
 	if err != nil {
 		t.Fatalf("CreateUser from K3 = %v", err)
 	}
-	inv, err := w.f.svc.CreateInvite(ctx, k3.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
+	inv, err := w.f.svc.CreateInvite(ctx, k3.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite from K3 = %v", err)
 	}
@@ -572,7 +553,7 @@ func TestUsersAttributedToKey(t *testing.T) {
 	if n := len(attributionsOf(t, w.f, u1.ID)); n != before {
 		t.Errorf("deleting u2 changed u1's records: %d, want %d", n, before)
 	}
-	k4 := w.f.mint(t, account.As(bp), boss.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
+	k4 := w.f.mint(t, account.As(bp), boss.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
 	if _, err := w.f.svc.UpdateUser(ctx, k4.p, u1.ID, account.UserChange{Enabled: new(true)}); err != nil {
 		t.Fatalf("re-enable u1 from K4 = %v", err)
 	}

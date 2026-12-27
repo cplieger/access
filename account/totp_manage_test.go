@@ -39,7 +39,7 @@ func TestBeginTOTP(t *testing.T) {
 	t.Run("answers_the_uri_and_key", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		e, err := f.svc.BeginTOTP(t.Context(), f.sessionPrincipal(t, u, time.Now()))
 		if err != nil {
 			t.Fatalf("BeginTOTP = %v", err)
@@ -52,8 +52,8 @@ func TestBeginTOTP(t *testing.T) {
 			t.Fatalf("the URI does not parse: %v", err)
 		}
 		q := uri.Query()
-		if uri.Scheme != "otpauth" || uri.Host != "totp" || uri.Path != "/"+testIssuer+":alice" || q.Get("issuer") != testIssuer || q.Get("secret") != e.Text.Reveal() {
-			t.Errorf("URI = %s, want otpauth://totp/%s:alice with the issuer and the text key (Key Uri Format)", e.URI.Reveal(), testIssuer)
+		if uri.Scheme != "otpauth" || uri.Host != "totp" || uri.Path != "/"+testIssuer+":alice@home" || q.Get("issuer") != testIssuer || q.Get("secret") != e.Text.Reveal() {
+			t.Errorf("URI = %s, want otpauth://totp/%s:alice@home with the issuer and the text key (Key Uri Format)", e.URI.Reveal(), testIssuer)
 		}
 		if e.Ticket.IsZero() {
 			t.Error("no enrolment ticket")
@@ -66,28 +66,28 @@ func TestBeginTOTP(t *testing.T) {
 		user  func(t *testing.T, f *sfFixture) access.Principal
 	}{
 		{name: "not_recent", want: access.ErrRecentAuthRequired, user: func(t *testing.T, f *sfFixture) access.Principal {
-			return f.sessionPrincipal(t, passwordUser(t, f.mem, f.hasher, "alice", goodPassword), time.Now().Add(-time.Hour))
+			return f.sessionPrincipal(t, passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword), time.Now().Add(-time.Hour))
 		}},
-		{name: "plain", want: access.ErrHTTPSRequired, user: func(t *testing.T, f *sfFixture) access.Principal {
-			p := f.sessionPrincipal(t, passwordUser(t, f.mem, f.hasher, "alice", goodPassword), time.Now())
+		{name: "plain@home", want: access.ErrHTTPSRequired, user: func(t *testing.T, f *sfFixture) access.Principal {
+			p := f.sessionPrincipal(t, passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword), time.Now())
 			p.Secure = false
 			return p
 		}},
 		{name: "disable_totp", rules: account.Rules{DisableTOTP: true}, want: account.ErrTOTPDisabled, user: func(t *testing.T, f *sfFixture) access.Principal {
-			return f.sessionPrincipal(t, passwordUser(t, f.mem, f.hasher, "alice", goodPassword), time.Now())
+			return f.sessionPrincipal(t, passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword), time.Now())
 		}},
 		// A passkey-only user has no password for a code to
 		// protect.
 		{name: "no_password", want: account.ErrPasswordRequired, user: func(t *testing.T, f *sfFixture) access.Principal {
-			u := passwordUser(t, f.mem, nil, "alice", "")
+			u := passwordUser(t, f.mem, nil, "alice@home", "")
 			addPasskey(t, f.mem, u, rpID)
 			return f.sessionPrincipal(t, u, time.Now())
 		}},
 		// A dormant user adds no TOTP.
 		{name: "dormant", want: account.ErrSSOOnly, user: func(t *testing.T, f *sfFixture) access.Principal {
-			mustOwner(t, f.mem, "root")
-			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-			linkIdentity(t, f.mem, u, access.OIDCIdentity{Issuer: "https://idp.example", Subject: "alice"})
+			mustOwner(t, f.mem, "root@home")
+			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+			linkIdentity(t, f.mem, u, access.OIDCIdentity{Issuer: "https://idp.example", Subject: "alice@home"})
 			if err := f.mem.Update(t.Context(), func(tx account.Tx) error { return tx.SetSSOMode(t.Context(), account.SSOForLinked) }); err != nil {
 				t.Fatalf("SetSSOMode: %v", err)
 			}
@@ -112,7 +112,7 @@ func TestBeginTOTP(t *testing.T) {
 	t.Run("unwired", func(t *testing.T) {
 		t.Parallel()
 		f := newPK(t, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		if _, err := f.svc.BeginTOTP(t.Context(), f.sessionPrincipal(t, u, time.Now())); !errors.Is(err, account.ErrTOTPDisabled) {
 			t.Errorf("BeginTOTP with TOTP unwired = %v, want ErrTOTPDisabled", err)
 		}
@@ -133,7 +133,7 @@ func TestFinishTOTP(t *testing.T) {
 	t.Run("enrols_with_the_step_spent", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		e, secret := begin(t, f, pr)
 		minted := totp.Step(time.Now()) // the finish may run a step later, inside the window
@@ -165,7 +165,7 @@ func TestFinishTOTP(t *testing.T) {
 	t.Run("wrong_code_keeps_the_ticket", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		e, secret := begin(t, f, pr)
 		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: codeAt(secret, time.Now().Add(-5*totp.Period))}); codeReason(err) != account.ReasonCodeInvalid {
@@ -188,7 +188,7 @@ func TestFinishTOTP(t *testing.T) {
 	t.Run("other_session", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		e, secret := begin(t, f, f.sessionPrincipal(t, u, time.Now()))
 		other := f.sessionPrincipal(t, u, time.Now())
 		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), other, account.TOTPFinish{Ticket: e.Ticket, Code: codeNow(secret)}); !errors.Is(err, access.ErrTokenInvalid) {
@@ -199,7 +199,7 @@ func TestFinishTOTP(t *testing.T) {
 	t.Run("replace", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		old := enrolTOTP(t, f, pr)
 		e, secret := begin(t, f, pr)
@@ -218,7 +218,7 @@ func TestFinishTOTP(t *testing.T) {
 		}() {
 			t.Errorf("a malformed current code = %v, want a MalformedError for current_code", err)
 		}
-		if rec, _ := totpFailures(t, f.mem, f.svc, "alice", false); rec.Count != 1 {
+		if rec, _ := totpFailures(t, f.mem, f.svc, "alice@home", false); rec.Count != 1 {
 			t.Errorf("TOTP failures = %d, want the one wrong current code", rec.Count)
 		}
 		f.nextStep()
@@ -230,7 +230,7 @@ func TestFinishTOTP(t *testing.T) {
 		if evs := eventsOf(f.events, account.EventTOTPReplaced); len(evs) != 1 {
 			t.Errorf("totp_replaced events = %d, want 1", len(evs))
 		}
-		if _, found := totpFailures(t, f.mem, f.svc, "alice", false); found {
+		if _, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
 			t.Error("the replacement left the old secret's failures")
 		}
 		f.nextStep()
@@ -242,7 +242,7 @@ func TestFinishTOTP(t *testing.T) {
 	t.Run("older_ticket", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		stale, staleSecret := begin(t, f, pr)
 		time.Sleep(2 * time.Millisecond) // the records' CreatedAt is at the millisecond (rule 11)
@@ -259,7 +259,7 @@ func TestFinishTOTP(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		f := newSF(t, account.Rules{}, pwOptions{store: fs})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		e, secret := begin(t, f, pr)
 		var once sync.Once
@@ -282,7 +282,7 @@ func TestFinishTOTP(t *testing.T) {
 	t.Run("disable_totp_between", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		e, secret := begin(t, f, pr)
 		f.set(account.Rules{DisableTOTP: true})
@@ -298,7 +298,7 @@ func TestRemoveTOTP(t *testing.T) {
 	setup := func(t *testing.T, r account.Rules) (*sfFixture, *access.User, access.Principal, []byte) {
 		t.Helper()
 		f := newSF(t, r, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		return f, u, f.sessionPrincipal(t, u, time.Now()), secret
 	}
@@ -326,7 +326,7 @@ func TestRemoveTOTP(t *testing.T) {
 		if _, found := totpRecord(t, f.mem, u.ID); !found {
 			t.Error("the refused removal deleted the record")
 		}
-		if _, found := totpFailures(t, f.mem, f.svc, "alice", false); found {
+		if _, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
 			t.Error("a missing proof was counted (decided before any count)")
 		}
 	})
@@ -343,7 +343,7 @@ func TestRemoveTOTP(t *testing.T) {
 	t.Run("with_a_passkey", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
 		sealTOTP(t, f.mem, f.sealer, u)
@@ -363,7 +363,7 @@ func TestRemoveTOTP(t *testing.T) {
 	t.Run("assertion_spent_once", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
 		sealTOTP(t, f.mem, f.sealer, u)
@@ -383,7 +383,7 @@ func TestRemoveTOTP(t *testing.T) {
 	t.Run("none_held", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now()), account.Removal{Proof: account.ProofCode("123456")}); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("RemoveTOTP with no record = %v, want ErrNotFound", err)
 		}
@@ -397,7 +397,7 @@ func TestRemoveTOTP(t *testing.T) {
 		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{Proof: account.ProofCode(codeNow(secret))}); !errors.Is(err, account.ErrLastSecondFactor) || !errors.Is(err, account.ErrLastMethod) {
 			t.Fatalf("RemoveTOTP of the last usable factor = %v, want ErrLastSecondFactor", err)
 		}
-		if _, found := totpFailures(t, f.mem, f.svc, "alice", false); found {
+		if _, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
 			t.Error("the guard's refusal counted the code")
 		}
 		me, err := f.svc.Me(t.Context(), localClient, pr)
@@ -438,7 +438,7 @@ func TestRemoveTOTP(t *testing.T) {
 	t.Run("unwired", func(t *testing.T) {
 		t.Parallel()
 		f := newPK(t, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		sealTOTP(t, f.mem, access.NewEphemeralSealer(), u)
 		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now()), account.Removal{}); err != nil {
 			t.Fatalf("RemoveTOTP with TOTP unwired = %v, want the dormant arm", err)
@@ -455,7 +455,7 @@ func TestStepUpCode(t *testing.T) {
 	t.Run("rotates_to_totp", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		pr := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
 		code := codeNow(secret)
@@ -479,7 +479,7 @@ func TestStepUpCode(t *testing.T) {
 	t.Run("101_step_ups_never_lock", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		for i := range 101 {
@@ -489,7 +489,7 @@ func TestStepUpCode(t *testing.T) {
 			}
 			pr = f.principal(t, is.Token)
 		}
-		if rec, found := totpFailures(t, f.mem, f.svc, "alice", false); found {
+		if rec, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
 			t.Errorf("record after 101 step-ups = %+v, want none", rec)
 		}
 	})
@@ -504,7 +504,7 @@ func TestStepUpCode(t *testing.T) {
 		o := pwOptions{}
 		o.hooks.CodeCounted = func(context.Context) { replaceTOTP(t, f.mem, f.sealer, u) }
 		f = newSF(t, account.Rules{}, o)
-		u = passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u = passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		pr := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
 		if _, err := f.svc.StepUpCode(t.Context(), clientAt(1), pr, codeNow(secret)); codeReason(err) != account.ReasonCodeInvalid {
@@ -525,13 +525,13 @@ func TestStepUpCode(t *testing.T) {
 		want  error
 	}{
 		{name: "disable_totp", rules: account.Rules{DisableTOTP: true}, want: account.ErrTOTPDisabled},
-		{name: "plain", plain: true, want: access.ErrHTTPSRequired},
+		{name: "plain@home", plain: true, want: access.ErrHTTPSRequired},
 		{name: "no_record", none: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, tc.rules, pwOptions{})
-			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			code := "123456"
 			if !tc.none {
 				code = codeNow(sealTOTP(t, f.mem, f.sealer, u))
@@ -555,7 +555,7 @@ func TestStepUpPasswordWhileHeld(t *testing.T) {
 	t.Parallel()
 	one := func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour} }
 	f := newSF(t, account.Rules{}, pwOptions{limiter: one})
-	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	sealTOTP(t, f.mem, f.sealer, u)
 	pr := f.sessionPrincipal(t, u, time.Now())
 	reserved := f.counted.reserved.Load()
@@ -566,7 +566,7 @@ func TestStepUpPasswordWhileHeld(t *testing.T) {
 	if n := f.counted.reserved.Load() - reserved; n != 0 {
 		t.Errorf("hash permits reserved = %d, want none", n)
 	}
-	if _, found := record(t, f.mem, f.svc, "alice", false); found {
+	if _, found := record(t, f.mem, f.svc, "alice@home", false); found {
 		t.Error("the refusal wrote a password failure record")
 	}
 	res, err := f.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(u.ID)})
@@ -578,7 +578,7 @@ func TestStepUpPasswordWhileHeld(t *testing.T) {
 	if got := storedSession(t, f.mem, u.ID, pr.SessionID); got.AuthTime.After(pr.AuthTime) {
 		t.Error("the refused step-up refreshed the session")
 	}
-	bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
+	bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
 	if _, err := f.svc.StepUpPassword(t.Context(), clientAt(1), f.sessionPrincipal(t, bob, time.Now()), access.NewSecret(goodPassword)); err != nil {
 		t.Errorf("a user with no factor stepping up by password = %v", err)
 	}
@@ -592,7 +592,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 	setup := func(t *testing.T, r account.Rules) (*sfFixture, *access.User, *accesstest.PasskeyDevice, access.PasskeyCredential, []byte) {
 		t.Helper()
 		f := newSF(t, r, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		pk := f.enrol(t, u, dev)
 		return f, u, dev, pk, sealTOTP(t, f.mem, f.sealer, u)
@@ -764,7 +764,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 	t.Run("removable_without_a_factor", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pk := f.enrol(t, u, accesstest.NewPasskeyDevice(t))
 		pr := f.sessionPrincipal(t, u, time.Now())
 		if listed, err := f.svc.Passkeys(t.Context(), pr); err != nil || len(listed) != 1 || !listed[0].Removable {
@@ -793,7 +793,7 @@ func TestMeTOTP(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, tc.rules, pwOptions{})
-			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			if tc.record {
 				sealTOTP(t, f.mem, f.sealer, u)
 			}
@@ -817,7 +817,7 @@ func TestMeTOTP(t *testing.T) {
 func TestRemovePasswordDropsSecondFactors(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, account.Rules{}, pwOptions{})
-	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	f.enrol(t, u, accesstest.NewPasskeyDevice(t))
 	sealTOTP(t, f.mem, f.sealer, u)
 	storeRecoveryCode(t, f.mem, u)
@@ -927,7 +927,7 @@ func TestResealTOTP(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		f := newSFSealed(t, sealer(t, newKey, oldKey), account.Rules{}, pwOptions{store: fs})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		secret := sealTOTP(t, f.mem, sealer(t, oldKey), u)
 		ticket := again(t, f, clientAt(1))
 		type walk struct{}

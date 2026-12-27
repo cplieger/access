@@ -26,13 +26,9 @@ var (
 	ErrPasswordLoginDisabled = errors.New("account: password sign-in is disabled")
 	ErrAlreadyLinked         = errors.New("account: an identity provider account is already linked")
 	// ErrSessionRequired is an operation for a session reached by any other
-	// principal, and RequireKeyScope or RequireKeyPermission refusing an
-	// empty scope.
+	// principal, and RequireKeyRight or RequireRecentOrKeyRight refusing a
+	// custom verifier's or a bypass principal.
 	ErrSessionRequired = errors.New("account: a signed-in session is required")
-	// ErrScopeRequired is RequireKeyScope or RequireKeyPermission under a
-	// set scope, for a principal that is no session and no key carrying
-	// that scope.
-	ErrScopeRequired = errors.New("account: a key scope is required")
 	// ErrNoChange is an UpdateUser with no field set.
 	ErrNoChange = errors.New("account: no change requested")
 	// ErrCurrentPasswordRequired is a SetPassword with a zero current for a
@@ -78,8 +74,11 @@ var (
 	// the claims were narrowed for other Rules. A new provider sign-in
 	// carries what the Rules read now.
 	ErrConfirmRequired = errors.New("account: the pending link needs a new provider sign-in")
-	// ErrUnknownScope is a key scope outside Rules.Scopes.
-	ErrUnknownScope = errors.New("account: unknown key scope")
+	// ErrUnknownRight is a right outside Config.Rights.
+	ErrUnknownRight = errors.New("account: unknown right")
+	// ErrNoRights is a user, an invite or a key without a single right, in an
+	// app that has rights to give.
+	ErrNoRights = errors.New("account: at least one right is needed")
 	// ErrBreachCheckUnavailable is access's sentinel, so either name matches
 	// the refusal under BreachFailClosed.
 	ErrBreachCheckUnavailable = access.ErrBreachCheckUnavailable
@@ -112,6 +111,11 @@ var (
 	// no method for, so the account can take no step this app allows, and a
 	// temporary password's issue that would lead to such a step.
 	ErrNoUsableMethod = errors.New("account: this app allows no method this sign-in's next step needs")
+	// ErrSecondFactorUnusable refuses a temporary password for a user whose
+	// authenticator app and recovery code are locked or cannot be read: the
+	// sign-in would ask for one that never passes. Set
+	// TemporaryPasswordOptions.ResetSecondFactor.
+	ErrSecondFactorUnusable = errors.New("account: the user's second factor is locked or cannot be read; reset it with the temporary password")
 	// ErrResetLeavesEnrolment is a ResetSecondFactor under
 	// Rules.RequireSecondFactor that would leave the user a password and no
 	// second factor: the reset makes every browser a new one for it, so none
@@ -155,38 +159,37 @@ var (
 	ErrSSOLinked = fmt.Errorf("account: a linked account signs in only by single sign-on: %w", ErrSSOOnly)
 )
 
-// The PolicyError Reasons, in PolicyReasons order. RolePolicy and
-// SingleOwnerPolicy give the role and owner reasons; ReasonUnknownOperation,
+// The PolicyError Reasons, in PolicyReasons order. RightsPolicy and
+// SingleOwnerPolicy give the rights and owner reasons; ReasonUnknownOperation,
 // ReasonUnknownVia and ReasonViaWithActor answer a Decision no account
 // operation builds. ReasonKeyRetiring is a key principal presenting a secret
 // a rotation superseded, which an operation that creates or restores a way
 // in refuses.
 const (
-	ReasonOutOfBandOnly      = "out_of_band_only"
-	ReasonKeyNotCurrent      = "key_not_current"
-	ReasonKeyRetiring        = "key_retiring"
-	ReasonKeyExpired         = "key_expired"
-	ReasonAdminTarget        = "admin_target"
-	ReasonScopesNotSubset    = "scopes_not_subset"
-	ReasonExpiryAfterParent  = "expiry_after_parent"
-	ReasonLineageTooDeep     = "lineage_too_deep"
-	ReasonPermissionNotAdmin = "permission_not_admin"
-	ReasonOtherUser          = "other_user"
-	ReasonTargetNotEligible  = "target_not_eligible"
-	ReasonUnknownOperation   = "unknown_operation"
-	ReasonNotEnabledUser     = "not_enabled_user"
-	ReasonNotAdmin           = "not_admin"
-	ReasonSelfDelete         = "self_delete"
-	ReasonSingleOwner        = "single_owner"
-	ReasonNotOwner           = "not_owner"
-	ReasonUnknownVia         = "unknown_via"
-	ReasonViaWithActor       = "via_with_actor"
+	ReasonOutOfBandOnly     = "out_of_band_only"
+	ReasonKeyNotCurrent     = "key_not_current"
+	ReasonKeyRetiring       = "key_retiring"
+	ReasonKeyExpired        = "key_expired"
+	ReasonAdminTarget       = "admin_target"
+	ReasonRightRequired     = "right_required" // the operation needs PolicyError.Right
+	ReasonRightNotHeld      = "right_not_held" // giving PolicyError.Right, which the giver lacks
+	ReasonExpiryAfterParent = "expiry_after_parent"
+	ReasonLineageTooDeep    = "lineage_too_deep"
+	ReasonOtherUser         = "other_user"
+	ReasonTargetNotEligible = "target_not_eligible"
+	ReasonUnknownOperation  = "unknown_operation"
+	ReasonNotEnabledUser    = "not_enabled_user"
+	ReasonSelfDelete        = "self_delete"
+	ReasonSingleOwner       = "single_owner"
+	ReasonNotOwner          = "not_owner"
+	ReasonUnknownVia        = "unknown_via"
+	ReasonViaWithActor      = "via_with_actor"
 	// The owner protections account applies after the Policy, for every
 	// Policy.
 	ReasonOwnerTarget          = "owner_target"            // a principal that is no owner acting on an owner
-	ReasonOwnerRole            = "owner_role"              // a role change of an owner
+	ReasonOwnerRights          = "owner_rights"            // a change of an owner's rights
 	ReasonLastOwner            = "last_owner"              // a change that leaves no enabled owner
-	ReasonOwnerNeedsBreakGlass = "owner_needs_break_glass" // an owner must be an enabled admin holding the break-glass path (BreakGlass)
+	ReasonOwnerNeedsBreakGlass = "owner_needs_break_glass" // an owner must be enabled and hold the break-glass path (BreakGlass)
 	// ReasonRegistrationEnabled is SSOOnly refused while Rules.Registration
 	// is on: under it, people join only through the identity provider.
 	ReasonRegistrationEnabled = "registration_enabled"
@@ -201,22 +204,21 @@ func PolicyReasons() []string {
 		ReasonKeyRetiring,
 		ReasonKeyExpired,
 		ReasonAdminTarget,
-		ReasonScopesNotSubset,
+		ReasonRightRequired,
+		ReasonRightNotHeld,
 		ReasonExpiryAfterParent,
 		ReasonLineageTooDeep,
-		ReasonPermissionNotAdmin,
 		ReasonOtherUser,
 		ReasonTargetNotEligible,
 		ReasonUnknownOperation,
 		ReasonNotEnabledUser,
-		ReasonNotAdmin,
 		ReasonSelfDelete,
 		ReasonSingleOwner,
 		ReasonNotOwner,
 		ReasonUnknownVia,
 		ReasonViaWithActor,
 		ReasonOwnerTarget,
-		ReasonOwnerRole,
+		ReasonOwnerRights,
 		ReasonLastOwner,
 		ReasonOwnerNeedsBreakGlass,
 		ReasonRegistrationEnabled,
@@ -230,10 +232,16 @@ func PolicyReasons() []string {
 type PolicyError struct {
 	Op     Operation
 	Reason string
+	// Right is the right a ReasonRightRequired or ReasonRightNotHeld is about.
+	Right string
 }
 
 func (e *PolicyError) Error() string {
-	return "account: " + string(e.Op) + " refused by policy: " + e.Reason
+	msg := "account: " + string(e.Op) + " refused by policy: " + e.Reason
+	if e.Right != "" {
+		msg += " (" + e.Right + ")"
+	}
+	return msg
 }
 
 // Is reports ErrPolicyRefused.
@@ -348,6 +356,9 @@ const (
 	ReasonEmpty               = "empty"
 	ReasonDisallowedCharacter = "disallowed_character"
 	ReasonTooLong             = "too_long"
+	// ReasonNotAnAddress is a username alone: a name typed for a new account,
+	// or in place of one, is a mail address.
+	ReasonNotAnAddress = "not_an_address"
 )
 
 // The TextError Fields.
@@ -358,7 +369,7 @@ const (
 
 // UsernameReasons returns every UsernameError Reason, in a stable order.
 func UsernameReasons() []string {
-	return []string{ReasonEmpty, ReasonDisallowedCharacter, ReasonTooLong}
+	return []string{ReasonEmpty, ReasonDisallowedCharacter, ReasonTooLong, ReasonNotAnAddress}
 }
 
 // TextErrorFields returns every TextError Field, in a stable order.

@@ -65,6 +65,11 @@ func TestNewSessionCookieWithSingleSignOn(t *testing.T) {
 	}
 }
 
+// withRights gives a Config the list of rights.
+func withRights(list ...account.Right) func(*account.Config) {
+	return func(c *account.Config) { c.Rights = list }
+}
+
 func TestNewRefuses(t *testing.T) {
 	t.Parallel()
 	base := newFixture(t, options{}).cfg
@@ -84,20 +89,20 @@ func TestNewRefuses(t *testing.T) {
 		{name: "failure_key_31", field: "FailureKey", edit: func(c *account.Config) { c.FailureKey = c.FailureKey[:31] }},
 		{name: "failure_key_33", field: "FailureKey", edit: func(c *account.Config) { c.FailureKey = append(c.FailureKey, 'x') }},
 		{name: "failure_key_nil", field: "FailureKey", edit: func(c *account.Config) { c.FailureKey = nil }},
-		{name: "users_equals_keys", field: "CreateKeysScope", edit: func(c *account.Config) {
-			c.ManageUsersScope, c.CreateKeysScope = "delegate", "delegate"
-		}},
-		{name: "users_equals_admin", field: "ManageUsersScope", edit: func(c *account.Config) {
-			c.AdminScope, c.ManageUsersScope = "admin", "admin"
-		}},
-		{name: "keys_equals_admin", field: "CreateKeysScope", edit: func(c *account.Config) {
-			c.AdminScope, c.CreateKeysScope = "admin", "admin"
-		}},
-		// RFC 6750 §3: each scope is quoted bare in a WWW-Authenticate
-		// scope attribute, so only a scope-token is a scope.
-		{name: "admin_scope_space", field: "AdminScope", edit: func(c *account.Config) { c.AdminScope = "all admin" }},
-		{name: "users_scope_dquote", field: "ManageUsersScope", edit: func(c *account.Config) { c.ManageUsersScope = `manage"users` }},
-		{name: "keys_scope_backslash", field: "CreateKeysScope", edit: func(c *account.Config) { c.CreateKeysScope = `create\keys` }},
+		// Config.Rights: a name is stored for good and quoted bare in a
+		// WWW-Authenticate right attribute (RFC 6750 §3), and a form shows
+		// each label once.
+		{name: "right_name_empty", field: "Rights", edit: withRights(account.Right{Label: "L", Allows: "A."})},
+		{name: "right_name_space", field: "Rights", edit: withRights(account.Right{Name: "delete all", Label: "L", Allows: "A."})},
+		{name: "right_name_capital", field: "Rights", edit: withRights(account.Right{Name: "Delete", Label: "L", Allows: "A."})},
+		{name: "right_name_digit_first", field: "Rights", edit: withRights(account.Right{Name: "2nd", Label: "L", Allows: "A."})},
+		{name: "right_name_33", field: "Rights", edit: withRights(account.Right{Name: strings.Repeat("a", 33), Label: "L", Allows: "A."})},
+		{name: "right_without_label", field: "Rights", edit: withRights(account.Right{Name: "merge", Allows: "A."})},
+		{name: "right_without_sentence", field: "Rights", edit: withRights(account.Right{Name: "merge", Label: "Merge"})},
+		{name: "right_twice", field: "Rights", edit: withRights(account.Right{Name: access.RightView}, account.Right{Name: access.RightView})},
+		{name: "right_label_twice", field: "Rights", edit: withRights(account.Right{Name: "a", Label: "L", Allows: "A."}, account.Right{Name: "b", Label: "L", Allows: "B."})},
+		{name: "common_right_relabelled", field: "Rights", edit: withRights(account.Right{Name: access.RightUsers, Label: "Admins"})},
+		{name: "own_right_with_a_common_label", field: "Rights", edit: withRights(account.Right{Name: "people", Label: "Manage users", Allows: "A."})},
 		{name: "negative_interval", field: "CleanupInterval", edit: func(c *account.Config) { c.CleanupInterval = -time.Second }},
 		{name: "negative_max_pending", field: "MaxPending", edit: func(c *account.Config) { c.MaxPending = -1 }},
 		{name: "invalid_rules", field: "RecentAuth", edit: func(c *account.Config) {
@@ -209,7 +214,7 @@ func TestNewRefuses(t *testing.T) {
 			t.Fatalf("New: %v", err)
 		}
 		t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
-		names := []string{"alice", "bob", ""}
+		names := []string{"alice@home", "bob@home", ""}
 		before := make([]string, len(names))
 		for i, n := range names {
 			before[i] = account.FailureName(svc, n)
@@ -225,7 +230,7 @@ func TestNewRefuses(t *testing.T) {
 			t.Fatalf("New(zeroed key): %v", err)
 		}
 		t.Cleanup(func() { _ = other.Shutdown(context.Background()) })
-		if account.FailureName(other, "alice") == before[0] {
+		if account.FailureName(other, "alice@home") == before[0] {
 			t.Error("a Service under another key names alice's records the same")
 		}
 	})
@@ -237,7 +242,7 @@ func TestServicePrinting(t *testing.T) {
 	f := newFixture(t, options{edit: func(c *account.Config) {
 		c.OIDC = oidc.Method(func() *oidc.Provider { return nil })
 	}})
-	if got := account.FailureName(f.svc, "alice"); len(got) != 64 {
+	if got := account.FailureName(f.svc, "alice@home"); len(got) != 64 {
 		t.Fatalf("FailureName = %q, want 64 hex characters", got)
 	}
 	// The sweep goroutine stores the Service's atomic fields, which fmt and
@@ -272,9 +277,8 @@ func TestRulesValidate(t *testing.T) {
 	valid := []account.Rules{
 		{},
 		{RecentAuth: time.Minute, MaxSessionsPerUser: 50, Breach: account.BreachFailClosed},
-		{Provisioning: account.Provisioning{Enabled: true}, OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}},
-		{Provisioning: account.Provisioning{Role: access.RoleUser, RoleClaim: "groups", AdminValues: []string{"ops"}, SyncRole: true}},
-		{Scopes: []string{"read", "manage_users", "files:write"}},
+		{Provisioning: account.Provisioning{Enabled: true, Rights: userRights}, OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}},
+		{Provisioning: account.Provisioning{Rights: userRights, RightsClaim: "groups", RightsByValue: map[string][]string{"ops": adminRights}, SyncRights: true}},
 		{KeyRotationOverlap: time.Minute},
 		{KeyRotationOverlap: 24 * time.Hour},
 		{HTTPSOrigin: "https://grelot.example"},
@@ -307,14 +311,9 @@ func TestRulesValidate(t *testing.T) {
 		"overlap_above_24h":         {field: "KeyRotationOverlap", r: account.Rules{KeyRotationOverlap: 24*time.Hour + time.Nanosecond}},
 		"admission_claim_no_values": {field: "OIDCAdmission", r: account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups"}}},
 		"admission_values_no_claim": {field: "OIDCAdmission", r: account.Rules{OIDCAdmission: account.OIDCAdmission{AllowedValues: []string{"staff"}}}},
-		"provisioning_role":         {field: "Provisioning", r: account.Rules{Provisioning: account.Provisioning{Enabled: true, Role: "owner"}}},
-		"admin_values_no_claim":     {field: "Provisioning", r: account.Rules{Provisioning: account.Provisioning{AdminValues: []string{"ops"}}}},
-		"sync_role_no_claim":        {field: "Provisioning", r: account.Rules{Provisioning: account.Provisioning{SyncRole: true}}},
+		"admin_values_no_claim":     {field: "Provisioning", r: account.Rules{Provisioning: account.Provisioning{RightsByValue: map[string][]string{"ops": adminRights}}}},
+		"sync_role_no_claim":        {field: "Provisioning", r: account.Rules{Provisioning: account.Provisioning{SyncRights: true}}},
 		"key_prefix_invalid":        {field: "KeyPrefix", r: account.Rules{KeyPrefix: "ak-"}},
-		"scope_space":               {field: "Scopes", r: account.Rules{Scopes: []string{"read", "read write"}}},
-		"scope_empty":               {field: "Scopes", r: account.Rules{Scopes: []string{""}}},
-		"scope_dquote":              {field: "Scopes", r: account.Rules{Scopes: []string{`re"ad`}}},
-		"scope_non_ascii":           {field: "Scopes", r: account.Rules{Scopes: []string{"caf\u00e9"}}},
 		"origin_http":               {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "http://grelot.example"}},
 		"origin_root_path":          {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example/"}},
 		"origin_path":               {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example/x"}},
@@ -376,7 +375,7 @@ func TestRulesReadOncePerOperation(t *testing.T) {
 		}
 		return account.Rules{RecentAuth: 2 * time.Minute}
 	}})
-	u := mustUser(t, f.mem, "alice", access.RoleAdmin)
+	u := mustUser(t, f.mem, "alice@home", adminRights)
 	p := f.sessionPrincipal(t, u, time.Now().Add(-90*time.Second))
 	calls = 0
 	if err := f.svc.RequireRecentAuth(p); err != nil {
@@ -414,7 +413,7 @@ func TestRulesDefaults(t *testing.T) {
 	if r.RecentAuth != 10*time.Minute {
 		t.Errorf("the zero RecentAuth reads as %v, want 10m", r.RecentAuth)
 	}
-	u := mustUser(t, f.mem, "alice", access.RoleAdmin)
+	u := mustUser(t, f.mem, "alice@home", adminRights)
 	if err := f.svc.RequireRecentAuth(f.sessionPrincipal(t, u, time.Now().Add(-9*time.Minute))); err != nil {
 		t.Errorf("RequireRecentAuth(9 minutes old) under the default = %v, want nil", err)
 	}
@@ -447,14 +446,10 @@ func TestAccessors(t *testing.T) {
 	var current atomic.Pointer[oidc.Provider]
 	current.Store(first.provider)
 	f := newFixture(t, options{edit: func(c *account.Config) {
-		c.AdminScope, c.ManageUsersScope, c.CreateKeysScope = "admin", "manage_users", "create_keys"
 		c.OIDC = oidc.Method(current.Load)
 	}})
 	if f.svc.Authenticator() != f.authn {
 		t.Error("Authenticator() is not Config.Authenticator")
-	}
-	if got := []string{f.svc.AdminScope(), f.svc.ManageUsersScope(), f.svc.CreateKeysScope()}; got[0] != "admin" || got[1] != "manage_users" || got[2] != "create_keys" {
-		t.Errorf("scope accessors = %q, want the Config fields", got)
 	}
 	// begunWith is the client ID of the provider a sign-in begins with,
 	// "" when single sign-on is off.

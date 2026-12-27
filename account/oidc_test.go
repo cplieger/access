@@ -79,16 +79,16 @@ func liveSession(t testing.TB, u *access.User) access.Session {
 
 // provisioningOn is Rules with every OIDC identity admitted.
 func provisioningOn() func() account.Rules {
-	return rulesWith(func(r *account.Rules) { r.Provisioning = account.Provisioning{Enabled: true} })
+	return rulesWith(func(r *account.Rules) { r.Provisioning = account.Provisioning{Enabled: true, Rights: userRights} })
 }
 
 func TestOIDCSignIn(t *testing.T) {
 	t.Parallel()
-	t.Run("linked", func(t *testing.T) {
+	t.Run("linked@home", func(t *testing.T) {
 		t.Parallel()
 		start := time.Now()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
-		u := passwordUser(t, f.mem, nil, "alice", "")
+		u := passwordUser(t, f.mem, nil, "alice@home", "")
 		linkIdentity(t, f.mem, u, f.rig.identity())
 		cb := f.signInFlow(t)
 		out, err := f.complete(t, localClient, cb)
@@ -117,7 +117,7 @@ func TestOIDCSignIn(t *testing.T) {
 	t.Run("disabled", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: provisioningOn()})
-		u := passwordUser(t, f.mem, nil, "alice", "")
+		u := passwordUser(t, f.mem, nil, "alice@home", "")
 		u.Enabled = false
 		linkIdentity(t, f.mem, u, f.rig.identity())
 		cb := f.signInFlow(t)
@@ -142,9 +142,9 @@ func TestOIDCSignIn(t *testing.T) {
 			if pw == "" {
 				h = nil
 			}
-			held := passwordUser(t, f.mem, h, accesstest.DefaultIdPUsername, pw)
+			held := passwordUser(t, f.mem, h, accesstest.DefaultIdPEmail, pw)
 			cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
-			if v := pendingView(t, f.svc, localClient, cookie); v.Issuer != oidcIssuer || v.UsernameHint != accesstest.DefaultIdPUsername {
+			if v := pendingView(t, f.svc, localClient, cookie); v.Issuer != oidcIssuer || v.UsernameHint != accesstest.DefaultIdPEmail {
 				t.Errorf("pending link %+v, want the IdP identity's", v)
 			}
 			if got := storedUser(t, f.mem, held.ID); !got.OIDC.IsZero() {
@@ -160,31 +160,31 @@ func TestOIDCSignIn(t *testing.T) {
 func TestOIDCProvisioning(t *testing.T) {
 	t.Parallel()
 	staff := account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}
-	byClaim := account.Provisioning{Enabled: true, RoleClaim: "groups", AdminValues: []string{"ops"}}
+	byClaim := account.Provisioning{Enabled: true, Rights: userRights, RightsClaim: "groups", RightsByValue: map[string][]string{"ops": adminRights}}
 	for _, tc := range []struct {
 		groups   any
 		name     string
-		wantRole access.Role // empty: NotLinked
+		wantRole []string // empty: NotLinked
 		adm      account.OIDCAdmission
 		prov     account.Provisioning
 	}{
 		{name: "off", groups: "staff"},
-		{name: "admitted_with_role", adm: staff, prov: account.Provisioning{Enabled: true, Role: access.RoleAdmin}, groups: []string{"ops", "staff"}, wantRole: access.RoleAdmin},
-		{name: "admitted_default_role", adm: staff, prov: account.Provisioning{Enabled: true}, groups: "staff", wantRole: access.RoleUser},
-		{name: "any_identity", prov: account.Provisioning{Enabled: true}, wantRole: access.RoleUser},
-		// A RoleClaim value in AdminValues makes an admin, by exact string.
-		{name: "role_claim_admin", prov: byClaim, groups: []string{"staff", "ops"}, wantRole: access.RoleAdmin},
-		{name: "role_claim_other", prov: byClaim, groups: []string{"Ops"}, wantRole: access.RoleUser},
+		{name: "admitted_with_role", adm: staff, prov: account.Provisioning{Enabled: true, Rights: adminRights}, groups: []string{"ops", "staff"}, wantRole: adminRights},
+		{name: "admitted_default_role", adm: staff, prov: account.Provisioning{Enabled: true, Rights: userRights}, groups: "staff", wantRole: userRights},
+		{name: "any_identity", prov: account.Provisioning{Enabled: true, Rights: userRights}, wantRole: userRights},
+		// A RightsClaim value in RightsByValue adds its rights, by exact string.
+		{name: "role_claim_admin", prov: byClaim, groups: []string{"staff", "ops"}, wantRole: adminRights},
+		{name: "role_claim_other", prov: byClaim, groups: []string{"Ops"}, wantRole: userRights},
 		// An absent or unreadable role claim never makes an admin.
-		{name: "role_claim_absent", prov: byClaim, wantRole: access.RoleUser},
-		{name: "role_claim_number", prov: byClaim, groups: 7, wantRole: access.RoleUser},
+		{name: "role_claim_absent", prov: byClaim, wantRole: userRights},
+		{name: "role_claim_number", prov: byClaim, groups: 7, wantRole: userRights},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: tc.groups}), pwOptions{
 				rules: rulesWith(func(r *account.Rules) { r.Provisioning, r.OIDCAdmission = tc.prov, tc.adm }),
 			})
-			mustUser(t, f.mem, "owner", access.RoleAdmin)
+			mustUser(t, f.mem, "owner@home", adminRights)
 			cb := f.signInFlow(t)
 			out, err := f.complete(t, localClient, cb)
 			if err != nil {
@@ -194,7 +194,7 @@ func TestOIDCProvisioning(t *testing.T) {
 			if err != nil {
 				t.Fatalf("UserByOIDC: %v", err)
 			}
-			if tc.wantRole == "" {
+			if tc.wantRole == nil {
 				if out.Kind != account.OutcomeNotLinked || found {
 					t.Errorf("outcome %+v, user linked %v; want NotLinked and no user", out, found)
 				}
@@ -209,8 +209,8 @@ func TestOIDCProvisioning(t *testing.T) {
 			if !found || out.Kind != account.OutcomeSignedIn || out.SignedIn.User == nil || out.SignedIn.User.ID != u.ID {
 				t.Fatalf("outcome %+v, user linked %v; want the provisioned user signed in", out, found)
 			}
-			if u.Username != accesstest.DefaultIdPUsername || u.Role != tc.wantRole || !u.Enabled || len(u.WebAuthnHandle) == 0 {
-				t.Errorf("provisioned user = %+v, want enabled %s %s with a WebAuthn handle", u, accesstest.DefaultIdPUsername, tc.wantRole)
+			if u.Username != accesstest.DefaultIdPEmail || !slices.Equal(u.Rights, tc.wantRole) || !u.Enabled || len(u.WebAuthnHandle) == 0 {
+				t.Errorf("provisioned user = %+v, want enabled %s %s with a WebAuthn handle", u, accesstest.DefaultIdPEmail, tc.wantRole)
 			}
 			if sess := storedSession(t, f.mem, u.ID, out.SignedIn.Session.ID); sess.AuthMethod != access.MethodOIDC {
 				t.Errorf("session AuthMethod = %q, want oidc", sess.AuthMethod)
@@ -232,7 +232,7 @@ func TestOIDCProvisioning(t *testing.T) {
 		if n := userCount(t, f.fixture); n != 0 {
 			t.Fatalf("users = %d, want 0", n)
 		}
-		in := account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}
+		in := account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)}
 		if _, err := f.svc.SetupWithPassword(t.Context(), localClient, in); !errors.Is(err, account.ErrSetupTokenRequired) {
 			t.Fatalf("setup with no token = %v, want ErrSetupTokenRequired: the token rule still holds", err)
 		}
@@ -249,9 +249,9 @@ func TestOIDCProvisioning(t *testing.T) {
 		t.Parallel()
 		var on atomic.Bool
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: func() account.Rules {
-			return account.Rules{Provisioning: account.Provisioning{Enabled: on.Load()}}
+			return account.Rules{Provisioning: account.Provisioning{Enabled: on.Load(), Rights: userRights}}
 		}})
-		mustUser(t, f.mem, "owner", access.RoleAdmin)
+		mustUser(t, f.mem, "owner@home", adminRights)
 		cb := f.signInFlow(t)
 		if out, err := f.complete(t, localClient, cb); err != nil || out.Kind != account.OutcomeNotLinked {
 			t.Fatalf("callback with provisioning off = %+v, %v; want NotLinked", out, err)
@@ -264,12 +264,12 @@ func TestOIDCProvisioning(t *testing.T) {
 	})
 	t.Run("policy_sees_provisioning", func(t *testing.T) {
 		t.Parallel()
-		pol := &recordingPolicy{inner: account.RolePolicy{}}
+		pol := &recordingPolicy{inner: account.RightsPolicy{}}
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{
 			rules: provisioningOn(),
 			edit:  func(c *account.Config) { c.Policy = pol },
 		})
-		owner := mustUser(t, f.mem, "owner", access.RoleAdmin)
+		owner := mustUser(t, f.mem, "owner@home", adminRights)
 		cb := f.signInFlow(t)
 		if out, err := f.complete(t, localClient, cb); err != nil || out.Kind != account.OutcomeSignedIn {
 			t.Fatalf("OIDCFinish = %+v, %v; want SignedIn", out, err)
@@ -281,7 +281,7 @@ func TestOIDCProvisioning(t *testing.T) {
 		d := ds[0]
 		_, isPrincipal := d.Actor.Principal()
 		_, isOutOfBand := d.Actor.OutOfBandChannel()
-		if d.Op != account.OpCreateUser || d.Via != account.ViaProvisioning || d.Role != access.RoleUser || isPrincipal || isOutOfBand {
+		if d.Op != account.OpCreateUser || d.Via != account.ViaProvisioning || slices.Contains(d.Rights, access.RightUsers) || isPrincipal || isOutOfBand {
 			t.Errorf("decision = %+v, want OpCreateUser ViaProvisioning RoleUser from the zero Actor", d)
 		}
 		if len(d.Users) != 1 || d.Users[0].ID != owner.ID {
@@ -290,7 +290,7 @@ func TestOIDCProvisioning(t *testing.T) {
 	})
 	t.Run("rules_refuse_claim_without_values", func(t *testing.T) {
 		t.Parallel()
-		r := account.Rules{Provisioning: account.Provisioning{Enabled: true}, OIDCAdmission: account.OIDCAdmission{Claim: "groups"}}
+		r := account.Rules{Provisioning: account.Provisioning{Enabled: true, Rights: userRights}, OIDCAdmission: account.OIDCAdmission{Claim: "groups"}}
 		if err := r.Validate(); !errors.Is(err, account.ErrRulesInvalid) {
 			t.Errorf("Validate = %v, want ErrRulesInvalid", err)
 		}
@@ -302,12 +302,12 @@ func TestOIDCNotLinkedOneShape(t *testing.T) {
 	outcome := func(t *testing.T, o accesstest.IdPOptions, rules func() account.Rules, holder string) (account.OIDCOutcome, account.PendingLinkView) {
 		t.Helper()
 		f := newOIDCFixture(t, newOIDCRig(t, o), pwOptions{rules: rules})
-		mustUser(t, f.mem, "owner", access.RoleAdmin)
+		mustUser(t, f.mem, "owner@home", adminRights)
 		switch holder {
 		case "password":
-			passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
+			passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPEmail, goodPassword)
 		case "passwordless":
-			passwordUser(t, f.mem, nil, accesstest.DefaultIdPUsername, "")
+			passwordUser(t, f.mem, nil, accesstest.DefaultIdPEmail, "")
 		}
 		out, cookie, err := finishPending(t, f.svc, localClient, f.signInFlow(t))
 		if err != nil || cookie == nil {
@@ -327,7 +327,7 @@ func TestOIDCNotLinkedOneShape(t *testing.T) {
 	if !reflect.DeepEqual(want, account.OIDCOutcome{Kind: account.OutcomeNotLinked, Redirect: "/home"}) {
 		t.Fatalf("NotLinked outcome = %+v, want its kind and Redirect /home only", want)
 	}
-	if v := (account.PendingLinkView{Issuer: oidcIssuer, UsernameHint: accesstest.DefaultIdPUsername, Email: accesstest.DefaultIdPEmail}); wantView != v {
+	if v := (account.PendingLinkView{Issuer: oidcIssuer, UsernameHint: accesstest.DefaultIdPEmail}); wantView != v {
 		t.Fatalf("pending link %+v, want %+v", wantView, v)
 	}
 	// With provisioning off, a hint matching a user and one
@@ -347,7 +347,7 @@ func TestOIDCNotLinkedOneShape(t *testing.T) {
 			t.Parallel()
 			got, view := outcome(t, accesstest.IdPOptions{}, provisioningOn(), holder)
 			offer := wantView
-			offer.CanCreate, offer.SuggestedUsername = true, accesstest.DefaultIdPUsername+"_2"
+			offer.CanCreate, offer.SuggestedUsername = true, secondAddress
 			if !reflect.DeepEqual(got, want) || view != offer {
 				t.Errorf("outcome = %+v, %+v; want %+v, %+v", got, view, want, offer)
 			}
@@ -356,7 +356,7 @@ func TestOIDCNotLinkedOneShape(t *testing.T) {
 	t.Run("email_unverified", func(t *testing.T) {
 		t.Parallel()
 		_, view := outcome(t, accesstest.IdPOptions{EmailVerified: false}, off, "")
-		if view.Email != "" || view.UsernameHint != accesstest.DefaultIdPUsername {
+		if view.UsernameHint != accesstest.DefaultIdPUsername {
 			t.Errorf("pending link %+v, want the hint and no unverified email", view)
 		}
 	})
@@ -372,7 +372,7 @@ type pendingFixture struct {
 func newPendingFixture(t *testing.T, o pwOptions) *pendingFixture {
 	t.Helper()
 	f := newOIDCFixture(t, rigFor(t, "subject-y"), o)
-	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	return &pendingFixture{oidcFixture: f, u: u}
 }
 
@@ -438,7 +438,7 @@ func TestOIDCPendingLink(t *testing.T) {
 			return pr, f.linkable(t, pr)
 		}},
 		{name: "identity_taken", want: account.ErrOIDCIdentityTaken, arrange: func(t *testing.T, f *pendingFixture) (access.Principal, *http.Cookie) {
-			linkIdentity(t, f.mem, passwordUser(t, f.mem, nil, "bob", ""), f.rig.identity())
+			linkIdentity(t, f.mem, passwordUser(t, f.mem, nil, "bob@home", ""), f.rig.identity())
 			pr, _ := f.signedInVia(t, f.u, access.MethodPassword)
 			return pr, f.linkable(t, pr)
 		}},
@@ -510,7 +510,7 @@ func TestOIDCPendingLink(t *testing.T) {
 func linkFixture(t *testing.T, o pwOptions) (*oidcFixture, *access.User) {
 	t.Helper()
 	f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Subject: new("subject-y")}), o)
-	return f, passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	return f, passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 }
 
 // reshapeSession stores sess, edited by edit, in place of its stored
@@ -592,7 +592,7 @@ func TestOIDCLinkIntent(t *testing.T) {
 			}
 		}},
 		{name: "another_users_session", want: account.ErrSessionGone, principal: func(t *testing.T, f *oidcFixture, p *access.Principal) {
-			p.User = passwordUser(t, f.mem, nil, "bob", "")
+			p.User = passwordUser(t, f.mem, nil, "bob@home", "")
 		}},
 		{name: "session_sign_in_stale_at_commit", want: access.ErrRecentAuthRequired, session: func(s *access.Session) {
 			s.AuthTime = time.Now().Add(-11 * time.Minute)
@@ -604,7 +604,7 @@ func TestOIDCLinkIntent(t *testing.T) {
 			linkIdentity(t, f.mem, storedUser(t, f.mem, u.ID), identityX)
 		}},
 		{name: "identity_taken", want: account.ErrOIDCIdentityTaken, after: func(t *testing.T, f *oidcFixture, _ *access.User, _ access.Session) {
-			linkIdentity(t, f.mem, passwordUser(t, f.mem, nil, "bob", ""), f.rig.identity())
+			linkIdentity(t, f.mem, passwordUser(t, f.mem, nil, "bob@home", ""), f.rig.identity())
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -617,7 +617,7 @@ func TestOIDCLinkIntent(t *testing.T) {
 				},
 			})
 			if tc.admin {
-				u.Role = access.RoleAdmin
+				u.Rights = adminRights
 				if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 					t.Fatalf("UpdateUser: %v", err)
 				}
@@ -660,7 +660,7 @@ func TestOIDCStepUp(t *testing.T) {
 	setup := func(t *testing.T) (*oidcFixture, *access.User, access.Session, access.Principal) {
 		t.Helper()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		linkIdentity(t, f.mem, u, f.rig.identity())
 		s := liveSession(t, u)
 		s.AuthTime = time.Now().Add(-time.Hour)
@@ -761,12 +761,12 @@ func TestOIDCDeviceCookie(t *testing.T) {
 	setup := func(t *testing.T) (*oidcFixture, *access.User, access.Secret) {
 		t.Helper()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{limiter: oneFailure})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		linkIdentity(t, f.mem, u, f.rig.identity())
-		spent := f.deviceCookie(t, localClient, "alice", goodPassword)
+		spent := f.deviceCookie(t, localClient, "alice@home", goodPassword)
 		c := localClient
 		c.Device = spent
-		if _, err := f.login(t.Context(), c, "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := f.login(t.Context(), c, "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("wrong password on the device = %v", err)
 		}
 		return f, u, spent
@@ -780,7 +780,7 @@ func TestOIDCDeviceCookie(t *testing.T) {
 		}
 		c := localClient
 		c.Device = cookie
-		_, err := f.login(t.Context(), c, "alice", goodPassword)
+		_, err := f.login(t.Context(), c, "alice@home", goodPassword)
 		return errors.Is(err, ratelimit.ErrRefused)
 	}
 	for name, outcomeCookie := range map[string]func(t *testing.T, f *oidcFixture, u *access.User, c account.Client) access.Secret{
@@ -830,7 +830,7 @@ func TestUnlinkLastUsable(t *testing.T) {
 		if !password {
 			h = nil
 		}
-		u := passwordUser(t, f.mem, h, "alice", goodPassword)
+		u := passwordUser(t, f.mem, h, "alice@home", goodPassword)
 		linkIdentity(t, f.mem, u, f.rig.identity())
 		return f, u
 	}
@@ -889,7 +889,7 @@ func TestUnlinkLastUsable(t *testing.T) {
 		{name: "password_and_totp_locked_in_both", password: true, want: account.ErrLastMethod, arrange: func(t *testing.T, f *oidcFixture, u *access.User) {
 			sealTOTP(t, f.mem, sealer, u)
 			for _, trusted := range []bool{false, true} {
-				storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Trusted: trusted, Count: account.FailureCap, Locked: true, LockedAt: time.Now()}, "alice")
+				storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Trusted: trusted, Count: account.FailureCap, Locked: true, LockedAt: time.Now()}, "alice@home")
 			}
 		}},
 		{name: "no_provider", password: true, noOIDC: true},
@@ -931,7 +931,7 @@ func TestUnlinkLastUsable(t *testing.T) {
 		t.Parallel()
 		f, u := setup(t, pwOptions{edit: func(c *account.Config) { c.TOTP = account.TOTPConfig{Sealer: sealer, Issuer: testIssuer} }}, true)
 		sealTOTP(t, f.mem, access.NewEphemeralSealer(), u)
-		root := f.sessionPrincipal(t, mustOwner(t, f.mem, "root"), time.Now())
+		root := f.sessionPrincipal(t, mustOwner(t, f.mem, "root@home"), time.Now())
 		if err := f.svc.AdminUnlinkOIDC(t.Context(), account.As(root), u.ID); !errors.Is(err, account.ErrLastMethod) {
 			t.Errorf("AdminUnlinkOIDC of the last way in = %v, want ErrLastMethod", err)
 		}

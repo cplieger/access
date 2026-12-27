@@ -82,7 +82,7 @@ func (a *Authenticator) register(ctx context.Context, p Principal, admit func(Pr
 	}
 	h.mu.Lock()
 	h.p = q // q is the caller's to change, so the rechecks compare with copies
-	h.p.User, h.p.Scopes = q.User.Clone(), slices.Clone(q.Scopes)
+	h.p.User, h.p.Rights = q.User.Clone(), slices.Clone(q.Rights)
 	h.arm(a.sessions.now())
 	h.mu.Unlock()
 	if h.lifetime {
@@ -165,7 +165,7 @@ func (h *hold) admits(q *Principal, done <-chan struct{}) error {
 // deadline, so a store that does not answer keeps no hold open.
 func (h *hold) check(p Principal) (Principal, error) { //nolint:gocritic // hugeParam: p is the caller's copy, as Recheck takes it
 	if h.lifetime {
-		return grant(p)
+		return h.a.grant(p)
 	}
 	now := h.a.sessions.now()
 	end := now.Add(h.a.cfg.HoldRecheck)
@@ -248,15 +248,11 @@ func (h *hold) fire() {
 	h.arm(h.a.sessions.now())
 }
 
-// sameView reports whether granted q is granted p's user, with p's role,
-// owner flag and set of scopes, the inputs of what a held request may show its reader.
+// sameView reports whether granted q is granted p's user, with p's owner flag
+// and rights, the inputs of what a held request may show its reader.
 func sameView(p, q *Principal) bool {
-	return p.User.ID == q.User.ID && p.User.Role == q.User.Role && p.User.Owner == q.User.Owner && slices.Equal(scopeSet(p.Scopes), scopeSet(q.Scopes))
+	return p.User.ID == q.User.ID && p.User.Owner == q.User.Owner && sameRights(p.User.Rights, q.User.Rights) && sameRights(p.Rights, q.Rights)
 }
-
-// scopeSet is scopes sorted with each repeat dropped: [Principal.HasScope]
-// reads them as a set.
-func scopeSet(scopes []string) []string { return slices.Compact(slices.Sorted(slices.Values(scopes))) }
 
 // arm sets the timer for the earliest of the next recheck and h.p's
 // deadlines; h.mu is held.

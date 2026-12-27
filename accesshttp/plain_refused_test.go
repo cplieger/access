@@ -123,15 +123,12 @@ func (readCounter) Close() error { return nil }
 // activity, and a malformed body changes nothing. ASVS 5.0 V12.2.1, NIST
 // SP 800-63B-4 sec. 5.1, RFC 6750 sec. 5.2.
 func TestNoCredentialOverPlainHTTPMounted(t *testing.T) {
-	e := newEnv(t, envOptions{
-		edit:  func(c *account.Config) { c.AdminScope = scopeAdminName },
-		rules: func(r *account.Rules) { r.Scopes = []string{scopeAdminName} },
-	})
+	e := newEnv(t, envOptions{})
 	idp, calls := e.useCountingIdP(t)
-	e.createUser(t, "root", access.RoleAdmin)
-	e.createUser(t, "alice", access.RoleUser)
-	cookie := e.sessionCookie(t, "root")
-	key := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{scopeAdminName}})
+	e.createUser(t, "root@home", adminRights)
+	e.createUser(t, "alice@home", userRights)
+	cookie := e.sessionCookie(t, "root@home")
+	key := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{access.RightUsers}})
 	stored := func(t *testing.T) *access.Session {
 		t.Helper()
 		s, found, err := e.mem.SessionByHash(t.Context(), access.SessionHash(cookie.Value))
@@ -232,8 +229,8 @@ func TestPlainRequestPresentsNoCookie(t *testing.T) {
 			return spy
 		},
 	})
-	e.createUser(t, "alice", access.RoleUser)
-	session := e.signedInNow(t, "alice")
+	e.createUser(t, "alice@home", userRights)
+	session := e.signedInNow(t, "alice@home")
 	dc := deviceCookie(e.authn.Cookie())
 	device := &http.Cookie{Name: dc.CookieName(), Value: "test-device"}
 	for _, rt := range e.h.Routes() {
@@ -272,8 +269,8 @@ func TestPlainRequestPresentsNoCookie(t *testing.T) {
 // V12.2.1.
 func TestPlainDecidedBeforeOrigin(t *testing.T) {
 	e := newEnv(t, envOptions{})
-	e.createUser(t, "alice", access.RoleUser)
-	cookie := e.signedInNow(t, "alice")
+	e.createUser(t, "alice@home", userRights)
+	cookie := e.signedInNow(t, "alice@home")
 	checked := 0
 	for _, rt := range e.h.Routes() {
 		if rt.Method == http.MethodGet || specNamed(t, rt.Name).plainOK {

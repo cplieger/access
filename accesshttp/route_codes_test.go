@@ -57,11 +57,11 @@ func plainScenarios() map[scenarioKey]scenario {
 		}
 		route := specs[i].name
 		out[scenarioKey{route, access.CodeHTTPSRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-			e.createUser(t, "root", access.RoleAdmin)
-			e.createUser(t, "alice", access.RoleUser)
+			e.createUser(t, "root@home", adminRights)
+			e.createUser(t, "alice@home", userRights)
 			rt := e.route(t, route)
 			path := strings.ReplaceAll(rt.Path, "{id}", censusPathValue(t, rt))
-			return requestAt(plainOrigin, path, rt, censusBody(t, rt), e.signedInNow(t, "root"))
+			return requestAt(plainOrigin, path, rt, censusBody(t, rt), e.signedInNow(t, "root@home"))
 		}}
 	}
 	return out
@@ -177,7 +177,7 @@ const evilOrigin = "https://evil.example.com"
 
 func setupPasswordBody(t *testing.T, token string) string {
 	t.Helper()
-	return jsonBody(t, SetupPasswordRequest{Token: token, Username: "owner", Password: testPassword})
+	return jsonBody(t, SetupPasswordRequest{Token: token, Username: "owner@home", Password: testPassword})
 }
 
 func (e *env) setupToken(t *testing.T) string {
@@ -193,8 +193,8 @@ func (e *env) setupToken(t *testing.T) string {
 // request, after between runs.
 func (e *env) loginFinish(t *testing.T, between func(dev *accesstest.PasskeyDevice)) *http.Request {
 	t.Helper()
-	e.createUser(t, "alice", access.RoleUser)
-	dev := e.enrol(t, "alice")
+	e.createUser(t, "alice@home", userRights)
+	dev := e.enrol(t, "alice@home")
 	id, options := e.begin(t, "authLoginPasskeyBegin", "", "")
 	body := dev.Assert(options)
 	if between != nil {
@@ -222,8 +222,8 @@ func publicScenarios() map[scenarioKey]scenario {
 			return e.post(t, "authWellKnownPasskeyEndpoints", "")
 		}},
 		{"authLogout", access.CodeAccountsUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
-			e.createUser(t, "alice", access.RoleUser)
-			r := e.post(t, "authLogout", "", e.sessionCookie(t, "alice"))
+			e.createUser(t, "alice@home", userRights)
+			r := e.post(t, "authLogout", "", e.sessionCookie(t, "alice@home"))
 			e.shutdown(t)
 			return r
 		}},
@@ -248,13 +248,13 @@ func publicScenarios() map[scenarioKey]scenario {
 			return e.post(t, "authSetupPassword", jsonBody(t, SetupPasswordRequest{Username: "", Password: testPassword}))
 		}},
 		{"authSetupPassword", access.CodePasswordRejected}: {arrange: func(t *testing.T, e *env) *http.Request {
-			return e.post(t, "authSetupPassword", jsonBody(t, SetupPasswordRequest{Username: "owner", Password: "short"}))
+			return e.post(t, "authSetupPassword", jsonBody(t, SetupPasswordRequest{Username: "owner@home", Password: "short"}))
 		}},
 		{"authSetupPassword", access.CodeBreachCheckUnavailable}: {opts: breachDown, arrange: func(t *testing.T, e *env) *http.Request {
 			return e.post(t, "authSetupPassword", setupPasswordBody(t, ""))
 		}},
 		{"authSetupPassword", access.CodeSetupComplete}: {arrange: func(t *testing.T, e *env) *http.Request {
-			e.createUser(t, "first", access.RoleAdmin)
+			e.createUser(t, "first@home", adminRights)
 			return e.post(t, "authSetupPassword", setupPasswordBody(t, ""))
 		}},
 		{"authSetupPassword", access.CodeSetupTokenRequired}: {opts: tokenRequired, arrange: func(t *testing.T, e *env) *http.Request {
@@ -265,21 +265,21 @@ func publicScenarios() map[scenarioKey]scenario {
 		}},
 
 		{"authLoginPassword", access.CodeInvalidCredentials}: {arrange: func(t *testing.T, e *env) *http.Request {
-			e.createUser(t, "alice", access.RoleUser)
-			return e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice", Password: "wrong-horse-battery-staple-9"})) // gitleaks:allow (test fixture password)
+			e.createUser(t, "alice@home", userRights)
+			return e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice@home", Password: "wrong-horse-battery-staple-9"})) // gitleaks:allow (test fixture password)
 		}},
 		{"authLoginPassword", access.CodeRateLimited}: {opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
-			e.createUser(t, "alice", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			e.spendAttempt(t)
-			return e.post(t, "authLoginPassword", signInBody(t, "alice"))
+			return e.post(t, "authLoginPassword", signInBody(t, "alice@home"))
 		}},
 		{"authLoginPassword", access.CodeBusy}: {arrange: func(t *testing.T, e *env) *http.Request {
-			e.createUser(t, "alice", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			e.holdBudget(t)
-			return e.post(t, "authLoginPassword", signInBody(t, "alice"))
+			return e.post(t, "authLoginPassword", signInBody(t, "alice@home"))
 		}},
 		{"authLoginPassword", access.CodeAccountsUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
-			r := e.post(t, "authLoginPassword", signInBody(t, "alice"))
+			r := e.post(t, "authLoginPassword", signInBody(t, "alice@home"))
 			e.shutdown(t)
 			return r
 		}},
@@ -287,12 +287,12 @@ func publicScenarios() map[scenarioKey]scenario {
 			return e.post(t, "authLoginPassword", signInBody(t, ""))
 		}},
 		{"authLoginPassword", access.CodeForbidden}: {opts: with(requireRule, envOptions{rules: refusePasskeys}), arrange: func(t *testing.T, e *env) *http.Request {
-			e.createUser(t, "alice", access.RoleUser)
-			return e.post(t, "authLoginPassword", signInBody(t, "alice"))
+			e.createUser(t, "alice@home", userRights)
+			return e.post(t, "authLoginPassword", signInBody(t, "alice@home"))
 		}},
 		{"authLoginPassword", access.CodeSecondFactorRequired}: {opts: requireRule, arrange: func(t *testing.T, e *env) *http.Request {
-			e.createUser(t, "alice", access.RoleUser)
-			return e.post(t, "authLoginPassword", signInBody(t, "alice"))
+			e.createUser(t, "alice@home", userRights)
+			return e.post(t, "authLoginPassword", signInBody(t, "alice@home"))
 		}},
 
 		{"authLoginPasskeyBegin", access.CodeRateLimited}: {opts: with(passkeys, limited), arrange: func(t *testing.T, e *env) *http.Request {
@@ -313,7 +313,7 @@ func publicScenarios() map[scenarioKey]scenario {
 
 		{"authLoginPasskeyFinish", access.CodeInvalidCredentials}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 			return e.loginFinish(t, func(*accesstest.PasskeyDevice) {
-				u := e.user(t, "alice")
+				u := e.user(t, "alice@home")
 				u.Enabled = false
 				if err := e.mem.UpdateUser(t.Context(), u); err != nil {
 					t.Fatalf("UpdateUser: %v", err)
@@ -336,7 +336,7 @@ func publicScenarios() map[scenarioKey]scenario {
 		}},
 		{"authLoginPasskeyFinish", access.CodeUnknownCredential}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 			return e.loginFinish(t, func(*accesstest.PasskeyDevice) {
-				u := e.user(t, "alice")
+				u := e.user(t, "alice@home")
 				creds, err := e.mem.PasskeysByUserID(t.Context(), u.ID)
 				if err != nil || len(creds) != 1 {
 					t.Fatalf("PasskeysByUserID = %d, %v", len(creds), err)
@@ -410,7 +410,7 @@ func TestPasskeyFinishCorruptStoredKey(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, passkeys)
 	r := e.loginFinish(t, func(*accesstest.PasskeyDevice) {
-		u := e.user(t, "alice")
+		u := e.user(t, "alice@home")
 		creds, err := e.mem.PasskeysByUserID(t.Context(), u.ID)
 		if err != nil || len(creds) != 1 {
 			t.Fatalf("PasskeysByUserID = %d, %v", len(creds), err)

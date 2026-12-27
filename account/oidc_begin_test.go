@@ -38,7 +38,7 @@ func anonymousCalls() map[string]anonymousCall {
 			return rec, err
 		},
 		"AcceptInviteOIDCBegin": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
-			_, rec, err := inviteBegin(t, f.svc, c, storeInvite(t, f.mem, access.RoleUser, nil))
+			_, rec, err := inviteBegin(t, f.svc, c, storeInvite(t, f.mem, userRights, nil))
 			return rec, err
 		},
 		"OIDCFinish": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
@@ -53,13 +53,13 @@ func anonymousCalls() map[string]anonymousCall {
 		"CreatePendingOIDC": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
 			rec := httptest.NewRecorder()
 			pending := anonymousPending(t, f)
-			_, err := f.svc.CreatePendingOIDC(t.Context(), c, rec, pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending), "newcomer")
+			_, err := f.svc.CreatePendingOIDC(t.Context(), c, rec, pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending), "newcomer@home")
 			return rec, err
 		},
 		"LinkPendingOIDCByAdmin": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
 			rec := httptest.NewRecorder()
 			pending := anonymousPending(t, f)
-			_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), c, rec, pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending), "alice", access.NewSecret("AAAA-AAAA-AAAA-AAAA"))
+			_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), c, rec, pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending), "alice@home", access.NewSecret("AAAA-AAAA-AAAA-AAAA"))
 			return rec, err
 		},
 	}
@@ -123,7 +123,7 @@ func TestOIDCAnonymousAdmission(t *testing.T) {
 		t.Run(name+"/charges_the_request_window", func(t *testing.T) {
 			t.Parallel()
 			f, _ := admitFixture(t, rig.provider)
-			mustOwner(t, f.mem, "owner")
+			mustOwner(t, f.mem, "owner@home")
 			if _, err := call(t, f, localClient); errors.Is(err, ratelimit.ErrRefused) {
 				t.Fatalf("first %s from an IP = %v, want admitted", name, err)
 			}
@@ -165,7 +165,7 @@ func TestOIDCSessionStartAdmission(t *testing.T) {
 	world := func(t *testing.T, provider *oidc.Provider) (*fixture, *ratelimit.Limiter, access.Principal) {
 		t.Helper()
 		f, limiter := admitFixture(t, provider)
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", userRights)
 		linkIdentity(t, f.mem, u, rig.identity())
 		return f, limiter, f.sessionPrincipal(t, u, time.Now())
 	}
@@ -259,7 +259,7 @@ func TestOIDCSessionStartAdmission(t *testing.T) {
 	t.Run("stale_session", func(t *testing.T) {
 		t.Parallel()
 		f, _ := admitFixture(t, rig.provider)
-		alice := mustUser(t, f.mem, "alice", access.RoleUser)
+		alice := mustUser(t, f.mem, "alice@home", userRights)
 		linkIdentity(t, f.mem, alice, rig.identity())
 		stale := f.sessionPrincipal(t, alice, time.Now().Add(-time.Hour))
 		calls := sessionCalls()
@@ -283,7 +283,7 @@ func TestOIDCStartBinding(t *testing.T) {
 	t.Run("link", func(t *testing.T) {
 		t.Parallel()
 		f, alice := linkFixture(t, pwOptions{})
-		bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
+		bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
 		bobSession, _ := f.signedInVia(t, bob, access.MethodPassword)
 		p, _ := f.signedInVia(t, alice, access.MethodPassword)
 		rec := httptest.NewRecorder()
@@ -370,7 +370,7 @@ func TestOIDCFinishFailureRedirect(t *testing.T) {
 			return cb
 		}},
 		{name: "invite_spent", is: is(access.ErrTokenInvalid), arrange: func(t *testing.T, f *oidcFixture, _ *access.User) callback {
-			token := storeInvite(t, f.mem, access.RoleUser, nil)
+			token := storeInvite(t, f.mem, userRights, nil)
 			cb := f.rig.inviteFlow(t, f.svc, token)
 			if _, found, err := f.mem.ConsumeOneTimeToken(t.Context(), tokenHashOf(token), time.Now()); err != nil || !found {
 				t.Fatalf("ConsumeOneTimeToken = %t, %v", found, err)
@@ -400,7 +400,7 @@ func TestOIDCFinishFailureRedirect(t *testing.T) {
 				o.rules = rulesWith(tc.rules)
 			}
 			f, alice := linkFixture(t, o)
-			mustOwner(t, f.mem, "owner")
+			mustOwner(t, f.mem, "owner@home")
 			cb := tc.arrange(t, f, alice)
 			out, target, err := finish(t, f.svc, localClient, cb)
 			if !tc.is(err) || target != tc.target || !reflect.DeepEqual(out, account.OIDCOutcome{}) {

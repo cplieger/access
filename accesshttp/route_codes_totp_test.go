@@ -47,7 +47,7 @@ func (e *env) fillEnrolments(t testing.TB) {
 	tokens := make([]access.Secret, 10000)
 	err := e.mem.Update(t.Context(), func(tx account.Tx) error {
 		for i := range tokens {
-			u := &access.User{Username: "filler" + strconv.Itoa(i), PasswordHash: hash, Role: access.RoleUser, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
+			u := &access.User{Username: "filler@home" + strconv.Itoa(i), PasswordHash: hash, Rights: userRights, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
 			if err := tx.CreateUser(t.Context(), u); err != nil {
 				return err
 			}
@@ -138,11 +138,11 @@ func (e *env) assertionProof(t testing.TB, cookie *http.Cookie, dev *accesstest.
 	return proofBody(t, SecondFactorProof{Ceremony: pc.ID, Assertion: json.RawMessage(dev.Assert(pc.Options))})
 }
 
-// recentSession stores name, a RoleUser, with a password session signed in
+// recentSession stores name, a user without users, with a password session signed in
 // now, which no sign-in rule can turn into a pending sign-in.
 func (e *env) recentSession(t testing.TB, name string) *http.Cookie {
 	t.Helper()
-	e.createUser(t, name, access.RoleUser)
+	e.createUser(t, name, userRights)
 	return e.storedSession(t, name, 0, 0)
 }
 
@@ -166,7 +166,7 @@ func totpScenarios() map[scenarioKey]scenario {
 	addProofScenarios(out)
 	out[scenarioKey{"authStepUpPassword", access.CodeSecondFactorRequired}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		cookie := e.aliceSession(t)
-		e.giveTOTP(t, "alice", e.sealer)
+		e.giveTOTP(t, "alice@home", e.sealer)
 		return e.post(t, "authStepUpPassword", jsonBody(t, PasswordRequest{Password: testPassword}), cookie)
 	}}
 	out[scenarioKey{"authPasskeys", access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: func(t *testing.T, e *env) *http.Request {
@@ -182,16 +182,16 @@ func addCodeStepScenarios(out map[scenarioKey]scenario) {
 		secret []byte
 	}
 	ready := func(t *testing.T, e *env) made {
-		e.createUser(t, "alice", access.RoleUser)
-		secret := e.giveTOTP(t, "alice", e.sealer)
-		return made{ticket: e.pendingTicket(t, "alice"), secret: secret}
+		e.createUser(t, "alice@home", userRights)
+		secret := e.giveTOTP(t, "alice@home", e.sealer)
+		return made{ticket: e.pendingTicket(t, "alice@home"), secret: secret}
 	}
 	post := func(t *testing.T, e *env, ticket, code string) *http.Request {
 		return e.post(t, route, jsonBody(t, CodeRequest{Ticket: ticket, Code: code}))
 	}
 	out[scenarioKey{route, access.CodeRateLimited}] = scenario{opts: with(totpOn, trustLimits), arrange: func(t *testing.T, e *env) *http.Request {
 		m := ready(t, e)
-		e.spendAccount(t, "alice")
+		e.spendAccount(t, "alice@home")
 		return post(t, e, m.ticket, codeNow(m.secret))
 	}}
 	out[scenarioKey{route, access.CodeAccountsUnavailable}] = closing(totpOn, func(t *testing.T, e *env) *http.Request {
@@ -209,9 +209,9 @@ func addCodeStepScenarios(out map[scenarioKey]scenario) {
 		return post(t, e, m.ticket, wrongCode(m.secret))
 	}}
 	out[scenarioKey{route, access.CodeSecondFactorUnavailable}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
-		e.createUser(t, "alice", access.RoleUser)
-		secret := e.giveTOTP(t, "alice", access.NewEphemeralSealer())
-		return post(t, e, e.pendingTicket(t, "alice"), codeNow(secret))
+		e.createUser(t, "alice@home", userRights)
+		secret := e.giveTOTP(t, "alice@home", access.NewEphemeralSealer())
+		return post(t, e, e.pendingTicket(t, "alice@home"), codeNow(secret))
 	}}
 	off := &atomic.Bool{}
 	out[scenarioKey{route, access.CodeTOTPDisabled}] = scenario{opts: with(totpOn, flag(off, func(r *account.Rules) { r.DisableTOTP = true })), arrange: func(t *testing.T, e *env) *http.Request {
@@ -219,16 +219,26 @@ func addCodeStepScenarios(out map[scenarioKey]scenario) {
 		off.Store(true)
 		return post(t, e, m.ticket, codeNow(m.secret))
 	}}
+	// A temporary password's second step whose set-credential step the app
+	// then leaves empty: password sign-in off and no passkey wired.
+	emptied := &atomic.Bool{}
+	out[scenarioKey{route, access.CodeForbidden}] = scenario{opts: with(totpOn, flag(emptied, func(r *account.Rules) { r.DisablePasswordLogin = true })), arrange: func(t *testing.T, e *env) *http.Request {
+		e.createUser(t, "alice@home", userRights)
+		secret := e.giveTOTP(t, "alice@home", e.sealer)
+		ticket := e.keptFactorTicket(t, "alice@home")
+		emptied.Store(true)
+		return post(t, e, ticket, codeNow(secret))
+	}}
 }
 
 func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 	const begin, finishRoute = "authLoginSecondPasskeyBegin", "authLoginSecondPasskeyFinish"
 	// ready is alice's ticket listing passkey, with her device.
 	ready := func(t *testing.T, e *env) (string, *accesstest.PasskeyDevice) {
-		e.createUser(t, "alice", access.RoleUser)
-		dev := e.enrol(t, "alice")
-		e.giveTOTP(t, "alice", e.sealer)
-		return e.pendingTicket(t, "alice"), dev
+		e.createUser(t, "alice@home", userRights)
+		dev := e.enrol(t, "alice@home")
+		e.giveTOTP(t, "alice@home", e.sealer)
+		return e.pendingTicket(t, "alice@home"), dev
 	}
 	beginOf := func(t *testing.T, e *env, ticket string) *http.Request {
 		return e.post(t, begin, jsonBody(t, TicketRequest{Ticket: ticket}))
@@ -275,10 +285,10 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 			return finish(e.route(t, finishRoute), pc.ID, body)
 		}
 	}
-	out[scenarioKey{finishRoute, access.CodeRateLimited}] = scenario{opts: with(opts, trustLimits), arrange: finishWith(nil, func(t *testing.T, e *env) { e.spendAccount(t, "alice") })}
+	out[scenarioKey{finishRoute, access.CodeRateLimited}] = scenario{opts: with(opts, trustLimits), arrange: finishWith(nil, func(t *testing.T, e *env) { e.spendAccount(t, "alice@home") })}
 	out[scenarioKey{finishRoute, access.CodeAccountsUnavailable}] = scenario{opts: opts, arrange: finishWith(nil, func(t *testing.T, e *env) { e.shutdown(t) })}
 	out[scenarioKey{finishRoute, access.CodeTokenInvalid}] = scenario{opts: opts, arrange: finishWith(nil, func(t *testing.T, e *env) {
-		e.setUser(t, "alice", func(u *access.User) { u.Enabled = false })
+		e.setUser(t, "alice@home", func(u *access.User) { u.Enabled = false })
 	})}
 	out[scenarioKey{finishRoute, access.CodePasskeysUnavailable}] = scenario{opts: opts, arrange: finishWith(nil, func(_ *testing.T, e *env) { e.rp.Store(nil) })}
 	out[scenarioKey{finishRoute, access.CodeCeremonyInvalid}] = scenario{opts: opts, arrange: func(t *testing.T, e *env) *http.Request {
@@ -287,11 +297,30 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 		return r
 	}}
 	out[scenarioKey{finishRoute, access.CodeUnknownCredential}] = scenario{opts: opts, arrange: finishWith(nil, func(t *testing.T, e *env) {
-		if err := e.mem.DeletePasskey(t.Context(), access.PasskeyRef{ID: e.passkeyID(t, "alice"), UserID: e.user(t, "alice").ID}); err != nil {
+		if err := e.mem.DeletePasskey(t.Context(), access.PasskeyRef{ID: e.passkeyID(t, "alice@home"), UserID: e.user(t, "alice@home").ID}); err != nil {
 			t.Fatalf("DeletePasskey: %v", err)
 		}
 	})}
 	out[scenarioKey{finishRoute, access.CodeAssertionFailed}] = scenario{opts: opts, arrange: finishWith(func([]byte) []byte { return []byte(`{}`) }, nil)}
+	// An owner sets a password only, which the app then turns off.
+	emptied := &atomic.Bool{}
+	out[scenarioKey{finishRoute, access.CodeForbidden}] = scenario{opts: with(opts, flag(emptied, func(r *account.Rules) { r.DisablePasswordLogin = true })), arrange: func(t *testing.T, e *env) *http.Request {
+		e.createUser(t, "second@home", adminRights)
+		dev := e.enrol(t, "second@home")
+		u := e.user(t, "second@home")
+		u.Owner = true
+		if err := e.mem.UpdateUser(t.Context(), u); err != nil {
+			t.Fatal(err)
+		}
+		e.giveTOTP(t, "second@home", e.sealer)
+		ticket := e.keptFactorTicket(t, "second@home")
+		pc, err := e.svc.SecondFactorPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket))
+		if err != nil {
+			t.Fatalf("SecondFactorPasskeyBegin: %v", err)
+		}
+		emptied.Store(true)
+		return finish(e.route(t, finishRoute), pc.ID, dev.Assert(pc.Options))
+	}}
 }
 
 func addStepUpCodeScenarios(out map[scenarioKey]scenario) {
@@ -302,7 +331,7 @@ func addStepUpCodeScenarios(out map[scenarioKey]scenario) {
 		if sealer == nil {
 			sealer = e.sealer
 		}
-		return cookie, e.giveTOTP(t, "alice", sealer)
+		return cookie, e.giveTOTP(t, "alice@home", sealer)
 	}
 	post := func(t *testing.T, e *env, cookie *http.Cookie, code string) *http.Request {
 		return e.post(t, route, jsonBody(t, StepUpCodeRequest{Code: code}), cookie)
@@ -314,7 +343,7 @@ func addStepUpCodeScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{route, access.CodeSessionExpired}] = scenario{opts: with(totpOn, vanishes), arrange: right}
 	out[scenarioKey{route, access.CodeRateLimited}] = scenario{opts: with(totpOn, trustLimits), arrange: func(t *testing.T, e *env) *http.Request {
 		r := right(t, e)
-		e.spendAccount(t, "alice")
+		e.spendAccount(t, "alice@home")
 		return r
 	}}
 	out[scenarioKey{route, access.CodeAccountsUnavailable}] = closing(totpOn, right)
@@ -335,7 +364,7 @@ func addStepUpCodeScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{route, access.CodeSSOOnly}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		r := right(t, e)
-		e.keepDormant(t, "alice")
+		e.keepDormant(t, "alice@home")
 		return r
 	}}
 }
@@ -344,7 +373,7 @@ func addTOTPEnrolScenarios(out map[scenarioKey]scenario) {
 	const begin, finishRoute = "authTOTPBegin", "authTOTPFinish"
 	beginOwn := func(t *testing.T, e *env) *http.Request { return e.post(t, begin, "", e.aliceSession(t)) }
 	noPassword := func(t *testing.T, e *env) {
-		e.setUser(t, "alice", func(u *access.User) { u.PasswordHash = access.Hash{} })
+		e.setUser(t, "alice@home", func(u *access.User) { u.PasswordHash = access.Hash{} })
 	}
 	out[scenarioKey{begin, access.CodeSessionExpired}] = scenario{opts: with(totpOn, vanishes), arrange: beginOwn}
 	out[scenarioKey{begin, access.CodeForbidden}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
@@ -361,7 +390,7 @@ func addTOTPEnrolScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{begin, access.CodeTOTPDisabled}] = scenario{arrange: beginOwn}
 	out[scenarioKey{begin, access.CodeSSOOnly}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		r := beginOwn(t, e)
-		e.keepDormant(t, "alice")
+		e.keepDormant(t, "alice@home")
 		return r
 	}}
 
@@ -376,7 +405,7 @@ func addTOTPEnrolScenarios(out map[scenarioKey]scenario) {
 		cookie := e.aliceSession(t)
 		var prev []byte
 		if old != nil {
-			prev = e.giveTOTP(t, "alice", old)
+			prev = e.giveTOTP(t, "alice@home", old)
 		}
 		en, err := e.svc.BeginTOTP(t.Context(), e.principal(t, cookie))
 		if err != nil {
@@ -408,7 +437,7 @@ func addTOTPEnrolScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{finishRoute, access.CodeRateLimited}] = scenario{opts: with(totpOn, trustLimits), arrange: func(t *testing.T, e *env) *http.Request {
 		en := enrolOf(t, e, e.sealer)
-		e.spendAccount(t, "alice")
+		e.spendAccount(t, "alice@home")
 		return post(t, e, en, TOTPFinishRequest{Code: codeNow(en.secret), CurrentCode: codeNow(en.prev)})
 	}}
 	out[scenarioKey{finishRoute, access.CodeBusy}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
@@ -439,7 +468,7 @@ func addTOTPEnrolScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{finishRoute, access.CodeSSOOnly}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		r := right(t, e)
-		e.keepDormant(t, "alice")
+		e.keepDormant(t, "alice@home")
 		return r
 	}}
 }
@@ -448,19 +477,19 @@ func addTOTPRemoveScenarios(out map[scenarioKey]scenario) {
 	const route = "authTOTPRemove"
 	removeWith := func(t *testing.T, e *env, body string) *http.Request {
 		cookie := e.aliceSession(t)
-		e.giveTOTP(t, "alice", e.sealer)
+		e.giveTOTP(t, "alice@home", e.sealer)
 		return e.post(t, route, body, cookie)
 	}
 	byCode := func(t *testing.T, e *env) *http.Request {
-		cookie := e.recentSession(t, "alice")
-		secret := e.giveTOTP(t, "alice", e.sealer)
+		cookie := e.recentSession(t, "alice@home")
+		secret := e.giveTOTP(t, "alice@home", e.sealer)
 		return e.post(t, route, proofBody(t, SecondFactorProof{Code: codeNow(secret)}), cookie)
 	}
 	out[scenarioKey{route, access.CodeSessionExpired}] = scenario{opts: with(totpOn, vanishes), arrange: byCode}
 	out[scenarioKey{route, access.CodeRecentAuthRequired}] = scenario{opts: with(totpOn, envOptions{rules: func(r *account.Rules) { r.DisableTOTP = true }}), arrange: func(t *testing.T, e *env) *http.Request {
-		e.createUser(t, "alice", access.RoleUser)
-		e.giveTOTP(t, "alice", e.sealer)
-		return e.post(t, route, "", e.staleSession(t, "alice"))
+		e.createUser(t, "alice@home", userRights)
+		e.giveTOTP(t, "alice@home", e.sealer)
+		return e.post(t, route, "", e.staleSession(t, "alice@home"))
 	}}
 	out[scenarioKey{route, access.CodeAccountsUnavailable}] = closing(totpOn, byCode)
 	out[scenarioKey{route, access.CodeLastMethod}] = scenario{opts: with(totpOn, envOptions{rules: func(r *account.Rules) { r.RequireSecondFactor, r.HTTPSOrigin = true, testOrigin }}), arrange: byCode}
@@ -477,15 +506,15 @@ func addTOTPRemoveScenarios(out map[scenarioKey]scenario) {
 func addRecoveryCodeScenarios(out map[scenarioKey]scenario) {
 	const route = "authRecoveryCodeRegenerate"
 	byCode := func(t *testing.T, e *env) *http.Request {
-		cookie := e.recentSession(t, "alice")
-		secret := e.giveTOTP(t, "alice", e.sealer)
-		e.giveRecoveryCode(t, "alice")
+		cookie := e.recentSession(t, "alice@home")
+		secret := e.giveTOTP(t, "alice@home", e.sealer)
+		e.giveRecoveryCode(t, "alice@home")
 		return e.post(t, route, proofBody(t, SecondFactorProof{Code: codeNow(secret)}), cookie)
 	}
 	out[scenarioKey{route, access.CodeSessionExpired}] = scenario{opts: with(totpOn, vanishes), arrange: byCode}
 	out[scenarioKey{route, access.CodeSSOOnly}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		r := byCode(t, e)
-		e.keepDormant(t, "alice")
+		e.keepDormant(t, "alice@home")
 		return r
 	}}
 	out[scenarioKey{route, access.CodeBusy}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
@@ -495,8 +524,8 @@ func addRecoveryCodeScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{route, access.CodeAccountsUnavailable}] = closing(totpOn, byCode)
 	out[scenarioKey{route, access.CodeNotFound}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
-		cookie := e.recentSession(t, "alice")
-		secret := e.giveTOTP(t, "alice", e.sealer)
+		cookie := e.recentSession(t, "alice@home")
+		secret := e.giveTOTP(t, "alice@home", e.sealer)
 		return e.post(t, route, proofBody(t, SecondFactorProof{Code: codeNow(secret)}), cookie)
 	}}
 }
@@ -514,12 +543,12 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 	// hold is alice's recent session holding a passkey on dev, a spare
 	// passkey, and a TOTP record sealed under sealer (e.sealer when nil).
 	hold := func(t *testing.T, e *env, sealer *access.Sealer) held {
-		dev := e.enrolFrom(t, e.recentSession(t, "alice"))
-		cookie := e.storedSession(t, "alice", 0, 0) // the registration rotated the first
-		devID := e.passkeyID(t, "alice")
-		e.addPasskeyFor(t, "alice")
+		dev := e.enrolFrom(t, e.recentSession(t, "alice@home"))
+		cookie := e.storedSession(t, "alice@home", 0, 0) // the registration rotated the first
+		devID := e.passkeyID(t, "alice@home")
+		e.addPasskeyFor(t, "alice@home")
 		var target int64
-		creds, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID)
+		creds, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice@home").ID)
 		if err != nil {
 			t.Fatalf("PasskeysByUserID: %v", err)
 		}
@@ -531,7 +560,7 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 		if sealer == nil {
 			sealer = e.sealer
 		}
-		return held{cookie: cookie, dev: dev, target: target, secret: e.giveTOTP(t, "alice", sealer)}
+		return held{cookie: cookie, dev: dev, target: target, secret: e.giveTOTP(t, "alice@home", sealer)}
 	}
 	routes := map[string]func(t *testing.T, e *env, h held, body string) *http.Request{
 		"authTOTPRemove": func(t *testing.T, e *env, h held, body string) *http.Request {
@@ -544,7 +573,7 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 			return e.at(t, "authPasskeyRemove", strconv.FormatInt(h.target, 10), body, h.cookie)
 		},
 		"authRecoveryCodeRegenerate": func(t *testing.T, e *env, h held, body string) *http.Request {
-			e.giveRecoveryCode(t, "alice")
+			e.giveRecoveryCode(t, "alice@home")
 			return e.post(t, "authRecoveryCodeRegenerate", body, h.cookie)
 		},
 	}
@@ -561,7 +590,7 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 			build: func(t *testing.T, _ *env, h held) string {
 				return proofBody(t, SecondFactorProof{Code: codeNow(h.secret)})
 			},
-			after: func(t *testing.T, e *env) { e.spendAccount(t, "alice") },
+			after: func(t *testing.T, e *env) { e.spendAccount(t, "alice@home") },
 		},
 		{code: access.CodeInvalidBody, build: func(*testing.T, *env, held) string { return "{}" }},
 		{code: access.CodeCodeInvalid, build: func(t *testing.T, _ *env, h held) string {
@@ -591,7 +620,7 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 		}},
 		{code: access.CodeUnknownCredential, build: func(t *testing.T, e *env, h held) string {
 			body := e.assertionProof(t, h.cookie, h.dev)
-			creds, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID)
+			creds, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice@home").ID)
 			if err != nil {
 				t.Fatalf("PasskeysByUserID: %v", err)
 			}

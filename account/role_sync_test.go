@@ -12,28 +12,28 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// TestSyncRoleNeedsAnUnprivilegedBase: OpenID Connect Core 1.0 section 5.1
-// makes every claim optional, and under SyncRole an absent or unreadable
-// role claim maps to the base role, so standard rule 1.12 ("a missing or
-// unreadable role claim MUST refuse the privileged access it would grant")
+// TestSyncRightsNeedsAnUnprivilegedBase: OpenID Connect Core 1.0 section 5.1
+// makes every claim optional, and under SyncRights an absent or unreadable
+// rights claim maps to the base rights, so standard rule 1.12 ("a missing or
+// unreadable rights claim MUST refuse the privileged access it would grant")
 // needs that base to be unprivileged: Validate, New and CheckRules refuse
-// SyncRole with a base role of admin, as a *RulesError on Provisioning.
-func TestSyncRoleNeedsAnUnprivilegedBase(t *testing.T) {
+// SyncRights with a base rights of admin, as a *RulesError on Provisioning.
+func TestSyncRightsNeedsAnUnprivilegedBase(t *testing.T) {
 	t.Parallel()
-	with := func(role access.Role) account.Rules {
-		return account.Rules{Provisioning: account.Provisioning{Role: role, RoleClaim: "groups", AdminValues: []string{"ops"}, SyncRole: true}}
+	with := func(rights []string) account.Rules {
+		return account.Rules{Provisioning: account.Provisioning{Rights: rights, RightsClaim: "groups", RightsByValue: map[string][]string{"ops": adminRights}, SyncRights: true}}
 	}
 	onProvisioning := func(err error) bool {
 		re, ok := errors.AsType[*account.RulesError](err)
 		return ok && re.Field == "Provisioning" && errors.Is(err, account.ErrRulesInvalid)
 	}
-	admin := with(access.RoleAdmin)
+	admin := with(adminRights)
 	if err := admin.Validate(); !onProvisioning(err) {
-		t.Errorf("Validate(SyncRole, Role admin) = %v, want a *RulesError on Provisioning", err)
+		t.Errorf("Validate(SyncRights, Role admin) = %v, want a *RulesError on Provisioning", err)
 	}
 	f := newSF(t, account.Rules{}, pwOptions{})
 	if err := f.svc.CheckRules(t.Context(), f.mem, admin); !onProvisioning(err) {
-		t.Errorf("CheckRules(SyncRole, Role admin) = %v, want a *RulesError on Provisioning", err)
+		t.Errorf("CheckRules(SyncRights, Role admin) = %v, want a *RulesError on Provisioning", err)
 	}
 	cfg := ownAuthenticator(t, f.cfg)
 	cfg.Rules = func() account.Rules { return admin }
@@ -41,34 +41,34 @@ func TestSyncRoleNeedsAnUnprivilegedBase(t *testing.T) {
 		if svc != nil {
 			_ = svc.Shutdown(t.Context())
 		}
-		t.Errorf("New(SyncRole, Role admin) = %v, want a *RulesError on Provisioning", err)
+		t.Errorf("New(SyncRights, Role admin) = %v, want a *RulesError on Provisioning", err)
 	}
-	for _, role := range []access.Role{"", access.RoleUser} {
-		r := with(role)
+	for _, rights := range [][]string{nil, userRights} {
+		r := with(rights)
 		if err := r.Validate(); err != nil {
-			t.Errorf("Validate(SyncRole, Role %q) = %v, want nil", role, err)
+			t.Errorf("Validate(SyncRights, Role %q) = %v, want nil", rights, err)
 		}
 		if err := f.svc.CheckRules(t.Context(), f.mem, r); err != nil {
-			t.Errorf("CheckRules(SyncRole, Role %q) = %v, want nil", role, err)
+			t.Errorf("CheckRules(SyncRights, Role %q) = %v, want nil", rights, err)
 		}
 	}
-	if err := (account.Rules{Provisioning: account.Provisioning{Role: access.RoleAdmin, Enabled: true}}).Validate(); err != nil {
-		t.Errorf("Validate(Role admin without SyncRole) = %v, want nil", err)
+	if err := (account.Rules{Provisioning: account.Provisioning{Rights: adminRights, Enabled: true}}).Validate(); err != nil {
+		t.Errorf("Validate(Role admin without SyncRights) = %v, want nil", err)
 	}
 }
 
 // syncPath is one way a linked account signs in by single sign-on under
-// SyncRole: it returns the session the path leaves signed in.
+// SyncRights: it returns the session the path leaves signed in.
 type syncPath func(t *testing.T, raw string) (f *oidcFixture, alice *access.User, phone access.Session, signed func() access.Session)
 
-// TestRoleSyncOnEveryPath: standard rule 1.12 ("With SyncRole, a sign-in whose
-// role claim is missing or unreadable takes the base role, and a change of role
+// TestRoleSyncOnEveryPath: standard rule 1.12 ("With SyncRights, a sign-in whose
+// rights claim is missing or unreadable takes the base rights, and a change of rights
 // ends the user's other sessions in the same write") on each single sign-on
 // path that signs a linked account in: a sign-in, the admin link's recovery
 // sign-in and a step-up, the only single sign-on renewal. A claim absent, null,
 // of another shape (OpenID Connect Core 1.0 section 5.1) or without the admin
 // value demotes a linked admin, whose demotion withdraws the open admin
-// invite; the admin value keeps the role, every session and the invite.
+// invite; the admin value keeps the rights, every session and the invite.
 func TestRoleSyncOnEveryPath(t *testing.T) {
 	t.Parallel()
 	paths := map[string]syncPath{
@@ -79,30 +79,30 @@ func TestRoleSyncOnEveryPath(t *testing.T) {
 	claims := []struct {
 		name string
 		raw  string // the groups claim; empty is absent
-		want access.Role
+		want []string
 	}{
-		{name: "absent", want: access.RoleUser},
-		{name: "null", raw: `null`, want: access.RoleUser},
-		{name: "number", raw: `7`, want: access.RoleUser},
-		{name: "no_admin_value", raw: `["staff"]`, want: access.RoleUser},
-		{name: "admin_value", raw: `["ops"]`, want: access.RoleAdmin},
+		{name: "absent", want: userRights},
+		{name: "null", raw: `null`, want: userRights},
+		{name: "number", raw: `7`, want: userRights},
+		{name: "no_admin_value", raw: `["staff"]`, want: userRights},
+		{name: "admin_value", raw: `["ops"]`, want: adminRights},
 	}
 	for pathName, path := range paths {
 		for _, tc := range claims {
 			t.Run(pathName+"/"+tc.name, func(t *testing.T) {
 				t.Parallel()
 				f, alice, phone, signed := path(t, tc.raw)
-				invite := storeInvite(t, f.mem, access.RoleAdmin, nil)
+				invite := storeInvite(t, f.mem, adminRights, nil)
 				mark, generation := len(f.events.all()), storedUser(t, f.mem, alice.ID).RecoveryGeneration
 				sess := signed()
-				if got := storedUser(t, f.mem, alice.ID).Role; got != tc.want {
-					t.Errorf("alice's role = %s, want %s", got, tc.want)
+				if got := storedUser(t, f.mem, alice.ID).Rights; !slices.Equal(got, tc.want) {
+					t.Errorf("alice's rights = %s, want %s", got, tc.want)
 				}
-				demoted := tc.want != access.RoleAdmin
+				demoted := !slices.Equal(tc.want, adminRights)
 				// Raised, it ends a temporary password's step already open
 				// (TestTicketRecoveryGeneration).
 				if raised := storedUser(t, f.mem, alice.ID).RecoveryGeneration > generation; demoted && !raised {
-					t.Errorf("the change of role left alice's RecoveryGeneration at %d", generation)
+					t.Errorf("the change of rights left alice's RecoveryGeneration at %d", generation)
 				}
 				if usable := inviteUsable(t, f.mem, invite); usable == demoted {
 					t.Errorf("the open admin invite is usable: %t, want %t", usable, !demoted)
@@ -124,18 +124,18 @@ func TestRoleSyncOnEveryPath(t *testing.T) {
 				var kinds []account.EventKind
 				for _, ev := range f.events.all()[mark:] {
 					kinds = append(kinds, ev.Kind)
-					if ev.Kind == account.EventRoleSynced {
+					if ev.Kind == account.EventRightsSynced {
 						synced = append(synced, ev)
 					}
 				}
 				switch {
 				case !demoted && len(synced) != 0:
-					t.Errorf("role_synced = %+v, want none for a kept role", synced)
-				case demoted && (len(synced) != 1 || synced[0].UserID != alice.ID || synced[0].Role != tc.want || !slices.Equal(synced[0].SessionIDs, []string{phone.ID})):
+					t.Errorf("role_synced = %+v, want none for a kept rights", synced)
+				case demoted && (len(synced) != 1 || synced[0].UserID != alice.ID || !slices.Equal(synced[0].Removed, onlyUsers) || synced[0].Added != nil || !slices.Equal(synced[0].SessionIDs, []string{phone.ID})):
 					t.Errorf("role_synced = %+v, want one for alice to %s naming the phone's session %s", synced, tc.want, phone.ID)
 				}
 				if pathName == "step_up" && demoted {
-					synced, stepped := slices.Index(kinds, account.EventRoleSynced), slices.Index(kinds, account.EventSteppedUp)
+					synced, stepped := slices.Index(kinds, account.EventRightsSynced), slices.Index(kinds, account.EventSteppedUp)
 					if synced < 0 || stepped < synced {
 						t.Errorf("events = %v, want role_synced before stepped_up", kinds)
 					}
@@ -145,17 +145,17 @@ func TestRoleSyncOnEveryPath(t *testing.T) {
 	}
 }
 
-// syncRules maps the groups claim's "ops" to an admin with the base role
+// syncRules maps the groups claim's "ops" to an admin with the base rights
 // user, syncing at each sign-in.
 func syncRules(r *account.Rules) {
-	r.Provisioning = account.Provisioning{Enabled: r.Provisioning.Enabled, RoleClaim: "groups", AdminValues: []string{"ops"}, SyncRole: true}
+	r.Provisioning = account.Provisioning{Enabled: r.Provisioning.Enabled, Rights: userRights, RightsClaim: "groups", RightsByValue: map[string][]string{"ops": adminRights}, SyncRights: true}
 }
 
 // linkedAdmin is alice made an admin linked to id, with a live phone
 // session.
 func linkedAdmin(t *testing.T, f *oidcFixture, alice *access.User, id access.OIDCIdentity) (*access.User, access.Session) {
 	t.Helper()
-	alice.Role = access.RoleAdmin
+	alice.Rights = adminRights
 	linkIdentity(t, f.mem, alice, id)
 	phone := liveSession(t, alice)
 	f.principalOf(t, &phone)
@@ -164,15 +164,15 @@ func linkedAdmin(t *testing.T, f *oidcFixture, alice *access.User, id access.OID
 
 func syncSignIn(t *testing.T, raw string) (*oidcFixture, *access.User, access.Session, func() access.Session) {
 	f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: groupsClaim(raw)}), pwOptions{rules: rulesWith(syncRules)})
-	mustOwner(t, f.mem, "root")
-	alice, phone := linkedAdmin(t, f, passwordUser(t, f.mem, f.hasher, "alice", goodPassword), f.rig.identity())
+	mustOwner(t, f.mem, "root@home")
+	alice, phone := linkedAdmin(t, f, passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword), f.rig.identity())
 	return f, alice, phone, func() access.Session {
 		out, err := f.complete(t, localClient, f.signInFlow(t))
 		if err != nil || out.Kind != account.OutcomeSignedIn {
 			t.Fatalf("OIDCFinish = %+v, %v; want SignedIn", out, err)
 		}
-		if out.SignedIn.User.Role != storedUser(t, f.mem, alice.ID).Role {
-			t.Errorf("the sign-in answered role %s, want the stored one", out.SignedIn.User.Role)
+		if !slices.Equal(out.SignedIn.User.Rights, storedUser(t, f.mem, alice.ID).Rights) {
+			t.Errorf("the sign-in answered role %s, want the stored one", out.SignedIn.User.Rights)
 		}
 		return out.SignedIn.Session
 	}
@@ -183,7 +183,7 @@ func syncSignIn(t *testing.T, raw string) (*oidcFixture, *access.User, access.Se
 // sign-in with the temporary password.
 func syncAdminLink(t *testing.T, raw string) (*oidcFixture, *access.User, access.Session, func() access.Session) {
 	f, alice := recoverFixture(t, "alice-new", accesstest.IdPOptions{Groups: groupsClaim(raw)}, syncRules)
-	alice.Role = access.RoleAdmin
+	alice.Rights = adminRights
 	if err := f.mem.UpdateUser(t.Context(), alice); err != nil {
 		t.Fatalf("UpdateUser(admin): %v", err)
 	}
@@ -199,23 +199,23 @@ func syncAdminLink(t *testing.T, raw string) (*oidcFixture, *access.User, access
 		t.Fatalf("the recovery's OIDCFinish = %+v, %v, pending cookie %v; want NotLinked with the cookie", out, err, cookie)
 	}
 	return f, storedUser(t, f.mem, alice.ID), phone, func() access.Session {
-		in, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "alice", issued.Password)
+		in, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "alice@home", issued.Password)
 		if err != nil {
 			t.Fatalf("LinkPendingOIDCByAdmin = %v", err)
 		}
-		if in.User.Role != storedUser(t, f.mem, alice.ID).Role {
-			t.Errorf("the admin link answered role %s, want the stored one", in.User.Role)
+		if !slices.Equal(in.User.Rights, storedUser(t, f.mem, alice.ID).Rights) {
+			t.Errorf("the admin link answered role %s, want the stored one", in.User.Rights)
 		}
 		return in.Session
 	}
 }
 
 // syncStepUp steps alice's own session up through single sign-on; the
-// stepped-up session must then authenticate under the synced role.
+// stepped-up session must then authenticate under the synced rights.
 func syncStepUp(t *testing.T, raw string) (*oidcFixture, *access.User, access.Session, func() access.Session) {
 	f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: groupsClaim(raw)}), pwOptions{rules: rulesWith(syncRules)})
-	mustOwner(t, f.mem, "root")
-	alice, phone := linkedAdmin(t, f, passwordUser(t, f.mem, f.hasher, "alice", goodPassword), f.rig.identity())
+	mustOwner(t, f.mem, "root@home")
+	alice, phone := linkedAdmin(t, f, passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword), f.rig.identity())
 	own := liveSession(t, alice)
 	own.AuthTime = time.Now().Add(-time.Hour)
 	p, _ := f.principalOf(t, &own)
@@ -224,7 +224,7 @@ func syncStepUp(t *testing.T, raw string) (*oidcFixture, *access.User, access.Se
 		if err != nil || out.Kind != account.OutcomeSteppedUp {
 			t.Fatalf("the step-up's OIDCFinish = %+v, %v; want SteppedUp", out, err)
 		}
-		if got, want := f.principal(t, out.Issued.Token).User.Role, storedUser(t, f.mem, alice.ID).Role; got != want {
+		if got, want := f.principal(t, out.Issued.Token).User.Rights, storedUser(t, f.mem, alice.ID).Rights; !slices.Equal(got, want) {
 			t.Errorf("the stepped-up session authenticates as %s, want %s", got, want)
 		}
 		return out.Issued.Session

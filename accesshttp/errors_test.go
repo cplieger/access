@@ -40,7 +40,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "https_required", err: access.ErrHTTPSRequired, code: "auth_https_required"},
 		{name: "recent_auth", err: access.ErrRecentAuthRequired, code: "auth_recent_auth_required"},
 		{name: "person_required", err: account.ErrSessionRequired, code: "person_required"},
-		{name: "scope_required", err: account.ErrScopeRequired, code: "auth_scope_required"},
+		{name: "right_required", err: &account.RightError{Right: access.RightUsers}, code: "auth_right_required"},
 		{name: "policy", err: &account.PolicyError{Op: account.OpCreateUser, Reason: "admin_target"}, code: "auth_forbidden", reason: "admin_target"},
 		{name: "wrapped_policy", err: wrapped(&account.PolicyError{Reason: "other_user"}), code: "auth_forbidden", reason: "other_user"},
 		{name: "rate_limited", err: &ratelimit.RefusedError{Dimension: "ip", RetryAfter: time.Second}, code: "rate_limited"},
@@ -83,7 +83,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "already_linked", err: account.ErrAlreadyLinked, code: "auth_already_linked"},
 		{name: "cross_origin", err: errCrossOrigin, code: "auth_cross_origin"},
 		{name: "duplicate_credential", err: account.ErrDuplicateCredential, code: "auth_duplicate_credential"},
-		{name: "unknown_scope", err: account.ErrUnknownScope, code: "auth_unknown_scope"},
+		{name: "unknown_right", err: account.ErrUnknownRight, code: "auth_unknown_right"},
 		{name: "passkeys_unavailable", err: account.ErrPasskeysUnavailable, code: "auth_passkeys_unavailable"},
 		{name: "origin_refused", err: &access.OriginError{Reason: access.OriginRejectNotAllowlisted}, code: "auth_origin_refused", reason: "not_allowlisted"},
 		{name: "ceremony_invalid", err: access.ErrCeremonyInvalid, code: "auth_ceremony_invalid"},
@@ -314,5 +314,27 @@ func TestClientGoneIsNotContractBreak(t *testing.T) {
 				t.Errorf("%d contract-break logs, want %d", n, tc.breaks)
 			}
 		})
+	}
+}
+
+// ownersNeedUsers refuses every change of owner for want of a right.
+type ownersNeedUsers struct{ account.RightsPolicy }
+
+func (p ownersNeedUsers) Authorize(ctx context.Context, d account.Decision) error {
+	if d.Op == account.OpSetOwner {
+		return &account.PolicyError{Op: d.Op, Reason: account.ReasonRightRequired, Right: access.RightUsers}
+	}
+	return p.RightsPolicy.Authorize(ctx, d)
+}
+
+// An app's own Policy may ask a right of an operation access asks none of:
+// the route answers it with a code it lists.
+func TestPolicyRightOnARouteWithoutOne(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, envOptions{edit: func(c *account.Config) { c.Policy = ownersNeedUsers{} }})
+	root := e.rootSession(t)
+	got := e.requireRefused(t, do(e.route(t, "authAdminOwner"), e.at(t, "authAdminOwner", e.userID(t, "alice@home"), `{"owner":true}`, root)), access.CodeForbidden)
+	if got.Reason != account.ReasonRightRequired || got.Right != access.RightUsers {
+		t.Errorf("reason %q and right %q, want right_required and users", got.Reason, got.Right)
 	}
 }

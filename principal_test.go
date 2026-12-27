@@ -22,10 +22,10 @@ func TestPrincipalPrinting(t *testing.T) {
 		marker = "4242"
 	)
 	p := Principal{
-		User:       &User{ID: 7, Username: "alice", Role: RoleUser, PasswordHash: NewHash(known)},
+		User:       &User{ID: 7, Username: "alice", Rights: userRights, PasswordHash: NewHash(known)},
 		Method:     MethodAPIKey,
 		KeyID:      4242,
-		Scopes:     []string{"read"},
+		Rights:     []string{"read"},
 		SessionID:  "sess-1",
 		credential: NewHash(known),
 		source:     sourceSession,
@@ -58,9 +58,9 @@ func TestPrincipalPrinting(t *testing.T) {
 // principalFields are the text fields a principal reaches that hold no
 // secret: its own identifiers and enums, and its user's (recordFields).
 var principalFields = []string{
-	"access.Principal.Method", "access.Principal.SessionID", "access.Principal.Scopes",
+	"access.Principal.Method", "access.Principal.SessionID", "access.Principal.Rights",
 	"access.Principal.KeyLabel",
-	"access.User.Username", "access.User.Email", "access.User.DisplayName", "access.User.Role",
+	"access.User.Username", "access.User.DisplayName", "access.User.Rights",
 	"access.User.WebAuthnHandle", "access.OIDCIdentity.Issuer", "access.OIDCIdentity.Subject",
 }
 
@@ -68,11 +68,11 @@ func TestPrincipalLogValue(t *testing.T) {
 	t.Parallel()
 	p := Principal{
 		User: &User{ID: 5}, Method: MethodPassword, SessionID: "sid",
-		KeyID: 3, Scopes: []string{"read"}, credential: NewHash("h"),
+		KeyID: 3, Rights: []string{"read"}, credential: NewHash("h"),
 	}
 	want := map[string]any{
 		"method": "password", "user_id": int64(5), "session_id": "sid",
-		"key_id": int64(3), "scopes": []string{"read"},
+		"key_id": int64(3), "rights": []string{"read"},
 	}
 	if got := logAttrs(t, p); !reflect.DeepEqual(got, want) {
 		t.Errorf("LogValue() = %v, want %v", got, want)
@@ -113,13 +113,6 @@ func TestPrincipalAccessors(t *testing.T) {
 			}
 		})
 	}
-	t.Run("HasScope", func(t *testing.T) {
-		t.Parallel()
-		p := Principal{Scopes: []string{"read", "write"}}
-		if !p.HasScope("write") || p.HasScope("admin") || (Principal{}).HasScope("") {
-			t.Errorf("HasScope over %v answered wrongly", p.Scopes)
-		}
-	})
 }
 
 type labelVerifier struct{ p Principal }
@@ -144,7 +137,7 @@ func (v labelVerifier) Recheck(context.Context, Principal) (Principal, bool, err
 func TestPrincipalKeyIdentity(t *testing.T) {
 	t.Parallel()
 	f := newChainFixture(t)
-	label := Principal{User: &User{ID: 900, Enabled: true}, Method: MethodAPIKey, KeyID: f.keyID, Scopes: []string{"read"}, credential: APIKeyHash(f.key)}
+	label := Principal{User: &User{ID: 900, Enabled: true}, Method: MethodAPIKey, KeyID: f.keyID, Rights: []string{"read"}, credential: APIKeyHash(f.key)}
 	a := mustAuthenticator(t, f.store, Config{Verifier: labelVerifier{p: label}})
 	key := mustAuthenticate(t, a, bearerRequest(f.key))
 	session := mustAuthenticate(t, a, withSession(bearerRequest(""), f.session))

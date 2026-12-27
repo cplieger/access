@@ -184,8 +184,8 @@ func TestDiagnosticsCarryNoForeignText(t *testing.T) {
 		p := newPW(t, pwOptions{edit: func(c *account.Config) {
 			c.OnEvent = func(account.Event) { panic(errForeign) }
 		}})
-		passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		if _, err := p.login(t.Context(), localClient, "alice", goodPassword); err != nil {
+		passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+		if _, err := p.login(t.Context(), localClient, "alice@home", goodPassword); err != nil {
 			t.Fatalf("PasswordLogin: %v", err)
 		}
 		requireNoForeignText(t, p.logs)
@@ -195,10 +195,8 @@ func TestDiagnosticsCarryNoForeignText(t *testing.T) {
 		name, field string
 		rules       account.Rules
 	}{
-		{"rules_origin", "HTTPSOrigin", account.Rules{HTTPSOrigin: "https://access:hunter2@app.example.com"}}, // gitleaks:allow (test fixture)
-		{"rules_scope", "Scopes", account.Rules{Scopes: []string{"read", "hunter2 \"x\""}}},
+		{"rules_origin", "HTTPSOrigin", account.Rules{HTTPSOrigin: "https://access:hunter2@app.example.com"}},    // gitleaks:allow (test fixture)
 		{"rules_origins", "Origins", account.Rules{Origins: []string{"https://access:hunter2@app.example.com"}}}, // gitleaks:allow (test fixture)
-		{"rules_role", "Provisioning", account.Rules{Provisioning: account.Provisioning{Role: "hunter2"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := tc.rules.Validate()

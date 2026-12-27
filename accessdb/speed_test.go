@@ -14,7 +14,7 @@ import (
 func BenchmarkRequest(b *testing.B) {
 	s := newStoreB(b)
 	d := accesstest.Direct(s)
-	u := &access.User{Username: "alice", Role: access.RoleUser, Enabled: true}
+	u := &access.User{Username: "alice", Rights: []string{"read"}, Enabled: true}
 	if err := d.CreateUser(b.Context(), u); err != nil {
 		b.Fatal(err)
 	}

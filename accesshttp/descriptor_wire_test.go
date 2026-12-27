@@ -46,8 +46,8 @@ func TestDescriptorWireFacts(t *testing.T) {
 func TestPublishedContractCompletesAPasskeySignIn(t *testing.T) {
 	for _, withHeaders := range []bool{true, false} {
 		e := newEnv(t, envOptions{passkeys: true})
-		e.createUser(t, "alice", access.RoleUser)
-		dev := e.enrol(t, "alice")
+		e.createUser(t, "alice@home", userRights)
+		dev := e.enrol(t, "alice@home")
 		begin, fin := e.route(t, "authLoginPasskeyBegin"), e.route(t, "authLoginPasskeyFinish")
 		w := do(begin, request(begin, ""))
 		if w.Code != begin.Status {

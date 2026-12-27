@@ -10,13 +10,13 @@ import (
 	"github.com/cplieger/access"
 )
 
-// Write sets Cache-Control: no-store, a's challenge for e.Code with scope,
+// Write sets Cache-Control: no-store, a's challenge for e,
 // and, when e.RetryAfter is set, Retry-After in whole seconds rounded up;
 // then it hands e to write.
-func Write(w http.ResponseWriter, r *http.Request, a *access.Authenticator, write access.ErrorWriter, e access.Error, scope string) {
+func Write(w http.ResponseWriter, r *http.Request, a *access.Authenticator, write access.ErrorWriter, e access.Error) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
-	a.Challenge(h, e, scope)
+	a.Challenge(h, e)
 	if e.RetryAfter > 0 {
 		h.Set("Retry-After", strconv.FormatInt(int64((e.RetryAfter-1)/time.Second)+1, 10))
 	}

@@ -32,7 +32,7 @@ func TestStateRoute(t *testing.T) {
 			absent: []string{`"https_origin"`, `"oidc":`},
 		},
 		{
-			name: "plain", origin: plainOrigin,
+			name: "plain@home", origin: plainOrigin,
 			want: StateResponse{
 				SSO:           account.SSONameAlongside,
 				Registration:  account.RegistrationNameOff,

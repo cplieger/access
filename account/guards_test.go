@@ -12,131 +12,62 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-const (
-	adminScope = "admin"
-	usersScope = "manage_users"
-	keysScope  = "create_keys"
-)
-
 // principals are one of each kind a guard meets, for one admin user.
 type principals struct {
 	fresh, stale, bypass, zero access.Principal
-	custom                     access.Principal // every scope, through a custom verifier
+	custom                     access.Principal // every right, through a custom verifier
 	customLabelledKey          access.Principal
 	keys                       map[string]access.Principal
-	unscoped                   access.Principal
+	outlived                   access.Principal // a key with users whose user has it no more
 }
 
 func newPrincipals(t *testing.T, f *fixture) principals {
 	t.Helper()
-	u := mustUser(t, f.mem, "owner", access.RoleAdmin)
+	u := mustUser(t, f.mem, "owner@home", adminRights)
 	ps := principals{
 		fresh:             f.sessionPrincipal(t, u, time.Now()),
 		stale:             f.sessionPrincipal(t, u, time.Now().Add(-time.Hour)),
 		bypass:            f.bypassPrincipal(t),
-		custom:            f.customPrincipal(t, "agent", 0, adminScope, usersScope, keysScope),
-		customLabelledKey: f.customPrincipal(t, access.MethodAPIKey, 77, adminScope, usersScope, keysScope),
+		custom:            f.customPrincipal(t, "agent", 0, access.RightUsers, access.RightAPIKeys),
+		customLabelledKey: f.customPrincipal(t, access.MethodAPIKey, 77, access.RightUsers, access.RightAPIKeys),
 		keys:              map[string]access.Principal{},
 	}
-	for _, s := range []string{adminScope, usersScope, keysScope} {
+	for _, s := range []string{access.RightUsers, access.RightAPIKeys} {
 		ps.keys[s] = f.keyPrincipal(t, u, s)
 	}
-	ps.unscoped = f.keyPrincipal(t, u)
+	ps.outlived = f.keyPrincipal(t, mustUser(t, f.mem, "former@home", userRights), access.RightUsers)
 	return ps
 }
 
-func TestRequireKeyScopeMatrix(t *testing.T) {
+func TestKeyRightGuards(t *testing.T) {
 	t.Parallel()
-	for name, scope := range map[string]string{"scope_set": adminScope, "scope_empty": ""} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			f := newFixture(t, options{edit: func(c *account.Config) { c.AdminScope = scope }})
-			ps := newPrincipals(t, f)
-			keyAnswer, otherAnswer := error(nil), account.ErrScopeRequired
-			if scope == "" {
-				keyAnswer, otherAnswer = account.ErrSessionRequired, account.ErrSessionRequired
-			}
-			for _, tc := range []struct {
-				want error
-				name string
-				p    access.Principal
-			}{
-				{name: "fresh_session", p: ps.fresh},
-				{name: "stale_session", p: ps.stale},
-				{name: "admin_scope_key", p: ps.keys[adminScope], want: keyAnswer},
-				{name: "users_scope_key", p: ps.keys[usersScope], want: otherAnswer},
-				{name: "keys_scope_key", p: ps.keys[keysScope], want: otherAnswer},
-				{name: "unscoped_key", p: ps.unscoped, want: otherAnswer},
-				{name: "custom_every_scope", p: ps.custom, want: otherAnswer},
-				{name: "custom_labelled_key", p: ps.customLabelledKey, want: otherAnswer},
-				{name: "bypass", p: ps.bypass, want: otherAnswer},
-				{name: "zero", p: ps.zero, want: otherAnswer},
-			} {
-				if err := f.svc.RequireKeyScope(tc.p, scope); !errors.Is(err, tc.want) || (tc.want == nil && err != nil) {
-					t.Errorf("%s: RequireKeyScope = %v, want %v", tc.name, err, tc.want)
-				}
-			}
-		})
-	}
-}
-
-func TestRequireKeyPermissionMatrix(t *testing.T) {
-	t.Parallel()
+	f := newFixture(t, options{})
+	ps := newPrincipals(t, f)
 	for _, tc := range []struct {
-		name  string
-		scope string // the permission under test
-		set   bool
+		name         string
+		p            access.Principal
+		want, recent error // of RequireKeyRight and RequireRecentOrKeyRight
 	}{
-		{name: "manage_users_set", scope: usersScope, set: true},
-		{name: "manage_users_empty", scope: usersScope},
-		{name: "create_keys_set", scope: keysScope, set: true},
-		{name: "create_keys_empty", scope: keysScope},
+		{name: "fresh_session", p: ps.fresh},
+		{name: "stale_session", p: ps.stale, recent: access.ErrRecentAuthRequired},
+		{name: "key_with_the_right", p: ps.keys[access.RightUsers]},
+		{name: "key_with_another", p: ps.keys[access.RightAPIKeys], want: account.ErrRightRequired, recent: account.ErrRightRequired},
+		{name: "key_whose_user_lacks_it", p: ps.outlived, want: account.ErrRightRequired, recent: account.ErrRightRequired},
+		{name: "custom_every_right", p: ps.custom, want: account.ErrSessionRequired, recent: account.ErrSessionRequired},
+		{name: "custom_labelled_key", p: ps.customLabelledKey, want: account.ErrSessionRequired, recent: account.ErrSessionRequired},
+		{name: "bypass", p: ps.bypass, want: account.ErrSessionRequired, recent: account.ErrSessionRequired},
+		{name: "zero", p: ps.zero, want: account.ErrSessionRequired, recent: account.ErrSessionRequired},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			f := newFixture(t, options{edit: func(c *account.Config) {
-				c.AdminScope = adminScope
-				if tc.set {
-					c.ManageUsersScope, c.CreateKeysScope = usersScope, keysScope
-				}
-			}})
-			ps := newPrincipals(t, f)
-			scope := f.svc.ManageUsersScope()
-			if tc.scope == keysScope {
-				scope = f.svc.CreateKeysScope()
-			}
-			check := func(name string, p access.Principal, want error) {
-				t.Helper()
-				err := f.svc.RequireKeyPermission(p, scope)
-				if (want == nil && err != nil) || !errors.Is(err, want) {
-					t.Errorf("%s: RequireKeyPermission(%q) = %v, want %v", name, scope, err, want)
-				}
-			}
-			check("fresh_session", ps.fresh, nil)
-			check("stale_session", ps.stale, access.ErrRecentAuthRequired)
-			if !tc.set {
-				for s, p := range ps.keys {
-					check("key_"+s, p, account.ErrSessionRequired)
-				}
-				check("unscoped_key", ps.unscoped, account.ErrSessionRequired)
-				check("custom_every_scope", ps.custom, account.ErrSessionRequired)
-				check("custom_labelled_key", ps.customLabelledKey, account.ErrSessionRequired)
-				check("bypass", ps.bypass, account.ErrSessionRequired)
-				return
-			}
-			for s, p := range ps.keys {
-				if s == tc.scope {
-					check("key_"+s, p, nil)
-				} else {
-					check("key_"+s, p, account.ErrScopeRequired)
-				}
-			}
-			check("unscoped_key", ps.unscoped, account.ErrScopeRequired)
-			check("custom_every_scope", ps.custom, account.ErrScopeRequired)
-			check("custom_labelled_key", ps.customLabelledKey, account.ErrScopeRequired)
-			check("bypass", ps.bypass, account.ErrScopeRequired)
-			check("zero", ps.zero, account.ErrScopeRequired)
-		})
+		if err := f.svc.RequireKeyRight(tc.p, access.RightUsers); !errors.Is(err, tc.want) {
+			t.Errorf("%s: RequireKeyRight = %v, want %v", tc.name, err, tc.want)
+		}
+		if err := f.svc.RequireRecentOrKeyRight(tc.p, access.RightUsers); !errors.Is(err, tc.recent) {
+			t.Errorf("%s: RequireRecentOrKeyRight = %v, want %v", tc.name, err, tc.recent)
+		}
+	}
+	err := f.svc.RequireKeyRight(ps.keys[access.RightAPIKeys], access.RightUsers)
+	if re, ok := errors.AsType[*account.RightError](err); !ok || re.Right != access.RightUsers {
+		t.Errorf("RequireKeyRight = %v, want a *RightError naming users", err)
 	}
 }
 
@@ -188,7 +119,7 @@ func TestActorPrecondition(t *testing.T) {
 		{name: "session_without_id", p: noID, want: account.ErrSessionRequired},
 		{name: "stale_full_session", p: ps.stale},
 		{name: "bypass", p: ps.bypass, want: account.ErrSessionRequired},
-		{name: "key", p: ps.keys[adminScope], want: account.ErrSessionRequired},
+		{name: "key", p: ps.keys[access.RightUsers], want: account.ErrSessionRequired},
 		{name: "custom", p: ps.custom, want: account.ErrSessionRequired},
 		{name: "zero", p: ps.zero, want: account.ErrSessionRequired},
 	} {
@@ -220,7 +151,7 @@ func TestActorPrecondition(t *testing.T) {
 	})
 	t.Run("event_actor", func(t *testing.T) {
 		t.Parallel()
-		key := ps.keys[adminScope]
+		key := ps.keys[access.RightUsers]
 		for name, tc := range map[string]struct {
 			a    account.Actor
 			want account.EventActor

@@ -64,18 +64,18 @@ type fixture struct {
 }
 
 var (
-	goldenTime  = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	goldenLater = time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
-	goldenRole  = access.RoleAdmin
-	goldenTrue  = true
-	goldenName  = "carol"
+	goldenTime   = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	goldenLater  = time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
+	goldenRights = []string{"read", "users"}
+	goldenTrue   = true
+	goldenName   = "carol@home"
 )
 
 func goldenUser() UserView {
 	return UserView{
-		ID: 7, Username: "alice", DisplayName: "Alice", Role: access.RoleAdmin, Enabled: true, OIDCLinked: true, Owner: true,
-		CreatedAt: goldenTime, UpdatedAt: goldenLater, Email: "alice@example.com", KeyLineage: []int64{3, 5}, Methods: &UserMethodsView{
-			Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RoleFromProvider: true, TOTP: true, WaitingApproval: true,
+		ID: 7, Username: "alice@example.com", DisplayName: "Alice", Rights: []RightView{{Name: "read", Counts: true}, {Name: "gone"}}, Self: true, Enabled: true, OIDCLinked: true, Owner: true,
+		CreatedAt: goldenTime, UpdatedAt: goldenLater, AddressConfirmed: true, KeyLineage: []int64{3, 5}, Methods: &UserMethodsView{
+			Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, WaitingApproval: true,
 			TemporaryPassword: &TemporaryPasswordView{ExpiresAt: goldenLater},
 		},
 	}
@@ -93,7 +93,7 @@ func goldenMethods() MethodsView {
 
 func goldenKey() KeyView {
 	return KeyView{
-		ID: 5, UserID: 7, Username: "alice", Label: "ci", Prefix: "ak_7", Suffix: "wxyz", Scopes: []string{"read"},
+		ID: 5, UserID: 7, Username: "alice@home", Label: "ci", Prefix: "ak_7", Suffix: "wxyz", Rights: []RightView{{Name: "read", Counts: true}, {Name: "write"}},
 		CreatedAt: goldenTime, ExpiresAt: goldenLater, LastUsedAt: goldenTime, PreviousUntil: goldenLater, ParentKeyID: 3,
 		LineageIDs: []int64{3, 5},
 	}
@@ -111,12 +111,12 @@ const goldenAttempt = "S2l6UvVgV3m0Z-1qT3_fXA"
 // fixtures is every wire file the tests write, request fixtures first.
 func fixtures() []fixture {
 	return []fixture{
-		{name: "SetupPasswordRequest", request: true, value: SetupPasswordRequest{Token: "fixture-setup-token", Username: "owner", Password: "fixture-password", SetupChoice: json.RawMessage(`{"name":"backup","mode":"settings_only"}`)}},
-		{name: "SetupPasswordRequest.noToken", absent: "token", request: true, value: SetupPasswordRequest{Username: "owner", Password: "fixture-password"}},
+		{name: "SetupPasswordRequest", request: true, value: SetupPasswordRequest{Token: "fixture-setup-token", Username: "owner@home", Password: "fixture-password", SetupChoice: json.RawMessage(`{"name":"backup","mode":"settings_only"}`)}},
+		{name: "SetupPasswordRequest.noToken", absent: "token", request: true, value: SetupPasswordRequest{Username: "owner@home", Password: "fixture-password"}},
 		{name: "CodeRequest", request: true, value: CodeRequest{Ticket: "fixture-ticket", Code: "123456"}},
 		{name: "TicketRequest", request: true, value: TicketRequest{Ticket: "fixture-ticket"}},
 		{name: "SetPasswordRequest", request: true, value: SetPasswordRequest{Ticket: "fixture-ticket", Password: "fixture-password"}},
-		{name: "PendingLinkByAdminRequest", request: true, value: PendingLinkByAdminRequest{Attempt: goldenAttempt, Username: "alice", TemporaryPassword: "fixture-temporary-password"}},
+		{name: "PendingLinkByAdminRequest", request: true, value: PendingLinkByAdminRequest{Attempt: goldenAttempt, Username: "alice@home", TemporaryPassword: "fixture-temporary-password"}},
 		{name: "PendingAttemptRequest", request: true, value: PendingAttemptRequest{Attempt: goldenAttempt}},
 		{name: "StepUpCodeRequest", request: true, value: StepUpCodeRequest{Code: "123456"}},
 		{name: "TOTPFinishRequest", request: true, value: TOTPFinishRequest{Ticket: "fixture-ticket", Code: "123456", CurrentCode: "654321"}},
@@ -136,7 +136,7 @@ func fixtures() []fixture {
 				AttestationObject: "YXR0", Transports: []string{"hybrid", "internal"},
 			},
 		}},
-		{name: "LoginRequest", request: true, value: LoginRequest{Username: "alice", Password: "fixture-password"}},
+		{name: "LoginRequest", request: true, value: LoginRequest{Username: "alice@home", Password: "fixture-password"}},
 		{name: "RedirectRequest", request: true, value: RedirectRequest{Redirect: "/settings"}},
 		{name: "InviteAcceptRequest", request: true, value: InviteAcceptRequest{Token: "fixture-invite-token", Password: "fixture-password"}},
 		{name: "ProfileRequest", request: true, value: ProfileRequest{DisplayName: "Alice"}},
@@ -145,14 +145,14 @@ func fixtures() []fixture {
 		{name: "PasswordChangeRequest.noCurrent", absent: "current_password", request: true, value: PasswordChangeRequest{Password: "fixture-password"}},
 		{name: "PasswordRemoveRequest", request: true, value: PasswordRemoveRequest{CurrentPassword: "fixture-password"}},
 		{name: "NameRequest", request: true, value: NameRequest{Name: "laptop"}},
-		{name: "NewKeyRequest", request: true, value: NewKeyRequest{Label: "ci", Scopes: []string{"read"}, ExpiresInDays: 30}},
-		{name: "NewUserRequest", request: true, value: NewUserRequest{Username: "bob", Role: access.RoleUser}},
-		{name: "UserUpdateRequest", request: true, value: UserUpdateRequest{Role: &goldenRole, Enabled: &goldenTrue, Username: &goldenName}},
+		{name: "NewKeyRequest", request: true, value: NewKeyRequest{Label: "ci", Rights: []string{"read"}, ExpiresInDays: 30}},
+		{name: "NewUserRequest", request: true, value: NewUserRequest{Username: "bob@home", Rights: plainRights}},
+		{name: "UserUpdateRequest", request: true, value: UserUpdateRequest{Rights: &goldenRights, Enabled: &goldenTrue, Username: &goldenName}},
 		{name: "OwnerRequest", request: true, value: OwnerRequest{Owner: true}},
-		{name: "PendingCreateRequest", request: true, value: PendingCreateRequest{Attempt: goldenAttempt, Username: "alice_2"}},
+		{name: "PendingCreateRequest", request: true, value: PendingCreateRequest{Attempt: goldenAttempt, Username: "alice_2@home"}},
 		{name: "TokenRequest", request: true, value: TokenRequest{Token: "fixture-invite-token"}},
 		{name: "SSORequest", request: true, value: SSORequest{Mode: account.SSONameForLinked}},
-		{name: "InviteRequest", request: true, value: InviteRequest{Username: "carol", Role: access.RoleUser, Hours: 72}},
+		{name: "InviteRequest", request: true, value: InviteRequest{Username: "carol@home", Rights: plainRights, Hours: 72}},
 
 		{name: "StateResponse", value: StateResponse{
 			SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true,
@@ -179,8 +179,8 @@ func fixtures() []fixture {
 			Ticket: "fixture-ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP, PendingPasskey, PendingRecoveryCode, PendingPassword}, Recovered: true,
 		}}},
 		{name: "RegistrationOutcome.waiting", value: RegistrationOutcome{WaitingApproval: true}},
-		{name: "RegisterPasswordRequest", value: RegisterPasswordRequest{Username: "alice", Password: "correct horse battery"}},
-		{name: "RegisterPasskeyBeginRequest", value: RegisterPasskeyBeginRequest{Username: "alice"}},
+		{name: "RegisterPasswordRequest", value: RegisterPasswordRequest{Username: "alice@home", Password: "correct horse battery"}},
+		{name: "RegisterPasskeyBeginRequest", value: RegisterPasskeyBeginRequest{Username: "alice@home"}},
 		{name: "PendingTOTPBeginResponse", value: PendingTOTPBeginResponse{URI: "otpauth://totp/Example:alice?secret=GEZDGNBVGY3TQOJQ&issuer=Example&algorithm=SHA1&digits=6&period=30", Text: "GEZDGNBVGY3TQOJQ"}},
 		{name: "CeremonyResponse", value: CeremonyResponse{Ceremony: "c1", PublicKey: json.RawMessage(`{"rpId":"example.com","challenge":"Y2hhbGxlbmdl"}`)}},
 		{name: "CeremonyResponse.creation", value: CeremonyResponse{Ceremony: "c1", PublicKey: json.RawMessage(`{"rp":{"name":"Example","id":"example.com"},"user":{"name":"alice","displayName":"Alice","id":"dTE"},"challenge":"Y2hhbGxlbmdl","pubKeyCredParams":[{"type":"public-key","alg":-7}]}`)}},
@@ -189,8 +189,8 @@ func fixtures() []fixture {
 		{name: "RecoveryCodeIssuedResponse.none", absent: "recovery_code", value: RecoveryCodeIssuedResponse{}},
 		{name: "RecoveryCodeResponse", value: RecoveryCodeResponse{RecoveryCode: "ABCD-EFGH-JKMN-PQRS"}},
 		{name: "OIDCStartResponse", value: OIDCStartResponse{URL: "https://idp.example.com/authorize?state=x"}},
-		{name: "PendingLinkResponse", value: PendingLinkResponse{Attempt: goldenAttempt, Issuer: "https://idp.example.com", UsernameHint: "alice", Email: "alice@example.com", CanCreate: true, SuggestedUsername: "alice_2", Fresh: true}},
-		{name: "PendingLinkResponse.noCreate", absent: "suggested_username", value: PendingLinkResponse{Attempt: goldenAttempt, Issuer: "https://idp.example.com", UsernameHint: "alice"}},
+		{name: "PendingLinkResponse", value: PendingLinkResponse{Attempt: goldenAttempt, Issuer: "https://idp.example.com", UsernameHint: "alice@example.com", CanCreate: true, SuggestedUsername: "alice+2@example.com", Fresh: true}},
+		{name: "PendingLinkResponse.noCreate", absent: "suggested_username", value: PendingLinkResponse{Attempt: goldenAttempt, Issuer: "https://idp.example.com", UsernameHint: "alice@home"}},
 		{name: "MeResponse", value: MeResponse{
 			User: goldenUser(), Methods: goldenMethods(), CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true,
 			Session: CurrentSessionView{ID: "s1", Method: access.MethodPasskey, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenTime, AbsoluteDeadline: goldenLater},
@@ -214,10 +214,11 @@ func fixtures() []fixture {
 		}},
 		{name: "KeyView", value: goldenKey()},
 		{name: "KeyCreatedResponse", value: KeyCreatedResponse{Key: "fixture-api-key", Details: goldenKey()}},
+		{name: "Right", value: account.Right{Name: "commands", Label: "Run commands", Allows: "Run commands on this computer.", Warning: true}},
 		{name: "UserView", value: goldenUser()},
 		{name: "TokenResponse", value: TokenResponse{ExpiresAt: goldenLater, Token: "fixture-token"}},
 		{name: "TokenView", value: TokenView{
-			ID: "0123456789abcdef0123456789abcdef", CreatedAt: goldenTime, ExpiresAt: goldenLater, Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol",
+			ID: "0123456789abcdef0123456789abcdef", CreatedAt: goldenTime, ExpiresAt: goldenLater, Purpose: access.PurposeInvite, Rights: userRights, Username: "carol@home",
 			IssuerLineage: []int64{3, 5}, IssuedByKey: 5,
 		}},
 		{name: "PasskeyEndpointsResponse", value: PasskeyEndpointsResponse{
@@ -229,7 +230,7 @@ func fixtures() []fixture {
 			Entries: []LogEntryView{{
 				Seq: 42, At: goldenLater, OccurredAt: goldenTime, Class: account.LogClassChange, Kind: string(account.EventPasskeyAdded),
 				UserID: 7, IP: "192.0.2.1", SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2,
-				Method: access.MethodPasskey, Role: access.RoleUser, Trusted: true, Detail: "fixture-detail",
+				Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"}, Trusted: true, Detail: "fixture-detail",
 				SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameAlongside,
 				Actor: LogActorView{
 					UserID: 7, SessionID: "s1", KeyID: 5, OutOfBand: "cli",
@@ -345,7 +346,7 @@ type wireRoute struct {
 	Path       string       `json:"path"`
 	Kind       Kind         `json:"kind"`
 	Class      Class        `json:"class"`
-	Scope      string       `json:"scope"`
+	Right      string       `json:"right"`
 	Resend     ResendClass  `json:"resend"`
 	Doc        string       `json:"doc"`
 	Params     []wireParam  `json:"params"`
@@ -424,7 +425,7 @@ func wireRoutes(t *testing.T, routes []Route) []wireRoute {
 		row := wireRoute{
 			Name: rt.Name, Method: rt.Method, Path: path, Kind: rt.Kind,
 			Request: wireTypeName(rt.Request), Response: wireTypeName(rt.Response), Query: wireTypeName(rt.Query), Array: rt.Array, Doc: rt.Doc,
-			Class: rt.Class, Scope: rt.Scope, Resend: rt.Resend, PersonOnly: rt.PersonOnly, PlainHTTP: rt.PlainHTTP,
+			Class: rt.Class, Right: rt.Right, Resend: rt.Resend, PersonOnly: rt.PersonOnly, PlainHTTP: rt.PlainHTTP,
 			FullSignIn: rt.FullSignIn, Passive: rt.Passive, WellKnown: rt.WellKnown,
 			Params: []wireParam{}, Markers: []wireMarker{}, Codes: make([]wireAnswer, len(rt.Answers)),
 			Status: rt.Status, ReqHeaders: append([]string{}, rt.RequestHeaders...), ResHeaders: append([]string{}, rt.ResponseHeaders...),
@@ -769,7 +770,7 @@ func TestGoldenWire(t *testing.T) {
 			path := strings.NewReplacer("{oidcPrefix}", goldenOIDCPrefix, "{prefix}", goldenPrefix).Replace(row.Path)
 			if row.Name != rt.Name || row.Method != rt.Method || path != rt.Path || row.Kind != rt.Kind || row.Array != rt.Array || row.Doc != rt.Doc ||
 				!sameTypeName(row.Request, rt.Request) || !sameTypeName(row.Response, rt.Response) || !sameTypeName(row.Query, rt.Query) ||
-				row.Class != rt.Class || row.Scope != rt.Scope || row.Resend != rt.Resend || row.PersonOnly != rt.PersonOnly || row.PlainHTTP != rt.PlainHTTP ||
+				row.Class != rt.Class || row.Right != rt.Right || row.Resend != rt.Resend || row.PersonOnly != rt.PersonOnly || row.PlainHTTP != rt.PlainHTTP ||
 				row.FullSignIn != rt.FullSignIn || row.Passive != rt.Passive || row.WellKnown != rt.WellKnown || len(row.Codes) != len(rt.Codes) || len(row.Params) != len(rt.Params) || len(row.Markers) != len(rt.Markers) ||
 				row.Status != rt.Status || !slices.Equal(row.ReqHeaders, rt.RequestHeaders) || !slices.Equal(row.ResHeaders, rt.ResponseHeaders) {
 				t.Errorf("routes.json row %d = %+v, want route %s %s %s", i, row, rt.Name, rt.Method, rt.Path)
@@ -1005,9 +1006,12 @@ func zeroFields(v reflect.Value, path string) []string {
 		if v.Len() == 0 {
 			return []string{path}
 		}
-		var out []string
+		// A field is set when any element sets it: two elements show both
+		// values of a bool.
+		out := zeroFields(v.Index(0), path+"[]")
 		for i := range v.Len() {
-			out = append(out, zeroFields(v.Index(i), path+"[]")...)
+			zero := zeroFields(v.Index(i), path+"[]")
+			out = slices.DeleteFunc(out, func(p string) bool { return !slices.Contains(zero, p) })
 		}
 		return out
 	case reflect.Struct:
@@ -1026,11 +1030,11 @@ func zeroFields(v reflect.Value, path string) []string {
 	}
 }
 
-// Method, Role and TokenPurpose take app-defined values (types.go), so
+// Method and TokenPurpose take app-defined values (types.go), so
 // types.json must mark them open or the TypeScript client refuses a server's
 // real answer.
 func TestGoldenWireOpenEnums(t *testing.T) {
-	for _, typ := range []reflect.Type{reflect.TypeFor[access.Method](), reflect.TypeFor[access.Role](), reflect.TypeFor[access.TokenPurpose]()} {
+	for _, typ := range []reflect.Type{reflect.TypeFor[access.Method](), reflect.TypeFor[access.TokenPurpose]()} {
 		t.Run(typ.Name(), func(t *testing.T) {
 			values, open := enumValues(t, typ)
 			if len(values) == 0 || !open {

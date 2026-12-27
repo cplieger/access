@@ -19,18 +19,18 @@ func newChallenger(t *testing.T, realm string) *access.Authenticator {
 	return a
 }
 
-func challengeOf(a *access.Authenticator, code errcode.Code, scope string) []string {
-	return reasonChallengeOf(a, code, "", scope)
+func challengeOf(a *access.Authenticator, code errcode.Code, right string) []string {
+	return reasonChallengeOf(a, code, "", right)
 }
 
-func reasonChallengeOf(a *access.Authenticator, code errcode.Code, reason, scope string) []string {
+func reasonChallengeOf(a *access.Authenticator, code errcode.Code, reason, right string) []string {
 	h := http.Header{}
-	a.Challenge(h, access.Error{Code: code, Reason: reason, Status: access.StatusOf(code)}, scope)
+	a.Challenge(h, access.Error{Code: code, Reason: reason, Right: right, Status: access.StatusOf(code)})
 	return h.Values("WWW-Authenticate")
 }
 
 // TestChallenge holds Challenge to RFC 6750: §3.1's error codes go only on a
-// refused Bearer token (invalid_token) and a token lacking scope
+// refused Bearer token (invalid_token) and a token lacking the right
 // (insufficient_scope), and every other 401 carries the bare RFC 6750 §3
 // challenge, since RFC 9110 §15.5.2 requires one on every 401.
 func TestChallenge(t *testing.T) {
@@ -40,12 +40,12 @@ func TestChallenge(t *testing.T) {
 	rows := []struct {
 		name  string
 		code  errcode.Code
-		scope string
+		right string
 		want  string
 	}{
 		{"rfc6750_3_1_invalid_token", "auth_key_invalid", "", `Bearer realm="access", error="invalid_token"`},
-		{"rfc6750_3_1_insufficient_scope", "auth_scope_required", "admin", `Bearer realm="access", error="insufficient_scope", scope="admin"`},
-		{"rfc6750_3_1_insufficient_scope_unnamed", "auth_scope_required", "", `Bearer realm="access", error="insufficient_scope"`},
+		{"rfc6750_3_1_insufficient_scope", "auth_right_required", "admin", `Bearer realm="access", error="insufficient_scope", scope="admin"`},
+		{"rfc6750_3_1_insufficient_scope_unnamed", "auth_right_required", "", `Bearer realm="access", error="insufficient_scope"`},
 		{"rfc6750_3_no_credential", "auth_required", "", bare},
 		{"rfc6750_3_no_bearer_token", "auth_key_required", "", bare},
 		{"rfc6750_3_session_cookie_expired", "auth_session_expired", "", bare},
@@ -64,9 +64,9 @@ func TestChallenge(t *testing.T) {
 		challenged[tc.code] = true
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := challengeOf(a, tc.code, tc.scope)
+			got := challengeOf(a, tc.code, tc.right)
 			if len(got) != 1 || got[0] != tc.want {
-				t.Errorf("Challenge(%s, %q) = %q, want [%q]", tc.code, tc.scope, got, tc.want)
+				t.Errorf("Challenge(%s, %q) = %q, want [%q]", tc.code, tc.right, got, tc.want)
 			}
 		})
 	}
@@ -99,7 +99,7 @@ func TestChallenge(t *testing.T) {
 		t.Parallel()
 		for status, want := range map[int][]string{http.StatusUnauthorized: {bare}, http.StatusForbidden: nil} {
 			h := http.Header{}
-			a.Challenge(h, access.Error{Code: "app_signin_paused", Status: status}, "")
+			a.Challenge(h, access.Error{Code: "app_signin_paused", Status: status})
 			if got := h.Values("WWW-Authenticate"); strings.Join(got, "|") != strings.Join(want, "|") {
 				t.Errorf("Challenge(app_signin_paused, %d) = %q, want %q", status, got, want)
 			}
@@ -120,7 +120,7 @@ func TestChallenge(t *testing.T) {
 	t.Run("sets_never_adds", func(t *testing.T) {
 		t.Parallel()
 		h := http.Header{"Www-Authenticate": {"Basic", "Bearer"}}
-		a.Challenge(h, access.Error{Code: "auth_required", Status: http.StatusUnauthorized}, "")
+		a.Challenge(h, access.Error{Code: "auth_required", Status: http.StatusUnauthorized})
 		if got := h.Values("WWW-Authenticate"); len(got) != 1 || got[0] != bare {
 			t.Errorf("WWW-Authenticate = %q, want only [%q]", got, bare)
 		}
@@ -128,22 +128,22 @@ func TestChallenge(t *testing.T) {
 	t.Run("leaves_an_unchallenged_header", func(t *testing.T) {
 		t.Parallel()
 		h := http.Header{"Www-Authenticate": {"Basic"}}
-		a.Challenge(h, access.Error{Code: "auth_forbidden"}, "")
+		a.Challenge(h, access.Error{Code: "auth_forbidden"})
 		if got := h.Values("WWW-Authenticate"); len(got) != 1 || got[0] != "Basic" {
 			t.Errorf("WWW-Authenticate = %q, want [Basic] untouched", got)
 		}
 	})
 	// RFC 6750 §3: scope = scope-token *( SP scope-token ), and a scope-token
 	// is %x21 / %x23-5B / %x5D-7E, so one value never needs escaping.
-	for _, scope := range []string{"a b", `a"b`, `a\b`, "a\x7f", "café"} {
-		t.Run("panics_on_scope_"+strings.NewReplacer(" ", "SP", `"`, "DQUOTE", `\`, "BSLASH", "\x7f", "DEL").Replace(scope), func(t *testing.T) {
+	for _, right := range []string{"a b", `a"b`, `a\b`, "a\x7f", "café"} {
+		t.Run("panics_on_right_"+strings.NewReplacer(" ", "SP", `"`, "DQUOTE", `\`, "BSLASH", "\x7f", "DEL").Replace(right), func(t *testing.T) {
 			t.Parallel()
 			defer func() {
 				if recover() == nil {
-					t.Errorf("Challenge(auth_scope_required, %q) did not panic", scope)
+					t.Errorf("Challenge(auth_right_required, %q) did not panic", right)
 				}
 			}()
-			a.Challenge(http.Header{}, access.Error{Code: "auth_scope_required"}, scope)
+			a.Challenge(http.Header{}, access.Error{Code: "auth_right_required", Right: right})
 		})
 	}
 }

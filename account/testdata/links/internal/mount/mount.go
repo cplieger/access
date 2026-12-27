@@ -38,7 +38,7 @@ func Serve(ctx context.Context, passkeys account.PasskeyMethod, sso account.OIDC
 	_, _ = rand.Read(failureKey)
 	svc, err := account.New(ctx, account.Config{
 		Store:         store,
-		Policy:        account.RolePolicy{},
+		Policy:        account.RightsPolicy{},
 		Authenticator: authn,
 		Hasher:        hasher,
 		Limiter:       limiter,

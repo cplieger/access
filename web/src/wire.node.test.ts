@@ -28,7 +28,6 @@ import {
   REASONS,
   SSO_MODES,
   REGISTRATION_MODES,
-  ROLES,
   TOKEN_PURPOSES,
   MAX_FIELDS,
   authCode,
@@ -412,7 +411,6 @@ describe("value sets", () => {
     ]),
   );
   const known: readonly (readonly string[])[] = [
-    ROLES,
     METHODS,
     TOKEN_PURPOSES,
     ATTACHMENTS,
@@ -479,13 +477,13 @@ describe("field narrowing", () => {
     expect(parseUserView({ ...user, key_lineage: [3, "5"] })).toBeUndefined();
     expect(parseUserView({ ...user, key_lineage: {} })).toBeUndefined();
     const key = fixture("KeyView") as Record<string, unknown>;
-    expect(parseKeyView({ ...key, scopes: ["read", 1] })).toBeUndefined();
+    expect(parseKeyView({ ...key, rights: [{ name: "read", counts: 1 }] })).toBeUndefined();
   });
 
   // owner on the wire is only the owner flag (UserView, MeResponse).
   it("names a key's user username and refuses owner", () => {
     const key = fixture("KeyView") as Record<string, unknown>;
-    expect(parseKeyView(key)?.username).toBe("alice");
+    expect(parseKeyView(key)?.username).toBe("alice@home");
     const { username, ...own } = key;
     expect(parseKeyView(own)?.username).toBeUndefined();
     expect(parseKeyView({ ...own, owner: username })).toBeUndefined();
@@ -917,7 +915,7 @@ describe("refusedFields", () => {
     ],
     ["a path that starts with a digit", { fields: [{ ...item, path: "1ticket" }] }],
     ["a path with an empty segment", { fields: [{ ...item, path: "a..b" }] }],
-    ["a path with an empty element", { fields: [{ ...item, path: "scopes[]" }] }],
+    ["a path with an empty element", { fields: [{ ...item, path: "rights[]" }] }],
     ["an element holding a slash", { fields: [{ ...item, path: "custom[a/b]" }] }],
     ["an element holding a control character", { fields: [{ ...item, path: "custom[a\u0007]" }] }],
     ["an element of 129 bytes", { fields: [{ ...item, path: `custom[${"é".repeat(64)}a]` }] }],
@@ -1027,7 +1025,7 @@ describe("routes.json", () => {
       .filter((n) => n !== "prefix" && n !== "oidcPrefix");
     expect(r.params.map((p) => p.name)).toEqual(wildcards);
     expect(r.person_only).toBe(r.class === "session" || r.class === "recent_auth");
-    expect(r.scope === "").toBe(r.class !== "key_scope" && r.class !== "key_permission");
+    expect(r.right === "").toBe(r.class !== "key_right" && r.class !== "recent_or_key_right");
     const known: readonly string[] = CODES;
     for (const a of r.codes) {
       expect(known, a.code).toContain(a.code);

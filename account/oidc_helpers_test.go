@@ -348,3 +348,6 @@ func requireUncharged(t *testing.T, l *ratelimit.Limiter, c account.Client) {
 		t.Errorf("Limiter.Request after the refusal = %v, want admitted: the refusal charged the IP", err)
 	}
 }
+
+// secondAddress is the name suggested beside accesstest.DefaultIdPEmail.
+const secondAddress = "accesstest+2@example.com"

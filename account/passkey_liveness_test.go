@@ -63,7 +63,7 @@ func TestPasskeyCredentialLiveAtCommit(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		p := newPK(t, pwOptions{store: fs})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		pk := p.enrol(t, u, dev)
 		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
@@ -92,7 +92,7 @@ func TestPasskeyCredentialLiveAtCommit(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		p := newPK(t, pwOptions{store: fs})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		pk := p.enrol(t, u, dev)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
@@ -117,11 +117,11 @@ func TestPasskeyCredentialLiveAtCommit(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{store: fs})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		pk := f.enrol(t, u, dev)
 		before := len(sessionsOf(t, f.mem, u.ID))
-		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+		out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode).Ticket
 		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket)
 		if err != nil {
@@ -142,7 +142,7 @@ func TestPasskeyCredentialLiveAtCommit(t *testing.T) {
 	t.Run("record_under_another_rp_id", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		pk := p.enrol(t, u, dev)
 		moved := pk
@@ -181,7 +181,7 @@ type factorUser struct {
 
 func newFactorUser(t *testing.T, f *sfFixture) *factorUser {
 	t.Helper()
-	fu := &factorUser{u: passwordUser(t, f.mem, f.hasher, "alice", goodPassword), dev: accesstest.NewPasskeyDevice(t)}
+	fu := &factorUser{u: passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword), dev: accesstest.NewPasskeyDevice(t)}
 	setup, _ := f.signedInVia(t, fu.u, access.MethodPassword)
 	secret := enrolTOTP(t, f, setup)
 	fu.totp = secret
@@ -240,7 +240,7 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 	t.Run("add_after_a_new_factor", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr, _ := f.signedInVia(t, u, access.MethodPassword)
 		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.SecondFactorProof{})
 		if err != nil {
@@ -258,7 +258,7 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 	t.Run("add_with_a_proof", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr, _ := f.signedInVia(t, u, access.MethodPassword)
 		secret := enrolTOTP(t, f, pr)
 		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(codeAt(secret, f.nextStep())))
@@ -382,7 +382,7 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 			fs.onUpdate(func(ctx context.Context, _ int) {
 				fs.onUpdate(nil)
 				admin := storedUser(t, fs.mem, fu.u.ID)
-				admin.Role = access.RoleAdmin
+				admin.Rights = adminRights
 				if err := fs.mem.UpdateUser(ctx, admin); err != nil {
 					t.Errorf("UpdateUser: %v", err)
 				}
@@ -420,7 +420,7 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 	t.Run("totp_enrolment_revoked", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr, _ := f.signedInVia(t, u, access.MethodPassword)
 		e, err := f.svc.BeginTOTP(t.Context(), pr)
 		if err != nil {
@@ -454,7 +454,7 @@ func TestWrongSessionFinishSpends(t *testing.T) {
 	t.Run("add_passkey", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		a, _ := p.signedInVia(t, u, access.MethodPassword)
 		b, _ := p.signedInVia(t, u, access.MethodPassword)
 		pc, err := p.svc.PasskeyRegisterBegin(t.Context(), localClient, a, account.SecondFactorProof{})
@@ -475,7 +475,7 @@ func TestWrongSessionFinishSpends(t *testing.T) {
 	t.Run("step_up", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		p.enrol(t, u, dev)
 		a, _ := p.signedInVia(t, u, access.MethodPassword)

@@ -17,14 +17,13 @@ import (
 type accountAPI interface {
 	Authenticator() *access.Authenticator
 	Origins() []access.Origin
-	AdminScope() string
-	ManageUsersScope() string
-	CreateKeysScope() string
+	Rights() []account.Right
+	CountingRights(k *access.Key, u *access.User) []string
 	OwnerCodes() []errcode.Code
 	RequireRecentAuth(p access.Principal) error
 	RequireRecentFullAuth(p access.Principal) error
-	RequireKeyScope(p access.Principal, scope string) error
-	RequireKeyPermission(p access.Principal, scope string) error
+	RequireKeyRight(p access.Principal, right string) error
+	RequireRecentOrKeyRight(p access.Principal, right string) error
 
 	State(ctx context.Context, c account.Client) (account.State, error)
 	MethodReadiness(ctx context.Context) ([]account.MethodReady, error)

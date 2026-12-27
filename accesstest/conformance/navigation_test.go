@@ -45,7 +45,7 @@ func TestRedirectRoutesByNavigation(t *testing.T) {
 			t.Parallel()
 			w := newWorld(t, pol, options{owner: true})
 			idp := w.useIdP(t)
-			root := w.user(t, "root")
+			root := w.user(t, "root@home")
 			root.OIDC = access.OIDCIdentity{Issuer: idp.Issuer(), Subject: accesstest.DefaultIdPSubject}
 			if err := w.mem.UpdateUser(t.Context(), root); err != nil {
 				t.Fatalf("UpdateUser: %v", err)

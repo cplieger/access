@@ -32,7 +32,7 @@ func staffAdmission(r *account.Rules) {
 func TestOIDCIdentityIsIssuerAndSubject(t *testing.T) {
 	t.Parallel()
 	for _, prov := range []bool{false, true} {
-		rules := rulesWith(func(r *account.Rules) { r.Provisioning.Enabled = prov })
+		rules := rulesWith(func(r *account.Rules) { r.Provisioning.Enabled, r.Provisioning.Rights = prov, userRights })
 		suffix := map[bool]string{false: "_provisioning_off", true: "_provisioning_on"}[prov]
 		// Vaultwarden GHSA-6x5c-84vm-5j56: an email match bound an existing
 		// account, verified or not.
@@ -40,9 +40,9 @@ func TestOIDCIdentityIsIssuerAndSubject(t *testing.T) {
 			t.Run("email_match_verified_"+map[bool]string{false: "false", true: "true"}[verified]+suffix, func(t *testing.T) {
 				t.Parallel()
 				f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{EmailVerified: verified}), pwOptions{rules: rules})
-				mustOwner(t, f.mem, "owner")
-				bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
-				bob.Email = accesstest.DefaultIdPEmail
+				mustOwner(t, f.mem, "owner@home")
+				bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
+				bob.Username = accesstest.DefaultIdPEmail
 				if err := f.mem.UpdateUser(t.Context(), bob); err != nil {
 					t.Fatalf("UpdateUser: %v", err)
 				}
@@ -52,10 +52,10 @@ func TestOIDCIdentityIsIssuerAndSubject(t *testing.T) {
 					t.Fatalf("OIDCFinish = %v", err)
 				}
 				if out.SignedIn.User != nil && out.SignedIn.User.ID == bob.ID {
-					t.Errorf("signed in bob by his email")
+					t.Errorf("signed in bob by their address")
 				}
 				if got := storedUser(t, f.mem, bob.ID).OIDC; !got.IsZero() {
-					t.Errorf("bob linked to %+v by his email", got)
+					t.Errorf("bob linked to %+v by their address", got)
 				}
 			})
 		}
@@ -64,8 +64,8 @@ func TestOIDCIdentityIsIssuerAndSubject(t *testing.T) {
 		// the account; the hint never authorises.
 		t.Run("username_match"+suffix, func(t *testing.T) {
 			t.Parallel()
-			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: rules})
-			mustOwner(t, f.mem, "owner")
+			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{EmailVerified: false}), pwOptions{rules: rules})
+			mustOwner(t, f.mem, "owner@home")
 			held := passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
 			cb := f.signInFlow(t)
 			out, err := f.complete(t, localClient, cb)
@@ -80,14 +80,14 @@ func TestOIDCIdentityIsIssuerAndSubject(t *testing.T) {
 	t.Run("renamed_preferred_username", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		linkIdentity(t, f.mem, alice, f.rig.identity())
 		cb := f.signInFlow(t)
 		out, err := f.complete(t, localClient, cb)
 		if err != nil || out.SignedIn.User == nil || out.SignedIn.User.ID != alice.ID {
 			t.Fatalf("OIDCFinish = %+v, %v; want alice signed in", out, err)
 		}
-		if got := storedUser(t, f.mem, alice.ID); got.Username != "alice" || got.OIDC != f.rig.identity() {
+		if got := storedUser(t, f.mem, alice.ID); got.Username != "alice@home" || got.OIDC != f.rig.identity() {
 			t.Errorf("alice = %+v, want her name and link unchanged by the token's preferred_username", got)
 		}
 	})
@@ -102,7 +102,7 @@ func TestOIDCIdentityIsIssuerAndSubject(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
-			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			linkIdentity(t, f.mem, alice, id)
 			cb := f.signInFlow(t)
 			out, err := f.complete(t, localClient, cb)
@@ -121,7 +121,7 @@ func TestOIDCAdmission(t *testing.T) {
 	t.Run("sign_in", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: admitted})
-		owner := mustOwner(t, f.mem, "owner")
+		owner := mustOwner(t, f.mem, "owner@home")
 		linkIdentity(t, f.mem, owner, f.rig.identity())
 		cb := f.signInFlow(t)
 		if _, err := f.complete(t, localClient, cb); !errors.Is(err, account.ErrNotAdmitted) {
@@ -139,9 +139,9 @@ func TestOIDCAdmission(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: rulesWith(func(r *account.Rules) {
 			staffAdmission(r)
-			r.Provisioning.Enabled = true
+			r.Provisioning.Enabled, r.Provisioning.Rights = true, userRights
 		})})
-		mustOwner(t, f.mem, "owner")
+		mustOwner(t, f.mem, "owner@home")
 		cb := f.signInFlow(t)
 		out, err := f.complete(t, localClient, cb)
 		if !errors.Is(err, account.ErrNotAdmitted) || out.Kind == account.OutcomeNotLinked {
@@ -157,7 +157,7 @@ func TestOIDCAdmission(t *testing.T) {
 	t.Run("link", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, rigFor(t, "subject-y"), pwOptions{rules: admitted})
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		sess := liveSession(t, alice)
 		p, _ := f.principalOf(t, &sess)
 		cb := f.sessionFlow(t, startLink, p)
@@ -177,7 +177,7 @@ func TestOIDCAdmission(t *testing.T) {
 	t.Run("step_up", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: admitted})
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		linkIdentity(t, f.mem, alice, f.rig.identity())
 		s := liveSession(t, alice)
 		s.AuthTime = time.Now().Add(-time.Hour)
@@ -210,7 +210,7 @@ func TestOIDCAdmission(t *testing.T) {
 		t.Run("shape_"+name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: groupsClaim(tc.raw)}), pwOptions{rules: admitted})
-			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			linkIdentity(t, f.mem, alice, f.rig.identity())
 			cb := f.signInFlow(t)
 			_, err := f.complete(t, localClient, cb)
@@ -228,7 +228,7 @@ func TestOIDCAdmission(t *testing.T) {
 			"_claim_sources": map[string]any{"src1": map[string]string{"endpoint": "https://graph.microsoft.com/v1.0/users/x/getMemberObjects"}},
 		}}
 		f := newOIDCFixture(t, newOIDCRig(t, overage), pwOptions{rules: admitted})
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		linkIdentity(t, f.mem, alice, f.rig.identity())
 		cb := f.signInFlow(t)
 		if _, err := f.complete(t, localClient, cb); !errors.Is(err, account.ErrNotAdmitted) {
@@ -238,7 +238,7 @@ func TestOIDCAdmission(t *testing.T) {
 	t.Run("unset_admits", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		linkIdentity(t, f.mem, alice, f.rig.identity())
 		cb := f.signInFlow(t)
 		if out, err := f.complete(t, localClient, cb); err != nil || out.Kind != account.OutcomeSignedIn {
@@ -259,7 +259,7 @@ func TestSingleUserOIDCIdentity(t *testing.T) {
 		setup := func(t *testing.T, rules func() account.Rules, groups any) (*oidcFixture, *access.User) {
 			t.Helper()
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: groups}), pwOptions{rules: rules, edit: func(c *account.Config) { c.Policy = pol }})
-			owner := mustOwner(t, f.mem, "owner")
+			owner := mustOwner(t, f.mem, "owner@home")
 			linkIdentity(t, f.mem, owner, f.rig.identity())
 			return f, owner
 		}
@@ -351,7 +351,7 @@ func TestProvisioningUnderSingleUser(t *testing.T) {
 				rules: func() account.Rules { return account.Rules{Provisioning: account.Provisioning{Enabled: on.Load()}} },
 				edit:  func(c *account.Config) { c.Policy = pol },
 			})
-			mustOwner(t, f.mem, "owner")
+			mustOwner(t, f.mem, "owner@home")
 			cb := f.signInFlow(t)
 			on.Store(true)
 			_, err := f.complete(t, localClient, cb)

@@ -91,19 +91,19 @@ func TestNameLock(t *testing.T) {
 	t.Run("one_holder_per_canonical_name", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		unlock, err := account.LockName(t.Context(), f.svc, "alice")
+		unlock, err := account.LockName(t.Context(), f.svc, "alice@home")
 		if err != nil {
 			t.Fatalf("alice's lock = %v", err)
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 		defer cancel()
-		if second, err := account.LockName(ctx, f.svc, "ALICE"); !errors.Is(err, context.DeadlineExceeded) {
+		if second, err := account.LockName(ctx, f.svc, "ALICE@HOME"); !errors.Is(err, context.DeadlineExceeded) {
 			if second != nil {
 				second()
 			}
 			t.Errorf("ALICE's lock while alice's is held = %v, want context.DeadlineExceeded", err)
 		}
-		requireNameFree(t, f.svc, "bob")
+		requireNameFree(t, f.svc, "bob@home")
 		unlock()
 		requireNameFree(t, f.svc, "Alice")
 	})
@@ -113,19 +113,19 @@ func TestNameLock(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		for i := range 100 {
-			if unlock, err := account.LockName(ctx, f.svc, "alice"); unlock != nil || !errors.Is(err, context.Canceled) {
+			if unlock, err := account.LockName(ctx, f.svc, "alice@home"); unlock != nil || !errors.Is(err, context.Canceled) {
 				if unlock != nil {
 					unlock()
 				}
 				t.Fatalf("lock %d on a done context = (%t, %v), want (false, context.Canceled)", i, unlock != nil, err)
 			}
 		}
-		requireNameFree(t, f.svc, "alice")
+		requireNameFree(t, f.svc, "alice@home")
 	})
 	t.Run("unknown_name_leaves_it_free", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		mustOwner(t, f.mem, "root")
+		mustOwner(t, f.mem, "root@home")
 		for _, name := range []string{"nobody", "Nobody2", "ghost"} {
 			if _, err := f.step1(t.Context(), localClient, name, wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 				t.Errorf("step 1 for %s = %v, want ErrInvalidCredentials", name, err)

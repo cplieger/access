@@ -74,7 +74,7 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 			return s.adminLinkPend(ctx, tx, j, u, &v, &link, set.Binding)
 		},
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
-			return s.adminLinkIn(ctx, tx, j, u, &link, v.syncTo)
+			return s.adminLinkIn(ctx, tx, j, u, &link, &v)
 		},
 		fill: func(sess *access.Session) { sess.MultiFactor = v.multiFactor },
 	})
@@ -89,9 +89,10 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 // the record hash its secret matched.
 type adminLinkVerify struct {
 	verified access.Hash
-	// syncTo is the role SyncRole maps the link's claims to under the
-	// Rules adminLinkPend read, empty while SyncRole is off.
-	syncTo access.Role
+	// sync is SyncRights under the Rules adminLinkPend read, and syncTo what
+	// they give for the link's claims.
+	syncTo []string
+	sync   bool
 	userID int64
 	// multiFactor is Rules.proves on the link's claims under the Rules
 	// adminLinkPend read.
@@ -198,7 +199,7 @@ func (s *Service) adminLinkUserIn(ctx context.Context, tx Tx, v *adminLinkVerify
 // of link's identity to u goes on, under the Rules at binding read in tx:
 // link's cookie unlapsed (errPendingEnded), its proof fresh
 // (ErrConfirmRequired), its claims admitted (refuseIdentityIn,
-// ErrNotAdmitted), then ErrAlreadyLinked, the role under SyncRole
+// ErrNotAdmitted), then ErrAlreadyLinked, the rights under SyncRights
 // (ErrConfirmRequired when the claims cannot decide it) and
 // ErrOIDCIdentityTaken. It sets v.multiFactor and v.syncTo under those
 // Rules.
@@ -222,13 +223,13 @@ func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *acces
 	case !u.OIDC.IsZero():
 		return nil, ErrAlreadyLinked, nil
 	}
-	v.multiFactor, v.syncTo = link.provesUnder(&rules.Rules), ""
-	if rules.Provisioning.SyncRole {
-		role, roleErr := link.roleUnder(&rules.Rules)
-		if roleErr != nil {
-			return nil, roleErr, nil
+	v.multiFactor, v.sync = link.provesUnder(&rules.Rules), rules.Provisioning.SyncRights
+	if v.sync {
+		rights, rightsErr := link.rightsUnder(&rules.Rules)
+		if rightsErr != nil {
+			return nil, rightsErr, nil
 		}
-		v.syncTo = role
+		v.syncTo = s.orderRights(rights)
 	}
 	_, taken, err := userByOIDC(ctx, tx, link.identity())
 	switch {
@@ -241,10 +242,10 @@ func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *acces
 }
 
 // adminLinkIn is the admin link's write for u: the link to link's
-// identity, the temporary password spent, EventOIDCLinked, then u's role
-// synced to syncTo unless it is empty. The account's other local methods
+// identity, the temporary password spent, EventOIDCLinked, then u's rights
+// synced to v.syncTo when v.sync is set. The account's other local methods
 // stay as the mode keeps them, dormant.
-func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.User, link *pendingLink, syncTo access.Role) error {
+func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.User, link *pendingLink, v *adminLinkVerify) error {
 	u.OIDC, u.UpdatedAt = link.identity(), s.now()
 	if err := tx.UpdateUser(ctx, u); err != nil {
 		return err
@@ -253,10 +254,10 @@ func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.
 		return err
 	}
 	j.add(Event{Kind: EventOIDCLinked, At: s.now(), UserID: u.ID})
-	if syncTo == "" {
+	if !v.sync {
 		return nil
 	}
-	synced, err := s.syncRoleTo(ctx, tx, u, syncTo, "")
+	synced, err := s.syncRightsTo(ctx, tx, u, v.syncTo, "")
 	j.add(synced...)
 	return err
 }
@@ -268,7 +269,8 @@ func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.
 // account's only method, since the temporary password it leaves is the
 // way back in. The issue sees the unlinked row: under SSOOnly it keeps the
 // dormant methods beside a record for the admin link, and under the other
-// modes it replaces them.
+// modes it replaces the password. When the account goes to somebody else, set
+// ResetSecondFactor, or the new holder is asked for the old one's.
 func (s *Service) AdminRelinkOIDC(ctx context.Context, a Actor, userID int64, in TemporaryPasswordOptions) (IssuedTemporaryPassword, error) {
 	r, iss, err := s.prepareIssue(ctx, a, in)
 	if err != nil {

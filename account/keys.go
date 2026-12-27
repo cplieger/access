@@ -14,8 +14,9 @@ type NewKey struct {
 	// Label is required and stored in its [access.NormalizeDisplayName] form
 	// of at most 128 code points, which no label of the user's unexpired keys
 	// matches after NFC and case folding (ErrKeyLabelTaken).
-	Label     string
-	Scopes    []string
+	Label string
+	// Rights are what the key may do, each while its user may too.
+	Rights    []string
 	ExpiresIn time.Duration // 0 = never; a negative value is ErrKeyExpiryInvalid
 }
 
@@ -35,13 +36,13 @@ func (m *minter) principal() access.Principal {
 }
 
 // CreateAPIKey mints a key for userID, for OutOfBand (OpCreateKeyFor) or a
-// principal of userID's own user that RequireKeyPermission admits under
-// CreateKeysScope, a session under RequireRecentFullAuth (OpCreateOwnKey;
-// another user is other_user; plain: access.ErrHTTPSRequired). Scopes come
-// from Rules().Scopes (ErrUnknownScope), a permission scope only on a
-// RoleAdmin user (permission_not_admin); Label and ExpiresIn meet NewKey's
+// principal of userID's own user that RequireRecentOrKeyRight admits under
+// access.RightAPIKeys, a session under RequireRecentFullAuth (OpCreateOwnKey;
+// another user is other_user; plain: access.ErrHTTPSRequired). Its
+// rights are the app's (ErrUnknownRight, ErrNoRights) and at most those its
+// user has (right_not_held); Label and ExpiresIn meet NewKey's
 // rules. A key actor's parent is re-read in the Update, needs its current
-// secret (key_retiring), and bounds the child's scopes, expiry and depth.
+// secret (key_retiring), and bounds the child's rights, expiry and depth.
 func (s *Service) CreateAPIKey(ctx context.Context, a Actor, userID int64, in NewKey) (CreatedKey, error) {
 	r, err := s.beginOver(a.secure())
 	if err != nil {
@@ -51,7 +52,7 @@ func (s *Service) CreateAPIKey(ctx context.Context, a Actor, userID int64, in Ne
 	if err != nil {
 		return CreatedKey{}, err
 	}
-	label, inputErr := checkKeyInput(r, in)
+	label, rights, inputErr := s.checkKeyInput(in)
 	if inputErr != nil {
 		return CreatedKey{}, inputErr
 	}
@@ -62,7 +63,7 @@ func (s *Service) CreateAPIKey(ctx context.Context, a Actor, userID int64, in Ne
 	now := s.now()
 	draft := access.Key{
 		UserID: userID, KeyHash: gen.Hash, KeyPrefix: gen.DisplayPrefix, KeySuffix: gen.DisplaySuffix,
-		Label: label, Scopes: slices.Clone(in.Scopes), CreatedAt: now,
+		Label: label, Rights: rights, CreatedAt: now,
 	}
 	if in.ExpiresIn > 0 {
 		draft.ExpiresAt = now.Add(in.ExpiresIn)
@@ -102,13 +103,13 @@ func (s *Service) CreateAPIKey(ctx context.Context, a Actor, userID int64, in Ne
 }
 
 // admitMinter is CreateAPIKey's actor check, before any store call:
-// RequireKeyPermission's answer for a principal under a recent full
+// RequireRecentOrKeyRight's answer for a principal under a recent full
 // sign-in, which refuses a bypass principal, and the own-user rule.
 func (s *Service) admitMinter(r opRules, a Actor, userID int64) (minter, error) {
 	if a.isOutOfBand() {
 		return minter{actor: a, op: OpCreateKeyFor}, nil
 	}
-	p, err := admitPermission(r, a, s.keysScope, s.recentFullAuth)
+	p, err := admitPermission(r, a, access.RightAPIKeys, s.recentFullAuth)
 	if err != nil {
 		return minter{}, err
 	}
@@ -118,37 +119,37 @@ func (s *Service) admitMinter(r opRules, a Actor, userID int64) (minter, error) 
 	return minter{actor: a, op: OpCreateOwnKey, key: p.IsAPIKey()}, nil
 }
 
-// checkKeyInput is the shared rule on a minted key's request: known scopes,
-// a label checkKeyLabel accepts, a non-negative expiry. It answers the label
-// to store.
-func checkKeyInput(r opRules, in NewKey) (string, error) {
-	for _, scope := range in.Scopes {
-		if !slices.Contains(r.Scopes, scope) {
-			return "", ErrUnknownScope
-		}
+// checkKeyInput is the shared rule on a minted key's request: rights
+// pickRights accepts, a label checkKeyLabel accepts, a non-negative expiry. It
+// answers the label and the rights to store.
+func (s *Service) checkKeyInput(in NewKey) (label string, rights []string, err error) {
+	if rights, err = s.pickRights(in.Rights); err != nil {
+		return "", nil, err
 	}
-	label, err := checkKeyLabel(in.Label)
-	if err != nil {
-		return "", err
+	if label, err = checkKeyLabel(in.Label); err != nil {
+		return "", nil, err
 	}
 	if in.ExpiresIn < 0 {
-		return "", ErrKeyExpiryInvalid
+		return "", nil, ErrKeyExpiryInvalid
 	}
-	return label, nil
+	return label, rights, nil
 }
 
-// authorizeMint decides a mint inside its Update. A key minter's parent is
-// re-read first, and key takes its path; then the Policy, then the key's user as
-// tx reads it must be enabled and, for a permission scope, RoleAdmin.
+// authorizeMint decides a mint inside its Update. A session's user or a key
+// minter's parent is re-read first, and key takes its path; then the Policy, then the key's user as
+// tx reads it must be enabled and have every right of the key.
 func (s *Service) authorizeMint(ctx context.Context, tx Tx, j *journal, m minter, key *access.Key) error {
-	actor := m.actor
+	actor, liveErr := s.liveActorIn(ctx, tx, m.actor)
+	if liveErr != nil {
+		return liveErr
+	}
 	if m.key {
 		var (
 			parent *access.Key
 			err    error
 		)
 		p := m.principal()
-		actor, parent, err = s.currentKeyActor(ctx, tx, j, m.op, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, s.keysScope)
+		actor, parent, err = s.currentKeyActor(ctx, tx, j, m.op, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, access.RightAPIKeys)
 		if err != nil {
 			return err
 		}
@@ -179,36 +180,30 @@ func (s *Service) authorizeMint(ctx context.Context, tx Tx, j *journal, m minter
 	case !holder.Enabled:
 		return refuse(&PolicyError{Op: m.op, Reason: ReasonTargetNotEligible})
 	}
-	return s.permissionScopes(m.op, holder, key.Scopes)
+	return onlyHeld(m.op, key.Rights, holder.May)
 }
 
-// childOf is the rule on a key a key mints: no scope its parent lacks, no
+// onlyHeld refuses the first of rights that held denies.
+func onlyHeld(op Operation, rights []string, held func(string) bool) error {
+	for _, right := range rights {
+		if !held(right) {
+			return refuse(&PolicyError{Op: op, Reason: ReasonRightNotHeld, Right: right})
+		}
+	}
+	return nil
+}
+
+// childOf is the rule on a key a key mints: no right its parent lacks, no
 // expiry later than an expiring parent's, and room below the parent's path.
 func childOf(op Operation, parent, child *access.Key) error {
-	for _, scope := range child.Scopes {
-		if !slices.Contains(parent.Scopes, scope) {
-			return refuse(&PolicyError{Op: op, Reason: ReasonScopesNotSubset})
-		}
+	if err := onlyHeld(op, child.Rights, func(right string) bool { return slices.Contains(parent.Rights, right) }); err != nil {
+		return err
 	}
 	if !parent.ExpiresAt.IsZero() && (child.ExpiresAt.IsZero() || child.ExpiresAt.After(parent.ExpiresAt)) {
 		return refuse(&PolicyError{Op: op, Reason: ReasonExpiryAfterParent})
 	}
 	if len(parent.LineageIDs) >= MaxKeyLineage {
 		return refuse(&PolicyError{Op: op, Reason: ReasonLineageTooDeep})
-	}
-	return nil
-}
-
-// permissionScopes refuses a configured permission scope on a key whose
-// user is not RoleAdmin: the permissions are an admin's grant alone.
-func (s *Service) permissionScopes(op Operation, holder *access.User, scopes []string) error {
-	if holder.Role == access.RoleAdmin {
-		return nil
-	}
-	for _, permission := range []string{s.adminScope, s.usersScope, s.keysScope} {
-		if permission != "" && slices.Contains(scopes, permission) {
-			return refuse(&PolicyError{Op: op, Reason: ReasonPermissionNotAdmin})
-		}
 	}
 	return nil
 }
@@ -235,13 +230,12 @@ func (s *Service) APIKeys(ctx context.Context, p access.Principal) ([]access.Key
 }
 
 // admitOwnKeys admits p to its own user's keys: a full session, or a
-// built-in key carrying Config.CreateKeysScope when that is set; else
-// ErrSessionRequired with the scope unset, and ErrScopeRequired.
+// built-in key with access.RightAPIKeys, else a *RightError.
 func (s *Service) admitOwnKeys(p access.Principal) error {
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
-	if err := admitKey(p, s.keysScope, func() error {
+	if err := admitKey(p, access.RightAPIKeys, func() error {
 		_, sessErr := requireSession(p)
 		return sessErr
 	}); err != nil {
@@ -255,17 +249,17 @@ func (s *Service) admitOwnKeys(p access.Principal) error {
 
 // keyRead is keyAuthority's shape: currentKeyActor where a change journals
 // the key as its actor.
-type keyRead func(ctx context.Context, tx Tx, op Operation, ref access.KeyRef, scope string) (Actor, *access.Key, error)
+type keyRead func(ctx context.Context, tx Tx, op Operation, ref access.KeyRef, right string) (Actor, *access.Key, error)
 
 // ownKeysIn decides, inside tx, a key principal's act on its own user's
 // keys as CreateAPIKey's key arm does: its authority re-read under
-// CreateKeysScope, then the Policy's OpCreateOwnKey on that user. A session
+// access.RightAPIKeys, then the Policy's OpCreateOwnKey on that user. A session
 // asks no Policy.
 func (s *Service) ownKeysIn(ctx context.Context, tx Tx, p access.Principal, read keyRead) error {
 	if !p.IsAPIKey() {
 		return nil
 	}
-	actor, _, err := read(ctx, tx, OpCreateOwnKey, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, s.keysScope)
+	actor, _, err := read(ctx, tx, OpCreateOwnKey, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, access.RightAPIKeys)
 	if err != nil {
 		return err
 	}
@@ -287,8 +281,8 @@ func (s *Service) RevokeAPIKey(ctx context.Context, p access.Principal, id int64
 	}
 	userID := p.User.ID
 	return s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
-		read := func(ctx context.Context, tx Tx, op Operation, ref access.KeyRef, scope string) (Actor, *access.Key, error) {
-			return s.currentKeyActor(ctx, tx, j, op, ref, scope)
+		read := func(ctx context.Context, tx Tx, op Operation, ref access.KeyRef, right string) (Actor, *access.Key, error) {
+			return s.currentKeyActor(ctx, tx, j, op, ref, right)
 		}
 		if err := s.ownKeysIn(ctx, tx, p, read); err != nil {
 			return err
@@ -335,10 +329,10 @@ func (s *Service) RenameAPIKey(ctx context.Context, p access.Principal, id int64
 }
 
 // AllAPIKeys returns every user's keys by ID, each with its user's
-// username, for an out-of-band actor or a principal RequireKeyScope
-// admits under AdminScope; the zero Actor is ErrSessionRequired. Inside one read
-// transaction a key principal's authority is re-read with AdminScope
-// (key_not_current), and the actor meets Policy (OpManageAllKeys). The keys
+// username, for an out-of-band actor or a principal RequireKeyRight
+// admits under access.RightUsers; the zero Actor is ErrSessionRequired. Inside one read
+// transaction a key principal's authority is re-read with
+// access.RightUsers (key_not_current), and the actor meets Policy (OpManageAllKeys). The keys
 // and the users are read in that transaction, so each Username is the name
 // the key's own snapshot holds; a key whose user that snapshot lacks lists
 // an empty Username.
@@ -351,7 +345,7 @@ func (s *Service) AllAPIKeys(ctx context.Context, a Actor) ([]ListedKey, error) 
 		actor := a
 		if p, ok := a.Principal(); ok && p.IsAPIKey() {
 			var keyErr error
-			if actor, _, keyErr = s.keyAuthority(ctx, tx, OpManageAllKeys, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, s.adminScope); keyErr != nil {
+			if actor, _, keyErr = s.keyAuthority(ctx, tx, OpManageAllKeys, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, access.RightUsers); keyErr != nil {
 				return keyErr
 			}
 		}
@@ -359,7 +353,7 @@ func (s *Service) AllAPIKeys(ctx context.Context, a Actor) ([]ListedKey, error) 
 			return refuse(polErr)
 		}
 		var listErr error
-		listed, listErr = listKeys(ctx, tx)
+		listed, listErr = s.listKeys(ctx, tx)
 		return listErr
 	})
 	if err != nil {
@@ -370,7 +364,7 @@ func (s *Service) AllAPIKeys(ctx context.Context, a Actor) ([]ListedKey, error) 
 
 // listKeys reads every key by ID with its user's username from tx; a key
 // whose user tx lacks gets an empty Username.
-func listKeys(ctx context.Context, tx Tx) ([]ListedKey, error) {
+func (s *Service) listKeys(ctx context.Context, tx Tx) ([]ListedKey, error) {
 	keys, err := tx.ListAPIKeys(ctx)
 	if err != nil {
 		return nil, err
@@ -379,26 +373,30 @@ func listKeys(ctx context.Context, tx Tx) ([]ListedKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	names := make(map[int64]string, len(users))
+	holders := make(map[int64]*access.User, len(users))
 	for i := range users {
-		names[users[i].ID] = users[i].Username
+		holders[users[i].ID] = &users[i]
 	}
 	keys = byID(keys)
 	listed := make([]ListedKey, len(keys))
 	for i := range keys {
-		listed[i] = ListedKey{Key: keys[i], Username: names[keys[i].UserID]}
+		listed[i] = ListedKey{Key: keys[i]}
+		if u := holders[keys[i].UserID]; u != nil {
+			listed[i].Username, listed[i].Counting = u.Username, s.CountingRights(&keys[i], u)
+		}
 	}
 	return listed, nil
 }
 
 // RevokeAnyAPIKey deletes any user's key with its subtree and their tokens,
 // as RevokeAPIKey does, for the actors AllAPIKeys admits. A key principal's
-// authority is re-read inside the Update with AdminScope (key_not_current)
+// authority is re-read inside the Update with access.RightUsers (key_not_current)
 // and a session's as it is stored (ErrSessionGone), and the actor meets
 // Policy (OpManageAllKeys) before the key is looked up, so a refusal says
-// nothing of which keys exist; an unknown key is ErrNotFound. A key actor
-// then revokes only its own user's keys and a stored RoleUser's
-// (admin_target). Each EventKeyRevoked names a.
+// nothing of which keys exist; an unknown key is ErrNotFound. The keys of
+// somebody who manages users are an owner's session's to revoke, and their own
+// session's (admin_target): a key revokes its user's keys by RevokeAPIKey,
+// which asks for access.RightAPIKeys. Each EventKeyRevoked names a.
 func (s *Service) RevokeAnyAPIKey(ctx context.Context, a Actor, id int64) error {
 	if err := s.admitAllKeys(a); err != nil {
 		return err
@@ -410,14 +408,14 @@ func (s *Service) RevokeAnyAPIKey(ctx context.Context, a Actor, id int64) error 
 		}
 		if p, ok := a.Principal(); ok && p.IsAPIKey() {
 			var keyErr error
-			if actor, _, keyErr = s.currentKeyActor(ctx, tx, j, OpManageAllKeys, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, s.adminScope); keyErr != nil {
+			if actor, _, keyErr = s.currentKeyActor(ctx, tx, j, OpManageAllKeys, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, access.RightUsers); keyErr != nil {
 				return keyErr
 			}
 		}
 		if polErr := s.authorize(ctx, Decision{Op: OpManageAllKeys, Actor: actor}); polErr != nil {
 			return refuse(polErr)
 		}
-		holder, err := keyHolderIn(ctx, tx, a, id)
+		holder, err := keyHolderIn(ctx, tx, actor, id)
 		if err != nil {
 			return err
 		}
@@ -430,10 +428,10 @@ func (s *Service) RevokeAnyAPIKey(ctx context.Context, a Actor, id int64) error 
 	})
 }
 
-// keyHolderIn is the user holding key id, read from tx, under the
-// admin-target rule for a key actor: its own user's keys and a stored
-// RoleUser's pass, any other holder is a refused admin_target. An unknown
-// key is a refused ErrNotFound.
+// keyHolderIn is the user holding key id, read from tx: the keys of somebody
+// who does not manage users pass, a session's own too, anybody else's only for
+// an owner's session or an out-of-band actor, else a refused admin_target. An
+// unknown key is a refused ErrNotFound.
 func keyHolderIn(ctx context.Context, tx Tx, a Actor, id int64) (int64, error) {
 	key, found, err := tx.APIKeyByID(ctx, id)
 	if err != nil {
@@ -443,23 +441,23 @@ func keyHolderIn(ctx context.Context, tx Tx, a Actor, id int64) (int64, error) {
 		return 0, refuse(ErrNotFound)
 	}
 	holder := key.UserID
-	p, ok := a.Principal()
-	if !ok || !p.IsAPIKey() || holder == p.User.ID {
+	actor, ok := a.user()
+	if !ok || !a.isKey() && (holder == actor.ID || isOwner(actor)) {
 		return holder, nil
 	}
 	u, found, err := tx.UserByID(ctx, holder)
 	if err != nil {
 		return 0, err
 	}
-	if !found {
+	if !found || manages(u) {
 		return 0, refuse(&PolicyError{Op: OpManageAllKeys, Reason: ReasonAdminTarget})
 	}
-	return holder, requireUserTarget(OpManageAllKeys, u.Role)
+	return holder, nil
 }
 
 // admitAllKeys is the head of AllAPIKeys and RevokeAnyAPIKey, before any
 // store call: ErrServiceClosed after Shutdown for every actor, then
-// RequireKeyScope's answer under AdminScope for a principal. An out-of-band actor passes;
+// RequireKeyRight's answer under access.RightUsers for a principal. An out-of-band actor passes;
 // the zero Actor is ErrSessionRequired.
 func (s *Service) admitAllKeys(a Actor) error {
 	if _, err := s.beginOver(a.secure()); err != nil {
@@ -472,7 +470,7 @@ func (s *Service) admitAllKeys(a Actor) error {
 	if !ok {
 		return ErrSessionRequired
 	}
-	return admitKey(p, s.adminScope, func() error { return nil })
+	return admitKey(p, access.RightUsers, func() error { return nil })
 }
 
 // revokeSubtree deletes userID's key id and every key of that user whose
@@ -530,14 +528,14 @@ func (s *Service) addKeysRevoked(j *journal, userID int64, ids []int64, actor Ev
 	}
 }
 
-// admitAdminScope is an operation's first check: beginOver, which reads
-// Rules() once and refuses a plain principal, then RequireKeyScope under
-// AdminScope.
-func (s *Service) admitAdminScope(p access.Principal) error {
+// admitReader is an operation's first check: beginOver, which reads Rules()
+// once and refuses a plain principal, then RequireKeyRight under
+// access.RightUsers.
+func (s *Service) admitReader(p access.Principal) error {
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
-	return admitKey(p, s.adminScope, func() error { return nil })
+	return admitKey(p, access.RightUsers, func() error { return nil })
 }
 
 // byID sorts keys by ascending ID.

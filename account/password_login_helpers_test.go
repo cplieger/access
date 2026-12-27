@@ -201,11 +201,11 @@ func (p *countingPermit) Verify(password string, encoded access.Hash) (ok, needs
 	return p.HashPermit.Verify(password, encoded)
 }
 
-// passwordUser stores an enabled RoleUser named name whose password is pw,
+// passwordUser stores an enabled a plain user named name whose password is pw,
 // hashed by h; a nil h stores no password.
 func passwordUser(t testing.TB, s account.Store, h *access.Hasher, name, pw string) *access.User {
 	t.Helper()
-	u := &access.User{Username: name, Role: access.RoleUser, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
+	u := &access.User{Username: name, Rights: userRights, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
 	if h != nil {
 		u.PasswordHash = seedHash(t, h, pw)
 	}

@@ -22,7 +22,7 @@ func originOnly(v string) cred {
 }
 
 // TestExactOrigin follows the standard's rule 11.3 (Fetch Metadata Request
-// Headers sec. 2.1, RFC 6454 sec. 5): an unsafe Session or Scoped row admits
+// Headers sec. 2.1, RFC 6454 sec. 5): an unsafe Session or Either row admits
 // Sec-Fetch-Site same-origin, or with no Sec-Fetch-Site an Origin equal to
 // one Config.Origins answers, and a Bearer key sent with neither header; it
 // refuses every other request 403 auth_cross_origin before its handler

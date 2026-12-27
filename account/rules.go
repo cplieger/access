@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/internal/scopetoken"
 )
 
 // BreachMode is what a password set does with the breached-password check.
@@ -124,9 +123,10 @@ type Rules struct {
 	Origins []string
 	// ForbiddenWords join the username in the password context check.
 	ForbiddenWords []string
-	// Scopes is the key-scope vocabulary; CreateAPIKey refuses any other.
-	// Each is one RFC 6750 scope-token: printable ASCII but space, '"' and '\'.
-	Scopes []string
+	// RegistrationRights are the rights of an account a sign-up creates: at
+	// least one while Registration is on and the app has rights, and never
+	// access.RightUsers or access.RightAPIKeys.
+	RegistrationRights []string
 	// OIDCAdmission gates every OIDC sign-in, link, invite acceptance and
 	// step-up, owners' included. The zero value admits every identity.
 	OIDCAdmission OIDCAdmission
@@ -203,9 +203,10 @@ type MethodState struct {
 }
 
 const (
-	// MaxUsernameLength is the longest username, in runes after
-	// access.NormalizeUsername, that any creation path accepts.
-	MaxUsernameLength = 64
+	// MaxUsernameLength is the longest username, in bytes after
+	// access.NormalizeUsername, that any creation path accepts: the longest
+	// mail address SMTP carries (RFC 5321 §4.5.3.1.3, less its two brackets).
+	MaxUsernameLength = 254
 	// FailureCap is the consecutive-failure count, per (name, method) and
 	// trust context, at which the method locks for that context.
 	FailureCap = 100
@@ -246,7 +247,7 @@ const (
 	maxKeyRotationOverlap     = 24 * time.Hour
 )
 
-// Validate checks every bounded field, KeyPrefix, Scopes, OIDCAdmission,
+// Validate checks every bounded field, KeyPrefix, OIDCAdmission,
 // OIDCMultiFactor, Provisioning, Registration, and HTTPSOrigin's and
 // Origins' form. The error is a *RulesError naming the field, which matches
 // ErrRulesInvalid. The zero Rules are valid.
@@ -265,11 +266,6 @@ func (r Rules) Validate() error {
 	}
 	if err := access.ValidateKeyPrefix(r.KeyPrefix); err != nil {
 		return &RulesError{Field: "KeyPrefix", Reason: err.Error(), Err: err}
-	}
-	for i, scope := range r.Scopes {
-		if !scopetoken.Valid(scope) {
-			return &RulesError{Field: "Scopes", Reason: fmt.Sprintf("entry %d is not an RFC 6750 scope-token", i)}
-		}
 	}
 	if err := r.validateOIDC(); err != nil {
 		return err
@@ -309,13 +305,18 @@ func (r *Rules) validateOIDC() error {
 		return &RulesError{Field: fieldOIDCMultiFactor, Reason: "the Claim is not amr or acr"}
 	}
 	if err := r.Provisioning.Validate(); err != nil {
-		return &RulesError{Field: "Provisioning", Reason: err.Error(), Err: err}
+		return &RulesError{Field: fieldProvisioning, Reason: err.Error(), Err: err}
 	}
 	return nil
 }
 
 // fieldRegistration is the RulesError Field of every Registration refusal.
 const fieldRegistration = "Registration"
+
+const (
+	fieldRegistrationRights = "RegistrationRights"
+	fieldProvisioning       = "Provisioning"
+)
 
 // validateRegistration is Validate's Registration and
 // MaxWaitingRegistrations checks.

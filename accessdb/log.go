@@ -70,14 +70,14 @@ func (t *tx) PruneAuthFailures(ctx context.Context, keep []string) (int64, error
 	return t.write(ctx, "delete from access_failures where name not in (select value from json_each(?))", asJSON(keep))
 }
 
-const logColumns = `seq, class, at, ip, actor_label, actor_user_agent, actor_key_suffix, detail, kind, event_at, method, role,
+const logColumns = `seq, class, at, ip, actor_label, actor_user_agent, actor_key_suffix, detail, kind, event_at, method, added, removed,
 	session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id, passkey_id, sso_mode, previous_sso_mode, trusted`
 
 func scanLog(r *sql.Rows) (e account.LogEntry, err error) {
 	var ip string
 	v := &e.Event
 	err = r.Scan(&v.Seq, &e.Class, timeOf{&e.At}, &ip, &e.ActorLabel, &e.ActorUserAgent, &e.ActorKeySuffix, &e.Detail, &v.Kind,
-		timeOf{&v.At}, &v.Method, &v.Role, listOf{&v.SessionIDs}, &v.Actor.UserID, &v.Actor.SessionID, &v.Actor.KeyID, &v.Actor.OutOfBand,
+		timeOf{&v.At}, &v.Method, listOf{&v.Added}, listOf{&v.Removed}, listOf{&v.SessionIDs}, &v.Actor.UserID, &v.Actor.SessionID, &v.Actor.KeyID, &v.Actor.OutOfBand,
 		&v.UserID, &v.KeyID, &v.PasskeyID, &v.SSOMode, &v.PreviousSSOMode, &v.Trusted)
 	if err != nil {
 		return e, err
@@ -101,10 +101,10 @@ func (t *tx) AppendLog(ctx context.Context, e *account.LogEntry) error {
 	}
 	v := &e.Event
 	seq, _, err := sqlitestore.One(ctx, t, scanInt, `insert into access_log(class, at, ip, actor_label, actor_user_agent, actor_key_suffix,
-		detail, kind, event_at, method, role, session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id,
+		detail, kind, event_at, method, added, removed, session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id,
 		passkey_id, sso_mode, previous_sso_mode, trusted)
-		values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning seq`,
-		e.Class, ms(e.At), ip, e.ActorLabel, e.ActorUserAgent, e.ActorKeySuffix, e.Detail, v.Kind, ms(v.At), v.Method, v.Role,
+		values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning seq`,
+		e.Class, ms(e.At), ip, e.ActorLabel, e.ActorUserAgent, e.ActorKeySuffix, e.Detail, v.Kind, ms(v.At), v.Method, asJSON(v.Added), asJSON(v.Removed),
 		asJSON(v.SessionIDs), v.Actor.UserID, v.Actor.SessionID, v.Actor.KeyID, v.Actor.OutOfBand, v.UserID, v.KeyID, v.PasskeyID,
 		int64(v.SSOMode), int64(v.PreviousSSOMode), v.Trusted)
 	if err == nil {

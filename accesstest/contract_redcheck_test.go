@@ -320,8 +320,8 @@ var variants = map[string]variant{
 		fails: []string{"rule_05_update/failure_write_back"},
 	},
 	"update-reads-less": {
-		make:  memVariant(func(m *MemStore) account.Store { return &rolelessUpdateStore{m} }),
-		fails: []string{"rule_20_fidelity/write_read_in_update"}, mention: []string{"User.Role"}, only: true,
+		make:  memVariant(func(m *MemStore) account.Store { return &rightlessUpdateStore{m} }),
+		fails: []string{"rule_20_fidelity/write_read_in_update"}, mention: []string{"User.Rights"}, only: true,
 	},
 	"sweep-unordered": {
 		make:  memVariant(func(m *MemStore) account.Store { return &unorderedSweepStore{m} }),
@@ -1205,19 +1205,19 @@ func (s failureDeleteAbsentStore) DeleteAuthFailure(ctx context.Context, ref acc
 	return s.Tx.DeleteAuthFailure(ctx, ref)
 }
 
-// rolelessUpdateStore's Update reads a user without the role View reads.
-type rolelessUpdateStore struct{ *MemStore }
+// rightlessUpdateStore's Update reads a user without the rights View reads.
+type rightlessUpdateStore struct{ *MemStore }
 
-func (s *rolelessUpdateStore) Update(ctx context.Context, fn func(account.Tx) error) error {
-	return s.MemStore.Update(ctx, func(tx account.Tx) error { return fn(rolelessTx{tx}) })
+func (s *rightlessUpdateStore) Update(ctx context.Context, fn func(account.Tx) error) error {
+	return s.MemStore.Update(ctx, func(tx account.Tx) error { return fn(rightlessTx{tx}) })
 }
 
-type rolelessTx struct{ account.Tx }
+type rightlessTx struct{ account.Tx }
 
-func (t rolelessTx) UserByID(ctx context.Context, id int64) (*access.User, bool, error) {
+func (t rightlessTx) UserByID(ctx context.Context, id int64) (*access.User, bool, error) {
 	u, found, err := t.Tx.UserByID(ctx, id)
 	if found {
-		u.Role = ""
+		u.Rights = nil
 	}
 	return u, found, err
 }

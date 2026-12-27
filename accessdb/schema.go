@@ -9,9 +9,9 @@ const step1 = `
 create table access_users(
 	id                  integer primary key,
 	username            text not null unique,
-	email               text not null,
+	confirmed_at        integer,
 	display_name        text not null,
-	role                text not null,
+	rights              text not null,
 	issuer              text,
 	subject             text,
 	password            text,
@@ -74,7 +74,7 @@ create table access_keys(
 	label          text not null,
 	prefix         text not null,
 	suffix         text not null,
-	scopes         text not null,
+	rights         text not null,
 	lineage        text not null,
 	created_at     integer,
 	expires_at     integer,
@@ -94,7 +94,7 @@ create table access_tokens(
 	hash          text primary key,
 	id            text not null unique,
 	purpose       text not null,
-	role          text not null,
+	rights        text not null,
 	username      text not null,
 	issued_by_key integer not null,
 	created_at    integer,
@@ -166,7 +166,8 @@ create table access_log(
 	kind              text not null,
 	event_at          integer,
 	method            text not null,
-	role              text not null,
+	added             text not null,
+	removed           text not null,
 	session_ids       text not null,
 	actor_user        integer not null,
 	actor_session     text not null,
@@ -189,7 +190,7 @@ create table access_log_classes(
 
 // Part is the tables of access, to be named before the app's own part.
 //
-// A backup holds who there is: number, names, address, role, switched on or
+// A backup holds who there is: number, address, display name, rights, switched on or
 // off, and the number at the login service. It holds no password, second
 // factor, passkey, key, sign-in or log entry.
 func Part() sqlitestore.Part {

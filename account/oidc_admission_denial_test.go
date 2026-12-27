@@ -14,7 +14,7 @@ import (
 // over a faultStore, whose IdP signs in an identity whose groups claim
 // holds only "guests"; holder is the account a test signs in or links:
 // the owner in a single-user app, else alice beside the owner. state
-// "linked" links the identity to holder, "disabled" also disables holder,
+// "linked@home" links the identity to holder, "disabled" also disables holder,
 // and "unlinked" leaves it unlinked.
 type denialWorld struct {
 	*oidcFixture
@@ -31,9 +31,9 @@ func newDenialWorld(t *testing.T, policy account.Policy, rules func() account.Ru
 			c.Policy = policy
 		}
 	}})
-	holder := mustOwner(t, f.mem, "owner")
+	holder := mustOwner(t, f.mem, "owner@home")
 	if policy == nil {
-		holder = passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		holder = passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	}
 	w := &denialWorld{oidcFixture: f, fs: fs, holder: holder}
 	if state == "unlinked" {
@@ -96,7 +96,7 @@ func readNames(fs *faultStore) []string {
 func TestAdmissionDenialOneAnswer(t *testing.T) {
 	t.Parallel()
 	staff := rulesWith(staffAdmission)
-	states := []string{"linked", "unlinked", "disabled"}
+	states := []string{"linked@home", "unlinked", "disabled"}
 	for mode, policy := range map[string]account.Policy{"multi_user": nil, "single_user": account.SingleOwnerPolicy{}} {
 		t.Run(mode+"/sign_in", func(t *testing.T) {
 			t.Parallel()
@@ -131,7 +131,7 @@ func TestAdmissionDenialOneAnswer(t *testing.T) {
 		})
 		t.Run(mode+"/step_up", func(t *testing.T) {
 			t.Parallel()
-			w := newDenialWorld(t, policy, staff, "linked")
+			w := newDenialWorld(t, policy, staff, "linked@home")
 			p, _ := w.signedInVia(t, w.holder, access.MethodPassword)
 			_, err := w.complete(t, localClient, w.sessionFlow(t, startStepUp, p))
 			w.denied(t, "a step-up", err, w.holder.ID)
@@ -141,7 +141,7 @@ func TestAdmissionDenialOneAnswer(t *testing.T) {
 		t.Parallel()
 		for _, state := range states {
 			w := newDenialWorld(t, nil, staff, state)
-			token := storeInvite(t, w.mem, access.RoleUser, nil)
+			token := storeInvite(t, w.mem, userRights, nil)
 			_, err := w.complete(t, localClient, w.rig.inviteFlow(t, w.svc, token))
 			w.denied(t, state+" invite", err, w.linkedID())
 			if !inviteUsable(t, w.mem, token) {

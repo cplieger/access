@@ -36,7 +36,7 @@ func int64Of(t testing.TB, id string) int64 {
 
 func bobsSession(t testing.TB, w *world, _ cred) string {
 	t.Helper()
-	sessions, err := w.mem.SessionsByUserID(t.Context(), w.user(t, "bob").ID)
+	sessions, err := w.mem.SessionsByUserID(t.Context(), w.user(t, "bob@home").ID)
 	if err != nil || len(sessions) == 0 {
 		t.Fatalf("SessionsByUserID(bob) = %d, %v", len(sessions), err)
 	}
@@ -45,8 +45,8 @@ func bobsSession(t testing.TB, w *world, _ cred) string {
 
 func bobsPasskey(t testing.TB, w *world, _ cred) string {
 	t.Helper()
-	w.enrolPasskey(t, "bob")
-	pks, err := w.mem.PasskeysByUserID(t.Context(), w.user(t, "bob").ID)
+	w.enrolPasskey(t, "bob@home")
+	pks, err := w.mem.PasskeysByUserID(t.Context(), w.user(t, "bob@home").ID)
 	if err != nil || len(pks) == 0 {
 		t.Fatalf("PasskeysByUserID(bob) = %d, %v", len(pks), err)
 	}
@@ -55,26 +55,26 @@ func bobsPasskey(t testing.TB, w *world, _ cred) string {
 
 func bobsKey(t testing.TB, w *world, _ cred) string {
 	t.Helper()
-	return strconv.FormatInt(w.key(t, "bob", account.NewKey{Label: randomHex(t)}).Key.ID, 10)
+	return strconv.FormatInt(w.key(t, "bob@home", account.NewKey{Label: randomHex(t), Rights: plainRights}).Key.ID, 10)
 }
 
 func peerRows(t testing.TB) []peerRow {
-	name := jsonOf(t, accesshttp.NameRequest{Name: "renamed"})
+	name := jsonOf(t, accesshttp.NameRequest{Name: "renamed@home"})
 	return []peerRow{
 		{route: "authSessionRename", body: name, target: bobsSession, call: func(ctx context.Context, w *world, p access.Principal, id string) error {
-			return w.svc.RenameSession(ctx, p, account.SessionLabel{ID: id, Label: "renamed"})
+			return w.svc.RenameSession(ctx, p, account.SessionLabel{ID: id, Label: "renamed@home"})
 		}},
 		{route: "authSessionRevoke", target: bobsSession, call: func(ctx context.Context, w *world, p access.Principal, id string) error {
 			return w.svc.RevokeSession(ctx, p, id)
 		}},
 		{route: "authPasskeyRename", body: name, target: bobsPasskey, call: func(ctx context.Context, w *world, p access.Principal, id string) error {
-			return w.svc.RenamePasskey(ctx, p, int64Of(t, id), "renamed")
+			return w.svc.RenamePasskey(ctx, p, int64Of(t, id), "renamed@home")
 		}},
 		{route: "authPasskeyRemove", body: "{}", target: bobsPasskey, call: func(ctx context.Context, w *world, p access.Principal, id string) error {
 			return w.svc.RemovePasskey(ctx, client(), p, int64Of(t, id), account.Removal{})
 		}},
 		{route: "authKeyRename", body: name, target: bobsKey, call: func(ctx context.Context, w *world, p access.Principal, id string) error {
-			return w.svc.RenameAPIKey(ctx, p, int64Of(t, id), "renamed")
+			return w.svc.RenameAPIKey(ctx, p, int64Of(t, id), "renamed@home")
 		}},
 		{route: "authKeyRotate", target: bobsKey, call: func(ctx context.Context, w *world, p access.Principal, id string) error {
 			_, err := w.svc.RotateAPIKey(ctx, account.As(p), int64Of(t, id))
@@ -110,9 +110,9 @@ func (w *world) holdings(t testing.TB, name string) holdings {
 func peers(t testing.TB) (w *world, alice, bob cred) {
 	t.Helper()
 	w = newWorld(t, policies[1], options{owner: true})
-	w.createUser(t, "alice", access.RoleUser, false)
-	w.createUser(t, "bob", access.RoleUser, false)
-	return w, sessionCred(w.session(t, "alice", 0)), sessionCred(w.session(t, "bob", 0))
+	w.createUser(t, "alice@home", userRights, false)
+	w.createUser(t, "bob@home", userRights, false)
+	return w, sessionCred(w.session(t, "alice@home", 0)), sessionCred(w.session(t, "bob@home", 0))
 }
 
 // TestPeerObjects holds every per-person write to the rule that a person
@@ -130,17 +130,17 @@ func TestPeerObjects(t *testing.T) {
 				t.Parallel()
 				w, alice, bob := peers(t)
 				id := row.target(t, w, bob)
-				before := w.holdings(t, "bob")
+				before := w.holdings(t, "bob@home")
 				var aliceRefused, bobOK bool
 				if via == "go" {
 					aliceRefused = errors.Is(row.call(t.Context(), w, w.principal(t, alice), id), account.ErrNotFound)
-					if !reflect.DeepEqual(w.holdings(t, "bob"), before) {
+					if !reflect.DeepEqual(w.holdings(t, "bob@home"), before) {
 						t.Errorf("alice's call changed bob's holdings")
 					}
 					bobOK = row.call(t.Context(), w, w.principal(t, bob), id) == nil
 				} else {
 					aliceRefused = w.call(t, row.route, id, row.body, alice).code() == access.CodeNotFound
-					after := w.holdings(t, "bob")
+					after := w.holdings(t, "bob@home")
 					if !reflect.DeepEqual(after, before) {
 						t.Errorf("alice's request changed bob's holdings")
 					}
@@ -161,7 +161,7 @@ func TestPeerObjects(t *testing.T) {
 		w, alice, bob := peers(t)
 		bobsPasskey(t, w, bob)
 		bobsKey(t, w, bob)
-		bobs := w.holdings(t, "bob")
+		bobs := w.holdings(t, "bob@home")
 		for _, rt := range []string{"authSessions", "authPasskeys", "authKeys"} {
 			var views []struct {
 				ID any `json:"id"`
@@ -189,42 +189,45 @@ func TestPeerObjects(t *testing.T) {
 }
 
 // TestPeerObjectsAdminKey holds the admin rows to the standard's rule
-// 3.12: an admin's key revoking another admin's key answers admin_target
-// and an admin's key revoking an invite another lineage issued answers
-// not_found, each with nothing changed, while an admin's session does both.
+// 3.12: somebody who manages users revokes no key of another who does
+// (admin_target), which an owner's session does, and their own key revoking
+// an invite another lineage issued answers not_found, which their session
+// does. A refusal changes nothing.
 func TestPeerObjectsAdminKey(t *testing.T) {
 	t.Parallel()
 	setup := func(t *testing.T) (w *world, aliceKey, bobKey account.CreatedKey) {
 		t.Helper()
 		w = newWorld(t, policies[1], options{owner: true})
-		w.createUser(t, "alice", access.RoleAdmin, false)
-		w.createUser(t, "bob", access.RoleAdmin, false)
-		aliceKey = w.key(t, "alice", account.NewKey{Label: "ops", Scopes: allScopes})
-		bobKey = w.key(t, "bob", account.NewKey{Label: "ops", Scopes: allScopes})
+		w.createUser(t, "alice@home", adminRights, false)
+		w.createUser(t, "bob@home", adminRights, false)
+		aliceKey = w.key(t, "alice@home", account.NewKey{Label: "ops", Rights: adminRights})
+		bobKey = w.key(t, "bob@home", account.NewKey{Label: "ops", Rights: adminRights})
 		return w, aliceKey, bobKey
 	}
 	t.Run("key_revoke", func(t *testing.T) {
 		t.Parallel()
 		w, aliceKey, bobKey := setup(t)
 		id := strconv.FormatInt(bobKey.Key.ID, 10)
-		before := w.holdings(t, "bob")
-		a := w.call(t, "authAdminKeyRevoke", id, "", keyCred(aliceKey.Plaintext))
-		var r refusal
-		a.decode(t, &r)
-		if r.Reason != account.ReasonAdminTarget {
-			t.Errorf("alice's key answered %d %s, want reason admin_target", a.status, a.body)
+		before := w.holdings(t, "bob@home")
+		for with, c := range map[string]cred{"key": keyCred(aliceKey.Plaintext), "session": sessionCred(w.session(t, "alice@home", 0))} {
+			a := w.call(t, "authAdminKeyRevoke", id, "", c)
+			var r refusal
+			a.decode(t, &r)
+			if r.Reason != account.ReasonAdminTarget {
+				t.Errorf("alice's %s answered %d %s, want reason admin_target", with, a.status, a.body)
+			}
 		}
-		if !reflect.DeepEqual(w.holdings(t, "bob"), before) {
-			t.Error("the refused revoke changed bob's keys")
+		if !reflect.DeepEqual(w.holdings(t, "bob@home"), before) {
+			t.Error("the refused revokes changed bob's keys")
 		}
-		if a := w.call(t, "authAdminKeyRevoke", id, "", sessionCred(w.session(t, "alice", 0))); a.status != http.StatusNoContent {
-			t.Errorf("alice's session answered %d %s, want 204", a.status, a.body)
+		if a := w.call(t, "authAdminKeyRevoke", id, "", sessionCred(w.session(t, "root@home", 0))); a.status != http.StatusNoContent {
+			t.Errorf("the owner's session answered %d %s, want 204", a.status, a.body)
 		}
 	})
 	t.Run("invite_revoke", func(t *testing.T) {
 		t.Parallel()
 		w, aliceKey, bobKey := setup(t)
-		if _, err := w.svc.CreateInvite(t.Context(), w.principal(t, keyCred(bobKey.Plaintext)), account.NewUser{Username: "carol"}, time.Hour); err != nil {
+		if _, err := w.svc.CreateInvite(t.Context(), w.principal(t, keyCred(bobKey.Plaintext)), account.NewUser{Username: "carol@home", Rights: plainRights}, time.Hour); err != nil {
 			t.Fatalf("CreateInvite: %v", err)
 		}
 		invites := func() []access.OneTimeToken {
@@ -239,7 +242,7 @@ func TestPeerObjectsAdminKey(t *testing.T) {
 		if got := w.call(t, "authAdminInviteRevoke", inv.ID, "", keyCred(aliceKey.Plaintext)).code(); got != access.CodeNotFound || live() != 1 {
 			t.Errorf("alice's key answered %q with %d invites live, want not_found and the invite kept", got, live())
 		}
-		if a := w.call(t, "authAdminInviteRevoke", inv.ID, "", sessionCred(w.session(t, "alice", 0))); a.status != http.StatusNoContent || live() != 0 {
+		if a := w.call(t, "authAdminInviteRevoke", inv.ID, "", sessionCred(w.session(t, "alice@home", 0))); a.status != http.StatusNoContent || live() != 0 {
 			t.Errorf("alice's session answered %d %s with %d live, want 204 and none", a.status, a.body, live())
 		}
 	})

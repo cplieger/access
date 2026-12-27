@@ -74,17 +74,17 @@ func TestSetPasswordClearsItsLocks(t *testing.T) {
 	t.Run("change_from_a_trusted_browser", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		trusted := localClient
-		trusted.Device = p.deviceCookie(t, localClient, "alice", goodPassword)
-		seedLock(t, p.mem, p.svc, "alice", false, false)
+		trusted.Device = p.deviceCookie(t, localClient, "alice@home", goodPassword)
+		seedLock(t, p.mem, p.svc, "alice@home", false, false)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		before := len(p.events.all())
 		if _, err := p.svc.SetPassword(t.Context(), trusted, pr, access.NewSecret(goodPassword), access.NewSecret(newPassword)); err != nil {
 			t.Fatalf("SetPassword from a trusted browser = %v", err)
 		}
 		for _, ctx := range []bool{false, true} {
-			if rec, found := record(t, p.mem, p.svc, "alice", ctx); found {
+			if rec, found := record(t, p.mem, p.svc, "alice@home", ctx); found {
 				t.Errorf("trusted=%t record after the change = %+v, want none", ctx, rec)
 			}
 		}
@@ -96,7 +96,7 @@ func TestSetPasswordClearsItsLocks(t *testing.T) {
 		if ev := evs[0]; ev.UserID != u.ID || ev.Method != access.MethodPassword || ev.Trusted || ev.Actor != actor {
 			t.Errorf("method_reenabled = %+v, want alice's untrusted password by %+v", ev, actor)
 		}
-		if _, err := p.login(t.Context(), clientAt(1), "alice", newPassword); err != nil {
+		if _, err := p.login(t.Context(), clientAt(1), "alice@home", newPassword); err != nil {
 			t.Errorf("the new password from a new browser = %v, want a sign-in", err)
 		}
 	})
@@ -104,10 +104,10 @@ func TestSetPasswordClearsItsLocks(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		p := newPW(t, pwOptions{store: fs, edit: noTick})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		trusted := localClient
-		trusted.Device = p.deviceCookie(t, localClient, "alice", goodPassword)
-		lock := seedLock(t, p.mem, p.svc, "alice", false, true)
+		trusted.Device = p.deviceCookie(t, localClient, "alice@home", goodPassword)
+		lock := seedLock(t, p.mem, p.svc, "alice@home", false, true)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		fs.resetRecord()
 		if _, err := p.svc.SetPassword(t.Context(), trusted, pr, access.NewSecret(goodPassword), access.NewSecret(newPassword)); err != nil {
@@ -137,16 +137,16 @@ func TestSetPasswordClearsItsLocks(t *testing.T) {
 	t.Run("first_password", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
-		u := mustUser(t, p.mem, "alice", access.RoleUser)
-		seedLock(t, p.mem, p.svc, "alice", false, false)
-		seedLock(t, p.mem, p.svc, "alice", true, false)
+		u := mustUser(t, p.mem, "alice@home", userRights)
+		seedLock(t, p.mem, p.svc, "alice@home", false, false)
+		seedLock(t, p.mem, p.svc, "alice@home", true, false)
 		pr, _ := p.signedInVia(t, u, access.MethodPasskey)
 		before := len(p.events.all())
 		if _, err := p.setPassword(t.Context(), pr, "", newPassword); err != nil {
 			t.Fatalf("a first SetPassword = %v", err)
 		}
 		for _, ctx := range []bool{false, true} {
-			if rec, found := record(t, p.mem, p.svc, "alice", ctx); found {
+			if rec, found := record(t, p.mem, p.svc, "alice@home", ctx); found {
 				t.Errorf("trusted=%t record after the first password = %+v, want none", ctx, rec)
 			}
 		}
@@ -162,7 +162,7 @@ func TestSetPasswordClearsItsLocks(t *testing.T) {
 		if len(got) < 3 || got[2] != account.EventPasswordSet || !slices.Equal(contexts, []bool{false, true}) {
 			t.Errorf("events = %v with method_reenabled contexts %v, want both locks ended, untrusted then trusted, before password_set", got, contexts)
 		}
-		if _, err := p.login(t.Context(), clientAt(1), "alice", newPassword); err != nil {
+		if _, err := p.login(t.Context(), clientAt(1), "alice@home", newPassword); err != nil {
 			t.Errorf("the first password from a new browser = %v, want a sign-in", err)
 		}
 	})
@@ -170,17 +170,17 @@ func TestSetPasswordClearsItsLocks(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		p := newPW(t, pwOptions{store: fs})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		trusted := localClient
-		trusted.Device = p.deviceCookie(t, localClient, "alice", goodPassword)
-		lock := seedLock(t, p.mem, p.svc, "alice", false, false)
+		trusted.Device = p.deviceCookie(t, localClient, "alice@home", goodPassword)
+		lock := seedLock(t, p.mem, p.svc, "alice@home", false, false)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		before := len(p.events.all())
 		fs.failCall("DeleteAuthFailures")
 		if _, err := p.svc.SetPassword(t.Context(), trusted, pr, access.NewSecret(goodPassword), access.NewSecret(newPassword)); !errors.Is(err, access.ErrAuthBackend) {
 			t.Errorf("SetPassword over a failing clear = %v, want ErrAuthBackend", err)
 		}
-		if rec, _ := record(t, p.mem, p.svc, "alice", false); rec != lock {
+		if rec, _ := record(t, p.mem, p.svc, "alice@home", false); rec != lock {
 			t.Errorf("record after the failed change = %+v, want the lock kept", rec)
 		}
 		if !p.verifies(t, u, goodPassword) {
@@ -199,16 +199,16 @@ func TestSetCredentialClearsItsLocks(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, account.Rules{}, pwOptions{})
 	alice, _, ticket := setCredentialTicket(t, f, clientAt(1), access.MethodPassword, access.MethodPasskey)
-	lockMethod(t, f, "alice", access.MethodPassword, true)
+	lockMethod(t, f, "alice@home", access.MethodPassword, true)
 	before := len(f.events.all())
 	out, err := f.svc.SetCredentialPassword(t.Context(), clientAt(1), ticket, access.NewSecret(chosenPassword))
 	if err != nil || out.CredentialSet == nil {
 		t.Fatalf("SetCredentialPassword = %+v, %v; want the credential set", out, err)
 	}
-	requireRebound(t, f, before, "alice", access.MethodPassword, account.EventPasswordSet, account.EventActor{UserID: alice.ID}, true)
+	requireRebound(t, f, before, "alice@home", access.MethodPassword, account.EventPasswordSet, account.EventActor{UserID: alice.ID}, true)
 	trusted := clientAt(2)
-	trusted.Device = f.knownDevice("alice")
-	if _, err := completed(f.svc.PasswordLogin(t.Context(), trusted, account.Credentials{Username: "alice", Password: access.NewSecret(chosenPassword)})); err != nil {
+	trusted.Device = f.knownDevice("alice@home")
+	if _, err := completed(f.svc.PasswordLogin(t.Context(), trusted, account.Credentials{Username: "alice@home", Password: access.NewSecret(chosenPassword)})); err != nil {
 		t.Errorf("the chosen password from a trusted browser = %v, want a sign-in", err)
 	}
 }
@@ -219,12 +219,12 @@ func TestSetCredentialClearsItsLocks(t *testing.T) {
 func TestFinishTOTPClearsItsLocks(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, account.Rules{}, pwOptions{})
-	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	pr := f.sessionPrincipal(t, u, time.Now())
 	old := enrolTOTP(t, f, pr)
-	lockMethod(t, f, "alice", access.MethodTOTP, false)
+	lockMethod(t, f, "alice@home", access.MethodTOTP, false)
 	trusted := clientAt(1)
-	trusted.Device = f.knownDevice("alice")
+	trusted.Device = f.knownDevice("alice@home")
 	e, err := f.svc.BeginTOTP(t.Context(), pr)
 	if err != nil {
 		t.Fatalf("BeginTOTP = %v", err)
@@ -235,7 +235,7 @@ func TestFinishTOTPClearsItsLocks(t *testing.T) {
 	if _, err := f.svc.FinishTOTP(t.Context(), trusted, pr, account.TOTPFinish{Ticket: e.Ticket, Code: codeAt(secret, f.now()), CurrentCode: codeAt(old, f.now())}); err != nil {
 		t.Fatalf("FinishTOTP replacing from a trusted browser = %v", err)
 	}
-	requireRebound(t, f, before, "alice", access.MethodTOTP, account.EventTOTPReplaced, account.EventActor{UserID: u.ID, SessionID: pr.SessionID}, false)
+	requireRebound(t, f, before, "alice@home", access.MethodTOTP, account.EventTOTPReplaced, account.EventActor{UserID: u.ID, SessionID: pr.SessionID}, false)
 }
 
 // TestEnrolmentClearsTOTPLocks: NIST SP 800-63B-4 sec. 3.2.2. The
@@ -244,18 +244,18 @@ func TestFinishTOTPClearsItsLocks(t *testing.T) {
 func TestEnrolmentClearsTOTPLocks(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
-	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-	lockMethod(t, f, "alice", access.MethodTOTP, false)
+	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+	lockMethod(t, f, "alice@home", access.MethodTOTP, false)
 	c := clientAt(1)
-	c.Device = f.knownDevice("alice")
-	out, err := f.step1(t.Context(), c, "alice", goodPassword)
+	c.Device = f.knownDevice("alice@home")
+	out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
 	ticket := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
 	before := len(f.events.all())
 	in, _, err := pendingEnrolTOTP(t, f, c, ticket)
 	if err != nil {
 		t.Fatalf("PendingTOTPFinish = %v", err)
 	}
-	requireRebound(t, f, before, "alice", access.MethodTOTP, account.EventTOTPAdded, account.EventActor{UserID: u.ID, SessionID: in.Session.ID}, false)
+	requireRebound(t, f, before, "alice@home", access.MethodTOTP, account.EventTOTPAdded, account.EventActor{UserID: u.ID, SessionID: in.Session.ID}, false)
 }
 
 // TestRegenerateClearsItsLocks: NIST SP 800-63B-4 sec. 3.2.2. A recovery
@@ -265,19 +265,19 @@ func TestEnrolmentClearsTOTPLocks(t *testing.T) {
 func TestRegenerateClearsItsLocks(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, account.Rules{}, pwOptions{})
-	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	secret := sealTOTP(t, f.mem, f.sealer, u)
 	storeRecoveryCode(t, f.mem, u)
-	lockMethod(t, f, "alice", access.MethodRecoveryCode, false)
+	lockMethod(t, f, "alice@home", access.MethodRecoveryCode, false)
 	unreported := account.FailureCount{Method: access.MethodRecoveryCode, Trusted: true, Count: account.FailureCap, Locked: true, LockedAt: time.Now().Add(-time.Minute).Truncate(time.Second), Unreported: true}
-	storeFailure(t, f.mem, f.svc, unreported, "alice")
+	storeFailure(t, f.mem, f.svc, unreported, "alice@home")
 	pr := f.sessionPrincipal(t, u, time.Now())
 	before := len(f.events.all())
 	if _, err := f.svc.RegenerateRecoveryCode(t.Context(), clientAt(1), pr, account.ProofCode(codeNow(secret))); err != nil {
 		t.Fatalf("RegenerateRecoveryCode = %v", err)
 	}
 	actor := account.EventActor{UserID: u.ID, SessionID: pr.SessionID}
-	requireRebound(t, f, before, "alice", access.MethodRecoveryCode, account.EventRecoveryCodeReplaced, actor, false, true)
+	requireRebound(t, f, before, "alice@home", access.MethodRecoveryCode, account.EventRecoveryCodeReplaced, actor, false, true)
 	locked := eventsOf(f.events, account.EventMethodLocked)
 	if len(locked) != 1 || locked[0].Method != access.MethodRecoveryCode || !locked[0].Trusted || !locked[0].At.Equal(unreported.LockedAt) {
 		t.Errorf("method_locked = %+v, want the unreported trusted lock at %v", locked, unreported.LockedAt)

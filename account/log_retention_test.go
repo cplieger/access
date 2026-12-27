@@ -94,8 +94,8 @@ func createUsers(t testing.TB, f *fixture, n int) []uint64 {
 	t.Helper()
 	before := len(f.events.all())
 	for range n {
-		name := fmt.Sprintf("logged%d", userNames.Add(1))
-		if _, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: name}); err != nil {
+		name := fmt.Sprintf("logged%d@home", userNames.Add(1))
+		if _, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: name, Rights: plainRights}); err != nil {
 			t.Fatalf("CreateUser(%s): %v", name, err)
 		}
 	}
@@ -162,7 +162,7 @@ func TestConfigLogFields(t *testing.T) {
 		fs := newFaultStore()
 		filled := fill(t, fs.mem, account.LogClassSession, 10000, time.Now().Truncate(time.Millisecond))
 		f := newFixture(t, options{store: fs})
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", userRights)
 		added := revokeSessions(t, f, u, 1)
 		want := slices.Concat(filled[1:], added)
 		if got := classSeqs(t, fs.mem, account.LogClassSession); !slices.Equal(got, want) {
@@ -186,14 +186,14 @@ func TestConfigLogFields(t *testing.T) {
 func TestLogCapAtAppend(t *testing.T) {
 	t.Run("per_class", func(t *testing.T) {
 		p := newPW(t, pwOptions{edit: withLogCaps(3, 2)})
-		passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		changes := createUsers(t, p.fixture, 5)
 		if got := classSeqs(t, p.mem, account.LogClassChange); !slices.Equal(got, changes[2:]) {
 			t.Errorf("change class after five changes = %v, want the three newest %v", got, changes[2:])
 		}
 		before := len(p.events.all())
 		for range 3 {
-			if _, err := p.login(t.Context(), localClient, "alice", goodPassword); err != nil {
+			if _, err := p.login(t.Context(), localClient, "alice@home", goodPassword); err != nil {
 				t.Fatalf("PasswordLogin: %v", err)
 			}
 		}
@@ -214,11 +214,11 @@ func TestLogCapAtAppend(t *testing.T) {
 		createUsers(t, f, 3)
 		before, events := logOf(t, fs.mem), len(f.events.all())
 		fs.failCall("PruneLog")
-		_, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "untrimmed"})
+		_, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "untrimmed@home", Rights: plainRights})
 		if !errors.Is(err, access.ErrAuthBackend) {
 			t.Errorf("CreateUser whose trim fails = %v, want access.ErrAuthBackend", err)
 		}
-		if _, found, _ := fs.mem.UserByUsername(t.Context(), "untrimmed"); found {
+		if _, found, _ := fs.mem.UserByUsername(t.Context(), "untrimmed@home"); found {
 			t.Error("CreateUser whose trim failed left the user")
 		}
 		if got := logOf(t, fs.mem); !slices.EqualFunc(got, before, func(a, b account.LogEntry) bool { return a.Event.Seq == b.Event.Seq }) {
@@ -233,7 +233,7 @@ func TestLogCapAtAppend(t *testing.T) {
 func TestLogEvictionCounted(t *testing.T) {
 	t.Run("at_append", func(t *testing.T) {
 		f := newFixture(t, options{edit: withLogCaps(3, 2)})
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", userRights)
 		createUsers(t, f, 5)
 		revokeSessions(t, f, u, 1)
 		stats := statsOf(t, f.mem)

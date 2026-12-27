@@ -53,7 +53,7 @@ func TestStepUpOfferIsAdmission(t *testing.T) {
 	}
 	lockTOTP := func(t *testing.T, w *world) {
 		t.Helper()
-		storeFailure(t, w.f.mem, w.f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap, Locked: true, LockedAt: time.Now().Add(-time.Hour)}, "alice")
+		storeFailure(t, w.f.mem, w.f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap, Locked: true, LockedAt: time.Now().Add(-time.Hour)}, "alice@home")
 	}
 	for _, tc := range []struct {
 		arrange func(t *testing.T, w *world)
@@ -64,11 +64,11 @@ func TestStepUpOfferIsAdmission(t *testing.T) {
 		{name: "password", want: []access.Method{access.MethodPassword}},
 		{name: "password_sign_in_off", rules: account.Rules{DisablePasswordLogin: true}, want: []access.Method{}},
 		{name: "password_locked_in_this_trust_context", want: []access.Method{}, arrange: func(t *testing.T, w *world) {
-			seedLock(t, w.f.mem, w.f.svc, "alice", false, false)
+			seedLock(t, w.f.mem, w.f.svc, "alice@home", false, false)
 		}},
 		{name: "password_locked_in_the_other_trust_context", want: []access.Method{access.MethodPassword}, arrange: func(t *testing.T, w *world) {
-			w.c.Device = w.f.deviceCookie(t, localClient, "alice", goodPassword)
-			seedLock(t, w.f.mem, w.f.svc, "alice", false, false)
+			w.c.Device = w.f.deviceCookie(t, localClient, "alice@home", goodPassword)
+			seedLock(t, w.f.mem, w.f.svc, "alice@home", false, false)
 		}},
 		{name: "passkey_at_the_relying_party", want: []access.Method{access.MethodPassword, access.MethodPasskey}, arrange: func(t *testing.T, w *world) {
 			passkeyAt(t, w, rpID)
@@ -96,7 +96,7 @@ func TestStepUpOfferIsAdmission(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, tc.rules, pwOptions{})
-			w := &world{f: f, u: passwordUser(t, f.mem, f.hasher, "alice", goodPassword), c: localClient}
+			w := &world{f: f, u: passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword), c: localClient}
 			if tc.arrange != nil {
 				tc.arrange(t, w)
 			}
@@ -133,13 +133,13 @@ func TestStepUpOfferIsAdmissionOIDC(t *testing.T) {
 	}{
 		{name: "linked_at_the_issuer", provider: rig.provider, link: rig.identity(), want: true},
 		{name: "unlinked", provider: rig.provider},
-		{name: "linked_at_another_issuer", provider: rig.provider, link: access.OIDCIdentity{Issuer: "https://old-idp.example", Subject: "alice"}},
+		{name: "linked_at_another_issuer", provider: rig.provider, link: access.OIDCIdentity{Issuer: "https://old-idp.example", Subject: "alice@home"}},
 		{name: "single_sign_on_off", link: rig.identity()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f, _ := admitFixture(t, tc.provider)
-			u := mustUser(t, f.mem, "alice", access.RoleUser)
+			u := mustUser(t, f.mem, "alice@home", userRights)
 			if !tc.link.IsZero() {
 				linkIdentity(t, f.mem, u, tc.link)
 			}

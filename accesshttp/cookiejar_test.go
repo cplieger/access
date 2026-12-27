@@ -87,7 +87,7 @@ func (e *env) cookieWalk(t *testing.T, idp *accesstest.IdP, origin string) walke
 		return w, got
 	}
 	login := e.route(t, "authLoginPassword")
-	_, signed := step("password sign-in", login, wk.b.request(login, signInBody(t, "alice")), http.StatusOK, n.session, n.device, n.flow, n.pending)
+	_, signed := step("password sign-in", login, wk.b.request(login, signInBody(t, "alice@home")), http.StatusOK, n.session, n.device, n.flow, n.pending)
 	for _, name := range []string{n.flow, n.pending} {
 		if signed[name].MaxAge >= 0 {
 			t.Errorf("password sign-in at %s set %q, want it cleared", origin, signed[name].Raw)
@@ -116,7 +116,7 @@ func (e *env) cookieWalk(t *testing.T, idp *accesstest.IdP, origin string) walke
 	if want := slices.Sorted(slices.Values([]string{n.session, n.device, n.flow, n.pending})); !slices.Equal(slices.Sorted(slices.Values(held)), want) || len(values) != len(want) {
 		t.Errorf("jar at %s holds %v with %d distinct values, want %v, each its own", origin, held, len(values), want)
 	}
-	if me := e.meOf(t, wk.b); me.User.Username != "alice" {
+	if me := e.meOf(t, wk.b); me.User.Username != "alice@home" {
 		t.Errorf("the jar's session at %s is %s's, want alice's", origin, me.User.Username)
 	}
 	return wk
@@ -146,7 +146,7 @@ func TestCookieJarCoexistence(t *testing.T) {
 	t.Run("four_cookies", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, "alice", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		wk := e.cookieWalk(t, idp, testOrigin)
 		want := []string{"__Host-auth_session", "__Host-auth_session_device", "__Host-auth_session_oidc", "__Host-auth_session_oidc_pending"}
 		if got := slices.Sorted(maps.Keys(wk.set)); !slices.Equal(got, want) {
@@ -157,9 +157,9 @@ func TestCookieJarCoexistence(t *testing.T) {
 		return func(t *testing.T) {
 			e := newEnv(t, envOptions{})
 			e.useIdP(t, accesstest.IdPOptions{}, nil)
-			b := e.signedInBrowser(t, "alice")
+			b := e.signedInBrowser(t, "alice@home")
 			if route == "authOIDCStartStepUp" {
-				e.linkUser(t, "alice", idpIdentity(testIssuer))
+				e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 			}
 			before := e.jarSession(t, b)
 			rt := e.route(t, route)
@@ -181,7 +181,7 @@ func TestCookieJarCoexistence(t *testing.T) {
 	t.Run("completed_link", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		b := e.signedInBrowser(t, "alice")
+		b := e.signedInBrowser(t, "alice@home")
 		if loc := location(t, e.sessionFlow(t, b, idp, "authOIDCStartLink", "/settings", nil)); loc != "/settings?oidc=linked" {
 			t.Fatalf("link landed on %q, want /settings?oidc=linked", loc)
 		}
@@ -192,8 +192,8 @@ func TestCookieJarCoexistence(t *testing.T) {
 	t.Run("completed_step_up", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		b := e.signedInBrowser(t, "alice")
-		e.linkUser(t, "alice", idpIdentity(testIssuer))
+		b := e.signedInBrowser(t, "alice@home")
+		e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 		before := e.jarSession(t, b)
 		if loc := location(t, e.sessionFlow(t, b, idp, "authOIDCStartStepUp", "/settings", nil)); loc != "/settings?oidc=stepped_up" {
 			t.Fatalf("step-up landed on %q, want /settings?oidc=stepped_up", loc)
@@ -217,7 +217,7 @@ func TestCookieNamesAreTheSetOnes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t, o)
 			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-			e.createUser(t, "alice", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			set := e.cookieWalk(t, idp, testOrigin).set
 			cfg := e.authn.Cookie()
 			names := cfg.Names()
@@ -256,7 +256,7 @@ var ownCookie = envOptions{authn: func(_ *env, c *access.Config) {
 func TestCookiesHTTPSOnly(t *testing.T) {
 	e := newEnv(t, ownCookie)
 	idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-	e.createUser(t, "alice", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	want := map[string]http.SameSite{
 		"__Host-app_session":              http.SameSiteLaxMode,
 		"__Host-app_session_device":       http.SameSiteLaxMode,
@@ -276,7 +276,7 @@ func TestCookiesHTTPSOnly(t *testing.T) {
 	me := e.route(t, "authMe")
 	login := e.route(t, "authLoginPassword")
 	for _, origin := range plainOrigins {
-		w := do(login, requestAt(origin, login.Path, login, signInBody(t, "alice")))
+		w := do(login, requestAt(origin, login.Path, login, signInBody(t, "alice@home")))
 		if w.Code != http.StatusForbidden || len(w.Result().Cookies()) != 0 {
 			t.Errorf("%s: sign-in status %d, Set-Cookie %v; want 403 and none", origin, w.Code, w.Result().Cookies())
 		}
@@ -324,7 +324,7 @@ func TestSessionCookieLifetimeHTTP(t *testing.T) {
 	t.Run("companions_keep_their_lifetimes", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, "alice", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		wk := e.cookieWalk(t, idp, testOrigin)
 		n := e.jarNames()
 		for name, seconds := range map[string]int{n.session: int(e.authn.Timeouts().Absolute / time.Second), n.device: deviceSeconds, n.flow: flowSeconds, n.pending: pendingSeconds} {
@@ -375,10 +375,10 @@ func (e *env) lockUntrusted(t *testing.T) *browser {
 	t.Helper()
 	b := newBrowser(t)
 	login := e.route(t, "authLoginPassword")
-	if w := b.send(login, b.request(login, signInBody(t, "alice"))); w.Code != http.StatusOK {
+	if w := b.send(login, b.request(login, signInBody(t, "alice@home"))); w.Code != http.StatusOK {
 		t.Fatalf("browser sign-in: status %d, errors %+v", w.Code, e.errs.all())
 	}
-	wrong := jsonBody(t, LoginRequest{Username: "alice", Password: "not-" + testPassword})
+	wrong := jsonBody(t, LoginRequest{Username: "alice@home", Password: "not-" + testPassword})
 	for i := range account.FailureCap {
 		r := e.post(t, "authLoginPassword", wrong)
 		r.RemoteAddr = fmt.Sprintf("198.18.%d.%d:4000", i/200, i%200+1)
@@ -397,7 +397,7 @@ func (e *env) lockUntrusted(t *testing.T) *browser {
 func (e *env) requireUntrustedLocked(t *testing.T, b *browser, limiter bool) {
 	t.Helper()
 	login := e.route(t, "authLoginPassword")
-	r := e.post(t, "authLoginPassword", signInBody(t, "alice"))
+	r := e.post(t, "authLoginPassword", signInBody(t, "alice@home"))
 	r.RemoteAddr = "198.18.9.9:4000"
 	w := do(login, r)
 	errs, audits := e.errs.all(), e.audits.all()
@@ -416,7 +416,7 @@ func (e *env) requireUntrustedLocked(t *testing.T, b *browser, limiter bool) {
 	if locks := e.meOf(t, b).Methods.Locks; !slices.Equal(locks, []MethodLockView{{Method: access.MethodPassword, Untrusted: true}}) {
 		t.Errorf("locks %+v, want the untrusted password lock alone", locks)
 	}
-	if w := b.send(login, b.request(login, signInBody(t, "alice"))); w.Code != http.StatusOK {
+	if w := b.send(login, b.request(login, signInBody(t, "alice@home"))); w.Code != http.StatusOK {
 		t.Errorf("the trusted browser's sign-in answered %d, errors %+v; want 200", w.Code, e.errs.all())
 	}
 }
@@ -427,16 +427,16 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 		name string
 	}{
 		{name: "password_sign_in", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			e.createUser(t, "alice", access.RoleUser)
-			return do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", signInBody(t, "alice")))
+			e.createUser(t, "alice@home", userRights)
+			return do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", signInBody(t, "alice@home")))
 		}},
 		{name: "passkey_sign_in", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			return do(e.route(t, "authLoginPasskeyFinish"), e.loginFinish(t, nil))
 		}},
 		{name: "oidc_sign_in", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-			e.createUser(t, "alice", access.RoleUser)
-			e.linkUser(t, "alice", idpIdentity(testIssuer))
+			e.createUser(t, "alice@home", userRights)
+			e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 			return e.signInFlow(t, newBrowser(t), idp, "")
 		}},
 		{name: "password_step_up", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
@@ -445,12 +445,12 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 		}},
 		{name: "passkey_step_up", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			cookie := e.aliceSession(t)
-			return do(e.route(t, "authStepUpPasskeyFinish"), e.stepUpFinish(t, cookie, e.enrol(t, "alice"), nil, nil))
+			return do(e.route(t, "authStepUpPasskeyFinish"), e.stepUpFinish(t, cookie, e.enrol(t, "alice@home"), nil, nil))
 		}},
 		{name: "oidc_step_up", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-			b := e.signedInBrowser(t, "alice")
-			e.linkUser(t, "alice", idpIdentity(testIssuer))
+			b := e.signedInBrowser(t, "alice@home")
+			e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 			return e.sessionFlow(t, b, idp, "authOIDCStartStepUp", "/settings", nil)
 		}},
 	}
@@ -465,8 +465,8 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 				}
 				_, deviceName := e.names()
 				device := cookieNamed(w, deviceName)
-				e.requireFailureTrusted(t, "alice", device)
-				e.requireTrustedDevice(t, "alice", device)
+				e.requireFailureTrusted(t, "alice@home", device)
+				e.requireTrustedDevice(t, "alice@home", device)
 			})
 		}
 	})
@@ -474,8 +474,8 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 		sealer := access.NewEphemeralSealer()
 		e := newEnv(t, envOptions{limits: func(c *ratelimit.Config) { c.Devices = sealer }})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, "alice", access.RoleUser)
-		e.linkUser(t, "alice", idpIdentity(testIssuer))
+		e.createUser(t, "alice@home", userRights)
+		e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 		_, deviceName := e.names()
 		// The payload is the account's digest and the device ID, so
 		// for one account equal payloads are equal device IDs.
@@ -493,7 +493,7 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 		}
 		b := newBrowser(t)
 		login := e.route(t, "authLoginPassword")
-		first := payload(b.send(login, b.request(login, signInBody(t, "alice"))))
+		first := payload(b.send(login, b.request(login, signInBody(t, "alice@home"))))
 		if again := payload(e.signInFlow(t, b, idp, "")); !bytes.Equal(again, first) {
 			t.Errorf("an OIDC sign-in from a browser holding a device cookie issued another device ID")
 		}
@@ -504,7 +504,7 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 	t.Run("no_device_protocol_off", func(t *testing.T) {
 		t.Run("ephemeral", func(t *testing.T) {
 			e := newEnv(t, envOptions{limits: lockable})
-			e.createUser(t, "alice", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			e.requireUntrustedLocked(t, e.lockUntrusted(t), true)
 		})
 		t.Run("persisted_ring", func(t *testing.T) {
@@ -520,8 +520,8 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 				}}
 			}
 			first := newEnv(t, ring())
-			first.createUser(t, "root", access.RoleAdmin)
-			first.createUser(t, "alice", access.RoleUser)
+			first.createUser(t, "root@home", adminRights)
+			first.createUser(t, "alice@home", userRights)
 			b := first.lockUntrusted(t)
 			first.requireUntrustedLocked(t, b, true)
 			if err := first.svc.Shutdown(t.Context()); err != nil {

@@ -70,13 +70,13 @@ func TestOIDCCallbackInitiatingSession(t *testing.T) {
 		t.Run("another_session_"+route, func(t *testing.T) {
 			e := newEnv(t, envOptions{})
 			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-			b := e.signedInBrowser(t, "alice")
+			b := e.signedInBrowser(t, "alice@home")
 			if route == "authOIDCStartStepUp" {
-				e.linkUser(t, "alice", idpIdentity(testIssuer))
+				e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 			}
-			e.createUser(t, "bob", access.RoleUser)
+			e.createUser(t, "bob@home", userRights)
 			w := e.sessionFlow(t, b, idp, route, "/settings", func() {
-				b.jar.SetCookies(b.app, []*http.Cookie{e.sessionCookie(t, "bob")})
+				b.jar.SetCookies(b.app, []*http.Cookie{e.sessionCookie(t, "bob@home")})
 			})
 			if loc := location(t, w); loc != "/settings?auth_error=person_required" {
 				t.Errorf("callback Location %q, want /settings?auth_error=person_required", loc)
@@ -85,11 +85,11 @@ func TestOIDCCallbackInitiatingSession(t *testing.T) {
 			if cookieNamed(w, session) != nil || cookieNamed(w, device) != nil {
 				t.Errorf("callback cookies %v, want no session or device cookie", w.Result().Cookies())
 			}
-			if route == "authOIDCStartLink" && !e.user(t, "alice").OIDC.IsZero() || !e.user(t, "bob").OIDC.IsZero() {
-				t.Errorf("links alice %+v, bob %+v; want the callback to link nobody", e.user(t, "alice").OIDC, e.user(t, "bob").OIDC)
+			if route == "authOIDCStartLink" && !e.user(t, "alice@home").OIDC.IsZero() || !e.user(t, "bob@home").OIDC.IsZero() {
+				t.Errorf("links alice %+v, bob %+v; want the callback to link nobody", e.user(t, "alice@home").OIDC, e.user(t, "bob@home").OIDC)
 			}
-			e.requireMethods(t, "alice", access.MethodPassword)
-			if p := e.principal(t, e.jarSession(t, b)); p.User.Username != "bob" {
+			e.requireMethods(t, "alice@home", access.MethodPassword)
+			if p := e.principal(t, e.jarSession(t, b)); p.User.Username != "bob@home" {
 				t.Errorf("the browser's session is %s's, want bob's", p.User.Username)
 			}
 		})
@@ -98,9 +98,9 @@ func TestOIDCCallbackInitiatingSession(t *testing.T) {
 		t.Run("no_session_cookie_"+route, func(t *testing.T) {
 			e := newEnv(t, envOptions{})
 			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-			b := e.signedInBrowser(t, "alice")
+			b := e.signedInBrowser(t, "alice@home")
 			if route == "authOIDCStartStepUp" {
-				e.linkUser(t, "alice", idpIdentity(testIssuer))
+				e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 			}
 			cb := authorize(t, idp, e.startSession(t, b, route, "/settings"))
 			w := e.callbackWithoutSession(t, b, cb)
@@ -112,33 +112,33 @@ func TestOIDCCallbackInitiatingSession(t *testing.T) {
 					t.Errorf("callback set %s, want only cleared cookies", c.Name)
 				}
 			}
-			if route == "authOIDCStartLink" && !e.user(t, "alice").OIDC.IsZero() {
-				t.Errorf("alice linked to %+v, want no link", e.user(t, "alice").OIDC)
+			if route == "authOIDCStartLink" && !e.user(t, "alice@home").OIDC.IsZero() {
+				t.Errorf("alice linked to %+v, want no link", e.user(t, "alice@home").OIDC)
 			}
-			e.requireMethods(t, "alice", access.MethodPassword)
+			e.requireMethods(t, "alice@home", access.MethodPassword)
 		})
 	}
 	t.Run("own_session_finishes_at_the_callback", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		b := e.signedInBrowser(t, "alice")
+		b := e.signedInBrowser(t, "alice@home")
 		w := e.sessionFlow(t, b, idp, "authOIDCStartLink", "/settings", nil)
 		if loc := location(t, w); loc != "/settings?oidc=linked" {
 			t.Errorf("callback Location %q, want /settings?oidc=linked", loc)
 		}
-		e.requireLinkRotated(t, w, "alice")
+		e.requireLinkRotated(t, w, "alice@home")
 	})
 	t.Run("direct_link_rechecks_the_sessions_sign_in", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		b := e.signedInBrowser(t, "alice")
+		b := e.signedInBrowser(t, "alice@home")
 		w := e.sessionFlow(t, b, idp, "authOIDCStartLink", "/settings", func() {
-			e.editSessions(t, "alice", func(s *access.Session) { s.AuthTime = time.Now().Add(-11 * time.Minute) })
+			e.editSessions(t, "alice@home", func(s *access.Session) { s.AuthTime = time.Now().Add(-11 * time.Minute) })
 		})
 		if loc := location(t, w); loc != "/settings?auth_error=auth_recent_auth_required" {
 			t.Errorf("callback Location %q, want /settings?auth_error=auth_recent_auth_required", loc)
 		}
-		if got := e.user(t, "alice").OIDC; !got.IsZero() {
+		if got := e.user(t, "alice@home").OIDC; !got.IsZero() {
 			t.Errorf("alice linked to %+v, want no link", got)
 		}
 	})

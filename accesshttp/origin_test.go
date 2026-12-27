@@ -20,23 +20,22 @@ func TestExactOriginMounted(t *testing.T) {
 	const ipOrigin = "https://192.0.2.10:8443"
 	e := newEnv(t, envOptions{
 		rules: func(r *account.Rules) {
-			r.HTTPSOrigin, r.Origins, r.Scopes = ipOrigin, []string{testOrigin}, []string{scopeKeysName}
+			r.HTTPSOrigin, r.Origins = ipOrigin, []string{testOrigin}
 		},
-		edit: func(cfg *account.Config) { cfg.CreateKeysScope = scopeKeysName },
 	})
-	e.createUser(t, "alice", access.RoleUser)
-	e.createUser(t, "root", access.RoleAdmin)
-	cookie := e.sessionCookie(t, "alice")
-	key := e.mintKey(t, "root", account.NewKey{Label: "cli", Scopes: []string{scopeKeysName}})
+	e.createUser(t, "alice@home", userRights)
+	e.createUser(t, "root@home", adminRights)
+	cookie := e.sessionCookie(t, "alice@home")
+	key := e.mintKey(t, "root@home", account.NewKey{Label: "cli", Rights: []string{access.RightAPIKeys}})
 	type target struct {
 		route, path, body string
 		creds             func(*http.Request)
 	}
 	profile := target{route: "authProfile", body: jsonBody(t, ProfileRequest{DisplayName: "Alice"}), creds: func(r *http.Request) { r.AddCookie(cookie) }}
-	login := target{route: "authLoginPassword", body: jsonBody(t, LoginRequest{Username: "alice", Password: testPassword}), creds: func(*http.Request) {}}
+	login := target{route: "authLoginPassword", body: jsonBody(t, LoginRequest{Username: "alice@home", Password: testPassword}), creds: func(*http.Request) {}}
 	keyRename := target{
 		route: "authKeyRename", path: "/api/auth/apikeys/" + strconv.FormatInt(key.Key.ID, 10) + "/rename",
-		body: jsonBody(t, NameRequest{Name: "renamed"}), creds: func(r *http.Request) { withBearer(r, key.Plaintext) },
+		body: jsonBody(t, NameRequest{Name: "renamed@home"}), creds: func(r *http.Request) { withBearer(r, key.Plaintext) },
 	}
 	loginWithKey := login
 	loginWithKey.creds = func(r *http.Request) { withBearer(r, key.Plaintext) }

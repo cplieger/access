@@ -38,7 +38,7 @@ const acceptedPassword = "violet-harbor-9" // gitleaks:allow (test fixture passw
 func chargeFixture(t *testing.T, mode account.BreachMode, rule bool, limit int) (*sfFixture, *hibp) {
 	t.Helper()
 	h := &hibp{breached: breachedPassword}
-	r := account.Rules{Breach: mode, Registration: account.RegistrationOpen, SetupTokenRequired: tokenless, RequireSecondFactor: rule, HTTPSOrigin: testHTTPSOrigin}
+	r := account.Rules{Breach: mode, Registration: account.RegistrationOpen, RegistrationRights: plainRights, SetupTokenRequired: tokenless, RequireSecondFactor: rule, HTTPSOrigin: testHTTPSOrigin}
 	window := ratelimit.Rate{Limit: limit, Window: time.Hour}
 	f := newSF(t, r, pwOptions{
 		limiter: func(c *ratelimit.Config) { c.Request, c.Lookup = window, window },
@@ -55,9 +55,9 @@ func spendWindow(t *testing.T, f *sfFixture, path string) error {
 	case lookupWindow[path] == "request":
 		return f.limiter.Request(ratelimit.IPKey(localClient.IP()))
 	case path == "AcceptInvitePassword":
-		return f.limiter.Lookup(ratelimit.NameKey("alice"))
+		return f.limiter.Lookup(ratelimit.NameKey("alice@home"))
 	}
-	u, found, err := f.mem.UserByUsername(t.Context(), "alice")
+	u, found, err := f.mem.UserByUsername(t.Context(), "alice@home")
 	if err != nil || !found {
 		t.Fatalf("UserByUsername(alice) = %t, %v", found, err)
 	}
@@ -146,8 +146,8 @@ func TestProvenLookupFollowsTheAccount(t *testing.T) {
 	t.Run("AcceptInvitePassword", func(t *testing.T) {
 		t.Parallel()
 		f, h := chargeFixture(t, account.BreachFailClosed, false, 1)
-		root := mustOwner(t, f.mem, "root")
-		inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.NewUser{Username: "alice", Role: access.RoleUser}, 0)
+		root := mustOwner(t, f.mem, "root@home")
+		inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.NewUser{Username: "alice@home", Rights: plainRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -176,7 +176,7 @@ func TestProvenLookupFollowsTheAccount(t *testing.T) {
 	t.Run("SetPassword", func(t *testing.T) {
 		t.Parallel()
 		f, h := chargeFixture(t, account.BreachFailClosed, false, 1)
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr := f.sessionPrincipal(t, alice, time.Now())
 		for i, c := range []account.Client{clientAt(1), clientAt(2)} {
 			_, err := f.svc.SetPassword(t.Context(), c, pr, access.NewSecret(goodPassword), access.NewSecret(breachedPassword))
@@ -202,7 +202,7 @@ func TestSetPasswordLooksUpAfterTheProof(t *testing.T) {
 	t.Run("a_wrong_current_password_spends_nothing", func(t *testing.T) {
 		t.Parallel()
 		f, h := chargeFixture(t, account.BreachFailClosed, false, 1)
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr := f.sessionPrincipal(t, alice, time.Now())
 		for range 3 {
 			if _, err := f.svc.SetPassword(t.Context(), localClient, pr, access.NewSecret(wrongPassword), access.NewSecret(breachedPassword)); !errors.Is(err, account.ErrInvalidCredentials) {
@@ -229,9 +229,9 @@ func TestSetPasswordLooksUpAfterTheProof(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				f, _ := chargeFixture(t, account.BreachFailClosed, false, 1)
-				alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+				alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 				pr := f.sessionPrincipal(t, alice, time.Now())
-				storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodPassword, Count: 3}, "alice")
+				storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodPassword, Count: 3}, "alice@home")
 				if tc.filled {
 					if err := spendWindow(t, f, "SetPassword"); err != nil {
 						t.Fatalf("spending the window = %v", err)
@@ -240,7 +240,7 @@ func TestSetPasswordLooksUpAfterTheProof(t *testing.T) {
 				before := aliceHash(t, f)
 				_, err := f.svc.SetPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword), access.NewSecret(tc.pw))
 				tc.check(t, err)
-				if rec, found := failureOf(t, f.mem, f.svc, "alice", access.MethodPassword, false); found {
+				if rec, found := failureOf(t, f.mem, f.svc, "alice@home", access.MethodPassword, false); found {
 					t.Errorf("the password's record after its current password verified = %+v, want it cleared", rec)
 				}
 				if !aliceHash(t, f).Equal(before) {
@@ -276,7 +276,7 @@ func (refuseSetup) Authorize(ctx context.Context, d account.Decision) error {
 	if d.Op == account.OpCreateUser && d.Via == account.ViaSetup {
 		return &account.PolicyError{Op: d.Op, Reason: "no_setup"}
 	}
-	return account.RolePolicy{}.Authorize(ctx, d)
+	return account.RightsPolicy{}.Authorize(ctx, d)
 }
 
 // TestSetupAsksPolicyBeforeLookup: a setup the Policy refuses answers that
@@ -291,7 +291,7 @@ func TestSetupAsksPolicyBeforeLookup(t *testing.T) {
 			f := newSF(t, r, pwOptions{edit: func(c *account.Config) {
 				c.Breach, c.Policy = &http.Client{Transport: h}, refuseSetup{}
 			}})
-			if _, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner")); !errors.Is(err, account.ErrPolicyRefused) {
+			if _, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner@home")); !errors.Is(err, account.ErrPolicyRefused) {
 				t.Errorf("a setup the Policy refuses = %v, want ErrPolicyRefused", err)
 			}
 			if n := h.requests.Load(); n != 0 {
@@ -309,7 +309,7 @@ func TestEndedRequestChargesNoLookup(t *testing.T) {
 	f, h := chargeFixture(t, account.BreachFailClosed, false, 1)
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
-	in := account.SetupPassword{Username: "alice", Password: access.NewSecret(breachedPassword)}
+	in := account.SetupPassword{Username: "alice@home", Password: access.NewSecret(breachedPassword)}
 	if _, err := f.svc.SetupWithPassword(ended, localClient, in); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a setup on an ended context = %v, want context.Canceled", err)
 	}

@@ -22,7 +22,7 @@ func unconfirmed(t *testing.T, o pwOptions, idp accesstest.IdPOptions) (*oidcFix
 	subject := "subject-y"
 	idp.Subject = &subject
 	f := newOIDCFixture(t, newOIDCRig(t, idp), o)
-	passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	return f, notLinked(t, f.svc, localClient, f.signInFlow(t))
 }
 
@@ -33,7 +33,7 @@ func unconfirmedIn(t *testing.T, o pwOptions, idp accesstest.IdPOptions) (*oidcF
 	subject := "subject-y"
 	idp.Subject = &subject
 	f := newOIDCFixture(t, newOIDCRig(t, idp), o)
-	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	pr, _ := f.signedInVia(t, u, access.MethodPassword)
 	return f, u, pr, notLinked(t, f.svc, presenting(localClient, pr), f.signInFlow(t))
 }
@@ -85,7 +85,7 @@ func TestOIDCConfirm(t *testing.T) {
 		f, _, alice := adminLinkFixture(t, pwOptions{limiter: ipLimit(1)}, nil)
 		cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
 		secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
-		if err := f.adminLink(t, localClient, cookie, "alice", secret); !errors.Is(err, account.ErrConfirmRequired) {
+		if err := f.adminLink(t, localClient, cookie, "alice@home", secret); !errors.Is(err, account.ErrConfirmRequired) {
 			t.Fatalf("LinkPendingOIDCByAdmin = %v, want ErrConfirmRequired", err)
 		}
 		if n := len(f.counted.verified()); n != 0 {
@@ -96,7 +96,7 @@ func TestOIDCConfirm(t *testing.T) {
 		}
 		requireUnlinked(t, f, alice)
 		// The refusal counted no attempt: the IP's one attempt still links.
-		if err := f.adminLink(t, localClient, f.confirmedAs(t, cookie, access.Principal{}), "alice", secret); err != nil {
+		if err := f.adminLink(t, localClient, f.confirmedAs(t, cookie, access.Principal{}), "alice@home", secret); err != nil {
 			t.Fatalf("LinkPendingOIDCByAdmin after the confirm = %v, want linked", err)
 		}
 		if got := storedUser(t, f.mem, alice.ID).OIDC; got != f.rig.identity() {
@@ -168,17 +168,17 @@ func TestOIDCConfirm(t *testing.T) {
 	// creation the callback's claims could not decide goes through after it.
 	t.Run("confirm_carries_current_claims", func(t *testing.T) {
 		t.Parallel()
-		live := newLiveRules(account.Rules{Provisioning: account.Provisioning{Enabled: true}})
+		live := newLiveRules(account.Rules{Provisioning: account.Provisioning{Enabled: true, Rights: userRights}})
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: []string{"staff"}}), pwOptions{rules: live.get})
-		mustOwner(t, f.mem, "root")
-		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
+		mustOwner(t, f.mem, "root@home")
+		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPEmail, goodPassword)
 		cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
 		live.edit(func(r *account.Rules) { r.OIDCAdmission = staff })
-		if _, _, err := createPending(t, f.svc, localClient, cookie, "carol"); !errors.Is(err, account.ErrConfirmRequired) {
+		if _, _, err := createPending(t, f.svc, localClient, cookie, "carol@home"); !errors.Is(err, account.ErrConfirmRequired) {
 			t.Fatalf("CreatePendingOIDC on claims the callback did not carry = %v, want ErrConfirmRequired", err)
 		}
-		in, _, err := createPending(t, f.svc, localClient, f.confirmed(t, cookie), "carol")
-		if err != nil || in.User.Username != "carol" {
+		in, _, err := createPending(t, f.svc, localClient, f.confirmed(t, cookie), "carol@home")
+		if err != nil || in.User.Username != "carol@home" {
 			t.Fatalf("CreatePendingOIDC after the confirm = %+v, %v; want carol created", in.User, err)
 		}
 	})
@@ -250,7 +250,7 @@ func TestOIDCConfirm(t *testing.T) {
 		}
 		subject := "subject-y"
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Subject: &subject, AuthTimeOffset: 4 * time.Minute}), o)
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		// The session signs in at the link's instant, so only the proof's
 		// window decides the link.
 		start, later := clock.now(), clock.now().Add(2*time.Minute+time.Second)
@@ -300,12 +300,12 @@ func TestOIDCConfirm(t *testing.T) {
 	// session it ran in its proof links with no confirm.
 	t.Run("confirm_keeps_the_offer", func(t *testing.T) {
 		t.Parallel()
-		f, _, cookie := offerUnder(t, accesstest.IdPOptions{}, account.Rules{Provisioning: account.Provisioning{Enabled: true}})
+		f, _, cookie := offerUnder(t, accesstest.IdPOptions{}, account.Rules{Provisioning: account.Provisioning{Enabled: true, Rights: userRights}})
 		renewed := f.confirmed(t, cookie)
-		if v := pendingView(t, f.svc, localClient, renewed); !v.CanCreate || v.SuggestedUsername != accesstest.DefaultIdPUsername+"_2" {
+		if v := pendingView(t, f.svc, localClient, renewed); !v.CanCreate || v.SuggestedUsername != secondAddress {
 			t.Errorf("pending view %+v, want the offer and suggested name kept", v)
 		}
-		if _, _, err := createPending(t, f.svc, localClient, renewed, "carol"); err != nil {
+		if _, _, err := createPending(t, f.svc, localClient, renewed, "carol@home"); err != nil {
 			t.Fatalf("CreatePendingOIDC after the confirm = %v, want created", err)
 		}
 	})
@@ -383,7 +383,7 @@ func TestOIDCStartConfirmRefusals(t *testing.T) {
 			t.Errorf("pending cookie %v, want another provider's cleared", c)
 		}
 	})
-	t.Run("plain", func(t *testing.T) {
+	t.Run("plain@home", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, rigFor(t, "subject-y"), pwOptions{})
 		plain := localClient

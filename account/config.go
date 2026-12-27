@@ -17,7 +17,7 @@ import (
 // into masked state.
 type Config struct {
 	Store  Store
-	Policy Policy // RolePolicy or SingleOwnerPolicy, or the app's own
+	Policy Policy // RightsPolicy or SingleOwnerPolicy, or the app's own
 	// Authenticator owns the session cookie and timeouts; account reads both
 	// from it and holds no copy. New installs the Service's second-factor
 	// rule into it, so one Authenticator serves one Service.
@@ -52,19 +52,13 @@ type Config struct {
 	Breach *http.Client
 	Logger *slog.Logger     // nil: slog.Default() at each log call
 	Now    func() time.Time // nil: time.Now
-	// AdminScope, when set, lets a key carrying it list users, every user's
-	// keys and the live invite tokens, read the security log and revoke its
-	// own user's keys and any RoleUser's, where Policy allows. Empty:
-	// session only.
-	AdminScope string
-	// ManageUsersScope, when set, lets a key carrying this scope create,
-	// update and delete RoleUser accounts and invite RoleUser accounts;
-	// never an admin. Empty: session only, under recent auth.
-	ManageUsersScope string
-	// CreateKeysScope, when set, lets a key carrying this scope mint keys
-	// for its own user, each no broader and no longer-lived than itself.
-	// Empty: session only, under recent auth.
-	CreateKeysScope string
+	// Rights is what people and API keys may do in this app, in the order a
+	// form shows it: the app's own, and of the access.Right constants those it
+	// has a use for. Whoever has access.RightUsers manages the users who do not
+	// have it and reads the lists and the security log; whoever has
+	// access.RightAPIKeys makes API keys of their own. Empty is an app without
+	// rights: a row asks for none, and only an owner manages users.
+	Rights []Right
 	// FailureKey is the HMAC-SHA256 key that names failure records: exactly
 	// 32 bytes, required, persisted by the app beside its device-cookie key
 	// ring. A new key orphans every record, which the next sweep prunes, so

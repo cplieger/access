@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 )
 
@@ -31,7 +30,7 @@ func (e *env) requireEnded(t testing.TB, w *httptest.ResponseRecorder) {
 // sign-in it began and did not finish, and a pending identity.
 func (e *env) inFlight(t *testing.T) *browser {
 	t.Helper()
-	b := e.signedInBrowser(t, "alice")
+	b := e.signedInBrowser(t, "alice@home")
 	b.jar.SetCookies(b.app, []*http.Cookie{e.notLinkedCookie(t)})
 	e.startSignIn(t, b, "/home")
 	for _, name := range []string{e.flowCookieName(), e.pendingCookieName()} {
@@ -79,16 +78,16 @@ func TestSignInClearsTheFlowCookies(t *testing.T) {
 		e.useIdP(t, accesstest.IdPOptions{Subject: new("subject-unlinked")}, nil)
 		b := e.inFlight(t)
 		rt := e.route(t, "authLoginPassword")
-		w := b.send(rt, b.request(rt, signInBody(t, "alice")))
-		e.requireLoggedIn(t, w, "alice")
+		w := b.send(rt, b.request(rt, signInBody(t, "alice@home")))
+		e.requireLoggedIn(t, w, "alice@home")
 		e.requireEnded(t, w)
 	})
 	t.Run("single_sign_on", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, "bob", access.RoleUser)
-		e.linkUser(t, "bob", idpIdentity(testIssuer))
-		b := e.signedInBrowser(t, "alice")
+		e.createUser(t, "bob@home", userRights)
+		e.linkUser(t, "bob@home", idpIdentity(testIssuer))
+		b := e.signedInBrowser(t, "alice@home")
 		b.jar.SetCookies(b.app, []*http.Cookie{{Name: e.pendingCookieName(), Value: "held"}})
 		w := e.signInFlow(t, b, idp, "/home")
 		if loc := location(t, w); loc != "/home" {

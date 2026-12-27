@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -269,58 +268,5 @@ func TestGenerateAPIKeyPrinting(t *testing.T) {
 		t.Parallel()
 		checkTypes(t, printcheck.Allow{Fields: []string{"access.GeneratedKey.DisplayPrefix", "access.GeneratedKey.DisplaySuffix"}},
 			reflect.TypeFor[*GeneratedKey]())
-	})
-}
-
-func TestProperty_APIKeyRoleInheritance(t *testing.T) {
-	t.Parallel()
-	rapid.Check(t, func(rt *rapid.T) {
-		db := newFakeSessionStore()
-		ctx := t.Context()
-
-		role := rapid.SampledFrom([]string{"admin", "user"}).Draw(rt, "role")
-		username := fmt.Sprintf("user_%s", rapid.StringMatching(`[a-z]{4,8}`).Draw(rt, "username"))
-
-		user := &User{
-			Username:     username,
-			PasswordHash: NewHash("dummy"),
-			Role:         Role(role),
-			Enabled:      true,
-		}
-		if err := db.CreateUser(ctx, user); err != nil {
-			rt.Fatalf("CreateUser: %v", err)
-		}
-
-		k, err := GenerateAPIKey("ak_")
-		if err != nil {
-			rt.Fatalf("GenerateAPIKey(ak_) error = %v", err)
-		}
-		plaintext, hash, prefix, suffix := k.Plaintext.Reveal(), k.Hash, k.DisplayPrefix, k.DisplaySuffix
-		apiKey := &Key{
-			UserID:    user.ID,
-			KeyHash:   hash,
-			KeyPrefix: prefix,
-			KeySuffix: suffix,
-			Label:     "test",
-		}
-		if err := db.CreateAPIKey(ctx, apiKey); err != nil {
-			rt.Fatalf("CreateAPIKey: %v", err)
-		}
-
-		verified, err := VerifyAPIKey(ctx, db, plaintext)
-		if err != nil {
-			rt.Fatalf("VerifyAPIKey: %v", err)
-		}
-		if verified.UserID != user.ID {
-			rt.Fatalf("API key user ID mismatch: got %d, want %d", verified.UserID, user.ID)
-		}
-
-		resolvedUser, _, err := db.UserByID(ctx, verified.UserID)
-		if err != nil {
-			rt.Fatalf("UserByID: %v", err)
-		}
-		if resolvedUser.Role != Role(role) {
-			rt.Fatalf("role mismatch: got %s, want %s", resolvedUser.Role, role)
-		}
 	})
 }

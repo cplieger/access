@@ -11,7 +11,7 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// issuerWorld is a fixture over a faultStore with the key scopes, an admin
+// issuerWorld is a fixture over a faultStore with the key rights, an admin
 // root with its recent session pr, and K, a manage_users key of root's
 // minted by root's key P.
 type issuerWorld struct {
@@ -26,11 +26,11 @@ func newIssuerWorld(t *testing.T) *issuerWorld {
 	t.Helper()
 	fs := newFaultStore()
 	w := &issuerWorld{pwFixture: newPW(t, pwOptions{options: keyOptions(options{store: fs}, nil)}), fs: fs}
-	w.root = mustUser(t, w.mem, "root", access.RoleAdmin)
+	w.root = mustUser(t, w.mem, "root@home", adminRights)
 	w.pr = w.sessionPrincipal(t, w.root, time.Now())
-	p := w.mint(t, account.As(w.pr), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers, scopeKeys}})
+	p := w.mint(t, account.As(w.pr), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
 	w.pr = w.sessionPrincipal(t, w.root, time.Now())
-	w.k = w.mint(t, account.As(p.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
+	w.k = w.mint(t, account.As(p.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
 	return w
 }
 
@@ -64,7 +64,7 @@ func storedLink(t *testing.T, kr *issuerWorld, tok account.IssuedToken) *access.
 func keyIssuedPaths() []keyIssuedPath {
 	return []keyIssuedPath{
 		{name: "AcceptInvitePassword", arrange: func(t *testing.T, kr *issuerWorld) issuedLink {
-			inv, err := kr.svc.CreateInvite(t.Context(), kr.k.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
+			inv, err := kr.svc.CreateInvite(t.Context(), kr.k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite from K = %v", err)
 			}
@@ -76,12 +76,12 @@ func keyIssuedPaths() []keyIssuedPath {
 					_, err := kr.svc.AcceptInvitePassword(ctx, localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})
 					return err
 				},
-				// An invite's target rule reads the role it carries.
+				// An invite's target rule reads the rights it carries.
 				promote: func(t *testing.T) {
 					if _, _, err := kr.mem.ConsumeOneTimeToken(t.Context(), rec.Hash, time.Now()); err != nil {
 						t.Fatalf("ConsumeOneTimeToken: %v", err)
 					}
-					rec.Role = access.RoleAdmin
+					rec.Rights = adminRights
 					if err := kr.mem.CreateOneTimeToken(t.Context(), *rec); err != nil {
 						t.Fatalf("CreateOneTimeToken: %v", err)
 					}
@@ -124,7 +124,7 @@ func issuerCases() []issuerCase {
 			}
 		}},
 		{name: "issuer_descoped", change: func(t *testing.T, kr *issuerWorld, _ *issuedLink) {
-			if err := kr.fs.descope(t.Context(), kr.k.key.ID, scopeUsers); err != nil {
+			if err := kr.fs.descope(t.Context(), kr.k.key.ID, access.RightUsers); err != nil {
 				t.Fatalf("descope(K) = %v", err)
 			}
 		}},

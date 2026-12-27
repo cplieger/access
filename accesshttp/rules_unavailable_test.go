@@ -21,10 +21,10 @@ func TestInvalidRulesUnavailableMounted(t *testing.T) {
 			r.RecentAuth = time.Second
 		}
 	}})
-	e.createUser(t, "alice", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	state := func() int { return do(e.route(t, "authState"), e.post(t, "authState", "")).Code }
 	login := func() int {
-		return do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice", Password: testPassword}))).Code
+		return do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice@home", Password: testPassword}))).Code
 	}
 	invalid.Store(true)
 	before := len(e.errs.all())

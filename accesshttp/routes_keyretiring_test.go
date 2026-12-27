@@ -27,14 +27,14 @@ func literal(body string) func(testing.TB) string { return func(testing.TB) stri
 // writes stay open; keyReads write nothing.
 var (
 	keyIssuing = map[string]retiringRequest{
-		"authKeyCreate": {body: func(t testing.TB) string { return keyBody(t, "child", scopeKeysName) }},
+		"authKeyCreate": {body: func(t testing.TB) string { return keyBody(t, "child", access.RightAPIKeys) }},
 		"authAdminUserCreate": {body: func(t testing.TB) string {
-			return jsonBody(t, NewUserRequest{Username: "carol"})
+			return jsonBody(t, NewUserRequest{Username: "carol@home", Rights: plainRights})
 		}},
-		"authAdminInvite": {body: literal(`{"username":"invitee","role":"user"}`)},
-		// Its disable and role-only bodies stay open: account's TestGuardRetiringKeyDisableAllowed.
-		"authAdminUserUpdate": {target: "dave", body: literal(`{"enabled":true}`)},
-		"authAdminOIDCUnlink": {target: "alice", body: literal("")},
+		"authAdminInvite": {body: literal(`{"username":"invitee@home","rights":["read"]}`)},
+		// Its disable and rights-only bodies stay open: account's TestGuardRetiringKeyDisableAllowed.
+		"authAdminUserUpdate": {target: "dave@home", body: literal(`{"enabled":true}`)},
+		"authAdminOIDCUnlink": {target: "alice@home", body: literal("")},
 	}
 	keyGrantsNothing = map[string]string{
 		"authAdminUserDelete":   "deleting an account leaves no way in",
@@ -53,7 +53,7 @@ func TestKeyRoutesClassified(t *testing.T) {
 	reachable := map[string]bool{}
 	for i := range specs {
 		s := &specs[i]
-		if s.scope == 0 {
+		if s.right == "" {
 			continue
 		}
 		reachable[s.name] = true
@@ -87,18 +87,18 @@ func TestRetiringKeyIssuesNothing(t *testing.T) {
 	for name, req := range keyIssuing {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			e := newEnv(t, allScopes)
+			e := newEnv(t, envOptions{})
 			e.rootSession(t)
-			e.createUser(t, "dave", access.RoleUser)
-			dave := e.user(t, "dave")
+			e.createUser(t, "dave@home", userRights)
+			dave := e.user(t, "dave@home")
 			dave.Enabled = false
 			if err := e.mem.UpdateUser(t.Context(), dave); err != nil {
 				t.Fatalf("disable dave: %v", err)
 			}
-			if err := e.mem.SetTOTP(t.Context(), access.TOTP{UserID: e.user(t, "alice").ID, Sealed: "sealed", CreatedAt: time.Now()}); err != nil {
+			if err := e.mem.SetTOTP(t.Context(), access.TOTP{UserID: e.user(t, "alice@home").ID, Sealed: "sealed", CreatedAt: time.Now()}); err != nil {
 				t.Fatalf("SetTOTP: %v", err)
 			}
-			key := e.mintKey(t, "root", account.NewKey{Label: "ops", Scopes: []string{scopeAdminName, scopeUsersName, scopeKeysName}})
+			key := e.mintKey(t, "root@home", account.NewKey{Label: "ops", Rights: []string{access.RightUsers, access.RightAPIKeys}})
 			if _, err := e.svc.RotateAPIKey(t.Context(), account.OutOfBand("test"), key.Key.ID); err != nil {
 				t.Fatalf("RotateAPIKey: %v", err)
 			}

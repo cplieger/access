@@ -93,7 +93,7 @@
                   "name": "local_methods_dormant"
                 },
                 {
-                  "name": "role_from_provider"
+                  "name": "rights_from_provider"
                 },
                 {
                   "name": "totp"
@@ -112,16 +112,15 @@
               "optional": true
             },
             {
-              "name": "email",
-              "optional": true
-            },
-            {
-              "name": "role",
-              "values": [
-                "admin",
-                "user"
-              ],
-              "open": true
+              "name": "rights",
+              "fields": [
+                {
+                  "name": "name"
+                },
+                {
+                  "name": "counts"
+                }
+              ]
             },
             {
               "name": "key_lineage",
@@ -134,10 +133,17 @@
               "name": "enabled"
             },
             {
+              "name": "address_confirmed"
+            },
+            {
               "name": "oidc_linked"
             },
             {
               "name": "owner"
+            },
+            {
+              "name": "self",
+              "optional": true
             }
           ]
         },
@@ -205,12 +211,7 @@
       "name": "username"
     },
     {
-      "name": "role",
-      "values": [
-        "admin",
-        "user"
-      ],
-      "open": true
+      "name": "rights"
     },
     {
       "name": "hours",
@@ -253,7 +254,15 @@
           "name": "suffix"
         },
         {
-          "name": "scopes"
+          "name": "rights",
+          "fields": [
+            {
+              "name": "name"
+            },
+            {
+              "name": "counts"
+            }
+          ]
         },
         {
           "name": "lineage_ids"
@@ -301,7 +310,15 @@
       "name": "suffix"
     },
     {
-      "name": "scopes"
+      "name": "rights",
+      "fields": [
+        {
+          "name": "name"
+        },
+        {
+          "name": "counts"
+        }
+      ]
     },
     {
       "name": "lineage_ids"
@@ -476,7 +493,7 @@
               "name": "local_methods_dormant"
             },
             {
-              "name": "role_from_provider"
+              "name": "rights_from_provider"
             },
             {
               "name": "totp"
@@ -495,16 +512,15 @@
           "optional": true
         },
         {
-          "name": "email",
-          "optional": true
-        },
-        {
-          "name": "role",
-          "values": [
-            "admin",
-            "user"
-          ],
-          "open": true
+          "name": "rights",
+          "fields": [
+            {
+              "name": "name"
+            },
+            {
+              "name": "counts"
+            }
+          ]
         },
         {
           "name": "key_lineage",
@@ -517,10 +533,17 @@
           "name": "enabled"
         },
         {
+          "name": "address_confirmed"
+        },
+        {
           "name": "oidc_linked"
         },
         {
           "name": "owner"
+        },
+        {
+          "name": "self",
+          "optional": true
         }
       ]
     },
@@ -547,7 +570,7 @@
       "name": "label"
     },
     {
-      "name": "scopes"
+      "name": "rights"
     },
     {
       "name": "expires_in_days",
@@ -559,12 +582,7 @@
       "name": "username"
     },
     {
-      "name": "role",
-      "values": [
-        "admin",
-        "user"
-      ],
-      "open": true
+      "name": "rights"
     }
   ],
   "OIDCStartResponse": [
@@ -754,10 +772,6 @@
       "optional": true
     },
     {
-      "name": "email",
-      "optional": true
-    },
-    {
       "name": "suggested_username",
       "optional": true
     },
@@ -794,7 +808,7 @@
             "auth_key_invalid",
             "auth_recent_auth_required",
             "person_required",
-            "auth_scope_required",
+            "auth_right_required",
             "auth_key_required",
             "auth_https_required",
             "auth_forbidden",
@@ -827,7 +841,7 @@
             "auth_already_linked",
             "auth_cross_origin",
             "auth_duplicate_credential",
-            "auth_unknown_scope",
+            "auth_unknown_right",
             "auth_passkeys_unavailable",
             "auth_origin_refused",
             "auth_ceremony_invalid",
@@ -936,7 +950,7 @@
                   "name": "local_methods_dormant"
                 },
                 {
-                  "name": "role_from_provider"
+                  "name": "rights_from_provider"
                 },
                 {
                   "name": "totp"
@@ -955,16 +969,15 @@
               "optional": true
             },
             {
-              "name": "email",
-              "optional": true
-            },
-            {
-              "name": "role",
-              "values": [
-                "admin",
-                "user"
-              ],
-              "open": true
+              "name": "rights",
+              "fields": [
+                {
+                  "name": "name"
+                },
+                {
+                  "name": "counts"
+                }
+              ]
             },
             {
               "name": "key_lineage",
@@ -977,10 +990,17 @@
               "name": "enabled"
             },
             {
+              "name": "address_confirmed"
+            },
+            {
               "name": "oidc_linked"
             },
             {
               "name": "owner"
+            },
+            {
+              "name": "self",
+              "optional": true
             }
           ]
         },
@@ -1074,6 +1094,21 @@
       ]
     }
   ],
+  "Right": [
+    {
+      "name": "name"
+    },
+    {
+      "name": "label"
+    },
+    {
+      "name": "allows"
+    },
+    {
+      "name": "warning",
+      "optional": true
+    }
+  ],
   "SSORequest": [
     {
       "name": "mode",
@@ -1140,13 +1175,12 @@
           "open": true
         },
         {
-          "name": "role",
-          "values": [
-            "admin",
-            "user"
-          ],
-          "optional": true,
-          "open": true
+          "name": "added",
+          "optional": true
+        },
+        {
+          "name": "removed",
+          "optional": true
         },
         {
           "name": "detail",
@@ -1366,7 +1400,7 @@
                   "name": "local_methods_dormant"
                 },
                 {
-                  "name": "role_from_provider"
+                  "name": "rights_from_provider"
                 },
                 {
                   "name": "totp"
@@ -1385,16 +1419,15 @@
               "optional": true
             },
             {
-              "name": "email",
-              "optional": true
-            },
-            {
-              "name": "role",
-              "values": [
-                "admin",
-                "user"
-              ],
-              "open": true
+              "name": "rights",
+              "fields": [
+                {
+                  "name": "name"
+                },
+                {
+                  "name": "counts"
+                }
+              ]
             },
             {
               "name": "key_lineage",
@@ -1407,10 +1440,17 @@
               "name": "enabled"
             },
             {
+              "name": "address_confirmed"
+            },
+            {
               "name": "oidc_linked"
             },
             {
               "name": "owner"
+            },
+            {
+              "name": "self",
+              "optional": true
             }
           ]
         },
@@ -1504,7 +1544,7 @@
               "name": "local_methods_dormant"
             },
             {
-              "name": "role_from_provider"
+              "name": "rights_from_provider"
             },
             {
               "name": "totp"
@@ -1523,16 +1563,15 @@
           "optional": true
         },
         {
-          "name": "email",
-          "optional": true
-        },
-        {
-          "name": "role",
-          "values": [
-            "admin",
-            "user"
-          ],
-          "open": true
+          "name": "rights",
+          "fields": [
+            {
+              "name": "name"
+            },
+            {
+              "name": "counts"
+            }
+          ]
         },
         {
           "name": "key_lineage",
@@ -1545,10 +1584,17 @@
           "name": "enabled"
         },
         {
+          "name": "address_confirmed"
+        },
+        {
           "name": "oidc_linked"
         },
         {
           "name": "owner"
+        },
+        {
+          "name": "self",
+          "optional": true
         }
       ]
     },
@@ -1683,13 +1729,8 @@
       "open": true
     },
     {
-      "name": "role",
-      "values": [
-        "admin",
-        "user"
-      ],
-      "optional": true,
-      "open": true
+      "name": "rights",
+      "optional": true
     },
     {
       "name": "username",
@@ -1706,13 +1747,8 @@
   ],
   "UserUpdateRequest": [
     {
-      "name": "role",
-      "values": [
-        "admin",
-        "user"
-      ],
-      "optional": true,
-      "open": true
+      "name": "rights",
+      "optional": true
     },
     {
       "name": "enabled",
@@ -1752,7 +1788,7 @@
           "name": "local_methods_dormant"
         },
         {
-          "name": "role_from_provider"
+          "name": "rights_from_provider"
         },
         {
           "name": "totp"
@@ -1771,16 +1807,15 @@
       "optional": true
     },
     {
-      "name": "email",
-      "optional": true
-    },
-    {
-      "name": "role",
-      "values": [
-        "admin",
-        "user"
-      ],
-      "open": true
+      "name": "rights",
+      "fields": [
+        {
+          "name": "name"
+        },
+        {
+          "name": "counts"
+        }
+      ]
     },
     {
       "name": "key_lineage",
@@ -1793,10 +1828,17 @@
       "name": "enabled"
     },
     {
+      "name": "address_confirmed"
+    },
+    {
       "name": "oidc_linked"
     },
     {
       "name": "owner"
+    },
+    {
+      "name": "self",
+      "optional": true
     }
   ]
 }

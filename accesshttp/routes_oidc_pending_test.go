@@ -19,7 +19,7 @@ func pendingAfter(t *testing.T, o envOptions, arrange func(e *env)) (*env, *brow
 	t.Helper()
 	e := newEnv(t, o)
 	idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-	e.createUser(t, "root", access.RoleAdmin)
+	e.createUser(t, "root@home", adminRights)
 	if arrange != nil {
 		arrange(e)
 	}
@@ -38,7 +38,7 @@ func pendingAfter(t *testing.T, o envOptions, arrange func(e *env)) (*env, *brow
 // by the hint for this answer.
 func TestPendingAnswerIsNeutral(t *testing.T) {
 	_, _, freeStatus, freeBody := pendingAfter(t, envOptions{}, nil)
-	_, _, heldStatus, heldBody := pendingAfter(t, envOptions{}, func(e *env) { e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser) })
+	_, _, heldStatus, heldBody := pendingAfter(t, envOptions{}, func(e *env) { e.createUser(t, accesstest.DefaultIdPEmail, userRights) })
 	// members is body's members with its attempt, checked as 128 bits of
 	// unpadded base64url, removed.
 	members := func(body []byte) map[string]any {
@@ -62,20 +62,20 @@ func TestPendingAnswerIsNeutral(t *testing.T) {
 }
 
 // TestPendingCreate: under provisioning a taken name
-// offers can_create with the hint plus a suffix, a taken pick answers
+// offers can_create with "+2" before the "@" of the hint, a taken pick answers
 // auth_username_taken and keeps the pending state, and a free pick signs in.
 func TestPendingCreate(t *testing.T) {
-	prov := envOptions{rules: func(r *account.Rules) { r.Provisioning = account.Provisioning{Enabled: true} }}
-	e, b, status, body := pendingAfter(t, prov, func(e *env) { e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser) })
+	prov := envOptions{rules: func(r *account.Rules) { r.Provisioning = account.Provisioning{Enabled: true, Rights: userRights} }}
+	e, b, status, body := pendingAfter(t, prov, func(e *env) { e.createUser(t, accesstest.DefaultIdPEmail, userRights) })
 	var offer PendingLinkResponse
 	if status != http.StatusOK || json.Unmarshal(body, &offer) != nil {
 		t.Fatalf("pending %d %s, want 200", status, body)
 	}
-	if !offer.CanCreate || offer.SuggestedUsername != accesstest.DefaultIdPUsername+"_2" || offer.UsernameHint != accesstest.DefaultIdPUsername {
-		t.Errorf("pending %+v, want can_create with %s_2", offer, accesstest.DefaultIdPUsername)
+	if !offer.CanCreate || offer.SuggestedUsername != "accesstest+2@example.com" || offer.UsernameHint != accesstest.DefaultIdPEmail {
+		t.Errorf("pending %+v, want can_create with accesstest+2@example.com", offer)
 	}
 	rt := e.route(t, "authOIDCCreatePending")
-	w := b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Attempt: offer.Attempt, Username: "root"})))
+	w := b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Attempt: offer.Attempt, Username: "root@home"})))
 	if w.Code != http.StatusConflict || cookieNamed(w, e.pendingCookieName()) != nil {
 		t.Fatalf("a taken pick: status %d body %s cookies %v, want 409 with the pending cookie kept", w.Code, w.Body.String(), w.Result().Cookies())
 	}
@@ -117,8 +117,8 @@ func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
 			}
 		}})
 		idp := e.useIdP(t, staffIdP, nil)
-		e.createUser(t, "root", access.RoleAdmin)
-		e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser)
+		e.createUser(t, "root@home", adminRights)
+		e.createUser(t, accesstest.DefaultIdPEmail, userRights)
 		b = newBrowser(t)
 		if loc := location(t, e.signInFlow(t, b, idp, "")); loc != "/signin?oidc=not_linked" {
 			t.Fatalf("Location %q, want not_linked", loc)
@@ -129,7 +129,7 @@ func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
 	create := func(t *testing.T, e *env, b *browser) (int, access.Error, *http.Cookie) {
 		t.Helper()
 		rt := e.route(t, "authOIDCCreatePending")
-		w := b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Attempt: b.attempt(t, e), Username: "picked"})))
+		w := b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Attempt: b.attempt(t, e), Username: "picked@home"})))
 		errs := e.errs.all()
 		var last access.Error
 		if len(errs) != 0 {
@@ -152,20 +152,20 @@ func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
 		if status != http.StatusUnauthorized || got.Code != access.CodeOIDCFailed || got.Reason != ReasonConfirmRequired || left != nil {
 			t.Errorf("create: %d %s/%s, pending cookie %v; want 401 auth_oidc_failed/confirm_required with the cookie kept", status, got.Code, got.Reason, left)
 		}
-		if _, found, err := e.mem.UserByUsername(t.Context(), "picked"); err != nil || found {
+		if _, found, err := e.mem.UserByUsername(t.Context(), "picked@home"); err != nil || found {
 			t.Errorf("UserByUsername(picked) = %t, %v; want nothing created", found, err)
 		}
 	})
 	t.Run("link_not_admitted", func(t *testing.T) {
 		e, b, shift := pendingUnder(t, func(*account.Rules) {}, admitStaff, admitContractors)
-		e.createUser(t, "alice", access.RoleUser)
-		b.jar.SetCookies(b.app, []*http.Cookie{e.sessionCookie(t, "alice")})
+		e.createUser(t, "alice@home", userRights)
+		b.jar.SetCookies(b.app, []*http.Cookie{e.sessionCookie(t, "alice@home")})
 		e.linkConfirmedIn(t, b)
 		shift()
 		rt := e.route(t, "authOIDCLinkPending")
 		w := b.send(rt, request(rt, attemptBody(t, b.attempt(t, e))))
 		got := e.requireRefused(t, w, access.CodeForbidden)
-		if pc := cookieNamed(w, e.pendingCookieName()); got.Reason != ReasonNotAdmitted || pc == nil || pc.MaxAge >= 0 || !e.user(t, "alice").OIDC.IsZero() {
+		if pc := cookieNamed(w, e.pendingCookieName()); got.Reason != ReasonNotAdmitted || pc == nil || pc.MaxAge >= 0 || !e.user(t, "alice@home").OIDC.IsZero() {
 			t.Errorf("link: %s/%s, pending cookie %v; want not_admitted with the cookie cleared and nothing linked", got.Code, got.Reason, pc)
 		}
 	})
@@ -174,7 +174,7 @@ func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
 		shown := b.attempt(t, e)
 		e.useIdP(t, accesstest.IdPOptions{URL: "https://sso.example.org"}, nil)
 		rt := e.route(t, "authOIDCCreatePending")
-		w := b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Attempt: shown, Username: "picked"})))
+		w := b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Attempt: shown, Username: "picked@home"})))
 		e.requireRefused(t, w, access.CodeNotFound)
 		if pc := cookieNamed(w, e.pendingCookieName()); pc == nil || pc.MaxAge >= 0 {
 			t.Errorf("pending cookie %v, want another provider's link cleared", pc)

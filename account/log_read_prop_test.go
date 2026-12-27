@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"pgregory.net/rapid"
 )
@@ -44,7 +43,7 @@ func TestSecurityLogPagesEqualFilter(t *testing.T) {
 		}
 
 		f := newFixture(t, options{})
-		admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+		admin := mustUser(t, f.mem, "root@home", adminRights)
 		p := f.sessionPrincipal(t, admin, time.Now())
 		seqs := appendEvents(t, f.mem, evs...)
 		// The bound is where the walk starts: after it oldest first, before

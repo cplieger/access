@@ -10,7 +10,7 @@ import (
 )
 
 // retireWorld is boss, an admin holding one key with the user and key
-// permissions, alice, an enabled RoleUser linked to an OIDC identity and
+// permissions, alice, an enabled a plain user linked to an OIDC identity and
 // holding a TOTP record, and dave, a disabled one, over a faultStore.
 type retireWorld struct {
 	f                 *fixture
@@ -23,9 +23,9 @@ func newRetireWorld(t *testing.T) retireWorld {
 	t.Helper()
 	w := retireWorld{fs: newFaultStore()}
 	w.f = newFixture(t, keyOptions(options{store: w.fs}, nil))
-	w.boss = mustUser(t, w.f.mem, "boss", access.RoleAdmin)
-	w.alice = mustUser(t, w.f.mem, "alice", access.RoleUser)
-	w.dave = mustUser(t, w.f.mem, "dave", access.RoleUser)
+	w.boss = mustUser(t, w.f.mem, "boss@home", adminRights)
+	w.alice = mustUser(t, w.f.mem, "alice@home", userRights)
+	w.dave = mustUser(t, w.f.mem, "dave@home", plainRights)
 	w.dave.Enabled = false
 	if err := w.f.mem.Update(t.Context(), func(tx account.Tx) error { return tx.UpdateUser(t.Context(), w.dave) }); err != nil {
 		t.Fatalf("disable dave: %v", err)
@@ -33,7 +33,7 @@ func newRetireWorld(t *testing.T) retireWorld {
 	linkUser(t, w.f.mem, w.alice, "https://idp.example.com")
 	storeTOTP(t, w.f.mem, w.alice)
 	created, err := w.f.svc.CreateAPIKey(t.Context(), account.OutOfBand("admin socket"), w.boss.ID,
-		account.NewKey{Label: "Automation", Scopes: []string{scopeUsers, scopeKeys}})
+		account.NewKey{Label: "Automation", Rights: adminRights})
 	if err != nil {
 		t.Fatalf("CreateAPIKey = %v", err)
 	}
@@ -90,7 +90,7 @@ type issuing struct {
 }
 
 func issuingOperations() []issuing {
-	enable, role := true, access.RoleUser
+	enable, rights := true, userRights
 	update := func(ch account.UserChange) func(context.Context, retireWorld, access.Principal) error {
 		return func(ctx context.Context, w retireWorld, p access.Principal) error {
 			_, err := w.f.svc.UpdateUser(ctx, p, w.dave.ID, ch)
@@ -99,19 +99,20 @@ func issuingOperations() []issuing {
 	}
 	return []issuing{
 		{name: "CreateAPIKey", op: account.OpCreateOwnKey, run: func(ctx context.Context, w retireWorld, p access.Principal) error {
-			_, err := w.f.svc.CreateAPIKey(ctx, account.As(p), w.boss.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeKeys}})
+			_, err := w.f.svc.CreateAPIKey(ctx, account.As(p), w.boss.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{access.RightAPIKeys}})
 			return err
 		}},
 		{name: "CreateUser", op: account.OpCreateUser, run: func(ctx context.Context, w retireWorld, p access.Principal) error {
-			_, err := w.f.svc.CreateUser(ctx, account.As(p), account.NewUser{Username: "carol"})
+			_, err := w.f.svc.CreateUser(ctx, account.As(p), account.NewUser{Username: "carol@home", Rights: plainRights})
 			return err
 		}},
 		{name: "CreateInvite", op: account.OpInvite, run: func(ctx context.Context, w retireWorld, p access.Principal) error {
-			_, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee"}, 0)
+			_, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 			return err
 		}},
+		{name: "UpdateUser_gives_a_right", op: account.OpSetRights, run: update(account.UserChange{Rights: &rights})},
 		{name: "UpdateUser_enable", op: account.OpSetEnabled, run: update(account.UserChange{Enabled: &enable})},
-		{name: "UpdateUser_role_and_enable", op: account.OpSetEnabled, run: update(account.UserChange{Role: &role, Enabled: &enable})},
+		{name: "UpdateUser_role_and_enable", op: account.OpSetEnabled, run: update(account.UserChange{Rights: &rights, Enabled: &enable})},
 		{name: "AdminUnlinkOIDC", op: account.OpUnlinkOIDC, run: func(ctx context.Context, w retireWorld, p access.Principal) error {
 			return w.f.svc.AdminUnlinkOIDC(ctx, account.As(p), w.alice.ID)
 		}},
@@ -158,14 +159,14 @@ func TestRetiringKeyRefused(t *testing.T) {
 	}
 }
 
-// TestGuardRetiringKeyDisableAllowed: a retiring key's disable, or a role
-// change alone, restores no way in and is not refused.
+// TestGuardRetiringKeyDisableAllowed: a retiring key's disable, and a change
+// that only takes rights away, restore no way in and are not refused.
 func TestGuardRetiringKeyDisableAllowed(t *testing.T) {
 	t.Parallel()
-	disable, role := false, access.RoleUser
+	disable, rights := false, plainRights
 	for name, ch := range map[string]account.UserChange{
-		"disable":    {Enabled: &disable},
-		"role_alone": {Role: &role},
+		"disable":       {Enabled: &disable},
+		"takes_a_right": {Rights: &rights},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -174,7 +175,7 @@ func TestGuardRetiringKeyDisableAllowed(t *testing.T) {
 			if err != nil {
 				t.Fatalf("UpdateUser = %v, want nil", err)
 			}
-			if u.Enabled != (ch.Enabled == nil) || u.Role != access.RoleUser {
+			if u.Enabled != (ch.Enabled == nil) || u.May(access.RightUsers) {
 				t.Errorf("user = %+v, want the change applied", u)
 			}
 		})
@@ -209,10 +210,10 @@ func TestGuardCurrentKeyCreateUserAndCreateAPIKeyPass(t *testing.T) {
 			t.Parallel()
 			w := newRetireWorld(t)
 			p := current(w, t)
-			if _, err := w.f.svc.CreateUser(t.Context(), account.As(p), account.NewUser{Username: "carol"}); err != nil {
+			if _, err := w.f.svc.CreateUser(t.Context(), account.As(p), account.NewUser{Username: "carol@home", Rights: plainRights}); err != nil {
 				t.Errorf("CreateUser = %v, want nil", err)
 			}
-			if _, err := w.f.svc.CreateAPIKey(t.Context(), account.As(p), w.boss.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeKeys}}); err != nil {
+			if _, err := w.f.svc.CreateAPIKey(t.Context(), account.As(p), w.boss.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{access.RightAPIKeys}}); err != nil {
 				t.Errorf("CreateAPIKey = %v, want nil", err)
 			}
 		})

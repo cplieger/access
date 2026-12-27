@@ -20,15 +20,15 @@ func recoverFixture(t *testing.T, subject string, idp accesstest.IdPOptions, edi
 	idp.Subject = &subject
 	rules := func() account.Rules {
 		r := keyRules()
-		r.Provisioning.Enabled = true
+		r.Provisioning.Enabled, r.Provisioning.Rights = true, userRights
 		if edit != nil {
 			edit(&r)
 		}
 		return r
 	}
 	f = newOIDCFixture(t, newOIDCRig(t, idp), pwOptions{options: keyOptions(options{rules: rules}, nil)})
-	passwordOwner(t, f.pwFixture, "root")
-	alice = passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	passwordOwner(t, f.pwFixture, "root@home")
+	alice = passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	linkIdentity(t, f.mem, alice, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-old"})
 	storeMode(t, f.mem, account.SSOOnly)
 	return f, storedUser(t, f.mem, alice.ID)
@@ -76,7 +76,7 @@ func TestRecoverNeverProvisions(t *testing.T) {
 		if v := pendingView(t, f.svc, localClient, cookie); v.CanCreate || !v.Fresh {
 			t.Errorf("pending view = %+v, want no creation offered and a fresh proof", v)
 		}
-		if err := f.adminLink(t, localClient, cookie, "alice", issued.Password.Reveal()); err != nil {
+		if err := f.adminLink(t, localClient, cookie, "alice@home", issued.Password.Reveal()); err != nil {
 			t.Fatalf("the admin link of the recovered identity = %v, want linked", err)
 		}
 		if u := storedUser(t, f.mem, alice.ID); u.OIDC != f.rig.identity() {
@@ -107,7 +107,7 @@ func TestRecoverNeverProvisions(t *testing.T) {
 func TestRecoverRefusesLinkedIdentity(t *testing.T) {
 	t.Parallel()
 	f, alice := recoverFixture(t, "bob-sub", accesstest.IdPOptions{}, nil)
-	bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
+	bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
 	linkIdentity(t, f.mem, bob, f.rig.identity())
 	mark := len(f.events.all())
 	cb, _ := f.recoverFlow(t)

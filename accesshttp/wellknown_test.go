@@ -101,7 +101,7 @@ func TestWellKnownChangePassword(t *testing.T) {
 // options (WebAuthn L3 §5.4).
 func registrationParams(t *testing.T, e *env) json.RawMessage {
 	t.Helper()
-	_, options := e.begin(t, "authRegisterPasskeyBegin", "", jsonBody(t, RegisterPasskeyBeginRequest{Username: "bob"}))
+	_, options := e.begin(t, "authRegisterPasskeyBegin", "", jsonBody(t, RegisterPasskeyBeginRequest{Username: "bob@home"}))
 	return optionMembers(t, options)["pubKeyCredParams"]
 }
 
@@ -220,7 +220,7 @@ func TestWellKnownDescribed(t *testing.T) {
 		"authWellKnownChangePassword":   "/.well-known/change-password",
 		"authWellKnownPasskeyEndpoints": "/.well-known/passkey-endpoints",
 	}
-	for _, dc := range scopeConfigs {
+	for _, dc := range []DescriptorConfig{{}, {Prefix: "/api/auth", OIDCPrefix: "/auth/oidc"}} {
 		got := map[string]string{}
 		for _, d := range Descriptors(dc) {
 			if !d.WellKnown {

@@ -20,7 +20,7 @@ func TestDormantIssueAdminLinkOnly(t *testing.T) {
 	// secondOwner stores an enabled passkey-only owner beside root.
 	secondOwner := func(t *testing.T, f *oidcFixture, name string) *access.User {
 		t.Helper()
-		u := mustUser(t, f.mem, name, access.RoleAdmin)
+		u := mustUser(t, f.mem, name, adminRights)
 		u.Owner = true
 		if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
@@ -94,15 +94,15 @@ func TestDormantIssueAdminLinkOnly(t *testing.T) {
 		}
 	})
 	// A change that leaves the account dormant keeps its issue for the
-	// admin link: a role change of an unlinked non-owner under SSOOnly.
+	// admin link: a rights change of an unlinked non-owner under SSOOnly.
 	t.Run("change_kept_dormant", func(t *testing.T) {
 		t.Parallel()
 		f, root, alice := adminLinkFixture(t, pwOptions{}, nil)
 		issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{})
 		pr, _ := f.signedInVia(t, root, access.MethodPassword)
-		admin := access.RoleAdmin
-		if _, err := f.svc.UpdateUser(t.Context(), pr, alice.ID, account.UserChange{Role: &admin}); err != nil {
-			t.Fatalf("UpdateUser(role) = %v", err)
+		admin := adminRights
+		if _, err := f.svc.UpdateUser(t.Context(), pr, alice.ID, account.UserChange{Rights: &admin}); err != nil {
+			t.Fatalf("UpdateUser(rights) = %v", err)
 		}
 		if rec, found := tempRecord(t, f.mem, alice.ID); !found || !rec.Dormant {
 			t.Errorf("the record after a change keeping alice dormant = %+v, %t; want it kept", rec, found)
@@ -116,11 +116,11 @@ func TestDormantIssueAdminLinkOnly(t *testing.T) {
 		t.Parallel()
 		f, _, alice := adminLinkFixture(t, pwOptions{}, nil)
 		issued := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{})
-		if _, err := f.step1(t.Context(), localClient, "alice", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := f.step1(t.Context(), localClient, "alice@home", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("a dormant issue at password sign-in = %v, want ErrInvalidCredentials", err)
 		}
 		id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}
-		if err := f.adminLink(t, localClient, pendingOf(t, f.svc, id), "alice", issued.Password.Reveal()); err != nil {
+		if err := f.adminLink(t, localClient, pendingOf(t, f.svc, id), "alice@home", issued.Password.Reveal()); err != nil {
 			t.Fatalf("the admin link of a dormant issue = %v, want a link", err)
 		}
 		if got := storedUser(t, f.mem, alice.ID); got.OIDC != id {

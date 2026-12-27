@@ -21,14 +21,14 @@ import (
 func modeFixture(t *testing.T, o pwOptions) (*oidcFixture, *access.User) {
 	t.Helper()
 	f := newOIDCFixture(t, rigFor(t, "subject-y"), o)
-	return f, passwordOwner(t, f.pwFixture, "root")
+	return f, passwordOwner(t, f.pwFixture, "root@home")
 }
 
 // passwordOwner stores an owner holding goodPassword.
 func passwordOwner(t *testing.T, p *pwFixture, name string) *access.User {
 	t.Helper()
 	u := passwordUser(t, p.mem, p.hasher, name, goodPassword)
-	u.Role, u.Owner = access.RoleAdmin, true
+	u.Rights, u.Owner = adminRights, true
 	if err := p.mem.UpdateUser(t.Context(), u); err != nil {
 		t.Fatalf("UpdateUser: %v", err)
 	}
@@ -109,12 +109,12 @@ func TestSSOModeLocalSignIn(t *testing.T) {
 		t.Run(tc.mode.String()+map[bool]string{true: "_linked", false: "_unlinked"}[tc.linked], func(t *testing.T) {
 			t.Parallel()
 			f, root := modeFixture(t, pwOptions{})
-			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			if tc.linked {
-				linkIdentity(t, f.mem, u, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice"})
+				linkIdentity(t, f.mem, u, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice@home"})
 			}
 			storeMode(t, f.mem, tc.mode)
-			_, err := f.login(t.Context(), localClient, "alice", goodPassword)
+			_, err := f.login(t.Context(), localClient, "alice@home", goodPassword)
 			if (err == nil) != tc.signIn || (err != nil && !errors.Is(err, account.ErrInvalidCredentials)) {
 				t.Errorf("alice's password sign-in = %v, want signed in %t, else ErrInvalidCredentials", err, tc.signIn)
 			}
@@ -130,22 +130,22 @@ func TestSSOModeLocalSignIn(t *testing.T) {
 func TestSSOOnlyRefusalLooksLikeWrongPassword(t *testing.T) {
 	t.Parallel()
 	f, _ := modeFixture(t, pwOptions{})
-	passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-	passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
+	passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+	passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
 	storeMode(t, f.mem, account.SSOOnly)
-	_, right := f.login(t.Context(), localClient, "alice", goodPassword)
-	_, wrong := f.login(t.Context(), localClient, "bob", wrongPassword)
+	_, right := f.login(t.Context(), localClient, "alice@home", goodPassword)
+	_, wrong := f.login(t.Context(), localClient, "bob@home", wrongPassword)
 	_, unknown := f.login(t.Context(), localClient, "nobody", goodPassword)
-	_, ownerWrong := f.login(t.Context(), localClient, "root", wrongPassword)
+	_, ownerWrong := f.login(t.Context(), localClient, "root@home", wrongPassword)
 	for name, err := range map[string]error{"right": right, "wrong": wrong, "unknown": unknown, "owner_wrong": ownerWrong} {
 		if !errors.Is(err, account.ErrInvalidCredentials) || err.Error() != wrong.Error() {
 			t.Errorf("%s = %v, want the wrong-password answer %v", name, err, wrong)
 		}
 	}
-	if a, b := failuresOf(t, f.pwFixture, "alice"), failuresOf(t, f.pwFixture, "bob"); a != 1 || b != 1 {
+	if a, b := failuresOf(t, f.pwFixture, "alice@home"), failuresOf(t, f.pwFixture, "bob@home"); a != 1 || b != 1 {
 		t.Errorf("failure counts alice %d, bob %d; want 1 each", a, b)
 	}
-	if n := len(sessionsOf(t, f.mem, storedByName(t, f.mem, "alice").ID)); n != 0 {
+	if n := len(sessionsOf(t, f.mem, storedByName(t, f.mem, "alice@home").ID)); n != 0 {
 		t.Errorf("alice holds %d sessions", n)
 	}
 }
@@ -177,10 +177,10 @@ func storedByName(t *testing.T, s accesstest.DirectStore, name string) *access.U
 func TestSSOModePasskeySignIn(t *testing.T) {
 	t.Parallel()
 	f, _ := modeFixture(t, pwOptions{})
-	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	dev := accesstest.NewPasskeyDevice(t)
 	f.enrol(t, u, dev)
-	linkIdentity(t, f.mem, storedUser(t, f.mem, u.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice"})
+	linkIdentity(t, f.mem, storedUser(t, f.mem, u.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice@home"})
 	storeMode(t, f.mem, account.SSOForLinked)
 	if _, err := f.signIn(t.Context(), t, localClient, dev); !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Errorf("a linked non-owner's passkey sign-in under for_linked = %v, want ErrInvalidCredentials", err)
@@ -196,13 +196,13 @@ func TestSSOModePasskeySignIn(t *testing.T) {
 func TestSSOModeSessionRefusals(t *testing.T) {
 	t.Parallel()
 	for _, owner := range []bool{false, true} {
-		t.Run(map[bool]string{false: "non_owner", true: "owner"}[owner], func(t *testing.T) {
+		t.Run(map[bool]string{false: "non_owner", true: "owner@home"}[owner], func(t *testing.T) {
 			t.Parallel()
 			f, root := modeFixture(t, pwOptions{})
-			u := linkedUser(t, f.pwFixture, "alice", "alice")
+			u := linkedUser(t, f.pwFixture, "alice@home", "alice@home")
 			if owner {
 				u = root
-				linkIdentity(t, f.mem, storedUser(t, f.mem, u.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "root"})
+				linkIdentity(t, f.mem, storedUser(t, f.mem, u.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "root@home"})
 			}
 			dev := accesstest.NewPasskeyDevice(t)
 			f.enrol(t, u, dev)
@@ -236,7 +236,7 @@ func TestSSOModeSessionRefusals(t *testing.T) {
 func TestSSOModeCeremonyBegunBeforeChange(t *testing.T) {
 	t.Parallel()
 	f, _ := modeFixture(t, pwOptions{})
-	u := linkedUser(t, f.pwFixture, "alice", "alice")
+	u := linkedUser(t, f.pwFixture, "alice@home", "alice@home")
 	dev := accesstest.NewPasskeyDevice(t)
 	f.enrol(t, u, dev)
 	pr, _ := f.signedInVia(t, u, access.MethodOIDC)
@@ -266,7 +266,7 @@ func TestSSOOnlyRefusesPasswordInvite(t *testing.T) {
 	t.Parallel()
 	f, _ := modeFixture(t, pwOptions{})
 	token, rec := access.NewOneTimeToken(access.PurposeInvite, time.Hour, time.Now())
-	rec.Role, rec.Username = access.RoleUser, "carol"
+	rec.Rights, rec.Username = userRights, "carol@home"
 	if err := f.mem.CreateOneTimeToken(t.Context(), rec); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
@@ -288,9 +288,9 @@ func TestSSOOnlyRefusesPasswordInvite(t *testing.T) {
 func TestSSOModeDormantComesBack(t *testing.T) {
 	t.Parallel()
 	f, root := modeFixture(t, pwOptions{})
-	u := linkedUser(t, f.pwFixture, "alice", "alice")
+	u := linkedUser(t, f.pwFixture, "alice@home", "alice@home")
 	owner, _ := f.signedInVia(t, root, access.MethodPassword)
-	if _, err := f.login(t.Context(), localClient, "alice", goodPassword); err != nil {
+	if _, err := f.login(t.Context(), localClient, "alice@home", goodPassword); err != nil {
 		t.Fatalf("sign-in under alongside = %v", err)
 	}
 	if err := f.svc.ApplySSO(t.Context(), account.As(owner), account.SSOForLinked); err != nil {
@@ -299,7 +299,7 @@ func TestSSOModeDormantComesBack(t *testing.T) {
 	if n := len(sessionsOf(t, f.mem, u.ID)); n != 0 {
 		t.Errorf("alice holds %d sessions after the change, want the password session swept", n)
 	}
-	if _, err := f.login(t.Context(), localClient, "alice", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+	if _, err := f.login(t.Context(), localClient, "alice@home", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Errorf("sign-in under for_linked = %v, want ErrInvalidCredentials", err)
 	}
 	if storedUser(t, f.mem, u.ID).PasswordHash.IsZero() {
@@ -308,7 +308,7 @@ func TestSSOModeDormantComesBack(t *testing.T) {
 	if err := f.svc.ApplySSO(t.Context(), account.As(owner), account.SSOAlongside); err != nil {
 		t.Fatalf("ApplySSO(alongside) = %v", err)
 	}
-	if _, err := f.login(t.Context(), localClient, "alice", goodPassword); err != nil {
+	if _, err := f.login(t.Context(), localClient, "alice@home", goodPassword); err != nil {
 		t.Errorf("sign-in after loosening = %v, want signed in", err)
 	}
 }
@@ -318,8 +318,8 @@ func TestSSOModeDormantComesBack(t *testing.T) {
 func TestApplySSOEndsForbiddenSessions(t *testing.T) {
 	t.Parallel()
 	f, root := modeFixture(t, pwOptions{})
-	linked := linkedUser(t, f.pwFixture, "alice", "alice")
-	unlinked := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
+	linked := linkedUser(t, f.pwFixture, "alice@home", "alice@home")
+	unlinked := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
 	byPassword := putSession(t, f.mem, liveSession(t, linked))
 	bySSO := liveSession(t, linked)
 	bySSO.AuthMethod = access.MethodOIDC
@@ -382,7 +382,7 @@ func TestApplySSOActor(t *testing.T) {
 		{name: "stale_owner", to: account.SSOForLinked, want: access.ErrRecentAuthRequired, actor: func(t *testing.T, f *oidcFixture, root *access.User) account.Actor {
 			return account.As(f.sessionPrincipal(t, root, time.Now().Add(-time.Hour)))
 		}},
-		{name: "owner", to: account.SSOForLinked, actor: func(t *testing.T, f *oidcFixture, root *access.User) account.Actor {
+		{name: "owner@home", to: account.SSOForLinked, actor: func(t *testing.T, f *oidcFixture, root *access.User) account.Actor {
 			pr, _ := f.signedInVia(t, root, access.MethodPassword)
 			return account.As(pr)
 		}},
@@ -409,8 +409,8 @@ func TestApplySSOActor(t *testing.T) {
 
 func adminActor(t *testing.T, f *oidcFixture, _ *access.User) account.Actor {
 	t.Helper()
-	admin := passwordUser(t, f.mem, f.hasher, "ann", goodPassword)
-	admin.Role = access.RoleAdmin
+	admin := passwordUser(t, f.mem, f.hasher, "ann@home", goodPassword)
+	admin.Rights = adminRights
 	if err := f.mem.UpdateUser(t.Context(), admin); err != nil {
 		t.Fatalf("UpdateUser: %v", err)
 	}
@@ -430,13 +430,13 @@ func TestSSOStateRefusals(t *testing.T) {
 	t.Run("single_user", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, rigFor(t, "subject-y"), pwOptions{edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
-		passwordOwner(t, f.pwFixture, "root")
+		passwordOwner(t, f.pwFixture, "root@home")
 		checkStateRefusal(t, f, socket, account.SSOForLinked, account.ErrPolicyRefused, account.ReasonSingleOwner)
 	})
 	t.Run("acting_owner_without_break_glass", func(t *testing.T) {
 		t.Parallel()
 		f, _ := modeFixture(t, pwOptions{})
-		bare := mustOwner(t, f.mem, "bare")
+		bare := mustOwner(t, f.mem, "bare@home")
 		pr, _ := f.signedInVia(t, bare, access.MethodOIDC)
 		checkStateRefusal(t, f, account.As(pr), account.SSOOnly, account.ErrPolicyRefused, account.ReasonOwnerNeedsBreakGlass)
 		if err := f.svc.ApplySSO(t.Context(), account.As(pr), account.SSOForLinked); err != nil {
@@ -446,13 +446,13 @@ func TestSSOStateRefusals(t *testing.T) {
 	t.Run("no_owner_with_break_glass", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, rigFor(t, "subject-y"), pwOptions{})
-		mustOwner(t, f.mem, "bare")
+		mustOwner(t, f.mem, "bare@home")
 		checkStateRefusal(t, f, socket, account.SSOOnly, account.ErrPolicyRefused, account.ReasonOwnerNeedsBreakGlass)
 	})
 	t.Run("out_of_band_with_one_owner_holding_one", func(t *testing.T) {
 		t.Parallel()
 		f, _ := modeFixture(t, pwOptions{})
-		mustOwner(t, f.mem, "bare")
+		mustOwner(t, f.mem, "bare@home")
 		if err := f.svc.ApplySSO(t.Context(), socket, account.SSOOnly); err != nil {
 			t.Errorf("ApplySSO(only) out of band with an owner holding a password = %v", err)
 		}
@@ -479,7 +479,7 @@ func checkStateRefusal(t *testing.T, f *oidcFixture, a account.Actor, mode accou
 func TestSSOModeUnwired(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{})
-	passwordOwner(t, p, "root")
+	passwordOwner(t, p, "root@home")
 	if _, err := p.svc.SSOReadiness(t.Context(), socket, account.SSOForLinked); !errors.Is(err, account.ErrOIDCUnavailable) {
 		t.Errorf("SSOReadiness = %v", err)
 	}
@@ -552,7 +552,7 @@ func TestMigrateSSO(t *testing.T) {
 				return nil
 			})
 		}})
-		passwordOwner(t, f.pwFixture, "root")
+		passwordOwner(t, f.pwFixture, "root@home")
 		if err := f.svc.MigrateSSO(t.Context(), account.SSOForLinked); !errors.Is(err, account.ErrOIDCUnavailable) {
 			t.Fatalf("MigrateSSO with the provider off = %v", err)
 		}
@@ -571,7 +571,7 @@ func TestMigrateSSO(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		f := newOIDCFixture(t, rigFor(t, "subject-y"), pwOptions{store: fs})
-		root := passwordOwner(t, f.pwFixture, "root")
+		root := passwordOwner(t, f.pwFixture, "root@home")
 		pr, _ := f.signedInVia(t, root, access.MethodPassword)
 		entered, release := fs.holdUpdate()
 		done := make(chan error, 1)
@@ -606,7 +606,7 @@ func TestApplySSOReadsProviderOutsideUpdate(t *testing.T) {
 			return rig.provider
 		})
 	}})
-	passwordOwner(t, f.pwFixture, "root")
+	passwordOwner(t, f.pwFixture, "root@home")
 	fs.onUpdate(func(context.Context, int) { inUpdate.Store(true) })
 	if err := f.svc.ApplySSO(t.Context(), socket, account.SSOForLinked); err != nil {
 		t.Fatalf("ApplySSO = %v", err)
@@ -623,8 +623,8 @@ func TestSignInRacingApplySSO(t *testing.T) {
 	t.Run("commits_before", func(t *testing.T) {
 		t.Parallel()
 		f, _ := modeFixture(t, pwOptions{})
-		u := linkedUser(t, f.pwFixture, "alice", "alice")
-		if _, err := f.login(t.Context(), localClient, "alice", goodPassword); err != nil {
+		u := linkedUser(t, f.pwFixture, "alice@home", "alice@home")
+		if _, err := f.login(t.Context(), localClient, "alice@home", goodPassword); err != nil {
 			t.Fatalf("sign-in = %v", err)
 		}
 		if err := f.svc.ApplySSO(t.Context(), socket, account.SSOForLinked); err != nil {
@@ -645,9 +645,9 @@ func TestSignInRacingApplySSO(t *testing.T) {
 				}
 			}
 		}}})
-		u := linkedUser(t, f.pwFixture, "alice", "alice")
+		u := linkedUser(t, f.pwFixture, "alice@home", "alice@home")
 		svc.Store(f.svc)
-		if _, err := f.login(t.Context(), localClient, "alice", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := f.login(t.Context(), localClient, "alice@home", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("a sign-in verified before the change and committed after = %v, want ErrInvalidCredentials", err)
 		}
 		if n := len(sessionsOf(t, f.mem, u.ID)); n != 0 {
@@ -660,7 +660,7 @@ func TestSignInRacingApplySSO(t *testing.T) {
 func TestRefusedApplySSOSurvivesRestart(t *testing.T) {
 	t.Parallel()
 	f := newOIDCFixture(t, rigFor(t, "subject-y"), pwOptions{})
-	mustOwner(t, f.mem, "bare")
+	mustOwner(t, f.mem, "bare@home")
 	storeMode(t, f.mem, account.SSOForLinked)
 	if err := f.svc.ApplySSO(t.Context(), socket, account.SSOOnly); reasonOf(err) != account.ReasonOwnerNeedsBreakGlass {
 		t.Fatalf("ApplySSO(only) = %v", err)
@@ -701,7 +701,7 @@ func TestNewStoredMode(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, rigFor(t, "subject-y"), pwOptions{})
-			passwordOwner(t, f.pwFixture, "root")
+			passwordOwner(t, f.pwFixture, "root@home")
 			storeMode(t, f.mem, tc.mode)
 			cfg := f.cfg
 			tc.edit(&cfg)
@@ -731,9 +731,9 @@ func TestNewStoredMode(t *testing.T) {
 func TestSSOReadinessCounts(t *testing.T) {
 	t.Parallel()
 	f, _ := modeFixture(t, pwOptions{})
-	linkedUser(t, f.pwFixture, "linked", "linked")
-	plain := passwordUser(t, f.mem, f.hasher, "plain", goodPassword)
-	mustUser(t, f.mem, "bare", access.RoleUser)
+	linkedUser(t, f.pwFixture, "linked@home", "linked@home")
+	plain := passwordUser(t, f.mem, f.hasher, "plain@home", goodPassword)
+	mustUser(t, f.mem, "bare@home", userRights)
 	off := linkedUser(t, f.pwFixture, "off", "off")
 	off.Enabled = false
 	if err := f.mem.UpdateUser(t.Context(), off); err != nil {
@@ -791,7 +791,7 @@ func TestDormantTemporaryPasswordWithdrawn(t *testing.T) {
 	t.Run("loosening", func(t *testing.T) {
 		t.Parallel()
 		f, _ := modeFixture(t, pwOptions{})
-		passkeyOnly := mustUser(t, f.mem, "pk", access.RoleUser)
+		passkeyOnly := mustUser(t, f.mem, "pk", userRights)
 		addPasskey(t, f.mem, passkeyOnly, rpID)
 		live := passwordUser(t, f.mem, f.hasher, "live", goodPassword)
 		storeMode(t, f.mem, account.SSOOnly)
@@ -811,8 +811,8 @@ func TestDormantTemporaryPasswordWithdrawn(t *testing.T) {
 	t.Run("set_owner", func(t *testing.T) {
 		t.Parallel()
 		f, root := modeFixture(t, pwOptions{})
-		admin := passwordUser(t, f.mem, f.hasher, "ann", goodPassword)
-		admin.Role = access.RoleAdmin
+		admin := passwordUser(t, f.mem, f.hasher, "ann@home", goodPassword)
+		admin.Rights = adminRights
 		if err := f.mem.UpdateUser(t.Context(), admin); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
@@ -836,8 +836,8 @@ func TestDormantTemporaryPasswordWithdrawn(t *testing.T) {
 func TestSetOwnerFalseUnderMode(t *testing.T) {
 	t.Parallel()
 	f, root := modeFixture(t, pwOptions{})
-	other := passwordOwner(t, f.pwFixture, "other")
-	linkIdentity(t, f.mem, storedUser(t, f.mem, other.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "other"})
+	other := passwordOwner(t, f.pwFixture, "other@home")
+	linkIdentity(t, f.mem, storedUser(t, f.mem, other.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "other@home"})
 	byPassword := putSession(t, f.mem, liveSession(t, other))
 	storeMode(t, f.mem, account.SSOForLinked)
 	pr, _ := f.signedInVia(t, root, access.MethodPassword)
@@ -862,17 +862,17 @@ func TestSetOwnerUnderMode(t *testing.T) {
 	t.Run("dormant_password_qualifies", func(t *testing.T) {
 		t.Parallel()
 		f, root := modeFixture(t, pwOptions{})
-		bob := storedAdmin(t, f, "bob")
-		linkIdentity(t, f.mem, storedUser(t, f.mem, bob.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "bob"})
+		bob := storedAdmin(t, f, "bob@home")
+		linkIdentity(t, f.mem, storedUser(t, f.mem, bob.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "bob@home"})
 		storeMode(t, f.mem, account.SSOOnly)
-		if _, err := f.login(t.Context(), localClient, "bob", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := f.login(t.Context(), localClient, "bob@home", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("bob's password before the flag = %v, want ErrInvalidCredentials", err)
 		}
 		pr, _ := f.signedInVia(t, root, access.MethodPassword)
 		if _, err := f.svc.SetOwner(t.Context(), account.As(pr), bob.ID, true); err != nil {
 			t.Fatalf("SetOwner(bob, true) under SSOOnly = %v, want nil", err)
 		}
-		in, err := f.login(t.Context(), clientAt(2), "bob", goodPassword)
+		in, err := f.login(t.Context(), clientAt(2), "bob@home", goodPassword)
 		if err != nil || in.User == nil || in.User.ID != bob.ID {
 			t.Errorf("bob's password after the flag = %+v, %v; want bob signed in", in.User, err)
 		}
@@ -882,7 +882,7 @@ func TestSetOwnerUnderMode(t *testing.T) {
 	t.Run("false_keeps_sso", func(t *testing.T) {
 		t.Parallel()
 		f, root := modeFixture(t, pwOptions{})
-		other := passwordOwner(t, f.pwFixture, "other")
+		other := passwordOwner(t, f.pwFixture, "other@home")
 		linkIdentity(t, f.mem, storedUser(t, f.mem, other.ID), f.rig.identity())
 		putSession(t, f.mem, liveSession(t, other))
 		storeMode(t, f.mem, account.SSOForLinked)
@@ -904,7 +904,7 @@ func TestSetOwnerUnderMode(t *testing.T) {
 	t.Run("false_unlinked_under_sso_only", func(t *testing.T) {
 		t.Parallel()
 		f, root := modeFixture(t, pwOptions{})
-		other := passwordOwner(t, f.pwFixture, "other")
+		other := passwordOwner(t, f.pwFixture, "other@home")
 		putSession(t, f.mem, liveSession(t, other))
 		storeMode(t, f.mem, account.SSOOnly)
 		pr, _ := f.signedInVia(t, root, access.MethodPassword)
@@ -920,7 +920,7 @@ func TestSetOwnerUnderMode(t *testing.T) {
 	t.Run("methodless_owner_recovers", func(t *testing.T) {
 		t.Parallel()
 		f, _ := modeFixture(t, pwOptions{rules: rulesWith(staffAdmission)})
-		boss := mustOwner(t, f.mem, "boss")
+		boss := mustOwner(t, f.mem, "boss@home")
 		linkIdentity(t, f.mem, boss, f.rig.identity())
 		storeMode(t, f.mem, account.SSOOnly)
 		cb := f.signInFlow(t)
@@ -931,13 +931,13 @@ func TestSetOwnerUnderMode(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SetTemporaryPassword(socket) = %v", err)
 		}
-		out, err := f.step1(t.Context(), localClient, "boss", issued.Password.Reveal())
+		out, err := f.step1(t.Context(), localClient, "boss@home", issued.Password.Reveal())
 		p := pending(t, out, err, account.NextSetCredential, access.MethodPassword)
 		set, err := f.svc.SetCredentialPassword(t.Context(), localClient, p.Ticket, access.NewSecret(newPassword))
 		if err != nil || set.CredentialSet == nil || set.CredentialSet.User.ID != boss.ID {
 			t.Fatalf("SetCredentialPassword = %+v, %v; want boss's password set", set, err)
 		}
-		if in, err := f.login(t.Context(), clientAt(2), "boss", newPassword); err != nil || in.User == nil || in.User.ID != boss.ID {
+		if in, err := f.login(t.Context(), clientAt(2), "boss@home", newPassword); err != nil || in.User == nil || in.User.ID != boss.ID {
 			t.Errorf("boss's sign-in with the new password = %+v, %v; want boss signed in", in.User, err)
 		}
 	})
@@ -950,7 +950,7 @@ func TestLastMethodUnderMode(t *testing.T) {
 	t.Run("owner_link_does_not_count", func(t *testing.T) {
 		t.Parallel()
 		f, root := modeFixture(t, pwOptions{})
-		linkIdentity(t, f.mem, storedUser(t, f.mem, root.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "root"})
+		linkIdentity(t, f.mem, storedUser(t, f.mem, root.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "root@home"})
 		pr, _ := f.signedInVia(t, root, access.MethodPassword)
 		if _, err := f.svc.RemovePassword(t.Context(), localClient, pr, access.NewSecret(goodPassword)); !errors.Is(err, account.ErrLastMethod) {
 			t.Errorf("an owner removing its one local method = %v, want ErrLastMethod", err)
@@ -959,7 +959,7 @@ func TestLastMethodUnderMode(t *testing.T) {
 	t.Run("only_unlink", func(t *testing.T) {
 		t.Parallel()
 		f, _ := modeFixture(t, pwOptions{})
-		u := linkedUser(t, f.pwFixture, "alice", "alice")
+		u := linkedUser(t, f.pwFixture, "alice@home", "alice@home")
 		storeMode(t, f.mem, account.SSOOnly)
 		pr, _ := f.signedInVia(t, u, access.MethodOIDC)
 		if err := f.svc.UnlinkOIDC(t.Context(), pr); !errors.Is(err, account.ErrLastMethod) {
@@ -973,7 +973,7 @@ func TestLastMethodUnderMode(t *testing.T) {
 	t.Run("usable_methods", func(t *testing.T) {
 		t.Parallel()
 		f, _ := modeFixture(t, pwOptions{})
-		u := linkedUser(t, f.pwFixture, "alice", "alice")
+		u := linkedUser(t, f.pwFixture, "alice@home", "alice@home")
 		storeMode(t, f.mem, account.SSOForLinked)
 		avail, err := f.svc.UsableMethods(t.Context(), f.mem, u.ID, account.MethodState{OIDCIssuer: oidcIssuer})
 		if err != nil || avail.HasPassword || !avail.OIDCLinked {
@@ -1101,9 +1101,9 @@ func TestCheckRules(t *testing.T) {
 func TestUsersLocalMethodsDormant(t *testing.T) {
 	t.Parallel()
 	f, root := modeFixture(t, pwOptions{})
-	linked := linkedUser(t, f.pwFixture, "alice", "alice")
-	plain := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
-	linkIdentity(t, f.mem, storedUser(t, f.mem, root.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "root"})
+	linked := linkedUser(t, f.pwFixture, "alice@home", "alice@home")
+	plain := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
+	linkIdentity(t, f.mem, storedUser(t, f.mem, root.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "root@home"})
 	pr, _ := f.signedInVia(t, root, access.MethodPassword)
 	for _, tc := range []struct {
 		mode account.SSOMode

@@ -8,6 +8,55 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 [`access/accessdb`](../accessdb/README.md) is a new module: the accounts in an SQLite file, beside your app's own tables. An app that uses it writes no store. Your own store still works, and nothing changes for it.
 
+## Each app names what people and keys may do
+
+Roles and scopes are gone. A user and an API key have rights: names from a list your app writes in `account.Config.Rights`. An owner has every right, and everybody else has what was ticked for them. [Rights](configuration.md#rights) has the rules and an example. An app that uses `access/accesswire` takes this version together with the next version of that module, since the two change at once.
+
+1. **Write your list.** `Config.Rights` takes the six names access brings (`view`, `settings`, `connections`, `commands`, `users`, `api_keys`) and your own. A right of your own needs a label and a sentence. access's own names bring their label, so leave it empty. `Rules.Scopes`, `Config.AdminScope`, `Config.ManageUsersScope` and `Config.CreateKeysScope` are gone: `users` and `api_keys` do their work, for people and for keys.
+2. **Ask for a right.** `Principal.May("delete")` takes the place of `HasRole` and `HasScope`. In a table for `access/gate`, `Scope` is `Right`, `Scoped` is `Either`, and a `Session` row takes a `Right` as well. `gate.Config.Allow` is gone. `account.RolePolicy` is `account.RightsPolicy`, without `KeysAdminOnly`: whoever has `api_keys` makes keys. `account.RequireKeyScope` and `RequireKeyPermission` are `RequireKeyRight` and `RequireRecentOrKeyRight`, `accesshttp.ClassKeyScope` and `ClassKeyPermission` are `ClassKeyRight` and `ClassRecentOrKeyRight`, a `Descriptor` and a `KeyLiveness` name rights, and `Authenticator.Challenge` loses its last parameter.
+3. **Change your store.** `access.User.Role` is `Rights []string`. `access.Key.Scopes` and `access.OneTimeToken.Role` are `Rights` too. `account.Event.Role` is `Added` and `Removed`, the rights a change gave and took. Each is a list of short names, kept in the order it comes in.
+4. **Give rights where an account is made.** `NewUser`, `UserChange`, `NewKey` and an invite take `Rights`, at least one (`no_rights`). `Rules.RegistrationRights` is what a sign-up gets. `Rules.Provisioning` has `Rights`, `RightsClaim`, `RightsByValue` and `SyncRights` for `Role`, `RoleClaim`, `AdminValues` and `SyncRole`.
+5. **Read the new answers.** `auth_scope_required` is `auth_right_required`, whose detail names the missing right (`access.Error.Right`), for a person as for a key: a person without a right got `auth_forbidden` before. `auth_unknown_scope` is `auth_unknown_right`. The reasons `right_not_held`, `right_required` and `owner_rights` take the place of `scopes_not_subset`, `not_admin`, `permission_not_admin` and `owner_role`. `role_changed` and `role_synced` are `rights_changed` and `rights_synced`.
+6. **Change your screens.** `UserView.rights` and `KeyView.rights` are lists of `{name, counts}`, where `counts` is false for a right a key has and its user does not. `GET {Prefix}/rights`, `rights()` in the browser client, answers your list with its labels, sentences and warnings for the form. Requests carry `rights` where they carried `role` or `scopes`. `UserView.self` marks the caller's own row in the admin list.
+
+What acts differently:
+
+- Only an owner's session gives or takes `users`, and only an owner's session changes or removes somebody who has it. Before, one admin could change another.
+- Whoever manages people gives only rights they have themselves.
+- A change of rights counts from the next request on. It ends the person's sessions only when it gives or takes `users`, and the owner flag does the same for somebody who did not have `users`. Open streams always end.
+- Only an owner's session makes or removes an owner, whatever your own `Policy` allows.
+- A `Config.Verifier` that returns a `Principal` your app got from `Authenticate` earlier grants no session, no key and no right with it. Decide on such a request in your handler.
+- The keys of a person who loses a right lose it with them, and have it again when the person does.
+
+## A user's name is their mail address
+
+Every new account is named by a mail address: at the first start, by an admin, by an invite, at a sign-up and where a person picks a name after single sign-on. Renaming an account takes one too. Signing in looks the name up as before, so an account with another name still signs in.
+
+- A name without the shape of an address is refused with `auth_username_invalid` and the new reason `not_an_address` (`account.ReasonNotAnAddress`). Word it on your screens. `name@home` is an address, so an app without mail asks for nothing real.
+- `access.User.Email` is gone. `User.ConfirmedAt` is new: when the user proved that mail to their name reaches them. Nothing sets it in this release, and a new name sets it to zero. A store of your own drops one field and keeps the other.
+- `UserView.email` is gone from the answers, and `address_confirmed` is new. `PendingLinkResponse.email` is gone, and `username_hint` is what the provider sent as the name, for display only.
+- An account that single sign-on creates is named by the provider's verified email, and by `preferred_username` only without one. It was the other way round. Accounts that exist keep their names. When the name is taken, `suggested_username` is the address with `+2` before the `@`, and it is absent when the provider gave no address. It can be taken as well.
+- `account.MaxUsernameLength` is 254, counted in bytes. It was 64 characters.
+- Your sign-in field is `inputmode="email"` with `autocomplete="username"`. Do not use `type="email"`: it refuses addresses that access takes.
+
+## access/fleet is called access/accesswire
+
+The module has the name of what it brings: access's rules on the rows of an httpwire table. `access/fleet` gets no further version, and its old tags stay.
+
+- Import `github.com/cplieger/access/accesswire` where you imported `github.com/cplieger/access/fleet`, and `accesswire/accesswiretest` for `fleet/fleettest`. The package names change with the paths. Every type and function keeps its name.
+- Its codes are `errcode.Code` as access's are, so drop conversions between the two.
+- `accesswire.RouteSpecs` marks a code `NoEffect` where a refusal wrote nothing, as `access.CodeSpecs` does. It marked none before.
+- `accesswire.Specs` no longer marks `auth_forbidden` and `auth_session_expired` as `NoEffect`, because access's own routes can answer both after a write. A client asks before it sends such a write again.
+
+## A temporary password leaves the second factor on
+
+`SetTemporaryPassword` deletes the password and keeps the authenticator app, the recovery code and the passkeys. The sign-in with the temporary password asks for one of them before the new password is set. Before this, it deleted the authenticator app and the recovery code each time.
+
+- `TemporaryPasswordOptions.ResetSecondFactor` takes the place of `RevokePasskeys`. It deletes the authenticator app, the recovery code and the passkeys. Set it where your command helps somebody who lost their phone, and offer it as an option of that command.
+- `AdminRelinkOIDC` takes the same options. Set `ResetSecondFactor` there when the account goes to somebody else.
+- An issue is refused with `account.ErrSecondFactorUnusable` when the kept second factor is locked or cannot be read. Tell the admin to add the option.
+- Your sign-in screen needs nothing new: `second_factor` can now be followed by `set_credential`, and both are steps it has.
+
 ## A store reads several records from one moment
 
 `account.Store` has one more method, `View(ctx, fn func(tx account.Tx) error) error`. Everything `account` reads outside an `Update` goes through it now, so records it reads together never mix two saves. The `Authenticator` reads and writes through `account.AuthStore`, each call in a `View` or an `Update` of its own.
@@ -39,7 +88,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## access's routes can stand in an httpwire table
 
-`access/fleet` has `Guard.Routes`, which answers access's own routes as an adapter of your app's table, and `fleet.RouteSpecs` for their codes. [access's own routes](fleet.md#accesss-own-routes) shows the wiring. An app that mounts `accesshttp` itself changes nothing. When you move, take your registration of `accesshttp`'s handlers out in the same change, send `Account-Expect` with every write of a signed-in person, and use the paths below `/auth`. If your single sign-on routes had another prefix, change the return address in your `oidc.Config` and at the identity provider with it. Route `/.well-known/` on your root mux to the API.
+`access/fleet` has `Guard.Routes`, which answers access's own routes as an adapter of your app's table, and `fleet.RouteSpecs` for their codes. [access's own routes](accesswire.md#accesss-own-routes) shows the wiring. An app that mounts `accesshttp` itself changes nothing. When you move, take your registration of `accesshttp`'s handlers out in the same change, send `Account-Expect` with every write of a signed-in person, and use the paths below `/auth`. If your single sign-on routes had another prefix, change the return address in your `oidc.Config` and at the identity provider with it. Route `/.well-known/` on your root mux to the API.
 
 ## Small changes to access's routes
 
@@ -149,11 +198,11 @@ This release of access/fleet requires httpwire v1.0.0-dev.85.
 
 The guard now refuses the principal `access.Config.Bypass` grants on every row but a `Public` one, as it refuses a custom verifier's principal. It used to admit that principal as the session `bypass:admin` on a row that takes a session and a key, where `Allow` passed it and the row asked no recent sign-in. Now the row answers with the gate's own code where its class refuses it, else 403 `auth_forbidden`, with no `Account-Hint`. When `Config.Audit` is set, it gets one `gate.forbidden` event naming the bypass. A valid cookie or key beside it does not help, since the hook answers before any verifier runs. A principal a custom verifier returns with `Method` set to `access.MethodBypass` is refused the same way; it was admitted as `bypass:admin` on the same rows. access's own gate and `accesshttp` still honour the hook.
 
-If a test or a development setup runs fleet rows with the hook on, unset `Config.Bypass` on the `access.Authenticator` of the account service the guard reads. Then sign in, or use `fleettest.Guard`, `fleettest.Credentials` and `fleettest.Expect` ([Testing your table](fleet.md#testing-your-table)).
+If a test or a development setup runs fleet rows with the hook on, unset `Config.Bypass` on the `access.Authenticator` of the account service the guard reads. Then sign in, or use `fleettest.Guard`, `fleettest.Credentials` and `fleettest.Expect` ([Testing your table](accesswire.md#testing-your-table)).
 
 ## access/fleet records the refusals httpwire hands its guard
 
-The guard now records each 403 httpwire hands its `Refused`: one it sends after admission that neither `Admit` nor `Person` returned, such as a handler's own refusal, a hold's, or the `person_required` that `httpwire.RequirePerson` answers an API key with. httpwire hands no replay of a kept refusal. Each reaches `Config.Audit` once, as a `gate.forbidden` event ([The audit](fleet.md#the-audit)). If your app records those refusals through the same audit sink itself, remove that code, or each one is recorded twice.
+The guard now records each 403 httpwire hands its `Refused`: one it sends after admission that neither `Admit` nor `Person` returned, such as a handler's own refusal, a hold's, or the `person_required` that `httpwire.RequirePerson` answers an API key with. httpwire hands no replay of a kept refusal. Each reaches `Config.Audit` once, as a `gate.forbidden` event ([The audit](accesswire.md#the-audit)). If your app records those refusals through the same audit sink itself, remove that code, or each one is recorded twice.
 
 ## access/fleet answers access's codes and runs on the newer httpwire
 
@@ -468,7 +517,7 @@ Under `Rules.RequireSecondFactor`, a password sign-in of a user holding no authe
 
 ### 5. Keep the base role unprivileged under `SyncRole`
 
-`Rules.Validate`, and so `account.New` and `Service.CheckRules`, refuse `Provisioning.SyncRole` with `Provisioning.Role` `admin` as a `*RulesError` on `Provisioning`, since an absent role claim maps to the base role; set `Role` to `user` or leave it empty ([Provisioning and role sync](identity.md#provisioning-and-role-sync)). The sync now also runs at `LinkPendingOIDCByAdmin`'s sign-in, from the claims the pending identity carries, and at every single sign-on step-up, so a provider that no longer asserts the admin value demotes the account there, ends its other sessions in the same write and journals `role_synced`; a step-up keeps the stepped-up session under the new role. Under `SyncRole` the admin link's sign-in answers `account.ErrConfirmRequired` (`auth_oidc_failed` with reason `confirm_required`) when the pending identity's claims were narrowed for another role mapping, as the account creation from it does.
+`Rules.Validate`, and so `account.New` and `Service.CheckRules`, refuse `Provisioning.SyncRole` with `Provisioning.Role` `admin` as a `*RulesError` on `Provisioning`, since an absent role claim maps to the base role; set `Role` to `user` or leave it empty ([Provisioning and role sync](identity.md#provisioning-and-rights-from-the-provider)). The sync now also runs at `LinkPendingOIDCByAdmin`'s sign-in, from the claims the pending identity carries, and at every single sign-on step-up, so a provider that no longer asserts the admin value demotes the account there, ends its other sessions in the same write and journals `role_synced`; a step-up keeps the stepped-up session under the new role. Under `SyncRole` the admin link's sign-in answers `account.ErrConfirmRequired` (`auth_oidc_failed` with reason `confirm_required`) when the pending identity's claims were narrowed for another role mapping, as the account creation from it does.
 
 - `Service.CheckRules` refuses turning `RequireSecondFactor` on, or clearing `OIDCMultiFactor` while it is on, for want of the provider's claim only while single sign-on is configured and on now (`Config.OIDC` resolves a provider); with your provider func answering none, the save passes ([Multi-factor evidence](identity.md#multi-factor-evidence)).
 

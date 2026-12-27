@@ -54,7 +54,7 @@ func withOwner(o *testOwner) envOptions {
 const testChoice = `{"name":"backup","digest":"d1","mode":"settings_only"}`
 
 func setupBody(choice string) string {
-	b := `{"username":"owner","password":"` + testPassword + `"`
+	b := `{"username":"owner@home","password":"` + testPassword + `"`
 	if choice != "" {
 		b += `,"setup_choice":` + choice
 	}
@@ -108,7 +108,7 @@ func TestFirstOwnerStandalone(t *testing.T) {
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, %+v; want 200", w.Code, e.errs.all())
 		}
-		u, found, err := e.mem.UserByUsername(t.Context(), "owner")
+		u, found, err := e.mem.UserByUsername(t.Context(), "owner@home")
 		if err != nil || !found {
 			t.Fatalf("owner = %v, %t", err, found)
 		}
@@ -268,7 +268,7 @@ func TestParallelSetupsOneOwner(t *testing.T) {
 	rt := e.route(t, "authSetupPassword")
 	codes := make([]int, 2)
 	var wg sync.WaitGroup
-	for i, name := range []string{"owner", "other"} {
+	for i, name := range []string{"owner@home", "other@home"} {
 		wg.Go(func() {
 			body := `{"token":"` + tok.Reveal() + `","username":"` + name + `","password":"` + testPassword + `"}`
 			codes[i] = do(rt, e.post(t, "authSetupPassword", body)).Code

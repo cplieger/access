@@ -35,8 +35,8 @@ func TestRequestBytesReachNoLogOrAnswer(t *testing.T) {
 		serve func(t *testing.T, e *env) *httptest.ResponseRecorder
 	}{
 		{"passkey_login_client_data", envOptions{passkeys: true}, func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			e.createUser(t, "alice", access.RoleUser)
-			dev := e.enrol(t, "alice")
+			e.createUser(t, "alice@home", userRights)
+			dev := e.enrol(t, "alice@home")
 			id, options := e.begin(t, "authLoginPasskeyBegin", "", "")
 			rt := e.route(t, "authLoginPasskeyFinish")
 			body := editMember(t, dev.Assert(options), "clientDataJSON", func(cd []byte) []byte {
@@ -64,7 +64,7 @@ func TestRequestBytesReachNoLogOrAnswer(t *testing.T) {
 		}},
 		{"cross_origin", envOptions{}, func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			rt := e.route(t, "authLoginPassword")
-			r := fromOrigin(request(rt, jsonBody(t, map[string]string{"username": "alice", "password": testPassword})), "https://"+canary+".example.com")
+			r := fromOrigin(request(rt, jsonBody(t, map[string]string{"username": "alice@home", "password": testPassword})), "https://"+canary+".example.com")
 			r.Header.Del("Sec-Fetch-Site")
 			return do(rt, r)
 		}},
@@ -125,7 +125,7 @@ func TestRequestBytesReachNoLogOrAnswer(t *testing.T) {
 			return w
 		}},
 		{"password_sign_in", envOptions{}, func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			e.createUser(t, "alice", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			rt := e.route(t, "authLoginPassword")
 			return do(rt, request(rt, jsonBody(t, map[string]string{"username": canary + " x", "password": canary})))
 		}},

@@ -237,7 +237,7 @@ func TestMemStoreLiveTokens(t *testing.T) {
 	for _, p := range []access.TokenPurpose{access.PurposeSetup, access.PurposeInvite, "app"} {
 		for _, expires := range []time.Time{t0.Add(time.Hour), t0} {
 			seq++
-			tok := access.OneTimeToken{ID: fmt.Sprintf("%032x", seq), Hash: access.NewHash(fmt.Sprint(p, expires)), Purpose: p, ExpiresAt: expires, Role: access.RoleUser}
+			tok := access.OneTimeToken{ID: fmt.Sprintf("%032x", seq), Hash: access.NewHash(fmt.Sprint(p, expires)), Purpose: p, ExpiresAt: expires, Rights: userRights}
 			if err := store.CreateOneTimeToken(ctx, tok); err != nil {
 				t.Fatalf("CreateOneTimeToken: %v", err)
 			}
@@ -260,18 +260,24 @@ func TestMemStoreLiveTokens(t *testing.T) {
 		}
 	}
 
-	got[0].Role = access.RoleAdmin
+	got[0].Rights[0] = "users"
 	again, _, err := store.OneTimeTokenByHash(ctx, got[0].Hash)
-	if err != nil || again.Role != access.RoleUser {
-		t.Errorf("after mutating a returned token, stored Role = %q (%v), want %q", again.Role, err, access.RoleUser)
+	if err != nil || !slices.Equal(again.Rights, userRights) {
+		t.Errorf("after mutating a returned token, stored Rights = %q (%v), want %q", again.Rights, err, userRights)
 	}
 }
+
+// userRights and adminRights are what the stored users of these tests may do.
+var (
+	userRights  = []string{"read"}
+	adminRights = []string{"read", access.RightUsers}
+)
 
 func TestMemStoreHandleNotAliased(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	store := accesstest.Direct(accesstest.NewMemStore())
-	u := mustCreateUser(t, store, &access.User{Username: "u", Role: access.RoleUser, Enabled: true, WebAuthnHandle: []byte{1, 2}})
+	u := mustCreateUser(t, store, &access.User{Username: "u", Rights: userRights, Enabled: true, WebAuthnHandle: []byte{1, 2}})
 	u.WebAuthnHandle[0] = 9
 
 	got, found, err := store.UserByID(ctx, u.ID)
@@ -316,27 +322,27 @@ func TestMemStoreIsolatesStoredValues(t *testing.T) {
 		t.Errorf("after mutating a returned session, ValidateSession(stored) = %v, want nil", verr)
 	}
 
-	key := &access.Key{KeyHash: access.NewHash("kh"), UserID: 1, Scopes: []string{"read"}, LineageIDs: []int64{5}}
+	key := &access.Key{KeyHash: access.NewHash("kh"), UserID: 1, Rights: []string{"read"}, LineageIDs: []int64{5}}
 	if err := store.CreateAPIKey(ctx, key); err != nil {
 		t.Fatalf("CreateAPIKey: %v", err)
 	}
-	key.Scopes[0] = "write"
+	key.Rights[0] = "write"
 	key.LineageIDs[0] = 6
 	gotKey, _, err := store.APIKeyByHash(ctx, access.NewHash("kh"))
 	if err != nil {
 		t.Fatalf("APIKeyByHash: %v", err)
 	}
-	if gotKey.Scopes[0] != "read" || gotKey.LineageIDs[0] != 5 {
-		t.Errorf("after mutating the key passed to CreateAPIKey, stored = %v %v, want [read] and lineage [5 ...]", gotKey.Scopes, gotKey.LineageIDs)
+	if gotKey.Rights[0] != "read" || gotKey.LineageIDs[0] != 5 {
+		t.Errorf("after mutating the key passed to CreateAPIKey, stored = %v %v, want [read] and lineage [5 ...]", gotKey.Rights, gotKey.LineageIDs)
 	}
-	gotKey.Scopes[0] = "write"
+	gotKey.Rights[0] = "write"
 	gotKey.LineageIDs[0] = 6
 	againKey, _, err := store.APIKeyByHash(ctx, access.NewHash("kh"))
 	if err != nil {
 		t.Fatalf("APIKeyByHash: %v", err)
 	}
-	if againKey.Scopes[0] != "read" || againKey.LineageIDs[0] != 5 {
-		t.Errorf("after mutating a returned key, stored = %v %v, want [read] and lineage [5 ...]", againKey.Scopes, againKey.LineageIDs)
+	if againKey.Rights[0] != "read" || againKey.LineageIDs[0] != 5 {
+		t.Errorf("after mutating a returned key, stored = %v %v, want [read] and lineage [5 ...]", againKey.Rights, againKey.LineageIDs)
 	}
 }
 
@@ -500,7 +506,7 @@ func TestMemStoreAbsentRows(t *testing.T) {
 func TestMemStoreLog(t *testing.T) {
 	t.Parallel()
 	ctx, store := t.Context(), accesstest.Direct(accesstest.NewMemStore())
-	holder := mustCreateUser(t, store, &access.User{Username: "log-holder", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0, UpdatedAt: t0})
+	holder := mustCreateUser(t, store, &access.User{Username: "log-holder", Rights: adminRights, Enabled: true, CreatedAt: t0, UpdatedAt: t0})
 	appendAt := func(class account.LogClass, at time.Time) uint64 {
 		t.Helper()
 		e := &account.LogEntry{At: at, Class: class, Event: account.Event{Kind: account.EventKeyMinted, UserID: holder.ID, SessionIDs: []string{"s1"}}}

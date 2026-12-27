@@ -47,9 +47,9 @@ func TestDecodeStrict(t *testing.T) {
 		})
 	}
 	t.Run("nested_type_mismatch_names_every_item", func(t *testing.T) {
-		_, err := decodeBody[NewKeyRequest](t, "application/json", `{"label":"k","scopes":["read",1,"write",true]}`)
-		if got := refusalOf(err); got != "invalid_body  scopes[1]:malformed scopes[3]:malformed" {
-			t.Errorf("decode = %q, want scopes[1] and scopes[3] malformed", got)
+		_, err := decodeBody[NewKeyRequest](t, "application/json", `{"label":"k","rights":["read",1,"write",true]}`)
+		if got := refusalOf(err); got != "invalid_body  rights[1]:malformed rights[3]:malformed" {
+			t.Errorf("decode = %q, want rights[1] and rights[3] malformed", got)
 		}
 	})
 	t.Run("charset_parameter", func(t *testing.T) {
@@ -80,9 +80,9 @@ func TestDecodeStrict(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(map[string]string{"code": string(er.Code), "detail": er.Detail, "reason": er.Reason, "err": er.Err.Error()})
 			}
 		}})
-		e.createUser(t, "alice", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		rt := e.route(t, "authLoginPassword")
-		w := do(rt, request(rt, `{"username":"alice","password":`+literal+`}`))
+		w := do(rt, request(rt, `{"username":"alice@home","password":`+literal+`}`))
 		body.WriteString(w.Body.String())
 		errs := e.errs.all()
 		if w.Code != http.StatusBadRequest || len(errs) != 1 || errs[0].Code != access.CodeInvalidBody || len(errs[0].Fields) != 1 || errs[0].Fields[0].Path != "password" {
@@ -157,20 +157,20 @@ func TestDecodeRefusesDuplicateMembers(t *testing.T) {
 	}
 	t.Run("mounted", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		for _, tc := range []struct {
 			route, body string
 			cookie      bool
 		}{
 			// The last password is the right one: a reader keeping the last
 			// member would sign alice in.
-			{"authLoginPassword", `{"username":"alice","password":"wrong-horse","password":"` + testPassword + `"}`, false},
+			{"authLoginPassword", `{"username":"alice@home","password":"wrong-horse","password":"` + testPassword + `"}`, false},
 			{"authTOTPRemove", `{"ceremony":"c","assertion":{"id":"a","id":"b"}}`, true},
 		} {
 			rt := e.route(t, tc.route)
 			var cookies []*http.Cookie
 			if tc.cookie {
-				cookies = append(cookies, e.sessionCookie(t, "alice"))
+				cookies = append(cookies, e.sessionCookie(t, "alice@home"))
 			}
 			before := len(e.errs.all())
 			w := do(rt, request(rt, tc.body, cookies...))

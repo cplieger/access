@@ -85,7 +85,6 @@ type PendingState struct {
 	AuthTime          time.Time
 	Claims            map[string][]string
 	UsernameHint      string
-	Email             string
 	SuggestedUsername string
 	Identity          access.OIDCIdentity
 	// Session is the token hash of the session cookie the callback's
@@ -102,7 +101,7 @@ func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
 	t.Helper()
 	p := pendingLink{
 		Claims: st.Claims, Offer: st.Offer, Issuer: st.Identity.Issuer, Subject: st.Identity.Subject,
-		UsernameHint: st.UsernameHint, Email: st.Email, Suggested: st.SuggestedUsername, Forced: st.Forced,
+		UsernameHint: st.UsernameHint, Suggested: st.SuggestedUsername, Forced: st.Forced,
 	}
 	if st.Fresh {
 		st.AuthTime, p.Forced = s.now(), true
@@ -199,10 +198,10 @@ func FailureName(s *Service, canonical string) string {
 
 // CurrentKeyActor runs the key-authority check inside tx, for a run of its
 // own.
-func CurrentKeyActor(ctx context.Context, s *Service, tx Tx, op Operation, ref access.KeyRef, scope string) (Actor, *access.Key, error) {
+func CurrentKeyActor(ctx context.Context, s *Service, tx Tx, op Operation, ref access.KeyRef, right string) (Actor, *access.Key, error) {
 	j := &journal{s: s}
 	j.reset(netip.Addr{})
-	return s.currentKeyActor(ctx, tx, j, op, ref, scope)
+	return s.currentKeyActor(ctx, tx, j, op, ref, right)
 }
 
 // Attribute appends one attribution record inside tx.
@@ -225,11 +224,6 @@ func RequireHeld(ctx context.Context, s *Service, userID int64, method access.Me
 	})
 }
 
-// RequireUserTarget is the admin-target rule.
-func RequireUserTarget(op Operation, roles ...access.Role) error {
-	return requireUserTarget(op, roles...)
-}
-
 // RequireSession is the session-actor precondition.
 func RequireSession(p access.Principal) error {
 	_, err := requireSession(p)
@@ -243,8 +237,8 @@ func EventActorOf(a Actor) EventActor { return eventActor(a) }
 func Deliver(s *Service, ev Event) { s.deliver(ev) }
 
 // HoldScopeOf is which holds an event of kind k ends, "kept", "sessions",
-// "key" or "user", and whether k's row names that scope itself.
-func HoldScopeOf(k EventKind) (scope string, classified bool) {
+// "key" or "user", and whether k's row names that right itself.
+func HoldScopeOf(k EventKind) (right string, classified bool) {
 	for i := range eventKinds {
 		if eventKinds[i].kind == k {
 			classified = eventKinds[i].ends != holdsUnclassified

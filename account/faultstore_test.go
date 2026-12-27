@@ -31,7 +31,7 @@ type faultStore struct {
 	open          *batch                           // the grouped commit still collecting
 	calls         []storeCall
 	commits       []commitRecord
-	descoped      map[int64][]string // scopes removed per key, from their Update's commit on
+	descoped      map[int64][]string // rights removed per key, from their Update's commit on
 	mu            sync.Mutex
 	omu           sync.RWMutex // guards descoped
 	gmu           sync.Mutex   // guards open
@@ -454,7 +454,7 @@ func (s *faultStore) runBatch(calls []*groupedCall) {
 	}
 }
 
-// run is one Update callback on the MemStore's tx: fn, then the de-scopes
+// run is one Update callback on the MemStore's tx: fn, then the de-rights
 // fn made, applied while the MemStore still holds its writer lock, so the
 // next Update reads them and a failed fn applies none. Under the same lock
 // it sets faulted when this Update takes the armed after-apply fault, so
@@ -472,18 +472,18 @@ func (s *faultStore) run(fn func(account.Tx) error, tx account.Tx, n int, faulte
 	return nil
 }
 
-// descoping is one scope removal a descope Update makes.
+// descoping is one right removal a descope Update makes.
 type descoping struct {
-	scope string
+	right string
 	keyID int64
 }
 
-// descope removes scope from key keyID in its own Update, the stand-in for
-// a scope removal the SPI has no write for: from that Update's commit on,
+// descope removes right from key keyID in its own Update, the stand-in for
+// a right removal the SPI has no write for: from that Update's commit on,
 // every key the wrapper returns, inside or outside an Update, lacks it. The
-// MemStore row keeps the scope. A failing write fault fails the Update and
+// MemStore row keeps the right. A failing write fault fails the Update and
 // removes nothing.
-func (s *faultStore) descope(ctx context.Context, keyID int64, scope string) error {
+func (s *faultStore) descope(ctx context.Context, keyID int64, right string) error {
 	return s.Update(ctx, func(tx account.Tx) error {
 		ft, ok := tx.(*faultTx)
 		if !ok {
@@ -492,7 +492,7 @@ func (s *faultStore) descope(ctx context.Context, keyID int64, scope string) err
 		if err := s.write(ctx, ft.update, "Descope", ""); err != nil {
 			return err
 		}
-		ft.descopes = append(ft.descopes, descoping{keyID: keyID, scope: scope})
+		ft.descopes = append(ft.descopes, descoping{keyID: keyID, right: right})
 		return nil
 	})
 }
@@ -507,17 +507,17 @@ func (s *faultStore) applyDescopes(ds []descoping) {
 		s.descoped = map[int64][]string{}
 	}
 	for _, d := range ds {
-		s.descoped[d.keyID] = append(s.descoped[d.keyID], d.scope)
+		s.descoped[d.keyID] = append(s.descoped[d.keyID], d.right)
 	}
 }
 
-// scrub removes the de-scoped scopes from keys in place.
+// scrub removes the de-scoped rights from keys in place.
 func (s *faultStore) scrub(keys ...*access.Key) {
 	s.omu.RLock()
 	defer s.omu.RUnlock()
 	for _, k := range keys {
 		if gone := s.descoped[k.ID]; len(gone) > 0 {
-			k.Scopes = slices.DeleteFunc(slices.Clone(k.Scopes), func(sc string) bool { return slices.Contains(gone, sc) })
+			k.Rights = slices.DeleteFunc(slices.Clone(k.Rights), func(sc string) bool { return slices.Contains(gone, sc) })
 		}
 	}
 }
@@ -1263,8 +1263,8 @@ func TestFaultStoreDescope(t *testing.T) {
 	t.Parallel()
 	setup := func(t *testing.T) (*faultStore, access.Key) {
 		s := newFaultStore()
-		u := mustUser(t, s.mem, "alice", access.RoleAdmin)
-		key := access.Key{UserID: u.ID, KeyHash: access.APIKeyHash("descope-key"), Scopes: []string{"read", "create_keys"}}
+		u := mustUser(t, s.mem, "alice@home", adminRights)
+		key := access.Key{UserID: u.ID, KeyHash: access.APIKeyHash("descope-key"), Rights: []string{"read", "create_keys"}}
 		if err := s.mem.CreateAPIKey(t.Context(), &key); err != nil {
 			t.Fatalf("CreateAPIKey: %v", err)
 		}
@@ -1288,12 +1288,12 @@ func TestFaultStoreDescope(t *testing.T) {
 		if err != nil || !found {
 			t.Fatalf("APIKeyByID = %v, %v", found, err)
 		}
-		return [][]string{byUser[0].Scopes, all[0].Scopes, byHash.Scopes, byID.Scopes}
+		return [][]string{byUser[0].Rights, all[0].Rights, byHash.Rights, byID.Rights}
 	}
-	has := func(views [][]string, scope string) []bool {
+	has := func(views [][]string, right string) []bool {
 		out := make([]bool, len(views))
 		for i, v := range views {
-			out[i] = slices.Contains(v, scope)
+			out[i] = slices.Contains(v, right)
 		}
 		return out
 	}
@@ -1320,7 +1320,7 @@ func TestFaultStoreDescope(t *testing.T) {
 			t.Fatalf("descope = %v", err)
 		}
 		if !slices.Equal(got, []bool{true, true, true, true}) {
-			t.Errorf("the Update serialized before the de-scope read the scope as %v, want it in every view", got)
+			t.Errorf("the Update serialized before the de-right read the right as %v, want it in every view", got)
 		}
 		var after []bool
 		if err := s.Update(t.Context(), func(tx account.Tx) error {
@@ -1330,13 +1330,13 @@ func TestFaultStoreDescope(t *testing.T) {
 			t.Fatalf("Update = %v", err)
 		}
 		if !slices.Equal(after, []bool{false, false, false, false}) {
-			t.Errorf("the Update serialized after the de-scope read the scope as %v, want it in no view", after)
+			t.Errorf("the Update serialized after the de-right read the right as %v, want it in no view", after)
 		}
 		if got := has(scopesIn(t, s, key), "read"); !slices.Equal(got, []bool{true, true, true, true}) {
-			t.Errorf("the scope left in place reads as %v, want it in every view", got)
+			t.Errorf("the right left in place reads as %v, want it in every view", got)
 		}
 	})
-	t.Run("failed_descope_keeps_scope", func(t *testing.T) {
+	t.Run("failed_descope_keeps_right", func(t *testing.T) {
 		t.Parallel()
 		s, key := setup(t)
 		s.failWrite(1)
@@ -1344,20 +1344,20 @@ func TestFaultStoreDescope(t *testing.T) {
 			t.Fatalf("failing descope = %v, want errFault", err)
 		}
 		if got := has(scopesIn(t, s, key), "create_keys"); !slices.Equal(got, []bool{true, true, true, true}) {
-			t.Errorf("after a failed de-scope the scope reads as %v, want it in every view", got)
+			t.Errorf("after a failed de-right the right reads as %v, want it in every view", got)
 		}
 	})
 	t.Run("single_calls_follow_commit", func(t *testing.T) {
 		t.Parallel()
 		s, key := setup(t)
 		if got := has(scopesIn(t, s, key), "create_keys"); !slices.Equal(got, []bool{true, true, true, true}) {
-			t.Fatalf("before the de-scope the single calls read %v, want the scope in every view", got)
+			t.Fatalf("before the de-right the single calls read %v, want the right in every view", got)
 		}
 		if err := s.descope(t.Context(), key.ID, "create_keys"); err != nil {
 			t.Fatalf("descope = %v", err)
 		}
 		if got := has(scopesIn(t, s, key), "create_keys"); !slices.Equal(got, []bool{false, false, false, false}) {
-			t.Errorf("after the de-scope the single calls read %v, want the scope in no view", got)
+			t.Errorf("after the de-right the single calls read %v, want the right in no view", got)
 		}
 		if got := has(scopesIn(t, s.mem, key), "create_keys"); !slices.Equal(got, []bool{true, true, true, true}) {
 			t.Errorf("the MemStore row reads %v, want the overlay to leave it unchanged", got)

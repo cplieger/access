@@ -55,7 +55,7 @@ func (h heldMethods) user(t *testing.T, p *pwFixture) *access.User {
 	if h.password {
 		hasher = p.hasher
 	}
-	u := passwordUser(t, p.mem, hasher, "alice", goodPassword)
+	u := passwordUser(t, p.mem, hasher, "alice@home", goodPassword)
 	for _, rp := range h.passkeys {
 		addPasskey(t, p.mem, u, rp)
 	}

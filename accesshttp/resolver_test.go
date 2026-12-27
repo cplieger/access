@@ -57,19 +57,19 @@ func TestOneResolver(t *testing.T) {
 		if got := seen.all(); len(got) != 1 || got[0].ClientAddr != resolved {
 			t.Errorf("setup rule received %+v, want one Client carrying %+v", got, resolved)
 		}
-		if ips := e.lastIPs(t, "owner"); len(ips) != 1 || ips[0] != "203.0.113.9" {
+		if ips := e.lastIPs(t, "owner@home"); len(ips) != 1 || ips[0] != "203.0.113.9" {
 			t.Errorf("setup session LastIP %v, want the resolved 203.0.113.9", ips)
 		}
-		e.requireLoggedIn(t, w, "owner")
+		e.requireLoggedIn(t, w, "owner@home")
 	})
 	t.Run("sign_in_session", func(t *testing.T) {
 		e := newEnv(t, envOptions{authn: resolver})
-		e.createUser(t, "alice", access.RoleUser)
-		w := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", signInBody(t, "alice")))
-		if ips := e.lastIPs(t, "alice"); len(ips) != 1 || ips[0] != "203.0.113.9" {
+		e.createUser(t, "alice@home", userRights)
+		w := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", signInBody(t, "alice@home")))
+		if ips := e.lastIPs(t, "alice@home"); len(ips) != 1 || ips[0] != "203.0.113.9" {
 			t.Errorf("sign-in session LastIP %v, want the resolved 203.0.113.9", ips)
 		}
-		e.requireLoggedIn(t, w, "alice")
+		e.requireLoggedIn(t, w, "alice@home")
 	})
 	t.Run("limiter_ip_key", func(t *testing.T) {
 		for _, tc := range []struct {
@@ -83,9 +83,9 @@ func TestOneResolver(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				e := newEnv(t, envOptions{authn: resolver, limits: ipLimit})
-				e.createUser(t, "alice", access.RoleUser)
+				e.createUser(t, "alice@home", userRights)
 				e.spendAttemptOf(t, tc.spent)
-				if w := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", signInBody(t, "alice"))); w.Code != tc.want {
+				if w := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", signInBody(t, "alice@home"))); w.Code != tc.want {
 					t.Errorf("sign-in after spending %s's attempt answered %d, errors %+v; want %d", tc.spent, w.Code, e.errs.all(), tc.want)
 				}
 			})
@@ -103,10 +103,10 @@ func TestOneResolver(t *testing.T) {
 		if got := seen.all(); len(got) != 1 || got[0].ClientAddr != want {
 			t.Errorf("setup rule received %+v, want one Client carrying %+v", got, want)
 		}
-		if ips := e.lastIPs(t, "owner"); len(ips) != 1 || ips[0] != "10.0.0.5" {
+		if ips := e.lastIPs(t, "owner@home"); len(ips) != 1 || ips[0] != "10.0.0.5" {
 			t.Errorf("setup session LastIP %v, want the socket peer 10.0.0.5", ips)
 		}
-		e.requireLoggedIn(t, w, "owner")
+		e.requireLoggedIn(t, w, "owner@home")
 	})
 }
 
@@ -183,7 +183,7 @@ func TestSetupProvenanceHTTP(t *testing.T) {
 				if errs := e.errs.all(); w.Code != http.StatusUnauthorized || len(errs) != 1 || errs[0].Code != access.CodeSetupTokenRequired {
 					t.Errorf("status %d errors %+v, want 401 auth_setup_token_required before any hash", w.Code, errs)
 				}
-				if _, found, err := e.mem.UserByUsername(t.Context(), "owner"); err != nil || found {
+				if _, found, err := e.mem.UserByUsername(t.Context(), "owner@home"); err != nil || found {
 					t.Errorf("owner stored = %t, %v after a refused setup", found, err)
 				}
 				return
@@ -191,8 +191,8 @@ func TestSetupProvenanceHTTP(t *testing.T) {
 			if w.Code != http.StatusOK {
 				t.Fatalf("status %d errors %+v, want a token-free setup", w.Code, e.errs.all())
 			}
-			if u := e.user(t, "owner"); u.Role != access.RoleAdmin {
-				t.Errorf("owner role %s, want admin", u.Role)
+			if u := e.user(t, "owner@home"); !u.May(access.RightUsers) {
+				t.Errorf("owner rights %s, want admin", u.Rights)
 			}
 		})
 	}

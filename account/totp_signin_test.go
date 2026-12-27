@@ -20,16 +20,16 @@ import (
 // her pending sign-in from c, with the record's secret.
 func codeTicket(t *testing.T, f *sfFixture, c account.Client) (*access.User, access.Secret, []byte) {
 	t.Helper()
-	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	secret := sealTOTP(t, f.mem, f.sealer, u)
-	out, err := f.step1(t.Context(), c, "alice", goodPassword)
+	out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
 	return u, pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket, secret
 }
 
 // again is alice's next pending sign-in from c.
 func again(t *testing.T, f *sfFixture, c account.Client) access.Secret {
 	t.Helper()
-	out, err := f.step1(t.Context(), c, "alice", goodPassword)
+	out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
 	if err != nil || out.Pending == nil {
 		t.Fatalf("step 1 = %v, want a pending sign-in", err)
 	}
@@ -73,7 +73,7 @@ func TestSignInWithCode(t *testing.T) {
 		if rec, _ := totpRecord(t, f.mem, u.ID); rec.LastStep != minted {
 			t.Errorf("LastStep = %d, want the matched step %d (RFC 6238 §5.2: accepted once)", rec.LastStep, minted)
 		}
-		if _, found := totpFailures(t, f.mem, f.svc, "alice", false); found {
+		if _, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
 			t.Error("a matched code left its failure record")
 		}
 		if n := len(eventsOf(f.events, account.EventSignedIn)); n != 1 {
@@ -118,13 +118,13 @@ func TestSignInWithCode(t *testing.T) {
 		if !live(f, ticket) {
 			t.Fatal("a wrong code ended the ticket (a wrong code leaves it usable)")
 		}
-		if rec, _ := totpFailures(t, f.mem, f.svc, "alice", false); rec.Count != 1 {
+		if rec, _ := totpFailures(t, f.mem, f.svc, "alice@home", false); rec.Count != 1 {
 			t.Errorf("TOTP failure count = %d, want 1", rec.Count)
 		}
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); err != nil {
 			t.Fatalf("the right code after a wrong one = %v", err)
 		}
-		if _, found := totpFailures(t, f.mem, f.svc, "alice", false); found {
+		if _, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
 			t.Error("the success left the failure record")
 		}
 	})
@@ -165,7 +165,7 @@ func TestSignInWithCode(t *testing.T) {
 			if live(f, ticket) {
 				t.Error("the stale ticket outlived its refused step")
 			}
-			if rec, found := totpFailures(t, f.mem, f.svc, "alice", false); found {
+			if rec, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
 				t.Errorf("the stale ticket's wrong code wrote a failure record %+v", rec)
 			}
 		})
@@ -208,7 +208,7 @@ func TestSignInWithCode(t *testing.T) {
 				t.Errorf("SignInWithCode(%q) = %v, want a MalformedError for code", raw, err)
 			}
 		}
-		if _, found := totpFailures(t, f.mem, f.svc, "alice", false); found {
+		if _, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
 			t.Error("a malformed code was counted")
 		}
 		if !live(f, ticket) {
@@ -314,13 +314,13 @@ func TestSignInWithCode(t *testing.T) {
 	t.Run("unopenable", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		secret := sealTOTP(t, f.mem, access.NewEphemeralSealer(), u)
 		ticket := again(t, f, clientAt(1))
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, account.ErrSecondFactorUnavailable) {
 			t.Fatalf("SignInWithCode on an unopenable record = %v, want ErrSecondFactorUnavailable", err)
 		}
-		if _, found := totpFailures(t, f.mem, f.svc, "alice", false); found {
+		if _, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
 			t.Error("an unopenable record counted the code")
 		}
 		if !live(f, ticket) {
@@ -356,7 +356,7 @@ func TestSignInWithCode(t *testing.T) {
 		}
 	})
 	// A plain request is refused before the ticket is read.
-	t.Run("plain", func(t *testing.T) {
+	t.Run("plain@home", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
@@ -375,7 +375,7 @@ func TestSignInWithCode(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
-		ref := account.FailureRef{Name: account.FailureName(f.svc, "alice"), Method: access.MethodTOTP}
+		ref := account.FailureRef{Name: account.FailureName(f.svc, "alice@home"), Method: access.MethodTOTP}
 		if err := f.mem.PutAuthFailure(t.Context(), account.FailureCount{FailureRef: ref, Count: account.FailureCap - 1}); err != nil {
 			t.Fatalf("PutAuthFailure: %v", err)
 		}
@@ -383,7 +383,7 @@ func TestSignInWithCode(t *testing.T) {
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, wrong); codeReason(err) != account.ReasonCodeInvalid {
 			t.Fatalf("the hundredth wrong code = %v", err)
 		}
-		if rec, _ := totpFailures(t, f.mem, f.svc, "alice", false); !rec.Locked || !rec.Unreported {
+		if rec, _ := totpFailures(t, f.mem, f.svc, "alice@home", false); !rec.Locked || !rec.Unreported {
 			t.Fatalf("record after the hundredth wrong code = %+v, want an unreported lock", rec)
 		}
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); codeReason(err) != account.ReasonMethodLocked {
@@ -416,7 +416,7 @@ func TestSignInWithCode(t *testing.T) {
 			}
 			ticket = again(t, f, clientAt(1))
 		}
-		if rec, found := totpFailures(t, f.mem, f.svc, "alice", false); !found || rec.Count != 2 {
+		if rec, found := totpFailures(t, f.mem, f.svc, "alice@home", false); !found || rec.Count != 2 {
 			t.Errorf("the code step's record after two wrong codes, each followed by a new step 1 = %+v, want a count of 2", rec)
 		}
 	})
@@ -487,7 +487,7 @@ func TestSignInWithCode(t *testing.T) {
 			}
 			step(0, first)
 			step(1, again(t, f, clientAt(1)))
-			if rec, found := totpFailures(t, f.mem, f.svc, "alice", false); !found || rec.Count != 2 {
+			if rec, found := totpFailures(t, f.mem, f.svc, "alice@home", false); !found || rec.Count != 2 {
 				t.Errorf("TOTP failure count with both steps counted = %d, %t; want 2 committed", rec.Count, found)
 			}
 			if rec, found, err := f.mem.TOTPByUserID(t.Context(), u.ID); err != nil || !found || rec.LastStep != before.LastStep {
@@ -519,7 +519,7 @@ func TestSignInWithCode(t *testing.T) {
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, access.ErrAuthBackend) {
 			t.Fatalf("SignInWithCode with a failing session write = %v, want access.ErrAuthBackend", err)
 		}
-		if rec, _ := totpFailures(t, f.mem, f.svc, "alice", false); rec.Count != 1 {
+		if rec, _ := totpFailures(t, f.mem, f.svc, "alice@home", false); rec.Count != 1 {
 			t.Errorf("TOTP failure count after the rolled-back success = %d, want the committed 1", rec.Count)
 		}
 	})
@@ -527,7 +527,7 @@ func TestSignInWithCode(t *testing.T) {
 	t.Run("rehashed_at_step_one", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{previous: true})
-		u := passwordUser(t, f.mem, nil, "alice", "")
+		u := passwordUser(t, f.mem, nil, "alice@home", "")
 		u.PasswordHash = olderProfileHash(t, goodPassword)
 		if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
@@ -549,7 +549,7 @@ func TestCodeStepNeverLocksGoodSignIns(t *testing.T) {
 	t.Run("101_good_sign_ins", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		for i := range 101 {
 			at := f.nextStep()
@@ -557,14 +557,14 @@ func TestCodeStepNeverLocksGoodSignIns(t *testing.T) {
 				t.Fatalf("good two-step sign-in %d = %v", i+1, err)
 			}
 		}
-		if rec, found := totpFailures(t, f.mem, f.svc, "alice", false); found {
+		if rec, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
 			t.Errorf("TOTP record after 101 good sign-ins = %+v, want none", rec)
 		}
 	})
 	t.Run("typo_success_then_99_typos", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		wrong := func(at time.Time) string { return codeAt(secret, at.Add(-10*totp.Period)) }
 		at := f.nextStep()
@@ -581,7 +581,7 @@ func TestCodeStepNeverLocksGoodSignIns(t *testing.T) {
 				t.Fatalf("a typo = %v, want code_invalid", err)
 			}
 		}
-		if rec, _ := totpFailures(t, f.mem, f.svc, "alice", false); rec.Locked || rec.Count != 99 {
+		if rec, _ := totpFailures(t, f.mem, f.svc, "alice@home", false); rec.Locked || rec.Count != 99 {
 			t.Errorf("record = %+v, want 99 and no lock", rec)
 		}
 	})
@@ -593,10 +593,10 @@ func TestSecondFactorPasskey(t *testing.T) {
 	setup := func(t *testing.T) (*sfFixture, *access.User, *accesstest.PasskeyDevice, access.Secret) {
 		t.Helper()
 		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
-		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+		out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 		return f, u, dev, pending(t, out, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode).Ticket
 	}
 	finish := func(t *testing.T, f *sfFixture, ticket access.Secret, dev *accesstest.PasskeyDevice) (account.LoginResult, error) {
@@ -655,7 +655,7 @@ func TestSecondFactorPasskey(t *testing.T) {
 	t.Run("another_users_passkey", func(t *testing.T) {
 		t.Parallel()
 		f, alice, _, ticket := setup(t)
-		bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
+		bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
 		bobs := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, bob, bobs)
 		before := len(sessionsOf(t, f.mem, alice.ID)) + len(sessionsOf(t, f.mem, bob.ID))
@@ -731,7 +731,7 @@ func TestOIDCSignInNeverAskedForTheCode(t *testing.T) {
 		edit:  func(c *account.Config) { c.TOTP = account.TOTPConfig{Sealer: sealer, Issuer: testIssuer} },
 		rules: mfaRules("amr", "mfa"),
 	})
-	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	sealTOTP(t, f.mem, sealer, u)
 	linkIdentity(t, f.mem, u, f.rig.identity())
 	cb := f.signInFlow(t)

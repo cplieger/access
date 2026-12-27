@@ -67,9 +67,9 @@ func TestOneSessionConfiguration(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				src := newMovable(2 * time.Hour)
 				e := newEnv(t, with(mv.options(src), envOptions{edit: func(c *account.Config) { c.CleanupInterval = time.Minute }}))
-				e.createUser(t, "alice", access.RoleUser)
-				idle90 := e.storedSession(t, "alice", 0, 90*time.Minute)
-				idle30 := e.storedSession(t, "alice", 0, 30*time.Minute)
+				e.createUser(t, "alice@home", userRights)
+				idle90 := e.storedSession(t, "alice@home", 0, 90*time.Minute)
+				idle30 := e.storedSession(t, "alice@home", 0, 30*time.Minute)
 				me := e.route(t, "authMe")
 				for _, c := range []*http.Cookie{idle90, idle30} {
 					e.requireStatus(t, do(me, request(me, "", c)), http.StatusOK)
@@ -94,8 +94,8 @@ func TestOneSessionConfiguration(t *testing.T) {
 					at.at.Store(&now)
 					e := newEnv(t, with(mv.options(src), envOptions{edit: func(c *account.Config) { c.Now = at.now }}))
 					idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-					b := e.signedInBrowser(t, "alice")
-					e.linkUser(t, "alice", idpIdentity(testIssuer))
+					b := e.signedInBrowser(t, "alice@home")
+					e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 					w := e.sessionFlow(t, b, idp, "authOIDCStartStepUp", "/settings", func() {
 						at.advance(90 * time.Minute)
 						if moved {
@@ -123,16 +123,16 @@ func TestOneSessionConfiguration(t *testing.T) {
 	} {
 		t.Run("sign_in_cookie_"+tc.name, func(t *testing.T) {
 			e := newEnv(t, tc.opts)
-			e.createUser(t, "alice", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			b := newBrowserAt(t, tc.origin)
 			login := e.route(t, "authLoginPassword")
-			w := b.send(login, b.request(login, signInBody(t, "alice")))
+			w := b.send(login, b.request(login, signInBody(t, "alice@home")))
 			var out SignInOutcome
 			if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.SignedIn == nil {
 				t.Fatalf("sign-in: status %d, errors %+v", w.Code, e.errs.all())
 			}
 			in := out.SignedIn
-			if me := e.meOf(t, b); me.Session.ID != in.SessionID || me.User.Username != "alice" {
+			if me := e.meOf(t, b); me.Session.ID != in.SessionID || me.User.Username != "alice@home" {
 				t.Errorf("the next request's session %+v of %s, want %s of alice", me.Session, me.User.Username, in.SessionID)
 			}
 		})

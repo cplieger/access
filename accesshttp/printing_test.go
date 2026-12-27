@@ -97,16 +97,16 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"access.Authenticator", "ratelimit.Limiter", "wiring.Ceremony",
 		},
 		Fields: []string{
-			"access.User.Username", "access.User.DisplayName", "access.User.Email", "access.User.Role",
+			"access.User.Username", "access.User.DisplayName", "access.User.Rights",
 			// The user handle a passkey ceremony sends to every authenticator.
 			"access.User.WebAuthnHandle",
 			"access.Session.ID", "access.Session.AuthMethod", "access.Session.Label",
 			"access.Session.LastIP", "access.Session.UserAgent",
-			"access.Key.KeyPrefix", "access.Key.KeySuffix", "access.Key.Label", "access.Key.LineageIDs", "access.Key.Scopes",
+			"access.Key.KeyPrefix", "access.Key.KeySuffix", "access.Key.Label", "access.Key.LineageIDs", "access.Key.Rights",
 			"access.GeneratedKey.DisplayPrefix", "access.GeneratedKey.DisplaySuffix",
-			"access.OneTimeToken.Purpose", "access.OneTimeToken.Role", "access.OneTimeToken.Username", "access.OneTimeToken.ID",
+			"access.OneTimeToken.Purpose", "access.OneTimeToken.Rights", "access.OneTimeToken.Username", "access.OneTimeToken.ID",
 			// A session ID names a session; using one still needs its token.
-			"access.Principal.SessionID", "access.Principal.Method", "access.Principal.Scopes",
+			"access.Principal.SessionID", "access.Principal.Method", "access.Principal.Rights",
 			"access.Principal.KeyLabel",
 			"access.OIDCIdentity.Issuer", "access.OIDCIdentity.Subject",
 			"oidc.Config.IssuerURL", "oidc.Config.ClientID", "oidc.Config.RedirectURL", "oidc.Config.Name", "oidc.Config.Scopes",
@@ -144,9 +144,9 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"account.MethodReady.Method", "account.MethodReady.Cause",
 			"account.Pending.Next", "account.Pending.Methods",
 			// The app's store, policy, Argon2 hasher and first-owner hook behind their interfaces,
-			// and the configured scope names.
+			// and the app's rights as a form shows them.
 			"account.Service.store", "account.Service.policy", "account.hashShares.h", "account.Service.firstOwner",
-			"account.Service.adminScope", "account.Service.usersScope", "account.Service.keysScope",
+			"account.Right.Name", "account.Right.Label", "account.Right.Allows",
 			// A ceremony ID names a pending entry; finishing it still needs
 			// the authenticator's signature.
 			"account.pendingEntry.id", "account.pendingCache.byID",
@@ -165,7 +165,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// The account lock's keys: failure-record names, each kept
 			// only while its verifier runs.
 			"keylock.Set[string].m",
-			"accesshttp.TokenView.Purpose", "accesshttp.TokenView.Role", "accesshttp.TokenView.Username", "accesshttp.TokenView.ID", "accesshttp.TokenView.IssuerLineage",
+			"accesshttp.TokenView.Purpose", "accesshttp.TokenView.Rights", "accesshttp.TokenView.Username", "accesshttp.TokenView.ID", "accesshttp.TokenView.IssuerLineage",
 		},
 	}
 }
@@ -198,13 +198,13 @@ func inventory(t *testing.T) []inventoryRow {
 	e.provider.Store(provider)
 	e.signInFlow(t, newBrowser(t), idp, "")
 
-	e.createUser(t, "root", access.RoleAdmin)
-	e.createUser(t, "alice", access.RoleUser)
-	alice := e.user(t, "alice")
-	if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: "alice", Password: access.NewSecret(printingPassword)})); err == nil {
+	e.createUser(t, "root@home", adminRights)
+	e.createUser(t, "alice@home", userRights)
+	alice := e.user(t, "alice@home")
+	if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: "alice@home", Password: access.NewSecret(printingPassword)})); err == nil {
 		t.Fatal("PasswordLogin with a wrong password succeeded")
 	}
-	signed, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: "alice", Password: access.NewSecret(testPassword)}))
+	signed, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: "alice@home", Password: access.NewSecret(testPassword)}))
 	if err != nil {
 		t.Fatalf("PasswordLogin: %v", err)
 	}
@@ -214,13 +214,13 @@ func inventory(t *testing.T) []inventoryRow {
 	if err != nil {
 		t.Fatalf("StepUpPassword: %v", err)
 	}
-	created := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+	created := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 	keyPrincipal := e.keyPrincipal(t, created.Plaintext)
-	invite, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root")), account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
+	invite, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root@home")), account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite: %v", err)
 	}
-	listed, err := e.svc.Tokens(t.Context(), e.principal(t, e.sessionCookie(t, "root")))
+	listed, err := e.svc.Tokens(t.Context(), e.principal(t, e.sessionCookie(t, "root@home")))
 	if err != nil || len(listed) == 0 {
 		t.Fatalf("Tokens = %d, %v, want the live invite", len(listed), err)
 	}
@@ -274,8 +274,8 @@ func inventory(t *testing.T) []inventoryRow {
 		row("account.OIDCOutcome", &outcome, issued.Token.Reveal(), signed.Token.Reveal(), signed.DeviceCookie.Reveal()),
 		row("account.CreatedKey", &created, created.Plaintext.Reveal(), created.Key.KeyHash.Reveal()),
 		row("account.Client", &client, signed.DeviceCookie.Reveal()),
-		row("account.Credentials", &account.Credentials{Password: pw, Username: "alice"}, printingPassword),
-		row("account.SetupPassword", &account.SetupPassword{Token: tok, Password: pw, Username: "alice"}, printingPassword, printingToken),
+		row("account.Credentials", &account.Credentials{Password: pw, Username: "alice@home"}, printingPassword),
+		row("account.SetupPassword", &account.SetupPassword{Token: tok, Password: pw, Username: "alice@home"}, printingPassword, printingToken),
 		row("account.AcceptInvite", &account.AcceptInvite{Token: tok, Password: pw}, printingPassword, printingToken),
 		row("account.Service", e.svc, printingFailureKey),
 		row("IssueSetupToken", &setupToken, setupToken.Reveal()),
@@ -362,13 +362,13 @@ func checkRequestLogs(t *testing.T) {
 			}
 		},
 	})
-	e.createUser(t, "alice", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	unknownKey, err := access.GenerateAPIKey("ak_")
 	if err != nil {
 		t.Fatalf("GenerateAPIKey: %v", err)
 	}
-	cookie := e.storedSession(t, "alice", 0, 10*time.Minute)
-	key := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+	cookie := e.storedSession(t, "alice@home", 0, 10*time.Minute)
+	key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 	secrets := []string{
 		testPassword, newPassword, printingPassword, printingToken, printingClientSecret,
 		cookie.Value, access.SessionHash(cookie.Value).Reveal(),
@@ -389,7 +389,7 @@ func checkRequestLogs(t *testing.T) {
 	login, stepUp := e.route(t, "authLoginPassword"), e.route(t, "authStepUpPassword")
 	for _, password := range []string{printingPassword, testPassword} {
 		do(stepUp, request(stepUp, jsonBody(t, PasswordRequest{Password: password}), cookie))
-		do(login, request(login, jsonBody(t, LoginRequest{Username: "alice", Password: password})))
+		do(login, request(login, jsonBody(t, LoginRequest{Username: "alice@home", Password: password})))
 	}
 	for _, clientSecret := range []string{printingClientSecret, "printing-inventory-other-client-secret"} {
 		idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: testIssuer, ClientSecret: clientSecret})

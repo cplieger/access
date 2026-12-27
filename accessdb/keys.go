@@ -11,13 +11,13 @@ import (
 	"github.com/cplieger/go/sqlitestore"
 )
 
-const selectKeys = `select k.id, k.user_id, k.label, k.prefix, k.suffix, k.scopes, k.lineage, k.created_at, k.expires_at,
+const selectKeys = `select k.id, k.user_id, k.label, k.prefix, k.suffix, k.rights, k.lineage, k.created_at, k.expires_at,
 	k.last_used_at, k.previous_until, c.hash, p.hash from access_keys k
 	join access_key_secrets c on c.key_id = k.id and c.previous = 0
 	left join access_key_secrets p on p.key_id = k.id and p.previous = 1 `
 
 func scanKey(r *sql.Rows) (k access.Key, err error) {
-	err = r.Scan(&k.ID, &k.UserID, &k.Label, &k.KeyPrefix, &k.KeySuffix, listOf{&k.Scopes}, listOf{&k.LineageIDs},
+	err = r.Scan(&k.ID, &k.UserID, &k.Label, &k.KeyPrefix, &k.KeySuffix, listOf{&k.Rights}, listOf{&k.LineageIDs},
 		timeOf{&k.CreatedAt}, timeOf{&k.ExpiresAt}, timeOf{&k.LastUsedAt}, timeOf{&k.PreviousUntil}, hashOf{&k.KeyHash}, hashOf{&k.PreviousHash})
 	return k, err
 }
@@ -60,9 +60,9 @@ func (t *tx) CreateAPIKey(ctx context.Context, k *access.Key) error {
 	if err := t.secretsFree(ctx, k.KeyHash, k.PreviousHash, 0); err != nil {
 		return err
 	}
-	id, err := t.insert(ctx, `insert into access_keys(id, user_id, label, prefix, suffix, scopes, lineage, created_at, expires_at,
+	id, err := t.insert(ctx, `insert into access_keys(id, user_id, label, prefix, suffix, rights, lineage, created_at, expires_at,
 		last_used_at, previous_until) values(?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?) on conflict(id) do nothing`,
-		k.UserID, k.Label, k.KeyPrefix, k.KeySuffix, asJSON(k.Scopes), ms(k.CreatedAt), ms(k.ExpiresAt), ms(k.LastUsedAt), ms(k.PreviousUntil))
+		k.UserID, k.Label, k.KeyPrefix, k.KeySuffix, asJSON(k.Rights), ms(k.CreatedAt), ms(k.ExpiresAt), ms(k.LastUsedAt), ms(k.PreviousUntil))
 	if err != nil {
 		return err
 	}

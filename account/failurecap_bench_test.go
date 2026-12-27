@@ -36,10 +36,10 @@ func BenchmarkCountCommit(b *testing.B) {
 					b.Fatalf("NewHashBudget: %v", err)
 				}
 				p := newPW(b, pwOptions{store: fs, budget: budget})
-				passwordUser(b, p.mem, p.hasher, "alice", goodPassword)
+				passwordUser(b, p.mem, p.hasher, "alice@home", goodPassword)
 				attempt := func(i int) time.Duration {
 					start := time.Now()
-					_, err := p.login(b.Context(), clientAt(i), "alice", wrongPassword)
+					_, err := p.login(b.Context(), clientAt(i), "alice@home", wrongPassword)
 					if !errors.Is(err, account.ErrInvalidCredentials) {
 						b.Errorf("PasswordLogin = %v", err)
 					}
@@ -76,7 +76,7 @@ func BenchmarkPruneAtBound(b *testing.B) {
 	ctx := b.Context()
 	err := p.mem.Update(ctx, func(tx account.Tx) error {
 		for i := range users {
-			if err := tx.CreateUser(ctx, &access.User{Username: fmt.Sprintf("user%d", i), Role: access.RoleUser, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle()}); err != nil {
+			if err := tx.CreateUser(ctx, &access.User{Username: fmt.Sprintf("user%d@home", i), Rights: userRights, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle()}); err != nil {
 				return err
 			}
 		}

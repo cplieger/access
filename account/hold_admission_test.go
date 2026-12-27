@@ -48,37 +48,37 @@ func wantEndsAtRecheck(t *testing.T, also error, held ...context.Context) {
 func wantNotAdmin(t *testing.T, held ...context.Context) {
 	t.Helper()
 	for _, h := range held {
-		if got := reason(context.Cause(h)); got != account.ReasonNotAdmin {
-			t.Errorf("cause %v has reason %q, want %q", context.Cause(h), got, account.ReasonNotAdmin)
+		if got := reason(context.Cause(h)); got != account.ReasonRightRequired {
+			t.Errorf("cause %v has reason %q, want %q", context.Cause(h), got, account.ReasonRightRequired)
 		}
 	}
 }
 
-// keysOffPolicy is RolePolicy, except that once off is set it refuses the
+// keysOffPolicy is RightsPolicy, except that once off is set it refuses the
 // security log to every key, as an app's own policy narrowed with no
 // account event.
 type keysOffPolicy struct {
 	off *atomic.Bool
-	account.RolePolicy
+	account.RightsPolicy
 }
 
 func (p keysOffPolicy) Authorize(ctx context.Context, d account.Decision) error {
 	if pr, ok := d.Actor.Principal(); ok && pr.IsAPIKey() && d.Op == account.OpListUsers && p.off.Load() {
-		return &account.PolicyError{Op: d.Op, Reason: account.ReasonNotAdmin}
+		return &account.PolicyError{Op: d.Op, Reason: account.ReasonRightRequired}
 	}
-	return p.RolePolicy.Authorize(ctx, d)
+	return p.RightsPolicy.Authorize(ctx, d)
 }
 
 // TestHoldEndsWhenRouteNoLongerAdmits: the standard's rules 3.8 (decided
 // against the credential's current state) and 3.11 (a key's stream carries
-// what its effective scope can read), and ASVS 5.0 8.3.2 (an authorization
+// what its effective right can read), and ASVS 5.0 8.3.2 (an authorization
 // change applies at once). On the security log's stream, which
 // AdmitsSecurityLog admits, a change that raises no event ends the hold at
 // the next recheck, which runs that check on the principal the store holds
-// now; a role change ends it before the change returns.
+// now; a rights change ends it before the change returns.
 func TestHoldEndsWhenRouteNoLongerAdmits(t *testing.T) {
 	t.Parallel()
-	// world is an admin bob with a held session and a held admin-scope key
+	// world is an admin bob with a held session and a held admin-right key
 	// on the security log's stream.
 	type world struct {
 		w            *adminWorld
@@ -88,8 +88,8 @@ func TestHoldEndsWhenRouteNoLongerAdmits(t *testing.T) {
 	setup := func(t *testing.T, policy account.Policy) world {
 		t.Helper()
 		w := newAdminWorld(t, options{}, policy)
-		bob := mustUser(t, w.f.mem, "bob", access.RoleAdmin)
-		m := w.f.mint(t, account.OutOfBand("socket"), bob.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeAdmin}})
+		bob := mustUser(t, w.f.mem, "bob@home", adminRights)
+		m := w.f.mint(t, account.OutOfBand("socket"), bob.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
 		admit := func(p access.Principal) error { return w.f.svc.AdmitsSecurityLog(t.Context(), p) }
 		return world{
 			w: w, bob: bob,
@@ -101,12 +101,15 @@ func TestHoldEndsWhenRouteNoLongerAdmits(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			x := setup(t, nil)
 			demoted := stored(t, x.w.f, x.bob.ID)
-			demoted.Role = access.RoleUser
+			demoted.Rights = userRights
 			if err := x.w.f.mem.UpdateUser(t.Context(), demoted); err != nil {
 				t.Fatalf("UpdateUser: %v", err)
 			}
-			wantEndsAtRecheck(t, account.ErrPolicyRefused, x.session, x.key)
-			wantNotAdmin(t, x.session, x.key)
+			wantEndsAtRecheck(t, access.ErrHoldEnded, x.session, x.key)
+			wantNotAdmin(t, x.session)
+			if cause := context.Cause(x.key); !errors.Is(cause, account.ErrRightRequired) {
+				t.Errorf("the key's hold ended with %v, want ErrRightRequired", cause)
+			}
 		})
 	})
 	t.Run("policy_narrowed", func(t *testing.T) {
@@ -124,8 +127,8 @@ func TestHoldEndsWhenRouteNoLongerAdmits(t *testing.T) {
 	t.Run("role_changed", func(t *testing.T) {
 		t.Parallel()
 		x := setup(t, nil)
-		if _, err := x.w.f.svc.UpdateUser(t.Context(), x.w.pr, x.bob.ID, account.UserChange{Role: new(access.RoleUser)}); err != nil {
-			t.Fatalf("UpdateUser(role): %v", err)
+		if _, err := x.w.f.svc.UpdateUser(t.Context(), x.w.pr, x.bob.ID, account.UserChange{Rights: new(userRights)}); err != nil {
+			t.Fatalf("UpdateUser(rights): %v", err)
 		}
 		wantEnded(t, "the demoted admin's session", x.session)
 		wantEnded(t, "the demoted admin's key", x.key)
@@ -134,31 +137,31 @@ func TestHoldEndsWhenRouteNoLongerAdmits(t *testing.T) {
 
 // TestHoldEndsOnRoleChangeStillAdmitted: the standard's rules 2.10 and 3.11
 // (a held stream carries what its reader could read when it was admitted,
-// so a reader whose role changes reconnects with its new view). A route
-// every role may use admits both users before and after the change, and the
+// so a reader whose rights changes reconnects with its new view). A route
+// every rights may use admits both users before and after the change, and the
 // change still ends the holds of the user it changed, with a cause
 // access.ErrorFor does not map, since that user's credentials still verify.
 func TestHoldEndsOnRoleChangeStillAdmitted(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name      string
-		from, to  access.Role
+		from, to  []string
 		changedBy string
 	}{
-		{"demoted", access.RoleAdmin, access.RoleUser, "an admin demoted to user"},
-		{"promoted", access.RoleUser, access.RoleAdmin, "a user promoted to admin"},
+		{"demoted", adminRights, userRights, "an admin demoted to user"},
+		{"promoted", userRights, adminRights, "a user promoted to admin"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			w := newAdminWorld(t, options{}, nil)
-			bob := mustUser(t, w.f.mem, "bob", tc.from)
-			anyone := func(p access.Principal) error { return w.f.svc.RequireKeyScope(p, "read") }
-			m := w.f.mint(t, account.OutOfBand("socket"), bob.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
+			bob := mustUser(t, w.f.mem, "bob@home", tc.from)
+			anyone := func(p access.Principal) error { return w.f.svc.RequireKeyRight(p, "read") }
+			m := w.f.mint(t, account.OutOfBand("socket"), bob.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
 			session := w.f.holdAdmitted(t, w.f.sessionPrincipal(t, bob, time.Now()), anyone)
 			key := w.f.holdAdmitted(t, m.p, anyone)
 			kept := w.f.holdAdmitted(t, w.f.sessionPrincipal(t, w.alice, time.Now()), anyone)
-			if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, bob.ID, account.UserChange{Role: new(tc.to)}); err != nil {
-				t.Fatalf("UpdateUser(role): %v", err)
+			if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, bob.ID, account.UserChange{Rights: new(tc.to)}); err != nil {
+				t.Fatalf("UpdateUser(rights): %v", err)
 			}
 			for name, held := range map[string]context.Context{"session": session, "key": key} {
 				wantEnded(t, tc.changedBy+": "+name, held)
@@ -209,7 +212,7 @@ func TestHoldEndsOnAppEndHolds(t *testing.T) {
 		t.Helper()
 		w = newAdminWorld(t, options{}, nil)
 		share = &shareList{users: map[int64]bool{w.alice.ID: true, w.root.ID: true}}
-		m := w.f.mint(t, account.OutOfBand("socket"), w.alice.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
+		m := w.f.mint(t, account.OutOfBand("socket"), w.alice.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
 		alice = []context.Context{
 			w.f.holdAdmitted(t, w.f.sessionPrincipal(t, w.alice, time.Now()), share.admit),
 			w.f.holdAdmitted(t, m.p, share.admit),

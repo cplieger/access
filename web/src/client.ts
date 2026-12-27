@@ -30,6 +30,7 @@ import {
   parsePasskeyRegisteredResponse,
   parseTokenResponse,
   parseTokenView,
+  parseRight,
   parseUserView,
   parseWebAuthnSignals,
 } from "./wire.js";
@@ -82,6 +83,7 @@ import type {
   TokenResponse,
   TokenView,
   UserUpdateRequest,
+  Right,
   UserView,
   Validator,
   WebAuthnSignals,
@@ -280,7 +282,7 @@ export interface AuthClient {
   renameSession(id: string, r: NameRequest): Promise<Settled<void>>;
   revokeSession(id: string): Promise<Settled<void>>;
   revokeOtherSessions(): Promise<Settled<void>>;
-  /** A session, or a key with the create-keys scope; renameKey and revokeKey admit the same, and a key may revoke itself. */
+  /** A session or a key with the right api_keys; renameKey and revokeKey admit the same, and a key may revoke itself. */
   keys(): Promise<Settled<readonly KeyView[]>>;
   /**
    * A label another unexpired key of the user carries, compared after NFC and
@@ -299,13 +301,15 @@ export interface AuthClient {
    */
   rotateKey(id: number): Promise<Settled<KeyCreatedResponse>>;
   revokeKey(id: number): Promise<Settled<void>>;
+  /** What people and API keys may do in this app, in the order a form shows it. */
+  rights(): Promise<Settled<readonly Right[]>>;
   /** key lists the users any key in that key's lineage acted on (GET /users?key=). */
   adminUsers(o?: { readonly key?: number }): Promise<Settled<readonly UserView[]>>;
   adminCreateUser(r: NewUserRequest): Promise<Settled<UserView>>;
   adminUpdateUser(id: number, r: UserUpdateRequest): Promise<Settled<UserView>>;
   /** Owners only, under recent auth; an owner needs a password or a passkey. */
   adminSetOwner(id: number, r: OwnerRequest): Promise<Settled<UserView>>;
-  /** Admins, or a key with the admin scope, with no step-up. A refusal is the body's: an owner sees its own change's. */
+  /** A session or a key with the right users, with no step-up. A refusal is the body's: an owner sees its own change's. */
   adminSSOReadiness(mode: SSOMode): Promise<Settled<Readiness>>;
   /** Owners only, under recent auth: answers exactly the refusal adminSSOReadiness showed. */
   adminApplySSO(mode: SSOMode): Promise<Settled<void>>;
@@ -566,6 +570,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   const passkeyList = list(parsePasskeyView);
   const sessionList = list(parseSessionView);
   const keyList = list(parseKeyView);
+  const rightList = list(parseRight);
   const userList = list(parseUserView);
   const tokenList = list(parseTokenView);
 
@@ -693,6 +698,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     renameKey: (id, r) => empty("POST", p(`/apikeys/${String(id)}/rename`), r),
     rotateKey: (id) => json("POST", p(`/apikeys/${String(id)}/rotate`), parseKeyCreatedResponse),
     revokeKey: (id) => empty("DELETE", p(`/apikeys/${String(id)}`)),
+    rights: () => json("GET", p("/rights"), rightList),
     adminUsers: (q) => json("GET", p(`/users${query({ key: num(q?.key) })}`), userList),
     adminCreateUser: (r) => json("POST", p("/users"), parseUserView, { body: r }),
     adminUpdateUser: (id, r) =>

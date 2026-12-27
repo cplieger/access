@@ -121,7 +121,7 @@ func TestTicketFate(t *testing.T) {
 		}, plainly(account.ErrPasskeysUnavailable), fate{ticket: "kept", ceremony: "spent", totp: "kept"}},
 		{"passkeys_refused_for_the_user_as_the_finish_reads_it", enrolling, func(t *testing.T, w *fateWorld) stepped {
 			u := storedUser(t, w.f.mem, w.alice.ID)
-			u.Role = access.RoleAdmin
+			u.Rights = adminRights
 			if err := w.f.mem.UpdateUser(t.Context(), u); err != nil {
 				t.Fatalf("UpdateUser: %v", err)
 			}
@@ -171,7 +171,7 @@ func TestTicketFate(t *testing.T) {
 			return stepped{err: err}
 		}, plainly(account.ErrPasskeysUnavailable), fate{ticket: "kept", ceremony: "spent", totp: "kept"}},
 		{"passkeys_refused_for_the_role_the_invite_write_accepts", inviting, func(t *testing.T, w *fateWorld) stepped {
-			restoreInvite(t, w.f.mem, w.plaintext, access.RoleAdmin)
+			restoreInvite(t, w.f.mem, w.plaintext, adminRights)
 			var asked atomic.Int64
 			defer w.refusing(func(ctx context.Context, tx account.Tx, u *access.User, m access.Method) bool {
 				if refuseAdminPasskeys(ctx, tx, u, m) {
@@ -292,7 +292,7 @@ func TestTicketFate(t *testing.T) {
 			disable := func() { w.disable(t) }
 			w.counted.Store(&disable)
 			_, err := w.f.svc.SignInWithRecoveryCode(t.Context(), w.c, w.ticket, knownRecoveryShown)
-			ref := account.FailureRef{Name: account.FailureName(w.f.svc, "alice"), Method: access.MethodRecoveryCode}
+			ref := account.FailureRef{Name: account.FailureName(w.f.svc, "alice@home"), Method: access.MethodRecoveryCode}
 			if rec, found, readErr := w.f.mem.AuthFailure(t.Context(), ref); readErr != nil || !found || rec.Count != 1 {
 				t.Errorf("the recovery code's failure record = %+v, %t, %v; want the count's one failure kept", rec, found, readErr)
 			}
@@ -589,7 +589,7 @@ func refusePasskeysInUpdate(_ context.Context, tx account.Tx, _ *access.User, m 
 
 func (w *fateWorld) heldByAnother(t *testing.T) {
 	t.Helper()
-	w.f.enrol(t, passwordUser(t, w.f.mem, w.f.hasher, "carol", goodPassword), w.dev)
+	w.f.enrol(t, passwordUser(t, w.f.mem, w.f.hasher, "carol@home", goodPassword), w.dev)
 }
 
 func (w *fateWorld) requirePasskeys(t *testing.T, n int) {
@@ -601,7 +601,7 @@ func (w *fateWorld) requirePasskeys(t *testing.T, n int) {
 
 // refuseAdminPasskeys refuses passkeys to an admin inside an Update only.
 func refuseAdminPasskeys(ctx context.Context, tx account.Tx, u *access.User, m access.Method) bool {
-	return refusePasskeysInUpdate(ctx, tx, u, m) || u.Role != access.RoleAdmin
+	return refusePasskeysInUpdate(ctx, tx, u, m) || !u.May(access.RightUsers)
 }
 
 func (w *fateWorld) signCount(t *testing.T) uint32 {
@@ -660,7 +660,7 @@ func newFateWorld(t *testing.T, r account.Rules, o pwOptions) *fateWorld {
 // next code is counted, as a newer ticket that newer holds.
 func (w *fateWorld) signInMeanwhile(t *testing.T) {
 	run := func() {
-		out, err := w.f.step1(t.Context(), clientAt(3), "alice", goodPassword)
+		out, err := w.f.step1(t.Context(), clientAt(3), "alice@home", goodPassword)
 		if err != nil || out.Pending == nil {
 			t.Errorf("alice's sign-in while the step ran = %+v, %v; want a pending sign-in", out, err)
 			return
@@ -673,8 +673,8 @@ func (w *fateWorld) signInMeanwhile(t *testing.T) {
 // bobTicket is bob's pending TOTP sign-in, the control.
 func (w *fateWorld) bobTicket(t *testing.T) access.Secret {
 	t.Helper()
-	sealTOTP(t, w.f.mem, w.f.sealer, passwordUser(t, w.f.mem, w.f.hasher, "bob", goodPassword))
-	out, err := w.f.step1(t.Context(), clientAt(2), "bob", goodPassword)
+	sealTOTP(t, w.f.mem, w.f.sealer, passwordUser(t, w.f.mem, w.f.hasher, "bob@home", goodPassword))
+	out, err := w.f.step1(t.Context(), clientAt(2), "bob@home", goodPassword)
 	return pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
 }
 
@@ -684,11 +684,11 @@ func enrollingBare(t *testing.T) *fateWorld { return enrollingBareWith(t, pwOpti
 
 func enrollingBareWith(t *testing.T, o pwOptions) *fateWorld {
 	w := newFateWorld(t, fateRule, o)
-	w.alice = passwordUser(t, w.f.mem, w.f.hasher, "alice", goodPassword)
+	w.alice = passwordUser(t, w.f.mem, w.f.hasher, "alice@home", goodPassword)
 	w.c = clientAt(1)
 	known := w.c
-	known.Device = w.f.knownDevice("alice")
-	out, err := w.f.step1(t.Context(), known, "alice", goodPassword)
+	known.Device = w.f.knownDevice("alice@home")
+	out, err := w.f.step1(t.Context(), known, "alice@home", goodPassword)
 	w.ticket = pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
 	w.control = w.bobTicket(t)
 	w.beginPasskey(t, account.PurposeEnrolPasskey, w.f.svc.PendingPasskeyBegin, (*accesstest.PasskeyDevice).Register)
@@ -716,13 +716,13 @@ func journalFails(t *testing.T) *fateWorld {
 
 func secondFactorWith(t *testing.T, o pwOptions) *fateWorld {
 	w := newFateWorld(t, fateRule, o)
-	w.alice = passwordUser(t, w.f.mem, w.f.hasher, "alice", goodPassword)
+	w.alice = passwordUser(t, w.f.mem, w.f.hasher, "alice@home", goodPassword)
 	dev := accesstest.NewPasskeyDevice(t)
 	w.f.enrol(t, w.alice, dev)
 	w.stored = sealTOTP(t, w.f.mem, w.f.sealer, w.alice)
 	storeKnownRecoveryCode(t, w.f, w.alice)
 	w.c = clientAt(1)
-	out, err := w.f.step1(t.Context(), w.c, "alice", goodPassword)
+	out, err := w.f.step1(t.Context(), w.c, "alice@home", goodPassword)
 	w.ticket = pending(t, out, err, account.NextSecondFactor, access.MethodTOTP, access.MethodPasskey, access.MethodRecoveryCode).Ticket
 	w.control = w.bobTicket(t)
 	w.pc = mustBegin(t, w.f.svc.SecondFactorPasskeyBegin, w.c, w.ticket)
@@ -749,7 +749,7 @@ func drafting(t *testing.T, hook account.FirstOwner, fs *faultStore) *fateWorld 
 	o := pwOptions{store: fs, edit: func(c *account.Config) { c.FirstOwner = &firstOnly{FirstOwner: hook} }}
 	w := newFateWorld(t, ruleOn, o)
 	w.c = localClient
-	w.ticket = setupDraft(t, w.f, w.c, setupIn("owner"), access.MethodTOTP, access.MethodPasskey)
+	w.ticket = setupDraft(t, w.f, w.c, setupIn("owner@home"), access.MethodTOTP, access.MethodPasskey)
 	w.beginPasskey(t, account.PurposeEnrolPasskey, w.f.svc.PendingPasskeyBegin, (*accesstest.PasskeyDevice).Register)
 	w.drawSecret(t)
 	return w
@@ -760,8 +760,8 @@ func drafting(t *testing.T, hook account.FirstOwner, fs *faultStore) *fateWorld 
 func inviting(t *testing.T) *fateWorld {
 	w := newFateWorld(t, ruleOn, pwOptions{})
 	w.c = localClient
-	root := mustOwner(t, w.f.mem, "root")
-	inv := w.f.invite(t, w.f.sessionPrincipal(t, root, time.Now()), access.RoleUser)
+	root := mustOwner(t, w.f.mem, "root@home")
+	inv := w.f.invite(t, w.f.sessionPrincipal(t, root, time.Now()), userRights)
 	w.token, w.plaintext = hashOf(inv), inv.Plaintext
 	w.ticket = inviteDraft(t, w.f, inv)
 	w.beginPasskey(t, account.PurposeEnrolPasskey, w.f.svc.PendingPasskeyBegin, (*accesstest.PasskeyDevice).Register)
@@ -780,7 +780,7 @@ func tokenDrafting(t *testing.T) *fateWorld {
 	if err != nil {
 		t.Fatalf("IssueSetupToken: %v", err)
 	}
-	in := setupIn("owner")
+	in := setupIn("owner@home")
 	in.Token = tok
 	w.token = access.NewHash(access.HexSHA256(tok.Reveal()))
 	w.ticket = setupDraft(t, w.f, w.c, in, access.MethodTOTP, access.MethodPasskey)

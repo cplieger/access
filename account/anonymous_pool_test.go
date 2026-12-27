@@ -52,14 +52,14 @@ func TestAnonymousShareRefusesBeforeLookup(t *testing.T) {
 		c.IP = ratelimit.Rate{Limit: 1, Window: time.Hour}
 		c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour}
 	}})
-	passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-	passwordUser(t, p.mem, p.hasher, "carol", goodPassword)
-	if _, err := p.login(t.Context(), clientAt(9), "carol", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+	passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+	passwordUser(t, p.mem, p.hasher, "carol@home", goodPassword)
+	if _, err := p.login(t.Context(), clientAt(9), "carol@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Fatalf("carol's first wrong password = %v, want ErrInvalidCredentials", err)
 	}
 	release := fillAnonymous(t, p.hasher)
 	before, reserved := len(fs.recorded()), p.counted.reserved.Load()
-	for _, name := range []string{"nobody", "alice", "carol"} {
+	for _, name := range []string{"nobody", "alice@home", "carol@home"} {
 		if _, err := p.login(t.Context(), clientAt(0), name, wrongPassword); !errors.Is(err, access.ErrHashBusy) {
 			t.Errorf("%s with the anonymous share full = %v, want access.ErrHashBusy", name, err)
 		}
@@ -71,7 +71,7 @@ func TestAnonymousShareRefusesBeforeLookup(t *testing.T) {
 		t.Errorf("permits reserved by refused attempts = %d, want none", n)
 	}
 	release()
-	if _, err := p.login(t.Context(), clientAt(0), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+	if _, err := p.login(t.Context(), clientAt(0), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Errorf("the IP's first attempt with the share free = %v, want ErrInvalidCredentials: a refused attempt charged its window", err)
 	}
 	if n := p.counted.anonymous.Load(); n < 2 {
@@ -85,18 +85,18 @@ func TestAnonymousShareRefusesBeforeLookup(t *testing.T) {
 func TestProtectedLoginDuringAnonymousSaturation(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{wait: time.Millisecond})
-	passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	known := localClient
-	known.Device = p.deviceCookie(t, localClient, "alice", goodPassword)
+	known.Device = p.deviceCookie(t, localClient, "alice@home", goodPassword)
 	release := fillAnonymous(t, p.hasher)
 	defer release()
-	if _, err := p.login(t.Context(), clientAt(1), "alice", goodPassword); !errors.Is(err, access.ErrHashBusy) {
+	if _, err := p.login(t.Context(), clientAt(1), "alice@home", goodPassword); !errors.Is(err, access.ErrHashBusy) {
 		t.Errorf("a new device with the anonymous share full = %v, want access.ErrHashBusy", err)
 	}
-	if _, err := p.login(t.Context(), known, "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+	if _, err := p.login(t.Context(), known, "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Errorf("the known browser's wrong password = %v, want ErrInvalidCredentials", err)
 	}
-	if _, err := p.login(t.Context(), known, "alice", goodPassword); err != nil {
+	if _, err := p.login(t.Context(), known, "alice@home", goodPassword); err != nil {
 		t.Errorf("the known browser with the anonymous share full = %v, want a sign-in", err)
 	}
 }
@@ -112,28 +112,28 @@ func TestOneAccountCannotDrainProtectedShare(t *testing.T) {
 	p := newPW(t, pwOptions{limiter: func(c *ratelimit.Config) {
 		c.Trusted = ratelimit.Rate{Limit: trusted, Window: time.Hour}
 	}})
-	passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-	passwordUser(t, p.mem, p.hasher, "bob", goodPassword)
+	passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+	passwordUser(t, p.mem, p.hasher, "bob@home", goodPassword)
 	alice := make([]account.Client, cookies)
 	for i := range alice {
 		alice[i] = clientAt(100 + i)
-		alice[i].Device = p.deviceCookie(t, clientAt(i), "alice", goodPassword)
+		alice[i].Device = p.deviceCookie(t, clientAt(i), "alice@home", goodPassword)
 	}
 	bob := clientAt(200)
-	bob.Device = p.deviceCookie(t, clientAt(201), "bob", goodPassword)
+	bob.Device = p.deviceCookie(t, clientAt(201), "bob@home", goodPassword)
 	reserved, anonymous := p.counted.reserved.Load(), p.counted.anonymous.Load()
 	for _, c := range alice[:trusted] {
-		if _, err := p.login(t.Context(), c, "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := p.login(t.Context(), c, "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("a cookie within the Trusted window = %v, want ErrInvalidCredentials", err)
 		}
 	}
 	release := fillAnonymous(t, p.hasher)
 	for _, c := range alice[trusted:] {
-		if _, err := p.login(t.Context(), c, "alice", wrongPassword); !errors.Is(err, access.ErrHashBusy) {
+		if _, err := p.login(t.Context(), c, "alice@home", wrongPassword); !errors.Is(err, access.ErrHashBusy) {
 			t.Errorf("a cookie past the Trusted window with the anonymous share full = %v, want access.ErrHashBusy", err)
 		}
 	}
-	_, bobErr := p.login(t.Context(), bob, "bob", goodPassword)
+	_, bobErr := p.login(t.Context(), bob, "bob@home", goodPassword)
 	release()
 	if bobErr != nil {
 		t.Errorf("another account's known browser with the anonymous share full = %v, want a sign-in", bobErr)
@@ -152,16 +152,16 @@ func TestUnprovedCreationHashesAnonymously(t *testing.T) {
 	t.Run("registration_busy_invite_hashes", func(t *testing.T) {
 		t.Parallel()
 		f, owner := inviteWorld(t, regRules(account.RegistrationOpen, false))
-		inv := f.invite(t, owner, access.RoleUser)
+		inv := f.invite(t, owner, userRights)
 		release := fillAnonymous(t, f.hasher)
-		if _, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("stranger")); !errors.Is(err, access.ErrHashBusy) {
+		if _, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("stranger@home")); !errors.Is(err, access.ErrHashBusy) {
 			t.Errorf("registration with the anonymous share full = %v, want access.ErrHashBusy", err)
 		}
 		if _, err := completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})); err != nil {
 			t.Errorf("invite acceptance with the anonymous share full = %v, want a sign-in", err)
 		}
 		release()
-		if out, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("stranger")); err != nil || (out.SignedIn.User == nil && out.Waiting == nil) {
+		if out, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("stranger@home")); err != nil || (out.SignedIn.User == nil && out.Waiting == nil) {
 			t.Errorf("registration with the share free = %+v, %v; want the account", out, err)
 		}
 	})
@@ -169,11 +169,11 @@ func TestUnprovedCreationHashesAnonymously(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, regRules(account.RegistrationOpen, false), pwOptions{})
 		release := fillAnonymous(t, f.hasher)
-		if _, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))); !errors.Is(err, access.ErrHashBusy) {
+		if _, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner@home"))); !errors.Is(err, access.ErrHashBusy) {
 			t.Errorf("tokenless setup with the anonymous share full = %v, want access.ErrHashBusy", err)
 		}
 		release()
-		if _, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))); err != nil {
+		if _, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner@home"))); err != nil {
 			t.Errorf("tokenless setup with the share free = %v, want the owner signed in", err)
 		}
 	})
@@ -193,7 +193,7 @@ func TestAnonymousPermitReleasedOnPanic(t *testing.T) {
 	})
 	func() {
 		defer func() { _ = recover() }()
-		_, _ = p.login(t.Context(), clientAt(0), "alice", wrongPassword)
+		_, _ = p.login(t.Context(), clientAt(0), "alice@home", wrongPassword)
 	}()
 	fs.onRead(nil)
 	if n := p.counted.anonymous.Load(); n != 1 {
@@ -225,9 +225,9 @@ func TestBackedWorkWithAnonymousShareFull(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, account.Rules{}, pwOptions{})
 	fresh := passwordUser(t, f.mem, nil, "fresh", "")
-	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-	carol := passwordUser(t, f.mem, f.hasher, "carol", goodPassword)
-	bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
+	alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+	carol := passwordUser(t, f.mem, f.hasher, "carol@home", goodPassword)
+	bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
 	secret := sealTOTP(t, f.mem, f.sealer, bob)
 	storeRecoveryCode(t, f.mem, bob)
 	release := fillAnonymous(t, f.hasher)

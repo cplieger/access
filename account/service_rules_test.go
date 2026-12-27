@@ -33,7 +33,7 @@ func TestNewReadsRulesOnce(t *testing.T) {
 				return tc.later
 			}
 			store := newFaultStore()
-			storeUser(t, store.mem, access.User{Username: "admin", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
+			storeUser(t, store.mem, access.User{Username: "admin@home", Rights: adminRights, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
 			f := newFixture(t, options{store: store, rules: rules})
 			entries := ownerEntries(t, f.mem)
 			if len(entries) != 1 || entries[0].Event.Kind != account.EventOwnerSet || entries[0].Detail != tc.wantDetail {

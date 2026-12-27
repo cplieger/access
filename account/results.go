@@ -122,10 +122,11 @@ type PendingLinkView struct {
 	// Attempt names this identity; CreatePendingOIDC, LinkPendingOIDC,
 	// LinkPendingOIDCByAdmin and OIDCStartConfirm act only on the attempt
 	// they are given.
-	Attempt      PendingAttempt
-	Issuer       string
-	UsernameHint string // preferred_username as sent, display only
-	Email        string // only when email_verified
+	Attempt PendingAttempt
+	Issuer  string
+	// UsernameHint is the name the provider sent: its verified email, else
+	// its preferred_username. Display only: it may be taken or refused.
+	UsernameHint string
 	// SuggestedUsername is the default name for CreatePendingOIDC, set only
 	// when CanCreate; it may be taken too.
 	SuggestedUsername string
@@ -290,9 +291,9 @@ type ListedUser struct {
 	// LocalMethodsDormant is the stored SSO mode, read once for the list,
 	// keeping the user's password and passkeys dormant.
 	LocalMethodsDormant bool
-	// RoleFromProvider is whether Rules.Provisioning.SyncRole, read once for
-	// the list, sets the user's role at each OIDC sign-in and step-up.
-	RoleFromProvider bool
+	// RightsFromProvider is whether Rules.Provisioning.SyncRights, read once for
+	// the list, sets the user's rights at each OIDC sign-in and step-up.
+	RightsFromProvider bool
 	// TOTP is whether the user holds a TOTP record.
 	TOTP bool
 }
@@ -300,6 +301,8 @@ type ListedUser struct {
 // ListedKey is one row of the admin key list.
 type ListedKey struct {
 	Username string // the key's user's username; empty when its user row is gone
+	// Counting are the rights of Key that count now (Service.CountingRights).
+	Counting []string
 	Key      access.Key
 }
 

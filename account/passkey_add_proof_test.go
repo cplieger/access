@@ -109,7 +109,7 @@ func TestPasskeyAddFinishRechecksTheProof(t *testing.T) {
 		fs.onUpdate(func(ctx context.Context, _ int) {
 			fs.onUpdate(nil)
 			admin := storedUser(t, fs.mem, fu.u.ID)
-			admin.Role = access.RoleAdmin
+			admin.Rights = adminRights
 			if err := fs.mem.UpdateUser(ctx, admin); err != nil {
 				t.Errorf("UpdateUser: %v", err)
 			}
@@ -127,7 +127,7 @@ func TestPasskeyAddFinishRechecksTheProof(t *testing.T) {
 		// control that ends a stolen session.
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr, _ := f.signedInVia(t, u, access.MethodPassword)
 		secret := enrolTOTP(t, f, pr)
 		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(codeAt(secret, f.nextStep())))

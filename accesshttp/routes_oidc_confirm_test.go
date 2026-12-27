@@ -48,8 +48,8 @@ func TestOIDCConfirmRoute(t *testing.T) {
 		t.Helper()
 		e := newEnv(t, o)
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, "root", access.RoleAdmin)
-		b := e.signedInBrowser(t, "alice")
+		e.createUser(t, "root@home", adminRights)
+		b := e.signedInBrowser(t, "alice@home")
 		if loc := location(t, e.signInFlow(t, b, idp, "")); loc != "/signin?oidc=not_linked" {
 			t.Fatalf("Location %q, want not_linked", loc)
 		}
@@ -84,17 +84,17 @@ func TestOIDCConfirmRoute(t *testing.T) {
 			t.Fatalf("pending %+v after the confirm, want fresh true and the attempt %q kept", got, shown.Attempt)
 		}
 		w = b.send(rt, request(rt, attemptBody(t, shown.Attempt)))
-		if w.Code != http.StatusOK || e.user(t, "alice").OIDC != idpIdentity(testIssuer) {
+		if w.Code != http.StatusOK || e.user(t, "alice@home").OIDC != idpIdentity(testIssuer) {
 			t.Fatalf("a link after the confirm = %d %s, want alice linked", w.Code, w.Body.String())
 		}
-		e.requireLinkRotated(t, w, "alice")
+		e.requireLinkRotated(t, w, "alice@home")
 	})
 	t.Run("admin_link_needs_a_confirm", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		secret := e.issueForAdminLink(t, true)
 		b := newBrowser(t, e.notLinkedCookie(t))
 		rt := e.route(t, "authOIDCLinkByAdmin")
-		body := jsonBody(t, PendingLinkByAdminRequest{Attempt: b.attempt(t, e), Username: "alice", TemporaryPassword: secret.Reveal()})
+		body := jsonBody(t, PendingLinkByAdminRequest{Attempt: b.attempt(t, e), Username: "alice@home", TemporaryPassword: secret.Reveal()})
 		w := b.send(rt, request(rt, body))
 		if got := e.requireRefused(t, w, access.CodeOIDCFailed); got.Reason != ReasonConfirmRequired {
 			t.Fatalf("an admin link before the confirm: %s/%s, want confirm_required", got.Code, got.Reason)
@@ -102,7 +102,7 @@ func TestOIDCConfirmRoute(t *testing.T) {
 		if loc := location(t, e.confirmLanding(t, b, e.idp)); loc != "/signin?oidc=confirmed" {
 			t.Fatalf("confirm callback Location %q, want /signin?oidc=confirmed", loc)
 		}
-		if w := b.send(rt, request(rt, body)); w.Code != http.StatusOK || e.user(t, "alice").OIDC != idpIdentity(testIssuer) {
+		if w := b.send(rt, request(rt, body)); w.Code != http.StatusOK || e.user(t, "alice@home").OIDC != idpIdentity(testIssuer) {
 			t.Fatalf("the admin link after the confirm = %d %s, want alice linked", w.Code, w.Body.String())
 		}
 	})
@@ -200,15 +200,15 @@ func TestPendingLinkSessionMounted(t *testing.T) {
 	t.Run("shared_browser", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		b := e.signedInBrowser(t, "alice")
+		b := e.signedInBrowser(t, "alice@home")
 		e.linkConfirmedIn(t, b)
 		copied, shown := held(t, e, b), b.attempt(t, e)
 		logout := e.route(t, "authLogout")
 		if w := b.send(logout, request(logout, "")); w.Code != http.StatusNoContent {
 			t.Fatalf("logout = %d %s, want 204", w.Code, w.Body.String())
 		}
-		e.createUser(t, "bob", access.RoleUser)
-		signIn(t, e, b, "bob")
+		e.createUser(t, "bob@home", userRights)
+		signIn(t, e, b, "bob@home")
 		pending := e.route(t, "authOIDCPending")
 		r := get(pending, "")
 		r.AddCookie(copied)
@@ -219,16 +219,16 @@ func TestPendingLinkSessionMounted(t *testing.T) {
 		r = request(link, attemptBody(t, shown))
 		r.AddCookie(copied)
 		requireEnded(t, e, "bob's link of alice's confirmed identity", b.send(link, r))
-		if !e.user(t, "bob").OIDC.IsZero() || !e.user(t, "alice").OIDC.IsZero() {
+		if !e.user(t, "bob@home").OIDC.IsZero() || !e.user(t, "alice@home").OIDC.IsZero() {
 			t.Error("a refused link linked an account")
 		}
 	})
 	t.Run("signed_in_and_out_after_a_signed_out_callback", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, "bob", access.RoleUser)
+		e.createUser(t, "bob@home", userRights)
 		b := newBrowser(t, e.notLinkedCookie(t))
-		signIn(t, e, b, "bob")
+		signIn(t, e, b, "bob@home")
 		logout := e.route(t, "authLogout")
 		w := b.send(logout, request(logout, ""))
 		if w.Code != http.StatusNoContent {
@@ -243,16 +243,16 @@ func TestPendingLinkSessionMounted(t *testing.T) {
 	t.Run("signed_in_after_the_callback", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, "alice", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		copied := e.confirmedCookie(t)
 		shown := e.attemptOf(t, copied)
 		b := newBrowser(t, copied)
-		signIn(t, e, b, "alice")
+		signIn(t, e, b, "alice@home")
 		confirm := e.route(t, "authOIDCStartConfirm")
 		r := request(confirm, attemptBody(t, shown))
 		r.AddCookie(copied)
 		requireEnded(t, e, "a confirm after the sign-in", b.send(confirm, r))
-		if !e.user(t, "alice").OIDC.IsZero() {
+		if !e.user(t, "alice@home").OIDC.IsZero() {
 			t.Error("alice was linked")
 		}
 	})

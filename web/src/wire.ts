@@ -7,8 +7,6 @@ import type { AuthErr } from "./transport.js";
  */
 export type Validator<T> = (value: unknown) => T | undefined;
 
-/** @internal Go's Role constants. */
-export const ROLES = ["admin", "user"] as const;
 /** @internal Go's Method constants. */
 export const METHODS = [
   "password",
@@ -24,10 +22,9 @@ export const TOKEN_PURPOSES = ["setup", "invite"] as const;
 /** @internal Go's AuthenticatorAttachment constants (WebAuthn L3 §5.4.5). */
 export const ATTACHMENTS = ["platform", "cross-platform"] as const;
 
-// An open set (types.go: Method, Role, TokenPurpose): the server may send an app-defined
+// An open set (types.go: Method, TokenPurpose): the server may send an app-defined
 // value beside Go's constants, so a switch over one needs a default arm.
 type Open<L extends readonly string[]> = L[number] | (string & {});
-type Role = Open<typeof ROLES>;
 type Method = Open<typeof METHODS>;
 type TokenPurpose = Open<typeof TOKEN_PURPOSES>;
 
@@ -158,8 +155,6 @@ const BASE64URL = /^[A-Za-z0-9_-]*$/;
 const base64url: Validator<string> = (v) =>
   typeof v === "string" && BASE64URL.test(v) && v.length % 4 !== 1 ? v : undefined;
 const nonEmpty: Validator<string> = (v) => (typeof v === "string" && v !== "" ? v : undefined);
-/** @internal */
-export const role: Validator<Role> = nonEmpty;
 const method: Validator<Method> = nonEmpty;
 const purpose: Validator<TokenPurpose> = nonEmpty;
 const ids = list(id);
@@ -222,21 +217,26 @@ export interface NameRequest {
   readonly name: string;
 }
 
-/** expires_in_days absent or 0 is a key that never expires. */
+/**
+ * rights are what the key may do, at least one and only what its user may do.
+ * expires_in_days absent or 0 is a key that never expires.
+ */
 export interface NewKeyRequest {
   readonly label: string;
-  readonly scopes: readonly string[];
+  readonly rights: readonly string[];
   readonly expires_in_days?: number;
 }
 
 /** The account is created with no sign-in method; the admin socket issues its temporary password. */
 export interface NewUserRequest {
   readonly username: string;
-  readonly role: Role;
+  /** What the user may do, at least one: names of Right. */
+  readonly rights: readonly string[];
 }
 
 export interface UserUpdateRequest {
-  readonly role?: Role;
+  /** The user's rights from now on, whole. */
+  readonly rights?: readonly string[];
   readonly enabled?: boolean;
   readonly username?: string;
 }
@@ -366,7 +366,8 @@ export interface SSORequest {
 /** The account the invite names: acceptance takes no username. */
 export interface InviteRequest {
   readonly username: string;
-  readonly role: Role;
+  /** What that account may do, at least one: names of Right. */
+  readonly rights: readonly string[];
   readonly hours?: number;
 }
 
@@ -424,6 +425,32 @@ export const parseStateResponse: Validator<StateResponse> = object({
   registration: req(oneOf(...REGISTRATION_MODES)),
 });
 
+/** One line of the app's list of what people and API keys may do, as a form shows it. */
+export interface Right {
+  readonly name: string;
+  readonly label: string;
+  /** One sentence on what the right lets a person do. */
+  readonly allows: string;
+  /** Whoever has it can in effect do everything the app can: a form warns about it. */
+  readonly warning?: boolean;
+}
+export const parseRight: Validator<Right> = object({
+  name: req(nonEmpty),
+  label: req(str),
+  allows: req(str),
+  warning: opt(bool),
+});
+
+/**
+ * A right a user or a key was given, and whether it counts now: a key's counts only while its
+ * user has it too, and one the app no longer lists counts for nobody.
+ */
+export interface RightView {
+  readonly name: string;
+  readonly counts: boolean;
+}
+const rightViews = list(object<RightView>({ name: req(nonEmpty), counts: req(bool) }));
+
 /** A listed user's live temporary password. */
 export interface TemporaryPasswordView {
   readonly expires_at: string;
@@ -441,8 +468,8 @@ export interface UserMethodsView {
   readonly temporary_password?: TemporaryPasswordView;
   /** The SSO mode keeps this user's password and passkeys dormant. */
   readonly local_methods_dormant: boolean;
-  /** The role syncs from the identity provider: an in-app change lasts until the next sign-in. */
-  readonly role_from_provider: boolean;
+  /** The rights come from the identity provider: an in-app change lasts until the next sign-in. */
+  readonly rights_from_provider: boolean;
   /** A registration no admin has approved: "Approve" enables the user, "Delete" deletes it. */
   readonly waiting_approval: boolean;
 }
@@ -452,23 +479,25 @@ export const parseUserMethodsView: Validator<UserMethodsView> = object({
   totp: req(bool),
   temporary_password: opt(parseTemporaryPasswordView),
   local_methods_dormant: req(bool),
-  role_from_provider: req(bool),
+  rights_from_provider: req(bool),
   waiting_approval: req(bool),
 });
 
 /**
- * key_lineage and methods are set on the admin list only. email is the
- * address the identity provider verified, absent otherwise.
+ * key_lineage, methods and self are set on the admin list only. address_confirmed is
+ * true once the user proved that mail to their username reaches them.
  */
 export interface UserView {
   readonly id: number;
   readonly username: string;
   readonly display_name?: string;
-  readonly email?: string;
-  readonly role: Role;
+  readonly address_confirmed: boolean;
+  readonly rights: readonly RightView[];
   readonly enabled: boolean;
   readonly oidc_linked: boolean;
   readonly owner: boolean;
+  /** The caller's own row. */
+  readonly self?: boolean;
   readonly created_at: string;
   readonly updated_at: string;
   readonly key_lineage?: readonly number[];
@@ -478,11 +507,12 @@ export const parseUserView: Validator<UserView> = object({
   id: req(id),
   username: req(str),
   display_name: opt(str),
-  email: opt(str),
-  role: req(role),
+  address_confirmed: req(bool),
+  rights: req(rightViews),
   enabled: req(bool),
   oidc_linked: req(bool),
   owner: req(bool),
+  self: opt(bool),
   created_at: req(time),
   updated_at: req(time),
   key_lineage: opt(ids),
@@ -747,8 +777,8 @@ export interface PendingLinkResponse {
    */
   readonly attempt: string;
   readonly issuer: string;
+  /** What the provider sent as the name: its verified address, else its name for the person. For display only. */
   readonly username_hint?: string;
-  readonly email?: string;
   /** "Create a new account" is offered: oidcCreatePending. */
   readonly can_create: boolean;
   /** The create form's default name, only when can_create. */
@@ -760,7 +790,6 @@ export const parsePendingLinkResponse: Validator<PendingLinkResponse> = object({
   attempt: req(str),
   issuer: req(str),
   username_hint: opt(str),
-  email: opt(str),
   can_create: req(bool),
   suggested_username: opt(str),
   fresh: req(bool),
@@ -946,7 +975,7 @@ export interface KeyView {
   readonly label: string;
   readonly prefix: string;
   readonly suffix: string;
-  readonly scopes: readonly string[];
+  readonly rights: readonly RightView[];
   /** The key's ancestor path, root first and its own ID last. */
   readonly lineage_ids: readonly number[];
   readonly created_at: string;
@@ -962,7 +991,7 @@ export const parseKeyView: Validator<KeyView> = object({
   label: req(str),
   prefix: req(str),
   suffix: req(str),
-  scopes: req(strings),
+  rights: req(rightViews),
   lineage_ids: req(ids),
   created_at: req(time),
   expires_at: opt(time),
@@ -1024,7 +1053,8 @@ export interface TokenView {
   /** The path value adminRevokeInvite withdraws it by. */
   readonly id: string;
   readonly purpose: TokenPurpose;
-  readonly role?: Role;
+  /** An invite's: what its account may do. */
+  readonly rights?: readonly string[];
   /** An invite's: the account it creates. */
   readonly username?: string;
   readonly created_at: string;
@@ -1035,7 +1065,7 @@ export interface TokenView {
 export const parseTokenView: Validator<TokenView> = object({
   id: req(str),
   purpose: req(purpose),
-  role: opt(role),
+  rights: opt(strings),
   username: opt(str),
   created_at: req(time),
   expires_at: req(time),
@@ -1072,7 +1102,7 @@ export const EVENT_KINDS = [
   { kind: "user_disabled", audience: "accounts" },
   { kind: "user_enabled", audience: "accounts" },
   { kind: "user_deleted", audience: "accounts" },
-  { kind: "role_changed", audience: "accounts" },
+  { kind: "rights_changed", audience: "accounts" },
   { kind: "user_renamed", audience: "accounts" },
   { kind: "user_created", audience: "accounts" },
   { kind: "invite_issued", audience: "accounts" },
@@ -1086,7 +1116,7 @@ export const EVENT_KINDS = [
   { kind: "temporary_password_set", audience: "accounts" },
   { kind: "temporary_password_used", audience: "own" },
   { kind: "oidc_not_admitted", audience: "accounts" },
-  { kind: "role_synced", audience: "accounts" },
+  { kind: "rights_synced", audience: "accounts" },
   { kind: "totp_added", audience: "own" },
   { kind: "totp_replaced", audience: "own" },
   { kind: "totp_removed", audience: "own" },
@@ -1194,6 +1224,7 @@ export const AUDIT_KINDS = [
   "authKeyRename.failure",
   "authKeyRotate.failure",
   "authKeyRevoke.failure",
+  "authRights.failure",
   "authAdminUsers.failure",
   "authAdminUserCreate.failure",
   "authAdminUserUpdate.failure",
@@ -1248,7 +1279,9 @@ export interface LogEntryView {
   readonly sso_mode?: SSOMode;
   readonly previous_sso_mode?: SSOMode;
   readonly method?: Method;
-  readonly role?: Role;
+  /** The rights the change gave and took. */
+  readonly added?: readonly string[];
+  readonly removed?: readonly string[];
   readonly trusted?: boolean;
   readonly detail?: string;
 }
@@ -1267,7 +1300,8 @@ export const parseLogEntryView: Validator<LogEntryView> = object({
   sso_mode: opt(ssoMode),
   previous_sso_mode: opt(ssoMode),
   method: opt(method),
-  role: opt(role),
+  added: opt(strings),
+  removed: opt(strings),
   trusted: opt(bool),
   detail: opt(str),
 });
@@ -1331,7 +1365,7 @@ export const CODES = [
   "auth_key_invalid",
   "auth_recent_auth_required",
   "person_required",
-  "auth_scope_required",
+  "auth_right_required",
   "auth_key_required",
   "auth_https_required",
   "auth_forbidden",
@@ -1364,7 +1398,7 @@ export const CODES = [
   "auth_already_linked",
   "auth_cross_origin",
   "auth_duplicate_credential",
-  "auth_unknown_scope",
+  "auth_unknown_right",
   "auth_passkeys_unavailable",
   "auth_origin_refused",
   "auth_ceremony_invalid",
@@ -1389,6 +1423,7 @@ export const REASONS = [
   "ttl_too_long",
   "ttl_negative",
   "no_change",
+  "no_rights",
   "expiry_invalid",
   "redirect_too_long",
   "current_password_required",
@@ -1432,22 +1467,21 @@ export const REASONS = [
   "key_retiring",
   "key_expired",
   "admin_target",
-  "scopes_not_subset",
+  "right_required",
+  "right_not_held",
   "expiry_after_parent",
   "lineage_too_deep",
-  "permission_not_admin",
   "other_user",
   "target_not_eligible",
   "unknown_operation",
   "not_enabled_user",
-  "not_admin",
   "self_delete",
   "single_owner",
   "not_owner",
   "unknown_via",
   "via_with_actor",
   "owner_target",
-  "owner_role",
+  "owner_rights",
   "last_owner",
   "owner_needs_break_glass",
   "registration_enabled",
@@ -1457,6 +1491,7 @@ export const REASONS = [
   "current_code_invalid",
   "empty",
   "disallowed_character",
+  "not_an_address",
   "label_empty",
   "label_disallowed_character",
   "label_too_long",
