@@ -48,7 +48,7 @@ Each operation appends its entries in the order it reports its events to `OnEven
 | `registration_expired` | change | the sweep, for each account that waited for approval longer than 30 days (`account.WaitingRegistrationLifetime`), which it deletes with everything `DeleteUser` deletes, freeing its name |
 | `user_deleted` | change | `DeleteUser` |
 | `invite_issued` | change | `CreateInvite` |
-| `invite_revoked` | change | `RevokeInvite`, with the invite's `Role`; and one per invite withdrawn when an admin is disabled, deleted or given another role, by `UpdateUser`, `DeleteUser` or a `role_synced` |
+| `invite_revoked` | change | `RevokeInvite`, with the invite's `Role`; and one per invite withdrawn when an admin is disabled, deleted or given another role, by `UpdateUser`, `DeleteUser` or a `role_synced`, loses the owner flag by `SetOwner` or at a start that repairs it, is unlinked by `AdminUnlinkOIDC`, or is reset by `ResetSecondFactor`; by `SetTemporaryPassword` and `AdminRelinkOIDC` unless `KeepKeys`; and by `SetPassword` only when `Rules.RevokeKeysOnCredentialChange` is set |
 | `setup_token_issued` | change | `IssueSetupToken` |
 | `method_locked` | change | the failure-record sweep reporting a lock, or a binding of the method ending a lock the sweep has not reported yet, before that change's `method_reenabled` entries |
 | `method_reenabled` | change | a binding of the method, one per lock it ends in either trust context, before the binding's own entry: a password set or changed by `SetPassword`, or chosen in place of a temporary password; an authenticator app enrolled by `FinishTOTP` or a pending sign-in's enrolment; a recovery code issued or replaced by `RegenerateRecoveryCode`. Also a correct secret that clears its own attempt's lock after the sweep reported it: a password at sign-in, `StepUpPassword`, `SetPassword` or `RemovePassword`, a TOTP code at `SignInWithCode`, `StepUpCode` or as a change's proof, and a recovery code at `SignInWithRecoveryCode` |
@@ -56,7 +56,7 @@ Each operation appends its entries in the order it reports its events to `OnEven
 | `owner_removed` | change | `SetOwner` removing an owner, and `account.New` clearing the flag under a single-user Policy from every account but the one enabled admin, with the actor `migration` |
 | `sso_mode_changed` | change | `ApplySSO` and `MigrateSSO`, with `Event.SSOMode` the new mode and `Event.PreviousSSOMode` the old one |
 | `second_factor_reset` | change | `ResetSecondFactor`, before the `user_sessions_revoked` entry of the sessions it ended |
-| `temporary_password_set` | change | `SetTemporaryPassword` and `AdminRelinkOIDC`, before the `passkey_removed`, `key_revoked` and `user_sessions_revoked` entries of what the issue deleted and ended |
+| `temporary_password_set` | change | `SetTemporaryPassword` and `AdminRelinkOIDC`, before the `passkey_removed`, `key_revoked`, `invite_revoked` and `user_sessions_revoked` entries of what the issue deleted and ended |
 | `temporary_password_used` | session | `PasswordLogin` matching a live temporary password and deleting it, spent into a pending sign-in. `LinkPendingOIDCByAdmin` spending one appends `oidc_linked` instead |
 | `temporary_password_withdrawn` | change | `ApplySSO` and `MigrateSSO` bringing an account's local methods back, `SetOwner` making an owner, and `UpdateUser` re-enabling an owner, each deleting the account's dormant temporary password |
 | your app's kinds | change | `Service.AppendLog` ([App entries](#app-entries)) |

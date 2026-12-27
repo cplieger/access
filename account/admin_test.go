@@ -313,70 +313,176 @@ func TestDisableDeletesKeysAndSessions(t *testing.T) {
 	}
 }
 
-// An admin who loses the account or the role keeps no way back in: each such
-// change withdraws every invite no key issued, another admin's included since
-// an invite does not name its issuer, and logs each withdrawal. A change that
-// takes no admin's authority away withdraws none.
+// inviteCase is a change to a user that may end the open invites no key
+// issued. run makes it and answers who made it.
+type inviteCase struct {
+	run       func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error)
+	role      access.Role
+	endKeys   bool // Rules.RevokeKeysOnCredentialChange
+	withdrawn bool
+}
+
+func inviteCases() map[string]inviteCase {
+	byRoot := func(change func(ctx context.Context, w *adminWorld, id int64) error) func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
+		return func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
+			return actorOf(w.pr), change(t.Context(), w, target.ID)
+		}
+	}
+	byHost := func(change func(t *testing.T, w *adminWorld, host account.Actor, target *access.User) error) func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
+		return func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
+			return account.EventActor{OutOfBand: "socket"}, change(t, w, account.OutOfBand("socket"), target)
+		}
+	}
+	setPassword := func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
+		p := w.f.sessionPrincipal(t, target, time.Now())
+		_, err := w.f.svc.SetPassword(t.Context(), localClient, p, access.Secret{}, access.NewSecret(newPassword))
+		return actorOf(p), err
+	}
+	issue := func(in account.TemporaryPasswordOptions) func(t *testing.T, w *adminWorld, host account.Actor, target *access.User) error {
+		return func(t *testing.T, w *adminWorld, host account.Actor, target *access.User) error {
+			_, err := w.f.svc.SetTemporaryPassword(t.Context(), host, target.ID, in)
+			return err
+		}
+	}
+	relink := func(in account.TemporaryPasswordOptions) func(t *testing.T, w *adminWorld, host account.Actor, target *access.User) error {
+		return func(t *testing.T, w *adminWorld, host account.Actor, target *access.User) error {
+			linkIdentity(t, w.f.mem, target, access.OIDCIdentity{Issuer: "https://idp.example", Subject: "target"})
+			_, err := w.f.svc.AdminRelinkOIDC(t.Context(), host, target.ID, in)
+			return err
+		}
+	}
+	deleteUser := func(ctx context.Context, w *adminWorld, id int64) error { return w.f.svc.DeleteUser(ctx, w.pr, id) }
+	keep := account.TemporaryPasswordOptions{KeepKeys: true}
+	return map[string]inviteCase{
+		"disable_admin": {role: access.RoleAdmin, withdrawn: true, run: byRoot(updateWith(account.UserChange{Enabled: new(false)}))},
+		"demote_admin":  {role: access.RoleAdmin, withdrawn: true, run: byRoot(updateWith(account.UserChange{Role: new(access.RoleUser)}))},
+		"delete_admin":  {role: access.RoleAdmin, withdrawn: true, run: byRoot(deleteUser)},
+		"rename_admin":  {role: access.RoleAdmin, run: byRoot(updateWith(account.UserChange{Username: new("renamed")}))},
+		"disable_user":  {role: access.RoleUser, run: byRoot(updateWith(account.UserChange{Enabled: new(false)}))},
+		"promote_user":  {role: access.RoleUser, run: byRoot(updateWith(account.UserChange{Role: new(access.RoleAdmin)}))},
+		"delete_user":   {role: access.RoleUser, run: byRoot(deleteUser)},
+		"remove_owner": {role: access.RoleAdmin, withdrawn: true, run: func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
+			target.Owner = true
+			if err := w.f.mem.UpdateUser(t.Context(), target); err != nil {
+				t.Fatalf("UpdateUser: %v", err)
+			}
+			_, err := w.f.svc.SetOwner(t.Context(), account.As(w.pr), target.ID, false)
+			return actorOf(w.pr), err
+		}},
+		"temporary_password":              {role: access.RoleAdmin, withdrawn: true, run: byHost(issue(account.TemporaryPasswordOptions{}))},
+		"temporary_password_keeping_keys": {role: access.RoleAdmin, run: byHost(issue(keep))},
+		"temporary_password_of_a_user":    {role: access.RoleUser, run: byHost(issue(account.TemporaryPasswordOptions{}))},
+		"relink":                          {role: access.RoleAdmin, withdrawn: true, run: byHost(relink(account.TemporaryPasswordOptions{}))},
+		"relink_keeping_keys":             {role: access.RoleAdmin, run: byHost(relink(keep))},
+		"unlink": {role: access.RoleAdmin, withdrawn: true, run: func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
+			target.PasswordHash = someHash // what the target signs in with once unlinked
+			linkIdentity(t, w.f.mem, target, access.OIDCIdentity{Issuer: "https://idp.example", Subject: "target"})
+			return actorOf(w.pr), w.f.svc.AdminUnlinkOIDC(t.Context(), account.As(w.pr), target.ID)
+		}},
+		"reset_second_factor": {role: access.RoleAdmin, withdrawn: true, run: byHost(func(t *testing.T, w *adminWorld, host account.Actor, target *access.User) error {
+			if err := w.f.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: target.ID, Hash: someHash}); err != nil {
+				t.Fatalf("SetRecoveryCode: %v", err)
+			}
+			return w.f.svc.ResetSecondFactor(t.Context(), host, target.ID)
+		})},
+		"password_change_ending_keys":  {role: access.RoleAdmin, endKeys: true, withdrawn: true, run: setPassword},
+		"password_change_keeping_keys": {role: access.RoleAdmin, run: setPassword},
+	}
+}
+
+// invited is a world with a target of c's role, one invite the target issued
+// where it is an admin (root otherwise), one root issued, and one root's key
+// issued.
+func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, own, other, keyed access.Secret) {
+	t.Helper()
+	w = newAdminWorld(t, options{rules: func() account.Rules {
+		r := keyRules()
+		r.RevokeKeysOnCredentialChange = c.endKeys
+		return r
+	}}, nil)
+	target = mustUser(t, w.f.mem, "target", c.role)
+	issuer := w.pr
+	if c.role == access.RoleAdmin {
+		issuer = w.f.sessionPrincipal(t, target, time.Now())
+	}
+	// A mint rotates its session, so root mints from another one than w.pr.
+	minter := w.f.sessionPrincipal(t, w.root, time.Now())
+	key := w.f.mint(t, account.As(minter), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
+	invite := func(p access.Principal, u account.NewUser) access.Secret {
+		t.Helper()
+		tok, err := w.f.svc.CreateInvite(t.Context(), p, u, 0)
+		if err != nil {
+			t.Fatalf("CreateInvite(%s) = %v", u.Username, err)
+		}
+		return tok.Plaintext
+	}
+	own = invite(issuer, account.NewUser{Username: "own", Role: access.RoleAdmin})
+	other = invite(w.pr, account.NewUser{Username: "other"})
+	keyed = invite(key.p, account.NewUser{Username: "keyed"})
+	return w, target, own, other, keyed
+}
+
+// An admin who loses the account, the role or the owner flag keeps no way
+// back in, and neither does whoever held the account before a change gave it
+// back: each such change withdraws every open invite no key issued, another
+// admin's included since an invite does not name its issuer, and logs each
+// withdrawal. A change that takes no admin's authority away, or keeps the
+// keys, withdraws none.
 func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 	t.Parallel()
-	for name, tc := range map[string]struct {
-		role      access.Role
-		run       func(ctx context.Context, w *adminWorld, id int64) error
-		withdrawn bool
-	}{
-		"disable_admin": {role: access.RoleAdmin, withdrawn: true, run: updateWith(account.UserChange{Enabled: new(false)})},
-		"demote_admin":  {role: access.RoleAdmin, withdrawn: true, run: updateWith(account.UserChange{Role: new(access.RoleUser)})},
-		"delete_admin": {role: access.RoleAdmin, withdrawn: true, run: func(ctx context.Context, w *adminWorld, id int64) error {
-			return w.f.svc.DeleteUser(ctx, w.pr, id)
-		}},
-		"rename_admin": {role: access.RoleAdmin, run: updateWith(account.UserChange{Username: new("renamed")})},
-		"disable_user": {role: access.RoleUser, run: updateWith(account.UserChange{Enabled: new(false)})},
-		"promote_user": {role: access.RoleUser, run: updateWith(account.UserChange{Role: new(access.RoleAdmin)})},
-		"delete_user": {role: access.RoleUser, run: func(ctx context.Context, w *adminWorld, id int64) error {
-			return w.f.svc.DeleteUser(ctx, w.pr, id)
-		}},
-	} {
+	for name, tc := range inviteCases() {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			w := newAdminWorld(t, options{}, nil)
-			target := mustUser(t, w.f.mem, "target", tc.role)
-			issuer := w.pr
-			if tc.role == access.RoleAdmin {
-				issuer = w.f.sessionPrincipal(t, target, time.Now())
-			}
-			own, err := w.f.svc.CreateInvite(t.Context(), issuer, account.NewUser{Username: "own", Role: access.RoleAdmin}, 0)
+			w, target, own, other, keyed := tc.invited(t)
+			mark := logOf(t, w.f.mem)
+			by, err := tc.run(t, w, target)
 			if err != nil {
-				t.Fatalf("CreateInvite(own) = %v", err)
-			}
-			if _, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "other"}, 0); err != nil {
-				t.Fatalf("CreateInvite(other) = %v", err)
-			}
-			// A mint rotates its session, so root mints from another one than w.pr.
-			minter := w.f.sessionPrincipal(t, w.root, time.Now())
-			key := w.f.mint(t, account.As(minter), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
-			keyed, err := w.f.svc.CreateInvite(t.Context(), key.p, account.NewUser{Username: "keyed"}, 0)
-			if err != nil {
-				t.Fatalf("CreateInvite(keyed) = %v", err)
-			}
-			if err := tc.run(t.Context(), w, target.ID); err != nil {
 				t.Fatalf("%s = %v", name, err)
 			}
-			if _, err := w.f.accept(t, own.Plaintext); errors.Is(err, access.ErrTokenInvalid) != tc.withdrawn || (!tc.withdrawn && err != nil) {
-				t.Errorf("the admin invite after %s = %v, want it withdrawn: %t", name, err, tc.withdrawn)
+			if entries := logSince(t, w.f.mem, mark); len(entries) == 0 || entries[0].Event.Kind == account.EventInviteRevoked {
+				t.Errorf("the log after %s = %+v, want the change itself before any invite_revoked", name, entries)
 			}
-			if _, err := w.f.accept(t, keyed.Plaintext); err != nil {
+			for whose, token := range map[string]access.Secret{"the target's": own, "another admin's": other} {
+				if _, err := w.f.accept(t, token); errors.Is(err, access.ErrTokenInvalid) != tc.withdrawn || (!tc.withdrawn && err != nil) {
+					t.Errorf("%s invite after %s = %v, want it withdrawn: %t", whose, name, err, tc.withdrawn)
+				}
+			}
+			if _, err := w.f.accept(t, keyed); err != nil {
 				t.Errorf("another admin's key-issued invite after %s = %v, want it accepted", name, err)
 			}
 			var roles []access.Role
 			for _, ev := range eventsOf(w.f.events, account.EventInviteRevoked) {
 				roles = append(roles, ev.Role)
-				if ev.Actor.UserID != w.root.ID {
-					t.Errorf("EventInviteRevoked = %+v, want it by root", ev)
+				if ev.Actor != by {
+					t.Errorf("EventInviteRevoked = %+v, want it by %+v", ev, by)
 				}
 			}
 			slices.Sort(roles)
 			if want := []access.Role{access.RoleAdmin, access.RoleUser}; tc.withdrawn && !slices.Equal(roles, want) || !tc.withdrawn && roles != nil {
 				t.Errorf("EventInviteRevoked for roles %v after %s, want one per invite withdrawn: %t", roles, name, tc.withdrawn)
+			}
+		})
+		if !tc.withdrawn {
+			continue
+		}
+		t.Run(name+"_withdrawal_fails", func(t *testing.T) {
+			t.Parallel()
+			w, target, own, other, _ := tc.invited(t)
+			before, mark := len(w.f.events.all()), logOf(t, w.f.mem)
+			w.fs.failCallNth("ConsumeOneTimeToken", 2)
+			if _, err := tc.run(t, w, target); !errors.Is(err, access.ErrAuthBackend) {
+				t.Errorf("%s whose second withdrawal fails = %v, want ErrAuthBackend", name, err)
+			}
+			if n := len(w.f.events.all()) - before; n != 0 {
+				t.Errorf("%s emitted %d events, want none", name, n)
+			}
+			if entries := logSince(t, w.f.mem, mark); len(entries) != 0 {
+				t.Errorf("the log after the failed %s = %+v, want nothing new", name, entries)
+			}
+			for whose, token := range map[string]access.Secret{"the target's": own, "another admin's": other} {
+				if _, err := w.f.accept(t, token); err != nil {
+					t.Errorf("%s invite after the failed %s = %v, want it accepted", whose, name, err)
+				}
 			}
 		})
 	}

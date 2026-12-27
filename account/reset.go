@@ -59,7 +59,7 @@ func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, r opRules, a A
 	actor := eventActor(a)
 	j.add(Event{Kind: EventSecondFactorReset, At: s.now(), UserID: userID, Actor: actor})
 	s.addRevoked(j, userID, sessions, actor)
-	return nil
+	return s.endInvitesIn(ctx, tx, j, target, actor)
 }
 
 // deleteSecondFactorIn deletes u's TOTP record and recovery code with their

@@ -13,6 +13,17 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 - When password sign-in is turned off after a person chose a new password with a temporary one, the enrolment that would finish it answers `access.ErrTokenInvalid`. It reported the password as set before, though it signed nobody in. Issue a new temporary password.
 - The app security standard's rule 6.5 says that the admin hands a temporary password to its holder alone, outside the app.
 
+## An admin's invites end when their account is given back
+
+Whoever takes over an admin account can invite themselves as an admin. A temporary password then gave the account back to its holder, but the invite still worked, for 7 days by default. Now the changes below also withdraw every open invite no key issued, in the same write, as disabling, deleting or changing the role of an admin already does.
+
+- `SetTemporaryPassword` and `AdminRelinkOIDC` for an admin, unless `KeepKeys` is set.
+- `AdminUnlinkOIDC` and `ResetSecondFactor` for an admin.
+- `SetPassword` by an admin while `Rules.RevokeKeysOnCredentialChange` is on.
+- `SetOwner` that takes the owner flag away.
+
+An invite does not record who made it, so the other admins' open invites go too: issue those again. Each withdrawal is an `invite_revoked` entry in the security log. The app security standard's rule 3.12 now asks to disable the account of a person who leaves. Ending their sessions and revoking their keys leaves them a password or a passkey the single sign-on mode allows, and provisioning creates a deleted account anew while the provider still admits them.
+
 ## Every change is refused once its session has ended
 
 A change a person makes to their own account now reads their session and user again inside its own write, as an admin's change already does. Before, a request sent just before the session was ended, or before the person was disabled, could still finish after it.

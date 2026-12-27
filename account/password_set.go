@@ -316,6 +316,7 @@ func (s *Service) ownCheck(c Client, userID int64) (*ratelimit.Reservation, erro
 type credentialChange struct {
 	sessions []string // the other sessions revoked
 	keys     []int64  // the keys deleted under RevokeKeysOnCredentialChange
+	invites  []Event  // withdrawInvites' entries, with the keys
 	rot      rotated
 }
 
@@ -323,7 +324,7 @@ type credentialChange struct {
 // temporary password, then rotates p's
 // session, revokes every other session of the user and, under
 // Rules.RevokeKeysOnCredentialChange, deletes the user's keys and their
-// tokens, all in the caller's Update. A u, as tx read it, that is a dormant
+// tokens and withdraws an admin's invites, all in the caller's Update. A u, as tx read it, that is a dormant
 // user is ErrSSOOnly.
 func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, p access.Principal, u *access.User, ch *credentialChange) error {
 	*ch = credentialChange{}
@@ -345,17 +346,22 @@ func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, p acce
 	if ch.sessions, err = tx.DeleteUserSessions(ctx, u.ID, ch.rot.session.ID); err != nil {
 		return err
 	}
-	if r.RevokeKeysOnCredentialChange {
-		ch.keys, err = deleteUserKeys(ctx, tx, u.ID)
+	if !r.RevokeKeysOnCredentialChange {
+		return nil
 	}
+	if ch.keys, err = deleteUserKeys(ctx, tx, u.ID); err != nil {
+		return err
+	}
+	ch.invites, err = s.withdrawInvites(ctx, tx, u.Role, eventActor(As(p)))
 	return err
 }
 
 // addCredentialChange adds a credential change's entries: kind, the
-// revoked sessions, then one EventKeyRevoked per deleted key.
+// revoked sessions, one EventKeyRevoked per deleted key, then the invites.
 func (s *Service) addCredentialChange(j *journal, kind EventKind, p access.Principal, ch *credentialChange) {
 	actor, userID := eventActor(As(p)), p.User.ID
 	j.add(Event{Kind: kind, At: s.now(), UserID: userID, Method: access.MethodPassword, Actor: actor})
 	s.addRevoked(j, userID, ch.sessions, actor)
 	s.addKeysRevoked(j, userID, ch.keys, actor)
+	j.add(ch.invites...)
 }

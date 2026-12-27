@@ -778,7 +778,8 @@ func (s *Service) UnlinkOIDC(ctx context.Context, p access.Principal) error {
 // AdminUnlinkOIDC removes userID's OIDC link for an admin principal, a
 // ManageUsersScope key presenting its current secret (key_retiring) or an
 // out-of-band actor, under Policy (OpUnlinkOIDC) and the owner protections,
-// in one Update that also ends every session of the user. A key unlinks
+// in one Update that also ends every session of the user and withdraws an
+// admin's invites (endInvitesIn). A key unlinks
 // RoleUser targets only (admin_target). A refusal answers before existence;
 // a missing or unlinked user is ErrNotFound, and an unlink that leaves the
 // user no method able to sign in now ErrLastMethod, for every actor, both
@@ -799,7 +800,10 @@ func (s *Service) AdminUnlinkOIDC(ctx context.Context, a Actor, userID int64) er
 		if guardErr := s.guardLastMethod(ctx, tx, r, target, credential{method: access.MethodOIDC}); guardErr != nil {
 			return guardErr
 		}
-		return s.unlinkWriteIn(ctx, tx, j, a, target)
+		if writeErr := s.unlinkWriteIn(ctx, tx, j, a, target); writeErr != nil {
+			return writeErr
+		}
+		return s.endInvitesIn(ctx, tx, j, target, eventActor(a))
 	})
 	if err == nil {
 		s.pending.dropUser(userID)
