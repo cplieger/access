@@ -98,12 +98,11 @@ func passkeyHolderIn(ctx context.Context, tx Tx, r Rules, rpID string, u *access
 	return nil, refuse(ErrPasskeysUnavailable)
 }
 
-// byPassword reports whether v is an existing user's ticket that ends in a
-// password sign-in: one a password minted, or one that stages the password
-// chosen after a temporary one. Any other temporary password's ticket, whose
-// recovery Rules.DisablePasswordLogin leaves open, and a draft's are not.
+// byPassword reports whether v is an existing user's ticket a password
+// minted: neither a draft's nor a temporary password's, whose recovery
+// Rules.DisablePasswordLogin leaves open.
 func (v *pending) byPassword() bool {
-	return v.ticket.draft == nil && (v.ticket.temporary.IsZero() || !v.ticket.staged.IsZero())
+	return v.ticket.draft == nil && v.ticket.temporary.IsZero()
 }
 
 // endRecoveries raises u's RecoveryGeneration, which ends every

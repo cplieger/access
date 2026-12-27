@@ -6,11 +6,11 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## Small repairs to sign-in and to the config checks
 
-- `ratelimit.New` refuses a `Devices` that holds no key, the zero `access.Sealer`, and `oidc.Config.Validate` and `NewProvider` refuse such a `FlowSealer`. Before, the app crashed when it first sealed a cookie.
+- `ratelimit.New` refuses a `Devices` that holds no key, the zero `access.Sealer`, and `oidc.Config.Validate` and `NewProvider` refuse such a `FlowSealer`. Before, the app crashed: at its first device cookie, or inside the OIDC check itself.
 - A person who is renamed while their own password is being checked keeps their check: a step-up, a password change and a password removal no longer refuse the right password then.
-- An owner can be enabled again, and an admin made an owner, in an app whose `Rules.MethodUsable` reads the account through its transaction. It read the account as it was before the change, so either could always be refused.
+- An owner can be enabled again, and an admin made an owner, in an app whose `Rules.MethodUsable` reads the account through its transaction. It read the account as it was before the change, so either could always be refused. The owner that `New` marks is judged as the owner it becomes.
 - A role sync by single sign-on ends a temporary password's step already open, as an admin's role change does. The step answers `access.ErrTokenInvalid`.
-- When password sign-in is turned off after a person chose a new password with a temporary one, the enrolment that would finish it answers `access.ErrTokenInvalid`. It reported the password as set before, though it signed nobody in. Issue a new temporary password.
+- When password sign-in is turned off after a person chose a new password with a temporary one, enrolling an authenticator app beside it answers `access.ErrTokenInvalid`. It reported the account as set up before, though nobody could sign in to it. A passkey can still be enrolled by the same step.
 - The app security standard's rule 6.5 says that the admin hands a temporary password to its holder alone, outside the app.
 
 ## An admin's invites end when their account is given back

@@ -604,6 +604,10 @@ func TestEnablingAnOwnerChecksItsPath(t *testing.T) {
 			stored, found, err := tx.UserByID(ctx, u.ID)
 			return err == nil && found && stored.Enabled && stored.Owner
 		}},
+		{name: "password_refused_on_the_written_row", holds: []access.Method{access.MethodPassword}, refused: true, usable: func(ctx context.Context, tx account.Tx, u *access.User, _ access.Method) bool {
+			stored, found, err := tx.UserByID(ctx, u.ID)
+			return err == nil && found && (!stored.Enabled || !stored.Owner)
+		}},
 	} {
 		for name, g := range grants {
 			t.Run(name+"_"+tc.name, func(t *testing.T) {
@@ -621,7 +625,7 @@ func TestEnablingAnOwnerChecksItsPath(t *testing.T) {
 				r := secondFactorRule(tc.configured)
 				r.MethodUsable = tc.usable
 				f.set(r)
-				before := len(logOf(t, f.mem))
+				before, emitted := len(logOf(t, f.mem)), len(f.events.all())
 				err := g.grant(t, f, by, ann)
 				stored := storedUser(t, f.mem, ann.ID)
 				if !tc.refused {
@@ -638,6 +642,9 @@ func TestEnablingAnOwnerChecksItsPath(t *testing.T) {
 				}
 				if after := len(logOf(t, f.mem)); after != before {
 					t.Errorf("a refused grant journalled %d entries", after-before)
+				}
+				if n := len(f.events.all()) - emitted; n != 0 {
+					t.Errorf("a refused grant emitted %d events", n)
 				}
 			})
 		}

@@ -179,7 +179,10 @@ func (s *Service) countRecoveryIn(ctx context.Context, tx Tx, entry *pending, re
 
 // totpEnrolTicket is stepTicket for a TOTP enrolment: ErrTOTPDisabled for
 // a TOTP that is not usable, keeping the ticket for its other methods, then
-// access.ErrTokenInvalid for no live NextEnrol ticket listing totp.
+// access.ErrTokenInvalid for no live NextEnrol ticket listing totp, and,
+// keeping it too, for one that stages a chosen password while
+// Rules.DisablePasswordLogin is on: a TOTP beside it would sign nobody in,
+// where a passkey still does.
 func (s *Service) totpEnrolTicket(ctx context.Context, ticket access.Secret, c Client) (opRules, pending, func(), error) {
 	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
 	switch {
@@ -187,7 +190,7 @@ func (s *Service) totpEnrolTicket(ctx context.Context, ticket access.Secret, c C
 		return opRules{}, pending{}, release, err
 	case !s.totpOn(r):
 		return opRules{}, pending{}, release, ErrTOTPDisabled
-	case !awaits(&entry, found, NextEnrol, access.MethodTOTP):
+	case !awaits(&entry, found, NextEnrol, access.MethodTOTP), r.DisablePasswordLogin && !entry.ticket.staged.IsZero():
 		return opRules{}, pending{}, release, access.ErrTokenInvalid
 	}
 	return r, entry, release, nil

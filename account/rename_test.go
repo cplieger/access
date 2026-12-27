@@ -266,7 +266,8 @@ func TestRenameUser(t *testing.T) {
 	})
 }
 
-// The rename lands after the check's admission, before its count.
+// The rename lands after the check's admission, before its count, and
+// somebody else takes the old name.
 func TestOwnPasswordCheckAcrossARename(t *testing.T) {
 	t.Parallel()
 	for _, op := range []string{"step_up", "password_change", "removal"} {
@@ -292,6 +293,10 @@ func TestOwnPasswordCheckAcrossARename(t *testing.T) {
 				if err := f.mem.UpdateUser(ctx, u); err != nil {
 					t.Errorf("UpdateUser: %v", err)
 				}
+				other := &access.User{Username: "alice", Role: access.RoleUser, Enabled: true, PasswordHash: someHash, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
+				if err := f.mem.CreateUser(ctx, other); err != nil {
+					t.Errorf("CreateUser: %v", err)
+				}
 			})
 			var err error
 			switch op {
@@ -305,6 +310,12 @@ func TestOwnPasswordCheckAcrossARename(t *testing.T) {
 			hk.disarm()
 			if err != nil {
 				t.Errorf("%s with the right password across a rename = %v, want it done", op, err)
+			}
+			if u := storedUser(t, f.mem, h.u.ID); u.Username != "alicia" {
+				t.Errorf("the checked user is named %q, want alicia", u.Username)
+			}
+			if other := storedByName(t, f.mem, "alice"); other.ID == h.u.ID || !other.PasswordHash.Equal(someHash) {
+				t.Errorf("%s changed the user who took the name", op)
 			}
 		})
 	}
