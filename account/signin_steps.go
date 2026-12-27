@@ -133,7 +133,8 @@ func awaits(entry *pending, found bool, next Next, m access.Method) bool {
 // still the one step 1 left, and the stored mode not keeping it dormant.
 // A ticket of temporary-password origin also needs PasswordHash zero, no
 // live temporary password, since step 1 spent it, and the RecoveryGeneration
-// it was minted under. Any miss ends the ticket as a refused
+// it was minted under, and so does a NextEnrol ticket a password minted. Any
+// miss ends the ticket as a refused
 // access.ErrTokenInvalid.
 func (s *Service) ticketUserIn(ctx context.Context, tx Tx, entry *pending) (*access.User, error) {
 	u, found, err := tx.UserByID(ctx, entry.user.ID)
@@ -142,6 +143,8 @@ func (s *Service) ticketUserIn(ctx context.Context, tx Tx, entry *pending) (*acc
 		return nil, err
 	case !found || !u.Enabled || u.PasswordHash.Key() != entry.ticket.digest:
 		return nil, refuse(access.ErrTokenInvalid)
+	case entry.ticket.next == NextEnrol && entry.ticket.temporary.IsZero() && u.RecoveryGeneration != entry.user.RecoveryGeneration:
+		return nil, refuse(access.ErrTokenInvalid) // its browser may no longer bind a first factor (knownFor)
 	}
 	if !entry.ticket.temporary.IsZero() {
 		rec, held, err := tx.TemporaryPasswordByUserID(ctx, u.ID)
