@@ -4,6 +4,15 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## A temporary password leaves the second factor on
+
+`SetTemporaryPassword` deletes the password and keeps the authenticator app, the recovery code and the passkeys. The sign-in with the temporary password asks for one of them before the new password is set. Before this, it deleted the authenticator app and the recovery code each time.
+
+- `TemporaryPasswordOptions.ResetSecondFactor` takes the place of `RevokePasskeys`. It deletes the authenticator app, the recovery code and the passkeys. Set it where your command helps somebody who lost their phone, and offer it as an option of that command.
+- `AdminRelinkOIDC` takes the same options. Set `ResetSecondFactor` there when the account goes to somebody else.
+- An issue is refused with `account.ErrSecondFactorUnusable` when the kept second factor is locked or cannot be read. Tell the admin to add the option.
+- Your sign-in screen needs nothing new: `second_factor` can now be followed by `set_credential`, and both are steps it has.
+
 ## A store reads several records from one moment
 
 `account.Store` has one more method, `View(ctx, fn func(tx account.Tx) error) error`. Everything `account` reads outside an `Update` goes through it now, so records it reads together never mix two saves. The `Authenticator` reads and writes through `account.AuthStore`, each call in a `View` or an `Update` of its own.

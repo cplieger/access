@@ -98,8 +98,8 @@ type codeRow struct {
 	detail string
 	status int
 	// effect: a refusal with code can follow a write the request committed
-	// (a count of its attempt, the standard's rule 1.17, or a refused
-	// identity's log entry), so a resend is not safe.
+	// (a count of its attempt, the standard's rule 1.17, or the log entry of
+	// a refused identity or passkey), so a resend is not safe.
 	effect bool
 }
 
@@ -147,10 +147,10 @@ var codeTable = [...]codeRow{
 	{CodeUnknownScope, "A requested scope is unknown.", http.StatusBadRequest, false},
 	{CodePasskeysUnavailable, "Passkeys are not available.", http.StatusBadRequest, false},
 	{CodeOriginRefused, "The request origin is refused.", http.StatusBadRequest, false},
-	{CodeCeremonyInvalid, "The passkey request expired. Try again.", http.StatusUnauthorized, false},
+	{CodeCeremonyInvalid, "The passkey request expired. Try again.", http.StatusUnauthorized, true},
 	{CodeNotDiscoverable, "The authenticator did not create a passkey.", http.StatusBadRequest, false},
-	{CodeUnknownCredential, "That passkey is not registered.", http.StatusUnauthorized, false},
-	{CodeAssertionFailed, "The passkey could not be verified.", http.StatusUnauthorized, false},
+	{CodeUnknownCredential, "That passkey is not registered.", http.StatusUnauthorized, true},
+	{CodeAssertionFailed, "The passkey could not be verified.", http.StatusUnauthorized, true},
 	{CodeRegistrationFailed, "The passkey could not be registered.", http.StatusBadRequest, false},
 	{CodeOIDCUnavailable, "Single sign-on is not available.", http.StatusBadRequest, false},
 	{CodeOIDCFailed, "Single sign-on failed.", http.StatusUnauthorized, false},

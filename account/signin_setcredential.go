@@ -26,8 +26,9 @@ func (s *Service) setCredentialTicket(ctx context.Context, ticket access.Secret,
 }
 
 // SetCredentialPassword completes ticket's NextSetCredential step with a
-// chosen password, written or, under Rules.RequireSecondFactor, held
-// unwritten in a NextEnrol sign-in.
+// chosen password, written or, after a recovery code and under
+// Rules.RequireSecondFactor with no kept factor proved, held unwritten in a
+// NextEnrol sign-in.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
 func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, password access.Secret) (LoginResult, error) {
@@ -40,7 +41,11 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 		return LoginResult{}, ErrPasswordLoginDisabled
 	}
 	password = access.NewSecret(norm.NFC.String(password.Reveal()))
-	var hash access.Hash
+	var (
+		hash  access.Hash
+		drawn issuable
+		code  access.Secret // the one issued
+	)
 	out, err := s.signIn(ctx, r, c, &sessionOp{
 		method:         access.MethodPassword,
 		credentialOnly: true,
@@ -51,24 +56,61 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 		replaces: ticket,
 		prepare: func(*ratelimit.Reservation) error {
 			var prepErr error
-			hash, prepErr = s.chosenPassword(ctx, r, &entry, password)
+			if hash, prepErr = s.chosenPassword(ctx, r, &entry, password); prepErr != nil || !entry.ticket.proved {
+				return prepErr
+			}
+			drawn, prepErr = prepareRecoveryCode(func(code string) (access.Hash, error) { return s.hashes.derive(ctx, &entry.ticket, code) })
 			return prepErr
 		},
-		in: func(tx Tx) (*access.User, error) { return s.ticketUserIn(ctx, tx, &entry) },
+		in: func(tx Tx) (*access.User, error) { return s.setterIn(ctx, tx, r, &entry) },
 		pend: func(tx Tx, _ *journal, u *access.User, _ error) (*pending, error, error) {
-			if !r.RequireSecondFactor {
+			if entry.ticket.recovered == (access.HashKey{}) && (!r.RequireSecondFactor || entry.ticket.proved) {
 				return nil, nil, nil
 			}
 			return s.stagePassword(ctx, tx, r, &entry, u, hash)
 		},
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
-			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {
-				return spendErr
-			}
-			return s.writeChosenIn(ctx, tx, j, u, hash, EventActor{UserID: u.ID})
+			var writeErr error
+			code, writeErr = s.replaceIn(ctx, tx, j, r, &entry, u, hash, &drawn)
+			return writeErr
 		},
 	})
+	if err == nil && out.CredentialSet != nil {
+		out.CredentialSet.RecoveryCode = code
+	}
 	return s.setAnswered(ticket, &entry, out, err)
+}
+
+// replaceIn spends entry's ticket and writes hash as u's password inside tx.
+// A u who passed a kept second factor may hold no recovery code: then drawn is
+// issued and returned.
+func (s *Service) replaceIn(ctx context.Context, tx Tx, j *journal, r opRules, entry *pending, u *access.User, hash access.Hash, drawn *issuable) (access.Secret, error) {
+	if err := s.spendTicketIn(ctx, tx, entry, u); err != nil {
+		return access.Secret{}, err
+	}
+	actor := EventActor{UserID: u.ID}
+	if err := s.writeChosenIn(ctx, tx, j, u, hash, actor); err != nil || !entry.ticket.proved {
+		return access.Secret{}, err
+	}
+	return s.issueRecoveryIn(ctx, tx, j, r, u, drawn, actor)
+}
+
+// setterIn is ticketUserIn for a set-credential finish: a ticket that passed
+// no second factor ends, as access.ErrTokenInvalid, once the rules or the
+// user's credentials would ask for one, since the ticket is older than that.
+func (s *Service) setterIn(ctx context.Context, tx Tx, r opRules, entry *pending) (*access.User, error) {
+	u, err := s.ticketUserIn(ctx, tx, entry)
+	if err != nil || entry.ticket.proved || entry.ticket.recovered != (access.HashKey{}) {
+		return u, err
+	}
+	next, err := s.temporaryNext(ctx, tx, r, u, entry.ticket.page)
+	if err != nil {
+		return nil, err
+	}
+	if next == NextSecondFactor {
+		return nil, refuse(access.ErrTokenInvalid)
+	}
+	return u, nil
 }
 
 // chosenPassword is SetCredentialPassword's work on password, NFC-normalised
@@ -223,11 +265,14 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 			return regErr
 		},
 		in: func(tx Tx) (*access.User, error) {
-			u, userErr := s.ticketUserIn(ctx, tx, &entry)
+			u, userErr := s.setterIn(ctx, tx, r, &entry)
 			return passkeyHolderIn(ctx, tx, r.Rules, set.ID, u, userErr)
 		},
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
 			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {
+				return spendErr
+			}
+			if spendErr := s.spendRecoveryIn(ctx, tx, j, &entry, u, EventActor{UserID: u.ID}); spendErr != nil {
 				return spendErr
 			}
 			pk, addErr := s.addPasskey(ctx, tx, &set, u.ID, &cred, ErrDuplicateCredential)

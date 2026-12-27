@@ -571,7 +571,7 @@ func TestTicketsEnd(t *testing.T) {
 	t.Run("temporary_password", func(t *testing.T) {
 		t.Parallel()
 		f, u, p := setup(t)
-		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("test"), u.ID, account.TemporaryPasswordOptions{}); err != nil {
+		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("test"), u.ID, account.TemporaryPasswordOptions{ResetSecondFactor: true}); err != nil {
 			t.Fatalf("SetTemporaryPassword: %v", err)
 		}
 		gone(t, f, p)

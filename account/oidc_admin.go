@@ -268,7 +268,8 @@ func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.
 // account's only method, since the temporary password it leaves is the
 // way back in. The issue sees the unlinked row: under SSOOnly it keeps the
 // dormant methods beside a record for the admin link, and under the other
-// modes it replaces them.
+// modes it replaces the password. When the account goes to somebody else, set
+// ResetSecondFactor, or the new holder is asked for the old one's.
 func (s *Service) AdminRelinkOIDC(ctx context.Context, a Actor, userID int64, in TemporaryPasswordOptions) (IssuedTemporaryPassword, error) {
 	r, iss, err := s.prepareIssue(ctx, a, in)
 	if err != nil {

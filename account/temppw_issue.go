@@ -18,9 +18,11 @@ type TemporaryPasswordOptions struct {
 	// TTL is the password's lifetime: 0 is 24 hours, a negative one
 	// ErrTTLNegative and one above 7 days ErrTTLTooLong.
 	TTL time.Duration
-	// RevokePasskeys deletes the user's passkeys, for a lost device that
-	// held them.
-	RevokePasskeys bool
+	// ResetSecondFactor deletes the user's authenticator app, recovery code
+	// and passkeys too, for somebody who lost them. Without it they stay, and
+	// the sign-in with the temporary password asks for one of them before
+	// the new credential is set.
+	ResetSecondFactor bool
 	// KeepKeys keeps the user's API keys and the tokens they issued, which
 	// the issue otherwise deletes, and for an admin the open invites no key
 	// issued, which it otherwise withdraws.
@@ -47,9 +49,11 @@ type IssuedTemporaryPassword struct {
 // once, for an out-of-band actor only (out_of_band_only before any store
 // call), under OpSetTemporaryPassword; a linked dormant user is
 // ErrSSOLinked, and one whose next step could offer no method under the
-// Rules ErrNoUsableMethod, each with nothing written. Its one Update replaces any record, clears with their locks
-// or, for a dormant user, keeps with their locks (Dormant) the password, TOTP
-// and recovery code, applies the options, and ends sessions.
+// Rules ErrNoUsableMethod, each with nothing written. Its one Update replaces any record, clears the password with
+// its locks, keeping the second factor unless ResetSecondFactor, or, for a
+// dormant user, keeps all of it (Dormant), applies the options, and ends
+// sessions. A kept second factor that is locked or cannot be read is
+// ErrSecondFactorUnusable.
 func (s *Service) SetTemporaryPassword(ctx context.Context, a Actor, userID int64, in TemporaryPasswordOptions) (IssuedTemporaryPassword, error) {
 	r, iss, err := s.prepareIssue(ctx, a, in)
 	if err != nil {
@@ -148,15 +152,19 @@ func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, r opRules
 	iss.out = IssuedTemporaryPassword{ExpiresAt: rec.ExpiresAt, Dormant: dormant, PasswordKept: dormant && !target.PasswordHash.IsZero()}
 	actor := eventActor(a)
 	j.add(Event{Kind: EventTemporaryPasswordSet, At: s.now(), UserID: target.ID, Actor: actor})
-	if !dormant {
-		if err := s.clearLocalIn(ctx, tx, target); err != nil {
-			return err
-		}
+	if err := s.clearLocalIn(ctx, tx, target, dormant, iss.opts.ResetSecondFactor); err != nil {
+		return err
 	}
 	if err := s.revokeForIssueIn(ctx, tx, j, target, iss.opts, actor); err != nil || dormant {
 		return err
 	}
 	// Judged once everything is cleared, since Rules.MethodUsable may read it.
+	if stuck, stuckErr := s.keptFactorStuckIn(ctx, tx, r, asEnabled(target)); stuckErr != nil || stuck {
+		if stuckErr == nil {
+			stuckErr = refuse(ErrSecondFactorUnusable)
+		}
+		return stuckErr
+	}
 	next, err := s.methodsWhere(ctx, tx, r, asEnabled(target), r.passkeysOn, NextSetCredential)
 	if err != nil || len(next) > 0 {
 		return err
@@ -164,29 +172,32 @@ func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, r opRules
 	return refuse(ErrNoUsableMethod)
 }
 
-// clearLocalIn deletes u's password, TOTP and recovery code with their
-// failure records inside tx, so a password an attacker knew stops working.
-func (s *Service) clearLocalIn(ctx context.Context, tx Tx, u *access.User) error {
+// clearLocalIn deletes u's password with its failure records, unless u is
+// dormant, so a password an attacker knew stops working, and with factors its
+// TOTP and recovery code with theirs, inside tx.
+func (s *Service) clearLocalIn(ctx context.Context, tx Tx, u *access.User, dormant, factors bool) error {
+	if factors {
+		if err := s.deleteSecondFactorIn(ctx, tx, u); err != nil {
+			return err
+		}
+	}
+	if dormant {
+		return nil
+	}
 	if !u.PasswordHash.IsZero() {
 		u.PasswordHash, u.UpdatedAt = access.Hash{}, s.now()
 		if err := tx.UpdateUser(ctx, u); err != nil {
 			return err
 		}
 	}
-	if err := tx.DeleteTOTP(ctx, u.ID); err != nil {
-		return err
-	}
-	if err := tx.DeleteRecoveryCode(ctx, u.ID); err != nil {
-		return err
-	}
-	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.ID, u.Username), countedMethods)
+	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.ID, u.Username), []access.Method{access.MethodPassword})
 }
 
 // revokeForIssueIn is an issue's revocations inside tx: the passkeys under
-// RevokePasskeys, unless KeepKeys the keys, their tokens and an admin's
+// ResetSecondFactor, unless KeepKeys the keys, their tokens and an admin's
 // invites (endInvitesIn), then every session, each journalled.
 func (s *Service) revokeForIssueIn(ctx context.Context, tx Tx, j *journal, u *access.User, in TemporaryPasswordOptions, actor EventActor) error {
-	if in.RevokePasskeys {
+	if in.ResetSecondFactor {
 		ids, err := tx.DeleteUserPasskeys(ctx, u.ID)
 		if err != nil {
 			return err
