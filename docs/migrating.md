@@ -9,7 +9,8 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 `Authenticator.Hold` keeps a request your server holds open (a long wait, an event stream, a WebSocket) only as long as its session or API key is good. [Held requests](primitives.md#held-requests) has the order and a whole handler.
 
 - Register each held request with `Hold(ctx, p, admit)` after you admitted it, defer `release`, serve it on the context it returns, and close when that context is done. Take out your own timer around `Recheck`.
-- A revoked session or key, a disabled or deleted user and a changed role or credential end the holds before the call that changed them returns. Any other change ends them within `Config.HoldRecheck`, 15 seconds by default.
+- A revoked session or key, a disabled or deleted user and a changed role or credential end the holds before the call that changed them returns. A change your app makes to what its `admit` reads, and one written past access, end them at the next check, 15 seconds later by default (`Config.HoldRecheck`). A new name and a withdrawn invite end none.
+- A held request counts as no activity. A page that shall stay signed in while it is in front, such as a terminal somebody only watches, sends an ordinary request now and then, at least one within the idle limit, and none while it is hidden.
 - When your app takes something from a user itself, such as a shared list, call `Authenticator.EndHolds(userID)` after your save.
 - One session or key holds at most `Config.MaxHolds` requests, 16 by default. The next one gets 429 with the new code `held_limit`.
 - `EventKind.EndsStreams` says which events end holds.

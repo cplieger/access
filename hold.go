@@ -50,8 +50,17 @@ func (a *Authenticator) register(ctx context.Context, p Principal, admit func(Pr
 	}
 	context.AfterFunc(h.held, h.release) // a scan ends held alone; the timer must stop with it
 	q, err := h.check(p)
+	if err == nil && q.viaPrevious != p.viaPrevious {
+		// Rotated since p was granted. Checked once more behind the mark, so a
+		// first use of the new secret either finds the mark or is read here.
+		a.holds.Mark(h.entry, q.viaPrevious)
+		q, err = h.check(q)
+	}
 	if err == nil && h.lifetime && !until.IsZero() && (q.AbsoluteDeadline.IsZero() || until.Before(q.AbsoluteDeadline)) {
 		q.AbsoluteDeadline = until
+	}
+	if err == nil {
+		err = lapse(&q, a.sessions.now(), true)
 	}
 	if err == nil {
 		err = admit(q)
@@ -118,12 +127,26 @@ type hold struct {
 }
 
 // check is p checked again: by Recheck, or for a lifetime hold by grant
-// alone.
+// alone. It takes at most one HoldRecheck and never outlasts p's absolute
+// deadline, so a store that does not answer keeps no hold open.
 func (h *hold) check(p Principal) (Principal, error) { //nolint:gocritic // hugeParam: p is the caller's copy, as Recheck takes it
 	if h.lifetime {
 		return grant(p)
 	}
-	return h.a.Recheck(h.held, p)
+	now := h.a.sessions.now()
+	end := now.Add(h.a.cfg.HoldRecheck)
+	if !p.AbsoluteDeadline.IsZero() && p.AbsoluteDeadline.Before(end) {
+		end = p.AbsoluteDeadline
+	}
+	ctx, cancel := context.WithTimeout(h.held, end.Sub(now))
+	defer cancel()
+	q, err := h.a.Recheck(ctx, p)
+	if err != nil {
+		if lapsed := lapse(&p, h.a.sessions.now(), false); lapsed != nil {
+			err = lapsed
+		}
+	}
+	return q, err
 }
 
 // endOn ends the hold once done closes, and returns once the hold is over.
@@ -172,7 +195,7 @@ func (h *hold) fire() {
 	}
 	q, err := h.check(p)
 	if err == nil {
-		err = lapse(&q, now, true)
+		err = lapse(&q, h.a.sessions.now(), true)
 	}
 	if err == nil {
 		err = h.admit(q)

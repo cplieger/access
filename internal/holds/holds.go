@@ -56,6 +56,13 @@ func (r *Registry) Register(e *Entry, limit int) bool {
 	return true
 }
 
+// Mark sets whether e is held through its key's previous secret.
+func (r *Registry) Mark(e *Entry, viaPrevious bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e.ViaPrevious = viaPrevious
+}
+
 // Release removes e; releasing an entry not held does nothing.
 func (r *Registry) Release(e *Entry) {
 	r.mu.Lock()
