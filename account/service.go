@@ -80,6 +80,7 @@ type Service struct {
 	held        atomic.Pointer[SessionPolicy]
 	policyWarn  warnlimit.Limiter
 	heldLog     warnlimit.Limiter
+	claimWarn   warnlimit.Limiter
 	interval    time.Duration
 	logMaxAge   time.Duration
 	logChanges  int
