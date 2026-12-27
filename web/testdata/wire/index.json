@@ -35,6 +35,7 @@
   "SecondFactorProof",
   "SecurityLogView",
   "SessionView",
+  "SessionsEndedResponse",
   "SetPasswordRequest",
   "SetupPasswordRequest",
   "SignInOutcome",

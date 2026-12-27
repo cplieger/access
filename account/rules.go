@@ -174,10 +174,11 @@ type Rules struct {
 	DisableTOTP bool
 	// RequireSecondFactor makes every password sign-in prove a second
 	// factor, or bind one first; a passkey sign-in meets it already, and an
-	// OIDC one on OIDCMultiFactor's evidence. While it is on, a session
-	// whose sign-in did not (access.Session.MultiFactor) no longer
-	// authenticates and the sweep ends it. It needs Config.TOTP or
-	// Config.Passkeys set. The zero value is off.
+	// OIDC one on OIDCMultiFactor's evidence. Turning it on ends every
+	// session whose sign-in did not (access.Session.MultiFactor) in the
+	// store write that applies it, and while it is applied no such session
+	// authenticates or is created. It needs Config.TOTP or Config.Passkeys
+	// set. The zero value is off.
 	RequireSecondFactor bool
 	// RevokeKeysOnCredentialChange deletes the user's API keys and their
 	// tokens when SetPassword sets or changes the password. Disable and

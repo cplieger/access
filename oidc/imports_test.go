@@ -14,7 +14,7 @@ import (
 func TestImportsAreALeaf(t *testing.T) {
 	t.Parallel()
 	const root = "github.com/cplieger/access"
-	modules := []string{"golang.org/x/crypto", "golang.org/x/oauth2", "golang.org/x/sync", "golang.org/x/sys", "golang.org/x/text"}
+	modules := []string{"github.com/cplieger/go/errcode", "github.com/cplieger/go/ssrf/v2", "github.com/cplieger/go/textsafe", "github.com/cplieger/go/urlform", "golang.org/x/crypto", "golang.org/x/oauth2", "golang.org/x/sync", "golang.org/x/sys", "golang.org/x/text"}
 	for _, p := range golist.Deps(t, ".") {
 		switch {
 		case p.Standard, p.ImportPath == root, golist.Within(p.ImportPath, root+"/internal"), golist.Within(p.ImportPath, root+"/oidc"):

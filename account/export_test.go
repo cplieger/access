@@ -100,8 +100,7 @@ func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
 		st.AuthTime, p.Forced = s.now(), true
 	}
 	if !st.AuthTime.IsZero() {
-		at := st.AuthTime.Unix()
-		p.AuthTime = &at
+		p.AuthTime = st.AuthTime.Unix()
 	}
 	set, _ := wiring.ResolveOIDC(s.oidc)
 	rec := httptest.NewRecorder()

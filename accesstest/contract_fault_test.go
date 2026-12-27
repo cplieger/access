@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest/internal/memstore"
 	"github.com/cplieger/access/account"
 )
 
@@ -22,7 +23,7 @@ var (
 // commit that, like bbolt's db.Batch, re-runs the group without a member
 // whose callback failed (go.etcd.io/bbolt@v1.5.0/db.go:1054).
 type medium struct {
-	committed *state
+	committed *memstore.State
 	hold      chan struct{} // non-nil: the next commit waits for its close
 	// take, confirm and reload are the red-check variants' seams; nil is
 	// the correct medium: a commit takes every queued call, an
@@ -30,7 +31,7 @@ type medium struct {
 	// committed.
 	take                  func(queued int) int
 	confirm               func(err error) error
-	reload                func(s *state) *state
+	reload                func(s *memstore.State) *memstore.State
 	queue                 []*call
 	publishes             int
 	mu                    sync.Mutex
@@ -39,7 +40,7 @@ type medium struct {
 
 // call is one write waiting for its commit.
 type call struct {
-	fn        func(tx *memTx) error
+	fn        func(tx *memstore.Tx) error
 	err       error
 	recovered any
 	done      chan struct{}
@@ -47,7 +48,7 @@ type call struct {
 }
 
 // run runs c's callback on tx and reports whether it failed or panicked.
-func (c *call) run(tx *memTx) (failed bool) {
+func (c *call) run(tx *memstore.Tx) (failed bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			c.recovered, c.panicked, failed = r, true, true
@@ -58,7 +59,7 @@ func (c *call) run(tx *memTx) (failed bool) {
 }
 
 func newMedium() *medium {
-	return &medium{committed: NewMemStore().snap.Load()}
+	return &medium{committed: memstore.New().Snap.Load()}
 }
 
 func (m *medium) enqueue(c *call) {
@@ -95,7 +96,7 @@ func (m *medium) next() []*call {
 
 // publish makes s durable unless a fault is armed; published reports
 // whether s reached the medium.
-func (m *medium) publish(s *state) (published bool, err error) {
+func (m *medium) publish(s *memstore.State) (published bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.failBefore {
@@ -114,7 +115,7 @@ func (m *medium) publish(s *state) (published bool, err error) {
 	return true, errAfterPublish
 }
 
-func (m *medium) load() *state {
+func (m *medium) load() *memstore.State {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.reload != nil {
@@ -149,32 +150,32 @@ func (m *medium) faults() DurabilityFaults {
 	}
 }
 
-// faultStore is a MemStore whose every write goes through its medium. Reads
-// load the in-memory snapshot without a lock; the MemStore's writer mutex
-// serialises commits.
+// faultStore is a memstore.Store whose every write goes through its
+// medium. Reads load the in-memory snapshot without a lock; the store's
+// writer mutex serialises commits.
 type faultStore struct {
 	med *medium
-	mem *MemStore
+	mem *memstore.Store
 }
 
 var _ account.Store = (*faultStore)(nil)
 
 func openFaultStore(med *medium) *faultStore {
-	f := &faultStore{med: med, mem: &MemStore{}}
-	f.mem.snap.Store(med.load())
+	f := &faultStore{med: med, mem: &memstore.Store{}}
+	f.mem.Snap.Store(med.load())
 	return f
 }
 
 // commit queues fn and returns once a commit has served it, leading the
 // commit itself when no other writer has.
-func (f *faultStore) commit(fn func(tx *memTx) error) error {
+func (f *faultStore) commit(fn func(tx *memstore.Tx) error) error {
 	c := &call{fn: fn, done: make(chan struct{})}
 	f.med.enqueue(c)
-	f.mem.mu.Lock()
+	f.mem.Mu.Lock()
 	for !isDone(c) {
 		f.runGroup()
 	}
-	f.mem.mu.Unlock()
+	f.mem.Mu.Unlock()
 	if c.panicked {
 		panic(c.recovered)
 	}
@@ -194,9 +195,9 @@ func isDone(c *call) bool {
 // call whose callback fails and re-running the rest, then publishes.
 func (f *faultStore) runGroup() {
 	batch := f.med.next()
-	var tx *memTx
+	var tx *memstore.Tx
 	for len(batch) > 0 {
-		tx = &memTx{s: f.mem.snap.Load().clone()}
+		tx = &memstore.Tx{S: f.mem.Snap.Load().Clone()}
 		failed := slices.IndexFunc(batch, func(c *call) bool { return c.run(tx) })
 		if failed < 0 {
 			break
@@ -207,9 +208,9 @@ func (f *faultStore) runGroup() {
 	if len(batch) == 0 {
 		return
 	}
-	published, err := f.med.publish(tx.s)
+	published, err := f.med.publish(tx.S)
 	if published {
-		f.mem.snap.Store(tx.s)
+		f.mem.Snap.Store(tx.S)
 	}
 	for _, c := range batch {
 		c.err = err
@@ -220,23 +221,23 @@ func (f *faultStore) runGroup() {
 // reopen returns a store over f's medium, as a restart would.
 func (f *faultStore) reopen() *faultStore { return openFaultStore(f.med) }
 
-func (f *faultStore) view() *memTx { return f.mem.view() }
+func (f *faultStore) view() *memstore.Tx { return f.mem.View() }
 
 // Update implements [account.Store].
 func (f *faultStore) Update(_ context.Context, fn func(tx account.Tx) error) error {
-	return f.commit(func(tx *memTx) error { return fn(tx) })
+	return f.commit(func(tx *memstore.Tx) error { return fn(tx) })
 }
 
 func (f *faultStore) CleanupExpiredSessions(_ context.Context, now time.Time, timeouts access.SessionTimeouts, limit int) ([]access.SessionRef, error) {
 	switch {
 	case limit < 1:
-		return nil, errLimit
+		return nil, memstore.ErrLimit
 	case timeouts.Idle <= 0 || timeouts.Absolute <= 0:
-		return nil, errTimeouts
+		return nil, memstore.ErrTimeouts
 	}
 	var refs []access.SessionRef
-	err := f.commit(func(tx *memTx) error {
-		refs = tx.cleanup(now, timeouts, limit)
+	err := f.commit(func(tx *memstore.Tx) error {
+		refs = tx.Cleanup(now, timeouts, limit)
 		return nil
 	})
 	return refs, err
@@ -244,8 +245,8 @@ func (f *faultStore) CleanupExpiredSessions(_ context.Context, now time.Time, ti
 
 func (f *faultStore) CleanupExpiredOneTimeTokens(_ context.Context, now time.Time) (int64, error) {
 	var n int
-	err := f.commit(func(tx *memTx) error {
-		n = tx.deleteTokens(func(tok access.OneTimeToken) bool { return !tok.ExpiresAt.After(now) })
+	err := f.commit(func(tx *memstore.Tx) error {
+		n = tx.DeleteTokens(func(tok access.OneTimeToken) bool { return !tok.ExpiresAt.After(now) })
 		return nil
 	})
 	return int64(n), err
@@ -253,22 +254,22 @@ func (f *faultStore) CleanupExpiredOneTimeTokens(_ context.Context, now time.Tim
 
 func (f *faultStore) ClearRetiredAPIKeySecrets(_ context.Context, now time.Time, limit int) (int, error) {
 	if limit < 1 {
-		return 0, errLimit
+		return 0, memstore.ErrLimit
 	}
 	var n int
-	err := f.commit(func(tx *memTx) error {
-		n = tx.clearRetired(now, limit)
+	err := f.commit(func(tx *memstore.Tx) error {
+		n = tx.ClearRetired(now, limit)
 		return nil
 	})
 	return n, err
 }
 
 func (f *faultStore) CreateUser(ctx context.Context, u *access.User) error {
-	return f.commit(func(tx *memTx) error { return tx.CreateUser(ctx, u) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.CreateUser(ctx, u) })
 }
 
 func (f *faultStore) CreateInitialUser(ctx context.Context, u *access.User) error {
-	return f.commit(func(tx *memTx) error { return tx.CreateInitialUser(ctx, u) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.CreateInitialUser(ctx, u) })
 }
 
 func (f *faultStore) UserByID(ctx context.Context, id int64) (*access.User, bool, error) {
@@ -292,11 +293,11 @@ func (f *faultStore) ListUsers(ctx context.Context) ([]access.User, error) {
 }
 
 func (f *faultStore) UpdateUser(ctx context.Context, u *access.User) error {
-	return f.commit(func(tx *memTx) error { return tx.UpdateUser(ctx, u) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.UpdateUser(ctx, u) })
 }
 
 func (f *faultStore) DeleteUser(ctx context.Context, id int64) error {
-	return f.commit(func(tx *memTx) error { return tx.DeleteUser(ctx, id) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.DeleteUser(ctx, id) })
 }
 
 func (f *faultStore) UserCount(ctx context.Context) (int, error) { return f.view().UserCount(ctx) }
@@ -310,11 +311,11 @@ func (f *faultStore) TOTPByUserID(ctx context.Context, id int64) (access.TOTP, b
 }
 
 func (f *faultStore) SetTOTP(ctx context.Context, rec access.TOTP) error {
-	return f.commit(func(tx *memTx) error { return tx.SetTOTP(ctx, rec) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.SetTOTP(ctx, rec) })
 }
 
 func (f *faultStore) DeleteTOTP(ctx context.Context, id int64) error {
-	return f.commit(func(tx *memTx) error { return tx.DeleteTOTP(ctx, id) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.DeleteTOTP(ctx, id) })
 }
 
 func (f *faultStore) ListTOTP(ctx context.Context, after int64, limit int) ([]access.TOTP, error) {
@@ -326,11 +327,11 @@ func (f *faultStore) RecoveryCodeByUserID(ctx context.Context, id int64) (access
 }
 
 func (f *faultStore) SetRecoveryCode(ctx context.Context, rec access.RecoveryCode) error {
-	return f.commit(func(tx *memTx) error { return tx.SetRecoveryCode(ctx, rec) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.SetRecoveryCode(ctx, rec) })
 }
 
 func (f *faultStore) DeleteRecoveryCode(ctx context.Context, id int64) error {
-	return f.commit(func(tx *memTx) error { return tx.DeleteRecoveryCode(ctx, id) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.DeleteRecoveryCode(ctx, id) })
 }
 
 func (f *faultStore) TemporaryPasswordByUserID(ctx context.Context, id int64) (access.TemporaryPassword, bool, error) {
@@ -338,11 +339,11 @@ func (f *faultStore) TemporaryPasswordByUserID(ctx context.Context, id int64) (a
 }
 
 func (f *faultStore) SetTemporaryPassword(ctx context.Context, rec access.TemporaryPassword) error {
-	return f.commit(func(tx *memTx) error { return tx.SetTemporaryPassword(ctx, rec) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.SetTemporaryPassword(ctx, rec) })
 }
 
 func (f *faultStore) DeleteTemporaryPassword(ctx context.Context, id int64) error {
-	return f.commit(func(tx *memTx) error { return tx.DeleteTemporaryPassword(ctx, id) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.DeleteTemporaryPassword(ctx, id) })
 }
 
 func (f *faultStore) SSOMode(ctx context.Context) (account.SSOMode, bool, error) {
@@ -350,11 +351,19 @@ func (f *faultStore) SSOMode(ctx context.Context) (account.SSOMode, bool, error)
 }
 
 func (f *faultStore) SetSSOMode(ctx context.Context, mode account.SSOMode) error {
-	return f.commit(func(tx *memTx) error { return tx.SetSSOMode(ctx, mode) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.SetSSOMode(ctx, mode) })
+}
+
+func (f *faultStore) SessionPolicy(ctx context.Context) (account.SessionPolicy, bool, error) {
+	return f.view().SessionPolicy(ctx)
+}
+
+func (f *faultStore) SetSessionPolicy(ctx context.Context, p account.SessionPolicy) error {
+	return f.commit(func(tx *memstore.Tx) error { return tx.SetSessionPolicy(ctx, p) })
 }
 
 func (f *faultStore) CreateSession(ctx context.Context, sess *access.Session) error {
-	return f.commit(func(tx *memTx) error { return tx.CreateSession(ctx, sess) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.CreateSession(ctx, sess) })
 }
 
 func (f *faultStore) SessionByHash(ctx context.Context, h access.Hash) (*access.Session, bool, error) {
@@ -366,33 +375,33 @@ func (f *faultStore) SessionsByUserID(ctx context.Context, id int64) ([]access.S
 }
 
 func (f *faultStore) UpdateSessionActivity(ctx context.Context, h access.Hash, act access.SessionActivity) error {
-	return f.commit(func(tx *memTx) error { return tx.UpdateSessionActivity(ctx, h, act) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.UpdateSessionActivity(ctx, h, act) })
 }
 
 func (f *faultStore) RotateSession(ctx context.Context, rot account.Rotation) error {
-	return f.commit(func(tx *memTx) error { return tx.RotateSession(ctx, rot) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.RotateSession(ctx, rot) })
 }
 
 func (f *faultStore) UpdateSessionLabel(ctx context.Context, ref access.SessionRef, label string) error {
-	return f.commit(func(tx *memTx) error { return tx.UpdateSessionLabel(ctx, ref, label) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.UpdateSessionLabel(ctx, ref, label) })
 }
 
 func (f *faultStore) DeleteSession(ctx context.Context, ref access.SessionRef) error {
-	return f.commit(func(tx *memTx) error { return tx.DeleteSession(ctx, ref) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.DeleteSession(ctx, ref) })
 }
 
 func (f *faultStore) DeleteSessionByHash(ctx context.Context, h access.Hash) error {
-	return f.commit(func(tx *memTx) error { return tx.DeleteSessionByHash(ctx, h) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.DeleteSessionByHash(ctx, h) })
 }
 
 func (f *faultStore) DeleteUserSessions(ctx context.Context, id int64, except string) ([]string, error) {
 	var ids []string
-	err := f.commit(func(tx *memTx) (err error) { ids, err = tx.DeleteUserSessions(ctx, id, except); return err })
+	err := f.commit(func(tx *memstore.Tx) (err error) { ids, err = tx.DeleteUserSessions(ctx, id, except); return err })
 	return ids, err
 }
 
 func (f *faultStore) CreatePasskey(ctx context.Context, p *access.PasskeyCredential) error {
-	return f.commit(func(tx *memTx) error { return tx.CreatePasskey(ctx, p) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.CreatePasskey(ctx, p) })
 }
 
 func (f *faultStore) PasskeysByUserID(ctx context.Context, id int64) ([]access.PasskeyCredential, error) {
@@ -400,25 +409,25 @@ func (f *faultStore) PasskeysByUserID(ctx context.Context, id int64) ([]access.P
 }
 
 func (f *faultStore) UpdatePasskeyAfterLogin(ctx context.Context, id int64, cred []byte, upd access.PasskeyLoginUpdate) error {
-	return f.commit(func(tx *memTx) error { return tx.UpdatePasskeyAfterLogin(ctx, id, cred, upd) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.UpdatePasskeyAfterLogin(ctx, id, cred, upd) })
 }
 
 func (f *faultStore) RenamePasskey(ctx context.Context, ref access.PasskeyRef, name string) error {
-	return f.commit(func(tx *memTx) error { return tx.RenamePasskey(ctx, ref, name) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.RenamePasskey(ctx, ref, name) })
 }
 
 func (f *faultStore) DeletePasskey(ctx context.Context, ref access.PasskeyRef) error {
-	return f.commit(func(tx *memTx) error { return tx.DeletePasskey(ctx, ref) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.DeletePasskey(ctx, ref) })
 }
 
 func (f *faultStore) DeleteUserPasskeys(ctx context.Context, id int64) ([]int64, error) {
 	var ids []int64
-	err := f.commit(func(tx *memTx) (err error) { ids, err = tx.DeleteUserPasskeys(ctx, id); return err })
+	err := f.commit(func(tx *memstore.Tx) (err error) { ids, err = tx.DeleteUserPasskeys(ctx, id); return err })
 	return ids, err
 }
 
 func (f *faultStore) CreateAPIKey(ctx context.Context, k *access.Key) error {
-	return f.commit(func(tx *memTx) error { return tx.CreateAPIKey(ctx, k) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.CreateAPIKey(ctx, k) })
 }
 
 func (f *faultStore) APIKeyByHash(ctx context.Context, h access.Hash) (*access.Key, bool, error) {
@@ -434,29 +443,29 @@ func (f *faultStore) ListAPIKeys(ctx context.Context) ([]access.Key, error) {
 }
 
 func (f *faultStore) DeleteAPIKey(ctx context.Context, ref access.KeyRef) error {
-	return f.commit(func(tx *memTx) error { return tx.DeleteAPIKey(ctx, ref) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.DeleteAPIKey(ctx, ref) })
 }
 
 func (f *faultStore) DeleteUserAPIKeys(ctx context.Context, id int64) ([]int64, error) {
 	var ids []int64
-	err := f.commit(func(tx *memTx) (err error) { ids, err = tx.DeleteUserAPIKeys(ctx, id); return err })
+	err := f.commit(func(tx *memstore.Tx) (err error) { ids, err = tx.DeleteUserAPIKeys(ctx, id); return err })
 	return ids, err
 }
 
 func (f *faultStore) TouchAPIKey(ctx context.Context, id int64, h access.Hash, at time.Time) error {
-	return f.commit(func(tx *memTx) error { return tx.TouchAPIKey(ctx, id, h, at) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.TouchAPIKey(ctx, id, h, at) })
 }
 
 func (f *faultStore) UpdateAPIKeySecret(ctx context.Context, ref access.KeyRef, sec access.KeySecret) error {
-	return f.commit(func(tx *memTx) error { return tx.UpdateAPIKeySecret(ctx, ref, sec) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.UpdateAPIKeySecret(ctx, ref, sec) })
 }
 
 func (f *faultStore) UpdateAPIKeyLabel(ctx context.Context, ref access.KeyRef, label string) error {
-	return f.commit(func(tx *memTx) error { return tx.UpdateAPIKeyLabel(ctx, ref, label) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.UpdateAPIKeyLabel(ctx, ref, label) })
 }
 
 func (f *faultStore) CreateOneTimeToken(ctx context.Context, tok access.OneTimeToken) error {
-	return f.commit(func(tx *memTx) error { return tx.CreateOneTimeToken(ctx, tok) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.CreateOneTimeToken(ctx, tok) })
 }
 
 func (f *faultStore) OneTimeTokenByHash(ctx context.Context, h access.Hash) (access.OneTimeToken, bool, error) {
@@ -468,13 +477,13 @@ func (f *faultStore) ConsumeOneTimeToken(ctx context.Context, h access.Hash, now
 		tok   access.OneTimeToken
 		found bool
 	)
-	err := f.commit(func(tx *memTx) (err error) { tok, found, err = tx.ConsumeOneTimeToken(ctx, h, now); return err })
+	err := f.commit(func(tx *memstore.Tx) (err error) { tok, found, err = tx.ConsumeOneTimeToken(ctx, h, now); return err })
 	return tok, found, err
 }
 
 func (f *faultStore) DeleteOneTimeTokens(ctx context.Context, p access.TokenPurpose) (int, error) {
 	var n int
-	err := f.commit(func(tx *memTx) (err error) { n, err = tx.DeleteOneTimeTokens(ctx, p); return err })
+	err := f.commit(func(tx *memstore.Tx) (err error) { n, err = tx.DeleteOneTimeTokens(ctx, p); return err })
 	return n, err
 }
 
@@ -484,12 +493,12 @@ func (f *faultStore) LiveOneTimeTokens(ctx context.Context, ps []access.TokenPur
 
 func (f *faultStore) DeleteOneTimeTokensIssuedBy(ctx context.Context, ids []int64) (int, error) {
 	var n int
-	err := f.commit(func(tx *memTx) (err error) { n, err = tx.DeleteOneTimeTokensIssuedBy(ctx, ids); return err })
+	err := f.commit(func(tx *memstore.Tx) (err error) { n, err = tx.DeleteOneTimeTokensIssuedBy(ctx, ids); return err })
 	return n, err
 }
 
 func (f *faultStore) CreateKeyAttribution(ctx context.Context, a *access.KeyAttribution) error {
-	return f.commit(func(tx *memTx) error { return tx.CreateKeyAttribution(ctx, a) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.CreateKeyAttribution(ctx, a) })
 }
 
 func (f *faultStore) ListKeyAttributions(ctx context.Context) ([]access.KeyAttribution, error) {
@@ -501,7 +510,7 @@ func (f *faultStore) AuthFailure(ctx context.Context, ref account.FailureRef) (a
 }
 
 func (f *faultStore) PutAuthFailure(ctx context.Context, fc account.FailureCount) error {
-	return f.commit(func(tx *memTx) error { return tx.PutAuthFailure(ctx, fc) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.PutAuthFailure(ctx, fc) })
 }
 
 func (f *faultStore) UnreportedLocks(ctx context.Context) ([]account.FailureCount, error) {
@@ -509,21 +518,21 @@ func (f *faultStore) UnreportedLocks(ctx context.Context) ([]account.FailureCoun
 }
 
 func (f *faultStore) DeleteAuthFailure(ctx context.Context, ref account.FailureRef) error {
-	return f.commit(func(tx *memTx) error { return tx.DeleteAuthFailure(ctx, ref) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.DeleteAuthFailure(ctx, ref) })
 }
 
 func (f *faultStore) DeleteAuthFailures(ctx context.Context, name string, ms []access.Method) error {
-	return f.commit(func(tx *memTx) error { return tx.DeleteAuthFailures(ctx, name, ms) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.DeleteAuthFailures(ctx, name, ms) })
 }
 
 func (f *faultStore) PruneAuthFailures(ctx context.Context, keep []string) (int64, error) {
 	var n int64
-	err := f.commit(func(tx *memTx) (err error) { n, err = tx.PruneAuthFailures(ctx, keep); return err })
+	err := f.commit(func(tx *memstore.Tx) (err error) { n, err = tx.PruneAuthFailures(ctx, keep); return err })
 	return n, err
 }
 
 func (f *faultStore) AppendLog(ctx context.Context, e *account.LogEntry) error {
-	return f.commit(func(tx *memTx) error { return tx.AppendLog(ctx, e) })
+	return f.commit(func(tx *memstore.Tx) error { return tx.AppendLog(ctx, e) })
 }
 
 func (f *faultStore) ListLog(ctx context.Context, r account.LogRange) ([]account.LogEntry, error) {
@@ -532,7 +541,7 @@ func (f *faultStore) ListLog(ctx context.Context, r account.LogRange) ([]account
 
 func (f *faultStore) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
 	var n int
-	err := f.commit(func(tx *memTx) (err error) { n, err = tx.PruneLog(ctx, p); return err })
+	err := f.commit(func(tx *memstore.Tx) (err error) { n, err = tx.PruneLog(ctx, p); return err })
 	return n, err
 }
 

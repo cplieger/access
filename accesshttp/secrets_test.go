@@ -13,7 +13,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesshttp"
-	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 )
@@ -84,9 +84,9 @@ func (a *recordingAccount) RemovePassword(_ context.Context, _ account.Client, _
 	return account.Issued{}, nil
 }
 
-func newService(t *testing.T) (*account.Service, *access.Authenticator, *accesstest.MemStore) {
+func newService(t *testing.T) (*account.Service, *access.Authenticator, *fixturestore.Store) {
 	t.Helper()
-	mem := accesstest.NewMemStore()
+	mem := fixturestore.New()
 	authn, err := access.New(mem, access.Config{})
 	if err != nil {
 		t.Fatal(err)

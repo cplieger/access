@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -544,6 +545,30 @@ func TestRouteAuthSessions(t *testing.T) {
 			t.Errorf("sessions %+v, want both of alice's with only the caller's current", views)
 		}
 	})
+	// device names each session's stored User-Agent in access.AgentLabel's
+	// words, present when the session stored none.
+	t.Run("device", func(t *testing.T) {
+		e := newEnv(t, envOptions{})
+		cookie := e.aliceSession(t)
+		firefox, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, UserAgent: firefoxLinux}, account.Credentials{Username: "alice", Password: access.NewSecret(testPassword)}))
+		if err != nil {
+			t.Fatalf("PasswordLogin: %v", err)
+		}
+		w := do(e.route(t, "authSessions"), e.post(t, "authSessions", "", cookie))
+		var raw []map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("authSessions = %d %s, %v", w.Code, w.Body, err)
+		}
+		want := map[string]string{e.sessionIDOf(t, cookie): "a browser", firefox.Session.ID: "Firefox on Linux"}
+		got := map[string]string{}
+		for _, v := range raw {
+			id, _ := v["id"].(string)
+			got[id], _ = v["device"].(string)
+		}
+		if !maps.Equal(got, want) {
+			t.Errorf("devices %v, want %v", got, want)
+		}
+	})
 }
 
 // TestSessionViewDeadlines: each listed session's deadlines are
@@ -644,8 +669,8 @@ func (e *env) mintKey(t testing.TB, name string, in account.NewKey) account.Crea
 	return created
 }
 
-// bearer is r carrying key as its Bearer credential.
-func bearer(r *http.Request, key access.Secret) *http.Request {
+// withBearer is r carrying key as its Bearer credential.
+func withBearer(r *http.Request, key access.Secret) *http.Request {
 	r.Header.Set("Authorization", "Bearer "+key.Reveal())
 	return r
 }
@@ -774,7 +799,7 @@ func TestRouteAuthKeyRotate(t *testing.T) {
 		if p := e.keyPrincipal(t, old.Plaintext); p.KeyID != old.Key.ID {
 			t.Errorf("the old secret authenticates key %d, want %d through the overlap", p.KeyID, old.Key.ID)
 		}
-		e.keyPrincipal(t, access.NewSecret(rotated.Key))
+		e.keyUsed(t, access.NewSecret(rotated.Key))
 		sessionName, _ := e.names()
 		views := decoded[[]KeyView](t, e, do(e.route(t, "authKeys"), e.post(t, "authKeys", "", cookieNamed(w, sessionName))), http.StatusOK)
 		if len(views) != 1 || !views[0].PreviousUntil.IsZero() || views[0].LastUsedAt.IsZero() {
@@ -795,7 +820,7 @@ func TestRouteAuthKeyRotate(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.aliceSession(t)
 		key := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
-		r := bearer(e.at(t, "authKeyRotate", strconv.FormatInt(key.Key.ID, 10), ""), key.Plaintext)
+		r := withBearer(e.at(t, "authKeyRotate", strconv.FormatInt(key.Key.ID, 10), ""), key.Plaintext)
 		e.requireRefused(t, do(e.route(t, "authKeyRotate"), r), access.CodePersonRequired)
 	})
 }

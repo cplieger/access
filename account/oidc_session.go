@@ -27,13 +27,11 @@ func ownsSession(p access.Principal, userID int64, sessionID string, digest []by
 }
 
 // sessionProof is a verified link or step-up waiting for its commit: the
-// flow's intent, user and session, the proven identity and its sign-in
-// time (proofTime of the verified auth_time); admits decides
-// OIDCAdmission under the Rules the commit reads.
+// flow's intent, user and session, the verified claims and their sign-in
+// time (proofTime of the verified auth_time).
 type sessionProof struct {
 	at        time.Time
-	admits    func(*Rules) (bool, error)
-	identity  access.OIDCIdentity
+	claims    *wiring.OIDCClaims
 	sessionID string
 	intent    wiring.OIDCIntent
 	userID    int64
@@ -57,7 +55,7 @@ func (s *Service) sessionCallback(ctx context.Context, r *opRules, c Client, p a
 		return OIDCOutcome{}, ErrSessionGone
 	}
 	proof := sessionProof{
-		at: proofTime(claims.AuthTime, s.now()), admits: admitsClaims(claims), identity: claims.Identity,
+		at: proofTime(claims.AuthTime, s.now()), claims: claims,
 		sessionID: flow.SessionID, intent: flow.Intent, userID: flow.UserID,
 	}
 	return s.commitSessionProof(ctx, r, c, p.SessionTokenHash(), &proof)
@@ -131,7 +129,7 @@ func (s *Service) proofSession(ctx context.Context, tx Tx, proof *sessionProof, 
 func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the request's Client
 	var l linked
 	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
-		r, err := s.admittedIn(begun.oidc.Binding, proof.admits)
+		r, err := s.admittedIn(begun.oidc.Binding, admitsClaims(proof.claims))
 		if err != nil {
 			return err
 		}
@@ -144,7 +142,7 @@ func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash
 			return refuse(access.ErrRecentAuthRequired)
 		}
 		ls := linkSession{sess: sess, expect: hash, at: proof.at}
-		if err := s.linkIn(ctx, tx, sessionActor(u, sess), u, ls, proof.identity, &l); err != nil {
+		if err := s.linkIn(ctx, tx, sessionActor(u, sess), u, ls, proof.claims.Identity, &l); err != nil {
 			return err
 		}
 		s.addLinked(j, &l)
@@ -160,16 +158,18 @@ func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash
 // commitStepUp re-proves proof's user by its linked identity in one
 // Update, admitted under the Rules read there (admittedIn): the session
 // check, the identity equal to the user's non-zero link (else
-// ErrInvalidCredentials), then a rotation by hash to MethodOIDC and proof's
-// sign-in time, with a device cookie that keeps the ID of c.Device when that
-// is valid for the user.
+// ErrInvalidCredentials), the role synced where SyncRole applies, ending
+// the user's other sessions on a change, then a rotation by hash to
+// MethodOIDC and proof's sign-in time, with a device cookie that keeps the
+// ID of c.Device when that is valid for the user.
 func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the request's Client
 	var (
 		user *access.User
 		rot  rotated
 	)
 	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
-		if _, err := s.admittedIn(begun.oidc.Binding, proof.admits); err != nil {
+		r, err := s.admittedIn(begun.oidc.Binding, admitsClaims(proof.claims))
+		if err != nil {
 			return err
 		}
 		u, sess, err := s.proofSession(ctx, tx, proof, hash)
@@ -177,8 +177,11 @@ func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, ha
 			return err
 		}
 		j.actorSession(sess)
-		if u.OIDC.IsZero() || u.OIDC != proof.identity {
+		if u.OIDC.IsZero() || u.OIDC != proof.claims.Identity {
 			return refuse(ErrInvalidCredentials)
+		}
+		if syncErr := s.stepUpSyncIn(ctx, tx, j, &r.Provisioning, u, sess.ID, proof.claims); syncErr != nil {
+			return syncErr
 		}
 		user = u
 		if rot, err = rotateSession(ctx, tx, sess, hash, access.MethodOIDC, proof.at); err != nil {
@@ -193,4 +196,18 @@ func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, ha
 	}
 	device := s.deviceCookie(user.Username, c)
 	return OIDCOutcome{Kind: OutcomeSteppedUp, Issued: Issued{Token: rot.token, DeviceCookie: device, Session: rot.session}}, nil
+}
+
+// stepUpSyncIn syncs u's role to p's mapping of claims inside tx where p's
+// SyncRole applies to u, ending every other session of u than stepped on a
+// change, and journals it in j.
+func (s *Service) stepUpSyncIn(ctx context.Context, tx Tx, j *journal, p *Provisioning, u *access.User, stepped string, claims *wiring.OIDCClaims) error {
+	if !p.syncs(u) {
+		return nil
+	}
+	synced, err := s.syncRoleTo(ctx, tx, u, p.role(*claims), stepped)
+	if synced != nil {
+		j.add(*synced)
+	}
+	return err
 }

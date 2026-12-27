@@ -13,6 +13,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
 )
@@ -142,7 +143,7 @@ func TestNoCredentialOverPlainHTTPMounted(t *testing.T) {
 	activity := stored(t).LastActivity
 	send := func(t *testing.T, rt Route, body string, edit func(*http.Request)) outcome {
 		t.Helper()
-		path := strings.ReplaceAll(rt.Path, "{id}", censusPathValue(t, rt))
+		path := censusPath(t, rt)
 		r := requestAt(plainOrigin, path, rt, body, cookie)
 		reads := &atomic.Int64{}
 		r.Body = readCounter{r: strings.NewReader(body), reads: reads}
@@ -214,7 +215,7 @@ func TestPlainRequestPresentsNoCookie(t *testing.T) {
 	cs := &countingStore{mark: plainCall{}}
 	spy := presentedSpy{states: &recorded[account.Client]{}, ops: &recorded[string]{}}
 	e := newEnv(t, envOptions{
-		store: func(m *accesstest.MemStore) account.Store {
+		store: func(m *fixturestore.Store) account.Store {
 			cs.wrap(m)
 			cs.seen = func(ctx context.Context, call string, _ bool) {
 				if ctx.Value(plainCall{}) != nil && strings.Contains(call, "Session") {
@@ -237,7 +238,7 @@ func TestPlainRequestPresentsNoCookie(t *testing.T) {
 	device := &http.Cookie{Name: dc.CookieName(), Value: "test-device"}
 	for _, rt := range e.h.Routes() {
 		t.Run(rt.Name, func(t *testing.T) {
-			path := strings.ReplaceAll(rt.Path, "{id}", censusPathValue(t, rt))
+			path := censusPath(t, rt)
 			r := requestAt(plainOrigin, path, rt, censusBody(t, rt), session, device)
 			r = r.WithContext(context.WithValue(r.Context(), plainCall{}, true))
 			ops, states := len(spy.ops.all()), len(spy.states.all())
@@ -260,5 +261,38 @@ func TestPlainRequestPresentsNoCookie(t *testing.T) {
 	}
 	if !e.authenticates(t, session) {
 		t.Error("the presented session ended over plain HTTP, want it kept")
+	}
+}
+
+// TestPlainDecidedBeforeOrigin pins standard rule 5.1's order: the
+// transport is decided before any other check, so a plain request that
+// proves no origin, sending neither Sec-Fetch-Site nor Origin, gets 403
+// auth_https_required on every unsafe route, never auth_cross_origin (rule
+// 11.3's refusal), and reaches no audit event (rule 10.5). ASVS 5.0
+// V12.2.1.
+func TestPlainDecidedBeforeOrigin(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	e.createUser(t, "alice", access.RoleUser)
+	cookie := e.signedInNow(t, "alice")
+	checked := 0
+	for _, rt := range e.h.Routes() {
+		if rt.Method == http.MethodGet || specNamed(t, rt.Name).plainOK {
+			continue
+		}
+		checked++
+		t.Run(rt.Name, func(t *testing.T) {
+			path := censusPath(t, rt)
+			r := requestAt(plainOrigin, path, rt, censusBody(t, rt), cookie)
+			r.Header.Del("Sec-Fetch-Site")
+			r.Header.Del("Origin")
+			audits := len(e.audits.all())
+			requireHTTPSRequired(t, e.observe(t, rt, r))
+			if ev := e.audits.all()[audits:]; len(ev) != 0 {
+				t.Errorf("audit %+v, want none", ev)
+			}
+		})
+	}
+	if checked < 50 {
+		t.Errorf("%d unsafe routes checked, want every one", checked)
 	}
 }

@@ -20,6 +20,7 @@ type accountAPI interface {
 	ManageUsersScope() string
 	CreateKeysScope() string
 	RequireRecentAuth(p access.Principal) error
+	RequireRecentFullAuth(p access.Principal) error
 	RequireKeyScope(p access.Principal, scope string) error
 	RequireKeyPermission(p access.Principal, scope string) error
 
@@ -95,6 +96,10 @@ type accountAPI interface {
 	CreateInvite(ctx context.Context, p access.Principal, in account.NewUser, ttl time.Duration) (account.IssuedToken, error)
 	AllAPIKeys(ctx context.Context, a account.Actor) ([]account.ListedKey, error)
 	RevokeAnyAPIKey(ctx context.Context, a account.Actor, id int64) error
+	UserSessions(ctx context.Context, a account.Actor, userID int64) ([]access.Session, error)
+	RevokeUserSessions(ctx context.Context, a account.Actor, userID int64, sessionID string) (int, error)
+	UserPasskeys(ctx context.Context, a account.Actor, userID int64) ([]account.Passkey, error)
+	RemoveUserPasskey(ctx context.Context, a account.Actor, userID, passkeyID int64) error
 	Tokens(ctx context.Context, p access.Principal) ([]account.ListedToken, error)
 	SecurityLog(ctx context.Context, p access.Principal, f account.LogFilter) (account.LogPage, error)
 }

@@ -136,6 +136,7 @@ const bindings: Readonly<Record<string, Binding>> = {
     credential: true,
   },
   authLogout: { method: "logout", call: (c) => c.logout() },
+  authOIDCStartSignIn: { method: "oidcStartSignIn", call: (c, b) => c.oidcStartSignIn(b) },
   authOIDCStartLink: { method: "oidcStartLink", call: (c, b) => c.oidcStartLink(b) },
   authOIDCStartStepUp: { method: "oidcStartStepUp", call: (c, b) => c.oidcStartStepUp(b) },
   authOIDCStartConfirm: { method: "oidcStartConfirm", call: (c, b) => c.oidcStartConfirm(b) },
@@ -227,6 +228,20 @@ const bindings: Readonly<Record<string, Binding>> = {
   authAdminInvite: { method: "adminInvite", call: (c, b) => c.adminInvite(b) },
   authAdminKeys: { method: "adminKeys", call: (c) => c.adminKeys() },
   authAdminKeyRevoke: { method: "adminRevokeKey", call: (c) => c.adminRevokeKey(7) },
+  authAdminUserSessions: { method: "adminSessions", call: (c) => c.adminSessions(7) },
+  authAdminUserSessionsRevoke: {
+    method: "adminRevokeSessions",
+    call: (c) => c.adminRevokeSessions(7),
+  },
+  authAdminUserSessionRevoke: {
+    method: "adminRevokeSession",
+    call: (c) => c.adminRevokeSession(7, "8"),
+  },
+  authAdminUserPasskeys: { method: "adminPasskeys", call: (c) => c.adminPasskeys(7) },
+  authAdminUserPasskeyRemove: {
+    method: "adminRemovePasskey",
+    call: (c) => c.adminRemovePasskey(7, 8),
+  },
   authAdminTokens: { method: "adminTokens", call: (c) => c.adminTokens() },
   authAdminSecurityLog: { method: "adminSecurityLog", call: (c) => c.adminSecurityLog() },
 };
@@ -248,7 +263,8 @@ function expectedPath(r: WireRoute): string {
   return r.path
     .replace("{prefix}", PREFIX)
     .replace("{oidcPrefix}", OIDC_PREFIX)
-    .replace("{id}", "7");
+    .replace("{id}", "7")
+    .replace("{item}", "8");
 }
 
 function responseBody(r: WireRoute, b: Binding): unknown {
@@ -324,8 +340,8 @@ describe("the route table", () => {
     const methods = Object.keys(client).filter(
       (k) => typeof client[k as keyof AuthClient] === "function",
     );
-    expect(methods).toHaveLength(71);
-    expect(jsonRoutes).toHaveLength(71);
+    expect(methods).toHaveLength(77);
+    expect(jsonRoutes).toHaveLength(77);
     expect(Object.keys(bindings).sort()).toEqual(jsonRoutes.map((r) => r.name).sort());
     expect(
       Object.values(bindings)
@@ -335,13 +351,10 @@ describe("the route table", () => {
     expect(new Set(routes.map((r) => r.name)).size).toBe(routes.length);
   });
 
-  it("leaves only the two OIDC navigations to oidcSignInURL and the IdP", () => {
-    expect(
-      routes
-        .filter((r) => r.kind === "redirect")
-        .map((r) => r.name)
-        .sort(),
-    ).toEqual(["authOIDCCallback", "authOIDCStartSignIn"]);
+  it("leaves only the OIDC callback, the identity provider's navigation, as a redirect", () => {
+    expect(routes.filter((r) => r.kind === "redirect").map((r) => r.name)).toEqual([
+      "authOIDCCallback",
+    ]);
   });
 
   it("has no two routes on one method and path", () => {

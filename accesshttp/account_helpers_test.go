@@ -359,6 +359,22 @@ func (s stubAccount) RevokeAnyAPIKey(ctx context.Context, a account.Actor, id in
 	return stubbedErr(s, "RevokeAnyAPIKey", func() error { return s.accountAPI.RevokeAnyAPIKey(ctx, a, id) })
 }
 
+func (s stubAccount) UserSessions(ctx context.Context, a account.Actor, userID int64) ([]access.Session, error) {
+	return stubbed(s, "UserSessions", func() ([]access.Session, error) { return s.accountAPI.UserSessions(ctx, a, userID) })
+}
+
+func (s stubAccount) RevokeUserSessions(ctx context.Context, a account.Actor, userID int64, sessionID string) (int, error) {
+	return stubbed(s, "RevokeUserSessions", func() (int, error) { return s.accountAPI.RevokeUserSessions(ctx, a, userID, sessionID) })
+}
+
+func (s stubAccount) UserPasskeys(ctx context.Context, a account.Actor, userID int64) ([]account.Passkey, error) {
+	return stubbed(s, "UserPasskeys", func() ([]account.Passkey, error) { return s.accountAPI.UserPasskeys(ctx, a, userID) })
+}
+
+func (s stubAccount) RemoveUserPasskey(ctx context.Context, a account.Actor, userID, passkeyID int64) error {
+	return stubbedErr(s, "RemoveUserPasskey", func() error { return s.accountAPI.RemoveUserPasskey(ctx, a, userID, passkeyID) })
+}
+
 func (s stubAccount) Tokens(ctx context.Context, p access.Principal) ([]account.ListedToken, error) {
 	return stubbed(s, "Tokens", func() ([]account.ListedToken, error) { return s.accountAPI.Tokens(ctx, p) })
 }

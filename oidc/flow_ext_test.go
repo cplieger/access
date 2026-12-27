@@ -43,7 +43,7 @@ var (
 	stepUp = wiring.OIDCBegin{Intent: wiring.OIDCStepUp, SessionID: "session-2", SessionDigest: []byte("digest-2"), UserID: 9, Redirect: "/keys?new=1"}
 	invite = wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: []byte(strings.Repeat("0f", oidc.MaxInviteHashBytes/2)), Redirect: "/welcome"}
 	// confirm re-proves the default IdP's subject.
-	confirm  = wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: accesstest.DefaultIdPSubject, Redirect: "/"}
+	confirm  = wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: accesstest.DefaultIdPSubject, Attempt: "attempt-1", Redirect: "/"}
 	recovery = wiring.OIDCBegin{Intent: wiring.OIDCRecover, Redirect: "/"}
 )
 
@@ -171,7 +171,7 @@ func (b *browser) run(idp *accesstest.IdP, p *oidc.Provider, req wiring.OIDCBegi
 // returned.
 func wantFlow(t *testing.T, got wiring.OIDCFlow, req wiring.OIDCBegin) {
 	t.Helper()
-	if got.Intent != req.Intent || got.SessionID != req.SessionID || !bytes.Equal(got.SessionDigest, req.SessionDigest) || got.UserID != req.UserID || got.Redirect != req.Redirect || !bytes.Equal(got.InviteHash, req.InviteHash) || got.Subject != req.Subject || got.BeganAt.IsZero() {
+	if got.Intent != req.Intent || got.SessionID != req.SessionID || !bytes.Equal(got.SessionDigest, req.SessionDigest) || got.UserID != req.UserID || got.Redirect != req.Redirect || !bytes.Equal(got.InviteHash, req.InviteHash) || got.Subject != req.Subject || got.Attempt != req.Attempt || got.BeganAt.IsZero() {
 		t.Errorf("Flow = %+v, want the sealed %+v", got, req)
 	}
 }
@@ -510,12 +510,11 @@ func flowCookie(t *testing.T) {
 			wantZeroFlow(t, f)
 		})
 	}
-	t.Run("cleared_on_every_outcome", func(t *testing.T) {
+	t.Run("cleared_on_every_outcome_of_its_state", func(t *testing.T) {
 		t.Parallel()
 		p := mustProvider(t, configFor(idp))
 		outcomes := map[string]func(*access.OIDCCallback, *browser){
 			"success":        func(*access.OIDCCallback, *browser) {},
-			"state_mismatch": func(cb *access.OIDCCallback, _ *browser) { cb.State = "x" },
 			"provider_error": func(cb *access.OIDCCallback, _ *browser) { cb.Code, cb.Error = "", "access_denied" },
 			"bad_code":       func(cb *access.OIDCCallback, _ *browser) { cb.Code = "not-a-code" },
 			"missing_cookie": func(_ *access.OIDCCallback, b *browser) { b.jar, _ = cookiejar.New(nil) },
@@ -679,23 +678,71 @@ func flowReauthentication(t *testing.T) {
 			})
 		})
 	}
-	t.Run("signin_sends_neither", func(t *testing.T) {
+	// OpenID Connect Core 1.0 §3.1.2.1 (max_age: an elapsed time greater
+	// than it makes the provider sign the person in again) and Core 1.0 §2
+	// (auth_time is required once max_age is sent): a sign-in asks for a
+	// provider sign-in at most 86400 s old, forces nothing sooner, and
+	// refuses an answer that states none or an older one.
+	t.Run("signin_max_age", func(t *testing.T) {
 		t.Parallel()
-		idp := accesstest.NewIdP(t, accesstest.IdPOptions{OmitAuthTime: true})
+		idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 		if f := newBrowser(t).run(idp, mustProvider(t, configFor(idp)), signIn); f.err != nil {
-			t.Fatalf("a sign-in without auth_time: Finish = %v, want nil", f.err)
+			t.Fatalf("Finish = %v, want nil", f.err)
 		}
 		q := idp.Authorizations()[0]
-		if q.Has("max_age") || q.Has("prompt") {
-			t.Errorf("sign-in authorize request %v carries max_age or prompt", q)
+		if q.Get("max_age") != "86400" || q.Has("prompt") {
+			t.Errorf("sign-in authorize request %v, want max_age=86400 and no prompt", q)
 		}
 	})
+	for name, tc := range map[string]struct {
+		after   time.Duration
+		renewed bool
+	}{
+		"signin_provider_session_a_day_old": {after: 24*time.Hour + time.Second, renewed: true},
+		"signin_provider_session_23h_old":   {after: 23 * time.Hour},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := newClock()
+			signedIn := c.now()
+			idp := accesstest.NewIdP(t, accesstest.IdPOptions{Now: c.now})
+			cfg := configFor(idp)
+			cfg.Now = c.now
+			p := mustProvider(t, cfg)
+			c.add(tc.after)
+			f := newBrowser(t).run(idp, p, signIn)
+			if f.err != nil {
+				t.Fatalf("Finish = %v, want nil", f.err)
+			}
+			want := signedIn
+			if tc.renewed {
+				want = c.now()
+			}
+			if f.claims.AuthTime.Unix() != want.Unix() {
+				t.Errorf("AuthTime = %v, want %v", f.claims.AuthTime, want)
+			}
+		})
+	}
+	for name, opts := range map[string]accesstest.IdPOptions{
+		"signin_no_auth_time":      {OmitAuthTime: true},
+		"signin_auth_time_too_old": {AuthTimeOffset: -24*time.Hour - time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			idp := accesstest.NewIdP(t, opts)
+			f := newBrowser(t).run(idp, mustProvider(t, configFor(idp)), signIn)
+			if !errors.Is(f.err, access.ErrOIDCStaleAuthentication) {
+				t.Fatalf("Finish = %v, want ErrOIDCStaleAuthentication", f.err)
+			}
+			wantFlow(t, f.flow, signIn)
+		})
+	}
 }
 
 func flowBeginGuard(t *testing.T) {
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 	p := mustProvider(t, configFor(idp))
-	for _, req := range []wiring.OIDCBegin{link, stepUp, invite, confirm, recovery} {
+	for _, req := range []wiring.OIDCBegin{signIn, link, stepUp, invite, confirm, recovery} {
 		for _, site := range []string{"cross-site", "same-site", "none"} {
 			t.Run(string(req.Intent)+"_"+site, func(t *testing.T) {
 				t.Parallel()
@@ -714,12 +761,6 @@ func flowBeginGuard(t *testing.T) {
 			})
 		}
 	}
-	t.Run("signin_cross-site", func(t *testing.T) {
-		t.Parallel()
-		if _, _, err := newBrowser(t).begin(p, signIn, http.Header{"Sec-Fetch-Site": {"cross-site"}}); err != nil {
-			t.Errorf("a cross-site sign-in: Begin = %v, want nil", err)
-		}
-	})
 	t.Run("request_shape", func(t *testing.T) {
 		t.Parallel()
 		for name, req := range map[string]wiring.OIDCBegin{
@@ -1635,7 +1676,7 @@ func (ft *forgeTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	header, _ := json.Marshal(map[string]any{"alg": "RS256", "typ": "JWT", "kid": ft.kid, "jwk": publicJWK(&ft.key.PublicKey, ft.kid)})
 	payload, _ := json.Marshal(map[string]any{
 		"iss": ft.idp.Issuer(), "sub": accesstest.DefaultIdPSubject, "aud": ft.idp.ClientID(),
-		"iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(), "nonce": auths[len(auths)-1].Get("nonce"),
+		"iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(), "auth_time": now.Unix(), "nonce": auths[len(auths)-1].Get("nonce"),
 	})
 	input := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payload)
 	digest := sha256.Sum256([]byte(input))
@@ -1726,9 +1767,10 @@ func captureLogs(t *testing.T) *bytes.Buffer {
 	return &buf
 }
 
-// TestProviderLogger: a JWKS re-read that fails keeps the cached set and
-// WARNs on Config.Logger, or, when it is nil, on slog.Default as it stands
-// at the re-read, not at NewProvider.
+// TestProviderLogger: a JWKS re-read that fails keeps the cached set, answers
+// the token it was for with the re-read's error, and WARNs on Config.Logger,
+// or, when it is nil, on slog.Default as it stands at the re-read, not at
+// NewProvider.
 func TestProviderLogger(t *testing.T) { //nolint:paralleltest // swaps slog.Default
 	for name, own := range map[string]bool{"config_logger": true, "nil_is_default_at_call_time": false} {
 		t.Run(name, func(t *testing.T) {
@@ -1758,8 +1800,8 @@ func TestProviderLogger(t *testing.T) { //nolint:paralleltest // swaps slog.Defa
 			deflt := captureLogs(t)
 			failing.Store(true)
 			idp.Load().RotateKey()
-			if f := newBrowser(t).run(idp.Load(), p, signIn); !errors.Is(f.err, access.ErrOIDCTokenInvalid) {
-				t.Errorf("a new kid while the JWKS fails: Finish = %v, want ErrOIDCTokenInvalid", f.err)
+			if f := newBrowser(t).run(idp.Load(), p, signIn); !isDiscoveryStatus(f.err, http.StatusInternalServerError) || errors.Is(f.err, access.ErrOIDCTokenInvalid) {
+				t.Errorf("a new kid while the JWKS fails: Finish = %v, want the re-read's *access.OIDCDiscoveryError with Status 500, not ErrOIDCTokenInvalid", f.err)
 			}
 			if f := newBrowser(t).run(idp.Load(), p, signIn); !errors.Is(f.err, access.ErrOIDCTokenInvalid) {
 				t.Errorf("a second sign-in within the gate: Finish = %v, want ErrOIDCTokenInvalid", f.err)
@@ -1838,7 +1880,7 @@ func TestBeginConfirm(t *testing.T) {
 		t.Parallel()
 		subject := strings.Repeat("~", 255)
 		idp := accesstest.NewIdP(t, accesstest.IdPOptions{Subject: &subject})
-		req := wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: subject, Redirect: "/"}
+		req := wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: subject, Attempt: strings.Repeat("a", 32), Redirect: "/"}
 		f := newBrowser(t).run(idp, mustProvider(t, configFor(idp)), req)
 		if f.err != nil {
 			t.Fatalf("Finish: %v", f.err)
@@ -1850,14 +1892,17 @@ func TestBeginConfirm(t *testing.T) {
 		idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 		p := mustProvider(t, configFor(idp))
 		for name, req := range map[string]wiring.OIDCBegin{
-			"no subject":            {Intent: wiring.OIDCConfirm},
-			"subject over 255":      {Intent: wiring.OIDCConfirm, Subject: strings.Repeat("a", 256)},
-			"control byte":          {Intent: wiring.OIDCConfirm, Subject: "ali\x00ce"},
-			"delete byte":           {Intent: wiring.OIDCConfirm, Subject: "ali\x7fce"},
-			"not ASCII":             {Intent: wiring.OIDCConfirm, Subject: "alicé"},
-			"with a session":        {Intent: wiring.OIDCConfirm, Subject: "alice", SessionID: "s", UserID: 1},
-			"with a user":           {Intent: wiring.OIDCConfirm, Subject: "alice", UserID: 1},
-			"with an invite":        {Intent: wiring.OIDCConfirm, Subject: "alice", InviteHash: invite.InviteHash},
+			"no subject":            {Intent: wiring.OIDCConfirm, Attempt: "a"},
+			"no attempt":            {Intent: wiring.OIDCConfirm, Subject: "alice"},
+			"attempt over 32":       {Intent: wiring.OIDCConfirm, Subject: "alice", Attempt: strings.Repeat("a", 33)},
+			"subject over 255":      {Intent: wiring.OIDCConfirm, Subject: strings.Repeat("a", 256), Attempt: "a"},
+			"control byte":          {Intent: wiring.OIDCConfirm, Subject: "ali\x00ce", Attempt: "a"},
+			"delete byte":           {Intent: wiring.OIDCConfirm, Subject: "ali\x7fce", Attempt: "a"},
+			"not ASCII":             {Intent: wiring.OIDCConfirm, Subject: "alicé", Attempt: "a"},
+			"with a session":        {Intent: wiring.OIDCConfirm, Subject: "alice", Attempt: "a", SessionID: "s", UserID: 1},
+			"with a user":           {Intent: wiring.OIDCConfirm, Subject: "alice", Attempt: "a", UserID: 1},
+			"with an invite":        {Intent: wiring.OIDCConfirm, Subject: "alice", Attempt: "a", InviteHash: invite.InviteHash},
+			"sign-in with attempt":  {Intent: wiring.OIDCSignIn, Attempt: "a"},
 			"sign-in with subject":  {Intent: wiring.OIDCSignIn, Subject: "alice"},
 			"step-up with subject":  {Intent: wiring.OIDCStepUp, SessionID: "s", SessionDigest: []byte("d"), UserID: 1, Subject: "alice"},
 			"invite with subject":   {Intent: wiring.OIDCInvite, InviteHash: invite.InviteHash, Subject: "alice"},
@@ -1868,4 +1913,41 @@ func TestBeginConfirm(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestStaleCallbackKeepsTheCurrentFlow: state binds a callback to the flow
+// its browser began (RFC 6749 section 10.12,
+// OpenID Connect Core 1.0 section 3.1.2.1), so a callback carrying an
+// earlier flow's state is refused and changes nothing of the flow begun
+// last, which still finishes.
+func TestStaleCallbackKeepsTheCurrentFlow(t *testing.T) {
+	t.Parallel()
+	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
+	p := mustProvider(t, configFor(idp))
+	b := newBrowser(t)
+	authA, _, err := b.begin(p, signIn, nil)
+	if err != nil {
+		t.Fatalf("Begin A: %v", err)
+	}
+	cbA, locA := b.authorize(idp, authA)
+	authB, _, err := b.begin(p, signIn, nil)
+	if err != nil {
+		t.Fatalf("Begin B: %v", err)
+	}
+	cbB, locB := b.authorize(idp, authB)
+	stale := b.finish(p, cbA, locA.String())
+	if !errors.Is(stale.err, access.ErrOIDCFlowInvalid) {
+		t.Fatalf("Finish with the earlier flow's state = %v, want ErrOIDCFlowInvalid", stale.err)
+	}
+	if set := stale.resp.Cookies(); len(set) != 0 {
+		t.Errorf("the stale callback set %v, want no cookie touched", set)
+	}
+	if f := b.finish(p, cbB, locB.String()); f.err != nil || !cleared(f.resp, b.flowCookie()) {
+		t.Errorf("Finish of the flow begun last = %v, cleared %t; want nil and the cookie cleared", f.err, cleared(f.resp, b.flowCookie()))
+	}
+}
+
+func isDiscoveryStatus(err error, status int) bool {
+	de, ok := errors.AsType[*access.OIDCDiscoveryError](err)
+	return ok && de.Status == status
 }

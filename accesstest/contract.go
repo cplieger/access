@@ -1,3 +1,8 @@
+// Package accesstest supports tests of access and its stores:
+// [StoreContract] runs account's store contract against any store,
+// [ResolverKit] checks a client-address resolver, and [IdP] and the
+// software passkey stand in for an identity provider and an authenticator.
+// The store itself is in accesstest/fixturestore.
 package accesstest
 
 import (
@@ -38,8 +43,8 @@ type ContractConfig struct {
 	// Reopen closes old, a store newStore made and the suite wrote to, and
 	// returns a store over the same medium; rule 20's fidelity case, rule
 	// 14's deleted-set case, rule 17's never-reused cases for users and
-	// keys, rule 22's Seq and stats cases and rule 26's mode case run
-	// across it. Nil skips those subtests.
+	// keys, rule 22's Seq and stats cases, rule 26's mode case and rule
+	// 27's session policy case run across it. Nil skips those subtests.
 	Reopen func(t *testing.T, old account.Store) account.Store
 }
 
@@ -148,6 +153,7 @@ func (c *contract) rules(t *testing.T) {
 		{c.userRecords, "rule_24_user_records"},
 		{c.waitingUsers, "rule_25_waiting_users"},
 		{c.ssoMode, "rule_26_sso_mode"},
+		{c.sessionPolicy, "rule_27_session_policy"},
 	} {
 		if !c.viaTx || !storeOnly[r.name] {
 			t.Run(r.name, r.run)

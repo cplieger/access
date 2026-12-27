@@ -68,7 +68,7 @@ func (e *env) fillEnrolments(t testing.TB) {
 	cfg := e.authn.Cookie()
 	for i, token := range tokens {
 		// A passive read writes no session activity, each write being a
-		// copy of the whole MemStore.
+		// copy of the whole fixture store.
 		r := httptest.NewRequestWithContext(access.Passive(t.Context()), http.MethodGet, testOrigin+"/", http.NoBody)
 		r.AddCookie(&http.Cookie{Name: cfg.CookieName(), Value: token.Reveal()})
 		p, err := e.authn.Authenticate(r)
@@ -215,6 +215,16 @@ func addCodeStepScenarios(out map[scenarioKey]scenario) {
 		secret := e.giveTOTP(t, "alice", access.NewEphemeralSealer())
 		return post(t, e, e.pendingTicket(t, "alice"), codeNow(secret))
 	}}
+	// An unlock's second-factor step whose set-credential step the app then
+	// leaves empty: password sign-in off and no passkey wired.
+	emptied := &atomic.Bool{}
+	out[scenarioKey{route, access.CodeForbidden}] = scenario{opts: with(totpOn, flag(emptied, func(r *account.Rules) { r.DisablePasswordLogin = true })), arrange: func(t *testing.T, e *env) *http.Request {
+		e.createUser(t, "alice", access.RoleUser)
+		secret := e.giveTOTP(t, "alice", e.sealer)
+		ticket := e.keptFactorTicket(t, "alice")
+		emptied.Store(true)
+		return post(t, e, ticket, codeNow(secret))
+	}}
 	off := &atomic.Bool{}
 	out[scenarioKey{route, access.CodeTOTPDisabled}] = scenario{opts: with(totpOn, flag(off, func(r *account.Rules) { r.DisableTOTP = true })), arrange: func(t *testing.T, e *env) *http.Request {
 		m := ready(t, e)
@@ -293,6 +303,22 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 			t.Fatalf("DeletePasskey: %v", err)
 		}
 	})}
+	emptied := &atomic.Bool{}
+	out[scenarioKey{finishRoute, access.CodeForbidden}] = scenario{opts: with(opts, flag(emptied, func(r *account.Rules) {
+		r.DisablePasswordLogin = true
+		refusePasskeys(r)
+	})), arrange: func(t *testing.T, e *env) *http.Request {
+		e.createUser(t, "alice", access.RoleUser)
+		dev := e.enrol(t, "alice")
+		e.giveTOTP(t, "alice", e.sealer)
+		ticket := e.keptFactorTicket(t, "alice")
+		pc, err := e.svc.SecondFactorPasskeyBegin(t.Context(), account.Client{Secure: true}, access.NewSecret(ticket), testOriginOf(t))
+		if err != nil {
+			t.Fatalf("SecondFactorPasskeyBegin: %v", err)
+		}
+		emptied.Store(true)
+		return finish(e.route(t, finishRoute), pc.ID, dev.Assert(pc.Options))
+	}}
 	out[scenarioKey{finishRoute, access.CodeAssertionFailed}] = scenario{opts: opts, arrange: finishWith(func([]byte) []byte { return []byte(`{}`) }, nil)}
 }
 

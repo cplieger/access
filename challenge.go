@@ -29,7 +29,7 @@ func (a *Authenticator) Challenge(h http.Header, e Error, scope string) { //noli
 		}
 	case code == CodeBadRequest && e.Reason == failreason.MixedCredentials:
 		v += `, error="invalid_request"`
-	case code != CodeKeyRequired && StatusOf(code) != http.StatusUnauthorized:
+	case code != CodeKeyRequired && statusOf(code) != http.StatusUnauthorized:
 		return
 	default:
 	}

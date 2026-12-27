@@ -26,8 +26,20 @@ func recoveryVerbs() []recoveryVerb {
 			_, err := f.svc.SetTemporaryPassword(ctx, a, id, issue)
 			return err
 		}},
+		{name: "RecoverOwner", arrange: func(*testing.T, *sfFixture, *access.User) {}, run: func(ctx context.Context, f *sfFixture, a account.Actor, id int64) error {
+			_, err := f.svc.RecoverOwner(ctx, a, id, account.OwnerRecovery{TemporaryPasswordOptions: issue})
+			return err
+		}},
 		{name: "ResetSecondFactor", arrange: func(t *testing.T, f *sfFixture, u *access.User) { storeTOTP(t, f.mem, u) }, run: func(ctx context.Context, f *sfFixture, a account.Actor, id int64) error {
 			return f.svc.ResetSecondFactor(ctx, a, id)
+		}},
+		{name: "WithdrawTemporaryPassword", arrange: func(t *testing.T, f *sfFixture, u *access.User) {
+			now := time.Now()
+			if err := f.mem.SetTemporaryPassword(t.Context(), access.TemporaryPassword{UserID: u.ID, Hash: access.NewHash("x"), CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+				t.Fatalf("SetTemporaryPassword: %v", err)
+			}
+		}, run: func(ctx context.Context, f *sfFixture, a account.Actor, id int64) error {
+			return f.svc.WithdrawTemporaryPassword(ctx, a, id)
 		}},
 		{name: "AdminRelinkOIDC", arrange: func(t *testing.T, f *sfFixture, u *access.User) {
 			linkIdentity(t, f.mem, u, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "relinked-" + u.Username})
@@ -40,11 +52,10 @@ func recoveryVerbs() []recoveryVerb {
 
 // TestRecoveryVerbsOutOfBandOnly pins the security standard's rule 6.4 and
 // ASVS 5.0 V6.4.6 (an administrator may start a reset but never choose the
-// password): issuing a temporary password, resetting a second factor and
-// replacing a single sign-on link run only for an out-of-band actor. An
-// admin session and a manage_users key are refused out_of_band_only before
-// any store call, under every Policy, an allow-all one included, and the
-// out-of-band actor runs each verb.
+// password): each credential verb of the admin channel refuses an admin
+// session and a manage_users key out_of_band_only before any store call,
+// under every Policy, an allow-all one included, and runs for the
+// out-of-band actor.
 func TestRecoveryVerbsOutOfBandOnly(t *testing.T) {
 	t.Parallel()
 	for _, pol := range []struct {

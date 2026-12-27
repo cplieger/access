@@ -11,7 +11,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesshttp"
-	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 )
@@ -19,7 +19,7 @@ import (
 // Serve wires passkeys, sso and totp into a Service over an in-memory
 // store, mounts every route on one mux and serves it on localhost:8080.
 func Serve(ctx context.Context, passkeys account.PasskeyMethod, sso account.OIDCMethod, totp account.TOTPConfig) error {
-	store := accesstest.NewMemStore()
+	store := fixturestore.New()
 	authn, err := access.New(store, access.Config{})
 	if err != nil {
 		return err

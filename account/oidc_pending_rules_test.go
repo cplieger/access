@@ -13,6 +13,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/printcheck"
 	"github.com/cplieger/access/oidc"
@@ -289,7 +290,7 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 
 // restoreInvite stores token's invite again with role, as an admin's edit
 // of the stored invite would leave it.
-func restoreInvite(t *testing.T, s *accesstest.MemStore, token access.Secret, role access.Role) {
+func restoreInvite(t *testing.T, s *fixturestore.Store, token access.Secret, role access.Role) {
 	t.Helper()
 	hash := access.NewHash(access.HexSHA256(token.Reveal()))
 	err := s.Update(t.Context(), func(tx account.Tx) error {

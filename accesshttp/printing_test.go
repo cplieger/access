@@ -18,6 +18,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/capture"
 	"github.com/cplieger/access/internal/printcheck"
@@ -329,7 +330,7 @@ func checkRequestLogs(t *testing.T) {
 		authn:  func(_ *env, c *access.Config) { c.Logger = logger },
 		limits: func(c *ratelimit.Config) { c.Logger = logger },
 		edit:   func(c *account.Config) { c.Logger = logger },
-		store:  func(m *accesstest.MemStore) account.Store { return failingActivity{m} },
+		store:  func(m *fixturestore.Store) account.Store { return failingActivity{m} },
 		rules: func(r *account.Rules) {
 			if breachDown.Load() {
 				r.Breach = account.BreachFailOpen
@@ -353,7 +354,7 @@ func checkRequestLogs(t *testing.T) {
 	do(me, request(me, "", cookie))
 	do(me, request(me, "", &http.Cookie{Name: cookie.Name, Value: printingToken}))
 	for _, k := range []access.Secret{key.Plaintext, unknownKey.Plaintext} {
-		do(me, bearer(request(me, ""), k))
+		do(me, withBearer(request(me, ""), k))
 	}
 	breachDown.Store(true)
 	do(e.route(t, "authPasswordSet"), e.post(t, "authPasswordSet", passwordSetBody(t, testPassword, newPassword), cookie))

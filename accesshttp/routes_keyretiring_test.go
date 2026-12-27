@@ -37,12 +37,15 @@ var (
 		"authAdminOIDCUnlink": {target: "alice", body: literal("")},
 	}
 	keyGrantsNothing = map[string]string{
-		"authAdminUserDelete": "deleting an account leaves no way in",
-		"authAdminKeyRevoke":  "revoking any key is no new power and issues nothing",
-		"authKeyRevoke":       "revoking the caller's own key removes access",
-		"authKeyRename":       "a label is no authentication state",
+		"authAdminUserDelete":         "deleting an account leaves no way in",
+		"authAdminKeyRevoke":          "revoking any key is no new power and issues nothing",
+		"authKeyRevoke":               "revoking the caller's own key removes access",
+		"authKeyRename":               "a label is no authentication state",
+		"authAdminUserSessionsRevoke": "ending sessions removes access and issues nothing",
+		"authAdminUserSessionRevoke":  "ending a session removes access and issues nothing",
+		"authAdminUserPasskeyRemove":  "removing a passkey removes a way in and issues nothing",
 	}
-	keyReads = []string{"authKeys", "authAdminUsers", "authAdminSSOReadiness", "authAdminKeys", "authAdminTokens", "authAdminSecurityLog"}
+	keyReads = []string{"authKeys", "authAdminUsers", "authAdminSSOReadiness", "authAdminKeys", "authAdminTokens", "authAdminSecurityLog", "authAdminUserSessions", "authAdminUserPasskeys"}
 )
 
 // TestKeyRoutesClassified fails on a route a key can reach that the walk
@@ -105,7 +108,7 @@ func TestRetiringKeyIssuesNothing(t *testing.T) {
 			if req.target != "" {
 				id = e.userID(t, req.target)
 			}
-			w := do(e.route(t, name), bearer(e.at(t, name, id, req.body(t)), key.Plaintext))
+			w := do(e.route(t, name), withBearer(e.at(t, name, id, req.body(t)), key.Plaintext))
 			if got := e.requireRefused(t, w, access.CodeForbidden); got.Reason != account.ReasonKeyRetiring {
 				t.Errorf("reason %q, want %s", got.Reason, account.ReasonKeyRetiring)
 			}

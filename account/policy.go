@@ -11,19 +11,21 @@ type Operation string
 
 // The operations a Policy decides.
 const (
-	OpCreateUser    Operation = "create_user" // admin create, invite accept, JIT provisioning
-	OpDeleteUser    Operation = "delete_user"
-	OpSetRole       Operation = "set_role"
-	OpSetEnabled    Operation = "set_enabled"
-	OpInvite        Operation = "invite"
-	OpListUsers     Operation = "list_users"      // the admin user list, the live invite tokens and the security log
-	OpManageAllKeys Operation = "manage_all_keys" // list and revoke every user's keys
-	OpCreateKeyFor  Operation = "create_key_for"  // an out-of-band actor mints a key for Target
-	OpCreateOwnKey  Operation = "create_own_key"  // a session or a key mints a key for its own user
-	OpRotateKey     Operation = "rotate_key"      // a new secret for Target's key, by OutOfBand or Target's own session
-	OpSetOwner      Operation = "set_owner"       // Target's owner flag, to Decision.Owner
-	// OpSetTemporaryPassword issues Target a temporary password, out of
-	// band only.
+	OpCreateUser     Operation = "create_user" // admin create, invite accept, JIT provisioning
+	OpDeleteUser     Operation = "delete_user"
+	OpSetRole        Operation = "set_role"
+	OpSetEnabled     Operation = "set_enabled"
+	OpInvite         Operation = "invite"
+	OpListUsers      Operation = "list_users"      // the admin user list, the live invite tokens and the security log
+	OpManageAllKeys  Operation = "manage_all_keys" // list and revoke every user's keys
+	OpManageSessions Operation = "manage_sessions" // list and end Target's sessions
+	OpManagePasskeys Operation = "manage_passkeys" // list and remove Target's passkeys
+	OpCreateKeyFor   Operation = "create_key_for"  // an out-of-band actor mints a key for Target
+	OpCreateOwnKey   Operation = "create_own_key"  // a session or a key mints a key for its own user
+	OpRotateKey      Operation = "rotate_key"      // a new secret for Target's key, by OutOfBand or Target's own session
+	OpSetOwner       Operation = "set_owner"       // Target's owner flag, to Decision.Owner
+	// OpSetTemporaryPassword issues Target a temporary password or
+	// withdraws it, out of band only.
 	OpSetTemporaryPassword Operation = "set_temporary_password"
 	OpResetSecondFactor    Operation = "reset_second_factor" // delete Target's TOTP and recovery code, out of band only
 	OpUnlinkOIDC           Operation = "unlink_oidc"         // remove Target's identity-provider link for them
@@ -68,8 +70,8 @@ type Decision struct {
 
 // Policy decides who may change the user set and mint credentials. An
 // OutOfBand actor reaches it for OpCreateUser, OpCreateKeyFor,
-// OpManageAllKeys, OpRotateKey, OpSetOwner, OpSetTemporaryPassword,
-// OpResetSecondFactor and OpUnlinkOIDC, so an app's own Policy decides each;
+// OpManageAllKeys, OpManageSessions, OpManagePasskeys, OpRotateKey,
+// OpSetOwner, OpSetTemporaryPassword, OpResetSecondFactor and OpUnlinkOIDC;
 // account refuses any other actor OpSetTemporaryPassword and
 // OpResetSecondFactor itself.
 // OpRotateKey's Target is the key's user as stored. account applies the
@@ -112,7 +114,7 @@ func (p RolePolicy) Authorize(_ context.Context, d Decision) error { //nolint:go
 		return p.rotateKey(d, actor, isPrincipal)
 	case OpSetTemporaryPassword, OpResetSecondFactor:
 		return outOfBandOnly(d.Op, d.Actor)
-	case OpManageAllKeys, OpUnlinkOIDC:
+	case OpManageAllKeys, OpManageSessions, OpManagePasskeys, OpUnlinkOIDC:
 		if d.Actor.isOutOfBand() {
 			return nil
 		}
@@ -224,7 +226,7 @@ func (SingleOwnerPolicy) Authorize(_ context.Context, d Decision) error { //noli
 			return refuse(ReasonSingleOwner)
 		}
 		return createViaZeroActor(d)
-	case OpManageAllKeys, OpRotateKey:
+	case OpManageAllKeys, OpManageSessions, OpManagePasskeys, OpRotateKey:
 		if d.Actor.isOutOfBand() {
 			return nil
 		}

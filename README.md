@@ -4,7 +4,7 @@
 
 access gives your Go web service its sign-in: Argon2id passwords, passkeys, authenticator-app codes, OIDC sign-in, sessions, API keys and invites, served as JSON routes you mount on your own mux, with a typed browser client. You write the storage and the pages.
 
-It reads no environment variables, and every setting lives on the value you construct. It is licensed under Apache-2.0. It has five direct dependencies at run time: `github.com/cplieger/go/keylock`, `golang.org/x/crypto`, `golang.org/x/oauth2`, `golang.org/x/sync` and `golang.org/x/text`.
+It reads no environment variables, and every setting lives on the value you construct. It is licensed under Apache-2.0. It has seven direct dependencies at run time: `github.com/cplieger/go/filesafe`, `github.com/cplieger/go/keylock`, `github.com/cplieger/go/ssrf/v2`, `golang.org/x/crypto`, `golang.org/x/oauth2`, `golang.org/x/sync` and `golang.org/x/text`.
 
 ## Why use it
 
@@ -35,7 +35,8 @@ Consider [Authboss](https://github.com/aarondl/authboss) if you want ready-made 
 | `totp` | Authenticator-app codes, RFC 6238 |
 | `webauthn` | The passkey relying party, wired into `account` with `Method` |
 | `oidc` | The OpenID Connect provider for sign-in, link, step-up and invite acceptance, wired into `account` with `Method` |
-| `accesstest` | An in-memory store, the store contract suite, a test identity provider and a software passkey |
+| `accesstest` | The store contract suite, the resolver kit, a test identity provider and a software passkey |
+| `accesstest/fixturestore` | A store for tests and dev builds, in memory or in one file, which imports no `testing` |
 | [`@cplieger/access`](web/README.md) | The browser client for `accesshttp`'s routes |
 
 ## Install
@@ -68,14 +69,14 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/accesshttp"
-	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 	"github.com/cplieger/access/gate"
 	"github.com/cplieger/access/ratelimit"
 )
 
 func main() {
 	ctx := context.Background()
-	store := accesstest.NewMemStore() // use your database-backed account.Store here
+	store := fixturestore.New() // use your database-backed account.Store here
 
 	authn, err := access.New(store, access.Config{
 		IdleTimeout: time.Hour,
@@ -157,7 +158,7 @@ func loadKey(path string) []byte {
 }
 ```
 
-The service ends TLS itself, so the default resolver reads each request as secure. Behind a TLS proxy, set `Config.ClientAddr` instead ([Authenticator configuration](docs/configuration.md#authenticator-configuration)): a request your resolver reads as plain HTTP is refused, and [HTTPS only](docs/plain-http.md) explains what such a request still gets.
+The service ends TLS itself, so the default resolver reads each request as secure. Behind a TLS proxy, set `Config.ClientAddr` instead ([Client address](docs/configuration.md#client-address)): a request your resolver reads as plain HTTP is refused, and [HTTPS only](docs/plain-http.md) explains what such a request still gets.
 
 The gate serves `/api/me` to a signed-in session only, and answers every other request under `/api/` itself. The handler reads the request's `Principal`, which names the user, the method that authenticated it, and the session or key behind it. The `Authenticator` reads the session cookie first, then a verifier you add as `Config.Verifier`, then an `Authorization: Bearer` API key. [Guarding your own routes](docs/gate.md) explains the route classes, the codes and how to mount the gate.
 
@@ -167,13 +168,13 @@ Neither `accesshttp` nor the gate writes an error body itself: every refusal rea
 
 ## API
 
-- `access`: `New` builds the `Authenticator` that returns a `Principal`, with the refusal types `Error`, `Code` and `ErrorWriter`, the `Hasher`, the token generators, `Secret`, `Hash` and `Sealer`.
+- `access`: `New` builds the `Authenticator` that returns a `Principal`, with the refusal types `Error`, `Code` and `ErrorWriter`, `CodeSpecs` for your error catalog, the notification key scopes `ScopeNotificationsRead` and `ScopeNotificationsWrite`, `MapClient` for your client-address resolver, `ExposureOf` for a public client's exposure, `AgentLabel` for a device's name in fixed words, the `Hasher`, the token generators, `Secret`, `Hash` and `Sealer`.
 - `access/gate`: `New` builds a `Gate` from a `Config` and a table of `Route` values, `Principal` reads the admitted caller, and `Codes` and `MountCodes` list the codes a route can answer.
-- `account`: `New` builds the `Service` that runs every operation over your `Store`, and `Actor` names who performs each operation.
+- `account`: `New` builds the `Service` that runs every operation over your `Store`, `Actor` names who performs each operation, `IssueSetupTokenFile` delivers the setup token to a private file, `RecoverOwner` lets an owner back in from your admin socket with password sign-in on, `WithdrawTemporaryPassword` withdraws a temporary password there, `UserSessions`, `RevokeUserSessions`, `UserPasskeys` and `RemoveUserPasskey` let an admin end another account's sessions and remove its passkeys, and `CheckRPID` refuses a relying-party change that strands an owner.
 - `accesshttp`: `New` builds the `Handler` whose `Route` values carry each operation, and the request and view types are its wire format.
 - `ratelimit` and `totp`: the `Limiter`, and `Match` with the secret and URI helpers.
-- `webauthn` and `oidc`: `New` and `NewProvider` build the `RelyingParty` and the `Provider`, and `Method` wires each into `account.Config`.
-- `accesstest`: `MemStore`, the `IdP` fake and `StoreContract`.
+- `webauthn` and `oidc`: `New` and `NewProvider` build the `RelyingParty` and the `Provider`, and `Method` wires each into `account.Config`; `RPConfigForURL` gives the relying party of one public URL, and `NewLazyProvider` builds the provider in the background while the identity provider is down.
+- `accesstest`: the `IdP` fake, `StoreContract` and `ResolverKit`; `accesstest/fixturestore`: `New` and `Open` build a store for tests and dev builds, in memory or in one file.
 
 The full reference is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/access).
 
@@ -193,7 +194,7 @@ access hardens the building blocks, and the security of your service depends on 
 - Every unsafe-method route checks that the request came from your app's own origin itself, whatever your own middleware does: `Sec-Fetch-Site: same-origin`, or an `Origin` that exactly matches one of your configured origins.
 - `Config.Bypass` grants a synthetic admin user, whose ID is 0 and names no stored user, to every request while its callback returns true. `account` refuses every write made under it. Keep it off in production.
 - When hosts you do not control share your relying-party domain, keep the default exact origin. [Passkeys](docs/webauthn.md#the-origin-policy) explains `AllowSubdomains` and `Origins`.
-- Three rules stay with you. Guard every route of your own with `access/gate`, set `ClientAddr.Secure` from where TLS ends ([Authenticator configuration](docs/configuration.md#authenticator-configuration)), and keep the store contract. [Implementing the store](docs/storage.md) states the contract, and `accesstest.StoreContract` checks it.
+- Three rules stay with you. Guard every route of your own with `access/gate`, set `ClientAddr.Secure` from where TLS ends ([Client address](docs/configuration.md#client-address)), and keep the store contract. [Implementing the store](docs/storage.md) states the contract, and `accesstest.StoreContract` checks it.
 - Fuzz targets cover password hashes and checks, cookie settings, API keys, opaque tokens, sealed values, display names, redirect paths, the JSON body decoder, OIDC claims, ID tokens, discovery documents and key sets, the rate limiter, TOTP codes and URIs, temporary-password and recovery-code input, and WebAuthn origins, stored credentials, and registration and sign-in responses.
 - A model-based property test runs random sequences of account operations and checks the owner, temporary-password, session and key rules after each. Tests run setup, password, temporary-password, TOTP, recovery-code, API-key and single sign-on flows, tampered tokens and cookies and a token endpoint that repeats its request in its error included, and check that no log record, error, event or stored security-log entry holds a secret they used, in clear or escaped, hex or base64.
 - The cryptography has had no independent third-party audit.

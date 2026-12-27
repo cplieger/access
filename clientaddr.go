@@ -89,22 +89,58 @@ func (a *Authenticator) ResolveClient(r *http.Request) (*http.Request, ClientAdd
 // passed through two Authenticators gets each one's own answer.
 type clientKey struct{ a *Authenticator }
 
-// defaultClientAddr is the resolver a nil Config.ClientAddr means; Peer is
-// the zero Addr when r.RemoteAddr does not parse.
+// ClientFacts are what a resolver read from one request, which [MapClient]
+// turns into its ClientAddr.
+type ClientFacts struct {
+	Peer netip.Addr // the connection's remote address
+	// Forwarded is the client the forwarding headers name, the zero Addr
+	// when none; MapClient reads it only from a trusted peer.
+	Forwarded      netip.Addr
+	TrustedPeer    bool // Peer is a proxy the app trusts
+	Forwarding     bool // the request carried Forwarded, X-Forwarded-For, X-Real-Ip or X-Forwarded-Proto
+	ForwardedHTTPS bool // the request carried exactly one X-Forwarded-Proto field, holding the one token https
+	TLS            bool // TLS ended at this server
+	// IgnoredPublic reports that a forwarding header from a peer the app
+	// does not trust named a public address, as ssrf.IsPublicAddr judges
+	// one; only [ExposureOf] reads it.
+	IgnoredPublic bool
+}
+
+// MapClient decides a request's ClientAddr from its facts. A trusted peer
+// is ViaProxy when it forwarded a client and ViaProxyNoClient otherwise, and
+// is Secure only on ForwardedHTTPS, whatever its own hop used
+// (RFC 9700 section 4.13). Any other peer is ViaUntrustedForwarding when the
+// request carried a forwarding header, which is ignored
+// (RFC 7239 section 8.1), else ViaDirect, and is Secure only on TLS.
+// Addresses are unmapped.
+func MapClient(f ClientFacts) ClientAddr {
+	c := ClientAddr{Peer: f.Peer.Unmap(), Secure: f.TLS}
+	switch {
+	case f.TrustedPeer && f.Forwarded.IsValid():
+		c.Via, c.Forwarded, c.Secure = ViaProxy, f.Forwarded.Unmap(), f.ForwardedHTTPS
+	case f.TrustedPeer:
+		c.Via, c.Secure = ViaProxyNoClient, f.ForwardedHTTPS
+	case f.Forwarding:
+		c.Via = ViaUntrustedForwarding
+	default:
+		c.Via = ViaDirect
+	}
+	return c
+}
+
+// defaultClientAddr is the resolver a nil Config.ClientAddr means: it
+// trusts no peer. Peer is the zero Addr when r.RemoteAddr does not parse.
 func defaultClientAddr(r *http.Request) ClientAddr {
-	var peer netip.Addr
+	f := ClientFacts{TLS: r.TLS != nil}
 	if ap, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
-		peer = ap.Addr().Unmap()
+		f.Peer = ap.Addr()
 	} else if addr, err := netip.ParseAddr(r.RemoteAddr); err == nil {
-		peer = addr.Unmap()
+		f.Peer = addr
 	}
-	secure := r.TLS != nil
 	for _, name := range []string{"Forwarded", "X-Forwarded-For", "X-Real-Ip", "X-Forwarded-Proto"} {
-		if len(r.Header.Values(name)) > 0 {
-			return ClientAddr{Peer: peer, Via: ViaUntrustedForwarding, Secure: secure}
-		}
+		f.Forwarding = f.Forwarding || len(r.Header.Values(name)) > 0
 	}
-	return ClientAddr{Peer: peer, Via: ViaDirect, Secure: secure}
+	return MapClient(f)
 }
 
 // activityIP is addr in [Session.LastIP]'s form, or "" when unknown.

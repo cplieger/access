@@ -21,6 +21,7 @@ const projects = [
       name: "node",
       environment: "node",
       include: ["src/**/*.node.test.ts"],
+      globalSetup: ["./src/test-helpers/drillserver.ts"],
     },
   },
   {

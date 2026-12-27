@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest/internal/memstore"
 	"github.com/cplieger/access/account"
 )
 
@@ -34,9 +35,9 @@ type variant struct {
 }
 
 // memVariant runs the contract with the zero config on stores wrap makes.
-func memVariant(wrap func(m *MemStore) account.Store) func() (func(*testing.T) account.Store, ContractConfig) {
+func memVariant(wrap func(m *memstore.Store) account.Store) func() (func(*testing.T) account.Store, ContractConfig) {
 	return func() (func(*testing.T) account.Store, ContractConfig) {
-		return func(*testing.T) account.Store { return wrap(NewMemStore()) }, ContractConfig{}
+		return func(*testing.T) account.Store { return wrap(memstore.New()) }, ContractConfig{}
 	}
 }
 
@@ -69,15 +70,15 @@ var variants = map[string]variant{
 		fails: []string{"rule_10_durability/update_after_publish", "rule_10_durability/create_session_after_publish", "rule_10_durability/failure_update_after_publish"},
 	},
 	"aliases-handle": {
-		make:  memVariant(func(m *MemStore) account.Store { return &aliasHandleStore{MemStore: m, handles: map[int64][]byte{}} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &aliasHandleStore{Store: m, handles: map[int64][]byte{}} }),
 		fails: []string{"rule_02_ownership/user"},
 	},
 	"normalises-usernames": {
-		make:  memVariant(func(m *MemStore) account.Store { return &foldingStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &foldingStore{m} }),
 		fails: []string{"rule_03_canonical_usernames"},
 	},
 	"reads-take-writer-lock": {
-		make:  memVariant(func(m *MemStore) account.Store { return &lockedReadsStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &lockedReadsStore{m} }),
 		fails: []string{"rule_16_reads_never_wait/update"},
 	},
 	"reads-wait-on-direct-writes": {
@@ -85,7 +86,7 @@ var variants = map[string]variant{
 		fails: []string{"rule_16_reads_never_wait/direct_write"}, only: true,
 	},
 	"consume-keeps-expired": {
-		make:  memVariant(func(m *MemStore) account.Store { return &keepsExpiredStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &keepsExpiredStore{m} }),
 		fails: []string{"rule_07_expiry/consume"},
 	},
 	"ids-recomputed-on-reopen": {
@@ -93,47 +94,47 @@ var variants = map[string]variant{
 		fails: []string{"rule_17_ids_and_lineage/reopen_users", "rule_17_ids_and_lineage/reopen_keys", "via_tx/rule_17_ids_and_lineage/reopen_users", "via_tx/rule_17_ids_and_lineage/reopen_keys"}, only: true,
 	},
 	"issued-by-ignores-list": {
-		make:  memVariant(func(m *MemStore) account.Store { return &issuedByAllStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &issuedByAllStore{m} }),
 		fails: []string{"rule_06_scoping/issued_by"},
 	},
 	"id-highest-live-plus-one": {
-		make:  memVariant(func(m *MemStore) account.Store { return &highestPlusOneStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &highestPlusOneStore{m} }),
 		fails: []string{"rule_17_ids_and_lineage/never_reused_users", "rule_17_ids_and_lineage/never_reused_keys"},
 	},
 	"id-lowest-free": {
-		make:  memVariant(func(m *MemStore) account.Store { return &lowestFreeStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &lowestFreeStore{m} }),
 		fails: []string{"rule_17_ids_and_lineage/never_reused_users", "rule_17_ids_and_lineage/never_reused_keys"},
 	},
 	"lineage-not-appended": {
-		make:  memVariant(func(m *MemStore) account.Store { return &unappendedLineageStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &unappendedLineageStore{m} }),
 		fails: []string{"rule_17_ids_and_lineage/lineage"},
 	},
 	"key-delete-drops-attributions": {
-		make:  memVariant(func(m *MemStore) account.Store { return &keyDropsAttributionsStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &keyDropsAttributionsStore{m} }),
 		fails: []string{"rule_17_ids_and_lineage/attributions"},
 	},
 	"user-delete-keeps-attributions": {
-		make:  memVariant(func(m *MemStore) account.Store { return &userKeepsAttributionsStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &userKeepsAttributionsStore{m} }),
 		fails: []string{"rule_05_atomicity/delete_user_cascade", "rule_17_ids_and_lineage/attributions"},
 	},
 	"json-codec": {
-		make:  memVariant(func(m *MemStore) account.Store { return &jsonCodecStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &jsonCodecStore{m} }),
 		fails: []string{"rule_04_uniqueness/hash_round_trip"},
 	},
 	"drops-session-label": {
-		make:  memVariant(func(m *MemStore) account.Store { return &dropLabelStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &dropLabelStore{m} }),
 		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"Session.Label"},
 	},
 	"drops-passkey-rpid": {
-		make:  memVariant(func(m *MemStore) account.Store { return &dropRPIDStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &dropRPIDStore{m} }),
 		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"PasskeyCredential.RPID"},
 	},
 	"drops-token-username": {
-		make:  memVariant(func(m *MemStore) account.Store { return &dropTokenUsernameStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &dropTokenUsernameStore{m} }),
 		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"OneTimeToken.Username"},
 	},
 	"rotation-drops-multi-factor": {
-		make:  memVariant(func(m *MemStore) account.Store { return &rotationDropsMultiFactorStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &rotationDropsMultiFactorStore{m} }),
 		fails: []string{"rule_20_fidelity/rotate_read"}, mention: []string{"Rotation.Next.MultiFactor"},
 	},
 	"idlecap-lost-on-reopen": {
@@ -141,19 +142,19 @@ var variants = map[string]variant{
 		fails: []string{"rule_20_fidelity/reopen", "via_tx/rule_20_fidelity/reopen"}, mention: []string{"Session.IdleCap"}, only: true,
 	},
 	"live-lists-expired": {
-		make:  memVariant(func(m *MemStore) account.Store { return &liveListsExpiredStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &liveListsExpiredStore{m} }),
 		fails: []string{"rule_07_expiry/live_tokens"},
 	},
 	"cleanup-ignores-caps": {
-		make:  memVariant(func(m *MemStore) account.Store { return &capsIgnoredStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &capsIgnoredStore{m} }),
 		fails: []string{"rule_14_cleanup/caps"},
 	},
 	"cleanup-returns-no-refs": {
-		make:  memVariant(func(m *MemStore) account.Store { return &noRefsStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &noRefsStore{m} }),
 		fails: []string{"rule_14_cleanup/deleted_set"},
 	},
 	"cleanup-ignores-limit": {
-		make:  memVariant(func(m *MemStore) account.Store { return &unlimitedStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &unlimitedStore{m} }),
 		fails: []string{"rule_14_cleanup/bound"},
 	},
 	"cleanup-skips-medium": {
@@ -161,11 +162,11 @@ var variants = map[string]variant{
 		fails: []string{"rule_14_cleanup/deleted_set_reopen"}, only: true,
 	},
 	"cleanup-deletes-in-second-step": {
-		make:  memVariant(func(m *MemStore) account.Store { return &twoStepCleanupStore{MemStore: m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &twoStepCleanupStore{Store: m} }),
 		fails: []string{"rule_14_cleanup/concurrent_delete"},
 	},
 	"cleanup-deletes-listed-ids": {
-		make:  memVariant(func(m *MemStore) account.Store { return &twoStepCleanupStore{MemStore: m, byID: true} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &twoStepCleanupStore{Store: m, byID: true} }),
 		fails: []string{"rule_14_cleanup/concurrent_rotate"},
 	},
 	"cleanup-rerun-appends": {
@@ -173,109 +174,113 @@ var variants = map[string]variant{
 		fails: []string{"rule_14_cleanup/rerun"}, mention: []string{"exactly once"},
 	},
 	"activity-unconditional": {
-		make:  memVariant(func(m *MemStore) account.Store { return &unconditionalActivityStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &unconditionalActivityStore{m} }),
 		fails: []string{"rule_21_activity/session"},
 	},
 	"touch-unconditional": {
-		make:  memVariant(func(m *MemStore) account.Store { return &unconditionalTouchStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &unconditionalTouchStore{m} }),
 		fails: []string{"rule_21_activity/key"},
 	},
 	"touch-ignores-hash": {
-		make:  memVariant(func(m *MemStore) account.Store { return &hashlessTouchStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &hashlessTouchStore{m} }),
 		fails: []string{"rule_23_key_secrets/stale_touch"}, only: true,
 	},
 	"lookup-ignores-previous": {
-		make:  memVariant(func(m *MemStore) account.Store { return &currentOnlyLookupStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &currentOnlyLookupStore{m} }),
 		fails: []string{"rule_23_key_secrets/lookup_either_hash", "rule_23_key_secrets/clear_retired", "rule_23_key_secrets/label_write"},
 	},
 	"secret-keeps-last-used": {
-		make:  memVariant(func(m *MemStore) account.Store { return &secretKeepsUseStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &secretKeepsUseStore{m} }),
 		fails: []string{"rule_23_key_secrets/secret_write"},
 	},
 	"secret-keeps-first-previous": {
-		make:  memVariant(func(m *MemStore) account.Store { return &firstPreviousStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &firstPreviousStore{m} }),
 		fails: []string{"rule_23_key_secrets/rotate_over_previous"},
 	},
 	"secret-keeps-replaced-current-index": {
-		make:  memVariant(func(m *MemStore) account.Store { return &replacedIndexStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &replacedIndexStore{m} }),
 		fails: []string{"rule_23_key_secrets/rotate_keeping_previous"}, only: true,
 	},
 	"secret-keeps-superseded-index": {
-		make:  memVariant(func(m *MemStore) account.Store { return &staleIndexStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &staleIndexStore{m} }),
 		fails: []string{"rule_23_key_secrets/rotation_chain"}, only: true,
 	},
 	"previous-hash-reads-stale-record": {
-		make: memVariant(func(m *MemStore) account.Store {
-			return &previousSnapshotStore{MemStore: m, prev: map[access.HashKey]access.Key{}}
+		make: memVariant(func(m *memstore.Store) account.Store {
+			return &previousSnapshotStore{Store: m, prev: map[access.HashKey]access.Key{}}
 		}),
 		fails: []string{"rule_23_key_secrets/stale_touch", "rule_23_key_secrets/label_write"}, only: true,
 	},
 	"overlap-rotation-keeps-stale-previous": {
-		make: memVariant(func(m *MemStore) account.Store {
-			return &overlapRotationStore{MemStore: m, prev: map[access.HashKey]access.Key{}}
+		make: memVariant(func(m *memstore.Store) account.Store {
+			return &overlapRotationStore{Store: m, prev: map[access.HashKey]access.Key{}}
 		}),
 		fails: []string{"rule_23_key_secrets/rotate_over_previous", "rule_23_key_secrets/rotate_keeping_previous"}, only: true,
 	},
 	"tx-overlap-rotation-keeps-stale-previous": {
-		make: memVariant(func(m *MemStore) account.Store {
-			return &overlapRotationStore{MemStore: m, prev: map[access.HashKey]access.Key{}, viaTx: true}
+		make: memVariant(func(m *memstore.Store) account.Store {
+			return &overlapRotationStore{Store: m, prev: map[access.HashKey]access.Key{}, viaTx: true}
 		}),
 		fails: []string{"via_tx/rule_23_key_secrets/rotate_over_previous", "via_tx/rule_23_key_secrets/rotate_keeping_previous"}, only: true,
 	},
 	"tx-label-drops-previous": {
-		make:  memVariant(func(m *MemStore) account.Store { return &txLabelDropsPreviousStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &txLabelDropsPreviousStore{m} }),
 		fails: []string{"via_tx/rule_23_key_secrets/label_write"}, only: true,
 	},
 	"secret-ignores-user": {
-		make:  memVariant(func(m *MemStore) account.Store { return &unscopedSecretStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &unscopedSecretStore{m} }),
 		fails: []string{"rule_06_scoping/wrong_user", "via_tx/rule_06_scoping/wrong_user"}, only: true,
 	},
 	"delete-keeps-previous-hash": {
-		make:  memVariant(func(m *MemStore) account.Store { return &deleteKeepsPreviousStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &deleteKeepsPreviousStore{m} }),
 		fails: []string{"rule_23_key_secrets/revoke_during_overlap"}, only: true,
 	},
 	"clear-ignores-use": {
-		make:  memVariant(func(m *MemStore) account.Store { return &clearIgnoresUseStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &clearIgnoresUseStore{m} }),
 		fails: []string{"rule_23_key_secrets/clear_retired"}, only: true,
 	},
 	"clear-every-previous": {
-		make:  memVariant(func(m *MemStore) account.Store { return &clearEveryPreviousStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &clearEveryPreviousStore{m} }),
 		fails: []string{"rule_23_key_secrets/clear_retired"}, only: true,
 	},
 	"clear-ignores-limit": {
-		make:  memVariant(func(m *MemStore) account.Store { return &clearUnlimitedStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &clearUnlimitedStore{m} }),
 		fails: []string{"rule_23_key_secrets/clear_bound"}, only: true,
 	},
 	"label-rewrites-secret": {
-		make:  memVariant(func(m *MemStore) account.Store { return &labelDropsPreviousStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &labelDropsPreviousStore{m} }),
 		fails: []string{"rule_23_key_secrets/label_write"}, only: true,
 	},
 	"failure-delete-both-contexts": {
-		make:  memVariant(func(m *MemStore) account.Store { return &failureDeleteBothStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &failureDeleteBothStore{m} }),
 		fails: []string{"rule_15_failure_records/delete_one"}, only: true,
 	},
 	"failure-tx-delete-both-contexts": {
-		make:  memVariant(func(m *MemStore) account.Store { return &txFailureDeleteBothStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &txFailureDeleteBothStore{m} }),
 		fails: []string{"via_tx/rule_15_failure_records/delete_one"}, only: true,
 	},
 	"failure-delete-absent-errors": {
-		make:  memVariant(func(m *MemStore) account.Store { return &failureDeleteAbsentStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &failureDeleteAbsentStore{m} }),
 		fails: []string{"rule_15_failure_records/delete_one"}, only: true,
 	},
 	"failure-tx-delete-absent-errors": {
-		make:  memVariant(func(m *MemStore) account.Store { return &txFailureDeleteAbsentStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &txFailureDeleteAbsentStore{m} }),
 		fails: []string{"via_tx/rule_15_failure_records/delete_one"}, only: true,
 	},
+	"rotation-refuses-stored-hash": {
+		make:  memVariant(func(m *memstore.Store) account.Store { return &storedHashRotationStore{m} }),
+		fails: []string{"rule_21_activity/rotation_in_place"}, only: true,
+	},
 	"rotate-overwrites-activity": {
-		make:  memVariant(func(m *MemStore) account.Store { return &rotationOverwritesStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &rotationOverwritesStore{m} }),
 		fails: []string{"rule_21_activity/rotation"},
 	},
 	"fills-zero-auth-time": {
-		make:  memVariant(func(m *MemStore) account.Store { return &fillAuthTimeStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &fillAuthTimeStore{m} }),
 		fails: []string{"rule_11_time/zero_auth_time"}, mention: []string{"Session.AuthTime after CreateSession", "Session.AuthTime after RotateSession"},
 	},
 	"drops-step-up-time": {
-		make:  memVariant(func(m *MemStore) account.Store { return &dropStepUpTimeStore{m} }),
+		make:  memVariant(func(m *memstore.Store) account.Store { return &dropStepUpTimeStore{m} }),
 		fails: []string{"rule_11_time", "rule_11_time/zero_auth_time"}, mention: []string{"Session.StepUpTime =", "Session.StepUpTime after RotateSession"},
 	},
 }
@@ -342,13 +347,13 @@ func TestStoreContractRedCheck(t *testing.T) {
 
 // aliasHandleStore keeps the caller's handle slice and returns it.
 type aliasHandleStore struct {
-	*MemStore
+	*memstore.Store
 	handles map[int64][]byte
 	mu      sync.Mutex
 }
 
 func (s *aliasHandleStore) CreateUser(ctx context.Context, u *access.User) error {
-	if err := s.MemStore.CreateUser(ctx, u); err != nil {
+	if err := s.Store.CreateUser(ctx, u); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -358,7 +363,7 @@ func (s *aliasHandleStore) CreateUser(ctx context.Context, u *access.User) error
 }
 
 func (s *aliasHandleStore) UserByID(ctx context.Context, id int64) (*access.User, bool, error) {
-	u, found, err := s.MemStore.UserByID(ctx, id)
+	u, found, err := s.Store.UserByID(ctx, id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if h, ok := s.handles[id]; ok && found {
@@ -368,36 +373,36 @@ func (s *aliasHandleStore) UserByID(ctx context.Context, id int64) (*access.User
 }
 
 // foldingStore lower-cases every username it is given.
-type foldingStore struct{ *MemStore }
+type foldingStore struct{ *memstore.Store }
 
 func (s *foldingStore) CreateUser(ctx context.Context, u *access.User) error {
 	u.Username = strings.ToLower(u.Username)
-	return s.MemStore.CreateUser(ctx, u)
+	return s.Store.CreateUser(ctx, u)
 }
 
 func (s *foldingStore) UserByUsername(ctx context.Context, name string) (*access.User, bool, error) {
-	return s.MemStore.UserByUsername(ctx, strings.ToLower(name))
+	return s.Store.UserByUsername(ctx, strings.ToLower(name))
 }
 
 // lockedReadsStore takes the writer mutex for its reads.
-type lockedReadsStore struct{ *MemStore }
+type lockedReadsStore struct{ *memstore.Store }
 
 func (s *lockedReadsStore) SessionByHash(ctx context.Context, h access.Hash) (*access.Session, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.view().SessionByHash(ctx, h)
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	return s.View().SessionByHash(ctx, h)
 }
 
 func (s *lockedReadsStore) UserByUsername(ctx context.Context, name string) (*access.User, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.view().UserByUsername(ctx, name)
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	return s.View().UserByUsername(ctx, name)
 }
 
 func (s *lockedReadsStore) UserCount(ctx context.Context) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.view().UserCount(ctx)
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	return s.View().UserCount(ctx)
 }
 
 // directLockStore's single-call session writes hold a lock that its reads
@@ -431,18 +436,18 @@ func (s *directLockStore) UserCount(ctx context.Context) (int, error) {
 	return s.faultStore.UserCount(ctx)
 }
 
-type keepsExpiredStore struct{ *MemStore }
+type keepsExpiredStore struct{ *memstore.Store }
 
 func (s *keepsExpiredStore) ConsumeOneTimeToken(ctx context.Context, h access.Hash, now time.Time) (access.OneTimeToken, bool, error) {
 	if tok, found, err := s.OneTimeTokenByHash(ctx, h); err != nil || (found && !tok.ExpiresAt.After(now)) {
 		return access.OneTimeToken{}, false, err
 	}
-	return s.MemStore.ConsumeOneTimeToken(ctx, h, now)
+	return s.Store.ConsumeOneTimeToken(ctx, h, now)
 }
 
-func recomputeIDs(committed *state) *state {
-	s := committed.clone()
-	s.lastUser, s.lastKey = highestLive(s.users), highestLive(s.keys)
+func recomputeIDs(committed *memstore.State) *memstore.State {
+	s := committed.Clone()
+	s.LastUser, s.LastKey = highestLive(s.Users), highestLive(s.Keys)
 	return s
 }
 
@@ -451,37 +456,37 @@ func highestLive[V any](m map[int64]V) int64 {
 }
 
 // issuedByAllStore deletes every key-issued token, whatever the list.
-type issuedByAllStore struct{ *MemStore }
+type issuedByAllStore struct{ *memstore.Store }
 
 func (s *issuedByAllStore) DeleteOneTimeTokensIssuedBy(context.Context, []int64) (int, error) {
 	var n int
-	err := s.write(func(tx *memTx) (bool, error) {
-		n = tx.deleteTokens(func(tok access.OneTimeToken) bool { return tok.IssuedByKey != 0 })
+	err := s.Write(func(tx *memstore.Tx) (bool, error) {
+		n = tx.DeleteTokens(func(tok access.OneTimeToken) bool { return tok.IssuedByKey != 0 })
 		return true, nil
 	})
 	return n, err
 }
 
 // highestPlusOneStore lowers its counters to the highest live ID on delete.
-type highestPlusOneStore struct{ *MemStore }
+type highestPlusOneStore struct{ *memstore.Store }
 
 func (s *highestPlusOneStore) lower() error {
-	return s.write(func(tx *memTx) (bool, error) {
-		tx.s.lastUser, tx.s.lastKey = highestLive(tx.s.users), highestLive(tx.s.keys)
+	return s.Write(func(tx *memstore.Tx) (bool, error) {
+		tx.S.LastUser, tx.S.LastKey = highestLive(tx.S.Users), highestLive(tx.S.Keys)
 		return true, nil
 	})
 }
 
 func (s *highestPlusOneStore) DeleteUser(ctx context.Context, id int64) error {
-	return errors.Join(s.MemStore.DeleteUser(ctx, id), s.lower())
+	return errors.Join(s.Store.DeleteUser(ctx, id), s.lower())
 }
 
 func (s *highestPlusOneStore) DeleteAPIKey(ctx context.Context, ref access.KeyRef) error {
-	return errors.Join(s.MemStore.DeleteAPIKey(ctx, ref), s.lower())
+	return errors.Join(s.Store.DeleteAPIKey(ctx, ref), s.lower())
 }
 
 // lowestFreeStore assigns the lowest free user and key ID.
-type lowestFreeStore struct{ *MemStore }
+type lowestFreeStore struct{ *memstore.Store }
 
 func lowestFree[V any](m map[int64]V) int64 {
 	id := int64(1)
@@ -493,47 +498,47 @@ func lowestFree[V any](m map[int64]V) int64 {
 }
 
 func (s *lowestFreeStore) CreateUser(ctx context.Context, u *access.User) error {
-	return s.write(func(tx *memTx) (bool, error) {
-		last := tx.s.lastUser
-		tx.s.lastUser = lowestFree(tx.s.users) - 1
+	return s.Write(func(tx *memstore.Tx) (bool, error) {
+		last := tx.S.LastUser
+		tx.S.LastUser = lowestFree(tx.S.Users) - 1
 		err := tx.CreateUser(ctx, u)
-		tx.s.lastUser = max(last, tx.s.lastUser)
+		tx.S.LastUser = max(last, tx.S.LastUser)
 		return true, err
 	})
 }
 
 func (s *lowestFreeStore) CreateAPIKey(ctx context.Context, k *access.Key) error {
-	return s.write(func(tx *memTx) (bool, error) {
-		last := tx.s.lastKey
-		tx.s.lastKey = lowestFree(tx.s.keys) - 1
+	return s.Write(func(tx *memstore.Tx) (bool, error) {
+		last := tx.S.LastKey
+		tx.S.LastKey = lowestFree(tx.S.Keys) - 1
 		err := tx.CreateAPIKey(ctx, k)
-		tx.s.lastKey = max(last, tx.s.lastKey)
+		tx.S.LastKey = max(last, tx.S.LastKey)
 		return true, err
 	})
 }
 
 // unappendedLineageStore stores LineageIDs as given, without the new ID.
-type unappendedLineageStore struct{ *MemStore }
+type unappendedLineageStore struct{ *memstore.Store }
 
 func (s *unappendedLineageStore) CreateAPIKey(ctx context.Context, k *access.Key) error {
 	given := slices.Clone(k.LineageIDs)
-	return s.write(func(tx *memTx) (bool, error) {
+	return s.Write(func(tx *memstore.Tx) (bool, error) {
 		err := tx.CreateAPIKey(ctx, k)
 		if err == nil {
-			stored := tx.s.keys[k.ID]
+			stored := tx.S.Keys[k.ID]
 			stored.LineageIDs = given
-			tx.s.keys[k.ID] = stored
+			tx.S.Keys[k.ID] = stored
 		}
 		return true, err
 	})
 }
 
 // keyDropsAttributionsStore deletes the attributions naming a deleted key.
-type keyDropsAttributionsStore struct{ *MemStore }
+type keyDropsAttributionsStore struct{ *memstore.Store }
 
 func (s *keyDropsAttributionsStore) dropNaming(ids []int64) error {
-	return s.write(func(tx *memTx) (bool, error) {
-		tx.s.attributions = slices.DeleteFunc(tx.s.attributions, func(a access.KeyAttribution) bool {
+	return s.Write(func(tx *memstore.Tx) (bool, error) {
+		tx.S.Attributions = slices.DeleteFunc(tx.S.Attributions, func(a access.KeyAttribution) bool {
 			return slices.ContainsFunc(ids, a.Contains)
 		})
 		return true, nil
@@ -541,29 +546,29 @@ func (s *keyDropsAttributionsStore) dropNaming(ids []int64) error {
 }
 
 func (s *keyDropsAttributionsStore) DeleteAPIKey(ctx context.Context, ref access.KeyRef) error {
-	return errors.Join(s.MemStore.DeleteAPIKey(ctx, ref), s.dropNaming([]int64{ref.ID}))
+	return errors.Join(s.Store.DeleteAPIKey(ctx, ref), s.dropNaming([]int64{ref.ID}))
 }
 
 func (s *keyDropsAttributionsStore) DeleteUserAPIKeys(ctx context.Context, userID int64) ([]int64, error) {
-	ids, err := s.MemStore.DeleteUserAPIKeys(ctx, userID)
+	ids, err := s.Store.DeleteUserAPIKeys(ctx, userID)
 	return ids, errors.Join(err, s.dropNaming(ids))
 }
 
 // userKeepsAttributionsStore leaves a deleted user's attributions.
-type userKeepsAttributionsStore struct{ *MemStore }
+type userKeepsAttributionsStore struct{ *memstore.Store }
 
 func (s *userKeepsAttributionsStore) DeleteUser(ctx context.Context, id int64) error {
-	return s.write(func(tx *memTx) (bool, error) {
-		kept := slices.Clone(tx.s.attributions)
+	return s.Write(func(tx *memstore.Tx) (bool, error) {
+		kept := slices.Clone(tx.S.Attributions)
 		err := tx.DeleteUser(ctx, id)
-		tx.s.attributions = kept
+		tx.S.Attributions = kept
 		return true, err
 	})
 }
 
 // jsonCodecStore returns every record through encoding/json, as a store
 // persisting it that way would, losing each json:"-" field.
-type jsonCodecStore struct{ *MemStore }
+type jsonCodecStore struct{ *memstore.Store }
 
 func viaJSON[T any](v *T) *T {
 	if v == nil {
@@ -581,127 +586,127 @@ func viaJSON[T any](v *T) *T {
 }
 
 func (s *jsonCodecStore) UserByID(ctx context.Context, id int64) (*access.User, bool, error) {
-	u, found, err := s.MemStore.UserByID(ctx, id)
+	u, found, err := s.Store.UserByID(ctx, id)
 	return viaJSON(u), found, err
 }
 
 func (s *jsonCodecStore) SessionByHash(ctx context.Context, h access.Hash) (*access.Session, bool, error) {
-	sess, found, err := s.MemStore.SessionByHash(ctx, h)
+	sess, found, err := s.Store.SessionByHash(ctx, h)
 	return viaJSON(sess), found, err
 }
 
 func (s *jsonCodecStore) APIKeyByHash(ctx context.Context, h access.Hash) (*access.Key, bool, error) {
-	k, found, err := s.MemStore.APIKeyByHash(ctx, h)
+	k, found, err := s.Store.APIKeyByHash(ctx, h)
 	return viaJSON(k), found, err
 }
 
 func (s *jsonCodecStore) OneTimeTokenByHash(ctx context.Context, h access.Hash) (access.OneTimeToken, bool, error) {
-	tok, found, err := s.MemStore.OneTimeTokenByHash(ctx, h)
+	tok, found, err := s.Store.OneTimeTokenByHash(ctx, h)
 	return *viaJSON(&tok), found, err
 }
 
 // dropLabelStore writes every session without its Label.
-type dropLabelStore struct{ *MemStore }
+type dropLabelStore struct{ *memstore.Store }
 
 func (s *dropLabelStore) CreateSession(ctx context.Context, sess *access.Session) error {
 	cp := *sess
 	cp.Label = ""
-	return s.MemStore.CreateSession(ctx, &cp)
+	return s.Store.CreateSession(ctx, &cp)
 }
 
 // rotationDropsMultiFactorStore rotates every session without its
 // MultiFactor, as a store writing a rotation field by field may.
-type rotationDropsMultiFactorStore struct{ *MemStore }
+type rotationDropsMultiFactorStore struct{ *memstore.Store }
 
 func (s *rotationDropsMultiFactorStore) RotateSession(ctx context.Context, rot account.Rotation) error {
 	rot.Next.MultiFactor = false
-	return s.MemStore.RotateSession(ctx, rot)
+	return s.Store.RotateSession(ctx, rot)
 }
 
 // fillAuthTimeStore writes a session whose AuthTime is zero with its
 // CreatedAt instead, as a store that maps the zero time to a default does.
-type fillAuthTimeStore struct{ *MemStore }
+type fillAuthTimeStore struct{ *memstore.Store }
 
 func (s *fillAuthTimeStore) CreateSession(ctx context.Context, sess *access.Session) error {
 	cp := *sess
 	if cp.AuthTime.IsZero() {
 		cp.AuthTime = cp.CreatedAt
 	}
-	return s.MemStore.CreateSession(ctx, &cp)
+	return s.Store.CreateSession(ctx, &cp)
 }
 
 func (s *fillAuthTimeStore) RotateSession(ctx context.Context, rot account.Rotation) error {
 	if rot.Next.AuthTime.IsZero() {
 		rot.Next.AuthTime = rot.Next.CreatedAt
 	}
-	return s.MemStore.RotateSession(ctx, rot)
+	return s.Store.RotateSession(ctx, rot)
 }
 
 // dropStepUpTimeStore writes every session without its StepUpTime, as a
 // store that serializes a session field by field and misses the new one
 // does.
-type dropStepUpTimeStore struct{ *MemStore }
+type dropStepUpTimeStore struct{ *memstore.Store }
 
 func (s *dropStepUpTimeStore) CreateSession(ctx context.Context, sess *access.Session) error {
 	cp := *sess
 	cp.StepUpTime = time.Time{}
-	return s.MemStore.CreateSession(ctx, &cp)
+	return s.Store.CreateSession(ctx, &cp)
 }
 
 func (s *dropStepUpTimeStore) RotateSession(ctx context.Context, rot account.Rotation) error {
 	rot.Next.StepUpTime = time.Time{}
-	return s.MemStore.RotateSession(ctx, rot)
+	return s.Store.RotateSession(ctx, rot)
 }
 
 // dropRPIDStore writes every passkey without its RPID.
-type dropRPIDStore struct{ *MemStore }
+type dropRPIDStore struct{ *memstore.Store }
 
 func (s *dropRPIDStore) CreatePasskey(ctx context.Context, p *access.PasskeyCredential) error {
 	cp := p.Clone()
 	cp.RPID = ""
-	err := s.MemStore.CreatePasskey(ctx, cp)
+	err := s.Store.CreatePasskey(ctx, cp)
 	p.ID = cp.ID
 	return err
 }
 
 // dropTokenUsernameStore writes every one-time token without its
 // Username, as a store writing a token field by field may.
-type dropTokenUsernameStore struct{ *MemStore }
+type dropTokenUsernameStore struct{ *memstore.Store }
 
 func (s *dropTokenUsernameStore) CreateOneTimeToken(ctx context.Context, tok access.OneTimeToken) error {
 	tok.Username = ""
-	return s.MemStore.CreateOneTimeToken(ctx, tok)
+	return s.Store.CreateOneTimeToken(ctx, tok)
 }
 
 // dropIdleCaps is a medium that never wrote Session.IdleCap to disk.
-func dropIdleCaps(committed *state) *state {
-	s := committed.clone()
-	for k, sess := range s.sessions {
+func dropIdleCaps(committed *memstore.State) *memstore.State {
+	s := committed.Clone()
+	for k, sess := range s.Sessions {
 		sess.IdleCap = 0
-		s.sessions[k] = sess
+		s.Sessions[k] = sess
 	}
 	return s
 }
 
 // liveListsExpiredStore lists tokens without the expiry check.
-type liveListsExpiredStore struct{ *MemStore }
+type liveListsExpiredStore struct{ *memstore.Store }
 
 func (s *liveListsExpiredStore) LiveOneTimeTokens(ctx context.Context, ps []access.TokenPurpose, _ time.Time) ([]access.OneTimeToken, error) {
-	return s.MemStore.LiveOneTimeTokens(ctx, ps, time.Time{})
+	return s.Store.LiveOneTimeTokens(ctx, ps, time.Time{})
 }
 
 // capsIgnoredStore sweeps as if no session had a cap.
-type capsIgnoredStore struct{ *MemStore }
+type capsIgnoredStore struct{ *memstore.Store }
 
 func (s *capsIgnoredStore) CleanupExpiredSessions(_ context.Context, now time.Time, timeouts access.SessionTimeouts, limit int) ([]access.SessionRef, error) {
 	var refs []access.SessionRef
-	err := s.write(func(tx *memTx) (bool, error) {
-		for key, sess := range tx.s.sessions {
+	err := s.Write(func(tx *memstore.Tx) (bool, error) {
+		for key, sess := range tx.S.Sessions {
 			uncapped := sess
 			uncapped.IdleCap, uncapped.AbsoluteCap = 0, 0
 			if len(refs) < limit && access.ValidateSession(&uncapped, timeouts, now) != nil {
 				refs = append(refs, refOf(&sess))
-				tx.deleteSession(key)
+				tx.DeleteSessionKey(key)
 			}
 		}
 		return true, nil
@@ -710,18 +715,18 @@ func (s *capsIgnoredStore) CleanupExpiredSessions(_ context.Context, now time.Ti
 }
 
 // noRefsStore deletes but reports nothing.
-type noRefsStore struct{ *MemStore }
+type noRefsStore struct{ *memstore.Store }
 
 func (s *noRefsStore) CleanupExpiredSessions(ctx context.Context, now time.Time, timeouts access.SessionTimeouts, limit int) ([]access.SessionRef, error) {
-	_, err := s.MemStore.CleanupExpiredSessions(ctx, now, timeouts, limit)
+	_, err := s.Store.CleanupExpiredSessions(ctx, now, timeouts, limit)
 	return nil, err
 }
 
 // unlimitedStore deletes every expired session in one call.
-type unlimitedStore struct{ *MemStore }
+type unlimitedStore struct{ *memstore.Store }
 
 func (s *unlimitedStore) CleanupExpiredSessions(ctx context.Context, now time.Time, timeouts access.SessionTimeouts, _ int) ([]access.SessionRef, error) {
-	return s.MemStore.CleanupExpiredSessions(ctx, now, timeouts, math.MaxInt)
+	return s.Store.CleanupExpiredSessions(ctx, now, timeouts, math.MaxInt)
 }
 
 // memoryOnlyCleanupStore deletes from the in-memory snapshot, but its
@@ -729,23 +734,23 @@ func (s *unlimitedStore) CleanupExpiredSessions(ctx context.Context, now time.Ti
 type memoryOnlyCleanupStore struct{ *faultStore }
 
 func (s *memoryOnlyCleanupStore) CleanupExpiredSessions(ctx context.Context, now time.Time, timeouts access.SessionTimeouts, limit int) ([]access.SessionRef, error) {
-	before := s.mem.snap.Load()
+	before := s.mem.Snap.Load()
 	refs, err := s.faultStore.CleanupExpiredSessions(ctx, now, timeouts, limit)
 	lost := map[access.HashKey]access.Session{}
 	for _, ref := range refs {
-		key := before.sessionIDs[ref.ID]
-		lost[key] = before.sessions[key]
+		key := before.SessionIDs[ref.ID]
+		lost[key] = before.Sessions[key]
 	}
 	s.med.mu.Lock()
 	defer s.med.mu.Unlock()
 	prev := s.med.reload
-	s.med.reload = func(st *state) *state {
+	s.med.reload = func(st *memstore.State) *memstore.State {
 		if prev != nil {
 			st = prev(st)
 		}
-		c := st.clone()
+		c := st.Clone()
 		for key, sess := range lost {
-			c.sessions[key], c.sessionIDs[sess.ID] = sess, key
+			c.Sessions[key], c.SessionIDs[sess.ID] = sess, key
 		}
 		return c
 	}
@@ -758,8 +763,8 @@ type appendingCleanupStore struct{ *faultStore }
 
 func (s *appendingCleanupStore) CleanupExpiredSessions(_ context.Context, now time.Time, timeouts access.SessionTimeouts, limit int) ([]access.SessionRef, error) {
 	var refs []access.SessionRef
-	err := s.commit(func(tx *memTx) error {
-		refs = append(refs, tx.cleanup(now, timeouts, limit)...)
+	err := s.commit(func(tx *memstore.Tx) error {
+		refs = append(refs, tx.Cleanup(now, timeouts, limit)...)
 		return nil
 	})
 	return refs, err
@@ -769,7 +774,7 @@ func (s *appendingCleanupStore) CleanupExpiredSessions(_ context.Context, now ti
 // its window, and only then deletes: what is still there, or with byID
 // whatever row now holds each listed ID. It returns every listed ref.
 type twoStepCleanupStore struct {
-	*MemStore
+	*memstore.Store
 	listed  chan struct{}
 	release chan struct{}
 	byID    bool
@@ -798,17 +803,17 @@ func (s *twoStepCleanupStore) window() {
 
 func (s *twoStepCleanupStore) CleanupExpiredSessions(ctx context.Context, now time.Time, timeouts access.SessionTimeouts, limit int) ([]access.SessionRef, error) {
 	if limit < 1 {
-		return nil, errLimit
+		return nil, memstore.ErrLimit
 	}
-	s.mu.Lock()
-	snap := s.snap.Load()
+	s.Mu.Lock()
+	snap := s.Snap.Load()
 	var listed []access.Session
-	for key := range snap.sessions {
-		if sess := snap.sessions[key]; len(listed) < limit && access.ValidateSession(&sess, timeouts, now) != nil {
+	for key := range snap.Sessions {
+		if sess := snap.Sessions[key]; len(listed) < limit && access.ValidateSession(&sess, timeouts, now) != nil {
 			listed = append(listed, sess)
 		}
 	}
-	s.mu.Unlock()
+	s.Mu.Unlock()
 	s.window()
 	refs := make([]access.SessionRef, 0, len(listed))
 	for i := range listed {
@@ -820,10 +825,10 @@ func (s *twoStepCleanupStore) CleanupExpiredSessions(ctx context.Context, now ti
 			}
 			continue
 		}
-		if err := s.write(func(tx *memTx) (bool, error) {
-			key, ok := tx.s.sessionIDs[sess.ID]
+		if err := s.Write(func(tx *memstore.Tx) (bool, error) {
+			key, ok := tx.S.SessionIDs[sess.ID]
 			if ok {
-				tx.deleteSession(key)
+				tx.DeleteSessionKey(key)
 			}
 			return ok, nil
 		}); err != nil {
@@ -834,65 +839,77 @@ func (s *twoStepCleanupStore) CleanupExpiredSessions(ctx context.Context, now ti
 }
 
 // unconditionalActivityStore writes every activity, older ones included.
-type unconditionalActivityStore struct{ *MemStore }
+type unconditionalActivityStore struct{ *memstore.Store }
 
 func (s *unconditionalActivityStore) UpdateSessionActivity(_ context.Context, h access.Hash, act access.SessionActivity) error {
-	return s.write(func(tx *memTx) (bool, error) {
-		sess, ok := tx.s.sessions[h.Key()]
+	return s.Write(func(tx *memstore.Tx) (bool, error) {
+		sess, ok := tx.S.Sessions[h.Key()]
 		if ok {
 			sess.LastActivity, sess.LastIP = act.At, act.IP
-			tx.s.sessions[h.Key()] = sess
+			tx.S.Sessions[h.Key()] = sess
 		}
 		return ok, nil
 	})
 }
 
 // unconditionalTouchStore writes every touch, older ones included.
-type unconditionalTouchStore struct{ *MemStore }
+type unconditionalTouchStore struct{ *memstore.Store }
 
 func (s *unconditionalTouchStore) TouchAPIKey(_ context.Context, id int64, _ access.Hash, at time.Time) error {
-	return s.write(func(tx *memTx) (bool, error) {
-		k, ok := tx.s.keys[id]
+	return s.Write(func(tx *memstore.Tx) (bool, error) {
+		k, ok := tx.S.Keys[id]
 		if ok {
 			k.LastUsedAt = at
-			tx.s.keys[id] = k
+			tx.S.Keys[id] = k
 		}
 		return ok, nil
 	})
 }
 
 // rotationOverwritesStore writes Next's activity as given.
-type rotationOverwritesStore struct{ *MemStore }
+type rotationOverwritesStore struct{ *memstore.Store }
 
 func (s *rotationOverwritesStore) RotateSession(ctx context.Context, rot account.Rotation) error {
-	if err := s.MemStore.RotateSession(ctx, rot); err != nil {
+	if err := s.Store.RotateSession(ctx, rot); err != nil {
 		return err
 	}
-	return s.write(func(tx *memTx) (bool, error) {
+	return s.Write(func(tx *memstore.Tx) (bool, error) {
 		key := rot.Next.TokenHash.Key()
-		sess := tx.s.sessions[key]
+		sess := tx.S.Sessions[key]
 		sess.LastActivity, sess.LastIP = rot.Next.LastActivity, rot.Next.LastIP
-		tx.s.sessions[key] = sess
+		tx.S.Sessions[key] = sess
 		return true, nil
 	})
 }
 
+// storedHashRotationStore refuses a rotation onto any stored TokenHash, its
+// own included, as a store that inserts the new row under a unique hash
+// index before it deletes the old one does.
+type storedHashRotationStore struct{ *memstore.Store }
+
+func (s *storedHashRotationStore) RotateSession(ctx context.Context, rot account.Rotation) error {
+	if _, taken := s.Snap.Load().Sessions[rot.Next.TokenHash.Key()]; taken {
+		return memstore.ErrHashTaken
+	}
+	return s.Store.RotateSession(ctx, rot)
+}
+
 // hashlessTouchStore keeps rule 21's time order but ignores the hash.
-type hashlessTouchStore struct{ *MemStore }
+type hashlessTouchStore struct{ *memstore.Store }
 
 func (s *hashlessTouchStore) TouchAPIKey(ctx context.Context, id int64, _ access.Hash, at time.Time) error {
-	k, ok := s.snap.Load().keys[id]
+	k, ok := s.Snap.Load().Keys[id]
 	if !ok {
 		return nil
 	}
-	return s.MemStore.TouchAPIKey(ctx, id, k.KeyHash, at)
+	return s.Store.TouchAPIKey(ctx, id, k.KeyHash, at)
 }
 
 // currentOnlyLookupStore finds a key by its KeyHash alone.
-type currentOnlyLookupStore struct{ *MemStore }
+type currentOnlyLookupStore struct{ *memstore.Store }
 
 func (s *currentOnlyLookupStore) APIKeyByHash(ctx context.Context, h access.Hash) (*access.Key, bool, error) {
-	k, found, err := s.MemStore.APIKeyByHash(ctx, h)
+	k, found, err := s.Store.APIKeyByHash(ctx, h)
 	if err != nil || !found || !k.KeyHash.Equal(h) {
 		return nil, false, err
 	}
@@ -901,36 +918,36 @@ func (s *currentOnlyLookupStore) APIKeyByHash(ctx context.Context, h access.Hash
 
 // restoreKey runs write on s and then puts back what keep copies from the
 // key as it was before.
-func restoreKey(s *MemStore, id int64, write func() error, keep func(before access.Key, after *access.Key)) error {
-	before := s.snap.Load().keys[id]
+func restoreKey(s *memstore.Store, id int64, write func() error, keep func(before access.Key, after *access.Key)) error {
+	before := s.Snap.Load().Keys[id]
 	if err := write(); err != nil {
 		return err
 	}
-	return s.write(func(tx *memTx) (bool, error) {
-		k, ok := tx.s.keys[id]
+	return s.Write(func(tx *memstore.Tx) (bool, error) {
+		k, ok := tx.S.Keys[id]
 		if ok {
-			tx.unindexKey(id)
+			tx.UnindexKey(id)
 			keep(before, &k)
-			tx.putKey(&k)
+			tx.PutKey(&k)
 		}
 		return ok, nil
 	})
 }
 
 // secretKeepsUseStore leaves LastUsedAt as it was across a rotation.
-type secretKeepsUseStore struct{ *MemStore }
+type secretKeepsUseStore struct{ *memstore.Store }
 
 func (s *secretKeepsUseStore) UpdateAPIKeySecret(ctx context.Context, ref access.KeyRef, sec access.KeySecret) error {
-	return restoreKey(s.MemStore, ref.ID, func() error { return s.MemStore.UpdateAPIKeySecret(ctx, ref, sec) },
+	return restoreKey(s.Store, ref.ID, func() error { return s.Store.UpdateAPIKeySecret(ctx, ref, sec) },
 		func(before access.Key, after *access.Key) { after.LastUsedAt = before.LastUsedAt })
 }
 
 // firstPreviousStore keeps an existing previous secret through a second
 // rotation.
-type firstPreviousStore struct{ *MemStore }
+type firstPreviousStore struct{ *memstore.Store }
 
 func (s *firstPreviousStore) UpdateAPIKeySecret(ctx context.Context, ref access.KeyRef, sec access.KeySecret) error {
-	return restoreKey(s.MemStore, ref.ID, func() error { return s.MemStore.UpdateAPIKeySecret(ctx, ref, sec) },
+	return restoreKey(s.Store, ref.ID, func() error { return s.Store.UpdateAPIKeySecret(ctx, ref, sec) },
 		func(before access.Key, after *access.Key) {
 			if !before.PreviousHash.IsZero() {
 				after.PreviousHash = before.PreviousHash
@@ -939,26 +956,26 @@ func (s *firstPreviousStore) UpdateAPIKeySecret(ctx context.Context, ref access.
 }
 
 // staleIndexStore leaves the superseded previous hash in the index.
-type staleIndexStore struct{ *MemStore }
+type staleIndexStore struct{ *memstore.Store }
 
 func (s *staleIndexStore) UpdateAPIKeySecret(ctx context.Context, ref access.KeyRef, sec access.KeySecret) error {
-	before := s.snap.Load().keys[ref.ID]
-	if err := s.MemStore.UpdateAPIKeySecret(ctx, ref, sec); err != nil || before.PreviousHash.IsZero() {
+	before := s.Snap.Load().Keys[ref.ID]
+	if err := s.Store.UpdateAPIKeySecret(ctx, ref, sec); err != nil || before.PreviousHash.IsZero() {
 		return err
 	}
-	return edit(s.MemStore, func(st *state) { st.keyHashes[before.PreviousHash.Key()] = ref.ID })
+	return edit(s.Store, func(st *memstore.State) { st.KeyHashes[before.PreviousHash.Key()] = ref.ID })
 }
 
 // replacedIndexStore leaves the replaced current hash in the index when a
 // rotation keeps the stored previous secret.
-type replacedIndexStore struct{ *MemStore }
+type replacedIndexStore struct{ *memstore.Store }
 
 func (s *replacedIndexStore) UpdateAPIKeySecret(ctx context.Context, ref access.KeyRef, sec access.KeySecret) error {
-	before := s.snap.Load().keys[ref.ID]
-	if err := s.MemStore.UpdateAPIKeySecret(ctx, ref, sec); err != nil || before.KeyHash.Equal(sec.PreviousHash) {
+	before := s.Snap.Load().Keys[ref.ID]
+	if err := s.Store.UpdateAPIKeySecret(ctx, ref, sec); err != nil || before.KeyHash.Equal(sec.PreviousHash) {
 		return err
 	}
-	return edit(s.MemStore, func(st *state) { st.keyHashes[before.KeyHash.Key()] = ref.ID })
+	return edit(s.Store, func(st *memstore.State) { st.KeyHashes[before.KeyHash.Key()] = ref.ID })
 }
 
 // previousSnapshotStore keeps, under a rotated key's previous hash, the
@@ -966,16 +983,16 @@ func (s *replacedIndexStore) UpdateAPIKeySecret(ctx context.Context, ref access.
 // through the current hash alone: a store that indexes records by hash and
 // re-indexes only KeyHash on a write.
 type previousSnapshotStore struct {
-	*MemStore
+	*memstore.Store
 	mu   sync.Mutex
 	prev map[access.HashKey]access.Key
 }
 
 func (s *previousSnapshotStore) UpdateAPIKeySecret(ctx context.Context, ref access.KeyRef, sec access.KeySecret) error {
-	if err := s.MemStore.UpdateAPIKeySecret(ctx, ref, sec); err != nil {
+	if err := s.Store.UpdateAPIKeySecret(ctx, ref, sec); err != nil {
 		return err
 	}
-	after := s.snap.Load().keys[ref.ID]
+	after := s.Snap.Load().Keys[ref.ID]
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.prev[sec.PreviousHash.Key()] = *after.Clone()
@@ -983,7 +1000,7 @@ func (s *previousSnapshotStore) UpdateAPIKeySecret(ctx context.Context, ref acce
 }
 
 func (s *previousSnapshotStore) APIKeyByHash(ctx context.Context, h access.Hash) (*access.Key, bool, error) {
-	return servePrevious(ctx, s.MemStore, &s.mu, s.prev, h)
+	return servePrevious(ctx, s.Store, &s.mu, s.prev, h)
 }
 
 // overlapRotationStore keeps, under the PreviousHash a rotation writes over
@@ -991,7 +1008,7 @@ func (s *previousSnapshotStore) APIKeyByHash(ctx context.Context, h access.Hash)
 // stale copy under that hash. With viaTx it does so only inside an Update,
 // for the rotation and the lookups there, else only on the Store.
 type overlapRotationStore struct {
-	*MemStore
+	*memstore.Store
 	prev  map[access.HashKey]access.Key
 	mu    sync.Mutex
 	viaTx bool
@@ -1007,8 +1024,8 @@ func (s *overlapRotationStore) keep(before access.Key, sec access.KeySecret) {
 }
 
 func (s *overlapRotationStore) UpdateAPIKeySecret(ctx context.Context, ref access.KeyRef, sec access.KeySecret) error {
-	before := s.snap.Load().keys[ref.ID]
-	if err := s.MemStore.UpdateAPIKeySecret(ctx, ref, sec); err != nil || s.viaTx {
+	before := s.Snap.Load().Keys[ref.ID]
+	if err := s.Store.UpdateAPIKeySecret(ctx, ref, sec); err != nil || s.viaTx {
 		return err
 	}
 	s.keep(before, sec)
@@ -1017,19 +1034,19 @@ func (s *overlapRotationStore) UpdateAPIKeySecret(ctx context.Context, ref acces
 
 func (s *overlapRotationStore) Update(ctx context.Context, fn func(account.Tx) error) error {
 	if !s.viaTx {
-		return s.MemStore.Update(ctx, fn)
+		return s.Store.Update(ctx, fn)
 	}
-	return s.MemStore.Update(ctx, func(tx account.Tx) error { return fn(overlapRotationTx{tx.(*memTx), s}) })
+	return s.Store.Update(ctx, func(tx account.Tx) error { return fn(overlapRotationTx{tx.(*memstore.Tx), s}) })
 }
 
 type overlapRotationTx struct {
-	*memTx
+	*memstore.Tx
 	store *overlapRotationStore
 }
 
 func (t overlapRotationTx) UpdateAPIKeySecret(ctx context.Context, ref access.KeyRef, sec access.KeySecret) error {
-	before := t.s.keys[ref.ID]
-	if err := t.memTx.UpdateAPIKeySecret(ctx, ref, sec); err != nil {
+	before := t.S.Keys[ref.ID]
+	if err := t.Tx.UpdateAPIKeySecret(ctx, ref, sec); err != nil {
 		return err
 	}
 	t.store.keep(before, sec)
@@ -1037,11 +1054,11 @@ func (t overlapRotationTx) UpdateAPIKeySecret(ctx context.Context, ref access.Ke
 }
 
 func (t overlapRotationTx) APIKeyByHash(ctx context.Context, h access.Hash) (*access.Key, bool, error) {
-	return servePrevious(ctx, t.memTx, &t.store.mu, t.store.prev, h)
+	return servePrevious(ctx, t.Tx, &t.store.mu, t.store.prev, h)
 }
 
 func (s *overlapRotationStore) APIKeyByHash(ctx context.Context, h access.Hash) (*access.Key, bool, error) {
-	return servePrevious(ctx, s.MemStore, &s.mu, s.prev, h)
+	return servePrevious(ctx, s.Store, &s.mu, s.prev, h)
 }
 
 // servePrevious answers a lookup that matched a key's previous hash with
@@ -1061,44 +1078,46 @@ func servePrevious(ctx context.Context, m account.KeyStore, mu *sync.Mutex, prev
 
 // unscopedSecretStore rotates a key whatever ref.UserID names, in a
 // single call and inside an Update.
-type unscopedSecretStore struct{ *MemStore }
+type unscopedSecretStore struct{ *memstore.Store }
 
-type unscopedSecretTx struct{ *memTx }
+type unscopedSecretTx struct{ *memstore.Tx }
 
 func (t unscopedSecretTx) UpdateAPIKeySecret(ctx context.Context, ref access.KeyRef, sec access.KeySecret) error {
-	ref.UserID = t.s.keys[ref.ID].UserID
-	return t.memTx.UpdateAPIKeySecret(ctx, ref, sec)
+	ref.UserID = t.S.Keys[ref.ID].UserID
+	return t.Tx.UpdateAPIKeySecret(ctx, ref, sec)
 }
 
 func (s *unscopedSecretStore) Update(ctx context.Context, fn func(account.Tx) error) error {
-	return s.MemStore.Update(ctx, func(tx account.Tx) error { return fn(unscopedSecretTx{tx.(*memTx)}) })
+	return s.Store.Update(ctx, func(tx account.Tx) error { return fn(unscopedSecretTx{tx.(*memstore.Tx)}) })
 }
 
 func (s *unscopedSecretStore) UpdateAPIKeySecret(ctx context.Context, ref access.KeyRef, sec access.KeySecret) error {
-	return s.write(func(tx *memTx) (bool, error) { return true, unscopedSecretTx{tx}.UpdateAPIKeySecret(ctx, ref, sec) })
+	return s.Write(func(tx *memstore.Tx) (bool, error) {
+		return true, unscopedSecretTx{tx}.UpdateAPIKeySecret(ctx, ref, sec)
+	})
 }
 
 // deleteKeepsPreviousStore leaves a deleted key's previous hash indexed.
-type deleteKeepsPreviousStore struct{ *MemStore }
+type deleteKeepsPreviousStore struct{ *memstore.Store }
 
 func (s *deleteKeepsPreviousStore) DeleteAPIKey(ctx context.Context, ref access.KeyRef) error {
-	before := s.snap.Load().keys[ref.ID]
-	if err := s.MemStore.DeleteAPIKey(ctx, ref); err != nil || before.PreviousHash.IsZero() {
+	before := s.Snap.Load().Keys[ref.ID]
+	if err := s.Store.DeleteAPIKey(ctx, ref); err != nil || before.PreviousHash.IsZero() {
 		return err
 	}
-	return edit(s.MemStore, func(st *state) { st.keyHashes[before.PreviousHash.Key()] = ref.ID })
+	return edit(s.Store, func(st *memstore.State) { st.KeyHashes[before.PreviousHash.Key()] = ref.ID })
 }
 
 // clearWhere clears, in one write, the previous secret of up to limit keys
 // retired reports.
-func clearWhere(s *MemStore, limit int, retired func(k access.Key) bool) (int, error) {
+func clearWhere(s *memstore.Store, limit int, retired func(k access.Key) bool) (int, error) {
 	n := 0
-	err := s.write(func(tx *memTx) (bool, error) {
-		for _, id := range slices.Sorted(maps.Keys(tx.s.keys)) {
-			if k := tx.s.keys[id]; n < limit && !k.PreviousHash.IsZero() && retired(k) {
-				tx.unindexKey(id)
+	err := s.Write(func(tx *memstore.Tx) (bool, error) {
+		for _, id := range slices.Sorted(maps.Keys(tx.S.Keys)) {
+			if k := tx.S.Keys[id]; n < limit && !k.PreviousHash.IsZero() && retired(k) {
+				tx.UnindexKey(id)
 				k.PreviousHash, k.PreviousUntil = access.Hash{}, time.Time{}
-				tx.putKey(&k)
+				tx.PutKey(&k)
 				n++
 			}
 		}
@@ -1108,31 +1127,31 @@ func clearWhere(s *MemStore, limit int, retired func(k access.Key) bool) (int, e
 }
 
 // clearIgnoresUseStore clears only on the bound, never on a use.
-type clearIgnoresUseStore struct{ *MemStore }
+type clearIgnoresUseStore struct{ *memstore.Store }
 
 func (s *clearIgnoresUseStore) ClearRetiredAPIKeySecrets(_ context.Context, now time.Time, limit int) (int, error) {
-	return clearWhere(s.MemStore, limit, func(k access.Key) bool { return !k.PreviousUntil.After(now) })
+	return clearWhere(s.Store, limit, func(k access.Key) bool { return !k.PreviousUntil.After(now) })
 }
 
 // clearEveryPreviousStore clears every previous secret, live ones included.
-type clearEveryPreviousStore struct{ *MemStore }
+type clearEveryPreviousStore struct{ *memstore.Store }
 
 func (s *clearEveryPreviousStore) ClearRetiredAPIKeySecrets(_ context.Context, _ time.Time, limit int) (int, error) {
-	return clearWhere(s.MemStore, limit, func(access.Key) bool { return true })
+	return clearWhere(s.Store, limit, func(access.Key) bool { return true })
 }
 
 // clearUnlimitedStore ignores the limit.
-type clearUnlimitedStore struct{ *MemStore }
+type clearUnlimitedStore struct{ *memstore.Store }
 
 func (s *clearUnlimitedStore) ClearRetiredAPIKeySecrets(_ context.Context, now time.Time, _ int) (int, error) {
-	return clearWhere(s.MemStore, math.MaxInt, func(k access.Key) bool { return !now.Before(k.PreviousUntil) || !k.LastUsedAt.IsZero() })
+	return clearWhere(s.Store, math.MaxInt, func(k access.Key) bool { return !now.Before(k.PreviousUntil) || !k.LastUsedAt.IsZero() })
 }
 
 // labelDropsPreviousStore drops the previous secret when it renames.
-type labelDropsPreviousStore struct{ *MemStore }
+type labelDropsPreviousStore struct{ *memstore.Store }
 
 func (s *labelDropsPreviousStore) UpdateAPIKeyLabel(ctx context.Context, ref access.KeyRef, label string) error {
-	return restoreKey(s.MemStore, ref.ID, func() error { return s.MemStore.UpdateAPIKeyLabel(ctx, ref, label) },
+	return restoreKey(s.Store, ref.ID, func() error { return s.Store.UpdateAPIKeyLabel(ctx, ref, label) },
 		func(_ access.Key, after *access.Key) {
 			after.PreviousHash, after.PreviousUntil = access.Hash{}, time.Time{}
 		})
@@ -1140,28 +1159,28 @@ func (s *labelDropsPreviousStore) UpdateAPIKeyLabel(ctx context.Context, ref acc
 
 // txLabelDropsPreviousStore drops the previous secret on a label write
 // inside an Update, and only there.
-type txLabelDropsPreviousStore struct{ *MemStore }
+type txLabelDropsPreviousStore struct{ *memstore.Store }
 
-type txLabelDropsPreviousTx struct{ *memTx }
+type txLabelDropsPreviousTx struct{ *memstore.Tx }
 
 func (s *txLabelDropsPreviousStore) Update(ctx context.Context, fn func(account.Tx) error) error {
-	return s.MemStore.Update(ctx, func(tx account.Tx) error { return fn(txLabelDropsPreviousTx{tx.(*memTx)}) })
+	return s.Store.Update(ctx, func(tx account.Tx) error { return fn(txLabelDropsPreviousTx{tx.(*memstore.Tx)}) })
 }
 
 func (t txLabelDropsPreviousTx) UpdateAPIKeyLabel(ctx context.Context, ref access.KeyRef, label string) error {
-	if err := t.memTx.UpdateAPIKeyLabel(ctx, ref, label); err != nil {
+	if err := t.Tx.UpdateAPIKeyLabel(ctx, ref, label); err != nil {
 		return err
 	}
-	k := t.s.keys[ref.ID]
-	t.unindexKey(ref.ID)
+	k := t.S.Keys[ref.ID]
+	t.UnindexKey(ref.ID)
 	k.PreviousHash, k.PreviousUntil = access.Hash{}, time.Time{}
-	t.putKey(&k)
+	t.PutKey(&k)
 	return nil
 }
 
 // failureDeleteBothStore's one-record delete removes the record in both
 // trust contexts.
-type failureDeleteBothStore struct{ *MemStore }
+type failureDeleteBothStore struct{ *memstore.Store }
 
 func (s *failureDeleteBothStore) DeleteAuthFailure(ctx context.Context, ref account.FailureRef) error {
 	return s.DeleteAuthFailures(ctx, ref.Name, []access.Method{ref.Method})
@@ -1169,12 +1188,12 @@ func (s *failureDeleteBothStore) DeleteAuthFailure(ctx context.Context, ref acco
 
 // txFailureDeleteBothStore's one-record delete removes the record in both
 // trust contexts inside an Update, and only there.
-type txFailureDeleteBothStore struct{ *MemStore }
+type txFailureDeleteBothStore struct{ *memstore.Store }
 
-type txFailureDeleteBothTx struct{ *memTx }
+type txFailureDeleteBothTx struct{ *memstore.Tx }
 
 func (s *txFailureDeleteBothStore) Update(ctx context.Context, fn func(account.Tx) error) error {
-	return s.MemStore.Update(ctx, func(tx account.Tx) error { return fn(txFailureDeleteBothTx{tx.(*memTx)}) })
+	return s.Store.Update(ctx, func(tx account.Tx) error { return fn(txFailureDeleteBothTx{tx.(*memstore.Tx)}) })
 }
 
 func (t txFailureDeleteBothTx) DeleteAuthFailure(ctx context.Context, ref account.FailureRef) error {
@@ -1182,28 +1201,28 @@ func (t txFailureDeleteBothTx) DeleteAuthFailure(ctx context.Context, ref accoun
 }
 
 // failureDeleteAbsentStore refuses a one-record delete of an absent record.
-type failureDeleteAbsentStore struct{ *MemStore }
+type failureDeleteAbsentStore struct{ *memstore.Store }
 
 func (s *failureDeleteAbsentStore) DeleteAuthFailure(ctx context.Context, ref account.FailureRef) error {
 	if _, found, err := s.AuthFailure(ctx, ref); err != nil || !found {
 		return cmp.Or(err, errors.New("no such failure record"))
 	}
-	return s.MemStore.DeleteAuthFailure(ctx, ref)
+	return s.Store.DeleteAuthFailure(ctx, ref)
 }
 
 // txFailureDeleteAbsentStore refuses a one-record delete of an absent record
 // inside an Update, and only there.
-type txFailureDeleteAbsentStore struct{ *MemStore }
+type txFailureDeleteAbsentStore struct{ *memstore.Store }
 
-type txFailureDeleteAbsentTx struct{ *memTx }
+type txFailureDeleteAbsentTx struct{ *memstore.Tx }
 
 func (s *txFailureDeleteAbsentStore) Update(ctx context.Context, fn func(account.Tx) error) error {
-	return s.MemStore.Update(ctx, func(tx account.Tx) error { return fn(txFailureDeleteAbsentTx{tx.(*memTx)}) })
+	return s.Store.Update(ctx, func(tx account.Tx) error { return fn(txFailureDeleteAbsentTx{tx.(*memstore.Tx)}) })
 }
 
 func (t txFailureDeleteAbsentTx) DeleteAuthFailure(ctx context.Context, ref account.FailureRef) error {
 	if _, found, err := t.AuthFailure(ctx, ref); err != nil || !found {
 		return cmp.Or(err, errors.New("no such failure record"))
 	}
-	return t.memTx.DeleteAuthFailure(ctx, ref)
+	return t.Tx.DeleteAuthFailure(ctx, ref)
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/go/errcode"
 )
 
 // ErrorWriter renders one refusal in the app's own envelope. The library
@@ -83,58 +84,63 @@ type codeRow struct {
 	code   Code
 	detail string
 	status int
+	// effect: a refusal with code can follow a write the request committed
+	// (a count of its attempt, the standard's rule 1.17, a refused proof's
+	// or identity's log entry, or a passkey's custody update), so a resend
+	// is not safe.
+	effect bool
 }
 
 // codeTable is the one code table: its order is Codes' order.
 var codeTable = [...]codeRow{
-	{CodeAuthRequired, "Sign in to continue.", http.StatusUnauthorized},
-	{CodeSessionExpired, "Your session has ended. Sign in again.", http.StatusUnauthorized},
-	{CodeInvalidCredentials, "The credentials are not valid.", http.StatusUnauthorized},
-	{CodeKeyInvalid, "The API key is not valid.", http.StatusUnauthorized},
-	{CodeRecentAuthRequired, "Confirm it is you to continue.", http.StatusForbidden},
-	{CodePersonRequired, "This needs a person's signed-in session.", http.StatusForbidden},
-	{CodeScopeRequired, "The key lacks the required scope.", http.StatusForbidden},
-	{CodeKeyRequired, "This route needs an API key.", http.StatusForbidden},
-	{CodeHTTPSRequired, "This needs HTTPS.", http.StatusForbidden},
-	{CodeForbidden, "This action is not allowed.", http.StatusForbidden},
-	{CodeRateLimited, "Too many attempts. Try again later.", http.StatusTooManyRequests},
-	{CodeBusy, "The server is busy. Try again shortly.", http.StatusServiceUnavailable},
-	{CodeUnavailable, "The service is unavailable. Try again shortly.", http.StatusServiceUnavailable},
-	{CodeBadRequest, "The request is malformed.", http.StatusBadRequest},
-	{CodeBodyTooLarge, "The request body is too large.", http.StatusRequestEntityTooLarge},
-	{CodeUsernameInvalid, "The username is not valid.", http.StatusBadRequest},
-	{CodeUsernameTaken, "The username is taken.", http.StatusConflict},
-	{CodeKeyLabelTaken, "A key with this label already exists.", http.StatusConflict},
-	{CodePasswordRejected, "The password is not allowed.", http.StatusBadRequest},
-	{CodeBreachCheckUnavailable, "The password check is unavailable. Try again shortly.", http.StatusServiceUnavailable},
-	{CodePasswordLoginDisabled, "Password sign-in is turned off.", http.StatusForbidden},
-	{CodeCodeInvalid, "That code is not right.", http.StatusUnauthorized},
-	{CodeSecondFactorRequired, "A second factor is required.", http.StatusForbidden},
-	{CodeSecondFactorUnavailable, "The second factor cannot be checked right now. Try again later.", http.StatusServiceUnavailable},
-	{CodeTOTPDisabled, "Authenticator apps are turned off in this app.", http.StatusForbidden},
-	{CodeSetupComplete, "Setup is already complete.", http.StatusConflict},
-	{CodeSetupTokenRequired, "A setup token is required.", http.StatusUnauthorized},
-	{CodeRegistrationClosed, "Sign-ups are closed.", http.StatusForbidden},
-	{CodeRegistrationFull, "Sign-ups are paused until an administrator reviews the waiting accounts.", http.StatusForbidden},
-	{CodeTokenInvalid, "The link is not valid or has expired.", http.StatusUnauthorized},
-	{CodeLastMethod, "The last sign-in method cannot be removed.", http.StatusConflict},
-	{CodeIdentityTaken, "That identity is linked to another account.", http.StatusConflict},
-	{CodeAlreadyLinked, "An identity is already linked. Unlink it first.", http.StatusConflict},
-	{CodeCrossOrigin, "Cross-origin requests are refused.", http.StatusForbidden},
-	{CodeDuplicateCredential, "That passkey is already registered.", http.StatusConflict},
-	{CodeUnknownScope, "A requested scope is unknown.", http.StatusBadRequest},
-	{CodePasskeysUnavailable, "Passkeys are not available.", http.StatusBadRequest},
-	{CodeOriginRefused, "The request origin is refused.", http.StatusBadRequest},
-	{CodeCeremonyInvalid, "The passkey request expired. Try again.", http.StatusUnauthorized},
-	{CodeNotDiscoverable, "The authenticator did not create a passkey.", http.StatusBadRequest},
-	{CodeUnknownCredential, "That passkey is not registered.", http.StatusUnauthorized},
-	{CodeAssertionFailed, "The passkey could not be verified.", http.StatusUnauthorized},
-	{CodeRegistrationFailed, "The passkey could not be registered.", http.StatusBadRequest},
-	{CodeOIDCUnavailable, "Single sign-on is not available.", http.StatusBadRequest},
-	{CodeOIDCFailed, "Single sign-on failed.", http.StatusUnauthorized},
-	{CodeSSOOnly, "Use your organisation's sign-in.", http.StatusForbidden},
-	{CodeNotFound, "Not found.", http.StatusNotFound},
-	{CodeMethodNotAllowed, "Method not allowed.", http.StatusMethodNotAllowed},
+	{CodeAuthRequired, "Sign in to continue.", http.StatusUnauthorized, false},
+	{CodeSessionExpired, "Your session has ended. Sign in again.", http.StatusUnauthorized, true},
+	{CodeInvalidCredentials, "The credentials are not valid.", http.StatusUnauthorized, true},
+	{CodeKeyInvalid, "The API key is not valid.", http.StatusUnauthorized, false},
+	{CodeRecentAuthRequired, "Confirm it is you to continue.", http.StatusForbidden, false},
+	{CodePersonRequired, "This needs a person's signed-in session.", http.StatusForbidden, false},
+	{CodeScopeRequired, "The key lacks the required scope.", http.StatusForbidden, false},
+	{CodeKeyRequired, "This route needs an API key.", http.StatusForbidden, false},
+	{CodeHTTPSRequired, "This needs HTTPS.", http.StatusForbidden, false},
+	{CodeForbidden, "This action is not allowed.", http.StatusForbidden, true},
+	{CodeRateLimited, "Too many attempts. Try again later.", http.StatusTooManyRequests, false},
+	{CodeBusy, "The server is busy. Try again shortly.", http.StatusServiceUnavailable, true},
+	{CodeUnavailable, "The service is unavailable. Try again shortly.", http.StatusServiceUnavailable, true},
+	{CodeBadRequest, "The request is malformed.", http.StatusBadRequest, false},
+	{CodeBodyTooLarge, "The request body is too large.", http.StatusRequestEntityTooLarge, false},
+	{CodeUsernameInvalid, "The username is not valid.", http.StatusBadRequest, false},
+	{CodeUsernameTaken, "The username is taken.", http.StatusConflict, false},
+	{CodeKeyLabelTaken, "A key with this label already exists.", http.StatusConflict, false},
+	{CodePasswordRejected, "The password is not allowed.", http.StatusBadRequest, false},
+	{CodeBreachCheckUnavailable, "The password check is unavailable. Try again shortly.", http.StatusServiceUnavailable, false},
+	{CodePasswordLoginDisabled, "Password sign-in is turned off.", http.StatusForbidden, false},
+	{CodeCodeInvalid, "That code is not right.", http.StatusUnauthorized, true},
+	{CodeSecondFactorRequired, "A second factor is required.", http.StatusForbidden, true},
+	{CodeSecondFactorUnavailable, "The second factor cannot be checked right now. Try again later.", http.StatusServiceUnavailable, true},
+	{CodeTOTPDisabled, "Authenticator apps are turned off in this app.", http.StatusForbidden, false},
+	{CodeSetupComplete, "Setup is already complete.", http.StatusConflict, false},
+	{CodeSetupTokenRequired, "A setup token is required.", http.StatusUnauthorized, false},
+	{CodeRegistrationClosed, "Sign-ups are closed.", http.StatusForbidden, false},
+	{CodeRegistrationFull, "Sign-ups are paused until an administrator reviews the waiting accounts.", http.StatusForbidden, false},
+	{CodeTokenInvalid, "The link is not valid or has expired.", http.StatusUnauthorized, true},
+	{CodeLastMethod, "The last sign-in method cannot be removed.", http.StatusConflict, true},
+	{CodeIdentityTaken, "That identity is linked to another account.", http.StatusConflict, false},
+	{CodeAlreadyLinked, "An identity is already linked. Unlink it first.", http.StatusConflict, false},
+	{CodeCrossOrigin, "Cross-origin requests are refused.", http.StatusForbidden, false},
+	{CodeDuplicateCredential, "That passkey is already registered.", http.StatusConflict, false},
+	{CodeUnknownScope, "A requested scope is unknown.", http.StatusBadRequest, false},
+	{CodePasskeysUnavailable, "Passkeys are not available.", http.StatusBadRequest, false},
+	{CodeOriginRefused, "The request origin is refused.", http.StatusBadRequest, false},
+	{CodeCeremonyInvalid, "The passkey request expired. Try again.", http.StatusUnauthorized, true},
+	{CodeNotDiscoverable, "The authenticator did not create a passkey.", http.StatusBadRequest, false},
+	{CodeUnknownCredential, "That passkey is not registered.", http.StatusUnauthorized, true},
+	{CodeAssertionFailed, "The passkey could not be verified.", http.StatusUnauthorized, true},
+	{CodeRegistrationFailed, "The passkey could not be registered.", http.StatusBadRequest, false},
+	{CodeOIDCUnavailable, "Single sign-on is not available.", http.StatusBadRequest, false},
+	{CodeOIDCFailed, "Single sign-on failed.", http.StatusUnauthorized, false},
+	{CodeSSOOnly, "Use your organisation's sign-in.", http.StatusForbidden, true},
+	{CodeNotFound, "Not found.", http.StatusNotFound, true},
+	{CodeMethodNotAllowed, "Method not allowed.", http.StatusMethodNotAllowed, false},
 }
 
 var codeIndex = func() map[Code]int {
@@ -145,9 +151,9 @@ var codeIndex = func() map[Code]int {
 	return m
 }()
 
-// StatusOf is the HTTP status a refusal with code answers, 0 for a code
+// statusOf is the HTTP status a refusal with code answers, 0 for a code
 // Codes does not list.
-func StatusOf(code Code) int {
+func statusOf(code Code) int {
 	if i, ok := codeIndex[code]; ok {
 		return codeTable[i].status
 	}
@@ -159,6 +165,19 @@ func Codes() []Code {
 	out := make([]Code, len(codeTable))
 	for i := range codeTable {
 		out[i] = codeTable[i].code
+	}
+	return out
+}
+
+// CodeSpecs returns every code's [errcode.Spec]: the code table's status, its
+// detail as the remediation, and NoEffect false for a code a refusal can
+// answer after the request committed a write. The map is the caller's own
+// copy.
+func CodeSpecs() map[errcode.Code]errcode.Spec {
+	out := make(map[errcode.Code]errcode.Spec, len(codeTable))
+	for i := range codeTable {
+		row := &codeTable[i]
+		out[errcode.Code(row.code)] = errcode.Spec{Status: row.status, Remediation: row.detail, NoEffect: !row.effect}
 	}
 	return out
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -360,6 +361,13 @@ func publicOperations() []operation {
 			a := w.actor(p)
 			return opCall{
 				run:  func(ctx context.Context) error { _, err := w.svc.IssueSetupToken(ctx, a, 0); return err },
+				want: events(account.Event{Kind: account.EventSetupTokenIssued, Actor: account.EventActor{OutOfBand: "socket"}}),
+			}
+		}},
+		{name: "IssueSetupTokenFile", class: classOutOfBand, transport: plainAllowed, empty: true, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			a, path := w.actor(p), filepath.Join(t.TempDir(), "setup-token")
+			return opCall{
+				run:  func(ctx context.Context) error { _, err := w.svc.IssueSetupTokenFile(ctx, a, path, 0); return err },
 				want: events(account.Event{Kind: account.EventSetupTokenIssued, Actor: account.EventActor{OutOfBand: "socket"}}),
 			}
 		}},
@@ -1016,6 +1024,49 @@ func adminOperations() []operation {
 				want:  events(account.Event{Kind: account.EventKeyRevoked, UserID: w.alice.ID, KeyID: k.ID, Actor: actorOf(p)}),
 			}
 		}},
+		{name: "UserSessions", class: classAdminScope, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpManageSessions}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			target := w.user(t)
+			return opCall{
+				actor: actorOf(p), target: target.ID,
+				run: func(ctx context.Context) error {
+					_, err := w.svc.UserSessions(ctx, account.As(p), target.ID)
+					return err
+				},
+				want: none,
+			}
+		}},
+		{name: "UserPasskeys", class: classAdminScope, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpManagePasskeys}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			target := w.user(t)
+			return opCall{
+				actor: actorOf(p), target: target.ID,
+				run: func(ctx context.Context) error {
+					_, err := w.svc.UserPasskeys(ctx, account.As(p), target.ID)
+					return err
+				},
+				want: none,
+			}
+		}},
+		{name: "RevokeUserSessions", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpManageSessions}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			target := w.user(t)
+			sess := putSession(t, w.mem, liveSession(t, target))
+			return opCall{
+				actor: actorOf(p), target: target.ID,
+				run: func(ctx context.Context) error {
+					_, err := w.svc.RevokeUserSessions(ctx, account.As(p), target.ID, sess.ID)
+					return err
+				},
+				want: events(account.Event{Kind: account.EventSessionRevoked, UserID: target.ID, SessionIDs: []string{sess.ID}, Actor: actorOf(p)}),
+			}
+		}},
+		{name: "RemoveUserPasskey", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpManagePasskeys}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			target := w.user(t)
+			id := w.storedPasskey(t, target)
+			return opCall{
+				actor: actorOf(p), target: target.ID,
+				run:  func(ctx context.Context) error { return w.svc.RemoveUserPasskey(ctx, account.As(p), target.ID, id) },
+				want: events(account.Event{Kind: account.EventPasskeyRemoved, UserID: target.ID, PasskeyID: id, Actor: actorOf(p)}),
+			}
+		}},
 		{name: "CreateUser", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpCreateUser}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			var u *access.User
 			name := w.name("created")
@@ -1130,6 +1181,35 @@ func adminOperations() []operation {
 					return err
 				},
 				want: events(account.Event{Kind: account.EventTemporaryPasswordSet, UserID: target.ID, Actor: account.EventActorOf(a)}),
+			}
+		}},
+		{name: "RecoverOwner", class: classOutOfBand, transport: plainAllowed, asks: []account.Operation{account.OpSetTemporaryPassword}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			a := w.actor(p)
+			target := w.user(t)
+			target.Role, target.Owner = access.RoleAdmin, true
+			if err := w.mem.UpdateUser(t.Context(), target); err != nil {
+				t.Fatalf("UpdateUser(%s): %v", target.Username, err)
+			}
+			return opCall{
+				actor: account.EventActorOf(a), target: target.ID,
+				run: func(ctx context.Context) error {
+					_, err := w.svc.RecoverOwner(ctx, a, target.ID, account.OwnerRecovery{})
+					return err
+				},
+				want: events(account.Event{Kind: account.EventTemporaryPasswordSet, UserID: target.ID, Actor: account.EventActorOf(a)}),
+			}
+		}},
+		{name: "WithdrawTemporaryPassword", class: classOutOfBand, transport: plainAllowed, asks: []account.Operation{account.OpSetTemporaryPassword}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			a := w.actor(p)
+			target := w.user(t)
+			rec := access.TemporaryPassword{UserID: target.ID, Hash: access.NewHash("x"), CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}
+			if err := w.mem.SetTemporaryPassword(t.Context(), rec); err != nil {
+				t.Fatalf("SetTemporaryPassword: %v", err)
+			}
+			return opCall{
+				actor: account.EventActorOf(a), target: target.ID,
+				run:  func(ctx context.Context) error { return w.svc.WithdrawTemporaryPassword(ctx, a, target.ID) },
+				want: events(account.Event{Kind: account.EventTemporaryPasswordWithdrawn, UserID: target.ID, Actor: account.EventActorOf(a)}),
 			}
 		}},
 		{name: "ResetSecondFactor", class: classOutOfBand, transport: plainAllowed, asks: []account.Operation{account.OpResetSecondFactor}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {

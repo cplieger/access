@@ -4,7 +4,6 @@ export { continuation, takeFragmentToken } from "./continuation.js";
 export {
   completePendingLink,
   confirmPendingLink,
-  oidcSignInURL,
   pendingLink,
   readOIDCReturn,
   startOIDC,
@@ -96,6 +95,7 @@ export {
   parseTOTPView,
   parseTicketRequest,
   parseTokenRequest,
+  parseSessionsEndedResponse,
   parseTokenResponse,
   parseTemporaryPasswordView,
   parseTokenView,
@@ -172,6 +172,7 @@ export type {
   TOTPView,
   TicketRequest,
   TokenRequest,
+  SessionsEndedResponse,
   TokenResponse,
   TemporaryPasswordView,
   TokenView,

@@ -24,6 +24,11 @@ type TemporaryPasswordOptions struct {
 	// KeepKeys keeps the user's API keys and the tokens they issued, which
 	// the issue otherwise deletes.
 	KeepKeys bool
+	// KeepSecondFactor deletes only the password and its locks, keeping the
+	// TOTP record and recovery code with theirs, for a password a stranger
+	// locked; the temporary password's sign-in then asks the second factor
+	// a password sign-in asks before the set-credential step.
+	KeepSecondFactor bool
 }
 
 // IssuedTemporaryPassword is what an issue decided, to show its holder's
@@ -46,8 +51,9 @@ type IssuedTemporaryPassword struct {
 // once, for an out-of-band actor only (out_of_band_only before any store
 // call), under OpSetTemporaryPassword; a linked dormant user is
 // ErrSSOLinked. Its one Update replaces any record, clears with their locks
-// or, for a dormant user, keeps with their locks (Dormant) the password, TOTP
-// and recovery code, applies the options, and ends sessions.
+// (the password alone under KeepSecondFactor) or, for a dormant user, keeps
+// with their locks (Dormant) the password, TOTP and recovery code, applies
+// the options, and ends sessions.
 func (s *Service) SetTemporaryPassword(ctx context.Context, a Actor, userID int64, in TemporaryPasswordOptions) (IssuedTemporaryPassword, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	r, iss, err := s.prepareIssue(ctx, a, in)
 	if err != nil {
@@ -101,13 +107,18 @@ type tempIssue struct {
 }
 
 // issueTemporaryIn is SetTemporaryPassword's change: the actor's
-// authority, the mode's refusal of a linked dormant user, then
-// issueWriteIn.
+// authority, then issueTargetIn.
 func (s *Service) issueTemporaryIn(ctx context.Context, tx Tx, j *journal, a Actor, userID int64, iss *tempIssue) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	target, err := s.adminTargetIn(ctx, tx, OpSetTemporaryPassword, a, userID)
 	if err != nil {
 		return err
 	}
+	return s.issueTargetIn(ctx, tx, j, a, target, iss)
+}
+
+// issueTargetIn is the issue for target, whose authority was decided: the
+// mode's refusal of a linked dormant user, then issueWriteIn.
+func (s *Service) issueTargetIn(ctx context.Context, tx Tx, j *journal, a Actor, target *access.User, iss *tempIssue) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	mode, err := storedMode(ctx, tx)
 	if err != nil {
 		return err
@@ -129,7 +140,7 @@ func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, a Actor, 
 		return err
 	}
 	now := s.stamp()
-	rec := access.TemporaryPassword{UserID: target.ID, Hash: iss.hash, CreatedAt: now, ExpiresAt: now.Add(iss.ttl), Dormant: dormant}
+	rec := access.TemporaryPassword{UserID: target.ID, Hash: iss.hash, CreatedAt: now, ExpiresAt: now.Add(iss.ttl), Dormant: dormant, KeepSecondFactor: iss.opts.KeepSecondFactor}
 	if err := tx.SetTemporaryPassword(ctx, rec); err != nil {
 		return err
 	}
@@ -137,29 +148,34 @@ func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, a Actor, 
 	actor := eventActor(a)
 	j.add(Event{Kind: EventTemporaryPasswordSet, At: s.now(), UserID: target.ID, Actor: actor})
 	if !dormant {
-		if err := s.clearLocalIn(ctx, tx, target); err != nil {
+		if err := s.clearLocalIn(ctx, tx, target, iss.opts.KeepSecondFactor); err != nil {
 			return err
 		}
 	}
 	return s.revokeForIssueIn(ctx, tx, j, target, iss.opts, actor)
 }
 
-// clearLocalIn deletes u's password, TOTP and recovery code with their
-// failure records inside tx, so a password an attacker knew stops working.
-func (s *Service) clearLocalIn(ctx context.Context, tx Tx, u *access.User) error {
+// clearLocalIn deletes u's password, and unless keepFactor its TOTP and
+// recovery code, with their failure records inside tx, so a password an
+// attacker knew stops working.
+func (s *Service) clearLocalIn(ctx context.Context, tx Tx, u *access.User, keepFactor bool) error {
 	if !u.PasswordHash.IsZero() {
 		u.PasswordHash, u.UpdatedAt = access.Hash{}, s.now()
 		if err := tx.UpdateUser(ctx, u); err != nil {
 			return err
 		}
 	}
-	if err := tx.DeleteTOTP(ctx, u.ID); err != nil {
-		return err
+	cleared := []access.Method{access.MethodPassword}
+	if !keepFactor {
+		if err := tx.DeleteTOTP(ctx, u.ID); err != nil {
+			return err
+		}
+		if err := tx.DeleteRecoveryCode(ctx, u.ID); err != nil {
+			return err
+		}
+		cleared = countedMethods
 	}
-	if err := tx.DeleteRecoveryCode(ctx, u.ID); err != nil {
-		return err
-	}
-	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.Username), countedMethods)
+	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.Username), cleared)
 }
 
 // revokeForIssueIn is an issue's revocations inside tx: the passkeys under

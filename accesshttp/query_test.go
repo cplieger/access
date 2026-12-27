@@ -11,8 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/cplieger/access"
 )
 
 func decodeOn(t *testing.T, name, rawQuery string) (any, error) {
@@ -39,18 +37,11 @@ func TestQueryDecode(t *testing.T) {
 	}{
 		{"key", "authAdminUsers", "key=42", AdminUsersQuery{Key: 42}},
 		{"key_absent", "authAdminUsers", "other=1", AdminUsersQuery{}},
-		{"signin_redirect", "authOIDCStartSignIn", "redirect=%2Fsettings%3Ftab%3D1", OIDCSignInQuery{Redirect: "/settings?tab=1"}},
-		{"signin_repeated", "authOIDCStartSignIn", "redirect=/a&redirect=/b", OIDCSignInQuery{Redirect: "/"}},
-		{"signin_refused", "authOIDCStartSignIn", "redirect=%2F%2Fevil.example", OIDCSignInQuery{Redirect: "/"}},
-		{"signin_at_the_cap", "authOIDCStartSignIn", "redirect=/" + strings.Repeat("a", access.MaxOIDCRedirectBytes-1), OIDCSignInQuery{Redirect: "/" + strings.Repeat("a", access.MaxOIDCRedirectBytes-1)}},
-		{"signin_too_long", "authOIDCStartSignIn", "redirect=/" + strings.Repeat("a", 512), OIDCSignInQuery{Redirect: "/"}},
 		{"callback_once_each", "authOIDCCallback", "state=s&code=c&iss=https%3A%2F%2Fidp&session_state=a&session_state=b&x=%ZZ", OIDCCallbackQuery{State: "s", Code: "c"}},
 		{"callback_repeat_voids", "authOIDCCallback", "state=s1&state=s2&code=c", OIDCCallbackQuery{}},
 		{"callback_repeated_iss_voids", "authOIDCCallback", "state=s&code=c&iss=a&iss=a", OIDCCallbackQuery{}},
 		{"callback_malformed_voids", "authOIDCCallback", "state=%ZZ&code=c", OIDCCallbackQuery{}},
 		{"callback_semicolon_voids", "authOIDCCallback", "state=s&code=c;x", OIDCCallbackQuery{}},
-		{"signin_malformed", "authOIDCStartSignIn", "redirect=%ZZ", OIDCSignInQuery{Redirect: "/"}},
-		{"signin_semicolon", "authOIDCStartSignIn", "redirect=/a;b", OIDCSignInQuery{Redirect: "/"}},
 		{"malformed_unknown_key_ignored", "authAdminUsers", "other=%ZZ&key=7", AdminUsersQuery{Key: 7}},
 		{"escaped_key", "authAdminUsers", "%6Bey=7", AdminUsersQuery{Key: 7}},
 		{"empty_pairs_skipped", "authAdminUsers", "&&key=7", AdminUsersQuery{Key: 7}},

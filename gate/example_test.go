@@ -8,12 +8,12 @@ import (
 	"net/http/httptest"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 	"github.com/cplieger/access/gate"
 )
 
 func ExampleNew() {
-	authn, err := access.New(accesstest.NewMemStore(), access.Config{Cookie: access.CookieConfig{Name: "app_session"}})
+	authn, err := access.New(fixturestore.New(), access.Config{Cookie: access.CookieConfig{Name: "app_session"}})
 	if err != nil {
 		log.Fatal(err)
 	}

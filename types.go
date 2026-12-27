@@ -62,9 +62,9 @@ type User struct {
 
 	ID int64 `json:"id"`
 	// RecoveryGeneration is raised by every change that ends the user's
-	// temporary-password sign-ins in progress: an issue, SetPassword, a
-	// role, owner or enabled-state change, and each finish of one. A store
-	// keeps it as written.
+	// temporary-password sign-ins in progress: an issue, a withdrawal,
+	// SetPassword, a role, owner or enabled-state change, and each finish
+	// of one. A store keeps it as written.
 	RecoveryGeneration uint64 `json:"-"`
 	Enabled            bool   `json:"-"`
 	// Owner marks a break-glass account; an owner always has RoleAdmin.
@@ -497,12 +497,15 @@ func (c RecoveryCode) LogValue() slog.Value {
 // channel, one per user, kept apart from [User.PasswordHash], so a store
 // that drops it fails closed. Dormant marks one issued while the user's
 // local methods were dormant, whose one use is the admin link.
+// KeepSecondFactor marks an issue that kept the user's second factor, which
+// its sign-in then asks.
 type TemporaryPassword struct {
-	CreatedAt time.Time
-	ExpiresAt time.Time
-	Hash      Hash `json:"-"`
-	UserID    int64
-	Dormant   bool
+	CreatedAt        time.Time
+	ExpiresAt        time.Time
+	Hash             Hash `json:"-"`
+	UserID           int64
+	Dormant          bool
+	KeepSecondFactor bool
 }
 
 // LogValue emits every field but Hash.
@@ -510,6 +513,7 @@ func (p TemporaryPassword) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.Int64("user_id", p.UserID),
 		slog.Bool("dormant", p.Dormant),
+		slog.Bool("keep_second_factor", p.KeepSecondFactor),
 		slog.Time("created_at", p.CreatedAt),
 		slog.Time("expires_at", p.ExpiresAt),
 	)

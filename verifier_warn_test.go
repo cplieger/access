@@ -112,8 +112,13 @@ func TestActivityWarnRateLimited(t *testing.T) { //nolint:paralleltest // assert
 		a, store, clock, key := clockedKey(t, &Key{ID: 9}, Config{Logger: logger})
 		store.writeFails.Store(math.MaxInt32)
 		return warnFixture{clock: clock, store: store, grant: func() error {
-			if p, err := a.Authenticate(bearerRequest(key)); err != nil || p.KeyID != 9 {
-				return fmt.Errorf("Authenticate = (%+v, %v), want the key despite the failed touch", p, err)
+			r := bearerRequest(key)
+			p, err := a.Authenticate(r)
+			if err == nil {
+				err = a.RecordUse(r.Context(), p)
+			}
+			if err != nil || p.KeyID != 9 {
+				return fmt.Errorf("Authenticate and RecordUse = (%+v, %v), want the key despite the failed touch", p, err)
 			}
 			return nil
 		}}
@@ -244,7 +249,7 @@ func TestActivityWarnRateLimited(t *testing.T) { //nolint:paralleltest // assert
 		store.writeFails.Store(math.MaxInt32)
 		mustAuthenticate(t, a, sessionRequest(t.Context(), token))
 		clock.Set(sessionT0.Add(time.Second))
-		mustAuthenticate(t, a, bearerRequest(g.Plaintext.Reveal()))
+		used(t, a, bearerRequest(g.Plaintext.Reveal()))
 		checkWarns(t, h, sessionWarnMsg, 0)
 		checkWarns(t, h, keyWarnMsg, 0)
 		if s, k := warnAttrs(h, sessionWarnMsg), warnAttrs(h, keyWarnMsg); s[0]["session_id"].String() != "s" || k[0]["key_id"].Int64() != 9 {

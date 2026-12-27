@@ -28,17 +28,18 @@ type PendingTOTP struct {
 type recoveryMatch struct {
 	lockedAt time.Time
 	hash     access.Hash
+	next     Next
 	methods  []access.Method
 }
 
 // SignInWithRecoveryCode spends nothing: a matching code clears its own
-// failure count and puts a Recovered NextEnrol sign-in in ticket's place,
-// whose enrolment finish spends the code. Refusals, in order: stepTicket's;
-// no live ticket listing recovery_code, access.ErrTokenInvalid; a code not
-// 16 Crockford symbols once normalised, a *MalformedError; the limiter's,
-// the hasher's, the count's, the clear's and replaceTicket's, a code, user
-// or ticket gone ending it. A wrong code keeps it, journalling
-// EventSecondFactorFailed once; an empty enrolment set is ErrNoUsableMethod.
+// failure count and puts a Recovered NextEnrol sign-in (NextSetCredential
+// for a temporary password's ticket) in ticket's place, whose finish spends
+// the code. Refusals, in order: stepTicket's; no live ticket listing
+// recovery_code, access.ErrTokenInvalid; a code not 16 Crockford symbols, a
+// *MalformedError; the limiter's, hasher's, count's, clear's and
+// replaceTicket's, a code, user or ticket gone ending it. A wrong code keeps
+// it, journalling EventSecondFactorFailed once; an empty set is ErrNoUsableMethod.
 func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket access.Secret, code string) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, found, err := s.stepTicket(ticket, c)
 	switch {
@@ -60,7 +61,7 @@ func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket a
 		return LoginResult{}, refused
 	}
 	next := entry
-	next.ticket.next, next.ticket.methods, next.ticket.failed = NextEnrol, m.methods, false
+	next.ticket.next, next.ticket.methods, next.ticket.failed = m.next, m.methods, false
 	next.ticket.recovered = m.hash.Key()
 	minted, err := s.replaceTicket(ticket, &next)
 	if err != nil {
@@ -139,8 +140,9 @@ func clearRecoveryIn(ctx context.Context, tx Tx, u *access.User, m *recoveryMatc
 }
 
 // countRecoveryIn is matchRecoveryCode's Update: the ticket's re-check, the
-// stored code (none ends the ticket), one count on ref, and the NextEnrol
-// set a match moves to, decided here so the match asks Rules.MethodUsable
+// stored code (none ends the ticket), one count on ref, and the step a match
+// moves to with its set, NextEnrol or a temporary password's
+// NextSetCredential, decided here so the match asks Rules.MethodUsable
 // nothing more.
 func (s *Service) countRecoveryIn(ctx context.Context, tx Tx, r opRules, entry *pending, ref FailureRef) (m recoveryMatch, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	u, err := s.ticketUserIn(ctx, tx, entry)
@@ -157,8 +159,11 @@ func (s *Service) countRecoveryIn(ctx context.Context, tx Tx, r opRules, entry *
 	if m.lockedAt, err = s.addFailure(ctx, tx, ref); err != nil {
 		return recoveryMatch{}, nil, err
 	}
-	m.hash = rec.Hash
-	m.methods, refused, err = s.ticketMethods(ctx, tx, r, u, NextEnrol, false)
+	m.hash, m.next = rec.Hash, NextEnrol
+	if !entry.ticket.temporary.IsZero() {
+		m.next = NextSetCredential
+	}
+	m.methods, refused, err = s.ticketMethods(ctx, tx, r, u, m.next, false)
 	return m, refused, err
 }
 

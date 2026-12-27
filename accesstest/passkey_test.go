@@ -16,6 +16,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/webauthn"
@@ -29,7 +30,7 @@ const passkeyRPID = "example.com"
 type relyingParty struct {
 	t      *testing.T
 	set    wiring.PasskeyOps
-	store  *accesstest.MemStore
+	store  *fixturestore.Store
 	user   *access.User
 	origin access.Origin
 }
@@ -48,7 +49,7 @@ func newRelyingParty(t *testing.T) *relyingParty {
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}
-	r := &relyingParty{t: t, set: set, store: accesstest.NewMemStore(), origin: origin}
+	r := &relyingParty{t: t, set: set, store: fixturestore.New(), origin: origin}
 	r.user = &access.User{Username: "alice", Enabled: true, Role: access.RoleUser, WebAuthnHandle: access.GenerateWebAuthnHandle()}
 	if err := r.store.CreateUser(t.Context(), r.user); err != nil {
 		t.Fatalf("CreateUser: %v", err)

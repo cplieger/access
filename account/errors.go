@@ -22,7 +22,9 @@ var (
 // Errors of the account operations. Errors of access, ratelimit, webauthn and
 // oidc pass through unchanged and match with errors.Is.
 var (
-	ErrInvalidCredentials    = errors.New("account: invalid credentials")
+	ErrInvalidCredentials = errors.New("account: invalid credentials")
+	// ErrPasswordLoginDisabled is a password step refused under
+	// Rules.DisablePasswordLogin, and RecoverOwner leaving it off.
 	ErrPasswordLoginDisabled = errors.New("account: password sign-in is disabled")
 	ErrAlreadyLinked         = errors.New("account: an identity provider account is already linked")
 	// ErrSessionRequired is an operation for a session reached by any other

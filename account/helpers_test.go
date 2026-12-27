@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/capture"
 	"github.com/cplieger/access/ratelimit"
@@ -27,7 +27,7 @@ const testHTTPSOrigin = "https://grelot.example"
 // fixture is one Service over a MemStore, with the collaborators a test
 // reads back.
 type fixture struct {
-	mem    *accesstest.MemStore
+	mem    *fixturestore.Store
 	authn  *access.Authenticator
 	svc    *account.Service
 	events *eventLog
@@ -53,7 +53,7 @@ type options struct {
 // time.
 func newFixture(t testing.TB, o options) *fixture {
 	t.Helper()
-	f := &fixture{mem: accesstest.NewMemStore(), events: o.events}
+	f := &fixture{mem: fixturestore.New(), events: o.events}
 	var store account.Store = f.mem
 	if o.store != nil {
 		f.mem, store = o.store.mem, o.store

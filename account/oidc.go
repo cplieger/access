@@ -323,28 +323,34 @@ func (s *Service) provisionNamedIn(ctx context.Context, tx Tx, claims *wiring.OI
 }
 
 // syncRoleIn re-applies Rules.Provisioning's role mapping to u inside tx
-// when SyncRole applies to u: a changed role is written, every session of u
-// is deleted before the sign-in's own is stored, and EventRoleSynced naming
-// them is kept in res.
+// when SyncRole applies to u, before the sign-in's own session is stored,
+// keeping syncRoleTo's event in res.
 func (s *Service) syncRoleIn(ctx context.Context, tx Tx, r opRules, u *access.User, claims wiring.OIDCClaims, res *signInResult) error { //nolint:gocritic // hugeParam: the operation's one Rules value and claims
 	if !r.Provisioning.syncs(u) {
 		return nil
 	}
-	role := r.Provisioning.role(claims)
+	var err error
+	res.sync, err = s.syncRoleTo(ctx, tx, u, r.Provisioning.role(claims), "")
+	return err
+}
+
+// syncRoleTo writes role to u inside tx when it differs, deleting every
+// session of u but except, and answers EventRoleSynced naming them; nil
+// when u already holds role.
+func (s *Service) syncRoleTo(ctx context.Context, tx Tx, u *access.User, role access.Role, except string) (*Event, error) {
 	if role == u.Role {
-		return nil
+		return nil, nil
 	}
 	u.Role, u.UpdatedAt = role, s.now()
 	if err := tx.UpdateUser(ctx, u); err != nil {
-		return err
+		return nil, err
 	}
-	ended, err := tx.DeleteUserSessions(ctx, u.ID, "")
+	ended, err := tx.DeleteUserSessions(ctx, u.ID, except)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	slices.Sort(ended)
-	res.sync = &Event{Kind: EventRoleSynced, At: s.now(), UserID: u.ID, Role: role, SessionIDs: ended}
-	return nil
+	return &Event{Kind: EventRoleSynced, At: s.now(), UserID: u.ID, Role: role, SessionIDs: ended}, nil
 }
 
 // provisionName is the username provisioning gives claims, and false when
@@ -417,11 +423,7 @@ func (s *Service) provisionGate(ctx context.Context, tx Tx, role access.Role) (r
 func pendingFor(claims wiring.OIDCClaims, r *Rules, now time.Time) pendingLink { //nolint:gocritic // hugeParam: the claims are plain data, passed as the caller holds them
 	p := pendingLink{
 		Issuer: claims.Identity.Issuer, Subject: claims.Identity.Subject, UsernameHint: claims.PreferredUsername,
-		Claims: pendingClaimsOf(claims, r),
-	}
-	if claims.HasAuthTime {
-		at := proofTime(claims.AuthTime, now).Unix()
-		p.AuthTime = &at
+		Claims: pendingClaimsOf(claims, r), AuthTime: proofTime(claims.AuthTime, now).Unix(),
 	}
 	if claims.EmailVerified {
 		p.Email = claims.Email

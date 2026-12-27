@@ -46,13 +46,13 @@ type idClaims struct {
 }
 
 // checkIDToken checks payload, a verified JWS payload, as an ID token (OpenID
-// Connect Core 1.0 §2, §3.1.3.7 steps 2 to 12) and decodes its claims. Every
+// Connect Core 1.0 §2, §3.1.3.7 steps 2 to 13) and decodes its claims. Every
 // claim is read and type-checked before any is compared. A malformed or failing
 // claim, an auth_time past now plus tokenSkew included, is
 // access.ErrOIDCTokenInvalid, a nonce that is a string other than the sealed one
-// access.ErrOIDCNonceMismatch, and any intent but sign-in whose auth_time is
-// absent or before the whole second the flow began
-// access.ErrOIDCStaleAuthentication.
+// access.ErrOIDCNonceMismatch, and an auth_time that is absent, before the whole
+// second a forced flow began, or for a sign-in more than wiring.OIDCMaxAge
+// before now access.ErrOIDCStaleAuthentication.
 func checkIDToken(payload []byte, r *claimRules) (wiring.OIDCClaims, error) {
 	m, err := jsonmember.Object(payload)
 	if err != nil {
@@ -74,7 +74,12 @@ func checkIDToken(payload []byte, r *claimRules) (wiring.OIDCClaims, error) {
 	}
 	// Every intent but sign-in sent prompt=login, so only a sign-in during
 	// this attempt answers it (Core 1.0 §3.1.2.1); auth_time is whole seconds.
-	if r.flow.Intent != wiring.OIDCSignIn && (!c.HasAuthTime || c.AuthTime.Before(time.Unix(r.flow.BeganAt.Unix(), 0))) {
+	// An absent auth_time is the zero time, before both bounds.
+	earliest := time.Unix(r.flow.BeganAt.Unix(), 0)
+	if r.flow.Intent == wiring.OIDCSignIn {
+		earliest = r.now.Add(-wiring.OIDCMaxAge)
+	}
+	if c.AuthTime.Before(earliest) {
 		return wiring.OIDCClaims{}, access.ErrOIDCStaleAuthentication
 	}
 	c.Identity = access.OIDCIdentity{Issuer: r.issuer, Subject: ic.sub}
@@ -201,7 +206,6 @@ func decodeClaims(m map[string]jsontext.Value) (c wiring.OIDCClaims, _ error) {
 		if c.AuthTime, ok = jsonmember.NumericDate(v); !ok {
 			return wiring.OIDCClaims{}, fmt.Errorf("%w: auth_time is not a NumericDate", access.ErrOIDCTokenInvalid)
 		}
-		c.HasAuthTime = true
 	}
 	c.Strings = stringClaims(m)
 	return c, nil

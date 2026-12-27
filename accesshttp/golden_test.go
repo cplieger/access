@@ -190,13 +190,14 @@ func fixtures() []fixture {
 			ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: goldenTime,
 		}}},
 		{name: "SessionView", value: SessionView{
-			ID: "s1", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", Method: access.MethodPassword, Current: true,
+			ID: "s1", Label: "laptop", UserAgent: firefoxLinux, Device: "Firefox on Linux", LastIP: "192.0.2.1", Method: access.MethodPassword, Current: true,
 			CreatedAt: goldenTime, LastActivity: goldenTime, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenLater, AbsoluteDeadline: goldenLater,
 		}},
 		{name: "KeyView", value: goldenKey()},
 		{name: "KeyCreatedResponse", value: KeyCreatedResponse{Key: "fixture-api-key", Details: goldenKey()}},
 		{name: "UserView", value: goldenUser()},
 		{name: "TokenResponse", value: TokenResponse{ExpiresAt: goldenLater, Token: "fixture-token"}},
+		{name: "SessionsEndedResponse", value: SessionsEndedResponse{Ended: 3}},
 		{name: "TokenView", value: TokenView{
 			CreatedAt: goldenTime, ExpiresAt: goldenLater, Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol",
 			IssuerLineage: []int64{3, 5}, IssuedByKey: 5,
@@ -209,7 +210,7 @@ func fixtures() []fixture {
 				SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameAlongside,
 				Actor: LogActorView{
 					UserID: 7, SessionID: "s1", KeyID: 5, OutOfBand: "cli",
-					Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz",
+					Label: "laptop", UserAgent: firefoxLinux, Device: "Firefox on Linux", KeySuffix: "wxyz",
 				},
 			}},
 			Classes: []LogClassView{

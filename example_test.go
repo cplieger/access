@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 )
 
 func ExampleHasher() {
@@ -83,7 +83,7 @@ func ExampleGenerateAPIKey() {
 
 func ExampleVerifyAPIKey() {
 	ctx := context.Background()
-	store := accesstest.NewMemStore()
+	store := fixturestore.New()
 	bot := &access.User{
 		Username: "bot",
 		Role:     access.RoleUser,

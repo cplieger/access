@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 	"github.com/cplieger/access/account"
 )
 
@@ -65,7 +66,7 @@ func TestDirectSessionDeleteHTTP(t *testing.T) {
 	})
 	t.Run("paused_verification", func(t *testing.T) {
 		paused := &pausingStore{read: make(chan struct{}), release: make(chan struct{})}
-		e := newEnv(t, envOptions{store: func(m *accesstest.MemStore) account.Store { paused.Store = m; return paused }})
+		e := newEnv(t, envOptions{store: func(m *fixturestore.Store) account.Store { paused.Store = m; return paused }})
 		e.createUser(t, "alice", access.RoleUser)
 		cookie := e.sessionCookie(t, "alice")
 		paused.hash = access.SessionHash(cookie.Value)

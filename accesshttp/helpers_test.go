@@ -15,6 +15,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/capture"
 	"github.com/cplieger/access/oidc"
@@ -26,12 +27,13 @@ const (
 	testOrigin   = "https://app.example.com"
 	testRPID     = "app.example.com"
 	testPassword = "correct-horse-battery-staple-9" // gitleaks:allow (test fixture password)
+	firefoxLinux = "Mozilla/5.0 (X11; Linux x86_64; rv:138.0) Gecko/20100101 Firefox/138.0"
 )
 
-// env is a Handler over a real Service on a MemStore, with what a test reads
+// env is a Handler over a real Service on a fixture store, with what a test reads
 // back: every Error the ErrorWriter got, every AuditEvent and the logs.
 type env struct {
-	mem     *accesstest.MemStore
+	mem     *fixturestore.Store
 	authn   *access.Authenticator
 	svc     *account.Service
 	h       *Handler
@@ -65,13 +67,13 @@ type envOptions struct {
 	writer func(e *env) access.ErrorWriter
 	// wrap substitutes the account the Handler calls.
 	wrap func(e *env, s *account.Service) accountAPI
-	// store wraps the MemStore both the Authenticator and the Service use.
-	store func(*accesstest.MemStore) account.Store
+	// store wraps the fixture store both the Authenticator and the Service use.
+	store func(*fixturestore.Store) account.Store
 	// handler edits the Handler's config last, after writer.
 	handler func(*Config)
-	// mem is the MemStore, a new one when nil, so a rebuilt env can share
+	// mem is the fixture store, a new one when nil, so a rebuilt env can share
 	// an earlier env's store.
-	mem *accesstest.MemStore
+	mem *fixturestore.Store
 	// passkeys sets the relying party for testOrigin.
 	passkeys bool
 	// totp wires TOTP with env.sealer.
@@ -109,7 +111,7 @@ func newEnv(t testing.TB, o envOptions) *env {
 	t.Helper()
 	e := &env{mem: o.mem, errs: &recorded[access.Error]{}, audits: &recorded[access.AuditEvent]{}}
 	if e.mem == nil {
-		e.mem = accesstest.NewMemStore()
+		e.mem = fixturestore.New()
 	}
 	var store account.Store = e.mem
 	if o.store != nil {
@@ -235,9 +237,15 @@ func request(rt Route, body string, cookies ...*http.Cookie) *http.Request {
 	return requestFor(rt, "1", body, cookies...)
 }
 
-// requestFor is request with id as rt's {id} path value.
+// requestFor is request with id as rt's {id} path value and a census
+// value as any {item}.
 func requestFor(rt Route, id, body string, cookies ...*http.Cookie) *http.Request {
-	return requestAt(testOrigin, strings.ReplaceAll(rt.Path, "{id}", id), rt, body, cookies...)
+	return requestAt(testOrigin, pathWith(rt, id, censusItemValue(rt)), rt, body, cookies...)
+}
+
+// pathWith is rt's path with id as its {id} and item as any {item}.
+func pathWith(rt Route, id, item string) string {
+	return strings.NewReplacer("{id}", id, "{item}", item).Replace(rt.Path)
 }
 
 // requiredQueries is the query a route answers auth_bad_request without,

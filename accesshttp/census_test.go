@@ -47,12 +47,13 @@ type censusPrincipal struct {
 	fault  access.Code // what the Authenticator refuses a fault principal with
 	recent bool        // a session inside RecentAuth
 	admin  bool        // the principal's user is an admin
+	public bool        // a fault refused on a public route too
 }
 
 // guardAnswer is the census cell for p on d: the code the guard refuses
 // with, or "" when p passes it.
 func (p *censusPrincipal) guardAnswer(d *Descriptor) access.Code {
-	if d.Class == ClassPublic {
+	if d.Class == ClassPublic && !p.public {
 		return ""
 	}
 	if p.fault != "" {
@@ -194,7 +195,7 @@ func newCensus(t *testing.T, set, bypass bool) *census {
 	key := func(username string, scopes ...string) func(*http.Request) {
 		minted++
 		k := c.mintKey(t, username, account.NewKey{Label: username + " " + strconv.Itoa(minted), Scopes: scopes})
-		return func(r *http.Request) { bearer(r, k.Plaintext) }
+		return func(r *http.Request) { withBearer(r, k.Plaintext) }
 	}
 	agent := func(scopes string) func(*http.Request) {
 		return func(r *http.Request) { r.Header.Set("X-Agent", scopes) }
@@ -224,11 +225,11 @@ func newCensus(t *testing.T, set, bypass bool) *census {
 		return func(r *http.Request) { r.Header.Set("X-Agent-Fault", how) }
 	}
 	c.faults = []censusPrincipal{
-		{name: "unknown_key", fault: access.CodeKeyInvalid, send: func(r *http.Request) { bearer(r, access.NewSecret("not-a-key")) }},
+		{name: "unknown_key", fault: access.CodeKeyInvalid, send: func(r *http.Request) { withBearer(r, access.NewSecret("not-a-key")) }},
 		{name: "agent_refused", fault: access.CodeInvalidCredentials, send: fault("refused")},
 		{name: "agent_store_down", fault: access.CodeUnavailable, send: fault("down")},
 		{name: "plain_request", fault: access.CodeHTTPSRequired, send: func(r *http.Request) { r.TLS = nil }},
-		{name: "cookie_and_key", fault: access.CodeBadRequest, send: func(r *http.Request) { mixedCookie(r); mixedKey(r) }},
+		{name: "cookie_and_key", fault: access.CodeBadRequest, public: true, send: func(r *http.Request) { mixedCookie(r); mixedKey(r) }},
 	}
 	return c
 }
@@ -256,15 +257,38 @@ func randomBytes(n int) []byte {
 	return b
 }
 
-// censusPathValue is a well-formed path value for rt that names nothing
+// censusPathValue is a well-formed {id} value for rt that names nothing
 // stored, so an admin's write past the policy finds no target.
 func censusPathValue(t testing.TB, rt Route) string {
-	switch specNamed(t, rt.Name).pathID {
-	case pathSession:
-		return strings.Repeat("ab", sessionIDLen/2)
-	default:
-		return "999999"
+	if specNamed(t, rt.Name).pathID == pathSession {
+		return censusSessionID
 	}
+	return "999999"
+}
+
+// censusPath is rt's path filled with the census values.
+func censusPath(t testing.TB, rt Route) string {
+	return pathWith(rt, censusPathValue(t, rt), censusItemValue(rt))
+}
+
+// censusSessionID is a session ID's form that names no stored session.
+var censusSessionID = strings.Repeat("ab", sessionIDLen/2)
+
+// censusItemValue is a well-formed {item} value for rt naming nothing
+// stored; "" for a route without one.
+func censusItemValue(rt Route) string {
+	for i := range specs {
+		if specs[i].name != rt.Name {
+			continue
+		}
+		switch specs[i].pathID {
+		case pathUserSession:
+			return censusSessionID
+		case pathUserPasskey:
+			return "999999"
+		}
+	}
+	return ""
 }
 
 // censusBody is a body rt decodes: its request type's golden fixture, or
@@ -374,9 +398,9 @@ func (c *census) cell(t *testing.T, rt Route, p *censusPrincipal) {
 		if len(errs) != 1 || errs[0].Code != access.CodeForbidden {
 			t.Errorf("status %d, errors %+v, want auth_forbidden from the policy", w.Code, errs)
 		}
-	case viaPolicy && rt.Method == http.MethodDelete:
+	case viaPolicy && (rt.Method == http.MethodDelete || specNamed(t, rt.Name).pathID != pathNone):
 		if len(errs) != 1 || errs[0].Code != access.CodeNotFound {
-			t.Errorf("status %d, errors %+v, want an admin's auth_not_found for a missing key", w.Code, errs)
+			t.Errorf("status %d, errors %+v, want an admin's auth_not_found for a missing target", w.Code, errs)
 		}
 	case viaPolicy:
 		if w.Code != http.StatusOK || len(errs) != 0 {

@@ -998,6 +998,10 @@
               "optional": true
             },
             {
+              "name": "device",
+              "optional": true
+            },
+            {
               "name": "key_suffix",
               "optional": true
             },
@@ -1084,6 +1088,9 @@
       "optional": true
     },
     {
+      "name": "device"
+    },
+    {
       "name": "last_ip",
       "optional": true
     },
@@ -1102,6 +1109,11 @@
     },
     {
       "name": "current"
+    }
+  ],
+  "SessionsEndedResponse": [
+    {
+      "name": "ended"
     }
   ],
   "SetPasswordRequest": [

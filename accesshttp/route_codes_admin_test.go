@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
@@ -101,6 +102,27 @@ func adminScenarios() map[scenarioKey]scenario {
 	out[scenarioKey{invite, access.CodeBadRequest}] = scenario{arrange: byRoot(invite, missing, inviteBody("invitee", 7*7*24+1))}
 	out[scenarioKey{invite, access.CodeUsernameInvalid}] = scenario{arrange: byRoot(invite, missing, inviteBody("", 0))}
 	out[scenarioKey{invite, access.CodeUsernameTaken}] = scenario{arrange: byRoot(invite, missing, inviteBody("alice", 0))}
+
+	for _, name := range []string{"authAdminUserSessions", "authAdminUserSessionsRevoke", "authAdminUserSessionRevoke", "authAdminUserPasskeys", "authAdminUserPasskeyRemove"} {
+		out[scenarioKey{name, access.CodeForbidden}] = byAlice(name, "")
+		out[scenarioKey{name, access.CodeUnavailable}] = closing(envOptions{}, byRoot(name, aliceID, ""))
+		out[scenarioKey{name, access.CodeNotFound}] = scenario{arrange: byRoot(name, missing, "")}
+	}
+	// alice's one passkey is her only way in once her password is gone.
+	out[scenarioKey{"authAdminUserPasskeyRemove", access.CodeLastMethod}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		cookie := e.rootSession(t)
+		alice := e.user(t, "alice")
+		alice.PasswordHash = access.Hash{}
+		if err := e.mem.UpdateUser(t.Context(), alice); err != nil {
+			t.Fatalf("UpdateUser(alice): %v", err)
+		}
+		pk := &access.PasskeyCredential{UserID: alice.ID, CredentialID: []byte("cred-alice"), PublicKey: []byte("pk"), RPID: testRPID, CreatedAt: time.Now()}
+		if err := e.mem.CreatePasskey(t.Context(), pk); err != nil {
+			t.Fatalf("CreatePasskey: %v", err)
+		}
+		rt := e.route(t, "authAdminUserPasskeyRemove")
+		return requestAt(testOrigin, pathWith(rt, e.userID(t, "alice"), strconv.FormatInt(pk.ID, 10)), rt, "", cookie)
+	}}
 
 	const revoke = "authAdminKeyRevoke"
 	aliceKey := func(t *testing.T, e *env) string {

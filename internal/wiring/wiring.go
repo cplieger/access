@@ -179,13 +179,15 @@ const (
 
 // OIDCBegin is what a flow is begun for. SessionID, SessionDigest and
 // UserID belong to OIDCLink and OIDCStepUp, InviteHash to OIDCInvite,
-// Subject to OIDCConfirm: the pending identity's subject. SessionDigest is
-// opaque to the provider.
+// Subject and Attempt to OIDCConfirm: the pending identity's subject and the
+// attempt the confirm renews. SessionDigest and Attempt are opaque to the
+// provider.
 type OIDCBegin struct {
 	Intent        OIDCIntent
 	SessionID     string
 	Redirect      string
 	Subject       string
+	Attempt       string
 	SessionDigest []byte
 	InviteHash    []byte
 	UserID        int64
@@ -198,6 +200,7 @@ type OIDCFlow struct {
 	SessionID     string
 	Redirect      string
 	Subject       string
+	Attempt       string
 	SessionDigest []byte
 	InviteHash    []byte
 	UserID        int64
@@ -209,14 +212,16 @@ type OIDCFlow struct {
 // an acr only as a string (OpenID Connect Core 1.0 §2).
 type OIDCClaims struct {
 	// AuthTime is the verified auth_time, when the End-User authenticated
-	// (OpenID Connect Core 1.0 §2); zero when HasAuthTime is false.
+	// (OpenID Connect Core 1.0 §2); every flow requires it.
 	AuthTime          time.Time
 	Strings           map[string][]string
 	Identity          access.OIDCIdentity
 	PreferredUsername string
 	Email             string
 	EmailVerified     bool
-	// HasAuthTime reports that the token stated auth_time, the Unix epoch
-	// included.
-	HasAuthTime bool
 }
+
+// OIDCMaxAge is how old a provider sign-in may be: a sign-in sends it as
+// max_age, and a session single sign-on creates ends this long after the
+// provider sign-in it verified (the security standard's rule 2.5).
+const OIDCMaxAge = 24 * time.Hour

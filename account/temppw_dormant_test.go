@@ -30,13 +30,18 @@ func TestDormantIssueAdminLinkOnly(t *testing.T) {
 	}
 	enabled := func(on bool) account.UserChange { return account.UserChange{Enabled: &on} }
 	// Under SSOOnly a disabled owner is no owner, so an out-of-band issue
-	// to it is Dormant; re-enabling it withdraws the record, journalled by
-	// the admin, and the secret then signs in nowhere.
+	// to it is Dormant; re-enabling it, which needs its password for the
+	// break-glass path, withdraws the record, journalled by the admin, and
+	// the secret then signs in nowhere.
 	t.Run("reenabled_owner", func(t *testing.T) {
 		t.Parallel()
 		f, root, _ := adminLinkFixture(t, pwOptions{}, nil)
 		pk := secondOwner(t, f, "pk")
-		pk.Enabled = false
+		hash, err := f.hasher.Hash(t.Context(), goodPassword)
+		if err != nil {
+			t.Fatalf("Hash: %v", err)
+		}
+		pk.Enabled, pk.PasswordHash = false, hash
 		if err := f.mem.UpdateUser(t.Context(), pk); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}

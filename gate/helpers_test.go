@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 	"github.com/cplieger/access/gate"
 )
 
@@ -49,7 +49,7 @@ func (agentVerifier) Verify(ctx context.Context, r *http.Request) (access.Princi
 
 // fixture is one store with every credential the gate tests present.
 type fixture struct {
-	store   *accesstest.MemStore
+	store   *fixturestore.Store
 	authn   *access.Authenticator
 	bypass  *access.Authenticator
 	cookie  string
@@ -77,7 +77,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	ctx := t.Context()
-	f := &fixture{store: accesstest.NewMemStore(), logs: &syncBuffer{}}
+	f := &fixture{store: fixturestore.New(), logs: &syncBuffer{}}
 	u := &access.User{Username: "alice", Role: access.RoleUser, Enabled: true}
 	if err := f.store.CreateUser(ctx, u); err != nil {
 		t.Fatal(err)
@@ -159,8 +159,8 @@ func (f *fixture) addKey(t *testing.T, k *access.Key) (string, int64) {
 }
 
 // retire rotates alice's key id to a fresh secret, keeping old as its
-// previous secret until until.
-func (f *fixture) retire(t *testing.T, id int64, old string, until time.Time) {
+// previous secret until until, and returns the new secret.
+func (f *fixture) retire(t *testing.T, id int64, old string, until time.Time) string {
 	t.Helper()
 	g, err := access.GenerateAPIKey("ak_")
 	if err != nil {
@@ -170,6 +170,7 @@ func (f *fixture) retire(t *testing.T, id int64, old string, until time.Time) {
 	if err := f.store.UpdateAPIKeySecret(t.Context(), access.KeyRef{ID: id, UserID: f.userID}, sec); err != nil {
 		t.Fatal(err)
 	}
+	return g.Plaintext.Reveal()
 }
 
 // cred is one credential a request presents.

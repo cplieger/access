@@ -10,11 +10,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cplieger/access/accesstest/internal/memstore"
 	"github.com/cplieger/access/account"
 )
 
 func TestStoreContractMemStore(t *testing.T) {
-	StoreContract(t, func(*testing.T) account.Store { return NewMemStore() }, ContractConfig{})
+	StoreContract(t, func(*testing.T) account.Store { return memstore.New() }, ContractConfig{})
 }
 
 // TestStoreContractMemStoreSkips reads the skip set from a child run, since
@@ -38,6 +39,7 @@ func TestStoreContractMemStoreSkips(t *testing.T) {
 		"TestStoreContractMemStore/rule_22_log/seq_re_run",
 		"TestStoreContractMemStore/rule_22_log/stats_reopen",
 		"TestStoreContractMemStore/rule_26_sso_mode/reopen",
+		"TestStoreContractMemStore/rule_27_session_policy/reopen",
 		"TestStoreContractMemStore/via_tx/rule_10_durability",
 		"TestStoreContractMemStore/via_tx/rule_17_ids_and_lineage/reopen_keys",
 		"TestStoreContractMemStore/via_tx/rule_17_ids_and_lineage/reopen_users",
@@ -46,6 +48,7 @@ func TestStoreContractMemStoreSkips(t *testing.T) {
 		"TestStoreContractMemStore/via_tx/rule_22_log/seq_re_run",
 		"TestStoreContractMemStore/via_tx/rule_22_log/stats_reopen",
 		"TestStoreContractMemStore/via_tx/rule_26_sso_mode/reopen",
+		"TestStoreContractMemStore/via_tx/rule_27_session_policy/reopen",
 	}
 	if got := reported(out, "SKIP"); !slices.Equal(got, want) {
 		t.Errorf("skipped subtests = %v, want exactly %v", got, want)
@@ -56,7 +59,7 @@ func TestStoreContractMemStoreSkips(t *testing.T) {
 // left out of txCalls fails here.
 func TestTxCallsCoverTx(t *testing.T) {
 	t.Parallel()
-	s := NewMemStore()
+	s := memstore.New()
 	calls := map[string]bool{}
 	for _, call := range txCalls(s, seedRows(t, s)) {
 		if calls[call.name] {
@@ -70,12 +73,12 @@ func TestTxCallsCoverTx(t *testing.T) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(methods)) {
 		if !calls[name] {
-			t.Errorf("txCalls has no call of Tx.%s", name)
+			t.Errorf("txCalls has no call of memstore.Tx.%s", name)
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(calls)) {
 		if !methods[name] {
-			t.Errorf("txCalls lists %s, which is not a Tx method", name)
+			t.Errorf("txCalls lists %s, which is not a memstore.Tx method", name)
 		}
 	}
 }

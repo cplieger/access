@@ -9,12 +9,13 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 	"github.com/cplieger/access/account"
 )
 
 // activityCounting is an env whose store counts UpdateSessionActivity calls.
 func activityCounting(writes *atomic.Int64) envOptions {
-	return envOptions{store: func(m *accesstest.MemStore) account.Store {
+	return envOptions{store: func(m *fixturestore.Store) account.Store {
 		cs := &countingStore{seen: func(_ context.Context, call string, _ bool) {
 			if call == "UpdateSessionActivity" {
 				writes.Add(1)

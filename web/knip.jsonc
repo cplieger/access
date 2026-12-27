@@ -3,4 +3,6 @@
   "treatConfigHintsAsErrors": true,
   // cycles is knip's one warn-level issue type: without this it prints and exits 0.
   "rules": { "cycles": "error" },
+  // The node tests' global setup builds the drill server with the Go toolchain, not an npm binary.
+  "ignoreBinaries": ["go"],
 }

@@ -26,13 +26,13 @@ func (s *Service) setCredentialTicket(ticket access.Secret, c Client) (opRules, 
 }
 
 // SetCredentialPassword completes ticket's NextSetCredential step with a
-// password the user chose: with Rules.RequireSecondFactor off it writes it and
-// answers CredentialSet; on, it writes nothing and puts a NextEnrol sign-in
-// holding it in the ticket's place. Refusals, in order: stepTicket's; no live
-// NextSetCredential ticket, access.ErrTokenInvalid; password not listed or
-// sign-in off, ErrPasswordLoginDisabled; the limiter's; *access.PasswordError
-// (PasswordIsTemporary, then checkPassword's), keeping the ticket; the
-// hasher's; a user it no longer signs in, or replaceTicket's, ending it.
+// chosen password, written and answered as CredentialSet, or, for a
+// Recovered ticket or under Rules.RequireSecondFactor one that proved no kept
+// factor, held in a NextEnrol sign-in in the ticket's place. Refusals, in
+// order: stepTicket's; no live ticket, access.ErrTokenInvalid; password not
+// listed or sign-in off, ErrPasswordLoginDisabled; the limiter's; a kept
+// ticket's *access.PasswordError (PasswordIsTemporary, then checkPassword's);
+// the hasher's; a user it no longer signs in, or replaceTicket's, ending it.
 func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, password access.Secret) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, err := s.setCredentialTicket(ticket, c)
 	if err != nil {
@@ -54,7 +54,7 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 		},
 		in: func(tx Tx) (*access.User, error) { return s.ticketUserIn(ctx, tx, &entry) },
 		pend: func(tx Tx, _ *journal, u *access.User, _ error) (*pending, error, error) {
-			if !r.RequireSecondFactor {
+			if entry.ticket.recovered == (access.HashKey{}) && (!r.RequireSecondFactor || entry.ticket.proved) {
 				return nil, nil, nil
 			}
 			return s.stagePassword(ctx, tx, r, &entry, u, hash)
@@ -209,7 +209,8 @@ func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticke
 // SetCredentialPasskeyFinish completes the NextSetCredential step
 // ceremonyID's ticket names by registering the passkey in body, with no
 // session, under either setting of Rules.RequireSecondFactor, since a
-// passkey meets it. An unknown, spent or expired ceremony is
+// passkey meets it; a Recovered ticket spends its recovery as an enrolment
+// finish does. An unknown, spent or expired ceremony is
 // access.ErrCeremonyInvalid; then SetCredentialPasskeyBegin's ticket
 // refusals, the limiter's, the registration's, ErrDuplicateCredential, and
 // a user the ticket no longer signs in, ending it.
@@ -246,6 +247,9 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 		in: func(tx Tx) (*access.User, error) { return s.ticketUserIn(ctx, tx, &entry) },
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
 			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {
+				return spendErr
+			}
+			if spendErr := s.spendRecoveryIn(ctx, tx, j, &entry, u, EventActor{UserID: u.ID}); spendErr != nil {
 				return spendErr
 			}
 			pk, addErr := s.addPasskey(ctx, tx, set, u.ID, &cred, ErrDuplicateCredential)

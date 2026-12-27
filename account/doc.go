@@ -237,7 +237,7 @@
 //     is not enough: two writers could take 5 and 6 and commit 6 first, and
 //     a reader catching up with AfterSeq = 6 would never see 5. A store
 //     meets the rule by assigning Seq under the lock that orders its commits
-//     (MemStore's writer lock, bbolt's single writer transaction, a
+//     (the fixture store's writer lock, bbolt's single writer transaction, a
 //     single-writer file store's mutex); a store with concurrent writers
 //     assigns it at commit, in commit order. A Seq is never assigned to two committed
 //     entries, after any prune and across a close and a reopen included,
@@ -295,4 +295,10 @@
 //     commits. The set bit is stored beside the mode, never derived from
 //     it, so an SSOAlongside written reads set. Both commit and roll back
 //     with their Update (rule 5) and survive a close and a reopen (rule 20).
+//  27. The session policy. SessionPolicy answers the policy of the last
+//     committed SetSessionPolicy with set true, and the zero SessionPolicy
+//     with set false until one commits. The set bit is stored beside the
+//     value, never derived from it, so a zero policy written reads set. Both
+//     commit and roll back with their Update (rule 5) and survive a close
+//     and a reopen (rule 20).
 package account

@@ -43,24 +43,29 @@ var wantClasses = map[string]struct {
 	"authPasskeyRegisterFinish": {open: ClassRecentAuth}, "authPasskeyRename": {open: ClassSession}, "authPasskeyRemove": {open: ClassRecentAuth},
 	"authWebAuthnSignals": {open: ClassSession}, "authSessions": {open: ClassSession}, "authSessionRename": {open: ClassSession},
 	"authSessionRevoke": {open: ClassSession}, "authSessionsRevokeOthers": {open: ClassRecentAuth},
-	"authKeys":              {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
-	"authKeyCreate":         {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "keys"},
-	"authKeyRename":         {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
-	"authKeyRotate":         {open: ClassRecentAuth},
-	"authKeyRevoke":         {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
-	"authAdminUsers":        {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminUserCreate":   {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminUserUpdate":   {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminUserDelete":   {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminOIDCUnlink":   {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminOwner":        {open: ClassRecentAuth, scoped: ClassRecentAuth},
-	"authAdminSSOReadiness": {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminSSOApply":     {open: ClassRecentAuth, scoped: ClassRecentAuth},
-	"authAdminInvite":       {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminKeys":         {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminKeyRevoke":    {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminTokens":       {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminSecurityLog":  {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authKeys":                    {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
+	"authKeyCreate":               {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "keys"},
+	"authKeyRename":               {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
+	"authKeyRotate":               {open: ClassRecentAuth},
+	"authKeyRevoke":               {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
+	"authAdminUsers":              {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminUserCreate":         {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminUserUpdate":         {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminUserDelete":         {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminOIDCUnlink":         {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminUserSessions":       {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminUserSessionsRevoke": {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminUserSessionRevoke":  {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminUserPasskeys":       {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminUserPasskeyRemove":  {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminOwner":              {open: ClassRecentAuth, scoped: ClassRecentAuth},
+	"authAdminSSOReadiness":       {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminSSOApply":           {open: ClassRecentAuth, scoped: ClassRecentAuth},
+	"authAdminInvite":             {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminKeys":               {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminKeyRevoke":          {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminTokens":             {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminSecurityLog":        {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
 }
 
 // scopeSets is each of the three scopes empty and set.
@@ -107,7 +112,6 @@ func TestDescriptorClassesFromScopes(t *testing.T) {
 
 func TestDescriptorQueryTable(t *testing.T) {
 	want := map[string]reflect.Type{
-		"authOIDCStartSignIn":   reflect.TypeFor[OIDCSignInQuery](),
 		"authOIDCCallback":      reflect.TypeFor[OIDCCallbackQuery](),
 		"authAdminUsers":        reflect.TypeFor[AdminUsersQuery](),
 		"authAdminSecurityLog":  reflect.TypeFor[AdminSecurityLogQuery](),
@@ -152,7 +156,7 @@ func TestCodesOrder(t *testing.T) {
 			if d.Class != ClassPublic {
 				want = append(slices.Clone(authCodes), refusals[d.Class]...)
 			}
-			want = append(want, access.CodeMethodNotAllowed)
+			want = append(want, access.CodeMethodNotAllowed, access.CodeBadRequest)
 			if d.Method != http.MethodGet {
 				want = append(want, access.CodeCrossOrigin)
 			}
@@ -170,7 +174,7 @@ func TestCodesOrder(t *testing.T) {
 			}
 		}
 	}
-	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authKeyRevoke", "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authOIDCStartSignIn", "authOIDCCallback"}
+	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authKeyRevoke", "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authOIDCCallback"}
 	for _, name := range noBody {
 		d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"})
 		if slices.Contains(d.Codes, access.CodeBodyTooLarge) {
@@ -179,8 +183,8 @@ func TestCodesOrder(t *testing.T) {
 	}
 	for _, name := range []string{"authOIDCStartSignIn", "authOIDCCallback"} {
 		d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"})
-		if slices.Contains(d.Codes, access.CodeBadRequest) || !slices.Contains(d.Codes, access.CodeRateLimited) {
-			t.Errorf("%s Codes %v: want no auth_bad_request and auth_rate_limited", name, d.Codes)
+		if !slices.Contains(d.Codes, access.CodeRateLimited) {
+			t.Errorf("%s Codes %v: want auth_rate_limited", name, d.Codes)
 		}
 	}
 }
@@ -355,9 +359,9 @@ func takesCall(fn *ast.FuncDecl) bool {
 	return false
 }
 
-// TestRoutePathParams holds each route's path parameter to its ServeMux
-// pattern's one {id} wildcard, typed as the ID the wire names that
-// resource by in its view.
+// TestRoutePathParams holds each route's path parameters to its ServeMux
+// pattern's {id} wildcard and, for a user's session or passkey, its {item},
+// each typed as the ID the wire names that resource by in its view.
 func TestRoutePathParams(t *testing.T) {
 	idType := func(v any) reflect.Type {
 		f, _ := reflect.TypeOf(v).FieldByName("ID")
@@ -369,13 +373,12 @@ func TestRoutePathParams(t *testing.T) {
 	}
 	for i := range specs {
 		s := &specs[i]
-		var wildcards []string
-		collection := ""
+		var wildcards, owners []string
 		segments := strings.Split(s.path, "/")
 		for j, seg := range segments {
 			if name, ok := strings.CutPrefix(seg, "{"); ok {
 				wildcards = append(wildcards, strings.TrimSuffix(name, "}"))
-				collection = segments[j-1]
+				owners = append(owners, segments[j-1])
 			}
 		}
 		if s.pathID == pathNone {
@@ -384,13 +387,21 @@ func TestRoutePathParams(t *testing.T) {
 			}
 			continue
 		}
-		if len(wildcards) != 1 || wildcards[0] != pathKey {
-			t.Errorf("%s path %s has wildcards %v, want its parameter %q alone", s.name, s.path, wildcards, pathKey)
+		names := []string{pathKey}
+		if s.pathID.itemTyp() != nil {
+			names = append(names, pathItemKey)
+		}
+		if !slices.Equal(wildcards, names) {
+			t.Errorf("%s path %s has wildcards %v, want %v", s.name, s.path, wildcards, names)
 			continue
 		}
-		want := byCollection[collection]
-		if got := s.pathID.typ(); got == nil || got != want {
+		if got, want := s.pathID.typ(), byCollection[owners[0]]; got == nil || got != want {
 			t.Errorf("%s parameter %s is typed %v, want %v", s.name, pathKey, got, want)
+		}
+		if len(owners) == 2 {
+			if got, want := s.pathID.itemTyp(), byCollection[owners[1]]; got == nil || got != want {
+				t.Errorf("%s parameter %s is typed %v, want %v", s.name, pathItemKey, got, want)
+			}
 		}
 	}
 }

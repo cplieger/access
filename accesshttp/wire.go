@@ -105,7 +105,7 @@ type RegisterPasskeyBeginRequest struct {
 	Username string `json:"username"`
 }
 
-// RedirectRequest is the OIDC link and step-up starts' body.
+// RedirectRequest is the OIDC sign-in, link and step-up starts' body.
 type RedirectRequest struct {
 	Redirect string `json:"redirect,omitempty"` // the app's return path, at most access.MaxOIDCRedirectBytes
 }
@@ -168,6 +168,12 @@ type UserUpdateRequest struct {
 // OwnerRequest is authAdminOwner's body.
 type OwnerRequest struct {
 	Owner bool `json:"owner"`
+}
+
+// SessionsEndedResponse is authAdminUserSessionsRevoke's answer: how many
+// sessions it ended.
+type SessionsEndedResponse struct {
+	Ended int `json:"ended"`
 }
 
 // SSORequest is authAdminSSOApply's body.
@@ -291,7 +297,7 @@ type Pending struct {
 	Ticket    string          `json:"ticket"`
 	Next      account.Next    `json:"next"`
 	Methods   []PendingMethod `json:"methods"`             // what Next accepts on this transport
-	Recovered bool            `json:"recovered,omitempty"` // the enrolment's finish completes a recovery
+	Recovered bool            `json:"recovered,omitempty"` // a recovery code matched; the next finish spends it
 }
 
 // PendingMethod is an access.Method a pending sign-in's step accepts; no
@@ -387,7 +393,7 @@ type PasskeyRegisteredResponse struct {
 	Passkey      PasskeyView `json:"passkey"`
 }
 
-// OIDCStartResponse is the link, step-up and invite starts' answer.
+// OIDCStartResponse is every OIDC start's answer.
 type OIDCStartResponse struct {
 	URL string `json:"url"`
 }
@@ -508,6 +514,7 @@ type SessionView struct {
 	ID               string        `json:"id"`
 	Label            string        `json:"label,omitempty"`
 	UserAgent        string        `json:"user_agent,omitempty"`
+	Device           string        `json:"device"` // access.AgentLabel of UserAgent
 	LastIP           string        `json:"last_ip,omitempty"`
 	Method           access.Method `json:"method"`
 	Current          bool          `json:"current"`
@@ -600,17 +607,13 @@ type LogActorView struct {
 	OutOfBand string `json:"out_of_band,omitempty"`
 	Label     string `json:"label,omitempty"`
 	UserAgent string `json:"user_agent,omitempty"`
+	Device    string `json:"device,omitempty"` // access.AgentLabel of UserAgent, for a session actor only
 	KeySuffix string `json:"key_suffix,omitempty"`
 	UserID    int64  `json:"user_id,omitempty"`
 	KeyID     int64  `json:"key_id,omitempty"`
 }
 
 // A query struct's JSON names are its query keys (query.go).
-
-// OIDCSignInQuery is authOIDCStartSignIn's query.
-type OIDCSignInQuery struct {
-	Redirect string `json:"redirect,omitempty"`
-}
 
 // OIDCCallbackQuery is what the IdP sends on its redirect (RFC 6749
 // sections 4.1.2 and 4.1.2.1). It converts to access.OIDCCallback, which compiles
@@ -698,7 +701,7 @@ func stateResponse(st *account.State) StateResponse {
 func sessionView(s *access.Session, t access.SessionTimeouts, current string) SessionView {
 	idle, absolute := access.SessionDeadlines(s, t)
 	return SessionView{
-		ID: s.ID, Label: s.Label, UserAgent: s.UserAgent, LastIP: s.LastIP, Method: s.AuthMethod,
+		ID: s.ID, Label: s.Label, UserAgent: s.UserAgent, Device: access.AgentLabel(s.UserAgent), LastIP: s.LastIP, Method: s.AuthMethod,
 		CreatedAt: s.CreatedAt, LastActivity: s.LastActivity, AuthTime: s.AuthTime, StepUpTime: s.StepUpTime,
 		IdleDeadline: idle, AbsoluteDeadline: absolute, Current: s.ID == current,
 	}
@@ -749,6 +752,9 @@ func logEntryView(e *account.LogEntry) LogEntryView {
 			UserID: ev.Actor.UserID, SessionID: ev.Actor.SessionID, KeyID: ev.Actor.KeyID, OutOfBand: ev.Actor.OutOfBand,
 			Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix,
 		},
+	}
+	if ev.Actor.SessionID != "" {
+		v.Actor.Device = access.AgentLabel(e.ActorUserAgent)
 	}
 	if e.IP.IsValid() {
 		v.IP = e.IP.String()

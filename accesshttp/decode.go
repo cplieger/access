@@ -177,22 +177,41 @@ func requireSecret(key, value string) (access.Secret, error) {
 // sessionIDLen is a session ID's length: 128 random bits in lowercase hex.
 const sessionIDLen = 32
 
-// pathValues parses s's path value into c, or refuses it.
+// pathValues parses s's path values into c, or refuses the first that is
+// malformed.
 func pathValues(s *routeSpec, r *http.Request, c *call) error {
+	var ok bool
 	switch s.pathID {
 	case pathInt:
-		id, ok := positiveDecimal(r.PathValue(pathKey))
-		if !ok {
-			return fieldRefused(pathKey)
-		}
-		c.id = id
+		c.id, ok = positiveDecimal(r.PathValue(pathKey))
 	case pathSession:
-		id := r.PathValue(pathKey)
-		if len(id) != sessionIDLen || strings.Trim(id, "0123456789abcdef") != "" {
+		c.sessionID, ok = sessionIDValue(r.PathValue(pathKey))
+	case pathUserSession, pathUserPasskey:
+		if c.id, ok = positiveDecimal(r.PathValue(pathKey)); !ok {
 			return fieldRefused(pathKey)
 		}
-		c.sessionID = id
+		if s.pathID == pathUserSession {
+			c.sessionID, ok = sessionIDValue(r.PathValue(pathItemKey))
+		} else {
+			c.item, ok = positiveDecimal(r.PathValue(pathItemKey))
+		}
+		if !ok {
+			return fieldRefused(pathItemKey)
+		}
+		return nil
 	default:
+		return nil
+	}
+	if !ok {
+		return fieldRefused(pathKey)
 	}
 	return nil
+}
+
+// sessionIDValue is v when it is a session ID's form.
+func sessionIDValue(v string) (string, bool) {
+	if len(v) != sessionIDLen || strings.Trim(v, "0123456789abcdef") != "" {
+		return "", false
+	}
+	return v, true
 }

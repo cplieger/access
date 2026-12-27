@@ -72,6 +72,10 @@ type ticket struct {
 	// ticket was minted under; the ticket goes on only while it is stored.
 	generation uint64
 	failed     bool // a second step on it was refused and journalled
+	// proved marks a temporary password's NextSetCredential reached through
+	// the second factor the account kept, so the chosen password needs no
+	// enrolment under Rules.RequireSecondFactor.
+	proved bool
 }
 
 // secondFactorHeld is the one predicate of whether u, read through tx under
@@ -198,7 +202,9 @@ func (s *Service) secondFactors(ctx context.Context, tx Tx, r opRules, u *access
 // pendAt is step 1's decision, in its change, for u whose password
 // verified: nil and nil sign in; else the pending sign-in to
 // mint, or the refusal that answers instead. known is whether step 1
-// presented a known device.
+// presented a known device. Under Rules.RequireSecondFactor a held recovery
+// code is a second factor (NIST SP 800-63B-4, saved recovery codes), so it
+// is asked before any enrolment, on every device.
 func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, known bool) (entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	held, err := s.secondFactorHeld(ctx, tx, r, u)
 	if err != nil {
@@ -208,7 +214,13 @@ func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, 
 	switch {
 	case held:
 	case r.RequireSecondFactor:
-		next = NextEnrol
+		codes, codesErr := s.appMethods(ctx, tx, r, u, NextSecondFactor)
+		if codesErr != nil {
+			return nil, nil, codesErr
+		}
+		if len(codes) == 0 {
+			next = NextEnrol
+		}
 	default:
 		return nil, nil, nil
 	}

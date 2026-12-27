@@ -157,6 +157,58 @@ func serveAdminKeyRevoke(h *Handler, c *call) error {
 	return nil
 }
 
+func serveAdminUserSessions(h *Handler, c *call) error {
+	sessions, err := h.acct.UserSessions(c.r.Context(), account.As(c.p), c.id)
+	if err != nil {
+		return err
+	}
+	timeouts := h.acct.Authenticator().Timeouts()
+	views := make([]SessionView, len(sessions))
+	for i := range sessions {
+		views[i] = sessionView(&sessions[i], timeouts, c.p.SessionID)
+	}
+	c.answer(views)
+	return nil
+}
+
+func serveAdminUserSessionsRevoke(h *Handler, c *call) error {
+	n, err := h.acct.RevokeUserSessions(c.r.Context(), account.As(c.p), c.id, "")
+	if err != nil {
+		return err
+	}
+	c.answer(SessionsEndedResponse{Ended: n})
+	return nil
+}
+
+func serveAdminUserSessionRevoke(h *Handler, c *call) error {
+	if _, err := h.acct.RevokeUserSessions(c.r.Context(), account.As(c.p), c.id, c.sessionID); err != nil {
+		return err
+	}
+	c.done()
+	return nil
+}
+
+func serveAdminUserPasskeys(h *Handler, c *call) error {
+	passkeys, err := h.acct.UserPasskeys(c.r.Context(), account.As(c.p), c.id)
+	if err != nil {
+		return err
+	}
+	views := make([]PasskeyView, len(passkeys))
+	for i := range passkeys {
+		views[i] = passkeyView(&passkeys[i])
+	}
+	c.answer(views)
+	return nil
+}
+
+func serveAdminUserPasskeyRemove(h *Handler, c *call) error {
+	if err := h.acct.RemoveUserPasskey(c.r.Context(), account.As(c.p), c.id, c.item); err != nil {
+		return err
+	}
+	c.done()
+	return nil
+}
+
 func serveAdminTokens(h *Handler, c *call) error {
 	tokens, err := h.acct.Tokens(c.r.Context(), c.p)
 	if err != nil {

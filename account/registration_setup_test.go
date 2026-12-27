@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 	"github.com/cplieger/access/account"
 )
 
@@ -90,7 +91,7 @@ func TestRegistrationNeedsOwnerSetup(t *testing.T) {
 }
 
 // removeUser deletes the user id from s.
-func removeUser(t *testing.T, s *accesstest.MemStore, id int64) {
+func removeUser(t *testing.T, s *fixturestore.Store, id int64) {
 	t.Helper()
 	if err := s.DeleteUser(t.Context(), id); err != nil {
 		t.Fatalf("DeleteUser: %v", err)

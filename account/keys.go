@@ -339,7 +339,7 @@ func (s *Service) RenameAPIKey(ctx context.Context, p access.Principal, id int64
 // the key's own snapshot holds; a key whose user that snapshot lacks lists
 // an empty Username.
 func (s *Service) AllAPIKeys(ctx context.Context, a Actor) ([]ListedKey, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	if err := s.admitAllKeys(a); err != nil {
+	if _, err := s.admitAdminActor(a); err != nil {
 		return nil, err
 	}
 	var listed []ListedKey
@@ -395,7 +395,7 @@ func listKeys(ctx context.Context, tx Tx) ([]ListedKey, error) {
 // ErrNotFound. A key actor then revokes only its own user's keys and a
 // stored RoleUser's (admin_target). Each EventKeyRevoked names a.
 func (s *Service) RevokeAnyAPIKey(ctx context.Context, a Actor, id int64) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	if err := s.admitAllKeys(a); err != nil {
+	if _, err := s.admitAdminActor(a); err != nil {
 		return err
 	}
 	return s.change(ctx, by(a), func(tx Tx, j *journal) error {
@@ -450,22 +450,21 @@ func keyHolderIn(ctx context.Context, tx Tx, a Actor, id int64) (int64, error) {
 	return holder, requireUserTarget(OpManageAllKeys, u.Role)
 }
 
-// admitAllKeys is the head of AllAPIKeys and RevokeAnyAPIKey, before any
-// store call: ErrServiceClosed after Shutdown for every actor, then
-// RequireKeyScope's answer under AdminScope for a principal. An out-of-band actor passes;
-// the zero Actor is ErrSessionRequired.
-func (s *Service) admitAllKeys(a Actor) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	if _, err := s.beginOver(a.secure()); err != nil {
-		return err
-	}
-	if a.isOutOfBand() {
-		return nil
+// admitAdminActor is the head of AllAPIKeys, RevokeAnyAPIKey, UserSessions
+// and UserPasskeys, before any store call: ErrServiceClosed after Shutdown
+// for every actor, then RequireKeyScope's answer under AdminScope for a
+// principal. An out-of-band actor passes; the zero Actor is
+// ErrSessionRequired. It returns the operation's Rules.
+func (s *Service) admitAdminActor(a Actor) (opRules, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+	r, err := s.beginOver(a.secure())
+	if err != nil || a.isOutOfBand() {
+		return r, err
 	}
 	p, ok := a.Principal()
 	if !ok {
-		return ErrSessionRequired
+		return r, ErrSessionRequired
 	}
-	return s.admitKey(p, s.adminScope, func() error { return nil })
+	return r, s.admitKey(p, s.adminScope, func() error { return nil })
 }
 
 // revokeSubtree deletes userID's key id and every key of that user whose

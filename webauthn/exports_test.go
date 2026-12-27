@@ -16,8 +16,9 @@ import (
 func TestExportsAreClosed(t *testing.T) {
 	t.Parallel()
 	want := []string{
-		"ErrIllegalRPID", "Method", "New", "OriginsError", "RPConfig",
-		"RelyingParty", "RelyingParty.CheckOrigin", "RelyingParty.ID", "ValidateRPID",
+		"ErrIllegalRPID", "ErrNoRelyingParty", "Method", "New", "OriginsError", "RPConfig",
+		"RPConfigForURL", "RelyingParty", "RelyingParty.CheckOrigin", "RelyingParty.ID",
+		"URLError", "ValidateRPID",
 	}
 	got := slices.DeleteFunc(golist.Exported(t, "github.com/cplieger/access/webauthn"), func(name string) bool {
 		typ, method, isMethod := strings.Cut(name, ".")

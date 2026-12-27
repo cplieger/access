@@ -40,8 +40,9 @@ const (
 	EventOwnerSet            EventKind = "owner_set"
 	EventOwnerRemoved        EventKind = "owner_removed"
 	EventSSOModeChanged      EventKind = "sso_mode_changed"
-	// EventTemporaryPasswordWithdrawn is a dormant temporary password a
-	// change that brings the user's methods back deleted.
+	// EventTemporaryPasswordWithdrawn is a temporary password
+	// WithdrawTemporaryPassword deleted, or a dormant one a change that
+	// brings the user's methods back deleted.
 	EventTemporaryPasswordWithdrawn EventKind = "temporary_password_withdrawn"
 	// EventTemporaryPasswordSet is SetTemporaryPassword's issue.
 	EventTemporaryPasswordSet EventKind = "temporary_password_set"
@@ -53,8 +54,8 @@ const (
 	// acceptance, a pending creation or admin link, and for an identity no
 	// account is linked to.
 	EventOIDCNotAdmitted EventKind = "oidc_not_admitted"
-	// EventRoleSynced is a role an OIDC sign-in's SyncRole changed, naming
-	// the user's sessions the change ended.
+	// EventRoleSynced is a role SyncRole changed at an OIDC sign-in or
+	// step-up, naming the user's sessions the change ended.
 	EventRoleSynced   EventKind = "role_synced"
 	EventTOTPAdded    EventKind = "totp_added"
 	EventTOTPReplaced EventKind = "totp_replaced"

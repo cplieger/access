@@ -50,6 +50,12 @@ type Descriptor struct {
 	Codes   []access.Code
 	Passive bool // verification does not count as activity
 	Array   bool // Response is a JSON array of Response
+	// FullSignIn marks a route whose operation needs a recent full sign-in
+	// of a session (account.Service.RequireRecentFullAuth): its guard
+	// answers a session without one auth_recent_auth_required with reason
+	// full_sign_in, so the client asks for a full sign-in and not a code.
+	// A key's admission keeps its class's check.
+	FullSignIn bool
 }
 
 // scopeRule names the Account scope that opens a route to keys; the zero
@@ -63,27 +69,46 @@ const (
 	scopeKeys                         // key_permission with CreateKeysScope when set, else recent_auth
 )
 
-// pathID is the kind of a route's {id} path value.
+// pathID is the kind of a route's path values: {id} alone, or a user's
+// {id} and its {item}.
 type pathID int
 
 const (
 	pathNone pathID = iota
 	pathInt
 	pathSession
+	pathUserSession // a user's {id}, then one of its sessions as {item}
+	pathUserPasskey // a user's {id}, then one of its passkeys as {item}
 )
 
-// pathKey is the name of the path wildcard, which a route's path holds as
-// {id} and a refusal of its value names.
-const pathKey = "id"
+// pathKey and pathItemKey are the names of the path wildcards, which a
+// route's path holds as {id} and {item} and a refusal of its value names.
+const (
+	pathKey     = "id"
+	pathItemKey = "item"
+)
 
-// typ is the type the path value decodes to, the type of the call field
-// pathValues sets from it.
+// typ is the type the {id} path value decodes to, the type of the call
+// field pathValues sets from it.
 func (p pathID) typ() reflect.Type {
 	switch p {
-	case pathInt:
+	case pathInt, pathUserSession, pathUserPasskey:
 		return reflect.TypeFor[int64]()
 	case pathSession:
 		return reflect.TypeFor[string]()
+	default:
+		return nil
+	}
+}
+
+// itemTyp is the type the {item} path value decodes to; nil for a kind
+// without one.
+func (p pathID) itemTyp() reflect.Type {
+	switch p {
+	case pathUserSession:
+		return reflect.TypeFor[string]()
+	case pathUserPasskey:
+		return reflect.TypeFor[int64]()
 	default:
 		return nil
 	}
@@ -156,16 +181,17 @@ type routeSpec struct {
 	tokenBody                bool // a token is accepted only in the body
 	limited                  bool // its admission charges the IP's request window before anything else
 	plainOK                  bool // served over plain HTTP: it takes, presents and issues no credential
+	fullSignIn               bool // Descriptor.FullSignIn
 }
 
-// Names more than one spec shares, and the sign-in start's, which the query
+// Names more than one spec shares, and the callback's, which the query
 // decode names too.
 const (
+	opRevokeUserSessions = "RevokeUserSessions"
 	auditSetup           = "setup"
 	auditLogin           = "login"
 	auditStepUp          = "stepup"
 	auditRegister        = "register"
-	routeOIDCStartSignIn = "authOIDCStartSignIn"
 	routeOIDCCallback    = "authOIDCCallback"
 )
 
@@ -179,7 +205,7 @@ var specs = []routeSpec{
 	{name: "authLoginCode", method: http.MethodPost, path: "/login/code", doc: "Completes a pending sign-in with an authenticator app code.", success: http.StatusOK, class: ClassPublic, request: typeOf[CodeRequest](), response: typeOf[SignInOutcome](), op: "SignInWithCode", audit: auditLogin, serve: serveLoginCode},
 	{name: "authLoginSecondPasskeyBegin", method: http.MethodPost, path: "/login/second-passkey/begin", doc: "Starts the passkey assertion that completes a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[CeremonyResponse](), op: "SecondFactorPasskeyBegin", serve: serveLoginSecondPasskeyBegin},
 	{name: "authLoginSecondPasskeyFinish", method: http.MethodPost, path: "/login/second-passkey/finish", doc: "Finishes the passkey assertion that completes a pending sign-in.", success: http.StatusOK, class: ClassPublic, cer: ceremonyAssertion, response: typeOf[SignInOutcome](), op: "SecondFactorPasskeyFinish", audit: auditLogin, serve: serveLoginSecondPasskeyFinish},
-	{name: "authLoginRecoveryCode", method: http.MethodPost, path: "/login/recovery-code", doc: "Checks a recovery code on a pending sign-in and answers the step that enrols a new second factor.", success: http.StatusOK, class: ClassPublic, request: typeOf[CodeRequest](), response: typeOf[SignInOutcome](), op: "SignInWithRecoveryCode", audit: auditLogin, serve: serveLoginRecoveryCode},
+	{name: "authLoginRecoveryCode", method: http.MethodPost, path: "/login/recovery-code", doc: "Checks a recovery code on a pending sign-in and answers the next step: an enrolment of a new second factor, or a temporary password's set-credential step.", success: http.StatusOK, class: ClassPublic, request: typeOf[CodeRequest](), response: typeOf[SignInOutcome](), op: "SignInWithRecoveryCode", audit: auditLogin, serve: serveLoginRecoveryCode},
 	{name: "authLoginSetPassword", method: http.MethodPost, path: "/login/set-password", doc: "Sets the password chosen after a temporary password and answers the credential set, with no session, or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[SetPasswordRequest](), response: typeOf[SignInOutcome](), op: "SetCredentialPassword", audit: auditLogin, serve: serveLoginSetPassword},
 	{name: "authLoginSetPasskeyBegin", method: http.MethodPost, path: "/login/set-passkey/begin", doc: "Starts the passkey registration that replaces a temporary password.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[CeremonyResponse](), op: "SetCredentialPasskeyBegin", serve: serveLoginSetPasskeyBegin},
 	{name: "authLoginSetPasskeyFinish", method: http.MethodPost, path: "/login/set-passkey/finish", doc: "Finishes the passkey registration that replaces a temporary password and answers the credential set, with no session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[SignInOutcome](), op: "SetCredentialPasskeyFinish", audit: auditLogin, serve: serveLoginSetPasskeyFinish},
@@ -190,7 +216,7 @@ var specs = []routeSpec{
 	{name: "authLoginPasskeyBegin", method: http.MethodPost, path: "/login/passkey/begin", doc: "Starts a passkey sign-in.", success: http.StatusOK, class: ClassPublic, response: typeOf[CeremonyResponse](), op: "PasskeyLoginBegin", serve: serveLoginPasskeyBegin},
 	{name: "authLoginPasskeyFinish", method: http.MethodPost, path: "/login/passkey/finish", doc: "Finishes a passkey sign-in and answers the session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyAssertion, response: typeOf[SignedInResponse](), op: "PasskeyLoginFinish", audit: auditLogin, serve: serveLoginPasskeyFinish},
 	{name: "authLogout", method: http.MethodPost, path: "/logout", doc: "Ends the presented session and clears its cookie.", success: http.StatusNoContent, class: ClassPublic, op: "Logout", serve: serveLogout},
-	{name: routeOIDCStartSignIn, method: http.MethodGet, path: "/start/signin", doc: "Redirects to the identity provider to sign in.", success: http.StatusFound, oidc: true, class: ClassPublic, redirect: true, query: typeOf[OIDCSignInQuery](), limited: true, op: "OIDCStart", audit: "oidc.start", serve: serveOIDCStartSignIn},
+	{name: "authOIDCStartSignIn", method: http.MethodPost, path: "/start/signin", doc: "Answers the identity provider URL that signs in.", success: http.StatusOK, oidc: true, class: ClassPublic, request: typeOf[RedirectRequest](), response: typeOf[OIDCStartResponse](), limited: true, op: "OIDCStart", audit: "oidc.start", serve: serveOIDCStartSignIn},
 	{name: "authOIDCStartLink", method: http.MethodPost, path: "/start/link", doc: "Answers the identity provider URL that links an identity to the signed-in account.", success: http.StatusOK, oidc: true, class: ClassRecentAuth, request: typeOf[RedirectRequest](), response: typeOf[OIDCStartResponse](), op: "OIDCStartLink", serve: serveOIDCStartLink},
 	{name: "authOIDCStartStepUp", method: http.MethodPost, path: "/start/stepup", doc: "Answers the identity provider URL that steps up the current session.", success: http.StatusOK, oidc: true, class: ClassSession, request: typeOf[RedirectRequest](), response: typeOf[OIDCStartResponse](), op: "OIDCStartStepUp", serve: serveOIDCStartStepUp},
 	{name: "authOIDCStartConfirm", method: http.MethodPost, path: "/start/confirm", doc: "Answers the identity provider URL that asks the waiting identity to sign in again, so it can be linked.", success: http.StatusOK, oidc: true, class: ClassPublic, request: typeOf[PendingAttemptRequest](), response: typeOf[OIDCStartResponse](), limited: true, op: "OIDCStartConfirm", serve: serveOIDCStartConfirm},
@@ -229,17 +255,22 @@ var specs = []routeSpec{
 	{name: "authSessionRevoke", method: http.MethodDelete, path: "/sessions/{id}", doc: "Ends one of the account's sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathSession, op: "RevokeSession", serve: serveSessionRevoke},
 	{name: "authSessionsRevokeOthers", method: http.MethodPost, path: "/sessions/revoke-others", doc: "Ends every session of the account but the current one.", success: http.StatusNoContent, class: ClassRecentAuth, op: "RevokeOtherSessions", serve: serveSessionsRevokeOthers},
 	{name: "authKeys", method: http.MethodGet, path: "/apikeys", doc: "Lists the account's API keys.", success: http.StatusOK, scope: scopeOwnKeys, response: typeOf[KeyView](), array: true, op: "APIKeys", serve: serveKeys},
-	{name: "authKeyCreate", method: http.MethodPost, path: "/apikeys", doc: "Creates an API key and answers its secret once.", success: http.StatusCreated, scope: scopeKeys, request: typeOf[NewKeyRequest](), response: typeOf[KeyCreatedResponse](), op: "CreateAPIKey", serve: serveKeyCreate},
+	{name: "authKeyCreate", method: http.MethodPost, path: "/apikeys", doc: "Creates an API key and answers its secret once.", success: http.StatusCreated, scope: scopeKeys, request: typeOf[NewKeyRequest](), response: typeOf[KeyCreatedResponse](), op: "CreateAPIKey", fullSignIn: true, serve: serveKeyCreate},
 	{name: "authKeyRename", method: http.MethodPut, path: "/apikeys/{id}", doc: "Renames one of the account's API keys.", success: http.StatusNoContent, scope: scopeOwnKeys, pathID: pathInt, request: typeOf[NameRequest](), op: "RenameAPIKey", serve: serveKeyRename},
-	{name: "authKeyRotate", method: http.MethodPost, path: "/apikeys/{id}/rotate", doc: "Replaces an API key's secret and answers the new one once.", success: http.StatusOK, class: ClassRecentAuth, pathID: pathInt, response: typeOf[KeyCreatedResponse](), op: "RotateAPIKey", serve: serveKeyRotate},
+	{name: "authKeyRotate", method: http.MethodPost, path: "/apikeys/{id}/rotate", doc: "Replaces an API key's secret and answers the new one once.", success: http.StatusOK, class: ClassRecentAuth, pathID: pathInt, response: typeOf[KeyCreatedResponse](), op: "RotateAPIKey", fullSignIn: true, serve: serveKeyRotate},
 	{name: "authKeyRevoke", method: http.MethodDelete, path: "/apikeys/{id}", doc: "Revokes one of the account's API keys.", success: http.StatusNoContent, scope: scopeOwnKeys, pathID: pathInt, op: "RevokeAPIKey", serve: serveKeyRevoke},
 	{name: "authAdminUsers", method: http.MethodGet, path: "/users", doc: "Lists the app's accounts with their sign-in methods.", success: http.StatusOK, scope: scopeAdmin, query: typeOf[AdminUsersQuery](), response: typeOf[UserView](), array: true, op: "Users", serve: serveAdminUsers},
 	{name: "authAdminUserCreate", method: http.MethodPost, path: "/users", doc: "Creates an account with no sign-in method.", success: http.StatusCreated, scope: scopeUsers, request: typeOf[NewUserRequest](), response: typeOf[UserView](), op: "CreateUser", serve: serveAdminUserCreate},
 	{name: "authAdminUserUpdate", method: http.MethodPut, path: "/users/{id}", doc: "Changes an account's role or whether it is enabled.", success: http.StatusOK, scope: scopeUsers, pathID: pathInt, request: typeOf[UserUpdateRequest](), response: typeOf[UserView](), op: "UpdateUser", serve: serveAdminUserUpdate},
 	{name: "authAdminOwner", method: http.MethodPut, path: "/users/{id}/owner", doc: "Makes an account an owner or removes its owner flag.", success: http.StatusOK, class: ClassRecentAuth, pathID: pathInt, request: typeOf[OwnerRequest](), response: typeOf[UserView](), op: "SetOwner", serve: serveAdminOwner},
 	{name: "authAdminSSOReadiness", method: http.MethodGet, path: "/sso/readiness", doc: "Answers what applying a single sign-on mode would change, or why it is refused.", success: http.StatusOK, scope: scopeAdmin, query: typeOf[SSOReadinessQuery](), response: typeOf[Readiness](), op: "SSOReadiness", serve: serveAdminSSOReadiness},
-	{name: "authAdminSSOApply", method: http.MethodPut, path: "/sso", doc: "Applies a single sign-on mode to the app.", success: http.StatusNoContent, class: ClassRecentAuth, request: typeOf[SSORequest](), op: "ApplySSO", serve: serveAdminSSOApply},
+	{name: "authAdminSSOApply", method: http.MethodPut, path: "/sso", doc: "Applies a single sign-on mode to the app.", success: http.StatusNoContent, class: ClassRecentAuth, request: typeOf[SSORequest](), op: "ApplySSO", fullSignIn: true, serve: serveAdminSSOApply},
 	{name: "authAdminUserDelete", method: http.MethodDelete, path: "/users/{id}", doc: "Deletes an account.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInt, op: "DeleteUser", serve: serveAdminUserDelete},
+	{name: "authAdminUserSessions", method: http.MethodGet, path: "/users/{id}/sessions", doc: "Lists an account's sessions.", success: http.StatusOK, scope: scopeAdmin, pathID: pathInt, response: typeOf[SessionView](), array: true, op: "UserSessions", serve: serveAdminUserSessions},
+	{name: "authAdminUserSessionsRevoke", method: http.MethodDelete, path: "/users/{id}/sessions", doc: "Ends every session of an account and answers how many it ended.", success: http.StatusOK, scope: scopeUsers, pathID: pathInt, response: typeOf[SessionsEndedResponse](), op: opRevokeUserSessions, serve: serveAdminUserSessionsRevoke},
+	{name: "authAdminUserSessionRevoke", method: http.MethodDelete, path: "/users/{id}/sessions/{item}", doc: "Ends one of an account's sessions.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathUserSession, op: opRevokeUserSessions, serve: serveAdminUserSessionRevoke},
+	{name: "authAdminUserPasskeys", method: http.MethodGet, path: "/users/{id}/passkeys", doc: "Lists an account's passkeys.", success: http.StatusOK, scope: scopeAdmin, pathID: pathInt, response: typeOf[PasskeyView](), array: true, op: "UserPasskeys", serve: serveAdminUserPasskeys},
+	{name: "authAdminUserPasskeyRemove", method: http.MethodDelete, path: "/users/{id}/passkeys/{item}", doc: "Removes one of an account's passkeys, unless it is the account's last way to sign in or its last second factor.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathUserPasskey, op: "RemoveUserPasskey", serve: serveAdminUserPasskeyRemove},
 	{name: "authAdminOIDCUnlink", method: http.MethodDelete, path: "/users/{id}/oidc", doc: "Unlinks an account's single sign-on identity, unless it is the account's only way to sign in.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInt, op: "AdminUnlinkOIDC", serve: serveAdminOIDCUnlink},
 	{name: "authAdminInvite", method: http.MethodPost, path: "/invites", doc: "Creates an invite for a named account and answers its token once.", success: http.StatusCreated, scope: scopeUsers, request: typeOf[InviteRequest](), response: typeOf[TokenResponse](), op: "CreateInvite", serve: serveAdminInvite},
 	{name: "authAdminKeys", method: http.MethodGet, path: "/admin/apikeys", doc: "Lists every account's API keys.", success: http.StatusOK, scope: scopeAdmin, response: typeOf[KeyView](), array: true, op: "AllAPIKeys", serve: serveAdminKeys},
@@ -292,13 +323,15 @@ var opAnswers = map[string]answers{
 	"PasswordLogin": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable).
 		with(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodeUsernameInvalid, usernameReasons...).
-		with(access.CodeSecondFactorRequired, ReasonEnrolNeedsKnownDevice),
+		with(access.CodeSecondFactorRequired, "", ReasonEnrolNeedsKnownDevice),
 	"SignInWithCode": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled).
+		with(access.CodeForbidden, ReasonNoUsableMethod).
 		open(access.CodeBadRequest).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked),
 	"SecondFactorPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable).
 		with(access.CodeOriginRefused, originReasons...),
-	"SecondFactorPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed),
+	"SecondFactorPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed).
+		with(access.CodeForbidden, ReasonNoUsableMethod),
 	"SignInWithRecoveryCode": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeTokenInvalid).
 		with(access.CodeForbidden, ReasonNoUsableMethod).
 		open(access.CodeBadRequest).
@@ -358,7 +391,8 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden, ReasonNoUsableMethod, account.ReasonSingleOwner).
 		with(access.CodePasswordRejected, passwordReasons...),
 	"OIDCStart": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable).
-		with(access.CodeOIDCUnavailable, oidcOffReasons...),
+		with(access.CodeOIDCUnavailable, oidcOffReasons...).
+		with(access.CodeBadRequest, ReasonRedirectTooLong),
 	"AcceptInviteOIDCBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
 		open(access.CodeForbidden, account.ReasonSingleOwner),
@@ -370,19 +404,19 @@ var opAnswers = map[string]answers{
 		with(access.CodeOIDCUnavailable, oidcOffReasons...),
 	"OIDCFinish": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRecentAuthRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeNotFound, access.CodePersonRequired).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
-		with(access.CodeSecondFactorRequired, ReasonOIDCAssurance).
+		with(access.CodeSecondFactorRequired, "", ReasonOIDCAssurance).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, ReasonNotAdmitted, account.ReasonSingleOwner).
 		open(access.CodeOIDCFailed, ReasonExchangeFailed, ReasonFlowInvalid, ReasonNonceMismatch, ReasonPendingTooLarge, ReasonStaleAuthentication, ReasonTokenInvalid),
 	"CreatePendingOIDC": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeUsernameTaken, access.CodeIdentityTaken, access.CodeNotFound).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
-		with(access.CodeSecondFactorRequired, ReasonOIDCAssurance).
+		with(access.CodeSecondFactorRequired, "", ReasonOIDCAssurance).
 		open(access.CodeForbidden, ReasonProvisioningDisabled, ReasonNotAdmitted, account.ReasonSingleOwner).
 		with(access.CodeOIDCFailed, ReasonConfirmRequired).
 		with(access.CodeUsernameInvalid, usernameReasons...),
 	"LinkPendingOIDCByAdmin": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeNotFound).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
-		with(access.CodeSecondFactorRequired, ReasonOIDCAssurance).
+		with(access.CodeSecondFactorRequired, "", ReasonOIDCAssurance).
 		with(access.CodeForbidden, ReasonNotAdmitted).
 		with(access.CodeOIDCFailed, ReasonConfirmRequired),
 	"PendingOIDC": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeNotFound).
@@ -461,7 +495,7 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonSingleOwner).
 		with(access.CodeUsernameInvalid, usernameReasons...),
 	"UpdateUser": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
-		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonLastOwner, account.ReasonOwnerRole, account.ReasonOwnerTarget, account.ReasonSingleOwner).
+		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonLastOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonOwnerRole, account.ReasonOwnerTarget, account.ReasonSingleOwner).
 		with(access.CodeBadRequest, ReasonNoChange),
 	"DeleteUser": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonLastOwner, account.ReasonOwnerTarget),
@@ -481,6 +515,15 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonSingleOwner).
 		with(access.CodeBadRequest, ReasonTTLNegative, ReasonTTLTooLong).
 		with(access.CodeUsernameInvalid, usernameReasons...),
+	"UserSessions": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
+		open(access.CodeForbidden, account.ReasonKeyNotCurrent, account.ReasonOwnerTarget),
+	opRevokeUserSessions: none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
+		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonOwnerTarget),
+	"UserPasskeys": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
+		open(access.CodeForbidden, account.ReasonKeyNotCurrent, account.ReasonOwnerTarget),
+	"RemoveUserPasskey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
+		with(access.CodeLastMethod, "", ReasonLastSecondFactor).
+		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonOwnerTarget),
 	"AllAPIKeys": none(access.CodeHTTPSRequired, access.CodeUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
 	"RevokeAnyAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
@@ -494,34 +537,40 @@ var opAnswers = map[string]answers{
 
 // guardAnswers is what a class's guard can answer: the Authenticator's
 // refusals on every class that authenticates, auth_https_required for
-// every plain request among them, then the class predicate's. A key class has a scope set (classFor), so a non-key
-// principal there is refused for the scope, never for want of a session.
-func guardAnswers(c Class) answers {
+// every plain request among them, then the class predicate's. A key class
+// has a scope set (classFor), so a non-key principal there is refused for
+// the scope, never for want of a session. On a fullSignIn route a
+// session's recent-auth refusal carries full_sign_in.
+func guardAnswers(c Class, fullSignIn bool) answers {
 	if c == ClassPublic {
 		return nil
 	}
-	as := none(access.CodeAuthRequired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeUnavailable, access.CodeHTTPSRequired, access.CodeSessionExpired).
-		with(access.CodeBadRequest, ReasonMixedCredentials)
+	as := none(access.CodeAuthRequired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeUnavailable, access.CodeHTTPSRequired, access.CodeSessionExpired)
+	recent := none(access.CodeRecentAuthRequired)
+	if fullSignIn {
+		recent = answers{}.with(access.CodeRecentAuthRequired, ReasonFullSignIn)
+	}
 	switch c {
 	case ClassSession:
 		as = append(as, none(access.CodePersonRequired)...)
 	case ClassRecentAuth:
-		as = append(as, none(access.CodePersonRequired, access.CodeRecentAuthRequired)...)
+		as = slices.Concat(as, none(access.CodePersonRequired), recent)
 	case ClassKeyScope:
 		as = append(as, none(access.CodeScopeRequired)...)
 	case ClassKeyPermission:
-		as = append(as, none(access.CodeScopeRequired, access.CodeRecentAuthRequired)...)
+		as = slices.Concat(as, none(access.CodeScopeRequired), recent)
 	default:
 	}
 	return as
 }
 
 // transportAnswers is what the transport can answer before or around the
-// operation: method, origin, body, path, query and limiter refusals. A
-// plain request's refusal is listed with its operation's (opAnswers), which
-// prepare answers first on every route but State.
+// operation: method, origin, mixed-credentials, body, path, query and
+// limiter refusals. A plain request's refusal is listed with its
+// operation's (opAnswers), which mount answers first on every route but
+// State.
 func (s *routeSpec) transportAnswers() answers {
-	as := none(access.CodeMethodNotAllowed)
+	as := none(access.CodeMethodNotAllowed).with(access.CodeBadRequest, ReasonMixedCredentials)
 	if s.method != http.MethodGet {
 		as = append(as, none(access.CodeCrossOrigin)...)
 	}
@@ -601,7 +650,7 @@ func Descriptors(cfg DescriptorConfig) []Descriptor { //nolint:gocritic // hugeP
 // answers is every code the route can answer under class, with its
 // reasons: its guard's, its transport's and its operation's.
 func (s *routeSpec) answers(class Class) answers {
-	return slices.Concat(guardAnswers(class), s.transportAnswers(), opAnswers[s.op])
+	return slices.Concat(guardAnswers(class, s.fullSignIn), s.transportAnswers(), opAnswers[s.op])
 }
 
 func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
@@ -615,19 +664,20 @@ func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 		kind = KindRedirect
 	}
 	return Descriptor{
-		Name:     s.name,
-		Method:   s.method,
-		Path:     path,
-		Class:    class,
-		Scope:    scope,
-		Passive:  s.passive,
-		Kind:     kind,
-		Request:  s.request,
-		Query:    s.query,
-		Response: s.response,
-		Array:    s.array,
-		Codes:    s.answers(class).codes(),
-		Doc:      s.doc,
+		Name:       s.name,
+		Method:     s.method,
+		Path:       path,
+		Class:      class,
+		Scope:      scope,
+		Passive:    s.passive,
+		Kind:       kind,
+		FullSignIn: s.fullSignIn,
+		Request:    s.request,
+		Query:      s.query,
+		Response:   s.response,
+		Array:      s.array,
+		Codes:      s.answers(class).codes(),
+		Doc:        s.doc,
 	}
 }
 

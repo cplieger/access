@@ -29,6 +29,12 @@ func (s *Service) Sessions(ctx context.Context, p access.Principal) ([]access.Se
 	if err != nil {
 		return nil, storeErr(err)
 	}
+	return s.live(all), nil
+}
+
+// live keeps the sessions the session verifier still accepts under
+// Authenticator.Timeouts, oldest first.
+func (s *Service) live(all []access.Session) []access.Session {
 	timeouts, now := s.authn.Timeouts(), s.now()
 	live := slices.DeleteFunc(all, func(sess access.Session) bool {
 		return access.ValidateSession(&sess, timeouts, now) != nil
@@ -36,7 +42,7 @@ func (s *Service) Sessions(ctx context.Context, p access.Principal) ([]access.Se
 	slices.SortFunc(live, func(a, b access.Session) int {
 		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.ID, b.ID))
 	})
-	return live, nil
+	return live
 }
 
 // RenameSession labels one of p's own sessions with the

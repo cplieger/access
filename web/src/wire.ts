@@ -960,6 +960,8 @@ export interface SessionView {
   readonly id: string;
   readonly label?: string;
   readonly user_agent?: string;
+  /** The browser and platform user_agent claims, in access's fixed words ("Firefox on Linux", "a browser"). */
+  readonly device: string;
   readonly last_ip?: string;
   readonly method: Method;
   readonly created_at: string;
@@ -976,6 +978,7 @@ export const parseSessionView: Validator<SessionView> = object({
   id: req(str),
   label: opt(str),
   user_agent: opt(str),
+  device: req(str),
   last_ip: opt(str),
   method: req(method),
   created_at: req(time),
@@ -1040,6 +1043,14 @@ export const parseTokenResponse: Validator<TokenResponse> = object({
   expires_at: req(time),
 });
 
+/** How many sessions authAdminUserSessionsRevoke ended. */
+export interface SessionsEndedResponse {
+  readonly ended: number;
+}
+export const parseSessionsEndedResponse: Validator<SessionsEndedResponse> = object({
+  ended: req(int),
+});
+
 /** One live invite; it carries neither the token nor its hash. */
 export interface TokenView {
   readonly purpose: TokenPurpose;
@@ -1074,6 +1085,8 @@ export interface LogActorView {
   readonly out_of_band?: string;
   readonly label?: string;
   readonly user_agent?: string;
+  /** user_agent in access's fixed words, for a session actor only. */
+  readonly device?: string;
   readonly key_suffix?: string;
 }
 export const parseLogActorView: Validator<LogActorView> = object({
@@ -1083,6 +1096,7 @@ export const parseLogActorView: Validator<LogActorView> = object({
   out_of_band: opt(str),
   label: opt(str),
   user_agent: opt(str),
+  device: opt(str),
   key_suffix: opt(str),
 });
 

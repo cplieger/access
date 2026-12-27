@@ -29,6 +29,21 @@ func (e *env) temporaryTicket(t testing.TB, name string) (ticket string, issued 
 	return out.Pending.Ticket.Reveal(), got.Password
 }
 
+// keptFactorTicket issues name a temporary password that keeps the second
+// factor and answers the second_factor ticket its step 1 mints.
+func (e *env) keptFactorTicket(t testing.TB, name string) string {
+	t.Helper()
+	got, err := e.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), e.user(t, name).ID, account.TemporaryPasswordOptions{KeepSecondFactor: true})
+	if err != nil {
+		t.Fatalf("SetTemporaryPassword: %v", err)
+	}
+	out, err := e.svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: name, Password: got.Password})
+	if err != nil || out.Pending == nil || out.Pending.Next != account.NextSecondFactor {
+		t.Fatalf("PasswordLogin with the temporary password = %+v, %v; want a second_factor ticket", out.Pending, err)
+	}
+	return out.Pending.Ticket.Reveal()
+}
+
 // setPassword is authLoginSetPassword's request for ticket and password at
 // origin.
 func (e *env) setPassword(t *testing.T, origin, ticket, password string) *http.Request {

@@ -2,6 +2,7 @@ package account_test
 
 import (
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -15,9 +16,31 @@ import (
 	"github.com/cplieger/access/oidc"
 )
 
+// buildingProvider is a lazy provider whose discovery never answers, so it
+// stays unbuilt until t ends.
+func buildingProvider(t *testing.T) *oidc.LazyProvider {
+	t.Helper()
+	lp, err := oidc.NewLazyProvider(t.Context(), oidc.Config{
+		IssuerURL: "https://idp.example", ClientID: "app", RedirectURL: "https://app.example/callback", Name: "IdP",
+		HTTPClient: &http.Client{Transport: unreachable{}},
+	})
+	if err != nil {
+		t.Fatalf("NewLazyProvider = %v", err)
+	}
+	return lp
+}
+
+// unreachable is a transport whose every request fails before an answer.
+type unreachable struct{}
+
+func (unreachable) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("unreachable")
+}
+
 // TestOIDCUnavailable: with Config.OIDC zero, and with it wired to a
-// provider that is off now, every single sign-on operation answers
-// ErrOIDCUnavailable without a panic, and no view offers single sign-on.
+// provider that is off now or still building, every single sign-on
+// operation answers ErrOIDCUnavailable without a panic, and no view offers
+// single sign-on.
 func TestOIDCUnavailable(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -26,6 +49,7 @@ func TestOIDCUnavailable(t *testing.T) {
 	}{
 		{name: "unwired", edit: func(c *account.Config) { c.OIDC = account.OIDCMethod{} }},
 		{name: "off_now", edit: func(c *account.Config) { c.OIDC = oidc.Method(func() *oidc.Provider { return nil }) }},
+		{name: "still_building", edit: func(c *account.Config) { c.OIDC = oidc.Method(buildingProvider(t).Current) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

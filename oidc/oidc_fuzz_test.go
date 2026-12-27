@@ -103,9 +103,10 @@ func FuzzEmailVerified(f *testing.F) {
 
 // FuzzIDTokenClaims: any payload either refuses or yields Claims for the
 // configured issuer, a sub of 1 to 255 printable ASCII characters
-// (OpenID Connect Core 1.0 §2), an aud of this client alone, the sealed nonce
-// and an unexpired token (Core 1.0 §3.1.3.7 steps 2, 3, 9 and 11); it never
-// panics.
+// (OpenID Connect Core 1.0 §2), an aud of this client alone, the sealed nonce,
+// an unexpired token (Core 1.0 §3.1.3.7 steps 2, 3, 9 and 11) and an
+// auth_time at most 86400 s old, the max_age a sign-in sends
+// (Core 1.0 §3.1.2.1); it never panics.
 func FuzzIDTokenClaims(f *testing.F) {
 	f.Add(fuzzToken(f))
 	for _, seed := range []string{
@@ -113,7 +114,7 @@ func FuzzIDTokenClaims(f *testing.F) {
 		`{"iss":"https://idp.example/realms/main","sub":"a","aud":[],"nonce":"sealed-nonce","iat":1760000000,"exp":1760000300}`,
 		`{"iss":"https://idp.example/realms/main","sub":"a","aud":["client","x"],"nonce":"sealed-nonce","iat":1760000000,"exp":1760000300}`,
 		`{"iss":"https://idp.example/realms/main","sub":"a","aud":"client","nonce":"sealed-nonce","iat":-0.1,"exp":1e300}`,
-		`{"iss":"https://idp.example/realms/main","sub":"a","aud":"client","nonce":"sealed-nonce","iat":1760000000,"exp":1760000300,"nbf":null,"azp":null}`,
+		`{"iss":"https://idp.example/realms/main","sub":"a","aud":"client","nonce":"sealed-nonce","iat":1760000000,"exp":1760000300,"auth_time":1760000000,"nbf":null,"azp":null}`,
 	} {
 		f.Add([]byte(seed))
 	}
@@ -127,9 +128,10 @@ func FuzzIDTokenClaims(f *testing.F) {
 			t.Fatalf("checkIDToken(%q) Identity = %+v", payload, c.Identity)
 		}
 		var claims struct {
-			Aud   any     `json:"aud"`
-			Nonce string  `json:"nonce"`
-			Exp   float64 `json:"exp"`
+			Aud      any      `json:"aud"`
+			AuthTime *float64 `json:"auth_time"`
+			Nonce    string   `json:"nonce"`
+			Exp      float64  `json:"exp"`
 		}
 		if err := json2.Unmarshal(payload, &claims); err != nil {
 			t.Fatalf("checkIDToken accepted %q, which json/v2 refuses: %v", payload, err)
@@ -152,6 +154,9 @@ func FuzzIDTokenClaims(f *testing.F) {
 		if exp := time.Unix(int64(claims.Exp), 0); !r.now.Before(exp.Add(tokenSkew)) {
 			t.Fatalf("checkIDToken(%q) accepted exp %v at %v", payload, exp, r.now)
 		}
+		if claims.AuthTime == nil || time.Unix(int64(*claims.AuthTime), 0).Before(r.now.Add(-24*time.Hour)) {
+			t.Fatalf("checkIDToken(%q) accepted a sign-in with auth_time %v at %v", payload, claims.AuthTime, r.now)
+		}
 	})
 }
 
@@ -159,7 +164,7 @@ func fuzzToken(tb testing.TB) []byte {
 	tb.Helper()
 	b, err := json.Marshal(map[string]any{
 		"iss": testIssuer, "sub": testSubject, "aud": testClient, "nonce": testNonce,
-		"iat": tokenNow.Unix(), "exp": tokenNow.Add(5 * time.Minute).Unix(),
+		"iat": tokenNow.Unix(), "exp": tokenNow.Add(5 * time.Minute).Unix(), "auth_time": tokenNow.Unix(),
 	})
 	if err != nil {
 		tb.Fatal(err)

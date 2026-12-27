@@ -1,10 +1,10 @@
 # Implementing the store
 
-access stores nothing itself. This page is for the developer writing the storage layer: the interfaces it implements, the transaction boundary, the 26 contract rules, how the store changes between versions and what each write costs. The [`account` package documentation](https://pkg.go.dev/github.com/cplieger/access/account) owns the rules' exact wording, and `accesstest.StoreContract` tests every one of them. Where this page and the package documentation differ, the package documentation is right. Method signatures are on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/access).
+access stores nothing itself. This page is for the developer writing the storage layer: the interfaces it implements, the transaction boundary, the 27 contract rules, how the store changes between versions and what each write costs. The [`account` package documentation](https://pkg.go.dev/github.com/cplieger/access/account) owns the rules' exact wording, and `accesstest.StoreContract` tests every one of them. Where this page and the package documentation differ, the package documentation is right. Method signatures are on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/access).
 
 ## The interfaces
 
-A store implements `account.Store`: the roles `UserStore`, `SessionStore`, `PasskeyStore`, `KeyStore`, `TokenStore`, `SecondFactorStore`, `TemporaryPasswordStore`, `SSOModeStore`, `AttributionStore`, `FailureStore` and `LogStore`, grouped as `account.Tx` inside `Store.Update`, plus the `Sweeper` cleanups the background sweep calls.
+A store implements `account.Store`: the roles `UserStore`, `SessionStore`, `PasskeyStore`, `KeyStore`, `TokenStore`, `SecondFactorStore`, `TemporaryPasswordStore`, `SSOModeStore`, `SessionPolicyStore`, `AttributionStore`, `FailureStore` and `LogStore`, grouped as `account.Tx` inside `Store.Update`, plus the `Sweeper` cleanups the background sweep calls.
 
 `access.New` takes an `AuthenticatorStore`, the read side it needs: session lookup and activity updates, user lookup by ID, API-key lookup by hash, and `TouchAPIKey`, which records the last use of a key's current secret. An `account.Store` satisfies it. `account.New` keys its one-live-Service rule on the `Store` value you pass, so that value must be comparable: pass a pointer to your store, not a struct that holds a slice, map or func. `account` records a passkey sign-in's custody itself, in one `Update` that keeps the larger sign count and either clone warning, so a store written for `account` needs nothing more.
 
@@ -49,12 +49,13 @@ Each rule below is one line of the package documentation's numbered list. `acces
 18. **Context.** Every store call receives the context of the caller it serves, unchanged except for added values, so a store may read a value the app put on a request's context. The background sweep serves no caller and runs on the service context.
 19. **Writes to an absent row.** `UpdateSessionActivity`, `TouchAPIKey` and `UpdatePasskeyAfterLogin` never create a row. The first two write nothing and return nil, and the third returns `ErrNotFound`. A verification that read a session just before it was revoked or rotated can therefore never bring it back.
 20. **Fidelity.** Every exported field of every record reads back as it was written, by a create, an update or a rotation (`RotateSession`'s `Next`, `Session.MultiFactor` included), apart from what the store assigns, and a persistent store keeps that across a close and a reopen. `accesstest.ContractConfig.Reopen` lets the contract check the reopen.
-21. **Activity never moves backwards.** `UpdateSessionActivity` stores `LastActivity` and `LastIP` only when the new time is after the stored one, and `TouchAPIKey` does the same for `LastUsedAt`, writing only when the stored `KeyHash` equals the hash it carries. `RotateSession` keeps the stored `LastActivity` and `LastIP` when the stored `LastActivity` is after `Next`'s, in the same conditional write, so no activity write lowers either. `UpdateAPIKeySecret` alone sets `LastUsedAt` to zero, in the same atomic write as the new `KeyHash`, because after a rotation `LastUsedAt` records only the new secret's use. Two requests can reach the store in the reverse order of their clocks, and a late, older write would otherwise move a session's idle deadline back. Implement it as one conditional update (`UPDATE … WHERE last_activity < ?`, or a compare inside the write transaction or writer mutex), never as a read followed by a separate write.
+21. **Activity never moves backwards.** `UpdateSessionActivity` stores `LastActivity` and `LastIP` only when the new time is after the stored one, and `TouchAPIKey` does the same for `LastUsedAt`, writing only when the stored `KeyHash` equals the hash it carries. `RotateSession` keeps the stored `LastActivity` and `LastIP` when the stored `LastActivity` is after `Next`'s, in the same conditional write, so no activity write lowers either. Its `Next` may keep the stored `TokenHash`, as the write that lowers a session's `IdleCap` and `AbsoluteCap` does: the session stays under that hash with `Next`'s fields. `UpdateAPIKeySecret` alone sets `LastUsedAt` to zero, in the same atomic write as the new `KeyHash`, because after a rotation `LastUsedAt` records only the new secret's use. Two requests can reach the store in the reverse order of their clocks, and a late, older write would otherwise move a session's idle deadline back. Implement it as one conditional update (`UPDATE … WHERE last_activity < ?`, or a compare inside the write transaction or writer mutex), never as a read followed by a separate write.
 22. **The security log.** See [The security log](#the-security-log).
 23. **Key secrets.** See [Key secrets](#key-secrets).
 24. **Per-user records.** A user holds at most one TOTP record, one recovery code and one temporary password, each keyed by user ID. A set writes the whole record over the last, a delete is idempotent, and neither touches another user's. `ListTOTP(ctx, afterUserID, limit)` pages in ascending user ID strictly above `afterUserID`, so a walk that passes each page's last user ID meets every record once.
 25. **Waiting users.** `UsersWaiting(ctx, limit)` returns at most `limit` users whose `WaitingApproval` is set, oldest `CreatedAt` first and equal times by ascending ID.
 26. **The SSO mode.** `SSOMode` returns the stored mode and whether `SetSSOMode` ever committed, which a new store answers as `SSOAlongside`, unset. Store the bit beside the mode, a separate field or a nullable column, never derived from it: an owner who chose `SSOAlongside` reads set. Both survive a close and a reopen.
+27. **The session policy.** `SessionPolicy` returns the stored `account.SessionPolicy` and whether `SetSessionPolicy` ever committed, which a new store answers as the zero policy, unset. Store the bit beside the value, never derived from it: a zero policy written reads set. Both commit and roll back with their `Update` and survive a close and a reopen.
 
 ## The security log
 
@@ -77,12 +78,13 @@ Three records belong to one user each, under rule 24, and `DeleteUser` removes a
 | --- | --- | --- |
 | `access.TOTP` | `UserID`, `Sealed`, `CreatedAt`, `LastStep` | `TOTPByUserID`, `SetTOTP`, `DeleteTOTP`, `ListTOTP` |
 | `access.RecoveryCode` | `UserID`, `Hash`, `CreatedAt` | `RecoveryCodeByUserID`, `SetRecoveryCode`, `DeleteRecoveryCode` |
-| `access.TemporaryPassword` | `UserID`, `Hash`, `CreatedAt`, `ExpiresAt`, `Dormant` | `TemporaryPasswordByUserID`, `SetTemporaryPassword`, `DeleteTemporaryPassword` |
+| `access.TemporaryPassword` | `UserID`, `Hash`, `CreatedAt`, `ExpiresAt`, `Dormant`, `KeepSecondFactor` | `TemporaryPasswordByUserID`, `SetTemporaryPassword`, `DeleteTemporaryPassword` |
 
 - `TOTP.Sealed` is the secret sealed with `Config.TOTP.Sealer`, bound to its user ID. Store it as the text you were given and never decode it. `ListTOTP` serves `Service.ResealTOTP`, which re-seals every record after a key rotation ([Second factors and temporary passwords](totp.md#rotating-the-totp-sealer-key)).
 - Keep the temporary password apart from `User.PasswordHash`. A store that drops the record fails closed: the person gets no sign-in, never a permanent password.
 - `User` carries two flags the store keeps like any other field (rule 20). `Owner` marks a break-glass account ([Identity and single sign-on](identity.md#owners)), and `WaitingApproval` marks a registration an admin has not approved. `RecoveryGeneration` is a counter `account` raises to end a temporary password's pending sign-ins; store it as written by `CreateUser` and by `UpdateUser`, never one of your own. `UsersWaiting` lists the waiting accounts, oldest first (rule 25), for the cap on waiting registrations and for the sweep that deletes them after 30 days.
 - `SSOMode` and `SetSSOMode` hold the one stored SSO mode and whether it was ever set (rule 26). No setting of your app carries it.
+- `SessionPolicy` and `SetSessionPolicy` hold the one session policy the Service last applied, its session timeouts and whether the second-factor rule was on, and whether one was ever applied (rule 27). No setting of your app carries it; access writes it.
 
 ## How the store changes between versions
 
@@ -136,7 +138,7 @@ Every password attempt commits its failure count before the password is verified
 - A hash permit is held, idle, through that count's commit. On bbolt under `db.Batch` the commit waits up to the 10 ms default batch delay (`go.etcd.io/bbolt@v1.5.0/db.go:198`), plus the fsync.
 - A store that rewrites one whole file on every commit pays for its size. A JSON file store holding rule 15's bound of failure records is about 2.8 MB, so attempts spaced just past one publish each cost one publish, about 100 MB/s of rewrites. A whole-file store must group concurrent `Update`s into shared commits.
 
-The library half, measured on `accesstest.MemStore` and on a fault store that groups concurrent `Update`s behind a 10 ms window:
+The library half, measured on the in-memory `fixturestore.New()` store and on a fault store that groups concurrent `Update`s behind a 10 ms window:
 
 ```sh
 go test -run '^$' -bench 'BenchmarkCountCommit|BenchmarkPruneAtBound' -benchtime 20x ./account/
@@ -152,7 +154,7 @@ Measured on an Intel Core i5-13500 limited to 4 of its 20 logical CPUs (`GOMAXPR
 | `CountCommit`, grouped, 16 callers | 21.0 ms | 4.7 % | 0.65 |
 | `PruneAtBound`, 1,000 users | 54.7 ms per sweep | | |
 
-In memory the count commit is under 0.1 % of an attempt, which the derivation dominates. Behind a 10 ms batch window a lone caller waits out the whole window, and concurrent callers share commits. `PruneAtBound` is one failure-sweep `Update` over rule 15's bound for 1,000 users. Your store's own figures depend on its medium, so measure them with your store in place of `MemStore`.
+In memory the count commit is under 0.1 % of an attempt, which the derivation dominates. Behind a 10 ms batch window a lone caller waits out the whole window, and concurrent callers share commits. `PruneAtBound` is one failure-sweep `Update` over rule 15's bound for 1,000 users. Your store's own figures depend on its medium, so measure them with your store in place of the in-memory one.
 
 ### Security-log writes
 
@@ -162,11 +164,16 @@ A change entry with its actor's label and user agent and an IPv6 address is abou
 
 ## The test store
 
-`accesstest.NewMemStore` returns an in-memory `account.Store` for your tests. Every read returns a copy and every write stores one, so a test can change what it receives without touching the store. It is meant for tests only.
+`github.com/cplieger/access/accesstest/fixturestore` holds an `account.Store` for your tests and dev builds. Every read returns a copy and every write stores one, so a test can change what it receives without touching the store. It imports no `testing` package, so a dev binary may link it.
+
+- `fixturestore.New()` keeps the store in memory only.
+- `fixturestore.Open(dir)` also keeps it in one file, `store.json` at mode 0600, in `dir`, an existing directory. Each committed write replaces the file atomically before it is published, and a later `Open` of the same directory reads it back, so a test can restart your app over the same accounts. A file it cannot read is an error naming it. After `Close`, every write fails.
 
 ```go
-store := accesstest.NewMemStore()
+store := fixturestore.New()
 err := store.CreateUser(ctx, &access.User{Username: "test", Role: access.RoleUser, Enabled: true})
 ```
+
+It makes no format or durability promise beyond the contract rules above, and a release may change its file format, so a release image never uses it. Every write rewrites the whole file, so the write cost above applies in full.
 
 Run `accesstest.StoreContract` against your own store to check every rule above.

@@ -2,17 +2,19 @@ package account_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/access/ratelimit"
 )
 
 // secondFactorOn is the second-factor rule on, as an app's settings save
@@ -230,141 +232,138 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 	})
 }
 
-// TestRuleOnRefusesWeakSessions: the standard's rule 1.4 and NIST
-// SP 800-63B-4 sec. 2.2.3. From the moment Config.Rules answers the
-// second-factor rule on, with no new Service, a session whose sign-in proved
-// no second factor no longer authenticates, one that did still does, and
-// turning the rule off admits one the sweep has not ended.
-func TestRuleOnRefusesWeakSessions(t *testing.T) {
+// twoFactorSession stores a live session of u's whose sign-in proved two
+// factors and returns its ID and token.
+func twoFactorSession(t *testing.T, f *fixture, u *access.User) (string, access.Secret) {
+	t.Helper()
+	now := time.Now()
+	p, token := f.principalOf(t, &access.Session{ID: newSessionID(t), UserID: u.ID, AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: now})
+	return p.SessionID, token
+}
+
+// TestRuleOnEndsWeakSessions: the standard's rule 1.4 ("Turning it on MUST
+// end every session that did not meet it, in the same save") and ASVS 5.0
+// V7.4.1 (a terminated session cannot be used again). The verification
+// that meets the rule turned on applies it in one write that deletes every
+// session whose sign-in proved no second factor, journalling one
+// user_sessions_revoked entry per user with the detail second_factor_rule
+// and no actor, so turning the rule off again restores none.
+func TestRuleOnEndsWeakSessions(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, account.Rules{}, pwOptions{})
 	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
-	secret := sealTOTP(t, f.mem, f.sealer, bob)
-	weak, err := f.login(t.Context(), localClient, "alice", goodPassword)
-	if err != nil {
-		t.Fatalf("alice's password sign-in = %v", err)
+	carol := passwordUser(t, f.mem, f.hasher, "carol", goodPassword)
+	weak := map[int64][]string{}
+	var tokens []access.Secret
+	for _, u := range []*access.User{alice, alice, bob} {
+		in, err := f.login(t.Context(), localClient, u.Username, goodPassword)
+		if err != nil {
+			t.Fatalf("PasswordLogin(%s) = %v", u.Username, err)
+		}
+		weak[u.ID] = append(weak[u.ID], in.Session.ID)
+		tokens = append(tokens, in.Token)
 	}
-	// Bob's sign-in began under the old rule: its second step reads the
-	// rule in force when it completes.
-	step1, err := f.step1(t.Context(), localClient, "bob", goodPassword)
-	p := pending(t, step1, err, account.NextSecondFactor, access.MethodTOTP)
+	proved, provedToken := twoFactorSession(t, f.fixture, alice)
+	kept, keptToken := twoFactorSession(t, f.fixture, carol)
 	f.set(secondFactorOn(account.Rules{}))
-	code, err := f.svc.SignInWithCode(t.Context(), localClient, p.Ticket, codeNow(secret))
-	strong := requireSignedIn(t, code, err, bob.ID)
-	_, err = f.authenticate(t.Context(), weak.Token)
-	sessionExpiredByRule(t, "Authenticate of a password-only session under the rule", err)
-	if _, err := f.authenticate(t.Context(), strong.Token); err != nil {
-		t.Errorf("Authenticate of a session that proved two factors = %v, want it", err)
+	if _, err := f.authenticate(t.Context(), keptToken); err != nil {
+		t.Fatalf("Authenticate of a session that proved two factors = %v, want it", err)
 	}
-	if len(sessionsOf(t, f.mem, alice.ID)) != 1 {
-		t.Error("the verifier deleted the refused session, want it left to the sweep")
+	for _, u := range []*access.User{alice, bob, carol} {
+		var want []string
+		switch u {
+		case alice:
+			want = []string{proved}
+		case carol:
+			want = []string{kept}
+		}
+		if got := sessionIDsOf(t, f.fixture, u.ID); !slices.Equal(got, want) {
+			t.Errorf("%s's sessions right after the verification that met the rule = %v, want %v", u.Username, got, want)
+		}
 	}
-	// Turning the rule off before the sweep restores the session: the
-	// refusal is not durable, access's gap against the standard's rule 1.4.
+	var entries []account.LogEntry
+	for _, e := range logOf(t, f.mem) {
+		if e.Event.Kind == account.EventUserSessionsRevoked {
+			entries = append(entries, e)
+		}
+	}
+	if len(entries) != 2 {
+		t.Fatalf("user_sessions_revoked entries = %d, want one for alice and one for bob", len(entries))
+	}
+	for _, e := range entries {
+		ids := slices.Sorted(slices.Values(e.Event.SessionIDs))
+		want := slices.Sorted(slices.Values(weak[e.Event.UserID]))
+		if e.Detail != account.LogDetailSecondFactorRule || !slices.Equal(ids, want) || e.Event.Actor != (account.EventActor{}) {
+			t.Errorf("entry %+v (detail %q), want user %d's %v with detail second_factor_rule and no actor", e.Event, e.Detail, e.Event.UserID, want)
+		}
+	}
+	if p, set := storedPolicy(t, f.fixture); !set || !p.RequireSecondFactor {
+		t.Errorf("the stored policy = %+v (set %t), want the rule on", p, set)
+	}
+	// A weak session the store holds while the rule is applied, as a
+	// restored backup brings back, is refused where it is verified.
+	restored, hash := access.GenerateSessionToken()
+	now := time.Now()
+	if err := f.mem.CreateSession(t.Context(), &access.Session{ID: newSessionID(t), TokenHash: hash, UserID: bob.ID, AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: now}); err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	_, err := f.authenticate(t.Context(), restored)
+	sessionExpiredByRule(t, "Authenticate of a restored password-only session under the applied rule", err)
 	f.set(account.Rules{})
-	if _, err := f.authenticate(t.Context(), weak.Token); err != nil {
-		t.Errorf("Authenticate of the unswept session with the rule off = %v, want it", err)
+	for i, token := range tokens {
+		if _, err := f.authenticate(t.Context(), token); err == nil {
+			t.Errorf("Authenticate of ended session %d with the rule off again = nil, want it refused", i)
+		}
+	}
+	if _, err := f.authenticate(t.Context(), provedToken); err != nil {
+		t.Errorf("Authenticate of the two-factor session with the rule off = %v, want it", err)
 	}
 }
 
-// TestSweepEndsWeakSessions: the standard's rule 1.4 and ASVS 5.0 7.4.3
-// (sessions end when their authentication no longer suffices). While the
-// rule is on, the sweep deletes every session whose sign-in proved no second
-// factor, in one Update per user, each journalling user_sessions_revoked
-// with the detail second_factor_rule; with the rule off it deletes none.
-func TestSweepEndsWeakSessions(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		f := newSF(t, account.Rules{}, pwOptions{edit: withInterval})
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
-		carol := passwordUser(t, f.mem, f.hasher, "carol", goodPassword)
-		weak := map[int64][]string{}
-		for _, u := range []*access.User{alice, alice, bob} {
-			in, err := f.login(t.Context(), localClient, u.Username, goodPassword)
-			if err != nil {
-				t.Fatalf("PasswordLogin(%s) = %v", u.Username, err)
-			}
-			weak[u.ID] = append(weak[u.ID], in.Session.ID)
-		}
-		proved := f.sessionPrincipal(t, alice, time.Now())
-		kept := f.sessionPrincipal(t, carol, time.Now())
-		tick()
-		if n := len(sessionsOf(t, f.mem, alice.ID)) + len(sessionsOf(t, f.mem, bob.ID)); n != 4 {
-			t.Fatalf("sessions after a sweep with the rule off = %d, want all 4", n)
+// TestSignInBegunBeforeTheRuleMeetsIt: the standard's rule 1.4 ("a sign-in,
+// enrolment or step-up begun before the save MUST meet the setting before
+// it yields a usable session"). A password sign-in whose password verified
+// before the rule applied, and that commits after, stores no session and
+// answers ErrSecondFactorRequired; its correct password counts no failure
+// (ratelimit.Reservation.Cancel), so turning the rule off again signs the
+// user in at once.
+func TestSignInBegunBeforeTheRuleMeetsIt(t *testing.T) {
+	t.Parallel()
+	var (
+		f     *sfFixture
+		armed atomic.Bool
+		other access.Secret
+	)
+	o := pwOptions{limiter: func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour} }}
+	o.hooks.AfterVerify = func(ctx context.Context) {
+		if !armed.CompareAndSwap(true, false) {
+			return
 		}
 		f.set(secondFactorOn(account.Rules{}))
-		tick()
-		for _, u := range []*access.User{alice, bob, carol} {
-			var want []string
-			switch u {
-			case alice:
-				want = []string{proved.SessionID}
-			case carol:
-				want = []string{kept.SessionID}
-			}
-			if got := sessionIDsOf(t, f.fixture, u.ID); !slices.Equal(got, want) {
-				t.Errorf("%s's sessions after a sweep under the rule = %v, want %v", u.Username, got, want)
-			}
+		if _, err := f.authenticate(ctx, other); err != nil {
+			t.Errorf("the verification that applies the rule = %v, want it", err)
 		}
-		var entries []account.LogEntry
-		for _, e := range logOf(t, f.mem) {
-			if e.Event.Kind == account.EventUserSessionsRevoked {
-				entries = append(entries, e)
-			}
-		}
-		if len(entries) != 2 {
-			t.Fatalf("user_sessions_revoked entries = %d, want one for alice and one for bob", len(entries))
-		}
-		for _, e := range entries {
-			ids := slices.Sorted(slices.Values(e.Event.SessionIDs))
-			want := slices.Sorted(slices.Values(weak[e.Event.UserID]))
-			if e.Detail != account.LogDetailSecondFactorRule || !slices.Equal(ids, want) || e.Event.Actor != (account.EventActor{}) {
-				t.Errorf("entry %+v (detail %q), want user %d's %v with detail second_factor_rule and no actor", e.Event, e.Detail, e.Event.UserID, want)
-			}
-		}
-	})
-}
-
-// TestRaisedLimitNeverRevives: the standard's rule 2.4 and ASVS 5.0 7.3.1
-// and 7.3.2 (the idle and absolute limits end a session, and a session past
-// one is never used again). A session keeps the timeouts in force at its
-// creation as its own limits: raising a timeout never revives a session
-// already past the old one, and lowering one applies to every session at
-// once.
-func TestRaisedLimitNeverRevives(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name                string
-		idle, absolute      time.Duration // the timeouts at creation
-		after               time.Duration // the session's age, never used since
-		raiseIdle, raiseAbs time.Duration // the timeouts then
-		admit               bool
-	}{
-		{name: "idle_raised", idle: time.Hour, absolute: 24 * time.Hour, after: 90 * time.Minute, raiseIdle: 2 * time.Hour, raiseAbs: 24 * time.Hour},
-		{name: "absolute_raised", idle: 48 * time.Hour, absolute: 24 * time.Hour, after: 25 * time.Hour, raiseIdle: 48 * time.Hour, raiseAbs: 48 * time.Hour},
-		{name: "idle_lowered", idle: 2 * time.Hour, absolute: 24 * time.Hour, after: 90 * time.Minute, raiseIdle: time.Hour, raiseAbs: 24 * time.Hour},
-		{name: "absolute_lowered", idle: 48 * time.Hour, absolute: 48 * time.Hour, after: 25 * time.Hour, raiseIdle: 48 * time.Hour, raiseAbs: 24 * time.Hour},
-		{name: "within_both", idle: time.Hour, absolute: 24 * time.Hour, after: 30 * time.Minute, raiseIdle: 2 * time.Hour, raiseAbs: 48 * time.Hour, admit: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			src := newTimeoutSource(tc.idle, tc.absolute)
-			p := newPW(t, pwOptions{timeouts: src.get})
-			passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-			in, err := p.login(t.Context(), localClient, "alice", goodPassword)
-			if err != nil {
-				t.Fatalf("PasswordLogin = %v", err)
-			}
-			src.set(tc.raiseIdle, tc.raiseAbs)
-			stored := storedSession(t, p.mem, in.User.ID, in.Session.ID)
-			err = access.ValidateSession(&stored, p.authn.Timeouts(), stored.CreatedAt.Add(tc.after))
-			switch {
-			case tc.admit && err != nil:
-				t.Errorf("ValidateSession %v after creation under the new timeouts = %v, want the session", tc.after, err)
-			case !tc.admit && !errors.Is(err, access.ErrSessionExpired):
-				t.Errorf("ValidateSession %v after creation under the new timeouts = %v, want ErrSessionExpired", tc.after, err)
-			}
-		})
+	}
+	f = newSF(t, account.Rules{}, o)
+	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	_, other = twoFactorSession(t, f.fixture, mustUser(t, f.mem, "root", access.RoleAdmin))
+	armed.Store(true)
+	_, err := f.login(t.Context(), localClient, "alice", goodPassword)
+	if !errors.Is(err, account.ErrSecondFactorRequired) {
+		t.Fatalf("the sign-in the rule met while it ran = %v, want ErrSecondFactorRequired", err)
+	}
+	if p, set := storedPolicy(t, f.fixture); !set || !p.RequireSecondFactor {
+		t.Fatalf("the stored policy = %+v (set %t), want the rule on", p, set)
+	}
+	if n := len(sessionsOf(t, f.mem, alice.ID)); n != 0 {
+		t.Errorf("alice's sessions after the refused sign-in = %d, want none", n)
+	}
+	f.set(account.Rules{})
+	if n := len(sessionsOf(t, f.mem, alice.ID)); n != 0 {
+		t.Errorf("alice's sessions once the rule is off again = %d, want none", n)
+	}
+	if _, err := f.login(t.Context(), localClient, "alice", goodPassword); err != nil {
+		t.Errorf("alice's sign-in with the rule off again = %v, want it: the refused sign-in counted a failure", err)
 	}
 }

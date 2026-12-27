@@ -1,5 +1,6 @@
 // Package oidc signs a user in with an OpenID Connect provider. Configure
-// one with [NewProvider] and wire it into account.Config.OIDC with [Method];
+// one with [NewProvider], or [NewLazyProvider] for one that may be down at
+// start, and wire it into account.Config.OIDC with [Method];
 // its flows run only through account's operations, each sealing its state,
 // nonce, PKCE verifier and intent into a browser-bound cookie, with nothing
 // stored server-side. The flow cookie always takes the secure name and the

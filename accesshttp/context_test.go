@@ -14,6 +14,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 	"github.com/cplieger/access/account"
 )
 
@@ -185,7 +186,7 @@ func passthroughCases() []passthroughCase {
 		{name: "key_mint_key", route: "authKeyCreate", opts: createKeys, run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			e.createUser(t, "root", access.RoleAdmin)
 			parent := e.mintKey(t, "root", account.NewKey{Label: "parent", Scopes: []string{scopeKeysName}})
-			r := bearer(e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "child"})), parent.Plaintext)
+			r := withBearer(e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "child"})), parent.Plaintext)
 			return serve(t, e, "authKeyCreate", r)
 		}},
 		{name: "key_rotate_session", route: "authKeyRotate", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
@@ -242,7 +243,7 @@ func TestContextPassthroughEveryRoute(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				p := &passthrough{}
-				e := newEnv(t, with(tc.opts, envOptions{store: func(m *accesstest.MemStore) account.Store {
+				e := newEnv(t, with(tc.opts, envOptions{store: func(m *fixturestore.Store) account.Store {
 					s := &countingStore{seen: p.seen}
 					s.wrap(m)
 					return s

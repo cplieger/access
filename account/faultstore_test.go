@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 	"github.com/cplieger/access/account"
 )
 
@@ -22,7 +22,7 @@ var errFault = errors.New("faultstore: injected fault")
 // option is off until set, and the setters may be called while operations
 // run.
 type faultStore struct {
-	mem *accesstest.MemStore
+	mem *fixturestore.Store
 	// faultTx serves the single calls outside Update, with update 0.
 	faultTx
 	beforeUpdate func(ctx context.Context, n int) // runs as an Update starts
@@ -75,7 +75,7 @@ type commitRecord struct {
 }
 
 func newFaultStore() *faultStore {
-	s := &faultStore{mem: accesstest.NewMemStore()}
+	s := &faultStore{mem: fixturestore.New()}
 	s.faultTx = faultTx{inner: s.mem, s: s}
 	return s
 }
@@ -815,6 +815,20 @@ func (t *faultTx) SetSSOMode(ctx context.Context, mode account.SSOMode) error {
 		return err
 	}
 	return t.inner.SetSSOMode(ctx, mode)
+}
+
+func (t *faultTx) SessionPolicy(ctx context.Context) (p account.SessionPolicy, set bool, err error) {
+	if err = t.s.refusableRead(ctx, t.update, "SessionPolicy"); err != nil {
+		return p, false, err
+	}
+	return t.inner.SessionPolicy(ctx)
+}
+
+func (t *faultTx) SetSessionPolicy(ctx context.Context, p account.SessionPolicy) error {
+	if err := t.s.write(ctx, t.update, "SetSessionPolicy", ""); err != nil {
+		return err
+	}
+	return t.inner.SetSessionPolicy(ctx, p)
 }
 
 func (t *faultTx) CreateKeyAttribution(ctx context.Context, a *access.KeyAttribution) error {

@@ -164,7 +164,7 @@ func (rp *RelyingParty) policy(o access.Origin) *access.OriginError {
 		return refuse(access.OriginRejectNoOrigin)
 	case net.ParseIP(host) != nil:
 		return refuse(access.OriginRejectIPHost)
-	case o.Scheme() == "http" && host != localhost:
+	case o.Scheme() == schemeHTTP && host != localhost:
 		return refuse(access.OriginRejectInsecureScheme)
 	case host != rp.id && !strings.HasSuffix(host, "."+rp.id):
 		return refuse(access.OriginRejectHostNotCovered)

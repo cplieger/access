@@ -163,12 +163,12 @@ func TestViewsCarryEveryField(t *testing.T) {
 		BackupEligible: true, BackedUp: true, CloneWarning: true, Removable: true,
 	}
 	session := access.Session{
-		ID: "sess", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", AuthMethod: access.MethodPasskey,
+		ID: "sess", Label: "laptop", UserAgent: firefoxLinux, LastIP: "192.0.2.1", AuthMethod: access.MethodPasskey,
 		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4),
 	}
 	timeouts := access.SessionTimeouts{Idle: 4 * time.Hour, Absolute: 10 * time.Hour}
 	wantSession := SessionView{
-		ID: "sess", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", Method: access.MethodPasskey,
+		ID: "sess", Label: "laptop", UserAgent: firefoxLinux, Device: "Firefox on Linux", LastIP: "192.0.2.1", Method: access.MethodPasskey,
 		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4), IdleDeadline: at(6), AbsoluteDeadline: at(11), Current: true,
 	}
 	state := account.State{
@@ -204,7 +204,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 	logPage := account.LogPage{
 		Entries: []account.LogEntry{{
 			At: at(2), IP: netip.MustParseAddr("192.0.2.9"), Class: account.LogClassChange,
-			ActorLabel: "laptop", ActorUserAgent: "Firefox", ActorKeySuffix: "wxyz", Detail: "d",
+			ActorLabel: "laptop", ActorUserAgent: firefoxLinux, ActorKeySuffix: "wxyz", Detail: "d",
 			Event: account.Event{
 				At: at(1), Kind: account.EventSSOModeChanged, Method: access.MethodPasskey, Role: access.RoleUser,
 				SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Seq: 11, Trusted: true,
@@ -220,7 +220,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameForLinked,
 			IP: "192.0.2.9", Method: access.MethodPasskey, Role: access.RoleUser, Detail: "d",
 			SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Trusted: true,
-			Actor: LogActorView{SessionID: "sess", OutOfBand: "cli", Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz", UserID: 3, KeyID: 4},
+			Actor: LogActorView{SessionID: "sess", OutOfBand: "cli", Label: "laptop", UserAgent: firefoxLinux, Device: "Firefox on Linux", KeySuffix: "wxyz", UserID: 3, KeyID: 4},
 		}},
 		Classes: []LogClassView{{Class: account.LogClassChange, Count: 6, Evicted: 8}},
 	}
@@ -251,6 +251,25 @@ func TestViewsCarryEveryField(t *testing.T) {
 			}
 		})
 	}
+	// device names the acting session's browser; a key or the host has none.
+	t.Run("log_actor_device", func(t *testing.T) {
+		for _, tc := range []struct {
+			actor account.EventActor
+			agent string
+			want  string
+			name  string
+		}{
+			{account.EventActor{UserID: 3, SessionID: "sess"}, firefoxLinux, "Firefox on Linux", "session"},
+			{account.EventActor{UserID: 3, SessionID: "sess"}, "", "a browser", "session_without_agent"},
+			{account.EventActor{UserID: 3, KeyID: 4}, "", "", "key"},
+			{account.EventActor{OutOfBand: "cli"}, "", "", "out_of_band"},
+		} {
+			e := account.LogEntry{ActorUserAgent: tc.agent, Event: account.Event{Kind: account.EventPasswordChanged, Actor: tc.actor}}
+			if got := logEntryView(&e).Actor.Device; got != tc.want {
+				t.Errorf("%s: device %q, want %q", tc.name, got, tc.want)
+			}
+		}
+	})
 	t.Run("methods_one_field_at_a_time", func(t *testing.T) {
 		for _, tc := range []struct {
 			in   account.Methods

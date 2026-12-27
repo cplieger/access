@@ -14,12 +14,16 @@ const (
 	oidcPath       = accessModule + "/oidc"
 	accesshttpPath = accessModule + "/accesshttp"
 	keylockModule  = "github.com/cplieger/go/keylock"
+	filesafeModule = "github.com/cplieger/go/filesafe"
 	oauth2Module   = "golang.org/x/oauth2"
 )
 
 // rootModules are the modules root access links; every profile may link
 // them.
-var rootModules = []string{"golang.org/x/crypto", "golang.org/x/sync", "golang.org/x/sys", "golang.org/x/text"}
+var rootModules = []string{
+	"github.com/cplieger/go/errcode", "github.com/cplieger/go/ssrf/v2", "github.com/cplieger/go/textsafe", "github.com/cplieger/go/urlform",
+	"golang.org/x/crypto", "golang.org/x/sync", "golang.org/x/sys", "golang.org/x/text",
+}
 
 // linkProfile is what the program under testdata/links/<name> may link.
 type linkProfile struct {
@@ -30,11 +34,11 @@ type linkProfile struct {
 
 var linkProfiles = map[string]linkProfile{
 	"gateonly": {links: []string{accessModule + "/gate", accessModule + "/ratelimit"}},
-	"none":     {modules: []string{keylockModule}, links: []string{accesshttpPath}},
-	"passkeys": {modules: []string{keylockModule}, links: []string{accesshttpPath}, engines: []string{webauthnPath}},
-	"oidc":     {modules: []string{keylockModule, oauth2Module}, links: []string{accesshttpPath}, engines: []string{oidcPath}},
+	"none":     {modules: []string{keylockModule, filesafeModule}, links: []string{accesshttpPath}},
+	"passkeys": {modules: []string{keylockModule, filesafeModule}, links: []string{accesshttpPath}, engines: []string{webauthnPath}},
+	"oidc":     {modules: []string{keylockModule, filesafeModule, oauth2Module}, links: []string{accesshttpPath}, engines: []string{oidcPath}},
 	"all": {
-		modules: []string{keylockModule, oauth2Module},
+		modules: []string{keylockModule, filesafeModule, oauth2Module},
 		links:   []string{accesshttpPath},
 		engines: []string{webauthnPath, oidcPath},
 	},

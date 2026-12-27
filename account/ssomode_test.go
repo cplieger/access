@@ -12,6 +12,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
 )
@@ -43,14 +44,14 @@ func linkedUser(t *testing.T, p *pwFixture, name, subject string) *access.User {
 	return storedUser(t, p.mem, u.ID)
 }
 
-func storeMode(t *testing.T, s *accesstest.MemStore, mode account.SSOMode) {
+func storeMode(t *testing.T, s *fixturestore.Store, mode account.SSOMode) {
 	t.Helper()
 	if err := s.SetSSOMode(t.Context(), mode); err != nil {
 		t.Fatalf("SetSSOMode: %v", err)
 	}
 }
 
-func modeOf(t *testing.T, s *accesstest.MemStore) (account.SSOMode, bool) {
+func modeOf(t *testing.T, s *fixturestore.Store) (account.SSOMode, bool) {
 	t.Helper()
 	mode, set, err := s.SSOMode(t.Context())
 	if err != nil {
@@ -163,7 +164,7 @@ func failuresOf(t *testing.T, p *pwFixture, name string) int {
 	return rec.Count
 }
 
-func storedByName(t *testing.T, s *accesstest.MemStore, name string) *access.User {
+func storedByName(t *testing.T, s *fixturestore.Store, name string) *access.User {
 	t.Helper()
 	u, found, err := s.UserByUsername(t.Context(), name)
 	if err != nil || !found {

@@ -59,7 +59,7 @@ func isWrite(name string) bool {
 	case "UserByID", "UserByUsername", "UserByOIDC", "UserByWebAuthnHandle", "ListUsers", "UserCount",
 		"SessionByHash", "SessionsByUserID", "PasskeysByUserID", "APIKeyByHash", "ListAPIKeysByUserID",
 		"ListAPIKeys", "OneTimeTokenByHash", "LiveOneTimeTokens", "ListKeyAttributions", "AuthFailure",
-		"UnreportedLocks", "SSOMode", "TemporaryPasswordByUserID", "TOTPByUserID", "RecoveryCodeByUserID", "ListTOTP", "UsersWaiting":
+		"UnreportedLocks", "SSOMode", "SessionPolicy", "TemporaryPasswordByUserID", "TOTPByUserID", "RecoveryCodeByUserID", "ListTOTP", "UsersWaiting":
 		return false
 	}
 	return true
@@ -78,6 +78,7 @@ var storeRefusals = map[string]map[string]error{
 	"RenamePasskey":              {"RenamePasskey": account.ErrNotFound},
 	"RenameSession":              {"UpdateSessionLabel": account.ErrNotFound},
 	"RevokeSession":              {"DeleteSession": account.ErrNotFound},
+	"RevokeUserSessions":         {"DeleteSession": account.ErrNotFound},
 	"PasskeyRegisterFinish":      {"CreatePasskey": account.ErrDuplicateCredential},
 	"PendingPasskeyFinish":       {"CreatePasskey": account.ErrDuplicateCredential},
 	"SetCredentialPasskeyFinish": {"CreatePasskey": account.ErrDuplicateCredential},

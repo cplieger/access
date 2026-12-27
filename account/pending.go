@@ -457,6 +457,15 @@ func (c *pendingCache) dropUser(userID int64) {
 	}
 }
 
+// holdsTemporary reports whether userID's pending sign-in at now is a
+// temporary password's ticket.
+func (c *pendingCache) holdsTemporary(userID int64, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.byOwner[owner{purpose: purposeSignIn, user: userID}]
+	return ok && now.Before(e.expires) && !e.value.ticket.temporary.IsZero()
+}
+
 // prune drops every entry expired at now.
 func (c *pendingCache) prune(now time.Time) {
 	c.mu.Lock()

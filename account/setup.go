@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/filesafe"
 )
 
 const (
@@ -90,15 +91,36 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) { //nolint
 // through setup's own Policy call. It voids every earlier setup token. A
 // ttl of 0 means 24h; one above 7 × 24h is ErrTTLTooLong.
 func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duration) (access.Secret, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+	plaintext, _, err := s.issueSetupToken(ctx, a, ttl)
+	return plaintext, err
+}
+
+// IssueSetupTokenFile is IssueSetupToken writing the token and a newline to
+// path, atomically and with mode 0600 proved, and answering its expiry.
+// Every refusal comes before the write. A failed write answers its error
+// with the new token stored and earlier ones void, so the operator issues
+// again. On Windows, which proves no file mode, every write fails.
+func (s *Service) IssueSetupTokenFile(ctx context.Context, a Actor, path string, ttl time.Duration) (time.Time, error) { //nolint:gocritic // hugeParam: as IssueSetupToken
+	plaintext, expires, err := s.issueSetupToken(ctx, a, ttl)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if _, err := filesafe.WriteFile(ctx, path, []byte(plaintext.Reveal()+"\n"), filesafe.WithMode(0o600)); err != nil {
+		return time.Time{}, fmt.Errorf("account: write the setup token file: %w", err)
+	}
+	return expires, nil
+}
+
+func (s *Service) issueSetupToken(ctx context.Context, a Actor, ttl time.Duration) (access.Secret, time.Time, error) { //nolint:gocritic // hugeParam: as IssueSetupToken
 	if _, err := s.begin(); err != nil {
-		return access.Secret{}, err
+		return access.Secret{}, time.Time{}, err
 	}
 	if err := outOfBandOnly(OpCreateUser, a); err != nil {
-		return access.Secret{}, err
+		return access.Secret{}, time.Time{}, err
 	}
 	ttl, err := tokenTTL(ttl, defaultSetupTTL)
 	if err != nil {
-		return access.Secret{}, err
+		return access.Secret{}, time.Time{}, err
 	}
 	plaintext, rec := access.NewOneTimeToken(access.PurposeSetup, ttl, s.now())
 	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
@@ -119,9 +141,9 @@ func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duratio
 		return nil
 	})
 	if err != nil {
-		return access.Secret{}, err
+		return access.Secret{}, time.Time{}, err
 	}
-	return plaintext, nil
+	return plaintext, rec.ExpiresAt, nil
 }
 
 // SetupWithPassword creates the first account, an admin and an owner, and

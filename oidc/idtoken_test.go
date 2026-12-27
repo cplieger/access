@@ -35,13 +35,15 @@ func rulesFor(intent wiring.OIDCIntent) *claimRules {
 }
 
 // idToken is a payload holding the claims OpenID Connect Core 1.0 §2 makes
-// required, with set's members in place, a json.RawMessage written as
-// given, and drop's members removed.
+// required, auth_time included since every flow sends max_age, with set's
+// members in place, a json.RawMessage written as given, and drop's members
+// removed.
 func idToken(t *testing.T, set map[string]any, drop ...string) []byte {
 	t.Helper()
 	claims := map[string]any{
 		"iss": testIssuer, "sub": testSubject, "aud": testClient, "nonce": testNonce,
 		"iat": tokenNow.Add(-time.Second).Unix(), "exp": tokenNow.Add(5 * time.Minute).Unix(),
+		"auth_time": tokenNow.Add(-time.Second).Unix(),
 	}
 	maps.Copy(claims, set)
 	for _, k := range drop {
@@ -360,13 +362,13 @@ func TestIDToken_TypesBeforeComparisons(t *testing.T) {
 
 // OpenID Connect Core 1.0 §5.1: email and preferred_username are strings
 // and email_verified a boolean; auth_time is a NumericDate (Core 1.0 §2).
-// null reads as absent on each, and email_verified also takes the strings
+// null reads as absent on the first three, and email_verified also takes the strings
 // "true" and "false", as providers send and go-oidc's stringAsBool read.
 func TestIDToken_ProfileClaims(t *testing.T) {
 	t.Parallel()
 	c := mustAccept(t, idToken(t, map[string]any{
 		"email": raw(`null`), "preferred_username": raw(`null`),
-		"email_verified": raw(`null`), "auth_time": raw(`null`),
+		"email_verified": raw(`null`),
 	}), rulesFor(wiring.OIDCSignIn))
 	if c.Email != "" || c.PreferredUsername != "" || c.EmailVerified {
 		t.Errorf("Claims of null profile claims = %+v, want zero fields", c)
@@ -493,7 +495,7 @@ func TestIDToken_AuthTime(t *testing.T) {
 				mustAccept(t, idToken(t, map[string]any{"auth_time": began.Add(after).Unix()}), rulesFor(intent))
 			}
 			for name, payload := range map[string][]byte{
-				"absent":        idToken(t, nil),
+				"absent":        idToken(t, nil, "auth_time"),
 				"null":          idToken(t, map[string]any{"auth_time": raw(`null`)}),
 				"61 s before":   idToken(t, map[string]any{"auth_time": began.Add(-61 * time.Second).Unix()}),
 				"an hour ago":   idToken(t, map[string]any{"auth_time": began.Add(-time.Hour).Unix()}),
@@ -506,13 +508,12 @@ func TestIDToken_AuthTime(t *testing.T) {
 			}
 		})
 	}
-	mustAccept(t, idToken(t, nil), rulesFor(wiring.OIDCSignIn))
 	mustAccept(t, idToken(t, map[string]any{"auth_time": began.Add(-time.Hour).Unix()}), rulesFor(wiring.OIDCSignIn))
 }
 
 // OpenID Connect Core 1.0 §2 (auth_time) and §3.1.3.7: auth_time is carried
-// as verified, absent is the zero time, and a time later than now by more
-// than the clock skew is refused on every intent.
+// as verified, and a time later than now by more than the clock skew is
+// refused on every intent.
 func TestIDTokenAuthTime(t *testing.T) {
 	t.Parallel()
 	for _, intent := range []wiring.OIDCIntent{wiring.OIDCSignIn, wiring.OIDCLink, wiring.OIDCStepUp, wiring.OIDCInvite} {
@@ -538,14 +539,6 @@ func TestIDTokenAuthTime(t *testing.T) {
 				})
 			}
 		})
-	}
-	for name, payload := range map[string][]byte{
-		"absent": idToken(t, nil),
-		"null":   idToken(t, map[string]any{"auth_time": raw(`null`)}),
-	} {
-		if c := mustAccept(t, payload, rulesFor(wiring.OIDCSignIn)); !c.AuthTime.IsZero() {
-			t.Errorf("sign-in, auth_time %s: AuthTime = %v, want the zero time", name, c.AuthTime)
-		}
 	}
 	old := tokenNow.Add(-time.Hour)
 	if c := mustAccept(t, idToken(t, map[string]any{"auth_time": old.Unix()}), rulesFor(wiring.OIDCSignIn)); !c.AuthTime.Equal(old) {
@@ -598,25 +591,36 @@ func TestForcedFlowAuthTimeAfterBegin(t *testing.T) {
 	})
 }
 
-// OpenID Connect Core 1.0 §2 and RFC 7519 §2 (NumericDate): auth_time 0 is
-// a stated time, the Unix epoch, and reads apart from an omitted or null
-// auth_time, which states none.
-func TestAuthTimePresence(t *testing.T) {
+// OpenID Connect Core 1.0 §3.1.2.1 (max_age: an elapsed time greater than
+// it re-authenticates, and the ID token MUST then carry auth_time),
+// Core 1.0 §2 and Core 1.0 §3.1.3.7 step 13: a sign-in sends max_age=86400,
+// so its token must state an auth_time no more than 86400 s before now;
+// absent, null, the Unix epoch (RFC 7519 §2: 0 is a NumericDate) and
+// anything older are stale.
+func TestSignInRefusesAuthTimeOver24h(t *testing.T) {
 	t.Parallel()
-	epoch := mustAccept(t, idToken(t, map[string]any{"auth_time": 0}), rulesFor(wiring.OIDCSignIn))
-	if !epoch.HasAuthTime || !epoch.AuthTime.Equal(time.Unix(0, 0)) {
-		t.Errorf("auth_time 0: HasAuthTime %v, AuthTime %v; want true and the Unix epoch", epoch.HasAuthTime, epoch.AuthTime)
-	}
-	stated := mustAccept(t, idToken(t, map[string]any{"auth_time": tokenNow.Unix()}), rulesFor(wiring.OIDCLink))
-	if !stated.HasAuthTime || !stated.AuthTime.Equal(tokenNow) {
-		t.Errorf("auth_time now: HasAuthTime %v, AuthTime %v; want true and %v", stated.HasAuthTime, stated.AuthTime, tokenNow)
-	}
 	for name, payload := range map[string][]byte{
-		"omitted": idToken(t, nil),
-		"null":    idToken(t, map[string]any{"auth_time": raw(`null`)}),
+		"absent":          idToken(t, nil, "auth_time"),
+		"null":            idToken(t, map[string]any{"auth_time": raw(`null`)}),
+		"the epoch (0)":   idToken(t, map[string]any{"auth_time": 0}),
+		"86401 s before":  idToken(t, map[string]any{"auth_time": tokenNow.Add(-24*time.Hour - time.Second).Unix()}),
+		"two days before": idToken(t, map[string]any{"auth_time": tokenNow.Add(-48 * time.Hour).Unix()}),
 	} {
-		if c := mustAccept(t, payload, rulesFor(wiring.OIDCSignIn)); c.HasAuthTime || !c.AuthTime.IsZero() {
-			t.Errorf("auth_time %s: HasAuthTime %v, AuthTime %v; want false and the zero time", name, c.HasAuthTime, c.AuthTime)
-		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			wantRefused(t, payload, rulesFor(wiring.OIDCSignIn), access.ErrOIDCStaleAuthentication)
+		})
+	}
+	for name, at := range map[string]time.Time{
+		"exactly 86400 s before": tokenNow.Add(-24 * time.Hour),
+		"an hour before":         tokenNow.Add(-time.Hour),
+		"now":                    tokenNow,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if c := mustAccept(t, idToken(t, map[string]any{"auth_time": at.Unix()}), rulesFor(wiring.OIDCSignIn)); !c.AuthTime.Equal(at) {
+				t.Errorf("AuthTime = %v, want %v", c.AuthTime, at)
+			}
+		})
 	}
 }

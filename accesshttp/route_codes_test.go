@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -59,7 +58,7 @@ func plainScenarios() map[scenarioKey]scenario {
 			e.createUser(t, "root", access.RoleAdmin)
 			e.createUser(t, "alice", access.RoleUser)
 			rt := e.route(t, route)
-			path := strings.ReplaceAll(rt.Path, "{id}", censusPathValue(t, rt))
+			path := censusPath(t, rt)
 			return requestAt(plainOrigin, path, rt, censusBody(t, rt), e.signedInNow(t, "root"))
 		}}
 	}

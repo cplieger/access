@@ -14,6 +14,9 @@ import (
 	"github.com/cplieger/access/account"
 )
 
+// maxID is rule 17's bound: the largest ID a JSON number keeps exactly.
+const maxID = 1<<53 - 1
+
 // idsAndLineage: rule 17.
 func (c *contract) idsAndLineage(t *testing.T) {
 	t.Run("distinct", c.idsDistinct)
@@ -462,6 +465,10 @@ func perUserCalls(tx account.Tx, sd *seeded) []namedCall {
 		{func(ctx context.Context) error { _, _, err := tx.TemporaryPasswordByUserID(ctx, id); return err }, "TemporaryPasswordByUserID"},
 		{func(ctx context.Context) error { return tx.SetSSOMode(ctx, account.SSOForLinked) }, "SetSSOMode"},
 		{func(ctx context.Context) error { _, _, err := tx.SSOMode(ctx); return err }, "SSOMode"},
+		{func(ctx context.Context) error {
+			return tx.SetSessionPolicy(ctx, account.SessionPolicy{Timeouts: access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}})
+		}, "SetSessionPolicy"},
+		{func(ctx context.Context) error { _, _, err := tx.SessionPolicy(ctx); return err }, "SessionPolicy"},
 	}
 }
 

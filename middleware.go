@@ -17,7 +17,7 @@ import (
 )
 
 // AuthenticatorStore is the store [New] takes: the session, user and API-key
-// reads, the session activity write and the key touch.
+// reads, the session activity write and the key touch RecordUse makes.
 type AuthenticatorStore interface {
 	SessionReader
 	SessionActivityUpdater
@@ -36,9 +36,8 @@ type Authenticator struct {
 	// chain is sessions, Config.Verifier if set, then keys, which refuses
 	// every Bearer value it cannot find, so nothing after it would see a
 	// Bearer credential.
-	chain  []verifyStep
-	cfg    Config
-	limits sessionLimits
+	chain []verifyStep
+	cfg   Config
 	// bypassOn is the bypass hook's answer on the last request that asked
 	// it, so each off-to-on edge warns once.
 	bypassOn atomic.Bool
@@ -61,7 +60,7 @@ func New(store AuthenticatorStore, cfg Config) (*Authenticator, error) { //nolin
 		return nil, err
 	}
 	a := &Authenticator{cfg: cfg}
-	a.sessions = &sessionVerifier{store: store, cfg: &a.cfg, limits: &a.limits, now: time.Now}
+	a.sessions = &sessionVerifier{store: store, cfg: &a.cfg, now: time.Now}
 	a.keys = &apiKeyVerifier{store: store, cfg: &a.cfg, now: time.Now}
 	a.chain = []verifyStep{a.sessions.verify}
 	if cfg.Verifier != nil {
@@ -103,21 +102,21 @@ var syntheticAdminUser = User{
 	Enabled:  true,
 }
 
-// Authenticate runs the chain on r and returns the first [Principal] a
-// verifier grants, with IP and Secure from [Authenticator.ClientAddr]'s answer
-// and copies of User and Scopes; else the first error matching
-// [ErrUnauthenticated] a verifier returned, or bare ErrUnauthenticated, and
-// any other verifier error at once. A granted principal with a nil or disabled
-// User, or an empty Method, is an [*InvalidCredentialError]. Before the bypass
-// and the chain, a plain request gets [ErrHTTPSRequired] (one claiming https
-// also logs a rate-limited WARN), then a mixed one [ErrMixedCredentials].
+// Authenticate runs the chain on r and returns the first [Principal] granted,
+// with IP and Secure from [Authenticator.ClientAddr] and copies of User and
+// Scopes; else the first [ErrUnauthenticated] a verifier returned, or bare
+// ErrUnauthenticated, and any other verifier error at once. A nil or disabled
+// User, or an empty Method, is an [*InvalidCredentialError]. A plain request
+// gets [ErrHTTPSRequired] (logging a WARN when it claims https), then a mixed
+// one [ErrMixedCredentials], before the bypass. It writes a session's
+// activity but no key use, which the caller records with [Authenticator.RecordUse].
 func (a *Authenticator) Authenticate(r *http.Request) (Principal, error) {
 	ca := a.ClientAddr(r)
 	a.warnUnlistedProxy(r, ca)
 	if !ca.Secure {
 		return Principal{}, ErrHTTPSRequired
 	}
-	if a.mixedCredentials(r) {
+	if bearer.Mixed(r, a.cfg.Cookie.CookieName()) {
 		return Principal{}, failreason.Wrap(ErrMixedCredentials, failreason.MixedCredentials)
 	}
 	if a.bypassed() {
@@ -192,15 +191,6 @@ func (a *Authenticator) Recheck(ctx context.Context, p Principal) (Principal, er
 	return grant(q)
 }
 
-// mixedCredentials reports whether r carries a cookie of the session's name,
-// any count or value, and an Authorization line of the Bearer scheme, any
-// position or token: RFC 6750 sec. 2 allows one method per request, and
-// counting each credential's carrier rather than its verifier's answer keeps
-// a planted cookie or a second header line from choosing the principal.
-func (a *Authenticator) mixedCredentials(r *http.Request) bool {
-	return len(r.CookiesNamed(a.cfg.Cookie.CookieName())) > 0 && bearer.Sent(r.Header)
-}
-
 // warnUnlistedProxy logs when ca is not Secure but r's first
 // X-Forwarded-Proto token is https: the likely cause is a TLS proxy missing
 // from the resolver's trusted set.
@@ -264,11 +254,11 @@ func refuseGrant(p *Principal) error {
 // reads.
 func (a *Authenticator) Cookie() CookieConfig { return a.cfg.Cookie }
 
-// Timeouts returns the session timeouts in force now: the
-// Config.TimeoutSource value, each non-positive field replaced by the static
-// configured one, except a raised field an account.Service has not yet
-// applied (see [Config].TimeoutSource), which keeps its applied value.
-func (a *Authenticator) Timeouts() SessionTimeouts { return a.limits.current(a.cfg.timeouts()) }
+// Timeouts returns the session timeouts in force now: under an
+// account.Service the ones it last applied (see [Config].TimeoutSource),
+// else the Config.TimeoutSource value, each non-positive field replaced by
+// the static configured one.
+func (a *Authenticator) Timeouts() SessionTimeouts { return a.sessions.applied() }
 
 // HasRole reports whether the user is authorized for the given role. A nil
 // user has no role.

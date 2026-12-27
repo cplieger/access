@@ -16,7 +16,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 	"github.com/cplieger/access/gate"
 )
 
@@ -308,7 +308,7 @@ func TestGateLogsNoErrorText(t *testing.T) {
 		t.Run(tc.agent, func(t *testing.T) {
 			logs := &syncBuffer{}
 			logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-			authn, err := access.New(accesstest.NewMemStore(), access.Config{Verifier: driverVerifier{}, Logger: logger})
+			authn, err := access.New(fixturestore.New(), access.Config{Verifier: driverVerifier{}, Logger: logger})
 			if err != nil {
 				t.Fatal(err)
 			}

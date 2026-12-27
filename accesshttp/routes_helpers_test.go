@@ -16,6 +16,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesstest/fixturestore"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 )
@@ -185,7 +186,7 @@ func (e *env) invite(t testing.TB) access.Secret {
 // the guard and the operation.
 type vanishing struct {
 	accountAPI
-	mem *accesstest.MemStore
+	mem *fixturestore.Store
 }
 
 func vanish(e *env, s *account.Service) accountAPI { return vanishing{accountAPI: s, mem: e.mem} }
@@ -288,7 +289,7 @@ func (v vanishing) WebAuthnSignals(ctx context.Context, p access.Principal) (jso
 // so the operation's rotation finds it gone.
 type ending struct {
 	accountAPI
-	mem *accesstest.MemStore
+	mem *fixturestore.Store
 }
 
 func (x ending) drop(ctx context.Context, p access.Principal) {

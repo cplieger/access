@@ -25,25 +25,31 @@ type clientResolution struct {
 	PeerTrusted         bool
 	Forwarded           bool
 	UntrustedForwarding bool
+	IgnoredPublic       bool
 	ForwardedHTTPS      bool
 }
 
-// clientAddr is the mapping docs/configuration.md documents, with
+// clientFacts is the reading docs/configuration.md documents, with
 // httpserver.ClientResolution read as clientResolution;
 // TestResolverExampleIsDocumented keeps the two equal.
-func clientAddr(r *http.Request, res clientResolution) access.ClientAddr {
-	c := access.ClientAddr{Peer: res.Peer, Secure: r.TLS != nil}
-	switch {
-	case res.Forwarded:
-		c.Via, c.Forwarded, c.Secure = access.ViaProxy, res.IP, res.ForwardedHTTPS
-	case res.PeerTrusted:
-		c.Via, c.Secure = access.ViaProxyNoClient, res.ForwardedHTTPS
-	case res.UntrustedForwarding:
-		c.Via = access.ViaUntrustedForwarding
-	default:
-		c.Via = access.ViaDirect
+func clientFacts(r *http.Request, res clientResolution) access.ClientFacts {
+	f := access.ClientFacts{
+		Peer:           res.Peer,
+		TrustedPeer:    res.PeerTrusted,
+		Forwarding:     res.UntrustedForwarding || len(r.Header.Values("X-Forwarded-Proto")) > 0,
+		ForwardedHTTPS: res.ForwardedHTTPS,
+		TLS:            r.TLS != nil,
+		IgnoredPublic:  res.IgnoredPublic,
 	}
-	return c
+	if res.Forwarded {
+		f.Forwarded = res.IP
+	}
+	return f
+}
+
+// clientAddr is the resolver the docs build on clientFacts.
+func clientAddr(r *http.Request, res clientResolution) access.ClientAddr {
+	return access.MapClient(clientFacts(r, res))
 }
 
 var (
@@ -140,27 +146,47 @@ func TestProxySchemeRefusesPlainSignIn(t *testing.T) {
 	}
 }
 
-// The resolver example in docs/configuration.md is clientAddr, so the
+// The resolver example in docs/configuration.md is clientFacts, so the
 // mapping the tests above pin is the one an app copies; docs/migration-v7.md
 // points at it and repeats no older form.
 func TestResolverExampleIsDocumented(t *testing.T) {
 	t.Parallel()
 	const old = "r.TLS != nil || res.ForwardedHTTPS"
-	tested := funcSource(t, "resolver_scheme_test.go", nil, "clientAddr")
+	tested := funcSource(t, "resolver_scheme_test.go", nil, "clientFacts")
 	doc := readDoc(t, "../docs/configuration.md")
-	start := strings.Index(doc, "```go\nfunc clientAddr(")
+	start := strings.Index(doc, "```go\nfunc clientFacts(")
 	if start < 0 {
-		t.Fatal("docs/configuration.md holds no go block starting func clientAddr(")
+		t.Fatal("docs/configuration.md holds no go block starting func clientFacts(")
 	}
 	block, _, _ := strings.Cut(doc[start+len("```go\n"):], "```")
 	block = strings.ReplaceAll(block, "httpserver.ClientResolution", "clientResolution")
-	if documented := funcSource(t, "configuration.md", "package p\n\n"+block, "clientAddr"); documented != tested {
-		t.Errorf("docs/configuration.md's clientAddr is\n%s\nwant the tested\n%s", documented, tested)
+	if documented := funcSource(t, "configuration.md", "package p\n\n"+block, "clientFacts"); documented != tested {
+		t.Errorf("docs/configuration.md's clientFacts is\n%s\nwant the tested\n%s", documented, tested)
 	}
 	for _, path := range []string{"../docs/configuration.md", "../docs/migration-v7.md"} {
 		if strings.Contains(readDoc(t, path), old) {
 			t.Errorf("%s still maps Secure as %s", path, old)
 		}
+	}
+}
+
+// The security standard's rule 5.6: through the documented reading, an
+// unlisted proxy whose ignored X-Forwarded-For named a public client is
+// exposure, and one that named a private client is not.
+func TestResolverExampleCarriesExposure(t *testing.T) {
+	t.Parallel()
+	bridge := netip.MustParseAddr("172.17.0.1")
+	r := httptest.NewRequest(http.MethodGet, "http://app.example.com/", http.NoBody)
+	r.Header.Set("X-Forwarded-For", "9.9.9.9")
+	public := clientResolution{IP: bridge, Peer: bridge, UntrustedForwarding: true, IgnoredPublic: true}
+	if got := access.ExposureOf(clientFacts(r, public)); got != access.ExposureUntrustedForwarding {
+		t.Errorf("a public client behind an unlisted proxy: ExposureOf = %v, want ExposureUntrustedForwarding", got)
+	}
+	lan := httptest.NewRequest(http.MethodGet, "http://app.example.com/", http.NoBody)
+	lan.Header.Set("X-Forwarded-For", "192.168.1.9")
+	private := clientResolution{IP: bridge, Peer: bridge, UntrustedForwarding: true}
+	if got := access.ExposureOf(clientFacts(lan, private)); got != access.ExposureNone {
+		t.Errorf("a private client behind an unlisted proxy: ExposureOf = %v, want ExposureNone", got)
 	}
 }
 

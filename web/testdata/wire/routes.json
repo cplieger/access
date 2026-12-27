@@ -67,7 +67,7 @@
     "path": "{prefix}/login/recovery-code",
     "kind": "json",
     "array": false,
-    "doc": "Checks a recovery code on a pending sign-in and answers the step that enrols a new second factor."
+    "doc": "Checks a recovery code on a pending sign-in and answers the next step: an enrolment of a new second factor, or a temporary password's set-credential step."
   },
   {
     "request": "SetPasswordRequest",
@@ -170,14 +170,14 @@
     "doc": "Ends the presented session and clears its cookie."
   },
   {
-    "request": null,
-    "response": null,
+    "request": "RedirectRequest",
+    "response": "OIDCStartResponse",
     "name": "authOIDCStartSignIn",
-    "method": "GET",
+    "method": "POST",
     "path": "{oidcPrefix}/start/signin",
-    "kind": "redirect",
+    "kind": "json",
     "array": false,
-    "doc": "Redirects to the identity provider to sign in."
+    "doc": "Answers the identity provider URL that signs in."
   },
   {
     "request": "RedirectRequest",
@@ -668,6 +668,56 @@
     "kind": "json",
     "array": false,
     "doc": "Deletes an account."
+  },
+  {
+    "request": null,
+    "response": "SessionView",
+    "name": "authAdminUserSessions",
+    "method": "GET",
+    "path": "{prefix}/users/{id}/sessions",
+    "kind": "json",
+    "array": true,
+    "doc": "Lists an account's sessions."
+  },
+  {
+    "request": null,
+    "response": "SessionsEndedResponse",
+    "name": "authAdminUserSessionsRevoke",
+    "method": "DELETE",
+    "path": "{prefix}/users/{id}/sessions",
+    "kind": "json",
+    "array": false,
+    "doc": "Ends every session of an account and answers how many it ended."
+  },
+  {
+    "request": null,
+    "response": null,
+    "name": "authAdminUserSessionRevoke",
+    "method": "DELETE",
+    "path": "{prefix}/users/{id}/sessions/{item}",
+    "kind": "json",
+    "array": false,
+    "doc": "Ends one of an account's sessions."
+  },
+  {
+    "request": null,
+    "response": "PasskeyView",
+    "name": "authAdminUserPasskeys",
+    "method": "GET",
+    "path": "{prefix}/users/{id}/passkeys",
+    "kind": "json",
+    "array": true,
+    "doc": "Lists an account's passkeys."
+  },
+  {
+    "request": null,
+    "response": null,
+    "name": "authAdminUserPasskeyRemove",
+    "method": "DELETE",
+    "path": "{prefix}/users/{id}/passkeys/{item}",
+    "kind": "json",
+    "array": false,
+    "doc": "Removes one of an account's passkeys, unless it is the account's last way to sign in or its last second factor."
   },
   {
     "request": null,

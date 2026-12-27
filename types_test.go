@@ -367,8 +367,8 @@ func TestRecordLogValue(t *testing.T) {
 		},
 		{
 			name: "TemporaryPassword",
-			v:    TemporaryPassword{UserID: 5, Hash: NewHash("h"), CreatedAt: at, ExpiresAt: at.Add(24 * time.Hour), Dormant: true},
-			want: map[string]any{"user_id": int64(5), "dormant": true, "created_at": at, "expires_at": at.Add(24 * time.Hour)},
+			v:    TemporaryPassword{UserID: 5, Hash: NewHash("h"), CreatedAt: at, ExpiresAt: at.Add(24 * time.Hour), Dormant: true, KeepSecondFactor: true},
+			want: map[string]any{"user_id": int64(5), "dormant": true, "keep_second_factor": true, "created_at": at, "expires_at": at.Add(24 * time.Hour)},
 		},
 	}
 	for _, tc := range tests {

@@ -19,8 +19,5 @@
     "code",
     "error",
     "state"
-  ],
-  "authOIDCStartSignIn": [
-    "redirect"
   ]
 }

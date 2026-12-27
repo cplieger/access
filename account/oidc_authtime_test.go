@@ -76,8 +76,8 @@ func eventsWithin(t *testing.T, f *oidcFixture, kind account.EventKind, lo, hi t
 // OpenID Connect Core 1.0 §2: auth_time is the time when the End-User
 // authentication occurred. Every session single sign-on creates or steps up
 // takes it as its AuthTime: a silent answer from an old provider session is
-// not a recent sign-in, a token stating none gives the zero time, never
-// recent, and one ahead within the clock skew is now. Entries carry the
+// not a recent sign-in, a token stating none signs no one in, and one ahead
+// within the clock skew is now. Entries carry the
 // operation's time.
 func TestOIDCSessionAuthTime(t *testing.T) {
 	t.Parallel()
@@ -95,29 +95,16 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 		}
 		return f, out.SignedIn, lo, time.Now()
 	}
-	t.Run("sign_in_missing_then_step_up", func(t *testing.T) {
+	t.Run("sign_in_missing", func(t *testing.T) {
 		t.Parallel()
-		f, in, lo, hi := signIn(t, accesstest.IdPOptions{OmitAuthTime: true})
-		if got := storedSession(t, f.mem, in.User.ID, in.Session.ID); !got.AuthTime.IsZero() || !in.Session.AuthTime.IsZero() {
-			t.Errorf("stored AuthTime %v, answered %v; want the zero time for a provider that stated none", got.AuthTime, in.Session.AuthTime)
+		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{OmitAuthTime: true}), pwOptions{})
+		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		linkIdentity(t, f.mem, u, f.rig.identity())
+		if out, err := f.complete(t, localClient, f.signInFlow(t)); !errors.Is(err, access.ErrOIDCStaleAuthentication) {
+			t.Fatalf("OIDCFinish = %+v, %v; want ErrOIDCStaleAuthentication", out, err)
 		}
-		eventsWithin(t, f, account.EventSignedIn, lo, hi)
-		if err := recentAuth(t, f, in.Token); !errors.Is(err, access.ErrRecentAuthRequired) {
-			t.Fatalf("RequireRecentAuth after a sign-in with no auth_time = %v, want ErrRecentAuthRequired", err)
-		}
-		*f.rig = *newOIDCRig(t, accesstest.IdPOptions{})
-		p, err := f.authenticate(t.Context(), in.Token)
-		if err != nil {
-			t.Fatalf("Authenticate = %v", err)
-		}
-		mid := time.Now()
-		out, err := f.complete(t, localClient, f.sessionFlow(t, startStepUp, p))
-		if err != nil || out.Kind != account.OutcomeSteppedUp {
-			t.Fatalf("step-up = %+v, %v; want SteppedUp", out, err)
-		}
-		authTimeIn(t, "stepped-up", storedSession(t, f.mem, in.User.ID, in.Session.ID).AuthTime, mid, time.Now(), 0)
-		if err := recentAuth(t, f, out.Issued.Token); err != nil {
-			t.Errorf("RequireRecentAuth after the step-up = %v, want nil", err)
+		if n := len(eventsOf(f.events, account.EventSignedIn)); n != 0 {
+			t.Errorf("%d signed_in entries, want none", n)
 		}
 	})
 	t.Run("sign_in_older_than_recent_auth", func(t *testing.T) {
@@ -198,37 +185,21 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 		authTimeIn(t, "invited", storedSession(t, f.mem, out.SignedIn.User.ID, out.SignedIn.Session.ID).AuthTime, signedIn, signedIn, 0)
 		eventsWithin(t, f, account.EventSignedIn, clock.now(), clock.now())
 	})
-	for name, tc := range map[string]struct {
-		o      accesstest.IdPOptions
-		offset time.Duration
-		zero   bool
-	}{
-		"pending_creation_missing": {o: accesstest.IdPOptions{OmitAuthTime: true}, zero: true},
-		"pending_creation_old":     {o: accesstest.IdPOptions{AuthTimeOffset: -time.Hour}, offset: -time.Hour},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			lo := time.Now()
-			f := newOIDCFixture(t, newOIDCRig(t, tc.o), pwOptions{rules: provisioningOn()})
-			passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
-			cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
-			in, _, err := createPending(t, f.svc, localClient, cookie, "carol")
-			if err != nil {
-				t.Fatalf("CreatePendingOIDC = %v", err)
-			}
-			got := storedSession(t, f.mem, in.User.ID, in.Session.ID).AuthTime
-			if tc.zero {
-				if !got.IsZero() {
-					t.Errorf("stored AuthTime %v, want the zero time the callback carried", got)
-				}
-			} else {
-				authTimeIn(t, "created", got, lo, time.Now(), tc.offset)
-			}
-			if err := recentAuth(t, f, in.Token); !errors.Is(err, access.ErrRecentAuthRequired) {
-				t.Errorf("RequireRecentAuth = %v, want ErrRecentAuthRequired", err)
-			}
-		})
-	}
+	t.Run("pending_creation_old", func(t *testing.T) {
+		t.Parallel()
+		lo := time.Now()
+		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{AuthTimeOffset: -time.Hour}), pwOptions{rules: provisioningOn()})
+		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
+		cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
+		in, _, err := createPending(t, f.svc, localClient, cookie, "carol")
+		if err != nil {
+			t.Fatalf("CreatePendingOIDC = %v", err)
+		}
+		authTimeIn(t, "created", storedSession(t, f.mem, in.User.ID, in.Session.ID).AuthTime, lo, time.Now(), -time.Hour)
+		if err := recentAuth(t, f, in.Token); !errors.Is(err, access.ErrRecentAuthRequired) {
+			t.Errorf("RequireRecentAuth = %v, want ErrRecentAuthRequired", err)
+		}
+	})
 	// The admin link needs a confirmed proof, whose flow forces a provider
 	// sign-in, so its session takes the confirm's recent time.
 	t.Run("admin_link_confirmed", func(t *testing.T) {
@@ -280,48 +251,6 @@ func TestGuardActivityKeepsAuthTime(t *testing.T) {
 			}
 			if err := f.svc.RequireRecentAuth(p); !errors.Is(err, access.ErrRecentAuthRequired) {
 				t.Errorf("RequireRecentAuth = %v, want ErrRecentAuthRequired", err)
-			}
-		})
-	}
-}
-
-// OpenID Connect Core 1.0 §2 and RFC 7519 §2: auth_time 0 states a sign-in
-// at the Unix epoch, which an omitted auth_time does not. The pending cookie
-// carries the stated time, the epoch included, and the account its creation
-// signs in takes it as the session's sign-in time; an omitted one stays
-// unknown.
-func TestPendingAuthTimePresence(t *testing.T) {
-	t.Parallel()
-	epoch := time.Unix(0, 0)
-	for name, tc := range map[string]struct {
-		o      func(at time.Time) accesstest.IdPOptions
-		member bool
-	}{
-		"epoch": {o: func(at time.Time) accesstest.IdPOptions {
-			return accesstest.IdPOptions{Now: func() time.Time { return at }, AuthTimeOffset: -at.Sub(epoch)}
-		}, member: true},
-		"omitted": {o: func(at time.Time) accesstest.IdPOptions {
-			return accesstest.IdPOptions{Now: func() time.Time { return at }, OmitAuthTime: true}
-		}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			f := newOIDCFixture(t, newOIDCRig(t, tc.o(time.Now())), pwOptions{rules: provisioningOn()})
-			passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
-			cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
-			if raw, sealed := account.PendingMembers(t, f.svc, cookie)["auth_time"]; sealed != tc.member || sealed && string(raw) != "0" {
-				t.Errorf("the pending cookie's auth_time = %s (sealed %v), want sealed %v, as 0 when sealed", raw, sealed, tc.member)
-			}
-			in, _, err := createPending(t, f.svc, localClient, cookie, "carol")
-			if err != nil {
-				t.Fatalf("CreatePendingOIDC = %v", err)
-			}
-			got := storedSession(t, f.mem, in.User.ID, in.Session.ID).AuthTime
-			switch {
-			case tc.member && !got.Equal(epoch):
-				t.Errorf("stored AuthTime %v, want the stated Unix epoch", got)
-			case !tc.member && !got.IsZero():
-				t.Errorf("stored AuthTime %v, want the zero time of a provider that stated none", got)
 			}
 		})
 	}
