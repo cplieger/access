@@ -305,9 +305,15 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 	// An owner sets a password only, which the app then turns off.
 	emptied := &atomic.Bool{}
 	out[scenarioKey{finishRoute, access.CodeForbidden}] = scenario{opts: with(opts, flag(emptied, func(r *account.Rules) { r.DisablePasswordLogin = true })), arrange: func(t *testing.T, e *env) *http.Request {
-		dev := e.enrol(t, "owner")
-		e.giveTOTP(t, "owner", e.sealer)
-		ticket := e.keptFactorTicket(t, "owner")
+		e.createUser(t, "second", access.RoleAdmin)
+		dev := e.enrol(t, "second")
+		u := e.user(t, "second")
+		u.Owner = true
+		if err := e.mem.UpdateUser(t.Context(), u); err != nil {
+			t.Fatal(err)
+		}
+		e.giveTOTP(t, "second", e.sealer)
+		ticket := e.keptFactorTicket(t, "second")
 		pc, err := e.svc.SecondFactorPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket))
 		if err != nil {
 			t.Fatalf("SecondFactorPasskeyBegin: %v", err)
