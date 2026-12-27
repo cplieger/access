@@ -139,7 +139,7 @@ func TestOIDCAdmission(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: rulesWith(func(r *account.Rules) {
 			staffAdmission(r)
-			r.Provisioning.Enabled = true
+			r.Provisioning.Enabled, r.Provisioning.Rights = true, userRights
 		})})
 		mustOwner(t, f.mem, "owner@home")
 		cb := f.signInFlow(t)

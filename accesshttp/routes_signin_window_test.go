@@ -17,7 +17,7 @@ import (
 func TestSignInAccountWindowMounted(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, envOptions{limits: func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 2, Window: time.Hour} }})
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	login := func(username, password, peer string) (*httptest.ResponseRecorder, access.Error) {
 		t.Helper()
 		r := e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: username, Password: password}))

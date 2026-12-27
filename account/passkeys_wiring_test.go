@@ -79,7 +79,7 @@ func TestPasskeyRowsReadOnlyWhenWired(t *testing.T) {
 			}})
 			alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 			addPasskey(t, p.mem, alice, rpID)
-			admin := mustUser(t, p.mem, "root@home", access.RoleAdmin)
+			admin := mustUser(t, p.mem, "root@home", adminRights)
 			adminPr, _ := p.signedInVia(t, admin, access.MethodPassword)
 			n.Store(0)
 			in, err := p.login(t.Context(), localClient, "alice@home", goodPassword)

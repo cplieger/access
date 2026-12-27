@@ -61,7 +61,7 @@
 //     an error. A list is a search: an empty slice with a nil error is its
 //     correct empty answer.
 //  2. Ownership. A lookup returns values the caller owns: deep copies of
-//     User.WebAuthnHandle, Key.Scopes, Key.LineageIDs,
+//     User.WebAuthnHandle, Key.Rights, Key.LineageIDs,
 //     KeyAttribution.KeyLineage, PasskeyCredential's byte slices, and every
 //     other reference field. A write never retains a pointer or slice it was
 //     given.

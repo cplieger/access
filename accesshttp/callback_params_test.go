@@ -59,7 +59,7 @@ func TestOIDCCallbackStrictParameters(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		var tokens atomic.Int32
 		idp := e.useIdPThrough(t, nil, countingTokens(&tokens))
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 		b := newBrowser(t)
 		v := authorize(t, idp, e.startSignIn(t, b, "/home")).URL.Query()

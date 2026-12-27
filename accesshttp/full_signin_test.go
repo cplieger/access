@@ -81,7 +81,7 @@ func TestFullSignInRowsAskForAFullSignIn(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, scoped("", "", scopeKeysName))
 		e.rootSession(t)
-		parent := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
+		parent := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{scopeKeysName}})
 		rt := e.route(t, "authKeyCreate")
 		if w := do(rt, withBearer(requestFor(rt, "", `{"label":"child","scopes":[]}`), parent.Plaintext)); w.Code != http.StatusCreated {
 			t.Errorf("authKeyCreate by a key holding the scope: status %d %s, want 201", w.Code, w.Body)

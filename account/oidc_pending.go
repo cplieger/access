@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -32,7 +33,7 @@ const (
 type pendingLink struct {
 	// Claims are the verified values, at the callback, of the claims the
 	// Rules then named (OIDCAdmission.Claim, OIDCMultiFactor.Claim,
-	// Provisioning.RoleClaim); a nil value records a claim absent or of
+	// Provisioning.RightsClaim); a nil value records a claim absent or of
 	// another shape. They never reach a log line, an error or an event.
 	Claims map[string][]string `json:"claims,omitempty"`
 	// Narrowed is set when Claims keep only the values the callback's Rules
@@ -117,7 +118,7 @@ func (p *pendingLink) fresh(now time.Time, recentAuth time.Duration) bool {
 // Provisioning read, each once.
 func pendingClaimNames(r *Rules) []string {
 	var names []string
-	for _, name := range []string{r.OIDCAdmission.Claim, r.OIDCMultiFactor.Claim, r.Provisioning.RoleClaim} {
+	for _, name := range []string{r.OIDCAdmission.Claim, r.OIDCMultiFactor.Claim, r.Provisioning.RightsClaim} {
 		if name != "" && !slices.Contains(names, name) {
 			names = append(names, name)
 		}
@@ -144,7 +145,7 @@ func pendingClaimsOf(claims wiring.OIDCClaims, r *Rules) map[string][]string {
 type narrowing struct {
 	Admit       []byte `json:"admit"`
 	MultiFactor []byte `json:"mfa"`
-	Role        []byte `json:"role"`
+	Rights      []byte `json:"rights"`
 }
 
 // admitFor is n's admission print, nil when n is nil: nothing narrowed.
@@ -163,12 +164,12 @@ func (n *narrowing) multiFactorFor() []byte {
 	return n.MultiFactor
 }
 
-// roleFor is n's role-mapping print, nil when n is nil: nothing narrowed.
-func (n *narrowing) roleFor() []byte {
+// rightsFor is n's rights-mapping print, nil when n is nil: nothing narrowed.
+func (n *narrowing) rightsFor() []byte {
 	if n == nil {
 		return nil
 	}
-	return n.Role
+	return n.Rights
 }
 
 // valuesPrint is a digest of a rule deciding on claim's values: its name
@@ -188,10 +189,12 @@ func valuesPrint(claim string, values []string) []byte {
 // admitPrint is the print of a, the admission or the multi-factor rule.
 func admitPrint(a *OIDCAdmission) []byte { return valuesPrint(a.Claim, a.AllowedValues) }
 
-func rolePrint(p *Provisioning) []byte { return valuesPrint(p.RoleClaim, p.AdminValues) }
+func rightsPrint(p *Provisioning) []byte {
+	return valuesPrint(p.RightsClaim, slices.Collect(maps.Keys(p.RightsByValue)))
+}
 
 // narrow keeps in p.Claims only the values r lists for each claim, which
-// decide r's admission, multi-factor evidence and role mapping as the whole
+// decide r's admission, multi-factor evidence and rights as the whole
 // claims do, and records r's prints in p.Narrowed.
 func (p *pendingLink) narrow(r *Rules) {
 	lists := func(a *OIDCAdmission, name, v string) bool {
@@ -202,11 +205,12 @@ func (p *pendingLink) narrow(r *Rules) {
 			continue
 		}
 		p.Claims[name] = slices.DeleteFunc(slices.Clone(values), func(v string) bool {
-			maps := name == r.Provisioning.RoleClaim && slices.Contains(r.Provisioning.AdminValues, v)
-			return !lists(&r.OIDCAdmission, name, v) && !lists(&r.OIDCMultiFactor, name, v) && !maps
+			_, mapped := r.Provisioning.RightsByValue[v]
+			mapped = mapped && name == r.Provisioning.RightsClaim
+			return !lists(&r.OIDCAdmission, name, v) && !lists(&r.OIDCMultiFactor, name, v) && !mapped
 		})
 	}
-	p.Narrowed = &narrowing{Admit: admitPrint(&r.OIDCAdmission), MultiFactor: admitPrint(&r.OIDCMultiFactor), Role: rolePrint(&r.Provisioning)}
+	p.Narrowed = &narrowing{Admit: admitPrint(&r.OIDCAdmission), MultiFactor: admitPrint(&r.OIDCMultiFactor), Rights: rightsPrint(&r.Provisioning)}
 }
 
 // claimFor is claim as p carries it, in the shape a rule on it reads; false
@@ -255,18 +259,18 @@ func (p *pendingLink) provesUnder(r *Rules) bool {
 	return ok && r.proves(claims)
 }
 
-// roleUnder is the role r's Provisioning maps p's carried claims to;
+// rightsUnder is the rights r's Provisioning gives for p's carried claims;
 // ErrConfirmRequired when they cannot decide it.
-func (p *pendingLink) roleUnder(r *Rules) (access.Role, error) {
+func (p *pendingLink) rightsUnder(r *Rules) ([]string, error) {
 	pr := &r.Provisioning
 	var claims wiring.OIDCClaims
-	if pr.RoleClaim != "" {
+	if pr.RightsClaim != "" {
 		var ok bool
-		if claims, ok = p.claimFor(pr.RoleClaim, p.Narrowed.roleFor(), rolePrint(pr)); !ok {
-			return "", ErrConfirmRequired
+		if claims, ok = p.claimFor(pr.RightsClaim, p.Narrowed.rightsFor(), rightsPrint(pr)); !ok {
+			return nil, ErrConfirmRequired
 		}
 	}
-	return pr.role(claims), nil
+	return pr.mapped(claims), nil
 }
 
 // pendingSession is what a pending link seals of presented, the hash of

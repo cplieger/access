@@ -17,8 +17,8 @@ const missingUserID = "999"
 // password session.
 func (e *env) rootSession(t testing.TB) *http.Cookie {
 	t.Helper()
-	e.createUser(t, "root@home", access.RoleAdmin)
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "root@home", adminRights)
+	e.createUser(t, "alice@home", userRights)
 	return e.sessionCookie(t, "root@home")
 }
 
@@ -30,7 +30,7 @@ func (e *env) userID(t testing.TB, name string) string {
 
 func adminScenarios() map[scenarioKey]scenario {
 	out := map[scenarioKey]scenario{}
-	// byAlice is alice's request on an admin route, which RolePolicy refuses
+	// byAlice is alice's request on an admin route, which RightsPolicy refuses
 	// a RoleUser.
 	byAlice := func(name, body string) scenario {
 		return scenario{arrange: func(t *testing.T, e *env) *http.Request {

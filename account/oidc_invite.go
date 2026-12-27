@@ -13,7 +13,7 @@ import (
 // oidcInvite accepts the invite stored under hash for claims' identity:
 // the invite read (inviteAuthorized: access.ErrTokenInvalid for one that
 // cannot create its account) and the Policy (OpCreateUser, ViaInvite, its
-// Role) before admission, so a flow begun before a restart or a Policy
+// Rights) before admission, so a flow begun before a restart or a Policy
 // change meets both again. Then acceptOIDC creates the account the invite
 // names.
 func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash access.Hash, claims wiring.OIDCClaims, admitted bool) (oidcResult, error) {
@@ -34,13 +34,13 @@ func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash acce
 }
 
 // inviteAuthorized reads the invite stored under hash (liveInvite) and asks
-// the Policy (OpCreateUser, ViaInvite) with its Role.
+// the Policy (OpCreateUser, ViaInvite) with its Rights.
 func (s *Service) inviteAuthorized(ctx context.Context, hash access.Hash) error {
 	invite, err := s.liveInvite(ctx, hash)
 	if err != nil {
 		return err
 	}
-	return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Role: invite.Role})
+	return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Rights: invite.Rights})
 }
 
 // refuseIdentity journals id, an identity OIDCAdmission refused, in one
@@ -141,7 +141,7 @@ func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, in *oidcA
 		method:   access.MethodOIDC,
 		authTime: in.authTime,
 		in: func(tx Tx) (*access.User, error) {
-			acc = accepted{user: *s.newOIDCUser("", "", in.id)}
+			acc = accepted{user: *s.newOIDCUser("", nil, in.id)}
 			commit, admitErr := s.admittedIn(r.oidc.Binding, in.admits)
 			if admitErr != nil {
 				return nil, admitErr

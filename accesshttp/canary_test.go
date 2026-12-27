@@ -35,7 +35,7 @@ func TestRequestBytesReachNoLogOrAnswer(t *testing.T) {
 		serve func(t *testing.T, e *env) *httptest.ResponseRecorder
 	}{
 		{"passkey_login_client_data", envOptions{passkeys: true}, func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			e.createUser(t, "alice@home", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			dev := e.enrol(t, "alice@home")
 			id, options := e.begin(t, "authLoginPasskeyBegin", "", "")
 			rt := e.route(t, "authLoginPasskeyFinish")
@@ -125,7 +125,7 @@ func TestRequestBytesReachNoLogOrAnswer(t *testing.T) {
 			return w
 		}},
 		{"password_sign_in", envOptions{}, func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			e.createUser(t, "alice@home", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			rt := e.route(t, "authLoginPassword")
 			return do(rt, request(rt, jsonBody(t, map[string]string{"username": canary + " x", "password": canary})))
 		}},

@@ -139,7 +139,7 @@ func TestStepUpOfferIsAdmissionOIDC(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f, _ := admitFixture(t, tc.provider)
-			u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+			u := mustUser(t, f.mem, "alice@home", userRights)
 			if !tc.link.IsZero() {
 				linkIdentity(t, f.mem, u, tc.link)
 			}

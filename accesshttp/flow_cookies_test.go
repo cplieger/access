@@ -86,7 +86,7 @@ func TestSignInClearsTheFlowCookies(t *testing.T) {
 	t.Run("single_sign_on", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, "bob@home", access.RoleUser)
+		e.createUser(t, "bob@home", userRights)
 		e.linkUser(t, "bob@home", idpIdentity(testIssuer))
 		b := e.signedInBrowser(t, "alice@home")
 		b.jar.SetCookies(b.app, []*http.Cookie{{Name: e.pendingCookieName(), Value: "held"}})

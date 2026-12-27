@@ -358,7 +358,7 @@ func passkeysUnavailable(t *testing.T, wire func(*account.Config)) {
 	// with a *ratelimit.RefusedError.
 	oneRequest := func(c *ratelimit.Config) { c.Request = ratelimit.Rate{Limit: 1, Window: time.Hour} }
 	p := newPW(t, pwOptions{limiter: oneRequest, edit: wire})
-	open := newPW(t, pwOptions{edit: wire, rules: rulesWith(func(r *account.Rules) { r.Registration = account.RegistrationOpen })})
+	open := newPW(t, pwOptions{edit: wire, rules: rulesWith(func(r *account.Rules) { r.Registration, r.RegistrationRights = account.RegistrationOpen, signUpRights })})
 	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	pr, _ := p.signedInVia(t, u, access.MethodPassword)
 	origin, err := access.ParseOrigin("https://" + rpID)
@@ -450,7 +450,7 @@ func TestPasskeysManagedWhileUnwired(t *testing.T) {
 	t.Run("delete_cascade", func(t *testing.T) {
 		carol := passwordUser(t, p.mem, p.hasher, "carol@home", goodPassword)
 		addPasskey(t, p.mem, carol, rpID)
-		admin := mustUser(t, p.mem, "root@home", access.RoleAdmin)
+		admin := mustUser(t, p.mem, "root@home", adminRights)
 		adminPr, _ := p.signedInVia(t, admin, access.MethodPassword)
 		if err := p.svc.DeleteUser(t.Context(), adminPr, carol.ID); err != nil {
 			t.Fatalf("DeleteUser = %v", err)

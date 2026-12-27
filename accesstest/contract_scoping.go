@@ -204,7 +204,7 @@ func (c *contract) liveTokens(t *testing.T) {
 	mustToken(t, s, newToken(access.PurposeSetup, now.Add(time.Hour)))
 	for _, p := range []access.TokenPurpose{access.PurposeInvite, purposeApp} {
 		tok := newToken(p, now.Add(time.Hour))
-		tok.Role = access.RoleAdmin
+		tok.Rights = []string{"write", "read"}
 		mustToken(t, s, tok)
 		live[p] = tok
 		mustToken(t, s, newToken(p, now))
@@ -216,14 +216,17 @@ func (c *contract) liveTokens(t *testing.T) {
 	for i := range got {
 		g := &got[i]
 		w, ok := live[g.Purpose]
-		if !ok || !g.Hash.Equal(w.Hash) || g.Role != w.Role || !g.ExpiresAt.Equal(w.ExpiresAt) {
+		if !ok || !g.Hash.Equal(w.Hash) || !slices.Equal(g.Rights, w.Rights) || !g.ExpiresAt.Equal(w.ExpiresAt) {
 			t.Errorf("listed %v, want the live %s token as written", g, g.Purpose)
 		}
 	}
-	got[0].Purpose, got[0].Role = mutated, mutated
+	got[0].Purpose = mutated
+	if len(got[0].Rights) > 0 {
+		got[0].Rights[0] = mutated
+	}
 	again, _ := s.LiveOneTimeTokens(ctx, []access.TokenPurpose{access.PurposeInvite, purposeApp}, now)
 	for i := range again {
-		if g := &again[i]; g.Purpose == mutated || g.Role == mutated {
+		if g := &again[i]; g.Purpose == mutated || slices.Contains(g.Rights, mutated) {
 			t.Error("mutating a listed token changed the store")
 		}
 	}

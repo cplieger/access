@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -50,7 +51,7 @@ func newAdminWorld(t *testing.T, o options, policy account.Policy) *adminWorld {
 	fs := newFaultStore()
 	o.store = fs
 	f := newFixture(t, keyOptions(o, policy))
-	w := &adminWorld{f: f, fs: fs, root: mustOwner(t, f.mem, "root@home"), alice: mustUser(t, f.mem, "alice@home", access.RoleUser)}
+	w := &adminWorld{f: f, fs: fs, root: mustOwner(t, f.mem, "root@home"), alice: mustUser(t, f.mem, "alice@home", userRights)}
 	w.pr = f.sessionPrincipal(t, w.root, time.Now())
 	return w
 }
@@ -91,16 +92,16 @@ func TestUpdateUser(t *testing.T) {
 		for n := 1; n <= 4; n++ {
 			w := newAdminWorld(t, options{}, nil)
 			w.f.sessionPrincipal(t, w.alice, time.Now())
-			w.f.mint(t, account.OutOfBand("socket"), w.alice.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
+			w.f.mint(t, account.OutOfBand("socket"), w.alice.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
 			before := w.f.events.all()
 			w.fs.failWrite(n)
-			got, err := w.f.svc.UpdateUser(t.Context(), w.pr, w.alice.ID, account.UserChange{Role: new(access.RoleAdmin), Enabled: new(false)})
+			got, err := w.f.svc.UpdateUser(t.Context(), w.pr, w.alice.ID, account.UserChange{Rights: new(adminRights), Enabled: new(false)})
 			w.fs.failWrite(0)
 			if !errors.Is(err, access.ErrAuthBackend) || got != nil {
 				t.Errorf("write %d failing: UpdateUser = %v, %v; want ErrAuthBackend and no user", n, got, err)
 			}
-			if u := stored(t, w.f, w.alice.ID); u.Role != access.RoleUser || !u.Enabled {
-				t.Errorf("write %d failing: alice is %s, enabled %t; want both old values", n, u.Role, u.Enabled)
+			if u := stored(t, w.f, w.alice.ID); u.May(access.RightUsers) || !u.Enabled {
+				t.Errorf("write %d failing: alice is %s, enabled %t; want both old values", n, u.Rights, u.Enabled)
 			}
 			if len(sessionsOf(t, w.f.mem, w.alice.ID)) != 1 || len(keysOf(t, w.f.mem, w.alice.ID)) != 1 {
 				t.Errorf("write %d failing: alice's session or key is gone", n)
@@ -112,19 +113,19 @@ func TestUpdateUser(t *testing.T) {
 	})
 	t.Run("combined_user_set", func(t *testing.T) {
 		t.Parallel()
-		pol := &recordingPolicy{inner: account.RolePolicy{}}
+		pol := &recordingPolicy{inner: account.RightsPolicy{}}
 		w := newAdminWorld(t, options{}, pol)
-		ann := mustUser(t, w.f.mem, "ann@home", access.RoleAdmin)
-		if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, ann.ID, account.UserChange{Role: new(access.RoleUser), Enabled: new(false)}); err != nil {
+		ann := mustUser(t, w.f.mem, "ann@home", adminRights)
+		if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, ann.ID, account.UserChange{Rights: new(userRights), Enabled: new(false)}); err != nil {
 			t.Fatalf("demote and disable ann = %v", err)
 		}
 		ds := pol.taken()
-		if len(ds) != 2 || ds[0].Op != account.OpSetRole || ds[1].Op != account.OpSetEnabled {
-			t.Fatalf("decisions = %+v, want OpSetRole then OpSetEnabled", ds)
+		if len(ds) != 2 || ds[0].Op != account.OpSetRights || ds[1].Op != account.OpSetEnabled {
+			t.Fatalf("decisions = %+v, want OpSetRights then OpSetEnabled", ds)
 		}
 		for _, u := range ds[1].Users {
-			if u.ID == ann.ID && u.Role != access.RoleUser {
-				t.Errorf("OpSetEnabled saw ann as %s, want the demotion applied", u.Role)
+			if u.ID == ann.ID && u.May(access.RightUsers) {
+				t.Errorf("OpSetEnabled saw ann as %s, want the demotion applied", u.Rights)
 			}
 		}
 	})
@@ -147,36 +148,36 @@ func TestUpdateUser(t *testing.T) {
 			t.Fatalf("Users = %v", err)
 		}
 		i := slices.IndexFunc(rows, func(r account.ListedUser) bool { return r.User.ID == w.alice.ID })
-		if i < 0 || !rows[i].User.UpdatedAt.Equal(got.UpdatedAt) || rows[i].User.Enabled || got.Enabled || rows[i].User.Role != got.Role {
+		if i < 0 || !rows[i].User.UpdatedAt.Equal(got.UpdatedAt) || rows[i].User.Enabled || got.Enabled || !slices.Equal(rows[i].User.Rights, got.Rights) {
 			t.Errorf("returned %+v, want the Users row %+v", got, rows)
 		}
 	})
 	t.Run("policy_before_existence", func(t *testing.T) {
 		t.Parallel()
-		pol := &recordingPolicy{inner: account.RolePolicy{}}
+		pol := &recordingPolicy{inner: account.RightsPolicy{}}
 		w := newAdminWorld(t, options{}, pol)
 		up := w.f.sessionPrincipal(t, w.alice, time.Now())
-		same := account.UserChange{Role: new(access.RoleAdmin), Enabled: new(true)}
+		same := account.UserChange{Rights: new(adminRights), Enabled: new(true)}
 		for name, id := range map[string]int64{"existing": w.root.ID, "missing": 9999} {
 			got, err := w.f.svc.UpdateUser(t.Context(), up, id, same)
 			if !errors.Is(err, account.ErrPolicyRefused) || got != nil {
 				t.Errorf("%s: a RoleUser's all-equal UpdateUser = %v, %v; want ErrPolicyRefused and no user", name, got, err)
 			}
 		}
-		if ds := pol.taken(); len(ds) != 2 || ds[0].Op != account.OpSetRole || ds[1].Op != account.OpSetRole || (ds[0].Target == nil) == (ds[1].Target == nil) {
-			t.Errorf("decisions = %d, want one OpSetRole with the admin and one with a nil Target", len(ds))
+		if ds := pol.taken(); len(ds) != 2 || ds[0].Op != account.OpSetRights || ds[1].Op != account.OpSetRights || (ds[0].Target == nil) == (ds[1].Target == nil) {
+			t.Errorf("decisions = %d, want one OpSetRights with the admin and one with a nil Target", len(ds))
 		}
 		w.fs.resetRecord()
 		events := len(w.f.events.all())
-		got, err := w.f.svc.UpdateUser(t.Context(), w.pr, w.alice.ID, account.UserChange{Role: new(access.RoleUser), Enabled: new(true)})
+		got, err := w.f.svc.UpdateUser(t.Context(), w.pr, w.alice.ID, account.UserChange{Rights: new(userRights), Enabled: new(true)})
 		if err != nil || got.ID != w.alice.ID {
 			t.Errorf("an admin's all-equal UpdateUser = %v, %v; want alice", got, err)
 		}
 		if ws := writesOf(w.fs); len(ws) != 0 {
 			t.Errorf("an all-equal UpdateUser wrote %v", ws)
 		}
-		if ds := pol.taken()[2:]; len(ds) != 2 || ds[0].Op != account.OpSetRole || ds[1].Op != account.OpSetEnabled {
-			t.Errorf("the all-equal call asked %+v, want OpSetRole and OpSetEnabled", ds)
+		if ds := pol.taken()[2:]; len(ds) != 2 || ds[0].Op != account.OpSetRights || ds[1].Op != account.OpSetEnabled {
+			t.Errorf("the all-equal call asked %+v, want OpSetRights and OpSetEnabled", ds)
 		}
 		if n := len(w.f.events.all()); n != events {
 			t.Errorf("an all-equal UpdateUser emitted %d events", n-events)
@@ -189,8 +190,8 @@ func TestUpdateUser(t *testing.T) {
 		t.Parallel()
 		w := newAdminWorld(t, options{}, nil)
 		sp := w.f.sessionPrincipal(t, w.alice, time.Now())
-		key := w.f.mint(t, account.OutOfBand("socket"), w.alice.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
-		if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, w.alice.ID, account.UserChange{Role: new(access.RoleAdmin)}); err != nil {
+		key := w.f.mint(t, account.OutOfBand("socket"), w.alice.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
+		if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, w.alice.ID, account.UserChange{Rights: new(adminRights)}); err != nil {
 			t.Fatalf("promote alice = %v", err)
 		}
 		if n := len(sessionsOf(t, w.f.mem, w.alice.ID)); n != 0 {
@@ -199,9 +200,9 @@ func TestUpdateUser(t *testing.T) {
 		if !slices.Contains(keyIDs(keysOf(t, w.f.mem, w.alice.ID)), key.key.ID) {
 			t.Error("a role change deleted alice's key")
 		}
-		evs := eventsOf(w.f.events, account.EventRoleChanged)
+		evs := eventsOf(w.f.events, account.EventRightsChanged)
 		if len(evs) != 1 || evs[0].UserID != w.alice.ID || !slices.Equal(evs[0].SessionIDs, []string{sp.SessionID}) || evs[0].Actor.SessionID != w.pr.SessionID {
-			t.Errorf("EventRoleChanged = %+v, want one for alice naming her session and the admin", evs)
+			t.Errorf("EventRightsChanged = %+v, want one for alice naming her session and the admin", evs)
 		}
 	})
 }
@@ -279,11 +280,11 @@ func TestPolicyBeforeExistence(t *testing.T) {
 
 func TestDisableDeletesKeysAndSessions(t *testing.T) {
 	t.Parallel()
-	w := newAdminWorld(t, options{}, account.RolePolicy{})
+	w := newAdminWorld(t, options{}, account.RightsPolicy{})
 	s1 := w.f.sessionPrincipal(t, w.alice, time.Now())
 	s2 := w.f.sessionPrincipal(t, w.alice, time.Now())
-	k1 := w.f.mint(t, account.As(s1), w.alice.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
-	k2 := w.f.mint(t, account.OutOfBand("socket"), w.alice.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
+	k1 := w.f.mint(t, account.As(s1), w.alice.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
+	k2 := w.f.mint(t, account.OutOfBand("socket"), w.alice.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
 	if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, w.alice.ID, account.UserChange{Enabled: new(false)}); err != nil {
 		t.Fatalf("disable alice = %v", err)
 	}
@@ -317,7 +318,7 @@ func TestDisableDeletesKeysAndSessions(t *testing.T) {
 // issued. run makes it and answers who made it.
 type inviteCase struct {
 	run       func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error)
-	role      access.Role
+	role      []string
 	endKeys   bool // Rules.RevokeKeysOnCredentialChange
 	withdrawn bool
 }
@@ -354,14 +355,14 @@ func inviteCases() map[string]inviteCase {
 	deleteUser := func(ctx context.Context, w *adminWorld, id int64) error { return w.f.svc.DeleteUser(ctx, w.pr, id) }
 	keep := account.TemporaryPasswordOptions{KeepKeys: true}
 	return map[string]inviteCase{
-		"disable_admin": {role: access.RoleAdmin, withdrawn: true, run: byRoot(updateWith(account.UserChange{Enabled: new(false)}))},
-		"demote_admin":  {role: access.RoleAdmin, withdrawn: true, run: byRoot(updateWith(account.UserChange{Role: new(access.RoleUser)}))},
-		"delete_admin":  {role: access.RoleAdmin, withdrawn: true, run: byRoot(deleteUser)},
-		"rename_admin":  {role: access.RoleAdmin, run: byRoot(updateWith(account.UserChange{Username: new("renamed@home")}))},
-		"disable_user":  {role: access.RoleUser, run: byRoot(updateWith(account.UserChange{Enabled: new(false)}))},
-		"promote_user":  {role: access.RoleUser, run: byRoot(updateWith(account.UserChange{Role: new(access.RoleAdmin)}))},
-		"delete_user":   {role: access.RoleUser, run: byRoot(deleteUser)},
-		"remove_owner": {role: access.RoleAdmin, withdrawn: true, run: func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
+		"disable_admin": {role: adminRights, withdrawn: true, run: byRoot(updateWith(account.UserChange{Enabled: new(false)}))},
+		"demote_admin":  {role: adminRights, withdrawn: true, run: byRoot(updateWith(account.UserChange{Rights: new(userRights)}))},
+		"delete_admin":  {role: adminRights, withdrawn: true, run: byRoot(deleteUser)},
+		"rename_admin":  {role: adminRights, run: byRoot(updateWith(account.UserChange{Username: new("renamed@home")}))},
+		"disable_user":  {role: userRights, run: byRoot(updateWith(account.UserChange{Enabled: new(false)}))},
+		"promote_user":  {role: userRights, run: byRoot(updateWith(account.UserChange{Rights: new(adminRights)}))},
+		"delete_user":   {role: userRights, run: byRoot(deleteUser)},
+		"remove_owner": {role: adminRights, withdrawn: true, run: func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
 			target.Owner = true
 			if err := w.f.mem.UpdateUser(t.Context(), target); err != nil {
 				t.Fatalf("UpdateUser: %v", err)
@@ -369,24 +370,24 @@ func inviteCases() map[string]inviteCase {
 			_, err := w.f.svc.SetOwner(t.Context(), account.As(w.pr), target.ID, false)
 			return actorOf(w.pr), err
 		}},
-		"temporary_password":              {role: access.RoleAdmin, withdrawn: true, run: byHost(issue(account.TemporaryPasswordOptions{}))},
-		"temporary_password_keeping_keys": {role: access.RoleAdmin, run: byHost(issue(keep))},
-		"temporary_password_of_a_user":    {role: access.RoleUser, run: byHost(issue(account.TemporaryPasswordOptions{}))},
-		"relink":                          {role: access.RoleAdmin, withdrawn: true, run: byHost(relink(account.TemporaryPasswordOptions{}))},
-		"relink_keeping_keys":             {role: access.RoleAdmin, run: byHost(relink(keep))},
-		"unlink": {role: access.RoleAdmin, withdrawn: true, run: func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
+		"temporary_password":              {role: adminRights, withdrawn: true, run: byHost(issue(account.TemporaryPasswordOptions{}))},
+		"temporary_password_keeping_keys": {role: adminRights, run: byHost(issue(keep))},
+		"temporary_password_of_a_user":    {role: userRights, run: byHost(issue(account.TemporaryPasswordOptions{}))},
+		"relink":                          {role: adminRights, withdrawn: true, run: byHost(relink(account.TemporaryPasswordOptions{}))},
+		"relink_keeping_keys":             {role: adminRights, run: byHost(relink(keep))},
+		"unlink": {role: adminRights, withdrawn: true, run: func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error) {
 			target.PasswordHash = someHash // what the target signs in with once unlinked
 			linkIdentity(t, w.f.mem, target, access.OIDCIdentity{Issuer: "https://idp.example", Subject: "target"})
 			return actorOf(w.pr), w.f.svc.AdminUnlinkOIDC(t.Context(), account.As(w.pr), target.ID)
 		}},
-		"reset_second_factor": {role: access.RoleAdmin, withdrawn: true, run: byHost(func(t *testing.T, w *adminWorld, host account.Actor, target *access.User) error {
+		"reset_second_factor": {role: adminRights, withdrawn: true, run: byHost(func(t *testing.T, w *adminWorld, host account.Actor, target *access.User) error {
 			if err := w.f.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: target.ID, Hash: someHash}); err != nil {
 				t.Fatalf("SetRecoveryCode: %v", err)
 			}
 			return w.f.svc.ResetSecondFactor(t.Context(), host, target.ID)
 		})},
-		"password_change_ending_keys":  {role: access.RoleAdmin, endKeys: true, withdrawn: true, run: setPassword},
-		"password_change_keeping_keys": {role: access.RoleAdmin, run: setPassword},
+		"password_change_ending_keys":  {role: adminRights, endKeys: true, withdrawn: true, run: setPassword},
+		"password_change_keeping_keys": {role: adminRights, run: setPassword},
 	}
 }
 
@@ -402,12 +403,12 @@ func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, 
 	}}, nil)
 	target = mustUser(t, w.f.mem, "target", c.role)
 	issuer := w.pr
-	if c.role == access.RoleAdmin {
+	if slices.Equal(c.role, adminRights) {
 		issuer = w.f.sessionPrincipal(t, target, time.Now())
 	}
 	// A mint rotates its session, so root mints from another one than w.pr.
 	minter := w.f.sessionPrincipal(t, w.root, time.Now())
-	key := w.f.mint(t, account.As(minter), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
+	key := w.f.mint(t, account.As(minter), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers}})
 	invite := func(p access.Principal, u account.NewUser) access.Secret {
 		t.Helper()
 		tok, err := w.f.svc.CreateInvite(t.Context(), p, u, 0)
@@ -416,9 +417,9 @@ func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, 
 		}
 		return tok.Plaintext
 	}
-	own = invite(issuer, account.NewUser{Username: "own@home", Role: access.RoleAdmin})
-	other = invite(w.pr, account.NewUser{Username: "other@home"})
-	keyed = invite(key.p, account.NewUser{Username: "keyed@home"})
+	own = invite(issuer, account.NewUser{Username: "own@home", Rights: adminRights})
+	other = invite(w.pr, account.NewUser{Username: "other@home", Rights: userRights})
+	keyed = invite(key.p, account.NewUser{Username: "keyed@home", Rights: userRights})
 	return w, target, own, other, keyed
 }
 
@@ -450,16 +451,16 @@ func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 			if _, err := w.f.accept(t, keyed); err != nil {
 				t.Errorf("another admin's key-issued invite after %s = %v, want it accepted", name, err)
 			}
-			var roles []access.Role
+			var withdrawn []string
 			for _, ev := range eventsOf(w.f.events, account.EventInviteRevoked) {
-				roles = append(roles, ev.Role)
+				withdrawn = append(withdrawn, strings.Join(ev.Removed, " "))
 				if ev.Actor != by {
 					t.Errorf("EventInviteRevoked = %+v, want it by %+v", ev, by)
 				}
 			}
-			slices.Sort(roles)
-			if want := []access.Role{access.RoleAdmin, access.RoleUser}; tc.withdrawn && !slices.Equal(roles, want) || !tc.withdrawn && roles != nil {
-				t.Errorf("EventInviteRevoked for roles %v after %s, want one per invite withdrawn: %t", roles, name, tc.withdrawn)
+			slices.Sort(withdrawn)
+			if want := slices.Sorted(slices.Values([]string{strings.Join(adminRights, " "), strings.Join(userRights, " ")})); tc.withdrawn && !slices.Equal(withdrawn, want) || !tc.withdrawn && withdrawn != nil {
+				t.Errorf("EventInviteRevoked for rights %q after %s, want one per invite withdrawn: %t", withdrawn, name, tc.withdrawn)
 			}
 		})
 		if !tc.withdrawn {
@@ -502,15 +503,15 @@ func TestDisableUserRevokesMintedKeys(t *testing.T) {
 		t.Run(op, func(t *testing.T) {
 			t.Parallel()
 			w := newAdminWorld(t, options{}, nil)
-			holder := mustUser(t, w.f.mem, "holder", access.RoleAdmin)
+			holder := mustUser(t, w.f.mem, "holder", adminRights)
 			op1 := w.f.sessionPrincipal(t, holder, time.Now())
-			root := w.f.mint(t, account.As(op1), holder.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers, scopeKeys}})
-			child := w.f.mint(t, account.As(root.p), holder.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
-			invite, err := w.f.svc.CreateInvite(t.Context(), child.p, account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
+			root := w.f.mint(t, account.As(op1), holder.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers, scopeKeys}})
+			child := w.f.mint(t, account.As(root.p), holder.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers}})
+			invite, err := w.f.svc.CreateInvite(t.Context(), child.p, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite from the child = %v", err)
 			}
-			if _, err := w.f.svc.CreateInvite(t.Context(), root.p, account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0); err != nil {
+			if _, err := w.f.svc.CreateInvite(t.Context(), root.p, account.NewUser{Username: "invitee@home", Rights: userRights}, 0); err != nil {
 				t.Fatalf("CreateInvite from the root = %v", err)
 			}
 			seedToken(t, w.f.mem, access.PurposeInvite, 0, time.Hour)
@@ -555,7 +556,7 @@ func TestSingleOwnerRefusesAdminOps(t *testing.T) {
 	w := newAdminWorld(t, options{}, account.SingleOwnerPolicy{})
 	ops := map[string]func() error{
 		"CreateUser": func() error {
-			_, err := w.f.svc.CreateUser(t.Context(), account.As(w.pr), account.NewUser{Username: "second@home"})
+			_, err := w.f.svc.CreateUser(t.Context(), account.As(w.pr), account.NewUser{Username: "second@home", Rights: userRights})
 			return err
 		},
 		"UpdateUser": func() error {
@@ -564,7 +565,7 @@ func TestSingleOwnerRefusesAdminOps(t *testing.T) {
 		},
 		"DeleteUser": func() error { return w.f.svc.DeleteUser(t.Context(), w.pr, w.alice.ID) },
 		"CreateInvite": func() error {
-			_, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
+			_, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
 			return err
 		},
 	}
@@ -624,18 +625,18 @@ func TestUserAdminRereadsTheSession(t *testing.T) {
 	t.Parallel()
 	writes := map[string]func(t *testing.T, w *adminWorld, p access.Principal, invite string) error{
 		"CreateInvite": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
-			_, err := w.f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "late@home", Role: access.RoleAdmin}, 0)
+			_, err := w.f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "late@home", Rights: adminRights}, 0)
 			return err
 		},
 		"RevokeInvite": func(t *testing.T, w *adminWorld, p access.Principal, invite string) error {
 			return w.f.svc.RevokeInvite(t.Context(), p, invite)
 		},
 		"CreateUser": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
-			_, err := w.f.svc.CreateUser(t.Context(), account.As(p), account.NewUser{Username: "late@home", Role: access.RoleAdmin})
+			_, err := w.f.svc.CreateUser(t.Context(), account.As(p), account.NewUser{Username: "late@home", Rights: adminRights})
 			return err
 		},
 		"UpdateUser": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
-			_, err := w.f.svc.UpdateUser(t.Context(), p, w.alice.ID, account.UserChange{Role: new(access.RoleAdmin)})
+			_, err := w.f.svc.UpdateUser(t.Context(), p, w.alice.ID, account.UserChange{Rights: new(adminRights)})
 			return err
 		},
 		"DeleteUser": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
@@ -654,7 +655,7 @@ func TestUserAdminRereadsTheSession(t *testing.T) {
 	}
 	invited := func(t *testing.T, w *adminWorld) string {
 		t.Helper()
-		invite, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "colleague@home"}, 0)
+		invite, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "colleague@home", Rights: userRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite from root's session = %v", err)
 		}
@@ -687,7 +688,7 @@ func TestUserAdminRereadsTheSession(t *testing.T) {
 			t.Run(name+"_"+ended, func(t *testing.T) {
 				t.Parallel()
 				w := setup(t, options{})
-				ann := mustUser(t, w.f.mem, "ann@home", access.RoleAdmin)
+				ann := mustUser(t, w.f.mem, "ann@home", adminRights)
 				p := w.f.sessionPrincipal(t, ann, time.Now())
 				if err := end(t, w, ann, p); err != nil {
 					t.Fatalf("end ann's session = %v", err)
@@ -706,14 +707,14 @@ func TestUserAdminRereadsTheSession(t *testing.T) {
 	t.Run("demoted_keeping_the_session", func(t *testing.T) {
 		t.Parallel()
 		w := newAdminWorld(t, options{}, nil)
-		ann := mustUser(t, w.f.mem, "ann@home", access.RoleAdmin)
+		ann := mustUser(t, w.f.mem, "ann@home", adminRights)
 		p := w.f.sessionPrincipal(t, ann, time.Now())
 		demoted := stored(t, w.f, ann.ID)
-		demoted.Role = access.RoleUser
+		demoted.Rights = userRights
 		if err := w.f.mem.UpdateUser(t.Context(), demoted); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
-		_, err := w.f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "late@home", Role: access.RoleAdmin}, 0)
+		_, err := w.f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "late@home", Rights: adminRights}, 0)
 		if pe, ok := errors.AsType[*account.PolicyError](err); !ok || pe.Op != account.OpInvite {
 			t.Errorf("CreateInvite from ann's session after her demotion = %v, want the Policy's OpInvite refusal", err)
 		}

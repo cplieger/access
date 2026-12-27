@@ -44,25 +44,25 @@ var wantClasses = map[string]struct {
 	"authPasskeyRegisterFinish": {open: ClassRecentAuth}, "authPasskeyRename": {open: ClassSession}, "authPasskeyRemove": {open: ClassRecentAuth},
 	"authWebAuthnSignals": {open: ClassSession}, "authSessions": {open: ClassSession}, "authSessionRename": {open: ClassSession},
 	"authSessionRevoke": {open: ClassSession}, "authSessionsRevokeOthers": {open: ClassRecentAuth},
-	"authKeys":                    {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
-	"authKeyCreate":               {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "keys"},
-	"authKeyRename":               {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
+	"authKeys":                    {open: ClassSession, scoped: ClassKeyRight, scope: "keys"},
+	"authKeyCreate":               {open: ClassRecentAuth, scoped: ClassRecentOrKeyRight, scope: "keys"},
+	"authKeyRename":               {open: ClassSession, scoped: ClassKeyRight, scope: "keys"},
 	"authKeyRotate":               {open: ClassRecentAuth},
-	"authKeyRevoke":               {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
-	"authAdminUsers":              {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminUserCreate":         {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminUserUpdate":         {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminUserDelete":         {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminOIDCUnlink":         {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authKeyRevoke":               {open: ClassSession, scoped: ClassKeyRight, scope: "keys"},
+	"authAdminUsers":              {open: ClassSession, scoped: ClassKeyRight, scope: "admin"},
+	"authAdminUserCreate":         {open: ClassRecentAuth, scoped: ClassRecentOrKeyRight, scope: "users"},
+	"authAdminUserUpdate":         {open: ClassRecentAuth, scoped: ClassRecentOrKeyRight, scope: "users"},
+	"authAdminUserDelete":         {open: ClassRecentAuth, scoped: ClassRecentOrKeyRight, scope: "users"},
+	"authAdminOIDCUnlink":         {open: ClassRecentAuth, scoped: ClassRecentOrKeyRight, scope: "users"},
 	"authAdminOwner":              {open: ClassRecentAuth, scoped: ClassRecentAuth},
-	"authAdminSSOReadiness":       {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminSSOReadiness":       {open: ClassSession, scoped: ClassKeyRight, scope: "admin"},
 	"authAdminSSOApply":           {open: ClassRecentAuth, scoped: ClassRecentAuth},
-	"authAdminInvite":             {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminInviteRevoke":       {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminKeys":               {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminKeyRevoke":          {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminTokens":             {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminSecurityLog":        {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminInvite":             {open: ClassRecentAuth, scoped: ClassRecentOrKeyRight, scope: "users"},
+	"authAdminInviteRevoke":       {open: ClassRecentAuth, scoped: ClassRecentOrKeyRight, scope: "users"},
+	"authAdminKeys":               {open: ClassSession, scoped: ClassKeyRight, scope: "admin"},
+	"authAdminKeyRevoke":          {open: ClassSession, scoped: ClassKeyRight, scope: "admin"},
+	"authAdminTokens":             {open: ClassSession, scoped: ClassKeyRight, scope: "admin"},
+	"authAdminSecurityLog":        {open: ClassSession, scoped: ClassKeyRight, scope: "admin"},
 	"authWellKnownChangePassword": {open: ClassPublic}, "authWellKnownPasskeyEndpoints": {open: ClassPublic},
 }
 
@@ -131,10 +131,10 @@ func TestDescriptorQueryTable(t *testing.T) {
 func TestCodesOrder(t *testing.T) {
 	authCodes := []errcode.Code{access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeAccountsUnavailable}
 	refusals := map[Class][]errcode.Code{
-		ClassSession:       {access.CodePersonRequired},
-		ClassRecentAuth:    {access.CodePersonRequired, access.CodeRecentAuthRequired},
-		ClassKeyScope:      {access.CodeScopeRequired},
-		ClassKeyPermission: {access.CodeRecentAuthRequired, access.CodeScopeRequired},
+		ClassSession:          {access.CodePersonRequired},
+		ClassRecentAuth:       {access.CodePersonRequired, access.CodeRecentAuthRequired},
+		ClassKeyRight:         {access.CodeRightRequired},
+		ClassRecentOrKeyRight: {access.CodeRecentAuthRequired, access.CodeRightRequired},
 	}
 	order := access.Codes()
 	for _, dc := range []DescriptorConfig{{}, {Prefix: "/p", OIDCPrefix: "/o", AdminScope: "a", ManageUsersScope: "u", CreateKeysScope: "k"}} {
@@ -219,7 +219,6 @@ func TestDescriptorsEqualsNewRoutes(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t, envOptions{edit: func(c *account.Config) {
-				c.AdminScope, c.ManageUsersScope, c.CreateKeysScope = tc.dc.AdminScope, tc.dc.ManageUsersScope, tc.dc.CreateKeysScope
 			}})
 			h, err := New(Config{
 				Account: e.svc, Errors: func(http.ResponseWriter, *http.Request, access.Error) {},

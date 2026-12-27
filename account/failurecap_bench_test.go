@@ -76,7 +76,7 @@ func BenchmarkPruneAtBound(b *testing.B) {
 	ctx := b.Context()
 	err := p.mem.Update(ctx, func(tx account.Tx) error {
 		for i := range users {
-			if err := tx.CreateUser(ctx, &access.User{Username: fmt.Sprintf("user%d@home", i), Role: access.RoleUser, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle()}); err != nil {
+			if err := tx.CreateUser(ctx, &access.User{Username: fmt.Sprintf("user%d@home", i), Rights: userRights, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle()}); err != nil {
 				return err
 			}
 		}

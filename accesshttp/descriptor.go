@@ -18,10 +18,12 @@ const (
 	ClassPublic     Class = "public"
 	ClassSession    Class = "session"
 	ClassRecentAuth Class = "recent_auth"
-	ClassKeyScope   Class = "key_scope" // Scope names the required key scope; a session also passes
-	// ClassKeyPermission: a key carrying Scope, or a session under
-	// recent auth (account.Service.RequireKeyPermission).
-	ClassKeyPermission Class = "key_permission"
+	// ClassKeyRight: a session, or a key with Right on itself and its user
+	// (account.Service.RequireKeyRight).
+	ClassKeyRight Class = "key_right"
+	// ClassRecentOrKeyRight: ClassKeyRight with a recent sign-in for a session
+	// (account.Service.RequireRecentOrKeyRight).
+	ClassRecentOrKeyRight Class = "recent_or_key_right"
 )
 
 // Kind is how a route answers: JSON bodies, or a redirect.
@@ -115,7 +117,7 @@ type Descriptor struct {
 	Method   string       // GET, POST, or DELETE with no body; every GET route but authOIDCCallback also answers HEAD
 	Path     string       // full path including the configured prefix
 	Class    Class
-	Scope    string // ClassKeyScope and ClassKeyPermission only
+	Right    string // what a key needs on ClassKeyRight and ClassRecentOrKeyRight; the operation asks a session's user itself
 	Kind     Kind
 	Doc      string      // one present-tense sentence saying what the route does
 	Resend   ResendClass // what a second send does; empty on a GET route
@@ -159,17 +161,6 @@ type Descriptor struct {
 	// read; the client calls none.
 	WellKnown bool
 }
-
-// scopeRule names the Account scope that opens a route to keys; the zero
-// value keeps the spec's own class.
-type scopeRule int
-
-const (
-	scopeAdmin   scopeRule = iota + 1 // key_scope with AdminScope when set, else session
-	scopeOwnKeys                      // key_scope with CreateKeysScope when set, else session
-	scopeUsers                        // key_permission with ManageUsersScope when set, else recent_auth
-	scopeKeys                         // key_permission with CreateKeysScope when set, else recent_auth
-)
 
 // pathID is the kind of a route's {id} path value.
 type pathID int
@@ -272,7 +263,7 @@ type routeSpec struct {
 	audit                    string // the access.AuditEvent kind prefix; "" is the route's name
 	class                    Class
 	resend                   ResendClass
-	scope                    scopeRule
+	right                    string // Descriptor.Right
 	pathID                   pathID
 	success                  int // the status the route writes; a JSON route's refusal carries its code's
 	// cer is set where the body is a credential, a WebAuthn finish, or may
@@ -361,25 +352,26 @@ var specs = []routeSpec{
 	{name: "authSessionRename", method: http.MethodPost, path: "/sessions/{id}/rename", doc: "Renames one of the account's sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathSession, request: typeOf[NameRequest](), op: "RenameSession", serve: serveSessionRename, resend: ResendConverging},
 	{name: "authSessionRevoke", method: http.MethodDelete, path: "/sessions/{id}", doc: "Ends one of the account's sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathSession, setsSession: true, op: "RevokeSession", serve: serveSessionRevoke, resend: ResendConverging},
 	{name: "authSessionsRevokeOthers", method: http.MethodPost, path: "/sessions/revoke-others", doc: "Ends every session of the account but the current one.", success: http.StatusNoContent, class: ClassRecentAuth, op: "RevokeOtherSessions", serve: serveSessionsRevokeOthers, resend: ResendConverging},
-	{name: "authKeys", method: http.MethodGet, path: "/apikeys", doc: "Lists the account's API keys.", success: http.StatusOK, scope: scopeOwnKeys, response: typeOf[KeyView](), array: true, op: "APIKeys", serve: serveKeys},
-	{name: "authKeyCreate", method: http.MethodPost, path: "/apikeys", doc: "Creates an API key and answers its secret once.", success: http.StatusCreated, scope: scopeKeys, request: typeOf[NewKeyRequest](), response: typeOf[KeyCreatedResponse](), setsSession: true, op: "CreateAPIKey", fullSignIn: true, serve: serveKeyCreate, resend: ResendConverging},
-	{name: "authKeyRename", method: http.MethodPost, path: "/apikeys/{id}/rename", doc: "Renames one of the account's API keys.", success: http.StatusNoContent, scope: scopeOwnKeys, pathID: pathInt, request: typeOf[NameRequest](), op: "RenameAPIKey", serve: serveKeyRename, resend: ResendConverging},
+	{name: "authKeys", method: http.MethodGet, path: "/apikeys", doc: "Lists the account's API keys.", success: http.StatusOK, class: ClassKeyRight, right: access.RightAPIKeys, response: typeOf[KeyView](), array: true, op: "APIKeys", serve: serveKeys},
+	{name: "authKeyCreate", method: http.MethodPost, path: "/apikeys", doc: "Creates an API key and answers its secret once.", success: http.StatusCreated, class: ClassRecentOrKeyRight, right: access.RightAPIKeys, request: typeOf[NewKeyRequest](), response: typeOf[KeyCreatedResponse](), setsSession: true, op: "CreateAPIKey", fullSignIn: true, serve: serveKeyCreate, resend: ResendConverging},
+	{name: "authKeyRename", method: http.MethodPost, path: "/apikeys/{id}/rename", doc: "Renames one of the account's API keys.", success: http.StatusNoContent, class: ClassKeyRight, right: access.RightAPIKeys, pathID: pathInt, request: typeOf[NameRequest](), op: "RenameAPIKey", serve: serveKeyRename, resend: ResendConverging},
 	{name: "authKeyRotate", method: http.MethodPost, path: "/apikeys/{id}/rotate", doc: "Replaces an API key's secret and answers the new one once.", success: http.StatusOK, class: ClassRecentAuth, pathID: pathInt, response: typeOf[KeyCreatedResponse](), setsSession: true, op: "RotateAPIKey", fullSignIn: true, serve: serveKeyRotate, resend: ResendReplacesSecret},
-	{name: "authKeyRevoke", method: http.MethodDelete, path: "/apikeys/{id}", doc: "Revokes one of the account's API keys.", success: http.StatusNoContent, scope: scopeOwnKeys, pathID: pathInt, op: "RevokeAPIKey", serve: serveKeyRevoke, resend: ResendConverging},
-	{name: "authAdminUsers", method: http.MethodGet, path: "/users", doc: "Lists the app's accounts with their sign-in methods.", success: http.StatusOK, scope: scopeAdmin, query: typeOf[AdminUsersQuery](), response: typeOf[UserView](), array: true, op: "Users", serve: serveAdminUsers},
-	{name: "authAdminUserCreate", method: http.MethodPost, path: "/users", doc: "Creates an account with no sign-in method.", success: http.StatusCreated, scope: scopeUsers, request: typeOf[NewUserRequest](), response: typeOf[UserView](), op: "CreateUser", serve: serveAdminUserCreate, resend: ResendConverging},
-	{name: "authAdminUserUpdate", method: http.MethodPost, path: "/users/{id}/update", doc: "Changes an account's role, whether it is enabled, or its username.", success: http.StatusOK, scope: scopeUsers, pathID: pathInt, request: typeOf[UserUpdateRequest](), response: typeOf[UserView](), op: "UpdateUser", serve: serveAdminUserUpdate, resend: ResendConverging},
+	{name: "authKeyRevoke", method: http.MethodDelete, path: "/apikeys/{id}", doc: "Revokes one of the account's API keys.", success: http.StatusNoContent, class: ClassKeyRight, right: access.RightAPIKeys, pathID: pathInt, op: "RevokeAPIKey", serve: serveKeyRevoke, resend: ResendConverging},
+	{name: "authRights", method: http.MethodGet, path: "/rights", doc: "Lists what people and API keys may do in this app, as a form shows it.", success: http.StatusOK, class: ClassSession, response: typeOf[account.Right](), array: true, op: "Rights", serve: serveRights},
+	{name: "authAdminUsers", method: http.MethodGet, path: "/users", doc: "Lists the app's accounts with their sign-in methods.", success: http.StatusOK, class: ClassKeyRight, right: access.RightUsers, query: typeOf[AdminUsersQuery](), response: typeOf[UserView](), array: true, op: "Users", serve: serveAdminUsers},
+	{name: "authAdminUserCreate", method: http.MethodPost, path: "/users", doc: "Creates an account with no sign-in method.", success: http.StatusCreated, class: ClassRecentOrKeyRight, right: access.RightUsers, request: typeOf[NewUserRequest](), response: typeOf[UserView](), op: "CreateUser", serve: serveAdminUserCreate, resend: ResendConverging},
+	{name: "authAdminUserUpdate", method: http.MethodPost, path: "/users/{id}/update", doc: "Changes an account's rights, whether it is enabled, or its username.", success: http.StatusOK, class: ClassRecentOrKeyRight, right: access.RightUsers, pathID: pathInt, request: typeOf[UserUpdateRequest](), response: typeOf[UserView](), op: "UpdateUser", serve: serveAdminUserUpdate, resend: ResendConverging},
 	{name: "authAdminOwner", method: http.MethodPost, path: "/users/{id}/set-owner", doc: "Makes an account an owner or removes its owner flag.", success: http.StatusOK, class: ClassRecentAuth, pathID: pathInt, request: typeOf[OwnerRequest](), response: typeOf[UserView](), op: "SetOwner", serve: serveAdminOwner, resend: ResendConverging},
-	{name: "authAdminSSOReadiness", method: http.MethodGet, path: "/sso/readiness", doc: "Answers what applying a single sign-on mode would change, or why it is refused.", success: http.StatusOK, scope: scopeAdmin, query: typeOf[SSOReadinessQuery](), response: typeOf[Readiness](), op: "SSOReadiness", serve: serveAdminSSOReadiness},
+	{name: "authAdminSSOReadiness", method: http.MethodGet, path: "/sso/readiness", doc: "Answers what applying a single sign-on mode would change, or why it is refused.", success: http.StatusOK, class: ClassKeyRight, right: access.RightUsers, query: typeOf[SSOReadinessQuery](), response: typeOf[Readiness](), op: "SSOReadiness", serve: serveAdminSSOReadiness},
 	{name: "authAdminSSOApply", method: http.MethodPost, path: "/sso/apply", doc: "Applies a single sign-on mode to the app.", success: http.StatusNoContent, class: ClassRecentAuth, request: typeOf[SSORequest](), op: "ApplySSO", fullSignIn: true, serve: serveAdminSSOApply, resend: ResendConverging},
-	{name: "authAdminUserDelete", method: http.MethodDelete, path: "/users/{id}", doc: "Deletes an account.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInt, op: "DeleteUser", serve: serveAdminUserDelete, resend: ResendConverging},
-	{name: "authAdminOIDCUnlink", method: http.MethodDelete, path: "/users/{id}/oidc", doc: "Unlinks an account's single sign-on identity, unless it is the account's only way to sign in.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInt, op: "AdminUnlinkOIDC", serve: serveAdminOIDCUnlink, resend: ResendConverging},
-	{name: "authAdminInvite", method: http.MethodPost, path: "/invites", doc: "Creates an invite for a named account and answers its token once.", success: http.StatusCreated, scope: scopeUsers, request: typeOf[InviteRequest](), response: typeOf[TokenResponse](), op: "CreateInvite", serve: serveAdminInvite, resend: ResendCreatesRevocable},
-	{name: "authAdminKeys", method: http.MethodGet, path: "/admin/apikeys", doc: "Lists every account's API keys.", success: http.StatusOK, scope: scopeAdmin, response: typeOf[KeyView](), array: true, op: "AllAPIKeys", serve: serveAdminKeys},
-	{name: "authAdminKeyRevoke", method: http.MethodDelete, path: "/admin/apikeys/{id}", doc: "Revokes an account's API key; an admin key reaches only its own user's and regular users' keys.", success: http.StatusNoContent, scope: scopeAdmin, pathID: pathInt, op: "RevokeAnyAPIKey", serve: serveAdminKeyRevoke, resend: ResendConverging},
-	{name: "authAdminInviteRevoke", method: http.MethodDelete, path: "/invites/{id}", doc: "Withdraws one live invite, by its listed ID.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInvite, op: "RevokeInvite", serve: serveAdminInviteRevoke, resend: ResendConverging},
-	{name: "authAdminTokens", method: http.MethodGet, path: "/tokens", doc: "Lists the unspent one-time tokens, such as invites.", success: http.StatusOK, scope: scopeAdmin, response: typeOf[TokenView](), array: true, op: "Tokens", serve: serveAdminTokens},
-	{name: "authAdminSecurityLog", method: http.MethodGet, path: "/security-log", doc: "Answers a page of the security log.", success: http.StatusOK, scope: scopeAdmin, query: typeOf[AdminSecurityLogQuery](), response: typeOf[SecurityLogView](), op: "SecurityLog", serve: serveAdminSecurityLog},
+	{name: "authAdminUserDelete", method: http.MethodDelete, path: "/users/{id}", doc: "Deletes an account.", success: http.StatusNoContent, class: ClassRecentOrKeyRight, right: access.RightUsers, pathID: pathInt, op: "DeleteUser", serve: serveAdminUserDelete, resend: ResendConverging},
+	{name: "authAdminOIDCUnlink", method: http.MethodDelete, path: "/users/{id}/oidc", doc: "Unlinks an account's single sign-on identity, unless it is the account's only way to sign in.", success: http.StatusNoContent, class: ClassRecentOrKeyRight, right: access.RightUsers, pathID: pathInt, op: "AdminUnlinkOIDC", serve: serveAdminOIDCUnlink, resend: ResendConverging},
+	{name: "authAdminInvite", method: http.MethodPost, path: "/invites", doc: "Creates an invite for a named account and answers its token once.", success: http.StatusCreated, class: ClassRecentOrKeyRight, right: access.RightUsers, request: typeOf[InviteRequest](), response: typeOf[TokenResponse](), op: "CreateInvite", serve: serveAdminInvite, resend: ResendCreatesRevocable},
+	{name: "authAdminKeys", method: http.MethodGet, path: "/admin/apikeys", doc: "Lists every account's API keys.", success: http.StatusOK, class: ClassKeyRight, right: access.RightUsers, response: typeOf[KeyView](), array: true, op: "AllAPIKeys", serve: serveAdminKeys},
+	{name: "authAdminKeyRevoke", method: http.MethodDelete, path: "/admin/apikeys/{id}", doc: "Revokes an account's API key; the keys of somebody who manages users are an owner's to revoke, and their own.", success: http.StatusNoContent, class: ClassKeyRight, right: access.RightUsers, pathID: pathInt, op: "RevokeAnyAPIKey", serve: serveAdminKeyRevoke, resend: ResendConverging},
+	{name: "authAdminInviteRevoke", method: http.MethodDelete, path: "/invites/{id}", doc: "Withdraws one live invite, by its listed ID.", success: http.StatusNoContent, class: ClassRecentOrKeyRight, right: access.RightUsers, pathID: pathInvite, op: "RevokeInvite", serve: serveAdminInviteRevoke, resend: ResendConverging},
+	{name: "authAdminTokens", method: http.MethodGet, path: "/tokens", doc: "Lists the unspent one-time tokens, such as invites.", success: http.StatusOK, class: ClassKeyRight, right: access.RightUsers, response: typeOf[TokenView](), array: true, op: "Tokens", serve: serveAdminTokens},
+	{name: "authAdminSecurityLog", method: http.MethodGet, path: "/security-log", doc: "Answers a page of the security log.", success: http.StatusOK, class: ClassKeyRight, right: access.RightUsers, query: typeOf[AdminSecurityLogQuery](), response: typeOf[SecurityLogView](), op: "SecurityLog", serve: serveAdminSecurityLog},
 	{name: "authWellKnownChangePassword", method: http.MethodGet, path: "/.well-known/change-password", doc: "Redirects a password manager to the app's change-password page while password sign-in works.", success: http.StatusFound, wellKnown: true, class: ClassPublic, redirect: true, op: opWellKnown, serve: serveWellKnownChangePassword},
 	{name: "authWellKnownPasskeyEndpoints", method: http.MethodGet, path: "/.well-known/passkey-endpoints", doc: "Answers a credential manager the app's passkey pages and the algorithms a registration offers while passkeys work.", success: http.StatusOK, wellKnown: true, class: ClassPublic, response: typeOf[PasskeyEndpointsResponse](), op: opWellKnown, serve: serveWellKnownPasskeyEndpoints},
 }
@@ -597,43 +589,45 @@ var opAnswers = map[string]answers{
 		with(access.CodeSessionExpired, ReasonSessionGone),
 	"APIKeys": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
-	"CreateAPIKey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeUnknownScope, access.CodeKeyLabelTaken).
+	"CreateAPIKey": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeAccountsUnavailable, access.CodeUnknownRight, access.CodeKeyLabelTaken).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
-		open(access.CodeForbidden, account.ReasonExpiryAfterParent, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonLineageTooDeep, account.ReasonOtherUser, account.ReasonPermissionNotAdmin, account.ReasonScopesNotSubset, account.ReasonTargetNotEligible).
-		with(access.CodeInvalidBody, ReasonExpiryInvalid, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonEmpty), textReason(account.TextFieldLabel, account.ReasonTooLong)),
+		open(access.CodeForbidden, account.ReasonExpiryAfterParent, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonLineageTooDeep, account.ReasonOtherUser, account.ReasonRightNotHeld, account.ReasonTargetNotEligible).
+		with(access.CodeInvalidBody, ReasonExpiryInvalid, ReasonNoRights, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonEmpty), textReason(account.TextFieldLabel, account.ReasonTooLong)),
 	"RenameAPIKey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound, access.CodeKeyLabelTaken).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent).
 		with(access.CodeInvalidBody, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonEmpty), textReason(account.TextFieldLabel, account.ReasonTooLong)),
-	"RotateAPIKey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
+	"RotateAPIKey": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
 		open(access.CodeForbidden, account.ReasonKeyExpired),
 	"RevokeAPIKey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
-	"Users": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
+	"Rights": nil,
+	"Users": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeAccountsUnavailable).
 		open(access.CodeForbidden),
-	"CreateUser": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeUsernameTaken).
+	"CreateUser": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeUnknownRight, access.CodeAccountsUnavailable, access.CodeUsernameTaken).
 		with(access.CodeSessionExpired, ReasonSessionGone).
-		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonSingleOwner).
+		open(access.CodeForbidden, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonNotOwner, account.ReasonRightNotHeld, account.ReasonSingleOwner).
+		with(access.CodeInvalidBody, ReasonNoRights).
 		with(access.CodeUsernameInvalid, usernameReasons...),
-	"UpdateUser": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound, access.CodeUsernameTaken).
+	"UpdateUser": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeUnknownRight, access.CodeAccountsUnavailable, access.CodeNotFound, access.CodeUsernameTaken).
 		with(access.CodeSessionExpired, ReasonSessionGone).
-		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonLastOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonOwnerRole, account.ReasonOwnerTarget, account.ReasonSingleOwner).
-		with(access.CodeInvalidBody, ReasonNoChange).
+		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonLastOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonNotOwner, account.ReasonOwnerRights, account.ReasonOwnerTarget, account.ReasonRightNotHeld, account.ReasonSingleOwner).
+		with(access.CodeInvalidBody, ReasonNoChange, ReasonNoRights).
 		with(access.CodeUsernameInvalid, usernameReasons...),
-	"DeleteUser": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
+	"DeleteUser": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonLastOwner, account.ReasonOwnerTarget),
 	"SetOwner": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonLastOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonOwnerTarget),
-	"AdminUnlinkOIDC": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound, access.CodeLastMethod).
+	"AdminUnlinkOIDC": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeAccountsUnavailable, access.CodeNotFound, access.CodeLastMethod).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonOwnerTarget),
-	"SSOReadiness": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeOIDCUnavailable).
+	"SSOReadiness": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeAccountsUnavailable, access.CodeOIDCUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent).
 		with(access.CodeBadQuery, ""),
 	"ApplySSO": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
@@ -642,31 +636,30 @@ var opAnswers = map[string]answers{
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
 		with(access.CodeForbidden, account.ReasonNotOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonRegistrationEnabled, account.ReasonSingleOwner).
 		with(access.CodeInvalidBody, ""),
-	"CreateInvite": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeUsernameTaken).
+	"CreateInvite": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeUnknownRight, access.CodeAccountsUnavailable, access.CodeUsernameTaken).
 		with(access.CodeSessionExpired, ReasonSessionGone).
-		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonSingleOwner).
-		with(access.CodeInvalidBody, ReasonTTLNegative, ReasonTTLTooLong).
+		open(access.CodeForbidden, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonNotOwner, account.ReasonRightNotHeld, account.ReasonSingleOwner).
+		with(access.CodeInvalidBody, ReasonNoRights, ReasonTTLNegative, ReasonTTLTooLong).
 		with(access.CodeUsernameInvalid, usernameReasons...),
-	"RevokeInvite": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
+	"RevokeInvite": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent, account.ReasonSingleOwner),
-	"AllAPIKeys": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
+	"AllAPIKeys": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeAccountsUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
-	"RevokeAnyAPIKey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
+	"RevokeAnyAPIKey": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent),
-	"Tokens": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
+	"Tokens": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeAccountsUnavailable).
 		open(access.CodeForbidden),
-	"SecurityLog": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
+	"SecurityLog": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeAccountsUnavailable).
 		open(access.CodeForbidden).
 		with(access.CodeBadQuery, account.ReasonLogID, account.ReasonLogKind, account.ReasonLogLimit, account.ReasonLogRange),
 }
 
 // guardAnswers is what a class's guard can answer: the Authenticator's
 // refusals on every class that authenticates, auth_https_required for
-// every plain request among them, then the class predicate's. A key class
-// has a scope set (classFor), so a non-key principal there is refused for
-// the scope, never for want of a session. On a fullSignIn route a
+// every plain request among them, then the class predicate's. On a fullSignIn
+// route a
 // session's recent-auth refusal carries full_sign_in.
 func guardAnswers(c Class, fullSignIn bool) answers {
 	if c == ClassPublic {
@@ -682,10 +675,10 @@ func guardAnswers(c Class, fullSignIn bool) answers {
 		as = append(as, none(access.CodePersonRequired)...)
 	case ClassRecentAuth:
 		as = slices.Concat(as, none(access.CodePersonRequired), recent)
-	case ClassKeyScope:
-		as = append(as, none(access.CodeScopeRequired)...)
-	case ClassKeyPermission:
-		as = slices.Concat(as, none(access.CodeScopeRequired), recent)
+	case ClassKeyRight:
+		as = append(as, none(access.CodePersonRequired, access.CodeRightRequired)...)
+	case ClassRecentOrKeyRight:
+		as = slices.Concat(as, none(access.CodePersonRequired, access.CodeRightRequired), recent)
 	default:
 	}
 	return as
@@ -733,46 +726,13 @@ func tokenInQuery(s *routeSpec) []string {
 	return nil
 }
 
-// classFor resolves a spec's class and scope against dc's scopes.
-func (s *routeSpec) classFor(dc *DescriptorConfig) (class Class, scope string) {
-	switch s.scope {
-	case scopeAdmin:
-		return keyScope(dc.AdminScope)
-	case scopeOwnKeys:
-		return keyScope(dc.CreateKeysScope)
-	case scopeUsers:
-		return permission(dc.ManageUsersScope)
-	case scopeKeys:
-		return permission(dc.CreateKeysScope)
-	default:
-		return s.class, ""
-	}
-}
-
-func keyScope(scope string) (class Class, required string) {
-	if scope != "" {
-		return ClassKeyScope, scope
-	}
-	return ClassSession, ""
-}
-
-func permission(scope string) (class Class, required string) {
-	if scope != "" {
-		return ClassKeyPermission, scope
-	}
-	return ClassRecentAuth, ""
-}
-
 // DescriptorConfig is what a route's Path, access level and codes read:
-// Config's two prefixes, AdmitCodes and AdmitCallerCodes, and account.Config's three key
-// scopes and its FirstOwner's OwnerCodes, which join the codes of the
+// Config's two prefixes, AdmitCodes and AdmitCallerCodes, and
+// account.Config's FirstOwner's OwnerCodes, which join the codes of the
 // routes that may create the first owner.
 type DescriptorConfig struct {
 	Prefix           string
 	OIDCPrefix       string
-	AdminScope       string
-	ManageUsersScope string
-	CreateKeysScope  string
 	AdmitCodes       []errcode.Code
 	AdmitCallerCodes []errcode.Code
 	OwnerCodes       []errcode.Code
@@ -788,17 +748,16 @@ func Descriptors(cfg DescriptorConfig) []Descriptor {
 	return out
 }
 
-// answers is every code the route can answer under class, with its
+// answers is every code the route can answer, with its
 // reasons: its guard's, its transport's and its operation's.
-func (s *routeSpec) answers(class Class) answers {
-	return slices.Concat(guardAnswers(class, s.fullSignIn), s.transportAnswers(), opAnswers[s.op])
+func (s *routeSpec) answers() answers {
+	return slices.Concat(guardAnswers(s.class, s.fullSignIn), s.transportAnswers(), opAnswers[s.op])
 }
 
 // admitsCaller reports a route on which AdmitCaller runs.
 func (s *routeSpec) admitsCaller() bool { return s.class != ClassPublic || s.asksCaller }
 
 func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
-	class, scope := s.classFor(dc)
 	path := dc.Prefix + s.path
 	switch {
 	case s.oidc:
@@ -814,7 +773,7 @@ func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 	if s.admitsCaller() {
 		hooks = append(hooks, hookAnswers(dc.AdmitCallerCodes)...)
 	}
-	answers := slices.Concat(s.answers(class), hooks, s.ownerAnswers(dc.OwnerCodes)).merged()
+	answers := slices.Concat(s.answers(), hooks, s.ownerAnswers(dc.OwnerCodes)).merged()
 	codes := make([]errcode.Code, len(answers))
 	for i := range answers {
 		codes[i] = answers[i].Code
@@ -834,8 +793,8 @@ func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 		Name:            s.name,
 		Method:          s.method,
 		Path:            path,
-		Class:           class,
-		Scope:           scope,
+		Class:           s.class,
+		Right:           s.right,
 		Passive:         s.passive,
 		Kind:            kind,
 		FullSignIn:      s.fullSignIn,
@@ -851,7 +810,7 @@ func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 		RequestHeaders:  s.requestHeaders(),
 		ResponseHeaders: s.responseHeaders(),
 		Resend:          s.resend,
-		PersonOnly:      class == ClassSession || class == ClassRecentAuth,
+		PersonOnly:      s.class == ClassSession || s.class == ClassRecentAuth,
 		PlainHTTP:       s.plainOK,
 		SetsSession:     s.setsSession,
 		WellKnown:       s.wellKnown,

@@ -127,7 +127,7 @@ func proofCases() []proofCase {
 		// An owner's set credential is never a passkey, and the single-owner
 		// policy holds no other account.
 		{route: "authLoginSetPasskeyFinish", multiUser: true, events: []account.EventKind{account.EventPasskeyAdded}, arrange: func(t testing.TB, w *world) attempt {
-			w.createUser(t, "alice@home", access.RoleUser, false)
+			w.createUser(t, "alice@home", userRights, false)
 			pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), client(), w.pending(t, "alice@home", w.temporaryPassword(t, "alice@home")))
 			if err != nil {
 				t.Fatalf("SetCredentialPasskeyBegin: %v", err)
@@ -180,7 +180,7 @@ func proofCases() []proofCase {
 			})
 		}},
 		{route: "authInviteAcceptPassword", multiUser: true, spent: access.PurposeInvite, events: []account.EventKind{account.EventUserCreated, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
-			inv, err := w.svc.CreateInvite(t.Context(), w.principal(t, sessionCred(w.session(t, "root@home", 0))), account.NewUser{Username: "alice@home"}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.principal(t, sessionCred(w.session(t, "root@home", 0))), account.NewUser{Username: "alice@home", Rights: userRights}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite: %v", err)
 			}

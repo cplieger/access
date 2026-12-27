@@ -17,7 +17,7 @@ import (
 func TestOIDCSilentSignInNotRecent(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	idp := e.useIdP(t, accesstest.IdPOptions{OmitAuthTime: true}, nil)
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 	b := newBrowser(t)
 	if loc := location(t, e.signInFlow(t, b, idp, "")); loc != "/" {

@@ -67,7 +67,7 @@ func TestOIDCIdentityBaseline(t *testing.T) {
 			t.Parallel()
 			none := ""
 			rig := newOIDCRig(t, accesstest.IdPOptions{PreferredUsername: &none, EmailVerified: verified})
-			f := newOIDCFixture(t, rig, pwOptions{rules: rulesWith(func(r *account.Rules) { r.Provisioning.Enabled = true })})
+			f := newOIDCFixture(t, rig, pwOptions{rules: rulesWith(func(r *account.Rules) { r.Provisioning.Enabled, r.Provisioning.Rights = true, userRights })})
 			mustOwner(t, f.mem, "root@home")
 			out, cookie, err := finishPending(t, f.svc, localClient, f.signInFlow(t))
 			if err != nil {

@@ -32,7 +32,7 @@ const (
 	EventUserDisabled        EventKind = "user_disabled"
 	EventUserEnabled         EventKind = "user_enabled"
 	EventUserDeleted         EventKind = "user_deleted"
-	EventRoleChanged         EventKind = "role_changed"
+	EventRightsChanged       EventKind = "rights_changed"
 	EventUserRenamed         EventKind = "user_renamed"
 	EventUserCreated         EventKind = "user_created"
 	EventInviteIssued        EventKind = "invite_issued"
@@ -55,9 +55,9 @@ const (
 	// acceptance, a pending creation or admin link, and for an identity no
 	// account is linked to.
 	EventOIDCNotAdmitted EventKind = "oidc_not_admitted"
-	// EventRoleSynced is a role SyncRole changed at an OIDC sign-in or
+	// EventRightsSynced is a change of rights by SyncRights at an OIDC sign-in or
 	// step-up, naming the user's sessions the change ended.
-	EventRoleSynced   EventKind = "role_synced"
+	EventRightsSynced EventKind = "rights_synced"
 	EventTOTPAdded    EventKind = "totp_added"
 	EventTOTPReplaced EventKind = "totp_replaced"
 	EventTOTPRemoved  EventKind = "totp_removed"
@@ -147,7 +147,7 @@ var eventKinds = [...]struct {
 	{EventUserDisabled, LogClassChange, AudienceAccounts, holdsOfUser},
 	{EventUserEnabled, LogClassChange, AudienceAccounts, holdsKept},
 	{EventUserDeleted, LogClassChange, AudienceAccounts, holdsOfUser},
-	{EventRoleChanged, LogClassChange, AudienceAccounts, holdsOfUser},
+	{EventRightsChanged, LogClassChange, AudienceAccounts, holdsOfUser},
 	{EventUserRenamed, LogClassChange, AudienceAccounts, holdsKept},
 	{EventUserCreated, LogClassChange, AudienceAccounts, holdsKept},
 	{EventInviteIssued, LogClassChange, AudienceAccounts, holdsKept},
@@ -161,7 +161,7 @@ var eventKinds = [...]struct {
 	{EventTemporaryPasswordSet, LogClassChange, AudienceAccounts, holdsOfUser},
 	{EventTemporaryPasswordUsed, LogClassSession, AudienceOwn, holdsKept},
 	{EventOIDCNotAdmitted, LogClassSession, AudienceAccounts, holdsKept},
-	{EventRoleSynced, LogClassChange, AudienceAccounts, holdsOfUser},
+	{EventRightsSynced, LogClassChange, AudienceAccounts, holdsOfUser},
 	{EventTOTPAdded, LogClassChange, AudienceOwn, holdsOfUser},
 	{EventTOTPReplaced, LogClassChange, AudienceOwn, holdsOfUser},
 	{EventTOTPRemoved, LogClassChange, AudienceOwn, holdsOfUser},
@@ -217,13 +217,14 @@ type Event struct {
 	At     time.Time
 	Kind   EventKind
 	Method access.Method // sign-in, step-up, lock, re-enable and a refused second step
-	// Role is the new role of an EventRoleChanged or EventRoleSynced, the
-	// created user's of an EventUserCreated and the invite's of an
-	// EventInviteIssued or EventInviteRevoked.
-	Role       access.Role
-	SessionIDs []string // sessions ended or rotated
-	Actor      EventActor
-	UserID     int64 // the account the event is about (target)
+	// Added and Removed are the rights an EventRightsChanged or
+	// EventRightsSynced gave and took. Added is also what an EventUserCreated
+	// or EventInviteIssued gives, and Removed what an EventInviteRevoked no
+	// longer does.
+	Added, Removed []string
+	SessionIDs     []string // sessions ended or rotated
+	Actor          EventActor
+	UserID         int64 // the account the event is about (target)
 	// KeyID is the key of a key event, and the issuing key of an
 	// invite-accepting EventUserCreated whose token a key issued.
 	KeyID     int64

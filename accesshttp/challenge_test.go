@@ -42,7 +42,7 @@ func TestAuthTreeChallenge(t *testing.T) {
 	})
 	t.Run("session_expired", func(t *testing.T) {
 		e := newEnv(t, envOptions{authn: func(_ *env, c *access.Config) { c.AbsTimeout = time.Nanosecond }})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		rt := e.route(t, "authMe")
 		challenge(t, rt, request(rt, "", e.sessionCookie(t, "alice@home")), http.StatusUnauthorized, bare)
 	})
@@ -57,29 +57,29 @@ func TestAuthTreeChallenge(t *testing.T) {
 	})
 	t.Run("password_refused", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		rt := e.route(t, "authLoginPassword")
 		body := jsonBody(t, LoginRequest{Username: "alice@home", Password: testPassword + "-wrong"})
 		challenge(t, rt, request(rt, body), http.StatusUnauthorized, bare)
 	})
 	t.Run("scope_missing", func(t *testing.T) {
 		e := newEnv(t, allScopes)
-		e.createUser(t, "root@home", access.RoleAdmin)
-		key := e.mintKey(t, "root@home", account.NewKey{Label: "reader", Scopes: []string{"read"}})
+		e.createUser(t, "root@home", adminRights)
+		key := e.mintKey(t, "root@home", account.NewKey{Label: "reader", Rights: []string{"read"}})
 		rt := e.route(t, "authAdminKeys")
 		challenge(t, rt, withBearer(request(rt, ""), key.Plaintext), http.StatusForbidden,
 			`Bearer realm="access", error="insufficient_scope", scope="`+scopeAdminName+`"`)
 	})
 	t.Run("person_required_has_none", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		key := e.mintKey(t, "alice@home", account.NewKey{Label: "k"})
 		rt := e.route(t, "authMe")
 		challenge(t, rt, withBearer(request(rt, ""), key.Plaintext), http.StatusForbidden, "")
 	})
 	t.Run("cross_origin_has_none", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		rt := e.route(t, "authLogout")
 		r := request(rt, "", e.sessionCookie(t, "alice@home"))
 		r.Header.Set("Sec-Fetch-Site", "cross-site")

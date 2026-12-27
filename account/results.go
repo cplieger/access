@@ -291,9 +291,9 @@ type ListedUser struct {
 	// LocalMethodsDormant is the stored SSO mode, read once for the list,
 	// keeping the user's password and passkeys dormant.
 	LocalMethodsDormant bool
-	// RoleFromProvider is whether Rules.Provisioning.SyncRole, read once for
-	// the list, sets the user's role at each OIDC sign-in and step-up.
-	RoleFromProvider bool
+	// RightsFromProvider is whether Rules.Provisioning.SyncRights, read once for
+	// the list, sets the user's rights at each OIDC sign-in and step-up.
+	RightsFromProvider bool
 	// TOTP is whether the user holds a TOTP record.
 	TOTP bool
 }
@@ -301,6 +301,8 @@ type ListedUser struct {
 // ListedKey is one row of the admin key list.
 type ListedKey struct {
 	Username string // the key's user's username; empty when its user row is gone
+	// Counting are the rights of Key that count now (CountingRights).
+	Counting []string
 	Key      access.Key
 }
 

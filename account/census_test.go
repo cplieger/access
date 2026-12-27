@@ -34,14 +34,14 @@ func censusPrincipals() []censusPrincipal {
 		}},
 		{name: "recent", make: func(t *testing.T, w *opWorld) access.Principal { return w.recent(t, w.root) }},
 		{name: "recent_user", make: func(t *testing.T, w *opWorld) access.Principal { return w.recent(t, w.alice) }},
-		{name: "admin_key", make: key(root, scopeAdmin)},
+		{name: "admin_key", make: key(root, scopeUsers)},
 		{name: "unscoped_key", make: key(root)},
-		{name: "user_admin_key", make: key(alice, scopeAdmin)},
+		{name: "user_admin_key", make: key(alice, scopeUsers)},
 		{name: "users_key", make: key(root, scopeUsers)},
 		{name: "keys_key", make: key(root, scopeKeys)},
 		{name: "custom_none", make: func(t *testing.T, w *opWorld) access.Principal { return w.customPrincipal(t, "agent", 0) }},
 		{name: "custom_every", make: func(t *testing.T, w *opWorld) access.Principal {
-			return w.customPrincipal(t, "agent", 0, scopeAdmin, scopeUsers, scopeKeys)
+			return w.customPrincipal(t, "agent", 0, scopeUsers, scopeUsers, scopeKeys)
 		}},
 		{name: "bypass", make: func(t *testing.T, w *opWorld) access.Principal { return w.bypassPrincipal(t) }},
 	}
@@ -69,7 +69,7 @@ func censusAnswer(op *operation, scoped bool, who string) error {
 		case key:
 			return nil
 		case "zero", "unscoped_key", "admin_key", "user_admin_key", "users_key", "keys_key", "custom_none", "custom_every", "bypass":
-			return account.ErrScopeRequired
+			return account.ErrRightRequired
 		}
 		return session
 	}
@@ -173,9 +173,9 @@ func censusUserNaming(t *testing.T) {
 	}{
 		{name: "UpdateUser", call: func(t *testing.T, w *opWorld, p access.Principal, id int64) error {
 			u, found, err := w.mem.UserByID(t.Context(), id)
-			change := account.UserChange{Role: new(access.RoleUser), Enabled: new(true)}
+			change := account.UserChange{Rights: new(userRights), Enabled: new(true)}
 			if err == nil && found {
-				change = account.UserChange{Role: new(u.Role), Enabled: new(u.Enabled)}
+				change = account.UserChange{Rights: new(u.Rights), Enabled: new(u.Enabled)}
 			}
 			_, err = w.svc.UpdateUser(t.Context(), p, id, change)
 			return err
@@ -201,7 +201,7 @@ func censusUserNaming(t *testing.T) {
 					continue
 				}
 				admin := w.user(t)
-				admin.Role = access.RoleAdmin
+				admin.Rights = adminRights
 				if err := w.mem.UpdateUser(t.Context(), admin); err != nil {
 					t.Fatalf("UpdateUser: %v", err)
 				}
@@ -231,7 +231,7 @@ func TestKeyAuthorityEveryWrite(t *testing.T) {
 		t.Run(op.name, func(t *testing.T) {
 			t.Parallel()
 			w := newOpWorld(t, worldOptions{scoped: true})
-			p, _ := w.keyPrincipalFor(t, w.authn, w.root, time.Time{}, nil, scopeAdmin, scopeUsers, scopeKeys)
+			p, _ := w.keyPrincipalFor(t, w.authn, w.root, time.Time{}, nil, scopeUsers, scopeUsers, scopeKeys)
 			call := op.prep(t, w, p)
 			w.fs.resetRecord()
 			err := call.run(t.Context())

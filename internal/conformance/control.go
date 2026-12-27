@@ -92,9 +92,9 @@ var controls = map[string]func(h *host, w *world, r *http.Request) (any, error){
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		role := access.RoleUser
+		role := userRights
 		if in.Admin {
-			role = access.RoleAdmin
+			role = adminRights
 		}
 		return struct{}{}, w.createUser(r.Context(), in.Name, role, false)
 	},
@@ -183,7 +183,7 @@ func (w *world) key(ctx context.Context, name string, scopes []string) (account.
 	if err != nil {
 		return account.CreatedKey{}, err
 	}
-	return w.svc.CreateAPIKey(ctx, account.OutOfBand("conformance"), u.ID, account.NewKey{Label: randomHex(), Scopes: scopes})
+	return w.svc.CreateAPIKey(ctx, account.OutOfBand("conformance"), u.ID, account.NewKey{Label: randomHex(), Rights: scopes})
 }
 
 func (w *world) credential(ctx context.Context, in credentialRequest) (credential, error) {

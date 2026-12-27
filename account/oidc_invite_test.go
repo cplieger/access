@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -22,10 +23,10 @@ const invitedName = "invited"
 
 // storeInvite stores an invite of invitedName for role, as CreateInvite
 // would, and returns its plaintext; edit adjusts the record first.
-func storeInvite(t *testing.T, s account.Store, role access.Role, edit func(*access.OneTimeToken)) access.Secret {
+func storeInvite(t *testing.T, s account.Store, role []string, edit func(*access.OneTimeToken)) access.Secret {
 	t.Helper()
 	plaintext, rec := access.NewOneTimeToken(access.PurposeInvite, time.Hour, time.Now())
-	rec.Role, rec.Username = role, invitedName
+	rec.Rights, rec.Username = role, invitedName
 	if edit != nil {
 		edit(&rec)
 	}
@@ -73,29 +74,29 @@ func noCookie(t *testing.T, rec *httptest.ResponseRecorder) {
 }
 
 // rolesSeen is a multi-user Policy that records the Role of every invite
-// acceptance it is asked about and allows what RolePolicy allows.
+// acceptance it is asked about and allows what RightsPolicy allows.
 type rolesSeen struct {
 	mu    *sync.Mutex
-	roles *[]access.Role
+	roles *[][]string
 }
 
-func newRolesSeen() rolesSeen { return rolesSeen{mu: &sync.Mutex{}, roles: &[]access.Role{}} }
+func newRolesSeen() rolesSeen { return rolesSeen{mu: &sync.Mutex{}, roles: &[][]string{}} }
 
 func (rolesSeen) SingleUser() bool { return false }
 
 func (p rolesSeen) Authorize(ctx context.Context, d account.Decision) error {
 	if d.Op == account.OpCreateUser && d.Via == account.ViaInvite {
 		p.mu.Lock()
-		*p.roles = append(*p.roles, d.Role)
+		*p.roles = append(*p.roles, d.Rights)
 		p.mu.Unlock()
 	}
-	return account.RolePolicy{}.Authorize(ctx, d)
+	return account.RightsPolicy{}.Authorize(ctx, d)
 }
 
-func (p rolesSeen) seen() []access.Role {
+func (p rolesSeen) seen() [][]string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return append([]access.Role(nil), *p.roles...)
+	return append([][]string(nil), *p.roles...)
 }
 
 // TestAcceptInviteOIDCBegin: the
@@ -110,7 +111,7 @@ func TestAcceptInviteOIDCBegin(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		mustOwner(t, f.mem, "owner@home")
-		token := storeInvite(t, f.mem, access.RoleAdmin, nil)
+		token := storeInvite(t, f.mem, adminRights, nil)
 		authURL, rec, err := inviteBegin(t, f.svc, localClient, token)
 		if err != nil {
 			t.Fatalf("AcceptInviteOIDCBegin = %v", err)
@@ -126,21 +127,21 @@ func TestAcceptInviteOIDCBegin(t *testing.T) {
 			t.Errorf("events = %+v, want none", evs)
 		}
 		out, err := f.complete(t, localClient, f.rig.follow(t, rec, authURL))
-		if err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.Role != access.RoleAdmin || inviteUsable(t, f.mem, token) {
+		if err != nil || out.Kind != account.OutcomeSignedIn || !out.SignedIn.User.May(access.RightUsers) || inviteUsable(t, f.mem, token) {
 			t.Errorf("the callback = %+v, %v; want the invite's admin signed in and the invite spent", out, err)
 		}
 	})
-	policies := map[string]account.Policy{"role_policy": account.RolePolicy{}}
+	policies := map[string]account.Policy{"role_policy": account.RightsPolicy{}}
 	maps.Copy(policies, singleUserPolicies())
 	for name, pol := range policies {
 		for tokenName, mk := range map[string]func(t *testing.T, s account.Store) access.Secret{
 			"made_up": func(*testing.T, account.Store) access.Secret { return access.NewSecret("not-an-invite") },
 			"empty":   func(*testing.T, account.Store) access.Secret { return access.Secret{} },
 			"expired": func(t *testing.T, s account.Store) access.Secret {
-				return storeInvite(t, s, access.RoleUser, func(r *access.OneTimeToken) { r.ExpiresAt = time.Now().Add(-time.Second) })
+				return storeInvite(t, s, userRights, func(r *access.OneTimeToken) { r.ExpiresAt = time.Now().Add(-time.Second) })
 			},
 			"other_purpose": func(t *testing.T, s account.Store) access.Secret {
-				return storeInvite(t, s, access.RoleUser, func(r *access.OneTimeToken) { r.Purpose = access.PurposeSetup })
+				return storeInvite(t, s, userRights, func(r *access.OneTimeToken) { r.Purpose = access.PurposeSetup })
 			},
 		} {
 			t.Run(name+"/token_"+tokenName, func(t *testing.T) {
@@ -160,7 +161,7 @@ func TestAcceptInviteOIDCBegin(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: func(c *account.Config) { c.Policy = pol }})
 			mustOwner(t, f.mem, "owner@home")
-			token := storeInvite(t, f.mem, access.RoleUser, nil)
+			token := storeInvite(t, f.mem, userRights, nil)
 			_, rec, err := inviteBegin(t, f.svc, localClient, token)
 			if reason(err) != account.ReasonSingleOwner {
 				t.Errorf("a stored invite in a single-user app = %v, want single_owner", err)
@@ -175,7 +176,7 @@ func TestAcceptInviteOIDCBegin(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: func(c *account.Config) { c.Policy = refuseInvited{} }})
 		mustOwner(t, f.mem, "owner@home")
-		_, rec, err := inviteBegin(t, f.svc, localClient, storeInvite(t, f.mem, access.RoleUser, nil))
+		_, rec, err := inviteBegin(t, f.svc, localClient, storeInvite(t, f.mem, userRights, nil))
 		if reason(err) != "no_invites" {
 			t.Errorf("a refused acceptance = %v, want the Policy's no_invites", err)
 		}
@@ -186,10 +187,10 @@ func TestAcceptInviteOIDCBegin(t *testing.T) {
 		seen := newRolesSeen()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: func(c *account.Config) { c.Policy = seen }})
 		mustOwner(t, f.mem, "owner@home")
-		if _, _, err := inviteBegin(t, f.svc, localClient, storeInvite(t, f.mem, access.RoleAdmin, nil)); err != nil {
+		if _, _, err := inviteBegin(t, f.svc, localClient, storeInvite(t, f.mem, adminRights, nil)); err != nil {
 			t.Fatalf("AcceptInviteOIDCBegin = %v", err)
 		}
-		if got := seen.seen(); len(got) != 1 || got[0] != access.RoleAdmin {
+		if got := seen.seen(); len(got) != 1 || !slices.Equal(got[0], adminRights) {
 			t.Errorf("the Policy saw roles %v, want the invite's admin", got)
 		}
 	})
@@ -198,7 +199,7 @@ func TestAcceptInviteOIDCBegin(t *testing.T) {
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		plain := localClient
 		plain.Secure = false
-		_, rec, err := inviteBegin(t, f.svc, plain, storeInvite(t, f.mem, access.RoleUser, nil))
+		_, rec, err := inviteBegin(t, f.svc, plain, storeInvite(t, f.mem, userRights, nil))
 		if !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Errorf("a plain begin = %v, want access.ErrHTTPSRequired", err)
 		}
@@ -207,7 +208,7 @@ func TestAcceptInviteOIDCBegin(t *testing.T) {
 	t.Run("unwired", func(t *testing.T) {
 		t.Parallel()
 		f := newPK(t, pwOptions{})
-		_, rec, err := inviteBegin(t, f.svc, localClient, storeInvite(t, f.mem, access.RoleUser, nil))
+		_, rec, err := inviteBegin(t, f.svc, localClient, storeInvite(t, f.mem, userRights, nil))
 		if !errors.Is(err, account.ErrOIDCUnavailable) {
 			t.Errorf("a begin with no provider = %v, want ErrOIDCUnavailable", err)
 		}
@@ -223,14 +224,14 @@ func TestOIDCInvite(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		mustOwner(t, f.mem, "owner@home")
-		token := storeInvite(t, f.mem, access.RoleAdmin, nil)
+		token := storeInvite(t, f.mem, adminRights, nil)
 		cb := f.rig.inviteFlow(t, f.svc, token)
 		out, err := f.complete(t, localClient, cb)
 		if err != nil || out.Kind != account.OutcomeSignedIn {
 			t.Fatalf("OIDCFinish = %+v, %v; want SignedIn", out, err)
 		}
 		u := storedUser(t, f.mem, out.SignedIn.User.ID)
-		if u.Username != invitedName || u.Role != access.RoleAdmin || u.OIDC != f.rig.identity() || !u.PasswordHash.IsZero() || u.Owner {
+		if u.Username != invitedName || !u.May(access.RightUsers) || u.OIDC != f.rig.identity() || !u.PasswordHash.IsZero() || u.Owner {
 			t.Errorf("user = %+v, want the invite's name and admin role, the token's identity, no password and no owner flag", u)
 		}
 		if out.SignedIn.Session.AuthMethod != access.MethodOIDC || out.SignedIn.Session.UserID != u.ID || out.SignedIn.Token.IsZero() {
@@ -239,7 +240,7 @@ func TestOIDCInvite(t *testing.T) {
 		if inviteUsable(t, f.mem, token) {
 			t.Error("the invite is still usable after its acceptance")
 		}
-		if evs := eventsOf(f.events, account.EventUserCreated); len(evs) != 1 || evs[0].UserID != u.ID || evs[0].Role != access.RoleAdmin {
+		if evs := eventsOf(f.events, account.EventUserCreated); len(evs) != 1 || evs[0].UserID != u.ID || !slices.Contains(evs[0].Added, access.RightUsers) {
 			t.Errorf("user_created = %+v, want one for the new admin", evs)
 		}
 		_, rec, err := inviteBegin(t, f.svc, localClient, token)
@@ -256,8 +257,8 @@ func TestOIDCInvite(t *testing.T) {
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 			mustOwner(t, f.mem, "owner@home")
 			storeMode(t, f.mem, mode)
-			cb := f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil))
-			if out, err := f.complete(t, localClient, cb); err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.Role != access.RoleUser {
+			cb := f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, userRights, nil))
+			if out, err := f.complete(t, localClient, cb); err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.May(access.RightUsers) {
 				t.Errorf("an invite by SSO under %s = %+v, %v; want a signed-in RoleUser", mode.Name(), out, err)
 			}
 		})
@@ -268,7 +269,7 @@ func TestOIDCInvite(t *testing.T) {
 		mustOwner(t, f.mem, "owner@home")
 		bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
 		linkIdentity(t, f.mem, bob, f.rig.identity())
-		token := storeInvite(t, f.mem, access.RoleUser, nil)
+		token := storeInvite(t, f.mem, userRights, nil)
 		cb := f.rig.inviteFlow(t, f.svc, token)
 		if _, err := f.complete(t, localClient, cb); !errors.Is(err, account.ErrOIDCIdentityTaken) {
 			t.Fatalf("an invite by a linked identity = %v, want ErrOIDCIdentityTaken", err)
@@ -284,7 +285,7 @@ func TestOIDCInvite(t *testing.T) {
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		mustOwner(t, f.mem, "owner@home")
 		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPEmail, goodPassword)
-		out, err := f.complete(t, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil)))
+		out, err := f.complete(t, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, userRights, nil)))
 		if err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.Username != invitedName {
 			t.Errorf("OIDCFinish = %+v, %v; want %s signed in", out, err, invitedName)
 		}
@@ -293,7 +294,7 @@ func TestOIDCInvite(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		mustOwner(t, f.mem, "owner@home")
-		token := storeInvite(t, f.mem, access.RoleUser, nil)
+		token := storeInvite(t, f.mem, userRights, nil)
 		cb := f.rig.inviteFlow(t, f.svc, token)
 		if _, err := f.accept(t, token); err != nil {
 			t.Fatalf("AcceptInvitePassword = %v", err)
@@ -313,7 +314,7 @@ func TestOIDCInvite(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		mustOwner(t, f.mem, "owner@home")
-		token := storeInvite(t, f.mem, access.RoleUser, func(r *access.OneTimeToken) { r.IssuedByKey = 999 })
+		token := storeInvite(t, f.mem, userRights, func(r *access.OneTimeToken) { r.IssuedByKey = 999 })
 		cb := f.rig.inviteFlow(t, f.svc, token)
 		if _, err := f.complete(t, localClient, cb); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Fatalf("an invite whose issuing key is gone = %v, want access.ErrTokenInvalid", err)
@@ -326,7 +327,7 @@ func TestOIDCInvite(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: rulesWith(staffAdmission)})
 		mustOwner(t, f.mem, "owner@home")
-		token := storeInvite(t, f.mem, access.RoleUser, nil)
+		token := storeInvite(t, f.mem, userRights, nil)
 		cb := f.rig.inviteFlow(t, f.svc, token)
 		if _, err := f.complete(t, localClient, cb); !errors.Is(err, account.ErrNotAdmitted) {
 			t.Fatalf("an invite by an identity outside the group = %v, want ErrNotAdmitted", err)
@@ -351,7 +352,7 @@ func TestOIDCInvite(t *testing.T) {
 				}
 				f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: rules})
 				mustOwner(t, f.mem, "owner@home")
-				token := storeInvite(t, f.mem, access.RoleUser, nil)
+				token := storeInvite(t, f.mem, userRights, nil)
 				cb := f.rig.inviteFlow(t, f.svc, token)
 				cfg := otherProcess(t, f.cfg)
 				cfg.Policy = pol
@@ -377,11 +378,11 @@ func TestOIDCInvite(t *testing.T) {
 		seen := newRolesSeen()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: func(c *account.Config) { c.Policy = seen }})
 		mustOwner(t, f.mem, "owner@home")
-		cb := f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleAdmin, nil))
+		cb := f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, adminRights, nil))
 		if _, err := f.complete(t, localClient, cb); err != nil {
 			t.Fatalf("OIDCFinish = %v", err)
 		}
-		if got := seen.seen(); len(got) == 0 || got[0] != access.RoleAdmin {
+		if got := seen.seen(); len(got) == 0 || !slices.Equal(got[0], adminRights) {
 			t.Errorf("the Policy saw roles %v at the callback, want the invite's admin first", got)
 		}
 	})
@@ -389,7 +390,7 @@ func TestOIDCInvite(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		mustOwner(t, f.mem, "owner@home")
-		token := storeInvite(t, f.mem, access.RoleUser, nil)
+		token := storeInvite(t, f.mem, userRights, nil)
 		// Each identity's IdP serves its own replica of the app over the one
 		// store, which spends the invite.
 		type run struct {

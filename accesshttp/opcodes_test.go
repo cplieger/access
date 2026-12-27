@@ -390,7 +390,7 @@ func (p *producers) declNamed(t *testing.T, name string) *ast.FuncDecl {
 // every route whose operation shares the check.
 const (
 	singleOwnerRefuted = "authorize refuses single_owner itself only for a Decision addsAccount holds for (a creation other than setup's, an invite, or an enable), and checkRules refuses registration in a single-user app; this route's operation decides none of them there, so only the app's Policy can answer it"
-	ownerRoleRefuted   = "ownerGuard answers owner_role only to OpSetRole, which UpdateUser alone decides"
+	ownerRoleRefuted   = "ownerGuard answers owner_role only to OpSetRights, which UpdateUser alone decides"
 	lastOwnerRefuted   = "ownerGuard answers last_owner only where removesOwner holds: OpDeleteUser, OpSetEnabled to false and OpSetOwner to false"
 )
 
@@ -519,7 +519,7 @@ var producerErrors = map[string]error{
 	modulePath + ".PasswordError":                        &access.PasswordError{Reason: access.PasswordCommon},
 	modulePath + "/account.ErrSessionRequired":           account.ErrSessionRequired,
 	modulePath + "/account.OwnerError":                   &account.OwnerError{Err: errors.New("hook refused")},
-	modulePath + "/account.ErrScopeRequired":             account.ErrScopeRequired,
+	modulePath + "/account.ErrRightRequired":             account.ErrRightRequired,
 	modulePath + "/account.ErrSSOOnly":                   account.ErrSSOOnly,
 	modulePath + "/account.ErrSSOLinked":                 account.ErrSSOLinked,
 	modulePath + "/account.ErrNotAdmitted":               account.ErrNotAdmitted,
@@ -546,7 +546,7 @@ var producerErrors = map[string]error{
 	modulePath + "/account.ErrOIDCIdentityTaken":         account.ErrOIDCIdentityTaken,
 	modulePath + "/account.ErrAlreadyLinked":             account.ErrAlreadyLinked,
 	modulePath + "/account.ErrDuplicateCredential":       account.ErrDuplicateCredential,
-	modulePath + "/account.ErrUnknownScope":              account.ErrUnknownScope,
+	modulePath + "/account.ErrUnknownRight":              account.ErrUnknownRight,
 	modulePath + "/account.ErrPasskeysUnavailable":       account.ErrPasskeysUnavailable,
 	modulePath + ".ErrCeremonyInvalid":                   access.ErrCeremonyInvalid,
 	modulePath + "/account.ErrOIDCUnavailable":           account.ErrOIDCUnavailable,

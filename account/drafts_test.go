@@ -3,6 +3,7 @@ package account_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -106,7 +107,7 @@ func TestSetupDraft(t *testing.T) {
 			t.Fatalf("PendingTOTPFinish = %v", err)
 		}
 		u := got.User
-		if u == nil || u.Username != "owner@home" || u.Role != access.RoleAdmin || !u.Enabled || !u.Owner || u.PasswordHash.IsZero() {
+		if u == nil || u.Username != "owner@home" || !u.May(access.RightUsers) || !u.Enabled || !u.Owner || u.PasswordHash.IsZero() {
 			t.Fatalf("the created user = %+v, want an enabled admin owner with a password", u)
 		}
 		if got.Session.AuthMethod != access.MethodPassword || got.Token.IsZero() {
@@ -138,7 +139,7 @@ func TestSetupDraft(t *testing.T) {
 		if err != nil {
 			t.Fatalf("PendingPasskeyFinish = %v", err)
 		}
-		if u := got.User; u == nil || !u.Owner || u.Role != access.RoleAdmin {
+		if u := got.User; u == nil || !u.Owner || !u.May(access.RightUsers) {
 			t.Fatalf("the created user = %+v, want the admin owner", got.User)
 		}
 		if keys, _ := f.mem.PasskeysByUserID(t.Context(), got.User.ID); len(keys) != 1 {
@@ -235,9 +236,9 @@ func inviteWorld(t *testing.T, r account.Rules) (*sfFixture, access.Principal) {
 	return f, f.sessionPrincipal(t, root, time.Now())
 }
 
-func (f *sfFixture) invite(t *testing.T, p access.Principal, role access.Role) account.IssuedToken {
+func (f *sfFixture) invite(t *testing.T, p access.Principal, role []string) account.IssuedToken {
 	t.Helper()
-	inv, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "newcomer@home", Role: role}, 0)
+	inv, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "newcomer@home", Rights: role}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite: %v", err)
 	}
@@ -263,7 +264,7 @@ func TestInviteDraft(t *testing.T) {
 	t.Run("pends_and_spends_nothing", func(t *testing.T) {
 		t.Parallel()
 		f, p := inviteWorld(t, ruleOn)
-		inv := f.invite(t, p, access.RoleUser)
+		inv := f.invite(t, p, userRights)
 		inviteDraft(t, f, inv)
 		if usernameTakenIn(t, f.mem, "newcomer@home") {
 			t.Error("the draft created the account before its finish")
@@ -275,13 +276,13 @@ func TestInviteDraft(t *testing.T) {
 	t.Run("finish_creates_the_invited_role", func(t *testing.T) {
 		t.Parallel()
 		f, p := inviteWorld(t, ruleOn)
-		inv := f.invite(t, p, access.RoleAdmin)
+		inv := f.invite(t, p, adminRights)
 		ticket := inviteDraft(t, f, inv)
 		got, _, err := pendingEnrolTOTP(t, f, localClient, ticket)
 		if err != nil {
 			t.Fatalf("PendingTOTPFinish = %v", err)
 		}
-		if u := got.User; u == nil || u.Username != "newcomer@home" || u.Role != access.RoleAdmin || u.Owner || !u.Enabled {
+		if u := got.User; u == nil || u.Username != "newcomer@home" || !u.May(access.RightUsers) || u.Owner || !u.Enabled {
 			t.Fatalf("the created user = %+v, want an enabled admin newcomer who is no owner", got.User)
 		}
 		if got.RecoveryCode.IsZero() {
@@ -290,14 +291,14 @@ func TestInviteDraft(t *testing.T) {
 		if tokenLive(t, f.mem, hashOf(inv)) {
 			t.Error("the finish left the invite live (consumed at the finish)")
 		}
-		if evs := eventsOf(f.events, account.EventUserCreated); len(evs) != 1 || evs[0].UserID != got.User.ID || evs[0].Role != access.RoleAdmin {
+		if evs := eventsOf(f.events, account.EventUserCreated); len(evs) != 1 || evs[0].UserID != got.User.ID || !slices.Contains(evs[0].Added, access.RightUsers) {
 			t.Errorf("user_created = %+v, want the newcomer's with its role", evs)
 		}
 	})
 	t.Run("invite_used_since_the_draft", func(t *testing.T) {
 		t.Parallel()
 		f, p := inviteWorld(t, ruleOn)
-		inv := f.invite(t, p, access.RoleUser)
+		inv := f.invite(t, p, userRights)
 		draft := inviteDraft(t, f, inv)
 		f.set(account.Rules{})
 		if _, err := completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})); err != nil {
@@ -318,7 +319,7 @@ func TestInviteDraft(t *testing.T) {
 	t.Run("name_taken_since_the_draft", func(t *testing.T) {
 		t.Parallel()
 		f, p := inviteWorld(t, ruleOn)
-		inv := f.invite(t, p, access.RoleUser)
+		inv := f.invite(t, p, userRights)
 		ticket := inviteDraft(t, f, inv)
 		passwordUser(t, f.mem, f.hasher, "newcomer@home", goodPassword)
 		if _, _, err := pendingEnrolTOTP(t, f, localClient, ticket); !errors.Is(err, access.ErrTokenInvalid) {
@@ -331,7 +332,7 @@ func TestInviteDraft(t *testing.T) {
 	t.Run("guard: rule_off_signs_in", func(t *testing.T) {
 		t.Parallel()
 		f, p := inviteWorld(t, account.Rules{})
-		inv := f.invite(t, p, access.RoleUser)
+		inv := f.invite(t, p, userRights)
 		got, err := completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)}))
 		if err != nil || got.User == nil || got.User.Username != "newcomer@home" {
 			t.Fatalf("acceptance with the rule off = %+v, %v; want newcomer signed in", got.User, err)
@@ -389,7 +390,7 @@ func TestCheckSecondFactorReady(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, tc.rules, pwOptions{})
 			admin := passwordUser(t, f.mem, f.hasher, "admin", goodPassword)
-			admin.Role = access.RoleAdmin
+			admin.Rights = adminRights
 			if err := f.mem.UpdateUser(t.Context(), admin); err != nil {
 				t.Fatalf("UpdateUser: %v", err)
 			}
@@ -410,7 +411,7 @@ func TestCheckSecondFactorReady(t *testing.T) {
 			}
 			p := f.sessionPrincipal(t, admin, time.Now())
 			if tc.key {
-				p = f.keyPrincipal(t, admin, f.svc.AdminScope())
+				p = f.keyPrincipal(t, admin, access.RightUsers)
 			}
 			c := localClient
 			c.Secure = !tc.plain

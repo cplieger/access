@@ -105,22 +105,26 @@ func (c *contract) ownership(t *testing.T) {
 func (c *contract) ownUser(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
 	u := mustUser(t, s, "holder")
-	want := slices.Clone(u.WebAuthnHandle)
-	flip(u.WebAuthnHandle)
-	read := func() []byte {
+	want, wantRights := slices.Clone(u.WebAuthnHandle), slices.Clone(u.Rights)
+	mutate := func(u *access.User) {
+		flip(u.WebAuthnHandle)
+		if len(u.Rights) > 0 {
+			u.Rights[0] = mutated
+		}
+	}
+	check := func(when string) *access.User {
 		got, _, err := s.UserByID(ctx, u.ID)
 		if err != nil || got == nil {
 			t.Fatalf("UserByID = (%v, %v), want the user", got, err)
 		}
-		return got.WebAuthnHandle
+		if !bytes.Equal(got.WebAuthnHandle, want) || !slices.Equal(got.Rights, wantRights) {
+			t.Errorf("%s: handle %x, rights %v; want %x, %v in this order", when, got.WebAuthnHandle, got.Rights, want, wantRights)
+		}
+		return got
 	}
-	if got := read(); !bytes.Equal(got, want) {
-		t.Errorf("handle after mutating the written user = %x, want %x", got, want)
-	}
-	flip(read())
-	if got := read(); !bytes.Equal(got, want) {
-		t.Errorf("handle after mutating a returned user = %x, want %x", got, want)
-	}
+	mutate(u)
+	mutate(check("after mutating the written user"))
+	check("after mutating a returned user")
 }
 
 func (c *contract) ownKey(t *testing.T) {
@@ -129,11 +133,11 @@ func (c *contract) ownKey(t *testing.T) {
 	k := newKey(u.ID)
 	k.LineageIDs = []int64{5}
 	mustKey(t, s, k)
-	wantScopes, wantLineage := []string{"read", "write"}, []int64{5, k.ID}
-	k.Scopes[0], k.LineageIDs[0] = mutated, 99
+	wantRights, wantLineage := []string{"read", "write"}, []int64{5, k.ID}
+	k.Rights[0], k.LineageIDs[0] = mutated, 99
 	mutate := func(got *access.Key) {
-		if len(got.Scopes) > 0 && len(got.LineageIDs) > 0 {
-			got.Scopes[0], got.LineageIDs[0] = mutated, 99
+		if len(got.Rights) > 0 && len(got.LineageIDs) > 0 {
+			got.Rights[0], got.LineageIDs[0] = mutated, 99
 		}
 	}
 	reads := map[string]func() (*access.Key, bool, error){
@@ -146,8 +150,8 @@ func (c *contract) ownKey(t *testing.T) {
 			if err != nil || !found {
 				t.Fatalf("%s = (%t, %v), want the key", name, found, err)
 			}
-			if !slices.Equal(got.Scopes, wantScopes) || !slices.Equal(got.LineageIDs, wantLineage) {
-				t.Errorf("%s: %s key = scopes %v lineage %v, want %v %v", when, name, got.Scopes, got.LineageIDs, wantScopes, wantLineage)
+			if !slices.Equal(got.Rights, wantRights) || !slices.Equal(got.LineageIDs, wantLineage) {
+				t.Errorf("%s: %s key = rights %v lineage %v, want %v %v", when, name, got.Rights, got.LineageIDs, wantRights, wantLineage)
 			}
 			mutate(got)
 		}

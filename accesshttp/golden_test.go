@@ -66,16 +66,16 @@ type fixture struct {
 var (
 	goldenTime  = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	goldenLater = time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
-	goldenRole  = access.RoleAdmin
+	goldenRole  = adminRights
 	goldenTrue  = true
 	goldenName  = "carol@home"
 )
 
 func goldenUser() UserView {
 	return UserView{
-		ID: 7, Username: "alice@example.com", DisplayName: "Alice", Role: access.RoleAdmin, Enabled: true, OIDCLinked: true, Owner: true,
+		ID: 7, Username: "alice@example.com", DisplayName: "Alice", Rights: adminRights, Enabled: true, OIDCLinked: true, Owner: true,
 		CreatedAt: goldenTime, UpdatedAt: goldenLater, AddressConfirmed: true, KeyLineage: []int64{3, 5}, Methods: &UserMethodsView{
-			Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RoleFromProvider: true, TOTP: true, WaitingApproval: true,
+			Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, WaitingApproval: true,
 			TemporaryPassword: &TemporaryPasswordView{ExpiresAt: goldenLater},
 		},
 	}
@@ -93,7 +93,7 @@ func goldenMethods() MethodsView {
 
 func goldenKey() KeyView {
 	return KeyView{
-		ID: 5, UserID: 7, Username: "alice@home", Label: "ci", Prefix: "ak_7", Suffix: "wxyz", Scopes: []string{"read"},
+		ID: 5, UserID: 7, Username: "alice@home", Label: "ci", Prefix: "ak_7", Suffix: "wxyz", Rights: []string{"read"},
 		CreatedAt: goldenTime, ExpiresAt: goldenLater, LastUsedAt: goldenTime, PreviousUntil: goldenLater, ParentKeyID: 3,
 		LineageIDs: []int64{3, 5},
 	}
@@ -145,14 +145,14 @@ func fixtures() []fixture {
 		{name: "PasswordChangeRequest.noCurrent", absent: "current_password", request: true, value: PasswordChangeRequest{Password: "fixture-password"}},
 		{name: "PasswordRemoveRequest", request: true, value: PasswordRemoveRequest{CurrentPassword: "fixture-password"}},
 		{name: "NameRequest", request: true, value: NameRequest{Name: "laptop"}},
-		{name: "NewKeyRequest", request: true, value: NewKeyRequest{Label: "ci", Scopes: []string{"read"}, ExpiresInDays: 30}},
-		{name: "NewUserRequest", request: true, value: NewUserRequest{Username: "bob@home", Role: access.RoleUser}},
-		{name: "UserUpdateRequest", request: true, value: UserUpdateRequest{Role: &goldenRole, Enabled: &goldenTrue, Username: &goldenName}},
+		{name: "NewKeyRequest", request: true, value: NewKeyRequest{Label: "ci", Rights: []string{"read"}, ExpiresInDays: 30}},
+		{name: "NewUserRequest", request: true, value: NewUserRequest{Username: "bob@home", Rights: userRights}},
+		{name: "UserUpdateRequest", request: true, value: UserUpdateRequest{Rights: &goldenRole, Enabled: &goldenTrue, Username: &goldenName}},
 		{name: "OwnerRequest", request: true, value: OwnerRequest{Owner: true}},
 		{name: "PendingCreateRequest", request: true, value: PendingCreateRequest{Attempt: goldenAttempt, Username: "alice_2@home"}},
 		{name: "TokenRequest", request: true, value: TokenRequest{Token: "fixture-invite-token"}},
 		{name: "SSORequest", request: true, value: SSORequest{Mode: account.SSONameForLinked}},
-		{name: "InviteRequest", request: true, value: InviteRequest{Username: "carol@home", Role: access.RoleUser, Hours: 72}},
+		{name: "InviteRequest", request: true, value: InviteRequest{Username: "carol@home", Rights: userRights, Hours: 72}},
 
 		{name: "StateResponse", value: StateResponse{
 			SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true,
@@ -217,7 +217,7 @@ func fixtures() []fixture {
 		{name: "UserView", value: goldenUser()},
 		{name: "TokenResponse", value: TokenResponse{ExpiresAt: goldenLater, Token: "fixture-token"}},
 		{name: "TokenView", value: TokenView{
-			ID: "0123456789abcdef0123456789abcdef", CreatedAt: goldenTime, ExpiresAt: goldenLater, Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol@home",
+			ID: "0123456789abcdef0123456789abcdef", CreatedAt: goldenTime, ExpiresAt: goldenLater, Purpose: access.PurposeInvite, Rights: userRights, Username: "carol@home",
 			IssuerLineage: []int64{3, 5}, IssuedByKey: 5,
 		}},
 		{name: "PasskeyEndpointsResponse", value: PasskeyEndpointsResponse{
@@ -229,7 +229,7 @@ func fixtures() []fixture {
 			Entries: []LogEntryView{{
 				Seq: 42, At: goldenLater, OccurredAt: goldenTime, Class: account.LogClassChange, Kind: string(account.EventPasskeyAdded),
 				UserID: 7, IP: "192.0.2.1", SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2,
-				Method: access.MethodPasskey, Role: access.RoleUser, Trusted: true, Detail: "fixture-detail",
+				Method: access.MethodPasskey, Rights: userRights, Trusted: true, Detail: "fixture-detail",
 				SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameAlongside,
 				Actor: LogActorView{
 					UserID: 7, SessionID: "s1", KeyID: 5, OutOfBand: "cli",
@@ -1030,7 +1030,7 @@ func zeroFields(v reflect.Value, path string) []string {
 // types.json must mark them open or the TypeScript client refuses a server's
 // real answer.
 func TestGoldenWireOpenEnums(t *testing.T) {
-	for _, typ := range []reflect.Type{reflect.TypeFor[access.Method](), reflect.TypeFor[access.Role](), reflect.TypeFor[access.TokenPurpose]()} {
+	for _, typ := range []reflect.Type{reflect.TypeFor[access.Method](), reflect.TypeFor[[]string](), reflect.TypeFor[access.TokenPurpose]()} {
 		t.Run(typ.Name(), func(t *testing.T) {
 			values, open := enumValues(t, typ)
 			if len(values) == 0 || !open {

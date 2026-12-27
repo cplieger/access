@@ -20,7 +20,7 @@ func recoverFixture(t *testing.T, subject string, idp accesstest.IdPOptions, edi
 	idp.Subject = &subject
 	rules := func() account.Rules {
 		r := keyRules()
-		r.Provisioning.Enabled = true
+		r.Provisioning.Enabled, r.Provisioning.Rights = true, userRights
 		if edit != nil {
 			edit(&r)
 		}

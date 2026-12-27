@@ -222,7 +222,7 @@ func (h *Handler) speaksFor(c *call, u *access.User, changed bool) {
 
 // fail answers err through the ErrorWriter.
 func (h *Handler) fail(c *call, err error) {
-	refusal.Write(c.w, c.r, h.acct.Authenticator(), h.errors, h.refusal(c, err), c.desc.Scope)
+	refusal.Write(c.w, c.r, h.acct.Authenticator(), h.errors, h.refusal(c, err))
 }
 
 // refusal answers a refusal of Admit, AdmitCaller or account.Config.FirstOwner by

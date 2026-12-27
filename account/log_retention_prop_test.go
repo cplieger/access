@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"pgregory.net/rapid"
 )
@@ -38,11 +37,11 @@ func TestLogBoundAtAnyTime(t *testing.T) {
 		}
 		maxAge := time.Duration(rapid.IntRange(1, 10).Draw(rt, "maxAgeMinutes")) * time.Minute
 		clock := newTestClock(time.Now().Truncate(time.Second))
-		f := newFixture(t, options{rules: func() account.Rules { return account.Rules{Scopes: []string{"read"}} }, edit: func(c *account.Config) {
+		f := newFixture(t, options{rules: func() account.Rules { return account.Rules{} }, edit: func(c *account.Config) {
 			withLogCaps(caps[account.LogClassChange], caps[account.LogClassSession])(c)
 			c.LogMaxAge, c.Now, c.CleanupInterval = maxAge, clock.now, 24*time.Hour
 		}})
-		root := mustUser(t, f.mem, fmt.Sprintf("root%d", userNames.Add(1)), access.RoleAdmin)
+		root := mustUser(t, f.mem, fmt.Sprintf("root%d", userNames.Add(1)), adminRights)
 		models := map[account.LogClass]*classModel{account.LogClassChange: {}, account.LogClassSession: {}}
 		var live []int64
 		seen := len(f.events.all())
@@ -84,7 +83,7 @@ func TestLogBoundAtAnyTime(t *testing.T) {
 				}
 				step(rt)
 				id := rapid.SampledFrom(live).Draw(rt, "keyUser")
-				if _, err := f.svc.CreateAPIKey(t.Context(), account.OutOfBand("prop"), id, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}}); err != nil {
+				if _, err := f.svc.CreateAPIKey(t.Context(), account.OutOfBand("prop"), id, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}}); err != nil {
 					rt.Fatalf("CreateAPIKey: %v", err)
 				}
 				logged()

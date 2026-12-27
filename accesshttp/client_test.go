@@ -92,7 +92,7 @@ func TestHandlerResolvesClientOnce(t *testing.T) {
 					}
 				},
 			})
-			e.createUser(t, "alice@home", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			var cookies []*http.Cookie
 			if tc.session {
 				cookies = append(cookies, e.sessionCookie(t, "alice@home"))

@@ -126,7 +126,7 @@ func TestNoKeyOverPlainHTTP(t *testing.T) {
 			t.Parallel()
 			w := newOpWorld(t, worldOptions{scoped: true, limiter: limitsOfOne})
 			w.client = plainClientOf()
-			p, _ := w.keyPrincipalFor(t, w.authn, w.root, time.Time{}, nil, scopeAdmin, scopeUsers, scopeKeys)
+			p, _ := w.keyPrincipalFor(t, w.authn, w.root, time.Time{}, nil, scopeUsers, scopeUsers, scopeKeys)
 			p.Secure = false
 			call := op.prep(t, w, p)
 			w.fs.resetRecord()
@@ -177,7 +177,7 @@ func TestPlainPolicyOutOfBand(t *testing.T) {
 	t.Parallel()
 	w := newOpWorld(t, worldOptions{})
 	a := account.OutOfBand("socket")
-	if _, err := w.svc.CreateAPIKey(t.Context(), a, w.alice.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}}); err != nil {
+	if _, err := w.svc.CreateAPIKey(t.Context(), a, w.alice.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}}); err != nil {
 		t.Errorf("CreateAPIKey(OutOfBand) = %v, want it to go through", err)
 	}
 	k := w.storedKey(t, w.alice, "read")

@@ -44,7 +44,7 @@ func AuditKinds() []string {
 // auditSuffixes is every suffix s's events can carry.
 func (s *routeSpec) auditSuffixes() []string {
 	out := []string{AuditFailure}
-	if slices.ContainsFunc(s.answers(s.class), func(a answer) bool { return a.code == access.CodeRateLimited }) {
+	if slices.ContainsFunc(s.answers(), func(a answer) bool { return a.code == access.CodeRateLimited }) {
 		out = append(out, AuditRateLimited)
 	}
 	switch s.response {

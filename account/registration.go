@@ -46,7 +46,7 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 			if checkErr := checks(); checkErr != nil {
 				return access.User{}, draftOf{}, checkErr
 			}
-			return s.newAccount(username, access.RoleUser), draftOf{via: ViaRegistration}, nil
+			return s.newAccount(username, s.orderRights(r.RegistrationRights)), draftOf{via: ViaRegistration}, nil
 		})
 		return RegistrationResult{Pending: out.Pending}, draftErr
 	}
@@ -59,7 +59,7 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 				return breachErr
 			}
 			hash, hashErr := (&draftOf{via: ViaRegistration}).hash(ctx, s.hashes, in.Password.Reveal())
-			base = s.newAccount(username, access.RoleUser)
+			base = s.newAccount(username, s.orderRights(r.RegistrationRights))
 			base.PasswordHash = hash
 			return hashErr
 		},
@@ -97,7 +97,7 @@ func (s *Service) RegisterPasskeyBegin(ctx context.Context, c Client, in Registr
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	user := s.newAccount(username, access.RoleUser)
+	user := s.newAccount(username, s.orderRights(r.RegistrationRights))
 	now := s.now()
 	options, ceremony, err := set.BeginRegistration(&user, nil, pageOrigin(c), now)
 	if err != nil {
@@ -189,7 +189,7 @@ func (s *Service) registrationBegin(c Client) (opRules, error) {
 // Policy, the stored SSO mode, and the waiting cap. It returns the canonical
 // username.
 func (s *Service) registrationChecks(ctx context.Context, r opRules, name string) (string, error) {
-	if r.Registration == RegistrationOff {
+	if r.Registration == RegistrationOff || s.noneLeft(s.orderRights(r.RegistrationRights)) {
 		return "", ErrRegistrationClosed
 	}
 	if err := s.view(ctx, func(tx Tx) error { return ownerSetUp(ctx, tx) }); err != nil {
@@ -199,10 +199,10 @@ func (s *Service) registrationChecks(ctx context.Context, r opRules, name string
 	if err != nil {
 		return "", err
 	}
-	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaRegistration, Role: access.RoleUser}); err != nil {
+	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaRegistration, Rights: r.RegistrationRights}); err != nil {
 		return "", err
 	}
-	if err := s.localAllowed(ctx, &access.User{Role: access.RoleUser, Enabled: true}); err != nil {
+	if err := s.localAllowed(ctx, &access.User{Enabled: true}); err != nil {
 		return "", err
 	}
 	if err := s.view(ctx, func(tx Tx) error { return waitingRoom(ctx, tx, r) }); err != nil {
@@ -213,12 +213,14 @@ func (s *Service) registrationChecks(ctx context.Context, r opRules, name string
 
 // admitRegistrantIn is registrantIn for an operation whose own begin
 // checked nothing under its r, a draft's or a passkey registration's
-// finish: ErrRegistrationClosed while the mode is off, then the Policy.
+// finish: ErrRegistrationClosed while the mode is off, then the Policy on the
+// rights r gives now.
 func (s *Service) admitRegistrantIn(ctx context.Context, tx Tx, r opRules, u *access.User) error {
-	if r.Registration == RegistrationOff {
+	u.Rights = s.orderRights(r.RegistrationRights)
+	if r.Registration == RegistrationOff || s.noneLeft(u.Rights) {
 		return refuse(ErrRegistrationClosed)
 	}
-	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaRegistration, Role: u.Role}); err != nil {
+	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaRegistration, Rights: u.Rights}); err != nil {
 		return refuse(err)
 	}
 	return registrantIn(ctx, tx, r, u)

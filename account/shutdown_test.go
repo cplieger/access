@@ -47,8 +47,8 @@ func TestShutdownEveryOperation(t *testing.T) {
 			t.Fatalf("Shutdown = %v", err)
 		}
 		closed(t, w, "RequireRecentAuth", func() error { return w.svc.RequireRecentAuth(p) })
-		closed(t, w, "RequireKeyScope", func() error { return w.svc.RequireKeyScope(p, scopeAdmin) })
-		closed(t, w, "RequireKeyPermission", func() error { return w.svc.RequireKeyPermission(p, scopeUsers) })
+		closed(t, w, "RequireKeyRight", func() error { return w.svc.RequireKeyRight(p, scopeUsers) })
+		closed(t, w, "RequireRecentOrKeyRight", func() error { return w.svc.RequireRecentOrKeyRight(p, scopeUsers) })
 	})
 	t.Run("out_of_band", func(t *testing.T) {
 		t.Parallel()

@@ -96,18 +96,18 @@ func addrless(v CredentialVerifier) verifyStep {
 // syntheticAdminUser is the VALUE bypassPrincipal copies. It is deliberately
 // not a *User: handing every bypassed request one shared pointer makes the
 // granted principal process-global mutable state, so a consumer that
-// annotates "its" user (an audit field, a role downgrade) silently rewrites
-// the principal every later bypassed request receives.
+// annotates "its" user (an audit field) silently rewrites the principal every
+// later bypassed request receives.
 var syntheticAdminUser = User{
 	ID:       0,
-	Username: string(RoleAdmin),
-	Role:     RoleAdmin,
+	Username: "admin",
+	Owner:    true,
 	Enabled:  true,
 }
 
 // Authenticate runs the chain on r and returns the first [Principal] granted,
 // with IP and Secure from [Authenticator.ClientAddr] and copies of User and
-// Scopes; else the first [ErrUnauthenticated] a verifier returned, or bare
+// Rights; else the first [ErrUnauthenticated] a verifier returned, or bare
 // ErrUnauthenticated, and any other verifier error at once. A nil or disabled
 // User, or an empty Method, is an [*InvalidCredentialError]. A plain request
 // gets [ErrHTTPSRequired] (logging a WARN when it claims https), then one
@@ -224,7 +224,7 @@ func (a *Authenticator) warnUnlistedProxy(r *http.Request, ca ClientAddr) {
 }
 
 // grant refuses p if no request may act as it, and otherwise returns it
-// with its User and Scopes copied: a verifier or store may hand every
+// with its User and Rights copied: a verifier or store may hand every
 // request the same pointer or slice, and without the copies one handler's
 // change would reach the next.
 func grant(p Principal) (Principal, error) {
@@ -232,7 +232,7 @@ func grant(p Principal) (Principal, error) {
 		return Principal{}, err
 	}
 	p.User = p.User.Clone()
-	p.Scopes = slices.Clone(p.Scopes)
+	p.Rights = slices.Clone(p.Rights)
 	return p, nil
 }
 
@@ -283,15 +283,6 @@ func (a *Authenticator) Cookie() CookieConfig { return a.cfg.Cookie }
 // else the Config.TimeoutSource value, each non-positive field replaced by
 // the static configured one.
 func (a *Authenticator) Timeouts() SessionTimeouts { return a.sessions.applied() }
-
-// HasRole reports whether the user is authorized for the given role. A nil
-// user has no role.
-func HasRole(user *User, role Role) bool {
-	if user == nil {
-		return false
-	}
-	return user.Role == role || user.Role == RoleAdmin
-}
 
 // maxRedirectURILength is the largest path, in bytes, ValidateRedirectURI
 // returns.

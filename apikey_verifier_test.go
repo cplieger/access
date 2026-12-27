@@ -83,7 +83,7 @@ func TestBearerHeader(t *testing.T) {
 func clockedKey(t *testing.T, k *Key, cfg Config) (*Authenticator, *recordingStore, *testClock, string) {
 	t.Helper()
 	store := newRecordingStore()
-	user := &User{Username: "alice", Role: RoleUser, Enabled: true}
+	user := &User{Username: "alice", Rights: userRights, Enabled: true}
 	if err := store.CreateUser(t.Context(), user); err != nil {
 		t.Fatal(err)
 	}
@@ -179,9 +179,9 @@ func TestPrincipalIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Authenticate(key) error = %v", err)
 	}
-	if key.Method != MethodAPIKey || key.KeyID != f.keyID || key.User.ID != f.user.ID || !key.HasScope("read") || len(key.Scopes) != 1 {
+	if key.Method != MethodAPIKey || key.KeyID != f.keyID || key.User.ID != f.user.ID || !key.May("read") || len(key.Rights) != 1 {
 		t.Errorf("key principal = {Method %q, KeyID %d, user %d, Scopes %v}, want {%q, %d, %d, [read]}",
-			key.Method, key.KeyID, key.User.ID, key.Scopes, MethodAPIKey, f.keyID, f.user.ID)
+			key.Method, key.KeyID, key.User.ID, key.Rights, MethodAPIKey, f.keyID, f.user.ID)
 	}
 	if key.IsSession() || key.SessionID != "" || !key.SessionTokenHash().IsZero() {
 		t.Error("key principal carries session identity")
@@ -195,7 +195,7 @@ func TestPrincipalIdentity(t *testing.T) {
 		t.Errorf("session principal = {IsSession %v, SessionID %q, AuthTime %v, Method %q}, want {true, sess-1, %v, password}",
 			sess.IsSession(), sess.SessionID, sess.AuthTime, sess.Method, stored.AuthTime)
 	}
-	if sess.KeyID != 0 || sess.HasScope("read") {
+	if sess.KeyID != 0 || sess.May("read") {
 		t.Error("session principal carries the key's identity")
 	}
 }

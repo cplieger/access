@@ -31,7 +31,7 @@ func TestOIDCKeysStaleAnswersUnavailable(t *testing.T) {
 			return next.RoundTrip(r)
 		})
 	})
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 	first := e.signInFlow(t, newBrowser(t), idp, "/home")
 	if loc := location(t, first); loc != "/home" {
@@ -82,7 +82,7 @@ func TestOIDCKeyRolloverDuringOutageAnswersUnavailable(t *testing.T) {
 			return next.RoundTrip(r)
 		})
 	})
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 
 	jwksDown.Store(true)

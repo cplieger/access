@@ -30,7 +30,7 @@ var specCodes = []struct {
 	{"auth_key_invalid", "The API key is not valid.", 401},
 	{"auth_recent_auth_required", "Confirm it is you to continue.", 403},
 	{"person_required", "This needs a person's signed-in session.", 403},
-	{"auth_scope_required", "The key lacks the required scope.", 403},
+	{"auth_right_required", "The key lacks the required scope.", 403},
 	{"auth_key_required", "This route needs an API key.", 403},
 	{"auth_https_required", "This needs HTTPS.", 403},
 	{"auth_forbidden", "This action is not allowed.", 403},
@@ -63,7 +63,7 @@ var specCodes = []struct {
 	{"auth_already_linked", "An identity is already linked. Unlink it first.", 409},
 	{"auth_cross_origin", "Cross-origin requests are refused.", 403},
 	{"auth_duplicate_credential", "That passkey is already registered.", 409},
-	{"auth_unknown_scope", "A requested scope is unknown.", 400},
+	{"auth_unknown_right", "A requested scope is unknown.", 400},
 	{"auth_passkeys_unavailable", "Passkeys are not available.", 400},
 	{"auth_origin_refused", "The request origin is refused.", 400},
 	{"auth_ceremony_invalid", "The passkey request expired. Try again.", 401},
@@ -242,7 +242,7 @@ func TestGuardErrorForHidesKeyReason(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	store := accesstest.Direct(accesstest.NewMemStore())
-	u := &access.User{Username: "alice", Role: access.RoleUser, Enabled: true}
+	u := &access.User{Username: "alice", Rights: access.userRights, Enabled: true}
 	if err := store.CreateUser(ctx, u); err != nil {
 		t.Fatal(err)
 	}

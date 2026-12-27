@@ -48,7 +48,7 @@ type policy struct {
 
 var policies = []policy{
 	{name: "single_owner", make: account.SingleOwnerPolicy{}},
-	{name: "multi_user", make: account.RolePolicy{}},
+	{name: "multi_user", make: account.RightsPolicy{}},
 }
 
 // quiet drops the log lines a world's warnings and refusals write.
@@ -109,7 +109,7 @@ func newWorld(t testing.TB, pol policy, o options) *world {
 		t.Fatalf("webauthn.New: %v", err)
 	}
 	if o.owner {
-		w.createUser(t, "root@home", access.RoleAdmin, true)
+		w.createUser(t, "root@home", adminRights, true)
 	}
 	svc, err := account.New(t.Context(), account.Config{
 		Store: w.mem, Policy: pol.make, Authenticator: authn, Hasher: hasher, Limiter: limiter,
@@ -119,7 +119,7 @@ func newWorld(t testing.TB, pol policy, o options) *world {
 		Rules: func() account.Rules {
 			r := account.Rules{
 				SetupTokenRequired: func(context.Context, account.Client) bool { return false },
-				Scopes:             allScopes,
+				Rights:             allScopes,
 			}
 			if o.rules != nil {
 				o.rules(&r)
@@ -208,11 +208,11 @@ func seedHash(t testing.TB, h *access.Hasher, text string) access.Hash {
 }
 
 // createUser stores a user with password straight into the store.
-func (w *world) createUser(t testing.TB, name string, role access.Role, owner bool) {
+func (w *world) createUser(t testing.TB, name string, role []string, owner bool) {
 	t.Helper()
 	hash := seedHash(t, w.hasher, password)
 	now := time.Now()
-	u := &access.User{Username: name, PasswordHash: hash, Role: role, Enabled: true, Owner: owner, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
+	u := &access.User{Username: name, PasswordHash: hash, Rights: role, Enabled: true, Owner: owner, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
 	if err := w.mem.CreateUser(t.Context(), u); err != nil {
 		t.Fatalf("CreateUser(%s): %v", name, err)
 	}

@@ -11,7 +11,7 @@ func BenchmarkAuthenticate(b *testing.B) {
 	store := newFakeSessionStore()
 	ctx := b.Context()
 
-	user := &User{Username: "bench", Role: RoleUser, Enabled: true}
+	user := &User{Username: "bench", Rights: userRights, Enabled: true}
 	if err := store.CreateUser(ctx, user); err != nil {
 		b.Fatal(err)
 	}

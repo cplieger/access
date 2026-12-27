@@ -664,7 +664,7 @@ func TestRouteAuthKeys(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		e.createUser(t, "bob@home", access.RoleUser)
+		e.createUser(t, "bob@home", userRights)
 		own := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
 		e.mintKey(t, "bob@home", account.NewKey{Label: "bob's"})
 		views := decoded[[]KeyView](t, e, do(e.route(t, "authKeys"), e.post(t, "authKeys", "", cookie)), http.StatusOK)
@@ -678,7 +678,7 @@ func TestRouteAuthKeyCreate(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		created := decoded[KeyCreatedResponse](t, e, do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "ci", Scopes: []string{}, ExpiresInDays: 2}), cookie)), http.StatusCreated)
+		created := decoded[KeyCreatedResponse](t, e, do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "ci", Rights: []string{}, ExpiresInDays: 2}), cookie)), http.StatusCreated)
 		keys, err := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, "alice@home").ID)
 		if err != nil || len(keys) != 1 {
 			t.Fatalf("stored keys %d, %v; want one", len(keys), err)
@@ -794,7 +794,7 @@ func TestRouteAuthKeyRotate(t *testing.T) {
 	t.Run("other_users_key", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		e.createUser(t, "bob@home", access.RoleUser)
+		e.createUser(t, "bob@home", userRights)
 		bobs := e.mintKey(t, "bob@home", account.NewKey{Label: "ci"})
 		e.requireRefused(t, rotate(t, e, bobs.Key.ID, cookie), access.CodeNotFound)
 		if p := e.keyPrincipal(t, bobs.Plaintext); p.KeyID != bobs.Key.ID {

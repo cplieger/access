@@ -14,12 +14,18 @@ func serveAdminUserCreate(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	u, err := h.acct.CreateUser(c.r.Context(), account.As(c.p), account.NewUser{Username: req.Username, Role: req.Role})
+	u, err := h.acct.CreateUser(c.r.Context(), account.As(c.p), account.NewUser{Username: req.Username, Rights: req.Rights})
 	if err != nil {
 		return err
 	}
 	c.created(strconv.FormatInt(u.ID, 10))
-	c.answer(userView(u))
+	c.answer(userView(h.acct.Rights(), u))
+	return nil
+}
+
+// serveRights answers the app's list of rights.
+func serveRights(h *Handler, c *call) error {
+	c.answer(append([]account.Right{}, h.acct.Rights()...))
 	return nil
 }
 
@@ -31,9 +37,9 @@ func serveAdminUsers(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	views := make([]UserView, len(users))
+	app, views := h.acct.Rights(), make([]UserView, len(users))
 	for i := range users {
-		views[i] = listedUserView(&users[i])
+		views[i] = listedUserView(app, &users[i], c.p.User.ID)
 	}
 	c.answer(views)
 	return nil
@@ -44,11 +50,11 @@ func serveAdminUserUpdate(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	u, err := h.acct.UpdateUser(c.r.Context(), c.p, c.id, account.UserChange{Role: req.Role, Enabled: req.Enabled, Username: req.Username})
+	u, err := h.acct.UpdateUser(c.r.Context(), c.p, c.id, account.UserChange{Rights: req.Rights, Enabled: req.Enabled, Username: req.Username})
 	if err != nil {
 		return err
 	}
-	c.answer(userView(u))
+	c.answer(userView(h.acct.Rights(), u))
 	return nil
 }
 
@@ -62,7 +68,7 @@ func serveAdminOwner(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	c.answer(userView(u))
+	c.answer(userView(h.acct.Rights(), u))
 	return nil
 }
 
@@ -131,7 +137,7 @@ func serveAdminInvite(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	it, err := h.acct.CreateInvite(c.r.Context(), c.p, account.NewUser{Username: req.Username, Role: req.Role}, units(req.Hours, time.Hour))
+	it, err := h.acct.CreateInvite(c.r.Context(), c.p, account.NewUser{Username: req.Username, Rights: req.Rights}, units(req.Hours, time.Hour))
 	if err != nil {
 		return err
 	}
@@ -155,7 +161,7 @@ func serveAdminKeys(h *Handler, c *call) error {
 	}
 	views, now := make([]KeyView, len(keys)), time.Now()
 	for i := range keys {
-		views[i] = keyView(&keys[i].Key, keys[i].Username, now)
+		views[i] = keyView(&keys[i].Key, keys[i].Counting, keys[i].Username, now)
 	}
 	c.answer(views)
 	return nil

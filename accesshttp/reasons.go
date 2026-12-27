@@ -11,6 +11,7 @@ const (
 	ReasonTTLTooLong              = "ttl_too_long"
 	ReasonTTLNegative             = "ttl_negative"
 	ReasonNoChange                = "no_change"
+	ReasonNoRights                = "no_rights" // a user, an invite or a key without a single right
 	ReasonExpiryInvalid           = "expiry_invalid"
 	ReasonRedirectTooLong         = "redirect_too_long"
 	ReasonCurrentPasswordRequired = "current_password_required"
@@ -55,7 +56,7 @@ const (
 
 // ownReasons is accesshttp's part of Reasons.
 var ownReasons = []string{
-	ReasonTTLTooLong, ReasonTTLNegative, ReasonNoChange, ReasonExpiryInvalid, ReasonRedirectTooLong,
+	ReasonTTLTooLong, ReasonTTLNegative, ReasonNoChange, ReasonNoRights, ReasonExpiryInvalid, ReasonRedirectTooLong,
 	ReasonCurrentPasswordRequired, ReasonSessionGone, ReasonPendingTooLarge, ReasonStaleAuthentication,
 	ReasonFlowInvalid, ReasonExchangeFailed, ReasonTokenInvalid, ReasonNonceMismatch,
 	ReasonProvisioningDisabled, ReasonNotAdmitted, ReasonConfirmRequired,

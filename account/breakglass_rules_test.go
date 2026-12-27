@@ -213,9 +213,9 @@ func TestTemporaryPasswordLeadsSomewhere(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, tc.r, tc.o)
 			mustOwner(t, f.mem, "root@home")
-			u := mustUser(t, f.mem, "ann@home", access.RoleUser)
+			u := mustUser(t, f.mem, "ann@home", userRights)
 			if tc.owner {
-				u.Role, u.Owner = access.RoleAdmin, true
+				u.Rights, u.Owner = adminRights, true
 			}
 			u.Enabled, u.PasswordHash = !tc.disabled, access.NewHash(kept)
 			if err := f.mem.UpdateUser(t.Context(), u); err != nil {
@@ -349,7 +349,7 @@ func TestLinkedDisabledOwnerIsHelped(t *testing.T) {
 			ann := mustOwner(t, f.mem, "ann@home")
 			ann.Enabled = false
 			linkIdentity(t, f.mem, ann, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "ann@home"})
-			bob := mustUser(t, f.mem, "bob@home", access.RoleUser)
+			bob := mustUser(t, f.mem, "bob@home", userRights)
 			linkIdentity(t, f.mem, bob, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "bob@home"})
 			if err := f.mem.SetSSOMode(t.Context(), mode); err != nil {
 				t.Fatalf("SetSSOMode: %v", err)
@@ -394,7 +394,7 @@ func TestIssueJudgesAfterItsRevocations(t *testing.T) {
 	})
 	f := newSF(t, r, pwOptions{})
 	mustOwner(t, f.mem, "root@home")
-	bob := mustUser(t, f.mem, "bob@home", access.RoleUser)
+	bob := mustUser(t, f.mem, "bob@home", userRights)
 	addPasskey(t, f.mem, bob, f.rp.ID())
 	if _, err := f.svc.SetTemporaryPassword(t.Context(), socket, bob.ID, account.TemporaryPasswordOptions{ResetSecondFactor: true}); !errors.Is(err, account.ErrNoUsableMethod) {
 		t.Errorf("an issue that revokes the last passkey = %v, want ErrNoUsableMethod", err)

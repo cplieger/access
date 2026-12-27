@@ -12,7 +12,9 @@ import (
 // UserChange is an admin's change to a user; a nil field is left as it
 // is, and at least one must be set (ErrNoChange).
 type UserChange struct {
-	Role    *access.Role // empty is access.RoleUser
+	// Rights is the user's whole new set of rights: names of Config.Rights,
+	// at least one.
+	Rights  *[]string
 	Enabled *bool
 	// Username is the new name, under the creation paths' username rule; a
 	// name another user holds is ErrUsernameTaken.
@@ -36,43 +38,33 @@ type userAdmin struct {
 }
 
 // admitUserAdmin is the head of every user-management write, before any
-// store call: RequireKeyPermission under ManageUsersScope for a principal,
+// store call: RequireRecentOrKeyRight under access.RightUsers for a principal,
 // which refuses a bypass principal. An out-of-band actor passes; the zero
 // Actor is ErrSessionRequired.
 func (s *Service) admitUserAdmin(r opRules, a Actor) error {
 	if a.isOutOfBand() {
 		return nil
 	}
-	_, err := admitPermission(r, a, s.usersScope, s.recentAuth)
+	_, err := admitPermission(r, a, access.RightUsers, s.recentAuth)
 	return err
 }
 
 // userAdminIn decides a's authority first inside the write's Update, from
 // the store: a key principal's from its stored key and user under
-// ManageUsersScope (key_not_current), a session's from its live session and
+// access.RightUsers (key_not_current), a session's from its live session and
 // enabled user (ErrSessionGone) and its recent sign-in, so the Policy decides
-// on the stored role, and an out-of-band actor as it is.
+// on the stored rights, and an out-of-band actor as it is.
 func (s *Service) userAdminIn(ctx context.Context, tx Tx, j *journal, r opRules, op Operation, a Actor) (userAdmin, error) {
 	p, ok := a.Principal()
 	if !ok || !p.IsAPIKey() {
 		actor, err := s.recentActorIn(ctx, tx, r, a, s.recentAuth)
 		return userAdmin{actor: actor}, err
 	}
-	actor, key, err := s.currentKeyActor(ctx, tx, j, op, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, s.usersScope)
+	actor, key, err := s.currentKeyActor(ctx, tx, j, op, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, access.RightUsers)
 	if err != nil {
 		return userAdmin{}, err
 	}
 	return userAdmin{actor: actor, key: key}, nil
-}
-
-// target is the admin-target rule, run after the Policy call so a refusal
-// still answers before existence: a key actor sets and acts on RoleUser
-// only. Any other actor passes.
-func (ua *userAdmin) target(op Operation, roles ...access.Role) error {
-	if ua.key == nil {
-		return nil
-	}
-	return requireUserTarget(op, roles...)
 }
 
 // issue marks a token a key actor mints: IssuedByKey, and an expiry no
@@ -88,7 +80,7 @@ func (ua *userAdmin) issue(tok *access.OneTimeToken) {
 }
 
 // Users lists every user by ID with its passkey count, for a principal
-// RequireKeyScope admits under AdminScope and Policy allows OpListUsers.
+// RequireKeyRight admits under access.RightUsers and Policy allows OpListUsers.
 // With f.AttributedToKey set it keeps the users holding a KeyAttribution whose
 // KeyLineage contains that key, whether the key is live or gone. Each row
 // carries the KeyLineage of the user's most recent record the filter
@@ -98,7 +90,7 @@ func (s *Service) Users(ctx context.Context, p access.Principal, f UserFilter) (
 	if err != nil {
 		return nil, err
 	}
-	if admitErr := admitKey(p, s.adminScope, func() error { return nil }); admitErr != nil {
+	if admitErr := admitKey(p, access.RightUsers, func() error { return nil }); admitErr != nil {
 		return nil, admitErr
 	}
 	if polErr := s.authorize(ctx, Decision{Op: OpListUsers, Actor: As(p)}); polErr != nil {
@@ -131,7 +123,7 @@ func (s *Service) usersIn(ctx context.Context, tx Tx, r opRules, f UserFilter) (
 		}
 		row := ListedUser{
 			User: users[i], KeyLineage: slices.Clone(path),
-			LocalMethodsDormant: mode.dormantFor(&users[i]), RoleFromProvider: r.Provisioning.syncs(&users[i]),
+			LocalMethodsDormant: mode.dormantFor(&users[i]), RightsFromProvider: r.Provisioning.syncs(&users[i]),
 		}
 		if err := s.secondFactorRow(ctx, tx, &row); err != nil {
 			return nil, err
@@ -176,16 +168,19 @@ func lineageByUser(records []access.KeyAttribution, f UserFilter) map[int64][]in
 	return lineage
 }
 
-// UpdateUser sets any of ch's fields (none is ErrNoChange) for an admin or a
-// ManageUsersScope key and returns the committed user. Policy asks OpSetRole,
-// OpSetEnabled under the new role, then OpRename, before ErrNotFound; a bad
+// UpdateUser sets any of ch's fields (none is ErrNoChange) for a principal
+// with access.RightUsers and returns the committed user. Policy asks
+// OpSetRights, OpSetEnabled, then OpRename, before ErrNotFound; a bad
 // name is a *UsernameError before any store call, a new one that is no address
 // one after it, a taken one ErrUsernameTaken.
-// A key acts on RoleUser only (admin_target) and enables only with its current
-// secret (key_retiring); enabling an owner needs its break-glass path. A role
-// change ends the sessions, a disable the keys and their tokens too, and
-// either one on an account above RoleUser every live invite no key issued; a
-// rename keeps every credential. A user left usable loses any Dormant temporary
+// Only an owner's session changes somebody who manages users (admin_target) or
+// gives access.RightUsers (not_owner), and nobody gives a right they lack
+// (right_not_held). A key enables only with its current secret
+// (key_retiring); enabling an owner needs its break-glass path. Rights count
+// from the next request on. Giving or taking access.RightUsers also ends the
+// sessions, a disable the sessions, the keys and their tokens, and either one
+// on somebody who managed users every live invite no key issued; a rename
+// keeps every credential. A user left usable loses any Dormant temporary
 // password.
 func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int64, ch UserChange) (*access.User, error) {
 	r, err := s.beginOver(p.Secure)
@@ -194,16 +189,23 @@ func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int
 	}
 	op := OpSetEnabled
 	switch {
-	case ch.Role != nil:
-		op = OpSetRole
+	case ch.Rights != nil:
+		op = OpSetRights
 	case ch.Enabled == nil:
 		op = OpRename
 	}
 	if admitErr := s.admitUserAdmin(r, As(p)); admitErr != nil {
 		return nil, admitErr
 	}
-	if ch.Role == nil && ch.Enabled == nil && ch.Username == nil {
+	if ch.Rights == nil && ch.Enabled == nil && ch.Username == nil {
 		return nil, ErrNoChange
+	}
+	if ch.Rights != nil {
+		rights, rightErr := s.pickRights(*ch.Rights)
+		if rightErr != nil {
+			return nil, rightErr
+		}
+		ch.Rights = &rights
 	}
 	if ch.Username != nil {
 		name, nameErr := canonicalUsername(*ch.Username)
@@ -235,14 +237,17 @@ func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int
 
 // userUpdate is what one UpdateUser's Update committed.
 type userUpdate struct {
-	user                      *access.User
-	sessions                  []string
-	keys                      []int64
-	invites                   []Event // the EventInviteRevoked of each invite withdrawn
-	roleChanged, enabledMoved bool
-	renamed                   bool
-	approved                  bool // the enable approved a waiting registration
-	usable                    bool // the stored mode keeps none of the changed user's local methods dormant
+	user           *access.User
+	sessions       []string
+	keys           []int64
+	invites        []Event  // the EventInviteRevoked of each invite withdrawn
+	added, removed []string // rights
+	managing       bool     // the user managed others before
+	managingMoved  bool     // added or removed holds access.RightUsers
+	enabledMoved   bool
+	renamed        bool
+	approved       bool // the enable approved a waiting registration
+	usable         bool // the stored mode keeps none of the changed user's local methods dormant
 }
 
 func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, op Operation, a Actor, userID int64, ch UserChange, res *userUpdate) error {
@@ -260,18 +265,8 @@ func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, 
 	if err != nil {
 		return err
 	}
-	if polErr := s.authorizeChange(ctx, ua.actor, target, users, userID, ch); polErr != nil {
+	if polErr := s.authorizeChange(ctx, ua.actor, target, users, ch); polErr != nil {
 		return refuse(polErr)
-	}
-	var roles []access.Role
-	if ch.Role != nil {
-		roles = append(roles, cmp.Or(*ch.Role, access.RoleUser))
-	}
-	if found {
-		roles = append(roles, target.Role)
-	}
-	if ruleErr := ua.target(op, roles...); ruleErr != nil {
-		return ruleErr
 	}
 	if !found {
 		return refuse(ErrNotFound)
@@ -284,20 +279,13 @@ func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, 
 	return err
 }
 
-// authorizeChange asks OpSetRole for a set role, then OpSetEnabled for a
-// set enabled state on users with that role applied, then OpRename for a set
-// username, each under the owner protections.
-func (s *Service) authorizeChange(ctx context.Context, actor Actor, target *access.User, users []access.User, userID int64, ch UserChange) error {
-	if ch.Role != nil {
-		role := cmp.Or(*ch.Role, access.RoleUser)
-		d := Decision{Op: OpSetRole, Actor: actor, Target: target, Role: role, Users: users}
-		if err := s.authorizeOwned(ctx, &d); err != nil {
+// authorizeChange asks OpSetRights for set rights, then OpSetEnabled for a
+// set enabled state, then OpRename for a set username, each under the owner
+// protections and the rule on giving rights.
+func (s *Service) authorizeChange(ctx context.Context, actor Actor, target *access.User, users []access.User, ch UserChange) error {
+	if ch.Rights != nil {
+		if err := s.authorizeOwned(ctx, &Decision{Op: OpSetRights, Actor: actor, Target: target, Rights: *ch.Rights, Users: users}); err != nil {
 			return err
-		}
-		for i := range users {
-			if users[i].ID == userID {
-				users[i].Role = role
-			}
 		}
 	}
 	if ch.Enabled != nil {
@@ -311,12 +299,12 @@ func (s *Service) authorizeChange(ctx context.Context, actor Actor, target *acce
 	return s.authorizeOwned(ctx, &Decision{Op: OpRename, Actor: actor, Target: target, Users: users})
 }
 
-// authorizeOwned is authorize, then ownerGuard on the allowed d.
+// authorizeOwned is authorize, then ownerGuard and givesGuard on the allowed d.
 func (s *Service) authorizeOwned(ctx context.Context, d *Decision) error {
 	if err := s.authorize(ctx, *d); err != nil {
 		return err
 	}
-	return ownerGuard(d)
+	return cmp.Or(ownerGuard(d), givesGuard(d))
 }
 
 // applyUserChange writes the fields that differ from target's stored
@@ -325,12 +313,12 @@ func (s *Service) authorizeOwned(ctx context.Context, d *Decision) error {
 // break-glass path is refused as a promotion is.
 func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *userAdmin, target *access.User, ch UserChange, res *userUpdate) error {
 	res.user = target.Clone()
-	was := target.Role
+	res.managing = manages(target)
 	if changed, err := setChanged(target, ch, res); err != nil || !changed {
 		return err
 	}
 	target.UpdatedAt = s.now()
-	if res.roleChanged || res.enabledMoved { // a rename takes no standing away
+	if res.managingMoved || res.enabledMoved { // no other change takes a way in away
 		endRecoveries(target)
 	}
 	if err := tx.UpdateUser(ctx, target); err != nil {
@@ -344,9 +332,9 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *use
 	if err := revokeForChange(ctx, tx, target.ID, disabled, res); err != nil {
 		return err
 	}
-	if res.roleChanged || disabled {
+	if res.managing && (res.managingMoved || disabled) {
 		var err error
-		if res.invites, err = s.withdrawInvites(ctx, tx, was, eventActor(ua.actor)); err != nil {
+		if res.invites, err = s.withdrawInvites(ctx, tx, eventActor(ua.actor)); err != nil {
 			return err
 		}
 	}
@@ -360,11 +348,28 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *use
 	return s.attribute(ctx, tx, target.ID, action, ua.key)
 }
 
+// changedRights is what to has beyond from, and from beyond to.
+func changedRights(from, to []string) (added, removed []string) {
+	without := func(a, b []string) (out []string) {
+		for _, right := range a {
+			if !slices.Contains(b, right) {
+				out = append(out, right)
+			}
+		}
+		return out
+	}
+	return without(to, from), without(from, to)
+}
+
 // setChanged applies ch's fields that differ from target's to target,
 // recording which moved in res, and reports whether any did. A new name is an
 // address; the name an older account has may stay.
 func setChanged(target *access.User, ch UserChange, res *userUpdate) (bool, error) {
-	res.roleChanged = ch.Role != nil && cmp.Or(*ch.Role, access.RoleUser) != target.Role
+	if ch.Rights != nil {
+		res.added, res.removed = changedRights(target.Rights, *ch.Rights)
+		res.managingMoved = slices.Contains(res.added, access.RightUsers) || slices.Contains(res.removed, access.RightUsers)
+	}
+	reranked := len(res.added)+len(res.removed) != 0
 	res.enabledMoved = ch.Enabled != nil && *ch.Enabled != target.Enabled
 	res.renamed = ch.Username != nil && *ch.Username != target.Username
 	if res.renamed {
@@ -373,15 +378,15 @@ func setChanged(target *access.User, ch UserChange, res *userUpdate) (bool, erro
 		}
 		target.Username, target.ConfirmedAt = *ch.Username, time.Time{}
 	}
-	if res.roleChanged {
-		target.Role = cmp.Or(*ch.Role, access.RoleUser)
+	if reranked {
+		target.Rights = *ch.Rights
 	}
 	if res.enabledMoved {
 		target.Enabled = *ch.Enabled
 		res.approved = target.Enabled && target.WaitingApproval
 		target.WaitingApproval = false
 	}
-	return res.roleChanged || res.enabledMoved || res.renamed, nil
+	return reranked || res.enabledMoved || res.renamed, nil
 }
 
 // guardOwnerEnable refuses an enable (moved) that makes target, an owner,
@@ -399,11 +404,11 @@ func (s *Service) guardOwnerEnable(ctx context.Context, tx Tx, r opRules, target
 	return refuse(&PolicyError{Op: OpSetEnabled, Reason: ReasonOwnerNeedsBreakGlass})
 }
 
-// revokeForChange deletes userID's sessions after a role change or a
-// disable, and on a disable every key and the tokens those keys issued.
+// revokeForChange deletes userID's sessions after a change of
+// access.RightUsers or a disable, and on a disable every key and the tokens those keys issued.
 func revokeForChange(ctx context.Context, tx Tx, userID int64, disabled bool, res *userUpdate) error {
 	var err error
-	if res.roleChanged || disabled {
+	if res.managingMoved || disabled {
 		if res.sessions, err = tx.DeleteUserSessions(ctx, userID, ""); err != nil {
 			return err
 		}
@@ -415,18 +420,18 @@ func revokeForChange(ctx context.Context, tx Tx, userID int64, disabled bool, re
 	return err
 }
 
-// addUserUpdate adds an UpdateUser's entries: the rename, the role change
-// with the new role, then the disable with its sessions and one
+// addUserUpdate adds an UpdateUser's entries: the rename, the change of
+// rights with what was given and taken, then the disable with its sessions and one
 // EventKeyRevoked per key, or the re-enable, then the invites it withdrew. A
-// role change alone carries the sessions it revoked.
+// change of rights alone carries the sessions it revoked.
 func (s *Service) addUserUpdate(j *journal, userID int64, actor EventActor, res *userUpdate) {
 	at := s.now()
 	disabled := res.enabledMoved && !res.user.Enabled
 	if res.renamed {
 		j.add(Event{Kind: EventUserRenamed, At: at, UserID: userID, Actor: actor})
 	}
-	if res.roleChanged {
-		ev := Event{Kind: EventRoleChanged, At: at, UserID: userID, Role: res.user.Role, Actor: actor}
+	if len(res.added)+len(res.removed) != 0 {
+		ev := Event{Kind: EventRightsChanged, At: at, UserID: userID, Added: res.added, Removed: res.removed, Actor: actor}
 		if !disabled {
 			ev.SessionIDs = res.sessions
 		}
@@ -446,12 +451,12 @@ func (s *Service) addUserUpdate(j *journal, userID int64, actor EventActor, res 
 
 // DeleteUser deletes a user (the Policy decides self-deletion) with every
 // session, passkey, key, attribution record and token of theirs, every token
-// their keys issued and, for an account above RoleUser, every live invite no
-// key issued (withdrawInvites), in one Update, for an admin principal or a
-// ManageUsersScope key. The Policy (OpDeleteUser) answers before existence: a
+// their keys issued and, for somebody who managed users, every live invite no
+// key issued (withdrawInvites), in one Update, for a principal with
+// access.RightUsers. The Policy (OpDeleteUser) answers before existence: a
 // refusal is ErrPolicyRefused whether or not userID exists, and an allowed
-// call on a missing user is ErrNotFound. A key deletes RoleUser targets only
-// (admin_target). EventUserDeleted names the deleted sessions; one
+// call on a missing user is ErrNotFound. Only an owner's session deletes
+// somebody who manages users (admin_target). EventUserDeleted names the deleted sessions; one
 // EventKeyRevoked per key and withdrawInvites' events follow.
 func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int64) error {
 	r, err := s.beginOver(p.Secure)
@@ -476,9 +481,6 @@ func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int
 		if !found {
 			return refuse(ErrNotFound)
 		}
-		if ruleErr := ua.target(OpDeleteUser, target.Role); ruleErr != nil {
-			return ruleErr
-		}
 		sessions, keys, cascadeErr := deleteUserCascade(ctx, tx, userID)
 		if cascadeErr != nil {
 			return cascadeErr
@@ -486,7 +488,10 @@ func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int
 		actor := eventActor(As(p))
 		j.add(Event{Kind: EventUserDeleted, At: s.now(), UserID: userID, SessionIDs: sessions, Actor: actor})
 		s.addKeysRevoked(j, userID, keys, actor)
-		withdrawn, inviteErr := s.withdrawInvites(ctx, tx, target.Role, actor)
+		if !manages(target) {
+			return nil
+		}
+		withdrawn, inviteErr := s.withdrawInvites(ctx, tx, actor)
 		j.add(withdrawn...)
 		return inviteErr
 	})

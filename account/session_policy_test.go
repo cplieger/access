@@ -18,7 +18,7 @@ import (
 func policyFixture(t *testing.T, src *timeoutSource, store *faultStore) (*fixture, *access.User) {
 	t.Helper()
 	f := newFixture(t, options{timeouts: src.get, store: store, edit: func(c *account.Config) { c.CleanupInterval = 24 * time.Hour }})
-	return f, mustUser(t, f.mem, "alice@home", access.RoleAdmin)
+	return f, mustUser(t, f.mem, "alice@home", adminRights)
 }
 
 // agedSession stores a session of u's that proved two factors, created age
@@ -283,7 +283,7 @@ func TestFirstStartCapsStoredSessions(t *testing.T) {
 	t.Parallel()
 	fs := newFaultStore()
 	seed := &fixture{mem: fs.mem}
-	u := mustUser(t, fs.mem, "alice@home", access.RoleAdmin)
+	u := mustUser(t, fs.mem, "alice@home", adminRights)
 	live := cappedSession(t, seed, u, 10*time.Minute, 10*time.Minute, access.SessionTimeouts{})
 	expired := cappedSession(t, seed, u, 2*time.Hour, 2*time.Hour, access.SessionTimeouts{})
 	src := newTimeoutSource(time.Hour, 24*time.Hour)

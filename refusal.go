@@ -2,6 +2,7 @@ package access
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -21,6 +22,9 @@ type Error struct {
 	Code   errcode.Code // stable data a client branches on
 	Detail string       // safe to show; never a secret or a raw cause
 	Reason string       // a stable sub-reason a client may branch on
+	// Right is the right that is missing, set with CodeRightRequired only;
+	// Detail and the Bearer challenge name it too.
+	Right string
 	// Fields are the refused fields of a bad_body, invalid_body or bad_query
 	// refusal, none for a refusal of the request as a whole; an ErrorWriter
 	// writes them as FieldViews(Fields).
@@ -43,7 +47,7 @@ const (
 	CodeKeyInvalid              errcode.Code = "auth_key_invalid"
 	CodeRecentAuthRequired      errcode.Code = "auth_recent_auth_required"
 	CodePersonRequired          errcode.Code = "person_required"
-	CodeScopeRequired           errcode.Code = "auth_scope_required"
+	CodeRightRequired           errcode.Code = "auth_right_required"
 	CodeKeyRequired             errcode.Code = "auth_key_required"
 	CodeHTTPSRequired           errcode.Code = "auth_https_required"
 	CodeForbidden               errcode.Code = "auth_forbidden"
@@ -76,7 +80,7 @@ const (
 	CodeAlreadyLinked           errcode.Code = "auth_already_linked"
 	CodeCrossOrigin             errcode.Code = "auth_cross_origin"
 	CodeDuplicateCredential     errcode.Code = "auth_duplicate_credential" //nolint:gosec // G101: an error code, not a credential
-	CodeUnknownScope            errcode.Code = "auth_unknown_scope"
+	CodeUnknownRight            errcode.Code = "auth_unknown_right"
 	CodePasskeysUnavailable     errcode.Code = "auth_passkeys_unavailable" //nolint:gosec // G101: an error code, not a credential
 	CodeOriginRefused           errcode.Code = "auth_origin_refused"
 	CodeCeremonyInvalid         errcode.Code = "auth_ceremony_invalid"
@@ -111,7 +115,7 @@ var codeTable = [...]codeRow{
 	{CodeKeyInvalid, "The API key is not valid.", http.StatusUnauthorized, false},
 	{CodeRecentAuthRequired, "Confirm it is you to continue.", http.StatusForbidden, false},
 	{CodePersonRequired, "This needs a person's signed-in session.", http.StatusForbidden, false},
-	{CodeScopeRequired, "The key lacks the required scope.", http.StatusForbidden, false},
+	{CodeRightRequired, "A permission this needs is missing.", http.StatusForbidden, false},
 	{CodeKeyRequired, "This route needs an API key.", http.StatusForbidden, false},
 	{CodeHTTPSRequired, "This needs HTTPS.", http.StatusForbidden, false},
 	{CodeForbidden, "This action is not allowed.", http.StatusForbidden, true},
@@ -144,7 +148,7 @@ var codeTable = [...]codeRow{
 	{CodeAlreadyLinked, "An identity is already linked. Unlink it first.", http.StatusConflict, false},
 	{CodeCrossOrigin, "Cross-origin requests are refused.", http.StatusForbidden, false},
 	{CodeDuplicateCredential, "That passkey is already registered.", http.StatusConflict, false},
-	{CodeUnknownScope, "A requested scope is unknown.", http.StatusBadRequest, false},
+	{CodeUnknownRight, "This app has no such permission.", http.StatusBadRequest, false},
 	{CodePasskeysUnavailable, "Passkeys are not available.", http.StatusBadRequest, false},
 	{CodeOriginRefused, "The request origin is refused.", http.StatusBadRequest, false},
 	{CodeCeremonyInvalid, "The passkey request expired. Try again.", http.StatusUnauthorized, true},
@@ -204,6 +208,14 @@ const (
 	busyRetryAfter        = 1 * time.Second
 	unavailableRetryAfter = 5 * time.Second
 )
+
+// RightRequired is the refusal of a principal without right, a name of the
+// app's list.
+func RightRequired(right string, err error) Error {
+	e := NewError(CodeRightRequired, "", err)
+	e.Right, e.Detail = right, fmt.Sprintf("The permission %q is missing.", right)
+	return e
+}
 
 // NewError builds the refusal for code: Status and Detail from the code
 // table, and RetryAfter for auth_busy, accounts_unavailable and

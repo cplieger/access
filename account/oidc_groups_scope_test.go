@@ -54,10 +54,10 @@ func TestSignInAsksForTheScopeARuleNeeds(t *testing.T) {
 			t.Errorf("scope = %q, want %q", got, without)
 		}
 	})
-	t.Run("a rule for the role", func(t *testing.T) {
+	t.Run("a rule for the rights", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, needScope), pwOptions{rules: rulesWith(func(r *account.Rules) {
-			r.Provisioning.RoleClaim, r.Provisioning.AdminValues = "groups", []string{"staff"}
+			r.Provisioning.RightsClaim, r.Provisioning.RightsByValue = "groups", map[string][]string{"staff": adminRights}
 		})})
 		f.signInFlow(t)
 		if got := asked(f); got != withGroups {

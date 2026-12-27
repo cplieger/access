@@ -25,7 +25,7 @@ var sessionT0 = time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
 func clockedSession(t *testing.T, s *Session, cfg Config) (*Authenticator, *recordingStore, *testClock, string) {
 	t.Helper()
 	store := newRecordingStore()
-	user := &User{Username: "alice", Role: RoleUser, Enabled: true}
+	user := &User{Username: "alice", Rights: userRights, Enabled: true}
 	if err := store.CreateUser(t.Context(), user); err != nil {
 		t.Fatal(err)
 	}
@@ -295,8 +295,8 @@ func TestSessionVerifierRechecksHash(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			base := newRecordingStore()
-			alice := &User{Username: "alice", Role: RoleUser, Enabled: true}
-			bob := &User{Username: "bob", Role: RoleAdmin, Enabled: true}
+			alice := &User{Username: "alice", Rights: userRights, Enabled: true}
+			bob := &User{Username: "bob", Rights: adminRights, Enabled: true}
 			for _, u := range []*User{alice, bob} {
 				if err := base.CreateUser(ctx, u); err != nil {
 					t.Fatal(err)

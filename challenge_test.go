@@ -44,8 +44,8 @@ func TestChallenge(t *testing.T) {
 		want  string
 	}{
 		{"rfc6750_3_1_invalid_token", "auth_key_invalid", "", `Bearer realm="access", error="invalid_token"`},
-		{"rfc6750_3_1_insufficient_scope", "auth_scope_required", "admin", `Bearer realm="access", error="insufficient_scope", scope="admin"`},
-		{"rfc6750_3_1_insufficient_scope_unnamed", "auth_scope_required", "", `Bearer realm="access", error="insufficient_scope"`},
+		{"rfc6750_3_1_insufficient_scope", "auth_right_required", "admin", `Bearer realm="access", error="insufficient_scope", scope="admin"`},
+		{"rfc6750_3_1_insufficient_scope_unnamed", "auth_right_required", "", `Bearer realm="access", error="insufficient_scope"`},
 		{"rfc6750_3_no_credential", "auth_required", "", bare},
 		{"rfc6750_3_no_bearer_token", "auth_key_required", "", bare},
 		{"rfc6750_3_session_cookie_expired", "auth_session_expired", "", bare},
@@ -140,10 +140,10 @@ func TestChallenge(t *testing.T) {
 			t.Parallel()
 			defer func() {
 				if recover() == nil {
-					t.Errorf("Challenge(auth_scope_required, %q) did not panic", scope)
+					t.Errorf("Challenge(auth_right_required, %q) did not panic", scope)
 				}
 			}()
-			a.Challenge(http.Header{}, access.Error{Code: "auth_scope_required"}, scope)
+			a.Challenge(http.Header{}, access.Error{Code: "auth_right_required"}, scope)
 		})
 	}
 }

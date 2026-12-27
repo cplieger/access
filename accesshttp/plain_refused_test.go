@@ -125,13 +125,13 @@ func (readCounter) Close() error { return nil }
 func TestNoCredentialOverPlainHTTPMounted(t *testing.T) {
 	e := newEnv(t, envOptions{
 		edit:  func(c *account.Config) { c.AdminScope = scopeAdminName },
-		rules: func(r *account.Rules) { r.Scopes = []string{scopeAdminName} },
+		rules: func(r *account.Rules) { r.Rights = []string{scopeAdminName} },
 	})
 	idp, calls := e.useCountingIdP(t)
-	e.createUser(t, "root@home", access.RoleAdmin)
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "root@home", adminRights)
+	e.createUser(t, "alice@home", userRights)
 	cookie := e.sessionCookie(t, "root@home")
-	key := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Scopes: []string{scopeAdminName}})
+	key := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{scopeAdminName}})
 	stored := func(t *testing.T) *access.Session {
 		t.Helper()
 		s, found, err := e.mem.SessionByHash(t.Context(), access.SessionHash(cookie.Value))
@@ -232,7 +232,7 @@ func TestPlainRequestPresentsNoCookie(t *testing.T) {
 			return spy
 		},
 	})
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	session := e.signedInNow(t, "alice@home")
 	dc := deviceCookie(e.authn.Cookie())
 	device := &http.Cookie{Name: dc.CookieName(), Value: "test-device"}
@@ -272,7 +272,7 @@ func TestPlainRequestPresentsNoCookie(t *testing.T) {
 // V12.2.1.
 func TestPlainDecidedBeforeOrigin(t *testing.T) {
 	e := newEnv(t, envOptions{})
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	cookie := e.signedInNow(t, "alice@home")
 	checked := 0
 	for _, rt := range e.h.Routes() {

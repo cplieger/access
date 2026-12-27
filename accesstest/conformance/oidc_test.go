@@ -172,9 +172,9 @@ func (b *browser) goRequest(ctx context.Context) *http.Request {
 func oidcProofCases() []proofCase {
 	return []proofCase{
 		{route: "authOIDCCreatePending", multiUser: true, events: []account.EventKind{account.EventUserCreated, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
-			w.turnOn(func(r *account.Rules) { r.Provisioning = account.Provisioning{Enabled: true} })
+			w.turnOn(func(r *account.Rules) { r.Provisioning = account.Provisioning{Enabled: true, Rights: userRights} })
 			w.useIdP(t)
-			w.createUser(t, accesstest.DefaultIdPEmail, access.RoleUser, false)
+			w.createUser(t, accesstest.DefaultIdPEmail, userRights, false)
 			b := w.notLinked(t, cred{}, false)
 			at := b.attempt(t)
 			return attempt{
@@ -193,7 +193,7 @@ func oidcProofCases() []proofCase {
 			if err := w.mem.SetSSOMode(t.Context(), account.SSOOnly); err != nil {
 				t.Fatalf("SetSSOMode: %v", err)
 			}
-			w.createUser(t, "alice@home", access.RoleUser, false)
+			w.createUser(t, "alice@home", userRights, false)
 			secret := w.temporaryPassword(t, "alice@home")
 			at := b.attempt(t)
 			return attempt{

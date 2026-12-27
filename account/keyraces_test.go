@@ -94,7 +94,7 @@ var keyChanges = []keyChange{
 		return e.f.svc.DeleteUser(t.Context(), e.bp, e.admin.ID)
 	}},
 	{n: 7, name: "demote_user", run: func(t *testing.T, e *raceEnv) error {
-		_, err := e.f.svc.UpdateUser(t.Context(), e.bp, e.admin.ID, account.UserChange{Role: new(access.RoleUser)})
+		_, err := e.f.svc.UpdateUser(t.Context(), e.bp, e.admin.ID, account.UserChange{Rights: new(userRights)})
 		return err
 	}},
 }
@@ -103,7 +103,7 @@ var keyChanges = []keyChange{
 // in its own Update. A write that deleted alice first leaves no one to
 // promote, so ErrNotFound there is the change committing after it.
 var promoteTarget = keyChange{n: 8, name: "promote_target", run: func(t *testing.T, e *raceEnv) error {
-	_, err := e.f.svc.UpdateUser(t.Context(), e.bp, e.alice.ID, account.UserChange{Role: new(access.RoleAdmin)})
+	_, err := e.f.svc.UpdateUser(t.Context(), e.bp, e.alice.ID, account.UserChange{Rights: new(adminRights)})
 	if errors.Is(err, account.ErrNotFound) && stored(t, e.f, e.alice.ID) == nil {
 		return nil
 	}
@@ -111,7 +111,7 @@ var promoteTarget = keyChange{n: 8, name: "promote_target", run: func(t *testing
 }}
 
 // scope is the operation scope K was minted for: its first scope.
-func (m minted) scope() string { return m.key.Scopes[0] }
+func (m minted) scope() string { return m.key.Rights[0] }
 
 func newRaceEnv(t *testing.T, scope string, policy account.Policy) *raceEnv {
 	t.Helper()
@@ -119,23 +119,23 @@ func newRaceEnv(t *testing.T, scope string, policy account.Policy) *raceEnv {
 	f := newFixture(t, keyOptions(options{store: fs, edit: func(c *account.Config) {
 		c.CleanupInterval = 1000 * time.Hour
 	}}, policy))
-	e := &raceEnv{f: f, fs: fs, admin: mustUser(t, f.mem, "root@home", access.RoleAdmin), boss: mustUser(t, f.mem, "boss@home", access.RoleAdmin)}
+	e := &raceEnv{f: f, fs: fs, admin: mustUser(t, f.mem, "root@home", adminRights), boss: mustUser(t, f.mem, "boss@home", adminRights)}
 	e.pr = f.sessionPrincipal(t, e.admin, time.Now())
 	e.bp = f.sessionPrincipal(t, e.boss, time.Now())
 	parentScopes := []string{scope, scopeKeys}
 	if scope == scopeKeys {
 		parentScopes = []string{scopeKeys, "read"}
 	}
-	e.parent = f.mint(t, account.As(e.pr), e.admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: parentScopes})
+	e.parent = f.mint(t, account.As(e.pr), e.admin.ID, account.NewKey{Label: uniqueLabel(), Rights: parentScopes})
 	e.pr = f.sessionPrincipal(t, e.admin, time.Now())
 	kScopes := []string{scope}
 	if scope == scopeKeys {
 		kScopes = []string{scopeKeys, "read"}
 	}
-	e.k = f.mint(t, account.As(e.parent.p), e.admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: kScopes, ExpiresIn: time.Hour})
+	e.k = f.mint(t, account.As(e.parent.p), e.admin.ID, account.NewKey{Label: uniqueLabel(), Rights: kScopes, ExpiresIn: time.Hour})
 	e.t = e.k.key.ExpiresAt
-	e.alice = mustUser(t, f.mem, "alice@home", access.RoleUser)
-	e.target = f.mint(t, account.OutOfBand("admin-socket"), e.alice.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
+	e.alice = mustUser(t, f.mem, "alice@home", userRights)
+	e.target = f.mint(t, account.OutOfBand("admin-socket"), e.alice.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
 	return e
 }
 
@@ -175,7 +175,7 @@ func (e *raceEnv) emittedByK(t *testing.T, kind account.EventKind) {
 // after the write.
 func (e *raceEnv) promoted(t *testing.T) {
 	t.Helper()
-	if u := stored(t, e.f, e.alice.ID); u == nil || u.Role != access.RoleAdmin {
+	if u := stored(t, e.f, e.alice.ID); u == nil || !u.May(access.RightUsers) {
 		t.Errorf("after change 8 alice is %+v, want her stored as an admin", u)
 	}
 }
@@ -193,7 +193,7 @@ func mintOf(scopes ...string) keyWrite {
 	return keyWrite{
 		name: "CreateAPIKey", scope: scopeKeys,
 		run: func(t *testing.T, e *raceEnv) error {
-			created, err := e.f.svc.CreateAPIKey(t.Context(), account.As(e.k.p), e.admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: scopes, ExpiresIn: 30 * time.Minute})
+			created, err := e.f.svc.CreateAPIKey(t.Context(), account.As(e.k.p), e.admin.ID, account.NewKey{Label: uniqueLabel(), Rights: scopes, ExpiresIn: 30 * time.Minute})
 			if err == nil {
 				e.lastChild = created
 			}
@@ -226,7 +226,7 @@ func mintOf(scopes ...string) keyWrite {
 var inviteWrite = keyWrite{
 	name: "CreateInvite", scope: scopeUsers,
 	run: func(t *testing.T, e *raceEnv) error {
-		tok, err := e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
+		tok, err := e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
 		if err == nil {
 			e.issued = tok
 		}
@@ -262,7 +262,7 @@ var inviteWrite = keyWrite{
 var (
 	mintWrite      = mintOf(scopeKeys, "read")
 	revokeAnyWrite = keyWrite{
-		name: "RevokeAnyAPIKey", scope: scopeAdmin,
+		name: "RevokeAnyAPIKey", scope: scopeUsers,
 		run: func(t *testing.T, e *raceEnv) error {
 			return e.f.svc.RevokeAnyAPIKey(t.Context(), account.As(e.k.p), e.target.key.ID)
 		},
@@ -279,7 +279,7 @@ var (
 	createUserWrite = keyWrite{
 		name: "CreateUser", scope: scopeUsers,
 		run: func(t *testing.T, e *raceEnv) error {
-			_, err := e.f.svc.CreateUser(t.Context(), account.As(e.k.p), account.NewUser{Username: "newbie@home"})
+			_, err := e.f.svc.CreateUser(t.Context(), account.As(e.k.p), account.NewUser{Username: "newbie@home", Rights: userRights})
 			return err
 		},
 		produced: func(t *testing.T, e *raceEnv) int {
@@ -357,7 +357,7 @@ func (e *raceEnv) childExpired(t *testing.T) {
 	if _, err := e.f.bearer(t, e.lastChild.Plaintext); !errors.Is(err, access.ErrInvalidCredential) {
 		t.Errorf("the expired child at the API-key verifier = %v, want ErrInvalidCredential", err)
 	}
-	if _, err := e.f.svc.CreateAPIKey(t.Context(), account.As(e.childPrincipal), e.admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}, ExpiresIn: time.Minute}); reason(err) != "key_not_current" {
+	if _, err := e.f.svc.CreateAPIKey(t.Context(), account.As(e.childPrincipal), e.admin.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}, ExpiresIn: time.Minute}); reason(err) != "key_not_current" {
 		t.Errorf("a mint from the expired child = %v, want key_not_current", err)
 	}
 }
@@ -456,7 +456,7 @@ func TestKeyWriteRaces(t *testing.T) {
 			}
 		}
 	}
-	policy := account.RolePolicy{KeysAdminOnly: true}
+	policy := account.RightsPolicy{}
 	for _, w := range []keyWrite{mintWrite, revokeAnyWrite, createUserWrite, disableUserWrite, deleteUserWrite, inviteWrite} {
 		changes := keyChanges
 		if w.name == "UpdateUser" || w.name == "DeleteUser" {
@@ -477,7 +477,7 @@ func TestKeyWriteRaces(t *testing.T) {
 	for order, changeFirst := range map[string]bool{"change_first": true, "write_first": false} {
 		t.Run("CreateAPIKey/demotion_without_keys_admin_only/"+order, func(t *testing.T) {
 			t.Parallel()
-			raceRun(t, mintOf("read"), demote, account.RolePolicy{}, changeFirst, committed)
+			raceRun(t, mintOf("read"), demote, account.RightsPolicy{}, changeFirst, committed)
 		})
 	}
 }
@@ -489,10 +489,10 @@ var acceptWrite = keyWrite{
 	setup: func(t *testing.T, e *raceEnv) {
 		t.Helper()
 		var err error
-		if e.issued, err = e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "joiner@home", Role: access.RoleUser}, 0); err != nil {
+		if e.issued, err = e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "joiner@home", Rights: userRights}, 0); err != nil {
 			t.Fatalf("CreateInvite from K = %v", err)
 		}
-		if e.spare, err = e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "spare@home", Role: access.RoleUser}, 0); err != nil {
+		if e.spare, err = e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "spare@home", Rights: userRights}, 0); err != nil {
 			t.Fatalf("CreateInvite from K = %v", err)
 		}
 	},
@@ -548,7 +548,7 @@ func TestKeyConsumptionRaces(t *testing.T) {
 			t.Error("the refused invite is still stored")
 		}
 	}
-	policy := account.RolePolicy{KeysAdminOnly: true}
+	policy := account.RightsPolicy{}
 	for _, ch := range keyChanges {
 		t.Run("AcceptInvitePassword/change_first/"+ch.name, func(t *testing.T) {
 			t.Parallel()

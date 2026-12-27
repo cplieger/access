@@ -38,7 +38,7 @@ func TestAuditRefusalCarriesIP(t *testing.T) {
 
 func TestAuditNoRawText(t *testing.T) {
 	e := newEnv(t, envOptions{})
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	agent := "Agent/" + strings.Repeat("u", 1<<20)
 	rt := e.route(t, "authLoginPassword")
 	cases := []struct {
@@ -74,7 +74,7 @@ func TestAuditNoRawText(t *testing.T) {
 // beside its user, so the record ties the attempt to one sign-in.
 func TestAuditRefusalNamesSession(t *testing.T) {
 	e := newEnv(t, envOptions{})
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	cookie := e.sessionCookie(t, "alice@home")
 	s, found, err := e.mem.SessionByHash(t.Context(), access.SessionHash(cookie.Value))
 	if err != nil || !found {
@@ -107,7 +107,7 @@ func (lockedAccount) StepUpPassword(context.Context, account.Client, access.Prin
 
 func TestAuditInternalReason(t *testing.T) {
 	e := newEnv(t, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { return lockedAccount{s} }})
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	session := e.sessionCookie(t, "alice@home")
 	cases := []struct {
 		name, route, kind, body string
@@ -274,8 +274,8 @@ func TestAuditTableCoversEveryRoute(t *testing.T) {
 func TestExpiredKeyEventNamesTheKey(t *testing.T) {
 	minted := time.Now().Add(-time.Hour)
 	e := newEnv(t, with(allScopes, envOptions{edit: func(c *account.Config) { c.Now = func() time.Time { return minted } }}))
-	e.createUser(t, "root@home", access.RoleAdmin)
-	key := e.mintKey(t, "root@home", account.NewKey{Label: "reader", Scopes: []string{scopeAdminName}, ExpiresIn: time.Minute})
+	e.createUser(t, "root@home", adminRights)
+	key := e.mintKey(t, "root@home", account.NewKey{Label: "reader", Rights: []string{scopeAdminName}, ExpiresIn: time.Minute})
 	rt := e.route(t, "authAdminKeys")
 	before := len(e.audits.all())
 	if w := do(rt, withBearer(request(rt, ""), key.Plaintext)); w.Code != http.StatusUnauthorized {
@@ -295,7 +295,7 @@ func TestExpiredKeyEventNamesTheKey(t *testing.T) {
 // and a stale session are recorded.
 func TestRefusalBeforeCredentialNotAudited(t *testing.T) {
 	e := newEnv(t, envOptions{})
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	session, stale := e.sessionCookie(t, "alice@home"), e.cookie(access.NewSecret("no-such-session"))
 	type refusal struct {
 		name    string

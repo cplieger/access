@@ -110,8 +110,8 @@ func (w *world) holdings(t testing.TB, name string) holdings {
 func peers(t testing.TB) (w *world, alice, bob cred) {
 	t.Helper()
 	w = newWorld(t, policies[1], options{owner: true})
-	w.createUser(t, "alice@home", access.RoleUser, false)
-	w.createUser(t, "bob@home", access.RoleUser, false)
+	w.createUser(t, "alice@home", userRights, false)
+	w.createUser(t, "bob@home", userRights, false)
 	return w, sessionCred(w.session(t, "alice@home", 0)), sessionCred(w.session(t, "bob@home", 0))
 }
 
@@ -197,10 +197,10 @@ func TestPeerObjectsAdminKey(t *testing.T) {
 	setup := func(t *testing.T) (w *world, aliceKey, bobKey account.CreatedKey) {
 		t.Helper()
 		w = newWorld(t, policies[1], options{owner: true})
-		w.createUser(t, "alice@home", access.RoleAdmin, false)
-		w.createUser(t, "bob@home", access.RoleAdmin, false)
-		aliceKey = w.key(t, "alice@home", account.NewKey{Label: "ops", Scopes: allScopes})
-		bobKey = w.key(t, "bob@home", account.NewKey{Label: "ops", Scopes: allScopes})
+		w.createUser(t, "alice@home", adminRights, false)
+		w.createUser(t, "bob@home", adminRights, false)
+		aliceKey = w.key(t, "alice@home", account.NewKey{Label: "ops", Rights: allScopes})
+		bobKey = w.key(t, "bob@home", account.NewKey{Label: "ops", Rights: allScopes})
 		return w, aliceKey, bobKey
 	}
 	t.Run("key_revoke", func(t *testing.T) {
@@ -224,7 +224,7 @@ func TestPeerObjectsAdminKey(t *testing.T) {
 	t.Run("invite_revoke", func(t *testing.T) {
 		t.Parallel()
 		w, aliceKey, bobKey := setup(t)
-		if _, err := w.svc.CreateInvite(t.Context(), w.principal(t, keyCred(bobKey.Plaintext)), account.NewUser{Username: "carol@home"}, time.Hour); err != nil {
+		if _, err := w.svc.CreateInvite(t.Context(), w.principal(t, keyCred(bobKey.Plaintext)), account.NewUser{Username: "carol@home", Rights: userRights}, time.Hour); err != nil {
 			t.Fatalf("CreateInvite: %v", err)
 		}
 		invites := func() []access.OneTimeToken {

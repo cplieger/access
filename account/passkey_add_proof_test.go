@@ -109,7 +109,7 @@ func TestPasskeyAddFinishRechecksTheProof(t *testing.T) {
 		fs.onUpdate(func(ctx context.Context, _ int) {
 			fs.onUpdate(nil)
 			admin := storedUser(t, fs.mem, fu.u.ID)
-			admin.Role = access.RoleAdmin
+			admin.Rights = adminRights
 			if err := fs.mem.UpdateUser(ctx, admin); err != nil {
 				t.Errorf("UpdateUser: %v", err)
 			}

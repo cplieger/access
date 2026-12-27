@@ -22,7 +22,7 @@ func TestUpdateProfileViewReadRollsBack(t *testing.T) {
 		c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp })
 		c.Store = passkeyReadsFail{c.Store, &armed}
 	}})
-	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", userRights)
 	pr := f.sessionPrincipal(t, u, time.Now())
 	if _, err := f.svc.UpdateProfile(t.Context(), localClient, pr, "Before"); err != nil {
 		t.Fatalf("UpdateProfile = %v", err)

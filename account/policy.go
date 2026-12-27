@@ -13,7 +13,7 @@ type Operation string
 const (
 	OpCreateUser    Operation = "create_user" // admin create, invite accept, JIT provisioning
 	OpDeleteUser    Operation = "delete_user"
-	OpSetRole       Operation = "set_role"
+	OpSetRights     Operation = "set_rights"
 	OpSetEnabled    Operation = "set_enabled"
 	OpRename        Operation = "rename" // Target's username
 	OpInvite        Operation = "invite"
@@ -52,13 +52,15 @@ const (
 // AllAPIKeys, whose key actor is re-read there; the other list reads, and
 // an invite acceptance's OpCreateUser, which no row decides, ask it before.
 type Decision struct {
+	// Rights are what the operation gives: OpCreateUser, OpInvite, and
+	// OpSetRights, whose value is the target's whole new set.
+	Rights []string
 	// Target is nil for OpCreateUser, OpInvite and the list operations, and
 	// for a user operation whose target does not exist; the policy then
 	// decides on the actor alone.
 	Target *access.User
 	Op     Operation
-	Role   access.Role // OpCreateUser, OpSetRole, OpInvite
-	Via    CreateVia   // OpCreateUser only
+	Via    CreateVia // OpCreateUser only
 	// Users is the user set read inside the operation's Update, with any
 	// earlier change of the same UpdateUser call applied.
 	Users   []access.User
@@ -74,7 +76,8 @@ type Decision struct {
 // account refuses any other actor OpSetTemporaryPassword and
 // OpResetSecondFactor itself.
 // OpRotateKey's Target is the key's user as stored. account applies the
-// owner protections itself, after Authorize allows, whatever the Policy.
+// owner protections and the rule on giving rights itself, after Authorize
+// allows, whatever the Policy.
 type Policy interface {
 	// Authorize returns nil, or a *PolicyError.
 	Authorize(ctx context.Context, d Decision) error
@@ -85,26 +88,22 @@ type Policy interface {
 	SingleUser() bool
 }
 
-// RolePolicy is the two-role policy: an admin manages the user set, and an
-// owner manages the owners.
-type RolePolicy struct {
-	// KeysAdminOnly lets only an admin mint keys for itself
-	// (OpCreateOwnKey) and rotate its own (OpRotateKey); false lets any
-	// enabled user.
-	KeysAdminOnly bool
-}
+// RightsPolicy is the policy of an app with several users: whoever has
+// access.RightUsers manages the user set, whoever has access.RightAPIKeys
+// makes and renews keys of their own, and an owner manages the owners.
+type RightsPolicy struct{}
 
 var (
-	_ Policy = RolePolicy{}
+	_ Policy = RightsPolicy{}
 	_ Policy = SingleOwnerPolicy{}
 )
 
-// Authorize applies the two-role rules to d.
-func (p RolePolicy) Authorize(_ context.Context, d Decision) error {
+// Authorize applies the rules on rights to d.
+func (p RightsPolicy) Authorize(_ context.Context, d Decision) error {
 	actor, isPrincipal := d.Actor.user()
 	switch d.Op {
 	case OpCreateUser:
-		return createUser(d, actor, isPrincipal)
+		return createUser(d)
 	case OpCreateOwnKey:
 		return p.ownKey(d, actor, isPrincipal)
 	case OpCreateKeyFor:
@@ -118,48 +117,45 @@ func (p RolePolicy) Authorize(_ context.Context, d Decision) error {
 		if d.Actor.isOutOfBand() {
 			return nil
 		}
-		return requireAdmin(d, actor, isPrincipal)
+		return requireRight(d, access.RightUsers)
 	case OpSetOwner:
 		if d.Actor.isOutOfBand() || (isPrincipal && isOwner(actor)) {
 			return nil
 		}
 		return &PolicyError{Op: d.Op, Reason: ReasonNotOwner}
-	case OpDeleteUser, OpSetRole, OpSetEnabled, OpRename:
-		return changeUser(d, actor, isPrincipal)
+	case OpDeleteUser, OpSetRights, OpSetEnabled, OpRename:
+		return changeUser(d, actor)
 	case OpInvite, OpListUsers:
-		return requireAdmin(d, actor, isPrincipal)
+		return requireRight(d, access.RightUsers)
 	default:
 		return &PolicyError{Op: d.Op, Reason: ReasonUnknownOperation}
 	}
 }
 
 // createUser allows a creation through a consumed setup, invite,
-// provisioning or registration step, and an admin's or an out-of-band one.
-func createUser(d Decision, actor *access.User, isPrincipal bool) error {
+// provisioning or registration step, and a manager's or an out-of-band one.
+func createUser(d Decision) error {
 	switch {
 	case d.Via != ViaActor:
 		return createViaZeroActor(d)
 	case d.Actor.isOutOfBand():
 		return nil
 	}
-	return requireAdmin(d, actor, isPrincipal)
+	return requireRight(d, access.RightUsers)
 }
 
 // ownKey is the rule on a principal acting on a key of its own user: an
-// enabled user, and an admin under KeysAdminOnly.
-func (p RolePolicy) ownKey(d Decision, actor *access.User, isPrincipal bool) error {
+// enabled user with access.RightAPIKeys.
+func (RightsPolicy) ownKey(d Decision, actor *access.User, isPrincipal bool) error {
 	if !isPrincipal || !actor.Enabled {
 		return &PolicyError{Op: d.Op, Reason: ReasonNotEnabledUser}
 	}
-	if p.KeysAdminOnly && actor.Role != access.RoleAdmin {
-		return &PolicyError{Op: d.Op, Reason: ReasonNotAdmin}
-	}
-	return nil
+	return requireRight(d, access.RightAPIKeys)
 }
 
 // rotateKey allows an out-of-band actor on an enabled target, and a
 // principal on its own enabled user under ownKey's rule.
-func (p RolePolicy) rotateKey(d Decision, actor *access.User, isPrincipal bool) error {
+func (p RightsPolicy) rotateKey(d Decision, actor *access.User, isPrincipal bool) error {
 	if d.Actor.isOutOfBand() {
 		return outOfBandOn(d, enabled)
 	}
@@ -175,13 +171,13 @@ func (p RolePolicy) rotateKey(d Decision, actor *access.User, isPrincipal bool) 
 	return nil
 }
 
-// SingleUser reports false: RolePolicy admits many accounts.
-func (RolePolicy) SingleUser() bool { return false }
+// SingleUser reports false: RightsPolicy admits many accounts.
+func (RightsPolicy) SingleUser() bool { return false }
 
-// changeUser decides a delete, role change, enable change or rename: an admin
-// actor and no self-delete. The owner rules keep an enabled admin.
-func changeUser(d Decision, actor *access.User, isPrincipal bool) error {
-	if err := requireAdmin(d, actor, isPrincipal); err != nil {
+// changeUser decides a delete, a change of rights, an enable change or a
+// rename: a manager and no self-delete.
+func changeUser(d Decision, actor *access.User) error {
+	if err := requireRight(d, access.RightUsers); err != nil {
 		return err
 	}
 	if d.Op == OpDeleteUser && d.Target != nil && actor.ID == d.Target.ID {
@@ -256,9 +252,9 @@ func createViaZeroActor(d Decision) error {
 
 func enabled(u *access.User) bool { return u.Enabled }
 
-func requireAdmin(d Decision, actor *access.User, isPrincipal bool) error {
-	if !isPrincipal || !actor.Enabled || actor.Role != access.RoleAdmin {
-		return &PolicyError{Op: d.Op, Reason: ReasonNotAdmin}
+func requireRight(d Decision, right string) error {
+	if !d.Actor.may(right) {
+		return &PolicyError{Op: d.Op, Reason: ReasonRightRequired, Right: right}
 	}
 	return nil
 }

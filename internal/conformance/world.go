@@ -105,7 +105,7 @@ func newWorld(ctx context.Context, sp spec, o resetRequest) (*world, error) {
 	case singleOwner:
 		pol = account.SingleOwnerPolicy{}
 	case multiUser:
-		pol = account.RolePolicy{}
+		pol = account.RightsPolicy{}
 	default:
 		return nil, errUnknownPolicy
 	}
@@ -132,7 +132,7 @@ func newWorld(ctx context.Context, sp spec, o resetRequest) (*world, error) {
 		return nil, err
 	}
 	if o.Owner {
-		if ownerErr := w.createUser(ctx, "root", access.RoleAdmin, true); ownerErr != nil {
+		if ownerErr := w.createUser(ctx, "root", adminRights, true); ownerErr != nil {
 			return nil, ownerErr
 		}
 	}
@@ -143,7 +143,7 @@ func newWorld(ctx context.Context, sp spec, o resetRequest) (*world, error) {
 		Rules: func() account.Rules {
 			return account.Rules{
 				SetupTokenRequired: func(context.Context, account.Client) bool { return false },
-				Scopes:             append([]string{"read"}, allScopes...),
+				Rights:             append([]string{"read"}, allScopes...),
 			}
 		},
 		AdminScope: scopeAdmin, ManageUsersScope: scopeUsers, CreateKeysScope: scopeKeys,
@@ -226,13 +226,13 @@ func trustworthyHost(hostport string) bool {
 	return a == netip.IPv6Loopback() || (a.Is4() && a.IsLoopback())
 }
 
-func (w *world) createUser(ctx context.Context, name string, role access.Role, owner bool) error {
+func (w *world) createUser(ctx context.Context, name string, role []string, owner bool) error {
 	hash, err := w.hasher.Hash(ctx, password)
 	if err != nil {
 		return err
 	}
 	now := time.Now()
-	u := &access.User{Username: name, PasswordHash: hash, Role: role, Enabled: true, Owner: owner, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
+	u := &access.User{Username: name, PasswordHash: hash, Rights: role, Enabled: true, Owner: owner, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
 	return w.mem.CreateUser(ctx, u)
 }
 

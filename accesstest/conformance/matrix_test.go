@@ -43,7 +43,7 @@ func expectations(t testing.TB) map[string]expectation {
 // credential that is not a person's session, a key without the scope, a
 // session past recent authentication.
 var admissionCodes = []errcode.Code{
-	access.CodeAuthRequired, access.CodePersonRequired, access.CodeScopeRequired, access.CodeRecentAuthRequired,
+	access.CodeAuthRequired, access.CodePersonRequired, access.CodeRightRequired, access.CodeRecentAuthRequired,
 }
 
 // presented is one credential the matrix tries on every route.
@@ -83,21 +83,21 @@ func admission(row expectation, p presented) errcode.Code {
 			return access.CodeRecentAuthRequired
 		}
 		return access.CodePersonRequired
-	case accesshttp.ClassKeyScope:
+	case accesshttp.ClassKeyRight:
 		switch p {
 		case allScopesKey, staleSession:
 			return ""
 		default:
-			return access.CodeScopeRequired
+			return access.CodeRightRequired
 		}
-	case accesshttp.ClassKeyPermission:
+	case accesshttp.ClassRecentOrKeyRight:
 		switch p {
 		case allScopesKey:
 			return ""
 		case staleSession:
 			return access.CodeRecentAuthRequired
 		default:
-			return access.CodeScopeRequired
+			return access.CodeRightRequired
 		}
 	default:
 		return "unknown class " + errcode.Code(row.Class)
@@ -110,9 +110,9 @@ func (w *world) presenting(t testing.TB, p presented) cred {
 	t.Helper()
 	switch p {
 	case allScopesKey:
-		return keyCred(w.key(t, "root@home", account.NewKey{Label: randomHex(t), Scopes: allScopes}).Plaintext)
+		return keyCred(w.key(t, "root@home", account.NewKey{Label: randomHex(t), Rights: allScopes}).Plaintext)
 	case wrongScopeKey:
-		return keyCred(w.key(t, "root@home", account.NewKey{Label: randomHex(t), Scopes: []string{"read"}}).Plaintext)
+		return keyCred(w.key(t, "root@home", account.NewKey{Label: randomHex(t), Rights: []string{"read"}}).Plaintext)
 	case staleSession:
 		return sessionCred(w.session(t, "root@home", time.Hour))
 	default:
@@ -164,7 +164,7 @@ func TestPersonOnlyMatrix(t *testing.T) {
 			for p := range bypass + 1 {
 				t.Run(p.String(), func(t *testing.T) {
 					t.Parallel()
-					w := newWorld(t, pol, options{owner: true, bypass: p == bypass, rules: func(r *account.Rules) { r.Scopes = append(r.Scopes, "read") }})
+					w := newWorld(t, pol, options{owner: true, bypass: p == bypass, rules: func(r *account.Rules) { r.Rights = append(r.Rights, "read") }})
 					routes := w.h.Routes()
 					if len(routes) != len(rows) {
 						t.Errorf("%d routes, %d expectation rows", len(routes), len(rows))

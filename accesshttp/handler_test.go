@@ -66,7 +66,7 @@ func TestNoStoreEverywhere(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, "alice@home", access.RoleAdmin)
+		e.createUser(t, "alice@home", adminRights)
 		e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 		for _, tc := range []struct {
 			serve  func(t *testing.T) *httptest.ResponseRecorder
@@ -82,7 +82,7 @@ func TestNoStoreEverywhere(t *testing.T) {
 			}},
 			{name: "authKeyCreate", status: http.StatusCreated, serve: func(t *testing.T) *httptest.ResponseRecorder {
 				rt := e.route(t, "authKeyCreate")
-				return do(rt, request(rt, jsonBody(t, NewKeyRequest{Label: "k", Scopes: []string{}}), e.sessionCookie(t, "alice@home")))
+				return do(rt, request(rt, jsonBody(t, NewKeyRequest{Label: "k", Rights: []string{}}), e.sessionCookie(t, "alice@home")))
 			}},
 			{name: "authLogout", status: http.StatusNoContent, serve: func(t *testing.T) *httptest.ResponseRecorder {
 				rt := e.route(t, "authLogout")
@@ -122,7 +122,7 @@ func (c *countingAccount) RemovePassword(ctx context.Context, cl account.Client,
 func TestCrossOriginRefused(t *testing.T) {
 	counting := &countingAccount{}
 	e := newEnv(t, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { counting.accountAPI = s; return counting }})
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	session := e.sessionCookie(t, "alice@home")
 	cases := []struct {
 		name, route, body string

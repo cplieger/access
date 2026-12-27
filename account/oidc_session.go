@@ -158,7 +158,7 @@ func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash
 // commitStepUp re-proves proof's user by its linked identity in one
 // Update, admitted under the Rules read there (admittedIn): the session
 // check, the identity equal to the user's non-zero link (else
-// ErrInvalidCredentials), the role synced where SyncRole applies, ending
+// ErrInvalidCredentials), the rights synced where SyncRights applies, ending
 // the user's other sessions on a change, then a rotation by hash to
 // MethodOIDC and proof's sign-in time, with a device cookie that keeps the
 // ID of c.Device when that is valid for the user.
@@ -198,14 +198,14 @@ func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, ha
 	return OIDCOutcome{Kind: OutcomeSteppedUp, Issued: Issued{Token: rot.token, DeviceCookie: device, Session: rot.session}}, nil
 }
 
-// stepUpSyncIn syncs u's role to p's mapping of claims inside tx where p's
-// SyncRole applies to u, ending every other session of u than stepped on a
+// stepUpSyncIn syncs u's rights to p's mapping of claims inside tx where p's
+// SyncRights applies to u, ending every other session of u than stepped on a
 // change, and journals it in j.
 func (s *Service) stepUpSyncIn(ctx context.Context, tx Tx, j *journal, p *Provisioning, u *access.User, stepped string, claims *wiring.OIDCClaims) error {
 	if !p.syncs(u) {
 		return nil
 	}
-	synced, err := s.syncRoleTo(ctx, tx, u, p.role(*claims), stepped)
+	synced, err := s.syncRightsTo(ctx, tx, u, s.orderRights(p.mapped(*claims)), stepped)
 	j.add(synced...)
 	return err
 }

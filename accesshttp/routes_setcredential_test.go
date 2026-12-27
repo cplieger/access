@@ -119,7 +119,7 @@ func TestTemporaryReplacementIssuesNoSessionMounted(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, tc.opts)
-			e.createUser(t, "alice@home", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			ticket, _ := e.temporaryTicket(t, "alice@home")
 			w := tc.write(t, e, ticket)
 			set := credentialSetOnly(t, e, w)
@@ -168,7 +168,7 @@ func TestLoginSetPassword(t *testing.T) {
 	t.Run("rule_on_pending_enrol", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, requireRule)
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		ticket, _ := e.temporaryTicket(t, "alice@home")
 		w := do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, chosenPassword))
 		out := signInOutcome(t, e, w)
@@ -186,7 +186,7 @@ func TestLoginSetPassword(t *testing.T) {
 	t.Run("is_temporary_password", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		ticket, issued := e.temporaryTicket(t, "alice@home")
 		got := e.requireRefused(t, do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, issued.Reveal())), access.CodePasswordRejected)
 		if got.Reason != string(access.PasswordIsTemporary) {
@@ -199,7 +199,7 @@ func TestLoginSetPassword(t *testing.T) {
 	t.Run("password_login_disabled", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, with(passkeys, envOptions{rules: func(r *account.Rules) { r.DisablePasswordLogin = true }}))
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		ticket, _ := e.temporaryTicket(t, "alice@home")
 		e.requireRefused(t, do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, chosenPassword)), access.CodePasswordLoginDisabled)
 		id, options := e.begin(t, "authLoginSetPasskeyBegin", "", jsonBody(t, TicketRequest{Ticket: ticket}))
@@ -217,7 +217,7 @@ func TestLoginSetPasskey(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, opts)
-			e.createUser(t, "alice@home", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			ticket, _ := e.temporaryTicket(t, "alice@home")
 			id, options := e.begin(t, "authLoginSetPasskeyBegin", "", jsonBody(t, TicketRequest{Ticket: ticket}))
 			rt := e.route(t, "authLoginSetPasskeyFinish")

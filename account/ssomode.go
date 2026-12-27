@@ -1,6 +1,7 @@
 package account
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -145,7 +146,7 @@ type Readiness struct {
 
 // SSOReadiness reports what changing the stored mode to mode would do now,
 // for an admin's preview, writing nothing. a is an out-of-band actor, a
-// session, or a built-in key carrying Config.AdminScope, its authority
+// session, or a built-in key with access.RightUsers, its authority
 // re-read inside the read; a principal then meets Policy OpListUsers, and
 // the request must be secure. Readiness.Refusal is the one ApplySSO would
 // give the reader: an owner session's own change, any other reader's
@@ -181,7 +182,7 @@ func (s *Service) SSOReadiness(ctx context.Context, a Actor, mode SSOMode) (Read
 
 // admitReadiness is SSOReadiness's checks before any store read: the
 // Service and its Rules, a secure request, single sign-on wired, a known
-// mode, and the reader as RequireKeyScope admits it under AdminScope.
+// mode, and the reader as RequireKeyRight admits it under access.RightUsers.
 func (s *Service) admitReadiness(a Actor, mode SSOMode) (opRules, error) {
 	r, err := s.beginOver(a.secure())
 	switch {
@@ -198,7 +199,7 @@ func (s *Service) admitReadiness(a Actor, mode SSOMode) (opRules, error) {
 	if !ok {
 		return opRules{}, ErrSessionRequired
 	}
-	if err := admitKey(p, s.adminScope, func() error {
+	if err := admitKey(p, access.RightUsers, func() error {
 		_, sessErr := requireSession(p)
 		return sessErr
 	}); err != nil {
@@ -211,7 +212,7 @@ func (s *Service) admitReadiness(a Actor, mode SSOMode) (opRules, error) {
 }
 
 // readerIn is a's authority for an admin read inside tx: a key's re-read
-// under AdminScope, then Policy OpListUsers for any principal. An
+// under access.RightUsers, then Policy OpListUsers for any principal. An
 // out-of-band actor asks no Policy.
 func (s *Service) readerIn(ctx context.Context, tx Tx, a Actor) (Actor, error) {
 	p, ok := a.Principal()
@@ -221,7 +222,7 @@ func (s *Service) readerIn(ctx context.Context, tx Tx, a Actor) (Actor, error) {
 	reader := a
 	if p.IsAPIKey() {
 		var err error
-		if reader, _, err = s.keyAuthority(ctx, tx, OpListUsers, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, s.adminScope); err != nil {
+		if reader, _, err = s.keyAuthority(ctx, tx, OpListUsers, access.KeyRef{ID: p.KeyID, UserID: p.User.ID}, access.RightUsers); err != nil {
 			return Actor{}, err
 		}
 	}
@@ -510,7 +511,7 @@ func (s *Service) holdsLocal(ctx context.Context, tx Tx, u *access.User) (bool, 
 // CheckRules reports whether r would pass every operation's Rules check,
 // reading stored state through tx, the Update that writes r, so a racing
 // write is refused in the save's own transaction. It also refuses, each a
-// *RulesError on its field: a registration mode under the stored SSOOnly;
+// *RulesError on its field: a right that Config.Rights lacks; a registration mode under the stored SSOOnly;
 // rules holding single sign-on, on now (Config.OIDC resolves a provider),
 // off for want of Rules.OIDCMultiFactor where the rules in force do not;
 // rules leaving no owner the break-glass path (noPathField), taking it from
@@ -529,7 +530,7 @@ func (s *Service) CheckRules(ctx context.Context, tx Tx, r Rules) error {
 	if field := s.noPathField(cur, next); field != "" {
 		return &RulesError{Field: field, Reason: noPathReason}
 	}
-	if err := s.checkWiring(r); err != nil {
+	if err := cmp.Or(s.checkWiring(r), s.checkRuleNames(&r)); err != nil {
 		return err
 	}
 	if _, on := wiring.ResolveOIDC(s.oidc); on && r.multiFactorUnset() && !current.multiFactorUnset() {

@@ -103,7 +103,7 @@ func newService(t *testing.T) (*account.Service, *access.Authenticator, accesste
 	}
 	t.Cleanup(func() { _ = limiter.Shutdown(context.Background()) })
 	svc, err := account.New(t.Context(), account.Config{
-		Store: mem, Policy: account.RolePolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
+		Store: mem, Policy: account.RightsPolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
 		Rules:      func() account.Rules { return account.Rules{} },
 		FailureKey: []byte("accesshttp-test-failure-key-32by"),
 	})
@@ -131,7 +131,7 @@ type secretCase struct {
 func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler, *recordingAccount, map[string]secretCase) {
 	t.Helper()
 	svc, authn, mem := newService(t)
-	alice, err := svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "alice@home", Role: access.RoleAdmin})
+	alice, err := svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "alice@home", Rights: adminRights})
 	if err != nil {
 		t.Fatal(err)
 	}

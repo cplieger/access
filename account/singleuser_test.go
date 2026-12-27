@@ -25,7 +25,7 @@ func (singleAllowAll) SingleUser() bool { return true }
 func (singleAllowAll) Authorize(context.Context, account.Decision) error { return nil }
 
 // singleRefusingAdds declares one account, refuses every user-adding
-// operation, and is RolePolicy otherwise.
+// operation, and is RightsPolicy otherwise.
 type singleRefusingAdds struct{}
 
 func (singleRefusingAdds) SingleUser() bool { return true }
@@ -34,17 +34,17 @@ func (singleRefusingAdds) Authorize(ctx context.Context, d account.Decision) err
 	if (d.Op == account.OpCreateUser && d.Via != account.ViaSetup) || d.Op == account.OpInvite {
 		return &account.PolicyError{Op: d.Op, Reason: "custom_refused"}
 	}
-	return account.RolePolicy{}.Authorize(ctx, d)
+	return account.RightsPolicy{}.Authorize(ctx, d)
 }
 
-// flippingPolicy is RolePolicy whose declaration is whatever single holds
+// flippingPolicy is RightsPolicy whose declaration is whatever single holds
 // when asked.
 type flippingPolicy struct{ single *atomic.Bool }
 
 func (p flippingPolicy) SingleUser() bool { return p.single.Load() }
 
 func (flippingPolicy) Authorize(ctx context.Context, d account.Decision) error {
-	return account.RolePolicy{}.Authorize(ctx, d)
+	return account.RightsPolicy{}.Authorize(ctx, d)
 }
 
 func singleUserPolicies() map[string]account.Policy {
@@ -67,7 +67,7 @@ func TestSingleUserDeclarationReadOnce(t *testing.T) {
 			f := newFixture(t, options{edit: func(c *account.Config) { c.Policy = flippingPolicy{single: single} }})
 			single.Store(!start)
 			owner := mustOwner(t, f.mem, "owner@home")
-			_, err := f.svc.CreateUser(t.Context(), account.As(f.sessionPrincipal(t, owner, time.Now())), account.NewUser{Username: "second@home"})
+			_, err := f.svc.CreateUser(t.Context(), account.As(f.sessionPrincipal(t, owner, time.Now())), account.NewUser{Username: "second@home", Rights: userRights})
 			switch {
 			case start && reason(err) != account.ReasonSingleOwner:
 				t.Errorf("CreateUser after the answer flipped to multi-user = %v, want single_owner", err)
@@ -89,10 +89,10 @@ func TestSingleUserDeclarationReadOnce(t *testing.T) {
 func TestNewSingleUserStore(t *testing.T) {
 	t.Parallel()
 	admin := func(name string, enabled bool) access.User {
-		return access.User{Username: name, Role: access.RoleAdmin, Enabled: enabled, CreatedAt: t0}
+		return access.User{Username: name, Rights: adminRights, Enabled: enabled, CreatedAt: t0}
 	}
 	user := func(name string, enabled bool) access.User {
-		return access.User{Username: name, Role: access.RoleUser, Enabled: enabled, PasswordHash: someHash, CreatedAt: t0}
+		return access.User{Username: name, Rights: userRights, Enabled: enabled, PasswordHash: someHash, CreatedAt: t0}
 	}
 	for _, tc := range []struct {
 		name    string
@@ -126,8 +126,8 @@ func TestNewSingleUserStore(t *testing.T) {
 		detail string
 		owner  access.User
 	}{
-		{name: "oidc_only_admin", detail: account.LogDetailOwnerNeedsBreakGlass, owner: access.User{Username: "a@home", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "s"}}},
-		{name: "password_admin", owner: access.User{Username: "a@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0}},
+		{name: "oidc_only_admin", detail: account.LogDetailOwnerNeedsBreakGlass, owner: access.User{Username: "a@home", Rights: adminRights, Enabled: true, CreatedAt: t0, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "s"}}},
+		{name: "password_admin", owner: access.User{Username: "a@home", Rights: adminRights, Enabled: true, PasswordHash: someHash, CreatedAt: t0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -146,8 +146,8 @@ func TestNewSingleUserStore(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		f := newFixture(t, options{store: fs, edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
-		old := storeUser(t, f.mem, access.User{Username: "old@home", Role: access.RoleAdmin, Owner: true, PasswordHash: someHash, CreatedAt: t0})
-		now := storeUser(t, f.mem, access.User{Username: "now@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0.Add(time.Hour)})
+		old := storeUser(t, f.mem, access.User{Username: "old@home", Rights: adminRights, Owner: true, PasswordHash: someHash, CreatedAt: t0})
+		now := storeUser(t, f.mem, access.User{Username: "now@home", Rights: adminRights, Enabled: true, PasswordHash: someHash, CreatedAt: t0.Add(time.Hour)})
 		svc, err := restart(t, f)
 		if err != nil {
 			t.Fatalf("New = %v", err)
@@ -266,7 +266,7 @@ func TestServiceOwner(t *testing.T) {
 	t.Run("edited_to_two_enabled", func(t *testing.T) {
 		t.Parallel()
 		f, _ := setUp(t)
-		storeUser(t, f.mem, access.User{Username: "second@home", Role: access.RoleUser, Enabled: true, CreatedAt: t0})
+		storeUser(t, f.mem, access.User{Username: "second@home", Rights: userRights, Enabled: true, CreatedAt: t0})
 		u, err := f.svc.Owner(t.Context())
 		if u != nil || err == nil || !strings.Contains(err.Error(), "2 enabled accounts") || errors.Is(err, account.ErrNoOwner) {
 			t.Errorf("Owner = %v, %v; want New's error naming two enabled accounts", u, err)
@@ -279,7 +279,7 @@ func TestServiceOwner(t *testing.T) {
 		if err := f.mem.UpdateUser(t.Context(), first); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
-		second := storeUser(t, f.mem, access.User{Username: "second@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
+		second := storeUser(t, f.mem, access.User{Username: "second@home", Rights: adminRights, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
 		u, err := f.svc.Owner(t.Context())
 		if u != nil || !errors.Is(err, account.ErrNoOwner) || !strings.Contains(err.Error(), "restart") {
 			t.Errorf("Owner = %v, %v; want the restart error matching ErrNoOwner", u, err)
@@ -317,11 +317,11 @@ type appPolicy struct {
 	single bool
 }
 
-// appPolicies are RolePolicy, SingleOwnerPolicy and the two custom
+// appPolicies are RightsPolicy, SingleOwnerPolicy and the two custom
 // single-user Policies: one refusing every
 // user-adding operation, one allowing admin create and invites.
 func appPolicies() []appPolicy {
-	ps := []appPolicy{{name: "role_policy", policy: account.RolePolicy{}}}
+	ps := []appPolicy{{name: "role_policy", policy: account.RightsPolicy{}}}
 	for name, pol := range singleUserPolicies() {
 		ps = append(ps, appPolicy{name: name, policy: pol, single: true})
 	}
@@ -365,15 +365,15 @@ func newAppWorld(t *testing.T, pol account.Policy) *appWorld {
 	return w
 }
 
-// multiWorld is an appWorld under RolePolicy with an enabled regular
+// multiWorld is an appWorld under RightsPolicy with an enabled regular
 // account bob and an enabled admin carol who is no owner, each holding a
 // password, and their sessions.
 func multiWorld(t *testing.T) (w *appWorld, bob, carol access.Principal) {
 	t.Helper()
-	w = newAppWorld(t, account.RolePolicy{})
+	w = newAppWorld(t, account.RightsPolicy{})
 	b := passwordUser(t, w.mem, w.hasher, "bob@home", goodPassword)
 	c := passwordUser(t, w.mem, w.hasher, "carol@home", goodPassword)
-	c.Role = access.RoleAdmin
+	c.Rights = adminRights
 	if err := w.mem.UpdateUser(t.Context(), c); err != nil {
 		t.Fatalf("UpdateUser(carol): %v", err)
 	}
@@ -402,7 +402,7 @@ var declarationRows = []struct {
 // TestSingleAndMultiUser: each row
 // account enforces from the declaration answers by the declaration alone,
 // so the two custom single-user Policies answer as SingleOwnerPolicy does,
-// and RolePolicy answers as a multi-user app.
+// and RightsPolicy answers as a multi-user app.
 func TestSingleAndMultiUser(t *testing.T) {
 	t.Parallel()
 	for _, ap := range appPolicies() {
@@ -425,7 +425,7 @@ func TestSingleAndMultiUser(t *testing.T) {
 func rowCreatingAccounts(t *testing.T, ap appPolicy) {
 	w := newAppWorld(t, ap.policy)
 	plaintext, invite := access.NewOneTimeToken(access.PurposeInvite, time.Hour, time.Now())
-	invite.Role, invite.Username = access.RoleUser, "newbie"
+	invite.Rights, invite.Username = userRights, "newbie"
 	if err := w.mem.CreateOneTimeToken(t.Context(), invite); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
@@ -434,15 +434,15 @@ func rowCreatingAccounts(t *testing.T, ap appPolicy) {
 		name string
 	}{
 		{name: "create_by_owner", run: func() error {
-			_, err := w.svc.CreateUser(t.Context(), account.As(w.ownerP), account.NewUser{Username: "second@home"})
+			_, err := w.svc.CreateUser(t.Context(), account.As(w.ownerP), account.NewUser{Username: "second@home", Rights: userRights})
 			return err
 		}},
 		{name: "create_out_of_band", run: func() error {
-			_, err := w.svc.CreateUser(t.Context(), socket, account.NewUser{Username: "third@home"})
+			_, err := w.svc.CreateUser(t.Context(), socket, account.NewUser{Username: "third@home", Rights: userRights})
 			return err
 		}},
 		{name: "invite", run: func() error {
-			_, err := w.svc.CreateInvite(t.Context(), w.ownerP, account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
+			_, err := w.svc.CreateInvite(t.Context(), w.ownerP, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
 			return err
 		}},
 		{name: "accept_a_stored_invite", run: func() error {
@@ -488,8 +488,8 @@ func rowSetup(t *testing.T, ap appPolicy) {
 	if err != nil {
 		t.Fatalf("SetupWithPassword = %v", err)
 	}
-	if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"owner@home"}) || in.User.Role != access.RoleAdmin {
-		t.Errorf("owners %v, role %s; want the setup account an owning admin", got, in.User.Role)
+	if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"owner@home"}) || !in.User.May(access.RightUsers) {
+		t.Errorf("owners %v, role %s; want the setup account an owning admin", got, in.User.Rights)
 	}
 }
 
@@ -510,8 +510,8 @@ func rowReadingTheOwner(t *testing.T, ap appPolicy) {
 // single-user store and marks a multi-user store's earliest admin.
 func rowOwnerMarking(t *testing.T, ap appPolicy) {
 	f := newFixture(t, options{edit: func(c *account.Config) { c.Policy = ap.policy }})
-	storeUser(t, f.mem, access.User{Username: "a@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
-	storeUser(t, f.mem, access.User{Username: "b@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0.Add(time.Hour)})
+	storeUser(t, f.mem, access.User{Username: "a@home", Rights: adminRights, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
+	storeUser(t, f.mem, access.User{Username: "b@home", Rights: adminRights, Enabled: true, PasswordHash: someHash, CreatedAt: t0.Add(time.Hour)})
 	_, err := restart(t, f)
 	owners := ownerNames(t, f.mem)
 	switch {
@@ -557,14 +557,14 @@ func requireRulesRefused(t *testing.T, ap appPolicy, r account.Rules, field stri
 
 // rowProvisioning: provisioning is refused by the kept declaration.
 func rowProvisioning(t *testing.T, ap appPolicy) {
-	requireRulesRefused(t, ap, account.Rules{Provisioning: account.Provisioning{Enabled: true}}, "Provisioning")
+	requireRulesRefused(t, ap, account.Rules{Provisioning: account.Provisioning{Enabled: true, Rights: userRights}}, "Provisioning")
 }
 
 // rowRegistration: either registration mode is refused by
 // the kept declaration.
 func rowRegistration(t *testing.T, ap appPolicy) {
 	for _, mode := range []account.RegistrationMode{account.RegistrationOpen, account.RegistrationApproval} {
-		requireRulesRefused(t, ap, account.Rules{Registration: mode}, "Registration")
+		requireRulesRefused(t, ap, account.Rules{Registration: mode, RegistrationRights: signUpRights}, "Registration")
 	}
 }
 
@@ -607,7 +607,7 @@ func rowSingleUser(t *testing.T, ap appPolicy) {
 func rowAnonymousBounds(t *testing.T, ap appPolicy) {
 	w := newAppWorld(t, ap.policy)
 	plain := plainClientOf()
-	w.rules.Store(&account.Rules{Registration: account.RegistrationOpen})
+	w.rules.Store(&account.Rules{Registration: account.RegistrationOpen, RegistrationRights: signUpRights})
 	st, err := w.svc.State(t.Context(), plain)
 	switch {
 	case ap.single && err == nil:
@@ -651,7 +651,7 @@ func rowSameEverywhere(t *testing.T, ap appPolicy) {
 
 // TestPolicyRowsSingleAndMulti checks the single-user rows the Policy
 // decides, each cell checked under SingleOwnerPolicy (single-user) and
-// RolePolicy (multi-user).
+// RightsPolicy (multi-user).
 func TestPolicyRowsSingleAndMulti(t *testing.T) {
 	t.Parallel()
 	refusedFor := func(t *testing.T, what string, err error, want string) {
@@ -712,13 +712,13 @@ func TestPolicyRowsSingleAndMulti(t *testing.T) {
 	})
 	t.Run("delete_disable_demote", func(t *testing.T) {
 		t.Parallel()
-		admin := access.RoleAdmin
+		admin := adminRights
 		s := newAppWorld(t, account.SingleOwnerPolicy{})
 		refusedFor(t, "single: deleting an account", s.svc.DeleteUser(t.Context(), s.ownerP, s.extra.ID), account.ReasonSingleOwner)
-		_, err := s.svc.UpdateUser(t.Context(), s.ownerP, s.extra.ID, account.UserChange{Role: &admin})
+		_, err := s.svc.UpdateUser(t.Context(), s.ownerP, s.extra.ID, account.UserChange{Rights: &admin})
 		refusedFor(t, "single: a role change", err, account.ReasonSingleOwner)
 		m, bob, carol := multiWorld(t)
-		_, err = m.svc.UpdateUser(t.Context(), m.ownerP, bob.User.ID, account.UserChange{Role: &admin})
+		_, err = m.svc.UpdateUser(t.Context(), m.ownerP, bob.User.ID, account.UserChange{Rights: &admin})
 		allowed(t, "multi: the owner promoting bob", err)
 		_, err = m.svc.UpdateUser(t.Context(), carol, m.owner.ID, account.UserChange{Enabled: new(false)})
 		refusedFor(t, "multi: disabling the owner by an admin who is no owner", err, account.ReasonOwnerTarget)
@@ -736,7 +736,7 @@ func TestPolicyRowsSingleAndMulti(t *testing.T) {
 		_, err = m.svc.AllAPIKeys(t.Context(), account.As(carol))
 		allowed(t, "multi: an admin listing every key", err)
 		_, err = m.svc.AllAPIKeys(t.Context(), account.As(bob))
-		refusedFor(t, "multi: a regular user listing every key", err, account.ReasonNotAdmin)
+		refusedFor(t, "multi: a regular user listing every key", err, account.ReasonRightRequired)
 	})
 	t.Run("key_for_another_user", func(t *testing.T) {
 		t.Parallel()

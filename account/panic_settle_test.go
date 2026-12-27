@@ -318,7 +318,7 @@ func TestPanicSettlesReservation(t *testing.T) {
 			}}
 			o.hooks.BeforeVerify, o.hooks.CodeCounted, o.hooks.AfterVerify = hk.at.hook, hk.at.hook, hk.after.hook
 			o.hooks.Admitted = hk.admitted.hook
-			r := account.Rules{Registration: account.RegistrationOpen, SetupTokenRequired: tokenless, RequireSecondFactor: tc.rule, HTTPSOrigin: testHTTPSOrigin}
+			r := account.Rules{Registration: account.RegistrationOpen, RegistrationRights: signUpRights, SetupTokenRequired: tokenless, RequireSecondFactor: tc.rule, HTTPSOrigin: testHTTPSOrigin}
 			if tc.breach {
 				r.Breach = account.BreachFailClosed
 				o.edit = func(c *account.Config) { c.Breach = &http.Client{Transport: panicTransport{}} }

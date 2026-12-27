@@ -54,7 +54,6 @@ var sentinelCodes = []struct {
 	{errCrossOrigin, access.CodeCrossOrigin, ""},
 	{errNoDocument, access.CodeNotFound, ""},
 	{account.ErrSessionRequired, access.CodePersonRequired, ""},
-	{account.ErrScopeRequired, access.CodeScopeRequired, ""},
 	{access.ErrHashBusy, access.CodeBusy, ""},
 	{access.ErrBreachCheckUnavailable, access.CodeBreachCheckUnavailable, ""},
 	{account.ErrRulesInvalid, access.CodeAccountsUnavailable, ""},
@@ -65,6 +64,7 @@ var sentinelCodes = []struct {
 	{account.ErrTTLTooLong, access.CodeInvalidBody, ReasonTTLTooLong},
 	{account.ErrTTLNegative, access.CodeInvalidBody, ReasonTTLNegative},
 	{account.ErrNoChange, access.CodeInvalidBody, ReasonNoChange},
+	{account.ErrNoRights, access.CodeInvalidBody, ReasonNoRights},
 	{account.ErrKeyExpiryInvalid, access.CodeInvalidBody, ReasonExpiryInvalid},
 	{access.ErrOIDCRedirectTooLong, access.CodeInvalidBody, ReasonRedirectTooLong},
 	{account.ErrCurrentPasswordRequired, access.CodeInvalidBody, ReasonCurrentPasswordRequired},
@@ -81,7 +81,7 @@ var sentinelCodes = []struct {
 	{account.ErrOIDCIdentityTaken, access.CodeIdentityTaken, ""},
 	{account.ErrAlreadyLinked, access.CodeAlreadyLinked, ""},
 	{account.ErrDuplicateCredential, access.CodeDuplicateCredential, ""},
-	{account.ErrUnknownScope, access.CodeUnknownScope, ""},
+	{account.ErrUnknownRight, access.CodeUnknownRight, ""},
 	{account.ErrPasskeysUnavailable, access.CodePasskeysUnavailable, ""},
 	{access.ErrCeremonyInvalid, access.CodeCeremonyInvalid, ""},
 	{access.ErrNotDiscoverable, access.CodeNotDiscoverable, ""},
@@ -138,6 +138,9 @@ func classify(err error, cer ceremony) (access.Error, bool) {
 	if e, ok := access.ErrorFor(err); ok {
 		return e, true
 	}
+	if right, ok := missingRight(err); ok {
+		return access.RightRequired(right, err), true
+	}
 	code, reason, ok := typedCode(err)
 	if !ok {
 		code, reason, ok = sentinelCode(err)
@@ -155,6 +158,17 @@ func classify(err error, cer ceremony) (access.Error, bool) {
 		e.RetryAfter = refused.RetryAfter
 	}
 	return e, true
+}
+
+// missingRight is the right whose lack err refuses its principal for.
+func missingRight(err error) (right string, ok bool) {
+	if re, is := errors.AsType[*account.RightError](err); is {
+		return re.Right, true
+	}
+	if pe, is := errors.AsType[*account.PolicyError](err); is && pe.Reason == account.ReasonRightRequired {
+		return pe.Right, true
+	}
+	return "", false
 }
 
 func sentinelCode(err error) (code errcode.Code, reason string, ok bool) {

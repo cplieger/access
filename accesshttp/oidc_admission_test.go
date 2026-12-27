@@ -30,7 +30,7 @@ func TestOIDCCallbackAdmissionDenial(t *testing.T) {
 				}
 				e := newEnv(t, opts)
 				idp := e.useIdP(t, accesstest.IdPOptions{Groups: []string{"guests"}}, nil)
-				e.createUser(t, "root@home", access.RoleAdmin)
+				e.createUser(t, "root@home", adminRights)
 				var linkedID int64
 				if state != "unlinked" {
 					e.linkUser(t, "root@home", access.OIDCIdentity{Issuer: idp.Issuer(), Subject: accesstest.DefaultIdPSubject})
@@ -89,7 +89,7 @@ func TestOIDCMultiFactorMounted(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, envOptions{rules: requireMFA})
 			idp := e.useIdP(t, accesstest.IdPOptions{Claims: map[string]any{"amr": amr}}, nil)
-			e.createUser(t, "alice@home", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 			w := e.signInFlow(t, newBrowser(t), idp, "")
 			session, _ := e.names()

@@ -224,11 +224,6 @@ func RequireHeld(ctx context.Context, s *Service, userID int64, method access.Me
 	})
 }
 
-// RequireUserTarget is the admin-target rule.
-func RequireUserTarget(op Operation, roles ...access.Role) error {
-	return requireUserTarget(op, roles...)
-}
-
 // RequireSession is the session-actor precondition.
 func RequireSession(p access.Principal) error {
 	_, err := requireSession(p)

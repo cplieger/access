@@ -517,7 +517,7 @@ func (s *faultStore) scrub(keys ...*access.Key) {
 	defer s.omu.RUnlock()
 	for _, k := range keys {
 		if gone := s.descoped[k.ID]; len(gone) > 0 {
-			k.Scopes = slices.DeleteFunc(slices.Clone(k.Scopes), func(sc string) bool { return slices.Contains(gone, sc) })
+			k.Rights = slices.DeleteFunc(slices.Clone(k.Rights), func(sc string) bool { return slices.Contains(gone, sc) })
 		}
 	}
 }
@@ -1263,8 +1263,8 @@ func TestFaultStoreDescope(t *testing.T) {
 	t.Parallel()
 	setup := func(t *testing.T) (*faultStore, access.Key) {
 		s := newFaultStore()
-		u := mustUser(t, s.mem, "alice@home", access.RoleAdmin)
-		key := access.Key{UserID: u.ID, KeyHash: access.APIKeyHash("descope-key"), Scopes: []string{"read", "create_keys"}}
+		u := mustUser(t, s.mem, "alice@home", adminRights)
+		key := access.Key{UserID: u.ID, KeyHash: access.APIKeyHash("descope-key"), Rights: []string{"read", "create_keys"}}
 		if err := s.mem.CreateAPIKey(t.Context(), &key); err != nil {
 			t.Fatalf("CreateAPIKey: %v", err)
 		}
@@ -1288,7 +1288,7 @@ func TestFaultStoreDescope(t *testing.T) {
 		if err != nil || !found {
 			t.Fatalf("APIKeyByID = %v, %v", found, err)
 		}
-		return [][]string{byUser[0].Scopes, all[0].Scopes, byHash.Scopes, byID.Scopes}
+		return [][]string{byUser[0].Rights, all[0].Rights, byHash.Rights, byID.Rights}
 	}
 	has := func(views [][]string, scope string) []bool {
 		out := make([]bool, len(views))

@@ -59,12 +59,12 @@ func TestAuditKinds(t *testing.T) {
 // (TestRefusalBeforeCredentialNotAudited).
 func TestEveryPresentedCredentialRefusalAudited(t *testing.T) {
 	e := newEnv(t, allScopes)
-	e.createUser(t, "root@home", access.RoleAdmin)
-	revoked := e.mintKey(t, "root@home", account.NewKey{Label: "revoked", Scopes: []string{scopeAdminName, scopeUsersName, scopeKeysName}})
+	e.createUser(t, "root@home", adminRights)
+	revoked := e.mintKey(t, "root@home", account.NewKey{Label: "revoked", Rights: []string{scopeAdminName, scopeUsersName, scopeKeysName}})
 	if err := e.svc.RevokeAnyAPIKey(t.Context(), account.OutOfBand("test"), revoked.Key.ID); err != nil {
 		t.Fatalf("RevokeAnyAPIKey: %v", err)
 	}
-	unscoped := e.mintKey(t, "root@home", account.NewKey{Label: "read", Scopes: []string{"read"}})
+	unscoped := e.mintKey(t, "root@home", account.NewKey{Label: "read", Rights: []string{"read"}})
 	expired := e.storedSession(t, "root@home", 0, access.DefaultIdleTimeout+time.Minute)
 	presented := []struct {
 		name string

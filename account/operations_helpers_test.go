@@ -61,7 +61,7 @@ type opWorld struct {
 
 // worldOptions shape an opWorld.
 type worldOptions struct {
-	policy  account.Policy          // the Service's Policy; RolePolicy when nil
+	policy  account.Policy          // the Service's Policy; RightsPolicy when nil
 	rules   func(*account.Rules)    // edits the world's rules
 	limiter func(*ratelimit.Config) // edits the permissive limits
 	hooks   account.Hooks           // the Service's test hooks
@@ -76,8 +76,8 @@ func newOpWorld(t *testing.T, o worldOptions) *opWorld {
 	rules := func() account.Rules {
 		r := keyRules()
 		r.SetupTokenRequired = tokenless
-		r.Provisioning = account.Provisioning{Enabled: true}
-		r.Registration = account.RegistrationOpen
+		r.Provisioning = account.Provisioning{Enabled: true, Rights: userRights}
+		r.Registration, r.RegistrationRights = account.RegistrationOpen, signUpRights
 		if o.rules != nil {
 			o.rules(&r)
 		}
@@ -100,7 +100,7 @@ func newOpWorld(t *testing.T, o worldOptions) *opWorld {
 		return w
 	}
 	w.root = passwordUser(t, w.mem, w.hasher, "root@home", goodPassword)
-	w.root.Role, w.root.Owner = access.RoleAdmin, true
+	w.root.Rights, w.root.Owner = adminRights, true
 	if err := w.mem.UpdateUser(t.Context(), w.root); err != nil {
 		t.Fatalf("UpdateUser(root): %v", err)
 	}
@@ -632,7 +632,7 @@ func publicOperations() []operation {
 		// The invite's role is asked before the limiter, then the consumed
 		// invite's inside the Update.
 		{name: "AcceptInvitePassword", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser, account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -643,12 +643,12 @@ func publicOperations() []operation {
 					return err
 				},
 				want: func() []account.Event {
-					return []account.Event{{Kind: account.EventUserCreated, UserID: in.User.ID, Role: access.RoleUser}, signedIn(in, access.MethodPassword)}
+					return []account.Event{{Kind: account.EventUserCreated, UserID: in.User.ID, Added: userRights}, signedIn(in, access.MethodPassword)}
 				},
 			}
 		}},
 		{name: "AcceptInviteOIDCBegin", class: classPublic, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -692,7 +692,7 @@ func publicOperations() []operation {
 					return err
 				},
 				want: func() []account.Event {
-					return []account.Event{{Kind: account.EventUserCreated, UserID: in.User.ID, Role: access.RoleUser}, signedIn(in, access.MethodOIDC)}
+					return []account.Event{{Kind: account.EventUserCreated, UserID: in.User.ID, Added: userRights}, signedIn(in, access.MethodOIDC)}
 				},
 			}
 		}},
@@ -733,7 +733,7 @@ func publicOperations() []operation {
 // setupEvents are a setup's EventUserCreated of the admin it created, then
 // its EventSignedIn.
 func setupEvents(in account.SignedIn, m access.Method) []account.Event {
-	created := account.Event{Kind: account.EventUserCreated, Role: access.RoleAdmin}
+	created := account.Event{Kind: account.EventUserCreated, Added: adminRights}
 	if in.User != nil {
 		created.UserID = in.User.ID
 	}
@@ -743,7 +743,7 @@ func setupEvents(in account.SignedIn, m access.Method) []account.Event {
 // registeredEvents are a registration's EventUserCreated of the regular
 // user it created, then its EventSignedIn.
 func registeredEvents(in account.SignedIn, m access.Method) []account.Event {
-	created := account.Event{Kind: account.EventUserCreated, Role: access.RoleUser}
+	created := account.Event{Kind: account.EventUserCreated, Added: userRights}
 	if in.User != nil {
 		created.UserID = in.User.ID
 	}
@@ -1034,11 +1034,11 @@ func adminOperations() []operation {
 			return opCall{
 				actor: actorOf(p),
 				run: func(ctx context.Context) (err error) {
-					u, err = w.svc.CreateUser(ctx, account.As(p), account.NewUser{Username: name, Role: access.RoleUser})
+					u, err = w.svc.CreateUser(ctx, account.As(p), account.NewUser{Username: name, Rights: userRights})
 					return err
 				},
 				want: func() []account.Event {
-					return []account.Event{{Kind: account.EventUserCreated, UserID: u.ID, Role: access.RoleUser, Actor: actorOf(p)}}
+					return []account.Event{{Kind: account.EventUserCreated, UserID: u.ID, Added: userRights, Actor: actorOf(p)}}
 				},
 			}
 		}},
@@ -1090,7 +1090,7 @@ func adminOperations() []operation {
 		}},
 		{name: "SetOwner", class: classRecentAuth, transport: plainRefused, ownerOnly: true, asks: []account.Operation{account.OpSetOwner}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			target := w.user(t)
-			target.Role = access.RoleAdmin
+			target.Rights = adminRights
 			if err := w.mem.UpdateUser(t.Context(), target); err != nil {
 				t.Fatalf("UpdateUser: %v", err)
 			}
@@ -1161,22 +1161,22 @@ func adminOperations() []operation {
 		{name: "CreateInvite", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpInvite}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
+					_, err := w.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
 					return err
 				},
-				want:  events(account.Event{Kind: account.EventInviteIssued, Role: access.RoleUser, Actor: actorOf(p)}),
+				want:  events(account.Event{Kind: account.EventInviteIssued, Added: userRights, Actor: actorOf(p)}),
 				actor: actorOf(p),
 			}
 		}},
 		{name: "RevokeInvite", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpInvite}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			_, tok := access.NewOneTimeToken(access.PurposeInvite, 24*time.Hour, time.Now())
-			tok.Role, tok.Username, tok.IssuedByKey = access.RoleUser, "invitee@home"+strconv.FormatInt(w.seq.Add(1), 10), p.KeyID
+			tok.Rights, tok.Username, tok.IssuedByKey = userRights, "invitee@home"+strconv.FormatInt(w.seq.Add(1), 10), p.KeyID
 			if err := w.mem.CreateOneTimeToken(t.Context(), tok); err != nil {
 				t.Fatalf("CreateOneTimeToken = %v", err)
 			}
 			return opCall{
 				run:   func(ctx context.Context) error { return w.svc.RevokeInvite(ctx, p, tok.ID) },
-				want:  events(account.Event{Kind: account.EventInviteRevoked, Role: access.RoleUser, Actor: actorOf(p)}),
+				want:  events(account.Event{Kind: account.EventInviteRevoked, Added: userRights, Actor: actorOf(p)}),
 				actor: actorOf(p),
 			}
 		}},
@@ -1184,13 +1184,13 @@ func adminOperations() []operation {
 			u := w.owner(t, p)
 			scopes := []string{"read"}
 			if p.IsAPIKey() {
-				scopes = slices.Clone(p.Scopes)
+				scopes = slices.Clone(p.Rights)
 			}
 			var created account.CreatedKey
 			return opCall{
 				actor: actorOf(p), target: u.ID,
 				run: func(ctx context.Context) (err error) {
-					created, err = w.svc.CreateAPIKey(ctx, account.As(p), u.ID, account.NewKey{Label: uniqueLabel(), Scopes: scopes})
+					created, err = w.svc.CreateAPIKey(ctx, account.As(p), u.ID, account.NewKey{Label: uniqueLabel(), Rights: scopes})
 					return err
 				},
 				want: func() []account.Event {

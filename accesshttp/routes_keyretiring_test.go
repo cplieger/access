@@ -29,7 +29,7 @@ var (
 	keyIssuing = map[string]retiringRequest{
 		"authKeyCreate": {body: func(t testing.TB) string { return keyBody(t, "child", scopeKeysName) }},
 		"authAdminUserCreate": {body: func(t testing.TB) string {
-			return jsonBody(t, NewUserRequest{Username: "carol@home"})
+			return jsonBody(t, NewUserRequest{Username: "carol@home", Rights: userRights})
 		}},
 		"authAdminInvite": {body: literal(`{"username":"invitee@home","role":"user"}`)},
 		// Its disable and role-only bodies stay open: account's TestGuardRetiringKeyDisableAllowed.
@@ -89,7 +89,7 @@ func TestRetiringKeyIssuesNothing(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, allScopes)
 			e.rootSession(t)
-			e.createUser(t, "dave@home", access.RoleUser)
+			e.createUser(t, "dave@home", userRights)
 			dave := e.user(t, "dave@home")
 			dave.Enabled = false
 			if err := e.mem.UpdateUser(t.Context(), dave); err != nil {
@@ -98,7 +98,7 @@ func TestRetiringKeyIssuesNothing(t *testing.T) {
 			if err := e.mem.SetTOTP(t.Context(), access.TOTP{UserID: e.user(t, "alice@home").ID, Sealed: "sealed", CreatedAt: time.Now()}); err != nil {
 				t.Fatalf("SetTOTP: %v", err)
 			}
-			key := e.mintKey(t, "root@home", account.NewKey{Label: "ops", Scopes: []string{scopeAdminName, scopeUsersName, scopeKeysName}})
+			key := e.mintKey(t, "root@home", account.NewKey{Label: "ops", Rights: []string{scopeAdminName, scopeUsersName, scopeKeysName}})
 			if _, err := e.svc.RotateAPIKey(t.Context(), account.OutOfBand("test"), key.Key.ID); err != nil {
 				t.Fatalf("RotateAPIKey: %v", err)
 			}

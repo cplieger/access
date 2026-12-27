@@ -79,7 +79,7 @@ func TestRouteAuthState(t *testing.T) {
 		if got := read(t, e); !reflect.DeepEqual(got, secureState(StateResponse{SetupRequired: true, PasswordLogin: true})) {
 			t.Errorf("state %+v, want setup required and password sign-in only", got)
 		}
-		e.createUser(t, "alice@home", access.RoleAdmin)
+		e.createUser(t, "alice@home", adminRights)
 		if got := read(t, e); got.SetupRequired {
 			t.Errorf("state %+v after the first user, want setup_required false", got)
 		}
@@ -103,8 +103,8 @@ func TestRouteAuthSetupPassword(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.requireLoggedIn(t, do(e.route(t, "authSetupPassword"), e.post(t, "authSetupPassword", setupPasswordBody(t, ""))), "owner@home")
-		if u := e.user(t, "owner@home"); u.Role != access.RoleAdmin {
-			t.Errorf("role %s, want admin", u.Role)
+		if u := e.user(t, "owner@home"); !u.May(access.RightUsers) {
+			t.Errorf("role %s, want admin", u.Rights)
 		}
 	})
 	t.Run("with_token", func(t *testing.T) {
@@ -116,7 +116,7 @@ func TestRouteAuthSetupPassword(t *testing.T) {
 func TestRouteAuthLoginPassword(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		e.requireLoggedIn(t, do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", signInBody(t, "alice@home"))), "alice@home")
 	})
 }
@@ -160,7 +160,7 @@ func TestRouteAuthLoginPasskeyFinish(t *testing.T) {
 func TestRouteAuthLogout(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		session := e.sessionCookie(t, "alice@home")
 		w := do(e.route(t, "authLogout"), e.post(t, "authLogout", "", session))
 		if w.Code != http.StatusNoContent {
@@ -181,7 +181,7 @@ func TestRouteAuthLogout(t *testing.T) {
 	})
 	t.Run("refused_keeps_cookie", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		r := e.post(t, "authLogout", "", e.sessionCookie(t, "alice@home"))
 		e.shutdown(t)
 		if w := do(e.route(t, "authLogout"), r); w.Code != http.StatusServiceUnavailable || len(w.Result().Cookies()) != 0 {
@@ -194,14 +194,14 @@ func TestRouteAuthInviteAcceptPassword(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.requireLoggedIn(t, do(e.route(t, "authInviteAcceptPassword"), e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), testPassword))), "invitee@home")
-		if u := e.user(t, "invitee@home"); u.Role != access.RoleUser {
-			t.Errorf("role %s, want the invite's user", u.Role)
+		if u := e.user(t, "invitee@home"); u.May(access.RightUsers) {
+			t.Errorf("role %s, want the invite's user", u.Rights)
 		}
 	})
 	t.Run("single_owner", func(t *testing.T) {
 		e := newEnv(t, envOptions{edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
 		token, hash := access.GenerateOpaqueToken()
-		if err := e.mem.CreateOneTimeToken(t.Context(), access.OneTimeToken{ID: "1a0e0000000000000000000000000001", Hash: hash, Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "invitee@home", CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		if err := e.mem.CreateOneTimeToken(t.Context(), access.OneTimeToken{ID: "1a0e0000000000000000000000000001", Hash: hash, Purpose: access.PurposeInvite, Rights: userRights, Username: "invitee@home", CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatalf("CreateOneTimeToken: %v", err)
 		}
 		w := do(e.route(t, "authInviteAcceptPassword"), e.post(t, "authInviteAcceptPassword", inviteBody(t, token, testPassword)))
@@ -225,7 +225,7 @@ func (f *finishCounting) PasskeyLoginFinish(ctx context.Context, c account.Clien
 func TestFinishBodyTooLarge(t *testing.T) {
 	counting := &finishCounting{}
 	e := newEnv(t, with(passkeys, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { counting.accountAPI = s; return counting }}))
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	tooLarge := []byte(longBody(access.MaxPasskeyResponseBytes + 1))
 	for _, name := range []string{"authLoginPasskeyFinish"} {
 		t.Run(name, func(t *testing.T) {
@@ -342,7 +342,7 @@ func TestRefusedAdmissionHashesNothing(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t, tc.opts)
 			if tc.route == "authLoginPassword" {
-				e.createUser(t, "alice@home", access.RoleUser)
+				e.createUser(t, "alice@home", userRights)
 			}
 			body := tc.body(t, e)
 			e.holdBudget(t)
@@ -356,7 +356,7 @@ func TestRefusedAdmissionHashesNothing(t *testing.T) {
 
 func TestPasswordSignInSetsDeviceCookie(t *testing.T) {
 	e := newEnv(t, trustLimits)
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	rt := e.route(t, "authLoginPassword")
 	w := do(rt, e.post(t, "authLoginPassword", signInBody(t, "alice@home")))
 	e.requireLoggedIn(t, w, "alice@home")
@@ -370,7 +370,7 @@ func TestPasswordSignInSetsDeviceCookie(t *testing.T) {
 
 func TestGoClientBodyRoundTrips(t *testing.T) {
 	e := newEnv(t, envOptions{})
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	body, err := json.Marshal(LoginRequest{Username: "alice@home", Password: testPassword})
 	if err != nil {
 		t.Fatalf("json.Marshal: %v", err)

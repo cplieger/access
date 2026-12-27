@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -17,7 +18,7 @@ import (
 
 // regRules is Rules with registration in mode and the rule as given.
 func regRules(mode account.RegistrationMode, rule bool) account.Rules {
-	return account.Rules{Registration: mode, RequireSecondFactor: rule, HTTPSOrigin: testHTTPSOrigin, SetupTokenRequired: tokenless}
+	return account.Rules{Registration: mode, RegistrationRights: signUpRights, RequireSecondFactor: rule, HTTPSOrigin: testHTTPSOrigin, SetupTokenRequired: tokenless}
 }
 
 // newRegSF is newSF over a store whose owner setup is done: it holds root,
@@ -61,8 +62,8 @@ func requireWaiting(t *testing.T, f *sfFixture, w *account.Waiting, name string)
 		t.Fatalf("the answer = %+v, want %q waiting for approval", w, name)
 	}
 	u := storedUser(t, f.mem, w.User.ID)
-	if u.Enabled || !u.WaitingApproval || u.Role != access.RoleUser || u.Owner {
-		t.Errorf("the stored account = enabled %t, waiting %t, role %s, owner %t; want a disabled regular user waiting", u.Enabled, u.WaitingApproval, u.Role, u.Owner)
+	if u.Enabled || !u.WaitingApproval || u.May(access.RightUsers) || u.Owner {
+		t.Errorf("the stored account = enabled %t, waiting %t, role %s, owner %t; want a disabled regular user waiting", u.Enabled, u.WaitingApproval, u.Rights, u.Owner)
 	}
 	if ss := sessionsOf(t, f.mem, u.ID); len(ss) != 0 {
 		t.Errorf("a waiting account holds %d sessions, want none", len(ss))
@@ -78,8 +79,8 @@ func requireRegular(t *testing.T, f *sfFixture, in account.SignedIn, name string
 		t.Fatalf("the answer = %+v, want %q signed in", in.User, name)
 	}
 	u := storedUser(t, f.mem, in.User.ID)
-	if !u.Enabled || u.WaitingApproval || u.Role != access.RoleUser || u.Owner {
-		t.Errorf("the stored account = enabled %t, waiting %t, role %s, owner %t; want an enabled regular user", u.Enabled, u.WaitingApproval, u.Role, u.Owner)
+	if !u.Enabled || u.WaitingApproval || u.May(access.RightUsers) || u.Owner {
+		t.Errorf("the stored account = enabled %t, waiting %t, role %s, owner %t; want an enabled regular user", u.Enabled, u.WaitingApproval, u.Rights, u.Owner)
 	}
 	if sess := storedSession(t, f.mem, u.ID, in.Session.ID); sess.AuthMethod != m {
 		t.Errorf("session method = %s, want %s", sess.AuthMethod, m)
@@ -109,7 +110,7 @@ func TestRegistrationModes(t *testing.T) {
 			t.Fatalf("RegisterPassword = %+v, %v; want a sign-in", out, err)
 		}
 		requireRegular(t, f, out.SignedIn, "newcomer@home", access.MethodPassword)
-		if evs := eventsOf(f.events, account.EventUserCreated); len(evs) != 1 || evs[0].Role != access.RoleUser {
+		if evs := eventsOf(f.events, account.EventUserCreated); len(evs) != 1 || slices.Contains(evs[0].Added, access.RightUsers) {
 			t.Errorf("user_created = %+v, want one of a regular user", evs)
 		}
 	})
@@ -309,7 +310,7 @@ func TestRegistrationRefusals(t *testing.T) {
 		t.Parallel()
 		f := newRegSF(t, regRules(account.RegistrationApproval, false), pwOptions{})
 		for i := range account.DefaultMaxWaitingRegistrations {
-			u := mustUser(t, f.mem, "waiting"+string(rune('a'+i/26))+string(rune('a'+i%26)), access.RoleUser)
+			u := mustUser(t, f.mem, "waiting"+string(rune('a'+i/26))+string(rune('a'+i%26)), userRights)
 			u.Enabled, u.WaitingApproval = false, true
 			if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 				t.Fatalf("UpdateUser: %v", err)
@@ -372,14 +373,14 @@ func TestRegistrationRefusals(t *testing.T) {
 	})
 }
 
-// refuseRegistration is RolePolicy refusing every ViaRegistration creation.
-type refuseRegistration struct{ account.RolePolicy }
+// refuseRegistration is RightsPolicy refusing every ViaRegistration creation.
+type refuseRegistration struct{ account.RightsPolicy }
 
 func (p refuseRegistration) Authorize(ctx context.Context, d account.Decision) error {
 	if d.Via == account.ViaRegistration {
 		return &account.PolicyError{Op: d.Op, Reason: "no_sign_ups"}
 	}
-	return p.RolePolicy.Authorize(ctx, d)
+	return p.RightsPolicy.Authorize(ctx, d)
 }
 
 // pendingEnrolTOTPRaw is pendingEnrolTOTP answering the finish's error as
@@ -572,7 +573,7 @@ func TestSweepRegistrations(t *testing.T) {
 	f := newSF(t, regRules(account.RegistrationApproval, false), pwOptions{})
 	now := time.Now()
 	waitingSince := func(name string, age time.Duration, waiting bool) *access.User {
-		u := mustUser(t, f.mem, name, access.RoleUser)
+		u := mustUser(t, f.mem, name, userRights)
 		u.CreatedAt, u.Enabled, u.WaitingApproval = now.Add(-age), !waiting, waiting
 		if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)

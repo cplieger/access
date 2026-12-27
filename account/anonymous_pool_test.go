@@ -152,7 +152,7 @@ func TestUnprovedCreationHashesAnonymously(t *testing.T) {
 	t.Run("registration_busy_invite_hashes", func(t *testing.T) {
 		t.Parallel()
 		f, owner := inviteWorld(t, regRules(account.RegistrationOpen, false))
-		inv := f.invite(t, owner, access.RoleUser)
+		inv := f.invite(t, owner, userRights)
 		release := fillAnonymous(t, f.hasher)
 		if _, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("stranger@home")); !errors.Is(err, access.ErrHashBusy) {
 			t.Errorf("registration with the anonymous share full = %v, want access.ErrHashBusy", err)

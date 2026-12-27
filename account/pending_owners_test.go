@@ -388,8 +388,8 @@ func TestStepOneFullList(t *testing.T) {
 func TestInviteDraftOwnEntry(t *testing.T) {
 	t.Parallel()
 	f, p := inviteWorld(t, ruleOn)
-	first := inviteDraft(t, f, f.invite(t, p, access.RoleUser))
-	inv := f.invite(t, p, access.RoleUser)
+	first := inviteDraft(t, f, f.invite(t, p, userRights))
+	inv := f.invite(t, p, userRights)
 	old := inviteDraft(t, f, inv)
 	fresh := inviteDraft(t, f, inv)
 	if _, live := account.TicketOf(f.svc, old); live {

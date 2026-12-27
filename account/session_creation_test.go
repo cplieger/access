@@ -58,7 +58,7 @@ func creationPaths() []creationPath {
 			return out.SignedIn, old, err
 		}},
 		{name: "oidc_provisioning", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
-			mustUser(t, f.mem, "owner@home", access.RoleAdmin)
+			mustUser(t, f.mem, "owner@home", adminRights)
 			*f.rig = *newOIDCRig(t, accesstest.IdPOptions{Subject: &f.rig.subject, PreferredUsername: new("newcomer@home")})
 			out, err := f.complete(t, c, f.signInFlow(t))
 			return out.SignedIn, nil, err
@@ -68,8 +68,8 @@ func creationPaths() []creationPath {
 			return in, nil, err
 		}},
 		{name: "invite", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
-			admin := mustUser(t, f.mem, "inviter", access.RoleAdmin)
-			inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, admin, time.Now()), account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
+			admin := mustUser(t, f.mem, "inviter", adminRights)
+			inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, admin, time.Now()), account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -89,7 +89,7 @@ func TestSessionRulesEveryCreationPath(t *testing.T) {
 				return account.Rules{
 					MaxSessionsPerUser: 1,
 					SetupTokenRequired: tokenless,
-					Provisioning:       account.Provisioning{Enabled: true},
+					Provisioning:       account.Provisioning{Enabled: true, Rights: userRights},
 					SessionCaps: func(_ context.Context, c account.Client, _ access.Method) (time.Duration, time.Duration) {
 						if c.UserAgent == rulesAgent {
 							calls.Add(1)
@@ -150,7 +150,7 @@ func TestSessionRulesEveryCreationPath(t *testing.T) {
 }
 
 // toggledPolicy refuses an invite acceptance's OpCreateUser while off is
-// set, and is RolePolicy otherwise.
+// set, and is RightsPolicy otherwise.
 type toggledPolicy struct{ off *atomic.Bool }
 
 func (toggledPolicy) SingleUser() bool { return false }
@@ -159,7 +159,7 @@ func (p toggledPolicy) Authorize(ctx context.Context, d account.Decision) error 
 	if p.off.Load() && d.Op == account.OpCreateUser && d.Via == account.ViaInvite {
 		return &account.PolicyError{Op: d.Op, Reason: "no_invites"}
 	}
-	return account.RolePolicy{}.Authorize(ctx, d)
+	return account.RightsPolicy{}.Authorize(ctx, d)
 }
 
 // limitEnv is a fixture whose limiter admits one IP attempt and one IP
@@ -206,7 +206,7 @@ type limitedPath struct {
 // since its begin charged.
 func limitedPaths() []limitedPath {
 	userPresent := func(t *testing.T, e *limitEnv, call func() error) error {
-		u := mustUser(t, e.mem, "early", access.RoleUser)
+		u := mustUser(t, e.mem, "early", userRights)
 		err := call()
 		if delErr := e.mem.DeleteUser(t.Context(), u.ID); delErr != nil {
 			t.Fatalf("DeleteUser: %v", delErr)
@@ -220,9 +220,9 @@ func limitedPaths() []limitedPath {
 	forged := access.NewSecret(strings.Repeat("ab", 32))
 	invite := func(t *testing.T, e *limitEnv) access.Secret {
 		if e.inviter == nil {
-			e.inviter = mustUser(t, e.mem, "inviter", access.RoleAdmin)
+			e.inviter = mustUser(t, e.mem, "inviter", adminRights)
 		}
-		inv, err := e.svc.CreateInvite(t.Context(), e.sessionPrincipal(t, e.inviter, time.Now()), account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
+		inv, err := e.svc.CreateInvite(t.Context(), e.sessionPrincipal(t, e.inviter, time.Now()), account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -281,7 +281,7 @@ func limitedPaths() []limitedPath {
 				}},
 				{name: "name_taken", want: is(access.ErrTokenInvalid), call: func(t *testing.T, e *limitEnv) error {
 					tok := invite(t, e)
-					u := mustUser(t, e.mem, "invitee@home", access.RoleUser)
+					u := mustUser(t, e.mem, "invitee@home", userRights)
 					err := accept(e, t, tok, goodPassword)
 					if delErr := e.mem.DeleteUser(t.Context(), u.ID); delErr != nil {
 						t.Fatalf("DeleteUser: %v", delErr)
@@ -327,7 +327,7 @@ func TestRefusalsBeforeLimitEveryPath(t *testing.T) {
 	}
 }
 
-// issuerPolicy refuses OpInvite while off is set, and is RolePolicy
+// issuerPolicy refuses OpInvite while off is set, and is RightsPolicy
 // otherwise.
 type issuerPolicy struct{ off *atomic.Bool }
 
@@ -337,7 +337,7 @@ func (p issuerPolicy) Authorize(ctx context.Context, d account.Decision) error {
 	if p.off.Load() && d.Op == account.OpInvite {
 		return &account.PolicyError{Op: d.Op, Reason: "no_invites"}
 	}
-	return account.RolePolicy{}.Authorize(ctx, d)
+	return account.RightsPolicy{}.Authorize(ctx, d)
 }
 
 // noUserEnv is a pwFixture over a faultStore whose limiter admits one IP
@@ -358,7 +358,7 @@ func (e *noUserEnv) session(t *testing.T) access.Principal {
 // invite is a RoleUser invite p issues.
 func (e *noUserEnv) invite(t *testing.T, p access.Principal) account.IssuedToken {
 	t.Helper()
-	inv, err := e.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
+	inv, err := e.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite = %v", err)
 	}
@@ -401,7 +401,7 @@ func noUserPaths() []noUserPath {
 		{name: "invite_refused_issuer", made: invitee, refused: func(t *testing.T, e *noUserEnv) error {
 			// Revoking the key would delete its invite, so the Policy refuses
 			// the issuer's OpInvite when the Update re-checks it.
-			k := e.mint(t, account.As(e.session(t)), e.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
+			k := e.mint(t, account.As(e.session(t)), e.root.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers}})
 			inv := e.invite(t, k.p)
 			e.issuerOff.Store(true)
 			defer e.issuerOff.Store(false)
@@ -418,7 +418,7 @@ func TestNoUserCommitKeepsSlotEveryPath(t *testing.T) {
 			t.Parallel()
 			e := &noUserEnv{fs: newFaultStore()}
 			e.pwFixture = newPW(t, pwOptions{options: keyOptions(options{store: e.fs}, issuerPolicy{off: &e.issuerOff}), limiter: ipLimit(1)})
-			e.root = mustUser(t, e.mem, "root@home", access.RoleAdmin)
+			e.root = mustUser(t, e.mem, "root@home", adminRights)
 			if err := p.refused(t, e); !errors.Is(err, access.ErrTokenInvalid) {
 				t.Fatalf("the %s call = %v, want access.ErrTokenInvalid", p.name, err)
 			}

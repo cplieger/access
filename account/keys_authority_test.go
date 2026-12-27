@@ -16,23 +16,23 @@ import (
 func TestMintedKeysStayInsideParent(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, keyOptions(options{}, nil))
-	admin := mustUser(t, f.mem, "root@home", access.RoleAdmin)
+	admin := mustUser(t, f.mem, "root@home", adminRights)
 	parentScopes := []string{scopeKeys, "read"}
-	parent := f.mint(t, account.OutOfBand("cli"), admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: parentScopes, ExpiresIn: time.Hour})
+	parent := f.mint(t, account.OutOfBand("cli"), admin.ID, account.NewKey{Label: uniqueLabel(), Rights: parentScopes, ExpiresIn: time.Hour})
 	for _, tc := range []struct {
 		name   string
 		scopes []string
 		expiry time.Duration
 		reason string
 	}{
-		{name: "scope_the_parent_lacks", scopes: []string{"read", "write"}, expiry: time.Minute, reason: account.ReasonScopesNotSubset},
-		{name: "user_management_the_parent_lacks", scopes: []string{scopeUsers}, expiry: time.Minute, reason: account.ReasonScopesNotSubset},
-		{name: "admin_scope_the_parent_lacks", scopes: []string{scopeAdmin}, expiry: time.Minute, reason: account.ReasonScopesNotSubset},
+		{name: "scope_the_parent_lacks", scopes: []string{"read", "write"}, expiry: time.Minute, reason: account.ReasonRightNotHeld},
+		{name: "user_management_the_parent_lacks", scopes: []string{scopeUsers}, expiry: time.Minute, reason: account.ReasonRightNotHeld},
+		{name: "admin_scope_the_parent_lacks", scopes: []string{scopeUsers}, expiry: time.Minute, reason: account.ReasonRightNotHeld},
 		{name: "never_expiring", scopes: []string{"read"}, reason: account.ReasonExpiryAfterParent},
 		{name: "outliving_the_parent", scopes: []string{"read"}, expiry: 2 * time.Hour, reason: account.ReasonExpiryAfterParent},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := f.svc.CreateAPIKey(t.Context(), account.As(parent.p), admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: tc.scopes, ExpiresIn: tc.expiry})
+			_, err := f.svc.CreateAPIKey(t.Context(), account.As(parent.p), admin.ID, account.NewKey{Label: uniqueLabel(), Rights: tc.scopes, ExpiresIn: tc.expiry})
 			if !errors.Is(err, account.ErrPolicyRefused) || reason(err) != tc.reason {
 				t.Errorf("CreateAPIKey(%v, %v) from the parent = %v, want %s", tc.scopes, tc.expiry, err, tc.reason)
 			}
@@ -43,23 +43,23 @@ func TestMintedKeysStayInsideParent(t *testing.T) {
 	}
 	// A narrower child cannot hand back what it gave up: its own child
 	// is bounded by the child, not by the parent above it.
-	child := f.mint(t, account.As(parent.p), admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeKeys}, ExpiresIn: 30 * time.Minute})
-	if !slices.Equal(child.key.Scopes, []string{scopeKeys}) || !slices.Equal(child.p.Scopes, []string{scopeKeys}) {
-		t.Errorf("child scopes = stored %v, granted %v; want [%s]", child.key.Scopes, child.p.Scopes, scopeKeys)
+	child := f.mint(t, account.As(parent.p), admin.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeKeys}, ExpiresIn: 30 * time.Minute})
+	if !slices.Equal(child.key.Rights, []string{scopeKeys}) || !slices.Equal(child.p.Rights, []string{scopeKeys}) {
+		t.Errorf("child scopes = stored %v, granted %v; want [%s]", child.key.Rights, child.p.Rights, scopeKeys)
 	}
-	if _, err := f.svc.CreateAPIKey(t.Context(), account.As(child.p), admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}, ExpiresIn: time.Minute}); reason(err) != account.ReasonScopesNotSubset {
+	if _, err := f.svc.CreateAPIKey(t.Context(), account.As(child.p), admin.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}, ExpiresIn: time.Minute}); reason(err) != account.ReasonRightNotHeld {
 		t.Errorf("a grandchild asking for the scope its parent gave up = %v, want scopes_not_subset", err)
 	}
-	if _, err := f.svc.CreateAPIKey(t.Context(), account.As(child.p), admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeKeys}, ExpiresIn: 45 * time.Minute}); reason(err) != account.ReasonExpiryAfterParent {
+	if _, err := f.svc.CreateAPIKey(t.Context(), account.As(child.p), admin.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeKeys}, ExpiresIn: 45 * time.Minute}); reason(err) != account.ReasonExpiryAfterParent {
 		t.Errorf("a grandchild outliving its parent but not the root = %v, want expiry_after_parent", err)
 	}
 	// A key without CreateKeysScope mints nothing, for its user or another.
-	reader := f.mint(t, account.As(parent.p), admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}, ExpiresIn: time.Minute})
-	if _, err := f.svc.CreateAPIKey(t.Context(), account.As(reader.p), admin.ID, account.NewKey{Label: uniqueLabel(), ExpiresIn: time.Second}); !errors.Is(err, account.ErrScopeRequired) {
-		t.Errorf("a key without the mint scope minting = %v, want ErrScopeRequired", err)
+	reader := f.mint(t, account.As(parent.p), admin.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}, ExpiresIn: time.Minute})
+	if _, err := f.svc.CreateAPIKey(t.Context(), account.As(reader.p), admin.ID, account.NewKey{Label: uniqueLabel(), ExpiresIn: time.Second}); !errors.Is(err, account.ErrRightRequired) {
+		t.Errorf("a key without the mint scope minting = %v, want ErrRightRequired", err)
 	}
-	other := mustUser(t, f.mem, "bob@home", access.RoleAdmin)
-	if _, err := f.svc.CreateAPIKey(t.Context(), account.As(parent.p), other.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}, ExpiresIn: time.Minute}); reason(err) != account.ReasonOtherUser {
+	other := mustUser(t, f.mem, "bob@home", adminRights)
+	if _, err := f.svc.CreateAPIKey(t.Context(), account.As(parent.p), other.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}, ExpiresIn: time.Minute}); reason(err) != account.ReasonOtherUser {
 		t.Errorf("a key minting for another user = %v, want other_user", err)
 	}
 	// The grant is rebuilt from the stored role at each mint: a key whose
@@ -67,13 +67,13 @@ func TestMintedKeysStayInsideParent(t *testing.T) {
 	t.Run("demoted_holder", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, nil))
-		admin := mustUser(t, f.mem, "root@home", access.RoleAdmin)
-		k := f.mint(t, account.OutOfBand("cli"), admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeKeys, scopeUsers}})
-		admin.Role = access.RoleUser
+		admin := mustUser(t, f.mem, "root@home", adminRights)
+		k := f.mint(t, account.OutOfBand("cli"), admin.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeKeys, scopeUsers}})
+		admin.Rights = userRights
 		if err := f.mem.UpdateUser(t.Context(), admin); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
-		if _, err := f.svc.CreateAPIKey(t.Context(), account.As(k.p), admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}}); reason(err) != account.ReasonPermissionNotAdmin {
+		if _, err := f.svc.CreateAPIKey(t.Context(), account.As(k.p), admin.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers}}); reason(err) != account.ReasonRightNotHeld {
 			t.Errorf("a demoted user's key minting manage_users = %v, want permission_not_admin", err)
 		}
 		if keys := keysOf(t, f.mem, admin.ID); len(keys) != 1 {
@@ -99,14 +99,14 @@ func newRecoveryWorld(t *testing.T) *recoveryWorld {
 	t.Helper()
 	f := issueFixture(t, account.Rules{}, nil)
 	w := &recoveryWorld{f: f, root: mustOwner(t, f.mem, "root@home"), second: mustOwner(t, f.mem, "second@home")}
-	w.admin = mustUser(t, f.mem, "admin", access.RoleAdmin)
+	w.admin = mustUser(t, f.mem, "admin", adminRights)
 	w.alice = passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	for _, u := range []*access.User{w.alice, w.admin, w.second} {
 		storeTOTP(t, f.mem, u)
 		storeRecoveryCode(t, f.mem, u)
 	}
 	var err error
-	if w.k, err = f.svc.CreateAPIKey(t.Context(), account.OutOfBand("cli"), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}}); err != nil {
+	if w.k, err = f.svc.CreateAPIKey(t.Context(), account.OutOfBand("cli"), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers}}); err != nil {
 		t.Fatalf("CreateAPIKey = %v", err)
 	}
 	if w.kp, err = f.bearer(t, w.k.Plaintext); err != nil {
@@ -128,13 +128,13 @@ func TestManageUsersKeyRecovery(t *testing.T) {
 		t.Parallel()
 		w := newRecoveryWorld(t)
 		u := passwordUser(t, w.f.mem, w.f.hasher, "operator", goodPassword)
-		u.Role = access.RoleAdmin
+		u.Rights = adminRights
 		if err := w.f.mem.UpdateUser(t.Context(), u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
 		storeTOTP(t, w.f.mem, u)
 		storeRecoveryCode(t, w.f.mem, u)
-		all, err := w.f.svc.CreateAPIKey(t.Context(), account.OutOfBand("cli"), u.ID, account.NewKey{Label: uniqueLabel(), Scopes: keyRules().Scopes})
+		all, err := w.f.svc.CreateAPIKey(t.Context(), account.OutOfBand("cli"), u.ID, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
 		if err != nil {
 			t.Fatalf("CreateAPIKey = %v", err)
 		}
@@ -196,13 +196,13 @@ func TestRevokeAnyKeyGuardsTarget(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, keyOptions(options{}, nil))
 	owner := mustOwner(t, f.mem, "olga@home")
-	admin := mustUser(t, f.mem, "root@home", access.RoleAdmin)
-	other := mustUser(t, f.mem, "bea", access.RoleAdmin)
-	alice := mustUser(t, f.mem, "alice@home", access.RoleUser)
+	admin := mustUser(t, f.mem, "root@home", adminRights)
+	other := mustUser(t, f.mem, "bea", adminRights)
+	alice := mustUser(t, f.mem, "alice@home", userRights)
 	socket := account.OutOfBand("admin-socket")
-	actor := f.mint(t, socket, admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeAdmin}})
+	actor := f.mint(t, socket, admin.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{scopeUsers}})
 	keyOf := func(u *access.User) minted {
-		return f.mint(t, socket, u.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
+		return f.mint(t, socket, u.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
 	}
 	held := func(u *access.User, id int64) bool {
 		return slices.Contains(keyIDs(keysOf(t, f.mem, u.ID)), id)

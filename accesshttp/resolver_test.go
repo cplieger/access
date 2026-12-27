@@ -64,7 +64,7 @@ func TestOneResolver(t *testing.T) {
 	})
 	t.Run("sign_in_session", func(t *testing.T) {
 		e := newEnv(t, envOptions{authn: resolver})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		w := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", signInBody(t, "alice@home")))
 		if ips := e.lastIPs(t, "alice@home"); len(ips) != 1 || ips[0] != "203.0.113.9" {
 			t.Errorf("sign-in session LastIP %v, want the resolved 203.0.113.9", ips)
@@ -83,7 +83,7 @@ func TestOneResolver(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				e := newEnv(t, envOptions{authn: resolver, limits: ipLimit})
-				e.createUser(t, "alice@home", access.RoleUser)
+				e.createUser(t, "alice@home", userRights)
 				e.spendAttemptOf(t, tc.spent)
 				if w := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", signInBody(t, "alice@home"))); w.Code != tc.want {
 					t.Errorf("sign-in after spending %s's attempt answered %d, errors %+v; want %d", tc.spent, w.Code, e.errs.all(), tc.want)
@@ -191,8 +191,8 @@ func TestSetupProvenanceHTTP(t *testing.T) {
 			if w.Code != http.StatusOK {
 				t.Fatalf("status %d errors %+v, want a token-free setup", w.Code, e.errs.all())
 			}
-			if u := e.user(t, "owner@home"); u.Role != access.RoleAdmin {
-				t.Errorf("owner role %s, want admin", u.Role)
+			if u := e.user(t, "owner@home"); !u.May(access.RightUsers) {
+				t.Errorf("owner role %s, want admin", u.Rights)
 			}
 		})
 	}

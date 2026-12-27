@@ -47,7 +47,7 @@ func (e *env) fillEnrolments(t testing.TB) {
 	tokens := make([]access.Secret, 10000)
 	err := e.mem.Update(t.Context(), func(tx account.Tx) error {
 		for i := range tokens {
-			u := &access.User{Username: "filler@home" + strconv.Itoa(i), PasswordHash: hash, Role: access.RoleUser, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
+			u := &access.User{Username: "filler@home" + strconv.Itoa(i), PasswordHash: hash, Rights: userRights, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
 			if err := tx.CreateUser(t.Context(), u); err != nil {
 				return err
 			}
@@ -142,7 +142,7 @@ func (e *env) assertionProof(t testing.TB, cookie *http.Cookie, dev *accesstest.
 // now, which no sign-in rule can turn into a pending sign-in.
 func (e *env) recentSession(t testing.TB, name string) *http.Cookie {
 	t.Helper()
-	e.createUser(t, name, access.RoleUser)
+	e.createUser(t, name, userRights)
 	return e.storedSession(t, name, 0, 0)
 }
 
@@ -182,7 +182,7 @@ func addCodeStepScenarios(out map[scenarioKey]scenario) {
 		secret []byte
 	}
 	ready := func(t *testing.T, e *env) made {
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		secret := e.giveTOTP(t, "alice@home", e.sealer)
 		return made{ticket: e.pendingTicket(t, "alice@home"), secret: secret}
 	}
@@ -209,7 +209,7 @@ func addCodeStepScenarios(out map[scenarioKey]scenario) {
 		return post(t, e, m.ticket, wrongCode(m.secret))
 	}}
 	out[scenarioKey{route, access.CodeSecondFactorUnavailable}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		secret := e.giveTOTP(t, "alice@home", access.NewEphemeralSealer())
 		return post(t, e, e.pendingTicket(t, "alice@home"), codeNow(secret))
 	}}
@@ -223,7 +223,7 @@ func addCodeStepScenarios(out map[scenarioKey]scenario) {
 	// then leaves empty: password sign-in off and no passkey wired.
 	emptied := &atomic.Bool{}
 	out[scenarioKey{route, access.CodeForbidden}] = scenario{opts: with(totpOn, flag(emptied, func(r *account.Rules) { r.DisablePasswordLogin = true })), arrange: func(t *testing.T, e *env) *http.Request {
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		secret := e.giveTOTP(t, "alice@home", e.sealer)
 		ticket := e.keptFactorTicket(t, "alice@home")
 		emptied.Store(true)
@@ -235,7 +235,7 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 	const begin, finishRoute = "authLoginSecondPasskeyBegin", "authLoginSecondPasskeyFinish"
 	// ready is alice's ticket listing passkey, with her device.
 	ready := func(t *testing.T, e *env) (string, *accesstest.PasskeyDevice) {
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		dev := e.enrol(t, "alice@home")
 		e.giveTOTP(t, "alice@home", e.sealer)
 		return e.pendingTicket(t, "alice@home"), dev
@@ -305,7 +305,7 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 	// An owner sets a password only, which the app then turns off.
 	emptied := &atomic.Bool{}
 	out[scenarioKey{finishRoute, access.CodeForbidden}] = scenario{opts: with(opts, flag(emptied, func(r *account.Rules) { r.DisablePasswordLogin = true })), arrange: func(t *testing.T, e *env) *http.Request {
-		e.createUser(t, "second@home", access.RoleAdmin)
+		e.createUser(t, "second@home", adminRights)
 		dev := e.enrol(t, "second@home")
 		u := e.user(t, "second@home")
 		u.Owner = true
@@ -487,7 +487,7 @@ func addTOTPRemoveScenarios(out map[scenarioKey]scenario) {
 	}
 	out[scenarioKey{route, access.CodeSessionExpired}] = scenario{opts: with(totpOn, vanishes), arrange: byCode}
 	out[scenarioKey{route, access.CodeRecentAuthRequired}] = scenario{opts: with(totpOn, envOptions{rules: func(r *account.Rules) { r.DisableTOTP = true }}), arrange: func(t *testing.T, e *env) *http.Request {
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		e.giveTOTP(t, "alice@home", e.sealer)
 		return e.post(t, route, "", e.staleSession(t, "alice@home"))
 	}}

@@ -17,7 +17,7 @@ func TestInviteRevokeMounted(t *testing.T) {
 	root := e.rootSession(t)
 	issue := func(name string) access.Secret {
 		t.Helper()
-		issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, root), account.NewUser{Username: name, Role: access.RoleUser}, 0)
+		issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, root), account.NewUser{Username: name, Rights: userRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite(%s): %v", name, err)
 		}

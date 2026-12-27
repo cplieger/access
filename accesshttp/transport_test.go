@@ -13,7 +13,7 @@ import (
 // 4.1.3.2, a __Host- cookie only ever reaches a secure origin).
 func TestStoredSessionGrantedMounted(t *testing.T) {
 	e := newEnv(t, strictCookie)
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	cookie := e.signedInNow(t, "alice@home")
 	me := e.route(t, "authMe")
 	if w := do(me, request(me, "", cookie)); w.Code != http.StatusOK {

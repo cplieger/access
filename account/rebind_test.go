@@ -137,7 +137,7 @@ func TestSetPasswordClearsItsLocks(t *testing.T) {
 	t.Run("first_password", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
-		u := mustUser(t, p.mem, "alice@home", access.RoleUser)
+		u := mustUser(t, p.mem, "alice@home", userRights)
 		seedLock(t, p.mem, p.svc, "alice@home", false, false)
 		seedLock(t, p.mem, p.svc, "alice@home", true, false)
 		pr, _ := p.signedInVia(t, u, access.MethodPasskey)

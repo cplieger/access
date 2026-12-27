@@ -209,8 +209,8 @@ func TestEventKindEndsStreams(t *testing.T) {
 		account.EventUserDisabled:        "user",
 		account.EventUserDeleted:         "user",
 		account.EventRegistrationExpired: "user",
-		account.EventRoleChanged:         "user",
-		account.EventRoleSynced:          "user",
+		account.EventRightsChanged:       "user",
+		account.EventRightsSynced:        "user",
 		account.EventOwnerSet:            "user",
 		account.EventOwnerRemoved:        "user",
 		// A credential binding changed; the change may rotate the acting

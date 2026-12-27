@@ -121,7 +121,7 @@ func TestTicketFate(t *testing.T) {
 		}, plainly(account.ErrPasskeysUnavailable), fate{ticket: "kept", ceremony: "spent", totp: "kept"}},
 		{"passkeys_refused_for_the_user_as_the_finish_reads_it", enrolling, func(t *testing.T, w *fateWorld) stepped {
 			u := storedUser(t, w.f.mem, w.alice.ID)
-			u.Role = access.RoleAdmin
+			u.Rights = adminRights
 			if err := w.f.mem.UpdateUser(t.Context(), u); err != nil {
 				t.Fatalf("UpdateUser: %v", err)
 			}
@@ -171,7 +171,7 @@ func TestTicketFate(t *testing.T) {
 			return stepped{err: err}
 		}, plainly(account.ErrPasskeysUnavailable), fate{ticket: "kept", ceremony: "spent", totp: "kept"}},
 		{"passkeys_refused_for_the_role_the_invite_write_accepts", inviting, func(t *testing.T, w *fateWorld) stepped {
-			restoreInvite(t, w.f.mem, w.plaintext, access.RoleAdmin)
+			restoreInvite(t, w.f.mem, w.plaintext, adminRights)
 			var asked atomic.Int64
 			defer w.refusing(func(ctx context.Context, tx account.Tx, u *access.User, m access.Method) bool {
 				if refuseAdminPasskeys(ctx, tx, u, m) {
@@ -601,7 +601,7 @@ func (w *fateWorld) requirePasskeys(t *testing.T, n int) {
 
 // refuseAdminPasskeys refuses passkeys to an admin inside an Update only.
 func refuseAdminPasskeys(ctx context.Context, tx account.Tx, u *access.User, m access.Method) bool {
-	return refusePasskeysInUpdate(ctx, tx, u, m) || u.Role != access.RoleAdmin
+	return refusePasskeysInUpdate(ctx, tx, u, m) || !u.May(access.RightUsers)
 }
 
 func (w *fateWorld) signCount(t *testing.T) uint32 {
@@ -761,7 +761,7 @@ func inviting(t *testing.T) *fateWorld {
 	w := newFateWorld(t, ruleOn, pwOptions{})
 	w.c = localClient
 	root := mustOwner(t, w.f.mem, "root@home")
-	inv := w.f.invite(t, w.f.sessionPrincipal(t, root, time.Now()), access.RoleUser)
+	inv := w.f.invite(t, w.f.sessionPrincipal(t, root, time.Now()), userRights)
 	w.token, w.plaintext = hashOf(inv), inv.Plaintext
 	w.ticket = inviteDraft(t, w.f, inv)
 	w.beginPasskey(t, account.PurposeEnrolPasskey, w.f.svc.PendingPasskeyBegin, (*accesstest.PasskeyDevice).Register)

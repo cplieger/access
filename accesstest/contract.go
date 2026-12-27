@@ -195,7 +195,7 @@ func newUser(name string) *access.User {
 		UpdatedAt:      epoch,
 		Username:       name,
 		PasswordHash:   access.NewHash(fresh("password")),
-		Role:           access.RoleUser,
+		Rights:         []string{"write", "read"},
 		WebAuthnHandle: access.GenerateWebAuthnHandle(),
 		Enabled:        true,
 	}
@@ -238,7 +238,7 @@ func newKey(userID int64) *access.Key {
 		KeyHash:   access.NewHash(fresh("key")),
 		KeyPrefix: "ak",
 		Label:     "contract",
-		Scopes:    []string{"read", "write"},
+		Rights:    []string{"read", "write"},
 		UserID:    userID,
 	}
 }

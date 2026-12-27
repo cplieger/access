@@ -80,7 +80,7 @@ func TestDecodeStrict(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(map[string]string{"code": string(er.Code), "detail": er.Detail, "reason": er.Reason, "err": er.Err.Error()})
 			}
 		}})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		rt := e.route(t, "authLoginPassword")
 		w := do(rt, request(rt, `{"username":"alice@home","password":`+literal+`}`))
 		body.WriteString(w.Body.String())
@@ -157,7 +157,7 @@ func TestDecodeRefusesDuplicateMembers(t *testing.T) {
 	}
 	t.Run("mounted", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		for _, tc := range []struct {
 			route, body string
 			cookie      bool

@@ -606,7 +606,7 @@ func TestTicketsEnd(t *testing.T) {
 		passwordOwner(t, f.pwFixture, "root@home")
 		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		if owner {
-			u.Role, u.Owner = access.RoleAdmin, true
+			u.Rights, u.Owner = adminRights, true
 			if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 				t.Fatalf("UpdateUser: %v", err)
 			}
@@ -739,7 +739,7 @@ func TestCountedMethods(t *testing.T) {
 			t.Fatalf("PutAuthFailure: %v", err)
 		}
 	}
-	if _, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "alice@home", Role: access.RoleUser}); err != nil {
+	if _, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "alice@home", Rights: userRights}); err != nil {
 		t.Fatalf("CreateUser: %v", err)
 	}
 	fresh := account.FailureName(f.svc, "alice@home")

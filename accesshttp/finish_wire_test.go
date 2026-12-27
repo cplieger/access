@@ -35,7 +35,7 @@ func TestFinishWireRefusalKeepsCeremony_RFC8259(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, envOptions{passkeys: true})
-			e.createUser(t, "alice@home", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			dev := e.enrol(t, "alice@home")
 			id, options := e.begin(t, "authLoginPasskeyBegin", "", "")
 			rt := e.route(t, "authLoginPasskeyFinish")

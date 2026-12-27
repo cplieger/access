@@ -141,7 +141,7 @@ func TestAdmissionDenialOneAnswer(t *testing.T) {
 		t.Parallel()
 		for _, state := range states {
 			w := newDenialWorld(t, nil, staff, state)
-			token := storeInvite(t, w.mem, access.RoleUser, nil)
+			token := storeInvite(t, w.mem, userRights, nil)
 			_, err := w.complete(t, localClient, w.rig.inviteFlow(t, w.svc, token))
 			w.denied(t, state+" invite", err, w.linkedID())
 			if !inviteUsable(t, w.mem, token) {

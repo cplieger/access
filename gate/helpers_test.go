@@ -32,7 +32,7 @@ type agentVerifier struct{}
 func (agentVerifier) Verify(ctx context.Context, r *http.Request) (access.Principal, bool, error) {
 	switch r.Header.Get(agentHeader) {
 	case "ok":
-		return access.Principal{User: &access.User{ID: 900, Username: "agent", Role: access.RoleAdmin, Enabled: true}, Method: agentMethod, Scopes: []string{"read"}}, true, nil
+		return access.Principal{User: &access.User{ID: 900, Username: "agent", Rights: adminRights, Enabled: true}, Method: agentMethod, Rights: []string{"read"}}, true, nil
 	case "bad":
 		return access.Principal{}, false, &access.InvalidCredentialError{Method: agentMethod}
 	case "down":
@@ -49,6 +49,12 @@ func (agentVerifier) Verify(ctx context.Context, r *http.Request) (access.Princi
 }
 
 // fixture is one store with every credential the gate tests present.
+// userRights lacks the right the rows ask for, and adminRights has it.
+var (
+	userRights  = []string{"write"}
+	adminRights = []string{"read", "write", access.RightUsers}
+)
+
 type fixture struct {
 	store   accesstest.DirectStore
 	authn   *access.Authenticator
@@ -57,10 +63,10 @@ type fixture struct {
 	session string // a session
 	expired string // a session past its idle timeout
 	stale   string // a session last active ten minutes ago
-	keyRead string // a key with scope "read"
-	keyNone string // a key with no scope
-	// userSession and userKeyRead, with scope "read", belong to a user
-	// that is no admin.
+	keyRead string // a key with the right "read"
+	keyNone string // a key with no right
+	// userSession and userKeyRead, a key with "read", belong to a user
+	// without that right.
 	userSession string
 	userKeyRead string
 	// keyExpired is past its ExpiresAt, keyRetired a rotated key's previous
@@ -83,7 +89,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	ctx := t.Context()
 	f := &fixture{store: accesstest.Direct(accesstest.NewMemStore()), logs: &syncBuffer{}}
-	u := &access.User{Username: "alice", Role: access.RoleAdmin, Enabled: true}
+	u := &access.User{Username: "alice", Rights: adminRights, Enabled: true}
 	if err := f.store.CreateUser(ctx, u); err != nil {
 		t.Fatal(err)
 	}
@@ -92,18 +98,18 @@ func newFixture(t *testing.T) *fixture {
 	f.session = f.addSession(t, &access.Session{ID: "full", AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: now})
 	f.expired = f.addSession(t, &access.Session{ID: "expired", AuthMethod: access.MethodPassword, CreatedAt: now.Add(-3 * time.Hour), LastActivity: now.Add(-2 * time.Hour), AuthTime: now.Add(-3 * time.Hour)})
 	f.stale = f.addSession(t, &access.Session{ID: "stale", AuthMethod: access.MethodPassword, CreatedAt: now.Add(-time.Hour), LastActivity: now.Add(-10 * time.Minute), AuthTime: now.Add(-time.Hour)})
-	f.keyRead, f.keyID = f.addKey(t, &access.Key{Label: "reader", Scopes: []string{"read"}})
+	f.keyRead, f.keyID = f.addKey(t, &access.Key{Label: "reader", Rights: []string{"read"}})
 	f.keyNone, f.keyNoneID = f.addKey(t, &access.Key{Label: "plain"})
 	f.keyExpired, f.keyExpiredID = f.addKey(t, &access.Key{Label: "expired", ExpiresAt: now.Add(-time.Minute)})
 	f.keyRetired, f.keyRetiredID = f.addKey(t, &access.Key{Label: "rotated"})
 	f.retire(t, f.keyRetiredID, f.keyRetired, now.Add(-time.Minute))
-	carol := &access.User{Username: "carol", Role: access.RoleUser, Enabled: true}
+	carol := &access.User{Username: "carol", Rights: userRights, Enabled: true}
 	if err := f.store.CreateUser(ctx, carol); err != nil {
 		t.Fatal(err)
 	}
 	f.userSession = f.addSession(t, &access.Session{ID: "carol", UserID: carol.ID, AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: now})
-	f.userKeyRead, _ = f.addKey(t, &access.Key{UserID: carol.ID, Label: "carol's", Scopes: []string{"read"}})
-	off := &access.User{Username: "bob", Role: access.RoleUser}
+	f.userKeyRead, _ = f.addKey(t, &access.Key{UserID: carol.ID, Label: "carol's", Rights: []string{"read"}})
+	off := &access.User{Username: "bob", Rights: userRights}
 	if err := f.store.CreateUser(ctx, off); err != nil {
 		t.Fatal(err)
 	}

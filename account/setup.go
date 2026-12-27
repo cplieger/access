@@ -162,7 +162,7 @@ func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassw
 		if pwErr := checkPassword(r, username, in.Password); pwErr != nil {
 			return pwErr
 		}
-		return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaSetup, Role: access.RoleAdmin})
+		return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaSetup, Rights: s.everyRight()})
 	}
 	if r.RequireSecondFactor {
 		return s.passwordDraft(ctx, r, c, in.Password, s.anonymousLookup(c), func() (access.User, draftOf, error) {
@@ -193,19 +193,19 @@ func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassw
 	})
 }
 
-// firstAccount is the account setup creates for username: an admin and an
-// owner.
+// firstAccount is the account setup creates for username: an owner, with
+// every right the app has now, so they stay when the owner flag goes.
 func (s *Service) firstAccount(username string) access.User {
-	u := s.newAccount(username, access.RoleAdmin)
+	u := s.newAccount(username, s.everyRight())
 	u.Owner = true
 	return u
 }
 
-// announceCreated adds the EventUserCreated, with the user's role, of a
+// announceCreated adds the EventUserCreated, with the user's rights, of a
 // creation that signs the new user in, or makes it wait for approval (sess
 // nil).
 func announceCreated(j *journal, u *access.User, sess *access.Session) {
-	j.add(Event{Kind: EventUserCreated, At: createdAt(u, sess), UserID: u.ID, Role: u.Role})
+	j.add(Event{Kind: EventUserCreated, At: createdAt(u, sess), UserID: u.ID, Added: u.Rights})
 }
 
 // createdAt is when a creation's sign-in made sess, or made u for one with
@@ -293,7 +293,7 @@ func (s *Service) createFirstUser(ctx context.Context, tx Tx, spend access.Hash,
 			return err
 		}
 	}
-	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaSetup, Role: access.RoleAdmin}); err != nil {
+	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaSetup, Rights: s.everyRight()}); err != nil {
 		return refuse(err)
 	}
 	return refusedBy(tx.CreateInitialUser(ctx, user), ErrSetupComplete)

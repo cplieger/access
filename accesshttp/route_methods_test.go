@@ -121,7 +121,7 @@ func TestCreatesNameTheirItem(t *testing.T) {
 		removes(t, loc)
 	})
 	t.Run("authAdminUserCreate", func(t *testing.T) {
-		loc, w := create(t, "authAdminUserCreate", jsonBody(t, NewUserRequest{Username: "carol@home"}))
+		loc, w := create(t, "authAdminUserCreate", jsonBody(t, NewUserRequest{Username: "carol@home", Rights: userRights}))
 		got := decoded[UserView](t, e, w, http.StatusCreated)
 		if want := "/api/auth/users/" + strconv.FormatInt(got.ID, 10); loc != want {
 			t.Fatalf("Location %q, want %q", loc, want)

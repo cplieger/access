@@ -352,7 +352,7 @@ func TestRefuseAuditsAndAnswers(t *testing.T) {
 	}
 	refusals := map[string]access.Error{
 		"file":   access.NewError(access.CodeForbidden, "not_your_file", nil),
-		"export": access.NewError(access.CodeScopeRequired, "", nil),
+		"export": access.NewError(access.CodeRightRequired, "", nil),
 		"invite": access.NewError(access.CodeNotFound, "", nil),
 	}
 	handlers := map[string]http.Handler{}
@@ -378,7 +378,7 @@ func TestRefuseAuditsAndAnswers(t *testing.T) {
 			want: forbidden(access.AuditEvent{Reason: "not_your_file", UserID: f.userID, SessionID: "full"}),
 		},
 		{
-			name: "key", path: "/export", creds: []cred{keyReadCred}, status: http.StatusForbidden, code: access.CodeScopeRequired,
+			name: "key", path: "/export", creds: []cred{keyReadCred}, status: http.StatusForbidden, code: access.CodeRightRequired,
 			challenge: `Bearer realm="access", error="insufficient_scope"`,
 			want:      forbidden(access.AuditEvent{Reason: "scope_required", Method: access.MethodAPIKey, UserID: f.userID, KeyID: f.keyID}),
 		},

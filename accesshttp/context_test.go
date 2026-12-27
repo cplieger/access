@@ -74,7 +74,7 @@ type passthroughCase struct {
 }
 
 var createKeys = envOptions{
-	rules: func(r *account.Rules) { r.Scopes = []string{scopeKeysName} },
+	rules: func(r *account.Rules) { r.Rights = []string{scopeKeysName} },
 	edit:  func(c *account.Config) { c.CreateKeysScope = scopeKeysName },
 }
 
@@ -101,11 +101,11 @@ func passthroughCases() []passthroughCase {
 			return serve(t, e, "authSetupPassword", e.post(t, "authSetupPassword", setupPasswordBody(t, "")))
 		}},
 		{name: "login_password", route: "authLoginPassword", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			e.createUser(t, "alice@home", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			return serve(t, e, "authLoginPassword", e.post(t, "authLoginPassword", signInBody(t, "alice@home")))
 		}},
 		{name: "login_password_counted_failure", route: "authLoginPassword", want: access.CodeInvalidCredentials, run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			e.createUser(t, "alice@home", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			return serve(t, e, "authLoginPassword", e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice@home", Password: "not-" + testPassword})))
 		}},
 		{name: "login_passkey", route: "authLoginPasskeyFinish", opts: passkeys, run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
@@ -124,7 +124,7 @@ func passthroughCases() []passthroughCase {
 		}},
 		{name: "oidc_create_pending", route: "authOIDCCreatePending", opts: provisioning, run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			e.useIdP(t, accesstest.IdPOptions{}, nil)
-			e.createUser(t, accesstest.DefaultIdPEmail, access.RoleUser)
+			e.createUser(t, accesstest.DefaultIdPEmail, userRights)
 			rt := e.route(t, "authOIDCCreatePending")
 			pending := e.notLinkedCookie(t)
 			r := request(rt, jsonBody(t, PendingCreateRequest{Attempt: e.attemptOf(t, pending), Username: "alice_2@home"}), pending)
@@ -161,12 +161,12 @@ func passthroughCases() []passthroughCase {
 			return serve(t, e, "authPasswordRemove", e.post(t, "authPasswordRemove", passwordRemoveBody(t, testPassword), cookie))
 		}},
 		{name: "set_credential_password", route: "authLoginSetPassword", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			e.createUser(t, "alice@home", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			ticket, _ := e.temporaryTicket(t, "alice@home")
 			return serve(t, e, "authLoginSetPassword", e.setPassword(t, testOrigin, ticket, chosenPassword))
 		}},
 		{name: "set_credential_passkey", route: "authLoginSetPasskeyFinish", opts: passkeys, run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			e.createUser(t, "alice@home", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			ticket, _ := e.temporaryTicket(t, "alice@home")
 			return serve(t, e, "authLoginSetPasskeyFinish", e.setPasskeyFinish(t, ticket, nil, nil, nil))
 		}},
@@ -181,12 +181,12 @@ func passthroughCases() []passthroughCase {
 		}},
 		{name: "key_mint_session", route: "authKeyCreate", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			cookie := e.aliceSession(t)
-			return serve(t, e, "authKeyCreate", e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "ci", Scopes: []string{}}), cookie))
+			return serve(t, e, "authKeyCreate", e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "ci", Rights: []string{}}), cookie))
 		}},
 		{name: "key_mint_key", route: "authKeyCreate", opts: createKeys, run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			e.createUser(t, "root@home", access.RoleAdmin)
-			parent := e.mintKey(t, "root@home", account.NewKey{Label: "parent", Scopes: []string{scopeKeysName}})
-			r := withBearer(e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "child", Scopes: []string{}})), parent.Plaintext)
+			e.createUser(t, "root@home", adminRights)
+			parent := e.mintKey(t, "root@home", account.NewKey{Label: "parent", Rights: []string{scopeKeysName}})
+			r := withBearer(e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "child", Rights: []string{}})), parent.Plaintext)
 			return serve(t, e, "authKeyCreate", r)
 		}},
 		{name: "key_rotate_session", route: "authKeyRotate", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {

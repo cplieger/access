@@ -39,7 +39,7 @@ func newRotWorld(t *testing.T, rules func(*account.Rules)) rotWorld {
 	}}
 	w.f = newFixture(t, keyOptions(o, w.pol))
 	mustOwner(t, w.f.mem, "root@home")
-	w.alice = mustUser(t, w.f.mem, "alice@home", access.RoleUser)
+	w.alice = mustUser(t, w.f.mem, "alice@home", userRights)
 	w.sess = w.f.sessionPrincipal(t, w.alice, time.Now())
 	w.key = w.create(t, w.alice, "Deploy")
 	if _, err := w.f.bearer(t, w.key.Plaintext); err != nil {
@@ -51,7 +51,7 @@ func newRotWorld(t *testing.T, rules func(*account.Rules)) rotWorld {
 // create mints a key of u out of band and returns it with its plaintext.
 func (w rotWorld) create(t *testing.T, u *access.User, label string) account.CreatedKey {
 	t.Helper()
-	created, err := w.f.svc.CreateAPIKey(t.Context(), account.OutOfBand("admin socket"), u.ID, account.NewKey{Label: label, Scopes: []string{"read"}, ExpiresIn: 48 * time.Hour})
+	created, err := w.f.svc.CreateAPIKey(t.Context(), account.OutOfBand("admin socket"), u.ID, account.NewKey{Label: label, Rights: []string{"read"}, ExpiresIn: 48 * time.Hour})
 	if err != nil {
 		t.Fatalf("CreateAPIKey = %v", err)
 	}
@@ -119,7 +119,7 @@ func TestRotateAPIKey(t *testing.T) {
 		if !k.LastUsedAt.IsZero() {
 			t.Errorf("LastUsedAt = %v, want zero after the rotation", k.LastUsedAt)
 		}
-		if k.Label != before.Label || !slices.Equal(k.Scopes, before.Scopes) || !k.ExpiresAt.Equal(before.ExpiresAt) ||
+		if k.Label != before.Label || !slices.Equal(k.Rights, before.Rights) || !k.ExpiresAt.Equal(before.ExpiresAt) ||
 			!k.CreatedAt.Equal(before.CreatedAt) || k.UserID != before.UserID || !slices.Equal(k.LineageIDs, before.LineageIDs) {
 			t.Errorf("stored key = %+v, want everything but the secret kept from %+v", k, before)
 		}
@@ -286,7 +286,7 @@ func TestRotateAPIKey(t *testing.T) {
 	t.Run("no_enumeration", func(t *testing.T) {
 		t.Parallel()
 		w := newRotWorld(t, nil)
-		bob := mustUser(t, w.f.mem, "bob@home", access.RoleAdmin)
+		bob := mustUser(t, w.f.mem, "bob@home", adminRights)
 		bobSess := w.f.sessionPrincipal(t, bob, time.Now())
 		w.pol.arm("")
 		_, other := w.f.svc.RotateAPIKey(t.Context(), account.As(bobSess), w.key.Key.ID)
@@ -343,8 +343,8 @@ func TestRotateAPIKey(t *testing.T) {
 		// Another process over w's records, under KeysAdminOnly.
 		svc := newFixture(t, keyOptions(options{store: w.fs, edit: func(c *account.Config) {
 			c.Store, c.Now = &storeHandle{Store: c.Store}, w.clock.now
-		}}, account.RolePolicy{KeysAdminOnly: true})).svc
-		if _, err := svc.RotateAPIKey(t.Context(), account.As(w.sess), w.key.Key.ID); reason(err) != account.ReasonNotAdmin {
+		}}, account.RightsPolicy{})).svc
+		if _, err := svc.RotateAPIKey(t.Context(), account.As(w.sess), w.key.Key.ID); reason(err) != account.ReasonRightRequired {
 			t.Errorf("a RoleUser's own rotation under KeysAdminOnly = %v, want not_admin", err)
 		}
 		w.unchanged(t)
@@ -560,8 +560,8 @@ func TestRotateAPIKeyConcurrent(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			f := newFixture(t, keyOptions(options{}, nil))
 			mustOwner(t, f.mem, "root@home")
-			alice := mustUser(t, f.mem, "alice@home", access.RoleUser)
-			created, err := f.svc.CreateAPIKey(t.Context(), account.OutOfBand("cli"), alice.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
+			alice := mustUser(t, f.mem, "alice@home", userRights)
+			created, err := f.svc.CreateAPIKey(t.Context(), account.OutOfBand("cli"), alice.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
 			if err != nil {
 				t.Fatalf("CreateAPIKey = %v", err)
 			}

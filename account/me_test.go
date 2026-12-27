@@ -96,7 +96,7 @@ func TestMeMethods(t *testing.T) {
 	t.Run("oidc_and_passkeys_on", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{edit: configured(&oidc.Provider{})})
-		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", userRights)
 		m := me(t, f, u)
 		if !m.Methods.OIDCAvailable || !m.Methods.PasskeysAvailable || m.Methods.OIDCLinked || !m.CanLinkOIDC {
 			t.Errorf("Me of an unlinked user with OIDC and passkeys on = %+v, CanLinkOIDC %t; want both available, unlinked, linkable", m.Methods, m.CanLinkOIDC)
@@ -113,7 +113,7 @@ func TestMeMethods(t *testing.T) {
 	t.Run("oidc_resolves_nil", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{edit: configured(nil)})
-		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", userRights)
 		m := me(t, f, u)
 		if m.Methods.OIDCAvailable || m.CanLinkOIDC || !m.Methods.PasskeysAvailable {
 			t.Errorf("Me with Config.OIDC resolving to nil = %+v, CanLinkOIDC %t; want OIDC unavailable, not linkable, passkeys on", m.Methods, m.CanLinkOIDC)
@@ -122,7 +122,7 @@ func TestMeMethods(t *testing.T) {
 	t.Run("passkeys_refused_page", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{edit: configured(nil)})
-		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", userRights)
 		m, err := f.svc.Me(t.Context(), onPage(localClient, rejectedOrigin(t)), f.sessionPrincipal(t, u, time.Now()))
 		if err != nil || m.Methods.PasskeysAvailable {
 			t.Errorf("Me from a page the relying party refuses = %+v, %v; want passkeys unavailable, as a passkey begin there is refused", m.Methods, err)
@@ -133,7 +133,7 @@ func TestMeMethods(t *testing.T) {
 func TestMePasswordLoginDisabled(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{rules: func() account.Rules { return account.Rules{DisablePasswordLogin: true} }})
-	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", userRights)
 	me, err := f.svc.Me(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()))
 	if err != nil {
 		t.Fatalf("Me = %v", err)
@@ -146,7 +146,7 @@ func TestMePasswordLoginDisabled(t *testing.T) {
 func TestMeRefuses(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{})
-	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", userRights)
 	for name, pr := range map[string]access.Principal{
 		"key":    f.keyPrincipal(t, u, "read"),
 		"bypass": f.bypassPrincipal(t),
@@ -168,7 +168,7 @@ func TestMeCurrentSessionCapped(t *testing.T) {
 	t.Parallel()
 	timeouts := access.SessionTimeouts{Idle: 7 * 24 * time.Hour, Absolute: 30 * 24 * time.Hour}
 	f := newFixture(t, options{timeouts: func() access.SessionTimeouts { return timeouts }})
-	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", userRights)
 	now := time.Now()
 	sess := &access.Session{
 		ID: newSessionID(t), UserID: u.ID, AuthMethod: access.MethodPasskey,

@@ -21,7 +21,6 @@ var shownForm = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4
 // scopes.
 func issueFixture(t *testing.T, r account.Rules, policy account.Policy) *sfFixture {
 	t.Helper()
-	r.Scopes = keyRules().Scopes
 	return newSF(t, r, pwOptions{options: keyOptions(options{}, policy)})
 }
 
@@ -289,7 +288,7 @@ func TestSetTemporaryPasswordDormant(t *testing.T) {
 		f := issueFixture(t, account.Rules{}, nil)
 		mustOwner(t, f.mem, "root@home")
 		setMode(t, f.mem, account.SSOOnly)
-		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", userRights)
 		issued, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), u.ID, account.TemporaryPasswordOptions{})
 		if err != nil {
 			t.Fatalf("SetTemporaryPassword = %v", err)
@@ -406,7 +405,7 @@ func TestTemporaryPasswordIsAWayIn(t *testing.T) {
 			t.Parallel()
 			f := issueFixture(t, tc.rules, nil)
 			mustOwner(t, f.mem, "root@home")
-			u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+			u := mustUser(t, f.mem, "alice@home", userRights)
 			if tc.owner {
 				u = mustOwner(t, f.mem, "ann@home")
 			}
@@ -427,7 +426,6 @@ func TestTemporaryPasswordIsAWayIn(t *testing.T) {
 				t.Fatalf("SetTemporaryPassword: %v", err)
 			}
 			r := tc.rules
-			r.Scopes = keyRules().Scopes
 			avail, err := f.svc.UsableMethods(t.Context(), f.mem, u.ID, account.MethodState{Rules: r, RPID: f.rp.ID()})
 			if err != nil {
 				t.Fatalf("UsableMethods = %v", err)
@@ -445,8 +443,8 @@ func TestUsersSecondFactorRows(t *testing.T) {
 	t.Parallel()
 	f := issueFixture(t, account.Rules{}, nil)
 	root := mustOwner(t, f.mem, "root@home")
-	alice := mustUser(t, f.mem, "alice@home", access.RoleUser)
-	bob := mustUser(t, f.mem, "bob@home", access.RoleUser)
+	alice := mustUser(t, f.mem, "alice@home", userRights)
+	bob := mustUser(t, f.mem, "bob@home", userRights)
 	storeTOTP(t, f.mem, alice)
 	issued, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, account.TemporaryPasswordOptions{KeepKeys: true, ResetSecondFactor: true})
 	if err != nil {

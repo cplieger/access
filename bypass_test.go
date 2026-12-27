@@ -23,7 +23,7 @@ func TestAuthenticate_bypass(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Authenticate(bypass enabled) error = %v, want nil", err)
 		}
-		if p.User == nil || p.User.Role != RoleAdmin || p.User.ID != 0 || p.Method != MethodBypass {
+		if p.User == nil || !p.User.May(RightUsers) || p.User.ID != 0 || p.Method != MethodBypass {
 			t.Errorf("Authenticate(bypass enabled) = %+v, want MethodBypass with a synthetic admin of ID 0", p)
 		}
 		if p.IsSession() || p.IsAPIKey() {
@@ -53,15 +53,14 @@ func TestAuthenticate_bypass(t *testing.T) {
 		if first == second {
 			t.Fatal("Authenticate returned the same *User pointer twice; the granted principal is shared mutable state")
 		}
-		first.Role = RoleUser
+		first.Rights = userRights
 		first.Username = "mutated"
 		thirdP, err := on.Authenticate(r)
 		if err != nil {
 			t.Fatalf("Authenticate(third) error = %v, want nil", err)
 		}
-		if third := thirdP.User; third.Role != RoleAdmin || third.Username != string(RoleAdmin) {
-			t.Errorf("after a caller mutated its own user, Authenticate() = {Role:%q Username:%q}, want {Role:%q Username:%q}",
-				third.Role, third.Username, RoleAdmin, string(RoleAdmin))
+		if third := thirdP.User; !third.May(RightUsers) || third.Username != "admin" {
+			t.Errorf("after a caller mutated its own user, Authenticate() = %+v, want the synthetic owner named admin", third)
 		}
 	})
 }
@@ -82,7 +81,7 @@ func TestRecheckBypass(t *testing.T) {
 		t.Fatalf("Authenticate(bypass on) error = %v", err)
 	}
 	q, err := a.Recheck(t.Context(), p)
-	if err != nil || q.Method != MethodBypass || q.User == nil || q.User.ID != 0 || q.User.Role != RoleAdmin || q.IP != p.IP || q.Secure != p.Secure {
+	if err != nil || q.Method != MethodBypass || q.User == nil || q.User.ID != 0 || !q.User.May(RightUsers) || q.IP != p.IP || q.Secure != p.Secure {
 		t.Errorf("Recheck(bypass principal, hook on) = (%+v, %v), want the synthetic admin with the same IP and Secure", q, err)
 	}
 	if q.User == p.User {

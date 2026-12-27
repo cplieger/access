@@ -31,7 +31,7 @@ func TestInviteNameOracleMounted(t *testing.T) {
 		return e.post(t, "authInviteAcceptPassword", jsonBody(t, InviteAcceptRequest{Token: token, Password: testPassword}))
 	}
 	e.requireLoggedIn(t, do(e.route(t, "authInviteAcceptPassword"), accept(spent.Token)), "carol@home")
-	e.createUser(t, "dave@home", access.RoleUser)
+	e.createUser(t, "dave@home", userRights)
 	t.Run("taken_since_issue_answers_as_spent", func(t *testing.T) {
 		a := do(e.route(t, "authInviteAcceptPassword"), accept(spent.Token))
 		b := do(e.route(t, "authInviteAcceptPassword"), accept(taken.Token))
@@ -51,7 +51,7 @@ func TestInviteNameOracleMounted(t *testing.T) {
 		token := decoded[TokenResponse](t, e, do(e.route(t, "authAdminInvite"), invite("frank@home")), http.StatusCreated)
 		b := newBrowser(t)
 		cb := authorize(t, idp, e.startInvite(t, b, access.NewSecret(token.Token)))
-		e.createUser(t, "frank@home", access.RoleUser)
+		e.createUser(t, "frank@home", userRights)
 		if loc := location(t, e.callback(t, b, cb)); loc != "/signin?auth_error=auth_token_invalid" {
 			t.Errorf("Location %q, want /signin?auth_error=auth_token_invalid", loc)
 		}

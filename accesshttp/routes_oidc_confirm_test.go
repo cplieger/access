@@ -48,7 +48,7 @@ func TestOIDCConfirmRoute(t *testing.T) {
 		t.Helper()
 		e := newEnv(t, o)
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, "root@home", access.RoleAdmin)
+		e.createUser(t, "root@home", adminRights)
 		b := e.signedInBrowser(t, "alice@home")
 		if loc := location(t, e.signInFlow(t, b, idp, "")); loc != "/signin?oidc=not_linked" {
 			t.Fatalf("Location %q, want not_linked", loc)
@@ -207,7 +207,7 @@ func TestPendingLinkSessionMounted(t *testing.T) {
 		if w := b.send(logout, request(logout, "")); w.Code != http.StatusNoContent {
 			t.Fatalf("logout = %d %s, want 204", w.Code, w.Body.String())
 		}
-		e.createUser(t, "bob@home", access.RoleUser)
+		e.createUser(t, "bob@home", userRights)
 		signIn(t, e, b, "bob@home")
 		pending := e.route(t, "authOIDCPending")
 		r := get(pending, "")
@@ -226,7 +226,7 @@ func TestPendingLinkSessionMounted(t *testing.T) {
 	t.Run("signed_in_and_out_after_a_signed_out_callback", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, "bob@home", access.RoleUser)
+		e.createUser(t, "bob@home", userRights)
 		b := newBrowser(t, e.notLinkedCookie(t))
 		signIn(t, e, b, "bob@home")
 		logout := e.route(t, "authLogout")
@@ -243,7 +243,7 @@ func TestPendingLinkSessionMounted(t *testing.T) {
 	t.Run("signed_in_after_the_callback", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		copied := e.confirmedCookie(t)
 		shown := e.attemptOf(t, copied)
 		b := newBrowser(t, copied)

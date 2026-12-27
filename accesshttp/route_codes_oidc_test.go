@@ -20,7 +20,7 @@ var otherIdentity = access.OIDCIdentity{Issuer: testIssuer, Subject: "other-subj
 // password session of it.
 func (e *env) signedInBrowser(t *testing.T, name string) *browser {
 	t.Helper()
-	e.createUser(t, name, access.RoleUser)
+	e.createUser(t, name, userRights)
 	return newBrowser(t, e.sessionCookie(t, name))
 }
 
@@ -69,7 +69,7 @@ var staffOnly = envOptions{rules: func(r *account.Rules) {
 }}
 
 // provisioning turns account creation from an OIDC sign-in on.
-var provisioning = envOptions{rules: func(r *account.Rules) { r.Provisioning = account.Provisioning{Enabled: true} }}
+var provisioning = envOptions{rules: func(r *account.Rules) { r.Provisioning = account.Provisioning{Enabled: true, Rights: userRights} }}
 
 // staffIdP is an IdP whose default identity's groups claim holds "staff".
 var staffIdP = accesstest.IdPOptions{Groups: []string{"staff"}}
@@ -104,7 +104,9 @@ func admitContractors(r *account.Rules) {
 }
 
 // provisionOn turns provisioning on.
-func provisionOn(r *account.Rules) { r.Provisioning = account.Provisioning{Enabled: true} }
+func provisionOn(r *account.Rules) {
+	r.Provisioning = account.Provisioning{Enabled: true, Rights: userRights}
+}
 
 // mfaClaim names amr "mfa" as the provider's multi-factor evidence, which
 // no test IdP sends.
@@ -127,12 +129,12 @@ func addCreatePendingScenarios(out map[scenarioKey]scenario) {
 	// which offers the creation under provisioning.
 	offer := func(t *testing.T, e *env) *http.Cookie {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, accesstest.DefaultIdPEmail, access.RoleUser)
+		e.createUser(t, accesstest.DefaultIdPEmail, userRights)
 		return e.notLinkedCookie(t)
 	}
 	// create posts name with cookie, none when nil, with bob stored.
 	create := func(t *testing.T, e *env, cookie *http.Cookie, name string) *http.Request {
-		e.createUser(t, "bob@home", access.RoleUser)
+		e.createUser(t, "bob@home", userRights)
 		var cookies []*http.Cookie
 		if cookie != nil {
 			cookies = append(cookies, cookie)
@@ -217,7 +219,7 @@ func addAdminLinkScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{route, access.CodeIdentityTaken}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		r := link(t, e, false)
-		e.createUser(t, "bob@home", access.RoleUser)
+		e.createUser(t, "bob@home", userRights)
 		e.linkUser(t, "bob@home", idpIdentity(testIssuer))
 		return r
 	}}
@@ -261,13 +263,13 @@ func addCallbackScenarios(out map[scenarioKey]scenario) {
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 		b := e.signedInBrowser(t, "alice@home")
 		cb := authorize(t, idp, e.startSession(t, b, "authOIDCStartLink", "/settings"))
-		e.createUser(t, "bob@home", access.RoleUser)
+		e.createUser(t, "bob@home", userRights)
 		b.jar.SetCookies(b.app, []*http.Cookie{e.sessionCookie(t, "bob@home")})
 		return b.with(cb)
 	}}
 	out[scenarioKey{route, access.CodeInvalidCredentials}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 		u := e.user(t, "alice@home")
 		u.Enabled = false
@@ -291,7 +293,7 @@ func addCallbackScenarios(out map[scenarioKey]scenario) {
 		return e.bareCallback(t)
 	}}
 	out[scenarioKey{route, access.CodeIdentityTaken}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		e.createUser(t, "bob@home", access.RoleUser)
+		e.createUser(t, "bob@home", userRights)
 		e.linkUser(t, "bob@home", idpIdentity(testIssuer))
 		return e.linkCallback(t, nil)
 	}}
@@ -544,7 +546,7 @@ func addLinkScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{linkRoute, access.CodeIdentityTaken}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		withIdP(t, e)
-		e.createUser(t, "bob@home", access.RoleUser)
+		e.createUser(t, "bob@home", userRights)
 		r := link(t, e, true)
 		e.linkUser(t, "bob@home", idpIdentity(testIssuer))
 		return r

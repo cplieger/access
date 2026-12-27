@@ -18,7 +18,7 @@ const knownRecoveryCode = "7K3M9QW2XZ8R4T6V"
 // hashed as the Service stores one, and answers name's pending sign-in.
 func (e *env) recoveryTicket(t testing.TB, name string) string {
 	t.Helper()
-	e.createUser(t, name, access.RoleUser)
+	e.createUser(t, name, userRights)
 	e.giveTOTP(t, name, e.sealer)
 	if err := e.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: e.user(t, name).ID, Hash: seedHash(t, e.hasher, knownRecoveryCode)}); err != nil {
 		t.Fatalf("SetRecoveryCode: %v", err)
@@ -84,7 +84,7 @@ func enrolScenarios() map[scenarioKey]scenario {
 	return out
 }
 
-// laterPolicy is RolePolicy until refuse is set, then refuses an invite's
+// laterPolicy is RightsPolicy until refuse is set, then refuses an invite's
 // account creation, so a draft minted before is refused at its finish.
 type laterPolicy struct{ refuse *atomic.Bool }
 
@@ -94,7 +94,7 @@ func (p laterPolicy) Authorize(ctx context.Context, d account.Decision) error {
 	if p.refuse.Load() && d.Op == account.OpCreateUser && d.Via == account.ViaInvite {
 		return &account.PolicyError{Op: d.Op, Reason: "no_invites"}
 	}
-	return account.RolePolicy{}.Authorize(ctx, d)
+	return account.RightsPolicy{}.Authorize(ctx, d)
 }
 
 // setupDraftTicket is a password setup's draft ticket under the rule.
@@ -134,10 +134,10 @@ func addDraftFinishScenarios(out map[scenarioKey]scenario) {
 	}
 	for route, finishOf := range finishes {
 		out[scenarioKey{route, access.CodeSetupComplete}] = scenario{opts: draftRule, arrange: func(t *testing.T, e *env) *http.Request {
-			return finishOf(t, e, e.setupDraftTicket(t), func() { e.createUser(t, "root@home", access.RoleAdmin) })
+			return finishOf(t, e, e.setupDraftTicket(t), func() { e.createUser(t, "root@home", adminRights) })
 		}}
 		out[scenarioKey{route, access.CodeUsernameTaken}] = scenario{opts: with(draftRule, registration(account.RegistrationOpen)), arrange: func(t *testing.T, e *env) *http.Request {
-			return finishOf(t, e, e.registrationDraftTicket(t), func() { e.createUser(t, "carol@home", access.RoleUser) })
+			return finishOf(t, e, e.registrationDraftTicket(t), func() { e.createUser(t, "carol@home", userRights) })
 		}}
 		asked := &atomic.Bool{}
 		out[scenarioKey{route, access.CodeSetupTokenRequired}] = scenario{opts: with(draftRule, laterToken(asked)), arrange: func(t *testing.T, e *env) *http.Request {
@@ -310,7 +310,7 @@ func addPendingPasskeyScenarios(out map[scenarioKey]scenario) {
 		e.setUser(t, "alice@home", func(u *access.User) { u.Enabled = false })
 	})}
 	out[scenarioKey{finishRoute, access.CodeDuplicateCredential}] = scenario{opts: opts, arrange: finishOwn(func(t *testing.T, e *env) *accesstest.PasskeyDevice {
-		e.createUser(t, "root@home", access.RoleAdmin)
+		e.createUser(t, "root@home", adminRights)
 		return e.enrol(t, "root@home")
 	}, nil, nil)}
 	out[scenarioKey{finishRoute, access.CodePasskeysUnavailable}] = scenario{opts: opts, arrange: finishOwn(nil, nil, func(_ *testing.T, e *env) { e.rp.Store(nil) })}

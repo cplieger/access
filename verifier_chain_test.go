@@ -49,7 +49,7 @@ func (v agentVerifier) Verify(_ context.Context, r *http.Request) (Principal, bo
 	if r.Header.Get("Authorization") != "Bearer "+v.token {
 		return Principal{}, false, nil
 	}
-	return Principal{User: &User{Username: "agent", Role: RoleAdmin, Enabled: true}, Method: "agent_key"}, true, nil
+	return Principal{User: &User{Username: "agent", Rights: adminRights, Enabled: true}, Method: "agent_key"}, true, nil
 }
 
 // recordingStore counts its reads and writes, can fail each read, and can
@@ -174,7 +174,7 @@ func newChainFixture(t *testing.T) chainFixture {
 	t.Helper()
 	ctx := t.Context()
 	store := &recordingStore{fakeSessionStore: newFakeSessionStore()}
-	user := &User{Username: "alice", Role: RoleUser, Enabled: true}
+	user := &User{Username: "alice", Rights: userRights, Enabled: true}
 	if err := store.CreateUser(ctx, user); err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func newChainFixture(t *testing.T) chainFixture {
 		t.Fatal(err)
 	}
 	if err := store.CreateAPIKey(ctx, &Key{
-		ID: 77, UserID: user.ID, KeyHash: key.Hash, KeyPrefix: key.DisplayPrefix, Label: "ci", Scopes: []string{"read"},
+		ID: 77, UserID: user.ID, KeyHash: key.Hash, KeyPrefix: key.DisplayPrefix, Label: "ci", Rights: []string{"read"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func (f chainFixture) storedSession(t *testing.T, token string) *Session {
 func (f chainFixture) addUserKey(t *testing.T) string {
 	t.Helper()
 	ctx := t.Context()
-	user := &User{Username: "bob", Role: RoleUser, Enabled: true}
+	user := &User{Username: "bob", Rights: userRights, Enabled: true}
 	if err := f.store.CreateUser(ctx, user); err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestVerifierChainOrder(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Authenticate(persisted key) error = %v, want nil", err)
 		}
-		if p.Method != MethodAPIKey || p.KeyID != f.keyID || p.User.ID != f.user.ID || !p.HasScope("read") {
+		if p.Method != MethodAPIKey || p.KeyID != f.keyID || p.User.ID != f.user.ID || !p.May("read") {
 			t.Errorf("Authenticate(persisted key) = %+v, want MethodAPIKey with KeyID %d, user %d and scope read", p, f.keyID, f.user.ID)
 		}
 		if calls.Load() != 1 {
@@ -325,7 +325,7 @@ func TestVerifierChainOrder(t *testing.T) {
 		t.Parallel()
 		f := newChainFixture(t)
 		var calls atomic.Int32
-		grantAll := Principal{User: &User{Username: "agent", Role: RoleAdmin, Enabled: true}, Method: "agent_key"}
+		grantAll := Principal{User: &User{Username: "agent", Rights: adminRights, Enabled: true}, Method: "agent_key"}
 		a := mustAuthenticator(t, f.store, Config{Verifier: stubVerifier{p: grantAll, ok: true, calls: &calls}})
 		p, err := a.Authenticate(withSession(bearerRequest(""), f.session))
 		if err != nil || !p.IsSession() {
@@ -355,7 +355,7 @@ func (v notMineRechecker) Recheck(context.Context, Principal) (Principal, bool, 
 // verifier's verdict.
 func TestVerifierNotMine(t *testing.T) {
 	t.Parallel()
-	dressed := Principal{User: &User{Username: "agent", Role: RoleAdmin, Enabled: true}, Method: "agent_key", Scopes: []string{"all"}}
+	dressed := Principal{User: &User{Username: "agent", Rights: adminRights, Enabled: true}, Method: "agent_key", Rights: []string{"all"}}
 
 	t.Run("ok false passes the request on", func(t *testing.T) {
 		t.Parallel()
@@ -473,7 +473,7 @@ func TestPresentedButUnusable(t *testing.T) {
 	for name, ans := range map[string]userAnswer{
 		"missing":  {},
 		"nil":      {found: true},
-		"disabled": {user: &User{Username: "alice", Role: RoleUser}, found: true},
+		"disabled": {user: &User{Username: "alice", Rights: userRights}, found: true},
 	} {
 		t.Run("session user "+name+" at lookup", func(t *testing.T) {
 			t.Parallel()
@@ -531,7 +531,7 @@ func TestCustomPrincipalRefused(t *testing.T) {
 		reason  string
 		p       Principal
 	}{
-		{name: "nil user", p: Principal{Method: "custom", Scopes: []string{"all"}}, wantErr: ErrAccountDisabled, reason: failreason.AccountDisabled},
+		{name: "nil user", p: Principal{Method: "custom", Rights: []string{"all"}}, wantErr: ErrAccountDisabled, reason: failreason.AccountDisabled},
 		{name: "disabled user", p: Principal{User: &User{ID: 5, Enabled: false}, Method: "custom"}, wantErr: ErrAccountDisabled, reason: failreason.AccountDisabled},
 		{name: "empty method", p: Principal{User: &User{ID: 5, Enabled: true}}},
 	} {
@@ -611,17 +611,17 @@ func TestBearerShapeGate(t *testing.T) {
 func TestGrantedPrincipalCopied(t *testing.T) {
 	t.Parallel()
 	shared := Principal{
-		User:   &User{Username: "agent", Role: RoleAdmin, Enabled: true, WebAuthnHandle: []byte{1}},
-		Method: "agent_key", Scopes: []string{"read"},
+		User:   &User{Username: "agent", Rights: adminRights, Enabled: true, WebAuthnHandle: []byte{1}},
+		Method: "agent_key", Rights: []string{"read"},
 	}
 	a := mustAuthenticator(t, newFakeSessionStore(), Config{Verifier: stubVerifier{p: shared, ok: true}})
 	first, err := a.Authenticate(bearerRequest(""))
 	if err != nil {
 		t.Fatalf("Authenticate error = %v, want nil", err)
 	}
-	first.User.Role = RoleUser
+	first.User.Rights = userRights
 	first.User.WebAuthnHandle[0] = 9
-	first.Scopes[0] = "admin"
+	first.Rights[0] = "admin"
 
 	second, err := a.Authenticate(bearerRequest(""))
 	if err != nil {
@@ -630,11 +630,11 @@ func TestGrantedPrincipalCopied(t *testing.T) {
 	if second.User == first.User || second.User == shared.User {
 		t.Error("Authenticate returned a User pointer another caller holds")
 	}
-	if second.User.Role != RoleAdmin || second.User.WebAuthnHandle[0] != 1 || second.Scopes[0] != "read" {
-		t.Errorf("second principal = {Role: %s, handle: %v, scopes: %v}, want the verifier's unchanged values",
-			second.User.Role, second.User.WebAuthnHandle, second.Scopes)
+	if !second.User.May(RightUsers) || second.User.WebAuthnHandle[0] != 1 || second.Rights[0] != "read" {
+		t.Errorf("second principal = {Rights: %s, handle: %v, scopes: %v}, want the verifier's unchanged values",
+			second.User.Rights, second.User.WebAuthnHandle, second.Rights)
 	}
-	if shared.User.Role != RoleAdmin || shared.Scopes[0] != "read" {
+	if !shared.User.May(RightUsers) || shared.Rights[0] != "read" {
 		t.Error("a handler's change reached the verifier's own principal")
 	}
 }

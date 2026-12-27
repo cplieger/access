@@ -344,7 +344,7 @@ func TestTemporaryPasswordIsNotSpentForNothing(t *testing.T) {
 func TestTemporaryPasswordIsOutOfBandOnly(t *testing.T) {
 	t.Parallel()
 	f, alice, _ := keepFixture(t, secondFactorRule(true))
-	root := mustUser(t, f.mem, "admin", access.RoleAdmin)
+	root := mustUser(t, f.mem, "admin", adminRights)
 	for who, p := range map[string]access.Principal{
 		"admin_session": f.sessionPrincipal(t, root, time.Now()),
 		"users_key":     f.keyPrincipal(t, root, scopeUsers),

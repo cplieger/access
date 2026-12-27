@@ -20,11 +20,11 @@ import (
 // sign-in when sync is set.
 func opsAdmin(sync bool) func() account.Rules {
 	return rulesWith(func(r *account.Rules) {
-		r.Provisioning = account.Provisioning{RoleClaim: "groups", AdminValues: []string{"ops"}, SyncRole: sync}
+		r.Provisioning = account.Provisioning{Rights: userRights, RightsClaim: "groups", RightsByValue: map[string][]string{"ops": adminRights}, SyncRights: sync}
 	})
 }
 
-// TestRoleSync: SyncRole re-applies the RoleClaim mapping at
+// TestRoleSync: SyncRights re-applies the RightsClaim mapping at
 // each SSO sign-in, a claim absent or of another shape mapping to the base
 // role, and never changes an owner.
 func TestRoleSync(t *testing.T) {
@@ -32,41 +32,41 @@ func TestRoleSync(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		raw      string // the groups claim; empty is absent
-		start    access.Role
-		want     access.Role
+		start    []string
+		want     []string
 		event    account.EventKind // empty: none
 		owner    bool
-		disabled bool // SyncRole off
+		disabled bool // SyncRights off
 	}{
-		{name: "promoted", raw: `["staff","ops"]`, start: access.RoleUser, want: access.RoleAdmin, event: account.EventRoleSynced},
-		{name: "demoted", raw: `"staff"`, start: access.RoleAdmin, want: access.RoleUser, event: account.EventRoleSynced},
-		{name: "unchanged", raw: `"ops"`, start: access.RoleAdmin, want: access.RoleAdmin},
-		{name: "absent", start: access.RoleAdmin, want: access.RoleUser, event: account.EventRoleSynced},
-		{name: "number", raw: `7`, start: access.RoleUser, want: access.RoleUser},
-		{name: "owner@home", raw: `"staff"`, start: access.RoleAdmin, want: access.RoleAdmin, owner: true},
-		{name: "sync_off", raw: `"ops"`, start: access.RoleUser, want: access.RoleUser, disabled: true},
+		{name: "promoted", raw: `["staff","ops"]`, start: userRights, want: adminRights, event: account.EventRightsSynced},
+		{name: "demoted", raw: `"staff"`, start: adminRights, want: userRights, event: account.EventRightsSynced},
+		{name: "unchanged", raw: `"ops"`, start: adminRights, want: adminRights},
+		{name: "absent", start: adminRights, want: userRights, event: account.EventRightsSynced},
+		{name: "number", raw: `7`, start: userRights, want: userRights},
+		{name: "owner@home", raw: `"staff"`, start: adminRights, want: adminRights, owner: true},
+		{name: "sync_off", raw: `"ops"`, start: userRights, want: userRights, disabled: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: groupsClaim(tc.raw)}), pwOptions{rules: opsAdmin(!tc.disabled)})
 			mustOwner(t, f.mem, "root@home")
 			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
-			u.Role, u.Owner = tc.start, tc.owner
+			u.Rights, u.Owner = tc.start, tc.owner
 			linkIdentity(t, f.mem, u, f.rig.identity())
 			cb := f.signInFlow(t)
 			out, err := f.complete(t, localClient, cb)
 			if err != nil || out.Kind != account.OutcomeSignedIn {
 				t.Fatalf("OIDCFinish = %+v, %v; want SignedIn", out, err)
 			}
-			if got := storedUser(t, f.mem, u.ID).Role; got != tc.want || out.SignedIn.User.Role != tc.want {
-				t.Errorf("role = %s (answered %s), want %s", got, out.SignedIn.User.Role, tc.want)
+			if got := storedUser(t, f.mem, u.ID).Rights; !slices.Equal(got, tc.want) || !slices.Equal(out.SignedIn.User.Rights, tc.want) {
+				t.Errorf("role = %s (answered %s), want %s", got, out.SignedIn.User.Rights, tc.want)
 			}
 			var kinds []account.EventKind
 			for _, ev := range f.events.all() {
-				if ev.Kind == account.EventRoleSynced {
+				if ev.Kind == account.EventRightsSynced {
 					kinds = append(kinds, ev.Kind)
-					if ev.UserID != u.ID || ev.Role != tc.want {
-						t.Errorf("%s = %+v, want alice with role %s", ev.Kind, ev, tc.want)
+					if ev.UserID != u.ID || !slices.Equal(slices.Concat(ev.Added, ev.Removed), onlyUsers) || (len(ev.Added) != 0) != slices.Contains(tc.want, access.RightUsers) {
+						t.Errorf("%s = %+v, want alice changed to %v", ev.Kind, ev, tc.want)
 					}
 				}
 			}
@@ -88,24 +88,24 @@ func TestRoleSyncEndsOtherSessions(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		raw   string // the groups claim; empty is absent
-		start access.Role
+		start []string
 		ends  bool
 	}{
-		{name: "demoted", raw: `"staff"`, start: access.RoleAdmin, ends: true},
-		{name: "promoted", raw: `"ops"`, start: access.RoleUser, ends: true},
-		{name: "unchanged", raw: `"ops"`, start: access.RoleAdmin},
-		{name: "absent", start: access.RoleAdmin, ends: true},
+		{name: "demoted", raw: `"staff"`, start: adminRights, ends: true},
+		{name: "promoted", raw: `"ops"`, start: userRights, ends: true},
+		{name: "unchanged", raw: `"ops"`, start: adminRights},
+		{name: "absent", start: adminRights, ends: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: groupsClaim(tc.raw)}), pwOptions{rules: opsAdmin(true)})
 			mustOwner(t, f.mem, "root@home")
 			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
-			u.Role = tc.start
+			u.Rights = tc.start
 			linkIdentity(t, f.mem, u, f.rig.identity())
 			phone := liveSession(t, u)
-			if before, _ := f.principalOf(t, &phone); before.User.Role != tc.start {
-				t.Fatalf("the phone's session before the sync has role %s, want %s", before.User.Role, tc.start)
+			if before, _ := f.principalOf(t, &phone); !slices.Equal(before.User.Rights, tc.start) {
+				t.Fatalf("the phone's session before the sync has role %s, want %s", before.User.Rights, tc.start)
 			}
 			cb := f.signInFlow(t)
 			out, err := f.complete(t, localClient, cb)
@@ -130,7 +130,7 @@ func TestRoleSyncEndsOtherSessions(t *testing.T) {
 			}
 			var synced []account.Event
 			for _, ev := range f.events.all() {
-				if ev.Kind == account.EventRoleSynced {
+				if ev.Kind == account.EventRightsSynced {
 					synced = append(synced, ev)
 				}
 			}
@@ -144,46 +144,46 @@ func TestRoleSyncEndsOtherSessions(t *testing.T) {
 	}
 }
 
-// TestSyncRoleMissingClaimDemotes: OpenID Connect Core 1.0 sec. 5.1 makes
+// TestSyncRightsMissingClaimDemotes: OpenID Connect Core 1.0 sec. 5.1 makes
 // every claim optional, so a role claim absent, null or of another shape
-// asserts no privilege (standard rule 1.12). Under SyncRole a linked admin
+// asserts no privilege (standard rule 1.12). Under SyncRights a linked admin
 // signing in with one takes the base role, the user's other sessions end in
 // the sign-in's Update and role_synced names them, as for a claim without
 // an admin value; an admin value keeps the role and every session.
 // Provisioning creates the account with the base role on the same claims.
-func TestSyncRoleMissingClaimDemotes(t *testing.T) {
+func TestSyncRightsMissingClaimDemotes(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		raw  string // the groups claim; empty is absent
-		want access.Role
+		want []string
 	}{
-		{name: "absent", want: access.RoleUser},
-		{name: "null", raw: `null`, want: access.RoleUser},
-		{name: "number", raw: `7`, want: access.RoleUser},
-		{name: "object", raw: `{"ops":true}`, want: access.RoleUser},
-		{name: "no_admin_value", raw: `["staff"]`, want: access.RoleUser},
-		{name: "admin_value", raw: `["ops"]`, want: access.RoleAdmin},
+		{name: "absent", want: userRights},
+		{name: "null", raw: `null`, want: userRights},
+		{name: "number", raw: `7`, want: userRights},
+		{name: "object", raw: `{"ops":true}`, want: userRights},
+		{name: "no_admin_value", raw: `["staff"]`, want: userRights},
+		{name: "admin_value", raw: `["ops"]`, want: adminRights},
 	} {
 		t.Run("linked_"+tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: groupsClaim(tc.raw)}), pwOptions{rules: opsAdmin(true)})
 			mustOwner(t, f.mem, "root@home")
 			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
-			u.Role = access.RoleAdmin
+			u.Rights = adminRights
 			linkIdentity(t, f.mem, u, f.rig.identity())
 			phone := liveSession(t, u)
-			if before, _ := f.principalOf(t, &phone); before.User.Role != access.RoleAdmin {
-				t.Fatalf("the phone's session before the sign-in has role %s, want admin", before.User.Role)
+			if before, _ := f.principalOf(t, &phone); !before.User.May(access.RightUsers) {
+				t.Fatalf("the phone's session before the sign-in has role %s, want admin", before.User.Rights)
 			}
 			out, err := f.complete(t, localClient, f.signInFlow(t))
 			if err != nil || out.Kind != account.OutcomeSignedIn {
 				t.Fatalf("OIDCFinish = %+v, %v; want SignedIn", out, err)
 			}
-			if got := storedUser(t, f.mem, u.ID).Role; got != tc.want || out.SignedIn.User.Role != tc.want {
-				t.Errorf("role = %s (answered %s), want %s", got, out.SignedIn.User.Role, tc.want)
+			if got := storedUser(t, f.mem, u.ID).Rights; !slices.Equal(got, tc.want) || !slices.Equal(out.SignedIn.User.Rights, tc.want) {
+				t.Errorf("role = %s (answered %s), want %s", got, out.SignedIn.User.Rights, tc.want)
 			}
-			demoted := tc.want != access.RoleAdmin
+			demoted := !slices.Equal(tc.want, adminRights)
 			var stored []string
 			for _, s := range sessionsOf(t, f.mem, u.ID) {
 				stored = append(stored, s.ID)
@@ -206,14 +206,14 @@ func TestSyncRoleMissingClaimDemotes(t *testing.T) {
 			switch {
 			case !demoted && len(synced) != 0:
 				t.Errorf("events = %+v, want none but the sign-in for a kept role", synced)
-			case demoted && (len(synced) != 1 || synced[0].Kind != account.EventRoleSynced || synced[0].Role != tc.want || !slices.Equal(synced[0].SessionIDs, []string{phone.ID})):
+			case demoted && (len(synced) != 1 || synced[0].Kind != account.EventRightsSynced || !slices.Equal(synced[0].Removed, onlyUsers) || synced[0].Added != nil || !slices.Equal(synced[0].SessionIDs, []string{phone.ID})):
 				t.Errorf("events = %+v, want one role_synced to %s naming the phone's session %s", synced, tc.want, phone.ID)
 			}
 		})
 		t.Run("provisioned_"+tc.name, func(t *testing.T) {
 			t.Parallel()
 			rules := rulesWith(func(r *account.Rules) {
-				r.Provisioning = account.Provisioning{Enabled: true, RoleClaim: "groups", AdminValues: []string{"ops"}, SyncRole: true}
+				r.Provisioning = account.Provisioning{Enabled: true, Rights: userRights, RightsClaim: "groups", RightsByValue: map[string][]string{"ops": adminRights}, SyncRights: true}
 			})
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: groupsClaim(tc.raw)}), pwOptions{rules: rules})
 			mustOwner(t, f.mem, "root@home")
@@ -221,16 +221,16 @@ func TestSyncRoleMissingClaimDemotes(t *testing.T) {
 			if err != nil || out.Kind != account.OutcomeSignedIn {
 				t.Fatalf("OIDCFinish = %+v, %v; want SignedIn", out, err)
 			}
-			if got := storedUser(t, f.mem, out.SignedIn.User.ID).Role; got != tc.want {
+			if got := storedUser(t, f.mem, out.SignedIn.User.ID).Rights; !slices.Equal(got, tc.want) {
 				t.Errorf("provisioned role = %s, want %s", got, tc.want)
 			}
 		})
 	}
 }
 
-// TestUsersRoleFromProvider: the admin list marks a role the
-// provider syncs: a linked non-owner under SyncRole.
-func TestUsersRoleFromProvider(t *testing.T) {
+// TestUsersRightsFromProvider: the admin list marks a role the
+// provider syncs: a linked non-owner under SyncRights.
+func TestUsersRightsFromProvider(t *testing.T) {
 	t.Parallel()
 	for _, sync := range []bool{false, true} {
 		t.Run(map[bool]string{false: "sync_off", true: "sync_on"}[sync], func(t *testing.T) {
@@ -247,8 +247,8 @@ func TestUsersRoleFromProvider(t *testing.T) {
 			}
 			want := map[string]bool{"root@home": false, "linked@home": sync, "local": false}
 			for _, l := range listed {
-				if l.RoleFromProvider != want[l.User.Username] {
-					t.Errorf("%s RoleFromProvider = %t, want %t", l.User.Username, l.RoleFromProvider, want[l.User.Username])
+				if l.RightsFromProvider != want[l.User.Username] {
+					t.Errorf("%s RightsFromProvider = %t, want %t", l.User.Username, l.RightsFromProvider, want[l.User.Username])
 				}
 			}
 		})
@@ -262,7 +262,7 @@ func takenPending(t *testing.T, rules func() account.Rules) (*oidcFixture, *http
 	return takenPendingUnder(t, rules, nil)
 }
 
-// takenPendingUnder is takenPending under policy, RolePolicy when nil.
+// takenPendingUnder is takenPending under policy, RightsPolicy when nil.
 func takenPendingUnder(t *testing.T, rules func() account.Rules, policy account.Policy) (*oidcFixture, *http.Cookie) {
 	t.Helper()
 	o := pwOptions{rules: rules}
@@ -283,7 +283,7 @@ func takenPendingUnder(t *testing.T, rules func() account.Rules, policy account.
 // free one, and the create runs every gate again under unchanged Rules.
 func TestCreatePendingOIDC(t *testing.T) {
 	t.Parallel()
-	on := rulesWith(func(r *account.Rules) { r.Provisioning.Enabled = true })
+	on := rulesWith(func(r *account.Rules) { r.Provisioning.Enabled, r.Provisioning.Rights = true, userRights })
 	// Gitea CVE-2026-120263: a taken name links nothing, and the pending
 	// state stays valid for another pick.
 	t.Run("taken_then_free", func(t *testing.T) {
@@ -306,7 +306,7 @@ func TestCreatePendingOIDC(t *testing.T) {
 			t.Errorf("pending cookie %v, want cleared by the creation", cleared)
 		}
 		u := storedUser(t, f.mem, in.User.ID)
-		if u.Username != "picked@home" || u.OIDC != f.rig.identity() || u.Role != access.RoleUser || !u.Enabled || u.Owner {
+		if u.Username != "picked@home" || u.OIDC != f.rig.identity() || u.May(access.RightUsers) || !u.Enabled || u.Owner {
 			t.Errorf("created = %+v, want enabled picked, a RoleUser linked to the identity", u)
 		}
 		if sess := storedSession(t, f.mem, u.ID, in.Session.ID); sess.AuthMethod != access.MethodOIDC {
@@ -340,10 +340,10 @@ func TestCreatePendingOIDC(t *testing.T) {
 	t.Run("role_mapped", func(t *testing.T) {
 		t.Parallel()
 		f, pending := takenPending(t, rulesWith(func(r *account.Rules) {
-			r.Provisioning = account.Provisioning{Enabled: true, RoleClaim: "groups", AdminValues: []string{"ops"}}
+			r.Provisioning = account.Provisioning{Enabled: true, Rights: userRights, RightsClaim: "groups", RightsByValue: map[string][]string{"ops": adminRights}}
 		}))
 		in, _, err := createPending(t, f.svc, localClient, pending, "picked@home")
-		if err != nil || in.User.Role != access.RoleAdmin {
+		if err != nil || !in.User.May(access.RightUsers) {
 			t.Errorf("CreatePendingOIDC = %+v, %v; want an admin, the role the groups claim maps to", in.User, err)
 		}
 	})
@@ -412,7 +412,7 @@ func TestCreatePendingOIDC(t *testing.T) {
 	})
 }
 
-// togglePolicy is RolePolicy that, while refusing holds, refuses every
+// togglePolicy is RightsPolicy that, while refusing holds, refuses every
 // user-adding operation but setup.
 type togglePolicy struct{ refusing *atomic.Bool }
 
@@ -422,7 +422,7 @@ func (p togglePolicy) Authorize(ctx context.Context, d account.Decision) error {
 	if p.refusing.Load() && d.Op == account.OpCreateUser && d.Via != account.ViaSetup {
 		return &account.PolicyError{Op: d.Op, Reason: "custom_refused"}
 	}
-	return account.RolePolicy{}.Authorize(ctx, d)
+	return account.RightsPolicy{}.Authorize(ctx, d)
 }
 
 // TestAdminUnlinkOIDC: an admin or OutOfBand removes a link from an
@@ -478,7 +478,7 @@ func TestAdminUnlinkOIDC(t *testing.T) {
 		t.Parallel()
 		f, _, alice := setup(t, nil)
 		bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
-		if err := f.svc.AdminUnlinkOIDC(t.Context(), account.As(f.sessionPrincipal(t, bob, time.Now())), alice.ID); reason(err) != account.ReasonNotAdmin {
+		if err := f.svc.AdminUnlinkOIDC(t.Context(), account.As(f.sessionPrincipal(t, bob, time.Now())), alice.ID); reason(err) != account.ReasonRightRequired {
 			t.Errorf("a RoleUser's AdminUnlinkOIDC = %v, want not_admin", err)
 		}
 		if got := storedUser(t, f.mem, alice.ID).OIDC; got.IsZero() {
@@ -491,7 +491,7 @@ func TestAdminUnlinkOIDC(t *testing.T) {
 		t.Parallel()
 		f, root, alice := setup(t, nil)
 		key := f.keyPrincipal(t, root, scopeUsers)
-		admin := mustUser(t, f.mem, "admin", access.RoleAdmin)
+		admin := mustUser(t, f.mem, "admin", adminRights)
 		linkIdentity(t, f.mem, admin, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "admin"})
 		if err := f.svc.AdminUnlinkOIDC(t.Context(), account.As(key), admin.ID); reason(err) != account.ReasonAdminTarget {
 			t.Errorf("a key's unlink of an admin = %v, want admin_target", err)
@@ -505,7 +505,7 @@ func TestAdminUnlinkOIDC(t *testing.T) {
 		t.Parallel()
 		f, root, _ := setup(t, nil)
 		linkIdentity(t, f.mem, root, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "root@home"})
-		admin := mustUser(t, f.mem, "admin", access.RoleAdmin)
+		admin := mustUser(t, f.mem, "admin", adminRights)
 		if err := f.svc.AdminUnlinkOIDC(t.Context(), account.As(f.sessionPrincipal(t, admin, time.Now())), root.ID); reason(err) != account.ReasonOwnerTarget {
 			t.Errorf("an admin's unlink of an owner = %v, want owner_target", err)
 		}

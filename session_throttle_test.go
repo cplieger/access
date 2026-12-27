@@ -62,7 +62,7 @@ func (c *countingStore) addSession(t *testing.T, id string) string {
 func setupThrottleSession(t *testing.T) (*countingStore, string) {
 	t.Helper()
 	cs := newCountingStore()
-	user := &User{Username: "u", Role: RoleUser, Enabled: true}
+	user := &User{Username: "u", Rights: userRights, Enabled: true}
 	if err := cs.CreateUser(t.Context(), user); err != nil {
 		t.Fatal(err)
 	}

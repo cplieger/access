@@ -21,14 +21,13 @@ type AcceptInvite struct {
 	Password access.Secret
 }
 
-// CreateInvite mints an invite for the account in names (its Role empty is
-// access.RoleUser), for an admin principal or a ManageUsersScope key (plain:
-// access.ErrHTTPSRequired), and returns its plaintext once. The username rule
-// runs first; a name a user holds is ErrUsernameTaken and Policy (OpInvite)
+// CreateInvite mints an invite for the account in names, for a principal with
+// access.RightUsers (plain: access.ErrHTTPSRequired), and returns its
+// plaintext once. The rules on names and rights run first; a name a user holds is ErrUsernameTaken and Policy (OpInvite)
 // decides, both inside the Update. A session's authority is re-read there
 // (ErrSessionGone), and a key's (key_not_current), which needs its current
-// secret (key_retiring); its invite carries RoleUser only (admin_target) and
-// expires no later than the key. A ttl of 0 means 7 days; one above
+// secret (key_retiring); its invite expires no later than the key. The rights
+// are bounded as UpdateUser bounds them. A ttl of 0 means 7 days; one above
 // MaxInviteTTL is ErrTTLTooLong.
 func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUser, ttl time.Duration) (IssuedToken, error) {
 	r, err := s.beginOver(p.Secure)
@@ -45,12 +44,12 @@ func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUs
 	if ttl, err = tokenTTL(ttl, defaultInviteTTL); err != nil {
 		return IssuedToken{}, err
 	}
-	role := in.Role
-	if role == "" {
-		role = access.RoleUser
+	rights, err := s.pickRights(in.Rights)
+	if err != nil {
+		return IssuedToken{}, err
 	}
 	plaintext, base := access.NewOneTimeToken(access.PurposeInvite, ttl, s.now())
-	base.Role, base.Username = role, username
+	base.Rights, base.Username = rights, username
 	var rec access.OneTimeToken
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
 		rec = base
@@ -63,7 +62,7 @@ func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUs
 }
 
 // inviteIn is CreateInvite's Update: p's authority, the Policy on rec's
-// role, the admin-target rule and rec's name, then rec stored and journalled.
+// rights and rec's name, then rec stored and journalled.
 func (s *Service) inviteIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, rec *access.OneTimeToken) error {
 	ua, err := s.userAdminIn(ctx, tx, j, r, OpInvite, As(p))
 	if err != nil {
@@ -72,11 +71,8 @@ func (s *Service) inviteIn(ctx context.Context, tx Tx, j *journal, r opRules, p 
 	if keyErr := requireCurrentSecret(OpInvite, ua.key, p); keyErr != nil {
 		return keyErr
 	}
-	if polErr := s.authorize(ctx, Decision{Op: OpInvite, Actor: ua.actor, Role: rec.Role}); polErr != nil {
+	if polErr := s.authorizeOwned(ctx, &Decision{Op: OpInvite, Actor: ua.actor, Rights: rec.Rights}); polErr != nil {
 		return refuse(polErr)
-	}
-	if ruleErr := ua.target(OpInvite, rec.Role); ruleErr != nil {
-		return ruleErr
 	}
 	if nameErr := nameFreeIn(ctx, tx, rec.Username); nameErr != nil {
 		return nameErr
@@ -85,7 +81,7 @@ func (s *Service) inviteIn(ctx context.Context, tx Tx, j *journal, r opRules, p 
 	if createErr := tx.CreateOneTimeToken(ctx, *rec); createErr != nil {
 		return createErr
 	}
-	j.add(Event{Kind: EventInviteIssued, At: rec.CreatedAt, Role: rec.Role, Actor: eventActor(As(p))})
+	j.add(Event{Kind: EventInviteIssued, At: rec.CreatedAt, Added: rec.Rights, Actor: eventActor(As(p))})
 	return nil
 }
 
@@ -125,7 +121,7 @@ func (s *Service) RevokeInvite(ctx context.Context, p access.Principal, id strin
 		if reachErr := ua.reaches(ctx, tx, &tok); reachErr != nil {
 			return reachErr
 		}
-		j.add(Event{Kind: EventInviteRevoked, At: s.now(), Role: tok.Role, Actor: eventActor(As(p))})
+		j.add(Event{Kind: EventInviteRevoked, At: s.now(), Removed: tok.Rights, Actor: eventActor(As(p))})
 		return nil
 	})
 }
@@ -152,15 +148,12 @@ func (ua *userAdmin) reaches(ctx context.Context, tx Tx, tok *access.OneTimeToke
 
 // withdrawInvites deletes, inside tx, every live invite no key issued and
 // returns one EventInviteRevoked by actor for each. A change that disables or
-// deletes an account that held role, or gives it another, runs it, and so
-// does each that may take the account back from another holder (endInvitesIn);
-// for a RoleUser account it does nothing. An invite does not name the account that
-// issued it, so another admin's go too. It deletes by hash, since a store may
+// deletes an account that managed users, or takes that from it, runs it, and
+// so does each that may take the account back from another holder
+// (endInvitesIn). An invite does not name the account that issued it, so
+// another manager's go too. It deletes by hash, since a store may
 // hold an invite from before tokens had an ID.
-func (s *Service) withdrawInvites(ctx context.Context, tx Tx, role access.Role, actor EventActor) ([]Event, error) {
-	if role == access.RoleUser {
-		return nil, nil
-	}
+func (s *Service) withdrawInvites(ctx context.Context, tx Tx, actor EventActor) ([]Event, error) {
 	now := s.now()
 	invites, err := tx.LiveOneTimeTokens(ctx, []access.TokenPurpose{access.PurposeInvite}, now)
 	if err != nil {
@@ -174,16 +167,19 @@ func (s *Service) withdrawInvites(ctx context.Context, tx Tx, role access.Role, 
 		if _, _, err := tx.ConsumeOneTimeToken(ctx, invites[i].Hash, now); err != nil {
 			return nil, err
 		}
-		withdrawn = append(withdrawn, Event{Kind: EventInviteRevoked, At: now, Role: invites[i].Role, Actor: actor})
+		withdrawn = append(withdrawn, Event{Kind: EventInviteRevoked, At: now, Removed: invites[i].Rights, Actor: actor})
 	}
 	return withdrawn, nil
 }
 
-// endInvitesIn is withdrawInvites for u's role, journalled: for a removed
-// owner flag, an admin's or the host's end of every session of u, and the
-// deletion of u's keys at a new credential.
+// endInvitesIn is withdrawInvites, journalled, when u manages users: for an
+// admin's or the host's end of every session of u, and the deletion of u's
+// keys at a new credential.
 func (s *Service) endInvitesIn(ctx context.Context, tx Tx, j *journal, u *access.User, actor EventActor) error {
-	withdrawn, err := s.withdrawInvites(ctx, tx, u.Role, actor)
+	if !manages(u) {
+		return nil
+	}
+	withdrawn, err := s.withdrawInvites(ctx, tx, actor)
 	j.add(withdrawn...)
 	return err
 }
@@ -220,7 +216,7 @@ func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptI
 			return LoginResult{}, checkErr
 		}
 		return s.passwordDraft(ctx, r, c, in.Password, s.accountLookup(ratelimit.NameKey(invite.Username)), func() (access.User, draftOf, error) {
-			return s.newAccount(invite.Username, invite.Role), d, nil
+			return s.newAccount(invite.Username, invite.Rights), d, nil
 		})
 	}
 	var (
@@ -244,7 +240,7 @@ func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptI
 				return breachErr
 			}
 			hash, hashErr := d.hash(ctx, s.hashes, in.Password.Reveal())
-			base = s.newAccount(invite.Username, "")
+			base = s.newAccount(invite.Username, nil)
 			base.PasswordHash = hash
 			return hashErr
 		},
@@ -277,10 +273,10 @@ func (s *Service) inviteChecks(ctx context.Context, r opRules, in AcceptInvite) 
 	if err := checkPassword(r, invite.Username, in.Password); err != nil {
 		return access.OneTimeToken{}, draftOf{}, err
 	}
-	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Role: invite.Role}); err != nil {
+	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Rights: invite.Rights}); err != nil {
 		return access.OneTimeToken{}, draftOf{}, err
 	}
-	if err := s.localAllowed(ctx, &access.User{Role: invite.Role, Enabled: true}); err != nil {
+	if err := s.localAllowed(ctx, &access.User{Enabled: true}); err != nil {
 		return access.OneTimeToken{}, draftOf{}, err
 	}
 	return invite, draftOf{token: invite.Hash, via: ViaInvite}, nil
@@ -321,7 +317,7 @@ type accepted struct {
 // announce adds the acceptance's EventUserCreated, naming a key-issued
 // invite's issuer.
 func (acc *accepted) announce(j *journal, u *access.User, sess *access.Session) {
-	created := Event{Kind: EventUserCreated, At: createdAt(u, sess), UserID: u.ID, Role: u.Role}
+	created := Event{Kind: EventUserCreated, At: createdAt(u, sess), UserID: u.ID, Added: u.Rights}
 	if acc.issuer != nil {
 		created.KeyID = acc.issuer.ID
 	}
@@ -347,18 +343,18 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 	case !tok.Hash.Equal(hash) || tok.Purpose != access.PurposeInvite:
 		return refuse(access.ErrTokenInvalid)
 	}
-	if polErr := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Role: tok.Role}); polErr != nil {
+	if polErr := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Rights: tok.Rights}); polErr != nil {
 		return refuse(polErr)
 	}
 	if tok.IssuedByKey != 0 {
 		var current bool
-		decision := Decision{Op: OpInvite, Role: tok.Role}
-		if acc.issuer, current, err = s.tokenIssuer(ctx, tx, tok.IssuedByKey, decision, tok.Role); err != nil || !current {
+		decision := Decision{Op: OpInvite, Rights: tok.Rights}
+		if acc.issuer, current, err = s.tokenIssuer(ctx, tx, tok.IssuedByKey, decision); err != nil || !current {
 			acc.spent = err == nil
 			return err
 		}
 	}
-	acc.user.Username, acc.user.Role = tok.Username, tok.Role
+	acc.user.Username, acc.user.Rights = tok.Username, tok.Rights
 	if createErr := refusedBy(tx.CreateUser(ctx, &acc.user), ErrUsernameTaken); createErr != nil {
 		if _, taken := errors.AsType[*refusal](createErr); taken {
 			return refuse(access.ErrTokenInvalid)
@@ -373,12 +369,12 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 
 // tokenIssuer re-checks the issuer keyID of a key-issued token inside the
 // Update that consumes it: keyAuthority under
-// ManageUsersScope, the issuing operation's d again with that actor, then
-// the admin-target rule on role. It calls keyAuthority, not currentKeyActor,
+// access.RightUsers, then the issuing operation's d again with that actor. It
+// calls keyAuthority, not currentKeyActor,
 // because the issuer is not the change's actor. current is false on any
 // refusal; err is the store's.
-func (s *Service) tokenIssuer(ctx context.Context, tx Tx, keyID int64, d Decision, role access.Role) (key *access.Key, current bool, err error) {
-	actor, key, err := s.keyAuthority(ctx, tx, d.Op, access.KeyRef{ID: keyID}, s.usersScope)
+func (s *Service) tokenIssuer(ctx context.Context, tx Tx, keyID int64, d Decision) (key *access.Key, current bool, err error) {
+	actor, key, err := s.keyAuthority(ctx, tx, d.Op, access.KeyRef{ID: keyID}, access.RightUsers)
 	if _, refused := errors.AsType[*refusal](err); refused {
 		return nil, false, nil
 	}
@@ -386,7 +382,7 @@ func (s *Service) tokenIssuer(ctx context.Context, tx Tx, keyID int64, d Decisio
 		return nil, false, err
 	}
 	d.Actor = actor
-	if s.authorize(ctx, d) != nil || requireUserTarget(d.Op, role) != nil {
+	if s.authorizeOwned(ctx, &d) != nil {
 		return nil, false, nil
 	}
 	return key, true, nil

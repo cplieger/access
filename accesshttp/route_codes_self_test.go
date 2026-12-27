@@ -22,7 +22,7 @@ const otherSessionID = "00000000000000000000000000000000"
 // aliceSession stores RoleUser alice and returns her full password session.
 func (e *env) aliceSession(t testing.TB) *http.Cookie {
 	t.Helper()
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	return e.sessionCookie(t, "alice@home")
 }
 
@@ -310,7 +310,7 @@ func addPasskeyScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{stepUpBegin, access.CodeAccountsUnavailable}] = closing(passkeys, beginWith)
 	out[scenarioKey{stepUpBegin, access.CodeRateLimited}] = scenario{opts: with(passkeys, oneCeremony), arrange: func(t *testing.T, e *env) *http.Request {
 		r := beginWith(t, e)
-		e.createUser(t, "bob@home", access.RoleUser)
+		e.createUser(t, "bob@home", userRights)
 		e.enrol(t, "bob@home")
 		bob := e.sessionCookie(t, "bob@home")
 		if _, err := e.svc.StepUpPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, e.principal(t, bob)); err != nil {
@@ -458,7 +458,7 @@ func addEnrolmentScenarios(out map[scenarioKey]scenario) {
 		e.giveTOTP(t, "alice@home", e.sealer)
 	})}
 	out[scenarioKey{finishRoute, access.CodeDuplicateCredential}] = scenario{opts: passkeys, arrange: finishOwn(func(t *testing.T, e *env) *accesstest.PasskeyDevice {
-		e.createUser(t, "root@home", access.RoleAdmin)
+		e.createUser(t, "root@home", adminRights)
 		return e.enrol(t, "root@home")
 	}, nil, nil)}
 	out[scenarioKey{finishRoute, access.CodePasskeysUnavailable}] = scenario{opts: passkeys, arrange: finishOwn(nil, nil, func(_ *testing.T, e *env) { e.rp.Store(nil) })}
@@ -504,7 +504,7 @@ func addSessionScenarios(out map[scenarioKey]scenario) {
 
 func keyBody(t testing.TB, label string, scopes ...string) string {
 	t.Helper()
-	return jsonBody(t, NewKeyRequest{Label: label, Scopes: append([]string{}, scopes...)})
+	return jsonBody(t, NewKeyRequest{Label: label, Rights: append([]string{}, scopes...)})
 }
 
 func addKeyScenarios(out map[scenarioKey]scenario) {
@@ -523,7 +523,7 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 		e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
 		return e.post(t, create, keyBody(t, "CI"), cookie)
 	}}
-	out[scenarioKey{create, access.CodeUnknownScope}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{create, access.CodeUnknownRight}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, create, keyBody(t, "ci", "unlisted"), e.aliceSession(t))
 	}}
 	out[scenarioKey{create, access.CodeRecentAuthRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
@@ -580,7 +580,7 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 	byKey := func(name, body string) scenario {
 		return scenario{opts: refused, arrange: func(t *testing.T, e *env) *http.Request {
 			e.rootSession(t)
-			k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
+			k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{scopeKeysName}})
 			return withBearer(e.at(t, name, strconv.FormatInt(k.Key.ID, 10), body), k.Plaintext)
 		}}
 	}

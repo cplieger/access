@@ -67,9 +67,9 @@ var kindClasses = func() map[account.EventKind]account.LogClass {
 		account.EventUserSessionsRevoked, account.EventPasswordSet, account.EventPasswordChanged, account.EventPasswordRemoved,
 		account.EventPasskeyAdded, account.EventPasskeyRemoved, account.EventOIDCLinked, account.EventOIDCUnlinked,
 		account.EventSetupTokenIssued, account.EventKeyMinted, account.EventKeyRevoked, account.EventKeyRotated,
-		account.EventUserDisabled, account.EventUserEnabled, account.EventUserDeleted, account.EventRoleChanged, account.EventUserRenamed,
+		account.EventUserDisabled, account.EventUserEnabled, account.EventUserDeleted, account.EventRightsChanged, account.EventUserRenamed,
 		account.EventUserCreated, account.EventInviteIssued, account.EventInviteRevoked, account.EventMethodLocked, account.EventMethodReenabled,
-		account.EventOwnerSet, account.EventOwnerRemoved, account.EventSSOModeChanged, account.EventRoleSynced,
+		account.EventOwnerSet, account.EventOwnerRemoved, account.EventSSOModeChanged, account.EventRightsSynced,
 		account.EventTemporaryPasswordSet, account.EventTemporaryPasswordWithdrawn,
 		account.EventTOTPAdded, account.EventTOTPReplaced, account.EventTOTPRemoved, account.EventSecondFactorReset,
 		account.EventRecoveryCodeIssued, account.EventRecoveryCodeUsed, account.EventRecoveryCodeReplaced,
@@ -226,7 +226,7 @@ func stateVariants() []operation {
 				t.Fatal("alice holds no session for the sync to end")
 			}
 			slices.Sort(ended)
-			return oidcSignInCall(t, w, w.rig, account.Event{Kind: account.EventRoleSynced, Role: access.RoleAdmin, SessionIDs: ended})
+			return oidcSignInCall(t, w, w.rig, account.Event{Kind: account.EventRightsSynced, Added: adminRights, SessionIDs: ended})
 		}},
 		// A token OIDCAdmission refuses is journalled and refused.
 		{name: "OIDCFinish_not_admitted", class: classPublic, rules: func(r *account.Rules) {
@@ -246,7 +246,7 @@ func stateVariants() []operation {
 			}
 		}},
 		{name: "SetPassword_first", class: classRecentAuth, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			u := mustUser(t, w.mem, w.name("nopassword"), access.RoleUser)
+			u := mustUser(t, w.mem, w.name("nopassword"), userRights)
 			q := w.recent(t, u)
 			return opCall{
 				run: func(ctx context.Context) error {
@@ -261,7 +261,7 @@ func stateVariants() []operation {
 
 // syncRoles maps the groups claim's "ops" to an admin at each OIDC sign-in.
 func syncRoles(r *account.Rules) {
-	r.Provisioning = account.Provisioning{Enabled: true, RoleClaim: "groups", AdminValues: []string{"ops"}, SyncRole: true}
+	r.Provisioning = account.Provisioning{Enabled: true, Rights: userRights, RightsClaim: "groups", RightsByValue: map[string][]string{"ops": adminRights}, SyncRights: true}
 }
 
 // oidcSignInCall is alice's OIDC sign-in through rig, which journals sync
@@ -428,7 +428,7 @@ func labeledKeyPrincipal(t *testing.T, f *fixture, u *access.User, scopes ...str
 	}
 	key := &access.Key{
 		UserID: u.ID, KeyHash: g.Hash, KeyPrefix: g.DisplayPrefix, KeySuffix: g.DisplaySuffix,
-		Label: "key-label", Scopes: scopes, CreatedAt: time.Now(),
+		Label: "key-label", Rights: scopes, CreatedAt: time.Now(),
 	}
 	if err := f.mem.CreateAPIKey(t.Context(), key); err != nil {
 		t.Fatalf("CreateAPIKey: %v", err)
@@ -444,7 +444,7 @@ func labeledKeyPrincipal(t *testing.T, f *fixture, u *access.User, scopes ...str
 
 // keyScopeOf is the scope a key principal needs for an operation of each
 // class that admits one.
-var keyScopeOf = map[opClass]string{classAdminScope: scopeAdmin, classOwnKeys: scopeKeys, classManageUsers: scopeUsers, classCreateKeys: scopeKeys}
+var keyScopeOf = map[opClass]string{classAdminScope: scopeUsers, classOwnKeys: scopeKeys, classManageUsers: scopeUsers, classCreateKeys: scopeKeys}
 
 // labeledActorFor is opWorld.actorFor with a labeled session.
 func labeledActorFor(t *testing.T, w *opWorld, class opClass) access.Principal {
@@ -579,7 +579,7 @@ func TestLogActorSnapshot(t *testing.T) {
 		t.Parallel()
 		rig := newOIDCRig(t, accesstest.IdPOptions{Subject: new("jit-subject"), PreferredUsername: new("newcomer@home")})
 		f := newOIDCFixture(t, rig, pwOptions{rules: provisioningOn()})
-		mustUser(t, f.mem, "owner@home", access.RoleAdmin)
+		mustUser(t, f.mem, "owner@home", adminRights)
 		cb := f.signInFlow(t)
 		entries := snapshotCall(t, f.mem, func() error { _, err := f.complete(t, localClient, cb); return err })
 		if entries[0].Event.Kind != account.EventUserCreated || entries[0].ActorUserAgent != localClient.UserAgent || entries[0].Event.Actor != (account.EventActor{}) {
@@ -663,7 +663,7 @@ func TestLogActorSnapshot(t *testing.T) {
 		if err := w.svc.RevokeSession(t.Context(), p, other.ID); err != nil {
 			t.Fatalf("RevokeSession = %v", err)
 		}
-		if _, err := w.svc.CreateUser(t.Context(), account.As(kp), account.NewUser{Username: w.name("keyed"), Role: access.RoleUser}); err != nil {
+		if _, err := w.svc.CreateUser(t.Context(), account.As(kp), account.NewUser{Username: w.name("keyed"), Rights: userRights}); err != nil {
 			t.Fatalf("CreateUser = %v", err)
 		}
 		frozen := logOf(t, w.mem)
@@ -866,7 +866,7 @@ func TestLogEntryHoldsNoSecret(t *testing.T) {
 		allow := printcheck.Allow{Fields: []string{
 			"account.LogEntry.ActorLabel", "account.LogEntry.ActorUserAgent", "account.LogEntry.ActorKeySuffix",
 			"account.LogEntry.Detail", "account.LogEntry.Class",
-			"account.Event.Kind", "account.Event.Method", "account.Event.Role", "account.Event.SessionIDs",
+			"account.Event.Kind", "account.Event.Method", "account.Event.Rights", "account.Event.SessionIDs",
 			"account.EventActor.SessionID", "account.EventActor.OutOfBand",
 		}, Types: []string{"time.Time", "netip.Addr"}}
 		for _, line := range printcheck.Unmasked(allow, reflect.TypeFor[account.LogEntry]()) {
@@ -913,7 +913,7 @@ func secretField(t reflect.Type, path string, seen map[reflect.Type]bool) (strin
 func TestSessionsExpiredNotLogged(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t, options{edit: withInterval})
-		u := mustUser(t, f.mem, "one", access.RoleUser)
+		u := mustUser(t, f.mem, "one", userRights)
 		putSessions(t, f, sessionSpec{user: u.ID, inactive: 48 * time.Hour})
 		tick()
 		got := expiredEvents(f)
@@ -990,7 +990,7 @@ func TestEveryLoggedKindHasAProducer(t *testing.T) {
 		t.Run("rebind", func(t *testing.T) {
 			t.Parallel()
 			p := newPW(t, pwOptions{})
-			u := mustUser(t, p.mem, "alice@home", access.RoleUser)
+			u := mustUser(t, p.mem, "alice@home", userRights)
 			p.failN(t, clientAt(1), "alice@home", account.FailureCap)
 			pr, _ := p.signedInVia(t, u, access.MethodPasskey)
 			if _, err := p.setPassword(t.Context(), pr, "", newPassword); err != nil {

@@ -113,7 +113,7 @@ func TestRotationNeedsALiveSession(t *testing.T) {
 	t.Parallel()
 	for name, write := range map[string]func(t *testing.T, w rotWorld) error{
 		"key_minting": func(t *testing.T, w rotWorld) error {
-			_, err := w.f.svc.CreateAPIKey(t.Context(), account.As(w.sess), w.alice.ID, account.NewKey{Label: "late@home", Scopes: []string{"read"}})
+			_, err := w.f.svc.CreateAPIKey(t.Context(), account.As(w.sess), w.alice.ID, account.NewKey{Label: "late@home", Rights: []string{"read"}})
 			return err
 		},
 		"key_rotation": func(t *testing.T, w rotWorld) error {

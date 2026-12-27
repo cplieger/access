@@ -17,8 +17,8 @@ func (e *env) issueForAdminLink(t testing.TB, idp bool) access.Secret {
 	if idp {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 	}
-	e.createUser(t, "root@home", access.RoleAdmin)
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "root@home", adminRights)
+	e.createUser(t, "alice@home", userRights)
 	if err := e.mem.SetSSOMode(t.Context(), account.SSOOnly); err != nil {
 		t.Fatalf("SetSSOMode: %v", err)
 	}

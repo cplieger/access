@@ -52,7 +52,7 @@ func TestRecentAuthRoutes(t *testing.T) {
 	}
 	t.Run("stale_no_reason", func(t *testing.T) {
 		e := newEnv(t, strictCookie)
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		code, errs := set(t, e, testOrigin, e.staleSession(t, "alice@home"))
 		if code != http.StatusForbidden || len(errs) != 1 || errs[0].Code != access.CodeRecentAuthRequired || errs[0].Reason != "" {
 			t.Errorf("stale secure authPasswordSet: status %d, errors %+v; want 403 auth_recent_auth_required with no reason", code, errs)
@@ -60,7 +60,7 @@ func TestRecentAuthRoutes(t *testing.T) {
 	})
 	t.Run("sign_in_replaces_presented", func(t *testing.T) {
 		e := newEnv(t, strictCookie)
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		stale := e.staleSession(t, "alice@home")
 		rt := e.route(t, "authLoginPassword")
 		w := do(rt, requestAt(testOrigin, rt.Path, rt, jsonBody(t, LoginRequest{Username: "alice@home", Password: testPassword}), stale))
@@ -80,7 +80,7 @@ func TestRecentAuthRoutes(t *testing.T) {
 	})
 	t.Run("plain_logout_refused", func(t *testing.T) {
 		e := newEnv(t, strictCookie)
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		cookie := e.signedInNow(t, "alice@home")
 		rt := e.route(t, "authLogout")
 		w := do(rt, requestAt(plainOrigin, rt.Path, rt, "", cookie))
@@ -99,8 +99,8 @@ func TestRecentAuthRoutes(t *testing.T) {
 // that presents alice's session cookie ends alice's session.
 func TestSignInEndsPresentedOtherUserMounted(t *testing.T) {
 	e := newEnv(t, strictCookie)
-	e.createUser(t, "alice@home", access.RoleUser)
-	e.createUser(t, "bob@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
+	e.createUser(t, "bob@home", userRights)
 	alices := e.signedInNow(t, "alice@home")
 	rt := e.route(t, "authLoginPassword")
 	w := do(rt, requestAt(testOrigin, rt.Path, rt, jsonBody(t, LoginRequest{Username: "bob@home", Password: testPassword}), alices))
@@ -163,7 +163,7 @@ func TestFullSignInRoutes(t *testing.T) {
 	t.Run("me_and_sessions_give_both_times", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		cookie := e.codeSteppedUp(t, "alice@home")
 		stored, found, err := e.mem.SessionByHash(t.Context(), access.SessionHash(cookie.Value))
 		if err != nil || !found {
@@ -189,7 +189,7 @@ func TestFullSignInRoutes(t *testing.T) {
 	t.Run("ordinary_route_admits_it", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		rt := e.route(t, "authSessionsRevokeOthers")
 		if w := do(rt, requestFor(rt, "", "", e.codeSteppedUp(t, "alice@home"))); w.Code != http.StatusNoContent {
 			t.Errorf("authSessionsRevokeOthers from a code's step-up: status %d, errors %+v; want 204", w.Code, e.errs.all())

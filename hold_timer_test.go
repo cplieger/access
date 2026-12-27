@@ -204,10 +204,10 @@ func TestHoldEndsWhenItsViewChanges(t *testing.T) {
 		key    bool
 		change func(u *User, k *Key)
 	}{
-		{"a session's role", false, func(u *User, _ *Key) { u.Role = RoleAdmin }},
-		{"a key's role", true, func(u *User, _ *Key) { u.Role = RoleAdmin }},
+		{"a session's role", false, func(u *User, _ *Key) { u.Rights = adminRights }},
+		{"a key's role", true, func(u *User, _ *Key) { u.Rights = adminRights }},
 		{"a session's owner flag", false, func(u *User, _ *Key) { u.Owner = true }},
-		{"a key's scopes", true, func(_ *User, k *Key) { k.Scopes = []string{"read", "write"} }},
+		{"a key's scopes", true, func(_ *User, k *Key) { k.Rights = []string{"read", "write"} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -282,8 +282,8 @@ func TestHoldKeepsItsOwnView(t *testing.T) {
 		return held, &q
 	}
 	edit := func(q *Principal) {
-		q.Scopes[0] = "write"
-		q.User.Role = RoleAdmin
+		q.Rights[0] = "write"
+		q.User.Rights = adminRights
 	}
 	t.Run("changed before a recheck", func(t *testing.T) {
 		t.Parallel()
@@ -316,7 +316,7 @@ func (shuffledVerifier) Verify(context.Context, *http.Request) (Principal, bool,
 
 func (v shuffledVerifier) Recheck(_ context.Context, p Principal) (Principal, bool, error) {
 	orders := [][]string{{"read", "write"}, {"write", "read"}, {"read", "write", "read"}}
-	p.Scopes = orders[int(v.rechecks.Add(1)-1)%len(orders)]
+	p.Rights = orders[int(v.rechecks.Add(1)-1)%len(orders)]
 	return p, true, nil
 }
 

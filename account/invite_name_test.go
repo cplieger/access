@@ -3,6 +3,7 @@ package account_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -29,9 +30,9 @@ func (nameInWindow) SingleUser() bool { return false }
 
 func (p nameInWindow) Authorize(ctx context.Context, d account.Decision) error {
 	if d.Op == account.OpCreateUser && d.Via == account.ViaInvite {
-		p.once.Do(func() { mustUser(p.t, p.mem, p.name, access.RoleUser) })
+		p.once.Do(func() { mustUser(p.t, p.mem, p.name, userRights) })
 	}
-	return account.RolePolicy{}.Authorize(ctx, d)
+	return account.RightsPolicy{}.Authorize(ctx, d)
 }
 
 // acceptAnswer is an invite acceptance's error text and the hashes it
@@ -62,7 +63,7 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 		w := newAdminWorld(t, options{}, nil)
 		before := len(w.f.events.all())
 		for _, name := range []string{"alice@home", "Alice@Home"} {
-			if _, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: name}, 0); !errors.Is(err, account.ErrUsernameTaken) {
+			if _, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: name, Rights: userRights}, 0); !errors.Is(err, account.ErrUsernameTaken) {
 				t.Errorf("CreateInvite(%q) = %v, want ErrUsernameTaken", name, err)
 			}
 		}
@@ -80,16 +81,16 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 	t.Run("issue_names_the_account", func(t *testing.T) {
 		t.Parallel()
 		w := newAdminWorld(t, options{}, nil)
-		inv, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "Newcomer@home", Role: access.RoleAdmin}, 0)
+		inv, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "Newcomer@home", Rights: adminRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
 		listed, err := w.f.svc.Tokens(t.Context(), w.pr)
-		if err != nil || len(listed) != 1 || listed[0].Token.Username != "newcomer@home" || listed[0].Token.Role != access.RoleAdmin {
+		if err != nil || len(listed) != 1 || listed[0].Token.Username != "newcomer@home" || !slices.Contains(listed[0].Token.Rights, access.RightUsers) {
 			t.Fatalf("Tokens = %+v, %v; want the invite naming newcomer as an admin", listed, err)
 		}
 		in, err := w.f.accept(t, inv.Plaintext)
-		if err != nil || in.User.Username != "newcomer@home" || in.User.Role != access.RoleAdmin {
+		if err != nil || in.User.Username != "newcomer@home" || !in.User.May(access.RightUsers) {
 			t.Errorf("accepted = %+v, %v; want newcomer, an admin", in.User, err)
 		}
 	})
@@ -99,7 +100,7 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				f, p := inviteWorld(t, rules)
-				spent, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "carol@home"}, 0)
+				spent, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "carol@home", Rights: userRights}, 0)
 				if err != nil {
 					t.Fatalf("CreateInvite(carol) = %v", err)
 				}
@@ -109,11 +110,11 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 				if rules.RequireSecondFactor {
 					spendInvite(t, f, spent)
 				}
-				taken, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "bob@home"}, 0)
+				taken, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "bob@home", Rights: userRights}, 0)
 				if err != nil {
 					t.Fatalf("CreateInvite(bob) = %v", err)
 				}
-				mustUser(t, f.mem, "bob@home", access.RoleUser)
+				mustUser(t, f.mem, "bob@home", userRights)
 				users := userCount(t, f.fixture)
 				if a, b := acceptOnce(t, f, spent.Plaintext), acceptOnce(t, f, taken.Plaintext); a != b || a.hashes != 0 {
 					t.Errorf("a spent invite answers %+v, one whose name was taken %+v; want the same, before any hash", a, b)
@@ -130,7 +131,7 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 		t.Parallel()
 		f, _ := inviteWorld(t, ruleOff)
 		plaintext, rec := access.NewOneTimeToken(access.PurposeInvite, time.Hour, time.Now())
-		rec.Role = access.RoleUser
+		rec.Rights = userRights
 		if err := f.mem.CreateOneTimeToken(t.Context(), rec); err != nil {
 			t.Fatalf("CreateOneTimeToken: %v", err)
 		}
@@ -152,7 +153,7 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
 		root := mustOwner(t, f.mem, "root@home")
-		inv, err := svc.CreateInvite(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.NewUser{Username: "bob@home"}, 0)
+		inv, err := svc.CreateInvite(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.NewUser{Username: "bob@home", Rights: userRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -170,9 +171,9 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 	t.Run("draft_finish_after_the_name_is_taken", func(t *testing.T) {
 		t.Parallel()
 		f, p := inviteWorld(t, ruleOn)
-		inv := f.invite(t, p, access.RoleUser)
+		inv := f.invite(t, p, userRights)
 		ticket := inviteDraft(t, f, inv)
-		mustUser(t, f.mem, "newcomer@home", access.RoleUser)
+		mustUser(t, f.mem, "newcomer@home", userRights)
 		if _, _, err := pendingEnrolTOTP(t, f, localClient, ticket); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("the finish after the name was taken = %v, want access.ErrTokenInvalid", err)
 		}
@@ -181,13 +182,13 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		mustOwner(t, f.mem, "owner@home")
-		begun := storeInvite(t, f.mem, access.RoleUser, nil)
+		begun := storeInvite(t, f.mem, userRights, nil)
 		cb := f.rig.inviteFlow(t, f.svc, begun)
-		mustUser(t, f.mem, invitedName, access.RoleUser)
+		mustUser(t, f.mem, invitedName, userRights)
 		if _, err := f.complete(t, localClient, cb); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("the callback after the name was taken = %v, want access.ErrTokenInvalid", err)
 		}
-		_, rec, err := inviteBegin(t, f.svc, localClient, storeInvite(t, f.mem, access.RoleUser, nil))
+		_, rec, err := inviteBegin(t, f.svc, localClient, storeInvite(t, f.mem, userRights, nil))
 		if !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("a begin of an invite whose name is taken = %v, want access.ErrTokenInvalid", err)
 		}

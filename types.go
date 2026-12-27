@@ -21,16 +21,6 @@ const (
 	MethodBypass       Method = "bypass"
 )
 
-// Role is a typed string identifying a user's authorization level.
-// Values outside the constants are app-defined.
-type Role string
-
-// User role constants.
-const (
-	RoleAdmin Role = "admin"
-	RoleUser  Role = "user"
-)
-
 // OIDCIdentity is an account's link to an identity provider. The zero
 // value means unlinked.
 type OIDCIdentity struct {
@@ -54,7 +44,6 @@ type User struct {
 	Username     string       `json:"username"`
 	DisplayName  string       `json:"display_name,omitempty"`
 	PasswordHash Hash         `json:"-"`
-	Role         Role         `json:"role"`
 	OIDC         OIDCIdentity `json:"-"`
 
 	// WebAuthnHandle is the account's WebAuthn user handle, which an
@@ -64,16 +53,20 @@ type User struct {
 	// field, because an authenticator may reveal it without verifying the user.
 	WebAuthnHandle []byte `json:"-"`
 
+	// Rights are the names of what the user may do, in the order of the app's
+	// list ([User.May]). An owner's count for nothing while Owner is set.
+	Rights []string `json:"rights,omitempty"`
+
 	ID int64 `json:"id"`
 	// RecoveryGeneration is raised by every change that ends the user's
 	// temporary-password sign-ins in progress: an issue, SetPassword, a
-	// role change (a single sign-on role sync's included), an owner or
+	// change of its RightUsers (a single sign-on sync's included), an owner or
 	// enabled-state change, a second-factor reset, and each finish of one.
 	// A device cookie seals it, so each raise also makes every browser a new
 	// one for binding a first second factor. A store keeps it as written.
 	RecoveryGeneration uint64 `json:"-"`
 	Enabled            bool   `json:"-"`
-	// Owner marks a break-glass account; an owner always has RoleAdmin.
+	// Owner marks a break-glass account; an owner has every right.
 	Owner bool `json:"-"`
 	// WaitingApproval marks a registration an admin has not approved yet;
 	// such an account is also not Enabled.
@@ -87,17 +80,18 @@ func (u *User) Clone() *User {
 	}
 	c := *u
 	c.WebAuthnHandle = slices.Clone(u.WebAuthnHandle)
+	c.Rights = slices.Clone(u.Rights)
 	return &c
 }
 
-// LogValue emits the id, username, role, owner and waiting flags, and
+// LogValue emits the id, username, rights, owner and waiting flags, and
 // presence markers for the password hash, the WebAuthn handle and the OIDC
 // link.
 func (u User) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.Int64("id", u.ID),
 		slog.String("username", u.Username),
-		slog.String("role", string(u.Role)),
+		slog.Any("rights", u.Rights),
 		slog.Bool("owner", u.Owner),
 		slog.Bool("waiting_approval", u.WaitingApproval),
 		slog.Bool("has_password", !u.PasswordHash.IsZero()),
@@ -313,7 +307,7 @@ type Key struct {
 	KeyPrefix    string   `json:"key_prefix"`
 	KeySuffix    string   `json:"key_suffix"`
 	Label        string   `json:"label"`
-	Scopes       []string `json:"scopes"` // opaque to the library; the app's vocabulary
+	Rights       []string `json:"rights"` // names of the app's list; each counts while UserID's user has it too
 	// LineageIDs is the key's ancestor path, fixed at mint: root first, the
 	// key's own ID last. A key minted by a key has its parent's path plus its
 	// own ID; a key a session or an out-of-band actor minted has its own ID
@@ -357,19 +351,19 @@ func (k *Key) Clone() *Key {
 		return nil
 	}
 	c := *k
-	c.Scopes = slices.Clone(k.Scopes)
+	c.Rights = slices.Clone(k.Rights)
 	c.LineageIDs = slices.Clone(k.LineageIDs)
 	return &c
 }
 
-// LogValue emits the id, user, prefix, suffix and scopes, never KeyHash.
+// LogValue emits the id, user, prefix, suffix and rights, never KeyHash.
 func (k Key) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.Int64("id", k.ID),
 		slog.Int64("user_id", k.UserID),
 		slog.String("prefix", k.KeyPrefix),
 		slog.String("suffix", k.KeySuffix),
-		slog.Any("scopes", k.Scopes),
+		slog.Any("rights", k.Rights),
 	)
 }
 
@@ -390,7 +384,9 @@ type OneTimeToken struct {
 	ID        string // 128-bit random hex; the handle a listed token is withdrawn by
 	Hash      Hash   `json:"-"`
 	Purpose   TokenPurpose
-	Role      Role // PurposeInvite only: the role the invited account receives
+	// Rights are what the account a PurposeInvite token creates may do; nil
+	// for every other purpose.
+	Rights []string
 	// Username is the canonical name of the account a PurposeInvite token
 	// creates; empty for every other purpose.
 	Username string
@@ -399,6 +395,12 @@ type OneTimeToken struct {
 	// expires no later than that key, dies with it, and is re-checked
 	// against it when used.
 	IssuedByKey int64
+}
+
+// Clone returns a deep copy.
+func (t OneTimeToken) Clone() OneTimeToken { //nolint:gocritic // hugeParam: a value type's method
+	t.Rights = slices.Clone(t.Rights)
+	return t
 }
 
 // LogValue emits the ID, purpose, issuer key and expiry, never Hash.
@@ -413,7 +415,7 @@ func (t OneTimeToken) LogValue() slog.Value {
 
 // NewOneTimeToken mints a 256-bit token expiring ttl after now, with a
 // fresh ID. Store only the record; hand out only the plaintext.
-// IssuedByKey, Role and Username are left for the issuer to set.
+// IssuedByKey, Rights and Username are left for the issuer to set.
 func NewOneTimeToken(purpose TokenPurpose, ttl time.Duration, now time.Time) (plaintext Secret, rec OneTimeToken) {
 	plaintext, hash := GenerateOpaqueToken()
 	return plaintext, OneTimeToken{
