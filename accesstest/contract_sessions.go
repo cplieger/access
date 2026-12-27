@@ -71,11 +71,12 @@ func present(t *testing.T, s DirectStore, sessions ...*access.Session) []bool {
 
 func (c *contract) cleanupExpired(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
+	one, two := mustUser(t, s, fresh("one")).ID, mustUser(t, s, fresh("two")).ID
 	now := epoch.Add(48 * time.Hour)
-	idle := expiredSession(1, now)
-	absolute := newSession(1, now.Add(-time.Minute))
+	idle := expiredSession(one, now)
+	absolute := newSession(one, now.Add(-time.Minute))
 	absolute.CreatedAt = now.Add(-cleanupTimeouts.Absolute - time.Minute)
-	live := newSession(2, now.Add(-time.Minute))
+	live := newSession(two, now.Add(-time.Minute))
 	for _, sess := range []*access.Session{idle, absolute, live} {
 		mustSession(t, s, sess)
 	}
@@ -103,15 +104,16 @@ func (c *contract) cleanupExpired(t *testing.T) {
 
 func (c *contract) cleanupCaps(t *testing.T) {
 	s := c.store(t)
+	one := mustUser(t, s, fresh("one")).ID
 	now := epoch.Add(30 * 24 * time.Hour)
 	week := access.SessionTimeouts{Idle: 7 * 24 * time.Hour, Absolute: 7 * 24 * time.Hour}
 	idleCap := func(idle time.Duration) *access.Session {
-		sess := newSession(1, now.Add(-idle))
+		sess := newSession(one, now.Add(-idle))
 		sess.CreatedAt, sess.IdleCap = now.Add(-time.Hour), 30*time.Minute
 		return sess
 	}
 	absoluteCap := func(age time.Duration) *access.Session {
-		sess := newSession(1, now.Add(-time.Minute))
+		sess := newSession(one, now.Add(-time.Minute))
 		sess.CreatedAt, sess.AbsoluteCap = now.Add(-age), 12*time.Hour
 		return sess
 	}
@@ -135,17 +137,18 @@ func (c *contract) deletedSet(t *testing.T, reopen bool) {
 		c.needReopen(t, "rule 14 (deleted set across a reopen)")
 	}
 	s := c.store(t)
+	one, two := mustUser(t, s, fresh("one")).ID, mustUser(t, s, fresh("two")).ID
 	t1 := epoch.Add(48 * time.Hour)
 	t2 := t1.Add(time.Hour)
-	a := expiredSession(1, t1)
-	b := newSession(2, t1.Add(-30*time.Minute))
-	cs := newSession(2, t1.Add(50*time.Minute))
+	a := expiredSession(one, t1)
+	b := newSession(two, t1.Add(-30*time.Minute))
+	cs := newSession(two, t1.Add(50*time.Minute))
 	for _, sess := range []*access.Session{a, b, cs} {
 		sess.CreatedAt = t1.Add(-3 * time.Hour)
 		mustSession(t, s, sess)
 	}
 	remaining := func(when string, want ...*access.Session) {
-		if got, w := sessionIDs(t, s, 1, 2), idsOf(want); !slices.Equal(got, w) {
+		if got, w := sessionIDs(t, s, one, two), idsOf(want); !slices.Equal(got, w) {
 			t.Errorf("%s: sessions left %v, want %v", when, got, w)
 		}
 	}
@@ -191,14 +194,15 @@ func idsOf(sessions []*access.Session) []string {
 
 func (c *contract) cleanupBound(t *testing.T) {
 	s := c.store(t)
+	one, two := mustUser(t, s, fresh("one")).ID, mustUser(t, s, fresh("two")).ID
 	now := epoch.Add(48 * time.Hour)
 	expired := make([]*access.Session, 0, 5)
 	for i := range 5 {
-		sess := expiredSession(int64(1+i%2), now)
+		sess := expiredSession([]int64{one, two}[i%2], now)
 		mustSession(t, s, sess)
 		expired = append(expired, sess)
 	}
-	live := newSession(1, now)
+	live := newSession(one, now)
 	mustSession(t, s, live)
 	refs, err := s.CleanupExpiredSessions(t.Context(), now, cleanupTimeouts, 0)
 	if got := present(t, s, slices.Concat(expired, []*access.Session{live})...); len(refs) != 0 || slices.Contains(got, false) {
@@ -257,10 +261,11 @@ func raceRotate(t *testing.T, s DirectStore, sess *access.Session, now time.Time
 
 func (c *contract) cleanupRace(t *testing.T, arm raceArm) {
 	s := c.store(t)
+	one := mustUser(t, s, fresh("one")).ID
 	now := epoch.Add(48 * time.Hour)
 	window, stepped := storeOf(s).(cleanupWindow)
 	for round := range rounds {
-		sess := expiredSession(1, now)
+		sess := expiredSession(one, now)
 		mustSession(t, s, sess)
 		var refs []access.SessionRef
 		var cleanErr, checkErr error
@@ -322,10 +327,11 @@ func (c *contract) cleanupRerun(t *testing.T) {
 // sessions and eight Updates whose callbacks fail.
 func rerunRound(t *testing.T, s DirectStore, f DurabilityFaults, round int) {
 	t.Helper()
+	one, two := mustUser(t, s, fresh("one")).ID, mustUser(t, s, fresh("two")).ID
 	const failing = 8
 	ctx := t.Context()
 	now := epoch.Add(48 * time.Hour)
-	three := []*access.Session{expiredSession(1, now), expiredSession(1, now), expiredSession(2, now)}
+	three := []*access.Session{expiredSession(one, now), expiredSession(one, now), expiredSession(two, now)}
 	for _, sess := range three {
 		mustSession(t, s, sess)
 	}
@@ -382,7 +388,8 @@ func readSession(t *testing.T, s DirectStore, h access.Hash) *access.Session {
 
 func (c *contract) activitySession(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
-	sess := newSession(1, epoch)
+	one := mustUser(t, s, fresh("one")).ID
+	sess := newSession(one, epoch)
 	mustSession(t, s, sess)
 	steps := []struct {
 		act    access.SessionActivity
@@ -406,7 +413,8 @@ func (c *contract) activitySession(t *testing.T) {
 
 func (c *contract) activityKey(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
-	k := newKey(1)
+	one := mustUser(t, s, fresh("one")).ID
+	k := newKey(one)
 	mustKey(t, s, k)
 	for _, at := range []time.Time{epoch.Add(30 * time.Minute), epoch} {
 		if err := s.TouchAPIKey(ctx, k.ID, k.KeyHash, at); err != nil {
@@ -420,7 +428,8 @@ func (c *contract) activityKey(t *testing.T) {
 
 func (c *contract) activityRotation(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
-	sess := newSession(1, epoch)
+	one := mustUser(t, s, fresh("one")).ID
+	sess := newSession(one, epoch)
 	mustSession(t, s, sess)
 	if err := s.UpdateSessionActivity(ctx, sess.TokenHash, access.SessionActivity{At: epoch.Add(30 * time.Minute), IP: ipB}); err != nil {
 		t.Fatalf("UpdateSessionActivity: %v", err)
@@ -439,7 +448,8 @@ func (c *contract) activityRotation(t *testing.T) {
 // account does to lower a session's caps.
 func (c *contract) activityRotationInPlace(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
-	sess := newSession(1, epoch)
+	one := mustUser(t, s, fresh("one")).ID
+	sess := newSession(one, epoch)
 	sess.IdleCap, sess.AbsoluteCap = 2*time.Hour, 48*time.Hour
 	mustSession(t, s, sess)
 	if err := s.UpdateSessionActivity(ctx, sess.TokenHash, access.SessionActivity{At: epoch.Add(30 * time.Minute), IP: ipB}); err != nil {
@@ -462,7 +472,8 @@ func (c *contract) activityRotationInPlace(t *testing.T) {
 func (c *contract) activityConcurrent(t *testing.T) {
 	const writers = 32
 	s, ctx := c.store(t), t.Context()
-	sess, k := newSession(1, epoch), newKey(1)
+	one := mustUser(t, s, fresh("one")).ID
+	sess, k := newSession(one, epoch), newKey(one)
 	mustSession(t, s, sess)
 	mustKey(t, s, k)
 	order := rand.New(rand.NewPCG(21, 21)).Perm(writers) //nolint:gosec // G404: a reproducible shuffle, not a secret

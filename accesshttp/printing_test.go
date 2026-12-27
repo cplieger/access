@@ -326,13 +326,19 @@ func TestPrintingInventory(t *testing.T) {
 // the verifiers log their failed-write WARN.
 type failingActivity struct{ account.Store }
 
+func (s failingActivity) Update(ctx context.Context, fn func(account.Tx) error) error {
+	return s.Store.Update(ctx, func(tx account.Tx) error { return fn(failingActivityTx{tx}) })
+}
+
+type failingActivityTx struct{ account.Tx }
+
 var errActivityWrite = errors.New("activity write failed")
 
-func (failingActivity) UpdateSessionActivity(context.Context, access.Hash, access.SessionActivity) error {
+func (failingActivityTx) UpdateSessionActivity(context.Context, access.Hash, access.SessionActivity) error {
 	return errActivityWrite
 }
 
-func (failingActivity) TouchAPIKey(context.Context, int64, access.Hash, time.Time) error {
+func (failingActivityTx) TouchAPIKey(context.Context, int64, access.Hash, time.Time) error {
 	return errActivityWrite
 }
 

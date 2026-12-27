@@ -219,7 +219,8 @@ func (c *contract) ownPasskey(t *testing.T) {
 
 func (c *contract) ownSession(t *testing.T) {
 	s := c.store(t)
-	sess := newSession(1, epoch)
+	one := mustUser(t, s, fresh("one")).ID
+	sess := newSession(one, epoch)
 	sess.Label = "laptop"
 	mustSession(t, s, sess)
 	sess.Label = mutated
@@ -311,25 +312,28 @@ func dupCredential(t *testing.T, s DirectStore) (got, want error) {
 }
 
 func dupKeyHash(t *testing.T, s DirectStore) (got, want error) {
-	k := newKey(1)
+	one := mustUser(t, s, fresh("one")).ID
+	k := newKey(one)
 	mustKey(t, s, k)
-	again := newKey(1)
+	again := newKey(one)
 	again.KeyHash = k.KeyHash
 	return s.CreateAPIKey(t.Context(), again), nil
 }
 
 func dupSessionHash(t *testing.T, s DirectStore) (got, want error) {
-	a := newSession(1, epoch)
+	one := mustUser(t, s, fresh("one")).ID
+	a := newSession(one, epoch)
 	mustSession(t, s, a)
-	b := newSession(1, epoch)
+	b := newSession(one, epoch)
 	b.TokenHash = a.TokenHash
 	return s.CreateSession(t.Context(), b), nil
 }
 
 func dupSessionID(t *testing.T, s DirectStore) (got, want error) {
-	a := newSession(1, epoch)
+	one := mustUser(t, s, fresh("one")).ID
+	a := newSession(one, epoch)
 	mustSession(t, s, a)
-	b := newSession(1, epoch)
+	b := newSession(one, epoch)
 	b.ID = a.ID
 	return s.CreateSession(t.Context(), b), nil
 }

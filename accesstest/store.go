@@ -382,20 +382,12 @@ func (t *memTx) SessionsByUserID(_ context.Context, userID int64) ([]access.Sess
 	return out, nil
 }
 
-// activity applies rule 21 and reports whether it wrote.
-func (t *memTx) activity(tokenHash access.Hash, act access.SessionActivity) bool {
-	key := tokenHash.Key()
-	s, ok := t.s.sessions[key]
-	if !ok || !act.At.After(s.LastActivity) {
-		return false
-	}
-	s.LastActivity, s.LastIP = act.At, act.IP
-	t.s.sessions[key] = s
-	return true
-}
-
 func (t *memTx) UpdateSessionActivity(_ context.Context, tokenHash access.Hash, act access.SessionActivity) error {
-	t.activity(tokenHash, act)
+	key := tokenHash.Key()
+	if s, ok := t.s.sessions[key]; ok && act.At.After(s.LastActivity) {
+		s.LastActivity, s.LastIP = act.At, act.IP
+		t.s.sessions[key] = s
+	}
 	return nil
 }
 
@@ -706,19 +698,11 @@ func (t *memTx) DeleteUserAPIKeys(_ context.Context, userID int64) ([]int64, err
 	return t.deleteUserKeys(userID), nil
 }
 
-// touch applies rule 21 to a key and reports whether it wrote.
-func (t *memTx) touch(keyID int64, hash access.Hash, at time.Time) bool {
-	k, ok := t.s.keys[keyID]
-	if !ok || !k.KeyHash.Equal(hash) || !at.After(k.LastUsedAt) {
-		return false
-	}
-	k.LastUsedAt = at
-	t.s.keys[keyID] = k
-	return true
-}
-
 func (t *memTx) TouchAPIKey(_ context.Context, keyID int64, hash access.Hash, at time.Time) error {
-	t.touch(keyID, hash, at)
+	if k, ok := t.s.keys[keyID]; ok && k.KeyHash.Equal(hash) && at.After(k.LastUsedAt) {
+		k.LastUsedAt = at
+		t.s.keys[keyID] = k
+	}
 	return nil
 }
 
@@ -790,24 +774,14 @@ func (t *memTx) OneTimeTokenByHash(_ context.Context, hash access.Hash) (access.
 	return tok, ok, nil
 }
 
-// consume deletes hash's token and returns it when it is live at now; it
-// reports whether it deleted one.
-func (t *memTx) consume(hash access.Hash, now time.Time) (tok access.OneTimeToken, found, deleted bool) {
+func (t *memTx) ConsumeOneTimeToken(_ context.Context, hash access.Hash, now time.Time) (access.OneTimeToken, bool, error) {
 	key := hash.Key()
 	tok, ok := t.s.tokens[key]
-	if !ok {
-		return access.OneTimeToken{}, false, false
-	}
 	delete(t.s.tokens, key)
-	if !tok.ExpiresAt.After(now) {
-		return access.OneTimeToken{}, false, true
+	if !ok || !tok.ExpiresAt.After(now) {
+		return access.OneTimeToken{}, false, nil
 	}
-	return tok, true, true
-}
-
-func (t *memTx) ConsumeOneTimeToken(_ context.Context, hash access.Hash, now time.Time) (access.OneTimeToken, bool, error) {
-	tok, found, _ := t.consume(hash, now)
-	return tok, found, nil
+	return tok, true, nil
 }
 
 func (t *memTx) deleteTokens(match func(access.OneTimeToken) bool) int {

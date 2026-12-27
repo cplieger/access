@@ -157,6 +157,7 @@ func (c *contract) listTOTP(t *testing.T) {
 	for i := range users {
 		users[i] = mustUser(t, s, fresh("list"))
 	}
+	slices.SortFunc(users, func(a, b *access.User) int { return cmp.Compare(a.ID, b.ID) })
 	written := map[int64]access.TOTP{}
 	for i, u := range []*access.User{users[2], users[0], users[4], users[1], users[3]} {
 		rec := newTOTP(u.ID, i)
@@ -219,6 +220,9 @@ func (c *contract) waitingUsers(t *testing.T) {
 	check(t, "CreateUser", s.CreateUser(ctx, disabled))
 	tieFirst := waiting("tie-first", epoch.Add(time.Hour))
 	tieSecond := waiting("tie-second", epoch.Add(time.Hour))
+	if tieSecond.ID < tieFirst.ID {
+		tieFirst, tieSecond = tieSecond, tieFirst
+	}
 	ids := func(limit int) []int64 {
 		t.Helper()
 		us, err := s.UsersWaiting(ctx, limit)
