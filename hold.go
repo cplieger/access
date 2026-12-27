@@ -88,21 +88,6 @@ func (a *Authenticator) register(ctx context.Context, p Principal, admit func(Pr
 	return h, q, nil
 }
 
-// admits is the refusal of q, checked and about to be held for h's user and,
-// when done is not nil, for the lifetime it ends.
-func (h *hold) admits(q *Principal, done <-chan struct{}) error {
-	if err := lapse(q, h.a.sessions.now(), true); err != nil {
-		return err
-	}
-	if err := h.admit(*q); err != nil {
-		return err
-	}
-	if userOf(q) != h.entry.UserID || isClosed(done) {
-		return holdEnded(ErrUnauthenticated)
-	}
-	return nil
-}
-
 // isClosed reports whether done is closed; a nil one never is.
 func isClosed(done <-chan struct{}) bool {
 	select {
@@ -155,6 +140,21 @@ type hold struct {
 	// lifetime marks a principal held for its verifier's lifetime, which
 	// nothing rechecks.
 	lifetime bool
+}
+
+// admits is the refusal of q, checked and about to be held for h's user and,
+// when done is not nil, for the lifetime it ends.
+func (h *hold) admits(q *Principal, done <-chan struct{}) error {
+	if err := lapse(q, h.a.sessions.now(), true); err != nil {
+		return err
+	}
+	if err := h.admit(*q); err != nil {
+		return err
+	}
+	if userOf(q) != h.entry.UserID || isClosed(done) {
+		return holdEnded(ErrUnauthenticated)
+	}
+	return nil
 }
 
 // check is p checked again: by Recheck, or for a lifetime hold by grant
