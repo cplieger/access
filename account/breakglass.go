@@ -9,19 +9,15 @@ import (
 
 // breakGlassIn reports whether u, read through tx under r, holds the
 // break-glass path once gone is gone: a password that signs in
-// (availability) or a live temporary password, whose ticket binds the rest
-// on any browser, and a second factor (factorUsableIn) where that password's
+// (availability) or a live temporary password (temporaryPathIn), whose
+// ticket binds the rest on any browser, and a second factor (factorUsableIn) where that password's
 // sign-in asks for one: under Rules.RequireSecondFactor, or for a TOTP record
 // u holds while TOTP is on.
 // A passkey never counts: WebAuthn refuses an IP address as a relying-party
 // ID (WebAuthn Level 3, RP ID), and the break-glass address is one.
 func (s *Service) breakGlassIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone ...access.Method) (bool, error) {
-	temp, found, err := tx.TemporaryPasswordByUserID(ctx, u.ID)
-	switch {
-	case err != nil:
-		return false, err
-	case found && !temp.Dormant && temp.ExpiresAt.After(s.now()):
-		return true, nil
+	if path, err := s.temporaryPathIn(ctx, tx, r, u); err != nil || path {
+		return path, err
 	}
 	var without credential
 	if slices.Contains(gone, access.MethodPassword) {
@@ -43,6 +39,21 @@ func (s *Service) breakGlassIn(ctx context.Context, tx Tx, r opRules, u *access.
 		}
 	}
 	return s.factorUsableIn(ctx, tx, u, gone)
+}
+
+// temporaryPathIn reports whether u holds a live temporary password that
+// signs in, not locked in both trust contexts, and whose next step offers a
+// password at the break-glass address, where no passkey works.
+func (s *Service) temporaryPathIn(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) {
+	temp, found, err := tx.TemporaryPasswordByUserID(ctx, u.ID)
+	if err != nil || !found || temp.Dormant || !temp.ExpiresAt.After(s.now()) {
+		return false, err
+	}
+	next, err := s.methodsWhere(ctx, tx, r, u, false, NextSetCredential)
+	if err != nil || !slices.Contains(next, access.MethodPassword) {
+		return false, err
+	}
+	return s.passwordSignsIn(ctx, tx, u)
 }
 
 // factorUsableIn reports whether, leaving out gone, u holds a TOTP record
@@ -114,9 +125,10 @@ func (s *Service) guardBreakGlass(ctx context.Context, tx Tx, r opRules, u *acce
 // password that signs in plus, under RequireSecondFactor or with an
 // authenticator app on record, an app that can check a code or a recovery
 // code; never a passkey), read through tx: the Store or the app's own
-// Update. While any lacks it, the app shows the host remediation, an
-// admin-channel temporary password, and is not ready. ErrServiceClosed, the
-// Rules' error, or the store's.
+// Update. While any lacks it, the app is not ready and shows the host
+// remediation, an admin-channel temporary password, or the change of Rules
+// CheckRules names where no owner could hold the path. ErrServiceClosed,
+// the Rules' error, or the store's.
 func (s *Service) BreakGlass(ctx context.Context, tx Tx) ([]int64, error) {
 	r, err := s.begin()
 	if err != nil {
@@ -183,6 +195,46 @@ func (s *Service) losesBreakGlass(ctx context.Context, tx Tx, cur, next opRules,
 	return s.breakGlassIn(ctx, tx, cur, u)
 }
 
+// noPathReason is CheckRules' Reason for rules under which no owner could
+// hold the break-glass path (noPathField).
+const noPathReason = "no owner could hold the break-glass path: a password that signs in, with an authenticator app or a recovery code under RequireSecondFactor"
+
+// The Rules fields that can take the break-glass path.
+const (
+	fieldRequireSecondFactor  = "RequireSecondFactor"
+	fieldDisablePasswordLogin = "DisablePasswordLogin"
+	fieldDisableTOTP          = "DisableTOTP"
+)
+
+// noPathField is the field of next under which no owner could hold the
+// break-glass path, whatever it holds, or "": DisablePasswordLogin, or
+// RequireSecondFactor with TOTP off (DisableTOTP) or unwired (named
+// RequireSecondFactor). Of the fields that hold, it names the one the save
+// from cur turns on (breakGlassField), else the first in the slice's order.
+func (s *Service) noPathField(cur, next opRules) string {
+	held := map[string]bool{fieldDisablePasswordLogin: next.DisablePasswordLogin}
+	if next.RequireSecondFactor && !s.totpOn(next) {
+		held[fieldRequireSecondFactor], held[fieldDisableTOTP] = true, next.DisableTOTP
+	}
+	if field := breakGlassField(&cur.Rules, &next.Rules); held[field] {
+		return field
+	}
+	for _, field := range []string{fieldDisablePasswordLogin, fieldDisableTOTP, fieldRequireSecondFactor} {
+		if held[field] {
+			return field
+		}
+	}
+	return ""
+}
+
+// logNoPath is New's one ERROR while r leaves no owner the break-glass
+// path, naming the field to change.
+func (s *Service) logNoPath(r opRules) {
+	if field := s.noPathField(r, r); field != "" {
+		s.logger().Error("account: the rules leave no owner the break-glass path, a password that signs in, with an authenticator app or a recovery code under RequireSecondFactor; change the rules", "field", field)
+	}
+}
+
 // breakGlassField is the Rules field whose change from cur to next can
 // take the break-glass path: the first of RequireSecondFactor,
 // DisablePasswordLogin and DisableTOTP that next turns on, else
@@ -190,11 +242,11 @@ func (s *Service) losesBreakGlass(ctx context.Context, tx Tx, cur, next opRules,
 func breakGlassField(cur, next *Rules) string {
 	switch {
 	case next.RequireSecondFactor && !cur.RequireSecondFactor:
-		return "RequireSecondFactor"
+		return fieldRequireSecondFactor
 	case next.DisablePasswordLogin && !cur.DisablePasswordLogin:
-		return "DisablePasswordLogin"
+		return fieldDisablePasswordLogin
 	case next.DisableTOTP && !cur.DisableTOTP:
-		return "DisableTOTP"
+		return fieldDisableTOTP
 	}
 	return "MethodUsable"
 }

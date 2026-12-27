@@ -282,7 +282,7 @@ func (s *Service) AdminRelinkOIDC(ctx context.Context, a Actor, userID int64, in
 		if writeErr := s.unlinkWriteIn(ctx, tx, j, a, target); writeErr != nil {
 			return writeErr
 		}
-		return s.issueWriteIn(ctx, tx, j, a, target, iss, mode)
+		return s.issueWriteIn(ctx, tx, j, r, a, target, iss, mode)
 	})
 	if err != nil {
 		return IssuedTemporaryPassword{}, err

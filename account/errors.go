@@ -109,7 +109,8 @@ var (
 	// a second factor the user cannot bind or does not hold.
 	ErrSecondFactorRequired = errors.New("account: a second factor is required")
 	// ErrNoUsableMethod is a sign-in whose next step the app's rules allow
-	// no method for, so the account can take no step this app allows.
+	// no method for, so the account can take no step this app allows, and a
+	// temporary password's issue that would lead to such a step.
 	ErrNoUsableMethod = errors.New("account: this app allows no method this sign-in's next step needs")
 	// ErrEnrolNeedsKnownDevice is a password sign-in that would bind the
 	// account's first second factor from a device no secure sign-in of it

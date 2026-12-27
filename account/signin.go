@@ -165,8 +165,13 @@ func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access
 // leads to is not empty. Under the rule a set password must still enrol, so
 // it needs that enrolment too.
 func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, next Next) ([]access.Method, error) {
+	return s.methodsWhere(ctx, tx, r, u, r.passkeyOffered(page), next)
+}
+
+// methodsWhere is appMethods at a page where passkeys are offered or not.
+func (s *Service) methodsWhere(ctx context.Context, tx Tx, r opRules, u *access.User, offered bool, next Next) ([]access.Method, error) {
 	rpID := r.rpID()
-	passkeys := r.passkeyOffered(page) && passkeysAllowed(ctx, tx, r.Rules, rpID, u)
+	passkeys := offered && passkeysAllowed(ctx, tx, r.Rules, rpID, u)
 	var enrol []access.Method
 	if s.totpOn(r) {
 		enrol = append(enrol, access.MethodTOTP)

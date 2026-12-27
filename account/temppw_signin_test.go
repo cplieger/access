@@ -195,13 +195,15 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 			t.Errorf("an unknown name under DisablePasswordLogin = %v, want ErrInvalidCredentials", err)
 		}
 	})
-	// With no relying party published, a temporary password under
-	// DisablePasswordLogin answers no_usable_method with its record live.
+	// With no relying party published, a temporary password issued before
+	// DisablePasswordLogin came on answers no_usable_method with its record
+	// live.
 	t.Run("no_relying_party_password_login_off", func(t *testing.T) {
 		t.Parallel()
-		f, alice, secret := setup(t, account.Rules{DisablePasswordLogin: true}, func(c *account.Config) {
+		f, alice, secret := setup(t, account.Rules{}, func(c *account.Config) {
 			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return nil })
 		})
+		f.set(account.Rules{DisablePasswordLogin: true})
 		if _, err := f.step1(t.Context(), localClient, "alice", secret); !errors.Is(err, account.ErrNoUsableMethod) {
 			t.Errorf("step 1 = %v, want ErrNoUsableMethod", err)
 		}
@@ -209,12 +211,13 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 			t.Error("a secure no_usable_method deleted the record")
 		}
 	})
-	// Under the rule with DisableTOTP on and passkeys refused, a secure
-	// temporary password answers no_usable_method at step 1 with its record
+	// Under the rule with DisableTOTP on and passkeys refused since the
+	// issue, a secure temporary password answers no_usable_method at step 1 with its record
 	// live, and the refusal still resets the password failure count.
 	t.Run("rule_no_way_to_enrol", func(t *testing.T) {
 		t.Parallel()
-		f, alice, secret := setup(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true, MethodUsable: refusePasskeys}, nil)
+		f, alice, secret := setup(t, account.Rules{}, nil)
+		f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true, MethodUsable: refusePasskeys})
 		f.failN(t, localClient, "alice", 2)
 		if _, err := f.step1(t.Context(), localClient, "alice", secret); !errors.Is(err, account.ErrNoUsableMethod) {
 			t.Errorf("step 1 = %v, want ErrNoUsableMethod", err)

@@ -4,6 +4,16 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Settings and temporary passwords that lock an owner out are refused
+
+An owner signs in with a password while the identity provider or the proxy is down. Some settings left no owner that way, and a temporary password could clear an owner's account and lead nowhere.
+
+- `Service.CheckRules` refuses `DisablePasswordLogin`, and `RequireSecondFactor` with authenticator apps off or `Config.TOTP` unset, whatever the owners hold. The `*RulesError` names the field, with the reason that no owner could hold the break-glass path. An app that offers one of these switches takes it away, or shows the refusal. To send everybody but the owners through the provider, use the mode `SSOOnly`.
+- `New` still starts under such rules and logs one ERROR that names the field.
+- `SetTemporaryPassword` and `AdminRelinkOIDC` answer `account.ErrNoUsableMethod` and change nothing when the step after the temporary password could offer no method. For an owner that is whenever `DisablePasswordLogin` is on: turn it off before you issue.
+- A temporary password counts as an owner's way in only while it is not locked and its next step can set a password.
+- A disabled owner under `SSOOnly` gets a temporary password that signs in, so that the account can be enabled again.
+
 ## Small repairs to sign-in and to the config checks
 
 - `ratelimit.New` refuses a `Devices` that holds no key, the zero `access.Sealer`, and `oidc.Config.Validate` and `NewProvider` refuse such a `FlowSealer`. Before, the app crashed: at its first device cookie, or inside the OIDC check itself.

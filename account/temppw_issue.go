@@ -46,7 +46,8 @@ type IssuedTemporaryPassword struct {
 // SetTemporaryPassword issues userID a temporary password, returned to show
 // once, for an out-of-band actor only (out_of_band_only before any store
 // call), under OpSetTemporaryPassword; a linked dormant user is
-// ErrSSOLinked. Its one Update replaces any record, clears with their locks
+// ErrSSOLinked, and one whose next step could offer no method under the
+// Rules ErrNoUsableMethod, each with nothing written. Its one Update replaces any record, clears with their locks
 // or, for a dormant user, keeps with their locks (Dormant) the password, TOTP
 // and recovery code, applies the options, and ends sessions.
 func (s *Service) SetTemporaryPassword(ctx context.Context, a Actor, userID int64, in TemporaryPasswordOptions) (IssuedTemporaryPassword, error) {
@@ -54,7 +55,7 @@ func (s *Service) SetTemporaryPassword(ctx context.Context, a Actor, userID int6
 	if err != nil {
 		return IssuedTemporaryPassword{}, err
 	}
-	err = s.change(ctx, by(a), func(tx Tx, j *journal) error { return s.issueTemporaryIn(ctx, tx, j, a, userID, iss) })
+	err = s.change(ctx, by(a), func(tx Tx, j *journal) error { return s.issueTemporaryIn(ctx, tx, j, r, a, userID, iss) })
 	if err != nil {
 		return IssuedTemporaryPassword{}, err
 	}
@@ -105,7 +106,7 @@ type tempIssue struct {
 // issueTemporaryIn is SetTemporaryPassword's change: the actor's
 // authority, the mode's refusal of a linked dormant user, then
 // issueWriteIn.
-func (s *Service) issueTemporaryIn(ctx context.Context, tx Tx, j *journal, a Actor, userID int64, iss *tempIssue) error {
+func (s *Service) issueTemporaryIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64, iss *tempIssue) error {
 	target, err := s.adminTargetIn(ctx, tx, OpSetTemporaryPassword, a, userID)
 	if err != nil {
 		return err
@@ -114,17 +115,26 @@ func (s *Service) issueTemporaryIn(ctx context.Context, tx Tx, j *journal, a Act
 	if err != nil {
 		return err
 	}
-	if mode.dormantFor(target) && !target.OIDC.IsZero() {
+	if mode.dormantFor(asEnabled(target)) && !target.OIDC.IsZero() {
 		return refuse(ErrSSOLinked)
 	}
-	return s.issueWriteIn(ctx, tx, j, a, target, iss, mode)
+	return s.issueWriteIn(ctx, tx, j, r, a, target, iss, mode)
+}
+
+// asEnabled is u as it is once enabled: an issue judges a disabled account so,
+// since a disabled owner is recovered before it is enabled.
+func asEnabled(u *access.User) *access.User {
+	on := u.Clone()
+	on.Enabled = true
+	return on
 }
 
 // issueWriteIn is an issue's writes for target as tx holds it under the
 // stored mode: target with its RecoveryGeneration raised, the record and its
-// arm's writes.
-func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, a Actor, target *access.User, iss *tempIssue, mode SSOMode) error {
-	dormant := mode.dormantFor(target)
+// arm's writes. A target whose next step could offer no method is a refused
+// ErrNoUsableMethod.
+func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, target *access.User, iss *tempIssue, mode SSOMode) error {
+	dormant := mode.dormantFor(asEnabled(target))
 	endRecoveries(target)
 	target.UpdatedAt = s.now()
 	if err := tx.UpdateUser(ctx, target); err != nil {
@@ -141,6 +151,13 @@ func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, a Actor, 
 	if !dormant {
 		if err := s.clearLocalIn(ctx, tx, target); err != nil {
 			return err
+		}
+		next, err := s.methodsWhere(ctx, tx, r, asEnabled(target), r.passkeysOn, NextSetCredential)
+		if err != nil {
+			return err
+		}
+		if len(next) == 0 {
+			return refuse(ErrNoUsableMethod)
 		}
 	}
 	return s.revokeForIssueIn(ctx, tx, j, target, iss.opts, actor)
