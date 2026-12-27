@@ -175,6 +175,9 @@ func (h *Handler) prepare(c *call) error {
 	}
 	r, p, guardErr := h.guard(c.r, c.desc)
 	c.r, c.p = r, p
+	if p.IsSession() {
+		h.speaksFor(c, p.User, false)
+	}
 	if guardErr != nil {
 		return guardErr
 	}
@@ -197,12 +200,8 @@ func (h *Handler) prepare(c *call) error {
 	return nil
 }
 
-// admitCaller names the account of c's session to Answering, then asks the
-// AdmitCaller hook.
+// admitCaller asks the AdmitCaller hook about c's caller.
 func (h *Handler) admitCaller(c *call) error {
-	if c.p.IsSession() {
-		h.speaksFor(c, c.p.User)
-	}
 	if h.caller == nil {
 		return nil
 	}
@@ -213,10 +212,10 @@ func (h *Handler) admitCaller(c *call) error {
 }
 
 // speaksFor tells the app whose account c's answer speaks for, nil for
-// nobody's.
-func (h *Handler) speaksFor(c *call, u *access.User) {
+// nobody's, and whether this request changed who that is.
+func (h *Handler) speaksFor(c *call, u *access.User, changed bool) {
 	if h.answering != nil {
-		h.answering(c.r, u)
+		h.answering(c.r, u, changed)
 	}
 }
 
@@ -316,9 +315,10 @@ func (h *Handler) hookRefusal(c *call, err error, declared []access.Code) access
 		if ae.RetryAfter > 0 {
 			e.RetryAfter = ae.RetryAfter
 		}
+		e.Fields = ae.Fields
 		return e
 	case ae.Status >= 400 && ae.Status <= 599:
-		return access.Error{Status: ae.Status, Code: ae.Code, Detail: ae.Detail, Reason: ae.Reason, RetryAfter: ae.RetryAfter, Err: cause}
+		return access.Error{Status: ae.Status, Code: ae.Code, Detail: ae.Detail, Reason: ae.Reason, RetryAfter: ae.RetryAfter, Fields: ae.Fields, Err: cause}
 	}
 	h.log().ErrorContext(c.r.Context(), "accesshttp: hook refusal outside its codes", "route", c.desc.Name, "err_class", errclass.Of(err))
 	return access.NewError(access.CodeInternalError, "", cause)

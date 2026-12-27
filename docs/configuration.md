@@ -505,7 +505,7 @@ The library adds no vendor prefixes, since no list could be complete. A peer beh
 | `AdmitCodes` | Every code `Admit` answers, required with `Admit`; each joins every route's `Codes` | nil |
 | `AdmitCaller` | `func(r *http.Request, route string, p access.Principal) error`, run on every route that admits a caller, and on `authLogout` for the session it ends, with that principal, before the path value, query or body is read, described below | nil: none |
 | `AdmitCallerCodes` | Every code `AdmitCaller` answers, required with it; each joins the `Codes` of every route it runs on | nil |
-| `Answering` | `func(r *http.Request, u *access.User)`, told whose account the answer speaks for before its first byte, described below | nil: none |
+| `Answering` | `func(r *http.Request, u *access.User, changed bool)`, told whose account the answer speaks for before its first byte, described below | nil: none |
 | `Pages` | Your own account pages the two `.well-known` routes name: `ChangePassword`, `PasskeyEnroll` and `PasskeyManage`, each a local absolute path such as `/account/password` (`/` first, not `//`, RFC 3986 path characters other than `%`, so no scheme, host, query or fragment), described below | empty: each route or member left out |
 | `Logger` | The `*slog.Logger`. A contract break logs at ERROR with the route, the code and the error's Go type as `err_class`, never its text; an `Authenticate` error logs as on a gate row ([The classes](gate.md#the-classes)) | `slog.Default()` at each call |
 
@@ -533,7 +533,7 @@ cfg.AdmitCodes = []access.Code{access.CodePasswordLoginDisabled}
 
 One public route asks it: `authLogout`, for the session it is about to end, so that a page one person left open never signs out the next. No other public route does. A sign-in, a first setup and an accepted invite prove who is there by themselves, end the session the browser had before, and name the new person to `Answering`. The single sign-on callback is a navigation, which carries no header of a page, and finishes a link or a step-up only on the session that began it.
 
-`Answering` is for a header that tells a page whose account an answer speaks for. access calls it with the person of the session its guard admitted, with the person a sign-in signed in, whatever session the request carried, and with nil after a sign-out, or once a person ends the session they are using. When it is called twice on one request, the later call counts. An API key's request names nobody.
+`Answering` is for a header that tells a page whose account an answer speaks for. With `changed` false, `u` is the person of the session the request carries, also where access refuses that session, such as for a sign-in that is no longer recent. With `changed` true, `u` is the person a sign-in signed in, whatever session the request carried, or nil after a sign-out, or once a person ends the session they are using. When it is called twice on one request, the later call counts. An API key's request names nobody.
 
 ### The `.well-known` routes
 
@@ -573,6 +573,7 @@ A domain refusal that concerns one member names it in a field too: a too-long la
 
 A `Descriptor` carries what a generator needs to write an API reference or a client without reading accesshttp's code:
 
+- `SetsSession` is set where a success may set or clear the session cookie.
 - `Class` and `Scope` are who the route admits, and `PersonOnly` is set where only a signed-in person's session is admitted, never a key (classes `session` and `recent_auth`).
 - `Params` gives each `{name}` wildcard of `Path` with its type: `integer`, a canonical positive decimal, `session_id`, a session's 32 lowercase hex characters, or `invite_id`, an invite's 32 lowercase hex characters. Any other value answers 404 `not_found`.
 - `Request`, `Query` and `Response` are the body, query and answer types. A passkey finish's `Request` is `RegistrationResponseJSON` or `AuthenticationResponseJSON`, the browser's `PublicKeyCredential.toJSON()` ([WebAuthn Level 3 §5.1.8 and §5.1.9](https://www.w3.org/TR/webauthn-3/#dictdef-registrationresponsejson)) as plain structs of access's own: the ceremony still reads the body as it came.

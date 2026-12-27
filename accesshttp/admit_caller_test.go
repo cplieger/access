@@ -43,10 +43,13 @@ func (h *callerHook) admit(_ *http.Request, route string, p access.Principal) er
 // middleware does.
 type answerKey struct{}
 
-func (h *callerHook) answering(r *http.Request, u *access.User) {
+func (h *callerHook) answering(r *http.Request, u *access.User, changed bool) {
 	who := "nobody"
 	if u != nil {
 		who = u.Username
+	}
+	if changed {
+		who += "!"
 	}
 	if header, ok := r.Context().Value(answerKey{}).(http.Header); ok {
 		header.Set("Account-Hint", who)
@@ -264,7 +267,7 @@ func TestAdmitCallerCodes(t *testing.T) {
 
 // TestAnsweringNamesTheAccount: a page learns whose account an answer speaks
 // for. That is the admitted session's person, the person a sign-in just
-// signed in, also from another person's session, and nobody after a
+// signed in, also from another person's session (marked "!"), and nobody after a
 // sign-out or the end of one's own session. A key and a refused sign-in
 // name none. It learns that before the answer's first byte, so a header the
 // app sets there arrives.
@@ -286,14 +289,15 @@ func TestAnsweringNamesTheAccount(t *testing.T) {
 		want []string
 	}{
 		{"session", me, request(me, "", alice), []string{"alice"}},
-		{"sign_in", login, signIn(testPassword), []string{"alice"}},
-		{"sign_in_from_another_session", login, signIn(testPassword, root), []string{"alice"}},
+		{"sign_in", login, signIn(testPassword), []string{"alice!"}},
+		{"sign_in_from_another_session", login, signIn(testPassword, root), []string{"alice!"}},
 		{"refused_sign_in", login, signIn("wrong-horse-battery-1"), nil},
 		{"key", e.route(t, "authKeys"), withBearer(e.post(t, "authKeys", ""), k.Plaintext), nil},
-		{"own_session_ended", e.route(t, "authSessionRevoke"), e.at(t, "authSessionRevoke", e.sessionIDOf(t, other), "", other), []string{"alice", "nobody"}},
+		{"own_session_ended", e.route(t, "authSessionRevoke"), e.at(t, "authSessionRevoke", e.sessionIDOf(t, other), "", other), []string{"alice", "nobody!"}},
 		{"another_session_ended", e.route(t, "authSessionRevoke"), e.at(t, "authSessionRevoke", e.sessionIDOf(t, third), "", alice), []string{"alice"}},
-		{"sign_out", logout, e.post(t, "authLogout", "", alice), []string{"alice", "nobody"}},
-		{"sign_out_without_a_session", logout, e.post(t, "authLogout", ""), []string{"nobody"}},
+		{"sign_out", logout, e.post(t, "authLogout", "", alice), []string{"alice", "nobody!"}},
+		{"sign_out_without_a_session", logout, e.post(t, "authLogout", ""), []string{"nobody!"}},
+		{"refused_session", e.route(t, "authTOTPBegin"), e.post(t, "authTOTPBegin", "", e.storedSession(t, "alice", time.Hour, time.Minute)), []string{"alice"}},
 	} {
 		hook.take()
 		next := tc.rt.Handler
@@ -301,7 +305,7 @@ func TestAnsweringNamesTheAccount(t *testing.T) {
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), answerKey{}, w.Header())))
 		})
 		w := do(tc.rt, tc.r)
-		if tc.name != "refused_sign_in" && w.Code >= 400 {
+		if !strings.HasPrefix(tc.name, "refused") && w.Code >= 400 {
 			t.Errorf("%s: status %d", tc.name, w.Code)
 		}
 		_, speaking := hook.take()
