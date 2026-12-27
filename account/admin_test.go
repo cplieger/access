@@ -434,9 +434,13 @@ func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			w, target, own, other, keyed := tc.invited(t)
+			mark := logOf(t, w.f.mem)
 			by, err := tc.run(t, w, target)
 			if err != nil {
 				t.Fatalf("%s = %v", name, err)
+			}
+			if entries := logSince(t, w.f.mem, mark); len(entries) == 0 || entries[0].Event.Kind == account.EventInviteRevoked {
+				t.Errorf("the log after %s = %+v, want the change itself before any invite_revoked", name, entries)
 			}
 			for whose, token := range map[string]access.Secret{"the target's": own, "another admin's": other} {
 				if _, err := w.f.accept(t, token); errors.Is(err, access.ErrTokenInvalid) != tc.withdrawn || (!tc.withdrawn && err != nil) {
@@ -464,13 +468,16 @@ func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 		t.Run(name+"_withdrawal_fails", func(t *testing.T) {
 			t.Parallel()
 			w, target, own, other, _ := tc.invited(t)
-			before := len(w.f.events.all())
+			before, mark := len(w.f.events.all()), logOf(t, w.f.mem)
 			w.fs.failCallNth("ConsumeOneTimeToken", 2)
 			if _, err := tc.run(t, w, target); !errors.Is(err, access.ErrAuthBackend) {
 				t.Errorf("%s whose second withdrawal fails = %v, want ErrAuthBackend", name, err)
 			}
 			if n := len(w.f.events.all()) - before; n != 0 {
 				t.Errorf("%s emitted %d events, want none", name, n)
+			}
+			if entries := logSince(t, w.f.mem, mark); len(entries) != 0 {
+				t.Errorf("the log after the failed %s = %+v, want nothing new", name, entries)
 			}
 			for whose, token := range map[string]access.Secret{"the target's": own, "another admin's": other} {
 				if _, err := w.f.accept(t, token); err != nil {
