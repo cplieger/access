@@ -329,11 +329,10 @@ type Store interface {
 	// Update runs fn in one serialisable read-write transaction. fn's nil
 	// return stages its writes, and Update's nil return confirms them, all
 	// durable at once; an error or a panic in fn discards every write, and a
-	// panic is re-raised after the rollback. A store with a durable medium
-	// serves concurrently pending Updates with one durable commit (bbolt
-	// db.Batch, a file store's group commit), so a burst of counted sign-ins
-	// costs one publish, not one each; fn may then run more than once, and
-	// only its last run's writes count (rule 5).
+	// panic is re-raised after the rollback. A store may serve concurrently
+	// pending Updates with one durable commit, so a burst of counted
+	// sign-ins costs one publish, not one each; fn may then run more than
+	// once, and only its last run's writes count (rule 5).
 	Update(ctx context.Context, fn func(tx Tx) error) error
 	// View runs fn in one read-only transaction over a snapshot of the
 	// last committed state and returns fn's error; a write through tx

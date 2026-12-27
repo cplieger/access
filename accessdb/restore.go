@@ -3,9 +3,11 @@ package accessdb
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/go/sqlitestore"
 )
 
@@ -18,26 +20,36 @@ func ceil(t time.Time) int64 {
 	return n
 }
 
-// tables in an order in which each row finds the one it belongs to.
-var tables = []string{
-	"access_users", "access_sessions", "access_passkeys", "access_keys", "access_key_secrets", "access_tokens", "access_totp",
+// owned are the tables beside the users, each after the one its rows belong to.
+var owned = []string{
+	"access_sessions", "access_passkeys", "access_keys", "access_key_secrets", "access_tokens", "access_totp",
 	"access_recovery_codes", "access_temporary_passwords", "access_settings", "access_failures", "access_attributions",
 	"access_log", "access_log_classes",
 }
 
 // restored leaves the accounts of a running app as they are today: a backup
 // never brings a person, a right or a password back. Without a file of today
-// nobody gets in by themselves: everybody waits, and nobody is an admin.
+// nobody gets in by themselves: whoever was on waits, nobody is an admin, and
+// whatever else the file holds of access goes, whoever made it.
 func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	if today != nil {
 		return takeOver(ctx, today, tx)
 	}
-	_, err := tx.ExecContext(ctx, "update access_users set waiting = 1, owner = 0, role = 'user'")
+	for _, name := range slices.Backward(owned) {
+		if name == "access_settings" {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, "delete from "+name); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, `update access_users set waiting = max(waiting, enabled), enabled = 0, owner = 0, role = ?,
+		password = null, passkey_handle = null, recovery_generation = null`, access.RoleUser)
 	return err
 }
 
 // wentBack keeps the accounts of today as well. Where this version cannot
-// read them, whatever signs in without a password or a key ends.
+// read them, whatever signs in without a password, a passkey or a key ends.
 func wentBack(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	if today != nil {
 		return takeOver(ctx, today, tx)
@@ -50,31 +62,58 @@ func wentBack(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	return nil
 }
 
+// takeOver makes the accounts in tx those of today. A user who is in both is
+// changed in place: a table of the app may belong to them, and deleting the
+// user would delete its rows.
 func takeOver(ctx context.Context, today, tx *sqlitestore.Tx) error {
-	for i := range tables {
-		if _, err := tx.ExecContext(ctx, "delete from "+tables[len(tables)-1-i]); err != nil {
+	for _, name := range slices.Backward(owned) {
+		if _, err := tx.ExecContext(ctx, "delete from "+name); err != nil {
 			return err
 		}
 	}
-	for _, name := range tables {
-		if err := sqlitestore.Each(ctx, today, func(r *sql.Rows) error {
-			columns, err := r.Columns()
-			if err != nil {
-				return err
-			}
-			row, into := make([]any, len(columns)), make([]any, len(columns))
-			for i := range row {
-				into[i] = &row[i]
-			}
-			err = r.Scan(into...)
-			if err != nil {
-				return err
-			}
-			_, err = tx.ExecContext(ctx, "insert into "+name+"("+strings.Join(columns, ", ")+") values(?"+strings.Repeat(", ?", len(columns)-1)+")", row...)
-			return err
-		}, "select * from "+name); err != nil {
+	ids, err := sqlitestore.All(ctx, today, scanInt, "select id from access_users")
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "delete from access_users where id not in (select value from json_each(?))", asJSON(ids)); err != nil {
+		return err
+	}
+	// Two users may have changed names with each other since.
+	if _, err := tx.ExecContext(ctx, "update access_users set username = char(1) || id, issuer = null, subject = null, passkey_handle = null"); err != nil {
+		return err
+	}
+	if err := copyRows(ctx, today, tx, "access_users", " on conflict(id) do update set "); err != nil {
+		return err
+	}
+	for _, name := range owned {
+		if err := copyRows(ctx, today, tx, name, ""); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// copyRows copies a table of today into tx. With a clause that ends in "set "
+// a row that is there takes the values of today's.
+func copyRows(ctx context.Context, today, tx *sqlitestore.Tx, name, conflict string) error {
+	return sqlitestore.Each(ctx, today, func(r *sql.Rows) error {
+		columns, err := r.Columns()
+		if err != nil {
+			return err
+		}
+		row, into, set := make([]any, len(columns)), make([]any, len(columns)), make([]string, len(columns))
+		for i, column := range columns {
+			into[i], set[i] = &row[i], column+" = excluded."+column
+		}
+		err = r.Scan(into...)
+		if err != nil {
+			return err
+		}
+		query := "insert into " + name + "(" + strings.Join(columns, ", ") + ") values(?" + strings.Repeat(", ?", len(columns)-1) + ")"
+		if conflict != "" {
+			query += conflict + strings.Join(set, ", ")
+		}
+		_, err = tx.ExecContext(ctx, query, row...)
+		return err
+	}, "select * from "+name)
 }

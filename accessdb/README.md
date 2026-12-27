@@ -19,11 +19,15 @@ go get github.com/cplieger/access/accessdb@latest
 Name `accessdb.Part()` before your app's own part, and give the store to access:
 
 ```go
-set, err := sqlitestore.Open(ctx, sqlitestore.Config{
+cfg := sqlitestore.Config{
 	Dir:     "/config/db",
 	Version: version,
 	Files:   []sqlitestore.File{{Name: "app", Parts: []sqlitestore.Part{accessdb.Part(), notes.Part()}}},
-})
+}
+set, err := sqlitestore.Open(ctx, cfg)
+if errors.Is(err, sqlitestore.ErrMissing) && firstStart {
+	set, err = sqlitestore.Create(ctx, cfg)
+}
 if err != nil {
 	return err
 }
@@ -35,44 +39,55 @@ store := accessdb.New(db)
 authn, err := access.New(account.AuthStore(store), access.Config{})
 ```
 
-`sqlitestore.Create` makes the file on the first start. The store also goes into `account.Config.Store`.
+Your app decides what a first start is: a missing file can also mean that a disk is not mounted. The store also goes into `account.Config.Store`.
 
-## One save for an account and your own rows
+## Your own rows beside the accounts
 
-SQLite takes one save at a time, so a save of your app inside a save of access would wait for itself. Two functions let both share one:
+**Rows that belong to a user.** Give your table a foreign key, and its rows go when the user is deleted, whoever deletes them:
 
-- `accessdb.In(tx)` gives you the accounts inside your own `db.Save` or `db.Read`.
-- `accessdb.SQL(tx)` gives you the SQL transaction inside `store.Update`, or inside a rule of yours that access calls with its `tx`.
+```sql
+create table notes(
+	id      integer primary key,
+	user_id integer not null references access_users(id) on delete cascade,
+	text    text not null
+) strict;
+```
 
-This example deletes a user together with their notes, or neither:
+Your own queries can read the `access_` tables, for example to show a user's name beside a row. Change accounts only through `account.Service`: a role changed in SQL ends no open stream and appears in no log.
+
+**One save for both.** SQLite takes one save at a time, so a save of your app inside a save of access would wait for itself. Two functions let both share one:
+
+- `accessdb.In(tx)` gives you the `account.Tx` inside your own `db.Save` or `db.Read`, for the methods of `account.Service` that take one.
+- `accessdb.SQL(tx)` gives you the SQL transaction behind the `tx` access hands to a rule of yours, such as `Rules.MethodUsable`.
+
+This saves the app's settings only if access accepts the rules they lead to:
 
 ```go
-err := store.Update(ctx, func(tx account.Tx) error {
-	own, _ := accessdb.SQL(tx)
-	if _, err := own.ExecContext(ctx, "delete from notes where user_id = ?", id); err != nil {
+err := db.Save(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error {
+	if err := accounts.CheckRules(ctx, accessdb.In(tx), settings.Rules()); err != nil {
 		return err
 	}
-	return tx.DeleteUser(ctx, id)
+	return settings.save(ctx, tx)
 })
 ```
 
-Your own queries can read the `access_` tables, for example to show a user's name beside a row. Change them only through access: a role changed in SQL ends no open stream and appears in no log. If a table of yours has a foreign key to `access_users(id)` with `on delete cascade`, its rows go with the user.
-
 ## Backups
 
-A backup made with `db.Backup` holds who your users are: number, names, address, role, whether they are switched on, and their number at the sign-in provider. It holds no password, passkey, second factor, API key, session or log entry, so nobody can sign in with what is in it.
+A backup made with `db.Backup` holds who your users are: number, names, address, role, whether they are switched on, and their number at the sign-in provider. It also holds how single sign-on is used and how long sessions last. It holds no password, passkey, second factor, API key, session or log entry, so nobody can sign in with what is in it.
+
+`sqlitestore.Restore` and `sqlitestore.Back` run while the file is closed.
 
 | You do | What happens to the accounts |
 | --- | --- |
-| Restore a backup in a running app | They stay as they are today. No user, password or role comes back. |
+| Restore a backup while the file of today is there | They stay as they are today. No user, password or role comes back. |
 | Restore a backup into an empty app | Every user waits for approval, and nobody is an admin. |
-| Go back to the version before an update | They are as they were before the update. Every session, invite and temporary password ends. API keys stay, so revoke again the ones you revoked since the update. |
+| Go back to the version before an update | They stay as they are today, if the older version can read them. If not, they are as they were before the update, and every session, invite and temporary password ends. Then disable again the users you disabled since the update, and revoke the API keys again. |
 
 ## API
 
 - `Part()`: the tables, for `sqlitestore.File.Parts`.
 - `New(db)`: the `account.Store`.
-- `In(tx)`: the accounts in a transaction of your own.
+- `In(tx)`: the `account.Tx` in a transaction of your own.
 - `SQL(tx)`: the SQL transaction behind an `account.Tx`.
 
 ## License

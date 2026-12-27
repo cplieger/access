@@ -86,7 +86,7 @@ create index access_keys_user on access_keys(user_id);
 create table access_key_secrets(
 	hash     text primary key,
 	key_id   integer not null references access_keys(id) on delete cascade,
-	previous integer not null,
+	previous integer not null check(previous in (0, 1)),
 	unique(key_id, previous)
 ) strict, without rowid;
 
@@ -127,7 +127,8 @@ create table access_settings(
 	sso_mode        integer,
 	idle_timeout    integer,
 	max_age         integer,
-	second_factor   integer
+	second_factor   integer,
+	check((idle_timeout is null) = (second_factor is null) and (max_age is null) = (second_factor is null))
 ) strict;
 insert into access_settings(id) values(1);
 

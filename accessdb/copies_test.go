@@ -2,6 +2,7 @@ package accessdb_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/netip"
 	"path/filepath"
@@ -137,7 +138,7 @@ func TestRestoreWithoutTodayLetsNobodyIn(t *testing.T) {
 	}
 	for i := range users {
 		u := &users[i]
-		if !u.WaitingApproval || u.Owner || u.Role != access.RoleUser || !u.PasswordHash.IsZero() || len(u.WebAuthnHandle) != 0 {
+		if !u.WaitingApproval || u.Enabled || u.Owner || u.Role != access.RoleUser || !u.PasswordHash.IsZero() || len(u.WebAuthnHandle) != 0 {
 			t.Errorf("%s came back as %+v, want waiting, no admin and nothing to sign in with", u.Username, u)
 		}
 		if u.OIDC.Subject != u.Username || u.Email == "" {
@@ -179,6 +180,117 @@ func TestBackAfterAnUpdateEndsSignIns(t *testing.T) {
 	}
 	if _, found, err := before.APIKeyByHash(ctx, access.NewHash("key of bob")); err != nil || !found {
 		t.Errorf("key found = (%t, %v), want it kept", found, err)
+	}
+}
+
+const notesTable = "create table notes(id integer primary key, user_id integer not null references access_users(id) on delete cascade, text text not null) strict"
+
+// withNotes is a store beside a table of the app whose rows belong to a user.
+func withNotes(t *testing.T) (account.Store, sqlitestore.Config) {
+	t.Helper()
+	cfg := sqlitestore.Config{Dir: t.TempDir(), Version: "1", Files: []sqlitestore.File{{Name: "app", Parts: []sqlitestore.Part{
+		accessdb.Part(), {Name: "app", Steps: []sqlitestore.Step{{SQL: notesTable}}},
+	}}}}
+	return open(t, cfg, sqlitestore.Create), cfg
+}
+
+func note(t *testing.T, s account.Store, userID int64) {
+	t.Helper()
+	d, _ := db(t, s)
+	check(t, d.Save(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+		_, err := tx.ExecContext(ctx, "insert into notes(user_id, text) values(?, 'mine')", userID)
+		return err
+	}))
+}
+
+func notesOf(t *testing.T, s account.Store, userID int64) (n int) {
+	t.Helper()
+	d, _ := db(t, s)
+	check(t, d.Read(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+		return tx.QueryRowContext(ctx, "select count(*) from notes where user_id = ?", userID).Scan(&n)
+	}))
+	return n
+}
+
+// TestTakingOverKeepsRowsOfUsersWhoStay: a restore, and going back from it,
+// change the accounts under rows of the app that belong to them. Two users have
+// changed names meanwhile, so one name is free only after the other moved.
+func TestTakingOverKeepsRowsOfUsersWhoStay(t *testing.T) {
+	s, cfg := withNotes(t)
+	ctx := t.Context()
+	alice, bob := person(t, s, "alice", access.RoleAdmin), person(t, s, "bob", access.RoleUser)
+	note(t, s, alice.ID)
+	d, p := db(t, s)
+	file := filepath.Join(t.TempDir(), "backup.db")
+	check(t, d.Backup(ctx, file))
+	note(t, s, alice.ID)
+	note(t, s, bob.ID)
+	check(t, s.Update(ctx, func(tx account.Tx) error {
+		a, b := *alice, *bob
+		a.Username, b.Username = "moving", "alice"
+		if err := errors.Join(tx.UpdateUser(ctx, &a), tx.UpdateUser(ctx, &b)); err != nil {
+			return err
+		}
+		a.Username = "bob"
+		return tx.UpdateUser(ctx, &a)
+	}))
+	check(t, p.set.Close(ctx))
+
+	check(t, sqlitestore.Restore(ctx, cfg, sqlitestore.Restoring{File: "app", Backup: file}))
+	restored := open(t, cfg, sqlitestore.Open)
+	if a, b := notesOf(t, restored, alice.ID), notesOf(t, restored, bob.ID); a != 1 || b != 0 {
+		t.Errorf("notes after the restore = %d of alice, %d of bob, want the one of the backup", a, b)
+	}
+	if u, found, err := accesstest.Direct(restored).UserByUsername(ctx, "alice"); err != nil || !found || u.ID != bob.ID {
+		t.Errorf("the user named alice after the restore = (%+v, %t, %v), want bob, who took the name", u, found, err)
+	}
+	_, p = db(t, restored)
+	check(t, p.set.Close(ctx))
+
+	check(t, sqlitestore.Back(ctx, cfg))
+	back := open(t, cfg, sqlitestore.Open)
+	if a, b := notesOf(t, back, alice.ID), notesOf(t, back, bob.ID); a != 2 || b != 1 {
+		t.Errorf("notes after going back = %d of alice, %d of bob, want all three", a, b)
+	}
+}
+
+// TestABackupSomebodyMadeBringsNoKey: a file that is no backup of this package
+// can hold rows and columns a backup leaves out.
+func TestABackupSomebodyMadeBringsNoKey(t *testing.T) {
+	s, ctx := newStore(t), t.Context()
+	alice := person(t, s, "alice", access.RoleAdmin)
+	off := person(t, s, "off", access.RoleUser)
+	off.Enabled = false
+	check(t, accesstest.Direct(s).UpdateUser(ctx, off))
+	d, p := db(t, s)
+	file := filepath.Join(t.TempDir(), "backup.db")
+	check(t, d.Backup(ctx, file))
+	check(t, p.set.Close(ctx))
+	made, err := sql.Open("sqlite", file)
+	check(t, err)
+	for _, q := range []string{
+		"update access_users set password = 'mine', passkey_handle = x'01' where username = 'alice'",
+		"insert into access_keys(id, user_id, label, prefix, suffix, scopes, lineage) select 1, id, '', '', '', '[]', '[1]' from access_users where username = 'alice'",
+		"insert into access_key_secrets(hash, key_id, previous) values('planted', 1, 0)",
+		"insert into access_log(class, ip, actor_label, actor_user_agent, actor_key_suffix, detail, kind, method, role, session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id, passkey_id, sso_mode, previous_sso_mode, trusted) values('change', '', '', '', '', '', 'user_created', '', '', '[]', 0, '', 0, '', 0, 0, 0, 0, 0, 0)",
+	} {
+		_, err = made.ExecContext(ctx, q)
+		check(t, err)
+	}
+	check(t, made.Close())
+	check(t, sqlitestore.Restore(ctx, p.cfg, sqlitestore.Restoring{File: "app", Backup: file, WithoutToday: true}))
+	now := accesstest.Direct(open(t, p.cfg, sqlitestore.Open))
+	if _, found, err := now.APIKeyByHash(ctx, access.NewHash("planted")); err != nil || found {
+		t.Errorf("the planted key = (%t, %v), want it gone", found, err)
+	}
+	if u, _, err := now.UserByID(ctx, alice.ID); err != nil || !u.PasswordHash.IsZero() || len(u.WebAuthnHandle) != 0 || !u.WaitingApproval {
+		t.Errorf("alice = (%+v, %v), want her waiting with nothing to sign in with", u, err)
+	}
+	if u, _, err := now.UserByID(ctx, off.ID); err != nil || u.WaitingApproval || u.Enabled {
+		t.Errorf("the user who was off = (%+v, %v), want them off and not waiting", u, err)
+	}
+	if stats, err := now.LogStats(ctx); err != nil || len(stats) != 0 {
+		t.Errorf("log = (%v, %v), want none", stats, err)
 	}
 }
 
