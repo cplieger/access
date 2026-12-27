@@ -38,7 +38,7 @@ var accountSentinels = []struct {
 	{name: "recent_auth", err: access.ErrRecentAuthRequired, code: access.CodeRecentAuthRequired},
 	{name: "https_required", err: access.ErrHTTPSRequired, code: access.CodeHTTPSRequired},
 	{name: "person_required", err: account.ErrSessionRequired, code: access.CodePersonRequired},
-	{name: "scope_required", err: account.ErrRightRequired, code: access.CodeRightRequired},
+	{name: "right_required", err: &account.RightError{Right: access.RightUsers}, code: access.CodeRightRequired},
 	{name: "policy", err: &account.PolicyError{Op: account.OpCreateUser, Reason: account.ReasonAdminTarget}, code: access.CodeForbidden},
 	{name: "rate_limited", err: &ratelimit.RefusedError{Dimension: "ip", RetryAfter: time.Second}, code: access.CodeRateLimited},
 	{name: "hash_busy", err: access.ErrHashBusy, code: access.CodeBusy},
@@ -50,6 +50,7 @@ var accountSentinels = []struct {
 	{name: "ttl_too_long", err: account.ErrTTLTooLong, code: access.CodeInvalidBody},
 	{name: "ttl_negative", err: account.ErrTTLNegative, code: access.CodeInvalidBody},
 	{name: "no_change", err: account.ErrNoChange, code: access.CodeInvalidBody},
+	{name: "no_rights", err: account.ErrNoRights, code: access.CodeInvalidBody},
 	{name: "expiry_invalid", err: account.ErrKeyExpiryInvalid, code: access.CodeInvalidBody},
 	{name: "redirect_too_long", err: access.ErrOIDCRedirectTooLong, code: access.CodeInvalidBody},
 	{name: "current_password_required", err: account.ErrCurrentPasswordRequired, code: access.CodeInvalidBody},
@@ -452,7 +453,10 @@ func TestDescriptorCodes(t *testing.T) {
 					})
 				}
 			}
-			t.Run("sentinels", func(t *testing.T) { c.sweepSentinels(t, rt, answered) })
+			// authRights lists the Config's rights and asks for no account.
+			if rt.Name != "authRights" {
+				t.Run("sentinels", func(t *testing.T) { c.sweepSentinels(t, rt, answered) })
+			}
 			if got := inCodesOrder(slices.Collect(maps.Keys(answered))); !slices.Equal(got, rt.Codes) {
 				t.Errorf("answered %v, Codes %v", got, rt.Codes)
 			}

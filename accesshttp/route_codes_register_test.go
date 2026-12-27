@@ -134,7 +134,9 @@ func addRegisterPasskeyScenarios(out map[scenarioKey]scenario) {
 	const route = "authRegisterPasskeyFinish"
 	mode := &atomic.Int32{}
 	mode.Store(int32(account.RegistrationOpen))
-	live := with(passkeys, envOptions{owner: true, rules: func(r *account.Rules) { r.Registration = account.RegistrationMode(mode.Load()) }})
+	live := with(passkeys, envOptions{owner: true, rules: func(r *account.Rules) {
+		r.Registration, r.RegistrationRights = account.RegistrationMode(mode.Load()), plainRights
+	}})
 	out[scenarioKey{route, access.CodeRegistrationClosed}] = scenario{opts: live, arrange: func(t *testing.T, e *env) *http.Request {
 		return e.signUpFinish(t, "carol@home", nil, func() { mode.Store(int32(account.RegistrationOff)) })
 	}}
@@ -186,7 +188,9 @@ func addRegistrationDraftScenarios(out map[scenarioKey]scenario) {
 
 // draftRule is the rule with registration in a mode a scenario moves.
 func draftRule(mode *atomic.Int32) envOptions {
-	return with(requireRule, totpOn, fullAt, envOptions{owner: true, rules: func(r *account.Rules) { r.Registration = account.RegistrationMode(mode.Load()) }})
+	return with(requireRule, totpOn, fullAt, envOptions{owner: true, rules: func(r *account.Rules) {
+		r.Registration, r.RegistrationRights = account.RegistrationMode(mode.Load()), plainRights
+	}})
 }
 
 // draftFinishes builds each pending enrolment finish of a registration

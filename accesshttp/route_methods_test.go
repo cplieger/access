@@ -113,7 +113,7 @@ func TestCreatesNameTheirItem(t *testing.T) {
 		}
 	}
 	t.Run("authKeyCreate", func(t *testing.T) {
-		loc, w := create(t, "authKeyCreate", `{"label":"ci","scopes":[],"expires_in_days":2}`)
+		loc, w := create(t, "authKeyCreate", `{"label":"ci","rights":["read"],"expires_in_days":2}`)
 		got := decoded[KeyCreatedResponse](t, e, w, http.StatusCreated)
 		if want := "/api/auth/apikeys/" + strconv.FormatInt(got.Details.ID, 10); loc != want {
 			t.Fatalf("Location %q, want %q", loc, want)

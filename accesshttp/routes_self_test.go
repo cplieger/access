@@ -678,7 +678,7 @@ func TestRouteAuthKeyCreate(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		created := decoded[KeyCreatedResponse](t, e, do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "ci", Rights: []string{}, ExpiresInDays: 2}), cookie)), http.StatusCreated)
+		created := decoded[KeyCreatedResponse](t, e, do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "ci", Rights: plainRights, ExpiresInDays: 2}), cookie)), http.StatusCreated)
 		keys, err := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, "alice@home").ID)
 		if err != nil || len(keys) != 1 {
 			t.Fatalf("stored keys %d, %v; want one", len(keys), err)
@@ -699,7 +699,7 @@ func TestRouteAuthKeyCreateLabel(t *testing.T) {
 	t.Run("empty", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		w := do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", keyBody(t, ""), cookie))
+		w := do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", keyBody(t, "", "read"), cookie))
 		if got := e.requireRefused(t, w, access.CodeInvalidBody); got.Reason != "label_empty" {
 			t.Errorf("reason %q, want label_empty", got.Reason)
 		}
@@ -711,7 +711,7 @@ func TestRouteAuthKeyCreateLabel(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
 		e.mintKey(t, "alice@home", account.NewKey{Label: "Agent", Rights: []string{"read"}})
-		w := do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", keyBody(t, "agent"), cookie))
+		w := do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", keyBody(t, "agent", "read"), cookie))
 		if got := e.requireRefused(t, w, access.CodeKeyLabelTaken); w.Code != http.StatusConflict || got.Reason != "" {
 			t.Errorf("status %d reason %q, want 409 with no reason", w.Code, got.Reason)
 		}
@@ -849,7 +849,7 @@ func TestRotationSetsCookie(t *testing.T) {
 			return e.registerFinish(t, c, nil, nil, nil)
 		}},
 		{name: "authKeyCreate", build: func(t *testing.T, e *env, c *http.Cookie) *http.Request {
-			return e.post(t, "authKeyCreate", keyBody(t, "ci"), c)
+			return e.post(t, "authKeyCreate", keyBody(t, "ci", "read"), c)
 		}},
 		{name: "authKeyRotate", build: func(t *testing.T, e *env, c *http.Cookie) *http.Request {
 			key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})

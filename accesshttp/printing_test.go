@@ -109,7 +109,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"access.Principal.SessionID", "access.Principal.Method", "access.Principal.Rights",
 			"access.Principal.KeyLabel",
 			"access.OIDCIdentity.Issuer", "access.OIDCIdentity.Subject",
-			"oidc.Config.IssuerURL", "oidc.Config.ClientID", "oidc.Config.RedirectURL", "oidc.Config.Name", "oidc.Config.Rights",
+			"oidc.Config.IssuerURL", "oidc.Config.ClientID", "oidc.Config.RedirectURL", "oidc.Config.Name", "oidc.Config.Scopes",
 			// The discovered public endpoints and algorithm rows, and the key
 			// set: the jwks_uri and the public keys fetched from it.
 			"oidc.Provider.endpoint", "oidc.Provider.algs", "oidc.Provider.claimScopes", "oidc.Provider.keys",
@@ -144,9 +144,9 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"account.MethodReady.Method", "account.MethodReady.Cause",
 			"account.Pending.Next", "account.Pending.Methods",
 			// The app's store, policy, Argon2 hasher and first-owner hook behind their interfaces,
-			// and the configured scope names.
+			// and the app's rights as a form shows them.
 			"account.Service.store", "account.Service.policy", "account.hashShares.h", "account.Service.firstOwner",
-			"account.Service.adminScope", "account.Service.usersScope", "account.Service.keysScope",
+			"account.Right.Name", "account.Right.Label", "account.Right.Allows",
 			// A ceremony ID names a pending entry; finishing it still needs
 			// the authenticator's signature.
 			"account.pendingEntry.id", "account.pendingCache.byID",

@@ -58,8 +58,8 @@ func TestBodyStages(t *testing.T) {
 		})
 	}
 	t.Run("null_array_element", func(t *testing.T) {
-		_, err := decodeBody[NewKeyRequest](t, "application/json", `{"label":"ci","scopes":["read",null,7]}`)
-		if got, want := refusalOf(err), "invalid_body  scopes[1]:malformed scopes[2]:malformed"; got != want {
+		_, err := decodeBody[NewKeyRequest](t, "application/json", `{"label":"ci","rights":["read",null,7]}`)
+		if got, want := refusalOf(err), "invalid_body  rights[1]:malformed rights[2]:malformed"; got != want {
 			t.Errorf("decode = %q, want %q", got, want)
 		}
 	})
@@ -215,7 +215,7 @@ func TestEveryFieldValid(t *testing.T) {
 			}
 		}
 	}
-	mistyped := map[reflect.Kind]string{reflect.String: "7", reflect.Bool: `"x"`, reflect.Int: `"x"`, reflect.Int64: `"x"`, reflect.Slice: `{}`, reflect.Pointer: `[]`}
+	mistyped := map[reflect.Kind]string{reflect.String: "7", reflect.Bool: `"x"`, reflect.Int: `"x"`, reflect.Int64: `"x"`, reflect.Slice: `{}`, reflect.Pointer: `{}`}
 	for i := range specs {
 		s := &specs[i]
 		if s.request == nil {

@@ -195,7 +195,7 @@ func proofCases() []proofCase {
 			}
 		}},
 		{route: "authRegisterPasskeyFinish", multiUser: true, events: []account.EventKind{account.EventUserCreated, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
-			w.turnOn(func(r *account.Rules) { r.Registration = account.RegistrationOpen })
+			w.turnOn(func(r *account.Rules) { r.Registration, r.RegistrationRights = account.RegistrationOpen, plainRights })
 			pc, err := w.svc.RegisterPasskeyBegin(t.Context(), client(), account.RegistrationPasskey{Username: "carol@home"})
 			if err != nil {
 				t.Fatalf("RegisterPasskeyBegin: %v", err)

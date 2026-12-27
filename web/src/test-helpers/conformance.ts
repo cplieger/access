@@ -126,7 +126,7 @@ export function reachedHandler(
 export const ADMISSION_CODES: readonly string[] = [
   "auth_required",
   "person_required",
-  "auth_scope_required",
+  "auth_right_required",
   "auth_recent_auth_required",
 ];
 

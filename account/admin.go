@@ -308,7 +308,10 @@ func (s *Service) authorizeOwned(ctx context.Context, d *Decision) error {
 	if err := s.authorize(ctx, *d); err != nil {
 		return err
 	}
-	return cmp.Or(ownerGuard(d), givesGuard(d))
+	if err := ownerGuard(d); err != nil {
+		return err
+	}
+	return givesGuard(d)
 }
 
 // applyUserChange writes the fields that differ from target's stored

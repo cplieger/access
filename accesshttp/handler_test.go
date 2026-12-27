@@ -77,7 +77,7 @@ func TestNoStoreEverywhere(t *testing.T) {
 			}},
 			{name: "authKeyCreate", status: http.StatusCreated, serve: func(t *testing.T) *httptest.ResponseRecorder {
 				rt := e.route(t, "authKeyCreate")
-				return do(rt, request(rt, jsonBody(t, NewKeyRequest{Label: "k", Rights: []string{}}), e.sessionCookie(t, "alice@home")))
+				return do(rt, request(rt, jsonBody(t, NewKeyRequest{Label: "k", Rights: plainRights}), e.sessionCookie(t, "alice@home")))
 			}},
 			{name: "authLogout", status: http.StatusNoContent, serve: func(t *testing.T) *httptest.ResponseRecorder {
 				rt := e.route(t, "authLogout")

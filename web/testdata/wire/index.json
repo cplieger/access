@@ -35,6 +35,7 @@
   "RegisterPasswordRequest",
   "RegistrationOutcome",
   "RegistrationResponseJSON",
+  "Right",
   "SSORequest",
   "SecondFactorProof",
   "SecurityLogView",

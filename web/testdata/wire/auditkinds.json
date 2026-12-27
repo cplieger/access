@@ -89,6 +89,7 @@
   "authKeyRename.failure",
   "authKeyRotate.failure",
   "authKeyRevoke.failure",
+  "authRights.failure",
   "authAdminUsers.failure",
   "authAdminUserCreate.failure",
   "authAdminUserUpdate.failure",

@@ -1,1 +1,1 @@
-{"username":"carol@home","role":"user","hours":72}
+{"username":"carol@home","rights":["read"],"hours":72}

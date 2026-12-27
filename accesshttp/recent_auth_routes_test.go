@@ -139,7 +139,7 @@ func (e *env) codeSteppedUp(t *testing.T, name string) *http.Cookie {
 func TestFullSignInRoutes(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ route, id, body string }{
-		{route: "authKeyCreate", body: `{"label":"ci","scopes":[]}`},
+		{route: "authKeyCreate", body: `{"label":"ci","rights":["read"]}`},
 		{route: "authKeyRotate", id: "1"},
 		{route: "authAdminSSOApply", body: `{"mode":"alongside"}`},
 	} {

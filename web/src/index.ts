@@ -97,6 +97,7 @@ export {
   parseTemporaryPasswordView,
   parseTokenView,
   parseUserMethodsView,
+  parseRight,
   parseUserView,
   parseWebAuthnSignals,
 } from "./wire.js";
@@ -181,6 +182,8 @@ export type {
   TokenView,
   UserMethodsView,
   UserUpdateRequest,
+  Right,
+  RightView,
   UserView,
   Validator,
   WebAuthnSignals,

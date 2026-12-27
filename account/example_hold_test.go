@@ -45,6 +45,7 @@ func Example_heldStream() {
 		Hasher:        hasher,
 		Limiter:       limiter,
 		Rules:         func() account.Rules { return account.Rules{} },
+		Rights:        []account.Right{{Name: "read", Label: "Read", Allows: "Read everything."}},
 		FailureKey:    access.GenerateSealerKey(),
 		OnEvent: func(ev account.Event) {
 			select { // OnEvent must not block: a full feed drops the event
@@ -102,7 +103,7 @@ func Example_heldStream() {
 			ended <- context.Cause(held)
 			return
 		}
-		ready, _ := json.Marshal(map[string][]string{"role": p.User.Rights})
+		ready, _ := json.Marshal(map[string][]string{"rights": p.User.Rights})
 		_, _ = fmt.Fprintf(w, "event: ready\ndata: %s\n\n", ready)
 		_ = rc.Flush()
 		for {
@@ -122,7 +123,7 @@ func Example_heldStream() {
 	defer srv.Close()
 
 	// alice signed in earlier: her browser holds this session's cookie.
-	alice := &access.User{Username: "alice@home", Rights: userRights, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
+	alice := &access.User{Username: "alice@home", Rights: []string{"read"}, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
 	if err := store.Update(ctx, func(tx account.Tx) error { return tx.CreateUser(ctx, alice) }); err != nil {
 		log.Fatal(err)
 	}
@@ -166,7 +167,7 @@ func Example_heldStream() {
 	fmt.Println(next())
 
 	// An event that ends no hold reaches the stream.
-	if _, err := svc.CreateUser(ctx, account.OutOfBand("cli"), account.NewUser{Username: "bob@home", Rights: plainRights}); err != nil {
+	if _, err := svc.CreateUser(ctx, account.OutOfBand("cli"), account.NewUser{Username: "bob@home", Rights: []string{"read"}}); err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println(next())
@@ -187,7 +188,7 @@ func Example_heldStream() {
 	fmt.Println("why:", e.Status, e.Code)
 	// Output:
 	// event: ready
-	// data: {"role":"user"}
+	// data: {"rights":["read"]}
 	// event: user_created
 	// end of stream
 	// why: 401 auth_session_expired

@@ -42,7 +42,7 @@ type userRequest struct {
 }
 
 // credentialRequest asks for a new credential of kind for user:
-// all_scopes_key, wrong_scope_key, stale_session (signed in an hour ago)
+// every_right_key, other_right_key, stale_session (signed in an hour ago)
 // or session (signed in now).
 type credentialRequest struct {
 	Kind string `json:"kind"`
@@ -92,11 +92,11 @@ var controls = map[string]func(h *host, w *world, r *http.Request) (any, error){
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		role := userRights
+		rights := userRights
 		if in.Admin {
-			role = adminRights
+			rights = adminRights
 		}
-		return struct{}{}, w.createUser(r.Context(), in.Name, role, false)
+		return struct{}{}, w.createUser(r.Context(), in.Name, rights, false)
 	},
 	"POST /__control/credential": func(_ *host, w *world, r *http.Request) (any, error) {
 		var in credentialRequest
@@ -178,12 +178,12 @@ func (w *world) session(ctx context.Context, name string, authAge time.Duration)
 	return token, s, w.mem.CreateSession(ctx, s)
 }
 
-func (w *world) key(ctx context.Context, name string, scopes []string) (account.CreatedKey, error) {
+func (w *world) key(ctx context.Context, name string, rights []string) (account.CreatedKey, error) {
 	u, err := w.user(ctx, name)
 	if err != nil {
 		return account.CreatedKey{}, err
 	}
-	return w.svc.CreateAPIKey(ctx, account.OutOfBand("conformance"), u.ID, account.NewKey{Label: randomHex(), Rights: scopes})
+	return w.svc.CreateAPIKey(ctx, account.OutOfBand("conformance"), u.ID, account.NewKey{Label: randomHex(), Rights: rights})
 }
 
 func (w *world) credential(ctx context.Context, in credentialRequest) (credential, error) {
@@ -192,14 +192,14 @@ func (w *world) credential(ctx context.Context, in credentialRequest) (credentia
 		cfg := w.authn.Cookie()
 		return credential{Cookie: cfg.CookieName() + "=" + token.Reveal()}, err
 	}
-	bearer := func(scopes []string) (credential, error) {
-		k, err := w.key(ctx, in.User, scopes)
+	bearer := func(rights []string) (credential, error) {
+		k, err := w.key(ctx, in.User, rights)
 		return credential{Bearer: k.Plaintext.Reveal()}, err
 	}
 	switch in.Kind {
-	case "all_scopes_key":
-		return bearer(allScopes)
-	case "wrong_scope_key":
+	case "every_right_key":
+		return bearer(adminRights)
+	case "other_right_key":
 		return bearer([]string{"read"})
 	case "stale_session":
 		return cookie(time.Hour)
@@ -219,7 +219,7 @@ func (w *world) object(ctx context.Context, in objectRequest) (object, error) {
 		_, s, err := w.session(ctx, in.User, 0)
 		return object{ID: s.ID}, err
 	case "key":
-		k, err := w.key(ctx, in.User, nil)
+		k, err := w.key(ctx, in.User, userRights)
 		return object{ID: strconv.FormatInt(k.Key.ID, 10)}, err
 	case "passkey":
 		p := &access.PasskeyCredential{

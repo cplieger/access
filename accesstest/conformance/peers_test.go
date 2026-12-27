@@ -55,7 +55,7 @@ func bobsPasskey(t testing.TB, w *world, _ cred) string {
 
 func bobsKey(t testing.TB, w *world, _ cred) string {
 	t.Helper()
-	return strconv.FormatInt(w.key(t, "bob@home", account.NewKey{Label: randomHex(t)}).Key.ID, 10)
+	return strconv.FormatInt(w.key(t, "bob@home", account.NewKey{Label: randomHex(t), Rights: plainRights}).Key.ID, 10)
 }
 
 func peerRows(t testing.TB) []peerRow {
@@ -189,9 +189,10 @@ func TestPeerObjects(t *testing.T) {
 }
 
 // TestPeerObjectsAdminKey holds the admin rows to the standard's rule
-// 3.12: an admin's key revoking another admin's key answers admin_target
-// and an admin's key revoking an invite another lineage issued answers
-// not_found, each with nothing changed, while an admin's session does both.
+// 3.12: somebody who manages users revokes no key of another who does
+// (admin_target), which an owner's session does, and their own key revoking
+// an invite another lineage issued answers not_found, which their session
+// does. A refusal changes nothing.
 func TestPeerObjectsAdminKey(t *testing.T) {
 	t.Parallel()
 	setup := func(t *testing.T) (w *world, aliceKey, bobKey account.CreatedKey) {
@@ -199,8 +200,8 @@ func TestPeerObjectsAdminKey(t *testing.T) {
 		w = newWorld(t, policies[1], options{owner: true})
 		w.createUser(t, "alice@home", adminRights, false)
 		w.createUser(t, "bob@home", adminRights, false)
-		aliceKey = w.key(t, "alice@home", account.NewKey{Label: "ops", Rights: allScopes})
-		bobKey = w.key(t, "bob@home", account.NewKey{Label: "ops", Rights: allScopes})
+		aliceKey = w.key(t, "alice@home", account.NewKey{Label: "ops", Rights: adminRights})
+		bobKey = w.key(t, "bob@home", account.NewKey{Label: "ops", Rights: adminRights})
 		return w, aliceKey, bobKey
 	}
 	t.Run("key_revoke", func(t *testing.T) {
@@ -208,23 +209,25 @@ func TestPeerObjectsAdminKey(t *testing.T) {
 		w, aliceKey, bobKey := setup(t)
 		id := strconv.FormatInt(bobKey.Key.ID, 10)
 		before := w.holdings(t, "bob@home")
-		a := w.call(t, "authAdminKeyRevoke", id, "", keyCred(aliceKey.Plaintext))
-		var r refusal
-		a.decode(t, &r)
-		if r.Reason != account.ReasonAdminTarget {
-			t.Errorf("alice's key answered %d %s, want reason admin_target", a.status, a.body)
+		for with, c := range map[string]cred{"key": keyCred(aliceKey.Plaintext), "session": sessionCred(w.session(t, "alice@home", 0))} {
+			a := w.call(t, "authAdminKeyRevoke", id, "", c)
+			var r refusal
+			a.decode(t, &r)
+			if r.Reason != account.ReasonAdminTarget {
+				t.Errorf("alice's %s answered %d %s, want reason admin_target", with, a.status, a.body)
+			}
 		}
 		if !reflect.DeepEqual(w.holdings(t, "bob@home"), before) {
-			t.Error("the refused revoke changed bob's keys")
+			t.Error("the refused revokes changed bob's keys")
 		}
-		if a := w.call(t, "authAdminKeyRevoke", id, "", sessionCred(w.session(t, "alice@home", 0))); a.status != http.StatusNoContent {
-			t.Errorf("alice's session answered %d %s, want 204", a.status, a.body)
+		if a := w.call(t, "authAdminKeyRevoke", id, "", sessionCred(w.session(t, "root@home", 0))); a.status != http.StatusNoContent {
+			t.Errorf("the owner's session answered %d %s, want 204", a.status, a.body)
 		}
 	})
 	t.Run("invite_revoke", func(t *testing.T) {
 		t.Parallel()
 		w, aliceKey, bobKey := setup(t)
-		if _, err := w.svc.CreateInvite(t.Context(), w.principal(t, keyCred(bobKey.Plaintext)), account.NewUser{Username: "carol@home", Rights: userRights}, time.Hour); err != nil {
+		if _, err := w.svc.CreateInvite(t.Context(), w.principal(t, keyCred(bobKey.Plaintext)), account.NewUser{Username: "carol@home", Rights: plainRights}, time.Hour); err != nil {
 			t.Fatalf("CreateInvite: %v", err)
 		}
 		invites := func() []access.OneTimeToken {

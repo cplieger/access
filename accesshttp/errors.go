@@ -129,6 +129,10 @@ var sentinelCodes = []struct {
 // with account, so a route never answers a code its descriptor lacks.
 func routeError(err error, cer ceremony, codes []errcode.Code) (e access.Error, broken bool) {
 	e, ok := classify(err, cer)
+	if pe, is := errors.AsType[*account.PolicyError](err); is && e.Code == access.CodeRightRequired && !slices.Contains(codes, e.Code) {
+		// The app's own Policy asks a right of an operation access asks none of.
+		e = access.NewError(access.CodeForbidden, pe.Reason, err)
+	}
 	return e, !ok || !slices.Contains(codes, e.Code)
 }
 

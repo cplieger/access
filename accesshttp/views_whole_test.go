@@ -63,9 +63,9 @@ func TestViewsWhole(t *testing.T) {
 		if !listed["alice@home"].UpdatedAt.Equal(alice.UpdatedAt) {
 			t.Errorf("alice's updated_at %v, want the stored %v", listed["alice@home"].UpdatedAt, alice.UpdatedAt)
 		}
-		changed := decoded[UserView](t, e, do(e.route(t, "authAdminUserUpdate"), e.at(t, "authAdminUserUpdate", e.userID(t, "alice@home"), `{"role":"admin"}`, root)), http.StatusOK)
+		changed := decoded[UserView](t, e, do(e.route(t, "authAdminUserUpdate"), e.at(t, "authAdminUserUpdate", e.userID(t, "alice@home"), `{"rights":["read","users"]}`, root)), http.StatusOK)
 		if !changed.UpdatedAt.After(alice.UpdatedAt) {
-			t.Errorf("updated_at after a role change %v, want after %v", changed.UpdatedAt, alice.UpdatedAt)
+			t.Errorf("updated_at after a change of rights %v, want after %v", changed.UpdatedAt, alice.UpdatedAt)
 		}
 	})
 	t.Run("passkey", func(t *testing.T) {
@@ -96,8 +96,8 @@ func TestViewsWhole(t *testing.T) {
 	t.Run("key_lineage", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		root := e.rootSession(t)
-		parent := e.mintKey(t, "root@home", account.NewKey{Label: "parent", Rights: []string{scopeUsersName, scopeKeysName}})
-		child, err := e.svc.CreateAPIKey(t.Context(), account.As(e.keyPrincipal(t, parent.Plaintext)), e.user(t, "root@home").ID, account.NewKey{Label: "child", Rights: []string{scopeUsersName}})
+		parent := e.mintKey(t, "root@home", account.NewKey{Label: "parent", Rights: adminRights})
+		child, err := e.svc.CreateAPIKey(t.Context(), account.As(e.keyPrincipal(t, parent.Plaintext)), e.user(t, "root@home").ID, account.NewKey{Label: "child", Rights: []string{"read", scopeUsersName}})
 		if err != nil {
 			t.Fatalf("CreateAPIKey(child) = %v", err)
 		}

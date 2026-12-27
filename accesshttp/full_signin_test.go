@@ -41,8 +41,8 @@ func TestFullSignInRowsAskForAFullSignIn(t *testing.T) {
 		name, route, body string
 		opts              envOptions
 	}{
-		{name: "create_unscoped", route: "authKeyCreate", body: `{"label":"new","scopes":[]}`},
-		{name: "create_scoped", route: "authKeyCreate", body: `{"label":"new","scopes":[]}`, opts: envOptions{}},
+		{name: "create_unscoped", route: "authKeyCreate", body: `{"label":"new","rights":["read"]}`},
+		{name: "create_scoped", route: "authKeyCreate", body: `{"label":"new","rights":["read"]}`, opts: envOptions{}},
 		{name: "rotate", route: "authKeyRotate"},
 		{name: "sso_apply", route: "authAdminSSOApply", body: `{"mode":"alongside"}`},
 	} {
@@ -81,9 +81,9 @@ func TestFullSignInRowsAskForAFullSignIn(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
 		e.rootSession(t)
-		parent := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{scopeKeysName}})
+		parent := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{"read", scopeKeysName}})
 		rt := e.route(t, "authKeyCreate")
-		if w := do(rt, withBearer(requestFor(rt, "", `{"label":"child","scopes":[]}`), parent.Plaintext)); w.Code != http.StatusCreated {
+		if w := do(rt, withBearer(requestFor(rt, "", `{"label":"child","rights":["read"]}`), parent.Plaintext)); w.Code != http.StatusCreated {
 			t.Errorf("authKeyCreate by a key holding the scope: status %d %s, want 201", w.Code, w.Body)
 		}
 	})

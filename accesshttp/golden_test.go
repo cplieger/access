@@ -214,6 +214,7 @@ func fixtures() []fixture {
 		}},
 		{name: "KeyView", value: goldenKey()},
 		{name: "KeyCreatedResponse", value: KeyCreatedResponse{Key: "fixture-api-key", Details: goldenKey()}},
+		{name: "Right", value: account.Right{Name: "commands", Label: "Run commands", Allows: "Run commands on this computer.", Warning: true}},
 		{name: "UserView", value: goldenUser()},
 		{name: "TokenResponse", value: TokenResponse{ExpiresAt: goldenLater, Token: "fixture-token"}},
 		{name: "TokenView", value: TokenView{
@@ -1005,9 +1006,12 @@ func zeroFields(v reflect.Value, path string) []string {
 		if v.Len() == 0 {
 			return []string{path}
 		}
-		var out []string
+		// A field is set when any element sets it: two elements show both
+		// values of a bool.
+		out := zeroFields(v.Index(0), path+"[]")
 		for i := range v.Len() {
-			out = append(out, zeroFields(v.Index(i), path+"[]")...)
+			zero := zeroFields(v.Index(i), path+"[]")
+			out = slices.DeleteFunc(out, func(p string) bool { return !slices.Contains(zero, p) })
 		}
 		return out
 	case reflect.Struct:
@@ -1026,11 +1030,11 @@ func zeroFields(v reflect.Value, path string) []string {
 	}
 }
 
-// Method, Role and TokenPurpose take app-defined values (types.go), so
+// Method and TokenPurpose take app-defined values (types.go), so
 // types.json must mark them open or the TypeScript client refuses a server's
 // real answer.
 func TestGoldenWireOpenEnums(t *testing.T) {
-	for _, typ := range []reflect.Type{reflect.TypeFor[access.Method](), reflect.TypeFor[[]string](), reflect.TypeFor[access.TokenPurpose]()} {
+	for _, typ := range []reflect.Type{reflect.TypeFor[access.Method](), reflect.TypeFor[access.TokenPurpose]()} {
 		t.Run(typ.Name(), func(t *testing.T) {
 			values, open := enumValues(t, typ)
 			if len(values) == 0 || !open {

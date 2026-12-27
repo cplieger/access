@@ -79,6 +79,11 @@ func TestOpCodesFromProducers(t *testing.T) {
 			addProduced(produced, access.CodeHTTPSRequired, "", "prepare")
 		}
 		listed := listedAnswers(s)
+		// A Policy may miss a right, which routeError answers as
+		// auth_right_required on a route that lists it.
+		if _, asks := produced[access.CodeForbidden][familyPolicy]; asks && len(listed[access.CodeRightRequired].listed) != 0 {
+			addProduced(produced, access.CodeRightRequired, "", "the Policy")
+		}
 		for code, reasons := range produced {
 			rs, ok := listed[code]
 			if !ok {
@@ -375,7 +380,9 @@ func (p *producers) declNamed(t *testing.T, name string) *ast.FuncDecl {
 // every route whose operation shares the check.
 const (
 	singleOwnerRefuted = "authorize refuses single_owner itself only for a Decision addsAccount holds for (a creation other than setup's, an invite, or an enable), and checkRules refuses registration in a single-user app; this route's operation decides none of them there, so only the app's Policy can answer it"
-	ownerRoleRefuted   = "ownerGuard answers owner_role only to OpSetRights, which UpdateUser alone decides"
+	ownerRightsRefuted = "ownerGuard answers owner_rights only to OpSetRights, which UpdateUser alone decides"
+	noTargetRefuted    = "ownerGuard passes a Decision without a Target, and a creation and an invite have none"
+	givesNoneRefuted   = "givesGuard refuses only a right in Decision.Rights, and this route's operation gives none"
 	lastOwnerRefuted   = "ownerGuard answers last_owner only where removesOwner holds: OpDeleteUser, OpSetEnabled to false and OpSetOwner to false"
 )
 
@@ -393,7 +400,13 @@ var refutedReasons = func() []refutedReason {
 		"authKeys", "authKeyCreate", "authKeyRename", "authKeyRotate", "authKeyRevoke", "authAdminKeys", "authAdminKeyRevoke",
 		"authAdminUsers", "authAdminUserDelete", "authAdminOwner", "authAdminSSOReadiness", "authAdminOIDCUnlink",
 		"authAdminTokens", "authAdminSecurityLog")
-	add(access.CodeForbidden, "owner_role", ownerRoleRefuted,
+	for _, reason := range []string{"owner_target", "admin_target", "owner_rights", "last_owner"} {
+		add(access.CodeForbidden, reason, noTargetRefuted, "authAdminUserCreate", "authAdminInvite")
+	}
+	for _, reason := range []string{"right_not_held", "not_owner"} {
+		add(access.CodeForbidden, reason, givesNoneRefuted, "authAdminUserDelete", "authAdminOwner", "authAdminOIDCUnlink")
+	}
+	add(access.CodeForbidden, "owner_rights", ownerRightsRefuted,
 		"authAdminUserDelete", "authAdminOwner", "authAdminOIDCUnlink")
 	add(access.CodeForbidden, "last_owner", lastOwnerRefuted,
 		"authAdminOIDCUnlink")
@@ -518,6 +531,8 @@ var producerErrors = map[string]error{
 	modulePath + "/account.ErrTTLTooLong":                account.ErrTTLTooLong,
 	modulePath + "/account.ErrTTLNegative":               account.ErrTTLNegative,
 	modulePath + "/account.ErrNoChange":                  account.ErrNoChange,
+	modulePath + "/account.ErrNoRights":                  account.ErrNoRights,
+	modulePath + "/account.RightError":                   &account.RightError{Right: access.RightUsers},
 	modulePath + "/account.ErrKeyExpiryInvalid":          account.ErrKeyExpiryInvalid,
 	modulePath + "/account.ErrCurrentPasswordRequired":   account.ErrCurrentPasswordRequired,
 	modulePath + "/account.ErrUsernameTaken":             account.ErrUsernameTaken,

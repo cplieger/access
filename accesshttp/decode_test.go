@@ -47,9 +47,9 @@ func TestDecodeStrict(t *testing.T) {
 		})
 	}
 	t.Run("nested_type_mismatch_names_every_item", func(t *testing.T) {
-		_, err := decodeBody[NewKeyRequest](t, "application/json", `{"label":"k","scopes":["read",1,"write",true]}`)
-		if got := refusalOf(err); got != "invalid_body  scopes[1]:malformed scopes[3]:malformed" {
-			t.Errorf("decode = %q, want scopes[1] and scopes[3] malformed", got)
+		_, err := decodeBody[NewKeyRequest](t, "application/json", `{"label":"k","rights":["read",1,"write",true]}`)
+		if got := refusalOf(err); got != "invalid_body  rights[1]:malformed rights[3]:malformed" {
+			t.Errorf("decode = %q, want rights[1] and rights[3] malformed", got)
 		}
 	})
 	t.Run("charset_parameter", func(t *testing.T) {

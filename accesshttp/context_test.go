@@ -178,12 +178,12 @@ func passthroughCases() []passthroughCase {
 		}},
 		{name: "key_mint_session", route: "authKeyCreate", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			cookie := e.aliceSession(t)
-			return serve(t, e, "authKeyCreate", e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "ci", Rights: []string{}}), cookie))
+			return serve(t, e, "authKeyCreate", e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "ci", Rights: plainRights}), cookie))
 		}},
 		{name: "key_mint_key", route: "authKeyCreate", opts: createKeys, run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			e.createUser(t, "root@home", adminRights)
-			parent := e.mintKey(t, "root@home", account.NewKey{Label: "parent", Rights: []string{scopeKeysName}})
-			r := withBearer(e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "child", Rights: []string{}})), parent.Plaintext)
+			parent := e.mintKey(t, "root@home", account.NewKey{Label: "parent", Rights: userRights})
+			r := withBearer(e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "child", Rights: plainRights})), parent.Plaintext)
 			return serve(t, e, "authKeyCreate", r)
 		}},
 		{name: "key_rotate_session", route: "authKeyRotate", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {

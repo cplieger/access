@@ -32,13 +32,14 @@ const (
 	rpID     = "example.com"
 	origin   = "https://" + rpID
 	password = "correct-horse-battery-staple-9" // gitleaks:allow (test fixture password)
-
-	scopeAdmin = "admin"
-	scopeUsers = "manage_users"
-	scopeKeys  = "create_keys"
 )
 
-var allScopes = []string{scopeAdmin, scopeUsers, scopeKeys}
+// What people may do in the suite's app: read, make keys, manage users.
+var (
+	plainRights = []string{"read"}
+	userRights  = []string{"read", access.RightAPIKeys}
+	adminRights = []string{"read", access.RightUsers, access.RightAPIKeys}
+)
 
 // policy is one of the two shapes a Service is built in.
 type policy struct {
@@ -119,7 +120,6 @@ func newWorld(t testing.TB, pol policy, o options) *world {
 		Rules: func() account.Rules {
 			r := account.Rules{
 				SetupTokenRequired: func(context.Context, account.Client) bool { return false },
-				Rights:             allScopes,
 			}
 			if o.rules != nil {
 				o.rules(&r)
@@ -129,7 +129,10 @@ func newWorld(t testing.TB, pol policy, o options) *world {
 			}
 			return r
 		},
-		AdminScope: scopeAdmin, ManageUsersScope: scopeUsers, CreateKeysScope: scopeKeys,
+		Rights: []account.Right{
+			{Name: "read", Label: "Read", Allows: "Read everything."},
+			{Name: access.RightUsers}, {Name: access.RightAPIKeys},
+		},
 		FailureKey: []byte("conformance-test-failure-key-32b"),
 		Logger:     quiet,
 	})
@@ -208,11 +211,11 @@ func seedHash(t testing.TB, h *access.Hasher, text string) access.Hash {
 }
 
 // createUser stores a user with password straight into the store.
-func (w *world) createUser(t testing.TB, name string, role []string, owner bool) {
+func (w *world) createUser(t testing.TB, name string, rights []string, owner bool) {
 	t.Helper()
 	hash := seedHash(t, w.hasher, password)
 	now := time.Now()
-	u := &access.User{Username: name, PasswordHash: hash, Rights: role, Enabled: true, Owner: owner, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
+	u := &access.User{Username: name, PasswordHash: hash, Rights: rights, Enabled: true, Owner: owner, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
 	if err := w.mem.CreateUser(t.Context(), u); err != nil {
 		t.Fatalf("CreateUser(%s): %v", name, err)
 	}

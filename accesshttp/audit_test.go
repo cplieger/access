@@ -152,7 +152,9 @@ func TestEveryRouteAudits(t *testing.T) {
 			do(rt, r)
 			events := c.audits.all()[before:]
 			want := routeFailureKinds[rt.Name]
-			if want == "" {
+			// authRights reads the Config alone, so it refuses nobody the
+			// guard admits.
+			if want == "" || rt.Name == "authRights" {
 				if len(events) != 0 {
 					t.Errorf("events %+v, want none", events)
 				}
@@ -205,6 +207,7 @@ var routeFailureKinds = map[string]string{
 	"authRegisterPasskeyBegin":     "register.failure",
 	"authRegisterPasskeyFinish":    "register.failure",
 	"authMe":                       "authMe.failure",
+	"authRights":                   "authRights.failure",
 	"authProfile":                  "authProfile.failure",
 	"authStepUpPassword":           "stepup.failure",
 	"authStepUpPasskeyBegin":       "authStepUpPasskeyBegin.failure",

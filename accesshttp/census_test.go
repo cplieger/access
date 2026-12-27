@@ -357,8 +357,8 @@ func (c *census) cell(t *testing.T, rt Route, p *censusPrincipal) {
 			t.Errorf("the refused request made %d account store calls (operation called: %v)", calls, reached)
 		}
 	case viaPolicy && !p.admin:
-		if len(errs) != 1 || errs[0].Code != access.CodeForbidden {
-			t.Errorf("status %d, errors %+v, want auth_forbidden from the policy", w.Code, errs)
+		if len(errs) != 1 || errs[0].Code != access.CodeRightRequired {
+			t.Errorf("status %d, errors %+v, want auth_right_required from the policy", w.Code, errs)
 		}
 	case viaPolicy && rt.Method == http.MethodDelete:
 		if len(errs) != 1 || errs[0].Code != access.CodeNotFound {
@@ -368,7 +368,7 @@ func (c *census) cell(t *testing.T, rt Route, p *censusPrincipal) {
 		if w.Code != http.StatusOK || len(errs) != 0 {
 			t.Errorf("status %d, errors %+v, want an admin's data", w.Code, errs)
 		}
-	case !reached:
+	case !reached && rt.Name != "authRights": // it reads the Config alone
 		t.Errorf("status %d, errors %+v; the request never reached its operation", w.Code, errs)
 	default:
 	}

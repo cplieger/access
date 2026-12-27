@@ -132,17 +132,21 @@ describe("PublicKeyCredentialJSON", () => {
   });
 });
 
-// Method, Role and TokenPurpose take app-defined values (types.go), and the server returns
-// them as stored.
-describe("app-defined methods, roles and purposes", () => {
+// Method and TokenPurpose take app-defined values (types.go), a right is named by its app, and
+// the server returns them as stored.
+describe("app-defined methods, rights and purposes", () => {
   const me = fixture("MeResponse") as {
     user: object;
     session: object;
     methods: { locks: object[] };
   };
-  const user = { ...(fixture("UserView") as object), role: "moderator" };
+  const user = { ...(fixture("UserView") as object), rights: [{ name: "moderate", counts: true }] };
   const session = { ...(fixture("SessionView") as object), method: "agent" };
-  const token = { ...(fixture("TokenView") as object), role: "moderator", purpose: "app_purpose" };
+  const token = {
+    ...(fixture("TokenView") as object),
+    rights: ["moderate"],
+    purpose: "app_purpose",
+  };
   const signedIn = { ...(fixture("SignedInResponse") as object), user };
   const appMe = {
     ...me,
@@ -167,8 +171,8 @@ describe("app-defined methods, roles and purposes", () => {
   });
 
   it.each([
-    ["an empty role", { ...user, role: "" }],
-    ["a role that is not a string", { ...user, role: 1 }],
+    ["a right without a name", { ...user, rights: [{ name: "", counts: true }] }],
+    ["a right that does not say whether it counts", { ...user, rights: [{ name: "moderate" }] }],
   ])("adminUsers() refuses %s", async (_, u) => {
     expect((await stub(200, [u]).client.adminUsers()).ok).toBe(false);
   });
@@ -181,8 +185,8 @@ describe("the route table", () => {
     const methods = Object.keys(client).filter(
       (k) => k !== "request" && typeof client[k as keyof AuthClient] === "function",
     );
-    expect(methods).toHaveLength(73);
-    expect(jsonRoutes).toHaveLength(73);
+    expect(methods).toHaveLength(74);
+    expect(jsonRoutes).toHaveLength(74);
     expect(Object.keys(bindings).sort()).toEqual(jsonRoutes.map((r) => r.name).sort());
     expect(
       Object.values(bindings)
@@ -578,7 +582,7 @@ describe("the error-body contract", () => {
   });
 
   it("refusal hook reads a nested envelope", async () => {
-    const r = await nested(409, envelope, fromError).createKey({ label: "ci", scopes: [] });
+    const r = await nested(409, envelope, fromError).createKey({ label: "ci", rights: ["read"] });
     expect(r.ok ? undefined : [r.status, r.code, r.reason]).toEqual([
       409,
       "invalid_body",

@@ -199,7 +199,7 @@ func TestResendClasses(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
 		cookie := e.recentSession(t, "alice@home")
-		body := jsonBody(t, NewKeyRequest{Label: "ci", Rights: []string{}})
+		body := jsonBody(t, NewKeyRequest{Label: "ci", Rights: plainRights})
 		rt := e.route(t, "authKeyCreate")
 		session, _ := e.names()
 		first := do(rt, e.post(t, "authKeyCreate", body, cookie))

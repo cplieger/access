@@ -17,7 +17,7 @@ func TestInviteRevokeMounted(t *testing.T) {
 	root := e.rootSession(t)
 	issue := func(name string) access.Secret {
 		t.Helper()
-		issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, root), account.NewUser{Username: name, Rights: userRights}, 0)
+		issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, root), account.NewUser{Username: name, Rights: plainRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite(%s): %v", name, err)
 		}
@@ -38,7 +38,7 @@ func TestInviteRevokeMounted(t *testing.T) {
 		return e.at(t, "authAdminInviteRevoke", id, "", cookie)
 	}
 
-	e.requireRefused(t, do(e.route(t, "authAdminInviteRevoke"), revoke(id, e.sessionCookie(t, "alice@home"))), access.CodeForbidden)
+	e.requireRefused(t, do(e.route(t, "authAdminInviteRevoke"), revoke(id, e.sessionCookie(t, "alice@home"))), access.CodeRightRequired)
 	e.requireRefused(t, do(e.route(t, "authAdminInviteRevoke"), revoke(strings.ToUpper(id), root)), access.CodeNotFound)
 	e.requireStatus(t, do(e.route(t, "authAdminInviteRevoke"), revoke(id, root)), http.StatusNoContent)
 	e.requireRefused(t, do(e.route(t, "authAdminInviteRevoke"), revoke(id, root)), access.CodeNotFound)
