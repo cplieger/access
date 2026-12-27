@@ -38,11 +38,12 @@ func writesOf(fs *faultStore) []string {
 // adminWorld is a key-scoped fixture over a faultStore with an admin root,
 // root's recent full session pr, and a RoleUser alice.
 type adminWorld struct {
-	f     *fixture
-	fs    *faultStore
-	root  *access.User
-	alice *access.User
-	pr    access.Principal
+	f       *fixture
+	fs      *faultStore
+	root    *access.User
+	alice   *access.User
+	pr      access.Principal
+	endKeys bool // Rules.RevokeKeysOnCredentialChange
 }
 
 func newAdminWorld(t *testing.T, o options, policy account.Policy) *adminWorld {
@@ -313,17 +314,41 @@ func TestDisableDeletesKeysAndSessions(t *testing.T) {
 	}
 }
 
-// An admin who loses the account or the role keeps no way back in: each such
+// An admin who loses the account, the role or the owner flag keeps no way
+// back in, and neither does whoever held the account before a temporary
+// password or a credential change that ends its keys gave it back: each such
 // change withdraws every invite no key issued, another admin's included since
 // an invite does not name its issuer, and logs each withdrawal. A change that
-// takes no admin's authority away withdraws none.
+// takes no admin's authority away, or keeps the keys, withdraws none.
 func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		role      access.Role
 		run       func(ctx context.Context, w *adminWorld, id int64) error
+		by        string // whose the entries are; root when empty
 		withdrawn bool
 	}{
+		"temporary_password":              {role: access.RoleAdmin, withdrawn: true, by: "host", run: issueWith(account.TemporaryPasswordOptions{})},
+		"temporary_password_keeping_keys": {role: access.RoleAdmin, run: issueWith(account.TemporaryPasswordOptions{KeepKeys: true})},
+		"temporary_password_of_a_user":    {role: access.RoleUser, run: issueWith(account.TemporaryPasswordOptions{})},
+		"password_change_ending_keys": {role: access.RoleAdmin, withdrawn: true, by: "target", run: func(ctx context.Context, w *adminWorld, id int64) error {
+			w.endKeys = true
+			_, err := w.f.svc.SetPassword(ctx, localClient, w.f.sessionPrincipal(t, stored(t, w.f, id), time.Now()), access.Secret{}, access.NewSecret(newPassword))
+			return err
+		}},
+		"password_change_keeping_keys": {role: access.RoleAdmin, run: func(ctx context.Context, w *adminWorld, id int64) error {
+			_, err := w.f.svc.SetPassword(ctx, localClient, w.f.sessionPrincipal(t, stored(t, w.f, id), time.Now()), access.Secret{}, access.NewSecret(newPassword))
+			return err
+		}},
+		"remove_owner": {role: access.RoleAdmin, withdrawn: true, run: func(ctx context.Context, w *adminWorld, id int64) error {
+			u := stored(t, w.f, id)
+			u.Owner = true
+			if err := w.f.mem.UpdateUser(ctx, u); err != nil {
+				return err
+			}
+			_, err := w.f.svc.SetOwner(ctx, account.As(w.pr), id, false)
+			return err
+		}},
 		"disable_admin": {role: access.RoleAdmin, withdrawn: true, run: updateWith(account.UserChange{Enabled: new(false)})},
 		"demote_admin":  {role: access.RoleAdmin, withdrawn: true, run: updateWith(account.UserChange{Role: new(access.RoleUser)})},
 		"delete_admin": {role: access.RoleAdmin, withdrawn: true, run: func(ctx context.Context, w *adminWorld, id int64) error {
@@ -338,7 +363,12 @@ func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			w := newAdminWorld(t, options{}, nil)
+			var w *adminWorld
+			w = newAdminWorld(t, options{rules: func() account.Rules {
+				r := keyRules()
+				r.RevokeKeysOnCredentialChange = w != nil && w.endKeys
+				return r
+			}}, nil)
 			target := mustUser(t, w.f.mem, "target", tc.role)
 			issuer := w.pr
 			if tc.role == access.RoleAdmin {
@@ -368,10 +398,11 @@ func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 				t.Errorf("another admin's key-issued invite after %s = %v, want it accepted", name, err)
 			}
 			var roles []access.Role
+			by := map[string]int64{"": w.root.ID, "target": target.ID, "host": 0}[tc.by]
 			for _, ev := range eventsOf(w.f.events, account.EventInviteRevoked) {
 				roles = append(roles, ev.Role)
-				if ev.Actor.UserID != w.root.ID {
-					t.Errorf("EventInviteRevoked = %+v, want it by root", ev)
+				if ev.Actor.UserID != by {
+					t.Errorf("EventInviteRevoked = %+v, want it by user %d", ev, by)
 				}
 			}
 			slices.Sort(roles)
@@ -379,6 +410,14 @@ func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 				t.Errorf("EventInviteRevoked for roles %v after %s, want one per invite withdrawn: %t", roles, name, tc.withdrawn)
 			}
 		})
+	}
+}
+
+// issueWith is the host's SetTemporaryPassword with in.
+func issueWith(in account.TemporaryPasswordOptions) func(ctx context.Context, w *adminWorld, id int64) error {
+	return func(ctx context.Context, w *adminWorld, id int64) error {
+		_, err := w.f.svc.SetTemporaryPassword(ctx, account.OutOfBand("socket"), id, in)
+		return err
 	}
 }
 

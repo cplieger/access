@@ -4,6 +4,16 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## An admin's invites end when their account is given back
+
+Whoever takes over an admin account can invite themselves as an admin. A temporary password then gave the account back to its holder, but the invite still worked, for 7 days by default. Now the changes below also withdraw every open invite no key issued, in the same write, as disabling, deleting or changing the role of an admin already does.
+
+- `SetTemporaryPassword` and `AdminRelinkOIDC` for an admin, unless `KeepKeys` is set.
+- `SetPassword` by an admin while `Rules.RevokeKeysOnCredentialChange` is on.
+- `SetOwner` that takes the owner flag away.
+
+An invite does not record who made it, so the other admins' open invites go too: issue those again. Each withdrawal is an `invite_revoked` entry in the security log. The app security standard's rule 3.12 now asks to disable or delete the account of a person who leaves, since ending sessions and revoking keys leaves them their own password and passkeys.
+
 ## An access/fleet guard without its own rule passes a scope only to admins
 
 This is `access/fleet`, a module with a version of its own: raise its pin as well as the root module's. `fleet.Config.Allow` left nil now decides as `gate.Config.Allow` does since the version before. It passes a row's `Scope` to an admin's session, and to an admin's key that holds it. It used to pass every user's session on every scope, and every API key holding the scope.

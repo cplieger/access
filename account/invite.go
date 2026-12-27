@@ -152,8 +152,9 @@ func (ua *userAdmin) reaches(ctx context.Context, tx Tx, tok *access.OneTimeToke
 
 // withdrawInvites deletes, inside tx, every live invite no key issued and
 // returns one EventInviteRevoked by actor for each. The change that disables
-// or deletes an account that held role, or gives it another, runs it; for a
-// RoleUser account it does nothing. An invite does not name the account that
+// or deletes an account that held role, gives it another or takes its owner
+// flag runs it, and so does whatever deletes its keys as possibly another
+// holder's; for a RoleUser account it does nothing. An invite does not name the account that
 // issued it, so another admin's go too. It deletes by hash, since a store may
 // hold an invite from before tokens had an ID.
 func (s *Service) withdrawInvites(ctx context.Context, tx Tx, role access.Role, actor EventActor) ([]Event, error) {
