@@ -200,7 +200,9 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	}); err != nil {
 		return nil, err
 	}
-	if err := s.markOwners(ctx, s.operationRules(rules.withDefaults())); err != nil {
+	op := s.operationRules(rules.withDefaults())
+	s.logNoPath(op)
+	if err := s.markOwners(ctx, op); err != nil {
 		return nil, err
 	}
 	if _, err := s.applyPolicy(ctx, true); err != nil {
@@ -518,19 +520,24 @@ func (r *opRules) oidcOps() (wiring.OIDCOps, error) { return r.oidc, r.oidcOff }
 // rpID is the operation's relying party ID, empty while passkeys are off.
 func (r *opRules) rpID() string { return r.passkeys.ID }
 
-// checkRules is Rules.Validate plus the rules Validate cannot see: a
-// breach mode needs Config.Breach, RequireSecondFactor a wired second
-// factor (Config.TOTP or Config.Passkeys set), and the kept single-user
-// declaration refuses provisioning and registration.
+// checkRules is Rules.Validate plus checkWiring.
 func (s *Service) checkRules(r Rules) error {
 	if err := r.Validate(); err != nil {
 		return err
 	}
+	return s.checkWiring(r)
+}
+
+// checkWiring is the rules Validate cannot see: a breach mode needs
+// Config.Breach, RequireSecondFactor a wired second factor (Config.TOTP or
+// Config.Passkeys set), and the kept single-user declaration refuses
+// provisioning and registration.
+func (s *Service) checkWiring(r Rules) error {
 	switch {
 	case r.Breach != BreachOff && s.breach == nil:
 		return &RulesError{Field: "Breach", Reason: "a breach mode needs Config.Breach"}
 	case r.RequireSecondFactor && s.totp.Sealer == nil && !wiring.PasskeysWired(s.passkeys):
-		return &RulesError{Field: "RequireSecondFactor", Reason: "no second factor is wired: set Config.TOTP or Config.Passkeys"}
+		return &RulesError{Field: fieldRequireSecondFactor, Reason: "no second factor is wired: set Config.TOTP or Config.Passkeys"}
 	case r.Provisioning.Enabled && s.singleUser:
 		return &RulesError{Field: "Provisioning", Reason: "a single-user Policy admits no provisioned account"}
 	case r.Registration != RegistrationOff && s.singleUser:

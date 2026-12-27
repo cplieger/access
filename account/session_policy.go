@@ -95,7 +95,9 @@ func (s *Service) applyPolicyLogged(ctx context.Context, wait bool) SessionPolic
 }
 
 // logRuleHeld logs, at most once a warnlimit.Interval, the ERROR naming
-// the owner whose missing break-glass path holds the second-factor rule off.
+// the owner whose missing break-glass path holds the second-factor rule
+// off, and its remediation: a temporary password, or the rules to change
+// while they leave no owner the path.
 func (s *Service) logRuleHeld(userID int64) {
 	ok, n := s.heldLog.Allow()
 	if !ok {
@@ -104,6 +106,11 @@ func (s *Service) logRuleHeld(userID int64) {
 	args := []any{"user_id", userID}
 	if n > 0 {
 		args = append(args, "suppressed", n)
+	}
+	r := s.operationRules(s.rulesFn().withDefaults())
+	if field := s.noPathField(r, r); field != "" {
+		s.logger().Error("account: the second-factor rule waits until every owner holds the break-glass path, a password with an authenticator app or a recovery code, and the rules leave no owner that path; change the rules", append(args, "field", field)...)
+		return
 	}
 	s.logger().Error("account: the second-factor rule waits until every owner holds the break-glass path, a password with an authenticator app or a recovery code; issue the owner a temporary password at the admin socket", args...)
 }

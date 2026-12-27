@@ -4,6 +4,17 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Settings and temporary passwords that lock an owner out are refused
+
+An owner signs in with a password while the identity provider or the proxy is down. Some settings left no owner that way, and a temporary password could clear an owner's account and lead nowhere.
+
+- `Service.CheckRules` refuses `DisablePasswordLogin`, and `RequireSecondFactor` with authenticator apps off or `Config.TOTP` unset, whatever the owners hold. The `*RulesError` names the field, with the reason that no owner could hold the break-glass path. An app that offers one of these switches takes it away, or shows the refusal. While the stored rules hold such a value, every save of the rules is refused, so clear the stored value in the same release.
+- To send everybody but the owners through the provider, use the mode `SSOOnly` in place of the switch. First turn `DisablePasswordLogin` off, link the users to the provider, and set `Rules.Registration` to `RegistrationOff`. Then an owner who holds the break-glass path calls `ApplySSO`. The users' own passwords and passkeys rest under that mode and come back with a looser one.
+- `New` still starts under such rules and logs one ERROR that names the field.
+- `SetTemporaryPassword` and `AdminRelinkOIDC` answer `account.ErrNoUsableMethod` and change nothing when the step after the temporary password could offer no method. For an owner that is whenever `DisablePasswordLogin` is on: turn it off before you issue.
+- A temporary password counts as an owner's way in only while it is not locked and its next step can set a password. For the last-method checks it counts for anyone only while it is not locked and its next step can set something.
+- A disabled owner under `SSOOnly` or `SSOForLinked` gets a temporary password that signs in, linked or not, so that the account can be enabled again. A linked one answered `account.ErrSSOLinked` before.
+
 ## An app can decide on the caller access admitted
 
 `accesshttp.Config` has two hooks more. Both are optional, and an app that sets neither changes nothing.

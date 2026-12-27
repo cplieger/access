@@ -516,21 +516,30 @@ func (s *Service) holdsLocal(ctx context.Context, tx Tx, u *access.User) (bool, 
 // write is refused in the save's own transaction. It also refuses, each a
 // *RulesError on its field: a registration mode under the stored SSOOnly;
 // rules holding single sign-on, on now (Config.OIDC resolves a provider),
-// off for want of Rules.OIDCMultiFactor where the rules in force do not; and
-// rules taking the break-glass path from an enabled owner who holds it, or
-// turning RequireSecondFactor on while one lacks it.
+// off for want of Rules.OIDCMultiFactor where the rules in force do not;
+// rules leaving no owner the break-glass path (noPathField), taking it from
+// an enabled owner who holds it, or turning RequireSecondFactor on while one
+// lacks it. The no-path refusal comes before the wiring checks, since no
+// wiring gives the path such rules leave nobody.
 func (s *Service) CheckRules(ctx context.Context, tx Tx, r Rules) error {
 	if s.closed.Load() {
 		return ErrServiceClosed
 	}
-	if err := s.checkRules(r); err != nil {
+	if err := r.Validate(); err != nil {
 		return err
 	}
 	current := s.rulesFn()
+	cur, next := s.operationRules(current.withDefaults()), s.operationRules(r.withDefaults())
+	if field := s.noPathField(cur, next); field != "" {
+		return &RulesError{Field: field, Reason: noPathReason}
+	}
+	if err := s.checkWiring(r); err != nil {
+		return err
+	}
 	if _, on := wiring.ResolveOIDC(s.oidc); on && r.multiFactorUnset() && !current.multiFactorUnset() {
 		return &RulesError{Field: fieldOIDCMultiFactor, Reason: "RequireSecondFactor with single sign-on on needs the provider's multi-factor claim"}
 	}
-	if err := s.breakGlassRulesIn(ctx, tx, s.operationRules(current.withDefaults()), s.operationRules(r.withDefaults())); err != nil {
+	if err := s.breakGlassRulesIn(ctx, tx, cur, next); err != nil {
 		if _, rulesErr := errors.AsType[*RulesError](err); rulesErr {
 			return err
 		}
