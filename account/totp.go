@@ -287,7 +287,7 @@ func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, r opRules
 	if err := s.deleteTOTPIn(ctx, tx, j, cur, eventActor(As(p))); err != nil || !endOthers {
 		return err
 	}
-	return s.endOtherSessionsIn(ctx, tx, j, p)
+	return s.endOthersIn(ctx, tx, j, p, cur)
 }
 
 // totpRemovalProof is RemoveTOTP's admission of u's removal: while TOTP is

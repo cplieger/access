@@ -247,8 +247,8 @@ func TestResetSecondFactorDormant(t *testing.T) {
 
 // TestResetSecondFactorLeavesNoEnrolment: under Rules.RequireSecondFactor a
 // user left with a password alone binds a first factor at the next sign-in,
-// from a known browser only. After a lost phone that is the phone's browser,
-// and the holder's new one is not, so the reset refuses and changes nothing.
+// from a browser signed in on since. The reset itself makes every browser a
+// new one, so it refuses and changes nothing.
 // A user a usable passkey is left to, or without the rule or a password, is
 // reset. A dormant password refuses too: a later SSO mode wakes it.
 func TestResetSecondFactorLeavesNoEnrolment(t *testing.T) {
@@ -403,5 +403,62 @@ func TestPasswordChangeKeepsTheBrowserKnown(t *testing.T) {
 				t.Errorf("a browser known before the change = %v, want ErrEnrolNeedsKnownDevice", err)
 			}
 		})
+	}
+}
+
+// TestRemovalForgetsOtherBrowsers: whoever removes a factor and ends the
+// other sessions with it makes the browsers behind them new ones for a first
+// second factor, as a reset does. A removal alone leaves them known.
+func TestRemovalForgetsOtherBrowsers(t *testing.T) {
+	t.Parallel()
+	off := account.Rules{HTTPSOrigin: testHTTPSOrigin}
+	on := off
+	on.RequireSecondFactor = true
+	for _, ends := range []bool{true, false} {
+		t.Run(map[bool]string{true: "ending_others", false: "alone"}[ends], func(t *testing.T) {
+			t.Parallel()
+			sealer := access.NewEphemeralSealer()
+			f := newSFSealed(t, sealer, off, pwOptions{})
+			mustOwner(t, f.mem, "root")
+			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			phone := clientAt(1)
+			phone.Device = f.knownDevice("alice")
+			secret := sealTOTP(t, f.mem, sealer, alice)
+			rm := account.Removal{Proof: account.ProofCode(codeNow(secret)), EndOtherSessions: ends}
+			if err := f.svc.RemoveTOTP(t.Context(), clientAt(2), f.sessionPrincipal(t, alice, time.Now()), rm); err != nil {
+				t.Fatalf("RemoveTOTP = %v", err)
+			}
+			f.set(on)
+			_, err := f.step1(t.Context(), phone, "alice", goodPassword)
+			if errors.Is(err, account.ErrEnrolNeedsKnownDevice) != ends || !ends && err != nil {
+				t.Errorf("the phone's browser after the removal = %v, want it refused: %t", err, ends)
+			}
+		})
+	}
+}
+
+// TestRecoveryCodeAcrossAChangeOfRole: a recovery code opens the enrolment on
+// any browser, so a change of role between the password and the code ends
+// nothing.
+func TestRecoveryCodeAcrossAChangeOfRole(t *testing.T) {
+	t.Parallel()
+	f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
+	root := mustOwner(t, f.mem, "root")
+	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	const code = "7K3M9QW2XZ8R4T6V"
+	if err := f.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: alice.ID, Hash: seedHash(t, f.hasher, code)}); err != nil {
+		t.Fatalf("SetRecoveryCode: %v", err)
+	}
+	out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+	ticket := pending(t, out, err, account.NextSecondFactor, access.MethodRecoveryCode).Ticket
+	if _, err := f.svc.UpdateUser(t.Context(), f.sessionPrincipal(t, root, time.Now()), alice.ID, account.UserChange{Role: new(access.RoleAdmin)}); err != nil {
+		t.Fatalf("UpdateUser(role) = %v", err)
+	}
+	rec, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, code)
+	if err != nil || rec.Pending == nil {
+		t.Fatalf("SignInWithRecoveryCode = %+v, %v; want the enrolment", rec.Pending, err)
+	}
+	if _, err := f.svc.PendingTOTPBegin(t.Context(), clientAt(1), rec.Pending.Ticket); err != nil {
+		t.Errorf("the enrolment a recovery code opened = %v, want it to go on", err)
 	}
 }

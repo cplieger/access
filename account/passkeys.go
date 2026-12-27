@@ -569,7 +569,7 @@ func (s *Service) removePasskeyIn(ctx context.Context, tx Tx, j *journal, r opRu
 	}
 	j.add(Event{Kind: EventPasskeyRemoved, At: s.now(), UserID: cur.ID, PasskeyID: gone.passkeyID, Actor: eventActor(As(p))})
 	if endOthers {
-		return s.endOtherSessionsIn(ctx, tx, j, p)
+		return s.endOthersIn(ctx, tx, j, p, cur)
 	}
 	return nil
 }
