@@ -667,7 +667,11 @@ func TestRevokeDeletesIssuedTokens(t *testing.T) {
 		if n := len(keysOf(t, p.mem, admin.ID)); n != 0 {
 			t.Errorf("keys = %d, want none", n)
 		}
-		check(t, p.fixture, tok, true)
+		for name, invite := range map[string]access.OneTimeToken{"child's": tok.childInvite, "grandchild's": tok.grandInvite, "session-issued": tok.sessionInvite} {
+			if tokenStored(t, p.mem, invite) {
+				t.Errorf("the %s invite outlived the keys", name)
+			}
+		}
 	})
 }
 

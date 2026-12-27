@@ -151,9 +151,10 @@ func (ua *userAdmin) reaches(ctx context.Context, tx Tx, tok *access.OneTimeToke
 }
 
 // withdrawInvites deletes, inside tx, every live invite no key issued and
-// returns one EventInviteRevoked by actor for each. The change that disables
-// or deletes an account that held role, or gives it another, runs it; for a
-// RoleUser account it does nothing. An invite does not name the account that
+// returns one EventInviteRevoked by actor for each. A change that disables or
+// deletes an account that held role, or gives it another, runs it, and so
+// does each that may take the account back from another holder (endInvitesIn);
+// for a RoleUser account it does nothing. An invite does not name the account that
 // issued it, so another admin's go too. It deletes by hash, since a store may
 // hold an invite from before tokens had an ID.
 func (s *Service) withdrawInvites(ctx context.Context, tx Tx, role access.Role, actor EventActor) ([]Event, error) {
@@ -176,6 +177,15 @@ func (s *Service) withdrawInvites(ctx context.Context, tx Tx, role access.Role, 
 		withdrawn = append(withdrawn, Event{Kind: EventInviteRevoked, At: now, Role: invites[i].Role, Actor: actor})
 	}
 	return withdrawn, nil
+}
+
+// endInvitesIn is withdrawInvites for u's role, journalled: for a removed
+// owner flag, an admin's or the host's end of every session of u, and the
+// deletion of u's keys at a new credential.
+func (s *Service) endInvitesIn(ctx context.Context, tx Tx, j *journal, u *access.User, actor EventActor) error {
+	withdrawn, err := s.withdrawInvites(ctx, tx, u.Role, actor)
+	j.add(withdrawn...)
+	return err
 }
 
 // nameFreeIn refuses, inside tx, a canonical name a user holds:

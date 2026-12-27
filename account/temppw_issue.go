@@ -22,7 +22,8 @@ type TemporaryPasswordOptions struct {
 	// held them.
 	RevokePasskeys bool
 	// KeepKeys keeps the user's API keys and the tokens they issued, which
-	// the issue otherwise deletes.
+	// the issue otherwise deletes, and for an admin the open invites no key
+	// issued, which it otherwise withdraws.
 	KeepKeys bool
 }
 
@@ -164,8 +165,8 @@ func (s *Service) clearLocalIn(ctx context.Context, tx Tx, u *access.User) error
 }
 
 // revokeForIssueIn is an issue's revocations inside tx: the passkeys under
-// RevokePasskeys, the keys and their tokens unless KeepKeys, then every
-// session, each journalled.
+// RevokePasskeys, unless KeepKeys the keys, their tokens and an admin's
+// invites (endInvitesIn), then every session, each journalled.
 func (s *Service) revokeForIssueIn(ctx context.Context, tx Tx, j *journal, u *access.User, in TemporaryPasswordOptions, actor EventActor) error {
 	if in.RevokePasskeys {
 		ids, err := tx.DeleteUserPasskeys(ctx, u.ID)
@@ -183,6 +184,9 @@ func (s *Service) revokeForIssueIn(ctx context.Context, tx Tx, j *journal, u *ac
 			return err
 		}
 		s.addKeysRevoked(j, u.ID, keys, actor)
+		if err := s.endInvitesIn(ctx, tx, j, u, actor); err != nil {
+			return err
+		}
 	}
 	sessions, err := tx.DeleteUserSessions(ctx, u.ID, "")
 	if err != nil {
