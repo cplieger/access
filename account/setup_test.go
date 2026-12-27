@@ -462,7 +462,7 @@ func TestSetupBackendErrorKeepsToken(t *testing.T) {
 
 func TestUsernameRuleEveryCreationPath(t *testing.T) {
 	t.Parallel()
-	limit := "a" + strings.Repeat("é", (account.MaxUsernameLength-len("a@home"))/len("é")) + "@home"
+	limit := strings.Repeat("a", account.MaxUsernameLength-len("@home")) + "@home"
 	if len(limit) != account.MaxUsernameLength {
 		t.Fatalf("the longest name has %d bytes, want %d", len(limit), account.MaxUsernameLength)
 	}

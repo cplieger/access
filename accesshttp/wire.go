@@ -468,7 +468,7 @@ type PendingLinkResponse struct {
 	// refused not_found once a newer sign-in replaced it.
 	Attempt string `json:"attempt"`
 	Issuer  string `json:"issuer"`
-	// UsernameHint is the name a new account would get: the provider's
+	// UsernameHint is what the provider sent as the name, for display: its
 	// verified email address, else its name for the person.
 	UsernameHint string `json:"username_hint,omitempty"`
 	// SuggestedUsername is set only with CanCreate, and may be absent then.

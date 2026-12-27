@@ -423,7 +423,7 @@ func provisionName(claims wiring.OIDCClaims) (string, bool) {
 
 // usernameCandidate is what provisioning names an account after: the email
 // when it is verified, else the preferred_username (OpenID Connect Core 1.0
-// §5.1), so a claim anybody can edit is never taken for an address. It
+// §5.1), which a person can often edit and proves no address. It
 // reports whether it is the email.
 func usernameCandidate(claims wiring.OIDCClaims) (name string, email bool) {
 	if claims.EmailVerified && claims.Email != "" {

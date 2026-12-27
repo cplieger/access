@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
@@ -46,13 +47,16 @@ func canonicalAddress(name string) (string, error) {
 }
 
 // isAddress reports whether a canonical name has the shape of a mail address:
-// one "@", before it a dot-atom, which needs no quotes in a mail header (RFC
-// 5322 §3.2.3), and behind it a host in its ASCII form. No dot is asked of the
-// host, so an app without mail takes me@home.
+// one "@", before it an ASCII dot-atom (RFC 5322 §3.2.3), so that no letter of
+// another script imitates somebody's address, and behind it a host in its
+// ASCII form. No dot is asked of the host, so an app without mail takes
+// me@home.
 func isAddress(name string) bool {
 	local, host, found := strings.Cut(name, "@")
-	return found && !slices.Contains(strings.Split(local, "."), "") && !strings.ContainsAny(local, `"(),:;<>[\]`) && isHost(host)
+	return found && !slices.Contains(strings.Split(local, "."), "") && !strings.ContainsFunc(local, needsQuotes) && isHost(host)
 }
+
+func needsQuotes(r rune) bool { return r > unicode.MaxASCII || strings.ContainsRune(`"(),:;<>[\]`, r) }
 
 func isHost(host string) bool {
 	for label := range strings.SplitSeq(host, ".") {

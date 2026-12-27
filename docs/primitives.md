@@ -32,7 +32,7 @@ When the username does not exist, verify the password against the zero `access.H
 
 ## Usernames
 
-A user's name is their mail address. `account` takes one wherever a person or an admin names a new account or renames one: one `@`, before it no space, no quotes and no empty part between dots, behind it a host name in its ASCII form, and at most 254 bytes. `me@home` is one too, so an app without mail asks for nothing real. An account that has another name keeps it until somebody renames it. `User.ConfirmedAt` says when the user proved that mail to it reaches them, and a new name empties it. A user of a login service whose provider gives no verified address keeps the provider's name.
+A user's name is their mail address. `account` takes one wherever a person or an admin names a new account or renames one: one `@`, before it ASCII characters that need no quotes in a mail header (so no space and none of `"(),:;<>[\]`) and no empty part between dots, behind it a host name in its ASCII form, and at most 254 bytes. `me@home` is one too, so an app without mail asks for nothing real. A letter of another script is refused there, because it can make one address look like another. An account that has another name keeps it until somebody renames it. `User.ConfirmedAt` says when the user proved that mail to it reaches them, and a new name empties it. Until then a name does not prove whose address it is, so an admin does not approve an account by its name alone. A user of a login service whose provider gives no verified address keeps the provider's name.
 
 `NormalizeUsername` decides whether two usernames are the same account. It applies the `UsernameCaseMapped` profile of the PRECIS IdentifierClass from RFC 8265, a standard rule for comparing usernames.
 

@@ -124,9 +124,8 @@ type PendingLinkView struct {
 	// they are given.
 	Attempt PendingAttempt
 	Issuer  string
-	// UsernameHint is the name a new account of the identity would get, as
-	// the provider sent it: its verified email, else its preferred_username.
-	// Display only.
+	// UsernameHint is the name the provider sent: its verified email, else
+	// its preferred_username. Display only: it may be taken or refused.
 	UsernameHint string
 	// SuggestedUsername is the default name for CreatePendingOIDC, set only
 	// when CanCreate; it may be taken too.

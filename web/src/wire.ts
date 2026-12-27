@@ -747,7 +747,7 @@ export interface PendingLinkResponse {
    */
   readonly attempt: string;
   readonly issuer: string;
-  /** The name a new account would get: the provider's verified address, else its name. */
+  /** What the provider sent as the name: its verified address, else its name for the person. For display only. */
   readonly username_hint?: string;
   /** "Create a new account" is offered: oidcCreatePending. */
   readonly can_create: boolean;
