@@ -138,19 +138,28 @@ func TestProfileViewReadFails(t *testing.T) {
 	}
 }
 
-// failureNames remembers the failure-record name account reads outside
-// an Update, the HMAC a test cannot derive itself.
+// failureNames remembers the failure-record name account reads in a View,
+// the HMAC a test cannot derive itself.
 type failureNames struct {
 	account.Store
 	name string
 	mu   sync.Mutex
 }
 
-func (s *failureNames) AuthFailure(ctx context.Context, ref account.FailureRef) (account.FailureCount, bool, error) {
-	s.mu.Lock()
-	s.name = ref.Name
-	s.mu.Unlock()
-	return s.Store.AuthFailure(ctx, ref)
+func (s *failureNames) View(ctx context.Context, fn func(account.Tx) error) error {
+	return s.Store.View(ctx, func(tx account.Tx) error { return fn(failureNamesTx{tx, s}) })
+}
+
+type failureNamesTx struct {
+	account.Tx
+	s *failureNames
+}
+
+func (t failureNamesTx) AuthFailure(ctx context.Context, ref account.FailureRef) (account.FailureCount, bool, error) {
+	t.s.mu.Lock()
+	t.s.name = ref.Name
+	t.s.mu.Unlock()
+	return t.Tx.AuthFailure(ctx, ref)
 }
 
 func (s *failureNames) last() string {

@@ -20,13 +20,18 @@ func (s *Service) Tokens(ctx context.Context, p access.Principal) ([]ListedToken
 	if err := s.authorize(ctx, Decision{Op: OpListUsers, Actor: As(p)}); err != nil {
 		return nil, err
 	}
-	tokens, err := s.store.LiveOneTimeTokens(ctx, []access.TokenPurpose{access.PurposeInvite}, s.now())
-	if err != nil {
-		return nil, storeErr(err)
-	}
-	keys, err := s.store.ListAPIKeys(ctx)
-	if err != nil {
-		return nil, storeErr(err)
+	var (
+		tokens []access.OneTimeToken
+		keys   []access.Key
+	)
+	if err := s.view(ctx, func(tx Tx) (err error) {
+		if tokens, err = tx.LiveOneTimeTokens(ctx, []access.TokenPurpose{access.PurposeInvite}, s.now()); err != nil {
+			return err
+		}
+		keys, err = tx.ListAPIKeys(ctx)
+		return err
+	}); err != nil {
+		return nil, err
 	}
 	paths := make(map[int64][]int64, len(keys))
 	for i := range keys {

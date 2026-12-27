@@ -31,7 +31,7 @@ var notOperations = map[string]string{
 	"CheckSecondFactorReady": "a read of the principal's own factors asking no Policy, whose every refusal but a plain request's is ErrEnableWithoutSecondFactor (TestCheckSecondFactorReady)",
 	"UsableMethods":          "reads through the caller's Tx inside the app's own transaction, whose store errors are the app's (TestUsableMethodsRefusals)",
 	"BreakGlass":             "reads through the caller's Tx inside the app's own transaction, asking no Policy, whose store errors are the app's (TestBreakGlassReportsOwners)",
-	"CheckSetupToken":        "verifies the setup token through the Store, spending nothing, taking no Actor and asking no Policy (TestCheckSetupTokenSpendsNothing)",
+	"CheckSetupToken":        "verifies the setup token in a View, spending nothing, taking no Actor and asking no Policy (TestCheckSetupTokenSpendsNothing)",
 	"CheckSetupTokenTx":      "verifies the setup token through the caller's Tx, spending nothing, taking no Actor and asking no Policy (TestCheckSetupTokenSpendsNothing)",
 	"OwnerCodes":             "accessor of Config.FirstOwner's codes",
 	"KeyLive":                "reads one key and its user through the caller's Tx, taking no Actor and asking no Policy, whose store errors are the app's (TestKeyLive)",

@@ -59,7 +59,13 @@ func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access
 		return proven{}, access.ErrHTTPSRequired
 	}
 	set, on := r.passkeyOps()
-	if !on || !passkeysAllowed(ctx, s.store, r.Rules, set.ID, u) {
+	allowed := false
+	if on {
+		if err := s.view(ctx, func(tx Tx) error { allowed = passkeysAllowed(ctx, tx, r.Rules, set.ID, u); return nil }); err != nil {
+			return proven{}, err
+		}
+	}
+	if !allowed {
 		return proven{}, ErrPasskeysUnavailable
 	}
 	now := s.now()

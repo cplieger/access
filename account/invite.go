@@ -298,9 +298,9 @@ func (s *Service) liveInvite(ctx context.Context, hash access.Hash) (access.OneT
 	if invite.Username == "" {
 		return access.OneTimeToken{}, access.ErrTokenInvalid
 	}
-	switch _, held, nameErr := userByName(ctx, s.store, invite.Username); {
+	switch _, held, nameErr := lookup(ctx, s, func(tx Tx) (*access.User, bool, error) { return userByName(ctx, tx, invite.Username) }); {
 	case nameErr != nil:
-		return access.OneTimeToken{}, storeErr(nameErr)
+		return access.OneTimeToken{}, nameErr
 	case held:
 		return access.OneTimeToken{}, access.ErrTokenInvalid
 	}
@@ -372,9 +372,9 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 // peekTokenHash reads the token stored under hash without consuming it: an
 // absent, expired or other-purpose token is access.ErrTokenInvalid.
 func (s *Service) peekTokenHash(ctx context.Context, hash access.Hash, purpose access.TokenPurpose) (access.OneTimeToken, error) {
-	tok, found, err := s.store.OneTimeTokenByHash(ctx, hash)
+	tok, found, err := lookup(ctx, s, func(tx Tx) (access.OneTimeToken, bool, error) { return tx.OneTimeTokenByHash(ctx, hash) })
 	if err != nil {
-		return access.OneTimeToken{}, storeErr(err)
+		return access.OneTimeToken{}, err
 	}
 	if !found || !tok.Hash.Equal(hash) || tok.Purpose != purpose || !tok.ExpiresAt.After(s.now()) {
 		return access.OneTimeToken{}, access.ErrTokenInvalid

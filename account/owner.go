@@ -214,10 +214,10 @@ func (s *Service) Owner(ctx context.Context) (*access.User, error) {
 	if !s.singleUser {
 		return nil, ErrNotSingleUser
 	}
-	users, err := s.store.ListUsers(ctx)
+	users, err := read(ctx, s, func(tx Tx) ([]access.User, error) { return tx.ListUsers(ctx) })
 	switch {
 	case err != nil:
-		return nil, storeErr(err)
+		return nil, err
 	case len(users) == 0:
 		return nil, ErrNotFound
 	}

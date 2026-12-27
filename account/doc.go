@@ -42,6 +42,9 @@
 // file. Two renames in sequence do not meet the rule, because a fault or a
 // crash between them leaves half the writes durable.
 //
+// A read outside an Update runs in one [Store.View], so the records it
+// reads together come from one committed state.
+//
 // The callback uses only its tx. Calling the Store from inside it can
 // deadlock (bbolt's single writer), and account never does. A Tx is not
 // retained.
@@ -316,4 +319,10 @@
 //     value, never derived from it, so a zero policy written reads set. Both
 //     commit and roll back with their Update (rule 5) and survive a close
 //     and a reopen (rule 20).
+//  28. View. View runs its callback on one snapshot of the last committed
+//     state: every read in it sees an Update committed before View began
+//     and none of one that commits while it runs, and it never waits on
+//     an Update (rule 16). Every write through its tx returns an error and
+//     changes nothing, also when the callback then returns nil. View
+//     returns the callback's error so errors.Is and errors.As match it.
 package account

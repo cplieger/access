@@ -43,6 +43,10 @@ func (v viaTx) Update(ctx context.Context, fn func(tx account.Tx) error) error {
 	return v.s.Update(ctx, fn)
 }
 
+func (v viaTx) View(ctx context.Context, fn func(tx account.Tx) error) error {
+	return v.s.View(ctx, fn)
+}
+
 func (v viaTx) CleanupExpiredSessions(ctx context.Context, now time.Time, timeouts access.SessionTimeouts, limit int) ([]access.SessionRef, error) {
 	return v.s.CleanupExpiredSessions(ctx, now, timeouts, limit)
 }

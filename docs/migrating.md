@@ -4,6 +4,14 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## A store reads several records from one moment
+
+`account.Store` has one more method, `View(ctx, fn func(tx account.Tx) error) error`. Everything access reads outside an `Update` goes through it now, so records it reads together never mix two saves.
+
+- A store of your own implements `View`: one read-only transaction over the last committed state, as `db.View` gives it on bbolt. A write inside it fails and changes nothing, and `View` returns the callback's error as it is. `accesstest.StoreContract` checks it as rule 28.
+- `Rules.MethodUsable` gets that `View`'s `tx` where it got the store itself.
+- A test wrapper that catches a read on the `Store` value catches it on `View`'s `tx` instead, as it does for `Update`.
+
 ## Small changes to access's routes
 
 - `accesshttp.Config.Answering` takes a third argument, `changed`: true for the person a sign-in signed in and for nobody after a sign-out, false for the person of the session a request carries. It is called for a session access refuses too, such as one whose sign-in is no longer recent.

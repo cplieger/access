@@ -17,10 +17,11 @@ import (
 
 // looseStore answers a read by key with the record stored under another
 // key, as a store doing a prefix or collated lookup that matched another
-// row: a read by hash outside an Update for the hashes in reads, inside one
-// for those in tx, a user read by name or identity, in or out of one, for
-// those in names and links, and a user read by WebAuthn handle for those in
-// handles. A passkey read of a user in refusePasskeys fails.
+// row: a read by hash in a View, or by the Authenticator outside one, for
+// the hashes in reads, inside an Update for those in tx, a user read by name
+// or identity in either for those in names and links, and a user read by
+// WebAuthn handle in a View for those in handles. A passkey read in a View of
+// a user in refusePasskeys fails.
 type looseStore struct {
 	account.Store
 	reads, tx      map[access.HashKey]access.Hash
@@ -96,18 +97,6 @@ func (s *looseStore) link(id access.OIDCIdentity) access.OIDCIdentity {
 	return id
 }
 
-func (s *looseStore) UserByUsername(ctx context.Context, name string) (*access.User, bool, error) {
-	return s.Store.UserByUsername(ctx, s.name(name))
-}
-
-func (s *looseStore) UserByOIDC(ctx context.Context, id access.OIDCIdentity) (*access.User, bool, error) {
-	return s.Store.UserByOIDC(ctx, s.link(id))
-}
-
-func (s *looseStore) UserByWebAuthnHandle(ctx context.Context, h []byte) (*access.User, bool, error) {
-	return s.Store.UserByWebAuthnHandle(ctx, s.handle(h))
-}
-
 // errPasskeyRead is a passkey read the loose store refuses.
 var errPasskeyRead = errors.New("loose store: the passkey read failed")
 
@@ -116,16 +105,6 @@ func (s *looseStore) refusePasskeysOf(userID int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refusePasskeys[userID] = true
-}
-
-func (s *looseStore) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {
-	s.mu.Lock()
-	refused := s.refusePasskeys[userID]
-	s.mu.Unlock()
-	if refused {
-		return nil, errPasskeyRead
-	}
-	return s.Store.PasskeysByUserID(ctx, userID)
 }
 
 // answerRead and answerInTx make the store answer a read of from with the
@@ -152,18 +131,39 @@ func (s *looseStore) SessionByHash(ctx context.Context, h access.Hash) (*access.
 	return s.Store.SessionByHash(ctx, s.redirect(s.reads, h))
 }
 
-func (s *looseStore) OneTimeTokenByHash(ctx context.Context, h access.Hash) (access.OneTimeToken, bool, error) {
-	return s.Store.OneTimeTokenByHash(ctx, s.redirect(s.reads, h))
-}
-
 func (s *looseStore) Update(ctx context.Context, fn func(account.Tx) error) error {
 	s.updates.Add(1)
-	return s.Store.Update(ctx, func(tx account.Tx) error { return fn(looseTx{Tx: tx, s: s}) })
+	return s.Store.Update(ctx, func(tx account.Tx) error { return fn(looseTx{Tx: tx, s: s, hashes: s.tx}) })
 }
 
+func (s *looseStore) View(ctx context.Context, fn func(account.Tx) error) error {
+	return s.Store.View(ctx, func(tx account.Tx) error { return fn(looseTx{Tx: tx, s: s, hashes: s.reads, view: true}) })
+}
+
+// looseTx redirects a read by hash through hashes: tx inside an Update,
+// reads inside a View.
 type looseTx struct {
 	account.Tx
-	s *looseStore
+	s      *looseStore
+	hashes map[access.HashKey]access.Hash
+	view   bool
+}
+
+func (t looseTx) UserByWebAuthnHandle(ctx context.Context, h []byte) (*access.User, bool, error) {
+	if t.view {
+		h = t.s.handle(h)
+	}
+	return t.Tx.UserByWebAuthnHandle(ctx, h)
+}
+
+func (t looseTx) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {
+	t.s.mu.Lock()
+	refused := t.view && t.s.refusePasskeys[userID]
+	t.s.mu.Unlock()
+	if refused {
+		return nil, errPasskeyRead
+	}
+	return t.Tx.PasskeysByUserID(ctx, userID)
 }
 
 func (t looseTx) UserByUsername(ctx context.Context, name string) (*access.User, bool, error) {
@@ -175,15 +175,15 @@ func (t looseTx) UserByOIDC(ctx context.Context, id access.OIDCIdentity) (*acces
 }
 
 func (t looseTx) SessionByHash(ctx context.Context, h access.Hash) (*access.Session, bool, error) {
-	return t.Tx.SessionByHash(ctx, t.s.redirect(t.s.tx, h))
+	return t.Tx.SessionByHash(ctx, t.s.redirect(t.hashes, h))
 }
 
 func (t looseTx) OneTimeTokenByHash(ctx context.Context, h access.Hash) (access.OneTimeToken, bool, error) {
-	return t.Tx.OneTimeTokenByHash(ctx, t.s.redirect(t.s.tx, h))
+	return t.Tx.OneTimeTokenByHash(ctx, t.s.redirect(t.hashes, h))
 }
 
 func (t looseTx) ConsumeOneTimeToken(ctx context.Context, h access.Hash, now time.Time) (access.OneTimeToken, bool, error) {
-	return t.Tx.ConsumeOneTimeToken(ctx, t.s.redirect(t.s.tx, h), now)
+	return t.Tx.ConsumeOneTimeToken(ctx, t.s.redirect(t.hashes, h), now)
 }
 
 // bobPassword is bob's own password, which alice's name must not sign in.

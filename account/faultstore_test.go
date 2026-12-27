@@ -522,6 +522,12 @@ func (s *faultStore) scrub(keys ...*access.Key) {
 	}
 }
 
+// View runs fn on the MemStore's snapshot behind a faultTx of update 0, so
+// its reads record as the single reads outside an Update they replace.
+func (s *faultStore) View(ctx context.Context, fn func(account.Tx) error) error {
+	return s.mem.View(ctx, func(tx account.Tx) error { return fn(&faultTx{inner: tx, s: s}) })
+}
+
 func (s *faultStore) CleanupExpiredSessions(ctx context.Context, now time.Time, timeouts access.SessionTimeouts, limit int) ([]access.SessionRef, error) {
 	s.record(storeCall{ctx: ctx, name: "CleanupExpiredSessions"})
 	return s.mem.CleanupExpiredSessions(ctx, now, timeouts, limit)

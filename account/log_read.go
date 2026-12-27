@@ -50,15 +50,19 @@ func (s *Service) SecurityLog(ctx context.Context, p access.Principal, f LogFilt
 	if err := f.check(); err != nil {
 		return LogPage{}, err
 	}
-	entries, err := s.readLog(ctx, &f)
-	if err != nil {
-		return LogPage{}, storeErr(err)
+	var page LogPage
+	if err := s.view(ctx, func(tx Tx) error {
+		entries, err := readLog(ctx, tx, &f)
+		if err != nil {
+			return err
+		}
+		stats, err := tx.LogStats(ctx)
+		page = LogPage{Entries: entries, Classes: everyClass(stats)}
+		return err
+	}); err != nil {
+		return LogPage{}, err
 	}
-	stats, err := s.store.LogStats(ctx)
-	if err != nil {
-		return LogPage{}, storeErr(err)
-	}
-	return LogPage{Entries: entries, Classes: everyClass(stats)}, nil
+	return page, nil
 }
 
 // AdmitsSecurityLog answers nil for a principal SecurityLog admits, what
@@ -97,15 +101,14 @@ func (f *LogFilter) matches(e *LogEntry) bool {
 		(f.ActorKeyID == 0 || e.Event.Actor.KeyID == f.ActorKeyID)
 }
 
-// readLog pages through the store in f's order from its bound, MaxLogPage
-// entries a read, until f.Limit entries match or the range ends. Entries
-// are immutable, so a prune between reads only ends the range sooner.
-func (s *Service) readLog(ctx context.Context, f *LogFilter) ([]LogEntry, error) {
+// readLog pages through tx in f's order from its bound, MaxLogPage entries
+// a read, until f.Limit entries match or the range ends.
+func readLog(ctx context.Context, tx Tx, f *LogFilter) ([]LogEntry, error) {
 	limit := cmp.Or(f.Limit, DefaultLogPage)
 	r := LogRange{AfterSeq: f.AfterSeq, BeforeSeq: f.BeforeSeq, Limit: MaxLogPage, Descending: !f.OldestFirst}
 	out := []LogEntry{}
 	for {
-		page, err := s.store.ListLog(ctx, r)
+		page, err := tx.ListLog(ctx, r)
 		if err != nil {
 			return nil, err
 		}

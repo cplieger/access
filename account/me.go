@@ -21,22 +21,20 @@ func (s *Service) Me(ctx context.Context, c Client, p access.Principal) (Me, err
 	if _, sessErr := requireSession(p); sessErr != nil {
 		return Me{}, sessErr
 	}
-	u, found, err := s.store.UserByID(ctx, p.User.ID)
-	switch {
-	case err != nil:
-		return Me{}, storeErr(err)
-	case !found:
-		return Me{}, ErrSessionGone
-	}
-	me, err := s.meIn(ctx, s.store, r, c, u, p)
-	if err != nil {
-		return Me{}, storeErr(err)
-	}
-	return me, nil
+	return read(ctx, s, func(tx Tx) (Me, error) {
+		u, found, err := tx.UserByID(ctx, p.User.ID)
+		switch {
+		case err != nil:
+			return Me{}, err
+		case !found:
+			return Me{}, refuse(ErrSessionGone)
+		}
+		return s.meIn(ctx, tx, r, c, u, p)
+	})
 }
 
-// meIn is p's own view of u from c under r, its methods read from tx (the
-// store itself for single calls). A read error is returned as it is.
+// meIn is p's own view of u from c under r, its methods read from tx. A read
+// error is returned as it is.
 func (s *Service) meIn(ctx context.Context, tx Tx, r opRules, c Client, u *access.User, p access.Principal) (Me, error) {
 	m, err := s.methods(ctx, tx, r, c, u)
 	if err != nil {
@@ -59,8 +57,7 @@ func (s *Service) meIn(ctx context.Context, tx Tx, r opRules, c Client, u *acces
 	}, nil
 }
 
-// methods is what u can sign in with under r, read from tx (the store
-// itself for single calls): its passkey count, its TOTP record and recovery
+// methods is what u can sign in with under r, read from tx: its passkey count, its TOTP record and recovery
 // code, whether it holds a second factor, the methods c may step up with,
 // and the locks of its failure records. A read error is returned as it is.
 func (s *Service) methods(ctx context.Context, tx Tx, r opRules, c Client, u *access.User) (Methods, error) {

@@ -192,8 +192,8 @@ func (s *Service) registrationChecks(ctx context.Context, r opRules, name string
 	if r.Registration == RegistrationOff {
 		return "", ErrRegistrationClosed
 	}
-	if err := ownerSetUp(ctx, s.store); err != nil {
-		return "", answer(err)
+	if err := s.view(ctx, func(tx Tx) error { return ownerSetUp(ctx, tx) }); err != nil {
+		return "", err
 	}
 	username, err := canonicalUsername(name)
 	if err != nil {
@@ -205,8 +205,8 @@ func (s *Service) registrationChecks(ctx context.Context, r opRules, name string
 	if err := s.localAllowed(ctx, &access.User{Role: access.RoleUser, Enabled: true}); err != nil {
 		return "", err
 	}
-	if err := waitingRoom(ctx, s.store, r); err != nil {
-		return "", answer(err)
+	if err := s.view(ctx, func(tx Tx) error { return waitingRoom(ctx, tx, r) }); err != nil {
+		return "", err
 	}
 	return username, nil
 }

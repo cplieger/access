@@ -15,8 +15,8 @@ import (
 // ceremonyTag names one passkey finish in its context, for readGate.
 type ceremonyTag struct{}
 
-// readGate holds the passkey read of a finish whose context carries a
-// ceremonyTag, after the read, until the test releases that tag: two
+// readGate holds the passkey read, in a View, of a finish whose context
+// carries a ceremonyTag, after the read, until the test releases that tag: two
 // finishes then both read the stored count before either writes.
 type readGate struct {
 	account.Store
@@ -32,8 +32,18 @@ func newReadGate(tags ...string) *readGate {
 	return g
 }
 
-func (g *readGate) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {
-	pks, err := g.Store.PasskeysByUserID(ctx, userID)
+func (g *readGate) View(ctx context.Context, fn func(account.Tx) error) error {
+	return g.Store.View(ctx, func(tx account.Tx) error { return fn(readGateTx{tx, g}) })
+}
+
+type readGateTx struct {
+	account.Tx
+	g *readGate
+}
+
+func (t readGateTx) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {
+	pks, err := t.Tx.PasskeysByUserID(ctx, userID)
+	g := t.g
 	if tag, ok := ctx.Value(ceremonyTag{}).(string); ok {
 		g.read <- tag
 		<-g.release[tag]

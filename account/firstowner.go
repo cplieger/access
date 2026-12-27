@@ -182,13 +182,13 @@ func (s *Service) declared(err error) bool {
 }
 
 // CheckSetupToken reports whether token is the live setup token, spending
-// nothing: CheckSetupTokenTx over the Store.
+// nothing: CheckSetupTokenTx in a View.
 func (s *Service) CheckSetupToken(ctx context.Context, c Client, token access.Secret) (bool, error) {
-	return s.CheckSetupTokenTx(ctx, s.store, c, token)
+	return read(ctx, s, func(tx Tx) (bool, error) { return s.CheckSetupTokenTx(ctx, tx, c, token) })
 }
 
 // CheckSetupTokenTx reports whether token is the live setup token, read in
-// tx (the Store, or the caller's own Update), spending nothing. A wrong,
+// tx (a View, or the caller's own Update), spending nothing. A wrong,
 // expired or empty token answers false and charges c one IP attempt, as
 // setup's refusals do. Errors: a refused reservation's
 // *ratelimit.RefusedError, access.ErrHTTPSRequired, ErrServiceClosed, the

@@ -107,11 +107,22 @@ func usableExcept(m access.Method) func(context.Context, account.Tx, *access.Use
 	return func(_ context.Context, _ account.Tx, _ *access.User, got access.Method) bool { return got != m }
 }
 
-// txRecorder is a Store that records the tx each Update hands its callback.
+// txRecorder is a Store that records the tx each Update and each View hands
+// its callback.
 type txRecorder struct {
 	account.Store
-	mu  sync.Mutex
-	txs []account.Tx
+	mu    sync.Mutex
+	txs   []account.Tx
+	views []account.Tx
+}
+
+func (r *txRecorder) View(ctx context.Context, fn func(account.Tx) error) error {
+	return r.Store.View(ctx, func(tx account.Tx) error {
+		r.mu.Lock()
+		r.views = append(r.views, tx)
+		r.mu.Unlock()
+		return fn(tx)
+	})
 }
 
 func (r *txRecorder) Update(ctx context.Context, fn func(account.Tx) error) error {
@@ -127,6 +138,12 @@ func (r *txRecorder) updates() []account.Tx {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return slices.Clone(r.txs)
+}
+
+func (r *txRecorder) viewed() []account.Tx {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.views)
 }
 
 // usableTxs records the tx of every MethodUsable call.
@@ -151,7 +168,7 @@ func (u *usableTxs) seen() []account.Tx {
 // removalTxs runs remove on a fixture whose Store is a txRecorder and whose
 // MethodUsable records its tx, and returns the store, the Updates' txs and
 // MethodUsable's txs.
-func removalTxs(t *testing.T, rp *webauthn.RelyingParty, remove func(*pwFixture, *access.User, access.Principal, access.PasskeyCredential) error) (store account.Tx, updates, usable []account.Tx) {
+func removalTxs(t *testing.T, rp *webauthn.RelyingParty, remove func(*pwFixture, *access.User, access.Principal, access.PasskeyCredential) error) (views, updates, usable []account.Tx) {
 	t.Helper()
 	var (
 		rec  *txRecorder
@@ -169,11 +186,11 @@ func removalTxs(t *testing.T, rp *webauthn.RelyingParty, remove func(*pwFixture,
 	pk := addPasskey(t, p.mem, u, rpID)
 	addPasskey(t, p.mem, u, rpID)
 	pr, _ := p.signedInVia(t, u, access.MethodPassword)
-	updatesBefore, usableBefore := len(rec.updates()), len(seen.seen())
+	viewsBefore, updatesBefore, usableBefore := len(rec.viewed()), len(rec.updates()), len(seen.seen())
 	if err := remove(p, u, pr, pk); err != nil {
 		t.Fatalf("removal = %v, want nil", err)
 	}
-	return rec, rec.updates()[updatesBefore:], seen.seen()[usableBefore:]
+	return rec.viewed()[viewsBefore:], rec.updates()[updatesBefore:], seen.seen()[usableBefore:]
 }
 
 func TestLastMethodUsable(t *testing.T) {
@@ -287,31 +304,31 @@ func TestLastMethodUsable(t *testing.T) {
 		{name: "oidc_not_usable", want: account.ErrLastMethod, run: func(t *testing.T) error {
 			return removePassword(t, with(func(e *lastMethodEnv) { e.rules.MethodUsable = usableExcept(access.MethodOIDC) }), linked)
 		}},
-		{name: "passkey_removal_passes_the_store_then_its_update_tx", run: func(t *testing.T) error {
-			store, updates, usable := removalTxs(t, rp, func(p *pwFixture, _ *access.User, pr access.Principal, pk access.PasskeyCredential) error {
+		{name: "passkey_removal_passes_its_view_then_its_update_tx", run: func(t *testing.T) error {
+			views, updates, usable := removalTxs(t, rp, func(p *pwFixture, _ *access.User, pr access.Principal, pk access.PasskeyCredential) error {
 				return p.svc.RemovePasskey(t.Context(), localClient, pr, pk.ID, account.Removal{})
 			})
 			if len(usable) < 2 {
 				t.Fatalf("MethodUsable was called %d times, want the pre-check's and the Update's", len(usable))
 			}
-			if usable[0] != store {
-				t.Errorf("the pre-check's MethodUsable got tx %T, want the Store", usable[0])
+			if !slices.Contains(views, usable[0]) {
+				t.Errorf("the pre-check's MethodUsable got tx %T, want a View's tx", usable[0])
 			}
 			if last := usable[len(usable)-1]; !slices.Contains(updates, last) {
 				t.Errorf("the deciding MethodUsable got tx %T, want the removal's Update tx", last)
 			}
 			return nil
 		}},
-		{name: "password_removal_passes_the_store_then_its_update_tx", run: func(t *testing.T) error {
-			store, updates, usable := removalTxs(t, rp, func(p *pwFixture, _ *access.User, pr access.Principal, _ access.PasskeyCredential) error {
+		{name: "password_removal_passes_its_view_then_its_update_tx", run: func(t *testing.T) error {
+			views, updates, usable := removalTxs(t, rp, func(p *pwFixture, _ *access.User, pr access.Principal, _ access.PasskeyCredential) error {
 				_, err := p.svc.RemovePassword(t.Context(), localClient, pr, access.NewSecret(goodPassword))
 				return err
 			})
 			if len(usable) < 2 {
 				t.Fatalf("MethodUsable was called %d times, want the pre-check's and the Update's", len(usable))
 			}
-			if usable[0] != store {
-				t.Errorf("the pre-check's MethodUsable got tx %T, want the Store", usable[0])
+			if !slices.Contains(views, usable[0]) {
+				t.Errorf("the pre-check's MethodUsable got tx %T, want a View's tx", usable[0])
 			}
 			if last := usable[len(usable)-1]; !slices.Contains(updates, last) {
 				t.Errorf("the deciding MethodUsable got tx %T, want the removal's Update tx", last)

@@ -120,6 +120,18 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &userKeepsAttributionsStore{m} }),
 		fails: []string{"rule_05_atomicity/delete_user_cascade", "rule_17_ids_and_lineage/attributions"},
 	},
+	"view-writes-through": {
+		make:  memVariant(func(m *MemStore) account.Store { return &writableViewStore{m} }),
+		fails: []string{"rule_28_view/writes_refused"}, only: true,
+	},
+	"view-waits-on-update": {
+		make:  memVariant(func(m *MemStore) account.Store { return &lockedViewStore{m} }),
+		fails: []string{"rule_28_view/beside_update"}, only: true,
+	},
+	"view-drops-error": {
+		make:  memVariant(func(m *MemStore) account.Store { return &errorDroppingViewStore{m} }),
+		fails: []string{"rule_28_view/returns_fn_error"}, only: true,
+	},
 	"json-codec": {
 		make:  memVariant(func(m *MemStore) account.Store { return &jsonCodecStore{m} }),
 		fails: []string{"rule_04_uniqueness/hash_round_trip"},

@@ -512,8 +512,11 @@ func credentialCalls(tx account.Tx, sd *seeded) []namedCall {
 	}
 }
 
+// ctxFailure names the failure record rule 18's calls write and delete.
+const ctxFailure = "ctx"
+
 func recordCalls(tx account.Tx, sd *seeded) []namedCall {
-	ref := account.FailureRef{Name: "ctx", Method: access.MethodPassword}
+	ref := account.FailureRef{Name: ctxFailure, Method: access.MethodPassword}
 	purposes := []access.TokenPurpose{access.PurposeInvite}
 	return []namedCall{
 		{func(ctx context.Context) error {
@@ -549,10 +552,10 @@ func deleteCalls(tx account.Tx, sd *seeded) []namedCall {
 		}, "DeleteOneTimeToken"},
 		{func(ctx context.Context) error { _, err := tx.DeleteOneTimeTokensIssuedBy(ctx, []int64{7}); return err }, "DeleteOneTimeTokensIssuedBy"},
 		{func(ctx context.Context) error {
-			return tx.DeleteAuthFailure(ctx, account.FailureRef{Name: "ctx", Method: access.MethodPassword})
+			return tx.DeleteAuthFailure(ctx, account.FailureRef{Name: ctxFailure, Method: access.MethodPassword})
 		}, "DeleteAuthFailure"},
 		{func(ctx context.Context) error {
-			return tx.DeleteAuthFailures(ctx, "ctx", []access.Method{access.MethodPassword})
+			return tx.DeleteAuthFailures(ctx, ctxFailure, []access.Method{access.MethodPassword})
 		}, "DeleteAuthFailures"},
 		{func(ctx context.Context) error { _, err := tx.PruneAuthFailures(ctx, nil); return err }, "PruneAuthFailures"},
 		{func(ctx context.Context) error { return tx.DeleteSession(ctx, refOf(sd.session)) }, "DeleteSession"},

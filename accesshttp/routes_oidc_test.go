@@ -825,17 +825,14 @@ func TestOIDCPendingRoutes(t *testing.T) {
 }
 
 // passkeyReadsFail is a Store whose PasskeysByUserID fails inside an Update
-// while inUpdate is set, and as a single call while single is set.
+// while inUpdate is set, and inside a View while single is set.
 type passkeyReadsFail struct {
 	account.Store
 	inUpdate, single *atomic.Bool
 }
 
-func (s passkeyReadsFail) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {
-	if s.single.Load() {
-		return nil, errPasskeyRead
-	}
-	return s.Store.PasskeysByUserID(ctx, userID)
+func (s passkeyReadsFail) View(ctx context.Context, fn func(account.Tx) error) error {
+	return s.Store.View(ctx, func(tx account.Tx) error { return fn(passkeyReadsFailTx{Tx: tx, armed: s.single}) })
 }
 
 func (s passkeyReadsFail) Update(ctx context.Context, fn func(account.Tx) error) error {

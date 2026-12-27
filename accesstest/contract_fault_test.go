@@ -227,6 +227,11 @@ func (f *faultStore) Update(_ context.Context, fn func(tx account.Tx) error) err
 	return f.commit(func(tx *memTx) error { return fn(tx) })
 }
 
+// View implements [account.Store] on the in-memory snapshot.
+func (f *faultStore) View(ctx context.Context, fn func(tx account.Tx) error) error {
+	return f.mem.View(ctx, fn)
+}
+
 func (f *faultStore) CleanupExpiredSessions(_ context.Context, now time.Time, timeouts access.SessionTimeouts, limit int) ([]access.SessionRef, error) {
 	switch {
 	case limit < 1:

@@ -57,13 +57,18 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
-	n, err := s.store.UserCount(ctx)
-	if err != nil {
-		return State{}, storeErr(err)
-	}
-	mode, err := storedMode(ctx, s.store)
-	if err != nil {
-		return State{}, storeErr(err)
+	var (
+		n    int
+		mode SSOMode
+	)
+	if err := s.view(ctx, func(tx Tx) (err error) {
+		if n, err = tx.UserCount(ctx); err != nil {
+			return err
+		}
+		mode, err = storedMode(ctx, tx)
+		return err
+	}); err != nil {
+		return State{}, err
 	}
 	st := State{SetupRequired: n == 0, Secure: c.Secure, SSO: mode, TOTP: s.totpOn(r), Registration: r.Registration}
 	if mode == SSOOnly || st.SetupRequired {
@@ -216,15 +221,15 @@ func createdAt(u *access.User, sess *access.Session) time.Time {
 // one, then the username rule. It returns the hash of the token setup must
 // spend, zero when the rule asks for none, and the canonical username.
 func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token access.Secret, name string) (spend access.Hash, username string, err error) {
-	n, err := s.store.UserCount(ctx)
+	n, err := read(ctx, s, func(tx Tx) (int, error) { return tx.UserCount(ctx) })
 	if err != nil {
-		return access.Hash{}, "", storeErr(err)
+		return access.Hash{}, "", err
 	}
 	if n != 0 {
 		return access.Hash{}, "", ErrSetupComplete
 	}
 	if tokenAsked(ctx, r, c) {
-		if tokErr := peekSetupToken(ctx, s.store, token, s.now()); tokErr != nil {
+		if tokErr := s.view(ctx, func(tx Tx) error { return peekSetupToken(ctx, tx, token, s.now()) }); tokErr != nil {
 			return access.Hash{}, "", tokErr
 		}
 		spend = tokenHash(token)
@@ -305,15 +310,15 @@ func spendSetupToken(ctx context.Context, tx Tx, spend access.Hash, now time.Tim
 // access.ErrTokenInvalid.
 func peekSetupToken(ctx context.Context, tx Tx, token access.Secret, now time.Time) error {
 	if token.IsZero() {
-		return ErrSetupTokenRequired
+		return refuse(ErrSetupTokenRequired)
 	}
 	hash := tokenHash(token)
 	tok, found, err := tx.OneTimeTokenByHash(ctx, hash)
 	if err != nil {
-		return storeErr(err)
+		return err
 	}
 	if !found || !tok.Hash.Equal(hash) || tok.Purpose != access.PurposeSetup || !tok.ExpiresAt.After(now) {
-		return access.ErrTokenInvalid
+		return refuse(access.ErrTokenInvalid)
 	}
 	return nil
 }

@@ -11,16 +11,16 @@ import (
 
 // countingStore counts every account.Store call it passes on, so a test
 // can show a request made none. With mark set, only calls whose context
-// carries that key count, so a background sweep does not. An Update's fn
-// gets the transaction behind a countingStore too: its calls reach seen
-// but count only as the Update.
+// carries that key count, so a background sweep does not. An Update's or a
+// View's fn gets the transaction behind a countingStore too: its calls
+// reach seen but count only as the Update or View.
 type countingStore struct {
 	next account.Tx
 	// store is the store next is; nil in a transaction's view.
 	store account.Store
 	mark  any
 	// seen, when set, gets every call: its name, its context and whether
-	// it ran inside an Update's fn.
+	// it ran inside an Update's or a View's fn.
 	seen  func(ctx context.Context, call string, inTx bool)
 	calls atomic.Int64
 }
@@ -42,6 +42,13 @@ func (s *countingStore) count(ctx context.Context, call string) {
 func (s *countingStore) Update(ctx context.Context, fn func(account.Tx) error) error {
 	s.count(ctx, "Update")
 	return s.store.Update(ctx, func(tx account.Tx) error {
+		return fn(&countingStore{next: tx, seen: s.seen})
+	})
+}
+
+func (s *countingStore) View(ctx context.Context, fn func(account.Tx) error) error {
+	s.count(ctx, "View")
+	return s.store.View(ctx, func(tx account.Tx) error {
 		return fn(&countingStore{next: tx, seen: s.seen})
 	})
 }

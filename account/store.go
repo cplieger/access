@@ -336,4 +336,8 @@ type Store interface {
 	// costs one publish, not one each; fn may then run more than once, and
 	// only its last run's writes count (rule 5).
 	Update(ctx context.Context, fn func(tx Tx) error) error
+	// View runs fn in one read-only transaction over a snapshot of the
+	// last committed state and returns fn's error; a write through tx
+	// fails and changes nothing (rule 28).
+	View(ctx context.Context, fn func(tx Tx) error) error
 }

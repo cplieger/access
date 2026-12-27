@@ -40,6 +40,7 @@ var (
 	errLogClass         = errors.New("accesstest: log entry of no LogClasses class")
 	errLogLimit         = errors.New("accesstest: log limit below 1")
 	errLogCriterion     = errors.New("accesstest: log prune needs exactly one of a positive Keep and a non-zero Before")
+	errReadOnly         = errors.New("accesstest: write inside View")
 )
 
 // MemStore is an in-memory [account.Store]. Every read returns a deep copy
@@ -170,6 +171,12 @@ func (m *MemStore) write(fn func(tx *memTx) (changed bool, err error)) error {
 // returns nil; an error or a panic publishes nothing.
 func (m *MemStore) Update(_ context.Context, fn func(tx account.Tx) error) error {
 	return m.write(func(tx *memTx) (bool, error) { return true, fn(tx) })
+}
+
+// View runs fn on the published snapshot through a tx whose every write
+// returns an error and changes nothing.
+func (m *MemStore) View(_ context.Context, fn func(tx account.Tx) error) error {
+	return fn(readTx{m.view()})
 }
 
 // memTx implements [account.Tx] over one state: the published snapshot for

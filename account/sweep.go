@@ -100,7 +100,7 @@ func (s *Service) sweepRegistrations(ctx context.Context, now time.Time) int {
 	cutoff := now.Add(-WaitingRegistrationLifetime)
 	deleted := 0
 	for {
-		waiting, err := s.store.UsersWaiting(ctx, MaxSweepBatch)
+		waiting, err := read(ctx, s, func(tx Tx) ([]access.User, error) { return tx.UsersWaiting(ctx, MaxSweepBatch) })
 		if err != nil {
 			s.logger().Warn("account: waiting-registration sweep failed; retrying next tick", "err_class", errclass.Of(err))
 			return deleted

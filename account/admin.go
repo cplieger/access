@@ -103,17 +103,22 @@ func (s *Service) Users(ctx context.Context, p access.Principal, f UserFilter) (
 	if polErr := s.authorize(ctx, Decision{Op: OpListUsers, Actor: As(p)}); polErr != nil {
 		return nil, polErr
 	}
-	users, err := s.store.ListUsers(ctx)
+	return read(ctx, s, func(tx Tx) ([]ListedUser, error) { return s.usersIn(ctx, tx, r, f) })
+}
+
+// usersIn is Users' read of every row through tx.
+func (s *Service) usersIn(ctx context.Context, tx Tx, r opRules, f UserFilter) ([]ListedUser, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	users, err := tx.ListUsers(ctx)
 	if err != nil {
-		return nil, storeErr(err)
+		return nil, err
 	}
-	records, err := s.store.ListKeyAttributions(ctx)
+	records, err := tx.ListKeyAttributions(ctx)
 	if err != nil {
-		return nil, storeErr(err)
+		return nil, err
 	}
-	mode, err := storedMode(ctx, s.store)
+	mode, err := storedMode(ctx, tx)
 	if err != nil {
-		return nil, storeErr(err)
+		return nil, err
 	}
 	lineage := lineageByUser(records, f)
 	slices.SortFunc(users, func(a, b access.User) int { return cmp.Compare(a.ID, b.ID) })
@@ -127,8 +132,8 @@ func (s *Service) Users(ctx context.Context, p access.Principal, f UserFilter) (
 			User: users[i], KeyLineage: slices.Clone(path),
 			LocalMethodsDormant: mode.dormantFor(&users[i]), RoleFromProvider: r.Provisioning.syncs(&users[i]),
 		}
-		if err := s.secondFactorRow(ctx, &row); err != nil {
-			return nil, storeErr(err)
+		if err := s.secondFactorRow(ctx, tx, &row); err != nil {
+			return nil, err
 		}
 		listed = append(listed, row)
 	}
@@ -137,17 +142,17 @@ func (s *Service) Users(ctx context.Context, p access.Principal, f UserFilter) (
 
 // secondFactorRow reads row.User's passkey count, TOTP record and live
 // temporary password into row.
-func (s *Service) secondFactorRow(ctx context.Context, row *ListedUser) error {
+func (s *Service) secondFactorRow(ctx context.Context, tx Tx, row *ListedUser) error {
 	id := row.User.ID
-	passkeys, err := s.passkeyRows(ctx, s.store, id)
+	passkeys, err := s.passkeyRows(ctx, tx, id)
 	if err != nil {
 		return err
 	}
 	row.PasskeyCount = len(passkeys)
-	if _, row.TOTP, err = s.store.TOTPByUserID(ctx, id); err != nil {
+	if _, row.TOTP, err = tx.TOTPByUserID(ctx, id); err != nil {
 		return err
 	}
-	temp, found, err := s.store.TemporaryPasswordByUserID(ctx, id)
+	temp, found, err := tx.TemporaryPasswordByUserID(ctx, id)
 	if err != nil {
 		return err
 	}

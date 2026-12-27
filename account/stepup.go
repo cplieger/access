@@ -76,7 +76,7 @@ func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access
 	if err != nil {
 		return opRules{}, liveSession{}, err
 	}
-	if stepErr := answer(s.passwordStepUp(ctx, s.store, r, c, u)); stepErr != nil {
+	if stepErr := s.view(ctx, func(tx Tx) error { return s.passwordStepUp(ctx, tx, r, c, u) }); stepErr != nil {
 		return opRules{}, liveSession{}, stepErr
 	}
 	return r, sess, nil

@@ -66,7 +66,7 @@ func (s *Service) ceremonyTicket(ctx context.Context, r *opRules, ceremonyID str
 
 // passkeyBegin is the shared head of the pending passkey begins, after their
 // ticket check. A relying party unwired, or rules that no longer allow the
-// ticket's user passkeys (read through the Store), is ErrPasskeysUnavailable.
+// ticket's user passkeys (read in a View), is ErrPasskeysUnavailable.
 func (s *Service) passkeyBegin(ctx context.Context, r *opRules, c Client, ticket access.Secret, entry *pending) (wiring.PasskeyOps, *access.User, []access.PasskeyCredential, error) {
 	set, on := r.passkeyOps()
 	if !on {
@@ -79,7 +79,11 @@ func (s *Service) passkeyBegin(ctx context.Context, r *opRules, c Client, ticket
 	if err != nil {
 		return set, nil, nil, err
 	}
-	if !passkeysAllowed(ctx, s.store, r.Rules, set.ID, u) {
+	allowed, err := read(ctx, s, func(tx Tx) (bool, error) { return passkeysAllowed(ctx, tx, r.Rules, set.ID, u), nil })
+	switch {
+	case err != nil:
+		return set, nil, nil, err
+	case !allowed:
 		return set, nil, nil, ErrPasskeysUnavailable
 	}
 	creds, err := s.storedPasskeys(ctx, u)

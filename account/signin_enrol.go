@@ -203,8 +203,8 @@ func (s *Service) beginUser(ctx context.Context, ticket access.Secret, entry *pe
 		u := entry.user
 		return &u, nil
 	}
-	u, err := s.ticketUserIn(ctx, s.store, entry)
-	if err = answer(err); errors.Is(err, access.ErrTokenInvalid) {
+	u, err := read(ctx, s, func(tx Tx) (*access.User, error) { return s.ticketUserIn(ctx, tx, entry) })
+	if errors.Is(err, access.ErrTokenInvalid) {
 		s.pending.drop(ticket.Reveal())
 	}
 	return u, err

@@ -57,9 +57,9 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 			)
 			canonical, nameErr = canonicalUsername(username)
 			if nameErr == nil {
-				u, found, readErr := userByName(ctx, s.store, canonical)
+				u, found, readErr := lookup(ctx, s, func(tx Tx) (*access.User, bool, error) { return userByName(ctx, tx, canonical) })
 				if readErr != nil {
-					return storeErr(readErr)
+					return readErr
 				}
 				locked = idOf(u, found)
 				var lockErr error
@@ -152,14 +152,21 @@ var errRebound = errors.New("account: the name resolves to another user since th
 // name whose user is no longer locked's makes the same reads and is
 // errRebound.
 func (s *Service) adminLinkHash(ctx context.Context, canonical string, locked int64, v *adminLinkVerify) (access.Hash, error) {
-	u, found, err := userByName(ctx, s.store, canonical)
-	if err != nil {
-		return access.Hash{}, storeErr(err)
-	}
-	rec, held, err := s.store.TemporaryPasswordByUserID(ctx, idOf(u, found))
+	var (
+		u           *access.User
+		rec         access.TemporaryPassword
+		found, held bool
+	)
+	err := s.view(ctx, func(tx Tx) (err error) {
+		if u, found, err = userByName(ctx, tx, canonical); err != nil {
+			return err
+		}
+		rec, held, err = tx.TemporaryPasswordByUserID(ctx, idOf(u, found))
+		return err
+	})
 	switch {
 	case err != nil:
-		return access.Hash{}, storeErr(err)
+		return access.Hash{}, err
 	case idOf(u, found) != locked:
 		return access.Hash{}, errRebound
 	case !found || !u.Enabled || isOwner(u) || !held || !rec.ExpiresAt.After(s.now()):

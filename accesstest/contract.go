@@ -113,6 +113,7 @@ var storeOnly = map[string]bool{
 	"rule_22_log/list_never_waits":      true,
 	"rule_23_key_secrets/clear_retired": true,
 	"rule_23_key_secrets/clear_bound":   true,
+	"rule_28_view":                      true,
 }
 
 func (c *contract) rules(t *testing.T) {
@@ -149,6 +150,7 @@ func (c *contract) rules(t *testing.T) {
 		{c.waitingUsers, "rule_25_waiting_users"},
 		{c.ssoMode, "rule_26_sso_mode"},
 		{c.sessionPolicy, "rule_27_session_policy"},
+		{c.view, "rule_28_view"},
 	} {
 		if !c.viaTx || !storeOnly[r.name] {
 			t.Run(r.name, r.run)

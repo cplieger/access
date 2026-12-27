@@ -28,10 +28,10 @@ func (s *Service) CheckSecondFactorReady(ctx context.Context, c Client, p access
 	if err != nil {
 		return err
 	}
-	ready, err := s.usableFactorHeld(ctx, s.store, r, u)
+	ready, err := read(ctx, s, func(tx Tx) (bool, error) { return s.usableFactorHeld(ctx, tx, r, u) })
 	switch {
 	case err != nil:
-		return storeErr(err)
+		return err
 	case !ready:
 		return ErrEnableWithoutSecondFactor
 	}
