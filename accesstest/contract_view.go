@@ -72,9 +72,10 @@ func (c *contract) viewRefusesWrites(t *testing.T) {
 	before := dumpStore(t, s, sd)
 	calls := 1
 	for i := 0; i < calls; i++ {
+		ran := false
 		_ = s.View(ctx, func(tx account.Tx) error { // it may fail for the refused write
 			all := txCalls(tx, sd)
-			calls = len(all)
+			calls, ran = len(all), true
 			err := all[i].call(ctx)
 			switch {
 			case !writes(all[i].name) && err != nil:
@@ -84,6 +85,9 @@ func (c *contract) viewRefusesWrites(t *testing.T) {
 			}
 			return nil
 		})
+		if !ran {
+			t.Fatal("View returned without running its callback")
+		}
 	}
 	if after := dumpStore(t, s, sd); !reflect.DeepEqual(after, before) {
 		t.Error("after a View of writes the store reads differently, want it unchanged")
@@ -177,12 +181,13 @@ func (c *contract) viewBesideUpdate(t *testing.T) {
 func holdUpdate(t *testing.T, s DirectStore, write func(account.Tx) error) (release func(), result <-chan error) {
 	t.Helper()
 	written, held, out := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	var ready sync.Once
 	go func() {
 		out <- s.Update(t.Context(), func(tx account.Tx) error {
 			if err := write(tx); err != nil {
 				return err
 			}
-			close(written)
+			ready.Do(func() { close(written) }) // the store may run this again
 			<-held
 			return nil
 		})

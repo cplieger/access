@@ -205,10 +205,14 @@ func (s *Service) checkSetupToken(ctx context.Context, c Client, token access.Se
 		return false, err
 	}
 	defer res.Cancel() // only a reservation's first settle acts
+	if token.IsZero() {
+		res.Fail()
+		return false, nil
+	}
 	switch err := in(func(tx Tx) error { return peekSetupToken(ctx, tx, token, s.now()) }); {
 	case err == nil:
 		return true, nil
-	case errors.Is(err, access.ErrTokenInvalid), errors.Is(err, ErrSetupTokenRequired):
+	case errors.Is(err, access.ErrTokenInvalid):
 		res.Fail()
 		return false, nil
 	default:

@@ -157,7 +157,7 @@ func (s *Service) SSOReadiness(ctx context.Context, a Actor, mode SSOMode) (Read
 		return Readiness{}, err
 	}
 	var rd Readiness
-	err = s.update(ctx, func(tx Tx) error {
+	err = s.view(ctx, func(tx Tx) error {
 		reader, readErr := s.readerIn(ctx, tx, a)
 		if readErr != nil {
 			return readErr
