@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -149,9 +150,23 @@ func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.
 		opts = append(opts, oauth2.SetAuthURLParam("max_age", "0"), oauth2.SetAuthURLParam("prompt", "login"))
 	}
 	cfg := p.oauth2Config()
+	cfg.Scopes = p.scopesFor(req.Claims)
 	authURL = cfg.AuthCodeURL(st.state, opts...)
 	cookie.SetCookie(w, sealed, int(flowLifetime/time.Second))
 	return authURL, nil
+}
+
+// scopesFor is the configured scopes and each supported one named like one of
+// claims: a provider such as Authelia sends groups only to a client that asks
+// for the scope groups.
+func (p *Provider) scopesFor(claims []string) []string {
+	scopes := slices.Clone(p.cfg.Scopes)
+	for _, name := range claims {
+		if slices.Contains(p.claimScopes, name) && !slices.Contains(scopes, name) && !strings.Contains(name, " ") {
+			scopes = append(scopes, name)
+		}
+	}
+	return scopes
 }
 
 // finish reads the flow cookie derived from session, under its secure name,

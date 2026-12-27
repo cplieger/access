@@ -37,11 +37,18 @@ func (s *Service) admitOIDC(c Client) (opRules, wiring.OIDCOps, error) {
 // Limiter.Request on c's IP (*ratelimit.RefusedError). A redirect over
 // access.MaxOIDCRedirectBytes is access.ErrOIDCRedirectTooLong.
 func (s *Service) OIDCStart(c Client, w http.ResponseWriter, r *http.Request, redirect string) (string, error) {
-	_, set, err := s.admitOIDC(c)
+	rules, set, err := s.admitOIDC(c)
 	if err != nil {
 		return "", err
 	}
-	return set.Begin(w, r, s.authn.Cookie(), wiring.OIDCBegin{Intent: wiring.OIDCSignIn, Redirect: redirect})
+	return s.beginOIDC(&rules.Rules, set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCSignIn, Redirect: redirect})
+}
+
+// beginOIDC begins req at set, naming the claims rules read, so the provider
+// is asked for them.
+func (s *Service) beginOIDC(rules *Rules, set wiring.OIDCOps, w http.ResponseWriter, r *http.Request, req wiring.OIDCBegin) (string, error) { //nolint:gocritic // hugeParam: req is built at each call
+	req.Claims = pendingClaimNames(rules)
+	return set.Begin(w, r, s.authn.Cookie(), req)
 }
 
 // OIDCStartRecover begins a recovery from c, admitted as OIDCStart is: the
@@ -50,11 +57,11 @@ func (s *Service) OIDCStart(c Client, w http.ResponseWriter, r *http.Request, re
 // account or signing anyone in, whatever Rules.Provisioning says. An
 // identity linked to an account is ErrOIDCIdentityTaken there.
 func (s *Service) OIDCStartRecover(c Client, w http.ResponseWriter, r *http.Request) (string, error) {
-	_, set, err := s.admitOIDC(c)
+	rules, set, err := s.admitOIDC(c)
 	if err != nil {
 		return "", err
 	}
-	return set.Begin(w, r, s.authn.Cookie(), wiring.OIDCBegin{Intent: wiring.OIDCRecover})
+	return s.beginOIDC(&rules.Rules, set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCRecover})
 }
 
 // OIDCStartLink begins linking a single sign-on identity to p's user from
@@ -121,7 +128,7 @@ func (s *Service) startSession(rules opRules, p access.Principal, w http.Respons
 		return "", err
 	}
 	req.SessionID, req.UserID, req.SessionDigest = p.SessionID, p.User.ID, sessionDigest(p.SessionTokenHash())
-	return set.Begin(w, r, s.authn.Cookie(), req)
+	return s.beginOIDC(&rules.Rules, set, w, r, req)
 }
 
 // AcceptInviteOIDCBegin begins an invite's acceptance by single sign-on
@@ -132,14 +139,14 @@ func (s *Service) startSession(rules opRules, p access.Principal, w http.Respons
 // both again, then creates the account the invite names, linked, with its
 // role.
 func (s *Service) AcceptInviteOIDCBegin(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, token access.Secret) (string, error) {
-	_, set, err := s.admitOIDC(c)
+	rules, set, err := s.admitOIDC(c)
 	if err != nil {
 		return "", err
 	}
 	if err := s.inviteAuthorized(ctx, tokenHash(token)); err != nil {
 		return "", err
 	}
-	return set.Begin(w, r, s.authn.Cookie(), wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: []byte(tokenHash(token).Reveal())})
+	return s.beginOIDC(&rules.Rules, set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: []byte(tokenHash(token).Reveal())})
 }
 
 // OIDCFinish completes the callback cb on r, admitted as OIDCStart is; p is
@@ -192,6 +199,7 @@ type oidcResult struct {
 // flow.Redirect; p, w and req are the callback's, for the session a link or
 // step-up finishes on and the cookies a confirm uses.
 func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, p access.Principal, w http.ResponseWriter, req *http.Request, flow wiring.OIDCFlow, claims wiring.OIDCClaims) (oidcResult, error) {
+	s.warnMissingClaims(&r.Rules, claims)
 	admitted := r.OIDCAdmission.admit(claims) == nil
 	var (
 		done oidcResult
@@ -216,6 +224,20 @@ func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, p acces
 	}
 	done.out.Redirect = flow.Redirect
 	return done, nil
+}
+
+// warnMissingClaims logs, at most once a warnlimit.Interval, the claims that
+// decide who may sign in, or as what, and that this token lacks.
+func (s *Service) warnMissingClaims(r *Rules, claims wiring.OIDCClaims) { //nolint:gocritic // hugeParam: as oidcComplete
+	var missing []string
+	for _, name := range []string{r.OIDCAdmission.Claim, r.Provisioning.RoleClaim} {
+		if _, sent := claims.Strings[name]; name != "" && !sent && !slices.Contains(missing, name) {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) > 0 {
+		s.claimWarn.Log(s.logger(), "access: a single sign-on token lacks a claim that a rule reads; if it is missing for everybody, check that the app asks for its scope and that the provider allows it to this client", "claims", missing)
+	}
 }
 
 // oidcRecover is a recovery callback for claims under r: a refused identity
