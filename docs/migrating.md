@@ -15,6 +15,15 @@ While `Rules.RequireSecondFactor` is on, a user with a password and no second fa
 - `SetPassword` answers a known browser its device cookie anew for a first password too.
 - A rename no longer raises `RecoveryGeneration`, so it ends no temporary password's step already open.
 
+## Small repairs to sign-in and to the config checks
+
+- `ratelimit.New` refuses a `Devices` that holds no key, the zero `access.Sealer`, and `oidc.Config.Validate` and `NewProvider` refuse such a `FlowSealer`. Before, the app crashed: at its first device cookie, or inside the OIDC check itself.
+- A person who is renamed while their own password is being checked keeps their check: a step-up, a password change and a password removal no longer refuse the right password then.
+- An owner can be enabled again, and an admin made an owner, in an app whose `Rules.MethodUsable` reads the account through its transaction. It read the account as it was before the change, so either could always be refused. The owner that `New` marks is judged as the owner it becomes.
+- A role sync by single sign-on ends a temporary password's step already open, as an admin's role change does. The step answers `access.ErrTokenInvalid`.
+- When password sign-in is turned off after a person chose a new password with a temporary one, enrolling an authenticator app beside it answers `access.ErrTokenInvalid`. It reported the account as set up before, though nobody could sign in to it. A passkey can still be enrolled by the same step.
+- The app security standard's rule 6.5 says that the admin hands a temporary password to its holder alone, outside the app.
+
 ## An admin's invites end when their account is given back
 
 Whoever takes over an admin account can invite themselves as an admin. A temporary password then gave the account back to its holder, but the invite still worked, for 7 days by default. Now the changes below also withdraw every open invite no key issued, in the same write, as disabling, deleting or changing the role of an admin already does.

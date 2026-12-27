@@ -63,8 +63,9 @@ type User struct {
 	ID int64 `json:"id"`
 	// RecoveryGeneration is raised by every change that ends the user's
 	// temporary-password sign-ins in progress: an issue, SetPassword, a
-	// role, owner or enabled-state change, and each finish of one. A store
-	// keeps it as written.
+	// role change (a single sign-on role sync's included), an owner or
+	// enabled-state change, and each finish of one. A store keeps it as
+	// written.
 	RecoveryGeneration uint64 `json:"-"`
 	Enabled            bool   `json:"-"`
 	// Owner marks a break-glass account; an owner always has RoleAdmin.

@@ -569,7 +569,8 @@ func TestCredentialChangeReadsTheAppliedRule(t *testing.T) {
 // its change, writing nothing, while the account lacks the break-glass
 // path. The path is judged under the second-factor rule while Config.Rules
 // or the store's record holds it on, since sign-in asks what Config.Rules
-// asks and the record is what the change is ordered against.
+// asks and the record is what the change is ordered against. Either grant
+// judges the row it wrote, read back through its change's tx.
 func TestEnablingAnOwnerChecksItsPath(t *testing.T) {
 	t.Parallel()
 	grants := map[string]struct {
@@ -589,6 +590,7 @@ func TestEnablingAnOwnerChecksItsPath(t *testing.T) {
 	for _, tc := range []struct {
 		name                 string
 		holds                []access.Method
+		usable               func(ctx context.Context, tx account.Tx, u *access.User, m access.Method) bool
 		recorded, configured bool
 		refused              bool
 	}{
@@ -598,6 +600,14 @@ func TestEnablingAnOwnerChecksItsPath(t *testing.T) {
 		{name: "password_rule_recorded_on", holds: []access.Method{access.MethodPassword}, recorded: true, refused: true},
 		{name: "password_and_totp_rule_on", holds: []access.Method{access.MethodPassword, access.MethodTOTP}, recorded: true, configured: true},
 		{name: "passkey_rule_off", holds: []access.Method{access.MethodPasskey}, refused: true},
+		{name: "password_usable_on_the_written_row", holds: []access.Method{access.MethodPassword}, usable: func(ctx context.Context, tx account.Tx, u *access.User, _ access.Method) bool {
+			stored, found, err := tx.UserByID(ctx, u.ID)
+			return err == nil && found && stored.Enabled && stored.Owner
+		}},
+		{name: "password_refused_on_the_written_row", holds: []access.Method{access.MethodPassword}, refused: true, usable: func(ctx context.Context, tx account.Tx, u *access.User, _ access.Method) bool {
+			stored, found, err := tx.UserByID(ctx, u.ID)
+			return err == nil && found && (!stored.Enabled || !stored.Owner)
+		}},
 	} {
 		for name, g := range grants {
 			t.Run(name+"_"+tc.name, func(t *testing.T) {
@@ -612,8 +622,10 @@ func TestEnablingAnOwnerChecksItsPath(t *testing.T) {
 					}
 				}
 				by := f.sessionPrincipal(t, root.u, time.Now())
-				f.set(secondFactorRule(tc.configured))
-				before := len(logOf(t, f.mem))
+				r := secondFactorRule(tc.configured)
+				r.MethodUsable = tc.usable
+				f.set(r)
+				before, emitted := len(logOf(t, f.mem)), len(f.events.all())
 				err := g.grant(t, f, by, ann)
 				stored := storedUser(t, f.mem, ann.ID)
 				if !tc.refused {
@@ -630,6 +642,9 @@ func TestEnablingAnOwnerChecksItsPath(t *testing.T) {
 				}
 				if after := len(logOf(t, f.mem)); after != before {
 					t.Errorf("a refused grant journalled %d entries", after-before)
+				}
+				if n := len(f.events.all()) - emitted; n != 0 {
+					t.Errorf("a refused grant emitted %d events", n)
 				}
 			})
 		}

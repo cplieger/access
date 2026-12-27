@@ -20,15 +20,14 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 	if err != nil {
 		return Issued{}, err
 	}
-	canonical := p.User.Username
 	res, err := s.ownCheck(c, p.User.ID)
 	if err != nil {
 		return Issued{}, err
 	}
 	defer res.Cancel() // a panic past the proof; every return settles res first
-	a := s.newAttempt(res, p.User.ID, canonical)
+	a := s.newAttempt(res, p.User.ID, p.User.Username)
 	a.by = sess
-	if verifyErr := s.verifyCounted(ctx, a, canonical, password, false); verifyErr != nil {
+	if verifyErr := s.verifyCounted(ctx, a, password, false); verifyErr != nil {
 		return Issued{}, verifyErr
 	}
 	var rot rotated

@@ -322,15 +322,15 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *use
 	if !setChanged(target, ch, res) {
 		return nil
 	}
-	if err := s.guardOwnerEnable(ctx, tx, r, target, res.enabledMoved); err != nil {
-		return err
-	}
 	target.UpdatedAt = s.now()
 	if res.roleChanged || res.enabledMoved { // a rename takes no standing away
 		endRecoveries(target)
 	}
 	if err := tx.UpdateUser(ctx, target); err != nil {
 		return refusedBy(err, ErrUsernameTaken)
+	}
+	if err := s.guardOwnerEnable(ctx, tx, r, target, res.enabledMoved); err != nil {
+		return err
 	}
 	res.user = target.Clone()
 	disabled := res.enabledMoved && !target.Enabled
@@ -374,7 +374,9 @@ func setChanged(target *access.User, ch UserChange, res *userUpdate) bool {
 }
 
 // guardOwnerEnable refuses an enable (moved) that makes target, an owner,
-// enabled while it lacks the break-glass path.
+// enabled while it lacks the break-glass path, judged in tx on the row the
+// change wrote, since Rules.MethodUsable may read it. A refusal rolls the
+// write back.
 func (s *Service) guardOwnerEnable(ctx context.Context, tx Tx, r opRules, target *access.User, moved bool) error {
 	if !moved || !isOwner(target) {
 		return nil

@@ -121,7 +121,7 @@ func (s *Service) leaveOneFlag(ctx context.Context, tx Tx, j *journal, r opRules
 		}
 		path := true
 		if want {
-			if path, err = s.breakGlassIn(ctx, tx, r, &users[i]); err != nil {
+			if path, err = s.pathAsOwner(ctx, tx, r, &users[i]); err != nil {
 				return nil, err
 			}
 		}
@@ -152,12 +152,20 @@ func (s *Service) pickOwner(ctx context.Context, tx Tx, r opRules, users []acces
 		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.Username, b.Username))
 	})
 	for _, u := range admins {
-		ok, err := s.breakGlassIn(ctx, tx, r, u)
+		ok, err := s.pathAsOwner(ctx, tx, r, u)
 		if err != nil || ok {
 			return u, ok, err
 		}
 	}
 	return admins[0], false, nil
+}
+
+// pathAsOwner is breakGlassIn for u as the owner it is about to be, since
+// Rules.MethodUsable may allow an owner a method it refuses u.
+func (s *Service) pathAsOwner(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) {
+	owner := u.Clone()
+	owner.Owner = true
+	return s.breakGlassIn(ctx, tx, r, owner)
 }
 
 // writeOwner stores u with its owner flag set to owner and journals
@@ -260,7 +268,7 @@ func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner boo
 
 // setOwnerIn is SetOwner's Update: a's authority (recentActorIn), the Policy
 // and the owner protections on the rows read in tx, then the flag when it
-// differs. dormant reports an ex-owner whose local methods the stored mode
+// differs, and a new owner's break-glass path on the row as written. dormant reports an ex-owner whose local methods the stored mode
 // now keeps dormant.
 func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64, owner bool) (_ *access.User, dormant bool, _ error) {
 	a, err := s.recentActorIn(ctx, tx, r, a, s.recentAuth)
@@ -281,17 +289,18 @@ func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 	if target.Owner == owner {
 		return target.Clone(), false, nil
 	}
-	if owner {
-		path, pathErr := s.ownerPathIn(ctx, tx, r, target)
-		switch {
-		case pathErr != nil:
-			return nil, false, pathErr
-		case !path || !target.Enabled || target.Role != access.RoleAdmin:
-			return nil, false, refuse(&PolicyError{Op: OpSetOwner, Reason: ReasonOwnerNeedsBreakGlass})
-		}
+	needsPath := refuse(&PolicyError{Op: OpSetOwner, Reason: ReasonOwnerNeedsBreakGlass})
+	if owner && (!target.Enabled || target.Role != access.RoleAdmin) {
+		return nil, false, needsPath
 	}
 	if writeErr := s.writeOwner(ctx, tx, j, target, owner, a, true); writeErr != nil {
 		return nil, false, writeErr
+	}
+	if owner {
+		// Judged on the row as written, since Rules.MethodUsable may read it.
+		if path, pathErr := s.ownerPathIn(ctx, tx, r, target); pathErr != nil || !path {
+			return nil, false, cmp.Or(pathErr, needsPath)
+		}
 	}
 	dormant, err = s.ownerModeIn(ctx, tx, j, target, eventActor(a))
 	if err != nil {

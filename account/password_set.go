@@ -108,7 +108,7 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 	defer res.Cancel() // a panic past the proof; every return settles res first
 	a := s.newAttempt(res, p.User.ID, p.User.Username)
 	a.by, a.replaces = sess, true
-	if verifyErr := s.verifyCounted(ctx, a, p.User.Username, current, false); verifyErr != nil {
+	if verifyErr := s.verifyCounted(ctx, a, current, false); verifyErr != nil {
 		return Issued{}, verifyErr
 	}
 	var next access.Hash
@@ -210,7 +210,7 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 	defer res.Cancel() // a panic past the proof; every return settles res first
 	a := s.newAttempt(res, p.User.ID, p.User.Username)
 	a.by, a.replaces = sess, true
-	if verifyErr := s.verifyCounted(ctx, a, p.User.Username, current, false); verifyErr != nil {
+	if verifyErr := s.verifyCounted(ctx, a, current, false); verifyErr != nil {
 		return Issued{}, verifyErr
 	}
 	var rot rotated

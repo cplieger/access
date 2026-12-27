@@ -71,9 +71,10 @@ const maxNameRunes = 64
 // loopback host, each absolute with a host and no userinfo or fragment,
 // and the issuer with no query (OpenID Connect Discovery 1.0 section 3); a
 // client ID; a Name; a Scopes list that includes "openid" when one is given;
-// a non-negative HTTPClient.Timeout; and a largest flow that seals and fits
-// its cookie. It makes no request. Every refusal matches ErrConfigInvalid,
-// and NewProvider refuses no other config with it.
+// a non-negative HTTPClient.Timeout; a FlowSealer, when one is given, that
+// holds a key; and a largest flow that seals and fits its cookie. It makes
+// no request. Every refusal matches ErrConfigInvalid, and NewProvider
+// refuses no other config with it.
 func (c Config) Validate() error {
 	_, err := c.checked()
 	return err
@@ -101,6 +102,9 @@ func (c Config) checked() (Config, error) {
 	}
 	if c.HTTPClient != nil && c.HTTPClient.Timeout < 0 {
 		return Config{}, fmt.Errorf("%w: HTTPClient.Timeout must not be negative", ErrConfigInvalid)
+	}
+	if c.FlowSealer != nil && c.FlowSealer.IsZero() {
+		return Config{}, fmt.Errorf("%w: FlowSealer holds no key", ErrConfigInvalid)
 	}
 	c = c.withDefaults()
 	if err := checkFlowFits(&c); err != nil {

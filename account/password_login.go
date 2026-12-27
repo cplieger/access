@@ -130,7 +130,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 				return busy(lockErr)
 			}
 			a.signIn, a.passwordOff = true, r.DisablePasswordLogin
-			return s.verifyCounted(ctx, a, canonical, in.Password, !a.res.Trusted())
+			return s.verifyCounted(ctx, a, in.Password, !a.res.Trusted())
 		},
 		reserve: func() (*pendingSlot, error) {
 			if !a.viaTemporary {

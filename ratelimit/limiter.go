@@ -143,7 +143,7 @@ func (c *Config) validate() error {
 		return &ConfigError{Field: "MaxEntries"}
 	case c.Prune <= 0:
 		return &ConfigError{Field: "Prune"}
-	case c.Devices == nil:
+	case c.Devices.IsZero():
 		return &ConfigError{Field: "Devices"}
 	}
 	return nil
@@ -177,8 +177,9 @@ type Limiter struct {
 
 // New returns a Limiter whose prune goroutine runs until ctx ends or
 // Shutdown. It refuses non-positive limits and windows, an IPv6Prefix
-// outside 48 to 128, a non-positive MaxEntries or Prune, and a nil Devices,
-// each with *ConfigError naming the field.
+// outside 48 to 128, a non-positive MaxEntries or Prune, and a Devices that
+// holds no key (access.Sealer.IsZero), each with *ConfigError naming the
+// field.
 func New(ctx context.Context, cfg Config) (*Limiter, error) {
 	return newLimiter(ctx, &cfg, time.Now)
 }

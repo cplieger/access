@@ -118,18 +118,25 @@ func TestDefaultConfig(t *testing.T) {
 	}
 }
 
-func TestNewRefusesNilDevices(t *testing.T) {
+func TestNewRefusesDevicesWithoutAKey(t *testing.T) {
 	t.Parallel()
-	l, err := New(t.Context(), DefaultConfig())
-	var ce *ConfigError
-	if l != nil || !errors.As(err, &ce) {
-		t.Fatalf("New(DefaultConfig()) = (%v, %v), want (nil, *ConfigError)", l, err)
-	}
-	if ce.Field != "Devices" {
-		t.Errorf("Field = %q, want Devices", ce.Field)
-	}
-	if !errors.Is(err, ErrConfigInvalid) {
-		t.Errorf("errors.Is(%v, ErrConfigInvalid) = false", err)
+	for name, devices := range map[string]*access.Sealer{"nil": nil, "zero Sealer": new(access.Sealer)} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cfg := DefaultConfig()
+			cfg.Devices = devices
+			l, err := New(t.Context(), cfg)
+			var ce *ConfigError
+			if l != nil || !errors.As(err, &ce) {
+				t.Fatalf("New with a %s Devices = (%v, %v), want (nil, *ConfigError)", name, l, err)
+			}
+			if ce.Field != "Devices" {
+				t.Errorf("Field = %q, want Devices", ce.Field)
+			}
+			if !errors.Is(err, ErrConfigInvalid) {
+				t.Errorf("errors.Is(%v, ErrConfigInvalid) = false", err)
+			}
+		})
 	}
 }
 
