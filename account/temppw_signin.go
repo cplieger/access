@@ -71,6 +71,17 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	case full != nil:
 		return nil, full, reenabled, nil
 	}
+	if next == NextSecondFactor && !slices.Contains(methods, access.MethodPasskey) {
+		// A ticket's methods stay as minted, so one nobody can pass here
+		// would spend the secret for nothing.
+		passes, err := s.factorUsableIn(ctx, tx, u, nil)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		if !passes {
+			return nil, ErrNoUsableMethod, reenabled, nil
+		}
+	}
 	if err := s.useTemporaryIn(ctx, tx, j, u); err != nil {
 		return nil, nil, false, err
 	}
@@ -130,6 +141,13 @@ func (s *Service) temporaryPasses(ctx context.Context, tx Tx, r opRules, u *acce
 			return false, err
 		}
 		asked = held
+	}
+	if !asked && r.RequireSecondFactor { // temporaryNext asks a held passkey too
+		n, err := usablePasskeys(ctx, tx, r.Rules, r.rpID(), u, credential{})
+		if err != nil {
+			return false, err
+		}
+		asked = n > 0
 	}
 	if !asked {
 		return true, nil

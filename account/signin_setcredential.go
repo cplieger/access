@@ -55,7 +55,7 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 			hash, prepErr = s.chosenPassword(ctx, r, &entry, password)
 			return prepErr
 		},
-		in: func(tx Tx) (*access.User, error) { return s.ticketUserIn(ctx, tx, &entry) },
+		in: func(tx Tx) (*access.User, error) { return s.setterIn(ctx, tx, r, &entry) },
 		pend: func(tx Tx, _ *journal, u *access.User, _ error) (*pending, error, error) {
 			if entry.ticket.recovered == (access.HashKey{}) && (!r.RequireSecondFactor || entry.ticket.proved) {
 				return nil, nil, nil
@@ -70,6 +70,24 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 		},
 	})
 	return s.setAnswered(ticket, &entry, out, err)
+}
+
+// setterIn is ticketUserIn for a set-credential finish: a ticket that passed
+// no second factor ends, as access.ErrTokenInvalid, once the rules or the
+// user's credentials would ask for one, since the ticket is older than that.
+func (s *Service) setterIn(ctx context.Context, tx Tx, r opRules, entry *pending) (*access.User, error) {
+	u, err := s.ticketUserIn(ctx, tx, entry)
+	if err != nil || entry.ticket.proved || entry.ticket.recovered != (access.HashKey{}) {
+		return u, err
+	}
+	next, err := s.temporaryNext(ctx, tx, r, u, entry.ticket.page)
+	if err != nil {
+		return nil, err
+	}
+	if next == NextSecondFactor {
+		return nil, refuse(access.ErrTokenInvalid)
+	}
+	return u, nil
 }
 
 // chosenPassword is SetCredentialPassword's work on password, NFC-normalised
@@ -224,7 +242,7 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 			return regErr
 		},
 		in: func(tx Tx) (*access.User, error) {
-			u, userErr := s.ticketUserIn(ctx, tx, &entry)
+			u, userErr := s.setterIn(ctx, tx, r, &entry)
 			return passkeyHolderIn(ctx, tx, r.Rules, set.ID, u, userErr)
 		},
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {

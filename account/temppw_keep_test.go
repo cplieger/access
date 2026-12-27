@@ -355,3 +355,38 @@ func TestTemporaryPasswordRefusesAStuckFactor(t *testing.T) {
 		pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
 	})
 }
+
+// TestTemporaryPasswordTicketEndsWhenAFactorIsAsked checks a ticket minted
+// while the rule was off for a user whose one passkey was no second factor
+// then: once the rule is on, neither a password nor a passkey is set with it,
+// since the kept passkey was never proved (the standard's rule 6.5).
+func TestTemporaryPasswordTicketEndsWhenAFactorIsAsked(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"password", "passkey"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, secondFactorRule(false), pwOptions{})
+			mustOwner(t, f.mem, "root")
+			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			f.enrol(t, alice, accesstest.NewPasskeyDevice(t))
+			temp := unlock(t, f, alice)
+			out, err := f.step1(t.Context(), clientAt(1), "alice", temp)
+			set := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
+			f.set(secondFactorRule(true))
+			if how == "password" {
+				_, err = f.svc.SetCredentialPassword(t.Context(), clientAt(1), set, access.NewSecret(chosenPassword))
+			} else {
+				_, err = setPasskey(t, f, clientAt(1), set, accesstest.NewPasskeyDevice(t))
+			}
+			if !errors.Is(err, access.ErrTokenInvalid) {
+				t.Errorf("setting a %s with the older ticket = %v, want access.ErrTokenInvalid", how, err)
+			}
+			if u := storedUser(t, f.mem, alice.ID); !u.PasswordHash.IsZero() {
+				t.Error("the older ticket set a password")
+			}
+			if pks, err := f.mem.PasskeysByUserID(t.Context(), alice.ID); err != nil || len(pks) != 1 {
+				t.Errorf("passkeys = %d, %v; want the kept one alone", len(pks), err)
+			}
+		})
+	}
+}

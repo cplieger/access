@@ -152,8 +152,13 @@ func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, r opRules
 	iss.out = IssuedTemporaryPassword{ExpiresAt: rec.ExpiresAt, Dormant: dormant, PasswordKept: dormant && !target.PasswordHash.IsZero()}
 	actor := eventActor(a)
 	j.add(Event{Kind: EventTemporaryPasswordSet, At: s.now(), UserID: target.ID, Actor: actor})
-	if !dormant {
+	switch {
+	case !dormant:
 		if err := s.clearLocalIn(ctx, tx, target, iss.opts.ResetSecondFactor); err != nil {
+			return err
+		}
+	case iss.opts.ResetSecondFactor:
+		if err := s.deleteSecondFactorIn(ctx, tx, target); err != nil {
 			return err
 		}
 	}
