@@ -38,6 +38,7 @@ Consider [Authboss](https://github.com/aarondl/authboss) if you want ready-made 
 | `webauthn` | The passkey relying party, wired into `account` with `Method` |
 | `oidc` | The OpenID Connect provider for sign-in, link, step-up and invite acceptance, wired into `account` with `Method` |
 | `accesstest` | An in-memory store, the store contract suite, a test identity provider and a software passkey |
+| [`access/accessdb`](accessdb/README.md) | Its own Go module: the accounts in an SQLite file, beside your app's own tables |
 | [`access/fleet`](fleet/README.md) | Its own Go module: the guard of an httpwire API table over the gate, with a test kit |
 | [`@cplieger/access`](web/README.md) | The browser client for `accesshttp`'s routes |
 

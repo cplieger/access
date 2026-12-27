@@ -1,0 +1,276 @@
+package accessdb_test
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/accessdb"
+	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/sqlitestore"
+	"github.com/cplieger/go/sqlitestore/storetest"
+)
+
+var at = time.UnixMilli(1_800_000_000_123).UTC()
+
+func check(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// person makes a user with one of everything a user can have.
+func person(t *testing.T, s account.Store, name string, role access.Role) *access.User {
+	t.Helper()
+	d, ctx := accesstest.Direct(s), t.Context()
+	u := &access.User{
+		CreatedAt: at, UpdatedAt: at, Username: name, Email: name + "@example.com", DisplayName: name, Role: role, Enabled: true,
+		Owner: role == access.RoleAdmin, PasswordHash: access.NewHash("password of " + name), WebAuthnHandle: []byte("handle of " + name),
+		OIDC: access.OIDCIdentity{Issuer: "https://login.example", Subject: name}, RecoveryGeneration: 3,
+	}
+	check(t, d.CreateUser(ctx, u))
+	check(t, d.CreateSession(ctx, &access.Session{
+		TokenHash: access.NewHash("session of " + name), ID: "session-" + name, UserID: u.ID, AuthMethod: access.MethodPassword,
+		CreatedAt: at, LastActivity: at, AuthTime: at, StepUpTime: at,
+	}))
+	check(t, d.CreatePasskey(ctx, &access.PasskeyCredential{
+		CredentialID: []byte("credential of " + name), PublicKey: []byte{1}, AAGUID: []byte{2}, UserID: u.ID, CreatedAt: at, LastUsedAt: at, Discoverable: new(true),
+	}))
+	check(t, d.CreateAPIKey(ctx, &access.Key{
+		KeyHash: access.NewHash("key of " + name), PreviousHash: access.NewHash("old key of " + name), Scopes: []string{"read"}, UserID: u.ID,
+		CreatedAt: at, ExpiresAt: at, LastUsedAt: at, PreviousUntil: at,
+	}))
+	check(t, d.CreateOneTimeToken(ctx, access.OneTimeToken{
+		Hash: access.NewHash("token of " + name), ID: "token-" + name, Purpose: access.PurposeInvite, CreatedAt: at, ExpiresAt: at,
+	}))
+	check(t, d.SetTOTP(ctx, access.TOTP{UserID: u.ID, Sealed: "sealed", CreatedAt: at}))
+	check(t, d.SetRecoveryCode(ctx, access.RecoveryCode{UserID: u.ID, Hash: access.NewHash("code of " + name), CreatedAt: at}))
+	check(t, d.SetTemporaryPassword(ctx, access.TemporaryPassword{UserID: u.ID, Hash: access.NewHash("temporary of " + name), CreatedAt: at, ExpiresAt: at}))
+	check(t, d.CreateKeyAttribution(ctx, &access.KeyAttribution{UserID: u.ID, Action: access.AttributionCreated, KeyLineage: []int64{1}, At: at}))
+	check(t, d.PutAuthFailure(ctx, account.FailureCount{Name: "name of " + name, Method: access.MethodPassword, LockedAt: at, Count: 1}))
+	check(t, d.AppendLog(ctx, &account.LogEntry{
+		At: at, IP: netip.MustParseAddr("192.0.2.1"), Class: account.LogClassChange, Event: account.Event{At: at, Kind: account.EventUserCreated, UserID: u.ID},
+	}))
+	check(t, d.SetSSOMode(ctx, account.SSOForLinked))
+	check(t, d.SetSessionPolicy(ctx, account.SessionPolicy{Timeouts: access.SessionTimeouts{Idle: time.Hour, Absolute: time.Hour}, RequireSecondFactor: true}))
+	return u
+}
+
+func db(t *testing.T, s account.Store) (*sqlitestore.DB, place) {
+	t.Helper()
+	v, _ := opened.Load(s)
+	p := v.(place)
+	d, err := p.set.DB("app")
+	check(t, err)
+	return d, p
+}
+
+// TestBackupHoldsNoSecret: testdata/backup.txt says of each column whether a
+// backup holds it. Only who there is may be in one, and nothing one
+// signs in with.
+func TestBackupHoldsNoSecret(t *testing.T) {
+	s := newStore(t)
+	person(t, s, "alice", access.RoleAdmin)
+	d, _ := db(t, s)
+	storetest.Backup(t, d, filepath.Join("testdata", "backup.txt"))
+}
+
+// restoredInto makes a backup with alice an admin and bob on, changes both,
+// and restores it, with or without what the running app has.
+func restoredInto(t *testing.T, withoutToday bool) (accesstest.DirectStore, *access.User, *access.User) {
+	t.Helper()
+	s, ctx := newStore(t), t.Context()
+	alice, bob := person(t, s, "alice", access.RoleAdmin), person(t, s, "bob", access.RoleUser)
+	d, p := db(t, s)
+	file := filepath.Join(t.TempDir(), "backup.db")
+	check(t, d.Backup(ctx, file))
+	now := accesstest.Direct(s)
+	bob.Enabled = false
+	check(t, now.UpdateUser(ctx, bob))
+	alice.PasswordHash = access.NewHash("the new password")
+	check(t, now.UpdateUser(ctx, alice))
+	person(t, s, "carol", access.RoleUser)
+	check(t, p.set.Close(ctx))
+	check(t, sqlitestore.Restore(ctx, p.cfg, sqlitestore.Restoring{File: "app", Backup: file, WithoutToday: withoutToday}))
+	return accesstest.Direct(open(t, p.cfg, sqlitestore.Open)), alice, bob
+}
+
+func TestRestoreLeavesTheAccountsOfToday(t *testing.T) {
+	s, alice, bob := restoredInto(t, false)
+	ctx := t.Context()
+	if u, found, err := s.UserByID(ctx, bob.ID); err != nil || !found || u.Enabled {
+		t.Errorf("bob, switched off since the backup = (%+v, %t, %v), want him off", u, found, err)
+	}
+	if u, found, err := s.UserByID(ctx, alice.ID); err != nil || !found || !u.PasswordHash.Equal(alice.PasswordHash) || !u.Owner {
+		t.Errorf("alice = (%+v, %t, %v), want her password of today", u, found, err)
+	}
+	if n, err := s.UserCount(ctx); err != nil || n != 3 {
+		t.Errorf("users = (%d, %v), want carol of today too", n, err)
+	}
+	for _, name := range []string{"alice", "bob", "carol"} {
+		if _, found, err := s.SessionByHash(ctx, access.NewHash("session of "+name)); err != nil || !found {
+			t.Errorf("the session of %s = (%t, %v), want it kept", name, found, err)
+		}
+		if _, found, err := s.APIKeyByHash(ctx, access.NewHash("old key of "+name)); err != nil || !found {
+			t.Errorf("the key of %s = (%t, %v), want it kept", name, found, err)
+		}
+	}
+	if stats, err := s.LogStats(ctx); err != nil || len(stats) != 1 || stats[0].Count != 3 {
+		t.Errorf("log = (%v, %v), want the three entries of today", stats, err)
+	}
+}
+
+// TestRestoreWithoutTodayLetsNobodyIn: whoever puts a backup into an empty app lets
+// nobody in with it. Everybody waits, and nobody is an admin.
+func TestRestoreWithoutTodayLetsNobodyIn(t *testing.T) {
+	s, _, _ := restoredInto(t, true)
+	ctx := t.Context()
+	users, err := s.ListUsers(ctx)
+	if err != nil || len(users) != 2 {
+		t.Fatalf("users = (%d, %v), want the two of the backup", len(users), err)
+	}
+	for i := range users {
+		u := &users[i]
+		if !u.WaitingApproval || u.Owner || u.Role != access.RoleUser || !u.PasswordHash.IsZero() || len(u.WebAuthnHandle) != 0 {
+			t.Errorf("%s came back as %+v, want waiting, no admin and nothing to sign in with", u.Username, u)
+		}
+		if u.OIDC.Subject != u.Username || u.Email == "" {
+			t.Errorf("%s came back without the address or the login service: %+v", u.Username, u)
+		}
+		if rows, err := s.SessionsByUserID(ctx, u.ID); err != nil || len(rows) != 0 {
+			t.Errorf("sessions of %s = (%d, %v), want none", u.Username, len(rows), err)
+		}
+	}
+}
+
+// TestBackAfterAnUpdateEndsSignIns: the version before cannot read the file of today, so
+// the accounts are those from before the update, and every sign-in ends.
+func TestBackAfterAnUpdateEndsSignIns(t *testing.T) {
+	s, ctx := newStore(t), t.Context()
+	bob := person(t, s, "bob", access.RoleUser)
+	_, p := db(t, s)
+	check(t, p.set.Close(ctx))
+	next := p.cfg
+	next.Version = "2"
+	next.Files = []sqlitestore.File{{Name: "app", Parts: []sqlitestore.Part{accessdb.Part(), {Name: "app", Steps: []sqlitestore.Step{{SQL: "create table more(id integer primary key) strict"}}}}}}
+	newer := open(t, next, sqlitestore.Open)
+	person(t, newer, "carol", access.RoleUser)
+	_, q := db(t, newer)
+	check(t, q.set.Close(ctx))
+	check(t, sqlitestore.Back(ctx, p.cfg))
+	before := accesstest.Direct(open(t, p.cfg, sqlitestore.Open))
+	if n, err := before.UserCount(ctx); err != nil || n != 1 {
+		t.Errorf("users = (%d, %v), want the one from before the update", n, err)
+	}
+	if rows, err := before.SessionsByUserID(ctx, bob.ID); err != nil || len(rows) != 0 {
+		t.Errorf("sessions = (%d, %v), want none", len(rows), err)
+	}
+	if _, found, err := before.TemporaryPasswordByUserID(ctx, bob.ID); err != nil || found {
+		t.Errorf("temporary password found = (%t, %v), want it gone", found, err)
+	}
+	if _, found, err := before.OneTimeTokenByHash(ctx, access.NewHash("token of bob")); err != nil || found {
+		t.Errorf("invite found = (%t, %v), want it gone", found, err)
+	}
+	if _, found, err := before.APIKeyByHash(ctx, access.NewHash("key of bob")); err != nil || !found {
+		t.Errorf("key found = (%t, %v), want it kept", found, err)
+	}
+}
+
+func TestAppRowsAndAccountsInOneSave(t *testing.T) {
+	const notes = "create table notes(id integer primary key, user_id integer not null, text text not null) strict"
+	d := storetest.DB(t, accessdb.Part(), sqlitestore.Part{Name: "app", Steps: []sqlitestore.Step{{SQL: notes}}})
+	s, ctx := accessdb.New(d), t.Context()
+	u := person(t, s, "alice", access.RoleUser)
+	count := func() (users, rows int) {
+		check(t, d.Read(ctx, func(ctx context.Context, tx *sqlitestore.Tx) (err error) {
+			users, err = accessdb.In(tx).UserCount(ctx)
+			return errors.Join(err, tx.QueryRowContext(ctx, "select count(*) from notes").Scan(&rows))
+		}))
+		return users, rows
+	}
+	// The app's save, with an account in it.
+	check(t, d.Save(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error {
+		if _, err := tx.ExecContext(ctx, "insert into notes(user_id, text) values(?, 'mine')", u.ID); err != nil {
+			return err
+		}
+		return accessdb.In(tx).CreateUser(ctx, &access.User{Username: "bob", Role: access.RoleUser})
+	}))
+	if users, rows := count(); users != 2 || rows != 1 {
+		t.Fatalf("after a save of both: %d users, %d notes", users, rows)
+	}
+	// A save of accounts, with the app's rows in it, taken back whole.
+	failed := errors.New("no")
+	remove := func(end error) error {
+		return s.Update(ctx, func(tx account.Tx) error {
+			own, ok := accessdb.SQL(tx)
+			if !ok {
+				t.Fatal("SQL does not know its own transaction")
+			}
+			_, err := own.ExecContext(ctx, "delete from notes where user_id = ?", u.ID)
+			return errors.Join(err, tx.DeleteUser(ctx, u.ID), end)
+		})
+	}
+	if err := remove(failed); !errors.Is(err, failed) {
+		t.Fatal(err)
+	}
+	if users, rows := count(); users != 2 || rows != 1 {
+		t.Errorf("after a save taken back: %d users, %d notes, want both kept", users, rows)
+	}
+	check(t, remove(nil))
+	if users, rows := count(); users != 1 || rows != 0 {
+		t.Errorf("after the deletion: %d users, %d notes", users, rows)
+	}
+	if _, ok := accessdb.SQL(accesstest.Direct(accesstest.NewMemStore())); ok {
+		t.Error("SQL took a transaction of another store for its own")
+	}
+}
+
+// TestNumbersAreDrawn: numbers are drawn, so a new app never gives
+// somebody the number another person has in an old copy (rule 6.10).
+func TestNumbersAreDrawn(t *testing.T) {
+	seen := map[int64]bool{}
+	for range 3 {
+		s := newStore(t)
+		u := person(t, s, "alice", access.RoleUser)
+		if u.ID < 1<<20 || u.ID >= 1<<53 || seen[u.ID] {
+			t.Errorf("number %d: small, too large for a browser, or given twice", u.ID)
+		}
+		seen[u.ID] = true
+	}
+}
+
+// TestEachRequestFindsItsRowByAnIndex covers what runs at each request and
+// what grows without a limit of its own.
+func TestEachRequestFindsItsRowByAnIndex(t *testing.T) {
+	d := storetest.DB(t, accessdb.Part())
+	for table, query := range map[string]string{
+		"access_sessions":    "select id from access_sessions where hash = ?",
+		"access_users":       "select id from access_users where id = ?",
+		"access_key_secrets": "select key_id from access_key_secrets where hash = ?",
+		"access_failures":    "select count from access_failures where name = ? and method = ? and trusted = ?",
+		"access_log":         "select seq from access_log where seq > ? and seq < ? order by seq desc limit ?",
+	} {
+		args := map[string][]any{"access_log": {0, 10, 1}}[table]
+		storetest.NoScan(t, d, table, query, args...)
+	}
+}
+
+func TestDamagedValuesLetNobodyIn(t *testing.T) {
+	s := newStore(t)
+	person(t, s, "alice", access.RoleUser)
+	d, _ := db(t, s)
+	check(t, d.Save(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+		_, err := tx.ExecContext(ctx, "update access_keys set scopes = 'no list'")
+		return err
+	}))
+	k, found, err := accesstest.Direct(s).APIKeyByHash(t.Context(), access.NewHash("key of alice"))
+	if err == nil || found || k != nil {
+		t.Errorf("a key with unreadable scopes = (%v, %t, %v), want an error", k, found, err)
+	}
+}
