@@ -25,9 +25,9 @@ func (s *Service) CheckSecondFactorReady(ctx context.Context, c Client, p access
 		return authErr
 	}
 	ready, err := read(ctx, s, func(tx Tx) (bool, error) {
-		u, err := ownUserIn(ctx, tx, p)
-		if err != nil {
-			return false, err
+		u, readErr := ownUserIn(ctx, tx, p)
+		if readErr != nil {
+			return false, readErr
 		}
 		return s.usableFactorHeld(ctx, tx, r, u)
 	})
