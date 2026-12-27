@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/go/errcode"
 )
 
 // plainOrigin is a plain-HTTP LAN origin, an app's own port reached
@@ -65,7 +66,7 @@ func (e *env) useCountingIdP(t testing.TB) (*accesstest.IdP, *atomic.Int64) {
 // its redirect's auth_error carried ("" for none), and its Set-Cookie
 // names.
 type outcome struct {
-	code    access.Code
+	code    errcode.Code
 	cookies []string
 	status  int
 }

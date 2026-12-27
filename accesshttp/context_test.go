@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 // passthroughValue is the key of the value every request in
@@ -68,7 +69,7 @@ type passthroughCase struct {
 	run   func(t *testing.T, e *env) *httptest.ResponseRecorder
 	name  string
 	route string
-	want  access.Code
+	want  errcode.Code
 	opts  envOptions
 }
 

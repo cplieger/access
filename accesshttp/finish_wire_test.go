@@ -21,7 +21,7 @@ func TestFinishWireRefusalKeepsCeremony_RFC8259(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name, body string
-		code       access.Code
+		code       errcode.Code
 		reason     string
 	}{
 		{"malformed", `{"id":`, access.CodeBadBody, ReasonMalformedJSON},

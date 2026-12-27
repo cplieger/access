@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/errcode"
 )
 
 // The audit kinds Config.Audit receives.
@@ -26,7 +27,7 @@ func (g *Gate) auditForbidden(r *http.Request, reason string, p *access.Principa
 }
 
 // reasonOf is the gate.forbidden reason for a refusal with code c.
-func reasonOf(c access.Code) string { return strings.TrimPrefix(string(c), "auth_") }
+func reasonOf(c errcode.Code) string { return strings.TrimPrefix(string(c), "auth_") }
 
 // audit hands e, with r's client address, to Config.Audit.
 func (g *Gate) audit(r *http.Request, e *access.AuditEvent) {

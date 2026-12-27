@@ -26,7 +26,7 @@ func TestErrorCodeTable(t *testing.T) {
 	rows := []struct {
 		err    error
 		name   string
-		code   access.Code
+		code   errcode.Code
 		reason string
 		cer    ceremony
 	}{
@@ -114,7 +114,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "sso_only", err: account.ErrSSOOnly, code: "auth_sso_only"},
 		{name: "unknown_sso_mode", err: account.ErrUnknownSSOMode, code: "invalid_body"},
 	}
-	reached := map[access.Code]bool{}
+	reached := map[errcode.Code]bool{}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
 			e, ok := classify(row.err, row.cer)
@@ -146,7 +146,7 @@ func TestErrorCodeTable(t *testing.T) {
 		}
 		// An invariant that fails after a registration verified is no refusal
 		// of the response: the route answers the contract break's 503.
-		if e, broken := routeError(errors.New("invariant"), ceremonyRegistration, []access.Code{access.CodeRegistrationFailed, access.CodeAccountsUnavailable}); !broken {
+		if e, broken := routeError(errors.New("invariant"), ceremonyRegistration, []errcode.Code{access.CodeRegistrationFailed, access.CodeAccountsUnavailable}); !broken {
 			t.Errorf("routeError(an invariant failure on a registration finish) = %s, want a contract break", e.Code)
 		}
 	})
@@ -192,7 +192,7 @@ func TestErrorCodeTable(t *testing.T) {
 
 func TestCodeFilter(t *testing.T) {
 	var logged int
-	run := func(t *testing.T, codes []access.Code, err error) access.Error {
+	run := func(t *testing.T, codes []errcode.Code, err error) access.Error {
 		t.Helper()
 		e := newEnv(t, envOptions{})
 		var got access.Error
@@ -206,13 +206,13 @@ func TestCodeFilter(t *testing.T) {
 		return got
 	}
 	t.Run("unlisted_sentinel", func(t *testing.T) {
-		got := run(t, []access.Code{access.CodeMethodNotAllowed, access.CodeCrossOrigin}, account.ErrLastMethod)
+		got := run(t, []errcode.Code{access.CodeMethodNotAllowed, access.CodeCrossOrigin}, account.ErrLastMethod)
 		if got.Code != access.CodeAccountsUnavailable || logged != 1 || !errors.Is(got.Err, account.ErrLastMethod) {
 			t.Errorf("got %s with %d ERROR logs, want accounts_unavailable and one", got.Code, logged)
 		}
 	})
 	t.Run("listed_sentinel", func(t *testing.T) {
-		got := run(t, []access.Code{access.CodeLastMethod}, account.ErrLastMethod)
+		got := run(t, []errcode.Code{access.CodeLastMethod}, account.ErrLastMethod)
 		if got.Code != access.CodeLastMethod || logged != 0 {
 			t.Errorf("got %s with %d ERROR logs, want auth_last_method and none", got.Code, logged)
 		}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/go/errcode"
 )
 
 // RFC 6749 §10.12 binds the callback to the browser's flow state: a callback
@@ -26,7 +27,7 @@ func TestCallbackStateLost(t *testing.T) {
 		name    string
 		cookie  func(value string) string // "" sends no flow cookie
 		state   func(state string) string
-		want    access.Code
+		want    errcode.Code
 		cleared bool
 	}{
 		{"no_cookie", func(string) string { return "" }, keep, access.CodeOIDCStateLost, true},

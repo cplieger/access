@@ -7,19 +7,20 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/gate"
+	"github.com/cplieger/go/errcode"
 )
 
 // authenticating is what every authenticating row answers, a fixed list in
 // access.Codes() order.
-var authenticating = []access.Code{
+var authenticating = []errcode.Code{
 	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid,
 	access.CodeHTTPSRequired, access.CodeMixedCredentials,
 }
 
-func codesWith(extra ...access.Code) []access.Code {
+func codesWith(extra ...errcode.Code) []errcode.Code {
 	set := append(slices.Clone(authenticating), access.CodeAccountsUnavailable, access.CodeMethodNotAllowed)
 	set = append(set, extra...)
-	var out []access.Code
+	var out []errcode.Code
 	for _, c := range access.Codes() {
 		if slices.Contains(set, c) {
 			out = append(out, c)
@@ -33,7 +34,7 @@ func codesWith(extra ...access.Code) []access.Code {
 // are exactly its Codes, each with Cache-Control: no-store.
 func TestCodes(t *testing.T) {
 	t.Parallel()
-	want := map[string][]access.Code{
+	want := map[string][]errcode.Code{
 		"pub":         {access.CodeMethodNotAllowed},
 		"sess":        codesWith(access.CodePersonRequired),
 		"sess_post":   codesWith(access.CodePersonRequired, access.CodeCrossOrigin),
@@ -49,7 +50,7 @@ func TestCodes(t *testing.T) {
 			t.Errorf("Codes(%s) = %v, want %v", r.Name, got, want[r.Name])
 		}
 	}
-	if got := gate.MountCodes(); !slices.Equal(got, []access.Code{access.CodeNotFound}) {
+	if got := gate.MountCodes(); !slices.Equal(got, []errcode.Code{access.CodeNotFound}) {
 		t.Errorf("MountCodes() = %v, want [not_found]", got)
 	}
 
@@ -83,7 +84,7 @@ func TestCodes(t *testing.T) {
 		t.Run(r.Name, func(t *testing.T) {
 			t.Parallel()
 			codes := gate.Codes(r)
-			reached := map[access.Code]bool{}
+			reached := map[errcode.Code]bool{}
 			for _, sc := range scenarios {
 				method := sc.method
 				if method == "" {

@@ -16,6 +16,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/gate"
+	"github.com/cplieger/go/errcode"
 )
 
 // agentHeader carries the custom verifier's credential: "ok" grants its
@@ -224,15 +225,15 @@ var (
 // the body.
 type answer struct {
 	header http.Header
-	code   access.Code
+	code   errcode.Code
 	body   string
 	status int
 }
 
 // refusalBody is what writeError puts on the wire.
 type refusalBody struct {
-	Code   access.Code `json:"code"`
-	Reason string      `json:"reason"`
+	Code   errcode.Code `json:"code"`
+	Reason string       `json:"reason"`
 }
 
 // writeError is the app's ErrorWriter: the code and reason as JSON.

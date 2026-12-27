@@ -14,12 +14,13 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/errcode"
 )
 
 // scenarioKey names one operation code of one route.
 type scenarioKey struct {
 	route string
-	code  access.Code
+	code  errcode.Code
 }
 
 // scenario drives its route to its code over the real Service: arrange
@@ -393,13 +394,13 @@ func inviteBody(t *testing.T, token access.Secret, password string) string {
 }
 
 // redirectedCode is the auth_error a redirect answer carries.
-func redirectedCode(t *testing.T, w *httptest.ResponseRecorder) access.Code {
+func redirectedCode(t *testing.T, w *httptest.ResponseRecorder) errcode.Code {
 	t.Helper()
 	loc, err := url.Parse(w.Header().Get("Location"))
 	if err != nil {
 		t.Fatalf("Location %q: %v", w.Header().Get("Location"), err)
 	}
-	return access.Code(loc.Query().Get(markerError))
+	return errcode.Code(loc.Query().Get(markerError))
 }
 
 // TestPasskeyFinishCorruptStoredKey pins that a stored passkey key that no

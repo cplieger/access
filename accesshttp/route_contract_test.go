@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/errcode"
 )
 
 // expectationsConfig is the configuration testdata/route-expectations.json
@@ -28,7 +29,7 @@ func routeFaults(d *Descriptor) []string {
 	if d.Class == "" || d.Kind == "" || d.Doc == "" {
 		faults = append(faults, "no class, kind or doc")
 	}
-	codes := make([]access.Code, len(d.Answers))
+	codes := make([]errcode.Code, len(d.Answers))
 	for i, a := range d.Answers {
 		codes[i] = a.Code
 		if len(a.Reasons) == 0 && !a.Open {
@@ -148,7 +149,7 @@ func TestRouteExpectations(t *testing.T) {
 // replacing a temporary password can be.
 func TestDescriptorAnswersReasons(t *testing.T) {
 	t.Parallel()
-	reasonsOf := func(name string, code access.Code) []string {
+	reasonsOf := func(name string, code errcode.Code) []string {
 		for _, a := range specNamed(t, name).descriptor(&expectationsConfig).Answers {
 			if a.Code == code {
 				return a.Reasons
@@ -170,7 +171,7 @@ func TestDescriptorAnswersReasons(t *testing.T) {
 	slices.Sort(chosen)
 	for _, c := range []struct {
 		route string
-		code  access.Code
+		code  errcode.Code
 		want  []string
 	}{
 		{"authPasswordSet", access.CodePasswordRejected, also(access.PasswordUnchanged)},
@@ -202,7 +203,7 @@ func engineFree(typ reflect.Type, seen map[reflect.Type]bool) (bad reflect.Type)
 	first, _, _ := strings.Cut(pkg, "/")
 	switch {
 	case pkg == "" || !strings.Contains(first, "."):
-	case pkg == root, pkg == root+"/accesshttp", pkg == root+"/account":
+	case pkg == root, pkg == root+"/accesshttp", pkg == root+"/account", typ == reflect.TypeFor[errcode.Code]():
 	default:
 		return typ
 	}
@@ -217,7 +218,7 @@ func engineFree(typ reflect.Type, seen map[reflect.Type]bool) (bad reflect.Type)
 }
 
 // TestDescriptorTypesNoEngine: every type a Descriptor names, at any depth,
-// is the standard library's or access's own, so a generator reading
+// is the standard library's, access's own or errcode.Code, so a generator reading
 // Descriptors depends on neither engine's types.
 func TestDescriptorTypesNoEngine(t *testing.T) {
 	t.Parallel()

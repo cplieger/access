@@ -13,6 +13,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 // A key under CreateKeysScope lists, renames and revokes its
@@ -181,7 +182,7 @@ func TestKeyOnPersonOnlyRoutePersonRequired(t *testing.T) {
 					t.Errorf("%s: the store changed:\n%s\nwant\n%s", name, after, before)
 				}
 			}
-			if !slices.Contains(rt.Codes, access.Code("person_required")) {
+			if !slices.Contains(rt.Codes, errcode.Code("person_required")) {
 				t.Errorf("Codes %v, want person_required listed", rt.Codes)
 			}
 		})

@@ -19,7 +19,7 @@ func TestFieldsOnTheWire(t *testing.T) {
 		{Path: "label", Code: errcode.FieldRange, Range: &errcode.Range{Max: &maxRunes, Of: errcode.RangeCharacters}},
 		{Path: "a-b", Code: errcode.FieldUnknown},
 		{Path: "ticket", Code: errcode.FieldRequired},
-		{Path: "code", Code: errcode.Code(access.CodeCodeInvalid)},
+		{Path: "code", Code: access.CodeCodeInvalid},
 	}
 	b, err := json.Marshal(access.FieldViews(fs))
 	if err != nil {

@@ -24,7 +24,7 @@ const (
 // requestError is a transport refusal of the body, query or path value,
 // with the fields it refused.
 type requestError struct {
-	code   access.Code
+	code   errcode.Code
 	reason string
 	fields errcode.FieldErrors
 }
@@ -34,12 +34,12 @@ func (e *requestError) Error() string { return "accesshttp: " + string(e.code) +
 // refused is a requestError keeping, of fs, the first access.MaxFields that
 // pass errcode.Field.Valid: a client's member name outside errcode's path
 // grammar is left out while the refusal still answers.
-func refused(code access.Code, reason string, fs ...errcode.Field) error {
+func refused(code errcode.Code, reason string, fs ...errcode.Field) error {
 	return &requestError{code: code, reason: reason, fields: validFields(fs)}
 }
 
 // refusedField is a refusal with one field at path, a member name.
-func refusedField(code access.Code, path string, field errcode.Code) error {
+func refusedField(code errcode.Code, path string, field errcode.Code) error {
 	return refused(code, "", errcode.Field{Path: path, Code: field})
 }
 
@@ -47,7 +47,7 @@ func refusedField(code access.Code, path string, field errcode.Code) error {
 // authentication errors and the typed errors first, then these in order.
 var sentinelCodes = []struct {
 	err    error
-	code   access.Code
+	code   errcode.Code
 	reason string
 }{
 	{errMethodNotAllowed, access.CodeMethodNotAllowed, ""},
@@ -126,7 +126,7 @@ var sentinelCodes = []struct {
 // routeError maps err for a route answering codes. broken reports a code
 // outside them, or an error the mapping does not name: a contract break
 // with account, so a route never answers a code its descriptor lacks.
-func routeError(err error, cer ceremony, codes []access.Code) (e access.Error, broken bool) {
+func routeError(err error, cer ceremony, codes []errcode.Code) (e access.Error, broken bool) {
 	e, ok := classify(err, cer)
 	return e, !ok || !slices.Contains(codes, e.Code)
 }
@@ -156,7 +156,7 @@ func classify(err error, cer ceremony) (access.Error, bool) {
 	return e, true
 }
 
-func sentinelCode(err error) (code access.Code, reason string, ok bool) {
+func sentinelCode(err error) (code errcode.Code, reason string, ok bool) {
 	for _, s := range sentinelCodes {
 		if errors.Is(err, s.err) {
 			return s.code, s.reason, true
@@ -167,7 +167,7 @@ func sentinelCode(err error) (code access.Code, reason string, ok bool) {
 
 // ceremonyCode is cer's code for a finish's refusal the table does not
 // otherwise name (a *ceremonyfail.Error); false off a WebAuthn finish.
-func ceremonyCode(cer ceremony) (access.Code, bool) {
+func ceremonyCode(cer ceremony) (errcode.Code, bool) {
 	switch cer {
 	case ceremonyAssertion:
 		return access.CodeAssertionFailed, true
@@ -179,7 +179,7 @@ func ceremonyCode(cer ceremony) (access.Code, bool) {
 }
 
 // typedCode maps the error types whose fields carry the Reason.
-func typedCode(err error) (code access.Code, reason string, ok bool) {
+func typedCode(err error) (code errcode.Code, reason string, ok bool) {
 	if re, is := errors.AsType[*requestError](err); is {
 		return re.code, re.reason, true
 	}

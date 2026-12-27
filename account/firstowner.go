@@ -85,16 +85,11 @@ func PersonReader(principal func(context.Context) (access.Principal, bool)) func
 
 // OwnerCodes is the codes Config.FirstOwner's OwnerCodes declared, none
 // without a hook.
-func (s *Service) OwnerCodes() []access.Code {
+func (s *Service) OwnerCodes() []errcode.Code {
 	if s.firstOwner == nil {
 		return nil
 	}
-	codes := s.firstOwner.OwnerCodes()
-	out := make([]access.Code, len(codes))
-	for i, c := range codes {
-		out[i] = access.Code(c)
-	}
-	return out
+	return slices.Clone(s.firstOwner.OwnerCodes())
 }
 
 // checkFirstOwner refuses a typed nil hook, and one declaring no code, a
@@ -178,7 +173,7 @@ func (s *Service) owned(ctx context.Context, choice []byte, write func(context.C
 // Config.FirstOwner's OwnerCodes lists.
 func (s *Service) declared(err error) bool {
 	ae, ok := errors.AsType[*access.Error](err)
-	return ok && slices.Contains(s.firstOwner.OwnerCodes(), errcode.Code(ae.Code))
+	return ok && slices.Contains(s.firstOwner.OwnerCodes(), ae.Code)
 }
 
 // CheckSetupToken reports whether token is the live setup token, spending

@@ -10,6 +10,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesshttp"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 // expectation holds the columns this matrix reads from one row of
@@ -41,7 +42,7 @@ func expectations(t testing.TB) map[string]expectation {
 // admissionCodes are the answers of a route's admission: no credential, a
 // credential that is not a person's session, a key without the scope, a
 // session past recent authentication.
-var admissionCodes = []access.Code{
+var admissionCodes = []errcode.Code{
 	access.CodeAuthRequired, access.CodePersonRequired, access.CodeScopeRequired, access.CodeRecentAuthRequired,
 }
 
@@ -64,7 +65,7 @@ func (p presented) String() string {
 // admitted, else the admission code the standard's rules 3.4 and 4.1 give
 // it. A person-only route admits only a person's session (rule 4.3): a
 // key, an all-scopes owner key included, and the bypass are refused.
-func admission(row expectation, p presented) access.Code {
+func admission(row expectation, p presented) errcode.Code {
 	if row.Class == string(accesshttp.ClassPublic) {
 		return ""
 	}
@@ -99,7 +100,7 @@ func admission(row expectation, p presented) access.Code {
 			return access.CodeScopeRequired
 		}
 	default:
-		return "unknown class " + access.Code(row.Class)
+		return "unknown class " + errcode.Code(row.Class)
 	}
 }
 
@@ -131,7 +132,7 @@ func pathValue(rt accesshttp.Route) string {
 
 // beforeHandler are the refusals a stage before a route's handler, or an
 // outage, gives: none proves the request was admitted.
-var beforeHandler = []access.Code{
+var beforeHandler = []errcode.Code{
 	access.CodeInternalError, access.CodeAccountsUnavailable, access.CodeMethodNotAllowed,
 	access.CodeCrossOrigin, access.CodeHTTPSRequired, access.CodeMixedCredentials, access.CodeRateLimited,
 }

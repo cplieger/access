@@ -18,6 +18,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 // censusMark is the context key every census request carries, so the
@@ -44,15 +45,15 @@ type censusPrincipal struct {
 	name   string
 	scopes []string // a key's scopes
 	kind   credential
-	fault  access.Code // what the Authenticator refuses a fault principal with
-	recent bool        // a session inside RecentAuth
-	admin  bool        // the principal's user is an admin
-	public bool        // a fault refused on a public route too
+	fault  errcode.Code // what the Authenticator refuses a fault principal with
+	recent bool         // a session inside RecentAuth
+	admin  bool         // the principal's user is an admin
+	public bool         // a fault refused on a public route too
 }
 
 // guardAnswer is the census cell for p on d: the code the guard refuses
 // with, or "" when p passes it.
-func (p *censusPrincipal) guardAnswer(d *Descriptor) access.Code {
+func (p *censusPrincipal) guardAnswer(d *Descriptor) errcode.Code {
 	if d.Class == ClassPublic && !p.public {
 		return ""
 	}

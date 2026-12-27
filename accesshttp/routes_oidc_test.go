@@ -20,6 +20,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/errcode"
 )
 
 // linkedAlice is an env whose alice is linked to the default IdP's
@@ -796,7 +797,7 @@ func TestOIDCPendingRoutes(t *testing.T) {
 		}
 	})
 	t.Run("charges_limiter", func(t *testing.T) {
-		read := func(t *testing.T, e *env) access.Code {
+		read := func(t *testing.T, e *env) errcode.Code {
 			t.Helper()
 			before := len(e.errs.all())
 			rt := e.route(t, "authOIDCPending")

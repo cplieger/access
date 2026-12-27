@@ -17,10 +17,10 @@ type ErrorWriter func(w http.ResponseWriter, r *http.Request, e Error)
 
 // Error is one refusal, handed to the ErrorWriter.
 type Error struct {
-	Err    error  // the cause, for errors.Is and As; never sent, and its text never logged
-	Code   Code   // stable data a client branches on
-	Detail string // safe to show; never a secret or a raw cause
-	Reason string // a stable sub-reason a client may branch on
+	Err    error        // the cause, for errors.Is and As; never sent, and its text never logged
+	Code   errcode.Code // stable data a client branches on
+	Detail string       // safe to show; never a secret or a raw cause
+	Reason string       // a stable sub-reason a client may branch on
 	// Fields are the refused fields of a bad_body, invalid_body or bad_query
 	// refusal, none for a refusal of the request as a whole; an ErrorWriter
 	// writes them as FieldViews(Fields).
@@ -35,133 +35,134 @@ func (e *Error) Error() string { return string(e.Code) }
 // Unwrap is e.Err.
 func (e *Error) Unwrap() error { return e.Err }
 
-// Code is a stable error code; Codes lists every one.
-type Code string
-
 // The codes, in Codes order.
 const (
-	CodeAuthRequired            Code = "auth_required"
-	CodeSessionExpired          Code = "auth_session_expired"
-	CodeInvalidCredentials      Code = "auth_invalid_credentials" //nolint:gosec // G101: an error code, not a credential
-	CodeKeyInvalid              Code = "auth_key_invalid"
-	CodeRecentAuthRequired      Code = "auth_recent_auth_required"
-	CodePersonRequired          Code = "person_required"
-	CodeScopeRequired           Code = "auth_scope_required"
-	CodeKeyRequired             Code = "auth_key_required"
-	CodeHTTPSRequired           Code = "auth_https_required"
-	CodeForbidden               Code = "auth_forbidden"
-	CodeRateLimited             Code = "rate_limited"
-	CodeHeldLimit               Code = "held_limit"
-	CodeBusy                    Code = "auth_busy"
-	CodeAccountsUnavailable     Code = "accounts_unavailable"
-	CodeMixedCredentials        Code = "auth_mixed_credentials" //nolint:gosec // G101: an error code, not a credential
-	CodeBadBody                 Code = "bad_body"               // not one JSON value: unreadable, malformed or trailing data
-	CodeInvalidBody             Code = "invalid_body"
-	CodeBadQuery                Code = "bad_query"
-	CodeUnsupportedMediaType    Code = "unsupported_media_type"
-	CodeBodyTooLarge            Code = "body_too_large"
-	CodeUsernameInvalid         Code = "auth_username_invalid"
-	CodeUsernameTaken           Code = "auth_username_taken"
-	CodeKeyLabelTaken           Code = "auth_key_label_taken"
-	CodePasswordRejected        Code = "auth_password_rejected"
-	CodeBreachCheckUnavailable  Code = "auth_breach_check_unavailable"
-	CodePasswordLoginDisabled   Code = "auth_password_login_disabled"
-	CodeCodeInvalid             Code = "auth_code_invalid"
-	CodeSecondFactorRequired    Code = "auth_second_factor_required"
-	CodeSecondFactorUnavailable Code = "auth_second_factor_unavailable"
-	CodeTOTPDisabled            Code = "auth_totp_disabled"
-	CodeSetupComplete           Code = "auth_setup_complete"
-	CodeSetupTokenRequired      Code = "auth_setup_token_required" //nolint:gosec // G101: an error code, not a credential
-	CodeRegistrationClosed      Code = "auth_registration_closed"
-	CodeTokenInvalid            Code = "auth_token_invalid" //nolint:gosec // G101: an error code, not a credential
-	CodeLastMethod              Code = "auth_last_method"
-	CodeIdentityTaken           Code = "auth_identity_taken"
-	CodeAlreadyLinked           Code = "auth_already_linked"
-	CodeCrossOrigin             Code = "auth_cross_origin"
-	CodeDuplicateCredential     Code = "auth_duplicate_credential" //nolint:gosec // G101: an error code, not a credential
-	CodeUnknownScope            Code = "auth_unknown_scope"
-	CodePasskeysUnavailable     Code = "auth_passkeys_unavailable" //nolint:gosec // G101: an error code, not a credential
-	CodeOriginRefused           Code = "auth_origin_refused"
-	CodeCeremonyInvalid         Code = "auth_ceremony_invalid"
-	CodeNotDiscoverable         Code = "auth_not_discoverable"
-	CodeUnknownCredential       Code = "auth_unknown_credential" //nolint:gosec // G101: an error code, not a credential
-	CodeAssertionFailed         Code = "auth_assertion_failed"
-	CodeRegistrationFailed      Code = "auth_registration_failed"
-	CodeOIDCUnavailable         Code = "auth_oidc_unavailable"
-	CodeOIDCFailed              Code = "auth_oidc_failed"
-	CodeOIDCStateLost           Code = "auth_oidc_state_lost"
-	CodeSSOOnly                 Code = "auth_sso_only"
-	CodeNotFound                Code = "not_found"
-	CodeMethodNotAllowed        Code = "method_not_allowed"
-	CodeInternalError           Code = "internal_error"
+	CodeAuthRequired            errcode.Code = "auth_required"
+	CodeSessionExpired          errcode.Code = "auth_session_expired"
+	CodeInvalidCredentials      errcode.Code = "auth_invalid_credentials" //nolint:gosec // G101: an error code, not a credential
+	CodeKeyInvalid              errcode.Code = "auth_key_invalid"
+	CodeRecentAuthRequired      errcode.Code = "auth_recent_auth_required"
+	CodePersonRequired          errcode.Code = "person_required"
+	CodeScopeRequired           errcode.Code = "auth_scope_required"
+	CodeKeyRequired             errcode.Code = "auth_key_required"
+	CodeHTTPSRequired           errcode.Code = "auth_https_required"
+	CodeForbidden               errcode.Code = "auth_forbidden"
+	CodeRateLimited             errcode.Code = "rate_limited"
+	CodeHeldLimit               errcode.Code = "held_limit"
+	CodeBusy                    errcode.Code = "auth_busy"
+	CodeAccountsUnavailable     errcode.Code = "accounts_unavailable"
+	CodeMixedCredentials        errcode.Code = "auth_mixed_credentials" //nolint:gosec // G101: an error code, not a credential
+	CodeBadBody                 errcode.Code = "bad_body"               // not one JSON value: unreadable, malformed or trailing data
+	CodeInvalidBody             errcode.Code = "invalid_body"
+	CodeBadQuery                errcode.Code = "bad_query"
+	CodeUnsupportedMediaType    errcode.Code = "unsupported_media_type"
+	CodeBodyTooLarge            errcode.Code = "body_too_large"
+	CodeUsernameInvalid         errcode.Code = "auth_username_invalid"
+	CodeUsernameTaken           errcode.Code = "auth_username_taken"
+	CodeKeyLabelTaken           errcode.Code = "auth_key_label_taken"
+	CodePasswordRejected        errcode.Code = "auth_password_rejected"
+	CodeBreachCheckUnavailable  errcode.Code = "auth_breach_check_unavailable"
+	CodePasswordLoginDisabled   errcode.Code = "auth_password_login_disabled"
+	CodeCodeInvalid             errcode.Code = "auth_code_invalid"
+	CodeSecondFactorRequired    errcode.Code = "auth_second_factor_required"
+	CodeSecondFactorUnavailable errcode.Code = "auth_second_factor_unavailable"
+	CodeTOTPDisabled            errcode.Code = "auth_totp_disabled"
+	CodeSetupComplete           errcode.Code = "auth_setup_complete"
+	CodeSetupTokenRequired      errcode.Code = "auth_setup_token_required" //nolint:gosec // G101: an error code, not a credential
+	CodeRegistrationClosed      errcode.Code = "auth_registration_closed"
+	CodeTokenInvalid            errcode.Code = "auth_token_invalid" //nolint:gosec // G101: an error code, not a credential
+	CodeLastMethod              errcode.Code = "auth_last_method"
+	CodeIdentityTaken           errcode.Code = "auth_identity_taken"
+	CodeAlreadyLinked           errcode.Code = "auth_already_linked"
+	CodeCrossOrigin             errcode.Code = "auth_cross_origin"
+	CodeDuplicateCredential     errcode.Code = "auth_duplicate_credential" //nolint:gosec // G101: an error code, not a credential
+	CodeUnknownScope            errcode.Code = "auth_unknown_scope"
+	CodePasskeysUnavailable     errcode.Code = "auth_passkeys_unavailable" //nolint:gosec // G101: an error code, not a credential
+	CodeOriginRefused           errcode.Code = "auth_origin_refused"
+	CodeCeremonyInvalid         errcode.Code = "auth_ceremony_invalid"
+	CodeNotDiscoverable         errcode.Code = "auth_not_discoverable"
+	CodeUnknownCredential       errcode.Code = "auth_unknown_credential" //nolint:gosec // G101: an error code, not a credential
+	CodeAssertionFailed         errcode.Code = "auth_assertion_failed"
+	CodeRegistrationFailed      errcode.Code = "auth_registration_failed"
+	CodeOIDCUnavailable         errcode.Code = "auth_oidc_unavailable"
+	CodeOIDCFailed              errcode.Code = "auth_oidc_failed"
+	CodeOIDCStateLost           errcode.Code = "auth_oidc_state_lost"
+	CodeSSOOnly                 errcode.Code = "auth_sso_only"
+	CodeNotFound                errcode.Code = "not_found"
+	CodeMethodNotAllowed        errcode.Code = "method_not_allowed"
+	CodeInternalError           errcode.Code = "internal_error"
 )
 
 type codeRow struct {
-	code   Code
+	code   errcode.Code
 	detail string
 	status int
+	// effect: a refusal with code can follow a write the request committed
+	// (a count of its attempt, the standard's rule 1.17, or a refused
+	// identity's log entry), so a resend is not safe.
+	effect bool
 }
 
 // codeTable is the one code table: its order is Codes' order.
 var codeTable = [...]codeRow{
-	{CodeAuthRequired, "Sign in to continue.", http.StatusUnauthorized},
-	{CodeSessionExpired, "Your session has ended. Sign in again.", http.StatusUnauthorized},
-	{CodeInvalidCredentials, "The credentials are not valid.", http.StatusUnauthorized},
-	{CodeKeyInvalid, "The API key is not valid.", http.StatusUnauthorized},
-	{CodeRecentAuthRequired, "Confirm it is you to continue.", http.StatusForbidden},
-	{CodePersonRequired, "This needs a person's signed-in session.", http.StatusForbidden},
-	{CodeScopeRequired, "The key lacks the required scope.", http.StatusForbidden},
-	{CodeKeyRequired, "This route needs an API key.", http.StatusForbidden},
-	{CodeHTTPSRequired, "This needs HTTPS.", http.StatusForbidden},
-	{CodeForbidden, "This action is not allowed.", http.StatusForbidden},
-	{CodeRateLimited, "Too many attempts. Try again later.", http.StatusTooManyRequests},
-	{CodeHeldLimit, "Wait for an open request or stream to end, then retry.", http.StatusTooManyRequests},
-	{CodeBusy, "The server is busy. Try again shortly.", http.StatusServiceUnavailable},
-	{CodeAccountsUnavailable, "The service is unavailable. Try again shortly.", http.StatusServiceUnavailable},
-	{CodeMixedCredentials, "Send one credential, a session cookie or an API key, not both.", http.StatusBadRequest},
-	{CodeBadBody, "The request body is not valid JSON.", http.StatusBadRequest},
-	{CodeInvalidBody, "A field of the request body is not valid.", http.StatusBadRequest},
-	{CodeBadQuery, "A query parameter is not valid.", http.StatusBadRequest},
-	{CodeUnsupportedMediaType, "Send the body as JSON.", http.StatusUnsupportedMediaType},
-	{CodeBodyTooLarge, "The request body is too large.", http.StatusRequestEntityTooLarge},
-	{CodeUsernameInvalid, "The username is not valid.", http.StatusBadRequest},
-	{CodeUsernameTaken, "The username is taken.", http.StatusConflict},
-	{CodeKeyLabelTaken, "A key with this label already exists.", http.StatusConflict},
-	{CodePasswordRejected, "The password is not allowed.", http.StatusBadRequest},
-	{CodeBreachCheckUnavailable, "The password check is unavailable. Try again shortly.", http.StatusServiceUnavailable},
-	{CodePasswordLoginDisabled, "Password sign-in is turned off.", http.StatusForbidden},
-	{CodeCodeInvalid, "That code is not right.", http.StatusUnauthorized},
-	{CodeSecondFactorRequired, "A second factor is required.", http.StatusForbidden},
-	{CodeSecondFactorUnavailable, "The second factor cannot be checked right now. Try again later.", http.StatusServiceUnavailable},
-	{CodeTOTPDisabled, "Authenticator apps are turned off in this app.", http.StatusForbidden},
-	{CodeSetupComplete, "Setup is already complete.", http.StatusConflict},
-	{CodeSetupTokenRequired, "A setup token is required.", http.StatusUnauthorized},
-	{CodeRegistrationClosed, "Sign-ups are closed.", http.StatusForbidden},
-	{CodeTokenInvalid, "The link is not valid or has expired.", http.StatusUnauthorized},
-	{CodeLastMethod, "The last sign-in method cannot be removed.", http.StatusConflict},
-	{CodeIdentityTaken, "That identity is linked to another account.", http.StatusConflict},
-	{CodeAlreadyLinked, "An identity is already linked. Unlink it first.", http.StatusConflict},
-	{CodeCrossOrigin, "Cross-origin requests are refused.", http.StatusForbidden},
-	{CodeDuplicateCredential, "That passkey is already registered.", http.StatusConflict},
-	{CodeUnknownScope, "A requested scope is unknown.", http.StatusBadRequest},
-	{CodePasskeysUnavailable, "Passkeys are not available.", http.StatusBadRequest},
-	{CodeOriginRefused, "The request origin is refused.", http.StatusBadRequest},
-	{CodeCeremonyInvalid, "The passkey request expired. Try again.", http.StatusUnauthorized},
-	{CodeNotDiscoverable, "The authenticator did not create a passkey.", http.StatusBadRequest},
-	{CodeUnknownCredential, "That passkey is not registered.", http.StatusUnauthorized},
-	{CodeAssertionFailed, "The passkey could not be verified.", http.StatusUnauthorized},
-	{CodeRegistrationFailed, "The passkey could not be registered.", http.StatusBadRequest},
-	{CodeOIDCUnavailable, "Single sign-on is not available.", http.StatusBadRequest},
-	{CodeOIDCFailed, "Single sign-on failed.", http.StatusUnauthorized},
-	{CodeOIDCStateLost, "The sign-in expired or began in another browser. Start it again.", http.StatusBadRequest},
-	{CodeSSOOnly, "Use your organisation's sign-in.", http.StatusForbidden},
-	{CodeNotFound, "Not found.", http.StatusNotFound},
-	{CodeMethodNotAllowed, "Method not allowed.", http.StatusMethodNotAllowed},
-	{CodeInternalError, "Something went wrong on the server.", http.StatusInternalServerError},
+	{CodeAuthRequired, "Sign in to continue.", http.StatusUnauthorized, false},
+	{CodeSessionExpired, "Your session has ended. Sign in again.", http.StatusUnauthorized, true},
+	{CodeInvalidCredentials, "The credentials are not valid.", http.StatusUnauthorized, true},
+	{CodeKeyInvalid, "The API key is not valid.", http.StatusUnauthorized, false},
+	{CodeRecentAuthRequired, "Confirm it is you to continue.", http.StatusForbidden, false},
+	{CodePersonRequired, "This needs a person's signed-in session.", http.StatusForbidden, false},
+	{CodeScopeRequired, "The key lacks the required scope.", http.StatusForbidden, false},
+	{CodeKeyRequired, "This route needs an API key.", http.StatusForbidden, false},
+	{CodeHTTPSRequired, "This needs HTTPS.", http.StatusForbidden, false},
+	{CodeForbidden, "This action is not allowed.", http.StatusForbidden, true},
+	{CodeRateLimited, "Too many attempts. Try again later.", http.StatusTooManyRequests, false},
+	{CodeHeldLimit, "Wait for an open request or stream to end, then retry.", http.StatusTooManyRequests, false},
+	{CodeBusy, "The server is busy. Try again shortly.", http.StatusServiceUnavailable, true},
+	{CodeAccountsUnavailable, "The service is unavailable. Try again shortly.", http.StatusServiceUnavailable, true},
+	{CodeMixedCredentials, "Send one credential, a session cookie or an API key, not both.", http.StatusBadRequest, false},
+	{CodeBadBody, "The request body is not valid JSON.", http.StatusBadRequest, false},
+	{CodeInvalidBody, "A field of the request body is not valid.", http.StatusBadRequest, false},
+	{CodeBadQuery, "A query parameter is not valid.", http.StatusBadRequest, false},
+	{CodeUnsupportedMediaType, "Send the body as JSON.", http.StatusUnsupportedMediaType, false},
+	{CodeBodyTooLarge, "The request body is too large.", http.StatusRequestEntityTooLarge, false},
+	{CodeUsernameInvalid, "The username is not valid.", http.StatusBadRequest, false},
+	{CodeUsernameTaken, "The username is taken.", http.StatusConflict, false},
+	{CodeKeyLabelTaken, "A key with this label already exists.", http.StatusConflict, false},
+	{CodePasswordRejected, "The password is not allowed.", http.StatusBadRequest, false},
+	{CodeBreachCheckUnavailable, "The password check is unavailable. Try again shortly.", http.StatusServiceUnavailable, false},
+	{CodePasswordLoginDisabled, "Password sign-in is turned off.", http.StatusForbidden, false},
+	{CodeCodeInvalid, "That code is not right.", http.StatusUnauthorized, true},
+	{CodeSecondFactorRequired, "A second factor is required.", http.StatusForbidden, true},
+	{CodeSecondFactorUnavailable, "The second factor cannot be checked right now. Try again later.", http.StatusServiceUnavailable, true},
+	{CodeTOTPDisabled, "Authenticator apps are turned off in this app.", http.StatusForbidden, false},
+	{CodeSetupComplete, "Setup is already complete.", http.StatusConflict, false},
+	{CodeSetupTokenRequired, "A setup token is required.", http.StatusUnauthorized, false},
+	{CodeRegistrationClosed, "Sign-ups are closed.", http.StatusForbidden, false},
+	{CodeTokenInvalid, "The link is not valid or has expired.", http.StatusUnauthorized, true},
+	{CodeLastMethod, "The last sign-in method cannot be removed.", http.StatusConflict, true},
+	{CodeIdentityTaken, "That identity is linked to another account.", http.StatusConflict, false},
+	{CodeAlreadyLinked, "An identity is already linked. Unlink it first.", http.StatusConflict, false},
+	{CodeCrossOrigin, "Cross-origin requests are refused.", http.StatusForbidden, false},
+	{CodeDuplicateCredential, "That passkey is already registered.", http.StatusConflict, false},
+	{CodeUnknownScope, "A requested scope is unknown.", http.StatusBadRequest, false},
+	{CodePasskeysUnavailable, "Passkeys are not available.", http.StatusBadRequest, false},
+	{CodeOriginRefused, "The request origin is refused.", http.StatusBadRequest, false},
+	{CodeCeremonyInvalid, "The passkey request expired. Try again.", http.StatusUnauthorized, false},
+	{CodeNotDiscoverable, "The authenticator did not create a passkey.", http.StatusBadRequest, false},
+	{CodeUnknownCredential, "That passkey is not registered.", http.StatusUnauthorized, false},
+	{CodeAssertionFailed, "The passkey could not be verified.", http.StatusUnauthorized, false},
+	{CodeRegistrationFailed, "The passkey could not be registered.", http.StatusBadRequest, false},
+	{CodeOIDCUnavailable, "Single sign-on is not available.", http.StatusBadRequest, false},
+	{CodeOIDCFailed, "Single sign-on failed.", http.StatusUnauthorized, false},
+	{CodeOIDCStateLost, "The sign-in expired or began in another browser. Start it again.", http.StatusBadRequest, false},
+	{CodeSSOOnly, "Use your organisation's sign-in.", http.StatusForbidden, true},
+	{CodeNotFound, "Not found.", http.StatusNotFound, true},
+	{CodeMethodNotAllowed, "Method not allowed.", http.StatusMethodNotAllowed, false},
+	{CodeInternalError, "Something went wrong on the server.", http.StatusInternalServerError, true},
 }
 
-var codeIndex = func() map[Code]int {
-	m := make(map[Code]int, len(codeTable))
+var codeIndex = func() map[errcode.Code]int {
+	m := make(map[errcode.Code]int, len(codeTable))
 	for i := range codeTable {
 		m[codeTable[i].code] = i
 	}
@@ -170,7 +171,7 @@ var codeIndex = func() map[Code]int {
 
 // StatusOf is the HTTP status a refusal with code answers, 0 for a code
 // Codes does not list.
-func StatusOf(code Code) int {
+func StatusOf(code errcode.Code) int {
 	if i, ok := codeIndex[code]; ok {
 		return codeTable[i].status
 	}
@@ -178,10 +179,22 @@ func StatusOf(code Code) int {
 }
 
 // Codes returns every code the library answers, in its table's order.
-func Codes() []Code {
-	out := make([]Code, len(codeTable))
+func Codes() []errcode.Code {
+	out := make([]errcode.Code, len(codeTable))
 	for i := range codeTable {
 		out[i] = codeTable[i].code
+	}
+	return out
+}
+
+// CodeSpecs returns every code's [errcode.Spec]: the code table's status, its
+// detail as the remediation, and NoEffect false for a code a refusal can
+// answer after the request committed a write. The map is the caller's own.
+func CodeSpecs() map[errcode.Code]errcode.Spec {
+	out := make(map[errcode.Code]errcode.Spec, len(codeTable))
+	for i := range codeTable {
+		row := &codeTable[i]
+		out[row.code] = errcode.Spec{Status: row.status, Remediation: row.detail, NoEffect: !row.effect}
 	}
 	return out
 }
@@ -196,7 +209,7 @@ const (
 // table, and RetryAfter for auth_busy, accounts_unavailable and
 // auth_breach_check_unavailable. It panics for a code Codes does not list,
 // which is a programming error.
-func NewError(code Code, reason string, err error) Error {
+func NewError(code errcode.Code, reason string, err error) Error {
 	i, ok := codeIndex[code]
 	if !ok {
 		panic("access: NewError: unknown code " + string(code))
@@ -231,7 +244,7 @@ func ErrorFor(err error) (Error, bool) {
 	return NewError(code, reason, err), true
 }
 
-func authenticationCode(err error) (Code, bool) {
+func authenticationCode(err error) (errcode.Code, bool) {
 	if errors.Is(err, ErrHTTPSRequired) {
 		return CodeHTTPSRequired, true
 	}

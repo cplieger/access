@@ -23,6 +23,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 const regenerateGolden = "UPDATE_GOLDEN=1 go test ./accesshttp/ -run '^TestGoldenWire$'"
@@ -374,9 +375,9 @@ type wireMarker struct {
 // wireAnswer is one of a route's codes; a reason of "" is the answer with
 // none.
 type wireAnswer struct {
-	Code    access.Code `json:"code"`
-	Reasons []string    `json:"reasons"`
-	Open    bool        `json:"open"`
+	Code    errcode.Code `json:"code"`
+	Reasons []string     `json:"reasons"`
+	Open    bool         `json:"open"`
 }
 
 // wireField is one JSON key of a wire type in types.json; Optional is a
@@ -566,8 +567,15 @@ func typeDoc(t *testing.T, typ reflect.Type) (*token.FileSet, []*ast.GenDecl, st
 // of the package that declares it, in declaration order, and whether typ's
 // doc comment says values outside them are app-defined; nil for a named
 // string type with no constants, which holds any string.
+// An errcode.Code is one of access.Codes.
 func enumValues(t *testing.T, typ reflect.Type) (values []string, open bool) {
 	t.Helper()
+	if typ == reflect.TypeFor[errcode.Code]() {
+		for _, c := range access.Codes() {
+			values = append(values, string(c))
+		}
+		return values, false
+	}
 	fset, decls, docText := typeDoc(t, typ)
 	for _, g := range decls {
 		if g.Tok == token.CONST {
@@ -617,7 +625,7 @@ func typedConsts(t *testing.T, fset *token.FileSet, g *ast.GenDecl, typeName str
 // errorEnvelope is an error body as docs/configuration.md's ErrorWriter
 // writes it.
 type errorEnvelope struct {
-	Code   access.Code        `json:"code"`
+	Code   errcode.Code       `json:"code"`
 	Detail string             `json:"detail"`
 	Reason string             `json:"reason,omitempty"`
 	Fields []access.FieldView `json:"fields,omitempty"`

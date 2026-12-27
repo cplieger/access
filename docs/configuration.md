@@ -528,7 +528,7 @@ cfg.Admit = func(r *http.Request, route string) error {
 	}
 	return nil
 }
-cfg.AdmitCodes = []access.Code{access.CodePasswordLoginDisabled}
+cfg.AdmitCodes = []errcode.Code{access.CodePasswordLoginDisabled}
 ```
 
 `AdmitCaller` is the same step after the guard. It gets the principal access admitted, so it can compare the account a page was made for with the session's, and spend an API key's budget once for all of your app's calls. A key it refuses is not recorded as used. It answers as `Admit` does and may also answer `rate_limited` with a `RetryAfter`. `Audit` receives each of its refusals as the route's `failure`, with the error's `Reason`, or its code where it has none.
@@ -557,7 +557,7 @@ func writeError(w http.ResponseWriter, _ *http.Request, e access.Error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(e.Status)
 	_ = json.NewEncoder(w).Encode(struct {
-		Code   access.Code        `json:"code"`
+		Code   errcode.Code       `json:"code"`
 		Detail string             `json:"detail"`
 		Reason string             `json:"reason,omitempty"`
 		Fields []access.FieldView `json:"fields,omitempty"`
