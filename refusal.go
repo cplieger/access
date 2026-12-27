@@ -42,6 +42,7 @@ const (
 	CodeRateLimited             Code = "auth_rate_limited"
 	CodeBusy                    Code = "auth_busy"
 	CodeUnavailable             Code = "auth_unavailable"
+	CodeOutcomeUnknown          Code = "outcome_unknown"
 	CodeBadRequest              Code = "auth_bad_request"
 	CodeBodyTooLarge            Code = "auth_body_too_large"
 	CodeUsernameInvalid         Code = "auth_username_invalid"
@@ -100,6 +101,7 @@ var codeTable = [...]codeRow{
 	{CodeRateLimited, "Too many attempts. Try again later.", http.StatusTooManyRequests},
 	{CodeBusy, "The server is busy. Try again shortly.", http.StatusServiceUnavailable},
 	{CodeUnavailable, "The service is unavailable. Try again shortly.", http.StatusServiceUnavailable},
+	{CodeOutcomeUnknown, "The change may or may not have been saved. Check before trying again.", http.StatusBadGateway},
 	{CodeBadRequest, "The request is malformed.", http.StatusBadRequest},
 	{CodeBodyTooLarge, "The request body is too large.", http.StatusRequestEntityTooLarge},
 	{CodeUsernameInvalid, "The username is not valid.", http.StatusBadRequest},
@@ -232,6 +234,9 @@ func authenticationCode(err error) (Code, bool) {
 			return CodeSessionExpired, true
 		}
 		return CodeAuthRequired, true
+	}
+	if errors.Is(err, ErrOutcomeUnknown) {
+		return CodeOutcomeUnknown, true
 	}
 	if errors.Is(err, ErrAuthBackend) {
 		return CodeUnavailable, true

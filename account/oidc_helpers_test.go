@@ -304,7 +304,7 @@ func (g *oidcRig) confirmedAs(t testing.TB, s *account.Service, pending *http.Co
 func linkIdentity(t testing.TB, s account.Store, u *access.User, id access.OIDCIdentity) {
 	t.Helper()
 	u.OIDC = id
-	if err := s.UpdateUser(t.Context(), u); err != nil {
+	if err := accesstest.Direct(s).UpdateUser(t.Context(), u); err != nil {
 		t.Fatalf("UpdateUser(link): %v", err)
 	}
 }
@@ -315,7 +315,7 @@ func putSession(t testing.TB, s account.Store, sess access.Session) access.Sessi
 	t.Helper()
 	_, hash := access.GenerateSessionToken()
 	sess.TokenHash = hash
-	if err := s.CreateSession(t.Context(), &sess); err != nil {
+	if err := accesstest.Direct(s).CreateSession(t.Context(), &sess); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
 	return sess

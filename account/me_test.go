@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/webauthn"
@@ -33,7 +34,7 @@ func TestMeLocks(t *testing.T) {
 	if !methodsEqual(me.Methods, want) {
 		t.Errorf("Me.Methods with one counted, unlocked failure = %+v, want %+v with no lock", me.Methods, want)
 	}
-	if err := p.mem.CreatePasskey(t.Context(), &access.PasskeyCredential{UserID: u.ID, CredentialID: []byte("cred-1"), Name: "key"}); err != nil {
+	if err := p.mem.CreatePasskey(t.Context(), &access.PasskeyCredential{UserID: u.ID, RPID: rpID, CredentialID: []byte("cred-1"), Name: "key"}); err != nil {
 		t.Fatalf("CreatePasskey: %v", err)
 	}
 	p.failN(t, clientAt(1), "alice", account.FailureCap-1)
@@ -108,7 +109,7 @@ func TestMeMethods(t *testing.T) {
 
 func TestMePasswordLoginDisabled(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, options{rules: func() account.Rules { return account.Rules{DisablePasswordLogin: true} }})
+	f := newFixture(t, options{rules: func() account.Rules { return account.Rules{DisablePasswordLogin: true, SecondFactorOptional: true} }})
 	u := mustUser(t, f.mem, "alice", access.RoleUser)
 	me, err := f.svc.Me(t.Context(), f.sessionPrincipal(t, u, time.Now()))
 	if err != nil {
@@ -172,7 +173,7 @@ func TestMeCurrentSessionCapped(t *testing.T) {
 // storedSession reads userID's session id from s.
 func storedSession(t *testing.T, s account.Store, userID int64, id string) access.Session {
 	t.Helper()
-	sessions, err := s.SessionsByUserID(t.Context(), userID)
+	sessions, err := accesstest.Direct(s).SessionsByUserID(t.Context(), userID)
 	if err != nil {
 		t.Fatalf("SessionsByUserID: %v", err)
 	}

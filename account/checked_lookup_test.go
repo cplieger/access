@@ -133,7 +133,7 @@ func TestCheckedLookupsEverywhere(t *testing.T) {
 		t.Run(op.name+"_on_a_session_answered_under_its_old_token", func(t *testing.T) {
 			t.Parallel()
 			ls := newLooseStore()
-			f := newSF(t, account.Rules{}, pwOptions{edit: withLoose(ls)})
+			f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{edit: withLoose(ls)})
 			fu := newFactorUser(t, f)
 			presented := fu.pr.SessionTokenHash()
 			next := storedSession(t, f.mem, fu.u.ID, fu.pr.SessionID)

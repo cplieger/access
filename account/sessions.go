@@ -25,9 +25,9 @@ func (s *Service) Sessions(ctx context.Context, p access.Principal) ([]access.Se
 	if err := requireSession(p); err != nil {
 		return nil, err
 	}
-	all, err := s.store.SessionsByUserID(ctx, p.User.ID)
+	all, err := read(ctx, s, func(tx Tx) ([]access.Session, error) { return tx.SessionsByUserID(ctx, p.User.ID) })
 	if err != nil {
-		return nil, storeErr(err)
+		return nil, err
 	}
 	timeouts, now := s.authn.Timeouts(), s.now()
 	live := slices.DeleteFunc(all, func(sess access.Session) bool {
@@ -54,10 +54,9 @@ func (s *Service) RenameSession(ctx context.Context, p access.Principal, in Sess
 	if err != nil {
 		return err
 	}
-	if err = s.store.UpdateSessionLabel(ctx, access.SessionRef{ID: in.ID, UserID: p.User.ID}, label); err != nil {
-		return answer(refusedBy(err, ErrNotFound))
-	}
-	return nil
+	return s.update(ctx, func(tx Tx) error {
+		return refusedBy(tx.UpdateSessionLabel(ctx, access.SessionRef{ID: in.ID, UserID: p.User.ID}, label), ErrNotFound)
+	})
 }
 
 // RevokeSession ends one of p's own sessions, the current one included,
@@ -81,8 +80,9 @@ func (s *Service) RevokeSession(ctx context.Context, p access.Principal, id stri
 }
 
 // RevokeOtherSessions ends every session of p's user but p's own. p must be
-// a full session within Rules().RecentAuth. Its EventUserSessionsRevoked
-// names the ended IDs, when there were any.
+// a full session within Rules().RecentAuth. Its account-wide
+// EventUserSessionsRevoked keeps p's session and is written even when no
+// other session was live.
 func (s *Service) RevokeOtherSessions(ctx context.Context, p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
@@ -96,12 +96,8 @@ func (s *Service) RevokeOtherSessions(ctx context.Context, p access.Principal) e
 	}
 	userID := p.User.ID
 	return s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
-		revoked, err := tx.DeleteUserSessions(ctx, userID, p.SessionID)
-		if err != nil {
-			return err
-		}
-		s.addRevoked(j, userID, revoked, eventActor(As(p)))
-		return nil
+		_, err := s.endSessionsIn(ctx, tx, j, userID, p.SessionID, eventActor(As(p)))
+		return err
 	})
 }
 
@@ -132,9 +128,27 @@ func (s *Service) Logout(ctx context.Context, tokenHash access.Hash) error {
 	})
 }
 
-// addRevoked adds a credential change's or a revocation's ended sessions,
-// when there were any.
-func (s *Service) addRevoked(j *journal, userID int64, ids []string, actor EventActor) {
+// endSessionsIn ends every session of userID but kept inside tx and adds
+// the account-wide end, answering the ended IDs, sorted.
+func (s *Service) endSessionsIn(ctx context.Context, tx Tx, j *journal, userID int64, kept string, actor EventActor) ([]string, error) {
+	ended, err := tx.DeleteUserSessions(ctx, userID, kept)
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(ended)
+	s.addAccountEnd(j, userID, ended, kept, actor)
+	return ended, nil
+}
+
+// addAccountEnd adds the one EventUserSessionsRevoked of an operation that
+// ended every session of userID but kept, written even when ended is
+// empty, so a reader learns of the end from the entry alone.
+func (s *Service) addAccountEnd(j *journal, userID int64, ended []string, kept string, actor EventActor) {
+	j.add(Event{Kind: EventUserSessionsRevoked, At: s.now(), UserID: userID, SessionIDs: ended, AccountWide: true, KeptSessionID: kept, Actor: actor})
+}
+
+// addPartialEnd adds a partial end of userID's sessions, when it ended any.
+func (s *Service) addPartialEnd(j *journal, userID int64, ids []string, actor EventActor) {
 	if len(ids) > 0 {
 		j.add(Event{Kind: EventUserSessionsRevoked, At: s.now(), UserID: userID, SessionIDs: ids, Actor: actor})
 	}

@@ -1,6 +1,7 @@
 // Package account defines the store SPI: the role interfaces a store
-// implements, the [Tx] that groups them inside one [Store.Update], the
-// [Sweeper] the background sweep calls, and the contract every store keeps.
+// implements, the [Tx] that groups them inside one [Store.Update] or
+// [Store.View], the [Sweeper] the background sweep calls, and the contract
+// every store keeps.
 // accesstest.StoreContract tests each rule below.
 //
 // # Hashes
@@ -28,9 +29,9 @@
 // the callback re-reads what it decides on, so a check made before the slow
 // step is never trusted.
 //
-// Two Updates never interleave, and a single-call write outside Update is
-// ordered against them, so a read-check-write inside one callback (last
-// admin, last method, user count) is race-free without an in-process lock.
+// Two Updates never interleave, and a Sweeper write is ordered against
+// them, so a read-check-write inside one callback (last admin, last
+// method, user count) is race-free without an in-process lock.
 // The callback resets, then fills, its local results and log entries on
 // each run, so a re-run under a grouped commit appends and reports nothing
 // twice, and no event is dispatched until Update returns nil.
@@ -41,6 +42,9 @@
 // and published by one rename of a pointer, or every record kept in one
 // file. Two renames in sequence do not meet the rule, because a fault or a
 // crash between them leaves half the writes durable.
+//
+// A read outside an Update runs in one [Store.View], so the records it
+// reads together come from one committed state.
 //
 // The callback uses only its tx. Calling the Store from inside it can
 // deadlock (bbolt's single writer), and account never does. A Tx is not
@@ -75,15 +79,14 @@
 //     one success. CreatePasskey's uniqueness holds under concurrent
 //     inserts. DeleteUser's cascade (sessions, passkeys, keys, the user's
 //     key attributions, TOTP, recovery code and temporary password) is one
-//     transaction. A failed single-call write leaves no partial state. In
+//     transaction. A failed Sweeper write leaves no partial state. In
 //     Update, a callback returning an error, or panicking, leaves no write
 //     visible; a nil return makes every write visible at once and durably;
 //     concurrent Updates are serialisable, also when the store groups them
 //     into one commit; a read inside the callback sees the callback's own
 //     earlier writes. A callback the store re-runs leaves only its last
-//     run's writes. The same rules hold when the callback's writes are
-//     single-call writes through tx. A store with a durable medium groups
-//     concurrently pending Updates into shared durable commits.
+//     run's writes. A store with a durable medium groups concurrently
+//     pending Updates into shared durable commits.
 //  6. Scoping. User-scoped operations affect nothing when the user does
 //     not match, and they report [ErrNotFound] as for an absent row, so
 //     there is no ownership oracle. The operations: DeletePasskey,
@@ -110,7 +113,9 @@
 //     rename) therefore returns an error there; how that store then stays
 //     consistent, for example by fencing writes until a durable rewrite, is
 //     its own business. bbolt's db.Update reports durability with its
-//     commit.
+//     commit. An Update that cannot tell whether it committed returns
+//     [ErrOutcomeUnknown], wrapped: the operation answers
+//     [access.ErrOutcomeUnknown] and account never runs it again.
 //  11. Time. Stored time.Time values round-trip to at least millisecond
 //     precision, and a zero Session.AuthTime or Session.StepUpTime reads
 //     back zero.
@@ -156,7 +161,7 @@
 //     device-cookie lifetime (180 days), whose old cookie can recreate it.
 //  16. Reads never wait across a write's fsync or rename. A read sees the
 //     last committed state and never blocks on an in-progress Update or
-//     single-call write. bbolt's read transactions give this, except that a
+//     Sweeper write. bbolt's read transactions give this, except that a
 //     commit growing the file past its mapping remaps under db.mmaplock,
 //     which new read transactions wait out (go.etcd.io/bbolt@v1.5.0
 //     db.go:457 and db.go:801); that is file growth, which an attacker
@@ -164,24 +169,21 @@
 //     through an atomic pointer and holds its writer mutex only among
 //     writers. Without the rule a cheap read stalls during a commit, and
 //     whatever triggers a commit becomes observable.
-//  17. IDs and lineage. A store assigns User.ID, Key.ID,
+//  17. IDs and lineage. account sets User.ID and Key.ID before CreateUser,
+//     CreateInitialUser or CreateAPIKey, each drawn with crypto/rand from
+//     [1, 2^53 − 1]. The store keeps the ID it is given and refuses one a
+//     live user or key holds with ErrIDTaken, writing nothing and leaving
+//     the transaction usable, so account draws again in the same Update.
+//     An ID whose row was deleted is accepted again: a record of deleted
+//     IDs would roll back with a restore, so the random draw alone keeps a
+//     restore from handing an old ID to a new principal. A store assigns
 //     PasskeyCredential.ID and KeyAttribution.ID as positive integers no
 //     larger than 2^53 − 1, so every ID survives a JSON number in the
-//     browser. A User.ID or Key.ID the store has assigned is never assigned
-//     again, to a user or a key respectively, for the life of the store,
-//     after that row's deletion and across restarts included. Each
-//     KeyAttribution.ID is larger than every one assigned before it, so
-//     ascending ID is append order whatever the clock says. CreateAPIKey
-//     appends the ID it assigns to the LineageIDs it was given, so a stored
-//     key's path ends with its own ID. Key.LineageIDs,
-//     KeyAttribution.KeyLineage and OneTimeToken.IssuedByKey outlive the
-//     keys they name, and account refuses an issuer it cannot find, so a
-//     reused ID would let a later key stand in for a revoked one. bbolt's per-bucket NextSequence keeps the
-//     rule, because the sequence commits with the row and only SetSequence
-//     lowers it; an allocator that takes the highest live ID plus one, or
-//     the lowest free one, breaks it, and such a store keeps a high-water
-//     mark instead, which a delete never lowers and which commits with the
-//     row. Session.ID is the 128-bit hex string account mints.
+//     browser. Each KeyAttribution.ID is larger than every one assigned
+//     before it, so ascending ID is append order whatever the clock says.
+//     CreateAPIKey appends the key's ID to the LineageIDs it was given, so
+//     a stored key's path ends with its own ID. Session.ID is the 128-bit
+//     hex string account mints.
 //  18. Context. A store call receives the context of the caller it serves,
 //     unchanged except for added values. Every call made while an account
 //     operation or a request runs receives that caller's context: every
@@ -204,8 +206,8 @@
 //     and the structs they embed or hold,
 //     OIDCIdentity, [FailureRef], [Event] and [EventActor]) reads back as it
 //     was written, by a create, an update or a rotation, apart from what the store
-//     assigns (IDs, the LineageIDs
-//     append of rule 17, Event.Seq of rule 22). The record fields
+//     assigns (passkey and attribution IDs, the LineageIDs
+//     append of rule 17, Event.Seq and a zero Event.Change of rule 22). The record fields
 //     carry `json:"-"`, and Hash's MarshalJSON writes "[redacted]" ("" for
 //     the zero Hash) with no UnmarshalJSON, so every store maps every field
 //     by hand. A persistent store keeps the same fidelity across a close
@@ -239,10 +241,16 @@
 //     meets the rule by assigning Seq under the lock that orders its commits
 //     (MemStore's writer lock, bbolt's single writer transaction, a
 //     single-writer file store's mutex); a store with concurrent writers
-//     assigns it at commit, in commit order. A Seq is never assigned to two committed
-//     entries, after any prune and across a close and a reopen included,
-//     while a rolled-back or re-run Update may consume numbers no entry
-//     keeps, so gaps are allowed. An appended entry commits and rolls back
+//     assigns it at commit, in commit order. Seq is gapless at commit: each
+//     committed entry's Seq is one above the previous committed entry's,
+//     so a rolled-back or re-run Update consumes none, and a Seq is never
+//     assigned to two committed entries, after any prune and across a
+//     close and a reopen included. AppendLog sets Event.Change to the Seq
+//     it assigns when Change is 0 and keeps a non-zero Change. LogHead
+//     answers the largest committed Seq and EndHead the Seq of the last
+//     committed session_revoked or user_sessions_revoked entry, each 0
+//     before any; a prune never lowers either, and both survive a close and
+//     a reopen. An appended entry commits and rolls back
 //     with its Update (rule 5), and a re-run callback leaves only its last
 //     run's entries. A stored entry reads back with every field as written
 //     (rule 20), Event.SessionIDs and IP included, and reads return deep
@@ -254,8 +262,11 @@
 //     neither, and returns the count. A Keep prune adds the count to its
 //     class's Evicted in the same Update; Evicted rolls back with that
 //     Update, survives a close and a reopen, and nothing else changes it.
-//     LogStats returns, per class that has ever held an entry, the committed
-//     Count and Evicted, and never waits on a write (rule 16). No other
+//     Every prune, Keep or Before, raises its class's PrunedThrough to the
+//     largest Seq it removed, in the same Update, and nothing lowers it or
+//     raises another class's; it survives a close and a reopen. LogStats
+//     returns, per class that has ever held an entry, the committed Count,
+//     Evicted and PrunedThrough, and never waits on a write (rule 16). No other
 //     SPI method removes or changes an entry: DeleteUser's cascade deletes
 //     none.
 //     A store keeps the log with the durability of its users and keys: a
@@ -295,4 +306,31 @@
 //     commits. The set bit is stored beside the mode, never derived from
 //     it, so an SSOAlongside written reads set. Both commit and roll back
 //     with their Update (rule 5) and survive a close and a reopen (rule 20).
+//  27. The session policy. SessionPolicy answers the policy of the last
+//     committed SetSessionPolicy with set true, and the zero SessionPolicy
+//     with set false until one commits. The set bit is stored beside the
+//     value, never derived from it, so a zero policy written reads set. Both
+//     commit and roll back with their Update (rule 5) and survive a close
+//     and a reopen (rule 20).
+//  28. View. View runs its callback on one snapshot of the last committed
+//     state: every read in it sees an Update committed before View began
+//     and none of one that commits while it runs, and it never waits on
+//     an Update (rule 16). Every write through its tx returns an error and
+//     changes nothing, also when the callback then returns nil. View
+//     returns the callback's error so errors.Is and errors.As match it.
+//  29. The install record. Install answers the record of the last
+//     committed SetInstall with set true, and the zero Install with set
+//     false until one commits. The set bit is stored beside the record,
+//     never derived from it, so a zero record written reads set. Both
+//     fields are kept as written, a KeyID of 128 bytes included; both
+//     commit and roll back with their Update (rule 5) and survive a close
+//     and a reopen (rule 20).
+//  30. Passkeys by relying party. PasskeysByUserID returns exactly the
+//     user's passkeys whose RPID equals the rpID it is given, byte for
+//     byte, and none of another relying party's, so no credential of an
+//     old relying-party ID is read once the ID changes (WebAuthn L3 §4,
+//     RP ID: a credential is used only with the RP ID it was registered
+//     with).
+//     DeleteUserPasskeys and DeleteUser's cascade remove the user's
+//     passkeys under every relying party.
 package account

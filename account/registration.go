@@ -24,7 +24,7 @@ type RegistrationPasskey struct {
 // RegisterPassword creates a regular account with a password under
 // Rules.Registration, signed in under RegistrationOpen and Waiting under
 // RegistrationApproval, in one Update re-checking the mode and the cap, or as
-// a Pending NextEnrol under Rules.RequireSecondFactor. Refusals, in order:
+// a Pending NextEnrol under the second-factor rule. Refusals, in order:
 // plain access.ErrHTTPSRequired; c's IP request limit; ErrRegistrationClosed,
 // before owner setup too; the username and password rules; the Policy
 // (ViaRegistration); ErrSSOOnly; ErrRegistrationFull at the waiting cap; c's
@@ -42,7 +42,7 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 		}
 		return s.checkPassword(ctx, r, username, in.Password)
 	}
-	if r.RequireSecondFactor {
+	if !r.SecondFactorOptional {
 		out, draftErr := s.passwordDraft(ctx, r, c, in.Password, func() (access.User, draftOf, error) {
 			if checkErr := checks(); checkErr != nil {
 				return access.User{}, draftOf{}, checkErr
@@ -80,7 +80,7 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 // under Rules.Registration: after the transport refusal and c's IP request
 // limit, passkeys off is ErrPasskeysUnavailable, then RegisterPassword's
 // refusals before its IP attempt but the password rule. A passkey meets
-// Rules.RequireSecondFactor, so no draft is kept.
+// the second-factor rule, so no draft is kept.
 func (s *Service) RegisterPasskeyBegin(ctx context.Context, c Client, in RegistrationPasskey) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
 	r, err := s.registrationBegin(c)
 	if err != nil {
@@ -189,8 +189,8 @@ func (s *Service) registrationChecks(ctx context.Context, r opRules, name string
 	if r.Registration == RegistrationOff {
 		return "", ErrRegistrationClosed
 	}
-	if err := ownerSetUp(ctx, s.store); err != nil {
-		return "", answer(err)
+	if err := s.view(ctx, func(tx Tx) error { return ownerSetUp(ctx, tx) }); err != nil {
+		return "", err
 	}
 	username, err := canonicalUsername(name)
 	if err != nil {
@@ -202,8 +202,8 @@ func (s *Service) registrationChecks(ctx context.Context, r opRules, name string
 	if err := s.localAllowed(ctx, &access.User{Role: access.RoleUser, Enabled: true}); err != nil {
 		return "", err
 	}
-	if err := waitingRoom(ctx, s.store, r); err != nil {
-		return "", answer(err)
+	if err := s.view(ctx, func(tx Tx) error { return waitingRoom(ctx, tx, r) }); err != nil {
+		return "", err
 	}
 	return username, nil
 }

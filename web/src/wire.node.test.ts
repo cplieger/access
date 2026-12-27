@@ -626,14 +626,19 @@ describe("SecurityLogView", () => {
     expect(parseSecurityLogView({ ...page, [key]: null })).toBeUndefined();
   });
 
-  it.each([0, -1, 1.5, 2 ** 53, "42"])("refuses the entry seq %s", (seq) => {
+  it.each([0, -1, 1.5, 2 ** 53, "42"])("refuses the entry seq or change %s", (n) => {
     const entry = (page["entries"] as Record<string, unknown>[])[0];
-    expect(parseSecurityLogView({ ...page, entries: [{ ...entry, seq }] })).toBeUndefined();
+    for (const key of ["seq", "change"]) {
+      expect(
+        parseSecurityLogView({ ...page, entries: [{ ...entry, [key]: n }] }),
+        key,
+      ).toBeUndefined();
+    }
   });
 
-  it.each([-1, 1.5, 2 ** 53])("refuses the class count or evicted %s", (n) => {
+  it.each([-1, 1.5, 2 ** 53])("refuses the class count, evicted or pruned_through %s", (n) => {
     const classes = page["classes"] as Record<string, unknown>[];
-    for (const key of ["count", "evicted"]) {
+    for (const key of ["count", "evicted", "pruned_through"]) {
       const v = { ...page, classes: [{ ...classes[0], [key]: n }, ...classes.slice(1)] };
       expect(parseSecurityLogView(v), key).toBeUndefined();
     }

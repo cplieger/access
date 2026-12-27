@@ -31,8 +31,8 @@ type Config struct {
 	// drops, and a non-nil Sealer must hold a key.
 	PendingSealer *access.Sealer
 	// Rules is read once per operation, again in a single sign-on write's
-	// Update, and at each verification of a session whose sign-in proved no
-	// second factor (hot reload), so it must not block.
+	// Update, and at every session verification and sweep (hot reload), so
+	// it must not block.
 	Rules func() Rules
 	// TOTP wires authenticator-app codes; the zero value wires none, and
 	// New refuses a half-set value.
@@ -83,13 +83,16 @@ type Config struct {
 	// DefaultLogMaxAge. Each sweep removes older entries, so one may stay up
 	// to a CleanupInterval longer.
 	LogMaxAge time.Duration
-	// LogMaxChanges and LogMaxSessions cap the entries of LogClassChange and
-	// LogClassSession; zero means DefaultLogMaxChanges and
-	// DefaultLogMaxSessions. Every append removes its class's oldest entries
-	// beyond the cap in the same Update, counted in LogClassStats.Evicted,
-	// and New first drains a log already past a cap.
+	// LogMaxChanges, LogMaxSessions and LogMaxRefusals cap the entries of
+	// LogClassChange, LogClassSession and LogClassRefusal; zero means
+	// DefaultLogMaxChanges, DefaultLogMaxSessions and DefaultLogMaxRefusals.
+	// Every append removes its class's oldest entries beyond the cap in the
+	// same Update, counted in LogClassStats.Evicted, so a refusal flood
+	// never evicts another class's entry; New first drains a log already
+	// past a cap.
 	LogMaxChanges  int
 	LogMaxSessions int
+	LogMaxRefusals int
 }
 
 // TOTPConfig wires TOTP. A set value needs both fields.

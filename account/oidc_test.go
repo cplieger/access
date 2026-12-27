@@ -249,7 +249,7 @@ func TestOIDCProvisioning(t *testing.T) {
 		t.Parallel()
 		var on atomic.Bool
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: func() account.Rules {
-			return account.Rules{Provisioning: account.Provisioning{Enabled: on.Load()}}
+			return account.Rules{Provisioning: account.Provisioning{Enabled: on.Load()}, SecondFactorOptional: true}
 		}})
 		mustUser(t, f.mem, "owner", access.RoleAdmin)
 		cb := f.signInFlow(t)
@@ -290,7 +290,7 @@ func TestOIDCProvisioning(t *testing.T) {
 	})
 	t.Run("rules_refuse_claim_without_values", func(t *testing.T) {
 		t.Parallel()
-		r := account.Rules{Provisioning: account.Provisioning{Enabled: true}, OIDCAdmission: account.OIDCAdmission{Claim: "groups"}}
+		r := account.Rules{Provisioning: account.Provisioning{Enabled: true}, OIDCAdmission: account.OIDCAdmission{Claim: "groups"}, SecondFactorOptional: true}
 		if err := r.Validate(); !errors.Is(err, account.ErrRulesInvalid) {
 			t.Errorf("Validate = %v, want ErrRulesInvalid", err)
 		}
@@ -517,11 +517,11 @@ func linkFixture(t *testing.T, o pwOptions) (*oidcFixture, *access.User) {
 // record under the same ID and token, and returns it as stored.
 func reshapeSession(t testing.TB, s account.Store, sess access.Session, edit func(*access.Session)) access.Session {
 	t.Helper()
-	if err := s.DeleteSession(t.Context(), access.SessionRef{ID: sess.ID, UserID: sess.UserID}); err != nil {
+	if err := accesstest.Direct(s).DeleteSession(t.Context(), access.SessionRef{ID: sess.ID, UserID: sess.UserID}); err != nil {
 		t.Fatalf("DeleteSession: %v", err)
 	}
 	edit(&sess)
-	if err := s.CreateSession(t.Context(), &sess); err != nil {
+	if err := accesstest.Direct(s).CreateSession(t.Context(), &sess); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
 	return sess

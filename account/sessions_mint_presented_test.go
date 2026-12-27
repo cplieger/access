@@ -123,7 +123,7 @@ func TestSignInEndsPresentedOtherUser(t *testing.T) {
 		t.Run(path.name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, rigFor(t, "subject-"+path.name), pwOptions{rules: func() account.Rules {
-				return account.Rules{Provisioning: account.Provisioning{Enabled: true}}
+				return account.Rules{Provisioning: account.Provisioning{Enabled: true}, SecondFactorOptional: true}
 			}})
 			bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
 			presented := sessionOf(t, f.mem, bob, time.Minute)

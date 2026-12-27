@@ -57,7 +57,7 @@ func TestTOTPStepUpIsNotFullSignIn(t *testing.T) {
 	}
 	t.Run("code", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		signedIn := time.Now().Add(-time.Hour)
@@ -77,7 +77,7 @@ func TestTOTPStepUpIsNotFullSignIn(t *testing.T) {
 	})
 	t.Run("passkey", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
@@ -150,7 +150,7 @@ func TestKeyMintNeedsFullSignIn(t *testing.T) {
 	t.Parallel()
 	t.Run("create_and_rotate", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u, stepped := codeSteppedUp(t, f)
 		kept, err := f.svc.CreateAPIKey(t.Context(), socket, u.ID, account.NewKey{Label: "kept"})
 		if err != nil {
@@ -178,7 +178,7 @@ func TestKeyMintNeedsFullSignIn(t *testing.T) {
 	})
 	t.Run("second_factor_ready", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u, stepped := codeSteppedUp(t, f)
 		fullSignInRefused(t, "CheckSecondFactorReady", f.svc.CheckSecondFactorReady(t.Context(), clientAt(1), stepped))
 		full, _ := f.signedInVia(t, u, access.MethodPassword)

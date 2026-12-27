@@ -66,11 +66,11 @@ func TestPasskeyChallengeTime(t *testing.T) {
 	} {
 		t.Run("step_up_"+tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newSF(t, account.Rules{}, pwOptions{})
+			f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 			dev := accesstest.NewPasskeyDevice(t)
 			pk := f.enrol(t, u, dev)
-			f.set(account.Rules{RecentAuth: challengeWindow})
+			f.set(account.Rules{RecentAuth: challengeWindow, SecondFactorOptional: true})
 			pr, _ := f.signedInVia(t, u, access.MethodPassword)
 			issued := pinned(f)
 			pc, err := f.svc.StepUpPasskeyBegin(t.Context(), pr, f.origin)
@@ -104,9 +104,9 @@ func TestPasskeyChallengeTime(t *testing.T) {
 	}
 	t.Run("proof_four_minutes_old", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		fu := newFactorUser(t, f)
-		f.set(account.Rules{RecentAuth: challengeWindow})
+		f.set(account.Rules{RecentAuth: challengeWindow, SecondFactorOptional: true})
 		later(f, f.now(), 4*time.Minute)
 		fresh, err := f.svc.StepUpCode(t.Context(), clientAt(1), fu.pr, codeAt(fu.totp, f.now()))
 		if err != nil {
@@ -126,7 +126,7 @@ func TestPasskeyChallengeTime(t *testing.T) {
 	})
 	t.Run("sign_in", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RecentAuth: challengeWindow}, pwOptions{})
+		f := newSF(t, account.Rules{RecentAuth: challengeWindow, SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
@@ -161,7 +161,7 @@ func TestPasskeyChallengeTime(t *testing.T) {
 	})
 	t.Run("second_step", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
+		f := newSF(t, account.Rules{HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
@@ -182,7 +182,7 @@ func TestPasskeyChallengeTime(t *testing.T) {
 	})
 	t.Run("recovered_enrolment", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		_, ticket, _ := recoveryTicket(t, f, clientAt(1))
 		step, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
 		next := recovered(t, step, err, access.MethodTOTP, access.MethodPasskey).Ticket

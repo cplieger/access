@@ -42,8 +42,9 @@ func (l *liveRules) edit(fn func(*account.Rules)) {
 // admin under provisioning.
 func staffOps() account.Rules {
 	return account.Rules{
-		OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}},
-		Provisioning:  account.Provisioning{Enabled: true, RoleClaim: "groups", AdminValues: []string{"ops"}},
+		OIDCAdmission:        account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}},
+		Provisioning:         account.Provisioning{Enabled: true, RoleClaim: "groups", AdminValues: []string{"ops"}},
+		SecondFactorOptional: true,
 	}
 }
 
@@ -172,7 +173,7 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 	})
 	t.Run("admission_added", func(t *testing.T) {
 		t.Parallel()
-		f, live, cookie := offerUnder(t, staff, account.Rules{Provisioning: account.Provisioning{Enabled: true}})
+		f, live, cookie := offerUnder(t, staff, account.Rules{Provisioning: account.Provisioning{Enabled: true}, SecondFactorOptional: true})
 		live.set(staffOps())
 		refused(t, f, cookie, account.ErrConfirmRequired)
 	})
@@ -186,7 +187,7 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 	// that named it still decide.
 	t.Run("absent_claim_carried", func(t *testing.T) {
 		t.Parallel()
-		at := account.Rules{Provisioning: account.Provisioning{Enabled: true, RoleClaim: "roles", AdminValues: []string{"ops"}}}
+		at := account.Rules{Provisioning: account.Provisioning{Enabled: true, RoleClaim: "roles", AdminValues: []string{"ops"}}, SecondFactorOptional: true}
 		f, _, cookie := offerUnder(t, staff, at)
 		created(t, f, cookie, access.RoleUser)
 	})
@@ -289,7 +290,7 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 
 // restoreInvite stores token's invite again with role, as an admin's edit
 // of the stored invite would leave it.
-func restoreInvite(t *testing.T, s *accesstest.MemStore, token access.Secret, role access.Role) {
+func restoreInvite(t *testing.T, s accesstest.DirectStore, token access.Secret, role access.Role) {
 	t.Helper()
 	hash := access.NewHash(access.HexSHA256(token.Reveal()))
 	err := s.Update(t.Context(), func(tx account.Tx) error {
@@ -326,7 +327,7 @@ func rigAt(t testing.TB, issuer string) *oidcRig {
 // the configured provider's as absent, clearing it.
 func TestPendingLinkRechecks(t *testing.T) {
 	t.Parallel()
-	staff := account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}}
+	staff := account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}, SecondFactorOptional: true}
 	linkUnder := func(t *testing.T) (*pendingFixture, *liveRules) {
 		t.Helper()
 		live := newLiveRules(staff)
@@ -437,7 +438,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 	}
 	t.Run("other_issuer", func(t *testing.T) {
 		t.Parallel()
-		live := newLiveRules(account.Rules{Provisioning: account.Provisioning{Enabled: true}})
+		live := newLiveRules(account.Rules{Provisioning: account.Provisioning{Enabled: true}, SecondFactorOptional: true})
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: live.get})
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
@@ -562,15 +563,15 @@ func TestPendingViewOffersWhatCreateDoes(t *testing.T) {
 	t.Parallel()
 	t.Run("provisioning_turned_off", func(t *testing.T) {
 		t.Parallel()
-		f, live, cookie := offerUnder(t, accesstest.IdPOptions{}, account.Rules{Provisioning: account.Provisioning{Enabled: true}})
-		live.set(account.Rules{})
+		f, live, cookie := offerUnder(t, accesstest.IdPOptions{}, account.Rules{Provisioning: account.Provisioning{Enabled: true}, SecondFactorOptional: true})
+		live.set(account.Rules{SecondFactorOptional: true})
 		if v := pendingView(t, f.svc, localClient, cookie); v.CanCreate || v.SuggestedUsername != "" {
 			t.Errorf("pending link %+v with provisioning off, want no creation and no suggested name", v)
 		}
 		if _, _, err := createPending(t, f.svc, localClient, cookie, "carol"); !errors.Is(err, account.ErrProvisioningDisabled) {
 			t.Errorf("CreatePendingOIDC = %v, want ErrProvisioningDisabled, as the view said", err)
 		}
-		live.set(account.Rules{Provisioning: account.Provisioning{Enabled: true}})
+		live.set(account.Rules{Provisioning: account.Provisioning{Enabled: true}, SecondFactorOptional: true})
 		if v := pendingView(t, f.svc, localClient, cookie); !v.CanCreate {
 			t.Errorf("pending link %+v with provisioning back on, want the offer", v)
 		}

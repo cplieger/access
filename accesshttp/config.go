@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
@@ -23,7 +24,13 @@ type Config struct {
 	// prefixed with the name the route's flow shares or the route's own. A
 	// cross-origin, wrong-method, plain or credential-less request, and a
 	// malformed one on a public route, sends none. Optional.
-	Audit      func(r *http.Request, e access.AuditEvent)
+	Audit func(r *http.Request, e access.AuditEvent)
+	// ChangeTag answers the tag the changes a request commits write on
+	// their leading log entry (account.TrackChange), from the request and
+	// the principal its route's guard admitted. It is called once per
+	// request after the guard, never on a public route. A malformed tag is
+	// logged once at WARN and the request runs untagged. Optional.
+	ChangeTag  func(r *http.Request, p access.Principal) string
 	Logger     *slog.Logger // nil: slog.Default() at each log call
 	Prefix     string       // required, e.g. "/api/auth"; every path not under OIDCPrefix starts with it
 	OIDCPrefix string       // required, the OIDC start and callback routes' prefix
@@ -36,12 +43,14 @@ type Config struct {
 
 // Handler serves the access routes. Build it with New.
 type Handler struct {
-	acct   accountAPI
-	errors access.ErrorWriter
-	audit  func(r *http.Request, e access.AuditEvent)
-	logger *slog.Logger
-	signIn string
-	routes []Route
+	acct      accountAPI
+	errors    access.ErrorWriter
+	audit     func(r *http.Request, e access.AuditEvent)
+	changeTag func(r *http.Request, p access.Principal) string
+	logger    *slog.Logger
+	badTag    *sync.Once
+	signIn    string
+	routes    []Route
 }
 
 // Route is one descriptor and its handler, which the app mounts on its own
@@ -71,11 +80,13 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) { //nolint:gocrit
 		}
 	}
 	h := &Handler{
-		acct:   acct,
-		errors: cfg.Errors,
-		audit:  cfg.Audit,
-		logger: cfg.Logger,
-		signIn: access.ValidateRedirectURI(cfg.SignInPath),
+		acct:      acct,
+		errors:    cfg.Errors,
+		audit:     cfg.Audit,
+		changeTag: cfg.ChangeTag,
+		logger:    cfg.Logger,
+		badTag:    &sync.Once{},
+		signIn:    access.ValidateRedirectURI(cfg.SignInPath),
 	}
 	dc := DescriptorConfig{
 		Prefix: cfg.Prefix, OIDCPrefix: cfg.OIDCPrefix,

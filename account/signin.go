@@ -17,7 +17,7 @@ const (
 	// NextSetCredential is a password or passkey of the user's own choosing.
 	NextSetCredential Next = "set_credential" //nolint:gosec // G101: a step's wire name, not a credential
 	// NextEnrol is a first second factor to bind, which
-	// Rules.RequireSecondFactor demands.
+	// the second-factor rule demands.
 	NextEnrol Next = "enrol"
 )
 
@@ -58,7 +58,7 @@ type ticket struct {
 	// new password; zero for a ticket a password minted.
 	temporary access.Hash
 	// staged is the password SetCredentialPassword hashed under
-	// Rules.RequireSecondFactor, which the enrolment finish writes.
+	// the second-factor rule, which the enrolment finish writes.
 	staged  access.Hash
 	next    Next
 	methods []access.Method
@@ -76,7 +76,7 @@ type ticket struct {
 
 // secondFactorHeld is the one predicate of whether u, read through tx under
 // r, holds a second factor: a usable TOTP record, or under
-// Rules.RequireSecondFactor a password and a usable passkey. Held means
+// the second-factor rule a password and a usable passkey. Held means
 // usable, so a record totpOn turns off reads as absent.
 func (s *Service) secondFactorHeld(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	return s.heldWithout(ctx, tx, r, u, credential{})
@@ -151,7 +151,7 @@ func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.Us
 		return enrol, nil
 	case NextSetCredential:
 		var set []access.Method
-		if !r.DisablePasswordLogin && (!r.RequireSecondFactor || len(enrol) > 0) {
+		if !r.DisablePasswordLogin && (r.SecondFactorOptional || len(enrol) > 0) {
 			set = append(set, access.MethodPassword)
 		}
 		if passkeys && !isOwner(u) {
@@ -198,7 +198,9 @@ func (s *Service) secondFactors(ctx context.Context, tx Tx, r opRules, u *access
 // pendAt is step 1's decision, in its change, for u whose password
 // verified: nil and nil sign in; else the pending sign-in to
 // mint, or the refusal that answers instead. known is whether step 1
-// presented a known device.
+// presented a known device. Under the second-factor rule a held recovery
+// code is a second factor (NIST SP 800-63B-4, saved recovery codes), so it
+// is asked before any enrolment, on every device.
 func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, known bool) (entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	held, err := s.secondFactorHeld(ctx, tx, r, u)
 	if err != nil {
@@ -207,8 +209,14 @@ func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, 
 	next := NextSecondFactor
 	switch {
 	case held:
-	case r.RequireSecondFactor:
-		next = NextEnrol
+	case !r.SecondFactorOptional:
+		codes, codesErr := s.appMethods(ctx, tx, r, u, NextSecondFactor)
+		if codesErr != nil {
+			return nil, nil, codesErr
+		}
+		if len(codes) == 0 {
+			next = NextEnrol
+		}
 	default:
 		return nil, nil, nil
 	}

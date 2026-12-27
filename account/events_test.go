@@ -33,7 +33,7 @@ func comparableEvents(t *testing.T, evs []account.Event) []account.Event {
 		if ev.At.IsZero() {
 			t.Errorf("%s has no At", ev.Kind)
 		}
-		ev.At, ev.Seq = time.Time{}, 0
+		ev.At, ev.Seq, ev.Change = time.Time{}, 0, 0
 		ev.SessionIDs = slices.Sorted(slices.Values(ev.SessionIDs))
 		if len(ev.SessionIDs) == 0 {
 			ev.SessionIDs = nil

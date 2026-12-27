@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -50,19 +49,28 @@ type KeySet struct {
 	// leaves it zero, so a key rotated just after start refetches at once.
 	attempted time.Time
 	cur       atomic.Pointer[snapshot]
-	// pending is the in-flight refetch's done channel, nil when none runs.
-	// It is set with attempted, and the refetch stores its set, clears it
-	// and closes it in one mu section: a miss that finds it nil under mu
-	// sees that set, and a start only while it is nil keeps two fetches
-	// from racing their stores.
-	pending chan struct{}
+	// pending is the in-flight refetch, nil when none runs. It is set with
+	// attempted, and the refetch stores its set or error, clears it and
+	// closes its done channel in one mu section: a miss that finds it nil
+	// under mu sees that set, and a start only while it is nil keeps two
+	// fetches from racing their stores.
+	pending *refresh
 	client  *http.Client
 	logger  *slog.Logger
 	now     func() time.Time
 	uri     string
-	logURI  string
-	algs    []jwk.Alg
-	mu      sync.Mutex
+	// issuer names the provider in every WARN: the operator's configured
+	// value, never the key-set URL the provider's document names.
+	issuer string
+	algs   []jwk.Alg
+	mu     sync.Mutex
+}
+
+// refresh is one refetch. err is set before done closes and read only
+// after, so a waiter answers the fetch's own failure.
+type refresh struct {
+	done chan struct{}
+	err  error
 }
 
 type snapshot struct {
@@ -75,12 +83,13 @@ type snapshot struct {
 
 // NewKeySet fetches doc.JWKSURI through a copy of client that follows no
 // redirect; client's Timeout bounds every fetch. It fails with an
-// *access.OIDCDiscoveryError or ErrKeys. now is the provider's clock, which the set's age and the gate
-// read; logger, nil meaning slog.Default() at each call, receives the
-// WARNs for a failed refetch and for two keys of one kid that fit one of
-// doc.Algs.
-func NewKeySet(ctx context.Context, client *http.Client, doc Document, now func() time.Time, logger *slog.Logger) (*KeySet, error) {
-	k := &KeySet{client: client, logger: logger, now: now, uri: doc.JWKSURI, logURI: withoutQuery(doc.JWKSURI), algs: slices.Clone(doc.Algs)}
+// *access.OIDCDiscoveryError or ErrKeys. now is the provider's clock, which
+// the set's age and the gate read; logger, nil meaning slog.Default() at
+// each call, receives the WARNs for a failed refetch and for two keys of one
+// kid that fit one of doc.Algs, each naming the provider by issuer, the
+// configured issuer identifier.
+func NewKeySet(ctx context.Context, client *http.Client, issuer string, doc Document, now func() time.Time, logger *slog.Logger) (*KeySet, error) {
+	k := &KeySet{client: client, logger: logger, now: now, uri: doc.JWKSURI, issuer: issuer, algs: slices.Clone(doc.Algs)}
 	s, err := k.fetch(ctx)
 	if err != nil {
 		return nil, err
@@ -93,8 +102,9 @@ func NewKeySet(ctx context.Context, client *http.Client, doc Document, now func(
 // and verifies its signature (jws.Token.Verify), refetching the set once,
 // through the gate, on a miss. It returns ErrKeysStale while the set's last
 // good fetch is maxStale or more ago and no refetch the gate lets through
-// replaces it, jws.ErrNoKey when no key verifies, or ctx's error when ctx
-// ends while it waits.
+// replaces it, the refetch's *access.OIDCDiscoveryError or ErrKeys when the
+// refetch a miss waited for failed, jws.ErrNoKey when no key verifies, or
+// ctx's error when ctx ends while it waits.
 func (k *KeySet) Verify(ctx context.Context, t *jws.Token) ([]byte, error) {
 	seen, err := k.renew(ctx, k.cur.Load())
 	if err != nil {
@@ -116,7 +126,10 @@ func (k *KeySet) Verify(ctx context.Context, t *jws.Token) ([]byte, error) {
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()
-			case <-wait:
+			case <-wait.done:
+			}
+			if wait.err != nil {
+				return nil, wait.err
 			}
 			return t.Verify(k.cur.Load().keys)
 		default:
@@ -138,7 +151,7 @@ func (k *KeySet) renew(ctx context.Context, seen *snapshot) (*snapshot, error) {
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()
-			case <-wait:
+			case <-wait.done:
 			}
 			seen = k.cur.Load()
 		default:
@@ -155,9 +168,9 @@ func (k *KeySet) stale(s *snapshot) bool { return k.now().Sub(s.fetched) >= maxS
 
 // afterMiss decides what a miss under seen does next, in this order: a set
 // stored since seen is returned to re-verify against; the refetch in
-// flight, whatever started it, is waited on through its done channel;
-// otherwise an open gate starts one. Both nil means the miss is final.
-func (k *KeySet) afterMiss(ctx context.Context, seen *snapshot) (newer *snapshot, wait <-chan struct{}) {
+// flight, whatever started it, is waited on; otherwise an open gate starts
+// one. Both nil means the miss is final.
+func (k *KeySet) afterMiss(ctx context.Context, seen *snapshot) (newer *snapshot, wait *refresh) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if cur := k.cur.Load(); cur != seen {
@@ -188,25 +201,25 @@ func (k *KeySet) refreshIfAged(ctx context.Context, fetched time.Time) {
 }
 
 // start begins the one refetch, with k.mu held and k.pending nil, and
-// returns its done channel, closed once the set it fetched is stored or
-// the fetch failed.
-func (k *KeySet) start(ctx context.Context, now time.Time) <-chan struct{} {
-	done := make(chan struct{})
-	k.attempted, k.pending = now, done
-	go k.refetch(context.WithoutCancel(ctx), done)
-	return done
+// returns it; its done channel closes once the set it fetched is stored or
+// its error recorded.
+func (k *KeySet) start(ctx context.Context, now time.Time) *refresh {
+	r := &refresh{done: make(chan struct{})}
+	k.attempted, k.pending = now, r
+	go k.refetch(context.WithoutCancel(ctx), r)
+	return r
 }
 
 // refetch runs under a context the waiter that started it cannot cancel,
 // so its leaving fails no other waiter; the client's Timeout bounds it.
-func (k *KeySet) refetch(ctx context.Context, done chan struct{}) {
+func (k *KeySet) refetch(ctx context.Context, r *refresh) {
 	s, err := k.fetch(ctx)
 	switch cur := k.cur.Load(); {
 	case err == nil:
 	case k.stale(cur):
-		k.log().Warn("access/oidc: JWKS refetch failed and the cached key set is 7 days or more past its last good fetch; sign-ins through the provider are refused until a fetch succeeds", append([]any{"jwks", k.logURI, "fetched", cur.fetched}, failure(err)...)...)
+		k.log().Warn("access/oidc: JWKS refetch failed and the cached key set is 7 days or more past its last good fetch; sign-ins through the provider are refused until a fetch succeeds", append([]any{"issuer", k.issuer, "fetched", cur.fetched}, failure(err)...)...)
 	default:
-		k.log().Warn("access/oidc: JWKS refetch failed; the cached key set stays in use", append([]any{"jwks", k.logURI}, failure(err)...)...)
+		k.log().Warn("access/oidc: JWKS refetch failed; the cached key set stays in use", append([]any{"issuer", k.issuer}, failure(err)...)...)
 		k.warnAged(cur)
 	}
 	k.mu.Lock()
@@ -214,8 +227,9 @@ func (k *KeySet) refetch(ctx context.Context, done chan struct{}) {
 	if err == nil {
 		k.cur.Store(s)
 	}
+	r.err = err
 	k.pending = nil
-	close(done)
+	close(r.done)
 }
 
 // failure is the attributes a refetch WARN names err by: its class and, for
@@ -232,7 +246,7 @@ func failure(err error) []any {
 // than maxAge, so keys the provider may have withdrawn still verify.
 func (k *KeySet) warnAged(s *snapshot) {
 	if k.now().Sub(s.fetched) >= maxAge && s.agedWarned.CompareAndSwap(false, true) {
-		k.log().Warn("access/oidc: verifying from a JWKS key set older than 24 hours; its refresh failed, and from 7 days after its last good fetch no sign-in through the provider is accepted", "jwks", k.logURI, "fetched", s.fetched)
+		k.log().Warn("access/oidc: verifying from a JWKS key set older than 24 hours; its refresh failed, and from 7 days after its last good fetch no sign-in through the provider is accepted", "issuer", k.issuer, "fetched", s.fetched)
 	}
 }
 
@@ -248,8 +262,10 @@ func (k *KeySet) fetch(ctx context.Context) (*snapshot, error) {
 	if keys.Len() == 0 {
 		return nil, fmt.Errorf("%w: no usable key", ErrKeys)
 	}
+	// A kid is the provider's own text (RFC 7517 section 4.5), so only its
+	// length is logged.
 	for _, kid := range k.sharedKIDs(keys) {
-		k.log().Warn("access/oidc: two JWKS keys share a kid and fit one algorithm; both are tried", "jwks", k.logURI, "kid", kid)
+		k.log().Warn("access/oidc: two JWKS keys share a kid and fit one algorithm; both are tried", "issuer", k.issuer, "kid_length", len(kid))
 	}
 	return &snapshot{keys: keys, fetched: k.now()}, nil
 }
@@ -291,14 +307,4 @@ func (k *KeySet) log() *slog.Logger {
 // the length of the step.
 func due(now, then time.Time, interval time.Duration) bool {
 	return now.Sub(then) >= interval || now.Before(then)
-}
-
-// withoutQuery is the URL a WARN names: a jwks_uri's query may carry a
-// secret.
-func withoutQuery(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return ""
-	}
-	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path}).String()
 }

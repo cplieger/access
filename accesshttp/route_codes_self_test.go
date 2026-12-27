@@ -45,7 +45,7 @@ func testOriginOf(t testing.TB) access.Origin {
 // passkeyID is the ID of name's only passkey.
 func (e *env) passkeyID(t testing.TB, name string) int64 {
 	t.Helper()
-	creds, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, name).ID)
+	creds, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, name).ID, testRPID)
 	if err != nil || len(creds) != 1 {
 		t.Fatalf("PasskeysByUserID(%s) = %d, %v; want one", name, len(creds), err)
 	}
@@ -442,7 +442,7 @@ func addEnrolmentScenarios(out map[scenarioKey]scenario) {
 	// recovery code, whose hash a full budget refuses. The rule goes on once
 	// alice is signed in, which it would hold at enrol_needs_known_device.
 	rule := &atomic.Bool{}
-	out[scenarioKey{finishRoute, access.CodeBusy}] = scenario{opts: with(passkeys, flag(rule, func(r *account.Rules) { r.RequireSecondFactor, r.HTTPSOrigin = true, testOrigin })), arrange: finishOwn(nil, nil, func(t *testing.T, e *env) {
+	out[scenarioKey{finishRoute, access.CodeBusy}] = scenario{opts: with(passkeys, flag(rule, func(r *account.Rules) { r.SecondFactorOptional, r.HTTPSOrigin = false, testOrigin })), arrange: finishOwn(nil, nil, func(t *testing.T, e *env) {
 		e.provedTwoFactors(t, "alice")
 		rule.Store(true)
 		e.holdBudget(t)
@@ -546,7 +546,9 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 		return e.at(t, rotate, "1", "", e.aliceSession(t))
 	}}
 	out[scenarioKey{revoke, access.CodeUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
-		return e.at(t, revoke, "1", "", e.aliceSession(t))
+		cookie := e.aliceSession(t)
+		k := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+		return e.at(t, revoke, strconv.FormatInt(k.Key.ID, 10), "", cookie)
 	})
 	out[scenarioKey{revoke, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.at(t, revoke, "1", "", e.aliceSession(t))
@@ -565,7 +567,7 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 		return scenario{opts: refused, arrange: func(t *testing.T, e *env) *http.Request {
 			e.rootSession(t)
 			k := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
-			return bearer(e.at(t, name, strconv.FormatInt(k.Key.ID, 10), body), k.Plaintext)
+			return withBearer(e.at(t, name, strconv.FormatInt(k.Key.ID, 10), body), k.Plaintext)
 		}}
 	}
 	out[scenarioKey{"authKeys", access.CodeForbidden}] = byKey("authKeys", "")

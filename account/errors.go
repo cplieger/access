@@ -19,6 +19,18 @@ var (
 	ErrSetupComplete       = errors.New("account: setup already completed")
 )
 
+// ErrIDTaken is what a store's CreateUser, CreateInitialUser or
+// CreateAPIKey returns for an ID a live user or key holds (rule 17); account
+// draws another, and answers a create that keeps meeting it as a backend
+// failure.
+var ErrIDTaken = fmt.Errorf("account: ID held by a live row: %w", access.ErrAuthBackend)
+
+// ErrOutcomeUnknown is what a store's Update returns, wrapping its cause,
+// when it cannot tell whether the transaction committed. The operation
+// answers access.ErrOutcomeUnknown and is never run again; from View or a
+// Tx call it is a contract break, answered as any store failure.
+var ErrOutcomeUnknown = fmt.Errorf("account: commit outcome unknown: %w", access.ErrOutcomeUnknown)
+
 // Errors of the account operations. Errors of access, ratelimit, webauthn and
 // oidc pass through unchanged and match with errors.Is.
 var (
@@ -62,11 +74,11 @@ var (
 	ErrPasskeysUnavailable = errors.New("account: passkeys are not available")
 	ErrOIDCUnavailable     = errors.New("account: OIDC is not available")
 	// ErrOIDCMultiFactorUnset is single sign-on held off while
-	// Rules.RequireSecondFactor is on and Rules.OIDCMultiFactor names no
+	// the second-factor rule is on and Rules.OIDCMultiFactor names no
 	// claim; it matches ErrOIDCUnavailable.
 	ErrOIDCMultiFactorUnset = fmt.Errorf("account: single sign-on is off until Rules.OIDCMultiFactor names the provider's multi-factor claim: %w", ErrOIDCUnavailable)
 	// ErrOIDCAssurance is a single sign-on token without the multi-factor
-	// evidence Rules.OIDCMultiFactor names, where Rules.RequireSecondFactor
+	// evidence Rules.OIDCMultiFactor names, where the second-factor rule
 	// needs it; it matches ErrSecondFactorRequired.
 	ErrOIDCAssurance = fmt.Errorf("account: the identity provider asserted no multi-factor sign-in: %w", ErrSecondFactorRequired)
 	ErrSessionGone   = errors.New("account: the session no longer exists")
@@ -94,7 +106,7 @@ var (
 	// ErrOwnerNeedsBreakGlass is a removal that would take the break-glass
 	// path (BreakGlass) from an owner who holds it; it matches ErrLastMethod.
 	ErrOwnerNeedsBreakGlass = fmt.Errorf("account: an owner keeps a password with an authenticator app or a recovery code for break-glass sign-in: %w", ErrLastMethod)
-	// ErrLastSecondFactor is a removal Rules.RequireSecondFactor refuses,
+	// ErrLastSecondFactor is a removal the second-factor rule refuses,
 	// since it leaves a user who holds a second factor none they can use;
 	// it matches ErrLastMethod.
 	ErrLastSecondFactor = fmt.Errorf("account: the last second factor cannot be removed: %w", ErrLastMethod)
@@ -397,8 +409,8 @@ func backend(err error) error {
 	return fmt.Errorf("%w: %w", access.ErrAuthBackend, err)
 }
 
-// storeSentinels are the caller faults a store reports.
-var storeSentinels = []error{ErrNotFound, ErrUsernameTaken, ErrOIDCIdentityTaken, ErrDuplicateCredential, ErrSetupComplete}
+// storeSentinels are the sentinels a store reports.
+var storeSentinels = []error{ErrNotFound, ErrUsernameTaken, ErrOIDCIdentityTaken, ErrDuplicateCredential, ErrSetupComplete, ErrIDTaken, ErrOutcomeUnknown}
 
 // storeErr wraps a store error as access.ErrAuthBackend, a store sentinel
 // reduced to its text (withoutSentinel).
@@ -406,10 +418,8 @@ func storeErr(err error) error {
 	return backend(withoutSentinel(err))
 }
 
-// withoutSentinel is err with a store sentinel reduced to its text. A
-// sentinel that reaches it is one refusedBy did not declare, so the store
-// broke its contract there: the answer never matches a refusal the
-// operation does not give.
+// withoutSentinel is err with a store sentinel reduced to its text, so the
+// answer never matches a refusal or an outcome its caller does not give.
 func withoutSentinel(err error) error {
 	for _, sentinel := range storeSentinels {
 		if errors.Is(err, sentinel) {
@@ -443,9 +453,38 @@ func (r *refusal) Unwrap() error { return r.err }
 func refuse(err error) error { return &refusal{err: err} }
 
 // update runs fn in one Store.Update and answers a refusal's error as it
-// is, and any other error through storeErr.
+// is, a commit the store cannot confirm as access.ErrOutcomeUnknown, and
+// any other error through storeErr.
 func (s *Service) update(ctx context.Context, fn func(tx Tx) error) error {
-	return answer(s.store.Update(ctx, fn))
+	err := s.store.Update(ctx, fn)
+	if errors.Is(err, ErrOutcomeUnknown) {
+		return fmt.Errorf("%w: %w", access.ErrOutcomeUnknown, withoutSentinel(err))
+	}
+	return answer(err)
+}
+
+// view runs fn in one Store.View and answers as update does.
+func (s *Service) view(ctx context.Context, fn func(tx Tx) error) error {
+	return answer(s.store.View(ctx, fn))
+}
+
+// read is fn's result from one view.
+func read[T any](ctx context.Context, s *Service, fn func(tx Tx) (T, error)) (T, error) {
+	var v T
+	err := s.view(ctx, func(tx Tx) (err error) {
+		v, err = fn(tx)
+		return err
+	})
+	return v, err
+}
+
+// lookup is fn's by-key result from one view.
+func lookup[T any](ctx context.Context, s *Service, fn func(tx Tx) (T, bool, error)) (v T, found bool, err error) {
+	err = s.view(ctx, func(tx Tx) (err error) {
+		v, found, err = fn(tx)
+		return err
+	})
+	return v, found, err
 }
 
 // answer is a check's result as the operation returns it: a refusal's

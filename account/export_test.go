@@ -40,6 +40,9 @@ func NewWithHooks(ctx context.Context, cfg Config, h Hooks) (*Service, error) {
 	})
 }
 
+// NewID is a user or key ID as account draws it.
+func NewID() int64 { return newID() }
+
 // SweepFailures runs the failure-record leg once, as the sweep does.
 func SweepFailures(ctx context.Context, s *Service) error { return s.sweepFailures(ctx) }
 
@@ -105,7 +108,7 @@ func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
 	}
 	set, _ := wiring.ResolveOIDC(s.oidc)
 	rec := httptest.NewRecorder()
-	if err := s.issuePending(t.Context(), rec, set.Binding, st.Session, &p, &Rules{}); err != nil {
+	if err := s.issuePending(t.Context(), rec, set.Binding, st.Session, &p, &Rules{SecondFactorOptional: true}); err != nil {
 		t.Fatalf("issuePending: %v", err)
 	}
 	cookies := rec.Result().Cookies()
@@ -198,14 +201,20 @@ func Attribute(ctx context.Context, s *Service, tx Tx, userID int64, action acce
 // RequireHeld runs the credential precondition for method (and the passkey
 // passkeyID names) on userID as the store holds it.
 func RequireHeld(ctx context.Context, s *Service, userID int64, method access.Method, passkeyID int64) error {
-	u, found, err := s.store.UserByID(ctx, userID)
-	switch {
-	case err != nil:
-		return err
-	case !found:
-		return ErrNotFound
-	}
-	return answer(requireHeld(ctx, s.store, u, credential{method: method, passkeyID: passkeyID}))
+	return s.view(ctx, func(tx Tx) error {
+		u, found, err := tx.UserByID(ctx, userID)
+		switch {
+		case err != nil:
+			return err
+		case !found:
+			return ErrNotFound
+		}
+		if method == access.MethodPasskey {
+			r := s.operationRules(Rules{SecondFactorOptional: true})
+			return requirePasskey(ctx, tx, u.ID, passkeyID, r.rpID())
+		}
+		return requireHeld(ctx, tx, u, credential{method: method})
+	})
 }
 
 // RequireUserTarget is the admin-target rule.

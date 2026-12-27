@@ -116,7 +116,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// The SHA-256 of the issuer, client ID and redirect URL above.
 			"oidc.Provider.binding",
 			"account.Rotation.ID", "account.OIDCOutcome.Redirect",
-			"account.Client.Host", "account.Client.UserAgent",
+			"account.Client.UserAgent",
 			"account.Credentials.Username", "account.SetupPassword.Username",
 			"account.ListedToken.IssuerLineage",
 			// The app's name in an authenticator, shown in every otpauth URI.
@@ -223,7 +223,7 @@ func inventory(t *testing.T) []inventoryRow {
 	nextPlain, nextHash := access.GenerateSessionToken()
 	rotation := account.Rotation{ID: signed.Session.ID, ExpectHash: signed.Session.TokenHash, Next: access.Session{ID: "next", TokenHash: nextHash}, UserID: alice.ID}
 	outcome := account.OIDCOutcome{Issued: issued, SignedIn: signed, Kind: account.OutcomeSignedIn}
-	client := account.Client{Secure: true, Host: "app.example.com", UserAgent: "test", Device: signed.DeviceCookie}
+	client := account.Client{Secure: true, UserAgent: "test", Device: signed.DeviceCookie}
 	pw, tok := access.NewSecret(printingPassword), access.NewSecret(printingToken)
 	attempt := ratelimit.Attempt{IP: ratelimit.IPKey(netip.MustParseAddr("192.0.2.1")), Device: signed.DeviceCookie, Account: ratelimit.AccountKey("alice")}
 	deviceCookie := e.limiter.DeviceCookie(ratelimit.AccountKey("carol"), access.Secret{})
@@ -329,7 +329,7 @@ func checkRequestLogs(t *testing.T) {
 		authn:  func(_ *env, c *access.Config) { c.Logger = logger },
 		limits: func(c *ratelimit.Config) { c.Logger = logger },
 		edit:   func(c *account.Config) { c.Logger = logger },
-		store:  func(m *accesstest.MemStore) account.Store { return failingActivity{m} },
+		store:  func(m accesstest.DirectStore) account.Store { return failingActivity{m} },
 		rules: func(r *account.Rules) {
 			if breachDown.Load() {
 				r.Breach = account.BreachFailOpen
@@ -353,7 +353,7 @@ func checkRequestLogs(t *testing.T) {
 	do(me, request(me, "", cookie))
 	do(me, request(me, "", &http.Cookie{Name: cookie.Name, Value: printingToken}))
 	for _, k := range []access.Secret{key.Plaintext, unknownKey.Plaintext} {
-		do(me, bearer(request(me, ""), k))
+		do(me, withBearer(request(me, ""), k))
 	}
 	breachDown.Store(true)
 	do(e.route(t, "authPasswordSet"), e.post(t, "authPasswordSet", passwordSetBody(t, testPassword, newPassword), cookie))

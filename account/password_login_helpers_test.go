@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 )
@@ -175,7 +176,7 @@ func passwordUser(t testing.TB, s account.Store, h *access.Hasher, name, pw stri
 		}
 		u.PasswordHash = hash
 	}
-	if err := s.CreateUser(t.Context(), u); err != nil {
+	if err := accesstest.Direct(s).CreateUser(t.Context(), u); err != nil {
 		t.Fatalf("CreateUser(%s): %v", name, err)
 	}
 	return u
@@ -195,7 +196,7 @@ func givePassword(t testing.TB, s account.Store, h passwordHasher, u *access.Use
 		t.Fatalf("Hash: %v", err)
 	}
 	u.PasswordHash = hash
-	if err := s.UpdateUser(t.Context(), u); err != nil {
+	if err := accesstest.Direct(s).UpdateUser(t.Context(), u); err != nil {
 		t.Fatalf("UpdateUser(%s): %v", u.Username, err)
 	}
 }
@@ -253,7 +254,7 @@ func (p *pwFixture) failN(t testing.TB, c account.Client, name string, n int) {
 // record reads name's password record in one trust context, as svc names it.
 func record(t testing.TB, s account.Store, svc *account.Service, name string, trusted bool) (account.FailureCount, bool) {
 	t.Helper()
-	rec, found, err := s.AuthFailure(t.Context(), account.FailureRef{
+	rec, found, err := accesstest.Direct(s).AuthFailure(t.Context(), account.FailureRef{
 		Name: account.FailureName(svc, name), Method: access.MethodPassword, Trusted: trusted,
 	})
 	if err != nil {

@@ -102,7 +102,7 @@ func expectRecord[T any](t *testing.T, s account.Tx, k perUser[T], when string, 
 
 // checkPerUser: one record per user, written whole over the last, read by
 // its user alone, and deleted idempotently.
-func checkPerUser[T any](t *testing.T, s account.Store, k perUser[T]) {
+func checkPerUser[T any](t *testing.T, s DirectStore, k perUser[T]) {
 	ctx := t.Context()
 	set := func(rec T) error { return k.set(ctx, s, rec) }
 	del := func(id int64) error { return k.del(ctx, s, id) }
@@ -129,7 +129,7 @@ func checkPerUser[T any](t *testing.T, s account.Store, k perUser[T]) {
 
 // perUserRollsBack: a set or a delete inside an Update that returns an
 // error leaves the record as it was.
-func perUserRollsBack[T any](t *testing.T, s account.Store, k perUser[T]) {
+func perUserRollsBack[T any](t *testing.T, s DirectStore, k perUser[T]) {
 	ctx := t.Context()
 	u := mustUser(t, s, "holder")
 	first := k.version(u.ID, 1)
@@ -157,6 +157,7 @@ func (c *contract) listTOTP(t *testing.T) {
 	for i := range users {
 		users[i] = mustUser(t, s, fresh("list"))
 	}
+	slices.SortFunc(users, func(a, b *access.User) int { return cmp.Compare(a.ID, b.ID) })
 	written := map[int64]access.TOTP{}
 	for i, u := range []*access.User{users[2], users[0], users[4], users[1], users[3]} {
 		rec := newTOTP(u.ID, i)
@@ -184,7 +185,7 @@ func (c *contract) listTOTP(t *testing.T) {
 
 // walkTOTP reads every TOTP record in pages of size, passing each page's
 // last UserID, for at most pages pages; a page over size fails the test.
-func walkTOTP(t *testing.T, s account.Store, size, pages int) []access.TOTP {
+func walkTOTP(t *testing.T, s DirectStore, size, pages int) []access.TOTP {
 	t.Helper()
 	var all []access.TOTP
 	after := int64(0)
@@ -206,19 +207,19 @@ func walkTOTP(t *testing.T, s account.Store, size, pages int) []access.TOTP {
 // waitingUsers: rule 25, the waiting accounts oldest first.
 func (c *contract) waitingUsers(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
-	waiting := func(name string, created time.Time) *access.User {
+	waiting := func(name string, id int64, created time.Time) *access.User {
 		u := newUser(name)
-		u.CreatedAt, u.Enabled, u.WaitingApproval = created, false, true
+		u.ID, u.CreatedAt, u.Enabled, u.WaitingApproval = id, created, false, true
 		check(t, "CreateUser", s.CreateUser(ctx, u))
 		return u
 	}
-	newest := waiting("newest", epoch.Add(2*time.Hour))
+	newest := waiting("newest", 1, epoch.Add(2*time.Hour))
 	mustUser(t, s, "enabled")
 	disabled := newUser("disabled")
 	disabled.Enabled = false
 	check(t, "CreateUser", s.CreateUser(ctx, disabled))
-	tieFirst := waiting("tie-first", epoch.Add(time.Hour))
-	tieSecond := waiting("tie-second", epoch.Add(time.Hour))
+	tieFirst := waiting("tie-first", 2, epoch.Add(time.Hour))
+	tieSecond := waiting("tie-second", 3, epoch.Add(time.Hour))
 	ids := func(limit int) []int64 {
 		t.Helper()
 		us, err := s.UsersWaiting(ctx, limit)
@@ -292,4 +293,108 @@ func (c *contract) ssoMode(t *testing.T) {
 			read(t, c.reopen(t, "rule 26", s), "after a reopen", m, true)
 		}
 	})
+}
+
+// sessionPolicies are three distinct policies rule 27's cases write.
+var sessionPolicies = []account.SessionPolicy{
+	{Timeouts: access.SessionTimeouts{Idle: 30 * time.Minute, Absolute: 24 * time.Hour}, RequireSecondFactor: true},
+	{Timeouts: access.SessionTimeouts{Idle: time.Hour, Absolute: 12 * time.Hour}},
+	{Timeouts: access.SessionTimeouts{Idle: 15 * time.Minute, Absolute: 7 * 24 * time.Hour}, RequireSecondFactor: true},
+}
+
+func readPolicy(t *testing.T, tx account.Tx, when string, want account.SessionPolicy, wantSet bool) {
+	t.Helper()
+	sessionPolicyRecord.read(t, tx, when, want, wantSet)
+}
+
+var sessionPolicyRecord = oneRecord[account.SessionPolicy]{
+	name: "SessionPolicy", rule: "rule 27", each: "each_policy", values: sessionPolicies,
+	get: func(ctx context.Context, tx account.Tx) (account.SessionPolicy, bool, error) {
+		return tx.SessionPolicy(ctx)
+	},
+	set: func(ctx context.Context, tx account.Tx, p account.SessionPolicy) error {
+		return tx.SetSessionPolicy(ctx, p)
+	},
+}
+
+// sessionPolicy: rule 27, the stored session policy and its set bit.
+func (c *contract) sessionPolicy(t *testing.T) { sessionPolicyRecord.run(t, c) }
+
+// oneRecord is a role holding one record and a set bit stored beside it,
+// read by get and written by set; values are distinct non-zero records.
+type oneRecord[T comparable] struct {
+	get        func(ctx context.Context, tx account.Tx) (T, bool, error)
+	set        func(ctx context.Context, tx account.Tx, v T) error
+	name, rule string
+	each       string // the subtest writing every value in turn
+	values     []T
+}
+
+func (r oneRecord[T]) read(t *testing.T, tx account.Tx, when string, want T, wantSet bool) {
+	t.Helper()
+	v, set, err := r.get(t.Context(), tx)
+	if err != nil || v != want || set != wantSet {
+		t.Errorf("%s: %s = (%+v, set %t, %v), want (%+v, set %t, nil)", when, r.name, v, set, err, want, wantSet)
+	}
+}
+
+func (r oneRecord[T]) write(t *testing.T, s DirectStore, v T) {
+	t.Helper()
+	check(t, "Set"+r.name, r.set(t.Context(), s, v))
+}
+
+func (r oneRecord[T]) run(t *testing.T, c *contract) {
+	var zero T
+	t.Run("unset", func(t *testing.T) {
+		r.read(t, c.store(t), "a new store", zero, false)
+	})
+	t.Run("set_zero", func(t *testing.T) {
+		s := c.store(t)
+		r.write(t, s, zero)
+		r.read(t, s, "after Set"+r.name+" of the zero value", zero, true)
+	})
+	t.Run(r.each, func(t *testing.T) {
+		s := c.store(t)
+		for _, v := range r.values {
+			r.write(t, s, v)
+			r.read(t, s, "after a Set"+r.name, v, true)
+		}
+	})
+	t.Run("rolls_back", func(t *testing.T) { r.rollsBack(t, c) })
+	t.Run("reopen", func(t *testing.T) {
+		c.needReopen(t, r.rule+" (the "+r.name+" record and its set bit across a reopen)")
+		for _, v := range append([]T{zero}, r.values...) {
+			s := c.store(t)
+			r.write(t, s, v)
+			r.read(t, c.reopen(t, r.rule, s), "after a reopen", v, true)
+		}
+	})
+}
+
+// rollsBack: a write in a failed Update leaves the previous record, or
+// none, in force.
+func (r oneRecord[T]) rollsBack(t *testing.T, c *contract) {
+	failed := func(s DirectStore, inside bool) {
+		t.Helper()
+		err := s.Update(t.Context(), func(tx account.Tx) error {
+			if serr := r.set(t.Context(), tx, r.values[1]); serr != nil {
+				return serr
+			}
+			if inside {
+				r.read(t, tx, "inside the Update that set it", r.values[1], true)
+			}
+			return errContract
+		})
+		if !errors.Is(err, errContract) {
+			t.Fatalf("Update = %v, want the callback's error", err)
+		}
+	}
+	var zero T
+	s := c.store(t)
+	r.write(t, s, r.values[0])
+	failed(s, true)
+	r.read(t, s, "after a rolled-back Set"+r.name, r.values[0], true)
+	fresh := c.store(t)
+	failed(fresh, false)
+	r.read(t, fresh, "after the only Set"+r.name+" rolled back", zero, false)
 }

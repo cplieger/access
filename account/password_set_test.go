@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/webauthn"
@@ -114,7 +115,9 @@ func TestSetPasswordRevokesKeysInSameUpdate(t *testing.T) {
 		fs := newFaultStore()
 		p := newPW(t, pwOptions{
 			store: fs,
-			rules: func() account.Rules { return account.Rules{RevokeKeysOnCredentialChange: true} },
+			rules: func() account.Rules {
+				return account.Rules{RevokeKeysOnCredentialChange: true, SecondFactorOptional: true}
+			},
 		})
 		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 		p.keyPrincipal(t, u, "read")
@@ -171,7 +174,7 @@ func TestSetPasswordRevokesKeysInSameUpdate(t *testing.T) {
 
 func keysOf(t *testing.T, s account.Store, userID int64) []access.Key {
 	t.Helper()
-	keys, err := s.ListAPIKeysByUserID(t.Context(), userID)
+	keys, err := accesstest.Direct(s).ListAPIKeysByUserID(t.Context(), userID)
 	if err != nil {
 		t.Fatalf("ListAPIKeysByUserID: %v", err)
 	}
@@ -510,7 +513,7 @@ func TestRulesReloadInvalid(t *testing.T) {
 		// reloaded BreachFailOpen is refused as invalid, never run open.
 		var (
 			mu    sync.Mutex
-			rules = account.Rules{}
+			rules = account.Rules{SecondFactorOptional: true}
 		)
 		fs := newFaultStore()
 		p := newPW(t, pwOptions{
@@ -524,7 +527,7 @@ func TestRulesReloadInvalid(t *testing.T) {
 		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
 		mu.Lock()
-		rules = account.Rules{Breach: account.BreachFailOpen}
+		rules = account.Rules{Breach: account.BreachFailOpen, SecondFactorOptional: true}
 		mu.Unlock()
 		fs.resetRecord()
 		before := errorLogs(p.logs)

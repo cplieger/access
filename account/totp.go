@@ -94,9 +94,9 @@ func (s *Service) FinishTOTP(ctx context.Context, c Client, p access.Principal, 
 			return Enrolled{}, err
 		}
 	}
-	_, codeHeld, err := s.store.RecoveryCodeByUserID(ctx, u.ID)
+	_, codeHeld, err := lookup(ctx, s, func(tx Tx) (access.RecoveryCode, bool, error) { return tx.RecoveryCodeByUserID(ctx, u.ID) })
 	if err != nil {
-		return Enrolled{}, storeErr(err)
+		return Enrolled{}, err
 	}
 	var done Enrolled
 	err = s.issuingChange(ctx, by(As(p)), !codeHeld, func(tx Tx, j *journal, code *issuable) error {
@@ -132,8 +132,8 @@ func (s *Service) enrolmentOf(ctx context.Context, p access.Principal, in TOTPFi
 		return nil, enrolled{}, ErrPasswordRequired
 	}
 	e := enrolled{secret: []byte(entry.enrol.secret.Reveal())}
-	if e.old, e.replacing, err = s.store.TOTPByUserID(ctx, u.ID); err != nil {
-		return nil, enrolled{}, storeErr(err)
+	if e.old, e.replacing, err = lookup(ctx, s, func(tx Tx) (access.TOTP, bool, error) { return tx.TOTPByUserID(ctx, u.ID) }); err != nil {
+		return nil, enrolled{}, err
 	}
 	switch {
 	case e.replacing && entry.enrol.issued.Before(e.old.CreatedAt):
@@ -200,7 +200,7 @@ func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r opRul
 	if e.replacing {
 		kind = EventTOTPReplaced
 	}
-	j.add(Event{Kind: kind, At: s.now(), UserID: u.ID, Actor: eventActor(As(p))})
+	j.lead(Event{Kind: kind, At: s.now(), UserID: u.ID, Actor: eventActor(As(p))})
 	shown, err := s.issueRecoveryIn(ctx, tx, j, r, u, code, eventActor(As(p)))
 	return Enrolled{RecoveryCode: shown}, err
 }
@@ -208,7 +208,7 @@ func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r opRul
 // RemoveTOTP deletes p's own TOTP record and its failure records, for a
 // full session (none held: ErrNotFound); an owner it would leave without the
 // break-glass path is ErrOwnerNeedsBreakGlass. While TOTP is usable it takes
-// a proof (verifyProof's answers), and under Rules.RequireSecondFactor it is
+// a proof (verifyProof's answers), and under the second-factor rule it is
 // ErrLastSecondFactor for a user it would leave holding none. A record TOTP
 // no longer reads is removed with no proof, any sent ignored, but only
 // within RecentAuth (access.RequireRecentAuth's answers). The removal
@@ -226,10 +226,12 @@ func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, 
 		return err
 	}
 	gone := credential{method: access.MethodTOTP}
-	if heldErr := answer(requireHeld(ctx, s.store, u, gone)); heldErr != nil {
-		return heldErr
-	}
-	if guardErr := answer(s.guardBreakGlass(ctx, s.store, r, u, gone.method)); guardErr != nil {
+	if guardErr := s.view(ctx, func(tx Tx) error {
+		if heldErr := requireHeld(ctx, tx, u, gone); heldErr != nil {
+			return heldErr
+		}
+		return s.guardBreakGlass(ctx, tx, r, u, gone.method)
+	}); guardErr != nil {
 		return guardErr
 	}
 	usable := s.totpOn(r)
@@ -267,7 +269,7 @@ func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, r opRules
 			return commitErr
 		}
 	}
-	return s.deleteTOTPIn(ctx, tx, j, cur, eventActor(As(p)))
+	return s.deleteTOTPIn(ctx, tx, j.lead, cur, eventActor(As(p)))
 }
 
 // totpRemovalProof is RemoveTOTP's admission of u's removal: while TOTP is
@@ -277,22 +279,23 @@ func (s *Service) totpRemovalProof(ctx context.Context, r opRules, c Client, p a
 	if !usable {
 		return proven{}, s.recentAuth(r, p)
 	}
-	if err := answer(s.guardSecondFactor(ctx, s.store, r, u, credential{method: access.MethodTOTP})); err != nil {
+	if err := s.view(ctx, func(tx Tx) error { return s.guardSecondFactor(ctx, tx, r, u, credential{method: access.MethodTOTP}) }); err != nil {
 		return proven{}, err
 	}
 	return s.verifyProof(ctx, r, c, p, u, proof)
 }
 
 // deleteTOTPIn deletes u's TOTP record and its failure records inside tx
-// and journals EventTOTPRemoved by actor.
-func (s *Service) deleteTOTPIn(ctx context.Context, tx Tx, j *journal, u *access.User, actor EventActor) error {
+// and journals EventTOTPRemoved by actor through journal, the change's lead
+// or add.
+func (s *Service) deleteTOTPIn(ctx context.Context, tx Tx, journal func(Event), u *access.User, actor EventActor) error {
 	if err := tx.DeleteTOTP(ctx, u.ID); err != nil {
 		return err
 	}
 	if err := tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.Username), []access.Method{access.MethodTOTP}); err != nil {
 		return err
 	}
-	j.add(Event{Kind: EventTOTPRemoved, At: s.now(), UserID: u.ID, Actor: actor})
+	journal(Event{Kind: EventTOTPRemoved, At: s.now(), UserID: u.ID, Actor: actor})
 	return nil
 }
 
@@ -333,7 +336,7 @@ func (s *Service) StepUpCode(ctx context.Context, c Client, p access.Principal, 
 		actor := eventActor(As(p))
 		at := s.now()
 		j.addReenabled(reenabled, pr.check.ref, at, actor)
-		j.add(Event{Kind: EventSteppedUp, At: at, UserID: cur.ID, Method: access.MethodTOTP, SessionIDs: []string{rot.session.ID}, Actor: actor})
+		j.lead(Event{Kind: EventSteppedUp, At: at, UserID: cur.ID, Method: access.MethodTOTP, SessionIDs: []string{rot.session.ID}, Actor: actor})
 		return nil
 	})
 	pr.settle(err)
@@ -390,9 +393,9 @@ func (s *Service) ResealTOTP(ctx context.Context) (resealed, unopenable int, err
 	}
 	var after int64
 	for {
-		page, err := s.store.ListTOTP(ctx, after, MaxSweepBatch)
+		page, err := read(ctx, s, func(tx Tx) ([]access.TOTP, error) { return tx.ListTOTP(ctx, after, MaxSweepBatch) })
 		if err != nil {
-			return resealed, unopenable, storeErr(err)
+			return resealed, unopenable, err
 		}
 		for i := range page {
 			out, err := s.resealOne(ctx, page[i].UserID)

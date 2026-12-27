@@ -13,7 +13,7 @@ import (
 )
 
 // unwiredWorld is a Service with passkeys wired and TOTP unwired, under
-// RequireSecondFactor, and alice holding a password, a usable passkey, a
+// the second-factor rule, and alice holding a password, a usable passkey, a
 // recovery code and a TOTP record sealed under a sealer the Service never
 // holds, so opening the record cannot succeed.
 type unwiredWorld struct {
@@ -26,7 +26,7 @@ type unwiredWorld struct {
 
 func newUnwiredWorld(t *testing.T) *unwiredWorld {
 	t.Helper()
-	f := newPK(t, pwOptions{rules: func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} }})
+	f := newPK(t, pwOptions{rules: func() account.Rules { return account.Rules{HTTPSOrigin: testHTTPSOrigin} }})
 	mustOwner(t, f.mem, "root")
 	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	f.enrol(t, alice, accesstest.NewPasskeyDevice(t))
@@ -128,7 +128,7 @@ func TestTOTPUnwired(t *testing.T) {
 	t.Run("ResetSecondFactor", func(t *testing.T) {
 		t.Parallel()
 		w := newUnwiredWorld(t)
-		if err := w.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), w.alice.ID); err != nil {
+		if _, err := w.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), w.alice.ID); err != nil {
 			t.Fatalf("ResetSecondFactor with TOTP unwired = %v, want nil", err)
 		}
 		if !secondFactorGone(t, w.mem, w.alice) {
@@ -181,23 +181,23 @@ func TestTOTPUnwiredRecordReadsAbsent(t *testing.T) {
 	}
 }
 
-// TestRequireSecondFactorNeedsAWiredFactor checks the refusal of
-// RequireSecondFactor with neither TOTP nor passkeys wired, at every
+// TestSecondFactorRuleNeedsAWiredFactor checks the refusal of
+// the second-factor rule with neither TOTP nor passkeys wired, at every
 // operation after a reload and at CheckRules, as New refuses it.
-func TestRequireSecondFactorNeedsAWiredFactor(t *testing.T) {
+func TestSecondFactorRuleNeedsAWiredFactor(t *testing.T) {
 	t.Parallel()
 	refused := func(t *testing.T, what string, err error) {
 		t.Helper()
 		var re *account.RulesError
-		if !errors.Is(err, account.ErrRulesInvalid) || !errors.As(err, &re) || re.Field != "RequireSecondFactor" || !strings.Contains(re.Reason, "no second factor is wired") {
-			t.Errorf("%s = %v, want a *RulesError for RequireSecondFactor naming the unwired second factor", what, err)
+		if !errors.Is(err, account.ErrRulesInvalid) || !errors.As(err, &re) || re.Field != "SecondFactorOptional" || !strings.Contains(re.Reason, "no second factor is wired") {
+			t.Errorf("%s = %v, want a *RulesError for SecondFactorOptional naming the unwired second factor", what, err)
 		}
 	}
-	ruleOn := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
+	ruleOn := account.Rules{HTTPSOrigin: testHTTPSOrigin}
 	t.Run("nothing_wired", func(t *testing.T) {
 		t.Parallel()
 		var r atomic.Pointer[account.Rules]
-		r.Store(&account.Rules{})
+		r.Store(&account.Rules{SecondFactorOptional: true})
 		f := newPW(t, pwOptions{rules: func() account.Rules { return *r.Load() }})
 		passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		refused(t, "CheckRules", f.svc.CheckRules(t.Context(), ruleOn))

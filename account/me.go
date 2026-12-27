@@ -19,22 +19,20 @@ func (s *Service) Me(ctx context.Context, p access.Principal) (Me, error) { //no
 	if sessErr := requireSession(p); sessErr != nil {
 		return Me{}, sessErr
 	}
-	u, found, err := s.store.UserByID(ctx, p.User.ID)
-	switch {
-	case err != nil:
-		return Me{}, storeErr(err)
-	case !found:
-		return Me{}, ErrSessionGone
-	}
-	me, err := s.meIn(ctx, s.store, r, u, p)
-	if err != nil {
-		return Me{}, storeErr(err)
-	}
-	return me, nil
+	return read(ctx, s, func(tx Tx) (Me, error) {
+		u, found, err := tx.UserByID(ctx, p.User.ID)
+		switch {
+		case err != nil:
+			return Me{}, err
+		case !found:
+			return Me{}, refuse(ErrSessionGone)
+		}
+		return s.meIn(ctx, tx, r, u, p)
+	})
 }
 
-// meIn is p's own view of u under r, its methods read from tx (the store
-// itself for single calls). A read error is returned as it is.
+// meIn is p's own view of u under r, its methods read from tx. A read
+// error is returned as it is.
 func (s *Service) meIn(ctx context.Context, tx Tx, r opRules, u *access.User, p access.Principal) (Me, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and the Principal Authenticate returned
 	m, err := s.methods(ctx, tx, r, u)
 	if err != nil {
@@ -57,14 +55,12 @@ func (s *Service) meIn(ctx context.Context, tx Tx, r opRules, u *access.User, p 
 	}, nil
 }
 
-// methods is what u can sign in with under r, read from tx (the store
-// itself for single calls): its passkey count, its TOTP record and recovery
-// code, whether it
-// holds a second factor and may step up by password, and the locks of its
-// failure records.
+// methods is what u can sign in with under r, read from tx: its passkey
+// count, its TOTP record and recovery code, whether it holds a second
+// factor and may step up by password, and the locks of its failure records.
 // A read error is returned as it is.
 func (s *Service) methods(ctx context.Context, tx Tx, r opRules, u *access.User) (Methods, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
-	passkeys, err := s.passkeyRows(ctx, tx, u.ID)
+	passkeys, err := passkeysUnder(ctx, tx, u.ID, r.rpID())
 	if err != nil {
 		return Methods{}, err
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/webauthn"
 )
 
 // nameWorld is one user with a full session, a passkey and an API key, each
@@ -22,11 +23,14 @@ type nameWorld struct {
 
 func newNameWorld(t *testing.T) *nameWorld {
 	t.Helper()
-	f := newFixture(t, keyOptions(options{}, nil))
+	rp := newRP(t)
+	f := newFixture(t, keyOptions(options{edit: func(c *account.Config) {
+		c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp })
+	}}, nil))
 	u := mustUser(t, f.mem, "alice", access.RoleUser)
 	return &nameWorld{
 		f: f, u: u, pr: f.sessionPrincipal(t, u, time.Now()),
-		pk: addPasskey(t, f.mem, u, "example.com"), key: seedKey(t, f.mem, u.ID, "Agent", time.Time{}),
+		pk: addPasskey(t, f.mem, u, rpID), key: seedKey(t, f.mem, u.ID, "Agent", time.Time{}),
 	}
 }
 

@@ -15,7 +15,7 @@ import (
 // racers is rule 5's goroutine count.
 const racers = 64
 
-// atomicity: rule 5's single-call cases.
+// atomicity: rule 5's linearisable calls and the delete cascade.
 func (c *contract) atomicity(t *testing.T) {
 	t.Run("consume_token", c.raceConsume)
 	t.Run("initial_user", c.raceInitialUser)
@@ -146,11 +146,11 @@ func (c *contract) deleteUserCascade(t *testing.T) {
 
 // userRows counts id's sessions, passkeys, keys, key attributions, TOTP
 // record, recovery code and temporary password.
-func userRows(t *testing.T, s account.Store, id int64) [7]int {
+func userRows(t *testing.T, s DirectStore, id int64) [7]int {
 	t.Helper()
 	ctx := t.Context()
 	sessions, err1 := s.SessionsByUserID(ctx, id)
-	passkeys, err2 := s.PasskeysByUserID(ctx, id)
+	passkeys, err2 := s.PasskeysByUserID(ctx, id, contractRPID)
 	keys, err3 := s.ListAPIKeysByUserID(ctx, id)
 	attributions, err4 := s.ListKeyAttributions(ctx)
 	_, totp, err5 := s.TOTPByUserID(ctx, id)
@@ -207,7 +207,7 @@ func writeThree(t *testing.T, tx account.Tx, name string) (*access.Session, *acc
 }
 
 // visible reports which of the three rows writeThree made are found.
-func visible(t *testing.T, s account.Store, name string, sess *access.Session, k *access.Key) [3]bool {
+func visible(t *testing.T, s DirectStore, name string, sess *access.Session, k *access.Key) [3]bool {
 	t.Helper()
 	if sess == nil || k == nil {
 		t.Fatal("the Update never ran its callback")
@@ -280,12 +280,7 @@ func (c *contract) updateReadsOwn(t *testing.T) {
 		if err != nil || !found {
 			return fmt.Errorf("tx.UserByUsername of the callback's own user = (%t, %w)", found, err)
 		}
-		if _, found, err := tx.SessionByHash(ctx, sess.TokenHash); err != nil || !found {
-			t.Errorf("tx.SessionByHash of the callback's own session = (%t, %v)", found, err)
-		}
-		if _, found, err := tx.APIKeyByHash(ctx, k.KeyHash); err != nil || !found {
-			t.Errorf("tx.APIKeyByHash of the callback's own key = (%t, %v)", found, err)
-		}
+		readsOwnRows(t, tx, u.ID, sess, k)
 		readsOwnRecord(t, tx, totpKind, u.ID)
 		readsOwnRecord(t, tx, recoveryKind, u.ID)
 		readsOwnRecord(t, tx, temporaryKind, u.ID)
@@ -293,10 +288,30 @@ func (c *contract) updateReadsOwn(t *testing.T) {
 		if mode, set, err := tx.SSOMode(ctx); err != nil || mode != account.SSOOnly || !set {
 			t.Errorf("tx.SSOMode after the callback's own SetSSOMode(SSOOnly) = (%d, set %t, %v)", mode, set, err)
 		}
+		check(t, "tx.SetSessionPolicy", tx.SetSessionPolicy(ctx, sessionPolicies[0]))
+		readPolicy(t, tx, "tx.SessionPolicy after the callback's own SetSessionPolicy", sessionPolicies[0], true)
+		check(t, "tx.SetInstall", tx.SetInstall(ctx, installs[1]))
+		readInstall(t, tx, "tx.Install after the callback's own SetInstall", installs[1], true)
 		return nil
 	})
 	if err != nil {
 		t.Fatalf("Update: %v", err)
+	}
+}
+
+// readsOwnRows reads the callback's own user, session and key back through
+// the tx that wrote them.
+func readsOwnRows(t *testing.T, tx account.Tx, userID int64, sess *access.Session, k *access.Key) {
+	t.Helper()
+	ctx := t.Context()
+	if _, found, err := tx.UserByID(ctx, userID); err != nil || !found {
+		t.Errorf("tx.UserByID of the callback's own user = (%t, %v)", found, err)
+	}
+	if _, found, err := tx.SessionByHash(ctx, sess.TokenHash); err != nil || !found {
+		t.Errorf("tx.SessionByHash of the callback's own session = (%t, %v)", found, err)
+	}
+	if _, found, err := tx.APIKeyByHash(ctx, k.KeyHash); err != nil || !found {
+		t.Errorf("tx.APIKeyByHash of the callback's own key = (%t, %v)", found, err)
 	}
 }
 
@@ -413,7 +428,7 @@ func (c *contract) durability(t *testing.T) {
 		t.Skip("rule 10: needs ContractConfig.NewFaulty")
 	}
 	for _, w := range []struct {
-		write func(t *testing.T, s account.Store) (visible func() bool, err error)
+		write func(t *testing.T, s DirectStore) (visible func() bool, err error)
 		name  string
 	}{
 		{writeUpdateThree, "update"},
@@ -446,7 +461,7 @@ func (c *contract) durability(t *testing.T) {
 
 // writeUpdateThree writes a user, a session and a token in one Update and
 // returns a probe reporting whether any of them is visible.
-func writeUpdateThree(t *testing.T, s account.Store) (func() bool, error) {
+func writeUpdateThree(t *testing.T, s DirectStore) (func() bool, error) {
 	ctx := t.Context()
 	sess := newSession(0, epoch)
 	tok := newToken(access.PurposeInvite, epoch.Add(time.Hour))
@@ -468,13 +483,13 @@ func writeUpdateThree(t *testing.T, s account.Store) (func() bool, error) {
 	}, err
 }
 
-func writeSingleSession(t *testing.T, s account.Store) (func() bool, error) {
+func writeSingleSession(t *testing.T, s DirectStore) (func() bool, error) {
 	sess := newSession(1, epoch)
 	err := s.CreateSession(t.Context(), sess)
 	return func() bool { _, found := sessionFound(t, s, sess.TokenHash); return found }, err
 }
 
-func writeFailureUpdate(t *testing.T, s account.Store) (func() bool, error) {
+func writeFailureUpdate(t *testing.T, s DirectStore) (func() bool, error) {
 	ctx := t.Context()
 	ref := account.FailureRef{Name: "durable", Method: access.MethodPassword}
 	err := s.Update(ctx, func(tx account.Tx) error {
@@ -486,10 +501,10 @@ func writeFailureUpdate(t *testing.T, s account.Store) (func() bool, error) {
 // readsNeverWait: rule 16.
 func (c *contract) readsNeverWait(t *testing.T) {
 	t.Run("update", c.readsDuringUpdate)
-	t.Run("direct_write", c.readsDuringDirectWrite)
+	t.Run("sweeper_write", c.readsDuringSweeperWrite)
 }
 
-func seedReader(t *testing.T, s account.Store) *access.User {
+func seedReader(t *testing.T, s DirectStore) *access.User {
 	t.Helper()
 	u := mustUser(t, s, "reader")
 	sized := newSession(u.ID, epoch)
@@ -531,7 +546,7 @@ func (c *contract) readsDuringUpdate(t *testing.T) {
 	}) {
 		t.Fatal("the Update callback never wrote its session")
 	}
-	readsBeforeWrite(t, s, u.Username, pendingSess, "an in-progress Update")
+	readsBeforeWrite(t, s, u.Username, pendingSess, false, "an in-progress Update")
 	close(release)
 	released = true
 	if err := <-result; err != nil {
@@ -542,13 +557,14 @@ func (c *contract) readsDuringUpdate(t *testing.T) {
 	}
 }
 
-func (c *contract) readsDuringDirectWrite(t *testing.T) {
+func (c *contract) readsDuringSweeperWrite(t *testing.T) {
 	s, f := c.faulty(t, "rule 16")
 	if f.HoldPublish == nil {
 		t.Skip("rule 16: needs DurabilityFaults.HoldPublish")
 	}
 	u := seedReader(t, s)
-	pendingSess := newSession(u.ID, epoch)
+	expired := newSession(u.ID, epoch)
+	mustSession(t, s, expired)
 	pending, release := f.HoldPublish()
 	released := false
 	defer func() {
@@ -557,30 +573,33 @@ func (c *contract) readsDuringDirectWrite(t *testing.T) {
 		}
 	}()
 	result := make(chan error, 1)
-	go func() { result <- s.CreateSession(t.Context(), pendingSess) }()
+	go func() {
+		_, err := s.CleanupExpiredSessions(t.Context(), epoch.Add(48*time.Hour), access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}, 10)
+		result <- err
+	}()
 	if !waitFor(5*time.Second, func() bool { return pending() > 0 }) {
-		t.Fatal("the direct CreateSession never reached the held publish")
+		t.Fatal("CleanupExpiredSessions never reached the held publish")
 	}
-	readsBeforeWrite(t, s, u.Username, pendingSess, "a held CreateSession publish")
+	readsBeforeWrite(t, s, u.Username, expired, true, "a held CleanupExpiredSessions publish")
 	release()
 	released = true
 	if err := <-result; err != nil {
-		t.Fatalf("CreateSession: %v", err)
+		t.Fatalf("CleanupExpiredSessions: %v", err)
 	}
-	if _, found := sessionFound(t, s, pendingSess.TokenHash); !found {
-		t.Error("after the CreateSession published, its session is not found")
+	if _, found := sessionFound(t, s, expired.TokenHash); found {
+		t.Error("after CleanupExpiredSessions published, its session is still found")
 	}
 }
 
 // readsBeforeWrite requires each read to return, within 1 s, the state
-// before the pending session's write, which during names.
-func readsBeforeWrite(t *testing.T, s account.Store, username string, pending *access.Session, during string) {
+// before the write during names: pending's session found as before.
+func readsBeforeWrite(t *testing.T, s DirectStore, username string, pending *access.Session, before bool, during string) {
 	t.Helper()
 	ctx := t.Context()
 	reads := map[string]func() error{
 		opSessionByHash: func() error {
-			if _, found, err := s.SessionByHash(ctx, pending.TokenHash); err != nil || found {
-				return fmt.Errorf("= (%t, %v), want the state before the write (false, nil)", found, err)
+			if _, found, err := s.SessionByHash(ctx, pending.TokenHash); err != nil || found != before {
+				return fmt.Errorf("= (%t, %v), want the state before the write (%t, nil)", found, err, before)
 			}
 			return nil
 		},

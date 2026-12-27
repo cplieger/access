@@ -220,11 +220,11 @@ func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	creds, err := s.storedPasskeys(ctx, u)
+	creds, err := s.storedPasskeys(ctx, u, set.ID)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	if creds = currentRP(creds, set.ID); len(creds) == 0 {
+	if len(creds) == 0 {
 		return PendingCeremony{}, access.ErrTokenInvalid
 	}
 	now := s.now()

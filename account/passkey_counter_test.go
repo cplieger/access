@@ -15,7 +15,7 @@ import (
 func warnStored(t *testing.T, s account.Store, pk access.PasskeyCredential) {
 	t.Helper()
 	upd := access.PasskeyLoginUpdate{At: time.Now(), SignCount: pk.SignCount, RawFlags: pk.RawFlags, CloneWarning: true}
-	if err := s.UpdatePasskeyAfterLogin(t.Context(), pk.UserID, pk.CredentialID, upd); err != nil {
+	if err := accesstest.Direct(s).UpdatePasskeyAfterLogin(t.Context(), pk.UserID, pk.CredentialID, upd); err != nil {
 		t.Fatalf("UpdatePasskeyAfterLogin: %v", err)
 	}
 }
@@ -59,7 +59,7 @@ func TestCounterWarningMerges(t *testing.T) {
 	})
 	t.Run("second_step_answers_the_warning", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
+		f := newSF(t, account.Rules{HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		warnStored(t, f.mem, f.enrol(t, u, dev))

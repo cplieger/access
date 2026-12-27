@@ -50,6 +50,12 @@ type Descriptor struct {
 	Codes   []access.Code
 	Passive bool // verification does not count as activity
 	Array   bool // Response is a JSON array of Response
+	// FullSignIn marks a route whose operation needs a recent full sign-in
+	// of a session (account.Service.RequireRecentFullAuth): its guard
+	// answers a session without one auth_recent_auth_required with reason
+	// full_sign_in, so the client asks for a full sign-in and not a code.
+	// A key's admission keeps its class's check.
+	FullSignIn bool
 }
 
 // scopeRule names the Account scope that opens a route to keys; the zero
@@ -141,8 +147,9 @@ type routeSpec struct {
 	request, query, response reflect.Type
 	serve                    serveFunc
 	name, method, path, doc  string
-	op                       string // the account operation, a key of opAnswers
-	audit                    string // the access.AuditEvent kind prefix; "" is the route's name
+	op                       string        // the account operation, a key of opAnswers
+	audit                    string        // the access.AuditEvent kind prefix; "" is the route's name
+	attempt                  access.Method // the method a public route's credential body attempts; its refusals name it
 	class                    Class
 	scope                    scopeRule
 	pathID                   pathID
@@ -156,17 +163,17 @@ type routeSpec struct {
 	tokenBody                bool // a token is accepted only in the body
 	limited                  bool // its admission charges the IP's request window before anything else
 	plainOK                  bool // served over plain HTTP: it takes, presents and issues no credential
+	fullSignIn               bool // Descriptor.FullSignIn
 }
 
-// Names more than one spec shares, and the sign-in start's, which the query
+// Names more than one spec shares, and the callback's, which the query
 // decode names too.
 const (
-	auditSetup           = "setup"
-	auditLogin           = "login"
-	auditStepUp          = "stepup"
-	auditRegister        = "register"
-	routeOIDCStartSignIn = "authOIDCStartSignIn"
-	routeOIDCCallback    = "authOIDCCallback"
+	auditSetup        = "setup"
+	auditLogin        = "login"
+	auditStepUp       = "stepup"
+	auditRegister     = "register"
+	routeOIDCCallback = "authOIDCCallback"
 )
 
 func typeOf[T any]() reflect.Type { return reflect.TypeFor[T]() }
@@ -175,11 +182,11 @@ func typeOf[T any]() reflect.Type { return reflect.TypeFor[T]() }
 var specs = []routeSpec{
 	{name: "authState", method: http.MethodGet, path: "/state", doc: "Answers what the sign-in screen offers: setup, the sign-in methods and what needs HTTPS.", success: http.StatusOK, class: ClassPublic, passive: true, response: typeOf[StateResponse](), op: "State", serve: serveState, plainOK: true},
 	{name: "authSetupPassword", method: http.MethodPost, path: "/setup/password", doc: "Creates the first account with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[SetupPasswordRequest](), response: typeOf[SignInOutcome](), tokenBody: true, op: "SetupWithPassword", audit: auditSetup, serve: serveSetupPassword},
-	{name: "authLoginPassword", method: http.MethodPost, path: "/login/password", doc: "Signs in with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[LoginRequest](), response: typeOf[SignInOutcome](), op: "PasswordLogin", audit: auditLogin, serve: serveLoginPassword},
-	{name: "authLoginCode", method: http.MethodPost, path: "/login/code", doc: "Completes a pending sign-in with an authenticator app code.", success: http.StatusOK, class: ClassPublic, request: typeOf[CodeRequest](), response: typeOf[SignInOutcome](), op: "SignInWithCode", audit: auditLogin, serve: serveLoginCode},
+	{name: "authLoginPassword", attempt: access.MethodPassword, method: http.MethodPost, path: "/login/password", doc: "Signs in with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[LoginRequest](), response: typeOf[SignInOutcome](), op: "PasswordLogin", audit: auditLogin, serve: serveLoginPassword},
+	{name: "authLoginCode", attempt: access.MethodTOTP, method: http.MethodPost, path: "/login/code", doc: "Completes a pending sign-in with an authenticator app code.", success: http.StatusOK, class: ClassPublic, request: typeOf[CodeRequest](), response: typeOf[SignInOutcome](), op: "SignInWithCode", audit: auditLogin, serve: serveLoginCode},
 	{name: "authLoginSecondPasskeyBegin", method: http.MethodPost, path: "/login/second-passkey/begin", doc: "Starts the passkey assertion that completes a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[CeremonyResponse](), op: "SecondFactorPasskeyBegin", serve: serveLoginSecondPasskeyBegin},
-	{name: "authLoginSecondPasskeyFinish", method: http.MethodPost, path: "/login/second-passkey/finish", doc: "Finishes the passkey assertion that completes a pending sign-in.", success: http.StatusOK, class: ClassPublic, cer: ceremonyAssertion, response: typeOf[SignInOutcome](), op: "SecondFactorPasskeyFinish", audit: auditLogin, serve: serveLoginSecondPasskeyFinish},
-	{name: "authLoginRecoveryCode", method: http.MethodPost, path: "/login/recovery-code", doc: "Checks a recovery code on a pending sign-in and answers the step that enrols a new second factor.", success: http.StatusOK, class: ClassPublic, request: typeOf[CodeRequest](), response: typeOf[SignInOutcome](), op: "SignInWithRecoveryCode", audit: auditLogin, serve: serveLoginRecoveryCode},
+	{name: "authLoginSecondPasskeyFinish", attempt: access.MethodPasskey, method: http.MethodPost, path: "/login/second-passkey/finish", doc: "Finishes the passkey assertion that completes a pending sign-in.", success: http.StatusOK, class: ClassPublic, cer: ceremonyAssertion, response: typeOf[SignInOutcome](), op: "SecondFactorPasskeyFinish", audit: auditLogin, serve: serveLoginSecondPasskeyFinish},
+	{name: "authLoginRecoveryCode", attempt: access.MethodRecoveryCode, method: http.MethodPost, path: "/login/recovery-code", doc: "Checks a recovery code on a pending sign-in and answers the step that enrols a new second factor.", success: http.StatusOK, class: ClassPublic, request: typeOf[CodeRequest](), response: typeOf[SignInOutcome](), op: "SignInWithRecoveryCode", audit: auditLogin, serve: serveLoginRecoveryCode},
 	{name: "authLoginSetPassword", method: http.MethodPost, path: "/login/set-password", doc: "Sets the password chosen after a temporary password and answers the credential set, with no session, or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[SetPasswordRequest](), response: typeOf[SignInOutcome](), op: "SetCredentialPassword", audit: auditLogin, serve: serveLoginSetPassword},
 	{name: "authLoginSetPasskeyBegin", method: http.MethodPost, path: "/login/set-passkey/begin", doc: "Starts the passkey registration that replaces a temporary password.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[CeremonyResponse](), op: "SetCredentialPasskeyBegin", serve: serveLoginSetPasskeyBegin},
 	{name: "authLoginSetPasskeyFinish", method: http.MethodPost, path: "/login/set-passkey/finish", doc: "Finishes the passkey registration that replaces a temporary password and answers the credential set, with no session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[SignInOutcome](), op: "SetCredentialPasskeyFinish", audit: auditLogin, serve: serveLoginSetPasskeyFinish},
@@ -188,21 +195,21 @@ var specs = []routeSpec{
 	{name: "authPendingPasskeyBegin", method: http.MethodPost, path: "/pending/passkey/begin", doc: "Starts the passkey registration a pending sign-in enrols.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[CeremonyResponse](), op: "PendingPasskeyBegin", serve: servePendingPasskeyBegin},
 	{name: "authPendingPasskeyFinish", method: http.MethodPost, path: "/pending/passkey/finish", doc: "Finishes a pending sign-in's passkey registration and signs in, or answers a temporary password's replacement set, with no session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[EnrolmentOutcome](), op: "PendingPasskeyFinish", audit: auditLogin, serve: servePendingPasskeyFinish},
 	{name: "authLoginPasskeyBegin", method: http.MethodPost, path: "/login/passkey/begin", doc: "Starts a passkey sign-in.", success: http.StatusOK, class: ClassPublic, response: typeOf[CeremonyResponse](), op: "PasskeyLoginBegin", serve: serveLoginPasskeyBegin},
-	{name: "authLoginPasskeyFinish", method: http.MethodPost, path: "/login/passkey/finish", doc: "Finishes a passkey sign-in and answers the session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyAssertion, response: typeOf[SignedInResponse](), op: "PasskeyLoginFinish", audit: auditLogin, serve: serveLoginPasskeyFinish},
+	{name: "authLoginPasskeyFinish", attempt: access.MethodPasskey, method: http.MethodPost, path: "/login/passkey/finish", doc: "Finishes a passkey sign-in and answers the session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyAssertion, response: typeOf[SignedInResponse](), op: "PasskeyLoginFinish", audit: auditLogin, serve: serveLoginPasskeyFinish},
 	{name: "authLogout", method: http.MethodPost, path: "/logout", doc: "Ends the presented session and clears its cookie.", success: http.StatusNoContent, class: ClassPublic, op: "Logout", serve: serveLogout},
-	{name: routeOIDCStartSignIn, method: http.MethodGet, path: "/start/signin", doc: "Redirects to the identity provider to sign in.", success: http.StatusFound, oidc: true, class: ClassPublic, redirect: true, query: typeOf[OIDCSignInQuery](), limited: true, op: "OIDCStart", audit: "oidc.start", serve: serveOIDCStartSignIn},
+	{name: "authOIDCStartSignIn", method: http.MethodPost, path: "/start/signin", doc: "Answers the identity provider URL that signs in.", success: http.StatusOK, oidc: true, class: ClassPublic, request: typeOf[RedirectRequest](), response: typeOf[OIDCStartResponse](), limited: true, op: "OIDCStart", audit: "oidc.start", serve: serveOIDCStartSignIn},
 	{name: "authOIDCStartLink", method: http.MethodPost, path: "/start/link", doc: "Answers the identity provider URL that links an identity to the signed-in account.", success: http.StatusOK, oidc: true, class: ClassRecentAuth, request: typeOf[RedirectRequest](), response: typeOf[OIDCStartResponse](), op: "OIDCStartLink", serve: serveOIDCStartLink},
 	{name: "authOIDCStartStepUp", method: http.MethodPost, path: "/start/stepup", doc: "Answers the identity provider URL that steps up the current session.", success: http.StatusOK, oidc: true, class: ClassSession, request: typeOf[RedirectRequest](), response: typeOf[OIDCStartResponse](), op: "OIDCStartStepUp", serve: serveOIDCStartStepUp},
 	{name: "authOIDCStartConfirm", method: http.MethodPost, path: "/start/confirm", doc: "Answers the identity provider URL that asks the waiting identity to sign in again, so it can be linked.", success: http.StatusOK, oidc: true, class: ClassPublic, request: typeOf[PendingAttemptRequest](), response: typeOf[OIDCStartResponse](), limited: true, op: "OIDCStartConfirm", serve: serveOIDCStartConfirm},
 	{name: "authOIDCStartRecover", method: http.MethodPost, path: "/start/recover", doc: "Answers the identity provider URL that recovers an account: the identity waits to be linked by an admin's temporary password, and no account is created or signed in.", success: http.StatusOK, oidc: true, class: ClassPublic, response: typeOf[OIDCStartResponse](), limited: true, op: "OIDCStartRecover", serve: serveOIDCStartRecover},
 	{name: "authInviteAcceptOIDC", method: http.MethodPost, path: "/start/invite", doc: "Answers the identity provider URL that accepts an invite by single sign-on.", success: http.StatusOK, oidc: true, class: ClassPublic, request: typeOf[TokenRequest](), response: typeOf[OIDCStartResponse](), tokenBody: true, limited: true, op: "AcceptInviteOIDCBegin", audit: "oidc.invite", serve: serveInviteAcceptOIDC},
-	{name: routeOIDCCallback, method: http.MethodGet, path: "/callback", doc: "Completes a flow the identity provider sent back and redirects into the app.", success: http.StatusFound, oidc: true, class: ClassPublic, redirect: true, query: typeOf[OIDCCallbackQuery](), limited: true, op: "OIDCFinish", audit: "oidc.callback", serve: serveOIDCCallback},
+	{name: routeOIDCCallback, attempt: access.MethodOIDC, method: http.MethodGet, path: "/callback", doc: "Completes a flow the identity provider sent back and redirects into the app.", success: http.StatusFound, oidc: true, class: ClassPublic, redirect: true, query: typeOf[OIDCCallbackQuery](), limited: true, op: "OIDCFinish", audit: "oidc.callback", serve: serveOIDCCallback},
 	{name: "authOIDCPending", method: http.MethodGet, path: "/oidc/pending", doc: "Answers the identity waiting to be linked or turned into an account.", success: http.StatusOK, class: ClassPublic, passive: true, response: typeOf[PendingLinkResponse](), limited: true, op: "PendingOIDC", serve: serveOIDCPending},
 	{name: "authOIDCCreatePending", method: http.MethodPost, path: "/oidc/pending/create", doc: "Creates an account for the waiting identity under a chosen username and signs it in.", success: http.StatusOK, class: ClassPublic, request: typeOf[PendingCreateRequest](), response: typeOf[SignedInResponse](), limited: true, op: "CreatePendingOIDC", audit: "oidc.create", serve: serveOIDCCreatePending},
 	{name: "authOIDCLinkByAdmin", method: http.MethodPost, path: "/oidc/pending/link", doc: "Links the waiting identity to an account named with the temporary password an admin issued it, and signs it in.", success: http.StatusOK, class: ClassPublic, request: typeOf[PendingLinkByAdminRequest](), response: typeOf[SignedInResponse](), limited: true, op: "LinkPendingOIDCByAdmin", audit: "oidc.admin_link", serve: serveOIDCLinkByAdmin},
 	{name: "authOIDCLinkPending", method: http.MethodPost, path: "/oidc/link", doc: "Links the waiting identity to the signed-in account.", success: http.StatusOK, class: ClassRecentAuth, request: typeOf[PendingAttemptRequest](), response: typeOf[MeResponse](), op: "LinkPendingOIDC", serve: serveOIDCLinkPending},
 	{name: "authOIDCUnlink", method: http.MethodDelete, path: "/oidc/link", doc: "Unlinks the signed-in account's single sign-on identity.", success: http.StatusNoContent, class: ClassRecentAuth, op: "UnlinkOIDC", serve: serveOIDCUnlink},
-	{name: "authInviteAcceptPassword", method: http.MethodPost, path: "/invite/password", doc: "Accepts an invite with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[InviteAcceptRequest](), response: typeOf[SignInOutcome](), tokenBody: true, op: "AcceptInvitePassword", audit: "invite.accept", serve: serveInviteAcceptPassword},
+	{name: "authInviteAcceptPassword", attempt: access.MethodPassword, method: http.MethodPost, path: "/invite/password", doc: "Accepts an invite with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[InviteAcceptRequest](), response: typeOf[SignInOutcome](), tokenBody: true, op: "AcceptInvitePassword", audit: "invite.accept", serve: serveInviteAcceptPassword},
 	{name: "authRegisterPassword", method: http.MethodPost, path: "/register/password", doc: "Creates an account with a password where sign-ups are open and answers a session, a pending sign-in or that the account waits for approval.", success: http.StatusOK, class: ClassPublic, request: typeOf[RegisterPasswordRequest](), response: typeOf[RegistrationOutcome](), op: "RegisterPassword", audit: auditRegister, serve: serveRegisterPassword},
 	{name: "authRegisterPasskeyBegin", method: http.MethodPost, path: "/register/passkey/begin", doc: "Starts the passkey registration that creates an account where sign-ups are open.", success: http.StatusOK, class: ClassPublic, request: typeOf[RegisterPasskeyBeginRequest](), response: typeOf[CeremonyResponse](), op: "RegisterPasskeyBegin", audit: auditRegister, serve: serveRegisterPasskeyBegin},
 	{name: "authRegisterPasskeyFinish", method: http.MethodPost, path: "/register/passkey/finish", doc: "Finishes the passkey registration that creates an account and answers a session or that the account waits for approval.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[EnrolmentOutcome](), op: "RegisterPasskeyFinish", audit: auditRegister, serve: serveRegisterPasskeyFinish},
@@ -229,16 +236,16 @@ var specs = []routeSpec{
 	{name: "authSessionRevoke", method: http.MethodDelete, path: "/sessions/{id}", doc: "Ends one of the account's sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathSession, op: "RevokeSession", serve: serveSessionRevoke},
 	{name: "authSessionsRevokeOthers", method: http.MethodPost, path: "/sessions/revoke-others", doc: "Ends every session of the account but the current one.", success: http.StatusNoContent, class: ClassRecentAuth, op: "RevokeOtherSessions", serve: serveSessionsRevokeOthers},
 	{name: "authKeys", method: http.MethodGet, path: "/apikeys", doc: "Lists the account's API keys.", success: http.StatusOK, scope: scopeOwnKeys, response: typeOf[KeyView](), array: true, op: "APIKeys", serve: serveKeys},
-	{name: "authKeyCreate", method: http.MethodPost, path: "/apikeys", doc: "Creates an API key and answers its secret once.", success: http.StatusCreated, scope: scopeKeys, request: typeOf[NewKeyRequest](), response: typeOf[KeyCreatedResponse](), op: "CreateAPIKey", serve: serveKeyCreate},
+	{name: "authKeyCreate", method: http.MethodPost, path: "/apikeys", doc: "Creates an API key and answers its secret once.", success: http.StatusCreated, scope: scopeKeys, request: typeOf[NewKeyRequest](), response: typeOf[KeyCreatedResponse](), op: "CreateAPIKey", fullSignIn: true, serve: serveKeyCreate},
 	{name: "authKeyRename", method: http.MethodPut, path: "/apikeys/{id}", doc: "Renames one of the account's API keys.", success: http.StatusNoContent, scope: scopeOwnKeys, pathID: pathInt, request: typeOf[NameRequest](), op: "RenameAPIKey", serve: serveKeyRename},
-	{name: "authKeyRotate", method: http.MethodPost, path: "/apikeys/{id}/rotate", doc: "Replaces an API key's secret and answers the new one once.", success: http.StatusOK, class: ClassRecentAuth, pathID: pathInt, response: typeOf[KeyCreatedResponse](), op: "RotateAPIKey", serve: serveKeyRotate},
+	{name: "authKeyRotate", method: http.MethodPost, path: "/apikeys/{id}/rotate", doc: "Replaces an API key's secret and answers the new one once.", success: http.StatusOK, class: ClassRecentAuth, pathID: pathInt, response: typeOf[KeyCreatedResponse](), op: "RotateAPIKey", fullSignIn: true, serve: serveKeyRotate},
 	{name: "authKeyRevoke", method: http.MethodDelete, path: "/apikeys/{id}", doc: "Revokes one of the account's API keys.", success: http.StatusNoContent, scope: scopeOwnKeys, pathID: pathInt, op: "RevokeAPIKey", serve: serveKeyRevoke},
 	{name: "authAdminUsers", method: http.MethodGet, path: "/users", doc: "Lists the app's accounts with their sign-in methods.", success: http.StatusOK, scope: scopeAdmin, query: typeOf[AdminUsersQuery](), response: typeOf[UserView](), array: true, op: "Users", serve: serveAdminUsers},
 	{name: "authAdminUserCreate", method: http.MethodPost, path: "/users", doc: "Creates an account with no sign-in method.", success: http.StatusCreated, scope: scopeUsers, request: typeOf[NewUserRequest](), response: typeOf[UserView](), op: "CreateUser", serve: serveAdminUserCreate},
 	{name: "authAdminUserUpdate", method: http.MethodPut, path: "/users/{id}", doc: "Changes an account's role or whether it is enabled.", success: http.StatusOK, scope: scopeUsers, pathID: pathInt, request: typeOf[UserUpdateRequest](), response: typeOf[UserView](), op: "UpdateUser", serve: serveAdminUserUpdate},
 	{name: "authAdminOwner", method: http.MethodPut, path: "/users/{id}/owner", doc: "Makes an account an owner or removes its owner flag.", success: http.StatusOK, class: ClassRecentAuth, pathID: pathInt, request: typeOf[OwnerRequest](), response: typeOf[UserView](), op: "SetOwner", serve: serveAdminOwner},
 	{name: "authAdminSSOReadiness", method: http.MethodGet, path: "/sso/readiness", doc: "Answers what applying a single sign-on mode would change, or why it is refused.", success: http.StatusOK, scope: scopeAdmin, query: typeOf[SSOReadinessQuery](), response: typeOf[Readiness](), op: "SSOReadiness", serve: serveAdminSSOReadiness},
-	{name: "authAdminSSOApply", method: http.MethodPut, path: "/sso", doc: "Applies a single sign-on mode to the app.", success: http.StatusNoContent, class: ClassRecentAuth, request: typeOf[SSORequest](), op: "ApplySSO", serve: serveAdminSSOApply},
+	{name: "authAdminSSOApply", method: http.MethodPut, path: "/sso", doc: "Applies a single sign-on mode to the app.", success: http.StatusNoContent, class: ClassRecentAuth, request: typeOf[SSORequest](), op: "ApplySSO", fullSignIn: true, serve: serveAdminSSOApply},
 	{name: "authAdminUserDelete", method: http.MethodDelete, path: "/users/{id}", doc: "Deletes an account.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInt, op: "DeleteUser", serve: serveAdminUserDelete},
 	{name: "authAdminOIDCUnlink", method: http.MethodDelete, path: "/users/{id}/oidc", doc: "Unlinks an account's single sign-on identity, unless it is the account's only way to sign in.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInt, op: "AdminUnlinkOIDC", serve: serveAdminOIDCUnlink},
 	{name: "authAdminInvite", method: http.MethodPost, path: "/invites", doc: "Creates an invite for a named account and answers its token once.", success: http.StatusCreated, scope: scopeUsers, request: typeOf[InviteRequest](), response: typeOf[TokenResponse](), op: "CreateInvite", serve: serveAdminInvite},
@@ -285,40 +292,40 @@ var oidcOffReasons = []string{"", ReasonOIDCMultiFactorUnset}
 // or user answers ErrSessionGone, which maps to CodeSessionExpired.
 var opAnswers = map[string]answers{
 	"State": none(access.CodeUnavailable),
-	"SetupWithPassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeBreachCheckUnavailable, access.CodeSetupComplete, access.CodeSetupTokenRequired, access.CodeTokenInvalid).
-		open(access.CodeForbidden, ReasonNoUsableMethod).
+	"SetupWithPassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeBreachCheckUnavailable, access.CodeSetupComplete, access.CodeSetupTokenRequired, access.CodeTokenInvalid).
+		open(access.CodeForbidden, ReasonNoUsableMethod, account.ReasonOwnerNeedsBreakGlass).
 		with(access.CodeUsernameInvalid, usernameReasons...).
 		with(access.CodePasswordRejected, passwordReasons...),
-	"PasswordLogin": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable).
+	"PasswordLogin": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeOutcomeUnknown).
 		with(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodeUsernameInvalid, usernameReasons...).
-		with(access.CodeSecondFactorRequired, ReasonEnrolNeedsKnownDevice),
-	"SignInWithCode": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled).
+		with(access.CodeSecondFactorRequired, "", ReasonEnrolNeedsKnownDevice),
+	"SignInWithCode": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeTokenInvalid, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled).
 		open(access.CodeBadRequest).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked),
 	"SecondFactorPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable).
 		with(access.CodeOriginRefused, originReasons...),
-	"SecondFactorPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed),
-	"SignInWithRecoveryCode": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeTokenInvalid).
+	"SecondFactorPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed),
+	"SignInWithRecoveryCode": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeTokenInvalid).
 		with(access.CodeForbidden, ReasonNoUsableMethod).
 		open(access.CodeBadRequest).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonMethodLocked),
-	"SetCredentialPassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasswordLoginDisabled, access.CodeBreachCheckUnavailable).
+	"SetCredentialPassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeTokenInvalid, access.CodePasswordLoginDisabled, access.CodeBreachCheckUnavailable).
 		with(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodePasswordRejected, slices.Concat(passwordReasons, []string{string(access.PasswordIsTemporary)})...),
 	"SetCredentialPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable).
 		with(access.CodeOriginRefused, originReasons...),
-	"SetCredentialPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed, access.CodeDuplicateCredential),
+	"SetCredentialPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed, access.CodeDuplicateCredential),
 	"PendingTOTPBegin":           none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeTOTPDisabled),
-	"PendingTOTPFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeTOTPDisabled, access.CodeSetupComplete, access.CodeSetupTokenRequired, access.CodeUsernameTaken, access.CodeSSOOnly, access.CodeRegistrationClosed, access.CodeRegistrationFull).
-		open(access.CodeForbidden, account.ReasonSingleOwner).
+	"PendingTOTPFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeTokenInvalid, access.CodeTOTPDisabled, access.CodeSetupComplete, access.CodeUsernameTaken, access.CodeSSOOnly, access.CodeRegistrationClosed, access.CodeRegistrationFull).
+		open(access.CodeForbidden, account.ReasonSingleOwner, account.ReasonOwnerNeedsBreakGlass).
 		open(access.CodeBadRequest).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid),
 	"PendingPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable).
 		with(access.CodeOriginRefused, originReasons...),
-	"PendingPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed, access.CodeDuplicateCredential, access.CodeSetupComplete, access.CodeSetupTokenRequired, access.CodeUsernameTaken, access.CodeSSOOnly, access.CodeRegistrationClosed, access.CodeRegistrationFull).
-		open(access.CodeForbidden, account.ReasonSingleOwner),
-	"RegisterPassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeUsernameTaken, access.CodeBreachCheckUnavailable, access.CodeSSOOnly, access.CodeRegistrationClosed, access.CodeRegistrationFull).
+	"PendingPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed, access.CodeDuplicateCredential, access.CodeSetupComplete, access.CodeUsernameTaken, access.CodeSSOOnly, access.CodeRegistrationClosed, access.CodeRegistrationFull).
+		open(access.CodeForbidden, account.ReasonSingleOwner, account.ReasonOwnerNeedsBreakGlass),
+	"RegisterPassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeUsernameTaken, access.CodeBreachCheckUnavailable, access.CodeSSOOnly, access.CodeRegistrationClosed, access.CodeRegistrationFull).
 		open(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodeUsernameInvalid, usernameReasons...).
 		with(access.CodePasswordRejected, passwordReasons...),
@@ -326,25 +333,25 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden).
 		with(access.CodeUsernameInvalid, usernameReasons...).
 		with(access.CodeOriginRefused, originReasons...),
-	"RegisterPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeUsernameTaken, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed, access.CodeSSOOnly, access.CodeRegistrationClosed, access.CodeRegistrationFull).
+	"RegisterPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeUsernameTaken, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed, access.CodeSSOOnly, access.CodeRegistrationClosed, access.CodeRegistrationFull).
 		open(access.CodeForbidden),
-	"StepUpCode": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled, access.CodeSSOOnly).
+	"StepUpCode": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled, access.CodeSSOOnly).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeBadRequest).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked),
 	"BeginTOTP": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTOTPDisabled, access.CodeSSOOnly).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeForbidden, ReasonTOTPNeedsPassword),
-	"FinishTOTP": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled, access.CodeSSOOnly).
+	"FinishTOTP": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeTokenInvalid, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled, access.CodeSSOOnly).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeForbidden, ReasonTOTPNeedsPassword).
 		open(access.CodeBadRequest, ReasonSecondFactorProofRequired).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked, account.ReasonCurrentCodeInvalid),
-	"RegenerateRecoveryCode": none(access.CodeHTTPSRequired, access.CodeSSOOnly, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodePasskeysUnavailable, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled, access.CodeNotFound).
+	"RegenerateRecoveryCode": none(access.CodeHTTPSRequired, access.CodeSSOOnly, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodePasskeysUnavailable, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeBadRequest, ReasonSecondFactorProofRequired).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked),
-	"RemoveTOTP": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodePasskeysUnavailable, access.CodeSecondFactorUnavailable, access.CodeNotFound).
+	"RemoveTOTP": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodePasskeysUnavailable, access.CodeSecondFactorUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeRecentAuthRequired, "").
 		open(access.CodeBadRequest, ReasonSecondFactorProofRequired).
@@ -352,13 +359,14 @@ var opAnswers = map[string]answers{
 		with(access.CodeLastMethod, ReasonLastSecondFactor, account.ReasonOwnerNeedsBreakGlass),
 	"PasskeyLoginBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodePasskeysUnavailable).
 		with(access.CodeOriginRefused, originReasons...),
-	"PasskeyLoginFinish": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeUnavailable, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed),
-	"Logout":             none(access.CodeHTTPSRequired, access.CodeUnavailable),
-	"AcceptInvitePassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeBreachCheckUnavailable, access.CodeTokenInvalid, access.CodeSSOOnly).
+	"PasskeyLoginFinish": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed),
+	"Logout":             none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown),
+	"AcceptInvitePassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeBreachCheckUnavailable, access.CodeTokenInvalid, access.CodeSSOOnly).
 		open(access.CodeForbidden, ReasonNoUsableMethod, account.ReasonSingleOwner).
 		with(access.CodePasswordRejected, passwordReasons...),
 	"OIDCStart": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable).
-		with(access.CodeOIDCUnavailable, oidcOffReasons...),
+		with(access.CodeOIDCUnavailable, oidcOffReasons...).
+		with(access.CodeBadRequest, ReasonRedirectTooLong),
 	"AcceptInviteOIDCBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
 		open(access.CodeForbidden, account.ReasonSingleOwner),
@@ -368,66 +376,66 @@ var opAnswers = map[string]answers{
 		with(access.CodeOIDCUnavailable, oidcOffReasons...),
 	"OIDCStartRecover": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...),
-	"OIDCFinish": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRecentAuthRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeNotFound, access.CodePersonRequired).
+	"OIDCFinish": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRecentAuthRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeTokenInvalid, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeNotFound, access.CodePersonRequired).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
-		with(access.CodeSecondFactorRequired, ReasonOIDCAssurance).
+		with(access.CodeSecondFactorRequired, "", ReasonOIDCAssurance).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, ReasonNotAdmitted, account.ReasonSingleOwner).
 		open(access.CodeOIDCFailed, ReasonExchangeFailed, ReasonFlowInvalid, ReasonNonceMismatch, ReasonPendingTooLarge, ReasonStaleAuthentication, ReasonTokenInvalid),
-	"CreatePendingOIDC": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeUsernameTaken, access.CodeIdentityTaken, access.CodeNotFound).
+	"CreatePendingOIDC": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeUsernameTaken, access.CodeIdentityTaken, access.CodeNotFound).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
-		with(access.CodeSecondFactorRequired, ReasonOIDCAssurance).
+		with(access.CodeSecondFactorRequired, "", ReasonOIDCAssurance).
 		open(access.CodeForbidden, ReasonProvisioningDisabled, ReasonNotAdmitted, account.ReasonSingleOwner).
 		with(access.CodeOIDCFailed, ReasonConfirmRequired).
 		with(access.CodeUsernameInvalid, usernameReasons...),
-	"LinkPendingOIDCByAdmin": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeNotFound).
+	"LinkPendingOIDCByAdmin": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeNotFound).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
-		with(access.CodeSecondFactorRequired, ReasonOIDCAssurance).
+		with(access.CodeSecondFactorRequired, "", ReasonOIDCAssurance).
 		with(access.CodeForbidden, ReasonNotAdmitted).
 		with(access.CodeOIDCFailed, ReasonConfirmRequired),
 	"PendingOIDC": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeNotFound).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...),
-	"LinkPendingOIDC": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeNotFound).
+	"LinkPendingOIDC": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeNotFound).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
 		with(access.CodeSecondFactorRequired, ReasonOIDCAssurance).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeForbidden, ReasonNotAdmitted).
 		with(access.CodeOIDCFailed, ReasonConfirmRequired),
-	"UnlinkOIDC": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeLastMethod, access.CodeNotFound).
+	"UnlinkOIDC": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeLastMethod, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone),
-	"StepUpPassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodePasswordLoginDisabled, access.CodeSSOOnly).
+	"StepUpPassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodePasswordLoginDisabled, access.CodeSSOOnly).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeSecondFactorRequired, ReasonSecondFactorHeld),
-	"SetPassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeSSOOnly, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeBreachCheckUnavailable).
+	"SetPassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeSSOOnly, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeBreachCheckUnavailable).
 		with(access.CodeBadRequest, ReasonCurrentPasswordRequired).
 		with(access.CodePasswordRejected, passwordReasons...).
 		with(access.CodeSessionExpired, ReasonSessionGone),
-	"RemovePassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeNotFound).
+	"RemovePassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeNotFound).
 		with(access.CodeLastMethod, "", account.ReasonOwnerNeedsBreakGlass).
 		with(access.CodeBadRequest, ReasonCurrentPasswordRequired).
 		with(access.CodeSessionExpired, ReasonSessionGone),
 	"Me": none(access.CodeHTTPSRequired, access.CodeUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone),
-	"UpdateProfile": none(access.CodeHTTPSRequired, access.CodeUnavailable).
+	"UpdateProfile": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeBadRequest, textReason(account.TextFieldDisplayName, account.ReasonDisallowedCharacter), textReason(account.TextFieldDisplayName, account.ReasonTooLong)),
 	"StepUpPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodePasskeysUnavailable, access.CodeNotFound, access.CodeSSOOnly).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeOriginRefused, originReasons...),
-	"StepUpPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed, access.CodeSSOOnly).
+	"StepUpPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed, access.CodeSSOOnly).
 		with(access.CodeSessionExpired, ReasonSessionGone),
 	"Passkeys": none(access.CodeHTTPSRequired, access.CodeUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone),
-	"PasskeyRegisterBegin": none(access.CodeHTTPSRequired, access.CodeSSOOnly, access.CodeUnavailable, access.CodePasskeysUnavailable, access.CodeRateLimited, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled).
+	"PasskeyRegisterBegin": none(access.CodeHTTPSRequired, access.CodeSSOOnly, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodePasskeysUnavailable, access.CodeRateLimited, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeOriginRefused, originReasons...).
 		open(access.CodeBadRequest, ReasonSecondFactorProofRequired).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked),
-	"PasskeyRegisterFinish": none(access.CodeHTTPSRequired, access.CodeSSOOnly, access.CodeBusy, access.CodeUnavailable, access.CodeDuplicateCredential, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed).
+	"PasskeyRegisterFinish": none(access.CodeHTTPSRequired, access.CodeSSOOnly, access.CodeBusy, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeDuplicateCredential, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed).
 		with(access.CodeSessionExpired, ReasonSessionGone),
-	"RenamePasskey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
+	"RenamePasskey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeNotFound).
 		with(access.CodeBadRequest, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonTooLong)),
-	"RemovePasskey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound, access.CodeRateLimited, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodePasskeysUnavailable, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled).
+	"RemovePasskey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeNotFound, access.CodeRateLimited, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodePasskeysUnavailable, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeLastMethod, "", ReasonLastSecondFactor).
 		open(access.CodeBadRequest, ReasonSecondFactorProofRequired).
@@ -435,55 +443,55 @@ var opAnswers = map[string]answers{
 	"WebAuthnSignals": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodePasskeysUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone),
 	"Sessions": none(access.CodeHTTPSRequired, access.CodeUnavailable),
-	"RenameSession": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
+	"RenameSession": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeNotFound).
 		with(access.CodeBadRequest, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonTooLong)),
-	"RevokeSession":       none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound),
-	"RevokeOtherSessions": none(access.CodeHTTPSRequired, access.CodeUnavailable),
+	"RevokeSession":       none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeNotFound),
+	"RevokeOtherSessions": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown),
 	"APIKeys": none(access.CodeHTTPSRequired, access.CodeUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
-	"CreateAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeUnknownScope, access.CodeKeyLabelTaken).
+	"CreateAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeUnknownScope, access.CodeKeyLabelTaken).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
 		open(access.CodeForbidden, account.ReasonExpiryAfterParent, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonLineageTooDeep, account.ReasonOtherUser, account.ReasonPermissionNotAdmin, account.ReasonScopesNotSubset, account.ReasonTargetNotEligible).
 		with(access.CodeBadRequest, ReasonExpiryInvalid, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonEmpty), textReason(account.TextFieldLabel, account.ReasonTooLong)),
-	"RenameAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound, access.CodeKeyLabelTaken).
+	"RenameAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeNotFound, access.CodeKeyLabelTaken).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent).
 		with(access.CodeBadRequest, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonEmpty), textReason(account.TextFieldLabel, account.ReasonTooLong)),
-	"RotateAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
+	"RotateAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
 		open(access.CodeForbidden, account.ReasonKeyExpired),
-	"RevokeAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
+	"RevokeAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeNotFound).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
 	"Users": none(access.CodeHTTPSRequired, access.CodeUnavailable).
 		open(access.CodeForbidden),
-	"CreateUser": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeUsernameTaken).
+	"CreateUser": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeUsernameTaken).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonSingleOwner).
 		with(access.CodeUsernameInvalid, usernameReasons...),
-	"UpdateUser": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
-		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonLastOwner, account.ReasonOwnerRole, account.ReasonOwnerTarget, account.ReasonSingleOwner).
+	"UpdateUser": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeNotFound).
+		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonLastOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonOwnerRole, account.ReasonOwnerTarget, account.ReasonSingleOwner).
 		with(access.CodeBadRequest, ReasonNoChange),
-	"DeleteUser": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
+	"DeleteUser": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeNotFound).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonLastOwner, account.ReasonOwnerTarget),
-	"SetOwner": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
+	"SetOwner": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeNotFound).
 		open(access.CodeForbidden, account.ReasonLastOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonOwnerTarget),
-	"AdminUnlinkOIDC": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound, access.CodeLastMethod).
+	"AdminUnlinkOIDC": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeNotFound, access.CodeLastMethod).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonOwnerTarget),
 	"SSOReadiness": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOIDCUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent).
 		with(access.CodeBadRequest, ""),
-	"ApplySSO": none(access.CodeHTTPSRequired, access.CodeUnavailable).
+	"ApplySSO": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
 		with(access.CodeForbidden, account.ReasonNotOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonRegistrationEnabled, account.ReasonSingleOwner).
 		with(access.CodeBadRequest, ""),
-	"CreateInvite": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeUsernameTaken).
+	"CreateInvite": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeUsernameTaken).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonSingleOwner).
 		with(access.CodeBadRequest, ReasonTTLNegative, ReasonTTLTooLong).
 		with(access.CodeUsernameInvalid, usernameReasons...),
 	"AllAPIKeys": none(access.CodeHTTPSRequired, access.CodeUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
-	"RevokeAnyAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
+	"RevokeAnyAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOutcomeUnknown, access.CodeNotFound).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent),
 	"Tokens": none(access.CodeHTTPSRequired, access.CodeUnavailable).
 		open(access.CodeForbidden),
@@ -494,34 +502,40 @@ var opAnswers = map[string]answers{
 
 // guardAnswers is what a class's guard can answer: the Authenticator's
 // refusals on every class that authenticates, auth_https_required for
-// every plain request among them, then the class predicate's. A key class has a scope set (classFor), so a non-key
-// principal there is refused for the scope, never for want of a session.
-func guardAnswers(c Class) answers {
+// every plain request among them, then the class predicate's. A key class
+// has a scope set (classFor), so a non-key principal there is refused for
+// the scope, never for want of a session. On a fullSignIn route a
+// session's recent-auth refusal carries full_sign_in.
+func guardAnswers(c Class, fullSignIn bool) answers {
 	if c == ClassPublic {
 		return nil
 	}
-	as := none(access.CodeAuthRequired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeUnavailable, access.CodeHTTPSRequired, access.CodeSessionExpired).
-		with(access.CodeBadRequest, ReasonMixedCredentials)
+	as := none(access.CodeAuthRequired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeUnavailable, access.CodeHTTPSRequired, access.CodeSessionExpired)
+	recent := none(access.CodeRecentAuthRequired)
+	if fullSignIn {
+		recent = answers{}.with(access.CodeRecentAuthRequired, ReasonFullSignIn)
+	}
 	switch c {
 	case ClassSession:
 		as = append(as, none(access.CodePersonRequired)...)
 	case ClassRecentAuth:
-		as = append(as, none(access.CodePersonRequired, access.CodeRecentAuthRequired)...)
+		as = slices.Concat(as, none(access.CodePersonRequired), recent)
 	case ClassKeyScope:
 		as = append(as, none(access.CodeScopeRequired)...)
 	case ClassKeyPermission:
-		as = append(as, none(access.CodeScopeRequired, access.CodeRecentAuthRequired)...)
+		as = slices.Concat(as, none(access.CodeScopeRequired), recent)
 	default:
 	}
 	return as
 }
 
 // transportAnswers is what the transport can answer before or around the
-// operation: method, origin, body, path, query and limiter refusals. A
-// plain request's refusal is listed with its operation's (opAnswers), which
-// prepare answers first on every route but State.
+// operation: method, origin, mixed-credentials, body, path, query and
+// limiter refusals. A plain request's refusal is listed with its
+// operation's (opAnswers), which mount answers first on every route but
+// State.
 func (s *routeSpec) transportAnswers() answers {
-	as := none(access.CodeMethodNotAllowed)
+	as := none(access.CodeMethodNotAllowed).with(access.CodeBadRequest, ReasonMixedCredentials)
 	if s.method != http.MethodGet {
 		as = append(as, none(access.CodeCrossOrigin)...)
 	}
@@ -601,7 +615,7 @@ func Descriptors(cfg DescriptorConfig) []Descriptor { //nolint:gocritic // hugeP
 // answers is every code the route can answer under class, with its
 // reasons: its guard's, its transport's and its operation's.
 func (s *routeSpec) answers(class Class) answers {
-	return slices.Concat(guardAnswers(class), s.transportAnswers(), opAnswers[s.op])
+	return slices.Concat(guardAnswers(class, s.fullSignIn), s.transportAnswers(), opAnswers[s.op])
 }
 
 func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
@@ -615,19 +629,20 @@ func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 		kind = KindRedirect
 	}
 	return Descriptor{
-		Name:     s.name,
-		Method:   s.method,
-		Path:     path,
-		Class:    class,
-		Scope:    scope,
-		Passive:  s.passive,
-		Kind:     kind,
-		Request:  s.request,
-		Query:    s.query,
-		Response: s.response,
-		Array:    s.array,
-		Codes:    s.answers(class).codes(),
-		Doc:      s.doc,
+		Name:       s.name,
+		Method:     s.method,
+		Path:       path,
+		Class:      class,
+		Scope:      scope,
+		Passive:    s.passive,
+		Kind:       kind,
+		FullSignIn: s.fullSignIn,
+		Request:    s.request,
+		Query:      s.query,
+		Response:   s.response,
+		Array:      s.array,
+		Codes:      s.answers(class).codes(),
+		Doc:        s.doc,
 	}
 }
 

@@ -27,11 +27,11 @@ type passkeyReadsFailTx struct {
 	armed *atomic.Bool
 }
 
-func (t passkeyReadsFailTx) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {
+func (t passkeyReadsFailTx) PasskeysByUserID(ctx context.Context, userID int64, rpID string) ([]access.PasskeyCredential, error) {
 	if t.armed.Load() {
 		return nil, errFault
 	}
-	return t.Tx.PasskeysByUserID(ctx, userID)
+	return t.Tx.PasskeysByUserID(ctx, userID, rpID)
 }
 
 // TestLinkPendingViewReadRollsBack holds LinkPendingOIDC's view to its

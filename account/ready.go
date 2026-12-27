@@ -7,7 +7,7 @@ import (
 )
 
 // CheckSecondFactorReady is the check an app runs before it saves
-// Rules.RequireSecondFactor on: a plain c or p is access.ErrHTTPSRequired,
+// the second-factor rule on: a plain c or p is access.ErrHTTPSRequired,
 // and a full session p without a recent full sign-in gets
 // RequireRecentFullAuth's refusal. It answers nil only for a full session p
 // whose user holds a usable TOTP or a usable passkey by the current Rules,
@@ -28,10 +28,10 @@ func (s *Service) CheckSecondFactorReady(ctx context.Context, c Client, p access
 	if err != nil {
 		return err
 	}
-	ready, err := s.usableFactorHeld(ctx, s.store, r, u)
+	ready, err := read(ctx, s, func(tx Tx) (bool, error) { return s.usableFactorHeld(ctx, tx, r, u) })
 	switch {
 	case err != nil:
-		return storeErr(err)
+		return err
 	case !ready:
 		return ErrEnableWithoutSecondFactor
 	}
@@ -39,7 +39,7 @@ func (s *Service) CheckSecondFactorReady(ctx context.Context, c Client, p access
 }
 
 // usableFactorHeld reports whether u, read through tx under r, holds a
-// second factor that signs in now, whatever Rules.RequireSecondFactor says:
+// second factor that signs in now, whatever the second-factor rule says:
 // a usable TOTP or a usable passkey, neither while the stored mode keeps u
 // dormant.
 func (s *Service) usableFactorHeld(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value

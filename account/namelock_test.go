@@ -77,7 +77,7 @@ func TestNameLock(t *testing.T) {
 	t.Parallel()
 	t.Run("one_holder_per_canonical_name", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		unlock, err := account.LockName(t.Context(), f.svc, "alice")
 		if err != nil {
 			t.Fatalf("alice's lock = %v", err)
@@ -96,7 +96,7 @@ func TestNameLock(t *testing.T) {
 	})
 	t.Run("done_context_on_a_free_name", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		for i := range 100 {
@@ -111,7 +111,7 @@ func TestNameLock(t *testing.T) {
 	})
 	t.Run("unknown_name_leaves_it_free", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		mustOwner(t, f.mem, "root")
 		for _, name := range []string{"nobody", "Nobody2", "ghost"} {
 			if _, err := f.step1(t.Context(), localClient, name, wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {

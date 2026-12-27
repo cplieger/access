@@ -13,8 +13,8 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// requireRule is an env under RequireSecondFactor with passkeys wired.
-var requireRule = with(passkeys, envOptions{rules: func(r *account.Rules) { r.RequireSecondFactor, r.HTTPSOrigin = true, testOrigin }})
+// requireRule is an env under the second-factor rule with passkeys wired.
+var requireRule = with(passkeys, envOptions{rules: func(r *account.Rules) { r.SecondFactorOptional, r.HTTPSOrigin = false, testOrigin }})
 
 // addPasskeyFor stores a passkey of name under the env's relying party.
 func (e *env) addPasskeyFor(t testing.TB, name string) {
@@ -154,11 +154,11 @@ func (e *env) storedInvite(t testing.TB) access.Secret {
 
 // TestDraftOutcome: authSetupPassword and
 // authInviteAcceptPassword answer SignInOutcome, a pending enrol with no
-// cookie under RequireSecondFactor, and signed_in without it.
+// cookie under the second-factor rule, and signed_in without it.
 func TestDraftOutcome(t *testing.T) {
 	t.Parallel()
 	routes := map[string]func(t *testing.T, e *env) string{
-		"authSetupPassword":        func(t *testing.T, _ *env) string { return setupPasswordBody(t, "") },
+		"authSetupPassword":        func(t *testing.T, e *env) string { return setupPasswordBody(t, e.setupToken(t)) },
 		"authInviteAcceptPassword": func(t *testing.T, e *env) string { return inviteBody(t, e.storedInvite(t), testPassword) },
 	}
 	for name, body := range routes {
@@ -179,13 +179,19 @@ func TestDraftOutcome(t *testing.T) {
 			}
 		})
 		// Under the rule the password routes mint a draft, and an
-		// app allowing no enrolment method answers no_usable_method.
+		// app allowing no enrolment method answers no_usable_method; a
+		// setup refuses first, as its owner would lack the break-glass
+		// path.
 		t.Run(name+"/no_usable_method", func(t *testing.T) {
 			t.Parallel()
+			want := map[string]string{"authSetupPassword": account.ReasonOwnerNeedsBreakGlass}[name]
+			if want == "" {
+				want = ReasonNoUsableMethod
+			}
 			e := newEnv(t, with(requireRule, envOptions{rules: refusePasskeys}))
 			w := do(e.route(t, name), e.post(t, name, body(t, e)))
-			if got := e.errs.all(); w.Code != http.StatusForbidden || len(got) != 1 || got[0].Code != access.CodeForbidden || got[0].Reason != ReasonNoUsableMethod {
-				t.Errorf("answer = %d %+v, want 403 auth_forbidden with no_usable_method", w.Code, got)
+			if got := e.errs.all(); w.Code != http.StatusForbidden || len(got) != 1 || got[0].Code != access.CodeForbidden || got[0].Reason != want {
+				t.Errorf("answer = %d %+v, want 403 auth_forbidden with %s", w.Code, got, want)
 			}
 		})
 		t.Run(name+"/signed_in", func(t *testing.T) {

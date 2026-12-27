@@ -151,7 +151,7 @@ func TestAdmissionDenialOneAnswer(t *testing.T) {
 	})
 	t.Run("multi_user/confirm", func(t *testing.T) {
 		t.Parallel()
-		live := newLiveRules(account.Rules{})
+		live := newLiveRules(account.Rules{SecondFactorOptional: true})
 		w := newDenialWorld(t, nil, live.get, "unlinked")
 		cookie := notLinked(t, w.svc, localClient, w.signInFlow(t))
 		live.set(staff())

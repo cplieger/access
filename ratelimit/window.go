@@ -19,6 +19,7 @@ type window[K comparable] struct {
 	key        K
 	prev, next *window[K]
 	entries    []entry
+	refused    bool // refused since its last add
 }
 
 func (w *window[K]) live(now time.Time, d time.Duration) int {
@@ -49,19 +50,21 @@ func newDimension[K comparable](name string, rate Rate, maxEntries int) *dimensi
 }
 
 // check returns how long key waits for one more entry, zero when its window
-// has room, and marks key's window as used, admitted or not, so a key that
-// keeps trying is the last to be evicted.
-func (d *dimension[K]) check(key K, now time.Time) time.Duration {
+// has room, with first set on the window's first refusal since its last
+// add, and marks key's window as used, admitted or not, so a key that keeps
+// trying is the last to be evicted.
+func (d *dimension[K]) check(key K, now time.Time) (wait time.Duration, first bool) {
 	w, ok := d.windows[key]
 	if !ok {
-		return 0
+		return 0, false
 	}
 	d.unlink(w)
 	d.pushFront(w)
 	if w.live(now, d.rate.Window) < d.rate.Limit {
-		return 0
+		return 0, false
 	}
-	return w.entries[0].at.Add(d.rate.Window).Sub(now)
+	first, w.refused = !w.refused, true
+	return w.entries[0].at.Add(d.rate.Window).Sub(now), first
 }
 
 // add appends e under key, after a check of key that returned zero in the
@@ -82,6 +85,7 @@ func (d *dimension[K]) add(key K, e entry) {
 		d.pushFront(w)
 	}
 	w.entries = append(w.entries, e)
+	w.refused = false
 }
 
 func (d *dimension[K]) remove(key K, id uint64) {

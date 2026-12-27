@@ -11,16 +11,17 @@ import (
 
 // countingStore counts every account.Store call it passes on, so a test
 // can show a request made none. With mark set, only calls whose context
-// carries that key count, so a background sweep does not. An Update's fn
-// gets the transaction behind a countingStore too: its calls reach seen
-// but count only as the Update.
+// carries that key count, so a background sweep does not. An Update's or a
+// View's fn gets the transaction behind a countingStore too: its calls
+// reach seen but count only as the Update or View.
 type countingStore struct {
+	// next is the transaction a countingStore in a fn passes calls on to.
 	next account.Tx
-	// store is the store next is; nil in a transaction's view.
+	// store is the store passed on to; nil in a transaction's view.
 	store account.Store
 	mark  any
 	// seen, when set, gets every call: its name, its context and whether
-	// it ran inside an Update's fn.
+	// it ran inside an Update's or a View's fn.
 	seen  func(ctx context.Context, call string, inTx bool)
 	calls atomic.Int64
 }
@@ -28,7 +29,7 @@ type countingStore struct {
 var _ account.Store = (*countingStore)(nil)
 
 // wrap makes st the store s passes calls on to.
-func (s *countingStore) wrap(st account.Store) { s.next, s.store = st, st }
+func (s *countingStore) wrap(st account.Store) { s.store = st }
 
 func (s *countingStore) count(ctx context.Context, call string) {
 	if s.store != nil && (s.mark == nil || ctx.Value(s.mark) != nil) {
@@ -42,6 +43,13 @@ func (s *countingStore) count(ctx context.Context, call string) {
 func (s *countingStore) Update(ctx context.Context, fn func(account.Tx) error) error {
 	s.count(ctx, "Update")
 	return s.store.Update(ctx, func(tx account.Tx) error {
+		return fn(&countingStore{next: tx, seen: s.seen})
+	})
+}
+
+func (s *countingStore) View(ctx context.Context, fn func(account.Tx) error) error {
+	s.count(ctx, "View")
+	return s.store.View(ctx, func(tx account.Tx) error {
 		return fn(&countingStore{next: tx, seen: s.seen})
 	})
 }
@@ -221,9 +229,9 @@ func (s *countingStore) OneTimeTokenByHash(ctx context.Context, a1 access.Hash) 
 	return s.next.OneTimeTokenByHash(ctx, a1)
 }
 
-func (s *countingStore) PasskeysByUserID(ctx context.Context, a1 int64) ([]access.PasskeyCredential, error) {
+func (s *countingStore) PasskeysByUserID(ctx context.Context, a1 int64, rpID string) ([]access.PasskeyCredential, error) {
 	s.count(ctx, "PasskeysByUserID")
-	return s.next.PasskeysByUserID(ctx, a1)
+	return s.next.PasskeysByUserID(ctx, a1, rpID)
 }
 
 func (s *countingStore) AppendLog(ctx context.Context, a1 *account.LogEntry) error {
@@ -244,6 +252,16 @@ func (s *countingStore) PruneLog(ctx context.Context, a1 account.LogPrune) (int,
 func (s *countingStore) LogStats(ctx context.Context) ([]account.LogClassStats, error) {
 	s.count(ctx, "LogStats")
 	return s.next.LogStats(ctx)
+}
+
+func (s *countingStore) LogHead(ctx context.Context) (uint64, error) {
+	s.count(ctx, "LogHead")
+	return s.next.LogHead(ctx)
+}
+
+func (s *countingStore) EndHead(ctx context.Context) (uint64, error) {
+	s.count(ctx, "EndHead")
+	return s.next.EndHead(ctx)
 }
 
 func (s *countingStore) PruneAuthFailures(ctx context.Context, a1 []string) (int64, error) {
@@ -294,6 +312,26 @@ func (s *countingStore) SetRecoveryCode(ctx context.Context, a1 access.RecoveryC
 func (s *countingStore) SetSSOMode(ctx context.Context, a1 account.SSOMode) error {
 	s.count(ctx, "SetSSOMode")
 	return s.next.SetSSOMode(ctx, a1)
+}
+
+func (s *countingStore) SessionPolicy(ctx context.Context) (account.SessionPolicy, bool, error) {
+	s.count(ctx, "SessionPolicy")
+	return s.next.SessionPolicy(ctx)
+}
+
+func (s *countingStore) SetSessionPolicy(ctx context.Context, a1 account.SessionPolicy) error {
+	s.count(ctx, "SetSessionPolicy")
+	return s.next.SetSessionPolicy(ctx, a1)
+}
+
+func (s *countingStore) Install(ctx context.Context) (account.Install, bool, error) {
+	s.count(ctx, "Install")
+	return s.next.Install(ctx)
+}
+
+func (s *countingStore) SetInstall(ctx context.Context, a1 account.Install) error {
+	s.count(ctx, "SetInstall")
+	return s.next.SetInstall(ctx, a1)
 }
 
 func (s *countingStore) SetTOTP(ctx context.Context, a1 access.TOTP) error {

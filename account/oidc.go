@@ -200,10 +200,10 @@ func (s *Service) oidcRecover(ctx context.Context, r opRules, c Client, claims w
 	if !admitted {
 		return oidcResult{}, s.refuseIdentity(ctx, c, claims.Identity)
 	}
-	_, linked, err := userByOIDC(ctx, s.store, claims.Identity)
+	_, linked, err := lookup(ctx, s, func(tx Tx) (*access.User, bool, error) { return userByOIDC(ctx, tx, claims.Identity) })
 	switch {
 	case err != nil:
-		return oidcResult{}, storeErr(err)
+		return oidcResult{}, err
 	case linked:
 		return oidcResult{}, ErrOIDCIdentityTaken
 	}
@@ -221,7 +221,7 @@ func (s *Service) notAdmitted(j *journal, userID int64, actor EventActor) {
 // signInResult is what one run of a sign-in's Update decided besides the
 // user it signs in.
 type signInResult struct {
-	sync        *Event // EventRoleSynced
+	sync        *roleSync
 	pending     pendingLink
 	created     bool
 	multiFactor bool // Rules.proves under the Rules of the Update
@@ -249,7 +249,7 @@ func (s *Service) oidcSignIn(ctx context.Context, r opRules, c Client, claims wi
 				announceCreated(j, u, sess)
 			}
 			if res.sync != nil {
-				j.add(*res.sync)
+				s.addSynced(j, u.ID, res.sync, sessionID(sess))
 			}
 		},
 	})
@@ -323,28 +323,56 @@ func (s *Service) provisionNamedIn(ctx context.Context, tx Tx, claims *wiring.OI
 }
 
 // syncRoleIn re-applies Rules.Provisioning's role mapping to u inside tx
-// when SyncRole applies to u: a changed role is written, every session of u
-// is deleted before the sign-in's own is stored, and EventRoleSynced naming
-// them is kept in res.
+// when SyncRole applies to u, before the sign-in's own session is stored,
+// keeping what syncRoleTo changed in res.
 func (s *Service) syncRoleIn(ctx context.Context, tx Tx, r opRules, u *access.User, claims wiring.OIDCClaims, res *signInResult) error { //nolint:gocritic // hugeParam: the operation's one Rules value and claims
 	if !r.Provisioning.syncs(u) {
 		return nil
 	}
-	role := r.Provisioning.role(claims)
+	var err error
+	res.sync, err = s.syncRoleTo(ctx, tx, u, r.Provisioning.role(claims), "")
+	return err
+}
+
+// roleSync is a role syncRoleTo changed and the sessions it ended.
+type roleSync struct {
+	role  access.Role
+	ended []string
+}
+
+// syncRoleTo writes role to u inside tx when it differs, deleting every
+// session of u but except; nil when u already holds role.
+func (s *Service) syncRoleTo(ctx context.Context, tx Tx, u *access.User, role access.Role, except string) (*roleSync, error) {
 	if role == u.Role {
-		return nil
+		return nil, nil
 	}
 	u.Role, u.UpdatedAt = role, s.now()
 	if err := tx.UpdateUser(ctx, u); err != nil {
-		return err
+		return nil, err
 	}
-	ended, err := tx.DeleteUserSessions(ctx, u.ID, "")
+	ended, err := tx.DeleteUserSessions(ctx, u.ID, except)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	slices.Sort(ended)
-	res.sync = &Event{Kind: EventRoleSynced, At: s.now(), UserID: u.ID, Role: role, SessionIDs: ended}
-	return nil
+	return &roleSync{role: role, ended: ended}, nil
+}
+
+// addSynced adds a role sync's entries, after the sign-in's or step-up's
+// own: EventRoleSynced, then the account-wide end keeping kept, the
+// session the sign-in created or the step-up rotated; empty for a sign-in
+// held back.
+func (s *Service) addSynced(j *journal, userID int64, sync *roleSync, kept string) {
+	j.add(Event{Kind: EventRoleSynced, At: s.now(), UserID: userID, Role: sync.role})
+	s.addAccountEnd(j, userID, sync.ended, kept, EventActor{})
+}
+
+// sessionID is sess's ID; empty for nil.
+func sessionID(sess *access.Session) string {
+	if sess == nil {
+		return ""
+	}
+	return sess.ID
 }
 
 // provisionName is the username provisioning gives claims, and false when
@@ -700,11 +728,11 @@ func (s *Service) dropDormant(l *linked) {
 	}
 }
 
-// addLinked adds a link's entries: EventOIDCLinked, then
-// EventUserSessionsRevoked for the sessions it ended.
+// addLinked adds a link's entries: EventOIDCLinked, then the partial end
+// of the sessions the stored mode forbids.
 func (s *Service) addLinked(j *journal, l *linked) {
-	j.add(Event{Kind: EventOIDCLinked, At: s.now(), UserID: l.userID, Actor: l.actor})
-	s.addRevoked(j, l.userID, l.sessions, l.actor)
+	j.lead(Event{Kind: EventOIDCLinked, At: s.now(), UserID: l.userID, Actor: l.actor})
+	s.addPartialEnd(j, l.userID, l.sessions, l.actor)
 }
 
 // UnlinkOIDC removes p's own user's OIDC link, for a full session within
@@ -761,7 +789,11 @@ func (s *Service) AdminUnlinkOIDC(ctx context.Context, a Actor, userID int64) er
 		if guardErr := s.guardLastMethod(ctx, tx, r, target, credential{method: access.MethodOIDC}); guardErr != nil {
 			return guardErr
 		}
-		return s.unlinkWriteIn(ctx, tx, j, a, target)
+		if writeErr := s.unlinkWriteIn(ctx, tx, j, a, target); writeErr != nil {
+			return writeErr
+		}
+		_, endErr := s.endSessionsIn(ctx, tx, j, target.ID, "", eventActor(a))
+		return endErr
 	})
 	if err == nil {
 		s.pending.dropUser(userID)
@@ -769,21 +801,14 @@ func (s *Service) AdminUnlinkOIDC(ctx context.Context, a Actor, userID int64) er
 	return err
 }
 
-// unlinkWriteIn removes target's link and ends every session of it, each
-// journalled.
+// unlinkWriteIn removes target's link, leading the change with its
+// EventOIDCUnlinked; the caller ends the sessions.
 func (s *Service) unlinkWriteIn(ctx context.Context, tx Tx, j *journal, a Actor, target *access.User) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	target.OIDC, target.UpdatedAt = access.OIDCIdentity{}, s.now()
 	if err := tx.UpdateUser(ctx, target); err != nil {
 		return err
 	}
-	sessions, err := tx.DeleteUserSessions(ctx, target.ID, "")
-	if err != nil {
-		return err
-	}
-	slices.Sort(sessions)
-	actor := eventActor(a)
-	j.add(Event{Kind: EventOIDCUnlinked, At: s.now(), UserID: target.ID, Actor: actor})
-	s.addRevoked(j, target.ID, sessions, actor)
+	j.lead(Event{Kind: EventOIDCUnlinked, At: s.now(), UserID: target.ID, Actor: eventActor(a)})
 	return nil
 }
 

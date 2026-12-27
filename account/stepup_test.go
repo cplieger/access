@@ -219,7 +219,7 @@ func TestStepUpLimitsAccountAndDevice(t *testing.T) {
 
 func TestStepUpPasswordLoginDisabled(t *testing.T) {
 	t.Parallel()
-	p := newPW(t, pwOptions{rules: func() account.Rules { return account.Rules{DisablePasswordLogin: true} }})
+	p := newPW(t, pwOptions{rules: func() account.Rules { return account.Rules{DisablePasswordLogin: true, SecondFactorOptional: true} }})
 	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 	pr, token := p.signedInVia(t, u, access.MethodPasskey)
 	if _, err := p.stepUp(t.Context(), localClient, pr, goodPassword); !errors.Is(err, account.ErrPasswordLoginDisabled) {

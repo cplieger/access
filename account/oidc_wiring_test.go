@@ -343,7 +343,7 @@ func TestProvisionName_OIDCCore5_1(t *testing.T) {
 func TestOIDCRefusedWhileClaimUnset(t *testing.T) {
 	t.Parallel()
 	rig := newOIDCRig(t, accesstest.IdPOptions{})
-	held := account.Rules{RequireSecondFactor: true, Provisioning: account.Provisioning{Enabled: true}}
+	held := account.Rules{Provisioning: account.Provisioning{Enabled: true}}
 	claim := account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}
 	set := held
 	set.OIDCMultiFactor = claim

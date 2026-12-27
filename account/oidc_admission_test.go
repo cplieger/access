@@ -348,8 +348,10 @@ func TestProvisioningUnderSingleUser(t *testing.T) {
 			t.Parallel()
 			var on atomic.Bool
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{
-				rules: func() account.Rules { return account.Rules{Provisioning: account.Provisioning{Enabled: on.Load()}} },
-				edit:  func(c *account.Config) { c.Policy = pol },
+				rules: func() account.Rules {
+					return account.Rules{Provisioning: account.Provisioning{Enabled: on.Load()}, SecondFactorOptional: true}
+				},
+				edit: func(c *account.Config) { c.Policy = pol },
 			})
 			mustOwner(t, f.mem, "owner")
 			cb := f.signInFlow(t)

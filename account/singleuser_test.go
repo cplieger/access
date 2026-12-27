@@ -81,8 +81,7 @@ func TestSingleUserDeclarationReadOnce(t *testing.T) {
 // TestNewSingleUserStore: a single-user
 // store with users fits only with exactly one enabled account, an admin;
 // otherwise New refuses with one error naming what it found and one
-// repair, matching ErrNoOwner when no enabled account is an admin. A
-// fitting store leaves one owner flag, journalled by "migration".
+// repair, matching ErrNoOwner when no enabled account is an admin.
 func TestNewSingleUserStore(t *testing.T) {
 	t.Parallel()
 	admin := func(name string, enabled bool) access.User {
@@ -118,62 +117,6 @@ func TestNewSingleUserStore(t *testing.T) {
 			}
 		})
 	}
-	for _, tc := range []struct {
-		name  string
-		owner access.User
-	}{
-		{name: "oidc_only_admin", owner: access.User{Username: "a", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "s"}}},
-		{name: "password_admin", owner: access.User{Username: "a", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			f := newFixture(t, options{edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
-			storeUser(t, f.mem, tc.owner)
-			if _, err := restart(t, f); err != nil {
-				t.Fatalf("New = %v", err)
-			}
-			entries := ownerEntries(t, f.mem)
-			if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"a"}) || len(entries) != 1 || entries[0].Detail != "" {
-				t.Errorf("owners %v, entries %+v; want a marked with one plain owner_set", got, entries)
-			}
-		})
-	}
-	t.Run("disabled_owner_flag", func(t *testing.T) {
-		t.Parallel()
-		fs := newFaultStore()
-		f := newFixture(t, options{store: fs, edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
-		old := storeUser(t, f.mem, access.User{Username: "old", Role: access.RoleAdmin, Owner: true, PasswordHash: someHash, CreatedAt: t0})
-		now := storeUser(t, f.mem, access.User{Username: "now", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0.Add(time.Hour)})
-		svc, err := restart(t, f)
-		if err != nil {
-			t.Fatalf("New = %v", err)
-		}
-		if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"now"}) {
-			t.Errorf("owners = %v, want the enabled admin alone", got)
-		}
-		var got []string
-		for _, e := range ownerEntries(t, f.mem) {
-			if e.Event.Actor.OutOfBand == "migration" {
-				got = append(got, string(e.Event.Kind)+":"+map[int64]string{old.ID: "old", now.ID: "now"}[e.Event.UserID])
-			}
-		}
-		slices.Sort(got)
-		if !slices.Equal(got, []string{"owner_removed:old", "owner_set:now"}) {
-			t.Errorf("migration entries = %v, want owner_removed for old and owner_set for now", got)
-		}
-		if u, err := svc.Owner(t.Context()); err != nil || u.ID != now.ID {
-			t.Errorf("Owner = %v, %v; want now", u, err)
-		}
-		fs.resetRecord()
-		before := len(logOf(t, f.mem))
-		if _, err := restart(t, f); err != nil {
-			t.Fatalf("second New = %v", err)
-		}
-		// New's failure-record sweep writes on every start; no user row may.
-		if ws := writesOf(fs); slices.Contains(ws, "UpdateUser") || len(logOf(t, f.mem)) != before {
-			t.Errorf("a second start wrote %v and journalled %d entries, want no user write and no entry", ws, len(logOf(t, f.mem))-before)
-		}
-	})
 }
 
 // TestServiceOwner: Owner answers the one enabled
@@ -184,11 +127,11 @@ func TestServiceOwner(t *testing.T) {
 	t.Parallel()
 	setUp := func(t *testing.T) (*fixture, *access.User) {
 		t.Helper()
-		f := newFixture(t, options{rules: noSetupToken, edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
+		f := newFixture(t, options{edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
 		if u, err := f.svc.Owner(t.Context()); !errors.Is(err, account.ErrNotFound) || u != nil {
 			t.Errorf("Owner before setup = %v, %v; want ErrNotFound and no user", u, err)
 		}
-		in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}))
+		in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, tokened(t, f.svc, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)})))
 		if err != nil {
 			t.Fatalf("SetupWithPassword = %v", err)
 		}
@@ -215,18 +158,21 @@ func TestServiceOwner(t *testing.T) {
 		}
 		second := storeUser(t, f.mem, access.User{Username: "second", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
 		u, err := f.svc.Owner(t.Context())
-		if u != nil || !errors.Is(err, account.ErrNoOwner) || !strings.Contains(err.Error(), "restart") {
-			t.Errorf("Owner = %v, %v; want the restart error matching ErrNoOwner", u, err)
+		if u != nil || !errors.Is(err, account.ErrNoOwner) || !strings.Contains(err.Error(), "owner flag") {
+			t.Errorf("Owner = %v, %v; want the owner flag's store repair, matching ErrNoOwner", u, err)
 		}
 		if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"owner"}) {
 			t.Errorf("Owner wrote: owners are %v", got)
 		}
-		svc, err := restart(t, f)
-		if err != nil {
-			t.Fatalf("New = %v", err)
+		if _, err := restart(t, f); !errors.Is(err, account.ErrNoOwner) {
+			t.Fatalf("New = %v, want the same refusal", err)
 		}
-		if u, err := svc.Owner(t.Context()); err != nil || u.ID != second.ID {
-			t.Errorf("Owner after a restart = %v, %v; want the second admin", u, err)
+		second.Owner = true
+		if err := f.mem.UpdateUser(t.Context(), second); err != nil {
+			t.Fatalf("UpdateUser: %v", err)
+		}
+		if u, err := f.svc.Owner(t.Context()); err != nil || u.ID != second.ID {
+			t.Errorf("Owner once the flag is set = %v, %v; want the second admin", u, err)
 		}
 	})
 	t.Run("multi_user", func(t *testing.T) {
@@ -277,7 +223,7 @@ type appWorld struct {
 func newAppWorld(t *testing.T, pol account.Policy) *appWorld {
 	t.Helper()
 	w := &appWorld{fs: newFaultStore()}
-	w.rules.Store(&account.Rules{})
+	w.rules.Store(&account.Rules{SecondFactorOptional: true})
 	w.oidcFixture = newOIDCFixture(t, rigFor(t, "owner-subject"), pwOptions{
 		store: w.fs,
 		rules: func() account.Rules { return *w.rules.Load() },
@@ -415,8 +361,8 @@ func rowCreatingAccounts(t *testing.T, ap appPolicy) {
 
 // rowSetup: first setup creates the owner under every Policy.
 func rowSetup(t *testing.T, ap appPolicy) {
-	f := newFixture(t, options{rules: noSetupToken, edit: func(c *account.Config) { c.Policy = ap.policy }})
-	in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}))
+	f := newFixture(t, options{edit: func(c *account.Config) { c.Policy = ap.policy }})
+	in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, tokened(t, f.svc, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)})))
 	if err != nil {
 		t.Fatalf("SetupWithPassword = %v", err)
 	}
@@ -439,7 +385,7 @@ func rowReadingTheOwner(t *testing.T, ap appPolicy) {
 }
 
 // rowOwnerMarking: over two enabled admins and no flag, New refuses a
-// single-user store and marks a multi-user store's earliest admin.
+// single-user store and starts a multi-user one marking nobody.
 func rowOwnerMarking(t *testing.T, ap appPolicy) {
 	f := newFixture(t, options{edit: func(c *account.Config) { c.Policy = ap.policy }})
 	storeUser(t, f.mem, access.User{Username: "a", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
@@ -449,8 +395,8 @@ func rowOwnerMarking(t *testing.T, ap appPolicy) {
 	switch {
 	case ap.single && (err == nil || !strings.Contains(err.Error(), "2 enabled accounts") || len(owners) != 0):
 		t.Errorf("New = %v, owners %v; want the store refused and nobody marked", err, owners)
-	case !ap.single && (err != nil || !slices.Equal(owners, []string{"a"})):
-		t.Errorf("New = %v, owners %v; want a marked", err, owners)
+	case !ap.single && (err != nil || len(owners) != 0):
+		t.Errorf("New = %v, owners %v; want it started and nobody marked", err, owners)
 	}
 }
 
@@ -489,14 +435,14 @@ func requireRulesRefused(t *testing.T, ap appPolicy, r account.Rules, field stri
 
 // rowProvisioning: provisioning is refused by the kept declaration.
 func rowProvisioning(t *testing.T, ap appPolicy) {
-	requireRulesRefused(t, ap, account.Rules{Provisioning: account.Provisioning{Enabled: true}}, "Provisioning")
+	requireRulesRefused(t, ap, account.Rules{Provisioning: account.Provisioning{Enabled: true}, SecondFactorOptional: true}, "Provisioning")
 }
 
 // rowRegistration: either registration mode is refused by
 // the kept declaration.
 func rowRegistration(t *testing.T, ap appPolicy) {
 	for _, mode := range []account.RegistrationMode{account.RegistrationOpen, account.RegistrationApproval} {
-		requireRulesRefused(t, ap, account.Rules{Registration: mode}, "Registration")
+		requireRulesRefused(t, ap, account.Rules{Registration: mode, SecondFactorOptional: true}, "Registration")
 	}
 }
 
@@ -539,7 +485,7 @@ func rowSingleUser(t *testing.T, ap appPolicy) {
 func rowAnonymousBounds(t *testing.T, ap appPolicy) {
 	w := newAppWorld(t, ap.policy)
 	plain := plainClientOf()
-	w.rules.Store(&account.Rules{Registration: account.RegistrationOpen})
+	w.rules.Store(&account.Rules{Registration: account.RegistrationOpen, SecondFactorOptional: true})
 	st, err := w.svc.State(t.Context(), plain)
 	switch {
 	case ap.single && err == nil:
@@ -547,7 +493,7 @@ func rowAnonymousBounds(t *testing.T, ap appPolicy) {
 	case !ap.single && (err != nil || st.Registration != account.RegistrationOpen):
 		t.Errorf("State.Registration = %s, %v; want open", st.Registration, err)
 	}
-	w.rules.Store(&account.Rules{})
+	w.rules.Store(&account.Rules{SecondFactorOptional: true})
 	applied := w.svc.ApplySSO(t.Context(), socket, account.SSOOnly)
 	st, err = w.svc.State(t.Context(), plain)
 	if err != nil {
@@ -562,15 +508,15 @@ func rowAnonymousBounds(t *testing.T, ap appPolicy) {
 }
 
 // rowSameEverywhere: the rows the table marks the same answer alike under
-// every Policy: RequireSecondFactor with its OIDCMultiFactor claim, for an
+// every Policy: the second-factor rule with its OIDCMultiFactor claim, for an
 // owner holding a password and TOTP, and OIDCAdmission, are valid
 // settings, TOTP stays an owner's choice, and the owner mints its own key.
 func rowSameEverywhere(t *testing.T, ap appPolicy) {
 	w := newAppWorld(t, ap.policy)
 	storeTOTP(t, w.mem, w.owner)
 	for name, r := range map[string]account.Rules{
-		"require_second_factor": {RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, OIDCMultiFactor: account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}},
-		"oidc_admission":        {OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}},
+		"require_second_factor": {HTTPSOrigin: testHTTPSOrigin, OIDCMultiFactor: account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}},
+		"oidc_admission":        {OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}, SecondFactorOptional: true},
 	} {
 		if err := w.svc.CheckRules(t.Context(), r); err != nil {
 			t.Errorf("CheckRules(%s) = %v, want nil", name, err)
@@ -632,15 +578,21 @@ func TestPolicyRowsSingleAndMulti(t *testing.T) {
 		t.Parallel()
 		s := newAppWorld(t, account.SingleOwnerPolicy{})
 		storeTOTP(t, s.mem, s.owner)
-		refusedFor(t, "single: the owner's reset", s.svc.ResetSecondFactor(t.Context(), account.As(s.ownerP), s.extra.ID), account.ReasonOutOfBandOnly)
-		allowed(t, "single: an out-of-band reset of the owner", s.svc.ResetSecondFactor(t.Context(), socket, s.owner.ID))
+		_, err := s.svc.ResetSecondFactor(t.Context(), account.As(s.ownerP), s.extra.ID)
+		refusedFor(t, "single: the owner's reset", err, account.ReasonOutOfBandOnly)
+		_, err = s.svc.ResetSecondFactor(t.Context(), socket, s.owner.ID)
+		allowed(t, "single: an out-of-band reset of the owner", err)
 		m, bob, carol := multiWorld(t)
 		storeTOTP(t, m.mem, bob.User)
 		storeTOTP(t, m.mem, m.owner)
-		refusedFor(t, "multi: the owner's reset of bob", m.svc.ResetSecondFactor(t.Context(), account.As(m.ownerP), bob.User.ID), account.ReasonOutOfBandOnly)
-		refusedFor(t, "multi: an admin's reset of the owner", m.svc.ResetSecondFactor(t.Context(), account.As(carol), m.owner.ID), account.ReasonOutOfBandOnly)
-		allowed(t, "multi: an out-of-band reset of bob", m.svc.ResetSecondFactor(t.Context(), socket, bob.User.ID))
-		allowed(t, "multi: an out-of-band reset of the owner", m.svc.ResetSecondFactor(t.Context(), socket, m.owner.ID))
+		_, err = m.svc.ResetSecondFactor(t.Context(), account.As(m.ownerP), bob.User.ID)
+		refusedFor(t, "multi: the owner's reset of bob", err, account.ReasonOutOfBandOnly)
+		_, err = m.svc.ResetSecondFactor(t.Context(), account.As(carol), m.owner.ID)
+		refusedFor(t, "multi: an admin's reset of the owner", err, account.ReasonOutOfBandOnly)
+		_, err = m.svc.ResetSecondFactor(t.Context(), socket, bob.User.ID)
+		allowed(t, "multi: an out-of-band reset of bob", err)
+		_, err = m.svc.ResetSecondFactor(t.Context(), socket, m.owner.ID)
+		allowed(t, "multi: an out-of-band reset of the owner", err)
 	})
 	t.Run("delete_disable_demote", func(t *testing.T) {
 		t.Parallel()

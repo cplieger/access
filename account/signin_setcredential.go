@@ -26,7 +26,7 @@ func (s *Service) setCredentialTicket(ticket access.Secret, c Client) (opRules, 
 }
 
 // SetCredentialPassword completes ticket's NextSetCredential step with a
-// password the user chose: with Rules.RequireSecondFactor off it writes it and
+// password the user chose: with Rules.SecondFactorOptional set it writes it and
 // answers CredentialSet; on, it writes nothing and puts a NextEnrol sign-in
 // holding it in the ticket's place. Refusals, in order: stepTicket's; no live
 // NextSetCredential ticket, access.ErrTokenInvalid; password not listed or
@@ -54,7 +54,7 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 		},
 		in: func(tx Tx) (*access.User, error) { return s.ticketUserIn(ctx, tx, &entry) },
 		pend: func(tx Tx, _ *journal, u *access.User, _ error) (*pending, error, error) {
-			if !r.RequireSecondFactor {
+			if r.SecondFactorOptional {
 				return nil, nil, nil
 			}
 			return s.stagePassword(ctx, tx, r, &entry, u, hash)
@@ -132,7 +132,7 @@ func (s *Service) writeChosenIn(ctx context.Context, tx Tx, j *journal, u *acces
 	if err := s.rebindIn(ctx, tx, j, u, access.MethodPassword, actor); err != nil {
 		return err
 	}
-	j.add(Event{Kind: EventPasswordSet, At: s.now(), UserID: u.ID, Method: access.MethodPassword, Actor: actor})
+	j.lead(Event{Kind: EventPasswordSet, At: s.now(), UserID: u.ID, Method: access.MethodPassword, Actor: actor})
 	return nil
 }
 
@@ -190,7 +190,7 @@ func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticke
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	creds, err := s.storedPasskeys(ctx, u)
+	creds, err := s.storedPasskeys(ctx, u, set.ID)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -208,7 +208,7 @@ func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticke
 
 // SetCredentialPasskeyFinish completes the NextSetCredential step
 // ceremonyID's ticket names by registering the passkey in body, with no
-// session, under either setting of Rules.RequireSecondFactor, since a
+// session, under either setting of Rules.SecondFactorOptional, since a
 // passkey meets it. An unknown, spent or expired ceremony is
 // access.ErrCeremonyInvalid; then SetCredentialPasskeyBegin's ticket
 // refusals, the limiter's, the registration's, ErrDuplicateCredential, and

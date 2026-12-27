@@ -21,8 +21,9 @@ type passwordPath struct {
 
 var passwordPaths = []passwordPath{
 	{name: "SetupWithPassword", arrange: func(t *testing.T, f *sfFixture) func(string) error {
+		tok := setupToken(t, f.svc)
 		return func(pw string) error {
-			_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "alice", Password: access.NewSecret(pw)})
+			_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: tok, Username: "alice", Password: access.NewSecret(pw)})
 			return err
 		}
 	}},
@@ -78,15 +79,15 @@ func aliceHash(t *testing.T, f *sfFixture) access.Hash {
 
 // passwordPathFixture is one path's world under the rules every path
 // shares: a forbidden word, the breach check failing closed against a fake
-// that reports breached, open registration and token-free setup.
+// that reports breached, and open registration.
 func passwordPathFixture(t *testing.T, wait time.Duration) *sfFixture {
 	t.Helper()
 	h := &hibp{breached: breachedPassword}
 	r := account.Rules{
-		ForbiddenWords:     []string{"grelot"},
-		Breach:             account.BreachFailClosed,
-		Registration:       account.RegistrationOpen,
-		SetupTokenRequired: tokenless,
+		ForbiddenWords:       []string{"grelot"},
+		Breach:               account.BreachFailClosed,
+		Registration:         account.RegistrationOpen,
+		SecondFactorOptional: true,
 	}
 	return newSF(t, r, pwOptions{wait: wait, edit: func(c *account.Config) { c.Breach = &http.Client{Transport: h} }})
 }

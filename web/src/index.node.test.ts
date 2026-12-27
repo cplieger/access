@@ -3,7 +3,7 @@ import * as auth from "./index.js";
 import type { LogActorView, LogClassView, LogEntryView, SecurityLogView } from "./index.js";
 
 // A consumer names the class through LogEntryView; it is Go's account.LogClasses().
-expectTypeOf<LogEntryView["class"]>().toEqualTypeOf<"change" | "session">();
+expectTypeOf<LogEntryView["class"]>().toEqualTypeOf<"change" | "session" | "refusal">();
 expectTypeOf<LogClassView["class"]>().toEqualTypeOf<LogEntryView["class"]>();
 expectTypeOf<SecurityLogView["entries"]>().toEqualTypeOf<readonly LogEntryView[]>();
 expectTypeOf<LogEntryView["actor"]>().toEqualTypeOf<LogActorView>();

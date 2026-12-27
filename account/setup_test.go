@@ -25,11 +25,6 @@ import (
 
 const goodPassword = "correct-horse-battery-7"
 
-// noSetupToken is a setup rule that asks no client for a token.
-func noSetupToken() account.Rules {
-	return account.Rules{SetupTokenRequired: func(context.Context, account.Client) bool { return false }}
-}
-
 // setupToken issues a setup token out of band.
 func setupToken(t testing.TB, svc *account.Service) access.Secret {
 	t.Helper()
@@ -40,10 +35,16 @@ func setupToken(t testing.TB, svc *account.Service) access.Secret {
 	return tok
 }
 
+// tokened is in carrying a setup token svc issued.
+func tokened(t testing.TB, svc *account.Service, in account.SetupPassword) account.SetupPassword {
+	t.Helper()
+	in.Token = setupToken(t, svc)
+	return in
+}
+
 var localClient = account.Client{
 	Peer:      netip.MustParseAddr("192.168.1.20"),
 	Via:       access.ViaDirect,
-	Host:      "nas.lan:8374",
 	UserAgent: "test-agent",
 	Secure:    true,
 }
@@ -74,11 +75,9 @@ func withBusyHasher(t *testing.T) func(*account.Config) {
 	return func(c *account.Config) { c.Hasher = h }
 }
 
-func tokenless(context.Context, account.Client) bool { return false }
-
 func rulesWith(edit func(*account.Rules)) func() account.Rules {
 	return func() account.Rules {
-		var r account.Rules
+		r := account.Rules{SecondFactorOptional: true}
 		edit(&r)
 		return r
 	}
@@ -107,7 +106,7 @@ func TestSetupOrderNoHashBeforeChecks(t *testing.T) {
 	in := account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}
 	t.Run("user_present", func(t *testing.T) {
 		t.Parallel()
-		f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = tokenless }), edit: withBusyHasher(t)})
+		f := newFixture(t, options{edit: withBusyHasher(t)})
 		mustUser(t, f.mem, "first", access.RoleAdmin)
 		if _, err := f.svc.SetupWithPassword(t.Context(), localClient, in); !errors.Is(err, account.ErrSetupComplete) {
 			t.Errorf("setup with a user present = %v, want ErrSetupComplete before any hash", err)
@@ -160,7 +159,7 @@ func TestSetupOrderNoHashBeforeChecks(t *testing.T) {
 	})
 	t.Run("refused_admission", func(t *testing.T) {
 		t.Parallel()
-		f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = tokenless }), edit: func(c *account.Config) {
+		f := newFixture(t, options{edit: func(c *account.Config) {
 			withBusyHasher(t)(c)
 			lc := ratelimit.DefaultConfig()
 			lc.Devices = access.NewEphemeralSealer()
@@ -176,13 +175,14 @@ func TestSetupOrderNoHashBeforeChecks(t *testing.T) {
 			res.Fail()
 			c.Limiter = l
 		}})
-		if _, err := f.svc.SetupWithPassword(t.Context(), localClient, in); !errors.Is(err, ratelimit.ErrRefused) {
+		if _, err := f.svc.SetupWithPassword(t.Context(), localClient, tokened(t, f.svc, in)); !errors.Is(err, ratelimit.ErrRefused) {
 			t.Errorf("setup from a refused IP = %v, want a ratelimit refusal before any hash", err)
 		}
 	})
 	t.Run("busy_hash_cancels", func(t *testing.T) {
 		t.Parallel()
-		f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = tokenless }), edit: withBusyHasher(t)})
+		f := newFixture(t, options{edit: withBusyHasher(t)})
+		in := tokened(t, f.svc, in)
 		for range 12 {
 			if _, err := f.svc.SetupWithPassword(t.Context(), localClient, in); !errors.Is(err, access.ErrHashBusy) {
 				t.Fatalf("setup under a held budget = %v, want access.ErrHashBusy", err)
@@ -194,8 +194,8 @@ func TestSetupOrderNoHashBeforeChecks(t *testing.T) {
 	})
 	t.Run("signs_in", func(t *testing.T) {
 		t.Parallel()
-		f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = tokenless })})
-		got, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "Owner", Password: access.NewSecret(goodPassword)}))
+		f := newFixture(t, options{})
+		got, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, tokened(t, f.svc, account.SetupPassword{Username: "Owner", Password: access.NewSecret(goodPassword)})))
 		if err != nil {
 			t.Fatalf("SetupWithPassword: %v", err)
 		}
@@ -209,9 +209,10 @@ func TestSetupOrderNoHashBeforeChecks(t *testing.T) {
 			t.Errorf("the setup session is not stored: %v, %t", err, found)
 		}
 		evs := f.events.all()
-		if len(evs) != 2 || evs[0].Kind != account.EventUserCreated || evs[0].UserID != got.User.ID || evs[0].Role != access.RoleAdmin ||
-			evs[1].Kind != account.EventSignedIn || evs[1].UserID != got.User.ID || evs[1].Method != access.MethodPassword {
-			t.Errorf("events = %+v, want EventUserCreated of the admin, then EventSignedIn", evs)
+		if len(evs) != 3 || evs[0].Kind != account.EventSetupTokenIssued ||
+			evs[1].Kind != account.EventUserCreated || evs[1].UserID != got.User.ID || evs[1].Role != access.RoleAdmin ||
+			evs[2].Kind != account.EventSignedIn || evs[2].UserID != got.User.ID || evs[2].Method != access.MethodPassword {
+			t.Errorf("events = %+v, want the token's issue, EventUserCreated of the admin, then EventSignedIn", evs)
 		}
 		st, err := f.svc.State(t.Context(), localClient)
 		if err != nil || st.SetupRequired || !st.PasswordLogin || st.Passkeys || st.OIDCProvider != "" {
@@ -220,44 +221,10 @@ func TestSetupOrderNoHashBeforeChecks(t *testing.T) {
 	})
 }
 
-func TestSetupProvenance(t *testing.T) {
-	t.Parallel()
-	var seen []account.Client
-	var mu sync.Mutex
-	// The app's predicate: a token whenever the resolver ignored a
-	// forwarding header or the client is public.
-	predicate := func(_ context.Context, c account.Client) bool {
-		mu.Lock()
-		seen = append(seen, c)
-		mu.Unlock()
-		return c.Via == access.ViaUntrustedForwarding || !c.IP().IsPrivate()
-	}
-	f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = predicate }), edit: withBusyHasher(t)})
-	in := account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}
-	forwarded := localClient
-	forwarded.Via = access.ViaUntrustedForwarding
-	if _, err := f.svc.SetupWithPassword(t.Context(), forwarded, in); !errors.Is(err, account.ErrSetupTokenRequired) {
-		t.Errorf("setup from a private peer with an ignored forwarding header = %v, want ErrSetupTokenRequired with no hash", err)
-	}
-	public := localClient
-	public.Peer = netip.MustParseAddr("203.0.113.9")
-	if _, err := f.svc.SetupWithPassword(t.Context(), public, in); !errors.Is(err, account.ErrSetupTokenRequired) {
-		t.Errorf("setup from a public IP = %v, want ErrSetupTokenRequired", err)
-	}
-	if _, err := f.svc.SetupWithPassword(t.Context(), localClient, in); !errors.Is(err, access.ErrHashBusy) {
-		t.Errorf("setup from a direct private peer = %v, want it past the token rule (to the held hash)", err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if len(seen) != 3 || !sameClient(seen[0], forwarded) || !sameClient(seen[1], public) || !sameClient(seen[2], localClient) {
-		t.Errorf("the predicate saw %+v, want exactly the three Clients", seen)
-	}
-}
-
 // sameClient compares every field of two Clients, the device cookie by its
 // revealed text.
 func sameClient(a, b account.Client) bool {
-	return a.ClientAddr == b.ClientAddr && a.Host == b.Host && a.UserAgent == b.UserAgent && a.Device.Reveal() == b.Device.Reveal()
+	return a.ClientAddr == b.ClientAddr && a.UserAgent == b.UserAgent && a.Device.Reveal() == b.Device.Reveal()
 }
 
 // patientHasher waits out a full hash budget, so concurrent setups on a
@@ -303,20 +270,10 @@ func TestConcurrentSetups(t *testing.T) {
 			t.Errorf("users = %d, want one owner", got)
 		}
 	}
-	t.Run("tokenless", func(t *testing.T) {
-		t.Parallel()
-		f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = tokenless }), edit: patientHasher(t)})
-		run(t, f, func(i int) account.SetupPassword {
-			return account.SetupPassword{Username: fmt.Sprintf("owner%d", i), Password: access.NewSecret(goodPassword)}
-		})
-	})
-	t.Run("tokened", func(t *testing.T) {
-		t.Parallel()
-		f := newFixture(t, options{edit: patientHasher(t)})
-		tok := issueSetupToken(t, f)
-		run(t, f, func(i int) account.SetupPassword {
-			return account.SetupPassword{Token: tok, Username: fmt.Sprintf("owner%d", i), Password: access.NewSecret(goodPassword)}
-		})
+	f := newFixture(t, options{edit: patientHasher(t)})
+	tok := issueSetupToken(t, f)
+	run(t, f, func(i int) account.SetupPassword {
+		return account.SetupPassword{Token: tok, Username: fmt.Sprintf("owner%d", i), Password: access.NewSecret(goodPassword)}
 	})
 }
 
@@ -465,7 +422,7 @@ func TestUsernameRuleEveryCreationPath(t *testing.T) {
 	}
 	paths := []path{
 		{name: "setup", create: func(t *testing.T, f *fixture, _ *oidcRig, name string) (*access.User, error) {
-			got, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: name, Password: access.NewSecret(goodPassword)}))
+			got, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, tokened(t, f.svc, account.SetupPassword{Username: name, Password: access.NewSecret(goodPassword)})))
 			return got.User, err
 		}},
 		{name: "admin_create", create: func(t *testing.T, f *fixture, _ *oidcRig, name string) (*access.User, error) {
@@ -497,7 +454,6 @@ func TestUsernameRuleEveryCreationPath(t *testing.T) {
 			t.Parallel()
 			rig := newOIDCRig(t, accesstest.IdPOptions{})
 			rules := rulesWith(func(r *account.Rules) {
-				r.SetupTokenRequired = tokenless
 				r.Provisioning = account.Provisioning{Enabled: true}
 			})
 			refused := p.refused
@@ -557,7 +513,8 @@ func TestUsernameRuleEveryCreationPath(t *testing.T) {
 
 func TestPasswordRuleBlocklist(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = tokenless; r.ForbiddenWords = []string{"examplesite"} })})
+	f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.ForbiddenWords = []string{"examplesite"} })})
+	tok := issueSetupToken(t, f)
 	for name, tc := range map[string]struct {
 		password, reason string
 	}{
@@ -566,7 +523,7 @@ func TestPasswordRuleBlocklist(t *testing.T) {
 		"username":  {password: "owner-owner-owner", reason: "contains_username"},
 		"forbidden": {password: "examplesite2026!", reason: "contains_forbidden_word"},
 	} {
-		_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(tc.password)})
+		_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: tok, Username: "owner", Password: access.NewSecret(tc.password)})
 		var pe *access.PasswordError
 		if !errors.As(err, &pe) || string(pe.Reason) != tc.reason {
 			t.Errorf("setup %s: error = %v, want *access.PasswordError{%s}", name, err, tc.reason)
@@ -777,8 +734,8 @@ func TestCreateUserOutOfBand(t *testing.T) {
 		}
 	})
 	t.Run("single_owner", func(t *testing.T) {
-		g := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = tokenless }), edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
-		if _, err := g.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}); err != nil {
+		g := newFixture(t, options{edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
+		if _, err := g.svc.SetupWithPassword(ctx, localClient, tokened(t, g.svc, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)})); err != nil {
 			t.Fatalf("setup under SingleOwnerPolicy: %v", err)
 		}
 		if _, err := g.svc.CreateUser(ctx, oob, account.NewUser{Username: "second"}); !errors.Is(err, account.ErrPolicyRefused) {
@@ -910,8 +867,8 @@ func TestSessionCapsAtCreation(t *testing.T) {
 					return tc.caps(ctx, c, m)
 				}
 			}
-			f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = tokenless; r.SessionCaps = caps })})
-			got, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}))
+			f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SessionCaps = caps })})
+			got, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, tokened(t, f.svc, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)})))
 			if err != nil {
 				t.Fatalf("SetupWithPassword: %v", err)
 			}
@@ -928,27 +885,5 @@ func TestSessionCapsAtCreation(t *testing.T) {
 				t.Errorf("SessionCaps calls = %+v, want one with the request's Client", calls)
 			}
 		})
-	}
-}
-
-func TestSetupNilAlwaysAsks(t *testing.T) {
-	t.Parallel()
-	loopback := account.Client{Peer: netip.MustParseAddr("127.0.0.1"), Via: access.ViaDirect, Host: "localhost", Secure: true}
-	f := newFixture(t, options{edit: withBusyHasher(t)})
-	in := account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}
-	if _, err := f.svc.SetupWithPassword(t.Context(), loopback, in); !errors.Is(err, account.ErrSetupTokenRequired) {
-		t.Errorf("setup with a nil SetupTokenRequired from loopback = %v, want ErrSetupTokenRequired with no hash", err)
-	}
-	g := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = account.Locality{}.TokenRequired })})
-	if _, err := g.svc.SetupWithPassword(t.Context(), loopback, in); !errors.Is(err, account.ErrSetupTokenRequired) {
-		t.Errorf("setup with the zero Locality from loopback = %v, want ErrSetupTokenRequired", err)
-	}
-	tok := issueSetupToken(t, g)
-	in.Token = tok
-	if _, err := g.svc.SetupWithPassword(t.Context(), loopback, in); err != nil {
-		t.Errorf("setup with its token = %v, want nil", err)
-	}
-	if _, err := g.svc.SetupWithPassword(t.Context(), loopback, in); !errors.Is(err, account.ErrSetupComplete) {
-		t.Errorf("a second setup = %v, want ErrSetupComplete", err)
 	}
 }

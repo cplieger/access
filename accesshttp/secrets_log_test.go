@@ -27,7 +27,7 @@ func TestNoSecretInLogsMounted(t *testing.T) {
 	e := newEnv(t, with(strictCookie, envOptions{
 		edit: func(c *account.Config) { c.AdminScope = scopeAdminName },
 		rules: func(r *account.Rules) {
-			r.SetupTokenRequired, r.Scopes = nil, []string{scopeAdminName}
+			r.Scopes = []string{scopeAdminName}
 		},
 	}))
 	var scan printcheck.Scan

@@ -227,6 +227,11 @@ func (f *faultStore) Update(_ context.Context, fn func(tx account.Tx) error) err
 	return f.commit(func(tx *memTx) error { return fn(tx) })
 }
 
+// View implements [account.Store] on the in-memory snapshot.
+func (f *faultStore) View(ctx context.Context, fn func(tx account.Tx) error) error {
+	return f.mem.View(ctx, fn)
+}
+
 func (f *faultStore) CleanupExpiredSessions(_ context.Context, now time.Time, timeouts access.SessionTimeouts, limit int) ([]access.SessionRef, error) {
 	switch {
 	case limit < 1:
@@ -353,6 +358,14 @@ func (f *faultStore) SetSSOMode(ctx context.Context, mode account.SSOMode) error
 	return f.commit(func(tx *memTx) error { return tx.SetSSOMode(ctx, mode) })
 }
 
+func (f *faultStore) SessionPolicy(ctx context.Context) (account.SessionPolicy, bool, error) {
+	return f.view().SessionPolicy(ctx)
+}
+
+func (f *faultStore) SetSessionPolicy(ctx context.Context, p account.SessionPolicy) error {
+	return f.commit(func(tx *memTx) error { return tx.SetSessionPolicy(ctx, p) })
+}
+
 func (f *faultStore) CreateSession(ctx context.Context, sess *access.Session) error {
 	return f.commit(func(tx *memTx) error { return tx.CreateSession(ctx, sess) })
 }
@@ -395,8 +408,8 @@ func (f *faultStore) CreatePasskey(ctx context.Context, p *access.PasskeyCredent
 	return f.commit(func(tx *memTx) error { return tx.CreatePasskey(ctx, p) })
 }
 
-func (f *faultStore) PasskeysByUserID(ctx context.Context, id int64) ([]access.PasskeyCredential, error) {
-	return f.view().PasskeysByUserID(ctx, id)
+func (f *faultStore) PasskeysByUserID(ctx context.Context, id int64, rpID string) ([]access.PasskeyCredential, error) {
+	return f.view().PasskeysByUserID(ctx, id, rpID)
 }
 
 func (f *faultStore) UpdatePasskeyAfterLogin(ctx context.Context, id int64, cred []byte, upd access.PasskeyLoginUpdate) error {
@@ -539,6 +552,10 @@ func (f *faultStore) PruneLog(ctx context.Context, p account.LogPrune) (int, err
 func (f *faultStore) LogStats(ctx context.Context) ([]account.LogClassStats, error) {
 	return f.view().LogStats(ctx)
 }
+
+func (f *faultStore) LogHead(ctx context.Context) (uint64, error) { return f.view().LogHead(ctx) }
+
+func (f *faultStore) EndHead(ctx context.Context) (uint64, error) { return f.view().EndHead(ctx) }
 
 // faultConfig is the ContractConfig over media that mk wraps: NewFaulty
 // returns every hook, and Reopen reopens the medium.

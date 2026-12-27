@@ -18,6 +18,9 @@ type allowance struct {
 	// state is generation<<allowanceUsedBits | slots taken, in one word so a
 	// return under an old generation can never touch the new interval.
 	state atomic.Uint64
+	// refused is one above the generation whose first refusal was
+	// reported, so firstRefusal is true once per generation.
+	refused atomic.Uint64
 }
 
 func newAllowance() *allowance {
@@ -57,6 +60,13 @@ func (a *allowance) give(gen uint64) {
 			return
 		}
 	}
+}
+
+// firstRefusal reports whether a refused take is the first since the
+// current generation began.
+func (a *allowance) firstRefusal() bool {
+	gen := a.state.Load()>>allowanceUsedBits + 1
+	return a.refused.Swap(gen) != gen
 }
 
 // reset refills every slot and starts a new generation.

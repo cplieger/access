@@ -147,12 +147,8 @@ func newAccountModel(t *testing.T, rt *rapid.T, rig *oidcRig) *accountModel {
 	}
 	o := keyOptions(options{
 		cookie: "model_session",
-		rules: func() account.Rules {
-			r := keyRules()
-			r.SetupTokenRequired = func(context.Context, account.Client) bool { return false }
-			return r
-		},
-		hooks: account.Hooks{WrapHasher: func(account.Hashing) account.Hashing { return modelHasher{} }},
+		rules:  keyRules,
+		hooks:  account.Hooks{WrapHasher: func(account.Hashing) account.Hashing { return modelHasher{} }},
 		edit: func(c *account.Config) {
 			c.Limiter = l
 			rig.withOIDC(c)
@@ -160,7 +156,7 @@ func newAccountModel(t *testing.T, rt *rapid.T, rig *oidcRig) *accountModel {
 	}, nil)
 	m := &accountModel{rt: rt, t: t, f: newFixture(t, o), limiter: l, users: map[int64]*modelUser{}, keys: map[int64]*modelKey{}}
 	pw := m.newPassword()
-	in, err := completed(m.f.svc.SetupWithPassword(m.t.Context(), localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(pw)}))
+	in, err := completed(m.f.svc.SetupWithPassword(m.t.Context(), localClient, account.SetupPassword{Token: setupToken(t, m.f.svc), Username: "owner", Password: access.NewSecret(pw)}))
 	if err != nil {
 		rt.Fatalf("SetupWithPassword = %v", err)
 	}

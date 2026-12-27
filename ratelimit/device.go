@@ -49,6 +49,16 @@ func (l *Limiter) DeviceCookie(acct Account, presented access.Secret) access.Sec
 	return l.sealDevice(acct, id, now)
 }
 
+// DeviceTrusted reports whether presented is a device cookie sealed for
+// acct and unexpired, whichever method the sign-in it came with used.
+func (l *Limiter) DeviceTrusted(acct Account, presented access.Secret) bool {
+	if acct.isZero() {
+		return false
+	}
+	_, ok := l.openDevice(acct, presented, l.now())
+	return ok
+}
+
 // openDevice returns the device ID of presented when it is a device cookie
 // sealed for acct and unexpired at now.
 func (l *Limiter) openDevice(acct Account, presented access.Secret, now time.Time) (id deviceID, ok bool) {

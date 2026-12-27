@@ -9,7 +9,8 @@ import (
 
 // UserStore holds the user records.
 type UserStore interface {
-	// CreateUser assigns user.ID. Errors: ErrUsernameTaken, ErrOIDCIdentityTaken.
+	// CreateUser stores user under the ID account set (rule 17). Errors:
+	// ErrIDTaken, ErrUsernameTaken, ErrOIDCIdentityTaken.
 	CreateUser(ctx context.Context, user *access.User) error
 	// CreateInitialUser creates user only while no user exists, atomically;
 	// otherwise ErrSetupComplete.
@@ -44,10 +45,11 @@ type SessionStore interface {
 	// LastIP included, and returns nil (rule 21).
 	UpdateSessionActivity(ctx context.Context, tokenHash access.Hash, act access.SessionActivity) error
 	// RotateSession writes rot.Next over the session (rot.UserID, rot.ID),
-	// atomically; Next keeps that ID and user, and the stored LastActivity
-	// and LastIP stay when the stored LastActivity is after Next's (rule 21).
-	// ErrNotFound when no session of that user has that ID, or when
-	// ExpectHash is non-zero and not Equal to the session's TokenHash.
+	// atomically; Next keeps that ID and user and may keep its TokenHash,
+	// and the stored LastActivity and LastIP stay when the stored
+	// LastActivity is after Next's (rule 21). ErrNotFound when no session
+	// of that user has that ID, or when ExpectHash is non-zero and not
+	// Equal to the session's TokenHash.
 	RotateSession(ctx context.Context, rot Rotation) error
 	UpdateSessionLabel(ctx context.Context, ref access.SessionRef, label string) error
 	DeleteSession(ctx context.Context, ref access.SessionRef) error
@@ -72,19 +74,23 @@ type PasskeyStore interface {
 	// CreatePasskey assigns cred.ID and refuses a credential ID registered
 	// to any user with ErrDuplicateCredential (WebAuthn L3 §7.1 step 26).
 	CreatePasskey(ctx context.Context, cred *access.PasskeyCredential) error
-	PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error)
+	// PasskeysByUserID returns userID's passkeys whose RPID equals rpID,
+	// and none registered under another relying party (rule 30).
+	PasskeysByUserID(ctx context.Context, userID int64, rpID string) ([]access.PasskeyCredential, error)
 	UpdatePasskeyAfterLogin(ctx context.Context, userID int64, credID []byte, upd access.PasskeyLoginUpdate) error
 	RenamePasskey(ctx context.Context, ref access.PasskeyRef, name string) error
 	DeletePasskey(ctx context.Context, ref access.PasskeyRef) error
-	// DeleteUserPasskeys returns the IDs it removed.
+	// DeleteUserPasskeys removes userID's passkeys under every relying
+	// party and returns the IDs it removed.
 	DeleteUserPasskeys(ctx context.Context, userID int64) ([]int64, error)
 }
 
 // KeyStore holds the API keys.
 type KeyStore interface {
-	// CreateAPIKey assigns key.ID and appends it to key.LineageIDs, which
-	// account sets to the minting key's path, or leaves empty for a key a
-	// session or an out-of-band actor mints (rule 17).
+	// CreateAPIKey stores key under the ID account set and appends that ID
+	// to key.LineageIDs, which account sets to the minting key's path, or
+	// leaves empty for a key a session or an out-of-band actor mints (rule
+	// 17). Errors: ErrIDTaken.
 	CreateAPIKey(ctx context.Context, key *access.Key) error
 	// APIKeyByHash finds the key whose KeyHash, or whose non-zero
 	// PreviousHash, equals hash, as its current record; a zero hash finds
@@ -159,6 +165,47 @@ type SSOModeStore interface {
 	SetSSOMode(ctx context.Context, mode SSOMode) error
 }
 
+// SessionPolicy is the session policy a [Service] last applied to the
+// store's sessions: the timeouts every live session's caps are at or below,
+// and whether the second-factor rule was on. access writes it; no setting of
+// the app carries it.
+type SessionPolicy struct {
+	Timeouts            access.SessionTimeouts
+	RequireSecondFactor bool
+}
+
+// SessionPolicyStore holds the one stored [SessionPolicy] and whether one
+// was ever set (rule 27).
+type SessionPolicyStore interface {
+	// SessionPolicy answers the zero SessionPolicy and set false until a
+	// SetSessionPolicy commits.
+	SessionPolicy(ctx context.Context) (p SessionPolicy, set bool, err error)
+	SetSessionPolicy(ctx context.Context, p SessionPolicy) error
+}
+
+// Install is the store's one install record: facts about the store as a
+// whole, written once at its first open.
+type Install struct {
+	// Epoch is opaque, drawn by account.New at the store's first open: 16
+	// bytes from crypto/rand as 32 lowercase hex characters, never changed
+	// after. A reader that sees it change treats every account and Seq it
+	// keyed state to as gone.
+	Epoch string
+	// KeyID is the id of the key file the store's sealed values are sealed
+	// under, as the app records it, at most 128 bytes; empty is none. access
+	// never interprets it.
+	KeyID string
+}
+
+// InstallStore holds the one stored [Install] and whether one was ever set
+// (rule 29).
+type InstallStore interface {
+	// Install answers the zero Install and set false until a SetInstall
+	// commits.
+	Install(ctx context.Context) (rec Install, set bool, err error)
+	SetInstall(ctx context.Context, rec Install) error
+}
+
 // AttributionStore holds the append-only key attribution records. It has
 // no update and no delete: a record goes only with its user, in
 // [UserStore.DeleteUser]'s cascade.
@@ -211,7 +258,9 @@ type FailureStore interface {
 // LogStore holds the append-only security log ([LogEntry]). It has no
 // update; entries leave only through PruneLog.
 type LogStore interface {
-	// AppendLog assigns e.Event.Seq and stores a deep copy (rule 22).
+	// AppendLog assigns e.Event.Seq, the next Seq with no gap, sets
+	// e.Event.Change to it when Change is 0, and stores a deep copy (rule
+	// 22).
 	AppendLog(ctx context.Context, e *LogEntry) error
 	// ListLog returns the entries with r.AfterSeq < Seq, and Seq <
 	// r.BeforeSeq when r.BeforeSeq is non-zero, in ascending Seq, or
@@ -226,13 +275,23 @@ type LogStore interface {
 	// LogStats returns one LogClassStats per class that has ever held an
 	// entry, in [LogClasses] order (rule 22).
 	LogStats(ctx context.Context) ([]LogClassStats, error)
+	// LogHead returns the largest Seq committed, held or pruned since; 0
+	// before any (rule 22).
+	LogHead(ctx context.Context) (uint64, error)
+	// EndHead returns the Seq of the last committed EventSessionRevoked or
+	// EventUserSessionsRevoked entry, held or pruned since; 0 before any
+	// (rule 22).
+	EndHead(ctx context.Context) (uint64, error)
 }
 
-// LogClassStats is one class's entry count and cap evictions.
+// LogClassStats is one class's entry count, cap evictions and prune mark.
 type LogClassStats struct {
 	Class   LogClass
 	Count   int    // entries the class holds now
 	Evicted uint64 // entries Keep prunes have removed, ever; never lowered
+	// PrunedThrough is the largest Seq any prune of the class removed, by
+	// Keep or Before; 0 before any, never lowered.
+	PrunedThrough uint64
 }
 
 // LogRange is one [LogStore.ListLog] call: an open Seq range, 0 BeforeSeq
@@ -263,6 +322,8 @@ type Tx interface {
 	SecondFactorStore
 	TemporaryPasswordStore
 	SSOModeStore
+	SessionPolicyStore
+	InstallStore
 	AttributionStore
 	FailureStore
 	LogStore
@@ -294,7 +355,6 @@ type Sweeper interface {
 
 // Store is everything account reads and writes.
 type Store interface {
-	Tx
 	Sweeper
 	// Update runs fn in one serialisable read-write transaction. fn's nil
 	// return commits every write durably and at once; an error or a panic
@@ -304,4 +364,8 @@ type Store interface {
 	// so a burst of counted sign-ins costs one publish, not one each; fn may
 	// then run more than once, and only its last run's writes count (rule 5).
 	Update(ctx context.Context, fn func(tx Tx) error) error
+	// View runs fn in one read-only transaction over a snapshot of the
+	// last committed state and returns fn's error; a write through tx
+	// fails and changes nothing (rule 28).
+	View(ctx context.Context, fn func(tx Tx) error) error
 }

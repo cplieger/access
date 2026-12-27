@@ -171,7 +171,7 @@ func (s *Service) admitCount(ctx context.Context, res *ratelimit.Reservation, sl
 		if gen, ok = s.allowance.take(); !ok {
 			permit.Release()
 			res.Cancel()
-			return nil, &ratelimit.RefusedError{Dimension: "untrusted", RetryAfter: untrustedRetry}
+			return nil, &ratelimit.RefusedError{Dimension: "untrusted", RetryAfter: untrustedRetry, First: s.allowance.firstRefusal()}
 		}
 	}
 	if s.hooks.admitted != nil {

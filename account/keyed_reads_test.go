@@ -10,14 +10,15 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
 // looseStore answers a read by key with the record stored under another
 // key, as a store doing a prefix or collated lookup that matched another
-// row: a read by hash outside an Update for the hashes in reads, inside one
-// for those in tx, and a user read by name or identity, in or out of one,
-// for those in names and links.
+// row: a read by hash in a View, or by the Authenticator outside one, for
+// the hashes in reads, inside an Update for those in tx, and a user read by
+// name or identity in either for those in names and links.
 type looseStore struct {
 	account.Store
 	reads, tx map[access.HashKey]access.Hash
@@ -74,14 +75,6 @@ func (s *looseStore) link(id access.OIDCIdentity) access.OIDCIdentity {
 	return id
 }
 
-func (s *looseStore) UserByUsername(ctx context.Context, name string) (*access.User, bool, error) {
-	return s.Store.UserByUsername(ctx, s.name(name))
-}
-
-func (s *looseStore) UserByOIDC(ctx context.Context, id access.OIDCIdentity) (*access.User, bool, error) {
-	return s.Store.UserByOIDC(ctx, s.link(id))
-}
-
 // answerRead and answerInTx make the store answer a read of from with the
 // record stored under to.
 func (s *looseStore) answerRead(from, to access.Hash) { s.set(s.reads, from, to) }
@@ -103,21 +96,24 @@ func (s *looseStore) redirect(m map[access.HashKey]access.Hash, h access.Hash) a
 }
 
 func (s *looseStore) SessionByHash(ctx context.Context, h access.Hash) (*access.Session, bool, error) {
-	return s.Store.SessionByHash(ctx, s.redirect(s.reads, h))
-}
-
-func (s *looseStore) OneTimeTokenByHash(ctx context.Context, h access.Hash) (access.OneTimeToken, bool, error) {
-	return s.Store.OneTimeTokenByHash(ctx, s.redirect(s.reads, h))
+	return accesstest.Direct(s.Store).SessionByHash(ctx, s.redirect(s.reads, h))
 }
 
 func (s *looseStore) Update(ctx context.Context, fn func(account.Tx) error) error {
 	s.updates.Add(1)
-	return s.Store.Update(ctx, func(tx account.Tx) error { return fn(looseTx{Tx: tx, s: s}) })
+	return s.Store.Update(ctx, func(tx account.Tx) error { return fn(looseTx{Tx: tx, s: s, hashes: s.tx}) })
 }
 
+func (s *looseStore) View(ctx context.Context, fn func(account.Tx) error) error {
+	return s.Store.View(ctx, func(tx account.Tx) error { return fn(looseTx{Tx: tx, s: s, hashes: s.reads}) })
+}
+
+// looseTx redirects a read by hash through hashes: tx inside an Update,
+// reads inside a View.
 type looseTx struct {
 	account.Tx
-	s *looseStore
+	s      *looseStore
+	hashes map[access.HashKey]access.Hash
 }
 
 func (t looseTx) UserByUsername(ctx context.Context, name string) (*access.User, bool, error) {
@@ -129,15 +125,15 @@ func (t looseTx) UserByOIDC(ctx context.Context, id access.OIDCIdentity) (*acces
 }
 
 func (t looseTx) SessionByHash(ctx context.Context, h access.Hash) (*access.Session, bool, error) {
-	return t.Tx.SessionByHash(ctx, t.s.redirect(t.s.tx, h))
+	return t.Tx.SessionByHash(ctx, t.s.redirect(t.hashes, h))
 }
 
 func (t looseTx) OneTimeTokenByHash(ctx context.Context, h access.Hash) (access.OneTimeToken, bool, error) {
-	return t.Tx.OneTimeTokenByHash(ctx, t.s.redirect(t.s.tx, h))
+	return t.Tx.OneTimeTokenByHash(ctx, t.s.redirect(t.hashes, h))
 }
 
 func (t looseTx) ConsumeOneTimeToken(ctx context.Context, h access.Hash, now time.Time) (access.OneTimeToken, bool, error) {
-	return t.Tx.ConsumeOneTimeToken(ctx, t.s.redirect(t.s.tx, h), now)
+	return t.Tx.ConsumeOneTimeToken(ctx, t.s.redirect(t.hashes, h), now)
 }
 
 // bobPassword is bob's own password, which alice's name must not sign in.
@@ -149,7 +145,7 @@ func putToken(t *testing.T, s account.Store, plain access.Secret, purpose access
 	t.Helper()
 	now := time.Now()
 	h := tokenHashOf(plain)
-	if err := s.CreateOneTimeToken(t.Context(), access.OneTimeToken{Hash: h, Purpose: purpose, Role: role, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := accesstest.Direct(s).CreateOneTimeToken(t.Context(), access.OneTimeToken{Hash: h, Purpose: purpose, Role: role, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
 	return h
@@ -158,7 +154,7 @@ func putToken(t *testing.T, s account.Store, plain access.Secret, purpose access
 // tokenKept fails t unless a live token is stored under h.
 func tokenKept(t *testing.T, s account.Store, h access.Hash, what string) {
 	t.Helper()
-	if _, found, err := s.OneTimeTokenByHash(t.Context(), h); err != nil || !found {
+	if _, found, err := accesstest.Direct(s).OneTimeTokenByHash(t.Context(), h); err != nil || !found {
 		t.Errorf("%s after the refusal: found %t, %v; want it kept", what, found, err)
 	}
 }
@@ -166,7 +162,7 @@ func tokenKept(t *testing.T, s account.Store, h access.Hash, what string) {
 // noUser fails t when name is a stored user.
 func noUser(t *testing.T, s account.Store, name string) {
 	t.Helper()
-	if u, found, err := s.UserByUsername(t.Context(), name); err != nil || found {
+	if u, found, err := accesstest.Direct(s).UserByUsername(t.Context(), name); err != nil || found {
 		t.Errorf("user %s = %+v, %t, %v; want none", name, u, found, err)
 	}
 }

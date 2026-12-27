@@ -2,7 +2,6 @@ package account
 
 import (
 	"context"
-	"slices"
 
 	"github.com/cplieger/access"
 )
@@ -10,56 +9,58 @@ import (
 // ResetSecondFactor deletes userID's TOTP record and recovery code, with
 // their failure records, sessions and pending sign-ins, for an out-of-band
 // actor only (out_of_band_only before any store call), under
-// OpResetSecondFactor; the password, passkeys and keys stay. A Policy
+// OpResetSecondFactor; the password, passkeys and keys stay, and the counts
+// name the sessions it ended. A Policy
 // refusal answers before existence, a missing user or one holding neither
 // record is ErrNotFound, and an owner it would leave without the
 // break-glass path ErrOwnerNeedsBreakGlass (SetTemporaryPassword recovers
 // one), each writing nothing.
-func (s *Service) ResetSecondFactor(ctx context.Context, a Actor, userID int64) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) ResetSecondFactor(ctx context.Context, a Actor, userID int64) (RecoveryCounts, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	r, err := s.begin()
 	if err != nil {
-		return err
+		return RecoveryCounts{}, err
 	}
 	if oobErr := outOfBandOnly(OpResetSecondFactor, a); oobErr != nil {
-		return oobErr
+		return RecoveryCounts{}, oobErr
 	}
-	err = s.change(ctx, by(a), func(tx Tx, j *journal) error { return s.resetIn(ctx, tx, j, r, a, userID) })
-	if err == nil {
-		s.pending.dropUser(userID)
+	var counts RecoveryCounts
+	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
+		var resetErr error
+		counts, resetErr = s.resetIn(ctx, tx, j, r, a, userID)
+		return resetErr
+	})
+	if err != nil {
+		return RecoveryCounts{}, err
 	}
-	return err
+	s.pending.dropUser(userID)
+	return counts, nil
 }
 
 // resetIn is ResetSecondFactor's change: the Policy, existence, the
 // break-glass guard, then the deletions. A record kept dormant, by TOTP
 // unwired or off or by the SSO mode, is deleted like a usable one.
-func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64) (RecoveryCounts, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
 	target, err := s.adminTargetIn(ctx, tx, OpResetSecondFactor, a, userID)
 	if err != nil {
-		return err
+		return RecoveryCounts{}, err
 	}
 	held, err := secondFactorStoredIn(ctx, tx, userID)
 	if err != nil {
-		return err
+		return RecoveryCounts{}, err
 	}
 	if !held {
-		return refuse(ErrNotFound)
+		return RecoveryCounts{}, refuse(ErrNotFound)
 	}
 	if guardErr := s.guardBreakGlass(ctx, tx, r, target, access.MethodTOTP, access.MethodRecoveryCode); guardErr != nil {
-		return guardErr
+		return RecoveryCounts{}, guardErr
 	}
 	if delErr := s.deleteSecondFactorIn(ctx, tx, target); delErr != nil {
-		return delErr
+		return RecoveryCounts{}, delErr
 	}
-	sessions, err := tx.DeleteUserSessions(ctx, userID, "")
-	if err != nil {
-		return err
-	}
-	slices.Sort(sessions)
 	actor := eventActor(a)
-	j.add(Event{Kind: EventSecondFactorReset, At: s.now(), UserID: userID, Actor: actor})
-	s.addRevoked(j, userID, sessions, actor)
-	return nil
+	j.lead(Event{Kind: EventSecondFactorReset, At: s.now(), UserID: userID, Actor: actor})
+	sessions, err := s.endSessionsIn(ctx, tx, j, userID, "", actor)
+	return RecoveryCounts{Sessions: len(sessions)}, err
 }
 
 // deleteSecondFactorIn deletes u's TOTP record and recovery code with their

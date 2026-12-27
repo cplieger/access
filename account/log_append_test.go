@@ -230,7 +230,7 @@ func TestAppendLog(t *testing.T) {
 						a := tc.actor(t, f)
 						fs.refuseCall(read, errFault)
 						err := fs.Update(t.Context(), func(tx account.Tx) error {
-							bob := &access.User{Username: "bob", Role: access.RoleUser, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
+							bob := &access.User{ID: account.NewID(), Username: "bob", Role: access.RoleUser, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
 							if err := tx.CreateUser(t.Context(), bob); err != nil {
 								return err
 							}
@@ -325,9 +325,9 @@ func TestAppendLog(t *testing.T) {
 		var invalid atomic.Bool
 		f := newFixture(t, options{rules: func() account.Rules {
 			if invalid.Load() {
-				return account.Rules{Breach: account.BreachFailOpen}
+				return account.Rules{Breach: account.BreachFailOpen, SecondFactorOptional: true}
 			}
-			return account.Rules{}
+			return account.Rules{SecondFactorOptional: true}
 		}})
 		invalid.Store(true)
 		u := mustUser(t, f.mem, "alice", access.RoleUser)

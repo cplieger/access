@@ -48,7 +48,7 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 		actor := EventActor{SessionID: rot.session.ID, UserID: rot.session.UserID}
 		at := s.now()
 		j.addReenabled(cleared, a.ref, at, actor)
-		j.add(Event{Kind: EventSteppedUp, At: at, UserID: actor.UserID, Method: access.MethodPassword, SessionIDs: []string{rot.session.ID}, Actor: actor})
+		j.lead(Event{Kind: EventSteppedUp, At: at, UserID: actor.UserID, Method: access.MethodPassword, SessionIDs: []string{rot.session.ID}, Actor: actor})
 		return nil
 	})
 	if err != nil {
@@ -80,7 +80,7 @@ func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access
 	if modeErr := s.localAllowed(ctx, u); modeErr != nil {
 		return opRules{}, modeErr
 	}
-	return r, answer(s.refuseHeld(ctx, s.store, r, u))
+	return r, s.view(ctx, func(tx Tx) error { return s.refuseHeld(ctx, tx, r, u) })
 }
 
 // refuseHeld is a refused ErrSecondFactorHeld, read through tx, for a user

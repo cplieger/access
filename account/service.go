@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/cplieger/access/internal/nilcheck"
 	"github.com/cplieger/access/internal/scopetoken"
 	"github.com/cplieger/access/internal/sessionrule"
+	"github.com/cplieger/access/internal/warnlimit"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/keylock"
@@ -54,16 +56,27 @@ type Service struct {
 	hooks     testHooks
 	// failureKey is Config.FailureKey, masked; it is revealed only to build
 	// each failure-record HMAC, so no field holds the key or a keyed HMAC.
-	failureKey  access.Secret
-	adminScope  string
-	usersScope  string
-	keysScope   string
-	totp        TOTPConfig
+	failureKey access.Secret
+	adminScope string
+	usersScope string
+	keysScope  string
+	totp       TOTPConfig
+	// applied is the session policy the store records, as the last
+	// committed apply wrote or read it.
+	applied atomic.Pointer[SessionPolicy]
+	// held is the configured policy whose second-factor rule the last
+	// apply held off for an owner's missing break-glass path.
+	held        atomic.Pointer[SessionPolicy]
+	policyWarn  warnlimit.Limiter
+	heldLog     warnlimit.Limiter
 	interval    time.Duration
 	logMaxAge   time.Duration
 	logChanges  int
 	logSessions int
-	closed      atomic.Bool
+	logRefusals int
+	// applying serializes the applies of the session policy.
+	applying sync.Mutex
+	closed   atomic.Bool
 	// singleUser is Config.Policy.SingleUser() as New read it; no later
 	// answer of the Policy changes a rule.
 	singleUser bool
@@ -97,8 +110,8 @@ type testHooks struct {
 // 6750 scope-token or equals another, a SameSite=Strict session cookie
 // beside a wired OIDC, a negative CleanupInterval, MaxPending or Log* field
 // and a Rules() value checkRules refuses, each naming its field. It trims
-// the security log and sweeps the failure records, returning either's store
-// error, then sweeps until Shutdown.
+// the security log, sweeps the failure records and applies the session
+// policy, returning any one's store error, then sweeps until Shutdown.
 func New(ctx context.Context, cfg Config) (*Service, error) { //nolint:gocritic // hugeParam: a construction input, read once
 	return newService(ctx, cfg, testHooks{})
 }
@@ -130,6 +143,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		logMaxAge:     cmp.Or(cfg.LogMaxAge, DefaultLogMaxAge),
 		logChanges:    cmp.Or(cfg.LogMaxChanges, DefaultLogMaxChanges),
 		logSessions:   cmp.Or(cfg.LogMaxSessions, DefaultLogMaxSessions),
+		logRefusals:   cmp.Or(cfg.LogMaxRefusals, DefaultLogMaxRefusals),
 		done:          make(chan struct{}),
 		allowance:     newAllowance(),
 		names:         keylock.New(strings.Compare),
@@ -154,6 +168,9 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err := s.checkRules(rules); err != nil {
 		return nil, err
 	}
+	if err := s.drawEpoch(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.drainLog(ctx); err != nil {
 		return nil, err
 	}
@@ -163,21 +180,18 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err := s.checkStoredMode(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.markOwners(ctx, s.operationRules(rules.withDefaults())); err != nil {
+	if err := s.checkSoleOwner(ctx); err != nil {
 		return nil, err
 	}
-	sessionrule.Install(s.authn, s.secondFactorRequired, s.sweepExpired)
+	if _, err := s.applyPolicy(ctx, true); err != nil {
+		return nil, err
+	}
+	sessionrule.Install(s.authn, s.verifyPolicy, s.appliedRule)
 	sweepCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.cancel = cancel
 	go s.run(sweepCtx)
 	return s, nil
 }
-
-// secondFactorRequired is Rules.RequireSecondFactor as Config.Rules answers
-// now: the session verifier refuses, and the sweep ends, a session whose
-// sign-in proved no second factor while it holds. An invalid Rules value
-// still answers its flag, so a refusal never waits on a valid save.
-func (s *Service) secondFactorRequired() bool { return s.rulesFn().RequireSecondFactor }
 
 // validateScopes refuses a set scope that is not one scope-token, and two
 // equal set scopes.
@@ -256,7 +270,7 @@ func validateConfig(cfg Config) error { //nolint:gocritic // hugeParam: as New
 	for _, f := range []struct {
 		name string
 		v    int
-	}{{"LogMaxChanges", cfg.LogMaxChanges}, {"LogMaxSessions", cfg.LogMaxSessions}} {
+	}{{"LogMaxChanges", cfg.LogMaxChanges}, {"LogMaxSessions", cfg.LogMaxSessions}, {"LogMaxRefusals", cfg.LogMaxRefusals}} {
 		if f.v < 0 {
 			return fmt.Errorf("account: Config.%s must not be negative, got %d", f.name, f.v)
 		}
@@ -485,7 +499,7 @@ func (r *opRules) oidcOps() (wiring.OIDCOps, error) { return r.oidc, r.oidcOff }
 func (r *opRules) rpID() string { return r.passkeys.ID }
 
 // checkRules is Rules.Validate plus the rules Validate cannot see: a
-// breach mode needs Config.Breach, RequireSecondFactor a wired second
+// breach mode needs Config.Breach, the second-factor rule a wired second
 // factor (Config.TOTP or Config.Passkeys set), and the kept single-user
 // declaration refuses provisioning and registration.
 func (s *Service) checkRules(r Rules) error { //nolint:gocritic // hugeParam: as Rules.Validate
@@ -495,8 +509,8 @@ func (s *Service) checkRules(r Rules) error { //nolint:gocritic // hugeParam: as
 	switch {
 	case r.Breach != BreachOff && s.breach == nil:
 		return &RulesError{Field: "Breach", Reason: "a breach mode needs Config.Breach"}
-	case r.RequireSecondFactor && s.totp.Sealer == nil && !wiring.PasskeysWired(s.passkeys):
-		return &RulesError{Field: "RequireSecondFactor", Reason: "no second factor is wired: set Config.TOTP or Config.Passkeys"}
+	case !r.SecondFactorOptional && s.totp.Sealer == nil && !wiring.PasskeysWired(s.passkeys):
+		return &RulesError{Field: "SecondFactorOptional", Reason: "no second factor is wired: set Config.TOTP or Config.Passkeys"}
 	case r.Provisioning.Enabled && s.singleUser:
 		return &RulesError{Field: "Provisioning", Reason: "a single-user Policy admits no provisioned account"}
 	case r.Registration != RegistrationOff && s.singleUser:
@@ -531,6 +545,8 @@ func (s *Service) logCap(class LogClass) int {
 		return s.logChanges
 	case LogClassSession:
 		return s.logSessions
+	case LogClassRefusal:
+		return s.logRefusals
 	}
 	return 0
 }

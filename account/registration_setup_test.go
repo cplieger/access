@@ -75,7 +75,7 @@ func TestRegistrationNeedsOwnerSetup(t *testing.T) {
 		t.Run(fmt.Sprintf("after_setup_%s", mode), func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, regRules(mode, false), pwOptions{})
-			if _, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))); err != nil {
+			if _, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, tokened(t, f.svc, setupIn("owner")))); err != nil {
 				t.Fatalf("SetupWithPassword = %v", err)
 			}
 			if st, err := f.svc.State(t.Context(), localClient); err != nil || st.SetupRequired || st.Registration != mode {
@@ -90,7 +90,7 @@ func TestRegistrationNeedsOwnerSetup(t *testing.T) {
 }
 
 // removeUser deletes the user id from s.
-func removeUser(t *testing.T, s *accesstest.MemStore, id int64) {
+func removeUser(t *testing.T, s accesstest.DirectStore, id int64) {
 	t.Helper()
 	if err := s.DeleteUser(t.Context(), id); err != nil {
 		t.Fatalf("DeleteUser: %v", err)

@@ -18,7 +18,7 @@ func sessionFixture(t *testing.T, linked bool) (*oidcFixture, *access.User, acce
 	t.Helper()
 	strict := new(atomic.Bool)
 	f, u := linkFixture(t, pwOptions{rules: func() account.Rules {
-		var r account.Rules
+		r := account.Rules{SecondFactorOptional: true}
 		if strict.Load() {
 			r.OIDCAdmission = account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}
 		}

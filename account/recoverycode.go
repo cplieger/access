@@ -135,8 +135,11 @@ func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access
 	if modeErr := s.localAllowed(ctx, u); modeErr != nil {
 		return access.Secret{}, modeErr
 	}
-	if _, found, readErr := s.store.RecoveryCodeByUserID(ctx, u.ID); readErr != nil || !found {
-		return access.Secret{}, answer(foundOr(readErr, found))
+	if heldErr := s.view(ctx, func(tx Tx) error {
+		_, found, readErr := tx.RecoveryCodeByUserID(ctx, u.ID)
+		return foundOr(readErr, found)
+	}); heldErr != nil {
+		return access.Secret{}, heldErr
 	}
 	code, err := s.prepareRecoveryCode(ctx)
 	if err != nil {
@@ -176,7 +179,7 @@ func (s *Service) regenerateIn(ctx context.Context, tx Tx, j *journal, p access.
 	if writeErr := s.storeRecoveryCode(ctx, tx, j, cur, code, eventActor(As(p))); writeErr != nil {
 		return writeErr
 	}
-	j.add(Event{Kind: EventRecoveryCodeReplaced, At: s.now(), UserID: cur.ID, Actor: eventActor(As(p))})
+	j.lead(Event{Kind: EventRecoveryCodeReplaced, At: s.now(), UserID: cur.ID, Actor: eventActor(As(p))})
 	return nil
 }
 

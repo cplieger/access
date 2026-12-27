@@ -28,7 +28,7 @@ import (
 // does not run in parallel.
 func TestNoSecretInLogs(t *testing.T) {
 	defaults := capture.Default(t)
-	f := issueFixture(t, account.Rules{}, nil)
+	f := issueFixture(t, account.Rules{SecondFactorOptional: true}, nil)
 	ctx := t.Context()
 	var scan secretScan
 	other := clientAt(2)

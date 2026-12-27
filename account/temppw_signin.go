@@ -85,6 +85,6 @@ func (s *Service) useTemporaryIn(ctx context.Context, tx Tx, j *journal, u *acce
 	if err := tx.DeleteTemporaryPassword(ctx, u.ID); err != nil {
 		return err
 	}
-	j.add(Event{Kind: EventTemporaryPasswordUsed, At: s.now(), UserID: u.ID})
+	j.lead(Event{Kind: EventTemporaryPasswordUsed, At: s.now(), UserID: u.ID})
 	return nil
 }

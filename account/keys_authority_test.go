@@ -97,7 +97,7 @@ type recoveryWorld struct {
 
 func newRecoveryWorld(t *testing.T) *recoveryWorld {
 	t.Helper()
-	f := issueFixture(t, account.Rules{}, nil)
+	f := issueFixture(t, account.Rules{SecondFactorOptional: true}, nil)
 	w := &recoveryWorld{f: f, root: mustOwner(t, f.mem, "root"), second: mustOwner(t, f.mem, "second")}
 	w.admin = mustUser(t, f.mem, "admin", access.RoleAdmin)
 	w.alice = passwordUser(t, f.mem, f.hasher, "alice", goodPassword)

@@ -50,7 +50,13 @@ func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access
 		return proven{}, access.ErrHTTPSRequired
 	}
 	set, on := r.passkeyOps()
-	if !on || !passkeysAllowed(ctx, s.store, r.Rules, set.ID, u) {
+	allowed := false
+	if on {
+		if err := s.view(ctx, func(tx Tx) error { allowed = passkeysAllowed(ctx, tx, r.Rules, set.ID, u); return nil }); err != nil {
+			return proven{}, err
+		}
+	}
+	if !allowed {
 		return proven{}, ErrPasskeysUnavailable
 	}
 	now := s.now()
@@ -94,7 +100,7 @@ func (s *Service) heldWithout(ctx context.Context, tx Tx, r opRules, u *access.U
 			return held, err
 		}
 	}
-	if !r.RequireSecondFactor || u.PasswordHash.IsZero() {
+	if r.SecondFactorOptional || u.PasswordHash.IsZero() {
 		return false, nil
 	}
 	n, err := usablePasskeys(ctx, tx, r.Rules, r.rpID(), u, gone)
@@ -102,10 +108,10 @@ func (s *Service) heldWithout(ctx context.Context, tx Tx, r opRules, u *access.U
 }
 
 // guardSecondFactor is ErrLastSecondFactor's guard, inside tx: under
-// Rules.RequireSecondFactor, a removal of gone that leaves u, who holds a
+// the second-factor rule, a removal of gone that leaves u, who holds a
 // second factor now, none is refused.
 func (s *Service) guardSecondFactor(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) error { //nolint:gocritic // hugeParam: the operation's one Rules value
-	if !r.RequireSecondFactor {
+	if r.SecondFactorOptional {
 		return nil
 	}
 	held, err := s.secondFactorHeld(ctx, tx, r, u)

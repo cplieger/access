@@ -62,7 +62,7 @@ func TestOwnKeysByKey(t *testing.T) {
 		t.Parallel()
 		w := newOwnKeysWorld(t, options{}, nil, access.RoleAdmin, scopeKeys)
 		keys, err := w.f.svc.APIKeys(t.Context(), w.p)
-		if err != nil || len(keys) != 2 || keys[0].ID != w.key.ID || keys[1].ID != w.sibling.ID {
+		if err != nil || !slices.Equal(keyIDs(keys), slices.Sorted(slices.Values([]int64{w.key.ID, w.sibling.ID}))) {
 			t.Errorf("APIKeys = %+v, %v; want the key and its sibling by ID", keys, err)
 		}
 		if err := w.f.svc.RenameAPIKey(t.Context(), w.p, w.sibling.ID, "Deploy bot"); err != nil {

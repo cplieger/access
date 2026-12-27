@@ -19,13 +19,13 @@ type stateConfig struct {
 	passkeys   bool
 	oidc       bool
 	setupDone  bool // a user exists
-	rule       bool // Rules.RequireSecondFactor
+	rule       bool // the second-factor rule
 }
 
 func stateFixture(t *testing.T, sc stateConfig) *fixture {
 	t.Helper()
 	o := options{rules: func() account.Rules {
-		return account.Rules{DisablePasswordLogin: sc.noPassword, HTTPSOrigin: testHTTPSOrigin, RequireSecondFactor: sc.rule}
+		return account.Rules{DisablePasswordLogin: sc.noPassword, HTTPSOrigin: testHTTPSOrigin, SecondFactorOptional: !sc.rule}
 	}}
 	rp := newRP(t)
 	var provider *oidc.Provider
@@ -168,7 +168,7 @@ func TestStateRulesSwap(t *testing.T) {
 	var origin atomic.Value
 	origin.Store("https://first.example")
 	f := newFixture(t, options{rules: func() account.Rules {
-		return account.Rules{HTTPSOrigin: origin.Load().(string)}
+		return account.Rules{HTTPSOrigin: origin.Load().(string), SecondFactorOptional: true}
 	}})
 	plain := localClient
 	plain.Secure = false

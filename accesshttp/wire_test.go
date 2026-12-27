@@ -204,25 +204,25 @@ func TestViewsCarryEveryField(t *testing.T) {
 	logPage := account.LogPage{
 		Entries: []account.LogEntry{{
 			At: at(2), IP: netip.MustParseAddr("192.0.2.9"), Class: account.LogClassChange,
-			ActorLabel: "laptop", ActorUserAgent: "Firefox", ActorKeySuffix: "wxyz", Detail: "d",
+			ActorLabel: "laptop", ActorUserAgent: "Firefox", ActorKeySuffix: "wxyz", Detail: "d", Tag: "t",
 			Event: account.Event{
 				At: at(1), Kind: account.EventSSOModeChanged, Method: access.MethodPasskey, Role: access.RoleUser,
-				SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Seq: 11, Trusted: true,
+				SessionIDs: []string{"s1", "s2"}, AccountWide: true, KeptSessionID: "s3", KeyLabel: "deploy", Refusal: "login.failure", UserID: 7, KeyID: 5, PasskeyID: 2, Seq: 11, Change: 10, Trusted: true, Outside: true,
 				SSOMode: account.SSOOnly, PreviousSSOMode: account.SSOForLinked,
 				Actor: account.EventActor{SessionID: "sess", OutOfBand: "cli", UserID: 3, KeyID: 4},
 			},
 		}},
-		Classes: []account.LogClassStats{{Class: account.LogClassChange, Count: 6, Evicted: 8}},
+		Classes: []account.LogClassStats{{Class: account.LogClassChange, Count: 6, Evicted: 8, PrunedThrough: 9}},
 	}
 	wantLogPage := SecurityLogView{
 		Entries: []LogEntryView{{
-			Seq: 11, At: at(2), OccurredAt: at(1), Class: account.LogClassChange, Kind: "sso_mode_changed",
+			Seq: 11, Change: 10, Tag: "t", At: at(2), OccurredAt: at(1), Class: account.LogClassChange, Kind: "sso_mode_changed",
 			SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameForLinked,
 			IP: "192.0.2.9", Method: access.MethodPasskey, Role: access.RoleUser, Detail: "d",
-			SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Trusted: true,
+			SessionIDs: []string{"s1", "s2"}, AccountWide: true, KeptSessionID: "s3", KeyLabel: "deploy", Refusal: "login.failure", UserID: 7, KeyID: 5, PasskeyID: 2, Trusted: true, Outside: true,
 			Actor: LogActorView{SessionID: "sess", OutOfBand: "cli", Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz", UserID: 3, KeyID: 4},
 		}},
-		Classes: []LogClassView{{Class: account.LogClassChange, Count: 6, Evicted: 8}},
+		Classes: []LogClassView{{Class: account.LogClassChange, Count: 6, Evicted: 8, PrunedThrough: 9}},
 	}
 	for _, tc := range []struct {
 		got, want any
@@ -352,13 +352,13 @@ func TestViewsCarryEveryField(t *testing.T) {
 // of them: the golden fixture sets every field, so it cannot catch one.
 func TestLogEntryViewJSON(t *testing.T) {
 	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
-	e := account.LogEntry{At: at, Class: account.LogClassChange, Event: account.Event{At: at, Kind: account.EventPasswordChanged, Seq: 9}}
+	e := account.LogEntry{At: at, Class: account.LogClassChange, Event: account.Event{At: at, Kind: account.EventPasswordChanged, Seq: 9, Change: 9}}
 	b, err := json.Marshal(logEntryView(&e))
 	if err != nil {
 		t.Fatal(err)
 	}
 	keys := jsonKeys(t, b)
-	if got, want := slices.Sorted(maps.Keys(keys)), []string{"actor", "at", "class", "kind", "occurred_at", "seq"}; !slices.Equal(got, want) {
+	if got, want := slices.Sorted(maps.Keys(keys)), []string{"actor", "at", "change", "class", "kind", "occurred_at", "seq"}; !slices.Equal(got, want) {
 		t.Errorf("keys %q of %s, want %q", got, b, want)
 	}
 	if got := string(keys["actor"]); got != "{}" {
@@ -372,7 +372,7 @@ func TestSecurityLogViewJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"entries":[],"classes":[{"class":"change","count":0,"evicted":0},{"class":"session","count":0,"evicted":0}]}`
+	const want = `{"entries":[],"classes":[{"class":"change","count":0,"evicted":0,"pruned_through":0},{"class":"session","count":0,"evicted":0,"pruned_through":0}]}`
 	if string(b) != want {
 		t.Errorf("empty page encodes %s, want %s", b, want)
 	}

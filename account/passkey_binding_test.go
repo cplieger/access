@@ -19,7 +19,7 @@ import (
 // own. Once A is revoked its ceremony finishes on neither.
 func TestOwnedCeremonyBoundToSession(t *testing.T) {
 	t.Parallel()
-	f := newSF(t, account.Rules{}, pwOptions{})
+	f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 	// unchanged requires token's session to verify still: every finish
 	// that succeeds on a session rotates its token.
 	unchanged := func(t *testing.T, token access.Secret) {
@@ -133,7 +133,7 @@ func TestOwnedCeremonyBoundToSession(t *testing.T) {
 // its ticket is access.ErrTokenInvalid and stores nothing.
 func TestGuardTOTPEnrolmentBoundToSession(t *testing.T) {
 	t.Parallel()
-	f := newSF(t, account.Rules{}, pwOptions{})
+	f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	a, _ := f.signedInVia(t, u, access.MethodPassword)
 	b, _ := f.signedInVia(t, u, access.MethodPassword)

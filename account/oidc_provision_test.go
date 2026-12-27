@@ -128,17 +128,15 @@ func TestRoleSyncEndsOtherSessions(t *testing.T) {
 			if _, err := f.authenticate(t.Context(), out.SignedIn.Token); err != nil {
 				t.Errorf("the laptop's new session = %v, want it to authenticate", err)
 			}
-			var synced []account.Event
-			for _, ev := range f.events.all() {
-				if ev.Kind == account.EventRoleSynced {
-					synced = append(synced, ev)
-				}
-			}
+			synced := eventsOf(f.events, account.EventRoleSynced)
+			ends := eventsOf(f.events, account.EventUserSessionsRevoked)
 			switch {
-			case !tc.ends && len(synced) != 0:
-				t.Errorf("role_synced = %+v, want none for a kept role", synced)
-			case tc.ends && (len(synced) != 1 || !slices.Equal(synced[0].SessionIDs, []string{phone.ID})):
-				t.Errorf("role_synced = %+v, want one naming the phone's session %s", synced, phone.ID)
+			case !tc.ends && len(synced)+len(ends) != 0:
+				t.Errorf("role_synced = %+v and ends %+v, want neither for a kept role", synced, ends)
+			case tc.ends && (len(synced) != 1 || synced[0].SessionIDs != nil):
+				t.Errorf("role_synced = %+v, want one carrying no sessions", synced)
+			case tc.ends && (len(ends) != 1 || !ends[0].AccountWide || ends[0].KeptSessionID != out.SignedIn.Session.ID || !slices.Equal(ends[0].SessionIDs, []string{phone.ID})):
+				t.Errorf("the ends = %+v, want one account-wide end keeping the new session and naming the phone's %s", ends, phone.ID)
 			}
 		})
 	}
@@ -206,8 +204,10 @@ func TestSyncRoleMissingClaimDemotes(t *testing.T) {
 			switch {
 			case !demoted && len(synced) != 0:
 				t.Errorf("events = %+v, want none but the sign-in for a kept role", synced)
-			case demoted && (len(synced) != 1 || synced[0].Kind != account.EventRoleSynced || synced[0].Role != tc.want || !slices.Equal(synced[0].SessionIDs, []string{phone.ID})):
-				t.Errorf("events = %+v, want one role_synced to %s naming the phone's session %s", synced, tc.want, phone.ID)
+			case demoted && (len(synced) != 2 || synced[0].Kind != account.EventRoleSynced || synced[0].Role != tc.want || synced[0].SessionIDs != nil):
+				t.Errorf("events = %+v, want role_synced to %s, then its end", synced, tc.want)
+			case demoted && (synced[1].Kind != account.EventUserSessionsRevoked || !synced[1].AccountWide || !slices.Equal(synced[1].SessionIDs, []string{phone.ID})):
+				t.Errorf("events = %+v, want the account-wide end of the phone's session %s after role_synced", synced, phone.ID)
 			}
 		})
 		t.Run("provisioned_"+tc.name, func(t *testing.T) {
@@ -332,7 +332,7 @@ func TestCreatePendingOIDC(t *testing.T) {
 		t.Parallel()
 		var off atomic.Bool
 		f, pending := takenPending(t, func() account.Rules {
-			return account.Rules{Provisioning: account.Provisioning{Enabled: !off.Load()}}
+			return account.Rules{Provisioning: account.Provisioning{Enabled: !off.Load()}, SecondFactorOptional: true}
 		})
 		off.Store(true)
 		if _, _, err := createPending(t, f.svc, localClient, pending, "picked"); !errors.Is(err, account.ErrProvisioningDisabled) {

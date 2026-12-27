@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -13,7 +15,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/internal/sessionrule"
 	"github.com/cplieger/access/ratelimit"
 )
 
@@ -24,18 +25,21 @@ const maxUserAgentBytes = 256
 // once and outside any transaction; store fills its user and writes it.
 type draft struct {
 	token     access.Secret
-	presented access.Hash // Client.Presented, the session a full sign-in replaces
+	device    access.Secret // Client.Device, judged for the signed-in user
+	presented access.Hash   // Client.Presented, the session a full sign-in replaces
 	session   access.Session
+	// capIdle and capAbsolute are Rules.SessionCaps' answer, zero for none.
+	capIdle, capAbsolute time.Duration
+	outside              bool // the signed_in entry's Event.Outside
 }
 
 // newDraft builds the session of op's method that createSession writes for
 // c: a 128-bit hex ID, a fresh token, c's transport, the sanitised user
 // agent, c's IP, op.multiFactor, AuthTime now, or for MethodOIDC proofTime
-// of op.authTime (a passkey operation's fill sets its own), and as its caps
-// the Authenticator's timeouts once a raise it has read applies, each
-// lowered to a positive value one Rules.SessionCaps call returns. A cap only
-// lowers a limit (access.SessionDeadlines), so no later raise lengthens the
-// session past the timeouts of its creation.
+// of op.authTime (a passkey operation's fill sets its own), and the positive
+// values one Rules.SessionCaps call returns. It first applies a changed
+// session policy, waiting for one being applied, so the session that store
+// writes takes it.
 func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *sessionOp) draft { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	token, hash := access.GenerateSessionToken()
 	id := make([]byte, 16)
@@ -45,7 +49,7 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 	if op.method == access.MethodOIDC {
 		authTime = proofTime(op.authTime, now)
 	}
-	d := draft{token: token, presented: c.Presented, session: access.Session{
+	d := draft{token: token, device: c.Device, presented: c.Presented, outside: r.SecondFactorOptional && outsideAddr(c.IP()), session: access.Session{
 		ID:           hex.EncodeToString(id),
 		TokenHash:    hash,
 		AuthMethod:   op.method,
@@ -58,19 +62,19 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 	if ip := c.IP(); ip.IsValid() {
 		d.session.LastIP = ip.String()
 	}
-	sessionrule.Apply(ctx, s.authn)
-	ts := s.authn.Timeouts()
-	d.session.IdleCap, d.session.AbsoluteCap = ts.Idle, ts.Absolute
 	if r.SessionCaps != nil {
-		idle, absolute := r.SessionCaps(ctx, c, op.method)
-		if idle > 0 {
-			d.session.IdleCap = min(d.session.IdleCap, idle)
-		}
-		if absolute > 0 {
-			d.session.AbsoluteCap = min(d.session.AbsoluteCap, absolute)
-		}
+		d.capIdle, d.capAbsolute = r.SessionCaps(ctx, c, op.method)
 	}
+	d.limit(s.applyPolicyLogged(ctx, true).Timeouts)
 	return d
+}
+
+// outsideAddr is the standard's rule 1.4 test of a client address: valid
+// and neither private nor loopback, which netip judges on an IPv4-mapped
+// address's IPv4 form, so 100.64.0.0/10 is outside (RFC 6598 space is not
+// RFC 1918 or RFC 4193).
+func outsideAddr(ip netip.Addr) bool {
+	return ip.IsValid() && !ip.IsPrivate() && !ip.IsLoopback()
 }
 
 // proofTime is the AuthTime of a session a proof signs in or steps up: at,
@@ -86,13 +90,38 @@ func proofTime(at, now time.Time) time.Time {
 	return at
 }
 
-// store writes d's session for userID inside tx. It first deletes the
-// session replace names, then, under Rules.MaxSessionsPerUser, the user's
-// least recently active sessions until one more fits, and returns both for
-// the caller's EventSessionRevoked entries (the zero ref for no
-// replacement).
+// limit sets d's caps to ts, each lowered to its Rules.SessionCaps value.
+// A cap only lowers a limit (access.SessionDeadlines), so no later raise
+// lengthens the session past the timeouts of its creation.
+func (d *draft) limit(ts access.SessionTimeouts) {
+	d.session.IdleCap, d.session.AbsoluteCap = lowered(d.capIdle, ts.Idle), lowered(d.capAbsolute, ts.Absolute)
+}
+
+// errSecondFactorApplied is store's refusal of a session whose sign-in
+// proved one factor while tx records the second-factor rule on: the
+// sign-in began before the rule applied (the standard's rule 1.4). Its
+// correct first factor counts no failure, as a refusal after one never does.
+var errSecondFactorApplied = fmt.Errorf("account: the second-factor rule applied while this sign-in ran: %w", ErrSecondFactorRequired)
+
+// store writes d's session for userID inside tx, its caps from the session
+// policy tx records (newDraft's when none is recorded), so a policy applied
+// since newDraft reaches it, and refuses it with errSecondFactorApplied
+// while that policy requires a second factor d did not prove. It first deletes the session replace names,
+// then, under Rules.MaxSessionsPerUser, the user's least recently active
+// sessions until one more fits, and returns both for the caller's
+// EventSessionRevoked entries (the zero ref for no replacement).
 func (d *draft) store(ctx context.Context, tx Tx, r opRules, userID int64) (replaced access.SessionRef, evicted []string, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	d.session.UserID = userID
+	p, set, err := tx.SessionPolicy(ctx)
+	if err != nil {
+		return access.SessionRef{}, nil, err
+	}
+	if set {
+		if p.RequireSecondFactor && !d.session.MultiFactor {
+			return access.SessionRef{}, nil, refuse(errSecondFactorApplied)
+		}
+		d.limit(p.Timeouts)
+	}
 	if replaced, err = d.replace(ctx, tx); err != nil {
 		return access.SessionRef{}, nil, err
 	}
@@ -349,7 +378,8 @@ func (op *sessionOp) admitAndPrepare() (*ratelimit.Reservation, error) {
 // op.bind and op.fill, then d's session for the user op.in returned, with the
 // replacement, the evictions and the entries; or, when op.pend holds the
 // sign-in back, the user waits for approval or op.credentialOnly is set,
-// op.announce's entries with no session.
+// op.announce's entries with no session. store's errSecondFactorApplied
+// rolls the change back and answers as refused.
 func (s *Service) writeSession(ctx context.Context, r opRules, c Client, op *sessionOp, d *draft, full error) (user *access.User, entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	err = s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
 		user, entry, refused = nil, nil, nil
@@ -367,6 +397,9 @@ func (s *Service) writeSession(ctx context.Context, r opRules, c Client, op *ses
 		user = u
 		return nil
 	})
+	if errors.Is(err, errSecondFactorApplied) {
+		return nil, nil, err, nil
+	}
 	return user, entry, refused, err
 }
 
@@ -433,16 +466,18 @@ func (s *Service) storeSession(ctx context.Context, tx Tx, j *journal, r opRules
 	if op.announce != nil {
 		op.announce(j, u, &d.session)
 	}
-	j.add(Event{Kind: EventSignedIn, At: d.session.CreatedAt, UserID: u.ID, Method: op.method, SessionIDs: []string{d.session.ID}})
+	trusted := s.limiter.DeviceTrusted(ratelimit.AccountKey(u.Username), d.device)
+	j.leadUnlessLed(Event{Kind: EventSignedIn, At: d.session.CreatedAt, UserID: u.ID, Method: op.method, SessionIDs: []string{d.session.ID}, Trusted: trusted, Outside: d.outside})
 	return nil
 }
 
-// createUser creates user through create, which assigns its ID, and deletes
+// createUser creates user under a fresh ID through create, and deletes
 // the new name's failure records in the same Update, so failures typed
 // against the name before it was a user lock nothing. refusals are the
 // store refusals create answers (refusedBy).
 func (s *Service) createUser(ctx context.Context, tx Tx, user *access.User, create func(context.Context, *access.User) error, refusals ...error) error {
-	if err := create(ctx, user); err != nil {
+	err := withNewID(func(id int64) { user.ID = id }, func() error { return create(ctx, user) })
+	if err != nil {
 		return refusedBy(err, refusals...)
 	}
 	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), user.Username), countedMethods)

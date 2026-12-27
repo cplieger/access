@@ -663,6 +663,7 @@
             "auth_rate_limited",
             "auth_busy",
             "auth_unavailable",
+            "outcome_unknown",
             "auth_bad_request",
             "auth_body_too_large",
             "auth_username_invalid",
@@ -919,7 +920,8 @@
           "name": "class",
           "values": [
             "change",
-            "session"
+            "session",
+            "refusal"
           ]
         },
         {
@@ -957,6 +959,10 @@
           "optional": true
         },
         {
+          "name": "tag",
+          "optional": true
+        },
+        {
           "name": "sso_mode",
           "values": [
             "alongside",
@@ -976,6 +982,18 @@
         },
         {
           "name": "session_ids",
+          "optional": true
+        },
+        {
+          "name": "kept_session_id",
+          "optional": true
+        },
+        {
+          "name": "key_label",
+          "optional": true
+        },
+        {
+          "name": "refusal",
           "optional": true
         },
         {
@@ -1015,6 +1033,9 @@
           "name": "seq"
         },
         {
+          "name": "change"
+        },
+        {
           "name": "user_id",
           "optional": true
         },
@@ -1029,6 +1050,14 @@
         {
           "name": "trusted",
           "optional": true
+        },
+        {
+          "name": "outside",
+          "optional": true
+        },
+        {
+          "name": "account_wide",
+          "optional": true
         }
       ]
     },
@@ -1039,7 +1068,8 @@
           "name": "class",
           "values": [
             "change",
-            "session"
+            "session",
+            "refusal"
           ]
         },
         {
@@ -1047,6 +1077,9 @@
         },
         {
           "name": "evicted"
+        },
+        {
+          "name": "pruned_through"
         }
       ]
     }

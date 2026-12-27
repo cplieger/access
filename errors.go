@@ -1,6 +1,9 @@
 package access
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // Errors of authentication. A verifier's or the [Authenticator]'s refusal
 // carries one of the first three, [ErrHTTPSRequired] or
@@ -18,6 +21,11 @@ var (
 	// ErrAuthBackend means a store failed while authenticating; the error
 	// wraps the store's.
 	ErrAuthBackend = errors.New("access: authentication backend failed")
+	// ErrOutcomeUnknown means the store could not tell whether an
+	// operation's write committed, so the operation may have taken effect.
+	// It matches [ErrAuthBackend]. A caller never repeats the operation on
+	// it: it reads the state first.
+	ErrOutcomeUnknown = fmt.Errorf("access: store outcome unknown: %w", ErrAuthBackend)
 	// ErrRecentAuthRequired is [RequireRecentAuth]'s and
 	// [RequireRecentFullAuth]'s refusal.
 	ErrRecentAuthRequired = errors.New("access: recent authentication required")

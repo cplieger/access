@@ -79,7 +79,7 @@ The cookie methods no longer take the request, as the cookie rows of [Tokens, co
 
 ## Local clients
 
-`account.SetupLocality` is renamed `account.Locality`, and its `Local` field is replaced by the method `Local(access.ClientAddr)`, the library's one rule for a local client ([Local clients](configuration.md#local-clients)). Pass the new `Forwarder` field, `httpserver.NewForwarderCheck(...).IsForwarder` from `github.com/cplieger/go/httpserver` v1.5.0-dev.2 or later: a nil `Forwarder` makes no client local, so `TokenRequired` then always asks for a setup token. A forwarded client is never local. Code that judged locality itself calls `Local(c.ClientAddr)` instead. `access.ClientAddr.ClientKnown` is removed; `Local` reads `Via` and `Peer` itself.
+`account.SetupLocality` is renamed `account.Locality`, and its `Local` field is replaced by the method `Local(access.ClientAddr)`, the library's one rule for a local client. Pass the new `Forwarder` field, `httpserver.NewForwarderCheck(...).IsForwarder` from `github.com/cplieger/go/httpserver` v1.5.0-dev.2 or later: a nil `Forwarder` makes no client local, so `TokenRequired` then always asks for a setup token. A forwarded client is never local. Code that judged locality itself calls `Local(c.ClientAddr)` instead. `access.ClientAddr.ClientKnown` is removed; `Local` reads `Via` and `Peer` itself.
 
 ## Records
 

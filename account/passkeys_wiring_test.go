@@ -21,19 +21,23 @@ func passkeysOff(c *account.Config) {
 }
 
 // countingRows counts every PasskeysByUserID read, through the store and
-// inside its Updates.
+// inside its Updates and Views.
 type countingRows struct {
 	account.Store
 	n *atomic.Int64
 }
 
-func (c countingRows) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {
+func (c countingRows) PasskeysByUserID(ctx context.Context, userID int64, rpID string) ([]access.PasskeyCredential, error) {
 	c.n.Add(1)
-	return c.Store.PasskeysByUserID(ctx, userID)
+	return accesstest.Direct(c.Store).PasskeysByUserID(ctx, userID, rpID)
 }
 
 func (c countingRows) Update(ctx context.Context, fn func(tx account.Tx) error) error {
 	return c.Store.Update(ctx, func(tx account.Tx) error { return fn(countingRowsTx{Tx: tx, n: c.n}) })
+}
+
+func (c countingRows) View(ctx context.Context, fn func(tx account.Tx) error) error {
+	return c.Store.View(ctx, func(tx account.Tx) error { return fn(countingRowsTx{Tx: tx, n: c.n}) })
 }
 
 type countingRowsTx struct {
@@ -41,9 +45,9 @@ type countingRowsTx struct {
 	n *atomic.Int64
 }
 
-func (c countingRowsTx) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {
+func (c countingRowsTx) PasskeysByUserID(ctx context.Context, userID int64, rpID string) ([]access.PasskeyCredential, error) {
 	c.n.Add(1)
-	return c.Tx.PasskeysByUserID(ctx, userID)
+	return c.Tx.PasskeysByUserID(ctx, userID, rpID)
 }
 
 // TestPasskeyRowsReadOnlyWhenWired: with Config.Passkeys zero no passkey
@@ -126,7 +130,7 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 	rp := newRP(t)
 	p := newPK(t, pwOptions{
 		rules: func() account.Rules {
-			return account.Rules{RequireSecondFactor: strict.Load(), HTTPSOrigin: testHTTPSOrigin}
+			return account.Rules{SecondFactorOptional: !strict.Load(), HTTPSOrigin: testHTTPSOrigin}
 		},
 		edit: func(c *account.Config) {
 			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { calls.Add(1); return rp })

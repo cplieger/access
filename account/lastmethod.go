@@ -24,14 +24,21 @@ func holds(ctx context.Context, tx Tx, u *access.User, c credential) (bool, erro
 	case access.MethodTOTP:
 		_, found, err := tx.TOTPByUserID(ctx, u.ID)
 		return found, err
-	case access.MethodPasskey:
-		passkeys, err := tx.PasskeysByUserID(ctx, u.ID)
-		if err != nil {
-			return false, err
-		}
-		return slices.ContainsFunc(passkeys, func(pk access.PasskeyCredential) bool { return pk.ID == c.passkeyID }), nil
 	}
 	return false, nil
+}
+
+// requirePasskey is a passkey's requireHeld: passkey id of userID held under
+// rpID, else a refused ErrNotFound.
+func requirePasskey(ctx context.Context, tx Tx, userID, id int64, rpID string) error {
+	passkeys, err := passkeysUnder(ctx, tx, userID, rpID)
+	switch {
+	case err != nil:
+		return err
+	case !slices.ContainsFunc(passkeys, func(pk access.PasskeyCredential) bool { return pk.ID == id }):
+		return refuse(ErrNotFound)
+	}
+	return nil
 }
 
 // requireHeld is the precondition of every removal of u's own credential c,
@@ -166,14 +173,13 @@ func (s *Service) passwordSignsIn(ctx context.Context, tx Tx, u *access.User) (b
 // passkeysLeft counts userID's passkeys registered under rpID, leaving out
 // the one gone names.
 func passkeysLeft(ctx context.Context, tx Tx, userID int64, rpID string, gone credential) (int, error) {
-	passkeys, err := tx.PasskeysByUserID(ctx, userID)
+	passkeys, err := passkeysUnder(ctx, tx, userID, rpID)
 	if err != nil {
 		return 0, err
 	}
 	n := 0
 	for i := range passkeys {
-		removed := gone.method == access.MethodPasskey && passkeys[i].ID == gone.passkeyID
-		if !removed && passkeys[i].RPID == rpID {
+		if gone.method != access.MethodPasskey || passkeys[i].ID != gone.passkeyID {
 			n++
 		}
 	}

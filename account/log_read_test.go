@@ -119,9 +119,9 @@ func TestSecurityLog(t *testing.T) {
 		fs := newFaultStore()
 		f := newFixture(t, options{store: fs, rules: func() account.Rules {
 			if invalid.Load() {
-				return account.Rules{Breach: account.BreachFailOpen}
+				return account.Rules{Breach: account.BreachFailOpen, SecondFactorOptional: true}
 			}
-			return account.Rules{}
+			return account.Rules{SecondFactorOptional: true}
 		}})
 		admin := mustUser(t, f.mem, "root", access.RoleAdmin)
 		p := f.sessionPrincipal(t, admin, time.Now())
@@ -261,7 +261,7 @@ func TestSecurityLog(t *testing.T) {
 			if err != nil {
 				t.Fatalf("SecurityLog = %v", err)
 			}
-			want := []account.LogClassStats{{Class: account.LogClassChange, Count: 2}, {Class: account.LogClassSession}}
+			want := []account.LogClassStats{{Class: account.LogClassChange, Count: 2}, {Class: account.LogClassSession}, {Class: account.LogClassRefusal}}
 			if !slices.Equal(page.Classes, want) {
 				t.Errorf("Classes = %+v, want %+v", page.Classes, want)
 			}
@@ -276,7 +276,7 @@ func TestSecurityLog(t *testing.T) {
 			if err != nil {
 				t.Fatalf("SecurityLog = %v", err)
 			}
-			want := []account.LogClassStats{{Class: account.LogClassChange, Count: 3, Evicted: 2}, {Class: account.LogClassSession}}
+			want := []account.LogClassStats{{Class: account.LogClassChange, Count: 3, Evicted: 2, PrunedThrough: 2}, {Class: account.LogClassSession}, {Class: account.LogClassRefusal}}
 			if !slices.Equal(page.Classes, want) {
 				t.Errorf("Classes = %+v, want %+v", page.Classes, want)
 			}

@@ -5,7 +5,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 )
 
@@ -15,36 +14,37 @@ import (
 // and later every read after it.
 func TestNewReadsRulesOnce(t *testing.T) {
 	t.Parallel()
-	off := account.Rules{DisablePasswordLogin: true}
-	for name, tc := range map[string]struct {
-		first, later account.Rules
-		wantDetail   string
-	}{
-		"first_turns_password_off": {first: off, wantDetail: account.LogDetailOwnerNeedsBreakGlass},
-		"later_turns_password_off": {later: off},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			var reads atomic.Int32
-			rules := func() account.Rules {
-				if reads.Add(1) == 1 {
-					return tc.first
-				}
-				return tc.later
+	t.Run("later_turns_password_off", func(t *testing.T) {
+		t.Parallel()
+		var reads atomic.Int32
+		rules := func() account.Rules {
+			if reads.Add(1) == 1 {
+				return account.Rules{SecondFactorOptional: true}
 			}
-			store := newFaultStore()
-			storeUser(t, store.mem, access.User{Username: "admin", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
-			f := newFixture(t, options{store: store, rules: rules})
-			entries := ownerEntries(t, f.mem)
-			if len(entries) != 1 || entries[0].Event.Kind != account.EventOwnerSet || entries[0].Detail != tc.wantDetail {
-				t.Errorf("owner entries = %+v, want one owner_set with detail %q", entries, tc.wantDetail)
+			return account.Rules{DisablePasswordLogin: true, SecondFactorOptional: true}
+		}
+		f := newFixture(t, options{rules: rules})
+		st, err := f.svc.State(t.Context(), localClient)
+		if err != nil || st.PasswordLogin {
+			t.Errorf("State after New = password login %t, %v; want the later value read by the operation", st.PasswordLogin, err)
+		}
+	})
+	// New validates the value it read: a later valid one does not start it.
+	t.Run("first_invalid_refuses_new", func(t *testing.T) {
+		t.Parallel()
+		var reads atomic.Int32
+		cfg := newFixture(t, options{}).cfg
+		cfg.Rules = func() account.Rules {
+			if reads.Add(1) == 1 {
+				return account.Rules{}
 			}
-			st, err := f.svc.State(t.Context(), localClient)
-			if err != nil || st.PasswordLogin == tc.later.DisablePasswordLogin {
-				t.Errorf("State after New = password login %t, %v; want the later value read by the operation", st.PasswordLogin, err)
-			}
-		})
-	}
+			return account.Rules{SecondFactorOptional: true}
+		}
+		var re *account.RulesError
+		if _, err := account.New(t.Context(), otherProcess(t, cfg)); !errors.As(err, &re) || re.Field != "SecondFactorOptional" || reads.Load() != 1 {
+			t.Errorf("New = %v after %d reads, want one read refused with a RulesError on SecondFactorOptional", err, reads.Load())
+		}
+	})
 	// Guard: an operation after New reads the source again, so a value that
 	// turns invalid later refuses there.
 	t.Run("later_invalid_refuses_at_use", func(t *testing.T) {
@@ -52,14 +52,14 @@ func TestNewReadsRulesOnce(t *testing.T) {
 		var reads atomic.Int32
 		rules := func() account.Rules {
 			if reads.Add(1) == 1 {
-				return account.Rules{}
+				return account.Rules{SecondFactorOptional: true}
 			}
-			return account.Rules{RequireSecondFactor: true}
+			return account.Rules{}
 		}
 		f := newFixture(t, options{rules: rules})
 		var re *account.RulesError
-		if _, err := f.svc.State(t.Context(), localClient); !errors.As(err, &re) || re.Field != "RequireSecondFactor" {
-			t.Errorf("State under the later value = %v, want a RulesError on RequireSecondFactor", err)
+		if _, err := f.svc.State(t.Context(), localClient); !errors.As(err, &re) || re.Field != "SecondFactorOptional" {
+			t.Errorf("State under the later value = %v, want a RulesError on SecondFactorOptional", err)
 		}
 	})
 }

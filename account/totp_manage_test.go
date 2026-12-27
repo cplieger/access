@@ -38,7 +38,7 @@ func TestBeginTOTP(t *testing.T) {
 	t.Parallel()
 	t.Run("answers_the_uri_and_key", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		e, err := f.svc.BeginTOTP(t.Context(), f.sessionPrincipal(t, u, time.Now()))
 		if err != nil {
@@ -67,13 +67,13 @@ func TestBeginTOTP(t *testing.T) {
 	}{
 		{name: "not_recent", want: access.ErrRecentAuthRequired, user: func(t *testing.T, f *sfFixture) access.Principal {
 			return f.sessionPrincipal(t, passwordUser(t, f.mem, f.hasher, "alice", goodPassword), time.Now().Add(-time.Hour))
-		}},
+		}, rules: account.Rules{SecondFactorOptional: true}},
 		{name: "plain", want: access.ErrHTTPSRequired, user: func(t *testing.T, f *sfFixture) access.Principal {
 			p := f.sessionPrincipal(t, passwordUser(t, f.mem, f.hasher, "alice", goodPassword), time.Now())
 			p.Secure = false
 			return p
-		}},
-		{name: "disable_totp", rules: account.Rules{DisableTOTP: true}, want: account.ErrTOTPDisabled, user: func(t *testing.T, f *sfFixture) access.Principal {
+		}, rules: account.Rules{SecondFactorOptional: true}},
+		{name: "disable_totp", rules: account.Rules{DisableTOTP: true, SecondFactorOptional: true}, want: account.ErrTOTPDisabled, user: func(t *testing.T, f *sfFixture) access.Principal {
 			return f.sessionPrincipal(t, passwordUser(t, f.mem, f.hasher, "alice", goodPassword), time.Now())
 		}},
 		// A passkey-only user has no password for a code to
@@ -82,7 +82,7 @@ func TestBeginTOTP(t *testing.T) {
 			u := passwordUser(t, f.mem, nil, "alice", "")
 			addPasskey(t, f.mem, u, rpID)
 			return f.sessionPrincipal(t, u, time.Now())
-		}},
+		}, rules: account.Rules{SecondFactorOptional: true}},
 		// A dormant user adds no TOTP.
 		{name: "dormant", want: account.ErrSSOOnly, user: func(t *testing.T, f *sfFixture) access.Principal {
 			mustOwner(t, f.mem, "root")
@@ -92,7 +92,7 @@ func TestBeginTOTP(t *testing.T) {
 				t.Fatalf("SetSSOMode: %v", err)
 			}
 			return f.sessionPrincipal(t, u, time.Now())
-		}},
+		}, rules: account.Rules{SecondFactorOptional: true}},
 	}
 	for _, tc := range refusals {
 		t.Run(tc.name, func(t *testing.T) {
@@ -132,7 +132,7 @@ func TestFinishTOTP(t *testing.T) {
 	}
 	t.Run("enrols_with_the_step_spent", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		e, secret := begin(t, f, pr)
@@ -164,7 +164,7 @@ func TestFinishTOTP(t *testing.T) {
 	})
 	t.Run("wrong_code_keeps_the_ticket", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		e, secret := begin(t, f, pr)
@@ -187,7 +187,7 @@ func TestFinishTOTP(t *testing.T) {
 	// A ticket from another session is refused.
 	t.Run("other_session", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		e, secret := begin(t, f, f.sessionPrincipal(t, u, time.Now()))
 		other := f.sessionPrincipal(t, u, time.Now())
@@ -198,7 +198,7 @@ func TestFinishTOTP(t *testing.T) {
 	// LibreChat GHSA-45fp-6q26-wfgq: replacement needs the old secret's code.
 	t.Run("replace", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		old := enrolTOTP(t, f, pr)
@@ -241,7 +241,7 @@ func TestFinishTOTP(t *testing.T) {
 	// An older enrolment ticket cannot overwrite a newer device.
 	t.Run("older_ticket", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		stale, staleSecret := begin(t, f, pr)
@@ -258,7 +258,7 @@ func TestFinishTOTP(t *testing.T) {
 	t.Run("password_removed_during_the_finish", func(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
-		f := newSF(t, account.Rules{}, pwOptions{store: fs})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{store: fs})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		e, secret := begin(t, f, pr)
@@ -281,11 +281,11 @@ func TestFinishTOTP(t *testing.T) {
 	})
 	t.Run("disable_totp_between", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		e, secret := begin(t, f, pr)
-		f.set(account.Rules{DisableTOTP: true})
+		f.set(account.Rules{DisableTOTP: true, SecondFactorOptional: true})
 		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: codeNow(secret)}); !errors.Is(err, account.ErrTOTPDisabled) {
 			t.Errorf("FinishTOTP under DisableTOTP = %v, want ErrTOTPDisabled", err)
 		}
@@ -304,7 +304,7 @@ func TestRemoveTOTP(t *testing.T) {
 	}
 	t.Run("with_a_code", func(t *testing.T) {
 		t.Parallel()
-		f, u, pr, secret := setup(t, account.Rules{})
+		f, u, pr, secret := setup(t, account.Rules{SecondFactorOptional: true})
 		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.ProofCode(codeNow(secret))); err != nil {
 			t.Fatalf("RemoveTOTP = %v", err)
 		}
@@ -319,7 +319,7 @@ func TestRemoveTOTP(t *testing.T) {
 	// change without the current factor.
 	t.Run("no_proof", func(t *testing.T) {
 		t.Parallel()
-		f, u, pr, _ := setup(t, account.Rules{})
+		f, u, pr, _ := setup(t, account.Rules{SecondFactorOptional: true})
 		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.SecondFactorProof{}); !errors.Is(err, account.ErrSecondFactorProofRequired) {
 			t.Fatalf("RemoveTOTP with no proof = %v, want ErrSecondFactorProofRequired", err)
 		}
@@ -332,7 +332,7 @@ func TestRemoveTOTP(t *testing.T) {
 	})
 	t.Run("wrong_code", func(t *testing.T) {
 		t.Parallel()
-		f, u, pr, secret := setup(t, account.Rules{})
+		f, u, pr, secret := setup(t, account.Rules{SecondFactorOptional: true})
 		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.ProofCode(codeAt(secret, time.Now().Add(-5*totp.Period)))); codeReason(err) != account.ReasonCodeInvalid {
 			t.Fatalf("RemoveTOTP with a wrong code = %v, want code_invalid", err)
 		}
@@ -342,7 +342,7 @@ func TestRemoveTOTP(t *testing.T) {
 	})
 	t.Run("with_a_passkey", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
@@ -362,7 +362,7 @@ func TestRemoveTOTP(t *testing.T) {
 	})
 	t.Run("assertion_spent_once", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
@@ -382,7 +382,7 @@ func TestRemoveTOTP(t *testing.T) {
 	})
 	t.Run("none_held", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now()), account.ProofCode("123456")); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("RemoveTOTP with no record = %v, want ErrNotFound", err)
@@ -392,7 +392,7 @@ func TestRemoveTOTP(t *testing.T) {
 	// passkey is unusable.
 	t.Run("last_second_factor", func(t *testing.T) {
 		t.Parallel()
-		f, u, pr, secret := setup(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin})
+		f, u, pr, secret := setup(t, account.Rules{HTTPSOrigin: testHTTPSOrigin})
 		addPasskey(t, f.mem, u, "old.example.com")
 		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.ProofCode(codeNow(secret))); !errors.Is(err, account.ErrLastSecondFactor) || !errors.Is(err, account.ErrLastMethod) {
 			t.Fatalf("RemoveTOTP of the last usable factor = %v, want ErrLastSecondFactor", err)
@@ -419,7 +419,7 @@ func TestRemoveTOTP(t *testing.T) {
 		}{{name: "empty"}, {name: "with_a_code", proof: account.ProofCode("000000")}} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				f, u, pr, _ := setup(t, account.Rules{DisableTOTP: true})
+				f, u, pr, _ := setup(t, account.Rules{DisableTOTP: true, SecondFactorOptional: true})
 				old := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
 				if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), old, tc.proof); !errors.Is(err, access.ErrRecentAuthRequired) {
 					t.Fatalf("a non-recent removal of a dormant record = %v, want access.ErrRecentAuthRequired", err)
@@ -454,7 +454,7 @@ func TestStepUpCode(t *testing.T) {
 	t.Parallel()
 	t.Run("rotates_to_totp", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		pr := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
@@ -478,7 +478,7 @@ func TestStepUpCode(t *testing.T) {
 	})
 	t.Run("101_step_ups_never_lock", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		pr := f.sessionPrincipal(t, u, time.Now())
@@ -503,7 +503,7 @@ func TestStepUpCode(t *testing.T) {
 		)
 		o := pwOptions{}
 		o.hooks.CodeCounted = func(context.Context) { replaceTOTP(t, f.mem, f.sealer, u) }
-		f = newSF(t, account.Rules{}, o)
+		f = newSF(t, account.Rules{SecondFactorOptional: true}, o)
 		u = passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		pr := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
@@ -524,9 +524,9 @@ func TestStepUpCode(t *testing.T) {
 		none  bool
 		want  error
 	}{
-		{name: "disable_totp", rules: account.Rules{DisableTOTP: true}, want: account.ErrTOTPDisabled},
-		{name: "plain", plain: true, want: access.ErrHTTPSRequired},
-		{name: "no_record", none: true},
+		{name: "disable_totp", rules: account.Rules{DisableTOTP: true, SecondFactorOptional: true}, want: account.ErrTOTPDisabled},
+		{name: "plain", plain: true, want: access.ErrHTTPSRequired, rules: account.Rules{SecondFactorOptional: true}},
+		{name: "no_record", none: true, rules: account.Rules{SecondFactorOptional: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -554,7 +554,7 @@ func TestStepUpCode(t *testing.T) {
 func TestStepUpPasswordWhileHeld(t *testing.T) {
 	t.Parallel()
 	one := func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour} }
-	f := newSF(t, account.Rules{}, pwOptions{limiter: one})
+	f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{limiter: one})
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	sealTOTP(t, f.mem, f.sealer, u)
 	pr := f.sessionPrincipal(t, u, time.Now())
@@ -599,7 +599,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 	}
 	t.Run("register_begin", func(t *testing.T) {
 		t.Parallel()
-		f, u, _, _, secret := setup(t, account.Rules{})
+		f, u, _, _, secret := setup(t, account.Rules{SecondFactorOptional: true})
 		pr := f.sessionPrincipal(t, u, time.Now())
 		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, f.origin, account.SecondFactorProof{}); !errors.Is(err, account.ErrSecondFactorProofRequired) {
 			t.Fatalf("PasskeyRegisterBegin with no proof = %v, want ErrSecondFactorProofRequired", err)
@@ -617,7 +617,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 	// frees (RFC 6238 §5.2: a code is accepted once).
 	t.Run("register_begin_full_list_spends_no_code", func(t *testing.T) {
 		t.Parallel()
-		f, u, _, _, secret := setup(t, account.Rules{})
+		f, u, _, _, secret := setup(t, account.Rules{SecondFactorOptional: true})
 		pr := f.sessionPrincipal(t, u, time.Now())
 		cache := account.PendingOf(f.svc)
 		cache.SetMax(account.PurposeAddPasskey, 1)
@@ -636,7 +636,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 	})
 	t.Run("register_begin_full_list_keeps_the_step_up", func(t *testing.T) {
 		t.Parallel()
-		f, u, dev, _, _ := setup(t, account.Rules{})
+		f, u, dev, _, _ := setup(t, account.Rules{SecondFactorOptional: true})
 		pr := f.sessionPrincipal(t, u, time.Now())
 		cache := account.PendingOf(f.svc)
 		cache.SetMax(account.PurposeAddPasskey, 2)
@@ -660,7 +660,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 	// relying party's to refuse).
 	t.Run("register_begin_rejected_origin_spends_no_code", func(t *testing.T) {
 		t.Parallel()
-		f, u, _, _, secret := setup(t, account.Rules{})
+		f, u, _, _, secret := setup(t, account.Rules{SecondFactorOptional: true})
 		pr := f.sessionPrincipal(t, u, time.Now())
 		code := codeNow(secret)
 		var oe *access.OriginError
@@ -676,7 +676,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 	})
 	t.Run("register_begin_rejected_origin_keeps_the_step_up", func(t *testing.T) {
 		t.Parallel()
-		f, u, dev, _, _ := setup(t, account.Rules{})
+		f, u, dev, _, _ := setup(t, account.Rules{SecondFactorOptional: true})
 		pr := f.sessionPrincipal(t, u, time.Now())
 		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), pr, f.origin)
 		if err != nil {
@@ -693,7 +693,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 	})
 	t.Run("remove", func(t *testing.T) {
 		t.Parallel()
-		f, u, _, pk, secret := setup(t, account.Rules{})
+		f, u, _, pk, secret := setup(t, account.Rules{SecondFactorOptional: true})
 		pr := f.sessionPrincipal(t, u, time.Now())
 		if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, account.SecondFactorProof{}); !errors.Is(err, account.ErrSecondFactorProofRequired) {
 			t.Fatalf("RemovePasskey with no proof = %v, want ErrSecondFactorProofRequired", err)
@@ -705,7 +705,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 	// The passkey being removed may prove itself.
 	t.Run("remove_with_its_own_assertion", func(t *testing.T) {
 		t.Parallel()
-		f, u, dev, pk, _ := setup(t, account.Rules{})
+		f, u, dev, pk, _ := setup(t, account.Rules{SecondFactorOptional: true})
 		pr := f.sessionPrincipal(t, u, time.Now())
 		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), pr, f.origin)
 		if err != nil {
@@ -719,7 +719,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 	// TOTP is refused, and its row is not removable.
 	t.Run("last_second_factor", func(t *testing.T) {
 		t.Parallel()
-		f, u, _, pk, _ := setup(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true})
+		f, u, _, pk, _ := setup(t, account.Rules{HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true})
 		pr := f.sessionPrincipal(t, u, time.Now())
 		listed, err := f.svc.Passkeys(t.Context(), pr)
 		if err != nil || len(listed) != 1 || listed[0].Removable {
@@ -731,7 +731,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 	})
 	t.Run("removable_without_a_factor", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pk := f.enrol(t, u, accesstest.NewPasskeyDevice(t))
 		pr := f.sessionPrincipal(t, u, time.Now())
@@ -753,10 +753,10 @@ func TestMeTOTP(t *testing.T) {
 		record, stale               bool
 		enrolled, usable, removable bool
 	}{
-		{name: "none"},
-		{name: "usable", record: true, enrolled: true, usable: true, removable: true},
-		{name: "disable_totp", rules: account.Rules{DisableTOTP: true}, record: true, enrolled: true, removable: true},
-		{name: "rule_on_old_rp_passkey", rules: account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, record: true, stale: true, enrolled: true, usable: true},
+		{name: "none", rules: account.Rules{SecondFactorOptional: true}},
+		{name: "usable", record: true, enrolled: true, usable: true, removable: true, rules: account.Rules{SecondFactorOptional: true}},
+		{name: "disable_totp", rules: account.Rules{DisableTOTP: true, SecondFactorOptional: true}, record: true, enrolled: true, removable: true},
+		{name: "rule_on_old_rp_passkey", rules: account.Rules{HTTPSOrigin: testHTTPSOrigin}, record: true, stale: true, enrolled: true, usable: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -784,7 +784,7 @@ func TestMeTOTP(t *testing.T) {
 // TOTP and the recovery code protect nothing.
 func TestRemovePasswordDropsSecondFactors(t *testing.T) {
 	t.Parallel()
-	f := newSF(t, account.Rules{}, pwOptions{})
+	f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	f.enrol(t, u, accesstest.NewPasskeyDevice(t))
 	sealTOTP(t, f.mem, f.sealer, u)
@@ -820,7 +820,7 @@ func TestResealTOTP(t *testing.T) {
 	t.Run("four_arms", func(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
-		f := newSFSealed(t, sealer(t, newKey, oldKey), account.Rules{}, pwOptions{store: fs})
+		f := newSFSealed(t, sealer(t, newKey, oldKey), account.Rules{SecondFactorOptional: true}, pwOptions{store: fs})
 		users := make([]*access.User, 4)
 		for i, name := range []string{"aold", "bcurrent", "clost", "dgone"} {
 			users[i] = passwordUser(t, f.mem, f.hasher, name, goodPassword)
@@ -861,7 +861,7 @@ func TestResealTOTP(t *testing.T) {
 	})
 	t.Run("pages", func(t *testing.T) {
 		t.Parallel()
-		f := newSFSealed(t, sealer(t, newKey, oldKey), account.Rules{}, pwOptions{})
+		f := newSFSealed(t, sealer(t, newKey, oldKey), account.Rules{SecondFactorOptional: true}, pwOptions{})
 		old := sealer(t, oldKey)
 		n := account.MaxSweepBatch + 1
 		for id := int64(1); id <= int64(n); id++ {
@@ -880,7 +880,7 @@ func TestResealTOTP(t *testing.T) {
 	t.Run("stops_at_a_store_error", func(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
-		f := newSFSealed(t, sealer(t, newKey, oldKey), account.Rules{}, pwOptions{store: fs})
+		f := newSFSealed(t, sealer(t, newKey, oldKey), account.Rules{SecondFactorOptional: true}, pwOptions{store: fs})
 		for _, name := range []string{"a", "b", "c"} {
 			sealTOTP(t, f.mem, sealer(t, oldKey), passwordUser(t, f.mem, f.hasher, name, goodPassword))
 		}
@@ -894,7 +894,7 @@ func TestResealTOTP(t *testing.T) {
 	t.Run("keeps_a_concurrent_last_step", func(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
-		f := newSFSealed(t, sealer(t, newKey, oldKey), account.Rules{}, pwOptions{store: fs})
+		f := newSFSealed(t, sealer(t, newKey, oldKey), account.Rules{SecondFactorOptional: true}, pwOptions{store: fs})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		secret := sealTOTP(t, f.mem, sealer(t, oldKey), u)
 		ticket := again(t, f, clientAt(1))

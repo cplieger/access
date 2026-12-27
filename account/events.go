@@ -53,8 +53,9 @@ const (
 	// acceptance, a pending creation or admin link, and for an identity no
 	// account is linked to.
 	EventOIDCNotAdmitted EventKind = "oidc_not_admitted"
-	// EventRoleSynced is a role an OIDC sign-in's SyncRole changed, naming
-	// the user's sessions the change ended.
+	// EventRoleSynced is a role SyncRole changed at an OIDC sign-in,
+	// admin link or step-up; the account-wide EventUserSessionsRevoked
+	// after it names the sessions the change ended.
 	EventRoleSynced   EventKind = "role_synced"
 	EventTOTPAdded    EventKind = "totp_added"
 	EventTOTPReplaced EventKind = "totp_replaced"
@@ -80,6 +81,9 @@ const (
 	// EventRegistrationExpired is the sweep's deletion of an account that
 	// waited for approval longer than WaitingRegistrationLifetime.
 	EventRegistrationExpired EventKind = "registration_expired"
+	// EventRefused is a refusal RecordRefusal recorded: Refusal holds the
+	// access.AuditEvent's Kind and Detail its Reason.
+	EventRefused EventKind = "refused"
 )
 
 // eventKinds is every EventKind in declaration order, with the class its
@@ -119,7 +123,7 @@ var eventKinds = [...]struct {
 	{EventTemporaryPasswordWithdrawn, LogClassChange},
 	{EventTemporaryPasswordSet, LogClassChange},
 	{EventTemporaryPasswordUsed, LogClassSession},
-	{EventOIDCNotAdmitted, LogClassSession},
+	{EventOIDCNotAdmitted, LogClassRefusal},
 	{EventRoleSynced, LogClassChange},
 	{EventTOTPAdded, LogClassChange},
 	{EventTOTPReplaced, LogClassChange},
@@ -127,10 +131,11 @@ var eventKinds = [...]struct {
 	{EventRecoveryCodeIssued, LogClassChange},
 	{EventRecoveryCodeUsed, LogClassChange},
 	{EventRecoveryCodeReplaced, LogClassChange},
-	{EventSecondFactorFailed, LogClassSession},
+	{EventSecondFactorFailed, LogClassRefusal},
 	{EventSecondFactorReset, LogClassChange},
 	{EventUserApproved, LogClassChange},
 	{EventRegistrationExpired, LogClassChange},
+	{EventRefused, LogClassRefusal},
 }
 
 // EventKinds returns every EventKind, in declaration order.
@@ -162,10 +167,23 @@ type Event struct {
 	// Role is the new role of an EventRoleChanged or EventRoleSynced, the
 	// created user's of an EventUserCreated and the invite's of an
 	// EventInviteIssued.
-	Role       access.Role
-	SessionIDs []string // sessions ended or rotated
-	Actor      EventActor
-	UserID     int64 // the account the event is about (target)
+	Role access.Role
+	// SessionIDs are the sessions an EventSessionRevoked,
+	// EventUserSessionsRevoked or EventSessionsExpired ended, and the one
+	// session an EventSignedIn created or an EventSteppedUp rotated; no
+	// other kind carries them.
+	SessionIDs []string
+	// KeptSessionID is an AccountWide end's one kept session (the acting,
+	// rotated or created one); empty when it kept none.
+	KeptSessionID string
+	// Refusal is an EventRefused's access.AuditEvent Kind, such as
+	// "login.failure" or "login.rate_limited".
+	Refusal string
+	// KeyLabel is a key event's key Label as it was when the event
+	// happened: minted, rotated or revoked.
+	KeyLabel string
+	Actor    EventActor
+	UserID   int64 // the account the event is about (target)
 	// KeyID is the key of a key event, and the issuing key of an
 	// invite-accepting EventUserCreated whose token a key issued.
 	KeyID     int64
@@ -175,8 +193,26 @@ type Event struct {
 	SSOMode, PreviousSSOMode SSOMode
 	// Seq is the Seq of the log entry this event's commit appended; 0 for
 	// EventSessionsExpired, which the log does not hold.
-	Seq     uint64
-	Trusted bool // EventMethodLocked: which context locked
+	Seq uint64
+	// Change is the Seq of the first entry of the change that appended
+	// this one, which is the operation's own kind; equal to Seq on that
+	// entry, and 0 for EventSessionsExpired.
+	Change uint64
+	// Trusted is whether the attempt presented a valid trusted-device
+	// cookie for the account: on an EventSignedIn, the sign-in; on an
+	// EventMethodLocked, the context that locked; on an
+	// EventMethodReenabled, the context whose lock ended.
+	Trusted bool
+	// Outside marks an EventSignedIn made while Rules.SecondFactorOptional
+	// was set from a client address neither private nor loopback
+	// (netip.Addr.IsPrivate, IsLoopback), the standard's rule
+	// 1.4 test; never set without a valid address.
+	Outside bool
+	// AccountWide marks an EventUserSessionsRevoked that ended every
+	// session of the account but KeptSessionID, written even when none
+	// was live; a partial end (a mode change, the second-factor rule)
+	// lists only what it ended, and only when it ended one.
+	AccountWide bool
 }
 
 // EventActor is who caused an Event; the zero value is no actor (the

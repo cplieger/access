@@ -279,7 +279,7 @@ func TestBeginTOTPOwnEntry(t *testing.T) {
 	t.Parallel()
 	t0 := time.Now().Truncate(time.Second)
 	world := func(t *testing.T) (*sfFixture, access.Principal, access.Principal) {
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		f.at.Store(&t0)
 		alice := f.sessionPrincipal(t, passwordUser(t, f.mem, f.hasher, "alice", goodPassword), t0)
 		mallory := f.sessionPrincipal(t, passwordUser(t, f.mem, f.hasher, "mallory", goodPassword), t0)
@@ -349,7 +349,7 @@ func TestBeginTOTPOwnEntry(t *testing.T) {
 func TestStepOneFullList(t *testing.T) {
 	t.Parallel()
 	t0 := time.Now().Truncate(time.Second)
-	f := newSF(t, account.Rules{}, pwOptions{})
+	f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 	f.at.Store(&t0)
 	login := func(name string) (account.LoginResult, error) {
 		return f.svc.PasswordLogin(t.Context(), localClient, account.Credentials{Username: name, Password: access.NewSecret(goodPassword)})

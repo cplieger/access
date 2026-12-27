@@ -50,7 +50,7 @@ func (s *Service) RotateAPIKey(ctx context.Context, a Actor, id int64) (RotatedK
 		}
 		key.KeyHash, key.KeyPrefix, key.KeySuffix = sec.KeyHash, sec.KeyPrefix, sec.KeySuffix
 		key.PreviousHash, key.PreviousUntil, key.LastUsedAt = sec.PreviousHash, sec.PreviousUntil, time.Time{}
-		j.add(Event{Kind: EventKeyRotated, At: now, UserID: key.UserID, KeyID: key.ID, Actor: eventActor(a)})
+		j.add(Event{Kind: EventKeyRotated, At: now, UserID: key.UserID, KeyID: key.ID, KeyLabel: key.Label, Actor: eventActor(a)})
 		if !session.IsSession() {
 			return nil
 		}

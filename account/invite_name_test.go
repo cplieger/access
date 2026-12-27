@@ -13,7 +13,7 @@ import (
 )
 
 // ruleOff is ruleOn with the second-factor rule off.
-var ruleOff = account.Rules{HTTPSOrigin: testHTTPSOrigin, SetupTokenRequired: tokenless}
+var ruleOff = account.Rules{HTTPSOrigin: testHTTPSOrigin, SecondFactorOptional: true}
 
 // nameInWindow creates the user name the first time an invite acceptance
 // asks the Policy, which runs after the acceptance's own name check and
@@ -106,7 +106,7 @@ func TestInviteAnswersNoNameOracle(t *testing.T) {
 				if _, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: spent.Plaintext, Password: access.NewSecret(goodPassword)}); err != nil {
 					t.Fatalf("AcceptInvitePassword(carol) = %v", err)
 				}
-				if rules.RequireSecondFactor {
+				if !rules.SecondFactorOptional {
 					spendInvite(t, f, spent)
 				}
 				taken, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "bob"}, 0)

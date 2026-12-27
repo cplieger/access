@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"slices"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
@@ -27,9 +28,9 @@ func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal,
 	if modeErr := s.localAllowed(ctx, u); modeErr != nil {
 		return PasswordSet{}, modeErr
 	}
-	held, err := holds(ctx, s.store, u, credential{method: access.MethodPassword})
+	held, err := read(ctx, s, func(tx Tx) (bool, error) { return holds(ctx, tx, u, credential{method: access.MethodPassword}) })
 	if err != nil {
-		return PasswordSet{}, storeErr(err)
+		return PasswordSet{}, err
 	}
 	if held && current.IsZero() {
 		return PasswordSet{}, ErrCurrentPasswordRequired
@@ -142,13 +143,15 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 		return Issued{}, err
 	}
 	gone := credential{method: access.MethodPassword}
-	if heldErr := answer(requireHeld(ctx, s.store, u, gone)); heldErr != nil {
-		return Issued{}, heldErr
-	}
-	if guardErr := answer(s.guardLastMethod(ctx, s.store, r, u, gone)); guardErr != nil {
-		return Issued{}, guardErr
-	}
-	if guardErr := answer(s.guardBreakGlass(ctx, s.store, r, u, gone.method)); guardErr != nil {
+	if guardErr := s.view(ctx, func(tx Tx) error {
+		if heldErr := requireHeld(ctx, tx, u, gone); heldErr != nil {
+			return heldErr
+		}
+		if guardErr := s.guardLastMethod(ctx, tx, r, u, gone); guardErr != nil {
+			return guardErr
+		}
+		return s.guardBreakGlass(ctx, tx, r, u, gone.method)
+	}); guardErr != nil {
 		return Issued{}, guardErr
 	}
 	a, err := s.ownAttempt(c, p)
@@ -196,7 +199,7 @@ func (s *Service) removePasswordIn(ctx context.Context, tx Tx, j *journal, r opR
 		return rotated{}, err
 	}
 	j.addReenabled(cleared, a.ref, s.now(), eventActor(As(p)))
-	j.add(Event{Kind: EventPasswordRemoved, At: s.now(), UserID: p.User.ID, Method: access.MethodPassword, Actor: eventActor(As(p))})
+	j.lead(Event{Kind: EventPasswordRemoved, At: s.now(), UserID: p.User.ID, Method: access.MethodPassword, Actor: eventActor(As(p))})
 	return rot, s.dropSecondFactors(ctx, tx, j, stored, eventActor(As(p)))
 }
 
@@ -208,7 +211,7 @@ func (s *Service) dropSecondFactors(ctx context.Context, tx Tx, j *journal, u *a
 		return err
 	}
 	if held {
-		if err := s.deleteTOTPIn(ctx, tx, j, u, actor); err != nil {
+		if err := s.deleteTOTPIn(ctx, tx, j.add, u, actor); err != nil {
 			return err
 		}
 	}
@@ -239,10 +242,10 @@ func (s *Service) recentSession(r opRules, p access.Principal) error { //nolint:
 // ownUser reads p's user as stored; one deleted since p was verified is
 // ErrSessionGone.
 func (s *Service) ownUser(ctx context.Context, p access.Principal) (*access.User, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	u, found, err := s.store.UserByID(ctx, p.User.ID)
+	u, found, err := lookup(ctx, s, func(tx Tx) (*access.User, bool, error) { return tx.UserByID(ctx, p.User.ID) })
 	switch {
 	case err != nil:
-		return nil, storeErr(err)
+		return nil, err
 	case !found:
 		return nil, ErrSessionGone
 	}
@@ -266,8 +269,8 @@ func (s *Service) ownAttempt(c Client, p access.Principal) (*passwordAttempt, er
 
 // credentialChange is what a password set or change wrote besides the hash.
 type credentialChange struct {
-	sessions []string // the other sessions revoked
-	keys     []int64  // the keys deleted under RevokeKeysOnCredentialChange
+	sessions []string     // the other sessions revoked
+	keys     []access.Key // the keys deleted under RevokeKeysOnCredentialChange
 	rot      rotated
 }
 
@@ -297,6 +300,7 @@ func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, p acce
 	if ch.sessions, err = tx.DeleteUserSessions(ctx, u.ID, ch.rot.session.ID); err != nil {
 		return err
 	}
+	slices.Sort(ch.sessions)
 	if r.RevokeKeysOnCredentialChange {
 		ch.keys, err = deleteUserKeys(ctx, tx, u.ID)
 	}
@@ -307,7 +311,7 @@ func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, p acce
 // revoked sessions, then one EventKeyRevoked per deleted key.
 func (s *Service) addCredentialChange(j *journal, kind EventKind, p access.Principal, ch *credentialChange) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	actor, userID := eventActor(As(p)), p.User.ID
-	j.add(Event{Kind: kind, At: s.now(), UserID: userID, Method: access.MethodPassword, Actor: actor})
-	s.addRevoked(j, userID, ch.sessions, actor)
+	j.lead(Event{Kind: kind, At: s.now(), UserID: userID, Method: access.MethodPassword, Actor: actor})
+	s.addAccountEnd(j, userID, ch.sessions, ch.rot.session.ID, actor)
 	s.addKeysRevoked(j, userID, ch.keys, actor)
 }

@@ -15,18 +15,18 @@ import (
 // Sec-Fetch-Site same-origin to pass.
 func TestServiceOrigins(t *testing.T) {
 	t.Parallel()
-	f := newSF(t, account.Rules{}, pwOptions{})
+	f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 	const ip, public = "https://192.0.2.10:8443", "https://grelot.example"
 	for _, tc := range []struct {
 		name  string
 		rules account.Rules
 		want  []string
 	}{
-		{name: "none", rules: account.Rules{}},
-		{name: "https_address", rules: account.Rules{HTTPSOrigin: ip}, want: []string{ip}},
-		{name: "public_addresses", rules: account.Rules{Origins: []string{public, "https://grelot.example:8443"}}, want: []string{public, "https://grelot.example:8443"}},
-		{name: "both", rules: account.Rules{HTTPSOrigin: ip, Origins: []string{public}}, want: []string{ip, public}},
-		{name: "invalid_rules", rules: account.Rules{HTTPSOrigin: ip, Origins: []string{public}, RecentAuth: time.Second}},
+		{name: "none", rules: account.Rules{SecondFactorOptional: true}},
+		{name: "https_address", rules: account.Rules{HTTPSOrigin: ip, SecondFactorOptional: true}, want: []string{ip}},
+		{name: "public_addresses", rules: account.Rules{Origins: []string{public, "https://grelot.example:8443"}, SecondFactorOptional: true}, want: []string{public, "https://grelot.example:8443"}},
+		{name: "both", rules: account.Rules{HTTPSOrigin: ip, Origins: []string{public}, SecondFactorOptional: true}, want: []string{ip, public}},
+		{name: "invalid_rules", rules: account.Rules{HTTPSOrigin: ip, Origins: []string{public}, RecentAuth: time.Second, SecondFactorOptional: true}},
 	} {
 		f.set(tc.rules)
 		var got []string

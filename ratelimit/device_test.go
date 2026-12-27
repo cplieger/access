@@ -196,3 +196,33 @@ func TestDevicePayload(t *testing.T) {
 		})
 	}
 }
+
+// TestDeviceTrusted: DeviceTrusted agrees with an attempt's Trusted for
+// every cookie, outside any attempt and charging nothing.
+func TestDeviceTrusted(t *testing.T) {
+	t.Parallel()
+	alice, bob := AccountKey("alice"), AccountKey("bob")
+	l, clk := newTest(t, testConfig())
+	cookie := l.DeviceCookie(alice, access.Secret{})
+	cases := []struct {
+		acct      Account
+		presented access.Secret
+		name      string
+		want      bool
+	}{
+		{name: "its account", acct: alice, presented: cookie, want: true},
+		{name: "another account", acct: bob, presented: cookie},
+		{name: "absent", acct: alice},
+		{name: "garbage", acct: alice, presented: access.NewSecret("not-a-cookie")},
+		{name: "zero account", presented: cookie},
+	}
+	for _, tc := range cases {
+		if got := l.DeviceTrusted(tc.acct, tc.presented); got != tc.want {
+			t.Errorf("%s: DeviceTrusted = %t, want %t", tc.name, got, tc.want)
+		}
+	}
+	clk.advance(deviceLifetime)
+	if l.DeviceTrusted(alice, cookie) {
+		t.Error("expired: DeviceTrusted = true, want false")
+	}
+}

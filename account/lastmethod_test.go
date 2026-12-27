@@ -48,7 +48,7 @@ func newProvider(t testing.TB, idp *accesstest.IdP) *oidc.Provider {
 func addPasskey(t testing.TB, s account.Store, u *access.User, rp string) access.PasskeyCredential {
 	t.Helper()
 	cred := access.PasskeyCredential{UserID: u.ID, CredentialID: []byte(newSessionID(t)), PublicKey: []byte("pk"), RPID: rp, Name: "key", CreatedAt: time.Now()}
-	if err := s.CreatePasskey(t.Context(), &cred); err != nil {
+	if err := accesstest.Direct(s).CreatePasskey(t.Context(), &cred); err != nil {
 		t.Fatalf("CreatePasskey: %v", err)
 	}
 	return cred
@@ -61,7 +61,7 @@ func lockPassword(t testing.TB, s account.Store, svc *account.Service, u *access
 		Name: account.FailureName(svc, u.Username), Method: access.MethodPassword, Trusted: trusted,
 		Count: account.FailureCap, Locked: true, LockedAt: time.Now().Truncate(time.Millisecond),
 	}
-	if err := s.PutAuthFailure(t.Context(), rec); err != nil {
+	if err := accesstest.Direct(s).PutAuthFailure(t.Context(), rec); err != nil {
 		t.Fatalf("PutAuthFailure: %v", err)
 	}
 }
@@ -71,7 +71,7 @@ func lockPassword(t testing.TB, s account.Store, svc *account.Service, u *access
 func countPassword(t testing.TB, s account.Store, svc *account.Service, u *access.User, trusted bool) {
 	t.Helper()
 	rec := account.FailureCount{Name: account.FailureName(svc, u.Username), Method: access.MethodPassword, Trusted: trusted, Count: 1}
-	if err := s.PutAuthFailure(t.Context(), rec); err != nil {
+	if err := accesstest.Direct(s).PutAuthFailure(t.Context(), rec); err != nil {
 		t.Fatalf("PutAuthFailure: %v", err)
 	}
 }
@@ -80,7 +80,7 @@ func countPassword(t testing.TB, s account.Store, svc *account.Service, u *acces
 func linkUser(t testing.TB, s account.Store, u *access.User, issuer string) {
 	t.Helper()
 	u.OIDC = access.OIDCIdentity{Issuer: issuer, Subject: "sub-" + u.Username}
-	if err := s.UpdateUser(t.Context(), u); err != nil {
+	if err := accesstest.Direct(s).UpdateUser(t.Context(), u); err != nil {
 		t.Fatalf("UpdateUser: %v", err)
 	}
 }
@@ -108,11 +108,22 @@ func usableExcept(m access.Method) func(context.Context, account.Tx, *access.Use
 	return func(_ context.Context, _ account.Tx, _ *access.User, got access.Method) bool { return got != m }
 }
 
-// txRecorder is a Store that records the tx each Update hands its callback.
+// txRecorder is a Store that records the tx each Update and each View hands
+// its callback.
 type txRecorder struct {
 	account.Store
-	mu  sync.Mutex
-	txs []account.Tx
+	mu    sync.Mutex
+	txs   []account.Tx
+	views []account.Tx
+}
+
+func (r *txRecorder) View(ctx context.Context, fn func(account.Tx) error) error {
+	return r.Store.View(ctx, func(tx account.Tx) error {
+		r.mu.Lock()
+		r.views = append(r.views, tx)
+		r.mu.Unlock()
+		return fn(tx)
+	})
 }
 
 func (r *txRecorder) Update(ctx context.Context, fn func(account.Tx) error) error {
@@ -128,6 +139,12 @@ func (r *txRecorder) updates() []account.Tx {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return slices.Clone(r.txs)
+}
+
+func (r *txRecorder) viewed() []account.Tx {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.views)
 }
 
 // usableTxs records the tx of every MethodUsable call.
@@ -152,14 +169,14 @@ func (u *usableTxs) seen() []account.Tx {
 // removalTxs runs remove on a fixture whose Store is a txRecorder and whose
 // MethodUsable records its tx, and returns the store, the Updates' txs and
 // MethodUsable's txs.
-func removalTxs(t *testing.T, rp *webauthn.RelyingParty, remove func(*pwFixture, *access.User, access.Principal, access.PasskeyCredential) error) (store account.Tx, updates, usable []account.Tx) {
+func removalTxs(t *testing.T, rp *webauthn.RelyingParty, remove func(*pwFixture, *access.User, access.Principal, access.PasskeyCredential) error) (views, updates, usable []account.Tx) {
 	t.Helper()
 	var (
 		rec  *txRecorder
 		seen usableTxs
 	)
 	p := newPW(t, pwOptions{
-		rules: func() account.Rules { return account.Rules{MethodUsable: seen.usable} },
+		rules: func() account.Rules { return account.Rules{MethodUsable: seen.usable, SecondFactorOptional: true} },
 		edit: func(c *account.Config) {
 			rec = &txRecorder{Store: c.Store}
 			c.Store = rec
@@ -170,11 +187,11 @@ func removalTxs(t *testing.T, rp *webauthn.RelyingParty, remove func(*pwFixture,
 	pk := addPasskey(t, p.mem, u, rpID)
 	addPasskey(t, p.mem, u, rpID)
 	pr, _ := p.signedInVia(t, u, access.MethodPassword)
-	updatesBefore, usableBefore := len(rec.updates()), len(seen.seen())
+	viewsBefore, updatesBefore, usableBefore := len(rec.viewed()), len(rec.updates()), len(seen.seen())
 	if err := remove(p, u, pr, pk); err != nil {
 		t.Fatalf("removal = %v, want nil", err)
 	}
-	return rec, rec.updates()[updatesBefore:], seen.seen()[usableBefore:]
+	return rec.viewed()[viewsBefore:], rec.updates()[updatesBefore:], seen.seen()[usableBefore:]
 }
 
 func TestLastMethodUsable(t *testing.T) {
@@ -230,7 +247,7 @@ func TestLastMethodUsable(t *testing.T) {
 		}
 	}
 	linked := func(t *testing.T, p *pwFixture, u *access.User) { linkUser(t, p.mem, u, idp.Issuer()) }
-	full := lastMethodEnv{rp: rp, provider: provider}
+	full := lastMethodEnv{rp: rp, provider: provider, rules: account.Rules{SecondFactorOptional: true}}
 	with := func(edit func(*lastMethodEnv)) lastMethodEnv {
 		e := full
 		edit(&e)
@@ -288,31 +305,31 @@ func TestLastMethodUsable(t *testing.T) {
 		{name: "oidc_not_usable", want: account.ErrLastMethod, run: func(t *testing.T) error {
 			return removePassword(t, with(func(e *lastMethodEnv) { e.rules.MethodUsable = usableExcept(access.MethodOIDC) }), linked)
 		}},
-		{name: "passkey_removal_passes_the_store_then_its_update_tx", run: func(t *testing.T) error {
-			store, updates, usable := removalTxs(t, rp, func(p *pwFixture, _ *access.User, pr access.Principal, pk access.PasskeyCredential) error {
+		{name: "passkey_removal_passes_its_view_then_its_update_tx", run: func(t *testing.T) error {
+			views, updates, usable := removalTxs(t, rp, func(p *pwFixture, _ *access.User, pr access.Principal, pk access.PasskeyCredential) error {
 				return p.svc.RemovePasskey(t.Context(), localClient, pr, pk.ID, account.SecondFactorProof{})
 			})
 			if len(usable) < 2 {
 				t.Fatalf("MethodUsable was called %d times, want the pre-check's and the Update's", len(usable))
 			}
-			if usable[0] != store {
-				t.Errorf("the pre-check's MethodUsable got tx %T, want the Store", usable[0])
+			if !slices.Contains(views, usable[0]) {
+				t.Errorf("the pre-check's MethodUsable got tx %T, want a View's tx", usable[0])
 			}
 			if last := usable[len(usable)-1]; !slices.Contains(updates, last) {
 				t.Errorf("the deciding MethodUsable got tx %T, want the removal's Update tx", last)
 			}
 			return nil
 		}},
-		{name: "password_removal_passes_the_store_then_its_update_tx", run: func(t *testing.T) error {
-			store, updates, usable := removalTxs(t, rp, func(p *pwFixture, _ *access.User, pr access.Principal, _ access.PasskeyCredential) error {
+		{name: "password_removal_passes_its_view_then_its_update_tx", run: func(t *testing.T) error {
+			views, updates, usable := removalTxs(t, rp, func(p *pwFixture, _ *access.User, pr access.Principal, _ access.PasskeyCredential) error {
 				_, err := p.svc.RemovePassword(t.Context(), localClient, pr, access.NewSecret(goodPassword))
 				return err
 			})
 			if len(usable) < 2 {
 				t.Fatalf("MethodUsable was called %d times, want the pre-check's and the Update's", len(usable))
 			}
-			if usable[0] != store {
-				t.Errorf("the pre-check's MethodUsable got tx %T, want the Store", usable[0])
+			if !slices.Contains(views, usable[0]) {
+				t.Errorf("the pre-check's MethodUsable got tx %T, want a View's tx", usable[0])
 			}
 			if last := usable[len(usable)-1]; !slices.Contains(updates, last) {
 				t.Errorf("the deciding MethodUsable got tx %T, want the removal's Update tx", last)
@@ -332,10 +349,10 @@ func TestLastMethodUsable(t *testing.T) {
 
 func TestRequireHeld(t *testing.T) {
 	t.Parallel()
-	p := newPW(t, pwOptions{})
+	p := newPK(t, pwOptions{})
 	alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 	linkUser(t, p.mem, alice, "https://idp.example")
-	own := addPasskey(t, p.mem, alice, rpID)
+	own, foreign := addPasskey(t, p.mem, alice, rpID), addPasskey(t, p.mem, alice, foreignRP)
 	bob := passwordUser(t, p.mem, nil, "bob", "")
 	bobs := addPasskey(t, p.mem, bob, rpID)
 	cases := []struct {
@@ -351,6 +368,7 @@ func TestRequireHeld(t *testing.T) {
 		{name: "oidc_not_held", user: bob.ID, method: access.MethodOIDC, want: account.ErrNotFound},
 		{name: "passkey_held", user: alice.ID, method: access.MethodPasskey, passkeyID: own.ID},
 		{name: "passkey_of_another_user", user: alice.ID, method: access.MethodPasskey, passkeyID: bobs.ID, want: account.ErrNotFound},
+		{name: "passkey_of_another_rp", user: alice.ID, method: access.MethodPasskey, passkeyID: foreign.ID, want: account.ErrNotFound},
 		{name: "passkey_unknown", user: bob.ID, method: access.MethodPasskey, passkeyID: own.ID + bobs.ID + 1, want: account.ErrNotFound},
 	}
 	for _, tc := range cases {
@@ -384,7 +402,7 @@ func TestLastMethodUsableSeesTheUpdate(t *testing.T) {
 				defer mu.Unlock()
 				calls = append(calls, seen{ctx: ctx, user: *u})
 				return true
-			}}
+			}, SecondFactorOptional: true}
 		},
 		edit: func(c *account.Config) { c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp }) },
 	})
@@ -511,12 +529,16 @@ func TestLastMethodConcurrent(t *testing.T) {
 	}
 }
 
-// passkeysOf reads userID's passkeys as stored.
+// passkeysOf reads userID's passkeys as stored, under rpID then foreignRP.
 func passkeysOf(t testing.TB, s account.Store, userID int64) []access.PasskeyCredential {
 	t.Helper()
-	keys, err := s.PasskeysByUserID(t.Context(), userID)
-	if err != nil {
-		t.Fatalf("PasskeysByUserID: %v", err)
+	var keys []access.PasskeyCredential
+	for _, rp := range []string{rpID, foreignRP} {
+		under, err := accesstest.Direct(s).PasskeysByUserID(t.Context(), userID, rp)
+		if err != nil {
+			t.Fatalf("PasskeysByUserID: %v", err)
+		}
+		keys = append(keys, under...)
 	}
 	return keys
 }

@@ -15,7 +15,7 @@ import (
 // charges.
 func plainClientOf() account.Client {
 	c := clientAt(1 << 20)
-	c.Host, c.Secure = localClient.Host, false
+	c.Secure = false
 	return c
 }
 

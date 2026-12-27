@@ -50,6 +50,10 @@ type Config struct {
 	Device Rate
 	// Request bounds the requests on anonymous routes per IP key.
 	Request Rate
+	// Refusal bounds the refusals recorded durably per IP key
+	// (account.Service.RecordRefusal), so a flood of refused requests
+	// costs a bounded number of store writes.
+	Refusal Rate
 	// IPv6Prefix is the IPv6 prefix length one IP key covers, 48 to 128.
 	IPv6Prefix int
 	// MaxEntries bounds the keys each dimension tracks, and so its memory.
@@ -66,8 +70,9 @@ type Config struct {
 }
 
 // DefaultConfig returns the default rates and bounds: 10 per 15m per IP,
-// 100 per hour per account, 10 per hour per device, 60 requests per minute
-// per IP, an IPv6 /64 (RFC 6177), 10000 keys per dimension and a 5m prune.
+// 100 per hour per account, 10 per hour per device, 60 requests and 60
+// recorded refusals per minute per IP, an IPv6 /64 (RFC 6177), 10000 keys
+// per dimension and a 5m prune.
 // Devices is left nil for the caller to set.
 func DefaultConfig() Config {
 	return Config{
@@ -75,6 +80,7 @@ func DefaultConfig() Config {
 		Account:    Rate{Limit: 100, Window: time.Hour},
 		Device:     Rate{Limit: 10, Window: time.Hour},
 		Request:    Rate{Limit: 60, Window: time.Minute},
+		Refusal:    Rate{Limit: 60, Window: time.Minute},
 		IPv6Prefix: 64,
 		MaxEntries: 10000,
 		Prune:      5 * time.Minute,
@@ -88,14 +94,17 @@ var (
 	ErrConfigInvalid = errors.New("ratelimit: invalid config")
 )
 
-// RefusedError is a refused Attempt or Request. Dimension is "ip",
-// "account", "device" or "request", whichever waits longest, and RetryAfter
-// is exactly how long until that key's oldest live entry ages out. Another
-// package may refuse with a dimension of its own and the same RetryAfter
-// rule, as account does for a full table of in-flight entries.
+// RefusedError is a refused Attempt, Request or Refusal. Dimension is "ip",
+// "account", "device", "request" or "refusal", whichever waits longest, and RetryAfter
+// is exactly how long until that key's oldest live entry ages out. First is
+// true on the first refusal by a full window since that window last
+// admitted, so a caller recording refusals writes one per burst. Another
+// package may refuse with a dimension of its own and the same rules, as
+// account does for a full table of in-flight entries.
 type RefusedError struct {
 	Dimension  string
 	RetryAfter time.Duration
+	First      bool
 }
 
 func (e *RefusedError) Error() string {
@@ -117,7 +126,7 @@ func (c *Config) validate() error {
 	rates := []struct {
 		name string
 		rate Rate
-	}{{"IP", c.IP}, {"Account", c.Account}, {"Device", c.Device}, {"Request", c.Request}}
+	}{{"IP", c.IP}, {"Account", c.Account}, {"Device", c.Device}, {"Request", c.Request}, {"Refusal", c.Refusal}}
 	for _, r := range rates {
 		if r.rate.Limit <= 0 {
 			return &ConfigError{Field: r.name + ".Limit"}
@@ -151,6 +160,7 @@ type Limiter struct {
 	account *dimension[Account]
 	device  *dimension[deviceKey]
 	request *dimension[netip.Addr]
+	refusal *dimension[netip.Addr]
 	// unknownWarn limits the WARN that the shared unknown IP key was used.
 	unknownWarn warnlimit.Limiter
 	prune       time.Duration
@@ -158,8 +168,8 @@ type Limiter struct {
 	maxEntries  int
 	lastID      uint64
 	mu          sync.Mutex // guards ip, account, device, lastID and each Reservation's settled
-	// requestMu guards request alone, so a flood of Request calls
-	// never queues sign-in admission behind its evictions.
+	// requestMu guards request and refusal alone, so a flood of Request
+	// or Refusal calls never queues sign-in admission behind its evictions.
 	requestMu sync.Mutex
 }
 
@@ -191,6 +201,7 @@ func newLimiter(ctx context.Context, cfg *Config, now func() time.Time) (*Limite
 	l.account = newDimension[Account]("account", cfg.Account, cfg.MaxEntries)
 	l.device = newDimension[deviceKey]("device", cfg.Device, cfg.MaxEntries)
 	l.request = newDimension[netip.Addr]("request", cfg.Request, cfg.MaxEntries)
+	l.refusal = newDimension[netip.Addr]("refusal", cfg.Refusal, cfg.MaxEntries)
 	go l.pruneLoop(ctx)
 	return l, nil
 }
@@ -250,21 +261,26 @@ func (l *Limiter) reserve(r *Reservation) error {
 	defer l.mu.Unlock()
 	now := l.now()
 	ref := RefusedError{}
-	refuse := func(dim string, wait time.Duration) {
-		if wait > ref.RetryAfter {
-			ref = RefusedError{Dimension: dim, RetryAfter: wait}
+	first := false
+	refuse := func(dim string) func(time.Duration, bool) {
+		return func(wait time.Duration, newly bool) {
+			first = first || newly
+			if wait > ref.RetryAfter {
+				ref = RefusedError{Dimension: dim, RetryAfter: wait}
+			}
 		}
 	}
 	if !r.ipOmitted {
-		refuse(l.ip.name, l.ip.check(r.ip, now))
+		refuse(l.ip.name)(l.ip.check(r.ip, now))
 	}
 	switch {
 	case r.trusted:
-		refuse(l.device.name, l.device.check(r.device, now))
+		refuse(l.device.name)(l.device.check(r.device, now))
 	case !r.account.isZero():
-		refuse(l.account.name, l.account.check(r.account, now))
+		refuse(l.account.name)(l.account.check(r.account, now))
 	}
 	if ref.RetryAfter > 0 {
+		ref.First = first
 		return &ref
 	}
 	l.lastID++
@@ -287,14 +303,24 @@ func (l *Limiter) reserve(r *Reservation) error {
 // counted.
 func (l *Limiter) Request(ip IP) error {
 	l.warnUnknown(ip)
+	return l.count(l.request, ip)
+}
+
+// Refusal counts one refusal to record for ip, refusing with *RefusedError
+// when ip's refusal window is full. A refused call is not counted.
+func (l *Limiter) Refusal(ip IP) error { return l.count(l.refusal, ip) }
+
+// count adds one entry for ip to d, a dimension requestMu guards, unless
+// its window is full.
+func (l *Limiter) count(d *dimension[netip.Addr], ip IP) error {
 	key := ip.bucket(l.ipv6Prefix)
 	l.requestMu.Lock()
 	defer l.requestMu.Unlock()
 	now := l.now()
-	if wait := l.request.check(key, now); wait > 0 {
-		return &RefusedError{Dimension: l.request.name, RetryAfter: wait}
+	if wait, first := d.check(key, now); wait > 0 {
+		return &RefusedError{Dimension: d.name, RetryAfter: wait, First: first}
 	}
-	l.request.add(key, entry{at: now})
+	d.add(key, entry{at: now})
 	return nil
 }
 
@@ -357,7 +383,9 @@ func (l *Limiter) pruneAll() {
 	l.mu.Unlock()
 	l.requestMu.Lock()
 	defer l.requestMu.Unlock()
-	l.request.prune(l.now())
+	now = l.now()
+	l.request.prune(now)
+	l.refusal.prune(now)
 }
 
 // reportEvictions logs one warning per dimension that evicted keys at their
@@ -368,12 +396,12 @@ func (l *Limiter) reportEvictions() {
 		dim string
 		n   int
 	}
-	counts := make([]evicted, 0, 4)
+	counts := make([]evicted, 0, 5)
 	l.mu.Lock()
 	counts = append(counts, evicted{l.ip.name, l.ip.drain()}, evicted{l.account.name, l.account.drain()}, evicted{l.device.name, l.device.drain()})
 	l.mu.Unlock()
 	l.requestMu.Lock()
-	counts = append(counts, evicted{l.request.name, l.request.drain()})
+	counts = append(counts, evicted{l.request.name, l.request.drain()}, evicted{l.refusal.name, l.refusal.drain()})
 	l.requestMu.Unlock()
 	for _, c := range counts {
 		if c.n > 0 {

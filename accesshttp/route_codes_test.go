@@ -1,13 +1,12 @@
 package accesshttp
 
 import (
-	"context"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/cplieger/access"
@@ -43,6 +42,34 @@ func operationScenarios() map[scenarioKey]scenario {
 	maps.Copy(out, setCredentialScenarios())
 	maps.Copy(out, registerScenarios())
 	maps.Copy(out, plainScenarios())
+	for k, sc := range lostScenarios(out) {
+		if _, written := out[k]; !written && opAnswersCode(k.route, k.code) {
+			out[k] = sc
+		}
+	}
+	return out
+}
+
+// opAnswersCode reports whether route's operation answers code.
+func opAnswersCode(route string, code access.Code) bool {
+	for i := range specs {
+		if specs[i].name == route {
+			return slices.Contains(opAnswers[specs[i].op].codes(), code)
+		}
+	}
+	return false
+}
+
+// lostScenarios turns each auth_unavailable scenario into its route's
+// outcome_unknown one: the same request, its commits lost where the
+// original closed the Service.
+func lostScenarios(ops map[scenarioKey]scenario) map[scenarioKey]scenario {
+	out := map[scenarioKey]scenario{}
+	for k, sc := range ops {
+		if k.code == access.CodeUnavailable {
+			out[scenarioKey{k.route, access.CodeOutcomeUnknown}] = scenario{opts: with(sc.opts, envOptions{lost: true}), arrange: sc.arrange}
+		}
+	}
 	return out
 }
 
@@ -116,25 +143,17 @@ func with(opts ...envOptions) envOptions {
 		out.passkeys = out.passkeys || o.passkeys
 		out.totp = out.totp || o.totp
 		out.owner = out.owner || o.owner
+		out.lost = out.lost || o.lost
 	}
 	return out
 }
 
 var (
-	passkeys      = envOptions{passkeys: true}
-	totpOn        = envOptions{totp: true}
-	limited       = envOptions{limits: ipLimit}
-	tokenRequired = envOptions{rules: func(r *account.Rules) { r.SetupTokenRequired = nil }}
-	vanishes      = envOptions{wrap: vanish}
+	passkeys = envOptions{passkeys: true}
+	totpOn   = envOptions{totp: true}
+	limited  = envOptions{limits: ipLimit}
+	vanishes = envOptions{wrap: vanish}
 )
-
-// laterToken is a setup rule that asks a token once asked is set, so a
-// scenario begins a setup token-free and asks a token of its finish.
-func laterToken(asked *atomic.Bool) envOptions {
-	return envOptions{rules: func(r *account.Rules) {
-		r.SetupTokenRequired = func(context.Context, account.Client) bool { return asked.Load() }
-	}}
-}
 
 // post is a same-origin request for name with body.
 func (e *env) post(t *testing.T, name, body string, cookies ...*http.Cookie) *http.Request {
@@ -155,7 +174,7 @@ func setupPasswordBody(t *testing.T, token string) string {
 	return jsonBody(t, SetupPasswordRequest{Token: token, Username: "owner", Password: testPassword})
 }
 
-func (e *env) setupToken(t *testing.T) string {
+func (e *env) setupToken(t testing.TB) string {
 	t.Helper()
 	tok, err := e.svc.IssueSetupToken(t.Context(), account.OutOfBand("test"), 0)
 	if err != nil {
@@ -196,38 +215,38 @@ func publicScenarios() map[scenarioKey]scenario {
 		}},
 
 		{"authSetupPassword", access.CodeForbidden}: {opts: envOptions{edit: refuse(account.OpCreateUser)}, arrange: func(t *testing.T, e *env) *http.Request {
-			return e.post(t, "authSetupPassword", setupPasswordBody(t, ""))
+			return e.post(t, "authSetupPassword", setupPasswordBody(t, e.setupToken(t)))
 		}},
 		{"authSetupPassword", access.CodeRateLimited}: {opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
 			e.spendAttempt(t)
-			return e.post(t, "authSetupPassword", setupPasswordBody(t, ""))
+			return e.post(t, "authSetupPassword", setupPasswordBody(t, e.setupToken(t)))
 		}},
 		{"authSetupPassword", access.CodeBusy}: {arrange: func(t *testing.T, e *env) *http.Request {
 			e.holdBudget(t)
-			return e.post(t, "authSetupPassword", setupPasswordBody(t, ""))
+			return e.post(t, "authSetupPassword", setupPasswordBody(t, e.setupToken(t)))
 		}},
 		{"authSetupPassword", access.CodeUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
-			r := e.post(t, "authSetupPassword", setupPasswordBody(t, ""))
+			r := e.post(t, "authSetupPassword", setupPasswordBody(t, e.setupToken(t)))
 			e.shutdown(t)
 			return r
 		}},
 		{"authSetupPassword", access.CodeUsernameInvalid}: {arrange: func(t *testing.T, e *env) *http.Request {
-			return e.post(t, "authSetupPassword", jsonBody(t, SetupPasswordRequest{Username: "", Password: testPassword}))
+			return e.post(t, "authSetupPassword", jsonBody(t, SetupPasswordRequest{Token: e.setupToken(t), Username: "", Password: testPassword}))
 		}},
 		{"authSetupPassword", access.CodePasswordRejected}: {arrange: func(t *testing.T, e *env) *http.Request {
-			return e.post(t, "authSetupPassword", jsonBody(t, SetupPasswordRequest{Username: "owner", Password: "short"}))
+			return e.post(t, "authSetupPassword", jsonBody(t, SetupPasswordRequest{Token: e.setupToken(t), Username: "owner", Password: "short"}))
 		}},
 		{"authSetupPassword", access.CodeBreachCheckUnavailable}: {opts: breachDown, arrange: func(t *testing.T, e *env) *http.Request {
-			return e.post(t, "authSetupPassword", setupPasswordBody(t, ""))
+			return e.post(t, "authSetupPassword", setupPasswordBody(t, e.setupToken(t)))
 		}},
 		{"authSetupPassword", access.CodeSetupComplete}: {arrange: func(t *testing.T, e *env) *http.Request {
 			e.createUser(t, "first", access.RoleAdmin)
 			return e.post(t, "authSetupPassword", setupPasswordBody(t, ""))
 		}},
-		{"authSetupPassword", access.CodeSetupTokenRequired}: {opts: tokenRequired, arrange: func(t *testing.T, e *env) *http.Request {
+		{"authSetupPassword", access.CodeSetupTokenRequired}: {arrange: func(t *testing.T, e *env) *http.Request {
 			return e.post(t, "authSetupPassword", setupPasswordBody(t, ""))
 		}},
-		{"authSetupPassword", access.CodeTokenInvalid}: {opts: tokenRequired, arrange: func(t *testing.T, e *env) *http.Request {
+		{"authSetupPassword", access.CodeTokenInvalid}: {arrange: func(t *testing.T, e *env) *http.Request {
 			return e.post(t, "authSetupPassword", setupPasswordBody(t, "not-a-setup-token"))
 		}},
 
@@ -301,7 +320,7 @@ func publicScenarios() map[scenarioKey]scenario {
 		{"authLoginPasskeyFinish", access.CodeUnknownCredential}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 			return e.loginFinish(t, func(*accesstest.PasskeyDevice) {
 				u := e.user(t, "alice")
-				creds, err := e.mem.PasskeysByUserID(t.Context(), u.ID)
+				creds, err := e.mem.PasskeysByUserID(t.Context(), u.ID, testRPID)
 				if err != nil || len(creds) != 1 {
 					t.Fatalf("PasskeysByUserID = %d, %v", len(creds), err)
 				}

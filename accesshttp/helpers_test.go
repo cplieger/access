@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -31,7 +32,7 @@ const (
 // env is a Handler over a real Service on a MemStore, with what a test reads
 // back: every Error the ErrorWriter got, every AuditEvent and the logs.
 type env struct {
-	mem     *accesstest.MemStore
+	mem     accesstest.DirectStore
 	authn   *access.Authenticator
 	svc     *account.Service
 	h       *Handler
@@ -50,6 +51,8 @@ type env struct {
 	around func(Route) http.Handler
 	// sealer is Config.TOTP.Sealer under envOptions.totp.
 	sealer *access.Sealer
+	// lost, under envOptions.lost, makes shutdown lose every later commit.
+	lost *atomic.Bool
 }
 
 type envOptions struct {
@@ -66,12 +69,12 @@ type envOptions struct {
 	// wrap substitutes the account the Handler calls.
 	wrap func(e *env, s *account.Service) accountAPI
 	// store wraps the MemStore both the Authenticator and the Service use.
-	store func(*accesstest.MemStore) account.Store
+	store func(accesstest.DirectStore) account.Store
 	// handler edits the Handler's config last, after writer.
 	handler func(*Config)
 	// mem is the MemStore, a new one when nil, so a rebuilt env can share
 	// an earlier env's store.
-	mem *accesstest.MemStore
+	mem accesstest.DirectStore
 	// passkeys sets the relying party for testOrigin.
 	passkeys bool
 	// totp wires TOTP with env.sealer.
@@ -79,6 +82,23 @@ type envOptions struct {
 	// owner stores root, the owner, before account.New, as a completed
 	// setup leaves it.
 	owner bool
+	// lost turns shutdown into a store that applies each Service Update
+	// and answers that it cannot tell whether it committed.
+	lost bool
+}
+
+// lostStore is the Service's store under envOptions.lost.
+type lostStore struct {
+	account.Store
+	armed *atomic.Bool
+}
+
+func (s lostStore) Update(ctx context.Context, fn func(account.Tx) error) error {
+	err := s.Store.Update(ctx, fn)
+	if err == nil && s.armed.Load() {
+		return fmt.Errorf("lost commit: %w", account.ErrOutcomeUnknown)
+	}
+	return err
 }
 
 // fastParams is OWASP's lightest Argon2id row, so a test hashes quickly at
@@ -109,7 +129,7 @@ func newEnv(t testing.TB, o envOptions) *env {
 	t.Helper()
 	e := &env{mem: o.mem, errs: &recorded[access.Error]{}, audits: &recorded[access.AuditEvent]{}}
 	if e.mem == nil {
-		e.mem = accesstest.NewMemStore()
+		e.mem = accesstest.Direct(accesstest.NewMemStore())
 	}
 	var store account.Store = e.mem
 	if o.store != nil {
@@ -119,7 +139,7 @@ func newEnv(t testing.TB, o envOptions) *env {
 	if o.authn != nil {
 		o.authn(e, &acfg)
 	}
-	authn, err := access.New(store, acfg)
+	authn, err := access.New(account.AuthStore(store), acfg)
 	if err != nil {
 		t.Fatalf("access.New: %v", err)
 	}
@@ -152,8 +172,13 @@ func newEnv(t testing.TB, o envOptions) *env {
 	}
 	logger, logs := capture.New()
 	e.logs = logs
+	svcStore := store
+	if o.lost {
+		e.lost = &atomic.Bool{}
+		svcStore = lostStore{Store: store, armed: e.lost}
+	}
 	cfg := account.Config{
-		Store:         store,
+		Store:         svcStore,
 		Policy:        account.RolePolicy{},
 		Authenticator: authn,
 		Hasher:        hasher,
@@ -161,7 +186,7 @@ func newEnv(t testing.TB, o envOptions) *env {
 		Passkeys:      webauthn.Method(e.rp.Load),
 		OIDC:          oidc.Method(e.provider.Load),
 		Rules: func() account.Rules {
-			r := account.Rules{SetupTokenRequired: func(context.Context, account.Client) bool { return false }}
+			r := account.Rules{SecondFactorOptional: true}
 			if o.rules != nil {
 				o.rules(&r)
 			}
@@ -290,7 +315,7 @@ func (e *env) createUser(t testing.TB, name string, role access.Role) {
 		t.Fatalf("Hash: %v", err)
 	}
 	now := time.Now()
-	// root stands for the owner account.New marks at start.
+	// root stands for the owner first setup creates.
 	owner := name == "root" && role == access.RoleAdmin
 	u := &access.User{Username: name, PasswordHash: hash, Role: role, Enabled: true, Owner: owner, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
 	if err := e.mem.CreateUser(t.Context(), u); err != nil {

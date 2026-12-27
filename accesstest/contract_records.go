@@ -65,7 +65,7 @@ func (c *contract) absence(t *testing.T) {
 	lists := map[string]func() (int, error){
 		"ListUsers":        func() (int, error) { v, err := s.ListUsers(ctx); return len(v), err },
 		"SessionsByUserID": func() (int, error) { v, err := s.SessionsByUserID(ctx, 1); return len(v), err },
-		"PasskeysByUserID": func() (int, error) { v, err := s.PasskeysByUserID(ctx, 1); return len(v), err },
+		"PasskeysByUserID": func() (int, error) { v, err := s.PasskeysByUserID(ctx, 1, contractRPID); return len(v), err },
 		opListUserKeys:     func() (int, error) { v, err := s.ListAPIKeysByUserID(ctx, 1); return len(v), err },
 		opListAllKeys:      func() (int, error) { v, err := s.ListAPIKeys(ctx); return len(v), err },
 		"LiveOneTimeTokens": func() (int, error) {
@@ -192,7 +192,7 @@ func (c *contract) ownPasskey(t *testing.T) {
 	}
 	*p.Discoverable = false
 	for _, when := range []string{"after mutating the written credential", "after mutating a returned credential"} {
-		got, err := s.PasskeysByUserID(ctx, u.ID)
+		got, err := s.PasskeysByUserID(ctx, u.ID, contractRPID)
 		if err != nil || len(got) != 1 {
 			t.Fatalf("PasskeysByUserID = (%d, %v), want 1", len(got), err)
 		}
@@ -249,7 +249,7 @@ func (c *contract) canonicalUsernames(t *testing.T) {
 
 // uniqueness: rule 4.
 func (c *contract) uniqueness(t *testing.T) {
-	for name, dup := range map[string]func(t *testing.T, s account.Store) (error, error){
+	for name, dup := range map[string]func(t *testing.T, s DirectStore) (error, error){
 		"username":      dupUsername,
 		"oidc_identity": dupOIDC,
 		"handle":        dupHandle,
@@ -269,12 +269,12 @@ func (c *contract) uniqueness(t *testing.T) {
 	t.Run("hash_round_trip", c.hashRoundTrip)
 }
 
-func dupUsername(t *testing.T, s account.Store) (got, want error) {
+func dupUsername(t *testing.T, s DirectStore) (got, want error) {
 	mustUser(t, s, "dup")
 	return s.CreateUser(t.Context(), newUser("dup")), account.ErrUsernameTaken
 }
 
-func dupOIDC(t *testing.T, s account.Store) (got, want error) {
+func dupOIDC(t *testing.T, s DirectStore) (got, want error) {
 	id := access.OIDCIdentity{Issuer: testIssuer, Subject: "sub"}
 	a := newUser("a")
 	a.OIDC = id
@@ -286,14 +286,14 @@ func dupOIDC(t *testing.T, s account.Store) (got, want error) {
 	return s.CreateUser(t.Context(), b), account.ErrOIDCIdentityTaken
 }
 
-func dupHandle(t *testing.T, s account.Store) (got, want error) {
+func dupHandle(t *testing.T, s DirectStore) (got, want error) {
 	a := mustUser(t, s, "a")
 	b := newUser("b")
 	b.WebAuthnHandle = slices.Clone(a.WebAuthnHandle)
 	return s.CreateUser(t.Context(), b), nil
 }
 
-func dupCredential(t *testing.T, s account.Store) (got, want error) {
+func dupCredential(t *testing.T, s DirectStore) (got, want error) {
 	a, b := mustUser(t, s, "a"), mustUser(t, s, "b")
 	p := newPasskey(a.ID)
 	mustPasskey(t, s, p)
@@ -302,7 +302,7 @@ func dupCredential(t *testing.T, s account.Store) (got, want error) {
 	return s.CreatePasskey(t.Context(), q), account.ErrDuplicateCredential
 }
 
-func dupKeyHash(t *testing.T, s account.Store) (got, want error) {
+func dupKeyHash(t *testing.T, s DirectStore) (got, want error) {
 	k := newKey(1)
 	mustKey(t, s, k)
 	again := newKey(1)
@@ -310,7 +310,7 @@ func dupKeyHash(t *testing.T, s account.Store) (got, want error) {
 	return s.CreateAPIKey(t.Context(), again), nil
 }
 
-func dupSessionHash(t *testing.T, s account.Store) (got, want error) {
+func dupSessionHash(t *testing.T, s DirectStore) (got, want error) {
 	a := newSession(1, epoch)
 	mustSession(t, s, a)
 	b := newSession(1, epoch)
@@ -318,7 +318,7 @@ func dupSessionHash(t *testing.T, s account.Store) (got, want error) {
 	return s.CreateSession(t.Context(), b), nil
 }
 
-func dupSessionID(t *testing.T, s account.Store) (got, want error) {
+func dupSessionID(t *testing.T, s DirectStore) (got, want error) {
 	a := newSession(1, epoch)
 	mustSession(t, s, a)
 	b := newSession(1, epoch)
@@ -326,7 +326,7 @@ func dupSessionID(t *testing.T, s account.Store) (got, want error) {
 	return s.CreateSession(t.Context(), b), nil
 }
 
-func dupTokenHash(t *testing.T, s account.Store) (got, want error) {
+func dupTokenHash(t *testing.T, s DirectStore) (got, want error) {
 	a := newToken(access.PurposeInvite, epoch.Add(time.Hour))
 	mustToken(t, s, a)
 	b := newToken(access.PurposeSetup, epoch.Add(time.Hour))
@@ -391,7 +391,7 @@ func (c *contract) flags(t *testing.T) {
 	if err := s.UpdatePasskeyAfterLogin(ctx, u.ID, p.CredentialID, access.PasskeyLoginUpdate{At: at, SignCount: 7, RawFlags: 0x1D, CloneWarning: true}); err != nil {
 		t.Fatalf("UpdatePasskeyAfterLogin: %v", err)
 	}
-	got, err := s.PasskeysByUserID(ctx, u.ID)
+	got, err := s.PasskeysByUserID(ctx, u.ID, contractRPID)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("PasskeysByUserID = (%d, %v), want 1", len(got), err)
 	}
@@ -468,7 +468,7 @@ func (c *contract) timeRoundTrip(t *testing.T) {
 // whose provider stated no sign-in time and that never stepped up reads
 // back with both zero after CreateSession, and a code's step-up rotated
 // onto it keeps AuthTime zero and stores its StepUpTime.
-func zeroAuthTime(t *testing.T, s account.Store, userID int64, at time.Time) {
+func zeroAuthTime(t *testing.T, s DirectStore, userID int64, at time.Time) {
 	read := func(h access.Hash) *access.Session {
 		t.Helper()
 		got, found := sessionFound(t, s, h)
@@ -493,12 +493,12 @@ func zeroAuthTime(t *testing.T, s account.Store, userID int64, at time.Time) {
 	}
 }
 
-func timeRoundTripRest(t *testing.T, s account.Store, userID int64, at time.Time, same func(string, time.Time)) {
+func timeRoundTripRest(t *testing.T, s DirectStore, userID int64, at time.Time, same func(string, time.Time)) {
 	ctx := t.Context()
 	p := newPasskey(userID)
 	p.CreatedAt, p.LastUsedAt = at, at
 	mustPasskey(t, s, p)
-	passkeys, err := s.PasskeysByUserID(ctx, userID)
+	passkeys, err := s.PasskeysByUserID(ctx, userID, contractRPID)
 	passkey := mustFind(t, "PasskeysByUserID", passkeys, len(passkeys) == 1, err)[0]
 	same("PasskeyCredential.CreatedAt", passkey.CreatedAt)
 	same("PasskeyCredential.LastUsedAt", passkey.LastUsedAt)
@@ -520,7 +520,7 @@ func timeRoundTripRest(t *testing.T, s account.Store, userID int64, at time.Time
 	logTimeRoundTrip(t, s, at, same)
 }
 
-func recordTimeRoundTrip(t *testing.T, s account.Store, userID int64, at time.Time, same func(string, time.Time)) {
+func recordTimeRoundTrip(t *testing.T, s DirectStore, userID int64, at time.Time, same func(string, time.Time)) {
 	ctx := t.Context()
 	check(t, "SetTOTP", s.SetTOTP(ctx, access.TOTP{CreatedAt: at, Sealed: "sealed", UserID: userID}))
 	totp, found, err := s.TOTPByUserID(ctx, userID)
@@ -585,7 +585,84 @@ func (c *contract) absentRows(t *testing.T) {
 	if !errors.Is(err, account.ErrNotFound) {
 		t.Errorf("UpdatePasskeyAfterLogin(unknown credential) = %v, want ErrNotFound", err)
 	}
-	if got, _ := s.PasskeysByUserID(ctx, u.ID); len(got) != 0 {
+	if got, _ := s.PasskeysByUserID(ctx, u.ID, contractRPID); len(got) != 0 {
 		t.Errorf("UpdatePasskeyAfterLogin for an unknown credential created %d passkeys", len(got))
+	}
+}
+
+// passkeysByRP: rule 30.
+func (c *contract) passkeysByRP(t *testing.T) {
+	t.Run("filtered", c.passkeysFiltered)
+	t.Run("credential_unique_across_rps", c.credentialUniqueAcrossRPs)
+	t.Run("deletes_every_rp", c.passkeysDeletedUnderEveryRP)
+}
+
+const rpA, rpB = "a.example", "b.example"
+
+func passkeyUnder(t *testing.T, s DirectStore, userID int64, rpID string) *access.PasskeyCredential {
+	t.Helper()
+	p := newPasskey(userID)
+	p.RPID = rpID
+	mustPasskey(t, s, p)
+	return p
+}
+
+func (c *contract) passkeysFiltered(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	u, v := mustUser(t, s, "holder"), mustUser(t, s, "other")
+	a1, b1, a2 := passkeyUnder(t, s, u.ID, rpA), passkeyUnder(t, s, u.ID, rpB), passkeyUnder(t, s, u.ID, rpA)
+	passkeyUnder(t, s, v.ID, rpA)
+	for _, tc := range []struct {
+		rpID string
+		want []int64
+	}{
+		{rpA, slices.Sorted(slices.Values([]int64{a1.ID, a2.ID}))},
+		{rpB, []int64{b1.ID}},
+		{"c.example", nil},
+		{"A.example", nil},
+		{"", nil},
+	} {
+		got, err := s.PasskeysByUserID(ctx, u.ID, tc.rpID)
+		ids := make([]int64, 0, len(got))
+		for i := range got {
+			ids = append(ids, got[i].ID)
+		}
+		slices.Sort(ids)
+		if err != nil || !slices.Equal(ids, tc.want) {
+			t.Errorf("PasskeysByUserID(%q) = (%v, %v), want (%v, nil)", tc.rpID, ids, err, tc.want)
+		}
+	}
+}
+
+func (c *contract) credentialUniqueAcrossRPs(t *testing.T) {
+	s := c.store(t)
+	u := mustUser(t, s, "holder")
+	p := passkeyUnder(t, s, u.ID, rpA)
+	q := newPasskey(u.ID)
+	q.RPID, q.CredentialID = rpB, slices.Clone(p.CredentialID)
+	if err := s.CreatePasskey(t.Context(), q); !errors.Is(err, account.ErrDuplicateCredential) {
+		t.Errorf("CreatePasskey(the credential ID under another RP ID) = %v, want ErrDuplicateCredential", err)
+	}
+}
+
+func (c *contract) passkeysDeletedUnderEveryRP(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	u, gone := mustUser(t, s, "holder"), mustUser(t, s, "gone")
+	want := []int64{passkeyUnder(t, s, u.ID, rpA).ID, passkeyUnder(t, s, u.ID, rpB).ID}
+	passkeyUnder(t, s, gone.ID, rpA)
+	passkeyUnder(t, s, gone.ID, rpB)
+	removed, err := s.DeleteUserPasskeys(ctx, u.ID)
+	slices.Sort(removed)
+	slices.Sort(want)
+	if err != nil || !slices.Equal(removed, want) {
+		t.Errorf("DeleteUserPasskeys = (%v, %v), want (%v, nil)", removed, err, want)
+	}
+	check(t, "DeleteUser", s.DeleteUser(ctx, gone.ID))
+	for _, rpID := range []string{rpA, rpB} {
+		for _, id := range []int64{u.ID, gone.ID} {
+			if got, err := s.PasskeysByUserID(ctx, id, rpID); len(got) != 0 || err != nil {
+				t.Errorf("PasskeysByUserID(user %d, %q) after the deletes = (%d, %v), want (0, nil)", id, rpID, len(got), err)
+			}
+		}
 	}
 }

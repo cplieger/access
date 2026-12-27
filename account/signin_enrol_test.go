@@ -35,7 +35,7 @@ func TestRecoveryEndsOtherSessions(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := newSF(t, account.Rules{}, pwOptions{})
+			f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 			u, ticket, _ := recoveryTicket(t, f, clientAt(1))
 			phone := sessionOf(t, f.mem, u, time.Minute)
 			laptop := sessionOf(t, f.mem, u, 2*time.Minute)

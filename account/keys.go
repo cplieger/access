@@ -80,10 +80,10 @@ func (s *Service) CreateAPIKey(ctx context.Context, a Actor, userID int64, in Ne
 		if labelErr := labelFreeIn(ctx, tx, userID, key.Label, now); labelErr != nil {
 			return labelErr
 		}
-		if createErr := tx.CreateAPIKey(ctx, &key); createErr != nil {
+		if createErr := withNewID(func(id int64) { key.ID = id }, func() error { return tx.CreateAPIKey(ctx, &key) }); createErr != nil {
 			return createErr
 		}
-		j.add(Event{Kind: EventKeyMinted, At: now, UserID: userID, KeyID: key.ID, Actor: eventActor(a)})
+		j.add(Event{Kind: EventKeyMinted, At: now, UserID: userID, KeyID: key.ID, KeyLabel: key.Label, Actor: eventActor(a)})
 		if !session.IsSession() {
 			return nil
 		}
@@ -220,7 +220,7 @@ func (s *Service) APIKeys(ctx context.Context, p access.Principal) ([]access.Key
 		return nil, err
 	}
 	var keys []access.Key
-	err := s.update(ctx, func(tx Tx) error {
+	err := s.view(ctx, func(tx Tx) error {
 		if err := s.ownKeysIn(ctx, tx, p, s.keyAuthority); err != nil {
 			return err
 		}
@@ -343,7 +343,7 @@ func (s *Service) AllAPIKeys(ctx context.Context, a Actor) ([]ListedKey, error) 
 		return nil, err
 	}
 	var listed []ListedKey
-	err := s.update(ctx, func(tx Tx) error {
+	err := s.view(ctx, func(tx Tx) error {
 		actor := a
 		if p, ok := a.Principal(); ok && p.IsAPIKey() {
 			var keyErr error
@@ -470,39 +470,39 @@ func (s *Service) admitAllKeys(a Actor) error { //nolint:gocritic // hugeParam: 
 
 // revokeSubtree deletes userID's key id and every key of that user whose
 // LineageIDs holds it, then every token they issued, inside tx, and
-// returns the deleted IDs ascending. No such key is a refused ErrNotFound.
-func revokeSubtree(ctx context.Context, tx Tx, userID, id int64) ([]int64, error) {
+// returns the deleted keys by ascending ID. No such key is a refused
+// ErrNotFound.
+func revokeSubtree(ctx context.Context, tx Tx, userID, id int64) ([]access.Key, error) {
 	keys, err := tx.ListAPIKeysByUserID(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	var ids []int64
-	for i := range keys {
-		if keys[i].ID == id || slices.Contains(keys[i].LineageIDs, id) {
-			ids = append(ids, keys[i].ID)
-		}
-	}
-	if !slices.Contains(ids, id) {
+	gone := slices.DeleteFunc(keys, func(k access.Key) bool { return k.ID != id && !slices.Contains(k.LineageIDs, id) })
+	if !slices.ContainsFunc(gone, func(k access.Key) bool { return k.ID == id }) {
 		return nil, refuse(ErrNotFound)
 	}
-	slices.Sort(ids)
+	ids := keyIDsOf(gone)
 	for _, kid := range ids {
 		if err := tx.DeleteAPIKey(ctx, access.KeyRef{ID: kid, UserID: userID}); err != nil {
 			return nil, err
 		}
 	}
-	return ids, deleteIssuedTokens(ctx, tx, ids)
+	return byID(gone), deleteIssuedTokens(ctx, tx, ids)
 }
 
 // deleteUserKeys deletes every key of userID and every token they issued,
-// inside tx, and returns the deleted IDs ascending.
-func deleteUserKeys(ctx context.Context, tx Tx, userID int64) ([]int64, error) {
+// inside tx, and returns the deleted keys by ascending ID.
+func deleteUserKeys(ctx context.Context, tx Tx, userID int64) ([]access.Key, error) {
+	keys, err := tx.ListAPIKeysByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
 	ids, err := tx.DeleteUserAPIKeys(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	slices.Sort(ids)
-	return ids, deleteIssuedTokens(ctx, tx, ids)
+	gone := slices.DeleteFunc(keys, func(k access.Key) bool { return !slices.Contains(ids, k.ID) })
+	return byID(gone), deleteIssuedTokens(ctx, tx, keyIDsOf(gone))
 }
 
 // deleteIssuedTokens is the half of every key deletion that shares its
@@ -515,11 +515,11 @@ func deleteIssuedTokens(ctx context.Context, tx Tx, keyIDs []int64) error {
 	return err
 }
 
-// addKeysRevoked adds one EventKeyRevoked per deleted key.
-func (s *Service) addKeysRevoked(j *journal, userID int64, ids []int64, actor EventActor) {
+// addKeysRevoked adds one EventKeyRevoked per deleted key, in keys' order.
+func (s *Service) addKeysRevoked(j *journal, userID int64, keys []access.Key, actor EventActor) {
 	at := s.now()
-	for _, id := range ids {
-		j.add(Event{Kind: EventKeyRevoked, At: at, UserID: userID, KeyID: id, Actor: actor})
+	for i := range keys {
+		j.add(Event{Kind: EventKeyRevoked, At: at, UserID: userID, KeyID: keys[i].ID, KeyLabel: keys[i].Label, Actor: actor})
 	}
 }
 

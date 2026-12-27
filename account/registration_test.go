@@ -17,7 +17,7 @@ import (
 
 // regRules is Rules with registration in mode and the rule as given.
 func regRules(mode account.RegistrationMode, rule bool) account.Rules {
-	return account.Rules{Registration: mode, RequireSecondFactor: rule, HTTPSOrigin: testHTTPSOrigin, SetupTokenRequired: tokenless}
+	return account.Rules{Registration: mode, SecondFactorOptional: !rule, HTTPSOrigin: testHTTPSOrigin}
 }
 
 // newRegSF is newSF over a store whose owner setup is done: it holds root,
@@ -33,7 +33,7 @@ func newRegSF(t *testing.T, r account.Rules, o pwOptions) *sfFixture {
 // beside newRegSF's owner.
 func requireNoRegistrant(t *testing.T, s account.Store) {
 	t.Helper()
-	if n, err := s.UserCount(t.Context()); err != nil || n != 1 {
+	if n, err := accesstest.Direct(s).UserCount(t.Context()); err != nil || n != 1 {
 		t.Fatalf("users = %d, %v; want the owner alone", n, err)
 	}
 }
@@ -184,7 +184,7 @@ func TestRegistrationModes(t *testing.T) {
 				t.Fatalf("RegisterPasskeyFinish (rule %t) = %+v, %v; want a sign-in, since a passkey meets the rule", rule, out, err)
 			}
 			requireRegular(t, f, out.SignedIn, "newcomer", access.MethodPasskey)
-			if pks, _ := f.mem.PasskeysByUserID(t.Context(), out.SignedIn.User.ID); len(pks) != 1 {
+			if pks, _ := f.mem.PasskeysByUserID(t.Context(), out.SignedIn.User.ID, rpID); len(pks) != 1 {
 				t.Errorf("passkeys = %d, want the one registered", len(pks))
 			}
 		})
@@ -196,7 +196,7 @@ func TestRegistrationModes(t *testing.T) {
 				t.Fatalf("RegisterPasskeyFinish (rule %t) = %+v, %v; want a waiting answer", rule, out, err)
 			}
 			u := requireWaiting(t, f, out.Waiting, "newcomer")
-			if pks, _ := f.mem.PasskeysByUserID(t.Context(), u.ID); len(pks) != 1 {
+			if pks, _ := f.mem.PasskeysByUserID(t.Context(), u.ID, rpID); len(pks) != 1 {
 				t.Errorf("passkeys = %d, want the one registered", len(pks))
 			}
 		})

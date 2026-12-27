@@ -66,7 +66,12 @@ type User struct {
 	// role, owner or enabled-state change, and each finish of one. A store
 	// keeps it as written.
 	RecoveryGeneration uint64 `json:"-"`
-	Enabled            bool   `json:"-"`
+	// NoticesSeen is the security-log Seq through which the user has seen
+	// their notices; account sets it to the Seq of the account's own
+	// user_created entry in the change that creates it. A store keeps it as
+	// written.
+	NoticesSeen uint64 `json:"-"`
+	Enabled     bool   `json:"-"`
 	// Owner marks a break-glass account; an owner always has RoleAdmin.
 	Owner bool `json:"-"`
 	// WaitingApproval marks a registration an admin has not approved yet;

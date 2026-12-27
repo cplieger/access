@@ -12,7 +12,7 @@ import (
 // cookies are never read, so no route acts on a cookie sent in clear.
 func (h *Handler) client(r *http.Request) account.Client {
 	authn := h.acct.Authenticator()
-	c := account.Client{Host: r.Host, UserAgent: r.UserAgent(), ClientAddr: authn.ClientAddr(r)}
+	c := account.Client{UserAgent: r.UserAgent(), ClientAddr: authn.ClientAddr(r)}
 	if !c.Secure {
 		return c
 	}

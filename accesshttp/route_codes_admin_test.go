@@ -75,12 +75,18 @@ func adminScenarios() map[scenarioKey]scenario {
 	const owner = "authAdminOwner"
 	makeOwner := `{"owner":true}`
 	out[scenarioKey{owner, access.CodeForbidden}] = byAlice(owner, makeOwner)
-	out[scenarioKey{owner, access.CodeUnavailable}] = closing(envOptions{}, byRoot(owner, aliceID, makeOwner))
+	out[scenarioKey{owner, access.CodeUnavailable}] = closing(envOptions{}, byRoot(owner, func(t *testing.T, e *env) string {
+		e.createUser(t, "admin", access.RoleAdmin)
+		return e.userID(t, "admin")
+	}, makeOwner))
 	out[scenarioKey{owner, access.CodeNotFound}] = scenario{arrange: byRoot(owner, missing, makeOwner)}
 
 	const unlinkOIDC = "authAdminOIDCUnlink"
 	out[scenarioKey{unlinkOIDC, access.CodeForbidden}] = byAlice(unlinkOIDC, "")
-	out[scenarioKey{unlinkOIDC, access.CodeUnavailable}] = closing(envOptions{}, byRoot(unlinkOIDC, aliceID, ""))
+	out[scenarioKey{unlinkOIDC, access.CodeUnavailable}] = closing(envOptions{}, byRoot(unlinkOIDC, func(t *testing.T, e *env) string {
+		e.linkUser(t, "alice", idpIdentity(testIssuer))
+		return e.userID(t, "alice")
+	}, ""))
 	out[scenarioKey{unlinkOIDC, access.CodeNotFound}] = scenario{arrange: byRoot(unlinkOIDC, aliceID, "")}
 	// alice's link is her only way in once her password is gone.
 	out[scenarioKey{unlinkOIDC, access.CodeLastMethod}] = scenario{arrange: byRoot(unlinkOIDC, func(t *testing.T, e *env) string {

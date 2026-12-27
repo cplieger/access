@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -13,7 +14,7 @@ import (
 func storeFailure(t testing.TB, s account.Store, svc *account.Service, f account.FailureCount, name string) {
 	t.Helper()
 	f.Name = account.FailureName(svc, name)
-	if err := s.PutAuthFailure(t.Context(), f); err != nil {
+	if err := accesstest.Direct(s).PutAuthFailure(t.Context(), f); err != nil {
 		t.Fatalf("PutAuthFailure: %v", err)
 	}
 }
@@ -21,7 +22,7 @@ func storeFailure(t testing.TB, s account.Store, svc *account.Service, f account
 // failureOf is name's record of method in one trust context.
 func failureOf(t testing.TB, s account.Store, svc *account.Service, name string, m access.Method, trusted bool) (account.FailureCount, bool) {
 	t.Helper()
-	rec, found, err := s.AuthFailure(t.Context(), account.FailureRef{Name: account.FailureName(svc, name), Method: m, Trusted: trusted})
+	rec, found, err := accesstest.Direct(s).AuthFailure(t.Context(), account.FailureRef{Name: account.FailureName(svc, name), Method: m, Trusted: trusted})
 	if err != nil {
 		t.Fatalf("AuthFailure: %v", err)
 	}
@@ -103,7 +104,7 @@ func TestOwnContextReset(t *testing.T) {
 		var hk armed
 		o := pwOptions{}
 		o.hooks.CodeCounted = hk.hook
-		f := newSF(t, account.Rules{}, o)
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, o)
 		u, ticket, secret := codeTicket(t, f, clientAt(1))
 		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap - 1}, "alice")
 		sweepOnce(t, &hk, f.svc)
@@ -118,7 +119,7 @@ func TestOwnContextReset(t *testing.T) {
 		var hk armed
 		o := pwOptions{}
 		o.hooks.CodeCounted = hk.hook
-		f := newSF(t, account.Rules{}, o)
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, o)
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		pr := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
@@ -134,7 +135,7 @@ func TestOwnContextReset(t *testing.T) {
 		var hk armed
 		o := pwOptions{}
 		o.hooks.CodeCounted = hk.hook
-		f := newSF(t, account.Rules{}, o)
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, o)
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		pr := f.sessionPrincipal(t, u, time.Now())
@@ -150,7 +151,7 @@ func TestOwnContextReset(t *testing.T) {
 		var hk armed
 		o := pwOptions{}
 		o.hooks.CodeCounted = hk.hook
-		f := newSF(t, account.Rules{}, o)
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, o)
 		u, ticket, _ := recoveryTicket(t, f, clientAt(1))
 		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodRecoveryCode, Count: account.FailureCap - 1}, "alice")
 		sweepOnce(t, &hk, f.svc)
@@ -165,7 +166,7 @@ func TestOwnContextReset(t *testing.T) {
 		o.hooks.CodeCounted = func(context.Context) {
 			storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap, Locked: true, LockedAt: otherLock}, "alice")
 		}
-		f = newSF(t, account.Rules{}, o)
+		f = newSF(t, account.Rules{SecondFactorOptional: true}, o)
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); err != nil {
 			t.Fatalf("the right code counted before another attempt locked = %v, want a sign-in", err)
@@ -179,7 +180,7 @@ func TestOwnContextReset(t *testing.T) {
 		o.hooks.CodeCounted = func(context.Context) {
 			storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodRecoveryCode, Count: account.FailureCap, Locked: true, LockedAt: otherLock}, "alice")
 		}
-		f = newSF(t, account.Rules{}, o)
+		f = newSF(t, account.Rules{SecondFactorOptional: true}, o)
 		_, ticket, _ := recoveryTicket(t, f, clientAt(1))
 		out, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
 		recovered(t, out, err, access.MethodTOTP, access.MethodPasskey)
@@ -201,7 +202,7 @@ func TestOwnContextReset(t *testing.T) {
 	})
 	t.Run("guard:untrusted_code_keeps_the_trusted_count", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Trusted: true, Count: 5}, "alice")
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); err != nil {
@@ -217,7 +218,7 @@ func TestOwnContextReset(t *testing.T) {
 			t.Run(string(m), func(t *testing.T) {
 				t.Parallel()
 				fs := newFaultStore()
-				f := newSF(t, account.Rules{}, pwOptions{store: fs})
+				f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{store: fs})
 				u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 				trusted := clientAt(1)
 				trusted.Device = f.knownDevice("alice")

@@ -22,8 +22,7 @@ func (s *Service) newAccount(username string, role access.Role) access.User {
 }
 
 // passwordDraft is a password setup's, invite acceptance's or
-// registration's answer under
-// Rules.RequireSecondFactor: a new account holds no second factor, so
+// registration's answer under the second-factor rule: a new account holds no second factor, so
 // pendAt's rule pends it at NextEnrol. checks are the operation's own
 // refusals and answer the would-be user and its creation; then the ticket's
 // methods, read through the Store; then c's IP attempt and the hash. The
@@ -42,8 +41,12 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 			if u, d, err = checks(); err != nil {
 				return err
 			}
-			if methods, refused, err = s.ticketMethods(ctx, s.store, r, &u, NextEnrol, false); err != nil {
-				return storeErr(err)
+			err = s.view(ctx, func(tx Tx) (err error) {
+				methods, refused, err = s.ticketMethods(ctx, tx, r, &u, NextEnrol, false)
+				return err
+			})
+			if err != nil {
+				return err
 			}
 			return refused
 		},
@@ -79,7 +82,8 @@ func (s *Service) enrolAccountIn(ctx context.Context, tx Tx, r opRules, entry *p
 
 // draftAccountIn creates a draft's account inside its finish's Update,
 // running the draft's admission again: a setup's
-// createFirstUser (no user yet, the token spent, the Policy), a
+// createFirstUser (the Policy, the owner's break-glass path, the token
+// spent, no user yet), a
 // registration's admitRegistrantIn under the finish's r, or an
 // invite's stored mode and acceptIn. An invite spent or whose
 // issuer is refused since step 1 sets acc.spent and creates no one.
@@ -90,7 +94,7 @@ func (s *Service) draftAccountIn(ctx context.Context, tx Tx, r opRules, entry *p
 	d := entry.ticket.draft
 	switch d.via {
 	case ViaSetup:
-		return &acc.user, s.createFirstUser(ctx, tx, d.token, &acc.user)
+		return &acc.user, s.createFirstUser(ctx, tx, r, d.token, &acc.user)
 	case ViaRegistration:
 		return &acc.user, s.admitRegistrantIn(ctx, tx, r, &acc.user)
 	}

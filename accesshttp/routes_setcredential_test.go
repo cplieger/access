@@ -213,7 +213,7 @@ func TestLoginSetPasskey(t *testing.T) {
 			if sessionCookieSet(e, w) {
 				t.Errorf("Set-Cookie %v, want no session cookie", w.Result().Cookies())
 			}
-			if pks, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID); err != nil || len(pks) != 1 {
+			if pks, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID, testRPID); err != nil || len(pks) != 1 {
 				t.Errorf("alice's passkeys %d (%v), want the registered one", len(pks), err)
 			}
 		})

@@ -87,7 +87,7 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID s
 			}
 			issued = entry.ceremony.Issued()
 			var verifyErr error
-			if asserted, verifyErr = set.FinishAssertion(ctx, entry.ceremony, body, s.loginFinder(), now); verifyErr != nil {
+			if asserted, verifyErr = set.FinishAssertion(ctx, entry.ceremony, body, s.loginFinder(rpID), now); verifyErr != nil {
 				return verifyErr
 			}
 			return s.recordAssertion(ctx, &asserted, rpID)
@@ -144,7 +144,7 @@ func (s *Service) PasskeyRegisterBegin(ctx context.Context, c Client, p access.P
 		return PendingCeremony{}, err
 	}
 	defer slot.release()
-	creds, err := s.storedPasskeys(ctx, u)
+	creds, err := s.storedPasskeys(ctx, u, set.ID)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -163,9 +163,9 @@ func (s *Service) PasskeyRegisterBegin(ctx context.Context, c Client, p access.P
 // session, while u holds a second factor, reporting it proved; it is false
 // and nil otherwise, any proof sent unread.
 func (s *Service) proveIfHeld(ctx context.Context, r opRules, c Client, p access.Principal, u *access.User, proof SecondFactorProof) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
-	held, err := s.secondFactorHeld(ctx, s.store, r, u)
+	held, err := read(ctx, s, func(tx Tx) (bool, error) { return s.secondFactorHeld(ctx, tx, r, u) })
 	if err != nil {
-		return false, storeErr(err)
+		return false, err
 	}
 	if !held {
 		return false, nil
@@ -284,11 +284,11 @@ func (s *Service) StepUpPasskeyBegin(ctx context.Context, p access.Principal, or
 	if modeErr := s.localAllowed(ctx, u); modeErr != nil {
 		return PendingCeremony{}, modeErr
 	}
-	creds, err := s.storedPasskeys(ctx, u)
+	creds, err := s.storedPasskeys(ctx, u, set.ID)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	if creds = currentRP(creds, set.ID); len(creds) == 0 {
+	if len(creds) == 0 {
 		return PendingCeremony{}, ErrNotFound
 	}
 	now := s.now()
@@ -348,7 +348,7 @@ func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Pr
 		if rot, rotErr = rotateAt(ctx, tx, p, u.ID, access.MethodPasskey, proofTime(entry.ceremony.Issued(), s.now())); rotErr != nil {
 			return rotErr
 		}
-		j.add(Event{Kind: EventSteppedUp, At: s.now(), UserID: u.ID, Method: access.MethodPasskey, SessionIDs: []string{rot.session.ID}, Actor: eventActor(As(p))})
+		j.lead(Event{Kind: EventSteppedUp, At: s.now(), UserID: u.ID, Method: access.MethodPasskey, SessionIDs: []string{rot.session.ID}, Actor: eventActor(As(p))})
 		return nil
 	})
 	if err != nil {
@@ -373,9 +373,9 @@ func stepUpHeldIn(ctx context.Context, tx Tx, p access.Principal, a *wiring.Pass
 	return err
 }
 
-// Passkeys returns p's own passkeys as stored, each with whether
-// RemovePasskey would remove it, for a full session. It works with passkeys
-// off or unwired, so stale passkeys stay listable.
+// Passkeys returns p's own passkeys registered under the current relying
+// party's ID, each with whether RemovePasskey would remove it, for a full
+// session; none while passkeys are unwired or off.
 func (s *Service) Passkeys(ctx context.Context, p access.Principal) ([]Passkey, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
@@ -388,49 +388,54 @@ func (s *Service) Passkeys(ctx context.Context, p access.Principal) ([]Passkey, 
 	if err != nil {
 		return nil, err
 	}
-	creds, err := s.store.PasskeysByUserID(ctx, u.ID)
-	if err != nil {
-		return nil, storeErr(err)
-	}
-	out := make([]Passkey, len(creds))
-	for i := range creds {
-		out[i].Credential = creds[i]
-		if out[i].Removable, err = s.removable(ctx, s.store, r, u, credential{method: access.MethodPasskey, passkeyID: creds[i].ID}); err != nil {
-			return nil, storeErr(err)
+	return read(ctx, s, func(tx Tx) ([]Passkey, error) {
+		creds, err := passkeysUnder(ctx, tx, u.ID, r.rpID())
+		if err != nil {
+			return nil, err
 		}
-	}
-	return out, nil
+		out := make([]Passkey, len(creds))
+		for i := range creds {
+			out[i].Credential = creds[i]
+			if out[i].Removable, err = s.removable(ctx, tx, r, u, credential{method: access.MethodPasskey, passkeyID: creds[i].ID}); err != nil {
+				return nil, err
+			}
+		}
+		return out, nil
+	})
 }
 
-// RenamePasskey renames p's own passkey id, for a full session, with
-// passkeys on or not, to the [access.NormalizeDisplayName] form of name, at
-// most 128 code points (a *TextError with Field label); a name that maps to
-// empty clears it. A passkey p's user does not hold is ErrNotFound.
+// RenamePasskey renames p's own passkey id, for a full session, to the
+// [access.NormalizeDisplayName] form of name, at most 128 code points (a
+// *TextError with Field label); a name that maps to empty clears it. A
+// passkey p's user does not hold under the current relying party's ID is
+// ErrNotFound, passkeys unwired or off included.
 func (s *Service) RenamePasskey(ctx context.Context, p access.Principal, id int64, name string) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	if _, err := s.beginOver(p.Secure); err != nil {
-		return err
-	}
-	if err := requireSession(p); err != nil {
-		return err
-	}
-	name, err := checkName(TextFieldLabel, name, maxDisplayRunes)
+	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return err
 	}
-	if err = s.store.RenamePasskey(ctx, access.PasskeyRef{ID: id, UserID: p.User.ID}, name); err != nil {
-		return answer(refusedBy(err, ErrNotFound))
+	if sessErr := requireSession(p); sessErr != nil {
+		return sessErr
 	}
-	return nil
+	name, err = checkName(TextFieldLabel, name, maxDisplayRunes)
+	if err != nil {
+		return err
+	}
+	return s.update(ctx, func(tx Tx) error {
+		if heldErr := requirePasskey(ctx, tx, p.User.ID, id, r.rpID()); heldErr != nil {
+			return heldErr
+		}
+		return refusedBy(tx.RenamePasskey(ctx, access.PasskeyRef{ID: id, UserID: p.User.ID}, name), ErrNotFound)
+	})
 }
 
 // RemovePasskey removes p's own passkey id, for a full session within
-// RecentAuth, in one Update, with passkeys on or not, so stale passkeys
-// stay removable. A passkey the user does not hold is ErrNotFound, a
-// removal that leaves no method able to sign the user in now
-// ErrLastMethod, and one the second-factor guard refuses
-// ErrLastSecondFactor, each with nothing written or counted. While the
-// user holds a second factor it takes proof (verifyProof's answers). The
-// removal commits only on p's live session (ErrSessionGone otherwise).
+// RecentAuth, in one Update. A passkey not held under the current RP ID
+// (none while passkeys are off) is ErrNotFound, a removal leaving no method
+// that signs the user in now ErrLastMethod, one the second-factor guard
+// refuses ErrLastSecondFactor, each with nothing written or counted. While
+// the user holds a second factor it takes proof (verifyProof's answers).
+// It commits only on p's live session (ErrSessionGone otherwise).
 func (s *Service) RemovePasskey(ctx context.Context, c Client, p access.Principal, id int64, proof SecondFactorProof) error { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
@@ -441,12 +446,14 @@ func (s *Service) RemovePasskey(ctx context.Context, c Client, p access.Principa
 		return err
 	}
 	gone := credential{method: access.MethodPasskey, passkeyID: id}
-	if guardErr := answer(s.removalGuards(ctx, s.store, r, u, gone)); guardErr != nil {
-		return guardErr
-	}
-	held, err := s.secondFactorHeld(ctx, s.store, r, u)
+	held, err := read(ctx, s, func(tx Tx) (bool, error) {
+		if guardErr := s.removalGuards(ctx, tx, r, u, gone); guardErr != nil {
+			return false, guardErr
+		}
+		return s.secondFactorHeld(ctx, tx, r, u)
+	})
 	if err != nil {
-		return storeErr(err)
+		return err
 	}
 	var pr proven
 	if held {
@@ -487,9 +494,10 @@ func (s *Service) removePasskeyIn(ctx context.Context, tx Tx, j *journal, r opRu
 }
 
 // removalGuards are a passkey removal's preconditions inside tx: the
-// passkey held, the last-method guard, then the second-factor guard.
+// passkey held under r's relying party, the last-method guard, then the
+// second-factor guard.
 func (s *Service) removalGuards(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) error { //nolint:gocritic // hugeParam: the operation's one Rules value
-	if err := requireHeld(ctx, tx, u, gone); err != nil {
+	if err := requirePasskey(ctx, tx, u.ID, gone.passkeyID, r.rpID()); err != nil {
 		return err
 	}
 	if err := s.guardLastMethod(ctx, tx, r, u, gone); err != nil {
@@ -518,49 +526,46 @@ func (s *Service) WebAuthnSignals(ctx context.Context, p access.Principal) (json
 	if err != nil {
 		return nil, err
 	}
-	creds, err := s.storedPasskeys(ctx, u)
+	creds, err := s.storedPasskeys(ctx, u, set.ID)
 	if err != nil {
 		return nil, err
 	}
-	return set.Signals(u, currentRP(creds, set.ID)), nil
+	return set.Signals(u, creds), nil
 }
 
-// currentRP keeps the passkeys registered under rpID; no authenticator
-// answers a ceremony for another.
-func currentRP(passkeys []access.PasskeyCredential, rpID string) []access.PasskeyCredential {
-	return slices.DeleteFunc(passkeys, func(pk access.PasskeyCredential) bool { return pk.RPID != rpID })
-}
-
-// passkeyRows is userID's passkeys as the method counts read them through
-// tx: none, with no read, while Config.Passkeys is unwired, since no row is
-// then a method. Management (list, rename, remove, the delete cascade)
-// reads the rows whatever is wired.
-func (s *Service) passkeyRows(ctx context.Context, tx Tx, userID int64) ([]access.PasskeyCredential, error) {
-	if !wiring.PasskeysWired(s.passkeys) {
+// passkeysUnder is every passkey read: userID's passkeys registered under
+// rpID, read through tx, and none, with no read, while rpID is empty
+// (passkeys unwired or off now). A passkey of another relying-party ID is
+// never loaded, since no authenticator answers a ceremony for it.
+func passkeysUnder(ctx context.Context, tx Tx, userID int64, rpID string) ([]access.PasskeyCredential, error) {
+	if rpID == "" {
 		return nil, nil
 	}
-	return tx.PasskeysByUserID(ctx, userID)
+	return tx.PasskeysByUserID(ctx, userID, rpID)
 }
 
-// storedPasskeys is u's passkeys as stored, for a ceremony to exclude or
-// allow.
-func (s *Service) storedPasskeys(ctx context.Context, u *access.User) ([]access.PasskeyCredential, error) {
-	passkeys, err := s.store.PasskeysByUserID(ctx, u.ID)
-	if err != nil {
-		return nil, storeErr(err)
-	}
-	return passkeys, nil
+// storedPasskeys is u's passkeys under rpID as stored, for a ceremony to
+// exclude or allow.
+func (s *Service) storedPasskeys(ctx context.Context, u *access.User, rpID string) ([]access.PasskeyCredential, error) {
+	return read(ctx, s, func(tx Tx) ([]access.PasskeyCredential, error) { return passkeysUnder(ctx, tx, u.ID, rpID) })
 }
 
 // loginFinder finds a discoverable assertion's account by its WebAuthn user
 // handle (WebAuthn L3 §7.2, the identification step).
-func (s *Service) loginFinder() wiring.PasskeyFinder {
+func (s *Service) loginFinder(rpID string) wiring.PasskeyFinder {
 	return func(ctx context.Context, handle, credentialID []byte) (*access.User, access.PasskeyCredential, bool, error) {
-		u, found, err := s.store.UserByWebAuthnHandle(ctx, handle)
+		var (
+			u     *access.User
+			found bool
+		)
+		err := s.store.View(ctx, func(tx Tx) (err error) {
+			u, found, err = tx.UserByWebAuthnHandle(ctx, handle)
+			return err
+		})
 		if err != nil || !found || u == nil {
 			return nil, access.PasskeyCredential{}, false, withoutSentinel(err)
 		}
-		return s.heldCredential(ctx, u, credentialID)
+		return s.heldCredential(ctx, u, credentialID, rpID)
 	}
 }
 
@@ -568,7 +573,7 @@ func (s *Service) loginFinder() wiring.PasskeyFinder {
 // for u, against u's passkeys as stored now; it writes nothing.
 func (s *Service) assertFor(ctx context.Context, set wiring.PasskeyOps, u *access.User, c wiring.Ceremony, body io.Reader, now time.Time) (wiring.PasskeyAssertion, error) {
 	finder := func(ctx context.Context, _, credentialID []byte) (*access.User, access.PasskeyCredential, bool, error) {
-		return s.heldCredential(ctx, u, credentialID)
+		return s.heldCredential(ctx, u, credentialID, set.ID)
 	}
 	return set.FinishAssertion(ctx, c, body, finder, now)
 }
@@ -600,11 +605,15 @@ func (s *Service) reauthenticate(ctx context.Context, set wiring.PasskeyOps, u *
 	return a, nil
 }
 
-// heldCredential answers u and its stored passkey credentialID, found false
-// when u holds none. A store error reaches the engine without its sentinel,
-// which wraps it as access.ErrAuthBackend.
-func (s *Service) heldCredential(ctx context.Context, u *access.User, credentialID []byte) (*access.User, access.PasskeyCredential, bool, error) {
-	held, err := s.store.PasskeysByUserID(ctx, u.ID)
+// heldCredential answers u and its passkey credentialID stored under rpID,
+// found false when u holds none there. A store error reaches the engine
+// without its sentinel, which wraps it as access.ErrAuthBackend.
+func (s *Service) heldCredential(ctx context.Context, u *access.User, credentialID []byte, rpID string) (*access.User, access.PasskeyCredential, bool, error) {
+	var held []access.PasskeyCredential
+	err := s.store.View(ctx, func(tx Tx) (err error) {
+		held, err = passkeysUnder(ctx, tx, u.ID, rpID)
+		return err
+	})
 	if err != nil {
 		return nil, access.PasskeyCredential{}, false, withoutSentinel(err)
 	}
@@ -640,12 +649,12 @@ func (s *Service) recordAssertion(ctx context.Context, a *wiring.PasskeyAssertio
 // ceremony verified). One removed or replaced since is a refused
 // access.ErrUnknownCredential, so a revoked passkey proves nothing.
 func assertedIn(ctx context.Context, tx Tx, a *wiring.PasskeyAssertion, rpID string) (access.PasskeyCredential, error) {
-	held, err := tx.PasskeysByUserID(ctx, a.User.ID)
+	held, err := passkeysUnder(ctx, tx, a.User.ID, rpID)
 	if err != nil {
 		return access.PasskeyCredential{}, err
 	}
 	i := slices.IndexFunc(held, func(pk access.PasskeyCredential) bool {
-		return pk.ID == a.RecordID && pk.RPID == rpID && bytes.Equal(pk.CredentialID, a.CredentialID) && bytes.Equal(pk.PublicKey, a.PublicKey)
+		return pk.ID == a.RecordID && bytes.Equal(pk.CredentialID, a.CredentialID) && bytes.Equal(pk.PublicKey, a.PublicKey)
 	})
 	if i < 0 {
 		return access.PasskeyCredential{}, refuse(access.ErrUnknownCredential)
@@ -669,7 +678,7 @@ func custodyIn(ctx context.Context, tx Tx, a *wiring.PasskeyAssertion, rec *acce
 // friendly name for its authenticator against the passkeys the user holds
 // there. refusals are the store refusals CreatePasskey answers (refusedBy).
 func (s *Service) addPasskey(ctx context.Context, tx Tx, set wiring.PasskeyOps, userID int64, cred *access.PasskeyCredential, refusals ...error) (access.PasskeyCredential, error) {
-	held, err := tx.PasskeysByUserID(ctx, userID)
+	held, err := passkeysUnder(ctx, tx, userID, set.ID)
 	if err != nil {
 		return access.PasskeyCredential{}, err
 	}

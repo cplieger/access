@@ -40,6 +40,8 @@ type IssuedTemporaryPassword struct {
 	Dormant bool
 	// PasswordKept is a Dormant issue that kept a password the user holds.
 	PasswordKept bool
+	// Counts is what the issue ended, a relink's unlink included.
+	Counts RecoveryCounts
 }
 
 // SetTemporaryPassword issues userID a temporary password, returned to show
@@ -47,7 +49,8 @@ type IssuedTemporaryPassword struct {
 // call), under OpSetTemporaryPassword; a linked dormant user is
 // ErrSSOLinked. Its one Update replaces any record, clears with their locks
 // or, for a dormant user, keeps with their locks (Dormant) the password, TOTP
-// and recovery code, applies the options, and ends sessions.
+// and recovery code, applies the options, and ends sessions, answering what
+// it ended in Counts.
 func (s *Service) SetTemporaryPassword(ctx context.Context, a Actor, userID int64, in TemporaryPasswordOptions) (IssuedTemporaryPassword, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	r, iss, err := s.prepareIssue(ctx, a, in)
 	if err != nil {
@@ -141,7 +144,9 @@ func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, a Actor, 
 			return err
 		}
 	}
-	return s.revokeForIssueIn(ctx, tx, j, target, iss.opts, actor)
+	counts, err := s.revokeForIssueIn(ctx, tx, j, target, iss.opts, actor)
+	iss.out.Counts = counts
+	return err
 }
 
 // clearLocalIn deletes u's password, TOTP and recovery code with their
@@ -164,30 +169,32 @@ func (s *Service) clearLocalIn(ctx context.Context, tx Tx, u *access.User) error
 
 // revokeForIssueIn is an issue's revocations inside tx: the passkeys under
 // RevokePasskeys, the keys and their tokens unless KeepKeys, then every
-// session, each journalled.
-func (s *Service) revokeForIssueIn(ctx context.Context, tx Tx, j *journal, u *access.User, in TemporaryPasswordOptions, actor EventActor) error {
+// session, each journalled and counted.
+func (s *Service) revokeForIssueIn(ctx context.Context, tx Tx, j *journal, u *access.User, in TemporaryPasswordOptions, actor EventActor) (RecoveryCounts, error) {
+	var counts RecoveryCounts
 	if in.RevokePasskeys {
 		ids, err := tx.DeleteUserPasskeys(ctx, u.ID)
 		if err != nil {
-			return err
+			return RecoveryCounts{}, err
 		}
 		slices.Sort(ids)
 		for _, id := range ids {
 			j.add(Event{Kind: EventPasskeyRemoved, At: s.now(), UserID: u.ID, PasskeyID: id, Actor: actor})
 		}
+		counts.Passkeys = len(ids)
 	}
 	if !in.KeepKeys {
 		keys, err := deleteUserKeys(ctx, tx, u.ID)
 		if err != nil {
-			return err
+			return RecoveryCounts{}, err
 		}
 		s.addKeysRevoked(j, u.ID, keys, actor)
+		counts.Keys = len(keys)
 	}
-	sessions, err := tx.DeleteUserSessions(ctx, u.ID, "")
+	sessions, err := s.endSessionsIn(ctx, tx, j, u.ID, "", actor)
 	if err != nil {
-		return err
+		return RecoveryCounts{}, err
 	}
-	slices.Sort(sessions)
-	s.addRevoked(j, u.ID, sessions, actor)
-	return nil
+	counts.Sessions = len(sessions)
+	return counts, nil
 }

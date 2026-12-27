@@ -27,7 +27,8 @@ func recoveryVerbs() []recoveryVerb {
 			return err
 		}},
 		{name: "ResetSecondFactor", arrange: func(t *testing.T, f *sfFixture, u *access.User) { storeTOTP(t, f.mem, u) }, run: func(ctx context.Context, f *sfFixture, a account.Actor, id int64) error {
-			return f.svc.ResetSecondFactor(ctx, a, id)
+			_, err := f.svc.ResetSecondFactor(ctx, a, id)
+			return err
 		}},
 		{name: "AdminRelinkOIDC", arrange: func(t *testing.T, f *sfFixture, u *access.User) {
 			linkIdentity(t, f.mem, u, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "relinked-" + u.Username})
@@ -59,7 +60,7 @@ func TestRecoveryVerbsOutOfBandOnly(t *testing.T) {
 			t.Run(pol.name+"/"+verb.name, func(t *testing.T) {
 				t.Parallel()
 				fs := newFaultStore()
-				f := newSF(t, account.Rules{Scopes: keyRules().Scopes}, pwOptions{options: keyOptions(options{store: fs}, pol.policy)})
+				f := newSF(t, account.Rules{Scopes: keyRules().Scopes, SecondFactorOptional: true}, pwOptions{options: keyOptions(options{store: fs}, pol.policy)})
 				root := passwordUser(t, f.mem, f.hasher, "root", goodPassword)
 				root.Role, root.Owner = access.RoleAdmin, true
 				if err := f.mem.UpdateUser(t.Context(), root); err != nil {

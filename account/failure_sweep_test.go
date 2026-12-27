@@ -135,7 +135,7 @@ func rightHundredth(t *testing.T, newStore func() *faultStore, swept bool) {
 	}
 	want := []account.EventKind{account.EventSignedIn}
 	if swept {
-		want = []account.EventKind{account.EventMethodLocked, account.EventMethodReenabled, account.EventSignedIn}
+		want = []account.EventKind{account.EventMethodLocked, account.EventSignedIn, account.EventMethodReenabled}
 	}
 	if !slices.Equal(kinds, want) {
 		t.Errorf("events (sweep between count and success %t) = %v, want %v", swept, kinds, want)

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -19,7 +20,7 @@ func storeSession(t *testing.T, s account.Store, u *access.User, created, last t
 		ID: newSessionID(t), UserID: u.ID, TokenHash: hash,
 		AuthMethod: access.MethodPassword, CreatedAt: created, LastActivity: last, AuthTime: created,
 	}
-	if err := s.CreateSession(t.Context(), &sess); err != nil {
+	if err := accesstest.Direct(s).CreateSession(t.Context(), &sess); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
 	return sess
@@ -220,14 +221,14 @@ func TestRevokeOtherSessions(t *testing.T) {
 		t.Errorf("sessions = %d, want only the caller's", len(ss))
 	}
 	revoked := eventsOf(f.events, account.EventUserSessionsRevoked)
-	if len(revoked) != 1 || !sameIDs(revoked[0].SessionIDs, a.SessionID, b.SessionID, stale.SessionID) {
-		t.Errorf("EventUserSessionsRevoked = %+v, want one naming the three others", revoked)
+	if len(revoked) != 1 || !sameIDs(revoked[0].SessionIDs, a.SessionID, b.SessionID, stale.SessionID) || !revoked[0].AccountWide || revoked[0].KeptSessionID != pr.SessionID {
+		t.Errorf("EventUserSessionsRevoked = %+v, want one account-wide end keeping the caller's and naming the three others", revoked)
 	}
 	if err := f.svc.RevokeOtherSessions(t.Context(), pr); err != nil {
 		t.Fatalf("RevokeOtherSessions with none left = %v", err)
 	}
-	if n := len(eventsOf(f.events, account.EventUserSessionsRevoked)); n != 1 {
-		t.Errorf("EventUserSessionsRevoked after a call that ended nothing = %d, want still 1", n)
+	if again := eventsOf(f.events, account.EventUserSessionsRevoked); len(again) != 2 || len(again[1].SessionIDs) != 0 || !again[1].AccountWide {
+		t.Errorf("EventUserSessionsRevoked after a call that ended nothing = %+v, want a second account-wide end naming none", again)
 	}
 }
 

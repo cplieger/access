@@ -122,14 +122,14 @@ func (s passkeyReadFails) Update(ctx context.Context, fn func(account.Tx) error)
 
 type passkeyReadFailsTx struct{ account.Tx }
 
-func (passkeyReadFailsTx) PasskeysByUserID(context.Context, int64) ([]access.PasskeyCredential, error) {
+func (passkeyReadFailsTx) PasskeysByUserID(context.Context, int64, string) ([]access.PasskeyCredential, error) {
 	return nil, errors.New("passkey read failed")
 }
 
 // TestProfileViewReadFails: authProfile's view is read in the Update that
 // sets the name, so a failed read answers 503 and leaves the name unset.
 func TestProfileViewReadFails(t *testing.T) {
-	e := newEnv(t, envOptions{edit: func(c *account.Config) { c.Store = passkeyReadFails{c.Store} }})
+	e := newEnv(t, envOptions{passkeys: true, edit: func(c *account.Config) { c.Store = passkeyReadFails{c.Store} }})
 	cookie := e.aliceSession(t)
 	w := do(e.route(t, "authProfile"), e.post(t, "authProfile", jsonBody(t, ProfileRequest{DisplayName: "Alice A."}), cookie))
 	e.requireRefused(t, w, access.CodeUnavailable)
@@ -138,19 +138,28 @@ func TestProfileViewReadFails(t *testing.T) {
 	}
 }
 
-// failureNames remembers the failure-record name account reads outside
-// an Update, the HMAC a test cannot derive itself.
+// failureNames remembers the failure-record name account reads in a View,
+// the HMAC a test cannot derive itself.
 type failureNames struct {
 	account.Store
 	name string
 	mu   sync.Mutex
 }
 
-func (s *failureNames) AuthFailure(ctx context.Context, ref account.FailureRef) (account.FailureCount, bool, error) {
-	s.mu.Lock()
-	s.name = ref.Name
-	s.mu.Unlock()
-	return s.Store.AuthFailure(ctx, ref)
+func (s *failureNames) View(ctx context.Context, fn func(account.Tx) error) error {
+	return s.Store.View(ctx, func(tx account.Tx) error { return fn(failureNamesTx{tx, s}) })
+}
+
+type failureNamesTx struct {
+	account.Tx
+	s *failureNames
+}
+
+func (t failureNamesTx) AuthFailure(ctx context.Context, ref account.FailureRef) (account.FailureCount, bool, error) {
+	t.s.mu.Lock()
+	t.s.name = ref.Name
+	t.s.mu.Unlock()
+	return t.Tx.AuthFailure(ctx, ref)
 }
 
 func (s *failureNames) last() string {
@@ -390,7 +399,7 @@ func TestRouteAuthPasskeys(t *testing.T) {
 		e := newEnv(t, passkeys)
 		cookie := e.aliceSession(t)
 		e.enrol(t, "alice")
-		stored, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID)
+		stored, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID, testRPID)
 		if err != nil || len(stored) != 1 {
 			t.Fatalf("PasskeysByUserID = %d, %v", len(stored), err)
 		}
@@ -402,7 +411,8 @@ func TestRouteAuthPasskeys(t *testing.T) {
 }
 
 // TestPasskeyViewRPID: each listed passkey carries the RP ID it was
-// registered against, a stale one's included.
+// registered against, and one of another RP ID is not listed
+// (WebAuthn L3 §4 RP ID: a credential is used only with its own RP ID).
 func TestPasskeyViewRPID(t *testing.T) {
 	e := newEnv(t, passkeys)
 	cookie := e.aliceSession(t)
@@ -415,16 +425,8 @@ func TestPasskeyViewRPID(t *testing.T) {
 		t.Fatalf("CreatePasskey: %v", err)
 	}
 	views := decoded[[]PasskeyView](t, e, do(e.route(t, "authPasskeys"), e.post(t, "authPasskeys", "", cookie)), http.StatusOK)
-	var enrolledRP, staleRP string
-	for _, v := range views {
-		if v.Name == "old" {
-			staleRP = v.RPID
-		} else {
-			enrolledRP = v.RPID
-		}
-	}
-	if len(views) != 2 || enrolledRP != testRPID || staleRP != "old.example.com" {
-		t.Errorf("passkeys %+v, want the enrolled one under %s and the stale one under old.example.com", views, testRPID)
+	if len(views) != 1 || views[0].RPID != testRPID || views[0].ID == stale.ID {
+		t.Errorf("passkeys %+v, want only the enrolled one, under %s", views, testRPID)
 	}
 }
 
@@ -463,7 +465,7 @@ func TestRouteAuthPasskeyRename(t *testing.T) {
 		e.enrol(t, "alice")
 		id := e.passkeyID(t, "alice")
 		e.requireStatus(t, do(e.route(t, "authPasskeyRename"), e.at(t, "authPasskeyRename", strconv.FormatInt(id, 10), jsonBody(t, NameRequest{Name: "laptop"}), cookie)), http.StatusNoContent)
-		creds, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID)
+		creds, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID, testRPID)
 		if err != nil || len(creds) != 1 || creds[0].Name != "laptop" {
 			t.Errorf("stored passkeys %+v, %v; want one named laptop", creds, err)
 		}
@@ -477,7 +479,7 @@ func TestRouteAuthPasskeyRemove(t *testing.T) {
 		e.enrol(t, "alice")
 		id := e.passkeyID(t, "alice")
 		e.requireStatus(t, do(e.route(t, "authPasskeyRemove"), e.at(t, "authPasskeyRemove", strconv.FormatInt(id, 10), "", cookie)), http.StatusNoContent)
-		if creds, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID); err != nil || len(creds) != 0 {
+		if creds, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID, testRPID); err != nil || len(creds) != 0 {
 			t.Errorf("stored passkeys %+v, %v; want none", creds, err)
 		}
 	})
@@ -644,8 +646,8 @@ func (e *env) mintKey(t testing.TB, name string, in account.NewKey) account.Crea
 	return created
 }
 
-// bearer is r carrying key as its Bearer credential.
-func bearer(r *http.Request, key access.Secret) *http.Request {
+// withBearer is r carrying key as its Bearer credential.
+func withBearer(r *http.Request, key access.Secret) *http.Request {
 	r.Header.Set("Authorization", "Bearer "+key.Reveal())
 	return r
 }
@@ -774,7 +776,7 @@ func TestRouteAuthKeyRotate(t *testing.T) {
 		if p := e.keyPrincipal(t, old.Plaintext); p.KeyID != old.Key.ID {
 			t.Errorf("the old secret authenticates key %d, want %d through the overlap", p.KeyID, old.Key.ID)
 		}
-		e.keyPrincipal(t, access.NewSecret(rotated.Key))
+		e.keyUsed(t, access.NewSecret(rotated.Key))
 		sessionName, _ := e.names()
 		views := decoded[[]KeyView](t, e, do(e.route(t, "authKeys"), e.post(t, "authKeys", "", cookieNamed(w, sessionName))), http.StatusOK)
 		if len(views) != 1 || !views[0].PreviousUntil.IsZero() || views[0].LastUsedAt.IsZero() {
@@ -795,7 +797,7 @@ func TestRouteAuthKeyRotate(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.aliceSession(t)
 		key := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
-		r := bearer(e.at(t, "authKeyRotate", strconv.FormatInt(key.Key.ID, 10), ""), key.Plaintext)
+		r := withBearer(e.at(t, "authKeyRotate", strconv.FormatInt(key.Key.ID, 10), ""), key.Plaintext)
 		e.requireRefused(t, do(e.route(t, "authKeyRotate"), r), access.CodePersonRequired)
 	})
 }

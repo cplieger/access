@@ -17,7 +17,7 @@ func TestDeviceCookieEveryFullSessionPath(t *testing.T) {
 		t.Run(p.name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, rigFor(t, "subject-"+p.name), pwOptions{rules: func() account.Rules {
-				return account.Rules{SetupTokenRequired: tokenless, Provisioning: account.Provisioning{Enabled: true}}
+				return account.Rules{Provisioning: account.Provisioning{Enabled: true}, SecondFactorOptional: true}
 			}})
 			in, _, err := p.run(t, f, localClient)
 			if err != nil || in.User == nil {

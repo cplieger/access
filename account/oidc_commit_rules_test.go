@@ -211,7 +211,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 	})
 	t.Run("callback_invite_role_consumed", func(t *testing.T) {
 		t.Parallel()
-		w := newCommitWorld(t, account.Rules{}, accesstest.IdPOptions{}, noAdminInvites{})
+		w := newCommitWorld(t, account.Rules{SecondFactorOptional: true}, accesstest.IdPOptions{}, noAdminInvites{})
 		token := storeInvite(t, w.mem, access.RoleUser, nil)
 		_, err := w.finishHeld(t, w.rig.inviteFlow(t, w.svc, token), func() { restoreInvite(t, w.mem, token, access.RoleAdmin) })
 		if pe, ok := errors.AsType[*account.PolicyError](err); !ok || pe.Reason != "no_admin_invites" {
@@ -224,7 +224,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 	})
 	t.Run("callback_invite_admission_withdrawn", func(t *testing.T) {
 		t.Parallel()
-		w := newCommitWorld(t, account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}}, staffIdP, nil)
+		w := newCommitWorld(t, account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}, SecondFactorOptional: true}, staffIdP, nil)
 		token := storeInvite(t, w.mem, access.RoleUser, nil)
 		_, err := w.finishHeld(t, w.rig.inviteFlow(t, w.svc, token), func() { w.live.edit(withdraw) })
 		if !errors.Is(err, account.ErrNotAdmitted) {
@@ -273,7 +273,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 	t.Run("callback_link_admission_withdrawn", func(t *testing.T) {
 		t.Parallel()
 		subject := "subject-y"
-		w := newCommitWorld(t, account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}},
+		w := newCommitWorld(t, account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}, SecondFactorOptional: true},
 			accesstest.IdPOptions{Subject: &subject, Groups: []string{"staff"}}, nil)
 		alice := passwordUser(t, w.mem, w.hasher, "alice", goodPassword)
 		p, _ := w.signedInVia(t, alice, access.MethodPassword)
@@ -288,7 +288,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 	})
 	t.Run("callback_step_up_admission_withdrawn", func(t *testing.T) {
 		t.Parallel()
-		w := newCommitWorld(t, account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}}, staffIdP, nil)
+		w := newCommitWorld(t, account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}, SecondFactorOptional: true}, staffIdP, nil)
 		alice := passwordUser(t, w.mem, w.hasher, "alice", goodPassword)
 		linkIdentity(t, w.mem, alice, w.rig.identity())
 		p, _ := w.signedInVia(t, alice, access.MethodPassword)
@@ -307,7 +307,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 	t.Run("link_pending_admission_withdrawn", func(t *testing.T) {
 		t.Parallel()
 		subject := "subject-y"
-		w := newCommitWorld(t, account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}},
+		w := newCommitWorld(t, account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}, SecondFactorOptional: true},
 			accesstest.IdPOptions{Subject: &subject, Groups: []string{"staff"}}, nil)
 		alice := passwordUser(t, w.mem, w.hasher, "alice", goodPassword)
 		pf := &pendingFixture{oidcFixture: w.oidcFixture, u: alice}

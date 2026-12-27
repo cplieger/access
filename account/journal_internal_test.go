@@ -41,11 +41,11 @@ func TestLogActorSnapshotJournal(t *testing.T) {
 			sess := access.Session{ID: "sess-1", Label: "laptop", UserAgent: "agent"}
 			err := s.change(t.Context(), origin{}, func(_ Tx, j *journal) error {
 				if addFirst {
-					j.add(Event{Kind: EventUserCreated, UserID: 1})
+					j.add(Event{Kind: EventUserApproved, UserID: 1})
 				}
 				j.created(&sess)
 				if !addFirst {
-					j.add(Event{Kind: EventUserCreated, UserID: 1})
+					j.add(Event{Kind: EventUserApproved, UserID: 1})
 				}
 				sess.Label, sess.UserAgent = "changed after", "changed after"
 				return nil

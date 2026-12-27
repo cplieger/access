@@ -123,7 +123,7 @@ func TestUniformHashPermit(t *testing.T) {
 	})
 	t.Run("costlier_recovery_code_refused", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u, ticket, _ := recoveryTicket(t, f, clientAt(1))
 		if err := f.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: u.ID, Hash: costlierHash(t, knownRecoveryCode)}); err != nil {
 			t.Fatalf("SetRecoveryCode: %v", err)

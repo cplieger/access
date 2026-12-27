@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -28,7 +29,7 @@ func uniqueLabel() string { return "key " + strconv.FormatInt(labels.Add(1), 10)
 
 // keyRules names every scope the key tests mint.
 func keyRules() account.Rules {
-	return account.Rules{Scopes: []string{"read", "write", scopeUsers, scopeKeys, scopeAdmin}}
+	return account.Rules{Scopes: []string{"read", "write", scopeUsers, scopeKeys, scopeAdmin}, SecondFactorOptional: true}
 }
 
 // keyOptions configures the three permission scopes and keyRules, then
@@ -50,12 +51,17 @@ func keyOptions(o options, policy account.Policy) options {
 	return o
 }
 
-// bearer is the principal the Authenticator grants for key plaintext.
+// bearer is the principal the Authenticator grants for key plaintext on a
+// request a route admits, so the key's use is recorded.
 func (f *fixture) bearer(t testing.TB, plaintext access.Secret) (access.Principal, error) {
 	t.Helper()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/", http.NoBody)
 	req.Header.Set("Authorization", "Bearer "+plaintext.Reveal())
-	return f.authn.Authenticate(req)
+	p, err := f.authn.Authenticate(req)
+	if err != nil {
+		return access.Principal{}, err
+	}
+	return p, f.authn.RecordUse(req.Context(), p)
 }
 
 // minted is a key CreateAPIKey returned, with its principal.
@@ -95,7 +101,7 @@ func seedToken(t testing.TB, s account.Store, purpose access.TokenPurpose, keyID
 	if purpose == access.PurposeInvite {
 		rec.Role = access.RoleUser
 	}
-	if err := s.CreateOneTimeToken(t.Context(), rec); err != nil {
+	if err := accesstest.Direct(s).CreateOneTimeToken(t.Context(), rec); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
 	return rec
@@ -104,7 +110,7 @@ func seedToken(t testing.TB, s account.Store, purpose access.TokenPurpose, keyID
 // tokenStored reports whether tok's record is still stored.
 func tokenStored(t testing.TB, s account.Store, tok access.OneTimeToken) bool {
 	t.Helper()
-	_, found, err := s.OneTimeTokenByHash(t.Context(), tok.Hash)
+	_, found, err := accesstest.Direct(s).OneTimeTokenByHash(t.Context(), tok.Hash)
 	if err != nil {
 		t.Fatalf("OneTimeTokenByHash: %v", err)
 	}

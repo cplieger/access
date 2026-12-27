@@ -15,7 +15,7 @@ import (
 
 // SetupPasswordRequest is authSetupPassword's body.
 type SetupPasswordRequest struct {
-	Token    string `json:"token,omitempty"` // required when the setup rule asks for one
+	Token    string `json:"token,omitempty"` // missing answers auth_setup_token_required
 	Username string `json:"username"`
 	Password string `json:"password"`
 }
@@ -105,7 +105,7 @@ type RegisterPasskeyBeginRequest struct {
 	Username string `json:"username"`
 }
 
-// RedirectRequest is the OIDC link and step-up starts' body.
+// RedirectRequest is the OIDC sign-in, link and step-up starts' body.
 type RedirectRequest struct {
 	Redirect string `json:"redirect,omitempty"` // the app's return path, at most access.MaxOIDCRedirectBytes
 }
@@ -332,7 +332,7 @@ type EnrolmentOutcome struct {
 }
 
 // RegistrationOutcome is a password registration's answer, in which exactly
-// one arm is set: signed_in, pending under Rules.RequireSecondFactor, or
+// one arm is set: signed_in, pending under the second-factor rule, or
 // waiting_approval, true, for an account that waits for approval with no
 // session. A recovery code needs a second factor, which this answer never
 // binds, so its waiting arm carries none.
@@ -387,7 +387,7 @@ type PasskeyRegisteredResponse struct {
 	Passkey      PasskeyView `json:"passkey"`
 }
 
-// OIDCStartResponse is the link, step-up and invite starts' answer.
+// OIDCStartResponse is every OIDC start's answer.
 type OIDCStartResponse struct {
 	URL string `json:"url"`
 }
@@ -472,8 +472,8 @@ type PasskeyView struct {
 	CreatedAt  time.Time `json:"created_at"`
 	LastUsedAt time.Time `json:"last_used_at,omitzero"`
 	Name       string    `json:"name"`
-	// RPID is the relying-party ID the passkey was registered against; one
-	// that differs from the current RP's ID cannot sign in.
+	// RPID is the relying-party ID the passkey was registered against, the
+	// current one for every passkey a route answers.
 	RPID           string `json:"rp_id"`
 	ID             int64  `json:"id"`
 	BackupEligible bool   `json:"backup_eligible"`
@@ -563,11 +563,13 @@ type SecurityLogView struct {
 	Classes []LogClassView `json:"classes"` // one per account.LogClasses() value, in order
 }
 
-// LogClassView is one log class's entry count and cap evictions.
+// LogClassView is one log class's entry count, cap evictions and prune
+// mark.
 type LogClassView struct {
-	Class   account.LogClass `json:"class"`
-	Count   int64            `json:"count"`
-	Evicted int64            `json:"evicted"` // removed by the size limit, ever
+	Class         account.LogClass `json:"class"`
+	Count         int64            `json:"count"`
+	Evicted       int64            `json:"evicted"`        // removed by the size limit, ever
+	PrunedThrough int64            `json:"pruned_through"` // the largest Seq any prune of the class removed; 0 for none
 }
 
 // LogEntryView is one security-log entry.
@@ -580,17 +582,28 @@ type LogEntryView struct {
 	Method     access.Method    `json:"method,omitempty"`
 	Role       access.Role      `json:"role,omitempty"`
 	Detail     string           `json:"detail,omitempty"`
+	Tag        string           `json:"tag,omitempty"` // the change's tag, on its first entry
 	// SSOMode and PreviousSSOMode are an sso_mode_changed entry's new and
 	// old mode; absent on every other kind.
 	SSOMode         account.SSOModeName `json:"sso_mode,omitempty"`
 	PreviousSSOMode account.SSOModeName `json:"previous_sso_mode,omitempty"`
 	SessionIDs      []string            `json:"session_ids,omitempty"`
+	KeptSessionID   string              `json:"kept_session_id,omitempty"` // an account_wide end's kept session
+	KeyLabel        string              `json:"key_label,omitempty"`       // a key entry's key label as it was
+	Refusal         string              `json:"refusal,omitempty"`         // a refused entry's audit kind
 	Actor           LogActorView        `json:"actor"`
 	Seq             int64               `json:"seq"`
+	Change          int64               `json:"change"` // the Seq of the change's first entry
 	UserID          int64               `json:"user_id,omitempty"`
 	KeyID           int64               `json:"key_id,omitempty"`
 	PasskeyID       int64               `json:"passkey_id,omitempty"`
 	Trusted         bool                `json:"trusted,omitempty"`
+	// Outside marks a signed_in made with the second factor off from a
+	// client address neither private nor loopback.
+	Outside bool `json:"outside,omitempty"`
+	// AccountWide marks a user_sessions_revoked that ended every session
+	// of the account but kept_session_id.
+	AccountWide bool `json:"account_wide,omitempty"`
 }
 
 // LogActorView is who made a logged change, with the display data the
@@ -606,11 +619,6 @@ type LogActorView struct {
 }
 
 // A query struct's JSON names are its query keys (query.go).
-
-// OIDCSignInQuery is authOIDCStartSignIn's query.
-type OIDCSignInQuery struct {
-	Redirect string `json:"redirect,omitempty"`
-}
 
 // OIDCCallbackQuery is what the IdP sends on its redirect (RFC 6749
 // sections 4.1.2 and 4.1.2.1). It converts to access.OIDCCallback, which compiles
@@ -734,7 +742,7 @@ func securityLogView(p *account.LogPage) SecurityLogView {
 	}
 	classes := make([]LogClassView, 0, len(p.Classes))
 	for _, c := range p.Classes {
-		classes = append(classes, LogClassView{Class: c.Class, Count: int64(c.Count), Evicted: int64(c.Evicted)}) //nolint:gosec // G115: rule 22 bounds Evicted by Seq, at most 2^53 - 1
+		classes = append(classes, LogClassView{Class: c.Class, Count: int64(c.Count), Evicted: int64(c.Evicted), PrunedThrough: int64(c.PrunedThrough)}) //nolint:gosec // G115: rule 22 bounds Evicted and PrunedThrough by Seq, at most 2^53 - 1
 	}
 	return SecurityLogView{Entries: entries, Classes: classes}
 }
@@ -742,9 +750,9 @@ func securityLogView(p *account.LogPage) SecurityLogView {
 func logEntryView(e *account.LogEntry) LogEntryView {
 	ev := &e.Event
 	v := LogEntryView{
-		Seq: int64(ev.Seq), At: e.At, OccurredAt: ev.At, Class: e.Class, Kind: string(ev.Kind), //nolint:gosec // G115: rule 22 bounds Seq at 2^53 - 1
-		UserID: ev.UserID, SessionIDs: ev.SessionIDs, KeyID: ev.KeyID, PasskeyID: ev.PasskeyID,
-		Method: ev.Method, Role: ev.Role, Trusted: ev.Trusted, Detail: e.Detail,
+		Seq: int64(ev.Seq), Change: int64(ev.Change), At: e.At, OccurredAt: ev.At, Class: e.Class, Kind: string(ev.Kind), //nolint:gosec // G115: rule 22 bounds Seq and Change at 2^53 - 1
+		UserID: ev.UserID, SessionIDs: ev.SessionIDs, AccountWide: ev.AccountWide, KeptSessionID: ev.KeptSessionID, KeyID: ev.KeyID, PasskeyID: ev.PasskeyID,
+		KeyLabel: ev.KeyLabel, Refusal: ev.Refusal, Method: ev.Method, Role: ev.Role, Trusted: ev.Trusted, Outside: ev.Outside, Detail: e.Detail, Tag: e.Tag,
 		Actor: LogActorView{
 			UserID: ev.Actor.UserID, SessionID: ev.Actor.SessionID, KeyID: ev.Actor.KeyID, OutOfBand: ev.Actor.OutOfBand,
 			Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix,

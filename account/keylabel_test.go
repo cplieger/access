@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -21,7 +22,7 @@ func seedKey(t *testing.T, s account.Store, userID int64, label string, expires 
 		UserID: userID, KeyHash: g.Hash, KeyPrefix: g.DisplayPrefix, KeySuffix: g.DisplaySuffix,
 		Label: label, Scopes: []string{"read"}, CreatedAt: time.Now(), ExpiresAt: expires,
 	}
-	if err := s.CreateAPIKey(t.Context(), key); err != nil {
+	if err := accesstest.Direct(s).CreateAPIKey(t.Context(), key); err != nil {
 		t.Fatalf("CreateAPIKey: %v", err)
 	}
 	return *key

@@ -203,9 +203,9 @@ func fixtures() []fixture {
 		}},
 		{name: "SecurityLogView", value: SecurityLogView{
 			Entries: []LogEntryView{{
-				Seq: 42, At: goldenLater, OccurredAt: goldenTime, Class: account.LogClassChange, Kind: string(account.EventPasskeyAdded),
-				UserID: 7, IP: "192.0.2.1", SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2,
-				Method: access.MethodPasskey, Role: access.RoleUser, Trusted: true, Detail: "fixture-detail",
+				Seq: 42, Change: 41, Tag: "fixture_tag", At: goldenLater, OccurredAt: goldenTime, Class: account.LogClassChange, Kind: string(account.EventPasskeyAdded),
+				UserID: 7, IP: "192.0.2.1", SessionIDs: []string{"s1", "s2"}, AccountWide: true, KeptSessionID: "s3", KeyID: 5, PasskeyID: 2,
+				KeyLabel: "fixture-key", Refusal: "fixture.refusal", Method: access.MethodPasskey, Role: access.RoleUser, Trusted: true, Outside: true, Detail: "fixture-detail",
 				SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameAlongside,
 				Actor: LogActorView{
 					UserID: 7, SessionID: "s1", KeyID: 5, OutOfBand: "cli",
@@ -213,8 +213,8 @@ func fixtures() []fixture {
 				},
 			}},
 			Classes: []LogClassView{
-				{Class: account.LogClassChange, Count: 12, Evicted: 3},
-				{Class: account.LogClassSession, Count: 40, Evicted: 9},
+				{Class: account.LogClassChange, Count: 12, Evicted: 3, PrunedThrough: 30},
+				{Class: account.LogClassSession, Count: 40, Evicted: 9, PrunedThrough: 38},
 			},
 		}},
 	}

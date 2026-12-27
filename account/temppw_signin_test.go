@@ -58,7 +58,7 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 	// A correct entry that opens the next step is its only one.
 	t.Run("spent_once", func(t *testing.T) {
 		t.Parallel()
-		f, alice, secret := setup(t, account.Rules{}, nil)
+		f, alice, secret := setup(t, account.Rules{SecondFactorOptional: true}, nil)
 		out, err := f.step1(t.Context(), localClient, "alice", secret)
 		p := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
 		if got, ok := account.TicketOf(f.svc, p.Ticket); !ok || !got.Temporary || got.UserID != alice.ID {
@@ -76,7 +76,7 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 	// I or L for 1.
 	t.Run("normalised", func(t *testing.T) {
 		t.Parallel()
-		f, _, secret := setup(t, account.Rules{}, nil)
+		f, _, secret := setup(t, account.Rules{SecondFactorOptional: true}, nil)
 		typed := strings.ToLower(strings.ReplaceAll(secret, "-", " "))
 		typed = strings.NewReplacer("0", "o", "1", "l").Replace(typed)
 		out, err := f.step1(t.Context(), localClient, "alice", typed)
@@ -86,7 +86,7 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 	// step 1 (ASCII folding only).
 	t.Run("dotless_i", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, nil, "alice", "")
 		var secret string
@@ -107,7 +107,7 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 	// An expired temporary password fails exactly as a wrong password.
 	t.Run("expired", func(t *testing.T) {
 		t.Parallel()
-		f, alice, secret := setup(t, account.Rules{}, nil)
+		f, alice, secret := setup(t, account.Rules{SecondFactorOptional: true}, nil)
 		later := time.Now().Add(25 * time.Hour)
 		f.at.Store(&later)
 		if _, err := f.step1(t.Context(), localClient, "alice", secret); !errors.Is(err, account.ErrInvalidCredentials) {
@@ -124,7 +124,7 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 	// and never a permanent password.
 	t.Run("store_drops_the_record", func(t *testing.T) {
 		t.Parallel()
-		f, alice, secret := setup(t, account.Rules{}, nil)
+		f, alice, secret := setup(t, account.Rules{SecondFactorOptional: true}, nil)
 		if err := f.mem.DeleteTemporaryPassword(t.Context(), alice.ID); err != nil {
 			t.Fatalf("DeleteTemporaryPassword: %v", err)
 		}
@@ -139,7 +139,7 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 	// would copy it into PasswordHash as a permanent password.
 	t.Run("never_rehashed", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, nil, "alice", "")
 		old, err := access.NewHasher(access.HasherConfig{Params: access.Argon2Params{Memory: fastParams.Memory, Iterations: fastParams.Iterations + 1, Parallelism: 1, SaltLength: 16, KeyLength: 32}})
@@ -164,7 +164,7 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 	// A correct first factor resets the password failure records.
 	t.Run("resets_the_failure_count", func(t *testing.T) {
 		t.Parallel()
-		f, _, secret := setup(t, account.Rules{}, nil)
+		f, _, secret := setup(t, account.Rules{SecondFactorOptional: true}, nil)
 		f.failN(t, localClient, "alice", 3)
 		out, err := f.step1(t.Context(), localClient, "alice", secret)
 		pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
@@ -176,7 +176,7 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 	// verified, and its NextSetCredential lists passkey only.
 	t.Run("password_login_off", func(t *testing.T) {
 		t.Parallel()
-		f, _, secret := setup(t, account.Rules{DisablePasswordLogin: true}, nil)
+		f, _, secret := setup(t, account.Rules{DisablePasswordLogin: true, SecondFactorOptional: true}, nil)
 		out, err := f.step1(t.Context(), localClient, "alice", secret)
 		pending(t, out, err, account.NextSetCredential, access.MethodPasskey)
 	})
@@ -184,7 +184,7 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 	// answers invalid credentials, never password_login_disabled.
 	t.Run("password_login_off_old_password", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{DisablePasswordLogin: true}, pwOptions{})
+		f := newSF(t, account.Rules{DisablePasswordLogin: true, SecondFactorOptional: true}, pwOptions{})
 		passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
 		_, err := f.step1(t.Context(), localClient, "bob", goodPassword)
 		if !errors.Is(err, account.ErrInvalidCredentials) || errors.Is(err, account.ErrPasswordLoginDisabled) {
@@ -199,7 +199,7 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 	// DisablePasswordLogin answers no_usable_method with its record live.
 	t.Run("no_relying_party_password_login_off", func(t *testing.T) {
 		t.Parallel()
-		f, alice, secret := setup(t, account.Rules{DisablePasswordLogin: true}, func(c *account.Config) {
+		f, alice, secret := setup(t, account.Rules{DisablePasswordLogin: true, SecondFactorOptional: true}, func(c *account.Config) {
 			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return nil })
 		})
 		if _, err := f.step1(t.Context(), localClient, "alice", secret); !errors.Is(err, account.ErrNoUsableMethod) {
@@ -214,7 +214,7 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 	// live, and the refusal still resets the password failure count.
 	t.Run("rule_no_way_to_enrol", func(t *testing.T) {
 		t.Parallel()
-		f, alice, secret := setup(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true, MethodUsable: refusePasskeys}, nil)
+		f, alice, secret := setup(t, account.Rules{HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true, MethodUsable: refusePasskeys}, nil)
 		f.failN(t, localClient, "alice", 2)
 		if _, err := f.step1(t.Context(), localClient, "alice", secret); !errors.Is(err, account.ErrNoUsableMethod) {
 			t.Errorf("step 1 = %v, want ErrNoUsableMethod", err)
@@ -230,7 +230,7 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 	// enrol, so password stays while an enrolment method exists.
 	t.Run("rule_on", func(t *testing.T) {
 		t.Parallel()
-		f, _, secret := setup(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, nil)
+		f, _, secret := setup(t, account.Rules{HTTPSOrigin: testHTTPSOrigin}, nil)
 		out, err := f.step1(t.Context(), localClient, "alice", secret)
 		pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
 	})
@@ -243,7 +243,7 @@ func TestTemporaryPasswordUnderMode(t *testing.T) {
 	t.Parallel()
 	setup := func(t *testing.T, limit func(*ratelimit.Config)) (*sfFixture, *access.User, *access.User) {
 		t.Helper()
-		f := newSF(t, account.Rules{}, pwOptions{limiter: limit})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{limiter: limit})
 		root := passwordUser(t, f.mem, f.hasher, "root", goodPassword)
 		root.Role, root.Owner = access.RoleAdmin, true
 		if err := f.mem.UpdateUser(t.Context(), root); err != nil {
@@ -317,7 +317,7 @@ func TestTemporaryPasswordLock(t *testing.T) {
 			t.Fatalf("NewHashBudget: %v", err)
 		}
 		fs, waits := newFaultStore(), newNameWaits()
-		f := newSF(t, account.Rules{}, pwOptions{store: fs, budget: budget, hooks: waits.hooks()})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{store: fs, budget: budget, hooks: waits.hooks()})
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, nil, "alice", "")
 		passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
@@ -367,7 +367,7 @@ func TestTemporaryPasswordLock(t *testing.T) {
 	t.Run("cancelled_wait", func(t *testing.T) {
 		t.Parallel()
 		fs, waits := newFaultStore(), newNameWaits()
-		f := newSF(t, account.Rules{}, pwOptions{store: fs, limiter: ipLimit(2), hooks: waits.hooks()})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{store: fs, limiter: ipLimit(2), hooks: waits.hooks()})
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, nil, "alice", "")
 		secret := issueTemp(t, f, account.OutOfBand("cli"), alice)
@@ -410,7 +410,7 @@ func TestTemporaryPasswordLock(t *testing.T) {
 // deletes a live temporary password.
 func TestSetPasswordDeletesTemporaryPassword(t *testing.T) {
 	t.Parallel()
-	f := newSF(t, account.Rules{}, pwOptions{})
+	f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 	mustOwner(t, f.mem, "root")
 	alice := passwordUser(t, f.mem, nil, "alice", "")
 	issueTemp(t, f, account.OutOfBand("cli"), alice)
@@ -434,7 +434,7 @@ func TestTemporaryPasswordFullList(t *testing.T) {
 	const other = 999 // a user whose live ticket fills the list
 	setup := func(t *testing.T, o pwOptions) (*sfFixture, *access.User, string) {
 		t.Helper()
-		f := newSF(t, account.Rules{}, o)
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, o)
 		f.at.Store(&t0)
 		root := mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)

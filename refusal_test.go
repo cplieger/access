@@ -35,6 +35,7 @@ var specCodes = []struct {
 	{"auth_rate_limited", "Too many attempts. Try again later.", 429},
 	{"auth_busy", "The server is busy. Try again shortly.", 503},
 	{"auth_unavailable", "The service is unavailable. Try again shortly.", 503},
+	{"outcome_unknown", "The change may or may not have been saved. Check before trying again.", 502},
 	{"auth_bad_request", "The request is malformed.", 400},
 	{"auth_body_too_large", "The request body is too large.", 413},
 	{"auth_username_invalid", "The username is not valid.", 400},
@@ -164,6 +165,7 @@ func TestErrorFor(t *testing.T) {
 		{name: "https_required", err: access.ErrHTTPSRequired, code: "auth_https_required", status: 403, detail: "This needs HTTPS."},
 		{name: "recent_auth", err: access.ErrRecentAuthRequired, code: "auth_recent_auth_required", status: 403, detail: "Confirm it is you to continue."},
 		{name: "backend", err: fmt.Errorf("%w: %w", access.ErrAuthBackend, errors.New("disk")), code: "auth_unavailable", status: 503, detail: "The service is unavailable. Try again shortly.", retryAfter: 5 * time.Second},
+		{name: "outcome_unknown", err: fmt.Errorf("%w: %w", access.ErrOutcomeUnknown, errors.New("lost")), code: "outcome_unknown", status: 502, detail: "The change may or may not have been saved. Check before trying again."},
 		{name: "wrapped", err: fmt.Errorf("verify: %w", &access.InvalidCredentialError{Method: access.MethodAPIKey, Err: access.ErrInvalidAPIKey}), code: "auth_key_invalid", status: 401, detail: "The API key is not valid."},
 	}
 	for _, row := range rows {
@@ -205,7 +207,7 @@ func TestErrorFor(t *testing.T) {
 func TestGuardErrorForHidesKeyReason(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := accesstest.NewMemStore()
+	store := accesstest.Direct(accesstest.NewMemStore())
 	u := &access.User{Username: "alice", Role: access.RoleUser, Enabled: true}
 	if err := store.CreateUser(ctx, u); err != nil {
 		t.Fatal(err)

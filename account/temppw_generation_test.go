@@ -106,7 +106,7 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 	// The reissue's own ticket still finishes after the copy is refused.
 	t.Run("reissue", func(t *testing.T) {
 		t.Parallel()
-		f, h := heldFixture(t, account.Rules{}, nil)
+		f, h := heldFixture(t, account.Rules{SecondFactorOptional: true}, nil)
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		resume := copied(t, f, h, recoveryOf(t, f, alice))
@@ -119,7 +119,7 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 	// again leaves the account as the copy found it.
 	t.Run("credential_change", func(t *testing.T) {
 		t.Parallel()
-		f, h := heldFixture(t, account.Rules{}, nil)
+		f, h := heldFixture(t, account.Rules{SecondFactorOptional: true}, nil)
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
@@ -141,7 +141,7 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 	// An issue to a user, finished after the user became an admin.
 	t.Run("promotion", func(t *testing.T) {
 		t.Parallel()
-		f, h := heldFixture(t, account.Rules{}, nil)
+		f, h := heldFixture(t, account.Rules{SecondFactorOptional: true}, nil)
 		root := mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		issued, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, account.TemporaryPasswordOptions{})
@@ -158,7 +158,7 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 	})
 	t.Run("owner", func(t *testing.T) {
 		t.Parallel()
-		f, h := heldFixture(t, account.Rules{}, nil)
+		f, h := heldFixture(t, account.Rules{SecondFactorOptional: true}, nil)
 		mustOwner(t, f.mem, "root")
 		alice := mustOwner(t, f.mem, "alice")
 		out, err := f.step1(t.Context(), localClient, "alice", issueTemp(t, f, account.OutOfBand("cli"), alice))
@@ -170,7 +170,7 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 	})
 	t.Run("disable_then_enable", func(t *testing.T) {
 		t.Parallel()
-		f, h := heldFixture(t, account.Rules{}, nil)
+		f, h := heldFixture(t, account.Rules{SecondFactorOptional: true}, nil)
 		root := mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		resume := copied(t, f, h, recoveryOf(t, f, alice))
@@ -186,7 +186,7 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 	// own spend refuses the copy.
 	t.Run("finished_once", func(t *testing.T) {
 		t.Parallel()
-		f, h := heldFixture(t, account.Rules{}, nil)
+		f, h := heldFixture(t, account.Rules{SecondFactorOptional: true}, nil)
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		ticket := recoveryOf(t, f, alice)
@@ -200,13 +200,13 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 	// user's generation raised, the password-setting ones included.
 	t.Run("finish_spends", func(t *testing.T) {
 		t.Parallel()
-		on := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
+		on := account.Rules{HTTPSOrigin: testHTTPSOrigin}
 		for _, tc := range []struct {
 			name   string
 			rules  account.Rules
 			finish func(t *testing.T, f *sfFixture, ticket access.Secret) error
 		}{
-			{"set_password", account.Rules{}, func(t *testing.T, f *sfFixture, ticket access.Secret) error {
+			{"set_password", account.Rules{SecondFactorOptional: true}, func(t *testing.T, f *sfFixture, ticket access.Secret) error {
 				_, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
 				return err
 			}},
@@ -237,7 +237,7 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 }
 
 // staged answers SetCredentialPassword's NextEnrol ticket for ticket under
-// Rules.RequireSecondFactor.
+// the second-factor rule.
 func staged(t *testing.T, f *sfFixture, ticket access.Secret) access.Secret {
 	t.Helper()
 	out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))

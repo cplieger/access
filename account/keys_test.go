@@ -1,9 +1,11 @@
 package account_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -237,7 +239,7 @@ func TestAdminKeyListRevoke(t *testing.T) {
 	userKey := f.mint(t, account.As(upr), u.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
 	ownKey := f.mint(t, account.OutOfBand("admin-socket"), u.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"write"}})
 	all, err := f.svc.AllAPIKeys(t.Context(), account.As(apr))
-	if err != nil || !slices.Equal(listedKeyIDs(all), []int64{adminKey.key.ID, userKey.key.ID, ownKey.key.ID}) {
+	if err != nil || !slices.Equal(listedKeyIDs(all), slices.Sorted(slices.Values([]int64{adminKey.key.ID, userKey.key.ID, ownKey.key.ID}))) {
 		t.Errorf("AllAPIKeys = %v, %v; want every user's keys by ID", listedKeyIDs(all), err)
 	}
 	if err := f.svc.RevokeAnyAPIKey(t.Context(), account.As(apr), userKey.key.ID); err != nil {
@@ -492,7 +494,7 @@ func TestRevokeCascades(t *testing.T) {
 		if err := f.svc.RevokeAPIKey(t.Context(), pr, fam.c.key.ID); err != nil {
 			t.Fatalf("RevokeAPIKey(child) = %v", err)
 		}
-		if got := keyIDs(keysOf(t, f.mem, admin.ID)); !slices.Equal(got, []int64{fam.p.key.ID, fam.s.key.ID}) {
+		if got := keyIDs(keysOf(t, f.mem, admin.ID)); !slices.Equal(got, slices.Sorted(slices.Values([]int64{fam.p.key.ID, fam.s.key.ID}))) {
 			t.Errorf("keys = %v, want the parent and the sibling", got)
 		}
 	})
@@ -664,11 +666,10 @@ func TestRevokeDeletesIssuedTokens(t *testing.T) {
 	})
 }
 
-// userTear is a Store whose Update transactions list no user gone, and
-// which renames user rename to "robert" once a key read ends: when the
-// Update whose transaction read the keys returns, or when a key list read
-// outside a transaction returns. Any snapshot taken after the key read
-// sees a different user than the one the key read saw.
+// userTear is a Store whose View transactions list no user gone, and
+// which renames user rename to "robert" once the View whose transaction
+// read the keys returns. Any snapshot taken after the key read sees a
+// different user than the one the key read saw.
 type userTear struct {
 	account.Store
 	gone, rename *atomic.Int64
@@ -690,9 +691,9 @@ func (tx goneTx) ListAPIKeys(ctx context.Context) ([]access.Key, error) {
 	return tx.Tx.ListAPIKeys(ctx)
 }
 
-func (s userTear) Update(ctx context.Context, fn func(tx account.Tx) error) error {
+func (s userTear) View(ctx context.Context, fn func(tx account.Tx) error) error {
 	var keysRead bool
-	err := s.Store.Update(ctx, func(tx account.Tx) error {
+	err := s.Store.View(ctx, func(tx account.Tx) error {
 		return fn(goneTx{Tx: tx, keysRead: &keysRead, gone: s.gone.Load()})
 	})
 	if !keysRead {
@@ -704,24 +705,19 @@ func (s userTear) Update(ctx context.Context, fn func(tx account.Tx) error) erro
 	return err
 }
 
-func (s userTear) ListAPIKeys(ctx context.Context) ([]access.Key, error) {
-	keys, err := s.Store.ListAPIKeys(ctx)
-	if rErr := s.renameNow(ctx); rErr != nil {
-		return nil, rErr
-	}
-	return keys, err
-}
-
 func (s userTear) renameNow(ctx context.Context) error {
-	if id := s.rename.Swap(0); id != 0 {
-		u, found, uErr := s.UserByID(ctx, id)
+	id := s.rename.Swap(0)
+	if id == 0 {
+		return nil
+	}
+	return s.Update(ctx, func(tx account.Tx) error {
+		u, found, uErr := tx.UserByID(ctx, id)
 		if uErr != nil || !found {
 			return fmt.Errorf("rename user %d: %t, %w", id, found, uErr)
 		}
 		u.Username = "robert"
-		return s.UpdateUser(ctx, u)
-	}
-	return nil
+		return tx.UpdateUser(ctx, u)
+	})
 }
 
 func TestAllAPIKeysUsername(t *testing.T) {
@@ -739,6 +735,7 @@ func TestAllAPIKeysUsername(t *testing.T) {
 		t.Fatalf("AllAPIKeys = %v", err)
 	}
 	want := []account.ListedKey{{Key: aliceKey.key, Username: "alice"}, {Key: bobKey.key, Username: "bob"}}
+	slices.SortFunc(want, func(a, b account.ListedKey) int { return cmp.Compare(a.Key.ID, b.Key.ID) })
 	if len(all) != len(want) {
 		t.Fatalf("AllAPIKeys = %d rows, want %d", len(all), len(want))
 	}
@@ -751,7 +748,7 @@ func TestAllAPIKeysUsername(t *testing.T) {
 		rename.Store(bob.ID)
 		defer rename.Store(0)
 		all, err := f.svc.AllAPIKeys(t.Context(), account.As(apr))
-		if err != nil || len(all) != 2 || all[0].Username != "alice" || all[1].Username != "bob" {
+		if err != nil || !maps.Equal(usernamesByKey(all), map[int64]string{aliceKey.key.ID: "alice", bobKey.key.ID: "bob"}) {
 			t.Errorf("AllAPIKeys = %+v, %v; want the usernames of the key read's snapshot, alice and bob", all, err)
 		}
 	})
@@ -759,10 +756,18 @@ func TestAllAPIKeysUsername(t *testing.T) {
 		gone.Store(bob.ID)
 		defer gone.Store(0)
 		all, err := f.svc.AllAPIKeys(t.Context(), account.As(apr))
-		if err != nil || len(all) != 2 || all[0].Username != "alice" || all[1].Username != "" {
+		if err != nil || !maps.Equal(usernamesByKey(all), map[int64]string{aliceKey.key.ID: "alice", bobKey.key.ID: ""}) {
 			t.Errorf("AllAPIKeys with bob absent from the snapshot = %+v, %v; want alice's name and an empty one", all, err)
 		}
 	})
+}
+
+func usernamesByKey(all []account.ListedKey) map[int64]string {
+	out := make(map[int64]string, len(all))
+	for _, k := range all {
+		out[k.Key.ID] = k.Username
+	}
+	return out
 }
 
 func TestAllKeysActors(t *testing.T) {

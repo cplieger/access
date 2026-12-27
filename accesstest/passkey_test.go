@@ -29,7 +29,7 @@ const passkeyRPID = "example.com"
 type relyingParty struct {
 	t      *testing.T
 	set    wiring.PasskeyOps
-	store  *accesstest.MemStore
+	store  accesstest.DirectStore
 	user   *access.User
 	origin access.Origin
 }
@@ -48,7 +48,7 @@ func newRelyingParty(t *testing.T) *relyingParty {
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}
-	r := &relyingParty{t: t, set: set, store: accesstest.NewMemStore(), origin: origin}
+	r := &relyingParty{t: t, set: set, store: accesstest.Direct(accesstest.NewMemStore()), origin: origin}
 	r.user = &access.User{Username: "alice", Enabled: true, Role: access.RoleUser, WebAuthnHandle: access.GenerateWebAuthnHandle()}
 	if err := r.store.CreateUser(t.Context(), r.user); err != nil {
 		t.Fatalf("CreateUser: %v", err)
@@ -58,7 +58,7 @@ func newRelyingParty(t *testing.T) *relyingParty {
 
 func (r *relyingParty) creds() []access.PasskeyCredential {
 	r.t.Helper()
-	creds, err := r.store.PasskeysByUserID(r.t.Context(), r.user.ID)
+	creds, err := r.store.PasskeysByUserID(r.t.Context(), r.user.ID, passkeyRPID)
 	if err != nil {
 		r.t.Fatalf("PasskeysByUserID: %v", err)
 	}
@@ -145,7 +145,7 @@ func (r *relyingParty) find(ctx context.Context, handle, credentialID []byte) (*
 	if err != nil || !found {
 		return nil, access.PasskeyCredential{}, false, err
 	}
-	creds, err := r.store.PasskeysByUserID(ctx, u.ID)
+	creds, err := r.store.PasskeysByUserID(ctx, u.ID, passkeyRPID)
 	if err != nil {
 		return nil, access.PasskeyCredential{}, false, err
 	}

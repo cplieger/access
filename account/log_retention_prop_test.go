@@ -38,7 +38,7 @@ func TestLogBoundAtAnyTime(t *testing.T) {
 		}
 		maxAge := time.Duration(rapid.IntRange(1, 10).Draw(rt, "maxAgeMinutes")) * time.Minute
 		clock := newTestClock(time.Now().Truncate(time.Second))
-		f := newFixture(t, options{rules: func() account.Rules { return account.Rules{Scopes: []string{"read"}} }, edit: func(c *account.Config) {
+		f := newFixture(t, options{rules: func() account.Rules { return account.Rules{Scopes: []string{"read"}, SecondFactorOptional: true} }, edit: func(c *account.Config) {
 			withLogCaps(caps[account.LogClassChange], caps[account.LogClassSession])(c)
 			c.LogMaxAge, c.Now, c.CleanupInterval = maxAge, clock.now, 24*time.Hour
 		}})

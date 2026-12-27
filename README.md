@@ -14,7 +14,7 @@ access is built for a Go service that owns its login pages and its database.
 - Passwords hash with Argon2id at OWASP's parameters. When every `Hasher` is given the same `HashBudget`, that bound is process-wide. With no `HashBudget`, each `Hasher` has its own budget of four derivations. An unknown username costs the same work as a wrong password.
 - Repeated wrong passwords lock the method durably: after 100 consecutive failures for one account, method and trust context, that method is locked in that context until it is bound again: a new password, authenticator app or recovery code, which ends its locks in every context. A browser that signed in before keeps its own context, so a stranger's guesses do not lock the account's holder out.
 - Your store keeps only the SHA-256 hash of each 256-bit random session token. The session cookie holds only the token, and the cookies that carry state are sealed with AES-256-GCM.
-- A password sign-in from a user with an authenticator app asks for its code or a passkey before any session exists, and under `RequireSecondFactor` every password sign-in proves or binds a second factor. A recovery code or an admin's single-use temporary password lets a person back in.
+- A password sign-in from a user with an authenticator app asks for its code or a passkey before any session exists, and under the second-factor rule every password sign-in proves or binds a second factor. A recovery code or an admin's single-use temporary password lets a person back in.
 - Passkey ceremonies accept only your exact origin by default.
 - OIDC sign-in sends a PKCE S256 challenge, checks the ID token's nonce and keeps the flow in a sealed cookie, with nothing stored on the server.
 - API keys can carry scopes, and two permissions you grant explicitly let a key manage regular users or mint narrower keys, each act attributed to the key's whole lineage. A key rotates to a new secret in place, and its old secret keeps working through a short overlap.
@@ -77,7 +77,7 @@ func main() {
 	ctx := context.Background()
 	store := accesstest.NewMemStore() // use your database-backed account.Store here
 
-	authn, err := access.New(store, access.Config{
+	authn, err := access.New(account.AuthStore(store), access.Config{
 		IdleTimeout: time.Hour,
 		AbsTimeout:  24 * time.Hour,
 		Cookie:      access.CookieConfig{Name: "myapp_session"}, // a name of your app's own

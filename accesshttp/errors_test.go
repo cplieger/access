@@ -44,6 +44,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "rate_limited", err: &ratelimit.RefusedError{Dimension: "ip", RetryAfter: time.Second}, code: "auth_rate_limited"},
 		{name: "hash_busy", err: access.ErrHashBusy, code: "auth_busy"},
 		{name: "backend", err: fmt.Errorf("%w: %w", access.ErrAuthBackend, errors.New("disk")), code: "auth_unavailable"},
+		{name: "outcome_unknown", err: fmt.Errorf("%w: %w", access.ErrOutcomeUnknown, errors.New("lost")), code: "outcome_unknown"},
 		{name: "service_closed", err: account.ErrServiceClosed, code: "auth_unavailable"},
 		{name: "rules_invalid", err: &account.RulesError{Field: "Breach", Reason: "no client"}, code: "auth_unavailable"},
 		{name: "decode", err: badRequest("password"), code: "auth_bad_request", reason: "password"},

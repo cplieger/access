@@ -222,8 +222,9 @@ func txScenarios() []txScenario {
 	revokingKeys := worldOptions{rules: func(r *account.Rules) { r.RevokeKeysOnCredentialChange = true }}
 	return []txScenario{
 		{name: "setup_password", world: worldOptions{empty: true}, prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
+			in := tokened(t, w.svc, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)})
 			return func(ctx context.Context) error {
-					_, err := w.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)})
+					_, err := w.svc.SetupWithPassword(ctx, localClient, in)
 					return err
 				}, func(t *testing.T) {
 					u, found, err := w.mem.UserByUsername(t.Context(), "owner")

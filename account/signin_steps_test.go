@@ -25,7 +25,7 @@ func TestPasswordTicketRechecksRule(t *testing.T) {
 	}
 	t.Run("totp", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		off(f)
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, access.ErrTokenInvalid) {
@@ -37,7 +37,7 @@ func TestPasswordTicketRechecksRule(t *testing.T) {
 	})
 	t.Run("passkey", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
+		f := newSF(t, account.Rules{HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
@@ -57,7 +57,7 @@ func TestPasswordTicketRechecksRule(t *testing.T) {
 	})
 	t.Run("temporary_password_recovery", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		off(f)
 		in, err := setPasskey(t, f, localClient, ticket, accesstest.NewPasskeyDevice(t))

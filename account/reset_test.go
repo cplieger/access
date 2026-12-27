@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -37,7 +38,7 @@ func failureHeld(t testing.TB, f *sfFixture, u *access.User, m access.Method) bo
 func secondFactorGone(t testing.TB, s account.Store, u *access.User) bool {
 	t.Helper()
 	_, totpHeld := totpRecord(t, s, u.ID)
-	_, codeHeld, err := s.RecoveryCodeByUserID(t.Context(), u.ID)
+	_, codeHeld, err := accesstest.Direct(s).RecoveryCodeByUserID(t.Context(), u.ID)
 	if err != nil {
 		t.Fatalf("RecoveryCodeByUserID: %v", err)
 	}
@@ -51,12 +52,12 @@ func TestResetSecondFactor(t *testing.T) {
 	t.Parallel()
 	t.Run("deletes_the_second_factor", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, nil)
+		f := issueFixture(t, account.Rules{SecondFactorOptional: true}, nil)
 		mustOwner(t, f.mem, "root")
 		l := loadUser(t, f, "alice")
 		putFailure(t, f, l.user, access.MethodTOTP, true)
 		putFailure(t, f, l.user, access.MethodRecoveryCode, true)
-		if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), l.user.ID); err != nil {
+		if _, err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), l.user.ID); err != nil {
 			t.Fatalf("ResetSecondFactor = %v, want nil", err)
 		}
 		if !secondFactorGone(t, f.mem, l.user) {
@@ -73,7 +74,7 @@ func TestResetSecondFactor(t *testing.T) {
 		if _, locked := record(t, f.mem, f.svc, "alice", false); !locked {
 			t.Error("the reset cleared the password's lock, which 4.10 does not name")
 		}
-		if pks, _ := f.mem.PasskeysByUserID(t.Context(), l.user.ID); len(pks) != 1 {
+		if pks, _ := f.mem.PasskeysByUserID(t.Context(), l.user.ID, rpID); len(pks) != 1 {
 			t.Errorf("passkeys = %d, want the one the user held", len(pks))
 		}
 		if keys, _ := f.mem.ListAPIKeysByUserID(t.Context(), l.user.ID); len(keys) != 1 {
@@ -93,11 +94,11 @@ func TestResetSecondFactor(t *testing.T) {
 	})
 	t.Run("password_signs_in_after", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, nil)
+		f := issueFixture(t, account.Rules{SecondFactorOptional: true}, nil)
 		mustOwner(t, f.mem, "root")
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		storeTOTP(t, f.mem, u)
-		if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); err != nil {
+		if _, err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); err != nil {
 			t.Fatalf("ResetSecondFactor = %v", err)
 		}
 		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
@@ -109,13 +110,13 @@ func TestResetSecondFactor(t *testing.T) {
 	// a known device.
 	t.Run("rule_reaches_enrol", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, nil)
+		f := issueFixture(t, account.Rules{SecondFactorOptional: true}, nil)
 		mustOwner(t, f.mem, "root")
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		storeTOTP(t, f.mem, u)
 		storeRecoveryCode(t, f.mem, u)
-		f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, Scopes: keyRules().Scopes})
-		if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); err != nil {
+		f.set(account.Rules{HTTPSOrigin: testHTTPSOrigin, Scopes: keyRules().Scopes})
+		if _, err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); err != nil {
 			t.Fatalf("ResetSecondFactor = %v", err)
 		}
 		c := clientAt(1)
@@ -129,12 +130,12 @@ func TestResetSecondFactor(t *testing.T) {
 	// ErrNotFound and nothing is written.
 	t.Run("nothing_held", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, nil)
+		f := issueFixture(t, account.Rules{SecondFactorOptional: true}, nil)
 		mustOwner(t, f.mem, "root")
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		sess := putSession(t, f.mem, liveSession(t, u))
 		putFailure(t, f, u, access.MethodTOTP, false)
-		if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); !errors.Is(err, account.ErrNotFound) {
+		if _, err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("a reset of a user holding no second factor = %v, want ErrNotFound", err)
 		}
 		if got := sessionsOf(t, f.mem, u.ID); len(got) != 1 || got[0].ID != sess.ID {
@@ -146,7 +147,7 @@ func TestResetSecondFactor(t *testing.T) {
 		if evs := f.events.all(); len(evs) != 0 {
 			t.Errorf("events = %v, want none", kinds(evs))
 		}
-		if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), 1<<40); !errors.Is(err, account.ErrNotFound) {
+		if _, err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), 1<<40); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("a reset of a missing user = %v, want ErrNotFound", err)
 		}
 	})
@@ -154,12 +155,12 @@ func TestResetSecondFactor(t *testing.T) {
 	// never tells a held factor from none.
 	t.Run("refusal_before_existence", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, refuseAll{})
+		f := issueFixture(t, account.Rules{SecondFactorOptional: true}, refuseAll{})
 		held := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		storeTOTP(t, f.mem, held)
 		none := passwordUser(t, f.mem, f.hasher, "carol", goodPassword)
 		for name, id := range map[string]int64{"held": held.ID, "none": none.ID, "missing": 1 << 40} {
-			if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), id); reason(err) != "refuse_all" {
+			if _, err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), id); reason(err) != "refuse_all" {
 				t.Errorf("a refused reset of %s = %v, want refuse_all", name, err)
 			}
 		}
@@ -185,12 +186,12 @@ func TestResetSecondFactorWho(t *testing.T) {
 	}
 	t.Run("owner_and_user", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, nil)
+		f := issueFixture(t, account.Rules{SecondFactorOptional: true}, nil)
 		root := mustOwner(t, f.mem, "root")
 		storeTOTP(t, f.mem, root)
 		alice := enrolled(t, f, "alice", access.RoleUser)
 		for _, u := range []*access.User{root, alice} {
-			if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); err != nil {
+			if _, err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); err != nil {
 				t.Errorf("an out-of-band reset of %s = %v, want nil", u.Username, err)
 			}
 			if !secondFactorGone(t, f.mem, u) {
@@ -203,10 +204,10 @@ func TestResetSecondFactorWho(t *testing.T) {
 	})
 	t.Run("single_owner", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, account.SingleOwnerPolicy{})
+		f := issueFixture(t, account.Rules{SecondFactorOptional: true}, account.SingleOwnerPolicy{})
 		owner := mustOwner(t, f.mem, "owner")
 		storeTOTP(t, f.mem, owner)
-		if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), owner.ID); err != nil {
+		if _, err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), owner.ID); err != nil {
 			t.Errorf("an out-of-band reset of the owner = %v, want nil", err)
 		}
 		if !secondFactorGone(t, f.mem, owner) {
@@ -225,7 +226,7 @@ func TestResetSecondFactorDormant(t *testing.T) {
 		f := newPK(t, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		sealTOTP(t, f.mem, access.NewEphemeralSealer(), u)
-		if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); err != nil {
+		if _, err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); err != nil {
 			t.Fatalf("ResetSecondFactor with TOTP unwired = %v, want nil", err)
 		}
 		if _, found := totpRecord(t, f.mem, u.ID); found {
@@ -234,11 +235,11 @@ func TestResetSecondFactorDormant(t *testing.T) {
 	})
 	t.Run("totp_disabled", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{DisableTOTP: true}, nil)
+		f := issueFixture(t, account.Rules{DisableTOTP: true, SecondFactorOptional: true}, nil)
 		mustOwner(t, f.mem, "root")
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		storeTOTP(t, f.mem, u)
-		if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); err != nil {
+		if _, err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); err != nil {
 			t.Fatalf("ResetSecondFactor under DisableTOTP = %v, want nil", err)
 		}
 		if _, found := totpRecord(t, f.mem, u.ID); found {
@@ -247,13 +248,13 @@ func TestResetSecondFactorDormant(t *testing.T) {
 	})
 	t.Run("sso_only", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, nil)
+		f := issueFixture(t, account.Rules{SecondFactorOptional: true}, nil)
 		mustOwner(t, f.mem, "root")
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		storeTOTP(t, f.mem, u)
 		storeRecoveryCode(t, f.mem, u)
 		setMode(t, f.mem, account.SSOOnly)
-		if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); err != nil {
+		if _, err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); err != nil {
 			t.Fatalf("ResetSecondFactor under SSOOnly = %v, want nil", err)
 		}
 		if !secondFactorGone(t, f.mem, u) {

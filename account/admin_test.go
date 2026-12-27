@@ -199,8 +199,12 @@ func TestUpdateUser(t *testing.T) {
 			t.Error("a role change deleted alice's key")
 		}
 		evs := eventsOf(w.f.events, account.EventRoleChanged)
-		if len(evs) != 1 || evs[0].UserID != w.alice.ID || !slices.Equal(evs[0].SessionIDs, []string{sp.SessionID}) || evs[0].Actor.SessionID != w.pr.SessionID {
-			t.Errorf("EventRoleChanged = %+v, want one for alice naming her session and the admin", evs)
+		if len(evs) != 1 || evs[0].UserID != w.alice.ID || evs[0].SessionIDs != nil || evs[0].Actor.SessionID != w.pr.SessionID {
+			t.Errorf("EventRoleChanged = %+v, want one for alice by the admin", evs)
+		}
+		ends := eventsOf(w.f.events, account.EventUserSessionsRevoked)
+		if len(ends) != 1 || !ends[0].AccountWide || ends[0].KeptSessionID != "" || !slices.Equal(ends[0].SessionIDs, []string{sp.SessionID}) || ends[0].Actor.SessionID != w.pr.SessionID {
+			t.Errorf("EventUserSessionsRevoked = %+v, want one account-wide end of alice's session, keeping none", ends)
 		}
 	})
 }
@@ -290,16 +294,20 @@ func TestDisableDeletesKeysAndSessions(t *testing.T) {
 		t.Errorf("after the disable alice holds %d sessions and %d keys, want none", n, k)
 	}
 	dis := eventsOf(w.f.events, account.EventUserDisabled)
-	if len(dis) != 1 || len(dis[0].SessionIDs) != 2 || !slices.Contains(dis[0].SessionIDs, s2.SessionID) {
-		t.Errorf("EventUserDisabled = %+v, want alice's two sessions", dis)
+	ends := eventsOf(w.f.events, account.EventUserSessionsRevoked)
+	if len(dis) != 1 || dis[0].SessionIDs != nil {
+		t.Errorf("EventUserDisabled = %+v, want one carrying no sessions", dis)
+	}
+	if len(ends) != 1 || !ends[0].AccountWide || len(ends[0].SessionIDs) != 2 || !slices.Contains(ends[0].SessionIDs, s2.SessionID) {
+		t.Errorf("EventUserSessionsRevoked = %+v, want one account-wide end of alice's two sessions", ends)
 	}
 	revoked := eventsOf(w.f.events, account.EventKeyRevoked)
 	ids := []int64{}
 	for _, ev := range revoked {
 		ids = append(ids, ev.KeyID)
 	}
-	if !slices.Equal(ids, []int64{k1.key.ID, k2.key.ID}) {
-		t.Errorf("EventKeyRevoked for keys %v, want %v", ids, []int64{k1.key.ID, k2.key.ID})
+	if want := slices.Sorted(slices.Values([]int64{k1.key.ID, k2.key.ID})); !slices.Equal(ids, want) {
+		t.Errorf("EventKeyRevoked for keys %v, want %v", ids, want)
 	}
 	if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, w.alice.ID, account.UserChange{Enabled: new(true)}); err != nil {
 		t.Fatalf("re-enable alice = %v", err)

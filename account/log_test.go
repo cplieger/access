@@ -29,7 +29,7 @@ const wholeLog = 1 << 20
 // logOf is every entry s holds, in ascending Seq.
 func logOf(t testing.TB, s account.Store) []account.LogEntry {
 	t.Helper()
-	entries, err := s.ListLog(t.Context(), account.LogRange{Limit: wholeLog})
+	entries, err := accesstest.Direct(s).ListLog(t.Context(), account.LogRange{Limit: wholeLog})
 	if err != nil {
 		t.Fatalf("ListLog: %v", err)
 	}
@@ -43,7 +43,7 @@ func logSince(t testing.TB, s account.Store, before []account.LogEntry) []accoun
 	if len(before) > 0 {
 		after = before[len(before)-1].Event.Seq
 	}
-	entries, err := s.ListLog(t.Context(), account.LogRange{AfterSeq: after, Limit: wholeLog})
+	entries, err := accesstest.Direct(s).ListLog(t.Context(), account.LogRange{AfterSeq: after, Limit: wholeLog})
 	if err != nil {
 		t.Fatalf("ListLog: %v", err)
 	}
@@ -51,17 +51,19 @@ func logSince(t testing.TB, s account.Store, before []account.LogEntry) []accoun
 }
 
 // kindClasses is each kind's class, written by hand: the session
-// class holds sign-ins, step-ups and session revocations (docs/security-log.md
-// "What is logged"), refused OIDC admissions, and refused
-// second steps and spent temporary passwords; every other
-// kind is a change. sessions_expired is never logged.
+// class holds sign-ins, step-ups, session revocations and spent temporary
+// passwords (docs/security-log.md "What is logged"), the refusal class
+// recorded refusals, refused OIDC admissions and refused second steps;
+// every other kind is a change. sessions_expired is never logged.
 var kindClasses = func() map[account.EventKind]account.LogClass {
 	m := map[account.EventKind]account.LogClass{account.EventSessionsExpired: ""}
 	for _, k := range []account.EventKind{
-		account.EventSignedIn, account.EventSteppedUp, account.EventSessionRevoked,
-		account.EventOIDCNotAdmitted, account.EventSecondFactorFailed, account.EventTemporaryPasswordUsed,
+		account.EventSignedIn, account.EventSteppedUp, account.EventSessionRevoked, account.EventTemporaryPasswordUsed,
 	} {
 		m[k] = account.LogClassSession
+	}
+	for _, k := range []account.EventKind{account.EventRefused, account.EventOIDCNotAdmitted, account.EventSecondFactorFailed} {
+		m[k] = account.LogClassRefusal
 	}
 	for _, k := range []account.EventKind{
 		account.EventUserSessionsRevoked, account.EventPasswordSet, account.EventPasswordChanged, account.EventPasswordRemoved,
@@ -226,7 +228,7 @@ func stateVariants() []operation {
 				t.Fatal("alice holds no session for the sync to end")
 			}
 			slices.Sort(ended)
-			return oidcSignInCall(t, w, w.rig, account.Event{Kind: account.EventRoleSynced, Role: access.RoleAdmin, SessionIDs: ended})
+			return oidcSignInCall(t, w, w.rig, access.RoleAdmin, ended)
 		}},
 		// A token OIDCAdmission refuses is journalled and refused.
 		{name: "OIDCFinish_not_admitted", class: classPublic, rules: func(r *account.Rules) {
@@ -253,7 +255,7 @@ func stateVariants() []operation {
 					_, err := w.svc.SetPassword(ctx, localClient, q, access.Secret{}, access.NewSecret(newPassword))
 					return err
 				},
-				want: events(account.Event{Kind: account.EventPasswordSet, UserID: u.ID, Method: access.MethodPassword, Actor: actorOf(q)}),
+				want: events(account.Event{Kind: account.EventPasswordSet, UserID: u.ID, Method: access.MethodPassword, Actor: actorOf(q)}, accountEnd(u.ID, nil, q.SessionID, actorOf(q))),
 			}
 		}},
 	}
@@ -264,9 +266,9 @@ func syncRoles(r *account.Rules) {
 	r.Provisioning = account.Provisioning{Enabled: true, RoleClaim: "groups", AdminValues: []string{"ops"}, SyncRole: true}
 }
 
-// oidcSignInCall is alice's OIDC sign-in through rig, which journals sync
-// about alice before EventSignedIn.
-func oidcSignInCall(t *testing.T, w *opWorld, rig *oidcRig, sync account.Event) opCall {
+// oidcSignInCall is alice's OIDC sign-in through rig, which syncs her role
+// to role after EventSignedIn, ending her sessions ended.
+func oidcSignInCall(t *testing.T, w *opWorld, rig *oidcRig, role access.Role, ended []string) opCall {
 	t.Helper()
 	linkIdentity(t, w.mem, storedUser(t, w.mem, w.alice.ID), rig.identity())
 	cb := rig.signInFlow(t, w.svc)
@@ -277,8 +279,11 @@ func oidcSignInCall(t *testing.T, w *opWorld, rig *oidcRig, sync account.Event) 
 			return err
 		},
 		want: func() []account.Event {
-			sync.UserID = w.alice.ID
-			return []account.Event{sync, signedIn(out.SignedIn, access.MethodOIDC)}
+			return []account.Event{
+				signedIn(out.SignedIn, access.MethodOIDC),
+				{Kind: account.EventRoleSynced, UserID: w.alice.ID, Role: role},
+				accountEnd(w.alice.ID, ended, out.SignedIn.Session.ID, account.EventActor{}),
+			}
 		},
 	}
 }
@@ -358,12 +363,12 @@ func recordsOf(t *testing.T, s account.Store) records {
 	t.Helper()
 	ctx := t.Context()
 	r := records{sessions: map[string]shown{}, keys: map[int64]shown{}}
-	users, err := s.ListUsers(ctx)
+	users, err := accesstest.Direct(s).ListUsers(ctx)
 	if err != nil {
 		t.Fatalf("ListUsers: %v", err)
 	}
 	for i := range users {
-		ss, err := s.SessionsByUserID(ctx, users[i].ID)
+		ss, err := accesstest.Direct(s).SessionsByUserID(ctx, users[i].ID)
 		if err != nil {
 			t.Fatalf("SessionsByUserID: %v", err)
 		}
@@ -371,7 +376,7 @@ func recordsOf(t *testing.T, s account.Store) records {
 			r.sessions[ss[j].ID] = shown{label: ss[j].Label, userAgent: ss[j].UserAgent}
 		}
 	}
-	keys, err := s.ListAPIKeys(ctx)
+	keys, err := accesstest.Direct(s).ListAPIKeys(ctx)
 	if err != nil {
 		t.Fatalf("ListAPIKeys: %v", err)
 	}
@@ -629,7 +634,10 @@ func TestLogActorSnapshot(t *testing.T) {
 		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 		old := putSession(t, p.mem, liveSession(t, u))
 		entries := snapshotCall(t, p.mem, func() error { _, err := p.login(t.Context(), localClient, "alice", goodPassword); return err })
-		e := &entries[0]
+		if len(entries) != 2 || entries[0].Event.Kind != account.EventSignedIn {
+			t.Fatalf("entries = %+v, want signed_in leading, then the eviction", entries)
+		}
+		e := &entries[1]
 		if e.Event.Kind != account.EventSessionRevoked || !slices.Equal(e.Event.SessionIDs, []string{old.ID}) || e.ActorUserAgent != localClient.UserAgent {
 			t.Errorf("eviction entry = %+v, want one session_revoked naming %s with the created session's UserAgent", e, old.ID)
 		}
@@ -694,7 +702,7 @@ var clientOperations = []string{
 	"SetupWithPassword", "PasswordLogin", "PasskeyLoginFinish", "OIDCFinish",
 	"AcceptInvitePassword", "CreatePendingOIDC", "LinkPendingOIDCByAdmin", "StepUpPassword", "StepUpPasskeyFinish", "SetPassword", "RemovePassword",
 	"SignInWithCode", "SecondFactorPasskeyFinish", "StepUpCode", "SignInWithRecoveryCode", "PendingTOTPFinish", "PendingPasskeyFinish",
-	"SetCredentialPassword", "SetCredentialPasskeyFinish", "RegisterPassword", "RegisterPasskeyFinish",
+	"SetCredentialPassword", "SetCredentialPasskeyFinish", "RegisterPassword", "RegisterPasskeyFinish", "RecordRefusal",
 }
 
 func TestLogIP(t *testing.T) {
@@ -862,8 +870,8 @@ func TestLogEntryHoldsNoSecret(t *testing.T) {
 		t.Parallel()
 		allow := printcheck.Allow{Fields: []string{
 			"account.LogEntry.ActorLabel", "account.LogEntry.ActorUserAgent", "account.LogEntry.ActorKeySuffix",
-			"account.LogEntry.Detail", "account.LogEntry.Class",
-			"account.Event.Kind", "account.Event.Method", "account.Event.Role", "account.Event.SessionIDs",
+			"account.LogEntry.Detail", "account.LogEntry.Class", "account.LogEntry.Tag",
+			"account.Event.Kind", "account.Event.Method", "account.Event.Role", "account.Event.SessionIDs", "account.Event.KeptSessionID", "account.Event.KeyLabel", "account.Event.Refusal",
 			"account.EventActor.SessionID", "account.EventActor.OutOfBand",
 		}, Types: []string{"time.Time", "netip.Addr"}}
 		for _, line := range printcheck.Unmasked(allow, reflect.TypeFor[account.LogEntry]()) {

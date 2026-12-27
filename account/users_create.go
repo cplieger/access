@@ -47,7 +47,7 @@ func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.
 		if createErr := s.createUserIn(ctx, tx, j, a, &user); createErr != nil {
 			return createErr
 		}
-		j.add(Event{Kind: EventUserCreated, At: now, UserID: user.ID, Role: user.Role, Actor: eventActor(a)})
+		j.leadCreated(Event{Kind: EventUserCreated, At: now, UserID: user.ID, Role: user.Role, Actor: eventActor(a)}, &user)
 		return nil
 	})
 	if err != nil {

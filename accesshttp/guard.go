@@ -9,7 +9,8 @@ import (
 
 // guard authenticates r for a class that authenticates and checks the
 // class predicate through account's own helpers, so both layers admit the
-// same principals. It returns r with the context the route runs under.
+// same principals, then records a key's use. It returns r with the context
+// the route runs under.
 func (h *Handler) guard(r *http.Request, d *Descriptor) (*http.Request, access.Principal, error) {
 	if d.Class == ClassPublic {
 		return r, access.Principal{}, nil
@@ -23,10 +24,16 @@ func (h *Handler) guard(r *http.Request, d *Descriptor) (*http.Request, access.P
 	if err != nil {
 		return r, access.Principal{}, err
 	}
-	return r, p, h.admit(d, p)
+	if err := h.admit(d, p); err != nil {
+		return r, p, err
+	}
+	return r, p, h.acct.Authenticator().RecordUse(ctx, p)
 }
 
 func (h *Handler) admit(d *Descriptor, p access.Principal) error { //nolint:gocritic // hugeParam: the Principal Authenticate returned
+	if d.FullSignIn && p.IsSession() {
+		return h.acct.RequireRecentFullAuth(p)
+	}
 	switch d.Class {
 	case ClassSession:
 		if !p.IsSession() {

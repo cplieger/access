@@ -366,8 +366,8 @@ func TestSweepEmitsSessionsExpired(t *testing.T) {
 		}})
 		u1 := mustUser(t, f.mem, "one", access.RoleUser)
 		u2 := mustUser(t, f.mem, "two", access.RoleUser)
-		if u1.ID >= u2.ID {
-			t.Fatalf("user IDs %d, %d: want user 1's below user 2's", u1.ID, u2.ID)
+		if u1.ID > u2.ID {
+			u1, u2 = u2, u1
 		}
 		day := 48 * time.Hour
 		dead1 := putSessions(t, f,
@@ -448,8 +448,8 @@ func TestSweepEmitsSessionsExpired(t *testing.T) {
 			tick()
 			mu.Lock()
 			defer mu.Unlock()
-			if !slices.Equal(users, []int64{one.ID, u2.ID}) {
-				t.Errorf("hook saw users %v, want %d then %d", users, one.ID, u2.ID)
+			if want := slices.Sorted(slices.Values([]int64{one.ID, u2.ID})); !slices.Equal(users, want) {
+				t.Errorf("hook saw users %v, want %v, by ID", users, want)
 			}
 			if n := errorLogs(f.logs); n != 1 {
 				t.Errorf("the panic logged %d ERROR lines, want 1", n)
@@ -796,7 +796,7 @@ func rotatedKeys(t *testing.T, f *fixture, userID int64, n int, until time.Time)
 				return err
 			}
 			k := &access.Key{
-				UserID: userID, KeyHash: cur.Hash, KeyPrefix: cur.DisplayPrefix, KeySuffix: cur.DisplaySuffix,
+				ID: account.NewID(), UserID: userID, KeyHash: cur.Hash, KeyPrefix: cur.DisplayPrefix, KeySuffix: cur.DisplaySuffix,
 				Label: fmt.Sprintf("rotated %d", i), CreatedAt: until.Add(-48 * time.Hour), PreviousHash: prev.Hash, PreviousUntil: until,
 			}
 			if err := tx.CreateAPIKey(t.Context(), k); err != nil {
@@ -972,11 +972,21 @@ func (s *panicStore) ClearRetiredAPIKeySecrets(ctx context.Context, now time.Tim
 	return s.Store.ClearRetiredAPIKeySecrets(ctx, now, limit)
 }
 
-func (s *panicStore) UsersWaiting(ctx context.Context, limit int) ([]access.User, error) {
+func (s *panicStore) View(ctx context.Context, fn func(account.Tx) error) error {
+	return s.Store.View(ctx, func(tx account.Tx) error { return fn(waitingCounter{tx, s}) })
+}
+
+// waitingCounter counts the sweep's UsersWaiting reads inside a View.
+type waitingCounter struct {
+	account.Tx
+	s *panicStore
+}
+
+func (t waitingCounter) UsersWaiting(ctx context.Context, limit int) ([]access.User, error) {
 	if swept(ctx) {
-		s.waiting.Add(1)
+		t.s.waiting.Add(1)
 	}
-	return s.Store.UsersWaiting(ctx, limit)
+	return t.Tx.UsersWaiting(ctx, limit)
 }
 
 func (s *panicStore) Update(ctx context.Context, fn func(account.Tx) error) error {

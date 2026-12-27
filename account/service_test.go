@@ -43,7 +43,7 @@ func TestNewSessionCookieWithSingleSignOn(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			cfg := otherProcess(t, base)
-			authn, err := access.New(cfg.Store, access.Config{Cookie: access.CookieConfig{SameSite: tc.sameSite}})
+			authn, err := access.New(account.AuthStore(cfg.Store), access.Config{Cookie: access.CookieConfig{SameSite: tc.sameSite}})
 			if err != nil {
 				t.Fatalf("access.New: %v", err)
 			}
@@ -68,7 +68,7 @@ func TestNewSessionCookieWithSingleSignOn(t *testing.T) {
 func TestNewRefuses(t *testing.T) {
 	t.Parallel()
 	base := newFixture(t, options{}).cfg
-	var nilStore *accesstest.MemStore
+	var nilStore accesstest.DirectStore
 	cases := []struct {
 		edit  func(*account.Config)
 		name  string
@@ -101,13 +101,15 @@ func TestNewRefuses(t *testing.T) {
 		{name: "negative_interval", field: "CleanupInterval", edit: func(c *account.Config) { c.CleanupInterval = -time.Second }},
 		{name: "negative_max_pending", field: "MaxPending", edit: func(c *account.Config) { c.MaxPending = -1 }},
 		{name: "invalid_rules", field: "RecentAuth", edit: func(c *account.Config) {
-			c.Rules = func() account.Rules { return account.Rules{RecentAuth: 30 * time.Second} }
+			c.Rules = func() account.Rules { return account.Rules{RecentAuth: 30 * time.Second, SecondFactorOptional: true} }
 		}},
 		{name: "breach_fail_open_without_client", field: "Breach", edit: func(c *account.Config) {
-			c.Rules = func() account.Rules { return account.Rules{Breach: account.BreachFailOpen} }
+			c.Rules = func() account.Rules { return account.Rules{Breach: account.BreachFailOpen, SecondFactorOptional: true} }
 		}},
 		{name: "breach_fail_closed_without_client", field: "Breach", edit: func(c *account.Config) {
-			c.Rules = func() account.Rules { return account.Rules{Breach: account.BreachFailClosed} }
+			c.Rules = func() account.Rules {
+				return account.Rules{Breach: account.BreachFailClosed, SecondFactorOptional: true}
+			}
 		}},
 		// Config.TOTP is optional, and a half-set value is refused.
 		{name: "totp_sealer_without_issuer", field: "TOTP.Issuer", edit: func(c *account.Config) {
@@ -123,9 +125,9 @@ func TestNewRefuses(t *testing.T) {
 		{name: "totp_issuer_colon", field: "TOTP.Issuer", edit: func(c *account.Config) {
 			c.TOTP = account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: "Ex:ample"}
 		}},
-		// RequireSecondFactor with no wired second factor.
-		{name: "require_second_factor_unwired", field: "RequireSecondFactor", edit: func(c *account.Config) {
-			c.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} }
+		// The second-factor rule with no wired second factor.
+		{name: "require_second_factor_unwired", field: "SecondFactorOptional", edit: func(c *account.Config) {
+			c.Rules = func() account.Rules { return account.Rules{HTTPSOrigin: testHTTPSOrigin} }
 		}},
 	}
 	for _, tc := range cases {
@@ -153,7 +155,7 @@ func TestNewRefuses(t *testing.T) {
 	t.Run("breach_mode_with_client", func(t *testing.T) {
 		t.Parallel()
 		cfg := otherProcess(t, base)
-		cfg.Rules = func() account.Rules { return account.Rules{Breach: account.BreachFailOpen} }
+		cfg.Rules = func() account.Rules { return account.Rules{Breach: account.BreachFailOpen, SecondFactorOptional: true} }
 		cfg.Breach = &http.Client{}
 		svc, err := account.New(t.Context(), cfg)
 		if err != nil {
@@ -170,11 +172,11 @@ func TestNewRefuses(t *testing.T) {
 			"passkeys": func(c *account.Config) { c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return nil }) },
 		} {
 			cfg := otherProcess(t, base)
-			cfg.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} }
+			cfg.Rules = func() account.Rules { return account.Rules{HTTPSOrigin: testHTTPSOrigin} }
 			edit(&cfg)
 			svc, err := account.New(t.Context(), cfg)
 			if err != nil {
-				t.Errorf("%s: New(RequireSecondFactor) = %v, want nil", name, err)
+				t.Errorf("%s: New(the second-factor rule) = %v, want nil", name, err)
 				continue
 			}
 			_ = svc.Shutdown(t.Context())
@@ -183,17 +185,17 @@ func TestNewRefuses(t *testing.T) {
 	t.Run("require_second_factor_error_matches", func(t *testing.T) {
 		t.Parallel()
 		cfg := base
-		cfg.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} }
+		cfg.Rules = func() account.Rules { return account.Rules{HTTPSOrigin: testHTTPSOrigin} }
 		_, err := account.New(t.Context(), cfg)
 		var re *account.RulesError
-		if !errors.Is(err, account.ErrRulesInvalid) || !errors.As(err, &re) || re.Field != "RequireSecondFactor" || !strings.Contains(re.Reason, "no second factor is wired") {
-			t.Errorf("New(RequireSecondFactor, nothing wired) = %v, want a *RulesError for RequireSecondFactor naming the unwired second factor", err)
+		if !errors.Is(err, account.ErrRulesInvalid) || !errors.As(err, &re) || re.Field != "SecondFactorOptional" || !strings.Contains(re.Reason, "no second factor is wired") {
+			t.Errorf("New(the second-factor rule, nothing wired) = %v, want a *RulesError for SecondFactorOptional naming the unwired second factor", err)
 		}
 	})
 	t.Run("rules_error_matches", func(t *testing.T) {
 		t.Parallel()
 		cfg := base
-		cfg.Rules = func() account.Rules { return account.Rules{Breach: account.BreachFailOpen} }
+		cfg.Rules = func() account.Rules { return account.Rules{Breach: account.BreachFailOpen, SecondFactorOptional: true} }
 		_, err := account.New(t.Context(), cfg)
 		var re *account.RulesError
 		if !errors.Is(err, account.ErrRulesInvalid) || !errors.As(err, &re) || re.Field != "Breach" {
@@ -309,20 +311,20 @@ func TestServicePrinting(t *testing.T) {
 func TestRulesValidate(t *testing.T) {
 	t.Parallel()
 	valid := []account.Rules{
-		{},
-		{RecentAuth: time.Minute, MaxSessionsPerUser: 50, Breach: account.BreachFailClosed},
-		{Provisioning: account.Provisioning{Enabled: true}, OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}},
-		{Provisioning: account.Provisioning{Role: access.RoleAdmin, RoleClaim: "groups", AdminValues: []string{"ops"}, SyncRole: true}},
-		{Scopes: []string{"read", "manage_users", "files:write"}},
-		{KeyRotationOverlap: time.Minute},
-		{KeyRotationOverlap: 24 * time.Hour},
-		{HTTPSOrigin: "https://grelot.example"},
-		{HTTPSOrigin: "https://grelot.example:8443"},
-		{HTTPSOrigin: "https://[2001:db8::1]:8443"},
-		{HTTPSOrigin: "https://[::1]"},
-		{Origins: []string{"https://grelot.example", "https://grelot.example:8443"}},
-		{OIDCMultiFactor: account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}},
-		{RequireSecondFactor: true, OIDCMultiFactor: account.OIDCAdmission{Claim: "acr", AllowedValues: []string{"gold"}}},
+		{SecondFactorOptional: true},
+		{RecentAuth: time.Minute, MaxSessionsPerUser: 50, Breach: account.BreachFailClosed, SecondFactorOptional: true},
+		{Provisioning: account.Provisioning{Enabled: true}, OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}, SecondFactorOptional: true},
+		{Provisioning: account.Provisioning{Role: access.RoleUser, RoleClaim: "groups", AdminValues: []string{"ops"}, SyncRole: true}, SecondFactorOptional: true},
+		{Scopes: []string{"read", "manage_users", "files:write"}, SecondFactorOptional: true},
+		{KeyRotationOverlap: time.Minute, SecondFactorOptional: true},
+		{KeyRotationOverlap: 24 * time.Hour, SecondFactorOptional: true},
+		{HTTPSOrigin: "https://grelot.example", SecondFactorOptional: true},
+		{HTTPSOrigin: "https://grelot.example:8443", SecondFactorOptional: true},
+		{HTTPSOrigin: "https://[2001:db8::1]:8443", SecondFactorOptional: true},
+		{HTTPSOrigin: "https://[::1]", SecondFactorOptional: true},
+		{Origins: []string{"https://grelot.example", "https://grelot.example:8443"}, SecondFactorOptional: true},
+		{OIDCMultiFactor: account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}, SecondFactorOptional: true},
+		{OIDCMultiFactor: account.OIDCAdmission{Claim: "acr", AllowedValues: []string{"gold"}}},
 	}
 	for i, r := range valid {
 		if err := r.Validate(); err != nil {
@@ -333,62 +335,62 @@ func TestRulesValidate(t *testing.T) {
 		field string
 		r     account.Rules
 	}{
-		"recent_auth_below_1m":      {field: "RecentAuth", r: account.Rules{RecentAuth: time.Minute - time.Nanosecond}},
-		"recent_auth_negative":      {field: "RecentAuth", r: account.Rules{RecentAuth: -time.Minute}},
-		"breach_unknown":            {field: "Breach", r: account.Rules{Breach: account.BreachFailClosed + 1}},
-		"breach_negative":           {field: "Breach", r: account.Rules{Breach: -1}},
-		"max_sessions_negative":     {field: "MaxSessionsPerUser", r: account.Rules{MaxSessionsPerUser: -1}},
-		"registration_unknown":      {field: "Registration", r: account.Rules{Registration: account.RegistrationApproval + 1}},
-		"registration_negative":     {field: "Registration", r: account.Rules{Registration: -1}},
-		"max_waiting_negative":      {field: "MaxWaitingRegistrations", r: account.Rules{MaxWaitingRegistrations: -1}},
-		"overlap_below_1m":          {field: "KeyRotationOverlap", r: account.Rules{KeyRotationOverlap: time.Minute - time.Nanosecond}},
-		"overlap_negative":          {field: "KeyRotationOverlap", r: account.Rules{KeyRotationOverlap: -time.Hour}},
-		"overlap_above_24h":         {field: "KeyRotationOverlap", r: account.Rules{KeyRotationOverlap: 24*time.Hour + time.Nanosecond}},
-		"admission_claim_no_values": {field: "OIDCAdmission", r: account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups"}}},
-		"admission_values_no_claim": {field: "OIDCAdmission", r: account.Rules{OIDCAdmission: account.OIDCAdmission{AllowedValues: []string{"staff"}}}},
-		"provisioning_role":         {field: "Provisioning", r: account.Rules{Provisioning: account.Provisioning{Enabled: true, Role: "owner"}}},
-		"admin_values_no_claim":     {field: "Provisioning", r: account.Rules{Provisioning: account.Provisioning{AdminValues: []string{"ops"}}}},
-		"sync_role_no_claim":        {field: "Provisioning", r: account.Rules{Provisioning: account.Provisioning{SyncRole: true}}},
-		"key_prefix_invalid":        {field: "KeyPrefix", r: account.Rules{KeyPrefix: "ak-"}},
-		"scope_space":               {field: "Scopes", r: account.Rules{Scopes: []string{"read", "read write"}}},
-		"scope_empty":               {field: "Scopes", r: account.Rules{Scopes: []string{""}}},
-		"scope_dquote":              {field: "Scopes", r: account.Rules{Scopes: []string{`re"ad`}}},
-		"scope_non_ascii":           {field: "Scopes", r: account.Rules{Scopes: []string{"caf\u00e9"}}},
-		"origin_http":               {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "http://grelot.example"}},
-		"origin_root_path":          {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example/"}},
-		"origin_path":               {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example/x"}},
-		"origin_query":              {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example?q"}},
-		"origin_fragment":           {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example#f"}},
-		"origin_bare_query":         {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example?"}},
-		"origin_bare_fragment":      {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example#"}},
-		"origin_user_info":          {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://u@grelot.example"}},
-		"origin_no_host":            {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://"}},
-		"origin_upper_scheme":       {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "HTTPS://grelot.example"}},
-		"origin_unparsable":         {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example:port"}},
-		"origin_no_scheme":          {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "grelot.example"}},
-		"origin_host_dquote":        {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: `https://grelot.example"x`}},
-		"origin_host_angle":         {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example<x"}},
-		"origin_host_bracket":       {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example]x"}},
-		"origin_port_zero":          {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example:0"}},
-		"origin_port_range":         {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example:99999"}},
-		"origin_empty_port":         {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example:"}},
-		"origin_default_port":       {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example:443"}},
-		"origin_dot_host":           {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://."}},
-		"origin_upper_host":         {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://Grelot.example"}},
-		"origin_ipv4_out_of_range":  {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://256.1.1.1"}},
-		"origin_ipv4_short":         {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://1.2.3"}},
-		"origin_ipv6_uncompressed":  {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://[0:0:0:0:0:0:0:1]"}},
-		"origin_ipv6_mapped_dotted": {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://[::ffff:1.2.3.4]"}},
-		"origins_http":              {field: "Origins", r: account.Rules{Origins: []string{"https://grelot.example", "http://grelot.example"}}},
-		"origins_path":              {field: "Origins", r: account.Rules{Origins: []string{"https://grelot.example/x"}}},
-		"origins_default_port":      {field: "Origins", r: account.Rules{Origins: []string{"https://grelot.example:443"}}},
-		"origins_upper_host":        {field: "Origins", r: account.Rules{Origins: []string{"https://Grelot.example"}}},
-		"origins_empty":             {field: "Origins", r: account.Rules{Origins: []string{""}}},
+		"recent_auth_below_1m":      {field: "RecentAuth", r: account.Rules{RecentAuth: time.Minute - time.Nanosecond, SecondFactorOptional: true}},
+		"recent_auth_negative":      {field: "RecentAuth", r: account.Rules{RecentAuth: -time.Minute, SecondFactorOptional: true}},
+		"breach_unknown":            {field: "Breach", r: account.Rules{Breach: account.BreachFailClosed + 1, SecondFactorOptional: true}},
+		"breach_negative":           {field: "Breach", r: account.Rules{Breach: -1, SecondFactorOptional: true}},
+		"max_sessions_negative":     {field: "MaxSessionsPerUser", r: account.Rules{MaxSessionsPerUser: -1, SecondFactorOptional: true}},
+		"registration_unknown":      {field: "Registration", r: account.Rules{Registration: account.RegistrationApproval + 1, SecondFactorOptional: true}},
+		"registration_negative":     {field: "Registration", r: account.Rules{Registration: -1, SecondFactorOptional: true}},
+		"max_waiting_negative":      {field: "MaxWaitingRegistrations", r: account.Rules{MaxWaitingRegistrations: -1, SecondFactorOptional: true}},
+		"overlap_below_1m":          {field: "KeyRotationOverlap", r: account.Rules{KeyRotationOverlap: time.Minute - time.Nanosecond, SecondFactorOptional: true}},
+		"overlap_negative":          {field: "KeyRotationOverlap", r: account.Rules{KeyRotationOverlap: -time.Hour, SecondFactorOptional: true}},
+		"overlap_above_24h":         {field: "KeyRotationOverlap", r: account.Rules{KeyRotationOverlap: 24*time.Hour + time.Nanosecond, SecondFactorOptional: true}},
+		"admission_claim_no_values": {field: "OIDCAdmission", r: account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups"}, SecondFactorOptional: true}},
+		"admission_values_no_claim": {field: "OIDCAdmission", r: account.Rules{OIDCAdmission: account.OIDCAdmission{AllowedValues: []string{"staff"}}, SecondFactorOptional: true}},
+		"provisioning_role":         {field: "Provisioning", r: account.Rules{Provisioning: account.Provisioning{Enabled: true, Role: "owner"}, SecondFactorOptional: true}},
+		"admin_values_no_claim":     {field: "Provisioning", r: account.Rules{Provisioning: account.Provisioning{AdminValues: []string{"ops"}}, SecondFactorOptional: true}},
+		"sync_role_no_claim":        {field: "Provisioning", r: account.Rules{Provisioning: account.Provisioning{SyncRole: true}, SecondFactorOptional: true}},
+		"key_prefix_invalid":        {field: "KeyPrefix", r: account.Rules{KeyPrefix: "ak-", SecondFactorOptional: true}},
+		"scope_space":               {field: "Scopes", r: account.Rules{Scopes: []string{"read", "read write"}, SecondFactorOptional: true}},
+		"scope_empty":               {field: "Scopes", r: account.Rules{Scopes: []string{""}, SecondFactorOptional: true}},
+		"scope_dquote":              {field: "Scopes", r: account.Rules{Scopes: []string{`re"ad`}, SecondFactorOptional: true}},
+		"scope_non_ascii":           {field: "Scopes", r: account.Rules{Scopes: []string{"caf\u00e9"}, SecondFactorOptional: true}},
+		"origin_http":               {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "http://grelot.example", SecondFactorOptional: true}},
+		"origin_root_path":          {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example/", SecondFactorOptional: true}},
+		"origin_path":               {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example/x", SecondFactorOptional: true}},
+		"origin_query":              {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example?q", SecondFactorOptional: true}},
+		"origin_fragment":           {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example#f", SecondFactorOptional: true}},
+		"origin_bare_query":         {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example?", SecondFactorOptional: true}},
+		"origin_bare_fragment":      {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example#", SecondFactorOptional: true}},
+		"origin_user_info":          {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://u@grelot.example", SecondFactorOptional: true}},
+		"origin_no_host":            {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://", SecondFactorOptional: true}},
+		"origin_upper_scheme":       {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "HTTPS://grelot.example", SecondFactorOptional: true}},
+		"origin_unparsable":         {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example:port", SecondFactorOptional: true}},
+		"origin_no_scheme":          {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "grelot.example", SecondFactorOptional: true}},
+		"origin_host_dquote":        {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: `https://grelot.example"x`, SecondFactorOptional: true}},
+		"origin_host_angle":         {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example<x", SecondFactorOptional: true}},
+		"origin_host_bracket":       {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example]x", SecondFactorOptional: true}},
+		"origin_port_zero":          {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example:0", SecondFactorOptional: true}},
+		"origin_port_range":         {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example:99999", SecondFactorOptional: true}},
+		"origin_empty_port":         {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example:", SecondFactorOptional: true}},
+		"origin_default_port":       {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://grelot.example:443", SecondFactorOptional: true}},
+		"origin_dot_host":           {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://.", SecondFactorOptional: true}},
+		"origin_upper_host":         {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://Grelot.example", SecondFactorOptional: true}},
+		"origin_ipv4_out_of_range":  {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://256.1.1.1", SecondFactorOptional: true}},
+		"origin_ipv4_short":         {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://1.2.3", SecondFactorOptional: true}},
+		"origin_ipv6_uncompressed":  {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://[0:0:0:0:0:0:0:1]", SecondFactorOptional: true}},
+		"origin_ipv6_mapped_dotted": {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://[::ffff:1.2.3.4]", SecondFactorOptional: true}},
+		"origins_http":              {field: "Origins", r: account.Rules{Origins: []string{"https://grelot.example", "http://grelot.example"}, SecondFactorOptional: true}},
+		"origins_path":              {field: "Origins", r: account.Rules{Origins: []string{"https://grelot.example/x"}, SecondFactorOptional: true}},
+		"origins_default_port":      {field: "Origins", r: account.Rules{Origins: []string{"https://grelot.example:443"}, SecondFactorOptional: true}},
+		"origins_upper_host":        {field: "Origins", r: account.Rules{Origins: []string{"https://Grelot.example"}, SecondFactorOptional: true}},
+		"origins_empty":             {field: "Origins", r: account.Rules{Origins: []string{""}, SecondFactorOptional: true}},
 		// OpenID Connect Core 1.0 §2: amr and acr are the claims that state
 		// how the person signed in; a group proves admission, not a factor.
-		"multi_factor_other_claim": {field: "OIDCMultiFactor", r: account.Rules{OIDCMultiFactor: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"mfa"}}}},
-		"multi_factor_no_values":   {field: "OIDCMultiFactor", r: account.Rules{OIDCMultiFactor: account.OIDCAdmission{Claim: "amr"}}},
-		"multi_factor_no_claim":    {field: "OIDCMultiFactor", r: account.Rules{OIDCMultiFactor: account.OIDCAdmission{AllowedValues: []string{"mfa"}}}},
+		"multi_factor_other_claim": {field: "OIDCMultiFactor", r: account.Rules{OIDCMultiFactor: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"mfa"}}, SecondFactorOptional: true}},
+		"multi_factor_no_values":   {field: "OIDCMultiFactor", r: account.Rules{OIDCMultiFactor: account.OIDCAdmission{Claim: "amr"}, SecondFactorOptional: true}},
+		"multi_factor_no_claim":    {field: "OIDCMultiFactor", r: account.Rules{OIDCMultiFactor: account.OIDCAdmission{AllowedValues: []string{"mfa"}}, SecondFactorOptional: true}},
 	} {
 		err := tc.r.Validate()
 		var re *account.RulesError
@@ -396,10 +398,10 @@ func TestRulesValidate(t *testing.T) {
 			t.Errorf("%s: Validate() = %v, want a *RulesError for %s matching ErrRulesInvalid", name, err, tc.field)
 		}
 	}
-	if err := (account.Rules{KeyPrefix: "ak-"}).Validate(); !errors.Is(err, access.ErrInvalidKeyPrefix) {
+	if err := (account.Rules{KeyPrefix: "ak-", SecondFactorOptional: true}).Validate(); !errors.Is(err, access.ErrInvalidKeyPrefix) {
 		t.Errorf("Validate() of KeyPrefix \"ak-\" = %v, want it to match access.ErrInvalidKeyPrefix", err)
 	}
-	if err := (account.Rules{KeyPrefix: "ak_"}).Validate(); err != nil {
+	if err := (account.Rules{KeyPrefix: "ak_", SecondFactorOptional: true}).Validate(); err != nil {
 		t.Errorf("Validate() of KeyPrefix \"ak_\" = %v, want nil", err)
 	}
 }
@@ -411,9 +413,9 @@ func TestRulesReadOncePerOperation(t *testing.T) {
 	f := newFixture(t, options{rules: func() account.Rules {
 		calls++
 		if breach {
-			return account.Rules{Breach: account.BreachFailOpen}
+			return account.Rules{Breach: account.BreachFailOpen, SecondFactorOptional: true}
 		}
-		return account.Rules{RecentAuth: 2 * time.Minute}
+		return account.Rules{RecentAuth: 2 * time.Minute, SecondFactorOptional: true}
 	}})
 	u := mustUser(t, f.mem, "alice", access.RoleAdmin)
 	p := f.sessionPrincipal(t, u, time.Now().Add(-90*time.Second))
@@ -445,7 +447,7 @@ func TestRulesReadOncePerOperation(t *testing.T) {
 
 func TestRulesDefaults(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, options{rules: func() account.Rules { return account.Rules{} }})
+	f := newFixture(t, options{rules: func() account.Rules { return account.Rules{SecondFactorOptional: true} }})
 	r, err := account.Begin(f.svc)
 	if err != nil {
 		t.Fatalf("Begin: %v", err)
@@ -468,8 +470,8 @@ func TestPasswordLoginDefault(t *testing.T) {
 		rules account.Rules
 		want  bool
 	}{
-		"zero_rules_allow": {want: true},
-		"disabled":         {rules: account.Rules{DisablePasswordLogin: true}},
+		"zero_rules_allow": {want: true, rules: account.Rules{SecondFactorOptional: true}},
+		"disabled":         {rules: account.Rules{DisablePasswordLogin: true, SecondFactorOptional: true}},
 	} {
 		f := newFixture(t, options{rules: func() account.Rules { return tc.rules }})
 		st, err := f.svc.State(t.Context(), localClient)

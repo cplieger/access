@@ -2,6 +2,7 @@ package accesshttp
 
 import (
 	"cmp"
+	"context"
 	"encoding/base32"
 	"encoding/json"
 	"fmt"
@@ -49,7 +50,7 @@ func (e *env) fillEnrolments(t testing.TB) {
 	tokens := make([]access.Secret, 10000)
 	err = e.mem.Update(t.Context(), func(tx account.Tx) error {
 		for i := range tokens {
-			u := &access.User{Username: "filler" + strconv.Itoa(i), PasswordHash: hash, Role: access.RoleUser, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
+			u := &access.User{ID: 1<<52 + int64(i), Username: "filler" + strconv.Itoa(i), PasswordHash: hash, Role: access.RoleUser, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
 			if err := tx.CreateUser(t.Context(), u); err != nil {
 				return err
 			}
@@ -465,7 +466,7 @@ func addTOTPRemoveScenarios(out map[scenarioKey]scenario) {
 		return e.post(t, route, "", e.staleSession(t, "alice"))
 	}}
 	out[scenarioKey{route, access.CodeUnavailable}] = closing(totpOn, byCode)
-	out[scenarioKey{route, access.CodeLastMethod}] = scenario{opts: with(totpOn, envOptions{rules: func(r *account.Rules) { r.RequireSecondFactor, r.HTTPSOrigin = true, testOrigin }}), arrange: byCode}
+	out[scenarioKey{route, access.CodeLastMethod}] = scenario{opts: with(totpOn, envOptions{rules: func(r *account.Rules) { r.SecondFactorOptional, r.HTTPSOrigin = false, testOrigin }}), arrange: byCode}
 	out[scenarioKey{route, access.CodeNotFound}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, route, proofBody(t, SecondFactorProof{Code: "123456"}), e.aliceSession(t))
 	}}
@@ -521,7 +522,7 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 		devID := e.passkeyID(t, "alice")
 		e.addPasskeyFor(t, "alice")
 		var target int64
-		creds, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID)
+		creds, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID, testRPID)
 		if err != nil {
 			t.Fatalf("PasskeysByUserID: %v", err)
 		}
@@ -566,6 +567,13 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 			after: func(t *testing.T, e *env) { e.spendAccount(t, "alice") },
 		},
 		{code: access.CodeBadRequest, build: func(*testing.T, *env, held) string { return "{}" }},
+		{
+			code: access.CodeOutcomeUnknown, opts: envOptions{lost: true},
+			build: func(t *testing.T, _ *env, h held) string {
+				return proofBody(t, SecondFactorProof{Code: codeNow(h.secret)})
+			},
+			after: func(t *testing.T, e *env) { e.shutdown(t) },
+		},
 		{code: access.CodeCodeInvalid, build: func(t *testing.T, _ *env, h held) string {
 			return proofBody(t, SecondFactorProof{Code: wrongCode(h.secret)})
 		}},
@@ -576,7 +584,7 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 			},
 		},
 		{
-			code: access.CodeTOTPDisabled, opts: envOptions{rules: func(r *account.Rules) { r.RequireSecondFactor, r.DisableTOTP, r.HTTPSOrigin = true, true, testOrigin }},
+			code: access.CodeTOTPDisabled, opts: envOptions{rules: func(r *account.Rules) { r.SecondFactorOptional, r.DisableTOTP, r.HTTPSOrigin = false, true, testOrigin }},
 			build: func(t *testing.T, _ *env, h held) string {
 				return proofBody(t, SecondFactorProof{Code: codeNow(h.secret)})
 			},
@@ -593,7 +601,7 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 		}},
 		{code: access.CodeUnknownCredential, build: func(t *testing.T, e *env, h held) string {
 			body := e.assertionProof(t, h.cookie, h.dev)
-			creds, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID)
+			creds, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID, testRPID)
 			if err != nil {
 				t.Fatalf("PasskeysByUserID: %v", err)
 			}
@@ -617,15 +625,28 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 			if _, written := out[key]; written || route == "authTOTPRemove" && tc.code == access.CodeTOTPDisabled {
 				continue
 			}
-			out[key] = scenario{opts: with(base, tc.opts), arrange: func(t *testing.T, e *env) *http.Request {
+			opts, after, refused := with(base, tc.opts), tc.after, new(atomic.Bool)
+			if route == "authPasskeyRemove" && tc.code == access.CodePasskeysUnavailable {
+				// Passkeys off would hold no passkey under any relying party,
+				// so the removal's target would answer auth_not_found first:
+				// MethodUsable refuses passkeys instead, once the proof is built.
+				opts = with(opts, envOptions{rules: func(r *account.Rules) {
+					r.MethodUsable = func(_ context.Context, _ account.Tx, _ *access.User, m access.Method) bool {
+						return m != access.MethodPasskey || !refused.Load()
+					}
+				}})
+				after = func(*testing.T, *env) { refused.Store(true) }
+			}
+			out[key] = scenario{opts: opts, arrange: func(t *testing.T, e *env) *http.Request {
+				refused.Store(false)
 				var sealer *access.Sealer
 				if tc.sealer != nil {
 					sealer = tc.sealer()
 				}
 				h := hold(t, e, sealer)
 				r := request(t, e, h, tc.build(t, e, h))
-				if tc.after != nil {
-					tc.after(t, e)
+				if after != nil {
+					after(t, e)
 				}
 				return r
 			}}

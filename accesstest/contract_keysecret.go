@@ -28,9 +28,7 @@ func (c *contract) keySecrets(t *testing.T) {
 		{c.clearBound, "clear_bound"},
 		{c.labelWrite, "label_write"},
 	} {
-		if !c.viaTx || !storeOnly["rule_23_key_secrets/"+cs.name] {
-			t.Run(cs.name, cs.run)
-		}
+		t.Run(cs.name, cs.run)
 	}
 }
 
@@ -50,7 +48,7 @@ func rotation(k *access.Key, until time.Time) access.KeySecret {
 }
 
 // rotate writes sec over k and applies it to k, failing on an error.
-func rotate(t *testing.T, s account.Store, k *access.Key, sec access.KeySecret) {
+func rotate(t *testing.T, s DirectStore, k *access.Key, sec access.KeySecret) {
 	t.Helper()
 	if err := s.UpdateAPIKeySecret(t.Context(), access.KeyRef{ID: k.ID, UserID: k.UserID}, sec); err != nil {
 		t.Fatalf("UpdateAPIKeySecret: %v", err)
@@ -65,7 +63,7 @@ func applySecret(k *access.Key, sec access.KeySecret) {
 }
 
 // keyBy reads the key h finds, nil when none, failing on an error.
-func keyBy(t *testing.T, s account.Store, h access.Hash) *access.Key {
+func keyBy(t *testing.T, s DirectStore, h access.Hash) *access.Key {
 	t.Helper()
 	k, found, err := s.APIKeyByHash(t.Context(), h)
 	if err != nil {
@@ -88,7 +86,7 @@ func bothHashes(current, previous access.Hash) map[string]access.Hash {
 }
 
 // touched creates a key of userID whose current secret was used at at.
-func touched(t *testing.T, s account.Store, userID int64, at time.Time) *access.Key {
+func touched(t *testing.T, s DirectStore, userID int64, at time.Time) *access.Key {
 	t.Helper()
 	k := newKey(userID)
 	mustKey(t, s, k)

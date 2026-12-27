@@ -43,14 +43,14 @@ func linkedUser(t *testing.T, p *pwFixture, name, subject string) *access.User {
 	return storedUser(t, p.mem, u.ID)
 }
 
-func storeMode(t *testing.T, s *accesstest.MemStore, mode account.SSOMode) {
+func storeMode(t *testing.T, s accesstest.DirectStore, mode account.SSOMode) {
 	t.Helper()
 	if err := s.SetSSOMode(t.Context(), mode); err != nil {
 		t.Fatalf("SetSSOMode: %v", err)
 	}
 }
 
-func modeOf(t *testing.T, s *accesstest.MemStore) (account.SSOMode, bool) {
+func modeOf(t *testing.T, s accesstest.DirectStore) (account.SSOMode, bool) {
 	t.Helper()
 	mode, set, err := s.SSOMode(t.Context())
 	if err != nil {
@@ -163,7 +163,7 @@ func failuresOf(t *testing.T, p *pwFixture, name string) int {
 	return rec.Count
 }
 
-func storedByName(t *testing.T, s *accesstest.MemStore, name string) *access.User {
+func storedByName(t *testing.T, s accesstest.DirectStore, name string) *access.User {
 	t.Helper()
 	u, found, err := s.UserByUsername(t.Context(), name)
 	if err != nil || !found {
@@ -347,10 +347,10 @@ func TestApplySSOEndsForbiddenSessions(t *testing.T) {
 		t.Errorf("the owner's sessions = %v, want kept", got)
 	}
 	evs := f.events.all()[mark:]
-	if len(evs) != 2 || evs[0].Kind != account.EventUserSessionsRevoked || !slices.Equal(evs[0].SessionIDs, []string{byPassword.ID}) ||
-		evs[1].Kind != account.EventSSOModeChanged || evs[1].SSOMode != account.SSOForLinked || evs[1].PreviousSSOMode != account.SSOAlongside ||
-		evs[1].Actor.OutOfBand != "admin-socket" {
-		t.Errorf("events = %+v, want alice's password session revoked, then sso_mode_changed alongside to for_linked by the socket", evs)
+	if len(evs) != 2 || evs[1].Kind != account.EventUserSessionsRevoked || !slices.Equal(evs[1].SessionIDs, []string{byPassword.ID}) ||
+		evs[0].Kind != account.EventSSOModeChanged || evs[0].SSOMode != account.SSOForLinked || evs[0].PreviousSSOMode != account.SSOAlongside ||
+		evs[0].Actor.OutOfBand != "admin-socket" {
+		t.Errorf("events = %+v, want sso_mode_changed alongside to for_linked by the socket, then alice's password session revoked", evs)
 	}
 	if mode, set := modeOf(t, f.mem); mode != account.SSOForLinked || !set {
 		t.Errorf("stored mode = %v, set %t", mode, set)
@@ -975,7 +975,7 @@ func TestLastMethodUnderMode(t *testing.T) {
 		f, _ := modeFixture(t, pwOptions{})
 		u := linkedUser(t, f.pwFixture, "alice", "alice")
 		storeMode(t, f.mem, account.SSOForLinked)
-		avail, err := f.svc.UsableMethods(t.Context(), f.mem, u.ID, account.MethodState{OIDCIssuer: oidcIssuer})
+		avail, err := f.svc.UsableMethods(t.Context(), f.mem, u.ID, account.MethodState{OIDCIssuer: oidcIssuer, Rules: account.Rules{SecondFactorOptional: true}})
 		if err != nil || avail.HasPassword || !avail.OIDCLinked {
 			t.Errorf("UsableMethods = %+v, %v; want the link and no dormant password", avail, err)
 		}
@@ -1081,17 +1081,17 @@ func TestStateSSO(t *testing.T) {
 func TestCheckRules(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{})
-	if err := p.svc.CheckRules(t.Context(), account.Rules{}); err != nil {
+	if err := p.svc.CheckRules(t.Context(), account.Rules{SecondFactorOptional: true}); err != nil {
 		t.Errorf("CheckRules(zero) = %v", err)
 	}
 	var re *account.RulesError
-	if err := p.svc.CheckRules(t.Context(), account.Rules{Breach: account.BreachFailClosed}); !errors.As(err, &re) || re.Field != "Breach" {
+	if err := p.svc.CheckRules(t.Context(), account.Rules{Breach: account.BreachFailClosed, SecondFactorOptional: true}); !errors.As(err, &re) || re.Field != "Breach" {
 		t.Errorf("CheckRules(a breach mode with no Config.Breach) = %v, want the Breach RulesError", err)
 	}
 	if err := p.svc.Shutdown(t.Context()); err != nil {
 		t.Fatalf("Shutdown: %v", err)
 	}
-	if err := p.svc.CheckRules(t.Context(), account.Rules{}); !errors.Is(err, account.ErrServiceClosed) {
+	if err := p.svc.CheckRules(t.Context(), account.Rules{SecondFactorOptional: true}); !errors.Is(err, account.ErrServiceClosed) {
 		t.Errorf("CheckRules after Shutdown = %v", err)
 	}
 }

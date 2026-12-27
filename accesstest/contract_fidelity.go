@@ -150,7 +150,7 @@ type fidelityRecords struct {
 // writeFilled writes one filled record of each type through its SPI write
 // and returns each as read back must show it: the store's assigned IDs and
 // the LineageIDs append included.
-func writeFilled(t *testing.T, s account.Store) *fidelityRecords {
+func writeFilled(t *testing.T, s DirectStore) *fidelityRecords {
 	t.Helper()
 	ctx, f := t.Context(), &filler{t: t}
 	r := &fidelityRecords{}
@@ -201,7 +201,7 @@ func check(t *testing.T, what string, err error) {
 
 // checkFidelity reads each record of w back from s through its by-key read
 // and fails on the first field that differs, by its path.
-func checkFidelity(t *testing.T, w *fidelityRecords, s account.Store) {
+func checkFidelity(t *testing.T, w *fidelityRecords, s DirectStore) {
 	t.Helper()
 	ctx := t.Context()
 	user, _, err := s.UserByID(ctx, w.user.ID)
@@ -214,7 +214,7 @@ func checkFidelity(t *testing.T, w *fidelityRecords, s account.Store) {
 	check(t, "OneTimeTokenByHash", err)
 	failure, _, err := s.AuthFailure(ctx, w.failure.FailureRef)
 	check(t, "AuthFailure", err)
-	passkeys, err := s.PasskeysByUserID(ctx, w.user.ID)
+	passkeys, err := s.PasskeysByUserID(ctx, w.user.ID, w.passkey.RPID)
 	check(t, "PasskeysByUserID", err)
 	attributions, err := s.ListKeyAttributions(ctx)
 	check(t, "ListKeyAttributions", err)

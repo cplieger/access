@@ -12,6 +12,7 @@
   "auth_rate_limited",
   "auth_busy",
   "auth_unavailable",
+  "outcome_unknown",
   "auth_bad_request",
   "auth_body_too_large",
   "auth_username_invalid",

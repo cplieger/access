@@ -35,18 +35,24 @@ func (c *contract) logClauses() []logClause {
 		{c.seqNeverReused, "seq_never_reused", "a Seq is never assigned to two committed entries, after any prune"},
 		{c.seqNeverReusedReopen, "seq_never_reused_reopen", "a Seq is never assigned to two committed entries, across a close and a reopen"},
 		{c.seqBound, "seq_bound", "every Seq is a positive integer no larger than 2^53 − 1"},
-		{c.seqRolledBack, "seq_rolled_back", "an appended entry rolls back with its Update; gaps are allowed"},
+		{c.seqRolledBack, "seq_rolled_back", "an appended entry rolls back with its Update"},
+		{c.seqGapless, "seq_gapless", "each committed entry's Seq is one above the previous committed entry's: a rolled-back Update and a prune consume none"},
+		{c.changeAssigned, "change_assigned", "AppendLog sets Event.Change to the Seq it assigns when Change is 0, and keeps a non-zero Change"},
+		{c.logHead, "log_head", "LogHead answers the largest committed Seq, 0 before any; a rolled-back append and a prune of every entry leave it"},
+		{c.endHead, "end_head", "EndHead answers the Seq of the last committed session_revoked or user_sessions_revoked entry, 0 before any; another kind, a rolled-back end and a prune of every entry leave it"},
+		{c.headsReopen, "heads_reopen", "LogHead and EndHead survive a close and a reopen"},
 		{c.seqReRun, "seq_re_run", "a re-run callback leaves only its last run's entries"},
 		{c.listRange, "list_range", "ListLog returns exactly the committed entries in its open range, in the asked order, at most Limit"},
 		{c.listCopies, "list_copies", "an entry reads back as written, and reads return deep copies (rules 2 and 20)"},
-		{c.pruneClass, "prune_class", "PruneLog never removes an entry of another class"},
+		{c.pruneClass, "prune_class", "PruneLog never removes an entry of another class, nor changes its stats"},
 		{c.pruneKeep, "prune_keep", "a Keep prune removes each entry beyond the newest Keep of the class, lowest Seq first"},
 		{c.pruneBefore, "prune_before", "a Before prune removes each entry with At before Before, lowest Seq first"},
 		{c.pruneLimit, "prune_limit", "PruneLog removes never more than Limit and returns the count"},
 		{c.pruneOneCriterion, "prune_one_criterion", "PruneLog refuses a LogPrune with both Keep and Before set, or neither"},
 		{c.statsCount, "stats_count", "LogStats returns, per class that has ever held an entry, the committed Count, in LogClasses order"},
 		{c.statsEvicted, "stats_evicted", "a Keep prune adds its count to Evicted in the same Update; nothing else changes Evicted"},
-		{c.statsReopen, "stats_reopen", "Evicted and Count survive a close and a reopen"},
+		{c.prunedThrough, "pruned_through", "a Keep or Before prune raises its class's PrunedThrough to the largest Seq it removed, in the same Update; nothing lowers it or raises another class's"},
+		{c.statsReopen, "stats_reopen", "Count, Evicted and PrunedThrough survive a close and a reopen"},
 		{c.deleteUserKeeps, "delete_user_keeps", "no other SPI method removes or changes an entry: DeleteUser's cascade deletes none"},
 		{c.listNeverWaits, "list_never_waits", "ListLog and LogStats never wait on a write (rule 16)"},
 	}
@@ -55,9 +61,6 @@ func (c *contract) logClauses() []logClause {
 // securityLog: rule 22.
 func (c *contract) securityLog(t *testing.T) {
 	for _, cl := range c.logClauses() {
-		if c.viaTx && storeOnly["rule_22_log/"+cl.name] {
-			continue
-		}
 		t.Run(cl.name, func(t *testing.T) {
 			cl.run(t)
 			if t.Failed() {
@@ -70,9 +73,14 @@ func (c *contract) securityLog(t *testing.T) {
 // logEntry is an entry of class with a kind of that class, two session IDs
 // and an IP.
 func logEntry(class account.LogClass, at time.Time) *account.LogEntry {
-	kind := account.EventKeyMinted
-	if class == account.LogClassSession {
+	var kind account.EventKind
+	switch class {
+	case account.LogClassSession:
 		kind = account.EventSignedIn
+	case account.LogClassRefusal:
+		kind = account.EventRefused
+	default:
+		kind = account.EventKeyMinted
 	}
 	return &account.LogEntry{
 		At:    at,
@@ -82,7 +90,7 @@ func logEntry(class account.LogClass, at time.Time) *account.LogEntry {
 	}
 }
 
-func mustAppend(t *testing.T, s account.Store, e *account.LogEntry) uint64 {
+func mustAppend(t *testing.T, s DirectStore, e *account.LogEntry) uint64 {
 	t.Helper()
 	if err := s.AppendLog(t.Context(), e); err != nil {
 		t.Fatalf("AppendLog: %v", err)
@@ -91,7 +99,7 @@ func mustAppend(t *testing.T, s account.Store, e *account.LogEntry) uint64 {
 }
 
 // appendN appends n entries of class at at and returns their Seqs.
-func appendN(t *testing.T, s account.Store, class account.LogClass, at time.Time, n int) []uint64 {
+func appendN(t *testing.T, s DirectStore, class account.LogClass, at time.Time, n int) []uint64 {
 	t.Helper()
 	seqs := make([]uint64, n)
 	for i := range seqs {
@@ -100,7 +108,7 @@ func appendN(t *testing.T, s account.Store, class account.LogClass, at time.Time
 	return seqs
 }
 
-func listLog(t *testing.T, s account.Store, r account.LogRange) []account.LogEntry {
+func listLog(t *testing.T, s DirectStore, r account.LogRange) []account.LogEntry {
 	t.Helper()
 	got, err := s.ListLog(t.Context(), r)
 	if err != nil {
@@ -110,7 +118,7 @@ func listLog(t *testing.T, s account.Store, r account.LogRange) []account.LogEnt
 }
 
 // wholeLog returns every committed entry in ascending Seq.
-func wholeLog(t *testing.T, s account.Store) []account.LogEntry {
+func wholeLog(t *testing.T, s DirectStore) []account.LogEntry {
 	t.Helper()
 	return listLog(t, s, account.LogRange{Limit: logPage})
 }
@@ -124,7 +132,7 @@ func seqsOf(entries []account.LogEntry) []uint64 {
 }
 
 // classSeqs returns the Seqs the log holds for class, ascending.
-func classSeqs(t *testing.T, s account.Store, class account.LogClass) []uint64 {
+func classSeqs(t *testing.T, s DirectStore, class account.LogClass) []uint64 {
 	t.Helper()
 	var out []uint64
 	entries := wholeLog(t, s)
@@ -136,7 +144,7 @@ func classSeqs(t *testing.T, s account.Store, class account.LogClass) []uint64 {
 	return out
 }
 
-func mustPrune(t *testing.T, s account.Store, p account.LogPrune) int {
+func mustPrune(t *testing.T, s DirectStore, p account.LogPrune) int {
 	t.Helper()
 	n, err := s.PruneLog(t.Context(), p)
 	if err != nil {
@@ -146,14 +154,14 @@ func mustPrune(t *testing.T, s account.Store, p account.LogPrune) int {
 }
 
 // pruneAll removes every entry of class by age.
-func pruneAll(t *testing.T, s account.Store, class account.LogClass) int {
+func pruneAll(t *testing.T, s DirectStore, class account.LogClass) int {
 	t.Helper()
 	return mustPrune(t, s, account.LogPrune{Class: class, Before: epoch.Add(1000 * time.Hour), Limit: logPage})
 }
 
 // stats returns LogStats keyed by class, failing on a class listed twice or
 // out of LogClasses order.
-func stats(t *testing.T, s account.Store) map[account.LogClass]account.LogClassStats {
+func stats(t *testing.T, s DirectStore) map[account.LogClass]account.LogClassStats {
 	t.Helper()
 	got, err := s.LogStats(t.Context())
 	if err != nil {
@@ -199,7 +207,7 @@ func (c *contract) seqVisibleInOrder(t *testing.T) {
 		raceN(writers, func(w int) {
 			defer running.Add(-1)
 			var err error
-			if got[w], err = appendAlternating(ctx, s, w, perWriter); err != nil {
+			if got[w], err = appendEach(ctx, s, perWriter); err != nil {
 				t.Errorf("append: %v", err)
 			}
 		})
@@ -230,20 +238,13 @@ func (c *contract) seqVisibleInOrder(t *testing.T) {
 	}
 }
 
-// appendAlternating appends n change entries, alternating from first the
-// single-call AppendLog with an Update's tx.AppendLog, since a store may
-// number the two paths apart, and returns their Seqs.
-func appendAlternating(ctx context.Context, s account.Store, first, n int) ([]uint64, error) {
+// appendEach appends n change entries, each in its own Update, and returns
+// their Seqs.
+func appendEach(ctx context.Context, s DirectStore, n int) ([]uint64, error) {
 	seqs := make([]uint64, 0, n)
-	for i := range n {
+	for range n {
 		e := logEntry(account.LogClassChange, epoch)
-		var err error
-		if (first+i)%2 == 0 {
-			err = s.AppendLog(ctx, e)
-		} else {
-			err = s.Update(ctx, func(tx account.Tx) error { return tx.AppendLog(ctx, e) })
-		}
-		if err != nil {
+		if err := s.Update(ctx, func(tx account.Tx) error { return tx.AppendLog(ctx, e) }); err != nil {
 			return seqs, err
 		}
 		seqs = append(seqs, e.Event.Seq)
@@ -263,7 +264,7 @@ func increasing(seqs []uint64) bool {
 // logPoller reads the log from the largest Seq it has seen.
 type logPoller struct {
 	t    *testing.T
-	s    account.Store
+	s    DirectStore
 	seen map[uint64]bool
 	last uint64
 }
@@ -328,6 +329,141 @@ func (c *contract) seqRolledBack(t *testing.T) {
 	}
 	if next := mustAppend(t, s, logEntry(account.LogClassSession, epoch)); next <= first {
 		t.Errorf("the append after a rolled-back one got Seq %d, want larger than %d", next, first)
+	}
+}
+
+func (c *contract) seqGapless(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	seqs := appendN(t, s, account.LogClassChange, epoch, 2)
+	pair := []*account.LogEntry{logEntry(account.LogClassSession, epoch), logEntry(account.LogClassChange, epoch)}
+	check(t, "an Update appending two entries", s.Update(ctx, func(tx account.Tx) error {
+		return errors.Join(tx.AppendLog(ctx, pair[0]), tx.AppendLog(ctx, pair[1]))
+	}))
+	seqs = append(seqs, pair[0].Event.Seq, pair[1].Event.Seq)
+	_ = s.Update(ctx, func(tx account.Tx) error {
+		return errors.Join(tx.AppendLog(ctx, logEntry(account.LogClassChange, epoch)), errContract)
+	})
+	seqs = append(seqs, mustAppend(t, s, logEntry(account.LogClassSession, epoch)))
+	pruneAll(t, s, account.LogClassChange)
+	mustPrune(t, s, account.LogPrune{Class: account.LogClassSession, Keep: 1, Limit: logPage})
+	seqs = append(seqs, mustAppend(t, s, logEntry(account.LogClassChange, epoch)))
+	for i := 1; i < len(seqs); i++ {
+		if seqs[i] != seqs[i-1]+1 {
+			t.Fatalf("commits across two classes, one Update of two entries, a rolled-back append and two prunes got Seqs %v, want each one above the last", seqs)
+		}
+	}
+}
+
+func (c *contract) changeAssigned(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	lead, follower, given := logEntry(account.LogClassChange, epoch), logEntry(account.LogClassSession, epoch), logEntry(account.LogClassChange, epoch)
+	check(t, "an Update appending a change", s.Update(ctx, func(tx account.Tx) error {
+		if err := tx.AppendLog(ctx, lead); err != nil {
+			return err
+		}
+		follower.Event.Change = lead.Event.Change
+		return tx.AppendLog(ctx, follower)
+	}))
+	given.Event.Change = 7
+	mustAppend(t, s, given)
+	if lead.Event.Change != lead.Event.Seq || follower.Event.Change != lead.Event.Seq || given.Event.Change != 7 {
+		t.Errorf("AppendLog left Change %d on Seq %d (given 0), %d (given %d), %d (given 7)",
+			lead.Event.Change, lead.Event.Seq, follower.Event.Change, lead.Event.Seq, given.Event.Change)
+	}
+	want := map[uint64]uint64{lead.Event.Seq: lead.Event.Seq, follower.Event.Seq: lead.Event.Seq, given.Event.Seq: 7}
+	entries := wholeLog(t, s)
+	for i := range entries {
+		if e := &entries[i]; e.Event.Change != want[e.Event.Seq] {
+			t.Errorf("entry %d reads Change %d, want %d", e.Event.Seq, e.Event.Change, want[e.Event.Seq])
+		}
+	}
+}
+
+// head reads LogHead or EndHead from s.
+func head(t *testing.T, s DirectStore, end bool) uint64 {
+	t.Helper()
+	read, name := s.LogHead, "LogHead"
+	if end {
+		read, name = s.EndHead, "EndHead"
+	}
+	h, err := read(t.Context())
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return h
+}
+
+// endEntry is a session_revoked entry, an end of sessions.
+func endEntry(kind account.EventKind) *account.LogEntry {
+	e := logEntry(account.LogClassSession, epoch)
+	e.Event.Kind = kind
+	if kind == account.EventUserSessionsRevoked {
+		e.Class = account.LogClassChange
+	}
+	return e
+}
+
+func (c *contract) logHead(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	if h := head(t, s, false); h != 0 {
+		t.Errorf("an empty store's LogHead = %d, want 0", h)
+	}
+	appendN(t, s, account.LogClassChange, epoch, 2)
+	last := mustAppend(t, s, logEntry(account.LogClassSession, epoch))
+	if h := head(t, s, false); h != last {
+		t.Errorf("LogHead = %d, want the last committed Seq %d", h, last)
+	}
+	_ = s.Update(ctx, func(tx account.Tx) error {
+		return errors.Join(tx.AppendLog(ctx, logEntry(account.LogClassChange, epoch)), errContract)
+	})
+	pruneAll(t, s, account.LogClassChange)
+	pruneAll(t, s, account.LogClassSession)
+	if h := head(t, s, false); h != last {
+		t.Errorf("after a rolled-back append and a prune of every entry LogHead = %d, want %d", h, last)
+	}
+}
+
+func (c *contract) endHead(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	if h := head(t, s, true); h != 0 {
+		t.Errorf("an empty store's EndHead = %d, want 0", h)
+	}
+	appendN(t, s, account.LogClassSession, epoch, 1)
+	appendN(t, s, account.LogClassRefusal, epoch, 1)
+	appendN(t, s, account.LogClassChange, epoch, 1)
+	if h := head(t, s, true); h != 0 {
+		t.Errorf("after a signed_in, a refused and a key_minted EndHead = %d, want 0", h)
+	}
+	for _, kind := range []account.EventKind{account.EventSessionRevoked, account.EventUserSessionsRevoked} {
+		end := mustAppend(t, s, endEntry(kind))
+		other := logEntry(account.LogClassChange, epoch)
+		other.Event.Kind = "app.entry"
+		mustAppend(t, s, other)
+		if h := head(t, s, true); h != end {
+			t.Errorf("after a %s and an app entry EndHead = %d, want the end's Seq %d", kind, h, end)
+		}
+	}
+	want := head(t, s, true)
+	_ = s.Update(ctx, func(tx account.Tx) error {
+		return errors.Join(tx.AppendLog(ctx, endEntry(account.EventUserSessionsRevoked)), errContract)
+	})
+	pruneAll(t, s, account.LogClassChange)
+	pruneAll(t, s, account.LogClassSession)
+	if h := head(t, s, true); h != want {
+		t.Errorf("after a rolled-back end and a prune of every entry EndHead = %d, want %d", h, want)
+	}
+}
+
+func (c *contract) headsReopen(t *testing.T) {
+	c.needReopen(t, "rule 22 (LogHead and EndHead across a reopen)")
+	s := c.store(t)
+	end := mustAppend(t, s, endEntry(account.EventSessionRevoked))
+	last := mustAppend(t, s, logEntry(account.LogClassChange, epoch))
+	pruneAll(t, s, account.LogClassChange)
+	pruneAll(t, s, account.LogClassSession)
+	s = c.reopen(t, "rule 22", s)
+	if h, e := head(t, s, false), head(t, s, true); h != last || e != end {
+		t.Errorf("after a prune of every entry and a reopen LogHead, EndHead = %d, %d, want %d, %d", h, e, last, end)
 	}
 }
 
@@ -435,6 +571,19 @@ func (c *contract) pruneClass(t *testing.T) {
 	if got := classSeqs(t, s, account.LogClassChange); !slices.Equal(got, kept) {
 		t.Errorf("a Before prune of the session class left the change class %v, want %v", got, kept)
 	}
+	sessions = appendN(t, s, account.LogClassSession, epoch, 1)
+	appendN(t, s, account.LogClassRefusal, epoch, 4)
+	before := stats(t, s)
+	mustPrune(t, s, account.LogPrune{Class: account.LogClassRefusal, Keep: 1, Limit: logPage})
+	if c, ss, r := classSeqs(t, s, account.LogClassChange), classSeqs(t, s, account.LogClassSession), classSeqs(t, s, account.LogClassRefusal); !slices.Equal(c, kept) || !slices.Equal(ss, sessions) || len(r) != 1 {
+		t.Errorf("a Keep 1 prune of the refusal class left change %v, session %v, refusal %v; want %v, %v and one refusal", c, ss, r, kept, sessions)
+	}
+	after := stats(t, s)
+	for _, class := range []account.LogClass{account.LogClassChange, account.LogClassSession} {
+		if after[class] != before[class] {
+			t.Errorf("a refusal-class prune changed the %s class's stats from %+v to %+v", class, before[class], after[class])
+		}
+	}
 }
 
 func (c *contract) pruneKeep(t *testing.T) {
@@ -518,6 +667,7 @@ func (c *contract) statsCount(t *testing.T) {
 		t.Errorf("after a Keep prune of the never-used change class, LogStats = %v, want only the session class with Count 2", got)
 	}
 	appendN(t, s, account.LogClassChange, epoch, 3)
+	appendN(t, s, account.LogClassRefusal, epoch, 1)
 	mustPrune(t, s, account.LogPrune{Class: account.LogClassChange, Keep: 2, Limit: logPage})
 	got := stats(t, s)
 	for _, class := range account.LogClasses() {
@@ -561,8 +711,40 @@ func (c *contract) statsEvicted(t *testing.T) {
 	}
 }
 
+func (c *contract) prunedThrough(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	through := func(class account.LogClass) uint64 { return stats(t, s)[class].PrunedThrough }
+	change := mustAppend(t, s, logEntry(account.LogClassChange, epoch))
+	sessions := appendN(t, s, account.LogClassSession, epoch, 2)
+	mustPrune(t, s, account.LogPrune{Class: account.LogClassSession, Keep: 1, Limit: logPage})
+	if got, other := through(account.LogClassSession), through(account.LogClassChange); got != sessions[0] || other != 0 {
+		t.Errorf("a Keep prune removing Seq %d left session PrunedThrough %d and change %d, want %d and 0", sessions[0], got, other, sessions[0])
+	}
+	old := logEntry(account.LogClassSession, epoch.Add(-time.Hour))
+	mustAppend(t, s, old)
+	mustPrune(t, s, account.LogPrune{Class: account.LogClassSession, Before: epoch, Limit: logPage})
+	if got := through(account.LogClassSession); got != old.Event.Seq {
+		t.Errorf("a Before prune removing Seq %d left session PrunedThrough %d, want %d", old.Event.Seq, got, old.Event.Seq)
+	}
+	mustPrune(t, s, account.LogPrune{Class: account.LogClassSession, Keep: 5, Limit: logPage})
+	err := s.Update(ctx, func(tx account.Tx) error {
+		_, err := tx.PruneLog(ctx, account.LogPrune{Class: account.LogClassSession, Before: epoch.Add(time.Hour), Limit: logPage})
+		return errors.Join(err, errContract)
+	})
+	if !errors.Is(err, errContract) {
+		t.Fatalf("a failing Update = %v, want its callback's error", err)
+	}
+	if got := through(account.LogClassSession); got != old.Event.Seq {
+		t.Errorf("a prune removing nothing and a rolled-back prune moved session PrunedThrough to %d, want %d", got, old.Event.Seq)
+	}
+	pruneAll(t, s, account.LogClassChange)
+	if got := through(account.LogClassChange); got != change {
+		t.Errorf("pruning the change class's one entry left its PrunedThrough %d, want %d", got, change)
+	}
+}
+
 func (c *contract) statsReopen(t *testing.T) {
-	c.needReopen(t, "rule 22 (Evicted and Count across a reopen)")
+	c.needReopen(t, "rule 22 (Count, Evicted and PrunedThrough across a reopen)")
 	s := c.store(t)
 	appendN(t, s, account.LogClassChange, epoch, 4)
 	appendN(t, s, account.LogClassSession, epoch, 1)
@@ -630,7 +812,7 @@ func (c *contract) listNeverWaits(t *testing.T) {
 
 // logReadsBeforeCommit requires ListLog and LogStats to return, within
 // 1 s, the log holding only committed while an Update is in progress.
-func logReadsBeforeCommit(t *testing.T, s account.Store, committed uint64) {
+func logReadsBeforeCommit(t *testing.T, s DirectStore, committed uint64) {
 	t.Helper()
 	ctx := t.Context()
 	reads := map[string]func() error{
@@ -665,6 +847,8 @@ func logCalls(tx account.Tx) []namedCall {
 		{func(ctx context.Context) error { return tx.AppendLog(ctx, logEntry(account.LogClassChange, epoch)) }, "AppendLog"},
 		{func(ctx context.Context) error { _, err := tx.ListLog(ctx, account.LogRange{Limit: 10}); return err }, "ListLog"},
 		{func(ctx context.Context) error { _, err := tx.LogStats(ctx); return err }, "LogStats"},
+		{func(ctx context.Context) error { _, err := tx.LogHead(ctx); return err }, "LogHead"},
+		{func(ctx context.Context) error { _, err := tx.EndHead(ctx); return err }, "EndHead"},
 		{func(ctx context.Context) error {
 			_, err := tx.PruneLog(ctx, account.LogPrune{Class: account.LogClassChange, Keep: 1, Limit: 10})
 			return err
@@ -674,7 +858,7 @@ func logCalls(tx account.Tx) []namedCall {
 
 // logTimeRoundTrip appends one entry whose At and Event.At are at and
 // reads both back through same (rule 11).
-func logTimeRoundTrip(t *testing.T, s account.Store, at time.Time, same func(string, time.Time)) {
+func logTimeRoundTrip(t *testing.T, s DirectStore, at time.Time, same func(string, time.Time)) {
 	t.Helper()
 	e := logEntry(account.LogClassChange, at)
 	mustAppend(t, s, e)

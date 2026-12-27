@@ -18,7 +18,7 @@ import (
 // the provider's evidence of a multi-factor sign-in.
 func mfaRules(claim string, values ...string) func() account.Rules {
 	return rulesWith(func(r *account.Rules) {
-		r.RequireSecondFactor, r.HTTPSOrigin = true, testHTTPSOrigin
+		r.SecondFactorOptional, r.HTTPSOrigin = false, testHTTPSOrigin
 		r.OIDCMultiFactor = account.OIDCAdmission{Claim: claim, AllowedValues: values}
 	})
 }
@@ -280,13 +280,13 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 	// the cookie keep the listed values, and a rule whose values moved
 	// cannot decide on them.
 	offered := func(r account.Rules) account.Rules {
-		r.RequireSecondFactor = true
+		r.SecondFactorOptional = false
 		r.OIDCMultiFactor = account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}
 		return r
 	}
 	t.Run("pending_from_callback", func(t *testing.T) {
 		t.Parallel()
-		f, _, cookie := offerUnder(t, claimIdP("amr", `["pwd","mfa"]`), offered(account.Rules{Provisioning: account.Provisioning{Enabled: true}}))
+		f, _, cookie := offerUnder(t, claimIdP("amr", `["pwd","mfa"]`), offered(account.Rules{Provisioning: account.Provisioning{Enabled: true}, SecondFactorOptional: true}))
 		if in, _, err := createPending(t, f.svc, localClient, cookie, "picked"); err != nil || in.User == nil {
 			t.Errorf("CreatePendingOIDC of a callback with the evidence = %v, want the account", err)
 		}
@@ -313,11 +313,12 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 	lateRule := func() *liveRules {
 		return newLiveRules(account.Rules{
 			HTTPSOrigin: testHTTPSOrigin, Provisioning: account.Provisioning{Enabled: true},
-			OIDCMultiFactor: account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}},
+			OIDCMultiFactor:      account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}},
+			SecondFactorOptional: true,
 		})
 	}
 	ruleOn := func(live *liveRules) func() {
-		return func() { live.edit(func(r *account.Rules) { r.RequireSecondFactor = true }) }
+		return func() { live.edit(func(r *account.Rules) { r.SecondFactorOptional = false }) }
 	}
 	withoutEvidence := map[string][]string{"amr": {"pwd"}}
 	t.Run("pending_create_rule_on_while_waiting", func(t *testing.T) {

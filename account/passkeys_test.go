@@ -209,7 +209,7 @@ func TestBeginRequestLimit(t *testing.T) {
 	for name, begin := range map[string]func(context.Context, *pkFixture, account.Client) error{"login": login} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			p := newPK(t, pwOptions{limiter: limited, rules: noSetupToken})
+			p := newPK(t, pwOptions{limiter: limited})
 			for i := range 2 {
 				if err := begin(t.Context(), p, localClient); err != nil {
 					t.Fatalf("begin %d = %v, want admitted", i+1, err)
@@ -402,53 +402,6 @@ func passkeysUnavailable(t *testing.T, wire func(*account.Config)) {
 	}
 }
 
-// TestPasskeysManagedWhileUnwired: with Config.Passkeys zero the stored
-// passkeys stay listable, renamable and removable, and deleting their user
-// deletes them.
-func TestPasskeysManagedWhileUnwired(t *testing.T) {
-	t.Parallel()
-	p := newPW(t, pwOptions{})
-	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-	kept, gone := addPasskey(t, p.mem, u, rpID), addPasskey(t, p.mem, u, rpID)
-	pr, _ := p.signedInVia(t, u, access.MethodPassword)
-	t.Run("list", func(t *testing.T) {
-		got, err := p.svc.Passkeys(t.Context(), pr)
-		if err != nil || len(got) != 2 {
-			t.Errorf("Passkeys while unwired = %d passkeys, %v; want both", len(got), err)
-		}
-	})
-	t.Run("rename", func(t *testing.T) {
-		if err := p.svc.RenamePasskey(t.Context(), pr, kept.ID, "laptop"); err != nil {
-			t.Fatalf("RenamePasskey while unwired = %v", err)
-		}
-		for _, pk := range passkeysOf(t, p.mem, u.ID) {
-			if pk.ID == kept.ID && pk.Name != "laptop" {
-				t.Errorf("stored name %q, want laptop", pk.Name)
-			}
-		}
-	})
-	t.Run("remove", func(t *testing.T) {
-		if err := p.svc.RemovePasskey(t.Context(), localClient, pr, gone.ID, account.SecondFactorProof{}); err != nil {
-			t.Fatalf("RemovePasskey while unwired = %v", err)
-		}
-		if got := passkeysOf(t, p.mem, u.ID); len(got) != 1 || got[0].ID != kept.ID {
-			t.Errorf("passkeys after the removal = %+v, want only %d", got, kept.ID)
-		}
-	})
-	t.Run("delete_cascade", func(t *testing.T) {
-		carol := passwordUser(t, p.mem, p.hasher, "carol", goodPassword)
-		addPasskey(t, p.mem, carol, rpID)
-		admin := mustUser(t, p.mem, "root", access.RoleAdmin)
-		adminPr, _ := p.signedInVia(t, admin, access.MethodPassword)
-		if err := p.svc.DeleteUser(t.Context(), adminPr, carol.ID); err != nil {
-			t.Fatalf("DeleteUser = %v", err)
-		}
-		if got := passkeysOf(t, p.mem, carol.ID); len(got) != 0 {
-			t.Errorf("carol's passkeys after DeleteUser = %+v, want none", got)
-		}
-	})
-}
-
 func TestPasskeySessionPrecondition(t *testing.T) {
 	t.Parallel()
 	p := newPK(t, pwOptions{})
@@ -547,31 +500,31 @@ func TestRemovePasskeyLastUsable(t *testing.T) {
 	}
 	t.Run("password_and_passkey", func(t *testing.T) {
 		t.Parallel()
-		e := setup(t, account.Rules{}, true)
+		e := setup(t, account.Rules{SecondFactorOptional: true}, true)
 		remove(t, e, addPasskey(t, e.p.mem, e.u, rpID).ID, nil)
 	})
 	t.Run("password_and_passkey_login_disabled", func(t *testing.T) {
 		t.Parallel()
-		e := setup(t, account.Rules{DisablePasswordLogin: true}, true)
+		e := setup(t, account.Rules{DisablePasswordLogin: true, SecondFactorOptional: true}, true)
 		remove(t, e, addPasskey(t, e.p.mem, e.u, rpID).ID, account.ErrLastMethod)
 	})
 	t.Run("two_usable_passkeys", func(t *testing.T) {
 		t.Parallel()
-		e := setup(t, account.Rules{}, false)
+		e := setup(t, account.Rules{SecondFactorOptional: true}, false)
 		first, second := addPasskey(t, e.p.mem, e.u, rpID), addPasskey(t, e.p.mem, e.u, rpID)
 		remove(t, e, first.ID, nil)
 		remove(t, e, second.ID, account.ErrLastMethod)
 	})
 	t.Run("usable_and_foreign", func(t *testing.T) {
 		t.Parallel()
-		e := setup(t, account.Rules{}, false)
+		e := setup(t, account.Rules{SecondFactorOptional: true}, false)
 		usable, foreign := addPasskey(t, e.p.mem, e.u, rpID), addPasskey(t, e.p.mem, e.u, foreignRP)
 		remove(t, e, usable.ID, account.ErrLastMethod)
-		remove(t, e, foreign.ID, nil)
+		remove(t, e, foreign.ID, account.ErrNotFound)
 	})
 	t.Run("passkey_of_another_user", func(t *testing.T) {
 		t.Parallel()
-		e := setup(t, account.Rules{}, true)
+		e := setup(t, account.Rules{SecondFactorOptional: true}, true)
 		addPasskey(t, e.p.mem, e.u, rpID)
 		bob := passwordUser(t, e.p.mem, e.p.hasher, "bob", goodPassword)
 		bobs := addPasskey(t, e.p.mem, bob, rpID)
@@ -582,7 +535,7 @@ func TestRemovePasskeyLastUsable(t *testing.T) {
 	})
 	t.Run("unknown_passkey_no_usable_method", func(t *testing.T) {
 		t.Parallel()
-		e := setup(t, account.Rules{}, false)
+		e := setup(t, account.Rules{SecondFactorOptional: true}, false)
 		foreign := addPasskey(t, e.p.mem, e.u, foreignRP)
 		remove(t, e, foreign.ID+1000, account.ErrNotFound)
 	})
@@ -665,8 +618,8 @@ func TestPasskeysAndSignals(t *testing.T) {
 		ids[i] = listed[i].Credential.ID
 	}
 	slices.Sort(ids)
-	if want := []int64{usable.ID, foreign.ID}; !slices.Equal(ids, want) {
-		t.Errorf("Passkeys = %v, want alice's own %v", ids, want)
+	if want := []int64{usable.ID}; !slices.Equal(ids, want) {
+		t.Errorf("Passkeys = %v, want alice's own %v under the relying party's ID, never %d of another", ids, want, foreign.ID)
 	}
 	sig := signalsOf(t, p.svc, pr)
 	acc := sig.AllAcceptedCredentials

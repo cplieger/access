@@ -78,7 +78,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 	t.Parallel()
 	t.Run("totp_enrolment", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		e, err := f.svc.BeginTOTP(t.Context(), pr)
@@ -98,7 +98,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 	// issues none.
 	t.Run("totp_replacement_keeps_the_code", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		old := sealTOTP(t, f.mem, f.sealer, u)
@@ -117,7 +117,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 	// a second factor; a second passkey finds the code held.
 	t.Run("first_usable_passkey", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
+		f := newSF(t, account.Rules{HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		first := accesstest.NewPasskeyDevice(t)
 		reg, err := registerWith(t, f, f.sessionPrincipal(t, u, time.Now()), first, account.SecondFactorProof{})
@@ -146,7 +146,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 	// rule, so with it off the passkey issues nothing.
 	t.Run("passkey_without_the_rule", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		reg, err := registerWith(t, f, f.sessionPrincipal(t, u, time.Now()), accesstest.NewPasskeyDevice(t), account.SecondFactorProof{})
 		if err != nil {
@@ -161,10 +161,10 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 		refusesPasskeys := func(_ context.Context, _ account.Tx, _ *access.User, m access.Method) bool {
 			return m != access.MethodPasskey
 		}
-		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
+		f := newSF(t, account.Rules{HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
-		f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, MethodUsable: refusesPasskeys})
+		f.set(account.Rules{HTTPSOrigin: testHTTPSOrigin, MethodUsable: refusesPasskeys})
 		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, f.origin, account.SecondFactorProof{})
 		if err != nil {
 			t.Fatalf("PasskeyRegisterBegin = %v", err)
@@ -179,7 +179,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 	// password and passkey held.
 	t.Run("first_password", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
+		f := newSF(t, account.Rules{HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u := passwordUser(t, f.mem, nil, "alice", "")
 		addPasskey(t, f.mem, u, rpID)
 		set, err := f.svc.SetPassword(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()), access.Secret{}, access.NewSecret(newPassword))
@@ -193,7 +193,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 	})
 	t.Run("first_password_with_a_code_held", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
+		f := newSF(t, account.Rules{HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u := passwordUser(t, f.mem, nil, "alice", "")
 		addPasskey(t, f.mem, u, rpID)
 		storeRecoveryCode(t, f.mem, u)
@@ -206,7 +206,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 	// A passkey under an old relying-party ID is not usable.
 	t.Run("first_password_beside_an_old_rp_passkey", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
+		f := newSF(t, account.Rules{HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u := passwordUser(t, f.mem, nil, "alice", "")
 		addPasskey(t, f.mem, u, "old.example.com")
 		set, err := f.svc.SetPassword(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()), access.Secret{}, access.NewSecret(newPassword))
@@ -217,7 +217,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 	})
 	t.Run("changed_password", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		sealTOTP(t, f.mem, f.sealer, u)
 		set, err := f.svc.SetPassword(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()), access.NewSecret(goodPassword), access.NewSecret(newPassword))
@@ -235,7 +235,7 @@ func TestRegenerateRecoveryCode(t *testing.T) {
 	t.Parallel()
 	setup := func(t *testing.T) (*sfFixture, *access.User, access.Principal, []byte) {
 		t.Helper()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		storeRecoveryCode(t, f.mem, u)
@@ -264,7 +264,7 @@ func TestRegenerateRecoveryCode(t *testing.T) {
 	})
 	t.Run("with_a_passkey", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
@@ -326,7 +326,7 @@ func TestRegenerateRecoveryCode(t *testing.T) {
 // TestMethodsRecoveryCode is MethodsView.recovery_code.
 func TestMethodsRecoveryCode(t *testing.T) {
 	t.Parallel()
-	f := newSF(t, account.Rules{}, pwOptions{})
+	f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	pr := f.sessionPrincipal(t, u, time.Now())
 	if me, err := f.svc.Me(t.Context(), pr); err != nil || me.Methods.RecoveryCode {
@@ -348,7 +348,7 @@ func TestEveryOwnerHoldsCodeOrTOTP(t *testing.T) {
 	t.Run("setup_with_totp", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, ruleOn, pwOptions{})
-		ticket := setupDraft(t, f, localClient, setupIn("owner"), access.MethodTOTP, access.MethodPasskey)
+		ticket := setupDraft(t, f, localClient, tokened(t, f.svc, setupIn("owner")), access.MethodTOTP, access.MethodPasskey)
 		if _, _, err := pendingEnrolTOTP(t, f, localClient, ticket); err != nil {
 			t.Fatalf("PendingTOTPFinish = %v", err)
 		}
@@ -359,7 +359,7 @@ func TestEveryOwnerHoldsCodeOrTOTP(t *testing.T) {
 	t.Run("setup_with_passkey", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, ruleOn, pwOptions{})
-		ticket := setupDraft(t, f, localClient, setupIn("owner"), access.MethodTOTP, access.MethodPasskey)
+		ticket := setupDraft(t, f, localClient, tokened(t, f.svc, setupIn("owner")), access.MethodTOTP, access.MethodPasskey)
 		got, err := pendingEnrolPasskey(t, f, localClient, ticket, accesstest.NewPasskeyDevice(t))
 		if err != nil {
 			t.Fatalf("PendingPasskeyFinish = %v", err)

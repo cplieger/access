@@ -20,6 +20,7 @@ type accountAPI interface {
 	ManageUsersScope() string
 	CreateKeysScope() string
 	RequireRecentAuth(p access.Principal) error
+	RequireRecentFullAuth(p access.Principal) error
 	RequireKeyScope(p access.Principal, scope string) error
 	RequireKeyPermission(p access.Principal, scope string) error
 
@@ -97,6 +98,7 @@ type accountAPI interface {
 	RevokeAnyAPIKey(ctx context.Context, a account.Actor, id int64) error
 	Tokens(ctx context.Context, p access.Principal) ([]account.ListedToken, error)
 	SecurityLog(ctx context.Context, p access.Principal, f account.LogFilter) (account.LogPage, error)
+	RecordRefusal(ctx context.Context, e access.AuditEvent) error
 }
 
 var _ accountAPI = (*account.Service)(nil)

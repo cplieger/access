@@ -17,7 +17,7 @@ import (
 func TestSecondFactorRuleEndsWeakSessionMounted(t *testing.T) {
 	t.Parallel()
 	on := &atomic.Bool{}
-	e := newEnv(t, with(totpOn, flag(on, func(r *account.Rules) { r.RequireSecondFactor, r.HTTPSOrigin = true, testOrigin })))
+	e := newEnv(t, with(totpOn, flag(on, func(r *account.Rules) { r.SecondFactorOptional, r.HTTPSOrigin = false, testOrigin })))
 	weak := e.aliceSession(t)
 	e.createUser(t, "bob", access.RoleUser)
 	strong := e.storedSession(t, "bob", 0, 0)

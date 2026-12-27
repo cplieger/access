@@ -9,11 +9,15 @@ import (
 )
 
 func serveOIDCStartSignIn(h *Handler, c *call) error {
-	authURL, err := h.acct.OIDCStart(c.client, c.w, c.r, queryOf[OIDCSignInQuery](c).Redirect)
+	req, err := decodeJSON[RedirectRequest](c.w, c.r)
 	if err != nil {
 		return err
 	}
-	c.redirect(authURL)
+	authURL, err := h.acct.OIDCStart(c.client, c.w, c.r, req.Redirect)
+	if err != nil {
+		return err
+	}
+	c.answer(OIDCStartResponse{URL: authURL})
 	return nil
 }
 

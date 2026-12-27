@@ -505,12 +505,12 @@ func TestAdminRelinkOIDC(t *testing.T) {
 		for _, ev := range f.events.all()[mark:] {
 			kinds = append(kinds, ev.Kind)
 		}
-		want := []account.EventKind{account.EventOIDCUnlinked, account.EventUserSessionsRevoked, account.EventTemporaryPasswordSet}
+		want := []account.EventKind{account.EventOIDCUnlinked, account.EventTemporaryPasswordSet, account.EventUserSessionsRevoked}
 		if !slices.Equal(kinds, want) {
 			t.Errorf("events = %v, want %v", kinds, want)
 		}
-		if ev := eventsOf(f.events, account.EventUserSessionsRevoked); len(ev) != 1 || !slices.Equal(ev[0].SessionIDs, []string{live.ID}) {
-			t.Errorf("user_sessions_revoked = %+v, want alice's one session", ev)
+		if ev := eventsOf(f.events, account.EventUserSessionsRevoked); len(ev) != 1 || !ev[0].AccountWide || !slices.Equal(ev[0].SessionIDs, []string{live.ID}) {
+			t.Errorf("user_sessions_revoked = %+v, want one account-wide end of alice's one session", ev)
 		}
 		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-new"), "alice", issued.Password.Reveal()); err != nil {
 			t.Fatalf("the admin link with the relink's secret = %v, want linked", err)
@@ -631,7 +631,7 @@ func TestAdminRelinkOIDC(t *testing.T) {
 				if err != nil {
 					t.Fatalf("ListAPIKeysByUserID: %v", err)
 				}
-				passkeys, err := f.mem.PasskeysByUserID(t.Context(), alice.ID)
+				passkeys, err := f.mem.PasskeysByUserID(t.Context(), alice.ID, rpID)
 				if err != nil {
 					t.Fatalf("PasskeysByUserID: %v", err)
 				}

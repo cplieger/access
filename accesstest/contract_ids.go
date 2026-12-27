@@ -17,36 +17,10 @@ import (
 // idsAndLineage: rule 17.
 func (c *contract) idsAndLineage(t *testing.T) {
 	t.Run("distinct", c.idsDistinct)
-	t.Run("never_reused_users", func(t *testing.T) {
-		s := c.store(t)
-		neverReused(t, func() int64 { return mustUser(t, s, fresh("user")).ID },
-			func(id int64) error { return s.DeleteUser(t.Context(), id) })
-	})
-	t.Run("never_reused_keys", func(t *testing.T) {
-		s := c.store(t)
-		u := mustUser(t, s, "holder")
-		neverReused(t, func() int64 { k := newKey(u.ID); mustKey(t, s, k); return k.ID },
-			func(id int64) error { return s.DeleteAPIKey(t.Context(), access.KeyRef{ID: id, UserID: u.ID}) })
-	})
-	t.Run("reopen_users", func(t *testing.T) {
-		c.needReopen(t, "rule 17")
-		c.neverReusedAcrossReopen(t, func(s account.Store) int64 { return mustUser(t, s, fresh("user")).ID },
-			func(s account.Store, id int64) error { return s.DeleteUser(t.Context(), id) })
-	})
-	t.Run("reopen_keys", func(t *testing.T) {
-		c.needReopen(t, "rule 17")
-		var holder int64
-		c.neverReusedAcrossReopen(t, func(s account.Store) int64 {
-			if holder == 0 {
-				holder = mustUser(t, s, "holder").ID
-			}
-			k := newKey(holder)
-			mustKey(t, s, k)
-			return k.ID
-		}, func(s account.Store, id int64) error {
-			return s.DeleteAPIKey(t.Context(), access.KeyRef{ID: id, UserID: holder})
-		})
-	})
+	t.Run("kept", c.idsKept)
+	t.Run("taken_users", c.takenUsers)
+	t.Run("taken_keys", c.takenKeys)
+	t.Run("deleted_accepted", c.deletedAccepted)
 	t.Run("lineage", c.lineage)
 	t.Run("attributions", c.attributions)
 }
@@ -58,13 +32,12 @@ func (c *contract) idsDistinct(t *testing.T) {
 	ids := map[string][]int64{}
 	err := s.Update(ctx, func(tx account.Tx) error {
 		clear(ids)
-		for i := range n {
-			u, k, p := newUser(fmt.Sprintf("bulk-%d", i)), newKey(holder.ID), newPasskey(holder.ID)
+		for range n {
+			p := newPasskey(holder.ID)
 			a := &access.KeyAttribution{At: epoch, Action: access.AttributionCreated, KeyLineage: []int64{1}, UserID: holder.ID}
-			if err := errors.Join(tx.CreateUser(ctx, u), tx.CreateAPIKey(ctx, k), tx.CreatePasskey(ctx, p), tx.CreateKeyAttribution(ctx, a)); err != nil {
+			if err := errors.Join(tx.CreatePasskey(ctx, p), tx.CreateKeyAttribution(ctx, a)); err != nil {
 				return err
 			}
-			ids["user"], ids["key"] = append(ids["user"], u.ID), append(ids["key"], k.ID)
 			ids["passkey"], ids["attribution"] = append(ids["passkey"], p.ID), append(ids["attribution"], a.ID)
 		}
 		return nil
@@ -80,54 +53,112 @@ func (c *contract) idsDistinct(t *testing.T) {
 	}
 }
 
-// neverReused creates three rows, deletes the highest, creates one, deletes
-// the lowest, creates one, deletes every row and creates one; no ID may come
-// back.
-func neverReused(t *testing.T, create func() int64, remove func(id int64) error) {
-	t.Helper()
-	seen := map[int64]bool{}
-	var live []int64
-	add := func() {
-		id := create()
-		if seen[id] {
-			t.Fatalf("ID %d assigned twice", id)
+// idsKept creates a user and a key at each end of [1, 2^53-1]; each reads
+// back under the ID it was given.
+func (c *contract) idsKept(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	for _, id := range []int64{1, maxID} {
+		u := newUser(fresh("kept"))
+		u.ID = id
+		if err := s.CreateUser(ctx, u); err != nil {
+			t.Fatalf("CreateUser(ID %d): %v", id, err)
 		}
-		seen[id] = true
-		live = append(live, id)
-		slices.Sort(live)
-	}
-	drop := func(i int) {
-		if err := remove(live[i]); err != nil {
-			t.Fatalf("delete %d: %v", live[i], err)
+		k := newKey(id)
+		k.ID = id
+		mustKey(t, s, k)
+		if u.ID != id || k.ID != id {
+			t.Errorf("create changed the given ID %d: user %d, key %d", id, u.ID, k.ID)
 		}
-		live = slices.Delete(live, i, i+1)
+		if got, found, err := s.UserByID(ctx, id); err != nil || !found || got.Username != u.Username {
+			t.Errorf("UserByID(%d) = (%v, %v, %v), want the user created under it", id, got, found, err)
+		}
+		if got, found, err := s.APIKeyByHash(ctx, k.KeyHash); err != nil || !found || got.ID != id || !slices.Equal(got.LineageIDs, []int64{id}) {
+			t.Errorf("APIKeyByHash = (%v, %v, %v), want key %d with LineageIDs [%d]", got, found, err, id, id)
+		}
 	}
-	add()
-	add()
-	add()
-	drop(len(live) - 1)
-	add()
-	drop(0)
-	add()
-	for len(live) > 0 {
-		drop(0)
-	}
-	add()
 }
 
-// neverReusedAcrossReopen creates two rows, deletes the higher, reopens the
-// store and creates one more, whose ID must differ from every ID assigned
-// before the reopen.
-func (c *contract) neverReusedAcrossReopen(t *testing.T, create func(s account.Store) int64, remove func(s account.Store, id int64) error) {
-	t.Helper()
-	s := c.store(t)
-	low, high := create(s), create(s)
-	if err := remove(s, high); err != nil {
-		t.Fatalf("delete %d: %v", high, err)
+// takenUsers creates a user under a live user's ID inside an Update: the
+// store answers ErrIDTaken and writes nothing, and the same Update then
+// creates it under another ID and commits.
+func (c *contract) takenUsers(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	held := mustUser(t, s, "held")
+	again := newUser("again")
+	again.ID = held.ID
+	err := s.Update(ctx, func(tx account.Tx) error {
+		if err := tx.CreateUser(ctx, again); !errors.Is(err, account.ErrIDTaken) {
+			t.Errorf("CreateUser under a live ID = %v, want ErrIDTaken", err)
+			return errContract
+		}
+		if _, found, err := tx.UserByUsername(ctx, again.Username); err != nil || found {
+			t.Errorf("after the refusal UserByUsername(%q) = (%t, %v), want not found", again.Username, found, err)
+		}
+		again.ID = orNewID(0)
+		return tx.CreateUser(ctx, again)
+	})
+	if err != nil {
+		t.Fatalf("Update after the refusal: %v", err)
 	}
-	s = c.reopen(t, "rule 17", s)
-	if next := create(s); next == low || next == high {
-		t.Errorf("after deleting ID %d and reopening, the next ID is %d, which the store assigned before the reopen", high, next)
+	for _, want := range []*access.User{held, again} {
+		if got, found, err := s.UserByID(ctx, want.ID); err != nil || !found || got.Username != want.Username {
+			t.Errorf("UserByID(%d) = (%v, %v, %v), want %q", want.ID, got, found, err, want.Username)
+		}
+	}
+}
+
+// takenKeys is takenUsers for a key: the refused key keeps the LineageIDs it
+// was given and its hash finds nothing.
+func (c *contract) takenKeys(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	u := mustUser(t, s, "holder")
+	held := newKey(u.ID)
+	mustKey(t, s, held)
+	again := newKey(u.ID)
+	again.ID, again.LineageIDs = held.ID, []int64{41}
+	err := s.Update(ctx, func(tx account.Tx) error {
+		if err := tx.CreateAPIKey(ctx, again); !errors.Is(err, account.ErrIDTaken) {
+			t.Errorf("CreateAPIKey under a live ID = %v, want ErrIDTaken", err)
+			return errContract
+		}
+		if !slices.Equal(again.LineageIDs, []int64{41}) {
+			t.Errorf("the refused key's LineageIDs = %v, want [41]", again.LineageIDs)
+		}
+		if _, found, err := tx.APIKeyByHash(ctx, again.KeyHash); err != nil || found {
+			t.Errorf("after the refusal APIKeyByHash = (%t, %v), want not found", found, err)
+		}
+		again.ID = orNewID(0)
+		return tx.CreateAPIKey(ctx, again)
+	})
+	if err != nil {
+		t.Fatalf("Update after the refusal: %v", err)
+	}
+	for _, want := range []*access.Key{held, again} {
+		if got, found, err := s.APIKeyByHash(ctx, want.KeyHash); err != nil || !found || got.ID != want.ID {
+			t.Errorf("APIKeyByHash(key %d) = (%v, %v, %v), want it stored", want.ID, got, found, err)
+		}
+	}
+}
+
+// deletedAccepted creates a user and a key under the IDs of a deleted user
+// and a deleted key: the store keeps no record of deleted IDs.
+func (c *contract) deletedAccepted(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	holder := mustUser(t, s, "holder")
+	gone, key := mustUser(t, s, "gone"), newKey(holder.ID)
+	mustKey(t, s, key)
+	if err := errors.Join(s.DeleteUser(ctx, gone.ID), s.DeleteAPIKey(ctx, access.KeyRef{ID: key.ID, UserID: holder.ID})); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	next := newUser("next")
+	next.ID = gone.ID
+	if err := s.CreateUser(ctx, next); err != nil {
+		t.Errorf("CreateUser under a deleted user's ID = %v, want nil", err)
+	}
+	nextKey := newKey(holder.ID)
+	nextKey.ID = key.ID
+	if err := s.CreateAPIKey(ctx, nextKey); err != nil {
+		t.Errorf("CreateAPIKey under a deleted key's ID = %v, want nil", err)
 	}
 }
 
@@ -215,7 +246,7 @@ func (c *contract) attributions(t *testing.T) {
 
 // expectList fails unless ListKeyAttributions returns exactly want, in
 // order, with ascending IDs.
-func expectList(t *testing.T, s account.Store, when string, want []access.KeyAttribution) {
+func expectList(t *testing.T, s DirectStore, when string, want []access.KeyAttribution) {
 	t.Helper()
 	got, err := s.ListKeyAttributions(t.Context())
 	if err != nil || len(got) != len(want) {
@@ -254,7 +285,7 @@ func (c *contract) concurrency(t *testing.T) {
 
 type worker struct {
 	ctx      context.Context
-	s        account.Store
+	s        DirectStore
 	u        *access.User
 	rng      *rand.Rand
 	sessions []*access.Session
@@ -377,7 +408,7 @@ type seeded struct {
 	token   access.OneTimeToken
 }
 
-func seedRows(t *testing.T, s account.Store) *seeded {
+func seedRows(t *testing.T, s DirectStore) *seeded {
 	t.Helper()
 	sd := &seeded{user: mustUser(t, s, fresh("context"))}
 	sd.session, sd.passkey, sd.key = newSession(sd.user.ID, epoch), newPasskey(sd.user.ID), newKey(sd.user.ID)
@@ -412,7 +443,7 @@ func checkContextErr(t *testing.T, name string, err error) {
 	}
 }
 
-func sweeperCalls(s account.Store) []namedCall {
+func sweeperCalls(s DirectStore) []namedCall {
 	timeouts := access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}
 	return []namedCall{
 		{func(ctx context.Context) error {
@@ -462,6 +493,14 @@ func perUserCalls(tx account.Tx, sd *seeded) []namedCall {
 		{func(ctx context.Context) error { _, _, err := tx.TemporaryPasswordByUserID(ctx, id); return err }, "TemporaryPasswordByUserID"},
 		{func(ctx context.Context) error { return tx.SetSSOMode(ctx, account.SSOForLinked) }, "SetSSOMode"},
 		{func(ctx context.Context) error { _, _, err := tx.SSOMode(ctx); return err }, "SSOMode"},
+		{func(ctx context.Context) error {
+			return tx.SetSessionPolicy(ctx, account.SessionPolicy{Timeouts: access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}})
+		}, "SetSessionPolicy"},
+		{func(ctx context.Context) error { _, _, err := tx.SessionPolicy(ctx); return err }, "SessionPolicy"},
+		{func(ctx context.Context) error {
+			return tx.SetInstall(ctx, account.Install{Epoch: "ctx", KeyID: "ctx"})
+		}, "SetInstall"},
+		{func(ctx context.Context) error { _, _, err := tx.Install(ctx); return err }, "Install"},
 	}
 }
 
@@ -488,7 +527,10 @@ func credentialCalls(tx account.Tx, sd *seeded) []namedCall {
 	kref := access.KeyRef{ID: sd.key.ID, UserID: sd.user.ID}
 	return []namedCall{
 		{func(ctx context.Context) error { return tx.CreatePasskey(ctx, newPasskey(sd.user.ID)) }, "CreatePasskey"},
-		{func(ctx context.Context) error { _, err := tx.PasskeysByUserID(ctx, sd.user.ID); return err }, "PasskeysByUserID"},
+		{func(ctx context.Context) error {
+			_, err := tx.PasskeysByUserID(ctx, sd.user.ID, contractRPID)
+			return err
+		}, "PasskeysByUserID"},
 		{func(ctx context.Context) error {
 			return tx.UpdatePasskeyAfterLogin(ctx, sd.user.ID, sd.passkey.CredentialID, access.PasskeyLoginUpdate{At: epoch, RawFlags: 0x05})
 		}, "UpdatePasskeyAfterLogin"},
@@ -507,8 +549,11 @@ func credentialCalls(tx account.Tx, sd *seeded) []namedCall {
 	}
 }
 
+// ctxFailure names the failure record rule 18's calls write and delete.
+const ctxFailure = "ctx"
+
 func recordCalls(tx account.Tx, sd *seeded) []namedCall {
-	ref := account.FailureRef{Name: "ctx", Method: access.MethodPassword}
+	ref := account.FailureRef{Name: ctxFailure, Method: access.MethodPassword}
 	purposes := []access.TokenPurpose{access.PurposeInvite}
 	return []namedCall{
 		{func(ctx context.Context) error {
@@ -540,10 +585,10 @@ func deleteCalls(tx account.Tx, sd *seeded) []namedCall {
 		}, "DeleteOneTimeTokens"},
 		{func(ctx context.Context) error { _, err := tx.DeleteOneTimeTokensIssuedBy(ctx, []int64{7}); return err }, "DeleteOneTimeTokensIssuedBy"},
 		{func(ctx context.Context) error {
-			return tx.DeleteAuthFailure(ctx, account.FailureRef{Name: "ctx", Method: access.MethodPassword})
+			return tx.DeleteAuthFailure(ctx, account.FailureRef{Name: ctxFailure, Method: access.MethodPassword})
 		}, "DeleteAuthFailure"},
 		{func(ctx context.Context) error {
-			return tx.DeleteAuthFailures(ctx, "ctx", []access.Method{access.MethodPassword})
+			return tx.DeleteAuthFailures(ctx, ctxFailure, []access.Method{access.MethodPassword})
 		}, "DeleteAuthFailures"},
 		{func(ctx context.Context) error { _, err := tx.PruneAuthFailures(ctx, nil); return err }, "PruneAuthFailures"},
 		{func(ctx context.Context) error { return tx.DeleteSession(ctx, refOf(sd.session)) }, "DeleteSession"},

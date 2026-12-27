@@ -30,6 +30,7 @@ func usableFixture(t *testing.T) *pwFixture {
 			return account.Rules{
 				DisablePasswordLogin: true,
 				MethodUsable:         func(context.Context, account.Tx, *access.User, access.Method) bool { return false },
+				SecondFactorOptional: true,
 			}
 		},
 		edit: func(c *account.Config) {
@@ -65,7 +66,7 @@ func (h heldMethods) user(t *testing.T, p *pwFixture) *access.User {
 func TestUsableMethods(t *testing.T) {
 	t.Parallel()
 	full := heldMethods{password: true, passkeys: []string{rpID, rpID, foreignRP}, issuer: usableIssuer}
-	state := account.MethodState{RPID: rpID, OIDCIssuer: usableIssuer}
+	state := account.MethodState{RPID: rpID, OIDCIssuer: usableIssuer, Rules: account.Rules{SecondFactorOptional: true}}
 	all := access.MethodAvailability{PasskeyCount: 2, HasPassword: true, OIDCEnabled: true, OIDCLinked: true}
 	locked := func(contexts ...bool) func(*testing.T, *pwFixture, *access.User) {
 		return func(t *testing.T, p *pwFixture, u *access.User) {
@@ -197,7 +198,7 @@ func TestUsableMethodsReadsThroughTx(t *testing.T) {
 			defer mu.Unlock()
 			calls = append(calls, call{ctx: ctx, tx: tx, user: *u})
 			return true
-		}},
+		}, SecondFactorOptional: true},
 	}
 	p := usableFixture(t)
 	u := heldMethods{password: true, passkeys: []string{rpID}, issuer: usableIssuer}.user(t, p)
@@ -276,11 +277,11 @@ func (f failingTx) UserByID(ctx context.Context, id int64) (*access.User, bool, 
 	return f.Tx.UserByID(ctx, id)
 }
 
-func (f failingTx) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {
+func (f failingTx) PasskeysByUserID(ctx context.Context, userID int64, rpID string) ([]access.PasskeyCredential, error) {
 	if f.fail == "passkeys" {
 		return nil, errRead
 	}
-	return f.Tx.PasskeysByUserID(ctx, userID)
+	return f.Tx.PasskeysByUserID(ctx, userID, rpID)
 }
 
 func (f failingTx) AuthFailure(ctx context.Context, ref account.FailureRef) (account.FailureCount, bool, error) {
@@ -292,7 +293,7 @@ func (f failingTx) AuthFailure(ctx context.Context, ref account.FailureRef) (acc
 
 func TestUsableMethodsRefusals(t *testing.T) {
 	t.Parallel()
-	state := account.MethodState{RPID: rpID, OIDCIssuer: usableIssuer}
+	state := account.MethodState{RPID: rpID, OIDCIssuer: usableIssuer, Rules: account.Rules{SecondFactorOptional: true}}
 	cases := []struct {
 		call func(*testing.T, *pwFixture, *access.User) error
 		want error

@@ -363,6 +363,12 @@ func (s stubAccount) Tokens(ctx context.Context, p access.Principal) ([]account.
 	return stubbed(s, "Tokens", func() ([]account.ListedToken, error) { return s.accountAPI.Tokens(ctx, p) })
 }
 
+// RecordRefusal is never stubbed, and its store calls are not the refused
+// request's own: it runs without the census mark.
+func (s stubAccount) RecordRefusal(ctx context.Context, e access.AuditEvent) error {
+	return s.accountAPI.RecordRefusal(context.WithValue(ctx, censusMark{}, nil), e)
+}
+
 func (s stubAccount) SecurityLog(ctx context.Context, p access.Principal, f account.LogFilter) (account.LogPage, error) {
 	return stubbed(s, "SecurityLog", func() (account.LogPage, error) { return s.accountAPI.SecurityLog(ctx, p, f) })
 }

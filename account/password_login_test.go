@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/capture"
 	"github.com/cplieger/access/internal/failreason"
@@ -67,7 +68,7 @@ func debugs(rec *capture.Recorder, msg string) int {
 
 func storedUser(t *testing.T, s account.Store, id int64) *access.User {
 	t.Helper()
-	u, found, err := s.UserByID(t.Context(), id)
+	u, found, err := accesstest.Direct(s).UserByID(t.Context(), id)
 	if err != nil || !found {
 		t.Fatalf("UserByID(%d) = %v, %v", id, found, err)
 	}
@@ -76,7 +77,7 @@ func storedUser(t *testing.T, s account.Store, id int64) *access.User {
 
 func sessionsOf(t *testing.T, s account.Store, userID int64) []access.Session {
 	t.Helper()
-	ss, err := s.SessionsByUserID(t.Context(), userID)
+	ss, err := accesstest.Direct(s).SessionsByUserID(t.Context(), userID)
 	if err != nil {
 		t.Fatalf("SessionsByUserID: %v", err)
 	}

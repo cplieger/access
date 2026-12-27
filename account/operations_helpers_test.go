@@ -72,7 +72,6 @@ func newOpWorld(t *testing.T, o worldOptions) *opWorld {
 	w := &opWorld{fs: newFaultStore(), devs: map[int64]*accesstest.PasskeyDevice{}, client: localClient, sealer: access.NewEphemeralSealer()}
 	rules := func() account.Rules {
 		r := keyRules()
-		r.SetupTokenRequired = tokenless
 		r.Provisioning = account.Provisioning{Enabled: true}
 		r.Registration = account.RegistrationOpen
 		if o.rules != nil {
@@ -272,13 +271,17 @@ func (w *opWorld) setCredentialTicket(t *testing.T, c account.Client) access.Sec
 func recoveryEvents(alice int64, in account.SignedIn, ended []string) []account.Event {
 	actor := account.EventActor{UserID: alice, SessionID: in.Session.ID}
 	evs := []account.Event{
-		{Kind: account.EventTOTPRemoved, UserID: alice, Actor: actor},
 		{Kind: account.EventRecoveryCodeUsed, UserID: alice, Actor: actor},
-	}
-	if len(ended) > 0 {
-		evs = append(evs, account.Event{Kind: account.EventUserSessionsRevoked, UserID: alice, SessionIDs: ended, Actor: actor})
+		{Kind: account.EventTOTPRemoved, UserID: alice, Actor: actor},
+		accountEnd(alice, ended, "", actor),
 	}
 	return evs
+}
+
+// accountEnd is the account-wide end of userID's sessions ended, keeping
+// kept, by actor.
+func accountEnd(userID int64, ended []string, kept string, actor account.EventActor) account.Event {
+	return account.Event{Kind: account.EventUserSessionsRevoked, UserID: userID, SessionIDs: ended, AccountWide: true, KeptSessionID: kept, Actor: actor}
 }
 
 // opCall is one arranged call: run makes it, and want, read after it
@@ -356,6 +359,13 @@ func publicOperations() []operation {
 		{name: "State", class: classPublic, transport: plainAllowed, readOnly: true, prep: func(_ *testing.T, w *opWorld, _ access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.State(ctx, w.client); return err }, want: none}
 		}},
+		{name: "RecordRefusal", class: classPublic, transport: plainAllowed, prep: func(_ *testing.T, w *opWorld, _ access.Principal) opCall {
+			e := access.AuditEvent{Kind: "login.failure", Reason: "invalid_credentials", Method: access.MethodPassword, IP: localClient.IP().String()}
+			return opCall{
+				run:  func(ctx context.Context) error { return w.svc.RecordRefusal(ctx, e) },
+				want: events(account.Event{Kind: account.EventRefused, Refusal: "login.failure", Method: access.MethodPassword}),
+			}
+		}},
 		{name: "IssueSetupToken", class: classOutOfBand, transport: plainAllowed, empty: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			a := w.actor(p)
 			return opCall{
@@ -365,9 +375,10 @@ func publicOperations() []operation {
 		}},
 		{name: "SetupWithPassword", class: classPublic, transport: plainRefused, empty: true, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			var in account.SignedIn
+			setup := tokened(t, w.svc, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)})
 			return opCall{
 				run: func(ctx context.Context) (err error) {
-					in, err = completed(w.svc.SetupWithPassword(ctx, w.client, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}))
+					in, err = completed(w.svc.SetupWithPassword(ctx, w.client, setup))
 					return err
 				},
 				want: func() []account.Event { return setupEvents(in, access.MethodPassword) },
@@ -511,7 +522,7 @@ func publicOperations() []operation {
 					return err
 				},
 				want: func() []account.Event {
-					pks, _ := w.mem.PasskeysByUserID(t.Context(), w.alice.ID)
+					pks, _ := w.mem.PasskeysByUserID(t.Context(), w.alice.ID, rpID)
 					var added int64
 					for _, pk := range pks {
 						added = max(added, pk.ID)
@@ -554,7 +565,7 @@ func publicOperations() []operation {
 					return err
 				},
 				want: func() []account.Event {
-					pks, _ := w.mem.PasskeysByUserID(t.Context(), w.alice.ID)
+					pks, _ := w.mem.PasskeysByUserID(t.Context(), w.alice.ID, rpID)
 					var added int64
 					for _, pk := range pks {
 						added = max(added, pk.ID)
@@ -847,7 +858,7 @@ func sessionOperations() []operation {
 			k := w.storedKey(t, u, "read")
 			return opCall{
 				run:  func(ctx context.Context) error { return w.svc.RevokeAPIKey(ctx, p, k.ID) },
-				want: events(account.Event{Kind: account.EventKeyRevoked, UserID: u.ID, KeyID: k.ID, Actor: actorOf(p)}),
+				want: events(account.Event{Kind: account.EventKeyRevoked, UserID: u.ID, KeyID: k.ID, KeyLabel: k.Label, Actor: actorOf(p)}),
 			}
 		}},
 	}
@@ -864,11 +875,10 @@ func recentOperations() []operation {
 					return err
 				},
 				want: func() []account.Event {
-					evs := []account.Event{{Kind: account.EventPasswordChanged, UserID: u.ID, Method: access.MethodPassword, Actor: actorOf(p)}}
-					if len(others) > 0 {
-						evs = append(evs, account.Event{Kind: account.EventUserSessionsRevoked, UserID: u.ID, SessionIDs: others, Actor: actorOf(p)})
+					return []account.Event{
+						{Kind: account.EventPasswordChanged, UserID: u.ID, Method: access.MethodPassword, Actor: actorOf(p)},
+						accountEnd(u.ID, others, p.SessionID, actorOf(p)),
 					}
-					return evs
 				},
 			}
 		}},
@@ -957,7 +967,7 @@ func recentOperations() []operation {
 			others := w.otherSessions(t, u, p.SessionID)
 			return opCall{
 				run:  func(ctx context.Context) error { return w.svc.RevokeOtherSessions(ctx, p) },
-				want: events(account.Event{Kind: account.EventUserSessionsRevoked, UserID: u.ID, SessionIDs: others, Actor: actorOf(p)}),
+				want: events(accountEnd(u.ID, others, p.SessionID, actorOf(p))),
 			}
 		}},
 		{name: "LinkPendingOIDC", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
@@ -980,7 +990,7 @@ func recentOperations() []operation {
 					_, err := w.svc.RotateAPIKey(ctx, account.As(p), k.ID)
 					return err
 				},
-				want: events(account.Event{Kind: account.EventKeyRotated, UserID: u.ID, KeyID: k.ID, Actor: actorOf(p)}),
+				want: events(account.Event{Kind: account.EventKeyRotated, UserID: u.ID, KeyID: k.ID, KeyLabel: k.Label, Actor: actorOf(p)}),
 			}
 		}},
 		{name: "UnlinkOIDC", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
@@ -1013,7 +1023,7 @@ func adminOperations() []operation {
 			return opCall{
 				actor: actorOf(p),
 				run:   func(ctx context.Context) error { return w.svc.RevokeAnyAPIKey(ctx, account.As(p), k.ID) },
-				want:  events(account.Event{Kind: account.EventKeyRevoked, UserID: w.alice.ID, KeyID: k.ID, Actor: actorOf(p)}),
+				want:  events(account.Event{Kind: account.EventKeyRevoked, UserID: w.alice.ID, KeyID: k.ID, KeyLabel: k.Label, Actor: actorOf(p)}),
 			}
 		}},
 		{name: "CreateUser", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpCreateUser}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
@@ -1038,7 +1048,7 @@ func adminOperations() []operation {
 					_, err := w.svc.UpdateUser(ctx, p, target.ID, account.UserChange{Enabled: new(false)})
 					return err
 				},
-				want: events(account.Event{Kind: account.EventUserDisabled, UserID: target.ID, Actor: actorOf(p)}),
+				want: events(account.Event{Kind: account.EventUserDisabled, UserID: target.ID, Actor: actorOf(p)}, accountEnd(target.ID, nil, "", actorOf(p))),
 			}
 		}},
 		{name: "SSO", class: classPublic, transport: plainAllowed, readOnly: true, prep: func(_ *testing.T, w *opWorld, _ access.Principal) opCall {
@@ -1061,8 +1071,8 @@ func adminOperations() []operation {
 				actor: actorOf(p), target: u.ID,
 				run: func(ctx context.Context) error { return w.svc.ApplySSO(ctx, account.As(p), account.SSOAlongside) },
 				want: events(
-					account.Event{Kind: account.EventTemporaryPasswordWithdrawn, UserID: u.ID, Actor: actorOf(p)},
 					account.Event{Kind: account.EventSSOModeChanged, SSOMode: account.SSOAlongside, PreviousSSOMode: account.SSOOnly, Actor: actorOf(p)},
+					account.Event{Kind: account.EventTemporaryPasswordWithdrawn, UserID: u.ID, Actor: actorOf(p)},
 				),
 			}
 		}},
@@ -1092,7 +1102,7 @@ func adminOperations() []operation {
 			return opCall{
 				actor: actorOf(p), target: target.ID,
 				run:  func(ctx context.Context) error { return w.svc.DeleteUser(ctx, p, target.ID) },
-				want: events(account.Event{Kind: account.EventUserDeleted, UserID: target.ID, Actor: actorOf(p)}),
+				want: events(account.Event{Kind: account.EventUserDeleted, UserID: target.ID, Actor: actorOf(p)}, accountEnd(target.ID, nil, "", actorOf(p))),
 			}
 		}},
 		{name: "AdminUnlinkOIDC", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpUnlinkOIDC}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
@@ -1101,7 +1111,7 @@ func adminOperations() []operation {
 			return opCall{
 				actor: actorOf(p), target: target.ID,
 				run:  func(ctx context.Context) error { return w.svc.AdminUnlinkOIDC(ctx, account.As(p), target.ID) },
-				want: events(account.Event{Kind: account.EventOIDCUnlinked, UserID: target.ID, Actor: actorOf(p)}),
+				want: events(account.Event{Kind: account.EventOIDCUnlinked, UserID: target.ID, Actor: actorOf(p)}, accountEnd(target.ID, nil, "", actorOf(p))),
 			}
 		}},
 		{name: "AdminRelinkOIDC", class: classOutOfBand, transport: plainAllowed, asks: []account.Operation{account.OpUnlinkOIDC, account.OpSetTemporaryPassword}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
@@ -1117,6 +1127,7 @@ func adminOperations() []operation {
 				want: events(
 					account.Event{Kind: account.EventOIDCUnlinked, UserID: target.ID, Actor: account.EventActorOf(a)},
 					account.Event{Kind: account.EventTemporaryPasswordSet, UserID: target.ID, Actor: account.EventActorOf(a)},
+					accountEnd(target.ID, nil, "", account.EventActorOf(a)),
 				),
 			}
 		}},
@@ -1129,7 +1140,7 @@ func adminOperations() []operation {
 					_, err := w.svc.SetTemporaryPassword(ctx, a, target.ID, account.TemporaryPasswordOptions{})
 					return err
 				},
-				want: events(account.Event{Kind: account.EventTemporaryPasswordSet, UserID: target.ID, Actor: account.EventActorOf(a)}),
+				want: events(account.Event{Kind: account.EventTemporaryPasswordSet, UserID: target.ID, Actor: account.EventActorOf(a)}, accountEnd(target.ID, nil, "", account.EventActorOf(a))),
 			}
 		}},
 		{name: "ResetSecondFactor", class: classOutOfBand, transport: plainAllowed, asks: []account.Operation{account.OpResetSecondFactor}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
@@ -1138,8 +1149,11 @@ func adminOperations() []operation {
 			storeTOTP(t, w.mem, target)
 			return opCall{
 				actor: account.EventActorOf(a), target: target.ID,
-				run:  func(ctx context.Context) error { return w.svc.ResetSecondFactor(ctx, a, target.ID) },
-				want: events(account.Event{Kind: account.EventSecondFactorReset, UserID: target.ID, Actor: account.EventActorOf(a)}),
+				run: func(ctx context.Context) error {
+					_, err := w.svc.ResetSecondFactor(ctx, a, target.ID)
+					return err
+				},
+				want: events(account.Event{Kind: account.EventSecondFactorReset, UserID: target.ID, Actor: account.EventActorOf(a)}, accountEnd(target.ID, nil, "", account.EventActorOf(a))),
 			}
 		}},
 		{name: "CreateInvite", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpInvite}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
@@ -1166,7 +1180,7 @@ func adminOperations() []operation {
 					return err
 				},
 				want: func() []account.Event {
-					return []account.Event{{Kind: account.EventKeyMinted, UserID: u.ID, KeyID: created.Key.ID, Actor: actorOf(p)}}
+					return []account.Event{{Kind: account.EventKeyMinted, UserID: u.ID, KeyID: created.Key.ID, KeyLabel: created.Key.Label, Actor: actorOf(p)}}
 				},
 			}
 		}},

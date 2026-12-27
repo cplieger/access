@@ -22,7 +22,7 @@ import (
 func TestPendingProofBothBounds(t *testing.T) {
 	t.Parallel()
 	id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "subject-b"}
-	long := func() account.Rules { return account.Rules{RecentAuth: 30 * time.Minute} }
+	long := func() account.Rules { return account.Rules{RecentAuth: 30 * time.Minute, SecondFactorOptional: true} }
 	// world is a clocked fixture over a faultStore under rules, with alice
 	// holding a password.
 	world := func(t *testing.T, rules func() account.Rules, edit func(*account.Config)) (*oidcFixture, *testClock, *faultStore, *access.User) {

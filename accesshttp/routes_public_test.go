@@ -99,17 +99,11 @@ func TestRouteAuthState(t *testing.T) {
 }
 
 func TestRouteAuthSetupPassword(t *testing.T) {
-	t.Run("success", func(t *testing.T) {
-		e := newEnv(t, envOptions{})
-		e.requireLoggedIn(t, do(e.route(t, "authSetupPassword"), e.post(t, "authSetupPassword", setupPasswordBody(t, ""))), "owner")
-		if u := e.user(t, "owner"); u.Role != access.RoleAdmin {
-			t.Errorf("role %s, want admin", u.Role)
-		}
-	})
-	t.Run("with_token", func(t *testing.T) {
-		e := newEnv(t, tokenRequired)
-		e.requireLoggedIn(t, do(e.route(t, "authSetupPassword"), e.post(t, "authSetupPassword", setupPasswordBody(t, e.setupToken(t)))), "owner")
-	})
+	e := newEnv(t, envOptions{})
+	e.requireLoggedIn(t, do(e.route(t, "authSetupPassword"), e.post(t, "authSetupPassword", setupPasswordBody(t, e.setupToken(t)))), "owner")
+	if u := e.user(t, "owner"); u.Role != access.RoleAdmin {
+		t.Errorf("role %s, want admin", u.Role)
+	}
 }
 
 func TestRouteAuthLoginPassword(t *testing.T) {
@@ -281,7 +275,7 @@ func (c *tokenCounting) AcceptInviteOIDCBegin(ctx context.Context, cl account.Cl
 
 func TestTokenOnlyInBody(t *testing.T) {
 	counting := &tokenCounting{}
-	e := newEnv(t, with(passkeys, tokenRequired, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { counting.accountAPI = s; return counting }}))
+	e := newEnv(t, with(passkeys, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { counting.accountAPI = s; return counting }}))
 	setupToken := e.setupToken(t)
 	inviteToken := e.invite(t)
 	bodies := map[string]string{
@@ -331,8 +325,8 @@ func TestRefusedAdmissionHashesNothing(t *testing.T) {
 	}{
 		{"login_rate_limited", limited, "authLoginPassword", func(t *testing.T, e *env) string { e.spendAttempt(t); return signInBody(t, "alice") }, true, access.CodeRateLimited},
 		{"login_admitted", limited, "authLoginPassword", func(t *testing.T, _ *env) string { return signInBody(t, "alice") }, false, access.CodeBusy},
-		{"setup_token_missing", tokenRequired, "authSetupPassword", func(t *testing.T, _ *env) string { return setupPasswordBody(t, "") }, true, access.CodeSetupTokenRequired},
-		{"setup_rate_limited", limited, "authSetupPassword", func(t *testing.T, e *env) string { e.spendAttempt(t); return setupPasswordBody(t, "") }, true, access.CodeRateLimited},
+		{"setup_token_missing", envOptions{}, "authSetupPassword", func(t *testing.T, _ *env) string { return setupPasswordBody(t, "") }, true, access.CodeSetupTokenRequired},
+		{"setup_rate_limited", limited, "authSetupPassword", func(t *testing.T, e *env) string { e.spendAttempt(t); return setupPasswordBody(t, e.setupToken(t)) }, true, access.CodeRateLimited},
 		{"invite_token_invalid", envOptions{}, "authInviteAcceptPassword", func(t *testing.T, _ *env) string {
 			return inviteBody(t, access.NewSecret("not-an-invite"), testPassword)
 		}, true, access.CodeTokenInvalid},

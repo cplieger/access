@@ -18,7 +18,7 @@ const (
 
 // SetupPassword is the input of SetupWithPassword.
 type SetupPassword struct {
-	Token    access.Secret // zero when the setup rule asks for none
+	Token    access.Secret
 	Password access.Secret
 	Username string
 }
@@ -52,13 +52,18 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) { //nolint
 	if err != nil {
 		return State{}, err
 	}
-	n, err := s.store.UserCount(ctx)
-	if err != nil {
-		return State{}, storeErr(err)
-	}
-	mode, err := storedMode(ctx, s.store)
-	if err != nil {
-		return State{}, storeErr(err)
+	var (
+		n    int
+		mode SSOMode
+	)
+	if err := s.view(ctx, func(tx Tx) (err error) {
+		if n, err = tx.UserCount(ctx); err != nil {
+			return err
+		}
+		mode, err = storedMode(ctx, tx)
+		return err
+	}); err != nil {
+		return State{}, err
 	}
 	st := State{SetupRequired: n == 0, Secure: c.Secure, SSO: mode, TOTP: s.totpOn(r), Registration: r.Registration}
 	if mode == SSOOnly || st.SetupRequired {
@@ -125,12 +130,12 @@ func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duratio
 }
 
 // SetupWithPassword creates the first account, an admin and an owner, and
-// signs it in, or under Rules.RequireSecondFactor answers a Pending
-// NextEnrol whose finish creates it. Every refusal but the Policy's
-// (OpCreateUser, ViaSetup) runs before the hash: access.ErrHTTPSRequired
-// for a plain c, the user count, the token SetupTokenRequired
-// asks for (nil: always), the username and password rules, the IP limiter.
-// A concurrent setup that won is ErrSetupComplete or access.ErrTokenInvalid,
+// signs it in, or under the second-factor rule answers a Pending
+// NextEnrol whose finish creates it. Before the hash and any write it
+// refuses a plain c, a store with users, a missing (ErrSetupTokenRequired)
+// or invalid token, the name rule, an owner lacking the break-glass path
+// (ReasonOwnerNeedsBreakGlass), the password rules and the IP limiter. A
+// concurrent setup that won is ErrSetupComplete or access.ErrTokenInvalid,
 // and a backend error leaves the token usable.
 func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassword) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
 	r, err := s.beginOver(c.Secure)
@@ -144,12 +149,12 @@ func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassw
 	)
 	checks := func() error {
 		var checkErr error
-		if spend, username, checkErr = s.setupChecks(ctx, r, c, in.Token, in.Username); checkErr != nil {
+		if spend, username, checkErr = s.setupChecks(ctx, r, in.Token, in.Username); checkErr != nil {
 			return checkErr
 		}
 		return s.checkPassword(ctx, r, username, in.Password)
 	}
-	if r.RequireSecondFactor {
+	if !r.SecondFactorOptional {
 		return s.passwordDraft(ctx, r, c, in.Password, func() (access.User, draftOf, error) {
 			if err := checks(); err != nil {
 				return access.User{}, draftOf{}, err
@@ -171,7 +176,7 @@ func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassw
 		},
 		in: func(tx Tx) (*access.User, error) {
 			user := base
-			return &user, s.createFirstUser(ctx, tx, spend, &user)
+			return &user, s.createFirstUser(ctx, tx, r, spend, &user)
 		},
 		announce: announceCreated,
 	})
@@ -189,7 +194,7 @@ func (s *Service) firstAccount(username string) access.User {
 // creation that signs the new user in, or makes it wait for approval (sess
 // nil).
 func announceCreated(j *journal, u *access.User, sess *access.Session) {
-	j.add(Event{Kind: EventUserCreated, At: createdAt(u, sess), UserID: u.ID, Role: u.Role})
+	j.leadCreated(Event{Kind: EventUserCreated, At: createdAt(u, sess), UserID: u.ID, Role: u.Role}, u)
 }
 
 // createdAt is when a creation's sign-in made sess, or made u for one with
@@ -202,68 +207,44 @@ func createdAt(u *access.User, sess *access.Session) time.Time {
 }
 
 // setupChecks runs setup steps 1 to 3, the refusals that need neither a
-// hash nor a ceremony: the user count, the token when the rule asks for
-// one, then the username rule. It returns the hash of the token setup must
-// spend, zero when the rule asks for none, and the canonical username.
-func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token access.Secret, name string) (spend access.Hash, username string, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
-	n, err := s.store.UserCount(ctx)
+// hash nor a ceremony: the user count, the token, the username rule, then
+// the owner's break-glass path. It returns the hash of the token setup must
+// spend and the canonical username.
+func (s *Service) setupChecks(ctx context.Context, r opRules, token access.Secret, name string) (spend access.Hash, username string, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	n, err := read(ctx, s, func(tx Tx) (int, error) { return tx.UserCount(ctx) })
 	if err != nil {
-		return access.Hash{}, "", storeErr(err)
+		return access.Hash{}, "", err
 	}
 	if n != 0 {
 		return access.Hash{}, "", ErrSetupComplete
 	}
-	if tokenAsked(ctx, r, c) {
-		if tokErr := s.peekSetupToken(ctx, token); tokErr != nil {
-			return access.Hash{}, "", tokErr
-		}
-		spend = tokenHash(token)
+	if tokErr := s.peekSetupToken(ctx, token); tokErr != nil {
+		return access.Hash{}, "", tokErr
 	}
 	if username, err = canonicalUsername(name); err != nil {
 		return access.Hash{}, "", err
 	}
-	return spend, username, nil
-}
-
-// tokenAsked reports whether r's setup rule asks c for a setup token: always
-// while Rules.SetupTokenRequired is nil.
-func tokenAsked(ctx context.Context, r opRules, c Client) bool { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
-	return r.SetupTokenRequired == nil || r.SetupTokenRequired(ctx, c)
-}
-
-// tokenlessSetupHolds is a deferred setup finish's recheck of its begin's
-// setup rule: a setup begun with no token (spend zero) is
-// ErrSetupTokenRequired once the rule asks c, the finish's client, for one.
-// A finish carrying the hash of the token its begin verified spends that
-// token instead.
-func tokenlessSetupHolds(ctx context.Context, r opRules, c Client, spend access.Hash) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
-	if spend.IsZero() && tokenAsked(ctx, r, c) {
-		return ErrSetupTokenRequired
+	owner := s.firstAccount(username)
+	if err := s.view(ctx, func(tx Tx) error { return s.requireSetupPathIn(ctx, tx, r, &owner) }); err != nil {
+		return access.Hash{}, "", err
 	}
-	return nil
-}
-
-// draftSetupHolds is tokenlessSetupHolds for the enrolment finish of
-// entry, a setup draft's ticket; nil for every other ticket.
-func draftSetupHolds(ctx context.Context, r opRules, c Client, entry *pending) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
-	if d := entry.ticket.draft; d != nil && d.via == ViaSetup {
-		return tokenlessSetupHolds(ctx, r, c, d.token)
-	}
-	return nil
+	return tokenHash(token), username, nil
 }
 
 // createFirstUser is setup step 7 inside tx, up to the session
-// createSession writes: spend the setup token whose hash is spend (none
-// when zero), ask the Policy (OpCreateUser, ViaSetup), then create user
-// through CreateInitialUser.
-func (s *Service) createFirstUser(ctx context.Context, tx Tx, spend access.Hash, user *access.User) error {
-	if !spend.IsZero() {
-		if err := spendSetupToken(ctx, tx, spend, s.now()); err != nil {
-			return err
-		}
-	}
+// createSession writes: ask the Policy (OpCreateUser, ViaSetup) and check
+// the owner's break-glass path under r before any write, spend the setup
+// token whose hash is spend, then create user, flagged owner, through
+// CreateInitialUser.
+func (s *Service) createFirstUser(ctx context.Context, tx Tx, r opRules, spend access.Hash, user *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaSetup, Role: access.RoleAdmin}); err != nil {
 		return refuse(err)
+	}
+	if err := s.requireSetupPathIn(ctx, tx, r, user); err != nil {
+		return err
+	}
+	if err := spendSetupToken(ctx, tx, spend, s.now()); err != nil {
+		return err
 	}
 	return s.createUser(ctx, tx, user, tx.CreateInitialUser, ErrSetupComplete)
 }
@@ -290,9 +271,9 @@ func (s *Service) peekSetupToken(ctx context.Context, token access.Secret) error
 		return ErrSetupTokenRequired
 	}
 	hash := tokenHash(token)
-	tok, found, err := s.store.OneTimeTokenByHash(ctx, hash)
+	tok, found, err := lookup(ctx, s, func(tx Tx) (access.OneTimeToken, bool, error) { return tx.OneTimeTokenByHash(ctx, hash) })
 	if err != nil {
-		return storeErr(err)
+		return err
 	}
 	if !found || !tok.Hash.Equal(hash) || tok.Purpose != access.PurposeSetup || !tok.ExpiresAt.After(s.now()) {
 		return access.ErrTokenInvalid

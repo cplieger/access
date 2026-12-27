@@ -3,6 +3,7 @@ package account_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -22,7 +23,7 @@ var errFault = errors.New("faultstore: injected fault")
 // option is off until set, and the setters may be called while operations
 // run.
 type faultStore struct {
-	mem *accesstest.MemStore
+	mem accesstest.DirectStore
 	// faultTx serves the single calls outside Update, with update 0.
 	faultTx
 	beforeUpdate func(ctx context.Context, n int) // runs as an Update starts
@@ -46,8 +47,8 @@ type faultStore struct {
 	failNamed    atomic.Pointer[string] // the next write of this name inside an Update fails
 	namedSkip    atomic.Int64           // writes of failNamed's name that pass before it fails
 	refuseNamed  atomic.Pointer[namedRefusal]
-	failApplied  atomic.Bool // the next Update publishes, then returns errFault
-	honourCtx    atomic.Bool // an Update whose ctx has ended returns its error
+	failApplied  atomic.Pointer[error] // the next Update publishes, then returns this error
+	honourCtx    atomic.Bool           // an Update whose ctx has ended returns its error
 	grouping     atomic.Bool
 	msTimes      atomic.Bool            // PutAuthFailure keeps LockedAt to the millisecond, as rule 11 allows
 	reRuns       atomic.Bool            // every Update runs fn once and rolls it back before the run it keeps
@@ -75,7 +76,7 @@ type commitRecord struct {
 }
 
 func newFaultStore() *faultStore {
-	s := &faultStore{mem: accesstest.NewMemStore()}
+	s := &faultStore{mem: accesstest.Direct(accesstest.NewMemStore())}
 	s.faultTx = faultTx{inner: s.mem, s: s}
 	return s
 }
@@ -118,7 +119,15 @@ func (s *faultStore) panicWrite(n int) {
 
 // failAfterApply makes the next Update publish its writes and then return
 // errFault (rule 10).
-func (s *faultStore) failAfterApply() { s.failApplied.Store(true) }
+func (s *faultStore) failAfterApply() { s.afterApply(errFault) }
+
+// unknownAfterApply makes the next Update publish its writes and then
+// answer that it cannot tell whether they committed.
+func (s *faultStore) unknownAfterApply() {
+	s.afterApply(fmt.Errorf("faultstore: commit lost: %w", account.ErrOutcomeUnknown))
+}
+
+func (s *faultStore) afterApply(err error) { s.failApplied.Store(&err) }
 
 // group makes concurrent Updates share one commit, collected for delay.
 func (s *faultStore) group(delay time.Duration) {
@@ -291,8 +300,8 @@ func (s *faultStore) Update(ctx context.Context, fn func(account.Tx) error) erro
 	if d := time.Duration(s.publishDelay.Load()); d > 0 {
 		time.Sleep(d) // a durable medium's publish
 	}
-	if s.failApplied.Swap(false) {
-		return errFault
+	if err := s.failApplied.Swap(nil); err != nil {
+		return *err
 	}
 	return nil
 }
@@ -443,6 +452,12 @@ func (s *faultStore) scrub(keys ...*access.Key) {
 	}
 }
 
+// View runs fn on the MemStore's snapshot behind a faultTx of update 0, so
+// its reads record as the single reads outside an Update they replace.
+func (s *faultStore) View(ctx context.Context, fn func(account.Tx) error) error {
+	return s.mem.View(ctx, func(tx account.Tx) error { return fn(&faultTx{inner: tx, s: s}) })
+}
+
 func (s *faultStore) CleanupExpiredSessions(ctx context.Context, now time.Time, timeouts access.SessionTimeouts, limit int) ([]access.SessionRef, error) {
 	s.record(storeCall{ctx: ctx, name: "CleanupExpiredSessions"})
 	return s.mem.CleanupExpiredSessions(ctx, now, timeouts, limit)
@@ -480,7 +495,7 @@ func (t *faultTx) CreateUser(ctx context.Context, user *access.User) error {
 }
 
 func (t *faultTx) CreateInitialUser(ctx context.Context, user *access.User) error {
-	if err := t.s.write(ctx, t.update, "CreateInitialUser", ""); err != nil {
+	if err := t.s.write(ctx, t.update, "CreateInitialUser", ownerArg(user)); err != nil {
 		return err
 	}
 	return t.inner.CreateInitialUser(ctx, user)
@@ -507,11 +522,14 @@ func (t *faultTx) ListUsers(ctx context.Context) ([]access.User, error) {
 }
 
 func (t *faultTx) UpdateUser(ctx context.Context, user *access.User) error {
-	if err := t.s.write(ctx, t.update, "UpdateUser", ""); err != nil {
+	if err := t.s.write(ctx, t.update, "UpdateUser", ownerArg(user)); err != nil {
 		return err
 	}
 	return t.inner.UpdateUser(ctx, user)
 }
+
+// ownerArg is a user write's recorded arg: the owner flag it writes.
+func ownerArg(u *access.User) string { return fmt.Sprintf("owner=%t", u.Owner) }
 
 func (t *faultTx) DeleteUser(ctx context.Context, id int64) error {
 	if err := t.s.write(ctx, t.update, "DeleteUser", ""); err != nil {
@@ -593,9 +611,9 @@ func (t *faultTx) CreatePasskey(ctx context.Context, cred *access.PasskeyCredent
 	return t.inner.CreatePasskey(ctx, cred)
 }
 
-func (t *faultTx) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {
+func (t *faultTx) PasskeysByUserID(ctx context.Context, userID int64, rpID string) ([]access.PasskeyCredential, error) {
 	t.s.read(ctx, t.update, "PasskeysByUserID", "")
-	return t.inner.PasskeysByUserID(ctx, userID)
+	return t.inner.PasskeysByUserID(ctx, userID, rpID)
 }
 
 func (t *faultTx) UpdatePasskeyAfterLogin(ctx context.Context, userID int64, credID []byte, upd access.PasskeyLoginUpdate) error {
@@ -817,6 +835,34 @@ func (t *faultTx) SetSSOMode(ctx context.Context, mode account.SSOMode) error {
 	return t.inner.SetSSOMode(ctx, mode)
 }
 
+func (t *faultTx) SessionPolicy(ctx context.Context) (p account.SessionPolicy, set bool, err error) {
+	if err = t.s.refusableRead(ctx, t.update, "SessionPolicy"); err != nil {
+		return p, false, err
+	}
+	return t.inner.SessionPolicy(ctx)
+}
+
+func (t *faultTx) SetSessionPolicy(ctx context.Context, p account.SessionPolicy) error {
+	if err := t.s.write(ctx, t.update, "SetSessionPolicy", ""); err != nil {
+		return err
+	}
+	return t.inner.SetSessionPolicy(ctx, p)
+}
+
+func (t *faultTx) Install(ctx context.Context) (rec account.Install, set bool, err error) {
+	if err = t.s.refusableRead(ctx, t.update, "Install"); err != nil {
+		return rec, false, err
+	}
+	return t.inner.Install(ctx)
+}
+
+func (t *faultTx) SetInstall(ctx context.Context, rec account.Install) error {
+	if err := t.s.write(ctx, t.update, "SetInstall", ""); err != nil {
+		return err
+	}
+	return t.inner.SetInstall(ctx, rec)
+}
+
 func (t *faultTx) CreateKeyAttribution(ctx context.Context, a *access.KeyAttribution) error {
 	if err := t.s.write(ctx, t.update, "CreateKeyAttribution", ""); err != nil {
 		return err
@@ -906,6 +952,20 @@ func (t *faultTx) LogStats(ctx context.Context) ([]account.LogClassStats, error)
 		return nil, err
 	}
 	return t.inner.LogStats(ctx)
+}
+
+func (t *faultTx) LogHead(ctx context.Context) (uint64, error) {
+	if err := t.s.refusableRead(ctx, t.update, "LogHead"); err != nil {
+		return 0, err
+	}
+	return t.inner.LogHead(ctx)
+}
+
+func (t *faultTx) EndHead(ctx context.Context) (uint64, error) {
+	if err := t.s.refusableRead(ctx, t.update, "EndHead"); err != nil {
+		return 0, err
+	}
+	return t.inner.EndHead(ctx)
 }
 
 func TestFaultStore(t *testing.T) {

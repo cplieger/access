@@ -24,7 +24,10 @@ func ssoScenarios() map[scenarioKey]scenario {
 			e.rootSession(t)
 			return e.at(t, name, "", b, e.sessionCookie(t, "alice"))
 		}}
-		out[scenarioKey{name, access.CodeUnavailable}] = closing(envOptions{}, byRoot(name, b))
+		out[scenarioKey{name, access.CodeUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
+			e.useIdP(t, accesstest.IdPOptions{}, nil)
+			return byRoot(name, b)(t, e)
+		})
 		out[scenarioKey{name, access.CodeOIDCUnavailable}] = scenario{opts: unwired, arrange: byRoot(name, b)}
 	}
 	// An unknown mode is account.ErrUnknownSSOMode, which carries no reason.

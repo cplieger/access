@@ -3,20 +3,22 @@ package account
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
 )
 
-// heldRows is a Tx whose only read is a user's stored passkeys.
+// heldRows is a Tx whose only read is a user's stored passkeys, those of
+// the relying party asked for (rule 30).
 type heldRows struct {
 	Tx
 	rows []access.PasskeyCredential
 }
 
-func (h heldRows) PasskeysByUserID(context.Context, int64) ([]access.PasskeyCredential, error) {
-	return h.rows, nil
+func (h heldRows) PasskeysByUserID(_ context.Context, _ int64, rpID string) ([]access.PasskeyCredential, error) {
+	return slices.DeleteFunc(slices.Clone(h.rows), func(pk access.PasskeyCredential) bool { return pk.RPID != rpID }), nil
 }
 
 // WebAuthn Level 3 §7.2: the assertion verified against one credential

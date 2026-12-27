@@ -84,9 +84,9 @@ func (a *recordingAccount) RemovePassword(_ context.Context, _ account.Client, _
 	return account.Issued{}, nil
 }
 
-func newService(t *testing.T) (*account.Service, *access.Authenticator, *accesstest.MemStore) {
+func newService(t *testing.T) (*account.Service, *access.Authenticator, accesstest.DirectStore) {
 	t.Helper()
-	mem := accesstest.NewMemStore()
+	mem := accesstest.Direct(accesstest.NewMemStore())
 	authn, err := access.New(mem, access.Config{})
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +104,7 @@ func newService(t *testing.T) (*account.Service, *access.Authenticator, *accesst
 	t.Cleanup(func() { _ = limiter.Shutdown(context.Background()) })
 	svc, err := account.New(t.Context(), account.Config{
 		Store: mem, Policy: account.RolePolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
-		Rules:      func() account.Rules { return account.Rules{} },
+		Rules:      func() account.Rules { return account.Rules{SecondFactorOptional: true} },
 		FailureKey: []byte("accesshttp-test-failure-key-32by"),
 	})
 	if err != nil {

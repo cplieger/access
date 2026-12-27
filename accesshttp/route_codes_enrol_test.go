@@ -104,7 +104,7 @@ func (p laterPolicy) Authorize(ctx context.Context, d account.Decision) error {
 // setupDraftTicket is a password setup's draft ticket under the rule.
 func (e *env) setupDraftTicket(t testing.TB) string {
 	t.Helper()
-	out, err := e.svc.SetupWithPassword(t.Context(), account.Client{Secure: true}, account.SetupPassword{Username: "owner", Password: access.NewSecret(testPassword)})
+	out, err := e.svc.SetupWithPassword(t.Context(), account.Client{Secure: true}, account.SetupPassword{Token: access.NewSecret(e.setupToken(t)), Username: "owner", Password: access.NewSecret(testPassword)})
 	if err != nil || out.Pending == nil {
 		t.Fatalf("SetupWithPassword = %v, want a draft", err)
 	}
@@ -142,10 +142,6 @@ func addDraftFinishScenarios(out map[scenarioKey]scenario) {
 		}}
 		out[scenarioKey{route, access.CodeUsernameTaken}] = scenario{opts: with(draftRule, registration(account.RegistrationOpen)), arrange: func(t *testing.T, e *env) *http.Request {
 			return finishOf(t, e, e.registrationDraftTicket(t), func() { e.createUser(t, "carol", access.RoleUser) })
-		}}
-		asked := &atomic.Bool{}
-		out[scenarioKey{route, access.CodeSetupTokenRequired}] = scenario{opts: with(draftRule, laterToken(asked)), arrange: func(t *testing.T, e *env) *http.Request {
-			return finishOf(t, e, e.setupDraftTicket(t), func() { asked.Store(true) })
 		}}
 		out[scenarioKey{route, access.CodeSSOOnly}] = scenario{opts: draftRule, arrange: func(t *testing.T, e *env) *http.Request {
 			return finishOf(t, e, e.inviteDraftTicket(t), func() {

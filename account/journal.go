@@ -46,7 +46,11 @@ type journal struct {
 	keys     map[int64]shown
 	made     *shown // the session the run created; nil for none
 	ua       string // the origin's userAgent
+	// newUsers holds the users the run created, by ID, whose NoticesSeen
+	// append sets from their EventUserCreated.
+	newUsers map[int64]*access.User
 	entries  []LogEntry
+	led      int // the index of the entry lead added; -1 for none
 }
 
 // change runs fn in one Store.Update as a logged change made by o. Each run
@@ -55,8 +59,8 @@ type journal struct {
 // then, and trims their classes to their caps, so a delete in fn never
 // blanks an actor and the order of add and created inside fn does not
 // matter. After the commit it dispatches each entry's Event, Seq set, in Seq
-// order. An append or trim error rolls the change back and is answered like
-// any store error.
+// order, and records the change on ctx's ChangeRecord. An append or trim
+// error rolls the change back and is answered like any store error.
 func (s *Service) change(ctx context.Context, o origin, fn func(tx Tx, j *journal) error) error { //nolint:gocritic // hugeParam: the change's one origin
 	j := &journal{s: s}
 	err := s.update(ctx, func(tx Tx) error {
@@ -73,13 +77,16 @@ func (s *Service) change(ctx context.Context, o origin, fn func(tx Tx, j *journa
 	if err != nil {
 		return err
 	}
+	if rec := changeRecordOf(ctx); rec != nil && len(j.entries) > 0 {
+		rec.id.Store(j.entries[0].Event.Change)
+	}
 	s.dispatch(j.entries)
 	return nil
 }
 
 func (j *journal) reset(ip netip.Addr) {
-	j.sessions, j.keys = map[string]shown{}, map[int64]shown{}
-	j.made, j.entries, j.ip = nil, nil, ip
+	j.sessions, j.keys, j.newUsers = map[string]shown{}, map[int64]shown{}, map[int64]*access.User{}
+	j.made, j.entries, j.ip, j.led = nil, nil, ip, -1
 }
 
 // cacheActor caches a session actor's record before fn runs, as empty when
@@ -105,6 +112,32 @@ func (j *journal) cacheActor(ctx context.Context, tx Tx, a Actor) error { //noli
 // the change's address.
 func (j *journal) add(ev Event) { //nolint:gocritic // hugeParam: each event is built for this one call
 	j.record(ev, classOf(ev.Kind), "", j.s.stamp())
+}
+
+// lead adds ev as the change's leading entry, the operation's own kind,
+// which append writes first whatever the run added before it; with no
+// lead, the first entry added leads.
+func (j *journal) lead(ev Event) { //nolint:gocritic // hugeParam: as add
+	j.led = len(j.entries)
+	j.add(ev)
+}
+
+// leadUnlessLed is lead for an entry that leads only an operation that set
+// no lead of its own: a sign-in's or step-up's, which follows the
+// user_created or recovery_code_used of the operation that made it.
+func (j *journal) leadUnlessLed(ev Event) { //nolint:gocritic // hugeParam: as add
+	if j.led >= 0 {
+		j.add(ev)
+		return
+	}
+	j.lead(ev)
+}
+
+// leadCreated leads with u's EventUserCreated, ev, so append can set u's
+// NoticesSeen to that entry's Seq.
+func (j *journal) leadCreated(ev Event, u *access.User) { //nolint:gocritic // hugeParam: as add
+	j.newUsers[u.ID] = u
+	j.lead(ev)
 }
 
 // addDetail is add with a library detail (a LogDetail constant).
@@ -136,9 +169,16 @@ func (j *journal) actorSession(sess *access.Session) {
 // fails and rolls back rather than store an entry without its snapshot.
 var errUnlogged = errors.New("account: log entry incomplete")
 
-// append resolves every entry's snapshot, then appends the entries in add
-// order, each getting its Seq, and trims their classes.
+// append resolves every entry's snapshot, moves the lead to the front, then
+// appends the entries in that order, each getting its Seq and the lead's as
+// its Change, with ctx's change tag on the lead, writes each created user's
+// NoticesSeen, and trims their classes.
 func (j *journal) append(ctx context.Context, tx Tx) error {
+	if j.led > 0 {
+		lead := j.entries[j.led]
+		copy(j.entries[1:j.led+1], j.entries[:j.led])
+		j.entries[0] = lead
+	}
 	for i := range j.entries {
 		e := &j.entries[i]
 		sh, ok := j.snapshot(e.Event.Actor)
@@ -148,11 +188,44 @@ func (j *journal) append(ctx context.Context, tx Tx) error {
 		e.ActorLabel, e.ActorUserAgent, e.ActorKeySuffix = sh.label, sh.userAgent, sh.keySuffix
 	}
 	for i := range j.entries {
-		if err := tx.AppendLog(ctx, &j.entries[i]); err != nil {
+		e := &j.entries[i]
+		if i == 0 {
+			e.Tag = changeTagOf(ctx)
+		} else {
+			e.Event.Change = j.entries[0].Event.Change
+		}
+		if err := tx.AppendLog(ctx, e); err != nil {
+			return err
+		}
+		if err := j.noticesSeen(ctx, tx, &e.Event); err != nil {
 			return err
 		}
 	}
 	return j.s.trimLog(ctx, tx, j.entries)
+}
+
+// noticesSeen sets the NoticesSeen of the user an appended EventUserCreated
+// created, in tx and on the run's copy leadCreated holds, to ev's Seq, so
+// the account's own creation is never a notice to it; any other kind is a
+// no-op. The stored user is re-read, since the run may have written it
+// again after creating it.
+func (j *journal) noticesSeen(ctx context.Context, tx Tx, ev *Event) error {
+	if ev.Kind != EventUserCreated {
+		return nil
+	}
+	u, ok := j.newUsers[ev.UserID]
+	if !ok {
+		return fmt.Errorf("%w: %s without leadCreated", errUnlogged, ev.Kind)
+	}
+	stored, found, err := tx.UserByID(ctx, ev.UserID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("%w: %s of a user the change did not store", errUnlogged, ev.Kind)
+	}
+	stored.NoticesSeen, u.NoticesSeen = ev.Seq, ev.Seq
+	return tx.UpdateUser(ctx, stored)
 }
 
 // trimLog removes, from each class entries were just appended to, its

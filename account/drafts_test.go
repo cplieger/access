@@ -11,8 +11,8 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// ruleOn is Rules.RequireSecondFactor with setup asking for no token.
-var ruleOn = account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, SetupTokenRequired: tokenless}
+// ruleOn is the second-factor rule.
+var ruleOn = account.Rules{HTTPSOrigin: testHTTPSOrigin}
 
 // refusePasskeys is a Rules.MethodUsable that refuses passkeys alone.
 func refusePasskeys(_ context.Context, _ account.Tx, _ *access.User, m access.Method) bool {
@@ -49,7 +49,7 @@ func setupIn(name string) account.SetupPassword {
 // requireNoUsers fails when s holds any account.
 func requireNoUsers(t *testing.T, s account.Store) {
 	t.Helper()
-	if n, err := s.UserCount(t.Context()); err != nil || n != 0 {
+	if n, err := accesstest.Direct(s).UserCount(t.Context()); err != nil || n != 0 {
 		t.Fatalf("users = %d, %v; want no account", n, err)
 	}
 }
@@ -57,7 +57,7 @@ func requireNoUsers(t *testing.T, s account.Store) {
 // tokenLive reports whether the token hash names is stored and unexpired.
 func tokenLive(t testing.TB, s account.Store, hash access.Hash) bool {
 	t.Helper()
-	tok, found, err := s.OneTimeTokenByHash(t.Context(), hash)
+	tok, found, err := accesstest.Direct(s).OneTimeTokenByHash(t.Context(), hash)
 	if err != nil {
 		t.Fatalf("OneTimeTokenByHash: %v", err)
 	}
@@ -71,9 +71,7 @@ func TestSetupDraft(t *testing.T) {
 	t.Parallel()
 	t.Run("pends_and_spends_nothing", func(t *testing.T) {
 		t.Parallel()
-		r := ruleOn
-		r.SetupTokenRequired = nil
-		f := newSF(t, r, pwOptions{})
+		f := newSF(t, ruleOn, pwOptions{})
 		tok, err := f.svc.IssueSetupToken(t.Context(), account.OutOfBand("cli"), 0)
 		if err != nil {
 			t.Fatalf("IssueSetupToken: %v", err)
@@ -91,9 +89,7 @@ func TestSetupDraft(t *testing.T) {
 	})
 	t.Run("totp_finish_creates_the_owner", func(t *testing.T) {
 		t.Parallel()
-		r := ruleOn
-		r.SetupTokenRequired = nil
-		f := newSF(t, r, pwOptions{})
+		f := newSF(t, ruleOn, pwOptions{})
 		tok, err := f.svc.IssueSetupToken(t.Context(), account.OutOfBand("cli"), 0)
 		if err != nil {
 			t.Fatalf("IssueSetupToken: %v", err)
@@ -133,7 +129,7 @@ func TestSetupDraft(t *testing.T) {
 	t.Run("passkey_finish_creates_the_owner", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, ruleOn, pwOptions{})
-		ticket := setupDraft(t, f, localClient, setupIn("owner"), access.MethodTOTP, access.MethodPasskey)
+		ticket := setupDraft(t, f, localClient, tokened(t, f.svc, setupIn("owner")), access.MethodTOTP, access.MethodPasskey)
 		got, err := pendingEnrolPasskey(t, f, localClient, ticket, accesstest.NewPasskeyDevice(t))
 		if err != nil {
 			t.Fatalf("PendingPasskeyFinish = %v", err)
@@ -141,7 +137,7 @@ func TestSetupDraft(t *testing.T) {
 		if u := got.User; u == nil || !u.Owner || u.Role != access.RoleAdmin {
 			t.Fatalf("the created user = %+v, want the admin owner", got.User)
 		}
-		if keys, _ := f.mem.PasskeysByUserID(t.Context(), got.User.ID); len(keys) != 1 {
+		if keys, _ := f.mem.PasskeysByUserID(t.Context(), got.User.ID, rpID); len(keys) != 1 {
 			t.Errorf("passkeys = %d, want the one the finish registered", len(keys))
 		}
 		if got.RecoveryCode.IsZero() {
@@ -150,9 +146,7 @@ func TestSetupDraft(t *testing.T) {
 	})
 	t.Run("abandoned_leaves_the_token_usable", func(t *testing.T) {
 		t.Parallel()
-		r := ruleOn
-		r.SetupTokenRequired = nil
-		f := newSF(t, r, pwOptions{})
+		f := newSF(t, ruleOn, pwOptions{})
 		tok, err := f.svc.IssueSetupToken(t.Context(), account.OutOfBand("cli"), 0)
 		if err != nil {
 			t.Fatalf("IssueSetupToken: %v", err)
@@ -160,7 +154,7 @@ func TestSetupDraft(t *testing.T) {
 		in := setupIn("owner")
 		in.Token = tok
 		setupDraft(t, f, localClient, in, access.MethodTOTP, access.MethodPasskey)
-		f.set(account.Rules{})
+		f.set(account.Rules{SecondFactorOptional: true})
 		if _, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, in)); err != nil {
 			t.Fatalf("setup with the abandoned draft's token = %v, want signed in", err)
 		}
@@ -168,13 +162,16 @@ func TestSetupDraft(t *testing.T) {
 	t.Run("setup_completed_since_the_draft", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, ruleOn, pwOptions{})
-		draft := setupDraft(t, f, localClient, setupIn("first"), access.MethodTOTP, access.MethodPasskey)
-		f.set(account.Rules{SetupTokenRequired: tokenless})
-		if _, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, setupIn("second"))); err != nil {
+		first := tokened(t, f.svc, setupIn("first"))
+		draft := setupDraft(t, f, localClient, first, access.MethodTOTP, access.MethodPasskey)
+		f.set(account.Rules{SecondFactorOptional: true})
+		second := setupIn("second")
+		second.Token = first.Token
+		if _, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, second)); err != nil {
 			t.Fatalf("setup with the rule off = %v, want signed in", err)
 		}
-		if _, _, err := pendingEnrolTOTP(t, f, localClient, draft); !errors.Is(err, account.ErrSetupComplete) {
-			t.Fatalf("the draft's finish = %v, want ErrSetupComplete", err)
+		if _, _, err := pendingEnrolTOTP(t, f, localClient, draft); !errors.Is(err, access.ErrTokenInvalid) {
+			t.Fatalf("the draft's finish = %v, want access.ErrTokenInvalid (its token spent)", err)
 		}
 		if n, _ := f.mem.UserCount(t.Context()); n != 1 || usernameTakenIn(t, f.mem, "first") {
 			t.Errorf("users = %d, want the direct setup's only", n)
@@ -202,16 +199,17 @@ func TestSetupDraft(t *testing.T) {
 		r := ruleOn
 		r.MethodUsable = refusePasskeys
 		f := newSF(t, r, pwOptions{})
-		setupDraft(t, f, localClient, setupIn("owner"), access.MethodTOTP)
+		setupDraft(t, f, localClient, tokened(t, f.svc, setupIn("owner")), access.MethodTOTP)
 	})
+	// With no enrolment method the owner could never hold the break-glass
+	// path, so setup refuses before any ticket.
 	t.Run("no_usable_method", func(t *testing.T) {
 		t.Parallel()
 		r := ruleOn
 		r.MethodUsable, r.DisableTOTP = refusePasskeys, true
 		f := newSF(t, r, pwOptions{})
-		if _, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner")); !errors.Is(err, account.ErrNoUsableMethod) {
-			t.Fatalf("setup with no enrolment method = %v, want ErrNoUsableMethod", err)
-		}
+		_, err := f.svc.SetupWithPassword(t.Context(), localClient, tokened(t, f.svc, setupIn("owner")))
+		wantOwnerPathRefusal(t, err)
 		requireNoUsers(t, f.mem)
 		if n := account.PendingOf(f.svc).Len(); n != 0 {
 			t.Errorf("pending entries = %d, want no ticket", n)
@@ -219,8 +217,8 @@ func TestSetupDraft(t *testing.T) {
 	})
 	t.Run("guard: rule_off_signs_in", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{SetupTokenRequired: tokenless}, pwOptions{})
-		got, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner")))
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
+		got, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, tokened(t, f.svc, setupIn("owner"))))
 		if err != nil || got.User == nil || !got.User.Owner {
 			t.Fatalf("setup with the rule off = %+v, %v; want the owner signed in", got.User, err)
 		}
@@ -299,7 +297,7 @@ func TestInviteDraft(t *testing.T) {
 		f, p := inviteWorld(t, ruleOn)
 		inv := f.invite(t, p, access.RoleUser)
 		draft := inviteDraft(t, f, inv)
-		f.set(account.Rules{})
+		f.set(account.Rules{SecondFactorOptional: true})
 		if _, err := completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})); err != nil {
 			t.Fatalf("accepting the invite with the rule off = %v, want signed in", err)
 		}
@@ -330,7 +328,7 @@ func TestInviteDraft(t *testing.T) {
 	})
 	t.Run("guard: rule_off_signs_in", func(t *testing.T) {
 		t.Parallel()
-		f, p := inviteWorld(t, account.Rules{})
+		f, p := inviteWorld(t, account.Rules{SecondFactorOptional: true})
 		inv := f.invite(t, p, access.RoleUser)
 		got, err := completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)}))
 		if err != nil || got.User == nil || got.User.Username != "newcomer" {
@@ -341,7 +339,7 @@ func TestInviteDraft(t *testing.T) {
 
 func usernameTakenIn(t *testing.T, s account.Store, name string) bool {
 	t.Helper()
-	_, found, err := s.UserByUsername(t.Context(), name)
+	_, found, err := accesstest.Direct(s).UserByUsername(t.Context(), name)
 	if err != nil {
 		t.Fatalf("UserByUsername: %v", err)
 	}
@@ -363,19 +361,19 @@ func TestCheckSecondFactorReady(t *testing.T) {
 		ssoOff bool // the stored mode SSOOnly keeps the admin dormant
 		ok     bool
 	}{
-		{name: "no_factor"},
-		{name: "usable_totp", has: held{totp: true}, ok: true},
-		{name: "usable_passkey", has: held{passkey: true}, ok: true},
-		{name: "totp_turned_off", rules: account.Rules{DisableTOTP: true}, has: held{totp: true}},
-		{name: "passkey_under_an_old_rp", has: held{oldPasskey: true}},
-		{name: "passkeys_refused", rules: account.Rules{MethodUsable: refusePasskeys}, has: held{passkey: true}},
-		{name: "plain_request", has: held{totp: true}, plain: true},
-		{name: "api_key", has: held{totp: true}, key: true},
-		{name: "dormant_under_sso_only", has: held{totp: true}, ssoOff: true},
+		{name: "no_factor", rules: account.Rules{SecondFactorOptional: true}},
+		{name: "usable_totp", has: held{totp: true}, ok: true, rules: account.Rules{SecondFactorOptional: true}},
+		{name: "usable_passkey", has: held{passkey: true}, ok: true, rules: account.Rules{SecondFactorOptional: true}},
+		{name: "totp_turned_off", rules: account.Rules{DisableTOTP: true, SecondFactorOptional: true}, has: held{totp: true}},
+		{name: "passkey_under_an_old_rp", has: held{oldPasskey: true}, rules: account.Rules{SecondFactorOptional: true}},
+		{name: "passkeys_refused", rules: account.Rules{MethodUsable: refusePasskeys, SecondFactorOptional: true}, has: held{passkey: true}},
+		{name: "plain_request", has: held{totp: true}, plain: true, rules: account.Rules{SecondFactorOptional: true}},
+		{name: "api_key", has: held{totp: true}, key: true, rules: account.Rules{SecondFactorOptional: true}},
+		{name: "dormant_under_sso_only", has: held{totp: true}, ssoOff: true, rules: account.Rules{SecondFactorOptional: true}},
 	}
 	t.Run("closed", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		p := f.sessionPrincipal(t, mustOwner(t, f.mem, "root"), time.Now())
 		if err := f.svc.Shutdown(t.Context()); err != nil {
 			t.Fatalf("Shutdown: %v", err)

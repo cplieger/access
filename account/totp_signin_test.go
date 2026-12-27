@@ -53,7 +53,7 @@ func TestSignInWithCode(t *testing.T) {
 	t.Parallel()
 	t.Run("signs_in", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u, ticket, secret := codeTicket(t, f, clientAt(1))
 		minted := totp.Step(time.Now()) // the sign-in may run a step later, inside the window
 		out, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, totp.Code(secret, minted))
@@ -93,7 +93,7 @@ func TestSignInWithCode(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newSF(t, account.Rules{}, pwOptions{})
+			f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 			now := time.Now()
 			f.at.Store(&now)
 			_, ticket, secret := codeTicket(t, f, clientAt(1))
@@ -108,7 +108,7 @@ func TestSignInWithCode(t *testing.T) {
 	}
 	t.Run("wrong_code_keeps_the_ticket", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		wrong := codeAt(secret, time.Now().Add(-10*totp.Period))
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, wrong); codeReason(err) != account.ReasonCodeInvalid {
@@ -154,7 +154,7 @@ func TestSignInWithCode(t *testing.T) {
 	} {
 		t.Run("wrong_code_after_"+tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newSF(t, account.Rules{}, pwOptions{})
+			f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 			u, ticket, secret := codeTicket(t, f, clientAt(1))
 			tc.change(t, f, storedUser(t, f.mem, u.ID))
 			wrong := codeAt(secret, time.Now().Add(-10*totp.Period))
@@ -172,7 +172,7 @@ func TestSignInWithCode(t *testing.T) {
 	// logto GHSA-6wj7-c66m-6c82: a used code was accepted again in its window.
 	t.Run("replay_refused", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		code := codeNow(secret)
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, code); err != nil {
@@ -186,7 +186,7 @@ func TestSignInWithCode(t *testing.T) {
 	// replay check and the count.
 	t.Run("spaced_code_is_the_same_code", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		code := codeNow(secret)
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, code[:3]+" "+code[3:]); err != nil {
@@ -199,7 +199,7 @@ func TestSignInWithCode(t *testing.T) {
 	// A malformed code is refused before anything counts.
 	t.Run("malformed", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{limiter: ipLimit(2)})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{limiter: ipLimit(2)})
 		_, ticket, _ := codeTicket(t, f, clientAt(1))
 		for _, raw := range []string{"", "12345", "1234567", "١٢٣٤٥٦", "123-456", "12345\t6", "abcdef"} {
 			_, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, raw)
@@ -225,7 +225,7 @@ func TestSignInWithCode(t *testing.T) {
 		)
 		o := pwOptions{}
 		o.hooks.CodeCounted = func(context.Context) { replaceTOTP(t, f.mem, f.sealer, u) }
-		f = newSF(t, account.Rules{}, o)
+		f = newSF(t, account.Rules{SecondFactorOptional: true}, o)
 		var ticket access.Secret
 		var secret []byte
 		u, ticket, secret = codeTicket(t, f, clientAt(1))
@@ -242,23 +242,23 @@ func TestSignInWithCode(t *testing.T) {
 	// The switch refuses the code step and keeps the ticket.
 	t.Run("disable_totp_keeps_the_ticket", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
-		f.set(account.Rules{DisableTOTP: true})
+		f.set(account.Rules{DisableTOTP: true, SecondFactorOptional: true})
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, account.ErrTOTPDisabled) {
 			t.Fatalf("SignInWithCode under DisableTOTP = %v, want ErrTOTPDisabled", err)
 		}
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), access.NewSecret("unknown"), "123456"); !errors.Is(err, account.ErrTOTPDisabled) {
 			t.Errorf("an unknown ticket under DisableTOTP = %v, want ErrTOTPDisabled before the ticket is read", err)
 		}
-		f.set(account.Rules{})
+		f.set(account.Rules{SecondFactorOptional: true})
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); err != nil {
 			t.Errorf("the kept ticket once TOTP is back = %v", err)
 		}
 	})
 	t.Run("unknown_ticket", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), access.NewSecret("unknown"), "123456"); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("an unknown ticket = %v, want access.ErrTokenInvalid", err)
 		}
@@ -295,7 +295,7 @@ func TestSignInWithCode(t *testing.T) {
 	} {
 		t.Run(tc.name+"_ends_the_ticket", func(t *testing.T) {
 			t.Parallel()
-			f := newSF(t, account.Rules{}, pwOptions{})
+			f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 			u, ticket, secret := codeTicket(t, f, clientAt(1))
 			tc.change(t, f, u)
 			if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, access.ErrTokenInvalid) {
@@ -312,7 +312,7 @@ func TestSignInWithCode(t *testing.T) {
 	// A record no key opens answers 503 and is never a wrong code.
 	t.Run("unopenable", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		secret := sealTOTP(t, f.mem, access.NewEphemeralSealer(), u)
 		ticket := again(t, f, clientAt(1))
@@ -332,7 +332,7 @@ func TestSignInWithCode(t *testing.T) {
 	// The first refused step journals once.
 	t.Run("first_refusal_journals_once", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u, ticket, secret := codeTicket(t, f, clientAt(1))
 		wrong := codeAt(secret, time.Now().Add(-10*totp.Period))
 		for range 2 {
@@ -350,14 +350,14 @@ func TestSignInWithCode(t *testing.T) {
 				entry = &e
 			}
 		}
-		if entry == nil || entry.Class != account.LogClassSession || entry.Detail != account.ReasonCodeInvalid || entry.ActorUserAgent != clientAt(1).UserAgent || !entry.IP.IsValid() {
-			t.Errorf("log entry = %+v, want a session entry with the reason, the user agent and the IP", entry)
+		if entry == nil || entry.Class != account.LogClassRefusal || entry.Detail != account.ReasonCodeInvalid || entry.ActorUserAgent != clientAt(1).UserAgent || !entry.IP.IsValid() {
+			t.Errorf("log entry = %+v, want a refusal-class entry with the reason, the user agent and the IP", entry)
 		}
 	})
 	// A plain request is refused before the ticket is read.
 	t.Run("plain", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		plain := clientAt(1)
 		plain.Secure = false
@@ -372,7 +372,7 @@ func TestSignInWithCode(t *testing.T) {
 	// step meets FailureCap.
 	t.Run("locks_at_the_cap", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		ref := account.FailureRef{Name: account.FailureName(f.svc, "alice"), Method: access.MethodTOTP}
 		if err := f.mem.PutAuthFailure(t.Context(), account.FailureCount{FailureRef: ref, Count: account.FailureCap - 1}); err != nil {
@@ -391,7 +391,7 @@ func TestSignInWithCode(t *testing.T) {
 	})
 	t.Run("limited", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{limiter: ipLimit(3)})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{limiter: ipLimit(3)})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		wrong := codeAt(secret, time.Now().Add(-10*totp.Period))
 		var err error
@@ -406,7 +406,7 @@ func TestSignInWithCode(t *testing.T) {
 	// step's count, so every sign-in bought fresh guesses.
 	t.Run("count_survives_a_new_step_one", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		wrong := codeAt(secret, time.Now().Add(-10*totp.Period))
 		for i := range 2 {
@@ -430,7 +430,7 @@ func TestSignInWithCode(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := newSF(t, account.Rules{}, pwOptions{})
+			f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 			start := time.Now()
 			f.at.Store(&start)
 			_, ticket, secret := codeTicket(t, f, clientAt(1))
@@ -449,7 +449,7 @@ func TestSignInWithCode(t *testing.T) {
 	t.Run("parallel_steps_pass_once", func(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
-		f := newSF(t, account.Rules{}, pwOptions{store: fs})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{store: fs})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		code := codeNow(secret)
 		type key struct{}
@@ -504,7 +504,7 @@ func TestSignInWithCode(t *testing.T) {
 	t.Run("count_survives_a_rolled_back_success", func(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
-		f := newSF(t, account.Rules{}, pwOptions{store: fs})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{store: fs})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		fs.failCall("CreateSession")
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, access.ErrAuthBackend) {
@@ -517,7 +517,7 @@ func TestSignInWithCode(t *testing.T) {
 	// Step 1 of a two-step sign-in rewrites an old-parameter password hash.
 	t.Run("rehashed_at_step_one", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, nil, "alice", "")
 		u.PasswordHash = olderProfileHash(t, goodPassword)
 		if err := f.mem.UpdateUser(t.Context(), u); err != nil {
@@ -539,7 +539,7 @@ func TestCodeStepNeverLocksGoodSignIns(t *testing.T) {
 	t.Parallel()
 	t.Run("101_good_sign_ins", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		for i := range 101 {
@@ -554,7 +554,7 @@ func TestCodeStepNeverLocksGoodSignIns(t *testing.T) {
 	})
 	t.Run("typo_success_then_99_typos", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		wrong := func(at time.Time) string { return codeAt(secret, at.Add(-10*totp.Period)) }
@@ -583,7 +583,7 @@ func TestSecondFactorPasskey(t *testing.T) {
 	t.Parallel()
 	setup := func(t *testing.T) (*sfFixture, *access.User, *accesstest.PasskeyDevice, access.Secret) {
 		t.Helper()
-		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
+		f := newSF(t, account.Rules{HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
@@ -672,7 +672,7 @@ func TestSecondFactorPasskey(t *testing.T) {
 	})
 	t.Run("ticket_not_listing_passkey", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		_, ticket, _ := codeTicket(t, f, clientAt(1))
 		if _, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket, f.origin); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("a passkey step on a totp-only ticket = %v, want access.ErrTokenInvalid", err)

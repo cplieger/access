@@ -24,13 +24,16 @@ var notOperations = map[string]string{
 	"Shutdown":               "lifecycle: the call every operation's ErrServiceClosed answers to",
 	"AppendLog":              "appends through the caller's Tx inside the app's own transaction, asks no Policy and reads no Rules (TestAppendLog)",
 	"Owner":                  "a single-user read of the store's owner, asking no Policy (TestServiceOwner)",
+	"Epoch":                  "a read of the store's install record taking no Actor and asking no Policy (TestEpochDrawnAtFirstOpen, TestEpochUnreadable)",
+	"LogHead":                "a read of the log's head taking no Actor and asking no Policy (TestLogHeads)",
+	"EndHead":                "a read of the log's last end of sessions taking no Actor and asking no Policy (TestLogHeads)",
 	"CheckRules":             "validates a Rules value; reads no store and asks no Policy (TestCheckRules)",
 	"ResealTOTP":             "a key-rotation walk taking no Actor and asking no Policy (TestResealTOTP)",
 	"CheckSecondFactorReady": "a read of the principal's own factors asking no Policy, whose every refusal but a plain request's is ErrEnableWithoutSecondFactor (TestCheckSecondFactorReady)",
 	"UsableMethods":          "reads through the caller's Tx inside the app's own transaction, whose store errors are the app's (TestUsableMethodsRefusals)",
 	"BreakGlass":             "reads through the caller's Tx inside the app's own transaction, asking no Policy, whose store errors are the app's (TestBreakGlassReportsOwners)",
 	"AdmitsSecurityLog":      "the SecurityLog admission alone; reads no store (TestAdmitsSecurityLog)",
-	"EndPendingOIDC":         "clears the pending cookie on the caller's response; reads no store, asks no Policy and refuses nothing (TestPendingLinkSession, TestEndPendingOIDCUnwired)",
+	"EndPendingOIDC":         "clears the pending and flow cookies on the caller's response; reads no store, asks no Policy and refuses nothing (TestPendingLinkSession, TestEndPendingOIDCUnwired)",
 }
 
 func TestOperationsCatalogueCoversService(t *testing.T) {

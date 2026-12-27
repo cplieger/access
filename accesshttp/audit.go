@@ -2,33 +2,47 @@ package accesshttp
 
 import (
 	"cmp"
+	"context"
+	"errors"
 	"strings"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/access/ratelimit"
 )
 
-// emit prefixes the event's kind with the route's audit prefix, or its
-// name where it has none, fills its address from the request's Client and
-// hands it to Config.Audit.
+// emit hands the event, addressed, to Config.Audit.
 func (h *Handler) emit(c *call, e access.AuditEvent) { //nolint:gocritic // hugeParam: one event, built per request
-	if h.audit == nil {
-		return
+	if h.audit != nil {
+		h.audit(c.r, addressed(c, e))
 	}
+}
+
+// addressed is e with its kind prefixed with the route's audit prefix, or
+// its name where it has none, and its address from the request's Client.
+func addressed(c *call, e access.AuditEvent) access.AuditEvent { //nolint:gocritic // hugeParam: as emit
 	e.Kind = cmp.Or(c.spec.audit, c.spec.name) + "." + e.Kind
 	if ip := c.client.IP(); ip.IsValid() {
 		e.IP = ip.String()
 	}
-	h.audit(c.r, e)
+	return e
 }
 
-// auditFailure emits a refusal: Reason is the internal failure reason when
-// account carried one (method_locked), else the answer's Reason, else its
-// code without the prefix.
+// auditFailure emits a refusal and records it in the security log's
+// refusal class: a rate limit only on its window's first refusal
+// (ratelimit.RefusedError.First), so a burst writes one entry. Reason is
+// the internal failure reason when account carried one (method_locked),
+// else the answer's Reason, else its code without the prefix. A refused
+// credential leaves no principal, so its method and key ID come from the
+// *access.InvalidCredentialError, else from the method the public route's
+// body attempts.
 func (h *Handler) auditFailure(c *call, err error, e access.Error) { //nolint:gocritic // hugeParam: the answer just mapped
-	kind := "failure"
+	kind, record := "failure", true
 	if e.Code == access.CodeRateLimited {
 		kind = "rate_limited"
+		ref, ok := errors.AsType[*ratelimit.RefusedError](err)
+		record = ok && ref.First
 	}
 	reason := failreason.Of(err)
 	if reason == "" {
@@ -37,7 +51,19 @@ func (h *Handler) auditFailure(c *call, err error, e access.Error) { //nolint:go
 	if reason == "" {
 		reason = strings.TrimPrefix(string(e.Code), "auth_")
 	}
-	h.emit(c, access.AuditEvent{Kind: kind, Username: c.username, Method: c.p.Method, Reason: reason, UserID: principalUser(c.p), SessionID: c.p.SessionID, KeyID: c.p.KeyID})
+	method, keyID := c.p.Method, c.p.KeyID
+	if ice, ok := errors.AsType[*access.InvalidCredentialError](err); ok && method == "" {
+		method, keyID = ice.Method, ice.KeyID
+	}
+	method = cmp.Or(method, c.spec.attempt)
+	ev := access.AuditEvent{Kind: kind, Username: c.username, Method: method, Reason: reason, UserID: principalUser(c.p), SessionID: c.p.SessionID, KeyID: keyID}
+	h.emit(c, ev)
+	if !record {
+		return
+	}
+	if err := h.acct.RecordRefusal(context.WithoutCancel(c.r.Context()), addressed(c, ev)); err != nil {
+		h.log().WarnContext(c.r.Context(), "accesshttp: a refusal was not recorded in the security log", "route", c.desc.Name, "err_class", errclass.Of(err))
+	}
 }
 
 // auditSuccess emits a sign-in or a step-up that account committed; u,

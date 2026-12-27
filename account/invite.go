@@ -98,7 +98,7 @@ func nameFreeIn(ctx context.Context, tx Tx, name string) error {
 }
 
 // AcceptInvitePassword creates the account the invite names with a password
-// and signs it in, or under Rules.RequireSecondFactor answers a Pending
+// and signs it in, or under the second-factor rule answers a Pending
 // NextEnrol whose finish consumes the invite; a plain c is
 // access.ErrHTTPSRequired. The invite (liveInvite), password and Policy
 // (ViaInvite) checks and the IP limiter run before the hash; a refusal or a
@@ -110,7 +110,7 @@ func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptI
 	if err != nil {
 		return LoginResult{}, err
 	}
-	if r.RequireSecondFactor {
+	if !r.SecondFactorOptional {
 		return s.passwordDraft(ctx, r, c, in.Password, func() (access.User, draftOf, error) {
 			username, role, checkErr := s.inviteChecks(ctx, r, in)
 			if checkErr != nil {
@@ -190,9 +190,9 @@ func (s *Service) liveInvite(ctx context.Context, hash access.Hash) (access.OneT
 	if invite.Username == "" {
 		return access.OneTimeToken{}, access.ErrTokenInvalid
 	}
-	switch _, held, nameErr := userByName(ctx, s.store, invite.Username); {
+	switch _, held, nameErr := lookup(ctx, s, func(tx Tx) (*access.User, bool, error) { return userByName(ctx, tx, invite.Username) }); {
 	case nameErr != nil:
-		return access.OneTimeToken{}, storeErr(nameErr)
+		return access.OneTimeToken{}, nameErr
 	case held:
 		return access.OneTimeToken{}, access.ErrTokenInvalid
 	}
@@ -215,7 +215,7 @@ func (acc *accepted) announce(j *journal, u *access.User, sess *access.Session) 
 	if acc.issuer != nil {
 		created.KeyID = acc.issuer.ID
 	}
-	j.add(created)
+	j.leadCreated(created, u)
 }
 
 // acceptIn is the acceptance's part of the Update, before its session:
@@ -264,9 +264,9 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 // peekTokenHash reads the token stored under hash without consuming it: an
 // absent, expired or other-purpose token is access.ErrTokenInvalid.
 func (s *Service) peekTokenHash(ctx context.Context, hash access.Hash, purpose access.TokenPurpose) (access.OneTimeToken, error) {
-	tok, found, err := s.store.OneTimeTokenByHash(ctx, hash)
+	tok, found, err := lookup(ctx, s, func(tx Tx) (access.OneTimeToken, bool, error) { return tx.OneTimeTokenByHash(ctx, hash) })
 	if err != nil {
-		return access.OneTimeToken{}, storeErr(err)
+		return access.OneTimeToken{}, err
 	}
 	if !found || !tok.Hash.Equal(hash) || tok.Purpose != purpose || !tok.ExpiresAt.After(s.now()) {
 		return access.OneTimeToken{}, access.ErrTokenInvalid

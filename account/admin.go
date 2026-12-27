@@ -97,17 +97,22 @@ func (s *Service) Users(ctx context.Context, p access.Principal, f UserFilter) (
 	if polErr := s.authorize(ctx, Decision{Op: OpListUsers, Actor: As(p)}); polErr != nil {
 		return nil, polErr
 	}
-	users, err := s.store.ListUsers(ctx)
+	return read(ctx, s, func(tx Tx) ([]ListedUser, error) { return s.usersIn(ctx, tx, r, f) })
+}
+
+// usersIn is Users' read of every row through tx.
+func (s *Service) usersIn(ctx context.Context, tx Tx, r opRules, f UserFilter) ([]ListedUser, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	users, err := tx.ListUsers(ctx)
 	if err != nil {
-		return nil, storeErr(err)
+		return nil, err
 	}
-	records, err := s.store.ListKeyAttributions(ctx)
+	records, err := tx.ListKeyAttributions(ctx)
 	if err != nil {
-		return nil, storeErr(err)
+		return nil, err
 	}
-	mode, err := storedMode(ctx, s.store)
+	mode, err := storedMode(ctx, tx)
 	if err != nil {
-		return nil, storeErr(err)
+		return nil, err
 	}
 	lineage := lineageByUser(records, f)
 	slices.SortFunc(users, func(a, b access.User) int { return cmp.Compare(a.ID, b.ID) })
@@ -121,27 +126,27 @@ func (s *Service) Users(ctx context.Context, p access.Principal, f UserFilter) (
 			User: users[i], KeyLineage: slices.Clone(path),
 			LocalMethodsDormant: mode.dormantFor(&users[i]), RoleFromProvider: r.Provisioning.syncs(&users[i]),
 		}
-		if err := s.secondFactorRow(ctx, &row); err != nil {
-			return nil, storeErr(err)
+		if err := s.secondFactorRow(ctx, tx, r.rpID(), &row); err != nil {
+			return nil, err
 		}
 		listed = append(listed, row)
 	}
 	return listed, nil
 }
 
-// secondFactorRow reads row.User's passkey count, TOTP record and live
-// temporary password into row.
-func (s *Service) secondFactorRow(ctx context.Context, row *ListedUser) error {
+// secondFactorRow reads row.User's passkey count under rpID, TOTP record
+// and live temporary password into row.
+func (s *Service) secondFactorRow(ctx context.Context, tx Tx, rpID string, row *ListedUser) error {
 	id := row.User.ID
-	passkeys, err := s.passkeyRows(ctx, s.store, id)
+	passkeys, err := passkeysUnder(ctx, tx, id, rpID)
 	if err != nil {
 		return err
 	}
 	row.PasskeyCount = len(passkeys)
-	if _, row.TOTP, err = s.store.TOTPByUserID(ctx, id); err != nil {
+	if _, row.TOTP, err = tx.TOTPByUserID(ctx, id); err != nil {
 		return err
 	}
-	temp, found, err := s.store.TemporaryPasswordByUserID(ctx, id)
+	temp, found, err := tx.TemporaryPasswordByUserID(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -165,13 +170,13 @@ func lineageByUser(records []access.KeyAttribution, f UserFilter) map[int64][]in
 }
 
 // UpdateUser changes a user's role, enabled state or both (neither is
-// ErrNoChange) for an admin principal or a ManageUsersScope key, returning
-// the user as committed. One Update asks OpSetRole, then OpSetEnabled with
-// the role applied, so a refusal answers before ErrNotFound. A key acts on
-// RoleUser only (admin_target) and enables only with its current secret
-// (key_retiring). A role change revokes the sessions, a disable every session,
-// key and key-issued token; an enable restores none and approves a waiting
-// user. A user the change leaves usable loses any Dormant temporary password.
+// ErrNoChange) for an admin or a ManageUsersScope key and returns the committed
+// user. Policy asks OpSetRole, then OpSetEnabled under the new role, before
+// ErrNotFound. A key acts on RoleUser only (admin_target) and enables only with
+// its current secret (key_retiring). Enabling an owner needs its break-glass
+// path (owner_needs_break_glass). A role change ends the sessions, a disable
+// the keys and key-issued tokens too; an enable restores none and approves a
+// waiting user. A user left usable loses any Dormant temporary password.
 func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int64, ch UserChange) (*access.User, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
@@ -190,7 +195,7 @@ func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int
 	var res userUpdate
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
 		res = userUpdate{}
-		if updErr := s.updateUser(ctx, tx, j, op, As(p), userID, ch, &res); updErr != nil {
+		if updErr := s.updateUser(ctx, tx, j, r, op, As(p), userID, ch, &res); updErr != nil {
 			return updErr
 		}
 		s.addUserUpdate(j, userID, eventActor(As(p)), &res)
@@ -212,13 +217,13 @@ func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int
 type userUpdate struct {
 	user                      *access.User
 	sessions                  []string
-	keys                      []int64
+	keys                      []access.Key
 	roleChanged, enabledMoved bool
 	approved                  bool // the enable approved a waiting registration
 	usable                    bool // the stored mode keeps none of the changed user's local methods dormant
 }
 
-func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, op Operation, a Actor, userID int64, ch UserChange, res *userUpdate) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, op Operation, a Actor, userID int64, ch UserChange, res *userUpdate) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
 	ua, err := s.userAdminIn(ctx, tx, j, op, a)
 	if err != nil {
 		return err
@@ -249,7 +254,7 @@ func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, op Operatio
 	if !found {
 		return refuse(ErrNotFound)
 	}
-	if applyErr := s.applyUserChange(ctx, tx, &ua, target, ch, res); applyErr != nil {
+	if applyErr := s.applyUserChange(ctx, tx, r, &ua, target, ch, res); applyErr != nil {
 		return applyErr
 	}
 	mode, err := storedMode(ctx, tx)
@@ -288,8 +293,10 @@ func (s *Service) authorizeOwned(ctx context.Context, d *Decision) error {
 }
 
 // applyUserChange writes the fields that differ from target's stored
-// values, with their revocations and a key's attribution, inside tx.
-func (s *Service) applyUserChange(ctx context.Context, tx Tx, ua *userAdmin, target *access.User, ch UserChange, res *userUpdate) error {
+// values, with their revocations and a key's attribution, inside tx. An
+// enable grants an owner its authority again, so an owner lacking the
+// break-glass path is refused as a promotion is.
+func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *userAdmin, target *access.User, ch UserChange, res *userUpdate) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	res.roleChanged = ch.Role != nil && cmp.Or(*ch.Role, access.RoleUser) != target.Role
 	res.enabledMoved = ch.Enabled != nil && *ch.Enabled != target.Enabled
 	res.user = target.Clone()
@@ -303,6 +310,9 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, ua *userAdmin, tar
 		target.Enabled = *ch.Enabled
 		res.approved = target.Enabled && target.WaitingApproval
 		target.WaitingApproval = false
+	}
+	if err := s.guardOwnerEnable(ctx, tx, r, target, res.enabledMoved); err != nil {
+		return err
 	}
 	target.UpdatedAt = s.now()
 	endRecoveries(target)
@@ -324,6 +334,19 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, ua *userAdmin, tar
 	return s.attribute(ctx, tx, target.ID, action, ua.key)
 }
 
+// guardOwnerEnable refuses an enable (moved) that makes target, an owner,
+// enabled while it lacks the break-glass path.
+func (s *Service) guardOwnerEnable(ctx context.Context, tx Tx, r opRules, target *access.User, moved bool) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+	if !moved || !isOwner(target) {
+		return nil
+	}
+	path, err := s.ownerPathIn(ctx, tx, r, target)
+	if err != nil || path {
+		return err
+	}
+	return refuse(&PolicyError{Op: OpSetEnabled, Reason: ReasonOwnerNeedsBreakGlass})
+}
+
 // revokeForChange deletes userID's sessions after a role change or a
 // disable, and on a disable every key and the tokens those keys issued.
 func revokeForChange(ctx context.Context, tx Tx, userID int64, disabled bool, res *userUpdate) error {
@@ -340,27 +363,29 @@ func revokeForChange(ctx context.Context, tx Tx, userID int64, disabled bool, re
 	return err
 }
 
-// addUserUpdate adds an UpdateUser's entries: the role change with the new
-// role, then the disable with its sessions and one EventKeyRevoked per key,
-// or the re-enable. A role change alone carries the sessions it revoked.
+// addUserUpdate adds an UpdateUser's entries: the disable leading, then
+// the role change with the new role, the account-wide end and one
+// EventKeyRevoked per key; else the role change leading, then its
+// account-wide end and the re-enable.
 func (s *Service) addUserUpdate(j *journal, userID int64, actor EventActor, res *userUpdate) {
 	at := s.now()
 	disabled := res.enabledMoved && !res.user.Enabled
 	if res.roleChanged {
-		ev := Event{Kind: EventRoleChanged, At: at, UserID: userID, Role: res.user.Role, Actor: actor}
-		if !disabled {
-			ev.SessionIDs = res.sessions
-		}
-		j.add(ev)
+		j.lead(Event{Kind: EventRoleChanged, At: at, UserID: userID, Role: res.user.Role, Actor: actor})
+	}
+	if disabled {
+		j.lead(Event{Kind: EventUserDisabled, At: at, UserID: userID, Actor: actor})
+	}
+	if res.roleChanged || disabled {
+		s.addAccountEnd(j, userID, res.sessions, "", actor)
 	}
 	switch {
 	case disabled:
-		j.add(Event{Kind: EventUserDisabled, At: at, UserID: userID, SessionIDs: res.sessions, Actor: actor})
 		s.addKeysRevoked(j, userID, res.keys, actor)
 	case res.approved:
-		j.add(Event{Kind: EventUserApproved, At: at, UserID: userID, Actor: actor})
+		j.leadUnlessLed(Event{Kind: EventUserApproved, At: at, UserID: userID, Actor: actor})
 	case res.enabledMoved:
-		j.add(Event{Kind: EventUserEnabled, At: at, UserID: userID, Actor: actor})
+		j.leadUnlessLed(Event{Kind: EventUserEnabled, At: at, UserID: userID, Actor: actor})
 	}
 }
 
@@ -370,8 +395,8 @@ func (s *Service) addUserUpdate(j *journal, userID int64, actor EventActor, res 
 // ManageUsersScope key. The Policy (OpDeleteUser) answers before existence:
 // a refusal is ErrPolicyRefused whether or not userID exists, and an
 // allowed call on a missing user is ErrNotFound. A key deletes RoleUser
-// targets only (admin_target). EventUserDeleted names the deleted
-// sessions; one EventKeyRevoked per key follows.
+// targets only (admin_target). EventUserDeleted leads, then the
+// account-wide end and one EventKeyRevoked per key.
 func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int64) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
@@ -403,7 +428,8 @@ func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int
 			return cascadeErr
 		}
 		actor := eventActor(As(p))
-		j.add(Event{Kind: EventUserDeleted, At: s.now(), UserID: userID, SessionIDs: sessions, Actor: actor})
+		j.lead(Event{Kind: EventUserDeleted, At: s.now(), UserID: userID, Actor: actor})
+		s.addAccountEnd(j, userID, sessions, "", actor)
 		s.addKeysRevoked(j, userID, keys, actor)
 		return nil
 	})
@@ -413,10 +439,10 @@ func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int
 	return err
 }
 
-// deleteUserCascade reads userID's session and key IDs for the events,
+// deleteUserCascade reads userID's session IDs and keys for the events,
 // deletes the tokens those keys issued, then the user with the store's
 // cascade, inside tx.
-func deleteUserCascade(ctx context.Context, tx Tx, userID int64) (sessions []string, keys []int64, err error) {
+func deleteUserCascade(ctx context.Context, tx Tx, userID int64) (sessions []string, keys []access.Key, err error) {
 	ss, err := tx.SessionsByUserID(ctx, userID)
 	if err != nil {
 		return nil, nil, err
@@ -429,8 +455,8 @@ func deleteUserCascade(ctx context.Context, tx Tx, userID int64) (sessions []str
 	if err != nil {
 		return nil, nil, err
 	}
-	keys = keyIDsOf(ks)
-	if err := deleteIssuedTokens(ctx, tx, keys); err != nil {
+	keys = byID(ks)
+	if err := deleteIssuedTokens(ctx, tx, keyIDsOf(keys)); err != nil {
 		return nil, nil, err
 	}
 	return sessions, keys, tx.DeleteUser(ctx, userID)

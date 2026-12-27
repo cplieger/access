@@ -89,15 +89,10 @@ func (m RegistrationMode) valid() bool { return m >= RegistrationOff && m <= Reg
 // the attempt; Rules has no sign-in hook for it, and MethodUsable keeps the
 // last-method guard from counting such a method.
 type Rules struct {
-	// SetupTokenRequired reports whether a setup from c needs a token. It
-	// gets the request context and the resolved client with its
-	// provenance. Nil means always; [Locality.TokenRequired] is the
-	// library's rule for a local client.
-	SetupTokenRequired func(ctx context.Context, c Client) bool
 	// MethodUsable reports whether m can sign u in now under the app's own
 	// rules: the last-method guard and UsableMethods AND it into every method
 	// they count, and tickets and second factors ask it for passkeys. tx is
-	// what the check reads: the deciding Update, the Store for a pre-check,
+	// what the check reads: the deciding Update, a View for a pre-check,
 	// Me and Passkeys, or the caller's tx in UsableMethods; an app may
 	// type-assert it. MethodUsable must not block or call the Store outside
 	// tx. Config.Passkeys and Config.OIDC are read as published. Nil means
@@ -132,7 +127,7 @@ type Rules struct {
 	OIDCAdmission OIDCAdmission
 	// OIDCMultiFactor is the provider's evidence of a multi-factor sign-in:
 	// Claim "amr" (an array of strings) or "acr" (a string), and the values
-	// that provider gives such a sign-in. While RequireSecondFactor is on,
+	// that provider gives such a sign-in. While the second-factor rule is on,
 	// every OIDC sign-in, link, invite acceptance and step-up, owners'
 	// included, needs a token holding one of them (ErrOIDCAssurance), and
 	// single sign-on is off with the zero value (ErrOIDCMultiFactorUnset).
@@ -172,13 +167,14 @@ type Rules struct {
 	// record is kept, reads as absent, and works again once this is off.
 	// The zero value offers TOTP where Config.TOTP wires it.
 	DisableTOTP bool
-	// RequireSecondFactor makes every password sign-in prove a second
-	// factor, or bind one first; a passkey sign-in meets it already, and an
-	// OIDC one on OIDCMultiFactor's evidence. While it is on, a session
-	// whose sign-in did not (access.Session.MultiFactor) no longer
-	// authenticates and the sweep ends it. It needs Config.TOTP or
-	// Config.Passkeys set. The zero value is off.
-	RequireSecondFactor bool
+	// SecondFactorOptional lifts the second-factor rule, which the zero value
+	// applies: every password sign-in proves a second factor, or binds one
+	// first; a passkey sign-in meets it already, and an OIDC one on
+	// OIDCMultiFactor's evidence. Clearing it ends every session whose
+	// sign-in did not (access.Session.MultiFactor) in the store write that
+	// applies it, and while it is clear no such session authenticates or is
+	// created. Clear needs Config.TOTP or Config.Passkeys set.
+	SecondFactorOptional bool
 	// RevokeKeysOnCredentialChange deletes the user's API keys and their
 	// tokens when SetPassword sets or changes the password. Disable and
 	// delete always delete keys, whatever this says.
@@ -226,6 +222,8 @@ const (
 	DefaultLogMaxChanges = 10000
 	// DefaultLogMaxSessions is Config.LogMaxSessions's default.
 	DefaultLogMaxSessions = 10000
+	// DefaultLogMaxRefusals is Config.LogMaxRefusals's default.
+	DefaultLogMaxRefusals = 10000
 	// DefaultMaxWaitingRegistrations is Rules.MaxWaitingRegistrations's
 	// default.
 	DefaultMaxWaitingRegistrations = 50

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -25,9 +26,14 @@ func withLogCaps(changes, sessions int) func(*account.Config) {
 // process left them, and returns their Seqs.
 func fill(t testing.TB, s account.Store, class account.LogClass, n int, at time.Time) []uint64 {
 	t.Helper()
-	kind := account.EventUserCreated
-	if class == account.LogClassSession {
+	var kind account.EventKind
+	switch class {
+	case account.LogClassSession:
 		kind = account.EventSignedIn
+	case account.LogClassRefusal:
+		kind = account.EventRefused
+	default:
+		kind = account.EventUserCreated
 	}
 	var seqs []uint64
 	err := s.Update(t.Context(), func(tx account.Tx) error {
@@ -63,7 +69,7 @@ func classSeqs(t testing.TB, s account.Store, class account.LogClass) []uint64 {
 // is zero.
 func statsOf(t testing.TB, s account.Store) map[account.LogClass]account.LogClassStats {
 	t.Helper()
-	stats, err := s.LogStats(t.Context())
+	stats, err := accesstest.Direct(s).LogStats(t.Context())
 	if err != nil {
 		t.Fatalf("LogStats: %v", err)
 	}
@@ -324,13 +330,14 @@ func (t pruneTx) PruneLog(ctx context.Context, p account.LogPrune) (int, error) 
 func TestNewDrainsLog(t *testing.T) {
 	now := time.Now().Truncate(time.Millisecond)
 	const maxAge = time.Hour
-	caps := map[account.LogClass]int{account.LogClassChange: 3, account.LogClassSession: 2}
+	caps := map[account.LogClass]int{account.LogClassChange: 3, account.LogClassSession: 2, account.LogClassRefusal: 4}
 	setup := func(t *testing.T) (account.Config, *pruneRecorder) {
 		t.Helper()
 		cfg := newFixture(t, options{}).cfg
 		rec := &pruneRecorder{Store: cfg.Store}
 		cfg.Store, cfg.Now, cfg.LogMaxAge = rec, func() time.Time { return now }, maxAge
 		withLogCaps(caps[account.LogClassChange], caps[account.LogClassSession])(&cfg)
+		cfg.LogMaxRefusals = caps[account.LogClassRefusal]
 		return ownAuthenticator(t, cfg), rec
 	}
 	t.Run("drains", func(t *testing.T) {

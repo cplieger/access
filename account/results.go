@@ -48,7 +48,7 @@ type EnrolmentResult struct {
 }
 
 // RegistrationResult is a password registration's answer: Pending under
-// Rules.RequireSecondFactor, Waiting under RegistrationApproval, else
+// the second-factor rule, Waiting under RegistrationApproval, else
 // SignedIn.
 type RegistrationResult struct {
 	Pending  *Pending
@@ -199,6 +199,15 @@ type RotatedKey struct {
 	Issued    Issued     // zero for an out-of-band actor
 }
 
+// RecoveryCounts is what a recovery's one Update ended: the sessions it
+// ended, the API keys it revoked and the passkeys it deleted, under every
+// relying-party ID. A count is zero for what the recovery keeps.
+type RecoveryCounts struct {
+	Sessions int
+	Keys     int
+	Passkeys int
+}
+
 // IssuedToken is a minted invite token; Plaintext is shown once.
 type IssuedToken struct {
 	ExpiresAt time.Time // the stored expiry, capped at an issuing key's
@@ -215,7 +224,7 @@ type MethodLock struct {
 type Methods struct {
 	TOTP              TOTPState
 	Locks             []MethodLock // locked methods only
-	PasskeyCount      int          // the passkeys held; 0 while Config.Passkeys is unwired
+	PasskeyCount      int          // the passkeys held under the current RP ID; 0 while passkeys are unwired or off
 	HasPassword       bool
 	OIDCLinked        bool
 	OIDCAvailable     bool
@@ -275,15 +284,16 @@ type ListedUser struct {
 	// at read; nil when no key has acted on the user.
 	KeyLineage []int64
 	User       access.User
-	// PasskeyCount is how many passkeys the user holds, read with the list,
-	// 0 while Config.Passkeys is unwired; with User.PasswordHash and
+	// PasskeyCount is how many passkeys the user holds under the current
+	// relying party's ID, read with the list, 0 while passkeys are unwired
+	// or off; with User.PasswordHash and
 	// User.OIDC it is the user's sign-in methods on the admin list.
 	PasskeyCount int
 	// LocalMethodsDormant is the stored SSO mode, read once for the list,
 	// keeping the user's password and passkeys dormant.
 	LocalMethodsDormant bool
 	// RoleFromProvider is whether Rules.Provisioning.SyncRole, read once for
-	// the list, sets the user's role at each OIDC sign-in.
+	// the list, sets the user's role at each OIDC sign-in and step-up.
 	RoleFromProvider bool
 	// TOTP is whether the user holds a TOTP record.
 	TOTP bool

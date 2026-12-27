@@ -525,7 +525,7 @@ func TestUsersAttributedToKey(t *testing.T) {
 		t.Helper()
 		for _, id := range path {
 			rows, err := w.f.svc.Users(ctx, bp, account.UserFilter{AttributedToKey: id})
-			if err != nil || !slices.Equal(userIDs(rows), []int64{u1.ID, u2.ID}) {
+			if err != nil || !slices.Equal(userIDs(rows), slices.Sorted(slices.Values([]int64{u1.ID, u2.ID}))) {
 				t.Errorf("%s: Users attributed to %d = %v, %v; want u1 and u2", when, id, userIDs(rows), err)
 				continue
 			}

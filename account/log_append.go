@@ -37,13 +37,13 @@ func isAppKind(k string) bool { return len(k) <= maxAppKindBytes && appKind.Matc
 var appMethod = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // AppendLog appends e through tx, the caller's own Store.Update callback's,
-// and returns the entry with its Seq. It sets At, Class (LogClassChange),
-// the actor snapshot and IP, and trims the change class in the same tx. It
-// fires no OnEvent and reads no Config.Rules value, so an invalid one never
-// fails the app's own change. e.Method is open: an app's own method passes.
-// A refused entry is an *AppEntryError, after Shutdown ErrServiceClosed, a
-// store error matches access.ErrAuthBackend, and none appends anything. Return
-// the error from the callback, so the app's change rolls back with the entry.
+// and returns the entry with its Seq. It sets At, Class (LogClassChange), the
+// actor snapshot, IP and ctx's change tag ([TrackChange]; the ChangeRecord
+// does not record it), and trims the change class in the same tx. It fires no
+// OnEvent and reads no Config.Rules value, so an invalid one never fails the
+// app's own change. A refused entry is an *AppEntryError, after Shutdown
+// ErrServiceClosed, a store error matches access.ErrAuthBackend; none appends
+// anything. Return it from the callback so the app's change rolls back too.
 func (s *Service) AppendLog(ctx context.Context, tx Tx, e AppEntry) (LogEntry, error) { //nolint:gocritic // hugeParam: an AppEntry is built for this one call
 	if s.closed.Load() {
 		return LogEntry{}, ErrServiceClosed

@@ -64,7 +64,7 @@ func creationPaths() []creationPath {
 			return out.SignedIn, nil, err
 		}},
 		{name: "setup_password", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
-			in, err := completed(f.svc.SetupWithPassword(t.Context(), c, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}))
+			in, err := completed(f.svc.SetupWithPassword(t.Context(), c, tokened(t, f.svc, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)})))
 			return in, nil, err
 		}},
 		{name: "invite", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
@@ -88,7 +88,6 @@ func TestSessionRulesEveryCreationPath(t *testing.T) {
 			f := newOIDCFixture(t, rigFor(t, "subject-"+p.name), pwOptions{rules: func() account.Rules {
 				return account.Rules{
 					MaxSessionsPerUser: 1,
-					SetupTokenRequired: tokenless,
 					Provisioning:       account.Provisioning{Enabled: true},
 					SessionCaps: func(_ context.Context, c account.Client, _ access.Method) (time.Duration, time.Duration) {
 						if c.UserAgent == rulesAgent {
@@ -96,6 +95,7 @@ func TestSessionRulesEveryCreationPath(t *testing.T) {
 						}
 						return 30 * time.Minute, 12 * time.Hour
 					},
+					SecondFactorOptional: true,
 				}
 			}})
 			c := localClient

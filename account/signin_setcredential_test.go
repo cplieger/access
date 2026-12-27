@@ -86,10 +86,10 @@ func requireReplaced(t *testing.T, f *sfFixture, set account.CredentialSet, sign
 // Password Cheat Sheet: "Don't automatically log the user in").
 func TestTemporaryReplacementIssuesNoSession(t *testing.T) {
 	t.Parallel()
-	rule := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
+	rule := account.Rules{HTTPSOrigin: testHTTPSOrigin}
 	t.Run("password", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
 		requireCredentialSet(t, f, out, err, alice.ID)
@@ -108,7 +108,7 @@ func TestTemporaryReplacementIssuesNoSession(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		r    account.Rules
-	}{{"passkey_rule_off", account.Rules{}}, {"passkey_rule_on", rule}} {
+	}{{"passkey_rule_off", account.Rules{SecondFactorOptional: true}}, {"passkey_rule_on", rule}} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, tc.r, pwOptions{})
@@ -177,7 +177,7 @@ func TestTemporaryReplacementIssuesNoSession(t *testing.T) {
 	// temporary password's replacement: it still signs in.
 	t.Run("recovery_code_enrolment_signs_in", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		alice, ticket, _ := recoveryTicket(t, f, localClient)
 		out, err := f.svc.SignInWithRecoveryCode(t.Context(), localClient, ticket, knownRecoveryShown)
 		p := recovered(t, out, err, access.MethodTOTP, access.MethodPasskey)
@@ -215,7 +215,7 @@ func TestSetCredentialPassword(t *testing.T) {
 	t.Parallel()
 	t.Run("temporary_password_spent", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		alice, secret, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
 		requireCredentialSet(t, f, out, err, alice.ID)
@@ -227,7 +227,7 @@ func TestSetCredentialPassword(t *testing.T) {
 	// with the account's username; a refusal keeps the ticket.
 	t.Run("checked_and_kept", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		_, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret("fourteen-chars"))
 		requirePasswordError(t, err, access.PasswordTooShort)
@@ -244,7 +244,7 @@ func TestSetCredentialPassword(t *testing.T) {
 	// answers is_temporary_password, writes nothing and keeps the ticket.
 	t.Run("is_temporary_password", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		alice, secret, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		for _, typed := range []string{secret, strings.ReplaceAll(secret, "-", ""), strings.ToLower(strings.ReplaceAll(secret, "-", " "))} {
 			_, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(typed))
@@ -261,7 +261,7 @@ func TestSetCredentialPassword(t *testing.T) {
 	// nothing for its form (NIST SP 800-63B-4 §3.1.1.1: no composition rule).
 	t.Run("verified_only_in_its_form", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		before := len(f.counted.verified())
 		if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret("short")); err == nil {
@@ -279,7 +279,7 @@ func TestSetCredentialPassword(t *testing.T) {
 	})
 	t.Run("passphrase_accepted", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret("tree bird fish wolf"))
 		requireCredentialSet(t, f, out, err, alice.ID)
@@ -288,7 +288,7 @@ func TestSetCredentialPassword(t *testing.T) {
 	// answers ErrPasswordLoginDisabled, writes nothing and keeps the ticket.
 	t.Run("password_login_off", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{DisablePasswordLogin: true}, pwOptions{})
+		f := newSF(t, account.Rules{DisablePasswordLogin: true, SecondFactorOptional: true}, pwOptions{})
 		alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPasskey)
 		if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword)); !errors.Is(err, account.ErrPasswordLoginDisabled) {
 			t.Fatalf("SetCredentialPassword = %v, want ErrPasswordLoginDisabled", err)
@@ -303,7 +303,7 @@ func TestSetCredentialPassword(t *testing.T) {
 	// A password-minted ticket is not a NextSetCredential one.
 	t.Run("other_ticket", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
 		sealTOTP(t, f.mem, f.sealer, u)
 		out, err := f.step1(t.Context(), localClient, "bob", goodPassword)
@@ -317,7 +317,7 @@ func TestSetCredentialPassword(t *testing.T) {
 	// PasswordHash still zero and no live temporary password.
 	t.Run("recheck_password_written", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		u := storedUser(t, f.mem, alice.ID)
 		u.PasswordHash = passwordUser(t, f.mem, f.hasher, "carol", goodPassword).PasswordHash
@@ -333,7 +333,7 @@ func TestSetCredentialPassword(t *testing.T) {
 	})
 	t.Run("recheck_record_live", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		now := time.Now()
 		if err := f.mem.SetTemporaryPassword(t.Context(), access.TemporaryPassword{UserID: alice.ID, Hash: alice.PasswordHash, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
@@ -348,7 +348,7 @@ func TestSetCredentialPassword(t *testing.T) {
 	// the chosen password and the temporary password fails afterwards.
 	t.Run("old_hasher_parameters", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, nil, "alice", "")
 		old, err := access.NewHasher(access.HasherConfig{Params: access.Argon2Params{Memory: fastParams.Memory, Iterations: fastParams.Iterations + 1, Parallelism: 1, SaltLength: 16, KeyLength: 32}})
@@ -378,12 +378,12 @@ func TestSetCredentialPassword(t *testing.T) {
 }
 
 // TestSetCredentialPasswordUnderTheRule checks the staged password:
-// under RequireSecondFactor, SetCredentialPassword writes nothing and
+// under the second-factor rule, SetCredentialPassword writes nothing and
 // replaces the ticket with a NextEnrol one holding the password's hash,
 // which the enrolment finish writes beside the factor and a recovery code.
 func TestSetCredentialPasswordUnderTheRule(t *testing.T) {
 	t.Parallel()
-	rule := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
+	rule := account.Rules{HTTPSOrigin: testHTTPSOrigin}
 	stage := func(t *testing.T, f *sfFixture) (*access.User, access.Secret) {
 		t.Helper()
 		alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
@@ -464,7 +464,7 @@ func TestSetCredentialPasswordUnderTheRule(t *testing.T) {
 	// refusing passkeys leaves totp.
 	t.Run("hook_refusing_passkeys", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, MethodUsable: refusePasskeys}, pwOptions{})
+		f := newSF(t, account.Rules{HTTPSOrigin: testHTTPSOrigin, MethodUsable: refusePasskeys}, pwOptions{})
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword)
 		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
 		pending(t, out, err, account.NextEnrol, access.MethodTOTP)
@@ -475,7 +475,7 @@ func TestSetCredentialPasswordUnderTheRule(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, rule, pwOptions{})
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
-		f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true, MethodUsable: refusePasskeys})
+		f.set(account.Rules{HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true, MethodUsable: refusePasskeys})
 		if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword)); !errors.Is(err, account.ErrNoUsableMethod) {
 			t.Errorf("SetCredentialPassword = %v, want ErrNoUsableMethod", err)
 		}
@@ -504,7 +504,7 @@ func TestSetCredentialPasskey(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		r    account.Rules
-	}{{"rule_off", account.Rules{}}, {"rule_on", account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}}, {"password_login_off", account.Rules{DisablePasswordLogin: true}}} {
+	}{{"rule_off", account.Rules{SecondFactorOptional: true}}, {"rule_on", account.Rules{HTTPSOrigin: testHTTPSOrigin}}, {"password_login_off", account.Rules{DisablePasswordLogin: true, SecondFactorOptional: true}}} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, tc.r, pwOptions{})
@@ -535,7 +535,7 @@ func TestSetCredentialPasskey(t *testing.T) {
 	// The passkey pair is refused over plain.
 	t.Run("plain_refused", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		if _, err := f.svc.SetCredentialPasskeyBegin(t.Context(), plain(localClient), ticket, f.origin); !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Errorf("SetCredentialPasskeyBegin over plain = %v, want access.ErrHTTPSRequired", err)
@@ -544,7 +544,7 @@ func TestSetCredentialPasskey(t *testing.T) {
 	// A ticket that does not list passkey begins nothing.
 	t.Run("not_listed", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{MethodUsable: refusePasskeys}, pwOptions{})
+		f := newSF(t, account.Rules{MethodUsable: refusePasskeys, SecondFactorOptional: true}, pwOptions{})
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword)
 		if _, err := f.svc.SetCredentialPasskeyBegin(t.Context(), localClient, ticket, f.origin); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("SetCredentialPasskeyBegin = %v, want access.ErrTokenInvalid", err)
@@ -553,7 +553,7 @@ func TestSetCredentialPasskey(t *testing.T) {
 	t.Run("no_relying_party", func(t *testing.T) {
 		t.Parallel()
 		var rp atomicRP
-		f := newSF(t, account.Rules{}, pwOptions{edit: func(c *account.Config) { c.Passkeys = webauthn.Method(rp.get) }})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{edit: func(c *account.Config) { c.Passkeys = webauthn.Method(rp.get) }})
 		rp.set(f.rp)
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		pc, err := f.svc.SetCredentialPasskeyBegin(t.Context(), localClient, ticket, f.origin)
@@ -569,7 +569,7 @@ func TestSetCredentialPasskey(t *testing.T) {
 	// Re-check at the finish (cal.com GHSA-9r3w-4j8q-pw98).
 	t.Run("recheck_at_the_finish", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		pc, err := f.svc.SetCredentialPasskeyBegin(t.Context(), localClient, ticket, f.origin)
 		if err != nil {
@@ -590,7 +590,7 @@ func TestSetCredentialPasskey(t *testing.T) {
 	// A ceremony of another purpose does not finish a set-credential one.
 	t.Run("ceremony_purpose", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		pc, err := f.svc.SetCredentialPasskeyBegin(t.Context(), localClient, ticket, f.origin)
 		if err != nil {
@@ -618,7 +618,7 @@ func (a *atomicRP) set(rp *webauthn.RelyingParty) { a.p.Store(rp) }
 func TestSetCredentialPasswordTicketEnded(t *testing.T) {
 	t.Parallel()
 	fs := newFaultStore()
-	f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{store: fs})
+	f := newSF(t, account.Rules{HTTPSOrigin: testHTTPSOrigin}, pwOptions{store: fs})
 	alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 	var ended atomic.Bool
 	fs.onUpdate(func(context.Context, int) {
@@ -651,7 +651,7 @@ func TestReplacementNormalisedBeforeChecks(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newSF(t, account.Rules{}, pwOptions{})
+			f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 			mustOwner(t, f.mem, "root")
 			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 			var secret string

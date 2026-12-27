@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -18,7 +19,7 @@ func seedLock(t *testing.T, s account.Store, svc *account.Service, name string, 
 		Name: account.FailureName(svc, name), Method: access.MethodPassword, Trusted: trusted,
 		Count: account.FailureCap, Locked: true, LockedAt: time.Now().Add(-time.Hour).Truncate(time.Second), Unreported: unreported,
 	}
-	if err := s.PutAuthFailure(t.Context(), rec); err != nil {
+	if err := accesstest.Direct(s).PutAuthFailure(t.Context(), rec); err != nil {
 		t.Fatalf("PutAuthFailure: %v", err)
 	}
 	return rec
@@ -39,8 +40,8 @@ func lockMethod(t testing.TB, f *sfFixture, name string, m access.Method, truste
 }
 
 // requireRebound requires name's records of m gone in both trust contexts
-// and, from the events after before, one method_reenabled of m per context
-// in want's order by actor, ahead of kind.
+// and, from the events after before, kind leading, then one
+// method_reenabled of m per context in want's order by actor.
 func requireRebound(t *testing.T, f *sfFixture, before int, name string, m access.Method, kind account.EventKind, actor account.EventActor, want ...bool) {
 	t.Helper()
 	for _, trusted := range []bool{false, true} {
@@ -51,15 +52,12 @@ func requireRebound(t *testing.T, f *sfFixture, before int, name string, m acces
 	evs := f.events.all()[before:]
 	var contexts []bool
 	for _, ev := range evs {
-		if ev.Kind == kind {
-			break
-		}
 		if ev.Kind == account.EventMethodReenabled && ev.Method == m && ev.Actor == actor {
 			contexts = append(contexts, ev.Trusted)
 		}
 	}
-	if !slices.Equal(contexts, want) {
-		t.Errorf("method_reenabled of %s by %+v before %s, by context = %v, want %v (events %v)", m, actor, kind, contexts, want, kindsOf(f.events))
+	if len(evs) == 0 || evs[0].Kind != kind || !slices.Equal(contexts, want) {
+		t.Errorf("events %v, want %s leading, then method_reenabled of %s by %+v by context %v (got %v)", kindsOf(f.events), kind, m, actor, want, contexts)
 	}
 }
 
@@ -89,10 +87,10 @@ func TestSetPasswordClearsItsLocks(t *testing.T) {
 		}
 		evs := p.events.all()[before:]
 		actor := account.EventActor{UserID: u.ID, SessionID: pr.SessionID}
-		if got := kinds(evs); len(got) < 2 || got[0] != account.EventMethodReenabled || got[1] != account.EventPasswordChanged {
-			t.Fatalf("events = %v, want method_reenabled then password_changed", got)
+		if got := kinds(evs); len(got) < 2 || got[0] != account.EventPasswordChanged || got[1] != account.EventMethodReenabled {
+			t.Fatalf("events = %v, want password_changed then method_reenabled", got)
 		}
-		if ev := evs[0]; ev.UserID != u.ID || ev.Method != access.MethodPassword || ev.Trusted || ev.Actor != actor {
+		if ev := evs[1]; ev.UserID != u.ID || ev.Method != access.MethodPassword || ev.Trusted || ev.Actor != actor {
 			t.Errorf("method_reenabled = %+v, want alice's untrusted password by %+v", ev, actor)
 		}
 		if _, err := p.login(t.Context(), clientAt(1), "alice", newPassword); err != nil {
@@ -120,7 +118,7 @@ func TestSetPasswordClearsItsLocks(t *testing.T) {
 				updates[c.update] = true
 			}
 		}
-		if want := []account.EventKind{account.EventMethodLocked, account.EventMethodReenabled, account.EventPasswordChanged}; len(appended) < 3 || !slices.Equal(appended[:3], want) || len(updates) != 1 {
+		if want := []account.EventKind{account.EventPasswordChanged, account.EventMethodLocked, account.EventMethodReenabled}; len(appended) < 3 || !slices.Equal(appended[:3], want) || len(updates) != 1 {
 			t.Errorf("appends = %v in %d Updates, want %v first, all in one", appended, len(updates), want)
 		}
 		locked := eventsOf(p.events, account.EventMethodLocked)
@@ -158,8 +156,8 @@ func TestSetPasswordClearsItsLocks(t *testing.T) {
 				contexts = append(contexts, ev.Trusted)
 			}
 		}
-		if len(got) < 3 || got[2] != account.EventPasswordSet || !slices.Equal(contexts, []bool{false, true}) {
-			t.Errorf("events = %v with method_reenabled contexts %v, want both locks ended, untrusted then trusted, before password_set", got, contexts)
+		if len(got) < 3 || got[0] != account.EventPasswordSet || !slices.Equal(contexts, []bool{false, true}) {
+			t.Errorf("events = %v with method_reenabled contexts %v, want password_set leading, then both locks ended, untrusted then trusted", got, contexts)
 		}
 		if _, err := p.login(t.Context(), clientAt(1), "alice", newPassword); err != nil {
 			t.Errorf("the first password from a new browser = %v, want a sign-in", err)
@@ -196,7 +194,7 @@ func TestSetPasswordClearsItsLocks(t *testing.T) {
 // lock set in the other trust context since the issue ends with it.
 func TestSetCredentialClearsItsLocks(t *testing.T) {
 	t.Parallel()
-	f := newSF(t, account.Rules{}, pwOptions{})
+	f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 	alice, _, ticket := setCredentialTicket(t, f, clientAt(1), access.MethodPassword, access.MethodPasskey)
 	lockMethod(t, f, "alice", access.MethodPassword, true)
 	before := len(f.events.all())
@@ -217,7 +215,7 @@ func TestSetCredentialClearsItsLocks(t *testing.T) {
 // enrolment, made where it is not locked, which ends its lock in both.
 func TestFinishTOTPClearsItsLocks(t *testing.T) {
 	t.Parallel()
-	f := newSF(t, account.Rules{}, pwOptions{})
+	f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	pr := f.sessionPrincipal(t, u, time.Now())
 	old := enrolTOTP(t, f, pr)
@@ -242,7 +240,7 @@ func TestFinishTOTPClearsItsLocks(t *testing.T) {
 // any lock its method's records hold.
 func TestEnrolmentClearsTOTPLocks(t *testing.T) {
 	t.Parallel()
-	f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
+	f := newSF(t, account.Rules{HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	lockMethod(t, f, "alice", access.MethodTOTP, false)
 	c := clientAt(1)
@@ -254,7 +252,7 @@ func TestEnrolmentClearsTOTPLocks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PendingTOTPFinish = %v", err)
 	}
-	requireRebound(t, f, before, "alice", access.MethodTOTP, account.EventTOTPAdded, account.EventActor{UserID: u.ID, SessionID: in.Session.ID}, false)
+	requireRebound(t, f, before, "alice", access.MethodTOTP, account.EventSignedIn, account.EventActor{UserID: u.ID, SessionID: in.Session.ID}, false)
 }
 
 // TestRegenerateClearsItsLocks: NIST SP 800-63B-4 sec. 3.2.2. A recovery
@@ -263,7 +261,7 @@ func TestEnrolmentClearsTOTPLocks(t *testing.T) {
 // method_locked first.
 func TestRegenerateClearsItsLocks(t *testing.T) {
 	t.Parallel()
-	f := newSF(t, account.Rules{}, pwOptions{})
+	f := newSF(t, account.Rules{SecondFactorOptional: true}, pwOptions{})
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	secret := sealTOTP(t, f.mem, f.sealer, u)
 	storeRecoveryCode(t, f.mem, u)

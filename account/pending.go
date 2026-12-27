@@ -159,11 +159,13 @@ type pendingEntry struct {
 }
 
 // entryList is one list, oldest first, threaded through its entries.
-// reserved counts the places pendingSlots hold, which count toward max.
+// reserved counts the places pendingSlots hold, which count toward max;
+// refused is set by a refusal and cleared by the next admission.
 type entryList struct {
 	head, tail       *pendingEntry
 	lifetime         time.Duration
 	n, max, reserved int
+	refused          bool
 }
 
 func (l *entryList) full() bool { return l.n+l.reserved >= l.max }
@@ -175,7 +177,9 @@ func (l *entryList) refusal(now time.Time) error {
 	if l.head != nil {
 		retry = l.head.expires.Sub(now)
 	}
-	return &ratelimit.RefusedError{Dimension: "pending", RetryAfter: retry}
+	first := !l.refused
+	l.refused = true
+	return &ratelimit.RefusedError{Dimension: "pending", RetryAfter: retry, First: first}
 }
 
 // pendingCache holds the begun ceremonies and the pending sign-ins, one
@@ -257,6 +261,7 @@ func (c *pendingCache) linkLocked(e *pendingEntry) {
 	}
 	list.tail = e
 	list.n++
+	list.refused = false
 }
 
 // pendingSlot is a place held in an owned list for one user's entry of
@@ -286,6 +291,7 @@ func (c *pendingCache) reserve(purpose pendingPurpose, userID int64, now time.Ti
 		return nil, list.refusal(now)
 	}
 	list.reserved++
+	list.refused = false
 	return &pendingSlot{c: c, purpose: purpose, held: true}, nil
 }
 

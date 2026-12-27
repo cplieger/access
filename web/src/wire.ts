@@ -920,7 +920,7 @@ export const parseMeResponse: Validator<MeResponse> = object({
   session: req(parseCurrentSessionView),
 });
 
-/** A passkey whose rp_id differs from the current RP's ID cannot sign in. */
+/** rp_id is the relying-party ID the passkey was registered under, the current one for every passkey access answers. */
 export interface PasskeyView {
   readonly id: number;
   readonly name: string;
@@ -1062,7 +1062,7 @@ export const parseTokenView: Validator<TokenView> = object({
 });
 
 /** @internal Go's account.LogClasses(), in its order. */
-export const LOG_CLASSES = ["change", "session"] as const;
+export const LOG_CLASSES = ["change", "session", "refusal"] as const;
 type LogClass = (typeof LOG_CLASSES)[number];
 const logClass = oneOf(...LOG_CLASSES);
 
@@ -1086,9 +1086,14 @@ export const parseLogActorView: Validator<LogActorView> = object({
   key_suffix: opt(str),
 });
 
-/** at is when the entry was appended; occurred_at is the change's own time. */
+/**
+ * at is when the entry was appended; occurred_at is the change's own time.
+ * change is the seq of the change's first entry; tag, the change's tag, is
+ * on that entry only.
+ */
 export interface LogEntryView {
   readonly seq: number;
+  readonly change: number;
   readonly at: string;
   readonly occurred_at: string;
   readonly class: LogClass;
@@ -1097,6 +1102,13 @@ export interface LogEntryView {
   readonly actor: LogActorView;
   readonly ip?: string;
   readonly session_ids?: readonly string[];
+  /** A user_sessions_revoked that ended every session of the account but kept_session_id. */
+  readonly account_wide?: boolean;
+  readonly kept_session_id?: string;
+  /** A key entry's key label as it was. */
+  readonly key_label?: string;
+  /** A refused entry's audit kind, such as login.failure. */
+  readonly refusal?: string;
   readonly key_id?: number;
   readonly passkey_id?: number;
   /** An sso_mode_changed entry's new and old mode. */
@@ -1105,10 +1117,14 @@ export interface LogEntryView {
   readonly method?: Method;
   readonly role?: Role;
   readonly trusted?: boolean;
+  /** A signed_in made with the second factor off from a client address neither private nor loopback. */
+  readonly outside?: boolean;
   readonly detail?: string;
+  readonly tag?: string;
 }
 export const parseLogEntryView: Validator<LogEntryView> = object({
   seq: req(id),
+  change: req(id),
   at: req(time),
   occurred_at: req(time),
   class: req(logClass),
@@ -1117,6 +1133,10 @@ export const parseLogEntryView: Validator<LogEntryView> = object({
   actor: req(parseLogActorView),
   ip: opt(str),
   session_ids: opt(strings),
+  account_wide: opt(bool),
+  kept_session_id: opt(nonEmpty),
+  key_label: opt(nonEmpty),
+  refusal: opt(nonEmpty),
   key_id: opt(id),
   passkey_id: opt(id),
   sso_mode: opt(ssoMode),
@@ -1124,19 +1144,26 @@ export const parseLogEntryView: Validator<LogEntryView> = object({
   method: opt(method),
   role: opt(role),
   trusted: opt(bool),
+  outside: opt(bool),
   detail: opt(str),
+  tag: opt(str),
 });
 
-/** evicted counts the entries the size limit removed, ever. */
+/**
+ * evicted counts the entries the size limit removed, ever; pruned_through is
+ * the largest seq any prune of the class removed, 0 for none.
+ */
 export interface LogClassView {
   readonly class: LogClass;
   readonly count: number;
   readonly evicted: number;
+  readonly pruned_through: number;
 }
 export const parseLogClassView: Validator<LogClassView> = object({
   class: req(logClass),
   count: req(count),
   evicted: req(count),
+  pruned_through: req(count),
 });
 
 /** One security-log page; classes holds one row per LogClass, in LOG_CLASSES order. */
@@ -1193,6 +1220,7 @@ export const CODES = [
   "auth_rate_limited",
   "auth_busy",
   "auth_unavailable",
+  "outcome_unknown",
   "auth_bad_request",
   "auth_body_too_large",
   "auth_username_invalid",

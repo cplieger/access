@@ -2,17 +2,217 @@
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Upgrading to the next dev release
+
+This release changes the store contract. Work through the steps below in order; a step that names an API you do not use needs nothing.
+
+### 1. Implement `Store.View`
+
+`account.Store` gains `View(ctx, fn func(tx account.Tx) error) error`, and every read access makes outside an `Update` now goes through it ([Implementing the store](storage.md#the-contract-rules), rule 28).
+
+- Store: implement `View`: one read-only transaction over a consistent snapshot of the last committed state; a write inside it fails and persists nothing, and `View` returns the callback's error as it is. On bbolt it is `db.View`. `accesstest.StoreContract` checks it under rule 28 (`rule_28_view`).
+- A test wrapper that intercepts a store read on the `Store` value (for example to fail or count `PasskeysByUserID`) intercepts it inside `View`'s `tx` instead, as it already does for `Update`.
+
+### 2. Reach the store's records through a transaction
+
+`account.Store` is now `Update`, `View` and the three `Sweeper` cleanups; it no longer embeds `account.Tx`, so a store keeps no direct one-call role methods ([Implementing the store](storage.md#the-interfaces)).
+
+- Store: delete your store's direct role methods (`CreateUser`, `SessionByHash` and the rest, each a one-call `Update` or `View` over its `Tx`); the `Tx` your `Update` and `View` hand their callback keeps them. `accesstest.StoreContract` reaches every `Tx` method inside an `Update` or a `View`, so its `via_tx` subtests are gone, and rule 16's direct-write case is now `rule_16_reads_never_wait/sweeper_write`, a read during a held `CleanupExpiredSessions` publish.
+- Pass `account.AuthStore(store)` to `access.New`, which takes the reads and writes it needs, each in its own `View` or `Update`.
+- In a test, reach a store one call at a time through `accesstest.Direct(store)`, or open an `Update` or a `View` yourself. A test wrapper that intercepts a role method on the store value moves it into the `tx` its `Update` and `View` hand in.
+
+### 3. Report a commit whose outcome is unknown
+
+A store's `Update` that cannot tell whether its commit happened returns the new `account.ErrOutcomeUnknown`, wrapping its cause, and access answers it as the new code `502 outcome_unknown` ([Implementing the store](storage.md#the-contract-rules), rule 10).
+
+- Store: return `account.ErrOutcomeUnknown`, wrapped with `%w`, from `Update` only when the commit may have happened and you cannot tell (bolttable's `ErrCommitUnknown`, a commit whose reply was lost); any other failure stays a plain error. Never return it from `View` or a `Tx` method.
+- The operation answers `access.ErrOutcomeUnknown`, which still matches `access.ErrAuthBackend`, and `account` never runs it again. `accesshttp` answers `502 outcome_unknown` with no `Retry-After` on every route whose operation commits, and its `Codes` list it. A route that only reads never answers it.
+- `access.ErrorFor` maps `access.ErrOutcomeUnknown` to `outcome_unknown`, and `access.Codes()` lists the new code after `auth_unavailable`; an app error catalogue built from `Codes()` gains it.
+- Client: `@cplieger/access`'s `AuthCode` gains `"outcome_unknown"`. Never resend a write that answered it: tell the person the change may or may not have been saved and read the state again first.
+
+### 4. Store the install record
+
+`account.Tx` gains the role `InstallStore`: one `account.Install` record, `Epoch` and `KeyID`, with a bit that says whether one was ever written ([Implementing the store](storage.md#the-contract-rules), rule 29). `account.New` draws the accounts epoch into it at the store's first open.
+
+- Store: implement `Install(ctx) (account.Install, bool, error)` and `SetInstall(ctx, account.Install) error`, storing the set bit beside the record, a `KeyID` of up to 128 bytes, and both fields as written. `accesstest.StoreContract` checks it under rule 29 (`rule_29_install`).
+- An existing store has no record, so the first `account.New` after the upgrade writes one with a fresh epoch.
+- `Service.Epoch(ctx)` answers the epoch. A reader that keys state to accounts or log positions stores it beside that state and drops the state when it changes ([The security log](security-log.md#reading-the-log)).
+- An app on a key file may record the key file's id in `KeyID` through its own `Update`; access does not read it in this release.
+
+### 5. Keep the user and key IDs account draws
+
+`account` now draws every `User.ID` and `Key.ID` at random below 2^53 and sets it before it creates the row; the store keeps it and refuses one a live row holds with the new `account.ErrIDTaken` ([IDs and key lineage](storage.md#ids-and-key-lineage), rule 17).
+
+- Store: in `CreateUser`, `CreateInitialUser` and `CreateAPIKey`, store the record under the `ID` it carries instead of assigning one, and drop your user and key ID sequences. Return `account.ErrIDTaken` for an ID a live user or key holds, writing nothing and leaving the transaction usable; accept the ID of a deleted row. `CreateAPIKey` still appends the key's ID to `LineageIDs`. Passkey and attribution IDs stay yours to assign. `accesstest.StoreContract` checks it under rule 17 (`kept`, `taken_users`, `taken_keys`, `deleted_accepted`); its `never_reused_*` and `reopen_*` subtests are gone.
+- IDs no longer follow creation order, so a list by ID (`Service.Users`, the key lists) is not oldest first. Read the ID a create returns instead of assuming `1` or the next number. A test that creates a row through its own `Update` sets the `ID`; `accesstest.Direct`'s creates draw one when it is zero.
+
+### 6. Read passkeys by relying-party ID
+
+`PasskeyStore.PasskeysByUserID` takes the relying-party ID and returns only the passkeys registered under it ([Implementing the store](storage.md#the-contract-rules), rule 30), so a passkey of an old relying-party ID is never read after the ID changes.
+
+- Store: implement `PasskeysByUserID(ctx, userID, rpID)`, returning exactly the user's passkeys whose `RPID` equals `rpID` byte for byte. `DeleteUserPasskeys` and `DeleteUser` still remove the user's passkeys under every relying party. `accesstest.StoreContract` checks it under rule 30 (`rule_30_passkeys_by_rp`).
+- A user's passkey list (`Service.Passkeys`, `authPasskeys`), the passkey counts and `RenamePasskey` and `RemovePasskey` now reach only the passkeys under the current relying-party ID, and none while passkeys are unwired or off: a passkey of another ID is not listed, and renaming or removing it answers `auth_not_found`. Before you change your relying-party ID, tell your users that their passkeys of the old one stop working and stop showing; a `SetTemporaryPassword` with `RevokePasskeys` from the admin channel, or deleting the account, removes them from the store.
+- A test that reads passkeys through `accesstest.Direct` or a `Tx` passes the relying-party ID, and a test wrapper overriding `PasskeysByUserID` takes the new parameter.
+
+### 7. Read what a recovery ended
+
+The admin channel's recovery operations answer what they ended in a new `account.RecoveryCounts{Sessions, Keys, Passkeys}` ([The admin's reset](totp.md#the-admins-reset), [Issuing](totp.md#issuing)).
+
+- `Service.ResetSecondFactor` returns `(account.RecoveryCounts, error)` instead of `error`; `Sessions` is the sessions it ended, and `Keys` and `Passkeys` are zero.
+- `account.IssuedTemporaryPassword` gains `Counts`, set by `SetTemporaryPassword` and `AdminRelinkOIDC`: the sessions ended (a relink's unlink included), the keys revoked (zero under `KeepKeys`) and the passkeys deleted (zero without `RevokePasskeys`).
+- Your admin command prints the counts, so the operator knows which machines or scripts need a new key.
+
+### 8. Take the setup token at every first setup
+
+Every first setup takes the setup token, whatever network the client is on: a loopback or LAN client naming the app by `localhost`, an IP literal or a host name is asked for it like any other ([App security standard](app-security-standard.md#https-and-first-setup), rule 5.3).
+
+- `account.Locality` (`Local`, `TokenRequired`, `Forwarder`, `Hosts`) and `Rules.SetupTokenRequired` are removed. Delete your `Locality` and setup-rule wiring, and print the token from a host command that calls `Service.IssueSetupToken` with `account.OutOfBand`; the setup screen names that command.
+- `account.Client.Host` is removed, since only the setup rule read it. `accesshttp` no longer fills it; drop it where your code builds a `Client`.
+- Code of yours that called `Locality.Local` for its own decision keeps its own peer rule in its own code, or drops the decision.
+- `SetupWithPassword` with no token answers `ErrSetupTokenRequired` (`401 auth_setup_token_required`) before any hash or write. A setup under the second-factor rule spends its token at the enrolment finish, so the finish no longer answers `auth_setup_token_required`; `authPendingTOTPFinish` and `authPendingPasskeyFinish` drop it from their `Codes`, and a finish whose token was spent since its begin answers `auth_token_invalid`.
+
+### 9. Open your store once on an earlier release, and handle `owner_needs_break_glass` at setup
+
+`account.New` no longer marks owners: it writes no owner flag at start, and only first setup and `SetOwner` set one ([Owners](configuration.md#owners)).
+
+- Before upgrading, open your store once with any release from v1.0.0-dev.20 up to the previous dev release, each of which marked an owner at start. A multi-user store left with users and no owner starts on this release with no owner, and the repair is in the store while the app is stopped. A single-user store whose one enabled admin lacks the flag makes `New` (and `Service.Owner`) answer an error matching `account.ErrNoOwner` that names that repair; a flag on a disabled account counts for nothing and is no longer cleared.
+- `account.LogDetailOwnerNeedsBreakGlass` is removed with the marking that wrote it; `owner_set` carries no `Detail`, and no `owner_set` by the out-of-band actor `migration` is written.
+- First setup refuses, before any hash or write, an owner that would lack the break-glass path: a `*PolicyError` of `OpCreateUser` with reason `owner_needs_break_glass` (403 `auth_forbidden`) when `DisablePasswordLogin` is on, `MethodUsable` refuses the password, or the second-factor rule is on while TOTP is unwired or off. `authSetupPassword`, `authPendingTOTPFinish` and `authPendingPasskeyFinish` list the reason, and the setup token stays live; show it on the setup screen as the rules to change.
+
+### 10. Require a second factor from first start
+
+`Rules.RequireSecondFactor` is replaced by its inverse, `Rules.SecondFactorOptional`: the zero `Rules` value now requires a second factor of every account, so first setup enrols the owner's second factor before the account exists, and the owner signs in only once it is bound ([Requiring a second factor](totp.md#requiring-a-second-factor), [App security standard](app-security-standard.md#identity-and-sign-in-methods), rule 1.4).
+
+- Set `SecondFactorOptional` from your owner setting turned off (`SecondFactorOptional: !requireSecondFactor`), so a setting your app has not stored yet reads as on. Drop any default of your own that turned the rule on.
+- `account.New`, every operation and `Service.CheckRules` refuse the zero value with neither `Config.TOTP` nor `Config.Passkeys` wired, as a `*RulesError` for `SecondFactorOptional`. Keep TOTP wired, since no passkey signs in at an IP address. A test or tool that needs a password-only sign-in sets `SecondFactorOptional: true`.
+- An install that set nothing ran with the rule off and now runs with it on: the store write that applies it ends every session whose sign-in proved no second factor, and a user with no second factor enrols one at their next password sign-in from a known device. While an owner lacks the break-glass path, that write leaves the rule unapplied and logs an ERROR naming the owner, and `Service.CheckRules` refuses the value ([Break-glass sign-in](identity.md#break-glass-sign-in)).
+- A `*RulesError` that named `RequireSecondFactor` (no wired second factor, an owner losing the break-glass path) names `SecondFactorOptional`.
+- `account.SessionPolicy.RequireSecondFactor`, the record of the rule access applied, keeps its name and meaning, so a store changes nothing.
+
+### 11. Read the log by change, and store its heads
+
+Every security-log entry names the change that wrote it, and a change's first entry is the operation's own kind ([Changes](security-log.md#changes), [Following the log](security-log.md#following-the-log); [Implementing the store](storage.md#the-security-log), rule 22).
+
+- Store: `AppendLog` assigns `Seq` with no gap: keep the counter inside the transaction, so a rolled-back `Update` consumes no number. It sets `Event.Change` to the `Seq` it assigns when the entry arrives with `Change` 0 and keeps a non-zero one. Store `Event.Change` and `LogEntry.Tag` with the entry. `accesstest.StoreContract` checks these under rule 22 (`seq_gapless`, `change_assigned`).
+- Store: add `LogHead(ctx) (uint64, error)`, the largest `Seq` committed, and `EndHead(ctx) (uint64, error)`, the `Seq` of the last committed `session_revoked` or `user_sessions_revoked` entry, each 0 before any, neither lowered by a prune, both surviving a reopen (`log_head`, `end_head`, `heads_reopen`).
+- Store: keep `LogClassStats.PrunedThrough` per class, raised by every `Keep` or `Before` prune to the largest `Seq` it removed and never lowered (`pruned_through`, `stats_reopen`).
+- Entries come in a new order inside a change: the operation's own entry first. A `method_reenabled` or `method_locked` now follows the sign-in, step-up or binding that ended the lock; `role_synced` follows its `signed_in` or `stepped_up`; `sso_mode_changed` leads its `user_sessions_revoked` and `temporary_password_withdrawn`; `recovery_code_used` leads the recovery's `totp_removed`; `user_disabled` leads a disable's `role_changed`; and a sign-in's `signed_in` leads its `session_revoked` entries. `OnEvent` receives them in that order. A reader that keyed on the first event of an operation reads `Event.Change == Event.Seq` instead.
+- `Service.LogHead`, `Service.EndHead` and `account.TrackChange` are new. A notification sender gates its sends on `EndHead`, not `LogHead`. To tag the changes of your auth routes, set `accesshttp.Config.ChangeTag`; a Go caller wraps its context with `TrackChange` ([Tagging a change](security-log.md#tagging-a-change)).
+- Client: `LogEntryView` gains `change` and an optional `tag`, and `LogClassView` gains `pruned_through`; `parseSecurityLogView` requires both numbers.
+
+### 12. Read an end of sessions from its own entry
+
+Every end of sessions but a single revoke is one `user_sessions_revoked` entry ([Ends of sessions](security-log.md#ends-of-sessions)).
+
+- `role_changed`, `user_disabled`, `role_synced` and `user_deleted` no longer carry `SessionIDs`: read the sessions from their change's `user_sessions_revoked`, which follows them in the same change.
+- An end of every session of the account but one sets `Event.AccountWide` and names the kept session in `Event.KeptSessionID` (the acting session for `RevokeOtherSessions`, the rotated one for `SetPassword`, the created or stepped-up one for a role sync, none otherwise). It is written even when no other session was live, with `SessionIDs` empty, so a `RevokeOtherSessions` or `SetPassword` that ended nothing now logs and delivers one.
+- `AdminRelinkOIDC` writes one end for the unlink and the issue, after `temporary_password_set`; `AdminUnlinkOIDC` writes its end after `oidc_unlinked`. The holder's own `UnlinkOIDC` ends no session, as before.
+- Store: store `Event.AccountWide` and `Event.KeptSessionID` with the entry (rule 20).
+- Client: `LogEntryView` gains `account_wide` and `kept_session_id`, each absent when unset.
+
+### 13. Store the key label, the sign-in's context and the notices position
+
+Key entries name their key, and a sign-in entry says how it was made.
+
+- `key_minted`, `key_rotated` and `key_revoked` carry the key's label as it was in `Event.KeyLabel`, so a revoke by another actor or a deletion still names the key.
+- `signed_in` sets `Event.Trusted` when the sign-in presented a valid device cookie for the account, and `Event.Outside` when the second factor was optional and the client address is neither private nor loopback.
+- `access.User.NoticesSeen` is the `Seq` of the account's own `user_created` entry, written in the change that creates it; an account created earlier reads 0.
+- Store: store `Event.KeyLabel` and `Event.Outside` with the entry, and `User.NoticesSeen` with the user (rule 20).
+- Client: `LogEntryView` gains `key_label` and `outside`, each absent when unset.
+
+### 14. Keep refusals in their own log class
+
+The security log has a third class, `refusal` (`account.LogClassRefusal`), with its own cap, so a flood of refused attempts never removes an account change or a sign-in ([Recorded refusals](security-log.md#recorded-refusals)).
+
+- `second_factor_failed` and `oidc_not_admitted` move from the `session` class to `refusal`. A reader that filters or counts by class, or reads `LogPage.Classes` by position, reads three rows, in `account.LogClasses()` order.
+- `accesshttp` records each refusal it audits as a `refused` entry through `account.Service.RecordRefusal`, with `Event.Refusal` the audit kind and `Detail` its reason, and a rate-limited burst once. It does so with or without `Config.Audit`; drop any sink you kept only to make those events durable.
+- Each refused event of a public route's credential body now names the method the route attempts, such as `password` at `authLoginPassword`, in the `access.AuditEvent` your `Config.Audit` receives as in the entry.
+- To keep `gate`'s refusals, call `RecordRefusal` from your `gate.Config.Audit` hook.
+- `account.Config.LogMaxRefusals` caps the class, `account.DefaultLogMaxRefusals` (10000) by default, and `ratelimit.Config.Refusal` bounds the entries one address writes, 60 a minute by default; a `ratelimit.Config` you build without `DefaultConfig` must set it, or `ratelimit.New` refuses it with a `*ConfigError` for `Refusal.Limit`.
+- `ratelimit.RefusedError` gains `First`, true on a full window's first refusal since it last admitted.
+- Store: accept and keep entries of the `refusal` class, counted and pruned on their own like the other two, and store `Event.Refusal` with the entry (rule 20).
+- Client: `LogEntryView.class` may be `refusal`, and an entry gains `refusal`, absent when unset.
+
+## Upgrading to v1.0.0-dev.30
+
+This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.
+
+### 1. Store the session policy access applied
+
+`account.Store` gains the role `SessionPolicyStore`: one `account.SessionPolicy` record, the session timeouts access last applied to the stored sessions and whether the second-factor rule was on, with a bit that says whether one was ever written ([Implementing the store](storage.md#the-contract-rules), rule 27). access writes it; no setting of your app carries it.
+
+- Store: a store that implements `account.Store` adds `SessionPolicyStore` (`SessionPolicy` and `SetSessionPolicy`), one record with a set bit stored beside it, never derived from it, committed and rolled back with its `Update` and kept across a reopen. `accesstest.StoreContract` checks it under rule 27 (`rule_27_session_policy`). A store that keeps whole values in one map needs only the two methods. `RotateSession` takes a `Next` that keeps the stored `TokenHash`, which access now writes to lower a session's `IdleCap` and `AbsoluteCap`: a store that refuses a rotation onto a hash it holds, its own included, or deletes by the old hash after writing the new row, writes the session over itself instead. `accesstest.StoreContract` checks it under rule 21 (`rule_21_activity/rotation_in_place`).
+
+### 2. Expect a lowered session timeout to shorten existing sessions
+
+Under an `account.Service`, a changed session timeout, through `TimeoutSource` or a release of your app that changes a static `IdleTimeout` or `AbsTimeout`, applies in one store write that records it ([Authenticator configuration](configuration.md#authenticator-configuration)). A lowered timeout lowers every live session's `IdleCap` and `AbsoluteCap` to it and ends the sessions it expires in that write, with an `EventSessionsExpired` event; raising it back revives none. A raised timeout writes only the record and reaches the sessions created after it, as before. Until the write commits, every verification and `Authenticator.Timeouts` keep the applied timeouts, and a restart applies the same write. The first start on this release writes the timeouts in force as every stored session's caps where they are lower, so a session an earlier release stored stops following later raises. `TimeoutSource` and `Config.Rules` are read at every session verification, so they must not block. Tell your users that a lowered limit can end their session at once and a raised one applies from their next sign-in.
+
+- `account.New` returns the store's error when that first write fails.
+
+### 3. Expect turning the second-factor rule on to end weaker sessions at once
+
+The store write that applies `Rules.RequireSecondFactor` turned on deletes every session without `access.Session.MultiFactor` and journals, for each user it ended sessions of, a `user_sessions_revoked` entry with `Detail` `second_factor_rule` and no actor; turning the rule off again restores none ([Requiring a second factor](totp.md#requiring-a-second-factor)). While an enabled owner lacks the break-glass path, that write records the rest of the change with the rule still off, logs an ERROR naming the owner and `Service.BreakGlass` reports the owner; the next sweep retries, so show your readiness condition. A password sign-in that began before the rule applied and proved one factor stores no session and is refused 403 `auth_second_factor_required`; show your second-factor message. A credential or ownership change, `ResetSecondFactor` on the admin channel included, decides with the rule on while your `Rules` or that write's record holds it on, so it never leaves an owner without the second factor sign-in asks for.
+
+- The sweep's `sweep finished` log line loses its `second_factor_sessions` attribute.
+
+### 4. Offer the recovery code at password sign-in
+
+Under `Rules.RequireSecondFactor`, a password sign-in of a user holding no authenticator app or passkey but a recovery code answers `Pending` with `Next` `NextSecondFactor` and `Methods` `["recovery_code"]` on every device, where it answered `NextEnrol` on a known device and 403 `auth_second_factor_required` with reason `enrol_needs_known_device` elsewhere ([Requiring a second factor](totp.md#requiring-a-second-factor)). The code then answers the Recovered `NextEnrol` it answers at any recovery. Show the recovery-code input when the second step lists only `recovery_code`, then the enrolment.
+
+- `UpdateUser` enabling an owner that lacks the break-glass path is refused with a `*PolicyError` with reason `owner_needs_break_glass` (403 `auth_forbidden`), as `SetOwner` refuses a promotion, and `UpdateUser`'s answers list the reason; show the host remediation there as you do for the promotion.
+- In a single-user app, `account.New` journals `owner_set` with `Detail` `owner_needs_break_glass` and logs its ERROR naming the host remediation when the one admin it marks owner lacks the path, as it does in a multi-user store.
+
+### 5. Keep the base role unprivileged under `SyncRole`
+
+`Rules.Validate`, and so `account.New` and `Service.CheckRules`, refuse `Provisioning.SyncRole` with `Provisioning.Role` `admin` as a `*RulesError` on `Provisioning`, since an absent role claim maps to the base role; set `Role` to `user` or leave it empty ([Provisioning and role sync](identity.md#provisioning-and-role-sync)). The sync now also runs at `LinkPendingOIDCByAdmin`'s sign-in, from the claims the pending identity carries, and at every single sign-on step-up, so a provider that no longer asserts the admin value demotes the account there, ends its other sessions in the same write and journals `role_synced`; a step-up keeps the stepped-up session under the new role. Under `SyncRole` the admin link's sign-in answers `account.ErrConfirmRequired` (`auth_oidc_failed` with reason `confirm_required`) when the pending identity's claims were narrowed for another role mapping, as the account creation from it does.
+
+- `Service.CheckRules` refuses turning `RequireSecondFactor` on, or clearing `OIDCMultiFactor` while it is on, for want of the provider's claim only while single sign-on is configured and on now (`Config.OIDC` resolves a provider); with your provider func answering none, the save passes ([Multi-factor evidence](identity.md#multi-factor-evidence)).
+
+### 6. Expect one credential per request on every auth route, and the transport decided first
+
+Every `accesshttp` route, its public ones included (`authLogout`, the single sign-on callback and every sign-in), now refuses a request carrying a session cookie beside a Bearer credential with 400 `auth_bad_request`, reason `mixed_credentials`, and the RFC 6750 challenge before it reads either, so logout ends no session and the callback signs no one in; a gate `Public` row still serves the pair ([A cookie and a key on one request](gate.md#a-cookie-and-a-key-on-one-request)). A plain request on an unsafe `accesshttp` route or a gate `Session` or `Scoped` write gets 403 `auth_https_required` before the origin check, where one that did not prove its origin got `auth_cross_origin` ([HTTPS only](plain-http.md)). Delete any strip of the cookie or of the `Authorization` header in front of access's routes: the refusal replaces it on every route.
+
+- The `Descriptor.Codes` of every public `accesshttp` route now list `auth_bad_request` with reason `mixed_credentials`, so an error union built from them gains it.
+- A plain request refused on an `accesshttp` route or a gate write now logs `Authenticate`'s rate-limited WARN when it claims HTTPS but is not secure, the line that names a TLS proxy missing from your trusted set.
+
+### 7. Record a key's use after your own admission
+
+`Authenticate` no longer writes an API key's `LastUsedAt`, so a key sent to a route that refuses it changes nothing, and a rotated key's new secret sent to a person-only route no longer ends the previous secret's overlap. Gate rows and `accesshttp` routes call the new `Authenticator.RecordUse(ctx, p)` once their class admits the request. A handler of yours that calls `Authenticate` itself calls `RecordUse(r.Context(), p)` after its own admission check and refuses the request on its error (`ErrAuthBackend`, when the first use of a rotated key's new secret cannot be written while the previous secret still verifies), or a rotated key's overlap runs to its end and the key's last use is never recorded ([API keys](primitives.md#api-keys)).
+
+- `accesshttp.Descriptor` gains `FullSignIn`, set on `authKeyCreate`, `authKeyRotate` and `authAdminSSOApply`: a session there without a recent full sign-in gets `auth_recent_auth_required` with reason `full_sign_in` at admission, so `withStepUp` asks for a password, passkey or single sign-on step-up and never a code. A session signed in and stepped up longer ago than `Rules.RecentAuth` got the reasonless refusal there before; the `Descriptor.Codes` of these routes are unchanged.
+
+### 8. Start single sign-on with a POST
+
+`authOIDCStartSignIn` is now `POST {OIDCPrefix}/start/signin` with the body `{"redirect"?: string}`, answering 200 `{"url": string}` once the request proves its origin, as the link and step-up starts do; a GET answers 405 and a cross-site or headerless POST 403 `auth_cross_origin`, so a cross-site page can no longer begin a sign-in in the browser. A `redirect` over `access.MaxOIDCRedirectBytes` is refused with 400 `auth_bad_request`, reason `redirect_too_long`, where the query start landed on `/`. `accesshttp.OIDCSignInQuery` and the web client's `oidcSignInURL` are removed: a page or tool that linked to the start URL calls `startOIDC(client, "signin", redirect)` (or `client.oidcStartSignIn({ redirect })`) and navigates to the answered `url` ([The flow cookie](oidc.md#the-flow-cookie)).
+
+- A callback whose `state` is not the flow the browser's cookie seals is refused with `access.ErrOIDCFlowInvalid` and leaves that cookie, so the flow begun last still finishes; only a callback with the cookie's own state, or one with no cookie that opens, clears it.
+- `account.Service.OIDCStart`, for a handler of yours that calls it, now refuses a request whose `Sec-Fetch-Site` is present and not `same-origin` with `access.ErrOIDCFlowInvalid` before it sets the flow cookie, as every other begin does; serve it from a POST behind your own exact-origin check.
+- The route's `Descriptor` has `Kind` `json`, `Request` `RedirectRequest` and `Response` `OIDCStartResponse`, and its `Codes` gain `auth_body_too_large` and `auth_cross_origin`; `authOIDCCallback` is the one `KindRedirect` route left.
+
+### 9. Expect a sign-in or a sign-out to end a single sign-on flow in progress
+
+`account.Service.EndPendingOIDC`, which `accesshttp` calls on every response that sets or clears the session cookie, now clears the flow cookie beside the pending cookie, so a logout or a new sign-in also ends a single sign-on flow begun in that browser, whose callback then lands with `auth_error=auth_oidc_failed` (`access.ErrOIDCFlowInvalid`, reason `flow_invalid`) ([The flow cookie](oidc.md#the-flow-cookie)). An app that writes the session cookie itself and calls `EndPendingOIDC` gets the same with no change.
+
+- A confirm's callback whose pending cookie names another attempt than the one `OIDCStartConfirm` began for, because a later provider sign-in in that browser replaced it, answers `account.ErrNotFound` (`auth_error=auth_not_found`) and keeps the newer cookie, where it renewed the newer attempt; a page showing that marker reads the pending identity again ([The attempt a write names](oidc.md#the-attempt-a-write-names)). The flow cookie's format changed to carry the attempt, so a confirm begun before the upgrade fails once at its callback with `auth_oidc_failed` (reason `flow_invalid`); the person starts it again.
+
+### 10. Read the provider from `issuer` in key-set warnings
+
+The single sign-on key-set warnings name the provider as `issuer`, the configured `oidc.Config.IssuerURL`, in place of `jwks`, the key set's URL from the provider's discovery document, and the warning about two keys sharing a `kid` names `kid_length` in place of `kid`. A log query or alert on `jwks` or `kid` moves to `issuer` and `kid_length` ([The key cache](oidc.md#the-key-cache)).
+
+- A token whose key needed a fetch of the key set that failed answers that fetch's error, an `*access.OIDCDiscoveryError` matching `access.ErrOIDCDiscovery` or, for a key set the provider served and access refuses, an error matching `access.ErrOIDCProviderInvalid`, where it answered `access.ErrOIDCTokenInvalid`; the callback lands on `auth_error=auth_oidc_unavailable` where it landed on `auth_error=auth_oidc_failed` with reason `token_invalid`.
+- `accesshttp.Config.Audit`'s event for a refused API key, an expired or retired one included, names its `Method` and `KeyID`, where it named neither ([HTTP handlers](configuration.md#http-handlers)).
+
 ## Upgrading to v1.0.0-dev.29
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.
 
 ### 1. Expect a plain logout to be refused
 
-`authLogout` now refuses a plain request with 403 `auth_https_required`, as every other route but `authState` does, and its `Codes` list the code: a session cookie sent over plain HTTP ends nothing. A plain request that does not prove its origin gets 403 `auth_cross_origin` first ([HTTPS only](plain-http.md)). `accesshttp` reads no session or device cookie from a plain request, so the `Client` it hands `State` there has no `Presented` and no `Device`. A browser never sends the Secure `__Host-` cookie over plain HTTP, so a sign-in screen sees no change. A client of yours that logs out over plain HTTP moves to the HTTPS address.
+`authLogout` now refuses a plain request with 403 `auth_https_required`, as every other route but `authState` does, and its `Codes` list the code: a session cookie sent over plain HTTP ends nothing. In this release a plain request that does not prove its origin got 403 `auth_cross_origin` first; v1.0.0-dev.30 refuses it with `auth_https_required` ([v1.0.0-dev.30 step 6](#6-expect-one-credential-per-request-on-every-auth-route-and-the-transport-decided-first)). `accesshttp` reads no session or device cookie from a plain request, so the `Client` it hands `State` there has no `Presented` and no `Device`. A browser never sends the Secure `__Host-` cookie over plain HTTP, so a sign-in screen sees no change. A client of yours that logs out over plain HTTP moves to the HTTPS address.
 
 ### 2. Send one credential per request
 
-A request carrying both a cookie of the session's name and an `Authorization` header of the Bearer scheme is now refused with 400 `auth_bad_request`, reason `mixed_credentials`, and `WWW-Authenticate: Bearer realm="R", error="invalid_request"`, on every `access/gate` row and every `accesshttp` route that authenticates, whatever either value is; before, the session won. A Bearer value for your own `Config.Verifier` is refused the same way beside the cookie ([A cookie and a key on one request](gate.md#a-cookie-and-a-key-on-one-request)). A page or tool that sends a key with `fetch` sets `credentials: "omit"`. Delete any strip of the cookie or of the `Authorization` header your own middleware does in front of access: the refusal replaces it on every route that authenticates. Logout and the single sign-on callback do not refuse yet ([A cookie and a key on one request](gate.md#a-cookie-and-a-key-on-one-request)).
+A request carrying both a cookie of the session's name and an `Authorization` header of the Bearer scheme is now refused with 400 `auth_bad_request`, reason `mixed_credentials`, and `WWW-Authenticate: Bearer realm="R", error="invalid_request"`, on every `access/gate` row and every `accesshttp` route that authenticates, whatever either value is; before, the session won. A Bearer value for your own `Config.Verifier` is refused the same way beside the cookie ([A cookie and a key on one request](gate.md#a-cookie-and-a-key-on-one-request)). A page or tool that sends a key with `fetch` sets `credentials: "omit"`. Delete any strip of the cookie or of the `Authorization` header your own middleware does in front of access: the refusal replaces it on every route that authenticates.
 
 - `gate.Codes` of every row but `Public`, and the `Descriptor.Codes` of every `accesshttp` route that authenticates, now list `auth_bad_request`, so an error union built from them gains it where it lacked it; `accesshttp.Reasons()` gains `mixed_credentials`.
 - `Authenticator.Challenge` takes the refusal, an `access.Error`, in place of its code, since the challenge for `auth_bad_request` depends on its reason. A handler of yours that calls it passes the `Error` it answers: `authn.Challenge(w.Header(), e, scope)`.
@@ -55,20 +255,20 @@ Every unsafe auth route and every non-GET `gate.Session` and `gate.Scoped` row n
 Under `Rules.RequireSecondFactor`, a single sign-on now counts as two factors only on the provider's own evidence of it. Set `Rules.OIDCMultiFactor` to the claim, `amr` or `acr`, and the values your provider gives a multi-factor sign-in ([Multi-factor evidence](identity.md#multi-factor-evidence) lists what Authelia, authentik, Keycloak and Google send). Every single sign-on sign-in, link, invite acceptance, step-up and pending link without that evidence, an owner's included, is refused with 403 `auth_second_factor_required`, reason `oidc_assurance`, writing nothing; the callback lands with `auth_error=auth_second_factor_required`. With the rule off, nothing changes.
 
 - Until the claim is set, an app with the rule on and single sign-on wired starts, its local sign-in works, and every single sign-on operation answers `auth_oidc_unavailable` with reason `oidc_multi_factor_unset` (`account.ErrOIDCMultiFactorUnset`, matching `ErrOIDCUnavailable`); `State` offers no provider, and `SSOReadiness` reports it as its `Refusal`. Show that condition on your settings screen, naming the setting.
-- `Service.CheckRules` refuses a save that turns the rule on, or clears the claim while it is on, with single sign-on wired and no claim, a `*RulesError` for `OIDCMultiFactor`. `Rules.Validate` refuses a claim other than `amr` or `acr`, a `Claim` without `AllowedValues` and `AllowedValues` without a `Claim`.
+- `Service.CheckRules` refuses a save that turns the rule on, or clears the claim while it is on, with single sign-on configured and on now and no claim, a `*RulesError` for `OIDCMultiFactor` ([v1.0.0-dev.30 step 5](#5-keep-the-base-role-unprivileged-under-syncrole)). `Rules.Validate` refuses a claim other than `amr` or `acr`, a `Claim` without `AllowedValues` and `AllowedValues` without a `Claim`.
 - An `amr` that is not an array of strings and an `acr` that is not a string, the shapes OpenID Connect Core 1.0 section 2 gives them, are now absent from the claims every rule reads, `Rules.OIDCAdmission` and `Rules.Provisioning.RoleClaim` included.
 - `accesshttp.Reasons()` gains `oidc_assurance` and `oidc_multi_factor_unset`, and the callback, `authOIDCCreatePending`, `authOIDCLinkPending` and `authOIDCLinkByAdmin` list `auth_second_factor_required` in their `Codes`.
 
 ### 9. Sign everyone in once under the second-factor rule
 
-`access.Session` gains `MultiFactor`, whether the sign-in that made the session proved two factors: a passkey, a password finished by a code, a passkey or an enrolment, or a single sign-on carrying `Rules.OIDCMultiFactor`'s evidence. While `Rules.RequireSecondFactor` is on, the Authenticator refuses a session without it as `access.ErrSessionExpired` (401 `auth_session_expired`), from the first verification after `Config.Rules` answers the rule on, and the sweep deletes it with a `user_sessions_revoked` entry whose `Detail` is `second_factor_rule` (`account.LogDetailSecondFactorRule`). Every session an earlier release stored reads `MultiFactor` false, so with the rule on everyone signs in once after the upgrade.
+`access.Session` gains `MultiFactor`, whether the sign-in that made the session proved two factors: a passkey, a password finished by a code, a passkey or an enrolment, or a single sign-on carrying `Rules.OIDCMultiFactor`'s evidence. While `Rules.RequireSecondFactor` is on, the Authenticator refuses a session without it as `access.ErrSessionExpired` (401 `auth_session_expired`), from the first verification after `Config.Rules` answers the rule on, and it is deleted with a `user_sessions_revoked` entry whose `Detail` is `second_factor_rule` (`account.LogDetailSecondFactorRule`); v1.0.0-dev.30 deletes it in the write that applies the rule ([step 3](#3-expect-turning-the-second-factor-rule-on-to-end-weaker-sessions-at-once)). Every session an earlier release stored reads `MultiFactor` false, so with the rule on everyone signs in once after the upgrade.
 
 - A store that writes a session field by field writes `MultiFactor` in `CreateSession` and `RotateSession` and reads it back. A store that keeps the whole `Session` value needs nothing. `accesstest.StoreContract` checks it, a rotation's `Next` included.
 - `account.New` installs the rule into `Config.Authenticator`, so give each `Service` an Authenticator of its own. `Config.Rules` is read at each verification of a session without the flag while the rule is on, so it must not block.
 
 ### 10. Expect a raised session limit to reach new sessions only
 
-`account` now stores the idle and absolute timeouts in force when it creates a session as that session's `IdleCap` and `AbsoluteCap`, each lowered by `Rules.SessionCaps`, so raising a timeout through `TimeoutSource` never revives a session already past the old one, and lowering one still applies to every session at once. A raise applies only once the `account.Service` has run a sweep under the previous timeouts: the first verification or sign-in that reads it runs that sweep, and until it commits, or while the store refuses it, `Authenticator.Timeouts` and every verification keep the previous timeouts. So lowering a timeout and raising it back in a running app no longer revives the sessions the sweep deletes. A restart before that sweep, a session expiring while it runs and an absolute timeout lowered then raised back still let a session outlive the previous timeouts ([Authenticator configuration](configuration.md#authenticator-configuration)). A raised timeout reaches the sessions signed in after it; tell your users a longer limit applies from their next sign-in. `Rules.SessionCaps` returning a value above the timeout in force no longer raises the session's limit, and returning zero leaves the session the timeouts in force rather than no cap. A session an earlier release stored holds no cap and follows the timeouts in force until it ends.
+`account` now stores the idle and absolute timeouts in force when it creates a session as that session's `IdleCap` and `AbsoluteCap`, each lowered by `Rules.SessionCaps`, so raising a timeout through `TimeoutSource` never revives a session already past the old one, and lowering one still applies to every session at once. v1.0.0-dev.30 applies a changed timeout in one recorded write ([step 2](#2-expect-a-lowered-session-timeout-to-shorten-existing-sessions)). A raised timeout reaches the sessions signed in after it; tell your users a longer limit applies from their next sign-in. `Rules.SessionCaps` returning a value above the timeout in force no longer raises the session's limit, and returning zero leaves the session the timeouts in force rather than no cap.
 
 ### 11. Send the role claim on every single sign-on sign-in under `SyncRole`
 
