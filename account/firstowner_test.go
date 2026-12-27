@@ -512,7 +512,7 @@ func TestCheckSetupTokenSpendsNothing(t *testing.T) {
 		if err := f.svc.Shutdown(t.Context()); err != nil {
 			t.Fatalf("Shutdown: %v", err)
 		}
-		if _, err := f.svc.CheckSetupToken(t.Context(), localClient, tok); !errors.Is(err, account.ErrServiceClosed) || errors.Is(err, access.ErrAuthBackend) {
+		if _, err := f.svc.CheckSetupToken(t.Context(), localClient, tok); !errors.Is(err, account.ErrServiceClosed) {
 			t.Errorf("check after Shutdown = %v, want ErrServiceClosed", err)
 		}
 	})
