@@ -1,10 +1,10 @@
-package fleet_test
+package accesswire_test
 
 import (
 	"slices"
 	"testing"
 
-	"github.com/cplieger/access/fleet"
+	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/go/httpwire"
 )
 
@@ -47,12 +47,12 @@ func TestShape(t *testing.T) {
 	if got := f.guard.Shape(f.ran.p); !sameShape(got, httpwire.Shape{Principal: httpwire.ShapeAnonymous}) {
 		t.Errorf("Shape on a Public row = %+v, want anonymous", got)
 	}
-	if got := f.guard.Shape(httpwire.KeyPrincipal("key:other", "not fleet's")); !sameShape(got, httpwire.Shape{Principal: httpwire.ShapeKey}) {
+	if got := f.guard.Shape(httpwire.KeyPrincipal("key:other", "not this guard's")); !sameShape(got, httpwire.Shape{Principal: httpwire.ShapeKey}) {
 		t.Errorf("Shape of another guard's key = %+v, want a key with no scopes", got)
 	}
 	f.do(t, "/me", credentialNamed("admin"))
 	if got := newFixture(t, setup{}).guard.Shape(f.ran.p); !sameShape(got, httpwire.Shape{Principal: httpwire.ShapeSession}) {
-		t.Errorf("Shape of a session another fleet Guard admitted = %+v, want a session with no scopes", got)
+		t.Errorf("Shape of a session another Guard admitted = %+v, want a session with no scopes", got)
 	}
 }
 
@@ -83,7 +83,7 @@ func TestShapes(t *testing.T) {
 			t.Errorf("Shapes lacks %s's shape %+v", c.cred, c.want)
 		}
 	}
-	g, err := fleet.New(fleet.Config{Accounts: f.accounts})
+	g, err := accesswire.New(accesswire.Config{Accounts: f.accounts})
 	if err != nil {
 		t.Fatal(err)
 	}

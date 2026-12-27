@@ -1,4 +1,4 @@
-package fleet
+package accesswire
 
 import (
 	"net/http"
@@ -25,7 +25,7 @@ type publicKey struct{}
 // never e's reason or detail.
 func (g *Guard) Refused(r *http.Request, _ string, e *httpwire.Error) {
 	if x, ok := httpwire.PrincipalOf(r.Context()).Ext().(ext); ok {
-		refuseAdmitted(x, access.Error{Code: access.Code(e.Code)})
+		refuseAdmitted(x, access.Error{Code: e.Code})
 		return
 	}
 	if g.cfg.Audit == nil {

@@ -15,6 +15,15 @@ Every new account is named by a mail address: at the first start, by an admin, b
 - `account.MaxUsernameLength` is 254, counted in bytes. It was 64 characters.
 - Your sign-in field is `inputmode="email"` with `autocomplete="username"`. Do not use `type="email"`: it refuses addresses that access takes.
 
+## access/fleet is called access/accesswire
+
+The module has the name of what it brings: access's rules on the rows of an httpwire table. `access/fleet` gets no further version, and its old tags stay.
+
+- Import `github.com/cplieger/access/accesswire` where you imported `github.com/cplieger/access/fleet`, and `accesswire/accesswiretest` for `fleet/fleettest`. The package names change with the paths. Every type and function keeps its name.
+- Its codes are `errcode.Code` as access's are, so drop conversions between the two.
+- `accesswire.RouteSpecs` marks a code `NoEffect` where a refusal wrote nothing, as `access.CodeSpecs` does. It marked none before.
+- `accesswire.Specs` no longer marks `auth_forbidden` and `auth_session_expired` as `NoEffect`, because access's own routes can answer both after a write. A client asks before it sends such a write again.
+
 ## A temporary password leaves the second factor on
 
 `SetTemporaryPassword` deletes the password and keeps the authenticator app, the recovery code and the passkeys. The sign-in with the temporary password asks for one of them before the new password is set. Before this, it deleted the authenticator app and the recovery code each time.
@@ -55,7 +64,7 @@ Every new account is named by a mail address: at the first start, by an admin, b
 
 ## access's routes can stand in an httpwire table
 
-`access/fleet` has `Guard.Routes`, which answers access's own routes as an adapter of your app's table, and `fleet.RouteSpecs` for their codes. [access's own routes](fleet.md#accesss-own-routes) shows the wiring. An app that mounts `accesshttp` itself changes nothing. When you move, take your registration of `accesshttp`'s handlers out in the same change, send `Account-Expect` with every write of a signed-in person, and use the paths below `/auth`. If your single sign-on routes had another prefix, change the return address in your `oidc.Config` and at the identity provider with it. Route `/.well-known/` on your root mux to the API.
+`access/fleet` has `Guard.Routes`, which answers access's own routes as an adapter of your app's table, and `fleet.RouteSpecs` for their codes. [access's own routes](accesswire.md#accesss-own-routes) shows the wiring. An app that mounts `accesshttp` itself changes nothing. When you move, take your registration of `accesshttp`'s handlers out in the same change, send `Account-Expect` with every write of a signed-in person, and use the paths below `/auth`. If your single sign-on routes had another prefix, change the return address in your `oidc.Config` and at the identity provider with it. Route `/.well-known/` on your root mux to the API.
 
 ## Small changes to access's routes
 
@@ -165,11 +174,11 @@ This release of access/fleet requires httpwire v1.0.0-dev.85.
 
 The guard now refuses the principal `access.Config.Bypass` grants on every row but a `Public` one, as it refuses a custom verifier's principal. It used to admit that principal as the session `bypass:admin` on a row that takes a session and a key, where `Allow` passed it and the row asked no recent sign-in. Now the row answers with the gate's own code where its class refuses it, else 403 `auth_forbidden`, with no `Account-Hint`. When `Config.Audit` is set, it gets one `gate.forbidden` event naming the bypass. A valid cookie or key beside it does not help, since the hook answers before any verifier runs. A principal a custom verifier returns with `Method` set to `access.MethodBypass` is refused the same way; it was admitted as `bypass:admin` on the same rows. access's own gate and `accesshttp` still honour the hook.
 
-If a test or a development setup runs fleet rows with the hook on, unset `Config.Bypass` on the `access.Authenticator` of the account service the guard reads. Then sign in, or use `fleettest.Guard`, `fleettest.Credentials` and `fleettest.Expect` ([Testing your table](fleet.md#testing-your-table)).
+If a test or a development setup runs fleet rows with the hook on, unset `Config.Bypass` on the `access.Authenticator` of the account service the guard reads. Then sign in, or use `fleettest.Guard`, `fleettest.Credentials` and `fleettest.Expect` ([Testing your table](accesswire.md#testing-your-table)).
 
 ## access/fleet records the refusals httpwire hands its guard
 
-The guard now records each 403 httpwire hands its `Refused`: one it sends after admission that neither `Admit` nor `Person` returned, such as a handler's own refusal, a hold's, or the `person_required` that `httpwire.RequirePerson` answers an API key with. httpwire hands no replay of a kept refusal. Each reaches `Config.Audit` once, as a `gate.forbidden` event ([The audit](fleet.md#the-audit)). If your app records those refusals through the same audit sink itself, remove that code, or each one is recorded twice.
+The guard now records each 403 httpwire hands its `Refused`: one it sends after admission that neither `Admit` nor `Person` returned, such as a handler's own refusal, a hold's, or the `person_required` that `httpwire.RequirePerson` answers an API key with. httpwire hands no replay of a kept refusal. Each reaches `Config.Audit` once, as a `gate.forbidden` event ([The audit](accesswire.md#the-audit)). If your app records those refusals through the same audit sink itself, remove that code, or each one is recorded twice.
 
 ## access/fleet answers access's codes and runs on the newer httpwire
 

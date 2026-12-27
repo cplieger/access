@@ -1,5 +1,5 @@
-// Package policy is how a fleet Guard decides an httpwire row over
-// access's gate, one decision fleettest's Expect shares.
+// Package policy is how an accesswire Guard decides an httpwire row over
+// access's gate, one decision accesswiretest's Expect shares.
 package policy
 
 import (
@@ -12,7 +12,7 @@ import (
 	"github.com/cplieger/go/httpwire"
 )
 
-// The scheme names fleet.SchemeSession and fleet.SchemeKey export.
+// The scheme names accesswire.SchemeSession and accesswire.SchemeKey export.
 const (
 	SchemeSession = "session"
 	SchemeKey     = "key"
@@ -78,7 +78,7 @@ func RowOf(a httpwire.Access) (Row, bool) {
 	every := len(a.Schemes) == 0
 	// A GET gate row, so the gate makes none of its own cross-origin check
 	// and a Guard makes none: an app's httpserver gate checks a write that
-	// carries the session cookie, and docs/fleet.md names the writes no
+	// carries the session cookie, and docs/accesswire.md names the writes no
 	// layer checks.
 	row := Row{
 		Scope:    a.Scope,

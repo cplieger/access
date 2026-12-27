@@ -1,9 +1,9 @@
-// Package fleettest is the test kit of an app whose httpwire table a
-// fleet.Guard admits: a Guard over fixture accounts, the
+// Package accesswiretest is the test kit of an app whose httpwire table a
+// accesswire.Guard admits: a Guard over fixture accounts, the
 // httpwiretest.Credential set of those accounts, and Expect, the code the
 // Guard answers each credential on a row, the three
 // httpwiretest.AccessMatrix takes.
-package fleettest
+package accesswiretest
 
 import (
 	"context"
@@ -18,9 +18,9 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesswire"
+	"github.com/cplieger/access/accesswire/internal/policy"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/fleet"
-	"github.com/cplieger/access/fleet/internal/policy"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpwire"
@@ -50,28 +50,28 @@ const (
 	keyUser    = "user's key, every scope"
 )
 
-// Guard is a fleet.Guard with the gate's default Allow and scopes as
+// Guard is a accesswire.Guard with the gate's default Allow and scopes as
 // Config.Scopes, over an in-memory store holding an owner, an admin and a
 // user, each with the three sessions of fixtureAccount, and the admin's
 // keys holding every scope, none, and every scope but expired, and the
 // user's holding every scope: the accounts Credentials presents, given the
 // same scopes. It fails t on
-// scopes fleet.New refuses; its account service stops at t's cleanup.
-func Guard(t testing.TB, scopes ...string) *fleet.Guard {
+// scopes accesswire.New refuses; its account service stops at t's cleanup.
+func Guard(t testing.TB, scopes ...string) *accesswire.Guard {
 	t.Helper()
 	ctx := t.Context()
-	store := accesstest.NewMemStore()
+	store := accesstest.Direct(accesstest.NewMemStore())
 	logger := slog.New(slog.NewTextHandler(t.Output(), nil))
 	authn, err := access.New(store, access.Config{Cookie: cookieConfig(), Logger: logger})
 	if err != nil {
-		t.Fatalf("fleettest: Guard: access.New: %v", err)
+		t.Fatalf("accesswiretest: Guard: access.New: %v", err)
 	}
 	now := time.Now()
 	var admin, user int64
 	for _, a := range fixtureAccounts {
 		u := &access.User{Username: a.name, Role: a.role, Owner: a.owner, Enabled: true}
 		if err = store.CreateUser(ctx, u); err != nil {
-			t.Fatalf("fleettest: Guard: %v", err)
+			t.Fatalf("accesswiretest: Guard: %v", err)
 		}
 		switch a.name {
 		case "admin":
@@ -87,9 +87,9 @@ func Guard(t testing.TB, scopes ...string) *fleet.Guard {
 	addKey(ctx, t, store, admin, keyNone, nil, time.Time{})
 	addKey(ctx, t, store, admin, keyExpired, scopes, now.Add(-time.Hour))
 	addKey(ctx, t, store, user, keyUser, scopes, time.Time{})
-	g, err := fleet.New(fleet.Config{Accounts: service(t, store, authn, logger), Logger: logger, Scopes: scopes})
+	g, err := accesswire.New(accesswire.Config{Accounts: service(t, store, authn, logger), Logger: logger, Scopes: scopes})
 	if err != nil {
-		t.Fatalf("fleettest: Guard: %v", err)
+		t.Fatalf("accesswiretest: Guard: %v", err)
 	}
 	return g
 }
@@ -102,12 +102,12 @@ func Guard(t testing.TB, scopes ...string) *fleet.Guard {
 // user's Key; and the expired key, KeyInvalid. Its Scopes are those the
 // default Allow passes the credential: every scope for the owner's and the
 // admin's sessions, none for the user's session and key. It fails t on
-// scopes fleet.New refuses.
+// scopes accesswire.New refuses.
 func Credentials(t testing.TB, scopes ...string) []httpwiretest.Credential {
 	t.Helper()
 	vocab, err := policy.Scopes(scopes)
 	if err != nil {
-		t.Fatalf("fleettest: Credentials: %v", err)
+		t.Fatalf("accesswiretest: Credentials: %v", err)
 	}
 	out := []httpwiretest.Credential{{Name: "no credential", Kind: httpwiretest.None, Apply: present(nil)}}
 	for _, a := range fixtureAccounts {
@@ -129,7 +129,7 @@ func Credentials(t testing.TB, scopes ...string) []httpwiretest.Credential {
 
 // Expect is the code a Guard refuses c with on row ep, "" where it admits
 // c, for the Credentials of its scopes, in the order the Guard decides: a
-// key's scopes against the Scope of the gate row fleet decides the row by,
+// key's scopes against the Scope of the gate row the guard decides the row by,
 // a kind the row does not take, a user's session on a row with a Scope,
 // then a session's recent sign-in on a RecentAuth row and, on a PersonOnly
 // row, for each of its PersonActions, which Person decides. The owner's and
@@ -140,7 +140,7 @@ func Expect(ep *httpwire.Endpoint, c httpwiretest.Credential) errcode.Code {
 	if !ok {
 		return ""
 	}
-	var code access.Code
+	var code errcode.Code
 	switch c.Kind {
 	case httpwiretest.None:
 		code = access.CodeAuthRequired
@@ -165,7 +165,7 @@ func Expect(ep *httpwire.Endpoint, c httpwiretest.Credential) errcode.Code {
 			code = access.CodeRecentAuthRequired
 		}
 	}
-	return errcode.Code(code)
+	return code
 }
 
 // adminSession reports whether name is a session Credentials presents of an
@@ -202,7 +202,7 @@ var _ httpwiretest.Expect = Expect
 // secret is the fixture secret named label, 64 hex characters, the same
 // at every call, so Credentials presents what Guard stores.
 func secret(label string) string {
-	sum := sha256.Sum256([]byte("fleettest " + label))
+	sum := sha256.Sum256([]byte("accesswiretest " + label))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -210,7 +210,7 @@ func keySecret(name string) string { return "ak_" + secret(name) }
 
 // cookieConfig names the kit's session cookie, one of its own so the
 // Authenticator does not warn of the default name.
-func cookieConfig() access.CookieConfig { return access.CookieConfig{Name: "fleettest_session"} }
+func cookieConfig() access.CookieConfig { return access.CookieConfig{Name: "accesswiretest_session"} }
 
 func sessionCredential(name string, kind httpwiretest.CredentialKind, vocab []string) httpwiretest.Credential {
 	c := cookieConfig()
@@ -239,20 +239,20 @@ func present(add func(*http.Request)) func(*http.Request) *http.Request {
 // addSession stores user's session signed in at authTime, stepped up by a
 // code at stepUp (zero for never) and last active a minute ago, so neither
 // of its timeouts has run.
-func addSession(ctx context.Context, t testing.TB, store *accesstest.MemStore, user int64, name string, authTime, stepUp time.Time) {
+func addSession(ctx context.Context, t testing.TB, store accesstest.DirectStore, user int64, name string, authTime, stepUp time.Time) {
 	t.Helper()
 	s := &access.Session{
 		ID: secret("session id " + name)[:32], UserID: user, TokenHash: access.SessionHash(secret(name)),
 		AuthMethod: access.MethodPassword, CreatedAt: authTime, LastActivity: time.Now().Add(-time.Minute), AuthTime: authTime, StepUpTime: stepUp,
 	}
 	if err := store.CreateSession(ctx, s); err != nil {
-		t.Fatalf("fleettest: Guard: %v", err)
+		t.Fatalf("accesswiretest: Guard: %v", err)
 	}
 }
 
 // addKey stores user's key holding scopes, expiring at expires (zero for
 // never).
-func addKey(ctx context.Context, t testing.TB, store *accesstest.MemStore, user int64, name string, scopes []string, expires time.Time) {
+func addKey(ctx context.Context, t testing.TB, store accesstest.DirectStore, user int64, name string, scopes []string, expires time.Time) {
 	t.Helper()
 	plain := keySecret(name)
 	k := &access.Key{
@@ -260,30 +260,30 @@ func addKey(ctx context.Context, t testing.TB, store *accesstest.MemStore, user 
 		KeyPrefix: plain[:8], KeySuffix: plain[len(plain)-4:], CreatedAt: time.Now().Add(-2 * time.Hour), ExpiresAt: expires,
 	}
 	if err := store.CreateAPIKey(ctx, k); err != nil {
-		t.Fatalf("fleettest: Guard: %v", err)
+		t.Fatalf("accesswiretest: Guard: %v", err)
 	}
 }
 
-func service(t testing.TB, store *accesstest.MemStore, authn *access.Authenticator, logger *slog.Logger) *account.Service {
+func service(t testing.TB, store accesstest.DirectStore, authn *access.Authenticator, logger *slog.Logger) *account.Service {
 	t.Helper()
 	hasher, err := access.NewHasher(access.HasherConfig{})
 	if err != nil {
-		t.Fatalf("fleettest: Guard: %v", err)
+		t.Fatalf("accesswiretest: Guard: %v", err)
 	}
 	lcfg := ratelimit.DefaultConfig()
 	lcfg.Devices = access.NewEphemeralSealer()
 	limiter, err := ratelimit.New(t.Context(), lcfg)
 	if err != nil {
-		t.Fatalf("fleettest: Guard: %v", err)
+		t.Fatalf("accesswiretest: Guard: %v", err)
 	}
 	t.Cleanup(func() { _ = limiter.Shutdown(context.Background()) })
-	failureKey := sha256.Sum256([]byte("fleettest failure key"))
+	failureKey := sha256.Sum256([]byte("accesswiretest failure key"))
 	svc, err := account.New(t.Context(), account.Config{
 		Store: store, Policy: account.RolePolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
 		Rules: func() account.Rules { return account.Rules{} }, Logger: logger, FailureKey: failureKey[:],
 	})
 	if err != nil {
-		t.Fatalf("fleettest: Guard: %v", err)
+		t.Fatalf("accesswiretest: Guard: %v", err)
 	}
 	t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
 	return svc

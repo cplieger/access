@@ -1,4 +1,4 @@
-package fleet_test
+package accesswire_test
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/fleet"
+	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/gate"
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpserver/v3"
@@ -33,7 +33,7 @@ const (
 // keeps its refusal. runs counts the runs of those two rows' handlers.
 func refusingAPI(t *testing.T, f *fixture, guard httpwire.Guard, runs *rowRuns) *httpwire.API {
 	t.Helper()
-	catalog, err := httpwire.NewCatalog(fleet.Specs(), map[errcode.Code]httpwire.Spec{
+	catalog, err := httpwire.NewCatalog(accesswire.Specs(), map[errcode.Code]httpwire.Spec{
 		codeLocked: {Status: http.StatusForbidden, Remediation: "Unlock the item first."},
 		codeBusy:   {Status: http.StatusConflict, Remediation: "Try again once the item is free."},
 		codeHeld:   {Status: http.StatusForbidden, Remediation: "Wait for the item's watch to end.", NoEffect: true, PreLookup: true},
@@ -94,7 +94,7 @@ type rowRuns struct{ watch, freeze atomic.Int32 }
 // admitRecorder is a Guard that keeps the last request httpwire handed
 // its Admit.
 type admitRecorder struct {
-	*fleet.Guard
+	*accesswire.Guard
 	last *http.Request
 }
 
@@ -141,7 +141,7 @@ func (f *fixture) gateRefusal(t *testing.T, class gate.Class, scope string, c cr
 	t.Helper()
 	var got []access.AuditEvent
 	rt := gate.Route{Name: "row", Method: http.MethodGet, Path: "/{$}", Class: class, Scope: scope}
-	refuse := func(w http.ResponseWriter, r *http.Request) { gate.Refuse(w, r, access.Error{Code: access.Code(code)}) }
+	refuse := func(w http.ResponseWriter, r *http.Request) { gate.Refuse(w, r, access.Error{Code: code}) }
 	g, err := gate.New(gate.Config{
 		Authenticator: f.authn, Allow: appAllow, Errors: func(http.ResponseWriter, *http.Request, access.Error) {},
 		Audit: func(_ *http.Request, e access.AuditEvent) { got = append(got, e) },
@@ -187,7 +187,7 @@ func TestRefused(t *testing.T) {
 			r.Header.Set("Account-Expect", strconv.Quote(hint))
 			if keyed {
 				r.Header.Set("Wire-Version", httpwire.WireVersion([]byte(refusingDoc)))
-				r.Header.Set("Idempotency-Key", strconv.Quote("fleet-refused-keyed-write-1"))
+				r.Header.Set("Idempotency-Key", strconv.Quote("accesswire-keyed-write-1"))
 			}
 		}}
 	}
@@ -259,7 +259,7 @@ func TestRefusedOutsideAdmission(t *testing.T) {
 			t.Errorf("Config.Audit got %+v, want one %+v", f.audits, want)
 		}
 	}
-	silent, err := fleet.New(fleet.Config{Accounts: f.accounts})
+	silent, err := accesswire.New(accesswire.Config{Accounts: f.accounts})
 	if err != nil {
 		t.Fatal(err)
 	}

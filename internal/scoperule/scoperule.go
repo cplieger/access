@@ -1,5 +1,5 @@
 // Package scoperule is the scope decision of a guard whose app gave none,
-// shared by gate and access/fleet.
+// shared by gate and access/accesswire.
 package scoperule
 
 import "github.com/cplieger/access"

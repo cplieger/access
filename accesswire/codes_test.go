@@ -1,13 +1,14 @@
-package fleet_test
+package accesswire_test
 
 import (
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"testing"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/fleet"
+	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpwire"
 )
@@ -38,7 +39,7 @@ func schemeSets(class httpwire.Class) [][]string {
 	case httpwire.Public:
 		return [][]string{nil}
 	default:
-		return [][]string{{fleet.SchemeSession, fleet.SchemeKey}, {fleet.SchemeSession}, {fleet.SchemeKey}}
+		return [][]string{{accesswire.SchemeSession, accesswire.SchemeKey}, {accesswire.SchemeSession}, {accesswire.SchemeKey}}
 	}
 }
 
@@ -61,7 +62,7 @@ func name(a httpwire.Access) string {
 
 // authenticating is what any row that reads a credential can answer:
 // access.ErrorFor's codes for an Authenticate error.
-var authenticating = []access.Code{
+var authenticating = []errcode.Code{
 	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid,
 	access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeMixedCredentials,
 }
@@ -74,12 +75,12 @@ var authenticating = []access.Code{
 // Scoped row taking only keys as a Key row, a row refuses a session it
 // does not take auth_key_required, and only a row taking a session steps
 // one up.
-func wantCodes(a httpwire.Access) []access.Code {
+func wantCodes(a httpwire.Access) []errcode.Code {
 	if a.Class == httpwire.Public {
 		return nil
 	}
-	sessions := a.Class != httpwire.Key && slices.Contains(a.Schemes, fleet.SchemeSession)
-	keys := a.Class != httpwire.Session && slices.Contains(a.Schemes, fleet.SchemeKey)
+	sessions := a.Class != httpwire.Key && slices.Contains(a.Schemes, accesswire.SchemeSession)
+	keys := a.Class != httpwire.Session && slices.Contains(a.Schemes, accesswire.SchemeKey)
 	class := a.Class
 	switch {
 	case !keys:
@@ -118,16 +119,16 @@ func wantCodes(a httpwire.Access) []access.Code {
 // and auth_forbidden for a session-only row's scope, in access.Codes
 // order, and
 // never the gate's routing or cross-origin refusals, which httpwire and the
-// listener answer for a fleet row.
+// listener answer for an httpwire row.
 func TestCodes(t *testing.T) {
 	order := access.Codes()
-	g := new(fleet.Guard)
+	g := new(accesswire.Guard)
 	for _, a := range everyAccess() {
 		t.Run(name(a), func(t *testing.T) {
 			var want []errcode.Code
 			for _, c := range order {
 				if slices.Contains(wantCodes(a), c) {
-					want = append(want, errcode.Code(c))
+					want = append(want, c)
 				}
 			}
 			if got := g.Codes(a); !slices.Equal(got, want) {
@@ -138,11 +139,18 @@ func TestCodes(t *testing.T) {
 }
 
 // TestSpecsCoverEveryCode holds Specs to Codes: it gives exactly the codes
-// some Access answers, each from access's own table, NoEffect and
-// PreLookup, and httpwire.NewCatalog builds with it.
+// some Access answers, each access.CodeSpecs' entry and PreLookup, and httpwire.NewCatalog builds with it.
 func TestSpecsCoverEveryCode(t *testing.T) {
-	specs := fleet.Specs()
-	g := new(fleet.Guard)
+	specs := accesswire.Specs()
+	builtIn := map[errcode.Code]bool{}
+	if c, err := httpwire.NewCatalog(); err != nil {
+		t.Fatal(err)
+	} else {
+		for code := range specs {
+			_, builtIn[code] = c.Lookup(code)
+		}
+	}
+	g := new(accesswire.Guard)
 	every := map[errcode.Code]bool{}
 	for _, a := range everyAccess() {
 		for _, c := range g.Codes(a) {
@@ -159,16 +167,14 @@ func TestSpecsCoverEveryCode(t *testing.T) {
 		t.Errorf("Specs gives %v, want exactly the codes Codes answers, %v", got, want)
 	}
 	for code, s := range specs {
-		e := access.NewError(access.Code(code), "", nil)
+		want := access.CodeSpecs()[code]
 		switch {
-		case s.Status != access.StatusOf(access.Code(code)):
-			t.Errorf("%s: Status %d, want access.StatusOf's %d", code, s.Status, access.StatusOf(access.Code(code)))
-		case s.Remediation != e.Detail:
-			t.Errorf("%s: Remediation %q, want access's detail %q", code, s.Remediation, e.Detail)
-		case s.RetryAfter != e.RetryAfter:
-			t.Errorf("%s: RetryAfter %v, want access's %v", code, s.RetryAfter, e.RetryAfter)
-		case s.NoEffect == (code == "auth_invalid_credentials") || !s.PreLookup: // a wrong password is counted
-			t.Errorf("%s: NoEffect %v PreLookup %v, want both, and no NoEffect for a wrong password alone", code, s.NoEffect, s.PreLookup)
+		case s.Status != want.Status || s.Remediation != want.Remediation || s.NoEffect != want.NoEffect && !builtIn[code]:
+			t.Errorf("%s: %+v, want access's %+v", code, s, want)
+		case !s.PreLookup:
+			t.Errorf("%s: not PreLookup, but a guard refuses before anything runs", code)
+		case s.RetryAfter != 0 && !s.NoEffect && s.Status != http.StatusTooManyRequests:
+			t.Errorf("%s: a wait of %v for a request that may have written something", code, s.RetryAfter)
 		case s.Detail != nil:
 			t.Errorf("%s: Detail %v, want none", code, s.Detail)
 		}
@@ -187,9 +193,9 @@ func TestSpecsCoverEveryCode(t *testing.T) {
 // TestSpecsIsTheCallersCopy holds Specs to a fresh map per call, so an
 // app's edit of one never reaches another catalog.
 func TestSpecsIsTheCallersCopy(t *testing.T) {
-	a := fleet.Specs()
+	a := accesswire.Specs()
 	clear(a)
-	if len(fleet.Specs()) == 0 {
+	if len(accesswire.Specs()) == 0 {
 		t.Error("clearing one Specs map emptied the next")
 	}
 }

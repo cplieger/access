@@ -1,4 +1,4 @@
-package fleet_test
+package accesswire_test
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/fleet"
+	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/gate"
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpserver/v3"
@@ -23,17 +23,17 @@ import (
 // The codes tableWant names, as access's code table and docs/gate.md
 // give them.
 const (
-	ar = errcode.Code(access.CodeAuthRequired)
-	se = errcode.Code(access.CodeSessionExpired)
-	ki = errcode.Code(access.CodeKeyInvalid)
-	pr = errcode.Code(access.CodePersonRequired)
-	kr = errcode.Code(access.CodeKeyRequired)
-	sc = errcode.Code(access.CodeScopeRequired)
-	fb = errcode.Code(access.CodeForbidden)
-	ra = errcode.Code(access.CodeRecentAuthRequired)
-	hr = errcode.Code(access.CodeHTTPSRequired)
-	mx = errcode.Code(access.CodeMixedCredentials)
-	un = errcode.Code(access.CodeAccountsUnavailable)
+	ar = access.CodeAuthRequired
+	se = access.CodeSessionExpired
+	ki = access.CodeKeyInvalid
+	pr = access.CodePersonRequired
+	kr = access.CodeKeyRequired
+	sc = access.CodeScopeRequired
+	fb = access.CodeForbidden
+	ra = access.CodeRecentAuthRequired
+	hr = access.CodeHTTPSRequired
+	mx = access.CodeMixedCredentials
+	un = access.CodeAccountsUnavailable
 )
 
 // tableWant is each row's answer to each of credentials, in their order,
@@ -68,7 +68,7 @@ var tableWant = map[string][]errcode.Code{
 // TestAdmit serves every row as every credential through httpwire.New and
 // holds each answer to tableWant: a refusal at access's status with its
 // challenge, and an admitted request running as the credential's
-// principal, which fleet.Principal answers as a fresh copy each call.
+// principal, which accesswire.Principal answers as a fresh copy each call.
 func TestAdmit(t *testing.T) {
 	f := newFixture(t, setup{})
 	for _, rw := range rows {
@@ -92,8 +92,8 @@ func checkRefused(t *testing.T, f *fixture, rec *httptest.ResponseRecorder, want
 	if err != nil {
 		t.Fatalf("answered %d with no envelope: %v", rec.Code, err)
 	}
-	if env.Code != want || rec.Code != access.StatusOf(access.Code(want)) {
-		t.Errorf("answered %d %s, want %d %s", rec.Code, env.Code, access.StatusOf(access.Code(want)), want)
+	if env.Code != want || rec.Code != access.StatusOf(want) {
+		t.Errorf("answered %d %s, want %d %s", rec.Code, env.Code, access.StatusOf(want), want)
 	}
 	challenge := rec.Header().Get("WWW-Authenticate")
 	if rec.Code == http.StatusUnauthorized && !strings.HasPrefix(challenge, "Bearer ") {
@@ -115,7 +115,7 @@ func checkRan(t *testing.T, f *fixture, rw row, c credential, rec *httptest.Resp
 	p := f.ran.p
 	if rw.access.Class == httpwire.Public {
 		if p.Kind() != httpwire.ShapeAnonymous || f.ran.accessOK {
-			t.Errorf("a Public row ran as kind %d, fleet.Principal ok %v; want anonymous and false", p.Kind(), f.ran.accessOK)
+			t.Errorf("a Public row ran as kind %d, accesswire.Principal ok %v; want anonymous and false", p.Kind(), f.ran.accessOK)
 		}
 		return
 	}
@@ -131,7 +131,7 @@ func checkRan(t *testing.T, f *fixture, rw row, c credential, rec *httptest.Resp
 		}
 	}
 	if !f.ran.accessOK || strings.HasSuffix(ap.User.Username, "!") || c.name == "key all" && ap.Scopes[0] != scopeRead {
-		t.Errorf("fleet.Principal answered ok %v, user %q, scopes %v: a change to one read reached the next", f.ran.accessOK, ap.User.Username, ap.Scopes)
+		t.Errorf("accesswire.Principal answered ok %v, user %q, scopes %v: a change to one read reached the next", f.ran.accessOK, ap.User.Username, ap.Scopes)
 	}
 }
 
@@ -229,17 +229,17 @@ func TestDefaultAllowPassesOnlyAdmins(t *testing.T) {
 	f := newFixture(t, setup{defaultAllow: true})
 	for _, tc := range []struct {
 		path string
-		want map[string]access.Code
+		want map[string]errcode.Code
 	}{
-		{"/me", map[string]access.Code{"admin": "", "user": ""}},
-		{"/feed", map[string]access.Code{"key all": "", "user key all": ""}},
-		{"/roles", map[string]access.Code{"admin": "", "user": access.CodeForbidden}},
-		{"/drafts", map[string]access.Code{"admin": "", "user": access.CodeForbidden}},
-		{"/items", map[string]access.Code{
+		{"/me", map[string]errcode.Code{"admin": "", "user": ""}},
+		{"/feed", map[string]errcode.Code{"key all": "", "user key all": ""}},
+		{"/roles", map[string]errcode.Code{"admin": "", "user": access.CodeForbidden}},
+		{"/drafts", map[string]errcode.Code{"admin": "", "user": access.CodeForbidden}},
+		{"/items", map[string]errcode.Code{
 			"admin": "", "user": access.CodeForbidden,
 			"key all": "", "key none": access.CodeScopeRequired, "user key all": access.CodeScopeRequired,
 		}},
-		{"/exports", map[string]access.Code{
+		{"/exports", map[string]errcode.Code{
 			"key all": "", "key read": access.CodeScopeRequired, "user key all": access.CodeScopeRequired,
 		}},
 	} {
@@ -250,7 +250,7 @@ func TestDefaultAllowPassesOnlyAdmins(t *testing.T) {
 			}
 			rec := f.do(t, tc.path, c)
 			env, _ := httpwire.DecodeEnvelope(rec.Body.Bytes())
-			if (f.ran != nil) != (want == "") || want != "" && (rec.Code != http.StatusForbidden || env.Code != errcode.Code(want)) {
+			if (f.ran != nil) != (want == "") || want != "" && (rec.Code != http.StatusForbidden || env.Code != want) {
 				t.Errorf("%s as %s ran %v, answered %d %s, want %q", tc.path, who, f.ran != nil, rec.Code, env.Code, want)
 			}
 		}
@@ -295,7 +295,7 @@ func TestAdmitMatchesStandaloneGate(t *testing.T) {
 					switch {
 					case ran != (f.ran != nil):
 						t.Errorf("the gate ran the row %v, the Guard %v (answered %d %s)", ran, f.ran != nil, rec.Code, env.Code)
-					case !ran && env.Code != errcode.Code(got.Code):
+					case !ran && env.Code != got.Code:
 						t.Errorf("the Guard refused with %s, the gate with %s", env.Code, got.Code)
 					case !ran && rec.Header().Get("WWW-Authenticate") != grec.Header().Get("WWW-Authenticate"):
 						t.Errorf("the Guard challenged %q, the gate %q", rec.Header().Get("WWW-Authenticate"), grec.Header().Get("WWW-Authenticate"))
@@ -314,8 +314,8 @@ func standaloneRoute(rw row) (gate.Route, bool) {
 	rt := gate.Route{Name: rw.name, Method: http.MethodGet, Path: rw.path, Scope: a.Scope}
 	switch {
 	case a.RecentAuth != 0 || a.Scope != "" && a.Class == httpwire.Session || len(a.Schemes) == 1 && a.Class == httpwire.Scoped,
-		a.Class == httpwire.Session && !slices.Contains(a.Schemes, fleet.SchemeSession),
-		a.Class == httpwire.Key && !slices.Contains(a.Schemes, fleet.SchemeKey):
+		a.Class == httpwire.Session && !slices.Contains(a.Schemes, accesswire.SchemeSession),
+		a.Class == httpwire.Key && !slices.Contains(a.Schemes, accesswire.SchemeKey):
 		return gate.Route{}, false
 	case a.Class == httpwire.Session:
 		rt.Class = gate.Session
@@ -337,7 +337,7 @@ func standaloneRoute(rw row) (gate.Route, bool) {
 // httpserver's gate does not check, or a valid session the hook replaces.
 func TestAdmitRefusesBypassWrite(t *testing.T) {
 	f := newFixture(t, setup{bypass: true, allowAll: true})
-	catalog, err := httpwire.NewCatalog(fleet.Specs())
+	catalog, err := httpwire.NewCatalog(accesswire.Specs())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -627,7 +627,7 @@ func TestAdmitWirePassiveMethods(t *testing.T) {
 func TestAdmitWirePassiveWrite(t *testing.T) {
 	f := newFixture(t, setup{})
 	hint := f.hintOf(t, "/me", credentialNamed("user stale"))
-	catalog, err := httpwire.NewCatalog(fleet.Specs())
+	catalog, err := httpwire.NewCatalog(accesswire.Specs())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -636,7 +636,7 @@ func TestAdmitWirePassiveWrite(t *testing.T) {
 		ran = true
 		return httpwire.None{}, nil
 	}
-	schemes := slices.DeleteFunc(f.guard.Schemes(), func(s httpwire.Scheme) bool { return s.Name != fleet.SchemeSession })
+	schemes := slices.DeleteFunc(f.guard.Schemes(), func(s httpwire.Scheme) bool { return s.Name != accesswire.SchemeSession })
 	table := &httpwire.Table{Catalog: catalog, Prefix: "/api", Schemes: schemes, Endpoints: []httpwire.Endpoint{{
 		Name: "me.mark", Method: http.MethodPost, Path: "/me/mark", Summary: "Mark the account", Description: "Marks the account.",
 		Access: httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly},
@@ -725,7 +725,7 @@ func TestAdmitRecentAuthRulesInvalid(t *testing.T) {
 	if got := rec.Header().Get("Retry-After"); got != "5" {
 		t.Errorf("Retry-After %q, want the catalog's 5 for accounts_unavailable", got)
 	}
-	if !f.logs.contains("level=ERROR msg=\"fleet: the recent sign-in check failed\"") {
+	if !f.logs.contains("level=ERROR msg=\"accesswire: the recent sign-in check failed\"") {
 		t.Errorf("no ERROR line for the failed check:\n%s", f.logs.String())
 	}
 	if len(f.audits) != 0 {
@@ -753,7 +753,7 @@ func TestRecentAuthServiceClosed(t *testing.T) {
 	if len(f.audits) != 0 {
 		t.Errorf("Config.Audit got %+v; the gate records no 503", f.audits)
 	}
-	if !f.logs.contains("level=WARN msg=\"fleet: the recent sign-in check is unavailable\"") {
+	if !f.logs.contains("level=WARN msg=\"accesswire: the recent sign-in check is unavailable\"") {
 		t.Errorf("no WARN line for the closed service:\n%s", f.logs.String())
 	}
 }
@@ -770,7 +770,7 @@ func TestAdmitDefaultLogger(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 	rs.bad.Store(true)
 	checkRefused(t, f, f.do(t, "/me/recent", credentialNamed("admin")), un)
-	if !logs.contains("level=ERROR msg=\"fleet: the recent sign-in check failed\"") {
+	if !logs.contains("level=ERROR msg=\"accesswire: the recent sign-in check failed\"") {
 		t.Errorf("slog.Default() got no ERROR line for the failed check:\n%s", logs.String())
 	}
 }
@@ -785,20 +785,20 @@ func TestNewRefuses(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name string
-		cfg  fleet.Config
+		cfg  accesswire.Config
 	}{
-		{"nil accounts", fleet.Config{}},
-		{"over 12 scopes", fleet.Config{Accounts: f.accounts, Scopes: over}},
-		{"scope outside the grammar", fleet.Config{Accounts: f.accounts, Scopes: []string{"read", "Write"}}},
-		{"scope twice", fleet.Config{Accounts: f.accounts, Scopes: []string{"read", "write", "read"}}},
+		{"nil accounts", accesswire.Config{}},
+		{"over 12 scopes", accesswire.Config{Accounts: f.accounts, Scopes: over}},
+		{"scope outside the grammar", accesswire.Config{Accounts: f.accounts, Scopes: []string{"read", "Write"}}},
+		{"scope twice", accesswire.Config{Accounts: f.accounts, Scopes: []string{"read", "write", "read"}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if g, err := fleet.New(c.cfg); g != nil || err == nil {
+			if g, err := accesswire.New(c.cfg); g != nil || err == nil {
 				t.Errorf("New = %v, %v; want an error", g, err)
 			}
 		})
 	}
-	if g, err := fleet.New(fleet.Config{Accounts: f.accounts, Scopes: over[:12]}); g == nil || err != nil {
+	if g, err := accesswire.New(accesswire.Config{Accounts: f.accounts, Scopes: over[:12]}); g == nil || err != nil {
 		t.Errorf("New with 12 scopes = %v, %v; want a Guard", g, err)
 	}
 }

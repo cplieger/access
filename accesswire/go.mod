@@ -1,12 +1,12 @@
-module github.com/cplieger/access/fleet
+module github.com/cplieger/access/accesswire
 
 go 1.27.5
 
 require (
-	github.com/cplieger/access v1.0.0-dev.55
+	github.com/cplieger/access v1.0.0-dev.61
 	github.com/cplieger/go/errcode v1.0.0-dev.9
-	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.70
-	github.com/cplieger/go/httpwire v1.0.0-dev.104
+	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.77
+	github.com/cplieger/go/httpwire v1.0.0-dev.105
 )
 
 require (
@@ -21,7 +21,7 @@ require (
 	github.com/cplieger/go/sse/v3 v3.0.0-dev.44 // indirect
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.21 // indirect
 	github.com/cplieger/go/textsafe v1.2.0-dev.3 // indirect
-	github.com/cplieger/go/urlform v1.3.0-dev.3 // indirect
+	github.com/cplieger/go/urlform v1.3.0-dev.4 // indirect
 	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
