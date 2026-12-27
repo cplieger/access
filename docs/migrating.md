@@ -12,6 +12,13 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 - `Rules.MethodUsable` gets that `View`'s `tx` where it got the store itself.
 - A test wrapper that catches a read on the `Store` value catches it on `View`'s `tx` instead, as it does for `Update`.
 
+## access's error codes have the shared type
+
+`access.Code` is gone. Every code is an `errcode.Code` from `github.com/cplieger/go/errcode`, with the same name and the same text on the wire.
+
+- Write `errcode.Code` where your code names `access.Code`, for example in `Config.AdmitCodes`, and drop conversions between the two.
+- `access.CodeSpecs()` answers every code as an `errcode.Spec`: its status, its words, and `NoEffect`, which is false for a code that can follow a write, such as a counted wrong password. An app that keeps a catalog of its own takes access's codes from there.
+
 ## A stream or a terminal ends with the sign-in behind it
 
 `Authenticator.Hold` keeps a request your server holds open (a long wait, an event stream, a WebSocket) only as long as its session or API key is good. [Held requests](primitives.md#held-requests) has the order and a whole handler.

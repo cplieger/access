@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 // Every password or token field of a request is a string the handler wraps
@@ -258,8 +259,8 @@ type Readiness struct {
 
 // ReadinessRefusal is a state refusal's code and reason.
 type ReadinessRefusal struct {
-	Code   access.Code `json:"code"`
-	Reason string      `json:"reason,omitempty"`
+	Code   errcode.Code `json:"code"`
+	Reason string       `json:"reason,omitempty"`
 }
 
 // InviteRequest is authAdminInvite's body: the account the invite names.

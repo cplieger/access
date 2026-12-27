@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/errcode"
 )
 
 // casesFile carries the case table to the browser client's conformance
@@ -17,18 +18,18 @@ const casesFile = "../testdata/conformance/cases.json"
 // admissionCase is one matrix cell: route tried with presented under
 // policy, answering code ("" for admitted).
 type admissionCase struct {
-	Policy    string      `json:"policy"`
-	Route     string      `json:"route"`
-	Presented string      `json:"presented"`
-	Code      access.Code `json:"code"`
+	Policy    string       `json:"policy"`
+	Route     string       `json:"route"`
+	Presented string       `json:"presented"`
+	Code      errcode.Code `json:"code"`
 }
 
 // peerCase is a per-person write another person's repeat of answers code,
 // under policy, the one that holds two people.
 type peerCase struct {
-	Policy string      `json:"policy"`
-	Route  string      `json:"route"`
-	Code   access.Code `json:"code"`
+	Policy string       `json:"policy"`
+	Route  string       `json:"route"`
+	Code   errcode.Code `json:"code"`
 }
 
 type cases struct {

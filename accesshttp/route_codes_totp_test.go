@@ -17,6 +17,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/errcode"
 )
 
 // giveTOTP stores a TOTP record for name, its secret sealed under sealer
@@ -553,7 +554,7 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 		after  func(t *testing.T, e *env)                // runs once the body is built
 		opts   envOptions
 		sealer func() *access.Sealer
-		code   access.Code
+		code   errcode.Code
 	}{
 		{
 			code: access.CodeRateLimited, opts: trustLimits,

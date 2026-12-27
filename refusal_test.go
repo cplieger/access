@@ -12,6 +12,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/go/errcode"
 )
 
 // specCodes is the specified code table, in Codes order, each code with its
@@ -19,7 +20,7 @@ import (
 // second-factor, registration and auth_sso_only status is the one the UI
 // contracts' codes tables give it.
 var specCodes = []struct {
-	code   access.Code
+	code   errcode.Code
 	detail string
 	status int
 }{
@@ -83,7 +84,7 @@ var specCodes = []struct {
 // no limiter window; every other code has none, auth_second_factor_unavailable
 // included: a record whose key is gone opens after an operator restores the
 // key, not after a wait.
-var specRetryAfter = map[access.Code]time.Duration{
+var specRetryAfter = map[errcode.Code]time.Duration{
 	"auth_busy":                     time.Second,
 	"accounts_unavailable":          5 * time.Second,
 	"auth_breach_check_unavailable": 5 * time.Second,
@@ -93,7 +94,7 @@ func TestNewErrorTable(t *testing.T) {
 	t.Parallel()
 	t.Run("codes_in_spec_order", func(t *testing.T) {
 		t.Parallel()
-		var want []access.Code
+		var want []errcode.Code
 		for _, s := range specCodes {
 			want = append(want, s.code)
 		}
@@ -138,7 +139,7 @@ func TestStatusOf(t *testing.T) {
 			t.Errorf("StatusOf(%s) = %d, want %d", s.code, got, s.status)
 		}
 	}
-	for _, c := range []access.Code{"", "auth_not_a_code", "not_a_code"} {
+	for _, c := range []errcode.Code{"", "auth_not_a_code", "not_a_code"} {
 		if got := access.StatusOf(c); got != 0 {
 			t.Errorf("StatusOf(%q) = %d, want 0", c, got)
 		}
@@ -151,7 +152,7 @@ func TestStatusOf(t *testing.T) {
 // TestNewErrorTable pins that Codes holds no other spelling of one.
 func TestGenericTransportCodes(t *testing.T) {
 	t.Parallel()
-	want := map[access.Code]int{
+	want := map[errcode.Code]int{
 		"bad_body": 400, "invalid_body": 400, "bad_query": 400,
 		"body_too_large": 413, "unsupported_media_type": 415, "not_found": 404,
 		"method_not_allowed": 405, "rate_limited": 429, "accounts_unavailable": 503,
@@ -180,7 +181,7 @@ func TestErrorFor(t *testing.T) {
 	rows := []struct {
 		err        error
 		name       string
-		code       access.Code
+		code       errcode.Code
 		status     int
 		detail     string
 		reason     string

@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/gate"
+	"github.com/cplieger/go/errcode"
 )
 
 // auditLog records the events a gate's Audit hook receives.
@@ -366,7 +367,7 @@ func TestRefuseAuditsAndAnswers(t *testing.T) {
 		name      string
 		path      string
 		creds     []cred
-		code      access.Code
+		code      errcode.Code
 		challenge string
 		want      access.AuditEvent
 		status    int

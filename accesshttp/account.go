@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 // accountAPI is what the handlers call; *account.Service satisfies it, and
@@ -19,7 +20,7 @@ type accountAPI interface {
 	AdminScope() string
 	ManageUsersScope() string
 	CreateKeysScope() string
-	OwnerCodes() []access.Code
+	OwnerCodes() []errcode.Code
 	RequireRecentAuth(p access.Principal) error
 	RequireRecentFullAuth(p access.Principal) error
 	RequireKeyScope(p access.Principal, scope string) error

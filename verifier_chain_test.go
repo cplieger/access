@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/go/errcode"
 )
 
 // stubVerifier answers every request with p, ok and err, and counts its
@@ -245,7 +246,7 @@ func withSession(r *http.Request, token string) *http.Request {
 
 // answer authenticates r and returns the status and code ErrorFor answers
 // its refusal with, or 200 for a grant.
-func answer(t *testing.T, a *Authenticator, r *http.Request) (status int, code Code) {
+func answer(t *testing.T, a *Authenticator, r *http.Request) (status int, code errcode.Code) {
 	t.Helper()
 	_, err := a.Authenticate(r)
 	if err == nil {

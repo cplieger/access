@@ -14,6 +14,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 // decoded checks that w answered status and decodes its body as T.
@@ -38,7 +39,7 @@ func (e *env) requireStatus(t testing.TB, w *httptest.ResponseRecorder, status i
 }
 
 // requireRefused checks that w answered exactly one code.
-func (e *env) requireRefused(t testing.TB, w *httptest.ResponseRecorder, code access.Code) access.Error {
+func (e *env) requireRefused(t testing.TB, w *httptest.ResponseRecorder, code errcode.Code) access.Error {
 	t.Helper()
 	errs := e.errs.all()
 	if len(errs) == 0 || errs[len(errs)-1].Code != code || w.Code != access.NewError(code, "", nil).Status {

@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/go/errcode"
 )
 
 func TestAuditRefusalCarriesIP(t *testing.T) {
@@ -299,7 +300,7 @@ func TestRefusalBeforeCredentialNotAudited(t *testing.T) {
 	type refusal struct {
 		name    string
 		edit    func(*http.Request)
-		code    access.Code
+		code    errcode.Code
 		audited bool
 	}
 	for _, rt := range e.h.Routes() {

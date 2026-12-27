@@ -15,6 +15,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 // wantClasses is each route's specified class. A route with a scope takes
@@ -128,8 +129,8 @@ func TestDescriptorQueryTable(t *testing.T) {
 }
 
 func TestCodesOrder(t *testing.T) {
-	authCodes := []access.Code{access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeAccountsUnavailable}
-	refusals := map[Class][]access.Code{
+	authCodes := []errcode.Code{access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeAccountsUnavailable}
+	refusals := map[Class][]errcode.Code{
 		ClassSession:       {access.CodePersonRequired},
 		ClassRecentAuth:    {access.CodePersonRequired, access.CodeRecentAuthRequired},
 		ClassKeyScope:      {access.CodeScopeRequired},
@@ -149,7 +150,7 @@ func TestCodesOrder(t *testing.T) {
 				}
 				last = idx
 			}
-			var want []access.Code
+			var want []errcode.Code
 			if d.Class != ClassPublic {
 				want = append(slices.Clone(authCodes), refusals[d.Class]...)
 			}
@@ -417,8 +418,8 @@ func (p pathID) typ() reflect.Type {
 
 // reasons merges as by code: the union of the listed reasons, sorted, and
 // open when any part marks the code open.
-func (as answers) reasons() map[access.Code]reasonSet {
-	out := make(map[access.Code]reasonSet, len(as))
+func (as answers) reasons() map[errcode.Code]reasonSet {
+	out := make(map[errcode.Code]reasonSet, len(as))
 	for _, a := range as {
 		rs := out[a.code]
 		rs.listed = append(rs.listed, a.listed...)
@@ -459,7 +460,7 @@ func TestRouteReasons(t *testing.T) {
 					}
 				}
 			}
-			want := map[access.Code]bool{
+			want := map[errcode.Code]bool{
 				access.CodeOIDCFailed: s.name == "authOIDCCallback",
 			}
 			for code, rs := range reasons {

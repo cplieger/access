@@ -15,6 +15,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/gate"
+	"github.com/cplieger/go/errcode"
 )
 
 var classRoutes = []gate.Route{
@@ -30,7 +31,7 @@ var classRoutes = []gate.Route{
 }
 
 // ok is an admitted request in a class table.
-const ok access.Code = ""
+const ok errcode.Code = ""
 
 // TestClasses is the class table for each principal, under
 // the default Allow: no principal passes implicitly, a user that is no admin
@@ -58,25 +59,25 @@ func TestClasses(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		path string
-		want map[string]access.Code
+		want map[string]errcode.Code
 	}{
-		{"/pub", map[string]access.Code{"session": ok, "key_read": ok, "key_none": ok, "bypass": ok, "agent": ok, "user": ok, "user_key": ok}},
-		{"/sess", map[string]access.Code{
+		{"/pub", map[string]errcode.Code{"session": ok, "key_read": ok, "key_none": ok, "bypass": ok, "agent": ok, "user": ok, "user_key": ok}},
+		{"/sess", map[string]errcode.Code{
 			"session": ok, "key_read": access.CodePersonRequired, "key_none": access.CodePersonRequired,
 			"bypass": access.CodePersonRequired, "agent": access.CodePersonRequired,
 			"user": ok, "user_key": access.CodePersonRequired,
 		}},
-		{"/key", map[string]access.Code{
+		{"/key", map[string]errcode.Code{
 			"session": access.CodeKeyRequired, "key_read": ok, "key_none": ok,
 			"bypass": access.CodeKeyRequired, "agent": access.CodeKeyRequired,
 			"user": access.CodeKeyRequired, "user_key": ok,
 		}},
-		{"/key/read", map[string]access.Code{
+		{"/key/read", map[string]errcode.Code{
 			"session": access.CodeKeyRequired, "key_read": ok, "key_none": access.CodeScopeRequired,
 			"bypass": access.CodeKeyRequired, "agent": access.CodeKeyRequired,
 			"user": access.CodeKeyRequired, "user_key": access.CodeScopeRequired,
 		}},
-		{"/scoped", map[string]access.Code{
+		{"/scoped", map[string]errcode.Code{
 			"session": ok, "key_read": ok, "key_none": access.CodeScopeRequired,
 			"bypass": access.CodeForbidden, "agent": access.CodeForbidden,
 			"user": access.CodeForbidden, "user_key": access.CodeScopeRequired,
@@ -120,7 +121,7 @@ func TestCustomAllow(t *testing.T) {
 	for _, tc := range []struct {
 		name, path string
 		cred       cred
-		want       access.Code
+		want       errcode.Code
 	}{
 		{"scoped_agent", "/scoped", agentCred, ok},
 		{"scoped_session", "/scoped", sessionCred, access.CodeForbidden},
@@ -157,7 +158,7 @@ func TestRefusedCredentials(t *testing.T) {
 		for _, tc := range []struct {
 			name      string
 			cred      cred
-			code      access.Code
+			code      errcode.Code
 			status    int
 			challenge string
 		}{
@@ -487,7 +488,7 @@ func TestKeyOnSessionRowPersonRequired(t *testing.T) {
 				t.Errorf("%s as %s: audit %+v, want one gate.forbidden with reason person_required", rt.Name, who, ev)
 			}
 		}
-		if !slices.Contains(gate.Codes(rt), access.Code("person_required")) {
+		if !slices.Contains(gate.Codes(rt), errcode.Code("person_required")) {
 			t.Errorf("Codes(%s) = %v, want person_required listed", rt.Name, gate.Codes(rt))
 		}
 	}

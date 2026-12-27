@@ -11,6 +11,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 // callerHook records each route and principal it sees and answers refuse's
@@ -68,13 +69,13 @@ func (h *callerHook) take() (seen, speaking []string) {
 	return seen, speaking
 }
 
-const codeMismatch access.Code = "account_mismatch"
+const codeMismatch errcode.Code = "account_mismatch"
 
 func callerEnv(t *testing.T, hook *callerHook) *env {
 	t.Helper()
 	o := allScopes
 	o.handler = func(c *Config) {
-		c.AdmitCaller, c.AdmitCallerCodes = hook.admit, []access.Code{codeMismatch, access.CodeRateLimited}
+		c.AdmitCaller, c.AdmitCallerCodes = hook.admit, []errcode.Code{codeMismatch, access.CodeRateLimited}
 		c.Answering = hook.answering
 	}
 	return newEnv(t, o)
@@ -256,8 +257,8 @@ func TestAdmitCallerCodes(t *testing.T) {
 	admit := func(*http.Request, string, access.Principal) error { return nil }
 	for name, edit := range map[string]func(*Config){
 		"hook_without_codes": func(c *Config) { c.AdmitCaller = admit },
-		"codes_without_hook": func(c *Config) { c.AdmitCallerCodes = []access.Code{codeMismatch} },
-		"reserved_code":      func(c *Config) { c.AdmitCaller, c.AdmitCallerCodes = admit, []access.Code{access.CodeNotFound} },
+		"codes_without_hook": func(c *Config) { c.AdmitCallerCodes = []errcode.Code{codeMismatch} },
+		"reserved_code":      func(c *Config) { c.AdmitCaller, c.AdmitCallerCodes = admit, []errcode.Code{access.CodeNotFound} },
 	} {
 		if err := build(edit); err == nil || !strings.Contains(err.Error(), "AdmitCaller") {
 			t.Errorf("%s: New = %v, want a refusal naming AdmitCaller", name, err)

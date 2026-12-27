@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access/internal/crossorigin"
 	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/internal/refusal"
+	"github.com/cplieger/go/errcode"
 )
 
 // The transport's own refusals.
@@ -269,7 +270,7 @@ func (h *Handler) refusal(c *call, err error) access.Error {
 // credential or more than one, and on a public route a malformed request, whose credential
 // is in the part it could not read, and every refusal of a route reading
 // none. A hook's refusal never reaches it: hookError.known decides there.
-func beforeCredential(c *call, err error, code access.Code) bool {
+func beforeCredential(c *call, err error, code errcode.Code) bool {
 	if c.spec.wellKnown {
 		return true
 	}
@@ -290,7 +291,7 @@ func beforeCredential(c *call, err error, code access.Code) bool {
 // is set once a credential was read, so that the refusal is audited.
 type hookError struct {
 	err   error
-	codes []access.Code
+	codes []errcode.Code
 	known bool
 }
 
@@ -302,7 +303,7 @@ func (e *hookError) Unwrap() error { return e.err }
 // code declared lists, with access's status and detail for a code access
 // has and the hook's own Status (400 to 599) and Detail otherwise. Any
 // other err answers internal_error, logged at ERROR.
-func (h *Handler) hookRefusal(c *call, err error, declared []access.Code) access.Error {
+func (h *Handler) hookRefusal(c *call, err error, declared []errcode.Code) access.Error {
 	ae, ok := errors.AsType[*access.Error](err)
 	if ok && ae == nil { // its own methods would panic on it
 		err, ok = errNilRefusal, false
@@ -335,7 +336,7 @@ func malformed(err error) bool {
 // logBreak logs an unmapped or unlisted err. An error carrying the
 // request's own ended context is the client walking away, not a break:
 // only r.Context().Err() tells it from account's own timeout.
-func (h *Handler) logBreak(c *call, err error, code access.Code) {
+func (h *Handler) logBreak(c *call, err error, code errcode.Code) {
 	ctx := c.r.Context()
 	if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
 		h.log().DebugContext(ctx, "accesshttp: request ended", "route", c.desc.Name, "err_class", errclass.Of(err))

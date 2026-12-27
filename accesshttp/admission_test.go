@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/gate"
 	"github.com/cplieger/access/internal/capture"
+	"github.com/cplieger/go/errcode"
 )
 
 // twinHeader drives twinVerifier: "bad" refuses the credential, "down" is
@@ -45,7 +46,7 @@ func (twinVerifier) Verify(ctx context.Context, r *http.Request) (access.Princip
 // code, the challenge and Retry-After headers, the events Audit got, and
 // the levels of the lines it logged.
 type treeAnswer struct {
-	code       access.Code
+	code       errcode.Code
 	challenge  string
 	retryAfter string
 	levels     []slog.Level
@@ -155,7 +156,7 @@ func TestOnePredicateBothTrees(t *testing.T) {
 				w := httptest.NewRecorder()
 				h.ServeHTTP(w, r)
 				return treeAnswer{
-					status: w.Code, code: access.Code(w.Header().Get("X-Code")),
+					status: w.Code, code: errcode.Code(w.Header().Get("X-Code")),
 					challenge: w.Header().Get("WWW-Authenticate"), retryAfter: w.Header().Get("Retry-After"),
 					levels: logs(), audits: audits(),
 				}

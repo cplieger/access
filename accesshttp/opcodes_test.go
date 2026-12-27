@@ -30,6 +30,7 @@ import (
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/errcode"
 )
 
 // TestOpCodesFromProducers holds opAnswers against each route's serve
@@ -44,7 +45,7 @@ func TestOpCodesFromProducers(t *testing.T) {
 	t.Parallel()
 	p := loadProducers(t)
 	used := make([]bool, len(refuted))
-	refutedAt := func(route string, code access.Code, leaf string) bool {
+	refutedAt := func(route string, code errcode.Code, leaf string) bool {
 		for i, r := range refuted {
 			if r.route == route && r.code == code && r.leaf == leaf {
 				used[i] = true
@@ -54,7 +55,7 @@ func TestOpCodesFromProducers(t *testing.T) {
 		return false
 	}
 	usedReason := make([]bool, len(refutedReasons))
-	reasonRefuted := func(route string, code access.Code, reason string) bool {
+	reasonRefuted := func(route string, code errcode.Code, reason string) bool {
 		for i, r := range refutedReasons {
 			if r.route == route && r.code == code && r.reason == reason {
 				usedReason[i] = true
@@ -92,7 +93,7 @@ func TestOpCodesFromProducers(t *testing.T) {
 				}
 			}
 		}
-		seen := map[access.Code]bool{}
+		seen := map[errcode.Code]bool{}
 		for _, a := range opAnswers[s.op] {
 			if seen[a.code] {
 				t.Errorf("opAnswers[%q] lists %s twice", s.op, a.code)
@@ -169,7 +170,7 @@ func (p *producers) forms() []string {
 func TestFrontAnswersFromProducers(t *testing.T) {
 	t.Parallel()
 	p := loadProducers(t)
-	front := map[access.Code]map[string]string{}
+	front := map[errcode.Code]map[string]string{}
 	unnamed := func(c chain) {
 		t.Errorf("the front can return %s, which the error table does not name", chainString(c))
 	}
@@ -187,7 +188,7 @@ func TestFrontAnswersFromProducers(t *testing.T) {
 	for name := range p.unregistered {
 		t.Errorf("%s is a producer error with no producerErrors row", name)
 	}
-	anywhere := map[access.Code]reasonSet{}
+	anywhere := map[errcode.Code]reasonSet{}
 	for i := range specs {
 		s := &specs[i]
 		serve := p.produced(t, p.serveFunc(t, s), s.cer, func(chain) {})
@@ -225,8 +226,8 @@ func TestFrontAnswersFromProducers(t *testing.T) {
 var scopeConfigs = []DescriptorConfig{{}, {AdminScope: "a", ManageUsersScope: "u", CreateKeysScope: "k"}}
 
 // listedAnswers is s's answers under both scope settings, merged by code.
-func listedAnswers(s *routeSpec) map[access.Code]reasonSet {
-	out := map[access.Code]reasonSet{}
+func listedAnswers(s *routeSpec) map[errcode.Code]reasonSet {
+	out := map[errcode.Code]reasonSet{}
 	for _, dc := range scopeConfigs {
 		class, _ := s.classFor(&dc)
 		for code, rs := range s.answers(class).reasons() {
@@ -245,9 +246,9 @@ func mergeReasons(a, b reasonSet) reasonSet {
 // produced is every code fn's producers can answer, each with the Reasons
 // it carries (producedReason's keys) and the chain that answers it; a
 // chain the error table does not name goes to unnamed.
-func (p *producers) produced(t *testing.T, fn *ast.FuncDecl, cer ceremony, unnamed func(chain)) map[access.Code]map[string]string {
+func (p *producers) produced(t *testing.T, fn *ast.FuncDecl, cer ceremony, unnamed func(chain)) map[errcode.Code]map[string]string {
 	t.Helper()
-	out := map[access.Code]map[string]string{}
+	out := map[errcode.Code]map[string]string{}
 	for _, c := range p.routeErrors(fn) {
 		vals, ok := p.values(c)
 		if !ok || len(vals) == 0 {
@@ -272,7 +273,7 @@ func (p *producers) produced(t *testing.T, fn *ast.FuncDecl, cer ceremony, unnam
 	return out
 }
 
-func addProduced(m map[access.Code]map[string]string, code access.Code, reason, from string) {
+func addProduced(m map[errcode.Code]map[string]string, code errcode.Code, reason, from string) {
 	if m[code] == nil {
 		m[code] = map[string]string{}
 	}
@@ -299,7 +300,7 @@ var fixedReasons = func() map[string]bool {
 // route's answers: itself when access fixes it, else the open family that
 // leaves it to the IdP or the Policy; false for a reason in none, which a
 // refused member's name never is: that goes in the answer's fields.
-func producedReason(code access.Code, r string) (string, bool) {
+func producedReason(code errcode.Code, r string) (string, bool) {
 	switch {
 	case r == policyReason:
 		return familyPolicy, code == access.CodeForbidden
@@ -312,14 +313,14 @@ func producedReason(code access.Code, r string) (string, bool) {
 }
 
 // familyCode is the codes each open family reaches.
-var familyCode = map[string][]access.Code{
+var familyCode = map[string][]errcode.Code{
 	familyProvider: {access.CodeOIDCFailed},
 	familyPolicy:   {access.CodeForbidden},
 }
 
 // admitsProduced reports whether rs holds r, producedReason's key for
 // code: the reason listed, or its family's code marked open.
-func (rs reasonSet) admitsProduced(code access.Code, r string) bool {
+func (rs reasonSet) admitsProduced(code errcode.Code, r string) bool {
 	if fc, isFamily := familyCode[r]; isFamily {
 		return rs.open && slices.Contains(fc, code)
 	}
@@ -331,7 +332,7 @@ func (rs reasonSet) admitsProduced(code access.Code, r string) bool {
 // on invalid_body or a key's on bad_query, an IdP's error code on
 // auth_oidc_failed, and any
 // Policy's reason on auth_forbidden.
-func (rs reasonSet) admits(code access.Code, r string) bool {
+func (rs reasonSet) admits(code errcode.Code, r string) bool {
 	if slices.Contains(rs.listed, r) {
 		return true
 	}
@@ -397,7 +398,7 @@ const (
 // runtime rules out there, with the invariant that rules it out.
 var refutedReasons = func() []refutedReason {
 	var out []refutedReason
-	add := func(code access.Code, reason, invariant string, routes ...string) {
+	add := func(code errcode.Code, reason, invariant string, routes ...string) {
 		for _, r := range routes {
 			out = append(out, refutedReason{route: r, code: code, reason: reason, invariant: invariant})
 		}
@@ -422,7 +423,7 @@ var refutedReasons = func() []refutedReason {
 
 type refutedReason struct {
 	route, reason, invariant string
-	code                     access.Code
+	code                     errcode.Code
 }
 
 // totpFinishProofRefuted is why proven.commit's assertion arm never runs
@@ -438,7 +439,7 @@ const oidcConfigRefuted = "Begin's seal arm is ruled out by NewProvider's checkF
 // the error table does not name, each with the invariant that rules it out.
 var refuted = []struct {
 	route, leaf, invariant string
-	code                   access.Code
+	code                   errcode.Code
 }{
 	{route: "authKeyCreate", code: access.CodeNotFound, invariant: "serveKeyCreate passes account.As(c.p), which is never out of band, so admitMinter picks OpCreateOwnKey and the ErrNotFound arm for OpCreateKeyFor in authorizeMint cannot run"},
 	{route: "authOIDCStartSignIn", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and OIDCStart begins the sign-in intent with no session or user, which checkBegin's sign-in arm accepts"},
@@ -1793,7 +1794,7 @@ func buildLeaf(obj types.Object, fields map[string]string) (error, bool) {
 	}
 	if qualified(obj) == requestErrorType {
 		re := &requestError{code: access.CodeBadBody, reason: fields["reason"]}
-		if code := access.Code(fields["code"]); access.StatusOf(code) != 0 {
+		if code := errcode.Code(fields["code"]); access.StatusOf(code) != 0 {
 			re.code = code
 		}
 		return re, true

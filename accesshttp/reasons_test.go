@@ -212,7 +212,7 @@ func TestEveryReasonHasAProducer(t *testing.T) {
 }
 
 // TestReasonLiterals parses accesshttp's non-test files. A producer's fixed
-// Reason is a Reason constant and a code an access.Code constant, and every Reason
+// Reason is a Reason constant and a code an errcode.Code constant, and every Reason
 // constant is in ownReasons, so a reason written at a producer fails
 // here instead of going missing from Reasons or Codes; only the open
 // families (a refused field, path or query key name, provider_error:<code>)
@@ -228,7 +228,7 @@ func TestReasonLiterals(t *testing.T) {
 	consts := map[string]bool{}
 	literals := map[string]string{} // a code's or Reason constant's value: its name
 	for _, c := range access.Codes() {
-		literals[string(c)] = "its access.Code constant"
+		literals[string(c)] = "its errcode.Code constant"
 	}
 	var reasonConsts []string
 	var owned []string // the identifiers ownReasons lists
