@@ -14,6 +14,17 @@ An owner signs in with a password while the identity provider or the proxy is do
 - A temporary password counts as an owner's way in only while it is not locked and its next step can set a password. For the last-method checks it counts for anyone only while it is not locked and its next step can set something.
 - A disabled owner under `SSOOnly` or `SSOForLinked` gets a temporary password that signs in, linked or not, so that the account can be enabled again. A linked one answered `account.ErrSSOLinked` before.
 
+## A second-factor reset no longer leaves the lost phone in charge
+
+While `Rules.RequireSecondFactor` is on, a user with a password and no second factor binds one at the next sign-in, from a browser the account already knows. After `ResetSecondFactor` for a lost phone, the phone's own browser was still known, and the holder's new one was refused.
+
+- `ResetSecondFactor` now answers `account.ErrResetLeavesEnrolment` and changes nothing for a user it would leave a password and no usable passkey, while the rule is on.
+- Show the host the remedy: `SetTemporaryPassword`, which clears the lost second factor too and opens the enrolment on any browser. It deletes the user's API keys unless `KeepKeys` is set.
+- After a reset, a new password, a change of role, owner flag or enabled state, or the removal of a factor with `EndOtherSessions`, a browser may bind the user's first second factor only once the user signed in on it again. So a reset made while the rule is off, or one that leaves a passkey, does not bring the phone back when a setting changes later. A user who holds no second factor while the rule is on and whose role changes needs a temporary password. So does a user you reset for a lost phone before this upgrade: that reset did not end the phone's trust.
+- `ratelimit.Limiter.DeviceCookie(acct, generation, presented)` seals a counter of the caller's, which `Binding.Generation` answers. Only a caller of `ratelimit` itself passes it: 0 when it has none. `account` seals `User.RecoveryGeneration`. A browser known before the upgrade stays known, except for binding a first second factor to an account whose `RecoveryGeneration` rose before.
+- `SetPassword` answers a known browser its device cookie anew for a first password too.
+- A rename no longer raises `RecoveryGeneration`, so it ends no temporary password's step already open.
+
 ## Small repairs to sign-in and to the config checks
 
 - `ratelimit.New` refuses a `Devices` that holds no key, the zero `access.Sealer`, and `oidc.Config.Validate` and `NewProvider` refuse such a `FlowSealer`. Before, the app crashed: at its first device cookie, or inside the OIDC check itself.

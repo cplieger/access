@@ -311,7 +311,7 @@ func (s *Service) complete(ctx context.Context, r opRules, c Client, op *session
 	if res != nil {
 		res.Succeed()
 	}
-	return completion{SignedIn: SignedIn{User: user.Clone(), Session: d.session, Token: d.token, DeviceCookie: s.deviceCookie(user.ID, c)}}, nil
+	return completion{SignedIn: SignedIn{User: user.Clone(), Session: d.session, Token: d.token, DeviceCookie: s.deviceCookie(user, c)}}, nil
 }
 
 // writeAsOwner is writeSession, run as Config.FirstOwner's commit when op
@@ -380,10 +380,10 @@ func (s *Service) heldBack(res *ratelimit.Reservation, op *sessionOp, slot *pend
 	return completion{Pending: minted}, nil
 }
 
-// deviceCookie is the device cookie a completed sign-in or step-up of the
-// user whose ID is userID from c answers.
-func (s *Service) deviceCookie(userID int64, c Client) access.Secret {
-	return s.limiter.DeviceCookie(ratelimit.UserKey(userID), c.Device)
+// deviceCookie is the device cookie a completed sign-in or step-up of u from
+// c answers. It seals u's RecoveryGeneration, which knownFor compares.
+func (s *Service) deviceCookie(u *access.User, c Client) access.Secret {
+	return s.limiter.DeviceCookie(ratelimit.UserKey(u.ID), u.RecoveryGeneration, c.Device)
 }
 
 // accountKey is u's limiter key: its ID, or, for a draft that is no user

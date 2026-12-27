@@ -15,14 +15,14 @@ import (
 func TestDeviceTrustFollowsUserID(t *testing.T) {
 	t.Parallel()
 	l, _ := newTest(t, testConfig())
-	cookie := l.DeviceCookie(UserKey(1), access.Secret{})
+	cookie := l.DeviceCookie(UserKey(1), 0, access.Secret{})
 	if cookie.IsZero() {
 		t.Fatal("DeviceCookie(UserKey(1)) is zero, want a sealed cookie")
 	}
-	if got := l.DeviceCookie(NameKey("alice"), access.Secret{}); !got.IsZero() {
+	if got := l.DeviceCookie(NameKey("alice"), 0, access.Secret{}); !got.IsZero() {
 		t.Error("DeviceCookie(NameKey) sealed a cookie, want the zero Secret")
 	}
-	if got := l.DeviceCookie(IdentityKey(access.OIDCIdentity{Issuer: "https://idp.example", Subject: "1"}), access.Secret{}); !got.IsZero() {
+	if got := l.DeviceCookie(IdentityKey(access.OIDCIdentity{Issuer: "https://idp.example", Subject: "1"}), 0, access.Secret{}); !got.IsZero() {
 		t.Error("DeviceCookie(IdentityKey) sealed a cookie, want the zero Secret")
 	}
 	for name, tc := range map[string]struct {

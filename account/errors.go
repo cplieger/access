@@ -112,9 +112,16 @@ var (
 	// no method for, so the account can take no step this app allows, and a
 	// temporary password's issue that would lead to such a step.
 	ErrNoUsableMethod = errors.New("account: this app allows no method this sign-in's next step needs")
+	// ErrResetLeavesEnrolment is a ResetSecondFactor under
+	// Rules.RequireSecondFactor that would leave the user a password and no
+	// second factor: the reset makes every browser a new one for it, so none
+	// could bind the next. SetTemporaryPassword recovers the user from any
+	// browser.
+	ErrResetLeavesEnrolment = errors.New("account: after this reset no browser could bind the user's next second factor; issue a temporary password instead")
 	// ErrEnrolNeedsKnownDevice is a password sign-in that would bind the
-	// account's first second factor from a device no secure sign-in of it
-	// has used; it matches ErrSecondFactorRequired.
+	// account's first second factor from a browser it was not signed in on
+	// since its RecoveryGeneration last rose; it matches
+	// ErrSecondFactorRequired.
 	ErrEnrolNeedsKnownDevice = fmt.Errorf("account: a first second factor is bound only from a known device: %w", ErrSecondFactorRequired)
 	// ErrEnableWithoutSecondFactor is CheckSecondFactorReady's refusal of an
 	// admin who holds no usable second factor; it matches

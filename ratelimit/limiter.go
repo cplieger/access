@@ -264,8 +264,8 @@ func (l *Limiter) Attempt(a Attempt) (*Reservation, error) {
 		l.warnUnknown(a.IP)
 	}
 	r := &Reservation{l: l, ip: a.IP.bucket(l.ipv6Prefix), account: a.Account, ipOmitted: a.OmitIP, binding: Binding{state: boundUntrusted}}
-	if id, ok := l.openDevice(a.Account, a.Device, l.now()); ok && a.Binding.admits(a.Account, id) {
-		r.binding = Binding{state: boundTrusted, userID: a.Account.id, device: id}
+	if id, generation, ok := l.openDevice(a.Account, a.Device, l.now()); ok && a.Binding.admits(a.Account, id) {
+		r.binding = Binding{state: boundTrusted, userID: a.Account.id, generation: generation, device: id}
 	}
 	if err := l.reserve(r, a.MaskAccountLimit); err != nil {
 		return nil, err
@@ -325,7 +325,7 @@ func (l *Limiter) reserve(r *Reservation, mask bool) error {
 // now and past a full window: the caller then takes the request as a new
 // device's, so a cookie that fills the window refuses no other browser.
 func (l *Limiter) KnownBrowser(presented access.Secret) (userID int64, ok bool) {
-	userID, _, ok = l.openCookie(presented, l.now())
+	userID, _, _, ok = l.openCookie(presented, l.now())
 	if !ok {
 		return 0, false
 	}
