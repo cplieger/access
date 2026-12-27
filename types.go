@@ -64,8 +64,9 @@ type User struct {
 	// RecoveryGeneration is raised by every change that ends the user's
 	// temporary-password sign-ins in progress: an issue, SetPassword, a
 	// role change (a single sign-on role sync's included), an owner or
-	// enabled-state change, and each finish of one. A store keeps it as
-	// written.
+	// enabled-state change, a second-factor reset, and each finish of one.
+	// A device cookie seals it, so each raise also makes every browser a new
+	// one for binding a first second factor. A store keeps it as written.
 	RecoveryGeneration uint64 `json:"-"`
 	Enabled            bool   `json:"-"`
 	// Owner marks a break-glass account; an owner always has RoleAdmin.

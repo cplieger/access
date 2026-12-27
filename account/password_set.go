@@ -89,7 +89,11 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 		return PasswordSet{}, err
 	}
 	s.pending.dropUser(p.User.ID)
-	return PasswordSet{Issued: Issued{Token: ch.rot.token, Session: ch.rot.session}, RecoveryCode: shown}, nil
+	is := Issued{Token: ch.rot.token, Session: ch.rot.session}
+	if s.limiter.Trusted(ratelimit.UserKey(p.User.ID), c.Device) {
+		is.DeviceCookie = s.deviceCookie(ch.user, c) // a known browser stays one; no password was verified to make one
+	}
+	return PasswordSet{Issued: is, RecoveryCode: shown}, nil
 }
 
 // changePassword looks password up and derives it only once current
@@ -138,7 +142,7 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 	}
 	a.res.Succeed()
 	s.pending.dropUser(p.User.ID)
-	return Issued{Token: ch.rot.token, DeviceCookie: s.deviceCookie(p.User.ID, c), Session: ch.rot.session}, nil
+	return Issued{Token: ch.rot.token, DeviceCookie: s.deviceCookie(ch.user, c), Session: ch.rot.session}, nil
 }
 
 // settleVerified settles a, p's current password verified for a change,
@@ -221,7 +225,7 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 	}
 	a.res.Succeed()
 	s.pending.dropUser(p.User.ID)
-	return Issued{Token: rot.token, DeviceCookie: s.deviceCookie(p.User.ID, c), Session: rot.session}, nil
+	return Issued{Token: rot.token, DeviceCookie: s.deviceCookie(p.User, c), Session: rot.session}, nil
 }
 
 // removePasswordIn is RemovePassword's change: the verified hash still
@@ -318,6 +322,7 @@ type credentialChange struct {
 	keys     []int64  // the keys deleted under RevokeKeysOnCredentialChange
 	invites  []Event  // withdrawInvites' entries, with the keys
 	rot      rotated
+	user     *access.User // the user as written, for the browser's device cookie
 }
 
 // changeCredential writes u's new credential inside tx, deletes a live
@@ -336,6 +341,7 @@ func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, p acce
 	if err := tx.UpdateUser(ctx, u); err != nil {
 		return err
 	}
+	ch.user = u.Clone()
 	if err := tx.DeleteTemporaryPassword(ctx, u.ID); err != nil {
 		return err
 	}

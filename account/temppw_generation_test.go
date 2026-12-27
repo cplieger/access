@@ -59,21 +59,28 @@ func heldFixture(t *testing.T, r account.Rules, edit func(*account.Config)) (*sf
 }
 
 // copied runs SetCredentialPassword on ticket from a copy taken before its
-// hash and holds it there; resume lets it reach its Update and answers it.
+// hash and holds it there (heldAtHash).
 func copied(t *testing.T, f *sfFixture, h *heldHasher, ticket access.Secret) (resume func() error) {
+	t.Helper()
+	return heldAtHash(t, h, func() error {
+		_, err := f.svc.SetCredentialPassword(context.Background(), localClient, ticket, access.NewSecret(chosenPassword))
+		return err
+	})
+}
+
+// heldAtHash runs finish and holds it at its hash; resume lets it reach its
+// Update and answers it.
+func heldAtHash(t *testing.T, h *heldHasher, finish func() error) (resume func() error) {
 	t.Helper()
 	g := &hashGate{entered: make(chan struct{}), release: make(chan struct{})}
 	h.gate.Store(g)
 	done := make(chan error, 1)
-	go func() {
-		_, err := f.svc.SetCredentialPassword(context.Background(), localClient, ticket, access.NewSecret(chosenPassword))
-		done <- err
-	}()
+	go func() { done <- finish() }()
 	t.Cleanup(g.open)
 	select {
 	case <-g.entered:
 	case <-time.After(time.Minute):
-		t.Fatal("SetCredentialPassword never reached its hash")
+		t.Fatal("the finish never reached its hash")
 	}
 	return func() error {
 		g.open()
@@ -165,6 +172,36 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 			t.Fatalf("UpdateUser(role) = %v", err)
 		}
 		requireEnded(t, f, resume(), alice, 0)
+	})
+	// A first second factor enrolled from a known browser, finished after a
+	// change that makes every browser a new one for it.
+	t.Run("first_enrolment", func(t *testing.T) {
+		t.Parallel()
+		f, h := heldFixture(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, nil)
+		root := mustOwner(t, f.mem, "root")
+		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		c := localClient
+		c.Device = f.knownDevice("alice")
+		out, err := f.step1(t.Context(), c, "alice", goodPassword)
+		ticket := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
+		e, err := f.svc.PendingTOTPBegin(t.Context(), c, ticket)
+		if err != nil {
+			t.Fatalf("PendingTOTPBegin = %v", err)
+		}
+		resume := heldAtHash(t, h, func() error {
+			_, err := f.svc.PendingTOTPFinish(context.Background(), c, ticket, codeNow(secretOf(t, account.TOTPEnrolment{URI: e.URI, Text: e.Text})))
+			return err
+		})
+		admin := access.RoleAdmin
+		if _, err := f.svc.UpdateUser(t.Context(), f.sessionPrincipal(t, root, time.Now()), alice.ID, account.UserChange{Role: &admin}); err != nil {
+			t.Fatalf("UpdateUser(role) = %v", err)
+		}
+		if err := resume(); !errors.Is(err, access.ErrTokenInvalid) {
+			t.Errorf("a first enrolment finished after a change of role = %v, want ErrTokenInvalid", err)
+		}
+		if _, found := totpRecord(t, f.mem, alice.ID); found {
+			t.Error("the ended enrolment bound the authenticator app")
+		}
 	})
 	t.Run("owner", func(t *testing.T) {
 		t.Parallel()

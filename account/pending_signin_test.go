@@ -74,7 +74,7 @@ func (f *sfFixture) knownDevice(name string) access.Secret {
 	if err != nil || !found {
 		panic(fmt.Sprintf("knownDevice(%q): found %v, %v", name, found, err))
 	}
-	return f.limiter.DeviceCookie(ratelimit.UserKey(u.ID), access.Secret{})
+	return f.limiter.DeviceCookie(ratelimit.UserKey(u.ID), u.RecoveryGeneration, access.Secret{})
 }
 
 // storeTOTP gives u a TOTP record; nothing here opens it.

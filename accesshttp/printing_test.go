@@ -246,7 +246,7 @@ func inventory(t *testing.T) []inventoryRow {
 	client := account.Client{Secure: true, Host: "app.example.com", Origin: testOriginOf(t), UserAgent: "test", Device: signed.DeviceCookie}
 	pw, tok := access.NewSecret(printingPassword), access.NewSecret(printingToken)
 	attempt := ratelimit.Attempt{IP: ratelimit.IPKey(netip.MustParseAddr("192.0.2.1")), Device: signed.DeviceCookie, Account: ratelimit.UserKey(alice.ID)}
-	deviceCookie := e.limiter.DeviceCookie(ratelimit.UserKey(alice.ID), access.Secret{})
+	deviceCookie := e.limiter.DeviceCookie(ratelimit.UserKey(alice.ID), 0, access.Secret{})
 	pendingLogin := account.LoginResult{Pending: &account.Pending{Ticket: access.NewSecret(printingToken), Next: account.NextSecondFactor, Methods: []access.Method{access.MethodTOTP}}}
 
 	return []inventoryRow{

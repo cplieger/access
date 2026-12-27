@@ -13,8 +13,10 @@ import (
 // OpResetSecondFactor; the password, passkeys and keys stay. A Policy
 // refusal answers before existence, a missing user or one holding neither
 // record is ErrNotFound, and an owner it would leave without the
-// break-glass path ErrOwnerNeedsBreakGlass (SetTemporaryPassword recovers
-// one), each writing nothing.
+// break-glass path ErrOwnerNeedsBreakGlass, and under
+// Rules.RequireSecondFactor a user it would leave a password alone
+// ErrResetLeavesEnrolment (SetTemporaryPassword recovers either), each
+// writing nothing.
 func (s *Service) ResetSecondFactor(ctx context.Context, a Actor, userID int64) error {
 	r, err := s.begin()
 	if err != nil {
@@ -31,8 +33,11 @@ func (s *Service) ResetSecondFactor(ctx context.Context, a Actor, userID int64) 
 }
 
 // resetIn is ResetSecondFactor's change: the Policy, existence, the
-// break-glass guard, then the deletions. A record kept dormant, by TOTP
-// unwired or off or by the SSO mode, is deleted like a usable one.
+// break-glass guard, then the deletions and the enrolment they would leave.
+// The raised RecoveryGeneration makes the lost phone's browser a new one for
+// the next enrolment (knownFor).
+// A record kept dormant, by TOTP unwired or off or by the SSO mode, is
+// deleted like a usable one.
 func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64) error {
 	target, err := s.adminTargetIn(ctx, tx, OpResetSecondFactor, a, userID)
 	if err != nil {
@@ -51,6 +56,14 @@ func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, r opRules, a A
 	if delErr := s.deleteSecondFactorIn(ctx, tx, target); delErr != nil {
 		return delErr
 	}
+	if leftErr := s.enrolmentLeftIn(ctx, tx, r, target); leftErr != nil {
+		return leftErr
+	}
+	endRecoveries(target)
+	target.UpdatedAt = s.now()
+	if updErr := tx.UpdateUser(ctx, target); updErr != nil {
+		return updErr
+	}
 	sessions, err := tx.DeleteUserSessions(ctx, userID, "")
 	if err != nil {
 		return err
@@ -60,6 +73,23 @@ func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, r opRules, a A
 	j.add(Event{Kind: EventSecondFactorReset, At: s.now(), UserID: userID, Actor: actor})
 	s.addRevoked(j, userID, sessions, actor)
 	return s.endInvitesIn(ctx, tx, j, target, actor)
+}
+
+// enrolmentLeftIn refuses, as ErrResetLeavesEnrolment, a u with a password
+// and no second factor left, under breakGlassRuleIn: the next password
+// sign-in would have to bind one. A password the SSO mode or
+// Rules.DisablePasswordLogin rests counts too, since a later change of
+// either wakes it.
+func (s *Service) enrolmentLeftIn(ctx context.Context, tx Tx, r opRules, u *access.User) error {
+	r, err := breakGlassRuleIn(ctx, tx, r)
+	if err != nil || !r.RequireSecondFactor || u.PasswordHash.IsZero() {
+		return err
+	}
+	held, err := s.secondFactorHeld(ctx, tx, r, u)
+	if err != nil || held {
+		return err
+	}
+	return refuse(ErrResetLeavesEnrolment)
 }
 
 // deleteSecondFactorIn deletes u's TOTP record and recovery code with their

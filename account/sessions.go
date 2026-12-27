@@ -110,6 +110,18 @@ func (s *Service) endOtherSessionsIn(ctx context.Context, tx Tx, j *journal, p a
 	return nil
 }
 
+// endOthersIn is a factor removal's end of the user's other sessions: it
+// also raises u's RecoveryGeneration, so the browsers behind them are new
+// ones for binding a first second factor (knownFor).
+func (s *Service) endOthersIn(ctx context.Context, tx Tx, j *journal, p access.Principal, u *access.User) error {
+	endRecoveries(u)
+	u.UpdatedAt = s.now()
+	if err := tx.UpdateUser(ctx, u); err != nil {
+		return err
+	}
+	return s.endOtherSessionsIn(ctx, tx, j, p)
+}
+
 // Logout ends the session whose token hashes to tokenHash. It is
 // idempotent: no such session is nil, and only a session it ended has an
 // EventSessionRevoked, carrying that session's display data.
