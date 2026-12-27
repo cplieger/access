@@ -171,7 +171,7 @@ func (h *Handler) enrolled(c *call, out account.EnrolmentResult) {
 		return
 	}
 	s := out.SignedIn
-	h.setSignedIn(c.w, s)
+	h.setSignedIn(c, s)
 	h.auditSuccess(c, s.User, s.Session)
 	signed := signedInResponse(s)
 	c.answer(EnrolmentOutcome{SignedIn: &signed})

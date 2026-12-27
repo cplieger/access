@@ -210,6 +210,7 @@ func serveSessionRevoke(h *Handler, c *call) error {
 		return err
 	}
 	if c.hexID == c.p.SessionID {
+		h.speaksFor(c, nil)
 		h.clearSession(c.w)
 	}
 	c.done()

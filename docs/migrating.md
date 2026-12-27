@@ -15,6 +15,13 @@ An owner signs in with a password while the identity provider or the proxy is do
 - A temporary password counts as an owner's way in only while it is not locked and its next step can set a password. For the last-method checks it counts for anyone only while it is not locked and its next step can set something.
 - A disabled owner under `SSOOnly` or `SSOForLinked` gets a temporary password that signs in, linked or not, so that the account can be enabled again. A linked one answered `account.ErrSSOLinked` before.
 
+## An app can decide on the caller access admitted
+
+`accesshttp.Config` has two hooks more. Both are optional, and an app that sets neither changes nothing.
+
+- `AdmitCaller` runs after access's own guard, with the principal it admitted and before the request's body is read, and on a sign-out with the session it ends. An app compares the account a page was made for there, and spends an API key's budget. List its codes in `AdmitCallerCodes`, and pass the same to `DescriptorConfig.AdmitCallerCodes`.
+- `Answering` is told whose account an answer speaks for: the session's person, the person a sign-in signed in, or nobody after a sign-out.
+
 ## A second-factor reset no longer leaves the lost phone in charge
 
 While `Rules.RequireSecondFactor` is on, a user with a password and no second factor binds one at the next sign-in, from a browser the account already knows. After `ResetSecondFactor` for a lost phone, the phone's own browser was still known, and the holder's new one was refused.

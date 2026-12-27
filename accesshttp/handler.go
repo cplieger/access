@@ -22,6 +22,9 @@ var (
 	errCrossOrigin      = errors.New("accesshttp: cross-origin request refused")
 )
 
+// errNilRefusal stands for a hook's nil *access.Error returned as an error.
+var errNilRefusal = errors.New("accesshttp: the app's hook returned a nil *access.Error")
+
 // serveFunc is one route's handler, run after the guard, the path value
 // and the query decode; it writes its success and returns its refusal.
 type serveFunc func(h *Handler, c *call) error
@@ -157,8 +160,9 @@ func (h *Handler) serve(c *call) {
 // prepare refuses a secure request carrying the session cookie beside a
 // Bearer credential on every route, since presented reads that cookie on
 // every route but the well-known ones (the standard's rule 3.7), then runs
-// the Admit hook, then the class guard, then parses the path value and the
-// query.
+// the Admit hook, the class guard and, for the caller it admitted, the
+// AdmitCaller hook, records a key's use, which a key over the app's budget
+// never reaches, then parses the path value and the query.
 func (h *Handler) prepare(c *call) error {
 	session := h.acct.Authenticator().Cookie()
 	if c.client.Secure && bearer.Mixed(c.r, session.CookieName()) {
@@ -166,13 +170,21 @@ func (h *Handler) prepare(c *call) error {
 	}
 	if h.hook != nil {
 		if err := h.hook(c.r, c.desc.Name); err != nil {
-			return &hookError{err: err}
+			return &hookError{err: err, codes: h.hookCodes}
 		}
 	}
 	r, p, guardErr := h.guard(c.r, c.desc)
 	c.r, c.p = r, p
 	if guardErr != nil {
 		return guardErr
+	}
+	if c.desc.Class != ClassPublic {
+		if err := h.admitCaller(c); err != nil {
+			return err
+		}
+		if err := h.acct.Authenticator().RecordUse(c.r.Context(), c.p); err != nil {
+			return &authnError{err: err}
+		}
 	}
 	if err := pathValues(c.spec, c.r, c); err != nil {
 		return err
@@ -185,12 +197,35 @@ func (h *Handler) prepare(c *call) error {
 	return nil
 }
 
+// admitCaller names the account of c's session to Answering, then asks the
+// AdmitCaller hook.
+func (h *Handler) admitCaller(c *call) error {
+	if c.p.IsSession() {
+		h.speaksFor(c, c.p.User)
+	}
+	if h.caller == nil {
+		return nil
+	}
+	if err := h.caller(c.r, c.desc.Name, c.p); err != nil {
+		return &hookError{err: err, codes: h.callCodes, known: true}
+	}
+	return nil
+}
+
+// speaksFor tells the app whose account c's answer speaks for, nil for
+// nobody's.
+func (h *Handler) speaksFor(c *call, u *access.User) {
+	if h.answering != nil {
+		h.answering(c.r, u)
+	}
+}
+
 // fail answers err through the ErrorWriter.
 func (h *Handler) fail(c *call, err error) {
 	refusal.Write(c.w, c.r, h.acct.Authenticator(), h.errors, h.refusal(c, err), c.desc.Scope)
 }
 
-// refusal answers a refusal of Admit or of account.Config.FirstOwner by
+// refusal answers a refusal of Admit, AdmitCaller or account.Config.FirstOwner by
 // hookRefusal against the codes that hook declared, and an admission error by
 // admission.Answer, as the gate does. Any other err maps for c's route
 // through routeError and is audited unless it came before any credential
@@ -199,7 +234,11 @@ func (h *Handler) fail(c *call, err error) {
 // answered accounts_unavailable.
 func (h *Handler) refusal(c *call, err error) access.Error {
 	if he, ok := errors.AsType[*hookError](err); ok {
-		return h.hookRefusal(c, he.err, h.hookCodes)
+		e := h.hookRefusal(c, he.err, he.codes)
+		if he.known {
+			h.auditRefusal(c, AuditFailure, e.Err, e)
+		}
+		return e
 	}
 	if oe, ok := errors.AsType[*account.OwnerError](err); ok {
 		return h.hookRefusal(c, oe.Err, h.acct.OwnerCodes())
@@ -230,7 +269,7 @@ func (h *Handler) refusal(c *call, err error) access.Error {
 // cross-origin, method and plain refusals, a request carrying no
 // credential or more than one, and on a public route a malformed request, whose credential
 // is in the part it could not read, and every refusal of a route reading
-// none. A hook's refusal never reaches it.
+// none. A hook's refusal never reaches it: hookError.known decides there.
 func beforeCredential(c *call, err error, code access.Code) bool {
 	if c.spec.wellKnown {
 		return true
@@ -248,8 +287,13 @@ func beforeCredential(c *call, err error, code access.Code) bool {
 // hookError is a hook's refusal, which refusal answers by hookRefusal
 // alone, and the Err that answer carries: its text is fixed, since a
 // hook's error may quote the request, and its chain is the hook's, for
-// errors.Is and errors.As.
-type hookError struct{ err error }
+// errors.Is and errors.As. codes are the codes that hook declared, and known
+// is set once a credential was read, so that the refusal is audited.
+type hookError struct {
+	err   error
+	codes []access.Code
+	known bool
+}
 
 func (*hookError) Error() string { return "accesshttp: the app's hook refused the request" }
 
@@ -260,8 +304,11 @@ func (e *hookError) Unwrap() error { return e.err }
 // has and the hook's own Status (400 to 599) and Detail otherwise. Any
 // other err answers internal_error, logged at ERROR.
 func (h *Handler) hookRefusal(c *call, err error, declared []access.Code) access.Error {
-	cause := &hookError{err: err}
 	ae, ok := errors.AsType[*access.Error](err)
+	if ok && ae == nil { // its own methods would panic on it
+		err, ok = errNilRefusal, false
+	}
+	cause := &hookError{err: err}
 	switch {
 	case !ok || !slices.Contains(declared, ae.Code):
 	case access.StatusOf(ae.Code) != 0:
