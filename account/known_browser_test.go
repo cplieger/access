@@ -58,7 +58,7 @@ func TestForeignCookieNeverLooksUpTypedName(t *testing.T) {
 				t.Fatalf("the IP's one attempt = %v, want ErrInvalidCredentials", err)
 			}
 			c := clientAt(1)
-			c.Device = p.limiter.DeviceCookie(ratelimit.UserKey(alice.ID), access.Secret{})
+			c.Device = p.limiter.DeviceCookie(ratelimit.UserKey(alice.ID), 0, access.Secret{})
 			fs.resetRecord()
 			_, err := p.login(t.Context(), c, typed, goodPassword)
 			if refused, ok := errors.AsType[*ratelimit.RefusedError](err); !ok || refused.Dimension != "ip" {
@@ -73,7 +73,7 @@ func TestForeignCookieNeverLooksUpTypedName(t *testing.T) {
 		t.Parallel()
 		p, fs, alice := setup(t)
 		c := clientAt(2)
-		c.Device = p.limiter.DeviceCookie(ratelimit.UserKey(alice.ID), access.Secret{})
+		c.Device = p.limiter.DeviceCookie(ratelimit.UserKey(alice.ID), 0, access.Secret{})
 		fs.resetRecord()
 		if _, err := p.login(t.Context(), c, "alice", goodPassword); err != nil {
 			t.Fatalf("alice's known browser = %v, want a sign-in", err)
@@ -92,7 +92,7 @@ func TestForeignCookieNeverLooksUpTypedName(t *testing.T) {
 		t.Parallel()
 		p, _, alice := setup(t)
 		c := clientAt(2)
-		c.Device = p.limiter.DeviceCookie(ratelimit.UserKey(alice.ID), access.Secret{})
+		c.Device = p.limiter.DeviceCookie(ratelimit.UserKey(alice.ID), 0, access.Secret{})
 		if _, err := p.login(t.Context(), c, "bob", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("alice's cookie typing a wrong password for bob = %v, want ErrInvalidCredentials", err)
 		}
@@ -114,7 +114,7 @@ func TestForeignCookieNeverLooksUpTypedName(t *testing.T) {
 			t.Fatalf("UpdateUser: %v", err)
 		}
 		c := clientAt(2)
-		c.Device = p.limiter.DeviceCookie(ratelimit.UserKey(alice.ID), access.Secret{})
+		c.Device = p.limiter.DeviceCookie(ratelimit.UserKey(alice.ID), 0, access.Secret{})
 		if _, err := p.login(t.Context(), c, "alice", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("a disabled account's known browser = %v, want ErrInvalidCredentials", err)
 		}
@@ -148,7 +148,7 @@ func TestTrustedWindowCountsEveryTry(t *testing.T) {
 	}
 	browser := func(p *pwFixture, i int, u *access.User) account.Client {
 		c := clientAt(i)
-		c.Device = p.limiter.DeviceCookie(ratelimit.UserKey(u.ID), access.Secret{})
+		c.Device = p.limiter.DeviceCookie(ratelimit.UserKey(u.ID), 0, access.Secret{})
 		return c
 	}
 	// asNewDevice signs in with c and with a cookieless client of its
@@ -216,7 +216,7 @@ func TestTrustedWindowCountsEveryTry(t *testing.T) {
 		t.Parallel()
 		p, fs, _ := setup(t, nil)
 		c := clientAt(1)
-		c.Device = p.limiter.DeviceCookie(ratelimit.UserKey(1<<40), access.Secret{})
+		c.Device = p.limiter.DeviceCookie(ratelimit.UserKey(1<<40), 0, access.Secret{})
 		for i := range limit {
 			fs.resetRecord()
 			if _, err := p.login(t.Context(), c, "alice", goodPassword); err != nil {
@@ -360,7 +360,7 @@ func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 		f, u, secret := setup(t, nil)
 		x := f.knownDevice("alice")
 		ticket := ticketFrom(t, f, from(1, x), access.MethodTOTP)
-		if !countedTrusted(t, f, from(1, f.limiter.DeviceCookie(ratelimit.UserKey(u.ID), x)), ticket, secret) {
+		if !countedTrusted(t, f, from(1, f.limiter.DeviceCookie(ratelimit.UserKey(u.ID), 0, x)), ticket, secret) {
 			t.Error("a second step from a fresh seal of step 1's device counted as a new device's")
 		}
 	})
@@ -475,7 +475,7 @@ func TestPasskeySecondStepKeepsStepOnesDevice(t *testing.T) {
 			u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 			dev := accesstest.NewPasskeyDevice(t)
 			p.enrol(t, u, dev)
-			x := p.limiter.DeviceCookie(ratelimit.UserKey(u.ID), access.Secret{})
+			x := p.limiter.DeviceCookie(ratelimit.UserKey(u.ID), 0, access.Secret{})
 			step1 := clientAt(1)
 			step1.Device = x
 			out, err := p.step1(t.Context(), step1, "alice", goodPassword)
@@ -484,9 +484,9 @@ func TestPasskeySecondStepKeepsStepOnesDevice(t *testing.T) {
 				t.Fatalf("the window's one new-device failure = %v, want ErrInvalidCredentials", err)
 			}
 			finish := clientAt(1)
-			finish.Device = p.limiter.DeviceCookie(ratelimit.UserKey(u.ID), access.Secret{})
+			finish.Device = p.limiter.DeviceCookie(ratelimit.UserKey(u.ID), 0, access.Secret{})
 			if sameDevice {
-				finish.Device = p.limiter.DeviceCookie(ratelimit.UserKey(u.ID), x)
+				finish.Device = p.limiter.DeviceCookie(ratelimit.UserKey(u.ID), 0, x)
 			}
 			pc, err := p.svc.SecondFactorPasskeyBegin(t.Context(), finish, ticket)
 			if err != nil {

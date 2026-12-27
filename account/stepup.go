@@ -58,7 +58,7 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 		return Issued{}, err
 	}
 	a.res.Succeed()
-	device := s.deviceCookie(p.User.ID, c)
+	device := s.deviceCookie(p.User, c)
 	return Issued{Token: rot.token, DeviceCookie: device, Session: rot.session}, nil
 }
 

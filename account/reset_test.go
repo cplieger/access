@@ -315,3 +315,93 @@ func TestResetSecondFactorLeavesNoEnrolment(t *testing.T) {
 		})
 	}
 }
+
+// TestResetForgetsTheLostPhone: a reset ends what the lost phone's browser
+// may do towards a new second factor, whatever settings come later. A reset
+// made while the rule is off, or that leaves a passkey that later stops
+// counting, leaves a password alone once the rule or the passkeys change:
+// the phone's browser may not bind the next factor, and a browser the user
+// signed in on after the reset may.
+func TestResetForgetsTheLostPhone(t *testing.T) {
+	t.Parallel()
+	off := account.Rules{HTTPSOrigin: testHTTPSOrigin}
+	on := off
+	on.RequireSecondFactor = true
+	noPasskey := on
+	noPasskey.MethodUsable = refusePasskeys
+	for name, tc := range map[string]struct {
+		reset, later account.Rules
+		passkey      bool
+	}{
+		"rule_turned_on_later":  {reset: off, later: on},
+		"passkey_refused_later": {reset: on, later: noPasskey, passkey: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, off, pwOptions{})
+			mustOwner(t, f.mem, "root")
+			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			phone, laptop := clientAt(1), clientAt(2)
+			phone.Device = f.deviceCookie(t, phone, "alice", goodPassword)
+			storeTOTP(t, f.mem, alice)
+			if tc.passkey {
+				addPasskey(t, f.mem, alice, rpID)
+			}
+			f.set(tc.reset)
+			if err := f.svc.ResetSecondFactor(t.Context(), socket, alice.ID); err != nil {
+				t.Fatalf("ResetSecondFactor = %v", err)
+			}
+			f.set(off)
+			laptop.Device = f.deviceCookie(t, laptop, "alice", goodPassword)
+			f.set(tc.later)
+			if _, err := f.step1(t.Context(), phone, "alice", goodPassword); !errors.Is(err, account.ErrEnrolNeedsKnownDevice) {
+				t.Errorf("the lost phone's browser after the reset = %v, want ErrEnrolNeedsKnownDevice", err)
+			}
+			out, err := f.step1(t.Context(), laptop, "alice", goodPassword)
+			if err != nil || out.Pending == nil || out.Pending.Next != account.NextEnrol {
+				t.Errorf("the browser signed in on since = %+v, %v; want NextEnrol", out.Pending, err)
+			}
+		})
+	}
+}
+
+// TestPasswordChangeKeepsTheBrowserKnown: a password set or changed from a
+// known browser answers its device cookie anew, so that browser may still bind a first
+// second factor once the rule comes on, and the user's others may not until
+// they sign in again.
+func TestPasswordChangeKeepsTheBrowserKnown(t *testing.T) {
+	t.Parallel()
+	off := account.Rules{HTTPSOrigin: testHTTPSOrigin}
+	on := off
+	on.RequireSecondFactor = true
+	for _, first := range []bool{true, false} {
+		t.Run(map[bool]string{true: "first_password", false: "changed_password"}[first], func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, off, pwOptions{})
+			mustOwner(t, f.mem, "root")
+			held, hasher := goodPassword, f.hasher
+			if first {
+				held, hasher = "", nil
+			}
+			alice := passwordUser(t, f.mem, hasher, "alice", held)
+			before := clientAt(3)
+			before.Device = f.knownDevice("alice")
+			c := clientAt(1)
+			c.Device = f.knownDevice("alice")
+			pr := f.sessionPrincipal(t, alice, time.Now())
+			set, err := f.svc.SetPassword(t.Context(), c, pr, secretOrZero(held), access.NewSecret(newPassword))
+			if err != nil {
+				t.Fatalf("SetPassword = %v", err)
+			}
+			c.Device = set.Issued.DeviceCookie
+			f.set(on)
+			out, err := f.step1(t.Context(), c, "alice", newPassword)
+			if err != nil || out.Pending == nil || out.Pending.Next != account.NextEnrol {
+				t.Errorf("the browser that set the password = %+v, %v; want NextEnrol", out.Pending, err)
+			}
+			if _, err := f.step1(t.Context(), before, "alice", newPassword); !errors.Is(err, account.ErrEnrolNeedsKnownDevice) {
+				t.Errorf("a browser known before the change = %v, want ErrEnrolNeedsKnownDevice", err)
+			}
+		})
+	}
+}
