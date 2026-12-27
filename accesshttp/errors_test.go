@@ -44,6 +44,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "policy", err: &account.PolicyError{Op: account.OpCreateUser, Reason: "admin_target"}, code: "auth_forbidden", reason: "admin_target"},
 		{name: "wrapped_policy", err: wrapped(&account.PolicyError{Reason: "other_user"}), code: "auth_forbidden", reason: "other_user"},
 		{name: "rate_limited", err: &ratelimit.RefusedError{Dimension: "ip", RetryAfter: time.Second}, code: "rate_limited"},
+		{name: "too_many_holds", err: access.ErrTooManyHolds, code: "held_limit"},
 		{name: "hash_busy", err: access.ErrHashBusy, code: "auth_busy"},
 		{name: "backend", err: fmt.Errorf("%w: %w", access.ErrAuthBackend, errors.New("disk")), code: "accounts_unavailable"},
 		{name: "service_closed", err: account.ErrServiceClosed, code: "accounts_unavailable"},

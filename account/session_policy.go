@@ -61,10 +61,6 @@ func (s *Service) applyPolicy(ctx context.Context, wait bool) (SessionPolicy, er
 	} else {
 		s.held.Store(nil)
 	}
-	events := sessionsExpired(out.expired, s.now())
-	for i := range events {
-		s.deliver(events[i])
-	}
 	return out.policy, nil
 }
 
@@ -110,9 +106,8 @@ func (s *Service) logRuleHeld(userID int64) {
 
 // policyApply is what applyPolicyIn wrote.
 type policyApply struct {
-	expired []access.SessionRef // the sessions the timeouts expired
-	policy  SessionPolicy       // the policy recorded
-	lacking int64               // the owner holding the rule off; 0 for none
+	policy  SessionPolicy // the policy recorded
+	lacking int64         // the owner holding the rule off; 0 for none
 }
 
 // applyPolicyIn records next inside tx. Against a stored policy with a
@@ -142,9 +137,11 @@ func (s *Service) applyPolicyIn(ctx context.Context, tx Tx, j *journal, next Ses
 		return out, nil
 	}
 	if turnsOn || !set || out.policy.Timeouts.Idle < prev.Timeouts.Idle || out.policy.Timeouts.Absolute < prev.Timeouts.Absolute {
-		if out.expired, err = s.capSessions(ctx, tx, j, out.policy.Timeouts, turnsOn); err != nil {
+		expired, err := s.capSessions(ctx, tx, j, out.policy.Timeouts, turnsOn)
+		if err != nil {
 			return policyApply{}, err
 		}
+		j.unlogged = sessionsExpired(expired, s.now())
 	}
 	return out, tx.SetSessionPolicy(ctx, out.policy)
 }
@@ -192,7 +189,8 @@ func (s *Service) capSessions(ctx context.Context, tx Tx, j *journal, ts access.
 // capUserSessions deletes every session of userID that ts expires, and
 // with endWeak every one whose sign-in proved no second factor, journalled
 // as one EventUserSessionsRevoked with LogDetailSecondFactorRule; it lowers
-// every other one's caps above ts to ts. It returns the expired ones.
+// every other one's caps above ts to ts, adding each to j.lowered. It
+// returns the expired ones.
 func (s *Service) capUserSessions(ctx context.Context, tx Tx, j *journal, userID int64, ts access.SessionTimeouts, endWeak bool) ([]access.SessionRef, error) {
 	sessions, err := tx.SessionsByUserID(ctx, userID)
 	if err != nil {
@@ -212,8 +210,12 @@ func (s *Service) capUserSessions(ctx context.Context, tx Tx, j *journal, userID
 		case endWeak && !sess.MultiFactor:
 			weak = append(weak, sess.ID)
 		default:
-			if err := capSession(ctx, tx, sess, ts); err != nil {
+			wrote, err := capSession(ctx, tx, sess, ts)
+			if err != nil {
 				return nil, err
+			}
+			if wrote {
+				j.lowered = append(j.lowered, sess.ID)
 			}
 			continue
 		}
@@ -227,15 +229,15 @@ func (s *Service) capUserSessions(ctx context.Context, tx Tx, j *journal, userID
 	return expired, nil
 }
 
-// capSession lowers sess's caps above ts to ts.
-func capSession(ctx context.Context, tx Tx, sess *access.Session, ts access.SessionTimeouts) error {
+// capSession lowers sess's caps above ts to ts, reporting whether it wrote.
+func capSession(ctx context.Context, tx Tx, sess *access.Session, ts access.SessionTimeouts) (bool, error) {
 	capped := *sess
 	capped.IdleCap, capped.AbsoluteCap = lowered(sess.IdleCap, ts.Idle), lowered(sess.AbsoluteCap, ts.Absolute)
 	if capped.IdleCap == sess.IdleCap && capped.AbsoluteCap == sess.AbsoluteCap {
-		return nil
+		return false, nil
 	}
 	// Rule 21 keeps a newer stored LastActivity written meanwhile.
-	return tx.RotateSession(ctx, Rotation{ID: sess.ID, UserID: sess.UserID, ExpectHash: sess.TokenHash, Next: capped})
+	return true, tx.RotateSession(ctx, Rotation{ID: sess.ID, UserID: sess.UserID, ExpectHash: sess.TokenHash, Next: capped})
 }
 
 // lowered is a session cap at or below limit: limit for no cap (zero or

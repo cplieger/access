@@ -17,11 +17,13 @@ Every setting is a field of a configuration struct or a function argument. The l
 | `AbsTimeout` | How long a session may live at most | 24h |
 | `ActivityThrottle` | Writes an API key's last use (`Authenticator.RecordUse`, once a route's admission admits the key, before its handler runs) once the stored one is this old, and always on its first use, and a session's activity once the stored one is as old as the lesser of this and half that session's idle limit | `0`, a write on every request |
 | `TimeoutSource` | Reads the two timeouts from a callback on every verification, for settings you reload at run time | _(unset)_ |
-| `Verifier` | Adds your own `CredentialVerifier` between the session cookie and the API key | _(unset)_ |
+| `Verifier` | Adds your own `CredentialVerifier` between the session cookie and the API key. A verifier whose principals may be held implements `Rechecker` or `HoldLifetimer` ([Held requests](primitives.md#held-requests)) | _(unset)_ |
 | `ClientAddr` | Your resolver for how a request reached you, from which address and whether over TLS, behind `Authenticator.ClientAddr`, the rate limiter, each session's last IP, each principal's transport and the setup rule | the socket peer, with no proxy trusted and only TLS at your server secure |
 | `Bypass` | A development hook that grants a synthetic admin user while it returns true | _(unset)_ |
+| `MaxHolds` | The most requests one credential may hold open at once through `Authenticator.Hold`, waits, streams and WebSockets together ([Held requests](primitives.md#held-requests)) | 16 |
+| `HoldRecheck` | How often each held request is checked again, the bound on ending one after a change access raises no event for. Set it at or below the shortest keepalive your streams send | 15s |
 
-`New` returns an error for a configuration that cannot work. That is a timeout or throttle below zero, an activity throttle at or above the idle timeout, a realm holding `"`, `\` or a control character, or a cookie configuration that `CookieConfig.Validate` refuses. `New` also refuses a nil store, and a `Verifier` that holds a nil pointer, map, slice, func or chan; a nil `Verifier` means none.
+`New` returns an error for a configuration that cannot work. That is a timeout, throttle or hold cap below zero, a hold recheck under 1s or over 15s, an activity throttle at or above the idle timeout, a realm holding `"`, `\` or a control character, or a cookie configuration that `CookieConfig.Validate` refuses. `New` also refuses a nil store, and a `Verifier` that holds a nil pointer, map, slice, func or chan; a nil `Verifier` means none.
 
 The activity throttle exists to cut store writes. An API key's last use is written once the stored time is `d` old. A session's activity is written once the stored time is one window old. That window is the lesser of `d` and half the session's idle limit, which the session's own `IdleCap` can lower, so a session in use never expires between two writes. The window runs from the time the store holds, so it holds across restarts, and requests that arrive together as a window ends may each write once. A failed write leaves the stored time old, so the next request tries it again. A failed write logs a warning at most once a minute for sessions and once a minute for keys. The next warning after that minute carries `suppressed`, the count of failures held back, when there were any. The stored last-activity time lags real activity by up to that window, which is why the throttle must stay below the idle timeout.
 
@@ -74,7 +76,7 @@ Without `ClientAddr`, no peer is treated as a proxy. `Peer` is the connection's 
 
 When a request is not `Secure` but the first token of its `X-Forwarded-Proto` is `https`, `Authenticate` logs a warning with the request's `peer`: that peer is most likely a TLS proxy missing from your resolver's trusted set. The warning logs at most once a minute, and the next one carries `suppressed`, the count held back, when there were any. The header decides nothing.
 
-`Bypass` logs one info line when `New` installs it. It logs a warning on each request that finds the hook on after a request that found it off, the first request included. The synthetic user's ID is 0, which no stored user has. Keep it off in production.
+`Bypass` logs one info line when `New` installs it. It logs a warning on each request that finds the hook on after a request that found it off, the first request included. The synthetic user's ID is 0, which no stored user has. `Recheck` asks the hook again for a bypass principal, so a held request it admitted ends within one `HoldRecheck` of the hook reporting false. Keep it off in production.
 
 ## Session cookie
 
@@ -257,7 +259,7 @@ An ephemeral `FlowSealer` means a flow begun under one provider cannot finish un
 | `TOTP` | `TOTPConfig{Sealer, Issuer}`: the sealer that keeps each TOTP secret at rest, and the app's name in an authenticator. `New` refuses a half-set value, a sealer with no key, and an issuer holding a colon | zero: TOTP off |
 | `OIDC` | `oidc.Method(current)`, `current` returning the OIDC provider; a nil answer is single sign-on off for that operation | zero: single sign-on unwired |
 | `PendingSealer` | The `*access.Sealer` for the pending-link cookie a not-linked single sign-on callback sets. `New` refuses a sealer with no key | nil: an ephemeral sealer, so a restart drops a pending link |
-| `OnEvent` | Receives every event after its commit, in the committing goroutine, with the `Seq` of its security-log entry, or 0 for `EventSessionsExpired`, which the log does not hold. It must not block. It is called at most once per event: a crash after the commit loses the call, never the log entry | nil: none |
+| `OnEvent` | Receives every event after its commit, in the committing goroutine, with the `Seq` of its security-log entry, or 0 for `EventSessionsExpired`, which the log does not hold. It must not block. It is called at most once per event: a crash after the commit loses the call, never the log entry. The change ends the [held requests](primitives.md#held-requests) it affects before the first call | nil: none |
 | `Breach` | The HTTP client for the breached-password check | nil: required only when `Rules.Breach` is not `BreachOff` |
 | `AdminScope` | The key scope that lets an admin's key list users, every user's keys and the live invite tokens, read the security log and the SSO readiness, and revoke its own user's keys and any regular user's (another admin's or an owner's answers `admin_target`) | empty: session only |
 | `ManageUsersScope` | The key scope that lets a key manage `RoleUser` accounts, described below | empty: session only, under recent sign-in |

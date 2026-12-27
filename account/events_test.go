@@ -186,3 +186,108 @@ func TestLogClassesDeclared(t *testing.T) {
 		t.Errorf("LogClasses() = %v, want every declared LogClass in order, %v", got, want)
 	}
 }
+
+// TestEventKindEndsStreams classifies every kind by the changes a held
+// request must not outlive. ASVS 5.0 7.4.1 and 7.4.2: an ended, expired or
+// rotated session and a disabled or deleted account allow no further use.
+// ASVS 5.0 8.3.2: a change to what authorization is decided on applies at
+// once. The standard's rules 2.7, 2.10 and 3.11: a rotation ends what the
+// old token held, and a role, owner or credential change ends the hold so a
+// narrowed reader reconnects. A kind is kept only when it changes none of
+// those for any session or key that may be held.
+func TestEventKindEndsStreams(t *testing.T) {
+	t.Parallel()
+	want := map[account.EventKind]string{
+		// The event names every session it ended or rotated.
+		account.EventSessionRevoked:      "sessions",
+		account.EventUserSessionsRevoked: "sessions",
+		account.EventSessionsExpired:     "sessions",
+		account.EventSteppedUp:           "sessions",
+		// One event per deleted key.
+		account.EventKeyRevoked: "key",
+		// The account itself is gone, disabled, or its rights changed.
+		account.EventUserDisabled:        "user",
+		account.EventUserDeleted:         "user",
+		account.EventRegistrationExpired: "user",
+		account.EventRoleChanged:         "user",
+		account.EventRoleSynced:          "user",
+		account.EventOwnerSet:            "user",
+		account.EventOwnerRemoved:        "user",
+		// A credential binding changed; the change may rotate the acting
+		// session or key, and the event names only the user.
+		account.EventPasswordSet:                "user",
+		account.EventPasswordChanged:            "user",
+		account.EventPasswordRemoved:            "user",
+		account.EventPasskeyAdded:               "user",
+		account.EventPasskeyRemoved:             "user",
+		account.EventOIDCLinked:                 "user",
+		account.EventOIDCUnlinked:               "user",
+		account.EventTOTPAdded:                  "user",
+		account.EventTOTPReplaced:               "user",
+		account.EventTOTPRemoved:                "user",
+		account.EventRecoveryCodeIssued:         "user",
+		account.EventRecoveryCodeUsed:           "user",
+		account.EventRecoveryCodeReplaced:       "user",
+		account.EventSecondFactorReset:          "user",
+		account.EventTemporaryPasswordSet:       "user",
+		account.EventTemporaryPasswordWithdrawn: "user",
+		account.EventKeyMinted:                  "user",
+		account.EventKeyRotated:                 "user",
+		// No held session, key, role or deadline changes; a mode change's
+		// forbidden sessions end through their own user_sessions_revoked.
+		account.EventSignedIn:              "kept",
+		account.EventSetupTokenIssued:      "kept",
+		account.EventUserEnabled:           "kept",
+		account.EventUserApproved:          "kept",
+		account.EventUserCreated:           "kept",
+		account.EventInviteIssued:          "kept",
+		account.EventInviteRevoked:         "kept",
+		account.EventUserRenamed:           "kept", // a name decides nothing
+		account.EventMethodLocked:          "kept",
+		account.EventMethodReenabled:       "kept",
+		account.EventSSOModeChanged:        "kept",
+		account.EventTemporaryPasswordUsed: "kept",
+		account.EventOIDCNotAdmitted:       "kept",
+		account.EventSecondFactorFailed:    "kept",
+	}
+	kinds := account.EventKinds()
+	for _, k := range kinds {
+		t.Run(string(k), func(t *testing.T) {
+			t.Parallel()
+			w, listed := want[k]
+			if !listed {
+				t.Fatalf("%s is not classified here: decide from the rules which holds it ends", k)
+			}
+			scope, classified := account.HoldScopeOf(k)
+			if !classified {
+				t.Errorf("%s's row leaves its hold scope unclassified", k)
+			}
+			if scope != w {
+				t.Errorf("%s ends the %s holds, want %s", k, scope, w)
+			}
+			if got := k.EndsStreams(); got != (w != "kept") {
+				t.Errorf("%s.EndsStreams() = %t, want %t", k, got, w != "kept")
+			}
+		})
+	}
+	for k := range want {
+		if !slices.Contains(kinds, k) {
+			t.Errorf("%s is classified here but EventKinds() does not list it", k)
+		}
+	}
+}
+
+// TestUnclassifiedKindEndsUser checks the safe side for a kind access has
+// no row for, such as an app's own: rule 2.10 forbids a hold outliving a
+// change it was not told about, so such an event ends every hold of its
+// user.
+func TestUnclassifiedKindEndsUser(t *testing.T) {
+	t.Parallel()
+	k := account.EventKind("not_a_kind")
+	if scope, classified := account.HoldScopeOf(k); classified || scope != "user" {
+		t.Errorf("HoldScopeOf(%s) = %s, %t; want user, false", k, scope, classified)
+	}
+	if !k.EndsStreams() {
+		t.Errorf("%s.EndsStreams() = false, want true", k)
+	}
+}

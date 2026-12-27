@@ -197,10 +197,7 @@ func (s *Service) sweepSessions(ctx context.Context, now time.Time) int {
 			return deleted
 		}
 		deleted += len(refs)
-		events := sessionsExpired(refs, now)
-		for i := range events {
-			s.deliver(events[i])
-		}
+		s.committed(sessionsExpired(refs, now), nil)
 		if len(refs) < MaxSweepBatch {
 			return deleted
 		}

@@ -107,58 +107,71 @@ func EventAudience(k EventKind) Audience {
 	return ""
 }
 
+// holdEnd is which held requests a committed event of a kind ends.
+type holdEnd uint8
+
+const (
+	holdsUnclassified holdEnd = iota // a row not yet decided
+	holdsKept
+	holdsOfSessions // the holds of Event.SessionIDs
+	holdsOfKey      // the holds of Event.KeyID, both secrets
+	holdsOfUser     // every hold acting as Event.UserID, whatever its credential
+)
+
 // eventKinds is every EventKind in declaration order, with the class its
-// log entries take and their audience. The zero class marks the kind the
-// log never holds: an entry of it fails its change.
+// log entries take, their audience and the holds a committed event of it ends.
+// The zero class marks the kind the log never holds: an entry of it fails its
+// change.
 var eventKinds = [...]struct {
 	kind     EventKind
 	class    LogClass
 	audience Audience
+	ends     holdEnd
 }{
-	{EventSignedIn, LogClassSession, AudienceOwn},
-	{EventSessionRevoked, LogClassSession, AudienceOwn},
-	{EventUserSessionsRevoked, LogClassChange, AudienceOwn},
-	{EventSessionsExpired, "", AudienceOwn},
-	{EventPasswordSet, LogClassChange, AudienceOwn},
-	{EventPasswordChanged, LogClassChange, AudienceOwn},
-	{EventPasswordRemoved, LogClassChange, AudienceOwn},
-	{EventPasskeyAdded, LogClassChange, AudienceOwn},
-	{EventPasskeyRemoved, LogClassChange, AudienceOwn},
-	{EventOIDCLinked, LogClassChange, AudienceOwn},
-	{EventOIDCUnlinked, LogClassChange, AudienceOwn},
-	{EventSetupTokenIssued, LogClassChange, AudienceAccounts},
-	{EventKeyMinted, LogClassChange, AudienceOwn},
-	{EventKeyRevoked, LogClassChange, AudienceOwn},
-	{EventKeyRotated, LogClassChange, AudienceOwn},
-	{EventSteppedUp, LogClassSession, AudienceOwn},
-	{EventUserDisabled, LogClassChange, AudienceAccounts},
-	{EventUserEnabled, LogClassChange, AudienceAccounts},
-	{EventUserDeleted, LogClassChange, AudienceAccounts},
-	{EventRoleChanged, LogClassChange, AudienceAccounts},
-	{EventUserRenamed, LogClassChange, AudienceAccounts},
-	{EventUserCreated, LogClassChange, AudienceAccounts},
-	{EventInviteIssued, LogClassChange, AudienceAccounts},
-	{EventInviteRevoked, LogClassChange, AudienceAccounts},
-	{EventMethodLocked, LogClassChange, AudienceAccounts},
-	{EventMethodReenabled, LogClassChange, AudienceAccounts},
-	{EventOwnerSet, LogClassChange, AudienceAccounts},
-	{EventOwnerRemoved, LogClassChange, AudienceAccounts},
-	{EventSSOModeChanged, LogClassChange, AudienceAccounts},
-	{EventTemporaryPasswordWithdrawn, LogClassChange, AudienceAccounts},
-	{EventTemporaryPasswordSet, LogClassChange, AudienceAccounts},
-	{EventTemporaryPasswordUsed, LogClassSession, AudienceOwn},
-	{EventOIDCNotAdmitted, LogClassSession, AudienceAccounts},
-	{EventRoleSynced, LogClassChange, AudienceAccounts},
-	{EventTOTPAdded, LogClassChange, AudienceOwn},
-	{EventTOTPReplaced, LogClassChange, AudienceOwn},
-	{EventTOTPRemoved, LogClassChange, AudienceOwn},
-	{EventRecoveryCodeIssued, LogClassChange, AudienceOwn},
-	{EventRecoveryCodeUsed, LogClassChange, AudienceOwn},
-	{EventRecoveryCodeReplaced, LogClassChange, AudienceOwn},
-	{EventSecondFactorFailed, LogClassSession, AudienceAccounts},
-	{EventSecondFactorReset, LogClassChange, AudienceAccounts},
-	{EventUserApproved, LogClassChange, AudienceAccounts},
-	{EventRegistrationExpired, LogClassChange, AudienceAccounts},
+	{EventSignedIn, LogClassSession, AudienceOwn, holdsKept},
+	{EventSessionRevoked, LogClassSession, AudienceOwn, holdsOfSessions},
+	{EventUserSessionsRevoked, LogClassChange, AudienceOwn, holdsOfSessions},
+	{EventSessionsExpired, "", AudienceOwn, holdsOfSessions},
+	{EventPasswordSet, LogClassChange, AudienceOwn, holdsOfUser},
+	{EventPasswordChanged, LogClassChange, AudienceOwn, holdsOfUser},
+	{EventPasswordRemoved, LogClassChange, AudienceOwn, holdsOfUser},
+	{EventPasskeyAdded, LogClassChange, AudienceOwn, holdsOfUser},
+	{EventPasskeyRemoved, LogClassChange, AudienceOwn, holdsOfUser},
+	{EventOIDCLinked, LogClassChange, AudienceOwn, holdsOfUser},
+	{EventOIDCUnlinked, LogClassChange, AudienceOwn, holdsOfUser},
+	{EventSetupTokenIssued, LogClassChange, AudienceAccounts, holdsKept},
+	{EventKeyMinted, LogClassChange, AudienceOwn, holdsOfUser},
+	{EventKeyRevoked, LogClassChange, AudienceOwn, holdsOfKey},
+	{EventKeyRotated, LogClassChange, AudienceOwn, holdsOfUser},
+	{EventSteppedUp, LogClassSession, AudienceOwn, holdsOfSessions},
+	{EventUserDisabled, LogClassChange, AudienceAccounts, holdsOfUser},
+	{EventUserEnabled, LogClassChange, AudienceAccounts, holdsKept},
+	{EventUserDeleted, LogClassChange, AudienceAccounts, holdsOfUser},
+	{EventRoleChanged, LogClassChange, AudienceAccounts, holdsOfUser},
+	{EventUserRenamed, LogClassChange, AudienceAccounts, holdsKept},
+	{EventUserCreated, LogClassChange, AudienceAccounts, holdsKept},
+	{EventInviteIssued, LogClassChange, AudienceAccounts, holdsKept},
+	{EventInviteRevoked, LogClassChange, AudienceAccounts, holdsKept},
+	{EventMethodLocked, LogClassChange, AudienceAccounts, holdsKept},
+	{EventMethodReenabled, LogClassChange, AudienceAccounts, holdsKept},
+	{EventOwnerSet, LogClassChange, AudienceAccounts, holdsOfUser},
+	{EventOwnerRemoved, LogClassChange, AudienceAccounts, holdsOfUser},
+	{EventSSOModeChanged, LogClassChange, AudienceAccounts, holdsKept},
+	{EventTemporaryPasswordWithdrawn, LogClassChange, AudienceAccounts, holdsOfUser},
+	{EventTemporaryPasswordSet, LogClassChange, AudienceAccounts, holdsOfUser},
+	{EventTemporaryPasswordUsed, LogClassSession, AudienceOwn, holdsKept},
+	{EventOIDCNotAdmitted, LogClassSession, AudienceAccounts, holdsKept},
+	{EventRoleSynced, LogClassChange, AudienceAccounts, holdsOfUser},
+	{EventTOTPAdded, LogClassChange, AudienceOwn, holdsOfUser},
+	{EventTOTPReplaced, LogClassChange, AudienceOwn, holdsOfUser},
+	{EventTOTPRemoved, LogClassChange, AudienceOwn, holdsOfUser},
+	{EventRecoveryCodeIssued, LogClassChange, AudienceOwn, holdsOfUser},
+	{EventRecoveryCodeUsed, LogClassChange, AudienceOwn, holdsOfUser},
+	{EventRecoveryCodeReplaced, LogClassChange, AudienceOwn, holdsOfUser},
+	{EventSecondFactorFailed, LogClassSession, AudienceAccounts, holdsKept},
+	{EventSecondFactorReset, LogClassChange, AudienceAccounts, holdsOfUser},
+	{EventUserApproved, LogClassChange, AudienceAccounts, holdsKept},
+	{EventRegistrationExpired, LogClassChange, AudienceAccounts, holdsOfUser},
 }
 
 // EventKinds returns every EventKind, in declaration order.
@@ -168,6 +181,23 @@ func EventKinds() []EventKind {
 		kinds[i] = eventKinds[i].kind
 	}
 	return kinds
+}
+
+// EndsStreams reports whether a committed event of kind k ends the held
+// requests ([access.Authenticator.Hold]) of the sessions, key or user it is
+// about. A kind this package does not declare, such as an app's own, ends
+// them.
+func (k EventKind) EndsStreams() bool { return holdScopeOf(k) != holdsKept }
+
+// holdScopeOf is which holds an event of kind k ends: its user's for a
+// kind with no row or an unclassified one.
+func holdScopeOf(k EventKind) holdEnd {
+	for i := range eventKinds {
+		if eventKinds[i].kind == k && eventKinds[i].ends != holdsUnclassified {
+			return eventKinds[i].ends
+		}
+	}
+	return holdsOfUser
 }
 
 // classOf is k's retention class; empty for a kind the log never holds.

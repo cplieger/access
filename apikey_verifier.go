@@ -52,7 +52,8 @@ func (v *apiKeyVerifier) Verify(ctx context.Context, r *http.Request) (Principal
 // its handler runs: a key the admission refuses changes nothing, and a
 // handler's later refusal keeps the record. It writes LastUsedAt once
 // the stored one is [Config].ActivityThrottle old and ctx is not [Passive],
-// and a first use, which ends a rotation's overlap, always. A failed first
+// and a first use, which ends a rotation's overlap and, once written, the
+// holds of its previous secret before it returns, always. A failed first
 // write while the previous secret still verifies is [ErrAuthBackend], which
 // the caller answers; any other failure is logged. It writes nothing for a
 // previous secret's principal or a principal not from the API-key verifier.
@@ -66,10 +67,14 @@ func (a *Authenticator) RecordUse(ctx context.Context, p Principal) error {
 		return nil
 	}
 	err := v.store.TouchAPIKey(ctx, p.KeyID, p.credential, now)
+	endsOverlap := p.keyUsedAt.IsZero() && now.Before(p.keyOverlapUntil)
 	switch {
 	case err == nil:
+		if endsOverlap {
+			a.holds.EndKey(p.KeyID, true, holdEnded(keyRefusal(p.KeyID, ErrInvalidAPIKey, failreason.KeyRetired)))
+		}
 		return nil
-	case p.keyUsedAt.IsZero() && now.Before(p.keyOverlapUntil):
+	case endsOverlap:
 		return fmt.Errorf("%w: %w", ErrAuthBackend, err)
 	default:
 		v.warn.Log(v.cfg.log(), "access: API key touch failed", "key_id", p.KeyID, "err_class", errclass.Of(err))
@@ -100,16 +105,13 @@ func (v *apiKeyVerifier) resolve(ctx context.Context, hash Hash, now time.Time) 
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("%w: %w", ErrAuthBackend, err)
 	}
-	refuse := func(cause error, reason string) error {
-		return failreason.Wrap(&InvalidCredentialError{Err: cause, Method: MethodAPIKey, KeyID: key.ID}, reason)
-	}
 	if keyExpired(key, now) {
 		v.cfg.log().Debug("access: API key expired", "key_id", key.ID)
-		return nil, nil, false, refuse(ErrInvalidAPIKey, failreason.KeyExpired)
+		return nil, nil, false, keyRefusal(key.ID, ErrInvalidAPIKey, failreason.KeyExpired)
 	}
 	if previous && !key.PreviousSecretUsable(now) {
 		v.cfg.log().Debug("access: API key previous secret retired", "key_id", key.ID)
-		return nil, nil, false, refuse(ErrInvalidAPIKey, failreason.KeyRetired)
+		return nil, nil, false, keyRefusal(key.ID, ErrInvalidAPIKey, failreason.KeyRetired)
 	}
 	user, found, err := v.store.UserByID(ctx, key.UserID)
 	if err != nil {
@@ -117,9 +119,15 @@ func (v *apiKeyVerifier) resolve(ctx context.Context, hash Hash, now time.Time) 
 	}
 	if !found || user == nil || !user.Enabled {
 		v.cfg.log().Debug("access: API key resolved to missing or disabled user", "key_id", key.ID, "user_id", key.UserID)
-		return nil, nil, false, refuse(ErrAccountDisabled, failreason.AccountDisabled)
+		return nil, nil, false, keyRefusal(key.ID, ErrAccountDisabled, failreason.AccountDisabled)
 	}
 	return key, user, previous, nil
+}
+
+// keyRefusal is the refusal of the stored key id, cause for the client and
+// reason for the audit.
+func keyRefusal(id int64, cause error, reason string) error {
+	return failreason.Wrap(&InvalidCredentialError{Err: cause, Method: MethodAPIKey, KeyID: id}, reason)
 }
 
 // keyPrincipal is key's principal for the presented hash. A previous

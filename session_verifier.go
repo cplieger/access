@@ -9,26 +9,28 @@ import (
 
 	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/access/internal/holds"
 	"github.com/cplieger/access/internal/sessionrule"
 	"github.com/cplieger/access/internal/warnlimit"
 )
 
 func init() {
 	sessionrule.Install = func(authn any, verify func(context.Context) sessionrule.Policy, applied func() sessionrule.Policy) {
-		authenticatorOf("Install", authn).sessions.source.Store(&policySource{verify: verify, applied: applied})
+		authenticatorOf("sessionrule.Install", authn).sessions.source.Store(&policySource{verify: verify, applied: applied})
 	}
 	sessionrule.Configured = func(authn any) (idle, absolute time.Duration) {
-		ts := authenticatorOf("Configured", authn).cfg.timeouts()
+		ts := authenticatorOf("sessionrule.Configured", authn).cfg.timeouts()
 		return ts.Idle, ts.Absolute
 	}
+	holds.Of = func(authn any) *holds.Registry { return &authenticatorOf("holds.Of", authn).holds }
 }
 
-// authenticatorOf is authn as the *Authenticator sessionrule's hooks take,
+// authenticatorOf is authn as the *Authenticator the internal hooks take,
 // panicking on anything else, so a miswiring fails at once.
 func authenticatorOf(hook string, authn any) *Authenticator {
 	a, ok := authn.(*Authenticator)
 	if !ok {
-		panic(fmt.Sprintf("access: sessionrule.%s given a %T, want an *Authenticator", hook, authn))
+		panic(fmt.Sprintf("access: %s given a %T, want an *Authenticator", hook, authn))
 	}
 	return a
 }

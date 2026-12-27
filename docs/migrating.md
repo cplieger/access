@@ -4,6 +4,16 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## A stream or a terminal ends with the sign-in behind it
+
+`Authenticator.Hold` keeps a request your server holds open (a long wait, an event stream, a WebSocket) only as long as its session or API key is good. [Held requests](primitives.md#held-requests) has the order and a whole handler.
+
+- Register each held request with `Hold(ctx, p, admit)` after you admitted it, defer `release`, serve it on the context it returns, and close when that context is done. Take out your own timer around `Recheck`.
+- A revoked session or key, a disabled or deleted user and a changed role or credential end the holds before the call that changed them returns. Any other change ends them within `Config.HoldRecheck`, 15 seconds by default.
+- When your app takes something from a user itself, such as a shared list, call `Authenticator.EndHolds(userID)` after your save.
+- One session or key holds at most `Config.MaxHolds` requests, 16 by default. The next one gets 429 with the new code `held_limit`.
+- `EventKind.EndsStreams` says which events end holds.
+
 ## An app can decide on the caller access admitted
 
 `accesshttp.Config` has two hooks more. Both are optional, and an app that sets neither changes nothing.

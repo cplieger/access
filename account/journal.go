@@ -67,6 +67,8 @@ type journal struct {
 	made     *shown // the session the run created; nil for none
 	ua       string // the source's userAgent
 	entries  []LogEntry
+	unlogged []Event  // events the log does not hold, delivered after entries'
+	lowered  []string // the sessions whose caps the run lowered, with no event
 }
 
 // change is changeFrom for a change o's actor makes. Each run first reads a
@@ -90,9 +92,9 @@ func (s *Service) change(ctx context.Context, o origin, fn func(tx Tx, j *journa
 // fn's entries through the same tx in add order, each snapshot resolved only
 // then, and trims their classes to their caps, so a delete in fn never
 // blanks an actor and the order of add and created inside fn does not
-// matter. After the commit it dispatches each entry's Event, Seq set, in Seq
-// order. An append or trim error rolls the change back and is answered like
-// any store error.
+// matter. After the commit it hands committed each entry's Event, Seq set, in
+// Seq order, then the run's unlogged events. An append or trim error rolls the
+// change back and is answered like any store error.
 func (s *Service) changeFrom(ctx context.Context, src source, fn func(tx Tx, j *journal) error) error {
 	j := &journal{s: s}
 	err := s.update(ctx, func(tx Tx) error {
@@ -106,13 +108,19 @@ func (s *Service) changeFrom(ctx context.Context, src source, fn func(tx Tx, j *
 	if err != nil {
 		return err
 	}
-	s.dispatch(j.entries)
+	slices.SortFunc(j.entries, func(a, b LogEntry) int { return cmp.Compare(a.Event.Seq, b.Event.Seq) })
+	events := make([]Event, 0, len(j.entries)+len(j.unlogged))
+	for i := range j.entries {
+		events = append(events, j.entries[i].Event)
+	}
+	s.committed(append(events, j.unlogged...), j.lowered)
 	return nil
 }
 
 func (j *journal) reset(ip netip.Addr) {
 	j.sessions, j.keys = map[string]shown{}, map[int64]shown{}
 	j.made, j.entries, j.ip = nil, nil, ip
+	j.unlogged, j.lowered = nil, nil
 }
 
 // admitSession caches a session actor's record as ownSessionIn finds it,
@@ -247,13 +255,5 @@ func (j *journal) snapshot(a EventActor) (shown, bool) {
 		return shown{userAgent: j.ua}, true
 	default:
 		return shown{}, true
-	}
-}
-
-// dispatch delivers each committed entry's Event in Seq order.
-func (s *Service) dispatch(entries []LogEntry) {
-	slices.SortFunc(entries, func(a, b LogEntry) int { return cmp.Compare(a.Event.Seq, b.Event.Seq) })
-	for i := range entries {
-		s.deliver(entries[i].Event)
 	}
 }
