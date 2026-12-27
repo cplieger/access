@@ -265,3 +265,58 @@ func TestRenameUser(t *testing.T) {
 		}
 	})
 }
+
+// The rename lands after the check's admission, before its count, and
+// somebody else takes the old name.
+func TestOwnPasswordCheckAcrossARename(t *testing.T) {
+	t.Parallel()
+	for _, op := range []string{"step_up", "password_change", "removal"} {
+		t.Run(op, func(t *testing.T) {
+			t.Parallel()
+			var hk armed
+			f := newSF(t, secondFactorRule(false), pwOptions{hooks: account.Hooks{Admitted: hk.hook}})
+			h := storeHolding(t, f, "alice", false, access.MethodPassword)
+			c := clientAt(1)
+			if op == "removal" {
+				addPasskey(t, f.mem, h.u, f.rp.ID())
+				c = localClient
+			}
+			pr := f.sessionPrincipal(t, h.u, time.Now())
+			hk.arm(func(ctx context.Context) {
+				ctx = context.WithoutCancel(ctx)
+				u, _, err := f.mem.UserByID(ctx, h.u.ID)
+				if err != nil {
+					t.Errorf("UserByID: %v", err)
+					return
+				}
+				u.Username = "alicia"
+				if err := f.mem.UpdateUser(ctx, u); err != nil {
+					t.Errorf("UpdateUser: %v", err)
+				}
+				other := &access.User{Username: "alice", Role: access.RoleUser, Enabled: true, PasswordHash: someHash, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
+				if err := f.mem.CreateUser(ctx, other); err != nil {
+					t.Errorf("CreateUser: %v", err)
+				}
+			})
+			var err error
+			switch op {
+			case "step_up":
+				_, err = f.svc.StepUpPassword(t.Context(), c, pr, access.NewSecret(goodPassword))
+			case "password_change":
+				_, err = f.svc.SetPassword(t.Context(), c, pr, access.NewSecret(goodPassword), access.NewSecret(newPassword))
+			default:
+				_, err = f.svc.RemovePassword(t.Context(), c, pr, access.NewSecret(goodPassword))
+			}
+			hk.disarm()
+			if err != nil {
+				t.Errorf("%s with the right password across a rename = %v, want it done", op, err)
+			}
+			if u := storedUser(t, f.mem, h.u.ID); u.Username != "alicia" {
+				t.Errorf("the checked user is named %q, want alicia", u.Username)
+			}
+			if other := storedByName(t, f.mem, "alice"); other.ID == h.u.ID || !other.PasswordHash.Equal(someHash) {
+				t.Errorf("%s changed the user who took the name", op)
+			}
+		})
+	}
+}

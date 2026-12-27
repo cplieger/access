@@ -358,8 +358,9 @@ func (s *Service) syncRoleIn(ctx context.Context, tx Tx, r opRules, u *access.Us
 	return err
 }
 
-// syncRoleTo writes role to u inside tx when it differs, deleting every
-// session of u but except, and answers EventRoleSynced naming them, then the
+// syncRoleTo writes role to u inside tx when it differs, ending u's
+// recoveries as an admin's role change does and deleting every session of u
+// but except, and answers EventRoleSynced naming them, then the
 // invites withdrawInvites took back from a u above RoleUser; none when u
 // already holds role.
 func (s *Service) syncRoleTo(ctx context.Context, tx Tx, u *access.User, role access.Role, except string) ([]Event, error) {
@@ -368,6 +369,7 @@ func (s *Service) syncRoleTo(ctx context.Context, tx Tx, u *access.User, role ac
 	}
 	was := u.Role
 	u.Role, u.UpdatedAt = role, s.now()
+	endRecoveries(u)
 	if err := tx.UpdateUser(ctx, u); err != nil {
 		return nil, err
 	}

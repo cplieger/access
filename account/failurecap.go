@@ -115,13 +115,11 @@ func backs(b backing) bool { return b != nil && b.backs() }
 // woken prune refills it within about one store commit.
 const untrustedRetry = time.Second
 
-// passwordAttempt is one failure-counted password check on one canonical
-// name, shared by sign-in, step-up and the current-password checks. It
-// carries the durable count's result into the comparison and the success
-// Update.
+// passwordAttempt is one failure-counted password check, shared by
+// sign-in, step-up and the current-password checks. It carries the durable
+// count's result into the comparison and the success Update.
 type passwordAttempt struct {
-	// user is the name's user as the count Update read it; nil when no user
-	// has the name.
+	// user is a's user as the count Update read it (userIn); nil for none.
 	user *access.User
 	res  *ratelimit.Reservation
 	// anonymous is the anonymous hash permit nameAttempt took for a new
@@ -135,11 +133,13 @@ type passwordAttempt struct {
 	// count set no lock.
 	lockedAt time.Time
 	ref      FailureRef
+	// name is the canonical name a sign-in's count reads its user by.
+	name string
 	// temporary is user's live temporary password as the count read it, and
 	// viaTemporary whether the compare verified it rather than PasswordHash.
 	temporary access.TemporaryPassword
-	// userID is the name's user's ID as read before the limiter, 0 for no
-	// user: the attempt's key, which the count Update re-checks.
+	// userID is its user's ID as read before the limiter, 0 for no user:
+	// the attempt's key, which the count Update re-checks.
 	userID int64
 	// replaces is set when the success Update replaces or removes the hash,
 	// so a rehash of the verified password would be derived for nothing.
@@ -158,7 +158,7 @@ type passwordAttempt struct {
 // canonical resolved before the limiter, or for canonical when userID is 0:
 // the password's record in res's trust context.
 func (s *Service) newAttempt(res *ratelimit.Reservation, userID int64, canonical string) *passwordAttempt {
-	return &passwordAttempt{res: res, userID: userID, ref: FailureRef{
+	return &passwordAttempt{res: res, userID: userID, name: canonical, ref: FailureRef{
 		Name: failureName(s.failureMAC(), userID, canonical), Method: access.MethodPassword, Trusted: res.Trusted(),
 	}}
 }
@@ -170,7 +170,7 @@ func (s *Service) newAttempt(res *ratelimit.Reservation, userID int64, canonical
 // when the store holds none of it (the standard's rule 12.2), Fail once the
 // store may hold it. A panic settles by the same rule (countHold.end); one
 // past the verified compare is the caller's, whose deferred Cancel acts.
-func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonical string, password access.Secret, slot bool) error {
+func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, password access.Secret, slot bool) error {
 	held := a.anonymous
 	if held == nil {
 		var err error
@@ -183,7 +183,7 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 		return err
 	}
 	defer permit.end()
-	lockedBefore, unconfirmed, err := s.count(ctx, a, canonical, &permit.counted)
+	lockedBefore, unconfirmed, err := s.count(ctx, a, &permit.counted)
 	switch {
 	case unconfirmed:
 		a.res.Fail()
@@ -378,19 +378,19 @@ func (s *Service) admitCount(ctx context.Context, res *ratelimit.Reservation, sl
 // carrying ctx's error, as a wait for the hash budget answers.
 func busy(ctxErr error) error { return fmt.Errorf("%w: %w", access.ErrHashBusy, ctxErr) }
 
-// count is one countUpdate reading the name's user, the stored SSO mode, at
+// count is one countUpdate reading a's user (userIn), the stored SSO mode, at
 // a sign-in the user's temporary password, and a's record, then writing the
 // record with its Revision advanced, so every arm makes the same calls and
 // a write no store can skip as unchanged. Only an unmasked attempt
-// on the user a was keyed on adds one, locking at FailureCap; one whose
-// name now resolves to another user, a rename meanwhile, keeps no user and
+// on the user a was keyed on adds one, locking at FailureCap; a sign-in
+// whose name now resolves to another user, a rename meanwhile, keeps no user and
 // so compares as none. It reports whether the record was already locked;
 // *counted is countUpdate's.
-func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical string, counted *bool) (lockedBefore, unconfirmed bool, err error) {
+func (s *Service) count(ctx context.Context, a *passwordAttempt, counted *bool) (lockedBefore, unconfirmed bool, err error) {
 	unconfirmed, err = s.countUpdate(ctx, counted, func(tx Tx) error {
 		a.user, a.lockedAt, a.dormant, lockedBefore = nil, time.Time{}, false, false
 		a.temporary, a.liveTemp = access.TemporaryPassword{}, false
-		u, found, readErr := userByName(ctx, tx, canonical)
+		u, found, readErr := a.userIn(ctx, tx)
 		if readErr != nil {
 			return readErr
 		}
@@ -417,6 +417,16 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical strin
 		return tx.PutAuthFailure(ctx, rec)
 	})
 	return lockedBefore, unconfirmed, err
+}
+
+// userIn is the count's read of a's user inside tx: a sign-in's by the name
+// typed, an own check's by its ID, so a rename meanwhile keeps an own check
+// on its user.
+func (a *passwordAttempt) userIn(ctx context.Context, tx Tx) (*access.User, bool, error) {
+	if a.signIn {
+		return userByName(ctx, tx, a.name)
+	}
+	return tx.UserByID(ctx, a.userID)
 }
 
 // countUpdate runs a count's fn in one Update, as update does. *counted

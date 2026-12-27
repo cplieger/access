@@ -192,6 +192,37 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		}
 		requireEnded(t, f, resume(), alice, 0)
 	})
+	// Password sign-in turned off after the person chose a password: an
+	// authenticator app beside it would report an account set up that nobody
+	// signs in to, so its begin and its finish refuse. A passkey still signs
+	// in, so the same ticket enrols one.
+	t.Run("password_sign_in_turned_off", func(t *testing.T) {
+		t.Parallel()
+		on := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
+		f := newSF(t, on, pwOptions{})
+		mustOwner(t, f.mem, "root")
+		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		ticket := staged(t, f, recoveryOf(t, f, alice))
+		e, err := f.svc.PendingTOTPBegin(t.Context(), localClient, ticket)
+		if err != nil {
+			t.Fatalf("PendingTOTPBegin = %v", err)
+		}
+		on.DisablePasswordLogin = true
+		f.set(on)
+		_, finishErr := f.svc.PendingTOTPFinish(t.Context(), localClient, ticket, codeNow(secretOf(t, account.TOTPEnrolment{URI: e.URI, Text: e.Text})))
+		_, beginErr := f.svc.PendingTOTPBegin(t.Context(), localClient, ticket)
+		for step, err := range map[string]error{"finish": finishErr, "begin": beginErr} {
+			if !errors.Is(err, access.ErrTokenInvalid) {
+				t.Errorf("a TOTP %s beside a password that may not sign in = %v, want ErrTokenInvalid", step, err)
+			}
+		}
+		if _, found := totpRecord(t, f.mem, alice.ID); found || !storedUser(t, f.mem, alice.ID).PasswordHash.IsZero() {
+			t.Error("the refused enrolment wrote the authenticator app or the password")
+		}
+		if _, err := pendingEnrolPasskeyRaw(t, f, localClient, ticket, accesstest.NewPasskeyDevice(t)); err != nil {
+			t.Errorf("a passkey enrolled by the same ticket = %v, want it", err)
+		}
+	})
 	// Every finish that completes a temporary password's ticket stores the
 	// user's generation raised, the password-setting ones included.
 	t.Run("finish_spends", func(t *testing.T) {

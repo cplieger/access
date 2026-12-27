@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/oidc"
@@ -55,6 +56,24 @@ func TestConfigName_RFC8266(t *testing.T) {
 				t.Errorf("Validate with Name %+q = %v, want nil", tc.value, err)
 			}
 		})
+	}
+}
+
+// TestConfigRefusesFlowSealerWithoutAKey checks that Validate and NewProvider
+// refuse a FlowSealer holding no key, the zero access.Sealer, as
+// ErrConfigInvalid, NewProvider before any request.
+func TestConfigRefusesFlowSealerWithoutAKey(t *testing.T) {
+	t.Parallel()
+	discovery := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		t.Errorf("NewProvider asked for %s, want a refusal before any request", r.URL.Path)
+	}))
+	t.Cleanup(discovery.Close)
+	cfg := oidc.Config{IssuerURL: discovery.URL, ClientID: "client", RedirectURL: appCallback, Name: "Authelia", FlowSealer: new(access.Sealer)}
+	if err := cfg.Validate(); !errors.Is(err, oidc.ErrConfigInvalid) {
+		t.Errorf("Validate with a zero FlowSealer = %v, want ErrConfigInvalid", err)
+	}
+	if p, err := oidc.NewProvider(t.Context(), cfg); p != nil || !errors.Is(err, oidc.ErrConfigInvalid) {
+		t.Errorf("NewProvider with a zero FlowSealer = %v, %v; want nil, ErrConfigInvalid", p, err)
 	}
 }
 
