@@ -53,6 +53,8 @@ create table notes(
 ) strict;
 ```
 
+Refer to `access_users` only. The other tables are emptied and filled again when a backup or an older version comes back, and rows of yours that refer to them would go.
+
 Your own queries can read the `access_` tables, for example to show a user's name beside a row. Change accounts only through `account.Service`: a role changed in SQL ends no open stream and appears in no log.
 
 **One save for both.** SQLite takes one save at a time, so a save of your app inside a save of access would wait for itself. Two functions let both share one:
@@ -80,8 +82,12 @@ A backup made with `db.Backup` holds who your users are: number, names, address,
 | You do | What happens to the accounts |
 | --- | --- |
 | Restore a backup while the file of today is there | They stay as they are today. No user, password or role comes back. |
-| Restore a backup into an empty app | Every user waits for approval, and nobody is an admin. |
-| Go back to the version before an update | They stay as they are today, if the older version can read them. If not, they are as they were before the update, and every session, invite and temporary password ends. Then disable again the users you disabled since the update, and revoke the API keys again. |
+| Restore a backup into a new app, before anybody has set it up | Every user who was switched on waits for approval, and nobody is an admin. |
+| Go back to the version before an update | They stay as they are today, if the older version can read them. If not, they are as they were before the update, and every session, invite and temporary password ends. |
+
+A backup restored after somebody has set up the new app follows the first line: only the users of the new app remain. To bring back the users of the backup, restore it first, or set `sqlitestore.Restoring.WithoutToday`.
+
+If the older version cannot read the accounts, do these again after going back: disable or delete the users you disabled or deleted since the update, take back the admin roles you took, change the passwords you changed, and revoke the API keys, passkeys and sign-in links you revoked.
 
 ## API
 

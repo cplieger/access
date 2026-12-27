@@ -131,6 +131,28 @@ func TestRestoreLeavesTheAccountsOfToday(t *testing.T) {
 // nobody in with it. Everybody waits, and nobody is an admin.
 func TestRestoreWithoutTodayLetsNobodyIn(t *testing.T) {
 	s, _, _ := restoredInto(t, true)
+	wantNobodyIn(t, s)
+}
+
+// TestRestoreIntoANewApp: an app installed again and started has a file with
+// no user in it, which holds nothing to keep.
+func TestRestoreIntoANewApp(t *testing.T) {
+	old, ctx := newStore(t), t.Context()
+	person(t, old, "alice", access.RoleAdmin)
+	person(t, old, "bob", access.RoleUser)
+	d, _ := db(t, old)
+	file := filepath.Join(t.TempDir(), "backup.db")
+	check(t, d.Backup(ctx, file))
+	fresh := newStore(t)
+	_, p := db(t, fresh)
+	check(t, p.set.Close(ctx))
+	check(t, sqlitestore.Restore(ctx, p.cfg, sqlitestore.Restoring{File: "app", Backup: file}))
+	wantNobodyIn(t, accesstest.Direct(open(t, p.cfg, sqlitestore.Open)))
+}
+
+// wantNobodyIn checks that s holds alice and bob of a backup, waiting.
+func wantNobodyIn(t *testing.T, s accesstest.DirectStore) {
+	t.Helper()
 	ctx := t.Context()
 	users, err := s.ListUsers(ctx)
 	if err != nil || len(users) != 2 {

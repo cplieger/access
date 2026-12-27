@@ -28,12 +28,18 @@ var owned = []string{
 }
 
 // restored leaves the accounts of a running app as they are today: a backup
-// never brings a person, a right or a password back. Without a file of today
-// nobody gets in by themselves: whoever was on waits, nobody is an admin, and
+// never brings a person, a right or a password back. Without a file of today,
+// or with one nobody has set up yet, nobody gets in by themselves: whoever was on waits, nobody is an admin, and
 // whatever else the file holds of access goes, whoever made it.
 func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	if today != nil {
-		return takeOver(ctx, today, tx)
+		_, setUp, err := sqlitestore.One(ctx, today, scanInt, "select id from access_users limit 1")
+		if err != nil {
+			return err
+		}
+		if setUp {
+			return takeOver(ctx, today, tx)
+		}
 	}
 	for _, name := range slices.Backward(owned) {
 		if name == "access_settings" {
@@ -74,6 +80,9 @@ func takeOver(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	ids, err := sqlitestore.All(ctx, today, scanInt, "select id from access_users")
 	if err != nil {
 		return err
+	}
+	if ids == nil {
+		ids = []int64{} // json_each gives one row for null
 	}
 	if _, err := tx.ExecContext(ctx, "delete from access_users where id not in (select value from json_each(?))", asJSON(ids)); err != nil {
 		return err
