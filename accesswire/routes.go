@@ -1,4 +1,4 @@
-package fleet
+package accesswire
 
 import (
 	"errors"
@@ -35,7 +35,7 @@ type RoutesConfig struct {
 	KeyRate httpwire.KeyLimiter
 	// Admit and AdmitCodes are accesshttp.Config's.
 	Admit      func(r *http.Request, route string) error
-	AdmitCodes []access.Code
+	AdmitCodes []errcode.Code
 	// Prefix is the table's Prefix, such as "/api".
 	Prefix string
 	// SignInPath and Pages are accesshttp.Config's.
@@ -52,9 +52,9 @@ type RoutesConfig struct {
 func (g *Guard) Routes(cfg RoutesConfig) (*httpwire.Adapter, error) {
 	switch {
 	case cfg.Catalog == nil:
-		return nil, errors.New("fleet: Routes: nil RoutesConfig.Catalog")
+		return nil, errors.New("accesswire: Routes: nil RoutesConfig.Catalog")
 	case cfg.KeyRate == nil:
-		return nil, errors.New("fleet: Routes: nil RoutesConfig.KeyRate")
+		return nil, errors.New("accesswire: Routes: nil RoutesConfig.KeyRate")
 	}
 	hc := accesshttp.Config{
 		Account: g.cfg.Accounts, Audit: g.cfg.Audit, Logger: g.cfg.Logger,
@@ -69,14 +69,14 @@ func (g *Guard) Routes(cfg RoutesConfig) (*httpwire.Adapter, error) {
 	}
 	plain, err := accesshttp.New(hc) // what each route answers by itself
 	if err != nil {
-		return nil, fmt.Errorf("fleet: Routes: %w", err)
+		return nil, fmt.Errorf("accesswire: Routes: %w", err)
 	}
 	hc.AdmitCaller = func(r *http.Request, _ string, p access.Principal) error { return admitCaller(r, &p, cfg.KeyRate) }
-	hc.AdmitCallerCodes = []access.Code{codeAccountMismatch, access.CodeRateLimited}
+	hc.AdmitCallerCodes = []errcode.Code{codeAccountMismatch, access.CodeRateLimited}
 	hc.Answering = answering
 	h, err := accesshttp.New(hc)
 	if err != nil {
-		return nil, fmt.Errorf("fleet: Routes: %w", err)
+		return nil, fmt.Errorf("accesswire: Routes: %w", err)
 	}
 	a := &httpwire.Adapter{Name: RoutesName, Areas: []httpwire.Area{{Name: "auth", Description: "Signing in and out, one's own account, and the people and API keys of the app."}}}
 	described := plain.Routes()
@@ -95,7 +95,7 @@ func (g *Guard) Routes(cfg RoutesConfig) (*httpwire.Adapter, error) {
 	return a, nil
 }
 
-const codeAccountMismatch = access.Code(httpwire.CodeAccountMismatch)
+const codeAccountMismatch = httpwire.CodeAccountMismatch
 
 // passive runs h so that a read its client marked as one it started on its own
 // counts as no activity of the session, as on the app's own rows.
@@ -117,7 +117,7 @@ func admitCaller(r *http.Request, p *access.Principal, rate httpwire.KeyLimiter)
 		hint = hintOf(p.User.ID)
 	}
 	if e := httpwire.ExpectAccount(r, hint); e != nil {
-		return &access.Error{Status: http.StatusConflict, Code: access.Code(e.Code), Detail: e.Message}
+		return &access.Error{Status: http.StatusConflict, Code: e.Code, Detail: e.Message}
 	}
 	if k != key {
 		return nil
@@ -173,7 +173,7 @@ func endpoint(d *accesshttp.Descriptor, prefix string) httpwire.Endpoint {
 		}
 	}
 	for _, a := range d.Answers {
-		code := errcode.Code(a.Code)
+		code := a.Code
 		ep.Codes = append(ep.Codes, code)
 		listed := slices.DeleteFunc(slices.Clone(a.Reasons), func(s string) bool { return s == "" })
 		if len(listed) > 0 || a.Open {

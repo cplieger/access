@@ -1,4 +1,4 @@
-package fleet_test
+package accesswire_test
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/fleet"
+	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/gate"
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpwire"
@@ -102,7 +102,7 @@ func TestPersonRulesInvalid(t *testing.T) {
 // refuses a key person_required.
 func TestPersonOnlyRow(t *testing.T) {
 	f := newFixture(t, setup{})
-	catalog, err := httpwire.NewCatalog(fleet.Specs())
+	catalog, err := httpwire.NewCatalog(accesswire.Specs())
 	if err != nil {
 		t.Fatal(err)
 	}

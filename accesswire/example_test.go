@@ -1,4 +1,4 @@
-package fleet_test
+package accesswire_test
 
 import (
 	"cmp"
@@ -10,8 +10,8 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/fleet"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
@@ -27,18 +27,18 @@ func ExampleNew() {
 	accounts, stop := exampleAccounts()
 	defer stop()
 
-	guard := must(fleet.New(fleet.Config{Accounts: accounts, Scopes: []string{"notify"}}))
+	guard := must(accesswire.New(accesswire.Config{Accounts: accounts, Scopes: []string{"notify"}}))
 	table := &httpwire.Table{
-		Prefix: "/api", Catalog: must(httpwire.NewCatalog(fleet.Specs())), Schemes: guard.Schemes(),
+		Prefix: "/api", Catalog: must(httpwire.NewCatalog(accesswire.Specs())), Schemes: guard.Schemes(),
 		Areas: []httpwire.Area{{Name: "me", Description: "The signed-in account."}, {Name: "notify", Description: "Notifications."}},
 		Endpoints: []httpwire.Endpoint{{
 			Name: "me.get", Method: http.MethodGet, Path: "/me",
 			Summary: "Read the account", Description: "Reads the signed-in account.",
-			Access: httpwire.Access{Class: httpwire.Session, Schemes: []string{fleet.SchemeSession}},
+			Access: httpwire.Access{Class: httpwire.Session, Schemes: []string{accesswire.SchemeSession}},
 		}, {
 			Name: "notify.send", Method: http.MethodPost, Path: "/notify/send",
 			Summary: "Send a notification", Description: "Sends one notification.",
-			Access: httpwire.Access{Class: httpwire.Key, Schemes: []string{fleet.SchemeKey}, Scope: "notify"},
+			Access: httpwire.Access{Class: httpwire.Key, Schemes: []string{accesswire.SchemeKey}, Scope: "notify"},
 		}},
 	}
 	ok := func(context.Context, httpwire.Call[httpwire.None, httpwire.None, httpwire.None, httpwire.None]) (httpwire.None, error) {
@@ -60,7 +60,7 @@ func ExampleNew() {
 // standing in for the app's own, and the func that stops it.
 func exampleAccounts() (*account.Service, func()) {
 	ctx := context.Background()
-	store := accesstest.NewMemStore()
+	store := accesstest.Direct(accesstest.NewMemStore())
 	authn := must(access.New(store, access.Config{Cookie: access.CookieConfig{Name: "example_session"}}))
 	lcfg := ratelimit.DefaultConfig()
 	lcfg.Devices = access.NewEphemeralSealer()

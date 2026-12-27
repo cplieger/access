@@ -1,10 +1,10 @@
 # Guarding an httpwire table
 
-This page explains how the `access/fleet` module admits each row of an [httpwire](https://github.com/cplieger/go/tree/main/httpwire) table, for anyone wiring its guard into an app or testing an app's table with its kit. The module's [README](../fleet/README.md) has the install line and the shortest working setup.
+This page explains how the `access/accesswire` module admits each row of an [httpwire](https://github.com/cplieger/go/tree/main/httpwire) table, for anyone wiring its guard into an app or testing an app's table with its kit. The module's [README](../accesswire/README.md) has the install line and the shortest working setup.
 
 ## Wiring the guard
 
-`fleet.New` builds a `Guard` from a `fleet.Config`:
+`accesswire.New` builds a `Guard` from a `accesswire.Config`:
 
 | Field | Default | Description |
 | --- | --- | --- |
@@ -16,13 +16,13 @@ This page explains how the `access/fleet` module admits each row of an [httpwire
 
 `New` refuses a nil `Accounts` and a `Scopes` list outside those rules.
 
-Give the table `guard.Schemes()` as `Table.Schemes`. It names two schemes: `fleet.SchemeSession`, the `Authenticator`'s session cookie, and `fleet.SchemeKey`, an `Authorization: Bearer` API key. A table where no row lists one of them leaves that one out, because httpwire refuses a scheme no row accepts.
+Give the table `guard.Schemes()` as `Table.Schemes`. It names two schemes: `accesswire.SchemeSession`, the `Authenticator`'s session cookie, and `accesswire.SchemeKey`, an `Authorization: Bearer` API key. A table where no row lists one of them leaves that one out, because httpwire refuses a scheme no row accepts.
 
-Give `httpwire.NewCatalog` the set `fleet.Specs()` answers, then your own. It holds every code the guard can answer, each with access's status, access's message as the remediation and access's retry delay. Each one is marked as answered before any lookup, because the guard refuses before anything runs. Each is also marked as having had no effect, except `auth_invalid_credentials`, because access counts a wrong password at a sign-in.
+Give `httpwire.NewCatalog` the set `accesswire.Specs()` answers, then your own. It holds every code the guard can answer, each with access's status, access's message as the remediation and access's retry delay. Each one is marked as answered before any lookup, because the guard refuses before anything runs. Each is also marked as having had no effect, except `auth_invalid_credentials`, because access counts a wrong password at a sign-in.
 
 ## Cross-origin writes
 
-The guard makes no cross-origin check of its own, and neither does httpwire. Serve the API behind httpserver's `HTTPSGate`, and `HTTPGate` on a plain port. Build their `GateConfig.CredentialNames` from `table.CredentialNames()`, where `table` is the `*httpwire.Table` you pass to `httpwire.New`, and merge in your own names. For a table holding `fleet.SchemeSession`, that names the session cookie.
+The guard makes no cross-origin check of its own, and neither does httpwire. Serve the API behind httpserver's `HTTPSGate`, and `HTTPGate` on a plain port. Build their `GateConfig.CredentialNames` from `table.CredentialNames()`, where `table` is the `*httpwire.Table` you pass to `httpwire.New`, and merge in your own names. For a table holding `accesswire.SchemeSession`, that names the session cookie.
 
 The gate then checks each write that carries a cookie those names list, and every write when they set `EveryWrite`, as httpwire's names do for a table with a `SchemeMutualTLS` or `SchemeAmbient` scheme. It passes the write with `Sec-Fetch-Site: same-origin` or, with none, an `Origin` among the origins of the gate's authorities, and refuses any other with 403 `cross_origin_refused`. For a write of such a table that no gate covering those names passed, httpwire answers `internal_not_run`. A test marks its write as gated with `httpserver.WithTestAuthorityCovering(ctx, host, table.CredentialNames())`; `httpwiretest.AccessMatrix` marks its own requests that way.
 
@@ -55,9 +55,9 @@ An admitted request runs as one httpwire principal:
 - A session is the credential `session:<session ID>` with an account hint shared by every session of the same account.
 - An API key is the credential `key:<key ID>`.
 
-A handler reads the access principal behind it with `fleet.Principal(ctx)`, which answers a copy the handler may change, and false on a `Public` row. A refusal of a session names that session's account hint, a 403 `auth_recent_auth_required` for a sign-in that is no longer recent included. A 503 `accounts_unavailable` from the guard's admission names none, even when the gate had found the session before its recent sign-in check failed, because the guard answers it as httpwire's `Unknown`, which carries no principal. The hint is derived from the account's user ID and is no secret, because it reaches only that account's own client.
+A handler reads the access principal behind it with `accesswire.Principal(ctx)`, which answers a copy the handler may change, and false on a `Public` row. A refusal of a session names that session's account hint, a 403 `auth_recent_auth_required` for a sign-in that is no longer recent included. A 503 `accounts_unavailable` from the guard's admission names none, even when the gate had found the session before its recent sign-in check failed, because the guard answers it as httpwire's `Unknown`, which carries no principal. The hint is derived from the account's user ID and is no secret, because it reaches only that account's own client.
 
-An admitted `Held` or `Stream` row runs under the request's own context, so it does not end when its credential is revoked. Until access/fleet carries a hold's context, the row's handler calls `Authenticator.Recheck` on the principal `fleet.Principal` answers at the stream's keepalive interval, and ends the stream when it answers an error, as rule 2.10 of the [security standard](app-security-standard.md) says.
+An admitted `Held` or `Stream` row runs under the request's own context, so it does not end when its credential is revoked. Until access/accesswire carries a hold's context, the row's handler calls `Authenticator.Recheck` on the principal `accesswire.Principal` answers at the stream's keepalive interval, and ends the stream when it answers an error, as rule 2.10 of the [security standard](app-security-standard.md) says.
 
 `guard.Shape` gives a principal's kind and the scopes from `Scopes` that `Allow` passes for it. `guard.Shapes` lists the anonymous shape and, for each of a session and a key, one shape per subset of `Scopes`. That is why `Scopes` holds at most 12.
 
@@ -80,14 +80,14 @@ The guard is also httpwire's `RefusalAuditor`. httpwire hands its `Refused` the 
 `guard.Routes` answers access's own routes, such as signing in and the list of API keys, as an adapter of your table. They then stand in your API's document and in your generated client, and share your table's version check and error form.
 
 ```go
-catalog, err := httpwire.NewCatalog(fleet.Specs(), fleet.RouteSpecs(), appSpecs)
-routes, err := guard.Routes(fleet.RoutesConfig{Catalog: catalog, KeyRate: keyRate, Prefix: "/api"})
+catalog, err := httpwire.NewCatalog(accesswire.Specs(), accesswire.RouteSpecs(), appSpecs)
+routes, err := guard.Routes(accesswire.RoutesConfig{Catalog: catalog, KeyRate: keyRate, Prefix: "/api"})
 table.Adapters = []httpwire.AdapterUse{{Adapter: routes, Mount: mounted, Skip: skipped, Admits: true}}
 ```
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `Catalog` | required | The table's catalog, which renders each refusal. Build it with `fleet.Specs()` and `fleet.RouteSpecs()` |
+| `Catalog` | required | The table's catalog, which renders each refusal. Build it with `accesswire.Specs()` and `accesswire.RouteSpecs()` |
 | `KeyRate` | required | The limiter you give `httpwire.WithKeyRate`, so an API key has one budget for your rows and access's |
 | `Prefix` | the root | The table's `Prefix` |
 | `Admit`, `AdmitCodes`, `SignInPath`, `Pages` | _(unset)_ | As in [`accesshttp.Config`](configuration.md#http-handlers) |
@@ -103,18 +103,18 @@ The handlers use `Config.Accounts`, `Config.Audit` and `Config.Logger` of the gu
 
 ## Testing your table
 
-The `fleet/fleettest` package builds the guard and the credentials for your table's tests. Pass both the same scopes, the ones your rows name.
+The `accesswire/accesswiretest` package builds the guard and the credentials for your table's tests. Pass both the same scopes, the ones your rows name.
 
-`fleettest.Guard(t, scopes...)` is a guard with the default `Allow` over an in-memory store. The store holds an owner, an admin and a user. Each has three sessions: one that signed in an hour ago, one that signed in an hour ago and stepped up by an authenticator-app code now, and one that signed in now. The admin also has three keys. One holds every scope, one holds none, and one holds every scope and has expired. The user has one key that holds every scope, which the default `Allow` passes no scope. The guard logs to the test's output, and its account service stops when the test ends.
+`accesswiretest.Guard(t, scopes...)` is a guard with the default `Allow` over an in-memory store. The store holds an owner, an admin and a user. Each has three sessions: one that signed in an hour ago, one that signed in an hour ago and stepped up by an authenticator-app code now, and one that signed in now. The admin also has three keys. One holds every scope, one holds none, and one holds every scope and has expired. The user has one key that holds every scope, which the default `Allow` passes no scope. The guard logs to the test's output, and its account service stops when the test ends.
 
-`fleettest.Credentials(t, scopes...)` presents those accounts as `httpwiretest.Credential` values. They are no credential, each session as a `Session`, `SessionStepUp` or `SessionRecent` credential, the three live keys and the expired key, which is the `KeyInvalid` credential. Each names the scopes the default `Allow` passes it.
+`accesswiretest.Credentials(t, scopes...)` presents those accounts as `httpwiretest.Credential` values. They are no credential, each session as a `Session`, `SessionStepUp` or `SessionRecent` credential, the three live keys and the expired key, which is the `KeyInvalid` credential. Each names the scopes the default `Allow` passes it.
 
-`fleettest.Expect(row, c)` is the code the guard refuses credential `c` with on `row`, or `""` where it admits it. On a row that takes a session, it gives `auth_recent_auth_required` as the guard and its `Person` do. The sessions that signed in an hour ago get it where the row sets `RecentAuth` or is person-only and lists actions. The stepped-up sessions get it where the row asks `RecentFullSignIn` or is person-only and lists one of the four full sign-in actions. On a row with a `Scope`, the user's sessions get `auth_forbidden` instead, before any recent sign-in is asked for.
+`accesswiretest.Expect(row, c)` is the code the guard refuses credential `c` with on `row`, or `""` where it admits it. On a row that takes a session, it gives `auth_recent_auth_required` as the guard and its `Person` do. The sessions that signed in an hour ago get it where the row sets `RecentAuth` or is person-only and lists actions. The stepped-up sessions get it where the row asks `RecentFullSignIn` or is person-only and lists one of the four full sign-in actions. On a row with a `Scope`, the user's sessions get `auth_forbidden` instead, before any recent sign-in is asked for.
 
 Pass the three to httpwire's access matrix with your `table` and the options you build your API with. It serves every row of the table as each credential, each request marked as passed by httpserver's gate, and holds each answer to `Expect`:
 
 ```go
-httpwiretest.AccessMatrix(t, table, fleettest.Guard(t, scopes...), fleettest.Credentials(t, scopes...), fleettest.Expect,
+httpwiretest.AccessMatrix(t, table, accesswiretest.Guard(t, scopes...), accesswiretest.Credentials(t, scopes...), accesswiretest.Expect,
 	httpwire.WithSchema(openapiJSON), httpwire.WithKeyRate(keyRate),
 	httpwire.WithCursorOwner(func(p httpwire.Principal) string { return cmp.Or(p.Hint(), p.Credential()) }))
 ```

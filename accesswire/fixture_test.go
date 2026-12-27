@@ -1,4 +1,4 @@
-package fleet_test
+package accesswire_test
 
 import (
 	"bytes"
@@ -17,8 +17,8 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/fleet"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
@@ -82,7 +82,7 @@ type served struct {
 	person   map[string]error // Person's answer for each of fixture.askPerson
 	p        httpwire.Principal
 	row      string
-	ap       access.Principal // fleet.Principal's second read, after the first was changed
+	ap       access.Principal // accesswire.Principal's second read, after the first was changed
 	accessOK bool
 }
 
@@ -90,10 +90,10 @@ type served struct {
 // and bob, a user, with a session of each kind and keys of each scope set,
 // and a Guard over it serving fixtureTable.
 type fixture struct {
-	store     *accesstest.MemStore
+	store     accesstest.DirectStore
 	authn     *access.Authenticator
 	accounts  *account.Service
-	guard     *fleet.Guard
+	guard     *accesswire.Guard
 	api       *httpwire.API
 	ran       *served
 	askPerson []string // the actions each handler asks the Guard's Person about, at once, so -race sees shared state
@@ -110,7 +110,7 @@ type fixture struct {
 func newFixture(t *testing.T, s setup) *fixture {
 	t.Helper()
 	ctx := t.Context()
-	f := &fixture{store: accesstest.NewMemStore(), logs: &syncBuffer{}, tokens: map[string]string{}, sessions: map[string]string{}, keys: map[string]int64{}}
+	f := &fixture{store: accesstest.Direct(accesstest.NewMemStore()), logs: &syncBuffer{}, tokens: map[string]string{}, sessions: map[string]string{}, keys: map[string]int64{}}
 	alice := &access.User{Username: "alice", Role: access.RoleAdmin, Enabled: true}
 	bob := &access.User{Username: "bob", Role: access.RoleUser, Enabled: true}
 	for _, u := range []*access.User{alice, bob} {
@@ -130,7 +130,7 @@ func newFixture(t *testing.T, s setup) *fixture {
 	f.addKey(t, "key none")
 	f.addKeyOf(t, f.bob, "user key all", scopeRead, scopeWrite, scopeAdmin)
 	logger := slog.New(slog.NewTextHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	cfg := access.Config{Verifier: agentVerifier{}, Logger: logger, Cookie: access.CookieConfig{Name: "fleet_session"}}
+	cfg := access.Config{Verifier: agentVerifier{}, Logger: logger, Cookie: access.CookieConfig{Name: "accesswire_session"}}
 	if s.bypass {
 		cfg.Bypass = func() bool { return true }
 	}
@@ -142,7 +142,7 @@ func newFixture(t *testing.T, s setup) *fixture {
 		t.Fatal(err)
 	}
 	f.accounts = newService(t, f.store, f.authn, s.rules, s.edit, logger)
-	gcfg := fleet.Config{Accounts: f.accounts, Allow: appAllow, Audit: f.recordAudit, Logger: logger, Scopes: []string{scopeWrite, scopeRead, scopeAdmin}}
+	gcfg := accesswire.Config{Accounts: f.accounts, Allow: appAllow, Audit: f.recordAudit, Logger: logger, Scopes: []string{scopeWrite, scopeRead, scopeAdmin}}
 	switch {
 	case s.allowAll:
 		gcfg.Allow = func(access.Principal, string) bool { return true }
@@ -152,14 +152,14 @@ func newFixture(t *testing.T, s setup) *fixture {
 	if s.defaultLogger {
 		gcfg.Logger = nil
 	}
-	if f.guard, err = fleet.New(gcfg); err != nil {
+	if f.guard, err = accesswire.New(gcfg); err != nil {
 		t.Fatal(err)
 	}
 	f.api = f.serve(t)
 	return f
 }
 
-func newService(t *testing.T, store *accesstest.MemStore, authn *access.Authenticator, rules func() account.Rules, edit func(*account.Config), logger *slog.Logger) *account.Service {
+func newService(t *testing.T, store accesstest.DirectStore, authn *access.Authenticator, rules func() account.Rules, edit func(*account.Config), logger *slog.Logger) *account.Service {
 	t.Helper()
 	hasher, err := access.NewHasher(access.HasherConfig{})
 	if err != nil {
@@ -177,7 +177,7 @@ func newService(t *testing.T, store *accesstest.MemStore, authn *access.Authenti
 	}
 	cfg := account.Config{
 		Store: store, Policy: account.RolePolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
-		Rules: rules, Logger: logger, FailureKey: []byte("fleet-test-failure-key-32-bytes!"),
+		Rules: rules, Logger: logger, FailureKey: []byte("wire-test-failure-key-32-bytes!!"),
 	}
 	if edit != nil {
 		edit(&cfg)
@@ -347,9 +347,9 @@ type row struct {
 }
 
 var (
-	sessionOnly = []string{fleet.SchemeSession}
-	keyOnly     = []string{fleet.SchemeKey}
-	both        = []string{fleet.SchemeSession, fleet.SchemeKey}
+	sessionOnly = []string{accesswire.SchemeSession}
+	keyOnly     = []string{accesswire.SchemeKey}
+	both        = []string{accesswire.SchemeSession, accesswire.SchemeKey}
 )
 
 // rows has a row of every Access shape the Guard decides differently.
@@ -378,7 +378,7 @@ var rows = []row{
 // recording what it saw into f.ran.
 func (f *fixture) serve(t *testing.T) *httpwire.API {
 	t.Helper()
-	catalog, err := httpwire.NewCatalog(fleet.Specs())
+	catalog, err := httpwire.NewCatalog(accesswire.Specs())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,14 +408,14 @@ type call = httpwire.Call[httpwire.None, httpwire.None, httpwire.None, httpwire.
 
 func (f *fixture) handler(name string) httpwire.Handler[httpwire.None, httpwire.None, httpwire.None, httpwire.None, httpwire.None] {
 	return func(ctx context.Context, _ call) (httpwire.None, error) {
-		first, ok := fleet.Principal(ctx)
+		first, ok := accesswire.Principal(ctx)
 		if ok {
 			first.User.Username += "!"
 			if len(first.Scopes) > 0 {
 				first.Scopes[0] = "changed"
 			}
 		}
-		again, _ := fleet.Principal(ctx)
+		again, _ := accesswire.Principal(ctx)
 		f.ran = &served{row: name, p: httpwire.PrincipalOf(ctx), ap: again, accessOK: ok, person: map[string]error{}}
 		var wg sync.WaitGroup
 		var mu sync.Mutex
