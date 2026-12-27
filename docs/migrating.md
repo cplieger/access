@@ -8,7 +8,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 `accesshttp.Config` has two hooks more. Both are optional, and an app that sets neither changes nothing.
 
-- `AdmitCaller` runs after access's own guard, with the principal it admitted and before the request's body is read. An app compares the account a page was made for there, and spends an API key's budget. List its codes in `AdmitCallerCodes`, and pass the same to `DescriptorConfig.AdmitCallerCodes`.
+- `AdmitCaller` runs after access's own guard, with the principal it admitted and before the request's body is read, and on a sign-out with the session it ends. An app compares the account a page was made for there, and spends an API key's budget. List its codes in `AdmitCallerCodes`, and pass the same to `DescriptorConfig.AdmitCallerCodes`.
 - `Answering` is told whose account an answer speaks for: the session's person, the person a sign-in signed in, or nobody after a sign-out.
 
 ## Small repairs to sign-in and to the config checks

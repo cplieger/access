@@ -1,6 +1,7 @@
 package accesshttp
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -38,10 +39,17 @@ func (h *callerHook) admit(_ *http.Request, route string, p access.Principal) er
 	return h.refuse(route, p)
 }
 
-func (h *callerHook) answering(_ *http.Request, u *access.User) {
+// answerKey carries the answer's header to answering, as an app's own
+// middleware does.
+type answerKey struct{}
+
+func (h *callerHook) answering(r *http.Request, u *access.User) {
 	who := "nobody"
 	if u != nil {
 		who = u.Username
+	}
+	if header, ok := r.Context().Value(answerKey{}).(http.Header); ok {
+		header.Set("Account-Hint", who)
 	}
 	h.mu.Lock()
 	h.speaking = append(h.speaking, who)
@@ -76,8 +84,8 @@ func callerEnv(t *testing.T, hook *callerHook) *env {
 func TestAdmitCallerDecides(t *testing.T) {
 	t.Parallel()
 	mismatch := &access.Error{Status: http.StatusConflict, Code: codeMismatch, Detail: "This page was made for another account."}
-	hook := &callerHook{refuse: func(_ string, p access.Principal) error {
-		if p.User.Username == "alice" {
+	hook := &callerHook{refuse: func(route string, p access.Principal) error {
+		if p.User.Username == "alice" || route == "authAdminSecurityLog" {
 			return mismatch
 		}
 		return nil
@@ -85,13 +93,14 @@ func TestAdmitCallerDecides(t *testing.T) {
 	e := callerEnv(t, hook)
 	root := e.rootSession(t) // and alice
 	alice := e.sessionCookie(t, "alice")
-	profile, revoke := e.route(t, "authProfile"), e.route(t, "authKeyRevoke")
+	profile, revoke, log := e.route(t, "authProfile"), e.route(t, "authKeyRevoke"), e.route(t, "authAdminSecurityLog")
 	for name, tc := range map[string]struct {
 		rt Route
 		r  *http.Request
 	}{
 		"body_over_cap":  {profile, e.post(t, "authProfile", `{"display_name":"`+strings.Repeat("a", 80<<10)+`"}`, alice)},
 		"bad_path_value": {revoke, e.at(t, "authKeyRevoke", "not-a-number", "", alice)},
+		"bad_query":      {log, e.securityLog(t, "limit=many", root)},
 		"a_change":       {profile, e.post(t, "authProfile", jsonBody(t, ProfileRequest{DisplayName: "Mallory"}), alice)},
 	} {
 		before := len(e.errs.all())
@@ -103,8 +112,14 @@ func TestAdmitCallerDecides(t *testing.T) {
 	if u, _, err := e.mem.UserByUsername(t.Context(), "alice"); err != nil || u.DisplayName != "" {
 		t.Errorf("alice's display name = %q, %v; want the refused change unwritten", u.DisplayName, err)
 	}
-	if audits := e.audits.all(); len(audits) != 0 {
-		t.Errorf("Audit received %v, want nothing for the hook's refusals", audits)
+	audits := e.audits.all()
+	if len(audits) != 4 {
+		t.Errorf("Audit received %d events, want one for each refusal", len(audits))
+	}
+	for _, a := range audits { // the standard's rule 10.5
+		if a.Success || !strings.HasSuffix(a.Kind, "."+AuditFailure) || a.Reason != string(codeMismatch) || a.UserID == 0 || a.SessionID == "" {
+			t.Errorf("Audit received %+v, want a failure naming the session and account_mismatch", a)
+		}
 	}
 	hook.take()
 	e.requireStatus(t, do(profile, e.post(t, "authProfile", jsonBody(t, ProfileRequest{DisplayName: "Root"}), root)), http.StatusOK)
@@ -138,18 +153,74 @@ func TestAdmitCallerRateLimits(t *testing.T) {
 	e.rootSession(t)
 	k := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
 	w := do(e.route(t, "authKeys"), withBearer(e.post(t, "authKeys", ""), k.Plaintext))
+	if p := e.keyPrincipal(t, k.Plaintext); !p.IsAPIKey() {
+		t.Fatalf("the key admits %+v", p)
+	}
+	keys, err := e.mem.ListAPIKeys(t.Context())
+	if err != nil || len(keys) != 1 || !keys[0].LastUsedAt.IsZero() {
+		t.Errorf("keys = %+v, %v; want a refused request recorded as no use", keys, err)
+	}
+	if audits := e.audits.all(); len(audits) != 1 || audits[0].Kind != "authKeys."+AuditFailure || audits[0].Reason != "rate_limited" || audits[0].KeyID == 0 || !slices.Contains(AuditKinds(), audits[0].Kind) {
+		t.Errorf("Audit received %+v, want one authKeys.failure naming the key and rate_limited", audits)
+	}
 	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "90" {
 		t.Errorf("a key over its budget = %d, Retry-After %q; want 429 and 90", w.Code, w.Header().Get("Retry-After"))
 	}
 }
 
-// TestAdmitCallerCodes: every route that admits a caller lists the hook's
-// codes, and no other does.
+// TestAdmitCallerSignOut: a page alice left open never ends the session bob
+// has in the same browser since, and signs out nobody else either. With no
+// session, or one that ended, there is nothing to ask about.
+func TestAdmitCallerSignOut(t *testing.T) {
+	t.Parallel()
+	hook := &callerHook{refuse: func(_ string, p access.Principal) error {
+		if p.User.Username == "alice" {
+			return &access.Error{Status: http.StatusConflict, Code: codeMismatch}
+		}
+		return nil
+	}}
+	e := callerEnv(t, hook)
+	root := e.rootSession(t) // and alice
+	alice := e.sessionCookie(t, "alice")
+	logout := e.route(t, "authLogout")
+	w := do(logout, e.post(t, "authLogout", "", alice))
+	if w.Code != http.StatusConflict || len(w.Result().Cookies()) != 0 || !e.authenticates(t, alice) {
+		t.Errorf("refused sign-out = %d with cookies %v, want 409, no Set-Cookie and the session alive", w.Code, w.Result().Cookies())
+	}
+	if audits := e.audits.all(); len(audits) != 1 || audits[0].Kind != "authLogout."+AuditFailure || audits[0].UserID == 0 {
+		t.Errorf("Audit received %+v, want one authLogout.failure naming alice", audits)
+	}
+	hook.take()
+	for range 2 { // the second time the session is gone
+		e.requireStatus(t, do(logout, e.post(t, "authLogout", "", root)), http.StatusNoContent)
+	}
+	e.requireStatus(t, do(logout, e.post(t, "authLogout", "")), http.StatusNoContent)
+	if seen, _ := hook.take(); !slices.Equal(seen, []string{"authLogout by root"}) {
+		t.Errorf("the hook saw %q, want the one session that ended", seen)
+	}
+}
+
+// TestAdmitCallerNilError: a hook that returns a nil *access.Error as an
+// error answers internal_error, as any other error outside its codes.
+func TestAdmitCallerNilError(t *testing.T) {
+	t.Parallel()
+	hook := &callerHook{refuse: func(string, access.Principal) error {
+		var none *access.Error
+		return none
+	}}
+	e := callerEnv(t, hook)
+	if w := do(e.route(t, "authMe"), e.post(t, "authMe", "", e.rootSession(t))); w.Code != http.StatusInternalServerError {
+		t.Errorf("status %d, want 500", w.Code)
+	}
+}
+
+// TestAdmitCallerCodes: every route that admits a caller, and the sign-out,
+// lists the hook's codes, and no other does.
 func TestAdmitCallerCodes(t *testing.T) {
 	t.Parallel()
 	e := callerEnv(t, &callerHook{})
 	for _, rt := range e.h.Routes() {
-		if got := slices.Contains(rt.Codes, codeMismatch); got != (rt.Class != ClassPublic) {
+		if got := slices.Contains(rt.Codes, codeMismatch); got != (rt.Class != ClassPublic || rt.Name == "authLogout") {
 			t.Errorf("%s (class %v) lists account_mismatch: %t", rt.Name, rt.Class, got)
 		}
 	}
@@ -174,13 +245,15 @@ func TestAdmitCallerCodes(t *testing.T) {
 // TestAnsweringNamesTheAccount: a page learns whose account an answer speaks
 // for. That is the admitted session's person, the person a sign-in just
 // signed in, also from another person's session, and nobody after a
-// sign-out. A key and a refused sign-in name none.
+// sign-out or the end of one's own session. A key and a refused sign-in
+// name none. It learns that before the answer's first byte, so a header the
+// app sets there arrives.
 func TestAnsweringNamesTheAccount(t *testing.T) {
 	t.Parallel()
 	hook := &callerHook{}
 	e := callerEnv(t, hook)
 	root := e.rootSession(t) // and alice
-	alice := e.sessionCookie(t, "alice")
+	alice, other, third := e.sessionCookie(t, "alice"), e.sessionCookie(t, "alice"), e.sessionCookie(t, "alice")
 	k := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
 	login, logout, me := e.route(t, "authLoginPassword"), e.route(t, "authLogout"), e.route(t, "authMe")
 	signIn := func(password string, cookies ...*http.Cookie) *http.Request {
@@ -197,12 +270,30 @@ func TestAnsweringNamesTheAccount(t *testing.T) {
 		{"sign_in_from_another_session", login, signIn(testPassword, root), []string{"alice"}},
 		{"refused_sign_in", login, signIn("wrong-horse-battery-1"), nil},
 		{"key", e.route(t, "authKeys"), withBearer(e.post(t, "authKeys", ""), k.Plaintext), nil},
-		{"sign_out", logout, e.post(t, "authLogout", "", alice), []string{"nobody"}},
+		{"own_session_ended", e.route(t, "authSessionRevoke"), e.at(t, "authSessionRevoke", e.sessionIDOf(t, other), "", other), []string{"alice", "nobody"}},
+		{"another_session_ended", e.route(t, "authSessionRevoke"), e.at(t, "authSessionRevoke", e.sessionIDOf(t, third), "", alice), []string{"alice"}},
+		{"sign_out", logout, e.post(t, "authLogout", "", alice), []string{"alice", "nobody"}},
+		{"sign_out_without_a_session", logout, e.post(t, "authLogout", ""), []string{"nobody"}},
 	} {
 		hook.take()
-		do(tc.rt, tc.r)
-		if _, speaking := hook.take(); !slices.Equal(speaking, tc.want) {
+		next := tc.rt.Handler
+		tc.rt.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), answerKey{}, w.Header())))
+		})
+		w := do(tc.rt, tc.r)
+		if tc.name != "refused_sign_in" && w.Code >= 400 {
+			t.Errorf("%s: status %d", tc.name, w.Code)
+		}
+		_, speaking := hook.take()
+		if !slices.Equal(speaking, tc.want) {
 			t.Errorf("%s: Answering named %q, want %q", tc.name, speaking, tc.want)
+		}
+		last := ""
+		if len(tc.want) > 0 {
+			last = tc.want[len(tc.want)-1]
+		}
+		if got := w.Result().Header.Get("Account-Hint"); got != last {
+			t.Errorf("%s: the answer's header names %q, want %q", tc.name, got, last)
 		}
 	}
 }

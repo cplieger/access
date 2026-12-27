@@ -23,7 +23,8 @@ const (
 // AuditKinds returns every access.AuditEvent kind a route can send, each
 // once, in route order: the route's audit name, then a suffix its answer
 // type admits. A refusal is failure, or rate_limited on a route that can
-// answer it; a .well-known route sends none.
+// answer it itself: AdmitCaller's rate_limited is failure, with that reason.
+// A .well-known route sends none.
 func AuditKinds() []string {
 	var kinds []string
 	for i := range specs {
@@ -89,6 +90,10 @@ func (h *Handler) auditFailure(c *call, err error, e access.Error) {
 	if e.Code == access.CodeRateLimited {
 		kind = AuditRateLimited
 	}
+	h.auditRefusal(c, kind, err, e)
+}
+
+func (h *Handler) auditRefusal(c *call, kind string, err error, e access.Error) {
 	reason := failreason.Of(err)
 	if reason == "" {
 		reason = e.Reason

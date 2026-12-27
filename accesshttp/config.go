@@ -52,20 +52,21 @@ type Config struct {
 	AdmitCodes []access.Code
 	// AdmitCaller runs on every route that admits a caller, with the route's
 	// name and the principal its guard admitted, before the path value, the
-	// query or the body is read: an app compares the account a page was made
-	// for there, and spends an API key's budget. It answers as Admit does,
-	// with the codes of AdmitCallerCodes. Optional.
+	// query or the body is read and before a key's use is recorded: an app
+	// compares the account a page was made for there, and spends an API key's
+	// budget. authLogout asks it about the session it is about to end. It
+	// answers as Admit does, with the codes of AdmitCallerCodes, and Audit
+	// receives its refusals. Optional.
 	AdmitCaller func(r *http.Request, route string, p access.Principal) error
 	// AdmitCallerCodes is every code AdmitCaller answers, required with it
 	// and refused without it, under AdmitCodes' rules; rate_limited is
-	// allowed too. The codes join the Codes of each route that admits a
-	// caller.
+	// allowed too. The codes join the Codes of each route it runs on.
 	AdmitCallerCodes []access.Code
 	// Answering names the account the answer speaks for, before its first
-	// byte: the person of the session the guard admitted, the person a
-	// sign-in signed in, and nil after a sign-out. A later call on the same
-	// request replaces the earlier one; an API key's request and a public
-	// route that signs nobody in call it never. Optional.
+	// byte: the person of the session AdmitCaller is asked about, the person
+	// a sign-in signed in, and nil after a sign-out. A later call on the same
+	// request replaces the earlier one. An API key's request never calls it,
+	// nor does a public route that signs nobody in or out. Optional.
 	Answering func(r *http.Request, u *access.User)
 }
 

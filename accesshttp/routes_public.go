@@ -121,8 +121,20 @@ func serveLoginPasskeyFinish(h *Handler, c *call) error {
 
 // serveLogout ends the session the request presented, if any, and clears
 // the cookie. A refusal keeps the cookie, so the browser can retry the
-// logout instead of forgetting a token whose session still lives.
+// logout instead of forgetting a token whose session still lives. The app
+// decides on that session first, so the page one person left open never ends
+// the session of another.
 func serveLogout(h *Handler, c *call) error {
+	c.r = c.r.WithContext(access.Passive(c.r.Context()))
+	p, err := h.requestSession(c)
+	if err != nil {
+		return err
+	}
+	if p.IsSession() {
+		if err := h.admitCaller(c); err != nil {
+			return err
+		}
+	}
 	if err := h.acct.Logout(c.r.Context(), c.client.Presented); err != nil {
 		return err
 	}

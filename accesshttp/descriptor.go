@@ -60,7 +60,7 @@ type Answer struct {
 	Reasons []string
 	// Open: the code also carries a Reason the route does not fix, an
 	// IdP's error code on auth_oidc_failed, a Policy's on auth_forbidden or
-	// an Admit hook's on its codes.
+	// an Admit, AdmitCaller or FirstOwner hook's on its codes.
 	Open bool
 }
 
@@ -283,6 +283,7 @@ type routeSpec struct {
 	fullSignIn               bool // Descriptor.FullSignIn
 	firstOwner               bool // it may create the first owner, under account.Config.FirstOwner
 	wellKnown                bool // Descriptor.WellKnown; it reads no credential
+	asksCaller               bool // public, and AdmitCaller decides on the session it acts on
 }
 
 // Names more than one spec shares, and the callback's, which the query
@@ -316,7 +317,7 @@ var specs = []routeSpec{
 	{name: "authPendingPasskeyFinish", method: http.MethodPost, path: "/pending/passkey/finish", doc: "Finishes a pending sign-in's passkey registration and signs in, or answers a temporary password's replacement set, with no session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[EnrolmentOutcome](), op: "PendingPasskeyFinish", audit: auditLogin, serve: servePendingPasskeyFinish, resend: ResendSingleUse, firstOwner: true},
 	{name: "authLoginPasskeyBegin", method: http.MethodPost, path: "/login/passkey/begin", doc: "Starts a passkey sign-in.", success: http.StatusOK, class: ClassPublic, response: typeOf[CeremonyResponse](), op: "PasskeyLoginBegin", serve: serveLoginPasskeyBegin, resend: ResendConverging},
 	{name: "authLoginPasskeyFinish", method: http.MethodPost, path: "/login/passkey/finish", doc: "Finishes a passkey sign-in and answers the session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyAssertion, response: typeOf[SignedInResponse](), op: "PasskeyLoginFinish", audit: auditLogin, serve: serveLoginPasskeyFinish, resend: ResendSingleUse},
-	{name: "authLogout", method: http.MethodPost, path: "/logout", doc: "Ends the presented session and clears its cookie.", success: http.StatusNoContent, class: ClassPublic, op: "Logout", serve: serveLogout, resend: ResendConverging},
+	{name: "authLogout", method: http.MethodPost, path: "/logout", doc: "Ends the presented session and clears its cookie.", success: http.StatusNoContent, class: ClassPublic, asksCaller: true, op: "Logout", serve: serveLogout, resend: ResendConverging},
 	{name: "authOIDCStartSignIn", method: http.MethodPost, path: "/start/signin", doc: "Answers the identity provider URL that signs in.", success: http.StatusOK, oidc: true, class: ClassPublic, request: typeOf[RedirectRequest](), response: typeOf[OIDCStartResponse](), limited: true, op: "OIDCStart", audit: "oidc.start", serve: serveOIDCStartSignIn, resend: ResendReplacesSecret},
 	{name: "authOIDCStartLink", method: http.MethodPost, path: "/start/link", doc: "Answers the identity provider URL that links an identity to the signed-in account.", success: http.StatusOK, oidc: true, class: ClassRecentAuth, request: typeOf[RedirectRequest](), response: typeOf[OIDCStartResponse](), op: "OIDCStartLink", serve: serveOIDCStartLink, resend: ResendReplacesSecret},
 	{name: "authOIDCStartStepUp", method: http.MethodPost, path: "/start/stepup", doc: "Answers the identity provider URL that steps up the current session.", success: http.StatusOK, oidc: true, class: ClassSession, request: typeOf[RedirectRequest](), response: typeOf[OIDCStartResponse](), op: "OIDCStartStepUp", serve: serveOIDCStartStepUp, resend: ResendReplacesSecret},
@@ -786,6 +787,9 @@ func (s *routeSpec) answers(class Class) answers {
 	return slices.Concat(guardAnswers(class, s.fullSignIn), s.transportAnswers(), opAnswers[s.op])
 }
 
+// admitsCaller reports a route on which AdmitCaller runs.
+func (s *routeSpec) admitsCaller() bool { return s.class != ClassPublic || s.asksCaller }
+
 func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 	class, scope := s.classFor(dc)
 	path := dc.Prefix + s.path
@@ -800,7 +804,7 @@ func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 		kind = KindRedirect
 	}
 	hooks := hookAnswers(dc.AdmitCodes)
-	if class != ClassPublic {
+	if s.admitsCaller() {
 		hooks = append(hooks, hookAnswers(dc.AdmitCallerCodes)...)
 	}
 	answers := slices.Concat(s.answers(class), hooks, s.ownerAnswers(dc.OwnerCodes)).merged()
