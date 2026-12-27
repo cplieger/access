@@ -221,6 +221,10 @@ func TestTemporaryPasswordLeadsSomewhere(t *testing.T) {
 			if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 				t.Fatalf("UpdateUser: %v", err)
 			}
+			earlier := access.TemporaryPassword{UserID: u.ID, Hash: access.NewHash("$argon2id$earlier"), CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}
+			if err := f.mem.SetTemporaryPassword(t.Context(), earlier); err != nil {
+				t.Fatalf("SetTemporaryPassword: %v", err)
+			}
 			mark := logOf(t, f.mem)
 			issued, err := f.svc.SetTemporaryPassword(t.Context(), socket, u.ID, account.TemporaryPasswordOptions{})
 			if !tc.refused {
@@ -234,6 +238,9 @@ func TestTemporaryPasswordLeadsSomewhere(t *testing.T) {
 			}
 			if got := storedUser(t, f.mem, u.ID); !got.PasswordHash.Equal(access.NewHash(kept)) || got.RecoveryGeneration != u.RecoveryGeneration {
 				t.Error("the refused issue changed the account")
+			}
+			if got, found, err := f.mem.TemporaryPasswordByUserID(t.Context(), u.ID); err != nil || !found || !got.Hash.Equal(earlier.Hash) {
+				t.Errorf("the refused issue left the earlier temporary password %t, %v; want it kept", found, err)
 			}
 			if entries := logSince(t, f.mem, mark); len(entries) != 0 {
 				t.Errorf("the refused issue logged %+v", entries)
@@ -311,11 +318,22 @@ func TestDisabledOwnerIsHelpedAsAnOwner(t *testing.T) {
 	if err != nil || issued.Dormant {
 		t.Fatalf("SetTemporaryPassword for a disabled owner = dormant %t, %v; want one that signs in", issued.Dormant, err)
 	}
+	// Nobody gets in before an owner enables the account, and the try spends nothing.
+	if out, err := f.step1(t.Context(), localClient, "ann", issued.Password.Reveal()); err == nil {
+		t.Fatalf("a disabled owner's temporary password answered %+v, want a refusal", out)
+	}
 	if _, err := f.svc.UpdateUser(t.Context(), f.sessionPrincipal(t, root.u, time.Now()), ann.ID, account.UserChange{Enabled: new(true)}); err != nil {
 		t.Errorf("enabling the owner who holds it = %v", err)
 	}
 	out, err := f.step1(t.Context(), localClient, "ann", issued.Password.Reveal())
-	pending(t, out, err, account.NextSetCredential, access.MethodPassword)
+	step := pending(t, out, err, account.NextSetCredential, access.MethodPassword)
+	set, err := f.svc.SetCredentialPassword(t.Context(), localClient, step.Ticket, access.NewSecret(chosenPassword))
+	if err != nil || set.CredentialSet == nil {
+		t.Fatalf("SetCredentialPassword = %+v, %v; want the password set", set, err)
+	}
+	if in, err := f.step1(t.Context(), localClient, "ann", chosenPassword); err != nil || in.Pending != nil {
+		t.Errorf("signing in with the chosen password = %+v, %v; want a session", in, err)
+	}
 }
 
 // TestLinkedDisabledOwnerIsHelped: a linked owner signs in locally once

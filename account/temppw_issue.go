@@ -131,8 +131,8 @@ func asEnabled(u *access.User) *access.User {
 
 // issueWriteIn is an issue's writes for target as tx holds it under the
 // stored mode: target with its RecoveryGeneration raised, the record and its
-// arm's writes. A target whose next step could offer no method is a refused
-// ErrNoUsableMethod.
+// arm's writes. A target of the sign-in form whose next step could offer no
+// method is a refused ErrNoUsableMethod.
 func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, target *access.User, iss *tempIssue, mode SSOMode) error {
 	dormant := mode.dormantFor(asEnabled(target))
 	endRecoveries(target)
