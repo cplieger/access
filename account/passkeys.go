@@ -243,7 +243,7 @@ func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal,
 		rot   rotated
 		shown access.Secret
 	)
-	err = s.issuingChange(ctx, by(As(p)), sess, false, func(tx Tx, j *journal, code *issuable) error {
+	err = s.issuingChange(ctx, by(As(p)).within(s.recentAuth, r), sess, false, func(tx Tx, j *journal, code *issuable) error {
 		u, userErr := s.addAuthorityIn(ctx, tx, r, p, entry.proof)
 		if userErr != nil {
 			return userErr
@@ -501,10 +501,9 @@ func (s *Service) RenamePasskey(ctx context.Context, p access.Principal, id int6
 	if err != nil {
 		return err
 	}
-	if err = s.store.RenamePasskey(ctx, access.PasskeyRef{ID: id, UserID: p.User.ID}, name); err != nil {
-		return answer(refusedBy(err, ErrNotFound))
-	}
-	return nil
+	return s.change(ctx, by(As(p)), func(tx Tx, _ *journal) error {
+		return refusedBy(tx.RenamePasskey(ctx, access.PasskeyRef{ID: id, UserID: p.User.ID}, name), ErrNotFound)
+	})
 }
 
 // RemovePasskey removes p's own passkey id, for a full session within
@@ -539,7 +538,7 @@ func (s *Service) RemovePasskey(ctx context.Context, c Client, p access.Principa
 		}
 	}
 	defer pr.cancel()
-	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
+	err = s.change(ctx, by(As(p)).within(s.recentAuth, r), func(tx Tx, j *journal) error {
 		return s.removePasskeyIn(ctx, tx, j, r, p, gone, held, &pr, rm.EndOtherSessions)
 	})
 	pr.settle(err)

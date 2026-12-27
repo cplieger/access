@@ -142,7 +142,7 @@ func (s *Service) expireRegistrations(ctx context.Context, waiting []access.User
 // approval or a delete since the read leaves it alone.
 func (s *Service) expireRegistration(ctx context.Context, userID int64, cutoff time.Time) (bool, error) {
 	var gone bool
-	err := s.change(ctx, origin{}, func(tx Tx, j *journal) error {
+	err := s.changeFrom(ctx, source{}, func(tx Tx, j *journal) error {
 		gone = false
 		u, found, err := tx.UserByID(ctx, userID)
 		if err != nil || !found || !u.WaitingApproval || u.Enabled || !u.CreatedAt.Before(cutoff) {
@@ -236,7 +236,7 @@ func (s *Service) sweepFailures(ctx context.Context) error {
 	if s.hooks.failureSweep != nil {
 		s.hooks.failureSweep(ctx)
 	}
-	err := s.change(ctx, origin{}, func(tx Tx, j *journal) error {
+	err := s.changeFrom(ctx, source{}, func(tx Tx, j *journal) error {
 		users, err := tx.ListUsers(ctx)
 		if err != nil {
 			return err
@@ -367,7 +367,7 @@ var errFailureMoveUnconfirmed = errors.New("account: could not confirm the move 
 // store answered, else with access.ErrAuthBackend. The sweep prunes a
 // record whose old name is no user's.
 func (s *Service) moveFailureKeys(ctx context.Context) error {
-	err := s.change(ctx, origin{}, func(tx Tx, _ *journal) error {
+	err := s.changeFrom(ctx, source{}, func(tx Tx, _ *journal) error {
 		if _, moved, err := tx.AuthFailure(ctx, failureKeysMoved); err != nil || moved {
 			return err
 		}

@@ -72,7 +72,7 @@ func (s *Service) CreateAPIKey(ctx context.Context, a Actor, userID int64, in Ne
 		rot rotated
 	)
 	session := m.principal()
-	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
+	err = s.change(ctx, by(a).within(s.recentFullAuth, r), func(tx Tx, j *journal) error {
 		key, rot = *draft.Clone(), rotated{}
 		if mintErr := s.authorizeMint(ctx, tx, j, m, &key); mintErr != nil {
 			return mintErr
@@ -315,7 +315,7 @@ func (s *Service) RenameAPIKey(ctx context.Context, p access.Principal, id int64
 		return textErr
 	}
 	ref, now := access.KeyRef{ID: id, UserID: p.User.ID}, s.now()
-	return s.update(ctx, func(tx Tx) error {
+	return s.change(ctx, by(As(p)), func(tx Tx, _ *journal) error {
 		if err := s.ownKeysIn(ctx, tx, p, s.keyAuthority); err != nil {
 			return err
 		}

@@ -582,6 +582,7 @@ func TestRevokeDeletesIssuedTokens(t *testing.T) {
 			pr := f.sessionPrincipal(t, admin, time.Now())
 			if expired {
 				clock.add(2 * time.Hour)
+				pr = f.sessionPrincipalAt(t, admin, clock.now(), clock.now())
 				keys, err := f.svc.APIKeys(t.Context(), pr)
 				if err != nil || len(keys) != 4 {
 					t.Fatalf("APIKeys after expiry = %d, %v; want the expired keys still listed", len(keys), err)

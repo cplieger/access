@@ -336,6 +336,36 @@ func (v vanishing) WebAuthnSignals(ctx context.Context, p access.Principal) (jso
 	return v.accountAPI.WebAuthnSignals(ctx, p)
 }
 
+func (v vanishing) RenamePasskey(ctx context.Context, p access.Principal, id int64, name string) error {
+	v.drop(ctx, p)
+	return v.accountAPI.RenamePasskey(ctx, p, id, name)
+}
+
+func (v vanishing) RenameSession(ctx context.Context, p access.Principal, in account.SessionLabel) error {
+	v.drop(ctx, p)
+	return v.accountAPI.RenameSession(ctx, p, in)
+}
+
+func (v vanishing) RevokeSession(ctx context.Context, p access.Principal, id string) error {
+	v.drop(ctx, p)
+	return v.accountAPI.RevokeSession(ctx, p, id)
+}
+
+func (v vanishing) RevokeOtherSessions(ctx context.Context, p access.Principal) error {
+	v.drop(ctx, p)
+	return v.accountAPI.RevokeOtherSessions(ctx, p)
+}
+
+func (v vanishing) RenameAPIKey(ctx context.Context, p access.Principal, id int64, label string) error {
+	v.drop(ctx, p)
+	return v.accountAPI.RenameAPIKey(ctx, p, id, label)
+}
+
+func (v vanishing) RevokeAPIKey(ctx context.Context, p access.Principal, id int64) error {
+	v.drop(ctx, p)
+	return v.accountAPI.RevokeAPIKey(ctx, p, id)
+}
+
 // ending deletes the caller's session before each operation it wraps runs,
 // so the operation's rotation finds it gone.
 type ending struct {

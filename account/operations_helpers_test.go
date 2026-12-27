@@ -65,6 +65,7 @@ type worldOptions struct {
 	rules   func(*account.Rules)    // edits the world's rules
 	limiter func(*ratelimit.Config) // edits the permissive limits
 	hooks   account.Hooks           // the Service's test hooks
+	now     func() time.Time        // the Service's clock; the real one when nil
 	scoped  bool                    // the three key scopes configured
 	empty   bool                    // no user stored
 }
@@ -86,6 +87,9 @@ func newOpWorld(t *testing.T, o worldOptions) *opWorld {
 		c.TOTP = account.TOTPConfig{Sealer: w.sealer, Issuer: testIssuer}
 		if o.policy != nil {
 			c.Policy = o.policy
+		}
+		if o.now != nil {
+			c.Now = o.now
 		}
 	}}
 	if o.scoped {

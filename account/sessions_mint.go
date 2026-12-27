@@ -402,7 +402,7 @@ func accountKey(u *access.User) ratelimit.Account {
 // op.announce's entries with no session. store's errSecondFactorApplied
 // rolls the change back and answers as refused.
 func (s *Service) writeSession(ctx context.Context, r opRules, c Client, op *sessionOp, d *draft, full error) (user *access.User, entry *pending, refused, err error) {
-	err = s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
+	err = s.changeFrom(ctx, from(c), func(tx Tx, j *journal) error {
 		user, entry, refused = nil, nil, nil
 		u, inErr := op.in(tx)
 		if inErr != nil || u == nil {

@@ -753,7 +753,7 @@ func (s *Service) UnlinkOIDC(ctx context.Context, p access.Principal) error {
 		return err
 	}
 	gone := credential{method: access.MethodOIDC}
-	return s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
+	return s.change(ctx, by(As(p)).within(s.recentAuth, r), func(tx Tx, j *journal) error {
 		u, userErr := ownUserIn(ctx, tx, p)
 		if userErr != nil {
 			return userErr

@@ -54,10 +54,9 @@ func (s *Service) RenameSession(ctx context.Context, p access.Principal, in Sess
 	if err != nil {
 		return err
 	}
-	if err = s.store.UpdateSessionLabel(ctx, access.SessionRef{ID: in.ID, UserID: p.User.ID}, label); err != nil {
-		return answer(refusedBy(err, ErrNotFound))
-	}
-	return nil
+	return s.change(ctx, by(As(p)), func(tx Tx, _ *journal) error {
+		return refusedBy(tx.UpdateSessionLabel(ctx, access.SessionRef{ID: in.ID, UserID: p.User.ID}, label), ErrNotFound)
+	})
 }
 
 // RevokeSession ends one of p's own sessions, the current one included,
@@ -94,7 +93,7 @@ func (s *Service) RevokeOtherSessions(ctx context.Context, p access.Principal) e
 	if authErr := s.recentAuth(r, p); authErr != nil {
 		return authErr
 	}
-	return s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
+	return s.change(ctx, by(As(p)).within(s.recentAuth, r), func(tx Tx, j *journal) error {
 		return s.endOtherSessionsIn(ctx, tx, j, p)
 	})
 }
@@ -120,7 +119,7 @@ func (s *Service) Logout(ctx context.Context, tokenHash access.Hash) error {
 	if tokenHash.IsZero() {
 		return nil
 	}
-	return s.change(ctx, origin{}, func(tx Tx, j *journal) error {
+	return s.changeFrom(ctx, source{}, func(tx Tx, j *journal) error {
 		sess, found, err := sessionByHash(ctx, tx, tokenHash)
 		if err != nil || !found {
 			return err

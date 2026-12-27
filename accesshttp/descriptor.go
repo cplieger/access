@@ -570,6 +570,7 @@ var opAnswers = map[string]answers{
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeInvalidBody, ReasonSecondFactorProofRequired),
 	"RenamePasskey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
+		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeInvalidBody, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonTooLong)),
 	"RemovePasskey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound, access.CodeRateLimited, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodePasskeysUnavailable, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled).
 		with(access.CodeSessionExpired, ReasonSessionGone).
@@ -580,9 +581,12 @@ var opAnswers = map[string]answers{
 		with(access.CodeSessionExpired, ReasonSessionGone),
 	"Sessions": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable),
 	"RenameSession": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
+		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeInvalidBody, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonTooLong)),
-	"RevokeSession":       none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound),
-	"RevokeOtherSessions": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable),
+	"RevokeSession": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
+		with(access.CodeSessionExpired, ReasonSessionGone),
+	"RevokeOtherSessions": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
+		with(access.CodeSessionExpired, ReasonSessionGone),
 	"APIKeys": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
 	"CreateAPIKey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeUnknownScope, access.CodeKeyLabelTaken).
@@ -591,6 +595,7 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden, account.ReasonExpiryAfterParent, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonLineageTooDeep, account.ReasonOtherUser, account.ReasonPermissionNotAdmin, account.ReasonScopesNotSubset, account.ReasonTargetNotEligible).
 		with(access.CodeInvalidBody, ReasonExpiryInvalid, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonEmpty), textReason(account.TextFieldLabel, account.ReasonTooLong)),
 	"RenameAPIKey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound, access.CodeKeyLabelTaken).
+		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent).
 		with(access.CodeInvalidBody, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonEmpty), textReason(account.TextFieldLabel, account.ReasonTooLong)),
 	"RotateAPIKey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
@@ -598,6 +603,7 @@ var opAnswers = map[string]answers{
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
 		open(access.CodeForbidden, account.ReasonKeyExpired),
 	"RevokeAPIKey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
+		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
 	"Users": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		open(access.CodeForbidden),
