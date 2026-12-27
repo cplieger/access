@@ -721,7 +721,7 @@ type AdminUsersQuery struct {
 }
 
 // AdminSecurityLogQuery is authAdminSecurityLog's query. Kinds is one
-// repeated key per kind (kinds=a&kinds=b), OldestFirst is "true" or absent,
+// repeated key per kind (kinds=a&kinds=b), OldestFirst is "true" or "false",
 // and every other key is a positive decimal that appears at most once.
 type AdminSecurityLogQuery struct {
 	Kinds       []string `json:"kinds,omitempty"`        // LogFilter.Kinds

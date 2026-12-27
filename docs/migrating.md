@@ -4,6 +4,14 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Small changes to access's routes
+
+- `accesshttp.Config.Answering` takes a third argument, `changed`: true for the person a sign-in signed in and for nobody after a sign-out, false for the person of the session a request carries. It is called for a session access refuses too, such as one whose sign-in is no longer recent.
+- The route that links a waiting identity with an admin's temporary password (`authOIDCLinkByAdmin`) is now `POST {prefix}/oidc/pending/link-by-admin`. Bring server and page out together.
+- The security log takes `oldest_first=false` as well as `true`.
+- A hook's refusal keeps the `Fields` of its `*access.Error`.
+- `accesshttp.Descriptor` has `SetsSession`, which says that a success may set or clear the session cookie.
+
 ## Settings and temporary passwords that lock an owner out are refused
 
 An owner signs in with a password while the identity provider or the proxy is down. Some settings left no owner that way, and a temporary password could clear an owner's account and lead nowhere.
