@@ -107,7 +107,7 @@ func TestEndHoldsNeverWaits(t *testing.T) {
 		t.Fatal("EndHolds still running 10 seconds on, its handler busy elsewhere")
 	}
 	wantEndedByApp(t, "the busy handler's hold", held)
-	mustHold(t, a, p)
+	mustHold(t, a, mustAuthenticate(t, a, withSession(bearerRequest(""), f.session)))
 }
 
 // TestHoldRegistrationRacesEnd checks rule 2.10's guarantee that a hold
