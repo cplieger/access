@@ -65,7 +65,7 @@ func (s *Service) sessionCallback(ctx context.Context, r *opRules, c Client, p a
 // as its session's, and answers ErrNotAdmitted; a session gone since the
 // begin is ErrSessionGone.
 func (s *Service) refuseSessionFlow(ctx context.Context, c Client, flow *wiring.OIDCFlow) error {
-	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
+	err := s.changeFrom(ctx, from(c), func(tx Tx, j *journal) error {
 		u, sess, err := s.flowSession(ctx, tx, *flow)
 		if err != nil {
 			return err
@@ -128,7 +128,7 @@ func (s *Service) proofSession(ctx context.Context, tx Tx, proof *sessionProof, 
 // address.
 func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) {
 	var l linked
-	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
+	err := s.changeFrom(ctx, from(c), func(tx Tx, j *journal) error {
 		r, err := s.admittedIn(begun.oidc.Binding, admitsClaims(proof.claims))
 		if err != nil {
 			return err
@@ -167,7 +167,7 @@ func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, ha
 		user *access.User
 		rot  rotated
 	)
-	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
+	err := s.changeFrom(ctx, from(c), func(tx Tx, j *journal) error {
 		r, err := s.admittedIn(begun.oidc.Binding, admitsClaims(proof.claims))
 		if err != nil {
 			return err

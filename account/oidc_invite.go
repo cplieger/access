@@ -47,7 +47,7 @@ func (s *Service) inviteAuthorized(ctx context.Context, hash access.Hash) error 
 // change (refuseIdentityIn) and answers ErrNotAdmitted: the one answer of
 // every denial, whatever the store holds for id.
 func (s *Service) refuseIdentity(ctx context.Context, c Client, id access.OIDCIdentity) error {
-	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
+	err := s.changeFrom(ctx, from(c), func(tx Tx, j *journal) error {
 		return s.refuseIdentityIn(ctx, tx, j, id)
 	})
 	if err != nil {

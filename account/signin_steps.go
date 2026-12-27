@@ -240,7 +240,7 @@ func (s *Service) stepAnswered(ctx context.Context, c Client, ticket access.Secr
 	if ce, ok := errors.AsType[*CodeError](err); ok {
 		detail = ce.Reason
 	}
-	logErr := s.change(ctx, byClient(Actor{}, c), func(_ Tx, j *journal) error {
+	logErr := s.changeFrom(ctx, from(c), func(_ Tx, j *journal) error {
 		j.addDetail(Event{Kind: EventSecondFactorFailed, At: s.now(), UserID: entry.user.ID, Method: m}, detail)
 		return nil
 	})

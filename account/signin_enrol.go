@@ -112,7 +112,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 	}
 	permit.handOff()
 	var refused error
-	clearErr := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
+	clearErr := s.changeFrom(ctx, from(c), func(tx Tx, j *journal) error {
 		var clearErr error
 		refused, clearErr = s.clearRecoveryIn(ctx, tx, j, r, entry, &m, ref)
 		return clearErr

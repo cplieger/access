@@ -12,12 +12,24 @@ import (
 	"github.com/cplieger/access"
 )
 
-// origin is who makes a logged change and from which address. userAgent
-// is the anonymous client's, which an entry with no actor session shows.
-type origin struct {
-	ip        netip.Addr
+// source is where a change comes from. userAgent is the anonymous
+// client's, which an entry with no actor session shows.
+type source struct {
 	userAgent string
-	actor     Actor
+	ip        netip.Addr
+}
+
+// from is c's source.
+func from(c Client) source {
+	return source{ip: c.IP(), userAgent: sanitizeUserAgent(c.UserAgent)}
+}
+
+// origin is who makes a change, and its source. recent, when set, is the
+// recent sign-in the change asks of a session actor.
+type origin struct {
+	source
+	recent func(access.Principal) error
+	actor  Actor
 }
 
 // by is a change a makes, from its principal's request address.
@@ -31,7 +43,15 @@ func by(a Actor) origin {
 
 // byClient is a change a makes from c's address.
 func byClient(a Actor, c Client) origin {
-	return origin{actor: a, ip: c.IP(), userAgent: sanitizeUserAgent(c.UserAgent)}
+	return origin{actor: a, source: from(c)}
+}
+
+// within is o for a change that asks for the sign-in recent (recentAuth or
+// recentFullAuth) admits: the one passed before the change can run out while
+// it waits for the store.
+func (o origin) within(recent func(opRules, access.Principal) error, r opRules) origin {
+	o.recent = func(p access.Principal) error { return recent(r, p) }
+	return o
 }
 
 // shown is an actor's display data, as an entry snapshots it.
@@ -45,26 +65,39 @@ type journal struct {
 	sessions map[string]shown
 	keys     map[int64]shown
 	made     *shown // the session the run created; nil for none
-	ua       string // the origin's userAgent
+	ua       string // the source's userAgent
 	entries  []LogEntry
 }
 
-// change runs fn in one Store.Update as a logged change made by o. Each run
-// caches o's actor record before fn writes; when fn returns nil it appends
+// change is changeFrom for a change o's actor makes. Each run first reads a
+// session actor's live session: one ended or given a new token since the
+// request was verified, or of a user disabled or deleted since, is
+// ErrSessionGone, and then a sign-in
+// o.recent no longer admits is its refusal. Either authorises no write.
+func (s *Service) change(ctx context.Context, o origin, fn func(tx Tx, j *journal) error) error {
+	return s.changeFrom(ctx, o.source, func(tx Tx, j *journal) error {
+		if err := j.admitSession(ctx, tx, o); err != nil {
+			return err
+		}
+		return fn(tx, j)
+	})
+}
+
+// changeFrom runs fn in one Store.Update as a change that names no actor of
+// its own: a sign-in, a sign-out or a sweep. A provider's callback for a
+// signed-in person uses it too and reads their session in fn (proofSession,
+// flowSession). When fn returns nil it appends
 // fn's entries through the same tx in add order, each snapshot resolved only
 // then, and trims their classes to their caps, so a delete in fn never
 // blanks an actor and the order of add and created inside fn does not
 // matter. After the commit it dispatches each entry's Event, Seq set, in Seq
 // order. An append or trim error rolls the change back and is answered like
 // any store error.
-func (s *Service) change(ctx context.Context, o origin, fn func(tx Tx, j *journal) error) error {
+func (s *Service) changeFrom(ctx context.Context, src source, fn func(tx Tx, j *journal) error) error {
 	j := &journal{s: s}
 	err := s.update(ctx, func(tx Tx) error {
-		j.reset(o.ip)
-		j.ua = o.userAgent
-		if err := j.cacheActor(ctx, tx, o.actor); err != nil {
-			return err
-		}
+		j.reset(src.ip)
+		j.ua = src.userAgent
 		if err := fn(tx, j); err != nil {
 			return err
 		}
@@ -82,8 +115,29 @@ func (j *journal) reset(ip netip.Addr) {
 	j.made, j.entries, j.ip = nil, nil, ip
 }
 
-// cacheActor caches a session actor's record before fn runs, as empty when
-// the session is already gone; a key actor's is cached by currentKeyActor.
+// admitSession caches a session actor's record as ownSessionIn finds it,
+// and answers its refusal, then o.recent's. Any other actor passes: a key's
+// authority is currentKeyActor's.
+func (j *journal) admitSession(ctx context.Context, tx Tx, o origin) error {
+	p, ok := o.actor.Principal()
+	if !ok || !p.IsSession() {
+		return nil
+	}
+	_, sess, err := j.s.ownSessionIn(ctx, tx, p)
+	if err != nil {
+		return err
+	}
+	if o.recent != nil {
+		if authErr := o.recent(p); authErr != nil {
+			return refuse(authErr)
+		}
+	}
+	j.actorSession(sess)
+	return nil
+}
+
+// cacheActor caches a session actor's record for AppendLog, as empty when
+// the session is already gone: an app's own change needs no live session.
 func (j *journal) cacheActor(ctx context.Context, tx Tx, a Actor) error {
 	u, ok := a.user()
 	if !ok || a.principal.SessionID == "" {

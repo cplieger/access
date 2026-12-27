@@ -353,7 +353,7 @@ func TestRotateAPIKey(t *testing.T) {
 		t.Parallel()
 		w := newRotWorld(t, nil)
 		w.clock.add(49 * time.Hour)
-		late := w.f.sessionPrincipal(t, w.alice, w.clock.now())
+		late := w.f.sessionPrincipalAt(t, w.alice, w.clock.now(), w.clock.now())
 		for name, a := range map[string]account.Actor{"session": account.As(late), "out_of_band": account.OutOfBand("admin socket")} {
 			t.Run(name, func(t *testing.T) {
 				_, err := w.f.svc.RotateAPIKey(t.Context(), a, w.key.Key.ID)

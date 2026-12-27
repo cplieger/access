@@ -214,7 +214,13 @@ func mustOwner(t *testing.T, s account.Store, name string) *access.User {
 // the principal the Authenticator grants for it.
 func (f *fixture) sessionPrincipal(t *testing.T, u *access.User, authTime time.Time) access.Principal {
 	t.Helper()
-	now := time.Now()
+	return f.sessionPrincipalAt(t, u, time.Now(), authTime)
+}
+
+// sessionPrincipalAt is sessionPrincipal for a session last used at now, the
+// Service's own clock where the test moves it.
+func (f *fixture) sessionPrincipalAt(t testing.TB, u *access.User, now, authTime time.Time) access.Principal {
+	t.Helper()
 	sess := &access.Session{
 		ID: newSessionID(t), UserID: u.ID,
 		AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: authTime,

@@ -4,6 +4,15 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Every change is refused once its session has ended
+
+A change a person makes to their own account now reads their session and user again inside its own write, as an admin's change already does. Before, a request sent just before the session was ended, or before the person was disabled, could still finish after it.
+
+- `UpdateProfile`, `UnlinkOIDC`, `RenamePasskey`, `RenameSession`, `RevokeSession`, `RevokeOtherSessions`, `RenameAPIKey` and `RevokeAPIKey` answer `account.ErrSessionGone` and write nothing when the session has ended, expired or been given a new token by another request, or the user is disabled or deleted.
+- The routes `authPasskeyRename`, `authSessionRename`, `authSessionRevoke`, `authSessionsRevokeOthers`, `authKeyRename` and `authKeyRevoke` can now answer `auth_session_expired` with reason `session_gone`. A client that labels each route's codes adds it. The other routes list it already.
+- Every change that asks for a recent sign-in now checks inside its write that it is still recent: setting, changing or removing a password, adding or removing a passkey, enrolling an authenticator app or removing one the app no longer reads, a new recovery code, `UnlinkOIDC`, `RevokeOtherSessions`, and an API key's creation and rotation, which ask for a full sign-in. If not, it answers `access.ErrRecentAuthRequired`, as it already does before the write.
+- A test that calls one of these methods with a principal it built itself signs that user in first, so the store holds the session.
+
 ## An access/fleet guard without its own rule passes a scope only to admins
 
 This is `access/fleet`, a module with a version of its own: raise its pin as well as the root module's. `fleet.Config.Allow` left nil now decides as `gate.Config.Allow` does since the version before. It passes a row's `Scope` to an admin's session, and to an admin's key that holds it. It used to pass every user's session on every scope, and every API key holding the scope.

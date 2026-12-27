@@ -638,13 +638,16 @@ func TestLogActorSnapshot(t *testing.T) {
 		t.Parallel()
 		w := newOpWorld(t, worldOptions{})
 		p := labeledPrincipal(t, w.fixture, w.root, access.MethodPassword)
-		other := putSession(t, w.mem, liveSession(t, w.root))
 		if err := w.mem.DeleteSession(t.Context(), access.SessionRef{ID: p.SessionID, UserID: w.root.ID}); err != nil {
 			t.Fatalf("DeleteSession: %v", err)
 		}
 		mark := logOf(t, w.mem)
-		if err := w.svc.RevokeSession(t.Context(), p, other.ID); err != nil {
-			t.Fatalf("RevokeSession = %v", err)
+		err := w.mem.Update(t.Context(), func(tx account.Tx) error {
+			_, err := w.svc.AppendLog(t.Context(), tx, account.AppEntry{Kind: "app.x", Actor: account.As(p)})
+			return err
+		})
+		if err != nil {
+			t.Fatalf("AppendLog = %v", err)
 		}
 		entries := logSince(t, w.mem, mark)
 		if len(entries) != 1 || shownOf(&entries[0]) != (shown{}) || entries[0].Event.Actor.SessionID != p.SessionID {

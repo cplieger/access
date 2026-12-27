@@ -63,7 +63,7 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 		ch    credentialChange
 		shown access.Secret
 	)
-	err = s.issuingChange(ctx, byClient(As(p), c), sess, false, func(tx Tx, j *journal, code *issuable) error {
+	err = s.issuingChange(ctx, byClient(As(p), c).within(s.recentAuth, r), sess, false, func(tx Tx, j *journal, code *issuable) error {
 		u, found, readErr := tx.UserByID(ctx, p.User.ID)
 		switch {
 		case readErr != nil:
@@ -116,7 +116,7 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 		return Issued{}, s.settleVerified(ctx, byClient(As(p), c), p, a, err)
 	}
 	var ch credentialChange
-	err = s.change(ctx, byClient(As(p), c), func(tx Tx, j *journal) error {
+	err = s.change(ctx, byClient(As(p), c).within(s.recentAuth, r), func(tx Tx, j *journal) error {
 		u, cleared, commitErr := commitVerified(ctx, tx, a)
 		if commitErr != nil {
 			return commitErr
@@ -210,7 +210,7 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 		return Issued{}, verifyErr
 	}
 	var rot rotated
-	err = s.change(ctx, byClient(As(p), c), func(tx Tx, j *journal) error {
+	err = s.change(ctx, byClient(As(p), c).within(s.recentAuth, r), func(tx Tx, j *journal) error {
 		var removeErr error
 		rot, removeErr = s.removePasswordIn(ctx, tx, j, r, a, p)
 		return removeErr
