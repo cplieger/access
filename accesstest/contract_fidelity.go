@@ -24,6 +24,17 @@ func (c *contract) fidelity(t *testing.T) {
 		s := c.store(t)
 		checkFidelity(t, writeFilled(t, s), s)
 	})
+	t.Run("write_read_in_update", func(t *testing.T) {
+		s := c.store(t)
+		written := writeFilled(t, s)
+		check(t, "Update", s.Update(t.Context(), func(tx account.Tx) error {
+			checkFidelity(t, written, struct {
+				account.Store
+				account.Tx
+			}{s, tx})
+			return nil
+		}))
+	})
 	t.Run("update_read", func(t *testing.T) {
 		s, ctx := c.store(t), t.Context()
 		f := &filler{t: t}
@@ -154,7 +165,7 @@ type fidelityRecords struct {
 // writeFilled writes one filled record of each type through its SPI write
 // and returns each as read back must show it: the store's assigned IDs and
 // the LineageIDs append included.
-func writeFilled(t *testing.T, s account.Store) *fidelityRecords {
+func writeFilled(t *testing.T, s DirectStore) *fidelityRecords {
 	t.Helper()
 	ctx, f := t.Context(), &filler{t: t}
 	r := &fidelityRecords{}
@@ -206,7 +217,7 @@ func check(t *testing.T, what string, err error) {
 
 // checkFidelity reads each record of w back from s through its by-key read
 // and fails on the first field that differs, by its path.
-func checkFidelity(t *testing.T, w *fidelityRecords, s account.Store) {
+func checkFidelity(t *testing.T, w *fidelityRecords, s DirectStore) {
 	t.Helper()
 	ctx := t.Context()
 	user, _, err := s.UserByID(ctx, w.user.ID)

@@ -194,13 +194,15 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 		return Issued{}, err
 	}
 	gone := credential{method: access.MethodPassword}
-	if heldErr := answer(requireHeld(ctx, s.store, u, gone)); heldErr != nil {
-		return Issued{}, heldErr
-	}
-	if guardErr := answer(s.guardLastMethod(ctx, s.store, r, u, gone)); guardErr != nil {
-		return Issued{}, guardErr
-	}
-	if guardErr := answer(s.guardBreakGlass(ctx, s.store, r, u, gone.method)); guardErr != nil {
+	if guardErr := s.view(ctx, func(tx Tx) error {
+		if heldErr := requireHeld(ctx, tx, u, gone); heldErr != nil {
+			return heldErr
+		}
+		if guardErr := s.guardLastMethod(ctx, tx, r, u, gone); guardErr != nil {
+			return guardErr
+		}
+		return s.guardBreakGlass(ctx, tx, r, u, gone.method)
+	}); guardErr != nil {
 		return Issued{}, guardErr
 	}
 	res, err := s.ownCheck(c, p.User.ID)
@@ -299,10 +301,10 @@ func (s *Service) recentSession(r opRules, p access.Principal) (liveSession, err
 // ownUser reads p's user as stored; one deleted since p was verified is
 // ErrSessionGone.
 func (s *Service) ownUser(ctx context.Context, p access.Principal) (*access.User, error) {
-	u, found, err := s.store.UserByID(ctx, p.User.ID)
+	u, found, err := lookup(ctx, s, func(tx Tx) (*access.User, bool, error) { return tx.UserByID(ctx, p.User.ID) })
 	switch {
 	case err != nil:
-		return nil, storeErr(err)
+		return nil, err
 	case !found:
 		return nil, ErrSessionGone
 	}

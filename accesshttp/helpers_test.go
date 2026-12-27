@@ -32,7 +32,7 @@ const (
 // env is a Handler over a real Service on a MemStore, with what a test reads
 // back: every Error the ErrorWriter got, every AuditEvent and the logs.
 type env struct {
-	mem     *accesstest.MemStore
+	mem     accesstest.DirectStore
 	authn   *access.Authenticator
 	svc     *account.Service
 	h       *Handler
@@ -67,12 +67,12 @@ type envOptions struct {
 	// wrap substitutes the account the Handler calls.
 	wrap func(e *env, s *account.Service) accountAPI
 	// store wraps the MemStore both the Authenticator and the Service use.
-	store func(*accesstest.MemStore) account.Store
+	store func(accesstest.DirectStore) account.Store
 	// handler edits the Handler's config last, after writer.
 	handler func(*Config)
 	// mem is the MemStore, a new one when nil, so a rebuilt env can share
 	// an earlier env's store.
-	mem *accesstest.MemStore
+	mem accesstest.DirectStore
 	// passkeys sets the relying party for testOrigin.
 	passkeys bool
 	// totp wires TOTP with env.sealer.
@@ -146,7 +146,7 @@ func newEnv(t testing.TB, o envOptions) *env {
 	t.Helper()
 	e := &env{mem: o.mem, errs: &recorded[access.Error]{}, audits: &recorded[access.AuditEvent]{}}
 	if e.mem == nil {
-		e.mem = accesstest.NewMemStore()
+		e.mem = accesstest.Direct(accesstest.NewMemStore())
 	}
 	var store account.Store = e.mem
 	if o.store != nil {
@@ -156,7 +156,7 @@ func newEnv(t testing.TB, o envOptions) *env {
 	if o.authn != nil {
 		o.authn(e, &acfg)
 	}
-	authn, err := access.New(store, acfg)
+	authn, err := access.New(account.AuthStore(store), acfg)
 	if err != nil {
 		t.Fatalf("access.New: %v", err)
 	}

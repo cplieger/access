@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -217,15 +218,15 @@ func TestTicketFate(t *testing.T) {
 			return ownerDraft(t, &fakeOwner{codes: lifecycleCodes})
 		}, func(t *testing.T, w *fateWorld) stepped {
 			var asked atomic.Bool
-			defer w.refusing(func(_ context.Context, tx account.Tx, u *access.User, m access.Method) bool {
-				if _, store := tx.(account.Store); m == access.MethodPasskey && store && u.ID == 0 {
+			defer w.refusing(func(_ context.Context, _ account.Tx, u *access.User, m access.Method) bool {
+				if m == access.MethodPasskey && u.ID == 0 {
 					asked.Store(true)
 				}
 				return m != access.MethodPasskey
 			})()
 			_, err := w.f.svc.PendingPasskeyBegin(t.Context(), w.c, w.ticket)
 			if !asked.Load() {
-				t.Error("the begin asked MethodUsable about no would-be account through the Store")
+				t.Error("the begin asked MethodUsable about no would-be account")
 			}
 			return stepped{err: err}
 		}, is(account.ErrPasskeysUnavailable), keep},
@@ -582,8 +583,8 @@ func (w *fateWorld) refusing(mu func(context.Context, account.Tx, *access.User, 
 // inside an Update only, so a step refused by it checked the rules in its
 // own write, not before.
 func refusePasskeysInUpdate(_ context.Context, tx account.Tx, _ *access.User, m access.Method) bool {
-	_, store := tx.(account.Store)
-	return store || m != access.MethodPasskey
+	view := fmt.Sprintf("%T", tx) == "accesstest.readTx"
+	return view || m != access.MethodPasskey
 }
 
 func (w *fateWorld) heldByAnother(t *testing.T) {

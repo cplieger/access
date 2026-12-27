@@ -291,20 +291,22 @@ func (s *Service) inviteChecks(ctx context.Context, r opRules, in AcceptInvite) 
 // and one whose name a user holds are each access.ErrTokenInvalid, so the
 // answer never tells a taken name from a spent invite (ASVS 5.0 V6.3.8).
 func (s *Service) liveInvite(ctx context.Context, hash access.Hash) (access.OneTimeToken, error) {
-	invite, err := s.peekTokenHash(ctx, hash, access.PurposeInvite)
-	if err != nil {
-		return access.OneTimeToken{}, err
-	}
-	if invite.Username == "" {
-		return access.OneTimeToken{}, access.ErrTokenInvalid
-	}
-	switch _, held, nameErr := userByName(ctx, s.store, invite.Username); {
-	case nameErr != nil:
-		return access.OneTimeToken{}, storeErr(nameErr)
-	case held:
-		return access.OneTimeToken{}, access.ErrTokenInvalid
-	}
-	return invite, nil
+	return read(ctx, s, func(tx Tx) (access.OneTimeToken, error) {
+		invite, found, err := tx.OneTimeTokenByHash(ctx, hash)
+		switch {
+		case err != nil:
+			return access.OneTimeToken{}, err
+		case !found || !invite.Hash.Equal(hash) || invite.Purpose != access.PurposeInvite || !invite.ExpiresAt.After(s.now()) || invite.Username == "":
+			return access.OneTimeToken{}, refuse(access.ErrTokenInvalid)
+		}
+		switch _, held, nameErr := userByName(ctx, tx, invite.Username); {
+		case nameErr != nil:
+			return access.OneTimeToken{}, nameErr
+		case held:
+			return access.OneTimeToken{}, refuse(access.ErrTokenInvalid)
+		}
+		return invite, nil
+	})
 }
 
 // accepted is what an acceptance's Update did: the user, the re-read
@@ -367,19 +369,6 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 		return nil
 	}
 	return s.attribute(ctx, tx, acc.user.ID, access.AttributionInviteAccepted, acc.issuer)
-}
-
-// peekTokenHash reads the token stored under hash without consuming it: an
-// absent, expired or other-purpose token is access.ErrTokenInvalid.
-func (s *Service) peekTokenHash(ctx context.Context, hash access.Hash, purpose access.TokenPurpose) (access.OneTimeToken, error) {
-	tok, found, err := s.store.OneTimeTokenByHash(ctx, hash)
-	if err != nil {
-		return access.OneTimeToken{}, storeErr(err)
-	}
-	if !found || !tok.Hash.Equal(hash) || tok.Purpose != purpose || !tok.ExpiresAt.After(s.now()) {
-		return access.OneTimeToken{}, access.ErrTokenInvalid
-	}
-	return tok, nil
 }
 
 // tokenIssuer re-checks the issuer keyID of a key-issued token inside the

@@ -226,10 +226,10 @@ func (s *Service) oidcRecover(ctx context.Context, r opRules, c Client, claims w
 	if !admitted {
 		return oidcResult{}, s.refuseIdentity(ctx, c, claims.Identity)
 	}
-	_, linked, err := userByOIDC(ctx, s.store, claims.Identity)
+	_, linked, err := lookup(ctx, s, func(tx Tx) (*access.User, bool, error) { return userByOIDC(ctx, tx, claims.Identity) })
 	switch {
 	case err != nil:
-		return oidcResult{}, storeErr(err)
+		return oidcResult{}, err
 	case linked:
 		return oidcResult{}, ErrOIDCIdentityTaken
 	}

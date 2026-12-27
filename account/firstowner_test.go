@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/errcode"
@@ -41,7 +42,7 @@ type ownerCall struct {
 func (o *fakeOwner) OwnerCodes() []errcode.Code { return o.codes }
 
 func (o *fakeOwner) Owner(ctx context.Context, choice []byte, commit func(context.Context) (string, error)) error {
-	n, err := o.store.UserCount(ctx)
+	n, err := accesstest.Direct(o.store).UserCount(ctx)
 	if err != nil {
 		return err
 	}
@@ -486,7 +487,7 @@ func TestCheckSetupTokenSpendsNothing(t *testing.T) {
 				t.Fatalf("wrong check %d = %t, %v; want false, nil", i, ok, err)
 			}
 		}
-		if _, err := f.svc.CheckSetupToken(t.Context(), localClient, wrong); !errors.Is(err, ratelimit.ErrRefused) {
+		if _, err := f.svc.CheckSetupToken(t.Context(), localClient, wrong); !errors.Is(err, ratelimit.ErrRefused) || errors.Is(err, access.ErrAuthBackend) {
 			t.Errorf("third wrong check = %v, want the IP limit's refusal", err)
 		}
 		other := localClient
@@ -521,7 +522,7 @@ func TestCheckSetupTokenSpendsNothing(t *testing.T) {
 		f := newFixture(t, options{})
 		plain := localClient
 		plain.Secure = false
-		if _, err := f.svc.CheckSetupToken(t.Context(), plain, setupToken(t, f.svc)); !errors.Is(err, access.ErrHTTPSRequired) {
+		if _, err := f.svc.CheckSetupToken(t.Context(), plain, setupToken(t, f.svc)); !errors.Is(err, access.ErrHTTPSRequired) || errors.Is(err, access.ErrAuthBackend) {
 			t.Errorf("plain check = %v, want access.ErrHTTPSRequired", err)
 		}
 	})

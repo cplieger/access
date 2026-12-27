@@ -36,7 +36,7 @@ type foreignStore struct {
 	panicTokens atomic.Bool // the next token cleanup panics
 	failUpdates atomic.Bool // every Update rolls back, answering errForeign
 	failDeletes atomic.Bool // likewise each Update deleting a temporary password
-	failSweeps  atomic.Bool // every sweep call outside an Update fails, answering errForeign
+	failSweeps  atomic.Bool // every sweep call outside an Update, and its View read, fails with errForeign
 }
 
 // deleteSpy records whether its Update deleted a temporary password.
@@ -74,11 +74,21 @@ func (s *foreignStore) ClearRetiredAPIKeySecrets(ctx context.Context, now time.T
 	return s.Store.ClearRetiredAPIKeySecrets(ctx, now, limit)
 }
 
-func (s *foreignStore) UsersWaiting(ctx context.Context, limit int) ([]access.User, error) {
-	if s.failSweeps.Load() {
+func (s *foreignStore) View(ctx context.Context, fn func(account.Tx) error) error {
+	return s.Store.View(ctx, func(tx account.Tx) error { return fn(waitingFails{tx, s}) })
+}
+
+// waitingFails is a View's tx whose UsersWaiting fails under failSweeps.
+type waitingFails struct {
+	account.Tx
+	s *foreignStore
+}
+
+func (t waitingFails) UsersWaiting(ctx context.Context, limit int) ([]access.User, error) {
+	if t.s.failSweeps.Load() {
 		return nil, errForeign
 	}
-	return s.Store.UsersWaiting(ctx, limit)
+	return t.Tx.UsersWaiting(ctx, limit)
 }
 
 func (s *foreignStore) Update(ctx context.Context, fn func(account.Tx) error) error {

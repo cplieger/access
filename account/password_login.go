@@ -35,8 +35,8 @@ func (s *Service) nameAttempt(ctx context.Context, ip ratelimit.IP, device acces
 				held.Release()
 			}
 		}()
-		if u, _, err = userByName(ctx, s.store, canonical); err != nil {
-			return nil, 0, nil, nil, storeErr(err)
+		if u, _, err = lookup(ctx, s, func(tx Tx) (*access.User, bool, error) { return userByName(ctx, tx, canonical) }); err != nil {
+			return nil, 0, nil, nil, err
 		}
 	}
 	key := ratelimit.NameKey(canonical)
@@ -64,10 +64,10 @@ func (s *Service) knownBrowser(ctx context.Context, device access.Secret, canoni
 	if !ok {
 		return knownDevice{}, nil
 	}
-	u, found, err := s.store.UserByID(ctx, id)
+	u, found, err := lookup(ctx, s, func(tx Tx) (*access.User, bool, error) { return tx.UserByID(ctx, id) })
 	switch {
 	case err != nil:
-		return knownDevice{}, storeErr(err)
+		return knownDevice{}, err
 	case !found || u == nil || u.ID != id || u.Username != canonical || !u.Enabled:
 		return knownDevice{}, nil
 	}

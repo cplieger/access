@@ -188,7 +188,9 @@ func LeaveAllowance(s *Service, n int) {
 // FailureName is the failure-record name s gives what a person types as
 // canonical: its user's, or the name's when no user holds it.
 func FailureName(s *Service, canonical string) string {
-	u, found, err := userByName(context.Background(), s.store, canonical)
+	u, found, err := lookup(context.Background(), s, func(tx Tx) (*access.User, bool, error) {
+		return userByName(context.Background(), tx, canonical)
+	})
 	if err != nil {
 		panic(err)
 	}
@@ -211,14 +213,16 @@ func Attribute(ctx context.Context, s *Service, tx Tx, userID int64, action acce
 // RequireHeld runs the credential precondition for method (and the passkey
 // passkeyID names) on userID as the store holds it.
 func RequireHeld(ctx context.Context, s *Service, userID int64, method access.Method, passkeyID int64) error {
-	u, found, err := s.store.UserByID(ctx, userID)
-	switch {
-	case err != nil:
-		return err
-	case !found:
-		return ErrNotFound
-	}
-	return answer(requireHeld(ctx, s.store, u, credential{method: method, passkeyID: passkeyID}))
+	return s.view(ctx, func(tx Tx) error {
+		u, found, err := tx.UserByID(ctx, userID)
+		switch {
+		case err != nil:
+			return err
+		case !found:
+			return ErrNotFound
+		}
+		return requireHeld(ctx, tx, u, credential{method: method, passkeyID: passkeyID})
+	})
 }
 
 // RequireUserTarget is the admin-target rule.

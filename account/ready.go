@@ -24,14 +24,16 @@ func (s *Service) CheckSecondFactorReady(ctx context.Context, c Client, p access
 	if authErr := s.recentFullAuth(r, p); authErr != nil {
 		return authErr
 	}
-	u, err := s.ownUser(ctx, p)
-	if err != nil {
-		return err
-	}
-	ready, err := s.usableFactorHeld(ctx, s.store, r, u)
+	ready, err := read(ctx, s, func(tx Tx) (bool, error) {
+		u, readErr := ownUserIn(ctx, tx, p)
+		if readErr != nil {
+			return false, readErr
+		}
+		return s.usableFactorHeld(ctx, tx, r, u)
+	})
 	switch {
 	case err != nil:
-		return storeErr(err)
+		return err
 	case !ready:
 		return ErrEnableWithoutSecondFactor
 	}

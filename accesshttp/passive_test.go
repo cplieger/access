@@ -14,7 +14,7 @@ import (
 
 // activityCounting is an env whose store counts UpdateSessionActivity calls.
 func activityCounting(writes *atomic.Int64) envOptions {
-	return envOptions{store: func(m *accesstest.MemStore) account.Store {
+	return envOptions{store: func(m accesstest.DirectStore) account.Store {
 		cs := &countingStore{seen: func(_ context.Context, call string, _ bool) {
 			if call == "UpdateSessionActivity" {
 				writes.Add(1)

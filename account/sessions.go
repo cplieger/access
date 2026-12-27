@@ -25,9 +25,9 @@ func (s *Service) Sessions(ctx context.Context, p access.Principal) ([]access.Se
 	if _, err := requireSession(p); err != nil {
 		return nil, err
 	}
-	all, err := s.store.SessionsByUserID(ctx, p.User.ID)
+	all, err := read(ctx, s, func(tx Tx) ([]access.Session, error) { return tx.SessionsByUserID(ctx, p.User.ID) })
 	if err != nil {
-		return nil, storeErr(err)
+		return nil, err
 	}
 	timeouts, now := s.authn.Timeouts(), s.now()
 	live := slices.DeleteFunc(all, func(sess access.Session) bool {

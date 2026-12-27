@@ -326,13 +326,19 @@ func TestPrintingInventory(t *testing.T) {
 // the verifiers log their failed-write WARN.
 type failingActivity struct{ account.Store }
 
+func (s failingActivity) Update(ctx context.Context, fn func(account.Tx) error) error {
+	return s.Store.Update(ctx, func(tx account.Tx) error { return fn(failingActivityTx{tx}) })
+}
+
+type failingActivityTx struct{ account.Tx }
+
 var errActivityWrite = errors.New("activity write failed")
 
-func (failingActivity) UpdateSessionActivity(context.Context, access.Hash, access.SessionActivity) error {
+func (failingActivityTx) UpdateSessionActivity(context.Context, access.Hash, access.SessionActivity) error {
 	return errActivityWrite
 }
 
-func (failingActivity) TouchAPIKey(context.Context, int64, access.Hash, time.Time) error {
+func (failingActivityTx) TouchAPIKey(context.Context, int64, access.Hash, time.Time) error {
 	return errActivityWrite
 }
 
@@ -349,7 +355,7 @@ func checkRequestLogs(t *testing.T) {
 		authn:  func(_ *env, c *access.Config) { c.Logger = logger },
 		limits: func(c *ratelimit.Config) { c.Logger = logger },
 		edit:   func(c *account.Config) { c.Logger = logger },
-		store:  func(m *accesstest.MemStore) account.Store { return failingActivity{m} },
+		store:  func(m accesstest.DirectStore) account.Store { return failingActivity{m} },
 		rules: func(r *account.Rules) {
 			if breachDown.Load() {
 				r.Breach = account.BreachFailOpen

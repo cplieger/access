@@ -29,7 +29,7 @@ const wholeLog = 1 << 20
 // logOf is every entry s holds, in ascending Seq.
 func logOf(t testing.TB, s account.Store) []account.LogEntry {
 	t.Helper()
-	entries, err := s.ListLog(t.Context(), account.LogRange{Limit: wholeLog})
+	entries, err := accesstest.Direct(s).ListLog(t.Context(), account.LogRange{Limit: wholeLog})
 	if err != nil {
 		t.Fatalf("ListLog: %v", err)
 	}
@@ -43,7 +43,7 @@ func logSince(t testing.TB, s account.Store, before []account.LogEntry) []accoun
 	if len(before) > 0 {
 		after = before[len(before)-1].Event.Seq
 	}
-	entries, err := s.ListLog(t.Context(), account.LogRange{AfterSeq: after, Limit: wholeLog})
+	entries, err := accesstest.Direct(s).ListLog(t.Context(), account.LogRange{AfterSeq: after, Limit: wholeLog})
 	if err != nil {
 		t.Fatalf("ListLog: %v", err)
 	}
@@ -358,12 +358,12 @@ func recordsOf(t *testing.T, s account.Store) records {
 	t.Helper()
 	ctx := t.Context()
 	r := records{sessions: map[string]shown{}, keys: map[int64]shown{}}
-	users, err := s.ListUsers(ctx)
+	users, err := accesstest.Direct(s).ListUsers(ctx)
 	if err != nil {
 		t.Fatalf("ListUsers: %v", err)
 	}
 	for i := range users {
-		ss, err := s.SessionsByUserID(ctx, users[i].ID)
+		ss, err := accesstest.Direct(s).SessionsByUserID(ctx, users[i].ID)
 		if err != nil {
 			t.Fatalf("SessionsByUserID: %v", err)
 		}
@@ -371,7 +371,7 @@ func recordsOf(t *testing.T, s account.Store) records {
 			r.sessions[ss[j].ID] = shown{label: ss[j].Label, userAgent: ss[j].UserAgent}
 		}
 	}
-	keys, err := s.ListAPIKeys(ctx)
+	keys, err := accesstest.Direct(s).ListAPIKeys(ctx)
 	if err != nil {
 		t.Fatalf("ListAPIKeys: %v", err)
 	}

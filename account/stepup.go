@@ -72,11 +72,14 @@ func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access
 	if err != nil {
 		return opRules{}, liveSession{}, err
 	}
-	u, err := s.ownUser(ctx, p)
-	if err != nil {
-		return opRules{}, liveSession{}, err
-	}
-	if stepErr := answer(s.passwordStepUp(ctx, s.store, r, c, u)); stepErr != nil {
+	stepErr := s.view(ctx, func(tx Tx) error {
+		u, err := ownUserIn(ctx, tx, p)
+		if err != nil {
+			return err
+		}
+		return s.passwordStepUp(ctx, tx, r, c, u)
+	})
+	if stepErr != nil {
 		return opRules{}, liveSession{}, stepErr
 	}
 	return r, sess, nil

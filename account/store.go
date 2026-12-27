@@ -325,7 +325,6 @@ type Sweeper interface {
 
 // Store is everything account reads and writes.
 type Store interface {
-	Tx
 	Sweeper
 	// Update runs fn in one serialisable read-write transaction. fn's nil
 	// return stages its writes, and Update's nil return confirms them, all
@@ -336,4 +335,8 @@ type Store interface {
 	// costs one publish, not one each; fn may then run more than once, and
 	// only its last run's writes count (rule 5).
 	Update(ctx context.Context, fn func(tx Tx) error) error
+	// View runs fn in one read-only transaction over a snapshot of the
+	// last committed state and returns fn's error; a write through tx
+	// fails and changes nothing (rule 28).
+	View(ctx context.Context, fn func(tx Tx) error) error
 }

@@ -90,7 +90,7 @@ func TestRegistrationNeedsOwnerSetup(t *testing.T) {
 }
 
 // removeUser deletes the user id from s.
-func removeUser(t *testing.T, s *accesstest.MemStore, id int64) {
+func removeUser(t *testing.T, s accesstest.DirectStore, id int64) {
 	t.Helper()
 	if err := s.DeleteUser(t.Context(), id); err != nil {
 		t.Fatalf("DeleteUser: %v", err)

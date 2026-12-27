@@ -22,7 +22,7 @@ func passkeysOff(c *account.Config) {
 }
 
 // countingRows counts every PasskeysByUserID read, through the store and
-// inside its Updates.
+// inside its Updates and Views.
 type countingRows struct {
 	account.Store
 	n *atomic.Int64
@@ -30,11 +30,15 @@ type countingRows struct {
 
 func (c countingRows) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {
 	c.n.Add(1)
-	return c.Store.PasskeysByUserID(ctx, userID)
+	return accesstest.Direct(c.Store).PasskeysByUserID(ctx, userID)
 }
 
 func (c countingRows) Update(ctx context.Context, fn func(tx account.Tx) error) error {
 	return c.Store.Update(ctx, func(tx account.Tx) error { return fn(countingRowsTx{Tx: tx, n: c.n}) })
+}
+
+func (c countingRows) View(ctx context.Context, fn func(tx account.Tx) error) error {
+	return c.Store.View(ctx, func(tx account.Tx) error { return fn(countingRowsTx{Tx: tx, n: c.n}) })
 }
 
 type countingRowsTx struct {

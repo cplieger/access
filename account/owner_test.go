@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -26,7 +27,7 @@ func restart(t *testing.T, f *fixture) (*account.Service, error) {
 func storeUser(t *testing.T, s account.Store, u access.User) *access.User {
 	t.Helper()
 	u.WebAuthnHandle = access.GenerateWebAuthnHandle()
-	if err := s.CreateUser(t.Context(), &u); err != nil {
+	if err := accesstest.Direct(s).CreateUser(t.Context(), &u); err != nil {
 		t.Fatalf("CreateUser(%s): %v", u.Username, err)
 	}
 	return &u
@@ -35,7 +36,7 @@ func storeUser(t *testing.T, s account.Store, u access.User) *access.User {
 // ownerNames is the usernames whose stored row carries the owner flag.
 func ownerNames(t *testing.T, s account.Store) []string {
 	t.Helper()
-	users, err := s.ListUsers(t.Context())
+	users, err := accesstest.Direct(s).ListUsers(t.Context())
 	if err != nil {
 		t.Fatalf("ListUsers: %v", err)
 	}

@@ -15,7 +15,7 @@ import (
 func warnStored(t *testing.T, s account.Store, pk access.PasskeyCredential) {
 	t.Helper()
 	upd := access.PasskeyLoginUpdate{At: time.Now(), SignCount: pk.SignCount, RawFlags: pk.RawFlags, CloneWarning: true}
-	if err := s.UpdatePasskeyAfterLogin(t.Context(), pk.UserID, pk.CredentialID, upd); err != nil {
+	if err := accesstest.Direct(s).UpdatePasskeyAfterLogin(t.Context(), pk.UserID, pk.CredentialID, upd); err != nil {
 		t.Fatalf("UpdatePasskeyAfterLogin: %v", err)
 	}
 }

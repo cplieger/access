@@ -972,11 +972,21 @@ func (s *panicStore) ClearRetiredAPIKeySecrets(ctx context.Context, now time.Tim
 	return s.Store.ClearRetiredAPIKeySecrets(ctx, now, limit)
 }
 
-func (s *panicStore) UsersWaiting(ctx context.Context, limit int) ([]access.User, error) {
+func (s *panicStore) View(ctx context.Context, fn func(account.Tx) error) error {
+	return s.Store.View(ctx, func(tx account.Tx) error { return fn(waitingCounter{tx, s}) })
+}
+
+// waitingCounter counts the sweep's UsersWaiting reads inside a View.
+type waitingCounter struct {
+	account.Tx
+	s *panicStore
+}
+
+func (t waitingCounter) UsersWaiting(ctx context.Context, limit int) ([]access.User, error) {
 	if swept(ctx) {
-		s.waiting.Add(1)
+		t.s.waiting.Add(1)
 	}
-	return s.Store.UsersWaiting(ctx, limit)
+	return t.Tx.UsersWaiting(ctx, limit)
 }
 
 func (s *panicStore) Update(ctx context.Context, fn func(account.Tx) error) error {

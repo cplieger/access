@@ -83,7 +83,7 @@ func ExampleGenerateAPIKey() {
 
 func ExampleVerifyAPIKey() {
 	ctx := context.Background()
-	store := accesstest.NewMemStore()
+	store := accesstest.Direct(accesstest.NewMemStore())
 	bot := &access.User{
 		Username: "bot",
 		Role:     access.RoleUser,

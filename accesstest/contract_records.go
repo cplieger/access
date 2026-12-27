@@ -219,7 +219,8 @@ func (c *contract) ownPasskey(t *testing.T) {
 
 func (c *contract) ownSession(t *testing.T) {
 	s := c.store(t)
-	sess := newSession(1, epoch)
+	one := mustUser(t, s, fresh("one")).ID
+	sess := newSession(one, epoch)
 	sess.Label = "laptop"
 	mustSession(t, s, sess)
 	sess.Label = mutated
@@ -256,7 +257,7 @@ func (c *contract) canonicalUsernames(t *testing.T) {
 
 // uniqueness: rule 4.
 func (c *contract) uniqueness(t *testing.T) {
-	for name, dup := range map[string]func(t *testing.T, s account.Store) (error, error){
+	for name, dup := range map[string]func(t *testing.T, s DirectStore) (error, error){
 		"username":      dupUsername,
 		"oidc_identity": dupOIDC,
 		"handle":        dupHandle,
@@ -277,12 +278,12 @@ func (c *contract) uniqueness(t *testing.T) {
 	t.Run("hash_round_trip", c.hashRoundTrip)
 }
 
-func dupUsername(t *testing.T, s account.Store) (got, want error) {
+func dupUsername(t *testing.T, s DirectStore) (got, want error) {
 	mustUser(t, s, "dup")
 	return s.CreateUser(t.Context(), newUser("dup")), account.ErrUsernameTaken
 }
 
-func dupOIDC(t *testing.T, s account.Store) (got, want error) {
+func dupOIDC(t *testing.T, s DirectStore) (got, want error) {
 	id := access.OIDCIdentity{Issuer: testIssuer, Subject: "sub"}
 	a := newUser("a")
 	a.OIDC = id
@@ -294,14 +295,14 @@ func dupOIDC(t *testing.T, s account.Store) (got, want error) {
 	return s.CreateUser(t.Context(), b), account.ErrOIDCIdentityTaken
 }
 
-func dupHandle(t *testing.T, s account.Store) (got, want error) {
+func dupHandle(t *testing.T, s DirectStore) (got, want error) {
 	a := mustUser(t, s, "a")
 	b := newUser("b")
 	b.WebAuthnHandle = slices.Clone(a.WebAuthnHandle)
 	return s.CreateUser(t.Context(), b), nil
 }
 
-func dupCredential(t *testing.T, s account.Store) (got, want error) {
+func dupCredential(t *testing.T, s DirectStore) (got, want error) {
 	a, b := mustUser(t, s, "a"), mustUser(t, s, "b")
 	p := newPasskey(a.ID)
 	mustPasskey(t, s, p)
@@ -310,31 +311,34 @@ func dupCredential(t *testing.T, s account.Store) (got, want error) {
 	return s.CreatePasskey(t.Context(), q), account.ErrDuplicateCredential
 }
 
-func dupKeyHash(t *testing.T, s account.Store) (got, want error) {
-	k := newKey(1)
+func dupKeyHash(t *testing.T, s DirectStore) (got, want error) {
+	one := mustUser(t, s, fresh("one")).ID
+	k := newKey(one)
 	mustKey(t, s, k)
-	again := newKey(1)
+	again := newKey(one)
 	again.KeyHash = k.KeyHash
 	return s.CreateAPIKey(t.Context(), again), nil
 }
 
-func dupSessionHash(t *testing.T, s account.Store) (got, want error) {
-	a := newSession(1, epoch)
+func dupSessionHash(t *testing.T, s DirectStore) (got, want error) {
+	one := mustUser(t, s, fresh("one")).ID
+	a := newSession(one, epoch)
 	mustSession(t, s, a)
-	b := newSession(1, epoch)
+	b := newSession(one, epoch)
 	b.TokenHash = a.TokenHash
 	return s.CreateSession(t.Context(), b), nil
 }
 
-func dupSessionID(t *testing.T, s account.Store) (got, want error) {
-	a := newSession(1, epoch)
+func dupSessionID(t *testing.T, s DirectStore) (got, want error) {
+	one := mustUser(t, s, fresh("one")).ID
+	a := newSession(one, epoch)
 	mustSession(t, s, a)
-	b := newSession(1, epoch)
+	b := newSession(one, epoch)
 	b.ID = a.ID
 	return s.CreateSession(t.Context(), b), nil
 }
 
-func dupTokenHash(t *testing.T, s account.Store) (got, want error) {
+func dupTokenHash(t *testing.T, s DirectStore) (got, want error) {
 	a := newToken(access.PurposeInvite, epoch.Add(time.Hour))
 	mustToken(t, s, a)
 	b := newToken(access.PurposeSetup, epoch.Add(time.Hour))
@@ -342,7 +346,7 @@ func dupTokenHash(t *testing.T, s account.Store) (got, want error) {
 	return s.CreateOneTimeToken(t.Context(), b), nil
 }
 
-func dupTokenID(t *testing.T, s account.Store) (got, want error) {
+func dupTokenID(t *testing.T, s DirectStore) (got, want error) {
 	a := newToken(access.PurposeInvite, epoch.Add(time.Hour))
 	mustToken(t, s, a)
 	b := newToken(access.PurposeSetup, epoch.Add(time.Hour))
@@ -484,7 +488,7 @@ func (c *contract) timeRoundTrip(t *testing.T) {
 // whose provider stated no sign-in time and that never stepped up reads
 // back with both zero after CreateSession, and a code's step-up rotated
 // onto it keeps AuthTime zero and stores its StepUpTime.
-func zeroAuthTime(t *testing.T, s account.Store, userID int64, at time.Time) {
+func zeroAuthTime(t *testing.T, s DirectStore, userID int64, at time.Time) {
 	read := func(h access.Hash) *access.Session {
 		t.Helper()
 		got, found := sessionFound(t, s, h)
@@ -509,7 +513,7 @@ func zeroAuthTime(t *testing.T, s account.Store, userID int64, at time.Time) {
 	}
 }
 
-func timeRoundTripRest(t *testing.T, s account.Store, userID int64, at time.Time, same func(string, time.Time)) {
+func timeRoundTripRest(t *testing.T, s DirectStore, userID int64, at time.Time, same func(string, time.Time)) {
 	ctx := t.Context()
 	p := newPasskey(userID)
 	p.CreatedAt, p.LastUsedAt = at, at
@@ -536,7 +540,7 @@ func timeRoundTripRest(t *testing.T, s account.Store, userID int64, at time.Time
 	logTimeRoundTrip(t, s, at, same)
 }
 
-func recordTimeRoundTrip(t *testing.T, s account.Store, userID int64, at time.Time, same func(string, time.Time)) {
+func recordTimeRoundTrip(t *testing.T, s DirectStore, userID int64, at time.Time, same func(string, time.Time)) {
 	ctx := t.Context()
 	check(t, "SetTOTP", s.SetTOTP(ctx, access.TOTP{CreatedAt: at, Sealed: "sealed", UserID: userID}))
 	totp, found, err := s.TOTPByUserID(ctx, userID)

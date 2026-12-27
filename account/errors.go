@@ -460,6 +460,30 @@ func (s *Service) update(ctx context.Context, fn func(tx Tx) error) error {
 	return answer(s.store.Update(ctx, fn))
 }
 
+// view runs fn in one Store.View and answers as update does.
+func (s *Service) view(ctx context.Context, fn func(tx Tx) error) error {
+	return answer(s.store.View(ctx, fn))
+}
+
+// read is fn's result from one view.
+func read[T any](ctx context.Context, s *Service, fn func(tx Tx) (T, error)) (T, error) {
+	var v T
+	err := s.view(ctx, func(tx Tx) (err error) {
+		v, err = fn(tx)
+		return err
+	})
+	return v, err
+}
+
+// lookup is fn's by-key result from one view.
+func lookup[T any](ctx context.Context, s *Service, fn func(tx Tx) (T, bool, error)) (v T, found bool, err error) {
+	err = s.view(ctx, func(tx Tx) (err error) {
+		v, found, err = fn(tx)
+		return err
+	})
+	return v, found, err
+}
+
 // answer is a check's result as the operation returns it: a refusal's
 // error as it is, any other error through storeErr.
 func answer(err error) error {

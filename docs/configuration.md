@@ -98,7 +98,7 @@ cfg := access.CookieConfig{
 	Name:     "my_session",
 	SameSite: http.SameSiteLaxMode,
 }
-authenticator, err := access.New(myStore, access.Config{Cookie: cfg})
+authenticator, err := access.New(account.AuthStore(myStore), access.Config{Cookie: cfg})
 if err != nil {
 	log.Fatalf("access: %v", err) // CookieConfig.Validate refused cfg
 }

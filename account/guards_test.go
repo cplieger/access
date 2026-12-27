@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -143,10 +142,10 @@ func TestRequireKeyPermissionMatrix(t *testing.T) {
 
 // blankSessionID is a store adapter breaking storage rule 17: every
 // session it reads back has no ID.
-type blankSessionID struct{ *accesstest.MemStore }
+type blankSessionID struct{ access.AuthenticatorStore }
 
 func (s blankSessionID) SessionByHash(ctx context.Context, h access.Hash) (*access.Session, bool, error) {
-	sess, found, err := s.MemStore.SessionByHash(ctx, h)
+	sess, found, err := s.AuthenticatorStore.SessionByHash(ctx, h)
 	if sess != nil {
 		blank := *sess
 		blank.ID = ""
@@ -161,7 +160,7 @@ func sessionWithoutID(t *testing.T, f *fixture, u *access.User) access.Principal
 	t.Helper()
 	now := time.Now()
 	_, token := f.principalOf(t, &access.Session{ID: newSessionID(t), UserID: u.ID, AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: now})
-	authn, err := access.New(blankSessionID{f.mem}, access.Config{})
+	authn, err := access.New(blankSessionID{account.AuthStore(f.mem)}, access.Config{})
 	if err != nil {
 		t.Fatalf("access.New: %v", err)
 	}

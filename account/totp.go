@@ -89,9 +89,9 @@ func (s *Service) FinishTOTP(ctx context.Context, c Client, p access.Principal, 
 	if err != nil {
 		return Enrolled{}, err
 	}
-	_, codeHeld, err := s.store.RecoveryCodeByUserID(ctx, u.ID)
+	_, codeHeld, err := lookup(ctx, s, func(tx Tx) (access.RecoveryCode, bool, error) { return tx.RecoveryCodeByUserID(ctx, u.ID) })
 	if err != nil {
-		return Enrolled{}, storeErr(err)
+		return Enrolled{}, err
 	}
 	var (
 		pr   proven
@@ -143,8 +143,8 @@ func (s *Service) enrolmentOf(ctx context.Context, p access.Principal, in TOTPFi
 		return nil, enrolled{}, ErrPasswordRequired
 	}
 	e := enrolled{secret: []byte(entry.enrol.secret.Reveal())}
-	if e.old, e.replacing, err = s.store.TOTPByUserID(ctx, u.ID); err != nil {
-		return nil, enrolled{}, storeErr(err)
+	if e.old, e.replacing, err = lookup(ctx, s, func(tx Tx) (access.TOTP, bool, error) { return tx.TOTPByUserID(ctx, u.ID) }); err != nil {
+		return nil, enrolled{}, err
 	}
 	switch {
 	case e.replacing && entry.enrol.issued.Before(e.old.CreatedAt):
@@ -237,10 +237,12 @@ func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, 
 		return err
 	}
 	gone := credential{method: access.MethodTOTP}
-	if heldErr := answer(requireHeld(ctx, s.store, u, gone)); heldErr != nil {
-		return heldErr
-	}
-	if guardErr := answer(s.guardBreakGlass(ctx, s.store, r, u, gone.method)); guardErr != nil {
+	if guardErr := s.view(ctx, func(tx Tx) error {
+		if heldErr := requireHeld(ctx, tx, u, gone); heldErr != nil {
+			return heldErr
+		}
+		return s.guardBreakGlass(ctx, tx, r, u, gone.method)
+	}); guardErr != nil {
 		return guardErr
 	}
 	usable := s.totpOn(r)
@@ -297,7 +299,7 @@ func (s *Service) totpRemovalProof(ctx context.Context, r opRules, c Client, p a
 	if !usable {
 		return proven{}, s.recentAuth(r, p)
 	}
-	if err := answer(s.guardSecondFactor(ctx, s.store, r, u, credential{method: access.MethodTOTP})); err != nil {
+	if err := s.view(ctx, func(tx Tx) error { return s.guardSecondFactor(ctx, tx, r, u, credential{method: access.MethodTOTP}) }); err != nil {
 		return proven{}, err
 	}
 	return s.verifyProof(ctx, r, c, p, u, proof)
@@ -372,11 +374,13 @@ func (s *Service) stepUpCodeUser(ctx context.Context, c Client, p access.Princip
 	if _, sessErr := requireSession(p); sessErr != nil {
 		return nil, sessErr
 	}
-	u, err := s.ownUser(ctx, p)
-	if err != nil {
-		return nil, err
-	}
-	return u, answer(s.totpStepUp(ctx, s.store, r, c, u))
+	return read(ctx, s, func(tx Tx) (*access.User, error) {
+		u, err := ownUserIn(ctx, tx, p)
+		if err != nil {
+			return nil, err
+		}
+		return u, s.totpStepUp(ctx, tx, r, c, u)
+	})
 }
 
 // totpStepUp is the code's step-up admission of u from c under r, read
@@ -428,9 +432,9 @@ func (s *Service) ResealTOTP(ctx context.Context) (resealed, unopenable int, err
 	}
 	var after int64
 	for {
-		page, err := s.store.ListTOTP(ctx, after, MaxSweepBatch)
+		page, err := read(ctx, s, func(tx Tx) ([]access.TOTP, error) { return tx.ListTOTP(ctx, after, MaxSweepBatch) })
 		if err != nil {
-			return resealed, unopenable, storeErr(err)
+			return resealed, unopenable, err
 		}
 		for i := range page {
 			out, err := s.resealOne(ctx, page[i].UserID)

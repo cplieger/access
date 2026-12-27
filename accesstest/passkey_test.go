@@ -29,7 +29,7 @@ const passkeyRPID = "example.com"
 type relyingParty struct {
 	t      *testing.T
 	set    wiring.PasskeyOps
-	store  *accesstest.MemStore
+	store  accesstest.DirectStore
 	user   *access.User
 	origin access.Origin
 }
@@ -48,7 +48,7 @@ func newRelyingParty(t *testing.T) *relyingParty {
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}
-	r := &relyingParty{t: t, set: set, store: accesstest.NewMemStore(), origin: origin}
+	r := &relyingParty{t: t, set: set, store: accesstest.Direct(accesstest.NewMemStore()), origin: origin}
 	r.user = &access.User{Username: "alice", Enabled: true, Role: access.RoleUser, WebAuthnHandle: access.GenerateWebAuthnHandle()}
 	if err := r.store.CreateUser(t.Context(), r.user); err != nil {
 		t.Fatalf("CreateUser: %v", err)

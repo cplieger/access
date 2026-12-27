@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/totp"
@@ -239,7 +240,7 @@ func accountLimit(n int) func(*ratelimit.Config) {
 // storedTOTP is u's TOTP record as s holds it.
 func storedTOTP(t testing.TB, s account.Store, u *access.User) access.TOTP {
 	t.Helper()
-	rec, found, err := s.TOTPByUserID(t.Context(), u.ID)
+	rec, found, err := accesstest.Direct(s).TOTPByUserID(t.Context(), u.ID)
 	if err != nil || !found {
 		t.Fatalf("TOTPByUserID = found %v, %v", found, err)
 	}
@@ -249,7 +250,7 @@ func storedTOTP(t testing.TB, s account.Store, u *access.User) access.TOTP {
 // storedRecoveryCode is u's recovery code record as s holds it.
 func storedRecoveryCode(t testing.TB, s account.Store, u *access.User) access.RecoveryCode {
 	t.Helper()
-	rc, found, err := s.RecoveryCodeByUserID(t.Context(), u.ID)
+	rc, found, err := accesstest.Direct(s).RecoveryCodeByUserID(t.Context(), u.ID)
 	if err != nil || !found {
 		t.Fatalf("RecoveryCodeByUserID = found %v, %v", found, err)
 	}

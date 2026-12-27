@@ -36,7 +36,7 @@ func (s *appendStore) Update(_ context.Context, fn func(Tx) error) error { retur
 // committed changes end holds through it.
 func journalAuthn(t *testing.T) *access.Authenticator {
 	t.Helper()
-	a, err := access.New(&appendStore{}, access.Config{Logger: slog.New(slog.DiscardHandler)})
+	a, err := access.New(AuthStore(&appendStore{}), access.Config{Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatalf("access.New: %v", err)
 	}

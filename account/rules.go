@@ -98,7 +98,7 @@ type Rules struct {
 	// rules (Config.Passkeys and Config.OIDC read as published); nil allows
 	// every held method. The last-method guard and UsableMethods AND it into
 	// the methods they count, a live temporary password aside. A ticket asks
-	// it for passkeys at its offer, each passkey begin (tx the Store) and
+	// it for passkeys at its offer, each passkey begin (tx a View) and
 	// finish (tx the deciding Update; u a draft's account, created there),
 	// and a change's passkey proof before and in its Update. An app may
 	// type-assert tx, and must not block or call the Store outside it.

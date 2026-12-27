@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
@@ -80,7 +81,7 @@ func (f *sfFixture) knownDevice(name string) access.Secret {
 // storeTOTP gives u a TOTP record; nothing here opens it.
 func storeTOTP(t testing.TB, s account.Store, u *access.User) {
 	t.Helper()
-	if err := s.SetTOTP(t.Context(), access.TOTP{UserID: u.ID, Sealed: "sealed", CreatedAt: time.Now()}); err != nil {
+	if err := accesstest.Direct(s).SetTOTP(t.Context(), access.TOTP{UserID: u.ID, Sealed: "sealed", CreatedAt: time.Now()}); err != nil {
 		t.Fatalf("SetTOTP: %v", err)
 	}
 }
@@ -88,7 +89,7 @@ func storeTOTP(t testing.TB, s account.Store, u *access.User) {
 // storeRecoveryCode gives u a recovery code record.
 func storeRecoveryCode(t testing.TB, s account.Store, u *access.User) {
 	t.Helper()
-	if err := s.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: u.ID, Hash: access.NewHash("recovery"), CreatedAt: time.Now()}); err != nil {
+	if err := accesstest.Direct(s).SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: u.ID, Hash: access.NewHash("recovery"), CreatedAt: time.Now()}); err != nil {
 		t.Fatalf("SetRecoveryCode: %v", err)
 	}
 }

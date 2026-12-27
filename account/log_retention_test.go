@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -63,7 +64,7 @@ func classSeqs(t testing.TB, s account.Store, class account.LogClass) []uint64 {
 // is zero.
 func statsOf(t testing.TB, s account.Store) map[account.LogClass]account.LogClassStats {
 	t.Helper()
-	stats, err := s.LogStats(t.Context())
+	stats, err := accesstest.Direct(s).LogStats(t.Context())
 	if err != nil {
 		t.Fatalf("LogStats: %v", err)
 	}

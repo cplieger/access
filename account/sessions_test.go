@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -19,7 +20,7 @@ func storeSession(t *testing.T, s account.Store, u *access.User, created, last t
 		ID: newSessionID(t), UserID: u.ID, TokenHash: hash,
 		AuthMethod: access.MethodPassword, CreatedAt: created, LastActivity: last, AuthTime: created,
 	}
-	if err := s.CreateSession(t.Context(), &sess); err != nil {
+	if err := accesstest.Direct(s).CreateSession(t.Context(), &sess); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
 	return sess

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -100,7 +101,7 @@ func seedToken(t testing.TB, s account.Store, purpose access.TokenPurpose, keyID
 	if purpose == access.PurposeInvite {
 		rec.Role = access.RoleUser
 	}
-	if err := s.CreateOneTimeToken(t.Context(), rec); err != nil {
+	if err := accesstest.Direct(s).CreateOneTimeToken(t.Context(), rec); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
 	return rec
@@ -109,7 +110,7 @@ func seedToken(t testing.TB, s account.Store, purpose access.TokenPurpose, keyID
 // tokenStored reports whether tok's record is still stored.
 func tokenStored(t testing.TB, s account.Store, tok access.OneTimeToken) bool {
 	t.Helper()
-	_, found, err := s.OneTimeTokenByHash(t.Context(), tok.Hash)
+	_, found, err := accesstest.Direct(s).OneTimeTokenByHash(t.Context(), tok.Hash)
 	if err != nil {
 		t.Fatalf("OneTimeTokenByHash: %v", err)
 	}

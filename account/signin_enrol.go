@@ -199,12 +199,25 @@ func (s *Service) totpEnrolTicket(ctx context.Context, ticket access.Secret, c C
 // beginUser is a pending step begin's user: a draft's would-be account, or
 // the ticket's user re-checked, dropping a ticket that ends.
 func (s *Service) beginUser(ctx context.Context, ticket access.Secret, entry *pending) (*access.User, error) {
-	if entry.ticket.draft != nil {
-		u := entry.user
-		return &u, nil
+	if entry.ticket.draft != nil { // held by the ticket, not by the store
+		return entry.user.Clone(), nil
 	}
-	u, err := s.ticketUserIn(ctx, s.store, entry)
-	if err = answer(err); errors.Is(err, access.ErrTokenInvalid) {
+	return s.beginUserWith(ctx, ticket, entry, func(Tx, *access.User) error { return nil })
+}
+
+// beginUserWith is beginUser, with more read of the user in the same View.
+func (s *Service) beginUserWith(ctx context.Context, ticket access.Secret, entry *pending, more func(tx Tx, u *access.User) error) (*access.User, error) {
+	u, err := read(ctx, s, func(tx Tx) (*access.User, error) {
+		u := entry.user.Clone()
+		if entry.ticket.draft == nil {
+			var err error
+			if u, err = s.ticketUserIn(ctx, tx, entry); err != nil {
+				return nil, err
+			}
+		}
+		return u, more(tx, u)
+	})
+	if errors.Is(err, access.ErrTokenInvalid) {
 		s.pending.drop(ticket.Reveal())
 	}
 	return u, err

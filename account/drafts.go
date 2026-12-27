@@ -49,7 +49,7 @@ func (entry *pending) hash(ctx context.Context, h hashShares, text string) (acce
 // NextEnrol that holds the would-be account, which only its enrolment finish
 // creates, so nothing is written and no token spent. checks are the
 // operation's own refusals and answer the would-be user and its creation;
-// then the ticket's methods, read through the Store; then c's IP attempt,
+// then the ticket's methods, read in a View; then c's IP attempt,
 // the breach lookup charged by charge (checkBreach) and the hash. A draft
 // replaces its token's earlier one (pendingCache.put).
 func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, password access.Secret, charge func() error, checks func() (access.User, draftOf, error)) (LoginResult, error) {
@@ -65,8 +65,12 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 			if u, d, err = checks(); err != nil {
 				return err
 			}
-			if methods, refused, err = s.ticketMethods(ctx, s.store, r, &u, page, NextEnrol, false); err != nil {
-				return storeErr(err)
+			err = s.view(ctx, func(tx Tx) (err error) {
+				methods, refused, err = s.ticketMethods(ctx, tx, r, &u, page, NextEnrol, false)
+				return err
+			})
+			if err != nil {
+				return err
 			}
 			return refused
 		},

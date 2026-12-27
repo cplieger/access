@@ -30,20 +30,20 @@ func (c *contract) idsAndLineage(t *testing.T) {
 	})
 	t.Run("reopen_users", func(t *testing.T) {
 		c.needReopen(t, "rule 17")
-		c.neverReusedAcrossReopen(t, func(s account.Store) int64 { return mustUser(t, s, fresh("user")).ID },
-			func(s account.Store, id int64) error { return s.DeleteUser(t.Context(), id) })
+		c.neverReusedAcrossReopen(t, func(s DirectStore) int64 { return mustUser(t, s, fresh("user")).ID },
+			func(s DirectStore, id int64) error { return s.DeleteUser(t.Context(), id) })
 	})
 	t.Run("reopen_keys", func(t *testing.T) {
 		c.needReopen(t, "rule 17")
 		var holder int64
-		c.neverReusedAcrossReopen(t, func(s account.Store) int64 {
+		c.neverReusedAcrossReopen(t, func(s DirectStore) int64 {
 			if holder == 0 {
 				holder = mustUser(t, s, "holder").ID
 			}
 			k := newKey(holder)
 			mustKey(t, s, k)
 			return k.ID
-		}, func(s account.Store, id int64) error {
+		}, func(s DirectStore, id int64) error {
 			return s.DeleteAPIKey(t.Context(), access.KeyRef{ID: id, UserID: holder})
 		})
 	})
@@ -118,7 +118,7 @@ func neverReused(t *testing.T, create func() int64, remove func(id int64) error)
 // neverReusedAcrossReopen creates two rows, deletes the higher, reopens the
 // store and creates one more, whose ID must differ from every ID assigned
 // before the reopen.
-func (c *contract) neverReusedAcrossReopen(t *testing.T, create func(s account.Store) int64, remove func(s account.Store, id int64) error) {
+func (c *contract) neverReusedAcrossReopen(t *testing.T, create func(s DirectStore) int64, remove func(s DirectStore, id int64) error) {
 	t.Helper()
 	s := c.store(t)
 	low, high := create(s), create(s)
@@ -215,7 +215,7 @@ func (c *contract) attributions(t *testing.T) {
 
 // expectList fails unless ListKeyAttributions returns exactly want, in
 // order, with ascending IDs.
-func expectList(t *testing.T, s account.Store, when string, want []access.KeyAttribution) {
+func expectList(t *testing.T, s DirectStore, when string, want []access.KeyAttribution) {
 	t.Helper()
 	got, err := s.ListKeyAttributions(t.Context())
 	if err != nil || len(got) != len(want) {
@@ -254,7 +254,7 @@ func (c *contract) concurrency(t *testing.T) {
 
 type worker struct {
 	ctx      context.Context
-	s        account.Store
+	s        DirectStore
 	u        *access.User
 	rng      *rand.Rand
 	sessions []*access.Session
@@ -377,7 +377,7 @@ type seeded struct {
 	token   access.OneTimeToken
 }
 
-func seedRows(t *testing.T, s account.Store) *seeded {
+func seedRows(t *testing.T, s DirectStore) *seeded {
 	t.Helper()
 	sd := &seeded{user: mustUser(t, s, fresh("context"))}
 	sd.session, sd.passkey, sd.key = newSession(sd.user.ID, epoch), newPasskey(sd.user.ID), newKey(sd.user.ID)
@@ -412,7 +412,7 @@ func checkContextErr(t *testing.T, name string, err error) {
 	}
 }
 
-func sweeperCalls(s account.Store) []namedCall {
+func sweeperCalls(s DirectStore) []namedCall {
 	timeouts := access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}
 	return []namedCall{
 		{func(ctx context.Context) error {
@@ -512,8 +512,11 @@ func credentialCalls(tx account.Tx, sd *seeded) []namedCall {
 	}
 }
 
+// ctxFailure names the failure record rule 18's calls write and delete.
+const ctxFailure = "ctx"
+
 func recordCalls(tx account.Tx, sd *seeded) []namedCall {
-	ref := account.FailureRef{Name: "ctx", Method: access.MethodPassword}
+	ref := account.FailureRef{Name: ctxFailure, Method: access.MethodPassword}
 	purposes := []access.TokenPurpose{access.PurposeInvite}
 	return []namedCall{
 		{func(ctx context.Context) error {
@@ -549,10 +552,10 @@ func deleteCalls(tx account.Tx, sd *seeded) []namedCall {
 		}, "DeleteOneTimeToken"},
 		{func(ctx context.Context) error { _, err := tx.DeleteOneTimeTokensIssuedBy(ctx, []int64{7}); return err }, "DeleteOneTimeTokensIssuedBy"},
 		{func(ctx context.Context) error {
-			return tx.DeleteAuthFailure(ctx, account.FailureRef{Name: "ctx", Method: access.MethodPassword})
+			return tx.DeleteAuthFailure(ctx, account.FailureRef{Name: ctxFailure, Method: access.MethodPassword})
 		}, "DeleteAuthFailure"},
 		{func(ctx context.Context) error {
-			return tx.DeleteAuthFailures(ctx, "ctx", []access.Method{access.MethodPassword})
+			return tx.DeleteAuthFailures(ctx, ctxFailure, []access.Method{access.MethodPassword})
 		}, "DeleteAuthFailures"},
 		{func(ctx context.Context) error { _, err := tx.PruneAuthFailures(ctx, nil); return err }, "PruneAuthFailures"},
 		{func(ctx context.Context) error { return tx.DeleteSession(ctx, refOf(sd.session)) }, "DeleteSession"},

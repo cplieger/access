@@ -110,7 +110,7 @@ func requireLocal(ctx context.Context, tx Tx, u *access.User, refusal error) err
 // localAllowed is requireLocal read from the store before an operation
 // spends a limiter slot or a ceremony on a refusal its Update would give.
 func (s *Service) localAllowed(ctx context.Context, u *access.User) error {
-	return answer(requireLocal(ctx, s.store, u, ErrSSOOnly))
+	return s.view(ctx, func(tx Tx) error { return requireLocal(ctx, tx, u, ErrSSOOnly) })
 }
 
 // SSO returns the stored mode and whether any ApplySSO or MigrateSSO has
@@ -119,11 +119,7 @@ func (s *Service) SSO(ctx context.Context) (mode SSOMode, set bool, err error) {
 	if s.closed.Load() {
 		return 0, false, ErrServiceClosed
 	}
-	mode, set, err = s.store.SSOMode(ctx)
-	if err != nil {
-		return 0, false, storeErr(err)
-	}
-	return mode, set, nil
+	return lookup(ctx, s, func(tx Tx) (SSOMode, bool, error) { return tx.SSOMode(ctx) })
 }
 
 // Readiness is what a change of the stored mode to a new one would do, read
@@ -161,7 +157,7 @@ func (s *Service) SSOReadiness(ctx context.Context, a Actor, mode SSOMode) (Read
 		return Readiness{}, err
 	}
 	var rd Readiness
-	err = s.update(ctx, func(tx Tx) error {
+	err = s.view(ctx, func(tx Tx) error {
 		reader, readErr := s.readerIn(ctx, tx, a)
 		if readErr != nil {
 			return readErr
@@ -564,10 +560,10 @@ func (s *Service) CheckRules(ctx context.Context, tx Tx, r Rules) error {
 // dropped its provider without applying SSOAlongside first leaves. One
 // error names each refusal that holds, with its repair.
 func (s *Service) checkStoredMode(ctx context.Context) error {
-	mode, err := storedMode(ctx, s.store)
+	mode, err := read(ctx, s, func(tx Tx) (SSOMode, error) { return storedMode(ctx, tx) })
 	switch {
 	case err != nil:
-		return storeErr(err)
+		return err
 	case mode == SSOAlongside:
 		return nil
 	}

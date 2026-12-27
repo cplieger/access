@@ -1,5 +1,6 @@
 // Package accesstest supports tests of access and its stores: [MemStore] is an
-// in-memory [account.Store] for consumer tests, not for production, and
+// in-memory [account.Store] for consumer tests, not for production,
+// [Direct] reaches any store's Tx methods one call at a time, and
 // [StoreContract] runs account's store contract against any store. Its
 // conformance directory holds access's own conformance suite, run through
 // the Go call and the mounted handler under both policies; the browser
@@ -40,6 +41,7 @@ var (
 	errLogClass         = errors.New("accesstest: log entry of no LogClasses class")
 	errLogLimit         = errors.New("accesstest: log limit below 1")
 	errLogCriterion     = errors.New("accesstest: log prune needs exactly one of a positive Keep and a non-zero Before")
+	errReadOnly         = errors.New("accesstest: write inside View")
 )
 
 // MemStore is an in-memory [account.Store]. Every read returns a deep copy
@@ -170,6 +172,12 @@ func (m *MemStore) write(fn func(tx *memTx) (changed bool, err error)) error {
 // returns nil; an error or a panic publishes nothing.
 func (m *MemStore) Update(_ context.Context, fn func(tx account.Tx) error) error {
 	return m.write(func(tx *memTx) (bool, error) { return true, fn(tx) })
+}
+
+// View runs fn on the published snapshot through a tx whose every write
+// returns an error and changes nothing.
+func (m *MemStore) View(_ context.Context, fn func(tx account.Tx) error) error {
+	return fn(readTx{m.view()})
 }
 
 // memTx implements [account.Tx] over one state: the published snapshot for
@@ -374,20 +382,12 @@ func (t *memTx) SessionsByUserID(_ context.Context, userID int64) ([]access.Sess
 	return out, nil
 }
 
-// activity applies rule 21 and reports whether it wrote.
-func (t *memTx) activity(tokenHash access.Hash, act access.SessionActivity) bool {
-	key := tokenHash.Key()
-	s, ok := t.s.sessions[key]
-	if !ok || !act.At.After(s.LastActivity) {
-		return false
-	}
-	s.LastActivity, s.LastIP = act.At, act.IP
-	t.s.sessions[key] = s
-	return true
-}
-
 func (t *memTx) UpdateSessionActivity(_ context.Context, tokenHash access.Hash, act access.SessionActivity) error {
-	t.activity(tokenHash, act)
+	key := tokenHash.Key()
+	if s, ok := t.s.sessions[key]; ok && act.At.After(s.LastActivity) {
+		s.LastActivity, s.LastIP = act.At, act.IP
+		t.s.sessions[key] = s
+	}
 	return nil
 }
 
@@ -698,19 +698,11 @@ func (t *memTx) DeleteUserAPIKeys(_ context.Context, userID int64) ([]int64, err
 	return t.deleteUserKeys(userID), nil
 }
 
-// touch applies rule 21 to a key and reports whether it wrote.
-func (t *memTx) touch(keyID int64, hash access.Hash, at time.Time) bool {
-	k, ok := t.s.keys[keyID]
-	if !ok || !k.KeyHash.Equal(hash) || !at.After(k.LastUsedAt) {
-		return false
-	}
-	k.LastUsedAt = at
-	t.s.keys[keyID] = k
-	return true
-}
-
 func (t *memTx) TouchAPIKey(_ context.Context, keyID int64, hash access.Hash, at time.Time) error {
-	t.touch(keyID, hash, at)
+	if k, ok := t.s.keys[keyID]; ok && k.KeyHash.Equal(hash) && at.After(k.LastUsedAt) {
+		k.LastUsedAt = at
+		t.s.keys[keyID] = k
+	}
 	return nil
 }
 
@@ -782,24 +774,14 @@ func (t *memTx) OneTimeTokenByHash(_ context.Context, hash access.Hash) (access.
 	return tok, ok, nil
 }
 
-// consume deletes hash's token and returns it when it is live at now; it
-// reports whether it deleted one.
-func (t *memTx) consume(hash access.Hash, now time.Time) (tok access.OneTimeToken, found, deleted bool) {
+func (t *memTx) ConsumeOneTimeToken(_ context.Context, hash access.Hash, now time.Time) (access.OneTimeToken, bool, error) {
 	key := hash.Key()
 	tok, ok := t.s.tokens[key]
-	if !ok {
-		return access.OneTimeToken{}, false, false
-	}
 	delete(t.s.tokens, key)
-	if !tok.ExpiresAt.After(now) {
-		return access.OneTimeToken{}, false, true
+	if !ok || !tok.ExpiresAt.After(now) {
+		return access.OneTimeToken{}, false, nil
 	}
-	return tok, true, true
-}
-
-func (t *memTx) ConsumeOneTimeToken(_ context.Context, hash access.Hash, now time.Time) (access.OneTimeToken, bool, error) {
-	tok, found, _ := t.consume(hash, now)
-	return tok, found, nil
+	return tok, true, nil
 }
 
 func (t *memTx) deleteTokens(match func(access.OneTimeToken) bool) int {
@@ -1158,403 +1140,6 @@ func (m *MemStore) ClearRetiredAPIKeySecrets(_ context.Context, now time.Time, l
 	var n int
 	err := m.write(func(tx *memTx) (bool, error) {
 		n = tx.clearRetired(now, limit)
-		return n > 0, nil
-	})
-	return n, err
-}
-
-// --- MemStore: reads load the snapshot, writes go through write ---
-
-// CreateUser implements [account.UserStore].
-func (m *MemStore) CreateUser(ctx context.Context, user *access.User) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.CreateUser(ctx, user) })
-}
-
-// CreateInitialUser implements [account.UserStore].
-func (m *MemStore) CreateInitialUser(ctx context.Context, user *access.User) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.CreateInitialUser(ctx, user) })
-}
-
-// UserByID implements [account.UserStore].
-func (m *MemStore) UserByID(ctx context.Context, id int64) (*access.User, bool, error) {
-	return m.view().UserByID(ctx, id)
-}
-
-// UserByUsername implements [account.UserStore].
-func (m *MemStore) UserByUsername(ctx context.Context, canonical string) (*access.User, bool, error) {
-	return m.view().UserByUsername(ctx, canonical)
-}
-
-// UserByOIDC implements [account.UserStore].
-func (m *MemStore) UserByOIDC(ctx context.Context, id access.OIDCIdentity) (*access.User, bool, error) {
-	return m.view().UserByOIDC(ctx, id)
-}
-
-// UserByWebAuthnHandle implements [account.UserStore].
-func (m *MemStore) UserByWebAuthnHandle(ctx context.Context, handle []byte) (*access.User, bool, error) {
-	return m.view().UserByWebAuthnHandle(ctx, handle)
-}
-
-// ListUsers implements [account.UserStore].
-func (m *MemStore) ListUsers(ctx context.Context) ([]access.User, error) {
-	return m.view().ListUsers(ctx)
-}
-
-// UpdateUser implements [account.UserStore].
-func (m *MemStore) UpdateUser(ctx context.Context, user *access.User) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.UpdateUser(ctx, user) })
-}
-
-// DeleteUser implements [account.UserStore].
-func (m *MemStore) DeleteUser(ctx context.Context, id int64) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.DeleteUser(ctx, id) })
-}
-
-// UserCount implements [account.UserStore].
-func (m *MemStore) UserCount(ctx context.Context) (int, error) { return m.view().UserCount(ctx) }
-
-// UsersWaiting implements [account.UserStore].
-func (m *MemStore) UsersWaiting(ctx context.Context, limit int) ([]access.User, error) {
-	return m.view().UsersWaiting(ctx, limit)
-}
-
-// TOTPByUserID implements [account.SecondFactorStore].
-func (m *MemStore) TOTPByUserID(ctx context.Context, userID int64) (access.TOTP, bool, error) {
-	return m.view().TOTPByUserID(ctx, userID)
-}
-
-// SetTOTP implements [account.SecondFactorStore].
-func (m *MemStore) SetTOTP(ctx context.Context, rec access.TOTP) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.SetTOTP(ctx, rec) })
-}
-
-// DeleteTOTP implements [account.SecondFactorStore].
-func (m *MemStore) DeleteTOTP(ctx context.Context, userID int64) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.DeleteTOTP(ctx, userID) })
-}
-
-// ListTOTP implements [account.SecondFactorStore].
-func (m *MemStore) ListTOTP(ctx context.Context, afterUserID int64, limit int) ([]access.TOTP, error) {
-	return m.view().ListTOTP(ctx, afterUserID, limit)
-}
-
-// RecoveryCodeByUserID implements [account.SecondFactorStore].
-func (m *MemStore) RecoveryCodeByUserID(ctx context.Context, userID int64) (access.RecoveryCode, bool, error) {
-	return m.view().RecoveryCodeByUserID(ctx, userID)
-}
-
-// SetRecoveryCode implements [account.SecondFactorStore].
-func (m *MemStore) SetRecoveryCode(ctx context.Context, rec access.RecoveryCode) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.SetRecoveryCode(ctx, rec) })
-}
-
-// DeleteRecoveryCode implements [account.SecondFactorStore].
-func (m *MemStore) DeleteRecoveryCode(ctx context.Context, userID int64) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.DeleteRecoveryCode(ctx, userID) })
-}
-
-// TemporaryPasswordByUserID implements [account.TemporaryPasswordStore].
-func (m *MemStore) TemporaryPasswordByUserID(ctx context.Context, userID int64) (access.TemporaryPassword, bool, error) {
-	return m.view().TemporaryPasswordByUserID(ctx, userID)
-}
-
-// SetTemporaryPassword implements [account.TemporaryPasswordStore].
-func (m *MemStore) SetTemporaryPassword(ctx context.Context, rec access.TemporaryPassword) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.SetTemporaryPassword(ctx, rec) })
-}
-
-// DeleteTemporaryPassword implements [account.TemporaryPasswordStore].
-func (m *MemStore) DeleteTemporaryPassword(ctx context.Context, userID int64) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.DeleteTemporaryPassword(ctx, userID) })
-}
-
-// SSOMode implements [account.SSOModeStore].
-func (m *MemStore) SSOMode(ctx context.Context) (account.SSOMode, bool, error) {
-	return m.view().SSOMode(ctx)
-}
-
-// SetSSOMode implements [account.SSOModeStore].
-func (m *MemStore) SetSSOMode(ctx context.Context, mode account.SSOMode) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.SetSSOMode(ctx, mode) })
-}
-
-// SessionPolicy implements [account.SessionPolicyStore].
-func (m *MemStore) SessionPolicy(ctx context.Context) (account.SessionPolicy, bool, error) {
-	return m.view().SessionPolicy(ctx)
-}
-
-// SetSessionPolicy implements [account.SessionPolicyStore].
-func (m *MemStore) SetSessionPolicy(ctx context.Context, p account.SessionPolicy) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.SetSessionPolicy(ctx, p) })
-}
-
-// CreateSession implements [account.SessionStore].
-func (m *MemStore) CreateSession(ctx context.Context, sess *access.Session) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.CreateSession(ctx, sess) })
-}
-
-// SessionByHash implements [account.SessionStore].
-func (m *MemStore) SessionByHash(ctx context.Context, tokenHash access.Hash) (*access.Session, bool, error) {
-	return m.view().SessionByHash(ctx, tokenHash)
-}
-
-// SessionsByUserID implements [account.SessionStore].
-func (m *MemStore) SessionsByUserID(ctx context.Context, userID int64) ([]access.Session, error) {
-	return m.view().SessionsByUserID(ctx, userID)
-}
-
-// UpdateSessionActivity keeps rule 21: an At not after the stored
-// LastActivity, or a hash no session has, publishes nothing.
-func (m *MemStore) UpdateSessionActivity(_ context.Context, tokenHash access.Hash, act access.SessionActivity) error {
-	return m.write(func(tx *memTx) (bool, error) { return tx.activity(tokenHash, act), nil })
-}
-
-// RotateSession implements [account.SessionStore].
-func (m *MemStore) RotateSession(ctx context.Context, rot account.Rotation) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.RotateSession(ctx, rot) })
-}
-
-// UpdateSessionLabel implements [account.SessionStore].
-func (m *MemStore) UpdateSessionLabel(ctx context.Context, ref access.SessionRef, label string) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.UpdateSessionLabel(ctx, ref, label) })
-}
-
-// DeleteSession implements [account.SessionStore].
-func (m *MemStore) DeleteSession(ctx context.Context, ref access.SessionRef) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.DeleteSession(ctx, ref) })
-}
-
-// DeleteSessionByHash implements [account.SessionStore].
-func (m *MemStore) DeleteSessionByHash(ctx context.Context, tokenHash access.Hash) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.DeleteSessionByHash(ctx, tokenHash) })
-}
-
-// DeleteUserSessions implements [account.SessionStore].
-func (m *MemStore) DeleteUserSessions(_ context.Context, userID int64, exceptID string) ([]string, error) {
-	var ids []string
-	err := m.write(func(tx *memTx) (bool, error) {
-		ids = tx.deleteUserSessions(userID, exceptID)
-		return len(ids) > 0, nil
-	})
-	return ids, err
-}
-
-// CreatePasskey implements [account.PasskeyStore].
-func (m *MemStore) CreatePasskey(ctx context.Context, cred *access.PasskeyCredential) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.CreatePasskey(ctx, cred) })
-}
-
-// PasskeysByUserID implements [account.PasskeyStore].
-func (m *MemStore) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {
-	return m.view().PasskeysByUserID(ctx, userID)
-}
-
-// UpdatePasskeyAfterLogin implements [account.PasskeyStore].
-func (m *MemStore) UpdatePasskeyAfterLogin(ctx context.Context, userID int64, credID []byte, upd access.PasskeyLoginUpdate) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.UpdatePasskeyAfterLogin(ctx, userID, credID, upd) })
-}
-
-// RenamePasskey implements [account.PasskeyStore].
-func (m *MemStore) RenamePasskey(ctx context.Context, ref access.PasskeyRef, name string) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.RenamePasskey(ctx, ref, name) })
-}
-
-// DeletePasskey implements [account.PasskeyStore].
-func (m *MemStore) DeletePasskey(ctx context.Context, ref access.PasskeyRef) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.DeletePasskey(ctx, ref) })
-}
-
-// DeleteUserPasskeys implements [account.PasskeyStore].
-func (m *MemStore) DeleteUserPasskeys(_ context.Context, userID int64) ([]int64, error) {
-	var ids []int64
-	err := m.write(func(tx *memTx) (bool, error) {
-		ids = tx.deleteUserPasskeys(userID)
-		return len(ids) > 0, nil
-	})
-	return ids, err
-}
-
-// CreateAPIKey implements [account.KeyStore].
-func (m *MemStore) CreateAPIKey(ctx context.Context, key *access.Key) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.CreateAPIKey(ctx, key) })
-}
-
-// APIKeyByHash implements [account.KeyStore].
-func (m *MemStore) APIKeyByHash(ctx context.Context, hash access.Hash) (*access.Key, bool, error) {
-	return m.view().APIKeyByHash(ctx, hash)
-}
-
-// APIKeyByID implements [account.KeyStore].
-func (m *MemStore) APIKeyByID(ctx context.Context, id int64) (*access.Key, bool, error) {
-	return m.view().APIKeyByID(ctx, id)
-}
-
-// ListAPIKeysByUserID implements [account.KeyStore].
-func (m *MemStore) ListAPIKeysByUserID(ctx context.Context, userID int64) ([]access.Key, error) {
-	return m.view().ListAPIKeysByUserID(ctx, userID)
-}
-
-// ListAPIKeys implements [account.KeyStore].
-func (m *MemStore) ListAPIKeys(ctx context.Context) ([]access.Key, error) {
-	return m.view().ListAPIKeys(ctx)
-}
-
-// DeleteAPIKey implements [account.KeyStore].
-func (m *MemStore) DeleteAPIKey(ctx context.Context, ref access.KeyRef) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.DeleteAPIKey(ctx, ref) })
-}
-
-// DeleteUserAPIKeys implements [account.KeyStore].
-func (m *MemStore) DeleteUserAPIKeys(_ context.Context, userID int64) ([]int64, error) {
-	var ids []int64
-	err := m.write(func(tx *memTx) (bool, error) {
-		ids = tx.deleteUserKeys(userID)
-		return len(ids) > 0, nil
-	})
-	return ids, err
-}
-
-// TouchAPIKey keeps rule 21: an at not after the stored LastUsedAt, a hash
-// other than the stored KeyHash, or an unknown key publishes nothing.
-func (m *MemStore) TouchAPIKey(_ context.Context, keyID int64, hash access.Hash, at time.Time) error {
-	return m.write(func(tx *memTx) (bool, error) { return tx.touch(keyID, hash, at), nil })
-}
-
-// UpdateAPIKeySecret implements [account.KeyStore].
-func (m *MemStore) UpdateAPIKeySecret(ctx context.Context, ref access.KeyRef, sec access.KeySecret) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.UpdateAPIKeySecret(ctx, ref, sec) })
-}
-
-// UpdateAPIKeyLabel implements [account.KeyStore].
-func (m *MemStore) UpdateAPIKeyLabel(ctx context.Context, ref access.KeyRef, label string) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.UpdateAPIKeyLabel(ctx, ref, label) })
-}
-
-// CreateOneTimeToken implements [account.TokenStore].
-func (m *MemStore) CreateOneTimeToken(ctx context.Context, tok access.OneTimeToken) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.CreateOneTimeToken(ctx, tok) })
-}
-
-// OneTimeTokenByHash implements [account.TokenStore].
-func (m *MemStore) OneTimeTokenByHash(ctx context.Context, hash access.Hash) (access.OneTimeToken, bool, error) {
-	return m.view().OneTimeTokenByHash(ctx, hash)
-}
-
-// ConsumeOneTimeToken implements [account.TokenStore].
-func (m *MemStore) ConsumeOneTimeToken(_ context.Context, hash access.Hash, now time.Time) (access.OneTimeToken, bool, error) {
-	var (
-		tok   access.OneTimeToken
-		found bool
-	)
-	err := m.write(func(tx *memTx) (bool, error) {
-		var deleted bool
-		tok, found, deleted = tx.consume(hash, now)
-		return deleted, nil
-	})
-	return tok, found, err
-}
-
-// DeleteOneTimeTokens implements [account.TokenStore].
-func (m *MemStore) DeleteOneTimeTokens(_ context.Context, purpose access.TokenPurpose) (int, error) {
-	var n int
-	err := m.write(func(tx *memTx) (bool, error) {
-		n = tx.deleteTokens(func(tok access.OneTimeToken) bool { return tok.Purpose == purpose })
-		return n > 0, nil
-	})
-	return n, err
-}
-
-// DeleteOneTimeToken implements [account.TokenStore].
-func (m *MemStore) DeleteOneTimeToken(ctx context.Context, id string, purpose access.TokenPurpose) (access.OneTimeToken, error) {
-	var tok access.OneTimeToken
-	err := m.write(func(tx *memTx) (bool, error) {
-		var delErr error
-		tok, delErr = tx.DeleteOneTimeToken(ctx, id, purpose)
-		return delErr == nil, delErr
-	})
-	return tok, err
-}
-
-// LiveOneTimeTokens implements [account.TokenStore].
-func (m *MemStore) LiveOneTimeTokens(ctx context.Context, purposes []access.TokenPurpose, now time.Time) ([]access.OneTimeToken, error) {
-	return m.view().LiveOneTimeTokens(ctx, purposes, now)
-}
-
-// DeleteOneTimeTokensIssuedBy implements [account.TokenStore].
-func (m *MemStore) DeleteOneTimeTokensIssuedBy(_ context.Context, keyIDs []int64) (int, error) {
-	var n int
-	err := m.write(func(tx *memTx) (bool, error) {
-		n = tx.deleteIssuedBy(keyIDs)
-		return n > 0, nil
-	})
-	return n, err
-}
-
-// CreateKeyAttribution implements [account.AttributionStore].
-func (m *MemStore) CreateKeyAttribution(ctx context.Context, a *access.KeyAttribution) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.CreateKeyAttribution(ctx, a) })
-}
-
-// ListKeyAttributions implements [account.AttributionStore].
-func (m *MemStore) ListKeyAttributions(ctx context.Context) ([]access.KeyAttribution, error) {
-	return m.view().ListKeyAttributions(ctx)
-}
-
-// AuthFailure implements [account.FailureStore].
-func (m *MemStore) AuthFailure(ctx context.Context, ref account.FailureRef) (account.FailureCount, bool, error) {
-	return m.view().AuthFailure(ctx, ref)
-}
-
-// PutAuthFailure implements [account.FailureStore].
-func (m *MemStore) PutAuthFailure(ctx context.Context, f account.FailureCount) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.PutAuthFailure(ctx, f) })
-}
-
-// UnreportedLocks implements [account.FailureStore].
-func (m *MemStore) UnreportedLocks(ctx context.Context) ([]account.FailureCount, error) {
-	return m.view().UnreportedLocks(ctx)
-}
-
-// DeleteAuthFailure implements [account.FailureStore].
-func (m *MemStore) DeleteAuthFailure(ctx context.Context, ref account.FailureRef) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.DeleteAuthFailure(ctx, ref) })
-}
-
-// DeleteAuthFailures implements [account.FailureStore].
-func (m *MemStore) DeleteAuthFailures(ctx context.Context, name string, methods []access.Method) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.DeleteAuthFailures(ctx, name, methods) })
-}
-
-// AppendLog implements [account.LogStore].
-func (m *MemStore) AppendLog(ctx context.Context, e *account.LogEntry) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.AppendLog(ctx, e) })
-}
-
-// ListLog implements [account.LogStore] on the published snapshot.
-func (m *MemStore) ListLog(ctx context.Context, r account.LogRange) ([]account.LogEntry, error) {
-	return m.view().ListLog(ctx, r)
-}
-
-// PruneLog implements [account.LogStore].
-func (m *MemStore) PruneLog(_ context.Context, p account.LogPrune) (int, error) {
-	var n int
-	err := m.write(func(tx *memTx) (changed bool, err error) {
-		n, err = tx.pruneLog(p)
-		return n > 0, err
-	})
-	return n, err
-}
-
-// LogStats implements [account.LogStore] on the published snapshot.
-func (m *MemStore) LogStats(ctx context.Context) ([]account.LogClassStats, error) {
-	return m.view().LogStats(ctx)
-}
-
-// PruneAuthFailures implements [account.FailureStore].
-func (m *MemStore) PruneAuthFailures(_ context.Context, keep []string) (int64, error) {
-	var n int64
-	err := m.write(func(tx *memTx) (bool, error) {
-		n = tx.prune(keep)
 		return n > 0, nil
 	})
 	return n, err
