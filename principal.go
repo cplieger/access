@@ -57,6 +57,10 @@ type Principal struct {
 	// or Recheck's input's; false for a principal built elsewhere.
 	Secure      bool
 	viaPrevious bool
+	// since is the hold registry's Now before Authenticate read anything,
+	// which Recheck keeps: the app may have read its own rule in between. It
+	// is 0 for a principal built elsewhere.
+	since uint64
 }
 
 // principalSource is which verifier produced a Principal. Its zero value is

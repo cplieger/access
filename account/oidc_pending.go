@@ -485,7 +485,7 @@ func (s *Service) requireFresh(p *pendingLink, r *Rules) error {
 // attempt is ErrNotFound. The provider is asked to sign the person in
 // again, and oidcConfirm answers the callback. It signs no one in.
 func (s *Service) OIDCStartConfirm(c Client, w http.ResponseWriter, r *http.Request, attempt PendingAttempt) (string, error) {
-	_, set, err := s.admitOIDC(c)
+	rules, set, err := s.admitOIDC(c)
 	if err != nil {
 		return "", err
 	}
@@ -493,7 +493,7 @@ func (s *Service) OIDCStartConfirm(c Client, w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		return "", err
 	}
-	return set.Begin(w, r, s.authn.Cookie(), wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: held.Subject, Attempt: string(held.Attempt)})
+	return s.beginOIDC(&rules.Rules, set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: held.Subject, Attempt: string(held.Attempt)})
 }
 
 // oidcConfirm is a confirm callback for claims under r. The pending cookie

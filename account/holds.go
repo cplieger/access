@@ -41,6 +41,6 @@ func endHolds(reg *heldreqs.Registry, ev *Event) {
 	case holdsOfKey:
 		reg.EndKey(ev.KeyID, false, fmt.Errorf("%w: %s: %w", access.ErrHoldEnded, ev.Kind, errHeldKeyGone))
 	default:
-		reg.EndUser(ev.UserID, fmt.Errorf("%w: %s", access.ErrHoldEnded, ev.Kind))
+		reg.EndUser(ev.UserID, false, fmt.Errorf("%w: %s", access.ErrHoldEnded, ev.Kind))
 	}
 }

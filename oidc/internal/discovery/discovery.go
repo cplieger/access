@@ -29,6 +29,9 @@ type Document struct {
 	JWKSURI               string
 	// Algs is the provider's set of accepted rows, distinct and never empty.
 	Algs []jwk.Alg
+	// Scopes is scopes_supported, nil when it is absent or no list of
+	// strings: the member only recommends (Discovery 1.0 §3).
+	Scopes []string
 }
 
 // Fetch GETs issuer's document from the issuer less one terminating "/"
@@ -79,6 +82,7 @@ func Parse(issuer string, data []byte) (Document, error) {
 	if d.Algs, err = algs(m); err != nil {
 		return Document{}, fmt.Errorf("%w: id_token_signing_alg_values_supported %w", ErrDocument, err)
 	}
+	d.Scopes, _ = jsonmember.Strings(m["scopes_supported"])
 	return d, nil
 }
 

@@ -78,6 +78,9 @@ const (
 	errUnsupportedGrantType    = "unsupported_grant_type"
 )
 
+// claimGroups is the groups claim, and the scope GroupsNeedScope ties it to.
+const claimGroups = "groups"
+
 // IdPEndpoint shapes the responses of one IdP endpoint, for tests of a
 // relying party's outbound-HTTP bounds.
 //
@@ -128,6 +131,9 @@ type IdPOptions struct {
 	// omits the claim. NewIdP fails the test when it does not encode as
 	// JSON.
 	Groups any
+	// GroupsNeedScope sends the groups claim only to a request for the scope
+	// groups, which discovery then lists, as Authelia does.
+	GroupsNeedScope bool
 	// Claims, when non-nil, are further ID-token claims, each written as
 	// given in place of any claim of its name the options above set; iss,
 	// iat, exp and auth_time stay the IdP's. NewIdP fails the test when one
@@ -236,6 +242,7 @@ type idpConfig struct {
 	lifetime              time.Duration
 	authTimeOffset        time.Duration
 	omitAuthTime          bool
+	groupsNeedScope       bool
 }
 
 type idpGrant struct {
@@ -243,6 +250,7 @@ type idpGrant struct {
 	redirectURI string
 	nonce       string
 	challenge   string
+	noGroups    bool
 }
 
 // idpKey is one JWKS key: rsa for AlgRS256, ec for AlgES256.
@@ -429,6 +437,7 @@ func freezeOptions(o *IdPOptions) (*idpConfig, error) {
 		lifetime:              cmp.Or(o.Lifetime, defaultIDTokenLifetime),
 		authTimeOffset:        o.AuthTimeOffset,
 		omitAuthTime:          o.OmitAuthTime,
+		groupsNeedScope:       o.GroupsNeedScope,
 	}
 	if cfg.now == nil {
 		cfg.now = time.Now
@@ -516,7 +525,7 @@ func frozenClaims(o *IdPOptions, clientID string) (map[string]json.RawMessage, e
 		set["email_verified"] = o.EmailVerified
 	}
 	if o.Groups != nil {
-		set["groups"] = o.Groups
+		set[claimGroups] = o.Groups
 	}
 	maps.Copy(set, o.Claims)
 	out := make(map[string]json.RawMessage, len(set))
@@ -706,9 +715,17 @@ func (p *IdP) discovery(*http.Request) (status int, body any) {
 		"id_token_signing_alg_values_supported":          []string{AlgRS256, AlgES256},
 		"code_challenge_methods_supported":               []string{pkceS256},
 		"token_endpoint_auth_methods_supported":          []string{"client_secret_basic", "client_secret_post"},
-		"scopes_supported":                               []string{"openid", "email", "profile"},
+		"scopes_supported":                               p.scopes(),
 		"authorization_response_iss_parameter_supported": true,
 	}
+}
+
+func (p *IdP) scopes() []string {
+	scopes := []string{"openid", "email", "profile"}
+	if p.cfg.groupsNeedScope {
+		scopes = append(scopes, claimGroups)
+	}
+	return scopes
 }
 
 func (p *IdP) jwks(*http.Request) (status int, body any) {
@@ -737,6 +754,7 @@ func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 // authRequest is one /authorize request, parsed and checked once by
 // parseAuthorize; grant reads nothing else.
 type authRequest struct {
+	scopes      []string
 	redirect    *url.URL
 	prompt      map[string]bool
 	redirectURI string
@@ -810,6 +828,7 @@ func (req *authRequest) parseParams(q url.Values) string {
 	case q.Get("response_type") != "code":
 		return errUnsupportedResponseType
 	}
+	req.scopes = strings.Fields(q.Get("scope"))
 	req.prompt = map[string]bool{}
 	for v := range strings.FieldsSeq(q.Get("prompt")) {
 		req.prompt[v] = true
@@ -879,6 +898,7 @@ func (p *IdP) grant(req *authRequest) (code, errCode string) {
 		redirectURI: req.redirectURI,
 		nonce:       req.nonce,
 		challenge:   req.challenge,
+		noGroups:    p.cfg.groupsNeedScope && !slices.Contains(req.scopes, claimGroups),
 	}
 	return code, ""
 }
@@ -984,6 +1004,9 @@ func (p *IdP) idToken(g *idpGrant) (string, error) {
 	claims := make(map[string]any, len(p.cfg.claims)+5)
 	for name, v := range p.cfg.claims {
 		claims[name] = v
+	}
+	if g.noGroups {
+		delete(claims, claimGroups)
 	}
 	claims["iss"] = cmp.Or(p.cfg.issuerClaim, p.issuer)
 	claims["iat"] = now.Unix()

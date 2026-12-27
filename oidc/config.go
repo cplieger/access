@@ -49,7 +49,8 @@ type Config struct {
 	// provider keeps its enforced form.
 	Name string
 	// Scopes is the requested scope list, which must include "openid"; nil
-	// means openid, profile and email.
+	// means openid, profile and email, and each scope the provider lists
+	// under the name of a claim account.Rules reads, such as groups.
 	Scopes []string
 }
 
@@ -155,7 +156,10 @@ type Provider struct {
 	endpoint oauth2.Endpoint
 	algs     []jwk.Alg
 	binding  []byte
-	cfg      Config
+	// claimScopes are the scopes a claim of that name may add to a request;
+	// none when the app names its own.
+	claimScopes []string
+	cfg         Config
 }
 
 // NewProvider refuses a cfg that fails Validate, then fetches discovery and the
@@ -167,6 +171,7 @@ type Provider struct {
 // an endpoint outside the https rule (http only under a loopback http issuer),
 // or a JWK Set that is malformed or holds no usable key.
 func NewProvider(ctx context.Context, cfg Config) (*Provider, error) {
+	ownScopes := cfg.Scopes != nil
 	cfg, err := cfg.checked()
 	if err != nil {
 		return nil, err
@@ -180,12 +185,16 @@ func NewProvider(ctx context.Context, cfg Config) (*Provider, error) {
 	if err != nil {
 		return nil, providerFailure(err)
 	}
+	if ownScopes {
+		doc.Scopes = nil
+	}
 	return &Provider{
-		keys:     keys,
-		algs:     doc.Algs,
-		endpoint: oauth2.Endpoint{AuthURL: doc.AuthorizationEndpoint, TokenURL: doc.TokenEndpoint},
-		binding:  bindingOf(&cfg),
-		cfg:      cfg,
+		keys:        keys,
+		algs:        doc.Algs,
+		endpoint:    oauth2.Endpoint{AuthURL: doc.AuthorizationEndpoint, TokenURL: doc.TokenEndpoint},
+		binding:     bindingOf(&cfg),
+		claimScopes: doc.Scopes,
+		cfg:         cfg,
 	}, nil
 }
 
