@@ -1134,6 +1134,7 @@ export const EVENT_KINDS = [
   { kind: "second_factor_reset", audience: "accounts" },
   { kind: "user_approved", audience: "accounts" },
   { kind: "registration_expired", audience: "accounts" },
+  { kind: "accounts_restored", audience: "accounts" },
 ] as const;
 
 /** Every library kind a security-log entry carries; an app's own kind has a dot and is outside the union. */

@@ -59,6 +59,9 @@ func TestSetupOfARestoredApp(t *testing.T) {
 			if _, err := f.svc.RegisterPassword(t.Context(), localClient, account.Registration{Username: "eve@home", Password: access.NewSecret(goodPassword)}); !errors.Is(err, account.ErrRegistrationClosed) {
 				t.Errorf("a sign-up before the owner = %v, want ErrRegistrationClosed", err)
 			}
+			if _, err := f.svc.PasswordLogin(t.Context(), clientAt(9), account.Credentials{Username: "alice@home", Password: access.NewSecret("not alice's")}); !errors.Is(err, account.ErrInvalidCredentials) {
+				t.Errorf("a wrong password before the setup = %v, want ErrInvalidCredentials", err)
+			}
 			set := account.SetupPassword{Username: tc.as, Password: access.NewSecret(goodPassword)}
 			if _, err := f.svc.SetupWithPassword(t.Context(), localClient, set); !errors.Is(err, account.ErrSetupTokenRequired) {
 				t.Fatalf("setup of a restored app at home with no token = %v, want ErrSetupTokenRequired", err)
@@ -82,6 +85,9 @@ func TestSetupOfARestoredApp(t *testing.T) {
 			_, temp, tempErr := mem.TemporaryPasswordByUserID(t.Context(), alice)
 			if err := errors.Join(keyErr, appErr, tempErr); err != nil || (key || app || temp) == tc.again {
 				t.Errorf("alice's old key, app and temporary password are there: %t, %t, %t, %v; want them gone with her number taken", key, app, temp, err)
+			}
+			if n, err := mem.PruneAuthFailures(t.Context(), nil); err != nil || (n == 1) != tc.again { // one is the store's own mark
+				t.Errorf("failure records of before the setup: %d, %v; want alice's gone with her number taken", n, err)
 			}
 			for _, name := range []string{"bob@home", "off@home"} {
 				if u := storedUser(t, mem, people[name].ID); u.Enabled || u.WaitingApproval != (name == "bob@home") {

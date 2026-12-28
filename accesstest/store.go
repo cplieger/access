@@ -11,6 +11,7 @@ package accesstest
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"maps"
 	"slices"
@@ -59,6 +60,7 @@ var _ account.Store = (*MemStore)(nil)
 func NewMemStore() *MemStore {
 	m := &MemStore{}
 	m.snap.Store(&state{
+		epoch:      rand.Text(),
 		users:      map[int64]access.User{},
 		usernames:  map[string]int64{},
 		oidc:       map[access.OIDCIdentity]int64{},
@@ -109,6 +111,7 @@ type state struct {
 	// Seq is ever handed out twice.
 	lastUser, lastPasskey, lastKey, lastAttribution int64
 	lastLog                                         uint64
+	epoch                                           string // LogHead.Epoch
 }
 
 // classLog is one class's entries in ascending Seq and its Keep evictions.
@@ -1054,6 +1057,10 @@ func (t *memTx) LogStats(context.Context) ([]account.LogClassStats, error) {
 		}
 	}
 	return out, nil
+}
+
+func (t *memTx) LogHead(context.Context) (account.LogHead, error) {
+	return account.LogHead{Epoch: t.s.epoch, Seq: t.s.lastLog}, nil
 }
 
 // --- Sweeper ---

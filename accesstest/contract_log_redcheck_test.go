@@ -23,7 +23,15 @@ var logVariants = map[string]variant{
 	},
 	"log-seq-recomputed-on-reopen": {
 		make:  mediumVariant(func(m *medium) { m.reload = recomputeLogSeq }),
-		fails: []string{"rule_22_log/seq_never_reused_reopen"}, only: true,
+		fails: []string{"rule_22_log/head_reopen", "rule_22_log/seq_never_reused_reopen"}, only: true,
+	},
+	"log-head-of-live-entries": {
+		make:  brokenTx(func(v vtx) account.Tx { return liveHeadStore{v} }),
+		fails: []string{"rule_22_log/head_grows"},
+	},
+	"log-epoch-redrawn-on-reopen": {
+		make:  mediumVariant(func(m *medium) { m.reload = redrawEpoch }),
+		fails: []string{"rule_22_log/head_reopen"}, only: true,
 	},
 	"log-append-survives-rollback": {
 		make:  memVariant(func(m *MemStore) account.Store { return &rollbackKeepsLogStore{m} }),
@@ -138,6 +146,8 @@ var logClauseVariants = map[string][]string{
 	"stats_count":             {"log-stats-count-includes-evicted", "log-noop-prune-writes-stats"},
 	"stats_evicted":           {"log-keep-not-evicted", "log-before-evicts"},
 	"stats_reopen":            {"log-evicted-lost-on-reopen"},
+	"head_grows":              {"log-head-of-live-entries"},
+	"head_reopen":             {"log-epoch-redrawn-on-reopen", "log-seq-recomputed-on-reopen"},
 	"delete_user_keeps":       {"log-delete-user-deletes-entries"},
 	"list_never_waits":        {"view-waits-on-update"},
 }
@@ -187,6 +197,20 @@ type logHighestPlusOneStore struct{ vtx }
 func (s logHighestPlusOneStore) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
 	n, err := s.Tx.PruneLog(ctx, p)
 	return n, errors.Join(err, edit(s.m, func(st *state) { *st = *recomputeLogSeq(st) }))
+}
+
+// liveHeadStore reads its head from the entries it still holds.
+type liveHeadStore struct{ vtx }
+
+func (s liveHeadStore) LogHead(context.Context) (account.LogHead, error) {
+	return account.LogHead{Epoch: s.m.s.epoch, Seq: recomputeLogSeq(s.m.s).lastLog}, nil
+}
+
+// redrawEpoch is a medium that draws the epoch again on reopen.
+func redrawEpoch(committed *state) *state {
+	s := committed.clone()
+	s.epoch += "again"
+	return s
 }
 
 // recomputeLogSeq is a medium that recomputes its Seq counter from the

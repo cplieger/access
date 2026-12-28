@@ -1029,6 +1029,13 @@ func (t *faultTx) LogStats(ctx context.Context) ([]account.LogClassStats, error)
 	return t.inner.LogStats(ctx)
 }
 
+func (t *faultTx) LogHead(ctx context.Context) (account.LogHead, error) {
+	if err := t.s.refusableRead(ctx, t.update, "LogHead"); err != nil {
+		return account.LogHead{}, err
+	}
+	return t.inner.LogHead(ctx)
+}
+
 func TestFaultStore(t *testing.T) {
 	t.Parallel()
 	put := func(name string) func(account.Tx) error {

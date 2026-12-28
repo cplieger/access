@@ -47,8 +47,10 @@ func (c *contract) logClauses() []logClause {
 		{c.statsCount, "stats_count", "LogStats returns, per class that has ever held an entry, the committed Count, in LogClasses order"},
 		{c.statsEvicted, "stats_evicted", "a Keep prune adds its count to Evicted in the same Update; nothing else changes Evicted"},
 		{c.statsReopen, "stats_reopen", "Evicted and Count survive a close and a reopen"},
+		{c.headGrows, "head_grows", "LogHead returns the highest Seq ever assigned, which no prune lowers, and an epoch that never changes"},
+		{c.headReopen, "head_reopen", "LogHead survives a close and a reopen"},
 		{c.deleteUserKeeps, "delete_user_keeps", "no other SPI method removes or changes an entry: DeleteUser's cascade deletes none"},
-		{c.listNeverWaits, "list_never_waits", "ListLog and LogStats never wait on a write (rule 16)"},
+		{c.listNeverWaits, "list_never_waits", "ListLog, LogStats and LogHead never wait on a write (rule 16)"},
 	}
 }
 
@@ -563,6 +565,50 @@ func (c *contract) statsEvicted(t *testing.T) {
 	}
 }
 
+func (c *contract) headGrows(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	first := head(t, s)
+	if first.Epoch == "" || first.Seq != 0 {
+		t.Errorf("a new store's LogHead = %+v, want an epoch and Seq 0", first)
+	}
+	seqs := appendN(t, s, account.LogClassChange, epoch, 3)
+	pruneAll(t, s, account.LogClassChange)
+	want := account.LogHead{Epoch: first.Epoch, Seq: seqs[2]}
+	if got := head(t, s); got != want {
+		t.Errorf("after 3 entries, all pruned, LogHead = %+v, want %+v", got, want)
+	}
+	err := s.Update(ctx, func(tx account.Tx) error {
+		return errors.Join(tx.AppendLog(ctx, logEntry(account.LogClassChange, epoch)), errContract)
+	})
+	if got := head(t, s); !errors.Is(err, errContract) || got.Epoch != want.Epoch || got.Seq < want.Seq {
+		t.Errorf("after a rolled-back append (%v), LogHead = %+v, want it no lower than %+v", err, got, want)
+	}
+	if other := head(t, c.store(t)); other.Epoch == first.Epoch {
+		t.Error("two stores have one epoch")
+	}
+}
+
+func (c *contract) headReopen(t *testing.T) {
+	c.needReopen(t, "rule 22 (LogHead across a reopen)")
+	s := c.store(t)
+	appendN(t, s, account.LogClassChange, epoch, 2)
+	pruneAll(t, s, account.LogClassChange)
+	want := head(t, s)
+	if got := head(t, c.reopen(t, "rule 22", s)); got != want {
+		t.Errorf("after a reopen, LogHead = %+v, want %+v", got, want)
+	}
+}
+
+// head is s's LogHead.
+func head(t *testing.T, s DirectStore) account.LogHead {
+	t.Helper()
+	h, err := s.LogHead(t.Context())
+	if err != nil {
+		t.Fatalf("LogHead: %v", err)
+	}
+	return h
+}
+
 func (c *contract) statsReopen(t *testing.T) {
 	c.needReopen(t, "rule 22 (Evicted and Count across a reopen)")
 	s := c.store(t)
@@ -648,6 +694,12 @@ func logReadsBeforeCommit(t *testing.T, s DirectStore, committed uint64) {
 			}
 			return nil
 		},
+		"LogHead": func() error {
+			if got, err := s.LogHead(ctx); err != nil || got.Seq != committed {
+				return fmt.Errorf("= (%+v, %v), want the committed %d", got, err, committed)
+			}
+			return nil
+		},
 	}
 	for name, read := range reads {
 		var err error
@@ -667,6 +719,7 @@ func logCalls(tx account.Tx) []namedCall {
 		{func(ctx context.Context) error { return tx.AppendLog(ctx, logEntry(account.LogClassChange, epoch)) }, "AppendLog"},
 		{func(ctx context.Context) error { _, err := tx.ListLog(ctx, account.LogRange{Limit: 10}); return err }, "ListLog"},
 		{func(ctx context.Context) error { _, err := tx.LogStats(ctx); return err }, "LogStats"},
+		{func(ctx context.Context) error { _, err := tx.LogHead(ctx); return err }, "LogHead"},
 		{func(ctx context.Context) error {
 			_, err := tx.PruneLog(ctx, account.LogPrune{Class: account.LogClassChange, Keep: 1, Limit: 10})
 			return err

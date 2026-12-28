@@ -253,6 +253,15 @@ type LogStore interface {
 	// LogStats returns one LogClassStats per class that has ever held an
 	// entry, in [LogClasses] order (rule 22).
 	LogStats(ctx context.Context) ([]LogClassStats, error)
+	// LogHead returns how far the log has come (rule 22).
+	LogHead(ctx context.Context) (LogHead, error)
+}
+
+// LogHead is the state of a log for somebody who follows it. Under another
+// Epoch than the one they know, the accounts are other people's.
+type LogHead struct {
+	Epoch string // a text drawn once for these accounts, which a backup carries
+	Seq   uint64 // the highest ever assigned, its entry pruned or not; 0 before the first
 }
 
 // LogClassStats is one class's entry count and cap evictions.

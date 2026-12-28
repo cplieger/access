@@ -259,6 +259,11 @@ func (s *countingStore) LogStats(ctx context.Context) ([]account.LogClassStats, 
 	return s.next.LogStats(ctx)
 }
 
+func (s *countingStore) LogHead(ctx context.Context) (account.LogHead, error) {
+	s.count(ctx, "LogHead")
+	return s.next.LogHead(ctx)
+}
+
 func (s *countingStore) PruneAuthFailures(ctx context.Context, a1 []string) (int64, error) {
 	s.count(ctx, "PruneAuthFailures")
 	return s.next.PruneAuthFailures(ctx, a1)

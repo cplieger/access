@@ -267,7 +267,13 @@
 //     class's Evicted in the same Update; Evicted rolls back with that
 //     Update, survives a close and a reopen, and nothing else changes it.
 //     LogStats returns, per class that has ever held an entry, the committed
-//     Count and Evicted, and never waits on a write (rule 16). No other
+//     Count and Evicted, and never waits on a write (rule 16). LogHead
+//     returns, as of one moment and without a wait, the highest Seq ever
+//     assigned, which no prune lowers, and the epoch: a text drawn at random
+//     when the accounts are made and never changed. A store that puts an
+//     older state of the accounts in place of a newer one keeps that state's
+//     epoch and appends one EventAccountsRestored, whose Seq is above every
+//     one assigned since that state. No other
 //     SPI method removes or changes an entry: DeleteUser's cascade deletes
 //     none.
 //     A store keeps the log with the durability of its users and keys: a

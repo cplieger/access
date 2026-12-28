@@ -347,3 +347,7 @@ func (d direct) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
 func (d direct) LogStats(ctx context.Context) ([]account.LogClassStats, error) {
 	return call1(ctx, d.s.View, func(tx account.Tx) ([]account.LogClassStats, error) { return tx.LogStats(ctx) })
 }
+
+func (d direct) LogHead(ctx context.Context) (account.LogHead, error) {
+	return call1(ctx, d.s.View, func(tx account.Tx) (account.LogHead, error) { return tx.LogHead(ctx) })
+}

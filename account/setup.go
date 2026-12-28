@@ -314,7 +314,18 @@ func (s *Service) createFirstUser(ctx context.Context, tx Tx, spend access.Hash,
 	case was == nil:
 		return tx.CreateUser(ctx, user)
 	}
-	// Whatever a store still holds under that number was the old account's.
+	if err := s.clearRestored(ctx, tx, was); err != nil {
+		return err
+	}
+	user.ID, user.RecoveryGeneration = was.ID, was.RecoveryGeneration
+	endRecoveries(user)
+	return tx.UpdateUser(ctx, user)
+}
+
+// clearRestored deletes whatever a store still holds under was's number, which
+// was the old account's: what it signed in with, and the wrong passwords
+// typed for it, which would lock the new one.
+func (s *Service) clearRestored(ctx context.Context, tx Tx, was *access.User) error {
 	if _, err := tx.DeleteUserSessions(ctx, was.ID, ""); err != nil {
 		return err
 	}
@@ -330,9 +341,7 @@ func (s *Service) createFirstUser(ctx context.Context, tx Tx, spend access.Hash,
 	if err := tx.DeleteTemporaryPassword(ctx, was.ID); err != nil {
 		return err
 	}
-	user.ID, user.RecoveryGeneration = was.ID, was.RecoveryGeneration
-	endRecoveries(user)
-	return tx.UpdateUser(ctx, user)
+	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), was.ID, was.Username), []access.Method{access.MethodPassword})
 }
 
 // holdsUsers reports whether tx holds a user, which in an app to set up is one
