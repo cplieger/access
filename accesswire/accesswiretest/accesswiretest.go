@@ -149,7 +149,7 @@ func Expect(ep *httpwire.Endpoint, c httpwiretest.Credential) errcode.Code {
 	if !ok {
 		return ""
 	}
-	lacks := row.Gate.Right != "" && !slices.Contains(c.Scopes, row.Gate.Right)
+	lacks := a.Scope != "" && !slices.Contains(c.Scopes, a.Scope) // from the row itself, not from what the guard reads
 	switch c.Kind {
 	case httpwiretest.None:
 		return access.CodeAuthRequired

@@ -144,14 +144,18 @@ func TestHoldTakesAPlace(t *testing.T) {
 	if first == nil {
 		t.Fatalf("the first call = %d %s, want it to run", rec.Code, rec.Body)
 	}
-	if ran, _, _ := w.open(t, f, credentialNamed("user")); ran != nil {
-		t.Error("a second call runs with one place taken")
+	if ran, rec, _ := w.open(t, f, credentialNamed("user")); ran != nil || rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" {
+		t.Errorf("a second call with one place taken = %d %s, want 503 and when to try again", rec.Code, rec.Body)
 	}
 	w.stop <- struct{}{}
 	<-done
-	third, rec, done := w.open(t, f, credentialNamed("user"))
-	if third == nil {
-		t.Fatalf("a call after the first returned = %d %s, want it to run", rec.Code, rec.Body)
+	// The place comes back with the end of the request's context, a moment
+	// after the answer.
+	var third context.Context
+	for end := time.Now().Add(5 * time.Second); third == nil; {
+		if third, rec, done = w.open(t, f, credentialNamed("user")); third == nil && time.Now().After(end) {
+			t.Fatalf("a call after the first returned = %d %s, want it to run", rec.Code, rec.Body)
+		}
 	}
 	w.stop <- struct{}{}
 	<-done

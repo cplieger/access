@@ -25,8 +25,9 @@ import (
 //
 // A call that holds its connection is registered with
 // access.Authenticator.Hold: its context ends with the session or key, and
-// when the user's or the key's rights change, with the cause Hold gives. It
-// is held_limit past access.Config.MaxHolds.
+// when the user's or the key's rights change, with the cause Hold gives. Past
+// access.Config.MaxHolds it is accounts_unavailable, since httpwire takes no
+// held_limit from a guard.
 func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, holds bool) httpwire.Admission {
 	row, ok := policy.RowOf(a)
 	if !ok {
@@ -69,7 +70,7 @@ func (g *Guard) hold(ad *admission) httpwire.Admission {
 	switch {
 	case errors.Is(err, errRightGone):
 		e = access.RightRequired(ad.row.Gate.Right, err)
-	case !mapped || e.Code == access.CodeAccountsUnavailable: // ended while it registered, so the client asks again
+	case !mapped || e.Code == access.CodeAccountsUnavailable || e.Code == access.CodeHeldLimit: // ended while it registered, or no place left: the client asks again
 		return httpwire.Unknown()
 	}
 	h := http.Header{}

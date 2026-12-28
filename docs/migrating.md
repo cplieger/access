@@ -10,19 +10,19 @@ A `Held` or `Stream` row of an app's table now runs under a hold the guard makes
 
 1. Take `Authenticator.Hold` out of the handlers of such rows. A call that is held twice takes two places.
 2. Serve until the handler's context is done. `context.Cause` says why it ended.
-3. Set `access.Config.MaxHolds` when one session or key may keep more than 16 calls open at once. The next one gets 429 `held_limit`.
+3. Set `access.Config.MaxHolds` when one session or key may keep more than 16 calls open at once. The next one gets 503 `accounts_unavailable` with a `Retry-After`.
 
 ## access/accesswire asks for the rights of your app
 
 A row's `Scope` is the name of one of your [rights](configuration.md#rights), and the guard reads the list from your account service. Take this version together with [the rights in access](#each-app-names-what-people-and-keys-may-do).
 
-- Delete `Allow` and `Scopes` from `accesswire.Config`. A `Session` row can name a right too, and an owner passes every row.
+- Delete `Allow` and `Scopes` from `accesswire.Config`. A row for people alone names a right as `Scoped` with the session scheme, or as `Session` with `PersonOnly`. An owner has every right of your list.
 - Rename each row's `Scope` to a name of your list. One that is not in it stops `httpwire.New` with a panic that names it.
 - A person without the right gets `auth_right_required` now, as a key does. It was `auth_forbidden`.
 - `accesswiretest.Guard` and `Credentials` take your list, `[]account.Right`, where they took the scopes. The user they store has no right.
 - The rows that can sign somebody in declare the header `X-Auth-Trusted-Device`, so generate your document and your client again.
 - `Guard.Shapes` and `Guard.Admits` are gone, since httpwire asks for neither.
-- The row on which an admin gives a temporary password is new, and it is marked `ShownOnce`.
+- The row `auth.users.temporary_password` is new. Put it into `Mount` or `Skip` of access's own routes, or your app stops at the start.
 - It stands on httpwire v1.0.0-dev.112. [Its steps](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) are yours too: an address of your table has no version segment such as `v1`, and each `DELETE` under `If-Match` names its `Gone`.
 
 ## Setup after a restored backup, and how far the log has come
