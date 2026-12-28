@@ -11,7 +11,7 @@ Functional options are gone. Each constructor takes one struct whose zero values
 | auth v6 | access |
 | --- | --- |
 | `New(store, opts...)` and `Option` | `New(store, access.Config{...})`. `New` refuses a nil store and a `Verifier` holding a nil value |
-| `WithLogger`, `WithIdleTimeout`, `WithAbsTimeout`, `WithActivityThrottle`, `WithTimeoutSource` | `Config.Logger`, `IdleTimeout`, `AbsTimeout`, `ActivityThrottle`, `TimeoutSource`. The throttle also covers API-key touches |
+| `WithLogger`, `WithIdleTimeout`, `WithAbsTimeout`, `WithActivityThrottle`, `WithTimeoutSource` | `Config.Logger`, `IdleTimeout`, none ([A trusted device](configuration.md#a-trusted-device)), `ActivityThrottle`, `TimeoutSource`. The throttle also covers API-key touches |
 | `WithUnauthorizedResponse(func(w, r))` and `WithLoginPath` | none. `access/gate` answers a refused request through your `ErrorWriter`, which can redirect a browser itself with `IsBrowserRequest` |
 | `WithVerifiers([]CredentialVerifier)` | `Config.Verifier`, one verifier run between the session cookie and the API key |
 | `WithBypass` | `Config.Bypass` |
@@ -86,7 +86,7 @@ The cookie methods no longer take the request, as the cookie rows of [Tokens, co
 | auth v6 | access |
 | --- | --- |
 | `User.OIDCSub`, `User.OIDCIssuer` | `User.OIDC`, an `access.OIDCIdentity` |
-| `Session.OIDCExpiry` | none; a session lives by your idle and absolute timeouts |
+| `Session.OIDCExpiry` | none; a session lives by your idle timeouts and `Rules.SessionCaps` |
 | `Session.IPAddress` | `Session.LastIP` |
 | `User` | gains `Owner`, an [owner's](identity.md#owners) flag, and `WaitingApproval`, a registration an admin has not approved |
 | `Session` | gains `ID`, `AuthTime`, `UserAgent`, `Label`, `IdleCap` and `AbsoluteCap`, and its JSON tags are dropped |
