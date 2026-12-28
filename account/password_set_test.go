@@ -84,7 +84,7 @@ func TestSetPasswordRevokesOthers(t *testing.T) {
 	if len(ss) != 1 || ss[0].ID != pr.SessionID {
 		t.Fatalf("sessions after SetPassword = %d, want only the current one", len(ss))
 	}
-	if ss[0].TokenHash.Equal(pr.SessionTokenHash()) || is.Token.IsZero() {
+	if ss[0].TokenHash.Equal(pr.SessionProof()) || is.Token.IsZero() {
 		t.Error("the current session kept its token, want it rotated")
 	}
 	if _, err := p.authenticate(t.Context(), oldToken); err == nil {

@@ -20,6 +20,14 @@ func (store) SessionByHash(context.Context, access.Hash) (*access.Session, bool,
 	return nil, false, nil
 }
 
+func (store) SessionByID(context.Context, access.SessionRef) (*access.Session, bool, error) {
+	return nil, false, nil
+}
+
+func (store) SettleSession(context.Context, access.SessionRef, access.Hash, time.Time) error {
+	return nil
+}
+
 func (store) UpdateSessionActivity(context.Context, access.Hash, access.SessionActivity) error {
 	return nil
 }

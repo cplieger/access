@@ -137,6 +137,18 @@ func (s *recordingStore) SessionByHash(ctx context.Context, h Hash) (*Session, b
 	return sess, ok, err
 }
 
+func (s *recordingStore) SessionByID(ctx context.Context, ref SessionRef) (*Session, bool, error) {
+	s.sessReads.Add(1)
+	if s.sessErr != nil {
+		return nil, false, s.sessErr
+	}
+	sess, ok, err := s.fakeSessionStore.SessionByID(ctx, ref)
+	if s.afterSessionRead != nil {
+		s.afterSessionRead()
+	}
+	return sess, ok, err
+}
+
 func (s *recordingStore) UserByID(ctx context.Context, id int64) (*User, bool, error) {
 	s.userReads.Add(1)
 	if s.userErr != nil {

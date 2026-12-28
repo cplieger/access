@@ -279,6 +279,13 @@ func (s *looseSessionStore) SessionByHash(ctx context.Context, h Hash) (*Session
 	return s.recordingStore.SessionByHash(ctx, h)
 }
 
+func (s *looseSessionStore) SessionByID(ctx context.Context, ref SessionRef) (*Session, bool, error) {
+	if s.loose.Load() {
+		return s.recordingStore.SessionByHash(ctx, s.other)
+	}
+	return s.recordingStore.SessionByID(ctx, ref)
+}
+
 // TestSessionVerifierRechecksHash: account store contract rules 4 and 20,
 // a session hash is unique and reads back as written, so a row answered for
 // a hash that it does not hold is no session of that cookie.

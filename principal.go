@@ -41,9 +41,7 @@ type Principal struct {
 	// credential is the looked-up session or key hash, for Recheck and
 	// rotation.
 	credential Hash
-	// previous is the session's PreviousHash; session principals only.
-	previous Hash
-	Method   Method
+	Method     Method
 	// SessionID names the session; session principals only.
 	SessionID string
 	// KeyLabel is the authenticating key's Label; built-in API-key
@@ -63,7 +61,8 @@ type Principal struct {
 	Secure bool
 	// TrustedDevice is Session.TrustedDevice; session principals only.
 	TrustedDevice bool
-	viaPrevious   bool
+	viaPrevious   bool // an API key's superseded secret
+	overPrevious  bool // a session's cookie from before its last change
 	// since is the hold registry's Now before Authenticate read anything,
 	// which Recheck keeps: the app may have read its own rule in between. It
 	// is 0 for a principal built elsewhere.
@@ -82,10 +81,10 @@ const (
 	sourceBypass
 )
 
-// SessionTokenHash returns the stored TokenHash of the session that produced
-// p, also when the request brought the cookie before it, or the zero Hash for
-// any other principal.
-func (p Principal) SessionTokenHash() Hash {
+// SessionProof returns the [Session.Proof] of the session that produced p, or
+// the zero Hash for any other principal. It is no hash to look a session up
+// by: a store finds that by its ID.
+func (p Principal) SessionProof() Hash {
 	if p.source != sourceSession {
 		return Hash{}
 	}
@@ -94,10 +93,7 @@ func (p Principal) SessionTokenHash() Hash {
 
 // OverPrevious reports whether p's request brought the session's cookie from
 // before its last change.
-func (p Principal) OverPrevious() bool { return p.source == sourceSession && p.viaPrevious }
-
-// PreviousTokenHash returns that session's PreviousHash, zero for none.
-func (p Principal) PreviousTokenHash() Hash { return p.previous }
+func (p Principal) OverPrevious() bool { return p.overPrevious }
 
 // KeyHash returns the hash of the key secret that produced p, the previous
 // secret's for a principal verified during a rotation's overlap, or the zero

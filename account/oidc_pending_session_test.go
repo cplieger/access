@@ -92,7 +92,7 @@ func TestPendingLinkSession(t *testing.T) {
 		bob := passwordUser(t, f.mem, f.hasher, "bob@home", bobPassword)
 		prAlice, _ := f.signedInVia(t, alice, access.MethodPassword)
 		confirmed := f.confirmedAs(t, notLinked(t, f.svc, presenting(localClient, prAlice), f.signInFlow(t)), prAlice)
-		if err := f.svc.Logout(t.Context(), prAlice.SessionTokenHash()); err != nil {
+		if err := f.svc.Logout(t.Context(), prAlice.SessionProof()); err != nil {
 			t.Fatalf("Logout: %v", err)
 		}
 		prBob, _ := f.signedInVia(t, bob, access.MethodPassword)
@@ -155,8 +155,8 @@ func TestPendingLinkSession(t *testing.T) {
 		mustOwner(t, f.mem, "root@home")
 		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr, _ := f.signedInVia(t, alice, access.MethodPassword)
-		pending := account.PendingCookie(t, f.svc, account.PendingState{Identity: f.rig.identity(), Offer: true, Session: pr.SessionTokenHash()})
-		if err := f.svc.Logout(t.Context(), pr.SessionTokenHash()); err != nil {
+		pending := account.PendingCookie(t, f.svc, account.PendingState{Identity: f.rig.identity(), Offer: true, Session: pr.SessionProof()})
+		if err := f.svc.Logout(t.Context(), pr.SessionProof()); err != nil {
 			t.Fatalf("Logout: %v", err)
 		}
 		if _, err := f.svc.PendingOIDC(localClient, pendingRequest(t.Context(), pending)); !errors.Is(err, account.ErrNotFound) {
@@ -179,7 +179,7 @@ func TestPendingLinkSession(t *testing.T) {
 		if _, err := f.svc.PendingOIDC(presenting(localClient, pr), pendingRequest(t.Context(), b.pending(f.svc))); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("the pending read after bob's sign-in = %v, want ErrNotFound", err)
 		}
-		if err := f.svc.Logout(t.Context(), pr.SessionTokenHash()); err != nil {
+		if err := f.svc.Logout(t.Context(), pr.SessionProof()); err != nil {
 			t.Fatalf("Logout: %v", err)
 		}
 		b.sessionCookieWritten(t, f.svc, "bob's sign-out")

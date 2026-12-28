@@ -70,7 +70,7 @@ func CompleteOIDC(ctx context.Context, s *Service, c Client, p access.Principal,
 		return OIDCOutcome{}, err
 	}
 	if flow.Intent == wiring.OIDCLink || flow.Intent == wiring.OIDCStepUp {
-		flow.SessionDigest = sessionDigest(p.SessionTokenHash())
+		flow.SessionDigest = sessionDigest(p.SessionProof())
 	}
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://app.example/auth/oidc/callback", http.NoBody)
 	done, err := s.oidcComplete(ctx, r, c, p, httptest.NewRecorder(), req, flow, claims)

@@ -142,7 +142,7 @@ func TestRotateAPIKey(t *testing.T) {
 		if p, err := w.f.authenticate(t.Context(), rot.Issued.Token); err != nil || p.SessionID != w.sess.SessionID {
 			t.Errorf("Authenticate(Issued.Token) = %+v, %v; want session %s", p, err, w.sess.SessionID)
 		}
-		if _, found, _ := w.f.mem.SessionByHash(t.Context(), w.sess.SessionTokenHash()); found {
+		if _, found, _ := w.f.mem.SessionByHash(t.Context(), w.sess.SessionProof()); found {
 			t.Error("the session's old token still finds it, want it rotated")
 		}
 		evs := eventsOf(w.f.events, account.EventKeyRotated)

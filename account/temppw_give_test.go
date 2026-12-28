@@ -44,7 +44,7 @@ func TestGiveTemporaryPassword(t *testing.T) {
 			if err != nil || iss.Password.IsZero() || time.Until(iss.ExpiresAt) > 24*time.Hour || time.Until(iss.ExpiresAt) < 23*time.Hour {
 				t.Fatalf("GiveTemporaryPassword = %+v, %v; want a password for a day", iss, err)
 			}
-			if _, found, err := f.mem.SessionByHash(t.Context(), own.SessionTokenHash()); err != nil || found {
+			if _, found, err := f.mem.SessionByHash(t.Context(), own.SessionProof()); err != nil || found {
 				t.Errorf("alice's session after it: %t, %v; want it ended", found, err)
 			}
 			if _, found, err := f.mem.APIKeyByHash(t.Context(), key.KeyHash()); err != nil || found != keep {

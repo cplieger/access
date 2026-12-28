@@ -183,7 +183,7 @@ func TestPrincipalIdentity(t *testing.T) {
 		t.Errorf("key principal = {Method %q, KeyID %d, user %d, Rights %v}, want {%q, %d, %d, [read]}",
 			key.Method, key.KeyID, key.User.ID, key.Rights, MethodAPIKey, f.keyID, f.user.ID)
 	}
-	if key.IsSession() || key.SessionID != "" || !key.SessionTokenHash().IsZero() {
+	if key.IsSession() || key.SessionID != "" || !key.SessionProof().IsZero() {
 		t.Error("key principal carries session identity")
 	}
 	sess, err := a.Authenticate(withSession(bearerRequest(""), f.session))

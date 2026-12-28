@@ -17,7 +17,7 @@ import (
 // unrotated reports whether pr's stored session still has pr's token.
 func unrotated(t *testing.T, s account.Store, pr access.Principal) bool {
 	t.Helper()
-	return storedSession(t, s, pr.User.ID, pr.SessionID).TokenHash.Equal(pr.SessionTokenHash())
+	return storedSession(t, s, pr.User.ID, pr.SessionID).TokenHash.Equal(pr.SessionProof())
 }
 
 // TestKeyHasAtMostItsUsersRights checks that no key gets a right its user

@@ -108,7 +108,7 @@ func TestPasskeyCredentialLiveAtCommit(t *testing.T) {
 		if !ran.Load() {
 			t.Fatal("the removal never ran between the custody write and the rotation")
 		}
-		sess, found, err := p.mem.SessionByHash(t.Context(), pr.SessionTokenHash())
+		sess, found, err := p.mem.SessionByHash(t.Context(), pr.SessionProof())
 		if err != nil || !found || sess.AuthMethod != access.MethodPassword {
 			t.Errorf("the session after the refused step-up = %+v, %t, %v; want it unrotated, still a password session", sess, found, err)
 		}
@@ -496,7 +496,7 @@ func TestWrongSessionFinishSpends(t *testing.T) {
 			t.Errorf("sign count %d after the refused finishes, want %d: nothing was asserted", got, count)
 		}
 		for _, pr := range []access.Principal{a, b} {
-			if sess, found, err := p.mem.SessionByHash(t.Context(), pr.SessionTokenHash()); err != nil || !found || sess.AuthMethod != access.MethodPassword {
+			if sess, found, err := p.mem.SessionByHash(t.Context(), pr.SessionProof()); err != nil || !found || sess.AuthMethod != access.MethodPassword {
 				t.Errorf("session %s = %+v, %t, %v; want it unrotated", pr.SessionID, sess, found, err)
 			}
 		}

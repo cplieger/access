@@ -128,7 +128,7 @@ func (s *Service) startSession(rules opRules, p access.Principal, w http.Respons
 	if err != nil {
 		return "", err
 	}
-	req.SessionID, req.UserID, req.SessionDigest = p.SessionID, p.User.ID, sessionDigest(p.SessionTokenHash())
+	req.SessionID, req.UserID, req.SessionDigest = p.SessionID, p.User.ID, sessionDigest(p.SessionProof())
 	return s.beginOIDC(&rules.Rules, set, w, r, req)
 }
 
@@ -638,7 +638,7 @@ func (s *Service) LinkPendingOIDC(ctx context.Context, c Client, p access.Princi
 	if rules.oidcOff != nil {
 		return Issued{}, Me{}, rules.oidcOff
 	}
-	link, err := s.currentAttempt(w, r, &rules.oidc, p.SessionTokenHash(), attempt)
+	link, err := s.currentAttempt(w, r, &rules.oidc, p.SessionProof(), attempt)
 	if err != nil {
 		return Issued{}, Me{}, err
 	}

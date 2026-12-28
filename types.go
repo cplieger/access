@@ -141,11 +141,22 @@ type Session struct {
 	// RenewedAt is when the cookie changed for its age, zero for never. The
 	// one before, PreviousHash, works while PreviousUntil is zero, which is
 	// until the new one is used, and then until PreviousUntil. After that it
-	// is somebody else's copy, or this person's is. A rotation for any other
-	// reason clears all three.
+	// is somebody else's copy, or this person's is. RenewedFrom is the
+	// TokenHash before the first such change ([Session.Proof]). A rotation for
+	// any other reason clears all four.
 	RenewedAt     time.Time
 	PreviousHash  Hash `json:"-"`
 	PreviousUntil time.Time
+	RenewedFrom   Hash `json:"-"`
+}
+
+// Proof names the sign-in, step-up or other rotation s goes on from: it is the
+// hash of the token that gave, and stays when the cookie changes for its age.
+func (s *Session) Proof() Hash {
+	if s.RenewedFrom.IsZero() {
+		return s.TokenHash
+	}
+	return s.RenewedFrom
 }
 
 // HeldUnder reports whether h is the hash of s's cookie or of the one before.

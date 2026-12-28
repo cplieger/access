@@ -226,7 +226,7 @@ func TestOIDCConfirm(t *testing.T) {
 			"recent_but_not_forced":  {st: account.PendingState{AuthTime: time.Now()}},
 			"forced_now_from_export": {st: account.PendingState{Fresh: true}, fresh: true},
 		} {
-			tc.st.Identity, tc.st.Session = id, pr.SessionTokenHash()
+			tc.st.Identity, tc.st.Session = id, pr.SessionProof()
 			cookie := account.PendingCookie(t, f.svc, tc.st)
 			if v := pendingView(t, f.svc, presenting(localClient, pr), cookie); v.Fresh != tc.fresh {
 				t.Errorf("%s: pending view Fresh %t, want %t", name, v.Fresh, tc.fresh)

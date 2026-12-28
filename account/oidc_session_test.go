@@ -62,7 +62,7 @@ func TestOIDCCallbackWithoutSession(t *testing.T) {
 				if evs := f.events.all(); len(evs) != 0 {
 					t.Errorf("events = %+v, want none", evs)
 				}
-				if got := storedSession(t, f.mem, u.ID, p.SessionID); got.AuthMethod != access.MethodPassword || !got.TokenHash.Equal(p.SessionTokenHash()) {
+				if got := storedSession(t, f.mem, u.ID, p.SessionID); got.AuthMethod != access.MethodPassword || !got.TokenHash.Equal(p.SessionProof()) {
 					t.Errorf("alice's session %+v, want it unchanged", got)
 				}
 				if got := storedUser(t, f.mem, u.ID).OIDC; !start.linked && !got.IsZero() {

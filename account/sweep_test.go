@@ -160,7 +160,7 @@ func TestSweepUsesAuthenticatorTimeouts(t *testing.T) {
 		idle90 := f.sessionPrincipal(t, u, time.Now())
 		idle30 := f.sessionPrincipal(t, u, time.Now())
 		time.Sleep(time.Hour)
-		if err := f.mem.UpdateSessionActivity(t.Context(), idle30.SessionTokenHash(), access.SessionActivity{At: time.Now()}); err != nil {
+		if err := f.mem.UpdateSessionActivity(t.Context(), idle30.SessionProof(), access.SessionActivity{At: time.Now()}); err != nil {
 			t.Fatalf("UpdateSessionActivity: %v", err)
 		}
 		time.Sleep(30 * time.Minute)

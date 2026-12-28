@@ -82,11 +82,13 @@ func (v *sessionVerifier) verify(ctx context.Context, r *http.Request, ca Client
 	}
 	hash := SessionHash(token)
 	now := v.now()
+	rule := v.policy(ctx) // before the read: it may end or cap the session
 	sess, err := v.presented(ctx, hash, now)
 	if err != nil {
 		return Principal{}, false, err
 	}
-	user, ts, err := v.admits(ctx, sess, now)
+	ts := rule.timeouts
+	user, err := v.admits(ctx, sess, rule, now)
 	if err != nil {
 		return Principal{}, false, err
 	}
@@ -102,7 +104,7 @@ func (v *sessionVerifier) verify(ctx context.Context, r *http.Request, ca Client
 		}
 	}
 	p := sessionPrincipal(sess, user, ts)
-	p.viaPrevious = !sess.TokenHash.Equal(hash)
+	p.overPrevious = !sess.TokenHash.Equal(hash)
 	return p, true, nil
 }
 
@@ -149,55 +151,61 @@ func (v *sessionVerifier) recheck(ctx context.Context, p *Principal) (Principal,
 	if err != nil {
 		return Principal{}, err
 	}
-	return sessionPrincipal(sess, user, ts), nil
+	q := sessionPrincipal(sess, user, ts)
+	q.overPrevious = p.overPrevious
+	return q, nil
 }
 
-// resolve reads p's session by its ID, which its cookie's changes leave alone,
-// and its user, and refuses either at now.
+// resolve reads p's session by its ID, since its cookie may have changed for
+// its age, and its user, and refuses either at now. A rotation for any other
+// reason ends what p was granted.
 func (v *sessionVerifier) resolve(ctx context.Context, p *Principal, now time.Time) (*Session, *User, SessionTimeouts, error) {
-	ref := SessionRef{ID: p.SessionID}
-	if p.User != nil {
-		ref.UserID = p.User.ID
-	}
+	rule := v.policy(ctx)
+	ref := SessionRef{ID: p.SessionID, UserID: userOf(p)}
 	sess, found, err := v.store.SessionByID(ctx, ref)
 	if err != nil {
-		return nil, nil, SessionTimeouts{}, fmt.Errorf("%w: %w", ErrAuthBackend, err)
+		return nil, nil, rule.timeouts, fmt.Errorf("%w: %w", ErrAuthBackend, err)
 	}
-	if !found || sess == nil || sess.ID != ref.ID || sess.UserID != ref.UserID {
-		return nil, nil, SessionTimeouts{}, failreason.Wrap(errSessionGone, failreason.SessionUnknown)
+	// A store doing a loose lookup cannot grant another session.
+	if !found || sess == nil || sess.ID != ref.ID || sess.UserID != ref.UserID || !sess.Proof().Equal(p.credential) {
+		return nil, nil, rule.timeouts, failreason.Wrap(errSessionGone, failreason.SessionUnknown)
 	}
-	user, ts, err := v.admits(ctx, sess, now)
-	return sess, user, ts, err
+	user, err := v.admits(ctx, sess, rule, now)
+	return sess, user, rule.timeouts, err
 }
 
-// admits refuses sess or its user at now. Every check runs before the caller
-// writes any activity.
-func (v *sessionVerifier) admits(ctx context.Context, sess *Session, now time.Time) (*User, SessionTimeouts, error) {
-	ts, secondFactor := v.policy(ctx)
-	if ValidateSession(sess, ts, now) != nil {
-		return nil, ts, failreason.Wrap(errSessionExpired, failreason.SessionExpired)
+// admits is sess's user, or the refusal of either at now. Every check runs
+// before the caller writes any activity.
+func (v *sessionVerifier) admits(ctx context.Context, sess *Session, rule sessionLimits, now time.Time) (*User, error) {
+	if ValidateSession(sess, rule.timeouts, now) != nil {
+		return nil, failreason.Wrap(errSessionExpired, failreason.SessionExpired)
 	}
-	if !sess.MultiFactor && secondFactor {
-		return nil, ts, failreason.Wrap(errSessionExpired, failreason.SecondFactorRule)
+	if !sess.MultiFactor && rule.secondFactor {
+		return nil, failreason.Wrap(errSessionExpired, failreason.SecondFactorRule)
 	}
 	user, found, err := v.store.UserByID(ctx, sess.UserID)
 	if err != nil {
-		return nil, ts, fmt.Errorf("%w: %w", ErrAuthBackend, err)
+		return nil, fmt.Errorf("%w: %w", ErrAuthBackend, err)
 	}
 	if !found || user == nil || !user.Enabled {
 		v.cfg.log().Debug("access: session user missing or disabled", "session_id", sess.ID, "user_id", sess.UserID)
-		return nil, ts, failreason.Wrap(errSessionGone, failreason.AccountDisabled)
+		return nil, failreason.Wrap(errSessionGone, failreason.AccountDisabled)
 	}
-	return user, ts, nil
+	return user, nil
 }
 
-// policy is the timeouts and second-factor rule one verification runs
-// under: the installed source's, or with none the configured timeouts and no
-// rule.
-func (v *sessionVerifier) policy(ctx context.Context) (SessionTimeouts, bool) {
+// sessionLimits is what one verification runs under.
+type sessionLimits struct {
+	timeouts     SessionTimeouts
+	secondFactor bool
+}
+
+// policy is the installed source's limits, or with none the configured
+// timeouts and no rule on a second factor.
+func (v *sessionVerifier) policy(ctx context.Context) sessionLimits {
 	src := v.source.Load()
 	if src == nil {
-		return v.cfg.timeouts(), false
+		return sessionLimits{timeouts: v.cfg.timeouts()}
 	}
 	return fromRule(src.verify(ctx))
 }
@@ -208,12 +216,11 @@ func (v *sessionVerifier) applied() SessionTimeouts {
 	if src == nil {
 		return v.cfg.timeouts()
 	}
-	ts, _ := fromRule(src.applied())
-	return ts
+	return fromRule(src.applied()).timeouts
 }
 
-func fromRule(p sessionrule.Policy) (SessionTimeouts, bool) {
-	return SessionTimeouts{Idle: p.Idle, TrustedIdle: p.TrustedIdle}, p.SecondFactor
+func fromRule(p sessionrule.Policy) sessionLimits {
+	return sessionLimits{timeouts: SessionTimeouts{Idle: p.Idle, TrustedIdle: p.TrustedIdle}, secondFactor: p.SecondFactor}
 }
 
 // keepAlive writes p's session activity for reason, once the stored one is a
@@ -254,8 +261,7 @@ func sessionPrincipal(sess *Session, user *User, ts SessionTimeouts) Principal {
 		IdleDeadline:     idle,
 		AbsoluteDeadline: absolute,
 		RenewAfter:       laterOf(sess.CreatedAt, sess.RenewedAt).Add(renewAge),
-		credential:       sess.TokenHash,
-		previous:         sess.PreviousHash,
+		credential:       sess.Proof(),
 		source:           sourceSession,
 	}
 }

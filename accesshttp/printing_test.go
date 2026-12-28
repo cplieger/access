@@ -235,7 +235,7 @@ func inventory(t *testing.T) []inventoryRow {
 	otPlain, ot := access.NewOneTimeToken(access.PurposeInvite, time.Hour, time.Now())
 	byToken := access.SessionHash(printingToken)
 	byKey := access.APIKeyHash(printingToken)
-	principalHash := principal.SessionTokenHash()
+	principalHash := principal.SessionProof()
 	hashed, err := e.hasher.Hash(t.Context(), printingPassword)
 	if err != nil {
 		t.Fatalf("Hasher.Hash: %v", err)
@@ -263,7 +263,7 @@ func inventory(t *testing.T) []inventoryRow {
 		row("APIKeyHash", &byKey, byKey.Reveal(), printingToken),
 		row("GenerateOpaqueToken hash", &opaqueHash, opaqueHash.Reveal(), opaquePlain.Reveal()),
 		row("GenerateOpaqueToken plaintext", &opaquePlain, opaquePlain.Reveal()),
-		row("Principal.SessionTokenHash", &principalHash, principalHash.Reveal(), cookie.Value),
+		row("Principal.SessionProof", &principalHash, principalHash.Reveal(), cookie.Value),
 		row("Hasher.Hash", &hashed, hashed.Reveal(), printingPassword),
 		row("access.Sealer", sealer, printingSealerKey),
 		row("oidc.Provider", provider, printingClientSecret),

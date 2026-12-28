@@ -38,11 +38,11 @@ func (s *Service) rotateAt(ctx context.Context, tx Tx, p access.Principal, userI
 // expired since p was verified, or of another user than userID, is a refused
 // ErrSessionGone. A store may keep an expired session until its sweep.
 func (s *Service) principalSession(ctx context.Context, tx Tx, p access.Principal, userID int64) (*access.Session, error) {
-	sess, found, err := sessionByHash(ctx, tx, p.SessionTokenHash())
+	sess, found, err := provenSession(ctx, tx, access.SessionRef{ID: p.SessionID, UserID: userID}, p.SessionProof())
 	switch {
 	case err != nil:
 		return nil, err
-	case !found || sess.ID != p.SessionID || sess.UserID != userID || access.ValidateSession(sess, s.authn.Timeouts(), s.now()) != nil:
+	case !found || access.ValidateSession(sess, s.authn.Timeouts(), s.now()) != nil:
 		return nil, refuse(ErrSessionGone)
 	}
 	return sess, nil
@@ -141,7 +141,7 @@ func rotateSession(ctx context.Context, tx Tx, sess *access.Session, method acce
 	token, hash := access.GenerateSessionToken()
 	next := *sess
 	next.TokenHash, next.RenewedAt = hash, time.Time{}
-	next.PreviousHash, next.PreviousUntil = access.Hash{}, time.Time{}
+	next.PreviousHash, next.PreviousUntil, next.RenewedFrom = access.Hash{}, time.Time{}, access.Hash{}
 	if method != "" {
 		next.AuthMethod = method
 	}

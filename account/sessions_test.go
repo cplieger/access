@@ -61,7 +61,7 @@ func TestLogoutIdempotent(t *testing.T) {
 	pr := f.sessionPrincipal(t, u, time.Now())
 	keep := f.sessionPrincipal(t, u, time.Now())
 	for i := range 2 {
-		if err := f.svc.Logout(t.Context(), pr.SessionTokenHash()); err != nil {
+		if err := f.svc.Logout(t.Context(), pr.SessionProof()); err != nil {
 			t.Fatalf("Logout %d = %v", i+1, err)
 		}
 	}

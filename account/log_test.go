@@ -547,7 +547,7 @@ func TestLogActorSnapshot(t *testing.T) {
 		t.Parallel()
 		w := newOpWorld(t, worldOptions{})
 		p := labeledPrincipal(t, w.fixture, w.alice, access.MethodPassword)
-		entries := snapshotCall(t, w.mem, func() error { return w.svc.Logout(t.Context(), p.SessionTokenHash()) })
+		entries := snapshotCall(t, w.mem, func() error { return w.svc.Logout(t.Context(), p.SessionProof()) })
 		if got := shownOf(&entries[0]); got.label == "" || got.userAgent == "" {
 			t.Errorf("Logout's entry snapshot = %+v, want the ended session's", got)
 		}

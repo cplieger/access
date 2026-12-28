@@ -37,6 +37,17 @@ func sessionByHash(ctx context.Context, sessions SessionStore, hash access.Hash)
 	return sess, true, nil
 }
 
+// provenSession is the session sessions stores under ref, going
+// on from proof ([access.Session.Proof]); a store answering another has found
+// none (rule 4).
+func provenSession(ctx context.Context, sessions SessionStore, ref access.SessionRef, proof access.Hash) (*access.Session, bool, error) {
+	sess, found, err := sessions.SessionByID(ctx, ref)
+	if err != nil || !found || sess == nil || sess.ID != ref.ID || sess.UserID != ref.UserID || !sess.Proof().Equal(proof) {
+		return nil, false, err
+	}
+	return sess, true, nil
+}
+
 // userByHandle is the user users stores under the WebAuthn user handle; a
 // store answering a user of another handle has found none (rule 4).
 func userByHandle(ctx context.Context, users UserStore, handle []byte) (*access.User, bool, error) {

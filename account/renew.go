@@ -49,6 +49,9 @@ func (s *Service) RenewSession(ctx context.Context, p access.Principal) (Issued,
 		if !lost { // else the browser still holds the one before
 			next.PreviousHash = sess.TokenHash
 		}
+		if next.RenewedFrom.IsZero() {
+			next.RenewedFrom = sess.TokenHash
+		}
 		next.TokenHash, next.PreviousUntil, next.RenewedAt = hash, time.Time{}, now
 		if err := tx.RotateSession(ctx, Rotation{ID: next.ID, UserID: next.UserID, ExpectHash: sess.TokenHash, Next: next}); err != nil {
 			return err

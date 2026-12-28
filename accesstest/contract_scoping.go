@@ -48,7 +48,6 @@ func (o owned) ops(t *testing.T, s DirectStore, tg target) map[string]func() err
 			return s.UpdatePasskeyAfterLogin(ctx, tg.userID, o.passkey.CredentialID, access.PasskeyLoginUpdate{At: epoch.Add(time.Hour), SignCount: 9, RawFlags: 0x05})
 		},
 		"DeleteSession":      func() error { return s.DeleteSession(ctx, sref) },
-		"SettleSession":      func() error { return s.SettleSession(ctx, sref, access.NewHash("other"), epoch) },
 		"UpdateSessionLabel": func() error { return s.UpdateSessionLabel(ctx, sref, "renamed") },
 		opDeleteKey:          func() error { return s.DeleteAPIKey(ctx, kref) },
 		"UpdateAPIKeyLabel":  func() error { return s.UpdateAPIKeyLabel(ctx, kref, "renamed") },

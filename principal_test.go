@@ -105,8 +105,8 @@ func TestPrincipalAccessors(t *testing.T) {
 			if got := tt.p.IsSession(); got != tt.session {
 				t.Errorf("IsSession() = %v, want %v", got, tt.session)
 			}
-			if got := tt.p.SessionTokenHash(); got.Equal(hash) != tt.tokenHash || got.IsZero() == tt.tokenHash {
-				t.Errorf("SessionTokenHash() zero = %v, want zero %v", got.IsZero(), !tt.tokenHash)
+			if got := tt.p.SessionProof(); got.Equal(hash) != tt.tokenHash || got.IsZero() == tt.tokenHash {
+				t.Errorf("SessionProof() zero = %v, want zero %v", got.IsZero(), !tt.tokenHash)
 			}
 			if got := tt.p.IsAPIKey(); got != tt.apiKey {
 				t.Errorf("IsAPIKey() = %v, want %v", got, tt.apiKey)
