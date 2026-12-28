@@ -663,7 +663,9 @@ export const parseEnrolmentOutcome: Validator<EnrolmentOutcome> = anyOf<Enrolmen
 
 /** registerPassword's answer; its waiting answer never carries a recovery code. */
 export type RegistrationOutcome =
-  { readonly signed_in: SignedInResponse } | { readonly pending: Pending } | WaitingApproval;
+  | { readonly signed_in: SignedInResponse }
+  | { readonly pending: Pending }
+  | { readonly waiting_approval: true };
 export const parseRegistrationOutcome: Validator<RegistrationOutcome> = anyOf<RegistrationOutcome>(
   signedInArm,
   pendingArm,
