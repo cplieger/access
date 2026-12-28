@@ -1,12 +1,14 @@
 package account_test
 
 import (
+	"bytes"
 	"errors"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -194,17 +196,24 @@ func TestATemporaryPasswordWorksWhileItsGiverMayGiveIt(t *testing.T) {
 		"the_giver_ended_the_other_sessions": {whose: ann, change: func(t *testing.T, f *sfFixture, _ access.Principal, u *access.User) error {
 			return f.svc.RevokeOtherSessions(t.Context(), f.sessionPrincipal(t, u, time.Now()))
 		}},
-		"the_giver_had_no_other_session": {whose: ann, works: true, change: func(t *testing.T, f *sfFixture, _ access.Principal, u *access.User) error {
-			p := f.sessionPrincipal(t, u, time.Now())
-			if err := f.svc.RevokeOtherSessions(t.Context(), p); err != nil { // the session it was given from
+		"the_giver_ended_them_when_none_was_left": {whose: ann, change: func(t *testing.T, f *sfFixture, _ access.Principal, u *access.User) error {
+			if _, err := f.mem.DeleteUserSessions(t.Context(), u.ID, ""); err != nil {
 				return err
 			}
-			ann := storedUser(t, f.mem, u.ID)
-			ann.GrantGeneration--
-			if err := f.mem.UpdateUser(t.Context(), ann); err != nil {
+			return f.svc.RevokeOtherSessions(t.Context(), f.sessionPrincipal(t, u, time.Now()))
+		}},
+		"the_giver_adds_an_authenticator_app": {whose: ann, change: func(t *testing.T, f *sfFixture, _ access.Principal, u *access.User) error {
+			enrolTOTP(t, f, f.sessionPrincipal(t, u, time.Now()))
+			return nil
+		}},
+		"the_giver_adds_a_passkey": {whose: ann, change: func(t *testing.T, f *sfFixture, _ access.Principal, u *access.User) error {
+			pr := f.sessionPrincipal(t, u, time.Now())
+			pc, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, account.SecondFactorProof{})
+			if err != nil {
 				return err
 			}
-			return f.svc.RevokeOtherSessions(t.Context(), p)
+			_, err = f.svc.PasskeyRegisterFinish(t.Context(), pr, pc.ID, bytes.NewReader(accesstest.NewPasskeyDevice(t).Register(pc.Options)))
+			return err
 		}},
 		"the_giver_ended_their_own_session": {whose: ann, works: true, change: func(t *testing.T, f *sfFixture, _ access.Principal, u *access.User) error {
 			p := f.sessionPrincipal(t, u, time.Now())
@@ -282,10 +291,20 @@ func TestATemporaryPasswordWorksWhileItsGiverMayGiveIt(t *testing.T) {
 	}
 }
 
-// An app that moves an admin to single sign-on ends their password sessions,
-// and with them what was given from one.
+// An app that moves an admin to single sign-on closes their password, and with
+// it what was given by whoever knew it, signed in still or not.
 func TestATemporaryPasswordEndsWithTheMoveToSingleSignOn(t *testing.T) {
 	t.Parallel()
+	for name, signedOut := range map[string]bool{"signed_in": false, "signed_out": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			endsWithTheMove(t, signedOut)
+		})
+	}
+}
+
+func endsWithTheMove(t *testing.T, signedOut bool) {
+	t.Helper()
 	f, _, ann := adminLinkFixture(t, pwOptions{}, nil)
 	storeMode(t, f.mem, account.SSOAlongside)
 	ann.Rights = adminRights
@@ -297,10 +316,43 @@ func TestATemporaryPasswordEndsWithTheMoveToSingleSignOn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GiveTemporaryPassword: %v", err)
 	}
+	if signedOut {
+		if _, err := f.mem.DeleteUserSessions(t.Context(), ann.ID, ""); err != nil {
+			t.Fatalf("DeleteUserSessions: %v", err)
+		}
+	}
 	ann = storedUser(t, f.mem, ann.ID)
 	linkIdentity(t, f.mem, ann, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "ann"})
 	if err := f.svc.ApplySSO(t.Context(), socket, account.SSOForLinked); err != nil {
 		t.Fatalf("ApplySSO: %v", err)
+	}
+	if _, err := f.step1(t.Context(), clientAt(1), "bob@home", iss.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Errorf("it afterwards = %v, want ErrInvalidCredentials", err)
+	}
+}
+
+// An app that asks for a second factor from now on ends the sessions that
+// proved none, and with them what was given from one.
+func TestATemporaryPasswordEndsWithTheSecondFactorRule(t *testing.T) {
+	t.Parallel()
+	f := newSF(t, account.Rules{}, pwOptions{})
+	ann := passwordUser(t, f.mem, f.hasher, "ann@home", goodPassword)
+	ann.Rights = adminRights
+	if err := f.mem.UpdateUser(t.Context(), ann); err != nil {
+		t.Fatalf("UpdateUser: %v", err)
+	}
+	bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
+	if _, err := f.login(t.Context(), clientAt(2), "ann@home", goodPassword); err != nil {
+		t.Fatalf("PasswordLogin: %v", err)
+	}
+	iss, err := f.svc.GiveTemporaryPassword(t.Context(), f.sessionPrincipal(t, ann, time.Now()), bob.ID, false)
+	if err != nil {
+		t.Fatalf("GiveTemporaryPassword: %v", err)
+	}
+	_, other := twoFactorSession(t, f.fixture, bob)
+	f.set(secondFactorOn(account.Rules{}))
+	if _, err := f.authenticate(t.Context(), other); err != nil { // the request that applies the rule
+		t.Fatalf("Authenticate: %v", err)
 	}
 	if _, err := f.step1(t.Context(), clientAt(1), "bob@home", iss.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Errorf("it afterwards = %v, want ErrInvalidCredentials", err)
