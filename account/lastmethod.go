@@ -120,7 +120,7 @@ func (s *Service) signInAvailability(ctx context.Context, tx Tx, st MethodState,
 		avail.HasPassword, avail.PasskeyCount = false, 0
 	}
 	if avail.HasPassword {
-		if avail.HasPassword, err = s.passwordWalks(ctx, tx, st.Rules, u); err != nil {
+		if avail.HasPassword, err = s.passwordWalks(ctx, tx, st.Rules, u, gone.method); err != nil {
 			return access.MethodAvailability{}, err
 		}
 	}
@@ -133,14 +133,40 @@ func (s *Service) signInAvailability(ctx context.Context, tx Tx, st MethodState,
 }
 
 // passwordWalks reports whether some browser gets through u's ordinary
-// password sign-in: the password and the code it asks for open in the same one.
-func (s *Service) passwordWalks(ctx context.Context, tx Tx, r Rules, u *access.User) (bool, error) {
+// password sign-in once gone is gone: the password, and in the same one the
+// second factor it asks: the code of a held authenticator app, else under
+// RequireSecondFactor a held recovery code, or with neither the enrolment,
+// which only a browser the account knows opens. A recovery code beside a held
+// app does not count: it works once, and a dead app is removed first.
+func (s *Service) passwordWalks(ctx context.Context, tx Tx, rules Rules, u *access.User, gone access.Method) (bool, error) {
 	password, err := s.unlockedIn(ctx, tx, u, access.MethodPassword)
 	if err != nil {
 		return false, err
 	}
-	code, err := s.codeAnswerable(ctx, tx, r, u)
-	return password&code != 0, err
+	r := opRules{Rules: rules}
+	app, code := false, false
+	if s.totpOn(r) && gone != access.MethodTOTP {
+		if _, app, err = tx.TOTPByUserID(ctx, u.ID); err != nil {
+			return false, err
+		}
+	}
+	if !app && !r.RequireSecondFactor {
+		return password != 0, nil
+	}
+	if app {
+		in, totpErr := s.totpAnswerable(ctx, tx, u)
+		return password&in != 0, totpErr
+	}
+	if gone != access.MethodRecoveryCode {
+		if _, code, err = tx.RecoveryCodeByUserID(ctx, u.ID); err != nil {
+			return false, err
+		}
+	}
+	if !code {
+		return password&knownBrowser != 0, nil
+	}
+	in, err := s.unlockedIn(ctx, tx, u, access.MethodRecoveryCode)
+	return password&in != 0, err
 }
 
 // liveTemporaryPassword reports whether u holds an unexpired temporary
@@ -205,47 +231,39 @@ const (
 	anyBrowser = newBrowser | knownBrowser
 )
 
+func browserOf(trusted bool) browsers {
+	if trusted {
+		return knownBrowser
+	}
+	return newBrowser
+}
+
 // unlockedIn is the browsers u's m is not locked in.
 func (s *Service) unlockedIn(ctx context.Context, tx Tx, u *access.User, m access.Method) (browsers, error) {
 	name, open := failureName(s.failureMAC(), u.ID, u.Username), anyBrowser
-	for trusted, b := range map[bool]browsers{false: newBrowser, true: knownBrowser} {
+	for _, trusted := range []bool{false, true} {
 		rec, found, err := tx.AuthFailure(ctx, FailureRef{Name: name, Method: m, Trusted: trusted})
 		if err != nil {
 			return 0, err
 		}
 		if found && rec.Locked {
-			open &^= b
+			open &^= browserOf(trusted)
 		}
 	}
 	return open, nil
 }
 
-// codeAnswerable is the browsers in which a code can match where a password
-// sign-in of u asks for one: both while TOTP is off or u holds no record.
-func (s *Service) codeAnswerable(ctx context.Context, tx Tx, r Rules, u *access.User) (browsers, error) {
-	if !s.totpOn(opRules{Rules: r}) {
-		return anyBrowser, nil
-	}
-	held, answerable, err := s.totpAnswerable(ctx, tx, u)
-	if err != nil || held {
-		return answerable, err
-	}
-	return anyBrowser, nil
-}
-
-// totpAnswerable reports whether u holds a TOTP record and the browsers in
-// which a code can match it: those it is not locked in, once a sealer key
-// opens it. It does not read whether the Rules turn TOTP on.
-func (s *Service) totpAnswerable(ctx context.Context, tx Tx, u *access.User) (held bool, in browsers, err error) {
+// totpAnswerable is the browsers in which a code can match u's TOTP record:
+// those it is not locked in, once a sealer key opens it, and none without one. It does not read whether the Rules turn TOTP on.
+func (s *Service) totpAnswerable(ctx context.Context, tx Tx, u *access.User) (browsers, error) {
 	rec, held, err := tx.TOTPByUserID(ctx, u.ID)
 	if err != nil || !held {
-		return false, 0, err
+		return 0, err
 	}
 	if _, _, openErr := s.openTOTP(&rec); openErr != nil {
-		return true, 0, nil
+		return 0, nil
 	}
-	in, err = s.unlockedIn(ctx, tx, u, access.MethodTOTP)
-	return true, in, err
+	return s.unlockedIn(ctx, tx, u, access.MethodTOTP)
 }
 
 // passkeysLeft counts userID's passkeys registered under rpID, leaving out

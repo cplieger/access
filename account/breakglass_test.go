@@ -756,3 +756,23 @@ func TestAWayIsOneBrowsersWay(t *testing.T) {
 		}
 	}
 }
+
+// Under the rule somebody without a second factor enrols one at their next
+// password sign-in, which only a browser the account knows may open: a password
+// locked for those is no way in.
+func TestAPasswordThatMustEnrolNeedsAKnownBrowser(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		required, locked, counts bool
+	}{"rule_on": {required: true, counts: true}, "rule_on_locked_for_known": {required: true, locked: true}, "rule_off_locked_for_known": {locked: true, counts: true}} {
+		f := newSF(t, secondFactorRule(tc.required), pwOptions{})
+		u := storeHolding(t, f, "alice@home", false, access.MethodPassword).u
+		if tc.locked {
+			lockMethod(t, f, u.Username, access.MethodPassword, true)
+		}
+		avail, err := f.svc.UsableMethods(t.Context(), f.mem, u.ID, account.MethodState{Rules: *f.rules.Load()})
+		if err != nil || avail.HasPassword != tc.counts {
+			t.Errorf("%s: the password counts %t, %v; want %t", name, avail.HasPassword, err, tc.counts)
+		}
+	}
+}

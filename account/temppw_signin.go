@@ -72,7 +72,7 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 		return nil, full, reenabled, nil
 	}
 	if next == NextSecondFactor {
-		if ends, err := s.leadsNowhereIn(ctx, tx, r, u, page, methods); err != nil || ends {
+		if ends, err := s.leadsNowhereIn(ctx, tx, r, u, page, methods, browserOf(a.res.Trusted())); err != nil || ends {
 			return nil, ErrNoUsableMethod, reenabled, err
 		}
 	}
@@ -84,16 +84,17 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 }
 
 // leadsNowhereIn reports whether a temporary password would be spent for
-// nothing: page's second-factor methods hold none that u can pass, or no
-// credential can be set at page afterwards. A ticket keeps its page and its
-// methods, so no other address helps it later.
-func (s *Service) leadsNowhereIn(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, methods []access.Method) (bool, error) {
+// nothing: page's second-factor methods hold none that u can pass in b, the
+// browser of this sign-in, or no credential can be set at page afterwards. A
+// ticket keeps its page, its methods and its browser, so no other helps it
+// later.
+func (s *Service) leadsNowhereIn(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, methods []access.Method, b browsers) (bool, error) {
 	set, err := s.appMethods(ctx, tx, r, u, page, NextSetCredential)
 	if err != nil || len(set) == 0 || slices.Contains(methods, access.MethodPasskey) {
 		return len(set) == 0, err
 	}
 	in, err := s.factorIn(ctx, tx, r, u, nil)
-	return in == 0, err
+	return in&b == 0, err
 }
 
 // temporaryNext is the step u's temporary password opens at page: the second

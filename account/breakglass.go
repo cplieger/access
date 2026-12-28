@@ -68,7 +68,7 @@ func (s *Service) temporaryPathIn(ctx context.Context, tx Tx, r opRules, u *acce
 // TOTP is on, or by a recovery code that is not locked there.
 func (s *Service) factorIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone []access.Method) (in browsers, err error) {
 	if s.totpOn(r) && !slices.Contains(gone, access.MethodTOTP) {
-		if _, in, err = s.totpAnswerable(ctx, tx, u); err != nil || in == anyBrowser {
+		if in, err = s.totpAnswerable(ctx, tx, u); err != nil || in == anyBrowser {
 			return in, err
 		}
 	}

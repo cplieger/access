@@ -217,20 +217,23 @@ func TestTemporaryPasswordTakesTheRecoveryCodeThenAPasskey(t *testing.T) {
 
 // TestTemporaryPasswordKeepsTOTPLock checks that the unlock lifts only the
 // password's lock: a locked authenticator app stays locked, since only its
-// own rebinding ends that lock (NIST SP 800-63B-4 sec. 3.2.2).
+// own rebinding ends that lock (NIST SP 800-63B-4 sec. 3.2.2). A browser the
+// lock holds for cannot finish, so it does not spend the temporary password.
 func TestTemporaryPasswordKeepsTOTPLock(t *testing.T) {
 	t.Parallel()
 	eachRule(t, func(t *testing.T, r account.Rules) {
-		f, alice, secret := keepFixture(t, r)
+		f, alice, _ := keepFixture(t, r)
 		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap, Locked: true, LockedAt: time.Now().Truncate(time.Millisecond)}, "alice@home")
 		temp := unlock(t, f, alice)
 		if rec, found := totpFailures(t, f.mem, f.svc, "alice@home", false); !found || !rec.Locked {
 			t.Fatalf("the TOTP record after the issue = %+v, %t; want it locked", rec, found)
 		}
 		out, err := f.step1(t.Context(), clientAt(1), "alice@home", temp)
-		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeAt(secret, f.now())); codeReason(err) != account.ReasonMethodLocked {
-			t.Errorf("a right code on the locked authenticator app = %v, want method_locked", err)
+		if out.Pending != nil || !errors.Is(err, account.ErrNoUsableMethod) {
+			t.Errorf("step 1 where the app is locked = %+v, %v; want ErrNoUsableMethod", out, err)
+		}
+		if rec, found, err := f.mem.TemporaryPasswordByUserID(t.Context(), alice.ID); err != nil || !found || rec.Hash.IsZero() {
+			t.Errorf("the temporary password after it: held %t, %v; want it kept", found, err)
 		}
 	})
 }
