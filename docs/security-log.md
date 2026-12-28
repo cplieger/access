@@ -58,7 +58,7 @@ Each operation appends its entries in the order it reports its events to `OnEven
 | `second_factor_reset` | change | `ResetSecondFactor`, before the `user_sessions_revoked` entry of the sessions it ended |
 | `temporary_password_set` | change | `GiveTemporaryPassword`, `SetTemporaryPassword` and `AdminRelinkOIDC`, before the `passkey_removed`, `key_revoked`, `invite_revoked` and `user_sessions_revoked` entries of what the issue deleted and ended |
 | `temporary_password_used` | session | `PasswordLogin` matching a live temporary password and deleting it, spent into a pending sign-in. `LinkPendingOIDCByAdmin` spending one appends `oidc_linked` instead |
-| `temporary_password_withdrawn` | change | `ApplySSO` and `MigrateSSO` bringing an account's local methods back, `SetOwner` making an owner, and `UpdateUser` re-enabling an owner, each deleting the account's dormant temporary password |
+| `temporary_password_withdrawn` | change | `ApplySSO` and `MigrateSSO` bringing an account's local methods back, `SetOwner` making an owner, and `UpdateUser` re-enabling an owner, each deleting the account's dormant temporary password; and `UpdateUser` disabling an account, deleting one that an admin gave |
 | your app's kinds | change | `Service.AppendLog` ([App entries](#app-entries)) |
 
 These are left out, each for its reason:

@@ -62,7 +62,10 @@ func (s *Service) giveTemporaryIn(ctx context.Context, tx Tx, j *journal, r opRu
 	if err != nil {
 		return err
 	}
+	giver, _ := a.user()
 	switch {
+	case giver == nil || !s.manages(giver): // whatever a Policy says: it would never work (temporaryGivenIn)
+		return refuse(&PolicyError{Op: OpGiveTemporaryPassword, Reason: ReasonRightRequired, Right: access.RightUsers})
 	case target.Owner:
 		return refuse(&PolicyError{Op: OpGiveTemporaryPassword, Reason: ReasonOutOfBandOnly})
 	case !target.Enabled:
