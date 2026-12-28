@@ -457,14 +457,14 @@ export const parseUserMethodsView: Validator<UserMethodsView> = object({
 });
 
 /**
- * key_lineage and methods are set on the admin list only. email is the
- * address the identity provider verified, absent otherwise.
+ * key_lineage and methods are set on the admin list only. address_confirmed is
+ * true once the user proved that mail to their username reaches them.
  */
 export interface UserView {
   readonly id: number;
   readonly username: string;
   readonly display_name?: string;
-  readonly email?: string;
+  readonly address_confirmed: boolean;
   readonly role: Role;
   readonly enabled: boolean;
   readonly oidc_linked: boolean;
@@ -478,7 +478,7 @@ export const parseUserView: Validator<UserView> = object({
   id: req(id),
   username: req(str),
   display_name: opt(str),
-  email: opt(str),
+  address_confirmed: req(bool),
   role: req(role),
   enabled: req(bool),
   oidc_linked: req(bool),
@@ -747,8 +747,8 @@ export interface PendingLinkResponse {
    */
   readonly attempt: string;
   readonly issuer: string;
+  /** What the provider sent as the name: its verified address, else its name for the person. For display only. */
   readonly username_hint?: string;
-  readonly email?: string;
   /** "Create a new account" is offered: oidcCreatePending. */
   readonly can_create: boolean;
   /** The create form's default name, only when can_create. */
@@ -760,7 +760,6 @@ export const parsePendingLinkResponse: Validator<PendingLinkResponse> = object({
   attempt: req(str),
   issuer: req(str),
   username_hint: opt(str),
-  email: opt(str),
   can_create: req(bool),
   suggested_username: opt(str),
   fresh: req(bool),
@@ -1457,6 +1456,7 @@ export const REASONS = [
   "current_code_invalid",
   "empty",
   "disallowed_character",
+  "not_an_address",
   "label_empty",
   "label_disallowed_character",
   "label_too_long",

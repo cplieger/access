@@ -29,7 +29,7 @@ func TestPendingProofBothBounds(t *testing.T) {
 		t.Helper()
 		fs := newFaultStore()
 		f, clock := clockedOIDC(t, pwOptions{store: fs, rules: rules, edit: edit})
-		return f, clock, fs, passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		return f, clock, fs, passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	}
 	t.Run("link_clock_behind_confirm", func(t *testing.T) {
 		t.Parallel()
@@ -55,12 +55,12 @@ func TestPendingProofBothBounds(t *testing.T) {
 			c.ManageUsersScope, c.CreateKeysScope, c.AdminScope = scopeUsers, scopeKeys, scopeAdmin
 		})
 		storeMode(t, f.mem, account.SSOOnly)
-		mustOwner(t, f.mem, "root")
+		mustOwner(t, f.mem, "root@home")
 		secret := issueFor(t, f, socket, storedUser(t, f.mem, alice.ID), account.TemporaryPasswordOptions{}).Password
 		start := clock.now()
 		cookie := pendingOf(t, f.svc, id)
 		clock.set(start.Add(-2 * time.Minute))
-		_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "alice", secret)
+		_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "alice@home", secret)
 		if !errors.Is(err, account.ErrConfirmRequired) {
 			t.Errorf("LinkPendingOIDCByAdmin with the clock behind the confirm = %v, want ErrConfirmRequired", err)
 		}
@@ -87,12 +87,12 @@ func TestPendingProofBothBounds(t *testing.T) {
 	t.Run("create_lapsed_while_waiting", func(t *testing.T) {
 		t.Parallel()
 		f, clock, fs, _ := world(t, provisioningOn(), nil)
-		mustOwner(t, f.mem, "root")
-		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
+		mustOwner(t, f.mem, "root@home")
+		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPEmail, goodPassword)
 		cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
 		rec := httptest.NewRecorder()
 		err := heldWrite(t, fs, func(ctx context.Context) error {
-			_, err := f.svc.CreatePendingOIDC(ctx, localClient, rec, pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie), "picked")
+			_, err := f.svc.CreatePendingOIDC(ctx, localClient, rec, pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie), "picked@home")
 			return err
 		}, func() { clock.add(11 * time.Minute) })
 		if left := pendingCookieOf(f.svc, rec); !errors.Is(err, account.ErrNotFound) || left == nil || left.MaxAge >= 0 {

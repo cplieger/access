@@ -70,6 +70,7 @@
   "current_code_invalid",
   "empty",
   "disallowed_character",
+  "not_an_address",
   "label_empty",
   "label_disallowed_character",
   "label_too_long",

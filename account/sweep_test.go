@@ -156,7 +156,7 @@ func TestSweepUsesAuthenticatorTimeouts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		src := newTimeoutSource(2*time.Hour, 24*time.Hour)
 		f := newFixture(t, options{timeouts: src.get, edit: withInterval})
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		idle90 := f.sessionPrincipal(t, u, time.Now())
 		idle30 := f.sessionPrincipal(t, u, time.Now())
 		time.Sleep(time.Hour)
@@ -250,7 +250,7 @@ func TestSweepContext(t *testing.T) {
 			mem.Store = c.Store
 			c.Store = mem
 		}})
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		if err := f.mem.PutAuthFailure(t.Context(), account.FailureCount{
 			Name: account.FailureName(f.svc, u.Username), Method: access.MethodPassword,
 			Count: account.FailureCap, Locked: true, Unreported: true, LockedAt: time.Now(),
@@ -318,7 +318,7 @@ func TestShutdownStopsSweep(t *testing.T) {
 					<-release
 				}
 			}})
-			u := mustUser(t, f.mem, "alice", access.RoleUser)
+			u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 			putSessions(t, f, sessionSpec{user: u.ID, inactive: 48 * time.Hour})
 			select {
 			case <-entered:
@@ -694,7 +694,7 @@ func TestNewReturnsSweepError(t *testing.T) {
 func TestSweepPrunesPending(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t, options{edit: withInterval})
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		cache := account.PendingOf(f.svc)
 		mustPut(t, cache, account.PurposeRegistration, *u, time.Now())
 		time.Sleep(access.PasskeyCeremonyTimeout)
@@ -833,7 +833,7 @@ func TestSweepClearsRetiredKeySecrets(t *testing.T) {
 			ks.Store = c.Store
 			c.Store = ks
 		}})
-		return f, mustUser(t, f.mem, "alice", access.RoleUser).ID
+		return f, mustUser(t, f.mem, "alice@home", access.RoleUser).ID
 	}
 	t.Run("drains_in_one_tick", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {

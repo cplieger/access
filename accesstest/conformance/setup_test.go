@@ -24,7 +24,7 @@ func TestFirstSetupOnce(t *testing.T) {
 			t.Run(pol.name+"/"+via, func(t *testing.T) {
 				t.Parallel()
 				w := newWorld(t, pol, options{})
-				names := []string{"first", "second"}
+				names := []string{"first@home", "second@home"}
 				refused := make([]bool, len(names))
 				start := make(chan struct{})
 				var wg sync.WaitGroup

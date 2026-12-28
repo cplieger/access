@@ -68,9 +68,9 @@ func TestUntrustedAllowanceBound(t *testing.T) {
 		var hk armed
 		wrap := func(h account.Hashing) account.Hashing { return missFree{h} }
 		p := newPW(t, pwOptions{edit: noTick, hooks: account.Hooks{FailureSweep: hk.hook, WrapHasher: wrap}, wait: 10 * time.Minute})
-		passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		trusted := localClient
-		trusted.Device = p.deviceCookie(t, localClient, "alice", goodPassword)
+		trusted.Device = p.deviceCookie(t, localClient, "alice@home", goodPassword)
 		sweepFailures(t, p.svc) // the untrusted sign-in above kept its slot
 		entered, release := make(chan struct{}), make(chan struct{})
 		var releaseOnce sync.Once
@@ -123,10 +123,10 @@ func TestUntrustedAllowanceBound(t *testing.T) {
 			t.Errorf("records of the flood's names = %d, want exactly %d, within rule 15's bound %d", n, account.MaxUntrustedCounts, bound)
 		}
 		before := len(p.counted.verified())
-		if _, err := p.login(t.Context(), trusted, "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := p.login(t.Context(), trusted, "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("trusted attempt while the allowance is spent = %v, want ErrInvalidCredentials", err)
 		}
-		if rec, _ := record(t, p.mem, p.svc, "alice", true); rec.Count != 1 || len(p.counted.verified()) != before+1 {
+		if rec, _ := record(t, p.mem, p.svc, "alice@home", true); rec.Count != 1 || len(p.counted.verified()) != before+1 {
 			t.Errorf("trusted attempt: count %d, compared %d; want it counted and compared", rec.Count, len(p.counted.verified())-before)
 		}
 		unhold()
@@ -173,14 +173,14 @@ func TestUntrustedAllowanceBound(t *testing.T) {
 			}
 			cancel()
 		})
-		_, err := p.login(ctx, clientAt(1), "late", wrongPassword)
+		_, err := p.login(ctx, clientAt(1), "late@home", wrongPassword)
 		if !errors.Is(err, access.ErrHashBusy) || !errors.Is(err, context.Canceled) {
 			t.Fatalf("attempt whose context ended at admission = %v, want access.ErrHashBusy wrapping context.Canceled", err)
 		}
 		if got := account.AllowanceUsed(p.svc); got != 1 {
 			t.Errorf("slots taken in the new interval = %d, want 1: the old interval's return changed it", got)
 		}
-		if _, found := record(t, p.mem, p.svc, "late", false); found {
+		if _, found := record(t, p.mem, p.svc, "late@home", false); found {
 			t.Error("the attempt refused at admission wrote a record")
 		}
 	})
@@ -188,7 +188,7 @@ func TestUntrustedAllowanceBound(t *testing.T) {
 		t.Parallel()
 		var hk armed
 		p := newPW(t, pwOptions{edit: noTick, hooks: account.Hooks{Admitted: hk.hook}})
-		if _, err := p.login(t.Context(), clientAt(1), "first", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := p.login(t.Context(), clientAt(1), "first@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("counted attempt = %v, want ErrInvalidCredentials", err)
 		}
 		ctx, cancel := context.WithCancel(t.Context())
@@ -196,7 +196,7 @@ func TestUntrustedAllowanceBound(t *testing.T) {
 			hk.disarm()
 			cancel()
 		})
-		_, err := p.login(ctx, clientAt(2), "late", wrongPassword)
+		_, err := p.login(ctx, clientAt(2), "late@home", wrongPassword)
 		if !errors.Is(err, access.ErrHashBusy) || !errors.Is(err, context.Canceled) {
 			t.Fatalf("attempt whose context ended at admission = %v, want access.ErrHashBusy wrapping context.Canceled", err)
 		}
@@ -223,7 +223,7 @@ func TestUncountedRecoveryCodeSpendsNoAllowance(t *testing.T) {
 	if got := account.AllowanceUsed(f.svc); got != before {
 		t.Errorf("untrusted slots taken = %d, want %d: an uncounted recovery code spends none", got, before)
 	}
-	lockMethod(t, f, "alice", access.MethodRecoveryCode, false)
+	lockMethod(t, f, "alice@home", access.MethodRecoveryCode, false)
 	if _, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown); !errors.Is(err, account.ErrCodeInvalid) {
 		t.Fatalf("recovery code whose record is locked = %v, want ErrCodeInvalid", err)
 	}
@@ -249,7 +249,7 @@ func TestAdmissionPanicGivesBack(t *testing.T) {
 				t.Fatal("the admitted hook's panic did not reach the caller")
 			}
 		}()
-		_, _ = p.login(t.Context(), clientAt(1), "late", wrongPassword)
+		_, _ = p.login(t.Context(), clientAt(1), "late@home", wrongPassword)
 	}()
 	if got := account.AllowanceUsed(p.svc); got != 0 {
 		t.Errorf("allowance slots held after the panic = %d, want 0", got)

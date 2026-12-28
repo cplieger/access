@@ -116,7 +116,7 @@ func TestPendingTooLarge(t *testing.T) {
 	// 1 mod 4 (RFC 4648 §5).
 	callback := func(t *testing.T, hint string) answer {
 		t.Helper()
-		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{PreferredUsername: &hint}), pwOptions{cookie: "ab"})
+		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{EmailVerified: false, PreferredUsername: &hint}), pwOptions{cookie: "ab"})
 		cb := f.signInFlow(t)
 		rec := httptest.NewRecorder()
 		_, target, err := f.svc.OIDCFinish(t.Context(), localClient, cb.p, rec, cb.r, cb.query)
@@ -189,7 +189,7 @@ func TestPendingTooLarge(t *testing.T) {
 func TestLinkPendingChargesNothing(t *testing.T) {
 	t.Parallel()
 	f := newOIDCFixture(t, rigFor(t, "subject-y"), pwOptions{limiter: func(c *ratelimit.Config) { c.Request = ratelimit.Rate{Limit: 1, Window: time.Hour} }})
-	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	pr, _ := f.signedInVia(t, u, access.MethodPassword)
 	pending := linkCookie(t, f.svc, f.rig.identity(), pr)
 	pendingView(t, f.svc, presenting(localClient, pr), pending)
@@ -211,8 +211,8 @@ func TestPendingLinkViewHoldsNoSubject(t *testing.T) {
 	t.Parallel()
 	const subject = "pending-subject-7f3a"
 	f := newOIDCFixture(t, rigFor(t, subject), pwOptions{rules: provisioningOn()})
-	mustOwner(t, f.mem, "root")
-	passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
+	mustOwner(t, f.mem, "root@home")
+	passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPEmail, goodPassword)
 	out, cookie, err := finishPending(t, f.svc, localClient, f.signInFlow(t))
 	if err != nil || out.Kind != account.OutcomeNotLinked || cookie == nil {
 		t.Fatalf("OIDCFinish = %+v, %v, pending cookie %v; want NotLinked", out, err, cookie)

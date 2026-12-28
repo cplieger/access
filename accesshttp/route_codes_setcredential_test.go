@@ -43,8 +43,8 @@ func addSetPasswordScenarios(out map[scenarioKey]scenario) {
 	const route = "authLoginSetPassword"
 	own := func(password string) func(t *testing.T, e *env) *http.Request {
 		return func(t *testing.T, e *env) *http.Request {
-			e.createUser(t, "alice", access.RoleUser)
-			ticket, _ := e.temporaryTicket(t, "alice")
+			e.createUser(t, "alice@home", access.RoleUser)
+			ticket, _ := e.temporaryTicket(t, "alice@home")
 			return e.setPassword(t, testOrigin, ticket, password)
 		}
 	}
@@ -58,7 +58,7 @@ func addSetPasswordScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{route, access.CodeRateLimited}] = scenario{opts: trustLimits, arrange: func(t *testing.T, e *env) *http.Request {
 		r := own(chosenPassword)(t, e)
-		e.spendAccount(t, "alice")
+		e.spendAccount(t, "alice@home")
 		return r
 	}}
 	out[scenarioKey{route, access.CodeBusy}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
@@ -81,8 +81,8 @@ func addSetPasskeyScenarios(out map[scenarioKey]scenario) {
 		return e.post(t, begin, jsonBody(t, TicketRequest{Ticket: ticket}))
 	}
 	ownTicket := func(t *testing.T, e *env) string {
-		e.createUser(t, "alice", access.RoleUser)
-		ticket, _ := e.temporaryTicket(t, "alice")
+		e.createUser(t, "alice@home", access.RoleUser)
+		ticket, _ := e.temporaryTicket(t, "alice@home")
 		return ticket
 	}
 	beginOwn := func(t *testing.T, e *env) *http.Request { return beginOf(t, e, ownTicket(t, e)) }
@@ -118,14 +118,14 @@ func addSetPasskeyScenarios(out map[scenarioKey]scenario) {
 			})
 		}
 	}
-	out[scenarioKey{finishRoute, access.CodeRateLimited}] = scenario{opts: with(passkeys, trustLimits), arrange: finishOwn(nil, nil, func(t *testing.T, e *env) { e.spendAccount(t, "alice") })}
+	out[scenarioKey{finishRoute, access.CodeRateLimited}] = scenario{opts: with(passkeys, trustLimits), arrange: finishOwn(nil, nil, func(t *testing.T, e *env) { e.spendAccount(t, "alice@home") })}
 	out[scenarioKey{finishRoute, access.CodeAccountsUnavailable}] = scenario{opts: passkeys, arrange: finishOwn(nil, nil, func(t *testing.T, e *env) { e.shutdown(t) })}
 	out[scenarioKey{finishRoute, access.CodeTokenInvalid}] = scenario{opts: passkeys, arrange: finishOwn(nil, nil, func(t *testing.T, e *env) {
-		e.setUser(t, "alice", func(u *access.User) { u.Enabled = false })
+		e.setUser(t, "alice@home", func(u *access.User) { u.Enabled = false })
 	})}
 	out[scenarioKey{finishRoute, access.CodeDuplicateCredential}] = scenario{opts: passkeys, arrange: finishOwn(func(t *testing.T, e *env) *accesstest.PasskeyDevice {
-		e.createUser(t, "root", access.RoleAdmin)
-		return e.enrol(t, "root")
+		e.createUser(t, "root@home", access.RoleAdmin)
+		return e.enrol(t, "root@home")
 	}, nil, nil)}
 	out[scenarioKey{finishRoute, access.CodePasskeysUnavailable}] = scenario{opts: passkeys, arrange: finishOwn(nil, nil, func(_ *testing.T, e *env) { e.rp.Store(nil) })}
 	out[scenarioKey{finishRoute, access.CodeCeremonyInvalid}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {

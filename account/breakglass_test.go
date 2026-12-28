@@ -121,9 +121,9 @@ func TestOwnerKeepsBreakGlass(t *testing.T) {
 					t.Parallel()
 					f := newSF(t, secondFactorRule(on), pwOptions{})
 					if !owner {
-						storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
+						storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP)
 					}
-					h := storeHolding(t, f, "ann", owner, tc.holds...)
+					h := storeHolding(t, f, "ann@home", owner, tc.holds...)
 					before := len(logOf(t, f.mem))
 					err := tc.remove(t, f, h)
 					want := owner && (tc.refused || on && tc.refusedOn)
@@ -176,7 +176,7 @@ func TestOwnerNeedsBreakGlassToBeMade(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				f := newSF(t, secondFactorRule(on), pwOptions{})
-				h := storeHolding(t, f, "ann", false, tc.holds...)
+				h := storeHolding(t, f, "ann@home", false, tc.holds...)
 				got, err := f.svc.SetOwner(t.Context(), socket, h.u.ID, true)
 				if want := tc.refusedOff || on && tc.refuse; !want {
 					if err != nil || !got.Owner {
@@ -206,7 +206,7 @@ func TestOwnerLackingPathMayAddCredentials(t *testing.T) {
 	t.Run("password_then_totp", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, secondFactorRule(true), pwOptions{})
-		h := storeHolding(t, f, "root", true, access.MethodOIDC)
+		h := storeHolding(t, f, "root@home", true, access.MethodOIDC)
 		if got := lacking(t, f); !slices.Equal(got, []int64{h.u.ID}) {
 			t.Fatalf("BreakGlass = %v, want the owner with no password", got)
 		}
@@ -232,7 +232,7 @@ func TestOwnerLackingPathMayAddCredentials(t *testing.T) {
 	t.Run("removal_left_to_the_last_method_guard", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, secondFactorRule(true), pwOptions{})
-		h := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodPasskey)
+		h := storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodPasskey)
 		if got := lacking(t, f); !slices.Equal(got, []int64{h.u.ID}) {
 			t.Fatalf("BreakGlass = %v, want the owner with a password and no second factor usable at an IP address", got)
 		}
@@ -259,7 +259,7 @@ func TestOwnerLackingPathMayAddCredentials(t *testing.T) {
 func TestBreakGlassReportsOwners(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, secondFactorRule(true), pwOptions{})
-	root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
+	root := storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP)
 	pk := storeHolding(t, f, "pk", true, access.MethodPasskey)
 	locked := storeHolding(t, f, "locked", true, access.MethodPassword, access.MethodTOTP)
 	unopenable := storeHolding(t, f, "unopenable", true, access.MethodPassword)
@@ -346,7 +346,7 @@ func TestSSOOnlyNeedsAnAnswerableCode(t *testing.T) {
 func TestCheckRulesKeepsBreakGlass(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, secondFactorRule(false), pwOptions{})
-	root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodPasskey)
+	root := storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodPasskey)
 	field := func(err error) string {
 		if re, ok := errors.AsType[*account.RulesError](err); ok {
 			return re.Field
@@ -393,7 +393,7 @@ func TestBreakGlassDecidedInTheCommit(t *testing.T) {
 		t.Parallel()
 		var meanwhile func()
 		f := newSF(t, secondFactorRule(true), pwOptions{hooks: account.Hooks{AfterVerify: func(context.Context) { meanwhile() }}})
-		h := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodPasskey)
+		h := storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodPasskey)
 		meanwhile = func() { sealTOTP(t, f.mem, f.sealer, h.u) }
 		_, err := f.svc.RemovePassword(t.Context(), localClient, f.sessionPrincipal(t, h.u, time.Now()), access.NewSecret(goodPassword))
 		if !errors.Is(err, account.ErrOwnerNeedsBreakGlass) {
@@ -407,7 +407,7 @@ func TestBreakGlassDecidedInTheCommit(t *testing.T) {
 		t.Parallel()
 		var meanwhile func()
 		f := newSF(t, secondFactorRule(true), pwOptions{hooks: account.Hooks{CodeCounted: func(context.Context) { meanwhile() }}})
-		h := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP, access.MethodRecoveryCode, access.MethodPasskey)
+		h := storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP, access.MethodRecoveryCode, access.MethodPasskey)
 		meanwhile = func() {
 			if err := f.mem.DeleteRecoveryCode(t.Context(), h.u.ID); err != nil {
 				t.Errorf("DeleteRecoveryCode: %v", err)
@@ -440,7 +440,7 @@ func TestOwnerTOTPRemovableReadsBreakGlass(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, secondFactorRule(true), pwOptions{})
-			h := storeHolding(t, f, "root", true, tc.holds...)
+			h := storeHolding(t, f, "root@home", true, tc.holds...)
 			me, err := f.svc.Me(t.Context(), localClient, f.sessionPrincipal(t, h.u, time.Now()))
 			if err != nil || me.Methods.TOTP.Removable != tc.want {
 				t.Errorf("Me().Methods.TOTP.Removable = %t, %v; want %t", me.Methods.TOTP.Removable, err, tc.want)
@@ -474,9 +474,9 @@ func TestRuleOnWaitsForTheOwnersPath(t *testing.T) {
 		src := newTimeoutSource(time.Hour, 24*time.Hour)
 		store := newFaultStore()
 		f := newSF(t, secondFactorRule(false), pwOptions{timeouts: src.get, store: store, edit: withInterval})
-		root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
-		bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
-		weak, err := f.login(t.Context(), localClient, "bob", goodPassword)
+		root := storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP)
+		bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
+		weak, err := f.login(t.Context(), localClient, "bob@home", goodPassword)
 		if err != nil {
 			t.Fatalf("bob's password sign-in = %v", err)
 		}
@@ -536,8 +536,8 @@ func TestCredentialChangeReadsTheAppliedRule(t *testing.T) {
 	t.Run("recorded_on_configured_off", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, secondFactorRule(true), pwOptions{})
-		root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
-		_, token := twoFactorSession(t, f.fixture, mustUser(t, f.mem, "ann", access.RoleUser))
+		root := storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP)
+		_, token := twoFactorSession(t, f.fixture, mustUser(t, f.mem, "ann@home", access.RoleUser))
 		f.set(secondFactorRule(false))
 		err := f.svc.ResetSecondFactor(t.Context(), socket, root.u.ID)
 		if !errors.Is(err, account.ErrOwnerNeedsBreakGlass) {
@@ -558,7 +558,7 @@ func TestCredentialChangeReadsTheAppliedRule(t *testing.T) {
 	t.Run("configured_on_recorded_off", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, secondFactorRule(false), pwOptions{})
-		root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
+		root := storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP)
 		f.set(secondFactorRule(true))
 		if err := f.svc.ResetSecondFactor(t.Context(), socket, root.u.ID); !errors.Is(err, account.ErrOwnerNeedsBreakGlass) {
 			t.Fatalf("the host reset under the configured rule = %v, want ErrOwnerNeedsBreakGlass", err)
@@ -619,8 +619,8 @@ func TestEnablingAnOwnerChecksItsPath(t *testing.T) {
 			t.Run(name+"_"+tc.name, func(t *testing.T) {
 				t.Parallel()
 				f := newSF(t, secondFactorRule(tc.recorded), pwOptions{})
-				root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
-				ann := storeHolding(t, f, "ann", g.owner, tc.holds...).u
+				root := storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP)
+				ann := storeHolding(t, f, "ann@home", g.owner, tc.holds...).u
 				if g.owner {
 					ann.Enabled = false
 					if err := f.mem.UpdateUser(t.Context(), ann); err != nil {
@@ -675,11 +675,11 @@ func TestResetAndRuleOnConcurrent(t *testing.T) {
 			t.Parallel()
 			fs := newFaultStore()
 			f := newSF(t, secondFactorRule(false), pwOptions{store: fs})
-			held := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
+			held := storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP)
 			if !tc.owner {
-				held = storeHolding(t, f, "bob", false, access.MethodPassword, access.MethodTOTP)
+				held = storeHolding(t, f, "bob@home", false, access.MethodPassword, access.MethodTOTP)
 			}
-			_, token := twoFactorSession(t, f.fixture, mustUser(t, f.mem, "ann", access.RoleUser))
+			_, token := twoFactorSession(t, f.fixture, mustUser(t, f.mem, "ann@home", access.RoleUser))
 			entered, release := fs.holdUpdate()
 			reset := make(chan error, 1)
 			go func() { reset <- f.svc.ResetSecondFactor(t.Context(), socket, held.u.ID) }()

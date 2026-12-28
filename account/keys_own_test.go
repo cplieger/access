@@ -22,7 +22,7 @@ type ownKeysWorld struct {
 func newOwnKeysWorld(t *testing.T, o options, policy account.Policy, role access.Role, scopes ...string) ownKeysWorld {
 	t.Helper()
 	f := newFixture(t, keyOptions(o, policy))
-	u := mustUser(t, f.mem, "alice", role)
+	u := mustUser(t, f.mem, "alice@home", role)
 	p, key := f.keyPrincipalFor(t, f.authn, u, time.Time{}, nil, scopes...)
 	return ownKeysWorld{f: f, u: u, p: p, key: key, sibling: seedKey(t, f.mem, u.ID, "Agent", time.Time{})}
 }

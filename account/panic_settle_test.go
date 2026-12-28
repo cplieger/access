@@ -120,16 +120,16 @@ func TestPanicSettlesReservation(t *testing.T) {
 		return ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(u.ID)}
 	}
 	register := func(t *testing.T, f *sfFixture) (ratelimit.Attempt, func()) {
-		mustOwner(t, f.mem, "root")
+		mustOwner(t, f.mem, "root@home")
 		return ip, func() {
-			_, _ = f.svc.RegisterPassword(t.Context(), localClient, account.Registration{Username: "newcomer", Password: access.NewSecret(acceptedPassword)})
+			_, _ = f.svc.RegisterPassword(t.Context(), localClient, account.Registration{Username: "newcomer@home", Password: access.NewSecret(acceptedPassword)})
 		}
 	}
 	// holding is ann, an admin who is no owner, holding every method,
 	// with a session principal and the code her secret gives at now.
 	holding := func(t *testing.T, f *sfFixture) (heldAccount, access.Principal, string) {
-		storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
-		h := storeHolding(t, f, "ann", false, access.MethodPassword, access.MethodTOTP, access.MethodRecoveryCode, access.MethodPasskey)
+		storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP)
+		h := storeHolding(t, f, "ann@home", false, access.MethodPassword, access.MethodTOTP, access.MethodRecoveryCode, access.MethodPasskey)
 		return h, f.sessionPrincipal(t, h.u, f.now()), codeAt(h.secret, f.now())
 	}
 	// afterCount makes the Update after the next count panic: the commit
@@ -139,10 +139,10 @@ func TestPanicSettlesReservation(t *testing.T) {
 	}
 	// alice is a password user the next sign-in names, and its window.
 	alice := func(t *testing.T, f *sfFixture) ratelimit.Attempt {
-		return own(passwordUser(t, f.mem, f.hasher, "alice", goodPassword))
+		return own(passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword))
 	}
 	signIn := func(t *testing.T, f *sfFixture, password string) {
-		_, _ = f.svc.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "alice", Password: access.NewSecret(password)})
+		_, _ = f.svc.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "alice@home", Password: access.NewSecret(password)})
 	}
 	for _, tc := range []struct {
 		name string
@@ -188,14 +188,14 @@ func TestPanicSettlesReservation(t *testing.T) {
 			}
 		}},
 		{name: "a_change_breach_lookup_after_its_proof", breach: true, want: givenBack, arrange: func(t *testing.T, f *sfFixture, _ *faultStore, _ *panicHooks) (ratelimit.Attempt, func()) {
-			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			pr := f.sessionPrincipal(t, alice, f.now())
 			return own(alice), func() {
 				_, _ = f.svc.SetPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword), access.NewSecret(acceptedPassword))
 			}
 		}},
 		{name: "a_password_count_before_its_compare", want: failed, arrange: func(t *testing.T, f *sfFixture, _ *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
-			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			pr := f.sessionPrincipal(t, alice, f.now())
 			return own(alice), func() {
 				hk.at.arm(func(context.Context) { hk.at.disarm(); panic(injected("before verify")) })
@@ -203,7 +203,7 @@ func TestPanicSettlesReservation(t *testing.T) {
 			}
 		}},
 		{name: "a_password_after_its_verified_compare", want: givenBack, arrange: func(t *testing.T, f *sfFixture, _ *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
-			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			pr := f.sessionPrincipal(t, alice, f.now())
 			return own(alice), func() {
 				hk.after.arm(func(context.Context) { hk.after.disarm(); panic(injected("after verify")) })
@@ -211,7 +211,7 @@ func TestPanicSettlesReservation(t *testing.T) {
 			}
 		}},
 		{name: "a_step_up_write_after_its_password", want: givenBack, arrange: func(t *testing.T, f *sfFixture, fs *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
-			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			pr := f.sessionPrincipal(t, alice, f.now())
 			return own(alice), func() {
 				afterCount(hk, fs)
@@ -360,7 +360,7 @@ func TestAdminLinkLookupPanicGivesBack(t *testing.T) {
 	pending := f.pendingFor(t, "alice-sub")
 	probe := ratelimit.Attempt{IP: ratelimit.IPKey(localClient.IP())}
 	seedFailure(t, f.limiter, probe)
-	mustPanicInjected(t, func() { _ = f.adminLink(t, localClient, pending, "alice", secret) })
+	mustPanicInjected(t, func() { _ = f.adminLink(t, localClient, pending, "alice@home", secret) })
 	if got := settledAs(t, f.limiter, probe); got != givenBack {
 		t.Errorf("the admin link's reservation settled as %q, want %q", got, givenBack)
 	}
@@ -379,15 +379,15 @@ func TestAdminLinkTakesNoAllowanceSlot(t *testing.T) {
 	account.LeaveAllowance(f.svc, 0)
 	attacker := f.pendingFor(t, "attacker-sub")
 	for i := range 2 {
-		if err := f.adminLink(t, localClient, attacker, "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if err := f.adminLink(t, localClient, attacker, "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("wrong secret %d with the allowance spent = %v, want ErrInvalidCredentials", i+1, err)
 		}
 	}
 	var refused *ratelimit.RefusedError
-	if err := f.adminLink(t, localClient, attacker, "alice", secret); !errors.As(err, &refused) || refused.Dimension == "untrusted" {
+	if err := f.adminLink(t, localClient, attacker, "alice@home", secret); !errors.As(err, &refused) || refused.Dimension == "untrusted" {
 		t.Errorf("the third try on the identity = %v, want the limiter's refusal of its two failures", err)
 	}
-	if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "alice", secret); err != nil {
+	if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "alice@home", secret); err != nil {
 		t.Errorf("alice's own link with the allowance spent = %v, want linked", err)
 	}
 	if got := account.AllowanceUsed(f.svc); got != account.MaxUntrustedCounts {

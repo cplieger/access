@@ -172,7 +172,7 @@ func TestHoldEndsOnEachEvent(t *testing.T) {
 func TestHoldKeptOnStepUpLapse(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t, options{})
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		held := f.hold(t, f.sessionPrincipal(t, u, time.Now()))
 		time.Sleep(30 * time.Minute)
 		synctest.Wait()
@@ -233,7 +233,7 @@ func TestHoldEndsOnLoweredCaps(t *testing.T) {
 func TestHoldRegistrationRacesRevoke(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{})
-	u := mustUser(t, f.mem, "alice", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 	for i := range 500 {
 		p := f.sessionPrincipal(t, u, time.Now())
 		var (
@@ -317,7 +317,7 @@ func TestHoldEndedBeforeOnEvent(t *testing.T) {
 		t.Parallel()
 		wt := &watch{kind: account.EventSessionRevoked}
 		f := newFixture(t, options{edit: edit(wt)})
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		p := f.sessionPrincipal(t, u, time.Now())
 		held := f.hold(t, p)
 		wt.events.Lock()
@@ -337,7 +337,7 @@ func TestHoldEndedBeforeOnEvent(t *testing.T) {
 				es.Store, c.Store = c.Store, es
 				edit(wt)(c)
 			}})
-			u := mustUser(t, f.mem, "alice", access.RoleUser)
+			u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 			p := f.sessionPrincipal(t, u, time.Now())
 			// Off the sweep's minute, so no recheck of the hold lands on the
 			// sweep's instant and ends it first.

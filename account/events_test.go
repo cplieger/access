@@ -86,8 +86,8 @@ func TestOnEventPanicRecovered(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			p := newPW(t, pwOptions{edit: func(c *account.Config) { c.OnEvent = tc.hook }})
-			passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-			if _, err := p.login(t.Context(), localClient, "alice", goodPassword); err != nil {
+			passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+			if _, err := p.login(t.Context(), localClient, "alice@home", goodPassword); err != nil {
 				t.Fatalf("PasswordLogin: %v", err)
 			}
 			n := 0

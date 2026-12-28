@@ -33,7 +33,7 @@ func TestOwnerHoldsOnePlace(t *testing.T) {
 			}},
 			edit: func(c *account.Config) { c.MaxPending = 2 },
 		})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		var secret []byte
 		begin = func() error {
@@ -77,7 +77,7 @@ func TestOwnerHoldsOnePlace(t *testing.T) {
 		if re, refused := errors.AsType[*ratelimit.RefusedError](err); !refused || re.Dimension != "pending" || re.RetryAfter != time.Second {
 			t.Errorf("alice's second begin while her first holds its place = %v, want a pending refusal retrying in 1s", err)
 		}
-		if err := other(t, f, "bob", 2); err != nil {
+		if err := other(t, f, "bob@home", 2); err != nil {
 			t.Errorf("bob's begin while alice's is in flight = %v, want it admitted", err)
 		}
 		close(hold)
@@ -94,10 +94,10 @@ func TestOwnerHoldsOnePlace(t *testing.T) {
 		}
 		enrol()
 		replacing := held(t, begin, entered)
-		if err := other(t, f, "bob", 2); err != nil {
+		if err := other(t, f, "bob@home", 2); err != nil {
 			t.Errorf("bob's begin while alice replaces her entry = %v, want it admitted to the second place", err)
 		}
-		if err := other(t, f, "carol", 3); !errors.Is(err, ratelimit.ErrRefused) {
+		if err := other(t, f, "carol@home", 3); !errors.Is(err, ratelimit.ErrRefused) {
 			t.Errorf("carol's begin with both places taken = %v, want refused", err)
 		}
 		close(hold)

@@ -22,8 +22,8 @@ const otherSessionID = "00000000000000000000000000000000"
 // aliceSession stores RoleUser alice and returns her full password session.
 func (e *env) aliceSession(t testing.TB) *http.Cookie {
 	t.Helper()
-	e.createUser(t, "alice", access.RoleUser)
-	return e.sessionCookie(t, "alice")
+	e.createUser(t, "alice@home", access.RoleUser)
+	return e.sessionCookie(t, "alice@home")
 }
 
 // at is a same-origin request for name with id as its {id}.
@@ -183,7 +183,7 @@ func addAccountScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{stepUp, access.CodeRateLimited}] = scenario{opts: trustLimits, arrange: func(t *testing.T, e *env) *http.Request {
 		r := e.post(t, stepUp, stepUpBody(t, testPassword), e.aliceSession(t))
-		e.spendAccount(t, "alice")
+		e.spendAccount(t, "alice@home")
 		return r
 	}}
 	out[scenarioKey{stepUp, access.CodeBusy}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
@@ -193,7 +193,7 @@ func addAccountScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{stepUp, access.CodeSSOOnly}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		r := e.post(t, stepUp, stepUpBody(t, testPassword), e.aliceSession(t))
-		e.keepDormant(t, "alice")
+		e.keepDormant(t, "alice@home")
 		return r
 	}}
 	out[scenarioKey{stepUp, access.CodeAccountsUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
@@ -232,12 +232,12 @@ func addPasswordScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{set, access.CodeSSOOnly}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		r := change(t, e)
-		e.keepDormant(t, "alice")
+		e.keepDormant(t, "alice@home")
 		return r
 	}}
 	out[scenarioKey{set, access.CodeRateLimited}] = scenario{opts: trustLimits, arrange: func(t *testing.T, e *env) *http.Request {
 		r := change(t, e)
-		e.spendAccount(t, "alice")
+		e.spendAccount(t, "alice@home")
 		return r
 	}}
 	out[scenarioKey{set, access.CodeBusy}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
@@ -259,7 +259,7 @@ func addPasswordScenarios(out map[scenarioKey]scenario) {
 	// withPasskey is alice's removal with a passkey left to sign in with.
 	withPasskey := func(t *testing.T, e *env, current string) *http.Request {
 		cookie := e.aliceSession(t)
-		e.enrol(t, "alice")
+		e.enrol(t, "alice@home")
 		return e.post(t, remove, passwordRemoveBody(t, current), cookie)
 	}
 	right := func(t *testing.T, e *env) *http.Request { return withPasskey(t, e, testPassword) }
@@ -268,7 +268,7 @@ func addPasswordScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{remove, access.CodeRateLimited}] = scenario{opts: with(passkeys, trustLimits), arrange: func(t *testing.T, e *env) *http.Request {
 		r := right(t, e)
-		e.spendAccount(t, "alice")
+		e.spendAccount(t, "alice@home")
 		return r
 	}}
 	out[scenarioKey{remove, access.CodeBusy}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
@@ -282,7 +282,7 @@ func addPasswordScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{remove, access.CodeNotFound}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 		r := right(t, e)
-		u := e.user(t, "alice")
+		u := e.user(t, "alice@home")
 		u.PasswordHash = access.Hash{}
 		if err := e.mem.UpdateUser(t.Context(), u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
@@ -300,7 +300,7 @@ func addPasskeyScenarios(out map[scenarioKey]scenario) {
 	// enrolled is alice's password session with a passkey enrolled.
 	enrolled := func(t *testing.T, e *env) (*http.Cookie, *accesstest.PasskeyDevice) {
 		cookie := e.aliceSession(t)
-		return cookie, e.enrol(t, "alice")
+		return cookie, e.enrol(t, "alice@home")
 	}
 	beginWith := func(t *testing.T, e *env) *http.Request {
 		cookie, _ := enrolled(t, e)
@@ -310,9 +310,9 @@ func addPasskeyScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{stepUpBegin, access.CodeAccountsUnavailable}] = closing(passkeys, beginWith)
 	out[scenarioKey{stepUpBegin, access.CodeRateLimited}] = scenario{opts: with(passkeys, oneCeremony), arrange: func(t *testing.T, e *env) *http.Request {
 		r := beginWith(t, e)
-		e.createUser(t, "bob", access.RoleUser)
-		e.enrol(t, "bob")
-		bob := e.sessionCookie(t, "bob")
+		e.createUser(t, "bob@home", access.RoleUser)
+		e.enrol(t, "bob@home")
+		bob := e.sessionCookie(t, "bob@home")
 		if _, err := e.svc.StepUpPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, e.principal(t, bob)); err != nil {
 			t.Fatalf("bob's StepUpPasskeyBegin: %v", err)
 		}
@@ -326,12 +326,12 @@ func addPasskeyScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{stepUpBegin, access.CodeSSOOnly}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 		r := beginWith(t, e)
-		e.keepDormant(t, "alice")
+		e.keepDormant(t, "alice@home")
 		return r
 	}}
 	out[scenarioKey{stepUpFinish, access.CodeSSOOnly}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 		cookie, dev := enrolled(t, e)
-		return e.stepUpFinish(t, cookie, dev, nil, func() { e.keepDormant(t, "alice") })
+		return e.stepUpFinish(t, cookie, dev, nil, func() { e.keepDormant(t, "alice@home") })
 	}}
 	out[scenarioKey{stepUpBegin, access.CodeNotFound}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, stepUpBegin, "", e.aliceSession(t))
@@ -356,8 +356,8 @@ func addPasskeyScenarios(out map[scenarioKey]scenario) {
 		return r
 	}}
 	out[scenarioKey{stepUpFinish, access.CodeUnknownCredential}] = scenario{opts: passkeys, arrange: finishWith(nil, func(t *testing.T, e *env) {
-		u := e.user(t, "alice")
-		if err := e.mem.DeletePasskey(t.Context(), access.PasskeyRef{ID: e.passkeyID(t, "alice"), UserID: u.ID}); err != nil {
+		u := e.user(t, "alice@home")
+		if err := e.mem.DeletePasskey(t.Context(), access.PasskeyRef{ID: e.passkeyID(t, "alice@home"), UserID: u.ID}); err != nil {
 			t.Fatalf("DeletePasskey: %v", err)
 		}
 	})}
@@ -372,7 +372,7 @@ func addPasskeyScenarios(out map[scenarioKey]scenario) {
 	}
 	renameOwn := func(t *testing.T, e *env, name string) *http.Request {
 		cookie, _ := enrolled(t, e)
-		return e.at(t, rename, strconv.FormatInt(e.passkeyID(t, "alice"), 10), nameBody(t, name), cookie)
+		return e.at(t, rename, strconv.FormatInt(e.passkeyID(t, "alice@home"), 10), nameBody(t, name), cookie)
 	}
 	out[scenarioKey{rename, access.CodeAccountsUnavailable}] = closing(passkeys, func(t *testing.T, e *env) *http.Request { return renameOwn(t, e, "laptop") })
 	out[scenarioKey{rename, access.CodeInvalidBody}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request { return renameOwn(t, e, "two\nlines") }}
@@ -386,7 +386,7 @@ func addPasskeyScenarios(out map[scenarioKey]scenario) {
 
 	removeOwn := func(t *testing.T, e *env) *http.Request {
 		cookie, _ := enrolled(t, e)
-		return e.at(t, removeKey, strconv.FormatInt(e.passkeyID(t, "alice"), 10), "", cookie)
+		return e.at(t, removeKey, strconv.FormatInt(e.passkeyID(t, "alice@home"), 10), "", cookie)
 	}
 	out[scenarioKey{removeKey, access.CodeSessionExpired}] = scenario{opts: with(passkeys, vanishes), arrange: removeOwn}
 	out[scenarioKey{removeKey, access.CodeAccountsUnavailable}] = closing(passkeys, removeOwn)
@@ -411,7 +411,7 @@ func addEnrolmentScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{begin, access.CodeSessionExpired}] = scenario{opts: with(passkeys, vanishes), arrange: beginOwn}
 	out[scenarioKey{begin, access.CodeSSOOnly}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 		r := beginOwn(t, e)
-		e.keepDormant(t, "alice")
+		e.keepDormant(t, "alice@home")
 		return r
 	}}
 	out[scenarioKey{begin, access.CodeAccountsUnavailable}] = closing(passkeys, beginOwn)
@@ -440,7 +440,7 @@ func addEnrolmentScenarios(out map[scenarioKey]scenario) {
 	}
 	out[scenarioKey{finishRoute, access.CodeSessionExpired}] = scenario{opts: with(passkeys, vanishes), arrange: finishOwn(nil, nil, nil)}
 	out[scenarioKey{finishRoute, access.CodeSSOOnly}] = scenario{opts: passkeys, arrange: finishOwn(nil, nil, func(t *testing.T, e *env) {
-		e.keepDormant(t, "alice")
+		e.keepDormant(t, "alice@home")
 	})}
 	out[scenarioKey{finishRoute, access.CodeAccountsUnavailable}] = scenario{opts: passkeys, arrange: finishOwn(nil, nil, func(t *testing.T, e *env) { e.shutdown(t) })}
 	// A password user's first passkey under the rule issues a
@@ -448,18 +448,18 @@ func addEnrolmentScenarios(out map[scenarioKey]scenario) {
 	// alice is signed in, which it would hold at enrol_needs_known_device.
 	rule := &atomic.Bool{}
 	out[scenarioKey{finishRoute, access.CodeBusy}] = scenario{opts: with(passkeys, flag(rule, func(r *account.Rules) { r.RequireSecondFactor, r.HTTPSOrigin = true, testOrigin })), arrange: finishOwn(nil, nil, func(t *testing.T, e *env) {
-		e.provedTwoFactors(t, "alice")
+		e.provedTwoFactors(t, "alice@home")
 		rule.Store(true)
 		e.holdBudget(t)
 	})}
 	// A factor bound since a begin that took no proof leaves the add
 	// without the second factor's proof it now needs.
 	out[scenarioKey{finishRoute, access.CodeInvalidBody}] = scenario{opts: with(passkeys, totpOn), arrange: finishOwn(nil, nil, func(t *testing.T, e *env) {
-		e.giveTOTP(t, "alice", e.sealer)
+		e.giveTOTP(t, "alice@home", e.sealer)
 	})}
 	out[scenarioKey{finishRoute, access.CodeDuplicateCredential}] = scenario{opts: passkeys, arrange: finishOwn(func(t *testing.T, e *env) *accesstest.PasskeyDevice {
-		e.createUser(t, "root", access.RoleAdmin)
-		return e.enrol(t, "root")
+		e.createUser(t, "root@home", access.RoleAdmin)
+		return e.enrol(t, "root@home")
 	}, nil, nil)}
 	out[scenarioKey{finishRoute, access.CodePasskeysUnavailable}] = scenario{opts: passkeys, arrange: finishOwn(nil, nil, func(_ *testing.T, e *env) { e.rp.Store(nil) })}
 	out[scenarioKey{finishRoute, access.CodeCeremonyInvalid}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
@@ -520,7 +520,7 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{create, access.CodeKeyLabelTaken}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		cookie := e.aliceSession(t)
-		e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+		e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
 		return e.post(t, create, keyBody(t, "CI"), cookie)
 	}}
 	out[scenarioKey{create, access.CodeUnknownScope}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
@@ -528,13 +528,13 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{create, access.CodeRecentAuthRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		e.aliceSession(t)
-		return e.post(t, create, keyBody(t, "ci"), e.codeSteppedUp(t, "alice"))
+		return e.post(t, create, keyBody(t, "ci"), e.codeSteppedUp(t, "alice@home"))
 	}}
 	renameOwn := func(name string) func(t *testing.T, e *env) *http.Request {
 		return func(t *testing.T, e *env) *http.Request {
 			cookie := e.aliceSession(t)
-			e.mintKey(t, "alice", account.NewKey{Label: "Agent"})
-			k := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+			e.mintKey(t, "alice@home", account.NewKey{Label: "Agent"})
+			k := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
 			return e.at(t, rename, strconv.FormatInt(k.Key.ID, 10), jsonBody(t, NameRequest{Name: name}), cookie)
 		}
 	}
@@ -547,14 +547,14 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 	}}
 	rotateOwn := func(t *testing.T, e *env) *http.Request {
 		cookie := e.aliceSession(t)
-		k := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+		k := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
 		return e.at(t, rotate, strconv.FormatInt(k.Key.ID, 10), "", cookie)
 	}
 	out[scenarioKey{rotate, access.CodeSessionExpired}] = scenario{opts: ends, arrange: rotateOwn}
 	out[scenarioKey{rotate, access.CodeRecentAuthRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		e.aliceSession(t)
-		k := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
-		return e.at(t, rotate, strconv.FormatInt(k.Key.ID, 10), "", e.codeSteppedUp(t, "alice"))
+		k := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+		return e.at(t, rotate, strconv.FormatInt(k.Key.ID, 10), "", e.codeSteppedUp(t, "alice@home"))
 	}}
 	out[scenarioKey{rotate, access.CodeForbidden}] = scenario{opts: envOptions{edit: refuse(account.OpRotateKey)}, arrange: rotateOwn}
 	out[scenarioKey{rotate, access.CodeAccountsUnavailable}] = closing(envOptions{}, rotateOwn)
@@ -580,7 +580,7 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 	byKey := func(name, body string) scenario {
 		return scenario{opts: refused, arrange: func(t *testing.T, e *env) *http.Request {
 			e.rootSession(t)
-			k := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
+			k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
 			return withBearer(e.at(t, name, strconv.FormatInt(k.Key.ID, 10), body), k.Plaintext)
 		}}
 	}

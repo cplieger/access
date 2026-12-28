@@ -29,10 +29,10 @@ func (e *env) signedInBrowser(t *testing.T, name string) *browser {
 func (e *env) linkCallback(t *testing.T, between func(alice *access.User)) *http.Request {
 	t.Helper()
 	idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-	b := e.signedInBrowser(t, "alice")
+	b := e.signedInBrowser(t, "alice@home")
 	cb := authorize(t, idp, e.startSession(t, b, "authOIDCStartLink", "/settings"))
 	if between != nil {
-		between(e.user(t, "alice"))
+		between(e.user(t, "alice@home"))
 	}
 	return b.with(cb)
 }
@@ -127,12 +127,12 @@ func addCreatePendingScenarios(out map[scenarioKey]scenario) {
 	// which offers the creation under provisioning.
 	offer := func(t *testing.T, e *env) *http.Cookie {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser)
+		e.createUser(t, accesstest.DefaultIdPEmail, access.RoleUser)
 		return e.notLinkedCookie(t)
 	}
 	// create posts name with cookie, none when nil, with bob stored.
 	create := func(t *testing.T, e *env, cookie *http.Cookie, name string) *http.Request {
-		e.createUser(t, "bob", access.RoleUser)
+		e.createUser(t, "bob@home", access.RoleUser)
 		var cookies []*http.Cookie
 		if cookie != nil {
 			cookies = append(cookies, cookie)
@@ -141,15 +141,15 @@ func addCreatePendingScenarios(out map[scenarioKey]scenario) {
 		return request(e.route(t, route), jsonBody(t, body), cookies...)
 	}
 	out[scenarioKey{route, access.CodeForbidden}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		return create(t, e, offer(t, e), "alice_2")
+		return create(t, e, offer(t, e), "alice_2@home")
 	}}
 	out[scenarioKey{route, access.CodeRateLimited}] = scenario{opts: with(limited, provisioning), arrange: func(t *testing.T, e *env) *http.Request {
-		r := create(t, e, offer(t, e), "alice_2")
+		r := create(t, e, offer(t, e), "alice_2@home")
 		e.spendRequest(t)
 		return r
 	}}
 	out[scenarioKey{route, access.CodeAccountsUnavailable}] = scenario{opts: provisioning, arrange: func(t *testing.T, e *env) *http.Request {
-		r := create(t, e, offer(t, e), "alice_2")
+		r := create(t, e, offer(t, e), "alice_2@home")
 		e.shutdown(t)
 		return r
 	}}
@@ -157,27 +157,27 @@ func addCreatePendingScenarios(out map[scenarioKey]scenario) {
 		return create(t, e, offer(t, e), "")
 	}}
 	out[scenarioKey{route, access.CodeUsernameTaken}] = scenario{opts: provisioning, arrange: func(t *testing.T, e *env) *http.Request {
-		return create(t, e, offer(t, e), "bob")
+		return create(t, e, offer(t, e), "bob@home")
 	}}
 	out[scenarioKey{route, access.CodeNotFound}] = scenario{opts: provisioning, arrange: func(t *testing.T, e *env) *http.Request {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		return create(t, e, nil, "alice_2")
+		return create(t, e, nil, "alice_2@home")
 	}}
 	out[scenarioKey{route, access.CodeIdentityTaken}] = scenario{opts: provisioning, arrange: func(t *testing.T, e *env) *http.Request {
-		r := create(t, e, offer(t, e), "alice_2")
-		e.linkUser(t, "bob", idpIdentity(testIssuer))
+		r := create(t, e, offer(t, e), "alice_2@home")
+		e.linkUser(t, "bob@home", idpIdentity(testIssuer))
 		return r
 	}}
 	out[scenarioKey{route, access.CodeOIDCUnavailable}] = scenario{opts: provisioning, arrange: func(t *testing.T, e *env) *http.Request {
-		return create(t, e, nil, "alice_2")
+		return create(t, e, nil, "alice_2@home")
 	}}
 	out[scenarioKey{route, access.CodeOIDCFailed}] = ruleShift(provisionOn, nil, admitStaff, func(t *testing.T, e *env, shift func()) *http.Request {
-		r := create(t, e, offer(t, e), "alice_2")
+		r := create(t, e, offer(t, e), "alice_2@home")
 		shift()
 		return r
 	})
 	out[scenarioKey{route, access.CodeSecondFactorRequired}] = ruleShift(func(r *account.Rules) { provisionOn(r); mfaClaim(r) }, nil, secondFactorOn, func(t *testing.T, e *env, shift func()) *http.Request {
-		r := create(t, e, offer(t, e), "alice_2")
+		r := create(t, e, offer(t, e), "alice_2@home")
 		shift()
 		return r
 	})
@@ -189,7 +189,7 @@ func addAdminLinkScenarios(out map[scenarioKey]scenario) {
 	// with the IdP on unless off.
 	link := func(t *testing.T, e *env, off bool) *http.Request {
 		secret := e.issueForAdminLink(t, !off)
-		return e.adminLink(t, "alice", secret.Reveal(), !off)
+		return e.adminLink(t, "alice@home", secret.Reveal(), !off)
 	}
 	out[scenarioKey{route, access.CodeRateLimited}] = scenario{opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
 		r := link(t, e, false)
@@ -208,17 +208,17 @@ func addAdminLinkScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{route, access.CodeInvalidCredentials}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		e.issueForAdminLink(t, true)
-		return e.adminLink(t, "alice", "AAAA-AAAA-AAAA-AAAA", true)
+		return e.adminLink(t, "alice@home", "AAAA-AAAA-AAAA-AAAA", true)
 	}}
 	out[scenarioKey{route, access.CodeAlreadyLinked}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		r := link(t, e, false)
-		e.linkUser(t, "alice", otherIdentity)
+		e.linkUser(t, "alice@home", otherIdentity)
 		return r
 	}}
 	out[scenarioKey{route, access.CodeIdentityTaken}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		r := link(t, e, false)
-		e.createUser(t, "bob", access.RoleUser)
-		e.linkUser(t, "bob", idpIdentity(testIssuer))
+		e.createUser(t, "bob@home", access.RoleUser)
+		e.linkUser(t, "bob@home", idpIdentity(testIssuer))
 		return r
 	}}
 	out[scenarioKey{route, access.CodeOIDCUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
@@ -227,7 +227,7 @@ func addAdminLinkScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{route, access.CodeForbidden}] = ruleShift(nil, admitStaff, admitContractors, func(t *testing.T, e *env, shift func()) *http.Request {
 		e.useIdP(t, staffIdP, nil)
 		secret := e.issueForAdminLink(t, false)
-		r := e.adminLink(t, "alice", secret.Reveal(), true)
+		r := e.adminLink(t, "alice@home", secret.Reveal(), true)
 		shift()
 		return r
 	})
@@ -238,7 +238,7 @@ func addAdminLinkScenarios(out map[scenarioKey]scenario) {
 	})
 	out[scenarioKey{route, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		secret := e.issueForAdminLink(t, true)
-		return e.adminLink(t, "alice", secret.Reveal(), false)
+		return e.adminLink(t, "alice@home", secret.Reveal(), false)
 	}}
 	out[scenarioKey{route, access.CodeSecondFactorRequired}] = ruleShift(mfaClaim, nil, secondFactorOn, func(t *testing.T, e *env, shift func()) *http.Request {
 		r := link(t, e, false)
@@ -259,17 +259,17 @@ func addCallbackScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{route, access.CodePersonRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		b := e.signedInBrowser(t, "alice")
+		b := e.signedInBrowser(t, "alice@home")
 		cb := authorize(t, idp, e.startSession(t, b, "authOIDCStartLink", "/settings"))
-		e.createUser(t, "bob", access.RoleUser)
-		b.jar.SetCookies(b.app, []*http.Cookie{e.sessionCookie(t, "bob")})
+		e.createUser(t, "bob@home", access.RoleUser)
+		b.jar.SetCookies(b.app, []*http.Cookie{e.sessionCookie(t, "bob@home")})
 		return b.with(cb)
 	}}
 	out[scenarioKey{route, access.CodeInvalidCredentials}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, "alice", access.RoleUser)
-		e.linkUser(t, "alice", idpIdentity(testIssuer))
-		u := e.user(t, "alice")
+		e.createUser(t, "alice@home", access.RoleUser)
+		e.linkUser(t, "alice@home", idpIdentity(testIssuer))
+		u := e.user(t, "alice@home")
 		u.Enabled = false
 		if err := e.mem.UpdateUser(t.Context(), u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
@@ -291,12 +291,12 @@ func addCallbackScenarios(out map[scenarioKey]scenario) {
 		return e.bareCallback(t)
 	}}
 	out[scenarioKey{route, access.CodeIdentityTaken}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		e.createUser(t, "bob", access.RoleUser)
-		e.linkUser(t, "bob", idpIdentity(testIssuer))
+		e.createUser(t, "bob@home", access.RoleUser)
+		e.linkUser(t, "bob@home", idpIdentity(testIssuer))
 		return e.linkCallback(t, nil)
 	}}
 	out[scenarioKey{route, access.CodeAlreadyLinked}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		return e.linkCallback(t, func(*access.User) { e.linkUser(t, "alice", otherIdentity) })
+		return e.linkCallback(t, func(*access.User) { e.linkUser(t, "alice@home", otherIdentity) })
 	}}
 	out[scenarioKey{route, access.CodeOIDCUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.bareCallback(t)
@@ -427,9 +427,9 @@ func addStartScenarios(out map[scenarioKey]scenario) {
 	const stepUp = "authOIDCStartStepUp"
 	for _, route := range []string{"authOIDCStartLink", stepUp} {
 		start := func(t *testing.T, e *env, body string) *http.Request {
-			b := e.signedInBrowser(t, "alice")
+			b := e.signedInBrowser(t, "alice@home")
 			if route == stepUp {
-				e.linkUser(t, "alice", idpIdentity(testIssuer))
+				e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 			}
 			return b.with(request(e.route(t, route), body))
 		}
@@ -455,7 +455,7 @@ func addStartScenarios(out map[scenarioKey]scenario) {
 	}
 	out[scenarioKey{stepUp, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		b := e.signedInBrowser(t, "alice")
+		b := e.signedInBrowser(t, "alice@home")
 		return b.with(request(e.route(t, stepUp), jsonBody(t, RedirectRequest{})))
 	}}
 	const confirm = "authOIDCStartConfirm"
@@ -525,7 +525,7 @@ func addLinkScenarios(out map[scenarioKey]scenario) {
 	// confirmed for a link from her session, sent without the pending
 	// cookie unless withPending.
 	link := func(t *testing.T, e *env, withPending bool) *http.Request {
-		b := e.signedInBrowser(t, "alice")
+		b := e.signedInBrowser(t, "alice@home")
 		if withPending {
 			e.linkConfirmedIn(t, b)
 		}
@@ -544,15 +544,15 @@ func addLinkScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{linkRoute, access.CodeIdentityTaken}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		withIdP(t, e)
-		e.createUser(t, "bob", access.RoleUser)
+		e.createUser(t, "bob@home", access.RoleUser)
 		r := link(t, e, true)
-		e.linkUser(t, "bob", idpIdentity(testIssuer))
+		e.linkUser(t, "bob@home", idpIdentity(testIssuer))
 		return r
 	}}
 	out[scenarioKey{linkRoute, access.CodeAlreadyLinked}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		withIdP(t, e)
 		r := link(t, e, true)
-		e.linkUser(t, "alice", otherIdentity)
+		e.linkUser(t, "alice@home", otherIdentity)
 		return r
 	}}
 	out[scenarioKey{linkRoute, access.CodeOIDCUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
@@ -577,15 +577,15 @@ func addLinkScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{linkRoute, access.CodeSecondFactorRequired}] = ruleShift(mfaClaim, nil, secondFactorOn, func(t *testing.T, e *env, shift func()) *http.Request {
 		withIdP(t, e)
 		r := link(t, e, true)
-		e.provedTwoFactors(t, "alice")
+		e.provedTwoFactors(t, "alice@home")
 		shift()
 		return r
 	})
 	// unlink is alice's unlink of her identity.
 	unlink := func(t *testing.T, e *env, linked bool) *http.Request {
-		b := e.signedInBrowser(t, "alice")
+		b := e.signedInBrowser(t, "alice@home")
 		if linked {
-			e.linkUser(t, "alice", idpIdentity(testIssuer))
+			e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 		}
 		return b.with(request(e.route(t, unlinkRoute), ""))
 	}

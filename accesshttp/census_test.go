@@ -142,7 +142,7 @@ func (v agentVerifier) Verify(ctx context.Context, r *http.Request) (access.Prin
 	if !ok {
 		return access.Principal{}, false, nil
 	}
-	u, found, err := v.e.mem.UserByUsername(ctx, "root")
+	u, found, err := v.e.mem.UserByUsername(ctx, "root@home")
 	if err != nil || !found {
 		return access.Principal{}, false, err
 	}
@@ -188,9 +188,9 @@ func newCensus(t *testing.T, set, bypass bool) *census {
 		c.principals = []censusPrincipal{{name: "bypass", kind: credBypass, admin: true, send: func(*http.Request) {}}}
 		return c
 	}
-	c.createUser(t, "root", access.RoleAdmin)
-	c.createUser(t, "alice", access.RoleUser)
-	c.createUser(t, "kim", access.RoleAdmin)
+	c.createUser(t, "root@home", access.RoleAdmin)
+	c.createUser(t, "alice@home", access.RoleUser)
+	c.createUser(t, "kim@home", access.RoleAdmin)
 	cookie := func(ck *http.Cookie) func(*http.Request) { return func(r *http.Request) { r.AddCookie(ck) } }
 	minted := 0
 	key := func(username string, scopes ...string) func(*http.Request) {
@@ -201,24 +201,24 @@ func newCensus(t *testing.T, set, bypass bool) *census {
 	agent := func(scopes string) func(*http.Request) {
 		return func(r *http.Request) { r.Header.Set("X-Agent", scopes) }
 	}
-	kimKey := key("kim", scopeAdminName)
-	mixedCookie, mixedKey := cookie(c.storedSession(t, "root", 0, 0)), key("root", censusScopes...)
-	kim := c.user(t, "kim")
+	kimKey := key("kim@home", scopeAdminName)
+	mixedCookie, mixedKey := cookie(c.storedSession(t, "root@home", 0, 0)), key("root@home", censusScopes...)
+	kim := c.user(t, "kim@home")
 	kim.Role = access.RoleUser
 	if err := c.mem.UpdateUser(t.Context(), kim); err != nil {
 		t.Fatalf("UpdateUser(kim): %v", err)
 	}
 	c.principals = []censusPrincipal{
 		{name: "none", kind: credNone, send: func(*http.Request) {}},
-		{name: "stale_session", kind: credStale, admin: true, send: cookie(c.storedSession(t, "root", 48*time.Hour, 48*time.Hour))},
-		{name: "full_session", kind: credSession, admin: true, send: cookie(c.storedSession(t, "root", time.Hour, 0))},
-		{name: "recent_session", kind: credSession, admin: true, recent: true, send: cookie(c.storedSession(t, "root", 0, 0))},
-		{name: "user_recent_session", kind: credSession, recent: true, send: cookie(c.storedSession(t, "alice", 0, 0))},
-		{name: "admin_key_admin_scope", kind: credKey, admin: true, scopes: []string{scopeAdminName}, send: key("root", scopeAdminName)},
-		{name: "admin_key_no_admin_scope", kind: credKey, admin: true, scopes: []string{"read"}, send: key("root", "read")},
+		{name: "stale_session", kind: credStale, admin: true, send: cookie(c.storedSession(t, "root@home", 48*time.Hour, 48*time.Hour))},
+		{name: "full_session", kind: credSession, admin: true, send: cookie(c.storedSession(t, "root@home", time.Hour, 0))},
+		{name: "recent_session", kind: credSession, admin: true, recent: true, send: cookie(c.storedSession(t, "root@home", 0, 0))},
+		{name: "user_recent_session", kind: credSession, recent: true, send: cookie(c.storedSession(t, "alice@home", 0, 0))},
+		{name: "admin_key_admin_scope", kind: credKey, admin: true, scopes: []string{scopeAdminName}, send: key("root@home", scopeAdminName)},
+		{name: "admin_key_no_admin_scope", kind: credKey, admin: true, scopes: []string{"read"}, send: key("root@home", "read")},
 		{name: "user_key_admin_scope", kind: credKey, scopes: []string{scopeAdminName}, send: kimKey},
-		{name: "admin_key_manage_users", kind: credKey, admin: true, scopes: []string{scopeUsersName}, send: key("root", scopeUsersName)},
-		{name: "admin_key_create_keys", kind: credKey, admin: true, scopes: []string{scopeKeysName}, send: key("root", scopeKeysName)},
+		{name: "admin_key_manage_users", kind: credKey, admin: true, scopes: []string{scopeUsersName}, send: key("root@home", scopeUsersName)},
+		{name: "admin_key_create_keys", kind: credKey, admin: true, scopes: []string{scopeKeysName}, send: key("root@home", scopeKeysName)},
 		{name: "agent_no_scopes", kind: credAgent, admin: true, send: agent("")},
 		{name: "agent_every_scope", kind: credAgent, admin: true, send: agent(strings.Join(censusScopes, ","))},
 	}
@@ -401,8 +401,8 @@ func TestCensusUserNamingAdminRoutes(t *testing.T) {
 		t.Run(scopeLabel(set), func(t *testing.T) {
 			t.Parallel()
 			c := newCensus(t, set, false)
-			root := c.user(t, "root")
-			rootID := c.userID(t, "root")
+			root := c.user(t, "root@home")
+			rootID := c.userID(t, "root@home")
 			unchanged := jsonBody(t, UserUpdateRequest{Role: &root.Role, Enabled: &root.Enabled})
 			bodies := map[string]string{"authAdminUserUpdate": unchanged, "authAdminUserDelete": ""}
 			userSession := &c.principals[slices.IndexFunc(c.principals, func(p censusPrincipal) bool { return p.name == "user_recent_session" })]
@@ -431,7 +431,7 @@ func TestCensusUserNamingAdminRoutes(t *testing.T) {
 					}
 				})
 			}
-			if r := c.user(t, "root"); r.Role != access.RoleAdmin || !r.Enabled || len(c.liveTokens(t)) != 0 {
+			if r := c.user(t, "root@home"); r.Role != access.RoleAdmin || !r.Enabled || len(c.liveTokens(t)) != 0 {
 				t.Errorf("root %+v, %d live tokens; want nothing written", r, len(c.liveTokens(t)))
 			}
 		})

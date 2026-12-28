@@ -30,7 +30,7 @@ func TestOwnedCeremonyBoundToSession(t *testing.T) {
 	}
 	t.Run("add_passkey", func(t *testing.T) {
 		t.Parallel()
-		u := passwordUser(t, f.mem, f.hasher, "carol", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "carol@home", goodPassword)
 		a, _ := f.signedInVia(t, u, access.MethodPassword)
 		b, bToken := f.signedInVia(t, u, access.MethodPassword)
 		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, a, account.SecondFactorProof{})
@@ -51,7 +51,7 @@ func TestOwnedCeremonyBoundToSession(t *testing.T) {
 	})
 	t.Run("step_up", func(t *testing.T) {
 		t.Parallel()
-		u := passwordUser(t, f.mem, f.hasher, "dave", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "dave@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
 		a, _ := f.signedInVia(t, u, access.MethodPassword)
@@ -70,7 +70,7 @@ func TestOwnedCeremonyBoundToSession(t *testing.T) {
 	})
 	t.Run("step_up_as_proof", func(t *testing.T) {
 		t.Parallel()
-		u := passwordUser(t, f.mem, f.hasher, "erin", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "erin@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
 		sealTOTP(t, f.mem, f.sealer, u)
@@ -101,8 +101,8 @@ func TestOwnedCeremonyBoundToSession(t *testing.T) {
 		name string
 		user string
 	}{
-		{name: "revoked_a_finished_on_b", user: "grace", want: access.ErrCeremonyInvalid, pick: func(_, b access.Principal) access.Principal { return b }},
-		{name: "revoked_a_finished_on_a", user: "heidi", want: account.ErrSessionGone, pick: func(a, _ access.Principal) access.Principal { return a }},
+		{name: "revoked_a_finished_on_b", user: "grace@home", want: access.ErrCeremonyInvalid, pick: func(_, b access.Principal) access.Principal { return b }},
+		{name: "revoked_a_finished_on_a", user: "heidi@home", want: account.ErrSessionGone, pick: func(a, _ access.Principal) access.Principal { return a }},
 	} {
 		t.Run(finisher.name, func(t *testing.T) {
 			t.Parallel()
@@ -134,7 +134,7 @@ func TestOwnedCeremonyBoundToSession(t *testing.T) {
 func TestGuardTOTPEnrolmentBoundToSession(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, account.Rules{}, pwOptions{})
-	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	a, _ := f.signedInVia(t, u, access.MethodPassword)
 	b, _ := f.signedInVia(t, u, access.MethodPassword)
 	e, err := f.svc.BeginTOTP(t.Context(), a)

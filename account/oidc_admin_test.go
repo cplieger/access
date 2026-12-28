@@ -31,8 +31,8 @@ func adminLinkFixture(t *testing.T, o pwOptions, policy account.Policy) (f *oidc
 	t.Helper()
 	o.options = keyOptions(o.options, policy)
 	f = newOIDCFixture(t, rigFor(t, "subject-l"), o)
-	root = passwordOwner(t, f.pwFixture, "root")
-	alice = passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	root = passwordOwner(t, f.pwFixture, "root@home")
+	alice = passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	storeMode(t, f.mem, account.SSOOnly)
 	return f, root, storedUser(t, f.mem, alice.ID)
 }
@@ -102,7 +102,7 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 		mark := len(f.events.all())
 		rec := httptest.NewRecorder()
 		pending := pendingOf(t, f.svc, id)
-		in, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, rec, pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending), "alice", issued.Password)
+		in, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, rec, pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending), "alice@home", issued.Password)
 		if err != nil {
 			t.Fatalf("LinkPendingOIDCByAdmin = %v", err)
 		}
@@ -141,7 +141,7 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 			t.Errorf("signed_in = %+v, want alice by oidc", ev)
 		}
 		// Works once.
-		if err := f.adminLink(t, localClient, f.pendingFor(t, "other-sub"), "alice", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
+		if err := f.adminLink(t, localClient, f.pendingFor(t, "other-sub"), "alice@home", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("the spent secret again = %v, want ErrInvalidCredentials", err)
 		}
 	})
@@ -151,7 +151,7 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 		f, _, alice := adminLinkFixture(t, pwOptions{}, nil)
 		secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
 		typed := strings.NewReplacer("0", "o", "1", "l").Replace(strings.ToLower(strings.ReplaceAll(secret, "-", " ")))
-		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "Alice", typed); err != nil {
+		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "Alice@Home", typed); err != nil {
 			t.Errorf("the secret typed %q for Alice = %v, want linked", typed, err)
 		}
 	})
@@ -169,10 +169,10 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 			}},
 			{name: "wrong_secret", prep: func(_ *testing.T, _ *oidcFixture, _ *access.User, _ string) (string, string) {
 				shown, _ := account.NewTemporaryPassword()
-				return "alice", shown.Reveal()
+				return "alice@home", shown.Reveal()
 			}},
 			{name: "own_password", prep: func(_ *testing.T, _ *oidcFixture, _ *access.User, _ string) (string, string) {
-				return "alice", goodPassword
+				return "alice@home", goodPassword
 			}},
 			{name: "expired", prep: func(t *testing.T, f *oidcFixture, alice *access.User, _ string) (string, string) {
 				shown, canonical := account.NewTemporaryPassword()
@@ -185,7 +185,7 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 				if err := f.mem.SetTemporaryPassword(t.Context(), rec); err != nil {
 					t.Fatalf("SetTemporaryPassword: %v", err)
 				}
-				return "alice", shown.Reveal()
+				return "alice@home", shown.Reveal()
 			}},
 			{name: "owner_name", prep: func(t *testing.T, f *oidcFixture, alice *access.User, secret string) (string, string) {
 				u := storedUser(t, f.mem, alice.ID)
@@ -193,7 +193,7 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 				if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 					t.Fatalf("UpdateUser: %v", err)
 				}
-				return "alice", secret
+				return "alice@home", secret
 			}},
 			{name: "disabled", prep: func(t *testing.T, f *oidcFixture, alice *access.User, secret string) (string, string) {
 				u := storedUser(t, f.mem, alice.ID)
@@ -201,7 +201,7 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 				if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 					t.Fatalf("UpdateUser: %v", err)
 				}
-				return "alice", secret
+				return "alice@home", secret
 			}},
 			// An empty or refused name still does the one dummy hash and
 			// takes no lock.
@@ -225,7 +225,7 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 				if n := len(f.counted.verified()) - before; n != 1 {
 					t.Errorf("%d derivations, want 1", n)
 				}
-				requireNameFree(t, f.svc, "alice")
+				requireNameFree(t, f.svc, "alice@home")
 				requireUnlinked(t, f, alice)
 			})
 		}
@@ -237,23 +237,23 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 		f, _, alice := adminLinkFixture(t, pwOptions{limiter: ipLimit(1)}, nil)
 		secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
 		for name, cookie := range map[string]*http.Cookie{"no_cookie": nil, "no_subject": pendingOf(t, f.svc, access.OIDCIdentity{Issuer: oidcIssuer})} {
-			if err := f.adminLink(t, localClient, cookie, "alice", secret); !errors.Is(err, account.ErrNotFound) {
+			if err := f.adminLink(t, localClient, cookie, "alice@home", secret); !errors.Is(err, account.ErrNotFound) {
 				t.Errorf("LinkPendingOIDCByAdmin, %s = %v, want ErrNotFound", name, err)
 			}
 		}
 		if n := len(f.counted.verified()); n != 0 {
 			t.Errorf("%d derivations, want none", n)
 		}
-		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "alice", secret); err != nil {
+		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "alice@home", secret); err != nil {
 			t.Errorf("the IP's one attempt after two missing states = %v, want linked", err)
 		}
 	})
 	// The admin link is refused over plain HTTP, before any work.
-	t.Run("plain", func(t *testing.T) {
+	t.Run("plain@home", func(t *testing.T) {
 		t.Parallel()
 		f, _, alice := adminLinkFixture(t, pwOptions{}, nil)
 		secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
-		if err := f.adminLink(t, plain(localClient), f.pendingFor(t, "alice-sub"), "alice", secret); !errors.Is(err, access.ErrHTTPSRequired) {
+		if err := f.adminLink(t, plain(localClient), f.pendingFor(t, "alice-sub"), "alice@home", secret); !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Errorf("a plain admin link = %v, want access.ErrHTTPSRequired", err)
 		}
 		if n := len(f.counted.verified()); n != 0 {
@@ -273,7 +273,7 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 				f, _, alice := adminLinkFixture(t, pwOptions{}, nil)
 				storeMode(t, f.mem, mode)
 				secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
-				if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "alice", secret); !errors.Is(err, account.ErrInvalidCredentials) {
+				if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "alice@home", secret); !errors.Is(err, account.ErrInvalidCredentials) {
 					t.Errorf("the admin link under %s = %v, want ErrInvalidCredentials", mode, err)
 				}
 				if n := len(f.counted.verified()); n != 1 {
@@ -296,18 +296,18 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 		secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
 		attacker := f.pendingFor(t, "attacker-sub")
 		for i := range 2 {
-			if err := f.adminLink(t, localClient, attacker, "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+			if err := f.adminLink(t, localClient, attacker, "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 				t.Fatalf("attacker's failure %d = %v, want ErrInvalidCredentials", i+1, err)
 			}
 		}
 		var refused *ratelimit.RefusedError
-		if err := f.adminLink(t, localClient, attacker, "alice", secret); !errors.As(err, &refused) {
+		if err := f.adminLink(t, localClient, attacker, "alice@home", secret); !errors.As(err, &refused) {
 			t.Errorf("the attacker's third try = %v, want a RefusedError", err)
 		}
-		if _, err := f.step1(t.Context(), localClient, "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := f.step1(t.Context(), localClient, "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("a password attempt for alice = %v, want ErrInvalidCredentials: the admin link spent alice's budget", err)
 		}
-		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "alice", secret); err != nil {
+		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "alice@home", secret); err != nil {
 			t.Errorf("alice's own link after the attacker's failures = %v, want linked", err)
 		}
 	})
@@ -317,9 +317,9 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 		f, _, alice := adminLinkFixture(t, pwOptions{}, nil)
 		secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
 		pl := f.pendingFor(t, "taken-sub")
-		bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
+		bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
 		linkIdentity(t, f.mem, bob, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "taken-sub"})
-		if err := f.adminLink(t, localClient, pl, "alice", secret); !errors.Is(err, account.ErrOIDCIdentityTaken) {
+		if err := f.adminLink(t, localClient, pl, "alice@home", secret); !errors.Is(err, account.ErrOIDCIdentityTaken) {
 			t.Errorf("an identity linked since the callback = %v, want ErrOIDCIdentityTaken", err)
 		}
 		if _, found := tempRecord(t, f.mem, alice.ID); !found {
@@ -333,7 +333,7 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 		secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
 		mine := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-old"}
 		linkIdentity(t, f.mem, storedUser(t, f.mem, alice.ID), mine)
-		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "alice", secret); !errors.Is(err, account.ErrAlreadyLinked) {
+		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "alice@home", secret); !errors.Is(err, account.ErrAlreadyLinked) {
 			t.Errorf("a user linked since the issue = %v, want ErrAlreadyLinked", err)
 		}
 		if u := storedUser(t, f.mem, alice.ID); u.OIDC != mine {
@@ -350,10 +350,10 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 		t.Parallel()
 		f, _, alice := adminLinkFixture(t, pwOptions{}, nil)
 		secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
-		if _, err := f.step1(t.Context(), localClient, "alice", secret); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := f.step1(t.Context(), localClient, "alice@home", secret); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("alice's sign-in under SSOOnly = %v, want ErrInvalidCredentials", err)
 		}
-		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "alice", secret); err != nil {
+		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "alice@home", secret); err != nil {
 			t.Errorf("the admin link after the refused sign-in = %v, want linked", err)
 		}
 	})
@@ -363,23 +363,23 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 		t.Parallel()
 		f, root, alice := adminLinkFixture(t, pwOptions{}, nil)
 		secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
-		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "alice", secret); err != nil {
+		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "alice@home", secret); err != nil {
 			t.Fatalf("LinkPendingOIDCByAdmin = %v", err)
 		}
 		pr, _ := f.signedInVia(t, root, access.MethodPassword)
 		if err := f.svc.ApplySSO(t.Context(), account.As(pr), account.SSOAlongside); err != nil {
 			t.Fatalf("ApplySSO(alongside) = %v", err)
 		}
-		if _, err := f.login(t.Context(), localClient, "alice", goodPassword); err != nil {
+		if _, err := f.login(t.Context(), localClient, "alice@home", goodPassword); err != nil {
 			t.Errorf("alice's kept password after the loosening = %v, want signed in", err)
 		}
 	})
 	t.Run("oidc_unwired", func(t *testing.T) {
 		t.Parallel()
 		f := newPK(t, pwOptions{})
-		mustOwner(t, f.mem, "root")
+		mustOwner(t, f.mem, "root@home")
 		cookie := pendingOf(t, f.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "x"})
-		if _, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "root", access.NewSecret("x")); !errors.Is(err, account.ErrOIDCUnavailable) {
+		if _, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "root@home", access.NewSecret("x")); !errors.Is(err, account.ErrOIDCUnavailable) {
 			t.Errorf("LinkPendingOIDCByAdmin with OIDC unwired = %v, want ErrOIDCUnavailable", err)
 		}
 	})
@@ -398,7 +398,7 @@ func TestLinkPendingOIDCByAdminLock(t *testing.T) {
 		waits.keyedBy(f.svc)
 		return f, fs, waits, alice, issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
 	}
-	// An admin link of the secret for "ALICE" waits for a step 1 of
+	// An admin link of the secret for "ALICE@HOME" waits for a step 1 of
 	// alice's that holds the name's lock, and links once it ends.
 	t.Run("waits_for_a_step_1", func(t *testing.T) {
 		t.Parallel()
@@ -406,7 +406,7 @@ func TestLinkPendingOIDCByAdminLock(t *testing.T) {
 		entered, release := holdUpdate(fs, mark{}, 1)
 		first := make(chan error, 1)
 		go func() {
-			_, err := f.step1(context.WithValue(t.Context(), mark{}, true), localClient, "alice", wrongPassword)
+			_, err := f.step1(context.WithValue(t.Context(), mark{}, true), localClient, "alice@home", wrongPassword)
 			first <- err
 		}()
 		select {
@@ -417,10 +417,10 @@ func TestLinkPendingOIDCByAdminLock(t *testing.T) {
 		link := make(chan error, 1)
 		cookie := f.pendingFor(t, "alice-sub")
 		go func() {
-			err := f.adminLink(t, localClient, cookie, "ALICE", secret)
+			err := f.adminLink(t, localClient, cookie, "ALICE@HOME", secret)
 			link <- err
 		}()
-		waits.wait(t, "alice", 2)
+		waits.wait(t, "alice@home", 2)
 		requireQueued(t, link, "the admin link")
 		close(release)
 		if err := <-first; !errors.Is(err, account.ErrInvalidCredentials) {
@@ -441,7 +441,7 @@ func TestLinkPendingOIDCByAdminLock(t *testing.T) {
 		for _, sub := range []string{"one-sub", "two-sub"} {
 			cookie := f.pendingFor(t, sub)
 			go func() {
-				err := f.adminLink(t, localClient, cookie, "alice", secret)
+				err := f.adminLink(t, localClient, cookie, "alice@home", secret)
 				errs <- err
 			}()
 		}
@@ -479,14 +479,14 @@ func TestAdminLinkReboundName(t *testing.T) {
 	)
 	rebind := func(ctx context.Context) {
 		once.Do(func() {
-			alice, _, err := f.mem.UserByUsername(ctx, "alice")
+			alice, _, err := f.mem.UserByUsername(ctx, "alice@home")
 			if err != nil {
 				t.Errorf("UserByUsername: %v", err)
 				return
 			}
 			alice.Username = "alice-old"
 			c := storedUser(t, f.mem, carol.ID)
-			c.Username = "alice"
+			c.Username = "alice@home"
 			if err := f.mem.UpdateUser(ctx, alice); err != nil {
 				t.Errorf("UpdateUser(alice): %v", err)
 			}
@@ -497,12 +497,12 @@ func TestAdminLinkReboundName(t *testing.T) {
 	}
 	fs := newFaultStore()
 	f, _, _ = adminLinkFixture(t, pwOptions{store: fs, hooks: account.Hooks{Admitted: rebind}}, nil)
-	carol = passwordUser(t, f.mem, f.hasher, "carol", goodPassword)
+	carol = passwordUser(t, f.mem, f.hasher, "carol@home", goodPassword)
 	secret := issueFor(t, f, socket, carol, account.TemporaryPasswordOptions{}).Password.Reveal()
 	before := account.AllowanceUsed(f.svc)
 	pending := f.pendingFor(t, "carol-sub")
 	fs.resetRecord()
-	if err := f.adminLink(t, localClient, pending, "alice", secret); !errors.Is(err, account.ErrInvalidCredentials) {
+	if err := f.adminLink(t, localClient, pending, "alice@home", secret); !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Fatalf("the admin link across the rename = %v, want ErrInvalidCredentials", err)
 	}
 	calls := fs.recorded()
@@ -575,14 +575,14 @@ func TestAdminRelinkOIDC(t *testing.T) {
 		if ev := eventsOf(f.events, account.EventUserSessionsRevoked); len(ev) != 1 || !slices.Equal(ev[0].SessionIDs, []string{live.ID}) {
 			t.Errorf("user_sessions_revoked = %+v, want alice's one session", ev)
 		}
-		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-new"), "alice", issued.Password.Reveal()); err != nil {
+		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-new"), "alice@home", issued.Password.Reveal()); err != nil {
 			t.Fatalf("the admin link with the relink's secret = %v, want linked", err)
 		}
 		pr, _ := f.signedInVia(t, root, access.MethodPassword)
 		if err := f.svc.ApplySSO(t.Context(), account.As(pr), account.SSOAlongside); err != nil {
 			t.Fatalf("ApplySSO(alongside) = %v", err)
 		}
-		if _, err := f.login(t.Context(), localClient, "alice", goodPassword); err != nil {
+		if _, err := f.login(t.Context(), localClient, "alice@home", goodPassword); err != nil {
 			t.Errorf("alice's kept password after the loosening = %v, want signed in", err)
 		}
 	})
@@ -610,7 +610,7 @@ func TestAdminRelinkOIDC(t *testing.T) {
 	t.Run("not_linked", func(t *testing.T) {
 		t.Parallel()
 		f, _, _ := setup(t, account.SSOOnly, nil)
-		bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
+		bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
 		live := putSession(t, f.mem, liveSession(t, bob))
 		mark := len(f.events.all())
 		if _, err := f.svc.AdminRelinkOIDC(t.Context(), socket, bob.ID, account.TemporaryPasswordOptions{}); !errors.Is(err, account.ErrNotFound) {
@@ -705,10 +705,10 @@ func TestAdminRelinkOIDC(t *testing.T) {
 		}
 	})
 	// An owner's link is replaced on the admin channel too.
-	t.Run("owner", func(t *testing.T) {
+	t.Run("owner@home", func(t *testing.T) {
 		t.Parallel()
 		f, root, _ := setup(t, account.SSOOnly, nil)
-		linkIdentity(t, f.mem, storedUser(t, f.mem, root.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "root"})
+		linkIdentity(t, f.mem, storedUser(t, f.mem, root.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "root@home"})
 		if _, err := f.svc.AdminRelinkOIDC(t.Context(), socket, root.ID, account.TemporaryPasswordOptions{}); err != nil {
 			t.Fatalf("relinking the owner on the admin channel = %v, want nil", err)
 		}
@@ -743,7 +743,7 @@ func TestStaleAdminLinkSparesCounters(t *testing.T) {
 			cookie := stale(t, f)
 			reserved, verified := f.counted.reserved.Load(), len(f.counted.verified())
 			for range 2 {
-				if err := f.adminLink(t, localClient, cookie, "alice", secret); !errors.Is(err, account.ErrConfirmRequired) {
+				if err := f.adminLink(t, localClient, cookie, "alice@home", secret); !errors.Is(err, account.ErrConfirmRequired) {
 					t.Fatalf("LinkPendingOIDCByAdmin of %s = %v, want ErrConfirmRequired", name, err)
 				}
 			}
@@ -753,7 +753,7 @@ func TestStaleAdminLinkSparesCounters(t *testing.T) {
 			if _, held := tempRecord(t, f.mem, alice.ID); !held {
 				t.Fatal("the refusals spent alice's temporary password")
 			}
-			if err := f.adminLink(t, localClient, pendingOf(t, f.svc, f.rig.identity()), "alice", secret); err != nil {
+			if err := f.adminLink(t, localClient, pendingOf(t, f.svc, f.rig.identity()), "alice@home", secret); err != nil {
 				t.Fatalf("the admin link after the refusals = %v, want linked: they spent an attempt", err)
 			}
 			if got := storedUser(t, f.mem, alice.ID).OIDC; got != f.rig.identity() {

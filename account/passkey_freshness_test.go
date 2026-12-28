@@ -67,7 +67,7 @@ func TestPasskeyChallengeTime(t *testing.T) {
 		t.Run("step_up_"+tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, account.Rules{}, pwOptions{})
-			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			dev := accesstest.NewPasskeyDevice(t)
 			pk := f.enrol(t, u, dev)
 			f.set(account.Rules{RecentAuth: challengeWindow})
@@ -127,7 +127,7 @@ func TestPasskeyChallengeTime(t *testing.T) {
 	t.Run("sign_in", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{RecentAuth: challengeWindow}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
 		issued := pinned(f)
@@ -147,7 +147,7 @@ func TestPasskeyChallengeTime(t *testing.T) {
 		t.Parallel()
 		f := newRegSF(t, regRules(account.RegistrationOpen, false), pwOptions{})
 		issued := pinned(f)
-		pc, err := f.svc.RegisterPasskeyBegin(t.Context(), localClient, account.RegistrationPasskey{Username: "newcomer"})
+		pc, err := f.svc.RegisterPasskeyBegin(t.Context(), localClient, account.RegistrationPasskey{Username: "newcomer@home"})
 		if err != nil {
 			t.Fatalf("RegisterPasskeyBegin: %v", err)
 		}
@@ -162,11 +162,11 @@ func TestPasskeyChallengeTime(t *testing.T) {
 	t.Run("second_step", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
 		issued := pinned(f)
-		step, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+		step, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 		ticket := pending(t, step, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode).Ticket
 		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket)
 		if err != nil {

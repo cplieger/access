@@ -110,11 +110,11 @@ func (w *world) presenting(t testing.TB, p presented) cred {
 	t.Helper()
 	switch p {
 	case allScopesKey:
-		return keyCred(w.key(t, "root", account.NewKey{Label: randomHex(t), Scopes: allScopes}).Plaintext)
+		return keyCred(w.key(t, "root@home", account.NewKey{Label: randomHex(t), Scopes: allScopes}).Plaintext)
 	case wrongScopeKey:
-		return keyCred(w.key(t, "root", account.NewKey{Label: randomHex(t), Scopes: []string{"read"}}).Plaintext)
+		return keyCred(w.key(t, "root@home", account.NewKey{Label: randomHex(t), Scopes: []string{"read"}}).Plaintext)
 	case staleSession:
-		return sessionCred(w.session(t, "root", time.Hour))
+		return sessionCred(w.session(t, "root@home", time.Hour))
 	default:
 		return cred{}
 	}

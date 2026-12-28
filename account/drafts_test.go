@@ -78,7 +78,7 @@ func TestSetupDraft(t *testing.T) {
 		if err != nil {
 			t.Fatalf("IssueSetupToken: %v", err)
 		}
-		in := setupIn("Owner")
+		in := setupIn("Owner@home")
 		in.Token = tok
 		setupDraft(t, f, localClient, in, access.MethodTOTP, access.MethodPasskey)
 		requireNoUsers(t, f.mem)
@@ -98,7 +98,7 @@ func TestSetupDraft(t *testing.T) {
 		if err != nil {
 			t.Fatalf("IssueSetupToken: %v", err)
 		}
-		in := setupIn("owner")
+		in := setupIn("owner@home")
 		in.Token = tok
 		ticket := setupDraft(t, f, localClient, in, access.MethodTOTP, access.MethodPasskey)
 		got, _, err := pendingEnrolTOTP(t, f, localClient, ticket)
@@ -106,7 +106,7 @@ func TestSetupDraft(t *testing.T) {
 			t.Fatalf("PendingTOTPFinish = %v", err)
 		}
 		u := got.User
-		if u == nil || u.Username != "owner" || u.Role != access.RoleAdmin || !u.Enabled || !u.Owner || u.PasswordHash.IsZero() {
+		if u == nil || u.Username != "owner@home" || u.Role != access.RoleAdmin || !u.Enabled || !u.Owner || u.PasswordHash.IsZero() {
 			t.Fatalf("the created user = %+v, want an enabled admin owner with a password", u)
 		}
 		if got.Session.AuthMethod != access.MethodPassword || got.Token.IsZero() {
@@ -133,7 +133,7 @@ func TestSetupDraft(t *testing.T) {
 	t.Run("passkey_finish_creates_the_owner", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, ruleOn, pwOptions{})
-		ticket := setupDraft(t, f, localClient, setupIn("owner"), access.MethodTOTP, access.MethodPasskey)
+		ticket := setupDraft(t, f, localClient, setupIn("owner@home"), access.MethodTOTP, access.MethodPasskey)
 		got, err := pendingEnrolPasskey(t, f, localClient, ticket, accesstest.NewPasskeyDevice(t))
 		if err != nil {
 			t.Fatalf("PendingPasskeyFinish = %v", err)
@@ -157,7 +157,7 @@ func TestSetupDraft(t *testing.T) {
 		if err != nil {
 			t.Fatalf("IssueSetupToken: %v", err)
 		}
-		in := setupIn("owner")
+		in := setupIn("owner@home")
 		in.Token = tok
 		setupDraft(t, f, localClient, in, access.MethodTOTP, access.MethodPasskey)
 		f.set(account.Rules{})
@@ -168,15 +168,15 @@ func TestSetupDraft(t *testing.T) {
 	t.Run("setup_completed_since_the_draft", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, ruleOn, pwOptions{})
-		draft := setupDraft(t, f, localClient, setupIn("first"), access.MethodTOTP, access.MethodPasskey)
+		draft := setupDraft(t, f, localClient, setupIn("first@home"), access.MethodTOTP, access.MethodPasskey)
 		f.set(account.Rules{SetupTokenRequired: tokenless})
-		if _, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, setupIn("second"))); err != nil {
+		if _, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, setupIn("second@home"))); err != nil {
 			t.Fatalf("setup with the rule off = %v, want signed in", err)
 		}
 		if _, _, err := pendingEnrolTOTP(t, f, localClient, draft); !errors.Is(err, account.ErrSetupComplete) {
 			t.Fatalf("the draft's finish = %v, want ErrSetupComplete", err)
 		}
-		if n, _ := f.mem.UserCount(t.Context()); n != 1 || usernameTakenIn(t, f.mem, "first") {
+		if n, _ := f.mem.UserCount(t.Context()); n != 1 || usernameTakenIn(t, f.mem, "first@home") {
 			t.Errorf("users = %d, want the direct setup's only", n)
 		}
 		if live(f, draft) {
@@ -188,7 +188,7 @@ func TestSetupDraft(t *testing.T) {
 		f := newSF(t, ruleOn, pwOptions{})
 		c := localClient
 		c.Secure = false
-		if _, err := f.svc.SetupWithPassword(t.Context(), c, setupIn("owner")); !errors.Is(err, access.ErrHTTPSRequired) {
+		if _, err := f.svc.SetupWithPassword(t.Context(), c, setupIn("owner@home")); !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Fatalf("a plain setup under the rule = %v, want access.ErrHTTPSRequired", err)
 		}
 		requireNoUsers(t, f.mem)
@@ -202,14 +202,14 @@ func TestSetupDraft(t *testing.T) {
 		r := ruleOn
 		r.MethodUsable = refusePasskeys
 		f := newSF(t, r, pwOptions{})
-		setupDraft(t, f, localClient, setupIn("owner"), access.MethodTOTP)
+		setupDraft(t, f, localClient, setupIn("owner@home"), access.MethodTOTP)
 	})
 	t.Run("no_usable_method", func(t *testing.T) {
 		t.Parallel()
 		r := ruleOn
 		r.MethodUsable, r.DisableTOTP = refusePasskeys, true
 		f := newSF(t, r, pwOptions{})
-		if _, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner")); !errors.Is(err, account.ErrNoUsableMethod) {
+		if _, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner@home")); !errors.Is(err, account.ErrNoUsableMethod) {
 			t.Fatalf("setup with no enrolment method = %v, want ErrNoUsableMethod", err)
 		}
 		requireNoUsers(t, f.mem)
@@ -220,7 +220,7 @@ func TestSetupDraft(t *testing.T) {
 	t.Run("guard: rule_off_signs_in", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{SetupTokenRequired: tokenless}, pwOptions{})
-		got, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner")))
+		got, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner@home")))
 		if err != nil || got.User == nil || !got.User.Owner {
 			t.Fatalf("setup with the rule off = %+v, %v; want the owner signed in", got.User, err)
 		}
@@ -231,13 +231,13 @@ func TestSetupDraft(t *testing.T) {
 func inviteWorld(t *testing.T, r account.Rules) (*sfFixture, access.Principal) {
 	t.Helper()
 	f := newSF(t, r, pwOptions{})
-	root := mustOwner(t, f.mem, "root")
+	root := mustOwner(t, f.mem, "root@home")
 	return f, f.sessionPrincipal(t, root, time.Now())
 }
 
 func (f *sfFixture) invite(t *testing.T, p access.Principal, role access.Role) account.IssuedToken {
 	t.Helper()
-	inv, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "newcomer", Role: role}, 0)
+	inv, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "newcomer@home", Role: role}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite: %v", err)
 	}
@@ -265,7 +265,7 @@ func TestInviteDraft(t *testing.T) {
 		f, p := inviteWorld(t, ruleOn)
 		inv := f.invite(t, p, access.RoleUser)
 		inviteDraft(t, f, inv)
-		if usernameTakenIn(t, f.mem, "newcomer") {
+		if usernameTakenIn(t, f.mem, "newcomer@home") {
 			t.Error("the draft created the account before its finish")
 		}
 		if !tokenLive(t, f.mem, hashOf(inv)) {
@@ -281,7 +281,7 @@ func TestInviteDraft(t *testing.T) {
 		if err != nil {
 			t.Fatalf("PendingTOTPFinish = %v", err)
 		}
-		if u := got.User; u == nil || u.Username != "newcomer" || u.Role != access.RoleAdmin || u.Owner || !u.Enabled {
+		if u := got.User; u == nil || u.Username != "newcomer@home" || u.Role != access.RoleAdmin || u.Owner || !u.Enabled {
 			t.Fatalf("the created user = %+v, want an enabled admin newcomer who is no owner", got.User)
 		}
 		if got.RecoveryCode.IsZero() {
@@ -306,7 +306,7 @@ func TestInviteDraft(t *testing.T) {
 		if _, _, err := pendingEnrolTOTP(t, f, localClient, draft); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Fatalf("the draft's finish = %v, want access.ErrTokenInvalid", err)
 		}
-		if usernameTakenIn(t, f.mem, "first") {
+		if usernameTakenIn(t, f.mem, "first@home") {
 			t.Error("a spent invite created an account")
 		}
 		if live(f, draft) {
@@ -320,7 +320,7 @@ func TestInviteDraft(t *testing.T) {
 		f, p := inviteWorld(t, ruleOn)
 		inv := f.invite(t, p, access.RoleUser)
 		ticket := inviteDraft(t, f, inv)
-		passwordUser(t, f.mem, f.hasher, "newcomer", goodPassword)
+		passwordUser(t, f.mem, f.hasher, "newcomer@home", goodPassword)
 		if _, _, err := pendingEnrolTOTP(t, f, localClient, ticket); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Fatalf("the finish = %v, want access.ErrTokenInvalid", err)
 		}
@@ -333,7 +333,7 @@ func TestInviteDraft(t *testing.T) {
 		f, p := inviteWorld(t, account.Rules{})
 		inv := f.invite(t, p, access.RoleUser)
 		got, err := completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)}))
-		if err != nil || got.User == nil || got.User.Username != "newcomer" {
+		if err != nil || got.User == nil || got.User.Username != "newcomer@home" {
 			t.Fatalf("acceptance with the rule off = %+v, %v; want newcomer signed in", got.User, err)
 		}
 	})
@@ -376,7 +376,7 @@ func TestCheckSecondFactorReady(t *testing.T) {
 	t.Run("closed", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		p := f.sessionPrincipal(t, mustOwner(t, f.mem, "root"), time.Now())
+		p := f.sessionPrincipal(t, mustOwner(t, f.mem, "root@home"), time.Now())
 		if err := f.svc.Shutdown(t.Context()); err != nil {
 			t.Fatalf("Shutdown: %v", err)
 		}
@@ -393,7 +393,7 @@ func TestCheckSecondFactorReady(t *testing.T) {
 			if err := f.mem.UpdateUser(t.Context(), admin); err != nil {
 				t.Fatalf("UpdateUser: %v", err)
 			}
-			mustOwner(t, f.mem, "root")
+			mustOwner(t, f.mem, "root@home")
 			if tc.has.totp {
 				storeTOTP(t, f.mem, admin)
 			}

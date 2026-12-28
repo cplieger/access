@@ -147,6 +147,7 @@
         "reasons": [
           "disallowed_character",
           "empty",
+          "not_an_address",
           "too_long"
         ],
         "open": false
@@ -3264,6 +3265,7 @@
         "reasons": [
           "disallowed_character",
           "empty",
+          "not_an_address",
           "too_long"
         ],
         "open": false
@@ -4055,6 +4057,7 @@
         "reasons": [
           "disallowed_character",
           "empty",
+          "not_an_address",
           "too_long"
         ],
         "open": false
@@ -4210,6 +4213,7 @@
         "reasons": [
           "disallowed_character",
           "empty",
+          "not_an_address",
           "too_long"
         ],
         "open": false
@@ -8640,6 +8644,7 @@
         "reasons": [
           "disallowed_character",
           "empty",
+          "not_an_address",
           "too_long"
         ],
         "open": false
@@ -8814,6 +8819,7 @@
         "reasons": [
           "disallowed_character",
           "empty",
+          "not_an_address",
           "too_long"
         ],
         "open": false
@@ -9665,6 +9671,7 @@
         "reasons": [
           "disallowed_character",
           "empty",
+          "not_an_address",
           "too_long"
         ],
         "open": false

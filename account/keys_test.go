@@ -26,7 +26,7 @@ func TestKeyPermissionScopesAdminOnly(t *testing.T) {
 	t.Run("role_user_refused", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, nil))
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		for _, scope := range permissions {
 			for name, a := range map[string]account.Actor{"session": account.As(pr), "out_of_band": account.OutOfBand("admin-socket")} {
@@ -52,7 +52,7 @@ func TestKeyPermissionScopesAdminOnly(t *testing.T) {
 	t.Run("admin_mints_each", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, nil))
-		admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+		admin := mustUser(t, f.mem, "root@home", access.RoleAdmin)
 		for _, scope := range permissions {
 			pr := f.sessionPrincipal(t, admin, time.Now())
 			if _, err := f.svc.CreateAPIKey(t.Context(), account.As(pr), admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scope}}); err != nil {
@@ -76,7 +76,7 @@ func TestKeyPermissionScopesAdminOnly(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		f := newFixture(t, keyOptions(options{store: fs}, nil))
-		admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+		admin := mustUser(t, f.mem, "root@home", access.RoleAdmin)
 		pr := f.sessionPrincipal(t, admin, time.Now())
 		entered, release := fs.holdUpdate()
 		done := make(chan error, 1)
@@ -106,8 +106,8 @@ func TestKeyMintingPolicy(t *testing.T) {
 		t.Parallel()
 		rec := &recordingPolicy{inner: account.RolePolicy{KeysAdminOnly: true}}
 		f := newFixture(t, keyOptions(options{}, rec))
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
-		admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+		admin := mustUser(t, f.mem, "root@home", access.RoleAdmin)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		if _, err := f.svc.CreateAPIKey(t.Context(), account.As(pr), u.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}}); !errors.Is(err, account.ErrPolicyRefused) {
 			t.Errorf("a RoleUser session under KeysAdminOnly = %v, want ErrPolicyRefused", err)
@@ -141,8 +141,8 @@ func TestKeyMintingPolicy(t *testing.T) {
 	t.Run("role_policy_default", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, nil))
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
-		other := mustUser(t, f.mem, "bob", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+		other := mustUser(t, f.mem, "bob@home", access.RoleUser)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		created, err := f.svc.CreateAPIKey(t.Context(), account.As(pr), u.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
 		if err != nil {
@@ -162,7 +162,7 @@ func TestKeyMintingPolicy(t *testing.T) {
 	t.Run("stale_session", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, nil))
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		stale := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
 		if _, err := f.svc.CreateAPIKey(t.Context(), account.As(stale), u.ID, account.NewKey{Label: uniqueLabel()}); !errors.Is(err, access.ErrRecentAuthRequired) {
 			t.Errorf("a stale session = %v, want ErrRecentAuthRequired", err)
@@ -179,7 +179,7 @@ func TestKeyMintingPolicy(t *testing.T) {
 func TestOutOfBandMinting(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, keyOptions(options{}, nil))
-	u := mustUser(t, f.mem, "alice", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 	oob := account.OutOfBand("admin-socket")
 	var textErr *account.TextError
 	if _, err := f.svc.CreateAPIKey(t.Context(), oob, u.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"delete_everything"}}); !errors.Is(err, account.ErrUnknownScope) {
@@ -208,7 +208,7 @@ func TestOutOfBandMinting(t *testing.T) {
 	if len(minted) != 1 || minted[0].Actor.OutOfBand != "admin-socket" || minted[0].KeyID != created.Key.ID || minted[0].UserID != u.ID {
 		t.Errorf("EventKeyMinted = %+v, want one with the out-of-band actor", minted)
 	}
-	disabled := mustUser(t, f.mem, "carol", access.RoleUser)
+	disabled := mustUser(t, f.mem, "carol@home", access.RoleUser)
 	disabled.Enabled = false
 	if err := f.mem.UpdateUser(t.Context(), disabled); err != nil {
 		t.Fatalf("UpdateUser: %v", err)
@@ -219,7 +219,7 @@ func TestOutOfBandMinting(t *testing.T) {
 	t.Run("single_owner", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, account.SingleOwnerPolicy{}))
-		owner := mustOwner(t, f.mem, "owner")
+		owner := mustOwner(t, f.mem, "owner@home")
 		if _, err := f.svc.CreateAPIKey(t.Context(), account.OutOfBand("admin-socket"), owner.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}}); err != nil {
 			t.Errorf("out-of-band mint for the owner under SingleOwnerPolicy = %v, want a key", err)
 		}
@@ -229,8 +229,8 @@ func TestOutOfBandMinting(t *testing.T) {
 func TestAdminKeyListRevoke(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, keyOptions(options{}, nil))
-	admin := mustUser(t, f.mem, "root", access.RoleAdmin)
-	u := mustUser(t, f.mem, "alice", access.RoleUser)
+	admin := mustUser(t, f.mem, "root@home", access.RoleAdmin)
+	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 	apr := f.sessionPrincipal(t, admin, time.Now())
 	upr := f.sessionPrincipal(t, u, time.Now())
 	adminKey := f.mint(t, account.OutOfBand("admin-socket"), admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
@@ -293,7 +293,7 @@ func TestAdminKeyListRevoke(t *testing.T) {
 func TestKeyMintsNarrowerKey(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, keyOptions(options{}, nil))
-	admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+	admin := mustUser(t, f.mem, "root@home", access.RoleAdmin)
 	pr := f.sessionPrincipal(t, admin, time.Now())
 	root := f.mint(t, account.As(pr), admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeKeys, "read"}, ExpiresIn: 2 * time.Hour})
 	if !slices.Equal(root.key.LineageIDs, []int64{root.key.ID}) {
@@ -326,7 +326,7 @@ func TestKeyMintsNarrowerKey(t *testing.T) {
 func TestKeyLineageDepth(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, keyOptions(options{}, nil))
-	admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+	admin := mustUser(t, f.mem, "root@home", access.RoleAdmin)
 	pr := f.sessionPrincipal(t, admin, time.Now())
 	cur := f.mint(t, account.As(pr), admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeKeys}})
 	for len(cur.key.LineageIDs) < account.MaxKeyLineage {
@@ -349,14 +349,14 @@ func TestKeyCannotEscalate(t *testing.T) {
 	t.Parallel()
 	setup := func(t *testing.T, o options) (*fixture, *access.User, minted) {
 		f := newFixture(t, keyOptions(o, nil))
-		admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+		admin := mustUser(t, f.mem, "root@home", access.RoleAdmin)
 		pr := f.sessionPrincipal(t, admin, time.Now())
 		return f, admin, f.mint(t, account.As(pr), admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeKeys, "read"}, ExpiresIn: time.Hour})
 	}
 	t.Run("refusals", func(t *testing.T) {
 		t.Parallel()
 		f, admin, parent := setup(t, options{})
-		other := mustUser(t, f.mem, "bob", access.RoleAdmin)
+		other := mustUser(t, f.mem, "bob@home", access.RoleAdmin)
 		for _, tc := range []struct {
 			in     account.NewKey
 			name   string
@@ -407,7 +407,7 @@ func TestKeyCannotEscalate(t *testing.T) {
 func TestKeyPermissionScopeEmpty(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, keyOptions(options{edit: func(c *account.Config) { c.CreateKeysScope = "" }}, nil))
-	admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+	admin := mustUser(t, f.mem, "root@home", access.RoleAdmin)
 	for _, scopes := range [][]string{{scopeKeys}, {scopeAdmin}, {scopeUsers, "read"}} {
 		k := f.mint(t, account.OutOfBand("admin-socket"), admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: scopes})
 		if _, err := f.svc.CreateAPIKey(t.Context(), account.As(k.p), admin.ID, account.NewKey{Label: uniqueLabel()}); !errors.Is(err, account.ErrSessionRequired) {
@@ -417,7 +417,7 @@ func TestKeyPermissionScopeEmpty(t *testing.T) {
 	t.Run("scope_set_key_without_it", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, nil))
-		admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+		admin := mustUser(t, f.mem, "root@home", access.RoleAdmin)
 		k := f.mint(t, account.OutOfBand("admin-socket"), admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeAdmin}})
 		if _, err := f.svc.CreateAPIKey(t.Context(), account.As(k.p), admin.ID, account.NewKey{Label: uniqueLabel()}); !errors.Is(err, account.ErrScopeRequired) {
 			t.Errorf("an AdminScope key alone = %v, want ErrScopeRequired", err)
@@ -448,7 +448,7 @@ func TestRevokeCascades(t *testing.T) {
 	t.Parallel()
 	setup := func(t *testing.T, fs *faultStore) (*fixture, *access.User, family, access.Principal) {
 		f := newFixture(t, keyOptions(options{store: fs}, nil))
-		admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+		admin := mustUser(t, f.mem, "root@home", access.RoleAdmin)
 		fam := newFamily(t, f, admin, 0)
 		return f, admin, fam, f.sessionPrincipal(t, admin, time.Now())
 	}
@@ -542,7 +542,7 @@ func TestRevokeDeletesIssuedTokens(t *testing.T) {
 			o.edit = func(c *account.Config) { c.Now = clock.now }
 		}
 		f := newFixture(t, keyOptions(o, nil))
-		admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+		admin := mustUser(t, f.mem, "root@home", access.RoleAdmin)
 		var expiresIn time.Duration
 		if clock != nil {
 			expiresIn = time.Hour
@@ -649,7 +649,7 @@ func TestRevokeDeletesIssuedTokens(t *testing.T) {
 			r.RevokeKeysOnCredentialChange = true
 			return r
 		}}, nil)})
-		admin := passwordUser(t, p.mem, p.hasher, "root", goodPassword)
+		admin := passwordUser(t, p.mem, p.hasher, "root@home", goodPassword)
 		admin.Role = access.RoleAdmin
 		if err := p.mem.UpdateUser(t.Context(), admin); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
@@ -676,7 +676,7 @@ func TestRevokeDeletesIssuedTokens(t *testing.T) {
 }
 
 // userTear is a Store whose Update transactions list no user gone, and
-// which renames user rename to "robert" once the Update whose transaction
+// which renames user rename to "robert@home" once the Update whose transaction
 // read the keys returns. Any snapshot taken after the key read sees a
 // different user than the one the key read saw.
 type userTear struct {
@@ -724,7 +724,7 @@ func (s userTear) renameNow(ctx context.Context) error {
 		if uErr != nil || !found {
 			return fmt.Errorf("rename user %d: %t, %w", id, found, uErr)
 		}
-		u.Username = "robert"
+		u.Username = "robert@home"
 		return tx.UpdateUser(ctx, u)
 	})
 }
@@ -733,9 +733,9 @@ func TestAllAPIKeysUsername(t *testing.T) {
 	t.Parallel()
 	var gone, rename atomic.Int64
 	f := newFixture(t, keyOptions(options{edit: func(c *account.Config) { c.Store = userTear{Store: c.Store, gone: &gone, rename: &rename} }}, nil))
-	admin := mustUser(t, f.mem, "root", access.RoleAdmin)
-	alice := mustUser(t, f.mem, "alice", access.RoleUser)
-	bob := mustUser(t, f.mem, "bob", access.RoleUser)
+	admin := mustUser(t, f.mem, "root@home", access.RoleAdmin)
+	alice := mustUser(t, f.mem, "alice@home", access.RoleUser)
+	bob := mustUser(t, f.mem, "bob@home", access.RoleUser)
 	apr := f.sessionPrincipal(t, admin, time.Now())
 	aliceKey := f.mint(t, account.OutOfBand("admin-socket"), alice.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
 	bobKey := f.mint(t, account.OutOfBand("admin-socket"), bob.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
@@ -743,7 +743,7 @@ func TestAllAPIKeysUsername(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AllAPIKeys = %v", err)
 	}
-	want := []account.ListedKey{{Key: aliceKey.key, Username: "alice"}, {Key: bobKey.key, Username: "bob"}}
+	want := []account.ListedKey{{Key: aliceKey.key, Username: "alice@home"}, {Key: bobKey.key, Username: "bob@home"}}
 	if len(all) != len(want) {
 		t.Fatalf("AllAPIKeys = %d rows, want %d", len(all), len(want))
 	}
@@ -756,7 +756,7 @@ func TestAllAPIKeysUsername(t *testing.T) {
 		rename.Store(bob.ID)
 		defer rename.Store(0)
 		all, err := f.svc.AllAPIKeys(t.Context(), account.As(apr))
-		if err != nil || len(all) != 2 || all[0].Username != "alice" || all[1].Username != "bob" {
+		if err != nil || len(all) != 2 || all[0].Username != "alice@home" || all[1].Username != "bob@home" {
 			t.Errorf("AllAPIKeys = %+v, %v; want the usernames of the key read's snapshot, alice and bob", all, err)
 		}
 	})
@@ -764,7 +764,7 @@ func TestAllAPIKeysUsername(t *testing.T) {
 		gone.Store(bob.ID)
 		defer gone.Store(0)
 		all, err := f.svc.AllAPIKeys(t.Context(), account.As(apr))
-		if err != nil || len(all) != 2 || all[0].Username != "alice" || all[1].Username != "" {
+		if err != nil || len(all) != 2 || all[0].Username != "alice@home" || all[1].Username != "" {
 			t.Errorf("AllAPIKeys with bob absent from the snapshot = %+v, %v; want alice's name and an empty one", all, err)
 		}
 	})
@@ -776,10 +776,10 @@ func TestAllKeysActors(t *testing.T) {
 	t.Run("out_of_band", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, nil))
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		k := f.mint(t, socket, u.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
 		all, err := f.svc.AllAPIKeys(t.Context(), socket)
-		if err != nil || !slices.Equal(listedKeyIDs(all), []int64{k.key.ID}) || all[0].Username != "alice" {
+		if err != nil || !slices.Equal(listedKeyIDs(all), []int64{k.key.ID}) || all[0].Username != "alice@home" {
 			t.Errorf("AllAPIKeys(OutOfBand) = %+v, %v; want alice's key", all, err)
 		}
 		if err := f.svc.RevokeAnyAPIKey(t.Context(), socket, k.key.ID); err != nil {
@@ -806,7 +806,7 @@ func TestAllKeysActors(t *testing.T) {
 	t.Run("zero_actor", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, nil))
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		k := f.mint(t, socket, u.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
 		if _, err := f.svc.AllAPIKeys(t.Context(), account.Actor{}); !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Errorf("AllAPIKeys(zero Actor) = %v, want access.ErrHTTPSRequired", err)
@@ -818,8 +818,8 @@ func TestAllKeysActors(t *testing.T) {
 	t.Run("revoked_key_principal", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, keyOptions(options{}, nil))
-		admin := mustUser(t, f.mem, "root", access.RoleAdmin)
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		admin := mustUser(t, f.mem, "root@home", access.RoleAdmin)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		apr := f.sessionPrincipal(t, admin, time.Now())
 		scoped := f.mint(t, socket, admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeAdmin}})
 		target := f.mint(t, socket, u.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
@@ -849,7 +849,7 @@ func TestRenameAPIKey(t *testing.T) {
 	setup := func(t *testing.T) world {
 		t.Helper()
 		f := newFixture(t, keyOptions(options{}, nil))
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		return world{f: f, u: u, pr: f.sessionPrincipal(t, u, time.Now()), k: seedKey(t, f.mem, u.ID, "Agent", time.Time{})}
 	}
 	label := func(t *testing.T, w world, id int64) string {
@@ -907,7 +907,7 @@ func TestRenameAPIKey(t *testing.T) {
 	t.Run("another_users_key", func(t *testing.T) {
 		t.Parallel()
 		w := setup(t)
-		bob := mustUser(t, w.f.mem, "bob", access.RoleAdmin)
+		bob := mustUser(t, w.f.mem, "bob@home", access.RoleAdmin)
 		pb := w.f.sessionPrincipal(t, bob, time.Now())
 		if err := w.f.svc.RenameAPIKey(t.Context(), pb, w.k.ID, "Renamed"); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("RenameAPIKey of another user's key = %v, want ErrNotFound", err)

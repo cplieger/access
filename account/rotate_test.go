@@ -64,7 +64,7 @@ func TestRotationKeepsSession(t *testing.T) {
 			t.Parallel()
 			rig := newOIDCRig(t, accesstest.IdPOptions{})
 			p := newPK(t, pwOptions{edit: rig.withOIDC})
-			u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+			u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 			now := time.Now().Truncate(time.Second)
 			sess := &access.Session{
 				ID: newSessionID(t), UserID: u.ID, AuthMethod: access.MethodPasskey,
@@ -113,7 +113,7 @@ func TestRotationNeedsALiveSession(t *testing.T) {
 	t.Parallel()
 	for name, write := range map[string]func(t *testing.T, w rotWorld) error{
 		"key_minting": func(t *testing.T, w rotWorld) error {
-			_, err := w.f.svc.CreateAPIKey(t.Context(), account.As(w.sess), w.alice.ID, account.NewKey{Label: "late", Scopes: []string{"read"}})
+			_, err := w.f.svc.CreateAPIKey(t.Context(), account.As(w.sess), w.alice.ID, account.NewKey{Label: "late@home", Scopes: []string{"read"}})
 			return err
 		},
 		"key_rotation": func(t *testing.T, w rotWorld) error {
@@ -150,7 +150,7 @@ func TestRotateRacingRevoke(t *testing.T) {
 	t.Parallel()
 	setup := func(t *testing.T) (*pwFixture, access.Principal, access.Secret, access.Principal) {
 		p := newPW(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		target, token := p.signedInVia(t, u, access.MethodPassword)
 		other, _ := p.signedInVia(t, u, access.MethodPassword)
 		return p, target, token, other

@@ -121,7 +121,7 @@ func TestCreatesNameTheirItem(t *testing.T) {
 		removes(t, loc)
 	})
 	t.Run("authAdminUserCreate", func(t *testing.T) {
-		loc, w := create(t, "authAdminUserCreate", jsonBody(t, NewUserRequest{Username: "carol"}))
+		loc, w := create(t, "authAdminUserCreate", jsonBody(t, NewUserRequest{Username: "carol@home"}))
 		got := decoded[UserView](t, e, w, http.StatusCreated)
 		if want := "/api/auth/users/" + strconv.FormatInt(got.ID, 10); loc != want {
 			t.Fatalf("Location %q, want %q", loc, want)
@@ -129,7 +129,7 @@ func TestCreatesNameTheirItem(t *testing.T) {
 		removes(t, loc)
 	})
 	t.Run("authAdminInvite", func(t *testing.T) {
-		loc, _ := create(t, "authAdminInvite", `{"username":"invitee","role":"user"}`)
+		loc, _ := create(t, "authAdminInvite", `{"username":"invitee@home","role":"user"}`)
 		tokens := decoded[[]TokenView](t, e, serveOn(mux, sameOrigin(http.MethodGet, "/api/auth/tokens", cookie)), http.StatusOK)
 		if len(tokens) != 1 || loc != "/api/auth/invites/"+tokens[0].ID {
 			t.Fatalf("Location %q, tokens %+v, want the one invite's", loc, tokens)

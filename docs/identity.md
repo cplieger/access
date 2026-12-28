@@ -53,7 +53,7 @@ Under `SSOOnly`, new accounts come only from provisioning or an invite accepted 
 
 ## Linking an account
 
-An identity is linked to at most one account, and an account to at most one identity. The key is the token's issuer and subject, `iss` and `sub`. access never links by email or username, so an email that matches an account links nothing, verified or not.
+An identity is linked to at most one account, and an account to at most one identity. The key is the token's issuer and subject, `iss` and `sub`. access never links by email or username, so an address that is the name of an account links nothing, verified or not. The identity waits, and the person proves the account to link it.
 
 There are two ways to link an existing account.
 

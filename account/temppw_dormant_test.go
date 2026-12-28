@@ -116,11 +116,11 @@ func TestDormantIssueAdminLinkOnly(t *testing.T) {
 		t.Parallel()
 		f, _, alice := adminLinkFixture(t, pwOptions{}, nil)
 		issued := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{})
-		if _, err := f.step1(t.Context(), localClient, "alice", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := f.step1(t.Context(), localClient, "alice@home", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("a dormant issue at password sign-in = %v, want ErrInvalidCredentials", err)
 		}
 		id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}
-		if err := f.adminLink(t, localClient, pendingOf(t, f.svc, id), "alice", issued.Password.Reveal()); err != nil {
+		if err := f.adminLink(t, localClient, pendingOf(t, f.svc, id), "alice@home", issued.Password.Reveal()); err != nil {
 			t.Fatalf("the admin link of a dormant issue = %v, want a link", err)
 		}
 		if got := storedUser(t, f.mem, alice.ID); got.OIDC != id {

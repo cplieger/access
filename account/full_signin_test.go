@@ -26,7 +26,7 @@ func fullSignInRefused(t *testing.T, what string, err error) {
 // one factor.
 func codeSteppedUp(t *testing.T, f *sfFixture) (*access.User, access.Principal) {
 	t.Helper()
-	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	secret := sealTOTP(t, f.mem, f.sealer, u)
 	is, err := f.svc.StepUpCode(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now().Add(-time.Hour)), codeNow(secret))
 	if err != nil {
@@ -58,7 +58,7 @@ func TestTOTPStepUpIsNotFullSignIn(t *testing.T) {
 	t.Run("code", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		signedIn := time.Now().Add(-time.Hour)
 		pr := f.sessionPrincipal(t, u, signedIn)
@@ -78,7 +78,7 @@ func TestTOTPStepUpIsNotFullSignIn(t *testing.T) {
 	t.Run("passkey", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
 		pr := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
@@ -95,7 +95,7 @@ func TestTOTPStepUpIsNotFullSignIn(t *testing.T) {
 	t.Run("password", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		pr := p.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
 		before := time.Now()
 		is, err := p.stepUp(t.Context(), localClient, pr, goodPassword)

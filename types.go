@@ -44,10 +44,14 @@ func (i OIDCIdentity) IsZero() bool { return i == OIDCIdentity{} }
 // User represents an authenticated user account. It carries no key
 // attribution: what a key did to a user is a [KeyAttribution] record.
 type User struct {
-	CreatedAt    time.Time    `json:"created_at"`
-	UpdatedAt    time.Time    `json:"updated_at"`
-	Username     string       `json:"username"` // canonical form; see NormalizeUsername
-	Email        string       `json:"email,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	// ConfirmedAt is when the user proved that mail to Username reaches them;
+	// zero while they have not. A new Username sets it to zero.
+	ConfirmedAt time.Time `json:"confirmed_at,omitzero"`
+	// Username is the canonical form ([NormalizeUsername]) of the user's mail
+	// address, or for a user of a login service that gives none its name there.
+	Username     string       `json:"username"`
 	DisplayName  string       `json:"display_name,omitempty"`
 	PasswordHash Hash         `json:"-"`
 	Role         Role         `json:"role"`

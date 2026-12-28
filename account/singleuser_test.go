@@ -66,8 +66,8 @@ func TestSingleUserDeclarationReadOnce(t *testing.T) {
 			single.Store(start)
 			f := newFixture(t, options{edit: func(c *account.Config) { c.Policy = flippingPolicy{single: single} }})
 			single.Store(!start)
-			owner := mustOwner(t, f.mem, "owner")
-			_, err := f.svc.CreateUser(t.Context(), account.As(f.sessionPrincipal(t, owner, time.Now())), account.NewUser{Username: "second"})
+			owner := mustOwner(t, f.mem, "owner@home")
+			_, err := f.svc.CreateUser(t.Context(), account.As(f.sessionPrincipal(t, owner, time.Now())), account.NewUser{Username: "second@home"})
 			switch {
 			case start && reason(err) != account.ReasonSingleOwner:
 				t.Errorf("CreateUser after the answer flipped to multi-user = %v, want single_owner", err)
@@ -126,8 +126,8 @@ func TestNewSingleUserStore(t *testing.T) {
 		detail string
 		owner  access.User
 	}{
-		{name: "oidc_only_admin", detail: account.LogDetailOwnerNeedsBreakGlass, owner: access.User{Username: "a", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "s"}}},
-		{name: "password_admin", owner: access.User{Username: "a", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0}},
+		{name: "oidc_only_admin", detail: account.LogDetailOwnerNeedsBreakGlass, owner: access.User{Username: "a@home", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "s"}}},
+		{name: "password_admin", owner: access.User{Username: "a@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -137,7 +137,7 @@ func TestNewSingleUserStore(t *testing.T) {
 				t.Fatalf("New = %v", err)
 			}
 			entries := ownerEntries(t, f.mem)
-			if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"a"}) || len(entries) != 1 || entries[0].Detail != tc.detail {
+			if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"a@home"}) || len(entries) != 1 || entries[0].Detail != tc.detail {
 				t.Errorf("owners %v, entries %+v; want a marked with one owner_set of detail %q", got, entries, tc.detail)
 			}
 		})
@@ -146,13 +146,13 @@ func TestNewSingleUserStore(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		f := newFixture(t, options{store: fs, edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
-		old := storeUser(t, f.mem, access.User{Username: "old", Role: access.RoleAdmin, Owner: true, PasswordHash: someHash, CreatedAt: t0})
-		now := storeUser(t, f.mem, access.User{Username: "now", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0.Add(time.Hour)})
+		old := storeUser(t, f.mem, access.User{Username: "old@home", Role: access.RoleAdmin, Owner: true, PasswordHash: someHash, CreatedAt: t0})
+		now := storeUser(t, f.mem, access.User{Username: "now@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0.Add(time.Hour)})
 		svc, err := restart(t, f)
 		if err != nil {
 			t.Fatalf("New = %v", err)
 		}
-		if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"now"}) {
+		if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"now@home"}) {
 			t.Errorf("owners = %v, want the enabled admin alone", got)
 		}
 		var got []string
@@ -254,7 +254,7 @@ func TestServiceOwner(t *testing.T) {
 		if u, err := f.svc.Owner(t.Context()); !errors.Is(err, account.ErrNotFound) || u != nil {
 			t.Errorf("Owner before setup = %v, %v; want ErrNotFound and no user", u, err)
 		}
-		in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}))
+		in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)}))
 		if err != nil {
 			t.Fatalf("SetupWithPassword = %v", err)
 		}
@@ -266,7 +266,7 @@ func TestServiceOwner(t *testing.T) {
 	t.Run("edited_to_two_enabled", func(t *testing.T) {
 		t.Parallel()
 		f, _ := setUp(t)
-		storeUser(t, f.mem, access.User{Username: "second", Role: access.RoleUser, Enabled: true, CreatedAt: t0})
+		storeUser(t, f.mem, access.User{Username: "second@home", Role: access.RoleUser, Enabled: true, CreatedAt: t0})
 		u, err := f.svc.Owner(t.Context())
 		if u != nil || err == nil || !strings.Contains(err.Error(), "2 enabled accounts") || errors.Is(err, account.ErrNoOwner) {
 			t.Errorf("Owner = %v, %v; want New's error naming two enabled accounts", u, err)
@@ -279,12 +279,12 @@ func TestServiceOwner(t *testing.T) {
 		if err := f.mem.UpdateUser(t.Context(), first); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
-		second := storeUser(t, f.mem, access.User{Username: "second", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
+		second := storeUser(t, f.mem, access.User{Username: "second@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
 		u, err := f.svc.Owner(t.Context())
 		if u != nil || !errors.Is(err, account.ErrNoOwner) || !strings.Contains(err.Error(), "restart") {
 			t.Errorf("Owner = %v, %v; want the restart error matching ErrNoOwner", u, err)
 		}
-		if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"owner"}) {
+		if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"owner@home"}) {
 			t.Errorf("Owner wrote: owners are %v", got)
 		}
 		svc, err := restart(t, f)
@@ -354,7 +354,7 @@ func newAppWorld(t *testing.T, pol account.Policy) *appWorld {
 			c.TOTP = account.TOTPConfig{Sealer: appSealer, Issuer: testIssuer}
 		},
 	})
-	w.owner = passwordOwner(t, w.pwFixture, "root")
+	w.owner = passwordOwner(t, w.pwFixture, "root@home")
 	linkIdentity(t, w.mem, w.owner, w.rig.identity())
 	w.extra = passwordUser(t, w.mem, w.hasher, "extra", goodPassword)
 	w.extra.Enabled = false
@@ -371,8 +371,8 @@ func newAppWorld(t *testing.T, pol account.Policy) *appWorld {
 func multiWorld(t *testing.T) (w *appWorld, bob, carol access.Principal) {
 	t.Helper()
 	w = newAppWorld(t, account.RolePolicy{})
-	b := passwordUser(t, w.mem, w.hasher, "bob", goodPassword)
-	c := passwordUser(t, w.mem, w.hasher, "carol", goodPassword)
+	b := passwordUser(t, w.mem, w.hasher, "bob@home", goodPassword)
+	c := passwordUser(t, w.mem, w.hasher, "carol@home", goodPassword)
 	c.Role = access.RoleAdmin
 	if err := w.mem.UpdateUser(t.Context(), c); err != nil {
 		t.Fatalf("UpdateUser(carol): %v", err)
@@ -434,15 +434,15 @@ func rowCreatingAccounts(t *testing.T, ap appPolicy) {
 		name string
 	}{
 		{name: "create_by_owner", run: func() error {
-			_, err := w.svc.CreateUser(t.Context(), account.As(w.ownerP), account.NewUser{Username: "second"})
+			_, err := w.svc.CreateUser(t.Context(), account.As(w.ownerP), account.NewUser{Username: "second@home"})
 			return err
 		}},
 		{name: "create_out_of_band", run: func() error {
-			_, err := w.svc.CreateUser(t.Context(), socket, account.NewUser{Username: "third"})
+			_, err := w.svc.CreateUser(t.Context(), socket, account.NewUser{Username: "third@home"})
 			return err
 		}},
 		{name: "invite", run: func() error {
-			_, err := w.svc.CreateInvite(t.Context(), w.ownerP, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
+			_, err := w.svc.CreateInvite(t.Context(), w.ownerP, account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
 			return err
 		}},
 		{name: "accept_a_stored_invite", run: func() error {
@@ -484,11 +484,11 @@ func rowCreatingAccounts(t *testing.T, ap appPolicy) {
 // rowSetup: first setup creates the owner under every Policy.
 func rowSetup(t *testing.T, ap appPolicy) {
 	f := newFixture(t, options{rules: noSetupToken, edit: func(c *account.Config) { c.Policy = ap.policy }})
-	in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}))
+	in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner@home", Password: access.NewSecret(goodPassword)}))
 	if err != nil {
 		t.Fatalf("SetupWithPassword = %v", err)
 	}
-	if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"owner"}) || in.User.Role != access.RoleAdmin {
+	if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"owner@home"}) || in.User.Role != access.RoleAdmin {
 		t.Errorf("owners %v, role %s; want the setup account an owning admin", got, in.User.Role)
 	}
 }
@@ -510,14 +510,14 @@ func rowReadingTheOwner(t *testing.T, ap appPolicy) {
 // single-user store and marks a multi-user store's earliest admin.
 func rowOwnerMarking(t *testing.T, ap appPolicy) {
 	f := newFixture(t, options{edit: func(c *account.Config) { c.Policy = ap.policy }})
-	storeUser(t, f.mem, access.User{Username: "a", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
-	storeUser(t, f.mem, access.User{Username: "b", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0.Add(time.Hour)})
+	storeUser(t, f.mem, access.User{Username: "a@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
+	storeUser(t, f.mem, access.User{Username: "b@home", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0.Add(time.Hour)})
 	_, err := restart(t, f)
 	owners := ownerNames(t, f.mem)
 	switch {
 	case ap.single && (err == nil || !strings.Contains(err.Error(), "2 enabled accounts") || len(owners) != 0):
 		t.Errorf("New = %v, owners %v; want the store refused and nobody marked", err, owners)
-	case !ap.single && (err != nil || !slices.Equal(owners, []string{"a"})):
+	case !ap.single && (err != nil || !slices.Equal(owners, []string{"a@home"})):
 		t.Errorf("New = %v, owners %v; want a marked", err, owners)
 	}
 }
@@ -644,7 +644,7 @@ func rowSameEverywhere(t *testing.T, ap appPolicy) {
 			t.Errorf("CheckRules(%s) = %v, want nil", name, err)
 		}
 	}
-	if _, err := w.svc.CreateAPIKey(t.Context(), account.As(w.ownerP), w.owner.ID, account.NewKey{Label: "own"}); err != nil {
+	if _, err := w.svc.CreateAPIKey(t.Context(), account.As(w.ownerP), w.owner.ID, account.NewKey{Label: "own@home"}); err != nil {
 		t.Errorf("the owner's own key = %v, want a key", err)
 	}
 }

@@ -29,8 +29,8 @@ func TestMaskedWriteAndAllowance(t *testing.T) {
 		c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour}
 	}})
 	ctx := t.Context()
-	passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-	passwordUser(t, p.mem, p.hasher, "carol", goodPassword)
+	passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+	passwordUser(t, p.mem, p.hasher, "carol@home", goodPassword)
 	ref := func(name string) account.FailureRef {
 		return account.FailureRef{Name: account.FailureName(p.svc, name), Method: access.MethodPassword}
 	}
@@ -39,8 +39,8 @@ func TestMaskedWriteAndAllowance(t *testing.T) {
 		name   string
 		stored *account.FailureCount // nil: no record before the masked attempt
 	}{
-		{"alice", &account.FailureCount{FailureRef: ref("alice"), Count: account.FailureCap}},
-		{"carol", &account.FailureCount{FailureRef: ref("carol"), Count: account.FailureCap, Locked: true, LockedAt: lockedAt, Unreported: true}},
+		{"alice@home", &account.FailureCount{FailureRef: ref("alice@home"), Count: account.FailureCap}},
+		{"carol@home", &account.FailureCount{FailureRef: ref("carol@home"), Count: account.FailureCap, Locked: true, LockedAt: lockedAt, Unreported: true}},
 		{"nobody", nil},
 	} {
 		if _, err := p.login(ctx, clientAt(10+i), tc.name, wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) || failreason.Of(err) != "" {
@@ -79,15 +79,15 @@ func TestRebindDuringMaskedFloodStaysRebound(t *testing.T) {
 		c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour}
 	}})
 	ctx := t.Context()
-	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	trusted := localClient
-	trusted.Device = p.deviceCookie(t, localClient, "alice", goodPassword)
+	trusted.Device = p.deviceCookie(t, localClient, "alice@home", goodPassword)
 	pr, _ := p.signedInVia(t, u, access.MethodPassword)
-	if _, err := p.login(ctx, clientAt(10), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+	if _, err := p.login(ctx, clientAt(10), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Fatalf("the failure that fills the window = %v, want ErrInvalidCredentials", err)
 	}
 	lockPassword(t, p.mem, p.svc, u, false)
-	if _, err := p.login(ctx, clientAt(11), "alice", wrongPassword); failreason.Of(err) != failreason.AccountLimited {
+	if _, err := p.login(ctx, clientAt(11), "alice@home", wrongPassword); failreason.Of(err) != failreason.AccountLimited {
 		t.Fatalf("an attempt past the full window = %v, want a masked one", err)
 	}
 	calls := countUpdateCalls(fs)
@@ -100,7 +100,7 @@ func TestRebindDuringMaskedFloodStaysRebound(t *testing.T) {
 		wg.Go(func() {
 			<-start
 			for j := range 4 {
-				if _, err := p.login(ctx, clientAt(20+4*i+j), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+				if _, err := p.login(ctx, clientAt(20+4*i+j), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 					t.Errorf("a masked attempt = %v, want ErrInvalidCredentials", err)
 				}
 			}
@@ -116,7 +116,7 @@ func TestRebindDuringMaskedFloodStaysRebound(t *testing.T) {
 	if setErr != nil {
 		t.Fatalf("SetPassword during the flood = %v", setErr)
 	}
-	if rec, found := failureOf(t, p.mem, p.svc, "alice", access.MethodPassword, false); found && (rec.Locked || rec.Count != 0) {
+	if rec, found := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword, false); found && (rec.Locked || rec.Count != 0) {
 		t.Errorf("alice's untrusted record after the flood and the new password = %+v, want none or a zero count: a write-back undid the new password", rec)
 	}
 }
@@ -132,11 +132,11 @@ func TestIPFillsDuringNameLookup(t *testing.T) {
 		c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour}
 		c.IP = ratelimit.Rate{Limit: 3, Window: time.Hour}
 	}})
-	passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-	if _, err := p.login(t.Context(), clientAt(10), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+	passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+	if _, err := p.login(t.Context(), clientAt(10), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Fatalf("the failure that fills alice's window = %v, want ErrInvalidCredentials", err)
 	}
-	for i, name := range []string{"nobody", "alice"} {
+	for i, name := range []string{"nobody", "alice@home"} {
 		c := clientAt(30 + i)
 		fs.onRead(func(call string) {
 			if call != "UserByUsername" {

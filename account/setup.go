@@ -242,7 +242,7 @@ func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token ac
 		}
 		spend = tokenHash(token)
 	}
-	if username, err = canonicalUsername(name); err != nil {
+	if username, err = canonicalAddress(name); err != nil {
 		return access.Hash{}, "", err
 	}
 	return spend, username, nil

@@ -60,16 +60,16 @@ func TestPendingWriteNamesItsAttemptMounted(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, provisioning)
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser)
+		e.createUser(t, accesstest.DefaultIdPEmail, access.RoleUser)
 		b := newBrowser(t)
 		stale, current := twice(t, e, b, func() { e.notLinkedIn(t, b) })
 		rt := e.route(t, "authOIDCCreatePending")
-		refusedKept(t, e, "a creation from the stale attempt", b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Attempt: stale, Username: "carol"}))))
-		if _, found, err := e.mem.UserByUsername(t.Context(), "carol"); err != nil || found {
+		refusedKept(t, e, "a creation from the stale attempt", b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Attempt: stale, Username: "carol@home"}))))
+		if _, found, err := e.mem.UserByUsername(t.Context(), "carol@home"); err != nil || found {
 			t.Fatalf("carol stored %t, %v; want no account from the stale attempt", found, err)
 		}
-		w := b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Attempt: current, Username: "carol"})))
-		if w.Code != http.StatusOK || e.user(t, "carol").OIDC != idpIdentity(testIssuer) {
+		w := b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Attempt: current, Username: "carol@home"})))
+		if w.Code != http.StatusOK || e.user(t, "carol@home").OIDC != idpIdentity(testIssuer) {
 			t.Errorf("a creation from the current attempt = %d %s, want carol created and linked", w.Code, w.Body.String())
 		}
 	})
@@ -81,13 +81,13 @@ func TestPendingWriteNamesItsAttemptMounted(t *testing.T) {
 		stale, current := twice(t, e, b, func() { e.notLinkedIn(t, b); e.confirmIn(t, b) })
 		rt := e.route(t, "authOIDCLinkByAdmin")
 		body := func(attempt string) string {
-			return jsonBody(t, PendingLinkByAdminRequest{Attempt: attempt, Username: "alice", TemporaryPassword: secret.Reveal()})
+			return jsonBody(t, PendingLinkByAdminRequest{Attempt: attempt, Username: "alice@home", TemporaryPassword: secret.Reveal()})
 		}
 		refusedKept(t, e, "an admin link of the stale attempt", b.send(rt, request(rt, body(stale))))
-		if !e.user(t, "alice").OIDC.IsZero() {
+		if !e.user(t, "alice@home").OIDC.IsZero() {
 			t.Fatal("the stale attempt linked alice")
 		}
-		if w := b.send(rt, request(rt, body(current))); w.Code != http.StatusOK || e.user(t, "alice").OIDC != idpIdentity(testIssuer) {
+		if w := b.send(rt, request(rt, body(current))); w.Code != http.StatusOK || e.user(t, "alice@home").OIDC != idpIdentity(testIssuer) {
 			t.Errorf("an admin link of the current attempt = %d %s, want alice linked with the temporary password unspent by the refusal", w.Code, w.Body.String())
 		}
 	})
@@ -95,14 +95,14 @@ func TestPendingWriteNamesItsAttemptMounted(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		b := e.signedInBrowser(t, "alice")
+		b := e.signedInBrowser(t, "alice@home")
 		stale, current := twice(t, e, b, func() { e.linkConfirmedIn(t, b) })
 		rt := e.route(t, "authOIDCLinkPending")
 		refusedKept(t, e, "a link of the stale attempt", b.send(rt, request(rt, attemptBody(t, stale))))
-		if !e.user(t, "alice").OIDC.IsZero() {
+		if !e.user(t, "alice@home").OIDC.IsZero() {
 			t.Fatal("the stale attempt linked alice")
 		}
-		if w := b.send(rt, request(rt, attemptBody(t, current))); w.Code != http.StatusOK || e.user(t, "alice").OIDC != idpIdentity(testIssuer) {
+		if w := b.send(rt, request(rt, attemptBody(t, current))); w.Code != http.StatusOK || e.user(t, "alice@home").OIDC != idpIdentity(testIssuer) {
 			t.Errorf("a link of the current attempt = %d %s, want alice linked", w.Code, w.Body.String())
 		}
 	})
@@ -122,17 +122,17 @@ func TestPendingWriteNamesItsAttemptMounted(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		b := e.signedInBrowser(t, "alice")
+		b := e.signedInBrowser(t, "alice@home")
 		e.notLinkedIn(t, b)
 		for _, c := range []struct{ route, body string }{
 			{"authOIDCStartConfirm", `{}`},
 			{"authOIDCStartConfirm", `{"attempt":""}`},
 			{"authOIDCLinkPending", `{}`},
 			{"authOIDCLinkPending", `{"attempt":""}`},
-			{"authOIDCCreatePending", `{"username":"carol"}`},
-			{"authOIDCCreatePending", `{"attempt":"","username":"carol"}`},
-			{"authOIDCLinkByAdmin", `{"username":"alice","temporary_password":"AAAA-AAAA-AAAA-AAAA"}`},
-			{"authOIDCLinkByAdmin", `{"attempt":"","username":"alice","temporary_password":"AAAA-AAAA-AAAA-AAAA"}`},
+			{"authOIDCCreatePending", `{"username":"carol@home"}`},
+			{"authOIDCCreatePending", `{"attempt":"","username":"carol@home"}`},
+			{"authOIDCLinkByAdmin", `{"username":"alice@home","temporary_password":"AAAA-AAAA-AAAA-AAAA"}`},
+			{"authOIDCLinkByAdmin", `{"attempt":"","username":"alice@home","temporary_password":"AAAA-AAAA-AAAA-AAAA"}`},
 		} {
 			rt := e.route(t, c.route)
 			w := b.send(rt, request(rt, c.body))

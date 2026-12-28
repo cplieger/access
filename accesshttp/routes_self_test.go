@@ -89,7 +89,7 @@ func TestRouteAuthMe(t *testing.T) {
 		p := e.principal(t, cookie)
 		me := decoded[MeResponse](t, e, do(e.route(t, "authMe"), e.post(t, "authMe", "", cookie)), http.StatusOK)
 		want := CurrentSessionView{ID: p.SessionID, Method: access.MethodPassword, AuthTime: p.AuthTime, IdleDeadline: p.IdleDeadline, AbsoluteDeadline: p.AbsoluteDeadline}
-		if !sameSessionView(me.Session, want) || me.User.Username != "alice" || !me.Methods.Password || !me.Methods.PasswordLogin || me.CanLinkOIDC {
+		if !sameSessionView(me.Session, want) || me.User.Username != "alice@home" || !me.Methods.Password || !me.Methods.PasswordLogin || me.CanLinkOIDC {
 			t.Errorf("me %+v, want alice's password session %+v", me, want)
 		}
 	})
@@ -105,10 +105,10 @@ func TestRouteAuthProfile(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
 		me := decoded[MeResponse](t, e, do(e.route(t, "authProfile"), e.post(t, "authProfile", jsonBody(t, ProfileRequest{DisplayName: "Alice A."}), cookie)), http.StatusOK)
-		if me.User.DisplayName != "Alice A." || me.User.Username != "alice" || !me.Methods.Password {
+		if me.User.DisplayName != "Alice A." || me.User.Username != "alice@home" || !me.Methods.Password {
 			t.Errorf("me %+v, want alice named Alice A.", me)
 		}
-		if got := e.user(t, "alice").DisplayName; got != "Alice A." {
+		if got := e.user(t, "alice@home").DisplayName; got != "Alice A." {
 			t.Errorf("stored display name %q", got)
 		}
 	})
@@ -134,7 +134,7 @@ func TestProfileViewReadFails(t *testing.T) {
 	cookie := e.aliceSession(t)
 	w := do(e.route(t, "authProfile"), e.post(t, "authProfile", jsonBody(t, ProfileRequest{DisplayName: "Alice A."}), cookie))
 	e.requireRefused(t, w, access.CodeAccountsUnavailable)
-	if got := e.user(t, "alice").DisplayName; got != "" {
+	if got := e.user(t, "alice@home").DisplayName; got != "" {
 		t.Errorf("stored display name %q after the failed update, want it unchanged", got)
 	}
 }
@@ -227,7 +227,7 @@ func TestRouteAuthStepUpPasskeyBegin(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, passkeys)
 		cookie := e.aliceSession(t)
-		e.enrol(t, "alice")
+		e.enrol(t, "alice@home")
 		id, options := e.begin(t, "authStepUpPasskeyBegin", "", "", cookie)
 		var opts struct {
 			RPID  string            `json:"rpId"`
@@ -243,7 +243,7 @@ func TestRouteAuthStepUpPasskeyFinish(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, passkeys)
 		cookie := e.aliceSession(t)
-		w := do(e.route(t, "authStepUpPasskeyFinish"), e.stepUpFinish(t, cookie, e.enrol(t, "alice"), nil, nil))
+		w := do(e.route(t, "authStepUpPasskeyFinish"), e.stepUpFinish(t, cookie, e.enrol(t, "alice@home"), nil, nil))
 		e.requireStatus(t, w, http.StatusNoContent)
 	})
 }
@@ -256,8 +256,8 @@ func TestRouteAuthStepUpPasskeyFinish(t *testing.T) {
 func TestStepUpCeremonyBoundMounted(t *testing.T) {
 	e := newEnv(t, passkeys)
 	begun := e.aliceSession(t)
-	other := e.sessionCookie(t, "alice")
-	dev := e.enrol(t, "alice")
+	other := e.sessionCookie(t, "alice@home")
+	dev := e.enrol(t, "alice@home")
 	id, options := e.begin(t, "authStepUpPasskeyBegin", "", "", begun)
 	w := do(e.route(t, "authStepUpPasskeyFinish"), finish(e.route(t, "authStepUpPasskeyFinish"), id, dev.Assert(options), other))
 	e.requireRefused(t, w, access.CodeCeremonyInvalid)
@@ -285,7 +285,7 @@ func TestRouteAuthPasswordSet(t *testing.T) {
 		if got.RecoveryCode != "" {
 			t.Errorf("recovery_code %q, want none for a changed password", got.RecoveryCode)
 		}
-		if !e.signsIn(t, "alice", newPassword) || e.signsIn(t, "alice", testPassword) {
+		if !e.signsIn(t, "alice@home", newPassword) || e.signsIn(t, "alice@home", testPassword) {
 			t.Error("after the change, want the new password to sign in and the old one refused")
 		}
 	})
@@ -299,11 +299,11 @@ func TestPasswordSetCurrentHTTP(t *testing.T) {
 	t.Run("missing", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		before := e.user(t, "alice").PasswordHash
+		before := e.user(t, "alice@home").PasswordHash
 		if got := e.requireRefused(t, send(e, cookie, ""), access.CodeInvalidBody); got.Reason != ReasonCurrentPasswordRequired {
 			t.Errorf("reason %q, want %s", got.Reason, ReasonCurrentPasswordRequired)
 		}
-		if !e.user(t, "alice").PasswordHash.Equal(before) {
+		if !e.user(t, "alice@home").PasswordHash.Equal(before) {
 			t.Error("the stored hash changed")
 		}
 	})
@@ -312,7 +312,7 @@ func TestPasswordSetCurrentHTTP(t *testing.T) {
 		cookie := e.aliceSession(t)
 		w := send(e, cookie, "not-"+testPassword)
 		e.requireRefused(t, w, access.CodeInvalidCredentials)
-		if len(w.Result().Cookies()) != 0 || !e.authenticates(t, cookie) || !e.signsIn(t, "alice", testPassword) {
+		if len(w.Result().Cookies()) != 0 || !e.authenticates(t, cookie) || !e.signsIn(t, "alice@home", testPassword) {
 			t.Errorf("cookies %v, want none, the session kept and the password unchanged", w.Result().Cookies())
 		}
 	})
@@ -327,13 +327,13 @@ func TestPasswordSetCurrentHTTP(t *testing.T) {
 	t.Run("first_password", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		u := e.user(t, "alice")
+		u := e.user(t, "alice@home")
 		u.PasswordHash = access.Hash{}
 		if err := e.mem.UpdateUser(t.Context(), u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
 		e.requireStatus(t, send(e, cookie, ""), http.StatusOK)
-		if !e.signsIn(t, "alice", newPassword) {
+		if !e.signsIn(t, "alice@home", newPassword) {
 			t.Error("the first password does not sign in")
 		}
 	})
@@ -343,9 +343,9 @@ func TestRouteAuthPasswordRemove(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, passkeys)
 		cookie := e.aliceSession(t)
-		e.enrol(t, "alice")
+		e.enrol(t, "alice@home")
 		e.requireStatus(t, do(e.route(t, "authPasswordRemove"), e.post(t, "authPasswordRemove", passwordRemoveBody(t, testPassword), cookie)), http.StatusNoContent)
-		if !e.user(t, "alice").PasswordHash.IsZero() {
+		if !e.user(t, "alice@home").PasswordHash.IsZero() {
 			t.Error("the password is still stored")
 		}
 	})
@@ -357,7 +357,7 @@ func TestPasswordRemoveCurrentHTTP(t *testing.T) {
 	setup := func(t *testing.T) (*env, *http.Cookie) {
 		e := newEnv(t, passkeys)
 		cookie := e.aliceSession(t)
-		e.enrol(t, "alice")
+		e.enrol(t, "alice@home")
 		return e, cookie
 	}
 	remove := func(t *testing.T, e *env, cookie *http.Cookie, current string) *httptest.ResponseRecorder {
@@ -368,7 +368,7 @@ func TestPasswordRemoveCurrentHTTP(t *testing.T) {
 		if got := e.requireRefused(t, remove(t, e, cookie, ""), access.CodeInvalidBody); fieldsText(got) != "current_password:required" {
 			t.Errorf("fields %q, want current_password:required", fieldsText(got))
 		}
-		if e.user(t, "alice").PasswordHash.IsZero() {
+		if e.user(t, "alice@home").PasswordHash.IsZero() {
 			t.Fatal("the password was removed")
 		}
 		w := do(e.route(t, "authPasswordSet"), e.post(t, "authPasswordSet", passwordSetBody(t, "", newPassword), cookie))
@@ -379,7 +379,7 @@ func TestPasswordRemoveCurrentHTTP(t *testing.T) {
 	t.Run("wrong", func(t *testing.T) {
 		e, cookie := setup(t)
 		e.requireRefused(t, remove(t, e, cookie, "not-"+testPassword), access.CodeInvalidCredentials)
-		if !e.signsIn(t, "alice", testPassword) {
+		if !e.signsIn(t, "alice@home", testPassword) {
 			t.Error("the password no longer signs in")
 		}
 	})
@@ -389,7 +389,7 @@ func TestPasswordRemoveCurrentHTTP(t *testing.T) {
 		w := remove(t, e, cookie, testPassword)
 		e.requireStatus(t, w, http.StatusNoContent)
 		e.requireRotated(t, w, cookie, before, "", true)
-		if e.signsIn(t, "alice", testPassword) {
+		if e.signsIn(t, "alice@home", testPassword) {
 			t.Error("the removed password still signs in")
 		}
 	})
@@ -399,8 +399,8 @@ func TestRouteAuthPasskeys(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, passkeys)
 		cookie := e.aliceSession(t)
-		e.enrol(t, "alice")
-		stored, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID)
+		e.enrol(t, "alice@home")
+		stored, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice@home").ID)
 		if err != nil || len(stored) != 1 {
 			t.Fatalf("PasskeysByUserID = %d, %v", len(stored), err)
 		}
@@ -416,9 +416,9 @@ func TestRouteAuthPasskeys(t *testing.T) {
 func TestPasskeyViewRPID(t *testing.T) {
 	e := newEnv(t, passkeys)
 	cookie := e.aliceSession(t)
-	e.enrol(t, "alice")
+	e.enrol(t, "alice@home")
 	stale := &access.PasskeyCredential{
-		UserID: e.user(t, "alice").ID, CredentialID: []byte("stale-credential"), PublicKey: []byte("key"),
+		UserID: e.user(t, "alice@home").ID, CredentialID: []byte("stale-credential"), PublicKey: []byte("key"),
 		RPID: "old.example.com", Name: "old", CreatedAt: time.Now(),
 	}
 	if err := e.mem.CreatePasskey(t.Context(), stale); err != nil {
@@ -460,7 +460,7 @@ func TestRouteAuthPasskeyRegisterFinish(t *testing.T) {
 		if got.RecoveryCode != "" {
 			t.Errorf("recovery_code %q, want none: alice holds no second factor", got.RecoveryCode)
 		}
-		if id := e.passkeyID(t, "alice"); view.ID != id || view.RPID != testRPID || view.Name == "" {
+		if id := e.passkeyID(t, "alice@home"); view.ID != id || view.RPID != testRPID || view.Name == "" {
 			t.Errorf("view %+v, want the stored passkey %d under %s", view, id, testRPID)
 		}
 	})
@@ -470,10 +470,10 @@ func TestRouteAuthPasskeyRename(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, passkeys)
 		cookie := e.aliceSession(t)
-		e.enrol(t, "alice")
-		id := e.passkeyID(t, "alice")
+		e.enrol(t, "alice@home")
+		id := e.passkeyID(t, "alice@home")
 		e.requireStatus(t, do(e.route(t, "authPasskeyRename"), e.at(t, "authPasskeyRename", strconv.FormatInt(id, 10), jsonBody(t, NameRequest{Name: "laptop"}), cookie)), http.StatusNoContent)
-		creds, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID)
+		creds, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice@home").ID)
 		if err != nil || len(creds) != 1 || creds[0].Name != "laptop" {
 			t.Errorf("stored passkeys %+v, %v; want one named laptop", creds, err)
 		}
@@ -484,10 +484,10 @@ func TestRouteAuthPasskeyRemove(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, passkeys)
 		cookie := e.aliceSession(t)
-		e.enrol(t, "alice")
-		id := e.passkeyID(t, "alice")
+		e.enrol(t, "alice@home")
+		id := e.passkeyID(t, "alice@home")
 		e.requireStatus(t, do(e.route(t, "authPasskeyRemove"), e.at(t, "authPasskeyRemove", strconv.FormatInt(id, 10), "", cookie)), http.StatusNoContent)
-		if creds, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID); err != nil || len(creds) != 0 {
+		if creds, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice@home").ID); err != nil || len(creds) != 0 {
 			t.Errorf("stored passkeys %+v, %v; want none", creds, err)
 		}
 	})
@@ -521,9 +521,9 @@ func TestRouteAuthWebAuthnSignals(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, passkeys)
 		cookie := e.aliceSession(t)
-		e.enrol(t, "alice")
+		e.enrol(t, "alice@home")
 		sig := decoded[signalsBody](t, e, do(e.route(t, "authWebAuthnSignals"), e.post(t, "authWebAuthnSignals", "", cookie)), http.StatusOK)
-		if sig.CurrentUserDetails.RPID != testRPID || sig.CurrentUserDetails.Name != "alice" || sig.AllAcceptedCredentials.RPID != testRPID || len(sig.AllAcceptedCredentials.IDs) != 1 {
+		if sig.CurrentUserDetails.RPID != testRPID || sig.CurrentUserDetails.Name != "alice@home" || sig.AllAcceptedCredentials.RPID != testRPID || len(sig.AllAcceptedCredentials.IDs) != 1 {
 			t.Errorf("signals %+v, want alice's details and her one credential under %s", sig, testRPID)
 		}
 	})
@@ -544,7 +544,7 @@ func TestRouteAuthSessions(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		other := e.sessionCookie(t, "alice")
+		other := e.sessionCookie(t, "alice@home")
 		views := decoded[[]SessionView](t, e, do(e.route(t, "authSessions"), e.post(t, "authSessions", "", cookie)), http.StatusOK)
 		current := map[string]bool{}
 		for _, v := range views {
@@ -562,18 +562,18 @@ func TestRouteAuthSessions(t *testing.T) {
 func TestSessionViewDeadlines(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	cookie := e.aliceSession(t)
-	e.signedInNow(t, "alice")
+	e.signedInNow(t, "alice@home")
 	_, hash := access.GenerateSessionToken()
 	now := time.Now().Truncate(time.Millisecond)
 	capped := &access.Session{
-		ID: "c0ffee00c0ffee00c0ffee00c0ffee00", UserID: e.user(t, "alice").ID, TokenHash: hash, AuthMethod: access.MethodPassword,
+		ID: "c0ffee00c0ffee00c0ffee00c0ffee00", UserID: e.user(t, "alice@home").ID, TokenHash: hash, AuthMethod: access.MethodPassword,
 		CreatedAt: now, LastActivity: now, AuthTime: now, IdleCap: 10 * time.Minute, AbsoluteCap: time.Hour,
 	}
 	if err := e.mem.CreateSession(t.Context(), capped); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
 	views := decoded[[]SessionView](t, e, do(e.route(t, "authSessions"), e.post(t, "authSessions", "", cookie)), http.StatusOK)
-	stored, err := e.mem.SessionsByUserID(t.Context(), e.user(t, "alice").ID)
+	stored, err := e.mem.SessionsByUserID(t.Context(), e.user(t, "alice@home").ID)
 	if err != nil || len(stored) != 3 {
 		t.Fatalf("SessionsByUserID = %d, %v; want 3", len(stored), err)
 	}
@@ -602,7 +602,7 @@ func TestRouteAuthSessionRename(t *testing.T) {
 		cookie := e.aliceSession(t)
 		id := e.sessionIDOf(t, cookie)
 		e.requireStatus(t, do(e.route(t, "authSessionRename"), e.at(t, "authSessionRename", id, jsonBody(t, NameRequest{Name: "laptop"}), cookie)), http.StatusNoContent)
-		stored, err := e.mem.SessionsByUserID(t.Context(), e.user(t, "alice").ID)
+		stored, err := e.mem.SessionsByUserID(t.Context(), e.user(t, "alice@home").ID)
 		if err != nil || len(stored) != 1 || stored[0].Label != "laptop" {
 			t.Errorf("stored sessions %+v, %v; want one labelled laptop", stored, err)
 		}
@@ -610,17 +610,17 @@ func TestRouteAuthSessionRename(t *testing.T) {
 }
 
 func TestRouteAuthSessionRevoke(t *testing.T) {
-	t.Run("other", func(t *testing.T) {
+	t.Run("other@home", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		other := e.sessionCookie(t, "alice")
+		other := e.sessionCookie(t, "alice@home")
 		w := do(e.route(t, "authSessionRevoke"), e.at(t, "authSessionRevoke", e.sessionIDOf(t, other), "", cookie))
 		e.requireStatus(t, w, http.StatusNoContent)
 		if len(w.Result().Cookies()) != 0 || e.authenticates(t, other) || !e.authenticates(t, cookie) {
 			t.Errorf("cookies %v; want none set, the other session ended and the caller's kept", w.Result().Cookies())
 		}
 	})
-	t.Run("own", func(t *testing.T) {
+	t.Run("own@home", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
 		w := do(e.route(t, "authSessionRevoke"), e.at(t, "authSessionRevoke", e.sessionIDOf(t, cookie), "", cookie))
@@ -636,7 +636,7 @@ func TestRouteAuthSessionsRevokeOthers(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		other := e.sessionCookie(t, "alice")
+		other := e.sessionCookie(t, "alice@home")
 		e.requireStatus(t, do(e.route(t, "authSessionsRevokeOthers"), e.post(t, "authSessionsRevokeOthers", "", cookie)), http.StatusNoContent)
 		if e.authenticates(t, other) || !e.authenticates(t, cookie) {
 			t.Error("want the other session ended and the caller's kept")
@@ -664,9 +664,9 @@ func TestRouteAuthKeys(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		e.createUser(t, "bob", access.RoleUser)
-		own := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
-		e.mintKey(t, "bob", account.NewKey{Label: "bob's"})
+		e.createUser(t, "bob@home", access.RoleUser)
+		own := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+		e.mintKey(t, "bob@home", account.NewKey{Label: "bob's"})
 		views := decoded[[]KeyView](t, e, do(e.route(t, "authKeys"), e.post(t, "authKeys", "", cookie)), http.StatusOK)
 		if want := keyView(&own.Key, "", time.Now()); len(views) != 1 || views[0].ID != want.ID || views[0].Label != "ci" || views[0].Username != "" || views[0].Prefix != want.Prefix {
 			t.Errorf("keys %+v, want alice's one %+v with no username", views, want)
@@ -679,7 +679,7 @@ func TestRouteAuthKeyCreate(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
 		created := decoded[KeyCreatedResponse](t, e, do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "ci", Scopes: []string{}, ExpiresInDays: 2}), cookie)), http.StatusCreated)
-		keys, err := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, "alice").ID)
+		keys, err := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, "alice@home").ID)
 		if err != nil || len(keys) != 1 {
 			t.Fatalf("stored keys %d, %v; want one", len(keys), err)
 		}
@@ -703,19 +703,19 @@ func TestRouteAuthKeyCreateLabel(t *testing.T) {
 		if got := e.requireRefused(t, w, access.CodeInvalidBody); got.Reason != "label_empty" {
 			t.Errorf("reason %q, want label_empty", got.Reason)
 		}
-		if keys, _ := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, "alice").ID); len(keys) != 0 {
+		if keys, _ := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, "alice@home").ID); len(keys) != 0 {
 			t.Errorf("stored keys %d, want none", len(keys))
 		}
 	})
 	t.Run("taken", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		e.mintKey(t, "alice", account.NewKey{Label: "Agent"})
+		e.mintKey(t, "alice@home", account.NewKey{Label: "Agent"})
 		w := do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", keyBody(t, "agent"), cookie))
 		if got := e.requireRefused(t, w, access.CodeKeyLabelTaken); w.Code != http.StatusConflict || got.Reason != "" {
 			t.Errorf("status %d reason %q, want 409 with no reason", w.Code, got.Reason)
 		}
-		if keys, _ := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, "alice").ID); len(keys) != 1 {
+		if keys, _ := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, "alice@home").ID); len(keys) != 1 {
 			t.Errorf("stored keys %d, want the first one only", len(keys))
 		}
 	})
@@ -729,7 +729,7 @@ func TestRouteAuthKeyRename(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		key := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
 		e.requireStatus(t, rename(t, e, key.Key.ID, "deploy", cookie), http.StatusNoContent)
 		views := decoded[[]KeyView](t, e, do(e.route(t, "authKeys"), e.post(t, "authKeys", "", cookie)), http.StatusOK)
 		if len(views) != 1 || views[0].ID != key.Key.ID || views[0].Label != "deploy" {
@@ -739,7 +739,7 @@ func TestRouteAuthKeyRename(t *testing.T) {
 	t.Run("empty", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		key := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
 		if got := e.requireRefused(t, rename(t, e, key.Key.ID, "", cookie), access.CodeInvalidBody); got.Reason != "label_empty" {
 			t.Errorf("reason %q, want label_empty", got.Reason)
 		}
@@ -747,8 +747,8 @@ func TestRouteAuthKeyRename(t *testing.T) {
 	t.Run("taken", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		e.mintKey(t, "alice", account.NewKey{Label: "Agent"})
-		key := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+		e.mintKey(t, "alice@home", account.NewKey{Label: "Agent"})
+		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
 		w := rename(t, e, key.Key.ID, "agent", cookie)
 		if e.requireRefused(t, w, access.CodeKeyLabelTaken); w.Code != http.StatusConflict {
 			t.Errorf("status %d, want 409", w.Code)
@@ -764,7 +764,7 @@ func TestRouteAuthKeyRotate(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		old := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+		old := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
 		e.keyPrincipal(t, old.Plaintext)
 		w := rotate(t, e, old.Key.ID, cookie)
 		if strings.Contains(w.Body.String(), `"last_used_at"`) {
@@ -794,8 +794,8 @@ func TestRouteAuthKeyRotate(t *testing.T) {
 	t.Run("other_users_key", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		e.createUser(t, "bob", access.RoleUser)
-		bobs := e.mintKey(t, "bob", account.NewKey{Label: "ci"})
+		e.createUser(t, "bob@home", access.RoleUser)
+		bobs := e.mintKey(t, "bob@home", account.NewKey{Label: "ci"})
 		e.requireRefused(t, rotate(t, e, bobs.Key.ID, cookie), access.CodeNotFound)
 		if p := e.keyPrincipal(t, bobs.Plaintext); p.KeyID != bobs.Key.ID {
 			t.Errorf("bob's secret authenticates key %d, want %d unrotated", p.KeyID, bobs.Key.ID)
@@ -804,7 +804,7 @@ func TestRouteAuthKeyRotate(t *testing.T) {
 	t.Run("guard_key_principal_refused", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.aliceSession(t)
-		key := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
 		r := withBearer(e.at(t, "authKeyRotate", strconv.FormatInt(key.Key.ID, 10), ""), key.Plaintext)
 		e.requireRefused(t, do(e.route(t, "authKeyRotate"), r), access.CodePersonRequired)
 	})
@@ -814,9 +814,9 @@ func TestRouteAuthKeyRevoke(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		key := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
 		e.requireStatus(t, do(e.route(t, "authKeyRevoke"), e.at(t, "authKeyRevoke", strconv.FormatInt(key.Key.ID, 10), "", cookie)), http.StatusNoContent)
-		if keys, err := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, "alice").ID); err != nil || len(keys) != 0 {
+		if keys, err := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, "alice@home").ID); err != nil || len(keys) != 0 {
 			t.Errorf("stored keys %+v, %v; want none", keys, err)
 		}
 	})
@@ -836,13 +836,13 @@ func TestRotationSetsCookie(t *testing.T) {
 			return e.post(t, "authStepUpPassword", jsonBody(t, PasswordRequest{Password: testPassword}), c)
 		}},
 		{name: "authStepUpPasskeyFinish", method: access.MethodPasskey, device: true, build: func(t *testing.T, e *env, c *http.Cookie) *http.Request {
-			return e.stepUpFinish(t, c, e.enrol(t, "alice"), nil, nil)
+			return e.stepUpFinish(t, c, e.enrol(t, "alice@home"), nil, nil)
 		}},
 		{name: "authPasswordSet", device: true, build: func(t *testing.T, e *env, c *http.Cookie) *http.Request {
 			return e.post(t, "authPasswordSet", passwordSetBody(t, testPassword, newPassword), c)
 		}},
 		{name: "authPasswordRemove", device: true, build: func(t *testing.T, e *env, c *http.Cookie) *http.Request {
-			e.enrol(t, "alice")
+			e.enrol(t, "alice@home")
 			return e.post(t, "authPasswordRemove", passwordRemoveBody(t, testPassword), c)
 		}},
 		{name: "authPasskeyRegisterFinish", build: func(t *testing.T, e *env, c *http.Cookie) *http.Request {
@@ -852,7 +852,7 @@ func TestRotationSetsCookie(t *testing.T) {
 			return e.post(t, "authKeyCreate", keyBody(t, "ci"), c)
 		}},
 		{name: "authKeyRotate", build: func(t *testing.T, e *env, c *http.Cookie) *http.Request {
-			key := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+			key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
 			return e.at(t, "authKeyRotate", strconv.FormatInt(key.Key.ID, 10), "", c)
 		}},
 	}

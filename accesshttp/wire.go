@@ -306,16 +306,16 @@ type UserView struct {
 	Methods     *UserMethodsView `json:"methods,omitempty"`
 	Username    string           `json:"username"`
 	DisplayName string           `json:"display_name,omitempty"`
-	// Email is the address the identity provider verified; absent for one
-	// it did not and for a local account.
-	Email string      `json:"email,omitempty"`
-	Role  access.Role `json:"role"`
+	Role        access.Role      `json:"role"`
 	// KeyLineage is account.ListedUser.KeyLineage; set on the admin list only.
 	KeyLineage []int64 `json:"key_lineage,omitempty"`
 	ID         int64   `json:"id"`
 	Enabled    bool    `json:"enabled"`
-	OIDCLinked bool    `json:"oidc_linked"`
-	Owner      bool    `json:"owner"`
+	// AddressConfirmed is set once the user proved that mail to their
+	// username reaches them.
+	AddressConfirmed bool `json:"address_confirmed"`
+	OIDCLinked       bool `json:"oidc_linked"`
+	Owner            bool `json:"owner"`
 }
 
 // UserMethodsView is a listed user's sign-in methods and the facts about
@@ -466,10 +466,11 @@ type OIDCStartResponse struct {
 type PendingLinkResponse struct {
 	// Attempt names this identity; every write on it sends it back and is
 	// refused not_found once a newer sign-in replaced it.
-	Attempt      string `json:"attempt"`
-	Issuer       string `json:"issuer"`
+	Attempt string `json:"attempt"`
+	Issuer  string `json:"issuer"`
+	// UsernameHint is what the provider sent as the name, for display: its
+	// verified email address, else its name for the person.
 	UsernameHint string `json:"username_hint,omitempty"`
-	Email        string `json:"email,omitempty"`
 	// SuggestedUsername is set only with CanCreate, and may be absent then.
 	SuggestedUsername string `json:"suggested_username,omitempty"`
 	CanCreate         bool   `json:"can_create"`
@@ -745,16 +746,16 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func userView(u *access.User) UserView {
 	return UserView{
-		ID:          u.ID,
-		Username:    u.Username,
-		DisplayName: u.DisplayName,
-		Role:        u.Role,
-		Enabled:     u.Enabled,
-		OIDCLinked:  !u.OIDC.IsZero(),
-		Owner:       u.Owner,
-		CreatedAt:   u.CreatedAt,
-		UpdatedAt:   u.UpdatedAt,
-		Email:       u.Email,
+		ID:               u.ID,
+		Username:         u.Username,
+		DisplayName:      u.DisplayName,
+		Role:             u.Role,
+		Enabled:          u.Enabled,
+		OIDCLinked:       !u.OIDC.IsZero(),
+		Owner:            u.Owner,
+		CreatedAt:        u.CreatedAt,
+		UpdatedAt:        u.UpdatedAt,
+		AddressConfirmed: !u.ConfirmedAt.IsZero(),
 	}
 }
 

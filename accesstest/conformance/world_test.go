@@ -109,7 +109,7 @@ func newWorld(t testing.TB, pol policy, o options) *world {
 		t.Fatalf("webauthn.New: %v", err)
 	}
 	if o.owner {
-		w.createUser(t, "root", access.RoleAdmin, true)
+		w.createUser(t, "root@home", access.RoleAdmin, true)
 	}
 	svc, err := account.New(t.Context(), account.Config{
 		Store: w.mem, Policy: pol.make, Authenticator: authn, Hasher: hasher, Limiter: limiter,

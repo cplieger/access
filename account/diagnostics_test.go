@@ -184,8 +184,8 @@ func TestDiagnosticsCarryNoForeignText(t *testing.T) {
 		p := newPW(t, pwOptions{edit: func(c *account.Config) {
 			c.OnEvent = func(account.Event) { panic(errForeign) }
 		}})
-		passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		if _, err := p.login(t.Context(), localClient, "alice", goodPassword); err != nil {
+		passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+		if _, err := p.login(t.Context(), localClient, "alice@home", goodPassword); err != nil {
 			t.Fatalf("PasswordLogin: %v", err)
 		}
 		requireNoForeignText(t, p.logs)

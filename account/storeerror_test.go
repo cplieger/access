@@ -29,9 +29,9 @@ type countedCheck struct {
 func countedChecks() []countedCheck {
 	return []countedCheck{
 		{name: "password", method: access.MethodPassword, slot: true, prep: func(t *testing.T, f *sfFixture) func() error {
-			passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			return func() error {
-				_, err := f.step1(t.Context(), clientAt(1), "alice", wrongPassword)
+				_, err := f.step1(t.Context(), clientAt(1), "alice@home", wrongPassword)
 				return err
 			}
 		}},
@@ -77,7 +77,7 @@ func TestCountChargesFollowTheStore(t *testing.T) {
 					t.Fatalf("the check whose count Update fails = %v, want access.ErrAuthBackend", err)
 				}
 				fs.failWrite(0)
-				if rec, found := failureOf(t, f.mem, f.svc, "alice", c.method, false); found != published || published && rec.Count != 1 {
+				if rec, found := failureOf(t, f.mem, f.svc, "alice@home", c.method, false); found != published || published && rec.Count != 1 {
 					t.Errorf("alice's %s record = (%+v, %t), want it present at count 1: %t", c.method, rec, found, published)
 				}
 				want := used
@@ -87,7 +87,7 @@ func TestCountChargesFollowTheStore(t *testing.T) {
 				if got := account.AllowanceUsed(f.svc); got != want {
 					t.Errorf("untrusted slots taken = %d, want %d: a slot follows what the store may hold", got, want)
 				}
-				wantWindowFailure(t, f, "alice", published)
+				wantWindowFailure(t, f, "alice@home", published)
 			})
 		}
 	}
@@ -106,7 +106,7 @@ func TestCountsAdvanceRevision(t *testing.T) {
 			if err := c.prep(t, f)(); err == nil || errors.Is(err, access.ErrAuthBackend) {
 				t.Fatalf("the wrong secret = %v, want a refusal", err)
 			}
-			if rec, found := failureOf(t, f.mem, f.svc, "alice", c.method, false); !found || rec.Count != 1 || rec.Revision != 1 {
+			if rec, found := failureOf(t, f.mem, f.svc, "alice@home", c.method, false); !found || rec.Count != 1 || rec.Revision != 1 {
 				t.Errorf("alice's %s record = (%+v, %t), want count 1 and Revision 1", c.method, rec, found)
 			}
 		})
@@ -131,25 +131,25 @@ func TestMaskingHoldsThroughAWriteOutage(t *testing.T) {
 		if !rename.CompareAndSwap(true, false) {
 			return
 		}
-		u, _, err := p.mem.UserByUsername(ctx, "carol")
+		u, _, err := p.mem.UserByUsername(ctx, "carol@home")
 		if err != nil {
 			t.Errorf("UserByUsername: %v", err)
 			return
 		}
-		u.Username = "dave"
+		u.Username = "dave@home"
 		if err := p.mem.UpdateUser(ctx, u); err != nil {
 			t.Errorf("UpdateUser: %v", err)
 		}
-		passwordUser(t, p.mem, p.hasher, "carol", goodPassword)
+		passwordUser(t, p.mem, p.hasher, "carol@home", goodPassword)
 	}}, limiter: func(c *ratelimit.Config) {
 		c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour}
 	}})
-	passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-	passwordUser(t, p.mem, p.hasher, "carol", goodPassword)
-	if _, err := p.login(t.Context(), clientAt(2), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+	passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+	passwordUser(t, p.mem, p.hasher, "carol@home", goodPassword)
+	if _, err := p.login(t.Context(), clientAt(2), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Fatalf("the failure that fills alice's window = %v, want ErrInvalidCredentials", err)
 	}
-	seed, found := failureOf(t, p.mem, p.svc, "alice", access.MethodPassword, false)
+	seed, found := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword, false)
 	if !found {
 		t.Fatal("alice's failure record is missing after her wrong password")
 	}
@@ -158,8 +158,8 @@ func TestMaskingHoldsThroughAWriteOutage(t *testing.T) {
 		t.Fatalf("PutAuthFailure: %v", err)
 	}
 	compared := len(p.counted.verified())
-	for _, name := range []string{"alice", "nobody", "carol"} {
-		rename.Store(name == "carol")
+	for _, name := range []string{"alice@home", "nobody", "carol@home"} {
+		rename.Store(name == "carol@home")
 		fs.failWrite(1)
 		if _, err := p.login(t.Context(), clientAt(3), name, wrongPassword); !errors.Is(err, access.ErrAuthBackend) {
 			t.Errorf("step 1 for %s while writes fail = %v, want ErrAuthBackend", name, err)
@@ -169,12 +169,12 @@ func TestMaskingHoldsThroughAWriteOutage(t *testing.T) {
 	if n := len(p.counted.verified()) - compared; n != 0 {
 		t.Errorf("hashes compared while writes fail = %d, want 0", n)
 	}
-	if _, err := p.login(t.Context(), clientAt(3), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) || failreason.Of(err) != failreason.AccountLimited {
+	if _, err := p.login(t.Context(), clientAt(3), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) || failreason.Of(err) != failreason.AccountLimited {
 		t.Errorf("a masked attempt on a healthy store = %v, want ErrInvalidCredentials with reason %q", err, failreason.AccountLimited)
 	}
 	want := seed
 	want.Revision = 0
-	if got, _ := failureOf(t, p.mem, p.svc, "alice", access.MethodPassword, false); got != want {
+	if got, _ := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword, false); got != want {
 		t.Errorf("alice's record after a masked attempt = %+v, want %+v: the count unchanged and the Revision moved on", got, want)
 	}
 }
@@ -235,13 +235,13 @@ func TestRecoveryCodeChargesFollowTheClear(t *testing.T) {
 			if _, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown); !errors.Is(err, c.want) {
 				t.Fatalf("a right recovery code = %v, want %v", err, c.want)
 			}
-			if _, found := failureOf(t, f.mem, f.svc, "alice", access.MethodRecoveryCode, false); found != c.counts {
+			if _, found := failureOf(t, f.mem, f.svc, "alice@home", access.MethodRecoveryCode, false); found != c.counts {
 				t.Errorf("alice's recovery-code record present: %t, want %t", found, c.counts)
 			}
 			if got := account.AllowanceUsed(f.svc); got != used+1 {
 				t.Errorf("untrusted slots taken = %d, want %d: the count committed", got, used+1)
 			}
-			wantWindowFailure(t, f, "alice", c.failed)
+			wantWindowFailure(t, f, "alice@home", c.failed)
 		})
 	}
 }

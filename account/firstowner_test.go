@@ -94,7 +94,7 @@ func TestFirstOwnerRunsAroundTheOwnerWrite(t *testing.T) {
 		t.Parallel()
 		o := &fakeOwner{codes: lifecycleCodes}
 		f := ownerFixture(t, o, noSetupToken())
-		in := setupIn("owner")
+		in := setupIn("owner@home")
 		in.Choice = choice
 		out, err := f.svc.SetupWithPassword(t.Context(), localClient, in)
 		if err != nil || out.SignedIn.User == nil {
@@ -116,7 +116,7 @@ func TestFirstOwnerRunsAroundTheOwnerWrite(t *testing.T) {
 		t.Parallel()
 		o := &fakeOwner{codes: lifecycleCodes}
 		f := ownerFixture(t, o, noSetupToken())
-		if _, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner")); err != nil {
+		if _, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner@home")); err != nil {
 			t.Fatalf("SetupWithPassword: %v", err)
 		}
 		if calls := o.recorded(); len(calls) != 1 || calls[0].choice != nil {
@@ -129,7 +129,7 @@ func TestFirstOwnerRunsAroundTheOwnerWrite(t *testing.T) {
 		o := &fakeOwner{codes: lifecycleCodes, refuse: busy}
 		f := ownerFixture(t, o, account.Rules{})
 		tok := setupToken(t, f.svc)
-		in := setupIn("owner")
+		in := setupIn("owner@home")
 		in.Token = tok
 		_, err := f.svc.SetupWithPassword(t.Context(), localClient, in)
 		var oe *account.OwnerError
@@ -145,7 +145,7 @@ func TestFirstOwnerRunsAroundTheOwnerWrite(t *testing.T) {
 		t.Parallel()
 		o := &fakeOwner{codes: lifecycleCodes, after: errors.New("reopen failed")}
 		f := ownerFixture(t, o, noSetupToken())
-		_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
+		_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner@home"))
 		if _, ok := errors.AsType[*account.OwnerError](err); !ok {
 			t.Fatalf("SetupWithPassword = %v, want an *OwnerError", err)
 		}
@@ -157,8 +157,8 @@ func TestFirstOwnerRunsAroundTheOwnerWrite(t *testing.T) {
 		t.Parallel()
 		o := &fakeOwner{codes: lifecycleCodes}
 		f := ownerFixture(t, o, noSetupToken())
-		o.race = func() { mustOwner(t, f.mem, "root") }
-		_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
+		o.race = func() { mustOwner(t, f.mem, "root@home") }
+		_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner@home"))
 		if !errors.Is(err, account.ErrSetupComplete) {
 			t.Errorf("SetupWithPassword with an owner created before commit = %v, want ErrSetupComplete", err)
 		}
@@ -171,8 +171,8 @@ func TestFirstOwnerRunsAroundTheOwnerWrite(t *testing.T) {
 		cleanup := errors.New("cleanup failed")
 		o := &fakeOwner{codes: lifecycleCodes, wrap: func(err error) error { return errors.Join(err, cleanup) }}
 		f := ownerFixture(t, o, noSetupToken())
-		o.race = func() { mustOwner(t, f.mem, "root") }
-		_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
+		o.race = func() { mustOwner(t, f.mem, "root@home") }
+		_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner@home"))
 		if _, ok := errors.AsType[*account.OwnerError](err); !ok || !errors.Is(err, cleanup) || !errors.Is(err, account.ErrSetupComplete) {
 			t.Errorf("SetupWithPassword with commit's refusal joined to the hook's error = %v, want an *OwnerError carrying both", err)
 		}
@@ -182,7 +182,7 @@ func TestFirstOwnerRunsAroundTheOwnerWrite(t *testing.T) {
 		busy := &access.Error{Code: "setup_busy", Status: 409, Detail: "Setup is busy."}
 		o := &fakeOwner{codes: lifecycleCodes}
 		f := ownerFixture(t, o, ruleOn)
-		ticket := setupDraft(t, f, localClient, setupIn("owner"), access.MethodTOTP, access.MethodPasskey)
+		ticket := setupDraft(t, f, localClient, setupIn("owner@home"), access.MethodTOTP, access.MethodPasskey)
 		o.refuse = fmt.Errorf("%w: %w", busy, access.ErrTokenInvalid)
 		_, _, err := pendingEnrolTOTP(t, f, localClient, ticket)
 		if _, ok := errors.AsType[*account.OwnerError](err); !ok {
@@ -203,7 +203,7 @@ func TestFirstOwnerRunsAroundTheOwnerWrite(t *testing.T) {
 		busy := &access.Error{Code: "setup_busy", Status: 409, Detail: "Setup is busy."}
 		o := &fakeOwner{codes: lifecycleCodes, after: busy}
 		f := ownerFixture(t, o, ruleOn)
-		ticket := setupDraft(t, f, localClient, setupIn("owner"), access.MethodTOTP, access.MethodPasskey)
+		ticket := setupDraft(t, f, localClient, setupIn("owner@home"), access.MethodTOTP, access.MethodPasskey)
 		_, _, err := pendingEnrolTOTP(t, f, localClient, ticket)
 		if _, ok := errors.AsType[*account.OwnerError](err); !ok || !errors.Is(err, busy) {
 			t.Fatalf("PendingTOTPFinish = %v, want an *OwnerError carrying the hook's error", err)
@@ -219,7 +219,7 @@ func TestFirstOwnerRunsAroundTheOwnerWrite(t *testing.T) {
 		t.Parallel()
 		o := &fakeOwner{codes: lifecycleCodes}
 		f := ownerFixture(t, o, ruleOn)
-		in := setupIn("owner")
+		in := setupIn("owner@home")
 		in.Choice = choice
 		ticket := setupDraft(t, f, localClient, in, access.MethodTOTP, access.MethodPasskey)
 		if n := len(o.recorded()); n != 0 {
@@ -250,7 +250,7 @@ func (skippingOwner) Owner(context.Context, []byte, func(context.Context) (strin
 func TestFirstOwnerSkippingCommit(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, noSetupToken(), pwOptions{edit: func(c *account.Config) { c.FirstOwner = skippingOwner{} }})
-	_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
+	_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner@home"))
 	if _, ok := errors.AsType[*account.OwnerError](err); !ok {
 		t.Fatalf("SetupWithPassword = %v, want an *OwnerError", err)
 	}
@@ -275,7 +275,7 @@ func TestFirstOwnerLateCommit(t *testing.T) {
 	t.Parallel()
 	o := &lateOwner{}
 	f := newSF(t, noSetupToken(), pwOptions{edit: func(c *account.Config) { c.FirstOwner = o }})
-	if _, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner")); err == nil {
+	if _, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner@home")); err == nil {
 		t.Fatal("SetupWithPassword with commit never run = nil, want an *OwnerError")
 	}
 	if person, err := o.commit(t.Context()); err == nil {
@@ -333,7 +333,7 @@ func TestFirstOwnerCommitTwiceAfterFailedWrite(t *testing.T) {
 	fs := newFaultStore()
 	o := &failedTwiceOwner{arm: func() { fs.failWrite(1) }}
 	f := newSF(t, noSetupToken(), pwOptions{store: fs, edit: func(c *account.Config) { c.FirstOwner = o }})
-	_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
+	_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner@home"))
 	if o.second == nil {
 		t.Error("the second commit = nil, want a refusal")
 	}
@@ -356,7 +356,7 @@ func TestFirstOwnerCommitTwice(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, noSetupToken(), pwOptions{edit: func(c *account.Config) { c.FirstOwner = o }})
-			_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
+			_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner@home"))
 			if o.secondErr() == nil {
 				t.Error("the second commit = nil, want a refusal")
 			}
@@ -391,7 +391,7 @@ func TestFirstOwnerCommit_Concurrent(t *testing.T) {
 	t.Parallel()
 	o := &concurrentOwner{}
 	f := newSF(t, noSetupToken(), pwOptions{edit: func(c *account.Config) { c.FirstOwner = o }})
-	_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
+	_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner@home"))
 	if (o.errs[0] == nil) == (o.errs[1] == nil) {
 		t.Errorf("commit answers %v, %v, want exactly one nil", o.errs[0], o.errs[1])
 	}
@@ -471,7 +471,7 @@ func TestCheckSetupTokenSpendsNothing(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Update: %v", err)
 		}
-		in := setupIn("owner")
+		in := setupIn("owner@home")
 		in.Token = tok
 		if _, err := f.svc.SetupWithPassword(t.Context(), localClient, in); err != nil {
 			t.Fatalf("setup with the checked token: %v", err)
@@ -517,7 +517,7 @@ func TestCheckSetupTokenSpendsNothing(t *testing.T) {
 			t.Errorf("check after Shutdown = %v, want ErrServiceClosed", err)
 		}
 	})
-	t.Run("plain", func(t *testing.T) {
+	t.Run("plain@home", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{})
 		plain := localClient
@@ -534,7 +534,7 @@ func TestPersonReaderMatchesCommit(t *testing.T) {
 	t.Parallel()
 	o := &fakeOwner{codes: lifecycleCodes}
 	f := ownerFixture(t, o, noSetupToken())
-	out, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
+	out, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner@home"))
 	if err != nil || out.SignedIn.User == nil {
 		t.Fatalf("SetupWithPassword = %+v, %v", out, err)
 	}

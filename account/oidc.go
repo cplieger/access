@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/cplieger/access"
@@ -408,38 +409,36 @@ func (s *Service) syncRoleTo(ctx context.Context, tx Tx, u *access.User, role ac
 }
 
 // provisionName is the username provisioning gives claims, and false when
-// usernameCandidate gives none or the username rule refuses it.
+// usernameCandidate gives none or its rule refuses it: an email is an
+// address, a preferred_username need not be one.
 func provisionName(claims wiring.OIDCClaims) (string, bool) {
-	name, ok := usernameCandidate(claims)
-	if !ok {
-		return "", false
+	name, email := usernameCandidate(claims)
+	rule := canonicalUsername
+	if email {
+		rule = canonicalAddress
 	}
-	username, err := canonicalUsername(name)
+	username, err := rule(name)
 	return username, err == nil
 }
 
-// usernameCandidate is the claim provisioning names an account after:
-// preferred_username when present, else the email only when email_verified
-// (OpenID Connect Core 1.0 §5.1). A refused preferred_username therefore
-// never falls back to the email.
-func usernameCandidate(claims wiring.OIDCClaims) (string, bool) {
-	switch {
-	case claims.PreferredUsername != "":
-		return claims.PreferredUsername, true
-	case claims.EmailVerified && claims.Email != "":
+// usernameCandidate is what provisioning names an account after: the email
+// when it is verified, else the preferred_username (OpenID Connect Core 1.0
+// §5.1), which a person can often edit and proves no address. It
+// reports whether it is the email.
+func usernameCandidate(claims wiring.OIDCClaims) (name string, email bool) {
+	if claims.EmailVerified && claims.Email != "" {
 		return claims.Email, true
 	}
-	return "", false
+	return claims.PreferredUsername, false
 }
 
-// suggestedName is name with the suffix "_2", trimmed to fit
-// MaxUsernameLength; empty when that is no valid name. It reads no user,
-// so the pending answer names nothing the store holds.
+// suggestedName is an address beside name, which is taken: "+2" before its
+// "@", which many providers deliver to the same mailbox; empty when name is no
+// address or leaves no room. It reads no user, so the pending answer names
+// nothing the store holds.
 func suggestedName(name string) string {
-	const suffix = "_2"
-	base := []rune(name)
-	base = base[:min(len(base), MaxUsernameLength-len(suffix))]
-	candidate, err := canonicalUsername(string(base) + suffix)
+	local, host, _ := strings.Cut(name, "@")
+	candidate, err := canonicalAddress(local + "+2@" + host)
 	if err != nil {
 		return ""
 	}
@@ -471,20 +470,17 @@ func (s *Service) provisionGate(ctx context.Context, tx Tx, role access.Role) (r
 }
 
 // pendingFor is claims' identity with the sign-in time its verified
-// auth_time gives at now (proofTime), the claims r names and its
-// display hints: the preferred_username as sent, and the email only when
-// verified.
+// auth_time gives at now (proofTime), the claims r names and, for display,
+// the name an account of it would get (usernameCandidate).
 func pendingFor(claims wiring.OIDCClaims, r *Rules, now time.Time) pendingLink {
+	name, _ := usernameCandidate(claims)
 	p := pendingLink{
-		Issuer: claims.Identity.Issuer, Subject: claims.Identity.Subject, UsernameHint: claims.PreferredUsername,
+		Issuer: claims.Identity.Issuer, Subject: claims.Identity.Subject, UsernameHint: name,
 		Claims: pendingClaimsOf(claims, r),
 	}
 	if claims.HasAuthTime {
 		at := proofTime(claims.AuthTime, now).Unix()
 		p.AuthTime = &at
-	}
-	if claims.EmailVerified {
-		p.Email = claims.Email
 	}
 	return p
 }
@@ -515,7 +511,7 @@ func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.Respon
 	if _, roleErr := link.roleUnder(&rules.Rules); roleErr != nil {
 		return SignedIn{}, roleErr
 	}
-	name, err := canonicalUsername(username)
+	name, err := canonicalAddress(username)
 	if err != nil {
 		return SignedIn{}, err
 	}

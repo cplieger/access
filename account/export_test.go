@@ -85,7 +85,6 @@ type PendingState struct {
 	AuthTime          time.Time
 	Claims            map[string][]string
 	UsernameHint      string
-	Email             string
 	SuggestedUsername string
 	Identity          access.OIDCIdentity
 	// Session is the token hash of the session cookie the callback's
@@ -102,7 +101,7 @@ func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
 	t.Helper()
 	p := pendingLink{
 		Claims: st.Claims, Offer: st.Offer, Issuer: st.Identity.Issuer, Subject: st.Identity.Subject,
-		UsernameHint: st.UsernameHint, Email: st.Email, Suggested: st.SuggestedUsername, Forced: st.Forced,
+		UsernameHint: st.UsernameHint, Suggested: st.SuggestedUsername, Forced: st.Forced,
 	}
 	if st.Fresh {
 		st.AuthTime, p.Forced = s.now(), true

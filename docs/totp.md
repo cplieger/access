@@ -145,7 +145,7 @@ One request at a time verifies a name's temporary password, so two correct entri
 
 ## Notifications
 
-NIST SP 800-63B-4 section 4.6 requires telling the account's holder when an authenticator is bound, when an account is recovered and when a recovery code is replaced, and the security standard's [rule 6.8](app-security-standard.md#recovery) adds a single sign-on link or unlink, a key's creation or rotation, and an end of the person's sessions or account by someone else; ASVS 5.0 V6.3.7 adds a change of the username. access stores no address and sends nothing. The security log is the local record, and `Config.OnEvent` is where an app with a channel, such as email or a push service, sends the notice. Send one on each of these kinds:
+NIST SP 800-63B-4 section 4.6 requires telling the account's holder when an authenticator is bound, when an account is recovered and when a recovery code is replaced, and the security standard's [rule 6.8](app-security-standard.md#recovery) adds a single sign-on link or unlink, a key's creation or rotation, and an end of the person's sessions or account by someone else; ASVS 5.0 V6.3.7 adds a change of the username. access sends nothing, and the address that is a name is unproven until `User.ConfirmedAt` is set. The security log is the local record, and `Config.OnEvent` is where an app with a channel, such as email or a push service, sends the notice. Send one on each of these kinds:
 
 - `password_set`, `password_changed`, `password_removed`
 - `totp_added`, `totp_replaced`, `totp_removed`

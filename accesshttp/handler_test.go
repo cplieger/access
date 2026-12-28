@@ -66,8 +66,8 @@ func TestNoStoreEverywhere(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, "alice", access.RoleAdmin)
-		e.linkUser(t, "alice", idpIdentity(testIssuer))
+		e.createUser(t, "alice@home", access.RoleAdmin)
+		e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 		for _, tc := range []struct {
 			serve  func(t *testing.T) *httptest.ResponseRecorder
 			name   string
@@ -78,15 +78,15 @@ func TestNoStoreEverywhere(t *testing.T) {
 			}},
 			{name: "authLoginPassword", status: http.StatusOK, serve: func(t *testing.T) *httptest.ResponseRecorder {
 				rt := e.route(t, "authLoginPassword")
-				return do(rt, request(rt, signInBody(t, "alice")))
+				return do(rt, request(rt, signInBody(t, "alice@home")))
 			}},
 			{name: "authKeyCreate", status: http.StatusCreated, serve: func(t *testing.T) *httptest.ResponseRecorder {
 				rt := e.route(t, "authKeyCreate")
-				return do(rt, request(rt, jsonBody(t, NewKeyRequest{Label: "k", Scopes: []string{}}), e.sessionCookie(t, "alice")))
+				return do(rt, request(rt, jsonBody(t, NewKeyRequest{Label: "k", Scopes: []string{}}), e.sessionCookie(t, "alice@home")))
 			}},
 			{name: "authLogout", status: http.StatusNoContent, serve: func(t *testing.T) *httptest.ResponseRecorder {
 				rt := e.route(t, "authLogout")
-				return do(rt, request(rt, "", e.sessionCookie(t, "alice")))
+				return do(rt, request(rt, "", e.sessionCookie(t, "alice@home")))
 			}},
 			{name: "authOIDCCallback", status: http.StatusFound, serve: func(t *testing.T) *httptest.ResponseRecorder {
 				return e.signInFlow(t, newBrowser(t), idp, "")
@@ -122,14 +122,14 @@ func (c *countingAccount) RemovePassword(ctx context.Context, cl account.Client,
 func TestCrossOriginRefused(t *testing.T) {
 	counting := &countingAccount{}
 	e := newEnv(t, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { counting.accountAPI = s; return counting }})
-	e.createUser(t, "alice", access.RoleUser)
-	session := e.sessionCookie(t, "alice")
+	e.createUser(t, "alice@home", access.RoleUser)
+	session := e.sessionCookie(t, "alice@home")
 	cases := []struct {
 		name, route, body string
 		headers           map[string]string
 	}{
 		{"same_site_sibling_delete", "authPasswordRemove", "", map[string]string{"Sec-Fetch-Site": "same-site", "Origin": "https://sibling.example.com"}},
-		{"origin_only_post", "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice", Password: testPassword}), map[string]string{"Sec-Fetch-Site": "", "Origin": "https://sibling.example.com"}},
+		{"origin_only_post", "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice@home", Password: testPassword}), map[string]string{"Sec-Fetch-Site": "", "Origin": "https://sibling.example.com"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -185,7 +185,7 @@ func (foreignAccount) PasswordLogin(ctx context.Context, _ account.Client, _ acc
 func TestContractBreakLogsNoErrorText(t *testing.T) {
 	e := newEnv(t, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { return foreignAccount{s} }})
 	rt := e.route(t, "authLoginPassword")
-	body := jsonBody(t, LoginRequest{Username: "alice", Password: testPassword})
+	body := jsonBody(t, LoginRequest{Username: "alice@home", Password: testPassword})
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
 	for _, tc := range []struct {

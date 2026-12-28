@@ -353,6 +353,9 @@ const (
 	ReasonEmpty               = "empty"
 	ReasonDisallowedCharacter = "disallowed_character"
 	ReasonTooLong             = "too_long"
+	// ReasonNotAnAddress is a username alone: a name typed for a new account,
+	// or in place of one, is a mail address.
+	ReasonNotAnAddress = "not_an_address"
 )
 
 // The TextError Fields.
@@ -363,7 +366,7 @@ const (
 
 // UsernameReasons returns every UsernameError Reason, in a stable order.
 func UsernameReasons() []string {
-	return []string{ReasonEmpty, ReasonDisallowedCharacter, ReasonTooLong}
+	return []string{ReasonEmpty, ReasonDisallowedCharacter, ReasonTooLong, ReasonNotAnAddress}
 }
 
 // TextErrorFields returns every TextError Field, in a stable order.

@@ -4,6 +4,17 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## A user's name is their mail address
+
+Every new account is named by a mail address: at the first start, by an admin, by an invite, at a sign-up and where a person picks a name after single sign-on. Renaming an account takes one too. Signing in looks the name up as before, so an account with another name still signs in.
+
+- A name without the shape of an address is refused with `auth_username_invalid` and the new reason `not_an_address` (`account.ReasonNotAnAddress`). Word it on your screens. `name@home` is an address, so an app without mail asks for nothing real.
+- `access.User.Email` is gone. `User.ConfirmedAt` is new: when the user proved that mail to their name reaches them. Nothing sets it in this release, and a new name sets it to zero. A store of your own drops one field and keeps the other.
+- `UserView.email` is gone from the answers, and `address_confirmed` is new. `PendingLinkResponse.email` is gone, and `username_hint` is what the provider sent as the name, for display only.
+- An account that single sign-on creates is named by the provider's verified email, and by `preferred_username` only without one. It was the other way round. Accounts that exist keep their names. When the name is taken, `suggested_username` is the address with `+2` before the `@`, and it is absent when the provider gave no address. It can be taken as well.
+- `account.MaxUsernameLength` is 254, counted in bytes. It was 64 characters.
+- Your sign-in field is `inputmode="email"` with `autocomplete="username"`. Do not use `type="email"`: it refuses addresses that access takes.
+
 ## A program beside your proxy that calls over TLS itself is secure
 
 If your resolver follows [the example for `httpserver`](configuration.md#authenticator-configuration), take its new version with `ForwardingSeen`. A trusted peer that sends none of the headers a proxy writes speaks for itself, so `Secure` is `r.TLS != nil` for it. Before, such a call over HTTPS was refused as plain, for example one container calling another in a network you listed as trusted.

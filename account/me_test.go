@@ -17,10 +17,10 @@ import (
 func TestMeLocks(t *testing.T) {
 	t.Parallel()
 	p := newPK(t, pwOptions{})
-	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	pr, _ := p.signedInVia(t, u, access.MethodPasskey)
 	trusted := localClient
-	trusted.Device = p.deviceCookie(t, localClient, "alice", goodPassword)
+	trusted.Device = p.deviceCookie(t, localClient, "alice@home", goodPassword)
 	signedIn := len(p.events.all())
 	me, err := p.svc.Me(t.Context(), localClient, pr)
 	if err != nil {
@@ -30,7 +30,7 @@ func TestMeLocks(t *testing.T) {
 	if !methodsEqual(me.Methods, want) || me.CanLinkOIDC || me.User == nil || me.User.ID != u.ID {
 		t.Errorf("Me with no lock = %+v, want alice with a password, no passkey, no lock", me)
 	}
-	p.failN(t, clientAt(1), "alice", 1)
+	p.failN(t, clientAt(1), "alice@home", 1)
 	if me, err = p.svc.Me(t.Context(), localClient, pr); err != nil {
 		t.Fatalf("Me = %v", err)
 	}
@@ -40,8 +40,8 @@ func TestMeLocks(t *testing.T) {
 	if err := p.mem.CreatePasskey(t.Context(), &access.PasskeyCredential{UserID: u.ID, CredentialID: []byte("cred-1"), Name: "key"}); err != nil {
 		t.Fatalf("CreatePasskey: %v", err)
 	}
-	p.failN(t, clientAt(1), "alice", account.FailureCap-1)
-	untrusted, _ := record(t, p.mem, p.svc, "alice", false)
+	p.failN(t, clientAt(1), "alice@home", account.FailureCap-1)
+	untrusted, _ := record(t, p.mem, p.svc, "alice@home", false)
 	if me, err = p.svc.Me(t.Context(), localClient, pr); err != nil {
 		t.Fatalf("Me = %v", err)
 	}
@@ -57,7 +57,7 @@ func TestMeLocks(t *testing.T) {
 	if !slices.Equal(me.Methods.StepUp, []access.Method{access.MethodPassword}) {
 		t.Errorf("StepUp from a trusted device with the untrusted context locked = %v, want the password", me.Methods.StepUp)
 	}
-	seedLock(t, p.mem, p.svc, "alice", true, true)
+	seedLock(t, p.mem, p.svc, "alice@home", true, true)
 	if me, err = p.svc.Me(t.Context(), trusted, pr); err != nil {
 		t.Fatalf("Me = %v", err)
 	}
@@ -65,7 +65,7 @@ func TestMeLocks(t *testing.T) {
 	if !methodsEqual(me.Methods, want) {
 		t.Errorf("Me.Methods with both contexts locked = %+v, want %+v", me.Methods, want)
 	}
-	if rec, _ := record(t, p.mem, p.svc, "alice", false); rec != untrusted {
+	if rec, _ := record(t, p.mem, p.svc, "alice@home", false); rec != untrusted {
 		t.Errorf("record after Me = %+v, want %+v unchanged: Me writes nothing", rec, untrusted)
 	}
 	if got := p.events.all(); len(got) != signedIn {
@@ -96,7 +96,7 @@ func TestMeMethods(t *testing.T) {
 	t.Run("oidc_and_passkeys_on", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{edit: configured(&oidc.Provider{})})
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		m := me(t, f, u)
 		if !m.Methods.OIDCAvailable || !m.Methods.PasskeysAvailable || m.Methods.OIDCLinked || !m.CanLinkOIDC {
 			t.Errorf("Me of an unlinked user with OIDC and passkeys on = %+v, CanLinkOIDC %t; want both available, unlinked, linkable", m.Methods, m.CanLinkOIDC)
@@ -113,7 +113,7 @@ func TestMeMethods(t *testing.T) {
 	t.Run("oidc_resolves_nil", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{edit: configured(nil)})
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		m := me(t, f, u)
 		if m.Methods.OIDCAvailable || m.CanLinkOIDC || !m.Methods.PasskeysAvailable {
 			t.Errorf("Me with Config.OIDC resolving to nil = %+v, CanLinkOIDC %t; want OIDC unavailable, not linkable, passkeys on", m.Methods, m.CanLinkOIDC)
@@ -122,7 +122,7 @@ func TestMeMethods(t *testing.T) {
 	t.Run("passkeys_refused_page", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{edit: configured(nil)})
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		m, err := f.svc.Me(t.Context(), onPage(localClient, rejectedOrigin(t)), f.sessionPrincipal(t, u, time.Now()))
 		if err != nil || m.Methods.PasskeysAvailable {
 			t.Errorf("Me from a page the relying party refuses = %+v, %v; want passkeys unavailable, as a passkey begin there is refused", m.Methods, err)
@@ -133,7 +133,7 @@ func TestMeMethods(t *testing.T) {
 func TestMePasswordLoginDisabled(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{rules: func() account.Rules { return account.Rules{DisablePasswordLogin: true} }})
-	u := mustUser(t, f.mem, "alice", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 	me, err := f.svc.Me(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()))
 	if err != nil {
 		t.Fatalf("Me = %v", err)
@@ -146,7 +146,7 @@ func TestMePasswordLoginDisabled(t *testing.T) {
 func TestMeRefuses(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{})
-	u := mustUser(t, f.mem, "alice", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 	for name, pr := range map[string]access.Principal{
 		"key":    f.keyPrincipal(t, u, "read"),
 		"bypass": f.bypassPrincipal(t),
@@ -168,7 +168,7 @@ func TestMeCurrentSessionCapped(t *testing.T) {
 	t.Parallel()
 	timeouts := access.SessionTimeouts{Idle: 7 * 24 * time.Hour, Absolute: 30 * 24 * time.Hour}
 	f := newFixture(t, options{timeouts: func() access.SessionTimeouts { return timeouts }})
-	u := mustUser(t, f.mem, "alice", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 	now := time.Now()
 	sess := &access.Session{
 		ID: newSessionID(t), UserID: u.ID, AuthMethod: access.MethodPasskey,
@@ -218,7 +218,7 @@ func methodsEqual(a, b account.Methods) bool {
 func TestMeStepUp(t *testing.T) {
 	t.Parallel()
 	p := newPK(t, pwOptions{})
-	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	pr, _ := p.signedInVia(t, u, access.MethodPassword)
 	check := func(what string, want bool, beginErr error) {
 		t.Helper()

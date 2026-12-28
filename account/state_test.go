@@ -47,7 +47,7 @@ func stateFixture(t *testing.T, sc stateConfig) *fixture {
 	}
 	f := newFixture(t, o)
 	if sc.setupDone {
-		mustUser(t, f.mem, "root", access.RoleAdmin)
+		mustUser(t, f.mem, "root@home", access.RoleAdmin)
 	}
 	return f
 }
@@ -151,7 +151,7 @@ func TestStateOIDCProvider_RFC8266_2_3(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, options{edit: tc.edit})
-			mustUser(t, f.mem, "root", access.RoleAdmin) // setup done, so HTTPSRequired lists only methods
+			mustUser(t, f.mem, "root@home", access.RoleAdmin) // setup done, so HTTPSRequired lists only methods
 			st, err := f.svc.State(t.Context(), tc.client)
 			if err != nil {
 				t.Fatalf("State: %v", err)

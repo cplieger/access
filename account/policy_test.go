@@ -10,10 +10,10 @@ import (
 
 // policyUsers are the stored users the policy tables decide over.
 var (
-	adminA = access.User{ID: 1, Username: "a", Role: access.RoleAdmin, Enabled: true, Owner: true, PasswordHash: access.NewHash("$argon2id$a")}
-	adminB = access.User{ID: 2, Username: "b", Role: access.RoleAdmin, Enabled: true}
-	userU  = access.User{ID: 3, Username: "u", Role: access.RoleUser, Enabled: true}
-	userV  = access.User{ID: 4, Username: "v", Role: access.RoleUser, Enabled: false}
+	adminA = access.User{ID: 1, Username: "a@home", Role: access.RoleAdmin, Enabled: true, Owner: true, PasswordHash: access.NewHash("$argon2id$a")}
+	adminB = access.User{ID: 2, Username: "b@home", Role: access.RoleAdmin, Enabled: true}
+	userU  = access.User{ID: 3, Username: "u@home", Role: access.RoleUser, Enabled: true}
+	userV  = access.User{ID: 4, Username: "v@home", Role: access.RoleUser, Enabled: false}
 )
 
 // actorKinds are the kinds of actor every operation is tried with.

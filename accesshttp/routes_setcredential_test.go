@@ -119,8 +119,8 @@ func TestTemporaryReplacementIssuesNoSessionMounted(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, tc.opts)
-			e.createUser(t, "alice", access.RoleUser)
-			ticket, _ := e.temporaryTicket(t, "alice")
+			e.createUser(t, "alice@home", access.RoleUser)
+			ticket, _ := e.temporaryTicket(t, "alice@home")
 			w := tc.write(t, e, ticket)
 			set := credentialSetOnly(t, e, w)
 			if (set.RecoveryCode != "") != tc.code {
@@ -129,7 +129,7 @@ func TestTemporaryReplacementIssuesNoSessionMounted(t *testing.T) {
 			if c := w.Result().Cookies(); len(c) != 0 {
 				t.Errorf("the replacement set cookies %v, want none", c)
 			}
-			if ss, err := e.mem.SessionsByUserID(t.Context(), e.user(t, "alice").ID); err != nil || len(ss) != 0 {
+			if ss, err := e.mem.SessionsByUserID(t.Context(), e.user(t, "alice@home").ID); err != nil || len(ss) != 0 {
 				t.Errorf("alice holds %d sessions (%v), want none", len(ss), err)
 			}
 			var sets, successes int
@@ -137,7 +137,7 @@ func TestTemporaryReplacementIssuesNoSessionMounted(t *testing.T) {
 				switch ev.Kind {
 				case "login.credential_set":
 					sets++
-					if ev.Username != "alice" || ev.UserID != e.user(t, "alice").ID || ev.Success {
+					if ev.Username != "alice@home" || ev.UserID != e.user(t, "alice@home").ID || ev.Success {
 						t.Errorf("the replacement's event %+v, want alice's, not a success", ev)
 					}
 				case "login.success":
@@ -150,7 +150,7 @@ func TestTemporaryReplacementIssuesNoSessionMounted(t *testing.T) {
 			if tc.next == nil {
 				return
 			}
-			login := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice", Password: chosenPassword})))
+			login := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice@home", Password: chosenPassword})))
 			if !tc.next(signInOutcome(t, e, login)) {
 				t.Errorf("the new password's sign-in answers %s", login.Body.Bytes())
 			}
@@ -168,8 +168,8 @@ func TestLoginSetPassword(t *testing.T) {
 	t.Run("rule_on_pending_enrol", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, requireRule)
-		e.createUser(t, "alice", access.RoleUser)
-		ticket, _ := e.temporaryTicket(t, "alice")
+		e.createUser(t, "alice@home", access.RoleUser)
+		ticket, _ := e.temporaryTicket(t, "alice@home")
 		w := do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, chosenPassword))
 		out := signInOutcome(t, e, w)
 		if out.SignedIn != nil || out.Pending == nil || out.Pending.Next != account.NextEnrol || !slices.Equal(out.Pending.Methods, []PendingMethod{PendingPasskey}) || out.Pending.Ticket == ticket {
@@ -178,7 +178,7 @@ func TestLoginSetPassword(t *testing.T) {
 		if c := w.Result().Cookies(); len(c) != 0 {
 			t.Errorf("a pending answer set cookies %v, want none", c)
 		}
-		if !e.user(t, "alice").PasswordHash.IsZero() {
+		if !e.user(t, "alice@home").PasswordHash.IsZero() {
 			t.Errorf("alice holds a password before the enrolment finished")
 		}
 	})
@@ -186,8 +186,8 @@ func TestLoginSetPassword(t *testing.T) {
 	t.Run("is_temporary_password", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice", access.RoleUser)
-		ticket, issued := e.temporaryTicket(t, "alice")
+		e.createUser(t, "alice@home", access.RoleUser)
+		ticket, issued := e.temporaryTicket(t, "alice@home")
 		got := e.requireRefused(t, do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, issued.Reveal())), access.CodePasswordRejected)
 		if got.Reason != string(access.PasswordIsTemporary) {
 			t.Errorf("reason %q, want %q", got.Reason, access.PasswordIsTemporary)
@@ -199,8 +199,8 @@ func TestLoginSetPassword(t *testing.T) {
 	t.Run("password_login_disabled", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, with(passkeys, envOptions{rules: func(r *account.Rules) { r.DisablePasswordLogin = true }}))
-		e.createUser(t, "alice", access.RoleUser)
-		ticket, _ := e.temporaryTicket(t, "alice")
+		e.createUser(t, "alice@home", access.RoleUser)
+		ticket, _ := e.temporaryTicket(t, "alice@home")
 		e.requireRefused(t, do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, chosenPassword)), access.CodePasswordLoginDisabled)
 		id, options := e.begin(t, "authLoginSetPasskeyBegin", "", jsonBody(t, TicketRequest{Ticket: ticket}))
 		credentialSetOnly(t, e, do(e.route(t, "authLoginSetPasskeyFinish"), finish(e.route(t, "authLoginSetPasskeyFinish"), id, accesstest.NewPasskeyDevice(t).Register(options))))
@@ -217,8 +217,8 @@ func TestLoginSetPasskey(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, opts)
-			e.createUser(t, "alice", access.RoleUser)
-			ticket, _ := e.temporaryTicket(t, "alice")
+			e.createUser(t, "alice@home", access.RoleUser)
+			ticket, _ := e.temporaryTicket(t, "alice@home")
 			id, options := e.begin(t, "authLoginSetPasskeyBegin", "", jsonBody(t, TicketRequest{Ticket: ticket}))
 			rt := e.route(t, "authLoginSetPasskeyFinish")
 			w := do(rt, finish(rt, id, accesstest.NewPasskeyDevice(t).Register(options)))
@@ -228,7 +228,7 @@ func TestLoginSetPasskey(t *testing.T) {
 			if sessionCookieSet(e, w) {
 				t.Errorf("Set-Cookie %v, want no session cookie", w.Result().Cookies())
 			}
-			if pks, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID); err != nil || len(pks) != 1 {
+			if pks, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice@home").ID); err != nil || len(pks) != 1 {
 				t.Errorf("alice's passkeys %d (%v), want the registered one", len(pks), err)
 			}
 		})

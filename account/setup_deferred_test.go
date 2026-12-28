@@ -39,7 +39,7 @@ func TestDeferredSetupRechecksToken(t *testing.T) {
 			t.Parallel()
 			asked := &atomic.Bool{}
 			f := newSF(t, askedLater(ruleOn, asked), pwOptions{})
-			ticket := setupDraft(t, f, localClient, setupIn("owner"), access.MethodTOTP, access.MethodPasskey)
+			ticket := setupDraft(t, f, localClient, setupIn("owner@home"), access.MethodTOTP, access.MethodPasskey)
 			asked.Store(true)
 			if err := finish(t, f, ticket); !errors.Is(err, account.ErrSetupTokenRequired) {
 				t.Errorf("the draft's finish = %v, want ErrSetupTokenRequired", err)
@@ -62,7 +62,7 @@ func TestDeferredSetupRechecksToken(t *testing.T) {
 		r := ruleOn
 		r.SetupTokenRequired = nil
 		f := newSF(t, r, pwOptions{})
-		in := setupIn("owner")
+		in := setupIn("owner@home")
 		in.Token = setupToken(t, f.svc)
 		ticket := setupDraft(t, f, localClient, in, access.MethodTOTP, access.MethodPasskey)
 		if err := pendingEnrolTOTPRaw(t, f, localClient, ticket); err != nil {
@@ -77,7 +77,7 @@ func TestDeferredSetupRechecksToken(t *testing.T) {
 		r := regRules(account.RegistrationOpen, true)
 		r.SetupTokenRequired = nil
 		f := newRegSF(t, r, pwOptions{})
-		out, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("newcomer"))
+		out, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("newcomer@home"))
 		p := pending(t, account.LoginResult{Pending: out.Pending}, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
 		if err := pendingEnrolTOTPRaw(t, f, localClient, p.Ticket); err != nil {
 			t.Errorf("a registration draft's finish under a rule asking every setup a token = %v, want the account", err)
@@ -86,7 +86,7 @@ func TestDeferredSetupRechecksToken(t *testing.T) {
 	t.Run("rule_still_tokenless", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, askedLater(ruleOn, &atomic.Bool{}), pwOptions{})
-		ticket := setupDraft(t, f, localClient, setupIn("owner"), access.MethodTOTP, access.MethodPasskey)
+		ticket := setupDraft(t, f, localClient, setupIn("owner@home"), access.MethodTOTP, access.MethodPasskey)
 		if err := pendingEnrolTOTPRaw(t, f, localClient, ticket); err != nil {
 			t.Errorf("the draft's finish = %v, want the owner", err)
 		}

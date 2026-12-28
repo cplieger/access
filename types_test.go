@@ -264,7 +264,7 @@ func TestRecordPrinting(t *testing.T) {
 // passkey's user handle, which opens nothing, and a TOTP record's sealed
 // secret, which opens only under the Sealer's key.
 var recordFields = []string{
-	"access.User.Username", "access.User.Email", "access.User.DisplayName", "access.User.Role",
+	"access.User.Username", "access.User.DisplayName", "access.User.Role",
 	"access.User.WebAuthnHandle", "access.OIDCIdentity.Issuer", "access.OIDCIdentity.Subject",
 	"access.Session.ID", "access.Session.AuthMethod", "access.Session.UserAgent",
 	"access.Session.Label", "access.Session.LastIP",

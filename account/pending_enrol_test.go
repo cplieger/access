@@ -37,10 +37,10 @@ func storeKnownRecoveryCode(t testing.TB, f *sfFixture, u *access.User) {
 // record's secret.
 func recoveryTicket(t *testing.T, f *sfFixture, c account.Client) (*access.User, access.Secret, []byte) {
 	t.Helper()
-	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	secret := sealTOTP(t, f.mem, f.sealer, u)
 	storeKnownRecoveryCode(t, f, u)
-	out, err := f.step1(t.Context(), c, "alice", goodPassword)
+	out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
 	return u, pending(t, out, err, account.NextSecondFactor, access.MethodTOTP, access.MethodRecoveryCode).Ticket, secret
 }
 
@@ -132,7 +132,7 @@ func TestSignInWithRecoveryCode(t *testing.T) {
 		if sessions, _ := f.mem.SessionsByUserID(t.Context(), u.ID); len(sessions) != 0 {
 			t.Errorf("the step created %d sessions, want none", len(sessions))
 		}
-		if rec, found := recoveryFailures(t, f, "alice", false); found {
+		if rec, found := recoveryFailures(t, f, "alice@home", false); found {
 			t.Errorf("recovery-code failure record after a match = %+v, want none", rec)
 		}
 		if n := len(eventsOf(f.events, account.EventRecoveryCodeUsed)); n != 0 {
@@ -158,7 +158,7 @@ func TestSignInWithRecoveryCode(t *testing.T) {
 	t.Run("normalises_look_alikes", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		sealTOTP(t, f.mem, f.sealer, u)
 		h, err := f.hasher.Hash(t.Context(), "0011K3M9QW2XZ8R4")
 		if err != nil {
@@ -167,7 +167,7 @@ func TestSignInWithRecoveryCode(t *testing.T) {
 		if err := f.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: u.ID, Hash: h}); err != nil {
 			t.Fatalf("SetRecoveryCode: %v", err)
 		}
-		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+		out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP, access.MethodRecoveryCode).Ticket
 		out, err = f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, "oOiL-k3m9-qw2x-z8r4")
 		recovered(t, out, err, access.MethodTOTP, access.MethodPasskey)
@@ -193,7 +193,7 @@ func TestSignInWithRecoveryCode(t *testing.T) {
 			if !errors.As(err, &me) || me.Field != "code" {
 				t.Fatalf("SignInWithRecoveryCode(%q) = %v, want a MalformedError on code", typed, err)
 			}
-			if _, found := recoveryFailures(t, f, "alice", false); found {
+			if _, found := recoveryFailures(t, f, "alice@home", false); found {
 				t.Error("a malformed code was counted")
 			}
 			if !live(f, ticket) {
@@ -218,7 +218,7 @@ func TestSignInWithRecoveryCode(t *testing.T) {
 		if !live(f, ticket) {
 			t.Fatal("a wrong code ended the ticket")
 		}
-		if rec, _ := recoveryFailures(t, f, "alice", false); rec.Count != 2 {
+		if rec, _ := recoveryFailures(t, f, "alice@home", false); rec.Count != 2 {
 			t.Errorf("recovery-code failure count = %d, want 2", rec.Count)
 		}
 		evs := eventsOf(f.events, account.EventSecondFactorFailed)
@@ -234,7 +234,7 @@ func TestSignInWithRecoveryCode(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		_, ticket, _ := recoveryTicket(t, f, clientAt(1))
-		name := account.FailureName(f.svc, "alice")
+		name := account.FailureName(f.svc, "alice@home")
 		for _, rec := range []account.FailureCount{
 			{Name: name, Method: access.MethodRecoveryCode, Count: account.FailureCap - 1},
 			{Name: name, Method: access.MethodRecoveryCode, Trusted: true, Count: 5},
@@ -245,15 +245,15 @@ func TestSignInWithRecoveryCode(t *testing.T) {
 		}
 		out, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
 		recovered(t, out, err, access.MethodTOTP, access.MethodPasskey)
-		if rec, found := recoveryFailures(t, f, "alice", false); found {
+		if rec, found := recoveryFailures(t, f, "alice@home", false); found {
 			t.Errorf("the step's own count after a match = %+v, want none", rec)
 		}
-		if rec, _ := recoveryFailures(t, f, "alice", true); rec.Count != 5 || rec.Locked {
+		if rec, _ := recoveryFailures(t, f, "alice@home", true); rec.Count != 5 || rec.Locked {
 			t.Errorf("the other trust context's record = %+v, want its count of 5 kept", rec)
 		}
 		out, err = f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), again(t, f, clientAt(1)), knownRecoveryShown)
 		recovered(t, out, err, access.MethodTOTP, access.MethodPasskey)
-		if rec, found := recoveryFailures(t, f, "alice", false); found {
+		if rec, found := recoveryFailures(t, f, "alice@home", false); found {
 			t.Errorf("the count after the abandoned recovery's retry = %+v, want none", rec)
 		}
 	})
@@ -269,7 +269,7 @@ func TestSignInWithRecoveryCode(t *testing.T) {
 		if !errors.Is(err, access.ErrAuthBackend) || out.Pending != nil {
 			t.Fatalf("SignInWithRecoveryCode with a failing clear = %+v, %v; want no ticket and access.ErrAuthBackend", out, err)
 		}
-		if rec, _ := recoveryFailures(t, f, "alice", false); rec.Count != 1 {
+		if rec, _ := recoveryFailures(t, f, "alice@home", false); rec.Count != 1 {
 			t.Errorf("recovery-code failure count = %d, want the committed 1", rec.Count)
 		}
 	})
@@ -293,7 +293,7 @@ func TestSignInWithRecoveryCode(t *testing.T) {
 		if live(f, ticket) {
 			t.Error("the ticket outlived its replaced code")
 		}
-		if rec, _ := recoveryFailures(t, f, "alice", false); rec.Count != 1 {
+		if rec, _ := recoveryFailures(t, f, "alice@home", false); rec.Count != 1 {
 			t.Errorf("recovery-code failure count = %d, want the committed 1", rec.Count)
 		}
 	})
@@ -301,7 +301,7 @@ func TestSignInWithRecoveryCode(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		_, ticket, _ := recoveryTicket(t, f, clientAt(1))
-		ref := account.FailureRef{Name: account.FailureName(f.svc, "alice"), Method: access.MethodRecoveryCode}
+		ref := account.FailureRef{Name: account.FailureName(f.svc, "alice@home"), Method: access.MethodRecoveryCode}
 		if err := f.mem.PutAuthFailure(t.Context(), account.FailureCount{FailureRef: ref, Count: account.FailureCap, Locked: true}); err != nil {
 			t.Fatalf("PutAuthFailure: %v", err)
 		}
@@ -339,10 +339,10 @@ func TestSignInWithRecoveryCode(t *testing.T) {
 	t.Run("disable_totp_enrols_a_passkey", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		f.enrol(t, u, accesstest.NewPasskeyDevice(t))
 		storeKnownRecoveryCode(t, f, u)
-		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+		out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode).Ticket
 		out, err = f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
 		recovered(t, out, err, access.MethodPasskey)
@@ -403,7 +403,7 @@ func TestRecoveryCompletes(t *testing.T) {
 		if live(f, next) {
 			t.Error("the enrolment ticket outlived its sign-in")
 		}
-		if _, found := recoveryFailures(t, f, "alice", false); found {
+		if _, found := recoveryFailures(t, f, "alice@home", false); found {
 			t.Error("the recovery left the recovery code's failure record")
 		}
 		removed := eventsOf(f.events, account.EventTOTPRemoved)
@@ -510,10 +510,10 @@ func TestPendingEnrolment(t *testing.T) {
 	t.Parallel()
 	enrolTicket := func(t *testing.T, f *sfFixture) (*access.User, access.Secret) {
 		t.Helper()
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		c := clientAt(1)
-		c.Device = f.knownDevice("alice")
-		out, err := f.step1(t.Context(), c, "alice", goodPassword)
+		c.Device = f.knownDevice("alice@home")
+		out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
 		p := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
 		if p.Recovered {
 			t.Fatal("a first enrolment is marked recovered")
@@ -705,17 +705,17 @@ func TestRecoveryCodeFullList(t *testing.T) {
 	t.Run("step_1_refused_keeps_the_code", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		sealTOTP(t, f.mem, f.sealer, u)
 		storeKnownRecoveryCode(t, f, u)
 		cache := account.PendingOf(f.svc)
 		cache.SetMax(account.PurposeSignIn, 1)
 		mustPut(t, cache, account.PurposeSignIn, access.User{ID: other}, time.Now())
-		if _, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword); !isRefused(err) {
+		if _, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword); !isRefused(err) {
 			t.Fatalf("step 1 with the list full = %v, want refused", err)
 		}
 		cache.DropUser(other)
-		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+		out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP, access.MethodRecoveryCode).Ticket
 		out, err = f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
 		p := recovered(t, out, err, access.MethodTOTP, access.MethodPasskey)

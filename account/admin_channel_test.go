@@ -60,12 +60,12 @@ func TestRecoveryVerbsOutOfBandOnly(t *testing.T) {
 				t.Parallel()
 				fs := newFaultStore()
 				f := newSF(t, account.Rules{Scopes: keyRules().Scopes}, pwOptions{options: keyOptions(options{store: fs}, pol.policy)})
-				root := passwordUser(t, f.mem, f.hasher, "root", goodPassword)
+				root := passwordUser(t, f.mem, f.hasher, "root@home", goodPassword)
 				root.Role, root.Owner = access.RoleAdmin, true
 				if err := f.mem.UpdateUser(t.Context(), root); err != nil {
 					t.Fatalf("UpdateUser(root): %v", err)
 				}
-				alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+				alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 				verb.arrange(t, f, alice)
 				verb.arrange(t, f, root)
 				for who, p := range map[string]access.Principal{
@@ -95,8 +95,8 @@ func TestRecoveryVerbsOutOfBandOnly(t *testing.T) {
 	// itself.
 	for _, op := range []account.Operation{account.OpSetTemporaryPassword, account.OpResetSecondFactor} {
 		for name, pol := range map[string]account.Policy{"role": account.RolePolicy{}, "single_owner": account.SingleOwnerPolicy{}} {
-			admin := &access.User{ID: 1, Username: "root", Role: access.RoleAdmin, Enabled: true, Owner: true}
-			target := &access.User{ID: 2, Username: "alice", Role: access.RoleUser, Enabled: true}
+			admin := &access.User{ID: 1, Username: "root@home", Role: access.RoleAdmin, Enabled: true, Owner: true}
+			target := &access.User{ID: 2, Username: "alice@home", Role: access.RoleUser, Enabled: true}
 			d := account.Decision{Op: op, Actor: account.As(access.Principal{User: admin}), Target: target, Users: []access.User{*admin, *target}}
 			if err := pol.Authorize(t.Context(), d); reason(err) != account.ReasonOutOfBandOnly {
 				t.Errorf("%s policy on %s by an admin = %v, want out_of_band_only", name, op, err)
@@ -116,8 +116,8 @@ func TestAdminUnlinkKeepsLastMethod(t *testing.T) {
 	setup := func(t *testing.T) (*oidcFixture, *access.User, *access.User) {
 		t.Helper()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{options: keyOptions(options{}, nil)})
-		root := passwordOwner(t, f.pwFixture, "root")
-		alice := passwordUser(t, f.mem, nil, "alice", "")
+		root := passwordOwner(t, f.pwFixture, "root@home")
+		alice := passwordUser(t, f.mem, nil, "alice@home", "")
 		linkIdentity(t, f.mem, alice, f.rig.identity())
 		return f, root, storedUser(t, f.mem, alice.ID)
 	}
@@ -183,8 +183,8 @@ func TestAdmitsSecurityLog(t *testing.T) {
 	t.Parallel()
 	fs := newFaultStore()
 	f := newFixture(t, keyOptions(options{store: fs}, nil))
-	root := mustOwner(t, f.mem, "root")
-	alice := mustUser(t, f.mem, "alice", access.RoleUser)
+	root := mustOwner(t, f.mem, "root@home")
+	alice := mustUser(t, f.mem, "alice@home", access.RoleUser)
 	stepped := func(t *testing.T) access.Principal {
 		t.Helper()
 		now := time.Now()

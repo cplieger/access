@@ -21,7 +21,7 @@ func TestAuditRefusalCarriesIP(t *testing.T) {
 		cookies                         []*http.Cookie
 	}{
 		{"guard_refusal", "authStepUpPassword", "stepup.failure", "session_unknown", jsonBody(t, PasswordRequest{Password: testPassword}), []*http.Cookie{e.cookie(access.NewSecret("no-such-session"))}},
-		{"operation_refusal", "authLoginPassword", "login.failure", "invalid_credentials", jsonBody(t, LoginRequest{Username: "nobody", Password: testPassword}), nil},
+		{"operation_refusal", "authLoginPassword", "login.failure", "invalid_credentials", jsonBody(t, LoginRequest{Username: "nobody@home", Password: testPassword}), nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -38,14 +38,14 @@ func TestAuditRefusalCarriesIP(t *testing.T) {
 
 func TestAuditNoRawText(t *testing.T) {
 	e := newEnv(t, envOptions{})
-	e.createUser(t, "alice", access.RoleUser)
+	e.createUser(t, "alice@home", access.RoleUser)
 	agent := "Agent/" + strings.Repeat("u", 1<<20)
 	rt := e.route(t, "authLoginPassword")
 	cases := []struct {
 		name, username, wantUsername string
 	}{
 		{"refused_username", "bad\x00name-raw", ""},
-		{"wrong_password", "Alice", "alice"},
+		{"wrong_password", "Alice@Home", "alice@home"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -74,8 +74,8 @@ func TestAuditNoRawText(t *testing.T) {
 // beside its user, so the record ties the attempt to one sign-in.
 func TestAuditRefusalNamesSession(t *testing.T) {
 	e := newEnv(t, envOptions{})
-	e.createUser(t, "alice", access.RoleUser)
-	cookie := e.sessionCookie(t, "alice")
+	e.createUser(t, "alice@home", access.RoleUser)
+	cookie := e.sessionCookie(t, "alice@home")
 	s, found, err := e.mem.SessionByHash(t.Context(), access.SessionHash(cookie.Value))
 	if err != nil || !found {
 		t.Fatalf("SessionByHash = %v, %t", err, found)
@@ -107,13 +107,13 @@ func (lockedAccount) StepUpPassword(context.Context, account.Client, access.Prin
 
 func TestAuditInternalReason(t *testing.T) {
 	e := newEnv(t, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { return lockedAccount{s} }})
-	e.createUser(t, "alice", access.RoleUser)
-	session := e.sessionCookie(t, "alice")
+	e.createUser(t, "alice@home", access.RoleUser)
+	session := e.sessionCookie(t, "alice@home")
 	cases := []struct {
 		name, route, kind, body string
 		cookie                  *http.Cookie
 	}{
-		{"login", "authLoginPassword", "login.failure", jsonBody(t, LoginRequest{Username: "alice", Password: testPassword}), nil},
+		{"login", "authLoginPassword", "login.failure", jsonBody(t, LoginRequest{Username: "alice@home", Password: testPassword}), nil},
 		{"step_up", "authStepUpPassword", "stepup.failure", jsonBody(t, PasswordRequest{Password: testPassword}), session},
 	}
 	for _, tc := range cases {
@@ -274,8 +274,8 @@ func TestAuditTableCoversEveryRoute(t *testing.T) {
 func TestExpiredKeyEventNamesTheKey(t *testing.T) {
 	minted := time.Now().Add(-time.Hour)
 	e := newEnv(t, with(allScopes, envOptions{edit: func(c *account.Config) { c.Now = func() time.Time { return minted } }}))
-	e.createUser(t, "root", access.RoleAdmin)
-	key := e.mintKey(t, "root", account.NewKey{Label: "reader", Scopes: []string{scopeAdminName}, ExpiresIn: time.Minute})
+	e.createUser(t, "root@home", access.RoleAdmin)
+	key := e.mintKey(t, "root@home", account.NewKey{Label: "reader", Scopes: []string{scopeAdminName}, ExpiresIn: time.Minute})
 	rt := e.route(t, "authAdminKeys")
 	before := len(e.audits.all())
 	if w := do(rt, withBearer(request(rt, ""), key.Plaintext)); w.Code != http.StatusUnauthorized {
@@ -295,8 +295,8 @@ func TestExpiredKeyEventNamesTheKey(t *testing.T) {
 // and a stale session are recorded.
 func TestRefusalBeforeCredentialNotAudited(t *testing.T) {
 	e := newEnv(t, envOptions{})
-	e.createUser(t, "alice", access.RoleUser)
-	session, stale := e.sessionCookie(t, "alice"), e.cookie(access.NewSecret("no-such-session"))
+	e.createUser(t, "alice@home", access.RoleUser)
+	session, stale := e.sessionCookie(t, "alice@home"), e.cookie(access.NewSecret("no-such-session"))
 	type refusal struct {
 		name    string
 		edit    func(*http.Request)
@@ -308,7 +308,7 @@ func TestRefusalBeforeCredentialNotAudited(t *testing.T) {
 			public, hasBody := rt.Class == ClassPublic, bodyLimit(specNamed(t, rt.Name)) > 0
 			cases := []refusal{{"wrong_method", func(r *http.Request) { r.Method = http.MethodPatch }, access.CodeMethodNotAllowed, false}}
 			if rt.Name != "authState" {
-				cases = append(cases, refusal{"plain", func(r *http.Request) { r.TLS = nil; r.AddCookie(session) }, access.CodeHTTPSRequired, false})
+				cases = append(cases, refusal{"plain@home", func(r *http.Request) { r.TLS = nil; r.AddCookie(session) }, access.CodeHTTPSRequired, false})
 			}
 			if rt.Method != http.MethodGet {
 				cases = append(cases, refusal{"cross_origin", func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site"); r.AddCookie(session) }, access.CodeCrossOrigin, false})

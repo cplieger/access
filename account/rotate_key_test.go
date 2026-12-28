@@ -38,8 +38,8 @@ func newRotWorld(t *testing.T, rules func(*account.Rules)) rotWorld {
 		return r
 	}}
 	w.f = newFixture(t, keyOptions(o, w.pol))
-	mustOwner(t, w.f.mem, "root")
-	w.alice = mustUser(t, w.f.mem, "alice", access.RoleUser)
+	mustOwner(t, w.f.mem, "root@home")
+	w.alice = mustUser(t, w.f.mem, "alice@home", access.RoleUser)
 	w.sess = w.f.sessionPrincipal(t, w.alice, time.Now())
 	w.key = w.create(t, w.alice, "Deploy")
 	if _, err := w.f.bearer(t, w.key.Plaintext); err != nil {
@@ -286,7 +286,7 @@ func TestRotateAPIKey(t *testing.T) {
 	t.Run("no_enumeration", func(t *testing.T) {
 		t.Parallel()
 		w := newRotWorld(t, nil)
-		bob := mustUser(t, w.f.mem, "bob", access.RoleAdmin)
+		bob := mustUser(t, w.f.mem, "bob@home", access.RoleAdmin)
 		bobSess := w.f.sessionPrincipal(t, bob, time.Now())
 		w.pol.arm("")
 		_, other := w.f.svc.RotateAPIKey(t.Context(), account.As(bobSess), w.key.Key.ID)
@@ -559,8 +559,8 @@ func TestRotateAPIKeyConcurrent(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			f := newFixture(t, keyOptions(options{}, nil))
-			mustOwner(t, f.mem, "root")
-			alice := mustUser(t, f.mem, "alice", access.RoleUser)
+			mustOwner(t, f.mem, "root@home")
+			alice := mustUser(t, f.mem, "alice@home", access.RoleUser)
 			created, err := f.svc.CreateAPIKey(t.Context(), account.OutOfBand("cli"), alice.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
 			if err != nil {
 				t.Fatalf("CreateAPIKey = %v", err)

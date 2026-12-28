@@ -31,8 +31,8 @@ func eachRule(t *testing.T, fn func(t *testing.T, r account.Rules)) {
 func keepFixture(t *testing.T, r account.Rules) (*sfFixture, *access.User, []byte) {
 	t.Helper()
 	f := newSF(t, r, pwOptions{})
-	mustOwner(t, f.mem, "root")
-	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	mustOwner(t, f.mem, "root@home")
+	alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	return f, alice, sealTOTP(t, f.mem, f.sealer, alice)
 }
 
@@ -60,7 +60,7 @@ func TestTemporaryPasswordEndsPasswordLock(t *testing.T) {
 		storeKnownRecoveryCode(t, f, alice)
 		lockPassword(t, f.mem, f.svc, alice, false)
 		lockPassword(t, f.mem, f.svc, alice, true)
-		if _, err := f.login(t.Context(), clientAt(1), "alice", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := f.login(t.Context(), clientAt(1), "alice@home", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("the locked password = %v, want ErrInvalidCredentials", err)
 		}
 		mark := len(f.events.all())
@@ -72,7 +72,7 @@ func TestTemporaryPasswordEndsPasswordLock(t *testing.T) {
 			t.Error("the issue kept the locked password")
 		}
 		for _, trusted := range []bool{false, true} {
-			if rec, found := record(t, f.mem, f.svc, "alice", trusted); found {
+			if rec, found := record(t, f.mem, f.svc, "alice@home", trusted); found {
 				t.Errorf("the password record (trusted %t) = %+v, want the issue to delete it", trusted, rec)
 			}
 		}
@@ -83,7 +83,7 @@ func TestTemporaryPasswordEndsPasswordLock(t *testing.T) {
 			t.Errorf("the recovery code after the issue = %t, %v; want kept", found, err)
 		}
 
-		out, err := f.step1(t.Context(), clientAt(2), "alice", temp)
+		out, err := f.step1(t.Context(), clientAt(2), "alice@home", temp)
 		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP, access.MethodRecoveryCode).Ticket
 		out, err = f.svc.SignInWithCode(t.Context(), clientAt(2), ticket, codeAt(secret, f.now()))
 		set := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
@@ -98,7 +98,7 @@ func TestTemporaryPasswordEndsPasswordLock(t *testing.T) {
 			t.Error("the replacement deleted the authenticator app")
 		}
 
-		out, err = f.step1(t.Context(), clientAt(3), "alice", chosenPassword)
+		out, err = f.step1(t.Context(), clientAt(3), "alice@home", chosenPassword)
 		ticket = pending(t, out, err, account.NextSecondFactor, access.MethodTOTP, access.MethodRecoveryCode).Ticket
 		out, err = f.svc.SignInWithCode(t.Context(), clientAt(3), ticket, codeAt(secret, f.nextStep()))
 		requireSignedIn(t, out, err, alice.ID)
@@ -115,9 +115,9 @@ func TestTemporaryPasswordAsksTheKeptFactor(t *testing.T) {
 	eachRule(t, func(t *testing.T, r account.Rules) {
 		f, alice, secret := keepFixture(t, r)
 		c := clientAt(1)
-		c.Device = f.knownDevice("alice")
+		c.Device = f.knownDevice("alice@home")
 		temp := unlock(t, f, alice)
-		out, err := f.step1(t.Context(), c, "alice", temp)
+		out, err := f.step1(t.Context(), c, "alice@home", temp)
 		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
 		if _, err := f.svc.SetCredentialPassword(t.Context(), c, ticket, access.NewSecret(chosenPassword)); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("SetCredentialPassword on the second-factor ticket = %v, want access.ErrTokenInvalid", err)
@@ -146,7 +146,7 @@ func TestTemporaryPasswordTakesTheRecoveryCode(t *testing.T) {
 		storeKnownRecoveryCode(t, f, alice)
 		temp := unlock(t, f, alice)
 		c := clientAt(1)
-		out, err := f.step1(t.Context(), c, "alice", temp)
+		out, err := f.step1(t.Context(), c, "alice@home", temp)
 		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP, access.MethodRecoveryCode).Ticket
 		out, err = f.svc.SignInWithRecoveryCode(t.Context(), c, ticket, knownRecoveryShown)
 		set := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
@@ -167,7 +167,7 @@ func TestTemporaryPasswordTakesTheRecoveryCode(t *testing.T) {
 		if err != nil || res.CredentialSet == nil || !res.SignedIn.Token.IsZero() {
 			t.Fatalf("PendingTOTPFinish = %+v, %v; want the credential set with no session", res, err)
 		}
-		out, err = f.step1(t.Context(), clientAt(2), "alice", chosenPassword)
+		out, err = f.step1(t.Context(), clientAt(2), "alice@home", chosenPassword)
 		ticket = pending(t, out, err, account.NextSecondFactor, access.MethodTOTP, access.MethodRecoveryCode).Ticket
 		if _, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(2), ticket, knownRecoveryShown); codeReason(err) != account.ReasonCodeInvalid {
 			t.Errorf("the spent recovery code = %v, want code_invalid", err)
@@ -192,7 +192,7 @@ func TestTemporaryPasswordTakesTheRecoveryCodeThenAPasskey(t *testing.T) {
 		storeKnownRecoveryCode(t, f, alice)
 		temp := unlock(t, f, alice)
 		c := clientAt(1)
-		out, err := f.step1(t.Context(), c, "alice", temp)
+		out, err := f.step1(t.Context(), c, "alice@home", temp)
 		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP, access.MethodRecoveryCode).Ticket
 		out, err = f.svc.SignInWithRecoveryCode(t.Context(), c, ticket, knownRecoveryShown)
 		set := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
@@ -222,12 +222,12 @@ func TestTemporaryPasswordKeepsTOTPLock(t *testing.T) {
 	t.Parallel()
 	eachRule(t, func(t *testing.T, r account.Rules) {
 		f, alice, secret := keepFixture(t, r)
-		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap, Locked: true, LockedAt: time.Now().Truncate(time.Millisecond)}, "alice")
+		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap, Locked: true, LockedAt: time.Now().Truncate(time.Millisecond)}, "alice@home")
 		temp := unlock(t, f, alice)
-		if rec, found := totpFailures(t, f.mem, f.svc, "alice", false); !found || !rec.Locked {
+		if rec, found := totpFailures(t, f.mem, f.svc, "alice@home", false); !found || !rec.Locked {
 			t.Fatalf("the TOTP record after the issue = %+v, %t; want it locked", rec, found)
 		}
-		out, err := f.step1(t.Context(), clientAt(1), "alice", temp)
+		out, err := f.step1(t.Context(), clientAt(1), "alice@home", temp)
 		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeAt(secret, f.now())); codeReason(err) != account.ReasonMethodLocked {
 			t.Errorf("a right code on the locked authenticator app = %v, want method_locked", err)
@@ -262,8 +262,8 @@ func TestTemporaryPasswordAsksAKeptPasskey(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, secondFactorRule(tc.rule), pwOptions{})
-			mustOwner(t, f.mem, "root")
-			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			mustOwner(t, f.mem, "root@home")
+			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			dev := accesstest.NewPasskeyDevice(t)
 			f.enrol(t, alice, dev)
 			if tc.totp {
@@ -286,7 +286,7 @@ func TestTemporaryPasswordAsksAKeptPasskey(t *testing.T) {
 				t.Fatalf("alice's passkeys after the issue = %d, %v; want %d", len(pks), err, want)
 			}
 			c := clientAt(1)
-			out, err := f.step1(t.Context(), c, "alice", issued.Password.Reveal())
+			out, err := f.step1(t.Context(), c, "alice@home", issued.Password.Reveal())
 			if tc.want == nil {
 				pending(t, out, err, account.NextSetCredential, access.MethodPassword, pk)
 				return
@@ -328,13 +328,13 @@ func TestTemporaryPasswordIsNotSpentForNothing(t *testing.T) {
 	temp := unlock(t, f, alice)
 	c := clientAt(1)
 	c.Host, c.Origin = "192.0.2.10", access.Origin{}
-	if _, err := f.svc.PasswordLogin(t.Context(), c, account.Credentials{Username: "alice", Password: access.NewSecret(temp)}); !errors.Is(err, account.ErrNoUsableMethod) {
+	if _, err := f.svc.PasswordLogin(t.Context(), c, account.Credentials{Username: "alice@home", Password: access.NewSecret(temp)}); !errors.Is(err, account.ErrNoUsableMethod) {
 		t.Fatalf("the temporary password at an IP address = %v, want ErrNoUsableMethod", err)
 	}
 	if _, found := tempRecord(t, f.mem, alice.ID); !found {
 		t.Error("the refused step spent the temporary password")
 	}
-	out, err := f.step1(t.Context(), clientAt(1), "alice", temp)
+	out, err := f.step1(t.Context(), clientAt(1), "alice@home", temp)
 	pending(t, out, err, account.NextSecondFactor, access.MethodTOTP)
 }
 
@@ -368,7 +368,7 @@ func TestTemporaryPasswordRefusesAStuckFactor(t *testing.T) {
 	eachRule(t, func(t *testing.T, r account.Rules) {
 		f, alice, _ := keepFixture(t, r)
 		for _, trusted := range []bool{false, true} {
-			storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Trusted: trusted, Count: account.FailureCap, Locked: true, LockedAt: time.Now().Truncate(time.Millisecond)}, "alice")
+			storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Trusted: trusted, Count: account.FailureCap, Locked: true, LockedAt: time.Now().Truncate(time.Millisecond)}, "alice@home")
 		}
 		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, keepOpts); !errors.Is(err, account.ErrSecondFactorUnusable) {
 			t.Fatalf("SetTemporaryPassword over a locked app = %v, want ErrSecondFactorUnusable", err)
@@ -380,7 +380,7 @@ func TestTemporaryPasswordRefusesAStuckFactor(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SetTemporaryPassword with the reset = %v", err)
 		}
-		out, err := f.step1(t.Context(), clientAt(1), "alice", issued.Password.Reveal())
+		out, err := f.step1(t.Context(), clientAt(1), "alice@home", issued.Password.Reveal())
 		pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
 	})
 }
@@ -395,11 +395,11 @@ func TestTemporaryPasswordTicketEndsWhenAFactorIsAsked(t *testing.T) {
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, secondFactorRule(false), pwOptions{})
-			mustOwner(t, f.mem, "root")
-			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			mustOwner(t, f.mem, "root@home")
+			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			f.enrol(t, alice, accesstest.NewPasskeyDevice(t))
 			temp := unlock(t, f, alice)
-			out, err := f.step1(t.Context(), clientAt(1), "alice", temp)
+			out, err := f.step1(t.Context(), clientAt(1), "alice@home", temp)
 			set := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
 			f.set(secondFactorRule(true))
 			if how == "password" {

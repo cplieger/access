@@ -59,8 +59,8 @@ func TestOIDCCallbackStrictParameters(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		var tokens atomic.Int32
 		idp := e.useIdPThrough(t, nil, countingTokens(&tokens))
-		e.createUser(t, "alice", access.RoleUser)
-		e.linkUser(t, "alice", idpIdentity(testIssuer))
+		e.createUser(t, "alice@home", access.RoleUser)
+		e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 		b := newBrowser(t)
 		v := authorize(t, idp, e.startSignIn(t, b, "/home")).URL.Query()
 		if !v.Has("code") || !v.Has("state") || !v.Has("iss") {
@@ -133,14 +133,14 @@ func TestOIDCCallbackStrictParameters(t *testing.T) {
 			e := newEnv(t, envOptions{})
 			var tokens atomic.Int32
 			idp := e.useIdPThrough(t, nil, countingTokens(&tokens))
-			b := e.signedInBrowser(t, "alice")
+			b := e.signedInBrowser(t, "alice@home")
 			if tc.linked {
-				e.linkUser(t, "alice", idpIdentity(testIssuer))
+				e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 			}
 			v := authorize(t, idp, e.startSession(t, b, tc.route, tc.target)).URL.Query()
 			w := e.callback(t, b, get(e.route(t, "authOIDCCallback"), v.Encode()+"&"+tc.repeat+"="+url.QueryEscape(v.Get(tc.repeat))))
 			refused(t, e, &tokens, w, tc.target+"?auth_error=auth_oidc_failed", tc.repeat != "state")
-			if got := e.user(t, "alice").OIDC; tc.linked != (got == idpIdentity(testIssuer)) {
+			if got := e.user(t, "alice@home").OIDC; tc.linked != (got == idpIdentity(testIssuer)) {
 				t.Errorf("alice linked to %+v after the refused callback", got)
 			}
 		})

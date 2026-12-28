@@ -29,12 +29,12 @@ var (
 	keyIssuing = map[string]retiringRequest{
 		"authKeyCreate": {body: func(t testing.TB) string { return keyBody(t, "child", scopeKeysName) }},
 		"authAdminUserCreate": {body: func(t testing.TB) string {
-			return jsonBody(t, NewUserRequest{Username: "carol"})
+			return jsonBody(t, NewUserRequest{Username: "carol@home"})
 		}},
-		"authAdminInvite": {body: literal(`{"username":"invitee","role":"user"}`)},
+		"authAdminInvite": {body: literal(`{"username":"invitee@home","role":"user"}`)},
 		// Its disable and role-only bodies stay open: account's TestGuardRetiringKeyDisableAllowed.
-		"authAdminUserUpdate": {target: "dave", body: literal(`{"enabled":true}`)},
-		"authAdminOIDCUnlink": {target: "alice", body: literal("")},
+		"authAdminUserUpdate": {target: "dave@home", body: literal(`{"enabled":true}`)},
+		"authAdminOIDCUnlink": {target: "alice@home", body: literal("")},
 	}
 	keyGrantsNothing = map[string]string{
 		"authAdminUserDelete":   "deleting an account leaves no way in",
@@ -89,16 +89,16 @@ func TestRetiringKeyIssuesNothing(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, allScopes)
 			e.rootSession(t)
-			e.createUser(t, "dave", access.RoleUser)
-			dave := e.user(t, "dave")
+			e.createUser(t, "dave@home", access.RoleUser)
+			dave := e.user(t, "dave@home")
 			dave.Enabled = false
 			if err := e.mem.UpdateUser(t.Context(), dave); err != nil {
 				t.Fatalf("disable dave: %v", err)
 			}
-			if err := e.mem.SetTOTP(t.Context(), access.TOTP{UserID: e.user(t, "alice").ID, Sealed: "sealed", CreatedAt: time.Now()}); err != nil {
+			if err := e.mem.SetTOTP(t.Context(), access.TOTP{UserID: e.user(t, "alice@home").ID, Sealed: "sealed", CreatedAt: time.Now()}); err != nil {
 				t.Fatalf("SetTOTP: %v", err)
 			}
-			key := e.mintKey(t, "root", account.NewKey{Label: "ops", Scopes: []string{scopeAdminName, scopeUsersName, scopeKeysName}})
+			key := e.mintKey(t, "root@home", account.NewKey{Label: "ops", Scopes: []string{scopeAdminName, scopeUsersName, scopeKeysName}})
 			if _, err := e.svc.RotateAPIKey(t.Context(), account.OutOfBand("test"), key.Key.ID); err != nil {
 				t.Fatalf("RotateAPIKey: %v", err)
 			}

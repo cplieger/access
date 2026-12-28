@@ -61,8 +61,8 @@ func TestUniformHashPermit(t *testing.T) {
 			t.Fatalf("NewHashBudget: %v", err)
 		}
 		p := newPW(t, pwOptions{budget: budget, wait: 50 * time.Millisecond})
-		passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		bob := passwordUser(t, p.mem, nil, "bob", "")
+		passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+		bob := passwordUser(t, p.mem, nil, "bob@home", "")
 		bob.PasswordHash = costlierHash(t, goodPassword)
 		if err := p.mem.UpdateUser(t.Context(), bob); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
@@ -74,9 +74,9 @@ func TestUniformHashPermit(t *testing.T) {
 		defer held.Release()
 		for _, tc := range []struct{ name, user, password string }{
 			{"unknown_name", "nobody", wrongPassword},
-			{"wrong_password", "alice", wrongPassword},
-			{"costlier_hash_wrong_password", "bob", wrongPassword},
-			{"costlier_hash_right_password", "bob", goodPassword},
+			{"wrong_password", "alice@home", wrongPassword},
+			{"costlier_hash_wrong_password", "bob@home", wrongPassword},
+			{"costlier_hash_right_password", "bob@home", goodPassword},
 		} {
 			if _, err := p.login(t.Context(), localClient, tc.user, tc.password); !errors.Is(err, account.ErrInvalidCredentials) {
 				t.Errorf("%s with one share free = %v, want ErrInvalidCredentials", tc.name, err)
@@ -103,7 +103,7 @@ func TestUniformHashPermit(t *testing.T) {
 			t.Fatalf("NewHasher: %v", err)
 		}
 		p := newPW(t, pwOptions{budget: budget, edit: func(c *account.Config) { c.Hasher = configured }})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		var held []*access.HashPermit
 		for range 2 {
 			permit, err := p.hasher.Reserve(t.Context())
@@ -112,7 +112,7 @@ func TestUniformHashPermit(t *testing.T) {
 			}
 			held = append(held, permit)
 		}
-		_, err = p.login(t.Context(), localClient, "alice", goodPassword)
+		_, err = p.login(t.Context(), localClient, "alice@home", goodPassword)
 		for _, permit := range held {
 			permit.Release()
 		}
@@ -132,8 +132,8 @@ func TestUniformHashPermit(t *testing.T) {
 			t.Fatalf("NewHasher: %v", err)
 		}
 		p := newPW(t, pwOptions{edit: func(c *account.Config) { c.Hasher = configured }})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		if out, err := p.login(t.Context(), localClient, "alice", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+		if out, err := p.login(t.Context(), localClient, "alice@home", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("the right password at a profile the hasher does not run = %+v, %v; want ErrInvalidCredentials", out, err)
 		}
 		if ss := sessionsOf(t, p.mem, u.ID); len(ss) != 0 {
@@ -167,7 +167,7 @@ func TestUniformHashPermit(t *testing.T) {
 			t.Fatalf("SetTemporaryPassword: %v", err)
 		}
 		id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}
-		if err := f.adminLink(t, localClient, pendingOf(t, f.svc, id), "alice", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
+		if err := f.adminLink(t, localClient, pendingOf(t, f.svc, id), "alice@home", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("an admin link with the right temporary password under a costlier stored hash = %v, want ErrInvalidCredentials", err)
 		}
 		if ss := sessionsOf(t, f.mem, alice.ID); len(ss) != 0 {

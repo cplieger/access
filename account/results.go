@@ -122,10 +122,11 @@ type PendingLinkView struct {
 	// Attempt names this identity; CreatePendingOIDC, LinkPendingOIDC,
 	// LinkPendingOIDCByAdmin and OIDCStartConfirm act only on the attempt
 	// they are given.
-	Attempt      PendingAttempt
-	Issuer       string
-	UsernameHint string // preferred_username as sent, display only
-	Email        string // only when email_verified
+	Attempt PendingAttempt
+	Issuer  string
+	// UsernameHint is the name the provider sent: its verified email, else
+	// its preferred_username. Display only: it may be taken or refused.
+	UsernameHint string
 	// SuggestedUsername is the default name for CreatePendingOIDC, set only
 	// when CanCreate; it may be taken too.
 	SuggestedUsername string

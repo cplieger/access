@@ -23,17 +23,17 @@ func TestAccountWindowAnswersAsWrongPassword(t *testing.T) {
 		c.Account = ratelimit.Rate{Limit: 2, Window: time.Hour}
 		c.IP = ratelimit.Rate{Limit: 3, Window: time.Hour}
 	}})
-	passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	for i := range 2 {
-		if _, err := p.login(t.Context(), clientAt(10+i), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := p.login(t.Context(), clientAt(10+i), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("failure %d from another address = %v, want ErrInvalidCredentials", i, err)
 		}
 	}
-	before, _ := failureOf(t, p.mem, p.svc, "alice", access.MethodPassword, false)
+	before, _ := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword, false)
 	prober := clientAt(1)
 	for _, tc := range []struct{ name, username, password, reason string }{
-		{"full_right_password", "alice", goodPassword, failreason.AccountLimited},
-		{"full_wrong_password", "alice", wrongPassword, failreason.AccountLimited},
+		{"full_right_password", "alice@home", goodPassword, failreason.AccountLimited},
+		{"full_wrong_password", "alice@home", wrongPassword, failreason.AccountLimited},
 		{"fresh_name", "nobody", goodPassword, ""},
 	} {
 		_, err := p.login(t.Context(), prober, tc.username, tc.password)
@@ -44,10 +44,10 @@ func TestAccountWindowAnswersAsWrongPassword(t *testing.T) {
 			t.Errorf("%s's audit reason = %q, want %q", tc.name, got, tc.reason)
 		}
 	}
-	if after, _ := failureOf(t, p.mem, p.svc, "alice", access.MethodPassword, false); after.Count != before.Count || after.Locked != before.Locked {
+	if after, _ := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword, false); after.Count != before.Count || after.Locked != before.Locked {
 		t.Errorf("alice's record = %+v after the refused attempts, want it as before, %+v", after, before)
 	}
-	for _, username := range []string{"carol", "alice"} {
+	for _, username := range []string{"carol@home", "alice@home"} {
 		_, err := p.login(t.Context(), prober, username, goodPassword)
 		if refused, ok := errors.AsType[*ratelimit.RefusedError](err); !ok || refused.Dimension != "ip" {
 			t.Errorf("%s after three attempts from the address = %v, want the IP's refusal: a refused attempt takes the IP's slot as a failed one does", username, err)
@@ -68,13 +68,13 @@ func TestDefaultAccountRateMasksBeforeLock(t *testing.T) {
 	p := newPW(t, pwOptions{limiter: func(c *ratelimit.Config) {
 		c.IP, c.Account, c.Device = d.IP, d.Account, d.Device
 	}})
-	passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	for i := range account.FailureCap {
-		if _, err := p.login(t.Context(), clientAt(10+i), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := p.login(t.Context(), clientAt(10+i), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("failure %d = %v, want ErrInvalidCredentials", i, err)
 		}
 	}
-	if rec, _ := failureOf(t, p.mem, p.svc, "alice", access.MethodPassword, false); rec.Count != d.Account.Limit || rec.Locked {
+	if rec, _ := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword, false); rec.Count != d.Account.Limit || rec.Locked {
 		t.Errorf("alice's untrusted record after %d failures = %+v, want count %d, unlocked", account.FailureCap, rec, d.Account.Limit)
 	}
 }

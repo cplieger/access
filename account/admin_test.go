@@ -50,7 +50,7 @@ func newAdminWorld(t *testing.T, o options, policy account.Policy) *adminWorld {
 	fs := newFaultStore()
 	o.store = fs
 	f := newFixture(t, keyOptions(o, policy))
-	w := &adminWorld{f: f, fs: fs, root: mustOwner(t, f.mem, "root"), alice: mustUser(t, f.mem, "alice", access.RoleUser)}
+	w := &adminWorld{f: f, fs: fs, root: mustOwner(t, f.mem, "root@home"), alice: mustUser(t, f.mem, "alice@home", access.RoleUser)}
 	w.pr = f.sessionPrincipal(t, w.root, time.Now())
 	return w
 }
@@ -114,7 +114,7 @@ func TestUpdateUser(t *testing.T) {
 		t.Parallel()
 		pol := &recordingPolicy{inner: account.RolePolicy{}}
 		w := newAdminWorld(t, options{}, pol)
-		ann := mustUser(t, w.f.mem, "ann", access.RoleAdmin)
+		ann := mustUser(t, w.f.mem, "ann@home", access.RoleAdmin)
 		if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, ann.ID, account.UserChange{Role: new(access.RoleUser), Enabled: new(false)}); err != nil {
 			t.Fatalf("demote and disable ann = %v", err)
 		}
@@ -212,7 +212,7 @@ func TestLastOwnerConcurrent(t *testing.T) {
 	t.Parallel()
 	for round := range 20 {
 		f := newFixture(t, options{})
-		a := mustOwner(t, f.mem, "ann")
+		a := mustOwner(t, f.mem, "ann@home")
 		b := mustOwner(t, f.mem, "ben")
 		pa := f.sessionPrincipal(t, a, time.Now())
 		pb := f.sessionPrincipal(t, b, time.Now())
@@ -357,7 +357,7 @@ func inviteCases() map[string]inviteCase {
 		"disable_admin": {role: access.RoleAdmin, withdrawn: true, run: byRoot(updateWith(account.UserChange{Enabled: new(false)}))},
 		"demote_admin":  {role: access.RoleAdmin, withdrawn: true, run: byRoot(updateWith(account.UserChange{Role: new(access.RoleUser)}))},
 		"delete_admin":  {role: access.RoleAdmin, withdrawn: true, run: byRoot(deleteUser)},
-		"rename_admin":  {role: access.RoleAdmin, run: byRoot(updateWith(account.UserChange{Username: new("renamed")}))},
+		"rename_admin":  {role: access.RoleAdmin, run: byRoot(updateWith(account.UserChange{Username: new("renamed@home")}))},
 		"disable_user":  {role: access.RoleUser, run: byRoot(updateWith(account.UserChange{Enabled: new(false)}))},
 		"promote_user":  {role: access.RoleUser, run: byRoot(updateWith(account.UserChange{Role: new(access.RoleAdmin)}))},
 		"delete_user":   {role: access.RoleUser, run: byRoot(deleteUser)},
@@ -416,9 +416,9 @@ func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, 
 		}
 		return tok.Plaintext
 	}
-	own = invite(issuer, account.NewUser{Username: "own", Role: access.RoleAdmin})
-	other = invite(w.pr, account.NewUser{Username: "other"})
-	keyed = invite(key.p, account.NewUser{Username: "keyed"})
+	own = invite(issuer, account.NewUser{Username: "own@home", Role: access.RoleAdmin})
+	other = invite(w.pr, account.NewUser{Username: "other@home"})
+	keyed = invite(key.p, account.NewUser{Username: "keyed@home"})
 	return w, target, own, other, keyed
 }
 
@@ -506,11 +506,11 @@ func TestDisableUserRevokesMintedKeys(t *testing.T) {
 			op1 := w.f.sessionPrincipal(t, holder, time.Now())
 			root := w.f.mint(t, account.As(op1), holder.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers, scopeKeys}})
 			child := w.f.mint(t, account.As(root.p), holder.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
-			invite, err := w.f.svc.CreateInvite(t.Context(), child.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
+			invite, err := w.f.svc.CreateInvite(t.Context(), child.p, account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite from the child = %v", err)
 			}
-			if _, err := w.f.svc.CreateInvite(t.Context(), root.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0); err != nil {
+			if _, err := w.f.svc.CreateInvite(t.Context(), root.p, account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0); err != nil {
 				t.Fatalf("CreateInvite from the root = %v", err)
 			}
 			seedToken(t, w.f.mem, access.PurposeInvite, 0, time.Hour)
@@ -555,7 +555,7 @@ func TestSingleOwnerRefusesAdminOps(t *testing.T) {
 	w := newAdminWorld(t, options{}, account.SingleOwnerPolicy{})
 	ops := map[string]func() error{
 		"CreateUser": func() error {
-			_, err := w.f.svc.CreateUser(t.Context(), account.As(w.pr), account.NewUser{Username: "second"})
+			_, err := w.f.svc.CreateUser(t.Context(), account.As(w.pr), account.NewUser{Username: "second@home"})
 			return err
 		},
 		"UpdateUser": func() error {
@@ -564,7 +564,7 @@ func TestSingleOwnerRefusesAdminOps(t *testing.T) {
 		},
 		"DeleteUser": func() error { return w.f.svc.DeleteUser(t.Context(), w.pr, w.alice.ID) },
 		"CreateInvite": func() error {
-			_, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
+			_, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
 			return err
 		},
 	}
@@ -624,14 +624,14 @@ func TestUserAdminRereadsTheSession(t *testing.T) {
 	t.Parallel()
 	writes := map[string]func(t *testing.T, w *adminWorld, p access.Principal, invite string) error{
 		"CreateInvite": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
-			_, err := w.f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "late", Role: access.RoleAdmin}, 0)
+			_, err := w.f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "late@home", Role: access.RoleAdmin}, 0)
 			return err
 		},
 		"RevokeInvite": func(t *testing.T, w *adminWorld, p access.Principal, invite string) error {
 			return w.f.svc.RevokeInvite(t.Context(), p, invite)
 		},
 		"CreateUser": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
-			_, err := w.f.svc.CreateUser(t.Context(), account.As(p), account.NewUser{Username: "late", Role: access.RoleAdmin})
+			_, err := w.f.svc.CreateUser(t.Context(), account.As(p), account.NewUser{Username: "late@home", Role: access.RoleAdmin})
 			return err
 		},
 		"UpdateUser": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
@@ -649,12 +649,12 @@ func TestUserAdminRereadsTheSession(t *testing.T) {
 		t.Helper()
 		w := newAdminWorld(t, o, nil)
 		w.alice.PasswordHash = someHash // what alice signs in with once unlinked
-		linkIdentity(t, w.f.mem, w.alice, access.OIDCIdentity{Issuer: "https://idp.example", Subject: "alice"})
+		linkIdentity(t, w.f.mem, w.alice, access.OIDCIdentity{Issuer: "https://idp.example", Subject: "alice@home"})
 		return w
 	}
 	invited := func(t *testing.T, w *adminWorld) string {
 		t.Helper()
-		invite, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "colleague"}, 0)
+		invite, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "colleague@home"}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite from root's session = %v", err)
 		}
@@ -687,7 +687,7 @@ func TestUserAdminRereadsTheSession(t *testing.T) {
 			t.Run(name+"_"+ended, func(t *testing.T) {
 				t.Parallel()
 				w := setup(t, options{})
-				ann := mustUser(t, w.f.mem, "ann", access.RoleAdmin)
+				ann := mustUser(t, w.f.mem, "ann@home", access.RoleAdmin)
 				p := w.f.sessionPrincipal(t, ann, time.Now())
 				if err := end(t, w, ann, p); err != nil {
 					t.Fatalf("end ann's session = %v", err)
@@ -706,14 +706,14 @@ func TestUserAdminRereadsTheSession(t *testing.T) {
 	t.Run("demoted_keeping_the_session", func(t *testing.T) {
 		t.Parallel()
 		w := newAdminWorld(t, options{}, nil)
-		ann := mustUser(t, w.f.mem, "ann", access.RoleAdmin)
+		ann := mustUser(t, w.f.mem, "ann@home", access.RoleAdmin)
 		p := w.f.sessionPrincipal(t, ann, time.Now())
 		demoted := stored(t, w.f, ann.ID)
 		demoted.Role = access.RoleUser
 		if err := w.f.mem.UpdateUser(t.Context(), demoted); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
-		_, err := w.f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "late", Role: access.RoleAdmin}, 0)
+		_, err := w.f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "late@home", Role: access.RoleAdmin}, 0)
 		if pe, ok := errors.AsType[*account.PolicyError](err); !ok || pe.Op != account.OpInvite {
 			t.Errorf("CreateInvite from ann's session after her demotion = %v, want the Policy's OpInvite refusal", err)
 		}

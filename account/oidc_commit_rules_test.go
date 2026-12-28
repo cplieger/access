@@ -81,7 +81,7 @@ func newCommitWorld(t *testing.T, at account.Rules, o accesstest.IdPOptions, pol
 			c.Policy = policy
 		}
 	}})
-	mustOwner(t, f.mem, "root")
+	mustOwner(t, f.mem, "root@home")
 	return &commitWorld{oidcFixture: f, fs: fs, live: live}
 }
 
@@ -110,7 +110,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 	staffOpsIdP := accesstest.IdPOptions{Groups: []string{"staff", "ops"}}
 	staffIdP := accesstest.IdPOptions{Groups: []string{"staff"}}
 	withdraw := func(r *account.Rules) { r.OIDCAdmission.AllowedValues = []string{"contractors"} }
-	// createHeld is CreatePendingOIDC, under the name "picked", of the
+	// createHeld is CreatePendingOIDC, under the name "picked@home", of the
 	// pending cookie w's sign-in set, its write held while during runs,
 	// and whether it cleared the cookie.
 	createHeld := func(t *testing.T, w *commitWorld, during func()) (account.SignedIn, error, bool) {
@@ -120,7 +120,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 		var in account.SignedIn
 		err := heldWrite(t, w.fs, func(ctx context.Context) error {
 			var err error
-			in, err = w.svc.CreatePendingOIDC(ctx, localClient, rec, pendingRequest(ctx, cookie), account.AttemptOf(w.svc, cookie), "picked")
+			in, err = w.svc.CreatePendingOIDC(ctx, localClient, rec, pendingRequest(ctx, cookie), account.AttemptOf(w.svc, cookie), "picked@home")
 			return err
 		}, during)
 		left := pendingCookieOf(w.svc, rec)
@@ -131,13 +131,13 @@ func TestDecisionsAtCommit(t *testing.T) {
 	offerWorld := func(t *testing.T) *commitWorld {
 		t.Helper()
 		w := newCommitWorld(t, staffOps(), staffOpsIdP, nil)
-		passwordUser(t, w.mem, w.hasher, accesstest.DefaultIdPUsername, goodPassword)
+		passwordUser(t, w.mem, w.hasher, accesstest.DefaultIdPEmail, goodPassword)
 		return w
 	}
 	t.Run("create_admin_downgraded", func(t *testing.T) {
 		t.Parallel()
 		w := offerWorld(t)
-		in, err, _ := createHeld(t, w, func() { w.live.edit(func(r *account.Rules) { r.Provisioning.AdminValues = []string{"root"} }) })
+		in, err, _ := createHeld(t, w, func() { w.live.edit(func(r *account.Rules) { r.Provisioning.AdminValues = []string{"root@home"} }) })
 		if err != nil {
 			t.Fatalf("CreatePendingOIDC = %v, want the account", err)
 		}
@@ -174,8 +174,8 @@ func TestDecisionsAtCommit(t *testing.T) {
 		f := newOIDCFixture(t, rig, pwOptions{store: fs, rules: provisioningOn(), edit: func(c *account.Config) {
 			c.OIDC = oidc.Method(func() *oidc.Provider { return current.Load() })
 		}})
-		mustOwner(t, f.mem, "root")
-		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
+		mustOwner(t, f.mem, "root@home")
+		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPEmail, goodPassword)
 		w := &commitWorld{oidcFixture: f, fs: fs}
 		other := rigAt(t, "https://other-idp.test")
 		_, err, cleared := createHeld(t, w, func() { current.Store(other.provider) })
@@ -192,8 +192,8 @@ func TestDecisionsAtCommit(t *testing.T) {
 		f := newOIDCFixture(t, rig, pwOptions{store: fs, rules: provisioningOn(), edit: func(c *account.Config) {
 			c.OIDC = oidc.Method(func() *oidc.Provider { return current.Load() })
 		}})
-		mustOwner(t, f.mem, "root")
-		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
+		mustOwner(t, f.mem, "root@home")
+		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPEmail, goodPassword)
 		_, err, cleared := createHeld(t, &commitWorld{oidcFixture: f, fs: fs}, func() { current.Store(nil) })
 		if !errors.Is(err, account.ErrOIDCUnavailable) || cleared {
 			t.Errorf("CreatePendingOIDC with single sign-on turned off during the write = %v (cookie cleared %t), want ErrOIDCUnavailable with the cookie kept", err, cleared)
@@ -250,7 +250,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 	t.Run("callback_admin_downgraded", func(t *testing.T) {
 		t.Parallel()
 		w := newCommitWorld(t, staffOps(), staffOpsIdP, nil)
-		out, err := w.finishHeld(t, w.signInFlow(t), func() { w.live.edit(func(r *account.Rules) { r.Provisioning.AdminValues = []string{"root"} }) })
+		out, err := w.finishHeld(t, w.signInFlow(t), func() { w.live.edit(func(r *account.Rules) { r.Provisioning.AdminValues = []string{"root@home"} }) })
 		if err != nil || out.Kind != account.OutcomeSignedIn {
 			t.Fatalf("the sign-in callback = %+v, %v; want a provisioned sign-in", out, err)
 		}
@@ -275,7 +275,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 		subject := "subject-y"
 		w := newCommitWorld(t, account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}},
 			accesstest.IdPOptions{Subject: &subject, Groups: []string{"staff"}}, nil)
-		alice := passwordUser(t, w.mem, w.hasher, "alice", goodPassword)
+		alice := passwordUser(t, w.mem, w.hasher, "alice@home", goodPassword)
 		p, _ := w.signedInVia(t, alice, access.MethodPassword)
 		_, err := w.finishHeld(t, w.sessionFlow(t, startLink, p), func() { w.live.edit(withdraw) })
 		if !errors.Is(err, account.ErrNotAdmitted) {
@@ -289,7 +289,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 	t.Run("callback_step_up_admission_withdrawn", func(t *testing.T) {
 		t.Parallel()
 		w := newCommitWorld(t, account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}}, staffIdP, nil)
-		alice := passwordUser(t, w.mem, w.hasher, "alice", goodPassword)
+		alice := passwordUser(t, w.mem, w.hasher, "alice@home", goodPassword)
 		linkIdentity(t, w.mem, alice, w.rig.identity())
 		p, _ := w.signedInVia(t, alice, access.MethodPassword)
 		before := storedSession(t, w.mem, alice.ID, p.SessionID)
@@ -309,7 +309,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 		subject := "subject-y"
 		w := newCommitWorld(t, account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}},
 			accesstest.IdPOptions{Subject: &subject, Groups: []string{"staff"}}, nil)
-		alice := passwordUser(t, w.mem, w.hasher, "alice", goodPassword)
+		alice := passwordUser(t, w.mem, w.hasher, "alice@home", goodPassword)
 		pf := &pendingFixture{oidcFixture: w.oidcFixture, u: alice}
 		p, _ := pf.signedInVia(t, alice, access.MethodPassword)
 		cookie := pf.linkable(t, p)
@@ -340,7 +340,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 		t.Helper()
 		rec := httptest.NewRecorder()
 		err := heldWrite(t, fs, func(ctx context.Context) error {
-			_, err := f.svc.LinkPendingOIDCByAdmin(ctx, localClient, rec, pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie), "alice", secret)
+			_, err := f.svc.LinkPendingOIDCByAdmin(ctx, localClient, rec, pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie), "alice@home", secret)
 			return err
 		}, during)
 		left := pendingCookieOf(f.svc, rec)

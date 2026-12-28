@@ -18,7 +18,7 @@ import (
 func policyFixture(t *testing.T, src *timeoutSource, store *faultStore) (*fixture, *access.User) {
 	t.Helper()
 	f := newFixture(t, options{timeouts: src.get, store: store, edit: func(c *account.Config) { c.CleanupInterval = 24 * time.Hour }})
-	return f, mustUser(t, f.mem, "alice", access.RoleAdmin)
+	return f, mustUser(t, f.mem, "alice@home", access.RoleAdmin)
 }
 
 // agedSession stores a session of u's that proved two factors, created age
@@ -178,13 +178,13 @@ func TestLoweredThenRaisedStaysEnded(t *testing.T) {
 				t.Parallel()
 				src := newTimeoutSource(tc.idle, tc.absolute)
 				p := newPW(t, pwOptions{timeouts: src.get})
-				passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-				in, err := p.login(t.Context(), localClient, "alice", goodPassword)
+				passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+				in, err := p.login(t.Context(), localClient, "alice@home", goodPassword)
 				if err != nil {
 					t.Fatalf("PasswordLogin = %v", err)
 				}
 				src.set(tc.raiseIdle, tc.raiseAbs)
-				if _, err := p.login(t.Context(), localClient, "alice", goodPassword); err != nil {
+				if _, err := p.login(t.Context(), localClient, "alice@home", goodPassword); err != nil {
 					t.Fatalf("PasswordLogin after the raise = %v", err)
 				}
 				s := storedSession(t, p.mem, in.User.ID, in.Session.ID)
@@ -283,7 +283,7 @@ func TestFirstStartCapsStoredSessions(t *testing.T) {
 	t.Parallel()
 	fs := newFaultStore()
 	seed := &fixture{mem: fs.mem}
-	u := mustUser(t, fs.mem, "alice", access.RoleAdmin)
+	u := mustUser(t, fs.mem, "alice@home", access.RoleAdmin)
 	live := cappedSession(t, seed, u, 10*time.Minute, 10*time.Minute, access.SessionTimeouts{})
 	expired := cappedSession(t, seed, u, 2*time.Hour, 2*time.Hour, access.SessionTimeouts{})
 	src := newTimeoutSource(time.Hour, 24*time.Hour)
@@ -348,10 +348,10 @@ func TestSignInTakesTheConfiguredLimit(t *testing.T) {
 	t.Parallel()
 	src := newTimeoutSource(24*time.Hour, 48*time.Hour)
 	p := newPW(t, pwOptions{timeouts: src.get})
-	passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	for _, ts := range []access.SessionTimeouts{{Idle: time.Hour, Absolute: 48 * time.Hour}, {Idle: 24 * time.Hour, Absolute: 48 * time.Hour}} {
 		src.set(ts.Idle, ts.Absolute)
-		in, err := p.login(t.Context(), localClient, "alice", goodPassword)
+		in, err := p.login(t.Context(), localClient, "alice@home", goodPassword)
 		if err != nil {
 			t.Fatalf("PasswordLogin = %v", err)
 		}

@@ -39,7 +39,7 @@ func TestRecoveryEndsOtherSessions(t *testing.T) {
 			u, ticket, _ := recoveryTicket(t, f, clientAt(1))
 			phone := sessionOf(t, f.mem, u, time.Minute)
 			laptop := sessionOf(t, f.mem, u, 2*time.Minute)
-			bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
+			bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
 			bobs := sessionOf(t, f.mem, bob, time.Minute)
 			out, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
 			next := recovered(t, out, err, access.MethodTOTP, access.MethodPasskey).Ticket

@@ -155,7 +155,7 @@ func TestAppendLog(t *testing.T) {
 	t.Run("session_actor", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{})
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		now := time.Now()
 		sess := &access.Session{
 			ID: newSessionID(t), UserID: u.ID, AuthMethod: access.MethodPassword,
@@ -177,7 +177,7 @@ func TestAppendLog(t *testing.T) {
 	t.Run("key_actor", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{})
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		p, key := labelledKey(t, f, u, "deploy bot")
 		got, err := appendApp(t.Context(), f.svc, f.mem, account.AppEntry{Kind: "app.x", Actor: account.As(p)})
 		if err != nil {
@@ -197,10 +197,10 @@ func TestAppendLog(t *testing.T) {
 			calls []string // the AppendLog Update's store calls, in order
 		}{
 			{name: "session", actor: func(t *testing.T, f *fixture) account.Actor {
-				return account.As(f.sessionPrincipal(t, mustUser(t, f.mem, "alice", access.RoleUser), time.Now()))
+				return account.As(f.sessionPrincipal(t, mustUser(t, f.mem, "alice@home", access.RoleUser), time.Now()))
 			}, calls: []string{"Update", "SessionsByUserID", "AppendLog", "PruneLog"}},
 			{name: "key", actor: func(t *testing.T, f *fixture) account.Actor {
-				p, _ := labelledKey(t, f, mustUser(t, f.mem, "alice", access.RoleUser), "deploy bot")
+				p, _ := labelledKey(t, f, mustUser(t, f.mem, "alice@home", access.RoleUser), "deploy bot")
 				return account.As(p)
 			}, calls: []string{"Update", "ListAPIKeysByUserID", "AppendLog", "PruneLog"}},
 			{name: "out_of_band", actor: func(*testing.T, *fixture) account.Actor { return account.OutOfBand("cli") }, calls: []string{"Update", "AppendLog", "PruneLog"}},
@@ -230,7 +230,7 @@ func TestAppendLog(t *testing.T) {
 						a := tc.actor(t, f)
 						fs.refuseCall(read, errFault)
 						err := fs.Update(t.Context(), func(tx account.Tx) error {
-							bob := &access.User{Username: "bob", Role: access.RoleUser, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
+							bob := &access.User{Username: "bob@home", Role: access.RoleUser, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
 							if err := tx.CreateUser(t.Context(), bob); err != nil {
 								return err
 							}
@@ -241,7 +241,7 @@ func TestAppendLog(t *testing.T) {
 						if (err != nil) != fails || errors.Is(err, access.ErrAuthBackend) != fails || errors.Is(err, errFault) != fails {
 							t.Errorf("the app's Update with %s refused = %v; want it to fail with access.ErrAuthBackend wrapping the refusal: %v", read, err, fails)
 						}
-						_, stored, uerr := f.mem.UserByUsername(t.Context(), "bob")
+						_, stored, uerr := f.mem.UserByUsername(t.Context(), "bob@home")
 						if uerr != nil {
 							t.Fatalf("UserByUsername: %v", uerr)
 						}
@@ -330,7 +330,7 @@ func TestAppendLog(t *testing.T) {
 			return account.Rules{}
 		}})
 		invalid.Store(true)
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		p := f.sessionPrincipal(t, u, time.Now())
 		if err := f.svc.RequireKeyPermission(p, ""); !errors.Is(err, account.ErrRulesInvalid) {
 			t.Fatalf("an operation under the flipped Rules = %v, want ErrRulesInvalid; the case needs invalid Rules", err)

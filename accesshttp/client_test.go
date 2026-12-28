@@ -72,9 +72,9 @@ func TestHandlerResolvesClientOnce(t *testing.T) {
 		status    int
 		audit     bool
 	}{
-		{name: "sign_in", route: "authLoginPassword", body: func(t *testing.T) string { return signInBody(t, "alice") }, status: http.StatusOK, audit: true},
+		{name: "sign_in", route: "authLoginPassword", body: func(t *testing.T) string { return signInBody(t, "alice@home") }, status: http.StatusOK, audit: true},
 		{name: "wrong_password", route: "authLoginPassword", body: func(t *testing.T) string {
-			return jsonBody(t, LoginRequest{Username: "alice", Password: "not-the-password-at-all"})
+			return jsonBody(t, LoginRequest{Username: "alice@home", Password: "not-the-password-at-all"})
 		}, status: http.StatusUnauthorized, audit: true},
 		{name: "session_route", route: "authMe", session: true, status: http.StatusOK},
 		{name: "cross_origin", route: "authLogout", session: true, crossSite: true, status: http.StatusForbidden},
@@ -92,10 +92,10 @@ func TestHandlerResolvesClientOnce(t *testing.T) {
 					}
 				},
 			})
-			e.createUser(t, "alice", access.RoleUser)
+			e.createUser(t, "alice@home", access.RoleUser)
 			var cookies []*http.Cookie
 			if tc.session {
-				cookies = append(cookies, e.sessionCookie(t, "alice"))
+				cookies = append(cookies, e.sessionCookie(t, "alice@home"))
 			}
 			body := ""
 			if tc.body != nil {
@@ -118,7 +118,7 @@ func TestHandlerResolvesClientOnce(t *testing.T) {
 			if events := e.audits.all(); tc.audit && (len(events) != 1 || events[0].IP != first) {
 				t.Errorf("audit %+v, want one event from %s", events, first)
 			}
-			if ips := e.lastIPs(t, "alice"); slices.ContainsFunc(ips, func(ip string) bool { return ip != "" && ip != first }) {
+			if ips := e.lastIPs(t, "alice@home"); slices.ContainsFunc(ips, func(ip string) bool { return ip != "" && ip != first }) {
 				t.Errorf("session LastIPs %v, want only %s", ips, first)
 			}
 			if n := calls.Load(); n != 1 {

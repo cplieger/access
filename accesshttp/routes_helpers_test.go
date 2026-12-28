@@ -168,8 +168,8 @@ func (e *env) cookie(token access.Secret) *http.Cookie {
 // stores first.
 func (e *env) invite(t testing.TB) access.Secret {
 	t.Helper()
-	e.createUser(t, "root", access.RoleAdmin)
-	issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root")), account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
+	e.createUser(t, "root@home", access.RoleAdmin)
+	issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root@home")), account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite: %v", err)
 	}

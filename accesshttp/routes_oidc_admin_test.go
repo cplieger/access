@@ -17,12 +17,12 @@ func (e *env) issueForAdminLink(t testing.TB, idp bool) access.Secret {
 	if idp {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 	}
-	e.createUser(t, "root", access.RoleAdmin)
-	e.createUser(t, "alice", access.RoleUser)
+	e.createUser(t, "root@home", access.RoleAdmin)
+	e.createUser(t, "alice@home", access.RoleUser)
 	if err := e.mem.SetSSOMode(t.Context(), account.SSOOnly); err != nil {
 		t.Fatalf("SetSSOMode: %v", err)
 	}
-	issued, err := e.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), e.user(t, "alice").ID, account.TemporaryPasswordOptions{})
+	issued, err := e.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), e.user(t, "alice@home").ID, account.TemporaryPasswordOptions{})
 	if err != nil {
 		t.Fatalf("SetTemporaryPassword: %v", err)
 	}
@@ -52,10 +52,10 @@ func TestRouteAuthOIDCLinkByAdmin(t *testing.T) {
 	t.Run("links", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		secret := e.issueForAdminLink(t, true)
-		w := do(e.route(t, "authOIDCLinkByAdmin"), e.adminLink(t, "Alice", secret.Reveal(), true))
+		w := do(e.route(t, "authOIDCLinkByAdmin"), e.adminLink(t, "Alice@Home", secret.Reveal(), true))
 		got := decoded[SignedInResponse](t, e, w, http.StatusOK)
-		alice := e.user(t, "alice")
-		if got.User.Username != "alice" || !got.User.OIDCLinked || alice.OIDC != idpIdentity(testIssuer) {
+		alice := e.user(t, "alice@home")
+		if got.User.Username != "alice@home" || !got.User.OIDCLinked || alice.OIDC != idpIdentity(testIssuer) {
 			t.Errorf("answer user %+v, stored link %+v; want alice linked to the pending identity", got.User, alice.OIDC)
 		}
 		session := e.authn.Cookie()
@@ -78,12 +78,12 @@ func TestRouteAuthOIDCLinkByAdmin(t *testing.T) {
 	t.Run("wrong_secret", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.issueForAdminLink(t, true)
-		w := do(e.route(t, "authOIDCLinkByAdmin"), e.adminLink(t, "alice", "AAAA-AAAA-AAAA-AAAA", true))
+		w := do(e.route(t, "authOIDCLinkByAdmin"), e.adminLink(t, "alice@home", "AAAA-AAAA-AAAA-AAAA", true))
 		e.requireRefused(t, w, access.CodeInvalidCredentials)
 		if cookieNamed(w, e.pendingCookieName()) != nil {
 			t.Errorf("cookies %v, want the pending cookie left as it was", w.Result().Cookies())
 		}
-		if got := e.user(t, "alice").OIDC; got != (access.OIDCIdentity{}) {
+		if got := e.user(t, "alice@home").OIDC; got != (access.OIDCIdentity{}) {
 			t.Errorf("alice linked to %+v, want no link", got)
 		}
 	})
@@ -95,7 +95,7 @@ func TestRouteAuthOIDCLinkByAdmin(t *testing.T) {
 		if err := e.mem.SetSSOMode(t.Context(), account.SSOForLinked); err != nil {
 			t.Fatalf("SetSSOMode: %v", err)
 		}
-		e.requireRefused(t, do(e.route(t, "authOIDCLinkByAdmin"), e.adminLink(t, "alice", secret.Reveal(), true)), access.CodeInvalidCredentials)
+		e.requireRefused(t, do(e.route(t, "authOIDCLinkByAdmin"), e.adminLink(t, "alice@home", secret.Reveal(), true)), access.CodeInvalidCredentials)
 	})
 	// No pending cookie answers 404 not_found with no hash.
 	// The hash budget is held, so a hash would answer auth_busy.
@@ -103,7 +103,7 @@ func TestRouteAuthOIDCLinkByAdmin(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		secret := e.issueForAdminLink(t, true)
 		e.holdBudget(t)
-		e.requireRefused(t, do(e.route(t, "authOIDCLinkByAdmin"), e.adminLink(t, "alice", secret.Reveal(), false)), access.CodeNotFound)
+		e.requireRefused(t, do(e.route(t, "authOIDCLinkByAdmin"), e.adminLink(t, "alice@home", secret.Reveal(), false)), access.CodeNotFound)
 	})
 	// The IP request window is charged before the pending
 	// cookie is read.
@@ -111,14 +111,14 @@ func TestRouteAuthOIDCLinkByAdmin(t *testing.T) {
 		e := newEnv(t, limited)
 		secret := e.issueForAdminLink(t, true)
 		e.spendRequest(t)
-		e.requireRefused(t, do(e.route(t, "authOIDCLinkByAdmin"), e.adminLink(t, "alice", secret.Reveal(), false)), access.CodeRateLimited)
+		e.requireRefused(t, do(e.route(t, "authOIDCLinkByAdmin"), e.adminLink(t, "alice@home", secret.Reveal(), false)), access.CodeRateLimited)
 	})
 	// The temporary password is a required secret, as authLoginPassword's
 	// password is.
 	t.Run("empty_secret", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.issueForAdminLink(t, true)
-		got := e.requireRefused(t, do(e.route(t, "authOIDCLinkByAdmin"), e.adminLink(t, "alice", "", true)), access.CodeInvalidBody)
+		got := e.requireRefused(t, do(e.route(t, "authOIDCLinkByAdmin"), e.adminLink(t, "alice@home", "", true)), access.CodeInvalidBody)
 		if fieldsText(got) != "temporary_password:required" {
 			t.Errorf("fields %q, want temporary_password required", fieldsText(got))
 		}

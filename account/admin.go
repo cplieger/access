@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"time"
 
 	"github.com/cplieger/access"
 )
@@ -178,7 +179,8 @@ func lineageByUser(records []access.KeyAttribution, f UserFilter) map[int64][]in
 // UpdateUser sets any of ch's fields (none is ErrNoChange) for an admin or a
 // ManageUsersScope key and returns the committed user. Policy asks OpSetRole,
 // OpSetEnabled under the new role, then OpRename, before ErrNotFound; a bad
-// name is a *UsernameError before any store call, a taken one ErrUsernameTaken.
+// name is a *UsernameError before any store call, a new one that is no address
+// one after it, a taken one ErrUsernameTaken.
 // A key acts on RoleUser only (admin_target) and enables only with its current
 // secret (key_retiring); enabling an owner needs its break-glass path. A role
 // change ends the sessions, a disable the keys and their tokens too, and
@@ -324,8 +326,8 @@ func (s *Service) authorizeOwned(ctx context.Context, d *Decision) error {
 func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *userAdmin, target *access.User, ch UserChange, res *userUpdate) error {
 	res.user = target.Clone()
 	was := target.Role
-	if !setChanged(target, ch, res) {
-		return nil
+	if changed, err := setChanged(target, ch, res); err != nil || !changed {
+		return err
 	}
 	target.UpdatedAt = s.now()
 	if res.roleChanged || res.enabledMoved { // a rename takes no standing away
@@ -359,13 +361,17 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *use
 }
 
 // setChanged applies ch's fields that differ from target's to target,
-// recording which moved in res, and reports whether any did.
-func setChanged(target *access.User, ch UserChange, res *userUpdate) bool {
+// recording which moved in res, and reports whether any did. A new name is an
+// address; the name an older account has may stay.
+func setChanged(target *access.User, ch UserChange, res *userUpdate) (bool, error) {
 	res.roleChanged = ch.Role != nil && cmp.Or(*ch.Role, access.RoleUser) != target.Role
 	res.enabledMoved = ch.Enabled != nil && *ch.Enabled != target.Enabled
 	res.renamed = ch.Username != nil && *ch.Username != target.Username
 	if res.renamed {
-		target.Username = *ch.Username
+		if !isAddress(*ch.Username) {
+			return false, refuse(&UsernameError{Reason: ReasonNotAnAddress})
+		}
+		target.Username, target.ConfirmedAt = *ch.Username, time.Time{}
 	}
 	if res.roleChanged {
 		target.Role = cmp.Or(*ch.Role, access.RoleUser)
@@ -375,7 +381,7 @@ func setChanged(target *access.User, ch UserChange, res *userUpdate) bool {
 		res.approved = target.Enabled && target.WaitingApproval
 		target.WaitingApproval = false
 	}
-	return res.roleChanged || res.enabledMoved || res.renamed
+	return res.roleChanged || res.enabledMoved || res.renamed, nil
 }
 
 // guardOwnerEnable refuses an enable (moved) that makes target, an owner,

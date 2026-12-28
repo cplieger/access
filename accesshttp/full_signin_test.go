@@ -47,14 +47,14 @@ func TestFullSignInRowsAskForAFullSignIn(t *testing.T) {
 		{name: "sso_apply", route: "authAdminSSOApply", body: `{"mode":"alongside"}`},
 	} {
 		for proof, cookieOf := range map[string]func(*testing.T, *env) *http.Cookie{
-			"sign_in_and_step_up_past": func(t *testing.T, e *env) *http.Cookie { return e.pastSession(t, "root") },
-			"code_step_up_only":        func(t *testing.T, e *env) *http.Cookie { return e.codeSteppedUp(t, "root") },
+			"sign_in_and_step_up_past": func(t *testing.T, e *env) *http.Cookie { return e.pastSession(t, "root@home") },
+			"code_step_up_only":        func(t *testing.T, e *env) *http.Cookie { return e.codeSteppedUp(t, "root@home") },
 		} {
 			t.Run(tc.name+"_"+proof, func(t *testing.T) {
 				t.Parallel()
 				e := newEnv(t, tc.opts)
 				e.rootSession(t)
-				key := e.mintKey(t, "root", account.NewKey{Label: "ci"})
+				key := e.mintKey(t, "root@home", account.NewKey{Label: "ci"})
 				keys := func() string {
 					t.Helper()
 					ks, err := e.mem.ListAPIKeys(t.Context())
@@ -81,7 +81,7 @@ func TestFullSignInRowsAskForAFullSignIn(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, scoped("", "", scopeKeysName))
 		e.rootSession(t)
-		parent := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
+		parent := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
 		rt := e.route(t, "authKeyCreate")
 		if w := do(rt, withBearer(requestFor(rt, "", `{"label":"child","scopes":[]}`), parent.Plaintext)); w.Code != http.StatusCreated {
 			t.Errorf("authKeyCreate by a key holding the scope: status %d %s, want 201", w.Code, w.Body)

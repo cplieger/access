@@ -27,7 +27,7 @@ func TestRelyingPartyRead(t *testing.T) {
 		if rp.ID != rpID {
 			t.Errorf("ID %q, want %q", rp.ID, rpID)
 		}
-		pr, _ := f.signedInVia(t, passwordUser(t, f.mem, f.hasher, "carol", goodPassword), access.MethodPassword)
+		pr, _ := f.signedInVia(t, passwordUser(t, f.mem, f.hasher, "carol@home", goodPassword), access.MethodPassword)
 		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, account.SecondFactorProof{})
 		if err != nil {
 			t.Fatalf("PasskeyRegisterBegin: %v", err)
@@ -68,7 +68,7 @@ func TestRelyingPartyRead(t *testing.T) {
 			if rp, ok, err := f.svc.RelyingParty(t.Context(), c); ok || err != nil || rp.ID != "" {
 				t.Errorf("RelyingParty = %+v, %v, %v, want nothing", rp, ok, err)
 			}
-			pr, _ := f.signedInVia(t, passwordUser(t, f.mem, f.hasher, "carol", goodPassword), access.MethodPassword)
+			pr, _ := f.signedInVia(t, passwordUser(t, f.mem, f.hasher, "carol@home", goodPassword), access.MethodPassword)
 			if _, err := f.svc.PasskeyRegisterBegin(t.Context(), c, pr, account.SecondFactorProof{}); err == nil {
 				t.Error("PasskeyRegisterBegin from that page = nil, want the refusal RelyingParty foretold")
 			}

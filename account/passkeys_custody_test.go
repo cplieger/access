@@ -65,7 +65,7 @@ func newCustodyRun(t *testing.T, tags ...string) *custodyRun {
 	t.Helper()
 	gate := newReadGate(tags...)
 	p := newPK(t, pwOptions{edit: func(c *account.Config) { gate.Store = c.Store; c.Store = gate }})
-	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	dev := accesstest.NewPasskeyDevice(t)
 	dev.SignCount = 50
 	pk := p.enrol(t, u, dev)
@@ -187,14 +187,14 @@ func TestRecordAssertion_WebAuthn7_2_signCount(t *testing.T) {
 	}
 	t.Run("credential_deleted_since_the_read", func(t *testing.T) {
 		t.Parallel()
-		r := newCustodyRun(t, "late")
-		out := r.start(t, "late", 51)
+		r := newCustodyRun(t, "late@home")
+		out := r.start(t, "late@home", 51)
 		r.awaitReads(t, 1)
 		if err := r.mem.DeletePasskey(t.Context(), access.PasskeyRef{ID: r.pk.ID, UserID: r.user.ID}); err != nil {
 			t.Fatalf("DeletePasskey: %v", err)
 		}
 		before := len(sessionsOf(t, r.mem, r.user.ID))
-		f := r.finish(t, "late", out)
+		f := r.finish(t, "late@home", out)
 		if !errors.Is(f.err, access.ErrUnknownCredential) {
 			t.Errorf("finish for a credential deleted since its lookup = %v, want access.ErrUnknownCredential (WebAuthn L3 §7.2: no credential record to update)", f.err)
 		}

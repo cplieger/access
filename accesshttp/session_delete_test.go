@@ -67,8 +67,8 @@ func (e *env) requireNoSession(t testing.TB, cookie *http.Cookie) {
 func TestDirectSessionDeleteHTTP(t *testing.T) {
 	t.Run("next_request", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice", access.RoleUser)
-		cookie := e.sessionCookie(t, "alice")
+		e.createUser(t, "alice@home", access.RoleUser)
+		cookie := e.sessionCookie(t, "alice@home")
 		e.deleteSession(t, cookie)
 		rt := e.route(t, "authSessions")
 		e.requireRefused(t, do(rt, request(rt, "", cookie)), access.CodeSessionExpired)
@@ -76,8 +76,8 @@ func TestDirectSessionDeleteHTTP(t *testing.T) {
 	t.Run("paused_verification", func(t *testing.T) {
 		paused := &pausingStore{read: make(chan struct{}), release: make(chan struct{})}
 		e := newEnv(t, envOptions{store: func(m accesstest.DirectStore) account.Store { paused.Store = m; return paused }})
-		e.createUser(t, "alice", access.RoleUser)
-		cookie := e.sessionCookie(t, "alice")
+		e.createUser(t, "alice@home", access.RoleUser)
+		cookie := e.sessionCookie(t, "alice@home")
 		paused.hash = access.SessionHash(cookie.Value)
 		rt := e.route(t, "authSessions")
 		done := make(chan *httptest.ResponseRecorder)
@@ -87,16 +87,16 @@ func TestDirectSessionDeleteHTTP(t *testing.T) {
 		close(paused.release)
 		<-done
 		e.requireNoSession(t, cookie)
-		sessions, err := e.mem.SessionsByUserID(t.Context(), e.user(t, "alice").ID)
+		sessions, err := e.mem.SessionsByUserID(t.Context(), e.user(t, "alice@home").ID)
 		if err != nil || len(sessions) != 0 {
 			t.Errorf("alice's sessions = %d, %v; want none", len(sessions), err)
 		}
 	})
 	t.Run("passkey_step_up", func(t *testing.T) {
 		e := newEnv(t, passkeys)
-		e.createUser(t, "alice", access.RoleUser)
-		dev := e.enrol(t, "alice")
-		cookie := e.sessionCookie(t, "alice")
+		e.createUser(t, "alice@home", access.RoleUser)
+		dev := e.enrol(t, "alice@home")
+		cookie := e.sessionCookie(t, "alice@home")
 		r := e.stepUpFinish(t, cookie, dev, nil, func() { e.deleteSession(t, cookie) })
 		w := do(e.route(t, "authStepUpPasskeyFinish"), r)
 		e.requireRefused(t, w, access.CodeSessionExpired)
@@ -108,13 +108,13 @@ func TestDirectSessionDeleteHTTP(t *testing.T) {
 	t.Run("oidc_link", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		b := e.signedInBrowser(t, "alice")
+		b := e.signedInBrowser(t, "alice@home")
 		cookie := e.jarSession(t, b)
 		w := e.sessionFlow(t, b, idp, "authOIDCStartLink", "/settings", func() { e.deleteSession(t, cookie) })
 		if loc := location(t, w); loc != "/settings?auth_error=auth_session_expired" {
 			t.Errorf("link landed on %q, want /settings?auth_error=auth_session_expired", loc)
 		}
-		if u := e.user(t, "alice"); u.OIDC != (access.OIDCIdentity{}) {
+		if u := e.user(t, "alice@home"); u.OIDC != (access.OIDCIdentity{}) {
 			t.Errorf("alice linked to %+v on a deleted session", u.OIDC)
 		}
 		if c := cookieNamed(w, e.jarNames().session); c != nil && c.MaxAge >= 0 {

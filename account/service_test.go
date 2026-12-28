@@ -209,7 +209,7 @@ func TestNewRefuses(t *testing.T) {
 			t.Fatalf("New: %v", err)
 		}
 		t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
-		names := []string{"alice", "bob", ""}
+		names := []string{"alice@home", "bob@home", ""}
 		before := make([]string, len(names))
 		for i, n := range names {
 			before[i] = account.FailureName(svc, n)
@@ -225,7 +225,7 @@ func TestNewRefuses(t *testing.T) {
 			t.Fatalf("New(zeroed key): %v", err)
 		}
 		t.Cleanup(func() { _ = other.Shutdown(context.Background()) })
-		if account.FailureName(other, "alice") == before[0] {
+		if account.FailureName(other, "alice@home") == before[0] {
 			t.Error("a Service under another key names alice's records the same")
 		}
 	})
@@ -237,7 +237,7 @@ func TestServicePrinting(t *testing.T) {
 	f := newFixture(t, options{edit: func(c *account.Config) {
 		c.OIDC = oidc.Method(func() *oidc.Provider { return nil })
 	}})
-	if got := account.FailureName(f.svc, "alice"); len(got) != 64 {
+	if got := account.FailureName(f.svc, "alice@home"); len(got) != 64 {
 		t.Fatalf("FailureName = %q, want 64 hex characters", got)
 	}
 	// The sweep goroutine stores the Service's atomic fields, which fmt and
@@ -307,7 +307,7 @@ func TestRulesValidate(t *testing.T) {
 		"overlap_above_24h":         {field: "KeyRotationOverlap", r: account.Rules{KeyRotationOverlap: 24*time.Hour + time.Nanosecond}},
 		"admission_claim_no_values": {field: "OIDCAdmission", r: account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups"}}},
 		"admission_values_no_claim": {field: "OIDCAdmission", r: account.Rules{OIDCAdmission: account.OIDCAdmission{AllowedValues: []string{"staff"}}}},
-		"provisioning_role":         {field: "Provisioning", r: account.Rules{Provisioning: account.Provisioning{Enabled: true, Role: "owner"}}},
+		"provisioning_role":         {field: "Provisioning", r: account.Rules{Provisioning: account.Provisioning{Enabled: true, Role: "owner@home"}}},
 		"admin_values_no_claim":     {field: "Provisioning", r: account.Rules{Provisioning: account.Provisioning{AdminValues: []string{"ops"}}}},
 		"sync_role_no_claim":        {field: "Provisioning", r: account.Rules{Provisioning: account.Provisioning{SyncRole: true}}},
 		"key_prefix_invalid":        {field: "KeyPrefix", r: account.Rules{KeyPrefix: "ak-"}},
@@ -376,7 +376,7 @@ func TestRulesReadOncePerOperation(t *testing.T) {
 		}
 		return account.Rules{RecentAuth: 2 * time.Minute}
 	}})
-	u := mustUser(t, f.mem, "alice", access.RoleAdmin)
+	u := mustUser(t, f.mem, "alice@home", access.RoleAdmin)
 	p := f.sessionPrincipal(t, u, time.Now().Add(-90*time.Second))
 	calls = 0
 	if err := f.svc.RequireRecentAuth(p); err != nil {
@@ -414,7 +414,7 @@ func TestRulesDefaults(t *testing.T) {
 	if r.RecentAuth != 10*time.Minute {
 		t.Errorf("the zero RecentAuth reads as %v, want 10m", r.RecentAuth)
 	}
-	u := mustUser(t, f.mem, "alice", access.RoleAdmin)
+	u := mustUser(t, f.mem, "alice@home", access.RoleAdmin)
 	if err := f.svc.RequireRecentAuth(f.sessionPrincipal(t, u, time.Now().Add(-9*time.Minute))); err != nil {
 		t.Errorf("RequireRecentAuth(9 minutes old) under the default = %v, want nil", err)
 	}

@@ -124,8 +124,8 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 	t.Run("reissue", func(t *testing.T) {
 		t.Parallel()
 		f, h := heldFixture(t, account.Rules{}, nil)
-		mustOwner(t, f.mem, "root")
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		mustOwner(t, f.mem, "root@home")
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		resume := copied(t, f, h, recoveryOf(t, f, alice))
 		next := recoveryOf(t, f, alice)
 		requireEnded(t, f, resume(), alice, 0)
@@ -137,8 +137,8 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 	t.Run("credential_change", func(t *testing.T) {
 		t.Parallel()
 		f, h := heldFixture(t, account.Rules{}, nil)
-		mustOwner(t, f.mem, "root")
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		mustOwner(t, f.mem, "root@home")
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, alice, dev)
 		resume := copied(t, f, h, recoveryOf(t, f, alice))
@@ -159,13 +159,13 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 	t.Run("promotion", func(t *testing.T) {
 		t.Parallel()
 		f, h := heldFixture(t, account.Rules{}, nil)
-		root := mustOwner(t, f.mem, "root")
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		root := mustOwner(t, f.mem, "root@home")
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		issued, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, account.TemporaryPasswordOptions{})
 		if err != nil {
 			t.Fatalf("SetTemporaryPassword = %v", err)
 		}
-		out, err := f.step1(t.Context(), localClient, "alice", issued.Password.Reveal())
+		out, err := f.step1(t.Context(), localClient, "alice@home", issued.Password.Reveal())
 		resume := copied(t, f, h, pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket)
 		admin := access.RoleAdmin
 		if _, err := f.svc.UpdateUser(t.Context(), f.sessionPrincipal(t, root, time.Now()), alice.ID, account.UserChange{Role: &admin}); err != nil {
@@ -178,11 +178,11 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 	t.Run("first_enrolment", func(t *testing.T) {
 		t.Parallel()
 		f, h := heldFixture(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, nil)
-		root := mustOwner(t, f.mem, "root")
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		root := mustOwner(t, f.mem, "root@home")
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		c := localClient
-		c.Device = f.knownDevice("alice")
-		out, err := f.step1(t.Context(), c, "alice", goodPassword)
+		c.Device = f.knownDevice("alice@home")
+		out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
 		ticket := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
 		e, err := f.svc.PendingTOTPBegin(t.Context(), c, ticket)
 		if err != nil {
@@ -203,12 +203,12 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 			t.Error("the ended enrolment bound the authenticator app")
 		}
 	})
-	t.Run("owner", func(t *testing.T) {
+	t.Run("owner@home", func(t *testing.T) {
 		t.Parallel()
 		f, h := heldFixture(t, account.Rules{}, nil)
-		mustOwner(t, f.mem, "root")
-		alice := mustOwner(t, f.mem, "alice")
-		out, err := f.step1(t.Context(), localClient, "alice", issueTemp(t, f, account.OutOfBand("cli"), alice))
+		mustOwner(t, f.mem, "root@home")
+		alice := mustOwner(t, f.mem, "alice@home")
+		out, err := f.step1(t.Context(), localClient, "alice@home", issueTemp(t, f, account.OutOfBand("cli"), alice))
 		resume := copied(t, f, h, pending(t, out, err, account.NextSetCredential, access.MethodPassword).Ticket)
 		if _, err := f.svc.SetOwner(t.Context(), account.OutOfBand("cli"), alice.ID, false); err != nil {
 			t.Fatalf("SetOwner = %v", err)
@@ -218,8 +218,8 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 	t.Run("disable_then_enable", func(t *testing.T) {
 		t.Parallel()
 		f, h := heldFixture(t, account.Rules{}, nil)
-		root := mustOwner(t, f.mem, "root")
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		root := mustOwner(t, f.mem, "root@home")
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		resume := copied(t, f, h, recoveryOf(t, f, alice))
 		pr := f.sessionPrincipal(t, root, time.Now())
 		for _, on := range []bool{false, true} {
@@ -237,8 +237,8 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		t.Parallel()
 		on := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
 		f := newSF(t, on, pwOptions{})
-		mustOwner(t, f.mem, "root")
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		mustOwner(t, f.mem, "root@home")
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		ticket := staged(t, f, recoveryOf(t, f, alice))
 		e, err := f.svc.PendingTOTPBegin(t.Context(), localClient, ticket)
 		if err != nil {
@@ -285,8 +285,8 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				f := newSF(t, tc.rules, pwOptions{})
-				mustOwner(t, f.mem, "root")
-				alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+				mustOwner(t, f.mem, "root@home")
+				alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 				ticket := recoveryOf(t, f, alice)
 				minted := storedUser(t, f.mem, alice.ID).RecoveryGeneration
 				if err := tc.finish(t, f, ticket); err != nil {

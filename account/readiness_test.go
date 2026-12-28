@@ -280,7 +280,7 @@ func TestCheckRulesInCallersTx(t *testing.T) {
 	t.Run("removal_earlier_in_the_write", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, secondFactorRule(false), pwOptions{})
-		root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
+		root := storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP)
 		err := f.mem.Update(t.Context(), func(tx account.Tx) error {
 			if err := tx.DeleteTOTP(t.Context(), root.u.ID); err != nil {
 				return err
@@ -298,7 +298,7 @@ func TestCheckRulesInCallersTx(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		f := newSF(t, secondFactorRule(false), pwOptions{store: fs})
-		storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
+		storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP)
 		fs.resetRecord()
 		save := secondFactorRule(true)
 		save.Registration = account.RegistrationOpen

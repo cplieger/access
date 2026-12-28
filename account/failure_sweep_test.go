@@ -31,13 +31,13 @@ func TestLockReportedBySweep(t *testing.T) {
 	t.Run("reported_once", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		p.failN(t, clientAt(1), "alice", account.FailureCap)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+		p.failN(t, clientAt(1), "alice@home", account.FailureCap)
 		p.failN(t, clientAt(2), "ghost", account.FailureCap)
 		if got := p.events.all(); len(got) != 0 {
 			t.Fatalf("events before any sweep = %v, want none: OnEvent ran on the request path", got)
 		}
-		rec, _ := record(t, p.mem, p.svc, "alice", false)
+		rec, _ := record(t, p.mem, p.svc, "alice@home", false)
 		sweepFailures(t, p.svc)
 		locked := eventsOf(p.events, account.EventMethodLocked)
 		if len(locked) != 1 {
@@ -49,7 +49,7 @@ func TestLockReportedBySweep(t *testing.T) {
 		}
 		sweepFailures(t, p.svc)
 		events := &eventLog{}
-		mustOwner(t, p.mem, "root")
+		mustOwner(t, p.mem, "root@home")
 		cfg := otherProcess(t, p.cfg)
 		cfg.OnEvent = events.record
 		next, err := account.New(t.Context(), cfg)
@@ -65,9 +65,9 @@ func TestLockReportedBySweep(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		p := newPW(t, pwOptions{store: fs})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 		p.failN(t, clientAt(1), "ghost", account.FailureCap)
-		p.failN(t, clientAt(2), "alice", account.FailureCap)
+		p.failN(t, clientAt(2), "alice@home", account.FailureCap)
 		fs.locksFirst.Store(new(account.FailureName(p.svc, "ghost")))
 		sweepFailures(t, p.svc)
 		if locked := eventsOf(p.events, account.EventMethodLocked); len(locked) != 1 || locked[0].UserID != u.ID {
@@ -77,10 +77,10 @@ func TestLockReportedBySweep(t *testing.T) {
 	t.Run("abandoned_service", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		p.failN(t, clientAt(1), "alice", account.FailureCap)
+		u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+		p.failN(t, clientAt(1), "alice@home", account.FailureCap)
 		events := &eventLog{}
-		mustOwner(t, p.mem, "root")
+		mustOwner(t, p.mem, "root@home")
 		cfg := otherProcess(t, p.cfg)
 		cfg.OnEvent = events.record
 		next, err := account.New(t.Context(), cfg)
@@ -116,8 +116,8 @@ func rightHundredth(t *testing.T, newStore func() *faultStore, swept bool) {
 		o.store = newStore()
 	}
 	p := newPW(t, o)
-	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-	p.failN(t, clientAt(1), "alice", account.FailureCap-1)
+	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+	p.failN(t, clientAt(1), "alice@home", account.FailureCap-1)
 	if swept {
 		hk.arm(func(ctx context.Context) {
 			hk.disarm()
@@ -126,7 +126,7 @@ func rightHundredth(t *testing.T, newStore func() *faultStore, swept bool) {
 			}
 		})
 	}
-	in, err := p.login(t.Context(), clientAt(1), "alice", goodPassword)
+	in, err := p.login(t.Context(), clientAt(1), "alice@home", goodPassword)
 	if err != nil {
 		t.Fatalf("right 100th password (swept %t) = %v, want a sign-in", swept, err)
 	}
@@ -146,7 +146,7 @@ func rightHundredth(t *testing.T, newStore func() *faultStore, swept bool) {
 			t.Errorf("EventMethodReenabled = %+v, want alice's untrusted password with the new session as actor", re[0])
 		}
 	}
-	if _, found := record(t, p.mem, p.svc, "alice", false); found {
+	if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
 		t.Errorf("the lock the right 100th attempt set survived its success (swept %t)", swept)
 	}
 }
@@ -157,8 +157,8 @@ func TestFailureNames(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		p := newPW(t, pwOptions{store: fs})
-		alice := passwordUser(t, p.mem, nil, "alice", "")
-		p.failN(t, localClient, "alice", 1)
+		alice := passwordUser(t, p.mem, nil, "alice@home", "")
+		p.failN(t, localClient, "alice@home", 1)
 		p.failN(t, localClient, "ghost", 1)
 		for who, input := range map[string][]byte{
 			"alice's ID": binary.BigEndian.AppendUint64([]byte{'u'}, uint64(alice.ID)),
@@ -172,7 +172,7 @@ func TestFailureNames(t *testing.T) {
 			}
 		}
 		for _, c := range fs.recorded() {
-			if c.name != "UserByUsername" && strings.Contains(c.arg, "alice") {
+			if c.name != "UserByUsername" && strings.Contains(c.arg, "alice@home") {
 				t.Errorf("%s carried the typed name %q", c.name, c.arg)
 			}
 		}
@@ -180,7 +180,7 @@ func TestFailureNames(t *testing.T) {
 	t.Run("another_key_starts_at_zero", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
-		p.failN(t, localClient, "alice", 3)
+		p.failN(t, localClient, "alice@home", 3)
 		cfg := otherProcess(t, p.cfg)
 		cfg.FailureKey = []byte("another-failure-key-of-32-bytes!")
 		other, err := account.New(t.Context(), cfg)
@@ -188,40 +188,40 @@ func TestFailureNames(t *testing.T) {
 			t.Fatalf("New: %v", err)
 		}
 		t.Cleanup(func() { _ = other.Shutdown(context.Background()) })
-		if rec, found := record(t, p.mem, other, "alice", false); found {
+		if rec, found := record(t, p.mem, other, "alice@home", false); found {
 			t.Errorf("a Service under another key reads %+v, want no record", rec)
 		}
-		if _, err := completed(other.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "alice", Password: access.NewSecret(wrongPassword)})); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := completed(other.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "alice@home", Password: access.NewSecret(wrongPassword)})); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("PasswordLogin: %v", err)
 		}
-		if rec, _ := record(t, p.mem, other, "alice", false); rec.Count != 1 {
+		if rec, _ := record(t, p.mem, other, "alice@home", false); rec.Count != 1 {
 			t.Errorf("the other key's count = %d, want 1", rec.Count)
 		}
 	})
 	t.Run("creation_starts_fresh", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
-		p.failN(t, localClient, "bob", 3)
-		if _, err := p.svc.CreateUser(t.Context(), account.OutOfBand("socket"), account.NewUser{Username: "bob"}); err != nil {
+		p.failN(t, localClient, "bob@home", 3)
+		if _, err := p.svc.CreateUser(t.Context(), account.OutOfBand("socket"), account.NewUser{Username: "bob@home"}); err != nil {
 			t.Fatalf("CreateUser: %v", err)
 		}
-		if rec, found := record(t, p.mem, p.svc, "bob", false); found {
+		if rec, found := record(t, p.mem, p.svc, "bob@home", false); found {
 			t.Errorf("bob's record after his creation = %+v, want none", rec)
 		}
 	})
 	t.Run("sweep_prunes", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
-		carol := passwordUser(t, p.mem, nil, "carol", "")
-		passwordUser(t, p.mem, nil, "dave", "")
-		for _, name := range []string{"ghost", "carol", "dave"} {
+		carol := passwordUser(t, p.mem, nil, "carol@home", "")
+		passwordUser(t, p.mem, nil, "dave@home", "")
+		for _, name := range []string{"ghost", "carol@home", "dave@home"} {
 			p.failN(t, localClient, name, 1)
 		}
 		if err := p.mem.DeleteUser(t.Context(), carol.ID); err != nil {
 			t.Fatalf("DeleteUser: %v", err)
 		}
 		sweepFailures(t, p.svc)
-		for name, want := range map[string]bool{"ghost": false, "carol": false, "dave": true} {
+		for name, want := range map[string]bool{"ghost": false, "carol@home": false, "dave@home": true} {
 			if _, found := record(t, p.mem, p.svc, name, false); found != want {
 				t.Errorf("%s's record after the sweep: found %t, want %t", name, found, want)
 			}
@@ -237,7 +237,7 @@ func TestSweepVersusCreate(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var hk armed
 				p := newPW(t, pwOptions{edit: withInterval, hooks: account.Hooks{FailureSweep: hk.hook}})
-				p.failN(t, localClient, "xavier", 1)
+				p.failN(t, localClient, "xavier@home", 1)
 				entered, release := make(chan struct{}), make(chan struct{})
 				if order == "create_first" {
 					hk.arm(func(context.Context) {
@@ -250,15 +250,15 @@ func TestSweepVersusCreate(t *testing.T) {
 				if order == "create_first" {
 					<-entered
 				}
-				if _, err := p.svc.CreateUser(t.Context(), account.OutOfBand("socket"), account.NewUser{Username: "xavier"}); err != nil {
+				if _, err := p.svc.CreateUser(t.Context(), account.OutOfBand("socket"), account.NewUser{Username: "xavier@home"}); err != nil {
 					t.Fatalf("CreateUser: %v", err)
 				}
-				p.failN(t, localClient, "xavier", 1)
+				p.failN(t, localClient, "xavier@home", 1)
 				if order == "create_first" {
 					close(release)
 					synctest.Wait()
 				}
-				if rec, _ := record(t, p.mem, p.svc, "xavier", false); rec.Count != 1 {
+				if rec, _ := record(t, p.mem, p.svc, "xavier@home", false); rec.Count != 1 {
 					t.Errorf("xavier's count after %s = %d, want 1", order, rec.Count)
 				}
 			})

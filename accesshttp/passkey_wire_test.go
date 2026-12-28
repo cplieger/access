@@ -63,7 +63,7 @@ func TestPasskeyBeginWire(t *testing.T) {
 		}
 	})
 	t.Run("registration", func(t *testing.T) {
-		_, options := e.begin(t, "authRegisterPasskeyBegin", "", jsonBody(t, RegisterPasskeyBeginRequest{Username: "bob"}))
+		_, options := e.begin(t, "authRegisterPasskeyBegin", "", jsonBody(t, RegisterPasskeyBeginRequest{Username: "bob@home"}))
 		m := optionMembers(t, options)
 		// WebAuthn L3 §13.4.3: a challenge of at least 16 random bytes.
 		if challenge := unpadded(t, "challenge", m["challenge"]); len(challenge) < 16 {

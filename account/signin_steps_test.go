@@ -43,10 +43,10 @@ func TestPasswordTicketRechecksRule(t *testing.T) {
 	t.Run("passkey", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
-		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+		out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode).Ticket
 		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket)
 		if err != nil {
@@ -95,9 +95,9 @@ func TestDuplicateStepWaitsForTheFirst(t *testing.T) {
 			}
 		}})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
-		bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
+		bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
 		bobSecret := sealTOTP(t, f.mem, f.sealer, bob)
-		out, err := f.step1(t.Context(), clientAt(2), "bob", goodPassword)
+		out, err := f.step1(t.Context(), clientAt(2), "bob@home", goodPassword)
 		bobTicket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
 		code := codeNow(secret)
 		meanwhile = func() {
@@ -247,9 +247,9 @@ func ceremonyRoutes() []ceremonyRoute {
 		{"second_factor", func(t *testing.T, hooks account.Hooks) ceremonyStep {
 			f := newSF(t, rule, pwOptions{hooks: hooks})
 			dev := accesstest.NewPasskeyDevice(t)
-			f.enrol(t, passwordUser(t, f.mem, f.hasher, "alice", goodPassword), dev)
+			f.enrol(t, passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword), dev)
 			at := frozen(f)
-			out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+			out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 			return ceremonyStep{
 				at:     at,
 				svc:    f.svc,
@@ -265,11 +265,11 @@ func ceremonyRoutes() []ceremonyRoute {
 		}},
 		{"enrolment", func(t *testing.T, hooks account.Hooks) ceremonyStep {
 			f := newSF(t, rule, pwOptions{hooks: hooks})
-			passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			known := clientAt(1)
-			known.Device = f.knownDevice("alice")
+			known.Device = f.knownDevice("alice@home")
 			at := frozen(f)
-			out, err := f.step1(t.Context(), known, "alice", goodPassword)
+			out, err := f.step1(t.Context(), known, "alice@home", goodPassword)
 			dev := accesstest.NewPasskeyDevice(t)
 			return ceremonyStep{
 				at:     at,

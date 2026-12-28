@@ -30,7 +30,7 @@ func TestOIDCUnavailable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			p := newPW(t, pwOptions{rules: provisioningOn(), edit: tc.edit})
-			alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+			alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 			pr := p.sessionPrincipal(t, alice, time.Now())
 			unavailable := func(t *testing.T, op string, call func() error) {
 				t.Helper()
@@ -102,7 +102,7 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 	p := newPW(t, pwOptions{rules: provisioningOn(), edit: func(c *account.Config) {
 		c.OIDC = oidc.Method(func() *oidc.Provider { calls.Add(1); return rig.provider })
 	}})
-	alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	pr := p.sessionPrincipal(t, alice, time.Now())
 	ctx := t.Context()
 	signedIn := func(token access.Secret) error {
@@ -142,7 +142,7 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 		run  func() error
 		name string
 	}{
-		{name: "password_sign_in", run: func() error { _, err := p.step1(ctx, localClient, "alice", goodPassword); return err }},
+		{name: "password_sign_in", run: func() error { _, err := p.step1(ctx, localClient, "alice@home", goodPassword); return err }},
 		{name: "me", run: func() error { _, err := p.svc.Me(ctx, localClient, pr); return err }},
 		{name: "state", run: func() error { _, err := p.svc.State(ctx, localClient); return err }},
 		{name: "link_begin", run: func() error {
@@ -192,7 +192,7 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 			return signedIn(issued.Token)
 		}},
 		{name: "create_pending", run: func() error {
-			_, err := p.svc.CreatePendingOIDC(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, createPendingCookie), account.AttemptOf(p.svc, createPendingCookie), "newcomer")
+			_, err := p.svc.CreatePendingOIDC(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, createPendingCookie), account.AttemptOf(p.svc, createPendingCookie), "newcomer@home")
 			return err
 		}},
 		{name: "sso_readiness", run: func() error { _, err := p.svc.SSOReadiness(ctx, socket, account.SSOForLinked); return err }},
@@ -257,7 +257,7 @@ func TestOIDCBinding_OIDCCore3_1_2_1(t *testing.T) {
 			var current atomic.Pointer[oidc.Provider]
 			current.Store(build(t, idp, rotatedOut))
 			p := newPW(t, pwOptions{edit: func(c *account.Config) { c.OIDC = oidc.Method(current.Load) }})
-			alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+			alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 			linkIdentity(t, p.mem, alice, access.OIDCIdentity{Issuer: oidcIssuer, Subject: accesstest.DefaultIdPSubject})
 			rec := httptest.NewRecorder()
 			authURL, err := p.svc.OIDCStart(startClient, rec, startRequest(t), "/home")
@@ -297,19 +297,21 @@ func TestProvisionName_OIDCCore5_1(t *testing.T) {
 		name string
 		want string // empty: no name
 	}{
-		{name: "preferred_username", opts: accesstest.IdPOptions{PreferredUsername: new("Alice")}, want: "alice"},
+		{name: "email_before_preferred_username", opts: accesstest.IdPOptions{PreferredUsername: new("Alice"), Claims: map[string]any{"email": "Alice@Example.com"}}, want: "alice@example.com"},
+		{name: "preferred_username_beside_an_unverified_email", opts: accesstest.IdPOptions{PreferredUsername: new("Alice"), EmailVerified: false}, want: "alice"},
 		{name: "verified_email", opts: accesstest.IdPOptions{Claims: map[string]any{"preferred_username": nil, "email": "Bob@Example.com"}}, want: "bob@example.com"},
-		{name: "preferred_username_without_email", opts: accesstest.IdPOptions{PreferredUsername: new("carol"), Claims: absent("email")}, want: "carol"},
+		{name: "preferred_username_without_email", opts: accesstest.IdPOptions{PreferredUsername: new("carol@home"), Claims: absent("email")}, want: "carol@home"},
 		{name: "empty_preferred_username_falls_to_the_email", opts: accesstest.IdPOptions{PreferredUsername: new(""), Claims: map[string]any{"email": "dana@example.com"}}, want: "dana@example.com"},
 		{name: "neither", opts: accesstest.IdPOptions{Claims: absent("preferred_username", "email")}},
 		{name: "unverified_email", opts: accesstest.IdPOptions{EmailVerified: false, Claims: map[string]any{"preferred_username": nil, "email": "erin@example.com"}}},
-		{name: "refused_preferred_username", opts: accesstest.IdPOptions{PreferredUsername: new("a b"), Claims: map[string]any{"email": "frank@example.com"}}},
-		{name: "refused_email", opts: accesstest.IdPOptions{Claims: map[string]any{"preferred_username": nil, "email": "a b@example.com"}}},
+		{name: "refused_preferred_username", opts: accesstest.IdPOptions{PreferredUsername: new("a b"), EmailVerified: false}},
+		{name: "refused_email", opts: accesstest.IdPOptions{PreferredUsername: new("frank"), Claims: map[string]any{"email": "a b@example.com"}}},
+		{name: "email_that_is_no_address", opts: accesstest.IdPOptions{PreferredUsername: new("frank"), Claims: map[string]any{"email": "frank"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, tc.opts), pwOptions{rules: provisioningOn()})
-			mustOwner(t, f.mem, "root")
+			mustOwner(t, f.mem, "root@home")
 			out, cookie, err := finishPending(t, f.svc, localClient, f.signInFlow(t))
 			if err != nil {
 				t.Fatalf("OIDCFinish = %v", err)
@@ -348,8 +350,8 @@ func TestOIDCRefusedWhileClaimUnset(t *testing.T) {
 	set := held
 	set.OIDCMultiFactor = claim
 	f := newSF(t, set, pwOptions{edit: rig.withOIDC})
-	sealTOTP(t, f.mem, f.sealer, passwordOwner(t, f.pwFixture, "root"))
-	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	sealTOTP(t, f.mem, f.sealer, passwordOwner(t, f.pwFixture, "root@home"))
+	alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	linkIdentity(t, f.mem, alice, rig.identity())
 	pr := f.sessionPrincipal(t, alice, time.Now())
 	begun := rig.signInFlow(t, f.svc)
@@ -397,7 +399,7 @@ func TestOIDCRefusedWhileClaimUnset(t *testing.T) {
 	if st.OIDCProvider != "" {
 		t.Errorf("State names the provider %q, want none", st.OIDCProvider)
 	}
-	if out, err := f.step1(ctx, localClient, "root", goodPassword); err != nil || out.Pending == nil {
+	if out, err := f.step1(ctx, localClient, "root@home", goodPassword); err != nil || out.Pending == nil {
 		t.Errorf("the owner's password sign-in = %+v, %v; want its TOTP step", out, err)
 	}
 	f.set(set)

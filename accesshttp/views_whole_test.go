@@ -47,9 +47,9 @@ func TestViewsWhole(t *testing.T) {
 	t.Run("user", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		root := e.rootSession(t)
-		e.createUser(t, "bob", access.RoleUser)
-		alice := e.user(t, "alice")
-		alice.Email, alice.UpdatedAt = "alice@example.com", time.Now().Add(-time.Hour)
+		e.createUser(t, "bob@home", access.RoleUser)
+		alice := e.user(t, "alice@home")
+		alice.ConfirmedAt, alice.UpdatedAt = time.Now(), time.Now().Add(-time.Hour)
 		if err := e.mem.UpdateUser(t.Context(), alice); err != nil {
 			t.Fatalf("UpdateUser(alice): %v", err)
 		}
@@ -57,13 +57,13 @@ func TestViewsWhole(t *testing.T) {
 		for _, v := range decoded[[]UserView](t, e, do(e.route(t, "authAdminUsers"), e.post(t, "authAdminUsers", "", root)), http.StatusOK) {
 			listed[v.Username] = v
 		}
-		if listed["alice"].Email != "alice@example.com" || listed["bob"].Email != "" {
-			t.Errorf("emails alice %q, bob %q; want alice's verified address and none for bob", listed["alice"].Email, listed["bob"].Email)
+		if !listed["alice@home"].AddressConfirmed || listed["bob@home"].AddressConfirmed {
+			t.Errorf("addresses confirmed: alice %t, bob %t; want alice's alone", listed["alice@home"].AddressConfirmed, listed["bob@home"].AddressConfirmed)
 		}
-		if !listed["alice"].UpdatedAt.Equal(alice.UpdatedAt) {
-			t.Errorf("alice's updated_at %v, want the stored %v", listed["alice"].UpdatedAt, alice.UpdatedAt)
+		if !listed["alice@home"].UpdatedAt.Equal(alice.UpdatedAt) {
+			t.Errorf("alice's updated_at %v, want the stored %v", listed["alice@home"].UpdatedAt, alice.UpdatedAt)
 		}
-		changed := decoded[UserView](t, e, do(e.route(t, "authAdminUserUpdate"), e.at(t, "authAdminUserUpdate", e.userID(t, "alice"), `{"role":"admin"}`, root)), http.StatusOK)
+		changed := decoded[UserView](t, e, do(e.route(t, "authAdminUserUpdate"), e.at(t, "authAdminUserUpdate", e.userID(t, "alice@home"), `{"role":"admin"}`, root)), http.StatusOK)
 		if !changed.UpdatedAt.After(alice.UpdatedAt) {
 			t.Errorf("updated_at after a role change %v, want after %v", changed.UpdatedAt, alice.UpdatedAt)
 		}
@@ -96,12 +96,12 @@ func TestViewsWhole(t *testing.T) {
 	t.Run("key_lineage", func(t *testing.T) {
 		e := newEnv(t, scoped("", scopeUsersName, scopeKeysName))
 		root := e.rootSession(t)
-		parent := e.mintKey(t, "root", account.NewKey{Label: "parent", Scopes: []string{scopeUsersName, scopeKeysName}})
-		child, err := e.svc.CreateAPIKey(t.Context(), account.As(e.keyPrincipal(t, parent.Plaintext)), e.user(t, "root").ID, account.NewKey{Label: "child", Scopes: []string{scopeUsersName}})
+		parent := e.mintKey(t, "root@home", account.NewKey{Label: "parent", Scopes: []string{scopeUsersName, scopeKeysName}})
+		child, err := e.svc.CreateAPIKey(t.Context(), account.As(e.keyPrincipal(t, parent.Plaintext)), e.user(t, "root@home").ID, account.NewKey{Label: "child", Scopes: []string{scopeUsersName}})
 		if err != nil {
 			t.Fatalf("CreateAPIKey(child) = %v", err)
 		}
-		create := e.at(t, "authAdminUserCreate", "", jsonBody(t, NewUserRequest{Username: "carol"}))
+		create := e.at(t, "authAdminUserCreate", "", jsonBody(t, NewUserRequest{Username: "carol@home"}))
 		e.requireStatus(t, do(e.route(t, "authAdminUserCreate"), withBearer(create, child.Plaintext)), http.StatusCreated)
 		want := []int64{parent.Key.ID, child.Key.ID}
 		var childView KeyView

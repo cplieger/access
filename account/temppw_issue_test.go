@@ -79,8 +79,8 @@ func TestSetTemporaryPassword(t *testing.T) {
 	t.Run("usable", func(t *testing.T) {
 		t.Parallel()
 		f := issueFixture(t, account.Rules{}, nil)
-		mustOwner(t, f.mem, "root")
-		l := loadUser(t, f, "alice")
+		mustOwner(t, f.mem, "root@home")
+		l := loadUser(t, f, "alice@home")
 		before := time.Now()
 		issued, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), l.user.ID, account.TemporaryPasswordOptions{})
 		if err != nil {
@@ -129,7 +129,7 @@ func TestSetTemporaryPassword(t *testing.T) {
 		if n := len(sessionsOf(t, f.mem, l.user.ID)); n != 0 {
 			t.Errorf("sessions = %d, want none", n)
 		}
-		if _, locked := record(t, f.mem, f.svc, "alice", false); locked {
+		if _, locked := record(t, f.mem, f.svc, "alice@home", false); locked {
 			t.Error("the password lock survived the issue")
 		}
 		evs := f.events.all()
@@ -151,8 +151,8 @@ func TestSetTemporaryPassword(t *testing.T) {
 	t.Run("options", func(t *testing.T) {
 		t.Parallel()
 		f := issueFixture(t, account.Rules{}, nil)
-		mustOwner(t, f.mem, "root")
-		l := loadUser(t, f, "alice")
+		mustOwner(t, f.mem, "root@home")
+		l := loadUser(t, f, "alice@home")
 		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), l.user.ID, account.TemporaryPasswordOptions{ResetSecondFactor: true, KeepKeys: true}); err != nil {
 			t.Fatalf("SetTemporaryPassword = %v", err)
 		}
@@ -172,8 +172,8 @@ func TestSetTemporaryPassword(t *testing.T) {
 	t.Run("ttl", func(t *testing.T) {
 		t.Parallel()
 		f := issueFixture(t, account.Rules{}, nil)
-		mustOwner(t, f.mem, "root")
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		mustOwner(t, f.mem, "root@home")
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		for _, tc := range []struct {
 			name string
 			ttl  time.Duration
@@ -202,8 +202,8 @@ func TestSetTemporaryPassword(t *testing.T) {
 	t.Run("replaces", func(t *testing.T) {
 		t.Parallel()
 		f := issueFixture(t, account.Rules{}, nil)
-		mustOwner(t, f.mem, "root")
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		mustOwner(t, f.mem, "root@home")
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		first, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), u.ID, account.TemporaryPasswordOptions{})
 		if err != nil {
 			t.Fatalf("SetTemporaryPassword = %v", err)
@@ -227,7 +227,7 @@ func TestSetTemporaryPassword(t *testing.T) {
 	t.Run("missing_user", func(t *testing.T) {
 		t.Parallel()
 		f := issueFixture(t, account.Rules{}, nil)
-		mustOwner(t, f.mem, "root")
+		mustOwner(t, f.mem, "root@home")
 		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), 999999, account.TemporaryPasswordOptions{}); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("SetTemporaryPassword of a missing user = %v, want ErrNotFound", err)
 		}
@@ -238,16 +238,16 @@ func TestSetTemporaryPassword(t *testing.T) {
 // methods, and the refusal of a linked non-owner.
 func TestSetTemporaryPasswordDormant(t *testing.T) {
 	t.Parallel()
-	identity := access.OIDCIdentity{Issuer: "https://idp.example.com", Subject: "alice"}
+	identity := access.OIDCIdentity{Issuer: "https://idp.example.com", Subject: "alice@home"}
 	// Under SSOOnly an unlinked non-owner's password, TOTP and
 	// recovery code stay, and the record carries Dormant.
 	t.Run("unlinked_under_sso_only", func(t *testing.T) {
 		t.Parallel()
 		f := issueFixture(t, account.Rules{}, nil)
-		mustOwner(t, f.mem, "root")
+		mustOwner(t, f.mem, "root@home")
 		setMode(t, f.mem, account.SSOOnly)
-		l := loadUser(t, f, "alice")
-		lockMethod(t, f, "alice", access.MethodTOTP, false)
+		l := loadUser(t, f, "alice@home")
+		lockMethod(t, f, "alice@home", access.MethodTOTP, false)
 		issued, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), l.user.ID, account.TemporaryPasswordOptions{})
 		if err != nil {
 			t.Fatalf("SetTemporaryPassword = %v, want nil", err)
@@ -255,7 +255,7 @@ func TestSetTemporaryPasswordDormant(t *testing.T) {
 		// NIST SP 800-63B-4 sec. 3.2.2: a kept method keeps its lock, since
 		// nothing bound it again.
 		for _, m := range []access.Method{access.MethodPassword, access.MethodTOTP} {
-			if rec, found := failureOf(t, f.mem, f.svc, "alice", m, false); !found || !rec.Locked {
+			if rec, found := failureOf(t, f.mem, f.svc, "alice@home", m, false); !found || !rec.Locked {
 				t.Errorf("the dormant %s's record after the issue = %+v (found %t), want its lock kept", m, rec, found)
 			}
 		}
@@ -287,9 +287,9 @@ func TestSetTemporaryPasswordDormant(t *testing.T) {
 	t.Run("no_password_kept", func(t *testing.T) {
 		t.Parallel()
 		f := issueFixture(t, account.Rules{}, nil)
-		mustOwner(t, f.mem, "root")
+		mustOwner(t, f.mem, "root@home")
 		setMode(t, f.mem, account.SSOOnly)
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 		issued, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), u.ID, account.TemporaryPasswordOptions{})
 		if err != nil {
 			t.Fatalf("SetTemporaryPassword = %v", err)
@@ -304,9 +304,9 @@ func TestSetTemporaryPasswordDormant(t *testing.T) {
 		t.Run("linked_under_"+mode.String(), func(t *testing.T) {
 			t.Parallel()
 			f := issueFixture(t, account.Rules{}, nil)
-			mustOwner(t, f.mem, "root")
+			mustOwner(t, f.mem, "root@home")
 			setMode(t, f.mem, mode)
-			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			linkIdentity(t, f.mem, u, identity)
 			sess := putSession(t, f.mem, liveSession(t, u))
 			_, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), u.ID, account.TemporaryPasswordOptions{})
@@ -326,15 +326,15 @@ func TestSetTemporaryPasswordDormant(t *testing.T) {
 	t.Run("usable_linked", func(t *testing.T) {
 		t.Parallel()
 		f := issueFixture(t, account.Rules{}, nil)
-		root := mustOwner(t, f.mem, "root")
-		mustOwner(t, f.mem, "second")
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		root := mustOwner(t, f.mem, "root@home")
+		mustOwner(t, f.mem, "second@home")
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		linkIdentity(t, f.mem, u, identity)
 		if issued, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), u.ID, account.TemporaryPasswordOptions{}); err != nil || issued.Dormant {
 			t.Errorf("a linked user under alongside = %+v, %v, want a usable issue", issued, err)
 		}
 		setMode(t, f.mem, account.SSOOnly)
-		linkIdentity(t, f.mem, root, access.OIDCIdentity{Issuer: identity.Issuer, Subject: "root"})
+		linkIdentity(t, f.mem, root, access.OIDCIdentity{Issuer: identity.Issuer, Subject: "root@home"})
 		if issued, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), root.ID, account.TemporaryPasswordOptions{}); err != nil || issued.Dormant {
 			t.Errorf("a linked owner under only = %+v, %v, want a usable issue", issued, err)
 		}
@@ -350,8 +350,8 @@ func TestSetTemporaryPasswordWho(t *testing.T) {
 	t.Run("owner_and_user", func(t *testing.T) {
 		t.Parallel()
 		f := issueFixture(t, account.Rules{}, nil)
-		root := mustOwner(t, f.mem, "root")
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		root := mustOwner(t, f.mem, "root@home")
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		for _, u := range []*access.User{root, alice} {
 			if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), u.ID, opts); err != nil {
 				t.Errorf("an out-of-band issue for %s = %v, want nil", u.Username, err)
@@ -364,7 +364,7 @@ func TestSetTemporaryPasswordWho(t *testing.T) {
 	t.Run("single_owner", func(t *testing.T) {
 		t.Parallel()
 		f := issueFixture(t, account.Rules{}, account.SingleOwnerPolicy{})
-		owner := mustOwner(t, f.mem, "owner")
+		owner := mustOwner(t, f.mem, "owner@home")
 		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), owner.ID, opts); err != nil {
 			t.Errorf("an out-of-band issue for the owner = %v, want nil", err)
 		}
@@ -372,7 +372,7 @@ func TestSetTemporaryPasswordWho(t *testing.T) {
 	t.Run("policy_refuses", func(t *testing.T) {
 		t.Parallel()
 		f := issueFixture(t, account.Rules{}, refuseAll{})
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, opts); reason(err) != "refuse_all" {
 			t.Errorf("an issue the Policy refuses = %v, want refuse_all", err)
 		}
@@ -405,10 +405,10 @@ func TestTemporaryPasswordIsAWayIn(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := issueFixture(t, tc.rules, nil)
-			mustOwner(t, f.mem, "root")
-			u := mustUser(t, f.mem, "alice", access.RoleUser)
+			mustOwner(t, f.mem, "root@home")
+			u := mustUser(t, f.mem, "alice@home", access.RoleUser)
 			if tc.owner {
-				u = mustOwner(t, f.mem, "ann")
+				u = mustOwner(t, f.mem, "ann@home")
 			}
 			now := time.Now()
 			for _, trusted := range []bool{false, true} {
@@ -444,9 +444,9 @@ func TestTemporaryPasswordIsAWayIn(t *testing.T) {
 func TestUsersSecondFactorRows(t *testing.T) {
 	t.Parallel()
 	f := issueFixture(t, account.Rules{}, nil)
-	root := mustOwner(t, f.mem, "root")
-	alice := mustUser(t, f.mem, "alice", access.RoleUser)
-	bob := mustUser(t, f.mem, "bob", access.RoleUser)
+	root := mustOwner(t, f.mem, "root@home")
+	alice := mustUser(t, f.mem, "alice@home", access.RoleUser)
+	bob := mustUser(t, f.mem, "bob@home", access.RoleUser)
 	storeTOTP(t, f.mem, alice)
 	issued, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, account.TemporaryPasswordOptions{KeepKeys: true, ResetSecondFactor: true})
 	if err != nil {
@@ -465,10 +465,10 @@ func TestUsersSecondFactorRows(t *testing.T) {
 	for _, l := range users {
 		byName[l.User.Username] = l
 	}
-	if a := byName["alice"]; !a.TOTP || !a.TemporaryPasswordExpiresAt.Equal(issued.ExpiresAt) {
+	if a := byName["alice@home"]; !a.TOTP || !a.TemporaryPasswordExpiresAt.Equal(issued.ExpiresAt) {
 		t.Errorf("alice's row = totp %t, temporary password %v; want true, %v", a.TOTP, a.TemporaryPasswordExpiresAt, issued.ExpiresAt)
 	}
-	if b := byName["bob"]; b.TOTP || !b.TemporaryPasswordExpiresAt.IsZero() {
+	if b := byName["bob@home"]; b.TOTP || !b.TemporaryPasswordExpiresAt.IsZero() {
 		t.Errorf("bob's row = totp %t, temporary password %v; want false and none for an expired record", b.TOTP, b.TemporaryPasswordExpiresAt)
 	}
 }

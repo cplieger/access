@@ -35,8 +35,8 @@ func TestFinishWireRefusalKeepsCeremony_RFC8259(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, envOptions{passkeys: true})
-			e.createUser(t, "alice", access.RoleUser)
-			dev := e.enrol(t, "alice")
+			e.createUser(t, "alice@home", access.RoleUser)
+			dev := e.enrol(t, "alice@home")
 			id, options := e.begin(t, "authLoginPasskeyBegin", "", "")
 			rt := e.route(t, "authLoginPasskeyFinish")
 			w := do(rt, finish(rt, id, []byte(tc.body)))
@@ -63,10 +63,10 @@ func TestProofAssertionNotObjectKeepsCeremony_WebAuthnL3(t *testing.T) {
 			t.Run(route+"/"+name, func(t *testing.T) {
 				t.Parallel()
 				e := newEnv(t, with(passkeys, totpOn))
-				dev := e.enrolFrom(t, e.recentSession(t, "alice"))
-				cookie := e.storedSession(t, "alice", 0, 0) // the registration rotated the first
-				e.giveTOTP(t, "alice", e.sealer)
-				e.giveRecoveryCode(t, "alice")
+				dev := e.enrolFrom(t, e.recentSession(t, "alice@home"))
+				cookie := e.storedSession(t, "alice@home", 0, 0) // the registration rotated the first
+				e.giveTOTP(t, "alice@home", e.sealer)
+				e.giveRecoveryCode(t, "alice@home")
 				pc, err := e.svc.StepUpPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, e.principal(t, cookie))
 				if err != nil {
 					t.Fatalf("StepUpPasskeyBegin: %v", err)

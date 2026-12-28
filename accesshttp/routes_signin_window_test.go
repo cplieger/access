@@ -17,7 +17,7 @@ import (
 func TestSignInAccountWindowMounted(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, envOptions{limits: func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 2, Window: time.Hour} }})
-	e.createUser(t, "alice", access.RoleUser)
+	e.createUser(t, "alice@home", access.RoleUser)
 	login := func(username, password, peer string) (*httptest.ResponseRecorder, access.Error) {
 		t.Helper()
 		r := e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: username, Password: password}))
@@ -31,9 +31,9 @@ func TestSignInAccountWindowMounted(t *testing.T) {
 		return w, errs[len(errs)-1]
 	}
 	for _, peer := range []string{"198.51.100.1:1000", "198.51.100.2:1000"} {
-		login("alice", "not-the-password-1", peer)
+		login("alice@home", "not-the-password-1", peer)
 	}
-	full, fullErr := login("alice", testPassword, "203.0.113.9:1000")
+	full, fullErr := login("alice@home", testPassword, "203.0.113.9:1000")
 	fresh, freshErr := login("nobody", testPassword, "203.0.113.9:1000")
 	if full.Code != fresh.Code || fullErr.Code != freshErr.Code || fullErr.Reason != freshErr.Reason || fullErr.RetryAfter != freshErr.RetryAfter {
 		t.Errorf("a full window answers %d %s %q retry %s, a fresh name %d %s %q retry %s; want the same answer", full.Code, fullErr.Code, fullErr.Reason, fullErr.RetryAfter, fresh.Code, freshErr.Code, freshErr.Reason, freshErr.RetryAfter)

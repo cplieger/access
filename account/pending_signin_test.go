@@ -155,7 +155,7 @@ func TestStepOnePends(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, tc.rules, pwOptions{edit: tc.refuse})
-			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			if tc.has.totp {
 				storeTOTP(t, f.mem, u)
 			}
@@ -170,9 +170,9 @@ func TestStepOnePends(t *testing.T) {
 			}
 			c := clientAt(1)
 			if tc.known {
-				c.Device = f.knownDevice("alice")
+				c.Device = f.knownDevice("alice@home")
 			}
-			out, err := f.step1(t.Context(), c, "alice", goodPassword)
+			out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
 			switch {
 			case tc.err != nil:
 				if !errors.Is(err, tc.err) || out.Pending != nil {
@@ -219,9 +219,9 @@ func TestStepOneDisableTOTP(t *testing.T) {
 	t.Parallel()
 	off := account.Rules{DisableTOTP: true}
 	f := newSF(t, off, pwOptions{})
-	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	storeTOTP(t, f.mem, u)
-	in, err := f.login(t.Context(), clientAt(1), "alice", goodPassword)
+	in, err := f.login(t.Context(), clientAt(1), "alice@home", goodPassword)
 	if err != nil {
 		t.Fatalf("rule off: PasswordLogin = %v, want a session", err)
 	}
@@ -238,8 +238,8 @@ func TestStepOneDisableTOTP(t *testing.T) {
 	}
 	f.set(account.Rules{DisableTOTP: true, RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin})
 	c := clientAt(2)
-	c.Device = f.knownDevice("alice")
-	out, err := f.step1(t.Context(), c, "alice", goodPassword)
+	c.Device = f.knownDevice("alice@home")
+	out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
 	pending(t, out, err, account.NextEnrol, access.MethodPasskey)
 }
 
@@ -264,7 +264,7 @@ func TestMethodsSecondFactorHeld(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, tc.rules, pwOptions{})
-			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			if tc.totp {
 				storeTOTP(t, f.mem, u)
 			}
@@ -283,7 +283,7 @@ func TestMethodsSecondFactorHeld(t *testing.T) {
 	t.Run("no_password", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		u := passwordUser(t, f.mem, nil, "alice", "")
+		u := passwordUser(t, f.mem, nil, "alice@home", "")
 		addPasskey(t, f.mem, u, f.rp.ID())
 		if me, err := f.svc.Me(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now())); err != nil || slices.Contains(me.Methods.StepUp, access.MethodPassword) {
 			t.Errorf("Me = %v, step_up lists the password %t, want false for a user with no password", err, slices.Contains(me.Methods.StepUp, access.MethodPassword))
@@ -297,7 +297,7 @@ func TestStepOneSettles(t *testing.T) {
 	t.Parallel()
 	totpUser := func(t *testing.T, f *sfFixture) *access.User {
 		t.Helper()
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		storeTOTP(t, f.mem, u)
 		return u
 	}
@@ -305,22 +305,22 @@ func TestStepOneSettles(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		totpUser(t, f)
-		f.failN(t, clientAt(1), "alice", 3)
-		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+		f.failN(t, clientAt(1), "alice@home", 3)
+		out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 		pending(t, out, err, account.NextSecondFactor, access.MethodTOTP)
-		if rec, found := record(t, f.mem, f.svc, "alice", false); found {
+		if rec, found := record(t, f.mem, f.svc, "alice@home", false); found {
 			t.Errorf("password record after a pending step 1 = %+v, want none: an abandoned second step costs the password nothing", rec)
 		}
 	})
 	t.Run("refusal_resets_the_failure_count", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
-		passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		f.failN(t, clientAt(1), "alice", 3)
-		if _, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword); !errors.Is(err, account.ErrEnrolNeedsKnownDevice) {
+		passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+		f.failN(t, clientAt(1), "alice@home", 3)
+		if _, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword); !errors.Is(err, account.ErrEnrolNeedsKnownDevice) {
 			t.Fatalf("PasswordLogin = %v, want ErrEnrolNeedsKnownDevice", err)
 		}
-		if _, found := record(t, f.mem, f.svc, "alice", false); found {
+		if _, found := record(t, f.mem, f.svc, "alice@home", false); found {
 			t.Error("a refusal after a correct password left the failure record")
 		}
 	})
@@ -328,7 +328,7 @@ func TestStepOneSettles(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u := totpUser(t, f)
-		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+		out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 		pending(t, out, err, account.NextSecondFactor, access.MethodTOTP)
 		if ss := sessionsOf(t, f.mem, u.ID); len(ss) != 0 {
 			t.Errorf("sessions after a pending step 1 = %d, want none (ZITADEL GHSA-9993-rfwp-rhwf)", len(ss))
@@ -340,9 +340,9 @@ func TestStepOneSettles(t *testing.T) {
 	t.Run("two_fresh_posts_both_refused", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
-		passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		for i := range 2 {
-			out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+			out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 			if !errors.Is(err, account.ErrEnrolNeedsKnownDevice) || !errors.Is(err, account.ErrSecondFactorRequired) || !out.SignedIn.DeviceCookie.IsZero() {
 				t.Fatalf("post %d = %v, cookie %t, want ErrEnrolNeedsKnownDevice and no device cookie", i+1, err, !out.SignedIn.DeviceCookie.IsZero())
 			}
@@ -353,11 +353,11 @@ func TestStepOneSettles(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{limiter: ipLimit(10)})
 		totpUser(t, f)
 		for range 10 {
-			out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+			out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 			pending(t, out, err, account.NextSecondFactor, access.MethodTOTP)
 		}
-		f.failN(t, clientAt(1), "alice", 10)
-		if _, err := f.step1(t.Context(), clientAt(1), "alice", wrongPassword); !errors.Is(err, ratelimit.ErrRefused) {
+		f.failN(t, clientAt(1), "alice@home", 10)
+		if _, err := f.step1(t.Context(), clientAt(1), "alice@home", wrongPassword); !errors.Is(err, ratelimit.ErrRefused) {
 			t.Errorf("the 11th wrong post after ten pending = %v, want the IP budget full", err)
 		}
 	})
@@ -366,13 +366,13 @@ func TestStepOneSettles(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{limiter: func(c *ratelimit.Config) { c.Device = ratelimit.Rate{Limit: 10, Window: time.Hour} }})
 		totpUser(t, f)
 		c := clientAt(1)
-		c.Device = f.knownDevice("alice")
+		c.Device = f.knownDevice("alice@home")
 		for range 10 {
-			out, err := f.step1(t.Context(), c, "alice", goodPassword)
+			out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
 			pending(t, out, err, account.NextSecondFactor, access.MethodTOTP)
 		}
-		f.failN(t, c, "alice", 10)
-		if _, err := f.step1(t.Context(), c, "alice", wrongPassword); !errors.Is(err, ratelimit.ErrRefused) {
+		f.failN(t, c, "alice@home", 10)
+		if _, err := f.step1(t.Context(), c, "alice@home", wrongPassword); !errors.Is(err, ratelimit.ErrRefused) {
 			t.Errorf("the 11th wrong post after ten pending = %v, want the device budget full", err)
 		}
 	})
@@ -380,11 +380,11 @@ func TestStepOneSettles(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{limiter: func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 3, Window: time.Hour} }})
 		totpUser(t, f)
-		f.failN(t, clientAt(1), "alice", 2)
-		out, err := f.step1(t.Context(), clientAt(2), "alice", goodPassword)
+		f.failN(t, clientAt(1), "alice@home", 2)
+		out, err := f.step1(t.Context(), clientAt(2), "alice@home", goodPassword)
 		pending(t, out, err, account.NextSecondFactor, access.MethodTOTP)
-		f.failN(t, clientAt(3), "alice", 1)
-		if _, err := f.step1(t.Context(), clientAt(4), "alice", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) || failreason.Of(err) != failreason.AccountLimited {
+		f.failN(t, clientAt(3), "alice@home", 1)
+		if _, err := f.step1(t.Context(), clientAt(4), "alice@home", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) || failreason.Of(err) != failreason.AccountLimited {
 			t.Errorf("after two failures, a pending step 1 and a third failure = %v (reason %q), want the account bucket full, answered as a wrong password", err, failreason.Of(err))
 		}
 	})
@@ -392,8 +392,8 @@ func TestStepOneSettles(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{limiter: ipLimit(10)})
 		totpUser(t, f)
-		f.failN(t, clientAt(1), "alice", 10)
-		if _, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword); !errors.Is(err, ratelimit.ErrRefused) {
+		f.failN(t, clientAt(1), "alice@home", 10)
+		if _, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword); !errors.Is(err, ratelimit.ErrRefused) {
 			t.Errorf("after ten wrong passwords = %v, want the IP budget full", err)
 		}
 	})
@@ -414,14 +414,14 @@ func TestEveryFirstFactorUnderTheRule(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
-			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			give(t, f, u)
 			for _, known := range []bool{false, true} {
 				c := clientAt(1)
 				if known {
-					c.Device = f.knownDevice("alice")
+					c.Device = f.knownDevice("alice@home")
 				}
-				out, err := f.step1(t.Context(), c, "alice", goodPassword)
+				out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
 				if err == nil && out.Pending == nil {
 					t.Fatalf("known device %t: a password alone signed in under the rule", known)
 				}
@@ -443,13 +443,13 @@ func TestPasswordSignInOffersTheRecoveryCode(t *testing.T) {
 		t.Run(map[bool]string{true: "known_device", false: "unknown_device"}[known], func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, secondFactorRule(true), pwOptions{})
-			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			storeKnownRecoveryCode(t, f, u)
 			c := clientAt(1)
 			if known {
-				c.Device = f.knownDevice("alice")
+				c.Device = f.knownDevice("alice@home")
 			}
-			out, err := f.step1(t.Context(), c, "alice", goodPassword)
+			out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
 			ticket := pending(t, out, err, account.NextSecondFactor, access.MethodRecoveryCode).Ticket
 			out, err = f.svc.SignInWithRecoveryCode(t.Context(), c, ticket, knownRecoveryShown)
 			next := recovered(t, out, err, access.MethodTOTP, access.MethodPasskey).Ticket
@@ -465,9 +465,9 @@ func TestPasswordSignInOffersTheRecoveryCode(t *testing.T) {
 	t.Run("rule_off", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, secondFactorRule(false), pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		storeKnownRecoveryCode(t, f, u)
-		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+		out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 		if err != nil || out.Pending != nil || out.SignedIn.Token.IsZero() {
 			t.Fatalf("PasswordLogin = %+v, %v, want the password to sign in alone", out.Pending, err)
 		}
@@ -479,8 +479,8 @@ func TestPasswordSignInOffersTheRecoveryCode(t *testing.T) {
 func TestKnownDeviceAtStepOne(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, account.Rules{}, pwOptions{})
-	passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-	sealed := f.deviceCookie(t, clientAt(1), "alice", goodPassword)
+	passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+	sealed := f.deviceCookie(t, clientAt(1), "alice@home", goodPassword)
 
 	f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin})
 	for name, tc := range map[string]struct {
@@ -492,7 +492,7 @@ func TestKnownDeviceAtStepOne(t *testing.T) {
 	} {
 		c := clientAt(4)
 		c.Device = tc.cookie
-		out, err := f.step1(t.Context(), c, "alice", goodPassword)
+		out, err := f.step1(t.Context(), c, "alice@home", goodPassword)
 		if tc.known {
 			pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
 			continue
@@ -510,10 +510,10 @@ func TestTicketsEnd(t *testing.T) {
 	setup := func(t *testing.T) (*sfFixture, *access.User, *account.Pending) {
 		t.Helper()
 		f := newSF(t, account.Rules{}, pwOptions{})
-		mustOwner(t, f.mem, "root")
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		mustOwner(t, f.mem, "root@home")
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		storeTOTP(t, f.mem, u)
-		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+		out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 		return f, u, pending(t, out, err, account.NextSecondFactor, access.MethodTOTP)
 	}
 	gone := func(t *testing.T, f *sfFixture, p *account.Pending) {
@@ -525,7 +525,7 @@ func TestTicketsEnd(t *testing.T) {
 	t.Run("step_1_again", func(t *testing.T) {
 		t.Parallel()
 		f, _, old := setup(t)
-		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+		out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 		fresh := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP)
 		gone(t, f, old)
 		if _, ok := account.TicketOf(f.svc, fresh.Ticket); !ok {
@@ -555,7 +555,7 @@ func TestTicketsEnd(t *testing.T) {
 		t.Parallel()
 		f, u, p := setup(t)
 		off := false
-		if _, err := f.svc.UpdateUser(t.Context(), f.sessionPrincipal(t, storedByName(t, f.mem, "root"), time.Now()), u.ID, account.UserChange{Enabled: &off}); err != nil {
+		if _, err := f.svc.UpdateUser(t.Context(), f.sessionPrincipal(t, storedByName(t, f.mem, "root@home"), time.Now()), u.ID, account.UserChange{Enabled: &off}); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
 		gone(t, f, p)
@@ -563,7 +563,7 @@ func TestTicketsEnd(t *testing.T) {
 	t.Run("delete", func(t *testing.T) {
 		t.Parallel()
 		f, u, p := setup(t)
-		if err := f.svc.DeleteUser(t.Context(), f.sessionPrincipal(t, storedByName(t, f.mem, "root"), time.Now()), u.ID); err != nil {
+		if err := f.svc.DeleteUser(t.Context(), f.sessionPrincipal(t, storedByName(t, f.mem, "root@home"), time.Now()), u.ID); err != nil {
 			t.Fatalf("DeleteUser: %v", err)
 		}
 		gone(t, f, p)
@@ -588,7 +588,7 @@ func TestTicketsEnd(t *testing.T) {
 		t.Parallel()
 		f, u, p := setup(t)
 		sealTOTP(t, f.mem, f.sealer, u) // one that opens, so the unlink leaves her password a way in
-		u.OIDC = access.OIDCIdentity{Issuer: "https://idp.example.com", Subject: "alice"}
+		u.OIDC = access.OIDCIdentity{Issuer: "https://idp.example.com", Subject: "alice@home"}
 		if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
@@ -603,8 +603,8 @@ func TestTicketsEnd(t *testing.T) {
 		t.Helper()
 		rig := rigFor(t, "subject-a")
 		f := newSF(t, account.Rules{}, pwOptions{edit: rig.withOIDC})
-		passwordOwner(t, f.pwFixture, "root")
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		passwordOwner(t, f.pwFixture, "root@home")
+		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		if owner {
 			u.Role, u.Owner = access.RoleAdmin, true
 			if err := f.mem.UpdateUser(t.Context(), u); err != nil {
@@ -615,7 +615,7 @@ func TestTicketsEnd(t *testing.T) {
 		if mode != account.SSOAlongside {
 			storeMode(t, f.mem, mode)
 		}
-		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+		out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 		return f, rig, storedUser(t, f.mem, u.ID), pending(t, out, err, account.NextSecondFactor, access.MethodTOTP)
 	}
 	t.Run("apply_sso_only", func(t *testing.T) {
@@ -681,7 +681,7 @@ func TestRehashAtStepOne(t *testing.T) {
 	t.Parallel()
 	seed := func(t *testing.T, f *sfFixture) *access.User {
 		t.Helper()
-		u := passwordUser(t, f.mem, nil, "alice", "")
+		u := passwordUser(t, f.mem, nil, "alice@home", "")
 		u.PasswordHash = olderProfileHash(t, goodPassword)
 		if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
@@ -693,7 +693,7 @@ func TestRehashAtStepOne(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{previous: true})
 		u := seed(t, f)
 		storeTOTP(t, f.mem, u)
-		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+		out, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword)
 		p := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP)
 		stored := storedUser(t, f.mem, u.ID).PasswordHash
 		if f.hasher.NeedsRehash(stored) {
@@ -706,12 +706,12 @@ func TestRehashAtStepOne(t *testing.T) {
 	t.Run("mode_refused_derives_none", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{previous: true})
-		mustOwner(t, f.mem, "root")
+		mustOwner(t, f.mem, "root@home")
 		u := seed(t, f)
 		if err := f.mem.Update(t.Context(), func(tx account.Tx) error { return tx.SetSSOMode(t.Context(), account.SSOOnly) }); err != nil {
 			t.Fatalf("SetSSOMode: %v", err)
 		}
-		if _, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := f.step1(t.Context(), clientAt(1), "alice@home", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("PasswordLogin = %v, want ErrInvalidCredentials", err)
 		}
 		if n := f.counted.hashed.Load(); n != 0 {
@@ -733,16 +733,16 @@ func TestCountedMethods(t *testing.T) {
 		t.Errorf("countedMethods = %v, want %v", got, want)
 	}
 	f := newFixture(t, options{})
-	name := account.FailureName(f.svc, "alice")
+	name := account.FailureName(f.svc, "alice@home")
 	for _, m := range want {
 		if err := f.mem.PutAuthFailure(t.Context(), account.FailureCount{Name: name, Method: m, Count: 3}); err != nil {
 			t.Fatalf("PutAuthFailure: %v", err)
 		}
 	}
-	if _, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "alice", Role: access.RoleUser}); err != nil {
+	if _, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "alice@home", Role: access.RoleUser}); err != nil {
 		t.Fatalf("CreateUser: %v", err)
 	}
-	fresh := account.FailureName(f.svc, "alice")
+	fresh := account.FailureName(f.svc, "alice@home")
 	if fresh == name {
 		t.Fatal("the new user's records share the name's record name")
 	}

@@ -52,18 +52,18 @@ func TestRecentAuthRoutes(t *testing.T) {
 	}
 	t.Run("stale_no_reason", func(t *testing.T) {
 		e := newEnv(t, strictCookie)
-		e.createUser(t, "alice", access.RoleUser)
-		code, errs := set(t, e, testOrigin, e.staleSession(t, "alice"))
+		e.createUser(t, "alice@home", access.RoleUser)
+		code, errs := set(t, e, testOrigin, e.staleSession(t, "alice@home"))
 		if code != http.StatusForbidden || len(errs) != 1 || errs[0].Code != access.CodeRecentAuthRequired || errs[0].Reason != "" {
 			t.Errorf("stale secure authPasswordSet: status %d, errors %+v; want 403 auth_recent_auth_required with no reason", code, errs)
 		}
 	})
 	t.Run("sign_in_replaces_presented", func(t *testing.T) {
 		e := newEnv(t, strictCookie)
-		e.createUser(t, "alice", access.RoleUser)
-		stale := e.staleSession(t, "alice")
+		e.createUser(t, "alice@home", access.RoleUser)
+		stale := e.staleSession(t, "alice@home")
 		rt := e.route(t, "authLoginPassword")
-		w := do(rt, requestAt(testOrigin, rt.Path, rt, jsonBody(t, LoginRequest{Username: "alice", Password: testPassword}), stale))
+		w := do(rt, requestAt(testOrigin, rt.Path, rt, jsonBody(t, LoginRequest{Username: "alice@home", Password: testPassword}), stale))
 		if w.Code != http.StatusOK {
 			t.Fatalf("sign-in presenting the stale session: status %d, errors %+v; want 200", w.Code, e.errs.all())
 		}
@@ -80,8 +80,8 @@ func TestRecentAuthRoutes(t *testing.T) {
 	})
 	t.Run("plain_logout_refused", func(t *testing.T) {
 		e := newEnv(t, strictCookie)
-		e.createUser(t, "alice", access.RoleUser)
-		cookie := e.signedInNow(t, "alice")
+		e.createUser(t, "alice@home", access.RoleUser)
+		cookie := e.signedInNow(t, "alice@home")
 		rt := e.route(t, "authLogout")
 		w := do(rt, requestAt(plainOrigin, rt.Path, rt, "", cookie))
 		e.requireRefused(t, w, access.CodeHTTPSRequired)
@@ -99,11 +99,11 @@ func TestRecentAuthRoutes(t *testing.T) {
 // that presents alice's session cookie ends alice's session.
 func TestSignInEndsPresentedOtherUserMounted(t *testing.T) {
 	e := newEnv(t, strictCookie)
-	e.createUser(t, "alice", access.RoleUser)
-	e.createUser(t, "bob", access.RoleUser)
-	alices := e.signedInNow(t, "alice")
+	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "bob@home", access.RoleUser)
+	alices := e.signedInNow(t, "alice@home")
 	rt := e.route(t, "authLoginPassword")
-	w := do(rt, requestAt(testOrigin, rt.Path, rt, jsonBody(t, LoginRequest{Username: "bob", Password: testPassword}), alices))
+	w := do(rt, requestAt(testOrigin, rt.Path, rt, jsonBody(t, LoginRequest{Username: "bob@home", Password: testPassword}), alices))
 	if w.Code != http.StatusOK {
 		t.Fatalf("bob's sign-in presenting alice's session: status %d, errors %+v; want 200", w.Code, e.errs.all())
 	}
@@ -149,7 +149,7 @@ func TestFullSignInRoutes(t *testing.T) {
 			e.rootSession(t)
 			rt := e.route(t, tc.route)
 			before := len(e.errs.all())
-			w := do(rt, requestFor(rt, tc.id, tc.body, e.codeSteppedUp(t, "root")))
+			w := do(rt, requestFor(rt, tc.id, tc.body, e.codeSteppedUp(t, "root@home")))
 			errs := e.errs.all()[before:]
 			if w.Code != http.StatusForbidden || len(errs) != 1 || errs[0].Code != access.CodeRecentAuthRequired || errs[0].Reason != ReasonFullSignIn {
 				t.Errorf("%s from a code's step-up: status %d, errors %+v; want 403 auth_recent_auth_required with reason full_sign_in", tc.route, w.Code, errs)
@@ -163,8 +163,8 @@ func TestFullSignInRoutes(t *testing.T) {
 	t.Run("me_and_sessions_give_both_times", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice", access.RoleUser)
-		cookie := e.codeSteppedUp(t, "alice")
+		e.createUser(t, "alice@home", access.RoleUser)
+		cookie := e.codeSteppedUp(t, "alice@home")
 		stored, found, err := e.mem.SessionByHash(t.Context(), access.SessionHash(cookie.Value))
 		if err != nil || !found {
 			t.Fatalf("SessionByHash = %t, %v", found, err)
@@ -189,9 +189,9 @@ func TestFullSignInRoutes(t *testing.T) {
 	t.Run("ordinary_route_admits_it", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice", access.RoleUser)
+		e.createUser(t, "alice@home", access.RoleUser)
 		rt := e.route(t, "authSessionsRevokeOthers")
-		if w := do(rt, requestFor(rt, "", "", e.codeSteppedUp(t, "alice"))); w.Code != http.StatusNoContent {
+		if w := do(rt, requestFor(rt, "", "", e.codeSteppedUp(t, "alice@home"))); w.Code != http.StatusNoContent {
 			t.Errorf("authSessionsRevokeOthers from a code's step-up: status %d, errors %+v; want 204", w.Code, e.errs.all())
 		}
 	})
