@@ -142,7 +142,7 @@ func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash
 		if !sessionRecent(sess, r.RecentAuth, s.now()) {
 			return refuse(access.ErrRecentAuthRequired)
 		}
-		ls := linkSession{sess: sess, expect: hash, at: proof.at, caps: limits}
+		ls := linkSession{sess: sess, expect: hash, at: proof.at, proven: proof.at, caps: limits}
 		if err := s.linkIn(ctx, tx, sessionActor(u, sess), u, ls, proof.claims.Identity, &l); err != nil {
 			return err
 		}
