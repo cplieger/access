@@ -225,8 +225,16 @@
         {
           "name": "parent_key_id",
           "optional": true
+        },
+        {
+          "name": "paused"
         }
       ]
+    }
+  ],
+  "KeyRightsRequest": [
+    {
+      "name": "rights"
     }
   ],
   "KeyView": [
@@ -281,6 +289,9 @@
     {
       "name": "parent_key_id",
       "optional": true
+    },
+    {
+      "name": "paused"
     }
   ],
   "LoginRequest": [

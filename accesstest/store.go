@@ -731,6 +731,16 @@ func (t *memTx) UpdateAPIKeyLabel(_ context.Context, ref access.KeyRef, label st
 	return nil
 }
 
+func (t *memTx) UpdateAPIKeyUse(_ context.Context, ref access.KeyRef, rights []string, paused bool) error {
+	k, ok := t.ownedKey(ref)
+	if !ok {
+		return account.ErrNotFound
+	}
+	k.Rights, k.Paused = slices.Clone(rights), paused
+	t.s.keys[k.ID] = k
+	return nil
+}
+
 // --- One-time tokens ---
 
 func (t *memTx) CreateOneTimeToken(_ context.Context, tok access.OneTimeToken) error {

@@ -8258,6 +8258,418 @@
     "well_known": false
   },
   {
+    "request": "KeyRightsRequest",
+    "response": null,
+    "query": null,
+    "name": "authKeyRights",
+    "method": "POST",
+    "path": "{prefix}/apikeys/{id}/rights",
+    "kind": "json",
+    "class": "recent_auth",
+    "right": "",
+    "resend": "converging",
+    "doc": "Changes what one of the account's API keys may do, without a new secret.",
+    "params": [
+      {
+        "name": "id",
+        "type": "integer"
+      }
+    ],
+    "markers": [],
+    "codes": [
+      {
+        "code": "auth_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_session_expired",
+        "reasons": [
+          "",
+          "session_gone"
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_invalid_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_key_invalid",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_recent_auth_required",
+        "reasons": [
+          "full_sign_in"
+        ],
+        "open": false
+      },
+      {
+        "code": "person_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_right_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_https_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_forbidden",
+        "reasons": [
+          "right_not_held"
+        ],
+        "open": true
+      },
+      {
+        "code": "accounts_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "bad_body",
+        "reasons": [
+          "body",
+          "malformed_json",
+          "trailing_data"
+        ],
+        "open": false
+      },
+      {
+        "code": "invalid_body",
+        "reasons": [
+          "",
+          "body",
+          "no_rights",
+          "unknown_field"
+        ],
+        "open": false
+      },
+      {
+        "code": "unsupported_media_type",
+        "reasons": [
+          "content_type"
+        ],
+        "open": false
+      },
+      {
+        "code": "body_too_large",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_cross_origin",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_unknown_right",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "not_found",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "method_not_allowed",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      }
+    ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
+    "array": false,
+    "person_only": true,
+    "plain_http": false,
+    "full_sign_in": true,
+    "trusts_device": false,
+    "passive": false,
+    "well_known": false
+  },
+  {
+    "request": null,
+    "response": null,
+    "query": null,
+    "name": "authKeyPause",
+    "method": "POST",
+    "path": "{prefix}/apikeys/{id}/pause",
+    "kind": "json",
+    "class": "session",
+    "right": "",
+    "resend": "converging",
+    "doc": "Switches one of the account's API keys off, with every key below it, until it is resumed.",
+    "params": [
+      {
+        "name": "id",
+        "type": "integer"
+      }
+    ],
+    "markers": [],
+    "codes": [
+      {
+        "code": "auth_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_session_expired",
+        "reasons": [
+          "",
+          "session_gone"
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_invalid_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_key_invalid",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "person_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_https_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "accounts_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_cross_origin",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "not_found",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "method_not_allowed",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      }
+    ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
+    "array": false,
+    "person_only": true,
+    "plain_http": false,
+    "full_sign_in": false,
+    "trusts_device": false,
+    "passive": false,
+    "well_known": false
+  },
+  {
+    "request": null,
+    "response": null,
+    "query": null,
+    "name": "authKeyResume",
+    "method": "POST",
+    "path": "{prefix}/apikeys/{id}/resume",
+    "kind": "json",
+    "class": "recent_auth",
+    "right": "",
+    "resend": "converging",
+    "doc": "Switches a paused API key on again, with every key below it.",
+    "params": [
+      {
+        "name": "id",
+        "type": "integer"
+      }
+    ],
+    "markers": [],
+    "codes": [
+      {
+        "code": "auth_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_session_expired",
+        "reasons": [
+          "",
+          "session_gone"
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_invalid_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_key_invalid",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_recent_auth_required",
+        "reasons": [
+          "full_sign_in"
+        ],
+        "open": false
+      },
+      {
+        "code": "person_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_right_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_https_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_forbidden",
+        "reasons": [
+          "parent_paused"
+        ],
+        "open": true
+      },
+      {
+        "code": "accounts_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_cross_origin",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "not_found",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "method_not_allowed",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      }
+    ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
+    "array": false,
+    "person_only": true,
+    "plain_http": false,
+    "full_sign_in": true,
+    "trusts_device": false,
+    "passive": false,
+    "well_known": false
+  },
+  {
     "request": null,
     "response": "KeyCreatedResponse",
     "query": null,

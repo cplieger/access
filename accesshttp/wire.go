@@ -216,6 +216,11 @@ type NewKeyRequest struct {
 	ExpiresInDays int      `json:"expires_in_days,omitempty"` // 0 = never
 }
 
+// KeyRightsRequest is authKeyRights' body: the whole new set.
+type KeyRightsRequest struct {
+	Rights []string `json:"rights"`
+}
+
 // NewUserRequest is authAdminUserCreate's body. It takes no password: an
 // admin never chooses one, and a member the strict decode does not know is
 // refused unknown_field.
@@ -696,6 +701,7 @@ type KeyView struct {
 	ID            int64       `json:"id"`
 	UserID        int64       `json:"user_id"`
 	ParentKeyID   int64       `json:"parent_key_id,omitempty"` // Key.ParentKeyID()
+	Paused        bool        `json:"paused"`                  // the key works again once it is resumed
 }
 
 // KeyCreatedResponse is a minted key.
@@ -920,7 +926,7 @@ func keyView(k *access.Key, counting []string, username string, now time.Time) K
 	v := KeyView{
 		ID: k.ID, UserID: k.UserID, Username: username, Label: k.Label, Prefix: k.KeyPrefix, Suffix: k.KeySuffix,
 		Rights: keyRights(k, counting), CreatedAt: k.CreatedAt, ExpiresAt: k.ExpiresAt, LastUsedAt: k.LastUsedAt,
-		ParentKeyID: k.ParentKeyID(), LineageIDs: slices.Clone(k.LineageIDs),
+		ParentKeyID: k.ParentKeyID(), LineageIDs: slices.Clone(k.LineageIDs), Paused: k.Paused,
 	}
 	if k.PreviousSecretUsable(now) {
 		v.PreviousUntil = k.PreviousUntil

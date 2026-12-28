@@ -851,6 +851,14 @@ func sessionOperations() []operation {
 			k, label := w.storedKey(t, w.owner(t, p), "read"), w.name("renamed ")
 			return opCall{run: func(ctx context.Context) error { return w.svc.RenameAPIKey(ctx, p, k.ID, label) }, want: none}
 		}},
+		{name: "PauseAPIKey", class: classSession, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			u := w.owner(t, p)
+			k := w.storedKey(t, u, "read")
+			return opCall{
+				run:  func(ctx context.Context) error { return w.svc.PauseAPIKey(ctx, p, k.ID) },
+				want: events(account.Event{Kind: account.EventKeyPaused, UserID: u.ID, KeyID: k.ID, Actor: actorOf(p)}),
+			}
+		}},
 		{name: "RevokeAPIKey", class: classOwnKeys, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
 			k := w.storedKey(t, u, "read")
@@ -864,6 +872,27 @@ func sessionOperations() []operation {
 
 func recentOperations() []operation {
 	return []operation{
+		{name: "SetAPIKeyRights", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			u := w.owner(t, p)
+			k := w.storedKey(t, u, "read")
+			return opCall{
+				run: func(ctx context.Context) error { return w.svc.SetAPIKeyRights(ctx, p, k.ID, []string{"write"}) },
+				want: events(account.Event{
+					Kind: account.EventKeyRightsChanged, UserID: u.ID, KeyID: k.ID, Added: []string{"write"}, Removed: []string{"read"}, Actor: actorOf(p),
+				}),
+			}
+		}},
+		{name: "ResumeAPIKey", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			u := w.owner(t, p)
+			k := w.storedKey(t, u, "read")
+			if err := w.mem.UpdateAPIKeyUse(t.Context(), access.KeyRef{ID: k.ID, UserID: u.ID}, k.Rights, true); err != nil {
+				t.Fatalf("UpdateAPIKeyUse: %v", err)
+			}
+			return opCall{
+				run:  func(ctx context.Context) error { return w.svc.ResumeAPIKey(ctx, p, k.ID) },
+				want: events(account.Event{Kind: account.EventKeyResumed, UserID: u.ID, KeyID: k.ID, Actor: actorOf(p)}),
+			}
+		}},
 		{name: "SetPassword", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
 			others := w.otherSessions(t, u, p.SessionID)

@@ -51,6 +51,7 @@
   "expiry_after_parent",
   "lineage_too_deep",
   "other_user",
+  "parent_paused",
   "target_not_eligible",
   "unknown_operation",
   "not_enabled_user",

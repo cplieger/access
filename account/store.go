@@ -110,6 +110,9 @@ type KeyStore interface {
 	// UpdateAPIKeyLabel writes label over the key ref names and nothing
 	// else. ErrNotFound when no key of ref.UserID has ref.ID (rule 6).
 	UpdateAPIKeyLabel(ctx context.Context, ref access.KeyRef, label string) error
+	// UpdateAPIKeyUse writes rights and paused over the key ref names and
+	// nothing else. ErrNotFound when no key of ref.UserID has ref.ID (rule 6).
+	UpdateAPIKeyUse(ctx context.Context, ref access.KeyRef, rights []string, paused bool) error
 }
 
 // TokenStore holds the one-time tokens.

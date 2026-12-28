@@ -178,6 +178,7 @@ const (
 	ReasonExpiryAfterParent = "expiry_after_parent"
 	ReasonLineageTooDeep    = "lineage_too_deep"
 	ReasonOtherUser         = "other_user"
+	ReasonParentPaused      = "parent_paused" // resuming a key whose parent is paused
 	ReasonTargetNotEligible = "target_not_eligible"
 	ReasonUnknownOperation  = "unknown_operation"
 	ReasonNotEnabledUser    = "not_enabled_user"
@@ -211,6 +212,7 @@ func PolicyReasons() []string {
 		ReasonExpiryAfterParent,
 		ReasonLineageTooDeep,
 		ReasonOtherUser,
+		ReasonParentPaused,
 		ReasonTargetNotEligible,
 		ReasonUnknownOperation,
 		ReasonNotEnabledUser,

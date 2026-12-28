@@ -28,6 +28,7 @@ func (c *contract) keySecrets(t *testing.T) {
 		{c.clearRetired, "clear_retired"},
 		{c.clearBound, "clear_bound"},
 		{c.labelWrite, "label_write"},
+		{c.useWrite, "use_write"},
 	} {
 		t.Run(cs.name, cs.run)
 	}
@@ -304,6 +305,27 @@ func (c *contract) clearBound(t *testing.T) {
 	for i, want := range []int{2, 1, 0} {
 		if n, err := s.ClearRetiredAPIKeySecrets(ctx, overlapEnd, 2); err != nil || n != want {
 			t.Errorf("rule 23: ClearRetiredAPIKeySecrets call %d with limit 2 = (%d, %v), want (%d, nil)", i+1, n, err, want)
+		}
+	}
+}
+
+func (c *contract) useWrite(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	u := mustUser(t, s, "use")
+	k := touched(t, s, u.ID, epoch)
+	rotate(t, s, k, rotation(k, overlapEnd))
+	for _, paused := range []bool{true, false} {
+		k.Rights, k.Paused = []string{"b", "a"}, paused
+		check(t, "UpdateAPIKeyUse", s.UpdateAPIKeyUse(ctx, access.KeyRef{ID: k.ID, UserID: u.ID}, k.Rights, paused))
+		for name, h := range bothHashes(k.KeyHash, k.PreviousHash) {
+			if d := sameKey(k, keyBy(t, s, h)); d != "" {
+				t.Errorf("rules 6 and 23: after UpdateAPIKeyUse, the %s hash finds a key differing at %s, want only the rights and the pause written", name, d)
+			}
+		}
+	}
+	for name, bad := range map[string]access.KeyRef{"an unknown ID": {ID: 4242, UserID: u.ID}, "a zero ref": {}} {
+		if err := s.UpdateAPIKeyUse(ctx, bad, nil, true); !errors.Is(err, account.ErrNotFound) {
+			t.Errorf("rule 6: UpdateAPIKeyUse(%s) = %v, want ErrNotFound", name, err)
 		}
 	}
 }

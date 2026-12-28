@@ -138,6 +138,7 @@ export type {
   MethodsView,
   NameRequest,
   Next,
+  KeyRightsRequest,
   NewKeyRequest,
   NewUserRequest,
   OIDCStartResponse,

@@ -22,7 +22,7 @@ func (s *Service) currentKeyActor(ctx context.Context, tx Tx, j *journal, op Ope
 // keyAuthority decides a key's authority inside the caller's Update from
 // the stored records alone, never from the request's Principal. ref names a
 // principal's key by user and ID, or a token issuer by ID alone. The key
-// must exist, be unexpired at Config.Now and have right, and its user must
+// must exist, be unexpired at Config.Now, not be paused and have right, and its user must
 // exist, be enabled and have right too; any failure is a refused
 // key_not_current, and a store error is returned as it is, for the caller's
 // Update. The Actor is rebuilt with the user as stored, and the key's
@@ -38,7 +38,7 @@ func (s *Service) keyAuthority(ctx context.Context, tx Tx, op Operation, ref acc
 	}
 	if !found ||
 		(ref.UserID != 0 && key.UserID != ref.UserID) ||
-		keyExpired(key, s.now()) ||
+		keyExpired(key, s.now()) || key.Paused ||
 		!s.hasRight(right) || !slices.Contains(key.Rights, right) {
 		return Actor{}, nil, notCurrent
 	}

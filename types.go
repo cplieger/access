@@ -324,6 +324,7 @@ type Key struct {
 	LineageIDs []int64 `json:"lineage_ids"`
 	ID         int64   `json:"id"`
 	UserID     int64   `json:"user_id"`
+	Paused     bool    `json:"paused"` // neither secret verifies until it is resumed
 }
 
 // KeySecret is the part of a [Key] a rotation replaces: the new secret's
@@ -371,6 +372,7 @@ func (k Key) LogValue() slog.Value {
 		slog.String("prefix", k.KeyPrefix),
 		slog.String("suffix", k.KeySuffix),
 		slog.Any("rights", k.Rights),
+		slog.Bool("paused", k.Paused),
 	)
 }
 

@@ -18,6 +18,9 @@ const (
 	KeyStateMissing
 	// KeyStateExpired is a key whose ExpiresAt is not after now.
 	KeyStateExpired
+	// KeyStatePaused is a key its user paused. It may be resumed, so whatever
+	// hangs on it waits and is not deleted.
+	KeyStatePaused
 	// KeyStateOwnerMissing is a key whose user is no longer stored.
 	KeyStateOwnerMissing
 	// KeyStateOwnerDisabled is a key whose user is disabled.
@@ -28,6 +31,7 @@ var keyStateNames = [...]string{
 	KeyStateLive:          "live",
 	KeyStateMissing:       "missing",
 	KeyStateExpired:       "expired",
+	KeyStatePaused:        "paused",
 	KeyStateOwnerMissing:  "owner_missing",
 	KeyStateOwnerDisabled: "owner_disabled",
 }
@@ -77,6 +81,10 @@ func (s *Service) KeyLive(ctx context.Context, tx Tx, id int64) (KeyLiveness, er
 	now := s.now()
 	if keyExpired(key, now) {
 		out.State = KeyStateExpired
+		return out, nil
+	}
+	if key.Paused {
+		out.State = KeyStatePaused
 		return out, nil
 	}
 	holder, found, err := tx.UserByID(ctx, key.UserID)

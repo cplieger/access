@@ -218,6 +218,10 @@ func (d direct) UpdateAPIKeyLabel(ctx context.Context, ref access.KeyRef, label 
 	return d.s.Update(ctx, func(tx account.Tx) error { return tx.UpdateAPIKeyLabel(ctx, ref, label) })
 }
 
+func (d direct) UpdateAPIKeyUse(ctx context.Context, ref access.KeyRef, rights []string, paused bool) error {
+	return d.s.Update(ctx, func(tx account.Tx) error { return tx.UpdateAPIKeyUse(ctx, ref, rights, paused) })
+}
+
 func (d direct) CreateOneTimeToken(ctx context.Context, tok access.OneTimeToken) error { //nolint:gocritic // hugeParam: account.TokenStore's signature
 	return d.s.Update(ctx, func(tx account.Tx) error { return tx.CreateOneTimeToken(ctx, tok) })
 }

@@ -48,6 +48,7 @@ import type {
   LoginRequest,
   MeResponse,
   NameRequest,
+  KeyRightsRequest,
   NewKeyRequest,
   NewUserRequest,
   OIDCStartResponse,
@@ -305,6 +306,18 @@ export interface AuthClient {
   createKey(r: NewKeyRequest): Promise<Settled<KeyCreatedResponse>>;
   /** The label follows createKey's rule; the key's own label is free, so a key can be recased. */
   renameKey(id: number, r: NameRequest): Promise<Settled<void>>;
+  /**
+   * What the key may do, without a new secret, which needs a recent full
+   * sign-in. A key made by it loses what it loses.
+   */
+  setKeyRights(id: number, r: KeyRightsRequest): Promise<Settled<void>>;
+  /** Switches the key off, and every key made by it, until resumeKey. */
+  pauseKey(id: number): Promise<Settled<void>>;
+  /**
+   * Needs a recent full sign-in. A key whose parent is paused is
+   * auth_forbidden with reason parent_paused: resume the parent.
+   */
+  resumeKey(id: number): Promise<Settled<void>>;
   /**
    * A new secret for the same key, which needs recent auth. The secret the
    * key's clients use keeps working until the new one is first used or
@@ -727,6 +740,9 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     keys: () => json("GET", p("/apikeys"), keyList),
     createKey: (r) => json("POST", p("/apikeys"), parseKeyCreatedResponse, { body: r }),
     renameKey: (id, r) => empty("POST", p(`/apikeys/${String(id)}/rename`), r),
+    setKeyRights: (id, r) => empty("POST", p(`/apikeys/${String(id)}/rights`), r),
+    pauseKey: (id) => empty("POST", p(`/apikeys/${String(id)}/pause`)),
+    resumeKey: (id) => empty("POST", p(`/apikeys/${String(id)}/resume`)),
     rotateKey: (id) => json("POST", p(`/apikeys/${String(id)}/rotate`), parseKeyCreatedResponse),
     revokeKey: (id) => empty("DELETE", p(`/apikeys/${String(id)}`)),
     rights: () => json("GET", p("/rights"), rightList),
