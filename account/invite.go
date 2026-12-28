@@ -176,7 +176,7 @@ func (s *Service) withdrawInvites(ctx context.Context, tx Tx, actor EventActor) 
 // admin's or the host's end of every session of u, and the deletion of u's
 // keys at a new credential.
 func (s *Service) endInvitesIn(ctx context.Context, tx Tx, j *journal, u *access.User, actor EventActor) error {
-	if !manages(u) {
+	if !s.manages(u) {
 		return nil
 	}
 	withdrawn, err := s.withdrawInvites(ctx, tx, actor)

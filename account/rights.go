@@ -164,10 +164,12 @@ func (s *Service) checkRuleNames(r *Rules) error {
 	return nil
 }
 
-// noneLeft reports whether rights, what the rules give somebody who joins, is
-// empty in an app that has rights, so that nobody gets an account that may do
-// nothing.
-func (s *Service) noneLeft(rights []string) bool { return len(rights) == 0 && len(s.rights) != 0 }
+// noneLeft reports whether nothing of given, the rights the rules give somebody
+// who joins, is in the app's list, so that nobody gets an account that may do
+// nothing. An app without rights gives none, and that is no lack.
+func (s *Service) noneLeft(given []string) bool {
+	return len(s.orderRights(given)) == 0 && len(s.rights)+len(given) != 0
+}
 
 // counted is u with the rights of the app's list alone, as an actor's user is
 // read inside an Update; the Authenticator cuts a request's the same way.
@@ -186,6 +188,10 @@ func (s *Service) CountingRights(k *access.Key, u *access.User) []string {
 // manages reports whether u manages the others: an owner or a holder of
 // access.RightUsers, whom only an owner changes.
 func manages(u *access.User) bool { return u.May(access.RightUsers) }
+
+// manages is the function for what u can do now: a stored access.RightUsers the
+// app no longer lists counts for nothing, and protects its user all the same.
+func (s *Service) manages(u *access.User) bool { return manages(s.counted(u)) }
 
 // may reports whether a, an operation's actor as its Update read it, has
 // right: its user, and its key when it is one.

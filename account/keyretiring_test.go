@@ -163,10 +163,11 @@ func TestRetiringKeyRefused(t *testing.T) {
 // that only takes rights away, restore no way in and are not refused.
 func TestGuardRetiringKeyDisableAllowed(t *testing.T) {
 	t.Parallel()
-	disable, rights := false, plainRights
+	enabled, disable, rights := true, false, plainRights
 	for name, ch := range map[string]account.UserChange{
-		"disable":       {Enabled: &disable},
-		"takes_a_right": {Rights: &rights},
+		"disable":                  {Enabled: &disable},
+		"takes_a_right":            {Rights: &rights},
+		"takes_a_right_as_a_whole": {Rights: &rights, Enabled: &enabled},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -175,7 +176,7 @@ func TestGuardRetiringKeyDisableAllowed(t *testing.T) {
 			if err != nil {
 				t.Fatalf("UpdateUser = %v, want nil", err)
 			}
-			if u.Enabled != (ch.Enabled == nil) || u.May(access.RightUsers) {
+			if u.Enabled != (ch.Enabled == nil || *ch.Enabled) || ch.Rights != nil && u.May(access.RightAPIKeys) {
 				t.Errorf("user = %+v, want the change applied", u)
 			}
 		})

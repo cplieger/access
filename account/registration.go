@@ -189,7 +189,7 @@ func (s *Service) registrationBegin(c Client) (opRules, error) {
 // Policy, the stored SSO mode, and the waiting cap. It returns the canonical
 // username.
 func (s *Service) registrationChecks(ctx context.Context, r opRules, name string) (string, error) {
-	if r.Registration == RegistrationOff || s.noneLeft(s.orderRights(r.RegistrationRights)) {
+	if r.Registration == RegistrationOff || s.noneLeft(r.RegistrationRights) {
 		return "", ErrRegistrationClosed
 	}
 	if err := s.view(ctx, func(tx Tx) error { return ownerSetUp(ctx, tx) }); err != nil {
@@ -217,7 +217,7 @@ func (s *Service) registrationChecks(ctx context.Context, r opRules, name string
 // rights r gives now.
 func (s *Service) admitRegistrantIn(ctx context.Context, tx Tx, r opRules, u *access.User) error {
 	u.Rights = s.orderRights(r.RegistrationRights)
-	if r.Registration == RegistrationOff || s.noneLeft(u.Rights) {
+	if r.Registration == RegistrationOff || s.noneLeft(r.RegistrationRights) {
 		return refuse(ErrRegistrationClosed)
 	}
 	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaRegistration, Rights: u.Rights}); err != nil {
