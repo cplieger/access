@@ -1,5 +1,5 @@
 // Package access holds the building blocks of sign-in: the Authenticator
-// that guards a route with session and idle/absolute timeouts, Argon2id
+// that guards a route with sessions that end when nobody uses them, Argon2id
 // password hashing in PHC string format, session and API-key tokens, cookies,
 // Secret, Hash and Sealer, the role check, the display-name check, the
 // browser Origin, and the errors and limits of passkey and single sign-on

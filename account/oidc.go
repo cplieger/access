@@ -643,9 +643,10 @@ func (s *Service) LinkPendingOIDC(ctx context.Context, c Client, p access.Princi
 		me       Me
 		admitted bool
 	)
+	limits := sessionCaps(ctx, &rules, c, access.MethodOIDC)
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
 		var inErr error
-		me, admitted, inErr = s.linkPendingIn(ctx, tx, j, rules.oidc.Binding, c, p, &link, &l)
+		me, admitted, inErr = s.linkPendingIn(ctx, tx, j, rules.oidc.Binding, c, p, &link, limits, &l)
 		return inErr
 	})
 	switch {
@@ -666,7 +667,7 @@ func (s *Service) LinkPendingOIDC(ctx context.Context, c Client, p access.Princi
 // (access.ErrRecentAuthRequired), then, when admitted, the link into l (ErrAlreadyLinked, ErrOIDCIdentityTaken)
 // and the view it answers; a refused identity is journalled instead and
 // admitted is false.
-func (s *Service) linkPendingIn(ctx context.Context, tx Tx, j *journal, binding []byte, c Client, p access.Principal, link *pendingLink, l *linked) (_ Me, admitted bool, _ error) {
+func (s *Service) linkPendingIn(ctx context.Context, tx Tx, j *journal, binding []byte, c Client, p access.Principal, link *pendingLink, limits caps, l *linked) (_ Me, admitted bool, _ error) {
 	rules, err := s.commitRules(binding)
 	if err != nil {
 		return Me{}, false, refuse(err)
@@ -691,7 +692,7 @@ func (s *Service) linkPendingIn(ctx context.Context, tx Tx, j *journal, binding 
 		s.notAdmitted(j, u.ID, eventActor(As(p)))
 		return Me{}, false, nil
 	}
-	if linkErr := s.linkIn(ctx, tx, As(p), u, linkSession{sess: sess, expect: p.SessionTokenHash()}, link.identity(), l); linkErr != nil {
+	if linkErr := s.linkIn(ctx, tx, As(p), u, linkSession{sess: sess, expect: p.SessionTokenHash(), caps: limits}, link.identity(), l); linkErr != nil {
 		return Me{}, false, linkErr
 	}
 	me, err := s.meIn(ctx, tx, rules, c, u, p)
@@ -718,11 +719,12 @@ type linked struct {
 // RotateSession compare-and-swap (zero: by UserID and ID). at is the
 // verified sign-in time of a link whose provider round trip forced a
 // sign-in, so a rotation onto MethodOIDC moves AuthTime and StepUpTime to
-// it; zero keeps both.
+// it; zero keeps both. caps are MethodOIDC's, for that rotation.
 type linkSession struct {
 	at     time.Time
 	sess   *access.Session
 	expect access.Hash
+	caps   caps
 }
 
 // linkIn links id to u inside tx and rotates ls's session. A user already
@@ -754,7 +756,11 @@ func (s *Service) linkIn(ctx context.Context, tx Tx, actor Actor, u *access.User
 		l.rot, err = rotateSession(ctx, tx, ls.sess, ls.expect, "", time.Time{})
 		return err
 	}
-	if l.rot, err = rotateSession(ctx, tx, ls.sess, ls.expect, access.MethodOIDC, ls.at); err != nil {
+	from := ls.at
+	if from.IsZero() {
+		from = s.now()
+	}
+	if l.rot, err = rotateSession(ctx, tx, ls.caps.onto(ls.sess, from), ls.expect, access.MethodOIDC, ls.at); err != nil {
 		return err
 	}
 	l.dormant = true

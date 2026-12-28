@@ -105,6 +105,32 @@ func sessionRecent(sess *access.Session, maxAge time.Duration, now time.Time) bo
 	return in(sess.AuthTime) || in(sess.StepUpTime)
 }
 
+// caps are the limits Rules.SessionCaps gives a session, zero for none.
+type caps struct{ idle, absolute time.Duration }
+
+// sessionCaps asks r's SessionCaps for a session of c by method, outside any
+// transaction.
+func sessionCaps(ctx context.Context, r *opRules, c Client, method access.Method) (out caps) {
+	if r.SessionCaps != nil {
+		out.idle, out.absolute = r.SessionCaps(ctx, c, method)
+	}
+	return out
+}
+
+// onto is sess, about to go on under another method, with that method's caps:
+// they count from at, its proof, as they do for a session made by it, and
+// raise none sess has.
+func (c caps) onto(sess *access.Session, at time.Time) *access.Session {
+	next := *sess
+	if c.idle > 0 {
+		next.IdleCap = lowered(sess.IdleCap, c.idle)
+	}
+	if c.absolute > 0 {
+		next.AbsoluteCap = lowered(sess.AbsoluteCap, at.Sub(sess.CreatedAt)+c.absolute)
+	}
+	return &next
+}
+
 // rotateSession gives sess, as tx read it, a new token. Rotation.Next is
 // sess with only TokenHash changed, plus AuthMethod when method is
 // non-empty and, when at is non-zero, StepUpTime and, but for MethodTOTP,
