@@ -9252,6 +9252,188 @@
     "well_known": false
   },
   {
+    "request": "TemporaryPasswordRequest",
+    "response": "TemporaryPasswordResponse",
+    "query": null,
+    "name": "authAdminTemporaryPassword",
+    "method": "POST",
+    "path": "{prefix}/users/{id}/temporary-password",
+    "kind": "json",
+    "class": "recent_auth",
+    "right": "",
+    "resend": "replaces_secret",
+    "doc": "Gives an account that forgot its password a temporary one, for the admin to hand over.",
+    "params": [
+      {
+        "name": "id",
+        "type": "integer"
+      }
+    ],
+    "markers": [],
+    "codes": [
+      {
+        "code": "auth_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_session_expired",
+        "reasons": [
+          "",
+          "session_gone"
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_invalid_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_key_invalid",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_recent_auth_required",
+        "reasons": [
+          "full_sign_in"
+        ],
+        "open": false
+      },
+      {
+        "code": "person_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_right_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_https_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_forbidden",
+        "reasons": [
+          "admin_target",
+          "no_usable_method",
+          "not_enabled_user",
+          "out_of_band_only",
+          "owner_target",
+          "right_not_held"
+        ],
+        "open": true
+      },
+      {
+        "code": "auth_busy",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "accounts_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "bad_body",
+        "reasons": [
+          "body",
+          "malformed_json",
+          "trailing_data"
+        ],
+        "open": false
+      },
+      {
+        "code": "invalid_body",
+        "reasons": [
+          "",
+          "body",
+          "unknown_field"
+        ],
+        "open": false
+      },
+      {
+        "code": "unsupported_media_type",
+        "reasons": [
+          "content_type"
+        ],
+        "open": false
+      },
+      {
+        "code": "body_too_large",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_cross_origin",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_sso_only",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "not_found",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "method_not_allowed",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      }
+    ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
+    "array": false,
+    "person_only": true,
+    "plain_http": false,
+    "full_sign_in": true,
+    "trusts_device": false,
+    "passive": false,
+    "well_known": false
+  },
+  {
     "request": null,
     "response": "Readiness",
     "query": "SSOReadinessQuery",

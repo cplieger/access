@@ -75,8 +75,21 @@ func (s *Service) RevokeSession(ctx context.Context, p access.Principal, id stri
 			return refusedBy(err, ErrNotFound)
 		}
 		j.add(Event{Kind: EventSessionRevoked, At: s.now(), UserID: userID, SessionIDs: []string{id}, Actor: eventActor(As(p))})
-		return nil
+		if id == p.SessionID { // as a sign-out: whoever leaves takes nothing back
+			return nil
+		}
+		return endOwnGrantsIn(ctx, tx, userID)
 	})
+}
+
+// endOwnGrantsIn is endGrantsIn for the user as tx reads it: whoever ended a
+// session of theirs may have ended somebody else's.
+func endOwnGrantsIn(ctx context.Context, tx Tx, userID int64) error {
+	u, found, err := tx.UserByID(ctx, userID)
+	if err != nil || !found {
+		return err
+	}
+	return endGrantsIn(ctx, tx, u)
 }
 
 // RevokeOtherSessions ends every session of p's user but p's own. p must be
@@ -95,7 +108,10 @@ func (s *Service) RevokeOtherSessions(ctx context.Context, p access.Principal) e
 		return authErr
 	}
 	return s.change(ctx, by(As(p)).within(s.recentAuth, r), func(tx Tx, j *journal) error {
-		return s.endOtherSessionsIn(ctx, tx, j, p)
+		if err := s.endOtherSessionsIn(ctx, tx, j, p); err != nil {
+			return err
+		}
+		return endOwnGrantsIn(ctx, tx, p.User.ID)
 	})
 }
 

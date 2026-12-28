@@ -186,6 +186,10 @@ export const bindings: Readonly<Record<string, Binding>> = {
   authAdminUsers: { method: "adminUsers", call: (c) => c.adminUsers() },
   authAdminUserCreate: { method: "adminCreateUser", call: (c, b) => c.adminCreateUser(b) },
   authAdminUserUpdate: { method: "adminUpdateUser", call: (c, b) => c.adminUpdateUser(7, b) },
+  authAdminTemporaryPassword: {
+    method: "adminTemporaryPassword",
+    call: (c, b) => c.adminTemporaryPassword(7, b),
+  },
   authAdminOwner: { method: "adminSetOwner", call: (c, b) => c.adminSetOwner(7, b) },
   authAdminOIDCUnlink: { method: "adminUnlinkOIDC", call: (c) => c.adminUnlinkOIDC(7) },
   authAdminSSOReadiness: {

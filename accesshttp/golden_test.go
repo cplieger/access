@@ -156,6 +156,8 @@ func fixtures() []fixture {
 		{name: "NewKeyRequest", request: true, value: NewKeyRequest{Label: "ci", Rights: []string{"read"}, ExpiresInDays: 30}},
 		{name: "NewUserRequest", request: true, value: NewUserRequest{Username: "bob@home", Rights: plainRights}},
 		{name: "UserUpdateRequest", request: true, value: UserUpdateRequest{Rights: &goldenRights, Enabled: &goldenTrue, Username: &goldenName}},
+		{name: "TemporaryPasswordRequest", value: TemporaryPasswordRequest{KeepKeys: true}},
+		{name: "TemporaryPasswordResponse", value: TemporaryPasswordResponse{TemporaryPassword: "ABCD-EFGH-JKMN-PQRS", ExpiresAt: goldenLater}},
 		{name: "OwnerRequest", request: true, value: OwnerRequest{Owner: true}},
 		{name: "PendingCreateRequest", request: true, value: PendingCreateRequest{Attempt: goldenAttempt, Username: "alice_2@home"}},
 		{name: "TokenRequest", request: true, value: TokenRequest{Token: "fixture-invite-token"}},

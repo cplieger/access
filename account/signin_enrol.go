@@ -348,7 +348,7 @@ func (s *Service) bindTOTPIn(ctx context.Context, tx Tx, j *journal, u *access.U
 		return err
 	}
 	j.add(Event{Kind: EventTOTPAdded, At: s.now(), UserID: u.ID, Actor: actor})
-	return nil
+	return endGrantsIn(ctx, tx, u)
 }
 
 // spendRecoveryIn is a Recovered ticket's recovery, inside its enrolment
@@ -383,6 +383,9 @@ func (s *Service) spendRecoveryIn(ctx context.Context, tx Tx, j *journal, entry 
 		return err
 	}
 	ended, endErr := tx.DeleteUserSessions(ctx, u.ID, "")
+	if endErr == nil {
+		endErr = endGrantsIn(ctx, tx, u)
+	}
 	if endErr != nil {
 		return endErr
 	}
@@ -538,7 +541,7 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 			if stagedErr := s.writeStagedIn(ctx, tx, j, &entry, u, actor); stagedErr != nil {
 				return stagedErr
 			}
-			pk, addErr := s.addPasskey(ctx, tx, &set, u.ID, &cred, ErrDuplicateCredential)
+			pk, addErr := s.addPasskey(ctx, tx, &set, u, &cred, ErrDuplicateCredential)
 			if addErr != nil {
 				return addErr
 			}

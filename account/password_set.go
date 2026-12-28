@@ -245,6 +245,7 @@ func (s *Service) removePasswordIn(ctx context.Context, tx Tx, j *journal, r opR
 		return rotated{}, guardErr
 	}
 	stored.PasswordHash, stored.UpdatedAt = access.Hash{}, s.now()
+	endGrants(stored)
 	if writeErr := tx.UpdateUser(ctx, stored); writeErr != nil {
 		return rotated{}, writeErr
 	}

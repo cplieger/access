@@ -249,7 +249,7 @@ func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal,
 			return userErr
 		}
 		var addErr error
-		if pk.Credential, addErr = s.addPasskey(ctx, tx, &set, u.ID, &cred, ErrDuplicateCredential); addErr != nil {
+		if pk.Credential, addErr = s.addPasskey(ctx, tx, &set, u, &cred, ErrDuplicateCredential); addErr != nil {
 			return addErr
 		}
 		if pk.Removable, addErr = s.removable(ctx, tx, r, u, credential{method: access.MethodPasskey, passkeyID: pk.Credential.ID}); addErr != nil {
@@ -577,7 +577,7 @@ func (s *Service) removePasskeyIn(ctx context.Context, tx Tx, j *journal, r opRu
 	if endOthers {
 		return s.endOthersIn(ctx, tx, j, p, cur)
 	}
-	return nil
+	return endGrantsIn(ctx, tx, cur)
 }
 
 // removalGuards are a passkey removal's preconditions inside tx: the
@@ -785,11 +785,11 @@ func custodyIn(ctx context.Context, tx Tx, a *wiring.PasskeyAssertion, rec *acce
 	return merged, tx.UpdatePasskeyAfterLogin(ctx, a.User.ID, a.CredentialID, merged)
 }
 
-// addPasskey stores the registered cred for userID inside tx, named by set's
+// addPasskey stores the registered cred for u inside tx, named by set's
 // friendly name for its authenticator against the passkeys the user holds
 // there. refusals are the store refusals CreatePasskey answers (refusedBy).
-func (s *Service) addPasskey(ctx context.Context, tx Tx, set *wiring.PasskeyOps, userID int64, cred *access.PasskeyCredential, refusals ...error) (access.PasskeyCredential, error) {
-	held, err := tx.PasskeysByUserID(ctx, userID)
+func (s *Service) addPasskey(ctx context.Context, tx Tx, set *wiring.PasskeyOps, u *access.User, cred *access.PasskeyCredential, refusals ...error) (access.PasskeyCredential, error) {
+	held, err := tx.PasskeysByUserID(ctx, u.ID)
 	if err != nil {
 		return access.PasskeyCredential{}, err
 	}
@@ -798,12 +798,12 @@ func (s *Service) addPasskey(ctx context.Context, tx Tx, set *wiring.PasskeyOps,
 		names[i] = held[i].Name
 	}
 	pk := *cred
-	pk.UserID, pk.CreatedAt = userID, s.now()
+	pk.UserID, pk.CreatedAt = u.ID, s.now()
 	pk.Name = set.Name(pk.AAGUID, names)
 	if err := tx.CreatePasskey(ctx, &pk); err != nil {
 		return access.PasskeyCredential{}, refusedBy(err, refusals...)
 	}
-	return pk, nil
+	return pk, endGrantsIn(ctx, tx, u)
 }
 
 // takeOwn takes the pending ceremony id of purpose p's session began, at

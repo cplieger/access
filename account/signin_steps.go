@@ -111,7 +111,25 @@ func (v *pending) byPassword() bool {
 // endRecoveries raises u's RecoveryGeneration, which ends every
 // temporary-password ticket minted before it once the caller's UpdateUser of
 // u commits.
-func endRecoveries(u *access.User) { u.RecoveryGeneration++ }
+func endRecoveries(u *access.User) {
+	u.RecoveryGeneration++
+	endGrants(u)
+}
+
+// endGrants raises u's GrantGeneration, which ends every temporary password u
+// gave once the caller's UpdateUser of u commits.
+func endGrants(u *access.User) { u.GrantGeneration++ }
+
+// endGrantsIn is endGrants with its write, for a change that writes no user;
+// nothing for somebody who gives none, as stored: a right the app offers no
+// more at the moment may come back.
+func endGrantsIn(ctx context.Context, tx Tx, u *access.User) error {
+	if !manages(u) {
+		return nil
+	}
+	endGrants(u)
+	return tx.UpdateUser(ctx, u)
+}
 
 // spendTicketIn is a temporary-password ticket's finish, inside the Update
 // that signs u in: it stores u with its RecoveryGeneration raised, so no
@@ -136,7 +154,8 @@ func awaits(entry *pending, found bool, next Next, m access.Method) bool {
 // still the one step 1 left, and the stored mode not keeping it dormant.
 // A ticket of temporary-password origin also needs PasswordHash zero, no
 // live temporary password, since step 1 spent it, and the RecoveryGeneration
-// it was minted under, and so does a NextEnrol ticket a password alone minted. Any
+// it was minted under, and so does a NextEnrol ticket a password alone minted. Whoever
+// gave the temporary password may still give it (temporaryGivenIn). Any
 // miss ends the ticket as a refused
 // access.ErrTokenInvalid.
 func (s *Service) ticketUserIn(ctx context.Context, tx Tx, entry *pending) (*access.User, error) {
@@ -150,15 +169,28 @@ func (s *Service) ticketUserIn(ctx context.Context, tx Tx, entry *pending) (*acc
 		return nil, refuse(access.ErrTokenInvalid) // its browser may no longer bind a first factor (knownFor)
 	}
 	if !entry.ticket.temporary.IsZero() {
-		rec, held, err := tx.TemporaryPasswordByUserID(ctx, u.ID)
-		switch {
-		case err != nil:
+		if err := s.recoveryGoesOnIn(ctx, tx, &entry.ticket, u); err != nil {
 			return nil, err
-		case !u.PasswordHash.IsZero() || u.RecoveryGeneration != entry.ticket.generation || held && rec.ExpiresAt.After(s.now()):
-			return nil, refuse(access.ErrTokenInvalid)
 		}
 	}
 	return u, requireLocal(ctx, tx, u, access.ErrTokenInvalid)
+}
+
+// recoveryGoesOnIn is ticketUserIn's check of t, a ticket of
+// temporary-password origin.
+func (s *Service) recoveryGoesOnIn(ctx context.Context, tx Tx, t *ticket, u *access.User) error {
+	rec, held, err := tx.TemporaryPasswordByUserID(ctx, u.ID)
+	switch {
+	case err != nil:
+		return err
+	case !u.PasswordHash.IsZero() || u.RecoveryGeneration != t.generation || held && rec.ExpiresAt.After(s.now()):
+		return refuse(access.ErrTokenInvalid)
+	}
+	stands, err := s.temporaryGivenIn(ctx, tx, t.given, u)
+	if err == nil && !stands {
+		err = refuse(access.ErrTokenInvalid)
+	}
+	return err
 }
 
 // stepAttempt is a second step's limiter key: the request's IP, the
