@@ -601,9 +601,9 @@ func TestPendingEnrolment(t *testing.T) {
 			t.Errorf("a finish with no secret drawn = %v, want access.ErrTokenInvalid", err)
 		}
 	})
-	// As from a session, a second begin replaces the secret, so only the
-	// newest shown secret binds.
-	t.Run("begin_again_replaces_the_secret", func(t *testing.T) {
+	// As from a session: a page that was loaded anew asks again with its
+	// ticket, and the code the person has scanned before still binds.
+	t.Run("begin_again_answers_the_same_secret", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, rule, pwOptions{})
 		_, ticket := enrolTicket(t, f)
@@ -611,12 +611,12 @@ func TestPendingEnrolment(t *testing.T) {
 		if err != nil {
 			t.Fatalf("PendingTOTPBegin = %v", err)
 		}
-		if _, err := f.svc.PendingTOTPBegin(t.Context(), clientAt(1), ticket); err != nil {
-			t.Fatalf("PendingTOTPBegin again = %v", err)
+		again, err := f.svc.PendingTOTPBegin(t.Context(), clientAt(1), ticket)
+		if err != nil || again.Text.Reveal() != first.Text.Reveal() || again.URI.Reveal() != first.URI.Reveal() {
+			t.Fatalf("PendingTOTPBegin again = %v, want the same QR code and text", err)
 		}
-		old := secretOf(t, account.TOTPEnrolment{Text: first.Text})
-		if _, err := f.svc.PendingTOTPFinish(t.Context(), clientAt(1), ticket, codeNow(old)); codeReason(err) != account.ReasonCodeInvalid {
-			t.Errorf("the replaced secret's code = %v, want code_invalid", err)
+		if _, err := f.svc.PendingTOTPFinish(t.Context(), clientAt(1), ticket, codeNow(secretOf(t, account.TOTPEnrolment{Text: first.Text}))); err != nil {
+			t.Errorf("the code scanned before = %v, want enrolled", err)
 		}
 	})
 	// Under DisableTOTP the pending TOTP begin and finish answer

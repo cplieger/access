@@ -4,6 +4,13 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Setting up an authenticator app survives a page that is loaded anew
+
+`BeginTOTP` and `PendingTOTPBegin` answer the same secret when the same session or the same ticket asks again. Before, each call drew a new one, so somebody whose phone had dropped the page while they scanned the code came back to another code.
+
+1. Let the page call the begin whenever it opens. A button for a new secret has no effect within the ten minutes.
+2. In the first sign-in, keep the pending ticket in `sessionStorage` until the enrolment is finished or refused ([Enrolling from a session](totp.md#enrolling-from-a-session)).
+
 ## At home the first start needs no code
 
 Somebody who opens a fresh app directly from the home network, by its address in numbers or as `localhost`, sets it up without a setup token, once your app passes the rule. Everybody else needs one, as before ([Local clients](configuration.md#local-clients)).

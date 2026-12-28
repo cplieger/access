@@ -231,7 +231,7 @@ func (s *Service) beginUserWith(ctx context.Context, ticket access.Secret, entry
 }
 
 // PendingTOTPBegin draws a TOTP secret for the NextEnrol ticket names and
-// keeps it on the ticket.
+// keeps it on the ticket, which answers the same one when asked again.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
 func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.Secret) (PendingTOTP, error) {
@@ -247,10 +247,11 @@ func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.
 	if err != nil {
 		return PendingTOTP{}, err
 	}
-	secret := totp.NewSecret()
-	if !s.pending.setEnrolment(ticket.Reveal(), enrolment{secret: access.NewSecret(string(secret))}, s.now()) {
+	begun, live := s.pending.enrolOnTicket(ticket.Reveal(), enrolment{secret: access.NewSecret(string(totp.NewSecret()))}, s.now())
+	if !live {
 		return PendingTOTP{}, access.ErrTokenInvalid
 	}
+	secret := []byte(begun.secret.Reveal())
 	return PendingTOTP{URI: access.NewSecret(totp.URI(s.totp.Issuer, u.Username, secret)), Text: access.NewSecret(totp.Text(secret))}, nil
 }
 

@@ -10,8 +10,8 @@ import (
 )
 
 // TOTPEnrolment is a begun TOTP enrolment. URI and Text carry the new
-// secret, shown only in this answer; Ticket is what FinishTOTP takes, for
-// ten minutes, from the session that began it.
+// secret, shown to the session that began it alone; Ticket is what FinishTOTP
+// takes, for ten minutes, from that session.
 type TOTPEnrolment struct {
 	URI    access.Secret // the Key Uri Format's otpauth URI, for a QR code
 	Text   access.Secret // the secret in base32, for typing in
@@ -36,9 +36,11 @@ type Enrolled struct {
 // BeginTOTP starts enrolling an authenticator app for p's own user, for a
 // full session within RecentAuth on a secure request. A TOTP that is not
 // usable is ErrTOTPDisabled, a dormant user ErrSSOOnly and a user holding
-// no password ErrPasswordRequired, each before a secret is drawn. The
-// ticket replaces the user's earlier one; while the enrolment list is full
-// a newcomer is a *ratelimit.RefusedError.
+// no password ErrPasswordRequired, each before a secret is drawn. Asked again
+// from the same session while its ticket lives, it answers the same secret and
+// ticket, so a page that was loaded anew shows the QR code the person has
+// scanned. From another session the ticket replaces the user's earlier one;
+// while the enrolment list is full a newcomer is a *ratelimit.RefusedError.
 func (s *Service) BeginTOTP(ctx context.Context, p access.Principal) (TOTPEnrolment, error) {
 	r, _, err := s.beginRecentSession(p.Secure, p)
 	if err != nil {
@@ -57,11 +59,11 @@ func (s *Service) BeginTOTP(ctx context.Context, p access.Principal) (TOTPEnrolm
 	if u.PasswordHash.IsZero() {
 		return TOTPEnrolment{}, ErrPasswordRequired
 	}
-	secret := totp.NewSecret()
-	id, err := s.pending.put(purposeEnrolTOTP, pending{user: *u, sessionID: p.SessionID, enrol: enrolment{issued: s.stamp(), secret: access.NewSecret(string(secret))}}, s.now())
+	id, begun, err := s.pending.resume(purposeEnrolTOTP, pending{user: *u, sessionID: p.SessionID, enrol: enrolment{issued: s.stamp(), secret: access.NewSecret(string(totp.NewSecret()))}}, s.now())
 	if err != nil {
 		return TOTPEnrolment{}, err
 	}
+	secret := []byte(begun.enrol.secret.Reveal())
 	return TOTPEnrolment{
 		URI:    access.NewSecret(totp.URI(s.totp.Issuer, u.Username, secret)),
 		Text:   access.NewSecret(totp.Text(secret)),
@@ -148,6 +150,7 @@ func (s *Service) enrolmentOf(ctx context.Context, p access.Principal, in TOTPFi
 	}
 	switch {
 	case e.replacing && entry.enrol.issued.Before(e.old.CreatedAt):
+		s.pending.drop(in.Ticket.Reveal()) // or BeginTOTP would answer it again
 		return nil, enrolled{}, access.ErrTokenInvalid
 	case e.replacing && in.CurrentCode == "":
 		return nil, enrolled{}, ErrSecondFactorProofRequired

@@ -281,8 +281,9 @@ func TestPendingTicketCeremonies(t *testing.T) {
 }
 
 // TestBeginTOTPOwnEntry checks a session's TOTP enrolment through the
-// Service: one user's begins never void another user's enrolment, a user's
-// new begin replaces their own, and a full list refuses a newcomer.
+// Service: one user's begins never void another user's enrolment, a page that
+// begins again gets the same secret, a begin of another session replaces it,
+// and a full list refuses a newcomer.
 func TestBeginTOTPOwnEntry(t *testing.T) {
 	t.Parallel()
 	t0 := time.Now().Truncate(time.Second)
@@ -316,19 +317,72 @@ func TestBeginTOTPOwnEntry(t *testing.T) {
 			t.Errorf("alice's FinishTOTP after another user's 10,001 begins = %v, want enrolled", err)
 		}
 	})
-	t.Run("second_begin_replaces_the_first", func(t *testing.T) {
+	same := func(a, b account.TOTPEnrolment) bool {
+		return a.URI.Reveal() == b.URI.Reveal() && a.Text.Reveal() == b.Text.Reveal() && a.Ticket.Reveal() == b.Ticket.Reveal()
+	}
+	t.Run("a_page_loaded_anew_shows_the_same_code", func(t *testing.T) {
 		t.Parallel()
 		f, alice, _ := world(t)
 		first, err1 := begin(t, f, alice)
-		second, err2 := begin(t, f, alice)
-		if err1 != nil || err2 != nil {
-			t.Fatalf("BeginTOTP = %v, %v", err1, err2)
+		later := t0.Add(9 * time.Minute)
+		f.at.Store(&later)
+		again, err2 := begin(t, f, alice)
+		if err1 != nil || err2 != nil || !same(first, again) {
+			t.Fatalf("BeginTOTP = %v, %v; want the same secret and ticket", err1, err2)
+		}
+		over := t0.Add(10 * time.Minute)
+		f.at.Store(&over)
+		if e, err := begin(t, f, alice); err != nil || e.Text.Reveal() == first.Text.Reveal() {
+			t.Errorf("BeginTOTP once the ten minutes are over = %v, want a new secret", err)
+		}
+	})
+	t.Run("a_code_that_was_used_is_not_shown_again", func(t *testing.T) {
+		t.Parallel()
+		f, alice, _ := world(t)
+		first, err := begin(t, f, alice)
+		if err != nil {
+			t.Fatalf("BeginTOTP = %v", err)
+		}
+		if err := finish(t, f, alice, first); err != nil {
+			t.Fatalf("FinishTOTP = %v", err)
+		}
+		if e, err := begin(t, f, alice); err != nil || same(e, first) {
+			t.Errorf("BeginTOTP after the finish = %v, want a new secret", err)
+		}
+	})
+	t.Run("another_browser_gets_its_own", func(t *testing.T) {
+		t.Parallel()
+		f, alice, _ := world(t)
+		other := f.sessionPrincipal(t, alice.User, t0)
+		first, err1 := begin(t, f, alice)
+		second, err2 := begin(t, f, other)
+		if err1 != nil || err2 != nil || first.Text.Reveal() == second.Text.Reveal() {
+			t.Fatalf("BeginTOTP = %v, %v; want two secrets", err1, err2)
 		}
 		if err := finish(t, f, alice, first); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("FinishTOTP of the replaced ticket = %v, want access.ErrTokenInvalid", err)
 		}
-		if err := finish(t, f, alice, second); err != nil {
+		if err := finish(t, f, other, second); err != nil {
 			t.Errorf("FinishTOTP of the new ticket = %v, want enrolled", err)
+		}
+	})
+	// An authenticator app bound since the begin, by a way that leaves the
+	// ticket: its finish is refused, and the next begin is no way back to it.
+	t.Run("one_that_can_no_longer_finish_is_dropped", func(t *testing.T) {
+		t.Parallel()
+		f, alice, _ := world(t)
+		first, err := begin(t, f, alice)
+		if err != nil {
+			t.Fatalf("BeginTOTP = %v", err)
+		}
+		if err := f.mem.SetTOTP(t.Context(), access.TOTP{UserID: alice.User.ID, Sealed: "sealed", CreatedAt: t0.Add(time.Second)}); err != nil {
+			t.Fatal(err)
+		}
+		if err := finish(t, f, alice, first); !errors.Is(err, access.ErrTokenInvalid) {
+			t.Fatalf("FinishTOTP = %v, want access.ErrTokenInvalid", err)
+		}
+		if e, err := begin(t, f, alice); err != nil || same(e, first) {
+			t.Errorf("BeginTOTP after it = %v, want a new secret", err)
 		}
 	})
 	t.Run("full_refuses_a_newcomer", func(t *testing.T) {

@@ -220,10 +220,29 @@ func newPendingID() string {
 // newcomer to a full list is refused with a *ratelimit.RefusedError
 // retrying when the earliest entry expires.
 func (c *pendingCache) put(purpose pendingPurpose, v pending, now time.Time) (string, error) {
-	l := purpose.list()
-	e := newEntry(purpose, v, now, c.lists[l].lifetime)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.putLocked(purpose, v, now)
+}
+
+// resume is put, but the live entry of purpose that v's owner began on v's
+// session stays and is the answer: a phone drops a page while its person is in
+// another app, and the page then begins again.
+func (c *pendingCache) resume(purpose pendingPurpose, v pending, now time.Time) (string, pending, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.pruneListLocked(purpose.list(), now)
+	o, _ := purpose.ownerOf(&v)
+	if e := c.byOwner[o]; e != nil && e.value.sessionID == v.sessionID {
+		return e.id, e.value, nil
+	}
+	id, err := c.putLocked(purpose, v, now)
+	return id, v, err
+}
+
+func (c *pendingCache) putLocked(purpose pendingPurpose, v pending, now time.Time) (string, error) {
+	l := purpose.list()
+	e := newEntry(purpose, v, now, c.lists[l].lifetime)
 	c.pruneListLocked(l, now)
 	list := &c.lists[l]
 	switch earlier, mine := c.byOwner[e.owner]; {
@@ -452,17 +471,19 @@ func (c *pendingCache) peekIf(id string, now time.Time, of func(pendingPurpose) 
 	return v, true
 }
 
-// setEnrolment sets e on id's live pending sign-in, replacing an enrolment
-// begun before, and reports whether one was live.
-func (c *pendingCache) setEnrolment(id string, e enrolment, now time.Time) bool {
+// enrolOnTicket is the enrolment of id's live pending sign-in: the one begun
+// before, as resume keeps a session's, or else e. ok reports a live one.
+func (c *pendingCache) enrolOnTicket(id string, e enrolment, now time.Time) (begun enrolment, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry, ok := c.byID[id]
 	if !ok || !entry.purpose.isTicket() || !now.Before(entry.expires) {
-		return false
+		return enrolment{}, false
 	}
-	entry.value.enrol = e
-	return true
+	if entry.value.enrol.secret.IsZero() {
+		entry.value.enrol = e
+	}
+	return entry.value.enrol, true
 }
 
 // drop removes id's entry, if any.
