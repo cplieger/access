@@ -154,6 +154,8 @@ func proofSettles(t *testing.T, ended bool) {
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		storeRecoveryCode(t, f.mem, u)
 		pr := f.sessionPrincipal(t, u, f.now())
+		at := f.now()
+		f.at.Store(&at) // a step that ends while the test runs moves no expectation
 		if _, err := f.svc.RegenerateRecoveryCode(stop.arm(t), clientAt(1), pr, account.ProofCode(codeAt(secret, f.now()))); !errors.Is(err, access.ErrHashBusy) {
 			t.Fatalf("RegenerateRecoveryCode with its work stopped after a right code = %v, want access.ErrHashBusy", err)
 		}
@@ -206,6 +208,8 @@ func proofSettles(t *testing.T, ended bool) {
 		f := newSF(t, account.Rules{}, pwOptions{limiter: accountLimitOne, hooks: account.Hooks{WrapHasher: stop.wrap}})
 		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr := f.sessionPrincipal(t, u, f.now())
+		at := f.now()
+		f.at.Store(&at) // a step that ends while the test runs moves no expectation
 		old := sealTOTP(t, f.mem, f.sealer, u)
 		before := storedTOTP(t, f.mem, u)
 		e, err := f.svc.BeginTOTP(t.Context(), pr)
