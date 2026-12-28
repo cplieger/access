@@ -19,10 +19,10 @@ const newPassword = "another-horse-battery-staple-7"
 // otherSessionID is a well-formed session ID no session has.
 const otherSessionID = "00000000000000000000000000000000"
 
-// aliceSession stores RoleUser alice and returns her full password session.
+// aliceSession stores a plain user alice and returns her full password session.
 func (e *env) aliceSession(t testing.TB) *http.Cookie {
 	t.Helper()
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	return e.sessionCookie(t, "alice@home")
 }
 
@@ -310,7 +310,7 @@ func addPasskeyScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{stepUpBegin, access.CodeAccountsUnavailable}] = closing(passkeys, beginWith)
 	out[scenarioKey{stepUpBegin, access.CodeRateLimited}] = scenario{opts: with(passkeys, oneCeremony), arrange: func(t *testing.T, e *env) *http.Request {
 		r := beginWith(t, e)
-		e.createUser(t, "bob@home", access.RoleUser)
+		e.createUser(t, "bob@home", userRights)
 		e.enrol(t, "bob@home")
 		bob := e.sessionCookie(t, "bob@home")
 		if _, err := e.svc.StepUpPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, e.principal(t, bob)); err != nil {
@@ -458,7 +458,7 @@ func addEnrolmentScenarios(out map[scenarioKey]scenario) {
 		e.giveTOTP(t, "alice@home", e.sealer)
 	})}
 	out[scenarioKey{finishRoute, access.CodeDuplicateCredential}] = scenario{opts: passkeys, arrange: finishOwn(func(t *testing.T, e *env) *accesstest.PasskeyDevice {
-		e.createUser(t, "root@home", access.RoleAdmin)
+		e.createUser(t, "root@home", adminRights)
 		return e.enrol(t, "root@home")
 	}, nil, nil)}
 	out[scenarioKey{finishRoute, access.CodePasskeysUnavailable}] = scenario{opts: passkeys, arrange: finishOwn(nil, nil, func(_ *testing.T, e *env) { e.rp.Store(nil) })}
@@ -502,39 +502,52 @@ func addSessionScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{"authSessionsRevokeOthers", access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: revokeOthers}
 }
 
-func keyBody(t testing.TB, label string, scopes ...string) string {
+func keyBody(t testing.TB, label string, rights ...string) string {
 	t.Helper()
-	return jsonBody(t, NewKeyRequest{Label: label, Scopes: append([]string{}, scopes...)})
+	return jsonBody(t, NewKeyRequest{Label: label, Rights: append([]string{}, rights...)})
 }
 
 func addKeyScenarios(out map[scenarioKey]scenario) {
 	const create, rename, rotate, revoke = "authKeyCreate", "authKeyRename", "authKeyRotate", "authKeyRevoke"
 	mint := func(t *testing.T, e *env) *http.Request {
-		return e.post(t, create, keyBody(t, "ci"), e.aliceSession(t))
+		return e.post(t, create, keyBody(t, "ci", "read"), e.aliceSession(t))
 	}
 	out[scenarioKey{create, access.CodeSessionExpired}] = scenario{opts: ends, arrange: mint}
 	out[scenarioKey{create, access.CodeForbidden}] = scenario{opts: envOptions{edit: refuse(account.OpCreateOwnKey)}, arrange: mint}
 	out[scenarioKey{create, access.CodeAccountsUnavailable}] = closing(envOptions{}, mint)
+	// bob may use the app and makes no keys.
+	bob := func(t *testing.T, e *env) *http.Cookie {
+		e.createUser(t, "bob@home", plainRights)
+		return e.sessionCookie(t, "bob@home")
+	}
+	out[scenarioKey{create, access.CodeRightRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		return e.post(t, create, keyBody(t, "ci", "read"), bob(t, e))
+	}}
+	out[scenarioKey{rotate, access.CodeRightRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		cookie := bob(t, e)
+		k := e.mintKey(t, "bob@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
+		return e.at(t, rotate, strconv.FormatInt(k.Key.ID, 10), "", cookie)
+	}}
 	out[scenarioKey{create, access.CodeInvalidBody}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		return e.post(t, create, keyBody(t, "two\nlines"), e.aliceSession(t))
+		return e.post(t, create, keyBody(t, "two\nlines", "read"), e.aliceSession(t))
 	}}
 	out[scenarioKey{create, access.CodeKeyLabelTaken}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		cookie := e.aliceSession(t)
-		e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
-		return e.post(t, create, keyBody(t, "CI"), cookie)
+		e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
+		return e.post(t, create, keyBody(t, "CI", "read"), cookie)
 	}}
-	out[scenarioKey{create, access.CodeUnknownScope}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{create, access.CodeUnknownRight}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, create, keyBody(t, "ci", "unlisted"), e.aliceSession(t))
 	}}
 	out[scenarioKey{create, access.CodeRecentAuthRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		e.aliceSession(t)
-		return e.post(t, create, keyBody(t, "ci"), e.codeSteppedUp(t, "alice@home"))
+		return e.post(t, create, keyBody(t, "ci", "read"), e.codeSteppedUp(t, "alice@home"))
 	}}
 	renameOwn := func(name string) func(t *testing.T, e *env) *http.Request {
 		return func(t *testing.T, e *env) *http.Request {
 			cookie := e.aliceSession(t)
-			e.mintKey(t, "alice@home", account.NewKey{Label: "Agent"})
-			k := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+			e.mintKey(t, "alice@home", account.NewKey{Label: "Agent", Rights: []string{"read"}})
+			k := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 			return e.at(t, rename, strconv.FormatInt(k.Key.ID, 10), jsonBody(t, NameRequest{Name: name}), cookie)
 		}
 	}
@@ -547,13 +560,13 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 	}}
 	rotateOwn := func(t *testing.T, e *env) *http.Request {
 		cookie := e.aliceSession(t)
-		k := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+		k := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 		return e.at(t, rotate, strconv.FormatInt(k.Key.ID, 10), "", cookie)
 	}
 	out[scenarioKey{rotate, access.CodeSessionExpired}] = scenario{opts: ends, arrange: rotateOwn}
 	out[scenarioKey{rotate, access.CodeRecentAuthRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		e.aliceSession(t)
-		k := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+		k := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 		return e.at(t, rotate, strconv.FormatInt(k.Key.ID, 10), "", e.codeSteppedUp(t, "alice@home"))
 	}}
 	out[scenarioKey{rotate, access.CodeForbidden}] = scenario{opts: envOptions{edit: refuse(account.OpRotateKey)}, arrange: rotateOwn}
@@ -572,15 +585,11 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 	})
 	// A key acting on its own keys meets the Policy's
 	// create_own_key, which a session never asks.
-	refused := allScopes
-	refused.edit = func(c *account.Config) {
-		allScopes.edit(c)
-		refuse(account.OpCreateOwnKey)(c)
-	}
+	refused := envOptions{edit: refuse(account.OpCreateOwnKey)}
 	byKey := func(name, body string) scenario {
 		return scenario{opts: refused, arrange: func(t *testing.T, e *env) *http.Request {
 			e.rootSession(t)
-			k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
+			k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{access.RightAPIKeys}})
 			return withBearer(e.at(t, name, strconv.FormatInt(k.Key.ID, 10), body), k.Plaintext)
 		}}
 	}

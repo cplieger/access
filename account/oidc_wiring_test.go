@@ -176,7 +176,7 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 			return signedIn(out.Issued.Token)
 		}},
 		{name: "invite_begin", run: func() error {
-			_, _, err := inviteBegin(t, p.svc, startClient, storeInvite(t, p.mem, access.RoleUser, nil))
+			_, _, err := inviteBegin(t, p.svc, startClient, storeInvite(t, p.mem, userRights, nil))
 			return err
 		}},
 		{name: "unlink", run: func() error { return p.svc.UnlinkOIDC(ctx, pr) }},
@@ -345,7 +345,7 @@ func TestProvisionName_OIDCCore5_1(t *testing.T) {
 func TestOIDCRefusedWhileClaimUnset(t *testing.T) {
 	t.Parallel()
 	rig := newOIDCRig(t, accesstest.IdPOptions{})
-	held := account.Rules{RequireSecondFactor: true, Provisioning: account.Provisioning{Enabled: true}}
+	held := account.Rules{RequireSecondFactor: true, Provisioning: account.Provisioning{Enabled: true, Rights: userRights}}
 	claim := account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}
 	set := held
 	set.OIDCMultiFactor = claim

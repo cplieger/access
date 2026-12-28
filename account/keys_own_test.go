@@ -10,7 +10,7 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// ownKeysWorld is a user holding a key carrying scopes and a sibling key.
+// ownKeysWorld is a user holding a key carrying rights and a sibling key.
 type ownKeysWorld struct {
 	f       *fixture
 	u       *access.User
@@ -19,11 +19,11 @@ type ownKeysWorld struct {
 	sibling access.Key
 }
 
-func newOwnKeysWorld(t *testing.T, o options, policy account.Policy, role access.Role, scopes ...string) ownKeysWorld {
+func newOwnKeysWorld(t *testing.T, o options, policy account.Policy, rights []string, keyRights ...string) ownKeysWorld {
 	t.Helper()
 	f := newFixture(t, keyOptions(o, policy))
-	u := mustUser(t, f.mem, "alice@home", role)
-	p, key := f.keyPrincipalFor(t, f.authn, u, time.Time{}, nil, scopes...)
+	u := mustUser(t, f.mem, "alice@home", rights)
+	p, key := f.keyPrincipalFor(t, f.authn, u, time.Time{}, nil, keyRights...)
 	return ownKeysWorld{f: f, u: u, p: p, key: key, sibling: seedKey(t, f.mem, u.ID, "Agent", time.Time{})}
 }
 
@@ -53,14 +53,14 @@ func requireUntouched(t *testing.T, w ownKeysWorld) {
 }
 
 // TestOwnKeysByKey: a key manages its own user's keys under
-// CreateKeysScope: list, rename and revoke join CreateAPIKey's key arm,
+// the right api_keys: list, rename and revoke join CreateAPIKey's key arm,
 // through the same
 // Policy operation, KeysAdminOnly included.
 func TestOwnKeysByKey(t *testing.T) {
 	t.Parallel()
 	t.Run("key_lists_renames_and_revokes", func(t *testing.T) {
 		t.Parallel()
-		w := newOwnKeysWorld(t, options{}, nil, access.RoleAdmin, scopeKeys)
+		w := newOwnKeysWorld(t, options{}, nil, adminRights, access.RightAPIKeys)
 		keys, err := w.f.svc.APIKeys(t.Context(), w.p)
 		if err != nil || len(keys) != 2 || keys[0].ID != w.key.ID || keys[1].ID != w.sibling.ID {
 			t.Errorf("APIKeys = %+v, %v; want the key and its sibling by ID", keys, err)
@@ -79,7 +79,7 @@ func TestOwnKeysByKey(t *testing.T) {
 	})
 	t.Run("key_revokes_itself", func(t *testing.T) {
 		t.Parallel()
-		w := newOwnKeysWorld(t, options{}, nil, access.RoleAdmin, scopeKeys)
+		w := newOwnKeysWorld(t, options{}, nil, adminRights, access.RightAPIKeys)
 		if err := w.f.svc.RevokeAPIKey(t.Context(), w.p, w.key.ID); err != nil {
 			t.Fatalf("RevokeAPIKey(itself) = %v", err)
 		}
@@ -87,22 +87,12 @@ func TestOwnKeysByKey(t *testing.T) {
 			t.Errorf("the key after revoking itself: found %t, %v", found, err)
 		}
 	})
-	t.Run("key_without_the_scope", func(t *testing.T) {
+	t.Run("key_without_the_right", func(t *testing.T) {
 		t.Parallel()
-		w := newOwnKeysWorld(t, options{}, nil, access.RoleAdmin, "read")
+		w := newOwnKeysWorld(t, options{}, nil, adminRights, "read")
 		for name, err := range ownKeyCalls(t, w, w.p) {
-			if !errors.Is(err, account.ErrScopeRequired) {
-				t.Errorf("%s = %v, want ErrScopeRequired", name, err)
-			}
-		}
-		requireUntouched(t, w)
-	})
-	t.Run("scope_unset", func(t *testing.T) {
-		t.Parallel()
-		w := newOwnKeysWorld(t, options{edit: func(c *account.Config) { c.CreateKeysScope = "" }}, nil, access.RoleAdmin, scopeKeys)
-		for name, err := range ownKeyCalls(t, w, w.p) {
-			if !errors.Is(err, account.ErrSessionRequired) {
-				t.Errorf("%s = %v, want ErrSessionRequired", name, err)
+			if !errors.Is(err, account.ErrRightRequired) {
+				t.Errorf("%s = %v, want ErrRightRequired", name, err)
 			}
 		}
 		requireUntouched(t, w)
@@ -110,7 +100,7 @@ func TestOwnKeysByKey(t *testing.T) {
 	t.Run("policy_decides_the_key", func(t *testing.T) {
 		t.Parallel()
 		gate := &gatePolicy{}
-		w := newOwnKeysWorld(t, options{}, gate, access.RoleAdmin, scopeKeys)
+		w := newOwnKeysWorld(t, options{}, gate, adminRights, access.RightAPIKeys)
 		gate.arm(account.OpCreateOwnKey)
 		for name, err := range ownKeyCalls(t, w, w.p) {
 			if !errors.Is(err, account.ErrPolicyRefused) || reasonOf(err) != gateReason {
@@ -131,18 +121,9 @@ func TestOwnKeysByKey(t *testing.T) {
 			t.Errorf("the same user's session: APIKeys = %d keys, %v, %d decisions; want its two keys and no Policy asked", len(keys), err, len(gate.decisions))
 		}
 	})
-	t.Run("key_admin_under_keys_admin_only", func(t *testing.T) {
-		t.Parallel()
-		w := newOwnKeysWorld(t, options{}, account.RolePolicy{KeysAdminOnly: true}, access.RoleAdmin, scopeKeys)
-		for name, err := range ownKeyCalls(t, w, w.p) {
-			if err != nil {
-				t.Errorf("%s by an admin's key = %v", name, err)
-			}
-		}
-	})
 	t.Run("authority_reread", func(t *testing.T) {
 		t.Parallel()
-		w := newOwnKeysWorld(t, options{}, nil, access.RoleAdmin, scopeKeys)
+		w := newOwnKeysWorld(t, options{}, nil, adminRights, access.RightAPIKeys)
 		w.u.Enabled = false
 		if err := w.f.mem.UpdateUser(t.Context(), w.u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
@@ -156,7 +137,7 @@ func TestOwnKeysByKey(t *testing.T) {
 	})
 	t.Run("session_stale_still_manages", func(t *testing.T) {
 		t.Parallel()
-		w := newOwnKeysWorld(t, options{}, nil, access.RoleAdmin, scopeKeys)
+		w := newOwnKeysWorld(t, options{}, nil, adminRights, access.RightAPIKeys)
 		for name, err := range ownKeyCalls(t, w, w.f.sessionPrincipal(t, w.u, time.Now().Add(-time.Hour))) {
 			if err != nil {
 				t.Errorf("%s by a full session = %v", name, err)

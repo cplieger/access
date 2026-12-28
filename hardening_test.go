@@ -2,7 +2,7 @@ package access
 
 import "testing"
 
-// --- Role Interface Tests ---
+// --- []string Interface Tests ---
 
 func TestRoleInterface_SessionReader(t *testing.T) {
 	t.Parallel()

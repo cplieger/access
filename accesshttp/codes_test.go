@@ -38,7 +38,7 @@ var accountSentinels = []struct {
 	{name: "recent_auth", err: access.ErrRecentAuthRequired, code: access.CodeRecentAuthRequired},
 	{name: "https_required", err: access.ErrHTTPSRequired, code: access.CodeHTTPSRequired},
 	{name: "person_required", err: account.ErrSessionRequired, code: access.CodePersonRequired},
-	{name: "scope_required", err: account.ErrScopeRequired, code: access.CodeScopeRequired},
+	{name: "right_required", err: &account.RightError{Right: access.RightUsers}, code: access.CodeRightRequired},
 	{name: "policy", err: &account.PolicyError{Op: account.OpCreateUser, Reason: account.ReasonAdminTarget}, code: access.CodeForbidden},
 	{name: "rate_limited", err: &ratelimit.RefusedError{Dimension: "ip", RetryAfter: time.Second}, code: access.CodeRateLimited},
 	{name: "hash_busy", err: access.ErrHashBusy, code: access.CodeBusy},
@@ -50,6 +50,7 @@ var accountSentinels = []struct {
 	{name: "ttl_too_long", err: account.ErrTTLTooLong, code: access.CodeInvalidBody},
 	{name: "ttl_negative", err: account.ErrTTLNegative, code: access.CodeInvalidBody},
 	{name: "no_change", err: account.ErrNoChange, code: access.CodeInvalidBody},
+	{name: "no_rights", err: account.ErrNoRights, code: access.CodeInvalidBody},
 	{name: "expiry_invalid", err: account.ErrKeyExpiryInvalid, code: access.CodeInvalidBody},
 	{name: "redirect_too_long", err: access.ErrOIDCRedirectTooLong, code: access.CodeInvalidBody},
 	{name: "current_password_required", err: account.ErrCurrentPasswordRequired, code: access.CodeInvalidBody},
@@ -68,7 +69,7 @@ var accountSentinels = []struct {
 	{name: "identity_taken", err: account.ErrOIDCIdentityTaken, code: access.CodeIdentityTaken},
 	{name: "already_linked", err: account.ErrAlreadyLinked, code: access.CodeAlreadyLinked},
 	{name: "duplicate_credential", err: account.ErrDuplicateCredential, code: access.CodeDuplicateCredential},
-	{name: "unknown_scope", err: account.ErrUnknownScope, code: access.CodeUnknownScope},
+	{name: "unknown_right", err: account.ErrUnknownRight, code: access.CodeUnknownRight},
 	{name: "passkeys_unavailable", err: account.ErrPasskeysUnavailable, code: access.CodePasskeysUnavailable},
 	{name: "origin_refused", err: &access.OriginError{Reason: access.OriginRejectNotAllowlisted}, code: access.CodeOriginRefused},
 	{name: "ceremony_invalid", err: access.ErrCeremonyInvalid, code: access.CodeCeremonyInvalid},
@@ -264,7 +265,7 @@ func (e *env) refusalOf(t *testing.T, rt Route, r *http.Request) (got access.Err
 // code.
 func checkReason(t *testing.T, rt *Route, e access.Error) {
 	t.Helper()
-	rs := specNamed(t, rt.Name).answers(rt.Class).reasons()[e.Code]
+	rs := specNamed(t, rt.Name).answers().reasons()[e.Code]
 	if !rs.admits(e.Code, e.Reason) {
 		t.Errorf("answered %s with reason %q, which its answers (listed %q, open %t) do not give", e.Code, e.Reason, rs.listed, rs.open)
 	}
@@ -415,51 +416,49 @@ func (c *census) passing(t *testing.T, rt Route) *censusPrincipal {
 }
 
 // TestDescriptorCodes is the per-route code check over the fake account,
-// under the key scopes all empty and all set: every route answers its
+// every route answers its
 // boundary cases with their codes, every bypass principal it refuses, and,
 // on a principal its guard admits, its account call answering each
 // sentinel in turn; a sentinel whose code the route lists answers it, and
 // one it does not comes back accounts_unavailable with one contract-break log.
 // The codes it answers with no contract break are its Codes exactly.
 func TestDescriptorCodes(t *testing.T) {
-	for _, set := range []bool{false, true} {
-		t.Run(scopeLabel(set), func(t *testing.T) {
-			t.Parallel()
-			c, bypass := newCensus(t, set, false), newCensus(t, set, true)
-			c.stub.Store(true)
-			bypass.stub.Store(true)
-			for i, rt := range c.h.Routes() {
-				t.Run(rt.Name, func(t *testing.T) {
-					answered := map[errcode.Code]bool{}
-					expect := func(t *testing.T, want, got errcode.Code, breaks int) {
-						t.Helper()
-						if breaks == 0 {
-							answered[got] = true
-						}
-						if got != want || breaks != 0 {
-							t.Errorf("answered %s with %d contract-break logs, want %s and none", got, breaks, want)
-						}
-					}
-					for _, bc := range c.boundaryCases(t, rt) {
-						t.Run(bc.name, func(t *testing.T) {
-							got, breaks := bc.run(t)
-							expect(t, bc.want, got, breaks)
-						})
-					}
-					brt := bypass.h.Routes()[i]
-					for _, p := range bypass.principals {
-						if want := p.guardAnswer(&brt.Descriptor); want != "" {
-							t.Run(p.name, func(t *testing.T) {
-								got, breaks := bypass.answer(t, brt, requestFor(brt, censusPathValue(t, brt), censusBody(t, brt)))
-								expect(t, want, got, breaks)
-							})
-						}
-					}
-					t.Run("sentinels", func(t *testing.T) { c.sweepSentinels(t, rt, answered) })
-					if got := inCodesOrder(slices.Collect(maps.Keys(answered))); !slices.Equal(got, rt.Codes) {
-						t.Errorf("answered %v, Codes %v", got, rt.Codes)
-					}
+	c, bypass := newCensus(t, false), newCensus(t, true)
+	c.stub.Store(true)
+	bypass.stub.Store(true)
+	for i, rt := range c.h.Routes() {
+		t.Run(rt.Name, func(t *testing.T) {
+			answered := map[errcode.Code]bool{}
+			expect := func(t *testing.T, want, got errcode.Code, breaks int) {
+				t.Helper()
+				if breaks == 0 {
+					answered[got] = true
+				}
+				if got != want || breaks != 0 {
+					t.Errorf("answered %s with %d contract-break logs, want %s and none", got, breaks, want)
+				}
+			}
+			for _, bc := range c.boundaryCases(t, rt) {
+				t.Run(bc.name, func(t *testing.T) {
+					got, breaks := bc.run(t)
+					expect(t, bc.want, got, breaks)
 				})
+			}
+			brt := bypass.h.Routes()[i]
+			for _, p := range bypass.principals {
+				if want := p.guardAnswer(&brt.Descriptor); want != "" {
+					t.Run(p.name, func(t *testing.T) {
+						got, breaks := bypass.answer(t, brt, requestFor(brt, censusPathValue(t, brt), censusBody(t, brt)))
+						expect(t, want, got, breaks)
+					})
+				}
+			}
+			// authRights lists the Config's rights and asks for no account.
+			if rt.Name != "authRights" {
+				t.Run("sentinels", func(t *testing.T) { c.sweepSentinels(t, rt, answered) })
+			}
+			if got := inCodesOrder(slices.Collect(maps.Keys(answered))); !slices.Equal(got, rt.Codes) {
+				t.Errorf("answered %v, Codes %v", got, rt.Codes)
 			}
 		})
 	}
@@ -508,40 +507,34 @@ func (c *census) sweepSentinels(t *testing.T, rt Route, answered map[errcode.Cod
 // TestDescriptorCodesReached is the per-route code check over the real
 // Service: every route's boundary cases, generated per class and route
 // shape, and the operation scenarios written with its handler, hold one
-// scenario per code its Codes lists under the key scopes all empty and all
-// set, and none for a code it does not list; the operation scenarios hold
+// scenario per code its Codes lists, and none for a code it does not list; the operation scenarios hold
 // its operation's codes exactly. Each scenario answers exactly its code
 // with no contract break.
 func TestDescriptorCodesReached(t *testing.T) {
 	ops := operationScenarios()
-	for _, set := range []bool{false, true} {
-		t.Run(scopeLabel(set), func(t *testing.T) {
-			t.Parallel()
-			c := newCensus(t, set, false)
-			for _, rt := range c.h.Routes() {
-				t.Run(rt.Name, func(t *testing.T) {
-					boundary := map[errcode.Code]boundaryCase{}
-					for _, bc := range c.boundaryCases(t, rt) {
-						if _, written := ops[scenarioKey{rt.Name, bc.want}]; !written && boundary[bc.want].build == nil {
-							boundary[bc.want] = bc
-						}
-					}
-					scenarios := slices.Collect(maps.Keys(boundary))
-					for k := range ops {
-						if k.route == rt.Name {
-							scenarios = append(scenarios, k.code)
-						}
-					}
-					if got := inCodesOrder(scenarios); !slices.Equal(got, rt.Codes) {
-						t.Errorf("scenario codes %v, Codes %v", got, rt.Codes)
-					}
-					for _, code := range inCodesOrder(slices.Collect(maps.Keys(boundary))) {
-						t.Run(string(code), func(t *testing.T) {
-							bc := boundary[code]
-							if got, breaks := bc.run(t); got != code || breaks != 0 {
-								t.Errorf("%s answered %s with %d contract-break logs, want %s and none", bc.name, got, breaks, code)
-							}
-						})
+	c := newCensus(t, false)
+	for _, rt := range c.h.Routes() {
+		t.Run(rt.Name, func(t *testing.T) {
+			boundary := map[errcode.Code]boundaryCase{}
+			for _, bc := range c.boundaryCases(t, rt) {
+				if _, written := ops[scenarioKey{rt.Name, bc.want}]; !written && boundary[bc.want].build == nil {
+					boundary[bc.want] = bc
+				}
+			}
+			scenarios := slices.Collect(maps.Keys(boundary))
+			for k := range ops {
+				if k.route == rt.Name {
+					scenarios = append(scenarios, k.code)
+				}
+			}
+			if got := inCodesOrder(scenarios); !slices.Equal(got, rt.Codes) {
+				t.Errorf("scenario codes %v, Codes %v", got, rt.Codes)
+			}
+			for _, code := range inCodesOrder(slices.Collect(maps.Keys(boundary))) {
+				t.Run(string(code), func(t *testing.T) {
+					bc := boundary[code]
+					if got, breaks := bc.run(t); got != code || breaks != 0 {
+						t.Errorf("%s answered %s with %d contract-break logs, want %s and none", bc.name, got, breaks, code)
 					}
 				})
 			}

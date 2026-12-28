@@ -94,7 +94,7 @@ func TestHoldEndsOnEachEvent(t *testing.T) {
 	t.Run("key_revoked", func(t *testing.T) {
 		t.Parallel()
 		w := newAdminWorld(t, options{}, nil)
-		m := w.f.mint(t, account.OutOfBand("socket"), w.alice.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
+		m := w.f.mint(t, account.OutOfBand("socket"), w.alice.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
 		held, kept := w.f.hold(t, m.p), w.f.hold(t, w.f.sessionPrincipal(t, w.alice, time.Now()))
 		if err := w.f.svc.RevokeAnyAPIKey(t.Context(), account.OutOfBand("socket"), m.key.ID); err != nil {
 			t.Fatalf("RevokeAnyAPIKey: %v", err)
@@ -106,7 +106,7 @@ func TestHoldEndsOnEachEvent(t *testing.T) {
 	t.Run("key_expired", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			w := newAdminWorld(t, options{}, nil)
-			m := w.f.mint(t, account.OutOfBand("socket"), w.alice.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}, ExpiresIn: 40 * time.Second})
+			m := w.f.mint(t, account.OutOfBand("socket"), w.alice.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}, ExpiresIn: 40 * time.Second})
 			held := w.f.hold(t, m.p)
 			time.Sleep(40*time.Second - time.Nanosecond)
 			synctest.Wait()
@@ -119,7 +119,7 @@ func TestHoldEndsOnEachEvent(t *testing.T) {
 	t.Run("overlap_deadline", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			w := newAdminWorld(t, options{}, nil)
-			created, err := w.f.svc.CreateAPIKey(t.Context(), account.OutOfBand("socket"), w.alice.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
+			created, err := w.f.svc.CreateAPIKey(t.Context(), account.OutOfBand("socket"), w.alice.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
 			if err != nil {
 				t.Fatalf("CreateAPIKey: %v", err)
 			}
@@ -153,7 +153,7 @@ func TestHoldEndsOnEachEvent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			w := newAdminWorld(t, options{}, nil)
-			m := w.f.mint(t, account.OutOfBand("socket"), w.alice.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
+			m := w.f.mint(t, account.OutOfBand("socket"), w.alice.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
 			session, key := w.f.hold(t, w.f.sessionPrincipal(t, w.alice, time.Now())), w.f.hold(t, m.p)
 			kept := w.f.hold(t, w.pr)
 			if err := tc.change(w); err != nil {
@@ -172,7 +172,7 @@ func TestHoldEndsOnEachEvent(t *testing.T) {
 func TestHoldKeptOnStepUpLapse(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t, options{})
-		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", userRights)
 		held := f.hold(t, f.sessionPrincipal(t, u, time.Now()))
 		time.Sleep(30 * time.Minute)
 		synctest.Wait()
@@ -233,7 +233,7 @@ func TestHoldEndsOnLoweredCaps(t *testing.T) {
 func TestHoldRegistrationRacesRevoke(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{})
-	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", userRights)
 	for i := range 500 {
 		p := f.sessionPrincipal(t, u, time.Now())
 		var (
@@ -317,7 +317,7 @@ func TestHoldEndedBeforeOnEvent(t *testing.T) {
 		t.Parallel()
 		wt := &watch{kind: account.EventSessionRevoked}
 		f := newFixture(t, options{edit: edit(wt)})
-		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", userRights)
 		p := f.sessionPrincipal(t, u, time.Now())
 		held := f.hold(t, p)
 		wt.events.Lock()
@@ -337,7 +337,7 @@ func TestHoldEndedBeforeOnEvent(t *testing.T) {
 				es.Store, c.Store = c.Store, es
 				edit(wt)(c)
 			}})
-			u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+			u := mustUser(t, f.mem, "alice@home", userRights)
 			p := f.sessionPrincipal(t, u, time.Now())
 			// Off the sweep's minute, so no recheck of the hold lands on the
 			// sweep's instant and ends it first.

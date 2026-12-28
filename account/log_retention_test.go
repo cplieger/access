@@ -95,7 +95,7 @@ func createUsers(t testing.TB, f *fixture, n int) []uint64 {
 	before := len(f.events.all())
 	for range n {
 		name := fmt.Sprintf("logged%d@home", userNames.Add(1))
-		if _, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: name}); err != nil {
+		if _, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: name, Rights: plainRights}); err != nil {
 			t.Fatalf("CreateUser(%s): %v", name, err)
 		}
 	}
@@ -162,7 +162,7 @@ func TestConfigLogFields(t *testing.T) {
 		fs := newFaultStore()
 		filled := fill(t, fs.mem, account.LogClassSession, 10000, time.Now().Truncate(time.Millisecond))
 		f := newFixture(t, options{store: fs})
-		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", userRights)
 		added := revokeSessions(t, f, u, 1)
 		want := slices.Concat(filled[1:], added)
 		if got := classSeqs(t, fs.mem, account.LogClassSession); !slices.Equal(got, want) {
@@ -214,7 +214,7 @@ func TestLogCapAtAppend(t *testing.T) {
 		createUsers(t, f, 3)
 		before, events := logOf(t, fs.mem), len(f.events.all())
 		fs.failCall("PruneLog")
-		_, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "untrimmed@home"})
+		_, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "untrimmed@home", Rights: plainRights})
 		if !errors.Is(err, access.ErrAuthBackend) {
 			t.Errorf("CreateUser whose trim fails = %v, want access.ErrAuthBackend", err)
 		}
@@ -233,7 +233,7 @@ func TestLogCapAtAppend(t *testing.T) {
 func TestLogEvictionCounted(t *testing.T) {
 	t.Run("at_append", func(t *testing.T) {
 		f := newFixture(t, options{edit: withLogCaps(3, 2)})
-		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", userRights)
 		createUsers(t, f, 5)
 		revokeSessions(t, f, u, 1)
 		stats := statsOf(t, f.mem)

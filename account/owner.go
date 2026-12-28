@@ -15,12 +15,12 @@ import (
 const actorMigration = "migration"
 
 // isOwner is the owner every rule counts: the stored flag on an enabled
-// admin. A flag on a disabled account or a RoleUser counts for no rule.
-func isOwner(u *access.User) bool { return u.Owner && u.Enabled && u.Role == access.RoleAdmin }
+// account.
+func isOwner(u *access.User) bool { return u.Owner && u.Enabled }
 
 // errNoEnabledAdmin is New's refusal of a multi-user store with users and no
-// enabled admin.
-var errNoEnabledAdmin = fmt.Errorf("%w: the store holds users and no enabled admin; while the app is stopped, enable an admin or make an enabled account an admin in the store, or restore a backup", ErrNoOwner)
+// enabled account that manages them.
+var errNoEnabledAdmin = fmt.Errorf("%w: the store holds users and no enabled account that is an owner or may manage users; while the app is stopped, enable one or mark an enabled account as an owner in the store, or restore a backup", ErrNoOwner)
 
 // errOwnerFlag is Service.Owner on a single-user store that fits but whose
 // owner flag is not on its one enabled admin alone.
@@ -34,7 +34,7 @@ func singleUserFit(users []access.User) (*access.User, error) {
 	for i := range users {
 		if users[i].Enabled {
 			enabled = append(enabled, &users[i])
-			if users[i].Role == access.RoleAdmin {
+			if manages(&users[i]) {
 				admins = append(admins, &users[i])
 			}
 		}
@@ -142,13 +142,13 @@ func (s *Service) leaveOneFlag(ctx context.Context, tx Tx, j *journal, r opRules
 	return bare, nil
 }
 
-// pickOwner is the enabled admin with the earliest CreatedAt, ties by
+// pickOwner is the enabled account that manages users with the earliest CreatedAt, ties by
 // username, preferring one that holds the break-glass path; path reports
 // whether the pick holds it. IDs are never read: a store may reuse them.
 func (s *Service) pickOwner(ctx context.Context, tx Tx, r opRules, users []access.User) (pick *access.User, path bool, err error) {
 	var admins []*access.User
 	for i := range users {
-		if users[i].Enabled && users[i].Role == access.RoleAdmin {
+		if users[i].Enabled && manages(&users[i]) {
 			admins = append(admins, &users[i])
 		}
 	}
@@ -177,7 +177,7 @@ func (s *Service) pathAsOwner(ctx context.Context, tx Tx, r opRules, u *access.U
 
 // writeOwner stores u with its owner flag set to owner and journals
 // owner_set or owner_removed by a. Removing it withdraws the invites u may
-// have issued as an owner (endInvitesIn). An owner_set whose owner lacks the
+// have issued as an owner. An owner_set whose owner lacks the
 // break-glass path (path false) carries LogDetailOwnerNeedsBreakGlass.
 func (s *Service) writeOwner(ctx context.Context, tx Tx, j *journal, u *access.User, owner bool, a Actor, path bool) error {
 	u.Owner = owner
@@ -189,7 +189,9 @@ func (s *Service) writeOwner(ctx context.Context, tx Tx, j *journal, u *access.U
 	ev := Event{Kind: EventOwnerRemoved, At: u.UpdatedAt, UserID: u.ID, Actor: eventActor(a)}
 	if !owner {
 		j.add(ev)
-		return s.endInvitesIn(ctx, tx, j, u, ev.Actor)
+		withdrawn, err := s.withdrawInvites(ctx, tx, ev.Actor) // u may manage nobody without the flag
+		j.add(withdrawn...)
+		return err
 	}
 	ev.Kind = EventOwnerSet
 	if !path {
@@ -297,11 +299,15 @@ func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 		return target.Clone(), false, nil
 	}
 	needsPath := refuse(&PolicyError{Op: OpSetOwner, Reason: ReasonOwnerNeedsBreakGlass})
-	if owner && (!target.Enabled || target.Role != access.RoleAdmin) {
+	if owner && !target.Enabled {
 		return nil, false, needsPath
 	}
+	managed := s.manages(target)
 	if writeErr := s.writeOwner(ctx, tx, j, target, owner, a, true); writeErr != nil {
 		return nil, false, writeErr
+	}
+	if endErr := s.endFlagSessions(ctx, tx, j, target, managed, eventActor(a)); endErr != nil {
+		return nil, false, endErr
 	}
 	if owner {
 		// Judged on the row as written, since Rules.MethodUsable may read it.
@@ -314,6 +320,22 @@ func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 		return nil, false, err
 	}
 	return target.Clone(), dormant, nil
+}
+
+// endFlagSessions ends every session of u, whose owner flag changed, when that
+// gave them access.RightUsers or took it, as giving or taking the right does;
+// managed is whether they had it before.
+func (s *Service) endFlagSessions(ctx context.Context, tx Tx, j *journal, u *access.User, managed bool, actor EventActor) error {
+	if managed == s.manages(u) {
+		return nil
+	}
+	ended, err := tx.DeleteUserSessions(ctx, u.ID, "")
+	if err != nil {
+		return err
+	}
+	slices.Sort(ended)
+	s.addRevoked(j, u.ID, ended, actor)
+	return nil
 }
 
 // ownerModeIn is the stored mode's effect of u's new owner flag, inside
@@ -337,7 +359,7 @@ func (s *Service) ownerModeIn(ctx context.Context, tx Tx, j *journal, u *access.
 }
 
 // storedActor is a with a principal's user replaced by its row in users,
-// read inside the Update: an owner flag changes without ending sessions,
+// read inside the Update: an owner flag can change without ending sessions,
 // so the principal's copy can be stale. A principal whose user is gone
 // keeps its copy, which the Policy refuses as any other.
 func storedActor(a Actor, users []access.User) Actor {
@@ -352,10 +374,11 @@ func storedActor(a Actor, users []access.User) Actor {
 }
 
 // ownerGuard is the owner protections account applies to an allowed d, for
-// every Policy, before any write: a principal that is no owner never acts
-// on an owner (owner_target), an owner's role never changes (owner_role),
-// and no change leaves no enabled owner (last_owner). An out-of-band actor
-// passes owner_target. A nil Target passes, so existence is answered after.
+// every Policy, before any write: only an owner's session acts on an owner
+// (owner_target) and on somebody who manages users (admin_target), an owner's
+// rights never change (owner_rights), and no change leaves no enabled owner
+// (last_owner). An out-of-band actor
+// passes the first two. A nil Target passes, so existence is answered after.
 func ownerGuard(d *Decision) error {
 	t := d.Target
 	switch {
@@ -363,18 +386,30 @@ func ownerGuard(d *Decision) error {
 		return nil
 	case t.Owner && !d.Actor.isOutOfBand() && !actsAsOwner(d):
 		return &PolicyError{Op: d.Op, Reason: ReasonOwnerTarget}
-	case d.Op == OpSetRole && t.Owner && d.Role != t.Role:
-		return &PolicyError{Op: d.Op, Reason: ReasonOwnerRole}
+	case manages(t) && !d.Actor.isOutOfBand() && !actsAsOwner(d):
+		return &PolicyError{Op: d.Op, Reason: ReasonAdminTarget}
+	case d.Op == OpSetRights && t.Owner && !slices.Equal(d.Rights, t.Rights):
+		return &PolicyError{Op: d.Op, Reason: ReasonOwnerRights}
 	case removesOwner(d) && isOwner(t) && !otherOwner(d.Users, t.ID):
 		return &PolicyError{Op: d.Op, Reason: ReasonLastOwner}
 	}
 	return nil
 }
 
-// actsAsOwner reports whether d's actor is an owner as d.Users stores it.
+// flagGuard is the rule on the owner flag, for every Policy: only an owner's
+// session or an out-of-band actor gives or takes it.
+func flagGuard(d *Decision) error {
+	if d.Op == OpSetOwner && !d.Actor.isOutOfBand() && !actsAsOwner(d) {
+		return &PolicyError{Op: d.Op, Reason: ReasonNotOwner}
+	}
+	return nil
+}
+
+// actsAsOwner reports whether d's actor is an owner as d.Users stores it, and
+// no API key: an owner's key manages only people who manage nobody.
 func actsAsOwner(d *Decision) bool {
 	actor, ok := storedActor(d.Actor, d.Users).user()
-	return ok && isOwner(actor)
+	return ok && isOwner(actor) && !d.Actor.isKey()
 }
 
 // removesOwner reports whether d takes its target out of the enabled

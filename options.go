@@ -48,8 +48,8 @@ type Config struct {
 	Realm string
 	// Bypass reports whether authentication is bypassed. While it returns
 	// true, [Authenticator.Authenticate] grants [MethodBypass] to every
-	// secure request, with its own copy of a synthetic admin user whose ID
-	// is 0, which names no stored user, and [Authenticator.Recheck] asks it
+	// secure request, with its own copy of a synthetic owner whose ID is 0,
+	// which names no stored user and who has every right, and [Authenticator.Recheck] asks it
 	// again for that principal.
 	// [New] logs one Info line when it is set; each request that finds it on
 	// after one that found it off, the first included, logs a WARN.

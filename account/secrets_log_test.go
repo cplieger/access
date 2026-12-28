@@ -146,7 +146,7 @@ func TestNoSecretInLogs(t *testing.T) {
 	_, err = f.svc.SignInWithRecoveryCode(ctx, localClient, ticket(localClient, "root@home", ownerPw), enrolled.RecoveryCode.Reveal())
 	scan.refused(t, "a spent recovery code", err)
 
-	alice, err := f.svc.CreateUser(ctx, socket, account.NewUser{Username: "alice@home"})
+	alice, err := f.svc.CreateUser(ctx, socket, account.NewUser{Username: "alice@home", Rights: plainRights})
 	if err != nil {
 		t.Fatalf("CreateUser = %v", err)
 	}
@@ -172,7 +172,7 @@ func TestNoSecretInLogs(t *testing.T) {
 	_, err = f.svc.PasswordLogin(ctx, other, creds("alice@home", issued.Password.Reveal()))
 	scan.refused(t, "a spent temporary password", err)
 
-	created, err := f.svc.CreateAPIKey(ctx, socket, setup.User.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
+	created, err := f.svc.CreateAPIKey(ctx, socket, setup.User.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
 	if err != nil {
 		t.Fatalf("CreateAPIKey = %v", err)
 	}

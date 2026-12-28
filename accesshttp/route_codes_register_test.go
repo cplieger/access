@@ -15,7 +15,7 @@ import (
 // registration is the rules with registration in mode, over a store whose
 // owner setup is done.
 func registration(mode account.RegistrationMode) envOptions {
-	return envOptions{owner: true, rules: func(r *account.Rules) { r.Registration = mode }}
+	return envOptions{owner: true, rules: func(r *account.Rules) { r.Registration, r.RegistrationRights = mode, plainRights }}
 }
 
 // fullAt is a waiting cap of one, filled by the scenario's arrange.
@@ -29,7 +29,7 @@ func registerBody(t *testing.T, name, password string) string {
 // waitingUser stores name as an account waiting for approval.
 func (e *env) waitingUser(t testing.TB, name string) {
 	t.Helper()
-	e.createUser(t, name, access.RoleUser)
+	e.createUser(t, name, userRights)
 	e.setUser(t, name, func(u *access.User) { u.Enabled, u.WaitingApproval = false, true })
 }
 
@@ -95,7 +95,7 @@ func addRegisterPasswordScenarios(out map[scenarioKey]scenario) {
 		return e.post(t, route, registerBody(t, "", testPassword))
 	}}
 	out[scenarioKey{route, access.CodeUsernameTaken}] = scenario{opts: open, arrange: func(t *testing.T, e *env) *http.Request {
-		e.createUser(t, "carol@home", access.RoleUser)
+		e.createUser(t, "carol@home", userRights)
 		return post(t, e)
 	}}
 	out[scenarioKey{route, access.CodePasswordRejected}] = scenario{opts: open, arrange: func(t *testing.T, e *env) *http.Request {
@@ -134,7 +134,9 @@ func addRegisterPasskeyScenarios(out map[scenarioKey]scenario) {
 	const route = "authRegisterPasskeyFinish"
 	mode := &atomic.Int32{}
 	mode.Store(int32(account.RegistrationOpen))
-	live := with(passkeys, envOptions{owner: true, rules: func(r *account.Rules) { r.Registration = account.RegistrationMode(mode.Load()) }})
+	live := with(passkeys, envOptions{owner: true, rules: func(r *account.Rules) {
+		r.Registration, r.RegistrationRights = account.RegistrationMode(mode.Load()), plainRights
+	}})
 	out[scenarioKey{route, access.CodeRegistrationClosed}] = scenario{opts: live, arrange: func(t *testing.T, e *env) *http.Request {
 		return e.signUpFinish(t, "carol@home", nil, func() { mode.Store(int32(account.RegistrationOff)) })
 	}}
@@ -153,7 +155,7 @@ func addRegisterPasskeyScenarios(out map[scenarioKey]scenario) {
 		return e.signUpFinish(t, "carol@home", nil, func() { e.shutdown(t) })
 	}}
 	out[scenarioKey{route, access.CodeUsernameTaken}] = scenario{opts: open, arrange: func(t *testing.T, e *env) *http.Request {
-		return e.signUpFinish(t, "carol@home", nil, func() { e.createUser(t, "carol@home", access.RoleUser) })
+		return e.signUpFinish(t, "carol@home", nil, func() { e.createUser(t, "carol@home", userRights) })
 	}}
 	out[scenarioKey{route, access.CodePasskeysUnavailable}] = scenario{opts: open, arrange: func(t *testing.T, e *env) *http.Request {
 		return e.signUpFinish(t, "carol@home", nil, func() { e.rp.Store(nil) })
@@ -186,7 +188,9 @@ func addRegistrationDraftScenarios(out map[scenarioKey]scenario) {
 
 // draftRule is the rule with registration in a mode a scenario moves.
 func draftRule(mode *atomic.Int32) envOptions {
-	return with(requireRule, totpOn, fullAt, envOptions{owner: true, rules: func(r *account.Rules) { r.Registration = account.RegistrationMode(mode.Load()) }})
+	return with(requireRule, totpOn, fullAt, envOptions{owner: true, rules: func(r *account.Rules) {
+		r.Registration, r.RegistrationRights = account.RegistrationMode(mode.Load()), plainRights
+	}})
 }
 
 // draftFinishes builds each pending enrolment finish of a registration
@@ -255,7 +259,7 @@ func TestRegistrationFullIsClosed(t *testing.T) {
 	})
 }
 
-// laterRegistrationPolicy is RolePolicy until refuse is set, then refuses
+// laterRegistrationPolicy is RightsPolicy until refuse is set, then refuses
 // a registration's account creation.
 type laterRegistrationPolicy struct{ refuse *atomic.Bool }
 
@@ -265,7 +269,7 @@ func (p laterRegistrationPolicy) Authorize(ctx context.Context, d account.Decisi
 	if p.refuse.Load() && d.Op == account.OpCreateUser && d.Via == account.ViaRegistration {
 		return &account.PolicyError{Op: d.Op, Reason: "no_sign_ups"}
 	}
-	return account.RolePolicy{}.Authorize(ctx, d)
+	return account.RightsPolicy{}.Authorize(ctx, d)
 }
 
 // TestRegistrationRoutes checks the answers on the wire:
@@ -353,7 +357,7 @@ func TestRegistrationRoutes(t *testing.T) {
 	})
 	t.Run("closed_before_owner_setup", func(t *testing.T) {
 		t.Parallel()
-		e := newEnv(t, envOptions{rules: func(r *account.Rules) { r.Registration = account.RegistrationOpen }})
+		e := newEnv(t, envOptions{rules: func(r *account.Rules) { r.Registration, r.RegistrationRights = account.RegistrationOpen, plainRights }})
 		w := do(e.route(t, "authRegisterPassword"), e.post(t, "authRegisterPassword", registerBody(t, "carol@home", testPassword)))
 		if errs := e.errs.all(); w.Code != http.StatusForbidden || len(errs) != 1 || errs[0].Code != access.CodeRegistrationClosed {
 			t.Errorf("a registration before setup: status %d, errors %+v; want 403 auth_registration_closed", w.Code, errs)

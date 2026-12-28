@@ -74,7 +74,7 @@ func TestOIDCCallbackInitiatingSession(t *testing.T) {
 			if route == "authOIDCStartStepUp" {
 				e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 			}
-			e.createUser(t, "bob@home", access.RoleUser)
+			e.createUser(t, "bob@home", userRights)
 			w := e.sessionFlow(t, b, idp, route, "/settings", func() {
 				b.jar.SetCookies(b.app, []*http.Cookie{e.sessionCookie(t, "bob@home")})
 			})

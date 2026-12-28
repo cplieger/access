@@ -168,7 +168,7 @@ func TestOIDCConfirm(t *testing.T) {
 	// creation the callback's claims could not decide goes through after it.
 	t.Run("confirm_carries_current_claims", func(t *testing.T) {
 		t.Parallel()
-		live := newLiveRules(account.Rules{Provisioning: account.Provisioning{Enabled: true}})
+		live := newLiveRules(account.Rules{Provisioning: account.Provisioning{Enabled: true, Rights: userRights}})
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: []string{"staff"}}), pwOptions{rules: live.get})
 		mustOwner(t, f.mem, "root@home")
 		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPEmail, goodPassword)
@@ -300,7 +300,7 @@ func TestOIDCConfirm(t *testing.T) {
 	// session it ran in its proof links with no confirm.
 	t.Run("confirm_keeps_the_offer", func(t *testing.T) {
 		t.Parallel()
-		f, _, cookie := offerUnder(t, accesstest.IdPOptions{}, account.Rules{Provisioning: account.Provisioning{Enabled: true}})
+		f, _, cookie := offerUnder(t, accesstest.IdPOptions{}, account.Rules{Provisioning: account.Provisioning{Enabled: true, Rights: userRights}})
 		renewed := f.confirmed(t, cookie)
 		if v := pendingView(t, f.svc, localClient, renewed); !v.CanCreate || v.SuggestedUsername != secondAddress {
 			t.Errorf("pending view %+v, want the offer and suggested name kept", v)

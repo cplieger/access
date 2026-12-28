@@ -747,7 +747,7 @@ func (t *memTx) CreateOneTimeToken(_ context.Context, tok access.OneTimeToken) e
 	if _, _, ok := t.tokenByID(tok.ID); ok {
 		return errTokenIDTaken
 	}
-	t.s.tokens[key] = tok
+	t.s.tokens[key] = tok.Clone()
 	return nil
 }
 
@@ -771,7 +771,7 @@ func (t *memTx) DeleteOneTimeToken(_ context.Context, id string, purpose access.
 
 func (t *memTx) OneTimeTokenByHash(_ context.Context, hash access.Hash) (access.OneTimeToken, bool, error) {
 	tok, ok := t.s.tokens[hash.Key()]
-	return tok, ok, nil
+	return tok.Clone(), ok, nil
 }
 
 func (t *memTx) ConsumeOneTimeToken(_ context.Context, hash access.Hash, now time.Time) (access.OneTimeToken, bool, error) {
@@ -803,7 +803,7 @@ func (t *memTx) LiveOneTimeTokens(_ context.Context, purposes []access.TokenPurp
 	out := []access.OneTimeToken{}
 	for key := range t.s.tokens {
 		if tok := t.s.tokens[key]; slices.Contains(purposes, tok.Purpose) && tok.ExpiresAt.After(now) {
-			out = append(out, tok)
+			out = append(out, tok.Clone())
 		}
 	}
 	return out, nil
@@ -976,6 +976,7 @@ func (t *memTx) PruneAuthFailures(_ context.Context, keep []string) (int64, erro
 func cloneEntry(e *account.LogEntry) account.LogEntry {
 	cp := *e
 	cp.Event.SessionIDs = slices.Clone(e.Event.SessionIDs)
+	cp.Event.Added, cp.Event.Removed = slices.Clone(e.Event.Added), slices.Clone(e.Event.Removed)
 	return cp
 }
 

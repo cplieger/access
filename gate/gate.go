@@ -18,7 +18,6 @@ import (
 	"github.com/cplieger/access/internal/admission"
 	"github.com/cplieger/access/internal/crossorigin"
 	"github.com/cplieger/access/internal/refusal"
-	"github.com/cplieger/access/internal/scoperule"
 	"github.com/cplieger/go/errcode"
 )
 
@@ -28,9 +27,9 @@ type Class int
 // The classes.
 const (
 	Public  Class = iota + 1 // nothing is read: no principal, no refusal
-	Session                  // a session only
-	Key                      // an API key only; with a Scope, Allow decides it too
-	Scoped                   // Allow decides, for every principal
+	Session                  // a session only: a person alone
+	Key                      // an API key only
+	Either                   // a session, a key or another principal the Authenticator grants
 )
 
 // Route is one row of the app's endpoint table.
@@ -38,7 +37,7 @@ type Route struct {
 	Name    string // unique; the app's name for the route
 	Method  string // GET, POST, PUT, PATCH or DELETE; a GET row also answers HEAD
 	Path    string // a ServeMux path: starts with "/", clean, no host, no trailing "/", every segment percent-decoding to neither a dot segment nor text holding "/" or "\"; the root alone is "/{$}"
-	Scope   string // required on Scoped, optional on Key, refused on Public and Session; one RFC 6750 scope-token
+	Right   string // what the caller has to have ([access.Principal.May]), a name of account.Config.Rights; empty asks for none, and Public takes none
 	Class   Class
 	Passive bool // authenticate under access.Passive; refused on Public
 }
@@ -47,10 +46,6 @@ type Route struct {
 type Config struct {
 	Authenticator *access.Authenticator // required; supplies the realm
 	Errors        access.ErrorWriter    // required; the same writer as the auth tree
-	// Allow decides a Scoped row, and a Key row with a Scope. Nil admits an
-	// admin's session, and an admin's API key holding the scope: an app that
-	// gives other users a scoped row says so in its own Allow.
-	Allow func(p access.Principal, scope string) bool
 	// Audit receives one event for each refusal of a presented credential
 	// and each refusal a handler makes through [Refuse], synchronously,
 	// before Errors runs: gate.failure for a 401 or a cookie and a key on
@@ -59,7 +54,7 @@ type Config struct {
 	// credential is read (auth_https_required, auth_cross_origin, a 404 and
 	// a 405) send none. Nil is none.
 	Audit func(r *http.Request, e access.AuditEvent)
-	// Origins answers the origins an unsafe request on a Session or Scoped
+	// Origins answers the origins an unsafe request on a Session or Either
 	// row may name in its Origin header when it sends no Sec-Fetch-Site,
 	// asked per such request; account's Service.Origins makes the rows admit
 	// what the auth routes admit. Nil is none.
@@ -101,15 +96,13 @@ var (
 // row, by Name. It returns an error, never panics, for: a nil
 // Authenticator or Errors; a duplicate Name; a Method or Path outside
 // Route's rules; two rows with one method and path; paths net/http.ServeMux
-// would refuse to register together; a Scope on the wrong class or outside
-// the scope-token charset; Passive on Public; a row with no
+// would refuse to register together; a Right on Public, outside the
+// charset of an RFC 6750 scope-token, or missing from the app's list once
+// account.New gave it to the Authenticator; Passive on Public; a row with no
 // handler; and a handler with no row.
 func New(cfg Config, routes []Route, handlers map[string]http.Handler) (*Gate, error) {
 	if err := checkTable(&cfg, routes, handlers); err != nil {
 		return nil, err
-	}
-	if cfg.Allow == nil {
-		cfg.Allow = scoperule.Default
 	}
 	if cfg.Origins == nil {
 		cfg.Origins = func() []access.Origin { return nil }
@@ -131,7 +124,7 @@ func (g *Gate) row(rt *Route, next http.Handler) *row {
 	}
 	if crossChecked(rt) {
 		rw.serve = rw.securedOnly(crossorigin.Guard(rw.serve, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			g.refuse(w, r, "", access.NewError(access.CodeCrossOrigin, "", errCrossOrigin))
+			g.refuse(w, r, access.NewError(access.CodeCrossOrigin, "", errCrossOrigin))
 		}), g.cfg.Origins, true))
 	}
 	return rw
@@ -171,7 +164,7 @@ func register(mux *http.ServeMux, rw *row) (err error) {
 func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r, _ = g.cfg.Authenticator.ResolveClient(r)
 	if !canonical(r.URL.EscapedPath()) {
-		g.refuse(w, r, "", access.NewError(access.CodeNotFound, "", errNotFound))
+		g.refuse(w, r, access.NewError(access.CodeNotFound, "", errNotFound))
 		return
 	}
 	if h, _ := g.mux.Handler(r); isRow(h) {
@@ -180,10 +173,10 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if allow := g.allowed(r); allow != "" {
 		w.Header().Set("Allow", allow)
-		g.refuse(w, r, "", access.NewError(access.CodeMethodNotAllowed, "", errMethodNotAllowed))
+		g.refuse(w, r, access.NewError(access.CodeMethodNotAllowed, "", errMethodNotAllowed))
 		return
 	}
-	g.refuse(w, r, "", access.NewError(access.CodeNotFound, "", errNotFound))
+	g.refuse(w, r, access.NewError(access.CodeNotFound, "", errNotFound))
 }
 
 func isRow(h http.Handler) bool {
@@ -222,9 +215,13 @@ func (rw *row) admit(w http.ResponseWriter, r *http.Request) {
 		g.unauthenticated(w, r, rt, err)
 		return
 	}
-	if code := g.decide(rt, p); code != "" {
+	if code := decide(rt, p); code != "" {
+		e := access.NewError(code, "", errClass)
+		if code == access.CodeRightRequired {
+			e = access.RightRequired(rt.Right, errClass)
+		}
 		g.auditForbidden(r, reasonOf(code), &p)
-		g.refuse(w, r, rt.Scope, access.NewError(code, "", errClass))
+		g.refuse(w, r, e)
 		return
 	}
 	if err := g.cfg.Authenticator.RecordUse(r.Context(), p); err != nil {
@@ -235,28 +232,14 @@ func (rw *row) admit(w http.ResponseWriter, r *http.Request) {
 }
 
 // decide is the class table: the code that refuses p on rt, or "" to admit.
-func (g *Gate) decide(rt *Route, p access.Principal) errcode.Code {
-	switch rt.Class {
-	case Session:
-		if !p.IsSession() {
-			return access.CodePersonRequired
-		}
-	case Key:
-		if !p.IsAPIKey() {
-			return access.CodeKeyRequired
-		}
-		if rt.Scope != "" && !g.cfg.Allow(p, rt.Scope) {
-			return access.CodeScopeRequired
-		}
-	case Scoped:
-		switch {
-		case g.cfg.Allow(p, rt.Scope):
-		case p.IsAPIKey():
-			return access.CodeScopeRequired
-		default:
-			return access.CodeForbidden
-		}
-	default:
+func decide(rt *Route, p access.Principal) errcode.Code {
+	switch {
+	case rt.Class == Session && !p.IsSession():
+		return access.CodePersonRequired
+	case rt.Class == Key && !p.IsAPIKey():
+		return access.CodeKeyRequired
+	case rt.Right != "" && !p.May(rt.Right):
+		return access.CodeRightRequired
 	}
 	return ""
 }
@@ -268,13 +251,13 @@ func (g *Gate) unauthenticated(w http.ResponseWriter, r *http.Request, rt *Route
 	if rf.Audit {
 		g.audit(r, &access.AuditEvent{Kind: KindFailure, Reason: rf.Reason, Method: rf.Method, KeyID: rf.KeyID})
 	}
-	g.refuse(w, r, rt.Scope, rf.Error)
+	g.refuse(w, r, rf.Error)
 }
 
 // refuse answers e through Config.Errors; refusal.Write owns the headers
 // set before it.
-func (g *Gate) refuse(w http.ResponseWriter, r *http.Request, scope string, e access.Error) {
-	refusal.Write(w, r, g.cfg.Authenticator, g.cfg.Errors, e, scope)
+func (g *Gate) refuse(w http.ResponseWriter, r *http.Request, e access.Error) {
+	refusal.Write(w, r, g.cfg.Authenticator, g.cfg.Errors, e)
 }
 
 func (g *Gate) log() *slog.Logger {
@@ -312,13 +295,14 @@ func Principal(ctx context.Context) (access.Principal, bool) {
 // way the gate answers its own: Config.Audit first gets one gate.forbidden
 // event naming the admitted principal, its Reason e.Reason or else e's code
 // without the auth_ prefix; then Config.Errors gets e behind the headers
-// every gate refusal sets, a scope_required challenge naming no scope. It
-// panics on a request no gate row served.
+// every gate refusal sets. A handler that needs a second right for what the
+// request holds asks [access.Principal.May] and answers
+// [access.RightRequired]. It panics on a request no gate row served.
 func Refuse(w http.ResponseWriter, r *http.Request, e access.Error) {
 	a, ok := r.Context().Value(servedKey{}).(*servedRow)
 	if !ok {
 		panic("gate: Refuse: the request was not served by a gate row")
 	}
 	a.g.auditForbidden(r, cmp.Or(e.Reason, reasonOf(e.Code)), &a.p)
-	a.g.refuse(w, r, "", e)
+	a.g.refuse(w, r, e)
 }

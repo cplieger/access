@@ -31,13 +31,13 @@ func TestSessionsListsLiveOnly(t *testing.T) {
 	f := newFixture(t, options{timeouts: func() access.SessionTimeouts {
 		return access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}
 	}})
-	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", userRights)
 	pr := f.sessionPrincipal(t, u, time.Now())
 	now := time.Now()
 	live := storeSession(t, f.mem, u, now.Add(-2*time.Hour), now.Add(-time.Minute))
 	storeSession(t, f.mem, u, now.Add(-3*time.Hour), now.Add(-2*time.Hour))
 	storeSession(t, f.mem, u, now.Add(-25*time.Hour), now.Add(-time.Minute))
-	other := mustUser(t, f.mem, "bob@home", access.RoleUser)
+	other := mustUser(t, f.mem, "bob@home", userRights)
 	storeSession(t, f.mem, other, now, now)
 	got, err := f.svc.Sessions(t.Context(), pr)
 	if err != nil {
@@ -58,7 +58,7 @@ func TestSessionsListsLiveOnly(t *testing.T) {
 func TestLogoutIdempotent(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{})
-	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", userRights)
 	pr := f.sessionPrincipal(t, u, time.Now())
 	keep := f.sessionPrincipal(t, u, time.Now())
 	for i := range 2 {
@@ -82,9 +82,9 @@ func TestLogoutIdempotent(t *testing.T) {
 func TestRenameSession(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{})
-	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", userRights)
 	pr := f.sessionPrincipal(t, u, time.Now())
-	other := mustUser(t, f.mem, "bob@home", access.RoleUser)
+	other := mustUser(t, f.mem, "bob@home", userRights)
 	foreign := f.sessionPrincipal(t, other, time.Now())
 	cases := []struct {
 		want  error
@@ -134,10 +134,10 @@ func TestRevokeSession(t *testing.T) {
 	t.Run("own_and_foreign", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, options{})
-		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", userRights)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		target := f.sessionPrincipal(t, u, time.Now())
-		other := mustUser(t, f.mem, "bob@home", access.RoleUser)
+		other := mustUser(t, f.mem, "bob@home", userRights)
 		foreign := f.sessionPrincipal(t, other, time.Now())
 		if err := f.svc.RevokeSession(t.Context(), pr, target.SessionID); err != nil {
 			t.Fatalf("RevokeSession = %v", err)
@@ -189,7 +189,7 @@ func TestRotationEndsOldTokenStreams(t *testing.T) {
 func TestRevokeOneSessionNeedsOnlyItself(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{})
-	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", userRights)
 	stale := f.sessionPrincipal(t, u, time.Now().Add(-24*time.Hour))
 	other := f.sessionPrincipal(t, u, time.Now())
 	if err := f.svc.RevokeSession(t.Context(), stale, other.SessionID); err != nil {
@@ -206,7 +206,7 @@ func TestRevokeOneSessionNeedsOnlyItself(t *testing.T) {
 func TestRevokeOtherSessions(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{})
-	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", userRights)
 	pr := f.sessionPrincipal(t, u, time.Now())
 	a := f.sessionPrincipal(t, u, time.Now())
 	b := f.sessionPrincipal(t, u, time.Now())
@@ -235,7 +235,7 @@ func TestRevokeOtherSessions(t *testing.T) {
 func TestUpdateProfile(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{})
-	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", userRights)
 	pr := f.sessionPrincipal(t, u, time.Now())
 	name := strings.Repeat("ü", 128)
 	got, err := f.svc.UpdateProfile(t.Context(), localClient, pr, name)

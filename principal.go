@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"net/netip"
-	"slices"
 	"time"
 
 	"github.com/cplieger/access/internal/failreason"
@@ -45,8 +44,9 @@ type Principal struct {
 	// KeyLabel is the authenticating key's Label; built-in API-key
 	// principals only, and empty for a key stored with no label.
 	KeyLabel string
-	// Scopes are a key's or a custom verifier's scopes; nil for sessions.
-	Scopes []string
+	// Rights are the key's own rights ([Principal.May] asks its user too); nil
+	// for every other principal.
+	Rights []string
 	// KeyID is the authenticating key; MethodAPIKey only.
 	KeyID int64
 	// source is set only by the built-in session and API-key verifiers and
@@ -74,11 +74,6 @@ const (
 	sourceAPIKey
 	sourceBypass
 )
-
-// HasScope reports whether scope is among p's Scopes.
-func (p Principal) HasScope(scope string) bool {
-	return slices.Contains(p.Scopes, scope)
-}
 
 // SessionTokenHash returns the stored hash of the session that produced p,
 // or the zero Hash for any other principal.
@@ -113,7 +108,7 @@ func (p Principal) IsAPIKey() bool {
 }
 
 // LogValue emits the method, the user's ID, the session ID, the key ID and
-// the scopes; never the credential hash.
+// the rights; never the credential hash.
 func (p Principal) LogValue() slog.Value {
 	attrs := []slog.Attr{slog.String("method", string(p.Method))}
 	if p.User != nil {
@@ -122,7 +117,7 @@ func (p Principal) LogValue() slog.Value {
 	return slog.GroupValue(append(attrs,
 		slog.String("session_id", p.SessionID),
 		slog.Int64("key_id", p.KeyID),
-		slog.Any("scopes", p.Scopes),
+		slog.Any("rights", p.Rights),
 	)...)
 }
 

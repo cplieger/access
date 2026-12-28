@@ -13,7 +13,7 @@ import (
 
 // stubAccount answers every account operation, by its method name, with
 // answer's error while answer says so, and passes it to the Service
-// otherwise. The guard's calls (Authenticator, the scopes and the Require
+// otherwise. The guard's calls (Authenticator, the rights and the Require
 // helpers) always reach the Service.
 type stubAccount struct {
 	accountAPI

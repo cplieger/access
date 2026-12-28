@@ -189,7 +189,7 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 		f, clock := clockedOIDC(t, pwOptions{})
 		mustOwner(t, f.mem, "owner@home")
 		signedIn := clock.now()
-		cb := f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil))
+		cb := f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, userRights, nil))
 		clock.add(callbackDelay)
 		out, err := f.complete(t, localClient, cb)
 		if err != nil || out.Kind != account.OutcomeSignedIn {

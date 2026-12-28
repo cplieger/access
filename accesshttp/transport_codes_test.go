@@ -64,19 +64,19 @@ func TestTransportCodeMap(t *testing.T) {
 			return "authSetupPassword", r
 		}},
 		{name: "path_value", code: "not_found", build: func(t *testing.T, e *env) (string, *http.Request) {
-			e.createUser(t, "alice@home", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			return "authKeyRevoke", requestFor(e.route(t, "authKeyRevoke"), "x1", "", e.sessionCookie(t, "alice@home"))
 		}},
 		{name: "two_authorization_lines", code: "auth_mixed_credentials", build: func(t *testing.T, e *env) (string, *http.Request) {
-			e.createUser(t, "alice@home", access.RoleUser)
-			key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+			e.createUser(t, "alice@home", userRights)
+			key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 			r := withBearer(request(e.route(t, "authMe"), ""), key.Plaintext)
 			r.Header.Add("Authorization", "Bearer "+key.Plaintext.Reveal())
 			return "authMe", r
 		}},
 		{name: "cookie_and_bearer", code: "auth_mixed_credentials", build: func(t *testing.T, e *env) (string, *http.Request) {
-			e.createUser(t, "alice@home", access.RoleUser)
-			key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+			e.createUser(t, "alice@home", userRights)
+			key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 			return "authMe", withBearer(request(e.route(t, "authMe"), "", e.sessionCookie(t, "alice@home")), key.Plaintext)
 		}},
 		{name: "wrong_method", code: "method_not_allowed", build: func(t *testing.T, e *env) (string, *http.Request) {
@@ -88,7 +88,7 @@ func TestTransportCodeMap(t *testing.T) {
 			return "authLoginPassword", login(e, `{"username":"a","password":`+longBody(5<<10)+`}`)
 		}},
 		{name: "rate_limited", code: "rate_limited", opts: limited, build: func(t *testing.T, e *env) (string, *http.Request) {
-			e.createUser(t, "alice@home", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			e.spendAttempt(t)
 			return "authLoginPassword", login(e, signInBody(t, "alice@home"))
 		}},
@@ -158,7 +158,7 @@ func TestAccountsUnavailableNeverCounted(t *testing.T) {
 	t.Parallel()
 	down := &atomic.Bool{}
 	e := newEnv(t, with(limited, envOptions{store: func(m accesstest.DirectStore) account.Store { return failingReads{Store: m, down: down} }}))
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	cookie := e.sessionCookie(t, "alice@home")
 	down.Store(true)
 	audits := len(e.audits.all())

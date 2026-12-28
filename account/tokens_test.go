@@ -14,18 +14,18 @@ func TestTokensListsLiveTokens(t *testing.T) {
 	t.Parallel()
 	w := newAdminWorld(t, options{}, nil)
 	ctx := t.Context()
-	root := w.key(t, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers, scopeKeys}})
-	child := w.f.mint(t, account.As(root.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers, scopeKeys}})
-	grand := w.f.mint(t, account.As(child.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
-	invite, err := w.f.svc.CreateInvite(ctx, w.pr, account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
+	root := w.key(t, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
+	child := w.f.mint(t, account.As(root.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
+	grand := w.f.mint(t, account.As(child.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
+	invite, err := w.f.svc.CreateInvite(ctx, w.pr, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite = %v", err)
 	}
-	admin, err := w.f.svc.CreateInvite(ctx, w.pr, account.NewUser{Username: "invitee@home", Role: access.RoleAdmin}, 12*time.Hour)
+	admin, err := w.f.svc.CreateInvite(ctx, w.pr, account.NewUser{Username: "invitee@home", Rights: adminRights}, 12*time.Hour)
 	if err != nil {
 		t.Fatalf("CreateInvite(admin) = %v", err)
 	}
-	byGrand, err := w.f.svc.CreateInvite(ctx, grand.p, account.NewUser{Username: "invitee@home", Role: access.RoleUser}, time.Hour)
+	byGrand, err := w.f.svc.CreateInvite(ctx, grand.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, time.Hour)
 	if err != nil {
 		t.Fatalf("CreateInvite from the grandchild = %v", err)
 	}
@@ -67,9 +67,9 @@ func TestTokensListsLiveTokens(t *testing.T) {
 	}
 	up := w.f.sessionPrincipal(t, w.alice, time.Now())
 	if _, err := w.f.svc.Tokens(ctx, up); !errors.Is(err, account.ErrPolicyRefused) {
-		t.Errorf("Tokens from a RoleUser session = %v, want ErrPolicyRefused", err)
+		t.Errorf("Tokens from a user without users session = %v, want ErrPolicyRefused", err)
 	}
-	if _, err := w.f.svc.Tokens(ctx, root.p); !errors.Is(err, account.ErrScopeRequired) {
-		t.Errorf("Tokens from a key without the admin scope = %v, want ErrScopeRequired", err)
+	if _, err := w.f.svc.Tokens(ctx, w.key(t, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}}).p); !errors.Is(err, account.ErrRightRequired) {
+		t.Errorf("Tokens from a key without users = %v, want ErrRightRequired", err)
 	}
 }

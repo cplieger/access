@@ -9,21 +9,18 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// adminScoped configures Config.AdminScope.
-var adminScoped = pwOptions{edit: func(c *account.Config) { c.AdminScope = scopeAdmin }}
-
 // storedAdmin stores a non-owner admin holding goodPassword.
 func storedAdmin(t *testing.T, f *oidcFixture, name string) *access.User {
 	t.Helper()
 	u := passwordUser(t, f.mem, f.hasher, name, goodPassword)
-	u.Role = access.RoleAdmin
+	u.Rights = adminRights
 	if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 		t.Fatalf("UpdateUser: %v", err)
 	}
 	return u
 }
 
-// Readiness is an admin read, a session or an AdminScope key
+// Readiness is an admin read, a session or a key with users
 // re-read inside the read, then Policy OpListUsers; no owner check and no
 // recent auth, and refused over plain HTTP.
 func TestSSOReadinessReaders(t *testing.T) {
@@ -33,44 +30,36 @@ func TestSSOReadinessReaders(t *testing.T) {
 		_, err := f.svc.SSOReadiness(t.Context(), account.As(p), account.SSOForLinked)
 		return err
 	}
-	t.Run("admin_scope_key", func(t *testing.T) {
-		t.Parallel()
-		f, root := modeFixture(t, adminScoped)
-		p, _ := f.keyPrincipalFor(t, f.authn, root, time.Time{}, nil, scopeAdmin)
-		if err := read(t, f, p); err != nil {
-			t.Errorf("SSOReadiness by an AdminScope key = %v", err)
-		}
-	})
-	t.Run("key_without_admin_scope", func(t *testing.T) {
-		t.Parallel()
-		f, root := modeFixture(t, adminScoped)
-		p, _ := f.keyPrincipalFor(t, f.authn, root, time.Time{}, nil, scopeKeys)
-		if err := read(t, f, p); !errors.Is(err, account.ErrScopeRequired) {
-			t.Errorf("SSOReadiness by a key without AdminScope = %v, want ErrScopeRequired", err)
-		}
-	})
-	t.Run("admin_scope_unset", func(t *testing.T) {
+	t.Run("key_with_users", func(t *testing.T) {
 		t.Parallel()
 		f, root := modeFixture(t, pwOptions{})
-		p, _ := f.keyPrincipalFor(t, f.authn, root, time.Time{}, nil, scopeAdmin)
-		if err := read(t, f, p); !errors.Is(err, account.ErrSessionRequired) {
-			t.Errorf("SSOReadiness by a key with AdminScope unset = %v, want ErrSessionRequired", err)
+		p, _ := f.keyPrincipalFor(t, f.authn, root, time.Time{}, nil, access.RightUsers)
+		if err := read(t, f, p); err != nil {
+			t.Errorf("SSOReadiness by a key with users = %v", err)
+		}
+	})
+	t.Run("key_without_users", func(t *testing.T) {
+		t.Parallel()
+		f, root := modeFixture(t, pwOptions{})
+		p, _ := f.keyPrincipalFor(t, f.authn, root, time.Time{}, nil, access.RightAPIKeys)
+		if err := read(t, f, p); !errors.Is(err, account.ErrRightRequired) {
+			t.Errorf("SSOReadiness by a key without users = %v, want ErrRightRequired", err)
 		}
 	})
 	t.Run("key_of_a_non_admin", func(t *testing.T) {
 		t.Parallel()
-		f, _ := modeFixture(t, adminScoped)
+		f, _ := modeFixture(t, pwOptions{})
 		ann := passwordUser(t, f.mem, f.hasher, "ann@home", goodPassword)
-		p, _ := f.keyPrincipalFor(t, f.authn, ann, time.Time{}, nil, scopeAdmin)
-		if err := read(t, f, p); !errors.Is(err, account.ErrPolicyRefused) || reasonOf(err) != account.ReasonNotAdmin {
-			t.Errorf("SSOReadiness by a RoleUser's AdminScope key = %v, want not_admin", err)
+		p, _ := f.keyPrincipalFor(t, f.authn, ann, time.Time{}, nil, access.RightUsers)
+		if err := read(t, f, p); !errors.Is(err, account.ErrRightRequired) {
+			t.Errorf("SSOReadiness by a key whose user lacks users = %v, want ErrRightRequired", err)
 		}
 	})
 	t.Run("key_reread_inside_the_read", func(t *testing.T) {
 		t.Parallel()
-		f, _ := modeFixture(t, adminScoped)
+		f, _ := modeFixture(t, pwOptions{})
 		kim := storedAdmin(t, f, "kim@home")
-		p, _ := f.keyPrincipalFor(t, f.authn, kim, time.Time{}, nil, scopeAdmin)
+		p, _ := f.keyPrincipalFor(t, f.authn, kim, time.Time{}, nil, access.RightUsers)
 		kim.Enabled = false
 		if err := f.mem.UpdateUser(t.Context(), kim); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
@@ -98,8 +87,8 @@ func TestSSOReadinessReaders(t *testing.T) {
 		t.Parallel()
 		f, _ := modeFixture(t, pwOptions{})
 		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
-		if err := read(t, f, f.sessionPrincipal(t, alice, time.Now())); !errors.Is(err, account.ErrPolicyRefused) || reasonOf(err) != account.ReasonNotAdmin {
-			t.Errorf("SSOReadiness by a RoleUser's session = %v, want not_admin", err)
+		if err := read(t, f, f.sessionPrincipal(t, alice, time.Now())); !errors.Is(err, account.ErrPolicyRefused) || reasonOf(err) != account.ReasonRightRequired {
+			t.Errorf("SSOReadiness by a user without users's session = %v, want not_admin", err)
 		}
 	})
 	t.Run("plain@home", func(t *testing.T) {
@@ -120,7 +109,7 @@ func TestSSOReadinessRefusalIsTheReaders(t *testing.T) {
 	t.Parallel()
 	t.Run("acting_owner_without_break_glass", func(t *testing.T) {
 		t.Parallel()
-		f, _ := modeFixture(t, adminScoped)
+		f, _ := modeFixture(t, pwOptions{})
 		bare := mustOwner(t, f.mem, "bare@home")
 		pr, _ := f.signedInVia(t, bare, access.MethodOIDC)
 		rd, err := f.svc.SSOReadiness(t.Context(), account.As(pr), account.SSOOnly)
@@ -131,7 +120,7 @@ func TestSSOReadinessRefusalIsTheReaders(t *testing.T) {
 			t.Errorf("the owner's ApplySSO = %v, want exactly its preview %v", err, rd.Refusal)
 		}
 		others := map[string]account.Actor{"out_of_band": socket}
-		key, _ := f.keyPrincipalFor(t, f.authn, bare, time.Time{}, nil, scopeAdmin)
+		key, _ := f.keyPrincipalFor(t, f.authn, bare, time.Time{}, nil, access.RightUsers)
 		others["owner_key"] = account.As(key)
 		others["non_owner_admin"] = account.As(f.sessionPrincipal(t, storedAdmin(t, f, "ann@home"), time.Now()))
 		for name, a := range others {
@@ -142,9 +131,9 @@ func TestSSOReadinessRefusalIsTheReaders(t *testing.T) {
 	})
 	t.Run("no_owner_with_break_glass", func(t *testing.T) {
 		t.Parallel()
-		f := newOIDCFixture(t, rigFor(t, "subject-y"), adminScoped)
+		f := newOIDCFixture(t, rigFor(t, "subject-y"), pwOptions{})
 		bare := mustOwner(t, f.mem, "bare@home")
-		key, _ := f.keyPrincipalFor(t, f.authn, bare, time.Time{}, nil, scopeAdmin)
+		key, _ := f.keyPrincipalFor(t, f.authn, bare, time.Time{}, nil, access.RightUsers)
 		rd, err := f.svc.SSOReadiness(t.Context(), account.As(key), account.SSOOnly)
 		if err != nil || reasonOf(rd.Refusal) != account.ReasonOwnerNeedsBreakGlass {
 			t.Errorf("a key's preview with no owner holding the break-glass path = %+v, %v; want owner_needs_break_glass", rd, err)

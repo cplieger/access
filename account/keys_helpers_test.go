@@ -14,12 +14,6 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-const (
-	scopeUsers = "manage_users"
-	scopeKeys  = "create_keys"
-	scopeAdmin = "admin"
-)
-
 // labels numbers uniqueLabel's answers.
 var labels atomic.Int64
 
@@ -27,26 +21,19 @@ var labels atomic.Int64
 // whose subject is not the label rule (keylabel_test.go pins that).
 func uniqueLabel() string { return "key " + strconv.FormatInt(labels.Add(1), 10) }
 
-// keyRules names every scope the key tests mint.
-func keyRules() account.Rules {
-	return account.Rules{Scopes: []string{"read", "write", scopeUsers, scopeKeys, scopeAdmin}}
-}
+// keyRules are the rules of the key tests.
+func keyRules() account.Rules { return account.Rules{} }
 
-// keyOptions configures the three permission scopes and keyRules, then
-// applies edit.
+// keyOptions is o under policy.
 func keyOptions(o options, policy account.Policy) options {
 	edit := o.edit
 	o.edit = func(c *account.Config) {
-		c.ManageUsersScope, c.CreateKeysScope, c.AdminScope = scopeUsers, scopeKeys, scopeAdmin
 		if policy != nil {
 			c.Policy = policy
 		}
 		if edit != nil {
 			edit(c)
 		}
-	}
-	if o.rules == nil {
-		o.rules = keyRules
 	}
 	return o
 }
@@ -75,7 +62,7 @@ func (f *fixture) mint(t testing.TB, a account.Actor, userID int64, in account.N
 	t.Helper()
 	created, err := f.svc.CreateAPIKey(t.Context(), a, userID, in)
 	if err != nil {
-		t.Fatalf("CreateAPIKey(%v) = %v", in.Scopes, err)
+		t.Fatalf("CreateAPIKey(%v) = %v", in.Rights, err)
 	}
 	p, err := f.bearer(t, created.Plaintext)
 	if err != nil {
@@ -99,7 +86,7 @@ func seedToken(t testing.TB, s account.Store, purpose access.TokenPurpose, keyID
 	_, rec := access.NewOneTimeToken(purpose, ttl, time.Now())
 	rec.IssuedByKey = keyID
 	if purpose == access.PurposeInvite {
-		rec.Role = access.RoleUser
+		rec.Rights = userRights
 	}
 	if err := accesstest.Direct(s).CreateOneTimeToken(t.Context(), rec); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)

@@ -150,7 +150,7 @@ func keyPrincipal(key *Key, user *User, hash Hash, previous bool) Principal {
 		Method:           MethodAPIKey,
 		KeyID:            key.ID,
 		KeyLabel:         key.Label,
-		Scopes:           key.Scopes,
+		Rights:           key.Rights,
 		AbsoluteDeadline: deadline,
 		credential:       hash,
 		source:           sourceAPIKey,

@@ -24,7 +24,7 @@ import (
 // default resolver hands account.
 var testClientIP = netip.MustParseAddr("192.0.2.1")
 
-// refusingPolicy refuses the listed operations and lets RolePolicy decide
+// refusingPolicy refuses the listed operations and lets RightsPolicy decide
 // the rest.
 type refusingPolicy map[account.Operation]bool
 
@@ -34,7 +34,7 @@ func (p refusingPolicy) Authorize(ctx context.Context, d account.Decision) error
 	if p[d.Op] {
 		return &account.PolicyError{Reason: "test_refused"}
 	}
-	return account.RolePolicy{}.Authorize(ctx, d)
+	return account.RightsPolicy{}.Authorize(ctx, d)
 }
 
 func refuse(ops ...account.Operation) func(*account.Config) {
@@ -164,12 +164,12 @@ func (e *env) cookie(token access.Secret) *http.Cookie {
 	return &http.Cookie{Name: cfg.CookieName(), Value: token.Reveal()}
 }
 
-// invite is an invite link for a RoleUser, issued by admin root, which it
+// invite is an invite link for a user without users, issued by admin root, which it
 // stores first.
 func (e *env) invite(t testing.TB) access.Secret {
 	t.Helper()
-	e.createUser(t, "root@home", access.RoleAdmin)
-	issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root@home")), account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
+	e.createUser(t, "root@home", adminRights)
+	issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root@home")), account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite: %v", err)
 	}
@@ -493,7 +493,7 @@ func (e *env) requireLoggedIn(t testing.TB, w *httptest.ResponseRecorder, name s
 func (e *env) checkSignedIn(t testing.TB, w *httptest.ResponseRecorder, resp *SignedInResponse, name string) *http.Cookie {
 	t.Helper()
 	u := e.user(t, name)
-	want := UserView{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: u.Role, Enabled: u.Enabled, OIDCLinked: !u.OIDC.IsZero(), Owner: u.Owner}
+	want := UserView{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Rights: personRights(e.svc.Rights(), u), Enabled: u.Enabled, OIDCLinked: !u.OIDC.IsZero(), Owner: u.Owner}
 	got := resp.User
 	if !got.CreatedAt.Equal(u.CreatedAt) || !got.UpdatedAt.Equal(u.UpdatedAt) {
 		t.Errorf("user created_at %v, updated_at %v, want the stored %v, %v", got.CreatedAt, got.UpdatedAt, u.CreatedAt, u.UpdatedAt)

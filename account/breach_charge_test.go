@@ -38,7 +38,7 @@ const acceptedPassword = "violet-harbor-9" // gitleaks:allow (test fixture passw
 func chargeFixture(t *testing.T, mode account.BreachMode, rule bool, limit int) (*sfFixture, *hibp) {
 	t.Helper()
 	h := &hibp{breached: breachedPassword}
-	r := account.Rules{Breach: mode, Registration: account.RegistrationOpen, SetupTokenRequired: tokenless, RequireSecondFactor: rule, HTTPSOrigin: testHTTPSOrigin}
+	r := account.Rules{Breach: mode, Registration: account.RegistrationOpen, RegistrationRights: plainRights, SetupTokenRequired: tokenless, RequireSecondFactor: rule, HTTPSOrigin: testHTTPSOrigin}
 	window := ratelimit.Rate{Limit: limit, Window: time.Hour}
 	f := newSF(t, r, pwOptions{
 		limiter: func(c *ratelimit.Config) { c.Request, c.Lookup = window, window },
@@ -147,7 +147,7 @@ func TestProvenLookupFollowsTheAccount(t *testing.T) {
 		t.Parallel()
 		f, h := chargeFixture(t, account.BreachFailClosed, false, 1)
 		root := mustOwner(t, f.mem, "root@home")
-		inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.NewUser{Username: "alice@home", Role: access.RoleUser}, 0)
+		inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.NewUser{Username: "alice@home", Rights: plainRights}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -276,7 +276,7 @@ func (refuseSetup) Authorize(ctx context.Context, d account.Decision) error {
 	if d.Op == account.OpCreateUser && d.Via == account.ViaSetup {
 		return &account.PolicyError{Op: d.Op, Reason: "no_setup"}
 	}
-	return account.RolePolicy{}.Authorize(ctx, d)
+	return account.RightsPolicy{}.Authorize(ctx, d)
 }
 
 // TestSetupAsksPolicyBeforeLookup: a setup the Policy refuses answers that

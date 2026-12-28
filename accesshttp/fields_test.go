@@ -58,8 +58,8 @@ func TestBodyStages(t *testing.T) {
 		})
 	}
 	t.Run("null_array_element", func(t *testing.T) {
-		_, err := decodeBody[NewKeyRequest](t, "application/json", `{"label":"ci","scopes":["read",null,7]}`)
-		if got, want := refusalOf(err), "invalid_body  scopes[1]:malformed scopes[2]:malformed"; got != want {
+		_, err := decodeBody[NewKeyRequest](t, "application/json", `{"label":"ci","rights":["read",null,7]}`)
+		if got, want := refusalOf(err), "invalid_body  rights[1]:malformed rights[2]:malformed"; got != want {
 			t.Errorf("decode = %q, want %q", got, want)
 		}
 	})
@@ -150,7 +150,7 @@ func TestFieldCase(t *testing.T) {
 // new member cannot leave "" to a check that runs once every other member
 // has passed.
 func TestWireRulesClassified(t *testing.T) {
-	judged := []string{"username", "code", "display_name", "name", "label", "role", "mode"}
+	judged := []string{"username", "code", "display_name", "name", "label", "rights", "mode"}
 	for i := range specs {
 		s := &specs[i]
 		if s.request == nil {
@@ -215,7 +215,7 @@ func TestEveryFieldValid(t *testing.T) {
 			}
 		}
 	}
-	mistyped := map[reflect.Kind]string{reflect.String: "7", reflect.Bool: `"x"`, reflect.Int: `"x"`, reflect.Int64: `"x"`, reflect.Slice: `{}`, reflect.Pointer: `[]`}
+	mistyped := map[reflect.Kind]string{reflect.String: "7", reflect.Bool: `"x"`, reflect.Int: `"x"`, reflect.Int64: `"x"`, reflect.Slice: `{}`, reflect.Pointer: `{}`}
 	for i := range specs {
 		s := &specs[i]
 		if s.request == nil {
@@ -313,7 +313,7 @@ func TestNoncharactersDecode(t *testing.T) {
 	}
 	e := newEnv(t, envOptions{})
 	cookie := e.rootSession(t)
-	got, _, _ := e.refusalOf(t, e.route(t, "authAdminUserCreate"), e.post(t, "authAdminUserCreate", `{"username":"carol\ufdd0","role":"user"}`, cookie))
+	got, _, _ := e.refusalOf(t, e.route(t, "authAdminUserCreate"), e.post(t, "authAdminUserCreate", `{"username":"carol\ufdd0","rights":["read"]}`, cookie))
 	if got.Code != access.CodeUsernameInvalid {
 		t.Errorf("username with U+FDD0 = %s %q %q, want %s", got.Code, got.Reason, fieldsText(got), access.CodeUsernameInvalid)
 	}

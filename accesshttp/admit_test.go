@@ -150,7 +150,7 @@ func TestAdmitOrder(t *testing.T) {
 		t.Parallel()
 		hook := &admitHook{refuse: func(string) error { return disabled }}
 		e := hookEnv(t, hook, access.CodePasswordLoginDisabled)
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		login := e.route(t, "authLoginPassword")
 		body := jsonBody(t, LoginRequest{Username: "alice@home", Password: testPassword})
 		crossSite := request(login, body)
@@ -209,7 +209,7 @@ func TestAdmitOrder(t *testing.T) {
 		t.Parallel()
 		hook := &admitHook{refuse: func(string) error { return nil }}
 		e := hookEnv(t, hook, access.CodePasswordLoginDisabled)
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		login := e.route(t, "authLoginPassword")
 		if w := do(login, request(login, jsonBody(t, LoginRequest{Username: "alice@home", Password: testPassword}))); w.Code != http.StatusOK {
 			t.Errorf("admitted sign-in answered %d, want 200", w.Code)

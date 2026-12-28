@@ -17,7 +17,7 @@ import (
 // answers for a token that session no longer holds is gone.
 func TestCheckedLookupsEverywhere(t *testing.T) {
 	t.Parallel()
-	provisioning := rulesWith(func(r *account.Rules) { r.Provisioning.Enabled = true })
+	provisioning := rulesWith(func(r *account.Rules) { r.Provisioning.Enabled, r.Provisioning.Rights = true, userRights })
 	bobIdentity := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "bob-sub"}
 	// withBob stores bob, linked to bobIdentity.
 	withBob := func(t *testing.T, f *oidcFixture) *access.User {
@@ -62,7 +62,7 @@ func TestCheckedLookupsEverywhere(t *testing.T) {
 		mustOwner(t, f.mem, "root@home")
 		withBob(t, f)
 		ls.answerName(invitedName, "bob@home")
-		out, err := f.complete(t, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil)))
+		out, err := f.complete(t, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, userRights, nil)))
 		if err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.Username != invitedName {
 			t.Errorf("an invite whose free name the store answers with bob = %+v, %v; want %s created and signed in", out, err, invitedName)
 		}
@@ -74,7 +74,7 @@ func TestCheckedLookupsEverywhere(t *testing.T) {
 		mustOwner(t, f.mem, "root@home")
 		withBob(t, f)
 		ls.answerLink(f.rig.identity(), bobIdentity)
-		out, err := f.complete(t, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil)))
+		out, err := f.complete(t, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, userRights, nil)))
 		if err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.OIDC != f.rig.identity() {
 			t.Errorf("an invite of a free identity the store answers with bob's = %+v, %v; want the account created linked to it", out, err)
 		}

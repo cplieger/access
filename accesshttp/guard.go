@@ -48,10 +48,10 @@ func (h *Handler) admit(d *Descriptor, p access.Principal) error {
 			return account.ErrSessionRequired
 		}
 		return h.acct.RequireRecentAuth(p)
-	case ClassKeyScope:
-		return h.acct.RequireKeyScope(p, d.Scope)
-	case ClassKeyPermission:
-		return h.acct.RequireKeyPermission(p, d.Scope)
+	case ClassKeyRight:
+		return h.acct.RequireKeyRight(p, d.Right)
+	case ClassRecentOrKeyRight:
+		return h.acct.RequireRecentOrKeyRight(p, d.Right)
 	default:
 	}
 	return nil

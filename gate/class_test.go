@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -22,10 +21,12 @@ var classRoutes = []gate.Route{
 	{Name: "pub", Method: http.MethodGet, Path: "/pub", Class: gate.Public},
 	{Name: "sess", Method: http.MethodGet, Path: "/sess", Class: gate.Session},
 	{Name: "sess_post", Method: http.MethodPost, Path: "/sess", Class: gate.Session},
+	{Name: "sess_right", Method: http.MethodGet, Path: "/sess/read", Class: gate.Session, Right: "read"},
+	{Name: "either", Method: http.MethodGet, Path: "/either", Class: gate.Either},
 	{Name: "key", Method: http.MethodGet, Path: "/key", Class: gate.Key},
-	{Name: "key_scoped", Method: http.MethodGet, Path: "/key/read", Class: gate.Key, Scope: "read"},
-	{Name: "scoped", Method: http.MethodGet, Path: "/scoped", Class: gate.Scoped, Scope: "read"},
-	{Name: "scoped_post", Method: http.MethodPost, Path: "/scoped", Class: gate.Scoped, Scope: "read"},
+	{Name: "key_scoped", Method: http.MethodGet, Path: "/key/read", Class: gate.Key, Right: "read"},
+	{Name: "scoped", Method: http.MethodGet, Path: "/scoped", Class: gate.Either, Right: "read"},
+	{Name: "scoped_post", Method: http.MethodPost, Path: "/scoped", Class: gate.Either, Right: "read"},
 	{Name: "passive", Method: http.MethodGet, Path: "/passive", Class: gate.Session, Passive: true},
 	{Name: "active", Method: http.MethodGet, Path: "/active", Class: gate.Session},
 }
@@ -33,10 +34,9 @@ var classRoutes = []gate.Route{
 // ok is an admitted request in a class table.
 const ok errcode.Code = ""
 
-// TestClasses is the class table for each principal, under
-// the default Allow: no principal passes implicitly, a user that is no admin
-// passes no scope, and a bypass or custom verifier's principal passes only
-// where Allow says so.
+// TestClasses is the class table for each principal: the class decides on the
+// kind of credential and the right on what it may do, a key's with its user's.
+// A bypassed request has every right, and a custom verifier's principal none.
 func TestClasses(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -73,15 +73,21 @@ func TestClasses(t *testing.T) {
 			"user": access.CodeKeyRequired, "user_key": ok,
 		}},
 		{"/key/read", map[string]errcode.Code{
-			"session": access.CodeKeyRequired, "key_read": ok, "key_none": access.CodeScopeRequired,
+			"session": access.CodeKeyRequired, "key_read": ok, "key_none": access.CodeRightRequired,
 			"bypass": access.CodeKeyRequired, "agent": access.CodeKeyRequired,
-			"user": access.CodeKeyRequired, "user_key": access.CodeScopeRequired,
+			"user": access.CodeKeyRequired, "user_key": access.CodeRightRequired,
 		}},
 		{"/scoped", map[string]errcode.Code{
-			"session": ok, "key_read": ok, "key_none": access.CodeScopeRequired,
-			"bypass": access.CodeForbidden, "agent": access.CodeForbidden,
-			"user": access.CodeForbidden, "user_key": access.CodeScopeRequired,
+			"session": ok, "key_read": ok, "key_none": access.CodeRightRequired,
+			"bypass": ok, "agent": access.CodeRightRequired,
+			"user": access.CodeRightRequired, "user_key": access.CodeRightRequired,
 		}},
+		{"/sess/read", map[string]errcode.Code{
+			"session": ok, "key_read": access.CodePersonRequired, "key_none": access.CodePersonRequired,
+			"bypass": access.CodePersonRequired, "agent": access.CodePersonRequired,
+			"user": access.CodeRightRequired, "user_key": access.CodePersonRequired,
+		}},
+		{"/either", map[string]errcode.Code{"session": ok, "key_read": ok, "key_none": ok, "bypass": ok, "agent": ok, "user": ok, "user_key": ok}},
 	} {
 		for who, want := range tc.want {
 			t.Run(strings.TrimPrefix(strings.ReplaceAll(tc.path, "/", "_"), "_")+"_"+who, func(t *testing.T) {
@@ -102,48 +108,22 @@ func TestClasses(t *testing.T) {
 	}
 }
 
-// TestCustomAllow: Allow replaces the whole scope decision, for sessions and
-// keys alike, and is asked with the row's scope.
-func TestCustomAllow(t *testing.T) {
+// TestMissingRight: the refusal names the missing right for a program, in the
+// challenge (RFC 6750 sec. 3.1), and for a person, in the detail.
+func TestMissingRight(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	var (
-		mu     sync.Mutex
-		scopes []string
-	)
-	allow := func(p access.Principal, scope string) bool {
-		mu.Lock()
-		scopes = append(scopes, scope)
-		mu.Unlock()
-		return p.Method == agentMethod && p.HasScope(scope) || p.IsSession() && p.User.Role == access.RoleUser
+	var got access.Error
+	g := mustGate(t, gate.Config{Authenticator: f.authn, Errors: func(w http.ResponseWriter, _ *http.Request, e access.Error) {
+		got = e
+		w.WriteHeader(e.Status)
+	}}, classRoutes, &served{})
+	a := do(t, f, g, http.MethodGet, "/scoped", userKeyCred)
+	if want := `Bearer realm="access", error="insufficient_scope", scope="read"`; a.header.Get("WWW-Authenticate") != want {
+		t.Errorf("WWW-Authenticate = %q, want %q", a.header.Get("WWW-Authenticate"), want)
 	}
-	g := mustGate(t, gate.Config{Authenticator: f.authn, Allow: allow}, classRoutes, &served{})
-	for _, tc := range []struct {
-		name, path string
-		cred       cred
-		want       errcode.Code
-	}{
-		{"scoped_agent", "/scoped", agentCred, ok},
-		{"scoped_session", "/scoped", sessionCred, access.CodeForbidden},
-		{"scoped_user_session", "/scoped", userCred, ok},
-		{"scoped_key", "/scoped", keyReadCred, access.CodeScopeRequired},
-		{"key_scoped_key", "/key/read", keyReadCred, access.CodeScopeRequired},
-		{"key_unscoped_key", "/key", keyReadCred, ok},
-	} {
-		a := do(t, f, g, http.MethodGet, tc.path, tc.cred)
-		if a.code != tc.want || (tc.want == ok) != (a.status == http.StatusOK) {
-			t.Errorf("%s: GET %s = %d %q, want %q", tc.name, tc.path, a.status, a.code, tc.want)
-		}
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if len(scopes) != 5 {
-		t.Fatalf("Allow asked %d times, want 5 (never for an unscoped Key row): %q", len(scopes), scopes)
-	}
-	for _, s := range scopes {
-		if s != "read" {
-			t.Errorf("Allow asked with scope %q, want the row's %q", s, "read")
-		}
+	if got.Right != "read" || !strings.Contains(got.Detail, `"read"`) {
+		t.Errorf("the refusal's Right %q and Detail %q, want both to name read", got.Right, got.Detail)
 	}
 }
 

@@ -248,7 +248,7 @@ func TestTemporaryPasswordUnderMode(t *testing.T) {
 		t.Helper()
 		f := newSF(t, account.Rules{}, pwOptions{limiter: limit})
 		root := passwordUser(t, f.mem, f.hasher, "root@home", goodPassword)
-		root.Role, root.Owner = access.RoleAdmin, true
+		root.Rights, root.Owner = adminRights, true
 		if err := f.mem.UpdateUser(t.Context(), root); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}

@@ -4,6 +4,26 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Each app names what people and keys may do
+
+Roles and scopes are gone. A user and an API key have rights: names from a list your app writes in `account.Config.Rights`. An owner has every right, and everybody else has what was ticked for them. [Rights](configuration.md#rights) has the rules and an example. An app that uses `access/accesswire` takes this version together with the next version of that module, since the two change at once.
+
+1. **Write your list.** `Config.Rights` takes the six names access brings (`view`, `settings`, `connections`, `commands`, `users`, `api_keys`) and your own. A right of your own needs a label and a sentence. access's own names bring their label, so leave it empty. `Rules.Scopes`, `Config.AdminScope`, `Config.ManageUsersScope` and `Config.CreateKeysScope` are gone: `users` and `api_keys` do their work, for people and for keys.
+2. **Ask for a right.** `Principal.May("delete")` takes the place of `HasRole` and `HasScope`. In a table for `access/gate`, `Scope` is `Right`, `Scoped` is `Either`, and a `Session` row takes a `Right` as well. `gate.Config.Allow` is gone. `account.RolePolicy` is `account.RightsPolicy`, without `KeysAdminOnly`: whoever has `api_keys` makes keys. `account.RequireKeyScope` and `RequireKeyPermission` are `RequireKeyRight` and `RequireRecentOrKeyRight`, `accesshttp.ClassKeyScope` and `ClassKeyPermission` are `ClassKeyRight` and `ClassRecentOrKeyRight`, a `Descriptor` and a `KeyLiveness` name rights, and `Authenticator.Challenge` loses its last parameter.
+3. **Change your store.** `access.User.Role` is `Rights []string`. `access.Key.Scopes` and `access.OneTimeToken.Role` are `Rights` too. `account.Event.Role` is `Added` and `Removed`, the rights a change gave and took. Each is a list of short names, kept in the order it comes in.
+4. **Give rights where an account is made.** `NewUser`, `UserChange`, `NewKey` and an invite take `Rights`, at least one (`no_rights`). `Rules.RegistrationRights` is what a sign-up gets. `Rules.Provisioning` has `Rights`, `RightsClaim`, `RightsByValue` and `SyncRights` for `Role`, `RoleClaim`, `AdminValues` and `SyncRole`.
+5. **Read the new answers.** `auth_scope_required` is `auth_right_required`, whose detail names the missing right (`access.Error.Right`), for a person as for a key: a person without a right got `auth_forbidden` before. `auth_unknown_scope` is `auth_unknown_right`. The reasons `right_not_held`, `right_required` and `owner_rights` take the place of `scopes_not_subset`, `not_admin`, `permission_not_admin` and `owner_role`. `role_changed` and `role_synced` are `rights_changed` and `rights_synced`.
+6. **Change your screens.** `UserView.rights` and `KeyView.rights` are lists of `{name, counts}`, where `counts` is false for a right a key has and its user does not. `GET {Prefix}/rights`, `rights()` in the browser client, answers your list with its labels, sentences and warnings for the form. Requests carry `rights` where they carried `role` or `scopes`. `UserView.self` marks the caller's own row in the admin list.
+
+What acts differently:
+
+- Only an owner's session gives or takes `users`, and only an owner's session changes or removes somebody who has it. Before, one admin could change another.
+- Whoever manages people gives only rights they have themselves.
+- A change of rights counts from the next request on. It ends the person's sessions only when it gives or takes `users`, and the owner flag does the same for somebody who did not have `users`. Open streams always end.
+- Only an owner's session makes or removes an owner, whatever your own `Policy` allows.
+- A `Config.Verifier` that returns a `Principal` your app got from `Authenticate` earlier grants no session, no key and no right with it. Decide on such a request in your handler.
+- The keys of a person who loses a right lose it with them, and have it again when the person does.
+
 ## A user's name is their mail address
 
 Every new account is named by a mail address: at the first start, by an admin, by an invite, at a sign-up and where a person picks a name after single sign-on. Renaming an account takes one too. Signing in looks the name up as before, so an account with another name still signs in.
@@ -205,7 +225,7 @@ On a fleet row, match `accounts_unavailable` where you matched `auth_unavailable
 
 This release completes the route and client contract. Work through the steps below in order; a step that names an API you do not use needs nothing.
 
-### 1. Read the fleet's transport codes
+### 1. Read the shared transport codes
 
 `auth_bad_request`, `auth_body_too_large`, `auth_not_found`, `auth_method_not_allowed` and `auth_rate_limited` are gone. Match the code each reason or refusal now answers:
 
@@ -270,7 +290,7 @@ Every route now refuses in one order, each check where the route makes it: a pla
 
 ### 10. Refuse at admission with `Config.Admit`
 
-Move a wrapper that refuses requests before access's routes into `accesshttp.Config.Admit`: return an `*access.Error` with the code to answer, list every such code in `Config.AdmitCodes`, and give a code of your own a `Status` of 400 to 599 and a `Detail`. Pass the same codes as `DescriptorConfig.AdmitCodes` to `accesshttp.Descriptors`. A route census that lists each route's codes expects the declared codes and `internal_error` on every route. Keep `AdmitCodes` apart from your `account.Config.FirstOwner`'s `OwnerCodes`: `accesshttp.New` refuses a code both list. Drop `bad_request` from both lists: the fleet's request decoder answers it inside a handler that may have acted, so `accesshttp.New` refuses either declaration that lists it as a reserved code.
+Move a wrapper that refuses requests before access's routes into `accesshttp.Config.Admit`: return an `*access.Error` with the code to answer, list every such code in `Config.AdmitCodes`, and give a code of your own a `Status` of 400 to 599 and a `Detail`. Pass the same codes as `DescriptorConfig.AdmitCodes` to `accesshttp.Descriptors`. A route census that lists each route's codes expects the declared codes and `internal_error` on every route. Keep `AdmitCodes` apart from your `account.Config.FirstOwner`'s `OwnerCodes`: `accesshttp.New` refuses a code both list. Drop `bad_request` from both lists: the shared request decoder answers it inside a handler that may have acted, so `accesshttp.New` refuses either declaration that lists it as a reserved code.
 
 ### 11. Read an auth route's refused credential as a gate row's
 
@@ -497,7 +517,7 @@ Under `Rules.RequireSecondFactor`, a password sign-in of a user holding no authe
 
 ### 5. Keep the base role unprivileged under `SyncRole`
 
-`Rules.Validate`, and so `account.New` and `Service.CheckRules`, refuse `Provisioning.SyncRole` with `Provisioning.Role` `admin` as a `*RulesError` on `Provisioning`, since an absent role claim maps to the base role; set `Role` to `user` or leave it empty ([Provisioning and role sync](identity.md#provisioning-and-role-sync)). The sync now also runs at `LinkPendingOIDCByAdmin`'s sign-in, from the claims the pending identity carries, and at every single sign-on step-up, so a provider that no longer asserts the admin value demotes the account there, ends its other sessions in the same write and journals `role_synced`; a step-up keeps the stepped-up session under the new role. Under `SyncRole` the admin link's sign-in answers `account.ErrConfirmRequired` (`auth_oidc_failed` with reason `confirm_required`) when the pending identity's claims were narrowed for another role mapping, as the account creation from it does.
+`Rules.Validate`, and so `account.New` and `Service.CheckRules`, refuse `Provisioning.SyncRole` with `Provisioning.Role` `admin` as a `*RulesError` on `Provisioning`, since an absent role claim maps to the base role; set `Role` to `user` or leave it empty ([Provisioning and role sync](identity.md#provisioning-and-rights-from-the-provider)). The sync now also runs at `LinkPendingOIDCByAdmin`'s sign-in, from the claims the pending identity carries, and at every single sign-on step-up, so a provider that no longer asserts the admin value demotes the account there, ends its other sessions in the same write and journals `role_synced`; a step-up keeps the stepped-up session under the new role. Under `SyncRole` the admin link's sign-in answers `account.ErrConfirmRequired` (`auth_oidc_failed` with reason `confirm_required`) when the pending identity's claims were narrowed for another role mapping, as the account creation from it does.
 
 - `Service.CheckRules` refuses turning `RequireSecondFactor` on, or clearing `OIDCMultiFactor` while it is on, for want of the provider's claim only while single sign-on is configured and on now (`Config.OIDC` resolves a provider); with your provider func answering none, the save passes ([Multi-factor evidence](identity.md#multi-factor-evidence)).
 

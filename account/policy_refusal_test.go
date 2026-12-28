@@ -13,7 +13,7 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// gatePolicy answers as RolePolicy. Once armed it records every decision
+// gatePolicy answers as RightsPolicy. Once armed it records every decision
 // and refuses the ones whose Op is refuse.
 type gatePolicy struct {
 	decisions []account.Decision
@@ -36,7 +36,7 @@ func (p *gatePolicy) Authorize(ctx context.Context, d account.Decision) error {
 			return &account.PolicyError{Op: d.Op, Reason: gateReason}
 		}
 	}
-	return account.RolePolicy{}.Authorize(ctx, d)
+	return account.RightsPolicy{}.Authorize(ctx, d)
 }
 
 // arm starts recording afresh and refuses op from now on; an empty op
@@ -60,17 +60,17 @@ var errNotLinked = errors.New("oidc callback answered NotLinked")
 // that asks a Policy operation their catalogue call does not.
 func policyVariants() []operation {
 	return []operation{
-		{name: "UpdateUser_role_and_enabled", class: classManageUsers, asks: []account.Operation{account.OpSetRole, account.OpSetEnabled}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "UpdateUser_role_and_enabled", class: classManageUsers, asks: []account.Operation{account.OpSetRights, account.OpSetEnabled}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			target := w.user(t)
 			return opCall{actor: actorOf(p), target: target.ID, run: func(ctx context.Context) error {
-				_, err := w.svc.UpdateUser(ctx, p, target.ID, account.UserChange{Role: new(access.RoleAdmin), Enabled: new(false)})
+				_, err := w.svc.UpdateUser(ctx, p, target.ID, account.UserChange{Rights: new(adminRights), Enabled: new(false)})
 				return err
 			}}
 		}},
 		{name: "CreateAPIKey_out_of_band", class: classOutOfBand, asks: []account.Operation{account.OpCreateKeyFor}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			a := w.actor(p)
 			return opCall{actor: account.EventActorOf(a), target: w.alice.ID, run: func(ctx context.Context) error {
-				_, err := w.svc.CreateAPIKey(ctx, a, w.alice.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
+				_, err := w.svc.CreateAPIKey(ctx, a, w.alice.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
 				return err
 			}}
 		}},

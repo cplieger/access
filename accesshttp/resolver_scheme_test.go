@@ -120,8 +120,8 @@ func TestProxySchemeRefusesPlainSignIn(t *testing.T) {
 		}
 	}
 	e := newEnv(t, envOptions{authn: resolver})
-	e.createUser(t, "root@home", access.RoleAdmin)
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "root@home", adminRights)
+	e.createUser(t, "alice@home", userRights)
 	alice := e.user(t, "alice@home")
 	issued, err := e.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, account.TemporaryPasswordOptions{})
 	if err != nil {

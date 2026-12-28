@@ -41,7 +41,7 @@ func TestCurrentKeyActor(t *testing.T) {
 	ctx := t.Context()
 	// run calls the helper inside one Update, through wrap's view of tx
 	// when wrap is set.
-	run := func(wrap func(account.Tx) account.Tx, ref access.KeyRef, scope string) (account.Actor, *access.Key, error) {
+	run := func(wrap func(account.Tx) account.Tx, ref access.KeyRef, right string) (account.Actor, *access.Key, error) {
 		var actor account.Actor
 		var key *access.Key
 		var opErr error
@@ -49,7 +49,7 @@ func TestCurrentKeyActor(t *testing.T) {
 			if wrap != nil {
 				tx = wrap(tx)
 			}
-			actor, key, opErr = account.CurrentKeyActor(ctx, f.svc, tx, account.OpCreateUser, ref, scope)
+			actor, key, opErr = account.CurrentKeyActor(ctx, f.svc, tx, account.OpCreateUser, ref, right)
 			return nil
 		})
 		return actor, key, errors.Join(err, opErr)
@@ -62,9 +62,9 @@ func TestCurrentKeyActor(t *testing.T) {
 		}
 	}
 
-	admin := mustUser(t, f.mem, "admin", access.RoleAdmin)
-	_, parent := f.keyPrincipalFor(t, nil, admin, time.Time{}, nil, usersScope)
-	_, child := f.keyPrincipalFor(t, nil, admin, start.Add(time.Hour), parent.LineageIDs, usersScope, keysScope)
+	admin := mustUser(t, f.mem, "admin", adminRights)
+	_, parent := f.keyPrincipalFor(t, nil, admin, time.Time{}, nil, access.RightUsers)
+	_, child := f.keyPrincipalFor(t, nil, admin, start.Add(time.Hour), parent.LineageIDs, access.RightUsers, access.RightAPIKeys)
 
 	if err := f.mem.Update(ctx, func(tx account.Tx) error {
 		return tx.UpdateAPIKeyLabel(ctx, access.KeyRef{ID: child.ID, UserID: admin.ID}, "deploy")
@@ -77,12 +77,12 @@ func TestCurrentKeyActor(t *testing.T) {
 			"principal_ref": {ID: child.ID, UserID: admin.ID},
 			"issuer_ref":    {ID: child.ID},
 		} {
-			actor, key, err := run(nil, ref, usersScope)
+			actor, key, err := run(nil, ref, access.RightUsers)
 			if err != nil {
 				t.Fatalf("%s: error = %v, want nil", name, err)
 			}
 			p, ok := actor.Principal()
-			if !ok || p.User == nil || p.User.ID != admin.ID || p.User.Role != access.RoleAdmin || p.KeyID != child.ID || p.Method != access.MethodAPIKey {
+			if !ok || p.User == nil || p.User.ID != admin.ID || !p.User.May(access.RightUsers) || p.KeyID != child.ID || p.Method != access.MethodAPIKey {
 				t.Errorf("%s: actor = %+v, want the stored admin acting through key %d", name, p, child.ID)
 			}
 			if p.KeyLabel != "deploy" || !p.KeyHash().IsZero() {
@@ -96,68 +96,62 @@ func TestCurrentKeyActor(t *testing.T) {
 	t.Run("refusals", func(t *testing.T) {
 		for name, tc := range map[string]struct {
 			ref   access.KeyRef
-			scope string
+			right string
 		}{
-			"never_assigned_by_principal": {ref: access.KeyRef{ID: 9999, UserID: admin.ID}, scope: usersScope},
-			"never_assigned_by_issuer":    {ref: access.KeyRef{ID: 9999}, scope: usersScope},
-			"zero_ref":                    {scope: usersScope},
-			"lacks_scope":                 {ref: access.KeyRef{ID: parent.ID, UserID: admin.ID}, scope: keysScope},
-			"empty_scope":                 {ref: access.KeyRef{ID: child.ID, UserID: admin.ID}},
-			"other_user":                  {ref: access.KeyRef{ID: child.ID, UserID: admin.ID + 1000}, scope: usersScope},
+			"never_assigned_by_principal": {ref: access.KeyRef{ID: 9999, UserID: admin.ID}, right: access.RightUsers},
+			"never_assigned_by_issuer":    {ref: access.KeyRef{ID: 9999}, right: access.RightUsers},
+			"zero_ref":                    {right: access.RightUsers},
+			"lacks_right":                 {ref: access.KeyRef{ID: parent.ID, UserID: admin.ID}, right: access.RightAPIKeys},
+			"other_user":                  {ref: access.KeyRef{ID: child.ID, UserID: admin.ID + 1000}, right: access.RightUsers},
 		} {
-			_, _, err := run(nil, tc.ref, tc.scope)
+			_, _, err := run(nil, tc.ref, tc.right)
 			notCurrent(name, err)
 		}
-		_, _, err := run(func(tx account.Tx) account.Tx { return userHidden{tx} }, access.KeyRef{ID: child.ID, UserID: admin.ID}, usersScope)
+		_, _, err := run(func(tx account.Tx) account.Tx { return userHidden{tx} }, access.KeyRef{ID: child.ID, UserID: admin.ID}, access.RightUsers)
 		notCurrent("deleted_user", err)
 	})
 	t.Run("expiry", func(t *testing.T) {
 		clock.set(start.Add(time.Hour - time.Nanosecond))
-		if _, _, err := run(nil, access.KeyRef{ID: child.ID}, usersScope); err != nil {
+		if _, _, err := run(nil, access.KeyRef{ID: child.ID}, access.RightUsers); err != nil {
 			t.Errorf("before ExpiresAt: error = %v, want nil", err)
 		}
 		clock.set(start.Add(time.Hour))
-		_, _, err := run(nil, access.KeyRef{ID: child.ID}, usersScope)
+		_, _, err := run(nil, access.KeyRef{ID: child.ID}, access.RightUsers)
 		notCurrent("at_expires_at", err)
 		clock.add(time.Hour)
-		_, _, err = run(nil, access.KeyRef{ID: child.ID, UserID: admin.ID}, usersScope)
+		_, _, err = run(nil, access.KeyRef{ID: child.ID, UserID: admin.ID}, access.RightUsers)
 		notCurrent("past_expires_at", err)
 		clock.set(start)
 	})
 	t.Run("demoted_user", func(t *testing.T) {
-		demoted := mustUser(t, f.mem, "demoted", access.RoleAdmin)
-		_, k := f.keyPrincipalFor(t, nil, demoted, time.Time{}, nil, usersScope)
-		demoted.Role = access.RoleUser
+		demoted := mustUser(t, f.mem, "demoted", adminRights)
+		_, k := f.keyPrincipalFor(t, nil, demoted, time.Time{}, nil, access.RightUsers)
+		demoted.Rights = userRights
 		if err := f.mem.UpdateUser(ctx, demoted); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
-		actor, _, err := run(nil, access.KeyRef{ID: k.ID, UserID: demoted.ID}, usersScope)
-		if err != nil {
-			t.Fatalf("error = %v, want nil", err)
-		}
-		if p, _ := actor.Principal(); p.User == nil || p.User.Role != access.RoleUser {
-			t.Errorf("actor of a key whose user was demoted = %+v, want RoleUser", p.User)
-		}
+		_, _, err := run(nil, access.KeyRef{ID: k.ID, UserID: demoted.ID}, access.RightUsers)
+		notCurrent("user_lost_the_right", err)
 	})
 	t.Run("disabled_user", func(t *testing.T) {
-		u := mustUser(t, f.mem, "disabled", access.RoleAdmin)
-		_, k := f.keyPrincipalFor(t, nil, u, time.Time{}, nil, usersScope)
+		u := mustUser(t, f.mem, "disabled", adminRights)
+		_, k := f.keyPrincipalFor(t, nil, u, time.Time{}, nil, access.RightUsers)
 		u.Enabled = false
 		if err := f.mem.UpdateUser(ctx, u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
-		_, _, err := run(nil, access.KeyRef{ID: k.ID, UserID: u.ID}, usersScope)
+		_, _, err := run(nil, access.KeyRef{ID: k.ID, UserID: u.ID}, access.RightUsers)
 		notCurrent("disabled_user", err)
 	})
 	t.Run("deleted_key", func(t *testing.T) {
-		u := mustUser(t, f.mem, "revoked", access.RoleAdmin)
-		_, k := f.keyPrincipalFor(t, nil, u, time.Time{}, nil, usersScope)
+		u := mustUser(t, f.mem, "revoked", adminRights)
+		_, k := f.keyPrincipalFor(t, nil, u, time.Time{}, nil, access.RightUsers)
 		if err := f.mem.DeleteAPIKey(ctx, access.KeyRef{ID: k.ID, UserID: u.ID}); err != nil {
 			t.Fatalf("DeleteAPIKey: %v", err)
 		}
-		_, _, err := run(nil, access.KeyRef{ID: k.ID, UserID: u.ID}, usersScope)
+		_, _, err := run(nil, access.KeyRef{ID: k.ID, UserID: u.ID}, access.RightUsers)
 		notCurrent("deleted_by_principal_ref", err)
-		_, _, err = run(nil, access.KeyRef{ID: k.ID}, usersScope)
+		_, _, err = run(nil, access.KeyRef{ID: k.ID}, access.RightUsers)
 		notCurrent("deleted_by_issuer_ref", err)
 	})
 }
@@ -167,7 +161,7 @@ func TestAttribute(t *testing.T) {
 	at := time.Now().Add(-time.Hour).Truncate(time.Millisecond)
 	f := newFixture(t, options{edit: func(c *account.Config) { c.Now = func() time.Time { return at } }})
 	ctx := t.Context()
-	u := mustUser(t, f.mem, "target", access.RoleUser)
+	u := mustUser(t, f.mem, "target", userRights)
 	key := &access.Key{ID: 7, UserID: u.ID, LineageIDs: []int64{3, 7}}
 	records := func() []access.KeyAttribution {
 		t.Helper()
@@ -211,24 +205,5 @@ func TestAttribute(t *testing.T) {
 	got = records()
 	if len(got) != 2 || !slices.Equal(got[0].KeyLineage, first.KeyLineage) || got[0].Action != first.Action || !slices.Equal(got[1].KeyLineage, []int64{99, 7}) {
 		t.Errorf("records after a second call = %+v, want the first unchanged and a second with [99 7]", got)
-	}
-}
-
-func TestRequireUserTarget(t *testing.T) {
-	t.Parallel()
-	if err := account.RequireUserTarget(account.OpSetRole, access.RoleUser, access.RoleUser); err != nil {
-		t.Errorf("RequireUserTarget(user, user) = %v, want nil", err)
-	}
-	for name, roles := range map[string][]access.Role{
-		"admin":       {access.RoleAdmin},
-		"app_defined": {"auditor"},
-		"empty":       {""},
-		"second_role": {access.RoleUser, access.RoleAdmin},
-	} {
-		err := account.RequireUserTarget(account.OpSetRole, roles...)
-		var pe *account.PolicyError
-		if !errors.As(err, &pe) || pe.Reason != "admin_target" || pe.Op != account.OpSetRole {
-			t.Errorf("%s: RequireUserTarget = %v, want *PolicyError{set_role, admin_target}", name, err)
-		}
 	}
 }

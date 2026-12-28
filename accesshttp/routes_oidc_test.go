@@ -29,7 +29,7 @@ func linkedAlice(t *testing.T, o envOptions) (*env, *accesstest.IdP) {
 	t.Helper()
 	e := newEnv(t, o)
 	idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 	return e, idp
 }
@@ -426,7 +426,7 @@ func TestFlowSealerAcrossRebuild(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	sealer := access.NewEphemeralSealer()
 	idp := e.useIdP(t, accesstest.IdPOptions{}, sealer)
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 	for _, tc := range []struct {
 		name   string
@@ -502,7 +502,7 @@ func TestNotLinkedIdenticalShape(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 		if nameExists {
-			e.createUser(t, accesstest.DefaultIdPEmail, access.RoleUser)
+			e.createUser(t, accesstest.DefaultIdPEmail, userRights)
 		}
 		w := e.signInFlow(t, newBrowser(t), idp, "")
 		value := regexp.MustCompile(`^([^=]+)=([^;]*)`)
@@ -624,7 +624,7 @@ func TestPendingTooLarge(t *testing.T) {
 			e := newEnv(t, envOptions{})
 			idp := e.useIdP(t, accesstest.IdPOptions{PreferredUsername: &hint, EmailVerified: false}, nil)
 			if exists {
-				e.createUser(t, accesstest.DefaultIdPEmail, access.RoleUser)
+				e.createUser(t, accesstest.DefaultIdPEmail, userRights)
 			}
 			w := e.signInFlow(t, newBrowser(t), idp, "")
 			if loc := location(t, w); loc != "/signin?auth_error=auth_oidc_failed" {

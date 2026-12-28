@@ -25,48 +25,43 @@ func requireNoStore(t *testing.T, what string, w *httptest.ResponseRecorder) {
 }
 
 // TestNoStoreEverywhere runs over every route: every census cell,
-// every boundary case and every sentinel its account call can answer, under
-// the key scopes all empty and all set, and a success through each way a
+// every boundary case and every sentinel its account call can answer; and a success through each way a
 // route writes one (a JSON body, a show-once body, no body and a redirect)
 // answer with Cache-Control: no-store.
 func TestNoStoreEverywhere(t *testing.T) {
-	for _, set := range []bool{false, true} {
-		t.Run(scopeLabel(set), func(t *testing.T) {
-			c, bypass := newCensus(t, set, false), newCensus(t, set, true)
-			for i, rt := range c.h.Routes() {
-				t.Run(rt.Name, func(t *testing.T) {
-					for _, cc := range []*census{c, bypass} {
-						brt := cc.h.Routes()[i]
-						for j := range cc.principals {
-							p := &cc.principals[j]
-							cc.stub.Store(true)
-							w, _, _ := cc.serve(t, brt, p, censusBody(t, brt))
-							cc.stub.Store(false)
-							requireNoStore(t, p.name, w)
-						}
-					}
-					for _, bc := range c.boundaryCases(t, rt) {
-						_, brt, r := bc.build(t)
-						requireNoStore(t, bc.name, do(brt, r))
-					}
-					pass := c.passing(t, rt)
-					c.stub.Store(true)
-					defer c.stub.Store(false)
-					defer c.fault.Store(nil)
-					for _, sentinel := range accountSentinels {
-						c.fault.Store(&sentinel.err)
-						r := requestFor(rt, censusPathValue(t, rt), censusBody(t, rt))
-						pass.send(r)
-						requireNoStore(t, sentinel.name, do(rt, r))
-					}
-				})
+	c, bypass := newCensus(t, false), newCensus(t, true)
+	for i, rt := range c.h.Routes() {
+		t.Run(rt.Name, func(t *testing.T) {
+			for _, cc := range []*census{c, bypass} {
+				brt := cc.h.Routes()[i]
+				for j := range cc.principals {
+					p := &cc.principals[j]
+					cc.stub.Store(true)
+					w, _, _ := cc.serve(t, brt, p, censusBody(t, brt))
+					cc.stub.Store(false)
+					requireNoStore(t, p.name, w)
+				}
+			}
+			for _, bc := range c.boundaryCases(t, rt) {
+				_, brt, r := bc.build(t)
+				requireNoStore(t, bc.name, do(brt, r))
+			}
+			pass := c.passing(t, rt)
+			c.stub.Store(true)
+			defer c.stub.Store(false)
+			defer c.fault.Store(nil)
+			for _, sentinel := range accountSentinels {
+				c.fault.Store(&sentinel.err)
+				r := requestFor(rt, censusPathValue(t, rt), censusBody(t, rt))
+				pass.send(r)
+				requireNoStore(t, sentinel.name, do(rt, r))
 			}
 		})
 	}
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, "alice@home", access.RoleAdmin)
+		e.createUser(t, "alice@home", adminRights)
 		e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 		for _, tc := range []struct {
 			serve  func(t *testing.T) *httptest.ResponseRecorder
@@ -82,7 +77,7 @@ func TestNoStoreEverywhere(t *testing.T) {
 			}},
 			{name: "authKeyCreate", status: http.StatusCreated, serve: func(t *testing.T) *httptest.ResponseRecorder {
 				rt := e.route(t, "authKeyCreate")
-				return do(rt, request(rt, jsonBody(t, NewKeyRequest{Label: "k", Scopes: []string{}}), e.sessionCookie(t, "alice@home")))
+				return do(rt, request(rt, jsonBody(t, NewKeyRequest{Label: "k", Rights: plainRights}), e.sessionCookie(t, "alice@home")))
 			}},
 			{name: "authLogout", status: http.StatusNoContent, serve: func(t *testing.T) *httptest.ResponseRecorder {
 				rt := e.route(t, "authLogout")
@@ -122,7 +117,7 @@ func (c *countingAccount) RemovePassword(ctx context.Context, cl account.Client,
 func TestCrossOriginRefused(t *testing.T) {
 	counting := &countingAccount{}
 	e := newEnv(t, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { counting.accountAPI = s; return counting }})
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	session := e.sessionCookie(t, "alice@home")
 	cases := []struct {
 		name, route, body string

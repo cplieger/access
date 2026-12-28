@@ -59,7 +59,7 @@ func newJSONFuzz(tb testing.TB) *jsonFuzz {
 			c.Logger = slog.New(slog.DiscardHandler)
 		},
 	})
-	z.e.createUser(tb, "root@home", access.RoleAdmin)
+	z.e.createUser(tb, "root@home", adminRights)
 	for _, rt := range z.e.h.Routes() {
 		if specNamed(tb, rt.Name).request != nil {
 			z.routes = append(z.routes, rt)

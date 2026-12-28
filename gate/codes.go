@@ -19,12 +19,10 @@ func Codes(r Route) []errcode.Code {
 		can = append(can, access.CodePersonRequired)
 	case Key:
 		can = append(can, access.CodeKeyRequired)
-		if r.Scope != "" {
-			can = append(can, access.CodeScopeRequired)
-		}
-	case Scoped:
-		can = append(can, access.CodeScopeRequired, access.CodeForbidden)
 	default:
+	}
+	if r.Right != "" {
+		can = append(can, access.CodeRightRequired)
 	}
 	if crossChecked(&r) {
 		can = append(can, access.CodeCrossOrigin)

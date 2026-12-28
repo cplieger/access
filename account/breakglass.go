@@ -239,6 +239,14 @@ func (s *Service) logNoPath(r opRules) {
 	}
 }
 
+// logRetiredRights is New's one WARN while r gives a right the app's list no
+// longer has, which then counts for nothing.
+func (s *Service) logRetiredRights(r opRules) {
+	if err := s.checkRuleNames(&r.Rules); err != nil {
+		s.logger().Warn("account: the rules give a right that Config.Rights does not list, so nobody gets it; change the rules", "error", err)
+	}
+}
+
 // breakGlassField is the Rules field whose change from cur to next can
 // take the break-glass path: the first of RequireSecondFactor,
 // DisablePasswordLogin and DisableTOTP that next turns on, else

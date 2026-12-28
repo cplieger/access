@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/rightlist"
 	"github.com/cplieger/access/internal/scopetoken"
 )
 
@@ -42,7 +44,7 @@ func checkTable(cfg *Config, routes []Route, handlers map[string]http.Handler) e
 		} else {
 			patterns[pattern] = true
 		}
-		errs = append(errs, checkRoute(rt)...)
+		errs = append(errs, checkRoute(cfg.Authenticator, rt)...)
 		if handlers[rt.Name] == nil {
 			errs = append(errs, fmt.Errorf("gate: New: route %q has no handler", rt.Name))
 		}
@@ -61,7 +63,7 @@ func checkTable(cfg *Config, routes []Route, handlers map[string]http.Handler) e
 }
 
 // checkRoute returns every way rt breaks Route's rules.
-func checkRoute(rt *Route) []error {
+func checkRoute(authn *access.Authenticator, rt *Route) []error {
 	var errs []error
 	bad := func(format string, args ...any) {
 		errs = append(errs, fmt.Errorf("gate: New: route %q: "+format, append([]any{rt.Name}, args...)...))
@@ -76,20 +78,20 @@ func checkRoute(rt *Route) []error {
 		bad("path %q does not start with \"/\", is not clean, ends in \"/\", holds {$} below the root, or has a segment that does not percent-decode or decodes to \".\", \"..\" or text holding \"/\" or \"\\\"", rt.Path)
 	}
 	switch rt.Class {
-	case Public, Session:
-		if rt.Scope != "" {
-			bad("a Public or Session route takes no scope")
+	case Public:
+		if rt.Right != "" {
+			bad("a Public route asks for no right")
 		}
-	case Scoped:
-		if rt.Scope == "" {
-			bad("a Scoped route needs a scope")
-		}
-	case Key:
+	case Session, Key, Either:
 	default:
-		bad("class %d is not Public, Session, Key or Scoped", rt.Class)
+		bad("class %d is not Public, Session, Key or Either", rt.Class)
 	}
-	if rt.Scope != "" && !scopetoken.Valid(rt.Scope) {
-		bad("scope %q is not one RFC 6750 scope-token", rt.Scope)
+	switch {
+	case rt.Right == "":
+	case !scopetoken.Valid(rt.Right):
+		bad("right %q is not one RFC 6750 scope-token", rt.Right)
+	case authn != nil && !rightlist.Known(authn, rt.Right):
+		bad("right %q is not in account.Config.Rights", rt.Right)
 	}
 	if rt.Passive && rt.Class == Public {
 		bad("Passive on a Public route, which authenticates nothing")
@@ -133,7 +135,7 @@ func canonical(p string) bool {
 // crossChecked reports whether rt runs the cross-origin check: an unsafe
 // method on a class that admits a session.
 func crossChecked(rt *Route) bool {
-	return rt.Method != http.MethodGet && (rt.Class == Session || rt.Class == Scoped)
+	return rt.Method != http.MethodGet && (rt.Class == Session || rt.Class == Either)
 }
 
 // tableMethods is the methods routes use, in allowOrder.

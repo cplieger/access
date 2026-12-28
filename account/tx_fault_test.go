@@ -174,11 +174,11 @@ func burden(t *testing.T, w *opWorld, u *access.User) {
 	lockBoth(t, w, u)
 }
 
-// usersKey is a key of root's carrying both permission scopes, minted
+// usersKey is a key of root's carrying both permission rights, minted
 // out of band, with its principal.
 func (w *opWorld) usersKey(t *testing.T) minted {
 	t.Helper()
-	return w.mint(t, account.OutOfBand("socket"), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers, scopeKeys}})
+	return w.mint(t, account.OutOfBand("socket"), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
 }
 
 func (w *opWorld) attributionsOf(t *testing.T, userID int64) []access.AttributionAction {
@@ -223,7 +223,7 @@ func txScenarios() []txScenario {
 			}
 		}
 	}
-	scoped := worldOptions{scoped: true}
+	scoped := worldOptions{}
 	revokingKeys := worldOptions{rules: func(r *account.Rules) { r.RevokeKeysOnCredentialChange = true }}
 	return []txScenario{
 		{name: "setup_password", world: worldOptions{empty: true}, prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
@@ -232,13 +232,13 @@ func txScenarios() []txScenario {
 					return err
 				}, func(t *testing.T) {
 					u, found, err := w.mem.UserByUsername(t.Context(), "owner@home")
-					if err != nil || !found || u.Role != access.RoleAdmin || len(sessionsOf(t, w.mem, u.ID)) != 1 {
+					if err != nil || !found || !u.May(access.RightUsers) || len(sessionsOf(t, w.mem, u.ID)) != 1 {
 						t.Errorf("owner = %+v, %t, %v; want an admin with one session", u, found, err)
 					}
 				}
 		}},
 		{name: "invite_acceptance", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
-			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -291,12 +291,12 @@ func txScenarios() []txScenario {
 			putSession(t, w.mem, liveSession(t, w.alice))
 			w.storedKey(t, w.alice, "read")
 			return func(ctx context.Context) error {
-					_, err := w.svc.UpdateUser(ctx, p, w.alice.ID, account.UserChange{Role: new(access.RoleAdmin), Enabled: new(false)})
+					_, err := w.svc.UpdateUser(ctx, p, w.alice.ID, account.UserChange{Rights: new(adminRights), Enabled: new(false)})
 					return err
 				}, func(t *testing.T) {
 					u := storedUser(t, w.mem, w.alice.ID)
-					if u.Role != access.RoleAdmin || u.Enabled || len(sessionsOf(t, w.mem, u.ID)) != 0 || len(keysOf(t, w.mem, u.ID)) != 0 {
-						t.Errorf("alice = %s, enabled %t, with sessions or keys left", u.Role, u.Enabled)
+					if !u.May(access.RightUsers) || u.Enabled || len(sessionsOf(t, w.mem, u.ID)) != 0 || len(keysOf(t, w.mem, u.ID)) != 0 {
+						t.Errorf("alice = %s, enabled %t, with sessions or keys left", u.Rights, u.Enabled)
 					}
 				}
 		}},
@@ -315,7 +315,7 @@ func txScenarios() []txScenario {
 			p := w.recent(t, w.root)
 			before := storedSession(t, w.mem, w.root.ID, p.SessionID)
 			return func(ctx context.Context) error {
-					_, err := w.svc.CreateAPIKey(ctx, account.As(p), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
+					_, err := w.svc.CreateAPIKey(ctx, account.As(p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: []string{"read"}})
 					return err
 				}, func(t *testing.T) {
 					after := storedSession(t, w.mem, w.root.ID, p.SessionID)
@@ -326,11 +326,11 @@ func txScenarios() []txScenario {
 		}},
 		{name: "revoke_api_key_subtree", world: scoped, prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			parent := w.usersKey(t)
-			child := w.mint(t, account.As(parent.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
-			if _, err := w.svc.CreateInvite(t.Context(), child.p, account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0); err != nil {
+			child := w.mint(t, account.As(parent.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
+			if _, err := w.svc.CreateInvite(t.Context(), child.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0); err != nil {
 				t.Fatalf("CreateInvite from the child = %v", err)
 			}
-			if _, err := w.svc.CreateInvite(t.Context(), parent.p, account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0); err != nil {
+			if _, err := w.svc.CreateInvite(t.Context(), parent.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0); err != nil {
 				t.Fatalf("CreateInvite from the parent = %v", err)
 			}
 			p := w.recent(t, w.root)
@@ -343,7 +343,7 @@ func txScenarios() []txScenario {
 				}
 		}},
 		{name: "key_issued_invite_acceptance", world: scoped, prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
-			inv, err := w.svc.CreateInvite(t.Context(), w.usersKey(t).p, account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.usersKey(t).p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite from the key = %v", err)
 			}
@@ -359,7 +359,7 @@ func txScenarios() []txScenario {
 		{name: "key_create_user", world: scoped, prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			k := w.usersKey(t)
 			return func(ctx context.Context) error {
-					_, err := w.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "made@home"})
+					_, err := w.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "made@home", Rights: plainRights})
 					return err
 				}, func(t *testing.T) {
 					u, found, _ := w.mem.UserByUsername(t.Context(), "made@home")

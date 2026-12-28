@@ -7,7 +7,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
@@ -52,7 +51,7 @@ func TestPassiveRoutes(t *testing.T) {
 			var writes atomic.Int64
 			e := newEnv(t, activityCounting(&writes))
 			e.useIdP(t, accesstest.IdPOptions{}, nil)
-			e.createUser(t, "alice@home", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			b := newBrowser(t, e.sessionCookie(t, "alice@home"))
 			e.notLinkedIn(t, b)
 			r := b.with(request(e.route(t, tc.name), ""))

@@ -10,10 +10,10 @@ import (
 
 // policyUsers are the stored users the policy tables decide over.
 var (
-	adminA = access.User{ID: 1, Username: "a@home", Role: access.RoleAdmin, Enabled: true, Owner: true, PasswordHash: access.NewHash("$argon2id$a")}
-	adminB = access.User{ID: 2, Username: "b@home", Role: access.RoleAdmin, Enabled: true}
-	userU  = access.User{ID: 3, Username: "u@home", Role: access.RoleUser, Enabled: true}
-	userV  = access.User{ID: 4, Username: "v@home", Role: access.RoleUser, Enabled: false}
+	adminA = access.User{ID: 1, Username: "a@home", Rights: adminRights, Enabled: true, Owner: true, PasswordHash: access.NewHash("$argon2id$a")}
+	adminB = access.User{ID: 2, Username: "b@home", Rights: adminRights, Enabled: true}
+	userU  = access.User{ID: 3, Username: "u@home", Rights: userRights, Enabled: true}
+	userV  = access.User{ID: 4, Username: "v@home", Rights: userRights, Enabled: false}
 )
 
 // actorKinds are the kinds of actor every operation is tried with.
@@ -33,7 +33,7 @@ type policyRow struct {
 	op      account.Operation
 	via     account.CreateVia
 	target  *access.User
-	role    access.Role
+	rights  []string
 	enabled bool
 }
 
@@ -51,7 +51,7 @@ func runPolicyTable(t *testing.T, p account.Policy, rows []policyRow) {
 	users := []access.User{adminA, adminB, userU, userV}
 	for _, r := range rows {
 		for kind, actor := range actorKinds() {
-			d := account.Decision{Op: r.op, Via: r.via, Actor: actor, Target: r.target, Role: r.role, Enabled: r.enabled, Users: users}
+			d := account.Decision{Op: r.op, Via: r.via, Actor: actor, Target: r.target, Rights: r.rights, Enabled: r.enabled, Users: users}
 			err := p.Authorize(t.Context(), d)
 			want := r.allowed[kind]
 			switch {
@@ -69,24 +69,24 @@ func isPolicyRefusal(err error, op account.Operation) bool {
 	return errors.As(err, &pe) && pe.Op == op && pe.Reason != "" && errors.Is(err, account.ErrPolicyRefused)
 }
 
-func TestRolePolicyTable(t *testing.T) {
+func TestRightsPolicyTable(t *testing.T) {
 	t.Parallel()
 	adminOnly := map[string]bool{"admin": true}
 	adminOrOOB := map[string]bool{"admin": true, "out_of_band": true}
 	zeroOnly := map[string]bool{"zero": true}
 	rows := []policyRow{
-		{op: account.OpCreateUser, via: account.ViaActor, role: access.RoleUser, allowed: adminOrOOB},
-		{op: account.OpCreateUser, via: account.ViaActor, role: access.RoleAdmin, allowed: adminOrOOB},
-		{op: account.OpCreateUser, via: account.ViaSetup, role: access.RoleAdmin, allowed: zeroOnly},
-		{op: account.OpCreateUser, via: account.ViaInvite, role: access.RoleUser, allowed: zeroOnly},
-		{op: account.OpCreateUser, via: account.ViaProvisioning, role: access.RoleUser, allowed: zeroOnly},
-		{op: account.OpCreateUser, via: "unknown", role: access.RoleUser},
+		{op: account.OpCreateUser, via: account.ViaActor, rights: userRights, allowed: adminOrOOB},
+		{op: account.OpCreateUser, via: account.ViaActor, rights: adminRights, allowed: adminOrOOB},
+		{op: account.OpCreateUser, via: account.ViaSetup, rights: adminRights, allowed: zeroOnly},
+		{op: account.OpCreateUser, via: account.ViaInvite, rights: userRights, allowed: zeroOnly},
+		{op: account.OpCreateUser, via: account.ViaProvisioning, rights: userRights, allowed: zeroOnly},
+		{op: account.OpCreateUser, via: "unknown", rights: userRights},
 		{op: account.OpDeleteUser, target: new(userU), allowed: adminOnly},
 		{op: account.OpDeleteUser, allowed: adminOnly},
-		{op: account.OpSetRole, target: new(userU), role: access.RoleAdmin, allowed: adminOnly},
+		{op: account.OpSetRights, target: new(userU), rights: adminRights, allowed: adminOnly},
 		{op: account.OpSetEnabled, target: new(userU), enabled: false, allowed: adminOnly},
 		{op: account.OpSetEnabled, target: new(userV), enabled: true, allowed: adminOnly},
-		{op: account.OpInvite, role: access.RoleUser, allowed: adminOnly},
+		{op: account.OpInvite, rights: userRights, allowed: adminOnly},
 		{op: account.OpListUsers, allowed: adminOnly},
 		{op: account.OpManageAllKeys, allowed: adminOrOOB},
 		{op: account.OpCreateKeyFor, target: new(userU), allowed: map[string]bool{"out_of_band": true}},
@@ -100,21 +100,33 @@ func TestRolePolicyTable(t *testing.T) {
 	}
 	t.Run("operations", func(t *testing.T) {
 		t.Parallel()
-		runPolicyTable(t, account.RolePolicy{}, rows)
+		runPolicyTable(t, account.RightsPolicy{}, rows)
 	})
-	t.Run("keys_admin_only", func(t *testing.T) {
+	t.Run("without_api_keys", func(t *testing.T) {
 		t.Parallel()
-		runPolicyTable(t, account.RolePolicy{KeysAdminOnly: true}, []policyRow{
-			{op: account.OpCreateOwnKey, allowed: adminOnly},
-			{op: account.OpRotateKey, target: new(userU), allowed: map[string]bool{"out_of_band": true}},
-			{op: account.OpRotateKey, target: new(adminA), allowed: adminOrOOB},
-		})
+		plain := access.User{ID: userU.ID, Rights: plainRights, Enabled: true}
+		actor := account.As(access.Principal{User: &plain, Method: access.MethodPassword})
+		for _, op := range []account.Operation{account.OpCreateOwnKey, account.OpRotateKey} {
+			err := (account.RightsPolicy{}).Authorize(t.Context(), account.Decision{Op: op, Actor: actor, Target: &plain})
+			if pe, ok := errors.AsType[*account.PolicyError](err); !ok || pe.Reason != account.ReasonRightRequired || pe.Right != access.RightAPIKeys {
+				t.Errorf("%s without api_keys = %v, want right_required naming it", op, err)
+			}
+		}
+	})
+	// A key acts with its own rights only, whatever its user may.
+	t.Run("key_without_users", func(t *testing.T) {
+		t.Parallel()
+		a := adminA
+		key := account.As(access.Principal{User: &a, Method: access.MethodAPIKey, KeyID: 7, Rights: []string{"read"}})
+		if err := (account.RightsPolicy{}).Authorize(t.Context(), account.Decision{Op: account.OpListUsers, Actor: key}); !isPolicyRefusal(err, account.OpListUsers) {
+			t.Errorf("list_users by a key without users = %v, want refused", err)
+		}
 	})
 	t.Run("rotate_key_disabled_user", func(t *testing.T) {
 		t.Parallel()
 		v := userV
 		d := account.Decision{Op: account.OpRotateKey, Actor: account.As(access.Principal{User: &v, Method: access.MethodPassword}), Target: new(userV)}
-		if err := (account.RolePolicy{}).Authorize(t.Context(), d); !isPolicyRefusal(err, account.OpRotateKey) {
+		if err := (account.RightsPolicy{}).Authorize(t.Context(), d); !isPolicyRefusal(err, account.OpRotateKey) {
 			t.Errorf("a disabled user's rotate_key of its own key = %v, want refused", err)
 		}
 	})
@@ -123,7 +135,7 @@ func TestRolePolicyTable(t *testing.T) {
 		a := adminA
 		a.Enabled = false
 		d := account.Decision{Op: account.OpListUsers, Actor: account.As(access.Principal{User: &a, Method: access.MethodAPIKey})}
-		if err := (account.RolePolicy{}).Authorize(t.Context(), d); !isPolicyRefusal(err, account.OpListUsers) {
+		if err := (account.RightsPolicy{}).Authorize(t.Context(), d); !isPolicyRefusal(err, account.OpListUsers) {
 			t.Errorf("a disabled admin's list_users = %v, want refused", err)
 		}
 	})
@@ -141,15 +153,15 @@ func TestRolePolicyTable(t *testing.T) {
 		}{
 			{name: "delete_other_admin", d: account.Decision{Op: account.OpDeleteUser, Actor: actorA, Target: &b, Users: []access.User{a, b, u}}},
 			{name: "delete_self", reason: "self_delete", d: account.Decision{Op: account.OpDeleteUser, Actor: actorA, Target: &a, Users: []access.User{a, b, u}}},
-			{name: "demote_other_admin", d: account.Decision{Op: account.OpSetRole, Role: access.RoleUser, Actor: actorA, Target: &b, Users: []access.User{a, b}}},
-			{name: "promote_keeps_admin", d: account.Decision{Op: account.OpSetRole, Role: access.RoleAdmin, Actor: actorA, Target: &a, Users: []access.User{a, u}}},
+			{name: "demote_other_admin", d: account.Decision{Op: account.OpSetRights, Rights: userRights, Actor: actorA, Target: &b, Users: []access.User{a, b}}},
+			{name: "promote_keeps_admin", d: account.Decision{Op: account.OpSetRights, Rights: adminRights, Actor: actorA, Target: &a, Users: []access.User{a, u}}},
 			{name: "disable_admin_two_left", d: account.Decision{Op: account.OpSetEnabled, Enabled: false, Actor: actorA, Target: &b, Users: []access.User{a, b}}},
 			// Owners replace the last-admin rule, so the Policy
 			// alone no longer keeps an enabled admin.
-			{name: "demote_last_admin", d: account.Decision{Op: account.OpSetRole, Role: access.RoleUser, Actor: actorA, Target: &a, Users: []access.User{a, bDisabled, u}}},
-			{name: "user_actor", reason: "not_admin", d: account.Decision{Op: account.OpSetEnabled, Enabled: false, Actor: actorU, Target: &b, Users: []access.User{a, b, u}}},
+			{name: "demote_last_admin", d: account.Decision{Op: account.OpSetRights, Rights: userRights, Actor: actorA, Target: &a, Users: []access.User{a, bDisabled, u}}},
+			{name: "user_actor", reason: account.ReasonRightRequired, d: account.Decision{Op: account.OpSetEnabled, Enabled: false, Actor: actorU, Target: &b, Users: []access.User{a, b, u}}},
 		} {
-			err := (account.RolePolicy{}).Authorize(t.Context(), tc.d)
+			err := (account.RightsPolicy{}).Authorize(t.Context(), tc.d)
 			var pe *account.PolicyError
 			switch {
 			case tc.reason == "" && err != nil:
@@ -165,12 +177,12 @@ func TestSingleOwnerPolicyTable(t *testing.T) {
 	t.Parallel()
 	ownerOnly := map[string]bool{"admin": true}
 	rows := []policyRow{
-		{op: account.OpCreateUser, via: account.ViaSetup, role: access.RoleAdmin, allowed: map[string]bool{"zero": true}},
-		{op: account.OpCreateUser, via: account.ViaActor, role: access.RoleUser},
-		{op: account.OpCreateUser, via: account.ViaInvite, role: access.RoleUser},
-		{op: account.OpCreateUser, via: account.ViaProvisioning, role: access.RoleUser},
-		{op: account.OpInvite, role: access.RoleUser},
-		{op: account.OpSetRole, target: new(userU), role: access.RoleAdmin},
+		{op: account.OpCreateUser, via: account.ViaSetup, rights: adminRights, allowed: map[string]bool{"zero": true}},
+		{op: account.OpCreateUser, via: account.ViaActor, rights: userRights},
+		{op: account.OpCreateUser, via: account.ViaInvite, rights: userRights},
+		{op: account.OpCreateUser, via: account.ViaProvisioning, rights: userRights},
+		{op: account.OpInvite, rights: userRights},
+		{op: account.OpSetRights, target: new(userU), rights: adminRights},
 		{op: account.OpDeleteUser, target: new(userU)},
 		{op: account.OpSetEnabled, target: new(userU)},
 		{op: account.OpCreateOwnKey, allowed: ownerOnly},

@@ -38,7 +38,7 @@ func anonymousCalls() map[string]anonymousCall {
 			return rec, err
 		},
 		"AcceptInviteOIDCBegin": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
-			_, rec, err := inviteBegin(t, f.svc, c, storeInvite(t, f.mem, access.RoleUser, nil))
+			_, rec, err := inviteBegin(t, f.svc, c, storeInvite(t, f.mem, userRights, nil))
 			return rec, err
 		},
 		"OIDCFinish": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
@@ -165,7 +165,7 @@ func TestOIDCSessionStartAdmission(t *testing.T) {
 	world := func(t *testing.T, provider *oidc.Provider) (*fixture, *ratelimit.Limiter, access.Principal) {
 		t.Helper()
 		f, limiter := admitFixture(t, provider)
-		u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+		u := mustUser(t, f.mem, "alice@home", userRights)
 		linkIdentity(t, f.mem, u, rig.identity())
 		return f, limiter, f.sessionPrincipal(t, u, time.Now())
 	}
@@ -259,7 +259,7 @@ func TestOIDCSessionStartAdmission(t *testing.T) {
 	t.Run("stale_session", func(t *testing.T) {
 		t.Parallel()
 		f, _ := admitFixture(t, rig.provider)
-		alice := mustUser(t, f.mem, "alice@home", access.RoleUser)
+		alice := mustUser(t, f.mem, "alice@home", userRights)
 		linkIdentity(t, f.mem, alice, rig.identity())
 		stale := f.sessionPrincipal(t, alice, time.Now().Add(-time.Hour))
 		calls := sessionCalls()
@@ -370,7 +370,7 @@ func TestOIDCFinishFailureRedirect(t *testing.T) {
 			return cb
 		}},
 		{name: "invite_spent", is: is(access.ErrTokenInvalid), arrange: func(t *testing.T, f *oidcFixture, _ *access.User) callback {
-			token := storeInvite(t, f.mem, access.RoleUser, nil)
+			token := storeInvite(t, f.mem, userRights, nil)
 			cb := f.rig.inviteFlow(t, f.svc, token)
 			if _, found, err := f.mem.ConsumeOneTimeToken(t.Context(), tokenHashOf(token), time.Now()); err != nil || !found {
 				t.Fatalf("ConsumeOneTimeToken = %t, %v", found, err)

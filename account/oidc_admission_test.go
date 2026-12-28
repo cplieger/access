@@ -32,7 +32,7 @@ func staffAdmission(r *account.Rules) {
 func TestOIDCIdentityIsIssuerAndSubject(t *testing.T) {
 	t.Parallel()
 	for _, prov := range []bool{false, true} {
-		rules := rulesWith(func(r *account.Rules) { r.Provisioning.Enabled = prov })
+		rules := rulesWith(func(r *account.Rules) { r.Provisioning.Enabled, r.Provisioning.Rights = prov, userRights })
 		suffix := map[bool]string{false: "_provisioning_off", true: "_provisioning_on"}[prov]
 		// Vaultwarden GHSA-6x5c-84vm-5j56: an email match bound an existing
 		// account, verified or not.
@@ -139,7 +139,7 @@ func TestOIDCAdmission(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: rulesWith(func(r *account.Rules) {
 			staffAdmission(r)
-			r.Provisioning.Enabled = true
+			r.Provisioning.Enabled, r.Provisioning.Rights = true, userRights
 		})})
 		mustOwner(t, f.mem, "owner@home")
 		cb := f.signInFlow(t)

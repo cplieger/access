@@ -47,9 +47,9 @@ func TestDecodeStrict(t *testing.T) {
 		})
 	}
 	t.Run("nested_type_mismatch_names_every_item", func(t *testing.T) {
-		_, err := decodeBody[NewKeyRequest](t, "application/json", `{"label":"k","scopes":["read",1,"write",true]}`)
-		if got := refusalOf(err); got != "invalid_body  scopes[1]:malformed scopes[3]:malformed" {
-			t.Errorf("decode = %q, want scopes[1] and scopes[3] malformed", got)
+		_, err := decodeBody[NewKeyRequest](t, "application/json", `{"label":"k","rights":["read",1,"write",true]}`)
+		if got := refusalOf(err); got != "invalid_body  rights[1]:malformed rights[3]:malformed" {
+			t.Errorf("decode = %q, want rights[1] and rights[3] malformed", got)
 		}
 	})
 	t.Run("charset_parameter", func(t *testing.T) {
@@ -80,7 +80,7 @@ func TestDecodeStrict(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(map[string]string{"code": string(er.Code), "detail": er.Detail, "reason": er.Reason, "err": er.Err.Error()})
 			}
 		}})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		rt := e.route(t, "authLoginPassword")
 		w := do(rt, request(rt, `{"username":"alice@home","password":`+literal+`}`))
 		body.WriteString(w.Body.String())
@@ -157,7 +157,7 @@ func TestDecodeRefusesDuplicateMembers(t *testing.T) {
 	}
 	t.Run("mounted", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		for _, tc := range []struct {
 			route, body string
 			cookie      bool

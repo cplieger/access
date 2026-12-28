@@ -14,7 +14,7 @@ func serveMe(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	c.answer(meResponse(&me))
+	c.answer(meResponse(h.acct.Rights(), &me))
 	return nil
 }
 
@@ -27,7 +27,7 @@ func serveProfile(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	c.answer(meResponse(&me))
+	c.answer(meResponse(h.acct.Rights(), &me))
 	return nil
 }
 
@@ -232,7 +232,7 @@ func serveKeys(h *Handler, c *call) error {
 	}
 	views, now := make([]KeyView, len(keys)), time.Now()
 	for i := range keys {
-		views[i] = keyView(&keys[i], "", now)
+		views[i] = keyView(&keys[i], h.acct.CountingRights(&keys[i], c.p.User), "", now)
 	}
 	c.answer(views)
 	return nil
@@ -245,7 +245,7 @@ func serveKeyCreate(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	in := account.NewKey{Label: req.Label, Scopes: req.Scopes, ExpiresIn: units(req.ExpiresInDays, 24*time.Hour)}
+	in := account.NewKey{Label: req.Label, Rights: req.Rights, ExpiresIn: units(req.ExpiresInDays, 24*time.Hour)}
 	created, err := h.acct.CreateAPIKey(c.r.Context(), account.As(c.p), c.p.User.ID, in)
 	if err != nil {
 		return err
@@ -254,7 +254,7 @@ func serveKeyCreate(h *Handler, c *call) error {
 		h.setIssued(c.w, created.Issued)
 	}
 	c.created(strconv.FormatInt(created.Key.ID, 10))
-	c.answer(KeyCreatedResponse{Key: created.Plaintext.Reveal(), Details: keyView(&created.Key, "", time.Now())})
+	c.answer(KeyCreatedResponse{Key: created.Plaintext.Reveal(), Details: keyView(&created.Key, h.acct.CountingRights(&created.Key, c.p.User), "", time.Now())})
 	return nil
 }
 
@@ -278,7 +278,7 @@ func serveKeyRotate(h *Handler, c *call) error {
 		return err
 	}
 	h.setIssued(c.w, rotated.Issued)
-	c.answer(KeyCreatedResponse{Key: rotated.Plaintext.Reveal(), Details: keyView(&rotated.Key, "", time.Now())})
+	c.answer(KeyCreatedResponse{Key: rotated.Plaintext.Reveal(), Details: keyView(&rotated.Key, h.acct.CountingRights(&rotated.Key, c.p.User), "", time.Now())})
 	return nil
 }
 

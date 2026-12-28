@@ -15,11 +15,9 @@ import (
 )
 
 // expectationsConfig is the configuration testdata/route-expectations.json
-// is read under: every key scope set, so every scoped route shows its key
-// class.
+// is read under.
 var expectationsConfig = DescriptorConfig{
 	Prefix: "/api/auth", OIDCPrefix: "/auth/oidc",
-	AdminScope: "admin", ManageUsersScope: "manage_users", CreateKeysScope: "create_keys",
 }
 
 // routeFaults is what d leaves undescribed: a generator writing an API
@@ -76,11 +74,9 @@ func routeFaults(d *Descriptor) []string {
 // for a write, what a resend does.
 func TestEveryRouteDescribed(t *testing.T) {
 	t.Parallel()
-	for _, dc := range scopeConfigs {
-		for _, d := range Descriptors(dc) {
-			for _, f := range routeFaults(&d) {
-				t.Errorf("%s: %s", d.Name, f)
-			}
+	for _, d := range Descriptors(expectationsConfig) {
+		for _, f := range routeFaults(&d) {
+			t.Errorf("%s: %s", d.Name, f)
 		}
 	}
 	t.Run("a_planted_gap_fails", func(t *testing.T) {
@@ -96,7 +92,7 @@ func TestEveryRouteDescribed(t *testing.T) {
 type routeExpectation struct {
 	Name       string      `json:"name"`
 	Class      Class       `json:"class"`
-	Scope      string      `json:"scope"`
+	Right      string      `json:"right"`
 	Resend     ResendClass `json:"resend"`
 	PersonOnly bool        `json:"person_only"`
 }
@@ -124,13 +120,13 @@ func TestRouteExpectations(t *testing.T) {
 	for _, d := range Descriptors(expectationsConfig) {
 		w, ok := want[d.Name]
 		if !ok {
-			t.Errorf("%s: no row in testdata/route-expectations.json; add one after reviewing its class, scope, person_only and resend", d.Name)
+			t.Errorf("%s: no row in testdata/route-expectations.json; add one after reviewing its class, right, person_only and resend", d.Name)
 			continue
 		}
 		delete(want, d.Name)
-		got := routeExpectation{Name: d.Name, Class: d.Class, Scope: d.Scope, Resend: d.Resend, PersonOnly: d.PersonOnly}
+		got := routeExpectation{Name: d.Name, Class: d.Class, Right: d.Right, Resend: d.Resend, PersonOnly: d.PersonOnly}
 		for field, pair := range map[string][2]any{
-			"class": {got.Class, w.Class}, "scope": {got.Scope, w.Scope},
+			"class": {got.Class, w.Class}, "right": {got.Right, w.Right},
 			"resend": {got.Resend, w.Resend}, "person_only": {got.PersonOnly, w.PersonOnly},
 		} {
 			if pair[0] != pair[1] {

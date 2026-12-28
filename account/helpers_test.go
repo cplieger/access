@@ -85,7 +85,7 @@ func newFixture(t testing.TB, o options) *fixture {
 	}
 	f.cfg = account.Config{
 		Store:         store,
-		Policy:        account.RolePolicy{},
+		Policy:        account.RightsPolicy{},
 		Authenticator: authn,
 		Hasher:        hasher,
 		Limiter:       limiter,
@@ -93,6 +93,7 @@ func newFixture(t testing.TB, o options) *fixture {
 		OnEvent:       f.events.record,
 		Logger:        logger,
 		FailureKey:    slices.Clone(testFailureKey),
+		Rights:        appRights,
 	}
 	if o.edit != nil {
 		o.edit(&f.cfg)
@@ -190,10 +191,38 @@ func recordText(r slog.Record) string {
 	return b.String()
 }
 
+// appRights is the app's list in these tests: two rights of its own beside
+// the shared ones that access itself asks for.
+var appRights = []account.Right{
+	{Name: access.RightView},
+	{Name: "read", Label: "Read reports", Allows: "Open the reports."},
+	{Name: "write", Label: "Write reports", Allows: "Change the reports."},
+	{Name: access.RightUsers},
+	{Name: access.RightAPIKeys},
+}
+
+// userRights are the rights of a user who manages nobody, and adminRights
+// every right but an owner's, in the list's order.
+var (
+	userRights  = []string{"read", "write", access.RightAPIKeys}
+	adminRights = []string{"read", "write", access.RightUsers, access.RightAPIKeys}
+)
+
+// plainRights are what a sign-up gives and what these tests invite and create
+// people with, and usersKey the rights of a key that may do so: it gives only
+// what it has.
+var (
+	plainRights = []string{"read", "write"}
+	usersKey    = []string{"read", "write", access.RightUsers}
+)
+
+// onlyUsers is what a change between userRights and adminRights gives or takes.
+var onlyUsers = []string{access.RightUsers}
+
 // mustUser stores a user.
-func mustUser(t *testing.T, s account.Store, name string, role access.Role) *access.User {
+func mustUser(t *testing.T, s account.Store, name string, rights []string) *access.User {
 	t.Helper()
-	u := &access.User{Username: name, Role: role, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
+	u := &access.User{Username: name, Rights: slices.Clone(rights), Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
 	if err := accesstest.Direct(s).CreateUser(t.Context(), u); err != nil {
 		t.Fatalf("CreateUser(%s): %v", name, err)
 	}
@@ -203,7 +232,7 @@ func mustUser(t *testing.T, s account.Store, name string, role access.Role) *acc
 // mustOwner stores an enabled admin carrying the owner flag.
 func mustOwner(t *testing.T, s account.Store, name string) *access.User {
 	t.Helper()
-	u := &access.User{Username: name, Role: access.RoleAdmin, Enabled: true, Owner: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
+	u := &access.User{Username: name, Rights: adminRights, Enabled: true, Owner: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
 	if err := accesstest.Direct(s).CreateUser(t.Context(), u); err != nil {
 		t.Fatalf("CreateUser(%s): %v", name, err)
 	}
@@ -276,15 +305,15 @@ func (f *fixture) plainPrincipalOf(t testing.TB, sess *access.Session) access.Pr
 	return p
 }
 
-// keyPrincipal stores a key of u carrying scopes and returns the principal
+// keyPrincipal stores a key of u carrying rights and returns the principal
 // the Authenticator grants for it.
-func (f *fixture) keyPrincipal(t *testing.T, u *access.User, scopes ...string) access.Principal {
+func (f *fixture) keyPrincipal(t *testing.T, u *access.User, rights ...string) access.Principal {
 	t.Helper()
-	p, _ := f.keyPrincipalFor(t, f.authn, u, time.Time{}, nil, scopes...)
+	p, _ := f.keyPrincipalFor(t, f.authn, u, time.Time{}, nil, rights...)
 	return p
 }
 
-func (f *fixture) keyPrincipalFor(t *testing.T, authn *access.Authenticator, u *access.User, expires time.Time, lineage []int64, scopes ...string) (access.Principal, access.Key) {
+func (f *fixture) keyPrincipalFor(t *testing.T, authn *access.Authenticator, u *access.User, expires time.Time, lineage []int64, rights ...string) (access.Principal, access.Key) {
 	t.Helper()
 	g, err := access.GenerateAPIKey("")
 	if err != nil {
@@ -292,7 +321,7 @@ func (f *fixture) keyPrincipalFor(t *testing.T, authn *access.Authenticator, u *
 	}
 	key := &access.Key{
 		UserID: u.ID, KeyHash: g.Hash, KeyPrefix: g.DisplayPrefix, KeySuffix: g.DisplaySuffix,
-		Scopes: scopes, CreatedAt: time.Now(), ExpiresAt: expires, LineageIDs: slices.Clone(lineage),
+		Rights: rights, CreatedAt: time.Now(), ExpiresAt: expires, LineageIDs: slices.Clone(lineage),
 	}
 	if err := f.mem.CreateAPIKey(t.Context(), key); err != nil {
 		t.Fatalf("CreateAPIKey: %v", err)
@@ -330,9 +359,9 @@ func (v customVerifier) Verify(context.Context, *http.Request) (access.Principal
 	return v.p, true, nil
 }
 
-func (f *fixture) customPrincipal(t *testing.T, method access.Method, keyID int64, scopes ...string) access.Principal {
+func (f *fixture) customPrincipal(t *testing.T, method access.Method, keyID int64, rights ...string) access.Principal {
 	t.Helper()
-	agent := access.Principal{User: &access.User{ID: 900, Username: "agent", Role: access.RoleAdmin, Enabled: true}, Method: method, KeyID: keyID, Scopes: scopes}
+	agent := access.Principal{User: &access.User{ID: 900, Username: "agent", Rights: adminRights, Enabled: true}, Method: method, KeyID: keyID, Rights: rights}
 	authn, err := access.New(f.mem, access.Config{Verifier: customVerifier{p: agent}})
 	if err != nil {
 		t.Fatalf("access.New(verifier): %v", err)

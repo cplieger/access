@@ -77,7 +77,7 @@
   },
   {
     "audience": "accounts",
-    "kind": "role_changed"
+    "kind": "rights_changed"
   },
   {
     "audience": "accounts",
@@ -133,7 +133,7 @@
   },
   {
     "audience": "accounts",
-    "kind": "role_synced"
+    "kind": "rights_synced"
   },
   {
     "audience": "own",

@@ -20,14 +20,13 @@ func TestExactOriginMounted(t *testing.T) {
 	const ipOrigin = "https://192.0.2.10:8443"
 	e := newEnv(t, envOptions{
 		rules: func(r *account.Rules) {
-			r.HTTPSOrigin, r.Origins, r.Scopes = ipOrigin, []string{testOrigin}, []string{scopeKeysName}
+			r.HTTPSOrigin, r.Origins = ipOrigin, []string{testOrigin}
 		},
-		edit: func(cfg *account.Config) { cfg.CreateKeysScope = scopeKeysName },
 	})
-	e.createUser(t, "alice@home", access.RoleUser)
-	e.createUser(t, "root@home", access.RoleAdmin)
+	e.createUser(t, "alice@home", userRights)
+	e.createUser(t, "root@home", adminRights)
 	cookie := e.sessionCookie(t, "alice@home")
-	key := e.mintKey(t, "root@home", account.NewKey{Label: "cli", Scopes: []string{scopeKeysName}})
+	key := e.mintKey(t, "root@home", account.NewKey{Label: "cli", Rights: []string{access.RightAPIKeys}})
 	type target struct {
 		route, path, body string
 		creds             func(*http.Request)

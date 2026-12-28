@@ -189,7 +189,7 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 			}},
 			{name: "owner_name", prep: func(t *testing.T, f *oidcFixture, alice *access.User, secret string) (string, string) {
 				u := storedUser(t, f.mem, alice.ID)
-				u.Role, u.Owner = access.RoleAdmin, true
+				u.Rights, u.Owner = adminRights, true
 				if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 					t.Fatalf("UpdateUser: %v", err)
 				}

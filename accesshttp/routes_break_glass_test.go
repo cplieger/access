@@ -18,15 +18,15 @@ func TestBreakGlassMounted(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		user   string
-		role   access.Role
+		rights []string
 		status int
 	}{
-		{name: "owner_refused", user: "root@home", role: access.RoleAdmin, status: http.StatusConflict},
-		{name: "non_owner_removes", user: "alice@home", role: access.RoleUser, status: http.StatusNoContent},
+		{name: "owner_refused", user: "root@home", rights: adminRights, status: http.StatusConflict},
+		{name: "non_owner_removes", user: "alice@home", rights: userRights, status: http.StatusNoContent},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t, passkeys)
-			e.createUser(t, tc.user, tc.role)
+			e.createUser(t, tc.user, tc.rights)
 			e.enrol(t, tc.user)
 			before := len(e.errs.all())
 			w := do(e.route(t, remove), e.post(t, remove, passwordRemoveBody(t, testPassword), e.sessionCookie(t, tc.user)))
@@ -56,7 +56,7 @@ func TestEnablingAnOwnerMounted(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	root := e.rootSession(t)
 	ann := e.user(t, "alice@home")
-	ann.Role, ann.Owner, ann.Enabled, ann.PasswordHash = access.RoleAdmin, true, false, access.Hash{}
+	ann.Rights, ann.Owner, ann.Enabled, ann.PasswordHash = adminRights, true, false, access.Hash{}
 	if err := e.mem.UpdateUser(t.Context(), ann); err != nil {
 		t.Fatalf("UpdateUser: %v", err)
 	}

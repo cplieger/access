@@ -19,7 +19,7 @@ func canonical(username string) string {
 func (h *Handler) signedIn(c *call, s account.SignedIn) {
 	h.setSignedIn(c, s)
 	h.auditSuccess(c, s.User, s.Session)
-	c.answer(signedInResponse(s))
+	c.answer(signedInResponse(h.acct.Rights(), s))
 }
 
 func serveState(h *Handler, c *call) error {
@@ -93,7 +93,7 @@ func (h *Handler) signInArms(c *call, out account.LoginResult) (*SignedInRespons
 	}
 	h.setSignedIn(c, out.SignedIn)
 	h.auditSuccess(c, out.SignedIn.User, out.SignedIn.Session)
-	signed := signedInResponse(out.SignedIn)
+	signed := signedInResponse(h.acct.Rights(), out.SignedIn)
 	return &signed, nil
 }
 

@@ -43,7 +43,7 @@ func (l *liveRules) edit(fn func(*account.Rules)) {
 func staffOps() account.Rules {
 	return account.Rules{
 		OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}},
-		Provisioning:  account.Provisioning{Enabled: true, RoleClaim: "groups", AdminValues: []string{"ops"}},
+		Provisioning:  account.Provisioning{Enabled: true, Rights: userRights, RightsClaim: "groups", RightsByValue: map[string][]string{"ops": adminRights}},
 	}
 }
 
@@ -95,14 +95,14 @@ func manyGroups(extra ...string) []string {
 func TestCreatePendingCurrentRules(t *testing.T) {
 	t.Parallel()
 	staff := accesstest.IdPOptions{Groups: []string{"staff", "ops"}}
-	created := func(t *testing.T, f *oidcFixture, cookie *http.Cookie, want access.Role) {
+	created := func(t *testing.T, f *oidcFixture, cookie *http.Cookie, want []string) {
 		t.Helper()
 		in, cleared, err := createPending(t, f.svc, localClient, cookie, "picked@home")
 		if err != nil {
 			t.Fatalf("CreatePendingOIDC = %v, want the account", err)
 		}
-		if u := storedUser(t, f.mem, in.User.ID); u.Role != want || in.User.Role != want || u.OIDC != f.rig.identity() {
-			t.Errorf("created %+v (answered role %s), want a %s linked to the identity", u, in.User.Role, want)
+		if u := storedUser(t, f.mem, in.User.ID); !slices.Equal(u.Rights, want) || !slices.Equal(in.User.Rights, want) || u.OIDC != f.rig.identity() {
+			t.Errorf("created %+v (answered role %s), want a %s linked to the identity", u, in.User.Rights, want)
 		}
 		if cleared == nil || cleared.MaxAge >= 0 {
 			t.Errorf("pending cookie %v, want cleared by the creation", cleared)
@@ -130,27 +130,27 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 	t.Run("admin_value_dropped", func(t *testing.T) {
 		t.Parallel()
 		f, live, cookie := offerUnder(t, staff, staffOps())
-		live.edit(func(r *account.Rules) { r.Provisioning.AdminValues = []string{"root@home"} })
-		created(t, f, cookie, access.RoleUser)
+		live.edit(func(r *account.Rules) { r.Provisioning.RightsByValue = map[string][]string{"root@home": adminRights} })
+		created(t, f, cookie, userRights)
 	})
 	t.Run("admin_value_added", func(t *testing.T) {
 		t.Parallel()
 		at := staffOps()
-		at.Provisioning.AdminValues = []string{"root@home"}
+		at.Provisioning.RightsByValue = map[string][]string{"root@home": adminRights}
 		f, live, cookie := offerUnder(t, staff, at)
-		live.edit(func(r *account.Rules) { r.Provisioning.AdminValues = []string{"ops"} })
-		created(t, f, cookie, access.RoleAdmin)
+		live.edit(func(r *account.Rules) { r.Provisioning.RightsByValue = map[string][]string{"ops": adminRights} })
+		created(t, f, cookie, adminRights)
 	})
 	t.Run("base_role_changed", func(t *testing.T) {
 		t.Parallel()
 		f, live, cookie := offerUnder(t, accesstest.IdPOptions{Groups: []string{"staff"}}, staffOps())
-		live.edit(func(r *account.Rules) { r.Provisioning.Role = access.RoleAdmin })
-		created(t, f, cookie, access.RoleAdmin)
+		live.edit(func(r *account.Rules) { r.Provisioning.Rights = adminRights })
+		created(t, f, cookie, adminRights)
 	})
 	t.Run("rules_unchanged", func(t *testing.T) {
 		t.Parallel()
 		f, _, cookie := offerUnder(t, staff, staffOps())
-		created(t, f, cookie, access.RoleAdmin)
+		created(t, f, cookie, adminRights)
 	})
 	t.Run("allowed_value_dropped", func(t *testing.T) {
 		t.Parallel()
@@ -172,23 +172,23 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 	})
 	t.Run("admission_added", func(t *testing.T) {
 		t.Parallel()
-		f, live, cookie := offerUnder(t, staff, account.Rules{Provisioning: account.Provisioning{Enabled: true}})
+		f, live, cookie := offerUnder(t, staff, account.Rules{Provisioning: account.Provisioning{Enabled: true, Rights: userRights}})
 		live.set(staffOps())
 		refused(t, f, cookie, account.ErrConfirmRequired)
 	})
 	t.Run("role_claim_switched", func(t *testing.T) {
 		t.Parallel()
 		f, live, cookie := offerUnder(t, staff, staffOps())
-		live.edit(func(r *account.Rules) { r.Provisioning.RoleClaim = "roles" })
+		live.edit(func(r *account.Rules) { r.Provisioning.RightsClaim = "roles" })
 		refused(t, f, cookie, account.ErrConfirmRequired)
 	})
 	// A named claim the token lacked is carried as absent, so the Rules
 	// that named it still decide.
 	t.Run("absent_claim_carried", func(t *testing.T) {
 		t.Parallel()
-		at := account.Rules{Provisioning: account.Provisioning{Enabled: true, RoleClaim: "roles", AdminValues: []string{"ops"}}}
+		at := account.Rules{Provisioning: account.Provisioning{Enabled: true, Rights: userRights, RightsClaim: "roles", RightsByValue: map[string][]string{"ops": adminRights}}}
 		f, _, cookie := offerUnder(t, staff, at)
-		created(t, f, cookie, access.RoleUser)
+		created(t, f, cookie, userRights)
 	})
 	// Claims too large for the cookie keep the values the callback's
 	// Rules list, which decide those Rules alone.
@@ -199,31 +199,33 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 		f, live, cookie := offerUnder(t, accesstest.IdPOptions{Groups: manyGroups("staff", "ops")}, at)
 		live.edit(func(r *account.Rules) {
 			r.OIDCAdmission.AllowedValues = []string{"crew", "staff", "staff"}
-			r.Provisioning.Role = access.RoleUser
+			r.Provisioning.Rights = userRights
 		})
-		created(t, f, cookie, access.RoleAdmin)
+		created(t, f, cookie, adminRights)
 	})
 	// A rule whose print is unchanged still decides on narrowed claims.
 	t.Run("oversized_admission_changed_role_kept", func(t *testing.T) {
 		t.Parallel()
 		f, live, cookie := offerUnder(t, accesstest.IdPOptions{Groups: manyGroups("staff", "ops")}, staffOps())
 		live.edit(func(r *account.Rules) { r.OIDCAdmission = account.OIDCAdmission{} })
-		created(t, f, cookie, access.RoleAdmin)
+		created(t, f, cookie, adminRights)
 	})
 	t.Run("oversized_rules_changed", func(t *testing.T) {
 		t.Parallel()
 		f, live, cookie := offerUnder(t, accesstest.IdPOptions{Groups: manyGroups("staff", "ops")}, staffOps())
-		live.edit(func(r *account.Rules) { r.Provisioning.AdminValues = []string{"ops", "directory-group-001-of-the-org"} })
+		live.edit(func(r *account.Rules) {
+			r.Provisioning.RightsByValue = map[string][]string{"ops": adminRights, "directory-group-001-of-the-org": adminRights}
+		})
 		refused(t, f, cookie, account.ErrConfirmRequired)
 	})
 	// A claim the token lacked maps to the base role under any rule.
 	t.Run("oversized_absent_role_claim", func(t *testing.T) {
 		t.Parallel()
 		at := staffOps()
-		at.Provisioning.RoleClaim = "roles"
+		at.Provisioning.RightsClaim = "roles"
 		f, live, cookie := offerUnder(t, accesstest.IdPOptions{Groups: manyGroups("staff")}, at)
-		live.edit(func(r *account.Rules) { r.Provisioning.AdminValues = []string{"root@home"} })
-		created(t, f, cookie, access.RoleUser)
+		live.edit(func(r *account.Rules) { r.Provisioning.RightsByValue = map[string][]string{"root@home": adminRights} })
+		created(t, f, cookie, userRights)
 	})
 	// A rule moved onto another carried claim keeps that claim's values
 	// for the other rule only, so they cannot decide it.
@@ -231,7 +233,7 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 		t.Parallel()
 		o := accesstest.IdPOptions{Groups: manyGroups("staff"), Claims: map[string]any{"roles": []string{"staff", "admin"}}}
 		at := staffOps()
-		at.Provisioning.RoleClaim, at.Provisioning.AdminValues = "roles", []string{"admin"}
+		at.Provisioning.RightsClaim, at.Provisioning.RightsByValue = "roles", map[string][]string{"admin": adminRights}
 		f, live, cookie := offerUnder(t, o, at)
 		live.edit(func(r *account.Rules) { r.OIDCAdmission.Claim = "roles" })
 		refused(t, f, cookie, account.ErrConfirmRequired)
@@ -251,7 +253,7 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 		o := staff
 		o.Claims = map[string]any{"department": "finance"}
 		at := staffOps()
-		at.Provisioning.RoleClaim = "roles"
+		at.Provisioning.RightsClaim = "roles"
 		f, _, cookie := offerUnder(t, o, at)
 		members := account.PendingMembers(t, f.svc, cookie)
 		for name := range members {
@@ -289,7 +291,7 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 
 // restoreInvite stores token's invite again with role, as an admin's edit
 // of the stored invite would leave it.
-func restoreInvite(t *testing.T, s accesstest.DirectStore, token access.Secret, role access.Role) {
+func restoreInvite(t *testing.T, s accesstest.DirectStore, token access.Secret, role []string) {
 	t.Helper()
 	hash := access.NewHash(access.HexSHA256(token.Reveal()))
 	err := s.Update(t.Context(), func(tx account.Tx) error {
@@ -297,7 +299,7 @@ func restoreInvite(t *testing.T, s accesstest.DirectStore, token access.Secret, 
 		if err != nil || !found {
 			return fmt.Errorf("invite read: %t, %w", found, err)
 		}
-		tok.Role = role
+		tok.Rights = role
 		return tx.CreateOneTimeToken(t.Context(), tok)
 	})
 	if err != nil {
@@ -378,7 +380,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 		t.Parallel()
 		f, live := linkUnder(t)
 		live.edit(func(r *account.Rules) {
-			r.Provisioning = account.Provisioning{RoleClaim: "roles", AdminValues: []string{"admin"}}
+			r.Provisioning = account.Provisioning{RightsClaim: "roles", RightsByValue: map[string][]string{"admin": adminRights}}
 		})
 		pr, _ := f.signedInVia(t, f.u, access.MethodPassword)
 		if _, _, _, err := f.linkPending(t, pr, f.linkable(t, pr)); err != nil {
@@ -437,7 +439,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 	}
 	t.Run("other_issuer", func(t *testing.T) {
 		t.Parallel()
-		live := newLiveRules(account.Rules{Provisioning: account.Provisioning{Enabled: true}})
+		live := newLiveRules(account.Rules{Provisioning: account.Provisioning{Enabled: true, Rights: userRights}})
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: live.get})
 		mustOwner(t, f.mem, "root@home")
 		alice := passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPEmail, goodPassword)
@@ -532,7 +534,7 @@ func TestPendingClaimsNeverLogged(t *testing.T) {
 		refused(tc.name+": LinkPendingOIDCByAdmin", err, tc.want)
 	}
 	live.set(at)
-	live.edit(func(r *account.Rules) { r.Provisioning.RoleClaim = "roles" })
+	live.edit(func(r *account.Rules) { r.Provisioning.RightsClaim = "roles" })
 	_, _, err = createPending(t, f.svc, localClient, cookies["created"], "picked@home")
 	refused("role claim not carried: CreatePendingOIDC", err, account.ErrConfirmRequired)
 	live.set(at)
@@ -562,7 +564,7 @@ func TestPendingViewOffersWhatCreateDoes(t *testing.T) {
 	t.Parallel()
 	t.Run("provisioning_turned_off", func(t *testing.T) {
 		t.Parallel()
-		f, live, cookie := offerUnder(t, accesstest.IdPOptions{}, account.Rules{Provisioning: account.Provisioning{Enabled: true}})
+		f, live, cookie := offerUnder(t, accesstest.IdPOptions{}, account.Rules{Provisioning: account.Provisioning{Enabled: true, Rights: userRights}})
 		live.set(account.Rules{})
 		if v := pendingView(t, f.svc, localClient, cookie); v.CanCreate || v.SuggestedUsername != "" {
 			t.Errorf("pending link %+v with provisioning off, want no creation and no suggested name", v)
@@ -570,7 +572,7 @@ func TestPendingViewOffersWhatCreateDoes(t *testing.T) {
 		if _, _, err := createPending(t, f.svc, localClient, cookie, "carol@home"); !errors.Is(err, account.ErrProvisioningDisabled) {
 			t.Errorf("CreatePendingOIDC = %v, want ErrProvisioningDisabled, as the view said", err)
 		}
-		live.set(account.Rules{Provisioning: account.Provisioning{Enabled: true}})
+		live.set(account.Rules{Provisioning: account.Provisioning{Enabled: true, Rights: userRights}})
 		if v := pendingView(t, f.svc, localClient, cookie); !v.CanCreate {
 			t.Errorf("pending link %+v with provisioning back on, want the offer", v)
 		}

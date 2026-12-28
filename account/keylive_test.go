@@ -16,7 +16,7 @@ import (
 // is stored, unexpired and its user exists and is enabled, the checks the
 // Authenticator makes in that order, and a rotated key's previous secret
 // verifies only through its bounded overlap, until the new secret's first
-// use. The read answers the first failed check, the key's user and scopes,
+// use. The read answers the first failed check, the key's user and rights,
 // and nothing of its secret.
 func TestKeyLive(t *testing.T) {
 	t.Parallel()
@@ -30,14 +30,14 @@ func TestKeyLive(t *testing.T) {
 	}
 	want := func(t *testing.T, got, want account.KeyLiveness) {
 		t.Helper()
-		if got.State != want.State || got.UserID != want.UserID || got.PreviousLive != want.PreviousLive || !slices.Equal(got.Scopes, want.Scopes) {
+		if got.State != want.State || got.UserID != want.UserID || got.PreviousLive != want.PreviousLive || !slices.Equal(got.Rights, want.Rights) {
 			t.Errorf("KeyLive = %+v (%s), want %+v (%s)", got, got.State, want, want.State)
 		}
 	}
 	t.Run("live", func(t *testing.T) {
 		t.Parallel()
 		w := newRotWorld(t, nil)
-		want(t, live(t, w, w.f.mem, w.key.Key.ID), account.KeyLiveness{State: account.KeyStateLive, UserID: w.alice.ID, Scopes: []string{"read"}})
+		want(t, live(t, w, w.f.mem, w.key.Key.ID), account.KeyLiveness{State: account.KeyStateLive, UserID: w.alice.ID, Rights: []string{"read"}})
 		if !w.grants(t, w.key.Plaintext, w.key.Key.ID) {
 			t.Error("the Authenticator refuses the key KeyLive answers live")
 		}
@@ -46,14 +46,14 @@ func TestKeyLive(t *testing.T) {
 		t.Parallel()
 		w := newRotWorld(t, nil)
 		w.rotate(t)
-		want(t, live(t, w, w.f.mem, w.key.Key.ID), account.KeyLiveness{State: account.KeyStateLive, UserID: w.alice.ID, Scopes: []string{"read"}, PreviousLive: true})
+		want(t, live(t, w, w.f.mem, w.key.Key.ID), account.KeyLiveness{State: account.KeyStateLive, UserID: w.alice.ID, Rights: []string{"read"}, PreviousLive: true})
 	})
 	t.Run("rotated_past_overlap", func(t *testing.T) {
 		t.Parallel()
 		w := newRotWorld(t, nil)
 		w.rotate(t)
 		w.clock.add(time.Hour)
-		want(t, live(t, w, w.f.mem, w.key.Key.ID), account.KeyLiveness{State: account.KeyStateLive, UserID: w.alice.ID, Scopes: []string{"read"}})
+		want(t, live(t, w, w.f.mem, w.key.Key.ID), account.KeyLiveness{State: account.KeyStateLive, UserID: w.alice.ID, Rights: []string{"read"}})
 	})
 	t.Run("rotated_new_secret_used", func(t *testing.T) {
 		t.Parallel()
@@ -62,14 +62,14 @@ func TestKeyLive(t *testing.T) {
 		if !w.grants(t, rot.Plaintext, w.key.Key.ID) {
 			t.Fatal("the rotated key's new secret does not authenticate")
 		}
-		want(t, live(t, w, w.f.mem, w.key.Key.ID), account.KeyLiveness{State: account.KeyStateLive, UserID: w.alice.ID, Scopes: []string{"read"}})
+		want(t, live(t, w, w.f.mem, w.key.Key.ID), account.KeyLiveness{State: account.KeyStateLive, UserID: w.alice.ID, Rights: []string{"read"}})
 	})
 	t.Run("expired", func(t *testing.T) {
 		t.Parallel()
 		w := newRotWorld(t, nil)
 		w.rotate(t)
 		w.clock.set(w.stored(t, w.alice.ID, w.key.Key.ID).ExpiresAt)
-		want(t, live(t, w, w.f.mem, w.key.Key.ID), account.KeyLiveness{State: account.KeyStateExpired, UserID: w.alice.ID, Scopes: []string{"read"}})
+		want(t, live(t, w, w.f.mem, w.key.Key.ID), account.KeyLiveness{State: account.KeyStateExpired, UserID: w.alice.ID})
 	})
 	t.Run("missing", func(t *testing.T) {
 		t.Parallel()
@@ -92,7 +92,7 @@ func TestKeyLive(t *testing.T) {
 		if err := w.f.mem.UpdateUser(t.Context(), u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
-		want(t, live(t, w, w.f.mem, w.key.Key.ID), account.KeyLiveness{State: account.KeyStateOwnerDisabled, UserID: w.alice.ID, Scopes: []string{"read"}})
+		want(t, live(t, w, w.f.mem, w.key.Key.ID), account.KeyLiveness{State: account.KeyStateOwnerDisabled, UserID: w.alice.ID})
 		if w.grants(t, w.key.Plaintext, w.key.Key.ID) {
 			t.Error("the Authenticator grants the key KeyLive answers owner_disabled")
 		}
@@ -100,11 +100,11 @@ func TestKeyLive(t *testing.T) {
 	t.Run("owner_missing", func(t *testing.T) {
 		t.Parallel()
 		w := newRotWorld(t, nil)
-		orphan := access.Key{UserID: w.alice.ID + 1000, KeyHash: access.APIKeyHash("orphan"), Scopes: []string{"write"}}
+		orphan := access.Key{UserID: w.alice.ID + 1000, KeyHash: access.APIKeyHash("orphan"), Rights: []string{"write"}}
 		if err := w.f.mem.CreateAPIKey(t.Context(), &orphan); err != nil {
 			t.Fatalf("CreateAPIKey: %v", err)
 		}
-		want(t, live(t, w, w.f.mem, orphan.ID), account.KeyLiveness{State: account.KeyStateOwnerMissing, UserID: orphan.UserID, Scopes: []string{"write"}})
+		want(t, live(t, w, w.f.mem, orphan.ID), account.KeyLiveness{State: account.KeyStateOwnerMissing, UserID: orphan.UserID})
 	})
 	t.Run("in_the_callers_update", func(t *testing.T) {
 		t.Parallel()
@@ -121,7 +121,7 @@ func TestKeyLive(t *testing.T) {
 			t.Fatal("Update = nil, want the rollback error")
 		}
 		want(t, inside, account.KeyLiveness{State: account.KeyStateMissing})
-		want(t, live(t, w, w.f.mem, w.key.Key.ID), account.KeyLiveness{State: account.KeyStateLive, UserID: w.alice.ID, Scopes: []string{"read"}})
+		want(t, live(t, w, w.f.mem, w.key.Key.ID), account.KeyLiveness{State: account.KeyStateLive, UserID: w.alice.ID, Rights: []string{"read"}})
 	})
 	t.Run("writes_nothing", func(t *testing.T) {
 		t.Parallel()
@@ -162,12 +162,12 @@ func TestKeyLive(t *testing.T) {
 		t.Parallel()
 		w := newRotWorld(t, nil)
 		got := live(t, w, w.f.mem, w.key.Key.ID)
-		if len(got.Scopes) == 0 {
-			t.Fatalf("KeyLive = %+v, want the key's scopes", got)
+		if len(got.Rights) == 0 {
+			t.Fatalf("KeyLive = %+v, want the key's rights", got)
 		}
-		got.Scopes[0] = "admin"
-		if again := live(t, w, w.f.mem, w.key.Key.ID); !slices.Equal(again.Scopes, []string{"read"}) {
-			t.Errorf("scopes after editing an answer = %v, want [read]", again.Scopes)
+		got.Rights[0] = "admin"
+		if again := live(t, w, w.f.mem, w.key.Key.ID); !slices.Equal(again.Rights, []string{"read"}) {
+			t.Errorf("rights after editing an answer = %v, want [read]", again.Rights)
 		}
 	})
 }

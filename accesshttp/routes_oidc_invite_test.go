@@ -33,8 +33,8 @@ func TestInviteAcceptOIDC(t *testing.T) {
 			t.Errorf("cookies %v, want a session cookie", w.Result().Cookies())
 		}
 		u := e.user(t, "invitee@home")
-		if u.OIDC != idpIdentity(testIssuer) || u.Role != access.RoleUser {
-			t.Errorf("created %+v, want the invite's RoleUser linked to the IdP's identity", u)
+		if u.OIDC != idpIdentity(testIssuer) || u.May(access.RightUsers) {
+			t.Errorf("created %+v, want the invite's a plain user linked to the IdP's identity", u)
 		}
 		e.wantInviteSpent(t, token)
 	})

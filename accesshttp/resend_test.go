@@ -49,7 +49,7 @@ func TestResendClasses(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
 		cookie := e.recentSession(t, "alice@home")
-		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 		id := strconv.FormatInt(key.Key.ID, 10)
 		rt := e.route(t, "authKeyRotate")
 		session, _ := e.names()
@@ -75,7 +75,7 @@ func TestResendClasses(t *testing.T) {
 	t.Run("creates_revocable", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		first, second := sendTwice(t, e, "authLoginPassword", func() *http.Request { return e.post(t, "authLoginPassword", signInBody(t, "alice@home")) })
 		if first.Code != http.StatusOK || second.Code != http.StatusOK {
 			t.Fatalf("statuses %d, %d, want 200 twice", first.Code, second.Code)
@@ -99,7 +99,7 @@ func TestResendClasses(t *testing.T) {
 	t.Run("single_use", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{totp: true})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		secret := e.giveTOTP(t, "alice@home", e.sealer)
 		body := jsonBody(t, CodeRequest{Ticket: e.pendingTicket(t, "alice@home"), Code: codeNow(secret)})
 		first, second := sendTwice(t, e, "authLoginCode", func() *http.Request { return e.post(t, "authLoginCode", body) })
@@ -199,7 +199,7 @@ func TestResendClasses(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
 		cookie := e.recentSession(t, "alice@home")
-		body := jsonBody(t, NewKeyRequest{Label: "ci", Scopes: []string{}})
+		body := jsonBody(t, NewKeyRequest{Label: "ci", Rights: plainRights})
 		rt := e.route(t, "authKeyCreate")
 		session, _ := e.names()
 		first := do(rt, e.post(t, "authKeyCreate", body, cookie))
@@ -225,7 +225,7 @@ func TestResendClasses(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
 		cookie := e.rootSession(t)
-		body := jsonBody(t, InviteRequest{Username: "carol@home", Role: access.RoleUser})
+		body := jsonBody(t, InviteRequest{Username: "carol@home", Rights: plainRights})
 		first, second := sendTwice(t, e, "authAdminInvite", func() *http.Request { return e.post(t, "authAdminInvite", body, cookie) })
 		if first.Code != http.StatusCreated || second.Code != http.StatusCreated {
 			t.Fatalf("statuses %d, %d, want 201 twice", first.Code, second.Code)

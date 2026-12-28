@@ -1,7 +1,6 @@
 package account
 
 import (
-	"cmp"
 	"errors"
 	"slices"
 
@@ -87,54 +86,65 @@ func (r *Rules) proves(claims wiring.OIDCClaims) bool {
 // identity with no linked account, in a multi-user app. The zero value is
 // off. Rules.OIDCAdmission decides which identities it may create.
 type Provisioning struct {
-	// Role is a provisioned account's role when RoleClaim is empty or
-	// holds none of AdminValues; empty means access.RoleUser.
-	Role access.Role
-	// RoleClaim names a claim, a string or an array of strings, whose
-	// value in AdminValues makes the account an admin. It must be one the
-	// provider asserts, never a profile field the user can edit.
-	RoleClaim   string
-	AdminValues []string
-	Enabled     bool
-	// SyncRole re-applies the RoleClaim mapping to a linked non-owner,
-	// whether or not Enabled, at each OIDC sign-in, LinkPendingOIDCByAdmin's
-	// sign-in and each OIDC step-up, a claim absent or of another shape
-	// mapping to Role; an in-app role change holds until the next of them.
-	// A sync that changes the role ends the user's other sessions in its
-	// write, as UpdateUser's role change does.
-	SyncRole bool
+	// Rights are the rights of everybody the provider sends, at least one
+	// while Enabled and the app has rights.
+	Rights []string
+	// RightsClaim names a claim, a string or an array of strings, such as
+	// "groups", and RightsByValue what each of its values adds to Rights. It
+	// must be one the provider asserts, never a profile field the user can
+	// edit.
+	RightsClaim   string
+	RightsByValue map[string][]string
+	Enabled       bool
+	// SyncRights applies the mapping again to a linked non-owner, whether or
+	// not Enabled, at each OIDC sign-in, LinkPendingOIDCByAdmin's sign-in and
+	// each OIDC step-up: Rights alone for a claim absent or of another shape.
+	// A change made in the app holds until the next of them. A sync that
+	// gives or takes access.RightUsers ends the user's other sessions in its
+	// write, as UpdateUser does.
+	SyncRights bool
 }
 
-// Validate refuses a Role other than "", RoleUser or RoleAdmin, AdminValues
-// or SyncRole without a RoleClaim, and SyncRole with Role RoleAdmin, which
-// would grant admin on an absent claim.
+// Validate refuses RightsByValue or SyncRights without a RightsClaim, and
+// SyncRights with access.RightUsers in Rights, which would give it for an
+// absent claim.
 func (p Provisioning) Validate() error {
 	switch {
-	case p.Role != "" && p.Role != access.RoleUser && p.Role != access.RoleAdmin:
-		return errors.New("the role is not RoleUser, RoleAdmin or empty")
-	case p.RoleClaim == "" && len(p.AdminValues) != 0:
-		return errors.New("an AdminValues list needs a RoleClaim")
-	case p.RoleClaim == "" && p.SyncRole:
-		return errors.New("a SyncRole needs a RoleClaim")
-	case p.SyncRole && p.Role == access.RoleAdmin:
-		return errors.New("a SyncRole needs an unprivileged base Role: an absent claim maps to it")
+	case p.RightsClaim == "" && len(p.RightsByValue) != 0:
+		return errors.New("a RightsByValue map needs a RightsClaim")
+	case p.RightsClaim == "" && p.SyncRights:
+		return errors.New("SyncRights needs a RightsClaim")
+	case p.SyncRights && slices.Contains(p.Rights, access.RightUsers):
+		return errors.New("Rights holds users while SyncRights is on: an absent claim would give it")
 	}
 	return nil
 }
 
-// role is the mapped role for claims: RoleAdmin when RoleClaim holds an
-// admin value, else the base Role, a claim absent or of another shape
-// included, since it asserts no privilege
-// (OpenID Connect Core 1.0 section 5.1).
-func (p Provisioning) role(claims wiring.OIDCClaims) access.Role {
-	if p.RoleClaim != "" && slices.ContainsFunc(claims.Strings[p.RoleClaim], func(v string) bool { return slices.Contains(p.AdminValues, v) }) {
-		return access.RoleAdmin
+// named is every right p can give.
+func (p Provisioning) named() []string {
+	names := slices.Clone(p.Rights)
+	for _, more := range p.RightsByValue {
+		names = append(names, more...)
 	}
-	return cmp.Or(p.Role, access.RoleUser)
+	return names
 }
 
-// syncs reports whether p's role sync applies to u: SyncRole on, and u an
-// account the provider owns the role of, linked and not an owner.
+// mapped is what p gives for claims: Rights, and what RightsByValue adds for
+// each value of RightsClaim. A claim absent or of another shape asserts
+// nothing (OpenID Connect Core 1.0 section 5.1).
+func (p Provisioning) mapped(claims wiring.OIDCClaims) []string {
+	rights := slices.Clone(p.Rights)
+	if p.RightsClaim == "" {
+		return rights
+	}
+	for _, v := range claims.Strings[p.RightsClaim] {
+		rights = append(rights, p.RightsByValue[v]...)
+	}
+	return rights
+}
+
+// syncs reports whether p's sync applies to u: SyncRights on, and u an
+// account the provider decides on, linked and not an owner.
 func (p Provisioning) syncs(u *access.User) bool {
-	return p.SyncRole && !u.OIDC.IsZero() && !u.Owner
+	return p.SyncRights && !u.OIDC.IsZero() && !u.Owner
 }

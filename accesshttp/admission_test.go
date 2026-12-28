@@ -79,7 +79,7 @@ func TestOnePredicateBothTrees(t *testing.T) {
 			},
 			writer: func(*env) access.ErrorWriter { return writeCode },
 		})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		logger, logs := capture.New()
 		tw := &twin{e: e, glogs: logs, gaudit: &recorded[access.AuditEvent]{}}
 		g, err := gate.New(gate.Config{
@@ -95,7 +95,7 @@ func TestOnePredicateBothTrees(t *testing.T) {
 		tw.g = g
 		return tw
 	}
-	key := func(t *testing.T, tw *twin, scopes ...string) string {
+	key := func(t *testing.T, tw *twin, rights ...string) string {
 		t.Helper()
 		if tw.bearer != "" {
 			return tw.bearer
@@ -105,7 +105,7 @@ func TestOnePredicateBothTrees(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GenerateAPIKey: %v", err)
 		}
-		k := &access.Key{UserID: e.user(t, "alice@home").ID, Label: "twin", Scopes: scopes, KeyHash: gen.Hash, KeyPrefix: gen.DisplayPrefix, KeySuffix: gen.DisplaySuffix, CreatedAt: time.Now()}
+		k := &access.Key{UserID: e.user(t, "alice@home").ID, Label: "twin", Rights: rights, KeyHash: gen.Hash, KeyPrefix: gen.DisplayPrefix, KeySuffix: gen.DisplaySuffix, CreatedAt: time.Now()}
 		if err := e.mem.CreateAPIKey(t.Context(), k); err != nil {
 			t.Fatalf("CreateAPIKey: %v", err)
 		}

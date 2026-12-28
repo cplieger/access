@@ -198,14 +198,14 @@ func TestRenameUser(t *testing.T) {
 	t.Run("taken", func(t *testing.T) {
 		t.Parallel()
 		w := newAdminWorld(t, options{}, nil)
-		mustUser(t, w.f.mem, "bob@home", access.RoleUser)
+		mustUser(t, w.f.mem, "bob@home", userRights)
 		before := w.f.events.all()
-		_, err := w.f.svc.UpdateUser(t.Context(), w.pr, w.alice.ID, account.UserChange{Username: new("BOB@HOME"), Role: new(access.RoleAdmin)})
+		_, err := w.f.svc.UpdateUser(t.Context(), w.pr, w.alice.ID, account.UserChange{Username: new("BOB@HOME"), Rights: new(adminRights)})
 		if !errors.Is(err, account.ErrUsernameTaken) {
 			t.Errorf("UpdateUser(a taken name) = %v, want ErrUsernameTaken", err)
 		}
-		if u := stored(t, w.f, w.alice.ID); u.Username != "alice@home" || u.Role != access.RoleUser {
-			t.Errorf("alice is %q, %s after the refused rename; want both unchanged", u.Username, u.Role)
+		if u := stored(t, w.f, w.alice.ID); u.Username != "alice@home" || u.May(access.RightUsers) {
+			t.Errorf("alice is %q, %s after the refused rename; want both unchanged", u.Username, u.Rights)
 		}
 		if n := len(w.f.events.all()) - len(before); n != 0 {
 			t.Errorf("%d events after the refused rename", n)
@@ -229,16 +229,16 @@ func TestRenameUser(t *testing.T) {
 	t.Run("an_older_name_stays", func(t *testing.T) {
 		t.Parallel()
 		w := newAdminWorld(t, options{}, nil)
-		old := mustUser(t, w.f.mem, "older", access.RoleUser)
-		if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, old.ID, account.UserChange{Username: new("Older"), Role: new(access.RoleAdmin)}); err != nil {
-			t.Fatalf("UpdateUser(the same name and a role) = %v", err)
+		old := mustUser(t, w.f.mem, "older", userRights)
+		if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, old.ID, account.UserChange{Username: new("Older"), Rights: new(adminRights)}); err != nil {
+			t.Fatalf("UpdateUser(the same name and a rights) = %v", err)
 		}
-		_, err := w.f.svc.UpdateUser(t.Context(), w.pr, old.ID, account.UserChange{Username: new("newer"), Role: new(access.RoleUser)})
+		_, err := w.f.svc.UpdateUser(t.Context(), w.pr, old.ID, account.UserChange{Username: new("newer"), Rights: new(userRights)})
 		if ue, ok := errors.AsType[*account.UsernameError](err); !ok || ue.Reason != account.ReasonNotAnAddress {
 			t.Errorf("UpdateUser(another name that is no address) = %v, want not_an_address", err)
 		}
-		if u := stored(t, w.f, old.ID); u.Username != "older" || u.Role != access.RoleAdmin {
-			t.Errorf("the account is %q, %s; want older, admin", u.Username, u.Role)
+		if u := stored(t, w.f, old.ID); u.Username != "older" || !u.May(access.RightUsers) {
+			t.Errorf("the account is %q, %s; want older, admin", u.Username, u.Rights)
 		}
 	})
 	t.Run("same_name_writes_nothing", func(t *testing.T) {
@@ -254,18 +254,18 @@ func TestRenameUser(t *testing.T) {
 	t.Run("policy", func(t *testing.T) {
 		t.Parallel()
 		w := newAdminWorld(t, options{}, nil)
-		bob := mustUser(t, w.f.mem, "bob@home", access.RoleUser)
+		bob := mustUser(t, w.f.mem, "bob@home", userRights)
 		alice := w.f.sessionPrincipal(t, w.alice, time.Now())
 		var pe *account.PolicyError
-		if _, err := w.f.svc.UpdateUser(t.Context(), alice, bob.ID, account.UserChange{Username: new("robert@home")}); !errors.As(err, &pe) || pe.Op != account.OpRename || pe.Reason != account.ReasonNotAdmin {
-			t.Errorf("a RoleUser renaming bob = %v, want an OpRename not_admin PolicyError", err)
+		if _, err := w.f.svc.UpdateUser(t.Context(), alice, bob.ID, account.UserChange{Username: new("robert@home")}); !errors.As(err, &pe) || pe.Op != account.OpRename || pe.Reason != account.ReasonRightRequired {
+			t.Errorf("a user without users renaming bob = %v, want an OpRename right_required PolicyError", err)
 		}
-		k := w.key(t, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
-		if _, err := w.f.svc.UpdateUser(t.Context(), k.p, w.root.ID, account.UserChange{Username: new("boss@home")}); !errors.As(err, &pe) || pe.Reason != account.ReasonAdminTarget {
-			t.Errorf("a key renaming the admin owner = %v, want admin_target", err)
+		k := w.key(t, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
+		if _, err := w.f.svc.UpdateUser(t.Context(), k.p, w.root.ID, account.UserChange{Username: new("boss@home")}); !errors.As(err, &pe) || pe.Reason != account.ReasonOwnerTarget {
+			t.Errorf("a key renaming the owner = %v, want owner_target", err)
 		}
 		if _, err := w.f.svc.UpdateUser(t.Context(), k.p, bob.ID, account.UserChange{Username: new("robert@home")}); err != nil {
-			t.Errorf("a key renaming a RoleUser = %v", err)
+			t.Errorf("a key renaming a user without users = %v", err)
 		}
 		if u := stored(t, w.f, w.root.ID); u.Username != "root@home" {
 			t.Errorf("root is %q after the refused renames", u.Username)
@@ -310,7 +310,7 @@ func TestOwnPasswordCheckAcrossARename(t *testing.T) {
 				if err := f.mem.UpdateUser(ctx, u); err != nil {
 					t.Errorf("UpdateUser: %v", err)
 				}
-				other := &access.User{Username: "alice@home", Role: access.RoleUser, Enabled: true, PasswordHash: someHash, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
+				other := &access.User{Username: "alice@home", Rights: userRights, Enabled: true, PasswordHash: someHash, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
 				if err := f.mem.CreateUser(ctx, other); err != nil {
 					t.Errorf("CreateUser: %v", err)
 				}

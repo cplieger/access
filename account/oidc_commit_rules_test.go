@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -52,16 +53,16 @@ func notAdmittedStored(t *testing.T, s account.Store) []account.Event {
 	return out
 }
 
-// noAdminInvites is RolePolicy refusing an invite's account of RoleAdmin.
+// noAdminInvites is RightsPolicy refusing an invite's account of RoleAdmin.
 type noAdminInvites struct{}
 
 func (noAdminInvites) SingleUser() bool { return false }
 
 func (noAdminInvites) Authorize(ctx context.Context, d account.Decision) error {
-	if d.Op == account.OpCreateUser && d.Via == account.ViaInvite && d.Role == access.RoleAdmin {
+	if d.Op == account.OpCreateUser && d.Via == account.ViaInvite && slices.Contains(d.Rights, access.RightUsers) {
 		return &account.PolicyError{Op: d.Op, Reason: "no_admin_invites"}
 	}
-	return account.RolePolicy{}.Authorize(ctx, d)
+	return account.RightsPolicy{}.Authorize(ctx, d)
 }
 
 // commitWorld is an OIDC fixture over a faultStore under live Rules,
@@ -137,12 +138,14 @@ func TestDecisionsAtCommit(t *testing.T) {
 	t.Run("create_admin_downgraded", func(t *testing.T) {
 		t.Parallel()
 		w := offerWorld(t)
-		in, err, _ := createHeld(t, w, func() { w.live.edit(func(r *account.Rules) { r.Provisioning.AdminValues = []string{"root@home"} }) })
+		in, err, _ := createHeld(t, w, func() {
+			w.live.edit(func(r *account.Rules) { r.Provisioning.RightsByValue = map[string][]string{"root@home": adminRights} })
+		})
 		if err != nil {
 			t.Fatalf("CreatePendingOIDC = %v, want the account", err)
 		}
-		if u := storedUser(t, w.mem, in.User.ID); u.Role != access.RoleUser {
-			t.Errorf("created a %s, want a user under the mapping published during the write", u.Role)
+		if u := storedUser(t, w.mem, in.User.ID); u.May(access.RightUsers) {
+			t.Errorf("created a %s, want a user under the mapping published during the write", u.Rights)
 		}
 	})
 	t.Run("create_provisioning_off", func(t *testing.T) {
@@ -212,8 +215,8 @@ func TestDecisionsAtCommit(t *testing.T) {
 	t.Run("callback_invite_role_consumed", func(t *testing.T) {
 		t.Parallel()
 		w := newCommitWorld(t, account.Rules{}, accesstest.IdPOptions{}, noAdminInvites{})
-		token := storeInvite(t, w.mem, access.RoleUser, nil)
-		_, err := w.finishHeld(t, w.rig.inviteFlow(t, w.svc, token), func() { restoreInvite(t, w.mem, token, access.RoleAdmin) })
+		token := storeInvite(t, w.mem, userRights, nil)
+		_, err := w.finishHeld(t, w.rig.inviteFlow(t, w.svc, token), func() { restoreInvite(t, w.mem, token, adminRights) })
 		if pe, ok := errors.AsType[*account.PolicyError](err); !ok || pe.Reason != "no_admin_invites" {
 			t.Errorf("the invite callback of an invite raised to admin during the write = %v, want the Policy's refusal of that role", err)
 		}
@@ -225,7 +228,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 	t.Run("callback_invite_admission_withdrawn", func(t *testing.T) {
 		t.Parallel()
 		w := newCommitWorld(t, account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}}, staffIdP, nil)
-		token := storeInvite(t, w.mem, access.RoleUser, nil)
+		token := storeInvite(t, w.mem, userRights, nil)
 		_, err := w.finishHeld(t, w.rig.inviteFlow(t, w.svc, token), func() { w.live.edit(withdraw) })
 		if !errors.Is(err, account.ErrNotAdmitted) {
 			t.Errorf("the invite callback = %v, want ErrNotAdmitted", err)
@@ -250,12 +253,14 @@ func TestDecisionsAtCommit(t *testing.T) {
 	t.Run("callback_admin_downgraded", func(t *testing.T) {
 		t.Parallel()
 		w := newCommitWorld(t, staffOps(), staffOpsIdP, nil)
-		out, err := w.finishHeld(t, w.signInFlow(t), func() { w.live.edit(func(r *account.Rules) { r.Provisioning.AdminValues = []string{"root@home"} }) })
+		out, err := w.finishHeld(t, w.signInFlow(t), func() {
+			w.live.edit(func(r *account.Rules) { r.Provisioning.RightsByValue = map[string][]string{"root@home": adminRights} })
+		})
 		if err != nil || out.Kind != account.OutcomeSignedIn {
 			t.Fatalf("the sign-in callback = %+v, %v; want a provisioned sign-in", out, err)
 		}
-		if u := storedUser(t, w.mem, out.SignedIn.User.ID); u.Role != access.RoleUser {
-			t.Errorf("provisioned a %s, want a user under the mapping published during the write", u.Role)
+		if u := storedUser(t, w.mem, out.SignedIn.User.ID); u.May(access.RightUsers) {
+			t.Errorf("provisioned a %s, want a user under the mapping published during the write", u.Rights)
 		}
 	})
 	t.Run("callback_sign_in_admission_withdrawn", func(t *testing.T) {

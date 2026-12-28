@@ -146,7 +146,7 @@ func TestCookieJarCoexistence(t *testing.T) {
 	t.Run("four_cookies", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		wk := e.cookieWalk(t, idp, testOrigin)
 		want := []string{"__Host-auth_session", "__Host-auth_session_device", "__Host-auth_session_oidc", "__Host-auth_session_oidc_pending"}
 		if got := slices.Sorted(maps.Keys(wk.set)); !slices.Equal(got, want) {
@@ -217,7 +217,7 @@ func TestCookieNamesAreTheSetOnes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t, o)
 			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-			e.createUser(t, "alice@home", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			set := e.cookieWalk(t, idp, testOrigin).set
 			cfg := e.authn.Cookie()
 			names := cfg.Names()
@@ -256,7 +256,7 @@ var ownCookie = envOptions{authn: func(_ *env, c *access.Config) {
 func TestCookiesHTTPSOnly(t *testing.T) {
 	e := newEnv(t, ownCookie)
 	idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	want := map[string]http.SameSite{
 		"__Host-app_session":              http.SameSiteLaxMode,
 		"__Host-app_session_device":       http.SameSiteLaxMode,
@@ -324,7 +324,7 @@ func TestSessionCookieLifetimeHTTP(t *testing.T) {
 	t.Run("companions_keep_their_lifetimes", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		wk := e.cookieWalk(t, idp, testOrigin)
 		n := e.jarNames()
 		for name, seconds := range map[string]int{n.session: int(e.authn.Timeouts().Absolute / time.Second), n.device: deviceSeconds, n.flow: flowSeconds, n.pending: pendingSeconds} {
@@ -427,7 +427,7 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 		name string
 	}{
 		{name: "password_sign_in", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			e.createUser(t, "alice@home", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			return do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", signInBody(t, "alice@home")))
 		}},
 		{name: "passkey_sign_in", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
@@ -435,7 +435,7 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 		}},
 		{name: "oidc_sign_in", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-			e.createUser(t, "alice@home", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 			return e.signInFlow(t, newBrowser(t), idp, "")
 		}},
@@ -474,7 +474,7 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 		sealer := access.NewEphemeralSealer()
 		e := newEnv(t, envOptions{limits: func(c *ratelimit.Config) { c.Devices = sealer }})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 		_, deviceName := e.names()
 		// The payload is the account's digest and the device ID, so
@@ -504,7 +504,7 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 	t.Run("no_device_protocol_off", func(t *testing.T) {
 		t.Run("ephemeral", func(t *testing.T) {
 			e := newEnv(t, envOptions{limits: lockable})
-			e.createUser(t, "alice@home", access.RoleUser)
+			e.createUser(t, "alice@home", userRights)
 			e.requireUntrustedLocked(t, e.lockUntrusted(t), true)
 		})
 		t.Run("persisted_ring", func(t *testing.T) {
@@ -520,8 +520,8 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 				}}
 			}
 			first := newEnv(t, ring())
-			first.createUser(t, "root@home", access.RoleAdmin)
-			first.createUser(t, "alice@home", access.RoleUser)
+			first.createUser(t, "root@home", adminRights)
+			first.createUser(t, "alice@home", userRights)
 			b := first.lockUntrusted(t)
 			first.requireUntrustedLocked(t, b, true)
 			if err := first.svc.Shutdown(t.Context()); err != nil {

@@ -5,8 +5,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/cplieger/access"
 )
 
 // OpenID Connect Core 1.0 §10.1.1: a provider can withdraw a signing key at
@@ -31,7 +29,7 @@ func TestOIDCKeysStaleAnswersUnavailable(t *testing.T) {
 			return next.RoundTrip(r)
 		})
 	})
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 	first := e.signInFlow(t, newBrowser(t), idp, "/home")
 	if loc := location(t, first); loc != "/home" {
@@ -82,7 +80,7 @@ func TestOIDCKeyRolloverDuringOutageAnswersUnavailable(t *testing.T) {
 			return next.RoundTrip(r)
 		})
 	})
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	e.linkUser(t, "alice@home", idpIdentity(testIssuer))
 
 	jwksDown.Store(true)

@@ -38,10 +38,12 @@ func TestCodes(t *testing.T) {
 		"pub":         {access.CodeMethodNotAllowed},
 		"sess":        codesWith(access.CodePersonRequired),
 		"sess_post":   codesWith(access.CodePersonRequired, access.CodeCrossOrigin),
+		"sess_right":  codesWith(access.CodePersonRequired, access.CodeRightRequired),
+		"either":      codesWith(),
 		"key":         codesWith(access.CodeKeyRequired),
-		"key_scoped":  codesWith(access.CodeKeyRequired, access.CodeScopeRequired),
-		"scoped":      codesWith(access.CodeScopeRequired, access.CodeForbidden),
-		"scoped_post": codesWith(access.CodeScopeRequired, access.CodeForbidden, access.CodeCrossOrigin),
+		"key_scoped":  codesWith(access.CodeKeyRequired, access.CodeRightRequired),
+		"scoped":      codesWith(access.CodeRightRequired),
+		"scoped_post": codesWith(access.CodeRightRequired, access.CodeCrossOrigin),
 		"passive":     codesWith(access.CodePersonRequired),
 		"active":      codesWith(access.CodePersonRequired),
 	}
@@ -75,6 +77,7 @@ func TestCodes(t *testing.T) {
 		{g: g, creds: []cred{keyReadCred}},
 		{g: g, creds: []cred{keyNoneCred}},
 		{g: g, creds: []cred{agentCred}},
+		{g: g, creds: []cred{userCred}},
 		{g: bg},
 		{g: g, creds: []cred{sessionCred, crossSite}},
 		{g: g, creds: []cred{sessionCred}, plain: true},
@@ -119,16 +122,13 @@ func TestCodes(t *testing.T) {
 	t.Run("key_challenges", func(t *testing.T) {
 		t.Parallel()
 		// RFC 6750 §3: a request with no Bearer token gets the bare
-		// challenge; RFC 6750 §3.1: a token lacking the scope gets
+		// challenge; RFC 6750 §3.1: a token lacking the right gets
 		// insufficient_scope naming it.
 		if a := do(t, f, g, http.MethodGet, "/key", sessionCred); a.header.Get("WWW-Authenticate") != `Bearer realm="access"` {
 			t.Errorf("auth_key_required challenge = %q", a.header.Get("WWW-Authenticate"))
 		}
 		if a := do(t, f, g, http.MethodGet, "/key/read", keyNoneCred); a.header.Get("WWW-Authenticate") != `Bearer realm="access", error="insufficient_scope", scope="read"` {
-			t.Errorf("auth_scope_required challenge = %q", a.header.Get("WWW-Authenticate"))
-		}
-		if a := do(t, f, g, http.MethodGet, "/scoped", agentCred); a.header.Get("WWW-Authenticate") != "" {
-			t.Errorf("auth_forbidden challenge = %q, want none", a.header.Get("WWW-Authenticate"))
+			t.Errorf("auth_right_required challenge = %q", a.header.Get("WWW-Authenticate"))
 		}
 	})
 }

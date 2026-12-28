@@ -52,7 +52,6 @@ func TestPendingProofBothBounds(t *testing.T) {
 	t.Run("admin_link_clock_behind_confirm", func(t *testing.T) {
 		t.Parallel()
 		f, clock, _, alice := world(t, keyRules, func(c *account.Config) {
-			c.ManageUsersScope, c.CreateKeysScope, c.AdminScope = scopeUsers, scopeKeys, scopeAdmin
 		})
 		storeMode(t, f.mem, account.SSOOnly)
 		mustOwner(t, f.mem, "root@home")

@@ -26,7 +26,7 @@ const cases = (read("../../accesstest/testdata/conformance/cases.json") as { adm
 const ADMISSION_CODES = [
   "auth_required",
   "person_required",
-  "auth_scope_required",
+  "auth_right_required",
   "auth_recent_auth_required",
 ];
 // The refusals a stage before a route's handler, or an outage, answers: none proves admission.

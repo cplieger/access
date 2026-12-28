@@ -186,7 +186,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, claimIdP("amr", raw)), pwOptions{rules: required})
 			mustOwner(t, f.mem, "owner@home")
-			token := storeInvite(t, f.mem, access.RoleUser, nil)
+			token := storeInvite(t, f.mem, userRights, nil)
 			out, err := f.complete(t, localClient, f.rig.inviteFlow(t, f.svc, token))
 			if name == "invite" {
 				if err != nil || out.Kind != account.OutcomeSignedIn {
@@ -217,7 +217,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: func() account.Rules {
 				r := required()
-				r.Provisioning.Enabled = true
+				r.Provisioning.Enabled, r.Provisioning.Rights = true, userRights
 				return r
 			}})
 			mustOwner(t, f.mem, "owner@home")
@@ -286,7 +286,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 	}
 	t.Run("pending_from_callback", func(t *testing.T) {
 		t.Parallel()
-		f, _, cookie := offerUnder(t, claimIdP("amr", `["pwd","mfa"]`), offered(account.Rules{Provisioning: account.Provisioning{Enabled: true}}))
+		f, _, cookie := offerUnder(t, claimIdP("amr", `["pwd","mfa"]`), offered(account.Rules{Provisioning: account.Provisioning{Enabled: true, Rights: userRights}}))
 		if in, _, err := createPending(t, f.svc, localClient, cookie, "picked@home"); err != nil || in.User == nil {
 			t.Errorf("CreatePendingOIDC of a callback with the evidence = %v, want the account", err)
 		}
@@ -312,7 +312,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 	// that write, in its own Update.
 	lateRule := func() *liveRules {
 		return newLiveRules(account.Rules{
-			HTTPSOrigin: testHTTPSOrigin, Provisioning: account.Provisioning{Enabled: true},
+			HTTPSOrigin: testHTTPSOrigin, Provisioning: account.Provisioning{Enabled: true, Rights: userRights},
 			OIDCMultiFactor: account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}},
 		})
 	}

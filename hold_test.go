@@ -108,19 +108,19 @@ func TestHoldRechecksAfterRegistering(t *testing.T) {
 		a := mustAuthenticator(t, f.store, Config{MaxHolds: 1})
 		p := mustAuthenticate(t, a, withSession(bearerRequest(""), f.session))
 		f.store.mu.Lock()
-		f.store.fakeSessionStore.users[f.user.ID].Role = RoleAdmin
+		f.store.fakeSessionStore.users[f.user.ID].Rights = adminRights
 		f.store.mu.Unlock()
 		errNotAdmitted := errors.New("route refuses")
-		var seen Role
+		var seen []string
 		_, _, _, err := a.Hold(t.Context(), p, func(q Principal) error {
-			seen = q.User.Role
+			seen = q.User.Rights
 			return errNotAdmitted
 		})
 		if !errors.Is(err, errNotAdmitted) {
 			t.Fatalf("Hold with a refusing admit error = %v, want admit's error", err)
 		}
-		if seen != RoleAdmin {
-			t.Errorf("admit saw role %q, want the stored %q", seen, RoleAdmin)
+		if !sameRights(seen, adminRights) {
+			t.Errorf("admit saw role %q, want the stored %q", seen, adminRights)
 		}
 		mustHold(t, a, p)
 	})

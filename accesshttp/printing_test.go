@@ -97,16 +97,16 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"access.Authenticator", "ratelimit.Limiter", "wiring.Ceremony",
 		},
 		Fields: []string{
-			"access.User.Username", "access.User.DisplayName", "access.User.Role",
+			"access.User.Username", "access.User.DisplayName", "access.User.Rights",
 			// The user handle a passkey ceremony sends to every authenticator.
 			"access.User.WebAuthnHandle",
 			"access.Session.ID", "access.Session.AuthMethod", "access.Session.Label",
 			"access.Session.LastIP", "access.Session.UserAgent",
-			"access.Key.KeyPrefix", "access.Key.KeySuffix", "access.Key.Label", "access.Key.LineageIDs", "access.Key.Scopes",
+			"access.Key.KeyPrefix", "access.Key.KeySuffix", "access.Key.Label", "access.Key.LineageIDs", "access.Key.Rights",
 			"access.GeneratedKey.DisplayPrefix", "access.GeneratedKey.DisplaySuffix",
-			"access.OneTimeToken.Purpose", "access.OneTimeToken.Role", "access.OneTimeToken.Username", "access.OneTimeToken.ID",
+			"access.OneTimeToken.Purpose", "access.OneTimeToken.Rights", "access.OneTimeToken.Username", "access.OneTimeToken.ID",
 			// A session ID names a session; using one still needs its token.
-			"access.Principal.SessionID", "access.Principal.Method", "access.Principal.Scopes",
+			"access.Principal.SessionID", "access.Principal.Method", "access.Principal.Rights",
 			"access.Principal.KeyLabel",
 			"access.OIDCIdentity.Issuer", "access.OIDCIdentity.Subject",
 			"oidc.Config.IssuerURL", "oidc.Config.ClientID", "oidc.Config.RedirectURL", "oidc.Config.Name", "oidc.Config.Scopes",
@@ -144,9 +144,9 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"account.MethodReady.Method", "account.MethodReady.Cause",
 			"account.Pending.Next", "account.Pending.Methods",
 			// The app's store, policy, Argon2 hasher and first-owner hook behind their interfaces,
-			// and the configured scope names.
+			// and the app's rights as a form shows them.
 			"account.Service.store", "account.Service.policy", "account.hashShares.h", "account.Service.firstOwner",
-			"account.Service.adminScope", "account.Service.usersScope", "account.Service.keysScope",
+			"account.Right.Name", "account.Right.Label", "account.Right.Allows",
 			// A ceremony ID names a pending entry; finishing it still needs
 			// the authenticator's signature.
 			"account.pendingEntry.id", "account.pendingCache.byID",
@@ -165,7 +165,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// The account lock's keys: failure-record names, each kept
 			// only while its verifier runs.
 			"keylock.Set[string].m",
-			"accesshttp.TokenView.Purpose", "accesshttp.TokenView.Role", "accesshttp.TokenView.Username", "accesshttp.TokenView.ID", "accesshttp.TokenView.IssuerLineage",
+			"accesshttp.TokenView.Purpose", "accesshttp.TokenView.Rights", "accesshttp.TokenView.Username", "accesshttp.TokenView.ID", "accesshttp.TokenView.IssuerLineage",
 		},
 	}
 }
@@ -198,8 +198,8 @@ func inventory(t *testing.T) []inventoryRow {
 	e.provider.Store(provider)
 	e.signInFlow(t, newBrowser(t), idp, "")
 
-	e.createUser(t, "root@home", access.RoleAdmin)
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "root@home", adminRights)
+	e.createUser(t, "alice@home", userRights)
 	alice := e.user(t, "alice@home")
 	if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: "alice@home", Password: access.NewSecret(printingPassword)})); err == nil {
 		t.Fatal("PasswordLogin with a wrong password succeeded")
@@ -214,9 +214,9 @@ func inventory(t *testing.T) []inventoryRow {
 	if err != nil {
 		t.Fatalf("StepUpPassword: %v", err)
 	}
-	created := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+	created := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 	keyPrincipal := e.keyPrincipal(t, created.Plaintext)
-	invite, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root@home")), account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
+	invite, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root@home")), account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite: %v", err)
 	}
@@ -362,13 +362,13 @@ func checkRequestLogs(t *testing.T) {
 			}
 		},
 	})
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	unknownKey, err := access.GenerateAPIKey("ak_")
 	if err != nil {
 		t.Fatalf("GenerateAPIKey: %v", err)
 	}
 	cookie := e.storedSession(t, "alice@home", 0, 10*time.Minute)
-	key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+	key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 	secrets := []string{
 		testPassword, newPassword, printingPassword, printingToken, printingClientSecret,
 		cookie.Value, access.SessionHash(cookie.Value).Reveal(),

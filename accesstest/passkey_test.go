@@ -49,7 +49,7 @@ func newRelyingParty(t *testing.T) *relyingParty {
 		t.Fatalf("ParseOrigin: %v", err)
 	}
 	r := &relyingParty{t: t, set: set, store: accesstest.Direct(accesstest.NewMemStore()), origin: origin}
-	r.user = &access.User{Username: "alice", Enabled: true, Role: access.RoleUser, WebAuthnHandle: access.GenerateWebAuthnHandle()}
+	r.user = &access.User{Username: "alice", Enabled: true, Rights: userRights, WebAuthnHandle: access.GenerateWebAuthnHandle()}
 	if err := r.store.CreateUser(t.Context(), r.user); err != nil {
 		t.Fatalf("CreateUser: %v", err)
 	}

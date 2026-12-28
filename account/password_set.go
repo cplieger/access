@@ -360,7 +360,9 @@ func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, p acce
 	if ch.keys, err = deleteUserKeys(ctx, tx, u.ID); err != nil {
 		return err
 	}
-	ch.invites, err = s.withdrawInvites(ctx, tx, u.Role, eventActor(As(p)))
+	if s.manages(u) {
+		ch.invites, err = s.withdrawInvites(ctx, tx, eventActor(As(p)))
+	}
 	return err
 }
 

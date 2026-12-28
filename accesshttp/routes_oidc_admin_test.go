@@ -9,7 +9,7 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// issueForAdminLink stores the owner root and RoleUser alice under SSOOnly,
+// issueForAdminLink stores the owner root and a plain user alice under SSOOnly,
 // with the IdP on when idp, and returns the temporary password an admin
 // issued alice out of band.
 func (e *env) issueForAdminLink(t testing.TB, idp bool) access.Secret {
@@ -17,8 +17,8 @@ func (e *env) issueForAdminLink(t testing.TB, idp bool) access.Secret {
 	if idp {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 	}
-	e.createUser(t, "root@home", access.RoleAdmin)
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "root@home", adminRights)
+	e.createUser(t, "alice@home", userRights)
 	if err := e.mem.SetSSOMode(t.Context(), account.SSOOnly); err != nil {
 		t.Fatalf("SetSSOMode: %v", err)
 	}

@@ -15,7 +15,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/nilcheck"
-	"github.com/cplieger/access/internal/scopetoken"
+	"github.com/cplieger/access/internal/rightlist"
 	"github.com/cplieger/access/internal/sessionrule"
 	"github.com/cplieger/access/internal/warnlimit"
 	"github.com/cplieger/access/internal/wiring"
@@ -67,9 +67,7 @@ type Service struct {
 	// failureKey is Config.FailureKey, masked; it is revealed only to build
 	// each failure-record HMAC, so no field holds the key or a keyed HMAC.
 	failureKey access.Secret
-	adminScope string
-	usersScope string
-	keysScope  string
+	rights     []Right
 	totp       TOTPConfig
 	firstOwner FirstOwner
 	// applied is the session policy the store records, as the last
@@ -119,8 +117,8 @@ type testHooks struct {
 }
 
 // New refuses a nil collaborator, a FailureKey that is not 32 bytes, a
-// half-set TOTP, a keyless PendingSealer, a key scope that is not one RFC
-// 6750 scope-token or equals another, a SameSite=Strict session cookie
+// half-set TOTP, a keyless PendingSealer, a list
+// of rights completeRights refuses, a SameSite=Strict session cookie
 // beside a wired OIDC, a negative CleanupInterval, MaxPending or Log* field
 // and a Rules() value checkRules refuses, each naming its field. It trims
 // the security log, moves the failure records to their user-ID names once
@@ -132,6 +130,10 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 
 func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, error) {
 	if err := validateConfig(cfg); err != nil {
+		return nil, err
+	}
+	rights, err := completeRights(cfg.Rights)
+	if err != nil {
 		return nil, err
 	}
 	s := &Service{
@@ -149,9 +151,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		log:           cfg.Logger,
 		clock:         cfg.Now,
 		hooks:         hooks,
-		adminScope:    cfg.AdminScope,
-		usersScope:    cfg.ManageUsersScope,
-		keysScope:     cfg.CreateKeysScope,
+		rights:        rights,
 		failureKey:    access.NewSecret(string(cfg.FailureKey)),
 		interval:      cfg.CleanupInterval,
 		logMaxAge:     cmp.Or(cfg.LogMaxAge, DefaultLogMaxAge),
@@ -203,6 +203,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	}
 	op := s.operationRules(rules.withDefaults())
 	s.logNoPath(op)
+	s.logRetiredRights(op)
 	if err := s.markOwners(ctx, op); err != nil {
 		return nil, err
 	}
@@ -210,33 +211,11 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		return nil, err
 	}
 	sessionrule.Install(s.authn, s.verifyPolicy, s.appliedRule)
+	rightlist.Set(s.authn, s.everyRight())
 	sweepCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.cancel = cancel
 	go s.run(sweepCtx)
 	return s, nil
-}
-
-// validateScopes refuses a set scope that is not one scope-token, and two
-// equal set scopes.
-func validateScopes(admin, users, keys string) error {
-	scopes := map[string]string{}
-	for _, f := range []struct{ name, scope string }{
-		{"AdminScope", admin},
-		{"ManageUsersScope", users},
-		{"CreateKeysScope", keys},
-	} {
-		if f.scope == "" {
-			continue
-		}
-		if !scopetoken.Valid(f.scope) {
-			return fmt.Errorf("account: Config.%s %q is not an RFC 6750 scope-token", f.name, f.scope)
-		}
-		if other, dup := scopes[f.scope]; dup {
-			return fmt.Errorf("account: Config.%s equals Config.%s; no scope may grant another", f.name, other)
-		}
-		scopes[f.scope] = f.name
-	}
-	return nil
 }
 
 // checkSessionCookie refuses a SameSite=Strict session cookie while
@@ -270,9 +249,6 @@ func validateConfig(cfg Config) error {
 		return fmt.Errorf("account: Config.FailureKey is %d bytes, want %d", len(cfg.FailureKey), failureKeySize)
 	}
 	if err := checkSessionCookie(&cfg); err != nil {
-		return err
-	}
-	if err := validateScopes(cfg.AdminScope, cfg.ManageUsersScope, cfg.CreateKeysScope); err != nil {
 		return err
 	}
 	if err := cmp.Or(cfg.TOTP.validate(), checkFirstOwner(cfg.FirstOwner)); err != nil {
@@ -340,15 +316,6 @@ func (s *Service) Origins() []access.Origin {
 	return out
 }
 
-// AdminScope returns Config.AdminScope.
-func (s *Service) AdminScope() string { return s.adminScope }
-
-// ManageUsersScope returns Config.ManageUsersScope.
-func (s *Service) ManageUsersScope() string { return s.usersScope }
-
-// CreateKeysScope returns Config.CreateKeysScope.
-func (s *Service) CreateKeysScope() string { return s.keysScope }
-
 // RequireRecentAuth is access.RequireRecentAuth with the current
 // Rules().RecentAuth and Config.Now; accesshttp's recent_auth guard calls it.
 // An invalid Rules() value is ErrRulesInvalid.
@@ -380,61 +347,55 @@ func (s *Service) recentFullAuth(r opRules, p access.Principal) error {
 	return access.RequireRecentFullAuth(p, r.RecentAuth, s.now())
 }
 
-// RequireKeyScope admits p to an operation that scope opens to keys beside
-// every session: nil for a session, or for a principal the built-in API-key
-// verifier produced (access.Principal.IsAPIKey) carrying scope when scope is
-// non-empty. Otherwise ErrSessionRequired when scope is empty, and
-// ErrScopeRequired. It reads the request's principal only: the operation it
-// guards re-reads a key's authority inside its transaction.
-func (s *Service) RequireKeyScope(p access.Principal, scope string) error {
+// RequireKeyRight admits p to an operation that right opens to keys beside
+// every session: nil for a session, whose user's rights the operation's Policy
+// asks, or for a built-in API-key principal (access.Principal.IsAPIKey) that
+// has right. A bypass or custom verifier's principal is ErrSessionRequired,
+// and a key without right a *RightError. It reads the request's principal
+// only: the operation it guards re-reads a key's authority inside its
+// transaction.
+func (s *Service) RequireKeyRight(p access.Principal, right string) error {
 	if s.closed.Load() {
 		return ErrServiceClosed
 	}
-	return admitKey(p, scope, func() error { return nil })
+	return admitKey(p, right, func() error { return nil })
 }
 
-// RequireKeyPermission admits p to an operation that scope opens to keys:
-// nil for a full session within Rules().RecentAuth, or for a built-in
-// API-key principal (access.Principal.IsAPIKey) carrying scope when scope is
-// non-empty. Otherwise the session answers of RequireRecentAuth
-// (ErrSessionRequired, ErrRecentAuthRequired), and ErrScopeRequired for a
-// key, a custom verifier's principal or a bypass principal when scope is
-// set. It reads the request's principal only: the write it guards
-// re-checks a key's authority inside its Update.
-func (s *Service) RequireKeyPermission(p access.Principal, scope string) error {
+// RequireRecentOrKeyRight is RequireKeyRight for a write: a session needs a
+// recent sign-in within Rules().RecentAuth (access.ErrRecentAuthRequired).
+func (s *Service) RequireRecentOrKeyRight(p access.Principal, right string) error {
 	r, err := s.begin()
 	if err != nil {
 		return err
 	}
-	return admitKey(p, scope, func() error { return s.recentAuth(r, p) })
+	return admitKey(p, right, func() error { return s.recentAuth(r, p) })
 }
 
 // admitKey is the one shape of both guards: a session gets session's
-// answer, an empty scope ErrSessionRequired, a key carrying scope nil, and
-// anything else ErrScopeRequired.
-func admitKey(p access.Principal, scope string, session func() error) error {
+// answer, a key with right nil and one without it a *RightError, and anything
+// else ErrSessionRequired.
+func admitKey(p access.Principal, right string, session func() error) error {
 	switch {
 	case p.IsSession():
 		return session()
-	case scope == "":
+	case !p.IsAPIKey():
 		return ErrSessionRequired
-	case p.IsAPIKey() && p.HasScope(scope):
-		return nil
-	default:
-		return ErrScopeRequired
+	case !p.May(right):
+		return &RightError{Right: right}
 	}
+	return nil
 }
 
-// admitPermission is RequireKeyPermission under scope for a's principal,
+// admitPermission is RequireRecentOrKeyRight under right for a's principal,
 // a session answering recent instead of recentAuth, then the principal's
 // user: the zero Actor and a principal naming no user are
 // ErrSessionRequired.
-func admitPermission(r opRules, a Actor, scope string, recent func(opRules, access.Principal) error) (access.Principal, error) {
+func admitPermission(r opRules, a Actor, right string, recent func(opRules, access.Principal) error) (access.Principal, error) {
 	p, ok := a.Principal()
 	if !ok {
 		return access.Principal{}, ErrSessionRequired
 	}
-	if err := admitKey(p, scope, func() error { return recent(r, p) }); err != nil {
+	if err := admitKey(p, right, func() error { return recent(r, p) }); err != nil {
 		return access.Principal{}, err
 	}
 	if p.User == nil {
@@ -531,7 +492,7 @@ func (s *Service) checkRules(r Rules) error {
 
 // checkWiring is the rules Validate cannot see: a breach mode needs
 // Config.Breach, RequireSecondFactor a wired second factor (Config.TOTP or
-// Config.Passkeys set), and the kept single-user declaration refuses
+// Config.Passkeys set), the rights it gives (checkRuleRights), and the kept single-user declaration refuses
 // provisioning and registration.
 func (s *Service) checkWiring(r Rules) error {
 	switch {
@@ -540,11 +501,11 @@ func (s *Service) checkWiring(r Rules) error {
 	case r.RequireSecondFactor && s.totp.Sealer == nil && !wiring.PasskeysWired(s.passkeys):
 		return &RulesError{Field: fieldRequireSecondFactor, Reason: "no second factor is wired: set Config.TOTP or Config.Passkeys"}
 	case r.Provisioning.Enabled && s.singleUser:
-		return &RulesError{Field: "Provisioning", Reason: "a single-user Policy admits no provisioned account"}
+		return &RulesError{Field: fieldProvisioning, Reason: "a single-user Policy admits no provisioned account"}
 	case r.Registration != RegistrationOff && s.singleUser:
 		return &RulesError{Field: fieldRegistration, Reason: "a single-user Policy admits no registration"}
 	}
-	return nil
+	return s.checkRuleRights(&r)
 }
 
 // totpOn reports whether TOTP is usable under r: wired by Config.TOTP and

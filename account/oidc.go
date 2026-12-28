@@ -231,7 +231,7 @@ func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, p acces
 // decide who may sign in, or as what, and that this token lacks.
 func (s *Service) warnMissingClaims(r *Rules, claims wiring.OIDCClaims) { //nolint:gocritic // hugeParam: as oidcComplete
 	var missing []string
-	for _, name := range []string{r.OIDCAdmission.Claim, r.Provisioning.RoleClaim} {
+	for _, name := range []string{r.OIDCAdmission.Claim, r.Provisioning.RightsClaim} {
 		if _, sent := claims.Strings[name]; name != "" && !sent && !slices.Contains(missing, name) {
 			missing = append(missing, name)
 		}
@@ -270,7 +270,7 @@ func (s *Service) notAdmitted(j *journal, userID int64, actor EventActor) {
 // signInResult is what one run of a sign-in's Update decided besides the
 // user it signs in.
 type signInResult struct {
-	sync        []Event // syncRoleTo's
+	sync        []Event // syncRightsTo's
 	pending     pendingLink
 	created     bool
 	multiFactor bool // Rules.proves under the Rules of the Update
@@ -327,7 +327,7 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, begun opRules, claims w
 	case found && !u.Enabled:
 		return nil, refuse(ErrInvalidCredentials)
 	case found:
-		return u, s.syncRoleIn(ctx, tx, r, u, claims, res)
+		return u, s.syncRightsIn(ctx, tx, r, u, claims, res)
 	case s.singleUser:
 		return nil, refuse(ErrInvalidCredentials)
 	}
@@ -335,13 +335,14 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, begun opRules, claims w
 	if !r.Provisioning.Enabled {
 		return nil, nil
 	}
-	role := r.Provisioning.role(claims)
-	if refusal, err := s.provisionGate(ctx, tx, role); err != nil || refusal != nil {
+	given := r.Provisioning.mapped(claims)
+	rights := s.orderRights(given)
+	if refusal, err := s.provisionGate(ctx, tx, given); err != nil || refusal != nil {
 		return nil, err
 	}
 	name, named := provisionName(claims)
 	if named {
-		fresh, createErr := s.provisionNamedIn(ctx, tx, &claims, name, role)
+		fresh, createErr := s.provisionNamedIn(ctx, tx, &claims, name, rights)
 		switch {
 		case createErr != nil:
 			return nil, createErr
@@ -357,55 +358,63 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, begun opRules, claims w
 
 // provisionNamedIn creates, inside tx, the account provisioning gives claims
 // under name; nil when name is taken.
-func (s *Service) provisionNamedIn(ctx context.Context, tx Tx, claims *wiring.OIDCClaims, name string, role access.Role) (*access.User, error) {
+func (s *Service) provisionNamedIn(ctx context.Context, tx Tx, claims *wiring.OIDCClaims, name string, rights []string) (*access.User, error) {
 	_, taken, err := userByName(ctx, tx, name)
 	if err != nil || taken {
 		return nil, err
 	}
-	fresh := s.newOIDCUser(name, role, claims.Identity)
+	fresh := s.newOIDCUser(name, rights, claims.Identity)
 	if createErr := tx.CreateUser(ctx, fresh); createErr != nil {
 		return nil, createErr
 	}
 	return fresh, nil
 }
 
-// syncRoleIn re-applies Rules.Provisioning's role mapping to u inside tx
-// when SyncRole applies to u, before the sign-in's own session is stored,
-// keeping syncRoleTo's events in res.
-func (s *Service) syncRoleIn(ctx context.Context, tx Tx, r opRules, u *access.User, claims wiring.OIDCClaims, res *signInResult) error {
+// syncRightsIn applies Rules.Provisioning's mapping again to u inside tx when
+// SyncRights applies to u, before the sign-in's own session is stored, keeping
+// syncRightsTo's events in res.
+func (s *Service) syncRightsIn(ctx context.Context, tx Tx, r opRules, u *access.User, claims wiring.OIDCClaims, res *signInResult) error {
 	if !r.Provisioning.syncs(u) {
 		return nil
 	}
 	var err error
-	res.sync, err = s.syncRoleTo(ctx, tx, u, r.Provisioning.role(claims), "")
+	res.sync, err = s.syncRightsTo(ctx, tx, u, s.orderRights(r.Provisioning.mapped(claims)), "")
 	return err
 }
 
-// syncRoleTo writes role to u inside tx when it differs, ending u's
-// recoveries as an admin's role change does and deleting every session of u
-// but except, and answers EventRoleSynced naming them, then the
-// invites withdrawInvites took back from a u above RoleUser; none when u
-// already holds role.
-func (s *Service) syncRoleTo(ctx context.Context, tx Tx, u *access.User, role access.Role, except string) ([]Event, error) {
-	if role == u.Role {
+// syncRightsTo writes rights to u inside tx when they differ and answers
+// EventRightsSynced. Giving or taking access.RightUsers ends u's recoveries and
+// every session of u but except, as an admin's change does, and taking it the
+// invites withdrawInvites takes back; the event names the sessions.
+func (s *Service) syncRightsTo(ctx context.Context, tx Tx, u *access.User, rights []string, except string) ([]Event, error) {
+	added, removed := changedRights(u.Rights, rights)
+	if len(added)+len(removed) == 0 {
 		return nil, nil
 	}
-	was := u.Role
-	u.Role, u.UpdatedAt = role, s.now()
-	endRecoveries(u)
+	managed := s.manages(u)
+	u.Rights, u.UpdatedAt = rights, s.now()
+	moved := managed != s.manages(u)
+	if moved {
+		endRecoveries(u)
+	}
 	if err := tx.UpdateUser(ctx, u); err != nil {
 		return nil, err
+	}
+	synced := Event{Kind: EventRightsSynced, At: s.now(), UserID: u.ID, Added: added, Removed: removed}
+	if !moved {
+		return []Event{synced}, nil
 	}
 	ended, err := tx.DeleteUserSessions(ctx, u.ID, except)
 	if err != nil {
 		return nil, err
 	}
 	slices.Sort(ended)
-	withdrawn, err := s.withdrawInvites(ctx, tx, was, EventActor{})
-	if err != nil {
-		return nil, err
+	synced.SessionIDs = ended
+	if !managed {
+		return []Event{synced}, nil
 	}
-	return append([]Event{{Kind: EventRoleSynced, At: s.now(), UserID: u.ID, Role: role, SessionIDs: ended}}, withdrawn...), nil
+	withdrawn, err := s.withdrawInvites(ctx, tx, EventActor{})
+	return append([]Event{synced}, withdrawn...), err
 }
 
 // provisionName is the username provisioning gives claims, and false when
@@ -446,27 +455,28 @@ func suggestedName(name string) string {
 }
 
 // newOIDCUser is the account provisioning or an invite creates for id.
-func (s *Service) newOIDCUser(username string, role access.Role, id access.OIDCIdentity) *access.User {
+func (s *Service) newOIDCUser(username string, rights []string, id access.OIDCIdentity) *access.User {
 	now := s.now()
 	return &access.User{
-		Username: username, Role: role, OIDC: id, Enabled: true,
+		Username: username, Rights: rights, OIDC: id, Enabled: true,
 		WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now,
 	}
 }
 
 // provisionGate is provisioning's checks on the rows tx reads, as a
 // refusal: some user exists, so the first account always comes through
-// setup (else ErrProvisioningDisabled), then the Policy allows OpCreateUser
-// of role from the zero Actor with ViaProvisioning. err is a store error.
-func (s *Service) provisionGate(ctx context.Context, tx Tx, role access.Role) (refusal, err error) {
+// setup, and one of given, what the rules give the account, is in the app's
+// list (else ErrProvisioningDisabled), then the Policy allows OpCreateUser
+// of those from the zero Actor with ViaProvisioning. err is a store error.
+func (s *Service) provisionGate(ctx context.Context, tx Tx, given []string) (refusal, err error) {
 	users, err := tx.ListUsers(ctx)
 	switch {
 	case err != nil:
 		return nil, err
-	case len(users) == 0:
+	case len(users) == 0, s.noneLeft(given):
 		return ErrProvisioningDisabled, nil
 	}
-	return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaProvisioning, Role: role, Users: users}), nil
+	return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaProvisioning, Rights: s.orderRights(given), Users: users}), nil
 }
 
 // pendingFor is claims' identity with the sign-in time its verified
@@ -508,8 +518,8 @@ func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.Respon
 	if admitErr := s.admitPending(ctx, c, &link, &rules.Rules); admitErr != nil {
 		return SignedIn{}, s.endedPending(w, admitErr)
 	}
-	if _, roleErr := link.roleUnder(&rules.Rules); roleErr != nil {
-		return SignedIn{}, roleErr
+	if _, rightsErr := link.rightsUnder(&rules.Rules); rightsErr != nil {
+		return SignedIn{}, rightsErr
 	}
 	name, err := canonicalAddress(username)
 	if err != nil {
@@ -536,7 +546,7 @@ func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.Respon
 
 // createPendingIn is CreatePendingOIDC's offer inside tx: link's cookie
 // unlapsed, the Rules at binding read there (admittedIn) deciding
-// Provisioning, admission and the role, then the gates and the creation,
+// Provisioning, admission and the rights, then the gates and the creation,
 // answered with whether link's claims prove two factors under them.
 func (s *Service) createPendingIn(ctx context.Context, tx Tx, binding []byte, name string, link *pendingLink) (*access.User, bool, error) {
 	r, err := s.admittedIn(binding, link.admittedUnder)
@@ -546,15 +556,16 @@ func (s *Service) createPendingIn(ctx context.Context, tx Tx, binding []byte, na
 	case !r.Provisioning.Enabled:
 		return nil, false, refuse(ErrProvisioningDisabled)
 	}
-	role, err := link.roleUnder(&r.Rules)
+	mapped, err := link.rightsUnder(&r.Rules)
 	if err != nil {
 		return nil, false, refuse(err)
 	}
+	rights := s.orderRights(mapped)
 	if liveErr := s.pendingLiveIn(link); liveErr != nil {
 		return nil, false, refuse(liveErr)
 	}
 	id := link.identity()
-	refusal, err := s.provisionGate(ctx, tx, role)
+	refusal, err := s.provisionGate(ctx, tx, mapped)
 	switch {
 	case err != nil:
 		return nil, false, err
@@ -567,7 +578,7 @@ func (s *Service) createPendingIn(ctx context.Context, tx Tx, binding []byte, na
 	if nameErr := nameFreeIn(ctx, tx, name); nameErr != nil {
 		return nil, false, nameErr
 	}
-	fresh := s.newOIDCUser(name, role, id)
+	fresh := s.newOIDCUser(name, rights, id)
 	if err := refusedBy(tx.CreateUser(ctx, fresh), ErrUsernameTaken); err != nil {
 		return nil, false, err
 	}
@@ -794,11 +805,12 @@ func (s *Service) UnlinkOIDC(ctx context.Context, p access.Principal) error {
 }
 
 // AdminUnlinkOIDC removes userID's OIDC link for an admin principal, a
-// ManageUsersScope key presenting its current secret (key_retiring) or an
+// key with access.RightUsers presenting its current secret (key_retiring) or an
 // out-of-band actor, under Policy (OpUnlinkOIDC) and the owner protections,
 // in one Update that also ends every session of the user and withdraws an
 // admin's invites (endInvitesIn). A key unlinks
-// RoleUser targets only (admin_target). A refusal answers before existence;
+// somebody who manages users is an owner's session's to unlink (admin_target).
+// A refusal answers before existence;
 // a missing or unlinked user is ErrNotFound, and an unlink that leaves the
 // user no method able to sign in now ErrLastMethod, for every actor, both
 // with nothing written. AdminRelinkOIDC replaces such a link.
@@ -869,9 +881,6 @@ func (s *Service) unlinkTargetIn(ctx context.Context, tx Tx, j *journal, r opRul
 	}
 	if !found {
 		return nil, refuse(ErrNotFound)
-	}
-	if ruleErr := ua.target(OpUnlinkOIDC, target.Role); ruleErr != nil {
-		return nil, ruleErr
 	}
 	if target.OIDC.IsZero() {
 		return nil, refuse(ErrNotFound)

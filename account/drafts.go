@@ -30,9 +30,9 @@ func (d *draftOf) hash(ctx context.Context, h hashShares, text string) (access.H
 
 // newAccount is the enabled user a setup, an invite or a registration
 // creates for username, with a fresh WebAuthn handle.
-func (s *Service) newAccount(username string, role access.Role) access.User {
+func (s *Service) newAccount(username string, rights []string) access.User {
 	now := s.now()
-	return access.User{Username: username, Role: role, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
+	return access.User{Username: username, Rights: rights, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
 }
 
 // hash derives text for entry's later step: as its draft's creation

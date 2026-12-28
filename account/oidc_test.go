@@ -79,7 +79,7 @@ func liveSession(t testing.TB, u *access.User) access.Session {
 
 // provisioningOn is Rules with every OIDC identity admitted.
 func provisioningOn() func() account.Rules {
-	return rulesWith(func(r *account.Rules) { r.Provisioning = account.Provisioning{Enabled: true} })
+	return rulesWith(func(r *account.Rules) { r.Provisioning = account.Provisioning{Enabled: true, Rights: userRights} })
 }
 
 func TestOIDCSignIn(t *testing.T) {
@@ -160,31 +160,31 @@ func TestOIDCSignIn(t *testing.T) {
 func TestOIDCProvisioning(t *testing.T) {
 	t.Parallel()
 	staff := account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}
-	byClaim := account.Provisioning{Enabled: true, RoleClaim: "groups", AdminValues: []string{"ops"}}
+	byClaim := account.Provisioning{Enabled: true, Rights: userRights, RightsClaim: "groups", RightsByValue: map[string][]string{"ops": adminRights}}
 	for _, tc := range []struct {
 		groups   any
 		name     string
-		wantRole access.Role // empty: NotLinked
+		wantRole []string // empty: NotLinked
 		adm      account.OIDCAdmission
 		prov     account.Provisioning
 	}{
 		{name: "off", groups: "staff"},
-		{name: "admitted_with_role", adm: staff, prov: account.Provisioning{Enabled: true, Role: access.RoleAdmin}, groups: []string{"ops", "staff"}, wantRole: access.RoleAdmin},
-		{name: "admitted_default_role", adm: staff, prov: account.Provisioning{Enabled: true}, groups: "staff", wantRole: access.RoleUser},
-		{name: "any_identity", prov: account.Provisioning{Enabled: true}, wantRole: access.RoleUser},
-		// A RoleClaim value in AdminValues makes an admin, by exact string.
-		{name: "role_claim_admin", prov: byClaim, groups: []string{"staff", "ops"}, wantRole: access.RoleAdmin},
-		{name: "role_claim_other", prov: byClaim, groups: []string{"Ops"}, wantRole: access.RoleUser},
+		{name: "admitted_with_role", adm: staff, prov: account.Provisioning{Enabled: true, Rights: adminRights}, groups: []string{"ops", "staff"}, wantRole: adminRights},
+		{name: "admitted_default_role", adm: staff, prov: account.Provisioning{Enabled: true, Rights: userRights}, groups: "staff", wantRole: userRights},
+		{name: "any_identity", prov: account.Provisioning{Enabled: true, Rights: userRights}, wantRole: userRights},
+		// A RightsClaim value in RightsByValue adds its rights, by exact string.
+		{name: "role_claim_admin", prov: byClaim, groups: []string{"staff", "ops"}, wantRole: adminRights},
+		{name: "role_claim_other", prov: byClaim, groups: []string{"Ops"}, wantRole: userRights},
 		// An absent or unreadable role claim never makes an admin.
-		{name: "role_claim_absent", prov: byClaim, wantRole: access.RoleUser},
-		{name: "role_claim_number", prov: byClaim, groups: 7, wantRole: access.RoleUser},
+		{name: "role_claim_absent", prov: byClaim, wantRole: userRights},
+		{name: "role_claim_number", prov: byClaim, groups: 7, wantRole: userRights},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: tc.groups}), pwOptions{
 				rules: rulesWith(func(r *account.Rules) { r.Provisioning, r.OIDCAdmission = tc.prov, tc.adm }),
 			})
-			mustUser(t, f.mem, "owner@home", access.RoleAdmin)
+			mustUser(t, f.mem, "owner@home", adminRights)
 			cb := f.signInFlow(t)
 			out, err := f.complete(t, localClient, cb)
 			if err != nil {
@@ -194,7 +194,7 @@ func TestOIDCProvisioning(t *testing.T) {
 			if err != nil {
 				t.Fatalf("UserByOIDC: %v", err)
 			}
-			if tc.wantRole == "" {
+			if tc.wantRole == nil {
 				if out.Kind != account.OutcomeNotLinked || found {
 					t.Errorf("outcome %+v, user linked %v; want NotLinked and no user", out, found)
 				}
@@ -209,7 +209,7 @@ func TestOIDCProvisioning(t *testing.T) {
 			if !found || out.Kind != account.OutcomeSignedIn || out.SignedIn.User == nil || out.SignedIn.User.ID != u.ID {
 				t.Fatalf("outcome %+v, user linked %v; want the provisioned user signed in", out, found)
 			}
-			if u.Username != accesstest.DefaultIdPEmail || u.Role != tc.wantRole || !u.Enabled || len(u.WebAuthnHandle) == 0 {
+			if u.Username != accesstest.DefaultIdPEmail || !slices.Equal(u.Rights, tc.wantRole) || !u.Enabled || len(u.WebAuthnHandle) == 0 {
 				t.Errorf("provisioned user = %+v, want enabled %s %s with a WebAuthn handle", u, accesstest.DefaultIdPEmail, tc.wantRole)
 			}
 			if sess := storedSession(t, f.mem, u.ID, out.SignedIn.Session.ID); sess.AuthMethod != access.MethodOIDC {
@@ -249,9 +249,9 @@ func TestOIDCProvisioning(t *testing.T) {
 		t.Parallel()
 		var on atomic.Bool
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: func() account.Rules {
-			return account.Rules{Provisioning: account.Provisioning{Enabled: on.Load()}}
+			return account.Rules{Provisioning: account.Provisioning{Enabled: on.Load(), Rights: userRights}}
 		}})
-		mustUser(t, f.mem, "owner@home", access.RoleAdmin)
+		mustUser(t, f.mem, "owner@home", adminRights)
 		cb := f.signInFlow(t)
 		if out, err := f.complete(t, localClient, cb); err != nil || out.Kind != account.OutcomeNotLinked {
 			t.Fatalf("callback with provisioning off = %+v, %v; want NotLinked", out, err)
@@ -264,12 +264,12 @@ func TestOIDCProvisioning(t *testing.T) {
 	})
 	t.Run("policy_sees_provisioning", func(t *testing.T) {
 		t.Parallel()
-		pol := &recordingPolicy{inner: account.RolePolicy{}}
+		pol := &recordingPolicy{inner: account.RightsPolicy{}}
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{
 			rules: provisioningOn(),
 			edit:  func(c *account.Config) { c.Policy = pol },
 		})
-		owner := mustUser(t, f.mem, "owner@home", access.RoleAdmin)
+		owner := mustUser(t, f.mem, "owner@home", adminRights)
 		cb := f.signInFlow(t)
 		if out, err := f.complete(t, localClient, cb); err != nil || out.Kind != account.OutcomeSignedIn {
 			t.Fatalf("OIDCFinish = %+v, %v; want SignedIn", out, err)
@@ -281,7 +281,7 @@ func TestOIDCProvisioning(t *testing.T) {
 		d := ds[0]
 		_, isPrincipal := d.Actor.Principal()
 		_, isOutOfBand := d.Actor.OutOfBandChannel()
-		if d.Op != account.OpCreateUser || d.Via != account.ViaProvisioning || d.Role != access.RoleUser || isPrincipal || isOutOfBand {
+		if d.Op != account.OpCreateUser || d.Via != account.ViaProvisioning || slices.Contains(d.Rights, access.RightUsers) || isPrincipal || isOutOfBand {
 			t.Errorf("decision = %+v, want OpCreateUser ViaProvisioning RoleUser from the zero Actor", d)
 		}
 		if len(d.Users) != 1 || d.Users[0].ID != owner.ID {
@@ -290,7 +290,7 @@ func TestOIDCProvisioning(t *testing.T) {
 	})
 	t.Run("rules_refuse_claim_without_values", func(t *testing.T) {
 		t.Parallel()
-		r := account.Rules{Provisioning: account.Provisioning{Enabled: true}, OIDCAdmission: account.OIDCAdmission{Claim: "groups"}}
+		r := account.Rules{Provisioning: account.Provisioning{Enabled: true, Rights: userRights}, OIDCAdmission: account.OIDCAdmission{Claim: "groups"}}
 		if err := r.Validate(); !errors.Is(err, account.ErrRulesInvalid) {
 			t.Errorf("Validate = %v, want ErrRulesInvalid", err)
 		}
@@ -302,7 +302,7 @@ func TestOIDCNotLinkedOneShape(t *testing.T) {
 	outcome := func(t *testing.T, o accesstest.IdPOptions, rules func() account.Rules, holder string) (account.OIDCOutcome, account.PendingLinkView) {
 		t.Helper()
 		f := newOIDCFixture(t, newOIDCRig(t, o), pwOptions{rules: rules})
-		mustUser(t, f.mem, "owner@home", access.RoleAdmin)
+		mustUser(t, f.mem, "owner@home", adminRights)
 		switch holder {
 		case "password":
 			passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPEmail, goodPassword)
@@ -617,7 +617,7 @@ func TestOIDCLinkIntent(t *testing.T) {
 				},
 			})
 			if tc.admin {
-				u.Role = access.RoleAdmin
+				u.Rights = adminRights
 				if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 					t.Fatalf("UpdateUser: %v", err)
 				}

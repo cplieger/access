@@ -73,7 +73,7 @@ const codeMismatch errcode.Code = "account_mismatch"
 
 func callerEnv(t *testing.T, hook *callerHook) *env {
 	t.Helper()
-	o := allScopes
+	o := envOptions{}
 	o.handler = func(c *Config) {
 		c.AdmitCaller, c.AdmitCallerCodes = hook.admit, []errcode.Code{codeMismatch, access.CodeRateLimited}
 		c.Answering = hook.answering
@@ -127,7 +127,7 @@ func TestAdmitCallerDecides(t *testing.T) {
 	}
 	hook.take()
 	e.requireStatus(t, do(profile, e.post(t, "authProfile", jsonBody(t, ProfileRequest{DisplayName: "Root"}), root)), http.StatusOK)
-	k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
+	k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{access.RightAPIKeys}})
 	e.requireStatus(t, do(e.route(t, "authKeys"), withBearer(e.post(t, "authKeys", ""), k.Plaintext)), http.StatusOK)
 	if seen, _ := hook.take(); !slices.Equal(seen, []string{"authProfile by root@home", "authKeys by key of root@home"}) {
 		t.Errorf("the hook saw %q, want each admitted caller once", seen)
@@ -139,6 +139,22 @@ func TestAdmitCallerDecides(t *testing.T) {
 	do(login, request(login, jsonBody(t, LoginRequest{Username: "alice@home", Password: testPassword})))
 	if seen, _ := hook.take(); len(seen) != 0 {
 		t.Errorf("the hook saw %q, want nobody for a caller refused and a public route", seen)
+	}
+}
+
+// A hook that asks for a right names it as access does.
+func TestAdmitCallerNamesTheRight(t *testing.T) {
+	t.Parallel()
+	hook := &callerHook{refuse: func(string, access.Principal) error {
+		e := access.RightRequired("read", nil)
+		return &e
+	}}
+	e := newEnv(t, envOptions{handler: func(c *Config) {
+		c.AdmitCaller, c.AdmitCallerCodes = hook.admit, []errcode.Code{access.CodeRightRequired}
+	}})
+	got := e.requireRefused(t, do(e.route(t, "authSessions"), e.post(t, "authSessions", "", e.rootSession(t))), access.CodeRightRequired)
+	if got.Right != "read" || !strings.Contains(got.Detail, `"read"`) {
+		t.Errorf("right %q, detail %q; want read in both", got.Right, got.Detail)
 	}
 }
 
@@ -155,7 +171,7 @@ func TestAdmitCallerRateLimits(t *testing.T) {
 	}}
 	e := callerEnv(t, hook)
 	e.rootSession(t)
-	k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
+	k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{access.RightAPIKeys}})
 	w := do(e.route(t, "authKeys"), withBearer(e.post(t, "authKeys", ""), k.Plaintext))
 	if p := e.keyPrincipal(t, k.Plaintext); !p.IsAPIKey() {
 		t.Fatalf("the key admits %+v", p)
@@ -278,7 +294,7 @@ func TestAnsweringNamesTheAccount(t *testing.T) {
 	e := callerEnv(t, hook)
 	root := e.rootSession(t) // and alice
 	alice, other, third := e.sessionCookie(t, "alice@home"), e.sessionCookie(t, "alice@home"), e.sessionCookie(t, "alice@home")
-	k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
+	k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{access.RightAPIKeys}})
 	login, logout, me := e.route(t, "authLoginPassword"), e.route(t, "authLogout"), e.route(t, "authMe")
 	signIn := func(password string, cookies ...*http.Cookie) *http.Request {
 		return request(login, jsonBody(t, LoginRequest{Username: "alice@home", Password: password}), cookies...)

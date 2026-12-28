@@ -19,11 +19,16 @@ func ssoScenarios() map[scenarioKey]scenario {
 		return func(t *testing.T, e *env) *http.Request { return e.at(t, name, "", body, e.rootSession(t)) }
 	}
 	unwired := envOptions{edit: func(c *account.Config) { c.OIDC = account.OIDCMethod{} }}
-	for name, b := range map[string]string{readiness: "", apply: body} {
-		out[scenarioKey{name, access.CodeForbidden}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+	byAlice := func(name, body string) func(t *testing.T, e *env) *http.Request {
+		return func(t *testing.T, e *env) *http.Request {
 			e.rootSession(t)
-			return e.at(t, name, "", b, e.sessionCookie(t, "alice@home"))
-		}}
+			return e.at(t, name, "", body, e.sessionCookie(t, "alice@home"))
+		}
+	}
+	out[scenarioKey{readiness, access.CodeRightRequired}] = scenario{arrange: byAlice(readiness, "")}
+	out[scenarioKey{readiness, access.CodeForbidden}] = scenario{opts: envOptions{edit: refuse(account.OpListUsers)}, arrange: byRoot(readiness, "")}
+	out[scenarioKey{apply, access.CodeForbidden}] = scenario{arrange: byAlice(apply, body)}
+	for name, b := range map[string]string{readiness: "", apply: body} {
 		out[scenarioKey{name, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(name, b))
 		out[scenarioKey{name, access.CodeOIDCUnavailable}] = scenario{opts: unwired, arrange: byRoot(name, b)}
 	}

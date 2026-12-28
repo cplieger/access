@@ -34,7 +34,7 @@ func storeHolding(t *testing.T, f *sfFixture, name string, owner bool, holds ...
 		pw = nil
 	}
 	u := passwordUser(t, f.mem, pw, name, goodPassword)
-	u.Role, u.Owner = access.RoleAdmin, owner
+	u.Rights, u.Owner = adminRights, owner
 	if slices.Contains(holds, access.MethodOIDC) {
 		u.OIDC = access.OIDCIdentity{Issuer: "https://idp.example", Subject: name}
 	}
@@ -537,7 +537,7 @@ func TestCredentialChangeReadsTheAppliedRule(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, secondFactorRule(true), pwOptions{})
 		root := storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP)
-		_, token := twoFactorSession(t, f.fixture, mustUser(t, f.mem, "ann@home", access.RoleUser))
+		_, token := twoFactorSession(t, f.fixture, mustUser(t, f.mem, "ann@home", userRights))
 		f.set(secondFactorRule(false))
 		err := f.svc.ResetSecondFactor(t.Context(), socket, root.u.ID)
 		if !errors.Is(err, account.ErrOwnerNeedsBreakGlass) {
@@ -679,7 +679,7 @@ func TestResetAndRuleOnConcurrent(t *testing.T) {
 			if !tc.owner {
 				held = storeHolding(t, f, "bob@home", false, access.MethodPassword, access.MethodTOTP)
 			}
-			_, token := twoFactorSession(t, f.fixture, mustUser(t, f.mem, "ann@home", access.RoleUser))
+			_, token := twoFactorSession(t, f.fixture, mustUser(t, f.mem, "ann@home", userRights))
 			entered, release := fs.holdUpdate()
 			reset := make(chan error, 1)
 			go func() { reset <- f.svc.ResetSecondFactor(t.Context(), socket, held.u.ID) }()

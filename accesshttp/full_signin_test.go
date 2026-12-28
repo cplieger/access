@@ -34,15 +34,15 @@ func (e *env) pastSession(t *testing.T, name string) *http.Cookie {
 // reauthentication is not one). A session whose sign-in and step-up are both
 // past the window, and one whose only recent proof is a code's step-up, are
 // each refused at admission with reason full_sign_in, so the client asks for a
-// full sign-in, never a code. A key holding the scope still creates a key.
+// full sign-in, never a code. A key holding the right still creates a key.
 func TestFullSignInRowsAskForAFullSignIn(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, route, body string
 		opts              envOptions
 	}{
-		{name: "create_unscoped", route: "authKeyCreate", body: `{"label":"new","scopes":[]}`},
-		{name: "create_scoped", route: "authKeyCreate", body: `{"label":"new","scopes":[]}`, opts: scoped("", "", scopeKeysName)},
+		{name: "create_unscoped", route: "authKeyCreate", body: `{"label":"new","rights":["read"]}`},
+		{name: "create_scoped", route: "authKeyCreate", body: `{"label":"new","rights":["read"]}`, opts: envOptions{}},
 		{name: "rotate", route: "authKeyRotate"},
 		{name: "sso_apply", route: "authAdminSSOApply", body: `{"mode":"alongside"}`},
 	} {
@@ -54,7 +54,7 @@ func TestFullSignInRowsAskForAFullSignIn(t *testing.T) {
 				t.Parallel()
 				e := newEnv(t, tc.opts)
 				e.rootSession(t)
-				key := e.mintKey(t, "root@home", account.NewKey{Label: "ci"})
+				key := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 				keys := func() string {
 					t.Helper()
 					ks, err := e.mem.ListAPIKeys(t.Context())
@@ -79,12 +79,12 @@ func TestFullSignInRowsAskForAFullSignIn(t *testing.T) {
 	}
 	t.Run("scoped_key_creates", func(t *testing.T) {
 		t.Parallel()
-		e := newEnv(t, scoped("", "", scopeKeysName))
+		e := newEnv(t, envOptions{})
 		e.rootSession(t)
-		parent := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
+		parent := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{"read", access.RightAPIKeys}})
 		rt := e.route(t, "authKeyCreate")
-		if w := do(rt, withBearer(requestFor(rt, "", `{"label":"child","scopes":[]}`), parent.Plaintext)); w.Code != http.StatusCreated {
-			t.Errorf("authKeyCreate by a key holding the scope: status %d %s, want 201", w.Code, w.Body)
+		if w := do(rt, withBearer(requestFor(rt, "", `{"label":"child","rights":["read"]}`), parent.Plaintext)); w.Code != http.StatusCreated {
+			t.Errorf("authKeyCreate by a key holding the right: status %d %s, want 201", w.Code, w.Body)
 		}
 	})
 	t.Run("descriptor_marks_exactly_these", func(t *testing.T) {

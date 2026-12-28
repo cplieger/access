@@ -664,11 +664,11 @@ func TestRouteAuthKeys(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		e.createUser(t, "bob@home", access.RoleUser)
-		own := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
-		e.mintKey(t, "bob@home", account.NewKey{Label: "bob's"})
+		e.createUser(t, "bob@home", userRights)
+		own := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
+		e.mintKey(t, "bob@home", account.NewKey{Label: "bob's", Rights: []string{"read"}})
 		views := decoded[[]KeyView](t, e, do(e.route(t, "authKeys"), e.post(t, "authKeys", "", cookie)), http.StatusOK)
-		if want := keyView(&own.Key, "", time.Now()); len(views) != 1 || views[0].ID != want.ID || views[0].Label != "ci" || views[0].Username != "" || views[0].Prefix != want.Prefix {
+		if want := keyView(&own.Key, nil, "", time.Now()); len(views) != 1 || views[0].ID != want.ID || views[0].Label != "ci" || views[0].Username != "" || views[0].Prefix != want.Prefix {
 			t.Errorf("keys %+v, want alice's one %+v with no username", views, want)
 		}
 	})
@@ -678,7 +678,7 @@ func TestRouteAuthKeyCreate(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		created := decoded[KeyCreatedResponse](t, e, do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "ci", Scopes: []string{}, ExpiresInDays: 2}), cookie)), http.StatusCreated)
+		created := decoded[KeyCreatedResponse](t, e, do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "ci", Rights: plainRights, ExpiresInDays: 2}), cookie)), http.StatusCreated)
 		keys, err := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, "alice@home").ID)
 		if err != nil || len(keys) != 1 {
 			t.Fatalf("stored keys %d, %v; want one", len(keys), err)
@@ -699,7 +699,7 @@ func TestRouteAuthKeyCreateLabel(t *testing.T) {
 	t.Run("empty", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		w := do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", keyBody(t, ""), cookie))
+		w := do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", keyBody(t, "", "read"), cookie))
 		if got := e.requireRefused(t, w, access.CodeInvalidBody); got.Reason != "label_empty" {
 			t.Errorf("reason %q, want label_empty", got.Reason)
 		}
@@ -710,8 +710,8 @@ func TestRouteAuthKeyCreateLabel(t *testing.T) {
 	t.Run("taken", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		e.mintKey(t, "alice@home", account.NewKey{Label: "Agent"})
-		w := do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", keyBody(t, "agent"), cookie))
+		e.mintKey(t, "alice@home", account.NewKey{Label: "Agent", Rights: []string{"read"}})
+		w := do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", keyBody(t, "agent", "read"), cookie))
 		if got := e.requireRefused(t, w, access.CodeKeyLabelTaken); w.Code != http.StatusConflict || got.Reason != "" {
 			t.Errorf("status %d reason %q, want 409 with no reason", w.Code, got.Reason)
 		}
@@ -729,7 +729,7 @@ func TestRouteAuthKeyRename(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 		e.requireStatus(t, rename(t, e, key.Key.ID, "deploy", cookie), http.StatusNoContent)
 		views := decoded[[]KeyView](t, e, do(e.route(t, "authKeys"), e.post(t, "authKeys", "", cookie)), http.StatusOK)
 		if len(views) != 1 || views[0].ID != key.Key.ID || views[0].Label != "deploy" {
@@ -739,7 +739,7 @@ func TestRouteAuthKeyRename(t *testing.T) {
 	t.Run("empty", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 		if got := e.requireRefused(t, rename(t, e, key.Key.ID, "", cookie), access.CodeInvalidBody); got.Reason != "label_empty" {
 			t.Errorf("reason %q, want label_empty", got.Reason)
 		}
@@ -747,8 +747,8 @@ func TestRouteAuthKeyRename(t *testing.T) {
 	t.Run("taken", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		e.mintKey(t, "alice@home", account.NewKey{Label: "Agent"})
-		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+		e.mintKey(t, "alice@home", account.NewKey{Label: "Agent", Rights: []string{"read"}})
+		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 		w := rename(t, e, key.Key.ID, "agent", cookie)
 		if e.requireRefused(t, w, access.CodeKeyLabelTaken); w.Code != http.StatusConflict {
 			t.Errorf("status %d, want 409", w.Code)
@@ -764,7 +764,7 @@ func TestRouteAuthKeyRotate(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		old := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+		old := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 		e.keyPrincipal(t, old.Plaintext)
 		w := rotate(t, e, old.Key.ID, cookie)
 		if strings.Contains(w.Body.String(), `"last_used_at"`) {
@@ -794,8 +794,8 @@ func TestRouteAuthKeyRotate(t *testing.T) {
 	t.Run("other_users_key", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		e.createUser(t, "bob@home", access.RoleUser)
-		bobs := e.mintKey(t, "bob@home", account.NewKey{Label: "ci"})
+		e.createUser(t, "bob@home", userRights)
+		bobs := e.mintKey(t, "bob@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 		e.requireRefused(t, rotate(t, e, bobs.Key.ID, cookie), access.CodeNotFound)
 		if p := e.keyPrincipal(t, bobs.Plaintext); p.KeyID != bobs.Key.ID {
 			t.Errorf("bob's secret authenticates key %d, want %d unrotated", p.KeyID, bobs.Key.ID)
@@ -804,7 +804,7 @@ func TestRouteAuthKeyRotate(t *testing.T) {
 	t.Run("guard_key_principal_refused", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.aliceSession(t)
-		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 		r := withBearer(e.at(t, "authKeyRotate", strconv.FormatInt(key.Key.ID, 10), ""), key.Plaintext)
 		e.requireRefused(t, do(e.route(t, "authKeyRotate"), r), access.CodePersonRequired)
 	})
@@ -814,7 +814,7 @@ func TestRouteAuthKeyRevoke(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 		e.requireStatus(t, do(e.route(t, "authKeyRevoke"), e.at(t, "authKeyRevoke", strconv.FormatInt(key.Key.ID, 10), "", cookie)), http.StatusNoContent)
 		if keys, err := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, "alice@home").ID); err != nil || len(keys) != 0 {
 			t.Errorf("stored keys %+v, %v; want none", keys, err)
@@ -849,10 +849,10 @@ func TestRotationSetsCookie(t *testing.T) {
 			return e.registerFinish(t, c, nil, nil, nil)
 		}},
 		{name: "authKeyCreate", build: func(t *testing.T, e *env, c *http.Cookie) *http.Request {
-			return e.post(t, "authKeyCreate", keyBody(t, "ci"), c)
+			return e.post(t, "authKeyCreate", keyBody(t, "ci", "read"), c)
 		}},
 		{name: "authKeyRotate", build: func(t *testing.T, e *env, c *http.Cookie) *http.Request {
-			key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci"})
+			key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 			return e.at(t, "authKeyRotate", strconv.FormatInt(key.Key.ID, 10), "", c)
 		}},
 	}

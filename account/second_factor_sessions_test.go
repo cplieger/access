@@ -154,7 +154,7 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, claimIdP("amr", amrJSON)), pwOptions{rules: tc.rules})
 			mustOwner(t, f.mem, "owner@home")
-			out, err := f.complete(t, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil)))
+			out, err := f.complete(t, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, userRights, nil)))
 			if err != nil || out.Kind != account.OutcomeSignedIn {
 				t.Fatalf("invite callback = %+v, %v; want signed in", out, err)
 			}
@@ -166,7 +166,7 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: func() account.Rules {
 				r := tc.rules()
-				r.Provisioning.Enabled = true
+				r.Provisioning.Enabled, r.Provisioning.Rights = true, userRights
 				return r
 			}})
 			mustOwner(t, f.mem, "owner@home")
@@ -347,7 +347,7 @@ func TestSignInBegunBeforeTheRuleMeetsIt(t *testing.T) {
 	}
 	f = newSF(t, account.Rules{}, o)
 	alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
-	_, other = twoFactorSession(t, f.fixture, mustUser(t, f.mem, "root@home", access.RoleAdmin))
+	_, other = twoFactorSession(t, f.fixture, mustUser(t, f.mem, "root@home", adminRights))
 	armed.Store(true)
 	_, err := f.login(t.Context(), localClient, "alice@home", goodPassword)
 	if !errors.Is(err, account.ErrSecondFactorRequired) {

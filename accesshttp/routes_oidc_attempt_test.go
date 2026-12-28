@@ -60,7 +60,7 @@ func TestPendingWriteNamesItsAttemptMounted(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, provisioning)
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, accesstest.DefaultIdPEmail, access.RoleUser)
+		e.createUser(t, accesstest.DefaultIdPEmail, userRights)
 		b := newBrowser(t)
 		stale, current := twice(t, e, b, func() { e.notLinkedIn(t, b) })
 		rt := e.route(t, "authOIDCCreatePending")

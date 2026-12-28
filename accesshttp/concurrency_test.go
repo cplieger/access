@@ -59,7 +59,7 @@ func floodEnv(t *testing.T, limit, maxPending int) (*env, *accesstest.PasskeyDev
 		edit:     func(c *account.Config) { c.MaxPending = maxPending },
 		limits:   func(c *ratelimit.Config) { c.Request = ratelimit.Rate{Limit: limit, Window: time.Hour} },
 	})
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	return e, e.enrol(t, "alice@home")
 }
 

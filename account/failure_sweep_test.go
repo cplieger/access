@@ -202,7 +202,7 @@ func TestFailureNames(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
 		p.failN(t, localClient, "bob@home", 3)
-		if _, err := p.svc.CreateUser(t.Context(), account.OutOfBand("socket"), account.NewUser{Username: "bob@home"}); err != nil {
+		if _, err := p.svc.CreateUser(t.Context(), account.OutOfBand("socket"), account.NewUser{Username: "bob@home", Rights: plainRights}); err != nil {
 			t.Fatalf("CreateUser: %v", err)
 		}
 		if rec, found := record(t, p.mem, p.svc, "bob@home", false); found {
@@ -250,7 +250,7 @@ func TestSweepVersusCreate(t *testing.T) {
 				if order == "create_first" {
 					<-entered
 				}
-				if _, err := p.svc.CreateUser(t.Context(), account.OutOfBand("socket"), account.NewUser{Username: "xavier@home"}); err != nil {
+				if _, err := p.svc.CreateUser(t.Context(), account.OutOfBand("socket"), account.NewUser{Username: "xavier@home", Rights: plainRights}); err != nil {
 					t.Fatalf("CreateUser: %v", err)
 				}
 				p.failN(t, localClient, "xavier@home", 1)

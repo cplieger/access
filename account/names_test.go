@@ -23,7 +23,7 @@ type nameWorld struct {
 func newNameWorld(t *testing.T) *nameWorld {
 	t.Helper()
 	f := newFixture(t, keyOptions(options{}, nil))
-	u := mustUser(t, f.mem, "alice@home", access.RoleUser)
+	u := mustUser(t, f.mem, "alice@home", userRights)
 	return &nameWorld{
 		f: f, u: u, pr: f.sessionPrincipal(t, u, time.Now()),
 		pk: addPasskey(t, f.mem, u, "example.com"), key: seedKey(t, f.mem, u.ID, "Agent", time.Time{}),
@@ -98,7 +98,7 @@ func nameFields() []nameField {
 		{
 			name: "key_label_create", field: account.TextFieldLabel, limit: 128, required: true,
 			set: func(t *testing.T, w *nameWorld, text string) (int64, error) {
-				created, err := w.f.svc.CreateAPIKey(t.Context(), account.OutOfBand("admin-socket"), w.u.ID, account.NewKey{Label: text, Scopes: []string{"read"}})
+				created, err := w.f.svc.CreateAPIKey(t.Context(), account.OutOfBand("admin-socket"), w.u.ID, account.NewKey{Label: text, Rights: []string{"read"}})
 				return created.Key.ID, err
 			},
 			stored: func(t *testing.T, w *nameWorld, id int64) (string, bool) {
@@ -198,7 +198,7 @@ func TestKeyLabelUniquenessComparesTheEnforcedForm(t *testing.T) {
 		t.Parallel()
 		w := newNameWorld(t)
 		seedKey(t, w.f.mem, w.u.ID, "Alice", time.Time{})
-		if _, err := w.f.svc.CreateAPIKey(t.Context(), oob, w.u.ID, account.NewKey{Label: "  Alice ", Scopes: []string{"read"}}); !errors.Is(err, account.ErrKeyLabelTaken) {
+		if _, err := w.f.svc.CreateAPIKey(t.Context(), oob, w.u.ID, account.NewKey{Label: "  Alice ", Rights: []string{"read"}}); !errors.Is(err, account.ErrKeyLabelTaken) {
 			t.Errorf("CreateAPIKey(%q) beside a stored %q = %v, want ErrKeyLabelTaken", "  Alice ", "Alice", err)
 		}
 		if err := w.f.svc.RenameAPIKey(t.Context(), w.pr, w.key.ID, " alice"); !errors.Is(err, account.ErrKeyLabelTaken) {
@@ -209,7 +209,7 @@ func TestKeyLabelUniquenessComparesTheEnforcedForm(t *testing.T) {
 		t.Parallel()
 		w := newNameWorld(t)
 		seedKey(t, w.f.mem, w.u.ID, "\uff21lice", time.Time{})
-		created, err := w.f.svc.CreateAPIKey(t.Context(), oob, w.u.ID, account.NewKey{Label: "\uff21lice", Scopes: []string{"read"}})
+		created, err := w.f.svc.CreateAPIKey(t.Context(), oob, w.u.ID, account.NewKey{Label: "\uff21lice", Rights: []string{"read"}})
 		if err != nil {
 			t.Fatalf("CreateAPIKey(%q) beside a stored legacy %q = %v, want nil", "\uff21lice", "\uff21lice", err)
 		}

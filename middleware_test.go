@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -47,30 +48,6 @@ func TestCanDisableMethodRemaining(t *testing.T) {
 			t.Parallel()
 			if got := CanDisableMethod(tt.method, tt.avail); got != tt.want {
 				t.Errorf("CanDisableMethod(%s, %+v) = %v, want %v", tt.method, tt.avail, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestHasRole_table(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name     string
-		userRole Role
-		required Role
-		want     bool
-	}{
-		{"admin accessing admin", "admin", "admin", true},
-		{"admin accessing user", "admin", "user", true},
-		{"user accessing user", "user", "user", true},
-		{"user accessing admin", "user", "admin", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			user := &User{Role: tt.userRole}
-			if got := HasRole(user, tt.required); got != tt.want {
-				t.Errorf("HasRole() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -134,7 +111,7 @@ func TestAuthenticate_session_cookie_valid(t *testing.T) {
 	db := newFakeSessionStore()
 	ctx := t.Context()
 
-	user := &User{Username: "sessuser", PasswordHash: NewHash("dummy"), Role: "admin", Enabled: true}
+	user := &User{Username: "sessuser", PasswordHash: NewHash("dummy"), Rights: adminRights, Enabled: true}
 	if err := db.CreateUser(ctx, user); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +146,7 @@ func TestAuthenticate_expired_session_falls_through(t *testing.T) {
 	db := newFakeSessionStore()
 	ctx := t.Context()
 
-	user := &User{Username: "expuser", PasswordHash: NewHash("dummy"), Role: "user", Enabled: true}
+	user := &User{Username: "expuser", PasswordHash: NewHash("dummy"), Rights: userRights, Enabled: true}
 	if err := db.CreateUser(ctx, user); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +174,7 @@ func TestAuthenticate_api_key_header(t *testing.T) {
 	db := newFakeSessionStore()
 	ctx := t.Context()
 
-	user := &User{Username: "apiuser", PasswordHash: NewHash("dummy"), Role: "user", Enabled: true}
+	user := &User{Username: "apiuser", PasswordHash: NewHash("dummy"), Rights: userRights, Enabled: true}
 	if err := db.CreateUser(ctx, user); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +214,7 @@ func TestAuthenticate_disabled_user_session(t *testing.T) {
 	db := newFakeSessionStore()
 	ctx := t.Context()
 
-	user := &User{Username: "disabled", PasswordHash: NewHash("dummy"), Role: "user", Enabled: false}
+	user := &User{Username: "disabled", PasswordHash: NewHash("dummy"), Rights: userRights, Enabled: false}
 	if err := db.CreateUser(ctx, user); err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +242,7 @@ func TestAuthenticate_api_key_query_param_rejected(t *testing.T) {
 	db := newFakeSessionStore()
 	ctx := t.Context()
 
-	user := &User{Username: "queryuser", PasswordHash: NewHash("dummy"), Role: "admin", Enabled: true}
+	user := &User{Username: "queryuser", PasswordHash: NewHash("dummy"), Rights: adminRights, Enabled: true}
 	if err := db.CreateUser(ctx, user); err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +286,7 @@ func TestAuthenticate_disabled_user_api_key(t *testing.T) {
 	db := newFakeSessionStore()
 	ctx := t.Context()
 
-	user := &User{Username: "disabledapi", PasswordHash: NewHash("dummy"), Role: "user", Enabled: false}
+	user := &User{Username: "disabledapi", PasswordHash: NewHash("dummy"), Rights: userRights, Enabled: false}
 	if err := db.CreateUser(ctx, user); err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +329,7 @@ func TestAuthenticator_Logger_used(t *testing.T) {
 
 	// A disabled user with an otherwise-valid session makes the default
 	// session verifier emit a debug record; it must go to the injected logger.
-	user := &User{Username: "disabled", Role: RoleUser, Enabled: false}
+	user := &User{Username: "disabled", Rights: userRights, Enabled: false}
 	if err := db.CreateUser(ctx, user); err != nil {
 		t.Fatal(err)
 	}
@@ -414,18 +391,6 @@ func TestValidateRedirectURIRefusesControlBytes(t *testing.T) {
 	}
 	if got := ValidateRedirectURI("/a#b c"); got != "/a#b c" {
 		t.Errorf("ValidateRedirectURI(%q) = %q, want it kept", "/a#b c", got)
-	}
-}
-
-func TestHasRole_nilUser_failsClosed(t *testing.T) {
-	t.Parallel()
-	// A nil principal must fail closed (false), never panic: HasRole guards an
-	// authorization decision and a nil user means "not authenticated".
-	if HasRole(nil, RoleUser) {
-		t.Error("HasRole(nil, RoleUser) = true, want false (fail closed)")
-	}
-	if HasRole(nil, RoleAdmin) {
-		t.Error("HasRole(nil, RoleAdmin) = true, want false (fail closed)")
 	}
 }
 
@@ -536,10 +501,10 @@ func TestRecheckWritesNothing(t *testing.T) {
 	t.Run("other principals go to the custom Rechecker", func(t *testing.T) {
 		t.Parallel()
 		custom := Principal{User: &User{Username: "agent", Enabled: true}, Method: "agent_key"}
-		fresh := Principal{User: &User{Username: "agent", Enabled: true}, Method: "agent_key", Scopes: []string{"x"}}
+		fresh := Principal{User: &User{Username: "agent", Enabled: true}, Method: "agent_key", Rights: []string{"x"}}
 		a := mustAuthenticator(t, newFakeSessionStore(), Config{Verifier: recheckVerifier{p: fresh, ok: true}})
 		q, err := a.Recheck(t.Context(), custom)
-		if err != nil || !q.HasScope("x") {
+		if err != nil || !slices.Equal(q.Rights, fresh.Rights) {
 			t.Errorf("Recheck(custom) = (%+v, %v), want the Rechecker's answer", q, err)
 		}
 		if q.User == fresh.User {
@@ -582,12 +547,12 @@ func TestRecheckWritesNothing(t *testing.T) {
 
 // TestAuthenticatorPrinting pins that every text-capable field an
 // Authenticator reaches is a reviewed non-secret one: the app's own store,
-// verifier and logger, the chain of its verifiers, and the cookie's
-// attributes.
+// verifier and logger, the chain of its verifiers, the names of the app's
+// rights, and the cookie's attributes.
 func TestAuthenticatorPrinting(t *testing.T) {
 	t.Parallel()
 	checkTypes(t, printcheck.Allow{Fields: []string{
-		"access.Authenticator.chain",
+		"access.Authenticator.chain", "access.Authenticator.rights",
 		"access.sessionVerifier.store", "access.apiKeyVerifier.store",
 		"access.Config.Logger", "access.Config.Verifier", "access.Config.Realm",
 		"access.CookieConfig.Name",

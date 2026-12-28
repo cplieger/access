@@ -33,7 +33,7 @@ func TestEndHoldsEndsUserHolds(t *testing.T) {
 		a := mustAuthenticator(t, f.store, Config{MaxHolds: 1, Verifier: lifetimeVerifier{done: make(chan struct{}), ok: true}})
 		agent := agentPrincipal()
 		agent.User.ID = f.user.ID
-		bob := &User{Username: "bob", Role: RoleUser, Enabled: true}
+		bob := &User{Username: "bob", Rights: userRights, Enabled: true}
 		if err := f.store.CreateUser(t.Context(), bob); err != nil {
 			t.Fatal(err)
 		}

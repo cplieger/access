@@ -18,12 +18,13 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 // wantOwnReasons is accesshttp's part of the reason list, written by hand
 // rather than read from ownReasons.
 var wantOwnReasons = []string{
-	"ttl_too_long", "ttl_negative", "no_change", "expiry_invalid", "redirect_too_long",
+	"ttl_too_long", "ttl_negative", "no_change", "no_rights", "expiry_invalid", "redirect_too_long",
 	"current_password_required", "session_gone", "pending_too_large", "stale_authentication",
 	"flow_invalid", "exchange_failed", "token_invalid", "nonce_mismatch",
 	"provisioning_disabled", "not_admitted", "confirm_required",
@@ -80,7 +81,10 @@ func wireReasons(t *testing.T) []string {
 			out = append(out, e.Reason)
 		}
 	}
-	return out
+	// right_required is a Policy's answer for an operation access asks no
+	// right of; elsewhere the code says it.
+	e, _ := routeError(&account.PolicyError{Reason: account.ReasonRightRequired}, ceremonyNone, []errcode.Code{access.CodeForbidden})
+	return append(out, e.Reason)
 }
 
 // requestReasonErrors drives each fixed refusal of decodeJSON, readBody and

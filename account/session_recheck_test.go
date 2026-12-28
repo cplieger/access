@@ -89,7 +89,7 @@ func TestWritesRecheckTheSession(t *testing.T) {
 		for name, end := range ends {
 			t.Run(op.name+"_"+name, func(t *testing.T) {
 				t.Parallel()
-				build := func() *opWorld { return newOpWorld(t, worldOptions{scoped: true, rules: op.rules}) }
+				build := func() *opWorld { return newOpWorld(t, worldOptions{rules: op.rules}) }
 				refusedWhileWaiting(t, &op, build, func(w *opWorld) access.Principal { return w.actorFor(t, op.class) }, func(w *opWorld, p access.Principal) {
 					if err := end(t, w, p); err != nil {
 						t.Errorf("end the session: %v", err)
@@ -125,7 +125,7 @@ func TestWritesRecheckTheRecentSignIn(t *testing.T) {
 			var waited atomic.Int64
 			build := func() *opWorld {
 				waited.Store(0)
-				return newOpWorld(t, worldOptions{scoped: true, rules: rules, now: func() time.Time { return time.Now().Add(time.Duration(waited.Load())) }})
+				return newOpWorld(t, worldOptions{rules: rules, now: func() time.Time { return time.Now().Add(time.Duration(waited.Load())) }})
 			}
 			signedIn, waits := func(w *opWorld) access.Principal { return w.actorFor(t, op.class) }, 61*time.Second
 			if op.name == "CreateAPIKey" || op.name == "RotateAPIKey" {

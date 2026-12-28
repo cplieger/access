@@ -10,8 +10,8 @@ import (
 // currentKeyActor is keyAuthority for the key a change acts as. On success
 // it caches the key's Label and Suffix in j from this read, so every entry
 // the change logs with the key as its actor carries them.
-func (s *Service) currentKeyActor(ctx context.Context, tx Tx, j *journal, op Operation, ref access.KeyRef, scope string) (Actor, *access.Key, error) {
-	actor, key, err := s.keyAuthority(ctx, tx, op, ref, scope)
+func (s *Service) currentKeyActor(ctx context.Context, tx Tx, j *journal, op Operation, ref access.KeyRef, right string) (Actor, *access.Key, error) {
+	actor, key, err := s.keyAuthority(ctx, tx, op, ref, right)
 	if err != nil {
 		return Actor{}, nil, err
 	}
@@ -22,14 +22,14 @@ func (s *Service) currentKeyActor(ctx context.Context, tx Tx, j *journal, op Ope
 // keyAuthority decides a key's authority inside the caller's Update from
 // the stored records alone, never from the request's Principal. ref names a
 // principal's key by user and ID, or a token issuer by ID alone. The key
-// must exist, be unexpired at Config.Now and carry the non-empty scope, and
-// its user must exist and be enabled; any failure is a refused
+// must exist, be unexpired at Config.Now and have right, and its user must
+// exist, be enabled and have right too; any failure is a refused
 // key_not_current, and a store error is returned as it is, for the caller's
-// Update. The Actor is rebuilt with the user's stored role, and the key's
+// Update. The Actor is rebuilt with the user as stored, and the key's
 // LineageIDs is the path the write attributes.
-func (s *Service) keyAuthority(ctx context.Context, tx Tx, op Operation, ref access.KeyRef, scope string) (Actor, *access.Key, error) {
+func (s *Service) keyAuthority(ctx context.Context, tx Tx, op Operation, ref access.KeyRef, right string) (Actor, *access.Key, error) {
 	notCurrent := refuse(&PolicyError{Op: op, Reason: ReasonKeyNotCurrent})
-	if scope == "" || ref.ID == 0 {
+	if ref.ID == 0 {
 		return Actor{}, nil, notCurrent
 	}
 	key, found, err := tx.APIKeyByID(ctx, ref.ID)
@@ -39,22 +39,22 @@ func (s *Service) keyAuthority(ctx context.Context, tx Tx, op Operation, ref acc
 	if !found ||
 		(ref.UserID != 0 && key.UserID != ref.UserID) ||
 		keyExpired(key, s.now()) ||
-		!slices.Contains(key.Scopes, scope) {
+		!s.hasRight(right) || !slices.Contains(key.Rights, right) {
 		return Actor{}, nil, notCurrent
 	}
 	holder, found, err := tx.UserByID(ctx, key.UserID)
 	if err != nil {
 		return Actor{}, nil, err
 	}
-	if !found || !holder.Enabled {
+	if !found || !holder.Enabled || !holder.May(right) {
 		return Actor{}, nil, notCurrent
 	}
 	return As(access.Principal{
-		User:             holder,
+		User:             s.counted(holder),
 		Method:           access.MethodAPIKey,
 		KeyID:            key.ID,
 		KeyLabel:         key.Label,
-		Scopes:           slices.Clone(key.Scopes),
+		Rights:           s.orderRights(key.Rights),
 		AbsoluteDeadline: key.ExpiresAt,
 	}), key, nil
 }
@@ -68,18 +68,6 @@ func requireCurrentSecret(op Operation, key *access.Key, p access.Principal) err
 		return nil
 	}
 	return refuse(&PolicyError{Op: op, Reason: ReasonKeyRetiring})
-}
-
-// requireUserTarget is the admin-target rule for a key actor: every role it
-// sets or acts on, as a value or as a target's stored role, is RoleUser,
-// else a refused admin_target.
-func requireUserTarget(op Operation, roles ...access.Role) error {
-	for _, r := range roles {
-		if r != access.RoleUser {
-			return refuse(&PolicyError{Op: op, Reason: ReasonAdminTarget})
-		}
-	}
-	return nil
 }
 
 // attribute appends the one KeyAttribution of a key's act on userID, with a

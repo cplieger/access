@@ -182,6 +182,7 @@ export const bindings: Readonly<Record<string, Binding>> = {
   authKeyRename: { method: "renameKey", call: (c, b) => c.renameKey(7, b) },
   authKeyRotate: { method: "rotateKey", call: (c) => c.rotateKey(7) },
   authKeyRevoke: { method: "revokeKey", call: (c) => c.revokeKey(7) },
+  authRights: { method: "rights", call: (c) => c.rights() },
   authAdminUsers: { method: "adminUsers", call: (c) => c.adminUsers() },
   authAdminUserCreate: { method: "adminCreateUser", call: (c, b) => c.adminCreateUser(b) },
   authAdminUserUpdate: { method: "adminUpdateUser", call: (c, b) => c.adminUpdateUser(7, b) },

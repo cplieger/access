@@ -28,7 +28,7 @@ func modeFixture(t *testing.T, o pwOptions) (*oidcFixture, *access.User) {
 func passwordOwner(t *testing.T, p *pwFixture, name string) *access.User {
 	t.Helper()
 	u := passwordUser(t, p.mem, p.hasher, name, goodPassword)
-	u.Role, u.Owner = access.RoleAdmin, true
+	u.Rights, u.Owner = adminRights, true
 	if err := p.mem.UpdateUser(t.Context(), u); err != nil {
 		t.Fatalf("UpdateUser: %v", err)
 	}
@@ -266,7 +266,7 @@ func TestSSOOnlyRefusesPasswordInvite(t *testing.T) {
 	t.Parallel()
 	f, _ := modeFixture(t, pwOptions{})
 	token, rec := access.NewOneTimeToken(access.PurposeInvite, time.Hour, time.Now())
-	rec.Role, rec.Username = access.RoleUser, "carol@home"
+	rec.Rights, rec.Username = userRights, "carol@home"
 	if err := f.mem.CreateOneTimeToken(t.Context(), rec); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
@@ -410,7 +410,7 @@ func TestApplySSOActor(t *testing.T) {
 func adminActor(t *testing.T, f *oidcFixture, _ *access.User) account.Actor {
 	t.Helper()
 	admin := passwordUser(t, f.mem, f.hasher, "ann@home", goodPassword)
-	admin.Role = access.RoleAdmin
+	admin.Rights = adminRights
 	if err := f.mem.UpdateUser(t.Context(), admin); err != nil {
 		t.Fatalf("UpdateUser: %v", err)
 	}
@@ -733,7 +733,7 @@ func TestSSOReadinessCounts(t *testing.T) {
 	f, _ := modeFixture(t, pwOptions{})
 	linkedUser(t, f.pwFixture, "linked@home", "linked@home")
 	plain := passwordUser(t, f.mem, f.hasher, "plain@home", goodPassword)
-	mustUser(t, f.mem, "bare@home", access.RoleUser)
+	mustUser(t, f.mem, "bare@home", userRights)
 	off := linkedUser(t, f.pwFixture, "off", "off")
 	off.Enabled = false
 	if err := f.mem.UpdateUser(t.Context(), off); err != nil {
@@ -791,7 +791,7 @@ func TestDormantTemporaryPasswordWithdrawn(t *testing.T) {
 	t.Run("loosening", func(t *testing.T) {
 		t.Parallel()
 		f, _ := modeFixture(t, pwOptions{})
-		passkeyOnly := mustUser(t, f.mem, "pk", access.RoleUser)
+		passkeyOnly := mustUser(t, f.mem, "pk", userRights)
 		addPasskey(t, f.mem, passkeyOnly, rpID)
 		live := passwordUser(t, f.mem, f.hasher, "live", goodPassword)
 		storeMode(t, f.mem, account.SSOOnly)
@@ -812,7 +812,7 @@ func TestDormantTemporaryPasswordWithdrawn(t *testing.T) {
 		t.Parallel()
 		f, root := modeFixture(t, pwOptions{})
 		admin := passwordUser(t, f.mem, f.hasher, "ann@home", goodPassword)
-		admin.Role = access.RoleAdmin
+		admin.Rights = adminRights
 		if err := f.mem.UpdateUser(t.Context(), admin); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}

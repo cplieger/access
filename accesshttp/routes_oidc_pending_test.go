@@ -19,7 +19,7 @@ func pendingAfter(t *testing.T, o envOptions, arrange func(e *env)) (*env, *brow
 	t.Helper()
 	e := newEnv(t, o)
 	idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-	e.createUser(t, "root@home", access.RoleAdmin)
+	e.createUser(t, "root@home", adminRights)
 	if arrange != nil {
 		arrange(e)
 	}
@@ -38,7 +38,7 @@ func pendingAfter(t *testing.T, o envOptions, arrange func(e *env)) (*env, *brow
 // by the hint for this answer.
 func TestPendingAnswerIsNeutral(t *testing.T) {
 	_, _, freeStatus, freeBody := pendingAfter(t, envOptions{}, nil)
-	_, _, heldStatus, heldBody := pendingAfter(t, envOptions{}, func(e *env) { e.createUser(t, accesstest.DefaultIdPEmail, access.RoleUser) })
+	_, _, heldStatus, heldBody := pendingAfter(t, envOptions{}, func(e *env) { e.createUser(t, accesstest.DefaultIdPEmail, userRights) })
 	// members is body's members with its attempt, checked as 128 bits of
 	// unpadded base64url, removed.
 	members := func(body []byte) map[string]any {
@@ -65,8 +65,8 @@ func TestPendingAnswerIsNeutral(t *testing.T) {
 // offers can_create with "+2" before the "@" of the hint, a taken pick answers
 // auth_username_taken and keeps the pending state, and a free pick signs in.
 func TestPendingCreate(t *testing.T) {
-	prov := envOptions{rules: func(r *account.Rules) { r.Provisioning = account.Provisioning{Enabled: true} }}
-	e, b, status, body := pendingAfter(t, prov, func(e *env) { e.createUser(t, accesstest.DefaultIdPEmail, access.RoleUser) })
+	prov := envOptions{rules: func(r *account.Rules) { r.Provisioning = account.Provisioning{Enabled: true, Rights: userRights} }}
+	e, b, status, body := pendingAfter(t, prov, func(e *env) { e.createUser(t, accesstest.DefaultIdPEmail, userRights) })
 	var offer PendingLinkResponse
 	if status != http.StatusOK || json.Unmarshal(body, &offer) != nil {
 		t.Fatalf("pending %d %s, want 200", status, body)
@@ -117,8 +117,8 @@ func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
 			}
 		}})
 		idp := e.useIdP(t, staffIdP, nil)
-		e.createUser(t, "root@home", access.RoleAdmin)
-		e.createUser(t, accesstest.DefaultIdPEmail, access.RoleUser)
+		e.createUser(t, "root@home", adminRights)
+		e.createUser(t, accesstest.DefaultIdPEmail, userRights)
 		b = newBrowser(t)
 		if loc := location(t, e.signInFlow(t, b, idp, "")); loc != "/signin?oidc=not_linked" {
 			t.Fatalf("Location %q, want not_linked", loc)
@@ -158,7 +158,7 @@ func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
 	})
 	t.Run("link_not_admitted", func(t *testing.T) {
 		e, b, shift := pendingUnder(t, func(*account.Rules) {}, admitStaff, admitContractors)
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		b.jar.SetCookies(b.app, []*http.Cookie{e.sessionCookie(t, "alice@home")})
 		e.linkConfirmedIn(t, b)
 		shift()

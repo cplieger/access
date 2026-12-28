@@ -222,7 +222,7 @@ func (h *Handler) speaksFor(c *call, u *access.User, changed bool) {
 
 // fail answers err through the ErrorWriter.
 func (h *Handler) fail(c *call, err error) {
-	refusal.Write(c.w, c.r, h.acct.Authenticator(), h.errors, h.refusal(c, err), c.desc.Scope)
+	refusal.Write(c.w, c.r, h.acct.Authenticator(), h.errors, h.refusal(c, err))
 }
 
 // refusal answers a refusal of Admit, AdmitCaller or account.Config.FirstOwner by
@@ -313,6 +313,9 @@ func (h *Handler) hookRefusal(c *call, err error, declared []errcode.Code) acces
 	case !ok || !slices.Contains(declared, ae.Code):
 	case access.StatusOf(ae.Code) != 0:
 		e := access.NewError(ae.Code, ae.Reason, cause)
+		if ae.Code == access.CodeRightRequired && ae.Right != "" {
+			e = access.RightRequired(ae.Right, cause)
+		}
 		if ae.RetryAfter > 0 {
 			e.RetryAfter = ae.RetryAfter
 		}

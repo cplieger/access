@@ -67,7 +67,7 @@ func (e *env) requireNoSession(t testing.TB, cookie *http.Cookie) {
 func TestDirectSessionDeleteHTTP(t *testing.T) {
 	t.Run("next_request", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		cookie := e.sessionCookie(t, "alice@home")
 		e.deleteSession(t, cookie)
 		rt := e.route(t, "authSessions")
@@ -76,7 +76,7 @@ func TestDirectSessionDeleteHTTP(t *testing.T) {
 	t.Run("paused_verification", func(t *testing.T) {
 		paused := &pausingStore{read: make(chan struct{}), release: make(chan struct{})}
 		e := newEnv(t, envOptions{store: func(m accesstest.DirectStore) account.Store { paused.Store = m; return paused }})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		cookie := e.sessionCookie(t, "alice@home")
 		paused.hash = access.SessionHash(cookie.Value)
 		rt := e.route(t, "authSessions")
@@ -94,7 +94,7 @@ func TestDirectSessionDeleteHTTP(t *testing.T) {
 	})
 	t.Run("passkey_step_up", func(t *testing.T) {
 		e := newEnv(t, passkeys)
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		dev := e.enrol(t, "alice@home")
 		cookie := e.sessionCookie(t, "alice@home")
 		r := e.stepUpFinish(t, cookie, dev, nil, func() { e.deleteSession(t, cookie) })

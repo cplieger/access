@@ -16,7 +16,7 @@ import (
 func TestAdminUsersSecondFactorRows(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	root := e.rootSession(t)
-	e.createUser(t, "bob@home", access.RoleUser)
+	e.createUser(t, "bob@home", userRights)
 	now := time.Now().UTC().Truncate(time.Second)
 	alice, bob := e.user(t, "alice@home"), e.user(t, "bob@home")
 	if err := e.mem.SetTOTP(t.Context(), access.TOTP{UserID: alice.ID, Sealed: "sealed", CreatedAt: now}); err != nil {

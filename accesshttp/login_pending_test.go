@@ -42,7 +42,7 @@ func TestLoginOutcome(t *testing.T) {
 	t.Run("signed_in", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		w := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", signInBody(t, "alice@home")))
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", w.Code)
@@ -56,7 +56,7 @@ func TestLoginOutcome(t *testing.T) {
 	t.Run("pending", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, requireRule)
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		e.addPasskeyFor(t, "alice@home")
 		w := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", signInBody(t, "alice@home")))
 		if w.Code != http.StatusOK {
@@ -78,7 +78,7 @@ func TestLoginOutcome(t *testing.T) {
 	t.Run("enrol_needs_known_device", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, requireRule)
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		w := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", signInBody(t, "alice@home")))
 		if w.Code != http.StatusForbidden || len(w.Result().Cookies()) != 0 {
 			t.Fatalf("status = %d with cookies %v, want 403 and none", w.Code, w.Result().Cookies())
@@ -90,7 +90,7 @@ func TestLoginOutcome(t *testing.T) {
 	t.Run("no_usable_method", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, with(requireRule, envOptions{rules: refusePasskeys}))
-		e.createUser(t, "alice@home", access.RoleUser)
+		e.createUser(t, "alice@home", userRights)
 		w := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", signInBody(t, "alice@home")))
 		if got := e.errs.all(); w.Code != http.StatusForbidden || len(got) != 1 || got[0].Code != access.CodeForbidden || got[0].Reason != ReasonNoUsableMethod {
 			t.Errorf("answer = %d %+v, want 403 auth_forbidden with no_usable_method", w.Code, got)
@@ -111,7 +111,7 @@ func refusePasskeys(r *account.Rules) {
 func TestTicketIsNoCredential(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, requireRule)
-	e.createUser(t, "alice@home", access.RoleUser)
+	e.createUser(t, "alice@home", userRights)
 	e.addPasskeyFor(t, "alice@home")
 	w := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", signInBody(t, "alice@home")))
 	var out SignInOutcome
@@ -144,8 +144,8 @@ func TestTicketIsNoCredential(t *testing.T) {
 // store, since root's password sign-in pends under the rule.
 func (e *env) storedInvite(t testing.TB) access.Secret {
 	t.Helper()
-	e.createUser(t, "root@home", access.RoleAdmin)
-	issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.storedSession(t, "root@home", 0, 0)), account.NewUser{Username: "invitee@home", Role: access.RoleUser}, 0)
+	e.createUser(t, "root@home", adminRights)
+	issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.storedSession(t, "root@home", 0, 0)), account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite: %v", err)
 	}

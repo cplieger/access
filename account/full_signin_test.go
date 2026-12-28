@@ -152,12 +152,12 @@ func TestKeyMintNeedsFullSignIn(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u, stepped := codeSteppedUp(t, f)
-		kept, err := f.svc.CreateAPIKey(t.Context(), socket, u.ID, account.NewKey{Label: "kept"})
+		kept, err := f.svc.CreateAPIKey(t.Context(), socket, u.ID, account.NewKey{Label: "kept", Rights: []string{"read"}})
 		if err != nil {
 			t.Fatalf("CreateAPIKey out of band = %v", err)
 		}
 		events := len(f.events.all())
-		_, err = f.svc.CreateAPIKey(t.Context(), account.As(stepped), u.ID, account.NewKey{Label: "ci"})
+		_, err = f.svc.CreateAPIKey(t.Context(), account.As(stepped), u.ID, account.NewKey{Label: "ci", Rights: []string{"read"}})
 		fullSignInRefused(t, "CreateAPIKey", err)
 		_, err = f.svc.RotateAPIKey(t.Context(), account.As(stepped), kept.Key.ID)
 		fullSignInRefused(t, "RotateAPIKey", err)
@@ -168,7 +168,7 @@ func TestKeyMintNeedsFullSignIn(t *testing.T) {
 			t.Errorf("%d events after the refusals, want none", n)
 		}
 		full, _ := f.signedInVia(t, u, access.MethodPassword)
-		created, err := f.svc.CreateAPIKey(t.Context(), account.As(full), u.ID, account.NewKey{Label: "ci"})
+		created, err := f.svc.CreateAPIKey(t.Context(), account.As(full), u.ID, account.NewKey{Label: "ci", Rights: []string{"read"}})
 		if err != nil {
 			t.Fatalf("CreateAPIKey after a full sign-in = %v, want minted", err)
 		}

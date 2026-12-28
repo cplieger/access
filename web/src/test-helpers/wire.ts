@@ -23,6 +23,7 @@ import {
   parseTokenResponse,
   parsePasskeyEndpointsResponse,
   parseTokenView,
+  parseRight,
   parseUserView,
   parseWebAuthnSignals,
 } from "../wire.js";
@@ -35,7 +36,6 @@ import {
   bool,
   int,
   strings as stringList,
-  role,
   anyOf,
   ssoMode,
 } from "../wire.js";
@@ -122,17 +122,17 @@ const parseNameRequest: Validator<NameRequest> = object({ name: req(str) });
 
 const parseNewKeyRequest: Validator<NewKeyRequest> = object({
   label: req(str),
-  scopes: req(stringList),
+  rights: req(stringList),
   expires_in_days: opt(int),
 });
 
 const parseNewUserRequest: Validator<NewUserRequest> = object({
   username: req(str),
-  role: req(role),
+  rights: req(stringList),
 });
 
 const parseUserUpdateRequest: Validator<UserUpdateRequest> = object({
-  role: opt(role),
+  rights: opt(stringList),
   enabled: opt(bool),
   username: opt(str),
 });
@@ -253,7 +253,7 @@ const parseSSORequest: Validator<SSORequest> = object({
 
 const parseInviteRequest: Validator<InviteRequest> = object({
   username: req(str),
-  role: req(role),
+  rights: req(stringList),
   hours: opt(int),
 });
 
@@ -314,6 +314,7 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   PasskeyEndpointsResponse: parsePasskeyEndpointsResponse,
   TokenView: parseTokenView,
   UserUpdateRequest: parseUserUpdateRequest,
+  Right: parseRight,
   UserView: parseUserView,
 };
 
@@ -475,7 +476,7 @@ export interface WireRoute {
   readonly array: boolean;
   readonly doc: string;
   readonly class: string;
-  readonly scope: string;
+  readonly right: string;
   /** Empty on a GET route. */
   readonly resend: string;
   readonly person_only: boolean;
@@ -505,7 +506,7 @@ const RESEND = new Set([
   "rotates_session",
   "converging",
 ]);
-const CLASSES = new Set(["public", "session", "recent_auth", "key_scope", "key_permission"]);
+const CLASSES = new Set(["public", "session", "recent_auth", "key_right", "recent_or_key_right"]);
 
 function isStrings(x: unknown): x is readonly string[] {
   return Array.isArray(x) && x.every((v) => typeof v === "string");
@@ -535,7 +536,7 @@ export const routes: readonly WireRoute[] = (() => {
       r["doc"] === "" ||
       typeof r["class"] !== "string" ||
       !CLASSES.has(r["class"]) ||
-      typeof r["scope"] !== "string" ||
+      typeof r["right"] !== "string" ||
       typeof r["resend"] !== "string" ||
       (r["resend"] !== "" && !RESEND.has(r["resend"])) ||
       typeof r["person_only"] !== "boolean" ||
@@ -587,7 +588,7 @@ export const routes: readonly WireRoute[] = (() => {
       array: r["array"],
       doc: r["doc"],
       class: r["class"],
-      scope: r["scope"],
+      right: r["right"],
       resend: r["resend"],
       person_only: r["person_only"],
       plain_http: r["plain_http"],
