@@ -119,14 +119,14 @@ func sessionCaps(ctx context.Context, r *opRules, c Client, method access.Method
 
 // onto is sess, about to go on under another method, with that method's caps:
 // they count from at, its proof, as they do for a session made by it, and
-// raise none sess has.
+// raise none sess has. An end the proof is already past is one that is over.
 func (c caps) onto(sess *access.Session, at time.Time) *access.Session {
 	next := *sess
 	if c.idle > 0 {
 		next.IdleCap = lowered(sess.IdleCap, c.idle)
 	}
 	if c.absolute > 0 {
-		next.AbsoluteCap = lowered(sess.AbsoluteCap, at.Sub(sess.CreatedAt)+c.absolute)
+		next.AbsoluteCap = lowered(sess.AbsoluteCap, max(at.Sub(sess.CreatedAt)+c.absolute, 1))
 	}
 	return &next
 }
