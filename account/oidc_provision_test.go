@@ -543,8 +543,9 @@ func TestAdminUnlinkOIDC(t *testing.T) {
 	})
 }
 
-// TestSessionCapsByMethod: Rules.SessionCaps gets the method
-// the session is created with, once, and a step-up never calls it.
+// TestSessionCapsByMethod: Rules.SessionCaps gets the method the session is
+// created with, once, and again only where a step-up at the provider moves
+// the session onto single sign-on.
 func TestSessionCapsByMethod(t *testing.T) {
 	t.Parallel()
 	var (
@@ -557,7 +558,7 @@ func TestSessionCapsByMethod(t *testing.T) {
 			defer mu.Unlock()
 			calls = append(calls, m)
 			if m == access.MethodOIDC {
-				return 30 * time.Minute, 0
+				return 20 * time.Minute, 0
 			}
 			return 0, 0
 		}
@@ -587,8 +588,8 @@ func TestSessionCapsByMethod(t *testing.T) {
 	if got := taken(); !slices.Equal(got, []access.Method{access.MethodOIDC}) {
 		t.Errorf("SessionCaps calls at an OIDC sign-in = %v, want [oidc]", got)
 	}
-	if sess := storedSession(t, f.mem, alice.ID, out.SignedIn.Session.ID); sess.IdleCap != 30*time.Minute {
-		t.Errorf("the OIDC session's IdleCap = %v, want the 30m its method was given", sess.IdleCap)
+	if sess := storedSession(t, f.mem, alice.ID, out.SignedIn.Session.ID); sess.IdleCap != 20*time.Minute {
+		t.Errorf("the OIDC session's IdleCap = %v, want the 20m its method was given", sess.IdleCap)
 	}
 	pr, err := f.authenticate(t.Context(), in.Token)
 	if err != nil {
@@ -604,10 +605,10 @@ func TestSessionCapsByMethod(t *testing.T) {
 	if _, err := f.complete(t, localClient, f.sessionFlow(t, startStepUp, pr)); err != nil {
 		t.Fatalf("OIDC step-up = %v", err)
 	}
-	if got := taken(); len(got) != 0 {
-		t.Errorf("SessionCaps calls at two step-ups = %v, want none", got)
+	if got := taken(); !slices.Equal(got, []access.Method{access.MethodOIDC}) {
+		t.Errorf("SessionCaps calls at a password and an OIDC step-up = %v, want [oidc]", got)
 	}
-	if sess := storedSession(t, f.mem, alice.ID, in.Session.ID); sess.IdleCap != access.DefaultIdleTimeout {
-		t.Errorf("the password session's IdleCap after an OIDC step-up = %v, want the idle timeout it was created under", sess.IdleCap)
+	if sess := storedSession(t, f.mem, alice.ID, in.Session.ID); sess.IdleCap != 20*time.Minute {
+		t.Errorf("the password session's IdleCap after an OIDC step-up = %v, want the 20m of its new method", sess.IdleCap)
 	}
 }

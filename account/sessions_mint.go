@@ -26,8 +26,7 @@ type draft struct {
 	token     access.Secret
 	presented access.Hash // Client.Presented, the session a full sign-in replaces
 	session   access.Session
-	// capIdle and capAbsolute are Rules.SessionCaps' answer, zero for none.
-	capIdle, capAbsolute time.Duration
+	caps      caps
 }
 
 // newDraft builds the session of op's method that createSession writes for
@@ -61,9 +60,7 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 	if ip := c.IP(); ip.IsValid() {
 		d.session.LastIP = ip.String()
 	}
-	if r.SessionCaps != nil {
-		d.capIdle, d.capAbsolute = r.SessionCaps(ctx, c, op.method)
-	}
+	d.caps = sessionCaps(ctx, &r, c, op.method)
 	d.limit(s.applyPolicyLogged(ctx, true).Timeouts)
 	return d
 }
@@ -86,7 +83,7 @@ func proofTime(at, now time.Time) time.Time {
 // (access.SessionDeadlines), so no later raise lengthens the session past the
 // timeouts of its creation.
 func (d *draft) limit(ts access.SessionTimeouts) {
-	d.session.IdleCap, d.session.AbsoluteCap = lowered(d.capIdle, ts.Of(&d.session)), max(d.capAbsolute, 0)
+	d.session.IdleCap, d.session.AbsoluteCap = lowered(d.caps.idle, ts.Of(&d.session)), max(d.caps.absolute, 0)
 }
 
 // errSecondFactorApplied is store's refusal of a session whose sign-in
