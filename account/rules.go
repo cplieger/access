@@ -90,9 +90,9 @@ func (m RegistrationMode) valid() bool { return m >= RegistrationOff && m <= Reg
 type Rules struct {
 	// SetupTokenRequired reports whether a setup from c needs a token. It
 	// gets the request context and the resolved client with its
-	// provenance. An app whose accounts come from a backup asks for one
-	// whatever it says, since setup may give what belongs to a user of the
-	// backup. Nil means always; [Locality.TokenRequired] is the
+	// provenance. An app whose accounts come from a backup, or were
+	// reset on the server ([Service.AccountsReset]), asks for one whatever it
+	// says. Nil means always; [Locality.TokenRequired] is the
 	// library's rule for a local client.
 	SetupTokenRequired func(ctx context.Context, c Client) bool
 	// MethodUsable reports whether m can sign u in now under the app's own
