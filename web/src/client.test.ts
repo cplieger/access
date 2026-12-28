@@ -140,17 +140,19 @@ describe("app-defined methods, rights and purposes", () => {
     session: object;
     methods: { locks: object[] };
   };
-  const user = { ...(fixture("UserView") as object), rights: [{ name: "moderate", counts: true }] };
+  const rights = [{ name: "moderate", counts: true }];
+  const user = { ...(fixture("UserView") as object), rights };
+  const account = { ...me.user, rights };
   const session = { ...(fixture("SessionView") as object), method: "agent" };
   const token = {
     ...(fixture("TokenView") as object),
     rights: ["moderate"],
     purpose: "app_purpose",
   };
-  const signedIn = { ...(fixture("SignedInResponse") as object), user };
+  const signedIn = { ...(fixture("SignedInResponse") as object), user: account };
   const appMe = {
     ...me,
-    user,
+    user: account,
     session: { ...me.session, method: "agent" },
     methods: { ...me.methods, locks: me.methods.locks.map((l) => ({ ...l, method: "agent" })) },
   };

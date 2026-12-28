@@ -71,6 +71,14 @@ var (
 	goldenName   = "carol@home"
 )
 
+func goldenAccount() AccountView {
+	u := goldenUser()
+	return AccountView{
+		ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Rights: u.Rights, OIDCLinked: true, Owner: true,
+		CreatedAt: u.CreatedAt, AddressConfirmed: true,
+	}
+}
+
 func goldenUser() UserView {
 	return UserView{
 		ID: 7, Username: "alice@example.com", DisplayName: "Alice", Rights: []RightView{{Name: "read", Counts: true}, {Name: "gone"}}, Self: true, Enabled: true, OIDCLinked: true, Owner: true,
@@ -164,17 +172,22 @@ func fixtures() []fixture {
 			Refusal:   &ReadinessRefusal{Code: access.CodeForbidden, Reason: account.ReasonOwnerNeedsBreakGlass},
 			LockedOut: 3, MethodsMadeDormant: 5, MethodsRestored: 4, TemporaryPasswordsWithdrawn: 2,
 		}},
-		{name: "SignedInResponse", value: SignedInResponse{SessionID: "s1", User: goldenUser(), RecoveryCode: "ABCD-EFGH-JKMN-PQRS", CloneWarning: true}},
-		{name: "SignedInResponse.noCode", absent: "recovery_code", value: SignedInResponse{SessionID: "s1", User: goldenUser()}},
-		{name: "SignInOutcome", value: SignInOutcome{SignedIn: &SignedInResponse{SessionID: "s1", User: goldenUser(), RecoveryCode: "ABCD-EFGH-JKMN-PQRS", CloneWarning: true}}},
+		{name: "SignedInResponse", value: SignedInResponse{SessionID: "s1", User: goldenAccount()}},
+		{name: "PasskeySignedInResponse", value: PasskeySignedInResponse{SessionID: "s1", User: goldenAccount(), CloneWarning: true}},
+		{name: "PasskeySignedInResponse.noWarning", absent: "clone_warning", value: PasskeySignedInResponse{SessionID: "s1", User: goldenAccount()}},
+		{name: "PasskeyStepOutcome", value: PasskeyStepOutcome{SignedIn: &PasskeySignedInResponse{SessionID: "s1", User: goldenAccount(), CloneWarning: true}}},
+		{name: "PasskeyStepOutcome.pending", value: PasskeyStepOutcome{Pending: &Pending{
+			Ticket: "fixture-ticket", Next: account.NextSetCredential, Methods: []PendingMethod{PendingPassword}, Recovered: true,
+		}}},
+		{name: "SignInOutcome", value: SignInOutcome{SignedIn: &SignedInResponse{SessionID: "s1", User: goldenAccount()}}},
 		{name: "SignInOutcome.pending", value: SignInOutcome{Pending: &Pending{
 			Ticket: "fixture-ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP, PendingPasskey, PendingRecoveryCode, PendingPassword}, Recovered: true,
 		}}},
 		{name: "SignInOutcome.credentialSet", value: SignInOutcome{CredentialSet: &CredentialSetResponse{RecoveryCode: "ABCD-EFGH-JKMN-PQRS"}}},
-		{name: "EnrolmentOutcome", value: EnrolmentOutcome{SignedIn: &SignedInResponse{SessionID: "s1", User: goldenUser(), RecoveryCode: "ABCD-EFGH-JKMN-PQRS", CloneWarning: true}}},
+		{name: "EnrolmentOutcome", value: EnrolmentOutcome{SignedIn: &EnrolledResponse{SessionID: "s1", User: goldenAccount(), RecoveryCode: "ABCD-EFGH-JKMN-PQRS"}}},
 		{name: "EnrolmentOutcome.waiting", value: EnrolmentOutcome{WaitingApproval: true, RecoveryCode: "ABCD-EFGH-JKMN-PQRS"}},
 		{name: "EnrolmentOutcome.credentialSet", value: EnrolmentOutcome{CredentialSet: &CredentialSetResponse{RecoveryCode: "ABCD-EFGH-JKMN-PQRS"}}},
-		{name: "RegistrationOutcome", value: RegistrationOutcome{SignedIn: &SignedInResponse{SessionID: "s1", User: goldenUser(), RecoveryCode: "ABCD-EFGH-JKMN-PQRS", CloneWarning: true}}},
+		{name: "RegistrationOutcome", value: RegistrationOutcome{SignedIn: &SignedInResponse{SessionID: "s1", User: goldenAccount()}}},
 		{name: "RegistrationOutcome.pending", value: RegistrationOutcome{Pending: &Pending{
 			Ticket: "fixture-ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP, PendingPasskey, PendingRecoveryCode, PendingPassword}, Recovered: true,
 		}}},
@@ -192,7 +205,7 @@ func fixtures() []fixture {
 		{name: "PendingLinkResponse", value: PendingLinkResponse{Attempt: goldenAttempt, Issuer: "https://idp.example.com", UsernameHint: "alice@example.com", CanCreate: true, SuggestedUsername: "alice+2@example.com", Fresh: true}},
 		{name: "PendingLinkResponse.noCreate", absent: "suggested_username", value: PendingLinkResponse{Attempt: goldenAttempt, Issuer: "https://idp.example.com", UsernameHint: "alice@home"}},
 		{name: "MeResponse", value: MeResponse{
-			User: goldenUser(), Methods: goldenMethods(), CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true,
+			User: goldenAccount(), Methods: goldenMethods(), CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true,
 			Session: CurrentSessionView{ID: "s1", Method: access.MethodPasskey, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenTime, AbsoluteDeadline: goldenLater},
 		}},
 		{name: "PasskeyView", value: PasskeyView{

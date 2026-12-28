@@ -17,6 +17,8 @@
   "OwnerRequest",
   "PasskeyEndpointsResponse",
   "PasskeyRegisteredResponse",
+  "PasskeySignedInResponse",
+  "PasskeyStepOutcome",
   "PasskeyView",
   "PasswordChangeRequest",
   "PasswordRemoveRequest",

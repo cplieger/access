@@ -4,6 +4,14 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## A sign-in answers only what it can fill
+
+Each sign-in route has an answer of its own, so a field that a route can never send is no longer in its type.
+
+- `SignedInResponse` is `session_id` and `user`. `authLoginPasskeyFinish` answers `PasskeySignedInResponse`, which adds `clone_warning`. `authLoginSecondPasskeyFinish` answers `PasskeyStepOutcome`, whose `signed_in` is that same type. An enrolment that signs in answers `EnrolledResponse`, which adds `recovery_code`. The names in the JSON stay.
+- The signed-in user in these answers and in `MeResponse` is an `AccountView`: `id`, `username`, `display_name`, `rights`, `address_confirmed`, `oidc_linked`, `owner` and `created_at`. `UserView` is what an admin sees of a user. Read what the account's own page needs beside it from `MeResponse.methods`.
+- In the browser client, `PasskeySignInOutcome` and `SecondPasskeyOutcome` carry the new types.
+
 ## Each app names what people and keys may do
 
 Roles and scopes are gone. A user and an API key have rights: names from a list your app writes in `account.Config.Rights`. An owner has every right, and everybody else has what was ticked for them. [Rights](configuration.md#rights) has the rules and an example. An app that uses `access/accesswire` takes this version together with the next version of that module, since the two change at once.
