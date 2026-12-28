@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -60,11 +61,11 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 		return State{}, err
 	}
 	var (
-		open bool
-		mode SSOMode
+		open, owed bool
+		mode       SSOMode
 	)
 	if err := s.view(ctx, func(tx Tx) (err error) {
-		if open, err = s.toSetUp(ctx, tx); err != nil {
+		if open, owed, err = s.setupNeeds(ctx, tx); err != nil {
 			return err
 		}
 		mode, err = storedMode(ctx, tx)
@@ -72,7 +73,7 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 	}); err != nil {
 		return State{}, err
 	}
-	st := State{SetupRequired: open, Secure: c.Secure, SSO: mode, TOTP: s.totpOn(r), Registration: r.Registration}
+	st := State{SetupRequired: open, SetupTokenRequired: open && (owed || tokenAsked(ctx, r, c)), Secure: c.Secure, SSO: mode, TOTP: s.totpOn(r), Registration: r.Registration}
 	if mode == SSOOnly || st.SetupRequired || s.noneLeft(r.RegistrationRights) {
 		st.Registration = RegistrationOff
 	}
@@ -102,6 +103,37 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 // through setup's own Policy call. It voids every earlier setup token. A
 // ttl of 0 means 24h; one above 7 × 24h is ErrTTLTooLong.
 func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duration) (access.Secret, error) {
+	return s.issueSetupToken(ctx, a, ttl, func(context.Context, Tx, *journal) error { return nil })
+}
+
+// AccountsReset is for the command of an app's server that resets the
+// accounts while the app is stopped: once the command has put a new, empty
+// store in place, it records the reset as an EventAccountsReset and answers
+// the setup token to print. From then on a setup needs a token from every
+// client, whatever Rules.SetupTokenRequired says, also once this one has
+// expired. Only an out-of-band actor may call it, and a store that holds a user or a
+// log entry is refused. ttl is IssueSetupToken's.
+func (s *Service) AccountsReset(ctx context.Context, a Actor, ttl time.Duration) (access.Secret, error) {
+	return s.issueSetupToken(ctx, a, ttl, func(ctx context.Context, tx Tx, j *journal) error {
+		users, err := holdsUsers(ctx, tx)
+		if err != nil {
+			return err
+		}
+		head, err := tx.LogHead(ctx)
+		if err != nil {
+			return err
+		}
+		if users || head.Seq != 0 {
+			return errors.New("account: AccountsReset: the store is not a new one")
+		}
+		j.add(Event{Kind: EventAccountsReset, At: s.now(), Actor: eventActor(a)})
+		return nil
+	})
+}
+
+// issueSetupToken is IssueSetupToken, with first run in its Update once the
+// caller may set the app up.
+func (s *Service) issueSetupToken(ctx context.Context, a Actor, ttl time.Duration, first func(context.Context, Tx, *journal) error) (access.Secret, error) {
 	if _, err := s.begin(); err != nil {
 		return access.Secret{}, err
 	}
@@ -116,6 +148,9 @@ func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duratio
 	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
 		if openErr := s.requireToSetUp(ctx, tx); openErr != nil {
 			return openErr
+		}
+		if firstErr := first(ctx, tx, j); firstErr != nil {
+			return firstErr
 		}
 		if _, delErr := tx.DeleteOneTimeTokens(ctx, access.PurposeSetup); delErr != nil {
 			return delErr
@@ -216,21 +251,20 @@ func createdAt(u *access.User, sess *access.Session) time.Time {
 
 // setupChecks runs setup steps 1 to 3, the refusals that need neither a
 // hash nor a ceremony: the user count, the token when the rule asks for
-// one or the store holds users of a backup, whose rows the owner may get, then
-// the username rule. It returns the hash of the token setup must
+// one or tokenOwed does, then the username rule. It returns the hash of the token setup must
 // spend, zero when the rule asks for none, and the canonical username.
 func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token access.Secret, name string) (spend access.Hash, username string, err error) {
-	restored := false
+	owed := false
 	openErr := s.view(ctx, func(tx Tx) (err error) {
 		if err = s.requireToSetUp(ctx, tx); err == nil {
-			restored, err = holdsUsers(ctx, tx)
+			owed, err = tokenOwed(ctx, tx)
 		}
 		return err
 	})
 	if openErr != nil {
 		return access.Hash{}, "", openErr
 	}
-	if restored || tokenAsked(ctx, r, c) {
+	if owed || tokenAsked(ctx, r, c) {
 		tokErr := s.view(ctx, func(tx Tx) error {
 			// Asked again beside the token: a setup that finished since has spent it.
 			if openErr := s.requireToSetUp(ctx, tx); openErr != nil {
@@ -247,6 +281,26 @@ func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token ac
 		return access.Hash{}, "", err
 	}
 	return spend, username, nil
+}
+
+// setupNeeds reports whether the app waits to be set up, and then whether its
+// store owes everybody the token.
+func (s *Service) setupNeeds(ctx context.Context, tx Tx) (open, owed bool, err error) {
+	if open, err = s.toSetUp(ctx, tx); err == nil && open {
+		owed, err = tokenOwed(ctx, tx)
+	}
+	return open, owed, err
+}
+
+// tokenOwed reports whether a store nobody has set up asks everybody for a
+// token: it holds the users of a backup, whose rows the owner may get, or its
+// first log entry says that the accounts were reset on the server.
+func tokenOwed(ctx context.Context, tx Tx) (bool, error) {
+	if users, err := holdsUsers(ctx, tx); err != nil || users {
+		return users, err
+	}
+	first, err := tx.ListLog(ctx, LogRange{Limit: 1})
+	return len(first) == 1 && first[0].Event.Kind == EventAccountsReset, err
 }
 
 // tokenAsked reports whether r's setup rule asks c for a setup token: always

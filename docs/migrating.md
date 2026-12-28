@@ -4,6 +4,16 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## At home the first start needs no code
+
+Somebody who opens a fresh app directly from the home network, by its address in numbers or as `localhost`, sets it up without a setup token, once your app passes the rule. Everybody else needs one, as before ([Local clients](configuration.md#local-clients)).
+
+1. **Pass the rule:** `rules.SetupTokenRequired = account.Locality{Forwarder: check.IsForwarder, Copy: copyFound}.TokenRequired`, with `check` from `httpserver.NewForwarderCheck`. Rule 5.3 of the security standard asks for it now, where it forbade it. A nil rule still asks everybody.
+2. **Delete `Locality.Hosts`.** A name asks for the token at home too.
+3. **`Locality.Copy` is new:** answer true while your app holds nothing a person made and has found a copy of an older one.
+4. **Show the field for the token only when `setup_token_required` of `state()` says so.** `StateResponse` has it, and `account.State` has `SetupTokenRequired`.
+5. **A command that resets the accounts** calls `Service.AccountsReset` on the new store. The event kind `accounts_reset` is new.
+
 ## access/accesswire ends a long call with the sign-in that opened it
 
 A `Held`, `Stream` or `Socket` row of an app's table now runs under a hold the guard makes, unless it is `Public`. Its context ends when the session or key ends, when the user is disabled, and when the rights change. A step-up and a new password end it too.

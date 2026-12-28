@@ -73,7 +73,7 @@ var kindClasses = func() map[account.EventKind]account.LogClass {
 		account.EventTemporaryPasswordSet, account.EventTemporaryPasswordWithdrawn,
 		account.EventTOTPAdded, account.EventTOTPReplaced, account.EventTOTPRemoved, account.EventSecondFactorReset,
 		account.EventRecoveryCodeIssued, account.EventRecoveryCodeUsed, account.EventRecoveryCodeReplaced,
-		account.EventUserApproved, account.EventRegistrationExpired, account.EventAccountsRestored,
+		account.EventUserApproved, account.EventRegistrationExpired, account.EventAccountsRestored, account.EventAccountsReset,
 	} {
 		m[k] = account.LogClassChange
 	}
