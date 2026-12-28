@@ -107,7 +107,7 @@ func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duratio
 }
 
 // AccountsReset is for the command of an app's server that resets the
-// accounts while the app is stopped: called on the new, empty store before
+// accounts while the app is stopped, and for an update that empties them: called on the new, empty store before
 // that takes the old one's place, it records the reset as an EventAccountsReset and answers
 // the setup token to print. From then on a setup needs a token from every
 // client, whatever Rules.SetupTokenRequired says, also once this one has

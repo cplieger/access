@@ -28,7 +28,8 @@ type Locality struct {
 	// Copy reports that the app holds nothing a person made and has found a
 	// copy of an older one, which holds people and their data: then the token
 	// is required at home too. TokenRequired asks it last, of nobody it
-	// refuses anyway, and each time. Nil means the app looks for none.
+	// refuses anyway, and each time. An app that cannot tell, as after a failed
+	// read, answers true. Nil means the app looks for none.
 	Copy func(context.Context) bool
 }
 
