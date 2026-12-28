@@ -210,9 +210,9 @@ func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r opRul
 	kind := EventTOTPAdded
 	if e.replacing {
 		kind = EventTOTPReplaced
-		if endErr := s.endGrantsIn(ctx, tx, u); endErr != nil {
-			return Enrolled{}, endErr
-		}
+	}
+	if endErr := s.endGrantsIn(ctx, tx, u); endErr != nil {
+		return Enrolled{}, endErr
 	}
 	j.add(Event{Kind: kind, At: s.now(), UserID: u.ID, Actor: eventActor(As(p))})
 	shown, err := s.issueRecoveryIn(ctx, tx, j, r, u, code, eventActor(As(p)))

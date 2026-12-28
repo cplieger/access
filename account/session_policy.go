@@ -232,6 +232,7 @@ func (s *Service) capUserSessions(ctx context.Context, tx Tx, j *journal, userID
 	}
 	if len(weak) > 0 {
 		j.addDetail(Event{Kind: EventUserSessionsRevoked, At: now, UserID: userID, SessionIDs: weak}, LogDetailSecondFactorRule)
+		return expired, s.endOwnGrantsIn(ctx, tx, userID)
 	}
 	return expired, nil
 }
