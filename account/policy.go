@@ -44,7 +44,7 @@ type CreateVia string
 // The creation paths.
 const (
 	ViaActor        CreateVia = ""             // the Decision's Actor: an admin principal or OutOfBand
-	ViaSetup        CreateVia = "setup"        // first-account setup; account sets it only while UserCount == 0
+	ViaSetup        CreateVia = "setup"        // first-account setup; account sets it only while no user is enabled
 	ViaInvite       CreateVia = "invite"       // a consumed invite, minted earlier under OpInvite
 	ViaProvisioning CreateVia = "provisioning" // an OIDC identity Rules.Provisioning admitted
 	ViaRegistration CreateVia = "registration" // an anonymous sign-up under open registration

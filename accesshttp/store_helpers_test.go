@@ -89,11 +89,6 @@ func (s *countingStore) CreateAPIKey(ctx context.Context, a1 *access.Key) error 
 	return s.next.CreateAPIKey(ctx, a1)
 }
 
-func (s *countingStore) CreateInitialUser(ctx context.Context, a1 *access.User) error {
-	s.count(ctx, "CreateInitialUser")
-	return s.next.CreateInitialUser(ctx, a1)
-}
-
 func (s *countingStore) CreateKeyAttribution(ctx context.Context, a1 *access.KeyAttribution) error {
 	s.count(ctx, "CreateKeyAttribution")
 	return s.next.CreateKeyAttribution(ctx, a1)
@@ -262,6 +257,11 @@ func (s *countingStore) PruneLog(ctx context.Context, a1 account.LogPrune) (int,
 func (s *countingStore) LogStats(ctx context.Context) ([]account.LogClassStats, error) {
 	s.count(ctx, "LogStats")
 	return s.next.LogStats(ctx)
+}
+
+func (s *countingStore) LogHead(ctx context.Context) (account.LogHead, error) {
+	s.count(ctx, "LogHead")
+	return s.next.LogHead(ctx)
 }
 
 func (s *countingStore) PruneAuthFailures(ctx context.Context, a1 []string) (int64, error) {

@@ -364,7 +364,6 @@ func isWrite(name string) bool {
 // the operation answers as its own refusal: a store contract error that no
 // read in the same Update rules out.
 var storeRefusals = map[string]map[string]error{
-	"SetupWithPassword":          {"CreateInitialUser": account.ErrSetupComplete},
 	"AcceptInvitePassword":       {"CreateUser": account.ErrUsernameTaken},
 	"RegisterPassword":           {"CreateUser": account.ErrUsernameTaken},
 	"RegisterPasskeyFinish":      {"CreateUser": account.ErrUsernameTaken},

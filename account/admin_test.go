@@ -16,7 +16,7 @@ import (
 
 // writeCalls names every faultStore call that writes.
 var writeCalls = []string{
-	"CreateUser", "CreateInitialUser", "UpdateUser", "DeleteUser", "CreateSession", "UpdateSessionActivity",
+	"CreateUser", "UpdateUser", "DeleteUser", "CreateSession", "UpdateSessionActivity",
 	"RotateSession", "UpdateSessionLabel", "DeleteSession", "DeleteSessionByHash", "DeleteUserSessions",
 	"CreatePasskey", "UpdatePasskeyAfterLogin", "RenamePasskey", "DeletePasskey", "DeleteUserPasskeys",
 	"CreateAPIKey", "DeleteAPIKey", "DeleteUserAPIKeys", "TouchAPIKey", "UpdateAPIKeySecret", "UpdateAPIKeyLabel",

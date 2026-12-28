@@ -268,7 +268,6 @@ func (c *contract) callerFaults(t *testing.T) {
 		{func() error { u := newUser("c"); u.OIDC = a.OIDC; return s.CreateUser(ctx, u) }, account.ErrOIDCIdentityTaken, "CreateUser(taken identity)"},
 		{taken(func(u *access.User) { u.OIDC = a.OIDC }), account.ErrOIDCIdentityTaken, "UpdateUser(taken identity)"},
 		{func() error { q := newPasskey(b.ID); q.CredentialID = p.CredentialID; return s.CreatePasskey(ctx, q) }, account.ErrDuplicateCredential, "CreatePasskey(taken credential)"},
-		{func() error { return s.CreateInitialUser(ctx, newUser("late")) }, account.ErrSetupComplete, "CreateInitialUser(users exist)"},
 		{func() error {
 			return s.RotateSession(ctx, account.Rotation{ID: sess.ID, UserID: a.ID, ExpectHash: access.NewHash(fresh("stale")), Next: next})
 		}, account.ErrNotFound, "RotateSession(stale ExpectHash)"},
