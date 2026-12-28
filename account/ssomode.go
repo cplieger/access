@@ -37,6 +37,9 @@ const (
 	SSONameOnly      SSOModeName = "only"
 )
 
+// Bytes bounds a name in a query and in a document.
+func (SSOModeName) Bytes() (lo, hi int) { return 0, 32 }
+
 var ssoModeNames = [...]SSOModeName{SSOAlongside: SSONameAlongside, SSOForLinked: SSONameForLinked, SSOOnly: SSONameOnly}
 
 // Name is the mode's wire name; empty for a value outside the modes.

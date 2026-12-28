@@ -107,16 +107,16 @@ func TestViewsWhole(t *testing.T) {
 		var childView KeyView
 		for _, v := range decoded[[]KeyView](t, e, do(e.route(t, "authKeys"), e.post(t, "authKeys", "", root)), http.StatusOK) {
 			switch v.ID {
-			case parent.Key.ID:
-				if !slices.Equal(v.LineageIDs, []int64{parent.Key.ID}) {
+			case Number(parent.Key.ID):
+				if !slices.Equal(v.LineageIDs, []Number{Number(parent.Key.ID)}) {
 					t.Errorf("the parent's lineage_ids %v, want its own ID alone", v.LineageIDs)
 				}
-			case child.Key.ID:
+			case Number(child.Key.ID):
 				childView = v
 			default:
 			}
 		}
-		if !slices.Equal(childView.LineageIDs, want) || childView.ParentKeyID != parent.Key.ID {
+		if !slices.Equal(childView.LineageIDs, numbers(want)) || childView.ParentKeyID != Number(parent.Key.ID) {
 			t.Errorf("the child's lineage_ids %v, parent %d; want %v and %d", childView.LineageIDs, childView.ParentKeyID, want, parent.Key.ID)
 		}
 		users := e.post(t, "authAdminUsers", "", root)

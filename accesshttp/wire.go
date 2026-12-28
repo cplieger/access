@@ -129,7 +129,7 @@ type AuthenticatorAttestationResponseJSON struct {
 	PublicKey          string   `json:"publicKey,omitempty"`
 	AttestationObject  string   `json:"attestationObject"`
 	Transports         []string `json:"transports,omitempty"`
-	PublicKeyAlgorithm int64    `json:"publicKeyAlgorithm,omitempty"`
+	PublicKeyAlgorithm int32    `json:"publicKeyAlgorithm,omitempty"`
 }
 
 // AuthenticationResponseJSON is a passkey assertion finish's body, the
@@ -204,6 +204,30 @@ type PasswordRemoveRequest struct {
 	CurrentPassword string `json:"current_password" wire:"nonempty"`
 }
 
+// Number is the number of a stored thing: a user, an API key, a passkey or an
+// entry of the security log.
+type Number int64
+
+// Range is what a browser reads exactly.
+func (Number) Range() (lo, hi int64) { return 1, 1<<53 - 1 }
+
+func numbers(ns []int64) []Number {
+	if ns == nil {
+		return nil
+	}
+	out := make([]Number, len(ns))
+	for i, n := range ns {
+		out[i] = Number(n)
+	}
+	return out
+}
+
+// Count is how many there are of something.
+type Count int64
+
+// Range is what a browser reads exactly.
+func (Count) Range() (lo, hi int64) { return 0, 1<<53 - 1 }
+
 // NameRequest renames a passkey, a session or an API key.
 type NameRequest struct {
 	Name string `json:"name"`
@@ -213,7 +237,7 @@ type NameRequest struct {
 type NewKeyRequest struct {
 	Label         string   `json:"label"`
 	Rights        []string `json:"rights"`
-	ExpiresInDays int      `json:"expires_in_days,omitempty"` // 0 = never
+	ExpiresInDays Count    `json:"expires_in_days,omitempty"` // 0 = never
 }
 
 // NewUserRequest is authAdminUserCreate's body. It takes no password: an
@@ -264,10 +288,10 @@ type Readiness struct {
 	// Refusal is the state refusal authAdminSSOApply would answer, as its
 	// error body would carry it; absent when the change would be made.
 	Refusal                     *ReadinessRefusal `json:"refusal,omitempty"`
-	LockedOut                   int               `json:"locked_out"`
-	MethodsMadeDormant          int               `json:"methods_made_dormant"`
-	MethodsRestored             int               `json:"methods_restored"`
-	TemporaryPasswordsWithdrawn int               `json:"temporary_passwords_withdrawn"`
+	LockedOut                   Count             `json:"locked_out"`
+	MethodsMadeDormant          Count             `json:"methods_made_dormant"`
+	MethodsRestored             Count             `json:"methods_restored"`
+	TemporaryPasswordsWithdrawn Count             `json:"temporary_passwords_withdrawn"`
 }
 
 // ReadinessRefusal is a state refusal's code and reason.
@@ -280,7 +304,7 @@ type ReadinessRefusal struct {
 type InviteRequest struct {
 	Username string   `json:"username"`
 	Rights   []string `json:"rights"`
-	Hours    int      `json:"hours,omitempty"`
+	Hours    Count    `json:"hours,omitempty"`
 }
 
 // StateResponse is authState's answer: account.State on the wire, and the
@@ -307,8 +331,8 @@ type StateResponse struct {
 // PasswordLengthView is a password's least and greatest length in Unicode
 // code points after NFC.
 type PasswordLengthView struct {
-	Min int `json:"min"`
-	Max int `json:"max"`
+	Min Count `json:"min"`
+	Max Count `json:"max"`
 }
 
 // AccountView is the signed-in user's own account. What an admin sees of a user
@@ -320,7 +344,7 @@ type AccountView struct {
 	// Rights are what the user may do now: for an owner every right of the
 	// app.
 	Rights []RightView `json:"rights"`
-	ID     int64       `json:"id"`
+	ID     Number      `json:"id"`
 	// AddressConfirmed is set once the user proved that mail to their
 	// username reaches them.
 	AddressConfirmed bool `json:"address_confirmed"`
@@ -340,9 +364,9 @@ type UserView struct {
 	// app. A right the app has no more is there with Counts false.
 	Rights []RightView `json:"rights"`
 	// KeyLineage is account.ListedUser.KeyLineage; set on the admin list only.
-	KeyLineage []int64 `json:"key_lineage,omitempty"`
-	ID         int64   `json:"id"`
-	Enabled    bool    `json:"enabled"`
+	KeyLineage []Number `json:"key_lineage,omitempty"`
+	ID         Number   `json:"id"`
+	Enabled    bool     `json:"enabled"`
 	// AddressConfirmed is set once the user proved that mail to their
 	// username reaches them.
 	AddressConfirmed bool `json:"address_confirmed"`
@@ -365,7 +389,7 @@ type UserMethodsView struct {
 	// TemporaryPassword is the user's live temporary password; absent when
 	// they hold none.
 	TemporaryPassword   *TemporaryPasswordView `json:"temporary_password,omitempty"`
-	PasskeyCount        int                    `json:"passkey_count"`
+	PasskeyCount        Count                  `json:"passkey_count"`
 	Password            bool                   `json:"password"`
 	LocalMethodsDormant bool                   `json:"local_methods_dormant"`
 	RightsFromProvider  bool                   `json:"rights_from_provider"`
@@ -555,7 +579,7 @@ type MethodsView struct {
 	// StepUp is account.Methods.StepUp: what step-up may offer, in that
 	// order, never null.
 	StepUp            []access.Method `json:"step_up"`
-	PasskeyCount      int             `json:"passkey_count"`
+	PasskeyCount      Count           `json:"passkey_count"`
 	Password          bool            `json:"password"`
 	OIDCLinked        bool            `json:"oidc_linked"`
 	OIDCAvailable     bool            `json:"oidc_available"`
@@ -617,7 +641,7 @@ type PasskeyView struct {
 	// reported none.
 	Attachment     access.AuthenticatorAttachment `json:"attachment,omitempty"`
 	Transports     []string                       `json:"transports,omitempty"`
-	ID             int64                          `json:"id"`
+	ID             Number                         `json:"id"`
 	BackupEligible bool                           `json:"backup_eligible"`
 	BackedUp       bool                           `json:"backed_up"`
 	CloneWarning   bool                           `json:"clone_warning,omitempty"`
@@ -652,7 +676,7 @@ type PasskeyCapabilities struct {
 // CredentialParameter is WebAuthn L3 §5.3's PublicKeyCredentialParameters.
 type CredentialParameter struct {
 	Type string `json:"type"`
-	Alg  int    `json:"alg"`
+	Alg  int32  `json:"alg"`
 }
 
 // SessionView is one session.
@@ -692,10 +716,10 @@ type KeyView struct {
 	Prefix        string      `json:"prefix"`
 	Suffix        string      `json:"suffix"`
 	Rights        []RightView `json:"rights"`
-	LineageIDs    []int64     `json:"lineage_ids"` // access.Key.LineageIDs
-	ID            int64       `json:"id"`
-	UserID        int64       `json:"user_id"`
-	ParentKeyID   int64       `json:"parent_key_id,omitempty"` // Key.ParentKeyID()
+	LineageIDs    []Number    `json:"lineage_ids"` // access.Key.LineageIDs
+	ID            Number      `json:"id"`
+	UserID        Number      `json:"user_id"`
+	ParentKeyID   Number      `json:"parent_key_id,omitempty"` // Key.ParentKeyID()
 }
 
 // KeyCreatedResponse is a minted key.
@@ -721,8 +745,8 @@ type TokenView struct {
 	Username  string              `json:"username,omitempty"` // invite only: the account it creates
 	// IssuerLineage is the issuing key's LineageIDs, root first; omitted for
 	// a token no key issued.
-	IssuerLineage []int64 `json:"issuer_lineage,omitempty"`
-	IssuedByKey   int64   `json:"issued_by_key,omitempty"`
+	IssuerLineage []Number `json:"issuer_lineage,omitempty"`
+	IssuedByKey   Number   `json:"issued_by_key,omitempty"`
 }
 
 // SecurityLogView is one authAdminSecurityLog page.
@@ -734,8 +758,8 @@ type SecurityLogView struct {
 // LogClassView is one log class's entry count and cap evictions.
 type LogClassView struct {
 	Class   account.LogClass `json:"class"`
-	Count   int64            `json:"count"`
-	Evicted int64            `json:"evicted"` // removed by the size limit, ever
+	Count   Count            `json:"count"`
+	Evicted Count            `json:"evicted"` // removed by the size limit, ever
 }
 
 // LogEntryView is one security-log entry.
@@ -757,10 +781,10 @@ type LogEntryView struct {
 	PreviousSSOMode account.SSOModeName `json:"previous_sso_mode,omitempty"`
 	SessionIDs      []string            `json:"session_ids,omitempty"`
 	Actor           LogActorView        `json:"actor"`
-	Seq             int64               `json:"seq"`
-	UserID          int64               `json:"user_id,omitempty"`
-	KeyID           int64               `json:"key_id,omitempty"`
-	PasskeyID       int64               `json:"passkey_id,omitempty"`
+	Seq             Number              `json:"seq"`
+	UserID          Number              `json:"user_id,omitempty"`
+	KeyID           Number              `json:"key_id,omitempty"`
+	PasskeyID       Number              `json:"passkey_id,omitempty"`
 	Trusted         bool                `json:"trusted,omitempty"`
 }
 
@@ -772,8 +796,8 @@ type LogActorView struct {
 	Label     string `json:"label,omitempty"`
 	UserAgent string `json:"user_agent,omitempty"`
 	KeySuffix string `json:"key_suffix,omitempty"`
-	UserID    int64  `json:"user_id,omitempty"`
-	KeyID     int64  `json:"key_id,omitempty"`
+	UserID    Number `json:"user_id,omitempty"`
+	KeyID     Number `json:"key_id,omitempty"`
 }
 
 // A query struct's JSON names are its query keys (query.go).
@@ -840,7 +864,7 @@ func keyRights(k *access.Key, counting []string) []RightView {
 
 func accountView(app []account.Right, u *access.User) AccountView {
 	return AccountView{
-		ID:               u.ID,
+		ID:               Number(u.ID),
 		Username:         u.Username,
 		DisplayName:      u.DisplayName,
 		Rights:           personRights(app, u),
@@ -853,7 +877,7 @@ func accountView(app []account.Right, u *access.User) AccountView {
 
 func userView(app []account.Right, u *access.User) UserView {
 	return UserView{
-		ID:               u.ID,
+		ID:               Number(u.ID),
 		Username:         u.Username,
 		DisplayName:      u.DisplayName,
 		Rights:           personRights(app, u),
@@ -871,9 +895,9 @@ func userView(app []account.Right, u *access.User) UserView {
 func listedUserView(app []account.Right, l *account.ListedUser, self int64) UserView {
 	v := userView(app, &l.User)
 	v.Self = l.User.ID == self
-	v.KeyLineage = l.KeyLineage
+	v.KeyLineage = numbers(l.KeyLineage)
 	v.Methods = &UserMethodsView{
-		Password: !l.User.PasswordHash.IsZero(), PasskeyCount: l.PasskeyCount, TOTP: l.TOTP,
+		Password: !l.User.PasswordHash.IsZero(), PasskeyCount: Count(l.PasskeyCount), TOTP: l.TOTP,
 		LocalMethodsDormant: l.LocalMethodsDormant, RightsFromProvider: l.RightsFromProvider, WaitingApproval: l.User.WaitingApproval,
 	}
 	if !l.TemporaryPasswordExpiresAt.IsZero() {
@@ -885,7 +909,7 @@ func listedUserView(app []account.Right, l *account.ListedUser, self int64) User
 func passkeyView(pk *account.Passkey) PasskeyView {
 	p := &pk.Credential
 	v := PasskeyView{
-		ID: p.ID, Name: p.Name, RPID: p.RPID, CreatedAt: p.CreatedAt, LastUsedAt: p.LastUsedAt, Attachment: p.Attachment,
+		ID: Number(p.ID), Name: p.Name, RPID: p.RPID, CreatedAt: p.CreatedAt, LastUsedAt: p.LastUsedAt, Attachment: p.Attachment,
 		BackupEligible: p.BackupEligible, BackedUp: p.BackupState, CloneWarning: p.CloneWarning, Removable: pk.Removable,
 	}
 	if p.Transport != "" {
@@ -918,9 +942,9 @@ func sessionView(s *access.Session, t access.SessionTimeouts, current string) Se
 // username is set on the admin list only.
 func keyView(k *access.Key, counting []string, username string, now time.Time) KeyView {
 	v := KeyView{
-		ID: k.ID, UserID: k.UserID, Username: username, Label: k.Label, Prefix: k.KeyPrefix, Suffix: k.KeySuffix,
+		ID: Number(k.ID), UserID: Number(k.UserID), Username: username, Label: k.Label, Prefix: k.KeyPrefix, Suffix: k.KeySuffix,
 		Rights: keyRights(k, counting), CreatedAt: k.CreatedAt, ExpiresAt: k.ExpiresAt, LastUsedAt: k.LastUsedAt,
-		ParentKeyID: k.ParentKeyID(), LineageIDs: slices.Clone(k.LineageIDs),
+		ParentKeyID: Number(k.ParentKeyID()), LineageIDs: numbers(k.LineageIDs),
 	}
 	if k.PreviousSecretUsable(now) {
 		v.PreviousUntil = k.PreviousUntil
@@ -932,8 +956,8 @@ func keyView(k *access.Key, counting []string, username string, now time.Time) K
 func tokenView(l *account.ListedToken) TokenView {
 	t := &l.Token
 	return TokenView{
-		ID: t.ID, Purpose: t.Purpose, Rights: t.Rights, Username: t.Username, IssuedByKey: t.IssuedByKey,
-		IssuerLineage: l.IssuerLineage, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt,
+		ID: t.ID, Purpose: t.Purpose, Rights: t.Rights, Username: t.Username, IssuedByKey: Number(t.IssuedByKey),
+		IssuerLineage: numbers(l.IssuerLineage), CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt,
 	}
 }
 
@@ -945,7 +969,7 @@ func securityLogView(p *account.LogPage) SecurityLogView {
 	}
 	classes := make([]LogClassView, 0, len(p.Classes))
 	for _, c := range p.Classes {
-		classes = append(classes, LogClassView{Class: c.Class, Count: int64(c.Count), Evicted: int64(c.Evicted)}) //nolint:gosec // G115: rule 22 bounds Evicted by Seq, at most 2^53 - 1
+		classes = append(classes, LogClassView{Class: c.Class, Count: Count(c.Count), Evicted: Count(c.Evicted)}) //nolint:gosec // G115: rule 22 bounds Evicted by Seq, at most 2^53 - 1
 	}
 	return SecurityLogView{Entries: entries, Classes: classes}
 }
@@ -953,11 +977,11 @@ func securityLogView(p *account.LogPage) SecurityLogView {
 func logEntryView(e *account.LogEntry) LogEntryView {
 	ev := &e.Event
 	v := LogEntryView{
-		Seq: int64(ev.Seq), At: e.At, OccurredAt: ev.At, Class: e.Class, Kind: string(ev.Kind), //nolint:gosec // G115: rule 22 bounds Seq at 2^53 - 1
-		UserID: ev.UserID, SessionIDs: ev.SessionIDs, KeyID: ev.KeyID, PasskeyID: ev.PasskeyID,
+		Seq: Number(ev.Seq), At: e.At, OccurredAt: ev.At, Class: e.Class, Kind: string(ev.Kind), //nolint:gosec // G115: rule 22 bounds Seq at 2^53 - 1
+		UserID: Number(ev.UserID), SessionIDs: ev.SessionIDs, KeyID: Number(ev.KeyID), PasskeyID: Number(ev.PasskeyID),
 		Method: ev.Method, Added: ev.Added, Removed: ev.Removed, Trusted: ev.Trusted, Detail: e.Detail,
 		Actor: LogActorView{
-			UserID: ev.Actor.UserID, SessionID: ev.Actor.SessionID, KeyID: ev.Actor.KeyID, OutOfBand: ev.Actor.OutOfBand,
+			UserID: Number(ev.Actor.UserID), SessionID: ev.Actor.SessionID, KeyID: Number(ev.Actor.KeyID), OutOfBand: ev.Actor.OutOfBand,
 			Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix,
 		},
 	}
@@ -977,7 +1001,7 @@ func methodsView(m *account.Methods) MethodsView {
 	}
 	return MethodsView{
 		Password:          m.HasPassword,
-		PasskeyCount:      m.PasskeyCount,
+		PasskeyCount:      Count(m.PasskeyCount),
 		OIDCLinked:        m.OIDCLinked,
 		OIDCAvailable:     m.OIDCAvailable,
 		PasskeysAvailable: m.PasskeysAvailable,

@@ -379,7 +379,7 @@ func TestRoutePathParams(t *testing.T) {
 func (p pathID) typ() reflect.Type {
 	switch p {
 	case pathInt:
-		return reflect.TypeFor[int64]()
+		return reflect.TypeFor[Number]()
 	case pathSession, pathInvite:
 		return reflect.TypeFor[string]()
 	default:

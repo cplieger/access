@@ -4,6 +4,13 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## An app's document and client can hold access's calls
+
+wiregen writes an app's OpenAPI document and browser client from its table. It refused a table with the routes of `access/accesswire`, since access's numbers did not say how large they get. Nothing changes in what a route sends or takes.
+
+- The IDs in `accesshttp`'s views are an `accesshttp.Number`, and what is counted is an `accesshttp.Count`. Both are an `int64`: where your Go code or a test reads one, write `int64(view.ID)`.
+- `PublicKeyAlgorithm` and `CredentialParameter.Alg` are an `int32`, as WebAuthn says.
+
 ## access/accesswire ends a long call with the sign-in that opened it
 
 A `Held` or `Stream` row of an app's table now runs under a hold the guard makes. Its context ends when the session or key ends, when the user is disabled, and when the rights change. A step-up and a new password end it too.
