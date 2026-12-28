@@ -4,6 +4,12 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The commands on the server come with the library
+
+The package `access/accessadmin` has the five commands for the day when nobody can sign in: `setup-token`, `temporary-password`, `reset-second-factor`, `relink-oidc` and `create-key` ([Commands on the server](server-commands.md)). If your app wrote its own, mount `accessadmin.Handler` on your admin socket, call `accessadmin.Run` in `main`, and delete yours. The names, the texts, the log line and the exit codes are then the same in every app.
+
+`Service.FindUser` and `ErrSeveralOwners` are new: the user a command on the server names.
+
 ## An admin gives a temporary password in the app
 
 `Service.GiveTemporaryPassword`, `authAdminTemporaryPassword` and `adminTemporaryPassword(id)` in the browser client are new: an admin helps somebody who forgot their password without a command on the server ([The temporary password](totp.md#the-temporary-password)). Put a button beside each user in your list, and show the password once with the words "Hand it to them in person or by phone". Ask for a recent sign-in as `authKeyCreate` does. A `Policy` of your own decides `OpGiveTemporaryPassword`; one that refuses what it does not know refuses it.

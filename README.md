@@ -37,6 +37,7 @@ Consider [Authboss](https://github.com/aarondl/authboss) if you want ready-made 
 | `totp` | Authenticator-app codes, RFC 6238 |
 | `webauthn` | The passkey relying party, wired into `account` with `Method` |
 | `oidc` | The OpenID Connect provider for sign-in, link, step-up and invite acceptance, wired into `account` with `Method` |
+| `accessadmin` | The commands on your server for the day when nobody can sign in ([Commands on the server](docs/server-commands.md)) |
 | `accesstest` | An in-memory store, the store contract suite, a test identity provider and a software passkey |
 | [`access/accesswire`](accesswire/README.md) | Its own Go module: the guard of an httpwire API table over the gate, with a test kit |
 | [`@cplieger/access`](web/README.md) | The browser client for `accesshttp`'s routes |
@@ -231,6 +232,7 @@ These are left out on purpose. [Non-goals](docs/non-goals.md) gives the reason f
 - [Passkeys](docs/webauthn.md) explains how ceremonies check origins and what registration requires.
 - [OIDC sign-in](docs/oidc.md) explains the sealed flow cookie, the link, step-up and invite checks and the limits on outbound calls.
 - [Second factors and temporary passwords](docs/totp.md) covers authenticator apps, the recovery code and an admin's ways to let a person back in.
+- [Commands on the server](docs/server-commands.md) let whoever runs the server give somebody a way back in, and say what to do when a disk was set back.
 - [Identity and single sign-on](docs/identity.md) explains owners, the SSO mode, linking and offboarding.
 - [Upgrading between dev releases](docs/migrating.md) gives the steps for each dev release that changes the API, newest first.
 - [Migrating from auth v6](docs/migration-v7.md) lists every change and its replacement.

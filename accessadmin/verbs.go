@@ -1,0 +1,120 @@
+package accessadmin
+
+import (
+	"errors"
+	"slices"
+	"strings"
+)
+
+// Verb is one command, for an app's own help.
+type Verb struct {
+	Name string // what follows "<program> admin"
+	Args string // its arguments, as a help line shows them
+	Help string // what it does, in one sentence
+}
+
+const (
+	setupToken        = "setup-token"
+	temporaryPassword = "temporary-password"
+	resetSecondFactor = "reset-second-factor"
+	relinkOIDC        = "relink-oidc"
+	createKey         = "create-key"
+)
+
+const issueArgs = "<user> [--keep-keys] [--reset-second-factor]"
+
+var verbs = []Verb{
+	{setupToken, "", "Prints the code for the first start. Every earlier code ends."},
+	{temporaryPassword, issueArgs, "Prints a password that works once within a day, for somebody who cannot sign in."},
+	{resetSecondFactor, "<user>", "Deletes the authenticator app and the recovery code of somebody who lost them."},
+	{relinkOIDC, issueArgs, "Removes a lost link to the login service and prints a temporary password."},
+	{createKey, "[<user>] --label <text> --right <name>...", "Prints a new API key of an owner. Name the owner if there are several."},
+}
+
+// Verbs are the commands, in the order of a help text.
+func Verbs() []Verb { return slices.Clone(verbs) }
+
+// Has reports whether verb is one of them.
+func Has(verb string) bool {
+	return slices.ContainsFunc(verbs, func(v Verb) bool { return v.Name == verb })
+}
+
+// request is one command as it travels.
+type request struct {
+	Verb              string   `json:"verb"`
+	User              string   `json:"user,omitempty"`
+	Label             string   `json:"label,omitempty"`
+	Rights            []string `json:"rights,omitempty"`
+	KeepKeys          bool     `json:"keep_keys,omitempty"`
+	ResetSecondFactor bool     `json:"reset_second_factor,omitempty"`
+}
+
+// answer is what a command says, and the one secret it may have made. A
+// refused one has a code.
+type answer struct {
+	Say    string `json:"say"`
+	Secret string `json:"secret,omitempty"`
+	Code   string `json:"code,omitempty"`
+}
+
+// parse reads the arguments of a command, whose flags may stand anywhere.
+func parse(args []string) (request, error) {
+	if len(args) == 0 || !Has(args[0]) {
+		return request{}, errors.New("name one of these commands")
+	}
+	req := request{Verb: args[0]}
+	for rest := args[1:]; len(rest) > 0; {
+		n, err := req.take(rest)
+		if err != nil {
+			return request{}, err
+		}
+		rest = rest[n:]
+	}
+	if req.User == "" && req.Verb != setupToken && req.Verb != createKey {
+		return request{}, errors.New("name the user")
+	}
+	return req, nil
+}
+
+// take reads the first argument of rest, with its value, and returns how many
+// it took.
+func (q *request) take(rest []string) (int, error) {
+	arg, issues := rest[0], q.Verb == temporaryPassword || q.Verb == relinkOIDC
+	switch {
+	case !strings.HasPrefix(arg, "-"):
+		if q.User != "" || q.Verb == setupToken {
+			return 0, errors.New("too many arguments")
+		}
+		q.User = arg
+	case issues && arg == "--keep-keys":
+		q.KeepKeys = true
+	case issues && arg == "--reset-second-factor":
+		q.ResetSecondFactor = true
+	case q.Verb == createKey:
+		return q.takeOfKey(rest)
+	default:
+		return 0, errors.New(q.Verb + " has no " + arg)
+	}
+	return 1, nil
+}
+
+// takeOfKey is take for the flags of create-key, whose value may stand behind
+// a "=" or in the next argument.
+func (q *request) takeOfKey(rest []string) (int, error) {
+	flag, value, joined := strings.Cut(rest[0], "=")
+	n := 1
+	if !joined && len(rest) > 1 {
+		value, n = rest[1], 2
+	}
+	switch {
+	case flag != "--label" && flag != "--right":
+		return 0, errors.New(createKey + " has no " + flag)
+	case !joined && n == 1:
+		return 0, errors.New(flag + " needs a value")
+	case flag == "--label":
+		q.Label = value
+	default:
+		q.Rights = append(q.Rights, value)
+	}
+	return n, nil
+}

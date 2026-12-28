@@ -21,6 +21,7 @@ var notOperations = map[string]string{
 	"Shutdown":                "lifecycle: the call every operation's ErrServiceClosed answers to",
 	"AppendLog":               "appends through the caller's Tx inside the app's own transaction, asks no Policy and reads no Rules (TestAppendLog)",
 	"Owner":                   "a single-user read of the store's owner, asking no Policy (TestServiceOwner)",
+	"FindUser":                "a read of one user for the server's commands, asking no Policy, refused to every other actor (TestFindUser)",
 	"CountingRights":          "a comparison of a key and its user with the app's list; reads no store (TestRetiredRightCountsForNobody)",
 	"CheckRules":              "validates a Rules value, reading stored state through the caller's Tx and asking no Policy (TestCheckRules, TestCheckRulesInCallersTx)",
 	"MethodReadiness":         "answers each sign-in method's readiness from the Rules and wiring alone; reads no store and asks no Policy (TestReadinessCauses)",
