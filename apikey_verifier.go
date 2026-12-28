@@ -109,7 +109,7 @@ func (v *apiKeyVerifier) resolve(ctx context.Context, hash Hash, now time.Time) 
 		v.cfg.log().Debug("access: API key expired", "key_id", key.ID)
 		return nil, nil, false, keyRefusal(key.ID, ErrInvalidAPIKey, failreason.KeyExpired)
 	}
-	if key.Paused {
+	if key.Off() {
 		v.cfg.log().Debug("access: API key paused", "key_id", key.ID)
 		return nil, nil, false, keyRefusal(key.ID, ErrInvalidAPIKey, failreason.KeyPaused)
 	}

@@ -78,6 +78,7 @@ create table access_keys(
 	suffix         text not null,
 	rights         text not null,
 	paused         integer not null,
+	paused_above   integer not null,
 	lineage        text not null,
 	created_at     integer,
 	expires_at     integer,

@@ -121,10 +121,10 @@ func TestViewsCarryEveryField(t *testing.T) {
 		ID: 7, Username: "alice@home", DisplayName: "Alice", AddressConfirmed: true, Rights: wantUser.Rights, OIDCLinked: true, Owner: true, CreatedAt: created,
 	}
 	// unsetByDesign is the admin list's extras, and the KeyView fields one key
-	// state cannot both set: a used key has no live previous secret.
+	// state cannot both set: a used or a paused key has no live previous secret.
 	unsetByDesign := []string{
 		"UserView.Methods", "UserView.KeyLineage", "UserView.Self",
-		"KeyView.PreviousUntil", "RotatedKeyView.LastUsedAt",
+		"KeyView.PreviousUntil", "RotatedKeyView.LastUsedAt", "RotatedKeyView.Paused", "RotatedKeyView.PausedAbove",
 	}
 	methods := account.Methods{
 		Locks: []account.MethodLock{
@@ -194,16 +194,18 @@ func TestViewsCarryEveryField(t *testing.T) {
 		ID: 5, UserID: 7, Label: "ci", KeyPrefix: "ak_7", KeySuffix: "wxyz", Rights: []string{"read", "write"},
 		CreatedAt: at(1), ExpiresAt: at(4), LastUsedAt: at(2), LineageIDs: []int64{3, 5},
 		PreviousHash: access.APIKeyHash("superseded"), PreviousUntil: at(5),
-		Paused: true,
+		Paused: true, PausedAbove: true,
 	}
 	wantKey := KeyView{
 		ID: 5, UserID: 7, Username: "alice@home", Label: "ci", Prefix: "ak_7", Suffix: "wxyz", Rights: []RightView{{Name: "read", Counts: true}, {Name: "write"}},
-		CreatedAt: at(1), ExpiresAt: at(4), LastUsedAt: at(2), ParentKeyID: 3, LineageIDs: []int64{3, 5}, Paused: true,
+		CreatedAt: at(1), ExpiresAt: at(4), LastUsedAt: at(2), ParentKeyID: 3, LineageIDs: []int64{3, 5}, Paused: true, PausedAbove: true,
 	}
 	rotated := key
+	rotated.Paused, rotated.PausedAbove = false, false
 	rotated.LastUsedAt = time.Time{}
 	wantRotated := wantKey
 	wantRotated.LastUsedAt, wantRotated.PreviousUntil = time.Time{}, at(5)
+	wantRotated.Paused, wantRotated.PausedAbove = false, false
 	token := account.ListedToken{IssuerLineage: []int64{3, 5}, Token: access.OneTimeToken{
 		ID: "0123456789abcdef0123456789abcdef", Purpose: access.PurposeInvite, Rights: userRights, Username: "carol@home", IssuedByKey: 5, CreatedAt: at(1), ExpiresAt: at(5),
 	}}

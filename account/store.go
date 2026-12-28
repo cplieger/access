@@ -106,7 +106,8 @@ type KeyStore interface {
 	DeleteAPIKey(ctx context.Context, ref access.KeyRef) error
 	DeleteUserAPIKeys(ctx context.Context, userID int64) ([]int64, error) // the IDs removed
 	// TouchAPIKey sets LastUsedAt to at only when the stored KeyHash equals
-	// hash and at is after the stored LastUsedAt, atomically; otherwise, an
+	// hash, at is after the stored LastUsedAt and the key is not
+	// [access.Key.Off], atomically; otherwise, an
 	// unknown key included, it writes nothing and returns nil (rules 19
 	// and 21).
 	TouchAPIKey(ctx context.Context, keyID int64, hash access.Hash, at time.Time) error
@@ -117,9 +118,8 @@ type KeyStore interface {
 	// UpdateAPIKeyLabel writes label over the key ref names and nothing
 	// else. ErrNotFound when no key of ref.UserID has ref.ID (rule 6).
 	UpdateAPIKeyLabel(ctx context.Context, ref access.KeyRef, label string) error
-	// UpdateAPIKeyUse writes rights and paused over the key ref names and
-	// nothing else. ErrNotFound when no key of ref.UserID has ref.ID (rule 6).
-	UpdateAPIKeyUse(ctx context.Context, ref access.KeyRef, rights []string, paused bool) error
+	// UpdateAPIKeyUse writes use over the key ref names and nothing else. ErrNotFound when no key of ref.UserID has ref.ID (rule 6).
+	UpdateAPIKeyUse(ctx context.Context, ref access.KeyRef, use access.KeyUse) error
 }
 
 // TokenStore holds the one-time tokens.

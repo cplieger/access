@@ -369,9 +369,9 @@ func (s *countingStore) UpdateAPIKeyLabel(ctx context.Context, a1 access.KeyRef,
 	return s.next.UpdateAPIKeyLabel(ctx, a1, a2)
 }
 
-func (s *countingStore) UpdateAPIKeyUse(ctx context.Context, a1 access.KeyRef, a2 []string, a3 bool) error {
+func (s *countingStore) UpdateAPIKeyUse(ctx context.Context, a1 access.KeyRef, a2 access.KeyUse) error {
 	s.count(ctx, "UpdateAPIKeyUse")
-	return s.next.UpdateAPIKeyUse(ctx, a1, a2, a3)
+	return s.next.UpdateAPIKeyUse(ctx, a1, a2)
 }
 
 func (s *countingStore) UpdateAPIKeySecret(ctx context.Context, a1 access.KeyRef, a2 access.KeySecret) error {

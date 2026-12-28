@@ -210,6 +210,9 @@ func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r opRul
 	kind := EventTOTPAdded
 	if e.replacing {
 		kind = EventTOTPReplaced
+		if endErr := s.endGrantsIn(ctx, tx, u); endErr != nil {
+			return Enrolled{}, endErr
+		}
 	}
 	j.add(Event{Kind: kind, At: s.now(), UserID: u.ID, Actor: eventActor(As(p))})
 	shown, err := s.issueRecoveryIn(ctx, tx, j, r, u, code, eventActor(As(p)))
@@ -286,10 +289,13 @@ func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, r opRules
 			return commitErr
 		}
 	}
-	if err := s.deleteTOTPIn(ctx, tx, j, cur, eventActor(As(p))); err != nil || !endOthers {
+	if err := s.deleteTOTPIn(ctx, tx, j, cur, eventActor(As(p))); err != nil {
 		return err
 	}
-	return s.endOthersIn(ctx, tx, j, p, cur)
+	if endOthers {
+		return s.endOthersIn(ctx, tx, j, p, cur)
+	}
+	return s.endGrantsIn(ctx, tx, cur)
 }
 
 // totpRemovalProof is RemoveTOTP's admission of u's removal: while TOTP is

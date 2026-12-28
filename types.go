@@ -66,9 +66,9 @@ type User struct {
 	// one for binding a first second factor. A store keeps it as written.
 	RecoveryGeneration uint64 `json:"-"`
 	// GrantGeneration is raised with RecoveryGeneration and by every other
-	// change that may take the account back from somebody: an end of other
-	// sessions, a recovery code used, a password or a single sign-on link
-	// removed. A temporary password this user gave ends with it
+	// change that may take the account back from somebody: another session
+	// ended, a recovery code used or replaced, a password, a passkey, an
+	// authenticator app or a single sign-on link removed. A temporary password this user gave ends with it
 	// ([TemporaryPassword.GivenUnder]). A store keeps it as written.
 	GrantGeneration uint64 `json:"-"`
 	Enabled         bool   `json:"-"`
@@ -343,7 +343,20 @@ type Key struct {
 	LineageIDs []int64 `json:"lineage_ids"`
 	ID         int64   `json:"id"`
 	UserID     int64   `json:"user_id"`
-	Paused     bool    `json:"paused"` // neither secret verifies until it is resumed
+	// Paused is whether its user switched this key off, and PausedAbove
+	// whether a key above it is: neither secret verifies while one is set
+	// ([Key.Off]).
+	Paused      bool `json:"paused"`
+	PausedAbove bool `json:"paused_above"`
+}
+
+// Off reports whether k is switched off, by itself or with a key above it.
+func (k *Key) Off() bool { return k.Paused || k.PausedAbove }
+
+// KeyUse is what a change of a key's use writes.
+type KeyUse struct {
+	Rights              []string
+	Paused, PausedAbove bool
 }
 
 // KeySecret is the part of a [Key] a rotation replaces: the new secret's
@@ -391,7 +404,7 @@ func (k Key) LogValue() slog.Value {
 		slog.String("prefix", k.KeyPrefix),
 		slog.String("suffix", k.KeySuffix),
 		slog.Any("rights", k.Rights),
-		slog.Bool("paused", k.Paused),
+		slog.Bool("paused", k.Off()),
 	)
 }
 

@@ -53,7 +53,7 @@ func (readTx) UpdateAPIKeySecret(context.Context, access.KeyRef, access.KeySecre
 	return errReadOnly
 }
 func (readTx) UpdateAPIKeyLabel(context.Context, access.KeyRef, string) error { return errReadOnly }
-func (readTx) UpdateAPIKeyUse(context.Context, access.KeyRef, []string, bool) error {
+func (readTx) UpdateAPIKeyUse(context.Context, access.KeyRef, access.KeyUse) error {
 	return errReadOnly
 }
 

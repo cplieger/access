@@ -11,13 +11,13 @@ import (
 	"github.com/cplieger/go/sqlitestore"
 )
 
-const selectKeys = `select k.id, k.user_id, k.label, k.prefix, k.suffix, k.rights, k.paused, k.lineage, k.created_at, k.expires_at,
+const selectKeys = `select k.id, k.user_id, k.label, k.prefix, k.suffix, k.rights, k.paused, k.paused_above, k.lineage, k.created_at, k.expires_at,
 	k.last_used_at, k.previous_until, c.hash, p.hash from access_keys k
 	join access_key_secrets c on c.key_id = k.id and c.previous = 0
 	left join access_key_secrets p on p.key_id = k.id and p.previous = 1 `
 
 func scanKey(r *sql.Rows) (k access.Key, err error) {
-	err = r.Scan(&k.ID, &k.UserID, &k.Label, &k.KeyPrefix, &k.KeySuffix, listOf{&k.Rights}, &k.Paused, listOf{&k.LineageIDs},
+	err = r.Scan(&k.ID, &k.UserID, &k.Label, &k.KeyPrefix, &k.KeySuffix, listOf{&k.Rights}, &k.Paused, &k.PausedAbove, listOf{&k.LineageIDs},
 		timeOf{&k.CreatedAt}, timeOf{&k.ExpiresAt}, timeOf{&k.LastUsedAt}, timeOf{&k.PreviousUntil}, hashOf{&k.KeyHash}, hashOf{&k.PreviousHash})
 	return k, err
 }
@@ -60,9 +60,9 @@ func (t *tx) CreateAPIKey(ctx context.Context, k *access.Key) error {
 	if err := t.secretsFree(ctx, k.KeyHash, k.PreviousHash, 0); err != nil {
 		return err
 	}
-	id, err := t.insert(ctx, `insert into access_keys(id, user_id, label, prefix, suffix, rights, paused, lineage, created_at, expires_at,
-		last_used_at, previous_until) values(?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?) on conflict(id) do nothing`,
-		k.UserID, k.Label, k.KeyPrefix, k.KeySuffix, asJSON(k.Rights), k.Paused, ms(k.CreatedAt), ms(k.ExpiresAt), ms(k.LastUsedAt), ms(k.PreviousUntil))
+	id, err := t.insert(ctx, `insert into access_keys(id, user_id, label, prefix, suffix, rights, paused, paused_above, lineage, created_at, expires_at,
+		last_used_at, previous_until) values(?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?) on conflict(id) do nothing`,
+		k.UserID, k.Label, k.KeyPrefix, k.KeySuffix, asJSON(k.Rights), k.Paused, k.PausedAbove, ms(k.CreatedAt), ms(k.ExpiresAt), ms(k.LastUsedAt), ms(k.PreviousUntil))
 	if err != nil {
 		return err
 	}
@@ -102,7 +102,7 @@ func (t *tx) DeleteUserAPIKeys(ctx context.Context, userID int64) ([]int64, erro
 }
 
 func (t *tx) TouchAPIKey(ctx context.Context, id int64, h access.Hash, at time.Time) error {
-	_, err := t.write(ctx, `update access_keys set last_used_at = ?1 where id = ?2 and ?1 is not null
+	_, err := t.write(ctx, `update access_keys set last_used_at = ?1 where id = ?2 and ?1 is not null and paused = 0 and paused_above = 0
 		and (last_used_at is null or last_used_at < ?1)
 		and exists(select 1 from access_key_secrets where key_id = ?2 and previous = 0 and hash = ?3)`, ms(at), id, hash(h))
 	return err
@@ -130,8 +130,9 @@ func (t *tx) UpdateAPIKeyLabel(ctx context.Context, ref access.KeyRef, label str
 	return t.writeOne(ctx, "update access_keys set label = ? where id = ? and user_id = ?", label, ref.ID, ref.UserID)
 }
 
-func (t *tx) UpdateAPIKeyUse(ctx context.Context, ref access.KeyRef, rights []string, paused bool) error {
-	return t.writeOne(ctx, "update access_keys set rights = ?, paused = ? where id = ? and user_id = ?", asJSON(rights), paused, ref.ID, ref.UserID)
+func (t *tx) UpdateAPIKeyUse(ctx context.Context, ref access.KeyRef, use access.KeyUse) error {
+	return t.writeOne(ctx, "update access_keys set rights = ?, paused = ?, paused_above = ? where id = ? and user_id = ?",
+		asJSON(use.Rights), use.Paused, use.PausedAbove, ref.ID, ref.UserID)
 }
 
 // ClearRetiredAPIKeySecrets forgets at most limit previous secrets that no

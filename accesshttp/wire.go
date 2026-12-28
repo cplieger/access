@@ -701,7 +701,8 @@ type KeyView struct {
 	ID            int64       `json:"id"`
 	UserID        int64       `json:"user_id"`
 	ParentKeyID   int64       `json:"parent_key_id,omitempty"` // Key.ParentKeyID()
-	Paused        bool        `json:"paused"`                  // the key works again once it is resumed
+	Paused        bool        `json:"paused"`                  // switched off by itself
+	PausedAbove   bool        `json:"paused_above"`            // off because a key above it is
 }
 
 // KeyCreatedResponse is a minted key.
@@ -926,9 +927,9 @@ func keyView(k *access.Key, counting []string, username string, now time.Time) K
 	v := KeyView{
 		ID: k.ID, UserID: k.UserID, Username: username, Label: k.Label, Prefix: k.KeyPrefix, Suffix: k.KeySuffix,
 		Rights: keyRights(k, counting), CreatedAt: k.CreatedAt, ExpiresAt: k.ExpiresAt, LastUsedAt: k.LastUsedAt,
-		ParentKeyID: k.ParentKeyID(), LineageIDs: slices.Clone(k.LineageIDs), Paused: k.Paused,
+		ParentKeyID: k.ParentKeyID(), LineageIDs: slices.Clone(k.LineageIDs), Paused: k.Paused, PausedAbove: k.PausedAbove,
 	}
-	if k.PreviousSecretUsable(now) {
+	if !k.Off() && k.PreviousSecretUsable(now) {
 		v.PreviousUntil = k.PreviousUntil
 	}
 	return v

@@ -8,10 +8,9 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 A person changes what their API key may do without a new secret, and switches it off for a while ([Keys that manage people or keys](configuration.md#keys-that-manage-people-or-keys)).
 
-1. **Put it on the page of the keys.** `setKeyRights(id, {rights})`, `pauseKey(id)` and `resumeKey(id)` in the browser client, `authKeyRights`, `authKeyPause` and `authKeyResume` as routes. `KeyView.paused` says how a key is.
-2. **Name the reason** `parent_paused` on your screens: the key that made this one is paused, so resume that one.
-3. **Read `KeyStatePaused`** where your app asks `Service.KeyLive`. Keep what hangs on the key.
-4. **A store of your own:** `access.Key.Paused` is new, and `UpdateAPIKeyUse` writes a key's rights and its pause.
+1. **Put it on the page of the keys.** `setKeyRights(id, {rights})`, `pauseKey(id)` and `resumeKey(id)` in the browser client, `authKeyRights`, `authKeyPause` and `authKeyResume` as routes. `KeyView.paused` says that a key was switched off, and `paused_above` that a key above it was.
+2. **Read `KeyStatePaused`** where your app asks `Service.KeyLive`. Keep what hangs on the key.
+3. **A store of your own:** `access.Key.Paused` and `PausedAbove` are new, `UpdateAPIKeyUse` writes both with the key's rights, and `TouchAPIKey` leaves a key alone that is off.
 
 ## The commands on the server come with the library
 

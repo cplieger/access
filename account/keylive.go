@@ -18,7 +18,7 @@ const (
 	KeyStateMissing
 	// KeyStateExpired is a key whose ExpiresAt is not after now.
 	KeyStateExpired
-	// KeyStatePaused is a key its user paused. It may be resumed, so whatever
+	// KeyStatePaused is a key its user paused, or a key above it. It may be resumed, so whatever
 	// hangs on it waits and is not deleted.
 	KeyStatePaused
 	// KeyStateOwnerMissing is a key whose user is no longer stored.
@@ -83,7 +83,7 @@ func (s *Service) KeyLive(ctx context.Context, tx Tx, id int64) (KeyLiveness, er
 		out.State = KeyStateExpired
 		return out, nil
 	}
-	if key.Paused {
+	if key.Off() {
 		out.State = KeyStatePaused
 		return out, nil
 	}

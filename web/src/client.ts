@@ -314,8 +314,8 @@ export interface AuthClient {
   /** Switches the key off, and every key made by it, until resumeKey. */
   pauseKey(id: number): Promise<Settled<void>>;
   /**
-   * Needs a recent full sign-in. A key whose parent is paused is
-   * auth_forbidden with reason parent_paused: resume the parent.
+   * Needs a recent full sign-in. A key made by it that was paused by itself
+   * stays off, and so does this one while a key above it is paused.
    */
   resumeKey(id: number): Promise<Settled<void>>;
   /**

@@ -100,42 +100,95 @@ func TestSetAPIKeyRights(t *testing.T) {
 	}
 }
 
-// TestPauseAPIKey: a paused key and what hangs on it verify nothing, forget
-// nothing and come back, the parent first.
+// TestPauseAPIKey: a paused key and what hangs on it verify nothing and forget
+// nothing. Whatever was paused by itself is resumed by itself.
 func TestPauseAPIKey(t *testing.T) {
 	t.Parallel()
 	f, _, p, keys := useWorld(t)
+	pause := func(i int) {
+		t.Helper()
+		if err := f.svc.PauseAPIKey(t.Context(), p, keys[i].Key.ID); err != nil {
+			t.Fatalf("PauseAPIKey(%d) = %v", i, err)
+		}
+	}
+	resume := func(i int) {
+		t.Helper()
+		if err := f.svc.ResumeAPIKey(t.Context(), p, keys[i].Key.ID); err != nil {
+			t.Fatalf("ResumeAPIKey(%d) = %v", i, err)
+		}
+	}
+	want := func(when string, on ...bool) {
+		t.Helper()
+		got := works(t, f, keys)
+		for i := range got {
+			if (got[i] != nil) != on[i] {
+				t.Errorf("%s: %q, want these to work: %t", when, got, on)
+				return
+			}
+		}
+	}
 	held := f.hold(t, bearerOf(t, f, keys[1]))
-	if err := f.svc.PauseAPIKey(t.Context(), p, keys[1].Key.ID); err != nil {
-		t.Fatalf("PauseAPIKey = %v", err)
-	}
-	if got := works(t, f, keys); got[0] == nil || got[1] != nil || got[2] != nil {
-		t.Errorf("after pausing the middle one: %q, want the first alone", got)
-	}
+	pause(1)
+	want("after pausing the middle one", true, false, false)
 	wantEnded(t, "at the pause", held, access.ErrInvalidAPIKey)
-	if err := f.svc.PauseAPIKey(t.Context(), p, keys[0].Key.ID); err != nil {
-		t.Fatalf("PauseAPIKey of the parent = %v", err)
+	if _, err := access.VerifyAPIKey(t.Context(), account.AuthStore(f.mem), keys[2].Plaintext.Reveal()); !errors.Is(err, access.ErrInvalidAPIKey) {
+		t.Errorf("VerifyAPIKey of the one below = %v, want ErrInvalidAPIKey", err)
 	}
-	if err := f.svc.ResumeAPIKey(t.Context(), p, keys[1].Key.ID); reason(err) != account.ReasonParentPaused {
-		t.Errorf("resuming below a paused key = %v, want parent_paused", err)
-	}
+	pause(0)
+	resume(1)
+	want("after resuming the middle one below a paused one", false, false, false)
+	pause(1)
+	resume(0)
+	want("after resuming the first, with the middle one paused by itself", true, false, false)
+	resume(0)
+	want("after resuming the first again", true, false, false)
 	var live account.KeyLiveness
 	err := f.mem.View(t.Context(), func(tx account.Tx) (err error) {
 		live, err = f.svc.KeyLive(t.Context(), tx, keys[2].Key.ID)
 		return err
 	})
 	if err != nil || live.State != account.KeyStatePaused || live.Rights != nil {
-		t.Errorf("KeyLive of a paused key = %+v, %v; want paused", live, err)
+		t.Errorf("KeyLive of one below a paused one = %+v, %v; want paused", live, err)
 	}
-	if err := f.svc.ResumeAPIKey(t.Context(), p, keys[0].Key.ID); err != nil {
-		t.Fatalf("ResumeAPIKey = %v", err)
-	}
+	resume(1)
+	want("after resuming the middle one", true, true, true)
 	if got := works(t, f, keys); len(got[0]) != 3 || len(got[1]) != 3 || len(got[2]) != 2 {
-		t.Errorf("after resuming the first: %q, want all three with what they had", got)
+		t.Errorf("their rights afterwards: %q, want all they had", got)
 	}
-	if n, m := len(eventsOf(f.events, account.EventKeyPaused)), len(eventsOf(f.events, account.EventKeyResumed)); n != 3 || m != 3 {
-		t.Errorf("events: %d paused, %d resumed, want one per key each time it changed", n, m)
+	changes := map[int64]int{}
+	for _, ev := range eventsOf(f.events, account.EventKeyPaused) {
+		changes[ev.KeyID]++
 	}
+	for _, ev := range eventsOf(f.events, account.EventKeyResumed) {
+		changes[ev.KeyID] += 10
+	}
+	if changes[keys[0].Key.ID] != 11 || changes[keys[1].Key.ID] != 11 || changes[keys[2].Key.ID] != 11 {
+		t.Errorf("paused and resumed events by key: %v, want one of each, when it stopped and when it worked again", changes)
+	}
+}
+
+// TestAnInviteOutlivesAPause: a link that a paused key gave waits for the key.
+func TestAnInviteOutlivesAPause(t *testing.T) {
+	t.Parallel()
+	f, _, p, keys := useWorld(t)
+	maker := f.mint(t, account.OutOfBand("cli"), p.User.ID, account.NewKey{Label: "people", Rights: []string{"read", access.RightUsers}})
+	iss, err := f.svc.CreateInvite(t.Context(), maker.p, account.NewUser{Username: "carol@home", Rights: []string{"read"}}, 0)
+	if err != nil {
+		t.Fatalf("CreateInvite: %v", err)
+	}
+	if err := f.svc.PauseAPIKey(t.Context(), p, maker.p.KeyID); err != nil {
+		t.Fatalf("PauseAPIKey: %v", err)
+	}
+	if _, err := f.accept(t, iss.Plaintext); !errors.Is(err, access.ErrTokenInvalid) {
+		t.Errorf("the link while the key is paused = %v, want ErrTokenInvalid", err)
+	}
+	if err := f.svc.ResumeAPIKey(t.Context(), p, maker.p.KeyID); err != nil {
+		t.Fatalf("ResumeAPIKey: %v", err)
+	}
+	if _, err := f.accept(t, iss.Plaintext); err != nil {
+		t.Errorf("the link afterwards = %v, want it to work", err)
+	}
+	_ = keys
 }
 
 // TestAPIKeyUseIsAPersonsMatter: no key changes a key, and nobody changes

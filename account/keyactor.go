@@ -38,7 +38,7 @@ func (s *Service) keyAuthority(ctx context.Context, tx Tx, op Operation, ref acc
 	}
 	if !found ||
 		(ref.UserID != 0 && key.UserID != ref.UserID) ||
-		keyExpired(key, s.now()) || key.Paused ||
+		keyExpired(key, s.now()) || key.Off() ||
 		!s.hasRight(right) || !slices.Contains(key.Rights, right) {
 		return Actor{}, nil, notCurrent
 	}

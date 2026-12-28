@@ -56,7 +56,8 @@ type APIKeyReader interface {
 // APIKeyToucher records a use of a key's current secret as its LastUsedAt.
 type APIKeyToucher interface {
 	// TouchAPIKey sets LastUsedAt to at only when the stored KeyHash equals
-	// hash and at is after the stored LastUsedAt, comparing and writing in
+	// hash, at is after the stored LastUsedAt and the key is not [Key.Off],
+	// comparing and writing in
 	// one atomic step. Otherwise, an ID no key has included, it writes
 	// nothing and returns nil, so a touch sampled before a rotation, which
 	// carries the superseded hash, never ends the new overlap.
