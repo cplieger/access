@@ -282,15 +282,17 @@ func serveKeyRights(h *Handler, c *call) error {
 	return nil
 }
 
-// serveSessionRenew sets the new cookie when the session got one; the browser
-// keeps the one it has otherwise.
+// serveSessionRenew sets the new cookie when the session got one. The browser
+// keeps the one it has otherwise, and a single sign-on under way in either
+// case: the session is the one it began on.
 func serveSessionRenew(h *Handler, c *call) error {
-	is, err := h.acct.RenewSession(c.r.Context(), c.p)
+	session := h.acct.Authenticator().Cookie()
+	is, err := h.acct.RenewSession(c.r.Context(), c.p, access.NewSecret(session.ReadCookie(c.r)))
 	if err != nil {
 		return err
 	}
 	if !is.Token.IsZero() {
-		h.setIssued(c.w, is)
+		h.setSessionCookie(c.w, is.Token, &is.Session)
 	}
 	c.done()
 	return nil

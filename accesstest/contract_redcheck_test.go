@@ -327,17 +327,13 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &unorderedSweepStore{m} }),
 		fails: []string{"rule_05_update/sweep_beside_update"},
 	},
-	"session-found-by-its-current-hash-alone": {
-		make:  brokenTx(func(v vtx) account.Tx { return currentHashOnlyStore{v} }),
-		fails: []string{"rule_29_session_cookies/found_by_either"},
-	},
-	"session-by-id-of-anybody": {
-		make:  brokenTx(func(v vtx) account.Tx { return anybodysSessionStore{v} }),
-		fails: []string{"rule_29_session_cookies/found_by_id"},
-	},
 	"settles-again": {
 		make:  brokenTx(func(v vtx) account.Tx { return settlesAgainStore{v} }),
-		fails: []string{"rule_29_session_cookies/settled_once"},
+		fails: []string{"rule_29_settle/once"},
+	},
+	"settles-any-renewal": {
+		make:  brokenTx(func(v vtx) account.Tx { return settlesAnyStore{v} }),
+		fails: []string{"rule_29_settle/nothing_to_settle"},
 	},
 	"rotation-refuses-stored-hash": {
 		make:  brokenTx(func(v vtx) account.Tx { return storedHashRotationStore{v} }),
@@ -931,40 +927,26 @@ func (s unconditionalTouchStore) TouchAPIKey(_ context.Context, id int64, _ acce
 	})
 }
 
-// currentHashOnlyStore finds no session by the cookie before.
-type currentHashOnlyStore struct{ vtx }
-
-func (s currentHashOnlyStore) SessionByHash(ctx context.Context, h access.Hash) (*access.Session, bool, error) {
-	sess, found, err := s.Tx.SessionByHash(ctx, h)
-	if !found || !sess.TokenHash.Equal(h) {
-		return nil, false, err
-	}
-	return sess, true, nil
-}
-
-// anybodysSessionStore finds a session by its ID whatever ref.UserID names.
-type anybodysSessionStore struct{ vtx }
-
-func (s anybodysSessionStore) SessionByID(ctx context.Context, ref access.SessionRef) (*access.Session, bool, error) {
-	if key, ok := s.m.s.sessionIDs[ref.ID]; ok {
-		ref.UserID = s.m.s.sessions[key].UserID
-	}
-	return s.Tx.SessionByID(ctx, ref)
-}
-
 // settlesAgainStore moves PreviousUntil at every call.
 type settlesAgainStore struct{ vtx }
 
-func (s settlesAgainStore) SettleSession(ctx context.Context, ref access.SessionRef, h access.Hash, until time.Time) error {
-	if sess, found, err := s.SessionByID(ctx, ref); err != nil || !found || !sess.TokenHash.Equal(h) || sess.PreviousHash.IsZero() {
-		return err
-	}
+func (s settlesAgainStore) SettleSession(_ context.Context, h, renewal access.Hash, until time.Time) error {
 	return inTx(s.m, func(tx *memTx) (bool, error) {
-		sess := tx.s.sessions[h.Key()]
+		sess, ok := tx.s.sessions[h.Key()]
+		if !ok || !sess.Renewal.Equal(renewal) || sess.RenewedAt.IsZero() {
+			return false, nil
+		}
 		sess.PreviousUntil = until
 		tx.s.sessions[h.Key()] = sess
 		return true, nil
 	})
+}
+
+// settlesAnyStore settles whatever cookie the call names.
+type settlesAnyStore struct{ vtx }
+
+func (s settlesAnyStore) SettleSession(ctx context.Context, h, _ access.Hash, until time.Time) error {
+	return s.Tx.SettleSession(ctx, h, s.m.s.sessions[h.Key()].Renewal, until)
 }
 
 // rotationOverwritesStore writes Next's activity as given.

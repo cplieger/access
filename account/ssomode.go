@@ -367,7 +367,7 @@ func (s *Service) applyModeIn(ctx context.Context, tx Tx, j *journal, a Actor, c
 // that is new, what u gave, without a session too: whoever knew u's methods may
 // have signed out.
 func (s *Service) closeMethodsIn(ctx context.Context, tx Tx, j *journal, u *access.User, isNew bool, actor EventActor) error {
-	ended, err := s.endForbiddenSessions(ctx, tx, u)
+	ended, err := endForbiddenSessions(ctx, tx, u)
 	if err != nil {
 		return err
 	}
@@ -375,7 +375,7 @@ func (s *Service) closeMethodsIn(ctx context.Context, tx Tx, j *journal, u *acce
 	if !isNew {
 		return nil
 	}
-	return s.endGrantsIn(ctx, tx, u)
+	return endGrantsIn(ctx, tx, u)
 }
 
 // endForbiddenSessions ends, inside tx, each session of u whose AuthMethod
@@ -384,7 +384,7 @@ func (s *Service) closeMethodsIn(ctx context.Context, tx Tx, j *journal, u *acce
 // session's latest proof, which a step-up replaces. Each caller drops the
 // user's pending sign-ins once its Update commits, the cache being outside
 // the store; each completion's own requireLocal stays the guard.
-func (s *Service) endForbiddenSessions(ctx context.Context, tx Tx, u *access.User) ([]string, error) {
+func endForbiddenSessions(ctx context.Context, tx Tx, u *access.User) ([]string, error) {
 	sessions, err := tx.SessionsByUserID(ctx, u.ID)
 	if err != nil {
 		return nil, err

@@ -236,13 +236,13 @@ func pendingOf(t testing.TB, s *account.Service, id access.OIDCIdentity) *http.C
 // from a browser holding p's session.
 func linkCookie(t testing.TB, s *account.Service, id access.OIDCIdentity, p access.Principal) *http.Cookie {
 	t.Helper()
-	return account.PendingCookie(t, s, account.PendingState{Identity: id, Fresh: true, Session: p.SessionProof()})
+	return account.PendingCookie(t, s, account.PendingState{Identity: id, Fresh: true, Session: p.SessionTokenHash()})
 }
 
 // presenting is c from a browser holding p's session cookie, none for the
 // zero Principal.
 func presenting(c account.Client, p access.Principal) account.Client {
-	c.Presented = p.SessionProof()
+	c.Presented = p.SessionTokenHash()
 	return c
 }
 

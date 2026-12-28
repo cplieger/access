@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"time"
+
+	"github.com/cplieger/access/internal/sessioncookie"
 )
 
 // Sentinel errors for session operations.
@@ -92,7 +94,10 @@ func HexSHA256(s string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// SessionHash returns the hex-encoded SHA-256 hash of a plaintext token.
-func SessionHash(token string) Hash {
+// SessionHash returns the hash the session of a cookie's value is stored
+// under: the hex-encoded SHA-256 of the token its sign-in gave. Every cookie
+// the session had since gives the same one (account.Service.RenewSession).
+func SessionHash(cookie string) Hash {
+	token, _ := sessioncookie.Split(cookie)
 	return NewHash(HexSHA256(token))
 }

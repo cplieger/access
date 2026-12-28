@@ -477,8 +477,9 @@ func sessionCalls(tx account.Tx, sd *seeded) []namedCall {
 		{func(ctx context.Context) error {
 			return tx.UpdateSessionActivity(ctx, sd.session.TokenHash, access.SessionActivity{At: epoch.Add(time.Minute), IP: "192.0.2.9"})
 		}, "UpdateSessionActivity"},
-		{func(ctx context.Context) error { return tx.SettleSession(ctx, ref, access.NewHash("ctx"), epoch) }, "SettleSession"},
-		{func(ctx context.Context) error { _, _, err := tx.SessionByID(ctx, ref); return err }, "SessionByID"},
+		{func(ctx context.Context) error {
+			return tx.SettleSession(ctx, sd.session.TokenHash, access.NewHash("ctx"), epoch)
+		}, "SettleSession"},
 		{func(ctx context.Context) error { return tx.UpdateSessionLabel(ctx, ref, "ctx") }, "UpdateSessionLabel"},
 		{func(ctx context.Context) error {
 			next := *sd.session

@@ -138,36 +138,16 @@ type Session struct {
 	// MultiFactor is whether the sign-in that made the session proved two
 	// factors; a rotation keeps it.
 	MultiFactor bool
-	// RenewedAt is when the cookie changed for its age, zero for never. The
-	// one before, PreviousHash, works while PreviousUntil is zero, which is
-	// until the new one is used, and then until PreviousUntil. After that it
-	// is somebody else's copy, or this person's is. RenewedFrom is the
-	// TokenHash before the first such change ([Session.Proof]). A rotation for
-	// any other reason clears all four.
-	RenewedAt     time.Time
-	PreviousHash  Hash `json:"-"`
-	PreviousUntil time.Time
-	RenewedFrom   Hash `json:"-"`
-}
-
-// RenewAfter is when s's cookie is old enough for another: an hour after the
-// sign-in or its last change.
-func (s *Session) RenewAfter() time.Time {
-	return laterOf(s.CreatedAt, s.RenewedAt).Add(renewAge)
-}
-
-// Proof names the sign-in, step-up or other rotation s goes on from: it is the
-// hash of the token that gave, and stays when the cookie changes for its age.
-func (s *Session) Proof() Hash {
-	if s.RenewedFrom.IsZero() {
-		return s.TokenHash
-	}
-	return s.RenewedFrom
-}
-
-// HeldUnder reports whether h is the hash of s's cookie or of the one before.
-func (s *Session) HeldUnder(h Hash) bool {
-	return s.TokenHash.Equal(h) || !s.PreviousHash.IsZero() && s.PreviousHash.Equal(h)
+	// RenewedAt is when the cookie last changed for its age, zero for never
+	// (account.Service.RenewSession). A changed cookie has an addition behind
+	// the token: Renewal is its hash, and PreviousRenewal that of the cookie
+	// before, zero for the first one, which had none. That one works until the
+	// new one is used, and then until PreviousUntil. TokenHash stays; a
+	// rotation that changes it clears all four.
+	RenewedAt       time.Time
+	PreviousUntil   time.Time
+	Renewal         Hash `json:"-"`
+	PreviousRenewal Hash `json:"-"`
 }
 
 // LogValue emits the session's identity and times, never the hash.

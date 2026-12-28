@@ -636,18 +636,11 @@ func (t *faultTx) RotateSession(ctx context.Context, rot account.Rotation) error
 	return t.inner.RotateSession(ctx, rot)
 }
 
-func (t *faultTx) SessionByID(ctx context.Context, ref access.SessionRef) (*access.Session, bool, error) {
-	if err := t.s.refusableRead(ctx, t.update, "SessionByID"); err != nil {
-		return nil, false, err
-	}
-	return t.inner.SessionByID(ctx, ref)
-}
-
-func (t *faultTx) SettleSession(ctx context.Context, ref access.SessionRef, tokenHash access.Hash, until time.Time) error {
+func (t *faultTx) SettleSession(ctx context.Context, tokenHash, renewal access.Hash, until time.Time) error {
 	if err := t.s.write(ctx, t.update, "SettleSession", ""); err != nil {
 		return err
 	}
-	return t.inner.SettleSession(ctx, ref, tokenHash, until)
+	return t.inner.SettleSession(ctx, tokenHash, renewal, until)
 }
 
 func (t *faultTx) UpdateSessionLabel(ctx context.Context, ref access.SessionRef, label string) error {

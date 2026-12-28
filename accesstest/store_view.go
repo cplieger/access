@@ -24,7 +24,7 @@ func (readTx) UpdateSessionActivity(context.Context, access.Hash, access.Session
 	return errReadOnly
 }
 func (readTx) RotateSession(context.Context, account.Rotation) error { return errReadOnly }
-func (readTx) SettleSession(context.Context, access.SessionRef, access.Hash, time.Time) error {
+func (readTx) SettleSession(context.Context, access.Hash, access.Hash, time.Time) error {
 	return errReadOnly
 }
 

@@ -144,13 +144,6 @@ func (s *flakyStore) SessionByHash(ctx context.Context, h Hash) (*Session, bool,
 	return s.recordingStore.SessionByHash(ctx, h)
 }
 
-func (s *flakyStore) SessionByID(ctx context.Context, ref SessionRef) (*Session, bool, error) {
-	if s.down.Load() {
-		return nil, false, errStoreDown
-	}
-	return s.recordingStore.SessionByID(ctx, ref)
-}
-
 // TestHoldBackendFailureEnds checks that a recheck the store cannot answer
 // ends the hold, failing closed as ASVS 5.0 7.4.1 asks of a credential that
 // cannot be shown live, and that the cause answers 503.

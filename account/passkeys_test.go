@@ -159,7 +159,7 @@ func TestPasskeyCeremonies(t *testing.T) {
 		if n := len(passkeysOf(t, p.mem, bob.ID)); n != 0 {
 			t.Errorf("bob holds %d passkeys, want none", n)
 		}
-		if got := storedSession(t, p.mem, bob.ID, pr.SessionID); !got.TokenHash.Equal(pr.SessionProof()) {
+		if got := storedSession(t, p.mem, bob.ID, pr.SessionID); !got.TokenHash.Equal(pr.SessionTokenHash()) {
 			t.Error("the refused registration rotated bob's session")
 		}
 	})
@@ -753,7 +753,7 @@ func TestStepUpPasskeyRefusals(t *testing.T) {
 		if _, err := p.stepUpPasskey(t, localClient, pr, bobs); err == nil {
 			t.Error("alice's step-up with bob's passkey = nil, want a refusal")
 		}
-		if got := storedSession(t, p.mem, alice.ID, pr.SessionID); !got.TokenHash.Equal(pr.SessionProof()) || got.AuthMethod != access.MethodPassword {
+		if got := storedSession(t, p.mem, alice.ID, pr.SessionID); !got.TokenHash.Equal(pr.SessionTokenHash()) || got.AuthMethod != access.MethodPassword {
 			t.Error("the refused step-up rotated the session")
 		}
 	})

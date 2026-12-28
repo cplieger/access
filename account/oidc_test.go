@@ -392,7 +392,7 @@ func newPendingFixture(t *testing.T, o pwOptions) *pendingFixture {
 // session, confirmed there through f's rig.
 func (f *pendingFixture) linkable(t *testing.T, p access.Principal) *http.Cookie {
 	t.Helper()
-	return f.confirmedAs(t, account.PendingCookie(t, f.svc, account.PendingState{Identity: f.rig.identity(), Session: p.SessionProof()}), p)
+	return f.confirmedAs(t, account.PendingCookie(t, f.svc, account.PendingState{Identity: f.rig.identity(), Session: p.SessionTokenHash()}), p)
 }
 
 // linkPending is LinkPendingOIDC of cookie for p on f, and the cookie it

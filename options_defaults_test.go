@@ -135,7 +135,7 @@ func TestZeroConfigGrantsSession(t *testing.T) {
 	if p.User.ID != user.ID {
 		t.Errorf("user ID = %d, want %d", p.User.ID, user.ID)
 	}
-	if !p.SessionProof().Equal(hash) {
-		t.Errorf("hash = %q, want %q", p.SessionProof().Reveal(), hash.Reveal())
+	if !p.SessionTokenHash().Equal(hash) {
+		t.Errorf("hash = %q, want %q", p.SessionTokenHash().Reveal(), hash.Reveal())
 	}
 }

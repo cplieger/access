@@ -934,7 +934,7 @@ export interface CurrentSessionView {
   readonly idle_deadline: string;
   /** Absent for a session with no fixed end. */
   readonly absolute_deadline?: string;
-  /** When the page asks for another cookie, once somebody uses it: renewOnUse does it. */
+  /** When the page asks for another cookie, once somebody uses it: the client does. */
   readonly renew_after: string;
   readonly trusted_device: boolean;
 }

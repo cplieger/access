@@ -839,14 +839,13 @@ func sessionOperations() []operation {
 		{name: "RenewSession", class: classSession, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{
 				run: func(ctx context.Context) error {
-					ref := access.SessionRef{ID: p.SessionID, UserID: w.owner(t, p).ID}
-					if old, found, err := w.mem.SessionByID(t.Context(), ref); err == nil && found { // no key has one
+					if old, found, err := w.mem.SessionByHash(t.Context(), p.SessionTokenHash()); err == nil && found { // no key has one
 						old.CreatedAt = old.CreatedAt.Add(-2 * time.Hour)
 						if err := w.mem.RotateSession(t.Context(), account.Rotation{ID: old.ID, UserID: old.UserID, Next: *old}); err != nil {
 							t.Fatalf("RotateSession: %v", err)
 						}
 					}
-					_, err := w.svc.RenewSession(ctx, p)
+					_, err := w.svc.RenewSession(ctx, p, cookieOf(&p))
 					return err
 				},
 				want: none,

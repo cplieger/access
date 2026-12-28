@@ -70,7 +70,7 @@ func CompleteOIDC(ctx context.Context, s *Service, c Client, p access.Principal,
 		return OIDCOutcome{}, err
 	}
 	if flow.Intent == wiring.OIDCLink || flow.Intent == wiring.OIDCStepUp {
-		flow.SessionDigest = sessionDigest(p.SessionProof())
+		flow.SessionDigest = sessionDigest(p.SessionTokenHash())
 	}
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://app.example/auth/oidc/callback", http.NoBody)
 	done, err := s.oidcComplete(ctx, r, c, p, httptest.NewRecorder(), req, flow, claims)
@@ -448,4 +448,9 @@ func LegacyFailureName(s *Service, canonical string) string {
 // sessions end absolute after their proof, at.
 func CapsOnto(sess *access.Session, absolute time.Duration, at time.Time) time.Duration {
 	return caps{absolute: absolute}.onto(sess, at).AbsoluteCap
+}
+
+// EndOldCookie is endOldCookie, which the Authenticator calls.
+func EndOldCookie(ctx context.Context, s *Service, cookie string) (bool, error) {
+	return s.endOldCookie(ctx, cookie)
 }

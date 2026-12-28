@@ -8,10 +8,9 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 A copied session cookie is noticed: a session gets another cookie about once an hour while somebody uses the page, and an old one that comes back later ends the session ([The cookie changes once an hour](configuration.md#the-cookie-changes-once-an-hour)).
 
-1. **Mount `authSessionRenew`,** and call `renewOnUse(auth, me.session)` once per page, after the sign-in. It returns a function that ends it, for a sign-out.
+1. **Mount `authSessionRenew`.** The browser client calls it by itself after a `me()`.
 2. **Add a sentence to your sign-in page** for a 401 with the reason `old_cookie`: "Your sign-in was used from two places, so it has ended. If that was not you, change your password."
-3. **`Principal.SessionTokenHash` is now `Principal.SessionProof`,** and it is no hash to look a session up by. Use the session's ID.
-4. **A store of your own:** `access.Session.RenewedAt`, `PreviousHash`, `PreviousUntil` and `RenewedFrom` are new, `SessionByHash` also finds a session by its `PreviousHash`, and `SessionByID` and `SettleSession` are new ([rule 29](storage.md#the-contract-rules)).
+3. **A store of your own:** `access.Session.RenewedAt`, `PreviousUntil`, `Renewal` and `PreviousRenewal` are new, and so is `SettleSession` ([rule 29](storage.md#the-contract-rules)).
 
 ## An API key can be changed, paused and resumed
 

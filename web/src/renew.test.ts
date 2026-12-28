@@ -1,70 +1,120 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { renewOnUse } from "./renew.js";
 import type { Settled } from "./client.js";
+import { createRenewal } from "./renew.js";
+import { fakeServer } from "./test-helpers/server.js";
+import { fixture } from "./test-helpers/wire.js";
 
 const NOW = Date.parse("2026-12-28T12:00:00Z");
-const at = (minutes: number): { renew_after: string } => ({
-  renew_after: new Date(NOW + minutes * 60_000).toISOString(),
-});
+const MINUTE = 60_000;
+const after = (minutes: number): string => new Date(NOW + minutes * MINUTE).toISOString();
 const press = (): void => {
   document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
 };
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 10; i++) {
+    await Promise.resolve();
+  }
+};
 
-describe("renewOnUse", () => {
-  const done = { ok: true, data: undefined } as Settled<void>;
-  const failed = { ok: false, status: 0, code: "network" } as Settled<void>;
-  const renewSession = vi.fn<() => Promise<Settled<void>>>();
-  let stop = (): void => undefined;
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("createRenewal", () => {
+  const answer = (status: number): Settled<void> =>
+    (status === 204
+      ? { ok: true, status, data: undefined }
+      : { ok: false, status, code: "x" }) as unknown as Settled<void>;
+  const renew = vi.fn<() => Promise<Settled<void>>>();
+  const renewal = createRenewal(renew);
 
   beforeEach(() => {
-    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
-    renewSession.mockReset().mockResolvedValue(done);
+    renew.mockReset().mockResolvedValue(answer(204));
   });
   afterEach(() => {
-    stop();
-    vi.useRealTimers();
+    renewal.stop();
   });
 
-  it("asks once the cookie is old enough and somebody uses the page, then an hour later", async () => {
-    stop = renewOnUse({ renewSession }, at(10));
+  it("asks once the cookie is due and somebody uses the page, uses the new one, and again an hour later", async () => {
+    renewal.start(after(10));
     press();
-    expect(renewSession).toHaveBeenCalledTimes(0);
-    vi.setSystemTime(NOW + 11 * 60_000);
-    await Promise.resolve();
-    expect(renewSession).toHaveBeenCalledTimes(0); // nobody touched it
+    vi.setSystemTime(NOW + 11 * MINUTE);
+    await settle();
+    expect(renew).toHaveBeenCalledTimes(0); // nobody touched it since
     press();
     press();
     document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-    expect(renewSession).toHaveBeenCalledTimes(1);
-    vi.setSystemTime(NOW + 70 * 60_000);
+    expect(renew).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(renew).toHaveBeenCalledTimes(2);
+    vi.setSystemTime(NOW + 70 * MINUTE);
     press();
-    expect(renewSession).toHaveBeenCalledTimes(1);
-    vi.setSystemTime(NOW + 71 * 60_000);
+    await settle();
+    expect(renew).toHaveBeenCalledTimes(2);
+    vi.setSystemTime(NOW + 71 * MINUTE);
     press();
-    expect(renewSession).toHaveBeenCalledTimes(2);
+    await settle();
+    expect(renew).toHaveBeenCalledTimes(4);
   });
 
   it("asks again a minute after a failure", async () => {
-    renewSession.mockResolvedValueOnce(failed);
-    stop = renewOnUse({ renewSession }, at(0));
+    renew.mockResolvedValueOnce(answer(503));
+    renewal.start(after(0));
     press();
-    expect(renewSession).toHaveBeenCalledTimes(1);
-    await renewSession.mock.results[0]?.value;
-    await Promise.resolve();
-    vi.setSystemTime(NOW + 59_000);
+    await settle();
+    vi.setSystemTime(NOW + MINUTE - 1);
     press();
-    expect(renewSession).toHaveBeenCalledTimes(1);
-    vi.setSystemTime(NOW + 60_000);
+    await settle();
+    expect(renew).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(NOW + MINUTE);
     press();
-    expect(renewSession).toHaveBeenCalledTimes(2);
+    expect(renew).toHaveBeenCalledTimes(2);
   });
 
-  it("does not take a moving mouse for use, and asks nothing once it ended", () => {
-    stop = renewOnUse({ renewSession }, at(0));
+  it("asks nothing after a 401 or a stop, nor for a moving mouse", async () => {
+    renewal.start(after(0));
     document.body.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
-    expect(renewSession).toHaveBeenCalledTimes(0);
-    stop();
+    expect(renew).toHaveBeenCalledTimes(0);
+    renew.mockResolvedValueOnce(answer(401));
     press();
-    expect(renewSession).toHaveBeenCalledTimes(0);
+    await settle();
+    vi.setSystemTime(NOW + 5 * MINUTE);
+    press();
+    await settle();
+    expect(renew).toHaveBeenCalledTimes(1);
+    renewal.start(after(0));
+    renewal.stop();
+    press();
+    expect(renew).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the client", () => {
+  const RENEW = "POST /api/auth/session/renew";
+
+  it("changes the cookie by itself after me, and no more after a sign-out", async () => {
+    const view = fixture("MeResponse") as { session: object };
+    const me = { ...view, session: { ...view.session, renew_after: after(-1) } };
+    const s = fakeServer({
+      "GET /api/auth/me": { status: 200, body: me },
+      "POST /api/auth/logout": { status: 204 },
+      [RENEW]: { status: 204 },
+    });
+    const asked = (): number => s.sent.filter((r) => r.route === RENEW).length;
+    press();
+    expect(asked()).toBe(0); // nobody is signed in yet
+    await s.client.me();
+    press();
+    await vi.waitFor(() => {
+      expect(asked()).toBe(2);
+    });
+    await s.client.logout();
+    vi.setSystemTime(NOW + 120 * MINUTE);
+    press();
+    await settle();
+    expect(asked()).toBe(2);
   });
 });

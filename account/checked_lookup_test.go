@@ -156,7 +156,7 @@ func TestCheckedLookupsEverywhere(t *testing.T) {
 			ls := newLooseStore()
 			f := newSF(t, account.Rules{}, pwOptions{edit: withLoose(ls)})
 			fu := newFactorUser(t, f)
-			presented := fu.pr.SessionProof()
+			presented := fu.pr.SessionTokenHash()
 			next := storedSession(t, f.mem, fu.u.ID, fu.pr.SessionID)
 			next.TokenHash = access.SessionHash("a-token-rotated-elsewhere")
 			if err := f.mem.RotateSession(t.Context(), account.Rotation{ID: next.ID, UserID: next.UserID, ExpectHash: presented, Next: next}); err != nil {

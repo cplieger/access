@@ -53,7 +53,7 @@ func refusedAssurance(t *testing.T, what string, err error) {
 // creation.
 func pendingWith(t testing.TB, s *account.Service, id access.OIDCIdentity, claims map[string][]string, presented access.Principal) *http.Cookie {
 	t.Helper()
-	return account.PendingCookie(t, s, account.PendingState{Identity: id, Fresh: true, Offer: true, Claims: claims, Session: presented.SessionProof()})
+	return account.PendingCookie(t, s, account.PendingState{Identity: id, Fresh: true, Offer: true, Claims: claims, Session: presented.SessionTokenHash()})
 }
 
 // TestOIDCMultiFactorEvidence: OpenID Connect Core 1.0 section 2 makes amr

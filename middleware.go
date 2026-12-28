@@ -24,6 +24,7 @@ import (
 type AuthenticatorStore interface {
 	SessionReader
 	SessionActivityUpdater
+	SessionSettler
 	UserReader
 	APIKeyReader
 	APIKeyToucher

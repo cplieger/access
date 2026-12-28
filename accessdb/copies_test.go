@@ -569,7 +569,7 @@ func TestNumbersAreDrawn(t *testing.T) {
 func TestEachRequestFindsItsRowByAnIndex(t *testing.T) {
 	d := storetest.DB(t, accessdb.Part())
 	for table, query := range map[string]string{
-		"access_sessions":    "select id from access_sessions where hash = ?1 or previous_hash = ?1",
+		"access_sessions":    "select id from access_sessions where hash = ?",
 		"access_users":       "select id from access_users where id = ?",
 		"access_key_secrets": "select key_id from access_key_secrets where hash = ?",
 		"access_failures":    "select count from access_failures where name = ? and method = ? and trusted = ?",

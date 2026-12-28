@@ -32,29 +32,17 @@ func newFakeSessionStore() *fakeSessionStore {
 func (f *fakeSessionStore) SessionByHash(_ context.Context, tokenHash Hash) (*Session, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for _, s := range f.sessions {
-		if s.HeldUnder(tokenHash) {
-			return new(*s), true, nil
-		}
+	s, ok := f.sessions[tokenHash.Key()]
+	if !ok {
+		return nil, false, nil
 	}
-	return nil, false, nil
+	return new(*s), true, nil
 }
 
-func (f *fakeSessionStore) SessionByID(_ context.Context, ref SessionRef) (*Session, bool, error) {
+func (f *fakeSessionStore) SettleSession(_ context.Context, tokenHash, renewal Hash, until time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for _, s := range f.sessions {
-		if s.ID == ref.ID && s.UserID == ref.UserID {
-			return new(*s), true, nil
-		}
-	}
-	return nil, false, nil
-}
-
-func (f *fakeSessionStore) SettleSession(_ context.Context, ref SessionRef, tokenHash Hash, until time.Time) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if s, ok := f.sessions[tokenHash.Key()]; ok && s.ID == ref.ID && s.UserID == ref.UserID && !s.PreviousHash.IsZero() && s.PreviousUntil.IsZero() {
+	if s, ok := f.sessions[tokenHash.Key()]; ok && s.Renewal.Equal(renewal) && !s.RenewedAt.IsZero() && s.PreviousUntil.IsZero() {
 		s.PreviousUntil = until
 	}
 	return nil

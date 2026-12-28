@@ -13,17 +13,17 @@ import (
 )
 
 // sessionDigest is what a link or step-up flow seals of the session it
-// began on: a SHA-256 over its Proof.
+// began on: a SHA-256 over its stored token hash.
 func sessionDigest(h access.Hash) []byte {
 	d := sha256.Sum256([]byte("oidc-session;" + h.Reveal()))
 	return d[:]
 }
 
 // ownsSession reports whether p is the session a flow began on: its user,
-// its ID and the sign-in it was begun under.
+// its ID and the token it was begun with.
 func ownsSession(p access.Principal, userID int64, sessionID string, digest []byte) bool {
 	return p.IsSession() && p.User != nil && p.User.ID == userID && p.SessionID == sessionID &&
-		subtle.ConstantTimeCompare(sessionDigest(p.SessionProof()), digest) == 1
+		subtle.ConstantTimeCompare(sessionDigest(p.SessionTokenHash()), digest) == 1
 }
 
 // sessionProof is a verified link or step-up waiting for its commit: the
@@ -58,7 +58,7 @@ func (s *Service) sessionCallback(ctx context.Context, r *opRules, c Client, p a
 		at: proofTime(claims.AuthTime, s.now()), claims: claims,
 		sessionID: flow.SessionID, intent: flow.Intent, userID: flow.UserID,
 	}
-	return s.commitSessionProof(ctx, r, c, p.SessionProof(), &proof)
+	return s.commitSessionProof(ctx, r, c, p.SessionTokenHash(), &proof)
 }
 
 // refuseSessionFlow journals the refused token of flow, a link or step-up,
@@ -80,8 +80,8 @@ func (s *Service) refuseSessionFlow(ctx context.Context, c Client, flow *wiring.
 	return ErrNotAdmitted
 }
 
-// commitSessionProof commits proof under r on the session that goes on
-// from hash. An identity the commit's Rules no longer admit is journalled as
+// commitSessionProof commits proof under r on the session stored under
+// hash. An identity the commit's Rules no longer admit is journalled as
 // refuseSessionFlow does and ErrNotAdmitted.
 func (s *Service) commitSessionProof(ctx context.Context, r *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) {
 	var (
@@ -100,7 +100,7 @@ func (s *Service) commitSessionProof(ctx context.Context, r *opRules, c Client, 
 }
 
 // proofSession is proof's user, enabled, and its session as tx reads it
-// going on from hash (access.Session.Proof), which access.ValidateSession accepts; else ErrSessionGone.
+// under hash, which access.ValidateSession accepts; else ErrSessionGone.
 // SessionsByUserID returns idle-expired sessions until the sweep, so
 // without ValidateSession a step-up would revive one.
 func (s *Service) proofSession(ctx context.Context, tx Tx, proof *sessionProof, hash access.Hash) (*access.User, *access.Session, error) {
@@ -111,11 +111,11 @@ func (s *Service) proofSession(ctx context.Context, tx Tx, proof *sessionProof, 
 	case !found || !u.Enabled:
 		return nil, nil, refuse(ErrSessionGone)
 	}
-	sess, found, err := provenSession(ctx, tx, access.SessionRef{ID: proof.sessionID, UserID: u.ID}, hash)
+	sess, found, err := sessionByHash(ctx, tx, hash)
 	switch {
 	case err != nil:
 		return nil, nil, err
-	case !found || access.ValidateSession(sess, s.authn.Timeouts(), s.now()) != nil:
+	case !found || sess.ID != proof.sessionID || sess.UserID != u.ID || access.ValidateSession(sess, s.authn.Timeouts(), s.now()) != nil:
 		return nil, nil, refuse(ErrSessionGone)
 	}
 	return u, sess, nil
@@ -142,7 +142,7 @@ func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash
 		if !sessionRecent(sess, r.RecentAuth, s.now()) {
 			return refuse(access.ErrRecentAuthRequired)
 		}
-		ls := linkSession{sess: sess, at: proof.at, proven: proof.at, caps: limits}
+		ls := linkSession{sess: sess, expect: hash, at: proof.at, proven: proof.at, caps: limits}
 		if err := s.linkIn(ctx, tx, sessionActor(u, sess), u, ls, proof.claims.Identity, &l); err != nil {
 			return err
 		}
@@ -186,7 +186,7 @@ func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, ha
 			return syncErr
 		}
 		user = u
-		if rot, err = rotateSession(ctx, tx, limits.onto(sess, proof.at), access.MethodOIDC, proof.at); err != nil {
+		if rot, err = rotateSession(ctx, tx, limits.onto(sess, proof.at), hash, access.MethodOIDC, proof.at); err != nil {
 			return err
 		}
 		actor := EventActor{SessionID: rot.session.ID, UserID: u.ID}

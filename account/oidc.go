@@ -128,7 +128,7 @@ func (s *Service) startSession(rules opRules, p access.Principal, w http.Respons
 	if err != nil {
 		return "", err
 	}
-	req.SessionID, req.UserID, req.SessionDigest = p.SessionID, p.User.ID, sessionDigest(p.SessionProof())
+	req.SessionID, req.UserID, req.SessionDigest = p.SessionID, p.User.ID, sessionDigest(p.SessionTokenHash())
 	return s.beginOIDC(&rules.Rules, set, w, r, req)
 }
 
@@ -638,7 +638,7 @@ func (s *Service) LinkPendingOIDC(ctx context.Context, c Client, p access.Princi
 	if rules.oidcOff != nil {
 		return Issued{}, Me{}, rules.oidcOff
 	}
-	link, err := s.currentAttempt(w, r, &rules.oidc, p.SessionProof(), attempt)
+	link, err := s.currentAttempt(w, r, &rules.oidc, p.SessionTokenHash(), attempt)
 	if err != nil {
 		return Issued{}, Me{}, err
 	}
@@ -696,7 +696,7 @@ func (s *Service) linkPendingIn(ctx context.Context, tx Tx, j *journal, binding 
 		s.notAdmitted(j, u.ID, eventActor(As(p)))
 		return Me{}, false, nil
 	}
-	if linkErr := s.linkIn(ctx, tx, As(p), u, linkSession{sess: sess, proven: link.authTime(), caps: limits}, link.identity(), l); linkErr != nil {
+	if linkErr := s.linkIn(ctx, tx, As(p), u, linkSession{sess: sess, expect: p.SessionTokenHash(), proven: link.authTime(), caps: limits}, link.identity(), l); linkErr != nil {
 		return Me{}, false, linkErr
 	}
 	me, err := s.meIn(ctx, tx, rules, c, u, p)
@@ -719,7 +719,8 @@ type linked struct {
 	dormant  bool
 }
 
-// linkSession is the session a link rotates, as tx read it. at is the
+// linkSession is the session a link rotates, as tx read it. expect is the
+// RotateSession compare-and-swap (zero: by UserID and ID). at is the
 // verified sign-in time of a link whose provider round trip forced a
 // sign-in, so a rotation onto MethodOIDC moves AuthTime and StepUpTime to
 // it; zero keeps both. caps are MethodOIDC's, for that rotation, and count
@@ -728,6 +729,7 @@ type linkSession struct {
 	at     time.Time
 	proven time.Time
 	sess   *access.Session
+	expect access.Hash
 	caps   caps
 }
 
@@ -758,14 +760,14 @@ func (s *Service) linkIn(ctx context.Context, tx Tx, actor Actor, u *access.User
 		return writeErr
 	}
 	if !mode.dormantFor(u) {
-		l.rot, err = rotateSession(ctx, tx, ls.sess, "", time.Time{})
+		l.rot, err = rotateSession(ctx, tx, ls.sess, ls.expect, "", time.Time{})
 		return err
 	}
-	if l.rot, err = rotateSession(ctx, tx, ls.caps.onto(ls.sess, ls.proven), access.MethodOIDC, ls.at); err != nil {
+	if l.rot, err = rotateSession(ctx, tx, ls.caps.onto(ls.sess, ls.proven), ls.expect, access.MethodOIDC, ls.at); err != nil {
 		return err
 	}
 	l.dormant = true
-	l.sessions, err = s.endForbiddenSessions(ctx, tx, u)
+	l.sessions, err = endForbiddenSessions(ctx, tx, u)
 	return err
 }
 

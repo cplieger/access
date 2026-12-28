@@ -303,7 +303,7 @@ func TestOIDCStartBinding(t *testing.T) {
 		if got := storedUser(t, f.mem, bob.ID).OIDC; !got.IsZero() {
 			t.Errorf("bob's link = %+v, want none", got)
 		}
-		if got := storedSession(t, f.mem, bob.ID, bobSession.SessionID); !got.TokenHash.Equal(bobSession.SessionProof()) {
+		if got := storedSession(t, f.mem, bob.ID, bobSession.SessionID); !got.TokenHash.Equal(bobSession.SessionTokenHash()) {
 			t.Error("the link rotated bob's session")
 		}
 	})
@@ -317,7 +317,7 @@ func TestOIDCStartBinding(t *testing.T) {
 		if err != nil || out.Kind != account.OutcomeSteppedUp || out.Issued.Session.ID != p.SessionID {
 			t.Fatalf("callback = %+v, %v; want session %s stepped up", out, err, p.SessionID)
 		}
-		if got := storedSession(t, f.mem, alice.ID, other.SessionID); got.AuthMethod != access.MethodPassword || !got.TokenHash.Equal(other.SessionProof()) {
+		if got := storedSession(t, f.mem, alice.ID, other.SessionID); got.AuthMethod != access.MethodPassword || !got.TokenHash.Equal(other.SessionTokenHash()) {
 			t.Errorf("alice's other session = %+v, want it unchanged", got)
 		}
 	})
@@ -330,7 +330,7 @@ func TestOIDCStartBinding(t *testing.T) {
 		if err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.ID != alice.ID || out.SignedIn.Session.ID == held.SessionID {
 			t.Fatalf("callback = %+v, %v; want alice signed in on a new session", out, err)
 		}
-		if got := storedSession(t, f.mem, alice.ID, held.SessionID); got.AuthMethod != access.MethodPassword || !got.TokenHash.Equal(held.SessionProof()) {
+		if got := storedSession(t, f.mem, alice.ID, held.SessionID); got.AuthMethod != access.MethodPassword || !got.TokenHash.Equal(held.SessionTokenHash()) {
 			t.Errorf("alice's held session = %+v, want it unchanged", got)
 		}
 	})

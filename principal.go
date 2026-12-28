@@ -24,7 +24,7 @@ type Principal struct {
 	// store read.
 	IdleDeadline     time.Time
 	AbsoluteDeadline time.Time
-	// RenewAfter is when the browser is due another session cookie
+	// RenewAfter is when the page may ask for another session cookie
 	// (account.Service.RenewSession); session principals only.
 	RenewAfter time.Time
 	// keyUsedAt, keyOverlapUntil and viaPrevious are what RecordUse needs of
@@ -61,8 +61,7 @@ type Principal struct {
 	Secure bool
 	// TrustedDevice is Session.TrustedDevice; session principals only.
 	TrustedDevice bool
-	viaPrevious   bool // an API key's superseded secret
-	overPrevious  bool // a session's cookie from before its last change
+	viaPrevious   bool
 	// since is the hold registry's Now before Authenticate read anything,
 	// which Recheck keeps: the app may have read its own rule in between. It
 	// is 0 for a principal built elsewhere.
@@ -81,19 +80,14 @@ const (
 	sourceBypass
 )
 
-// SessionProof returns the [Session.Proof] of the session that produced p, or
-// the zero Hash for any other principal. It is no hash to look a session up
-// by: a store finds that by its ID.
-func (p Principal) SessionProof() Hash {
+// SessionTokenHash returns the stored hash of the session that produced p,
+// or the zero Hash for any other principal.
+func (p Principal) SessionTokenHash() Hash {
 	if p.source != sourceSession {
 		return Hash{}
 	}
 	return p.credential
 }
-
-// OverPrevious reports whether p's request brought the session's cookie from
-// before its last change.
-func (p Principal) OverPrevious() bool { return p.overPrevious }
 
 // KeyHash returns the hash of the key secret that produced p, the previous
 // secret's for a principal verified during a rotation's overlap, or the zero

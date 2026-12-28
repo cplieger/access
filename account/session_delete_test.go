@@ -52,7 +52,7 @@ func TestDirectSessionDelete(t *testing.T) {
 			p := w.recent(t, w.alice)
 			finish := tc.begin(t, w, p)
 			linked := storedUser(t, w.mem, w.alice.ID).OIDC
-			if err := w.mem.DeleteSessionByHash(t.Context(), p.SessionProof()); err != nil {
+			if err := w.mem.DeleteSessionByHash(t.Context(), p.SessionTokenHash()); err != nil {
 				t.Fatalf("DeleteSessionByHash: %v", err)
 			}
 			mark := len(w.events.all())

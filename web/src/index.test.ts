@@ -235,7 +235,6 @@ const helpers = [
   "stepUpWithPasskey",
   "storePasswordCredential",
   "takeFragmentToken",
-  "renewOnUse",
   "withStepUp",
 ];
 

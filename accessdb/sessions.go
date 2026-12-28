@@ -1,7 +1,6 @@
 package accessdb
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -13,12 +12,12 @@ import (
 )
 
 const sessionColumns = `hash, id, user_id, method, multi_factor, trusted_device, user_agent, label, last_ip, created_at, last_activity,
-	auth_time, step_up_time, idle_cap, absolute_cap, renewed_at, previous_hash, previous_until, renewed_from`
+	auth_time, step_up_time, idle_cap, absolute_cap, renewed_at, previous_until, renewal, previous_renewal`
 
 func scanSession(r *sql.Rows) (s access.Session, err error) {
 	err = r.Scan(hashOf{&s.TokenHash}, &s.ID, &s.UserID, &s.AuthMethod, &s.MultiFactor, &s.TrustedDevice, &s.UserAgent, &s.Label, &s.LastIP,
 		timeOf{&s.CreatedAt}, timeOf{&s.LastActivity}, timeOf{&s.AuthTime}, timeOf{&s.StepUpTime}, &s.IdleCap, &s.AbsoluteCap,
-		timeOf{&s.RenewedAt}, hashOf{&s.PreviousHash}, timeOf{&s.PreviousUntil}, hashOf{&s.RenewedFrom})
+		timeOf{&s.RenewedAt}, timeOf{&s.PreviousUntil}, hashOf{&s.Renewal}, hashOf{&s.PreviousRenewal})
 	return s, err
 }
 
@@ -26,16 +25,13 @@ func sessionValues(s *access.Session) []any {
 	return []any{
 		hash(s.TokenHash), s.ID, s.UserID, s.AuthMethod, s.MultiFactor, s.TrustedDevice, s.UserAgent, s.Label, s.LastIP,
 		ms(s.CreatedAt), ms(s.LastActivity), ms(s.AuthTime), ms(s.StepUpTime), int64(s.IdleCap), int64(s.AbsoluteCap),
-		ms(s.RenewedAt), hash(s.PreviousHash), ms(s.PreviousUntil), hash(s.RenewedFrom),
+		ms(s.RenewedAt), ms(s.PreviousUntil), hash(s.Renewal), hash(s.PreviousRenewal),
 	}
 }
 
 func (t *tx) CreateSession(ctx context.Context, s *access.Session) error {
 	if s.TokenHash.IsZero() || s.ID == "" {
 		return errEmpty
-	}
-	if taken, err := t.hashesTaken(ctx, s); err != nil || taken {
-		return cmp.Or(err, errTaken)
 	}
 	n, err := t.write(ctx, `insert into access_sessions(`+sessionColumns+`)
 		values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing`, sessionValues(s)...)
@@ -46,34 +42,11 @@ func (t *tx) CreateSession(ctx context.Context, s *access.Session) error {
 }
 
 func (t *tx) SessionByHash(ctx context.Context, h access.Hash) (*access.Session, bool, error) {
-	s, found, err := sqlitestore.One(ctx, t, scanSession, "select "+sessionColumns+" from access_sessions where hash = ?1 or previous_hash = ?1", hash(h))
+	s, found, err := sqlitestore.One(ctx, t, scanSession, "select "+sessionColumns+" from access_sessions where hash = ?", hash(h))
 	if !found {
 		return nil, false, err
 	}
 	return &s, true, nil
-}
-
-func (t *tx) SessionByID(ctx context.Context, ref access.SessionRef) (*access.Session, bool, error) {
-	s, found, err := sqlitestore.One(ctx, t, scanSession, "select "+sessionColumns+" from access_sessions where id = ? and user_id = ?", ref.ID, ref.UserID)
-	if !found {
-		return nil, false, err
-	}
-	return &s, true, nil
-}
-
-func (t *tx) SettleSession(ctx context.Context, ref access.SessionRef, h access.Hash, until time.Time) error {
-	_, err := t.write(ctx, `update access_sessions set previous_until = ?
-		where id = ? and user_id = ? and hash = ? and previous_hash is not null and previous_until is null`, ms(until), ref.ID, ref.UserID, hash(h))
-	return err
-}
-
-// hashesTaken reports whether another session is found under a hash of s.
-func (t *tx) hashesTaken(ctx context.Context, s *access.Session) (bool, error) {
-	if s.TokenHash.Equal(s.PreviousHash) {
-		return true, nil
-	}
-	return t.exists(ctx, `select 1 from access_sessions
-		where id <> ?1 and (hash in (?2, ?3) or previous_hash in (?2, ?3))`, s.ID, hash(s.TokenHash), hash(s.PreviousHash))
 }
 
 func (t *tx) SessionsByUserID(ctx context.Context, userID int64) ([]access.Session, error) {
@@ -83,6 +56,12 @@ func (t *tx) SessionsByUserID(ctx context.Context, userID int64) ([]access.Sessi
 func (t *tx) UpdateSessionActivity(ctx context.Context, h access.Hash, act access.SessionActivity) error {
 	_, err := t.write(ctx, `update access_sessions set last_activity = ?1, last_ip = ?2
 		where hash = ?3 and ?1 is not null and (last_activity is null or last_activity < ?1)`, ms(act.At), act.IP, hash(h))
+	return err
+}
+
+func (t *tx) SettleSession(ctx context.Context, h, renewal access.Hash, until time.Time) error {
+	_, err := t.write(ctx, `update access_sessions set previous_until = ?
+		where hash = ? and renewal = ? and renewed_at is not null and previous_until is null`, ms(until), hash(h), hash(renewal))
 	return err
 }
 
@@ -99,7 +78,7 @@ func (t *tx) RotateSession(ctx context.Context, rot account.Rotation) error {
 	case next.TokenHash.IsZero():
 		return errEmpty
 	}
-	taken, err := t.hashesTaken(ctx, &next)
+	taken, err := t.exists(ctx, "select 1 from access_sessions where hash = ? and id <> ?", hash(next.TokenHash), next.ID)
 	if err != nil {
 		return err
 	}

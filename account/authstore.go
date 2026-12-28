@@ -28,20 +28,12 @@ func (a authStore) SessionByHash(ctx context.Context, tokenHash access.Hash) (se
 	return sess, found, err
 }
 
-func (a authStore) SessionByID(ctx context.Context, ref access.SessionRef) (sess *access.Session, found bool, err error) {
-	err = a.s.View(ctx, func(tx Tx) error {
-		sess, found, err = tx.SessionByID(ctx, ref)
-		return err
-	})
-	return sess, found, err
-}
-
-func (a authStore) SettleSession(ctx context.Context, ref access.SessionRef, tokenHash access.Hash, until time.Time) error {
-	return a.s.Update(ctx, func(tx Tx) error { return tx.SettleSession(ctx, ref, tokenHash, until) })
-}
-
 func (a authStore) UpdateSessionActivity(ctx context.Context, tokenHash access.Hash, act access.SessionActivity) error {
 	return a.s.Update(ctx, func(tx Tx) error { return tx.UpdateSessionActivity(ctx, tokenHash, act) })
+}
+
+func (a authStore) SettleSession(ctx context.Context, tokenHash, renewal access.Hash, until time.Time) error {
+	return a.s.Update(ctx, func(tx Tx) error { return tx.SettleSession(ctx, tokenHash, renewal, until) })
 }
 
 func (a authStore) UserByID(ctx context.Context, id int64) (user *access.User, found bool, err error) {

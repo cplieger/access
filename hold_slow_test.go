@@ -22,14 +22,6 @@ func (s *stuckStore) SessionByHash(ctx context.Context, h Hash) (*Session, bool,
 	return s.recordingStore.SessionByHash(ctx, h)
 }
 
-func (s *stuckStore) SessionByID(ctx context.Context, ref SessionRef) (*Session, bool, error) {
-	if s.stuck() {
-		<-ctx.Done()
-		return nil, false, ctx.Err()
-	}
-	return s.recordingStore.SessionByID(ctx, ref)
-}
-
 // TestHoldEndsWhileTheStoreHangs checks rule 2.10's bounds where a check gets
 // no answer: a hold ends at its absolute deadline though a check is under way
 // (ASVS 5.0 7.3.2), and otherwise once the check took a whole HoldRecheck.

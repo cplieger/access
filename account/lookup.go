@@ -31,18 +31,7 @@ func idOf(u *access.User, found bool) int64 {
 // can, has found none (rule 4).
 func sessionByHash(ctx context.Context, sessions SessionStore, hash access.Hash) (*access.Session, bool, error) {
 	sess, found, err := sessions.SessionByHash(ctx, hash)
-	if err != nil || !found || sess == nil || !sess.HeldUnder(hash) {
-		return nil, false, err
-	}
-	return sess, true, nil
-}
-
-// provenSession is the session sessions stores under ref, going
-// on from proof ([access.Session.Proof]); a store answering another has found
-// none (rule 4).
-func provenSession(ctx context.Context, sessions SessionStore, ref access.SessionRef, proof access.Hash) (*access.Session, bool, error) {
-	sess, found, err := sessions.SessionByID(ctx, ref)
-	if err != nil || !found || sess == nil || sess.ID != ref.ID || sess.UserID != ref.UserID || !sess.Proof().Equal(proof) {
+	if err != nil || !found || sess == nil || !sess.TokenHash.Equal(hash) {
 		return nil, false, err
 	}
 	return sess, true, nil

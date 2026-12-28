@@ -12,14 +12,9 @@ import (
 // verification may be calling UpdateSessionActivity, so a store returning an
 // alias it mutates races.
 
-// SessionReader finds session data.
+// SessionReader finds session data by token hash.
 type SessionReader interface {
-	// SessionByHash finds the session whose TokenHash, or whose non-zero
-	// PreviousHash, equals tokenHash, as its current record; a zero hash
-	// finds nothing.
 	SessionByHash(ctx context.Context, tokenHash Hash) (sess *Session, found bool, err error)
-	// SessionByID finds the session ref names, by ID and user.
-	SessionByID(ctx context.Context, ref SessionRef) (sess *Session, found bool, err error)
 }
 
 // SessionActivityUpdater writes an active verified request's activity back
@@ -29,11 +24,15 @@ type SessionReader interface {
 // LastIP included, and returns nil.
 type SessionActivityUpdater interface {
 	UpdateSessionActivity(ctx context.Context, tokenHash Hash, act SessionActivity) error
-	// SettleSession sets PreviousUntil to until on the session ref names,
-	// while its TokenHash equals tokenHash, it has a PreviousHash and its
-	// PreviousUntil is zero, comparing and writing in one atomic step.
-	// Otherwise it writes nothing and returns nil.
-	SettleSession(ctx context.Context, ref SessionRef, tokenHash Hash, until time.Time) error
+}
+
+// SessionSettler records the first use of a session's newest cookie.
+type SessionSettler interface {
+	// SettleSession sets PreviousUntil to until on the session stored under
+	// tokenHash while its Renewal equals renewal, its RenewedAt is set and its
+	// PreviousUntil is not, comparing and writing in one atomic step. In any
+	// other case it writes nothing and returns nil.
+	SettleSession(ctx context.Context, tokenHash, renewal Hash, until time.Time) error
 }
 
 // --- User storage ---

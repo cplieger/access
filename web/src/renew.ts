@@ -1,5 +1,4 @@
-import type { AuthClient } from "./client.js";
-import type { MeResponse } from "./wire.js";
+import type { Settled } from "./client.js";
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
@@ -7,34 +6,59 @@ const MINUTE = 60_000;
 /** What a person does on a page. Moving the mouse over it is not using it. */
 const USE = ["pointerdown", "keydown"] as const;
 
+/** Asks for another session cookie while somebody uses the page. */
+export interface Renewal {
+  /** The session is another one or was read again: renewAfter is me's session.renew_after. */
+  readonly start: (renewAfter: string) => void;
+  /** Nobody is signed in any more. */
+  readonly stop: () => void;
+}
+
 /**
- * Changes the session's cookie about once an hour, while somebody uses the page, so that a copy of
- * it stops working. Call it with what me() answered, once per page, after the sign-in; the answer
- * ends it, for a sign-out. A page nobody touches asks for nothing, so it keeps nobody signed in.
- *
- * The person sees nothing of it. A failed change is tried again after a minute of use.
+ * Calls renew when a person uses the page and the cookie is due, about once an hour, so that a copy
+ * of it is noticed. A page nobody touches asks for nothing, so it keeps nobody signed in. A failure
+ * is tried again after a minute of use, a 401 is the end. Outside a page it does nothing.
  */
-export function renewOnUse(
-  c: Pick<AuthClient, "renewSession">,
-  session: Pick<MeResponse["session"], "renew_after">,
-): () => void {
-  let due = Date.parse(session.renew_after);
+export function createRenewal(renew: () => Promise<Settled<void>>): Renewal {
+  let due = Number.POSITIVE_INFINITY;
+  let listening: AbortController | undefined;
+  const stop = (): void => {
+    listening?.abort();
+    listening = undefined;
+  };
   const used = (): void => {
     if (Date.now() < due) {
       return;
     }
     due = Date.now() + HOUR; // before the answer: one question at a time
-    void c.renewSession().then((res) => {
-      if (!res.ok) {
-        due = Date.now() + MINUTE;
-      }
-    });
+    void renew()
+      // The second one carries the new cookie, from whose first use on the old one ends.
+      .then((res) => (res.ok ? renew() : res))
+      .then((res) => {
+        if (!res.ok) {
+          due = Date.now() + MINUTE;
+          if (res.status === 401) {
+            stop();
+          }
+        }
+      });
   };
-  const end = new AbortController();
-  for (const event of USE) {
-    globalThis.addEventListener(event, used, { capture: true, passive: true, signal: end.signal });
-  }
-  return () => {
-    end.abort();
+  return {
+    start(renewAfter) {
+      due = Date.parse(renewAfter);
+      const page = globalThis as { readonly document?: Document };
+      if (listening !== undefined || page.document === undefined) {
+        return;
+      }
+      listening = new AbortController();
+      for (const event of USE) {
+        page.document.addEventListener(event, used, {
+          capture: true,
+          passive: true,
+          signal: listening.signal,
+        });
+      }
+    },
+    stop,
   };
 }

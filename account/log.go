@@ -18,8 +18,8 @@ const (
 // The library's LogEntry.Detail values: one on a session_revoked entry, one
 // on a user_sessions_revoked entry, one on an owner_set entry.
 const (
-	// LogDetailOldCookie is a session that ended because a cookie it had
-	// replaced came back: somebody had a copy.
+	// LogDetailOldCookie is a session that ended because a cookie from before
+	// its last change came back: somebody had a copy.
 	LogDetailOldCookie = "old_cookie"
 	// LogDetailSignedInAgain is the session a fresh sign-in replaced: the
 	// one its request presented (Client.Presented).

@@ -130,20 +130,12 @@ func (d direct) UpdateSessionActivity(ctx context.Context, tokenHash access.Hash
 	return d.s.Update(ctx, func(tx account.Tx) error { return tx.UpdateSessionActivity(ctx, tokenHash, act) })
 }
 
+func (d direct) SettleSession(ctx context.Context, tokenHash, renewal access.Hash, until time.Time) error {
+	return d.s.Update(ctx, func(tx account.Tx) error { return tx.SettleSession(ctx, tokenHash, renewal, until) })
+}
+
 func (d direct) RotateSession(ctx context.Context, rot account.Rotation) error { //nolint:gocritic // hugeParam: account.SessionStore's signature
 	return d.s.Update(ctx, func(tx account.Tx) error { return tx.RotateSession(ctx, rot) })
-}
-
-func (d direct) SessionByID(ctx context.Context, ref access.SessionRef) (sess *access.Session, found bool, err error) {
-	err = d.s.View(ctx, func(tx account.Tx) error {
-		sess, found, err = tx.SessionByID(ctx, ref)
-		return err
-	})
-	return sess, found, err
-}
-
-func (d direct) SettleSession(ctx context.Context, ref access.SessionRef, tokenHash access.Hash, until time.Time) error {
-	return d.s.Update(ctx, func(tx account.Tx) error { return tx.SettleSession(ctx, ref, tokenHash, until) })
 }
 
 func (d direct) UpdateSessionLabel(ctx context.Context, ref access.SessionRef, label string) error {

@@ -31,18 +31,18 @@ func (s *Service) rotateAt(ctx context.Context, tx Tx, p access.Principal, userI
 	if err != nil {
 		return rotated{}, err
 	}
-	return rotateSession(ctx, tx, sess, stepUp, at)
+	return rotateSession(ctx, tx, sess, p.SessionTokenHash(), stepUp, at)
 }
 
 // principalSession reads p's session inside tx; one rotated, ended or
 // expired since p was verified, or of another user than userID, is a refused
 // ErrSessionGone. A store may keep an expired session until its sweep.
 func (s *Service) principalSession(ctx context.Context, tx Tx, p access.Principal, userID int64) (*access.Session, error) {
-	sess, found, err := provenSession(ctx, tx, access.SessionRef{ID: p.SessionID, UserID: userID}, p.SessionProof())
+	sess, found, err := sessionByHash(ctx, tx, p.SessionTokenHash())
 	switch {
 	case err != nil:
 		return nil, err
-	case !found || access.ValidateSession(sess, s.authn.Timeouts(), s.now()) != nil:
+	case !found || sess.ID != p.SessionID || sess.UserID != userID || access.ValidateSession(sess, s.authn.Timeouts(), s.now()) != nil:
 		return nil, refuse(ErrSessionGone)
 	}
 	return sess, nil
@@ -135,13 +135,13 @@ func (c caps) onto(sess *access.Session, at time.Time) *access.Session {
 // sess with only TokenHash changed, plus AuthMethod when method is
 // non-empty and, when at is non-zero, StepUpTime and, but for MethodTOTP,
 // AuthTime, so the session's ID, other times, caps and labels carry over
-// and its absolute deadline never moves. The cookie before
-// dies at once: a sign-in that proved more does not share it.
-func rotateSession(ctx context.Context, tx Tx, sess *access.Session, method access.Method, at time.Time) (rotated, error) {
+// and its absolute deadline never moves. expect is the RotateSession
+// compare-and-swap; zero rotates by (UserID, ID) alone.
+func rotateSession(ctx context.Context, tx Tx, sess *access.Session, expect access.Hash, method access.Method, at time.Time) (rotated, error) {
 	token, hash := access.GenerateSessionToken()
 	next := *sess
-	next.TokenHash, next.RenewedAt = hash, time.Time{}
-	next.PreviousHash, next.PreviousUntil, next.RenewedFrom = access.Hash{}, time.Time{}, access.Hash{}
+	next.TokenHash = hash
+	next.RenewedAt, next.PreviousUntil, next.Renewal, next.PreviousRenewal = time.Time{}, time.Time{}, access.Hash{}, access.Hash{}
 	if method != "" {
 		next.AuthMethod = method
 	}
@@ -153,7 +153,7 @@ func rotateSession(ctx context.Context, tx Tx, sess *access.Session, method acce
 			next.AuthTime = at
 		}
 	}
-	if err := tx.RotateSession(ctx, Rotation{ID: next.ID, UserID: next.UserID, ExpectHash: sess.TokenHash, Next: next}); err != nil {
+	if err := tx.RotateSession(ctx, Rotation{ID: next.ID, UserID: next.UserID, ExpectHash: expect, Next: next}); err != nil {
 		return rotated{}, err
 	}
 	return rotated{token: token, session: next}, nil

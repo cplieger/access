@@ -23,13 +23,17 @@ const trustedCookieMaxAge = int(400 * 24 * time.Hour / time.Second)
 // the device is trusted, and ends any pending single sign-on, its flow and
 // identity (account.Service.EndPendingOIDC).
 func (h *Handler) setSession(w http.ResponseWriter, token access.Secret, s *access.Session) {
+	h.setSessionCookie(w, token, s)
+	h.acct.EndPendingOIDC(w)
+}
+
+func (h *Handler) setSessionCookie(w http.ResponseWriter, token access.Secret, s *access.Session) {
 	cfg := h.acct.Authenticator().Cookie()
 	maxAge := 0
 	if s.TrustedDevice {
 		maxAge = trustedCookieMaxAge
 	}
 	cfg.SetCookie(w, token.Reveal(), maxAge)
-	h.acct.EndPendingOIDC(w)
 }
 
 // clearSession clears the session cookie and ends any pending single

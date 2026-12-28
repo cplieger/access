@@ -45,9 +45,9 @@ create table access_sessions(
 	idle_cap       integer not null,
 	absolute_cap   integer not null,
 	renewed_at     integer,
-	previous_hash  text unique,
 	previous_until integer,
-	renewed_from   text
+	renewal        text,
+	previous_renewal text
 ) strict, without rowid;
 create index access_sessions_user on access_sessions(user_id);
 

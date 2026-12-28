@@ -17,10 +17,8 @@ func (e *env) age(t *testing.T, cookie *http.Cookie, by time.Duration) {
 		t.Fatalf("SessionByHash = %t, %v", found, err)
 	}
 	sess.CreatedAt = sess.CreatedAt.Add(-by)
-	for _, at := range []*time.Time{&sess.RenewedAt, &sess.PreviousUntil} {
-		if !at.IsZero() {
-			*at = at.Add(-by)
-		}
+	if !sess.PreviousUntil.IsZero() {
+		sess.PreviousUntil = sess.PreviousUntil.Add(-by)
 	}
 	if err := e.mem.RotateSession(t.Context(), account.Rotation{ID: sess.ID, UserID: sess.UserID, Next: *sess}); err != nil {
 		t.Fatalf("RotateSession: %v", err)
@@ -32,13 +30,15 @@ func (e *env) age(t *testing.T, cookie *http.Cookie, by time.Duration) {
 func TestRouteAuthSessionRenew(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	first := e.aliceSession(t)
+	var set []*http.Cookie
 	ask := func(cookie *http.Cookie) *http.Cookie {
 		t.Helper()
 		w := do(e.route(t, "authSessionRenew"), e.post(t, "authSessionRenew", "", cookie))
 		if w.Code != http.StatusNoContent {
 			t.Fatalf("authSessionRenew = %d %s, want 204", w.Code, w.Body)
 		}
-		for _, c := range w.Result().Cookies() {
+		set = w.Result().Cookies()
+		for _, c := range set {
 			if c.Name == cookie.Name {
 				return c
 			}
@@ -50,6 +50,9 @@ func TestRouteAuthSessionRenew(t *testing.T) {
 	}
 	e.age(t, first, 2*time.Hour)
 	second := ask(first)
+	if len(set) != 1 {
+		t.Errorf("a change of the cookie set %v, want the session cookie alone: a single sign-on may be under way", set)
+	}
 	if second == nil || second.Value == first.Value || !second.HttpOnly || !second.Secure {
 		t.Fatalf("the cookie of a session two hours old = %v, want another", second)
 	}
@@ -65,7 +68,11 @@ func TestRouteAuthSessionRenew(t *testing.T) {
 	if errs := e.errs.all()[before:]; len(errs) != 1 || errs[0].Code != access.CodeSessionExpired || errs[0].Reason != ReasonOldCookie {
 		t.Errorf("its refusal = %+v, want auth_session_expired with old_cookie", errs)
 	}
+	before = len(e.errs.all())
 	if got := me(second); got != http.StatusUnauthorized {
 		t.Errorf("the new cookie after that = %d, want 401", got)
+	}
+	if errs := e.errs.all()[before:]; len(errs) != 1 || errs[0].Reason != ReasonOldCookie {
+		t.Errorf("its refusal = %+v, want old_cookie too, so whoever is the person hears of it", errs)
 	}
 }
