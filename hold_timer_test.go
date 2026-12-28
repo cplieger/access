@@ -33,8 +33,8 @@ func storeReads(s *recordingStore) int32 {
 	return s.sessReads.Load() + s.userReads.Load() + s.keyReads.Load()
 }
 
-// TestHoldEndsAtAbsoluteDeadline checks that a held session ends at its
-// absolute timeout, the limit ASVS 5.0 7.3.2 asks to be enforced, at that
+// TestHoldEndsAtAbsoluteDeadline checks that a held session with a fixed end
+// ends there, the limit ASVS 5.0 7.3.2 asks to be enforced, at that
 // instant and from the deadline it already holds, with no store read.
 func TestHoldEndsAtAbsoluteDeadline(t *testing.T) {
 	t.Parallel()
@@ -44,7 +44,7 @@ func TestHoldEndsAtAbsoluteDeadline(t *testing.T) {
 		now := time.Now()
 		token := f.addSession(t, &Session{
 			ID: "sess-old", UserID: f.user.ID, AuthMethod: MethodPassword,
-			CreatedAt: now.Add(-DefaultAbsTimeout + 10*time.Second), LastActivity: now, AuthTime: now,
+			CreatedAt: now.Add(-time.Hour + 10*time.Second), LastActivity: now, AuthTime: now, AbsoluteCap: time.Hour,
 		})
 		held, _ := mustHold(t, a, mustAuthenticate(t, a, withSession(bearerRequest(""), token)))
 		reads := storeReads(f.store)
@@ -238,7 +238,7 @@ func TestHoldEndsWhenItsViewChanges(t *testing.T) {
 	}
 }
 
-// TestHoldDeadlineAfterSlowRecheck checks the absolute timeout ASVS 5.0
+// TestHoldDeadlineAfterSlowRecheck checks the fixed end ASVS 5.0
 // 7.3.2 asks to be enforced, at the instant the docs promise, against a
 // store whose reads take 2 s: the timer armed after a recheck counts from
 // when its reads returned, so the deadline does not slip by their time.
@@ -250,7 +250,7 @@ func TestHoldDeadlineAfterSlowRecheck(t *testing.T) {
 		start := time.Now()
 		token := f.addSession(t, &Session{
 			ID: "sess-old", UserID: f.user.ID, AuthMethod: MethodPassword,
-			CreatedAt: start.Add(-DefaultAbsTimeout + 29*time.Second), LastActivity: start, AuthTime: start,
+			CreatedAt: start.Add(-time.Hour + 29*time.Second), LastActivity: start, AuthTime: start, AbsoluteCap: time.Hour,
 		})
 		p := mustAuthenticate(t, a, withSession(bearerRequest(""), token))
 		f.store.afterSessionRead = func() { time.Sleep(2 * time.Second) }

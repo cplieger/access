@@ -34,6 +34,7 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 		return SignedIn{}, s.endedPending(w, admitErr)
 	}
 	id := link.identity()
+	c = link.keepTrust(c)
 	var (
 		v         adminLinkVerify
 		canonical string

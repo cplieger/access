@@ -118,10 +118,16 @@ type Session struct {
 	Label      string // user-editable, at most 64 runes
 	LastIP     string // netip.Addr.String() of the client, as its writer last recorded it
 	UserID     int64
-	// IdleCap and AbsoluteCap are this session's own idle and absolute
-	// limits; a zero or negative cap is none. [SessionDeadlines] applies them.
+	// IdleCap and AbsoluteCap are this session's own limits since its last
+	// use and since its creation; a zero or negative cap is none.
+	// [SessionDeadlines] applies them.
 	IdleCap     time.Duration
 	AbsoluteCap time.Duration
+	// TrustedDevice is whether the person called the device trusted at the
+	// sign-in, which gives the session SessionTimeouts.TrustedIdle; a
+	// rotation keeps it. A browser that only signed in here before is a known
+	// one (ratelimit), which keeps nobody signed in.
+	TrustedDevice bool
 	// MultiFactor is whether the sign-in that made the session proved two
 	// factors; a rotation keeps it.
 	MultiFactor bool
@@ -138,6 +144,7 @@ func (s Session) LogValue() slog.Value {
 		slog.Time("auth_time", s.AuthTime),
 		slog.Time("step_up_time", s.StepUpTime),
 		slog.Bool("multi_factor", s.MultiFactor),
+		slog.Bool("trusted_device", s.TrustedDevice),
 	)
 }
 

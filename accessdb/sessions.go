@@ -11,18 +11,18 @@ import (
 	"github.com/cplieger/go/sqlitestore"
 )
 
-const sessionColumns = `hash, id, user_id, method, multi_factor, user_agent, label, last_ip, created_at, last_activity,
+const sessionColumns = `hash, id, user_id, method, multi_factor, trusted_device, user_agent, label, last_ip, created_at, last_activity,
 	auth_time, step_up_time, idle_cap, absolute_cap`
 
 func scanSession(r *sql.Rows) (s access.Session, err error) {
-	err = r.Scan(hashOf{&s.TokenHash}, &s.ID, &s.UserID, &s.AuthMethod, &s.MultiFactor, &s.UserAgent, &s.Label, &s.LastIP,
+	err = r.Scan(hashOf{&s.TokenHash}, &s.ID, &s.UserID, &s.AuthMethod, &s.MultiFactor, &s.TrustedDevice, &s.UserAgent, &s.Label, &s.LastIP,
 		timeOf{&s.CreatedAt}, timeOf{&s.LastActivity}, timeOf{&s.AuthTime}, timeOf{&s.StepUpTime}, &s.IdleCap, &s.AbsoluteCap)
 	return s, err
 }
 
 func sessionValues(s *access.Session) []any {
 	return []any{
-		hash(s.TokenHash), s.ID, s.UserID, s.AuthMethod, s.MultiFactor, s.UserAgent, s.Label, s.LastIP,
+		hash(s.TokenHash), s.ID, s.UserID, s.AuthMethod, s.MultiFactor, s.TrustedDevice, s.UserAgent, s.Label, s.LastIP,
 		ms(s.CreatedAt), ms(s.LastActivity), ms(s.AuthTime), ms(s.StepUpTime), int64(s.IdleCap), int64(s.AbsoluteCap),
 	}
 }
@@ -32,7 +32,7 @@ func (t *tx) CreateSession(ctx context.Context, s *access.Session) error {
 		return errEmpty
 	}
 	n, err := t.write(ctx, `insert into access_sessions(`+sessionColumns+`)
-		values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing`, sessionValues(s)...)
+		values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing`, sessionValues(s)...)
 	if err == nil && n == 0 {
 		err = errTaken
 	}
@@ -80,7 +80,7 @@ func (t *tx) RotateSession(ctx context.Context, rot account.Rotation) error {
 	if cur.LastActivity.After(next.LastActivity) {
 		next.LastActivity, next.LastIP = cur.LastActivity, cur.LastIP
 	}
-	return t.writeOne(ctx, `update access_sessions set (`+sessionColumns+`) = (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	return t.writeOne(ctx, `update access_sessions set (`+sessionColumns+`) = (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		where id = ?`, append(sessionValues(&next), next.ID)...)
 }
 
@@ -104,7 +104,7 @@ func (t *tx) DeleteUserSessions(ctx context.Context, userID int64, exceptID stri
 // CleanupExpiredSessions deletes at most limit sessions that
 // access.ValidateSession refuses at now, and returns them.
 func (s *Store) CleanupExpiredSessions(ctx context.Context, now time.Time, timeouts access.SessionTimeouts, limit int) ([]access.SessionRef, error) {
-	if limit < 1 || timeouts.Idle <= 0 || timeouts.Absolute <= 0 {
+	if limit < 1 || timeouts.Idle <= 0 || timeouts.TrustedIdle <= 0 {
 		return nil, errors.New("accessdb: a limit and both timeouts are more than 0")
 	}
 	var gone []access.SessionRef

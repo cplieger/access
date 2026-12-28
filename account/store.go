@@ -168,7 +168,7 @@ type SSOModeStore interface {
 }
 
 // SessionPolicy is the session policy a [Service] last applied to the
-// store's sessions: the timeouts every live session's caps are at or below,
+// store's sessions: the timeouts every live session's idle cap is at or below,
 // and whether the second-factor rule was on. access writes it; no setting of
 // the app carries it.
 type SessionPolicy struct {

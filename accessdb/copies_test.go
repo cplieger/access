@@ -60,7 +60,7 @@ func person(t *testing.T, s account.Store, name string, rights []string, owner b
 		At: at, IP: netip.MustParseAddr("192.0.2.1"), Class: account.LogClassChange, Event: account.Event{At: at, Kind: account.EventUserCreated, UserID: u.ID},
 	}))
 	check(t, d.SetSSOMode(ctx, account.SSOForLinked))
-	check(t, d.SetSessionPolicy(ctx, account.SessionPolicy{Timeouts: access.SessionTimeouts{Idle: time.Hour, Absolute: time.Hour}, RequireSecondFactor: true}))
+	check(t, d.SetSessionPolicy(ctx, account.SessionPolicy{Timeouts: access.SessionTimeouts{Idle: time.Hour, TrustedIdle: time.Hour}, RequireSecondFactor: true}))
 	return u
 }
 

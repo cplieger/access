@@ -15,13 +15,13 @@ func TestProperty_ValidateSession_monotonicity(t *testing.T) {
 		idleTimeout := time.Duration(rapid.Int64Range(int64(time.Minute), int64(48*time.Hour)).Draw(t, "idleTimeout"))
 		absTimeout := time.Duration(rapid.Int64Range(int64(time.Hour), int64(30*24*time.Hour)).Draw(t, "absTimeout"))
 
-		sess := &Session{CreatedAt: created, LastActivity: lastActivity}
+		sess := &Session{CreatedAt: created, LastActivity: lastActivity, AbsoluteCap: absTimeout}
 
 		now := lastActivity.Add(time.Duration(rapid.Int64Range(0, int64(48*time.Hour)).Draw(t, "elapsed")))
-		err1 := ValidateSession(sess, SessionTimeouts{Idle: idleTimeout, Absolute: absTimeout}, now)
+		err1 := ValidateSession(sess, SessionTimeouts{Idle: idleTimeout, TrustedIdle: idleTimeout}, now)
 
 		earlier := lastActivity.Add(time.Duration(rapid.Int64Range(0, int64(now.Sub(lastActivity))).Draw(t, "earlier")))
-		err2 := ValidateSession(sess, SessionTimeouts{Idle: idleTimeout, Absolute: absTimeout}, earlier)
+		err2 := ValidateSession(sess, SessionTimeouts{Idle: idleTimeout, TrustedIdle: idleTimeout}, earlier)
 
 		if err1 == nil && err2 != nil {
 			t.Fatalf("valid at %v but invalid at earlier %v", now, earlier)

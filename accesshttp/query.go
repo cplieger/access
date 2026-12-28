@@ -184,10 +184,10 @@ func valuesOf(pairs []queryPair, key string) (vals []string, malformed bool) {
 func setStrict(raw string, field reflect.Value) bool {
 	switch field.Kind() {
 	case reflect.Bool:
-		if raw != "true" && raw != "false" {
+		if raw != wireTrue && raw != "false" {
 			return false
 		}
-		field.SetBool(raw == "true")
+		field.SetBool(raw == wireTrue)
 	case reflect.Int64:
 		n, ok := positiveDecimal(raw)
 		if !ok {

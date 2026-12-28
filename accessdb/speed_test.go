@@ -52,7 +52,7 @@ func BenchmarkRequest(b *testing.B) {
 	})
 	b.Run("sweep", func(b *testing.B) {
 		for b.Loop() {
-			if _, err := s.CleanupExpiredSessions(b.Context(), at, access.SessionTimeouts{Idle: time.Hour, Absolute: time.Hour}, 100); err != nil {
+			if _, err := s.CleanupExpiredSessions(b.Context(), at, access.SessionTimeouts{Idle: time.Hour, TrustedIdle: time.Hour}, 100); err != nil {
 				b.Fatal(err)
 			}
 		}

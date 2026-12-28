@@ -67,7 +67,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
@@ -82,9 +81,7 @@ func main() {
 	store := accesstest.NewMemStore() // use your database-backed account.Store here
 
 	authn, err := access.New(account.AuthStore(store), access.Config{
-		IdleTimeout: time.Hour,
-		AbsTimeout:  24 * time.Hour,
-		Cookie:      access.CookieConfig{Name: "myapp_session"}, // a name of your app's own
+		Cookie: access.CookieConfig{Name: "myapp_session"}, // a name of your app's own
 	})
 	if err != nil {
 		log.Fatal(err)

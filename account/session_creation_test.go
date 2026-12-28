@@ -468,8 +468,8 @@ func TestSessionCapsEveryCreation(t *testing.T) {
 		if s := storedSession(t, p.mem, u.ID, first.Session.ID); s.IdleCap != 30*time.Minute || s.AbsoluteCap != 12*time.Hour {
 			t.Errorf("the first session's caps = %v, %v after SessionCaps changed; want 30m and 12h kept", s.IdleCap, s.AbsoluteCap)
 		}
-		if s := storedSession(t, p.mem, u.ID, second.Session.ID); s.IdleCap != week || s.AbsoluteCap != week {
-			t.Errorf("the second session's caps = %v, %v; want the week the timeouts gave", s.IdleCap, s.AbsoluteCap)
+		if s := storedSession(t, p.mem, u.ID, second.Session.ID); s.IdleCap != week || s.AbsoluteCap != 0 {
+			t.Errorf("the second session's caps = %v, %v; want the week the timeouts gave and no end", s.IdleCap, s.AbsoluteCap)
 		}
 
 		time.Sleep(29 * time.Minute)
@@ -523,9 +523,9 @@ func TestSessionUserAgentStored(t *testing.T) {
 }
 
 // OWASP Session Management Cheat Sheet, "Session Expiration": Rules.SessionCaps
-// may cap a session's idle limit above its absolute one. The sign-in keeps
-// each cap lowered to the timeout in force, and the absolute deadline is the
-// one that ends it.
+// may cap a session's idle limit above its absolute one. The sign-in lowers
+// the idle one to the timeout in force, and the absolute deadline is the one
+// that ends it.
 func TestGuardSessionCapsEitherOrder(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{rules: rulesWith(func(r *account.Rules) {
@@ -540,7 +540,7 @@ func TestGuardSessionCapsEitherOrder(t *testing.T) {
 	}
 	s := storedSession(t, p.mem, u.ID, in.Session.ID)
 	if s.IdleCap != access.DefaultIdleTimeout || s.AbsoluteCap != time.Hour {
-		t.Errorf("the session's caps = %v, %v; want the 1h idle timeout and the 1h SessionCaps gave", s.IdleCap, s.AbsoluteCap)
+		t.Errorf("the session's caps = %v, %v; want the idle timeout and the 1h SessionCaps gave", s.IdleCap, s.AbsoluteCap)
 	}
 	s.LastActivity = s.CreatedAt.Add(59 * time.Minute)
 	if err := access.ValidateSession(&s, p.authn.Timeouts(), s.CreatedAt.Add(time.Hour+time.Second)); !errors.Is(err, access.ErrSessionExpired) {

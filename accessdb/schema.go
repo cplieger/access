@@ -28,20 +28,21 @@ create table access_users(
 create index access_users_waiting on access_users(created_at, id) where waiting;
 
 create table access_sessions(
-	hash          text primary key,
-	id            text not null unique,
-	user_id       integer not null references access_users(id) on delete cascade,
-	method        text not null,
-	multi_factor  integer not null,
-	user_agent    text not null,
-	label         text not null,
-	last_ip       text not null,
-	created_at    integer,
-	last_activity integer,
-	auth_time     integer,
-	step_up_time  integer,
-	idle_cap      integer not null,
-	absolute_cap  integer not null
+	hash           text primary key,
+	id             text not null unique,
+	user_id        integer not null references access_users(id) on delete cascade,
+	method         text not null,
+	multi_factor   integer not null,
+	trusted_device integer not null,
+	user_agent     text not null,
+	label          text not null,
+	last_ip        text not null,
+	created_at     integer,
+	last_activity  integer,
+	auth_time      integer,
+	step_up_time   integer,
+	idle_cap       integer not null,
+	absolute_cap   integer not null
 ) strict, without rowid;
 create index access_sessions_user on access_sessions(user_id);
 
@@ -123,12 +124,12 @@ create table access_temporary_passwords(
 ) strict;
 
 create table access_settings(
-	id              integer primary key check(id = 1),
-	sso_mode        integer,
-	idle_timeout    integer,
-	max_age         integer,
-	second_factor   integer,
-	check((idle_timeout is null) = (second_factor is null) and (max_age is null) = (second_factor is null))
+	id            integer primary key check(id = 1),
+	sso_mode      integer,
+	idle          integer,
+	trusted_idle  integer,
+	second_factor integer,
+	check((idle is null) = (second_factor is null) and (trusted_idle is null) = (second_factor is null))
 ) strict;
 insert into access_settings(id) values(1);
 

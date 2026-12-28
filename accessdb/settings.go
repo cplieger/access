@@ -21,12 +21,12 @@ func (t *tx) SetSSOMode(ctx context.Context, m account.SSOMode) error {
 
 func (t *tx) SessionPolicy(ctx context.Context) (account.SessionPolicy, bool, error) {
 	return sqlitestore.One(ctx, t, func(r *sql.Rows) (p account.SessionPolicy, err error) {
-		err = r.Scan(&p.Timeouts.Idle, &p.Timeouts.Absolute, &p.RequireSecondFactor)
+		err = r.Scan(&p.Timeouts.Idle, &p.Timeouts.TrustedIdle, &p.RequireSecondFactor)
 		return p, err
-	}, "select idle_timeout, max_age, second_factor from access_settings where second_factor is not null")
+	}, "select idle, trusted_idle, second_factor from access_settings where second_factor is not null")
 }
 
 func (t *tx) SetSessionPolicy(ctx context.Context, p account.SessionPolicy) error {
-	return t.writeOne(ctx, "update access_settings set idle_timeout = ?, max_age = ?, second_factor = ?",
-		int64(p.Timeouts.Idle), int64(p.Timeouts.Absolute), p.RequireSecondFactor)
+	return t.writeOne(ctx, "update access_settings set idle = ?, trusted_idle = ?, second_factor = ?",
+		int64(p.Timeouts.Idle), int64(p.Timeouts.TrustedIdle), p.RequireSecondFactor)
 }

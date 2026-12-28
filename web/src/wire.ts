@@ -860,7 +860,9 @@ export interface CurrentSessionView {
   /** The last step-up, an authenticator-app code's included; auth_time is the last full sign-in. */
   readonly step_up_time?: string;
   readonly idle_deadline: string;
-  readonly absolute_deadline: string;
+  /** Absent for a session with no fixed end. */
+  readonly absolute_deadline?: string;
+  readonly trusted_device: boolean;
 }
 export const parseCurrentSessionView: Validator<CurrentSessionView> = object({
   id: req(str),
@@ -868,7 +870,8 @@ export const parseCurrentSessionView: Validator<CurrentSessionView> = object({
   auth_time: opt(time),
   step_up_time: opt(time),
   idle_deadline: req(time),
-  absolute_deadline: req(time),
+  absolute_deadline: opt(time),
+  trusted_device: req(bool),
 });
 
 export interface MeResponse {
@@ -946,8 +949,11 @@ export interface SessionView {
   /** The last step-up, an authenticator-app code's included; auth_time is the last full sign-in. */
   readonly step_up_time?: string;
   readonly idle_deadline: string;
-  readonly absolute_deadline: string;
+  /** Absent for a session with no fixed end. */
+  readonly absolute_deadline?: string;
   readonly current: boolean;
+  /** The person ticked "This is a trusted device" at the sign-in. */
+  readonly trusted_device: boolean;
 }
 export const parseSessionView: Validator<SessionView> = object({
   id: req(str),
@@ -960,8 +966,9 @@ export const parseSessionView: Validator<SessionView> = object({
   auth_time: opt(time),
   step_up_time: opt(time),
   idle_deadline: req(time),
-  absolute_deadline: req(time),
+  absolute_deadline: opt(time),
   current: req(bool),
+  trusted_device: req(bool),
 });
 
 /**

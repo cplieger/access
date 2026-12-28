@@ -8,6 +8,18 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 [`access/accessdb`](../accessdb/README.md) is a new module: the accounts in an SQLite file, beside your app's own tables. An app that uses it writes no store. Your own store still works, and nothing changes for it.
 
+## A session lasts since its last use, longer on a trusted device
+
+A session in use no longer has a fixed end. It ends after 30 minutes without use, or after 7 days when the person ticked "This is a trusted device" at the sign-in. Before, it was 1 hour, and 24 hours in all. [A trusted device](configuration.md#a-trusted-device) has the whole picture.
+
+1. **Add the tick to your sign-in screens,** off at first, and give the browser client `trustedDevice: () => tick.checked`. It then sends `X-Auth-Trusted-Device: true` with each call that can sign somebody in. Until you add it, everybody has the 30 minutes.
+2. **Change your configuration.** `Config.AbsTimeout` and `DefaultAbsTimeout` are gone. `Config.TrustedIdleTimeout` and `DefaultTrustedIdleTimeout` are new. `SessionTimeouts` has `Idle` and `TrustedIdle`, for a `TimeoutSource` as well. A sign-in method that must end after a fixed time gets it from `Rules.SessionCaps`, as single sign-on does under rule 2.5 of the security standard.
+3. **Change your settings page.** Offer both times to an owner, in place of the two you had.
+4. **Change your store.** `access.Session.TrustedDevice` is new, and a rotation keeps it. `account.SessionPolicy.Timeouts` holds the two new times. `CleanupExpiredSessions` still asks `access.ValidateSession`. `AbsoluteCap` is zero for a session with no fixed end.
+5. **Read the new answers.** `SessionView` and `MeResponse.session` have `trusted_device`, and `absolute_deadline` is absent for a session with no fixed end.
+
+A session cookie without the tick has no `Max-Age`, so the browser drops it when it closes. With the tick it has 400 days, the longest a browser keeps one, and the server decides when the session ends.
+
 ## Each app names what people and keys may do
 
 Roles and scopes are gone. A user and an API key have rights: names from a list your app writes in `account.Config.Rights`. An owner has every right, and everybody else has what was ticked for them. [Rights](configuration.md#rights) has the rules and an example. An app that uses `access/accesswire` takes this version together with the next version of that module, since the two change at once.

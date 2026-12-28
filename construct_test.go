@@ -75,7 +75,7 @@ func TestNewRefusesUnusableConfig(t *testing.T) {
 		{name: "negative hold recheck", cfg: Config{HoldRecheck: -time.Second}, want: "hold recheck must be between 1s and 15s"},
 		{name: "hold recheck under a second", cfg: Config{HoldRecheck: 500 * time.Millisecond}, want: "hold recheck must be between 1s and 15s"},
 		{name: "hold recheck over the keepalive bound", cfg: Config{HoldRecheck: 16 * time.Second}, want: "hold recheck must be between 1s and 15s"},
-		{name: "negative absolute timeout", cfg: Config{AbsTimeout: -time.Hour}, want: "absolute timeout must be positive"},
+		{name: "negative trusted idle timeout", cfg: Config{TrustedIdleTimeout: -time.Hour}, want: "idle timeout of a trusted device must be positive"},
 		// A negative idle timeout survives the zero-only default and would
 		// expire every session at once.
 		{name: "negative idle timeout", cfg: Config{IdleTimeout: -time.Second}, want: "idle timeout must be positive"},

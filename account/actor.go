@@ -22,6 +22,10 @@ type Client struct {
 	// sign-in replaces, whatever its user, and the browser session a
 	// pending single sign-on link belongs to.
 	Presented access.Hash
+	// TrustedDevice is whether the person called the device they sign in on
+	// trusted: the session a sign-in creates keeps it (access.Session). Every
+	// other operation ignores it.
+	TrustedDevice bool
 	// ClientAddr is the Authenticator's resolver's answer for the request;
 	// account never reads a header.
 	access.ClientAddr

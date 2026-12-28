@@ -8,11 +8,12 @@ import (
 	"time"
 )
 
-// Policy is a session policy: the idle and absolute timeouts, and whether
-// every session must have proved a second factor.
+// Policy is a session policy: the limits since the last use, on any device and
+// on a trusted one, and whether every session must have proved a second
+// factor.
 type Policy struct {
-	Idle, Absolute time.Duration
-	SecondFactor   bool
+	Idle, TrustedIdle time.Duration
+	SecondFactor      bool
 }
 
 // Install makes authn, an *access.Authenticator, verify every session under
@@ -26,4 +27,4 @@ var Install func(authn any, verify func(context.Context) Policy, applied func() 
 // Configured answers the session timeouts authn, an *access.Authenticator,
 // is configured with now: Config.TimeoutSource over the static ones. Package
 // access sets it at init.
-var Configured func(authn any) (idle, absolute time.Duration)
+var Configured func(authn any) (idle, trusted time.Duration)

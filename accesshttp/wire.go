@@ -531,11 +531,13 @@ type CurrentSessionView struct {
 	AuthTime time.Time `json:"auth_time,omitzero"`
 	// StepUpTime is the last step-up, an authenticator-app code's included;
 	// absent for none. AuthTime is the last full sign-in.
-	StepUpTime       time.Time     `json:"step_up_time,omitzero"`
-	IdleDeadline     time.Time     `json:"idle_deadline"`
-	AbsoluteDeadline time.Time     `json:"absolute_deadline"`
+	StepUpTime   time.Time `json:"step_up_time,omitzero"`
+	IdleDeadline time.Time `json:"idle_deadline"`
+	// AbsoluteDeadline is absent for a session with no fixed end.
+	AbsoluteDeadline time.Time     `json:"absolute_deadline,omitzero"`
 	ID               string        `json:"id"`
 	Method           access.Method `json:"method"`
+	TrustedDevice    bool          `json:"trusted_device"`
 }
 
 // MeResponse is the signed-in user's own view.
@@ -613,15 +615,17 @@ type SessionView struct {
 	// absent for none. AuthTime is the last full sign-in.
 	StepUpTime time.Time `json:"step_up_time,omitzero"`
 	// IdleDeadline and AbsoluteDeadline are access.SessionDeadlines of the
-	// session under the Authenticator's timeouts.
+	// session under the Authenticator's timeouts; AbsoluteDeadline is absent
+	// for a session with no fixed end.
 	IdleDeadline     time.Time     `json:"idle_deadline"`
-	AbsoluteDeadline time.Time     `json:"absolute_deadline"`
+	AbsoluteDeadline time.Time     `json:"absolute_deadline,omitzero"`
 	ID               string        `json:"id"`
 	Label            string        `json:"label,omitempty"`
 	UserAgent        string        `json:"user_agent,omitempty"`
 	LastIP           string        `json:"last_ip,omitempty"`
 	Method           access.Method `json:"method"`
 	Current          bool          `json:"current"`
+	TrustedDevice    bool          `json:"trusted_device"`
 }
 
 // KeyView is one API key, never its secret or hash.
@@ -842,7 +846,7 @@ func sessionView(s *access.Session, t access.SessionTimeouts, current string) Se
 	return SessionView{
 		ID: s.ID, Label: s.Label, UserAgent: s.UserAgent, LastIP: s.LastIP, Method: s.AuthMethod,
 		CreatedAt: s.CreatedAt, LastActivity: s.LastActivity, AuthTime: s.AuthTime, StepUpTime: s.StepUpTime,
-		IdleDeadline: idle, AbsoluteDeadline: absolute, Current: s.ID == current,
+		IdleDeadline: idle, AbsoluteDeadline: absolute, Current: s.ID == current, TrustedDevice: s.TrustedDevice,
 	}
 }
 
@@ -929,6 +933,7 @@ func meResponse(app []account.Right, m *account.Me) MeResponse {
 		Session: CurrentSessionView{
 			ID: m.Current.ID, Method: m.Current.Method, AuthTime: m.Current.AuthTime, StepUpTime: m.Current.StepUpTime,
 			IdleDeadline: m.Current.IdleDeadline, AbsoluteDeadline: m.Current.AbsoluteDeadline,
+			TrustedDevice: m.Current.TrustedDevice,
 		},
 		CanLinkOIDC: m.CanLinkOIDC,
 		SSOOnly:     m.SSOOnly,
