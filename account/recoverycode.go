@@ -191,7 +191,7 @@ func (s *Service) regenerateIn(ctx context.Context, tx Tx, j *journal, p access.
 		return writeErr
 	}
 	j.add(Event{Kind: EventRecoveryCodeReplaced, At: s.now(), UserID: cur.ID, Actor: eventActor(As(p))})
-	return nil
+	return s.endGrantsIn(ctx, tx, cur)
 }
 
 // foundOr is a lookup's error: err when set, else a refused ErrNotFound

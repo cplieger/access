@@ -577,7 +577,7 @@ func (s *Service) removePasskeyIn(ctx context.Context, tx Tx, j *journal, r opRu
 	if endOthers {
 		return s.endOthersIn(ctx, tx, j, p, cur)
 	}
-	return nil
+	return s.endGrantsIn(ctx, tx, cur)
 }
 
 // removalGuards are a passkey removal's preconditions inside tx: the

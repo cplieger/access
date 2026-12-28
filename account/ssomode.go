@@ -350,7 +350,7 @@ func (s *Service) applyModeIn(ctx context.Context, tx Tx, j *journal, a Actor, c
 		u := &users[i]
 		switch was, is := ch.from.dormantFor(u), ch.to.dormantFor(u); {
 		case is:
-			ended, endErr := endForbiddenSessions(ctx, tx, u)
+			ended, endErr := s.endForbiddenSessions(ctx, tx, u)
 			if endErr != nil {
 				return nil, endErr
 			}
@@ -371,7 +371,7 @@ func (s *Service) applyModeIn(ctx context.Context, tx Tx, j *journal, a Actor, c
 // session's latest proof, which a step-up replaces. Each caller drops the
 // user's pending sign-ins once its Update commits, the cache being outside
 // the store; each completion's own requireLocal stays the guard.
-func endForbiddenSessions(ctx context.Context, tx Tx, u *access.User) ([]string, error) {
+func (s *Service) endForbiddenSessions(ctx context.Context, tx Tx, u *access.User) ([]string, error) {
 	sessions, err := tx.SessionsByUserID(ctx, u.ID)
 	if err != nil {
 		return nil, err
@@ -386,7 +386,10 @@ func endForbiddenSessions(ctx context.Context, tx Tx, u *access.User) ([]string,
 		}
 		ended = append(ended, sessions[i].ID)
 	}
-	return ended, nil
+	if len(ended) == 0 {
+		return nil, nil
+	}
+	return ended, s.endGrantsIn(ctx, tx, u)
 }
 
 // withdrawDormant deletes, inside tx, userID's temporary password when it
