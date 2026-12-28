@@ -1,6 +1,7 @@
 package accessdb_test
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -142,7 +143,7 @@ func TestRestoreLeavesTheAccountsOfToday(t *testing.T) {
 }
 
 // TestRestoreWithoutTodayLetsNobodyIn: whoever puts a backup into an empty app lets
-// nobody in with it. Everybody waits, and nobody is an admin.
+// nobody in with it. Everybody is off, and nobody is an admin.
 func TestRestoreWithoutTodayLetsNobodyIn(t *testing.T) {
 	s, _, _ := restoredInto(t, true)
 	wantNobodyIn(t, s)
@@ -164,7 +165,7 @@ func TestRestoreIntoANewApp(t *testing.T) {
 	wantNobodyIn(t, accesstest.Direct(open(t, p.cfg, sqlitestore.Open)))
 }
 
-// wantNobodyIn checks that s holds alice and bob of a backup, waiting.
+// wantNobodyIn checks that s holds alice and bob of a backup, both off.
 func wantNobodyIn(t *testing.T, s accesstest.DirectStore) {
 	t.Helper()
 	ctx := t.Context()
@@ -174,11 +175,14 @@ func wantNobodyIn(t *testing.T, s accesstest.DirectStore) {
 	}
 	for i := range users {
 		u := &users[i]
-		if !u.WaitingApproval || u.Enabled || u.Owner || len(u.Rights) != 0 || !u.PasswordHash.IsZero() || len(u.WebAuthnHandle) != 0 {
-			t.Errorf("%s came back as %+v, want waiting, no admin and nothing to sign in with", u.Username, u)
+		if u.WaitingApproval || u.Enabled || u.Owner || len(u.Rights) != 0 || !u.PasswordHash.IsZero() {
+			t.Errorf("%s came back as %+v, want off, no admin and nothing to sign in with", u.Username, u)
+		}
+		if len(u.WebAuthnHandle) != 64 || bytes.Equal(u.WebAuthnHandle, users[(i+1)%2].WebAuthnHandle) {
+			t.Errorf("%s has the passkey handle %x, want a new one of 64 bytes", u.Username, u.WebAuthnHandle)
 		}
 		if age := time.Since(u.CreatedAt); age < 0 || age > time.Minute {
-			t.Errorf("%s waits since %v, want since the restore: who waits too long is deleted", u.Username, u.CreatedAt)
+			t.Errorf("%s was made %v, want at the restore", u.Username, u.CreatedAt)
 		}
 		if u.OIDC.Subject != u.Username || u.ConfirmedAt.IsZero() {
 			t.Errorf("%s came back without the address or the login service: %+v", u.Username, u)
@@ -354,8 +358,8 @@ func TestABackupSomebodyMadeBringsNoKey(t *testing.T) {
 	if _, found, err := now.APIKeyByHash(ctx, access.NewHash("planted")); err != nil || found {
 		t.Errorf("the planted key = (%t, %v), want it gone", found, err)
 	}
-	if u, _, err := now.UserByID(ctx, alice.ID); err != nil || !u.PasswordHash.IsZero() || len(u.WebAuthnHandle) != 0 || !u.WaitingApproval {
-		t.Errorf("alice = (%+v, %v), want her waiting with nothing to sign in with", u, err)
+	if u, _, err := now.UserByID(ctx, alice.ID); err != nil || !u.PasswordHash.IsZero() || bytes.Equal(u.WebAuthnHandle, []byte{1}) || u.Enabled || u.WaitingApproval {
+		t.Errorf("alice = (%+v, %v), want her off with nothing to sign in with", u, err)
 	}
 	if u, _, err := now.UserByID(ctx, off.ID); err != nil || u.WaitingApproval || u.Enabled {
 		t.Errorf("the user who was off = (%+v, %v), want them off and not waiting", u, err)

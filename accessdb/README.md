@@ -87,12 +87,12 @@ A backup made with `db.Backup` holds who your users are: number, address and whe
 | You do | What happens to the accounts |
 | --- | --- |
 | Restore a backup while the file of today is there | They stay as they are today. No user, password or right comes back. |
-| Restore a backup into a new app, before anybody has set it up | The app asks for its owner, as at every first start. Whoever gives the address of a user in the backup is that user again, with the rows your app keeps for them. Everybody else who was switched on waits for approval and has no right. The owner approves each, gives them their rights and hands over a temporary password. |
-| Go back to the version before an update | They stay as they are today, unless the update changed access's own tables. Then they are as they were before the update, and every session, invite and temporary password ends. |
+| Restore a backup into a new app, before anybody has set it up | The app asks for its owner, as at every first start. Whoever gives the address of a user in the backup is that user again, with the rows your app keeps for them. Everybody else is switched off and has no right, those who were off before too. The owner switches each on, gives them their rights and hands over a temporary password. The same happens where the file of today cannot be read and you restore without it. |
+| Go back to the version before an update | They stay as they are today, unless the update changed access's own tables or the file of today cannot be read. Then they are as they were before the update, and every session, invite and temporary password ends. |
 
 A backup restored after somebody has set up the new app follows the first line: only the users of the new app remain. To bring back the users of the backup, restore it before anybody sets up the new app.
 
-If the update changed access's own tables, do these again after going back: disable or delete the users you disabled or deleted since the update, take back the rights you took, change the passwords you changed, and revoke the API keys, passkeys and sign-in links you revoked.
+Where the accounts are as they were before the update, do these again before you open the app to others: disable or delete the users you disabled or deleted since the update, take back the rights you took, change the passwords you changed, set up anew the authenticator apps and recovery codes you replaced, and revoke the API keys, passkeys and sign-in links you revoked. Rotate again each API key you rotated: the old secret is the valid one again.
 
 ## API
 

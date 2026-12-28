@@ -65,7 +65,7 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 		},
 		in: func(tx Tx) (*access.User, error) {
 			user := base
-			return &user, registrantIn(ctx, tx, r, &user)
+			return &user, s.registrantIn(ctx, tx, r, &user)
 		},
 		announce: announceCreated,
 	})
@@ -192,7 +192,7 @@ func (s *Service) registrationChecks(ctx context.Context, r opRules, name string
 	if r.Registration == RegistrationOff || s.noneLeft(r.RegistrationRights) {
 		return "", ErrRegistrationClosed
 	}
-	if err := s.view(ctx, func(tx Tx) error { return ownerSetUp(ctx, tx) }); err != nil {
+	if err := s.view(ctx, func(tx Tx) error { return s.ownerSetUp(ctx, tx) }); err != nil {
 		return "", err
 	}
 	username, err := canonicalAddress(name)
@@ -223,15 +223,15 @@ func (s *Service) admitRegistrantIn(ctx context.Context, tx Tx, r opRules, u *ac
 	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaRegistration, Rights: u.Rights}); err != nil {
 		return refuse(err)
 	}
-	return registrantIn(ctx, tx, r, u)
+	return s.registrantIn(ctx, tx, r, u)
 }
 
 // registrantIn creates u, a registration's regular account, inside tx under
 // the operation's r, re-checking the stored state its checks read: refused
 // before owner setup, under the stored mode SSOOnly and at the waiting cap.
 // Under RegistrationApproval u is created disabled and waiting for approval.
-func registrantIn(ctx context.Context, tx Tx, r opRules, u *access.User) error {
-	if err := ownerSetUp(ctx, tx); err != nil {
+func (s *Service) registrantIn(ctx context.Context, tx Tx, r opRules, u *access.User) error {
+	if err := s.ownerSetUp(ctx, tx); err != nil {
 		return err
 	}
 	if err := requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
@@ -248,8 +248,8 @@ func registrantIn(ctx context.Context, tx Tx, r opRules, u *access.User) error {
 
 // ownerSetUp refuses a registration while nobody has set the app up, so the
 // first account is always setup's owner: ErrRegistrationClosed.
-func ownerSetUp(ctx context.Context, tx Tx) error {
-	open, err := toSetUp(ctx, tx)
+func (s *Service) ownerSetUp(ctx context.Context, tx Tx) error {
+	open, err := s.toSetUp(ctx, tx)
 	if err == nil && open {
 		err = refuse(ErrRegistrationClosed)
 	}

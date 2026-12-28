@@ -34,9 +34,10 @@ func (s *Store) save(ctx context.Context, fn func(t *tx) error) error {
 	return s.db.Save(ctx, func(_ context.Context, t *sqlitestore.Tx) error { return fn(&tx{t}) })
 }
 
-// In returns the accounts inside a save or a read of the app's own, such as
-// one that deletes a user together with what the app keeps of them. The file is
-// one whose parts hold [Part].
+// In returns the accounts inside a save or a read of the app's own, for the
+// methods of account.Service that take a Tx, such as CheckRules. Change
+// accounts through account.Service alone: what the app keeps of a user goes with
+// them by a foreign key. The file is one whose parts hold [Part].
 func In(t *sqlitestore.Tx) account.Tx { return &tx{t} }
 
 // SQL returns the transaction t runs in, for the app's own rows beside a

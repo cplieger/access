@@ -6,7 +6,7 @@ This page explains who keeps a way in when your app uses single sign-on (SSO): o
 
 An owner is an enabled admin that carries `access.User.Owner`. Owners are the break-glass accounts: they keep their password and passkeys under every SSO mode, so they can sign in while the identity provider is down or misconfigured.
 
-- First setup creates its account as an owner. `account.New` marks one in a store that has users and none, as [Owners](configuration.md#owners) describes.
+- First setup creates its account as an owner. `account.New` marks one in a store that has enabled users and none, as [Owners](configuration.md#owners) describes.
 - `Service.SetOwner` (`authAdminOwner`) adds or removes an owner, from an owner's session within `Rules.RecentAuth` or an out-of-band caller such as an admin socket. A new owner needs the break-glass path below (`owner_needs_break_glass`).
 - At least one enabled owner always exists. The last one cannot be demoted, disabled, deleted or have the flag removed (`last_owner`).
 - Only an owner or an out-of-band caller may change an owner's account: its rights, enabled state, password, temporary password, second factor, link or owner flag, or delete it. Anyone else gets `owner_target`. An owner has every right, so the rights stored for an owner never change (`owner_rights`).

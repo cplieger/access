@@ -93,7 +93,7 @@ func (s *Service) markOwners(ctx context.Context, r opRules) error {
 // markOwnersIn is markOwners inside tx. bare is the owner it marked when
 // that owner lacks the break-glass path.
 func (s *Service) markOwnersIn(ctx context.Context, tx Tx, j *journal, r opRules) (bare *access.User, err error) {
-	if open, openErr := toSetUp(ctx, tx); openErr != nil || open {
+	if open, openErr := s.toSetUp(ctx, tx); openErr != nil || open {
 		return nil, openErr // setup makes the owner
 	}
 	users, err := tx.ListUsers(ctx)
@@ -206,8 +206,8 @@ func (s *Service) writeOwner(ctx context.Context, tx Tx, j *journal, u *access.U
 }
 
 // Owner returns the owner of a single-user app: the one enabled admin when
-// it alone carries access.User.Owner. An empty store is ErrNotFound and a
-// nil user, since setup has not run. A store changed under the running
+// it alone carries access.User.Owner. A store with nobody enabled is
+// ErrNotFound and a nil user, since setup has not run. A store changed under the running
 // Service answers no user: one that no longer fits answers the error New
 // would refuse it with, and one whose flag is not on its one enabled admin
 // alone an error matching ErrNoOwner whose repair is a restart. Under a
@@ -223,7 +223,7 @@ func (s *Service) Owner(ctx context.Context) (*access.User, error) {
 	switch {
 	case err != nil:
 		return nil, err
-	case len(users) == 0:
+	case !anyEnabled(users):
 		return nil, ErrNotFound
 	}
 	owner, err := singleUserFit(users)

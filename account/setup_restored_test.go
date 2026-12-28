@@ -24,7 +24,7 @@ func TestSetupOfARestoredApp(t *testing.T) {
 			mem := accesstest.Direct(accesstest.NewMemStore())
 			people := map[string]*access.User{}
 			for _, u := range []access.User{
-				{Username: "alice@home", DisplayName: "Alice", WaitingApproval: true, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "a"}},
+				{Username: "alice@home", DisplayName: "Alice", OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "a"}},
 				{Username: "bob@home", WaitingApproval: true},
 				{Username: "off@home"},
 			} {
@@ -33,6 +33,18 @@ func TestSetupOfARestoredApp(t *testing.T) {
 					t.Fatalf("CreateUser: %v", err)
 				}
 				people[u.Username] = &u
+			}
+			// A store may hold more than a backup of access/accessdb does.
+			alice := people["alice@home"].ID
+			stale := access.NewHash("alice's old key")
+			for what, err := range map[string]error{
+				"key":      mem.CreateAPIKey(t.Context(), &access.Key{UserID: alice, KeyHash: stale, Rights: []string{"read"}, CreatedAt: time.Now()}),
+				"totp":     mem.SetTOTP(t.Context(), access.TOTP{UserID: alice, Sealed: "sealed", CreatedAt: time.Now()}),
+				"password": mem.SetTemporaryPassword(t.Context(), access.TemporaryPassword{UserID: alice, Hash: stale, ExpiresAt: time.Now().Add(time.Hour)}),
+			} {
+				if err != nil {
+					t.Fatalf("%s: %v", what, err)
+				}
 			}
 			fs := newFaultStore()
 			fs.mem = mem
@@ -57,6 +69,12 @@ func TestSetupOfARestoredApp(t *testing.T) {
 			}
 			if was := people[tc.as]; tc.again && (was == nil || owner.ID != was.ID) {
 				t.Errorf("the owner's number = %d, want the one of the backup, %+v", owner.ID, was)
+			}
+			_, key, keyErr := mem.APIKeyByHash(t.Context(), stale)
+			_, app, appErr := mem.TOTPByUserID(t.Context(), alice)
+			_, temp, tempErr := mem.TemporaryPasswordByUserID(t.Context(), alice)
+			if err := errors.Join(keyErr, appErr, tempErr); err != nil || (key || app || temp) == tc.again {
+				t.Errorf("alice's old key, app and temporary password are there: %t, %t, %t, %v; want them gone with her number taken", key, app, temp, err)
 			}
 			for _, name := range []string{"bob@home", "off@home"} {
 				if u := storedUser(t, mem, people[name].ID); u.Enabled || u.WaitingApproval != (name == "bob@home") {

@@ -28,8 +28,10 @@ var owned = []string{
 
 // restored leaves the accounts of a running app as they are today: a backup
 // never brings a person, a right or a password back. Without a file of today,
-// or with one nobody has set up yet, nobody gets in by themselves: whoever was
-// on waits from now on, and nobody has a right. The store has emptied what Part leaves out
+// or with one nobody has set up yet, nobody gets in by themselves: everybody is
+// off, and nobody has a right. Nobody waits for approval, or the sweep would
+// delete them with the app's rows. Each gets a new passkey handle, without which
+// no browser makes a passkey. The store has emptied what Part leaves out
 // of a backup, whoever made the file.
 func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	if today != nil {
@@ -41,13 +43,13 @@ func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
 			return takeOver(ctx, today, tx)
 		}
 	}
-	now := time.Now().UnixMilli()
-	_, err := tx.ExecContext(ctx, "update access_users set waiting = max(waiting, enabled), enabled = 0, owner = 0, rights = '[]', created_at = ?1, updated_at = ?1", now)
+	_, err := tx.ExecContext(ctx, `update access_users set waiting = 0, enabled = 0, owner = 0, rights = '[]',
+		passkey_handle = randomblob(64), created_at = ?1, updated_at = ?1`, time.Now().UnixMilli())
 	return err
 }
 
 // wentBack keeps the accounts of today as well. After an update of access's
-// own tables this version cannot read them, and whatever signs in without a
+// own tables, or where the file of today is damaged, it cannot read them, and whatever signs in without a
 // password, a passkey or a key ends.
 func wentBack(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	if today != nil {

@@ -262,6 +262,18 @@ func TestServiceOwner(t *testing.T) {
 		}
 		return f, in.User
 	}
+	t.Run("restored", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, options{rules: noSetupToken, edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
+		was := storeUser(t, f.mem, access.User{Username: "old@home", CreatedAt: time.Now()})
+		if u, err := f.svc.Owner(t.Context()); !errors.Is(err, account.ErrNotFound) || u != nil {
+			t.Errorf("Owner of a restored app = %v, %v; want ErrNotFound: setup has not run", u, err)
+		}
+		in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "new@home", Password: access.NewSecret(goodPassword)}))
+		if err != nil || in.User.ID != was.ID {
+			t.Errorf("setup under another address = %+v, %v; want the only account's number, %d", in.User, err, was.ID)
+		}
+	})
 	t.Run("edited_to_two_enabled", func(t *testing.T) {
 		t.Parallel()
 		f, _ := setUp(t)
