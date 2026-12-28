@@ -4,13 +4,14 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
-## A sign-in answers only what it can fill
+## The recovery code and the copied-passkey warning stand where they are sent
 
-Each sign-in route has an answer of its own, so a field that a route can never send is no longer in its type.
+`recovery_code` and `clone_warning` are now only in the answers of the steps that can send them, and the signed-in user no longer has the fields only an admin reads. The names in the JSON stay. Bring your server and your page out together: each refuses the other's older answers.
 
-- `SignedInResponse` is `session_id` and `user`. `authLoginPasskeyFinish` answers `PasskeySignedInResponse`, which adds `clone_warning`. `authLoginSecondPasskeyFinish` answers `PasskeyStepOutcome`, whose `signed_in` is that same type. An enrolment that signs in answers `EnrolledResponse`, which adds `recovery_code`. The names in the JSON stay.
-- The signed-in user in these answers and in `MeResponse` is an `AccountView`: `id`, `username`, `display_name`, `rights`, `address_confirmed`, `oidc_linked`, `owner` and `created_at`. `UserView` is what an admin sees of a user. Read what the account's own page needs beside it from `MeResponse.methods`.
-- In the browser client, `PasskeySignInOutcome` and `SecondPasskeyOutcome` carry the new types.
+1. **Show the recovery code where an enrolment ends.** `pendingTOTPFinish` and `pendingPasskeyFinish` answer it, in `EnrolledResponse`. A function of yours that takes a `SignedInResponse` still accepts that answer and no longer sees the code. The code is shown once, so look for every such function.
+2. **Show the warning where a passkey signs in.** `loginPasskeyFinish` answers `PasskeySignedInResponse`, and `loginSecondPasskeyFinish` answers `PasskeyStepOutcome`, whose `signed_in` is that type. Both have `clone_warning`. `PasskeySignInOutcome` and `SecondPasskeyOutcome` carry them.
+3. **Read the user from `AccountView`.** The user in a sign-in's answer and in `MeResponse` has `id`, `username`, `display_name`, `rights`, `address_confirmed`, `oidc_linked`, `owner` and `created_at`. `updated_at` and `enabled` are gone from it. `UserView` is what an admin sees of a user.
+4. **Change the answers you fake in tests.** The browser client refuses a sign-in or `me()` answer whose user has the old fields. The waiting answer of `RegistrationOutcome` has no `recovery_code` in its type, since that route never sent one.
 
 ## Each app names what people and keys may do
 
