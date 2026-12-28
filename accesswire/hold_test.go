@@ -64,14 +64,15 @@ func watch(t *testing.T, f *fixture) *watching {
 // when it does not run. done closes once the call has been answered.
 func (w *watching) open(t *testing.T, f *fixture, c credential) (ran context.Context, rec *httptest.ResponseRecorder, done chan struct{}) {
 	t.Helper()
-	// A server ends the request's context when its handler returns.
+	// The request's context outlives the call, so a place that comes back came
+	// back by the call's own end.
 	ctx, end := context.WithCancel(t.Context())
+	t.Cleanup(end)
 	r := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://example.com/api/items/watch", http.NoBody)
 	c.apply(f, r)
 	rec, done = httptest.NewRecorder(), make(chan struct{})
 	go func() {
 		defer close(done)
-		defer end()
 		w.api.ServeHTTP(rec, r)
 	}()
 	select {
