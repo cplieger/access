@@ -312,8 +312,8 @@ func TestSessionCookieLifetimeHTTP(t *testing.T) {
 				if session == nil || session.Value == "" {
 					t.Fatalf("Set-Cookie %v, want a session cookie", slices.Sorted(maps.Keys(got)))
 				}
-				if want := int(e.authn.Timeouts().Absolute / time.Second); session.MaxAge != want {
-					t.Errorf("session cookie %q, want Max-Age %d", session.Raw, want)
+				if session.MaxAge != 0 || strings.Contains(session.Raw, "Max-Age") || strings.Contains(session.Raw, "Expires") {
+					t.Errorf("session cookie %q, want one the browser drops when it closes", session.Raw)
 				}
 				if d := got[deviceName]; d != nil && d.MaxAge != deviceSeconds {
 					t.Errorf("device cookie %q, want Max-Age %d", d.Raw, deviceSeconds)
@@ -327,7 +327,7 @@ func TestSessionCookieLifetimeHTTP(t *testing.T) {
 		e.createUser(t, "alice@home", userRights)
 		wk := e.cookieWalk(t, idp, testOrigin)
 		n := e.jarNames()
-		for name, seconds := range map[string]int{n.session: int(e.authn.Timeouts().Absolute / time.Second), n.device: deviceSeconds, n.flow: flowSeconds, n.pending: pendingSeconds} {
+		for name, seconds := range map[string]int{n.session: 0, n.device: deviceSeconds, n.flow: flowSeconds, n.pending: pendingSeconds} {
 			if c := wk.set[name]; c.MaxAge != seconds {
 				t.Errorf("%q, want Max-Age %d", c.Raw, seconds)
 			}

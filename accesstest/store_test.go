@@ -172,12 +172,12 @@ func TestMemStoreCleanupReturnsDeleted(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	store := accesstest.Direct(accesstest.NewMemStore())
-	timeouts := access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}
+	timeouts := access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 24 * time.Hour}
 	stale := t0.Add(-2 * time.Hour)
 	sessions := []access.Session{
 		{ID: "a", UserID: 1, CreatedAt: stale, LastActivity: stale},
 		{ID: "b", UserID: 2, CreatedAt: stale, LastActivity: stale},
-		{ID: "c", UserID: 1, CreatedAt: t0.Add(-25 * time.Hour), LastActivity: t0},
+		{ID: "c", UserID: 1, CreatedAt: t0.Add(-50 * time.Hour), LastActivity: t0.Add(-25 * time.Hour), TrustedDevice: true},
 		{ID: "live", UserID: 2, CreatedAt: t0, LastActivity: t0},
 	}
 	for i := range sessions {
@@ -301,7 +301,7 @@ func TestMemStoreIsolatesStoredValues(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	store := accesstest.Direct(accesstest.NewMemStore())
-	timeouts := access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}
+	timeouts := access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 24 * time.Hour}
 
 	sess := &access.Session{ID: "s1", TokenHash: access.NewHash("h"), UserID: 1, CreatedAt: t0, LastActivity: t0}
 	mustCreateSession(t, store, sess)

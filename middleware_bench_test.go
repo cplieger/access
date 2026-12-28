@@ -35,7 +35,7 @@ func BenchmarkAuthenticate(b *testing.B) {
 		b.Fatal(err)
 	}
 
-	auth := mustAuthenticator(b, store, Config{IdleTimeout: 24 * time.Hour, AbsTimeout: 7 * 24 * time.Hour})
+	auth := mustAuthenticator(b, store, Config{IdleTimeout: 24 * time.Hour, TrustedIdleTimeout: 7 * 24 * time.Hour})
 
 	b.Run("session_cookie", func(b *testing.B) {
 		req := httptest.NewRequest(http.MethodGet, "https://app.example/api/test", nil)

@@ -166,7 +166,7 @@ func TestMeRefuses(t *testing.T) {
 
 func TestMeCurrentSessionCapped(t *testing.T) {
 	t.Parallel()
-	timeouts := access.SessionTimeouts{Idle: 7 * 24 * time.Hour, Absolute: 30 * 24 * time.Hour}
+	timeouts := access.SessionTimeouts{Idle: 7 * 24 * time.Hour, TrustedIdle: 30 * 24 * time.Hour}
 	f := newFixture(t, options{timeouts: func() access.SessionTimeouts { return timeouts }})
 	u := mustUser(t, f.mem, "alice@home", userRights)
 	now := time.Now()

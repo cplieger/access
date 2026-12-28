@@ -13,7 +13,7 @@ import (
 )
 
 // cleanupTimeouts are rule 14's policy timeouts, except in the caps case.
-var cleanupTimeouts = access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}
+var cleanupTimeouts = access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 24 * time.Hour}
 
 // rounds is how often each concurrent case of rule 14 repeats.
 const rounds = 50
@@ -73,18 +73,19 @@ func (c *contract) cleanupExpired(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
 	one, two := mustUser(t, s, fresh("one")).ID, mustUser(t, s, fresh("two")).ID
 	now := epoch.Add(48 * time.Hour)
-	idle := expiredSession(one, now)
-	absolute := newSession(one, now.Add(-time.Minute))
-	absolute.CreatedAt = now.Add(-cleanupTimeouts.Absolute - time.Minute)
-	live := newSession(two, now.Add(-time.Minute))
-	for _, sess := range []*access.Session{idle, absolute, live} {
+	idle, live := expiredSession(one, now), newSession(two, now.Add(-time.Minute))
+	trustedIdle := newSession(one, now.Add(-cleanupTimeouts.TrustedIdle-time.Minute))
+	trustedLive := newSession(two, now.Add(-2*cleanupTimeouts.Idle))
+	trustedIdle.TrustedDevice, trustedLive.TrustedDevice = true, true
+	for _, sess := range []*access.Session{idle, trustedIdle, live, trustedLive} {
+		sess.CreatedAt = now.Add(-10 * cleanupTimeouts.TrustedIdle) // a session in use has no fixed end
 		mustSession(t, s, sess)
 	}
-	if refs := sweep(t, s, now, cleanupTimeouts, 10); !sameRefs(refs, idle, absolute) {
-		t.Errorf("CleanupExpiredSessions = %v, want exactly the idle- and absolute-expired sessions", refs)
+	if refs := sweep(t, s, now, cleanupTimeouts, 10); !sameRefs(refs, idle, trustedIdle) {
+		t.Errorf("CleanupExpiredSessions = %v, want exactly the two sessions unused past their limit", refs)
 	}
-	if got := present(t, s, idle, absolute, live); !slices.Equal(got, []bool{false, false, true}) {
-		t.Errorf("after the sweep idle, absolute, live found = %v, want [false false true]", got)
+	if got := present(t, s, idle, trustedIdle, live, trustedLive); !slices.Equal(got, []bool{false, false, true, true}) {
+		t.Errorf("after the sweep idle, trusted and idle, live, trusted and live found = %v, want [false false true true]", got)
 	}
 	tokens := make([]access.OneTimeToken, 0, 3)
 	for _, exp := range []time.Time{now.Add(-time.Hour), now, now.Add(time.Hour)} {
@@ -106,7 +107,7 @@ func (c *contract) cleanupCaps(t *testing.T) {
 	s := c.store(t)
 	one := mustUser(t, s, fresh("one")).ID
 	now := epoch.Add(30 * 24 * time.Hour)
-	week := access.SessionTimeouts{Idle: 7 * 24 * time.Hour, Absolute: 7 * 24 * time.Hour}
+	week := access.SessionTimeouts{Idle: 7 * 24 * time.Hour, TrustedIdle: 7 * 24 * time.Hour}
 	idleCap := func(idle time.Duration) *access.Session {
 		sess := newSession(one, now.Add(-idle))
 		sess.CreatedAt, sess.IdleCap = now.Add(-time.Hour), 30*time.Minute

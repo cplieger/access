@@ -135,6 +135,7 @@ func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.
 			Attempt:       req.Attempt,
 			BeganAt:       now,
 			Redirect:      access.ValidateRedirectURI(req.Redirect),
+			TrustedDevice: req.TrustedDevice,
 		},
 		issuer:      p.cfg.IssuerURL,
 		clientID:    p.cfg.ClientID,
@@ -340,7 +341,7 @@ type flowState struct {
 	flow        wiring.OIDCFlow
 }
 
-const flowFrameVersion = 5
+const flowFrameVersion = 6
 
 // checkFlowFits refuses a cfg whose largest flow would not seal, or whose
 // sealed value would not fit a flow cookie under the longest cookie name.
@@ -373,9 +374,10 @@ func checkFlowFits(cfg *Config) error {
 
 // encode writes the fixed binary frame: a version byte, then state, nonce,
 // verifier, intent, session ID, user ID, began-at, redirect, issuer, client
-// ID, redirect URL, invite hash, subject, session digest and attempt, each
-// string or byte field as a uvarint length and its raw bytes, the user ID as
-// a uvarint and began-at as 8 bytes of Unix milliseconds. Nothing is
+// ID, redirect URL, invite hash, subject, session digest and attempt, and the
+// trusted device, each string or byte field as a uvarint length and its raw
+// bytes, the user ID and the trusted device (1 or 0) as a uvarint and began-at
+// as 8 bytes of Unix milliseconds. Nothing is
 // escaped, so the frame's size depends only on the lengths.
 func (s *flowState) encode() []byte {
 	b := []byte{flowFrameVersion}
@@ -387,7 +389,10 @@ func (s *flowState) encode() []byte {
 	for _, v := range []string{s.flow.Redirect, s.issuer, s.clientID, s.redirectURL, string(s.flow.InviteHash), s.flow.Subject, string(s.flow.SessionDigest), s.flow.Attempt} {
 		b = appendString(b, v)
 	}
-	return b
+	if s.flow.TrustedDevice {
+		return append(b, 1)
+	}
+	return append(b, 0)
 }
 
 func appendString(b []byte, s string) []byte {
@@ -415,7 +420,9 @@ func decodeFlowState(b []byte) (flowState, bool) {
 		s.flow.SessionDigest = []byte(digest)
 	}
 	s.flow.Attempt = r.str()
-	if r.bad || len(r.b) != 0 || userID > math.MaxInt64 {
+	trusted := r.uvarint()
+	s.flow.TrustedDevice = trusted == 1
+	if r.bad || len(r.b) != 0 || trusted > 1 || userID > math.MaxInt64 {
 		return flowState{}, false
 	}
 	s.flow.UserID = int64(userID)

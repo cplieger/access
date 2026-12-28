@@ -298,7 +298,24 @@ type PasswordLengthView struct {
 	Max int `json:"max"`
 }
 
-// UserView is one user.
+// AccountView is the signed-in user's own account. What an admin sees of a user
+// beside it is UserView's.
+type AccountView struct {
+	CreatedAt   time.Time `json:"created_at"`
+	Username    string    `json:"username"`
+	DisplayName string    `json:"display_name,omitempty"`
+	// Rights are what the user may do now: for an owner every right of the
+	// app.
+	Rights []RightView `json:"rights"`
+	ID     int64       `json:"id"`
+	// AddressConfirmed is set once the user proved that mail to their
+	// username reaches them.
+	AddressConfirmed bool `json:"address_confirmed"`
+	OIDCLinked       bool `json:"oidc_linked"`
+	Owner            bool `json:"owner"`
+}
+
+// UserView is one user as an admin sees them.
 type UserView struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -387,14 +404,35 @@ const (
 	PendingPassword     PendingMethod = "password"
 )
 
-// SignedInResponse is the answer of every route that signs a user in.
+// SignedInResponse is a new session and whose it is.
 type SignedInResponse struct {
-	SessionID string `json:"session_id"`
-	// RecoveryCode is the recovery code this sign-in's binding issued,
-	// shown once; absent when it issued none.
-	RecoveryCode string   `json:"recovery_code,omitempty"`
-	User         UserView `json:"user"`
-	CloneWarning bool     `json:"clone_warning,omitempty"`
+	SessionID string      `json:"session_id"`
+	User      AccountView `json:"user"`
+}
+
+// PasskeySignedInResponse is a sign-in with a passkey.
+type PasskeySignedInResponse struct {
+	SessionID string      `json:"session_id"`
+	User      AccountView `json:"user"`
+	// CloneWarning is set when the passkey may have been copied: its counter
+	// went back (WebAuthn L3 sec. 6.1.1).
+	CloneWarning bool `json:"clone_warning,omitempty"`
+}
+
+// EnrolledResponse is a sign-in that bound a second factor on its way.
+type EnrolledResponse struct {
+	SessionID string      `json:"session_id"`
+	User      AccountView `json:"user"`
+	// RecoveryCode is the recovery code the binding issued, shown once;
+	// absent when it issued none.
+	RecoveryCode string `json:"recovery_code,omitempty"`
+}
+
+// PasskeyStepOutcome is a passkey's answer as a second factor, in which
+// exactly one arm is set.
+type PasskeyStepOutcome struct {
+	SignedIn *PasskeySignedInResponse `json:"signed_in,omitempty"`
+	Pending  *Pending                 `json:"pending,omitempty"`
 }
 
 // EnrolmentOutcome is a pending enrolment finish's and a passkey
@@ -403,7 +441,7 @@ type SignedInResponse struct {
 // waiting_approval for an account a registration made wait for approval;
 // the last two hold no session.
 type EnrolmentOutcome struct {
-	SignedIn      *SignedInResponse      `json:"signed_in,omitempty"`
+	SignedIn      *EnrolledResponse      `json:"signed_in,omitempty"`
 	CredentialSet *CredentialSetResponse `json:"credential_set,omitempty"`
 	// RecoveryCode is the recovery code the waiting account's binding
 	// issued, shown once; absent when it issued none.
@@ -531,18 +569,20 @@ type CurrentSessionView struct {
 	AuthTime time.Time `json:"auth_time,omitzero"`
 	// StepUpTime is the last step-up, an authenticator-app code's included;
 	// absent for none. AuthTime is the last full sign-in.
-	StepUpTime       time.Time     `json:"step_up_time,omitzero"`
-	IdleDeadline     time.Time     `json:"idle_deadline"`
-	AbsoluteDeadline time.Time     `json:"absolute_deadline"`
+	StepUpTime   time.Time `json:"step_up_time,omitzero"`
+	IdleDeadline time.Time `json:"idle_deadline"`
+	// AbsoluteDeadline is absent for a session with no fixed end.
+	AbsoluteDeadline time.Time     `json:"absolute_deadline,omitzero"`
 	ID               string        `json:"id"`
 	Method           access.Method `json:"method"`
+	TrustedDevice    bool          `json:"trusted_device"`
 }
 
 // MeResponse is the signed-in user's own view.
 type MeResponse struct {
 	Session     CurrentSessionView `json:"session"`
 	Methods     MethodsView        `json:"methods"`
-	User        UserView           `json:"user"`
+	User        AccountView        `json:"user"`
 	CanLinkOIDC bool               `json:"can_link_oidc"`
 	// SSOOnly is account.Me.SSOOnly: the stored SSO mode keeps this user's
 	// local methods dormant.
@@ -613,15 +653,17 @@ type SessionView struct {
 	// absent for none. AuthTime is the last full sign-in.
 	StepUpTime time.Time `json:"step_up_time,omitzero"`
 	// IdleDeadline and AbsoluteDeadline are access.SessionDeadlines of the
-	// session under the Authenticator's timeouts.
+	// session under the Authenticator's timeouts; AbsoluteDeadline is absent
+	// for a session with no fixed end.
 	IdleDeadline     time.Time     `json:"idle_deadline"`
-	AbsoluteDeadline time.Time     `json:"absolute_deadline"`
+	AbsoluteDeadline time.Time     `json:"absolute_deadline,omitzero"`
 	ID               string        `json:"id"`
 	Label            string        `json:"label,omitempty"`
 	UserAgent        string        `json:"user_agent,omitempty"`
 	LastIP           string        `json:"last_ip,omitempty"`
 	Method           access.Method `json:"method"`
 	Current          bool          `json:"current"`
+	TrustedDevice    bool          `json:"trusted_device"`
 }
 
 // KeyView is one API key, never its secret or hash.
@@ -783,6 +825,19 @@ func keyRights(k *access.Key, counting []string) []RightView {
 	return out
 }
 
+func accountView(app []account.Right, u *access.User) AccountView {
+	return AccountView{
+		ID:               u.ID,
+		Username:         u.Username,
+		DisplayName:      u.DisplayName,
+		Rights:           personRights(app, u),
+		OIDCLinked:       !u.OIDC.IsZero(),
+		Owner:            u.Owner,
+		CreatedAt:        u.CreatedAt,
+		AddressConfirmed: !u.ConfirmedAt.IsZero(),
+	}
+}
+
 func userView(app []account.Right, u *access.User) UserView {
 	return UserView{
 		ID:               u.ID,
@@ -842,7 +897,7 @@ func sessionView(s *access.Session, t access.SessionTimeouts, current string) Se
 	return SessionView{
 		ID: s.ID, Label: s.Label, UserAgent: s.UserAgent, LastIP: s.LastIP, Method: s.AuthMethod,
 		CreatedAt: s.CreatedAt, LastActivity: s.LastActivity, AuthTime: s.AuthTime, StepUpTime: s.StepUpTime,
-		IdleDeadline: idle, AbsoluteDeadline: absolute, Current: s.ID == current,
+		IdleDeadline: idle, AbsoluteDeadline: absolute, Current: s.ID == current, TrustedDevice: s.TrustedDevice,
 	}
 }
 
@@ -924,11 +979,12 @@ func methodsView(m *account.Methods) MethodsView {
 
 func meResponse(app []account.Right, m *account.Me) MeResponse {
 	return MeResponse{
-		User:    userView(app, m.User),
+		User:    accountView(app, m.User),
 		Methods: methodsView(&m.Methods),
 		Session: CurrentSessionView{
 			ID: m.Current.ID, Method: m.Current.Method, AuthTime: m.Current.AuthTime, StepUpTime: m.Current.StepUpTime,
 			IdleDeadline: m.Current.IdleDeadline, AbsoluteDeadline: m.Current.AbsoluteDeadline,
+			TrustedDevice: m.Current.TrustedDevice,
 		},
 		CanLinkOIDC: m.CanLinkOIDC,
 		SSOOnly:     m.SSOOnly,
@@ -947,5 +1003,9 @@ func pendingView(p *account.Pending) *Pending {
 }
 
 func signedInResponse(app []account.Right, s account.SignedIn) SignedInResponse {
-	return SignedInResponse{User: userView(app, s.User), SessionID: s.Session.ID, RecoveryCode: s.RecoveryCode.Reveal(), CloneWarning: s.CloneWarning}
+	return SignedInResponse{User: accountView(app, s.User), SessionID: s.Session.ID}
+}
+
+func passkeySignedInResponse(app []account.Right, s account.SignedIn) PasskeySignedInResponse {
+	return PasskeySignedInResponse{User: accountView(app, s.User), SessionID: s.Session.ID, CloneWarning: s.CloneWarning}
 }

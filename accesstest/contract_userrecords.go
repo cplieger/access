@@ -300,9 +300,9 @@ func (c *contract) ssoMode(t *testing.T) {
 
 // sessionPolicies are three distinct policies rule 27's cases write.
 var sessionPolicies = []account.SessionPolicy{
-	{Timeouts: access.SessionTimeouts{Idle: 30 * time.Minute, Absolute: 24 * time.Hour}, RequireSecondFactor: true},
-	{Timeouts: access.SessionTimeouts{Idle: time.Hour, Absolute: 12 * time.Hour}},
-	{Timeouts: access.SessionTimeouts{Idle: 15 * time.Minute, Absolute: 7 * 24 * time.Hour}, RequireSecondFactor: true},
+	{Timeouts: access.SessionTimeouts{Idle: 30 * time.Minute, TrustedIdle: 24 * time.Hour}, RequireSecondFactor: true},
+	{Timeouts: access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 12 * time.Hour}},
+	{Timeouts: access.SessionTimeouts{Idle: 15 * time.Minute, TrustedIdle: 7 * 24 * time.Hour}, RequireSecondFactor: true},
 }
 
 func readPolicy(t *testing.T, s account.SessionPolicyStore, when string, want account.SessionPolicy, wantSet bool) {

@@ -250,6 +250,8 @@ describe("wire fixtures", () => {
       "FactorRemovalRequest.passkey",
       "PasskeyEndpointsResponse.noCapabilities",
       "PasskeyRegisteredResponse.none",
+      "PasskeySignedInResponse.noWarning",
+      "PasskeyStepOutcome.pending",
       "PasswordChangeRequest.noCurrent",
       "PendingLinkResponse.noCreate",
       "RecoveryCodeIssuedResponse.none",
@@ -259,7 +261,6 @@ describe("wire fixtures", () => {
       "SetupPasswordRequest.noToken",
       "SignInOutcome.credentialSet",
       "SignInOutcome.pending",
-      "SignedInResponse.noCode",
       "TOTPFinishRequest.noCurrent",
     ]);
   });
@@ -268,6 +269,7 @@ describe("wire fixtures", () => {
     expect([...unions].sort()).toEqual([
       "EnrolmentOutcome",
       "FactorRemovalRequest",
+      "PasskeyStepOutcome",
       "RegistrationOutcome",
       "SecondFactorProof",
       "SignInOutcome",

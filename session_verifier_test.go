@@ -64,11 +64,15 @@ func TestSessionVerifierRefusals(t *testing.T) {
 		{name: "unknown cookie", token: "no-such-session", want: ErrSessionNotFound, reason: failreason.SessionUnknown, session: live},
 		{
 			name: "past idle", want: ErrSessionExpired, reason: failreason.SessionExpired,
-			session: Session{ID: "s", CreatedAt: sessionT0.Add(-2 * time.Hour), LastActivity: sessionT0.Add(-time.Hour - time.Nanosecond)},
+			session: Session{ID: "s", CreatedAt: sessionT0.Add(-2 * time.Hour), LastActivity: sessionT0.Add(-DefaultIdleTimeout - time.Nanosecond)},
 		},
 		{
-			name: "past absolute", want: ErrSessionExpired, reason: failreason.SessionExpired,
-			session: Session{ID: "s", CreatedAt: sessionT0.Add(-24*time.Hour - time.Nanosecond), LastActivity: sessionT0},
+			name: "past its fixed end", want: ErrSessionExpired, reason: failreason.SessionExpired,
+			session: Session{ID: "s", CreatedAt: sessionT0.Add(-24*time.Hour - time.Nanosecond), LastActivity: sessionT0, AbsoluteCap: 24 * time.Hour},
+		},
+		{
+			name: "past a trusted device's idle", want: ErrSessionExpired, reason: failreason.SessionExpired,
+			session: Session{ID: "s", CreatedAt: sessionT0.Add(-30 * 24 * time.Hour), LastActivity: sessionT0.Add(-DefaultTrustedIdleTimeout - time.Nanosecond), TrustedDevice: true},
 		},
 		{name: "user disabled", want: ErrSessionNotFound, reason: failreason.AccountDisabled, session: live, disabled: true},
 	} {
@@ -104,7 +108,7 @@ func TestSessionAheadOfClockVerifies(t *testing.T) {
 	t.Parallel()
 	week := 7 * 24 * time.Hour
 	ahead := sessionT0.Add(2 * time.Minute)
-	a, store, clock, token := clockedSession(t, &Session{ID: "s", CreatedAt: ahead, LastActivity: ahead}, Config{IdleTimeout: week, AbsTimeout: week})
+	a, store, clock, token := clockedSession(t, &Session{ID: "s", CreatedAt: ahead, LastActivity: ahead}, Config{IdleTimeout: week, TrustedIdleTimeout: week})
 	stored, _, _ := store.SessionByHash(t.Context(), SessionHash(token))
 	wantIdle, wantAbsolute := SessionDeadlines(stored, a.Timeouts())
 
@@ -215,7 +219,7 @@ func TestDuplicateSessionCookie(t *testing.T) {
 func TestSessionCapsEnforced(t *testing.T) {
 	t.Parallel()
 	week := 7 * 24 * time.Hour
-	cfg := Config{IdleTimeout: week, AbsTimeout: week}
+	cfg := Config{IdleTimeout: week, TrustedIdleTimeout: week}
 	for _, tt := range []struct {
 		name         string
 		lastActivity time.Time
@@ -441,7 +445,7 @@ func (s *fixedSource) Verify(context.Context) sessionrule.Policy {
 }
 
 func (s *fixedSource) Applied() sessionrule.Policy {
-	return sessionrule.Policy{Idle: s.ts.Idle, Absolute: s.ts.Absolute, SecondFactor: s.required != nil && s.required.Load()}
+	return sessionrule.Policy{Idle: s.ts.Idle, TrustedIdle: s.ts.TrustedIdle, SecondFactor: s.required != nil && s.required.Load()}
 }
 
 // TestInstalledPolicyGovernsVerification: the standard's rule 2.4 (a
@@ -451,7 +455,7 @@ func (s *fixedSource) Applied() sessionrule.Policy {
 func TestInstalledPolicyGovernsVerification(t *testing.T) {
 	t.Parallel()
 	a, _, clock, token := clockedSession(t, &Session{ID: "s", CreatedAt: sessionT0, LastActivity: sessionT0, MultiFactor: true}, Config{})
-	src := &fixedSource{ts: SessionTimeouts{Idle: 10 * time.Minute, Absolute: time.Hour}}
+	src := &fixedSource{ts: SessionTimeouts{Idle: 10 * time.Minute, TrustedIdle: time.Hour}}
 	sessionrule.Install(a, src.Verify, src.Applied)
 	if got := a.Timeouts(); got != src.ts {
 		t.Errorf("Timeouts() = %+v, want the installed %+v", got, src.ts)

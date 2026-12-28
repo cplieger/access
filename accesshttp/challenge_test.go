@@ -41,7 +41,7 @@ func TestAuthTreeChallenge(t *testing.T) {
 		challenge(t, rt, request(rt, "", e.cookie(token)), http.StatusUnauthorized, bare)
 	})
 	t.Run("session_expired", func(t *testing.T) {
-		e := newEnv(t, envOptions{authn: func(_ *env, c *access.Config) { c.AbsTimeout = time.Nanosecond }})
+		e := newEnv(t, envOptions{authn: func(_ *env, c *access.Config) { c.IdleTimeout = time.Nanosecond }})
 		e.createUser(t, "alice@home", userRights)
 		rt := e.route(t, "authMe")
 		challenge(t, rt, request(rt, "", e.sessionCookie(t, "alice@home")), http.StatusUnauthorized, bare)
