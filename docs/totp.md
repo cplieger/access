@@ -29,7 +29,7 @@ The Account screen enrols an authenticator app in two calls, because the person 
 1. `BeginTOTP` (`authTOTPBegin`) draws a secret and answers it as an `otpauth://` URI for the QR code, as base32 text to type in, and a ticket. A phone often drops the page while the person is in the authenticator app. So `BeginTOTP` asked again from the same session answers the same secret and ticket, until the enrolment is finished or its ten minutes are over: let the page call it whenever it opens. A user holds one enrolment ticket at a time, so a begin from another session replaces it ([In-flight entries](configuration.md#in-flight-entries)).
 2. `FinishTOTP` (`authTOTPFinish`) takes the ticket and a code from the app, and stores the record.
 
-Inside a pending sign-in, `PendingTOTPBegin` (`authPendingTOTPBegin`) answers the same secret for the same ticket. The ticket stands in the page alone, so a page that is loaded anew has lost it, and a new sign-in draws a new secret. Keep it in `sessionStorage` until the enrolment is finished or refused: it opens nothing by itself, belongs to one tab and ends after ten minutes.
+Inside a pending sign-in, `PendingTOTPBegin` (`authPendingTOTPBegin`) answers the same secret for the same ticket. The ticket stands in the page alone: a page that is loaded anew has lost it, and the person signs in again and gets a new secret.
 
 Enrolling needs a full session signed in within `Rules.RecentAuth`, a secure request and a password on the account. A user with no password gets `ErrPasswordRequired`, answered 403 `auth_forbidden` with reason `totp_needs_password`, because the code is the second factor of a password sign-in. Replacing an existing authenticator app also needs a current code of the old one, sent as `current_code`.
 

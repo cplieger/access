@@ -346,8 +346,8 @@ func TestBeginTOTPOwnEntry(t *testing.T) {
 		if err := finish(t, f, alice, first); err != nil {
 			t.Fatalf("FinishTOTP = %v", err)
 		}
-		if e, err := begin(t, f, alice); err != nil || same(e, first) {
-			t.Errorf("BeginTOTP after the finish = %v, want a new secret", err)
+		if e, err := begin(t, f, alice); err != nil || e.Text.Reveal() == first.Text.Reveal() || e.Ticket.Reveal() == first.Ticket.Reveal() {
+			t.Errorf("BeginTOTP after the finish = %v, want a new secret and ticket", err)
 		}
 	})
 	t.Run("another_browser_gets_its_own", func(t *testing.T) {
@@ -381,8 +381,8 @@ func TestBeginTOTPOwnEntry(t *testing.T) {
 		if err := finish(t, f, alice, first); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Fatalf("FinishTOTP = %v, want access.ErrTokenInvalid", err)
 		}
-		if e, err := begin(t, f, alice); err != nil || same(e, first) {
-			t.Errorf("BeginTOTP after it = %v, want a new secret", err)
+		if e, err := begin(t, f, alice); err != nil || e.Text.Reveal() == first.Text.Reveal() || e.Ticket.Reveal() == first.Ticket.Reveal() {
+			t.Errorf("BeginTOTP after it = %v, want a new secret and ticket", err)
 		}
 	})
 	t.Run("full_refuses_a_newcomer", func(t *testing.T) {

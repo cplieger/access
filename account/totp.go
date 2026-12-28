@@ -118,11 +118,12 @@ func (s *Service) FinishTOTP(ctx context.Context, c Client, p access.Principal, 
 		return Enrolled{}, s.settleProof(ctx, by(As(p)), p, &pr, undrawn.err)
 	}
 	pr.settle(err)
-	if err != nil {
-		return Enrolled{}, err
+	// Refused for good, as when another app was bound meanwhile, it must not be
+	// what the next BeginTOTP answers.
+	if err == nil || errors.Is(err, access.ErrTokenInvalid) {
+		s.pending.drop(in.Ticket.Reveal())
 	}
-	s.pending.drop(in.Ticket.Reveal())
-	return done, nil
+	return done, err
 }
 
 // enrolmentOf is FinishTOTP's checks before any count, for p's user: the

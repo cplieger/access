@@ -8,8 +8,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 `BeginTOTP` and `PendingTOTPBegin` answer the same secret when the same session or the same ticket asks again. Before, each call drew a new one, so somebody whose phone had dropped the page while they scanned the code came back to another code.
 
-1. Let the page call the begin whenever it opens. A button for a new secret has no effect within the ten minutes.
-2. In the first sign-in, keep the pending ticket in `sessionStorage` until the enrolment is finished or refused ([Enrolling from a session](totp.md#enrolling-from-a-session)).
+Let the page call the begin whenever it opens. A button for a new secret has no effect within the ten minutes.
 
 ## At home the first start needs no code
 
