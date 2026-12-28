@@ -62,6 +62,7 @@ type setup struct {
 	bypass        bool // the Authenticator's bypass hook answers true
 	defaultLogger bool // Config.Logger is nil
 	forwarded     bool // the client resolver takes X-Forwarded-For from any peer
+	maxHolds      int  // access.Config.MaxHolds
 }
 
 // audited is one event Config.Audit received, with the request it was
@@ -126,7 +127,7 @@ func newFixture(t *testing.T, s setup) *fixture {
 	f.addKey(t, "key none")
 	f.addKeyOf(t, f.bob, "user key all", rightRead, rightWrite, rightAdmin)
 	logger := slog.New(slog.NewTextHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	cfg := access.Config{Verifier: agentVerifier{}, Logger: logger, Cookie: access.CookieConfig{Name: "accesswire_session"}}
+	cfg := access.Config{Verifier: agentVerifier{}, MaxHolds: s.maxHolds, Logger: logger, Cookie: access.CookieConfig{Name: "accesswire_session"}}
 	if s.bypass {
 		cfg.Bypass = func() bool { return true }
 	}
