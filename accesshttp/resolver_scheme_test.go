@@ -40,7 +40,7 @@ func clientAddr(r *http.Request, res clientResolution) access.ClientAddr {
 	case res.PeerTrusted && res.ForwardingSeen:
 		c.Secure = res.ForwardedHTTPS
 	case res.PeerTrusted: // a neighbour of the proxy, calling for itself
-	case !res.UntrustedForwarding:
+	case !res.UntrustedForwarding && !res.ForwardingSeen:
 		c.Direct = true
 	}
 	return c
@@ -67,27 +67,30 @@ func TestProxySchemeDecidesSecure(t *testing.T) {
 	httpsClient.ForwardedHTTPS = true
 	noClient := clientResolution{IP: proxyPeer, Peer: proxyPeer, PeerTrusted: true, ForwardingSeen: true}
 	neighbour := clientResolution{IP: proxyPeer, Peer: proxyPeer, PeerTrusted: true}
-	untrusted := clientResolution{IP: proxyPeer, Peer: proxyPeer, UntrustedForwarding: true}
+	untrusted := clientResolution{IP: proxyPeer, Peer: proxyPeer, UntrustedForwarding: true, ForwardingSeen: true}
+	schemeOnly := clientResolution{IP: proxyPeer, Peer: proxyPeer, ForwardingSeen: true}
 	direct := clientResolution{IP: clientIP, Peer: clientIP}
 	for _, tc := range []struct {
-		name string
-		tls  bool
-		res  clientResolution
-		want bool
+		name   string
+		tls    bool
+		res    clientResolution
+		want   bool
+		direct bool
 	}{
-		{"http_client_tls_upstream", true, trusted, false},
-		{"https_client_plain_upstream", false, httpsClient, true},
-		{"https_client_tls_upstream", true, httpsClient, true},
-		{"no_client_http_tls_upstream", true, noClient, false},
-		{"no_scheme_tls_upstream", true, trusted, false},
-		{"scheme_list_tls_upstream", true, trusted, false},
-		{"two_fields_tls_upstream", true, trusted, false},
-		{"neighbour_over_tls", true, neighbour, true},
-		{"neighbour_plain", false, neighbour, false},
-		{"untrusted_peer_over_tls", true, untrusted, true},
-		{"untrusted_peer_plain", false, untrusted, false},
-		{"direct_tls", true, direct, true},
-		{"direct_plain", false, direct, false},
+		{"http_client_tls_upstream", true, trusted, false, false},
+		{"https_client_plain_upstream", false, httpsClient, true, false},
+		{"https_client_tls_upstream", true, httpsClient, true, false},
+		{"no_client_http_tls_upstream", true, noClient, false, false},
+		{"no_scheme_tls_upstream", true, trusted, false, false},
+		{"scheme_list_tls_upstream", true, trusted, false, false},
+		{"two_fields_tls_upstream", true, trusted, false, false},
+		{"neighbour_over_tls", true, neighbour, true, false},
+		{"neighbour_plain", false, neighbour, false, false},
+		{"untrusted_peer_over_tls", true, untrusted, true, false},
+		{"untrusted_peer_plain", false, untrusted, false, false},
+		{"untrusted_scheme_alone_over_tls", true, schemeOnly, true, false},
+		{"direct_tls", true, direct, true, true},
+		{"direct_plain", false, direct, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -95,8 +98,9 @@ func TestProxySchemeDecidesSecure(t *testing.T) {
 			if tc.tls {
 				r.TLS = &tls.ConnectionState{}
 			}
-			if got := clientAddr(r, tc.res).Secure; got != tc.want {
-				t.Errorf("Secure for %+v (TLS to the app %t) = %t, want %t", tc.res, tc.tls, got, tc.want)
+			got := clientAddr(r, tc.res)
+			if got.Secure != tc.want || got.Direct != tc.direct {
+				t.Errorf("%+v (TLS to the app %t): Secure %t, Direct %t; want %t, %t", tc.res, tc.tls, got.Secure, got.Direct, tc.want, tc.direct)
 			}
 		})
 	}

@@ -47,7 +47,7 @@ The `Verifier` runs after the session cookie and before the API-key verifier, wh
 
 `Authenticator.ResolveClient(r)` asks your resolver once and returns `r` carrying the answer, with the answer. Every reader of that request, or of one derived from its context, gets the same answer: `Authenticator.ClientAddr`, `Authenticate` and each verifier, the rate limiter, each session's last IP and the audit events. The gate and each `accesshttp` route call it on entry, so your resolver runs once per request there, and a resolver over a trusted-proxy list you reload at runtime cannot answer two ways for one request. Middleware of yours that reads the client address calls `ResolveClient` first and passes on the request it returns. On a request `ResolveClient` did not return, each `ClientAddr` and `Authenticate` call asks your resolver again.
 
-With the `github.com/cplieger/go/httpserver` resolver, v3.0.0-dev.75 or later, map its `ClientResolution` in one function:
+With the `github.com/cplieger/go/httpserver/v3` resolver, v3.0.0-dev.75 or later, map its `ClientResolution` in one function:
 
 ```go
 func clientAddr(r *http.Request, res httpserver.ClientResolution) access.ClientAddr {
@@ -58,7 +58,7 @@ func clientAddr(r *http.Request, res httpserver.ClientResolution) access.ClientA
 	case res.PeerTrusted && res.ForwardingSeen:
 		c.Secure = res.ForwardedHTTPS
 	case res.PeerTrusted: // a neighbour of the proxy, calling for itself
-	case !res.UntrustedForwarding:
+	case !res.UntrustedForwarding && !res.ForwardingSeen:
 		c.Direct = true
 	}
 	return c
