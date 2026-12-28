@@ -425,6 +425,33 @@ func TestWhoFollowsTheLogMeetsARestore(t *testing.T) {
 	}
 }
 
+// TestRestoreBesideADamagedFile: the file of today has lost the row that counts
+// the log. It is completed, and counts on from the entries it has.
+func TestRestoreBesideADamagedFile(t *testing.T) {
+	s, ctx := newStore(t), t.Context()
+	person(t, s, "alice", nil, true)
+	d, p := db(t, s)
+	file := filepath.Join(t.TempDir(), "backup.db")
+	check(t, d.Backup(ctx, file))
+	before, err := accesstest.Direct(s).LogHead(ctx)
+	check(t, err)
+	check(t, d.Save(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error {
+		_, err := tx.ExecContext(ctx, "delete from access_log_head")
+		return err
+	}))
+	check(t, p.set.Close(ctx))
+	check(t, sqlitestore.Restore(ctx, p.cfg, sqlitestore.Restoring{File: "app", Backup: file}))
+	now := accesstest.Direct(open(t, p.cfg, sqlitestore.Open))
+	head, err := now.LogHead(ctx)
+	if err != nil || head.Seq != before.Seq || head.History == before.History {
+		t.Errorf("LogHead = (%+v, %v), want a new history that counts on from %d", head, err, before.Seq)
+	}
+	e := account.LogEntry{At: time.Now(), Class: account.LogClassChange, Event: account.Event{Kind: account.EventUserCreated, At: time.Now()}}
+	if err := now.AppendLog(ctx, &e); err != nil || e.Event.Seq != before.Seq+1 {
+		t.Errorf("the next entry = (%d, %v), want %d", e.Event.Seq, err, before.Seq+1)
+	}
+}
+
 // TestRestoreOfAFileWithoutItsRows: a prepared file lacks the rows of which
 // there is one each. The app works on.
 func TestRestoreOfAFileWithoutItsRows(t *testing.T) {

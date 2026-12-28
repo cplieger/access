@@ -654,6 +654,7 @@ func (c *contract) deleteUserKeeps(t *testing.T) {
 func (c *contract) listNeverWaits(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
 	committed := mustAppend(t, s, logEntry(account.LogClassChange, epoch))
+	was := head(t, s)
 	written, release, result := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go func() {
 		result <- s.Update(ctx, func(tx account.Tx) error {
@@ -672,7 +673,7 @@ func (c *contract) listNeverWaits(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the Update callback never appended its entry")
 	}
-	logReadsBeforeCommit(t, s, committed)
+	logReadsBeforeCommit(t, s, committed, was)
 	releaseOnce()
 	if err := <-result; err != nil {
 		t.Fatalf("Update: %v", err)
@@ -681,7 +682,7 @@ func (c *contract) listNeverWaits(t *testing.T) {
 
 // logReadsBeforeCommit requires ListLog and LogStats to return, within
 // 1 s, the log holding only committed while an Update is in progress.
-func logReadsBeforeCommit(t *testing.T, s DirectStore, committed uint64) {
+func logReadsBeforeCommit(t *testing.T, s DirectStore, committed uint64, was account.LogHead) {
 	t.Helper()
 	ctx := t.Context()
 	reads := map[string]func() error{
@@ -698,8 +699,8 @@ func logReadsBeforeCommit(t *testing.T, s DirectStore, committed uint64) {
 			return nil
 		},
 		"LogHead": func() error {
-			if got, err := s.LogHead(ctx); err != nil || got.Seq != committed {
-				return fmt.Errorf("= (%+v, %v), want the committed %d", got, err, committed)
+			if got, err := s.LogHead(ctx); err != nil || got != was {
+				return fmt.Errorf("= (%+v, %v), want the committed %+v", got, err, was)
 			}
 			return nil
 		},

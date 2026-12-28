@@ -52,19 +52,32 @@ func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	return logRestored(ctx, tx)
 }
 
-// logRestored writes that an older state of the accounts came back, under a
-// new history: nobody knows how far the log had come since. A prepared file
-// may lack the rows of which there is one each, or name the last number there
-// is, after which nothing could be written: 1<<52 is the most it gets.
-func logRestored(ctx context.Context, t *sqlitestore.Tx) error {
+// completed gives tx the rows of which there is one each, where a damaged or a
+// prepared file lacks them: without them no setting is kept, and nothing that
+// is logged can be written. A new head counts on from the entries there are.
+func completed(ctx context.Context, tx *sqlitestore.Tx) error {
 	for _, q := range []string{
 		"insert into access_settings(id) values(1) on conflict do nothing",
-		"insert into access_log_head values(1, lower(hex(randomblob(16))), '', 0) on conflict do nothing",
-		"update access_log_head set history = lower(hex(randomblob(16))), seq = max(0, min(seq, 1 << 52))",
+		`insert into access_log_head select 1, lower(hex(randomblob(16))), lower(hex(randomblob(16))), coalesce(max(seq), 0)
+			from access_log where true on conflict do nothing`,
 	} {
-		if _, err := t.ExecContext(ctx, q); err != nil {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// logRestored writes that an older state of the accounts came back, under a
+// new history: nobody knows how far the log had come since. A prepared file
+// may name the last number there is, after which nothing could be written:
+// 1<<52 is the most it gets.
+func logRestored(ctx context.Context, t *sqlitestore.Tx) error {
+	if err := completed(ctx, t); err != nil {
+		return err
+	}
+	if _, err := t.ExecContext(ctx, "update access_log_head set history = lower(hex(randomblob(16))), seq = max(0, min(seq, 1 << 52))"); err != nil {
+		return err
 	}
 	now := time.Now()
 	return (&tx{t}).AppendLog(ctx, &account.LogEntry{At: now, Class: account.LogClassChange, Event: account.Event{
@@ -118,7 +131,7 @@ func takeOver(ctx context.Context, today, tx *sqlitestore.Tx) error {
 			return err
 		}
 	}
-	return nil
+	return completed(ctx, tx)
 }
 
 // copyRows copies a table of today into tx. With a clause that ends in "set "
