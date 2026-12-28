@@ -36,7 +36,7 @@ func TestRouteAuthSessionRenew(t *testing.T) {
 		t.Helper()
 		w := do(e.route(t, "authSessionRenew"), e.post(t, "authSessionRenew", "", cookie))
 		var got SessionRenewedResponse
-		if err := json.Unmarshal(w.Body.Bytes(), &got); w.Code != http.StatusOK || err != nil || got.NextMS <= 0 || got.NextMS > time.Hour.Milliseconds() {
+		if err := json.Unmarshal(w.Body.Bytes(), &got); w.Code != http.StatusOK || err != nil || got.NextMS <= 0 || int64(got.NextMS) > time.Hour.Milliseconds() {
 			t.Fatalf("authSessionRenew = %d %s, want 200 with the time until the next", w.Code, w.Body)
 		}
 		set = w.Result().Cookies()
