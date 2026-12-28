@@ -70,9 +70,13 @@ func (g *Guard) hold(ad *admission) httpwire.Admission {
 	switch {
 	case errors.Is(err, errRightGone):
 		e = access.RightRequired(ad.row.Gate.Right, err)
-	case !mapped || e.Code == access.CodeAccountsUnavailable || e.Code == access.CodeHeldLimit: // ended while it registered, or no place left: the client asks again
+	case !mapped || e.Code == access.CodeAccountsUnavailable || e.Code == access.CodeHeldLimit: // the client asks again
+		if ctx := ad.r.Context(); mapped && ctx.Err() == nil {
+			g.log().WarnContext(ctx, "accesswire: a call that holds its connection was refused", "code", e.Code, "err_class", fmt.Sprintf("%T", err))
+		}
 		return httpwire.Unknown()
 	}
+	refuseAdmitted(x, e)
 	h := http.Header{}
 	g.authn.Challenge(h, e)
 	return httpwire.Refuse(ad.admitted, wireError(&e), h.Get("WWW-Authenticate"))

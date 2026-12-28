@@ -5,12 +5,16 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/gate"
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
@@ -134,6 +138,103 @@ func TestHoldEndsWithItsCaller(t *testing.T) {
 	}
 }
 
+// changing is a store that runs change once, when the next read of a user has
+// its answer: between the gate's reading of a caller and the hold's.
+type changing struct {
+	accesstest.DirectStore
+	change atomic.Pointer[func()]
+	fails  atomic.Bool
+}
+
+func (s *changing) UserByID(ctx context.Context, id int64) (*access.User, bool, error) {
+	u, found, err := s.DirectStore.UserByID(ctx, id)
+	if change := s.change.Swap(nil); change != nil {
+		(*change)()
+	}
+	return u, found, err
+}
+
+func (s *changing) SessionByHash(ctx context.Context, h access.Hash) (*access.Session, bool, error) {
+	if s.fails.Load() {
+		return nil, false, errors.New("the disk is gone")
+	}
+	return s.DirectStore.SessionByHash(ctx, h)
+}
+
+// TestHoldReadsItsCallerAgain: a caller who loses what let them in between the
+// gate's reading and the hold's opens nothing, and the refusal is recorded.
+func TestHoldReadsItsCallerAgain(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		take      func(ctx context.Context, f *fixture, s *changing, admin, user access.Principal) error
+		code      errcode.Code
+		challenge string
+		event     string // the Reason of the one gate.forbidden event; "" for none
+		log       string
+		status    int
+	}{
+		"right_taken": {
+			status: http.StatusForbidden, code: access.CodeRightRequired, challenge: `scope="read"`, event: "right_required",
+			take: func(ctx context.Context, f *fixture, _ *changing, admin, _ access.Principal) error {
+				_, err := f.accounts.UpdateUser(ctx, admin, f.bob, account.UserChange{Rights: &[]string{rightWrite}})
+				return err
+			},
+		},
+		"session_revoked": {
+			status: http.StatusUnauthorized, code: access.CodeSessionExpired, challenge: "Bearer realm=", event: "session_expired",
+			take: func(ctx context.Context, f *fixture, _ *changing, _, user access.Principal) error {
+				return f.accounts.RevokeSession(ctx, user, f.sessions["user"])
+			},
+		},
+		"store_fails": {
+			status: http.StatusServiceUnavailable, code: access.CodeAccountsUnavailable, log: "code=accounts_unavailable",
+			take: func(_ context.Context, _ *fixture, s *changing, _, _ access.Principal) error {
+				s.fails.Store(true)
+				return nil
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			store := &changing{DirectStore: accesstest.Direct(accesstest.NewMemStore())}
+			f := newFixture(t, setup{store: store})
+			w := watch(t, f)
+			admin, user := principalOf(t, f, "admin"), principalOf(t, f, "user")
+			store.change.Store(new(func() {
+				if err := tc.take(t.Context(), f, store, admin, user); err != nil {
+					t.Error(err)
+				}
+			}))
+			ran, rec, _ := w.open(t, f, credentialNamed("user"))
+			if ran != nil {
+				close(w.stop)
+				t.Fatal("the call ran")
+			}
+			if rec.Code != tc.status || !strings.Contains(rec.Body.String(), `"`+string(tc.code)+`"`) {
+				t.Errorf("the answer = %d %s, want %d %s", rec.Code, rec.Body, tc.status, tc.code)
+			}
+			if got := rec.Header().Get("WWW-Authenticate"); (got == "") != (tc.challenge == "") || !strings.Contains(got, tc.challenge) {
+				t.Errorf("the challenge = %q, want %q in it", got, tc.challenge)
+			}
+			switch {
+			case tc.event == "":
+				if len(f.audits) != 0 {
+					t.Errorf("Config.Audit got %+v, want none", f.audits)
+				}
+			case len(f.audits) != 1:
+				t.Errorf("Config.Audit got %+v, want one event", f.audits)
+			default:
+				if a := f.audits[0]; a.event.Kind != gate.KindForbidden || a.event.Reason != tc.event || a.event.SessionID != f.sessions["user"] || a.path != "/api/items/watch" {
+					t.Errorf("Config.Audit got %+v for %s, want %s of the session for the row", a.event, a.path, tc.event)
+				}
+			}
+			if !f.logs.contains(tc.log) {
+				t.Errorf("the log lacks %q: %s", tc.log, f.logs)
+			}
+		})
+	}
+}
+
 // TestHoldTakesAPlace: a session has so many places, and a call gives its own
 // back when it returns.
 func TestHoldTakesAPlace(t *testing.T) {
@@ -146,6 +247,9 @@ func TestHoldTakesAPlace(t *testing.T) {
 	}
 	if ran, rec, _ := w.open(t, f, credentialNamed("user")); ran != nil || rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" {
 		t.Errorf("a second call with one place taken = %d %s, want 503 and when to try again", rec.Code, rec.Body)
+	}
+	if !f.logs.contains("code=held_limit") {
+		t.Errorf("the log does not say that the places are taken: %s", f.logs)
 	}
 	w.stop <- struct{}{}
 	<-done

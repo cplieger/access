@@ -59,10 +59,11 @@ func (agentVerifier) Verify(_ context.Context, r *http.Request) (access.Principa
 type setup struct {
 	rules         func() account.Rules
 	edit          func(*account.Config)
-	bypass        bool // the Authenticator's bypass hook answers true
-	defaultLogger bool // Config.Logger is nil
-	forwarded     bool // the client resolver takes X-Forwarded-For from any peer
-	maxHolds      int  // access.Config.MaxHolds
+	bypass        bool                   // the Authenticator's bypass hook answers true
+	defaultLogger bool                   // Config.Logger is nil
+	forwarded     bool                   // the client resolver takes X-Forwarded-For from any peer
+	maxHolds      int                    // access.Config.MaxHolds
+	store         accesstest.DirectStore // nil for a MemStore
 }
 
 // audited is one event Config.Audit received, with the request it was
@@ -107,7 +108,10 @@ type fixture struct {
 func newFixture(t *testing.T, s setup) *fixture {
 	t.Helper()
 	ctx := t.Context()
-	f := &fixture{store: accesstest.Direct(accesstest.NewMemStore()), logs: &syncBuffer{}, tokens: map[string]string{}, sessions: map[string]string{}, keys: map[string]int64{}}
+	if s.store == nil {
+		s.store = accesstest.Direct(accesstest.NewMemStore())
+	}
+	f := &fixture{store: s.store, logs: &syncBuffer{}, tokens: map[string]string{}, sessions: map[string]string{}, keys: map[string]int64{}}
 	alice := &access.User{Username: "alice", Owner: true, Enabled: true}
 	bob := &access.User{Username: "bob", Rights: []string{rightRead}, Enabled: true}
 	for _, u := range []*access.User{alice, bob} {
