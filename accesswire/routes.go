@@ -163,6 +163,9 @@ func endpoint(d *accesshttp.Descriptor, prefix string) httpwire.Endpoint {
 	if d.Array {
 		ep.Response = reflect.SliceOf(d.Response)
 	}
+	if t := responses[d.Response]; t != nil {
+		ep.Response = t
+	}
 	switch ceremony := len(d.RequestHeaders) > 0; {
 	case ceremony && d.TrustsDevice:
 		ep.Headers = reflect.TypeFor[ceremonyTrustHeaders]()

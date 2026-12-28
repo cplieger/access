@@ -11,12 +11,6 @@ import (
 // to httpwire. access's own handlers read them, so nothing decodes into them:
 // a test holds each to the type accesshttp declares.
 
-// number is a stored item's number, a positive decimal. access's handlers take
-// any int64; no store gives a number a browser could not hold exactly.
-type number int64
-
-func (number) Range() (lo, hi int64) { return 1, 1<<53 - 1 }
-
 // pageLimit is the entries of one page of the security log.
 type pageLimit int64
 
@@ -27,9 +21,6 @@ type hexID string
 
 func (hexID) Bytes() (lo, hi int) { return 32, 32 }
 
-// Pattern is the ID's form.
-func (hexID) Pattern() string { return "^[0-9a-f]{32}$" }
-
 // ceremonyID names the begun ceremony a passkey finish completes.
 type ceremonyID string
 
@@ -39,14 +30,6 @@ func (ceremonyID) Bytes() (lo, hi int) { return 1, 4096 }
 type providerText string
 
 func (providerText) Bytes() (lo, hi int) { return 0, 8192 }
-
-type ssoMode string
-
-func (ssoMode) Bytes() (lo, hi int) { return 0, 32 }
-
-func (ssoMode) Values() []string {
-	return []string{string(account.SSONameAlongside), string(account.SSONameForLinked), string(account.SSONameOnly)}
-}
 
 // eventKind is a kind of the security log, access's own or the app's.
 type eventKind string
@@ -59,7 +42,7 @@ func (eventKinds) Count() (lo, hi int) { return 0, 128 }
 
 type (
 	numberParams struct {
-		ID number `json:"id"`
+		ID accesshttp.Number `json:"id"`
 	}
 	hexParams struct {
 		ID hexID `json:"id"`
@@ -80,20 +63,20 @@ type (
 		Error providerText `json:"error,omitempty"`
 	}
 	usersQuery struct {
-		Key number `json:"key,omitempty"`
+		Key accesshttp.Number `json:"key,omitempty"`
 	}
 	readinessQuery struct {
-		Mode ssoMode `json:"mode"`
+		Mode account.SSOModeName `json:"mode"`
 	}
 	securityLogQuery struct {
-		Kinds       eventKinds `json:"kinds,omitempty"`
-		User        number     `json:"user,omitempty"`
-		Actor       number     `json:"actor,omitempty"`
-		ActorKey    number     `json:"actor_key,omitempty"`
-		After       number     `json:"after,omitempty"`
-		Before      number     `json:"before,omitempty"`
-		Limit       pageLimit  `json:"limit,omitempty"`
-		OldestFirst bool       `json:"oldest_first,omitempty"`
+		Kinds       eventKinds        `json:"kinds,omitempty"`
+		User        accesshttp.Number `json:"user,omitempty"`
+		Actor       accesshttp.Number `json:"actor,omitempty"`
+		ActorKey    accesshttp.Number `json:"actor_key,omitempty"`
+		After       accesshttp.Number `json:"after,omitempty"`
+		Before      accesshttp.Number `json:"before,omitempty"`
+		Limit       pageLimit         `json:"limit,omitempty"`
+		OldestFirst bool              `json:"oldest_first,omitempty"`
 	}
 )
 
@@ -103,4 +86,33 @@ var queries = map[reflect.Type]reflect.Type{
 	reflect.TypeFor[accesshttp.AdminUsersQuery]():       reflect.TypeFor[usersQuery](),
 	reflect.TypeFor[accesshttp.SSOReadinessQuery]():     reflect.TypeFor[readinessQuery](),
 	reflect.TypeFor[accesshttp.AdminSecurityLogQuery](): reflect.TypeFor[securityLogQuery](),
+}
+
+// PasskeySignals is what the browser's Signal API is told about a person's
+// passkeys (WebAuthn L3 §5.1.10). It describes accesshttp.Signals, which
+// crosses as access wrote it.
+type PasskeySignals struct {
+	CurrentUserDetails     PasskeySignalUser     `json:"currentUserDetails"`
+	AllAcceptedCredentials PasskeySignalAccepted `json:"allAcceptedCredentials"`
+}
+
+// PasskeySignalUser are the names a passkey shows.
+type PasskeySignalUser struct {
+	RPID        string `json:"rpId"`
+	UserID      string `json:"userId"`
+	Name        string `json:"name"`
+	DisplayName string `json:"displayName"`
+}
+
+// PasskeySignalAccepted are the passkeys the app still takes.
+type PasskeySignalAccepted struct {
+	RPID                     string   `json:"rpId"`
+	UserID                   string   `json:"userId"`
+	AllAcceptedCredentialIDs []string `json:"allAcceptedCredentialIds"`
+}
+
+// responses is the description of each answer whose Go type says nothing of
+// its members.
+var responses = map[reflect.Type]reflect.Type{
+	reflect.TypeFor[accesshttp.Signals](): reflect.TypeFor[PasskeySignals](),
 }
