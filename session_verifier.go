@@ -260,7 +260,7 @@ func sessionPrincipal(sess *Session, user *User, ts SessionTimeouts) Principal {
 		TrustedDevice:    sess.TrustedDevice,
 		IdleDeadline:     idle,
 		AbsoluteDeadline: absolute,
-		RenewAfter:       laterOf(sess.CreatedAt, sess.RenewedAt).Add(renewAge),
+		RenewAfter:       sess.RenewAfter(),
 		credential:       sess.Proof(),
 		source:           sourceSession,
 	}

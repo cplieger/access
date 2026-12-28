@@ -356,6 +356,11 @@ func (v vanishing) RevokeSession(ctx context.Context, p access.Principal, id str
 	return v.accountAPI.RevokeSession(ctx, p, id)
 }
 
+func (v vanishing) RenewSession(ctx context.Context, p access.Principal) (account.Issued, error) {
+	v.drop(ctx, p)
+	return v.accountAPI.RenewSession(ctx, p)
+}
+
 func (v vanishing) RevokeOtherSessions(ctx context.Context, p access.Principal) error {
 	v.drop(ctx, p)
 	return v.accountAPI.RevokeOtherSessions(ctx, p)

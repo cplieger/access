@@ -209,7 +209,7 @@ func fixtures() []fixture {
 		{name: "PendingLinkResponse.noCreate", absent: "suggested_username", value: PendingLinkResponse{Attempt: goldenAttempt, Issuer: "https://idp.example.com", UsernameHint: "alice@home"}},
 		{name: "MeResponse", value: MeResponse{
 			User: goldenAccount(), Methods: goldenMethods(), CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true,
-			Session: CurrentSessionView{ID: "s1", Method: access.MethodPasskey, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenTime, AbsoluteDeadline: goldenLater, TrustedDevice: true},
+			Session: CurrentSessionView{ID: "s1", Method: access.MethodPasskey, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenTime, AbsoluteDeadline: goldenLater, RenewAfter: goldenLater, TrustedDevice: true},
 		}},
 		{name: "PasskeyView", value: PasskeyView{
 			ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: goldenTime, LastUsedAt: goldenLater,

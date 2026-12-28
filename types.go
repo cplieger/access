@@ -150,6 +150,12 @@ type Session struct {
 	RenewedFrom   Hash `json:"-"`
 }
 
+// RenewAfter is when s's cookie is old enough for another: an hour after the
+// sign-in or its last change.
+func (s *Session) RenewAfter() time.Time {
+	return laterOf(s.CreatedAt, s.RenewedAt).Add(renewAge)
+}
+
 // Proof names the sign-in, step-up or other rotation s goes on from: it is the
 // hash of the token that gave, and stays when the cookie changes for its age.
 func (s *Session) Proof() Hash {

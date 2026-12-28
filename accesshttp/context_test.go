@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
@@ -134,6 +135,11 @@ func passthroughCases() []passthroughCase {
 		{name: "invite_accept", route: "authInviteAcceptPassword", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			body := inviteBody(t, e.invite(t), testPassword)
 			return serve(t, e, "authInviteAcceptPassword", e.post(t, "authInviteAcceptPassword", body))
+		}},
+		{name: "session_renew", route: "authSessionRenew", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
+			cookie := e.aliceSession(t)
+			e.age(t, cookie, 2*time.Hour)
+			return serve(t, e, "authSessionRenew", e.post(t, "authSessionRenew", "", cookie))
 		}},
 		{name: "step_up_password", route: "authStepUpPassword", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			cookie := e.aliceSession(t)

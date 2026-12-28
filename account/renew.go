@@ -34,35 +34,35 @@ func (s *Service) RenewSession(ctx context.Context, p access.Principal) (Issued,
 	err := s.update(ctx, func(tx Tx) error {
 		out = Issued{}
 		_, sess, err := s.ownSessionIn(ctx, tx, p)
-		if err != nil {
+		if err != nil || !renewalDue(sess, p, s.now()) {
 			return err
-		}
-		now := s.now()
-		lost := !sess.PreviousHash.IsZero() && sess.PreviousUntil.IsZero()
-		switch {
-		case lost && now.Sub(sess.RenewedAt) >= renewPause && p.OverPrevious():
-		case lost || now.Before(p.RenewAfter):
-			return nil
 		}
 		token, hash := access.GenerateSessionToken()
 		next := *sess
-		if !lost { // else the browser still holds the one before
+		if !lostRenewal(sess) { // else the browser still holds the one before
 			next.PreviousHash = sess.TokenHash
 		}
-		if next.RenewedFrom.IsZero() {
-			next.RenewedFrom = sess.TokenHash
-		}
-		next.TokenHash, next.PreviousUntil, next.RenewedAt = hash, time.Time{}, now
-		if err := tx.RotateSession(ctx, Rotation{ID: next.ID, UserID: next.UserID, ExpectHash: sess.TokenHash, Next: next}); err != nil {
-			return err
-		}
+		next.TokenHash, next.PreviousUntil, next.RenewedAt, next.RenewedFrom = hash, time.Time{}, s.now(), sess.Proof()
 		out = Issued{Token: token, Session: next}
-		return nil
+		return tx.RotateSession(ctx, Rotation{ID: next.ID, UserID: next.UserID, ExpectHash: sess.TokenHash, Next: next})
 	})
 	if err != nil {
 		return Issued{}, err
 	}
 	return out, nil
+}
+
+// lostRenewal reports whether nobody used the cookie sess changed to.
+func lostRenewal(sess *access.Session) bool {
+	return !sess.PreviousHash.IsZero() && sess.PreviousUntil.IsZero()
+}
+
+// renewalDue reports whether p's request gives sess another cookie at now.
+func renewalDue(sess *access.Session, p access.Principal, now time.Time) bool {
+	if lostRenewal(sess) {
+		return p.OverPrevious() && now.Sub(sess.RenewedAt) >= renewPause
+	}
+	return !now.Before(sess.RenewAfter())
 }
 
 // endOldCookie ends the session a replaced cookie came back for.

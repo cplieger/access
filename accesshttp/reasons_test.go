@@ -2,6 +2,7 @@ package accesshttp
 
 import (
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/go/errcode"
 )
 
@@ -33,7 +35,7 @@ var wantOwnReasons = []string{
 	// Proofs and second factors.
 	"second_factor_proof_required", "last_second_factor", "second_factor_held", "totp_needs_password",
 	"enable_without_second_factor",
-	"full_sign_in",
+	"full_sign_in", "old_cookie",
 	"oidc_assurance", "oidc_multi_factor_unset",
 }
 
@@ -45,6 +47,7 @@ func wireReasons(t *testing.T) []string {
 	errs := []error{
 		access.ErrMixedCredentials,
 		access.RequireRecentFullAuth(access.Principal{Secure: true}, time.Minute, time.Now()),
+		failreason.Wrap(fmt.Errorf("%w: %w", access.ErrUnauthenticated, access.ErrSessionNotFound), failreason.OldCookie),
 	}
 	errs = append(errs, requestReasonErrors(t)...)
 	for _, row := range sentinelCodes {

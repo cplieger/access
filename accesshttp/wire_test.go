@@ -147,11 +147,11 @@ func TestViewsCarryEveryField(t *testing.T) {
 	at := func(h int) time.Time { return created.Add(time.Duration(h) * time.Hour) }
 	me := account.Me{
 		User: user, Methods: methods, CanLinkOIDC: true, SSOOnly: true, SingleUser: true,
-		Current: account.CurrentSession{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), StepUpTime: at(4), IdleDeadline: at(2), AbsoluteDeadline: at(3), TrustedDevice: true},
+		Current: account.CurrentSession{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), StepUpTime: at(4), IdleDeadline: at(2), AbsoluteDeadline: at(3), RenewAfter: at(5), TrustedDevice: true},
 	}
 	wantMe := MeResponse{
 		User: wantAccount, Methods: wantMethods, CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true,
-		Session: CurrentSessionView{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), StepUpTime: at(4), IdleDeadline: at(2), AbsoluteDeadline: at(3), TrustedDevice: true},
+		Session: CurrentSessionView{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), StepUpTime: at(4), IdleDeadline: at(2), AbsoluteDeadline: at(3), RenewAfter: at(5), TrustedDevice: true},
 	}
 	wantSignedIn := SignedInResponse{User: wantAccount, SessionID: "sess"}
 	wantPasskeySignedIn := PasskeySignedInResponse{User: wantAccount, SessionID: "sess", CloneWarning: true}

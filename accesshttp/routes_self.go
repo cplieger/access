@@ -282,6 +282,20 @@ func serveKeyRights(h *Handler, c *call) error {
 	return nil
 }
 
+// serveSessionRenew sets the new cookie when the session got one; the browser
+// keeps the one it has otherwise.
+func serveSessionRenew(h *Handler, c *call) error {
+	is, err := h.acct.RenewSession(c.r.Context(), c.p)
+	if err != nil {
+		return err
+	}
+	if !is.Token.IsZero() {
+		h.setIssued(c.w, is)
+	}
+	c.done()
+	return nil
+}
+
 func serveKeyPause(h *Handler, c *call) error {
 	if err := h.acct.PauseAPIKey(c.r.Context(), c.p, c.id); err != nil {
 		return err

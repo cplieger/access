@@ -55,7 +55,7 @@ type SessionStore interface {
 	// SettleSession sets PreviousUntil to until on the session ref names,
 	// while its TokenHash equals tokenHash, it has a PreviousHash and its
 	// PreviousUntil is zero, atomically; otherwise it writes nothing and
-	// returns nil (rule 19).
+	// returns nil (rule 29).
 	SettleSession(ctx context.Context, ref access.SessionRef, tokenHash access.Hash, until time.Time) error
 	UpdateSessionLabel(ctx context.Context, ref access.SessionRef, label string) error
 	DeleteSession(ctx context.Context, ref access.SessionRef) error

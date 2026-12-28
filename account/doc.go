@@ -72,7 +72,8 @@
 //  4. Uniqueness. Username ([ErrUsernameTaken]); a non-zero OIDCIdentity
 //     ([ErrOIDCIdentityTaken]); WebAuthnHandle; credential ID across all
 //     users ([ErrDuplicateCredential]); key hash, a KeyHash and a non-zero
-//     PreviousHash sharing one index (rule 23); session hash and session
+//     PreviousHash sharing one index (rule 23); a session's hash, a TokenHash
+//     and a non-zero PreviousHash sharing one index (rule 29), and session
 //     ID; token hash and token ID. Two hashes are the same key exactly when
 //     Hash.Equal holds, and a hash read back is Equal to the one written.
 //  5. Atomicity. RotateSession and ConsumeOneTimeToken
@@ -326,4 +327,13 @@
 //     an Update (rule 16). Every write through its tx returns an error and
 //     changes nothing, also when the callback then returns nil. View
 //     returns the callback's error so errors.Is and errors.As match it.
+//  29. A session's cookies. SessionByHash finds a session by its TokenHash or
+//     by its non-zero PreviousHash, and either reads the one current record,
+//     as SessionByID does, which finds it by its ID and its user. No two
+//     sessions share a hash of either kind. A rotation that writes neither of
+//     the two stored hashes takes them out of the index, and a delete removes
+//     both. SettleSession writes PreviousUntil once: a second call, one with
+//     another hash than the TokenHash, one for a session with no PreviousHash
+//     and one whose ref names nothing write nothing and return nil. It decides
+//     and writes in one atomic step.
 package account

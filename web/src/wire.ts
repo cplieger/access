@@ -934,6 +934,8 @@ export interface CurrentSessionView {
   readonly idle_deadline: string;
   /** Absent for a session with no fixed end. */
   readonly absolute_deadline?: string;
+  /** When the page asks for another cookie, once somebody uses it: renewOnUse does it. */
+  readonly renew_after: string;
   readonly trusted_device: boolean;
 }
 export const parseCurrentSessionView: Validator<CurrentSessionView> = object({
@@ -943,6 +945,7 @@ export const parseCurrentSessionView: Validator<CurrentSessionView> = object({
   step_up_time: opt(time),
   idle_deadline: req(time),
   absolute_deadline: opt(time),
+  renew_after: req(time),
   trusted_device: req(bool),
 });
 
@@ -1307,6 +1310,7 @@ export const AUDIT_KINDS = [
   "authSessions.failure",
   "authSessionRename.failure",
   "authSessionRevoke.failure",
+  "authSessionRenew.failure",
   "authSessionsRevokeOthers.failure",
   "authKeys.failure",
   "authKeyCreate.failure",
@@ -1545,6 +1549,7 @@ export const REASONS = [
   "totp_needs_password",
   "enable_without_second_factor",
   "full_sign_in",
+  "old_cookie",
   "oidc_assurance",
   "oidc_multi_factor_unset",
   "too_short",

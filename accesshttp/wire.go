@@ -590,10 +590,13 @@ type CurrentSessionView struct {
 	StepUpTime   time.Time `json:"step_up_time,omitzero"`
 	IdleDeadline time.Time `json:"idle_deadline"`
 	// AbsoluteDeadline is absent for a session with no fixed end.
-	AbsoluteDeadline time.Time     `json:"absolute_deadline,omitzero"`
-	ID               string        `json:"id"`
-	Method           access.Method `json:"method"`
-	TrustedDevice    bool          `json:"trusted_device"`
+	AbsoluteDeadline time.Time `json:"absolute_deadline,omitzero"`
+	// RenewAfter is when the page asks authSessionRenew for another cookie,
+	// once somebody uses it.
+	RenewAfter    time.Time     `json:"renew_after"`
+	ID            string        `json:"id"`
+	Method        access.Method `json:"method"`
+	TrustedDevice bool          `json:"trusted_device"`
 }
 
 // MeResponse is the signed-in user's own view.
@@ -1004,7 +1007,7 @@ func meResponse(app []account.Right, m *account.Me) MeResponse {
 		Session: CurrentSessionView{
 			ID: m.Current.ID, Method: m.Current.Method, AuthTime: m.Current.AuthTime, StepUpTime: m.Current.StepUpTime,
 			IdleDeadline: m.Current.IdleDeadline, AbsoluteDeadline: m.Current.AbsoluteDeadline,
-			TrustedDevice: m.Current.TrustedDevice,
+			RenewAfter: m.Current.RenewAfter, TrustedDevice: m.Current.TrustedDevice,
 		},
 		CanLinkOIDC: m.CanLinkOIDC,
 		SSOOnly:     m.SSOOnly,

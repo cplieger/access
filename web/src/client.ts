@@ -295,6 +295,11 @@ export interface AuthClient {
   sessions(): Promise<Settled<readonly SessionView[]>>;
   renameSession(id: string, r: NameRequest): Promise<Settled<void>>;
   revokeSession(id: string): Promise<Settled<void>>;
+  /**
+   * Gives this session another cookie once its own is an hour old, and does nothing before that.
+   * renewOnUse asks for it at the right time.
+   */
+  renewSession(): Promise<Settled<void>>;
   revokeOtherSessions(): Promise<Settled<void>>;
   /** A session or a key with the right api_keys; renameKey and revokeKey admit the same, and a key may revoke itself. */
   keys(): Promise<Settled<readonly KeyView[]>>;
@@ -736,6 +741,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     renameSession: (id, r) =>
       withSegment(id, (seg) => empty("POST", p(`/sessions/${seg}/rename`), r)),
     revokeSession: (id) => withSegment(id, (seg) => empty("DELETE", p(`/sessions/${seg}`))),
+    renewSession: () => empty("POST", p("/session/renew")),
     revokeOtherSessions: () => empty("POST", p("/sessions/revoke-others")),
     keys: () => json("GET", p("/apikeys"), keyList),
     createKey: (r) => json("POST", p("/apikeys"), parseKeyCreatedResponse, { body: r }),

@@ -4,6 +4,15 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The session cookie changes once an hour
+
+A copied session cookie is noticed: a session gets another cookie about once an hour while somebody uses the page, and an old one that comes back later ends the session ([The cookie changes once an hour](configuration.md#the-cookie-changes-once-an-hour)).
+
+1. **Mount `authSessionRenew`,** and call `renewOnUse(auth, me.session)` once per page, after the sign-in. It returns a function that ends it, for a sign-out.
+2. **Add a sentence to your sign-in page** for a 401 with the reason `old_cookie`: "Your sign-in was used from two places, so it has ended. If that was not you, change your password."
+3. **`Principal.SessionTokenHash` is now `Principal.SessionProof`,** and it is no hash to look a session up by. Use the session's ID.
+4. **A store of your own:** `access.Session.RenewedAt`, `PreviousHash`, `PreviousUntil` and `RenewedFrom` are new, `SessionByHash` also finds a session by its `PreviousHash`, and `SessionByID` and `SettleSession` are new ([rule 29](storage.md#the-contract-rules)).
+
 ## An API key can be changed, paused and resumed
 
 A person changes what their API key may do without a new secret, and switches it off for a while ([Keys that manage people or keys](configuration.md#keys-that-manage-people-or-keys)).
@@ -280,7 +289,7 @@ On a fleet row, match `accounts_unavailable` where you matched `auth_unavailable
 
 This release completes the route and client contract. Work through the steps below in order; a step that names an API you do not use needs nothing.
 
-### 1. Read the fleet's transport codes
+### 1. Read the shared transport codes
 
 `auth_bad_request`, `auth_body_too_large`, `auth_not_found`, `auth_method_not_allowed` and `auth_rate_limited` are gone. Match the code each reason or refusal now answers:
 
@@ -345,7 +354,7 @@ Every route now refuses in one order, each check where the route makes it: a pla
 
 ### 10. Refuse at admission with `Config.Admit`
 
-Move a wrapper that refuses requests before access's routes into `accesshttp.Config.Admit`: return an `*access.Error` with the code to answer, list every such code in `Config.AdmitCodes`, and give a code of your own a `Status` of 400 to 599 and a `Detail`. Pass the same codes as `DescriptorConfig.AdmitCodes` to `accesshttp.Descriptors`. A route census that lists each route's codes expects the declared codes and `internal_error` on every route. Keep `AdmitCodes` apart from your `account.Config.FirstOwner`'s `OwnerCodes`: `accesshttp.New` refuses a code both list. Drop `bad_request` from both lists: the fleet's request decoder answers it inside a handler that may have acted, so `accesshttp.New` refuses either declaration that lists it as a reserved code.
+Move a wrapper that refuses requests before access's routes into `accesshttp.Config.Admit`: return an `*access.Error` with the code to answer, list every such code in `Config.AdmitCodes`, and give a code of your own a `Status` of 400 to 599 and a `Detail`. Pass the same codes as `DescriptorConfig.AdmitCodes` to `accesshttp.Descriptors`. A route census that lists each route's codes expects the declared codes and `internal_error` on every route. Keep `AdmitCodes` apart from your `account.Config.FirstOwner`'s `OwnerCodes`: `accesshttp.New` refuses a code both list. Drop `bad_request` from both lists: the shared request decoder answers it inside a handler that may have acted, so `accesshttp.New` refuses either declaration that lists it as a reserved code.
 
 ### 11. Read an auth route's refused credential as a gate row's
 

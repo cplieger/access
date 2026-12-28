@@ -43,7 +43,11 @@ create table access_sessions(
 	auth_time      integer,
 	step_up_time   integer,
 	idle_cap       integer not null,
-	absolute_cap   integer not null
+	absolute_cap   integer not null,
+	renewed_at     integer,
+	previous_hash  text unique,
+	previous_until integer,
+	renewed_from   text
 ) strict, without rowid;
 create index access_sessions_user on access_sessions(user_id);
 

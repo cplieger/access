@@ -48,7 +48,7 @@ const (
 	ResendCreatesRevocable ResendClass = "creates_revocable"
 	// ResendSingleUse: a resend is refused and stores no session cookie.
 	ResendSingleUse ResendClass = "single_use"
-	// ResendRotatesSession: a resend rotates the session again.
+	// ResendRotatesSession: a resend may rotate the session again.
 	ResendRotatesSession ResendClass = "rotates_session"
 	// ResendConverging: a resend reaches the same state or is refused.
 	ResendConverging ResendClass = "converging"
@@ -355,6 +355,7 @@ var specs = []routeSpec{
 	{name: "authSessions", method: http.MethodGet, path: "/sessions", doc: "Lists the account's sessions.", success: http.StatusOK, class: ClassSession, response: typeOf[SessionView](), array: true, op: "Sessions", serve: serveSessions},
 	{name: "authSessionRename", method: http.MethodPost, path: "/sessions/{id}/rename", doc: "Renames one of the account's sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathSession, request: typeOf[NameRequest](), op: "RenameSession", serve: serveSessionRename, resend: ResendConverging},
 	{name: "authSessionRevoke", method: http.MethodDelete, path: "/sessions/{id}", doc: "Ends one of the account's sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathSession, setsSession: true, op: "RevokeSession", serve: serveSessionRevoke, resend: ResendConverging},
+	{name: "authSessionRenew", method: http.MethodPost, path: "/session/renew", doc: "Gives the current session another cookie once its own is an hour old, when the page of somebody using it asks.", success: http.StatusNoContent, class: ClassSession, setsSession: true, op: "RenewSession", serve: serveSessionRenew, resend: ResendRotatesSession},
 	{name: "authSessionsRevokeOthers", method: http.MethodPost, path: "/sessions/revoke-others", doc: "Ends every session of the account but the current one.", success: http.StatusNoContent, class: ClassRecentAuth, op: "RevokeOtherSessions", serve: serveSessionsRevokeOthers, resend: ResendConverging},
 	{name: "authKeys", method: http.MethodGet, path: "/apikeys", doc: "Lists the account's API keys, which a person needs no permission for and an API key needs api_keys for.", success: http.StatusOK, class: ClassKeyRight, right: access.RightAPIKeys, response: typeOf[KeyView](), array: true, op: "APIKeys", serve: serveKeys},
 	{name: "authKeyCreate", method: http.MethodPost, path: "/apikeys", doc: "Creates an API key and answers its secret once.", success: http.StatusCreated, class: ClassRecentOrKeyRight, right: access.RightAPIKeys, request: typeOf[NewKeyRequest](), response: typeOf[KeyCreatedResponse](), setsSession: true, op: "CreateAPIKey", fullSignIn: true, serve: serveKeyCreate, resend: ResendConverging},
@@ -593,6 +594,8 @@ var opAnswers = map[string]answers{
 		with(access.CodeInvalidBody, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonTooLong)),
 	"RevokeSession": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone),
+	"RenewSession": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
+		with(access.CodeSessionExpired, ReasonSessionGone),
 	"RevokeOtherSessions": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone),
 	"APIKeys": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
@@ -687,7 +690,7 @@ func guardAnswers(c Class, fullSignIn bool) answers {
 	if c == ClassPublic {
 		return nil
 	}
-	as := none(access.CodeAuthRequired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeAccountsUnavailable, access.CodeHTTPSRequired, access.CodeSessionExpired)
+	as := none(access.CodeAuthRequired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeAccountsUnavailable, access.CodeHTTPSRequired).with(access.CodeSessionExpired, "", ReasonOldCookie)
 	recent := none(access.CodeRecentAuthRequired)
 	if fullSignIn {
 		recent = answers{}.with(access.CodeRecentAuthRequired, ReasonFullSignIn)

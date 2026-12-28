@@ -17,6 +17,7 @@ export {
 } from "./oidc.js";
 export type { OIDCReturn } from "./oidc.js";
 export { storePasswordCredential } from "./password-credential.js";
+export { renewOnUse } from "./renew.js";
 export { withStepUp } from "./stepup.js";
 export { looksLikeTemporaryPassword } from "./temporary-password.js";
 export type {
