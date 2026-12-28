@@ -51,7 +51,7 @@ func serveWellKnownPasskeyEndpoints(h *Handler, c *call) error {
 	if len(rp.Algorithms) > 0 {
 		out.Capabilities = &PasskeyCapabilities{PubKeyCredParams: make([]CredentialParameter, len(rp.Algorithms))}
 		for i, alg := range rp.Algorithms {
-			out.Capabilities.PubKeyCredParams[i] = CredentialParameter{Type: "public-key", Alg: alg}
+			out.Capabilities.PubKeyCredParams[i] = CredentialParameter{Type: "public-key", Alg: int32(alg)} //nolint:gosec // G115: a COSE algorithm is a long, 32 bits (WebAuthn L3 §5.8.5)
 		}
 	}
 	origin := "https://" + rp.ID

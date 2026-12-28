@@ -18,6 +18,35 @@ The package `access/accessadmin` has the five commands for the day when nobody c
 
 `Service.FindUser` is new: the user a command on the server names.
 
+## access/accesswire ends a long call with the sign-in that opened it
+
+A `Held` or `Stream` row of an app's table now runs under a hold the guard makes, unless it is `Public`. Its context ends when the session or key ends, when the user is disabled, and when the rights change. A step-up and a new password end it too.
+
+1. Take `Authenticator.Hold` out of the handlers of such rows. A call that is held twice takes two places.
+2. Serve until the handler's context is done, look at it before each write, and let the client ask again. That answer says whether they are still signed in, not the cause the call ended with.
+3. Set `access.Config.MaxHolds` when one session or key may keep more than 16 calls open at once. The next one gets 503 `accounts_unavailable` with a `Retry-After`.
+
+## access/accesswire asks for the rights of your app
+
+A row's `Scope` is the name of one of your [rights](configuration.md#rights), and the guard reads the list from your account service. Take this version together with [the rights in access](#each-app-names-what-people-and-keys-may-do).
+
+- Delete `Allow` and `Scopes` from `accesswire.Config`. A row for people alone names a right as `Scoped` with the session scheme, or as `Session` with `PersonOnly`. An owner has every right of your list.
+- Rename each row's `Scope` to a name of your list. One that is not in it stops `httpwire.New` with a panic that names it. Rename the `Scope` in each event's `Readers` as well, which nothing checks.
+- A person without the right gets `auth_right_required` now, as a key does. It was `auth_forbidden`.
+- `accesswiretest.Guard` and `Credentials` take your list, `[]account.Right`, where they took the scopes. The user they store has no right.
+- The rows that can sign somebody in declare the header `X-Auth-Trusted-Device`, so generate your document and your client again.
+- `Guard.Shapes` and `Guard.Admits` are gone, since httpwire asks for neither.
+- The rows `auth.rights` and `auth.users.temporary_password` are new. Put each into `Mount` or `Skip` of access's own routes, or your app stops at the start.
+- It stands on httpwire v1.0.0-dev.115. [Its steps](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) are yours too: an address of your table has no version segment such as `v1`, and each `DELETE` under `If-Match` names its `Gone`.
+
+## An app's document and client can hold access's calls
+
+wiregen writes an app's OpenAPI document and browser client from its table. It refused a table with the routes of `access/accesswire`, since access's numbers did not say how large they get. Nothing changes in what a route sends or takes.
+
+- The IDs in `accesshttp`'s views are an `accesshttp.Number`, and what is counted is an `accesshttp.Count`. Both are an `int64`: where your Go code or a test reads one, write `int64(view.ID)`. Where it fills `Hours` or `ExpiresInDays` from a variable, write `accesshttp.Count(n)`.
+- `PublicKeyAlgorithm` and `CredentialParameter.Alg` are an `int32`, as WebAuthn says.
+- Take it with the version of `access/accesswire` that stands on it, and with wiregen v3.0.0-dev.99. You register none of access's types.
+
 ## A ready store in an SQLite file
 
 [`access/accessdb`](../accessdb/README.md) is a new module: the accounts in an SQLite file, beside your app's own tables. An app that uses it writes no store. Your own store still works, and nothing changes for it.
@@ -69,7 +98,7 @@ A session cookie without the tick has no `Max-Age`, so the browser drops it when
 
 ## Each app names what people and keys may do
 
-Roles and scopes are gone. A user and an API key have rights: names from a list your app writes in `account.Config.Rights`. An owner has every right, and everybody else has what was ticked for them. [Rights](configuration.md#rights) has the rules and an example. An app that uses `access/accesswire` takes this version together with the next version of that module, since the two change at once.
+Roles and scopes are gone. A user and an API key have rights: names from a list your app writes in `account.Config.Rights`. An owner has every right, and everybody else has what was ticked for them. [Rights](configuration.md#rights) has the rules and an example. An app that uses `access/accesswire` takes this version together with [the next version of that module](#accessaccesswire-asks-for-the-rights-of-your-app), since the two change at once.
 
 1. **Write your list.** `Config.Rights` takes the six names access brings (`view`, `settings`, `connections`, `commands`, `users`, `api_keys`) and your own. A right of your own needs a label and a sentence. access's own names bring their label, so leave it empty. `Rules.Scopes`, `Config.AdminScope`, `Config.ManageUsersScope` and `Config.CreateKeysScope` are gone: `users` and `api_keys` do their work, for people and for keys.
 2. **Ask for a right.** `Principal.May("delete")` takes the place of `HasRole` and `HasScope`. In a table for `access/gate`, `Scope` is `Right`, `Scoped` is `Either`, and a `Session` row takes a `Right` as well. `gate.Config.Allow` is gone. `account.RolePolicy` is `account.RightsPolicy`, without `KeysAdminOnly`: whoever has `api_keys` makes keys. `account.RequireKeyScope` and `RequireKeyPermission` are `RequireKeyRight` and `RequireRecentOrKeyRight`, `accesshttp.ClassKeyScope` and `ClassKeyPermission` are `ClassKeyRight` and `ClassRecentOrKeyRight`, a `Descriptor` and a `KeyLiveness` name rights, and `Authenticator.Challenge` loses its last parameter.

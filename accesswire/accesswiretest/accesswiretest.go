@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +20,7 @@ import (
 	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/accesswire/internal/policy"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/gate"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpwire"
@@ -32,32 +32,33 @@ import (
 // that signed in in full within it.
 type fixtureAccount struct {
 	name  string
-	role  access.Role
+	every bool // it has every right of the app: ticked, or as the owner
 	owner bool
 }
 
 var fixtureAccounts = []fixtureAccount{
-	{name: "owner", role: access.RoleAdmin, owner: true},
-	{name: "admin", role: access.RoleAdmin},
-	{name: "user", role: access.RoleUser},
+	{name: "owner", every: true, owner: true},
+	{name: "admin", every: true},
+	{name: "user"},
 }
 
 // The names of the keys Guard stores, the admin's but keyUser.
 const (
-	keyAll     = "key, every scope"
-	keyNone    = "key, no scope"
+	keyAll     = "key, every right"
+	keyNone    = "key, no right"
 	keyExpired = "key, expired"
-	keyUser    = "user's key, every scope"
+	keyUser    = "user's key, every right"
 )
 
-// Guard is a accesswire.Guard with the gate's default Allow and scopes as
-// Config.Scopes, over an in-memory store holding an owner, an admin and a
-// user, each with the three sessions of fixtureAccount, and the admin's
-// keys holding every scope, none, and every scope but expired, and the
-// user's holding every scope: the accounts Credentials presents, given the
-// same scopes. It fails t on
-// scopes accesswire.New refuses; its account service stops at t's cleanup.
-func Guard(t testing.TB, scopes ...string) *accesswire.Guard {
+// Guard is a accesswire.Guard over an account service with rights as its
+// account.Config.Rights and an in-memory store. The store holds an owner, an
+// admin with every one of them and a user with none, each with the three
+// sessions of fixtureAccount, the admin's keys with every right, with none and
+// with every right but expired, and the user's key with every right, none of
+// which its user has: the accounts Credentials presents, given the same
+// rights. It fails t on rights account.New refuses; the account service stops
+// at t's cleanup.
+func Guard(t testing.TB, rights []account.Right) *accesswire.Guard {
 	t.Helper()
 	ctx := t.Context()
 	store := accesstest.Direct(accesstest.NewMemStore())
@@ -66,10 +67,13 @@ func Guard(t testing.TB, scopes ...string) *accesswire.Guard {
 	if err != nil {
 		t.Fatalf("accesswiretest: Guard: access.New: %v", err)
 	}
-	now := time.Now()
+	now, every := time.Now(), names(rights)
 	var admin, user int64
 	for _, a := range fixtureAccounts {
-		u := &access.User{Username: a.name, Role: a.role, Owner: a.owner, Enabled: true}
+		u := &access.User{Username: a.name + "@home", Owner: a.owner, Enabled: true}
+		if a.every && !a.owner {
+			u.Rights = every
+		}
 		if err = store.CreateUser(ctx, u); err != nil {
 			t.Fatalf("accesswiretest: Guard: %v", err)
 		}
@@ -83,97 +87,96 @@ func Guard(t testing.TB, scopes ...string) *accesswire.Guard {
 		addSession(ctx, t, store, u.ID, a.name+" session, stepped up", now.Add(-time.Hour), now)
 		addSession(ctx, t, store, u.ID, a.name+" session, recent", now, time.Time{})
 	}
-	addKey(ctx, t, store, admin, keyAll, scopes, time.Time{})
+	addKey(ctx, t, store, admin, keyAll, every, time.Time{})
 	addKey(ctx, t, store, admin, keyNone, nil, time.Time{})
-	addKey(ctx, t, store, admin, keyExpired, scopes, now.Add(-time.Hour))
-	addKey(ctx, t, store, user, keyUser, scopes, time.Time{})
-	g, err := accesswire.New(accesswire.Config{Accounts: service(t, store, authn, logger), Logger: logger, Scopes: scopes})
+	addKey(ctx, t, store, admin, keyExpired, every, now.Add(-time.Hour))
+	addKey(ctx, t, store, user, keyUser, every, time.Time{})
+	g, err := accesswire.New(accesswire.Config{Accounts: service(t, store, authn, logger, rights), Logger: logger})
 	if err != nil {
 		t.Fatalf("accesswiretest: Guard: %v", err)
 	}
 	return g
 }
 
+// names is the names of rights, sorted.
+func names(rights []account.Right) []string {
+	out := make([]string, len(rights))
+	for i := range rights {
+		out[i] = rights[i].Name
+	}
+	slices.Sort(out)
+	return out
+}
+
 // Credentials are one httpwiretest.Credential per principal of a Guard
-// built with the same scopes: no credential; the owner's, the admin's and
+// built with the same rights: no credential; the owner's, the admin's and
 // the user's sessions, Session past their recent sign-in, SessionStepUp
 // stepped up by a code since and SessionRecent signed in in full within
-// it; the admin's Key holding every scope and the one holding none; the
-// user's Key; and the expired key, KeyInvalid. Its Scopes are those the
-// default Allow passes the credential: every scope for the owner's and the
-// admin's sessions, none for the user's session and key. It fails t on
-// scopes accesswire.New refuses.
-func Credentials(t testing.TB, scopes ...string) []httpwiretest.Credential {
+// it; the admin's Key with every right and the one with none; the user's
+// Key; and the expired key, KeyInvalid. Its Scopes are the rights that count
+// for the credential: every one for the owner's and the admin's sessions, none
+// for the user's session and key.
+func Credentials(t testing.TB, rights []account.Right) []httpwiretest.Credential {
 	t.Helper()
-	vocab, err := policy.Scopes(scopes)
-	if err != nil {
-		t.Fatalf("accesswiretest: Credentials: %v", err)
-	}
+	every := names(rights)
 	out := []httpwiretest.Credential{{Name: "no credential", Kind: httpwiretest.None, Apply: present(nil)}}
 	for _, a := range fixtureAccounts {
-		passed := vocab
-		if a.role != access.RoleAdmin {
-			passed = nil
+		counting := every
+		if !a.every {
+			counting = nil
 		}
 		out = append(out,
-			sessionCredential(a.name+" session", httpwiretest.Session, passed),
-			sessionCredential(a.name+" session, stepped up", httpwiretest.SessionStepUp, passed),
-			sessionCredential(a.name+" session, recent", httpwiretest.SessionRecent, passed))
+			sessionCredential(a.name+" session", httpwiretest.Session, counting),
+			sessionCredential(a.name+" session, stepped up", httpwiretest.SessionStepUp, counting),
+			sessionCredential(a.name+" session, recent", httpwiretest.SessionRecent, counting))
 	}
 	return append(out,
-		keyCredential(keyAll, httpwiretest.Key, vocab),
+		keyCredential(keyAll, httpwiretest.Key, every),
 		keyCredential(keyNone, httpwiretest.Key, nil),
 		keyCredential(keyUser, httpwiretest.Key, nil),
 		keyCredential(keyExpired, httpwiretest.KeyInvalid, nil))
 }
 
 // Expect is the code a Guard refuses c with on row ep, "" where it admits
-// c, for the Credentials of its scopes, in the order the Guard decides: a
-// key's scopes against the Scope of the gate row the guard decides the row by,
-// a kind the row does not take, a user's session on a row with a Scope,
-// then a session's recent sign-in on a RecentAuth row and, on a PersonOnly
-// row, for each of its PersonActions, which Person decides. The owner's and
-// the admin's sessions pass every Scope, as the default Allow does.
+// c, for the Credentials of its rights, in the order the Guard decides: a kind
+// the row's gate class does not take, the right the row's Scope names, a kind
+// its Schemes leave out, then a session's recent sign-in on a RecentAuth row
+// and, on a PersonOnly row, for each of its PersonActions, which Person
+// decides.
 func Expect(ep *httpwire.Endpoint, c httpwiretest.Credential) errcode.Code {
 	a := ep.Access
 	row, ok := policy.RowOf(a)
 	if !ok {
 		return ""
 	}
-	var code errcode.Code
+	lacks := a.Scope != "" && !slices.Contains(c.Scopes, a.Scope) // from the row itself, not from what the guard reads
 	switch c.Kind {
 	case httpwiretest.None:
-		code = access.CodeAuthRequired
+		return access.CodeAuthRequired
 	case httpwiretest.KeyInvalid:
-		code = access.CodeKeyInvalid
+		return access.CodeKeyInvalid
 	case httpwiretest.Key:
 		switch {
-		case row.Gate.Scope != "" && !slices.Contains(c.Scopes, row.Gate.Scope):
-			code = access.CodeScopeRequired
 		case !row.Keys:
-			code = access.CodePersonRequired
+			return access.CodePersonRequired
+		case lacks:
+			return access.CodeRightRequired
 		}
 	case httpwiretest.Session, httpwiretest.SessionStepUp, httpwiretest.SessionRecent:
 		switch {
+		case row.Gate.Class == gate.Key:
+			return access.CodeKeyRequired
+		case lacks:
+			return access.CodeRightRequired
 		case !row.Sessions:
-			code = access.CodeKeyRequired
-		case row.Scope != "" && !adminSession(c.Name):
-			code = access.CodeForbidden
+			return access.CodeKeyRequired
 		case !passes(c.Kind, a.RecentAuth) || a.PersonOnly && slices.ContainsFunc(ep.PersonActions, func(action string) bool {
 			return !passes(c.Kind, personRecency(action))
 		}):
-			code = access.CodeRecentAuthRequired
+			return access.CodeRecentAuthRequired
 		}
 	}
-	return code
-}
-
-// adminSession reports whether name is a session Credentials presents of an
-// account with the admin role.
-func adminSession(name string) bool {
-	return slices.ContainsFunc(fixtureAccounts, func(a fixtureAccount) bool {
-		return a.role == access.RoleAdmin && strings.HasPrefix(name, a.name+" session")
-	})
+	return ""
 }
 
 // passes reports whether a session credential of kind passes a recent
@@ -212,17 +215,17 @@ func keySecret(name string) string { return "ak_" + secret(name) }
 // Authenticator does not warn of the default name.
 func cookieConfig() access.CookieConfig { return access.CookieConfig{Name: "accesswiretest_session"} }
 
-func sessionCredential(name string, kind httpwiretest.CredentialKind, vocab []string) httpwiretest.Credential {
+func sessionCredential(name string, kind httpwiretest.CredentialKind, counting []string) httpwiretest.Credential {
 	c := cookieConfig()
 	// A request's cookie carries only its name and value; the attributes
 	// G124 asks for are a Set-Cookie's (RFC 6265 section 5.4).
 	cookie := &http.Cookie{Name: c.CookieName(), Value: secret(name)} //nolint:gosec // G124: see above
-	return httpwiretest.Credential{Name: name, Kind: kind, Scopes: slices.Clone(vocab), Apply: present(func(r *http.Request) { r.AddCookie(cookie) })}
+	return httpwiretest.Credential{Name: name, Kind: kind, Scopes: slices.Clone(counting), Apply: present(func(r *http.Request) { r.AddCookie(cookie) })}
 }
 
-func keyCredential(name string, kind httpwiretest.CredentialKind, scopes []string) httpwiretest.Credential {
+func keyCredential(name string, kind httpwiretest.CredentialKind, counting []string) httpwiretest.Credential {
 	bearer := "Bearer " + keySecret(name)
-	return httpwiretest.Credential{Name: name, Kind: kind, Scopes: slices.Clone(scopes), Apply: present(func(r *http.Request) { r.Header.Set("Authorization", bearer) })}
+	return httpwiretest.Credential{Name: name, Kind: kind, Scopes: slices.Clone(counting), Apply: present(func(r *http.Request) { r.Header.Set("Authorization", bearer) })}
 }
 
 // present is an Apply that adds a credential to a copy of its request.
@@ -250,13 +253,13 @@ func addSession(ctx context.Context, t testing.TB, store accesstest.DirectStore,
 	}
 }
 
-// addKey stores user's key holding scopes, expiring at expires (zero for
+// addKey stores user's key with rights, expiring at expires (zero for
 // never).
-func addKey(ctx context.Context, t testing.TB, store accesstest.DirectStore, user int64, name string, scopes []string, expires time.Time) {
+func addKey(ctx context.Context, t testing.TB, store accesstest.DirectStore, user int64, name string, rights []string, expires time.Time) {
 	t.Helper()
 	plain := keySecret(name)
 	k := &access.Key{
-		UserID: user, Label: name, Scopes: slices.Clone(scopes), KeyHash: access.APIKeyHash(plain),
+		UserID: user, Label: name, Rights: slices.Clone(rights), KeyHash: access.APIKeyHash(plain),
 		KeyPrefix: plain[:8], KeySuffix: plain[len(plain)-4:], CreatedAt: time.Now().Add(-2 * time.Hour), ExpiresAt: expires,
 	}
 	if err := store.CreateAPIKey(ctx, k); err != nil {
@@ -264,7 +267,7 @@ func addKey(ctx context.Context, t testing.TB, store accesstest.DirectStore, use
 	}
 }
 
-func service(t testing.TB, store accesstest.DirectStore, authn *access.Authenticator, logger *slog.Logger) *account.Service {
+func service(t testing.TB, store accesstest.DirectStore, authn *access.Authenticator, logger *slog.Logger, rights []account.Right) *account.Service {
 	t.Helper()
 	hasher, err := access.NewHasher(access.HasherConfig{})
 	if err != nil {
@@ -279,8 +282,8 @@ func service(t testing.TB, store accesstest.DirectStore, authn *access.Authentic
 	t.Cleanup(func() { _ = limiter.Shutdown(context.Background()) })
 	failureKey := sha256.Sum256([]byte("accesswiretest failure key"))
 	svc, err := account.New(t.Context(), account.Config{
-		Store: store, Policy: account.RolePolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
-		Rules: func() account.Rules { return account.Rules{} }, Logger: logger, FailureKey: failureKey[:],
+		Store: store, Policy: account.RightsPolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
+		Rules: func() account.Rules { return account.Rules{} }, Logger: logger, Rights: rights, FailureKey: failureKey[:],
 	})
 	if err != nil {
 		t.Fatalf("accesswiretest: Guard: %v", err)
