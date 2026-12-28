@@ -356,6 +356,13 @@ func (s *Service) applyModeIn(ctx context.Context, tx Tx, j *journal, a Actor, c
 			}
 			s.addRevoked(j, u.ID, ended, eventActor(a))
 			dormant = append(dormant, u.ID)
+			if was {
+				continue
+			}
+			// Without a session too: whoever knew the methods may have signed out.
+			if err := s.endGrantsIn(ctx, tx, u); err != nil {
+				return nil, err
+			}
 		case was:
 			if err := s.withdrawDormant(ctx, tx, j, u.ID, eventActor(a)); err != nil {
 				return nil, err
@@ -386,8 +393,7 @@ func (s *Service) endForbiddenSessions(ctx context.Context, tx Tx, u *access.Use
 		}
 		ended = append(ended, sessions[i].ID)
 	}
-	// Without a session too: whoever knew the methods may have signed out.
-	return ended, s.endGrantsIn(ctx, tx, u)
+	return ended, nil
 }
 
 // withdrawDormant deletes, inside tx, userID's temporary password when it

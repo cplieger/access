@@ -189,6 +189,13 @@ func (s *Service) capSessions(ctx context.Context, tx Tx, j *journal, ts access.
 			return nil, err
 		}
 		expired = append(expired, refs...)
+		if !endWeak {
+			continue
+		}
+		// Without a session too: whoever knew a password alone may have signed out.
+		if err := s.endGrantsIn(ctx, tx, &users[i]); err != nil {
+			return nil, err
+		}
 	}
 	return expired, nil
 }
@@ -232,7 +239,6 @@ func (s *Service) capUserSessions(ctx context.Context, tx Tx, j *journal, userID
 	}
 	if len(weak) > 0 {
 		j.addDetail(Event{Kind: EventUserSessionsRevoked, At: now, UserID: userID, SessionIDs: weak}, LogDetailSecondFactorRule)
-		return expired, s.endOwnGrantsIn(ctx, tx, userID)
 	}
 	return expired, nil
 }
