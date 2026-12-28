@@ -10,10 +10,11 @@ import (
 // breakGlassIn reports whether u, read through tx under r, holds the
 // break-glass path once gone is gone: a password that signs in
 // (availability) or a live temporary password (temporaryPathIn), whose
-// ticket binds the rest on any browser, and a second factor (factorUsableIn) where that password's
+// ticket binds the rest on any browser, and a second factor (factorIn) where that password's
 // sign-in asks for one: under Rules.RequireSecondFactor, or for a TOTP record
 // u holds while TOTP is on.
-// A passkey never counts: WebAuthn refuses an IP address as a relying-party
+// One kind of browser has to get through each step, one the account knows or
+// one it does not, since a lock holds for one of them. A passkey never counts: WebAuthn refuses an IP address as a relying-party
 // ID (WebAuthn Level 3, RP ID), and the break-glass address is one.
 func (s *Service) breakGlassIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone ...access.Method) (bool, error) {
 	if path, err := s.temporaryPathIn(ctx, tx, r, u, gone); err != nil || path {
@@ -27,6 +28,10 @@ func (s *Service) breakGlassIn(ctx context.Context, tx Tx, r opRules, u *access.
 	if err != nil || !avail.HasPassword {
 		return false, err
 	}
+	password, err := s.unlockedIn(ctx, tx, u, access.MethodPassword)
+	if err != nil {
+		return false, err
+	}
 	if !s.totpOn(r) {
 		return !r.RequireSecondFactor, nil
 	}
@@ -34,16 +39,17 @@ func (s *Service) breakGlassIn(ctx context.Context, tx Tx, r opRules, u *access.
 		if slices.Contains(gone, access.MethodTOTP) {
 			return true, nil
 		}
-		if _, held, err := tx.TOTPByUserID(ctx, u.ID); err != nil || !held {
-			return err == nil, err
+		if _, held, heldErr := tx.TOTPByUserID(ctx, u.ID); heldErr != nil || !held {
+			return heldErr == nil, heldErr
 		}
 	}
-	return s.factorUsableIn(ctx, tx, r, u, gone)
+	factor, err := s.factorIn(ctx, tx, r, u, gone)
+	return password&factor != 0, err
 }
 
 // temporaryPathIn reports whether u holds a live temporary password that
-// signs in, not locked in both trust contexts, whose second factor, if it
-// asks one, can be passed once gone is gone, and whose set-credential step
+// signs in with the second factor it asks, if any, in one kind of browser once
+// gone is gone (temporaryWalks), and whose set-credential step
 // offers a password at the break-glass address, where no passkey works.
 func (s *Service) temporaryPathIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone []access.Method) (bool, error) {
 	temp, found, err := tx.TemporaryPasswordByUserID(ctx, u.ID)
@@ -54,29 +60,26 @@ func (s *Service) temporaryPathIn(ctx context.Context, tx Tx, r opRules, u *acce
 	if err != nil || !slices.Contains(next, access.MethodPassword) {
 		return false, err
 	}
-	if passes, err := s.temporaryPasses(ctx, tx, r, u, gone); err != nil || !passes {
-		return false, err
-	}
-	return s.passwordSignsIn(ctx, tx, u)
+	return s.temporaryWalks(ctx, tx, r, u, gone)
 }
 
-// factorUsableIn reports whether, leaving out gone, u holds a TOTP record
-// whose codes can match (totpAnswerable) while TOTP is on, or a recovery code that is not
-// locked in both trust contexts.
-func (s *Service) factorUsableIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone []access.Method) (bool, error) {
+// factorIn is the browsers in which, leaving out gone, u passes a second
+// factor: by a TOTP record whose codes can match there (totpAnswerable) while
+// TOTP is on, or by a recovery code that is not locked there.
+func (s *Service) factorIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone []access.Method) (in browsers, err error) {
 	if s.totpOn(r) && !slices.Contains(gone, access.MethodTOTP) {
-		if _, answerable, err := s.totpAnswerable(ctx, tx, u); err != nil || answerable {
-			return answerable, err
+		if _, in, err = s.totpAnswerable(ctx, tx, u); err != nil || in == anyBrowser {
+			return in, err
 		}
 	}
 	if slices.Contains(gone, access.MethodRecoveryCode) {
-		return false, nil
+		return in, nil
 	}
-	if _, found, err := tx.RecoveryCodeByUserID(ctx, u.ID); err != nil || !found {
-		return false, err
+	if _, found, readErr := tx.RecoveryCodeByUserID(ctx, u.ID); readErr != nil || !found {
+		return in, readErr
 	}
-	locked, err := lockedInBoth(ctx, tx, failureName(s.failureMAC(), u.ID, u.Username), access.MethodRecoveryCode)
-	return !locked, err
+	code, err := s.unlockedIn(ctx, tx, u, access.MethodRecoveryCode)
+	return in | code, err
 }
 
 // breakGlassRuleIn is r with the second-factor rule on while r or the

@@ -4,6 +4,10 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## An owner's way in is one browser's way
+
+`Service.BreakGlass`, `CheckRules` and every check before a sign-in method is removed count a password with its second factor only when one kind of browser gets through both. After too many wrong tries, a password can be locked for new browsers and a code for the known ones, and nobody gets in with that. Such an owner is now listed as in need of help, and a change that would leave them so is refused. You change nothing. The help is the same: a temporary password from the command on your server.
+
 ## Each app names what people and keys may do
 
 Roles and scopes are gone. A user and an API key have rights: names from a list your app writes in `account.Config.Rights`. An owner has every right, and everybody else has what was ticked for them. [Rights](configuration.md#rights) has the rules and an example. An app that uses `access/accesswire` takes this version together with the next version of that module, since the two change at once.

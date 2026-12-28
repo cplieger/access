@@ -100,8 +100,8 @@ func (s *Service) guardLastMethod(ctx context.Context, tx Tx, r opRules, u *acce
 // guardLastMethod: availability under the stored mode as it applies once
 // gone is gone. An owner keeps local access whatever its link, so its link
 // counts for nothing; a user the mode keeps dormant keeps no local method;
-// a password behind a code none can answer (codeAnswerable) counts for
-// nothing; a live temporary password whose sign-in can be finished is a
+// a password behind a code no browser can answer with it (passwordWalks)
+// counts for nothing; a live temporary password whose sign-in can be finished is a
 // password.
 func (s *Service) signInAvailability(ctx context.Context, tx Tx, st MethodState, u *access.User, gone credential) (access.MethodAvailability, error) {
 	avail, err := s.availability(ctx, tx, st, u, gone)
@@ -120,7 +120,7 @@ func (s *Service) signInAvailability(ctx context.Context, tx Tx, st MethodState,
 		avail.HasPassword, avail.PasskeyCount = false, 0
 	}
 	if avail.HasPassword {
-		if avail.HasPassword, err = s.codeAnswerable(ctx, tx, st.Rules, u); err != nil {
+		if avail.HasPassword, err = s.passwordWalks(ctx, tx, st.Rules, u); err != nil {
 			return access.MethodAvailability{}, err
 		}
 	}
@@ -132,11 +132,22 @@ func (s *Service) signInAvailability(ctx context.Context, tx Tx, st MethodState,
 	return avail, nil
 }
 
+// passwordWalks reports whether some browser gets through u's ordinary
+// password sign-in: the password and the code it asks for open in the same one.
+func (s *Service) passwordWalks(ctx context.Context, tx Tx, r Rules, u *access.User) (bool, error) {
+	password, err := s.unlockedIn(ctx, tx, u, access.MethodPassword)
+	if err != nil {
+		return false, err
+	}
+	code, err := s.codeAnswerable(ctx, tx, r, u)
+	return password&code != 0, err
+}
+
 // liveTemporaryPassword reports whether u holds an unexpired temporary
 // password that lets it back in under st, which counts as a password
 // whatever the mode says: it is the way back in the guard exists to keep. One
-// that is not Dormant signs in while the password's record is not locked in
-// both trust contexts, any second factor it asks can be passed, and its
+// that is not Dormant signs in while one browser gets through both steps, the
+// password and any second factor it asks (temporaryWalks), and its
 // set-credential step must offer a method (settable); a
 // Dormant one is the admin link's.
 func (s *Service) liveTemporaryPassword(ctx context.Context, tx Tx, st MethodState, u *access.User, gone credential) (bool, error) {
@@ -153,10 +164,7 @@ func (s *Service) liveTemporaryPassword(ctx context.Context, tx Tx, st MethodSta
 		return false, nil
 	}
 	// A passkey that would pass it signs in by itself.
-	if passes, err := s.temporaryPasses(ctx, tx, opRules{Rules: st.Rules}, u, []access.Method{gone.method}); err != nil || !passes {
-		return false, err
-	}
-	return s.passwordSignsIn(ctx, tx, u)
+	return s.temporaryWalks(ctx, tx, opRules{Rules: st.Rules}, u, []access.Method{gone.method})
 }
 
 // availability is what u, as tx read it, holds and signs in with under st,
@@ -169,9 +177,11 @@ func (s *Service) availability(ctx context.Context, tx Tx, st MethodState, u *ac
 		err   error
 	)
 	if gone.method != access.MethodPassword && !u.PasswordHash.IsZero() && !st.Rules.DisablePasswordLogin && usable(access.MethodPassword) {
-		if avail.HasPassword, err = s.passwordSignsIn(ctx, tx, u); err != nil {
+		var in browsers
+		if in, err = s.unlockedIn(ctx, tx, u, access.MethodPassword); err != nil {
 			return access.MethodAvailability{}, err
 		}
+		avail.HasPassword = in != 0
 	}
 	if avail.PasskeyCount, err = usablePasskeys(ctx, tx, st.Rules, st.RPID, u, gone); err != nil {
 		return access.MethodAvailability{}, err
@@ -183,36 +193,59 @@ func (s *Service) availability(ctx context.Context, tx Tx, st MethodState, u *ac
 	return avail, nil
 }
 
-// passwordSignsIn reports whether u's password is unlocked in at least one
-// trust context.
-func (s *Service) passwordSignsIn(ctx context.Context, tx Tx, u *access.User) (bool, error) {
-	locked, err := lockedInBoth(ctx, tx, failureName(s.failureMAC(), u.ID, u.Username), access.MethodPassword)
-	return !locked, err
+// browsers is the trust contexts something works in: a browser the account
+// knows, one it does not, both or none. A sign-in runs in one of them from its
+// first step to its last, so a way in is what works for each step in the same
+// one.
+type browsers uint8
+
+const (
+	newBrowser browsers = 1 << iota
+	knownBrowser
+	anyBrowser = newBrowser | knownBrowser
+)
+
+// unlockedIn is the browsers u's m is not locked in.
+func (s *Service) unlockedIn(ctx context.Context, tx Tx, u *access.User, m access.Method) (browsers, error) {
+	name, open := failureName(s.failureMAC(), u.ID, u.Username), anyBrowser
+	for trusted, b := range map[bool]browsers{false: newBrowser, true: knownBrowser} {
+		rec, found, err := tx.AuthFailure(ctx, FailureRef{Name: name, Method: m, Trusted: trusted})
+		if err != nil {
+			return 0, err
+		}
+		if found && rec.Locked {
+			open &^= b
+		}
+	}
+	return open, nil
 }
 
-// codeAnswerable reports whether a code can match where a password sign-in
-// of u asks for one: TOTP is off, or u holds no record, or an answerable one.
-func (s *Service) codeAnswerable(ctx context.Context, tx Tx, r Rules, u *access.User) (bool, error) {
+// codeAnswerable is the browsers in which a code can match where a password
+// sign-in of u asks for one: both while TOTP is off or u holds no record.
+func (s *Service) codeAnswerable(ctx context.Context, tx Tx, r Rules, u *access.User) (browsers, error) {
 	if !s.totpOn(opRules{Rules: r}) {
-		return true, nil
+		return anyBrowser, nil
 	}
 	held, answerable, err := s.totpAnswerable(ctx, tx, u)
-	return answerable || !held && err == nil, err
+	if err != nil || held {
+		return answerable, err
+	}
+	return anyBrowser, nil
 }
 
-// totpAnswerable reports whether u holds a TOTP record and whether a code
-// can match it: a sealer key opens it and it is unlocked in at least one
-// trust context. It does not read whether the Rules turn TOTP on.
-func (s *Service) totpAnswerable(ctx context.Context, tx Tx, u *access.User) (held, answerable bool, err error) {
+// totpAnswerable reports whether u holds a TOTP record and the browsers in
+// which a code can match it: those it is not locked in, once a sealer key
+// opens it. It does not read whether the Rules turn TOTP on.
+func (s *Service) totpAnswerable(ctx context.Context, tx Tx, u *access.User) (held bool, in browsers, err error) {
 	rec, held, err := tx.TOTPByUserID(ctx, u.ID)
 	if err != nil || !held {
-		return false, false, err
+		return false, 0, err
 	}
 	if _, _, openErr := s.openTOTP(&rec); openErr != nil {
-		return true, false, nil
+		return true, 0, nil
 	}
-	locked, err := lockedInBoth(ctx, tx, failureName(s.failureMAC(), u.ID, u.Username), access.MethodTOTP)
-	return true, err == nil && !locked, err
+	in, err = s.unlockedIn(ctx, tx, u, access.MethodTOTP)
+	return true, in, err
 }
 
 // passkeysLeft counts userID's passkeys registered under rpID, leaving out
@@ -230,19 +263,4 @@ func passkeysLeft(ctx context.Context, tx Tx, userID int64, rpID string, gone cr
 		}
 	}
 	return n, nil
-}
-
-// lockedInBoth reports whether name's m is locked in both trust contexts,
-// so it signs in from no browser.
-func lockedInBoth(ctx context.Context, tx Tx, name string, m access.Method) (bool, error) {
-	for _, trusted := range []bool{false, true} {
-		rec, found, err := tx.AuthFailure(ctx, FailureRef{Name: name, Method: m, Trusted: trusted})
-		if err != nil {
-			return false, err
-		}
-		if !found || !rec.Locked {
-			return false, nil
-		}
-	}
-	return true, nil
 }
