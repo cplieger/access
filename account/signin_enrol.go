@@ -383,6 +383,9 @@ func (s *Service) spendRecoveryIn(ctx context.Context, tx Tx, j *journal, entry 
 		return err
 	}
 	ended, endErr := tx.DeleteUserSessions(ctx, u.ID, "")
+	if endErr == nil {
+		endErr = s.endGrantsIn(ctx, tx, u)
+	}
 	if endErr != nil {
 		return endErr
 	}

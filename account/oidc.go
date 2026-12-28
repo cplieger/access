@@ -803,6 +803,7 @@ func (s *Service) UnlinkOIDC(ctx context.Context, p access.Principal) error {
 			return guardErr
 		}
 		u.OIDC, u.UpdatedAt = access.OIDCIdentity{}, s.now()
+		endGrants(u)
 		if err := tx.UpdateUser(ctx, u); err != nil {
 			return err
 		}
@@ -852,6 +853,7 @@ func (s *Service) AdminUnlinkOIDC(ctx context.Context, a Actor, userID int64) er
 // journalled.
 func (s *Service) unlinkWriteIn(ctx context.Context, tx Tx, j *journal, a Actor, target *access.User) error {
 	target.OIDC, target.UpdatedAt = access.OIDCIdentity{}, s.now()
+	endGrants(target)
 	if err := tx.UpdateUser(ctx, target); err != nil {
 		return err
 	}
