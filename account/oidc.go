@@ -763,7 +763,7 @@ func (s *Service) linkIn(ctx context.Context, tx Tx, actor Actor, u *access.User
 		return err
 	}
 	l.dormant = true
-	l.sessions, err = s.endForbiddenSessions(ctx, tx, u)
+	l.sessions, err = endForbiddenSessions(ctx, tx, u)
 	return err
 }
 

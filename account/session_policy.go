@@ -193,7 +193,7 @@ func (s *Service) capSessions(ctx context.Context, tx Tx, j *journal, ts access.
 			continue
 		}
 		// Without a session too: whoever knew a password alone may have signed out.
-		if err := s.endGrantsIn(ctx, tx, &users[i]); err != nil {
+		if err := endGrantsIn(ctx, tx, &users[i]); err != nil {
 			return nil, err
 		}
 	}

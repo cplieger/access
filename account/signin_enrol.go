@@ -348,7 +348,7 @@ func (s *Service) bindTOTPIn(ctx context.Context, tx Tx, j *journal, u *access.U
 		return err
 	}
 	j.add(Event{Kind: EventTOTPAdded, At: s.now(), UserID: u.ID, Actor: actor})
-	return s.endGrantsIn(ctx, tx, u)
+	return endGrantsIn(ctx, tx, u)
 }
 
 // spendRecoveryIn is a Recovered ticket's recovery, inside its enrolment
@@ -384,7 +384,7 @@ func (s *Service) spendRecoveryIn(ctx context.Context, tx Tx, j *journal, entry 
 	}
 	ended, endErr := tx.DeleteUserSessions(ctx, u.ID, "")
 	if endErr == nil {
-		endErr = s.endGrantsIn(ctx, tx, u)
+		endErr = endGrantsIn(ctx, tx, u)
 	}
 	if endErr != nil {
 		return endErr
