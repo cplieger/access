@@ -773,8 +773,19 @@ func TestCodesPanicsOnAnUnlistedRight(t *testing.T) {
 			t.Errorf("Codes panicked with %q, want the misspelt right named", v)
 		}
 	}()
-	f.guard.Codes(httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: "raed"})
-	t.Error("Codes answered for a right outside the list")
+	catalog, err := httpwire.NewCatalog(accesswire.Specs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := &httpwire.Table{Catalog: catalog, Prefix: "/api", Schemes: f.guard.Schemes()}
+	table.Endpoints = []httpwire.Endpoint{{
+		Name: "items.get", Method: http.MethodGet, Path: "/items", Summary: "Read the items", Description: "Reads the items.",
+		Access: httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: "raed"},
+	}}
+	table.Areas = areas(table.Endpoints)
+	_, err = httpwire.New(table, []httpwire.Binding{httpwire.Bind("items.get", f.handler("items.get"))},
+		httpwire.WithGuard(f.guard), httpwire.WithSchema([]byte(`{"openapi":"3.1.0"}`)))
+	t.Errorf("httpwire.New took a right outside the list: %v", err)
 }
 
 // TestSchemes holds Schemes to the session cookie the Authenticator reads
