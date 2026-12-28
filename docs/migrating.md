@@ -13,12 +13,12 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 A session in use no longer has a fixed end. It ends after 30 minutes without use, or after 7 days when the person ticked "This is a trusted device" at the sign-in. Before, it was 1 hour, and 24 hours in all. [A trusted device](configuration.md#a-trusted-device) has the whole picture.
 
 1. **Add the tick to your sign-in screens,** off at first, and give the browser client `trustedDevice: () => tick.checked`. It then sends `X-Auth-Trusted-Device: true` with each call that can sign somebody in. Until you add it, everybody has the 30 minutes.
-2. **Change your configuration.** `Config.AbsTimeout` and `DefaultAbsTimeout` are gone. `Config.TrustedIdleTimeout` and `DefaultTrustedIdleTimeout` are new. `SessionTimeouts` has `Idle` and `TrustedIdle`, for a `TimeoutSource` as well. A sign-in method that must end after a fixed time gets it from `Rules.SessionCaps`, as single sign-on does under rule 2.5 of the security standard.
-3. **Change your settings page.** Offer both times to an owner, in place of the two you had.
-4. **Change your store.** `access.Session.TrustedDevice` is new, and a rotation keeps it. `account.SessionPolicy.Timeouts` holds the two new times. `CleanupExpiredSessions` still asks `access.ValidateSession`. `AbsoluteCap` is zero for a session with no fixed end.
+2. **Change your configuration.** An `ActivityThrottle` of 30 minutes or more is refused under the new default. `Config.AbsTimeout` and `DefaultAbsTimeout` are gone. `Config.TrustedIdleTimeout` and `DefaultTrustedIdleTimeout` are new. `SessionTimeouts` has `Idle` and `TrustedIdle`, for a `TimeoutSource` as well. If your app has single sign-on, let `Rules.SessionCaps` answer an absolute limit of 24 hours for `access.MethodOIDC` (rule 2.5 of the security standard), since no default ends those sessions any more.
+3. **Change your settings page.** Offer both times to an owner, in place of the two you had. The old longest time is not the new one for a trusted device, so do not carry its value over.
+4. **Change your store.** `access.Session.TrustedDevice` is new, and a rotation keeps it. `account.SessionPolicy.Timeouts` holds the two new times. `CleanupExpiredSessions` still asks `access.ValidateSession`. `AbsoluteCap` is zero for a session with no fixed end. Delete the sessions stored before, so that none goes on under the new times: everybody signs in once more. A single sign-on under way during the update starts again.
 5. **Read the new answers.** `SessionView` and `MeResponse.session` have `trusted_device`, and `absolute_deadline` is absent for a session with no fixed end.
 
-A session cookie without the tick has no `Max-Age`, so the browser drops it when it closes. With the tick it has 400 days, the longest a browser keeps one, and the server decides when the session ends.
+A session cookie without the tick has no `Max-Age`, so the browser drops it when it closes. With the tick it has 400 days, the longest a browser keeps one.
 
 ## Each app names what people and keys may do
 
