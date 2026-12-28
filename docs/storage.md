@@ -1,6 +1,6 @@
 # Implementing the store
 
-access stores nothing itself. This page is for the developer writing the storage layer: the interfaces it implements, the transaction boundary, the 28 contract rules, how the store changes between versions and what each write costs. The [`account` package documentation](https://pkg.go.dev/github.com/cplieger/access/account) owns the rules' exact wording, and `accesstest.StoreContract` tests every one of them. Where this page and the package documentation differ, the package documentation is right. Method signatures are on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/access).
+access stores nothing itself. [`access/accessdb`](../accessdb/README.md) is a ready store in an SQLite file, and an app that uses it needs nothing on this page. This page is for the developer writing a store of their own: the interfaces it implements, the transaction boundary, the 28 contract rules, how the store changes between versions and what each write costs. The [`account` package documentation](https://pkg.go.dev/github.com/cplieger/access/account) owns the rules' exact wording, and `accesstest.StoreContract` tests every one of them. Where this page and the package documentation differ, the package documentation is right. Method signatures are on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/access).
 
 ## The interfaces
 
