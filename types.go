@@ -66,10 +66,11 @@ type User struct {
 	// one for binding a first second factor. A store keeps it as written.
 	RecoveryGeneration uint64 `json:"-"`
 	// GrantGeneration is raised with RecoveryGeneration and by every other
-	// change that may take the account back from somebody: another session
-	// ended, a recovery code used or replaced, a password, a passkey, an
-	// authenticator app or a single sign-on link removed. A temporary password this user gave ends with it
-	// ([TemporaryPassword.GivenUnder]). A store keeps it as written.
+	// change that may take the account back from somebody: a sign-in method
+	// set, replaced or removed, a recovery code used or replaced, other
+	// sessions ended, a move to single sign-on. A temporary password this user
+	// gave ends with it ([TemporaryPassword.GivenUnder]). A store keeps it as
+	// written.
 	GrantGeneration uint64 `json:"-"`
 	Enabled         bool   `json:"-"`
 	// Owner marks a break-glass account; an owner has every right.
