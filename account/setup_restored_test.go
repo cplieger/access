@@ -59,7 +59,14 @@ func TestSetupOfARestoredApp(t *testing.T) {
 			if _, err := f.svc.RegisterPassword(t.Context(), localClient, account.Registration{Username: "eve@home", Password: access.NewSecret(goodPassword)}); !errors.Is(err, account.ErrRegistrationClosed) {
 				t.Errorf("a sign-up before the owner = %v, want ErrRegistrationClosed", err)
 			}
-			in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: tc.as, Password: access.NewSecret(goodPassword)}))
+			set := account.SetupPassword{Username: tc.as, Password: access.NewSecret(goodPassword)}
+			if _, err := f.svc.SetupWithPassword(t.Context(), localClient, set); !errors.Is(err, account.ErrSetupTokenRequired) {
+				t.Fatalf("setup of a restored app at home with no token = %v, want ErrSetupTokenRequired", err)
+			}
+			if set.Token, err = f.svc.IssueSetupToken(t.Context(), account.OutOfBand("cli"), 0); err != nil {
+				t.Fatalf("IssueSetupToken: %v", err)
+			}
+			in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, set))
 			if err != nil {
 				t.Fatalf("SetupWithPassword: %v", err)
 			}

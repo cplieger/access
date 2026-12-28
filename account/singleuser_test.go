@@ -269,7 +269,11 @@ func TestServiceOwner(t *testing.T) {
 		if u, err := f.svc.Owner(t.Context()); !errors.Is(err, account.ErrNotFound) || u != nil {
 			t.Errorf("Owner of a restored app = %v, %v; want ErrNotFound: setup has not run", u, err)
 		}
-		in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "new@home", Password: access.NewSecret(goodPassword)}))
+		tok, err := f.svc.IssueSetupToken(t.Context(), account.OutOfBand("cli"), 0)
+		if err != nil {
+			t.Fatalf("IssueSetupToken: %v", err)
+		}
+		in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: tok, Username: "new@home", Password: access.NewSecret(goodPassword)}))
 		if err != nil || in.User.ID != was.ID {
 			t.Errorf("setup under another address = %+v, %v; want the only account's number, %d", in.User, err, was.ID)
 		}

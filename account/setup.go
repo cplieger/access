@@ -2,6 +2,7 @@ package account
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -215,13 +216,21 @@ func createdAt(u *access.User, sess *access.Session) time.Time {
 
 // setupChecks runs setup steps 1 to 3, the refusals that need neither a
 // hash nor a ceremony: the user count, the token when the rule asks for
-// one, then the username rule. It returns the hash of the token setup must
+// one or the store holds users of a backup, whose rows the owner may get, then
+// the username rule. It returns the hash of the token setup must
 // spend, zero when the rule asks for none, and the canonical username.
 func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token access.Secret, name string) (spend access.Hash, username string, err error) {
-	if openErr := s.view(ctx, func(tx Tx) error { return s.requireToSetUp(ctx, tx) }); openErr != nil {
+	restored := false
+	openErr := s.view(ctx, func(tx Tx) (err error) {
+		if err = s.requireToSetUp(ctx, tx); err == nil {
+			restored, err = holdsUsers(ctx, tx)
+		}
+		return err
+	})
+	if openErr != nil {
 		return access.Hash{}, "", openErr
 	}
-	if tokenAsked(ctx, r, c) {
+	if restored || tokenAsked(ctx, r, c) {
 		tokErr := s.view(ctx, func(tx Tx) error {
 			// Asked again beside the token: a setup that finished since has spent it.
 			if openErr := s.requireToSetUp(ctx, tx); openErr != nil {
@@ -293,6 +302,11 @@ func (s *Service) createFirstUser(ctx context.Context, tx Tx, spend access.Hash,
 	if err := s.requireToSetUp(ctx, tx); err != nil {
 		return err
 	}
+	if spend.IsZero() {
+		if restored, err := holdsUsers(ctx, tx); err != nil || restored {
+			return cmp.Or(err, refuse(ErrSetupTokenRequired))
+		}
+	}
 	was, err := s.restoredAs(ctx, tx, user.Username)
 	switch {
 	case err != nil:
@@ -319,6 +333,13 @@ func (s *Service) createFirstUser(ctx context.Context, tx Tx, spend access.Hash,
 	user.ID, user.RecoveryGeneration = was.ID, was.RecoveryGeneration
 	endRecoveries(user)
 	return tx.UpdateUser(ctx, user)
+}
+
+// holdsUsers reports whether tx holds a user, which in an app to set up is one
+// a backup brought.
+func holdsUsers(ctx context.Context, tx Tx) (bool, error) {
+	n, err := tx.UserCount(ctx)
+	return n > 0, err
 }
 
 // restoredAs is the user of a restored app whose number the owner username
