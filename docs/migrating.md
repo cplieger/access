@@ -94,6 +94,10 @@ Every new account is named by a mail address: at the first start, by an admin, b
 - `account.MaxUsernameLength` is 254, counted in bytes. It was 64 characters.
 - Your sign-in field is `inputmode="email"` with `autocomplete="username"`. Do not use `type="email"`: it refuses addresses that access takes.
 
+## A program beside your proxy that calls over TLS itself is secure
+
+If your resolver follows [the example for `httpserver`](configuration.md#authenticator-configuration), take its new version with `ForwardingSeen`. A trusted peer that sends none of the headers a proxy writes speaks for itself, so `Secure` is `r.TLS != nil` for it. Before, such a call over HTTPS was refused as plain, for example one container calling another in a network you listed as trusted.
+
 ## access/fleet is called access/accesswire
 
 The module has the name of what it brings: access's rules on the rows of an httpwire table. `access/fleet` gets no further version, and its old tags stay.
@@ -280,7 +284,7 @@ On a fleet row, match `accounts_unavailable` where you matched `auth_unavailable
 
 This release completes the route and client contract. Work through the steps below in order; a step that names an API you do not use needs nothing.
 
-### 1. Read the fleet's transport codes
+### 1. Read the shared transport codes
 
 `auth_bad_request`, `auth_body_too_large`, `auth_not_found`, `auth_method_not_allowed` and `auth_rate_limited` are gone. Match the code each reason or refusal now answers:
 
@@ -345,7 +349,7 @@ Every route now refuses in one order, each check where the route makes it: a pla
 
 ### 10. Refuse at admission with `Config.Admit`
 
-Move a wrapper that refuses requests before access's routes into `accesshttp.Config.Admit`: return an `*access.Error` with the code to answer, list every such code in `Config.AdmitCodes`, and give a code of your own a `Status` of 400 to 599 and a `Detail`. Pass the same codes as `DescriptorConfig.AdmitCodes` to `accesshttp.Descriptors`. A route census that lists each route's codes expects the declared codes and `internal_error` on every route. Keep `AdmitCodes` apart from your `account.Config.FirstOwner`'s `OwnerCodes`: `accesshttp.New` refuses a code both list. Drop `bad_request` from both lists: the fleet's request decoder answers it inside a handler that may have acted, so `accesshttp.New` refuses either declaration that lists it as a reserved code.
+Move a wrapper that refuses requests before access's routes into `accesshttp.Config.Admit`: return an `*access.Error` with the code to answer, list every such code in `Config.AdmitCodes`, and give a code of your own a `Status` of 400 to 599 and a `Detail`. Pass the same codes as `DescriptorConfig.AdmitCodes` to `accesshttp.Descriptors`. A route census that lists each route's codes expects the declared codes and `internal_error` on every route. Keep `AdmitCodes` apart from your `account.Config.FirstOwner`'s `OwnerCodes`: `accesshttp.New` refuses a code both list. Drop `bad_request` from both lists: the shared request decoder answers it inside a handler that may have acted, so `accesshttp.New` refuses either declaration that lists it as a reserved code.
 
 ### 11. Read an auth route's refused credential as a gate row's
 

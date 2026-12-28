@@ -58,7 +58,7 @@ The `Verifier` runs after the session cookie and before the API-key verifier, wh
 
 `Authenticator.ResolveClient(r)` asks your resolver once and returns `r` carrying the answer, with the answer. Every reader of that request, or of one derived from its context, gets the same answer: `Authenticator.ClientAddr`, `Authenticate` and each verifier, the rate limiter, each session's last IP and the audit events. The gate and each `accesshttp` route call it on entry, so your resolver runs once per request there, and a resolver over a trusted-proxy list you reload at runtime cannot answer two ways for one request. Middleware of yours that reads the client address calls `ResolveClient` first and passes on the request it returns. On a request `ResolveClient` did not return, each `ClientAddr` and `Authenticate` call asks your resolver again.
 
-With the `github.com/cplieger/go/httpserver` resolver, v1.5.0-dev.1 or later, map its `ClientResolution` in one function:
+With the `github.com/cplieger/go/httpserver/v3` resolver, v3.0.0-dev.75 or later, map its `ClientResolution` in one function:
 
 ```go
 func clientAddr(r *http.Request, res httpserver.ClientResolution) access.ClientAddr {
@@ -66,16 +66,17 @@ func clientAddr(r *http.Request, res httpserver.ClientResolution) access.ClientA
 	switch {
 	case res.Forwarded:
 		c.Forwarded, c.Secure = res.IP, res.ForwardedHTTPS
-	case res.PeerTrusted:
+	case res.PeerTrusted && res.ForwardingSeen:
 		c.Secure = res.ForwardedHTTPS
-	case !res.UntrustedForwarding:
+	case res.PeerTrusted: // a neighbour of the proxy, calling for itself
+	case !res.UntrustedForwarding && !res.ForwardingSeen:
 		c.Direct = true
 	}
 	return c
 }
 ```
 
-Keep `Direct` as the last arm. Without the `PeerTrusted` arm, a trusted proxy that forwards no client address reads as a direct client, often a loopback one. Anything else you distrust from an untrusted peer, such as its `X-Forwarded-Proto`, also leaves `Direct` false. Test your resolver with whole requests: a trusted peer with no `X-Forwarded-For` must answer `Direct` false with no `Forwarded`, and so must a trusted peer whose `X-Forwarded-For` holds only trusted hops.
+Keep `Direct` as the last arm. Without the two `PeerTrusted` arms, a trusted proxy that forwards no client address reads as a direct client, often a loopback one. The second of them is for a program in the network you trust, such as another container beside the proxy, that calls your app over TLS itself: it sends no header a proxy writes, so its own connection decides. So a proxy you trust has to write `X-Forwarded-Proto` on every request. One that writes no such header at all reads as a neighbour, and one that takes plain HTTP and reaches you over TLS would pass for secure. Anything else you distrust from an untrusted peer, such as its `X-Forwarded-Proto`, also leaves `Direct` false. Test your resolver with whole requests: a trusted peer with no `X-Forwarded-For` must answer `Direct` false with no `Forwarded`, one that sends no proxy header at all must keep the `Secure` of its own connection, and a trusted peer whose `X-Forwarded-For` holds only trusted hops must answer `Direct` false too.
 
 Your proxy must pass the browser's Host unchanged, its port included: access builds the request's page origin from it, the origin a passkey is offered at and a passkey ceremony binds to ([Passkeys](webauthn.md#the-origin-a-ceremony-expects)).
 
@@ -531,7 +532,7 @@ The library adds no vendor prefixes, since no list could be complete. A peer beh
 
 ## HTTP handlers
 
-`accesshttp.New(cfg)` takes an `accesshttp.Config` and refuses a nil `Account` or `Errors`, an `Admit` without `AdmitCodes` or `AdmitCodes` without `Admit`, an `AdmitCodes` entry that is not a code of `a-z`, `0-9` and `_`, is listed twice, or is one access answers at its own stages around the hook (`auth_mixed_credentials`, `bad_body`, `invalid_body`, `bad_query`, `body_too_large`, `unsupported_media_type`, `not_found`, `method_not_allowed`, `rate_limited`, `accounts_unavailable`, `internal_error`, `auth_https_required`, `auth_cross_origin`) or `bad_request`, which the fleet's decoder answers inside a handler, an `account.Config.FirstOwner` code that is one of those, one `AdmitCodes` lists, or one the setup route or a pending enrolment finish answers itself, an `AdmitCaller` and `AdmitCallerCodes` under the same rules as `Admit`'s but that `rate_limited` is allowed, a `Pages` path that is not a local absolute path, and a `Prefix` or `OIDCPrefix` that is not a path to mount the routes under. Each prefix is `/` followed by one or more segments, such as `/api/auth`. A segment is not empty, not `.` or `..`, and holds only RFC 3986 path characters other than `%`, so an empty prefix, `/`, a trailing slash, `//`, a space, a brace and a percent-encoded byte are refused.
+`accesshttp.New(cfg)` takes an `accesshttp.Config` and refuses a nil `Account` or `Errors`, an `Admit` without `AdmitCodes` or `AdmitCodes` without `Admit`, an `AdmitCodes` entry that is not a code of `a-z`, `0-9` and `_`, is listed twice, or is one access answers at its own stages around the hook (`auth_mixed_credentials`, `bad_body`, `invalid_body`, `bad_query`, `body_too_large`, `unsupported_media_type`, `not_found`, `method_not_allowed`, `rate_limited`, `accounts_unavailable`, `internal_error`, `auth_https_required`, `auth_cross_origin`) or `bad_request`, which the shared decoder answers inside a handler, an `account.Config.FirstOwner` code that is one of those, one `AdmitCodes` lists, or one the setup route or a pending enrolment finish answers itself, an `AdmitCaller` and `AdmitCallerCodes` under the same rules as `Admit`'s but that `rate_limited` is allowed, a `Pages` path that is not a local absolute path, and a `Prefix` or `OIDCPrefix` that is not a path to mount the routes under. Each prefix is `/` followed by one or more segments, such as `/api/auth`. A segment is not empty, not `.` or `..`, and holds only RFC 3986 path characters other than `%`, so an empty prefix, `/`, a trailing slash, `//`, a space, a brace and a percent-encoded byte are refused.
 
 | Field | What it sets | Default |
 | --- | --- | --- |
