@@ -120,6 +120,7 @@ func TestFlowFrame(t *testing.T) {
 				s.flow.Attempt = rapid.StringN(1, -1, maxAttemptBytes).Draw(t, "attempt")
 			case wiring.OIDCSignIn, wiring.OIDCRecover:
 			}
+			s.flow.TrustedDevice = rapid.Bool().Draw(t, "trusted device")
 			got, ok := decodeFlowState(s.encode())
 			if !ok {
 				t.Fatalf("decodeFlowState(encode(%+v)) refused", s)
@@ -149,7 +150,9 @@ func TestFlowFrame(t *testing.T) {
 		}
 		cases := map[string][]byte{
 			"trailing byte": append(slices.Clone(frame), 0),
-			"version 6":     append([]byte{6}, frame[1:]...),
+			"version 7":     append([]byte{7}, frame[1:]...),
+			"version 5":     append([]byte{5}, frame[1:len(frame)-1]...),
+			"trust of 2":    append(slices.Clone(frame[:len(frame)-1]), 2),
 			"version 4":     version4Frame(&good),
 			"version 3":     version3Frame(&good),
 			"version 2":     version2Frame(&good),

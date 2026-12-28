@@ -206,7 +206,7 @@ func fixtures() []fixture {
 		{name: "PendingLinkResponse.noCreate", absent: "suggested_username", value: PendingLinkResponse{Attempt: goldenAttempt, Issuer: "https://idp.example.com", UsernameHint: "alice@home"}},
 		{name: "MeResponse", value: MeResponse{
 			User: goldenAccount(), Methods: goldenMethods(), CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true,
-			Session: CurrentSessionView{ID: "s1", Method: access.MethodPasskey, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenTime, AbsoluteDeadline: goldenLater},
+			Session: CurrentSessionView{ID: "s1", Method: access.MethodPasskey, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenTime, AbsoluteDeadline: goldenLater, TrustedDevice: true},
 		}},
 		{name: "PasskeyView", value: PasskeyView{
 			ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: goldenTime, LastUsedAt: goldenLater,
@@ -223,7 +223,7 @@ func fixtures() []fixture {
 		}}},
 		{name: "SessionView", value: SessionView{
 			ID: "s1", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", Method: access.MethodPassword, Current: true,
-			CreatedAt: goldenTime, LastActivity: goldenTime, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenLater, AbsoluteDeadline: goldenLater,
+			CreatedAt: goldenTime, LastActivity: goldenTime, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenLater, AbsoluteDeadline: goldenLater, TrustedDevice: true,
 		}},
 		{name: "KeyView", value: goldenKey()},
 		{name: "KeyCreatedResponse", value: KeyCreatedResponse{Key: "fixture-api-key", Details: goldenKey()}},
@@ -351,29 +351,30 @@ const (
 // wireRoute is one row of routes.json: a route's Descriptor as the
 // TypeScript client calls it, its path under {prefix} or {oidcPrefix}.
 type wireRoute struct {
-	Request    *string      `json:"request"`
-	Response   *string      `json:"response"`
-	Query      *string      `json:"query"`
-	Name       string       `json:"name"`
-	Method     string       `json:"method"`
-	Path       string       `json:"path"`
-	Kind       Kind         `json:"kind"`
-	Class      Class        `json:"class"`
-	Right      string       `json:"right"`
-	Resend     ResendClass  `json:"resend"`
-	Doc        string       `json:"doc"`
-	Params     []wireParam  `json:"params"`
-	Markers    []wireMarker `json:"markers"`
-	Codes      []wireAnswer `json:"codes"`
-	ReqHeaders []string     `json:"request_headers"`
-	ResHeaders []string     `json:"response_headers"`
-	Status     int          `json:"status"`
-	Array      bool         `json:"array"`
-	PersonOnly bool         `json:"person_only"`
-	PlainHTTP  bool         `json:"plain_http"`
-	FullSignIn bool         `json:"full_sign_in"`
-	Passive    bool         `json:"passive"`
-	WellKnown  bool         `json:"well_known"`
+	Request      *string      `json:"request"`
+	Response     *string      `json:"response"`
+	Query        *string      `json:"query"`
+	Name         string       `json:"name"`
+	Method       string       `json:"method"`
+	Path         string       `json:"path"`
+	Kind         Kind         `json:"kind"`
+	Class        Class        `json:"class"`
+	Right        string       `json:"right"`
+	Resend       ResendClass  `json:"resend"`
+	Doc          string       `json:"doc"`
+	Params       []wireParam  `json:"params"`
+	Markers      []wireMarker `json:"markers"`
+	Codes        []wireAnswer `json:"codes"`
+	ReqHeaders   []string     `json:"request_headers"`
+	ResHeaders   []string     `json:"response_headers"`
+	Status       int          `json:"status"`
+	Array        bool         `json:"array"`
+	PersonOnly   bool         `json:"person_only"`
+	PlainHTTP    bool         `json:"plain_http"`
+	FullSignIn   bool         `json:"full_sign_in"`
+	TrustsDevice bool         `json:"trusts_device"`
+	Passive      bool         `json:"passive"`
+	WellKnown    bool         `json:"well_known"`
 }
 
 type wireParam struct {
@@ -439,7 +440,7 @@ func wireRoutes(t *testing.T, routes []Route) []wireRoute {
 			Name: rt.Name, Method: rt.Method, Path: path, Kind: rt.Kind,
 			Request: wireTypeName(rt.Request), Response: wireTypeName(rt.Response), Query: wireTypeName(rt.Query), Array: rt.Array, Doc: rt.Doc,
 			Class: rt.Class, Right: rt.Right, Resend: rt.Resend, PersonOnly: rt.PersonOnly, PlainHTTP: rt.PlainHTTP,
-			FullSignIn: rt.FullSignIn, Passive: rt.Passive, WellKnown: rt.WellKnown,
+			FullSignIn: rt.FullSignIn, TrustsDevice: rt.TrustsDevice, Passive: rt.Passive, WellKnown: rt.WellKnown,
 			Params: []wireParam{}, Markers: []wireMarker{}, Codes: make([]wireAnswer, len(rt.Answers)),
 			Status: rt.Status, ReqHeaders: append([]string{}, rt.RequestHeaders...), ResHeaders: append([]string{}, rt.ResponseHeaders...),
 		}

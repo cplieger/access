@@ -413,7 +413,7 @@ func checkContextErr(t *testing.T, name string, err error) {
 }
 
 func sweeperCalls(s DirectStore) []namedCall {
-	timeouts := access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}
+	timeouts := access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 24 * time.Hour}
 	return []namedCall{
 		{func(ctx context.Context) error {
 			_, err := s.CleanupExpiredSessions(ctx, epoch, timeouts, 10)
@@ -463,7 +463,7 @@ func perUserCalls(tx account.Tx, sd *seeded) []namedCall {
 		{func(ctx context.Context) error { return tx.SetSSOMode(ctx, account.SSOForLinked) }, "SetSSOMode"},
 		{func(ctx context.Context) error { _, _, err := tx.SSOMode(ctx); return err }, "SSOMode"},
 		{func(ctx context.Context) error {
-			return tx.SetSessionPolicy(ctx, account.SessionPolicy{Timeouts: access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}})
+			return tx.SetSessionPolicy(ctx, account.SessionPolicy{Timeouts: access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 24 * time.Hour}})
 		}, "SetSessionPolicy"},
 		{func(ctx context.Context) error { _, _, err := tx.SessionPolicy(ctx); return err }, "SessionPolicy"},
 	}

@@ -26,7 +26,7 @@ func newMovable(idle time.Duration) *movable {
 
 func (m *movable) get() access.SessionTimeouts { return *m.v.Load() }
 func (m *movable) set(idle time.Duration) {
-	m.v.Store(&access.SessionTimeouts{Idle: idle, Absolute: 24 * time.Hour})
+	m.v.Store(&access.SessionTimeouts{Idle: idle, TrustedIdle: 24 * time.Hour})
 }
 
 // timeoutMove is one runtime move of the idle limit from 2h to an

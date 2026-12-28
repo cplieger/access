@@ -5,6 +5,7 @@ import type { AuthCode, AuthReason } from "./wire.js";
 import { authCode, authReason, parseTokenView } from "./wire.js";
 import type {
   AuthClient,
+  AuthClientOptions,
   PublicKeyCredentialJSON,
   Refusal,
   RemovalOptions,
@@ -35,7 +36,11 @@ interface Stub {
 
 // The client runs on a real FetchInstance; only the network seam is replaced, answering every
 // request with the status and JSON body given.
-function stub(status: number, body?: unknown): Stub {
+function stub(
+  status: number,
+  body?: unknown,
+  options: Pick<AuthClientOptions, "trustedDevice"> = {},
+): Stub {
   const sent: Sent[] = [];
   const fetchFn = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const raw = init?.body;
@@ -58,6 +63,7 @@ function stub(status: number, body?: unknown): Stub {
     fetch: createFetch({ fetchFn: fetchFn as typeof fetch }),
     prefix: PREFIX,
     oidcPrefix: OIDC_PREFIX,
+    ...options,
   });
   return { client, sent };
 }
@@ -253,6 +259,18 @@ describe.each(jsonRoutes)("$name", (route) => {
       req?.body === undefined ? null : "application/json",
     );
     expect(result).toMatchObject({ ok: true, data: answer });
+  });
+
+  it(`${b.method} says a trusted device only on a route that can sign in, and only when ticked`, async () => {
+    for (const ticked of [true, false, undefined]) {
+      const { client, sent } = stub(route.status, responseBody(route, b), {
+        ...(ticked === undefined ? {} : { trustedDevice: () => ticked }),
+      });
+      await b.call(client, request as never);
+      expect(sent[0]?.headers.get("X-Auth-Trusted-Device"), String(ticked)).toBe(
+        ticked === true && route.trusts_device ? "true" : null,
+      );
+    }
   });
 
   if (route.response === "CeremonyResponse") {

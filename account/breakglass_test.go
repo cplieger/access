@@ -489,7 +489,7 @@ func TestRuleOnWaitsForTheOwnersPath(t *testing.T) {
 			t.Errorf("bob's session while the rule waits for root = %v, want it kept", err)
 		}
 		p, set := storedPolicy(t, f.fixture)
-		if want := (account.SessionPolicy{Timeouts: access.SessionTimeouts{Idle: 30 * time.Minute, Absolute: 24 * time.Hour}}); !set || p != want {
+		if want := (account.SessionPolicy{Timeouts: access.SessionTimeouts{Idle: 30 * time.Minute, TrustedIdle: 24 * time.Hour}}); !set || p != want {
 			t.Errorf("the stored policy while root lacks the path = %+v (set %t), want %+v", p, set, want)
 		}
 		if n := ruleHeldErrors(f, root.u.ID); n != 1 {

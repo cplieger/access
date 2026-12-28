@@ -486,6 +486,8 @@ export interface WireRoute {
   readonly person_only: boolean;
   readonly plain_http: boolean;
   readonly full_sign_in: boolean;
+  /** The route reads X-Auth-Trusted-Device. */
+  readonly trusts_device: boolean;
   readonly passive: boolean;
   /** A fixed /.well-known/ path at the app's root, which the client calls none of. */
   readonly well_known: boolean;
@@ -546,6 +548,7 @@ export const routes: readonly WireRoute[] = (() => {
       typeof r["person_only"] !== "boolean" ||
       typeof r["plain_http"] !== "boolean" ||
       typeof r["full_sign_in"] !== "boolean" ||
+      typeof r["trusts_device"] !== "boolean" ||
       typeof r["passive"] !== "boolean" ||
       typeof r["well_known"] !== "boolean" ||
       typeof r["status"] !== "number" ||
@@ -597,6 +600,7 @@ export const routes: readonly WireRoute[] = (() => {
       person_only: r["person_only"],
       plain_http: r["plain_http"],
       full_sign_in: r["full_sign_in"],
+      trusts_device: r["trusts_device"],
       passive: r["passive"],
       well_known: r["well_known"],
       params: params as WireRoute["params"],

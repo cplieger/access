@@ -171,7 +171,7 @@ func TestHoldEndsOnEachEvent(t *testing.T) {
 // second sign-in of its user).
 func TestHoldKeptOnStepUpLapse(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := newFixture(t, options{})
+		f := newFixture(t, options{timeouts: newTimeoutSource(24*time.Hour, 24*time.Hour).get})
 		u := mustUser(t, f.mem, "alice@home", userRights)
 		held := f.hold(t, f.sessionPrincipal(t, u, time.Now()))
 		time.Sleep(30 * time.Minute)

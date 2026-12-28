@@ -13,9 +13,9 @@ import (
 // Authenticator's configured timeouts and Rules.RequireSecondFactor as
 // Config.Rules answers now. An invalid Rules value still answers its flag.
 func (s *Service) configuredPolicy() SessionPolicy {
-	idle, absolute := sessionrule.Configured(s.authn)
+	idle, trusted := sessionrule.Configured(s.authn)
 	return SessionPolicy{
-		Timeouts:            access.SessionTimeouts{Idle: idle, Absolute: absolute},
+		Timeouts:            access.SessionTimeouts{Idle: idle, TrustedIdle: trusted},
 		RequireSecondFactor: s.rulesFn().RequireSecondFactor,
 	}
 }
@@ -120,7 +120,7 @@ type policyApply struct {
 // applyPolicyIn records next inside tx. Against a stored policy with a
 // higher timeout, or none (an earlier release's sessions may hold no caps),
 // it deletes every session next's timeouts expire and lowers every other
-// one's caps above them, so no later raise lengthens a live session.
+// one's idle cap above them, so no later raise lengthens a live session.
 // Turning RequireSecondFactor on also deletes every one-factor session,
 // unless an enabled owner lacks the break-glass path: then the rule stays as
 // stored. Against no stored policy no owner is checked, so an upgraded store
@@ -143,7 +143,7 @@ func (s *Service) applyPolicyIn(ctx context.Context, tx Tx, j *journal, next Ses
 	if set && prev == out.policy {
 		return out, nil
 	}
-	if turnsOn || !set || out.policy.Timeouts.Idle < prev.Timeouts.Idle || out.policy.Timeouts.Absolute < prev.Timeouts.Absolute {
+	if turnsOn || !set || out.policy.Timeouts.Idle < prev.Timeouts.Idle || out.policy.Timeouts.TrustedIdle < prev.Timeouts.TrustedIdle {
 		expired, err := s.capSessions(ctx, tx, j, out.policy.Timeouts, turnsOn)
 		if err != nil {
 			return policyApply{}, err
@@ -196,7 +196,7 @@ func (s *Service) capSessions(ctx context.Context, tx Tx, j *journal, ts access.
 // capUserSessions deletes every session of userID that ts expires, and
 // with endWeak every one whose sign-in proved no second factor, journalled
 // as one EventUserSessionsRevoked with LogDetailSecondFactorRule; it lowers
-// every other one's caps above ts to ts, adding each to j.lowered. It
+// every other one's idle cap above ts to ts, adding each to j.lowered. It
 // returns the expired ones.
 func (s *Service) capUserSessions(ctx context.Context, tx Tx, j *journal, userID int64, ts access.SessionTimeouts, endWeak bool) ([]access.SessionRef, error) {
 	sessions, err := tx.SessionsByUserID(ctx, userID)
@@ -236,11 +236,12 @@ func (s *Service) capUserSessions(ctx context.Context, tx Tx, j *journal, userID
 	return expired, nil
 }
 
-// capSession lowers sess's caps above ts to ts, reporting whether it wrote.
+// capSession lowers sess's idle cap above its limit in ts to that limit,
+// reporting whether it wrote.
 func capSession(ctx context.Context, tx Tx, sess *access.Session, ts access.SessionTimeouts) (bool, error) {
 	capped := *sess
-	capped.IdleCap, capped.AbsoluteCap = lowered(sess.IdleCap, ts.Idle), lowered(sess.AbsoluteCap, ts.Absolute)
-	if capped.IdleCap == sess.IdleCap && capped.AbsoluteCap == sess.AbsoluteCap {
+	capped.IdleCap = lowered(sess.IdleCap, ts.Of(sess))
+	if capped.IdleCap == sess.IdleCap {
 		return false, nil
 	}
 	// Rule 21 keeps a newer stored LastActivity written meanwhile.
@@ -270,5 +271,5 @@ func (s *Service) verifyPolicy(ctx context.Context) sessionrule.Policy {
 func (s *Service) appliedRule() sessionrule.Policy { return rulePolicy(s.appliedPolicy()) }
 
 func rulePolicy(p SessionPolicy) sessionrule.Policy {
-	return sessionrule.Policy{Idle: p.Timeouts.Idle, Absolute: p.Timeouts.Absolute, SecondFactor: p.RequireSecondFactor}
+	return sessionrule.Policy{Idle: p.Timeouts.Idle, TrustedIdle: p.Timeouts.TrustedIdle, SecondFactor: p.RequireSecondFactor}
 }

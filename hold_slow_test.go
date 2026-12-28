@@ -44,7 +44,7 @@ func TestHoldEndsWhileTheStoreHangs(t *testing.T) {
 				a := mustAuthenticator(t, &stuckStore{recordingStore: f.store, stuck: func() bool { return time.Since(start) > time.Second }}, Config{})
 				token := f.addSession(t, &Session{
 					ID: "sess-slow", UserID: f.user.ID, AuthMethod: MethodPassword,
-					CreatedAt: start.Add(tt.left - DefaultAbsTimeout), LastActivity: start, AuthTime: start,
+					CreatedAt: start.Add(tt.left - 2*time.Hour), LastActivity: start, AuthTime: start, AbsoluteCap: 2 * time.Hour,
 				})
 				held, _ := mustHold(t, a, mustAuthenticate(t, a, withSession(bearerRequest(""), token)))
 				time.Sleep(tt.ends - time.Nanosecond)

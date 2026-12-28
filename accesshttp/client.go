@@ -12,7 +12,7 @@ import (
 // refusals ahead of admission read none, and presented adds them after.
 func (h *Handler) client(r *http.Request) account.Client {
 	ca := h.acct.Authenticator().ClientAddr(r)
-	return account.Client{Host: r.Host, Origin: pageOrigin(r, ca), UserAgent: r.UserAgent(), ClientAddr: ca}
+	return account.Client{Host: r.Host, Origin: pageOrigin(r, ca), UserAgent: r.UserAgent(), ClientAddr: ca, TrustedDevice: r.Header.Get(TrustedDeviceHeader) == wireTrue}
 }
 
 // pageOrigin is the origin of the page r came from, as its browser sends
@@ -47,6 +47,14 @@ func (h *Handler) presented(c *account.Client, r *http.Request) {
 	device := deviceCookie(session)
 	c.Device = access.NewSecret(device.ReadCookie(r))
 }
+
+// wireTrue is how a header and a query say yes.
+const wireTrue = "true"
+
+// TrustedDeviceHeader is the request header that says "true" when the person
+// ticked "This is a trusted device". A request that completes a sign-in or
+// starts one at the provider carries it; any other value, or none, is no.
+const TrustedDeviceHeader = "X-Auth-Trusted-Device"
 
 // CeremonyHeader is the request header a passkey finish requires: it
 // carries the ceremony a begin route answered in CeremonyResponse.Ceremony.

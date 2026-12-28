@@ -55,6 +55,8 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 		LastActivity: now,
 		AuthTime:     authTime,
 		MultiFactor:  op.multiFactor,
+
+		TrustedDevice: c.TrustedDevice,
 	}}
 	if ip := c.IP(); ip.IsValid() {
 		d.session.LastIP = ip.String()
@@ -79,11 +81,12 @@ func proofTime(at, now time.Time) time.Time {
 	return at
 }
 
-// limit sets d's caps to ts, each lowered to its Rules.SessionCaps value.
-// A cap only lowers a limit (access.SessionDeadlines), so no later raise
-// lengthens the session past the timeouts of its creation.
+// limit sets d's caps: its limit in ts lowered to the idle value of
+// Rules.SessionCaps, and the absolute one as it is. A cap only lowers a limit
+// (access.SessionDeadlines), so no later raise lengthens the session past the
+// timeouts of its creation.
 func (d *draft) limit(ts access.SessionTimeouts) {
-	d.session.IdleCap, d.session.AbsoluteCap = lowered(d.capIdle, ts.Idle), lowered(d.capAbsolute, ts.Absolute)
+	d.session.IdleCap, d.session.AbsoluteCap = lowered(d.capIdle, ts.Of(&d.session)), max(d.capAbsolute, 0)
 }
 
 // errSecondFactorApplied is store's refusal of a session whose sign-in

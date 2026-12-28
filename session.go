@@ -37,32 +37,40 @@ func GenerateSessionToken() (plaintext Secret, hash Hash) {
 	return NewSecret(tok), SessionHash(tok)
 }
 
-// SessionTimeouts groups the idle and absolute session timeouts, so a swap of
-// two adjacent durations cannot leave the idle timeout unbounded. Both fields
-// are required: a zero field, a partial literal included, expires every
-// session instantly, and a zero pair passed to a store's
-// CleanupExpiredSessions would delete every session, which account never
-// passes and a store may refuse. It fails closed (lockout, never a bypass).
+// SessionTimeouts is how long a session lasts since its last use. A session in
+// use has no fixed end, unless it holds an AbsoluteCap. Both fields are
+// required: a zero field, a partial literal included, expires its sessions
+// instantly, and a zero pair passed to a store's CleanupExpiredSessions would
+// delete every session, which account never passes and a store may refuse. It
+// fails closed (lockout, never a bypass).
 type SessionTimeouts struct {
-	// Idle is the maximum time since the session's last activity.
+	// Idle is the limit of a session on a device nobody called trusted.
 	Idle time.Duration
-	// Absolute is the maximum time since the session was created.
-	Absolute time.Duration
+	// TrustedIdle is the limit of a session with TrustedDevice.
+	TrustedIdle time.Duration
+}
+
+// Of is s's limit in t, before its IdleCap. s must not be nil.
+func (t SessionTimeouts) Of(s *Session) time.Duration {
+	if s.TrustedDevice {
+		return t.TrustedIdle
+	}
+	return t.Idle
 }
 
 // SessionDeadlines returns the instants after which s is expired: its last
-// activity plus the idle limit, and its creation plus the absolute limit.
-// Each limit is the policy's in t, lowered to the session's positive
-// IdleCap or AbsoluteCap. s must not be nil.
+// activity plus its limit in t, lowered to a positive IdleCap, and its
+// creation plus a positive AbsoluteCap, the zero time without one. s must not
+// be nil.
 func SessionDeadlines(s *Session, t SessionTimeouts) (idle, absolute time.Time) {
-	idleLimit, absoluteLimit := t.Idle, t.Absolute
+	limit := t.Of(s)
 	if s.IdleCap > 0 {
-		idleLimit = min(idleLimit, s.IdleCap)
+		limit = min(limit, s.IdleCap)
 	}
 	if s.AbsoluteCap > 0 {
-		absoluteLimit = min(absoluteLimit, s.AbsoluteCap)
+		absolute = s.CreatedAt.Add(s.AbsoluteCap)
 	}
-	return s.LastActivity.Add(idleLimit), s.CreatedAt.Add(absoluteLimit)
+	return s.LastActivity.Add(limit), absolute
 }
 
 // ValidateSession returns [ErrSessionExpired] when now is after either of the
@@ -72,7 +80,7 @@ func ValidateSession(sess *Session, timeouts SessionTimeouts, now time.Time) err
 		return ErrSessionNotFound
 	}
 	idle, absolute := SessionDeadlines(sess, timeouts)
-	if now.After(idle) || now.After(absolute) {
+	if now.After(idle) || !absolute.IsZero() && now.After(absolute) {
 		return ErrSessionExpired
 	}
 	return nil

@@ -55,8 +55,10 @@ type Principal struct {
 	source principalSource
 	// Secure is the [ClientAddr.Secure] of the request Authenticate verified,
 	// or Recheck's input's; false for a principal built elsewhere.
-	Secure      bool
-	viaPrevious bool
+	Secure bool
+	// TrustedDevice is Session.TrustedDevice; session principals only.
+	TrustedDevice bool
+	viaPrevious   bool
 	// since is the hold registry's Now before Authenticate read anything,
 	// which Recheck keeps: the app may have read its own rule in between. It
 	// is 0 for a principal built elsewhere.

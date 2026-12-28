@@ -29,14 +29,13 @@ func storeSession(t *testing.T, s account.Store, u *access.User, created, last t
 func TestSessionsListsLiveOnly(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{timeouts: func() access.SessionTimeouts {
-		return access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}
+		return access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 24 * time.Hour}
 	}})
 	u := mustUser(t, f.mem, "alice@home", userRights)
 	pr := f.sessionPrincipal(t, u, time.Now())
 	now := time.Now()
 	live := storeSession(t, f.mem, u, now.Add(-2*time.Hour), now.Add(-time.Minute))
 	storeSession(t, f.mem, u, now.Add(-3*time.Hour), now.Add(-2*time.Hour))
-	storeSession(t, f.mem, u, now.Add(-25*time.Hour), now.Add(-time.Minute))
 	other := mustUser(t, f.mem, "bob@home", userRights)
 	storeSession(t, f.mem, other, now, now)
 	got, err := f.svc.Sessions(t.Context(), pr)

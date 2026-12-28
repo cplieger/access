@@ -139,15 +139,15 @@ type timeoutSource struct {
 	v atomic.Pointer[access.SessionTimeouts]
 }
 
-func newTimeoutSource(idle, absolute time.Duration) *timeoutSource {
+func newTimeoutSource(idle, trusted time.Duration) *timeoutSource {
 	s := &timeoutSource{}
-	s.set(idle, absolute)
+	s.set(idle, trusted)
 	return s
 }
 
 func (s *timeoutSource) get() access.SessionTimeouts { return *s.v.Load() }
-func (s *timeoutSource) set(idle, absolute time.Duration) {
-	s.v.Store(&access.SessionTimeouts{Idle: idle, Absolute: absolute})
+func (s *timeoutSource) set(idle, trusted time.Duration) {
+	s.v.Store(&access.SessionTimeouts{Idle: idle, TrustedIdle: trusted})
 }
 
 func withInterval(c *account.Config) { c.CleanupInterval = sweepEvery }

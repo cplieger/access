@@ -258,6 +258,7 @@ type CurrentSession struct {
 	AuthTime, StepUpTime, IdleDeadline, AbsoluteDeadline time.Time
 	ID                                                   string
 	Method                                               access.Method
+	TrustedDevice                                        bool
 }
 
 // Me is the signed-in user's own view.

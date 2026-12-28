@@ -307,7 +307,8 @@
           "name": "idle_deadline"
         },
         {
-          "name": "absolute_deadline"
+          "name": "absolute_deadline",
+          "optional": true
         },
         {
           "name": "id"
@@ -324,6 +325,9 @@
             "bypass"
           ],
           "open": true
+        },
+        {
+          "name": "trusted_device"
         }
       ]
     },
@@ -1279,7 +1283,8 @@
       "name": "idle_deadline"
     },
     {
-      "name": "absolute_deadline"
+      "name": "absolute_deadline",
+      "optional": true
     },
     {
       "name": "id"
@@ -1311,6 +1316,9 @@
     },
     {
       "name": "current"
+    },
+    {
+      "name": "trusted_device"
     }
   ],
   "SetPasswordRequest": [

@@ -35,7 +35,7 @@ func TestTimeoutSource_ResolvedPerVerify(t *testing.T) {
 	var idle atomic.Int64
 	idle.Store(int64(10 * time.Minute))
 	a := mustAuthenticator(t, cs, Config{Cookie: throttleCookie, TimeoutSource: func() SessionTimeouts {
-		return SessionTimeouts{Idle: time.Duration(idle.Load()), Absolute: 24 * time.Hour}
+		return SessionTimeouts{Idle: time.Duration(idle.Load()), TrustedIdle: 24 * time.Hour}
 	}})
 
 	if _, err := a.Authenticate(throttleRequest(token)); !errors.Is(err, ErrSessionExpired) {
@@ -56,17 +56,17 @@ func TestTimeoutSource_NonPositiveFallsBackToStatic(t *testing.T) {
 		name string
 		src  SessionTimeouts
 	}{
-		{"zero idle, negative absolute", SessionTimeouts{Idle: 0, Absolute: -time.Hour}},
-		{"negative idle, zero absolute", SessionTimeouts{Idle: -time.Hour, Absolute: 0}},
+		{"zero idle, negative trusted", SessionTimeouts{Idle: 0, TrustedIdle: -time.Hour}},
+		{"negative idle, zero trusted", SessionTimeouts{Idle: -time.Hour, TrustedIdle: 0}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			cs, token := setupAgedSession(t, 30*time.Minute)
 			a := mustAuthenticator(t, cs, Config{
-				Cookie:        throttleCookie,
-				IdleTimeout:   time.Hour,
-				AbsTimeout:    24 * time.Hour,
-				TimeoutSource: func() SessionTimeouts { return tt.src },
+				Cookie:             throttleCookie,
+				IdleTimeout:        time.Hour,
+				TrustedIdleTimeout: 24 * time.Hour,
+				TimeoutSource:      func() SessionTimeouts { return tt.src },
 			})
 			if p, err := a.Authenticate(throttleRequest(token)); err != nil || !p.IsSession() {
 				t.Fatalf("Authenticate with source %+v = (%+v, %v), want the session via the static fallback", tt.src, p, err)
@@ -85,12 +85,12 @@ func TestTimeoutSource_ClampsThrottleToHalfIdle(t *testing.T) {
 		// The static idle of 1h passes construction (throttle 80ms < 1h); the
 		// source resolves 100ms, clamping the window to 50ms.
 		a := mustAuthenticator(t, cs, Config{
-			Cookie:           throttleCookie,
-			IdleTimeout:      time.Hour,
-			AbsTimeout:       24 * time.Hour,
-			ActivityThrottle: 80 * time.Millisecond,
+			Cookie:             throttleCookie,
+			IdleTimeout:        time.Hour,
+			TrustedIdleTimeout: 24 * time.Hour,
+			ActivityThrottle:   80 * time.Millisecond,
 			TimeoutSource: func() SessionTimeouts {
-				return SessionTimeouts{Idle: 100 * time.Millisecond, Absolute: 24 * time.Hour}
+				return SessionTimeouts{Idle: 100 * time.Millisecond, TrustedIdle: 24 * time.Hour}
 			},
 		})
 
@@ -122,12 +122,12 @@ func TestTimeoutSource_SubWindowIdleWritesEveryRequest(t *testing.T) {
 		var idle atomic.Int64
 		idle.Store(1)
 		a := mustAuthenticator(t, cs, Config{
-			Cookie:           throttleCookie,
-			IdleTimeout:      time.Hour,
-			AbsTimeout:       24 * time.Hour,
-			ActivityThrottle: 30 * time.Minute,
+			Cookie:             throttleCookie,
+			IdleTimeout:        time.Hour,
+			TrustedIdleTimeout: 24 * time.Hour,
+			ActivityThrottle:   30 * time.Minute,
 			TimeoutSource: func() SessionTimeouts {
-				return SessionTimeouts{Idle: time.Duration(idle.Load()), Absolute: 24 * time.Hour}
+				return SessionTimeouts{Idle: time.Duration(idle.Load()), TrustedIdle: 24 * time.Hour}
 			},
 		})
 
