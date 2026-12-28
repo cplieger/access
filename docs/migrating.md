@@ -16,7 +16,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 Two things about temporary passwords act differently. A user who holds a passkey is asked for it before they set a new password, also while `RequireSecondFactor` is off: use `ResetSecondFactor` for somebody who lost it. A passkey works only at its own address, so with one as the only second factor the app has to be opened there, not by its IP address. And one that an admin gave works only while that admin may still give it: give somebody a right the admin does not have after they set their own password. Somebody whose only way in is such a password cannot be made an owner (`owner_needs_break_glass`).
 
-**A store of your own:** `access.TemporaryPassword.GivenBy` and `GivenUnder` are new, the number of the user who gave it, 0 for the server, and that user's `RecoveryGeneration` at the time.
+**A store of your own:** `access.TemporaryPassword.GivenBy` and `GivenUnder` are new, the number of the user who gave it, 0 for the server, and that user's `GrantGeneration` at the time, a new field of `access.User`. Store them as they are written.
 
 ## An owner's way in is one browser's way
 
