@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	// RenewAge is how old a cookie gets before the page may have another.
-	RenewAge = time.Hour
+	// renewAge is how old a cookie gets before the page may have another.
+	renewAge = time.Hour
 	// Overlap is how long the cookie before works once the new one is in use:
 	// a request may be under way with it.
 	Overlap = time.Minute
@@ -41,7 +41,7 @@ func Due(created, renewed time.Time) time.Time {
 	if renewed.After(created) {
 		created = renewed
 	}
-	return created.Add(RenewAge)
+	return created.Add(renewAge)
 }
 
 // State is what an addition is to its session.
