@@ -130,8 +130,8 @@
 //  13. Concurrency. Safe for concurrent use by many goroutines. No goroutine
 //     outlives a call.
 //  14. Cleanup. CleanupExpiredSessions deletes exactly the sessions for
-//     which access.ValidateSession(s, timeouts, now) fails: past idle or
-//     absolute, or past its own IdleCap or AbsoluteCap. A store calls
+//     which access.ValidateSession(s, timeouts, now) fails: unused for its
+//     time, or past its own IdleCap or AbsoluteCap. A store calls
 //     [access.ValidateSession] (or [access.SessionDeadlines]) rather than
 //     restating the rule. account
 //     passes the timeouts the verifier enforces, and never a zero
