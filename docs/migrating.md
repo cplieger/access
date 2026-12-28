@@ -25,6 +25,10 @@ A row's `Scope` is the name of one of your [rights](configuration.md#rights), an
 - The row `auth.users.temporary_password` is new. Put it into `Mount` or `Skip` of access's own routes, or your app stops at the start.
 - It stands on httpwire v1.0.0-dev.112. [Its steps](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) are yours too: an address of your table has no version segment such as `v1`, and each `DELETE` under `If-Match` names its `Gone`.
 
+## A ready store in an SQLite file
+
+[`access/accessdb`](../accessdb/README.md) is a new module: the accounts in an SQLite file, beside your app's own tables. An app that uses it writes no store. Your own store still works, and nothing changes for it.
+
 ## Setup after a restored backup, and how far the log has come
 
 Setup also runs while a store holds users and none of them is enabled, as a backup leaves them that was restored into a new app. It then asks for a setup token whatever `Rules.SetupTokenRequired` says, and the owner who is set up under an address of the backup gets that person's number back. The event kind `accounts_restored` is new.
