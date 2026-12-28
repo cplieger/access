@@ -8,7 +8,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 The package `access/accessadmin` has the five commands for the day when nobody can sign in: `setup-token`, `temporary-password`, `reset-second-factor`, `relink-oidc` and `create-key` ([Commands on the server](server-commands.md)). If your app wrote its own, mount `accessadmin.Handler` on your admin socket, call `accessadmin.Run` in `main`, and delete yours. The names, the texts, the log line and the exit codes are then the same in every app.
 
-`Service.FindUser` and `ErrSeveralOwners` are new: the user a command on the server names.
+`Service.FindUser` is new: the user a command on the server names.
 
 ## A ready store in an SQLite file
 

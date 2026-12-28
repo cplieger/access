@@ -14,7 +14,7 @@ The secret alone goes to the standard output, and every other word to the error 
 
 | Command | Use it when |
 | --- | --- |
-| `setup-token` | The app is new and asks for its code. Every earlier code ends. The code works for one day. |
+| `setup-token` | The app is new and asks for its code, or a backup was restored into a new app. Every earlier code ends. The code works for one day. |
 | `temporary-password <user>` | Somebody cannot sign in, an owner included. It works once within a day. Their sign-ins and API keys end. |
 | `reset-second-factor <user>` | Somebody lost their authenticator app or their recovery code, and still has their password. |
 | `relink-oidc <user>` | The account at the login service is lost or belongs to somebody else now. The link goes, and the person gets a temporary password. |
@@ -23,6 +23,8 @@ The secret alone goes to the standard output, and every other word to the error 
 `temporary-password` and `relink-oidc` take two flags. `--keep-keys` leaves the person's API keys, and `--reset-second-factor` deletes their authenticator app, recovery code and passkeys too.
 
 `create-key` makes a key for an owner. Name the owner when there are several. The key has only the rights you name, and never `users` or `api_keys`. The security log says that the server made it.
+
+A name that begins with `-` stands behind `--`, as in `temporary-password -- -alex`.
 
 A refusal says why, with a code in brackets, and changes nothing. The exit code is 1 for a refusal or a server that does not answer, and 2 for a command line that is none.
 
@@ -56,10 +58,11 @@ go func() {
 
 `Accounts` may answer nil while your accounts are not open. The commands then say so. The handler refuses every request that did not come over a checked connection, so it does nothing on a TCP port.
 
-In `main`, `os.Args` for `app admin <verb> ...` is the program, `admin` and the command. `Run` takes the command with its verb:
+In `main`, everything behind `app admin` is a command. `Run` takes it with its verb, and answers a wrong one with the list of commands and exit code 2:
 
 ```go
-if len(os.Args) > 2 && os.Args[1] == "admin" && accessadmin.Has(os.Args[2]) {
+if len(os.Args) > 1 && os.Args[1] == "admin" {
+	// Your own admin commands come first, such as one for your certificate.
 	os.Exit(accessadmin.Run(ctx, accessadmin.Command{Program: "app", Socket: socket, Args: os.Args[2:]}))
 }
 ```
@@ -77,8 +80,9 @@ One line per command, through `Config.Logger`: `access.admin.done`, `access.admi
 A disk or a folder that is set back to an older state brings the accounts back as they were then. The app cannot notice it, because every mark inside went back too. People you removed, keys you revoked and old passwords are valid again. Before you open the app to others:
 
 1. **People:** remove or disable those you removed or disabled since, and take back the rights you took.
-2. **API keys:** revoke those you revoked. Rotate again those you rotated, since the old secret is the valid one again.
-3. **Passkeys and links to the login service:** remove those that were removed, such as the passkey of a lost laptop.
-4. **Passwords, authenticator apps and recovery codes:** the old ones are valid. Each person sets those they changed anew. If somebody else knows an old password, give its holder a temporary one.
-5. **Invites:** withdraw every open one. An invite that was used since can be used again.
-6. **Sign-ins:** disable and enable each person whose old sign-ins should end. The only owner cannot be disabled: they end all other sessions on their account page.
+2. **Sign-ins:** disable and enable each person whose old sign-ins should end. This deletes their API keys and a temporary password an admin gave them. The only owner cannot be disabled: they end all other sessions on their account page.
+3. **Temporary passwords:** one that was given shortly before the older state works again, for a day after it was given. The list of people shows who has one. Give each of them a new one, which ends the old.
+4. **API keys:** revoke those you revoked. Rotate again those you rotated, since the old secret is the valid one again.
+5. **Passkeys and links to the login service:** remove those that were removed, such as the passkey of a lost laptop.
+6. **Passwords, authenticator apps and recovery codes:** the old ones are valid. Each person sets those they changed anew. If somebody else knows an old password, give its holder a temporary one.
+7. **Invites:** withdraw every open one. An invite that was used since can be used again.

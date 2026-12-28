@@ -2,19 +2,14 @@ package account
 
 import (
 	"context"
-	"errors"
 
 	"github.com/cplieger/access"
 )
 
-// ErrSeveralOwners is FindUser's answer without a name in an app that has more
-// than one enabled owner.
-var ErrSeveralOwners = errors.New("account: there are several owners; name one")
-
 // FindUser is the user a command on the server names, for an out-of-band actor
 // only: any other is refused before any store call. It reads username as a
-// sign-in does. The empty username is the one enabled owner. Nobody is
-// ErrNotFound.
+// sign-in does. The empty username is the one enabled owner, and
+// ErrNotSingleUser where there are several. Nobody is ErrNotFound.
 func (s *Service) FindUser(ctx context.Context, a Actor, username string) (*access.User, error) {
 	if !a.isOutOfBand() {
 		return nil, refuse(&PolicyError{Reason: ReasonOutOfBandOnly})
@@ -43,7 +38,7 @@ func (s *Service) onlyOwner(ctx context.Context) (*access.User, error) {
 		switch u := &users[i]; {
 		case !u.Owner || !u.Enabled:
 		case owner != nil:
-			return nil, ErrSeveralOwners
+			return nil, ErrNotSingleUser
 		default:
 			owner = u
 		}

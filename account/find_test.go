@@ -39,7 +39,7 @@ func TestFindUser(t *testing.T) {
 		t.Errorf("the owner beside a disabled one = %+v, %v; want root", u, err)
 	}
 	mustOwner(t, f.mem, "otto@home")
-	if _, err := f.svc.FindUser(t.Context(), socket, ""); !errors.Is(err, account.ErrSeveralOwners) {
-		t.Errorf("the owner of two = %v, want ErrSeveralOwners", err)
+	if _, err := f.svc.FindUser(t.Context(), socket, ""); !errors.Is(err, account.ErrNotSingleUser) {
+		t.Errorf("the owner of two = %v, want ErrNotSingleUser", err)
 	}
 }

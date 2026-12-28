@@ -64,25 +64,44 @@ func parse(args []string) (request, error) {
 	}
 	req := request{Verb: args[0]}
 	for rest := args[1:]; len(rest) > 0; {
+		if rest[0] == "--" { // what follows is a user, whatever it begins with
+			if len(rest) != 2 || req.User != "" {
+				return request{}, errors.New("name one user after --")
+			}
+			req.User = rest[1]
+			break
+		}
 		n, err := req.take(rest)
 		if err != nil {
 			return request{}, err
 		}
 		rest = rest[n:]
 	}
-	if req.User == "" && req.Verb != setupToken && req.Verb != createKey {
-		return request{}, errors.New("name the user")
+	err := req.check()
+	return req, err
+}
+
+// check refuses a command that lacks its user or names one it has no use for.
+func (q *request) check() error {
+	switch {
+	case !Has(q.Verb):
+		return errors.New("name one of these commands")
+	case q.Verb == setupToken && q.User != "":
+		return errors.New("too many arguments")
+	case q.User == "" && q.Verb != setupToken && q.Verb != createKey:
+		return errors.New("name the user")
 	}
-	return req, nil
+	return nil
 }
 
 // take reads the first argument of rest, with its value, and returns how many
 // it took.
 func (q *request) take(rest []string) (int, error) {
 	arg, issues := rest[0], q.Verb == temporaryPassword || q.Verb == relinkOIDC
+	flag, _, _ := strings.Cut(arg, "=") // a value may be a secret typed into the wrong place
 	switch {
 	case !strings.HasPrefix(arg, "-"):
-		if q.User != "" || q.Verb == setupToken {
+		if q.User != "" {
 			return 0, errors.New("too many arguments")
 		}
 		q.User = arg
@@ -93,7 +112,7 @@ func (q *request) take(rest []string) (int, error) {
 	case q.Verb == createKey:
 		return q.takeOfKey(rest)
 	default:
-		return 0, errors.New(q.Verb + " has no " + arg)
+		return 0, errors.New(q.Verb + " has no " + flag)
 	}
 	return 1, nil
 }

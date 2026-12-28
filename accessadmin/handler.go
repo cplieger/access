@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -70,9 +71,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req request
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil || r.Method != http.MethodPost || !Has(req.Verb) {
+	if !read(w, r, &req) {
+		h.log().InfoContext(r.Context(), "access.admin.refused", "peer_uid", uid, "code", "bad_request")
 		write(w, http.StatusBadRequest, &answer{Code: "bad_request", Say: "the server does not know this command; use the program of its own version"})
 		return
 	}
@@ -96,6 +96,17 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.log().InfoContext(r.Context(), "access.admin.refused", append(attrs, "code", code)...)
 	}
 	write(w, http.StatusConflict, &answer{Code: code, Say: say})
+}
+
+// read reads one command into req, and reports whether it is one.
+func read(w http.ResponseWriter, r *http.Request, req *request) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec.DisallowUnknownFields()
+	if r.Method != http.MethodPost || dec.Decode(req) != nil || req.check() != nil {
+		return false
+	}
+	_, err := dec.Token()
+	return errors.Is(err, io.EOF)
 }
 
 func write(w http.ResponseWriter, status int, a *answer) {
@@ -157,7 +168,7 @@ func issued(u *access.User, iss *account.IssuedTemporaryPassword, req *request) 
 	b.WriteString(".")
 	switch {
 	case iss.Dormant:
-		b.WriteString(" The ordinary sign-in refuses it: they sign in at the login service, and the app then asks for it, to join the two accounts.")
+		b.WriteString(" The ordinary sign-in refuses it. They start at the app's page for joining an account to the login service again, sign in at the service, and then enter it there.")
 	case req.ResetSecondFactor:
 		b.WriteString(" They then choose how they sign in from then on.")
 	default:

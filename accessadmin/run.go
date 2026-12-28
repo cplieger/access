@@ -55,6 +55,9 @@ func Run(ctx context.Context, c Command) int { //nolint:gocritic // hugeParam: o
 	switch {
 	case err != nil:
 		say("%s", unanswered(err))
+		if _, notSent := errors.AsType[*ownersock.Error](err); !notSent && req.Verb == createKey {
+			say("the key may have been made all the same: look for %q in the app and revoke it before you run the command again", req.Label)
+		}
 		return 1
 	case ans.Code != "":
 		say("%s (%s)", ans.Say, ans.Code)

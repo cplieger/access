@@ -323,11 +323,12 @@ func TestCommandLine(t *testing.T) {
 	for name, args := range map[string][]string{
 		"none": nil, "an_unknown_one": {"make-tea"}, "no_user": {"temporary-password"}, "two_users": {"temporary-password", "a", "b"},
 		"a_user_too_many": {"setup-token", "a"}, "a_flag_of_another": {"reset-second-factor", "a", "--keep-keys"},
-		"a_flag_without_value": {"create-key", "--label"}, "an_unknown_flag": {"create-key", "--rights", "view"},
+		"a_flag_without_value": {"create-key", "--label"}, "a_secret_in_a_flag": {"temporary-password", "a", "--password=hunter2"},
+		"nobody_behind_the_mark": {"temporary-password", "--"}, "an_unknown_flag": {"create-key", "--rights", "view"},
 	} {
 		var stdout, stderr bytes.Buffer
 		code := accessadmin.Run(t.Context(), accessadmin.Command{Program: "app", Socket: "/nowhere/s", Args: args, Stdout: &stdout, Stderr: &stderr})
-		if code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "app admin temporary-password <user>") {
+		if code != 2 || stdout.Len() != 0 || strings.Contains(stderr.String(), "hunter2") || !strings.Contains(stderr.String(), "app admin temporary-password <user>") {
 			t.Errorf("%s: %d, %q, %q; want 2 and the commands", name, code, stdout.String(), stderr.String())
 		}
 	}
@@ -370,6 +371,48 @@ func TestOnlyTheCheckedSocket(t *testing.T) {
 	body, err := io.ReadAll(resp.Body)
 	if err != nil || resp.StatusCode != http.StatusForbidden || !bytes.Contains(body, []byte("peer_unverified")) || bytes.Contains(body, []byte("secret")) {
 		t.Errorf("over TCP = %d %s, %v; want 403", resp.StatusCode, body, err)
+	}
+}
+
+// TestTheSocketChecksACommand: what the command line refuses, the server
+// refuses too, and says so in its log.
+func TestTheSocketChecksACommand(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.user(t, "alice@home", true)
+	for name, body := range map[string]string{
+		"no_user": `{"verb":"temporary-password"}`, "two_commands": `{"verb":"setup-token"}{"verb":"setup-token"}`,
+		"a_user_too_many": `{"verb":"setup-token","user":"alice@home"}`, "an_unknown_field": `{"verb":"setup-token","force":true}`,
+	} {
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://admin"+accessadmin.Path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := ownersock.Client(h.socket).Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s = %d, want 400", name, resp.StatusCode)
+		}
+	}
+	if !h.logs.contains("code=bad_request") {
+		t.Errorf("the log = %s, want the refusals", h.logs)
+	}
+	if entries, err := h.store.ListLog(t.Context(), account.LogRange{Limit: 5}); err != nil || len(entries) != 0 {
+		t.Errorf("the security log = %+v, %v; want nothing done", entries, err)
+	}
+}
+
+// TestANameLikeAFlag is a login service's name for somebody.
+func TestANameLikeAFlag(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.user(t, "-alex", false, access.RightView)
+	h.secret(t, "temporary-password", "--", "-alex")
+	if code, _, say := h.run(t, "relink-oidc", "--", "-alex"); code != 1 || !strings.Contains(say, "app admin temporary-password -- '-alex'") {
+		t.Errorf("the advice for it = %d, %q; want a line that works", code, say)
 	}
 }
 
