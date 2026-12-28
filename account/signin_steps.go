@@ -123,7 +123,7 @@ func endGrants(u *access.User) { u.GrantGeneration++ }
 // endGrantsIn is endGrants with its write, for a change that writes no user;
 // nothing for somebody who gives none, as stored: a right the app offers no
 // more at the moment may come back.
-func (s *Service) endGrantsIn(ctx context.Context, tx Tx, u *access.User) error {
+func endGrantsIn(ctx context.Context, tx Tx, u *access.User) error {
 	if !manages(u) {
 		return nil
 	}

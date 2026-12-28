@@ -353,7 +353,7 @@ func (s *Service) ownerModeIn(ctx context.Context, tx Tx, j *journal, u *access.
 	if err != nil || !mode.dormantFor(u) {
 		return false, err
 	}
-	ended, err := s.endForbiddenSessions(ctx, tx, u)
+	ended, err := endForbiddenSessions(ctx, tx, u)
 	if err != nil {
 		return false, err
 	}
