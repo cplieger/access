@@ -29,9 +29,13 @@ The package `access/accessadmin` has the five commands for the day when nobody c
 
 ## A ready store in an SQLite file
 
-**A store of your own:** delete `CreateInitialUser` from its `Tx`. Setup reads and creates in one `Update`, so the method is gone from `account.Tx` and from the contract. Setup also runs while a store holds users and none of them is enabled, as a backup leaves them that was restored into a new app. It then asks for a setup token whatever `Rules.SetupTokenRequired` says. `LogHead` is new in the contract: how far the log has come, and whose accounts they are ([The security log](storage.md#the-security-log)). The event kind `accounts_restored` is new.
-
 [`access/accessdb`](../accessdb/README.md) is a new module: the accounts in an SQLite file, beside your app's own tables. An app that uses it writes no store. Your own store still works, and nothing changes for it.
+
+## Setup after a restored backup, and how far the log has come
+
+Setup also runs while a store holds users and none of them is enabled, as a backup leaves them that was restored into a new app. It then asks for a setup token whatever `Rules.SetupTokenRequired` says, and the owner who is set up under an address of the backup gets that person's number back. The event kind `accounts_restored` is new.
+
+**A store of your own:** delete `CreateInitialUser` from its `Tx`. Setup reads and creates in one `Update`, so the method is gone from `account.Tx` and from the contract. `LogHead` is new in the contract: how far the log has come, and whose accounts they are ([The security log](storage.md#the-security-log)).
 
 ## An admin gives a temporary password in the app
 
