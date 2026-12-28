@@ -8,7 +8,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 wiregen writes an app's OpenAPI document and browser client from its table. It refused a table with the routes of `access/accesswire`, since access's numbers did not say how large they get. Nothing changes in what a route sends or takes.
 
-- The IDs in `accesshttp`'s views are an `accesshttp.Number`, and what is counted is an `accesshttp.Count`. Both are an `int64`: where your Go code or a test reads one, write `int64(view.ID)`.
+- The IDs in `accesshttp`'s views are an `accesshttp.Number`, and what is counted is an `accesshttp.Count`. Both are an `int64`: where your Go code or a test reads one, write `int64(view.ID)`. Where it fills `Hours` or `ExpiresInDays` from a variable, write `accesshttp.Count(n)`.
 - `PublicKeyAlgorithm` and `CredentialParameter.Alg` are an `int32`, as WebAuthn says.
 - Take it with the version of `access/accesswire` that stands on it, and with wiregen v3.0.0-dev.99. You register none of access's types.
 
