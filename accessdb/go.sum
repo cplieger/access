@@ -1,5 +1,5 @@
-github.com/cplieger/access v1.0.0-dev.62.0.20261228042050-77efa6336a32 h1:SGMslrKO5pf2Mue9075fPrFCukOBCx7ph6LIF2onhMc=
-github.com/cplieger/access v1.0.0-dev.62.0.20261228042050-77efa6336a32/go.mod h1:8YSoBtWYKN+y+BRPMvTbA8skac9QoB7civlux0Mxhrs=
+github.com/cplieger/access v1.0.0-dev.62.0.20261228052147-dfede3a49ab1 h1:dLsfFMYDZ36VLcYrvE+U1Y597BodgLXbysaQdbbdWrM=
+github.com/cplieger/access v1.0.0-dev.62.0.20261228052147-dfede3a49ab1/go.mod h1:8YSoBtWYKN+y+BRPMvTbA8skac9QoB7civlux0Mxhrs=
 github.com/cplieger/go/errcode v1.0.0-dev.7 h1:/nhIvtRO7/Zz/hk/9Gx6+gfNIBbUJWJAyIhVTZwxsCQ=
 github.com/cplieger/go/errcode v1.0.0-dev.7/go.mod h1:zFCfyGs+OPGcg8vbiRoETfrn1gdaMsbCm4krm9XC73A=
 github.com/cplieger/go/filesafe v1.3.0-dev.22 h1:tmn7aXwpjS2CTmUSpp8CAe5d/i0en3VPlkxJyQZJ044=
@@ -10,8 +10,8 @@ github.com/cplieger/go/keylock v1.2.0-dev.2 h1:CSyqDVWBD3LHe6FlDHsGTB1o4/m5UhqVK
 github.com/cplieger/go/keylock v1.2.0-dev.2/go.mod h1:m5AzX5QNeWBAct4zFDXTNwNp6GM8MySDH0eBT1Uayok=
 github.com/cplieger/go/slogx v1.2.0-dev.7 h1:w1zRNhg0aFCCrTi/9+YGujxMupS5P2RheXF4PnObS9U=
 github.com/cplieger/go/slogx v1.2.0-dev.7/go.mod h1:r0VpGqAAjjlX2zGtTlXxeA5LAku/UX0sKonsSUmTlYs=
-github.com/cplieger/go/sqlitestore v1.0.0-dev.1 h1:Gv+G8TzlIgtSqqHTjRkSuYUU3OSej2XTstKsJOxF+gY=
-github.com/cplieger/go/sqlitestore v1.0.0-dev.1/go.mod h1:PND6u/ytEMChWmVsSCu1RU2laQdm6rSgOjm9nWAM830=
+github.com/cplieger/go/sqlitestore v1.0.0-dev.2 h1:ROY3rrOcwKf4AqQ0HIUlseu4O5wOevVhlERBPA9pstk=
+github.com/cplieger/go/sqlitestore v1.0.0-dev.2/go.mod h1:PND6u/ytEMChWmVsSCu1RU2laQdm6rSgOjm9nWAM830=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
 github.com/google/pprof v0.0.0-20261016150608-1facf8f91b50 h1:PlNWJRxu5APSV0pWqfIsZ0qt9OOGHSWfZQ4zvx+WgWs=
