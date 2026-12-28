@@ -302,7 +302,7 @@ func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 	if owner && !target.Enabled {
 		return nil, false, needsPath
 	}
-	managed := manages(target)
+	managed := s.manages(target)
 	if writeErr := s.writeOwner(ctx, tx, j, target, owner, a, true); writeErr != nil {
 		return nil, false, writeErr
 	}
@@ -326,7 +326,7 @@ func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 // gave them access.RightUsers or took it, as giving or taking the right does;
 // managed is whether they had it before.
 func (s *Service) endFlagSessions(ctx context.Context, tx Tx, j *journal, u *access.User, managed bool, actor EventActor) error {
-	if managed == manages(u) {
+	if managed == s.manages(u) {
 		return nil
 	}
 	ended, err := tx.DeleteUserSessions(ctx, u.ID, "")

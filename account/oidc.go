@@ -335,8 +335,9 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, begun opRules, claims w
 	if !r.Provisioning.Enabled {
 		return nil, nil
 	}
-	rights := s.orderRights(r.Provisioning.mapped(claims))
-	if refusal, err := s.provisionGate(ctx, tx, rights); err != nil || refusal != nil {
+	given := r.Provisioning.mapped(claims)
+	rights := s.orderRights(given)
+	if refusal, err := s.provisionGate(ctx, tx, given); err != nil || refusal != nil {
 		return nil, err
 	}
 	name, named := provisionName(claims)
@@ -390,9 +391,9 @@ func (s *Service) syncRightsTo(ctx context.Context, tx Tx, u *access.User, right
 	if len(added)+len(removed) == 0 {
 		return nil, nil
 	}
-	managed := manages(u)
+	managed := s.manages(u)
 	u.Rights, u.UpdatedAt = rights, s.now()
-	moved := managed != manages(u)
+	moved := managed != s.manages(u)
 	if moved {
 		endRecoveries(u)
 	}
@@ -464,18 +465,18 @@ func (s *Service) newOIDCUser(username string, rights []string, id access.OIDCId
 
 // provisionGate is provisioning's checks on the rows tx reads, as a
 // refusal: some user exists, so the first account always comes through
-// setup, and the rules give the account a right (else
-// ErrProvisioningDisabled), then the Policy allows OpCreateUser
-// of rights from the zero Actor with ViaProvisioning. err is a store error.
-func (s *Service) provisionGate(ctx context.Context, tx Tx, rights []string) (refusal, err error) {
+// setup, and one of given, what the rules give the account, is in the app's
+// list (else ErrProvisioningDisabled), then the Policy allows OpCreateUser
+// of those from the zero Actor with ViaProvisioning. err is a store error.
+func (s *Service) provisionGate(ctx context.Context, tx Tx, given []string) (refusal, err error) {
 	users, err := tx.ListUsers(ctx)
 	switch {
 	case err != nil:
 		return nil, err
-	case len(users) == 0, s.noneLeft(rights):
+	case len(users) == 0, s.noneLeft(given):
 		return ErrProvisioningDisabled, nil
 	}
-	return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaProvisioning, Rights: rights, Users: users}), nil
+	return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaProvisioning, Rights: s.orderRights(given), Users: users}), nil
 }
 
 // pendingFor is claims' identity with the sign-in time its verified
@@ -564,7 +565,7 @@ func (s *Service) createPendingIn(ctx context.Context, tx Tx, binding []byte, na
 		return nil, false, refuse(liveErr)
 	}
 	id := link.identity()
-	refusal, err := s.provisionGate(ctx, tx, rights)
+	refusal, err := s.provisionGate(ctx, tx, mapped)
 	switch {
 	case err != nil:
 		return nil, false, err

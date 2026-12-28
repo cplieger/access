@@ -168,7 +168,7 @@ func TestSignUpReadsOffWithoutARightLeft(t *testing.T) {
 	for name, tc := range map[string]struct {
 		app  *fixture
 		want account.RegistrationMode
-	}{"listed": {f, account.RegistrationOpen}, "dropped": {without, account.RegistrationOff}} {
+	}{"listed": {f, account.RegistrationOpen}, "dropped": {without, account.RegistrationOff}, "no_list_left": {relisted(t, f, nil), account.RegistrationOff}} {
 		st, err := tc.app.svc.State(t.Context(), account.Client{Secure: true})
 		if err != nil || st.Registration != tc.want {
 			t.Errorf("%s: State answers registration %v, %v; want %v", name, st.Registration, err, tc.want)

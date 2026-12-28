@@ -264,12 +264,6 @@ func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, 
 	if err != nil {
 		return err
 	}
-	if ch.Enabled != nil && *ch.Enabled {
-		p, _ := a.Principal()
-		if keyErr := requireCurrentSecret(OpSetEnabled, ua.key, p); keyErr != nil {
-			return keyErr
-		}
-	}
 	target, found, users, err := targetIn(ctx, tx, userID)
 	if err != nil {
 		return err
@@ -292,15 +286,18 @@ func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, 
 }
 
 // currentToGive refuses a key with a replaced secret (key_retiring) when ch
-// gives target a right; taking one away stays open to it.
+// enables target or gives it a right; taking either away stays open to it.
 func currentToGive(key *access.Key, a Actor, target *access.User, ch UserChange) error {
+	p, _ := a.Principal()
+	if ch.Enabled != nil && *ch.Enabled && !target.Enabled {
+		return requireCurrentSecret(OpSetEnabled, key, p)
+	}
 	if ch.Rights == nil {
 		return nil
 	}
 	if added, _ := changedRights(target.Rights, *ch.Rights); len(added) == 0 {
 		return nil
 	}
-	p, _ := a.Principal()
 	return requireCurrentSecret(OpSetRights, key, p)
 }
 
@@ -349,7 +346,7 @@ func (s *Service) authorizeOwned(ctx context.Context, d *Decision) error {
 // break-glass path is refused as a promotion is.
 func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *userAdmin, target *access.User, ch UserChange, res *userUpdate) error {
 	res.user = target.Clone()
-	res.managing = manages(target)
+	res.managing = s.manages(target)
 	if changed, err := setChanged(target, ch, res); err != nil || !changed {
 		return err
 	}
@@ -525,7 +522,7 @@ func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int
 		actor := eventActor(As(p))
 		j.add(Event{Kind: EventUserDeleted, At: s.now(), UserID: userID, SessionIDs: sessions, Actor: actor})
 		s.addKeysRevoked(j, userID, keys, actor)
-		if !manages(target) {
+		if !s.manages(target) {
 			return nil
 		}
 		withdrawn, inviteErr := s.withdrawInvites(ctx, tx, actor)

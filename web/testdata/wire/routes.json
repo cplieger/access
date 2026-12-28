@@ -7765,7 +7765,7 @@
     "class": "key_right",
     "right": "api_keys",
     "resend": "",
-    "doc": "Lists the account's API keys.",
+    "doc": "Lists the account's API keys, which a person needs no permission for and an API key needs api_keys for.",
     "params": [],
     "markers": [],
     "codes": [
@@ -8045,7 +8045,7 @@
     "class": "key_right",
     "right": "api_keys",
     "resend": "converging",
-    "doc": "Renames one of the account's API keys.",
+    "doc": "Renames one of the account's API keys, which a person needs no permission for and an API key needs api_keys for.",
     "params": [
       {
         "name": "id",
@@ -8340,7 +8340,7 @@
     "class": "key_right",
     "right": "api_keys",
     "resend": "converging",
-    "doc": "Revokes one of the account's API keys.",
+    "doc": "Revokes one of the account's API keys, which a person needs no permission for and an API key needs api_keys for.",
     "params": [
       {
         "name": "id",
