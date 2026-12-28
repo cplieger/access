@@ -324,7 +324,8 @@ func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 
 // endFlagSessions ends every session of u, whose owner flag changed, when that
 // gave them access.RightUsers or took it, as giving or taking the right does;
-// managed is whether they had it before.
+// managed is whether they had it before. One who has it now loses a temporary
+// password too (withdrawTemporary).
 func (s *Service) endFlagSessions(ctx context.Context, tx Tx, j *journal, u *access.User, managed bool, actor EventActor) error {
 	if managed == s.manages(u) {
 		return nil
@@ -335,7 +336,10 @@ func (s *Service) endFlagSessions(ctx context.Context, tx Tx, j *journal, u *acc
 	}
 	slices.Sort(ended)
 	s.addRevoked(j, u.ID, ended, actor)
-	return nil
+	if managed {
+		return nil
+	}
+	return s.withdrawTemporary(ctx, tx, j, u.ID, false, actor)
 }
 
 // ownerModeIn is the stored mode's effect of u's new owner flag, inside
@@ -344,7 +348,7 @@ func (s *Service) endFlagSessions(ctx context.Context, tx Tx, j *journal, u *acc
 // local method, and dormant reports it.
 func (s *Service) ownerModeIn(ctx context.Context, tx Tx, j *journal, u *access.User, actor EventActor) (dormant bool, _ error) {
 	if u.Owner {
-		return false, s.withdrawDormant(ctx, tx, j, u.ID, actor)
+		return false, s.withdrawTemporary(ctx, tx, j, u.ID, true, actor)
 	}
 	mode, err := storedMode(ctx, tx)
 	if err != nil || !mode.dormantFor(u) {

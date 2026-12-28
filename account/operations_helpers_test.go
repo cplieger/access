@@ -250,7 +250,7 @@ func (w *opWorld) recoveredTicket(t *testing.T) access.Secret {
 // else from localClient.
 func (w *opWorld) setCredentialTicket(t *testing.T, c account.Client) access.Secret {
 	t.Helper()
-	issued, err := w.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("socket"), w.alice.ID, account.TemporaryPasswordOptions{})
+	issued, err := w.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("socket"), w.alice.ID, account.TemporaryPasswordOptions{ResetSecondFactor: true})
 	if err != nil {
 		t.Fatalf("SetTemporaryPassword = %v", err)
 	}

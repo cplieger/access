@@ -210,7 +210,7 @@ func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int
 		if !res.usable {
 			return nil
 		}
-		return s.withdrawDormant(ctx, tx, j, userID, eventActor(As(p)))
+		return s.withdrawTemporary(ctx, tx, j, userID, true, eventActor(As(p)))
 	})
 	if err != nil {
 		return nil, err
@@ -279,6 +279,11 @@ func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, 
 	}
 	if applyErr := s.applyUserChange(ctx, tx, r, &ua, target, ch, res); applyErr != nil {
 		return applyErr
+	}
+	if !res.managing && s.manages(target) {
+		if drawErr := s.withdrawTemporary(ctx, tx, j, userID, false, eventActor(a)); drawErr != nil {
+			return drawErr
+		}
 	}
 	mode, err := storedMode(ctx, tx)
 	res.usable = err == nil && !mode.dormantFor(target)

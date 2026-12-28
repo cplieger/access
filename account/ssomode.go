@@ -357,7 +357,7 @@ func (s *Service) applyModeIn(ctx context.Context, tx Tx, j *journal, a Actor, c
 			s.addRevoked(j, u.ID, ended, eventActor(a))
 			dormant = append(dormant, u.ID)
 		case was:
-			if err := s.withdrawDormant(ctx, tx, j, u.ID, eventActor(a)); err != nil {
+			if err := s.withdrawTemporary(ctx, tx, j, u.ID, true, eventActor(a)); err != nil {
 				return nil, err
 			}
 		}
@@ -389,12 +389,14 @@ func endForbiddenSessions(ctx context.Context, tx Tx, u *access.User) ([]string,
 	return ended, nil
 }
 
-// withdrawDormant deletes, inside tx, userID's temporary password when it
-// is Dormant, for a change that makes the user's methods usable, and
-// journals EventTemporaryPasswordWithdrawn.
-func (s *Service) withdrawDormant(ctx context.Context, tx Tx, j *journal, userID int64, actor EventActor) error {
+// withdrawTemporary deletes, inside tx, userID's temporary password when its
+// Dormant is dormant, and journals EventTemporaryPasswordWithdrawn. A change
+// that makes the user's methods usable ends a dormant one. One that lets the
+// user manage others ends the other kind: whoever issued it knows it, and may
+// be no owner.
+func (s *Service) withdrawTemporary(ctx context.Context, tx Tx, j *journal, userID int64, dormant bool, actor EventActor) error {
 	rec, found, err := tx.TemporaryPasswordByUserID(ctx, userID)
-	if err != nil || !found || !rec.Dormant {
+	if err != nil || !found || rec.Dormant != dormant {
 		return err
 	}
 	if err := tx.DeleteTemporaryPassword(ctx, userID); err != nil {

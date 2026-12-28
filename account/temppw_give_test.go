@@ -2,6 +2,7 @@ package account_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -14,7 +15,7 @@ import (
 // an owner, and the second factor stays.
 func TestGiveTemporaryPassword(t *testing.T) {
 	t.Parallel()
-	manager := []string{"read", access.RightUsers}
+	manager := append(slices.Clone(userRights), access.RightUsers)
 	type people struct{ owner, admin, other, alice *access.User }
 	setup := func(t *testing.T) (*sfFixture, people) {
 		t.Helper()
@@ -78,6 +79,12 @@ func TestGiveTemporaryPassword(t *testing.T) {
 			},
 			target: func(who people) *access.User { return who.other },
 		},
+		"somebody_with_a_right_the_admin_has_not": {want: account.ErrPolicyRefused, reason: account.ReasonRightNotHeld, adapt: func(t *testing.T, f *sfFixture, who people) {
+			who.admin.Rights = []string{"read", access.RightUsers} // alice may write too
+			if err := f.mem.UpdateUser(t.Context(), who.admin); err != nil {
+				t.Fatalf("UpdateUser: %v", err)
+			}
+		}},
 		"by_somebody_without_the_right": {
 			actor: func(t *testing.T, f *sfFixture, who people) access.Principal {
 				return f.sessionPrincipal(t, who.alice, now())
@@ -129,6 +136,54 @@ func TestGiveTemporaryPassword(t *testing.T) {
 			}
 			if u := storedUser(t, f.mem, target.ID); u.PasswordHash.IsZero() != (tc.want == nil) {
 				t.Errorf("the password they had is gone: %t, want %t", u.PasswordHash.IsZero(), tc.want == nil)
+			}
+		})
+	}
+}
+
+// Whoever gave a temporary password knows it, so it does not outlive the day
+// its holder begins to manage others.
+func TestATemporaryPasswordEndsWithAPromotion(t *testing.T) {
+	t.Parallel()
+	for name, promote := range map[string]func(f *sfFixture, p access.Principal, id int64) error{
+		"the_right_users": func(f *sfFixture, p access.Principal, id int64) error {
+			_, err := f.svc.UpdateUser(t.Context(), p, id, account.UserChange{Rights: &adminRights})
+			return err
+		},
+		"the_owner_flag": func(f *sfFixture, p access.Principal, id int64) error {
+			_, err := f.svc.SetOwner(t.Context(), account.As(p), id, true)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, account.Rules{}, pwOptions{})
+			root := passwordOwner(t, f.pwFixture, "root@home")
+			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+			owner := f.sessionPrincipal(t, root, time.Now())
+			iss, err := f.svc.GiveTemporaryPassword(t.Context(), owner, alice.ID, false)
+			if err != nil {
+				t.Fatalf("GiveTemporaryPassword: %v", err)
+			}
+			err = promote(f, owner, alice.ID)
+			if name == "the_owner_flag" {
+				// Without it she has no way in an owner needs.
+				if reason(err) != account.ReasonOwnerNeedsBreakGlass {
+					t.Errorf("SetOwner of somebody with a temporary password alone = %v, want owner_needs_break_glass", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("the promotion = %v", err)
+			}
+			if _, held, err := f.mem.TemporaryPasswordByUserID(t.Context(), alice.ID); err != nil || held {
+				t.Errorf("the temporary password after it: %t, %v; want it withdrawn", held, err)
+			}
+			if _, err := completed(f.step1(t.Context(), clientAt(1), "alice@home", iss.Password.Reveal())); err == nil {
+				t.Error("it still signs in")
+			}
+			if evs := eventsOf(f.events, account.EventTemporaryPasswordWithdrawn); len(evs) != 1 || evs[0].UserID != alice.ID {
+				t.Errorf("withdrawn events = %+v, want one for alice", evs)
 			}
 		})
 	}

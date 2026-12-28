@@ -12,7 +12,8 @@ import (
 // show once. The Policy decides OpGiveTemporaryPassword. Whatever it says, an
 // owner is refused, as out_of_band_only to another owner, since only the
 // server's own command recovers one, and somebody with access.RightUsers is
-// helped by an owner alone (admin_target). A user linked to single sign-on is ErrSSOLinked, and one whose
+// helped by an owner alone (admin_target). So is somebody with a right the
+// actor has not (right_not_held): the actor sees the password first. A user linked to single sign-on is ErrSSOLinked, and one whose
 // password the stored mode keeps dormant ErrSSOOnly.
 //
 // The issue is SetTemporaryPassword's: the second factor stays and is asked,
@@ -63,6 +64,11 @@ func (s *Service) giveTemporaryIn(ctx context.Context, tx Tx, j *journal, r opRu
 		return refuse(ErrSSOLinked)
 	case mode.dormantFor(asEnabled(target)):
 		return refuse(ErrSSOOnly)
+	}
+	for _, right := range s.counted(target).Rights {
+		if !a.may(right) {
+			return refuse(&PolicyError{Op: OpGiveTemporaryPassword, Reason: ReasonRightNotHeld, Right: right})
+		}
 	}
 	return s.issueWriteIn(ctx, tx, j, r, a, target, iss, mode)
 }

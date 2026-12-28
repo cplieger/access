@@ -404,8 +404,9 @@ var refutedReasons = func() []refutedReason {
 		add(access.CodeForbidden, reason, noTargetRefuted, "authAdminUserCreate", "authAdminInvite")
 	}
 	for _, reason := range []string{"right_not_held", "not_owner"} {
-		add(access.CodeForbidden, reason, givesNoneRefuted, "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminTemporaryPassword")
+		add(access.CodeForbidden, reason, givesNoneRefuted, "authAdminUserDelete", "authAdminOIDCUnlink")
 	}
+	add(access.CodeForbidden, "not_owner", givesNoneRefuted, "authAdminTemporaryPassword")
 	add(access.CodeForbidden, "right_not_held", givesNoneRefuted, "authAdminOwner")
 	add(access.CodeForbidden, "owner_rights", ownerRightsRefuted,
 		"authAdminUserDelete", "authAdminOwner", "authAdminOIDCUnlink", "authAdminTemporaryPassword")

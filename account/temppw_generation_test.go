@@ -140,8 +140,8 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		mustOwner(t, f.mem, "root@home")
 		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
-		f.enrol(t, alice, dev)
 		resume := copied(t, f, h, recoveryOf(t, f, alice))
+		f.enrol(t, alice, dev)
 		in, err := f.signIn(t.Context(), t, localClient, dev)
 		if err != nil {
 			t.Fatalf("passkey sign-in = %v", err)

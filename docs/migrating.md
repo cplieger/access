@@ -8,6 +8,8 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 `Service.GiveTemporaryPassword`, `authAdminTemporaryPassword` and `adminTemporaryPassword(id)` in the browser client are new: an admin helps somebody who forgot their password without a command on the server ([The temporary password](totp.md#the-temporary-password)). Put a button beside each user in your list, and show the password once with the words "Hand it to them in person or by phone". Ask for a recent sign-in as `authKeyCreate` does. A `Policy` of your own decides `OpGiveTemporaryPassword`; one that refuses what it does not know refuses it.
 
+Two things about temporary passwords act differently. A user who holds a passkey is asked for it before they set a new password, also while `RequireSecondFactor` is off: use `ResetSecondFactor` for somebody who lost it. And giving somebody `users` or the owner flag withdraws a temporary password they have not used (`temporary_password_withdrawn`), so make somebody an owner after they set their own.
+
 ## An owner's way in is one browser's way
 
 `Service.BreakGlass`, `CheckRules` and every check before a sign-in method is removed count a password with its second factor only when one kind of browser gets through both. After too many wrong tries, a password can be locked for new browsers and a code for the known ones, and nobody gets in with that. Such an owner is now listed as in need of help, and a change that would leave them so is refused. You change nothing. The help is the same: a temporary password from the command on your server.

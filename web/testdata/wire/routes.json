@@ -9334,7 +9334,8 @@
           "admin_target",
           "no_usable_method",
           "out_of_band_only",
-          "owner_target"
+          "owner_target",
+          "right_not_held"
         ],
         "open": true
       },

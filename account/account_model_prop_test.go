@@ -550,6 +550,9 @@ func (m *accountModel) updateUser(rt *rapid.T) {
 	case flipRights:
 		u.rights = rights
 		m.endSessions(u.id, nil)
+		if u.manages() && !u.temp.IsZero() && !u.tempDormant {
+			m.spend(u)
+		}
 	case !enabled:
 		u.enabled = false
 		m.endSessions(u.id, nil)

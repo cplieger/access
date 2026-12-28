@@ -99,12 +99,13 @@ func (s *Service) leadsNowhereIn(ctx context.Context, tx Tx, r opRules, u *acces
 
 // temporaryNext is the step u's temporary password opens at page: the second
 // factor a password sign-in of u would ask, on any device, while u holds one,
-// else NextSetCredential. A passkey that is held and not offered at page is
-// asked too, which ticketMethods refuses, so no other address opens the
+// else NextSetCredential. A held passkey is asked whatever
+// Rules.RequireSecondFactor says, since whoever issued the password knows it
+// too, and a passkey not offered at page is asked as well, which ticketMethods refuses, so no other address opens the
 // account without it.
 func (s *Service) temporaryNext(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin) (Next, error) {
 	asks, err := s.asksSecondFactor(ctx, tx, r, u, page)
-	if err == nil && !asks && r.RequireSecondFactor {
+	if err == nil && !asks {
 		var n int
 		n, err = usablePasskeys(ctx, tx, r.Rules, r.rpID(), u, credential{})
 		asks = n > 0
@@ -162,7 +163,7 @@ func (s *Service) temporaryFactorIn(ctx context.Context, tx Tx, r opRules, u *ac
 		}
 		asked = held
 	}
-	if !asked && r.RequireSecondFactor { // temporaryNext asks a held passkey too
+	if !asked { // temporaryNext asks a held passkey too
 		n, err := usablePasskeys(ctx, tx, r.Rules, r.rpID(), u, credential{})
 		if err != nil {
 			return 0, err

@@ -631,7 +631,7 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonLastOwner, account.ReasonNotOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonOwnerTarget),
 	"GiveTemporaryPassword": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeSSOOnly, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
-		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonOutOfBandOnly, account.ReasonOwnerTarget, ReasonNoUsableMethod),
+		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonOutOfBandOnly, account.ReasonOwnerTarget, account.ReasonRightNotHeld, ReasonNoUsableMethod),
 	"AdminUnlinkOIDC": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeAccountsUnavailable, access.CodeNotFound, access.CodeLastMethod).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonOwnerTarget),
