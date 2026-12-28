@@ -59,7 +59,7 @@ Every call returns an `AuthResult`: `ok` with the decoded `data` and the answer'
 
 `refusedFields(body)` reads the refused members of a `bad_body`, `invalid_body` or `bad_query` error body, each a `RefusedField` with its `path`, field `code`, `message` and, for a `range` field, the bounds it broke; a list that is not well formed, or longer than `MAX_FIELDS`, reads as none. A refused member is named there, never in the reason.
 
-`EVENT_KINDS` lists every security-log kind the server writes, each with its `EventAudience`: `accounts` for a kind only admins read, `own` for one the entry's user reads too, so a log screen builds its kind filter from it; `AUDIT_KINDS` lists every kind `accesshttp.Config.Audit` receives.
+`EVENT_KINDS` lists every security-log kind the server writes, each with its `EventAudience`: `accounts` for a kind only admins read, `own` for one the entry's user reads too, so a log screen builds its kind filter from it; `AUDIT_KINDS` lists every kind `accesshttp.Config.Audit` receives. `CODES` and `REASONS` list every code and reason an answer can carry, so a test of yours notices one you have no words for.
 
 `request(method, path, options)` sends your app's own call by the same rules. `path` starts with `/` and resolves against the origin of `base`, with no prefix; the destination checks apply, a redirect is refused, and the error answer's `code` and `reason` are read through `refusal`, so `authCode`, `authReason` and `withStepUp` read it as they read the client's. Pass a `decoder` to read a 2xx body as your type, and `data` is then `undefined` for an empty 2xx answer; with none, `data` is the parsed JSON as `unknown`. `method` is one of `AuthMethod`'s, `PUT` and `PATCH` included.
 

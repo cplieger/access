@@ -89,7 +89,7 @@ func (s *Service) endOwnGrantsIn(ctx context.Context, tx Tx, userID int64) error
 	if err != nil || !found {
 		return err
 	}
-	return s.endGrantsIn(ctx, tx, u)
+	return endGrantsIn(ctx, tx, u)
 }
 
 // RevokeOtherSessions ends every session of p's user but p's own. p must be

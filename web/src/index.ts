@@ -59,10 +59,12 @@ export type {
 } from "./transport.js";
 export {
   AUDIT_KINDS,
+  CODES,
   AUTH_LOST_CODES,
   authCode,
   authReason,
   EVENT_KINDS,
+  REASONS,
   MAX_FIELDS,
   refusedFields,
   parseCeremonyResponse,
