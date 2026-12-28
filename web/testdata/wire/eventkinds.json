@@ -190,5 +190,9 @@
   {
     "audience": "accounts",
     "kind": "accounts_restored"
+  },
+  {
+    "audience": "accounts",
+    "kind": "accounts_reset"
   }
 ]

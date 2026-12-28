@@ -86,6 +86,10 @@ type State struct {
 	// request's transport; Passkeys also only when the request's page is an
 	// origin the relying party accepts.
 	SetupRequired, PasswordLogin, Passkeys bool
+	// SetupTokenRequired is whether a setup from this client needs a setup
+	// token, so its form shows the field; false once somebody has set the app
+	// up.
+	SetupTokenRequired bool
 	// Secure is the request's Client.Secure.
 	Secure bool
 	// TOTP is whether the app offers TOTP: wired, and Rules.DisableTOTP off.

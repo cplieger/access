@@ -54,6 +54,20 @@ func TestDeferredSetupRechecksToken(t *testing.T) {
 			}
 		})
 	}
+	// The mark of a reset stands in the store, and the write that creates the
+	// owner reads it there, whatever the app's rule says.
+	t.Run("reset_since_the_begin", func(t *testing.T) {
+		t.Parallel()
+		f := newSF(t, askedLater(ruleOn, &atomic.Bool{}), pwOptions{})
+		ticket := setupDraft(t, f, localClient, setupIn("owner@home"), access.MethodTOTP, access.MethodPasskey)
+		if _, err := f.svc.AccountsReset(t.Context(), account.OutOfBand("cli"), 0); err != nil {
+			t.Fatalf("AccountsReset: %v", err)
+		}
+		if err := pendingEnrolTOTPRaw(t, f, localClient, ticket); !errors.Is(err, account.ErrSetupTokenRequired) {
+			t.Errorf("the draft's finish after a reset = %v, want ErrSetupTokenRequired", err)
+		}
+		requireNoUsers(t, f.mem)
+	})
 	// Guards: a finish whose begin verified a token spends it, a rule that
 	// still asks none finishes token-free, and no other draft meets the
 	// setup rule.

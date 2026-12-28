@@ -1546,6 +1546,9 @@
       "name": "setup_required"
     },
     {
+      "name": "setup_token_required"
+    },
+    {
       "name": "password_login"
     },
     {
