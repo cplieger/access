@@ -43,7 +43,7 @@ type Config struct {
 
 // Guard admits each row of an httpwire table through access's gate, but a
 // Public row, which reads no credential. Build it with [New]; it is an
-// httpwire.Guard, ShapeGuard, PersonGuard and RefusalAuditor.
+// httpwire.HoldGuard, ShapeGuard, PersonGuard and RefusalAuditor.
 type Guard struct {
 	authn  *access.Authenticator
 	gates  sync.Map // gate.Route to its *gate.Gate
@@ -51,7 +51,11 @@ type Guard struct {
 	rights []string // the names of the app's rights, sorted
 }
 
-var _ httpwire.Guard = (*Guard)(nil)
+var _ httpwire.HoldGuard = (*Guard)(nil)
+
+// CountsHolds tells httpwire that Admit counts what each session and key holds,
+// so a row that holds its connection needs no httpwire.WithHold.
+func (*Guard) CountsHolds() {}
 
 // New builds a Guard over cfg. It refuses a nil Config.Accounts.
 func New(cfg Config) (*Guard, error) {
