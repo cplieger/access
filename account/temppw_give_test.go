@@ -150,6 +150,10 @@ func TestATemporaryPasswordEndsWithAPromotion(t *testing.T) {
 			_, err := f.svc.UpdateUser(t.Context(), p, id, account.UserChange{Rights: &adminRights})
 			return err
 		},
+		"another_right": func(f *sfFixture, p access.Principal, id int64) error {
+			_, err := f.svc.UpdateUser(t.Context(), p, id, account.UserChange{Rights: &userRights})
+			return err
+		},
 		"the_owner_flag": func(f *sfFixture, p access.Principal, id int64) error {
 			_, err := f.svc.SetOwner(t.Context(), account.As(p), id, true)
 			return err
@@ -161,6 +165,9 @@ func TestATemporaryPasswordEndsWithAPromotion(t *testing.T) {
 			root := passwordOwner(t, f.pwFixture, "root@home")
 			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			owner := f.sessionPrincipal(t, root, time.Now())
+			if _, err := f.svc.UpdateUser(t.Context(), owner, alice.ID, account.UserChange{Rights: &plainRights}); err != nil {
+				t.Fatalf("UpdateUser: %v", err)
+			}
 			iss, err := f.svc.GiveTemporaryPassword(t.Context(), owner, alice.ID, false)
 			if err != nil {
 				t.Fatalf("GiveTemporaryPassword: %v", err)
@@ -181,6 +188,20 @@ func TestATemporaryPasswordEndsWithAPromotion(t *testing.T) {
 			}
 			if _, err := completed(f.step1(t.Context(), clientAt(1), "alice@home", iss.Password.Reveal())); err == nil {
 				t.Error("it still signs in")
+			}
+			if iss, err = f.svc.GiveTemporaryPassword(t.Context(), owner, alice.ID, false); err != nil {
+				t.Fatalf("another GiveTemporaryPassword: %v", err)
+			}
+			begun, err := f.step1(t.Context(), clientAt(1), "alice@home", iss.Password.Reveal())
+			ticket := pending(t, begun, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
+			if _, err := f.svc.UpdateUser(t.Context(), owner, alice.ID, account.UserChange{Rights: &plainRights}); err != nil {
+				t.Fatalf("UpdateUser: %v", err)
+			}
+			if err := promote(f, owner, alice.ID); err != nil {
+				t.Fatalf("the promotion after the first step = %v", err)
+			}
+			if _, err := f.svc.SetCredentialPassword(t.Context(), clientAt(1), ticket, access.NewSecret(newPassword)); !errors.Is(err, access.ErrTokenInvalid) {
+				t.Errorf("a password set after the promotion = %v, want ErrTokenInvalid", err)
 			}
 			if evs := eventsOf(f.events, account.EventTemporaryPasswordWithdrawn); len(evs) != 1 || evs[0].UserID != alice.ID {
 				t.Errorf("withdrawn events = %+v, want one for alice", evs)

@@ -215,8 +215,11 @@ func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int
 	if err != nil {
 		return nil, err
 	}
-	if !res.user.Enabled {
+	switch {
+	case !res.user.Enabled:
 		s.pending.dropUser(userID)
+	case len(res.added) > 0:
+		s.pending.dropTemporary(userID)
 	}
 	return res.user, nil
 }
@@ -280,7 +283,7 @@ func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, 
 	if applyErr := s.applyUserChange(ctx, tx, r, &ua, target, ch, res); applyErr != nil {
 		return applyErr
 	}
-	if !res.managing && s.manages(target) {
+	if len(res.added) > 0 { // whoever gave the password may not have the new right
 		if drawErr := s.withdrawTemporary(ctx, tx, j, userID, false, eventActor(a)); drawErr != nil {
 			return drawErr
 		}
@@ -454,7 +457,7 @@ func (s *Service) revokeForChange(ctx context.Context, tx Tx, a Actor, u *access
 		}
 	}
 	if res.managing {
-		res.invites, err = s.withdrawInvites(ctx, tx, eventActor(a))
+		res.invites, err = s.withdrawGiven(ctx, tx, eventActor(a))
 	}
 	return err
 }
@@ -491,12 +494,12 @@ func (s *Service) addUserUpdate(j *journal, userID int64, actor EventActor, res 
 // DeleteUser deletes a user (the Policy decides self-deletion) with every
 // session, passkey, key, attribution record and token of theirs, every token
 // their keys issued and, for somebody who managed users, every live invite no
-// key issued (withdrawInvites), in one Update, for a principal with
+// key issued (withdrawGiven), in one Update, for a principal with
 // access.RightUsers. The Policy (OpDeleteUser) answers before existence: a
 // refusal is ErrPolicyRefused whether or not userID exists, and an allowed
 // call on a missing user is ErrNotFound. Only an owner's session deletes
 // somebody who manages users (admin_target). EventUserDeleted names the deleted sessions; one
-// EventKeyRevoked per key and withdrawInvites' events follow.
+// EventKeyRevoked per key and withdrawGiven' events follow.
 func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int64) error {
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
@@ -530,7 +533,7 @@ func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int
 		if !s.manages(target) {
 			return nil
 		}
-		withdrawn, inviteErr := s.withdrawInvites(ctx, tx, actor)
+		withdrawn, inviteErr := s.withdrawGiven(ctx, tx, actor)
 		j.add(withdrawn...)
 		return inviteErr
 	})

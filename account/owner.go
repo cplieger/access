@@ -189,7 +189,7 @@ func (s *Service) writeOwner(ctx context.Context, tx Tx, j *journal, u *access.U
 	ev := Event{Kind: EventOwnerRemoved, At: u.UpdatedAt, UserID: u.ID, Actor: eventActor(a)}
 	if !owner {
 		j.add(ev)
-		withdrawn, err := s.withdrawInvites(ctx, tx, ev.Actor) // u may manage nobody without the flag
+		withdrawn, err := s.withdrawGiven(ctx, tx, ev.Actor) // u may manage nobody without the flag
 		j.add(withdrawn...)
 		return err
 	}
@@ -298,9 +298,8 @@ func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 	if target.Owner == owner {
 		return target.Clone(), false, nil
 	}
-	needsPath := refuse(&PolicyError{Op: OpSetOwner, Reason: ReasonOwnerNeedsBreakGlass})
 	if owner && !target.Enabled {
-		return nil, false, needsPath
+		return nil, false, errOwnerNeedsPath()
 	}
 	managed := s.manages(target)
 	if writeErr := s.writeOwner(ctx, tx, j, target, owner, a, true); writeErr != nil {
@@ -310,10 +309,13 @@ func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 		return nil, false, endErr
 	}
 	if owner {
-		// Judged on the row as written, since Rules.MethodUsable may read it.
-		if path, pathErr := s.ownerPathIn(ctx, tx, r, target); pathErr != nil || !path {
-			return nil, false, cmp.Or(pathErr, needsPath)
+		// An owner is never helped by a temporary password, so it is no way in.
+		if drawErr := s.withdrawTemporary(ctx, tx, j, target.ID, false, eventActor(a)); drawErr != nil {
+			return nil, false, drawErr
 		}
+	}
+	if pathErr := s.requireOwnerPath(ctx, tx, r, target); pathErr != nil {
+		return nil, false, pathErr
 	}
 	dormant, err = s.ownerModeIn(ctx, tx, j, target, eventActor(a))
 	if err != nil {
@@ -322,10 +324,26 @@ func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 	return target.Clone(), dormant, nil
 }
 
+func errOwnerNeedsPath() error {
+	return refuse(&PolicyError{Op: OpSetOwner, Reason: ReasonOwnerNeedsBreakGlass})
+}
+
+// requireOwnerPath refuses a u made an owner who lacks the break-glass path,
+// judged on the row as written, since Rules.MethodUsable may read it.
+func (s *Service) requireOwnerPath(ctx context.Context, tx Tx, r opRules, u *access.User) error {
+	if !u.Owner {
+		return nil
+	}
+	path, err := s.ownerPathIn(ctx, tx, r, u)
+	if err == nil && !path {
+		err = errOwnerNeedsPath()
+	}
+	return err
+}
+
 // endFlagSessions ends every session of u, whose owner flag changed, when that
 // gave them access.RightUsers or took it, as giving or taking the right does;
-// managed is whether they had it before. One who has it now loses a temporary
-// password too (withdrawTemporary).
+// managed is whether they had it before.
 func (s *Service) endFlagSessions(ctx context.Context, tx Tx, j *journal, u *access.User, managed bool, actor EventActor) error {
 	if managed == s.manages(u) {
 		return nil
@@ -336,10 +354,7 @@ func (s *Service) endFlagSessions(ctx context.Context, tx Tx, j *journal, u *acc
 	}
 	slices.Sort(ended)
 	s.addRevoked(j, u.ID, ended, actor)
-	if managed {
-		return nil
-	}
-	return s.withdrawTemporary(ctx, tx, j, u.ID, false, actor)
+	return nil
 }
 
 // ownerModeIn is the stored mode's effect of u's new owner flag, inside

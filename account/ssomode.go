@@ -391,19 +391,26 @@ func endForbiddenSessions(ctx context.Context, tx Tx, u *access.User) ([]string,
 
 // withdrawTemporary deletes, inside tx, userID's temporary password when its
 // Dormant is dormant, and journals EventTemporaryPasswordWithdrawn. A change
-// that makes the user's methods usable ends a dormant one. One that lets the
-// user manage others ends the other kind: whoever issued it knows it, and may
-// be no owner.
+// that makes the user's methods usable ends a dormant one. One that gives the
+// user a right or the owner flag ends the other kind: whoever issued it knows
+// it, and may not have as much.
 func (s *Service) withdrawTemporary(ctx context.Context, tx Tx, j *journal, userID int64, dormant bool, actor EventActor) error {
+	ev, err := s.dropTemporary(ctx, tx, userID, dormant, actor)
+	j.add(ev...)
+	return err
+}
+
+// dropTemporary is withdrawTemporary with the event for the caller to add, if
+// there was one to withdraw.
+func (s *Service) dropTemporary(ctx context.Context, tx Tx, userID int64, dormant bool, actor EventActor) ([]Event, error) {
 	rec, found, err := tx.TemporaryPasswordByUserID(ctx, userID)
 	if err != nil || !found || rec.Dormant != dormant {
-		return err
+		return nil, err
 	}
 	if err := tx.DeleteTemporaryPassword(ctx, userID); err != nil {
-		return err
+		return nil, err
 	}
-	j.add(Event{Kind: EventTemporaryPasswordWithdrawn, At: s.now(), UserID: userID, Actor: actor})
-	return nil
+	return []Event{{Kind: EventTemporaryPasswordWithdrawn, At: s.now(), UserID: userID, Actor: actor}}, nil
 }
 
 // changeReadinessIn is ApplySSO's read of ch by a on the rows tx reads and
