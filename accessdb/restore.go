@@ -52,16 +52,21 @@ func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	return logRestored(ctx, tx)
 }
 
-// logRestored writes that an older state of the accounts came back. Nobody
-// knows how far the log had come since, so it goes on at the milliseconds
-// since 1970, more than it can have counted. A prepared file may name the last
-// number there is, after which nothing could be written: 1<<52 is the most it
-// gets.
+// logRestored writes that an older state of the accounts came back, under a
+// new history: nobody knows how far the log had come since. A prepared file
+// may lack the rows of which there is one each, or name the last number there
+// is, after which nothing could be written: 1<<52 is the most it gets.
 func logRestored(ctx context.Context, t *sqlitestore.Tx) error {
-	now := time.Now()
-	if _, err := t.ExecContext(ctx, "update access_log_head set seq = max(min(seq, ?), ?)", int64(1)<<52, now.UnixMilli()); err != nil {
-		return err
+	for _, q := range []string{
+		"insert into access_settings(id) values(1) on conflict do nothing",
+		"insert into access_log_head values(1, lower(hex(randomblob(16))), '', 0) on conflict do nothing",
+		"update access_log_head set history = lower(hex(randomblob(16))), seq = max(0, min(seq, 1 << 52))",
+	} {
+		if _, err := t.ExecContext(ctx, q); err != nil {
+			return err
+		}
 	}
+	now := time.Now()
 	return (&tx{t}).AppendLog(ctx, &account.LogEntry{At: now, Class: account.LogClassChange, Event: account.Event{
 		At: now, Kind: account.EventAccountsRestored, Actor: account.EventActor{OutOfBand: "restore"},
 	}})

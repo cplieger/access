@@ -100,7 +100,10 @@ func (t *tx) AppendLog(ctx context.Context, e *account.LogEntry) error {
 		ip = e.IP.String()
 	}
 	v := &e.Event
-	seq, _, err := sqlitestore.One(ctx, t, scanInt, "update access_log_head set seq = seq + 1 returning seq")
+	seq, found, err := sqlitestore.One(ctx, t, scanInt, "update access_log_head set seq = seq + 1 returning seq")
+	if err == nil && !found {
+		err = errNoHead
+	}
 	if err != nil {
 		return err
 	}
@@ -167,9 +170,14 @@ func (t *tx) LogStats(ctx context.Context) ([]account.LogClassStats, error) {
 }
 
 func (t *tx) LogHead(ctx context.Context) (account.LogHead, error) {
-	h, _, err := sqlitestore.One(ctx, t, func(r *sql.Rows) (h account.LogHead, err error) {
-		err = r.Scan(&h.Epoch, &h.Seq)
+	h, found, err := sqlitestore.One(ctx, t, func(r *sql.Rows) (h account.LogHead, err error) {
+		err = r.Scan(&h.Epoch, &h.History, &h.Seq)
 		return h, err
-	}, "select epoch, seq from access_log_head")
+	}, "select epoch, history, seq from access_log_head")
+	if err == nil && !found {
+		err = errNoHead
+	}
 	return h, err
 }
+
+var errNoHead = errors.New("accessdb: the row that counts the log is missing")

@@ -184,11 +184,12 @@ create table access_log(
 create index access_log_class on access_log(class, seq);
 
 create table access_log_head(
-	id    integer primary key check(id = 1),
-	epoch text not null,
-	seq   integer not null
+	id      integer primary key check(id = 1),
+	epoch   text not null,
+	history text not null,
+	seq     integer not null
 ) strict;
-insert into access_log_head values(1, lower(hex(randomblob(16))), 0);
+insert into access_log_head values(1, lower(hex(randomblob(16))), lower(hex(randomblob(16))), 0);
 
 create table access_log_classes(
 	class   text primary key,

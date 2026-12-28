@@ -391,8 +391,8 @@ func wantRestoredEvent(t *testing.T, s accesstest.DirectStore) account.LogHead {
 }
 
 // TestWhoFollowsTheLogMeetsARestore: a follower knows a place in the log of
-// before. The accounts are the same people's, and the entry of the restore
-// comes after that place, whatever the backup knew of it.
+// before. After a restore the accounts are the same people's, and another
+// history says so each time.
 func TestWhoFollowsTheLogMeetsARestore(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
 	person(t, s, "alice", nil, true)
@@ -416,12 +416,38 @@ func TestWhoFollowsTheLogMeetsARestore(t *testing.T) {
 		t.Errorf("LogHead after a restore beside today's file = (%+v, %v), want today's %+v", got, err, known)
 	}
 	first := wantRestoredEvent(t, restore(true))
-	if first.Epoch != known.Epoch || first.Seq <= known.Seq {
-		t.Errorf("LogHead after a restore without it = %+v, want the same epoch and more than %+v", first, known)
+	second := wantRestoredEvent(t, restore(true))
+	if first.Epoch != known.Epoch || second.Epoch != known.Epoch {
+		t.Errorf("the epochs after two restores = %q and %q, want %q", first.Epoch, second.Epoch, known.Epoch)
 	}
-	time.Sleep(2 * time.Millisecond) // the log goes on at the clock's milliseconds
-	if second := wantRestoredEvent(t, restore(true)); second.Epoch != known.Epoch || second.Seq <= first.Seq {
-		t.Errorf("LogHead after another = %+v, want the same epoch and more than %+v", second, first)
+	if first.History == known.History || second.History == known.History || second.History == first.History {
+		t.Errorf("the histories = %q, then %q and %q, want another one after each restore", known.History, first.History, second.History)
+	}
+}
+
+// TestRestoreOfAFileWithoutItsRows: a prepared file lacks the rows of which
+// there is one each. The app works on.
+func TestRestoreOfAFileWithoutItsRows(t *testing.T) {
+	s, ctx := newStore(t), t.Context()
+	person(t, s, "alice", nil, true)
+	d, p := db(t, s)
+	file := filepath.Join(t.TempDir(), "backup.db")
+	check(t, d.Backup(ctx, file))
+	check(t, p.set.Close(ctx))
+	made, err := sql.Open("sqlite", file)
+	check(t, err)
+	_, err = made.ExecContext(ctx, "delete from access_log_head; delete from access_settings")
+	check(t, err)
+	check(t, made.Close())
+	lose(t, p)
+	check(t, sqlitestore.Restore(ctx, p.cfg, sqlitestore.Restoring{File: "app", Backup: file}))
+	now := accesstest.Direct(open(t, p.cfg, sqlitestore.Open))
+	if head := wantRestoredEvent(t, now); head.Epoch == "" || head.History == "" {
+		t.Errorf("LogHead = %+v, want an epoch and a history", head)
+	}
+	check(t, now.SetSSOMode(ctx, account.SSOOnly))
+	if mode, set, err := now.SSOMode(ctx); err != nil || !set || mode != account.SSOOnly {
+		t.Errorf("a setting written afterwards = (%v, %t, %v), want it kept", mode, set, err)
 	}
 }
 

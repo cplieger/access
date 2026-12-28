@@ -83,9 +83,8 @@ const (
 	// waited for approval longer than WaitingRegistrationLifetime.
 	EventRegistrationExpired EventKind = "registration_expired"
 	// EventAccountsRestored is an older state of the accounts taking the
-	// place of a newer one, which a store writes itself, about nobody. What
-	// ended since that state is unknown to the log: whoever follows it ends
-	// what they keep for sessions.
+	// place of a newer one, which a store writes itself, about nobody.
+	// Whoever follows the log reads LogHead.History.
 	EventAccountsRestored EventKind = "accounts_restored"
 )
 

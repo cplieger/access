@@ -61,6 +61,7 @@ func NewMemStore() *MemStore {
 	m := &MemStore{}
 	m.snap.Store(&state{
 		epoch:      rand.Text(),
+		history:    rand.Text(),
 		users:      map[int64]access.User{},
 		usernames:  map[string]int64{},
 		oidc:       map[access.OIDCIdentity]int64{},
@@ -111,7 +112,7 @@ type state struct {
 	// Seq is ever handed out twice.
 	lastUser, lastPasskey, lastKey, lastAttribution int64
 	lastLog                                         uint64
-	epoch                                           string // LogHead.Epoch
+	epoch, history                                  string // LogHead's
 }
 
 // classLog is one class's entries in ascending Seq and its Keep evictions.
@@ -1060,7 +1061,7 @@ func (t *memTx) LogStats(context.Context) ([]account.LogClassStats, error) {
 }
 
 func (t *memTx) LogHead(context.Context) (account.LogHead, error) {
-	return account.LogHead{Epoch: t.s.epoch, Seq: t.s.lastLog}, nil
+	return account.LogHead{Epoch: t.s.epoch, History: t.s.history, Seq: t.s.lastLog}, nil
 }
 
 // --- Sweeper ---

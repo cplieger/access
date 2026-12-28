@@ -258,10 +258,13 @@ type LogStore interface {
 }
 
 // LogHead is the state of a log for somebody who follows it. Under another
-// Epoch than the one they know, the accounts are other people's.
+// Epoch than the one they know, the accounts are other people's. Under
+// another History they are the same people's in an older state, so a Seq they
+// know says nothing, and what ended since that state is not in the log.
 type LogHead struct {
-	Epoch string // a text drawn once for these accounts, which a backup carries
-	Seq   uint64 // the highest ever assigned, its entry pruned or not; 0 before the first
+	Epoch   string // drawn once for these accounts; a backup carries it
+	History string // drawn again whenever an older state takes the place of a newer one
+	Seq     uint64 // the highest ever assigned under History, its entry pruned or not; 0 before the first
 }
 
 // LogClassStats is one class's entry count and cap evictions.

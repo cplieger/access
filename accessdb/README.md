@@ -83,7 +83,7 @@ err := db.Save(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error {
 A part of your app that keeps something for a session, such as browser notifications, reads the security log from its last place on, with `ListLog` in a `db.Read`. `LogHead` says how far the log is and whose accounts they are:
 
 - **Another `Epoch` than before:** these are other people. Delete everything you hold about users.
-- **An entry `accounts_restored`:** the same people, but an older state of them. Sign-outs since then are lost, so end what you hold for sessions. The entry comes after every place you may know.
+- **Another `History`:** the same people, but an older state of them. Sign-outs since then are lost, so end what you hold for sessions, and go on from the new `Seq`.
 
 A restore beside the file of today changes neither, since the accounts and their log stay as they are.
 

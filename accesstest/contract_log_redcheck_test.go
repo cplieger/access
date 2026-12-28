@@ -203,7 +203,7 @@ func (s logHighestPlusOneStore) PruneLog(ctx context.Context, p account.LogPrune
 type liveHeadStore struct{ vtx }
 
 func (s liveHeadStore) LogHead(context.Context) (account.LogHead, error) {
-	return account.LogHead{Epoch: s.m.s.epoch, Seq: recomputeLogSeq(s.m.s).lastLog}, nil
+	return account.LogHead{Epoch: s.m.s.epoch, History: s.m.s.history, Seq: recomputeLogSeq(s.m.s).lastLog}, nil
 }
 
 // redrawEpoch is a medium that draws the epoch again on reopen.
