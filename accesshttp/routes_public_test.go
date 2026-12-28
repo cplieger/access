@@ -150,7 +150,7 @@ func TestRouteAuthLoginPasskeyFinish(t *testing.T) {
 		dev.SignCount = 0
 		id, options := e.begin(t, "authLoginPasskeyBegin", "", "")
 		w := do(rt, finish(rt, id, dev.Assert(options)))
-		var resp SignedInResponse
+		var resp PasskeySignedInResponse
 		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &resp) != nil || !resp.CloneWarning {
 			t.Errorf("status %d body %q, want 200 with clone_warning for a regressed sign count", w.Code, w.Body.String())
 		}

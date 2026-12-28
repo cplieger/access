@@ -19,6 +19,8 @@ import {
   parseSecurityLogView,
   parseSessionView,
   parseSignInOutcome,
+  parsePasskeySignedInResponse,
+  parsePasskeyStepOutcome,
   parseSignedInResponse,
   parseStateResponse,
   parseTOTPBeginResponse,
@@ -69,6 +71,8 @@ import type {
   SessionView,
   SetupPasswordRequest,
   SignInOutcome,
+  PasskeySignedInResponse,
+  PasskeyStepOutcome,
   SignedInResponse,
   StateResponse,
   TOTPBeginResponse,
@@ -173,7 +177,7 @@ export interface AuthClient {
   loginSecondPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
-  ): Promise<Settled<SignInOutcome>>;
+  ): Promise<Settled<PasskeyStepOutcome>>;
   /** A pending sign-in's recovery-code step: a pending enrolment marked recovered, never a session. */
   loginRecoveryCode(ticket: string, code: string): Promise<Settled<SignInOutcome>>;
   /** A set_credential step's password: credential_set, or pending enrol under "Require a second factor". */
@@ -203,7 +207,7 @@ export interface AuthClient {
   loginPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
-  ): Promise<Settled<SignedInResponse>>;
+  ): Promise<Settled<PasskeySignedInResponse>>;
   logout(): Promise<Settled<void>>;
   /** Sign in by single sign-on: go to the answer's URL. */
   oidcStartSignIn(r: RedirectRequest): Promise<Settled<OIDCStartResponse>>;
@@ -588,7 +592,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     loginSecondPasskeyBegin: (r) =>
       json("POST", p("/login/second-passkey/begin"), parseRequestCeremonyResponse, { body: r }),
     loginSecondPasskeyFinish: (c, cred) =>
-      json("POST", p("/login/second-passkey/finish"), parseSignInOutcome, finish(c, cred)),
+      json("POST", p("/login/second-passkey/finish"), parsePasskeyStepOutcome, finish(c, cred)),
     loginRecoveryCode: (ticket, code) =>
       json("POST", p("/login/recovery-code"), parseSignInOutcome, {
         body: { ticket, code },
@@ -613,7 +617,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       json("POST", p("/pending/passkey/finish"), parseEnrolmentOutcome, finish(c, cred)),
     loginPasskeyBegin: () => json("POST", p("/login/passkey/begin"), parseRequestCeremonyResponse),
     loginPasskeyFinish: (c, cred) =>
-      json("POST", p("/login/passkey/finish"), parseSignedInResponse, finish(c, cred)),
+      json("POST", p("/login/passkey/finish"), parsePasskeySignedInResponse, finish(c, cred)),
     logout: () => empty("POST", p("/logout")),
     oidcStartSignIn: (r) => json("POST", o("/start/signin"), parseOIDCStartResponse, { body: r }),
     oidcStartLink: (r) => json("POST", o("/start/link"), parseOIDCStartResponse, { body: r }),

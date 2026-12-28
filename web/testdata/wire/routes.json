@@ -619,7 +619,7 @@
   },
   {
     "request": "AuthenticationResponseJSON",
-    "response": "SignInOutcome",
+    "response": "PasskeyStepOutcome",
     "query": null,
     "name": "authLoginSecondPasskeyFinish",
     "method": "POST",
@@ -1993,7 +1993,7 @@
   },
   {
     "request": "AuthenticationResponseJSON",
-    "response": "SignedInResponse",
+    "response": "PasskeySignedInResponse",
     "query": null,
     "name": "authLoginPasskeyFinish",
     "method": "POST",

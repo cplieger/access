@@ -42,7 +42,12 @@ func serveLoginSecondPasskeyFinish(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	h.loginOutcome(c, out)
+	signed, pending := h.signInArms(c, out)
+	if pending != nil {
+		c.answer(PasskeyStepOutcome{Pending: pending})
+		return nil
+	}
+	c.answer(PasskeyStepOutcome{SignedIn: &PasskeySignedInResponse{SessionID: signed.SessionID, User: signed.User, CloneWarning: out.SignedIn.CloneWarning}})
 	return nil
 }
 
@@ -173,8 +178,7 @@ func (h *Handler) enrolled(c *call, out account.EnrolmentResult) {
 	s := out.SignedIn
 	h.setSignedIn(c, s)
 	h.auditSuccess(c, s.User, s.Session)
-	signed := signedInResponse(h.acct.Rights(), s)
-	c.answer(EnrolmentOutcome{SignedIn: &signed})
+	c.answer(EnrolmentOutcome{SignedIn: &EnrolledResponse{User: accountView(h.acct.Rights(), s.User), SessionID: s.Session.ID, RecoveryCode: s.RecoveryCode.Reveal()}})
 }
 
 func serveTOTPBegin(h *Handler, c *call) error {

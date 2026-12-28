@@ -493,14 +493,14 @@ func (e *env) requireLoggedIn(t testing.TB, w *httptest.ResponseRecorder, name s
 func (e *env) checkSignedIn(t testing.TB, w *httptest.ResponseRecorder, resp *SignedInResponse, name string) *http.Cookie {
 	t.Helper()
 	u := e.user(t, name)
-	want := UserView{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Rights: personRights(e.svc.Rights(), u), Enabled: u.Enabled, OIDCLinked: !u.OIDC.IsZero(), Owner: u.Owner}
+	want := AccountView{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Rights: personRights(e.svc.Rights(), u), OIDCLinked: !u.OIDC.IsZero(), Owner: u.Owner}
 	got := resp.User
-	if !got.CreatedAt.Equal(u.CreatedAt) || !got.UpdatedAt.Equal(u.UpdatedAt) {
-		t.Errorf("user created_at %v, updated_at %v, want the stored %v, %v", got.CreatedAt, got.UpdatedAt, u.CreatedAt, u.UpdatedAt)
+	if !got.CreatedAt.Equal(u.CreatedAt) {
+		t.Errorf("user created_at %v, want the stored %v", got.CreatedAt, u.CreatedAt)
 	}
-	got.CreatedAt, got.UpdatedAt = time.Time{}, time.Time{}
-	if !reflect.DeepEqual(got, want) || resp.SessionID == "" || resp.CloneWarning {
-		t.Errorf("signed in %+v, want user %+v with a session ID and no clone warning", resp, want)
+	got.CreatedAt = time.Time{}
+	if !reflect.DeepEqual(got, want) || resp.SessionID == "" {
+		t.Errorf("signed in %+v, want user %+v with a session ID", resp, want)
 	}
 	sessionName, deviceName := e.names()
 	session, device := cookieNamed(w, sessionName), cookieNamed(w, deviceName)

@@ -12,6 +12,15 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 `accesshttp.Handler.SecurePages` is new. Wrap the handler of your pages in it, and a browser that opens one over plain HTTP gets a sentence and a link to `Rules.HTTPSOrigin` ([A page opened without encryption](plain-http.md#a-page-opened-without-encryption)). Your own screen for that case can go. API calls are answered as before.
 
+## The recovery code and the copied-passkey warning stand where they are sent
+
+`recovery_code` and `clone_warning` are now only in the answers of the steps that can send them, and the signed-in user no longer has the fields only an admin reads. The names in the JSON stay. Bring your server and your page out together: each refuses the other's older answers.
+
+1. **Show the recovery code where an enrolment ends.** `pendingTOTPFinish` and `pendingPasskeyFinish` answer it, in `EnrolledResponse`. A function of yours that takes a `SignedInResponse` still accepts that answer and no longer sees the code. The code is shown once, so look for every such function.
+2. **Show the warning where a passkey signs in.** `loginPasskeyFinish` answers `PasskeySignedInResponse`, and `loginSecondPasskeyFinish` answers `PasskeyStepOutcome`, whose `signed_in` is that type. Both have `clone_warning`. `PasskeySignInOutcome` and `SecondPasskeyOutcome` carry them.
+3. **Read the user from `AccountView`.** The user in a sign-in's answer and in `MeResponse` has `id`, `username`, `display_name`, `rights`, `address_confirmed`, `oidc_linked`, `owner` and `created_at`. `updated_at` and `enabled` are gone from it. `UserView` is what an admin sees of a user.
+4. **Change the answers you fake in tests.** The browser client refuses a sign-in or `me()` answer whose user has the old fields. The waiting answer of `RegistrationOutcome` has no `recovery_code` in its type, since that route never sent one.
+
 ## Each app names what people and keys may do
 
 Roles and scopes are gone. A user and an API key have rights: names from a list your app writes in `account.Config.Rights`. An owner has every right, and everybody else has what was ticked for them. [Rights](configuration.md#rights) has the rules and an example. An app that uses `access/accesswire` takes this version together with the next version of that module, since the two change at once.

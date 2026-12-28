@@ -519,18 +519,58 @@ export const parseUserView: Validator<UserView> = object({
   methods: opt(parseUserMethodsView),
 });
 
+/** The signed-in user's own account; what an admin sees of a user beside it is UserView's. */
+export interface AccountView {
+  readonly id: number;
+  readonly username: string;
+  readonly display_name?: string;
+  readonly address_confirmed: boolean;
+  readonly rights: readonly RightView[];
+  readonly oidc_linked: boolean;
+  readonly owner: boolean;
+  readonly created_at: string;
+}
+export const parseAccountView: Validator<AccountView> = object({
+  id: req(id),
+  username: req(str),
+  display_name: opt(str),
+  address_confirmed: req(bool),
+  rights: req(rightViews),
+  oidc_linked: req(bool),
+  owner: req(bool),
+  created_at: req(time),
+});
+
+/** A new session and whose it is. */
 export interface SignedInResponse {
-  readonly user: UserView;
+  readonly user: AccountView;
   readonly session_id: string;
-  /** The recovery code this sign-in's binding issued: show it once. */
-  readonly recovery_code?: string;
-  readonly clone_warning?: boolean;
 }
 export const parseSignedInResponse: Validator<SignedInResponse> = object({
-  user: req(parseUserView),
+  user: req(parseAccountView),
+  session_id: req(str),
+});
+
+/** A sign-in with a passkey. */
+export interface PasskeySignedInResponse extends SignedInResponse {
+  /** The passkey may have been copied: tell the person, and that they can remove it. */
+  readonly clone_warning?: boolean;
+}
+export const parsePasskeySignedInResponse: Validator<PasskeySignedInResponse> = object({
+  user: req(parseAccountView),
+  session_id: req(str),
+  clone_warning: opt(bool),
+});
+
+/** A sign-in that bound a second factor on its way. */
+export interface EnrolledResponse extends SignedInResponse {
+  /** The recovery code the binding issued: show it once. */
+  readonly recovery_code?: string;
+}
+export const parseEnrolledResponse: Validator<EnrolledResponse> = object({
+  user: req(parseAccountView),
   session_id: req(str),
   recovery_code: opt(str),
-  clone_warning: opt(bool),
 });
 
 /** @internal Go's account.Next constants. */
@@ -590,6 +630,16 @@ export const parseSignInOutcome: Validator<SignInOutcome> = anyOf<SignInOutcome>
   credentialSetArm,
 );
 
+/** loginSecondPasskeyFinish's answer: a passkey as the second factor. */
+export type PasskeyStepOutcome =
+  { readonly signed_in: PasskeySignedInResponse } | { readonly pending: Pending };
+export const parsePasskeyStepOutcome: Validator<PasskeyStepOutcome> = anyOf<PasskeyStepOutcome>(
+  object<{ readonly signed_in: PasskeySignedInResponse }>({
+    signed_in: req(parsePasskeySignedInResponse),
+  }),
+  pendingArm,
+);
+
 /**
  * An account a registration created that waits for an admin's approval, with no session: show
  * recovery_code once when set, then that the account is waiting.
@@ -602,18 +652,20 @@ const waitingApproval = (v: unknown): true | undefined => (v === true ? true : u
 
 /** A pending enrolment finish's and signUpWithPasskey's answer. */
 export type EnrolmentOutcome =
-  | { readonly signed_in: SignedInResponse }
+  | { readonly signed_in: EnrolledResponse }
   | { readonly credential_set: CredentialSetResponse }
   | WaitingApproval;
 export const parseEnrolmentOutcome: Validator<EnrolmentOutcome> = anyOf<EnrolmentOutcome>(
-  signedInArm,
+  object<{ readonly signed_in: EnrolledResponse }>({ signed_in: req(parseEnrolledResponse) }),
   credentialSetArm,
   object<WaitingApproval>({ waiting_approval: req(waitingApproval), recovery_code: opt(str) }),
 );
 
 /** registerPassword's answer; its waiting answer never carries a recovery code. */
 export type RegistrationOutcome =
-  { readonly signed_in: SignedInResponse } | { readonly pending: Pending } | WaitingApproval;
+  | { readonly signed_in: SignedInResponse }
+  | { readonly pending: Pending }
+  | { readonly waiting_approval: true };
 export const parseRegistrationOutcome: Validator<RegistrationOutcome> = anyOf<RegistrationOutcome>(
   signedInArm,
   pendingArm,
@@ -872,7 +924,7 @@ export const parseCurrentSessionView: Validator<CurrentSessionView> = object({
 });
 
 export interface MeResponse {
-  readonly user: UserView;
+  readonly user: AccountView;
   readonly methods: MethodsView;
   readonly can_link_oidc: boolean;
   /** The SSO mode keeps this user's local methods dormant: hide their forms. */
@@ -883,7 +935,7 @@ export interface MeResponse {
   readonly session: CurrentSessionView;
 }
 export const parseMeResponse: Validator<MeResponse> = object({
-  user: req(parseUserView),
+  user: req(parseAccountView),
   methods: req(parseMethodsView),
   can_link_oidc: req(bool),
   sso_only: req(bool),
