@@ -523,7 +523,11 @@ type TemporaryPassword struct {
 	// GivenBy is the user who gave it in the app, and 0 for the server's own.
 	// It works only while that user may still give UserID one.
 	GivenBy int64
-	Dormant bool
+	// GivenUnder is that user's RecoveryGeneration at the time. A disable, a
+	// new password and whatever else may take the account back from somebody
+	// raise it, and end what was given from it.
+	GivenUnder uint64
+	Dormant    bool
 }
 
 // LogValue emits every field but Hash.
