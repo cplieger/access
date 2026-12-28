@@ -119,7 +119,7 @@ func TestRouteAuthAdminUserCreate(t *testing.T) {
 	cookie := e.rootSession(t)
 	view := decoded[UserView](t, e, do(e.route(t, "authAdminUserCreate"), e.post(t, "authAdminUserCreate", jsonBody(t, NewUserRequest{Username: "carol@home", Rights: plainRights}), cookie)), http.StatusCreated)
 	u := e.user(t, "carol@home")
-	if view.ID != u.ID || !slices.Equal(view.Rights, []RightView{{Name: "read", Counts: true}}) || !view.Enabled || view.Methods != nil {
+	if view.ID != Number(u.ID) || !slices.Equal(view.Rights, []RightView{{Name: "read", Counts: true}}) || !view.Enabled || view.Methods != nil {
 		t.Errorf("view %+v, want the stored user carol", view)
 	}
 	if !u.PasswordHash.IsZero() {
@@ -214,7 +214,7 @@ func TestAdminKeysUsername(t *testing.T) {
 	views := decoded[[]KeyView](t, e, do(e.route(t, "authAdminKeys"), e.post(t, "authAdminKeys", "", cookie)), http.StatusOK)
 	got := map[int64]string{}
 	for _, v := range views {
-		got[v.ID] = v.Username
+		got[int64(v.ID)] = v.Username
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("usernames %v, want %v", got, want)
@@ -290,15 +290,15 @@ func TestAdminTokensListsLiveTokens(t *testing.T) {
 	var sawInvite, sawSession bool
 	for _, v := range views {
 		i := slices.IndexFunc(stored, func(s access.OneTimeToken) bool {
-			return s.Purpose == v.Purpose && s.IssuedByKey == v.IssuedByKey && slices.Equal(s.Rights, v.Rights)
+			return s.Purpose == v.Purpose && Number(s.IssuedByKey) == v.IssuedByKey && slices.Equal(s.Rights, v.Rights)
 		})
 		if i < 0 || !v.CreatedAt.Equal(stored[i].CreatedAt) || !v.ExpiresAt.Equal(stored[i].ExpiresAt) {
 			t.Errorf("view %+v matches no stored token", v)
 			continue
 		}
 		switch {
-		case v.IssuedByKey == k3.Key.ID && v.Purpose == access.PurposeInvite:
-			sawInvite = !slices.Contains(v.Rights, access.RightUsers) && slices.Equal(v.IssuerLineage, path)
+		case v.IssuedByKey == Number(k3.Key.ID) && v.Purpose == access.PurposeInvite:
+			sawInvite = !slices.Contains(v.Rights, access.RightUsers) && slices.Equal(v.IssuerLineage, numbers(path))
 		case v.IssuedByKey == 0:
 			sawSession = slices.Contains(v.Rights, access.RightUsers) && v.IssuerLineage == nil
 		}
@@ -451,7 +451,7 @@ func TestShownOnceRoutes(t *testing.T) {
 		w := do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", keyBody(t, "ci", "read"), alice))
 		resp := decoded[KeyCreatedResponse](t, e, w, http.StatusCreated)
 		once(t, w.Body.String(), resp.Key)
-		if p := e.keyPrincipal(t, access.NewSecret(resp.Key)); p.KeyID != resp.Details.ID {
+		if p := e.keyPrincipal(t, access.NewSecret(resp.Key)); Number(p.KeyID) != resp.Details.ID {
 			t.Errorf("the key authenticates as key %d, want %d", p.KeyID, resp.Details.ID)
 		}
 	})
@@ -551,12 +551,12 @@ func requireEntryView(t *testing.T, v LogEntryView, e *account.LogEntry) {
 		ip = e.IP.String()
 	}
 	want := LogActorView{
-		UserID: ev.Actor.UserID, SessionID: ev.Actor.SessionID, KeyID: ev.Actor.KeyID, OutOfBand: ev.Actor.OutOfBand,
+		UserID: Number(ev.Actor.UserID), SessionID: ev.Actor.SessionID, KeyID: Number(ev.Actor.KeyID), OutOfBand: ev.Actor.OutOfBand,
 		Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix,
 	}
-	if v.Seq != int64(ev.Seq) || !v.At.Equal(e.At) || !v.OccurredAt.Equal(ev.At) || v.Class != e.Class || v.Kind != string(ev.Kind) ||
-		v.UserID != ev.UserID || v.IP != ip || !slices.Equal(v.SessionIDs, ev.SessionIDs) || v.KeyID != ev.KeyID ||
-		v.PasskeyID != ev.PasskeyID || v.Method != ev.Method || !slices.Equal(v.Added, ev.Added) || !slices.Equal(v.Removed, ev.Removed) || v.Trusted != ev.Trusted ||
+	if v.Seq != Number(int64(ev.Seq)) || !v.At.Equal(e.At) || !v.OccurredAt.Equal(ev.At) || v.Class != e.Class || v.Kind != string(ev.Kind) ||
+		v.UserID != Number(ev.UserID) || v.IP != ip || !slices.Equal(v.SessionIDs, ev.SessionIDs) || v.KeyID != Number(ev.KeyID) ||
+		v.PasskeyID != Number(ev.PasskeyID) || v.Method != ev.Method || !slices.Equal(v.Added, ev.Added) || !slices.Equal(v.Removed, ev.Removed) || v.Trusted != ev.Trusted ||
 		v.Detail != e.Detail || v.Actor != want {
 		t.Errorf("view %+v, want the entry %+v", v, *e)
 	}

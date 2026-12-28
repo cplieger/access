@@ -54,7 +54,7 @@ func TestStatePasswordLength(t *testing.T) {
 		for _, tc := range []struct {
 			runes int
 			want  access.PasswordRejection
-		}{{b.Min - 1, access.PasswordTooShort}, {b.Min, ""}, {b.Max, ""}, {b.Max + 1, access.PasswordTooLong}} {
+		}{{int(b.Min) - 1, access.PasswordTooShort}, {int(b.Min), ""}, {int(b.Max), ""}, {int(b.Max) + 1, access.PasswordTooLong}} {
 			err := access.ValidatePasswordLength(strings.Repeat("é", tc.runes))
 			pe, _ := errors.AsType[*access.PasswordError](err)
 			if (tc.want == "") != (err == nil) || (pe != nil && pe.Reason != tc.want) {
