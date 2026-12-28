@@ -4,6 +4,14 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## access/accesswire ends a long call with the sign-in that opened it
+
+A `Held` or `Stream` row of an app's table now runs under a hold the guard makes. Its context ends when the session or key ends, when the user is disabled, and when the rights change.
+
+1. Take `Authenticator.Hold` out of the handlers of such rows. A call that is held twice takes two places.
+2. Serve until the handler's context is done. `context.Cause` says why it ended.
+3. Set `access.Config.MaxHolds` when one session or key may keep more than 16 calls open at once. The next one gets 429 `held_limit`.
+
 ## access/accesswire asks for the rights of your app
 
 A row's `Scope` is the name of one of your [rights](configuration.md#rights), and the guard reads the list from your account service. Take this version together with [the rights in access](#each-app-names-what-people-and-keys-may-do).

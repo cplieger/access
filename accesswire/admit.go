@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -21,7 +22,12 @@ import (
 // principal (access.Config.Bypass's included) with the gate's code or else
 // auth_forbidden; a refused session's Account-Hint is named but on Unknown's
 // accounts_unavailable. A later refusal leaves a key's use recorded.
-func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) httpwire.Admission {
+//
+// A call that holds its connection is registered with
+// access.Authenticator.Hold: its context ends with the session or key, and
+// when the user's or the key's rights change, with the cause Hold gives. It
+// is held_limit past access.Config.MaxHolds.
+func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, holds bool) httpwire.Admission {
 	row, ok := policy.RowOf(a)
 	if !ok {
 		return httpwire.Admitted(context.WithValue(r.Context(), publicKey{}, r), httpwire.Anonymous(), "")
@@ -39,8 +45,39 @@ func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) http
 	default:
 		return httpwire.Refuse(ad.refused, wireError(e), h.Get("WWW-Authenticate"))
 	}
+	if holds {
+		return g.hold(ad)
+	}
 	return httpwire.Admitted(r.Context(), ad.admitted, ad.scheme)
 }
+
+// hold is the admission of a call the gate admitted that holds its
+// connection. The end of the request's context gives its place back.
+func (g *Guard) hold(ad *admission) httpwire.Admission {
+	x, _ := ad.admitted.Ext().(ext)
+	held, p, _, err := g.authn.Hold(ad.r.Context(), x.p, func(p access.Principal) error {
+		if right := ad.row.Gate.Right; right != "" && !p.May(right) {
+			return errRightGone
+		}
+		return nil
+	})
+	if err == nil {
+		x.p = p
+		return httpwire.Admitted(held, kindOf(&p).principal(p.SessionID, p.KeyID, p.User.ID, x), ad.scheme)
+	}
+	e, mapped := access.ErrorFor(err)
+	switch {
+	case errors.Is(err, errRightGone):
+		e = access.RightRequired(ad.row.Gate.Right, err)
+	case !mapped || e.Code == access.CodeAccountsUnavailable: // ended while it registered, so the client asks again
+		return httpwire.Unknown()
+	}
+	h := http.Header{}
+	g.authn.Challenge(h, e)
+	return httpwire.Refuse(ad.admitted, wireError(&e), h.Get("WWW-Authenticate"))
+}
+
+var errRightGone = errors.New("accesswire: the right was taken away")
 
 // passiveRead reports whether r is a read its client marked as one it
 // started on its own, with httpwire's HeaderPassive as the one value ?1,
