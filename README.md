@@ -39,6 +39,7 @@ Consider [Authboss](https://github.com/aarondl/authboss) if you want ready-made 
 | `oidc` | The OpenID Connect provider for sign-in, link, step-up and invite acceptance, wired into `account` with `Method` |
 | `accessadmin` | The commands on your server for the day when nobody can sign in ([Commands on the server](docs/server-commands.md)) |
 | `accesstest` | An in-memory store, the store contract suite, a test identity provider and a software passkey |
+| [`access/accessdb`](accessdb/README.md) | Its own Go module: the accounts in an SQLite file, beside your app's own tables |
 | [`access/accesswire`](accesswire/README.md) | Its own Go module: the guard of an httpwire API table over the gate, with a test kit |
 | [`@cplieger/access`](web/README.md) | The browser client for `accesshttp`'s routes |
 

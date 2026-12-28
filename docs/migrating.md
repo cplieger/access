@@ -8,7 +8,13 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 The package `access/accessadmin` has the five commands for the day when nobody can sign in: `setup-token`, `temporary-password`, `reset-second-factor`, `relink-oidc` and `create-key` ([Commands on the server](server-commands.md)). If your app wrote its own, mount `accessadmin.Handler` on your admin socket, call `accessadmin.Run` in `main`, and delete yours. The names, the texts, the log line and the exit codes are then the same in every app.
 
-`Service.FindUser` and `ErrSeveralOwners` are new: the user a command on the server names.
+`Service.FindUser` is new: the user a command on the server names.
+
+## A ready store in an SQLite file
+
+**A store of your own:** delete `CreateInitialUser` from its `Tx`. Setup reads and creates in one `Update`, so the method is gone from `account.Tx` and from the contract. Setup also runs while a store holds users and none of them is enabled, as a backup leaves them that was restored into a new app. It then asks for a setup token whatever `Rules.SetupTokenRequired` says. `LogHead` is new in the contract: how far the log has come, and whose accounts they are ([The security log](storage.md#the-security-log)). The event kind `accounts_restored` is new.
+
+[`access/accessdb`](../accessdb/README.md) is a new module: the accounts in an SQLite file, beside your app's own tables. An app that uses it writes no store. Your own store still works, and nothing changes for it.
 
 ## An admin gives a temporary password in the app
 
@@ -16,7 +22,7 @@ The package `access/accessadmin` has the five commands for the day when nobody c
 
 Two things about temporary passwords act differently. A user who holds a passkey is asked for it before they set a new password, also while `RequireSecondFactor` is off: use `ResetSecondFactor` for somebody who lost it. A passkey works only at its own address, so with one as the only second factor the app has to be opened there, not by its IP address. And one that an admin gave works only while that admin may still give it: give somebody a right the admin does not have after they set their own password. Somebody whose only way in is such a password cannot be made an owner (`owner_needs_break_glass`).
 
-**A store of your own:** `access.TemporaryPassword.GivenBy` is new, the number of the user who gave it and 0 for the server.
+**A store of your own:** `access.TemporaryPassword.GivenBy` and `GivenUnder` are new, the number of the user who gave it, 0 for the server, and that user's `GrantGeneration` at the time, a new field of `access.User`. Store them as they are written.
 
 ## An owner's way in is one browser's way
 
@@ -102,7 +108,7 @@ The module has the name of what it brings: access's rules on the rows of an http
 
 `account.Store` has one more method, `View(ctx, fn func(tx account.Tx) error) error`. Everything `account` reads outside an `Update` goes through it now, so records it reads together never mix two saves. The `Authenticator` reads and writes through `account.AuthStore`, each call in a `View` or an `Update` of its own.
 
-- A store of your own implements `View`: one read-only transaction over the last committed state. [Rule 28](storage.md#the-contract-rules) says how on SQLite, PostgreSQL and bbolt. A write inside it fails and changes nothing, and `errors.Is` finds the callback's error in the one `View` returns. `accesstest.StoreContract` checks it as rule 28.
+- A store of your own implements `View`: one read-only transaction over the last committed state. [Rule 28](storage.md#the-contract-rules) says how on SQLite and PostgreSQL. A write inside it fails and changes nothing, and `errors.Is` finds the callback's error in the one `View` returns. `accesstest.StoreContract` checks it as rule 28.
 - `Rules.MethodUsable` gets that `View`'s `tx` where it got the store itself.
 - `account.Store` is now `Update`, `View` and the three cleanups of `Sweeper`. A store of your own keeps each other function once, on the `tx` its `Update` and `View` hand out, and deletes the direct copy.
 - Pass `account.AuthStore(store)` to `access.New`. A session's last activity and a key's last use are then written in an `Update`, so they wait in the same queue as every other save.
@@ -491,7 +497,7 @@ Every verification now derives at `HasherConfig.Params` and then at each set in 
 
 ### 40. Keep your store's failure-record write-backs serialisable
 
-`accesstest.StoreContract` has a new case, `rule_05_update/failure_write_back`. An `Update` that reads a failure record and writes it back must never undo a write or a delete that committed after its read, from another `Update` or a single call; the case checks both, each both ways. A masked sign-in writes its record back that way while a new password deletes it. [The transaction boundary](storage.md#the-transaction-boundary) already asked for this, and a store with one writer at a time, such as bbolt's `Update` or `Batch`, meets it. A store fails the case when it runs each `Update` on the state at its start and publishes over writes committed since, or when its single-call failure-record writes skip the writer lock.
+`accesstest.StoreContract` has a new case, `rule_05_update/failure_write_back`. An `Update` that reads a failure record and writes it back must never undo a write or a delete that committed after its read, from another `Update` or a single call; the case checks both, each both ways. A masked sign-in writes its record back that way while a new password deletes it. [The transaction boundary](storage.md#the-transaction-boundary) already asked for this, and a store with one writer at a time, such as SQLite, meets it. A store fails the case when it runs each `Update` on the state at its start and publishes over writes committed since, or when its single-call failure-record writes skip the writer lock.
 
 ### 41. Keep the failure record's `Revision`
 

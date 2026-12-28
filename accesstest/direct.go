@@ -78,10 +78,6 @@ func (d direct) CreateUser(ctx context.Context, user *access.User) error {
 	return d.s.Update(ctx, func(tx account.Tx) error { return tx.CreateUser(ctx, user) })
 }
 
-func (d direct) CreateInitialUser(ctx context.Context, user *access.User) error {
-	return d.s.Update(ctx, func(tx account.Tx) error { return tx.CreateInitialUser(ctx, user) })
-}
-
 func (d direct) UserByID(ctx context.Context, id int64) (*access.User, bool, error) {
 	return call2(ctx, d.s.View, func(tx account.Tx) (*access.User, bool, error) { return tx.UserByID(ctx, id) })
 }
@@ -354,4 +350,8 @@ func (d direct) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
 
 func (d direct) LogStats(ctx context.Context) ([]account.LogClassStats, error) {
 	return call1(ctx, d.s.View, func(tx account.Tx) ([]account.LogClassStats, error) { return tx.LogStats(ctx) })
+}
+
+func (d direct) LogHead(ctx context.Context) (account.LogHead, error) {
+	return call1(ctx, d.s.View, func(tx account.Tx) (account.LogHead, error) { return tx.LogHead(ctx) })
 }

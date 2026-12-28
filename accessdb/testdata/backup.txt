@@ -1,0 +1,15 @@
+access_attributions: no rows
+access_failures: no rows
+access_key_secrets: no rows
+access_keys: no rows
+access_log: no rows
+access_log_classes: no rows
+access_log_head: id, epoch, history, seq
+access_passkeys: no rows
+access_recovery_codes: no rows
+access_sessions: no rows
+access_settings: id, sso_mode, idle, trusted_idle, second_factor
+access_temporary_passwords: no rows
+access_tokens: no rows
+access_totp: no rows
+access_users: id, username, confirmed_at, display_name, rights, issuer, subject, password = NULL, passkey_handle = NULL, recovery_generation = NULL, grant_generation = NULL, enabled, owner, waiting, created_at = NULL, updated_at = NULL

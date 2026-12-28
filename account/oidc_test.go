@@ -245,6 +245,18 @@ func TestOIDCProvisioning(t *testing.T) {
 			t.Errorf("setup after the refused provisioning = %v", err)
 		}
 	})
+	t.Run("restored_store", func(t *testing.T) {
+		t.Parallel()
+		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: provisioningOn()})
+		storeUser(t, f.mem, access.User{Username: "bob@home", CreatedAt: time.Now()}) // a backup's, and off
+		out, err := f.complete(t, localClient, f.signInFlow(t))
+		if err != nil || out.Kind != account.OutcomeNotLinked || userCount(t, f.fixture) != 1 {
+			t.Fatalf("OIDCFinish on a restored store = %+v, %v; want NotLinked and nobody made", out, err)
+		}
+		if _, err := f.svc.IssueSetupToken(t.Context(), account.OutOfBand("cli"), 0); err != nil {
+			t.Errorf("IssueSetupToken after it = %v, want setup still open", err)
+		}
+	})
 	t.Run("hot_reload", func(t *testing.T) {
 		t.Parallel()
 		var on atomic.Bool

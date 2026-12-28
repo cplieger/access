@@ -1,10 +1,12 @@
 package accessadmin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/go/ownersock"
 )
 
@@ -54,9 +57,10 @@ func (h *handler) log() *slog.Logger {
 // done is what a command did: what it says, the secret it made, and whom and
 // which key its log line names.
 type done struct {
-	say       string
-	secret    access.Secret
-	user, key int64
+	user   *access.User // as before the command; nil for none
+	say    string
+	secret access.Secret
+	key    int64
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -67,16 +71,15 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req request
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil || r.Method != http.MethodPost || !Has(req.Verb) {
+	if !read(w, r, &req) {
+		h.log().InfoContext(r.Context(), "access.admin.refused", "peer_uid", uid, "code", "bad_request")
 		write(w, http.StatusBadRequest, &answer{Code: "bad_request", Say: "the server does not know this command; use the program of its own version"})
 		return
 	}
 	d, err := h.run(r.Context(), &req)
 	attrs := []any{"command", req.Verb, "peer_uid", uid}
-	if d.user != 0 {
-		attrs = append(attrs, "user_id", d.user)
+	if d.user != nil {
+		attrs = append(attrs, "user_id", d.user.ID)
 	}
 	if d.key != 0 {
 		attrs = append(attrs, "key_id", d.key)
@@ -86,13 +89,24 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		write(w, http.StatusOK, &answer{Say: d.say, Secret: d.secret.Reveal()})
 		return
 	}
-	code, say := h.words(&req, d.user != 0, err)
+	code, say := h.words(&req, d.user, err)
 	if code == codeFailed || code == codeUnavailable {
-		h.log().ErrorContext(r.Context(), "access.admin.failed", append(attrs, "code", code, "err_class", fmt.Sprintf("%T", err))...)
+		h.log().ErrorContext(r.Context(), "access.admin.failed", append(attrs, "code", code, "err_class", errclass.Of(err))...)
 	} else {
 		h.log().InfoContext(r.Context(), "access.admin.refused", append(attrs, "code", code)...)
 	}
 	write(w, http.StatusConflict, &answer{Code: code, Say: say})
+}
+
+// read reads one command into req, and reports whether it is one.
+func read(w http.ResponseWriter, r *http.Request, req *request) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec.DisallowUnknownFields()
+	if r.Method != http.MethodPost || dec.Decode(req) != nil || req.check() != nil {
+		return false
+	}
+	_, err := dec.Token()
+	return errors.Is(err, io.EOF)
 }
 
 func write(w http.ResponseWriter, status int, a *answer) {
@@ -102,7 +116,10 @@ func write(w http.ResponseWriter, status int, a *answer) {
 	_ = json.NewEncoder(w).Encode(a) //nolint:gosec // G117: the one answer that hands the secret over
 }
 
-var errNotOpen = errors.New("accessadmin: the accounts are not open")
+var (
+	errNotOpen    = errors.New("accessadmin: the accounts are not open")
+	errSetUpFirst = errors.New("accessadmin: nobody has set the app up")
+)
 
 func (h *handler) run(ctx context.Context, req *request) (done, error) {
 	s := h.cfg.Accounts()
@@ -118,7 +135,12 @@ func (h *handler) run(ctx context.Context, req *request) (done, error) {
 	if err != nil {
 		return done{}, err
 	}
-	d := done{user: u.ID}
+	d := done{user: u}
+	if !u.Enabled && (req.Verb == temporaryPassword || req.Verb == relinkOIDC) {
+		if st, stateErr := s.State(ctx, account.Client{}); stateErr != nil || st.SetupRequired {
+			return d, cmp.Or(stateErr, errSetUpFirst)
+		}
+	}
 	options := account.TemporaryPasswordOptions{KeepKeys: req.KeepKeys, ResetSecondFactor: req.ResetSecondFactor}
 	var iss account.IssuedTemporaryPassword
 	switch req.Verb {
@@ -143,13 +165,17 @@ func issued(u *access.User, iss *account.IssuedTemporaryPassword, req *request) 
 	if iss.HTTPSOrigin != "" {
 		b.WriteString(", at " + iss.HTTPSOrigin)
 	}
+	b.WriteString(".")
 	switch {
 	case iss.Dormant:
-		b.WriteString(". It signs nobody in: it links their account at the login service.")
+		b.WriteString(" The ordinary sign-in refuses it. They start at the app's page for joining an account to the login service again, sign in at the service, and then enter it there.")
 	case req.ResetSecondFactor:
-		b.WriteString(". They then choose a password of their own.")
+		b.WriteString(" They then choose how they sign in from then on.")
 	default:
-		b.WriteString(". They then choose a password of their own. A second factor they have is asked too: if it is lost, run the command again with --reset-second-factor.")
+		b.WriteString(" They then choose how they sign in from then on. A second factor they have is asked too: if it is lost, run the command again with --reset-second-factor.")
+	}
+	if !u.Enabled {
+		b.WriteString(" The account is switched off: the password works once somebody who manages users has switched it on.")
 	}
 	return b.String()
 }
@@ -164,7 +190,7 @@ var (
 )
 
 func makeKey(ctx context.Context, s *account.Service, u *access.User, req *request) (done, error) {
-	d := done{user: u.ID}
+	d := done{user: u}
 	switch {
 	case !u.Owner || !u.Enabled:
 		return d, errNoOwner

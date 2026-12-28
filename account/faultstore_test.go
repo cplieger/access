@@ -564,13 +564,6 @@ func (t *faultTx) CreateUser(ctx context.Context, user *access.User) error {
 	return t.inner.CreateUser(ctx, user)
 }
 
-func (t *faultTx) CreateInitialUser(ctx context.Context, user *access.User) error {
-	if err := t.s.write(ctx, t.update, "CreateInitialUser", ""); err != nil {
-		return err
-	}
-	return t.inner.CreateInitialUser(ctx, user)
-}
-
 func (t *faultTx) UserByUsername(ctx context.Context, canonical string) (*access.User, bool, error) {
 	t.s.read(ctx, t.update, "UserByUsername", canonical)
 	return t.inner.UserByUsername(ctx, canonical)
@@ -1041,6 +1034,13 @@ func (t *faultTx) LogStats(ctx context.Context) ([]account.LogClassStats, error)
 		return nil, err
 	}
 	return t.inner.LogStats(ctx)
+}
+
+func (t *faultTx) LogHead(ctx context.Context) (account.LogHead, error) {
+	if err := t.s.refusableRead(ctx, t.update, "LogHead"); err != nil {
+		return account.LogHead{}, err
+	}
+	return t.inner.LogHead(ctx)
 }
 
 func TestFaultStore(t *testing.T) {

@@ -32,7 +32,7 @@ var eventAudiences = map[account.EventKind]account.Audience{
 	account.EventTOTPRemoved: account.AudienceOwn, account.EventRecoveryCodeIssued: account.AudienceOwn,
 	account.EventRecoveryCodeUsed: account.AudienceOwn, account.EventRecoveryCodeReplaced: account.AudienceOwn,
 	account.EventSecondFactorFailed: account.AudienceAccounts, account.EventSecondFactorReset: account.AudienceAccounts,
-	account.EventUserApproved: account.AudienceAccounts, account.EventRegistrationExpired: account.AudienceAccounts,
+	account.EventUserApproved: account.AudienceAccounts, account.EventRegistrationExpired: account.AudienceAccounts, account.EventAccountsRestored: account.AudienceAccounts,
 }
 
 // TestEveryEventKindHasAudience: every kind EventKinds lists has the

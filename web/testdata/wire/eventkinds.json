@@ -186,5 +186,9 @@
   {
     "audience": "accounts",
     "kind": "registration_expired"
+  },
+  {
+    "audience": "accounts",
+    "kind": "accounts_restored"
   }
 ]

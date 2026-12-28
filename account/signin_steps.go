@@ -111,7 +111,24 @@ func (v *pending) byPassword() bool {
 // endRecoveries raises u's RecoveryGeneration, which ends every
 // temporary-password ticket minted before it once the caller's UpdateUser of
 // u commits.
-func endRecoveries(u *access.User) { u.RecoveryGeneration++ }
+func endRecoveries(u *access.User) {
+	u.RecoveryGeneration++
+	endGrants(u)
+}
+
+// endGrants raises u's GrantGeneration, which ends every temporary password u
+// gave once the caller's UpdateUser of u commits.
+func endGrants(u *access.User) { u.GrantGeneration++ }
+
+// endGrantsIn is endGrants with its write, for a change that writes no user;
+// nothing for somebody who gives none.
+func (s *Service) endGrantsIn(ctx context.Context, tx Tx, u *access.User) error {
+	if !s.manages(u) {
+		return nil
+	}
+	endGrants(u)
+	return tx.UpdateUser(ctx, u)
+}
 
 // spendTicketIn is a temporary-password ticket's finish, inside the Update
 // that signs u in: it stores u with its RecoveryGeneration raised, so no
@@ -168,8 +185,8 @@ func (s *Service) recoveryGoesOnIn(ctx context.Context, tx Tx, t *ticket, u *acc
 	case !u.PasswordHash.IsZero() || u.RecoveryGeneration != t.generation || held && rec.ExpiresAt.After(s.now()):
 		return refuse(access.ErrTokenInvalid)
 	}
-	given, err := s.temporaryGivenIn(ctx, tx, t.givenBy, u)
-	if err == nil && !given {
+	stands, err := s.temporaryGivenIn(ctx, tx, t.given, u)
+	if err == nil && !stands {
 		err = refuse(access.ErrTokenInvalid)
 	}
 	return err

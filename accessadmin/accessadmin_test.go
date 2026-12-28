@@ -201,14 +201,29 @@ func TestRefusals(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
-		"not_linked":            {args: []string{"relink-oidc", "bob@home"}, code: "not_linked", says: "app admin temporary-password bob@home"},
-		"no_second_factor":      {args: []string{"reset-second-factor", "bob@home"}, code: "no_second_factor"},
-		"a_key_of_no_owner":     {args: []string{"create-key", "bob@home", "--label", "x", "--right", "view"}, code: "not_an_owner"},
-		"a_key_without_rights":  {args: []string{"create-key", "--label", "x"}, code: "no_rights", says: "view, commands"},
-		"a_key_without_label":   {args: []string{"create-key", "--right", "view"}, code: "label_invalid"},
-		"a_key_for_people":      {args: []string{"create-key", "--label", "x", "--right", "users"}, code: "right_not_allowed"},
-		"a_key_for_keys":        {args: []string{"create-key", "--label", "x", "--right", "api_keys"}, code: "right_not_allowed"},
-		"a_right_there_is_not":  {args: []string{"create-key", "--label", "x", "--right", "fly"}, code: "unknown_right", says: "view, commands"},
+		"not_linked":           {args: []string{"relink-oidc", "bob@home"}, code: "not_linked", says: "app admin temporary-password bob@home"},
+		"no_second_factor":     {args: []string{"reset-second-factor", "bob@home"}, code: "no_second_factor"},
+		"a_key_of_no_owner":    {args: []string{"create-key", "bob@home", "--label", "x", "--right", "view"}, code: "not_an_owner"},
+		"a_key_without_rights": {args: []string{"create-key", "--label", "x"}, code: "no_rights", says: "view, commands"},
+		"a_key_without_label":  {args: []string{"create-key", "--right", "view"}, code: "label_invalid"},
+		"a_key_for_people":     {args: []string{"create-key", "--label", "x", "--right", "users"}, code: "right_not_allowed"},
+		"a_key_for_keys":       {args: []string{"create-key", "--label", "x", "--right", "api_keys"}, code: "right_not_allowed"},
+		"a_right_there_is_not": {args: []string{"create-key", "--label", "x", "--right", "fly"}, code: "unknown_right", says: "view, commands"},
+		"the_server_stops": {args: []string{"temporary-password", "bob@home"}, code: "accounts_unavailable", says: "stopping", with: func(t *testing.T, h *host) {
+			if err := h.accounts.Shutdown(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"nobody_has_set_it_up": {args: []string{"temporary-password", "alice@home"}, code: "setup_required", says: "app admin setup-token", with: func(t *testing.T, h *host) {
+			users, err := h.store.ListUsers(t.Context())
+			for i := range users {
+				users[i].Enabled, users[i].Owner = false, false
+				err = errors.Join(err, h.store.UpdateUser(t.Context(), &users[i]))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}},
 		"the_accounts_are_shut": {args: []string{"temporary-password", "bob@home"}, code: "accounts_unavailable", with: func(_ *testing.T, h *host) { h.open = false }},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -269,17 +284,51 @@ func TestALostSecondFactor(t *testing.T) {
 	}
 }
 
+// TestSomebodySwitchedOff gets a password that says when it works.
+func TestSomebodySwitchedOff(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.user(t, "alice@home", true)
+	bob := h.user(t, "bob@home", false, access.RightView)
+	bob.Enabled = false
+	if err := h.store.UpdateUser(t.Context(), bob); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, say := h.run(t, "temporary-password", "bob@home"); code != 0 || out == "" || !strings.Contains(say, "switched off") {
+		t.Errorf("temporary-password of somebody switched off = %d, %q, %q; want it to say so", code, out, say)
+	}
+}
+
+type fullDisk struct{}
+
+func (fullDisk) Write([]byte) (int, error) { return 0, errors.New("no space left on device") }
+
+// TestAKeyThatWasNotWritten is there all the same, so the way on is another.
+func TestAKeyThatWasNotWritten(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.user(t, "alice@home", true)
+	var stderr bytes.Buffer
+	code := accessadmin.Run(t.Context(), accessadmin.Command{
+		Program: "app", Socket: h.socket, Args: []string{"create-key", "--label", "backup", "--right", "view"}, Stdout: fullDisk{}, Stderr: &stderr,
+	})
+	if code != 1 || !strings.Contains(stderr.String(), `revoke the key "backup"`) {
+		t.Errorf("a key on a full disk = %d, %q; want it to say that the key exists", code, stderr.String())
+	}
+}
+
 // TestCommandLine: arguments that make no command ask nobody.
 func TestCommandLine(t *testing.T) {
 	t.Parallel()
 	for name, args := range map[string][]string{
 		"none": nil, "an_unknown_one": {"make-tea"}, "no_user": {"temporary-password"}, "two_users": {"temporary-password", "a", "b"},
 		"a_user_too_many": {"setup-token", "a"}, "a_flag_of_another": {"reset-second-factor", "a", "--keep-keys"},
-		"a_flag_without_value": {"create-key", "--label"}, "an_unknown_flag": {"create-key", "--rights", "view"},
+		"a_flag_without_value": {"create-key", "--label"}, "a_secret_in_a_flag": {"temporary-password", "a", "--password=hunter2"},
+		"nobody_behind_the_mark": {"temporary-password", "--"}, "an_unknown_flag": {"create-key", "--rights", "view"},
 	} {
 		var stdout, stderr bytes.Buffer
 		code := accessadmin.Run(t.Context(), accessadmin.Command{Program: "app", Socket: "/nowhere/s", Args: args, Stdout: &stdout, Stderr: &stderr})
-		if code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "app admin temporary-password <user>") {
+		if code != 2 || stdout.Len() != 0 || strings.Contains(stderr.String(), "hunter2") || !strings.Contains(stderr.String(), "app admin temporary-password <user>") {
 			t.Errorf("%s: %d, %q, %q; want 2 and the commands", name, code, stdout.String(), stderr.String())
 		}
 	}
@@ -322,6 +371,48 @@ func TestOnlyTheCheckedSocket(t *testing.T) {
 	body, err := io.ReadAll(resp.Body)
 	if err != nil || resp.StatusCode != http.StatusForbidden || !bytes.Contains(body, []byte("peer_unverified")) || bytes.Contains(body, []byte("secret")) {
 		t.Errorf("over TCP = %d %s, %v; want 403", resp.StatusCode, body, err)
+	}
+}
+
+// TestTheSocketChecksACommand: what the command line refuses, the server
+// refuses too, and says so in its log.
+func TestTheSocketChecksACommand(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.user(t, "alice@home", true)
+	for name, body := range map[string]string{
+		"no_user": `{"verb":"temporary-password"}`, "two_commands": `{"verb":"setup-token"}{"verb":"setup-token"}`,
+		"a_user_too_many": `{"verb":"setup-token","user":"alice@home"}`, "an_unknown_field": `{"verb":"setup-token","force":true}`,
+	} {
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://admin"+accessadmin.Path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := ownersock.Client(h.socket).Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s = %d, want 400", name, resp.StatusCode)
+		}
+	}
+	if !h.logs.contains("code=bad_request") {
+		t.Errorf("the log = %s, want the refusals", h.logs)
+	}
+	if entries, err := h.store.ListLog(t.Context(), account.LogRange{Limit: 5}); err != nil || len(entries) != 0 {
+		t.Errorf("the security log = %+v, %v; want nothing done", entries, err)
+	}
+}
+
+// TestANameLikeAFlag is a login service's name for somebody.
+func TestANameLikeAFlag(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.user(t, "-alex", false, access.RightView)
+	h.secret(t, "temporary-password", "--", "-alex")
+	if code, _, say := h.run(t, "relink-oidc", "--", "-alex"); code != 1 || !strings.Contains(say, "app admin temporary-password -- '-alex'") {
+		t.Errorf("the advice for it = %d, %q; want a line that works", code, say)
 	}
 }
 

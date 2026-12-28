@@ -87,6 +87,10 @@ const (
 	// EventRegistrationExpired is the sweep's deletion of an account that
 	// waited for approval longer than WaitingRegistrationLifetime.
 	EventRegistrationExpired EventKind = "registration_expired"
+	// EventAccountsRestored is an older state of the accounts taking the
+	// place of a newer one, which a store writes itself, about nobody.
+	// Whoever follows the log reads LogHead.History.
+	EventAccountsRestored EventKind = "accounts_restored"
 )
 
 // Audience is who reads an EventKind's log entries.
@@ -180,6 +184,7 @@ var eventKinds = [...]struct {
 	{EventSecondFactorReset, LogClassChange, AudienceAccounts, holdsOfUser},
 	{EventUserApproved, LogClassChange, AudienceAccounts, holdsKept},
 	{EventRegistrationExpired, LogClassChange, AudienceAccounts, holdsOfUser},
+	{EventAccountsRestored, LogClassChange, AudienceAccounts, holdsKept},
 }
 
 // EventKinds returns every EventKind, in declaration order.

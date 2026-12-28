@@ -74,7 +74,7 @@ var kindClasses = func() map[account.EventKind]account.LogClass {
 		account.EventTemporaryPasswordSet, account.EventTemporaryPasswordWithdrawn,
 		account.EventTOTPAdded, account.EventTOTPReplaced, account.EventTOTPRemoved, account.EventSecondFactorReset,
 		account.EventRecoveryCodeIssued, account.EventRecoveryCodeUsed, account.EventRecoveryCodeReplaced,
-		account.EventUserApproved, account.EventRegistrationExpired,
+		account.EventUserApproved, account.EventRegistrationExpired, account.EventAccountsRestored,
 	} {
 		m[k] = account.LogClassChange
 	}
@@ -1016,6 +1016,9 @@ func TestEveryLoggedKindHasAProducer(t *testing.T) {
 	for _, k := range account.EventKinds() {
 		if strings.Contains(string(k), ".") {
 			t.Errorf("kind %q contains a dot, which app entries own", k)
+		}
+		if k == account.EventAccountsRestored {
+			continue // a store writes it, while no Service runs
 		}
 		if k != account.EventSessionsExpired && !produced[k] {
 			t.Errorf("no catalogue row or sweep appends %q", k)

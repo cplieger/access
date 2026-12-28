@@ -77,7 +77,7 @@ func newTemporaryPassword(userID int64, n int) access.TemporaryPassword {
 	at := epoch.Add(time.Duration(n) * time.Minute)
 	return access.TemporaryPassword{
 		CreatedAt: at, ExpiresAt: at.Add(24 * time.Hour), Hash: access.NewHash(fresh("temporary")),
-		UserID: userID, GivenBy: int64(n), Dormant: n%2 == 1,
+		UserID: userID, GivenBy: int64(n), GivenUnder: uint64(n), Dormant: n%2 == 1, //nolint:gosec // G115: a small case number
 	}
 }
 
