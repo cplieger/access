@@ -108,6 +108,7 @@ Set `Config.Audit` to receive one `access.AuditEvent` for each refusal of a pres
 | `key_unknown` | a Bearer value no stored key has as either secret |
 | `key_expired` | an API key at or past its `ExpiresAt` |
 | `key_retired` | a rotated key's previous secret, once its overlap has ended or the new secret has been used |
+| `key_paused` | a paused API key, or one made by a key that is paused |
 | `account_disabled` | a key or session whose user is missing or disabled |
 | `session_expired` | a session cookie past its limit |
 | `session_unknown` | a session cookie no stored session has |

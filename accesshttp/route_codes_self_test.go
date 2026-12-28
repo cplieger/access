@@ -591,7 +591,11 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 		if route == pause {
 			continue
 		}
-		out[scenarioKey{route, access.CodeForbidden}] = scenario{opts: envOptions{edit: refuse(account.OpRotateKey)}, arrange: useOwn(route, body)}
+		op := account.OpRotateKey
+		if route == "authKeyRights" { // rights are given as to a new key
+			op = account.OpCreateOwnKey
+		}
+		out[scenarioKey{route, access.CodeForbidden}] = scenario{opts: envOptions{edit: refuse(op)}, arrange: useOwn(route, body)}
 		out[scenarioKey{route, access.CodeRightRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 			cookie := bob(t, e)
 			k := e.mintKey(t, "bob@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
