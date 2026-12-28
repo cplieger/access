@@ -114,7 +114,7 @@ A principal's `IdleDeadline` and `AbsoluteDeadline` are when it lapses. A sessio
 A session ends once nobody has used it for its time ([A trusted device](configuration.md#a-trusted-device)). A request that is not `Passive` counts as a use. Some uses send none: a film that plays, a command the person started and waits for. Your app decides which of these count, and reports each with `Authenticator.KeepAlive(ctx, p, reason)`, `p` being the principal the request was admitted as.
 
 - Call it as often as you like. It writes the use at most about once a minute, or once per `ActivityThrottle` where that is longer, and one debug line with your `reason`.
-- It answers a refusal when the session has ended, and it never brings one back. `ErrorFor` maps it as it maps `Authenticate`'s.
+- It answers a refusal when the session has ended, and it never brings one back. `ErrorFor` maps it as it maps `Authenticate`'s. A step-up or a new password gives the session a new token and ends its held requests, so go on with the principal of the request that comes next.
 - It confirms nobody. An action that needs a recent sign-in asks again after it.
 - It does nothing for an API key.
 - A use that needs no person, such as a timer on an open page, keeps a session alive on a device its owner has left. Report what a person does or has asked for, and stop when that ends.
