@@ -127,13 +127,18 @@ func TestACookieWhoseAnswerIsLostOrLate(t *testing.T) {
 		if _, came := b.renew(b.cookie); came {
 			t.Error("a second tab got a cookie at the same time")
 		}
+		if due := b.ask(b.cookie).RenewAfter; !due.Equal(time.Now().Add(time.Minute)) {
+			t.Errorf("a page that has the old cookie asks again at %v, want in a minute", due)
+		}
 		time.Sleep(20 * time.Minute)
 		again, came := b.renew(b.cookie)
 		if !came || again.Reveal() != late.Reveal() {
 			t.Fatalf("20 minutes later a cookie came: %t, and is the late one: %t; want both", came, again.Reveal() == late.Reveal())
 		}
-		b.ask(b.cookie)
 		b.ask(late)
+		if due := b.ask(b.cookie).RenewAfter; !due.Equal(time.Now().Add(40 * time.Minute)) {
+			t.Errorf("once the new one is used the next change is at %v, want an hour after the last", due)
+		}
 		time.Sleep(59 * time.Second)
 		b.ask(b.cookie) // a request that was under way
 	})

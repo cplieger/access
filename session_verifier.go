@@ -96,7 +96,11 @@ func (v *sessionVerifier) verify(ctx context.Context, r *http.Request, ca Client
 			sess.LastActivity = now
 		}
 	}
-	return sessionPrincipal(sess, user, hash, ts), true, nil
+	p := sessionPrincipal(sess, user, hash, ts)
+	if _, addition := sessioncookie.Split(cookie); !renewalHash(addition).Equal(sess.Renewal) && sess.additions().Unused() {
+		p.RenewAfter = sess.RenewedAt.Add(sessioncookie.Pause) // the answer with the new one was lost
+	}
+	return p, true, nil
 }
 
 // checkCookie refuses a cookie from before sess's last change and ends sess for
@@ -120,7 +124,7 @@ func (v *sessionVerifier) checkCookie(ctx context.Context, cookie string, sess *
 	default:
 	}
 	end := v.oldCookie.Load()
-	if end == nil {
+	if end == nil { // only an account.Service changes a cookie, and it installs one
 		return failreason.Wrap(errSessionGone, failreason.OldCookie)
 	}
 	ended, err := (*end)(ctx, cookie)

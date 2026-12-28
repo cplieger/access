@@ -22,6 +22,7 @@ export interface Renewal {
 export function createRenewal(renew: () => Promise<Settled<void>>): Renewal {
   let due = Number.POSITIVE_INFINITY;
   let listening: AbortController | undefined;
+  let session = 0; // which start an answer belongs to: a late one says nothing about the next
   const stop = (): void => {
     listening?.abort();
     listening = undefined;
@@ -31,11 +32,12 @@ export function createRenewal(renew: () => Promise<Settled<void>>): Renewal {
       return;
     }
     due = Date.now() + HOUR; // before the answer: one question at a time
+    const asked = session;
     void renew()
       // The second one carries the new cookie, from whose first use on the old one ends.
       .then((res) => (res.ok ? renew() : res))
       .then((res) => {
-        if (!res.ok) {
+        if (!res.ok && asked === session) {
           due = Date.now() + MINUTE;
           if (res.status === 401) {
             stop();
@@ -46,6 +48,7 @@ export function createRenewal(renew: () => Promise<Settled<void>>): Renewal {
   return {
     start(renewAfter) {
       due = Date.parse(renewAfter);
+      session++;
       const page = globalThis as { readonly document?: Document };
       if (listening !== undefined || page.document === undefined) {
         return;

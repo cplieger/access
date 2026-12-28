@@ -92,6 +92,29 @@ describe("createRenewal", () => {
   });
 });
 
+describe("an answer that comes late", () => {
+  it("does not end the renewal of the next sign-in", async () => {
+    let refuse = (): void => undefined;
+    const late = new Promise<Settled<void>>((resolve) => {
+      refuse = () => {
+        resolve({ ok: false, status: 401, code: "x" } as unknown as Settled<void>);
+      };
+    });
+    const renew = vi.fn<() => Promise<Settled<void>>>().mockReturnValueOnce(late);
+    renew.mockResolvedValue({ ok: true, status: 204, data: undefined } as unknown as Settled<void>);
+    const renewal = createRenewal(renew);
+    renewal.start(after(0));
+    press();
+    renewal.start(after(1)); // signed in again
+    refuse();
+    await settle();
+    vi.setSystemTime(NOW + MINUTE);
+    press();
+    expect(renew).toHaveBeenCalledTimes(2);
+    renewal.stop();
+  });
+});
+
 describe("the client", () => {
   const RENEW = "POST /api/auth/session/renew";
 
