@@ -4,11 +4,11 @@ go 1.27.5
 
 require (
 	github.com/cplieger/access v1.0.0-dev.62.0.20261228095841-c71f9e04cca3
-	github.com/cplieger/go/sqlitestore v1.0.0-dev.4
+	github.com/cplieger/go/sqlitestore v1.0.0-dev.6
 )
 
 require (
-	github.com/cplieger/go/errcode v1.0.0-dev.7 // indirect
+	github.com/cplieger/go/errcode v1.0.0-dev.9 // indirect
 	github.com/cplieger/go/filesafe v1.3.0-dev.22 // indirect
 	github.com/cplieger/go/jsonx v1.2.0-dev.9 // indirect
 	github.com/cplieger/go/keylock v1.2.0-dev.2 // indirect
