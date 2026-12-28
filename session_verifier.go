@@ -18,9 +18,9 @@ func init() {
 	sessionrule.Install = func(authn any, verify func(context.Context) sessionrule.Policy, applied func() sessionrule.Policy) {
 		authenticatorOf("sessionrule.Install", authn).sessions.source.Store(&policySource{verify: verify, applied: applied})
 	}
-	sessionrule.Configured = func(authn any) (idle, absolute time.Duration) {
+	sessionrule.Configured = func(authn any) (idle, trusted time.Duration) {
 		ts := authenticatorOf("sessionrule.Configured", authn).cfg.timeouts()
-		return ts.Idle, ts.Absolute
+		return ts.Idle, ts.TrustedIdle
 	}
 	holds.Of = func(authn any) *holds.Registry { return &authenticatorOf("holds.Of", authn).holds }
 }
@@ -145,7 +145,7 @@ func (v *sessionVerifier) applied() SessionTimeouts {
 }
 
 func fromRule(p sessionrule.Policy) (SessionTimeouts, bool) {
-	return SessionTimeouts{Idle: p.Idle, Absolute: p.Absolute}, p.SecondFactor
+	return SessionTimeouts{Idle: p.Idle, TrustedIdle: p.TrustedIdle}, p.SecondFactor
 }
 
 // activityDue reports whether this request writes sess's activity: once the

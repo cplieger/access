@@ -115,6 +115,12 @@ export interface AuthClientOptions {
    * It must return for any parsed body: one that throws rejects the call.
    */
   readonly refusal?: (body: unknown) => Refusal;
+  /**
+   * Whether the person ticked "This is a trusted device", asked at each call that can sign them
+   * in or sends them to the provider. Their session then lasts the app's longer time since its
+   * last use and outlives the browser's close. Unset, no device is trusted.
+   */
+  readonly trustedDevice?: () => boolean;
 }
 
 /** A factor removal's option. */
@@ -547,6 +553,16 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   ): Promise<Settled<T>> {
     return send<T>(method, path, { ...o, decoder: decoder(validate) });
   }
+  function signIn<T>(
+    path: string,
+    validate: Validator<T>,
+    o: Omit<AuthRequestOptions<T>, "redirect" | "headers"> & {
+      readonly headers?: Readonly<Record<string, string>>;
+    } = {},
+  ): Promise<Settled<T>> {
+    const trust = opts.trustedDevice?.() === true ? { "X-Auth-Trusted-Device": "true" } : {};
+    return json("POST", path, validate, { ...o, headers: { ...o.headers, ...trust } });
+  }
   function empty(method: AuthMethod, path: string, body?: unknown): Promise<Settled<void>> {
     return send<undefined>(method, path, {
       ignoreBody: true,
@@ -579,16 +595,16 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     oidcPrefix,
     request,
     state: () => json("GET", p("/state"), parseStateResponse),
-    setupPassword: (r) => json("POST", p("/setup/password"), parseSignInOutcome, { body: r }),
-    loginPassword: (r) => json("POST", p("/login/password"), parseSignInOutcome, { body: r }),
+    setupPassword: (r) => signIn(p("/setup/password"), parseSignInOutcome, { body: r }),
+    loginPassword: (r) => signIn(p("/login/password"), parseSignInOutcome, { body: r }),
     loginCode: (ticket, code) =>
-      json("POST", p("/login/code"), parseSignInOutcome, {
+      signIn(p("/login/code"), parseSignInOutcome, {
         body: { ticket, code },
       }),
     loginSecondPasskeyBegin: (r) =>
       json("POST", p("/login/second-passkey/begin"), parseRequestCeremonyResponse, { body: r }),
     loginSecondPasskeyFinish: (c, cred) =>
-      json("POST", p("/login/second-passkey/finish"), parseSignInOutcome, finish(c, cred)),
+      signIn(p("/login/second-passkey/finish"), parseSignInOutcome, finish(c, cred)),
     loginRecoveryCode: (ticket, code) =>
       json("POST", p("/login/recovery-code"), parseSignInOutcome, {
         body: { ticket, code },
@@ -604,49 +620,49 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     pendingTOTPBegin: (r) =>
       json("POST", p("/pending/totp/begin"), parsePendingTOTPBeginResponse, { body: r }),
     pendingTOTPFinish: (ticket, code) =>
-      json("POST", p("/pending/totp/finish"), parseEnrolmentOutcome, {
+      signIn(p("/pending/totp/finish"), parseEnrolmentOutcome, {
         body: { ticket, code },
       }),
     pendingPasskeyBegin: (r) =>
       json("POST", p("/pending/passkey/begin"), parseCreationCeremonyResponse, { body: r }),
     pendingPasskeyFinish: (c, cred) =>
-      json("POST", p("/pending/passkey/finish"), parseEnrolmentOutcome, finish(c, cred)),
+      signIn(p("/pending/passkey/finish"), parseEnrolmentOutcome, finish(c, cred)),
     loginPasskeyBegin: () => json("POST", p("/login/passkey/begin"), parseRequestCeremonyResponse),
     loginPasskeyFinish: (c, cred) =>
-      json("POST", p("/login/passkey/finish"), parseSignedInResponse, finish(c, cred)),
+      signIn(p("/login/passkey/finish"), parseSignedInResponse, finish(c, cred)),
     logout: () => empty("POST", p("/logout")),
-    oidcStartSignIn: (r) => json("POST", o("/start/signin"), parseOIDCStartResponse, { body: r }),
+    oidcStartSignIn: (r) => signIn(o("/start/signin"), parseOIDCStartResponse, { body: r }),
     oidcStartLink: (r) => json("POST", o("/start/link"), parseOIDCStartResponse, { body: r }),
     oidcStartStepUp: (r) => json("POST", o("/start/stepup"), parseOIDCStartResponse, { body: r }),
     oidcStartConfirm: (r) =>
-      json("POST", o("/start/confirm"), parseOIDCStartResponse, {
+      signIn(o("/start/confirm"), parseOIDCStartResponse, {
         body: r,
       }),
-    oidcStartRecover: () => json("POST", o("/start/recover"), parseOIDCStartResponse),
-    inviteAcceptOIDC: (r) => json("POST", o("/start/invite"), parseOIDCStartResponse, { body: r }),
+    oidcStartRecover: () => signIn(o("/start/recover"), parseOIDCStartResponse),
+    inviteAcceptOIDC: (r) => signIn(o("/start/invite"), parseOIDCStartResponse, { body: r }),
     oidcPending: () => json("GET", p("/oidc/pending"), parsePendingLinkResponse),
     oidcCreatePending: (r) =>
-      json("POST", p("/oidc/pending/create-account"), parseSignedInResponse, {
+      signIn(p("/oidc/pending/create-account"), parseSignedInResponse, {
         body: r,
       }),
     oidcLinkByAdmin: (r) =>
-      json("POST", p("/oidc/pending/link-by-admin"), parseSignedInResponse, {
+      signIn(p("/oidc/pending/link-by-admin"), parseSignedInResponse, {
         body: r,
       }),
     oidcLinkPending: (r) => json("POST", p("/oidc/link"), parseMeResponse, { body: r }),
     oidcUnlink: () => empty("DELETE", p("/oidc/link")),
     inviteAcceptPassword: (r) =>
-      json("POST", p("/invite/password"), parseSignInOutcome, {
+      signIn(p("/invite/password"), parseSignInOutcome, {
         body: r,
       }),
     registerPassword: (r) =>
-      json("POST", p("/register/password"), parseRegistrationOutcome, {
+      signIn(p("/register/password"), parseRegistrationOutcome, {
         body: r,
       }),
     registerPasskeyBegin: (r) =>
       json("POST", p("/register/passkey/begin"), parseCreationCeremonyResponse, { body: r }),
     registerPasskeyFinish: (c, cred) =>
-      json("POST", p("/register/passkey/finish"), parseEnrolmentOutcome, finish(c, cred)),
+      signIn(p("/register/passkey/finish"), parseEnrolmentOutcome, finish(c, cred)),
     me: () => json("GET", p("/me"), parseMeResponse),
     updateProfile: (r) =>
       json("POST", p("/profile/set-display-name"), parseMeResponse, { body: r }),

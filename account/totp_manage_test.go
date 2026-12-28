@@ -478,7 +478,7 @@ func TestStepUpCode(t *testing.T) {
 	})
 	t.Run("101_step_ups_never_lock", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{}, pwOptions{timeouts: newTimeoutSource(24*time.Hour, 24*time.Hour).get})
 		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		secret := sealTOTP(t, f.mem, f.sealer, u)
 		pr := f.sessionPrincipal(t, u, time.Now())

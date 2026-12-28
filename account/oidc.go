@@ -42,7 +42,7 @@ func (s *Service) OIDCStart(c Client, w http.ResponseWriter, r *http.Request, re
 	if err != nil {
 		return "", err
 	}
-	return s.beginOIDC(&rules.Rules, set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCSignIn, Redirect: redirect})
+	return s.beginOIDC(&rules.Rules, set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCSignIn, Redirect: redirect, TrustedDevice: c.TrustedDevice})
 }
 
 // beginOIDC begins req at set, naming the claims rules read, so the provider
@@ -62,7 +62,7 @@ func (s *Service) OIDCStartRecover(c Client, w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		return "", err
 	}
-	return s.beginOIDC(&rules.Rules, set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCRecover})
+	return s.beginOIDC(&rules.Rules, set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCRecover, TrustedDevice: c.TrustedDevice})
 }
 
 // OIDCStartLink begins linking a single sign-on identity to p's user from
@@ -147,7 +147,7 @@ func (s *Service) AcceptInviteOIDCBegin(ctx context.Context, c Client, w http.Re
 	if err := s.inviteAuthorized(ctx, tokenHash(token)); err != nil {
 		return "", err
 	}
-	return s.beginOIDC(&rules.Rules, set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: []byte(tokenHash(token).Reveal())})
+	return s.beginOIDC(&rules.Rules, set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: []byte(tokenHash(token).Reveal()), TrustedDevice: c.TrustedDevice})
 }
 
 // OIDCFinish completes the callback cb on r, admitted as OIDCStart is; p is
@@ -164,11 +164,13 @@ func (s *Service) OIDCFinish(ctx context.Context, c Client, p access.Principal, 
 		return OIDCOutcome{}, "", err
 	}
 	flow, claims, err := set.Finish(w, r, s.authn.Cookie(), cb)
+	c.TrustedDevice = flow.TrustedDevice // the callback is a link the provider sends, with no word of the page's
 	var done oidcResult
 	if err == nil {
 		done, err = s.oidcComplete(ctx, rules, c, p, w, r, flow, claims)
 	}
 	if err == nil && (done.out.Kind == OutcomeNotLinked || done.out.Kind == OutcomeConfirmed) {
+		done.pending.TrustedDevice = c.TrustedDevice
 		err = s.issuePending(ctx, w, set.Binding, c.Presented, &done.pending, &rules.Rules)
 	}
 	if err != nil {
@@ -525,6 +527,7 @@ func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.Respon
 	if err != nil {
 		return SignedIn{}, err
 	}
+	c = link.keepTrust(c)
 	var multiFactor bool
 	in, err := s.createSession(ctx, rules, c, &sessionOp{
 		method:   access.MethodOIDC,

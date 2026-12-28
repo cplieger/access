@@ -15,12 +15,20 @@ func deviceCookie(session access.CookieConfig) access.CookieConfig {
 	return session.Derive("device", http.SameSiteLaxMode)
 }
 
-// setSession sets the session cookie for Timeouts.Absolute and ends any
-// pending single sign-on, its flow and identity (account.Service.EndPendingOIDC).
-func (h *Handler) setSession(w http.ResponseWriter, token access.Secret) {
-	authn := h.acct.Authenticator()
-	cfg := authn.Cookie()
-	cfg.SetCookie(w, token.Reveal(), int(authn.Timeouts().Absolute/time.Second))
+// trustedCookieMaxAge is the longest a browser keeps a cookie, 400 days
+// (RFC 6265bis §5.5), in seconds. The server decides when the session ends.
+const trustedCookieMaxAge = int(400 * 24 * time.Hour / time.Second)
+
+// setSession sets s's cookie, which the browser drops when it closes unless
+// the device is trusted, and ends any pending single sign-on, its flow and
+// identity (account.Service.EndPendingOIDC).
+func (h *Handler) setSession(w http.ResponseWriter, token access.Secret, s *access.Session) {
+	cfg := h.acct.Authenticator().Cookie()
+	maxAge := 0
+	if s.TrustedDevice {
+		maxAge = trustedCookieMaxAge
+	}
+	cfg.SetCookie(w, token.Reveal(), maxAge)
 	h.acct.EndPendingOIDC(w)
 }
 
@@ -43,13 +51,13 @@ func (h *Handler) setDevice(w http.ResponseWriter, device access.Secret) {
 
 // setIssued sets a rotated session's cookie and the device cookie it carries.
 func (h *Handler) setIssued(w http.ResponseWriter, is account.Issued) {
-	h.setSession(w, is.Token)
+	h.setSession(w, is.Token, &is.Session)
 	h.setDevice(w, is.DeviceCookie)
 }
 
 // setSignedIn sets a sign-in's cookies, and names its person to Answering.
 func (h *Handler) setSignedIn(c *call, s account.SignedIn) {
 	h.speaksFor(c, s.User, true)
-	h.setSession(c.w, s.Token)
+	h.setSession(c.w, s.Token, &s.Session)
 	h.setDevice(c.w, s.DeviceCookie)
 }

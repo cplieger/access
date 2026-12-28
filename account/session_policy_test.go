@@ -22,22 +22,18 @@ func policyFixture(t *testing.T, src *timeoutSource, store *faultStore) (*fixtur
 }
 
 // agedSession stores a session of u's that proved two factors, created age
-// ago and last active idle ago with caps of a week, and returns its token.
+// ago and last active idle ago with an idle cap of a week, and returns its token.
 func agedSession(t *testing.T, f *fixture, u *access.User, age, idle time.Duration) access.Secret {
 	t.Helper()
-	return cappedSession(t, f, u, age, idle, access.SessionTimeouts{Idle: 7 * 24 * time.Hour, Absolute: 7 * 24 * time.Hour})
+	return cappedSession(t, f, u, &access.Session{CreatedAt: time.Now().Add(-age), LastActivity: time.Now().Add(-idle), IdleCap: 7 * 24 * time.Hour})
 }
 
-// cappedSession is agedSession with caps of limits, zero for none.
-func cappedSession(t *testing.T, f *fixture, u *access.User, age, idle time.Duration, limits access.SessionTimeouts) access.Secret {
+// cappedSession is agedSession with sess's times, caps and trust.
+func cappedSession(t *testing.T, f *fixture, u *access.User, sess *access.Session) access.Secret {
 	t.Helper()
 	token, hash := access.GenerateSessionToken()
-	now := time.Now()
-	sess := &access.Session{
-		ID: newSessionID(t), TokenHash: hash, UserID: u.ID, AuthMethod: access.MethodPassword, MultiFactor: true,
-		CreatedAt: now.Add(-age), LastActivity: now.Add(-idle), AuthTime: now.Add(-age),
-		IdleCap: limits.Idle, AbsoluteCap: limits.Absolute,
-	}
+	sess.ID, sess.TokenHash, sess.UserID, sess.AuthMethod, sess.MultiFactor = newSessionID(t), hash, u.ID, access.MethodPassword, true
+	sess.AuthTime = sess.CreatedAt
 	if err := f.mem.CreateSession(t.Context(), sess); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
@@ -109,25 +105,26 @@ type limitCase struct {
 	name                   string
 	age, idle              time.Duration
 	first, lowered, raised access.SessionTimeouts
+	trusted                bool
 }
 
 var limitCases = []limitCase{
 	{
 		name: "idle", age: 2 * time.Hour, idle: 2 * time.Hour,
-		first:   access.SessionTimeouts{Idle: 24 * time.Hour, Absolute: 48 * time.Hour},
-		lowered: access.SessionTimeouts{Idle: time.Hour, Absolute: 48 * time.Hour},
-		raised:  access.SessionTimeouts{Idle: 24 * time.Hour, Absolute: 48 * time.Hour},
+		first:   access.SessionTimeouts{Idle: 24 * time.Hour, TrustedIdle: 48 * time.Hour},
+		lowered: access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 48 * time.Hour},
+		raised:  access.SessionTimeouts{Idle: 24 * time.Hour, TrustedIdle: 48 * time.Hour},
 	},
 	{
-		name: "absolute", age: 25 * time.Hour, idle: time.Minute,
-		first:   access.SessionTimeouts{Idle: time.Hour, Absolute: 48 * time.Hour},
-		lowered: access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour},
-		raised:  access.SessionTimeouts{Idle: time.Hour, Absolute: 48 * time.Hour},
+		name: "trusted", age: 100 * time.Hour, idle: 25 * time.Hour, trusted: true,
+		first:   access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 48 * time.Hour},
+		lowered: access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 24 * time.Hour},
+		raised:  access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 48 * time.Hour},
 	},
 }
 
 // TestLoweredThenRaisedStaysEnded: the standard's rule 2.4 and ASVS 5.0
-// V7.4.1 (a session past its idle or absolute limit is ended and never used
+// V7.4.1 (a session past its limit is ended and never used
 // again). The verification that meets a lowered limit applies it in one
 // write that deletes the session it expires and records the limit, so a
 // raise back before any sweep finds nothing to revive.
@@ -136,13 +133,13 @@ func TestLoweredThenRaisedStaysEnded(t *testing.T) {
 	for _, tc := range limitCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			src := newTimeoutSource(tc.first.Idle, tc.first.Absolute)
+			src := newTimeoutSource(tc.first.Idle, tc.first.TrustedIdle)
 			f, u := policyFixture(t, src, nil)
-			token := agedSession(t, f, u, tc.age, tc.idle)
+			token := cappedSession(t, f, u, &access.Session{CreatedAt: time.Now().Add(-tc.age), LastActivity: time.Now().Add(-tc.idle), TrustedDevice: tc.trusted})
 			if err := verify(t, f, token); err != nil {
 				t.Fatalf("the session under %+v = %v, want it", tc.first, err)
 			}
-			src.set(tc.lowered.Idle, tc.lowered.Absolute)
+			src.set(tc.lowered.Idle, tc.lowered.TrustedIdle)
 			if err := verify(t, f, token); !errors.Is(err, access.ErrUnauthenticated) {
 				t.Fatalf("the session under the lowered %+v = %v, want a refusal", tc.lowered, err)
 			}
@@ -152,7 +149,7 @@ func TestLoweredThenRaisedStaysEnded(t *testing.T) {
 			if p, set := storedPolicy(t, f); !set || p.Timeouts != tc.lowered {
 				t.Errorf("the stored policy = %+v (set %v), want the lowered %+v", p, set, tc.lowered)
 			}
-			src.set(tc.raised.Idle, tc.raised.Absolute)
+			src.set(tc.raised.Idle, tc.raised.TrustedIdle)
 			if err := verify(t, f, token); !errors.Is(err, access.ErrSessionNotFound) {
 				t.Errorf("the session after the raise = %v, want ErrSessionNotFound", err)
 			}
@@ -164,26 +161,28 @@ func TestLoweredThenRaisedStaysEnded(t *testing.T) {
 	t.Run("caps_at_creation", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
-			name                string
-			idle, absolute      time.Duration // the timeouts at creation
-			after               time.Duration // the session's age, never used since
-			raiseIdle, raiseAbs time.Duration // the timeouts then
-			admit               bool
+			name    string
+			after   time.Duration // the session's age, never used since
+			trusted bool
+			admit   bool
 		}{
-			{name: "idle_raised", idle: time.Hour, absolute: 24 * time.Hour, after: 90 * time.Minute, raiseIdle: 2 * time.Hour, raiseAbs: 24 * time.Hour},
-			{name: "absolute_raised", idle: 48 * time.Hour, absolute: 24 * time.Hour, after: 25 * time.Hour, raiseIdle: 48 * time.Hour, raiseAbs: 48 * time.Hour},
-			{name: "within_both", idle: time.Hour, absolute: 24 * time.Hour, after: 30 * time.Minute, raiseIdle: 2 * time.Hour, raiseAbs: 48 * time.Hour, admit: true},
+			{name: "raised", after: 90 * time.Minute},
+			{name: "within", after: 30 * time.Minute, admit: true},
+			{name: "trusted_raised", after: 25 * time.Hour, trusted: true},
+			{name: "trusted_within", after: 23 * time.Hour, trusted: true, admit: true},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				src := newTimeoutSource(tc.idle, tc.absolute)
+				src := newTimeoutSource(time.Hour, 24*time.Hour)
 				p := newPW(t, pwOptions{timeouts: src.get})
 				passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
-				in, err := p.login(t.Context(), localClient, "alice@home", goodPassword)
+				c := localClient
+				c.TrustedDevice = tc.trusted
+				in, err := p.login(t.Context(), c, "alice@home", goodPassword)
 				if err != nil {
 					t.Fatalf("PasswordLogin = %v", err)
 				}
-				src.set(tc.raiseIdle, tc.raiseAbs)
+				src.set(2*time.Hour, 48*time.Hour)
 				if _, err := p.login(t.Context(), localClient, "alice@home", goodPassword); err != nil {
 					t.Fatalf("PasswordLogin after the raise = %v", err)
 				}
@@ -200,28 +199,26 @@ func TestLoweredThenRaisedStaysEnded(t *testing.T) {
 	})
 }
 
-// TestCutThenRestoredAbsoluteLimit: the standard's rule 2.4 and ASVS 5.0
-// V7.3.2 (an absolute limit ends a session whatever its activity). A cut
-// absolute limit lowers a live session's own cap in the write that applies
-// it, so restoring the limit leaves that session ending at the cut's
-// deadline.
-func TestCutThenRestoredAbsoluteLimit(t *testing.T) {
+// TestCutThenRestoredTrustedLimit: the standard's rule 2.4. A cut limit
+// lowers a live session's own cap in the write that applies it, so restoring
+// the limit leaves that session ending as the cut said.
+func TestCutThenRestoredTrustedLimit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		src := newTimeoutSource(24*time.Hour, 24*time.Hour)
 		f, u := policyFixture(t, src, nil)
-		token := agedSession(t, f, u, 30*time.Minute, time.Minute)
+		token := cappedSession(t, f, u, &access.Session{CreatedAt: time.Now().Add(-30 * time.Minute), LastActivity: time.Now().Add(-time.Minute), TrustedDevice: true})
 		src.set(24*time.Hour, time.Hour)
 		if err := verify(t, f, token); err != nil {
-			t.Fatalf("the 30-minute-old session under a 1h absolute limit = %v, want it", err)
+			t.Fatalf("the session under a 1h limit = %v, want it", err)
 		}
-		if sess := mustStored(t, f, token); sess.AbsoluteCap != time.Hour {
-			t.Errorf("the session's AbsoluteCap after the cut = %v, want 1h", sess.AbsoluteCap)
+		if sess := mustStored(t, f, token); sess.IdleCap != time.Hour {
+			t.Errorf("the session's IdleCap after the cut = %v, want 1h", sess.IdleCap)
 		}
 		src.set(24*time.Hour, 24*time.Hour)
 		if err := verify(t, f, token); err != nil {
 			t.Fatalf("the session after the restore = %v, want it", err)
 		}
-		time.Sleep(31 * time.Minute)
+		time.Sleep(61 * time.Minute)
 		if err := verify(t, f, token); !errors.Is(err, access.ErrUnauthenticated) {
 			t.Errorf("the session 61 minutes old after a 1h cut and its restore = %v, want a refusal", err)
 		}
@@ -260,7 +257,7 @@ func TestRestartAppliesTheStoredTransition(t *testing.T) {
 		t.Parallel()
 		src := newTimeoutSource(30*time.Minute, 24*time.Hour)
 		a, u := policyFixture(t, src, nil)
-		token := cappedSession(t, a, u, 40*time.Minute, 20*time.Minute, access.SessionTimeouts{Idle: 30 * time.Minute, Absolute: 24 * time.Hour})
+		token := cappedSession(t, a, u, &access.Session{CreatedAt: time.Now().Add(-40 * time.Minute), LastActivity: time.Now().Add(-20 * time.Minute), IdleCap: 30 * time.Minute})
 		if err := a.svc.Shutdown(t.Context()); err != nil {
 			t.Fatalf("Shutdown: %v", err)
 		}
@@ -284,17 +281,20 @@ func TestFirstStartCapsStoredSessions(t *testing.T) {
 	fs := newFaultStore()
 	seed := &fixture{mem: fs.mem}
 	u := mustUser(t, fs.mem, "alice@home", adminRights)
-	live := cappedSession(t, seed, u, 10*time.Minute, 10*time.Minute, access.SessionTimeouts{})
-	expired := cappedSession(t, seed, u, 2*time.Hour, 2*time.Hour, access.SessionTimeouts{})
+	live := cappedSession(t, seed, u, &access.Session{CreatedAt: time.Now().Add(-10 * time.Minute), LastActivity: time.Now().Add(-10 * time.Minute)})
+	trusted := cappedSession(t, seed, u, &access.Session{CreatedAt: time.Now().Add(-90 * time.Hour), LastActivity: time.Now().Add(-10 * time.Hour), TrustedDevice: true})
+	expired := cappedSession(t, seed, u, &access.Session{CreatedAt: time.Now().Add(-2 * time.Hour), LastActivity: time.Now().Add(-2 * time.Hour)})
 	src := newTimeoutSource(time.Hour, 24*time.Hour)
 	f := newFixture(t, options{timeouts: src.get, store: fs, edit: func(c *account.Config) { c.CleanupInterval = 24 * time.Hour }})
 	if _, found := storedOf(t, f, expired); found {
 		t.Error("the session past the idle limit is stored after the first start, want it deleted")
 	}
-	if sess := mustStored(t, f, live); sess.IdleCap != time.Hour || sess.AbsoluteCap != 24*time.Hour {
-		t.Errorf("the live session's caps after the first start = %v and %v, want 1h and 24h", sess.IdleCap, sess.AbsoluteCap)
+	for limit, token := range map[time.Duration]access.Secret{time.Hour: live, 24 * time.Hour: trusted} {
+		if sess := mustStored(t, f, token); sess.IdleCap != limit || sess.AbsoluteCap != 0 {
+			t.Errorf("a live session's caps after the first start = %v and %v, want %v and none", sess.IdleCap, sess.AbsoluteCap, limit)
+		}
 	}
-	if p, set := storedPolicy(t, f); !set || p.Timeouts != (access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}) {
+	if p, set := storedPolicy(t, f); !set || p.Timeouts != (access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 24 * time.Hour}) {
 		t.Errorf("the stored policy after the first start = %+v (set %v), want 1h and 24h", p, set)
 	}
 }
@@ -349,14 +349,18 @@ func TestSignInTakesTheConfiguredLimit(t *testing.T) {
 	src := newTimeoutSource(24*time.Hour, 48*time.Hour)
 	p := newPW(t, pwOptions{timeouts: src.get})
 	passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
-	for _, ts := range []access.SessionTimeouts{{Idle: time.Hour, Absolute: 48 * time.Hour}, {Idle: 24 * time.Hour, Absolute: 48 * time.Hour}} {
-		src.set(ts.Idle, ts.Absolute)
-		in, err := p.login(t.Context(), localClient, "alice@home", goodPassword)
-		if err != nil {
-			t.Fatalf("PasswordLogin = %v", err)
-		}
-		if got := storedSession(t, p.mem, in.User.ID, in.Session.ID); got.IdleCap != ts.Idle || got.AbsoluteCap != ts.Absolute {
-			t.Errorf("the new session's caps under %+v = %v and %v, want them", ts, got.IdleCap, got.AbsoluteCap)
+	for _, ts := range []access.SessionTimeouts{{Idle: time.Hour, TrustedIdle: 48 * time.Hour}, {Idle: 24 * time.Hour, TrustedIdle: 48 * time.Hour}} {
+		src.set(ts.Idle, ts.TrustedIdle)
+		for trusted, limit := range map[bool]time.Duration{false: ts.Idle, true: ts.TrustedIdle} {
+			c := localClient
+			c.TrustedDevice = trusted
+			in, err := p.login(t.Context(), c, "alice@home", goodPassword)
+			if err != nil {
+				t.Fatalf("PasswordLogin = %v", err)
+			}
+			if got := storedSession(t, p.mem, in.User.ID, in.Session.ID); got.TrustedDevice != trusted || got.IdleCap != limit || got.AbsoluteCap != 0 {
+				t.Errorf("the new session under %+v: trusted %t, caps %v and %v; want %t, %v and none", ts, got.TrustedDevice, got.IdleCap, got.AbsoluteCap, trusted, limit)
+			}
 		}
 	}
 }

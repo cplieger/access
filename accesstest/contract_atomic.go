@@ -466,7 +466,7 @@ func (c *contract) sweepBesideUpdate(t *testing.T) {
 		once.Do(func() {
 			go func() {
 				defer close(done)
-				_, swept = s.CleanupExpiredSessions(ctx, now, access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}, 10)
+				_, swept = s.CleanupExpiredSessions(ctx, now, access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 24 * time.Hour}, 10)
 			}()
 		})
 		select {
@@ -721,7 +721,7 @@ func (c *contract) readsDuringSweeperWrite(t *testing.T) {
 	}()
 	result := make(chan error, 1)
 	go func() {
-		_, err := s.CleanupExpiredSessions(t.Context(), epoch.Add(48*time.Hour), access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}, 10)
+		_, err := s.CleanupExpiredSessions(t.Context(), epoch.Add(48*time.Hour), access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 24 * time.Hour}, 10)
 		result <- err
 	}()
 	if !waitFor(5*time.Second, func() bool { return pending() > 0 }) {

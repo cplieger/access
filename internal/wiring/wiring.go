@@ -207,6 +207,8 @@ type OIDCBegin struct {
 	// Claims are the ID token's claims the caller's rules read.
 	Claims []string
 	UserID int64
+	// TrustedDevice is account.Client's at the begin, which Finish answers.
+	TrustedDevice bool
 }
 
 // OIDCFlow is the flow Finish opened from the flow cookie.
@@ -220,6 +222,7 @@ type OIDCFlow struct {
 	SessionDigest []byte
 	InviteHash    []byte
 	UserID        int64
+	TrustedDevice bool
 }
 
 // OIDCClaims are what account reads from a verified ID token. Strings holds
