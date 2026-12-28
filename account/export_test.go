@@ -443,3 +443,9 @@ var ErrFailureMoveUnconfirmed = errFailureMoveUnconfirmed
 func LegacyFailureName(s *Service, canonical string) string {
 	return legacyFailureName(s.failureMAC(), canonical)
 }
+
+// CapsOnto is the fixed end of sess once it goes on under a method whose
+// sessions end absolute after their proof, at.
+func CapsOnto(sess *access.Session, absolute time.Duration, at time.Time) time.Duration {
+	return caps{absolute: absolute}.onto(sess, at).AbsoluteCap
+}
