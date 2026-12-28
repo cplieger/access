@@ -72,7 +72,7 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 		return State{}, err
 	}
 	st := State{SetupRequired: n == 0, Secure: c.Secure, SSO: mode, TOTP: s.totpOn(r), Registration: r.Registration}
-	if mode == SSOOnly || st.SetupRequired || s.noneLeft(s.orderRights(r.RegistrationRights)) {
+	if mode == SSOOnly || st.SetupRequired || s.noneLeft(r.RegistrationRights) {
 		st.Registration = RegistrationOff
 	}
 	admit := func(offered bool, f HTTPSFeature) bool {
