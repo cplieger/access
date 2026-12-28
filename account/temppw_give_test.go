@@ -331,31 +331,81 @@ func endsWithTheMove(t *testing.T, signedOut bool) {
 	}
 }
 
-// An app that asks for a second factor from now on ends the sessions that
-// proved none, and with them what was given from one.
+// An app that asks for a second factor from now on closes a password alone, and
+// with it what was given by whoever knew one, signed in still or not.
 func TestATemporaryPasswordEndsWithTheSecondFactorRule(t *testing.T) {
 	t.Parallel()
-	f := newSF(t, account.Rules{}, pwOptions{})
-	ann := passwordUser(t, f.mem, f.hasher, "ann@home", goodPassword)
+	for name, signedOut := range map[string]bool{"signed_in": false, "signed_out": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, account.Rules{}, pwOptions{})
+			ann := passwordUser(t, f.mem, f.hasher, "ann@home", goodPassword)
+			ann.Rights = adminRights
+			if err := f.mem.UpdateUser(t.Context(), ann); err != nil {
+				t.Fatalf("UpdateUser: %v", err)
+			}
+			bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
+			if _, err := f.login(t.Context(), clientAt(2), "ann@home", goodPassword); err != nil {
+				t.Fatalf("PasswordLogin: %v", err)
+			}
+			iss, err := f.svc.GiveTemporaryPassword(t.Context(), f.sessionPrincipal(t, ann, time.Now()), bob.ID, false)
+			if err != nil {
+				t.Fatalf("GiveTemporaryPassword: %v", err)
+			}
+			if signedOut {
+				if _, err := f.mem.DeleteUserSessions(t.Context(), ann.ID, ""); err != nil {
+					t.Fatalf("DeleteUserSessions: %v", err)
+				}
+			}
+			_, other := twoFactorSession(t, f.fixture, bob)
+			f.set(secondFactorOn(account.Rules{}))
+			if _, err := f.authenticate(t.Context(), other); err != nil { // the request that applies the rule
+				t.Fatalf("Authenticate: %v", err)
+			}
+			if _, err := f.step1(t.Context(), clientAt(1), "bob@home", iss.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
+				t.Errorf("it afterwards = %v, want ErrInvalidCredentials", err)
+			}
+		})
+	}
+}
+
+// A mode that closes nothing of an admin's ends nothing they gave.
+func TestATemporaryPasswordOutlivesAModeThatClosesNothingMore(t *testing.T) {
+	t.Parallel()
+	f, _, ann := adminLinkFixture(t, pwOptions{}, nil)
+	linkIdentity(t, f.mem, ann, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "ann"})
+	storeMode(t, f.mem, account.SSOForLinked)
+	ann = storedUser(t, f.mem, ann.ID)
 	ann.Rights = adminRights
 	if err := f.mem.UpdateUser(t.Context(), ann); err != nil {
 		t.Fatalf("UpdateUser: %v", err)
 	}
-	bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
-	if _, err := f.login(t.Context(), clientAt(2), "ann@home", goodPassword); err != nil {
-		t.Fatalf("PasswordLogin: %v", err)
+	for _, mode := range []account.SSOMode{account.SSOOnly, account.SSOForLinked} {
+		if err := f.svc.ApplySSO(t.Context(), socket, mode); err != nil {
+			t.Fatalf("ApplySSO(%s): %v", mode, err)
+		}
 	}
-	iss, err := f.svc.GiveTemporaryPassword(t.Context(), f.sessionPrincipal(t, ann, time.Now()), bob.ID, false)
-	if err != nil {
-		t.Fatalf("GiveTemporaryPassword: %v", err)
+	if got := storedUser(t, f.mem, ann.ID).GrantGeneration; got != ann.GrantGeneration {
+		t.Errorf("GrantGeneration after both changes = %d, want %d as before", got, ann.GrantGeneration)
 	}
-	_, other := twoFactorSession(t, f.fixture, bob)
-	f.set(secondFactorOn(account.Rules{}))
-	if _, err := f.authenticate(t.Context(), other); err != nil { // the request that applies the rule
-		t.Fatalf("Authenticate: %v", err)
+}
+
+// An app may offer the right to manage people again tomorrow.
+func TestATemporaryPasswordEndsWhileTheAppOffersNoUsersRight(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, options{edit: func(c *account.Config) {
+		c.Rights = slices.DeleteFunc(slices.Clone(c.Rights), func(r account.Right) bool { return r.Name == access.RightUsers })
+	}})
+	ann := mustUser(t, f.mem, "ann@home", []string{"read"})
+	ann.Rights = append(ann.Rights, access.RightUsers)
+	if err := f.mem.UpdateUser(t.Context(), ann); err != nil {
+		t.Fatalf("UpdateUser: %v", err)
 	}
-	if _, err := f.step1(t.Context(), clientAt(1), "bob@home", iss.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
-		t.Errorf("it afterwards = %v, want ErrInvalidCredentials", err)
+	if err := f.svc.RevokeOtherSessions(t.Context(), f.sessionPrincipal(t, ann, time.Now())); err != nil {
+		t.Fatalf("RevokeOtherSessions: %v", err)
+	}
+	if got := storedUser(t, f.mem, ann.ID).GrantGeneration; got <= ann.GrantGeneration {
+		t.Errorf("GrantGeneration = %d, want it raised", got)
 	}
 }
 
