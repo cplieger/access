@@ -14,28 +14,33 @@ const (
 )
 
 // words is the code of err, a refusal of req, and the sentence that says what
-// to do. found is whether there is such a user.
-func (h *handler) words(req *request, found bool, err error) (code, say string) {
+// to do. u is the user as before the command, nil when there is none.
+func (h *handler) words(req *request, u *access.User, err error) (code, say string) {
 	user, admin := cmp.Or(req.User, "the owner"), h.cfg.Program+" admin "
 	password := "after this, " + user + " could not sign in any more; use " + admin + temporaryPassword + " " + user + " --reset-second-factor"
+	noFactor := password
+	if u != nil && !u.OIDC.IsZero() {
+		noFactor = "after this, the password of " + user + " would have no second factor, which the app asks for; " + user + " can sign in by single sign-on"
+	}
 	for _, w := range []struct {
 		err       error
 		code, say string
 	}{
 		{errNotOpen, codeUnavailable, "the accounts are not open; the server's log says why"},
-		{access.ErrAuthBackend, codeUnavailable, "the accounts cannot be read or written; the server's log says why"},
 		{account.ErrServiceClosed, codeUnavailable, "the server is stopping"},
+		{access.ErrAuthBackend, codeUnavailable, "the accounts cannot be read or written: the disk may be full or the file damaged; the server's log names the kind of error"},
+		{errSetUpFirst, "setup_required", "nobody has set the app up yet; use " + admin + setupToken + ", and set it up with the address of " + user + " to be that user again"},
 		{account.ErrSeveralOwners, "user_required", "there are several owners; name the one the key belongs to"},
 		{account.ErrSetupComplete, "setup_complete", "the app is set up already; for somebody who cannot sign in, use " + admin + temporaryPassword + " <user>"},
-		{account.ErrSSOLinked, "sso_linked", user + " signs in by single sign-on; if that no longer works, use " + admin + relinkOIDC + " " + user},
+		{account.ErrSSOLinked, "sso_linked", user + " signs in by single sign-on. If their account there is lost, use " + admin + relinkOIDC + " " + user + ". If the whole login service is gone, give an owner a temporary password: they can change the app's sign-in settings"},
 		{account.ErrNoUsableMethod, "no_usable_method", "the app's sign-in settings leave " + user + " no way in; switch the password sign-in on first"},
 		{account.ErrSecondFactorUnusable, "second_factor_unusable", "the second factor of " + user + " is locked or cannot be read; add --reset-second-factor"},
-		{account.ErrResetLeavesEnrolment, "reset_leaves_no_way_in", password},
+		{account.ErrResetLeavesEnrolment, "reset_leaves_no_way_in", noFactor},
 		{account.ErrOwnerNeedsBreakGlass, "owner_needs_break_glass", password},
 		{account.ErrKeyLabelTaken, "label_taken", user + " has a key with this label already; choose another one"},
 		{account.ErrNoRights, "no_rights", "say what the key may do, with --right for each: " + h.keyRights()},
 		{account.ErrUnknownRight, "unknown_right", "the app has no such right; a key can have " + h.keyRights()},
-		{errNoOwner, "not_an_owner", user + " is no owner; a key made on the server belongs to an owner"},
+		{errNoOwner, "not_an_owner", user + " is no owner who is switched on; a key made on the server belongs to an owner"},
 		{errManaging, "right_not_allowed", "a key made on the server cannot manage people or keys; it can have " + h.keyRights()},
 	} {
 		if errors.Is(err, w.err) {
@@ -43,7 +48,7 @@ func (h *handler) words(req *request, found bool, err error) (code, say string) 
 		}
 	}
 	if errors.Is(err, account.ErrNotFound) {
-		return missing(req, found, user, admin)
+		return missing(req, u != nil, user, admin)
 	}
 	if e, ok := errors.AsType[*account.TextError](err); ok && e.Field == account.TextFieldLabel {
 		return "label_invalid", "give the key a label of 1 to 128 characters, with --label"
@@ -54,7 +59,7 @@ func (h *handler) words(req *request, found bool, err error) (code, say string) 
 	if e, ok := errors.AsType[*account.PolicyError](err); ok {
 		return e.Reason, "the app's rules refuse it"
 	}
-	return codeFailed, "the command failed; the server's log says why"
+	return codeFailed, "the command failed; the server's log names the kind of error"
 }
 
 // missing says what is not there: the user, or what the command takes from

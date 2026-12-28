@@ -65,7 +65,11 @@ func Run(ctx context.Context, c Command) int { //nolint:gocritic // hugeParam: o
 		return 0
 	}
 	if _, err := fmt.Fprintln(out, ans.Secret); err != nil {
-		say("the secret could not be written; run the command again")
+		if req.Verb == createKey {
+			say("the key could not be written, and is shown only once: revoke the key %q in the app, then run the command again", req.Label)
+		} else {
+			say("the secret could not be written; run the command again")
+		}
 		return 1
 	}
 	return 0

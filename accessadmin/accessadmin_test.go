@@ -201,14 +201,29 @@ func TestRefusals(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
-		"not_linked":            {args: []string{"relink-oidc", "bob@home"}, code: "not_linked", says: "app admin temporary-password bob@home"},
-		"no_second_factor":      {args: []string{"reset-second-factor", "bob@home"}, code: "no_second_factor"},
-		"a_key_of_no_owner":     {args: []string{"create-key", "bob@home", "--label", "x", "--right", "view"}, code: "not_an_owner"},
-		"a_key_without_rights":  {args: []string{"create-key", "--label", "x"}, code: "no_rights", says: "view, commands"},
-		"a_key_without_label":   {args: []string{"create-key", "--right", "view"}, code: "label_invalid"},
-		"a_key_for_people":      {args: []string{"create-key", "--label", "x", "--right", "users"}, code: "right_not_allowed"},
-		"a_key_for_keys":        {args: []string{"create-key", "--label", "x", "--right", "api_keys"}, code: "right_not_allowed"},
-		"a_right_there_is_not":  {args: []string{"create-key", "--label", "x", "--right", "fly"}, code: "unknown_right", says: "view, commands"},
+		"not_linked":           {args: []string{"relink-oidc", "bob@home"}, code: "not_linked", says: "app admin temporary-password bob@home"},
+		"no_second_factor":     {args: []string{"reset-second-factor", "bob@home"}, code: "no_second_factor"},
+		"a_key_of_no_owner":    {args: []string{"create-key", "bob@home", "--label", "x", "--right", "view"}, code: "not_an_owner"},
+		"a_key_without_rights": {args: []string{"create-key", "--label", "x"}, code: "no_rights", says: "view, commands"},
+		"a_key_without_label":  {args: []string{"create-key", "--right", "view"}, code: "label_invalid"},
+		"a_key_for_people":     {args: []string{"create-key", "--label", "x", "--right", "users"}, code: "right_not_allowed"},
+		"a_key_for_keys":       {args: []string{"create-key", "--label", "x", "--right", "api_keys"}, code: "right_not_allowed"},
+		"a_right_there_is_not": {args: []string{"create-key", "--label", "x", "--right", "fly"}, code: "unknown_right", says: "view, commands"},
+		"the_server_stops": {args: []string{"temporary-password", "bob@home"}, code: "accounts_unavailable", says: "stopping", with: func(t *testing.T, h *host) {
+			if err := h.accounts.Shutdown(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"nobody_has_set_it_up": {args: []string{"temporary-password", "alice@home"}, code: "setup_required", says: "app admin setup-token", with: func(t *testing.T, h *host) {
+			users, err := h.store.ListUsers(t.Context())
+			for i := range users {
+				users[i].Enabled, users[i].Owner = false, false
+				err = errors.Join(err, h.store.UpdateUser(t.Context(), &users[i]))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}},
 		"the_accounts_are_shut": {args: []string{"temporary-password", "bob@home"}, code: "accounts_unavailable", with: func(_ *testing.T, h *host) { h.open = false }},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -266,6 +281,39 @@ func TestALostSecondFactor(t *testing.T) {
 	h.secret(t, "relink-oidc", "bob@home", "--keep-keys")
 	if u, _, err := h.store.UserByID(t.Context(), bob.ID); err != nil || !u.OIDC.IsZero() {
 		t.Errorf("the link = %+v, %v; want it gone", u.OIDC, err)
+	}
+}
+
+// TestSomebodySwitchedOff gets a password that says when it works.
+func TestSomebodySwitchedOff(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.user(t, "alice@home", true)
+	bob := h.user(t, "bob@home", false, access.RightView)
+	bob.Enabled = false
+	if err := h.store.UpdateUser(t.Context(), bob); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, say := h.run(t, "temporary-password", "bob@home"); code != 0 || out == "" || !strings.Contains(say, "switched off") {
+		t.Errorf("temporary-password of somebody switched off = %d, %q, %q; want it to say so", code, out, say)
+	}
+}
+
+type fullDisk struct{}
+
+func (fullDisk) Write([]byte) (int, error) { return 0, errors.New("no space left on device") }
+
+// TestAKeyThatWasNotWritten is there all the same, so the way on is another.
+func TestAKeyThatWasNotWritten(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.user(t, "alice@home", true)
+	var stderr bytes.Buffer
+	code := accessadmin.Run(t.Context(), accessadmin.Command{
+		Program: "app", Socket: h.socket, Args: []string{"create-key", "--label", "backup", "--right", "view"}, Stdout: fullDisk{}, Stderr: &stderr,
+	})
+	if code != 1 || !strings.Contains(stderr.String(), `revoke the key "backup"`) {
+		t.Errorf("a key on a full disk = %d, %q; want it to say that the key exists", code, stderr.String())
 	}
 }
 
