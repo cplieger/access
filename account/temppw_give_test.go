@@ -180,7 +180,22 @@ func TestATemporaryPasswordWorksWhileItsGiverMayGiveIt(t *testing.T) {
 		"the_giver_is_deleted":                      {whose: ann, change: remove},
 		"the_giver_no_longer_manages_users":         {whose: ann, change: rights("read", "write")},
 		"the_giver_has_less_than_the_holder":        {whose: ann, change: rights(access.RightUsers)},
-		"another_admin_is_disabled":                 {whose: otto, change: disable, works: true},
+		"the_giver_was_off_and_is_on_again": {whose: ann, change: func(t *testing.T, f *sfFixture, by access.Principal, u *access.User) error {
+			if err := disable(t, f, by, u); err != nil {
+				return err
+			}
+			_, err := f.svc.UpdateUser(t.Context(), by, u.ID, account.UserChange{Enabled: new(true)})
+			return err
+		}},
+		"the_giver_got_a_temporary_one": {whose: ann, change: func(t *testing.T, f *sfFixture, _ access.Principal, u *access.User) error {
+			_, err := f.svc.SetTemporaryPassword(t.Context(), socket, u.ID, account.TemporaryPasswordOptions{})
+			return err
+		}},
+		"the_giver_changed_their_password": {whose: ann, change: func(t *testing.T, f *sfFixture, _ access.Principal, u *access.User) error {
+			_, err := f.setPassword(t.Context(), f.sessionPrincipal(t, u, time.Now()), goodPassword, newPassword)
+			return err
+		}},
+		"another_admin_is_disabled": {whose: otto, change: disable, works: true},
 	} {
 		for _, begun := range []bool{false, true} {
 			t.Run(name+map[bool]string{false: "", true: "_after_the_first_step"}[begun], func(t *testing.T) {

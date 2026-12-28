@@ -168,8 +168,8 @@ func (s *Service) recoveryGoesOnIn(ctx context.Context, tx Tx, t *ticket, u *acc
 	case !u.PasswordHash.IsZero() || u.RecoveryGeneration != t.generation || held && rec.ExpiresAt.After(s.now()):
 		return refuse(access.ErrTokenInvalid)
 	}
-	given, err := s.temporaryGivenIn(ctx, tx, t.givenBy, u)
-	if err == nil && !given {
+	stands, err := s.temporaryGivenIn(ctx, tx, t.given, u)
+	if err == nil && !stands {
 		err = refuse(access.ErrTokenInvalid)
 	}
 	return err
