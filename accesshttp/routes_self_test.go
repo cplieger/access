@@ -460,7 +460,7 @@ func TestRouteAuthPasskeyRegisterFinish(t *testing.T) {
 		if got.RecoveryCode != "" {
 			t.Errorf("recovery_code %q, want none: alice holds no second factor", got.RecoveryCode)
 		}
-		if id := e.passkeyID(t, "alice@home"); view.ID != id || view.RPID != testRPID || view.Name == "" {
+		if id := e.passkeyID(t, "alice@home"); view.ID != Number(id) || view.RPID != testRPID || view.Name == "" {
 			t.Errorf("view %+v, want the stored passkey %d under %s", view, id, testRPID)
 		}
 	})
@@ -684,7 +684,7 @@ func TestRouteAuthKeyCreate(t *testing.T) {
 			t.Fatalf("stored keys %d, %v; want one", len(keys), err)
 		}
 		d := created.Details
-		if d.ID != keys[0].ID || d.Label != "ci" || d.UserID != keys[0].UserID || !d.ExpiresAt.Equal(keys[0].ExpiresAt) || time.Until(d.ExpiresAt).Round(time.Hour) != 48*time.Hour {
+		if d.ID != Number(keys[0].ID) || d.Label != "ci" || d.UserID != Number(keys[0].UserID) || !d.ExpiresAt.Equal(keys[0].ExpiresAt) || time.Until(d.ExpiresAt).Round(time.Hour) != 48*time.Hour {
 			t.Errorf("details %+v, want the stored key expiring in 2 days", d)
 		}
 		if d.Prefix != keys[0].KeyPrefix || d.Suffix != keys[0].KeySuffix || !d.CreatedAt.Equal(keys[0].CreatedAt) || d.Username != "" {
@@ -732,7 +732,7 @@ func TestRouteAuthKeyRename(t *testing.T) {
 		key := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 		e.requireStatus(t, rename(t, e, key.Key.ID, "deploy", cookie), http.StatusNoContent)
 		views := decoded[[]KeyView](t, e, do(e.route(t, "authKeys"), e.post(t, "authKeys", "", cookie)), http.StatusOK)
-		if len(views) != 1 || views[0].ID != key.Key.ID || views[0].Label != "deploy" {
+		if len(views) != 1 || views[0].ID != Number(key.Key.ID) || views[0].Label != "deploy" {
 			t.Errorf("keys %+v, want key %d labelled deploy", views, key.Key.ID)
 		}
 	})
@@ -775,7 +775,7 @@ func TestRouteAuthKeyRotate(t *testing.T) {
 		if rotated.Key == "" || rotated.Key == old.Plaintext.Reveal() {
 			t.Fatalf("key %q, want a new plaintext", rotated.Key)
 		}
-		if d.ID != old.Key.ID || d.Label != "ci" || !d.CreatedAt.Equal(old.Key.CreatedAt) || d.Prefix == old.Key.KeyPrefix && d.Suffix == old.Key.KeySuffix {
+		if d.ID != Number(old.Key.ID) || d.Label != "ci" || !d.CreatedAt.Equal(old.Key.CreatedAt) || d.Prefix == old.Key.KeyPrefix && d.Suffix == old.Key.KeySuffix {
 			t.Errorf("details %+v, want key %d with its label and creation time and the new secret's display parts", d, old.Key.ID)
 		}
 		if until := time.Until(d.PreviousUntil).Round(time.Minute); until != time.Hour {

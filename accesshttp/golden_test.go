@@ -82,7 +82,7 @@ func goldenAccount() AccountView {
 func goldenUser() UserView {
 	return UserView{
 		ID: 7, Username: "alice@example.com", DisplayName: "Alice", Rights: []RightView{{Name: "read", Counts: true}, {Name: "gone"}}, Self: true, Enabled: true, OIDCLinked: true, Owner: true,
-		CreatedAt: goldenTime, UpdatedAt: goldenLater, AddressConfirmed: true, KeyLineage: []int64{3, 5}, Methods: &UserMethodsView{
+		CreatedAt: goldenTime, UpdatedAt: goldenLater, AddressConfirmed: true, KeyLineage: []Number{3, 5}, Methods: &UserMethodsView{
 			Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, WaitingApproval: true,
 			TemporaryPassword: &TemporaryPasswordView{ExpiresAt: goldenLater},
 		},
@@ -103,7 +103,7 @@ func goldenKey() KeyView {
 	return KeyView{
 		ID: 5, UserID: 7, Username: "alice@home", Label: "ci", Prefix: "ak_7", Suffix: "wxyz", Rights: []RightView{{Name: "read", Counts: true}, {Name: "write"}},
 		CreatedAt: goldenTime, ExpiresAt: goldenLater, LastUsedAt: goldenTime, PreviousUntil: goldenLater, ParentKeyID: 3, Paused: true, PausedAbove: true,
-		LineageIDs: []int64{3, 5},
+		LineageIDs: []Number{3, 5},
 	}
 }
 
@@ -236,7 +236,7 @@ func fixtures() []fixture {
 		{name: "TokenResponse", value: TokenResponse{ExpiresAt: goldenLater, Token: "fixture-token"}},
 		{name: "TokenView", value: TokenView{
 			ID: "0123456789abcdef0123456789abcdef", CreatedAt: goldenTime, ExpiresAt: goldenLater, Purpose: access.PurposeInvite, Rights: userRights, Username: "carol@home",
-			IssuerLineage: []int64{3, 5}, IssuedByKey: 5,
+			IssuerLineage: []Number{3, 5}, IssuedByKey: 5,
 		}},
 		{name: "PasskeyEndpointsResponse", value: PasskeyEndpointsResponse{
 			Enroll: "https://app.example.com/account/passkeys/new", Manage: "https://app.example.com/account/passkeys",

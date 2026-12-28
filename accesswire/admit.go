@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -16,32 +17,85 @@ import (
 
 // Admit decides r on a row with Access a: Anonymous on a Public row, with no
 // credential read; else access's gate, whose class follows the kinds the row
-// takes, then auth_key_required for a session the row does not take, Allow on
-// a session-only row's Scope, and the recent sign-in the row's RecentAuth asks
+// takes, then auth_key_required for a session the row does not take, and the recent sign-in the row's RecentAuth asks
 // of all but a key. It admits session:<ID> and key:<ID> and refuses any other
 // principal (access.Config.Bypass's included) with the gate's code or else
 // auth_forbidden; a refused session's Account-Hint is named but on Unknown's
 // accounts_unavailable. A later refusal leaves a key's use recorded.
-func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) httpwire.Admission {
+//
+// A call that holds its connection is registered with
+// access.Authenticator.Hold: its context ends with the session or key, and
+// when the user's or the key's rights change, with the cause Hold gives. Past
+// access.Config.MaxHolds it is accounts_unavailable, since httpwire takes no
+// held_limit from a guard.
+func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, holds bool) httpwire.Admission {
 	row, ok := policy.RowOf(a)
 	if !ok {
 		return httpwire.Admitted(context.WithValue(r.Context(), publicKey{}, r), httpwire.Anonymous(), "")
 	}
-	ad := &admission{r: r, row: row, recent: a.RecentAuth}
 	if passiveRead(r) {
-		ad.row.Gate.Passive = true
+		row.Gate.Passive = true
 	}
+	// A change to the caller can end a hold while it is being opened. A
+	// browser's EventSource never comes back after a refusal, so the guard asks
+	// again itself, a few times.
+	var out httpwire.Admission
+	for tries, ended := 3, true; ended && tries > 0; tries-- {
+		out, ended = g.admit(&admission{r: r, row: row, recent: a.RecentAuth}, holds)
+	}
+	return out
+}
+
+// admit reads ad's caller and decides ad's row. ended reports a hold that a
+// change ended before it began: whoever still has the right gets in on
+// another reading.
+func (g *Guard) admit(ad *admission, holds bool) (out httpwire.Admission, ended bool) {
 	h := http.Header{}
 	g.gateFor(&ad.row.Gate).ServeHTTP(headerWriter(h), ad.request())
 	switch e := ad.refusal; {
 	case e == nil:
 	case e.Code == access.CodeAccountsUnavailable:
-		return httpwire.Unknown()
+		return httpwire.Unknown(), false
 	default:
-		return httpwire.Refuse(ad.refused, wireError(e), h.Get("WWW-Authenticate"))
+		return httpwire.Refuse(ad.refused, wireError(e), h.Get("WWW-Authenticate")), false
 	}
-	return httpwire.Admitted(r.Context(), ad.admitted, ad.scheme)
+	if holds {
+		return g.hold(ad)
+	}
+	return httpwire.Admitted(ad.r.Context(), ad.admitted, ad.scheme), false
 }
+
+// hold is the admission of a call the gate admitted that holds its
+// connection. The end of the request's context gives its place back.
+func (g *Guard) hold(ad *admission) (out httpwire.Admission, ended bool) {
+	x, _ := ad.admitted.Ext().(ext)
+	held, p, _, err := g.authn.Hold(ad.r.Context(), x.p, func(p access.Principal) error {
+		if right := ad.row.Gate.Right; right != "" && !p.May(right) {
+			return errRightGone
+		}
+		return nil
+	})
+	if err == nil {
+		x.p = p
+		return httpwire.Admitted(held, kindOf(&p).principal(p.SessionID, p.KeyID, p.User.ID, x), ad.scheme), false
+	}
+	e, mapped := access.ErrorFor(err)
+	switch {
+	case errors.Is(err, errRightGone):
+		e = access.RightRequired(ad.row.Gate.Right, err)
+	case !mapped || e.Code == access.CodeAccountsUnavailable || e.Code == access.CodeHeldLimit: // the client asks again
+		if ctx := ad.r.Context(); mapped && ctx.Err() == nil {
+			g.log().WarnContext(ctx, "accesswire: a call that holds its connection was refused", "code", e.Code, "err_class", fmt.Sprintf("%T", err))
+		}
+		return httpwire.Unknown(), !mapped && errors.Is(err, access.ErrHoldEnded)
+	}
+	refuseAdmitted(x, e)
+	h := http.Header{}
+	g.authn.Challenge(h, e)
+	return httpwire.Refuse(ad.admitted, wireError(&e), h.Get("WWW-Authenticate")), false
+}
+
+var errRightGone = errors.New("accesswire: the right was taken away")
 
 // passiveRead reports whether r is a read its client marked as one it
 // started on its own, with httpwire's HeaderPassive as the one value ?1,
@@ -101,7 +155,7 @@ func (g *Guard) gateFor(rt *gate.Route) *gate.Gate {
 		gt, _ := v.(*gate.Gate)
 		return gt
 	}
-	cfg := gate.Config{Authenticator: g.authn, Errors: recordRefusal, Allow: g.allow, Audit: g.audit, Logger: g.cfg.Logger}
+	cfg := gate.Config{Authenticator: g.authn, Errors: recordRefusal, Audit: g.audit, Logger: g.cfg.Logger}
 	gt, err := gate.New(cfg, []gate.Route{*rt}, map[string]http.Handler{rt.Name: http.HandlerFunc(g.decide)})
 	if err != nil {
 		panic("accesswire: Admit: an Access httpwire.Derive refuses: " + err.Error())
@@ -160,8 +214,6 @@ func (g *Guard) refusal(ctx context.Context, ad *admission, p *access.Principal,
 		return access.NewError(access.CodeForbidden, "", nil), true
 	case k != key && !row.Sessions:
 		return access.NewError(access.CodeKeyRequired, "", nil), true
-	case row.Gate.Class == gate.Session && row.Scope != "" && !g.allow(*p, row.Scope):
-		return access.NewError(access.CodeForbidden, "", nil), true
 	case ad.recent == 0 || k == key:
 		return access.Error{}, false
 	}

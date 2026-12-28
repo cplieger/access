@@ -92,16 +92,16 @@ func wantCodes(a httpwire.Access) []errcode.Code {
 	switch class {
 	case httpwire.Session:
 		want = append(want, access.CodePersonRequired)
-		if a.Scope != "" && sessions {
-			want = append(want, access.CodeForbidden)
+		if a.Scope != "" {
+			want = append(want, access.CodeRightRequired)
 		}
 	case httpwire.Key:
 		want = append(want, access.CodeKeyRequired)
 		if a.Scope != "" {
-			want = append(want, access.CodeScopeRequired)
+			want = append(want, access.CodeRightRequired)
 		}
 	case httpwire.Scoped:
-		want = append(want, access.CodeScopeRequired, access.CodeForbidden)
+		want = append(want, access.CodeRightRequired, access.CodeForbidden)
 	default:
 	}
 	if !sessions && class != httpwire.Key {
@@ -116,13 +116,12 @@ func wantCodes(a httpwire.Access) []errcode.Code {
 // TestCodes holds each Access's code set to its class: the gate's
 // refusals for the class deciding the row, the refusal of a kind the row
 // does not take, the step-up refusal on a RecentAuth row taking a session
-// and auth_forbidden for a session-only row's scope, in access.Codes
-// order, and
-// never the gate's routing or cross-origin refusals, which httpwire and the
+// and auth_forbidden for a principal that is neither a session nor a key, in
+// access.Codes order, and never the gate's routing or cross-origin refusals, which httpwire and the
 // listener answer for an httpwire row.
 func TestCodes(t *testing.T) {
 	order := access.Codes()
-	g := new(accesswire.Guard)
+	g := newFixture(t, setup{}).guard
 	for _, a := range everyAccess() {
 		t.Run(name(a), func(t *testing.T) {
 			var want []errcode.Code
@@ -150,7 +149,7 @@ func TestSpecsCoverEveryCode(t *testing.T) {
 			_, builtIn[code] = c.Lookup(code)
 		}
 	}
-	g := new(accesswire.Guard)
+	g := newFixture(t, setup{}).guard
 	every := map[errcode.Code]bool{}
 	for _, a := range everyAccess() {
 		for _, c := range g.Codes(a) {

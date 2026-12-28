@@ -6,7 +6,6 @@ package accesswire
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -15,7 +14,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesswire/internal/policy"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/internal/scoperule"
 	"github.com/cplieger/go/httpwire"
 )
 
@@ -30,12 +28,9 @@ const (
 // Config configures a [Guard].
 type Config struct {
 	// Accounts is the app's account service; required. Its Authenticator
-	// reads each credential, and it decides a recent sign-in.
+	// reads each credential, it decides a recent sign-in, and a row's Scope
+	// is a name of its account.Config.Rights.
 	Accounts *account.Service
-	// Allow decides a Scoped row, a Key row with a Scope and a session on a
-	// session-only row with a Scope; nil passes an admin's session, and an
-	// admin's key holding the scope, as gate.Config.Allow's default does.
-	Allow func(p access.Principal, scope string) bool
 	// Audit receives the gate's audit event of each refusal Admit, Person
 	// and Refused record, with the request Admit was given: httpwire's
 	// bodiless copy, headers included. A Refused call on a request no
@@ -44,9 +39,6 @@ type Config struct {
 	// Logger receives the gate's log lines and the Guard's; nil is
 	// slog.Default() at each call.
 	Logger *slog.Logger
-	// Scopes are every Scope the app's rows name, which a shape lists where
-	// Allow passes them; at most 12, each in the code grammar, none twice.
-	Scopes []string
 }
 
 // Guard admits each row of an httpwire table through access's gate, but a
@@ -54,28 +46,23 @@ type Config struct {
 // httpwire.Guard, ShapeGuard, PersonGuard and RefusalAuditor.
 type Guard struct {
 	authn  *access.Authenticator
-	allow  func(access.Principal, string) bool
 	gates  sync.Map // gate.Route to its *gate.Gate
 	cfg    Config
-	scopes []string // Config.Scopes, sorted
+	rights []string // the names of the app's rights, sorted
 }
 
 var _ httpwire.Guard = (*Guard)(nil)
 
-// New builds a Guard over cfg. It refuses a nil Config.Accounts and
-// Config.Scopes outside its rules.
+// New builds a Guard over cfg. It refuses a nil Config.Accounts.
 func New(cfg Config) (*Guard, error) {
 	if cfg.Accounts == nil {
 		return nil, errors.New("accesswire: New: nil Config.Accounts")
 	}
-	scopes, err := policy.Scopes(cfg.Scopes)
-	if err != nil {
-		return nil, fmt.Errorf("accesswire: New: Config.Scopes: %w", err)
+	g := &Guard{cfg: cfg, authn: cfg.Accounts.Authenticator()}
+	for _, r := range cfg.Accounts.Rights() {
+		g.rights = append(g.rights, r.Name)
 	}
-	g := &Guard{cfg: cfg, authn: cfg.Accounts.Authenticator(), allow: cfg.Allow, scopes: scopes}
-	if g.allow == nil {
-		g.allow = scoperule.Default
-	}
+	slices.Sort(g.rights)
 	return g, nil
 }
 
@@ -113,7 +100,7 @@ type ext struct {
 
 func clonePrincipal(p *access.Principal) access.Principal {
 	q := *p
-	q.User, q.Scopes = p.User.Clone(), slices.Clone(p.Scopes)
+	q.User, q.Rights = p.User.Clone(), slices.Clone(p.Rights)
 	return q
 }
 

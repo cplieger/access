@@ -3,12 +3,10 @@
 package policy
 
 import (
-	"fmt"
 	"net/http"
 	"slices"
 
 	"github.com/cplieger/access/gate"
-	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpwire"
 )
 
@@ -28,36 +26,10 @@ var fullSignInActions = []string{"sign_in_methods", "trusted_proxies", "secret_r
 // sign-in, which a step-up by a code alone does not give.
 func FullSignIn(action string) bool { return slices.Contains(fullSignInActions, action) }
 
-// maxScopes bounds a scope vocabulary, since a Guard's Shapes answer every
-// subset of it for each of a session and a key: 2^n shapes each.
-const maxScopes = 12
-
-// Scopes is the scope vocabulary in, sorted. It refuses more than
-// maxScopes, a scope outside the code grammar and one listed twice.
-func Scopes(in []string) ([]string, error) {
-	scopes := slices.Sorted(slices.Values(in))
-	if len(scopes) > maxScopes {
-		return nil, fmt.Errorf("%d scopes, over %d", len(scopes), maxScopes)
-	}
-	for i, s := range scopes {
-		switch {
-		case !errcode.Code(s).Valid():
-			return nil, fmt.Errorf("scope %q is outside the code grammar", s)
-		case i > 0 && scopes[i-1] == s:
-			return nil, fmt.Errorf("scope %q is listed twice", s)
-		}
-	}
-	return scopes, nil
-}
-
-// Row is how a Guard decides a row: the gate row that runs first, then
-// in Admit the kinds the row takes and, on a Session gate row, Scope.
+// Row is how a Guard decides a row: the gate row that runs first, whose Right
+// is the row's Scope, then in Admit the kinds the row takes.
 type Row struct {
-	// Scope is the Scope every principal admitted holds: the gate's own on
-	// a Key or Scoped gate row, Allow's in Admit on a Session gate row,
-	// whose class takes none.
-	Scope string
-	Gate  gate.Route
+	Gate gate.Route
 	// Sessions and Keys report whether a session and a key may be
 	// admitted: the row's class takes it and its Schemes name its scheme
 	// or name none.
@@ -81,18 +53,17 @@ func RowOf(a httpwire.Access) (Row, bool) {
 	// carries the session cookie, and docs/accesswire.md names the writes no
 	// layer checks.
 	row := Row{
-		Scope:    a.Scope,
-		Gate:     gate.Route{Name: "row", Method: http.MethodGet, Path: "/{$}", Scope: a.Scope, Passive: a.Passive},
+		Gate:     gate.Route{Name: "row", Method: http.MethodGet, Path: "/{$}", Right: a.Scope, Passive: a.Passive},
 		Sessions: a.Class != httpwire.Key && (every || slices.Contains(a.Schemes, SchemeSession)),
 		Keys:     a.Class != httpwire.Session && (every || slices.Contains(a.Schemes, SchemeKey)),
 	}
 	switch {
 	case row.Sessions && row.Keys:
-		row.Gate.Class = gate.Scoped
+		row.Gate.Class = gate.Either
 	case row.Keys:
 		row.Gate.Class = gate.Key
 	default:
-		row.Gate.Class, row.Gate.Scope = gate.Session, ""
+		row.Gate.Class = gate.Session
 	}
 	return row, true
 }

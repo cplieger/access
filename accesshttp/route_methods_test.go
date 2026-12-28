@@ -115,7 +115,7 @@ func TestCreatesNameTheirItem(t *testing.T) {
 	t.Run("authKeyCreate", func(t *testing.T) {
 		loc, w := create(t, "authKeyCreate", `{"label":"ci","rights":["read"],"expires_in_days":2}`)
 		got := decoded[KeyCreatedResponse](t, e, w, http.StatusCreated)
-		if want := "/api/auth/apikeys/" + strconv.FormatInt(got.Details.ID, 10); loc != want {
+		if want := "/api/auth/apikeys/" + strconv.FormatInt(int64(got.Details.ID), 10); loc != want {
 			t.Fatalf("Location %q, want %q", loc, want)
 		}
 		removes(t, loc)
@@ -123,7 +123,7 @@ func TestCreatesNameTheirItem(t *testing.T) {
 	t.Run("authAdminUserCreate", func(t *testing.T) {
 		loc, w := create(t, "authAdminUserCreate", jsonBody(t, NewUserRequest{Username: "carol@home", Rights: plainRights}))
 		got := decoded[UserView](t, e, w, http.StatusCreated)
-		if want := "/api/auth/users/" + strconv.FormatInt(got.ID, 10); loc != want {
+		if want := "/api/auth/users/" + strconv.FormatInt(int64(got.ID), 10); loc != want {
 			t.Fatalf("Location %q, want %q", loc, want)
 		}
 		removes(t, loc)

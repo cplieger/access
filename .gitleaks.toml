@@ -20,3 +20,11 @@ targetRules = ["generic-api-key"]
 paths = [
   '''^webauthn/testdata/vectors/[^/]+\.json$''',
 ]
+
+[[allowlists]]
+description = "A made-up key says so in its own text, or counts up or down"
+regexTarget = "secret"
+regexes = [
+  '''(?i)(sentinel|made-?up)''',
+  '''^([a-z]+[-_])*(0123456789abcdef|fedcba9876543210)+$''',
+]
