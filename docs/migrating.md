@@ -14,6 +14,8 @@ A session in use no longer has a fixed end. It ends after 30 minutes without use
 4. **Change your store.** `access.Session.TrustedDevice` is new, and a rotation keeps it. `account.SessionPolicy.Timeouts` holds the two new times. `CleanupExpiredSessions` still asks `access.ValidateSession`. `AbsoluteCap` is zero for a session with no fixed end.
 5. **Read the new answers.** `SessionView` and `MeResponse.session` have `trusted_device`, and `absolute_deadline` is absent for a session with no fixed end.
 
+`Authenticator.KeepAlive` is new: your app reports a use that sends no request, such as a film that plays ([A use without a request](primitives.md#a-use-without-a-request)).
+
 A session cookie without the tick has no `Max-Age`, so the browser drops it when it closes. With the tick it has 400 days, the longest a browser keeps one, and the server decides when the session ends.
 
 ## Each app names what people and keys may do

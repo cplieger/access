@@ -73,7 +73,7 @@ func (v *sessionVerifier) verify(ctx context.Context, r *http.Request, ca Client
 	if err != nil {
 		return Principal{}, false, err
 	}
-	if !IsPassive(ctx) && v.activityDue(sess, ts, now) {
+	if !IsPassive(ctx) && activityDue(sess, ts, now, v.cfg.ActivityThrottle) {
 		act := SessionActivity{At: now, IP: activityIP(ca.IP())}
 		if err := v.store.UpdateSessionActivity(ctx, hash, act); err != nil {
 			v.warn.Log(v.cfg.log(), "access: session activity update failed", "session_id", sess.ID, "err_class", errclass.Of(err))
@@ -148,15 +148,30 @@ func fromRule(p sessionrule.Policy) (SessionTimeouts, bool) {
 	return SessionTimeouts{Idle: p.Idle, TrustedIdle: p.TrustedIdle}, p.SecondFactor
 }
 
-// activityDue reports whether this request writes sess's activity: once the
-// stored LastActivity is the throttle old, the window clamped to half the
+// keepAlive writes p's session activity for reason, once the stored one is a
+// minute old or, when that is longer, the app's throttle.
+func (v *sessionVerifier) keepAlive(ctx context.Context, p *Principal, reason string) error {
+	now := v.now()
+	sess, _, ts, err := v.resolve(ctx, p.credential, now)
+	if err != nil || !activityDue(sess, ts, now, max(time.Minute, v.cfg.ActivityThrottle)) {
+		return err
+	}
+	if err := v.store.UpdateSessionActivity(ctx, p.credential, SessionActivity{At: now, IP: activityIP(p.IP)}); err != nil {
+		return fmt.Errorf("%w: %w", ErrAuthBackend, err)
+	}
+	v.cfg.log().DebugContext(ctx, "access: the app keeps a session alive", "session_id", sess.ID, "user_id", sess.UserID, "reason", reason)
+	return nil
+}
+
+// activityDue reports whether sess's activity is written at now: once the
+// stored LastActivity is window old, the window clamped to half the
 // session's own idle limit, its cap included. A
 // window at or above that limit would let an active session expire between
 // two writes. The stored time is the throttle's only state, so a failed
 // write is retried by the next request.
-func (v *sessionVerifier) activityDue(sess *Session, ts SessionTimeouts, now time.Time) bool {
+func activityDue(sess *Session, ts SessionTimeouts, now time.Time, window time.Duration) bool {
 	idle, _ := SessionDeadlines(sess, ts)
-	return now.Sub(sess.LastActivity) >= min(v.cfg.ActivityThrottle, idle.Sub(sess.LastActivity)/2)
+	return now.Sub(sess.LastActivity) >= min(window, idle.Sub(sess.LastActivity)/2)
 }
 
 func sessionPrincipal(sess *Session, user *User, hash Hash, ts SessionTimeouts) Principal {
