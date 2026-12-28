@@ -140,6 +140,30 @@ func TestAccountsReset(t *testing.T) {
 	}
 }
 
+// TestResetMarkOutlivesTheLog: the log removes an entry once it is old or one
+// too many, and the code is asked all the same.
+func TestResetMarkOutlivesTheLog(t *testing.T) {
+	t.Parallel()
+	for name, prune := range map[string]account.LogPrune{
+		"by_age":   {Class: account.LogClassChange, Before: time.Now().Add(time.Hour), Limit: 10},
+		"by_count": {Class: account.LogClassChange, Keep: 1, Limit: 10},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = account.Locality{Forwarder: noForwarder}.TokenRequired }), edit: withBusyHasher(t)})
+			if _, err := f.svc.AccountsReset(t.Context(), account.OutOfBand("cli"), 0); err != nil {
+				t.Fatal(err)
+			}
+			if n, err := f.mem.PruneLog(t.Context(), prune); err != nil || n == 0 {
+				t.Fatalf("PruneLog = %d, %v", n, err)
+			}
+			if !asks(t, f, atHome("192.168.1.5", "192.168.1.9")) {
+				t.Error("nobody is asked for the code once the log has lost the reset")
+			}
+		})
+	}
+}
+
 // TestAccountsResetWantsANewStore: only a command on the server records a
 // reset, and only in a store that holds nothing yet.
 func TestAccountsResetWantsANewStore(t *testing.T) {

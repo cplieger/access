@@ -68,7 +68,7 @@ func numberOrLocalhost(host string) bool {
 
 // canonicalHost removes host's port (and an IPv6 literal's brackets),
 // lower-cases ASCII and drops one trailing dot. It refuses an empty result
-// and a malformed bracket or port.
+// and a malformed bracket.
 func canonicalHost(host string) (string, bool) {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h

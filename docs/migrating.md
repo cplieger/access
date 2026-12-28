@@ -11,8 +11,8 @@ Somebody who opens a fresh app directly from the home network, by its address in
 1. **Pass the rule:** `rules.SetupTokenRequired = account.Locality{Forwarder: check.IsForwarder, Copy: copyFound}.TokenRequired`, with `check` from `httpserver.NewForwarderCheck`. Rule 5.3 of the security standard asks for it now, where it forbade it. A nil rule still asks everybody.
 2. **Delete `Locality.Hosts`.** A name asks for the token at home too.
 3. **`Locality.Copy` is new:** answer true while your app holds nothing a person made and has found a copy of an older one.
-4. **Show the field for the token only when `setup_token_required` of `state()` says so.** `StateResponse` has it, and `account.State` has `SetupTokenRequired`.
-5. **A command that resets the accounts** calls `Service.AccountsReset` on the new store. The event kind `accounts_reset` is new.
+4. **Show the field for the token only when `setup_token_required` of `state()` says so,** and when a setup answers `auth_setup_token_required` all the same: then read the state again and begin anew with the token. `StateResponse` has it, and `account.State` has `SetupTokenRequired`.
+5. **A command that resets the accounts** calls `Service.AccountsReset` on the new store before that takes the old one's place. The event kind `accounts_reset` is new.
 
 ## access/accesswire ends a long call with the sign-in that opened it
 

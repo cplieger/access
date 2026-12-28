@@ -107,8 +107,8 @@ func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duratio
 }
 
 // AccountsReset is for the command of an app's server that resets the
-// accounts while the app is stopped: once the command has put a new, empty
-// store in place, it records the reset as an EventAccountsReset and answers
+// accounts while the app is stopped: called on the new, empty store before
+// that takes the old one's place, it records the reset as an EventAccountsReset and answers
 // the setup token to print. From then on a setup needs a token from every
 // client, whatever Rules.SetupTokenRequired says, also once this one has
 // expired. Only an out-of-band actor may call it, and a store that holds a user or a
@@ -294,13 +294,18 @@ func (s *Service) setupNeeds(ctx context.Context, tx Tx) (open, owed bool, err e
 
 // tokenOwed reports whether a store nobody has set up asks everybody for a
 // token: it holds the users of a backup, whose rows the owner may get, or its
-// first log entry says that the accounts were reset on the server.
+// first log entry says that the accounts were reset on the server. A log whose
+// first entry was pruned may have said so.
 func tokenOwed(ctx context.Context, tx Tx) (bool, error) {
 	if users, err := holdsUsers(ctx, tx); err != nil || users {
 		return users, err
 	}
-	first, err := tx.ListLog(ctx, LogRange{Limit: 1})
-	return len(first) == 1 && first[0].Event.Kind == EventAccountsReset, err
+	first, err := tx.ListLog(ctx, LogRange{BeforeSeq: 2, Limit: 1})
+	if err != nil || len(first) == 1 {
+		return len(first) == 1 && first[0].Event.Kind == EventAccountsReset, err
+	}
+	head, err := tx.LogHead(ctx)
+	return head.Seq != 0, err
 }
 
 // tokenAsked reports whether r's setup rule asks c for a setup token: always
@@ -357,7 +362,7 @@ func (s *Service) createFirstUser(ctx context.Context, tx Tx, spend access.Hash,
 		return err
 	}
 	if spend.IsZero() {
-		if restored, err := holdsUsers(ctx, tx); err != nil || restored {
+		if owed, err := tokenOwed(ctx, tx); err != nil || owed {
 			return cmp.Or(err, refuse(ErrSetupTokenRequired))
 		}
 	}
