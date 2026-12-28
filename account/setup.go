@@ -317,7 +317,7 @@ func (s *Service) createFirstUser(ctx context.Context, tx Tx, spend access.Hash,
 	if err := s.clearRestored(ctx, tx, was); err != nil {
 		return err
 	}
-	user.ID, user.RecoveryGeneration = was.ID, was.RecoveryGeneration
+	user.ID, user.RecoveryGeneration, user.GrantGeneration = was.ID, was.RecoveryGeneration, was.GrantGeneration
 	endRecoveries(user)
 	return tx.UpdateUser(ctx, user)
 }

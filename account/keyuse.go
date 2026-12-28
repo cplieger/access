@@ -10,8 +10,9 @@ import (
 
 // SetAPIKeyRights changes what p's own key id may do, without a new secret,
 // for a full session within Rules.RecentAuth signed in with every factor
-// (RequireRecentFullAuth) under the Policy's OpRotateKey: a key never changes
-// its own rights or another's.
+// (RequireRecentFullAuth) under the Policy's OpCreateOwnKey, since it gives a
+// key rights as making one does. A key never changes its own rights or
+// another's.
 // The rights follow CreateAPIKey's rule: the app's (ErrUnknownRight,
 // ErrNoRights) and at most those its user has, and its parent's for a key a
 // key minted (right_not_held). A key below it loses what it loses. One
@@ -50,13 +51,13 @@ func (s *Service) SetAPIKeyRights(ctx context.Context, p access.Principal, id in
 // what actor's user and the key's parent have.
 func (s *Service) mayUseKeyIn(ctx context.Context, actor Actor, parent *access.Key, rights []string) error {
 	holder, _ := actor.user()
-	if polErr := s.authorize(ctx, Decision{Op: OpRotateKey, Actor: actor, Target: holder}); polErr != nil {
+	if polErr := s.authorize(ctx, Decision{Op: OpCreateOwnKey, Actor: actor, Target: holder}); polErr != nil {
 		return refuse(polErr)
 	}
-	if err := onlyHeld(OpRotateKey, rights, holder.May); err != nil || parent == nil {
+	if err := onlyHeld(OpCreateOwnKey, rights, holder.May); err != nil || parent == nil {
 		return err
 	}
-	return onlyHeld(OpRotateKey, rights, func(right string) bool { return slices.Contains(parent.Rights, right) })
+	return onlyHeld(OpCreateOwnKey, rights, func(right string) bool { return slices.Contains(parent.Rights, right) })
 }
 
 // setKeyRightsIn writes rights to k inside tx and journals what changed.

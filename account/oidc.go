@@ -753,6 +753,7 @@ func (s *Service) linkIn(ctx context.Context, tx Tx, actor Actor, u *access.User
 		return err
 	}
 	u.OIDC, u.UpdatedAt = id, s.now()
+	endGrants(u)
 	if writeErr := tx.UpdateUser(ctx, u); writeErr != nil {
 		return writeErr
 	}

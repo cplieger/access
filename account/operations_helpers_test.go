@@ -872,7 +872,7 @@ func sessionOperations() []operation {
 
 func recentOperations() []operation {
 	return []operation{
-		{name: "SetAPIKeyRights", class: classRecentAuth, transport: plainRefused, asks: []account.Operation{account.OpRotateKey}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "SetAPIKeyRights", class: classRecentAuth, transport: plainRefused, asks: []account.Operation{account.OpCreateOwnKey}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
 			k := w.storedKey(t, u, "read")
 			return opCall{

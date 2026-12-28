@@ -20,8 +20,8 @@ const (
 	OpListUsers     Operation = "list_users"      // the admin user list, the live invite tokens and the security log
 	OpManageAllKeys Operation = "manage_all_keys" // list and revoke every user's keys
 	OpCreateKeyFor  Operation = "create_key_for"  // an out-of-band actor mints a key for Target
-	OpCreateOwnKey  Operation = "create_own_key"  // a session or a key mints a key for its own user
-	OpRotateKey     Operation = "rotate_key"      // a new secret for Target's key, by OutOfBand or Target's own session
+	OpCreateOwnKey  Operation = "create_own_key"  // a session or a key mints a key for its own user, or a session changes its rights
+	OpRotateKey     Operation = "rotate_key"      // a new secret for Target's key, by OutOfBand or Target's own session, or a paused one resumed by the latter
 	OpSetOwner      Operation = "set_owner"       // Target's owner flag, to Decision.Owner
 	// OpSetTemporaryPassword issues Target a temporary password, out of
 	// band only.
