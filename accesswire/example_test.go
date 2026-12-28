@@ -21,13 +21,13 @@ import (
 var openapiJSON = []byte(`{"openapi":"3.1.0"}`)
 
 // ExampleNew guards a table of a Session row and a Key row, which only an
-// admin's key holding the notify scope may call, and serves the Session row a
+// admin's key with the right notify may call, and serves the Session row a
 // request carrying no credential.
 func ExampleNew() {
 	accounts, stop := exampleAccounts()
 	defer stop()
 
-	guard := must(accesswire.New(accesswire.Config{Accounts: accounts, Scopes: []string{"notify"}}))
+	guard := must(accesswire.New(accesswire.Config{Accounts: accounts}))
 	table := &httpwire.Table{
 		Prefix: "/api", Catalog: must(httpwire.NewCatalog(accesswire.Specs())), Schemes: guard.Schemes(),
 		Areas: []httpwire.Area{{Name: "me", Description: "The signed-in account."}, {Name: "notify", Description: "Notifications."}},
@@ -66,7 +66,8 @@ func exampleAccounts() (*account.Service, func()) {
 	lcfg.Devices = access.NewEphemeralSealer()
 	limiter := must(ratelimit.New(ctx, lcfg))
 	svc := must(account.New(ctx, account.Config{
-		Store: store, Policy: account.RolePolicy{}, Authenticator: authn,
+		Store: store, Policy: account.RightsPolicy{}, Authenticator: authn,
+		Rights: []account.Right{{Name: "notify", Label: "Send a notice", Allows: "Send a notice to everybody."}},
 		Hasher: must(access.NewHasher(access.HasherConfig{})), Limiter: limiter,
 		Rules: func() account.Rules { return account.Rules{} }, FailureKey: []byte("example-failure-key-of-32-bytes!"),
 	}))

@@ -293,7 +293,7 @@ func serveKeyRevoke(h *Handler, c *call) error {
 // units is n units as a Duration, saturating where n units would overflow
 // one, so account's own bounds see the sign and size the client sent
 // rather than a wrapped value.
-func units(n int, unit time.Duration) time.Duration {
+func units(n Count, unit time.Duration) time.Duration {
 	limit := int64(math.MaxInt64 / unit)
 	switch {
 	case int64(n) > limit:

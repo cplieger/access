@@ -24,15 +24,22 @@ import (
 	"github.com/cplieger/go/httpwire"
 )
 
-// The scopes the fixture's rows name and its keys hold.
+// The rights the fixture's rows name in their Scope.
 const (
-	scopeRead  = "read"
-	scopeWrite = "write"
-	scopeAdmin = "admin"
+	rightRead  = "read"
+	rightWrite = "write"
+	rightAdmin = "admin"
 )
 
+// fixtureRights is the fixture app's list.
+var fixtureRights = []account.Right{
+	{Name: rightWrite, Label: "Write", Allows: "Change an item."},
+	{Name: rightRead, Label: "Read", Allows: "See the items."},
+	{Name: rightAdmin, Label: "Administer", Allows: "Change the app."},
+}
+
 // agentHeader carries the custom verifier's credential: "ok" grants its
-// principal, which holds scope read, and "bypass" one that names the
+// principal, which names the right read, and "bypass" one that names the
 // bypass's Method, which a custom verifier may return.
 const agentHeader = "X-Agent"
 
@@ -41,32 +48,22 @@ type agentVerifier struct{}
 func (agentVerifier) Verify(_ context.Context, r *http.Request) (access.Principal, bool, error) {
 	switch r.Header.Get(agentHeader) {
 	case "ok":
-		return access.Principal{User: &access.User{ID: 900, Username: "agent", Role: access.RoleAdmin, Enabled: true}, Method: "agent", Scopes: []string{scopeRead}}, true, nil
+		return access.Principal{User: &access.User{ID: 900, Username: "agent", Owner: true, Enabled: true}, Method: "agent", Rights: []string{rightRead}}, true, nil
 	case "bypass":
-		return access.Principal{User: &access.User{ID: 901, Username: "posing", Role: access.RoleAdmin, Enabled: true}, Method: access.MethodBypass, Scopes: []string{scopeRead}}, true, nil
+		return access.Principal{User: &access.User{ID: 901, Username: "posing", Owner: true, Enabled: true}, Method: access.MethodBypass, Rights: []string{rightRead}}, true, nil
 	}
 	return access.Principal{}, false, nil
-}
-
-// appAllow is the fixture app's Allow: a session passes the scopes its
-// role grants, an admin's every scope and a user's read, and any other
-// principal the scopes it holds.
-func appAllow(p access.Principal, scope string) bool {
-	if p.IsSession() {
-		return p.User.Role == access.RoleAdmin || scope == scopeRead
-	}
-	return p.HasScope(scope)
 }
 
 // setup is how newFixture builds its Guard.
 type setup struct {
 	rules         func() account.Rules
 	edit          func(*account.Config)
-	bypass        bool // the Authenticator's bypass hook answers true
-	allowAll      bool // Config.Allow passes every principal on every scope
-	defaultAllow  bool // Config.Allow is nil
-	defaultLogger bool // Config.Logger is nil
-	forwarded     bool // the client resolver takes X-Forwarded-For from any peer
+	bypass        bool                   // the Authenticator's bypass hook answers true
+	defaultLogger bool                   // Config.Logger is nil
+	forwarded     bool                   // the client resolver takes X-Forwarded-For from any peer
+	maxHolds      int                    // access.Config.MaxHolds
+	store         accesstest.DirectStore // nil for a MemStore
 }
 
 // audited is one event Config.Audit received, with the request it was
@@ -86,8 +83,9 @@ type served struct {
 	accessOK bool
 }
 
-// fixture is an account service over a MemStore holding alice, an admin,
-// and bob, a user, with a session of each kind and keys of each scope set,
+// fixture is an account service over a MemStore holding alice, the owner,
+// and bob, who has read, with a session of each kind and keys of each set of
+// rights,
 // and a Guard over it serving fixtureTable.
 type fixture struct {
 	store     accesstest.DirectStore
@@ -110,9 +108,12 @@ type fixture struct {
 func newFixture(t *testing.T, s setup) *fixture {
 	t.Helper()
 	ctx := t.Context()
-	f := &fixture{store: accesstest.Direct(accesstest.NewMemStore()), logs: &syncBuffer{}, tokens: map[string]string{}, sessions: map[string]string{}, keys: map[string]int64{}}
-	alice := &access.User{Username: "alice", Role: access.RoleAdmin, Enabled: true}
-	bob := &access.User{Username: "bob", Role: access.RoleUser, Enabled: true}
+	if s.store == nil {
+		s.store = accesstest.Direct(accesstest.NewMemStore())
+	}
+	f := &fixture{store: s.store, logs: &syncBuffer{}, tokens: map[string]string{}, sessions: map[string]string{}, keys: map[string]int64{}}
+	alice := &access.User{Username: "alice", Owner: true, Enabled: true}
+	bob := &access.User{Username: "bob", Rights: []string{rightRead}, Enabled: true}
 	for _, u := range []*access.User{alice, bob} {
 		if err := f.store.CreateUser(ctx, u); err != nil {
 			t.Fatal(err)
@@ -125,12 +126,12 @@ func newFixture(t *testing.T, s setup) *fixture {
 	f.addSession(t, "admin stepped", f.alice, now.Add(-time.Hour), now)
 	f.addSession(t, "user", f.bob, now, time.Time{})
 	f.addSession(t, "user stale", f.bob, now.Add(-time.Hour), time.Time{})
-	f.addKey(t, "key read", scopeRead)
-	f.addKey(t, "key all", scopeRead, scopeWrite, scopeAdmin)
+	f.addKey(t, "key read", rightRead)
+	f.addKey(t, "key all", rightRead, rightWrite, rightAdmin, access.RightUsers, access.RightAPIKeys)
 	f.addKey(t, "key none")
-	f.addKeyOf(t, f.bob, "user key all", scopeRead, scopeWrite, scopeAdmin)
+	f.addKeyOf(t, f.bob, "user key all", rightRead, rightWrite, rightAdmin)
 	logger := slog.New(slog.NewTextHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	cfg := access.Config{Verifier: agentVerifier{}, Logger: logger, Cookie: access.CookieConfig{Name: "accesswire_session"}}
+	cfg := access.Config{Verifier: agentVerifier{}, MaxHolds: s.maxHolds, Logger: logger, Cookie: access.CookieConfig{Name: "accesswire_session"}}
 	if s.bypass {
 		cfg.Bypass = func() bool { return true }
 	}
@@ -142,13 +143,7 @@ func newFixture(t *testing.T, s setup) *fixture {
 		t.Fatal(err)
 	}
 	f.accounts = newService(t, f.store, f.authn, s.rules, s.edit, logger)
-	gcfg := accesswire.Config{Accounts: f.accounts, Allow: appAllow, Audit: f.recordAudit, Logger: logger, Scopes: []string{scopeWrite, scopeRead, scopeAdmin}}
-	switch {
-	case s.allowAll:
-		gcfg.Allow = func(access.Principal, string) bool { return true }
-	case s.defaultAllow:
-		gcfg.Allow = nil
-	}
+	gcfg := accesswire.Config{Accounts: f.accounts, Audit: f.recordAudit, Logger: logger}
 	if s.defaultLogger {
 		gcfg.Logger = nil
 	}
@@ -176,8 +171,8 @@ func newService(t *testing.T, store accesstest.DirectStore, authn *access.Authen
 		rules = func() account.Rules { return account.Rules{} }
 	}
 	cfg := account.Config{
-		Store: store, Policy: account.RolePolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
-		Rules: rules, Logger: logger, FailureKey: []byte("wire-test-failure-key-32-bytes!!"),
+		Store: store, Policy: account.RightsPolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
+		Rules: rules, Logger: logger, Rights: fixtureRights, FailureKey: []byte("wire-test-failure-key-32-bytes!!"),
 	}
 	if edit != nil {
 		edit(&cfg)
@@ -204,29 +199,29 @@ func (f *fixture) addSession(t *testing.T, name string, user int64, authTime, st
 	f.tokens[name], f.sessions[name] = token.Reveal(), id
 }
 
-// addKey stores alice's key holding scopes.
-func (f *fixture) addKey(t *testing.T, name string, scopes ...string) {
+// addKey stores alice's key with rights.
+func (f *fixture) addKey(t *testing.T, name string, rights ...string) {
 	t.Helper()
-	f.addKeyOf(t, f.alice, name, scopes...)
+	f.addKeyOf(t, f.alice, name, rights...)
 }
 
-func (f *fixture) addKeyOf(t *testing.T, user int64, name string, scopes ...string) {
+func (f *fixture) addKeyOf(t *testing.T, user int64, name string, rights ...string) {
 	t.Helper()
 	g, err := access.GenerateAPIKey("ak_")
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := &access.Key{UserID: user, Label: name, Scopes: scopes, KeyHash: g.Hash, KeyPrefix: g.DisplayPrefix, KeySuffix: g.DisplaySuffix, CreatedAt: time.Now()}
+	k := &access.Key{UserID: user, Label: name, Rights: rights, KeyHash: g.Hash, KeyPrefix: g.DisplayPrefix, KeySuffix: g.DisplaySuffix, CreatedAt: time.Now()}
 	if err := f.store.CreateAPIKey(t.Context(), k); err != nil {
 		t.Fatal(err)
 	}
 	f.tokens[name], f.keys[name] = g.Plaintext.Reveal(), k.ID
 }
 
-// addRotatedKey stores alice's key holding scopes inside a rotation's
+// addRotatedKey stores alice's key with rights inside a rotation's
 // overlap: its current secret never used, and its previous secret, the
 // credential "<name> previous", verifying for another hour.
-func (f *fixture) addRotatedKey(t *testing.T, name string, scopes ...string) {
+func (f *fixture) addRotatedKey(t *testing.T, name string, rights ...string) {
 	t.Helper()
 	var g [2]access.GeneratedKey
 	for i := range g {
@@ -237,7 +232,7 @@ func (f *fixture) addRotatedKey(t *testing.T, name string, scopes ...string) {
 	}
 	now := time.Now()
 	k := &access.Key{
-		UserID: f.alice, Label: name, Scopes: scopes, KeyHash: g[0].Hash, KeyPrefix: g[0].DisplayPrefix, KeySuffix: g[0].DisplaySuffix,
+		UserID: f.alice, Label: name, Rights: rights, KeyHash: g[0].Hash, KeyPrefix: g[0].DisplayPrefix, KeySuffix: g[0].DisplaySuffix,
 		CreatedAt: now.Add(-time.Hour), PreviousHash: g[1].Hash, PreviousUntil: now.Add(time.Hour),
 	}
 	if err := f.store.CreateAPIKey(t.Context(), k); err != nil {
@@ -361,17 +356,17 @@ var rows = []row{
 	{"me.passive", "/me/passive", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, Passive: true}},
 	{"me.keyed", "/me/keyed", httpwire.Access{Class: httpwire.Session, Schemes: keyOnly}},
 	{"security.get", "/security", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, PersonOnly: true}},
-	{"roles.get", "/roles", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, PersonOnly: true, Scope: scopeAdmin}},
+	{"roles.get", "/roles", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, PersonOnly: true, Scope: rightAdmin}},
 	{"feed.get", "/feed", httpwire.Access{Class: httpwire.Key, Schemes: keyOnly}},
 	{"feed.recent", "/feed/recent", httpwire.Access{Class: httpwire.Key, Schemes: keyOnly, RecentAuth: httpwire.RecentStepUp}},
 	{"feed.cookie", "/feed/cookie", httpwire.Access{Class: httpwire.Key, Schemes: sessionOnly}},
-	{"exports.get", "/exports", httpwire.Access{Class: httpwire.Key, Schemes: keyOnly, Scope: scopeWrite}},
-	{"exports.cookie", "/exports/cookie", httpwire.Access{Class: httpwire.Key, Schemes: sessionOnly, Scope: scopeWrite}},
-	{"items.get", "/items", httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: scopeRead}},
-	{"items.admin", "/items/admin", httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: scopeAdmin}},
-	{"keys.permit", "/keys/permit", httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: scopeAdmin, RecentAuth: httpwire.RecentStepUp}},
-	{"jobs.get", "/jobs", httpwire.Access{Class: httpwire.Scoped, Schemes: keyOnly, Scope: scopeWrite}},
-	{"drafts.get", "/drafts", httpwire.Access{Class: httpwire.Scoped, Schemes: sessionOnly, Scope: scopeWrite}},
+	{"exports.get", "/exports", httpwire.Access{Class: httpwire.Key, Schemes: keyOnly, Scope: rightWrite}},
+	{"exports.cookie", "/exports/cookie", httpwire.Access{Class: httpwire.Key, Schemes: sessionOnly, Scope: rightWrite}},
+	{"items.get", "/items", httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: rightRead}},
+	{"items.admin", "/items/admin", httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: rightAdmin}},
+	{"keys.permit", "/keys/permit", httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: rightAdmin, RecentAuth: httpwire.RecentStepUp}},
+	{"jobs.get", "/jobs", httpwire.Access{Class: httpwire.Scoped, Schemes: keyOnly, Scope: rightWrite}},
+	{"drafts.get", "/drafts", httpwire.Access{Class: httpwire.Scoped, Schemes: sessionOnly, Scope: rightWrite}},
 }
 
 // serve builds the API of rows with the fixture's Guard, each handler
@@ -411,8 +406,8 @@ func (f *fixture) handler(name string) httpwire.Handler[httpwire.None, httpwire.
 		first, ok := accesswire.Principal(ctx)
 		if ok {
 			first.User.Username += "!"
-			if len(first.Scopes) > 0 {
-				first.Scopes[0] = "changed"
+			if len(first.Rights) > 0 {
+				first.Rights[0] = "changed"
 			}
 		}
 		again, _ := accesswire.Principal(ctx)
@@ -471,6 +466,13 @@ func (b *syncBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.String()
+}
+
+// refusals are the lines the guard wrote on a call that holds its connection.
+func (b *syncBuffer) refusals() []string {
+	return slices.DeleteFunc(strings.Split(b.String(), "\n"), func(l string) bool {
+		return !strings.Contains(l, "holds its connection was refused")
+	})
 }
 
 func (b *syncBuffer) contains(s string) bool { return strings.Contains(b.String(), s) }

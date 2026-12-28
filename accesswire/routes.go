@@ -163,8 +163,16 @@ func endpoint(d *accesshttp.Descriptor, prefix string) httpwire.Endpoint {
 	if d.Array {
 		ep.Response = reflect.SliceOf(d.Response)
 	}
-	if len(d.RequestHeaders) > 0 {
+	if t := responses[d.Response]; t != nil {
+		ep.Response = t
+	}
+	switch ceremony := len(d.RequestHeaders) > 0; {
+	case ceremony && d.TrustsDevice:
+		ep.Headers = reflect.TypeFor[ceremonyTrustHeaders]()
+	case ceremony:
 		ep.Headers = reflect.TypeFor[ceremonyHeaders]()
+	case d.TrustsDevice:
+		ep.Headers = reflect.TypeFor[trustHeaders]()
 	}
 	for _, p := range d.Params {
 		ep.Params = reflect.TypeFor[hexParams]()
@@ -184,9 +192,9 @@ func endpoint(d *accesshttp.Descriptor, prefix string) httpwire.Endpoint {
 }
 
 // secretMembers are the members of an answer that hold a secret nothing answers
-// again: a recovery code, an API key, an invite's token and an authenticator
-// app's address.
-var secretMembers = map[string]bool{"recovery_code": true, "key": true, "token": true, "uri": true}
+// again: a recovery code, an API key, an invite's token, an authenticator app's
+// address and a temporary password.
+var secretMembers = map[string]bool{"recovery_code": true, "key": true, "token": true, "uri": true, "temporary_password": true}
 
 // shownOnce reports whether an answer of type t can hold one of secretMembers
 // as a text.
@@ -236,11 +244,11 @@ func rowAccess(d *accesshttp.Descriptor) httpwire.Access {
 		return httpwire.Access{Class: httpwire.Public}
 	case accesshttp.ClassRecentAuth:
 		a.RecentAuth = httpwire.RecentStepUp
-	case accesshttp.ClassKeyPermission:
+	case accesshttp.ClassRecentOrKeyRight:
 		a.RecentAuth = httpwire.RecentStepUp
 		fallthrough
-	case accesshttp.ClassKeyScope:
-		a.Class, a.Scope = httpwire.Scoped, d.Scope
+	case accesshttp.ClassKeyRight:
+		a.Class, a.Scope = httpwire.Scoped, d.Right
 		a.Schemes = append(a.Schemes, SchemeKey)
 	default:
 	}

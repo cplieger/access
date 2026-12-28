@@ -29,10 +29,10 @@ go get github.com/cplieger/access/accesswire@latest
 
 ## Usage
 
-`accounts` is your `account.Service`, `notify` is a scope one of your rows names, and `areas`, `endpoints`, `bindings`, `openapiJSON` and `keyRate` are your table's area descriptions, rows, handlers, document and key-rate limiter.
+`accounts` is your `account.Service`, whose list of rights has every name your rows ask for in their `Scope`, and `areas`, `endpoints`, `bindings`, `openapiJSON` and `keyRate` are your table's area descriptions, rows, handlers, document and key-rate limiter.
 
 ```go
-guard, err := accesswire.New(accesswire.Config{Accounts: accounts, Scopes: []string{"notify"}})
+guard, err := accesswire.New(accesswire.Config{Accounts: accounts})
 if err != nil {
 	return err
 }
@@ -48,10 +48,10 @@ api, err := httpwire.New(table, bindings,
 
 `ExampleNew` in `example_test.go` runs this over a test account service, and `go test` keeps it true. Pass your own catalog entries to `httpwire.NewCatalog` after `accesswire.Specs()`. Serve `api` behind httpserver's `HTTPSGate`, whose `GateConfig.CredentialNames` is built from `table.CredentialNames()` merged with your own names.
 
-In a test, `accesswiretest.Guard(t, "notify")` is a guard over fixture accounts, `accesswiretest.Credentials(t, "notify")` presents each of them, and `accesswiretest.Expect` is the code the guard answers each one on a row. httpwire's access matrix serves every row of your table as each credential and holds each answer to `Expect`:
+In a test, `rights` is your app's list, `accesswiretest.Guard(t, rights)` is a guard over fixture accounts, `accesswiretest.Credentials(t, rights)` presents each of them, and `accesswiretest.Expect` is the code the guard answers each one on a row. httpwire's access matrix serves every row of your table as each credential and holds each answer to `Expect`:
 
 ```go
-httpwiretest.AccessMatrix(t, table, accesswiretest.Guard(t, "notify"), accesswiretest.Credentials(t, "notify"), accesswiretest.Expect,
+httpwiretest.AccessMatrix(t, table, accesswiretest.Guard(t, rights), accesswiretest.Credentials(t, rights), accesswiretest.Expect,
 	httpwire.WithSchema(openapiJSON), httpwire.WithKeyRate(keyRate),
 	httpwire.WithCursorOwner(func(p httpwire.Principal) string { return cmp.Or(p.Hint(), p.Credential()) }))
 ```

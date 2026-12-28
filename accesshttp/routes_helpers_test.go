@@ -498,7 +498,7 @@ func (e *env) requireLoggedIn(t testing.TB, w *httptest.ResponseRecorder, name s
 func (e *env) checkSignedIn(t testing.TB, w *httptest.ResponseRecorder, resp *SignedInResponse, name string) *http.Cookie {
 	t.Helper()
 	u := e.user(t, name)
-	want := AccountView{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Rights: personRights(e.svc.Rights(), u), OIDCLinked: !u.OIDC.IsZero(), Owner: u.Owner}
+	want := AccountView{ID: Number(u.ID), Username: u.Username, DisplayName: u.DisplayName, Rights: personRights(e.svc.Rights(), u), OIDCLinked: !u.OIDC.IsZero(), Owner: u.Owner}
 	got := resp.User
 	if !got.CreatedAt.Equal(u.CreatedAt) {
 		t.Errorf("user created_at %v, want the stored %v", got.CreatedAt, u.CreatedAt)
