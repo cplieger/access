@@ -237,6 +237,39 @@ func TestATemporaryPasswordWorksWhileItsGiverMayGiveIt(t *testing.T) {
 	}
 }
 
+// Whoever knows a temporary password has nothing once its holder was switched
+// off and on again, unless the server gave it.
+func TestATemporaryPasswordEndsWithADisable(t *testing.T) {
+	t.Parallel()
+	for _, server := range []bool{false, true} {
+		t.Run(map[bool]string{false: "an_admins", true: "the_servers"}[server], func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, account.Rules{}, pwOptions{})
+			root := passwordOwner(t, f.pwFixture, "root@home")
+			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+			owner := f.sessionPrincipal(t, root, time.Now())
+			iss, err := f.svc.GiveTemporaryPassword(t.Context(), owner, alice.ID, false)
+			if server {
+				iss, err = f.svc.SetTemporaryPassword(t.Context(), socket, alice.ID, account.TemporaryPasswordOptions{})
+			}
+			if err != nil {
+				t.Fatalf("the temporary password: %v", err)
+			}
+			for _, enabled := range []bool{false, true} {
+				if _, err := f.svc.UpdateUser(t.Context(), owner, alice.ID, account.UserChange{Enabled: &enabled}); err != nil {
+					t.Fatalf("UpdateUser: %v", err)
+				}
+			}
+			if _, err := f.step1(t.Context(), clientAt(1), "alice@home", iss.Password.Reveal()); (err == nil) != server {
+				t.Errorf("it afterwards = %v, want it to work: %t", err, server)
+			}
+			if evs := eventsOf(f.events, account.EventTemporaryPasswordWithdrawn); (len(evs) == 0) != server {
+				t.Errorf("withdrawn events = %+v, want one: %t", evs, !server)
+			}
+		})
+	}
+}
+
 // An owner is never helped by an admin's temporary password, so somebody whose
 // only way in it is cannot become one.
 func TestATemporaryPasswordOfAnAdminMakesNoOwner(t *testing.T) {
