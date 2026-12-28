@@ -386,9 +386,7 @@ func (s *Service) endForbiddenSessions(ctx context.Context, tx Tx, u *access.Use
 		}
 		ended = append(ended, sessions[i].ID)
 	}
-	if len(ended) == 0 {
-		return nil, nil
-	}
+	// Without a session too: whoever knew the methods may have signed out.
 	return ended, s.endGrantsIn(ctx, tx, u)
 }
 

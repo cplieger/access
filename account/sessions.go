@@ -108,7 +108,7 @@ func (s *Service) RevokeOtherSessions(ctx context.Context, p access.Principal) e
 		return authErr
 	}
 	return s.change(ctx, by(As(p)).within(s.recentAuth, r), func(tx Tx, j *journal) error {
-		if ended, err := s.endOtherSessionsIn(ctx, tx, j, p); err != nil || ended == 0 {
+		if err := s.endOtherSessionsIn(ctx, tx, j, p); err != nil {
 			return err
 		}
 		return s.endOwnGrantsIn(ctx, tx, p.User.ID)
@@ -116,14 +116,14 @@ func (s *Service) RevokeOtherSessions(ctx context.Context, p access.Principal) e
 }
 
 // endOtherSessionsIn deletes every session of p's user but p's own inside
-// tx, journalling the ended IDs, and returns how many there were.
-func (s *Service) endOtherSessionsIn(ctx context.Context, tx Tx, j *journal, p access.Principal) (int, error) {
+// tx, journalling the ended IDs.
+func (s *Service) endOtherSessionsIn(ctx context.Context, tx Tx, j *journal, p access.Principal) error {
 	revoked, err := tx.DeleteUserSessions(ctx, p.User.ID, p.SessionID)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	s.addRevoked(j, p.User.ID, revoked, eventActor(As(p)))
-	return len(revoked), nil
+	return nil
 }
 
 // endOthersIn is a factor removal's end of the user's other sessions: it
@@ -135,8 +135,7 @@ func (s *Service) endOthersIn(ctx context.Context, tx Tx, j *journal, p access.P
 	if err := tx.UpdateUser(ctx, u); err != nil {
 		return err
 	}
-	_, err := s.endOtherSessionsIn(ctx, tx, j, p)
-	return err
+	return s.endOtherSessionsIn(ctx, tx, j, p)
 }
 
 // Logout ends the session whose token hashes to tokenHash. It is

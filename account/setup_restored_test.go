@@ -24,7 +24,7 @@ func TestSetupOfARestoredApp(t *testing.T) {
 			mem := accesstest.Direct(accesstest.NewMemStore())
 			people := map[string]*access.User{}
 			for _, u := range []access.User{
-				{Username: "alice@home", DisplayName: "Alice", OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "a"}},
+				{Username: "alice@home", DisplayName: "Alice", OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "a"}, RecoveryGeneration: 3, GrantGeneration: 5},
 				{Username: "bob@home", WaitingApproval: true},
 				{Username: "off@home"},
 			} {
@@ -79,6 +79,9 @@ func TestSetupOfARestoredApp(t *testing.T) {
 			}
 			if was := people[tc.as]; tc.again && (was == nil || owner.ID != was.ID) {
 				t.Errorf("the owner's number = %d, want the one of the backup, %+v", owner.ID, was)
+			}
+			if tc.again && (owner.RecoveryGeneration <= 3 || owner.GrantGeneration <= 5) {
+				t.Errorf("the owner's generations = %d, %d; want both above the stored 3 and 5, or what alice gave counts again", owner.RecoveryGeneration, owner.GrantGeneration)
 			}
 			_, key, keyErr := mem.APIKeyByHash(t.Context(), stale)
 			_, app, appErr := mem.TOTPByUserID(t.Context(), alice)
