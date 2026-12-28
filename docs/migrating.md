@@ -4,14 +4,6 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
-## An app's document and client can hold access's calls
-
-wiregen writes an app's OpenAPI document and browser client from its table. It refused a table with the routes of `access/accesswire`, since access's numbers did not say how large they get. Nothing changes in what a route sends or takes.
-
-- The IDs in `accesshttp`'s views are an `accesshttp.Number`, and what is counted is an `accesshttp.Count`. Both are an `int64`: where your Go code or a test reads one, write `int64(view.ID)`. Where it fills `Hours` or `ExpiresInDays` from a variable, write `accesshttp.Count(n)`.
-- `PublicKeyAlgorithm` and `CredentialParameter.Alg` are an `int32`, as WebAuthn says.
-- Take it with the version of `access/accesswire` that stands on it, and with wiregen v3.0.0-dev.99. You register none of access's types.
-
 ## access/accesswire ends a long call with the sign-in that opened it
 
 A `Held` or `Stream` row of an app's table now runs under a hold the guard makes, unless it is `Public`. Its context ends when the session or key ends, when the user is disabled, and when the rights change. A step-up and a new password end it too.
@@ -32,6 +24,14 @@ A row's `Scope` is the name of one of your [rights](configuration.md#rights), an
 - `Guard.Shapes` and `Guard.Admits` are gone, since httpwire asks for neither.
 - The rows `auth.rights` and `auth.users.temporary_password` are new. Put each into `Mount` or `Skip` of access's own routes, or your app stops at the start.
 - It stands on httpwire v1.0.0-dev.115. [Its steps](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) are yours too: an address of your table has no version segment such as `v1`, and each `DELETE` under `If-Match` names its `Gone`.
+
+## An app's document and client can hold access's calls
+
+wiregen writes an app's OpenAPI document and browser client from its table. It refused a table with the routes of `access/accesswire`, since access's numbers did not say how large they get. Nothing changes in what a route sends or takes.
+
+- The IDs in `accesshttp`'s views are an `accesshttp.Number`, and what is counted is an `accesshttp.Count`. Both are an `int64`: where your Go code or a test reads one, write `int64(view.ID)`. Where it fills `Hours` or `ExpiresInDays` from a variable, write `accesshttp.Count(n)`.
+- `PublicKeyAlgorithm` and `CredentialParameter.Alg` are an `int32`, as WebAuthn says.
+- Take it with the version of `access/accesswire` that stands on it, and with wiregen v3.0.0-dev.99. You register none of access's types.
 
 ## A ready store in an SQLite file
 
