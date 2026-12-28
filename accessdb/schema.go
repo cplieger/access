@@ -17,6 +17,7 @@ create table access_users(
 	password            text,
 	passkey_handle      blob unique,
 	recovery_generation integer,
+	grant_generation    integer,
 	enabled             integer not null,
 	owner               integer not null,
 	waiting             integer not null,
@@ -215,7 +216,7 @@ func Part() sqlitestore.Part {
 			"access_attributions", "access_log", "access_log_classes",
 		},
 		Secret: []string{
-			"access_users.password", "access_users.passkey_handle", "access_users.recovery_generation",
+			"access_users.password", "access_users.passkey_handle", "access_users.recovery_generation", "access_users.grant_generation",
 			"access_users.created_at", "access_users.updated_at",
 		},
 		Restored: restored,

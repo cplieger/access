@@ -65,7 +65,13 @@ type User struct {
 	// A device cookie seals it, so each raise also makes every browser a new
 	// one for binding a first second factor. A store keeps it as written.
 	RecoveryGeneration uint64 `json:"-"`
-	Enabled            bool   `json:"-"`
+	// GrantGeneration is raised with RecoveryGeneration and by every other
+	// change that may take the account back from somebody: an end of other
+	// sessions, a recovery code used, a password or a single sign-on link
+	// removed. A temporary password this user gave ends with it
+	// ([TemporaryPassword.GivenUnder]). A store keeps it as written.
+	GrantGeneration uint64 `json:"-"`
+	Enabled         bool   `json:"-"`
 	// Owner marks a break-glass account; an owner has every right.
 	Owner bool `json:"-"`
 	// WaitingApproval marks a registration an admin has not approved yet;
@@ -523,9 +529,7 @@ type TemporaryPassword struct {
 	// GivenBy is the user who gave it in the app, and 0 for the server's own.
 	// It works only while that user may still give UserID one.
 	GivenBy int64
-	// GivenUnder is that user's RecoveryGeneration at the time. A disable, a
-	// new password and whatever else may take the account back from somebody
-	// raise it, and end what was given from it.
+	// GivenUnder is that user's [User.GrantGeneration] at the time.
 	GivenUnder uint64
 	Dormant    bool
 }

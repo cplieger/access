@@ -153,7 +153,7 @@ func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, r opRules
 	now := s.stamp()
 	rec := access.TemporaryPassword{UserID: target.ID, Hash: iss.hash, CreatedAt: now, ExpiresAt: now.Add(iss.ttl), Dormant: dormant}
 	if giver, ok := a.user(); ok {
-		rec.GivenBy, rec.GivenUnder = giver.ID, giver.RecoveryGeneration
+		rec.GivenBy, rec.GivenUnder = giver.ID, giver.GrantGeneration
 	}
 	if err := tx.SetTemporaryPassword(ctx, rec); err != nil {
 		return err

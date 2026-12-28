@@ -20,7 +20,8 @@ import (
 // It works only while p's user could still give it: who may help whom is asked
 // again when it is typed and when the new credential is written
 // (temporaryGivenIn), but not the recent sign-in and not the Policy. It ends
-// for good when p's user is disabled or changes how they sign in. It never
+// for good with whatever may take p's account back from somebody
+// (access.User.GrantGeneration). It never
 // links an account to single sign-on.
 //
 // The issue is SetTemporaryPassword's: the second factor stays and is asked,
@@ -103,7 +104,7 @@ func (s *Service) temporaryGivenIn(ctx context.Context, tx Tx, from given, u *ac
 	switch {
 	case err != nil:
 		return false, err
-	case !found || !g.Enabled || g.RecoveryGeneration != from.under || !s.manages(g) || u.Owner || !g.Owner && s.manages(u):
+	case !found || !g.Enabled || g.GrantGeneration != from.under || !s.manages(g) || u.Owner || !g.Owner && s.manages(u):
 		return false, nil
 	}
 	return !slices.ContainsFunc(s.counted(u).Rights, func(right string) bool { return !g.May(right) }), nil
