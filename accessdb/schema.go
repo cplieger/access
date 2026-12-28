@@ -116,12 +116,13 @@ create table access_recovery_codes(
 ) strict;
 
 create table access_temporary_passwords(
-	user_id    integer primary key references access_users(id) on delete cascade,
-	hash       text not null,
-	given_by   integer not null,
-	dormant    integer not null,
-	created_at integer,
-	expires_at integer
+	user_id     integer primary key references access_users(id) on delete cascade,
+	hash        text not null,
+	given_by    integer not null,
+	given_under integer not null,
+	dormant     integer not null,
+	created_at  integer,
+	expires_at  integer
 ) strict;
 
 create table access_settings(
