@@ -4,6 +4,12 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Setup after a restored backup, and how far the log has come
+
+Setup also runs while a store holds users and none of them is enabled, as a backup leaves them that was restored into a new app. It then asks for a setup token whatever `Rules.SetupTokenRequired` says, and the owner who is set up under an address of the backup gets that person's number back. The event kind `accounts_restored` is new.
+
+**A store of your own:** delete `CreateInitialUser` from its `Tx`. Setup reads and creates in one `Update`, so the method is gone from `account.Tx` and from the contract. `LogHead` is new in the contract: how far the log has come, and whose accounts they are ([The security log](storage.md#the-security-log)).
+
 ## An admin gives a temporary password in the app
 
 `Service.GiveTemporaryPassword`, `authAdminTemporaryPassword` and `adminTemporaryPassword(id)` in the browser client are new: an admin helps somebody who forgot their password without a command on the server ([The temporary password](totp.md#the-temporary-password)). Put a button beside each user in your list, and show the password once with the words "Hand it to them in person or by phone". Ask for a recent sign-in as `authKeyCreate` does. A `Policy` of your own decides `OpGiveTemporaryPassword`; one that refuses what it does not know refuses it.
@@ -100,7 +106,7 @@ The module has the name of what it brings: access's rules on the rows of an http
 
 `account.Store` has one more method, `View(ctx, fn func(tx account.Tx) error) error`. Everything `account` reads outside an `Update` goes through it now, so records it reads together never mix two saves. The `Authenticator` reads and writes through `account.AuthStore`, each call in a `View` or an `Update` of its own.
 
-- A store of your own implements `View`: one read-only transaction over the last committed state. [Rule 28](storage.md#the-contract-rules) says how on SQLite, PostgreSQL and bbolt. A write inside it fails and changes nothing, and `errors.Is` finds the callback's error in the one `View` returns. `accesstest.StoreContract` checks it as rule 28.
+- A store of your own implements `View`: one read-only transaction over the last committed state. [Rule 28](storage.md#the-contract-rules) says how on SQLite and PostgreSQL. A write inside it fails and changes nothing, and `errors.Is` finds the callback's error in the one `View` returns. `accesstest.StoreContract` checks it as rule 28.
 - `Rules.MethodUsable` gets that `View`'s `tx` where it got the store itself.
 - `account.Store` is now `Update`, `View` and the three cleanups of `Sweeper`. A store of your own keeps each other function once, on the `tx` its `Update` and `View` hand out, and deletes the direct copy.
 - Pass `account.AuthStore(store)` to `access.New`. A session's last activity and a key's last use are then written in an `Update`, so they wait in the same queue as every other save.
@@ -489,7 +495,7 @@ Every verification now derives at `HasherConfig.Params` and then at each set in 
 
 ### 40. Keep your store's failure-record write-backs serialisable
 
-`accesstest.StoreContract` has a new case, `rule_05_update/failure_write_back`. An `Update` that reads a failure record and writes it back must never undo a write or a delete that committed after its read, from another `Update` or a single call; the case checks both, each both ways. A masked sign-in writes its record back that way while a new password deletes it. [The transaction boundary](storage.md#the-transaction-boundary) already asked for this, and a store with one writer at a time, such as bbolt's `Update` or `Batch`, meets it. A store fails the case when it runs each `Update` on the state at its start and publishes over writes committed since, or when its single-call failure-record writes skip the writer lock.
+`accesstest.StoreContract` has a new case, `rule_05_update/failure_write_back`. An `Update` that reads a failure record and writes it back must never undo a write or a delete that committed after its read, from another `Update` or a single call; the case checks both, each both ways. A masked sign-in writes its record back that way while a new password deletes it. [The transaction boundary](storage.md#the-transaction-boundary) already asked for this, and a store with one writer at a time, such as SQLite, meets it. A store fails the case when it runs each `Update` on the state at its start and publishes over writes committed since, or when its single-call failure-record writes skip the writer lock.
 
 ### 41. Keep the failure record's `Revision`
 

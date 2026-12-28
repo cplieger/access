@@ -466,17 +466,21 @@ func (s *Service) newOIDCUser(username string, rights []string, id access.OIDCId
 }
 
 // provisionGate is provisioning's checks on the rows tx reads, as a
-// refusal: some user exists, so the first account always comes through
-// setup, and one of given, what the rules give the account, is in the app's
+// refusal: the app is set up (toSetUp), so the first account always comes
+// through setup, and one of given, what the rules give the account, is in the app's
 // list (else ErrProvisioningDisabled), then the Policy allows OpCreateUser
 // of those from the zero Actor with ViaProvisioning. err is a store error.
 func (s *Service) provisionGate(ctx context.Context, tx Tx, given []string) (refusal, err error) {
-	users, err := tx.ListUsers(ctx)
-	switch {
-	case err != nil:
+	open, err := s.toSetUp(ctx, tx)
+	if err != nil {
 		return nil, err
-	case len(users) == 0, s.noneLeft(given):
+	}
+	if open || s.noneLeft(given) {
 		return ErrProvisioningDisabled, nil
+	}
+	users, err := tx.ListUsers(ctx)
+	if err != nil {
+		return nil, err
 	}
 	return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaProvisioning, Rights: s.orderRights(given), Users: users}), nil
 }

@@ -432,7 +432,6 @@ func txCalls(tx account.Tx, sd *seeded) []namedCall {
 func userCalls(tx account.Tx, sd *seeded) []namedCall {
 	return []namedCall{
 		{func(ctx context.Context) error { return tx.CreateUser(ctx, newUser(fresh("ctx"))) }, "CreateUser"},
-		{func(ctx context.Context) error { return tx.CreateInitialUser(ctx, newUser(fresh("ctx"))) }, "CreateInitialUser"},
 		{func(ctx context.Context) error { _, _, err := tx.UserByID(ctx, sd.user.ID); return err }, "UserByID"},
 		{func(ctx context.Context) error { _, _, err := tx.UserByUsername(ctx, sd.user.Username); return err }, opUserByUsername},
 		{func(ctx context.Context) error {

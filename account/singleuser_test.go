@@ -82,7 +82,7 @@ func TestSingleUserDeclarationReadOnce(t *testing.T) {
 }
 
 // TestNewSingleUserStore: a single-user
-// store with users fits only with exactly one enabled account, an admin;
+// store with an enabled user fits only with exactly one, an admin;
 // otherwise New refuses with one error naming what it found and one
 // repair, matching ErrNoOwner when no enabled account is an admin. A
 // fitting store leaves one owner flag, journalled by "migration".
@@ -104,7 +104,6 @@ func TestNewSingleUserStore(t *testing.T) {
 		{name: "admin_and_user", users: []access.User{admin("a", true), user("u", true)}, found: "2 enabled accounts, one of them an admin"},
 		{name: "two_enabled_users", users: []access.User{user("u", true), user("v", true)}, found: "2 enabled accounts, none of them an admin", noOwner: true},
 		{name: "one_enabled_user", users: []access.User{user("u", true), admin("a", false)}, found: "1 enabled account, none of them an admin", noOwner: true},
-		{name: "all_disabled", users: []access.User{admin("a", false), user("u", false)}, found: "0 enabled accounts, none of them an admin", noOwner: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -263,6 +262,22 @@ func TestServiceOwner(t *testing.T) {
 		}
 		return f, in.User
 	}
+	t.Run("restored", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, options{rules: noSetupToken, edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
+		was := storeUser(t, f.mem, access.User{Username: "old@home", CreatedAt: time.Now()})
+		if u, err := f.svc.Owner(t.Context()); !errors.Is(err, account.ErrNotFound) || u != nil {
+			t.Errorf("Owner of a restored app = %v, %v; want ErrNotFound: setup has not run", u, err)
+		}
+		tok, err := f.svc.IssueSetupToken(t.Context(), account.OutOfBand("cli"), 0)
+		if err != nil {
+			t.Fatalf("IssueSetupToken: %v", err)
+		}
+		in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: tok, Username: "new@home", Password: access.NewSecret(goodPassword)}))
+		if err != nil || in.User.ID != was.ID {
+			t.Errorf("setup under another address = %+v, %v; want the only account's number, %d", in.User, err, was.ID)
+		}
+	})
 	t.Run("edited_to_two_enabled", func(t *testing.T) {
 		t.Parallel()
 		f, _ := setUp(t)

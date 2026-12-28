@@ -47,7 +47,7 @@
 // reads together come from one committed state.
 //
 // The callback uses only its tx. Calling the Store from inside it can
-// deadlock (bbolt's single writer), and account never does. A Tx is not
+// deadlock (SQLite has one writer), and account never does. A Tx is not
 // retained.
 //
 // An app records its own change in the log by calling [Service.AppendLog]
@@ -75,7 +75,7 @@
 //     PreviousHash sharing one index (rule 23); session hash and session
 //     ID; token hash and token ID. Two hashes are the same key exactly when
 //     Hash.Equal holds, and a hash read back is Equal to the one written.
-//  5. Atomicity. RotateSession, ConsumeOneTimeToken and CreateInitialUser
+//  5. Atomicity. RotateSession and ConsumeOneTimeToken
 //     are each linearisable: concurrent calls on the same key give exactly
 //     one success. CreatePasskey's uniqueness holds under concurrent
 //     inserts. DeleteUser's cascade (sessions, passkeys, keys, the user's
@@ -88,8 +88,8 @@
 //     concurrent Updates are serialisable, also when the store groups them
 //     into one commit; a read inside the callback sees the callback's own
 //     earlier writes. A callback the store re-runs leaves only its last
-//     run's writes. A store with a durable medium groups concurrently
-//     pending Updates into shared durable commits.
+//     run's writes. A store may group concurrently pending Updates into one
+//     durable commit.
 //  6. Scoping. User-scoped operations affect nothing when the user does
 //     not match, and they report [ErrNotFound] as for an absent row, so
 //     there is no ownership oracle. The operations: DeletePasskey,
@@ -120,8 +120,7 @@
 //     confirms durability (a file store whose directory sync fails after its
 //     rename) therefore returns an error there; how that store then stays
 //     consistent, for example by fencing writes until a durable rewrite, is
-//     its own business. bbolt's db.Update reports durability with its
-//     commit.
+//     its own business.
 //  11. Time. Stored time.Time values round-trip to at least millisecond
 //     precision, and a zero Session.AuthTime or Session.StepUpTime reads
 //     back zero.
@@ -143,8 +142,7 @@
 //     refs returned are exactly the rows those calls removed; a session
 //     created, rotated or touched concurrently is named only if that call
 //     deleted it. A store whose call can run more than once before it
-//     returns (a grouped commit that re-runs its batch, as bbolt's db.Batch
-//     may) builds the result afresh on each run and returns only the last
+//     returns (a grouped commit that re-runs its batch) builds the result afresh on each run and returns only the last
 //     run's, so a re-run never names a session twice. A call returning
 //     fewer than limit refs left no session ValidateSession refuses at now.
 //     account never passes a limit below 1; a store may refuse one. A call
@@ -173,11 +171,7 @@
 //     Service: two over one store each admit their own.
 //  16. Reads never wait across a write's fsync or rename. A read sees the
 //     last committed state and never blocks on an in-progress Update or
-//     Sweeper write. bbolt's read transactions give this, except that a
-//     commit growing the file past its mapping remaps under db.mmaplock,
-//     which new read transactions wait out (go.etcd.io/bbolt@v1.5.0
-//     db.go:457 and db.go:801); that is file growth, which an attacker
-//     steers only up to rule 15's bound. A file store publishes snapshots
+//     Sweeper write. SQLite in WAL mode gives this. A file store publishes snapshots
 //     through an atomic pointer and holds its writer mutex only among
 //     writers. Without the rule a cheap read stalls during a commit, and
 //     whatever triggers a commit becomes observable.
@@ -193,12 +187,12 @@
 //     key's path ends with its own ID. Key.LineageIDs,
 //     KeyAttribution.KeyLineage and OneTimeToken.IssuedByKey outlive the
 //     keys they name, and account refuses an issuer it cannot find, so a
-//     reused ID would let a later key stand in for a revoked one. bbolt's per-bucket NextSequence keeps the
-//     rule, because the sequence commits with the row and only SetSequence
-//     lowers it; an allocator that takes the highest live ID plus one, or
-//     the lowest free one, breaks it, and such a store keeps a high-water
-//     mark instead, which a delete never lowers and which commits with the
-//     row. Session.ID is the 128-bit hex string account mints.
+//     reused ID would let a later key stand in for a revoked one. An
+//     allocator that takes the highest live ID plus one, or the lowest free
+//     one, breaks the rule. A User.ID or Key.ID drawn at random from the
+//     whole range keeps it, and also after a restore or in a new store; so
+//     does a counter that commits with the row and that a delete never
+//     lowers, such as SQLite's autoincrement. Session.ID is the 128-bit hex string account mints.
 //  18. Context. Every store call, every read, Update and Tx call and the
 //     Authenticator's included, receives the context of the caller it
 //     serves, unchanged except for added values, and a store never detaches
@@ -255,7 +249,7 @@
 //     is not enough: two writers could take 5 and 6 and commit 6 first, and
 //     a reader catching up with AfterSeq = 6 would never see 5. A store
 //     meets the rule by assigning Seq under the lock that orders its commits
-//     (MemStore's writer lock, bbolt's single writer transaction, a
+//     (MemStore's writer lock, SQLite's one write transaction, a
 //     single-writer file store's mutex); a store with concurrent writers
 //     assigns it at commit, in commit order. A Seq is never assigned to two committed
 //     entries, after any prune and across a close and a reopen included,
@@ -273,7 +267,13 @@
 //     class's Evicted in the same Update; Evicted rolls back with that
 //     Update, survives a close and a reopen, and nothing else changes it.
 //     LogStats returns, per class that has ever held an entry, the committed
-//     Count and Evicted, and never waits on a write (rule 16). No other
+//     Count and Evicted, and never waits on a write (rule 16). LogHead
+//     returns, as of one moment and without a wait, the highest Seq ever
+//     assigned, which no prune lowers, and two texts drawn at random when the
+//     accounts are made: the epoch never changes, and a store that puts an
+//     older state of the accounts in place of a newer one keeps that state's
+//     epoch, draws the history again and appends one EventAccountsRestored.
+//     A Seq is compared only with others of its history. No other
 //     SPI method removes or changes an entry: DeleteUser's cascade deletes
 //     none.
 //     A store keeps the log with the durability of its users and keys: a
