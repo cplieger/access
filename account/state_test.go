@@ -80,15 +80,15 @@ func TestStateTransport(t *testing.T) {
 	}{
 		"secure": {
 			config: everything, client: secure,
-			want: account.State{SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true},
+			want: account.State{SetupRequired: true, SetupTokenRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true},
 		},
 		"secure_rule": {
 			config: stateConfig{passkeys: true, rule: true}, client: secure,
-			want: account.State{SetupRequired: true, PasswordLogin: true, Passkeys: true, Secure: true},
+			want: account.State{SetupRequired: true, SetupTokenRequired: true, PasswordLogin: true, Passkeys: true, Secure: true},
 		},
 		"plain_setup_required": {
 			config: everything, client: plain,
-			want: account.State{SetupRequired: true, HTTPSRequired: all, HTTPSOrigin: testHTTPSOrigin, OIDCProvider: "Authelia"},
+			want: account.State{SetupRequired: true, SetupTokenRequired: true, HTTPSRequired: all, HTTPSOrigin: testHTTPSOrigin, OIDCProvider: "Authelia"},
 		},
 		"plain_setup_done": {
 			config: stateConfig{setupDone: true, oidc: true}, client: plain,
@@ -103,7 +103,7 @@ func TestStateTransport(t *testing.T) {
 		},
 		"plain_setup_password_off": {
 			config: stateConfig{noPassword: true}, client: plain,
-			want: account.State{SetupRequired: true, HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup}, HTTPSOrigin: testHTTPSOrigin},
+			want: account.State{SetupRequired: true, SetupTokenRequired: true, HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup}, HTTPSOrigin: testHTTPSOrigin},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

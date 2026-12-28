@@ -33,6 +33,7 @@ Set `Rules.HTTPSOrigin` to the address you want a plain visitor sent to, and lis
 `Service.State(ctx, c)` takes the request's `Client` and answers what the sign-in screen can offer over that transport. `accesshttp` serves it as `authState`'s `StateResponse`:
 
 - `secure` is the request's `Client.Secure`.
+- `setup_required` says that nobody has set the app up, and `setup_token_required` that this client needs the setup token for it ([Local clients](configuration.md#local-clients)).
 - `password_login` and `passkeys` are each offered and admitted over this transport, so both are false over plain HTTP.
 - `oidc_provider` is the single sign-on provider's display name, the mapped `oidc.Config.Name`, present whenever single sign-on is wired and its provider is built, over either transport. It names the provider and does not say single sign-on is offered: the provider button shows only when `oidc_provider` is present and `https_required` does not list `oidc`. When `oidc_provider` is absent, copy says "single sign-on".
 - `https_required` lists what HTTPS would add, from `password`, `setup`, `passkeys` and `oidc` in that order: only a method the app offers, and `setup` only while setup is still required. It is `[]` on a secure request.

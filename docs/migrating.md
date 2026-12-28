@@ -10,13 +10,23 @@ The package `access/accessadmin` has the five commands for the day when nobody c
 
 `Service.FindUser` is new: the user a command on the server names.
 
+## At home the first start needs no code
+
+Somebody who opens a fresh app directly from the home network, by its address in numbers or as `localhost`, sets it up without a setup token, once your app passes the rule. Everybody else needs one, as before ([Local clients](configuration.md#local-clients)).
+
+1. **Pass the rule:** `rules.SetupTokenRequired = account.Locality{Forwarder: check.IsForwarder, Copy: copyFound}.TokenRequired`, with `check` from `httpserver.NewForwarderCheck`. An app beside which other people's programs run, such as agents or jobs, answers true for loopback and for their networks as well. Rule 5.3 of the security standard asks for it now, where it forbade it. A nil rule still asks everybody.
+2. **Delete `Locality.Hosts`.** A name asks for the token at home too.
+3. **`Locality.Copy` is new:** answer true while your app holds nothing a person made and has found a copy of an older one, and when it cannot tell.
+4. **Show the field for the token only when `setup_token_required` of `state()` says so,** and when a setup answers `auth_setup_token_required` all the same: then read the state again and begin anew with the token. `StateResponse` has it, and `account.State` has `SetupTokenRequired`.
+5. **A command that resets the accounts** calls `Service.AccountsReset` on the new store, closes that store, and only then puts it in the old one's place. An update that empties the accounts calls it too. The event kind `accounts_reset` is new.
+
 ## access/accesswire ends a long call with the sign-in that opened it
 
-A `Held` or `Stream` row of an app's table now runs under a hold the guard makes, unless it is `Public`. Its context ends when the session or key ends, when the user is disabled, and when the rights change. A step-up and a new password end it too.
+A `Held`, `Stream` or `Socket` row of an app's table now runs under a hold the guard makes, unless it is `Public`. Its context ends when the session or key ends, when the user is disabled, and when the rights change. A step-up and a new password end it too.
 
-1. Take `Authenticator.Hold` out of the handlers of such rows. A call that is held twice takes two places.
+1. Take `Authenticator.Hold` out of the handlers of such rows, and out of `httpwire.WithHold`. A call that is held twice takes two places. Keep `WithHold` for a `Public` `Held` or `Socket` row, which has nobody to count by.
 2. Serve until the handler's context is done, look at it before each write, and let the client ask again. That answer says whether they are still signed in, not the cause the call ended with.
-3. Set `access.Config.MaxHolds` when one session or key may keep more than 16 calls open at once. The next one gets 503 `accounts_unavailable` with a `Retry-After`.
+3. Set `access.Config.MaxHolds` when one session or key may keep more than 16 calls open at once. The next one gets 429 `held_limit` with a `Retry-After`.
 
 ## access/accesswire asks for the rights of your app
 
@@ -29,7 +39,7 @@ A row's `Scope` is the name of one of your [rights](configuration.md#rights), an
 - The rows that can sign somebody in declare the header `X-Auth-Trusted-Device`, so generate your document and your client again.
 - `Guard.Shapes` and `Guard.Admits` are gone, since httpwire asks for neither.
 - The rows `auth.rights` and `auth.users.temporary_password` are new. Put each into `Mount` or `Skip` of access's own routes, or your app stops at the start.
-- It stands on httpwire v1.0.0-dev.115. [Its steps](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) are yours too: an address of your table has no version segment such as `v1`, and each `DELETE` under `If-Match` names its `Gone`.
+- It stands on httpwire v1.0.0-dev.116. [Its steps](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) are yours too: an address of your table has no version segment such as `v1`, and each `DELETE` under `If-Match` names its `Gone`.
 
 ## An app's document and client can hold access's calls
 

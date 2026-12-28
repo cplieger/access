@@ -53,8 +53,7 @@ func watch(t *testing.T, f *fixture) *watching {
 		}
 		return httpwire.None{}, nil
 	})}, httpwire.WithGuard(f.guard), httpwire.WithSchema([]byte(refusingDoc)), httpwire.WithKeyRate(keyRate),
-		httpwire.WithCursorOwner(func(p httpwire.Principal) string { return p.Credential() }),
-		httpwire.WithHold(func(*http.Request) (func(), *httpwire.Error) { return nil, nil }))
+		httpwire.WithCursorOwner(func(p httpwire.Principal) string { return p.Credential() }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,11 +292,11 @@ func TestHoldTakesAPlace(t *testing.T) {
 	if first == nil {
 		t.Fatalf("the first call = %d %s, want it to run", rec.Code, rec.Body)
 	}
-	if ran, rec, _ := w.open(t, f, credentialNamed("user")); ran != nil || rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" {
-		t.Errorf("a second call with one place taken = %d %s, want 503 and when to try again", rec.Code, rec.Body)
+	if ran, rec, _ := w.open(t, f, credentialNamed("user")); ran != nil || rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), `"held_limit"`) || rec.Header().Get("Retry-After") == "" {
+		t.Errorf("a second call with one place taken = %d %s, want 429 held_limit and when to try again", rec.Code, rec.Body)
 	}
-	if n := strings.Count(f.logs.String(), "code=held_limit"); n != 1 {
-		t.Errorf("the log says %d times that the places are taken, want once: %s", n, f.logs)
+	if refusals := f.logs.refusals(); len(refusals)+len(f.audits) != 0 {
+		t.Errorf("a full place is recorded as a fault: log %q, audit %+v", refusals, f.audits)
 	}
 	w.stop <- struct{}{}
 	<-done

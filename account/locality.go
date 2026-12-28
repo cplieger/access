@@ -4,7 +4,6 @@ import (
 	"context"
 	"net"
 	"net/netip"
-	"slices"
 	"strings"
 
 	"github.com/cplieger/access"
@@ -22,11 +21,16 @@ type Locality struct {
 	// the app can read its routes and interfaces, and it gets the peer with
 	// no zone and unmapped. Nil means it cannot tell, so no client is local.
 	// An app with no forwarder at all passes
-	// func(netip.Addr) bool { return false } and says so in its code.
+	// func(netip.Addr) bool { return false } and says so in its code. An app
+	// that runs other people's programs beside itself answers true for
+	// loopback and for the networks they run in.
 	Forwarder func(netip.Addr) bool
-	// Hosts lists the host names, besides IP literals and "localhost", that
-	// a token-free setup may send as its Host.
-	Hosts []string
+	// Copy reports that the app holds nothing a person made and has found a
+	// copy of an older one, which holds people and their data: then the token
+	// is required at home too. TokenRequired asks it last, of nobody it
+	// refuses anyway, and each time. An app that cannot tell, as after a failed
+	// read, answers true. Nil means the app looks for none.
+	Copy func(context.Context) bool
 }
 
 // Local reports whether c is a local client: c.Direct holds with no valid
@@ -44,35 +48,28 @@ func (l Locality) Local(c access.ClientAddr) bool {
 	return (peer.IsLoopback() || peer.IsPrivate()) && !l.Forwarder(peer)
 }
 
-// TokenRequired requires a setup token unless Local(c.ClientAddr) holds and
+// TokenRequired requires a setup token unless Local(c.ClientAddr) holds,
 // c.Host, with its port removed, ASCII lower-cased and one trailing dot
-// dropped, is an IP literal with no zone, "localhost", or a Hosts entry
-// canonicalised the same way. An empty or unparsable Host requires one.
-// The Host rule closes DNS rebinding: a page that rebinds its own name to
-// the server sends that name from a local peer.
-func (l Locality) TokenRequired(_ context.Context, c Client) bool {
-	if !l.Local(c.ClientAddr) {
-		return true
-	}
-	host, ok := canonicalHost(c.Host)
+// dropped, is an IP literal with no zone or "localhost", and Copy reports
+// none. An empty or unparsable Host requires one. The Host rule closes DNS
+// rebinding: a page that rebinds its own name to the server sends that name
+// from a local peer.
+func (l Locality) TokenRequired(ctx context.Context, c Client) bool {
+	return !l.Local(c.ClientAddr) || !numberOrLocalhost(c.Host) || l.Copy != nil && l.Copy(ctx)
+}
+
+func numberOrLocalhost(host string) bool {
+	name, ok := canonicalHost(host)
 	if !ok {
-		return true
-	}
-	if addr, err := netip.ParseAddr(host); err == nil {
-		return addr.Zone() != ""
-	}
-	if host == "localhost" {
 		return false
 	}
-	return !slices.ContainsFunc(l.Hosts, func(h string) bool {
-		allowed, ok := canonicalHost(h)
-		return ok && allowed == host
-	})
+	addr, err := netip.ParseAddr(name)
+	return err == nil && addr.Zone() == "" || name == "localhost"
 }
 
 // canonicalHost removes host's port (and an IPv6 literal's brackets),
 // lower-cases ASCII and drops one trailing dot. It refuses an empty result
-// and a malformed bracket or port.
+// and a malformed bracket.
 func canonicalHost(host string) (string, bool) {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
