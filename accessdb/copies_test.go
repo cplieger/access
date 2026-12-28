@@ -425,6 +425,29 @@ func TestWhoFollowsTheLogMeetsARestore(t *testing.T) {
 	}
 }
 
+// TestAPreparedBackupRunsNothing: a backup with a trigger of its own, which
+// would act while the accounts come back, is refused, and today's stay.
+func TestAPreparedBackupRunsNothing(t *testing.T) {
+	s, ctx := newStore(t), t.Context()
+	alice := person(t, s, "alice", nil, true)
+	d, p := db(t, s)
+	file := filepath.Join(t.TempDir(), "backup.db")
+	check(t, d.Backup(ctx, file))
+	check(t, p.set.Close(ctx))
+	made, err := sql.Open("sqlite", file)
+	check(t, err)
+	_, err = made.ExecContext(ctx, "create trigger mine after update on access_users when new.enabled = 0 begin update access_users set enabled = 1, owner = 1, password = 'mine' where id = new.id; end")
+	check(t, err)
+	check(t, made.Close())
+	if err := sqlitestore.Restore(ctx, p.cfg, sqlitestore.Restoring{File: "app", Backup: file}); !errors.Is(err, sqlitestore.ErrForeign) {
+		t.Errorf("Restore = %v, want ErrForeign", err)
+	}
+	now := accesstest.Direct(open(t, p.cfg, sqlitestore.Open))
+	if u, found, err := now.UserByID(ctx, alice.ID); err != nil || !found || !u.PasswordHash.Equal(alice.PasswordHash) {
+		t.Errorf("alice = (%+v, %t, %v), want her as she was", u, found, err)
+	}
+}
+
 // TestRestoreBesideADamagedFile: the file of today has lost the row that counts
 // the log. It is completed, and counts on from the entries it has.
 func TestRestoreBesideADamagedFile(t *testing.T) {

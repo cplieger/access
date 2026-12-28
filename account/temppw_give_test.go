@@ -194,6 +194,22 @@ func TestATemporaryPasswordWorksWhileItsGiverMayGiveIt(t *testing.T) {
 		"the_giver_ended_the_other_sessions": {whose: ann, change: func(t *testing.T, f *sfFixture, _ access.Principal, u *access.User) error {
 			return f.svc.RevokeOtherSessions(t.Context(), f.sessionPrincipal(t, u, time.Now()))
 		}},
+		"the_giver_had_no_other_session": {whose: ann, works: true, change: func(t *testing.T, f *sfFixture, _ access.Principal, u *access.User) error {
+			p := f.sessionPrincipal(t, u, time.Now())
+			if err := f.svc.RevokeOtherSessions(t.Context(), p); err != nil { // the session it was given from
+				return err
+			}
+			ann := storedUser(t, f.mem, u.ID)
+			ann.GrantGeneration--
+			if err := f.mem.UpdateUser(t.Context(), ann); err != nil {
+				return err
+			}
+			return f.svc.RevokeOtherSessions(t.Context(), p)
+		}},
+		"the_giver_ended_their_own_session": {whose: ann, works: true, change: func(t *testing.T, f *sfFixture, _ access.Principal, u *access.User) error {
+			p := f.sessionPrincipal(t, u, time.Now())
+			return f.svc.RevokeSession(t.Context(), p, p.SessionID)
+		}},
 		"the_giver_ended_one_session": {whose: ann, change: func(t *testing.T, f *sfFixture, _ access.Principal, u *access.User) error {
 			return f.svc.RevokeSession(t.Context(), f.sessionPrincipal(t, u, time.Now()), f.sessionPrincipal(t, u, time.Now()).SessionID)
 		}},
@@ -263,6 +279,31 @@ func TestATemporaryPasswordWorksWhileItsGiverMayGiveIt(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// An app that moves an admin to single sign-on ends their password sessions,
+// and with them what was given from one.
+func TestATemporaryPasswordEndsWithTheMoveToSingleSignOn(t *testing.T) {
+	t.Parallel()
+	f, _, ann := adminLinkFixture(t, pwOptions{}, nil)
+	storeMode(t, f.mem, account.SSOAlongside)
+	ann.Rights = adminRights
+	if err := f.mem.UpdateUser(t.Context(), ann); err != nil {
+		t.Fatalf("UpdateUser: %v", err)
+	}
+	bob := passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
+	iss, err := f.svc.GiveTemporaryPassword(t.Context(), f.sessionPrincipal(t, ann, time.Now()), bob.ID, false)
+	if err != nil {
+		t.Fatalf("GiveTemporaryPassword: %v", err)
+	}
+	ann = storedUser(t, f.mem, ann.ID)
+	linkIdentity(t, f.mem, ann, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "ann"})
+	if err := f.svc.ApplySSO(t.Context(), socket, account.SSOForLinked); err != nil {
+		t.Fatalf("ApplySSO: %v", err)
+	}
+	if _, err := f.step1(t.Context(), clientAt(1), "bob@home", iss.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Errorf("it afterwards = %v, want ErrInvalidCredentials", err)
 	}
 }
 
