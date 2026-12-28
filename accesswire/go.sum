@@ -8,10 +8,14 @@ github.com/cplieger/go/health/v2 v2.1.0-dev.17 h1:j+AC1HraIrXIG6ynshWO/661isXtNh
 github.com/cplieger/go/health/v2 v2.1.0-dev.17/go.mod h1:WF3IzCD7eoeQhP68uocJZxLpbTZvmNyK6rR8QPLHCLg=
 github.com/cplieger/go/httpserver/v3 v3.0.0-dev.85 h1:Xdgw4IgougLc17OdF5lfUoNTwbp5k2oth+xLErEZ4W4=
 github.com/cplieger/go/httpserver/v3 v3.0.0-dev.85/go.mod h1:v53KA6TKCsEUx6JE10N2foKkEnxC0/lfZeamZGOKaKk=
+github.com/cplieger/go/httpserver/v3 v3.0.0-dev.86 h1:pHYMBdvmrK1TBw+s1mJrJdQNzeGV5U630NmkOkD/3Rw=
+github.com/cplieger/go/httpserver/v3 v3.0.0-dev.86/go.mod h1:rV6z/IYz1gR53bE5BRU3uhsYGr6JRrfxdbWbI5yRnW8=
 github.com/cplieger/go/httpwire v1.0.0-dev.112 h1:yE/PS9Rj24o2S2t5weV/67url7HQ0/tRY1/Kf6tHuCY=
 github.com/cplieger/go/httpwire v1.0.0-dev.112/go.mod h1:hcDPlLFRM+vklcv/DdrS67m5C3+mWwr0bjYNeoVQ/+g=
 github.com/cplieger/go/httpwire v1.0.0-dev.113 h1:hXy12AMtw75IBMl63qANgiQYIhaIgWHCgsS7QQjRYcg=
 github.com/cplieger/go/httpwire v1.0.0-dev.113/go.mod h1:a1JZsM5QUCsHq4f0sr1JedA61ywMe8nGfl3OJMm/sdU=
+github.com/cplieger/go/httpwire v1.0.0-dev.115 h1:V1iL/k0fh5+RiFvlQe4dUF6dgffOibJvqvFcb8UKoCE=
+github.com/cplieger/go/httpwire v1.0.0-dev.115/go.mod h1:CfJKv6NlMJwGA0NKKZ03JRQGXBxOvkdlp31UMyuMnYo=
 github.com/cplieger/go/jsonx/v2 v2.0.0-dev.3 h1:W71ozSWSZijcjswAU49dWrY55FPBIOJNtiYnBPaBdn4=
 github.com/cplieger/go/jsonx/v2 v2.0.0-dev.3/go.mod h1:n1s8YSEI8PI4imucD6C67iizXrGt7F0cVOffUtVTG/Q=
 github.com/cplieger/go/keylock v1.2.0-dev.2 h1:CSyqDVWBD3LHe6FlDHsGTB1o4/m5UhqVKD6B3CQKEZU=
@@ -46,6 +50,8 @@ github.com/cplieger/go/urlform v1.3.0-dev.6 h1:adtA91kk0MWJ8cBBRablaTCqcFyeGcrdX
 github.com/cplieger/go/urlform v1.3.0-dev.6/go.mod h1:YkfZlnh8zFjWs7RuwHuM9NGEDQPX0tZPx+TSou+LU/U=
 github.com/cplieger/go/wiregen/v3 v3.0.0-dev.98 h1:2wOV1jAuxsMdoaZZ50Oqip/PVz2IzyawoWrtqlJ8jIs=
 github.com/cplieger/go/wiregen/v3 v3.0.0-dev.98/go.mod h1:DAwejbM70XDNtaJwEFxJDLbAWhyfJeeY0wjpP3WyW3o=
+github.com/cplieger/go/wiregen/v3 v3.0.0-dev.99 h1:38iS4KneKUVn2OGAwzZJcJ0Oj5B1bPu0sUBynxfsjBI=
+github.com/cplieger/go/wiregen/v3 v3.0.0-dev.99/go.mod h1:7cMibLaWTpZbzJaxytsOei0VrB/EYwhMwiiiYv0IPy0=
 golang.org/x/crypto v0.62.0 h1:fnfBGeDTM7ALeYoo88VbAksoKfWscObCOiUvImAbwZo=
 golang.org/x/crypto v0.62.0/go.mod h1:qywgRrkk8CUzHAezvsBJWGQjrBXHTAgebh8POubonFg=
 golang.org/x/mod v0.44.0 h1:hg0fDBZ88WVX4qybWUskhnZCKlW/QT+FsC6RL0a8DhQ=

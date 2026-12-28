@@ -10,6 +10,7 @@ wiregen writes an app's OpenAPI document and browser client from its table. It r
 
 - The IDs in `accesshttp`'s views are an `accesshttp.Number`, and what is counted is an `accesshttp.Count`. Both are an `int64`: where your Go code or a test reads one, write `int64(view.ID)`.
 - `PublicKeyAlgorithm` and `CredentialParameter.Alg` are an `int32`, as WebAuthn says.
+- Take it with the version of `access/accesswire` that stands on it, and with wiregen v3.0.0-dev.99. You register none of access's types.
 
 ## access/accesswire ends a long call with the sign-in that opened it
 
@@ -30,7 +31,7 @@ A row's `Scope` is the name of one of your [rights](configuration.md#rights), an
 - The rows that can sign somebody in declare the header `X-Auth-Trusted-Device`, so generate your document and your client again.
 - `Guard.Shapes` and `Guard.Admits` are gone, since httpwire asks for neither.
 - The rows `auth.rights` and `auth.users.temporary_password` are new. Put each into `Mount` or `Skip` of access's own routes, or your app stops at the start.
-- It stands on httpwire v1.0.0-dev.112. [Its steps](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) are yours too: an address of your table has no version segment such as `v1`, and each `DELETE` under `If-Match` names its `Gone`.
+- It stands on httpwire v1.0.0-dev.115. [Its steps](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) are yours too: an address of your table has no version segment such as `v1`, and each `DELETE` under `If-Match` names its `Gone`.
 
 ## A ready store in an SQLite file
 
