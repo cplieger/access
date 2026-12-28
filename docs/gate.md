@@ -109,7 +109,7 @@ Set `Config.Audit` to receive one `access.AuditEvent` for each refusal of a pres
 | `key_expired` | an API key at or past its `ExpiresAt` |
 | `key_retired` | a rotated key's previous secret, once its overlap has ended or the new secret has been used |
 | `account_disabled` | a key or session whose user is missing or disabled |
-| `session_expired` | a session cookie past its idle or absolute limit |
+| `session_expired` | a session cookie past its limit |
 | `session_unknown` | a session cookie no stored session has |
 | `credential_invalid` | a credential your custom verifier refused |
 

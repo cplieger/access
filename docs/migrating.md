@@ -4,6 +4,37 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## An owner's way in is one browser's way
+
+`Service.BreakGlass`, `CheckRules` and every check before a sign-in method is removed count a password with its second factor only when one kind of browser gets through both. After too many wrong tries, a password can be locked for new browsers and a code for the known ones, and nobody gets in with that. Such an owner is now listed as in need of help, and a change that would leave them so is refused. You change nothing. The help is the same: a temporary password from the command on your server.
+
+## A page opened without encryption says where to go
+
+`accesshttp.Handler.SecurePages` is new. Wrap the handler of your pages in it, and a browser that opens one over plain HTTP gets a sentence and a link to `Rules.HTTPSOrigin` ([A page opened without encryption](plain-http.md#a-page-opened-without-encryption)). Your own screen for that case can go. API calls are answered as before.
+
+## The recovery code and the copied-passkey warning stand where they are sent
+
+`recovery_code` and `clone_warning` are now only in the answers of the steps that can send them, and the signed-in user no longer has the fields only an admin reads. The names in the JSON stay. Bring your server and your page out together: each refuses the other's older answers.
+
+1. **Show the recovery code where an enrolment ends.** `pendingTOTPFinish` and `pendingPasskeyFinish` answer it, in `EnrolledResponse`. A function of yours that takes a `SignedInResponse` still accepts that answer and no longer sees the code. The code is shown once, so look for every such function.
+2. **Show the warning where a passkey signs in.** `loginPasskeyFinish` answers `PasskeySignedInResponse`, and `loginSecondPasskeyFinish` answers `PasskeyStepOutcome`, whose `signed_in` is that type. Both have `clone_warning`. `PasskeySignInOutcome` and `SecondPasskeyOutcome` carry them.
+3. **Read the user from `AccountView`.** The user in a sign-in's answer and in `MeResponse` has `id`, `username`, `display_name`, `rights`, `address_confirmed`, `oidc_linked`, `owner` and `created_at`. `updated_at` and `enabled` are gone from it. `UserView` is what an admin sees of a user.
+4. **Change the answers you fake in tests.** The browser client refuses a sign-in or `me()` answer whose user has the old fields. The waiting answer of `RegistrationOutcome` has no `recovery_code` in its type, since that route never sent one.
+
+## A session lasts since its last use, longer on a trusted device
+
+A session in use no longer has a fixed end. It ends after 30 minutes without use, or after 7 days when the person ticked "This is a trusted device" at the sign-in. Before, it was 1 hour, and 24 hours in all. [A trusted device](configuration.md#a-trusted-device) has the whole picture.
+
+1. **Add the tick to your sign-in screens,** off at first, and give the browser client `trustedDevice: () => tick.checked`. It then sends `X-Auth-Trusted-Device: true` with each call that can sign somebody in. Until you add it, everybody has the 30 minutes.
+2. **Change your configuration.** An `ActivityThrottle` of 30 minutes or more is refused under the new default. `Config.AbsTimeout` and `DefaultAbsTimeout` are gone. `Config.TrustedIdleTimeout` and `DefaultTrustedIdleTimeout` are new. `SessionTimeouts` has `Idle` and `TrustedIdle`, for a `TimeoutSource` as well. If your app has single sign-on, let `Rules.SessionCaps` answer an absolute limit of 24 hours for `access.MethodOIDC` (rule 2.5 of the security standard), since no default ends those sessions any more. The absolute limit it answers is now the end itself: it was cut to `AbsTimeout` before.
+3. **Change your settings page.** Offer both times to an owner, in place of the two you had. The old longest time is not the new one for a trusted device, so do not carry its value over. Take out the checks the standard asked for before: an idle limit over 1 hour only with one owner and the second factor on, none over 30 days, and the cut to 1 hour when the second factor is turned off. They would refuse the 7 days.
+4. **Change your store.** `access.Session.TrustedDevice` is new, and a rotation keeps it. `account.SessionPolicy.Timeouts` holds the two new times. `CleanupExpiredSessions` still asks `access.ValidateSession`. `AbsoluteCap` is zero for a session with no fixed end. Delete the sessions stored before, so that none goes on under the new times: everybody signs in once more. A single sign-on under way during the update starts again.
+5. **Read the new answers.** `SessionView` and `MeResponse.session` have `trusted_device`, and `absolute_deadline` is absent for a session with no fixed end.
+
+`Authenticator.KeepAlive` is new: your app reports a use that sends no request, such as a film that plays ([A use without a request](primitives.md#a-use-without-a-request)).
+
+A session cookie without the tick has no `Max-Age`, so the browser drops it when it closes. With the tick it has 400 days, the longest a browser keeps one. An app that sets the session cookie itself does the same by `Session.TrustedDevice`, in place of `Timeouts().Absolute`.
+
 ## Each app names what people and keys may do
 
 Roles and scopes are gone. A user and an API key have rights: names from a list your app writes in `account.Config.Rights`. An owner has every right, and everybody else has what was ticked for them. [Rights](configuration.md#rights) has the rules and an example. An app that uses `access/accesswire` takes this version together with the next version of that module, since the two change at once.

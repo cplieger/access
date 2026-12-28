@@ -203,7 +203,7 @@ func TestAdmitCallerSignOut(t *testing.T) {
 	root := e.rootSession(t) // and alice
 	var alice *http.Cookie
 	logout := e.route(t, "authLogout")
-	// Half an hour of silence, so that any read that counts as activity would write.
+	// Ten minutes of silence, so that any read that counts as activity would write.
 	idle := func(cookie *http.Cookie) time.Time {
 		s, found, err := e.mem.SessionByHash(t.Context(), access.SessionHash(cookie.Value))
 		if err != nil || !found {
@@ -211,7 +211,7 @@ func TestAdmitCallerSignOut(t *testing.T) {
 		}
 		return s.LastActivity
 	}
-	alice = e.storedSession(t, "alice@home", 30*time.Minute, 30*time.Minute)
+	alice = e.storedSession(t, "alice@home", 10*time.Minute, 10*time.Minute)
 	last := idle(alice)
 	w := do(logout, e.post(t, "authLogout", "", alice))
 	if got := idle(alice); !got.Equal(last) {

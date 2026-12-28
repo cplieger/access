@@ -1089,7 +1089,7 @@ func (m *MemStore) CleanupExpiredSessions(_ context.Context, now time.Time, time
 	switch {
 	case limit < 1:
 		return nil, errLimit
-	case timeouts.Idle <= 0 || timeouts.Absolute <= 0:
+	case timeouts.Idle <= 0 || timeouts.TrustedIdle <= 0:
 		return nil, errTimeouts
 	}
 	var refs []access.SessionRef

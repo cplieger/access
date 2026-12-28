@@ -49,8 +49,8 @@ func TestOIDCSignInCallback(t *testing.T) {
 	if p := e.principal(t, sc); p.User.Username != "alice@home" || p.Method != access.MethodOIDC {
 		t.Errorf("session for %s by %s, want alice by oidc", p.User.Username, p.Method)
 	}
-	if lifetime := int(e.authn.Timeouts().Absolute / time.Second); sc.MaxAge != lifetime {
-		t.Errorf("session cookie Max-Age %d, want the absolute timeout %d", sc.MaxAge, lifetime)
+	if sc.MaxAge != 0 {
+		t.Errorf("session cookie Max-Age %d, want one the browser drops when it closes", sc.MaxAge)
 	}
 	if fc := cookieNamed(w, e.flowCookieName()); fc == nil || fc.MaxAge >= 0 {
 		t.Errorf("flow cookie %v, want cleared", fc)
@@ -137,8 +137,8 @@ func TestCallbackRedirects(t *testing.T) {
 		if p := e.principal(t, sc); p.Method != access.MethodOIDC || time.Since(p.AuthTime) > time.Minute {
 			t.Errorf("rotated session by %s at %v, want oidc now", p.Method, p.AuthTime)
 		}
-		if lifetime := int(e.authn.Timeouts().Absolute / time.Second); sc.MaxAge != lifetime {
-			t.Errorf("session cookie Max-Age %d, want the absolute timeout %d", sc.MaxAge, lifetime)
+		if sc.MaxAge != 0 {
+			t.Errorf("session cookie Max-Age %d, want one the browser drops when it closes", sc.MaxAge)
 		}
 		e.requireTrustedDevice(t, "alice@home", cookieNamed(w, device))
 	})

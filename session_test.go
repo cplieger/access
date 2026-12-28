@@ -60,14 +60,20 @@ func TestProperty_SessionExpiryEnforcement(t *testing.T) {
 		}
 
 		sess := &Session{
-			CreatedAt:    now.Add(-createdAge),
-			LastActivity: now.Add(-lastActivityAge),
+			CreatedAt:     now.Add(-createdAge),
+			LastActivity:  now.Add(-lastActivityAge),
+			AbsoluteCap:   absTimeout,
+			TrustedDevice: rapid.Bool().Draw(t, "trusted"),
+		}
+		limits := SessionTimeouts{Idle: idleTimeout, TrustedIdle: time.Minute}
+		if sess.TrustedDevice {
+			limits = SessionTimeouts{Idle: time.Minute, TrustedIdle: idleTimeout}
 		}
 
 		idleExpired := lastActivityAge > idleTimeout
 		absExpired := createdAge > absTimeout
 
-		err := ValidateSession(sess, SessionTimeouts{Idle: idleTimeout, Absolute: absTimeout}, now)
+		err := ValidateSession(sess, limits, now)
 
 		if idleExpired || absExpired {
 			if err == nil {
@@ -81,9 +87,9 @@ func TestProperty_SessionExpiryEnforcement(t *testing.T) {
 	})
 }
 
-// TestValidateSession_timeoutBoundaries pins the idle and absolute expiry
-// boundaries: expiry triggers strictly past the timeout, so a session aged
-// exactly at the limit is still valid, and a zero timeout expires immediately.
+// TestValidateSession_timeoutBoundaries pins the boundaries of both ends: a
+// session aged exactly at its limit is still valid, a zero timeout expires
+// immediately, and a zero cap is no end.
 func TestValidateSession_timeoutBoundaries(t *testing.T) {
 	t.Parallel()
 	const (
@@ -105,13 +111,13 @@ func TestValidateSession_timeoutBoundaries(t *testing.T) {
 		{"absolute exactly at timeout", idle, abs, now, now.Add(-abs), false},
 		{"absolute just past timeout", idle, abs, now, now.Add(-abs - time.Nanosecond), true},
 		{"zero idle expires immediately", 0, abs, now.Add(-time.Nanosecond), now, true},
-		{"zero absolute expires immediately", idle, 0, now, now.Add(-time.Nanosecond), true},
+		{"no cap, no end", idle, 0, now, now.Add(-1000 * abs), false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			sess := &Session{LastActivity: tc.lastActivity, CreatedAt: tc.createdAt}
-			err := ValidateSession(sess, SessionTimeouts{Idle: tc.idle, Absolute: tc.abs}, now)
+			sess := &Session{LastActivity: tc.lastActivity, CreatedAt: tc.createdAt, AbsoluteCap: tc.abs}
+			err := ValidateSession(sess, SessionTimeouts{Idle: tc.idle, TrustedIdle: time.Nanosecond}, now)
 			if (err != nil) != tc.wantErr {
 				t.Errorf("ValidateSession(idle=%v, abs=%v, lastActivity %v ago, created %v ago) = %v, wantErr=%v",
 					tc.idle, tc.abs, now.Sub(tc.lastActivity), now.Sub(tc.createdAt), err, tc.wantErr)
@@ -125,20 +131,20 @@ func TestSessionDeadlines(t *testing.T) {
 	const week = 7 * 24 * time.Hour
 	created := time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC)
 	active := created.Add(3 * time.Hour)
-	policy := SessionTimeouts{Idle: week, Absolute: week}
+	policy := SessionTimeouts{Idle: week, TrustedIdle: week}
 	tests := []struct {
 		name              string
 		idleCap, absCap   time.Duration
 		wantIdle, wantAbs time.Time
 	}{
-		{name: "uncapped session", wantIdle: active.Add(week), wantAbs: created.Add(week)},
+		{name: "uncapped session", wantIdle: active.Add(week)},
 		{
 			name: "caps below the policy", idleCap: 30 * time.Minute, absCap: 12 * time.Hour,
 			wantIdle: active.Add(30 * time.Minute), wantAbs: created.Add(12 * time.Hour),
 		},
-		{name: "caps above the policy", idleCap: 2 * week, absCap: 3 * week, wantIdle: active.Add(week), wantAbs: created.Add(week)},
-		{name: "zero caps", wantIdle: active.Add(week), wantAbs: created.Add(week)},
-		{name: "negative caps", idleCap: -time.Hour, absCap: -time.Nanosecond, wantIdle: active.Add(week), wantAbs: created.Add(week)},
+		{name: "caps above the policy", idleCap: 2 * week, absCap: 3 * week, wantIdle: active.Add(week), wantAbs: created.Add(3 * week)},
+		{name: "zero caps", wantIdle: active.Add(week)},
+		{name: "negative caps", idleCap: -time.Hour, absCap: -time.Nanosecond, wantIdle: active.Add(week)},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -159,7 +165,7 @@ func TestValidateSessionCaps(t *testing.T) {
 	t.Parallel()
 	const week = 7 * 24 * time.Hour
 	created := time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC)
-	policy := SessionTimeouts{Idle: week, Absolute: week}
+	policy := SessionTimeouts{Idle: week, TrustedIdle: week}
 	// The absolute cases stay active until a second before the instant, so
 	// only the 12 h cap can lapse there.
 	idleCapped := &Session{CreatedAt: created, LastActivity: created, IdleCap: 30 * time.Minute}
@@ -204,66 +210,41 @@ func TestValidateSessionIgnoresOIDCExpiry(t *testing.T) {
 		LastActivity: now.Add(-time.Minute),
 		AuthMethod:   MethodOIDC,
 	}
-	if err := ValidateSession(sess, SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}, now); err != nil {
+	if err := ValidateSession(sess, SessionTimeouts{Idle: time.Hour, TrustedIdle: 24 * time.Hour}, now); err != nil {
 		t.Errorf("ValidateSession(created 3h ago, idle 1m) = %v, want nil", err)
 	}
 }
 
-// OWASP Session Management Cheat Sheet, "Session Expiration": the idle and
-// the absolute timeout each end a session, and the first reached wins. An
-// idle limit above the absolute one is a valid setting at every place a
-// limit is set: Config, a TimeoutSource and a session's own caps.
+// OWASP Session Management Cheat Sheet, "Session Expiration": the idle limit
+// and a session's fixed end each end it, and the first reached wins, in
+// either order.
 func TestGuardSessionLimitsEitherOrder(t *testing.T) {
 	t.Parallel()
 	created := time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC)
-	active := func(at time.Duration) *Session {
-		return &Session{CreatedAt: created, LastActivity: created.Add(at)}
-	}
 	for _, tc := range []struct {
-		s       *Session
-		limits  SessionTimeouts
-		now     time.Duration
-		wantErr error
-		name    string
+		idle, end, active, now time.Duration
+		wantErr                error
+		name                   string
 	}{
-		{name: "idle above absolute, inside both", s: active(50 * time.Minute), limits: SessionTimeouts{Idle: 2 * time.Hour, Absolute: time.Hour}, now: time.Hour},
-		{name: "idle above absolute, past the absolute", s: active(59 * time.Minute), limits: SessionTimeouts{Idle: 2 * time.Hour, Absolute: time.Hour}, now: time.Hour + 1, wantErr: ErrSessionExpired},
-		{name: "idle below absolute, past the idle", s: active(0), limits: SessionTimeouts{Idle: 10 * time.Minute, Absolute: time.Hour}, now: 10*time.Minute + 1, wantErr: ErrSessionExpired},
-		{name: "equal limits, at both", s: active(0), limits: SessionTimeouts{Idle: time.Hour, Absolute: time.Hour}, now: time.Hour},
-		{
-			name: "idle cap above absolute cap, past the absolute cap", now: time.Hour + 1, wantErr: ErrSessionExpired,
-			s:      &Session{CreatedAt: created, LastActivity: created.Add(59 * time.Minute), IdleCap: 2 * time.Hour, AbsoluteCap: time.Hour},
-			limits: SessionTimeouts{Idle: 7 * 24 * time.Hour, Absolute: 7 * 24 * time.Hour},
-		},
+		{name: "idle above the end, inside both", idle: 2 * time.Hour, end: time.Hour, active: 50 * time.Minute, now: time.Hour},
+		{name: "idle above the end, past the end", idle: 2 * time.Hour, end: time.Hour, active: 59 * time.Minute, now: time.Hour + 1, wantErr: ErrSessionExpired},
+		{name: "idle below the end, past the idle", idle: 10 * time.Minute, end: time.Hour, now: 10*time.Minute + 1, wantErr: ErrSessionExpired},
+		{name: "equal limits, at both", idle: time.Hour, end: time.Hour, now: time.Hour},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if err := ValidateSession(tc.s, tc.limits, created.Add(tc.now)); !errors.Is(err, tc.wantErr) {
-				t.Errorf("ValidateSession(%v after creation) = %v, want %v", tc.now, err, tc.wantErr)
+			for _, trusted := range []bool{false, true} {
+				byPolicy := &Session{CreatedAt: created, LastActivity: created.Add(tc.active), AbsoluteCap: tc.end, TrustedDevice: trusted}
+				byCap := *byPolicy
+				byCap.IdleCap = tc.idle
+				week := SessionTimeouts{Idle: 7 * 24 * time.Hour, TrustedIdle: 7 * 24 * time.Hour}
+				if err := ValidateSession(byPolicy, SessionTimeouts{Idle: tc.idle, TrustedIdle: tc.idle}, created.Add(tc.now)); !errors.Is(err, tc.wantErr) {
+					t.Errorf("trusted %t: ValidateSession(%v after creation) = %v, want %v", trusted, tc.now, err, tc.wantErr)
+				}
+				if err := ValidateSession(&byCap, week, created.Add(tc.now)); !errors.Is(err, tc.wantErr) {
+					t.Errorf("trusted %t: ValidateSession(%v after creation) under its own cap = %v, want %v", trusted, tc.now, err, tc.wantErr)
+				}
 			}
 		})
 	}
-	t.Run("config_and_timeout_source", func(t *testing.T) {
-		t.Parallel()
-		for name, cfg := range map[string]Config{
-			"config":         {Cookie: throttleCookie, IdleTimeout: 24 * time.Hour, AbsTimeout: time.Hour},
-			"timeout_source": {Cookie: throttleCookie, TimeoutSource: func() SessionTimeouts { return SessionTimeouts{Idle: 24 * time.Hour, Absolute: time.Hour} }},
-		} {
-			cs, _ := setupThrottleSession(t)
-			token, hash := GenerateSessionToken()
-			if err := cs.CreateSession(t.Context(), &Session{
-				ID: "old-but-active", TokenHash: hash, UserID: 1, AuthMethod: MethodPassword,
-				CreatedAt: time.Now().Add(-90 * time.Minute), LastActivity: time.Now().Add(-time.Minute),
-			}); err != nil {
-				t.Fatal(err)
-			}
-			a, err := New(cs, cfg)
-			if err != nil {
-				t.Fatalf("%s: New(idle 24h, absolute 1h) = %v, want nil", name, err)
-			}
-			if _, err := a.Authenticate(throttleRequest(token.Reveal())); !errors.Is(err, ErrSessionExpired) {
-				t.Errorf("%s: a session created 90m ago, active 1m ago = %v, want ErrSessionExpired at the absolute 1h", name, err)
-			}
-		}
-	})
 }

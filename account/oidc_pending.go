@@ -68,6 +68,16 @@ type pendingLink struct {
 	// Forced is set when the callback's flow made the provider sign the
 	// person in again (prompt=login, max_age=0): a confirm or a recovery.
 	Forced bool `json:"forced,omitempty"`
+	// TrustedDevice is Client.TrustedDevice where the flow began, for a
+	// session made from the link.
+	TrustedDevice bool `json:"trusted,omitempty"`
+}
+
+// keepTrust is c, its device trusted too where the link's flow began on a
+// trusted one.
+func (p *pendingLink) keepTrust(c Client) Client {
+	c.TrustedDevice = c.TrustedDevice || p.TrustedDevice
+	return c
 }
 
 // PendingAttempt names one pending identity: PendingLinkView.Attempt, which
@@ -496,7 +506,7 @@ func (s *Service) OIDCStartConfirm(c Client, w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		return "", err
 	}
-	return s.beginOIDC(&rules.Rules, set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: held.Subject, Attempt: string(held.Attempt)})
+	return s.beginOIDC(&rules.Rules, set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: held.Subject, Attempt: string(held.Attempt), TrustedDevice: held.keepTrust(c).TrustedDevice})
 }
 
 // oidcConfirm is a confirm callback for claims under r. The pending cookie

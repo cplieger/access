@@ -104,7 +104,7 @@ func TestSessionThrottle_AtMostOncePerWindow(t *testing.T) {
 	t.Parallel()
 	const window = 30 * time.Minute
 	stale := sessionT0.Add(-window)
-	a, store, _, token := clockedSession(t, &Session{ID: "s", CreatedAt: stale, LastActivity: stale}, Config{ActivityThrottle: window})
+	a, store, _, token := clockedSession(t, &Session{ID: "s", CreatedAt: stale, LastActivity: stale}, Config{IdleTimeout: time.Hour, ActivityThrottle: window})
 	for range 5 {
 		mustAuthenticate(t, a, sessionRequest(t.Context(), token))
 	}
@@ -117,7 +117,7 @@ func TestSessionThrottle_WritesAgainAfterWindow(t *testing.T) {
 	t.Parallel()
 	const window = 10 * time.Minute
 	stale := sessionT0.Add(-window)
-	a, store, clock, token := clockedSession(t, &Session{ID: "s", CreatedAt: stale, LastActivity: stale}, Config{ActivityThrottle: window})
+	a, store, clock, token := clockedSession(t, &Session{ID: "s", CreatedAt: stale, LastActivity: stale}, Config{IdleTimeout: time.Hour, ActivityThrottle: window})
 	mustAuthenticate(t, a, sessionRequest(t.Context(), token))
 	clock.Set(sessionT0.Add(window - time.Nanosecond))
 	mustAuthenticate(t, a, sessionRequest(t.Context(), token))
@@ -184,9 +184,9 @@ func TestPassiveSkipsActivity(t *testing.T) {
 func TestThrottleClampsToSessionIdleCap(t *testing.T) {
 	t.Parallel()
 	a, store, clock, token := clockedSession(t, &Session{ID: "c", CreatedAt: sessionT0, LastActivity: sessionT0, IdleCap: 30 * time.Minute}, Config{
-		IdleTimeout:      7 * 24 * time.Hour,
-		AbsTimeout:       7 * 24 * time.Hour,
-		ActivityThrottle: time.Hour,
+		IdleTimeout:        7 * 24 * time.Hour,
+		TrustedIdleTimeout: 7 * 24 * time.Hour,
+		ActivityThrottle:   time.Hour,
 	})
 	for i := 1; i <= 6; i++ {
 		clock.Set(sessionT0.Add(time.Duration(i) * 20 * time.Minute))
@@ -203,7 +203,7 @@ func TestKeyTouchThrottle(t *testing.T) {
 	t.Parallel()
 	f := newChainFixture(t)
 	other := f.addUserKey(t)
-	a := mustAuthenticator(t, f.store, Config{ActivityThrottle: 30 * time.Minute})
+	a := mustAuthenticator(t, f.store, Config{IdleTimeout: time.Hour, ActivityThrottle: 30 * time.Minute})
 	clock := &testClock{at: sessionT0}
 	setVerifierClock(a, clock)
 	for range 3 {
@@ -230,7 +230,7 @@ func TestKeyTouchThrottle(t *testing.T) {
 func TestActivityDueFromStoredTime(t *testing.T) {
 	t.Parallel()
 	const window = 30 * time.Minute
-	cfg := Config{ActivityThrottle: window}
+	cfg := Config{IdleTimeout: time.Hour, ActivityThrottle: window}
 	t.Run("session", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
@@ -306,7 +306,7 @@ func TestActivityDueFromStoredTime(t *testing.T) {
 func TestActivityRetriesAfterFailedWrite(t *testing.T) {
 	t.Parallel()
 	const window = 30 * time.Minute
-	cfg := Config{ActivityThrottle: window}
+	cfg := Config{IdleTimeout: time.Hour, ActivityThrottle: window}
 	retried := sessionT0.Add(time.Second)
 	t.Run("session", func(t *testing.T) {
 		t.Parallel()
@@ -347,9 +347,9 @@ func TestActivityRetriesAfterFailedWrite(t *testing.T) {
 func TestActivityClampToHalfIdle(t *testing.T) {
 	t.Parallel()
 	a, store, clock, token := clockedSession(t, &Session{ID: "c", CreatedAt: sessionT0, LastActivity: sessionT0, IdleCap: 10 * time.Minute}, Config{
-		IdleTimeout:      7 * 24 * time.Hour,
-		AbsTimeout:       7 * 24 * time.Hour,
-		ActivityThrottle: time.Hour,
+		IdleTimeout:        7 * 24 * time.Hour,
+		TrustedIdleTimeout: 7 * 24 * time.Hour,
+		ActivityThrottle:   time.Hour,
 	})
 	clock.Set(sessionT0.Add(5*time.Minute - time.Nanosecond))
 	mustAuthenticate(t, a, sessionRequest(t.Context(), token))
@@ -371,7 +371,7 @@ func TestActivityConcurrentWindowEdge(t *testing.T) {
 	t.Parallel()
 	const window = 30 * time.Minute
 	last := sessionT0.Add(-window)
-	a, store, clock, token := clockedSession(t, &Session{ID: "s", CreatedAt: last, LastActivity: last}, Config{ActivityThrottle: window})
+	a, store, clock, token := clockedSession(t, &Session{ID: "s", CreatedAt: last, LastActivity: last}, Config{IdleTimeout: time.Hour, ActivityThrottle: window})
 	wave := func() {
 		var wg sync.WaitGroup
 		for range 32 {

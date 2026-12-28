@@ -42,7 +42,7 @@ func (s *Service) OIDCStart(c Client, w http.ResponseWriter, r *http.Request, re
 	if err != nil {
 		return "", err
 	}
-	return s.beginOIDC(&rules.Rules, set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCSignIn, Redirect: redirect})
+	return s.beginOIDC(&rules.Rules, set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCSignIn, Redirect: redirect, TrustedDevice: c.TrustedDevice})
 }
 
 // beginOIDC begins req at set, naming the claims rules read, so the provider
@@ -62,7 +62,7 @@ func (s *Service) OIDCStartRecover(c Client, w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		return "", err
 	}
-	return s.beginOIDC(&rules.Rules, set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCRecover})
+	return s.beginOIDC(&rules.Rules, set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCRecover, TrustedDevice: c.TrustedDevice})
 }
 
 // OIDCStartLink begins linking a single sign-on identity to p's user from
@@ -147,7 +147,7 @@ func (s *Service) AcceptInviteOIDCBegin(ctx context.Context, c Client, w http.Re
 	if err := s.inviteAuthorized(ctx, tokenHash(token)); err != nil {
 		return "", err
 	}
-	return s.beginOIDC(&rules.Rules, set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: []byte(tokenHash(token).Reveal())})
+	return s.beginOIDC(&rules.Rules, set, w, r, wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: []byte(tokenHash(token).Reveal()), TrustedDevice: c.TrustedDevice})
 }
 
 // OIDCFinish completes the callback cb on r, admitted as OIDCStart is; p is
@@ -164,11 +164,13 @@ func (s *Service) OIDCFinish(ctx context.Context, c Client, p access.Principal, 
 		return OIDCOutcome{}, "", err
 	}
 	flow, claims, err := set.Finish(w, r, s.authn.Cookie(), cb)
+	c.TrustedDevice = flow.TrustedDevice // the callback is a link the provider sends, with no word of the page's
 	var done oidcResult
 	if err == nil {
 		done, err = s.oidcComplete(ctx, rules, c, p, w, r, flow, claims)
 	}
 	if err == nil && (done.out.Kind == OutcomeNotLinked || done.out.Kind == OutcomeConfirmed) {
+		done.pending.TrustedDevice = c.TrustedDevice
 		err = s.issuePending(ctx, w, set.Binding, c.Presented, &done.pending, &rules.Rules)
 	}
 	if err != nil {
@@ -525,6 +527,7 @@ func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.Respon
 	if err != nil {
 		return SignedIn{}, err
 	}
+	c = link.keepTrust(c)
 	var multiFactor bool
 	in, err := s.createSession(ctx, rules, c, &sessionOp{
 		method:   access.MethodOIDC,
@@ -640,9 +643,10 @@ func (s *Service) LinkPendingOIDC(ctx context.Context, c Client, p access.Princi
 		me       Me
 		admitted bool
 	)
+	limits := sessionCaps(ctx, &rules, c, access.MethodOIDC)
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
 		var inErr error
-		me, admitted, inErr = s.linkPendingIn(ctx, tx, j, rules.oidc.Binding, c, p, &link, &l)
+		me, admitted, inErr = s.linkPendingIn(ctx, tx, j, rules.oidc.Binding, c, p, &link, limits, &l)
 		return inErr
 	})
 	switch {
@@ -663,7 +667,7 @@ func (s *Service) LinkPendingOIDC(ctx context.Context, c Client, p access.Princi
 // (access.ErrRecentAuthRequired), then, when admitted, the link into l (ErrAlreadyLinked, ErrOIDCIdentityTaken)
 // and the view it answers; a refused identity is journalled instead and
 // admitted is false.
-func (s *Service) linkPendingIn(ctx context.Context, tx Tx, j *journal, binding []byte, c Client, p access.Principal, link *pendingLink, l *linked) (_ Me, admitted bool, _ error) {
+func (s *Service) linkPendingIn(ctx context.Context, tx Tx, j *journal, binding []byte, c Client, p access.Principal, link *pendingLink, limits caps, l *linked) (_ Me, admitted bool, _ error) {
 	rules, err := s.commitRules(binding)
 	if err != nil {
 		return Me{}, false, refuse(err)
@@ -688,7 +692,7 @@ func (s *Service) linkPendingIn(ctx context.Context, tx Tx, j *journal, binding 
 		s.notAdmitted(j, u.ID, eventActor(As(p)))
 		return Me{}, false, nil
 	}
-	if linkErr := s.linkIn(ctx, tx, As(p), u, linkSession{sess: sess, expect: p.SessionTokenHash()}, link.identity(), l); linkErr != nil {
+	if linkErr := s.linkIn(ctx, tx, As(p), u, linkSession{sess: sess, expect: p.SessionTokenHash(), proven: link.authTime(), caps: limits}, link.identity(), l); linkErr != nil {
 		return Me{}, false, linkErr
 	}
 	me, err := s.meIn(ctx, tx, rules, c, u, p)
@@ -715,11 +719,14 @@ type linked struct {
 // RotateSession compare-and-swap (zero: by UserID and ID). at is the
 // verified sign-in time of a link whose provider round trip forced a
 // sign-in, so a rotation onto MethodOIDC moves AuthTime and StepUpTime to
-// it; zero keeps both.
+// it; zero keeps both. caps are MethodOIDC's, for that rotation, and count
+// from proven, the sign-in at the provider behind the link.
 type linkSession struct {
 	at     time.Time
+	proven time.Time
 	sess   *access.Session
 	expect access.Hash
+	caps   caps
 }
 
 // linkIn links id to u inside tx and rotates ls's session. A user already
@@ -751,7 +758,7 @@ func (s *Service) linkIn(ctx context.Context, tx Tx, actor Actor, u *access.User
 		l.rot, err = rotateSession(ctx, tx, ls.sess, ls.expect, "", time.Time{})
 		return err
 	}
-	if l.rot, err = rotateSession(ctx, tx, ls.sess, ls.expect, access.MethodOIDC, ls.at); err != nil {
+	if l.rot, err = rotateSession(ctx, tx, ls.caps.onto(ls.sess, ls.proven), ls.expect, access.MethodOIDC, ls.at); err != nil {
 		return err
 	}
 	l.dormant = true

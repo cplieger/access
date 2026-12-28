@@ -104,11 +104,14 @@ type Rules struct {
 	MethodUsable func(ctx context.Context, tx Tx, u *access.User, m access.Method) bool
 	// SessionCaps returns per-session limits for a session about to be
 	// created for c by sign-in method m, read once before the change that
-	// creates it, so a password sign-in that then pends wastes one call; a
-	// step-up never calls it. A positive value lowers that limit for the
-	// session's whole life (Session.IdleCap, Session.AbsoluteCap; kept on
-	// rotation), never above the timeout in force then; zero or less, or a
-	// nil func, leaves the session that timeout.
+	// creates it, so a password sign-in that then pends wastes one call. It is
+	// asked again, for access.MethodOIDC, where a link or a step-up at the
+	// provider moves a session onto single sign-on: the answer then counts from
+	// that proof and only lowers what the session has. No other step-up asks. A positive idle lowers the timeout in force
+	// then, and a positive absolute ends the session that long after its
+	// sign-in, however much it is used, both for the session's whole life
+	// (Session.IdleCap, Session.AbsoluteCap; kept on rotation). Zero or less,
+	// or a nil func, leaves the session the timeout and no fixed end.
 	SessionCaps func(ctx context.Context, c Client, m access.Method) (idle, absolute time.Duration)
 	// KeyPrefix starts every minted key's plaintext; see access.GenerateAPIKey.
 	KeyPrefix string

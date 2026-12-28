@@ -107,10 +107,12 @@ var (
 	// ErrSecondFactorRequired is a password sign-in or a setting that needs
 	// a second factor the user cannot bind or does not hold.
 	ErrSecondFactorRequired = errors.New("account: a second factor is required")
-	// ErrNoUsableMethod is a sign-in whose next step the app's rules allow
-	// no method for, so the account can take no step this app allows, and a
-	// temporary password's issue that would lead to such a step.
-	ErrNoUsableMethod = errors.New("account: this app allows no method this sign-in's next step needs")
+	// ErrNoUsableMethod is a sign-in whose next step has no method it can
+	// take, and a temporary password's issue that would lead to such a step:
+	// the app's rules allow none or, for a temporary password, the kept
+	// second factor is locked for this kind of browser. The other kind signs
+	// in, or TemporaryPasswordOptions.ResetSecondFactor clears the factor.
+	ErrNoUsableMethod = errors.New("account: no method is usable for this sign-in's next step")
 	// ErrSecondFactorUnusable refuses a temporary password for a user whose
 	// authenticator app and recovery code are locked or cannot be read: the
 	// sign-in would ask for one that never passes. Set

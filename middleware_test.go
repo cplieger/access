@@ -125,7 +125,7 @@ func TestAuthenticate_session_cookie_valid(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a := mustAuthenticator(t, db, Config{IdleTimeout: time.Hour, AbsTimeout: 24 * time.Hour})
+	a := mustAuthenticator(t, db, Config{IdleTimeout: time.Hour, TrustedIdleTimeout: 24 * time.Hour})
 	r := httptest.NewRequest(http.MethodGet, "https://app.example/api/config", nil)
 	r.AddCookie(&http.Cookie{Name: defaultSecureCookieName, Value: plaintext.Reveal()})
 
@@ -160,7 +160,7 @@ func TestAuthenticate_expired_session_falls_through(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a := mustAuthenticator(t, db, Config{IdleTimeout: time.Hour, AbsTimeout: 24 * time.Hour})
+	a := mustAuthenticator(t, db, Config{IdleTimeout: time.Hour, TrustedIdleTimeout: 24 * time.Hour})
 	r := httptest.NewRequest(http.MethodGet, "https://app.example/", nil)
 	r.AddCookie(&http.Cookie{Name: defaultSecureCookieName, Value: plaintext.Reveal()})
 
@@ -186,7 +186,7 @@ func TestAuthenticate_api_key_header(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a := mustAuthenticator(t, db, Config{IdleTimeout: time.Hour, AbsTimeout: 24 * time.Hour})
+	a := mustAuthenticator(t, db, Config{IdleTimeout: time.Hour, TrustedIdleTimeout: 24 * time.Hour})
 	r := httptest.NewRequest(http.MethodGet, "https://app.example/api/search", nil)
 	r.Header.Set("Authorization", "Bearer "+plaintext)
 
@@ -201,7 +201,7 @@ func TestAuthenticate_api_key_header(t *testing.T) {
 
 func TestAuthenticate_no_credentials(t *testing.T) {
 	t.Parallel()
-	a := mustAuthenticator(t, newFakeSessionStore(), Config{IdleTimeout: time.Hour, AbsTimeout: 24 * time.Hour})
+	a := mustAuthenticator(t, newFakeSessionStore(), Config{IdleTimeout: time.Hour, TrustedIdleTimeout: 24 * time.Hour})
 	r := httptest.NewRequest(http.MethodGet, "https://app.example/", nil)
 	_, gotErr := a.Authenticate(r)
 	if !errors.Is(gotErr, ErrUnauthenticated) {
@@ -228,7 +228,7 @@ func TestAuthenticate_disabled_user_session(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a := mustAuthenticator(t, db, Config{IdleTimeout: time.Hour, AbsTimeout: 24 * time.Hour})
+	a := mustAuthenticator(t, db, Config{IdleTimeout: time.Hour, TrustedIdleTimeout: 24 * time.Hour})
 	r := httptest.NewRequest(http.MethodGet, "https://app.example/", nil)
 	r.AddCookie(&http.Cookie{Name: defaultSecureCookieName, Value: plaintext.Reveal()})
 
@@ -254,7 +254,7 @@ func TestAuthenticate_api_key_query_param_rejected(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a := mustAuthenticator(t, db, Config{IdleTimeout: time.Hour, AbsTimeout: 24 * time.Hour})
+	a := mustAuthenticator(t, db, Config{IdleTimeout: time.Hour, TrustedIdleTimeout: 24 * time.Hour})
 	// A valid key supplied only via the URL query parameter must NOT authenticate:
 	// keys are accepted via Authorization: Bearer only (CWE-598: a key in the query
 	// string leaks into access logs, browser history, and the Referer header).
@@ -271,7 +271,7 @@ func TestAuthenticate_api_key_query_param_rejected(t *testing.T) {
 
 func TestAuthenticate_invalid_api_key(t *testing.T) {
 	t.Parallel()
-	a := mustAuthenticator(t, newFakeSessionStore(), Config{IdleTimeout: time.Hour, AbsTimeout: 24 * time.Hour})
+	a := mustAuthenticator(t, newFakeSessionStore(), Config{IdleTimeout: time.Hour, TrustedIdleTimeout: 24 * time.Hour})
 	r := httptest.NewRequest(http.MethodGet, "https://app.example/", nil)
 	r.Header.Set("Authorization", "Bearer "+"ak_invalid_key_value")
 
@@ -298,7 +298,7 @@ func TestAuthenticate_disabled_user_api_key(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a := mustAuthenticator(t, db, Config{IdleTimeout: time.Hour, AbsTimeout: 24 * time.Hour})
+	a := mustAuthenticator(t, db, Config{IdleTimeout: time.Hour, TrustedIdleTimeout: 24 * time.Hour})
 	r := httptest.NewRequest(http.MethodGet, "https://app.example/", nil)
 	r.Header.Set("Authorization", "Bearer "+plaintext)
 
@@ -310,7 +310,7 @@ func TestAuthenticate_disabled_user_api_key(t *testing.T) {
 
 func TestAuthenticate_session_not_found_falls_through(t *testing.T) {
 	t.Parallel()
-	a := mustAuthenticator(t, newFakeSessionStore(), Config{IdleTimeout: time.Hour, AbsTimeout: 24 * time.Hour})
+	a := mustAuthenticator(t, newFakeSessionStore(), Config{IdleTimeout: time.Hour, TrustedIdleTimeout: 24 * time.Hour})
 	r := httptest.NewRequest(http.MethodGet, "https://app.example/", nil)
 	r.AddCookie(&http.Cookie{Name: defaultSecureCookieName, Value: "nonexistent-session-token"})
 
@@ -342,7 +342,7 @@ func TestAuthenticator_Logger_used(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a := mustAuthenticator(t, db, Config{IdleTimeout: time.Hour, AbsTimeout: 24 * time.Hour, Logger: logger})
+	a := mustAuthenticator(t, db, Config{IdleTimeout: time.Hour, TrustedIdleTimeout: 24 * time.Hour, Logger: logger})
 	r := httptest.NewRequest(http.MethodGet, "https://app.example/", nil)
 	r.AddCookie(&http.Cookie{Name: defaultSecureCookieName, Value: plaintext.Reveal()})
 
@@ -420,19 +420,19 @@ func TestAuthenticatorAccessors(t *testing.T) {
 	cookie := CookieConfig{Name: "s", SameSite: http.SameSiteStrictMode}
 	var src SessionTimeouts
 	a := mustAuthenticator(t, newFakeSessionStore(), Config{
-		Cookie:        cookie,
-		IdleTimeout:   2 * time.Hour,
-		AbsTimeout:    48 * time.Hour,
-		TimeoutSource: func() SessionTimeouts { return src },
+		Cookie:             cookie,
+		IdleTimeout:        2 * time.Hour,
+		TrustedIdleTimeout: 48 * time.Hour,
+		TimeoutSource:      func() SessionTimeouts { return src },
 	})
 	if got := a.Cookie(); got != cookie {
 		t.Errorf("Cookie() = %+v, want the configured cookie", got)
 	}
-	if got, want := a.Timeouts(), (SessionTimeouts{Idle: 2 * time.Hour, Absolute: 48 * time.Hour}); got != want {
+	if got, want := a.Timeouts(), (SessionTimeouts{Idle: 2 * time.Hour, TrustedIdle: 48 * time.Hour}); got != want {
 		t.Errorf("Timeouts() with a zero source = %+v, want the static %+v", got, want)
 	}
 	src = SessionTimeouts{Idle: time.Hour}
-	if got, want := a.Timeouts(), (SessionTimeouts{Idle: time.Hour, Absolute: 48 * time.Hour}); got != want {
+	if got, want := a.Timeouts(), (SessionTimeouts{Idle: time.Hour, TrustedIdle: 48 * time.Hour}); got != want {
 		t.Errorf("Timeouts() with a source idle = %+v, want %+v", got, want)
 	}
 }
@@ -755,7 +755,7 @@ func TestRecheckEndsEveryLapse(t *testing.T) {
 			editSession(f, func(s *Session) { s.LastActivity = time.Now().Add(-DefaultIdleTimeout - time.Minute) })
 		}},
 		"session_absolute": {lapse: func(f chainFixture) {
-			editSession(f, func(s *Session) { s.CreatedAt, s.AuthTime = old, old })
+			editSession(f, func(s *Session) { s.CreatedAt, s.AuthTime, s.AbsoluteCap = old, old, time.Hour })
 		}},
 		"session_user_deleted":  {lapse: userGone},
 		"session_user_disabled": {lapse: userDisabled},

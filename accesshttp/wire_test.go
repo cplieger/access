@@ -117,10 +117,13 @@ func TestViewsCarryEveryField(t *testing.T) {
 		ID: 7, Username: "alice@home", DisplayName: "Alice", AddressConfirmed: true, Rights: []RightView{{Name: access.RightView, Counts: true}, {Name: "read", Counts: true}, {Name: access.RightUsers, Counts: true}, {Name: access.RightAPIKeys, Counts: true}}, Enabled: true, OIDCLinked: true, Owner: true,
 		CreatedAt: created, UpdatedAt: created.Add(time.Minute),
 	}
+	wantAccount := AccountView{
+		ID: 7, Username: "alice@home", DisplayName: "Alice", AddressConfirmed: true, Rights: wantUser.Rights, OIDCLinked: true, Owner: true, CreatedAt: created,
+	}
 	// unsetByDesign is the admin list's extras, and the KeyView fields one key
 	// state cannot both set: a used key has no live previous secret.
 	unsetByDesign := []string{
-		"UserView.Methods", "UserView.KeyLineage", "UserView.Self", "SignedInResponse.User.Self", "MeResponse.User.Self", "SignedInResponse.User.Methods", "SignedInResponse.User.KeyLineage", "MeResponse.User.Methods", "MeResponse.User.KeyLineage",
+		"UserView.Methods", "UserView.KeyLineage", "UserView.Self",
 		"KeyView.PreviousUntil", "RotatedKeyView.LastUsedAt",
 	}
 	methods := account.Methods{
@@ -144,13 +147,14 @@ func TestViewsCarryEveryField(t *testing.T) {
 	at := func(h int) time.Time { return created.Add(time.Duration(h) * time.Hour) }
 	me := account.Me{
 		User: user, Methods: methods, CanLinkOIDC: true, SSOOnly: true, SingleUser: true,
-		Current: account.CurrentSession{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), StepUpTime: at(4), IdleDeadline: at(2), AbsoluteDeadline: at(3)},
+		Current: account.CurrentSession{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), StepUpTime: at(4), IdleDeadline: at(2), AbsoluteDeadline: at(3), TrustedDevice: true},
 	}
 	wantMe := MeResponse{
-		User: wantUser, Methods: wantMethods, CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true,
-		Session: CurrentSessionView{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), StepUpTime: at(4), IdleDeadline: at(2), AbsoluteDeadline: at(3)},
+		User: wantAccount, Methods: wantMethods, CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true,
+		Session: CurrentSessionView{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), StepUpTime: at(4), IdleDeadline: at(2), AbsoluteDeadline: at(3), TrustedDevice: true},
 	}
-	wantSignedIn := SignedInResponse{User: wantUser, SessionID: "sess", RecoveryCode: "ABCD-EFGH-JKMN-PQRS", CloneWarning: true}
+	wantSignedIn := SignedInResponse{User: wantAccount, SessionID: "sess"}
+	wantPasskeySignedIn := PasskeySignedInResponse{User: wantAccount, SessionID: "sess", CloneWarning: true}
 	listed := account.ListedUser{User: *user, KeyLineage: []int64{3, 5}, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, TemporaryPasswordExpiresAt: at(4)}
 	listed.User.PasswordHash = access.NewHash("$argon2id$stored")
 	listed.User.WaitingApproval = true
@@ -169,12 +173,12 @@ func TestViewsCarryEveryField(t *testing.T) {
 	}
 	session := access.Session{
 		ID: "sess", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", AuthMethod: access.MethodPasskey,
-		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4),
+		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4), AbsoluteCap: 10 * time.Hour, TrustedDevice: true,
 	}
-	timeouts := access.SessionTimeouts{Idle: 4 * time.Hour, Absolute: 10 * time.Hour}
+	timeouts := access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 4 * time.Hour}
 	wantSession := SessionView{
 		ID: "sess", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", Method: access.MethodPasskey,
-		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4), IdleDeadline: at(6), AbsoluteDeadline: at(11), Current: true,
+		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4), IdleDeadline: at(6), AbsoluteDeadline: at(11), Current: true, TrustedDevice: true,
 	}
 	state := account.State{
 		SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
@@ -238,7 +242,8 @@ func TestViewsCarryEveryField(t *testing.T) {
 		{name: "UserView", got: userView(appRights, user), want: wantUser},
 		{name: "MethodsView", got: methodsView(&methods), want: wantMethods},
 		{name: "MeResponse", got: meResponse(appRights, &me), want: wantMe},
-		{name: "SignedInResponse", got: signedInResponse(appRights, account.SignedIn{User: user, Session: access.Session{ID: "sess"}, RecoveryCode: access.NewSecret("ABCD-EFGH-JKMN-PQRS"), CloneWarning: true}), want: wantSignedIn},
+		{name: "SignedInResponse", got: signedInResponse(appRights, account.SignedIn{User: user, Session: access.Session{ID: "sess"}}), want: wantSignedIn},
+		{name: "PasskeySignedInResponse", got: passkeySignedInResponse(appRights, account.SignedIn{User: user, Session: access.Session{ID: "sess"}, CloneWarning: true}), want: wantPasskeySignedIn},
 		{name: "ListedUserView", got: listedUserView(appRights, &listed, 7), want: wantListed},
 		{name: "PasskeyView", got: passkeyView(&passkey), want: wantPasskey},
 		{name: "SessionView", got: sessionView(&session, timeouts, "sess"), want: wantSession},

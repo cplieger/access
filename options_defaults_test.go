@@ -16,19 +16,19 @@ func TestConfigZeroValueDefaults(t *testing.T) {
 	t.Run("timeouts", func(t *testing.T) {
 		t.Parallel()
 		a := mustAuthenticator(t, newFakeSessionStore(), Config{})
-		if got, want := a.Timeouts(), (SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour}); got != want {
+		if got, want := a.Timeouts(), (SessionTimeouts{Idle: 30 * time.Minute, TrustedIdle: 7 * 24 * time.Hour}); got != want {
 			t.Errorf("Timeouts() = %+v, want %+v", got, want)
 		}
 	})
 	t.Run("each zero timeout defaults alone", func(t *testing.T) {
 		t.Parallel()
 		idle := mustAuthenticator(t, newFakeSessionStore(), Config{IdleTimeout: 5 * time.Hour})
-		if got, want := idle.Timeouts(), (SessionTimeouts{Idle: 5 * time.Hour, Absolute: DefaultAbsTimeout}); got != want {
+		if got, want := idle.Timeouts(), (SessionTimeouts{Idle: 5 * time.Hour, TrustedIdle: DefaultTrustedIdleTimeout}); got != want {
 			t.Errorf("Timeouts() with only IdleTimeout = %+v, want %+v", got, want)
 		}
-		abs := mustAuthenticator(t, newFakeSessionStore(), Config{AbsTimeout: 72 * time.Hour})
-		if got, want := abs.Timeouts(), (SessionTimeouts{Idle: DefaultIdleTimeout, Absolute: 72 * time.Hour}); got != want {
-			t.Errorf("Timeouts() with only AbsTimeout = %+v, want %+v", got, want)
+		trusted := mustAuthenticator(t, newFakeSessionStore(), Config{TrustedIdleTimeout: 72 * time.Hour})
+		if got, want := trusted.Timeouts(), (SessionTimeouts{Idle: DefaultIdleTimeout, TrustedIdle: 72 * time.Hour}); got != want {
+			t.Errorf("Timeouts() with only TrustedIdleTimeout = %+v, want %+v", got, want)
 		}
 	})
 	t.Run("activity written on every request", func(t *testing.T) {

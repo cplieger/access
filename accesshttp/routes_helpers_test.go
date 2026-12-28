@@ -493,22 +493,22 @@ func (e *env) requireLoggedIn(t testing.TB, w *httptest.ResponseRecorder, name s
 func (e *env) checkSignedIn(t testing.TB, w *httptest.ResponseRecorder, resp *SignedInResponse, name string) *http.Cookie {
 	t.Helper()
 	u := e.user(t, name)
-	want := UserView{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Rights: personRights(e.svc.Rights(), u), Enabled: u.Enabled, OIDCLinked: !u.OIDC.IsZero(), Owner: u.Owner}
+	want := AccountView{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Rights: personRights(e.svc.Rights(), u), OIDCLinked: !u.OIDC.IsZero(), Owner: u.Owner}
 	got := resp.User
-	if !got.CreatedAt.Equal(u.CreatedAt) || !got.UpdatedAt.Equal(u.UpdatedAt) {
-		t.Errorf("user created_at %v, updated_at %v, want the stored %v, %v", got.CreatedAt, got.UpdatedAt, u.CreatedAt, u.UpdatedAt)
+	if !got.CreatedAt.Equal(u.CreatedAt) {
+		t.Errorf("user created_at %v, want the stored %v", got.CreatedAt, u.CreatedAt)
 	}
-	got.CreatedAt, got.UpdatedAt = time.Time{}, time.Time{}
-	if !reflect.DeepEqual(got, want) || resp.SessionID == "" || resp.CloneWarning {
-		t.Errorf("signed in %+v, want user %+v with a session ID and no clone warning", resp, want)
+	got.CreatedAt = time.Time{}
+	if !reflect.DeepEqual(got, want) || resp.SessionID == "" {
+		t.Errorf("signed in %+v, want user %+v with a session ID", resp, want)
 	}
 	sessionName, deviceName := e.names()
 	session, device := cookieNamed(w, sessionName), cookieNamed(w, deviceName)
 	if session == nil || session.Value == "" || device == nil || device.Value == "" || device.Value == session.Value {
 		t.Fatalf("cookies %v, want a session and a separate device cookie", w.Result().Cookies())
 	}
-	if lifetime := int(e.authn.Timeouts().Absolute / time.Second); session.MaxAge != lifetime {
-		t.Errorf("session cookie Max-Age %d, want the absolute timeout %d", session.MaxAge, lifetime)
+	if session.MaxAge != 0 {
+		t.Errorf("session cookie Max-Age %d, want one the browser drops when it closes", session.MaxAge)
 	}
 	if got := e.principal(t, session); got.SessionID != resp.SessionID || !got.IsSession() {
 		t.Errorf("session cookie authenticates %+v, want full session %s", got, resp.SessionID)
@@ -541,7 +541,7 @@ func (e *env) requireTrustedDevice(t *testing.T, name string, device *http.Cooki
 }
 
 // requireLinkRotated checks that a link's response set a session cookie
-// for name's full session, for the absolute timeout, and no device cookie:
+// for name's full session and no device cookie:
 // a link is neither a sign-in nor a step-up.
 func (e *env) requireLinkRotated(t testing.TB, w *httptest.ResponseRecorder, name string) {
 	t.Helper()
@@ -553,8 +553,8 @@ func (e *env) requireLinkRotated(t testing.TB, w *httptest.ResponseRecorder, nam
 	if p := e.principal(t, sc); p.User.Username != name || !p.IsSession() {
 		t.Errorf("rotated cookie authenticates %+v, want %s's full session", p, name)
 	}
-	if lifetime := int(e.authn.Timeouts().Absolute / time.Second); sc.MaxAge != lifetime {
-		t.Errorf("session cookie Max-Age %d, want the absolute timeout %d", sc.MaxAge, lifetime)
+	if sc.MaxAge != 0 {
+		t.Errorf("session cookie Max-Age %d, want one the browser drops when it closes", sc.MaxAge)
 	}
 	if d := cookieNamed(w, deviceName); d != nil {
 		t.Errorf("a link set the device cookie %v", d)
