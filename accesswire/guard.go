@@ -54,8 +54,7 @@ type Guard struct {
 var _ httpwire.HoldGuard = (*Guard)(nil)
 
 // CountsHolds tells httpwire that Admit counts what each session and key holds.
-// A Public row has neither, so one that holds its connection needs
-// httpwire.WithHold.
+// A Public Held or Socket row has neither and needs httpwire.WithHold.
 func (*Guard) CountsHolds() {}
 
 // New builds a Guard over cfg. It refuses a nil Config.Accounts.

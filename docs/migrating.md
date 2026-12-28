@@ -8,7 +8,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 A `Held`, `Stream` or `Socket` row of an app's table now runs under a hold the guard makes, unless it is `Public`. Its context ends when the session or key ends, when the user is disabled, and when the rights change. A step-up and a new password end it too.
 
-1. Take `Authenticator.Hold` out of the handlers of such rows, and out of `httpwire.WithHold`. A call that is held twice takes two places. Keep `WithHold` for a `Public` row, which has nobody to count by.
+1. Take `Authenticator.Hold` out of the handlers of such rows, and out of `httpwire.WithHold`. A call that is held twice takes two places. Keep `WithHold` for a `Public` `Held` or `Socket` row, which has nobody to count by.
 2. Serve until the handler's context is done, look at it before each write, and let the client ask again. That answer says whether they are still signed in, not the cause the call ended with.
 3. Set `access.Config.MaxHolds` when one session or key may keep more than 16 calls open at once. The next one gets 429 `held_limit` with a `Retry-After`.
 
