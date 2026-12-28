@@ -14,10 +14,10 @@ wiregen writes an app's OpenAPI document and browser client from its table. It r
 
 ## access/accesswire ends a long call with the sign-in that opened it
 
-A `Held` or `Stream` row of an app's table now runs under a hold the guard makes. Its context ends when the session or key ends, when the user is disabled, and when the rights change. A step-up and a new password end it too.
+A `Held` or `Stream` row of an app's table now runs under a hold the guard makes, unless it is `Public`. Its context ends when the session or key ends, when the user is disabled, and when the rights change. A step-up and a new password end it too.
 
 1. Take `Authenticator.Hold` out of the handlers of such rows. A call that is held twice takes two places.
-2. Serve until the handler's context is done, and let the client ask again. That answer says whether they are still signed in, not the cause the call ended with.
+2. Serve until the handler's context is done, look at it before each write, and let the client ask again. That answer says whether they are still signed in, not the cause the call ended with.
 3. Set `access.Config.MaxHolds` when one session or key may keep more than 16 calls open at once. The next one gets 503 `accounts_unavailable` with a `Retry-After`.
 
 ## access/accesswire asks for the rights of your app

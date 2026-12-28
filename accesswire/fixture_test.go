@@ -468,6 +468,13 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
+// refusals are the lines the guard wrote on a call that holds its connection.
+func (b *syncBuffer) refusals() []string {
+	return slices.DeleteFunc(strings.Split(b.String(), "\n"), func(l string) bool {
+		return !strings.Contains(l, "holds its connection was refused")
+	})
+}
+
 func (b *syncBuffer) contains(s string) bool { return strings.Contains(b.String(), s) }
 
 // rulesSwitch answers the default Rules until bad is set, then Rules

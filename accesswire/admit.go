@@ -33,28 +33,41 @@ func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, holds bool) 
 	if !ok {
 		return httpwire.Admitted(context.WithValue(r.Context(), publicKey{}, r), httpwire.Anonymous(), "")
 	}
-	ad := &admission{r: r, row: row, recent: a.RecentAuth}
 	if passiveRead(r) {
-		ad.row.Gate.Passive = true
+		row.Gate.Passive = true
 	}
+	// A change to the caller can end a hold while it is being opened. A
+	// browser's EventSource never comes back after a refusal, so the guard asks
+	// again itself, a few times.
+	var out httpwire.Admission
+	for tries, ended := 3, true; ended && tries > 0; tries-- {
+		out, ended = g.admit(&admission{r: r, row: row, recent: a.RecentAuth}, holds)
+	}
+	return out
+}
+
+// admit reads ad's caller and decides ad's row. ended reports a hold that a
+// change ended before it began: whoever still has the right gets in on
+// another reading.
+func (g *Guard) admit(ad *admission, holds bool) (out httpwire.Admission, ended bool) {
 	h := http.Header{}
 	g.gateFor(&ad.row.Gate).ServeHTTP(headerWriter(h), ad.request())
 	switch e := ad.refusal; {
 	case e == nil:
 	case e.Code == access.CodeAccountsUnavailable:
-		return httpwire.Unknown()
+		return httpwire.Unknown(), false
 	default:
-		return httpwire.Refuse(ad.refused, wireError(e), h.Get("WWW-Authenticate"))
+		return httpwire.Refuse(ad.refused, wireError(e), h.Get("WWW-Authenticate")), false
 	}
 	if holds {
 		return g.hold(ad)
 	}
-	return httpwire.Admitted(r.Context(), ad.admitted, ad.scheme)
+	return httpwire.Admitted(ad.r.Context(), ad.admitted, ad.scheme), false
 }
 
 // hold is the admission of a call the gate admitted that holds its
 // connection. The end of the request's context gives its place back.
-func (g *Guard) hold(ad *admission) httpwire.Admission {
+func (g *Guard) hold(ad *admission) (out httpwire.Admission, ended bool) {
 	x, _ := ad.admitted.Ext().(ext)
 	held, p, _, err := g.authn.Hold(ad.r.Context(), x.p, func(p access.Principal) error {
 		if right := ad.row.Gate.Right; right != "" && !p.May(right) {
@@ -64,7 +77,7 @@ func (g *Guard) hold(ad *admission) httpwire.Admission {
 	})
 	if err == nil {
 		x.p = p
-		return httpwire.Admitted(held, kindOf(&p).principal(p.SessionID, p.KeyID, p.User.ID, x), ad.scheme)
+		return httpwire.Admitted(held, kindOf(&p).principal(p.SessionID, p.KeyID, p.User.ID, x), ad.scheme), false
 	}
 	e, mapped := access.ErrorFor(err)
 	switch {
@@ -74,12 +87,12 @@ func (g *Guard) hold(ad *admission) httpwire.Admission {
 		if ctx := ad.r.Context(); mapped && ctx.Err() == nil {
 			g.log().WarnContext(ctx, "accesswire: a call that holds its connection was refused", "code", e.Code, "err_class", fmt.Sprintf("%T", err))
 		}
-		return httpwire.Unknown()
+		return httpwire.Unknown(), !mapped && errors.Is(err, access.ErrHoldEnded)
 	}
 	refuseAdmitted(x, e)
 	h := http.Header{}
 	g.authn.Challenge(h, e)
-	return httpwire.Refuse(ad.admitted, wireError(&e), h.Get("WWW-Authenticate"))
+	return httpwire.Refuse(ad.admitted, wireError(&e), h.Get("WWW-Authenticate")), false
 }
 
 var errRightGone = errors.New("accesswire: the right was taken away")

@@ -228,8 +228,56 @@ func TestHoldReadsItsCallerAgain(t *testing.T) {
 					t.Errorf("Config.Audit got %+v for %s, want %s of the session for the row", a.event, a.path, tc.event)
 				}
 			}
-			if !f.logs.contains(tc.log) {
-				t.Errorf("the log lacks %q: %s", tc.log, f.logs)
+			want := 0
+			if tc.log != "" {
+				want = 1
+			}
+			if refusals := f.logs.refusals(); len(refusals) != want || want == 1 && !strings.Contains(refusals[0], tc.log) {
+				t.Errorf("the guard's log lines = %q, want %d with %q", refusals, want, tc.log)
+			}
+		})
+	}
+}
+
+// TestHoldAsksAgain: a change that ends the calls of a caller who keeps the
+// right does not refuse the call that is being opened, and one that never
+// stops does not keep the guard busy.
+func TestHoldAsksAgain(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		changes int
+		runs    bool
+	}{"one_change": {changes: 1, runs: true}, "no_end_of_changes": {changes: 100}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			store := &changing{DirectStore: accesstest.Direct(accesstest.NewMemStore())}
+			f := newFixture(t, setup{store: store})
+			w := watch(t, f)
+			left := tc.changes
+			var change func()
+			change = func() {
+				f.authn.EndHolds(f.bob)
+				if left--; left > 0 {
+					store.change.Store(&change)
+				}
+			}
+			store.change.Store(&change)
+			ran, rec, done := w.open(t, f, credentialNamed("user"))
+			if (ran != nil) != tc.runs {
+				t.Errorf("the call ran: %t, want %t; its answer = %d %s", ran != nil, tc.runs, rec.Code, rec.Body)
+			}
+			if ran != nil {
+				if ran.Err() != nil {
+					t.Errorf("it runs under a hold that has ended: %v", context.Cause(ran))
+				}
+				close(w.stop)
+			}
+			<-done
+			if !tc.runs && rec.Code != http.StatusServiceUnavailable {
+				t.Errorf("the answer = %d %s, want 503", rec.Code, rec.Body)
+			}
+			if len(f.audits) != 0 {
+				t.Errorf("Config.Audit got %+v, want none", f.audits)
 			}
 		})
 	}
@@ -248,8 +296,8 @@ func TestHoldTakesAPlace(t *testing.T) {
 	if ran, rec, _ := w.open(t, f, credentialNamed("user")); ran != nil || rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" {
 		t.Errorf("a second call with one place taken = %d %s, want 503 and when to try again", rec.Code, rec.Body)
 	}
-	if !f.logs.contains("code=held_limit") {
-		t.Errorf("the log does not say that the places are taken: %s", f.logs)
+	if n := strings.Count(f.logs.String(), "code=held_limit"); n != 1 {
+		t.Errorf("the log says %d times that the places are taken, want once: %s", n, f.logs)
 	}
 	w.stop <- struct{}{}
 	<-done
