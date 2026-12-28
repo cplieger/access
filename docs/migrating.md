@@ -12,6 +12,8 @@ A row's `Scope` is the name of one of your [rights](configuration.md#rights), an
 - Rename each row's `Scope` to a name of your list. One that is not in it stops `httpwire.New` with a panic that names it.
 - A person without the right gets `auth_right_required` now, as a key does. It was `auth_forbidden`.
 - `accesswiretest.Guard` and `Credentials` take your list, `[]account.Right`, where they took the scopes. The user they store has no right.
+- The rows that can sign somebody in declare the header `X-Auth-Trusted-Device`, so generate your document and your client again.
+- It stands on httpwire v1.0.0-dev.109. [Its steps](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) are yours too: an address of your table has no version segment such as `v1`.
 
 ## An owner's way in is one browser's way
 

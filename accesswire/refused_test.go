@@ -186,7 +186,7 @@ func TestRefused(t *testing.T) {
 			cookie(name).apply(f, r)
 			r.Header.Set("Account-Expect", strconv.Quote(hint))
 			if keyed {
-				r.Header.Set("Wire-Version", httpwire.WireVersion([]byte(refusingDoc)))
+				r.Header.Set("Wire-Version", "1.0")
 				r.Header.Set("Idempotency-Key", strconv.Quote("accesswire-keyed-write-1"))
 			}
 		}}

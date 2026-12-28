@@ -383,13 +383,14 @@ func TestRoutesConfig(t *testing.T) {
 }
 
 // TestRouteQueriesAreDescribed: the types the document shows for a query have
-// the keys, in order, and the optional ones accesshttp declares.
+// the keys, in order, and the optional ones accesshttp declares, and those for
+// its headers the names.
 func TestRouteQueriesAreDescribed(t *testing.T) {
 	t.Parallel()
 	f, _ := routesFixture(t, keyRights)
-	tags := func(q reflect.Type) (out []string) {
+	tags := func(q reflect.Type, key string) (out []string) {
 		for f := range q.Fields() {
-			out = append(out, f.Tag.Get("json"))
+			out = append(out, f.Tag.Get(key))
 		}
 		return out
 	}
@@ -407,12 +408,20 @@ func TestRouteQueriesAreDescribed(t *testing.T) {
 				t.Errorf("%s: query %v, accesshttp has %v", ep.Name, ep.Query, d.Query)
 			case d.Query != nil:
 				seen++
-				if got, want := tags(ep.Query), tags(d.Query); !slices.Equal(got, want) {
+				if got, want := tags(ep.Query, "json"), tags(d.Query, "json"); !slices.Equal(got, want) {
 					t.Errorf("%s: keys %q, accesshttp reads %q", ep.Name, got, want)
 				}
 			}
-			if (ep.Headers != nil) != (len(d.RequestHeaders) > 0) || ep.Headers != nil && ep.Headers.Field(0).Tag.Get("header") != d.RequestHeaders[0] {
-				t.Errorf("%s: headers %v, accesshttp reads %q", ep.Name, ep.Headers, d.RequestHeaders)
+			want := slices.Clone(d.RequestHeaders)
+			if d.TrustsDevice {
+				want = append(want, accesshttp.TrustedDeviceHeader+",omitempty")
+			}
+			var got []string
+			if ep.Headers != nil {
+				got = tags(ep.Headers, "header")
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("%s: headers %q, accesshttp reads %q", ep.Name, got, want)
 			}
 		}
 	}

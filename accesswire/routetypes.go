@@ -67,6 +67,13 @@ type (
 	ceremonyHeaders struct {
 		Ceremony ceremonyID `header:"X-Auth-Ceremony"`
 	}
+	trustHeaders struct {
+		TrustedDevice bool `header:"X-Auth-Trusted-Device,omitempty"`
+	}
+	ceremonyTrustHeaders struct {
+		Ceremony      ceremonyID `header:"X-Auth-Ceremony"`
+		TrustedDevice bool       `header:"X-Auth-Trusted-Device,omitempty"`
+	}
 	callbackQuery struct {
 		State providerText `json:"state"`
 		Code  providerText `json:"code,omitempty"`

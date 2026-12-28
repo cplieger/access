@@ -163,8 +163,13 @@ func endpoint(d *accesshttp.Descriptor, prefix string) httpwire.Endpoint {
 	if d.Array {
 		ep.Response = reflect.SliceOf(d.Response)
 	}
-	if len(d.RequestHeaders) > 0 {
+	switch ceremony := len(d.RequestHeaders) > 0; {
+	case ceremony && d.TrustsDevice:
+		ep.Headers = reflect.TypeFor[ceremonyTrustHeaders]()
+	case ceremony:
 		ep.Headers = reflect.TypeFor[ceremonyHeaders]()
+	case d.TrustsDevice:
+		ep.Headers = reflect.TypeFor[trustHeaders]()
 	}
 	for _, p := range d.Params {
 		ep.Params = reflect.TypeFor[hexParams]()
