@@ -719,8 +719,7 @@ type linked struct {
 	dormant  bool
 }
 
-// linkSession is the session a link rotates, as tx read it. expect is the
-// RotateSession compare-and-swap (zero: by UserID and ID). at is the
+// linkSession is the session a link rotates, as tx read it. at is the
 // verified sign-in time of a link whose provider round trip forced a
 // sign-in, so a rotation onto MethodOIDC moves AuthTime and StepUpTime to
 // it; zero keeps both. caps are MethodOIDC's, for that rotation, and count
@@ -729,7 +728,6 @@ type linkSession struct {
 	at     time.Time
 	proven time.Time
 	sess   *access.Session
-	expect access.Hash
 	caps   caps
 }
 

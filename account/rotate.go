@@ -135,8 +135,8 @@ func (c caps) onto(sess *access.Session, at time.Time) *access.Session {
 // sess with only TokenHash changed, plus AuthMethod when method is
 // non-empty and, when at is non-zero, StepUpTime and, but for MethodTOTP,
 // AuthTime, so the session's ID, other times, caps and labels carry over
-// and its absolute deadline never moves. expect is the RotateSession
-// compare-and-swap; zero rotates by (UserID, ID) alone.
+// and its absolute deadline never moves. The cookie before
+// dies at once: a sign-in that proved more does not share it.
 func rotateSession(ctx context.Context, tx Tx, sess *access.Session, method access.Method, at time.Time) (rotated, error) {
 	token, hash := access.GenerateSessionToken()
 	next := *sess
