@@ -28,7 +28,11 @@ func (e *env) requireTrust(t *testing.T, w *httptest.ResponseRecorder, name stri
 	session, _ := e.names()
 	c := cookieNamed(w, session)
 	if c == nil || c.MaxAge != maxAge {
-		t.Errorf("session cookie %v, want Max-Age %d", c, maxAge)
+		t.Fatalf("session cookie %v, want Max-Age %d", c, maxAge)
+	}
+	me := decoded[MeResponse](t, e, do(e.route(t, "authMe"), request(e.route(t, "authMe"), "", c)), http.StatusOK)
+	if me.Session.TrustedDevice != trusted {
+		t.Errorf("me says trusted %t, want %t", me.Session.TrustedDevice, trusted)
 	}
 	return c
 }
