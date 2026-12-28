@@ -115,7 +115,9 @@ func serveLoginPasskeyFinish(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	h.signedIn(c, out)
+	h.setSignedIn(c, out)
+	h.auditSuccess(c, out.User, out.Session)
+	c.answer(passkeySignedInResponse(h.acct.Rights(), out))
 	return nil
 }
 

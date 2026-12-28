@@ -520,13 +520,17 @@ type TemporaryPassword struct {
 	ExpiresAt time.Time
 	Hash      Hash `json:"-"`
 	UserID    int64
-	Dormant   bool
+	// GivenBy is the user who gave it in the app, and 0 for the server's own.
+	// It works only while that user may still give UserID one.
+	GivenBy int64
+	Dormant bool
 }
 
 // LogValue emits every field but Hash.
 func (p TemporaryPassword) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.Int64("user_id", p.UserID),
+		slog.Int64("given_by", p.GivenBy),
 		slog.Bool("dormant", p.Dormant),
 		slog.Time("created_at", p.CreatedAt),
 		slog.Time("expires_at", p.ExpiresAt),

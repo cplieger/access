@@ -57,15 +57,15 @@ func (t *tx) DeleteRecoveryCode(ctx context.Context, userID int64) error {
 
 func (t *tx) TemporaryPasswordByUserID(ctx context.Context, userID int64) (access.TemporaryPassword, bool, error) {
 	return sqlitestore.One(ctx, t, func(r *sql.Rows) (v access.TemporaryPassword, err error) {
-		err = r.Scan(&v.UserID, hashOf{&v.Hash}, &v.Dormant, timeOf{&v.CreatedAt}, timeOf{&v.ExpiresAt})
+		err = r.Scan(&v.UserID, hashOf{&v.Hash}, &v.GivenBy, &v.Dormant, timeOf{&v.CreatedAt}, timeOf{&v.ExpiresAt})
 		return v, err
-	}, "select user_id, hash, dormant, created_at, expires_at from access_temporary_passwords where user_id = ?", userID)
+	}, "select user_id, hash, given_by, dormant, created_at, expires_at from access_temporary_passwords where user_id = ?", userID)
 }
 
 func (t *tx) SetTemporaryPassword(ctx context.Context, v access.TemporaryPassword) error {
-	_, err := t.write(ctx, `insert into access_temporary_passwords(user_id, hash, dormant, created_at, expires_at) values(?, ?, ?, ?, ?)
-		on conflict do update set hash = excluded.hash, dormant = excluded.dormant, created_at = excluded.created_at, expires_at = excluded.expires_at`,
-		v.UserID, hash(v.Hash), v.Dormant, ms(v.CreatedAt), ms(v.ExpiresAt))
+	_, err := t.write(ctx, `insert into access_temporary_passwords(user_id, hash, given_by, dormant, created_at, expires_at) values(?, ?, ?, ?, ?, ?)
+		on conflict do update set hash = excluded.hash, given_by = excluded.given_by, dormant = excluded.dormant, created_at = excluded.created_at, expires_at = excluded.expires_at`,
+		v.UserID, hash(v.Hash), v.GivenBy, v.Dormant, ms(v.CreatedAt), ms(v.ExpiresAt))
 	return err
 }
 

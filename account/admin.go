@@ -145,11 +145,11 @@ func (s *Service) secondFactorRow(ctx context.Context, tx Tx, row *ListedUser) e
 	if _, row.TOTP, err = tx.TOTPByUserID(ctx, id); err != nil {
 		return err
 	}
-	temp, found, err := tx.TemporaryPasswordByUserID(ctx, id)
+	temp, found, err := s.temporaryIn(ctx, tx, &row.User)
 	if err != nil {
 		return err
 	}
-	if found && temp.ExpiresAt.After(s.now()) {
+	if found {
 		row.TemporaryPasswordExpiresAt = temp.ExpiresAt
 	}
 	return nil

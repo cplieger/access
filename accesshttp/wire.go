@@ -236,6 +236,19 @@ type OwnerRequest struct {
 	Owner bool `json:"owner"`
 }
 
+// TemporaryPasswordRequest is authAdminTemporaryPassword's body.
+type TemporaryPasswordRequest struct {
+	// KeepKeys keeps the user's API keys, which end otherwise.
+	KeepKeys bool `json:"keep_keys,omitempty"`
+}
+
+// TemporaryPasswordResponse is a temporary password, shown once: the person
+// enters it on the sign-in form and then sets their own.
+type TemporaryPasswordResponse struct {
+	ExpiresAt         time.Time `json:"expires_at"`
+	TemporaryPassword string    `json:"temporary_password"`
+}
+
 // SSORequest is authAdminSSOApply's body.
 type SSORequest struct {
 	Mode account.SSOModeName `json:"mode"`
@@ -298,7 +311,24 @@ type PasswordLengthView struct {
 	Max int `json:"max"`
 }
 
-// UserView is one user.
+// AccountView is the signed-in user's own account. What an admin sees of a user
+// beside it is UserView's.
+type AccountView struct {
+	CreatedAt   time.Time `json:"created_at"`
+	Username    string    `json:"username"`
+	DisplayName string    `json:"display_name,omitempty"`
+	// Rights are what the user may do now: for an owner every right of the
+	// app.
+	Rights []RightView `json:"rights"`
+	ID     int64       `json:"id"`
+	// AddressConfirmed is set once the user proved that mail to their
+	// username reaches them.
+	AddressConfirmed bool `json:"address_confirmed"`
+	OIDCLinked       bool `json:"oidc_linked"`
+	Owner            bool `json:"owner"`
+}
+
+// UserView is one user as an admin sees them.
 type UserView struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -387,14 +417,35 @@ const (
 	PendingPassword     PendingMethod = "password"
 )
 
-// SignedInResponse is the answer of every route that signs a user in.
+// SignedInResponse is a new session and whose it is.
 type SignedInResponse struct {
-	SessionID string `json:"session_id"`
-	// RecoveryCode is the recovery code this sign-in's binding issued,
-	// shown once; absent when it issued none.
-	RecoveryCode string   `json:"recovery_code,omitempty"`
-	User         UserView `json:"user"`
-	CloneWarning bool     `json:"clone_warning,omitempty"`
+	SessionID string      `json:"session_id"`
+	User      AccountView `json:"user"`
+}
+
+// PasskeySignedInResponse is a sign-in with a passkey.
+type PasskeySignedInResponse struct {
+	SessionID string      `json:"session_id"`
+	User      AccountView `json:"user"`
+	// CloneWarning is set when the passkey may have been copied: its counter
+	// went back (WebAuthn L3 sec. 6.1.1).
+	CloneWarning bool `json:"clone_warning,omitempty"`
+}
+
+// EnrolledResponse is a sign-in that bound a second factor on its way.
+type EnrolledResponse struct {
+	SessionID string      `json:"session_id"`
+	User      AccountView `json:"user"`
+	// RecoveryCode is the recovery code the binding issued, shown once;
+	// absent when it issued none.
+	RecoveryCode string `json:"recovery_code,omitempty"`
+}
+
+// PasskeyStepOutcome is a passkey's answer as a second factor, in which
+// exactly one arm is set.
+type PasskeyStepOutcome struct {
+	SignedIn *PasskeySignedInResponse `json:"signed_in,omitempty"`
+	Pending  *Pending                 `json:"pending,omitempty"`
 }
 
 // EnrolmentOutcome is a pending enrolment finish's and a passkey
@@ -403,7 +454,7 @@ type SignedInResponse struct {
 // waiting_approval for an account a registration made wait for approval;
 // the last two hold no session.
 type EnrolmentOutcome struct {
-	SignedIn      *SignedInResponse      `json:"signed_in,omitempty"`
+	SignedIn      *EnrolledResponse      `json:"signed_in,omitempty"`
 	CredentialSet *CredentialSetResponse `json:"credential_set,omitempty"`
 	// RecoveryCode is the recovery code the waiting account's binding
 	// issued, shown once; absent when it issued none.
@@ -544,7 +595,7 @@ type CurrentSessionView struct {
 type MeResponse struct {
 	Session     CurrentSessionView `json:"session"`
 	Methods     MethodsView        `json:"methods"`
-	User        UserView           `json:"user"`
+	User        AccountView        `json:"user"`
 	CanLinkOIDC bool               `json:"can_link_oidc"`
 	// SSOOnly is account.Me.SSOOnly: the stored SSO mode keeps this user's
 	// local methods dormant.
@@ -787,6 +838,19 @@ func keyRights(k *access.Key, counting []string) []RightView {
 	return out
 }
 
+func accountView(app []account.Right, u *access.User) AccountView {
+	return AccountView{
+		ID:               u.ID,
+		Username:         u.Username,
+		DisplayName:      u.DisplayName,
+		Rights:           personRights(app, u),
+		OIDCLinked:       !u.OIDC.IsZero(),
+		Owner:            u.Owner,
+		CreatedAt:        u.CreatedAt,
+		AddressConfirmed: !u.ConfirmedAt.IsZero(),
+	}
+}
+
 func userView(app []account.Right, u *access.User) UserView {
 	return UserView{
 		ID:               u.ID,
@@ -928,7 +992,7 @@ func methodsView(m *account.Methods) MethodsView {
 
 func meResponse(app []account.Right, m *account.Me) MeResponse {
 	return MeResponse{
-		User:    userView(app, m.User),
+		User:    accountView(app, m.User),
 		Methods: methodsView(&m.Methods),
 		Session: CurrentSessionView{
 			ID: m.Current.ID, Method: m.Current.Method, AuthTime: m.Current.AuthTime, StepUpTime: m.Current.StepUpTime,
@@ -952,5 +1016,9 @@ func pendingView(p *account.Pending) *Pending {
 }
 
 func signedInResponse(app []account.Right, s account.SignedIn) SignedInResponse {
-	return SignedInResponse{User: userView(app, s.User), SessionID: s.Session.ID, RecoveryCode: s.RecoveryCode.Reveal(), CloneWarning: s.CloneWarning}
+	return SignedInResponse{User: accountView(app, s.User), SessionID: s.Session.ID}
+}
+
+func passkeySignedInResponse(app []account.Right, s account.SignedIn) PasskeySignedInResponse {
+	return PasskeySignedInResponse{User: accountView(app, s.User), SessionID: s.Session.ID, CloneWarning: s.CloneWarning}
 }

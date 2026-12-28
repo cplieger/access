@@ -19,7 +19,7 @@ func (s *Service) lockAccount(ctx context.Context, name string) (unlock func(), 
 
 // liveTemporaryIn is the head of every write after a temporary password
 // verified, step 1's and the admin link's: it goes on only while userID is
-// stored and enabled and its record is live and holds the verified hash,
+// stored and enabled and its record may be used (temporaryIn) and holds the verified hash,
 // else it answers ErrInvalidCredentials and writes nothing. It returns the
 // user and the record as stored.
 func (s *Service) liveTemporaryIn(ctx context.Context, tx Tx, userID int64, verified access.Hash) (*access.User, access.TemporaryPassword, error) {
@@ -30,11 +30,11 @@ func (s *Service) liveTemporaryIn(ctx context.Context, tx Tx, userID int64, veri
 	case !found || !u.Enabled:
 		return nil, access.TemporaryPassword{}, refuse(ErrInvalidCredentials)
 	}
-	rec, held, err := tx.TemporaryPasswordByUserID(ctx, u.ID)
+	rec, held, err := s.temporaryIn(ctx, tx, u)
 	switch {
 	case err != nil:
 		return nil, access.TemporaryPassword{}, err
-	case !held || !rec.ExpiresAt.After(s.now()) || !rec.Hash.Equal(verified):
+	case !held || !rec.Hash.Equal(verified):
 		return nil, access.TemporaryPassword{}, refuse(ErrInvalidCredentials)
 	}
 	return u, rec, nil
@@ -72,38 +72,40 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 		return nil, full, reenabled, nil
 	}
 	if next == NextSecondFactor {
-		if ends, err := s.leadsNowhereIn(ctx, tx, r, u, page, methods); err != nil || ends {
+		if ends, err := s.leadsNowhereIn(ctx, tx, r, u, page, methods, browserOf(a.res.Trusted())); err != nil || ends {
 			return nil, ErrNoUsableMethod, reenabled, err
 		}
 	}
 	if err := s.useTemporaryIn(ctx, tx, j, u); err != nil {
 		return nil, nil, false, err
 	}
-	t := ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), temporary: rec.Hash, generation: u.RecoveryGeneration, binding: a.res.Binding(), page: page}
+	t := ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), temporary: rec.Hash, givenBy: rec.GivenBy, generation: u.RecoveryGeneration, binding: a.res.Binding(), page: page}
 	return &pending{user: *u, ticket: t}, nil, reenabled, nil
 }
 
 // leadsNowhereIn reports whether a temporary password would be spent for
-// nothing: page's second-factor methods hold none that u can pass, or no
-// credential can be set at page afterwards. A ticket keeps its page and its
-// methods, so no other address helps it later.
-func (s *Service) leadsNowhereIn(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, methods []access.Method) (bool, error) {
+// nothing: page's second-factor methods hold none that u can pass in b, the
+// browser of this sign-in, or no credential can be set at page afterwards. A
+// ticket keeps its page, its methods and its browser, so no other helps it
+// later.
+func (s *Service) leadsNowhereIn(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, methods []access.Method, b browsers) (bool, error) {
 	set, err := s.appMethods(ctx, tx, r, u, page, NextSetCredential)
 	if err != nil || len(set) == 0 || slices.Contains(methods, access.MethodPasskey) {
 		return len(set) == 0, err
 	}
-	passes, err := s.factorUsableIn(ctx, tx, r, u, nil)
-	return !passes, err
+	in, err := s.factorIn(ctx, tx, r, u, nil)
+	return in&b == 0, err
 }
 
 // temporaryNext is the step u's temporary password opens at page: the second
 // factor a password sign-in of u would ask, on any device, while u holds one,
-// else NextSetCredential. A passkey that is held and not offered at page is
-// asked too, which ticketMethods refuses, so no other address opens the
+// else NextSetCredential. A held passkey is asked whatever
+// Rules.RequireSecondFactor says, since whoever issued the password knows it
+// too, and a passkey not offered at page is asked as well, which ticketMethods refuses, so no other address opens the
 // account without it.
 func (s *Service) temporaryNext(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin) (Next, error) {
 	asks, err := s.asksSecondFactor(ctx, tx, r, u, page)
-	if err == nil && !asks && r.RequireSecondFactor {
+	if err == nil && !asks {
 		var n int
 		n, err = usablePasskeys(ctx, tx, r.Rules, r.rpID(), u, credential{})
 		asks = n > 0
@@ -126,40 +128,52 @@ func (s *Service) keptFactorStuckIn(ctx context.Context, tx Tx, r opRules, u *ac
 	if err != nil || n > 0 {
 		return false, err
 	}
-	passes, err := s.temporaryPasses(ctx, tx, r, u, nil)
-	return !passes, err
+	in, err := s.temporaryFactorIn(ctx, tx, r, u, nil)
+	return in == 0, err
 }
 
-// temporaryPasses reports whether, leaving out gone and with no passkey, u
-// gets from a temporary password to the new credential: no second factor is
-// asked, or one that can be passed (factorUsableIn).
-func (s *Service) temporaryPasses(ctx context.Context, tx Tx, r opRules, u *access.User, gone []access.Method) (bool, error) {
+// temporaryWalks reports whether some browser, leaving out gone and with no
+// passkey, gets u from a temporary password to the new credential: the password
+// open and the second factor passed in the same one.
+func (s *Service) temporaryWalks(ctx context.Context, tx Tx, r opRules, u *access.User, gone []access.Method) (bool, error) {
+	password, err := s.unlockedIn(ctx, tx, u, access.MethodPassword)
+	if err != nil {
+		return false, err
+	}
+	factor, err := s.temporaryFactorIn(ctx, tx, r, u, gone)
+	return password&factor != 0, err
+}
+
+// temporaryFactorIn is the browsers in which, leaving out gone and with no
+// passkey, u passes the second step of a temporary password: both when no
+// second factor is asked, else factorIn.
+func (s *Service) temporaryFactorIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone []access.Method) (browsers, error) {
 	asked := false
 	if !slices.Contains(gone, access.MethodTOTP) {
 		held, err := s.usableTOTP(ctx, tx, r, u)
 		if err != nil {
-			return false, err
+			return 0, err
 		}
 		asked = held
 	}
 	if !asked && r.RequireSecondFactor && !slices.Contains(gone, access.MethodRecoveryCode) {
 		_, held, err := tx.RecoveryCodeByUserID(ctx, u.ID)
 		if err != nil {
-			return false, err
+			return 0, err
 		}
 		asked = held
 	}
-	if !asked && r.RequireSecondFactor { // temporaryNext asks a held passkey too
+	if !asked { // temporaryNext asks a held passkey too
 		n, err := usablePasskeys(ctx, tx, r.Rules, r.rpID(), u, credential{})
 		if err != nil {
-			return false, err
+			return 0, err
 		}
 		asked = n > 0
 	}
 	if !asked {
-		return true, nil
+		return anyBrowser, nil
 	}
-	return s.factorUsableIn(ctx, tx, r, u, gone)
+	return s.factorIn(ctx, tx, r, u, gone)
 }
 
 // afterFactorIn is a temporary password's ticket after its second factor

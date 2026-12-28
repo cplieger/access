@@ -45,7 +45,8 @@ const (
 	// EventTemporaryPasswordWithdrawn is a dormant temporary password a
 	// change that brings the user's methods back deleted.
 	EventTemporaryPasswordWithdrawn EventKind = "temporary_password_withdrawn"
-	// EventTemporaryPasswordSet is SetTemporaryPassword's issue.
+	// EventTemporaryPasswordSet is the issue of one: by GiveTemporaryPassword,
+	// SetTemporaryPassword or AdminRelinkOIDC.
 	EventTemporaryPasswordSet EventKind = "temporary_password_set"
 	// EventTemporaryPasswordUsed is a temporary password a password sign-in
 	// matched and deleted, spent into a pending sign-in.

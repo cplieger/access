@@ -250,7 +250,7 @@ func (w *opWorld) recoveredTicket(t *testing.T) access.Secret {
 // else from localClient.
 func (w *opWorld) setCredentialTicket(t *testing.T, c account.Client) access.Secret {
 	t.Helper()
-	issued, err := w.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("socket"), w.alice.ID, account.TemporaryPasswordOptions{})
+	issued, err := w.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("socket"), w.alice.ID, account.TemporaryPasswordOptions{ResetSecondFactor: true})
 	if err != nil {
 		t.Fatalf("SetTemporaryPassword = %v", err)
 	}
@@ -307,6 +307,7 @@ type operation struct {
 	empty     bool // the call needs a store with no user
 	readOnly  bool // the call writes nothing
 	ownerOnly bool // only an owner principal passes the Policy
+	manages   bool // only one with access.RightUsers does
 	step      bool // the call reads a pending sign-in's ticket
 }
 
@@ -1097,6 +1098,17 @@ func adminOperations() []operation {
 					return err
 				},
 				want: events(account.Event{Kind: account.EventOwnerSet, UserID: target.ID, Actor: actorOf(p)}),
+			}
+		}},
+		{name: "GiveTemporaryPassword", class: classRecentAuth, transport: plainRefused, manages: true, asks: []account.Operation{account.OpGiveTemporaryPassword}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			target := w.user(t)
+			return opCall{
+				actor: actorOf(p), target: target.ID,
+				run: func(ctx context.Context) error {
+					_, err := w.svc.GiveTemporaryPassword(ctx, p, target.ID, false)
+					return err
+				},
+				want: events(account.Event{Kind: account.EventTemporaryPasswordSet, UserID: target.ID, Actor: actorOf(p)}),
 			}
 		}},
 		{name: "DeleteUser", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpDeleteUser}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {

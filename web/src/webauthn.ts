@@ -10,7 +10,8 @@ import type {
   RegisterPasskeyBeginRequest,
   SecondFactorProof,
   SignInOutcome,
-  SignedInResponse,
+  PasskeySignedInResponse,
+  PasskeyStepOutcome,
 } from "./wire.js";
 
 /** A DOMException's name from the authenticator call, or "" for a throw that is not a DOMException. */
@@ -30,7 +31,7 @@ export type RegisterOutcome =
   | { readonly kind: "failed"; readonly error: AuthErr | DOMExceptionName };
 
 export type PasskeySignInOutcome =
-  | { readonly kind: "signed-in"; readonly result: SignedInResponse }
+  | { readonly kind: "signed-in"; readonly result: PasskeySignedInResponse }
   | { readonly kind: "cancelled" }
   | { readonly kind: "timeout" }
   | { readonly kind: "ceremony-expired" }
@@ -38,13 +39,13 @@ export type PasskeySignInOutcome =
   | { readonly kind: "verification-failed" }
   | { readonly kind: "failed"; readonly error: AuthErr | DOMExceptionName };
 
-/** A step-up signs nobody in: /stepup/passkey/finish answers 204, so success carries no SignedInResponse. */
+/** A step-up signs nobody in: /stepup/passkey/finish answers 204, so success carries no session. */
 export type StepUpOutcome =
   { readonly kind: "stepped-up" } | Exclude<PasskeySignInOutcome, { kind: "signed-in" }>;
 
 /** A passkey second step's answer: the sign-in step's, or why no assertion was made or taken. */
 export type SecondPasskeyOutcome =
-  | { readonly kind: "answered"; readonly result: SignInOutcome }
+  | { readonly kind: "answered"; readonly result: PasskeyStepOutcome }
   | Exclude<PasskeySignInOutcome, { kind: "signed-in" }>;
 
 /** A set_credential passkey's answer: the sign-in step's, or why no passkey was registered. */

@@ -10,6 +10,31 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 [`access/accessdb`](../accessdb/README.md) is a new module: the accounts in an SQLite file, beside your app's own tables. An app that uses it writes no store. Your own store still works, and nothing changes for it.
 
+## An admin gives a temporary password in the app
+
+`Service.GiveTemporaryPassword`, `authAdminTemporaryPassword` and `adminTemporaryPassword(id)` in the browser client are new: an admin helps somebody who forgot their password without a command on the server ([The temporary password](totp.md#the-temporary-password)). Put a button beside each user in your list, and show the password once with the words "Hand it to them in person or by phone". Ask for a recent sign-in as `authKeyCreate` does. A `Policy` of your own decides `OpGiveTemporaryPassword`; one that refuses what it does not know refuses it.
+
+Two things about temporary passwords act differently. A user who holds a passkey is asked for it before they set a new password, also while `RequireSecondFactor` is off: use `ResetSecondFactor` for somebody who lost it. A passkey works only at its own address, so with one as the only second factor the app has to be opened there, not by its IP address. And one that an admin gave works only while that admin may still give it: give somebody a right the admin does not have after they set their own password. Somebody whose only way in is such a password cannot be made an owner (`owner_needs_break_glass`).
+
+**A store of your own:** `access.TemporaryPassword.GivenBy` is new, the number of the user who gave it and 0 for the server.
+
+## An owner's way in is one browser's way
+
+`Service.BreakGlass`, `CheckRules` and every check before a sign-in method is removed count a password with its second factor only when one kind of browser gets through both. After too many wrong tries, a password can be locked for new browsers and a code for the known ones, and nobody gets in with that. Such an owner is now listed as in need of help, and a change that would leave them so is refused. You change nothing. The help is the same: a temporary password from the command on your server.
+
+## A page opened without encryption says where to go
+
+`accesshttp.Handler.SecurePages` is new. Wrap the handler of your pages in it, and a browser that opens one over plain HTTP gets a sentence and a link to `Rules.HTTPSOrigin` ([A page opened without encryption](plain-http.md#a-page-opened-without-encryption)). Your own screen for that case can go. API calls are answered as before.
+
+## The recovery code and the copied-passkey warning stand where they are sent
+
+`recovery_code` and `clone_warning` are now only in the answers of the steps that can send them, and the signed-in user no longer has the fields only an admin reads. The names in the JSON stay. Bring your server and your page out together: each refuses the other's older answers.
+
+1. **Show the recovery code where an enrolment ends.** `pendingTOTPFinish` and `pendingPasskeyFinish` answer it, in `EnrolledResponse`. A function of yours that takes a `SignedInResponse` still accepts that answer and no longer sees the code. The code is shown once, so look for every such function.
+2. **Show the warning where a passkey signs in.** `loginPasskeyFinish` answers `PasskeySignedInResponse`, and `loginSecondPasskeyFinish` answers `PasskeyStepOutcome`, whose `signed_in` is that type. Both have `clone_warning`. `PasskeySignInOutcome` and `SecondPasskeyOutcome` carry them.
+3. **Read the user from `AccountView`.** The user in a sign-in's answer and in `MeResponse` has `id`, `username`, `display_name`, `rights`, `address_confirmed`, `oidc_linked`, `owner` and `created_at`. `updated_at` and `enabled` are gone from it. `UserView` is what an admin sees of a user.
+4. **Change the answers you fake in tests.** The browser client refuses a sign-in or `me()` answer whose user has the old fields. The waiting answer of `RegistrationOutcome` has no `recovery_code` in its type, since that route never sent one.
+
 ## A session lasts since its last use, longer on a trusted device
 
 A session in use no longer has a fixed end. It ends after 30 minutes without use, or after 7 days when the person ticked "This is a trusted device" at the sign-in. Before, it was 1 hour, and 24 hours in all. [A trusted device](configuration.md#a-trusted-device) has the whole picture.
@@ -19,6 +44,8 @@ A session in use no longer has a fixed end. It ends after 30 minutes without use
 3. **Change your settings page.** Offer both times to an owner, in place of the two you had. The old longest time is not the new one for a trusted device, so do not carry its value over. Take out the checks the standard asked for before: an idle limit over 1 hour only with one owner and the second factor on, none over 30 days, and the cut to 1 hour when the second factor is turned off. They would refuse the 7 days.
 4. **Change your store.** `access.Session.TrustedDevice` is new, and a rotation keeps it. `account.SessionPolicy.Timeouts` holds the two new times. `CleanupExpiredSessions` still asks `access.ValidateSession`. `AbsoluteCap` is zero for a session with no fixed end. Delete the sessions stored before, so that none goes on under the new times: everybody signs in once more. A single sign-on under way during the update starts again.
 5. **Read the new answers.** `SessionView` and `MeResponse.session` have `trusted_device`, and `absolute_deadline` is absent for a session with no fixed end.
+
+`Authenticator.KeepAlive` is new: your app reports a use that sends no request, such as a film that plays ([A use without a request](primitives.md#a-use-without-a-request)).
 
 A session cookie without the tick has no `Max-Age`, so the browser drops it when it closes. With the tick it has 400 days, the longest a browser keeps one. An app that sets the session cookie itself does the same by `Session.TrustedDevice`, in place of `Timeouts().Absolute`.
 

@@ -89,6 +89,7 @@ var wantClasses = map[string]struct {
 	"authAdminUserDelete":           {class: ClassRecentOrKeyRight, right: access.RightUsers},
 	"authAdminOIDCUnlink":           {class: ClassRecentOrKeyRight, right: access.RightUsers},
 	"authAdminOwner":                {class: ClassRecentAuth},
+	"authAdminTemporaryPassword":    {class: ClassRecentAuth},
 	"authAdminSSOReadiness":         {class: ClassKeyRight, right: access.RightUsers},
 	"authAdminSSOApply":             {class: ClassRecentAuth},
 	"authAdminInvite":               {class: ClassRecentOrKeyRight, right: access.RightUsers},
@@ -267,7 +268,7 @@ func TestSuccessWrittenFromSpec(t *testing.T) {
 	fset := token.NewFileSet()
 	writes := 0
 	for _, name := range names {
-		if strings.HasSuffix(name, "_test.go") {
+		if strings.HasSuffix(name, "_test.go") || name == "securepages.go" { // which serves no route
 			continue
 		}
 		f, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)

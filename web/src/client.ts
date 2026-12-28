@@ -19,6 +19,8 @@ import {
   parseSecurityLogView,
   parseSessionView,
   parseSignInOutcome,
+  parsePasskeySignedInResponse,
+  parsePasskeyStepOutcome,
   parseSignedInResponse,
   parseStateResponse,
   parseTOTPBeginResponse,
@@ -31,6 +33,7 @@ import {
   parseTokenResponse,
   parseTokenView,
   parseRight,
+  parseTemporaryPasswordResponse,
   parseUserView,
   parseWebAuthnSignals,
 } from "./wire.js";
@@ -49,6 +52,8 @@ import type {
   NewUserRequest,
   OIDCStartResponse,
   OwnerRequest,
+  TemporaryPasswordRequest,
+  TemporaryPasswordResponse,
   PasskeyView,
   PasswordChangeRequest,
   PasswordRemoveRequest,
@@ -69,6 +74,8 @@ import type {
   SessionView,
   SetupPasswordRequest,
   SignInOutcome,
+  PasskeySignedInResponse,
+  PasskeyStepOutcome,
   SignedInResponse,
   StateResponse,
   TOTPBeginResponse,
@@ -179,7 +186,7 @@ export interface AuthClient {
   loginSecondPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
-  ): Promise<Settled<SignInOutcome>>;
+  ): Promise<Settled<PasskeyStepOutcome>>;
   /** A pending sign-in's recovery-code step: a pending enrolment marked recovered, never a session. */
   loginRecoveryCode(ticket: string, code: string): Promise<Settled<SignInOutcome>>;
   /** A set_credential step's password: credential_set, or pending enrol under "Require a second factor". */
@@ -209,7 +216,7 @@ export interface AuthClient {
   loginPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
-  ): Promise<Settled<SignedInResponse>>;
+  ): Promise<Settled<PasskeySignedInResponse>>;
   logout(): Promise<Settled<void>>;
   /** Sign in by single sign-on: go to the answer's URL. */
   oidcStartSignIn(r: RedirectRequest): Promise<Settled<OIDCStartResponse>>;
@@ -315,6 +322,14 @@ export interface AuthClient {
   adminUpdateUser(id: number, r: UserUpdateRequest): Promise<Settled<UserView>>;
   /** Owners only, under recent auth; an owner needs a password or a passkey. */
   adminSetOwner(id: number, r: OwnerRequest): Promise<Settled<UserView>>;
+  /**
+   * A temporary password for somebody who forgot theirs, to show once and hand over. It needs a
+   * recent full sign-in, and never works on an owner or on somebody of single sign-on.
+   */
+  adminTemporaryPassword(
+    id: number,
+    r?: TemporaryPasswordRequest,
+  ): Promise<Settled<TemporaryPasswordResponse>>;
   /** A session or a key with the right users, with no step-up. A refusal is the body's: an owner sees its own change's. */
   adminSSOReadiness(mode: SSOMode): Promise<Settled<Readiness>>;
   /** Owners only, under recent auth: answers exactly the refusal adminSSOReadiness showed. */
@@ -604,7 +619,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     loginSecondPasskeyBegin: (r) =>
       json("POST", p("/login/second-passkey/begin"), parseRequestCeremonyResponse, { body: r }),
     loginSecondPasskeyFinish: (c, cred) =>
-      signIn(p("/login/second-passkey/finish"), parseSignInOutcome, finish(c, cred)),
+      signIn(p("/login/second-passkey/finish"), parsePasskeyStepOutcome, finish(c, cred)),
     loginRecoveryCode: (ticket, code) =>
       json("POST", p("/login/recovery-code"), parseSignInOutcome, {
         body: { ticket, code },
@@ -629,7 +644,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       signIn(p("/pending/passkey/finish"), parseEnrolmentOutcome, finish(c, cred)),
     loginPasskeyBegin: () => json("POST", p("/login/passkey/begin"), parseRequestCeremonyResponse),
     loginPasskeyFinish: (c, cred) =>
-      signIn(p("/login/passkey/finish"), parseSignedInResponse, finish(c, cred)),
+      signIn(p("/login/passkey/finish"), parsePasskeySignedInResponse, finish(c, cred)),
     logout: () => empty("POST", p("/logout")),
     oidcStartSignIn: (r) => signIn(o("/start/signin"), parseOIDCStartResponse, { body: r }),
     oidcStartLink: (r) => json("POST", o("/start/link"), parseOIDCStartResponse, { body: r }),
@@ -719,6 +734,10 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     adminCreateUser: (r) => json("POST", p("/users"), parseUserView, { body: r }),
     adminUpdateUser: (id, r) =>
       json("POST", p(`/users/${String(id)}/update`), parseUserView, {
+        body: r,
+      }),
+    adminTemporaryPassword: (id, r = {}) =>
+      json("POST", p(`/users/${String(id)}/temporary-password`), parseTemporaryPasswordResponse, {
         body: r,
       }),
     adminSetOwner: (id, r) =>

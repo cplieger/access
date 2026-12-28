@@ -35,7 +35,7 @@ if (!res.ok) {
 
 const passkey = await signInWithPasskey(auth);
 if (passkey.kind === "signed-in") {
-  // passkey.result is the SignedInResponse
+  // passkey.result is the PasskeySignedInResponse
 }
 ```
 

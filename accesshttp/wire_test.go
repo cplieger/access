@@ -117,10 +117,13 @@ func TestViewsCarryEveryField(t *testing.T) {
 		ID: 7, Username: "alice@home", DisplayName: "Alice", AddressConfirmed: true, Rights: []RightView{{Name: access.RightView, Counts: true}, {Name: "read", Counts: true}, {Name: access.RightUsers, Counts: true}, {Name: access.RightAPIKeys, Counts: true}}, Enabled: true, OIDCLinked: true, Owner: true,
 		CreatedAt: created, UpdatedAt: created.Add(time.Minute),
 	}
+	wantAccount := AccountView{
+		ID: 7, Username: "alice@home", DisplayName: "Alice", AddressConfirmed: true, Rights: wantUser.Rights, OIDCLinked: true, Owner: true, CreatedAt: created,
+	}
 	// unsetByDesign is the admin list's extras, and the KeyView fields one key
 	// state cannot both set: a used key has no live previous secret.
 	unsetByDesign := []string{
-		"UserView.Methods", "UserView.KeyLineage", "UserView.Self", "SignedInResponse.User.Self", "MeResponse.User.Self", "SignedInResponse.User.Methods", "SignedInResponse.User.KeyLineage", "MeResponse.User.Methods", "MeResponse.User.KeyLineage",
+		"UserView.Methods", "UserView.KeyLineage", "UserView.Self",
 		"KeyView.PreviousUntil", "RotatedKeyView.LastUsedAt",
 	}
 	methods := account.Methods{
@@ -147,10 +150,11 @@ func TestViewsCarryEveryField(t *testing.T) {
 		Current: account.CurrentSession{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), StepUpTime: at(4), IdleDeadline: at(2), AbsoluteDeadline: at(3), TrustedDevice: true},
 	}
 	wantMe := MeResponse{
-		User: wantUser, Methods: wantMethods, CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true,
+		User: wantAccount, Methods: wantMethods, CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true,
 		Session: CurrentSessionView{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), StepUpTime: at(4), IdleDeadline: at(2), AbsoluteDeadline: at(3), TrustedDevice: true},
 	}
-	wantSignedIn := SignedInResponse{User: wantUser, SessionID: "sess", RecoveryCode: "ABCD-EFGH-JKMN-PQRS", CloneWarning: true}
+	wantSignedIn := SignedInResponse{User: wantAccount, SessionID: "sess"}
+	wantPasskeySignedIn := PasskeySignedInResponse{User: wantAccount, SessionID: "sess", CloneWarning: true}
 	listed := account.ListedUser{User: *user, KeyLineage: []int64{3, 5}, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, TemporaryPasswordExpiresAt: at(4)}
 	listed.User.PasswordHash = access.NewHash("$argon2id$stored")
 	listed.User.WaitingApproval = true
@@ -238,7 +242,8 @@ func TestViewsCarryEveryField(t *testing.T) {
 		{name: "UserView", got: userView(appRights, user), want: wantUser},
 		{name: "MethodsView", got: methodsView(&methods), want: wantMethods},
 		{name: "MeResponse", got: meResponse(appRights, &me), want: wantMe},
-		{name: "SignedInResponse", got: signedInResponse(appRights, account.SignedIn{User: user, Session: access.Session{ID: "sess"}, RecoveryCode: access.NewSecret("ABCD-EFGH-JKMN-PQRS"), CloneWarning: true}), want: wantSignedIn},
+		{name: "SignedInResponse", got: signedInResponse(appRights, account.SignedIn{User: user, Session: access.Session{ID: "sess"}}), want: wantSignedIn},
+		{name: "PasskeySignedInResponse", got: passkeySignedInResponse(appRights, account.SignedIn{User: user, Session: access.Session{ID: "sess"}, CloneWarning: true}), want: wantPasskeySignedIn},
 		{name: "ListedUserView", got: listedUserView(appRights, &listed, 7), want: wantListed},
 		{name: "PasskeyView", got: passkeyView(&passkey), want: wantPasskey},
 		{name: "SessionView", got: sessionView(&session, timeouts, "sess"), want: wantSession},

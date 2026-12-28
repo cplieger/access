@@ -346,6 +346,12 @@ func (s stubAccount) DeleteUser(ctx context.Context, p access.Principal, userID 
 	return stubbedErr(s, "DeleteUser", func() error { return s.accountAPI.DeleteUser(ctx, p, userID) })
 }
 
+func (s stubAccount) GiveTemporaryPassword(ctx context.Context, p access.Principal, userID int64, keepKeys bool) (account.IssuedTemporaryPassword, error) {
+	return stubbed(s, "GiveTemporaryPassword", func() (account.IssuedTemporaryPassword, error) {
+		return s.accountAPI.GiveTemporaryPassword(ctx, p, userID, keepKeys)
+	})
+}
+
 func (s stubAccount) SetOwner(ctx context.Context, a account.Actor, userID int64, owner bool) (*access.User, error) {
 	return stubbed(s, "SetOwner", func() (*access.User, error) { return s.accountAPI.SetOwner(ctx, a, userID, owner) })
 }

@@ -240,6 +240,21 @@ func (a *Authenticator) Recheck(ctx context.Context, p Principal) (Principal, er
 	return a.grant(q)
 }
 
+// KeepAlive counts now as a use of p's session, for a use no request of the
+// person shows: a film that plays, a command they wait for. Your app decides
+// what counts, and may call it as often as it likes: it writes at most about
+// once a minute. reason names the use in a debug line. It answers the refusal
+// Authenticate would give a session that has ended, which it never brings
+// back. It is no sign-in and no step-up, so [RequireRecentAuth] reads the same
+// after it. A key, the bypass and a custom verifier's principal have no idle
+// limit: for them it does nothing.
+func (a *Authenticator) KeepAlive(ctx context.Context, p Principal, reason string) error { //nolint:gocritic // hugeParam: as Recheck
+	if p.source != sourceSession {
+		return nil
+	}
+	return a.sessions.keepAlive(ctx, &p, reason)
+}
+
 // warnUnlistedProxy logs when ca is not Secure but r's first
 // X-Forwarded-Proto token is https: the likely cause is a TLS proxy missing
 // from the resolver's trusted set.

@@ -217,30 +217,38 @@ func TestTemporaryPasswordTakesTheRecoveryCodeThenAPasskey(t *testing.T) {
 
 // TestTemporaryPasswordKeepsTOTPLock checks that the unlock lifts only the
 // password's lock: a locked authenticator app stays locked, since only its
-// own rebinding ends that lock (NIST SP 800-63B-4 sec. 3.2.2).
+// own rebinding ends that lock (NIST SP 800-63B-4 sec. 3.2.2). A browser the
+// lock holds for cannot finish, so it does not spend the temporary password.
 func TestTemporaryPasswordKeepsTOTPLock(t *testing.T) {
 	t.Parallel()
 	eachRule(t, func(t *testing.T, r account.Rules) {
-		f, alice, secret := keepFixture(t, r)
+		f, alice, _ := keepFixture(t, r)
 		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap, Locked: true, LockedAt: time.Now().Truncate(time.Millisecond)}, "alice@home")
 		temp := unlock(t, f, alice)
 		if rec, found := totpFailures(t, f.mem, f.svc, "alice@home", false); !found || !rec.Locked {
 			t.Fatalf("the TOTP record after the issue = %+v, %t; want it locked", rec, found)
 		}
 		out, err := f.step1(t.Context(), clientAt(1), "alice@home", temp)
-		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeAt(secret, f.now())); codeReason(err) != account.ReasonMethodLocked {
-			t.Errorf("a right code on the locked authenticator app = %v, want method_locked", err)
+		if out.Pending != nil || !errors.Is(err, account.ErrNoUsableMethod) {
+			t.Errorf("step 1 where the app is locked = %+v, %v; want ErrNoUsableMethod", out, err)
+		}
+		if rec, found, err := f.mem.TemporaryPasswordByUserID(t.Context(), alice.ID); err != nil || !found || rec.Hash.IsZero() {
+			t.Errorf("the temporary password after it: held %t, %v; want it kept", found, err)
+		}
+		known := clientAt(1)
+		known.Device = f.knownDevice("alice@home")
+		out, err = f.step1(t.Context(), known, "alice@home", temp)
+		if err != nil || out.Pending == nil || out.Pending.Next != account.NextSecondFactor {
+			t.Errorf("step 1 in a known browser, which the lock spares = %+v, %v; want the second factor", out, err)
 		}
 	})
 }
 
 // TestTemporaryPasswordAsksAKeptPasskey checks that the unlock keeps the
-// passkeys and asks the kept factor as a password sign-in asks it (the
-// standard's rules 1.4 and 6.5; WebAuthn Level 3 sec. 7.2): under the rule
-// a passkey alone is that factor, so the temporary password never reaches
-// the set-credential step before it passes; with the rule off a passkey is
-// no second factor, as at a password sign-in. An issue that resets the second
+// passkeys and asks what it keeps (the standard's rules 1.4, 6.4 and 6.5;
+// WebAuthn Level 3 sec. 7.2): a passkey alone is asked under either rule, so
+// the temporary password, which its issuer knows, never reaches the
+// set-credential step before it passes. An issue that resets the second
 // factor removes the passkeys too and opens the set-credential step.
 func TestTemporaryPasswordAsksAKeptPasskey(t *testing.T) {
 	t.Parallel()
@@ -253,7 +261,7 @@ func TestTemporaryPasswordAsksAKeptPasskey(t *testing.T) {
 		keepCode   bool
 	}{
 		{name: "rule_off/totp_and_passkey", opts: keepOpts, totp: true, want: []access.Method{totp, pk}},
-		{name: "rule_off/passkey_only", opts: keepOpts},
+		{name: "rule_off/passkey_only", opts: keepOpts, want: []access.Method{pk}},
 		{name: "rule_on/totp_and_passkey", opts: keepOpts, rule: true, totp: true, keepCode: true, want: []access.Method{totp, pk, code}},
 		{name: "rule_on/passkey_and_code", opts: keepOpts, rule: true, keepCode: true, want: []access.Method{pk, code}},
 		{name: "rule_on/passkey_only", opts: keepOpts, rule: true, want: []access.Method{pk}},
@@ -386,9 +394,9 @@ func TestTemporaryPasswordRefusesAStuckFactor(t *testing.T) {
 }
 
 // TestTemporaryPasswordTicketEndsWhenAFactorIsAsked checks a ticket minted
-// while the rule was off for a user whose one passkey was no second factor
-// then: once the rule is on, neither a password nor a passkey is set with it,
-// since the kept passkey was never proved (the standard's rule 6.5).
+// while its user held no second factor: once they hold a passkey, neither a
+// password nor a passkey is set with it, since that one was never proved (the
+// standard's rule 6.5).
 func TestTemporaryPasswordTicketEndsWhenAFactorIsAsked(t *testing.T) {
 	t.Parallel()
 	for _, how := range []string{"password", "passkey"} {
@@ -397,11 +405,10 @@ func TestTemporaryPasswordTicketEndsWhenAFactorIsAsked(t *testing.T) {
 			f := newSF(t, secondFactorRule(false), pwOptions{})
 			mustOwner(t, f.mem, "root@home")
 			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
-			f.enrol(t, alice, accesstest.NewPasskeyDevice(t))
 			temp := unlock(t, f, alice)
 			out, err := f.step1(t.Context(), clientAt(1), "alice@home", temp)
 			set := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-			f.set(secondFactorRule(true))
+			f.enrol(t, alice, accesstest.NewPasskeyDevice(t))
 			if how == "password" {
 				_, err = f.svc.SetCredentialPassword(t.Context(), clientAt(1), set, access.NewSecret(chosenPassword))
 			} else {

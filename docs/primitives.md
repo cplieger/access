@@ -109,6 +109,16 @@ A principal's `IdleDeadline` and `AbsoluteDeadline` are when it lapses. A sessio
 
 `IsBrowserRequest` reports a request whose `Accept` header contains `text/html` and that carries no `Authorization` header.
 
+## A use without a request
+
+A session ends once nobody has used it for its time ([A trusted device](configuration.md#a-trusted-device)). A request that is not `Passive` counts as a use. Some uses send none: a film that plays, a command the person started and waits for. Your app decides which of these count, and reports each with `Authenticator.KeepAlive(ctx, p, reason)`, `p` being the principal the request was admitted as.
+
+- Call it as often as you like. It writes the use at most about once a minute, or once per `ActivityThrottle` where that is longer, and one debug line with your `reason`.
+- It answers a refusal when the session has ended, and it never brings one back. `ErrorFor` maps it as it maps `Authenticate`'s. A step-up or a new password gives the session a new token and ends its held requests, so go on with the principal of the request that comes next.
+- It confirms nobody. An action that needs a recent sign-in asks again after it.
+- It does nothing for an API key.
+- A use that needs no person, such as a timer on an open page, keeps a session alive on a device its owner has left. Report what a person does or has asked for, and stop when that ends.
+
 ## Held requests
 
 A held request is one your server keeps open: a long wait, a server-sent event stream or a WebSocket. Register each one with `Authenticator.Hold(ctx, p, admit)` once `Authenticate` has returned `p` and your route has admitted it. `ctx` is the request's context and `admit` is the route's own admission check, the same function the handler ran before the hold; it is required, and a nil `admit` returns an error `ErrorFor` does not map, so a miswired handler answers 500. `Hold` registers the request, then checks it again with `Recheck` and runs `admit` on the principal that answers, so a credential that ended between `Authenticate` and `Hold` holds nothing. It returns the held context, that principal and `release`. Serve the request as the principal `Hold` returns, never the one `Authenticate` returned: a change of rights or owner that committed between the two is in the principal `Hold` checked. That principal is your copy to change, as the one `Authenticate` returns is: the hold compares its rechecks with a copy of its own. A request whose context has already ended is refused with that context's cause. A change that ends the hold while it registers makes `Hold` register it once more from the start, so its check reads that change. Two changes no check of access's can see refuse the request instead, with `ErrHoldEnded`, so its client asks again: your `EndHolds` since the request authenticated, and any change to the user of a principal of `Config.Verifier`. When a second change ends that registration too, `Hold` refuses with the change's cause, which matches `ErrHoldEnded`. Serve the request until the held context is done, and defer `release`, which frees the request's place and may run more than once; the end of the request's context frees it too. `Hold` writes nothing and counts no activity.

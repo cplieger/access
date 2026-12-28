@@ -301,9 +301,9 @@ func TestBreakGlassReportsOwners(t *testing.T) {
 		t.Errorf("BreakGlass inside an Update = %v, %v; want %v", inside, err, want)
 	}
 	f.set(secondFactorRule(false))
-	want = slices.DeleteFunc(want, func(id int64) bool { return id == kept.u.ID }) // no passkey is asked now
 	// A password alone is the path now, but its sign-in still asks for the
-	// code of an authenticator app on record.
+	// code of an authenticator app on record, and a temporary password for a
+	// kept passkey.
 	if got := lacking(t, f); !slices.Equal(got, want) {
 		t.Errorf("BreakGlass with the rule off = %v, want %v", got, want)
 	}
@@ -705,5 +705,72 @@ func TestResetAndRuleOnConcurrent(t *testing.T) {
 				t.Errorf("the store records the rule on while owners %v lack the path", got)
 			}
 		})
+	}
+}
+
+// A lock holds for the browsers an account knows or for the others, and a
+// sign-in stays in one of them: a password open to the one kind and a code open
+// to the other are no way in, for an owner or anybody.
+func TestAWayIsOneBrowsersWay(t *testing.T) {
+	t.Parallel()
+	const known, unknown = true, false
+	for name, tc := range map[string]struct {
+		password, code []bool // the browsers each is locked in
+		walks          bool
+	}{
+		"nothing_locked":                {walks: true},
+		"both_open_to_known_browsers":   {password: []bool{unknown}, code: []bool{unknown}, walks: true},
+		"both_open_to_new_browsers":     {password: []bool{known}, code: []bool{known}, walks: true},
+		"password_known_code_new":       {password: []bool{unknown}, code: []bool{known}},
+		"password_new_code_known":       {password: []bool{known}, code: []bool{unknown}},
+		"password_locked_everywhere":    {password: []bool{known, unknown}},
+		"code_locked_everywhere":        {code: []bool{known, unknown}},
+		"password_known_code_untouched": {password: []bool{unknown}, walks: true},
+	} {
+		for _, required := range []bool{false, true} {
+			for _, m := range []access.Method{access.MethodTOTP, access.MethodRecoveryCode} {
+				if m == access.MethodRecoveryCode && !required {
+					continue // no sign-in asks for it
+				}
+				t.Run(fmt.Sprintf("%s/%s/required_%t", name, m, required), func(t *testing.T) {
+					t.Parallel()
+					f := newSF(t, secondFactorRule(required), pwOptions{})
+					u := storeHolding(t, f, "root@home", true, access.MethodPassword, m).u
+					for _, trusted := range tc.password {
+						lockMethod(t, f, u.Username, access.MethodPassword, trusted)
+					}
+					for _, trusted := range tc.code {
+						lockMethod(t, f, u.Username, m, trusted)
+					}
+					if ids := lacking(t, f); slices.Contains(ids, u.ID) == tc.walks {
+						t.Errorf("BreakGlass lists %v; want the owner listed %t", ids, !tc.walks)
+					}
+					avail, err := f.svc.UsableMethods(t.Context(), f.mem, u.ID, account.MethodState{Rules: *f.rules.Load()})
+					if err != nil || avail.HasPassword != tc.walks {
+						t.Errorf("UsableMethods counts the password %t, %v; want %t", avail.HasPassword, err, tc.walks)
+					}
+				})
+			}
+		}
+	}
+}
+
+// Under the rule somebody without a second factor enrols one at their next
+// password sign-in, which only a browser the account knows may open: a password
+// locked for those is no way in.
+func TestAPasswordThatMustEnrolNeedsAKnownBrowser(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		required, locked, counts bool
+	}{"rule_on": {required: true, counts: true}, "rule_on_locked_for_known": {required: true, locked: true}, "rule_off_locked_for_known": {locked: true, counts: true}} {
+		f := newSF(t, secondFactorRule(tc.required), pwOptions{})
+		u := storeHolding(t, f, "alice@home", false, access.MethodPassword).u
+		if tc.locked {
+			lockMethod(t, f, u.Username, access.MethodPassword, true)
+		}
+		avail, err := f.svc.UsableMethods(t.Context(), f.mem, u.ID, account.MethodState{Rules: *f.rules.Load()})
+		if err != nil || avail.HasPassword != tc.counts {
+			t.Errorf("%s: the password counts %t, %v; want %t", name, avail.HasPassword, err, tc.counts)
+		}
 	}
 }
