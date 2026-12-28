@@ -103,6 +103,10 @@ Every new account is named by a mail address: at the first start, by an admin, b
 - `account.MaxUsernameLength` is 254, counted in bytes. It was 64 characters.
 - Your sign-in field is `inputmode="email"` with `autocomplete="username"`. Do not use `type="email"`: it refuses addresses that access takes.
 
+## A program beside your proxy that calls over TLS itself is secure
+
+If your resolver follows [the example for `httpserver`](configuration.md#authenticator-configuration), take its new version with `ForwardingSeen`. A trusted peer that sends none of the headers a proxy writes speaks for itself, so `Secure` is `r.TLS != nil` for it. Before, such a call over HTTPS was refused as plain, for example one container calling another in a network you listed as trusted.
+
 ## access/fleet is called access/accesswire
 
 The module has the name of what it brings: access's rules on the rows of an httpwire table. `access/fleet` gets no further version, and its old tags stay.
