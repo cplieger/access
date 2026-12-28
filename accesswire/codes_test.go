@@ -198,3 +198,19 @@ func TestSpecsIsTheCallersCopy(t *testing.T) {
 		t.Error("clearing one Specs map emptied the next")
 	}
 }
+
+// TestCodesOfReaders: httpwire asks for the codes of an event's Readers too,
+// which name no scheme, so a misspelt right there stops the start.
+func TestCodesOfReaders(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, setup{})
+	for _, class := range []httpwire.Class{httpwire.Session, httpwire.Key, httpwire.Scoped} {
+		f.guard.Codes(httpwire.Access{Class: class, Scope: rightRead})
+	}
+	defer func() {
+		if r := recover(); r == nil {
+			t.Error("a right that is not in the list passed")
+		}
+	}()
+	f.guard.Codes(httpwire.Access{Class: httpwire.Scoped, Scope: "raed"})
+}
