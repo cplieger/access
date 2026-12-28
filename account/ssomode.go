@@ -350,11 +350,9 @@ func (s *Service) applyModeIn(ctx context.Context, tx Tx, j *journal, a Actor, c
 		u := &users[i]
 		switch was, is := ch.from.dormantFor(u), ch.to.dormantFor(u); {
 		case is:
-			ended, endErr := endForbiddenSessions(ctx, tx, u)
-			if endErr != nil {
-				return nil, endErr
+			if err := s.closeMethodsIn(ctx, tx, j, u, !was, eventActor(a)); err != nil {
+				return nil, err
 			}
-			s.addRevoked(j, u.ID, ended, eventActor(a))
 			dormant = append(dormant, u.ID)
 		case was:
 			if err := s.withdrawDormant(ctx, tx, j, u.ID, eventActor(a)); err != nil {
@@ -363,6 +361,21 @@ func (s *Service) applyModeIn(ctx context.Context, tx Tx, j *journal, a Actor, c
 		}
 	}
 	return dormant, nil
+}
+
+// closeMethodsIn ends the sessions of a u the new mode keeps dormant and, when
+// that is new, what u gave, without a session too: whoever knew u's methods may
+// have signed out.
+func (s *Service) closeMethodsIn(ctx context.Context, tx Tx, j *journal, u *access.User, isNew bool, actor EventActor) error {
+	ended, err := endForbiddenSessions(ctx, tx, u)
+	if err != nil {
+		return err
+	}
+	s.addRevoked(j, u.ID, ended, actor)
+	if !isNew {
+		return nil
+	}
+	return endGrantsIn(ctx, tx, u)
 }
 
 // endForbiddenSessions ends, inside tx, each session of u whose AuthMethod

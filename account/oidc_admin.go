@@ -149,7 +149,7 @@ var errRebound = errors.New("account: the name resolves to another user since th
 
 // adminLinkHash reads canonical's user and its temporary password, the
 // same two reads whether or not a user has the name, and answers the hash
-// to compare: the live record of an enabled non-owner, else the zero hash,
+// to compare: the live record, from the server, of an enabled non-owner, else the zero hash,
 // which fails at full cost. The account's PasswordHash is never one. A
 // name whose user is no longer locked's makes the same reads and is
 // errRebound.
@@ -171,7 +171,7 @@ func (s *Service) adminLinkHash(ctx context.Context, canonical string, locked in
 		return access.Hash{}, err
 	case idOf(u, found) != locked:
 		return access.Hash{}, errRebound
-	case !found || !u.Enabled || isOwner(u) || !held || !rec.ExpiresAt.After(s.now()):
+	case !found || !u.Enabled || isOwner(u) || !held || rec.GivenBy != 0 || !rec.ExpiresAt.After(s.now()):
 		return access.Hash{}, nil
 	}
 	v.userID = u.ID
@@ -182,7 +182,7 @@ func (s *Service) adminLinkHash(ctx context.Context, canonical string, locked in
 // verified record re-read, then a user who is no owner, under SSOOnly; any
 // other answer is ErrInvalidCredentials, writing nothing.
 func (s *Service) adminLinkUserIn(ctx context.Context, tx Tx, v *adminLinkVerify) (*access.User, error) {
-	u, _, err := s.liveTemporaryIn(ctx, tx, v.userID, v.verified)
+	u, rec, err := s.liveTemporaryIn(ctx, tx, v.userID, v.verified)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +190,7 @@ func (s *Service) adminLinkUserIn(ctx context.Context, tx Tx, v *adminLinkVerify
 	switch {
 	case err != nil:
 		return nil, err
-	case isOwner(u) || mode != SSOOnly:
+	case isOwner(u) || mode != SSOOnly || rec.GivenBy != 0:
 		return nil, refuse(ErrInvalidCredentials)
 	}
 	return u, nil

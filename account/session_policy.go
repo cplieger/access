@@ -189,6 +189,13 @@ func (s *Service) capSessions(ctx context.Context, tx Tx, j *journal, ts access.
 			return nil, err
 		}
 		expired = append(expired, refs...)
+		if !endWeak {
+			continue
+		}
+		// Without a session too: whoever knew a password alone may have signed out.
+		if err := endGrantsIn(ctx, tx, &users[i]); err != nil {
+			return nil, err
+		}
 	}
 	return expired, nil
 }

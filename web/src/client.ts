@@ -33,6 +33,7 @@ import {
   parseTokenResponse,
   parseTokenView,
   parseRight,
+  parseTemporaryPasswordResponse,
   parseUserView,
   parseWebAuthnSignals,
 } from "./wire.js";
@@ -51,6 +52,8 @@ import type {
   NewUserRequest,
   OIDCStartResponse,
   OwnerRequest,
+  TemporaryPasswordRequest,
+  TemporaryPasswordResponse,
   PasskeyView,
   PasswordChangeRequest,
   PasswordRemoveRequest,
@@ -319,6 +322,14 @@ export interface AuthClient {
   adminUpdateUser(id: number, r: UserUpdateRequest): Promise<Settled<UserView>>;
   /** Owners only, under recent auth; an owner needs a password or a passkey. */
   adminSetOwner(id: number, r: OwnerRequest): Promise<Settled<UserView>>;
+  /**
+   * A temporary password for somebody who forgot theirs, to show once and hand over. It needs a
+   * recent full sign-in, and never works on an owner or on somebody of single sign-on.
+   */
+  adminTemporaryPassword(
+    id: number,
+    r?: TemporaryPasswordRequest,
+  ): Promise<Settled<TemporaryPasswordResponse>>;
   /** A session or a key with the right users, with no step-up. A refusal is the body's: an owner sees its own change's. */
   adminSSOReadiness(mode: SSOMode): Promise<Settled<Readiness>>;
   /** Owners only, under recent auth: answers exactly the refusal adminSSOReadiness showed. */
@@ -723,6 +734,10 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     adminCreateUser: (r) => json("POST", p("/users"), parseUserView, { body: r }),
     adminUpdateUser: (id, r) =>
       json("POST", p(`/users/${String(id)}/update`), parseUserView, {
+        body: r,
+      }),
+    adminTemporaryPassword: (id, r = {}) =>
+      json("POST", p(`/users/${String(id)}/temporary-password`), parseTemporaryPasswordResponse, {
         body: r,
       }),
     adminSetOwner: (id, r) =>

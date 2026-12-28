@@ -26,6 +26,7 @@ import {
   parsePasskeyEndpointsResponse,
   parseTokenView,
   parseRight,
+  parseTemporaryPasswordResponse,
   parseUserView,
   parseWebAuthnSignals,
 } from "../wire.js";
@@ -53,6 +54,7 @@ import type {
   NewKeyRequest,
   NewUserRequest,
   OwnerRequest,
+  TemporaryPasswordRequest,
   PasswordChangeRequest,
   PasswordRemoveRequest,
   PasswordRequest,
@@ -245,6 +247,9 @@ const parsePendingLinkByAdminRequest: Validator<PendingLinkByAdminRequest> = obj
   temporary_password: req(str),
 });
 
+const parseTemporaryPasswordRequest: Validator<TemporaryPasswordRequest> = object({
+  keep_keys: opt(bool),
+});
 const parseOwnerRequest: Validator<OwnerRequest> = object({
   owner: req(bool),
 });
@@ -277,6 +282,7 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   NewUserRequest: parseNewUserRequest,
   OIDCStartResponse: parseOIDCStartResponse,
   OwnerRequest: parseOwnerRequest,
+  TemporaryPasswordRequest: parseTemporaryPasswordRequest,
   PendingAttemptRequest: parsePendingAttemptRequest,
   PendingCreateRequest: parsePendingCreateRequest,
   PendingLinkByAdminRequest: parsePendingLinkByAdminRequest,
@@ -319,6 +325,7 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   TokenView: parseTokenView,
   UserUpdateRequest: parseUserUpdateRequest,
   Right: parseRight,
+  TemporaryPasswordResponse: parseTemporaryPasswordResponse,
   UserView: parseUserView,
 };
 

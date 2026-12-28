@@ -236,6 +236,19 @@ type OwnerRequest struct {
 	Owner bool `json:"owner"`
 }
 
+// TemporaryPasswordRequest is authAdminTemporaryPassword's body.
+type TemporaryPasswordRequest struct {
+	// KeepKeys keeps the user's API keys, which end otherwise.
+	KeepKeys bool `json:"keep_keys,omitempty"`
+}
+
+// TemporaryPasswordResponse is a temporary password, shown once: the person
+// enters it on the sign-in form and then sets their own.
+type TemporaryPasswordResponse struct {
+	ExpiresAt         time.Time `json:"expires_at"`
+	TemporaryPassword string    `json:"temporary_password"`
+}
+
 // SSORequest is authAdminSSOApply's body.
 type SSORequest struct {
 	Mode account.SSOModeName `json:"mode"`

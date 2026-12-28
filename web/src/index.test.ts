@@ -275,6 +275,7 @@ const validators = [
   "parseTokenResponse",
   "parseTokenView",
   "parseUserMethodsView",
+  "parseTemporaryPasswordResponse",
   "parseUserView",
   "parseWebAuthnSignals",
 ];

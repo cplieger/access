@@ -89,6 +89,24 @@ func holdUpdate(fs *faultStore, key any, nth int64) (entered, release chan struc
 // admin's temporary password names, and signed in by OIDC.
 func TestLinkPendingOIDCByAdmin(t *testing.T) {
 	t.Parallel()
+	// Only the server's temporary password joins an account to a login
+	// service: one an admin gave before the switch would let them join their
+	// own.
+	t.Run("given_by_an_admin", func(t *testing.T) {
+		t.Parallel()
+		f, root, alice := adminLinkFixture(t, pwOptions{}, nil)
+		storeMode(t, f.mem, account.SSOAlongside)
+		issued, err := f.svc.GiveTemporaryPassword(t.Context(), f.sessionPrincipal(t, root, time.Now()), alice.ID, false)
+		if err != nil {
+			t.Fatalf("GiveTemporaryPassword = %v", err)
+		}
+		storeMode(t, f.mem, account.SSOOnly)
+		pending := pendingOf(t, f.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "somebody"})
+		if err := f.adminLink(t, localClient, pending, "alice@home", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Errorf("LinkPendingOIDCByAdmin with it = %v, want ErrInvalidCredentials", err)
+		}
+		requireUnlinked(t, f, alice)
+	})
 	// One session whose AuthMethod is OIDC, no password or
 	// passkey session, the record spent, the dormant password kept.
 	t.Run("links", func(t *testing.T) {

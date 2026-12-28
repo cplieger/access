@@ -177,8 +177,8 @@ func (s *Service) passwordWalks(ctx context.Context, tx Tx, rules Rules, u *acce
 // set-credential step must offer a method (settable); a
 // Dormant one is the admin link's.
 func (s *Service) liveTemporaryPassword(ctx context.Context, tx Tx, st MethodState, u *access.User, gone credential) (bool, error) {
-	rec, found, err := tx.TemporaryPasswordByUserID(ctx, u.ID)
-	if err != nil || !found || !rec.ExpiresAt.After(s.now()) {
+	rec, found, err := s.temporaryIn(ctx, tx, u)
+	if err != nil || !found {
 		return false, err
 	}
 	if rec.Dormant {

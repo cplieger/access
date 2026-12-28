@@ -145,11 +145,11 @@ func (s *Service) secondFactorRow(ctx context.Context, tx Tx, row *ListedUser) e
 	if _, row.TOTP, err = tx.TOTPByUserID(ctx, id); err != nil {
 		return err
 	}
-	temp, found, err := tx.TemporaryPasswordByUserID(ctx, id)
+	temp, found, err := s.temporaryIn(ctx, tx, &row.User)
 	if err != nil {
 		return err
 	}
-	if found && temp.ExpiresAt.After(s.now()) {
+	if found {
 		row.TemporaryPasswordExpiresAt = temp.ExpiresAt
 	}
 	return nil
@@ -256,6 +256,7 @@ type userUpdate struct {
 	enabledMoved   bool
 	renamed        bool
 	approved       bool // the enable approved a waiting registration
+	temporary      bool // the disable deleted a temporary password an admin gave
 	usable         bool // the stored mode keeps none of the changed user's local methods dormant
 }
 
@@ -447,11 +448,25 @@ func (s *Service) revokeForChange(ctx context.Context, tx Tx, a Actor, u *access
 		if res.keys, err = deleteUserKeys(ctx, tx, u.ID); err != nil {
 			return err
 		}
+		if res.temporary, err = dropGivenIn(ctx, tx, u.ID); err != nil {
+			return err
+		}
 	}
 	if res.managing {
 		res.invites, err = s.withdrawInvites(ctx, tx, eventActor(a))
 	}
 	return err
+}
+
+// dropGivenIn deletes, inside tx, userID's temporary password when an admin
+// gave it, so that whoever knows it has nothing once the account is on again.
+// The server's stays: it may be there for just that.
+func dropGivenIn(ctx context.Context, tx Tx, userID int64) (dropped bool, err error) {
+	rec, found, err := tx.TemporaryPasswordByUserID(ctx, userID)
+	if err != nil || !found || rec.GivenBy == 0 {
+		return false, err
+	}
+	return true, tx.DeleteTemporaryPassword(ctx, userID)
 }
 
 // addUserUpdate adds an UpdateUser's entries: the rename, the change of
@@ -475,6 +490,9 @@ func (s *Service) addUserUpdate(j *journal, userID int64, actor EventActor, res 
 	case disabled:
 		j.add(Event{Kind: EventUserDisabled, At: at, UserID: userID, SessionIDs: res.sessions, Actor: actor})
 		s.addKeysRevoked(j, userID, res.keys, actor)
+		if res.temporary {
+			j.add(Event{Kind: EventTemporaryPasswordWithdrawn, At: at, UserID: userID, Actor: actor})
+		}
 	case res.approved:
 		j.add(Event{Kind: EventUserApproved, At: at, UserID: userID, Actor: actor})
 	case res.enabledMoved:

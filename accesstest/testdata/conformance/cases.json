@@ -1952,6 +1952,36 @@
     },
     {
       "policy": "single_owner",
+      "route": "authAdminTemporaryPassword",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminTemporaryPassword",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminTemporaryPassword",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminTemporaryPassword",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminTemporaryPassword",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
       "route": "authAdminSSOReadiness",
       "presented": "anonymous",
       "code": "auth_required"
@@ -4257,6 +4287,36 @@
     {
       "policy": "multi_user",
       "route": "authAdminOwner",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminTemporaryPassword",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminTemporaryPassword",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminTemporaryPassword",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminTemporaryPassword",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminTemporaryPassword",
       "presented": "bypass",
       "code": "person_required"
     },

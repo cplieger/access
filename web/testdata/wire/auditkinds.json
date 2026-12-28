@@ -94,6 +94,7 @@
   "authAdminUserCreate.failure",
   "authAdminUserUpdate.failure",
   "authAdminOwner.failure",
+  "authAdminTemporaryPassword.failure",
   "authAdminSSOReadiness.failure",
   "authAdminSSOApply.failure",
   "authAdminUserDelete.failure",

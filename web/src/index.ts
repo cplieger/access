@@ -102,6 +102,7 @@ export {
   parseTokenView,
   parseUserMethodsView,
   parseRight,
+  parseTemporaryPasswordResponse,
   parseUserView,
   parseWebAuthnSignals,
 } from "./wire.js";
@@ -141,6 +142,8 @@ export type {
   NewUserRequest,
   OIDCStartResponse,
   OwnerRequest,
+  TemporaryPasswordRequest,
+  TemporaryPasswordResponse,
   PasskeyView,
   PasswordChangeRequest,
   PasswordLengthView,

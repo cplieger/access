@@ -4,6 +4,14 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## An admin gives a temporary password in the app
+
+`Service.GiveTemporaryPassword`, `authAdminTemporaryPassword` and `adminTemporaryPassword(id)` in the browser client are new: an admin helps somebody who forgot their password without a command on the server ([The temporary password](totp.md#the-temporary-password)). Put a button beside each user in your list, and show the password once with the words "Hand it to them in person or by phone". Ask for a recent sign-in as `authKeyCreate` does. A `Policy` of your own decides `OpGiveTemporaryPassword`; one that refuses what it does not know refuses it.
+
+Two things about temporary passwords act differently. A user who holds a passkey is asked for it before they set a new password, also while `RequireSecondFactor` is off: use `ResetSecondFactor` for somebody who lost it. A passkey works only at its own address, so with one as the only second factor the app has to be opened there, not by its IP address. And one that an admin gave works only while that admin may still give it: give somebody a right the admin does not have after they set their own password. Somebody whose only way in is such a password cannot be made an owner (`owner_needs_break_glass`).
+
+**A store of your own:** `access.TemporaryPassword.GivenBy` and `GivenUnder` are new, the number of the user who gave it, 0 for the server, and that user's `GrantGeneration` at the time, a new field of `access.User`. Store them as they are written.
+
 ## An owner's way in is one browser's way
 
 `Service.BreakGlass`, `CheckRules` and every check before a sign-in method is removed count a password with its second factor only when one kind of browser gets through both. After too many wrong tries, a password can be locked for new browsers and a code for the known ones, and nobody gets in with that. Such an owner is now listed as in need of help, and a change that would leave them so is refused. You change nothing. The help is the same: a temporary password from the command on your server.

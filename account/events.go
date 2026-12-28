@@ -42,10 +42,12 @@ const (
 	EventOwnerSet            EventKind = "owner_set"
 	EventOwnerRemoved        EventKind = "owner_removed"
 	EventSSOModeChanged      EventKind = "sso_mode_changed"
-	// EventTemporaryPasswordWithdrawn is a dormant temporary password a
-	// change that brings the user's methods back deleted.
+	// EventTemporaryPasswordWithdrawn is a temporary password a change
+	// deleted: a dormant one as the user's methods came back, or one an admin
+	// gave as the user was disabled.
 	EventTemporaryPasswordWithdrawn EventKind = "temporary_password_withdrawn"
-	// EventTemporaryPasswordSet is SetTemporaryPassword's issue.
+	// EventTemporaryPasswordSet is the issue of one: by GiveTemporaryPassword,
+	// SetTemporaryPassword or AdminRelinkOIDC.
 	EventTemporaryPasswordSet EventKind = "temporary_password_set"
 	// EventTemporaryPasswordUsed is a temporary password a password sign-in
 	// matched and deleted, spent into a pending sign-in.
