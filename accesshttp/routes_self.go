@@ -295,7 +295,7 @@ func serveSessionRenew(h *Handler, c *call) error {
 	if renewed {
 		h.setSessionCookie(c.w, got.Issued.Token, &got.Issued.Session)
 	}
-	c.answer(SessionRenewedResponse{Renewed: renewed, NextMS: got.Next.Milliseconds()})
+	c.answer(SessionRenewedResponse{Renewed: renewed, NextMS: Count(got.Next.Milliseconds())})
 	return nil
 }
 

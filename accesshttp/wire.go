@@ -222,7 +222,7 @@ func numbers(ns []int64) []Number {
 	return out
 }
 
-// Count is how many there are of something.
+// Count is how many there are of something, such as passkeys or milliseconds.
 type Count int64
 
 // Range is what a browser reads exactly.
@@ -640,7 +640,7 @@ type SessionRenewedResponse struct {
 	// that request brings the new one, and the one before ends a minute later.
 	Renewed bool `json:"renewed"`
 	// NextMS is how long until another question can bring one.
-	NextMS int64 `json:"next_ms"`
+	NextMS Count `json:"next_ms"`
 }
 
 // PasskeyView is one passkey.
