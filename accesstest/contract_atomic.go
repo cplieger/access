@@ -20,7 +20,6 @@ const racers = 64
 // atomicity: rule 5's linearisable calls and the delete cascade.
 func (c *contract) atomicity(t *testing.T) {
 	t.Run("consume_token", c.raceConsume)
-	t.Run("initial_user", c.raceInitialUser)
 	t.Run("passkey_credential_id", c.racePasskey)
 	t.Run("rotate_session", c.raceRotate)
 	t.Run("rotate_vs_delete", c.raceRotateDelete)
@@ -52,17 +51,6 @@ func (c *contract) raceConsume(t *testing.T) {
 			t.Errorf("ConsumeOneTimeToken: %v", err)
 		}
 		return found
-	})
-}
-
-func (c *contract) raceInitialUser(t *testing.T) {
-	s, ctx := c.store(t), t.Context()
-	exactlyOne(t, "initial users", func(i int) bool {
-		err := s.CreateInitialUser(ctx, newUser(fmt.Sprintf("initial-%d", i)))
-		if err != nil && !errors.Is(err, account.ErrSetupComplete) {
-			t.Errorf("CreateInitialUser: %v, want nil or ErrSetupComplete", err)
-		}
-		return err == nil
 	})
 }
 

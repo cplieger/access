@@ -34,6 +34,7 @@ func TestStoreContractMemStoreSkips(t *testing.T) {
 		"TestStoreContractMemStore/rule_17_ids_and_lineage/reopen_keys",
 		"TestStoreContractMemStore/rule_17_ids_and_lineage/reopen_users",
 		"TestStoreContractMemStore/rule_20_fidelity/reopen",
+		"TestStoreContractMemStore/rule_22_log/head_reopen",
 		"TestStoreContractMemStore/rule_22_log/seq_never_reused_reopen",
 		"TestStoreContractMemStore/rule_22_log/seq_re_run",
 		"TestStoreContractMemStore/rule_22_log/stats_reopen",
