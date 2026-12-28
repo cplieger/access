@@ -34,7 +34,7 @@ func TestSetupOfARestoredApp(t *testing.T) {
 				}
 				people[u.Username] = &u
 			}
-			// A store may hold more than a backup of access/accessdb does.
+			// A store may hold more than a backup does.
 			alice := people["alice@home"].ID
 			stale := access.NewHash("alice's old key")
 			for what, err := range map[string]error{
