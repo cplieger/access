@@ -228,6 +228,9 @@
         },
         {
           "name": "paused"
+        },
+        {
+          "name": "paused_above"
         }
       ]
     }
@@ -292,6 +295,9 @@
     },
     {
       "name": "paused"
+    },
+    {
+      "name": "paused_above"
     }
   ],
   "LoginRequest": [

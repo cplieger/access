@@ -1,6 +1,7 @@
 package account
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -64,18 +65,18 @@ func (s *Service) setKeyRightsIn(ctx context.Context, tx Tx, j *journal, p acces
 	if len(added)+len(removed) == 0 {
 		return nil
 	}
-	if err := tx.UpdateAPIKeyUse(ctx, access.KeyRef{ID: k.ID, UserID: k.UserID}, rights, k.Paused); err != nil {
+	if err := tx.UpdateAPIKeyUse(ctx, access.KeyRef{ID: k.ID, UserID: k.UserID}, access.KeyUse{Rights: rights, Paused: k.Paused, PausedAbove: k.PausedAbove}); err != nil {
 		return err
 	}
 	j.add(Event{Kind: EventKeyRightsChanged, At: s.now(), UserID: k.UserID, KeyID: k.ID, Added: added, Removed: removed, Actor: eventActor(As(p))})
 	return nil
 }
 
-// PauseAPIKey switches p's own key id off, with every key below it, for a full
-// session: neither secret verifies until ResumeAPIKey, and nothing is
-// forgotten. A key paused already stays so. One EventKeyPaused per key
-// follows the commit and ends that key's held requests. A key of another user,
-// or none, is ErrNotFound.
+// PauseAPIKey switches p's own key id off, and every key below it with it, for
+// a full session: no secret of theirs verifies until ResumeAPIKey, and nothing
+// is forgotten. One EventKeyPaused per key that stops follows the commit and
+// ends that key's held requests. A key of another user, or none, is
+// ErrNotFound.
 func (s *Service) PauseAPIKey(ctx context.Context, p access.Principal, id int64) error {
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
@@ -88,15 +89,15 @@ func (s *Service) PauseAPIKey(ctx context.Context, p access.Principal, id int64)
 		if err != nil {
 			return err
 		}
-		return s.setPausedIn(ctx, tx, j, p, keys.under, true)
+		return s.setPausedIn(ctx, tx, j, p, &keys, id, true)
 	})
 }
 
-// ResumeAPIKey switches p's own key id on again, with every key below it, for a
-// session RequireRecentFullAuth admits, under the Policy's OpRotateKey, since
-// it gives a way in back. A key whose parent is paused is refused
-// (parent_paused): the parent is resumed first. One EventKeyResumed per key
-// follows the commit.
+// ResumeAPIKey takes PauseAPIKey back for p's own key id, for a session
+// RequireRecentFullAuth admits, under the Policy's OpRotateKey, since it gives
+// a way in back. A key below it that was paused by itself stays so, and so
+// does one with another paused key above it: id's own, too. One
+// EventKeyResumed per key that works again follows the commit.
 func (s *Service) ResumeAPIKey(ctx context.Context, p access.Principal, id int64) error {
 	r, err := s.admitKeyUse(p)
 	if err != nil {
@@ -111,26 +112,37 @@ func (s *Service) ResumeAPIKey(ctx context.Context, p access.Principal, id int64
 		if polErr := s.authorize(ctx, Decision{Op: OpRotateKey, Actor: actor, Target: holder}); polErr != nil {
 			return refuse(polErr)
 		}
-		if keys.parent != nil && keys.parent.Paused {
-			return refuse(&PolicyError{Op: OpRotateKey, Reason: ReasonParentPaused})
-		}
-		return s.setPausedIn(ctx, tx, j, p, keys.under, false)
+		return s.setPausedIn(ctx, tx, j, p, &keys, id, false)
 	})
 }
 
-// setPausedIn pauses or resumes, inside tx, each of keys that is not so yet.
-func (s *Service) setPausedIn(ctx context.Context, tx Tx, j *journal, p access.Principal, keys []access.Key, paused bool) error {
-	kind := EventKeyResumed
-	if paused {
-		kind = EventKeyPaused
+// setPausedIn writes, inside tx, Paused to the key id and what follows from it
+// to each key below, and journals each key that stops or works again.
+func (s *Service) setPausedIn(ctx context.Context, tx Tx, j *journal, p access.Principal, keys *keyTree, id int64, paused bool) error {
+	off := map[int64]bool{} // whether each key is off, those above before those below
+	if keys.parent != nil {
+		off[keys.parent.ID] = keys.parent.Off()
 	}
-	for i := range keys {
-		k := &keys[i]
-		if k.Paused == paused {
+	slices.SortStableFunc(keys.under, func(a, b access.Key) int { return cmp.Compare(len(a.LineageIDs), len(b.LineageIDs)) })
+	for i := range keys.under {
+		k := &keys.under[i]
+		use := access.KeyUse{Rights: k.Rights, Paused: k.Paused, PausedAbove: off[k.ParentKeyID()]}
+		if k.ID == id {
+			use.Paused = paused
+		}
+		off[k.ID] = use.Paused || use.PausedAbove
+		if use.Paused == k.Paused && use.PausedAbove == k.PausedAbove {
 			continue
 		}
-		if err := tx.UpdateAPIKeyUse(ctx, access.KeyRef{ID: k.ID, UserID: k.UserID}, k.Rights, paused); err != nil {
+		if err := tx.UpdateAPIKeyUse(ctx, access.KeyRef{ID: k.ID, UserID: k.UserID}, use); err != nil {
 			return err
+		}
+		if off[k.ID] == k.Off() {
+			continue
+		}
+		kind := EventKeyResumed
+		if off[k.ID] {
+			kind = EventKeyPaused
 		}
 		j.add(Event{Kind: kind, At: s.now(), UserID: k.UserID, KeyID: k.ID, Actor: eventActor(As(p))})
 	}

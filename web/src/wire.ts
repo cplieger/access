@@ -1062,8 +1062,10 @@ export interface KeyView {
   readonly last_used_at?: string;
   readonly previous_until?: string;
   readonly parent_key_id?: number;
-  /** Switched off until resumeKey, with every key below it. */
+  /** Switched off by itself, until resumeKey. */
   readonly paused: boolean;
+  /** Off because a key above it is: resume that one. */
+  readonly paused_above: boolean;
 }
 export const parseKeyView: Validator<KeyView> = object({
   id: req(id),
@@ -1080,6 +1082,7 @@ export const parseKeyView: Validator<KeyView> = object({
   previous_until: opt(time),
   parent_key_id: opt(id),
   paused: req(bool),
+  paused_above: req(bool),
 });
 
 /** key is the plaintext, shown once. */
@@ -1562,7 +1565,6 @@ export const REASONS = [
   "expiry_after_parent",
   "lineage_too_deep",
   "other_user",
-  "parent_paused",
   "target_not_eligible",
   "unknown_operation",
   "not_enabled_user",

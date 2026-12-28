@@ -8549,7 +8549,7 @@
     "class": "recent_auth",
     "right": "",
     "resend": "converging",
-    "doc": "Switches a paused API key on again, with every key below it.",
+    "doc": "Switches a paused API key on again, with the keys below it that were off for its sake.",
     "params": [
       {
         "name": "id",
@@ -8617,9 +8617,7 @@
       },
       {
         "code": "auth_forbidden",
-        "reasons": [
-          "parent_paused"
-        ],
+        "reasons": [],
         "open": true
       },
       {

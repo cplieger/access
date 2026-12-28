@@ -330,7 +330,20 @@ type Key struct {
 	LineageIDs []int64 `json:"lineage_ids"`
 	ID         int64   `json:"id"`
 	UserID     int64   `json:"user_id"`
-	Paused     bool    `json:"paused"` // neither secret verifies until it is resumed
+	// Paused is whether its user switched this key off, and PausedAbove
+	// whether a key above it is: neither secret verifies while one is set
+	// ([Key.Off]).
+	Paused      bool `json:"paused"`
+	PausedAbove bool `json:"paused_above"`
+}
+
+// Off reports whether k is switched off, by itself or with a key above it.
+func (k *Key) Off() bool { return k.Paused || k.PausedAbove }
+
+// KeyUse is what a change of a key's use writes.
+type KeyUse struct {
+	Rights              []string
+	Paused, PausedAbove bool
 }
 
 // KeySecret is the part of a [Key] a rotation replaces: the new secret's
@@ -378,7 +391,7 @@ func (k Key) LogValue() slog.Value {
 		slog.String("prefix", k.KeyPrefix),
 		slog.String("suffix", k.KeySuffix),
 		slog.Any("rights", k.Rights),
-		slog.Bool("paused", k.Paused),
+		slog.Bool("paused", k.Off()),
 	)
 }
 

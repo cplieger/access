@@ -886,7 +886,7 @@ func recentOperations() []operation {
 		{name: "ResumeAPIKey", class: classRecentAuth, transport: plainRefused, asks: []account.Operation{account.OpRotateKey}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
 			k := w.storedKey(t, u, "read")
-			if err := w.mem.UpdateAPIKeyUse(t.Context(), access.KeyRef{ID: k.ID, UserID: u.ID}, k.Rights, true); err != nil {
+			if err := w.mem.UpdateAPIKeyUse(t.Context(), access.KeyRef{ID: k.ID, UserID: u.ID}, access.KeyUse{Rights: k.Rights, Paused: true}); err != nil {
 				t.Fatalf("UpdateAPIKeyUse: %v", err)
 			}
 			return opCall{

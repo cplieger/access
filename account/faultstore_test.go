@@ -787,11 +787,11 @@ func (t *faultTx) UpdateAPIKeyLabel(ctx context.Context, ref access.KeyRef, labe
 	return t.inner.UpdateAPIKeyLabel(ctx, ref, label)
 }
 
-func (t *faultTx) UpdateAPIKeyUse(ctx context.Context, ref access.KeyRef, rights []string, paused bool) error {
+func (t *faultTx) UpdateAPIKeyUse(ctx context.Context, ref access.KeyRef, use access.KeyUse) error {
 	if err := t.s.write(ctx, t.update, "UpdateAPIKeyUse", ""); err != nil {
 		return err
 	}
-	return t.inner.UpdateAPIKeyUse(ctx, ref, rights, paused)
+	return t.inner.UpdateAPIKeyUse(ctx, ref, use)
 }
 
 func (t *faultTx) CreateOneTimeToken(ctx context.Context, tok access.OneTimeToken) error {

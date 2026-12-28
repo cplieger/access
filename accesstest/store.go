@@ -696,7 +696,7 @@ func (t *memTx) DeleteUserAPIKeys(_ context.Context, userID int64) ([]int64, err
 }
 
 func (t *memTx) TouchAPIKey(_ context.Context, keyID int64, hash access.Hash, at time.Time) error {
-	if k, ok := t.s.keys[keyID]; ok && k.KeyHash.Equal(hash) && at.After(k.LastUsedAt) {
+	if k, ok := t.s.keys[keyID]; ok && k.KeyHash.Equal(hash) && at.After(k.LastUsedAt) && !k.Off() {
 		k.LastUsedAt = at
 		t.s.keys[keyID] = k
 	}
@@ -728,12 +728,12 @@ func (t *memTx) UpdateAPIKeyLabel(_ context.Context, ref access.KeyRef, label st
 	return nil
 }
 
-func (t *memTx) UpdateAPIKeyUse(_ context.Context, ref access.KeyRef, rights []string, paused bool) error {
+func (t *memTx) UpdateAPIKeyUse(_ context.Context, ref access.KeyRef, use access.KeyUse) error {
 	k, ok := t.ownedKey(ref)
 	if !ok {
 		return account.ErrNotFound
 	}
-	k.Rights, k.Paused = slices.Clone(rights), paused
+	k.Rights, k.Paused, k.PausedAbove = slices.Clone(use.Rights), use.Paused, use.PausedAbove
 	t.s.keys[k.ID] = k
 	return nil
 }

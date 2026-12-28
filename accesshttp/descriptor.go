@@ -361,7 +361,7 @@ var specs = []routeSpec{
 	{name: "authKeyRename", method: http.MethodPost, path: "/apikeys/{id}/rename", doc: "Renames one of the account's API keys, which a person needs no permission for and an API key needs api_keys for.", success: http.StatusNoContent, class: ClassKeyRight, right: access.RightAPIKeys, pathID: pathInt, request: typeOf[NameRequest](), op: "RenameAPIKey", serve: serveKeyRename, resend: ResendConverging},
 	{name: "authKeyRights", method: http.MethodPost, path: "/apikeys/{id}/rights", doc: "Changes what one of the account's API keys may do, without a new secret.", success: http.StatusNoContent, class: ClassRecentAuth, fullSignIn: true, pathID: pathInt, request: typeOf[KeyRightsRequest](), op: "SetAPIKeyRights", serve: serveKeyRights, resend: ResendConverging},
 	{name: "authKeyPause", method: http.MethodPost, path: "/apikeys/{id}/pause", doc: "Switches one of the account's API keys off, with every key below it, until it is resumed.", success: http.StatusNoContent, class: ClassSession, pathID: pathInt, op: "PauseAPIKey", serve: serveKeyPause, resend: ResendConverging},
-	{name: "authKeyResume", method: http.MethodPost, path: "/apikeys/{id}/resume", doc: "Switches a paused API key on again, with every key below it.", success: http.StatusNoContent, class: ClassRecentAuth, fullSignIn: true, pathID: pathInt, op: "ResumeAPIKey", serve: serveKeyResume, resend: ResendConverging},
+	{name: "authKeyResume", method: http.MethodPost, path: "/apikeys/{id}/resume", doc: "Switches a paused API key on again, with the keys below it that were off for its sake.", success: http.StatusNoContent, class: ClassRecentAuth, fullSignIn: true, pathID: pathInt, op: "ResumeAPIKey", serve: serveKeyResume, resend: ResendConverging},
 	{name: "authKeyRotate", method: http.MethodPost, path: "/apikeys/{id}/rotate", doc: "Replaces an API key's secret and answers the new one once.", success: http.StatusOK, class: ClassRecentAuth, pathID: pathInt, response: typeOf[KeyCreatedResponse](), setsSession: true, op: "RotateAPIKey", fullSignIn: true, serve: serveKeyRotate, resend: ResendReplacesSecret},
 	{name: "authKeyRevoke", method: http.MethodDelete, path: "/apikeys/{id}", doc: "Revokes one of the account's API keys, which a person needs no permission for and an API key needs api_keys for.", success: http.StatusNoContent, class: ClassKeyRight, right: access.RightAPIKeys, pathID: pathInt, op: "RevokeAPIKey", serve: serveKeyRevoke, resend: ResendConverging},
 	{name: "authRights", method: http.MethodGet, path: "/rights", doc: "Lists what people and API keys may do in this app, as a form shows it.", success: http.StatusOK, class: ClassSession, response: typeOf[account.Right](), array: true, op: "Rights", serve: serveRights},
@@ -616,7 +616,7 @@ var opAnswers = map[string]answers{
 	"ResumeAPIKey": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
-		open(access.CodeForbidden, account.ReasonParentPaused),
+		open(access.CodeForbidden),
 	"RotateAPIKey": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).

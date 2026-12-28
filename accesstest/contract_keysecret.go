@@ -320,17 +320,20 @@ func (c *contract) useWrite(t *testing.T) {
 	u := mustUser(t, s, "use")
 	k := touched(t, s, u.ID, epoch)
 	rotate(t, s, k, rotation(k, overlapEnd))
-	for _, paused := range []bool{true, false} {
-		k.Rights, k.Paused = []string{"b", "a"}, paused
-		check(t, "UpdateAPIKeyUse", s.UpdateAPIKeyUse(ctx, access.KeyRef{ID: k.ID, UserID: u.ID}, k.Rights, paused))
+	for _, use := range []access.KeyUse{{Rights: []string{"b", "a"}, Paused: true}, {Rights: []string{"b"}, PausedAbove: true}, {Rights: []string{"b"}}} {
+		k.Rights, k.Paused, k.PausedAbove = use.Rights, use.Paused, use.PausedAbove
+		check(t, "UpdateAPIKeyUse", s.UpdateAPIKeyUse(ctx, access.KeyRef{ID: k.ID, UserID: u.ID}, use))
+		if k.Off() { // a request let in just before spends nothing
+			check(t, "TouchAPIKey", s.TouchAPIKey(ctx, k.ID, k.KeyHash, overlapEnd))
+		}
 		for name, h := range bothHashes(k.KeyHash, k.PreviousHash) {
 			if d := sameKey(k, keyBy(t, s, h)); d != "" {
-				t.Errorf("rules 6 and 23: after UpdateAPIKeyUse, the %s hash finds a key differing at %s, want only the rights and the pause written", name, d)
+				t.Errorf("rules 6 and 23: after UpdateAPIKeyUse(%+v), the %s hash finds a key differing at %s, want only its use written", use, name, d)
 			}
 		}
 	}
 	for name, bad := range map[string]access.KeyRef{noSuchKey: {ID: 4242, UserID: u.ID}, zeroRef: {}} {
-		if err := s.UpdateAPIKeyUse(ctx, bad, nil, true); !errors.Is(err, account.ErrNotFound) {
+		if err := s.UpdateAPIKeyUse(ctx, bad, access.KeyUse{Paused: true}); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("rule 6: UpdateAPIKeyUse(%s) = %v, want ErrNotFound", name, err)
 		}
 	}
