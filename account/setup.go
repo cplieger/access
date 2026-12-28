@@ -218,8 +218,8 @@ func createdAt(u *access.User, sess *access.Session) time.Time {
 // one, then the username rule. It returns the hash of the token setup must
 // spend, zero when the rule asks for none, and the canonical username.
 func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token access.Secret, name string) (spend access.Hash, username string, err error) {
-	if err := s.view(ctx, func(tx Tx) error { return requireToSetUp(ctx, tx) }); err != nil {
-		return access.Hash{}, "", err
+	if openErr := s.view(ctx, func(tx Tx) error { return requireToSetUp(ctx, tx) }); openErr != nil {
+		return access.Hash{}, "", openErr
 	}
 	if tokenAsked(ctx, r, c) {
 		tokErr := s.view(ctx, func(tx Tx) error {

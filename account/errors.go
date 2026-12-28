@@ -421,7 +421,7 @@ func backend(err error) error {
 }
 
 // storeSentinels are the caller faults a store reports.
-var storeSentinels = []error{ErrNotFound, ErrUsernameTaken, ErrOIDCIdentityTaken, ErrDuplicateCredential}
+var storeSentinels = []error{ErrNotFound, ErrUsernameTaken, ErrOIDCIdentityTaken, ErrDuplicateCredential, ErrSetupComplete}
 
 // storeErr wraps a store error as access.ErrAuthBackend, a store sentinel
 // reduced to its text (withoutSentinel).

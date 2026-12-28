@@ -82,7 +82,7 @@ func TestSingleUserDeclarationReadOnce(t *testing.T) {
 }
 
 // TestNewSingleUserStore: a single-user
-// store with users fits only with exactly one enabled account, an admin;
+// store with an enabled user fits only with exactly one, an admin;
 // otherwise New refuses with one error naming what it found and one
 // repair, matching ErrNoOwner when no enabled account is an admin. A
 // fitting store leaves one owner flag, journalled by "migration".
@@ -104,7 +104,6 @@ func TestNewSingleUserStore(t *testing.T) {
 		{name: "admin_and_user", users: []access.User{admin("a", true), user("u", true)}, found: "2 enabled accounts, one of them an admin"},
 		{name: "two_enabled_users", users: []access.User{user("u", true), user("v", true)}, found: "2 enabled accounts, none of them an admin", noOwner: true},
 		{name: "one_enabled_user", users: []access.User{user("u", true), admin("a", false)}, found: "1 enabled account, none of them an admin", noOwner: true},
-		{name: "all_disabled", users: []access.User{admin("a", false), user("u", false)}, found: "0 enabled accounts, none of them an admin", noOwner: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

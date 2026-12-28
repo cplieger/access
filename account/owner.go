@@ -93,8 +93,8 @@ func (s *Service) markOwners(ctx context.Context, r opRules) error {
 // markOwnersIn is markOwners inside tx. bare is the owner it marked when
 // that owner lacks the break-glass path.
 func (s *Service) markOwnersIn(ctx context.Context, tx Tx, j *journal, r opRules) (bare *access.User, err error) {
-	if open, err := toSetUp(ctx, tx); err != nil || open {
-		return nil, err // setup makes the owner
+	if open, openErr := toSetUp(ctx, tx); openErr != nil || open {
+		return nil, openErr // setup makes the owner
 	}
 	users, err := tx.ListUsers(ctx)
 	if err != nil {
