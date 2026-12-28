@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/sqlitestore"
 )
 
@@ -23,7 +24,7 @@ func ceil(t time.Time) int64 {
 var owned = []string{
 	"access_sessions", "access_passkeys", "access_keys", "access_key_secrets", "access_tokens", "access_totp",
 	"access_recovery_codes", "access_temporary_passwords", "access_settings", "access_failures", "access_attributions",
-	"access_log", "access_log_classes",
+	"access_log", "access_log_head", "access_log_classes",
 }
 
 // restored leaves the accounts of a running app as they are today: a backup
@@ -45,7 +46,25 @@ func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	}
 	_, err := tx.ExecContext(ctx, `update access_users set waiting = 0, enabled = 0, owner = 0, rights = '[]',
 		passkey_handle = randomblob(64), created_at = ?1, updated_at = ?1`, time.Now().UnixMilli())
-	return err
+	if err != nil {
+		return err
+	}
+	return logRestored(ctx, tx)
+}
+
+// logRestored writes that an older state of the accounts came back. Nobody
+// knows how far the log had come since, so it goes on at the milliseconds
+// since 1970, more than it can have counted. A prepared file may name the last
+// number there is, after which nothing could be written: 1<<52 is the most it
+// gets.
+func logRestored(ctx context.Context, t *sqlitestore.Tx) error {
+	now := time.Now()
+	if _, err := t.ExecContext(ctx, "update access_log_head set seq = max(min(seq, ?), ?)", int64(1)<<52, now.UnixMilli()); err != nil {
+		return err
+	}
+	return (&tx{t}).AppendLog(ctx, &account.LogEntry{At: now, Class: account.LogClassChange, Event: account.Event{
+		At: now, Kind: account.EventAccountsRestored, Actor: account.EventActor{OutOfBand: "restore"},
+	}})
 }
 
 // wentBack keeps the accounts of today as well. After an update of access's
@@ -60,7 +79,7 @@ func wentBack(ctx context.Context, today, tx *sqlitestore.Tx) error {
 			return err
 		}
 	}
-	return nil
+	return logRestored(ctx, tx)
 }
 
 // takeOver makes the accounts in tx those of today. A user who is in both is

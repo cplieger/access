@@ -78,9 +78,18 @@ err := db.Save(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error {
 })
 ```
 
+## Following the log
+
+A part of your app that keeps something for a session, such as browser notifications, reads the security log from its last place on, with `ListLog` in a `db.Read`. `LogHead` says how far the log is and whose accounts they are:
+
+- **Another `Epoch` than before:** these are other people. Delete everything you hold about users.
+- **An entry `accounts_restored`:** the same people, but an older state of them. Sign-outs since then are lost, so end what you hold for sessions. The entry comes after every place you may know.
+
+A restore beside the file of today changes neither, since the accounts and their log stay as they are.
+
 ## Backups
 
-A backup made with `db.Backup` holds who your users are: number, address and whether it is confirmed, display name, rights, whether they are switched on, and their number at the sign-in provider. It also holds how single sign-on is used and how long sessions last. It holds no password, passkey, second factor, API key, session or log entry, so nobody can sign in with what is in it.
+A backup made with `db.Backup` holds who your users are: number, address and whether it is confirmed, display name, rights, whether they are switched on, and their number at the sign-in provider. It also holds how single sign-on is used and how long sessions last, and which accounts these are (`LogHead`). It holds no password, passkey, second factor, API key, session or log entry, so nobody can sign in with what is in it.
 
 `sqlitestore.Restore` and `sqlitestore.Back` run while the file is closed.
 

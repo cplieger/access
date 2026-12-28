@@ -249,6 +249,10 @@ func TestBackFromAnUpdateOfTheAccountsEndsSignIns(t *testing.T) {
 	if _, found, err := before.APIKeyByHash(ctx, access.NewHash("key of bob")); err != nil || !found {
 		t.Errorf("key found = (%t, %v), want it kept", found, err)
 	}
+	last, err := before.ListLog(ctx, account.LogRange{Limit: 1, Descending: true})
+	if err != nil || len(last) != 1 || last[0].Event.Kind != account.EventAccountsRestored {
+		t.Errorf("the newest entry = (%+v, %v), want the one of the older accounts", last, err)
+	}
 }
 
 const notesTable = "create table notes(id integer primary key, user_id integer not null references access_users(id) on delete cascade, text text not null) strict"
@@ -346,6 +350,7 @@ func TestABackupSomebodyMadeBringsNoKey(t *testing.T) {
 		"update access_users set password = 'mine', passkey_handle = x'01' where username = 'alice'",
 		"insert into access_keys(id, user_id, label, prefix, suffix, rights, lineage) select 1, id, '', '', '', '[]', '[1]' from access_users where username = 'alice'",
 		"insert into access_key_secrets(hash, key_id, previous) values('planted', 1, 0)",
+		"update access_log_head set seq = 9223372036854775807",
 		"insert into access_log(class, ip, actor_label, actor_user_agent, actor_key_suffix, detail, kind, method, added, removed, session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id, passkey_id, sso_mode, previous_sso_mode, trusted) values('change', '', '', '', '', '', 'user_created', '', '[]', '[]', '[]', 0, '', 0, '', 0, 0, 0, 0, 0, 0)",
 	} {
 		_, err = made.ExecContext(ctx, q)
@@ -364,8 +369,59 @@ func TestABackupSomebodyMadeBringsNoKey(t *testing.T) {
 	if u, _, err := now.UserByID(ctx, off.ID); err != nil || u.WaitingApproval || u.Enabled {
 		t.Errorf("the user who was off = (%+v, %v), want them off and not waiting", u, err)
 	}
-	if stats, err := now.LogStats(ctx); err != nil || len(stats) != 0 {
-		t.Errorf("log = (%v, %v), want none", stats, err)
+	log := wantRestoredEvent(t, now)
+	if log.Seq > 1<<53-1 {
+		t.Errorf("the log goes on at %d, want room left for more", log.Seq)
+	}
+}
+
+// wantRestoredEvent checks that the whole log of s is the one entry that says
+// that older accounts came back, and returns how far the log is.
+func wantRestoredEvent(t *testing.T, s accesstest.DirectStore) account.LogHead {
+	t.Helper()
+	entries, err := s.ListLog(t.Context(), account.LogRange{Limit: 10})
+	if err != nil || len(entries) != 1 || entries[0].Event.Kind != account.EventAccountsRestored || entries[0].Event.UserID != 0 {
+		t.Fatalf("log = (%+v, %v), want the one entry of the restore", entries, err)
+	}
+	head, err := s.LogHead(t.Context())
+	if err != nil || head.Seq != entries[0].Event.Seq {
+		t.Errorf("LogHead = (%+v, %v), want it at that entry %d", head, err, entries[0].Event.Seq)
+	}
+	return head
+}
+
+// TestWhoFollowsTheLogMeetsARestore: a follower knows a place in the log of
+// before. The accounts are the same people's, and the entry of the restore
+// comes after that place, whatever the backup knew of it.
+func TestWhoFollowsTheLogMeetsARestore(t *testing.T) {
+	s, ctx := newStore(t), t.Context()
+	person(t, s, "alice", nil, true)
+	d, p := db(t, s)
+	file := filepath.Join(t.TempDir(), "backup.db")
+	check(t, d.Backup(ctx, file))
+	person(t, s, "bob", []string{"read"}, false)
+	known, err := accesstest.Direct(s).LogHead(ctx)
+	check(t, err)
+	restore := func(withoutToday bool) accesstest.DirectStore {
+		check(t, p.set.Close(ctx))
+		if withoutToday {
+			lose(t, p)
+		}
+		check(t, sqlitestore.Restore(ctx, p.cfg, sqlitestore.Restoring{File: "app", Backup: file}))
+		s = open(t, p.cfg, sqlitestore.Open)
+		_, p = db(t, s)
+		return accesstest.Direct(s)
+	}
+	if got, err := restore(false).LogHead(ctx); err != nil || got != known {
+		t.Errorf("LogHead after a restore beside today's file = (%+v, %v), want today's %+v", got, err, known)
+	}
+	first := wantRestoredEvent(t, restore(true))
+	if first.Epoch != known.Epoch || first.Seq <= known.Seq {
+		t.Errorf("LogHead after a restore without it = %+v, want the same epoch and more than %+v", first, known)
+	}
+	time.Sleep(2 * time.Millisecond) // the log goes on at the clock's milliseconds
+	if second := wantRestoredEvent(t, restore(true)); second.Epoch != known.Epoch || second.Seq <= first.Seq {
+		t.Errorf("LogHead after another = %+v, want the same epoch and more than %+v", second, first)
 	}
 }
 

@@ -156,7 +156,7 @@ create table access_attributions(
 create index access_attributions_user on access_attributions(user_id);
 
 create table access_log(
-	seq               integer primary key autoincrement,
+	seq               integer primary key,
 	class             text not null,
 	at                integer,
 	ip                text not null,
@@ -183,6 +183,13 @@ create table access_log(
 ) strict;
 create index access_log_class on access_log(class, seq);
 
+create table access_log_head(
+	id    integer primary key check(id = 1),
+	epoch text not null,
+	seq   integer not null
+) strict;
+insert into access_log_head values(1, lower(hex(randomblob(16))), 0);
+
 create table access_log_classes(
 	class   text primary key,
 	evicted integer not null
@@ -192,7 +199,8 @@ create table access_log_classes(
 // Part is the tables of access, to be named before the app's own part.
 //
 // A backup holds who there is: number, address, display name, rights, switched on or
-// off, and the number at the login service. It holds no password, second
+// off, and the number at the login service, and which accounts they are
+// ([account.LogHead]). It holds no password, second
 // factor, passkey, key, sign-in or log entry.
 func Part() sqlitestore.Part {
 	return sqlitestore.Part{

@@ -100,11 +100,15 @@ func (t *tx) AppendLog(ctx context.Context, e *account.LogEntry) error {
 		ip = e.IP.String()
 	}
 	v := &e.Event
-	seq, _, err := sqlitestore.One(ctx, t, scanInt, `insert into access_log(class, at, ip, actor_label, actor_user_agent, actor_key_suffix,
+	seq, _, err := sqlitestore.One(ctx, t, scanInt, "update access_log_head set seq = seq + 1 returning seq")
+	if err != nil {
+		return err
+	}
+	_, err = t.write(ctx, `insert into access_log(seq, class, at, ip, actor_label, actor_user_agent, actor_key_suffix,
 		detail, kind, event_at, method, added, removed, session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id,
 		passkey_id, sso_mode, previous_sso_mode, trusted)
-		values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning seq`,
-		e.Class, ms(e.At), ip, e.ActorLabel, e.ActorUserAgent, e.ActorKeySuffix, e.Detail, v.Kind, ms(v.At), v.Method, asJSON(v.Added), asJSON(v.Removed),
+		values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		seq, e.Class, ms(e.At), ip, e.ActorLabel, e.ActorUserAgent, e.ActorKeySuffix, e.Detail, v.Kind, ms(v.At), v.Method, asJSON(v.Added), asJSON(v.Removed),
 		asJSON(v.SessionIDs), v.Actor.UserID, v.Actor.SessionID, v.Actor.KeyID, v.Actor.OutOfBand, v.UserID, v.KeyID, v.PasskeyID,
 		int64(v.SSOMode), int64(v.PreviousSSOMode), v.Trusted)
 	if err == nil {
@@ -160,4 +164,12 @@ func (t *tx) LogStats(ctx context.Context) ([]account.LogClassStats, error) {
 		return slices.Index(order, a.Class) - slices.Index(order, b.Class)
 	})
 	return stats, err
+}
+
+func (t *tx) LogHead(ctx context.Context) (account.LogHead, error) {
+	h, _, err := sqlitestore.One(ctx, t, func(r *sql.Rows) (h account.LogHead, err error) {
+		err = r.Scan(&h.Epoch, &h.Seq)
+		return h, err
+	}, "select epoch, seq from access_log_head")
+	return h, err
 }

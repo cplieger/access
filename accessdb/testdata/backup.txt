@@ -4,6 +4,7 @@ access_key_secrets: no rows
 access_keys: no rows
 access_log: no rows
 access_log_classes: no rows
+access_log_head: id, epoch, seq
 access_passkeys: no rows
 access_recovery_codes: no rows
 access_sessions: no rows
