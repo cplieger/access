@@ -20,7 +20,7 @@ cfg.TOTP = account.TOTPConfig{Sealer: totpSealer, Issuer: "My App"}
 - `Issuer` is the app's name in the authenticator app. `account.New` refuses an issuer that holds a colon, a sealer with no key, and a value with only one of the two fields set.
 - `Rules.DisableTOTP` turns enrolment and the code step off at run time. A stored record is kept and counts as absent until the switch is off again.
 
-The `totp` package does the arithmetic on Go's standard library. A code is six digits from HMAC-SHA-1 over a 30-second step, and a 20-byte secret is drawn for each enrolment. A code from the step before or after the current one is accepted, so one code works for up to 90 seconds. Each accepted code moves the record's `LastStep`, so the same code, or an older one, never works twice.
+The `totp` package does the arithmetic on Go's standard library. A code is six digits from HMAC-SHA-1 over a 30-second step, and a 20-byte secret is drawn for each enrolment. A code from the step before or after the current one is accepted, as RFC 6238 allows for the time a code is on its way ([section 5.2](https://www.rfc-editor.org/rfc/rfc6238#section-5.2)) and for a clock that drifts ([section 6](https://www.rfc-editor.org/rfc/rfc6238#section-6)), so one code works for up to 90 seconds. OWASP ASVS 6.5.5 asks for 30; [rule 1.16](app-security-standard.md#where-this-standard-departs-from-a-published-one) says why access stays with the RFC. Each accepted code moves the record's `LastStep`, so the same code, or an older one, never works twice.
 
 ## Enrolling from a session
 
