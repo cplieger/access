@@ -564,13 +564,6 @@ func (t *faultTx) CreateUser(ctx context.Context, user *access.User) error {
 	return t.inner.CreateUser(ctx, user)
 }
 
-func (t *faultTx) CreateInitialUser(ctx context.Context, user *access.User) error {
-	if err := t.s.write(ctx, t.update, "CreateInitialUser", ""); err != nil {
-		return err
-	}
-	return t.inner.CreateInitialUser(ctx, user)
-}
-
 func (t *faultTx) UserByUsername(ctx context.Context, canonical string) (*access.User, bool, error) {
 	t.s.read(ctx, t.update, "UserByUsername", canonical)
 	return t.inner.UserByUsername(ctx, canonical)

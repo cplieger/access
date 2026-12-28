@@ -1,0 +1,71 @@
+package account_test
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/account"
+)
+
+// A backup brought into a new app leaves people nobody of whom is enabled. The
+// app starts, asks for its owner as a new one does, and that person has the
+// number they had, so what the app keeps for them is theirs again.
+func TestSetupOfARestoredApp(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		as    string
+		again bool // the owner is somebody of the backup
+	}{"somebody_of_the_backup": {as: "alice@home", again: true}, "somebody_new": {as: "root@home"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			mem := accesstest.Direct(accesstest.NewMemStore())
+			people := map[string]*access.User{}
+			for _, u := range []access.User{
+				{Username: "alice@home", DisplayName: "Alice", WaitingApproval: true, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "a"}},
+				{Username: "bob@home", WaitingApproval: true},
+				{Username: "off@home"},
+			} {
+				u.CreatedAt = time.Now()
+				if err := mem.CreateUser(t.Context(), &u); err != nil {
+					t.Fatalf("CreateUser: %v", err)
+				}
+				people[u.Username] = &u
+			}
+			fs := newFaultStore()
+			fs.mem = mem
+			f := newFixture(t, options{store: fs, rules: rulesWith(func(r *account.Rules) {
+				r.SetupTokenRequired = tokenless
+				r.Registration, r.RegistrationRights = account.RegistrationOpen, []string{"read"}
+			})})
+			st, err := f.svc.State(t.Context(), localClient)
+			if err != nil || !st.SetupRequired {
+				t.Fatalf("State of a restored app = %+v, %v; want setup required", st, err)
+			}
+			if _, err := f.svc.RegisterPassword(t.Context(), localClient, account.Registration{Username: "eve@home", Password: access.NewSecret(goodPassword)}); !errors.Is(err, account.ErrRegistrationClosed) {
+				t.Errorf("a sign-up before the owner = %v, want ErrRegistrationClosed", err)
+			}
+			in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: tc.as, Password: access.NewSecret(goodPassword)}))
+			if err != nil {
+				t.Fatalf("SetupWithPassword: %v", err)
+			}
+			owner := storedUser(t, mem, in.User.ID)
+			if !owner.Owner || !owner.Enabled || owner.WaitingApproval || !owner.OIDC.IsZero() || owner.DisplayName != "" {
+				t.Errorf("the owner = %+v, want an enabled owner with nothing of the backup but the number", owner)
+			}
+			if was := people[tc.as]; tc.again && (was == nil || owner.ID != was.ID) {
+				t.Errorf("the owner's number = %d, want the one of the backup, %+v", owner.ID, was)
+			}
+			for _, name := range []string{"bob@home", "off@home"} {
+				if u := storedUser(t, mem, people[name].ID); u.Enabled || u.WaitingApproval != (name == "bob@home") {
+					t.Errorf("%s after the setup = %+v, want as restored", name, u)
+				}
+			}
+			if _, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "bob@home", Password: access.NewSecret(goodPassword)}); !errors.Is(err, account.ErrSetupComplete) {
+				t.Errorf("a second setup = %v, want ErrSetupComplete", err)
+			}
+		})
+	}
+}

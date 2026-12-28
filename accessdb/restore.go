@@ -29,11 +29,11 @@ var owned = []string{
 // restored leaves the accounts of a running app as they are today: a backup
 // never brings a person, a right or a password back. Without a file of today,
 // or with one nobody has set up yet, nobody gets in by themselves: whoever was
-// on waits, and nobody has a right. The store has emptied what Part leaves out
+// on waits from now on, and nobody has a right. The store has emptied what Part leaves out
 // of a backup, whoever made the file.
 func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	if today != nil {
-		_, setUp, err := sqlitestore.One(ctx, today, scanInt, "select id from access_users limit 1")
+		_, setUp, err := sqlitestore.One(ctx, today, scanInt, "select id from access_users where enabled limit 1")
 		if err != nil {
 			return err
 		}
@@ -41,7 +41,8 @@ func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
 			return takeOver(ctx, today, tx)
 		}
 	}
-	_, err := tx.ExecContext(ctx, "update access_users set waiting = max(waiting, enabled), enabled = 0, owner = 0, rights = '[]'")
+	now := time.Now().UnixMilli()
+	_, err := tx.ExecContext(ctx, "update access_users set waiting = max(waiting, enabled), enabled = 0, owner = 0, rights = '[]', created_at = ?1, updated_at = ?1", now)
 	return err
 }
 

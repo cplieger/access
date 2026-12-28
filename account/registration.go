@@ -246,17 +246,14 @@ func registrantIn(ctx context.Context, tx Tx, r opRules, u *access.User) error {
 	return refusedBy(tx.CreateUser(ctx, u), ErrUsernameTaken)
 }
 
-// ownerSetUp refuses a registration while tx holds no user, so the first
-// account is always setup's owner: ErrRegistrationClosed.
+// ownerSetUp refuses a registration while nobody has set the app up, so the
+// first account is always setup's owner: ErrRegistrationClosed.
 func ownerSetUp(ctx context.Context, tx Tx) error {
-	n, err := tx.UserCount(ctx)
-	switch {
-	case err != nil:
-		return err
-	case n == 0:
-		return refuse(ErrRegistrationClosed)
+	open, err := toSetUp(ctx, tx)
+	if err == nil && open {
+		err = refuse(ErrRegistrationClosed)
 	}
-	return nil
+	return err
 }
 
 // waitingRoom refuses a registration under RegistrationApproval while tx

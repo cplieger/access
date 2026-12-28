@@ -64,7 +64,7 @@ func singleUserFit(users []access.User) (*access.User, error) {
 
 // markOwners is New's owner marking. A single-user store must fit
 // (singleUserFit), and its one enabled admin alone keeps the flag. A
-// multi-user store with users and no owner marks its earliest enabled admin,
+// multi-user store that is set up and has no owner marks its earliest enabled admin,
 // preferring one holding the break-glass path. An owner it marks without
 // the path is journalled so and logged as an ERROR naming the host
 // remediation, or the rules to change while they leave no owner the path;
@@ -93,8 +93,11 @@ func (s *Service) markOwners(ctx context.Context, r opRules) error {
 // markOwnersIn is markOwners inside tx. bare is the owner it marked when
 // that owner lacks the break-glass path.
 func (s *Service) markOwnersIn(ctx context.Context, tx Tx, j *journal, r opRules) (bare *access.User, err error) {
+	if open, err := toSetUp(ctx, tx); err != nil || open {
+		return nil, err // setup makes the owner
+	}
 	users, err := tx.ListUsers(ctx)
-	if err != nil || len(users) == 0 {
+	if err != nil {
 		return nil, err
 	}
 	if s.singleUser {

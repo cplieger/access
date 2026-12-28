@@ -100,17 +100,6 @@ func (t *tx) CreateUser(ctx context.Context, u *access.User) error {
 	return err
 }
 
-func (t *tx) CreateInitialUser(ctx context.Context, u *access.User) error {
-	n, err := t.UserCount(ctx)
-	if err != nil {
-		return err
-	}
-	if n > 0 {
-		return account.ErrSetupComplete
-	}
-	return t.CreateUser(ctx, u)
-}
-
 func (t *tx) UserByID(ctx context.Context, id int64) (*access.User, bool, error) {
 	return t.user(ctx, "select "+userColumns+" from access_users where id = ?", id)
 }

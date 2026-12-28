@@ -11,9 +11,6 @@ import (
 type UserStore interface {
 	// CreateUser assigns user.ID. Errors: ErrUsernameTaken, ErrOIDCIdentityTaken.
 	CreateUser(ctx context.Context, user *access.User) error
-	// CreateInitialUser creates user only while no user exists, atomically;
-	// otherwise ErrSetupComplete.
-	CreateInitialUser(ctx context.Context, user *access.User) error
 	UserByID(ctx context.Context, id int64) (user *access.User, found bool, err error)
 	UserByUsername(ctx context.Context, canonical string) (user *access.User, found bool, err error)
 	UserByOIDC(ctx context.Context, id access.OIDCIdentity) (user *access.User, found bool, err error)

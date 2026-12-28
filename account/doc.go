@@ -75,7 +75,7 @@
 //     PreviousHash sharing one index (rule 23); session hash and session
 //     ID; token hash and token ID. Two hashes are the same key exactly when
 //     Hash.Equal holds, and a hash read back is Equal to the one written.
-//  5. Atomicity. RotateSession, ConsumeOneTimeToken and CreateInitialUser
+//  5. Atomicity. RotateSession and ConsumeOneTimeToken
 //     are each linearisable: concurrent calls on the same key give exactly
 //     one success. CreatePasskey's uniqueness holds under concurrent
 //     inserts. DeleteUser's cascade (sessions, passkeys, keys, the user's

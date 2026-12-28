@@ -249,13 +249,6 @@ func (t *memTx) CreateUser(_ context.Context, user *access.User) error {
 	return nil
 }
 
-func (t *memTx) CreateInitialUser(ctx context.Context, user *access.User) error {
-	if len(t.s.users) > 0 {
-		return account.ErrSetupComplete
-	}
-	return t.CreateUser(ctx, user)
-}
-
 func (t *memTx) userBy(id int64, ok bool) (*access.User, bool, error) {
 	if !ok {
 		return nil, false, nil

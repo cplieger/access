@@ -177,6 +177,9 @@ func wantNobodyIn(t *testing.T, s accesstest.DirectStore) {
 		if !u.WaitingApproval || u.Enabled || u.Owner || len(u.Rights) != 0 || !u.PasswordHash.IsZero() || len(u.WebAuthnHandle) != 0 {
 			t.Errorf("%s came back as %+v, want waiting, no admin and nothing to sign in with", u.Username, u)
 		}
+		if age := time.Since(u.CreatedAt); age < 0 || age > time.Minute {
+			t.Errorf("%s waits since %v, want since the restore: who waits too long is deleted", u.Username, u.CreatedAt)
+		}
 		if u.OIDC.Subject != u.Username || u.ConfirmedAt.IsZero() {
 			t.Errorf("%s came back without the address or the login service: %+v", u.Username, u)
 		}

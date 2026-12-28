@@ -89,11 +89,6 @@ func (s *countingStore) CreateAPIKey(ctx context.Context, a1 *access.Key) error 
 	return s.next.CreateAPIKey(ctx, a1)
 }
 
-func (s *countingStore) CreateInitialUser(ctx context.Context, a1 *access.User) error {
-	s.count(ctx, "CreateInitialUser")
-	return s.next.CreateInitialUser(ctx, a1)
-}
-
 func (s *countingStore) CreateKeyAttribution(ctx context.Context, a1 *access.KeyAttribution) error {
 	s.count(ctx, "CreateKeyAttribution")
 	return s.next.CreateKeyAttribution(ctx, a1)

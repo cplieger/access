@@ -87,7 +87,7 @@ A backup made with `db.Backup` holds who your users are: number, address and whe
 | You do | What happens to the accounts |
 | --- | --- |
 | Restore a backup while the file of today is there | They stay as they are today. No user, password or right comes back. |
-| Restore a backup into a new app, before anybody has set it up | Every user who was switched on waits for approval and has no right. An owner gives each their rights again. |
+| Restore a backup into a new app, before anybody has set it up | The app asks for its owner, as at every first start. Whoever gives the address of a user in the backup is that user again, with the rows your app keeps for them. Everybody else who was switched on waits for approval and has no right. The owner approves each, gives them their rights and hands over a temporary password. |
 | Go back to the version before an update | They stay as they are today, unless the update changed access's own tables. Then they are as they were before the update, and every session, invite and temporary password ends. |
 
 A backup restored after somebody has set up the new app follows the first line: only the users of the new app remain. To bring back the users of the backup, restore it before anybody sets up the new app.

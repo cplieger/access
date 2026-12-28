@@ -78,10 +78,6 @@ func (d direct) CreateUser(ctx context.Context, user *access.User) error {
 	return d.s.Update(ctx, func(tx account.Tx) error { return tx.CreateUser(ctx, user) })
 }
 
-func (d direct) CreateInitialUser(ctx context.Context, user *access.User) error {
-	return d.s.Update(ctx, func(tx account.Tx) error { return tx.CreateInitialUser(ctx, user) })
-}
-
 func (d direct) UserByID(ctx context.Context, id int64) (*access.User, bool, error) {
 	return call2(ctx, d.s.View, func(tx account.Tx) (*access.User, bool, error) { return tx.UserByID(ctx, id) })
 }
