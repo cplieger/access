@@ -5,7 +5,6 @@ import { fakeServer } from "./test-helpers/server.js";
 import { fixture } from "./test-helpers/wire.js";
 import type { SessionRenewedResponse } from "./wire.js";
 
-const NOW = Date.parse("2026-12-28T12:00:00Z");
 const MINUTE = 60_000;
 const press = (): void => {
   document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
@@ -16,11 +15,16 @@ const settle = async (): Promise<void> => {
   }
 };
 
+let clock = 0;
+const pass = (ms: number): void => {
+  clock += ms;
+};
 beforeEach(() => {
-  vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+  clock = 1000;
+  vi.spyOn(performance, "now").mockImplementation(() => clock);
 });
 afterEach(() => {
-  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 type Answered = Settled<SessionRenewedResponse>;
@@ -32,13 +36,11 @@ const failed = (status: number): Answered =>
 describe("createRenewal", () => {
   const renew = vi.fn<(signal: AbortSignal) => Promise<Answered>>();
   const renewal = createRenewal(renew);
-  let then = NOW;
   const asked = async (times: number): Promise<void> => {
     await vi.waitFor(() => {
       expect(renew).toHaveBeenCalledTimes(times);
     });
     await settle();
-    then = Date.now(); // waitFor moves the clock on
   };
 
   beforeEach(() => {
@@ -57,11 +59,11 @@ describe("createRenewal", () => {
     press();
     document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     await asked(1);
-    vi.setSystemTime(then + 9 * MINUTE);
+    pass(10 * MINUTE - 1);
     press();
     await settle();
     expect(renew).toHaveBeenCalledTimes(1);
-    vi.setSystemTime(then + 10 * MINUTE);
+    pass(1);
     press();
     await asked(2);
   });
@@ -71,7 +73,7 @@ describe("createRenewal", () => {
     renewal.start();
     press();
     await asked(2);
-    vi.setSystemTime(then + 59 * MINUTE);
+    pass(60 * MINUTE - 1);
     press();
     await settle();
     expect(renew).toHaveBeenCalledTimes(2);
@@ -82,18 +84,18 @@ describe("createRenewal", () => {
     renewal.start();
     press();
     await asked(1);
-    vi.setSystemTime(then + MINUTE / 2);
+    pass(MINUTE - 1);
     press();
     await settle();
     expect(renew).toHaveBeenCalledTimes(1);
-    vi.setSystemTime(then + MINUTE);
+    pass(1);
     press();
     await asked(2);
-    vi.setSystemTime(then + 59 * MINUTE);
+    pass(60 * MINUTE - 1);
     press();
     await settle();
     expect(renew).toHaveBeenCalledTimes(2);
-    vi.setSystemTime(then + 60 * MINUTE);
+    pass(1);
     press();
     await asked(3);
   });
@@ -117,7 +119,7 @@ describe("createRenewal", () => {
     expect(renew).toHaveBeenCalledTimes(0);
     done();
     await other;
-    vi.setSystemTime(NOW + MINUTE);
+    pass(MINUTE);
     renewal.stop();
     press();
     await settle();
@@ -134,7 +136,28 @@ describe("createRenewal", () => {
     await asked(1);
     expect(given).toHaveBeenCalledWith(30_000);
     expect(renew.mock.calls[0]?.[0]).toBe(given.mock.results[0]?.value);
-    given.mockRestore();
+  });
+
+  it("lets no tab ask for a minute after a question that may still be on its way", async () => {
+    const waits = new Map<number | undefined, () => void>();
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(
+      ((done: () => void, ms?: number) => waits.set(ms, done).size) as typeof setTimeout,
+    );
+    renew.mockResolvedValueOnce(failed(0));
+    renewal.start();
+    press();
+    const held = async (): Promise<boolean> =>
+      (await navigator.locks.query()).held?.some((l) => l.name === "access session cookie") ??
+      false;
+    while (!waits.has(MINUTE)) {
+      await held();
+    }
+    expect(await held()).toBe(true);
+    waits.get(MINUTE)?.();
+    while (await held()) {
+      await settle();
+    }
+    expect(renew).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -157,7 +180,7 @@ describe("the client", () => {
       expect(asked()).toBe(1);
     });
     await s.client.logout();
-    vi.setSystemTime(NOW + 120 * MINUTE);
+    pass(120 * MINUTE);
     press();
     await settle();
     expect(asked()).toBe(1);

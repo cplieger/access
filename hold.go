@@ -150,6 +150,9 @@ type hold struct {
 // admits is the refusal of q, checked and about to be held for h's user and,
 // when done is not nil, for the lifetime it ends.
 func (h *hold) admits(q *Principal, done <-chan struct{}) error {
+	if q.cookieOver { // since the request was let in
+		return ErrHoldEnded
+	}
 	if err := lapse(q, h.a.sessions.now(), true); err != nil {
 		return err
 	}

@@ -132,6 +132,22 @@ func TestASessionsCookieChangesOnceAnHour(t *testing.T) {
 	})
 }
 
+// A request let in within the last moment of its cookie holds nothing after it,
+// and is refused nothing either: the page asks again with its new cookie.
+func TestAStreamBegunJustAfterItsCookieEnded(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := newBrowser(t)
+		b.ask(b.due(b.cookie))
+		p := b.ask(b.cookie)
+		time.Sleep(61 * time.Second)
+		_, _, _, err := b.f.authn.Hold(t.Context(), p, func(access.Principal) error { return nil })
+		if err != access.ErrHoldEnded { //nolint:errorlint // the bare sentinel is the contract: nothing was refused
+			t.Errorf("Hold = %v, want ErrHoldEnded alone", err)
+		}
+	})
+}
+
 // A lost answer signs nobody out, at night neither: the browser gets another
 // cookie, and the one before has its minute all the same.
 func TestACookieWhoseAnswerIsLost(t *testing.T) {

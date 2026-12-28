@@ -9,6 +9,9 @@ const GIVE_UP = 30_000;
 /** What a person does on a page. Moving the mouse over it is not using it. */
 const USE = ["pointerdown", "keydown"] as const;
 
+/** Never set back, unlike the clock of the computer. */
+const now = (): number => performance.now();
+
 type Renew = (signal: AbortSignal) => Promise<Settled<SessionRenewedResponse>>;
 
 /** Asks for another session cookie while somebody uses the page. */
@@ -19,9 +22,15 @@ export interface Renewal {
   readonly stop: () => void;
 }
 
-/** Asks once, and once more with the cookie that came: from its first use on the old one ends. */
+/**
+ * Asks once, and once more with the cookie that came: from its first use on the old one ends. After
+ * a failure the question may still be on its way, so no tab asks until it can do no harm.
+ */
 async function ask(renew: Renew): Promise<Settled<SessionRenewedResponse>> {
   const res = await renew(AbortSignal.timeout(GIVE_UP));
+  if (!res.ok && res.status === 0) {
+    await new Promise((resolve) => setTimeout(resolve, MINUTE));
+  }
   return res.ok && res.data.renewed ? renew(AbortSignal.timeout(GIVE_UP)) : res;
 }
 
@@ -44,15 +53,15 @@ export function createRenewal(renew: Renew): Renewal {
   let due = 0;
   let listening: AbortController | undefined;
   const used = (): void => {
-    if (Date.now() < due) {
+    if (now() < due) {
       return;
     }
-    due = Date.now() + MINUTE; // before the answer: one question at a time
+    due = now() + MINUTE; // before the answer: one question at a time
     void askAlone(renew).then((res) => {
       if (res?.ok === true) {
-        due = Date.now() + res.data.next_ms;
+        due = now() + res.data.next_ms;
       } else if (res?.status === 401) {
-        due = Date.now() + HOUR; // signed out, and the app hears it from its own calls
+        due = now() + HOUR; // signed out, and the app hears it from its own calls
       }
     });
   };
