@@ -4,6 +4,8 @@ import (
 	"html/template"
 	"net/http"
 	"strings"
+
+	"github.com/cplieger/access/internal/admission"
 )
 
 // SecurePages serves next, the app's pages, and answers a browser that asks
@@ -21,6 +23,7 @@ func (h *Handler) SecurePages(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		_ = admission.Plain(h.acct.Authenticator(), r) // logs a TLS proxy the app does not trust
 		address := ""
 		if origins := h.acct.Origins(); len(origins) != 0 {
 			address = origins[0].String()
@@ -61,7 +64,8 @@ var plainPage = template.Must(template.New("plain").Parse(`<!DOCTYPE html>
 <h1>This app needs HTTPS</h1>
 {{if .}}<p>You opened it without encryption. Go to <a href="{{.}}">{{.}}</a>.</p>
 {{else}}<p>You opened it without encryption, and its HTTPS address is not set. An admin sets it in the settings of the app.</p>
-{{end}}</main>
+{{end}}<p>If the address already starts with https, the app does not trust the proxy in front of it: an admin adds that proxy to the trusted ones.</p>
+</main>
 </body>
 </html>
 `))

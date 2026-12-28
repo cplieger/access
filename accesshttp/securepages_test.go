@@ -6,7 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/capture"
 )
 
 // SecurePages answers a browser that opens a page over plain HTTP, with the
@@ -65,5 +67,24 @@ func TestSecurePages(t *testing.T) {
 				t.Errorf("body %q, want %q and nothing of the request", body, tc.holds)
 			}
 		})
+	}
+}
+
+// A TLS proxy the app does not trust makes every page plain: the page says
+// so, and the log names the proxy.
+func TestSecurePagesNamesAnUnlistedProxy(t *testing.T) {
+	t.Parallel()
+	logger, logs := capture.New()
+	e := newEnv(t, envOptions{authn: func(_ *env, c *access.Config) { c.Logger = logger }})
+	r := httptest.NewRequest(http.MethodGet, "http://app.example/library", http.NoBody)
+	r.Header.Set("Accept", "text/html")
+	r.Header.Set("X-Forwarded-Proto", "https")
+	w := httptest.NewRecorder()
+	e.h.SecurePages(http.NotFoundHandler()).ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "does not trust the proxy") {
+		t.Errorf("status %d, body %q; want the page to name the proxy", w.Code, w.Body)
+	}
+	if got := logs.Records("claims HTTPS but is not secure"); len(got) != 1 {
+		t.Errorf("%d WARN records for the unlisted proxy, want 1", len(got))
 	}
 }

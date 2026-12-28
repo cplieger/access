@@ -20,7 +20,7 @@ Wrap the handler of your app's pages in `Handler.SecurePages`. A browser that op
 mux.Handle("/", auth.SecurePages(pages)) // auth is the *accesshttp.Handler
 ```
 
-The link is `Rules.HTTPSOrigin`, or the first of `Rules.Origins` without it, and never anything from the request. With neither set, the page says that an admin sets the address in the settings of the app, so put that field there. An API call, a script and a write are no page: they reach your handler and get `auth_https_required` as before. An app without sign-in does not wrap its pages.
+The link is `Rules.HTTPSOrigin`, or the first of `Rules.Origins` without it, and never anything from the request. With neither set, the page says that an admin sets the address in the settings of the app, so put that field there. A browser that already shows `https` gets the page too when your TLS proxy is missing from the trusted proxies: the page says so, and the log names the proxy's address in a WARN. An API call, a script and a write are no page: they reach your handler and get `auth_https_required` as before. An app without sign-in does not wrap its pages.
 
 ## Your app's own port
 
