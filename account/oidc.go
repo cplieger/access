@@ -692,7 +692,7 @@ func (s *Service) linkPendingIn(ctx context.Context, tx Tx, j *journal, binding 
 		s.notAdmitted(j, u.ID, eventActor(As(p)))
 		return Me{}, false, nil
 	}
-	if linkErr := s.linkIn(ctx, tx, As(p), u, linkSession{sess: sess, expect: p.SessionTokenHash(), caps: limits}, link.identity(), l); linkErr != nil {
+	if linkErr := s.linkIn(ctx, tx, As(p), u, linkSession{sess: sess, expect: p.SessionTokenHash(), proven: link.authTime(), caps: limits}, link.identity(), l); linkErr != nil {
 		return Me{}, false, linkErr
 	}
 	me, err := s.meIn(ctx, tx, rules, c, u, p)
@@ -719,9 +719,11 @@ type linked struct {
 // RotateSession compare-and-swap (zero: by UserID and ID). at is the
 // verified sign-in time of a link whose provider round trip forced a
 // sign-in, so a rotation onto MethodOIDC moves AuthTime and StepUpTime to
-// it; zero keeps both. caps are MethodOIDC's, for that rotation.
+// it; zero keeps both. caps are MethodOIDC's, for that rotation, and count
+// from proven, the sign-in at the provider behind the link.
 type linkSession struct {
 	at     time.Time
+	proven time.Time
 	sess   *access.Session
 	expect access.Hash
 	caps   caps
@@ -756,11 +758,7 @@ func (s *Service) linkIn(ctx context.Context, tx Tx, actor Actor, u *access.User
 		l.rot, err = rotateSession(ctx, tx, ls.sess, ls.expect, "", time.Time{})
 		return err
 	}
-	from := ls.at
-	if from.IsZero() {
-		from = s.now()
-	}
-	if l.rot, err = rotateSession(ctx, tx, ls.caps.onto(ls.sess, from), ls.expect, access.MethodOIDC, ls.at); err != nil {
+	if l.rot, err = rotateSession(ctx, tx, ls.caps.onto(ls.sess, ls.proven), ls.expect, access.MethodOIDC, ls.at); err != nil {
 		return err
 	}
 	l.dormant = true
