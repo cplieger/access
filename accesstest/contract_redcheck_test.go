@@ -271,7 +271,7 @@ var variants = map[string]variant{
 		make: func() (func(*testing.T) account.Store, ContractConfig) {
 			return previousVariant(func(v vtx, p *previousCopies) account.Tx { return previousSnapshotTx{v, p} })()
 		},
-		fails: []string{"rule_23_key_secrets/label_write", "rule_23_key_secrets/stale_touch"}, only: true,
+		fails: []string{"rule_23_key_secrets/label_write", "rule_23_key_secrets/stale_touch", "rule_23_key_secrets/use_write"}, only: true,
 	},
 	"overlap-rotation-keeps-stale-previous": {
 		make: func() (func(*testing.T) account.Store, ContractConfig) {

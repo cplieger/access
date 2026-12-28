@@ -194,10 +194,11 @@ func TestViewsCarryEveryField(t *testing.T) {
 		ID: 5, UserID: 7, Label: "ci", KeyPrefix: "ak_7", KeySuffix: "wxyz", Rights: []string{"read", "write"},
 		CreatedAt: at(1), ExpiresAt: at(4), LastUsedAt: at(2), LineageIDs: []int64{3, 5},
 		PreviousHash: access.APIKeyHash("superseded"), PreviousUntil: at(5),
+		Paused: true,
 	}
 	wantKey := KeyView{
 		ID: 5, UserID: 7, Username: "alice@home", Label: "ci", Prefix: "ak_7", Suffix: "wxyz", Rights: []RightView{{Name: "read", Counts: true}, {Name: "write"}},
-		CreatedAt: at(1), ExpiresAt: at(4), LastUsedAt: at(2), ParentKeyID: 3, LineageIDs: []int64{3, 5},
+		CreatedAt: at(1), ExpiresAt: at(4), LastUsedAt: at(2), ParentKeyID: 3, LineageIDs: []int64{3, 5}, Paused: true,
 	}
 	rotated := key
 	rotated.LastUsedAt = time.Time{}

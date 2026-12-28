@@ -12,6 +12,12 @@ import (
 
 // keySecrets: rule 23, with rule 21's zeroing write and rule 6's scoping of
 // UpdateAPIKeySecret and UpdateAPIKeyLabel.
+// The cases of a reference that names no key.
+const (
+	unknownID = "an unknown ID"
+	zeroRef   = "a zero ref"
+)
+
 func (c *contract) keySecrets(t *testing.T) {
 	for _, cs := range []struct {
 		run  func(t *testing.T)
@@ -146,7 +152,7 @@ func (c *contract) secretWrite(t *testing.T) {
 	if d := sameKey(k, got); d != "" {
 		t.Errorf("rule 23: after UpdateAPIKeySecret the key differs at %s, want the five fields written and LastUsedAt zero", d)
 	}
-	for name, ref := range map[string]access.KeyRef{"an unknown ID": {ID: 4242, UserID: u.ID}, "a zero ref": {}} {
+	for name, ref := range map[string]access.KeyRef{unknownID: {ID: 4242, UserID: u.ID}, zeroRef: {}} {
 		if err := s.UpdateAPIKeySecret(ctx, ref, rotation(k, overlapEnd)); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("rule 23: UpdateAPIKeySecret(%s) = %v, want ErrNotFound", name, err)
 		}
@@ -323,7 +329,7 @@ func (c *contract) useWrite(t *testing.T) {
 			}
 		}
 	}
-	for name, bad := range map[string]access.KeyRef{"an unknown ID": {ID: 4242, UserID: u.ID}, "a zero ref": {}} {
+	for name, bad := range map[string]access.KeyRef{unknownID: {ID: 4242, UserID: u.ID}, zeroRef: {}} {
 		if err := s.UpdateAPIKeyUse(ctx, bad, nil, true); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("rule 6: UpdateAPIKeyUse(%s) = %v, want ErrNotFound", name, err)
 		}
@@ -342,7 +348,7 @@ func (c *contract) labelWrite(t *testing.T) {
 			t.Errorf("rules 6 and 23: after UpdateAPIKeyLabel, the %s hash finds a key differing at %s, want only the label written", name, d)
 		}
 	}
-	for name, bad := range map[string]access.KeyRef{"an unknown ID": {ID: 4242, UserID: u.ID}, "a zero ref": {}} {
+	for name, bad := range map[string]access.KeyRef{unknownID: {ID: 4242, UserID: u.ID}, zeroRef: {}} {
 		if err := s.UpdateAPIKeyLabel(ctx, bad, "x"); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("rule 6: UpdateAPIKeyLabel(%s) = %v, want ErrNotFound", name, err)
 		}

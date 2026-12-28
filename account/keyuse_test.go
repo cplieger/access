@@ -91,7 +91,7 @@ func TestSetAPIKeyRights(t *testing.T) {
 	if err := set(0, "fly"); !errors.Is(err, account.ErrUnknownRight) {
 		t.Errorf("a right the app has not = %v, want ErrUnknownRight", err)
 	}
-	alice.Rights = []string{"read"}
+	alice.Rights = []string{"read", access.RightAPIKeys}
 	if err := f.mem.UpdateUser(t.Context(), alice); err != nil {
 		t.Fatal(err)
 	}

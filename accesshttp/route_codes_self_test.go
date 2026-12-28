@@ -583,11 +583,7 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 		}
 	}
 	for route, body := range map[string]string{rights: `{"rights":["read"]}`, pause: "", resume: ""} {
-		opts := ends
-		if route == pause {
-			opts = vanishes
-		}
-		out[scenarioKey{route, access.CodeSessionExpired}] = scenario{opts: opts, arrange: useOwn(route, body)}
+		out[scenarioKey{route, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: useOwn(route, body)}
 		out[scenarioKey{route, access.CodeAccountsUnavailable}] = closing(envOptions{}, useOwn(route, body))
 		out[scenarioKey{route, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 			return e.at(t, route, "1", body, e.aliceSession(t))

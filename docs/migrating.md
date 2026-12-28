@@ -4,6 +4,15 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## An API key can be changed, paused and resumed
+
+A person changes what their API key may do without a new secret, and switches it off for a while ([Keys that manage people or keys](configuration.md#keys-that-manage-people-or-keys)).
+
+1. **Put it on the page of the keys.** `setKeyRights(id, {rights})`, `pauseKey(id)` and `resumeKey(id)` in the browser client, `authKeyRights`, `authKeyPause` and `authKeyResume` as routes. `KeyView.paused` says how a key is.
+2. **Name the reason** `parent_paused` on your screens: the key that made this one is paused, so resume that one.
+3. **Read `KeyStatePaused`** where your app asks `Service.KeyLive`. Keep what hangs on the key.
+4. **A store of your own:** `access.Key.Paused` is new, and `UpdateAPIKeyUse` writes a key's rights and its pause.
+
 ## The commands on the server come with the library
 
 The package `access/accessadmin` has the five commands for the day when nobody can sign in: `setup-token`, `temporary-password`, `reset-second-factor`, `relink-oidc` and `create-key` ([Commands on the server](server-commands.md)). If your app wrote its own, mount `accessadmin.Handler` on your admin socket, call `accessadmin.Run` in `main`, and delete yours. The names, the texts, the log line and the exit codes are then the same in every app.

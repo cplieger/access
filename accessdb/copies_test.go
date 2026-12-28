@@ -348,7 +348,7 @@ func TestABackupSomebodyMadeBringsNoKey(t *testing.T) {
 	check(t, err)
 	for _, q := range []string{
 		"update access_users set password = 'mine', passkey_handle = x'01' where username = 'alice'",
-		"insert into access_keys(id, user_id, label, prefix, suffix, rights, lineage) select 1, id, '', '', '', '[]', '[1]' from access_users where username = 'alice'",
+		"insert into access_keys(id, user_id, label, prefix, suffix, rights, paused, lineage) select 1, id, '', '', '', '[]', 0, '[1]' from access_users where username = 'alice'",
 		"insert into access_key_secrets(hash, key_id, previous) values('planted', 1, 0)",
 		"update access_log_head set seq = 9223372036854775807",
 		"insert into access_log(class, ip, actor_label, actor_user_agent, actor_key_suffix, detail, kind, method, added, removed, session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id, passkey_id, sso_mode, previous_sso_mode, trusted) values('change', '', '', '', '', '', 'user_created', '', '[]', '[]', '[]', 0, '', 0, '', 0, 0, 0, 0, 0, 0)",

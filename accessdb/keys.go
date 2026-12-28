@@ -11,13 +11,13 @@ import (
 	"github.com/cplieger/go/sqlitestore"
 )
 
-const selectKeys = `select k.id, k.user_id, k.label, k.prefix, k.suffix, k.rights, k.lineage, k.created_at, k.expires_at,
+const selectKeys = `select k.id, k.user_id, k.label, k.prefix, k.suffix, k.rights, k.paused, k.lineage, k.created_at, k.expires_at,
 	k.last_used_at, k.previous_until, c.hash, p.hash from access_keys k
 	join access_key_secrets c on c.key_id = k.id and c.previous = 0
 	left join access_key_secrets p on p.key_id = k.id and p.previous = 1 `
 
 func scanKey(r *sql.Rows) (k access.Key, err error) {
-	err = r.Scan(&k.ID, &k.UserID, &k.Label, &k.KeyPrefix, &k.KeySuffix, listOf{&k.Rights}, listOf{&k.LineageIDs},
+	err = r.Scan(&k.ID, &k.UserID, &k.Label, &k.KeyPrefix, &k.KeySuffix, listOf{&k.Rights}, &k.Paused, listOf{&k.LineageIDs},
 		timeOf{&k.CreatedAt}, timeOf{&k.ExpiresAt}, timeOf{&k.LastUsedAt}, timeOf{&k.PreviousUntil}, hashOf{&k.KeyHash}, hashOf{&k.PreviousHash})
 	return k, err
 }
@@ -60,9 +60,9 @@ func (t *tx) CreateAPIKey(ctx context.Context, k *access.Key) error {
 	if err := t.secretsFree(ctx, k.KeyHash, k.PreviousHash, 0); err != nil {
 		return err
 	}
-	id, err := t.insert(ctx, `insert into access_keys(id, user_id, label, prefix, suffix, rights, lineage, created_at, expires_at,
-		last_used_at, previous_until) values(?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?) on conflict(id) do nothing`,
-		k.UserID, k.Label, k.KeyPrefix, k.KeySuffix, asJSON(k.Rights), ms(k.CreatedAt), ms(k.ExpiresAt), ms(k.LastUsedAt), ms(k.PreviousUntil))
+	id, err := t.insert(ctx, `insert into access_keys(id, user_id, label, prefix, suffix, rights, paused, lineage, created_at, expires_at,
+		last_used_at, previous_until) values(?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?) on conflict(id) do nothing`,
+		k.UserID, k.Label, k.KeyPrefix, k.KeySuffix, asJSON(k.Rights), k.Paused, ms(k.CreatedAt), ms(k.ExpiresAt), ms(k.LastUsedAt), ms(k.PreviousUntil))
 	if err != nil {
 		return err
 	}
@@ -128,6 +128,10 @@ func (t *tx) UpdateAPIKeySecret(ctx context.Context, ref access.KeyRef, sec acce
 
 func (t *tx) UpdateAPIKeyLabel(ctx context.Context, ref access.KeyRef, label string) error {
 	return t.writeOne(ctx, "update access_keys set label = ? where id = ? and user_id = ?", label, ref.ID, ref.UserID)
+}
+
+func (t *tx) UpdateAPIKeyUse(ctx context.Context, ref access.KeyRef, rights []string, paused bool) error {
+	return t.writeOne(ctx, "update access_keys set rights = ?, paused = ? where id = ? and user_id = ?", asJSON(rights), paused, ref.ID, ref.UserID)
 }
 
 // ClearRetiredAPIKeySecrets forgets at most limit previous secrets that no
