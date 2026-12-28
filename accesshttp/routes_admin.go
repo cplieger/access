@@ -72,6 +72,19 @@ func serveAdminOwner(h *Handler, c *call) error {
 	return nil
 }
 
+func serveAdminTemporaryPassword(h *Handler, c *call) error {
+	req, err := decodeJSON[TemporaryPasswordRequest](c.w, c.r)
+	if err != nil {
+		return err
+	}
+	iss, err := h.acct.GiveTemporaryPassword(c.r.Context(), c.p, c.id, req.KeepKeys)
+	if err != nil {
+		return err
+	}
+	c.answer(TemporaryPasswordResponse{TemporaryPassword: iss.Password.Reveal(), ExpiresAt: iss.ExpiresAt})
+	return nil
+}
+
 // serveAdminSSOReadiness reads what a change of the SSO mode would do; a
 // state refusal is the body's, as authAdminSSOApply would answer it.
 func serveAdminSSOReadiness(h *Handler, c *call) error {

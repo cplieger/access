@@ -1569,6 +1569,20 @@
       "optional": true
     }
   ],
+  "TemporaryPasswordRequest": [
+    {
+      "name": "keep_keys",
+      "optional": true
+    }
+  ],
+  "TemporaryPasswordResponse": [
+    {
+      "name": "expires_at"
+    },
+    {
+      "name": "temporary_password"
+    }
+  ],
   "TicketRequest": [
     {
       "name": "ticket"

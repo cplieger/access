@@ -89,6 +89,7 @@ var wantClasses = map[string]struct {
 	"authAdminUserDelete":           {class: ClassRecentOrKeyRight, right: access.RightUsers},
 	"authAdminOIDCUnlink":           {class: ClassRecentOrKeyRight, right: access.RightUsers},
 	"authAdminOwner":                {class: ClassRecentAuth},
+	"authAdminTemporaryPassword":    {class: ClassRecentAuth},
 	"authAdminSSOReadiness":         {class: ClassKeyRight, right: access.RightUsers},
 	"authAdminSSOApply":             {class: ClassRecentAuth},
 	"authAdminInvite":               {class: ClassRecentOrKeyRight, right: access.RightUsers},

@@ -90,7 +90,12 @@ To help a user who lost everything, issue a temporary password with `ResetSecond
 
 ## The temporary password
 
-An admin makes a user, or lets one back in, with a temporary password, on the admin channel only. `SetTemporaryPassword` issues one and answers it once, for the admin to hand to the person. The person enters it on the ordinary sign-in form, and the sign-in answers a pending step that sets their own credential, never a session.
+An admin makes a user, or lets one back in, with a temporary password, and hands it to the person. There are two ways to one:
+
+- **The admin's button.** `GiveTemporaryPassword` (`authAdminTemporaryPassword`, `adminTemporaryPassword(id)` in the browser client) helps somebody who forgot their password. It takes a session with the right `users` that signed in fully within `RecentAuth`, and the password is valid for a day. The second factor stays. An owner is refused, and somebody who has `users` is helped by an owner alone. So is somebody of single sign-on refused (`auth_sso_only`), since they have no password here. `keep_keys` keeps the person's API keys, which end otherwise.
+- **The server's command.** `SetTemporaryPassword` runs only on the admin channel. It helps an owner too, and somebody who lost everything (`ResetSecondFactor`).
+
+Each answers the password once. The person enters it on the ordinary sign-in form, and the sign-in answers a pending step that sets their own credential, never a session.
 
 The secret is 16 characters of Crockford's base32, shown as `XXXX-XXXX-XXXX-XXXX`: 64 random bits and the low 16 bits of their CRC-32. The check protects nothing. It lets the sign-in screen recognise a temporary password without asking the server. It lives 24 hours by default and 7 days at most.
 
@@ -104,8 +109,8 @@ The secret is 16 characters of Crockford's base32, shown as `XXXX-XXXX-XXXX-XXXX
 
 ### Issuing
 
-- It runs only for an `account.OutOfBand` caller, such as your admin socket, which crosses no network. Any other actor, an admin's session or a key with `users` included, is refused with a `*PolicyError` whose reason is `out_of_band_only` before anything is read, whatever your `Policy`: an admin over HTTP never chooses, issues or receives another user's credential. No HTTP route serves it.
-- Your `Policy` still decides `OpSetTemporaryPassword` for the out-of-band caller, and the user that caller names may be an owner.
+- `SetTemporaryPassword` runs only for an `account.OutOfBand` caller, such as your admin socket, which crosses no network. Any other actor is refused with a `*PolicyError` whose reason is `out_of_band_only` before anything is read, whatever your `Policy`, and no HTTP route serves it. The user that caller names may be an owner.
+- Your `Policy` decides both: `OpGiveTemporaryPassword` for the admin's session and `OpSetTemporaryPassword` for the out-of-band caller.
 - Issuing replaces any earlier temporary password, clears the user's password, deletes their API keys and the links those keys issued, withdraws for an admin every open invite no key issued, ends their sessions and the locks of what it clears, and drops their pending sign-ins. `KeepKeys` keeps the keys and the invites. The second factor stays, with any lock it holds, unless `ResetSecondFactor` is set: that deletes the TOTP record, the recovery code and the passkeys.
 - An issue that keeps a second factor nobody can pass is refused with `account.ErrSecondFactorUnusable` and clears nothing: the authenticator app and the recovery code are each absent, locked in both trust contexts or unreadable, and no passkey is usable. Issue it with `ResetSecondFactor`.
 - Under `account.SSOOnly`, an unlinked account other than an owner's keeps its password, TOTP and recovery code, which are dormant, with any lock they hold. `ResetSecondFactor` still deletes the second factor and the passkeys. Such a temporary password is marked dormant, and its one use is the admin link ([Identity and single sign-on](identity.md#linking-with-an-admins-consent)): password sign-in answers it as a wrong password. A change that brings the account's local methods back withdraws it in the same transaction and logs `temporary_password_withdrawn`: re-enabling an owner, `SetOwner` making it an owner, and `ApplySSO` or `MigrateSSO` loosening the mode.

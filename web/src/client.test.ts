@@ -193,8 +193,8 @@ describe("the route table", () => {
     const methods = Object.keys(client).filter(
       (k) => k !== "request" && typeof client[k as keyof AuthClient] === "function",
     );
-    expect(methods).toHaveLength(74);
-    expect(jsonRoutes).toHaveLength(74);
+    expect(methods).toHaveLength(75);
+    expect(jsonRoutes).toHaveLength(75);
     expect(Object.keys(bindings).sort()).toEqual(jsonRoutes.map((r) => r.name).sort());
     expect(
       Object.values(bindings)
@@ -223,9 +223,9 @@ describe("the route table", () => {
     expect("reenableMethod" in client).toBe(false);
   });
 
-  it("offers no admin call that issues a credential or resets a second factor", () => {
+  it("offers no admin call that resets a second factor or replaces a link", () => {
     const { client } = stub(204);
-    for (const name of ["adminTemporaryPassword", "adminResetSecondFactor", "adminRelinkOIDC"]) {
+    for (const name of ["adminResetSecondFactor", "adminRelinkOIDC"]) {
       expect(name in client, name).toBe(false);
     }
   });

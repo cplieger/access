@@ -344,6 +344,21 @@ export interface PendingLinkByAdminRequest {
   readonly temporary_password: string;
 }
 
+export interface TemporaryPasswordRequest {
+  /** Keep the user's API keys, which end otherwise. */
+  readonly keep_keys?: boolean;
+}
+
+/** A temporary password, shown once: the person enters it at the sign-in and then sets their own. */
+export interface TemporaryPasswordResponse {
+  readonly temporary_password: string;
+  readonly expires_at: string;
+}
+export const parseTemporaryPasswordResponse: Validator<TemporaryPasswordResponse> = object({
+  temporary_password: req(str),
+  expires_at: req(time),
+});
+
 export interface OwnerRequest {
   readonly owner: boolean;
 }
@@ -1288,6 +1303,7 @@ export const AUDIT_KINDS = [
   "authAdminUserCreate.failure",
   "authAdminUserUpdate.failure",
   "authAdminOwner.failure",
+  "authAdminTemporaryPassword.failure",
   "authAdminSSOReadiness.failure",
   "authAdminSSOApply.failure",
   "authAdminUserDelete.failure",

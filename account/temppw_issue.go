@@ -81,12 +81,18 @@ func (s *Service) prepareIssue(ctx context.Context, a Actor, in TemporaryPasswor
 	if err != nil {
 		return opRules{}, nil, err
 	}
+	iss, err := s.newIssue(ctx, op, in, ttl)
+	return r, iss, err
+}
+
+// newIssue draws and hashes an issue's secret, for the actor by backs.
+func (s *Service) newIssue(ctx context.Context, by backing, in TemporaryPasswordOptions, ttl time.Duration) (*tempIssue, error) {
 	shown, canonical := newTemporaryPassword()
-	hash, err := s.hashes.derive(ctx, op, canonical)
+	hash, err := s.hashes.derive(ctx, by, canonical)
 	if err != nil {
-		return opRules{}, nil, err
+		return nil, err
 	}
-	return r, &tempIssue{opts: in, ttl: ttl, shown: shown, hash: hash}, nil
+	return &tempIssue{opts: in, ttl: ttl, shown: shown, hash: hash}, nil
 }
 
 // issuedTo is a committed issue's answer for userID, whose pending

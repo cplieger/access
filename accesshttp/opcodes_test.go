@@ -398,19 +398,19 @@ var refutedReasons = func() []refutedReason {
 	add(access.CodeForbidden, "single_owner", singleOwnerRefuted,
 		"authSetupPassword", "authRegisterPassword", "authRegisterPasskeyBegin", "authRegisterPasskeyFinish",
 		"authKeys", "authKeyCreate", "authKeyRename", "authKeyRotate", "authKeyRevoke", "authAdminKeys", "authAdminKeyRevoke",
-		"authAdminUsers", "authAdminUserDelete", "authAdminOwner", "authAdminSSOReadiness", "authAdminOIDCUnlink",
+		"authAdminUsers", "authAdminUserDelete", "authAdminOwner", "authAdminSSOReadiness", "authAdminOIDCUnlink", "authAdminTemporaryPassword",
 		"authAdminTokens", "authAdminSecurityLog")
 	for _, reason := range []string{"owner_target", "admin_target", "owner_rights", "last_owner"} {
 		add(access.CodeForbidden, reason, noTargetRefuted, "authAdminUserCreate", "authAdminInvite")
 	}
 	for _, reason := range []string{"right_not_held", "not_owner"} {
-		add(access.CodeForbidden, reason, givesNoneRefuted, "authAdminUserDelete", "authAdminOIDCUnlink")
+		add(access.CodeForbidden, reason, givesNoneRefuted, "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminTemporaryPassword")
 	}
 	add(access.CodeForbidden, "right_not_held", givesNoneRefuted, "authAdminOwner")
 	add(access.CodeForbidden, "owner_rights", ownerRightsRefuted,
-		"authAdminUserDelete", "authAdminOwner", "authAdminOIDCUnlink")
+		"authAdminUserDelete", "authAdminOwner", "authAdminOIDCUnlink", "authAdminTemporaryPassword")
 	add(access.CodeForbidden, "last_owner", lastOwnerRefuted,
-		"authAdminOIDCUnlink")
+		"authAdminOIDCUnlink", "authAdminTemporaryPassword")
 	add(access.CodeInvalidBody, "redirect_too_long", "AcceptInviteOIDCBegin begins with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
 		"authInviteAcceptOIDC")
 	add(access.CodeInvalidBody, "redirect_too_long", "OIDCStartConfirm begins the confirm intent with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
@@ -523,6 +523,7 @@ var producerErrors = map[string]error{
 	modulePath + "/account.ErrSSOLinked":                 account.ErrSSOLinked,
 	modulePath + "/account.ErrNotAdmitted":               account.ErrNotAdmitted,
 	modulePath + "/account.ErrNoUsableMethod":            account.ErrNoUsableMethod,
+	modulePath + "/account.ErrSecondFactorUnusable":      account.ErrSecondFactorUnusable,
 	modulePath + "/account.ErrEnrolNeedsKnownDevice":     account.ErrEnrolNeedsKnownDevice,
 	modulePath + "/account.ErrProvisioningDisabled":      account.ErrProvisioningDisabled,
 	modulePath + "/account.ErrUnknownSSOMode":            account.ErrUnknownSSOMode,

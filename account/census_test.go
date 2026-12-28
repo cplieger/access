@@ -82,7 +82,7 @@ func censusAnswer(op *operation, who string) error {
 	case classSession:
 		return sessionAnswer("full", "recent", "recent_user")
 	case classRecentAuth:
-		if op.ownerOnly && who == "recent_user" {
+		if (op.ownerOnly || op.manages) && who == "recent_user" {
 			return account.ErrPolicyRefused
 		}
 		return sessionAnswer("recent", "recent_user")

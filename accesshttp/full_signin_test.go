@@ -89,7 +89,7 @@ func TestFullSignInRowsAskForAFullSignIn(t *testing.T) {
 	})
 	t.Run("descriptor_marks_exactly_these", func(t *testing.T) {
 		t.Parallel()
-		want := map[string]bool{"authKeyCreate": true, "authKeyRotate": true, "authAdminSSOApply": true}
+		want := map[string]bool{"authKeyCreate": true, "authKeyRotate": true, "authAdminSSOApply": true, "authAdminTemporaryPassword": true}
 		for _, rt := range newEnv(t, envOptions{}).h.Routes() {
 			if rt.FullSignIn != want[rt.Name] {
 				t.Errorf("%s FullSignIn = %t, want %t", rt.Name, rt.FullSignIn, want[rt.Name])

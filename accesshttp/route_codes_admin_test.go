@@ -95,6 +95,22 @@ func adminScenarios() map[scenarioKey]scenario {
 	out[scenarioKey{owner, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(owner, aliceID, makeOwner))
 	out[scenarioKey{owner, access.CodeNotFound}] = scenario{arrange: byRoot(owner, missing, makeOwner)}
 
+	const temporary = "authAdminTemporaryPassword"
+	out[scenarioKey{temporary, access.CodeForbidden}] = policy(account.OpGiveTemporaryPassword, byRoot(temporary, aliceID, `{}`))
+	out[scenarioKey{temporary, access.CodeRightRequired}] = byAlice(temporary, `{}`)
+	out[scenarioKey{temporary, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(temporary, aliceID, `{}`))
+	out[scenarioKey{temporary, access.CodeNotFound}] = scenario{arrange: byRoot(temporary, missing, `{}`)}
+	out[scenarioKey{temporary, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: byRoot(temporary, aliceID, `{}`)}
+	out[scenarioKey{temporary, access.CodeBusy}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		r := byRoot(temporary, aliceID, `{}`)(t, e)
+		e.holdBudget(t)
+		return r
+	}}
+	out[scenarioKey{temporary, access.CodeSSOOnly}] = scenario{arrange: byRoot(temporary, func(t *testing.T, e *env) string {
+		e.linkUser(t, "alice@home", idpIdentity(testIssuer))
+		return e.userID(t, "alice@home")
+	}, `{}`)}
+
 	const unlinkOIDC = "authAdminOIDCUnlink"
 	out[scenarioKey{unlinkOIDC, access.CodeForbidden}] = policy(account.OpUnlinkOIDC, byRoot(unlinkOIDC, aliceID, ""))
 	out[scenarioKey{unlinkOIDC, access.CodeRightRequired}] = byAlice(unlinkOIDC, "")

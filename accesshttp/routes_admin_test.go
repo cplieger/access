@@ -145,14 +145,13 @@ func TestCreateUserRefusesPassword(t *testing.T) {
 }
 
 // TestAdminCredentialRoutesNotMounted pins the security standard's rule
-// 6.4: no route issues, chooses or receives another user's credential or
-// erases their second factor, so no admin route takes a temporary
-// password, a second-factor reset or a link replacement.
+// 6.4: beside the temporary password, which leaves the second factor on, no
+// route erases another user's second factor or replaces their link.
 func TestAdminCredentialRoutesNotMounted(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	for _, rt := range e.h.Routes() {
 		switch {
-		case strings.HasSuffix(rt.Path, "/temporary-password"), strings.HasSuffix(rt.Path, "/second-factor"), strings.HasSuffix(rt.Path, "/oidc/relink"):
+		case strings.HasSuffix(rt.Path, "/second-factor"), strings.HasSuffix(rt.Path, "/oidc/relink"):
 			t.Errorf("route %s %s %s is mounted, want no admin credential route", rt.Name, rt.Method, rt.Path)
 		}
 	}
