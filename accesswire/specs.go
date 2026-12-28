@@ -18,11 +18,10 @@ var builtIn, _ = httpwire.NewCatalog() // refuses only what a set gives
 // httpwire has too it is httpwire's. Each call answers a new map.
 func Specs() map[errcode.Code]httpwire.Spec {
 	specs, out := access.CodeSpecs(), map[errcode.Code]httpwire.Spec{}
-	// Every Access answers a subset of these two rows' codes together: a
-	// row naming no scheme takes every kind its class admits, a class's
-	// codes grow with Scope and RecentAuth, and a Scoped row's are among
-	// the two.
-	for _, class := range []httpwire.Class{httpwire.Session, httpwire.Key} {
+	// Every Access answers a subset of these three rows' codes together: a
+	// row naming no scheme takes every kind its class admits, and a class's
+	// codes grow with Scope and RecentAuth.
+	for _, class := range []httpwire.Class{httpwire.Session, httpwire.Key, httpwire.Scoped} {
 		a := httpwire.Access{Class: class, Scope: "scope", RecentAuth: httpwire.RecentStepUp}
 		for _, code := range codes(a) {
 			spec := wireSpec(code, specs[code])

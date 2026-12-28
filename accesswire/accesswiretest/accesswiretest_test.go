@@ -15,15 +15,19 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/accesswire/accesswiretest"
+	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/httpwire/httpwiretest"
 )
 
-// vocabulary is the scope vocabulary the kit is built with: a row's Scope
-// is read or write, in it, or admin, outside it.
-var vocabulary = []string{"write", "read"}
+// vocabulary is the list of rights the kit is built with, which a row's Scope
+// names.
+var vocabulary = []account.Right{
+	{Name: "write", Label: "Write", Allows: "Change an item."},
+	{Name: "read", Label: "Read", Allows: "See the items."},
+}
 
 // rowsArea describes the area every endpoint row is in.
 var rowsArea = []httpwire.Area{{Name: "rows", Description: "The kit's rows."}}
@@ -120,7 +124,7 @@ func derivable(t *testing.T, g *accesswire.Guard) []httpwire.Access {
 	var out []httpwire.Access
 	for _, class := range []httpwire.Class{httpwire.Public, httpwire.Session, httpwire.Key, httpwire.Scoped} {
 		for _, schemes := range [][]string{nil, {accesswire.SchemeSession}, {accesswire.SchemeKey}, {accesswire.SchemeSession, accesswire.SchemeKey}} {
-			for _, scope := range []string{"", "read", "admin"} {
+			for _, scope := range []string{"", "read", "write"} {
 				for flags := range 12 {
 					a := httpwire.Access{Class: class, Schemes: schemes, Scope: scope, RecentAuth: httpwire.Recency(flags % 3), PersonOnly: flags&4 != 0, Passive: flags&8 != 0}
 					var named []httpwire.Scheme
@@ -176,8 +180,8 @@ func kitRows(t *testing.T, g *accesswire.Guard) []httpwire.Endpoint {
 // the credential's principal, its shape holding exactly the credential's
 // scopes.
 func TestExpect(t *testing.T) {
-	guard := accesswiretest.Guard(t, vocabulary...)
-	creds := accesswiretest.Credentials(t, vocabulary...)
+	guard := accesswiretest.Guard(t, vocabulary)
+	creds := accesswiretest.Credentials(t, vocabulary)
 	kinds := map[httpwiretest.CredentialKind]bool{}
 	for _, c := range creds {
 		kinds[c.Kind] = true
@@ -209,9 +213,9 @@ func TestExpect(t *testing.T) {
 // TestAccessMatrix runs httpwiretest.AccessMatrix over kitRows with the
 // kit's Guard, Credentials and Expect, as an app's test does.
 func TestAccessMatrix(t *testing.T) {
-	guard := accesswiretest.Guard(t, vocabulary...)
+	guard := accesswiretest.Guard(t, vocabulary)
 	table := &httpwire.Table{Catalog: catalog(t), Prefix: "/api", Schemes: guard.Schemes(), Areas: rowsArea, Endpoints: kitRows(t, guard)}
-	httpwiretest.AccessMatrix(t, table, guard, accesswiretest.Credentials(t, vocabulary...), accesswiretest.Expect, options(t)...)
+	httpwiretest.AccessMatrix(t, table, guard, accesswiretest.Credentials(t, vocabulary), accesswiretest.Expect, options(t)...)
 }
 
 // checkCoverage fails t unless the derivable Accesses hold every class,
@@ -232,7 +236,7 @@ func checkCoverage(t *testing.T, accesses []httpwire.Access) {
 	}
 	for _, want := range []string{
 		fmt.Sprint("class ", httpwire.Public), fmt.Sprint("class ", httpwire.Session), fmt.Sprint("class ", httpwire.Key), fmt.Sprint("class ", httpwire.Scoped),
-		fmt.Sprint("recent ", httpwire.RecentStepUp), fmt.Sprint("recent ", httpwire.RecentFullSignIn), "person true", "passive true", "scope ", "scope read", "scope admin",
+		fmt.Sprint("recent ", httpwire.RecentStepUp), fmt.Sprint("recent ", httpwire.RecentFullSignIn), "person true", "passive true", "scope ", "scope read", "scope write",
 		"scoped [session]", "scoped [key]", "scoped [session key]",
 	} {
 		if !seen[want] {
@@ -275,27 +279,27 @@ func checkRan(t *testing.T, k *kit, ep *httpwire.Endpoint, c httpwiretest.Creden
 
 // accounts are the kit's accounts, by username.
 var accounts = map[string]struct {
-	role  access.Role
+	may   bool // it may do what each right names
 	owner bool
-}{"owner": {access.RoleAdmin, true}, "admin": {access.RoleAdmin, false}, "user": {access.RoleUser, false}}
+}{"owner": {true, true}, "admin": {true, false}, "user": {false, false}}
 
 // TestCredentials holds the kit's credential set to its fixture: one with
 // no credential, an owner's, an admin's and a user's session each past its
 // recent sign-in, stepped up by a code since and signed in in full within
-// it, an admin's key holding every scope, one holding none and an expired
-// one, and a user's key holding every scope, each admitted as the account it
-// names with the scopes the Guard passes it, and each Apply adding its
+// it, an admin's key with every right, one with none and an expired
+// one, and a user's key with every right, each admitted as the account it
+// names with the rights that count for it, and each Apply adding its
 // credential to a copy of its request.
 func TestCredentials(t *testing.T) {
-	guard := accesswiretest.Guard(t, vocabulary...)
-	creds := accesswiretest.Credentials(t, vocabulary...)
+	guard := accesswiretest.Guard(t, vocabulary)
+	creds := accesswiretest.Credentials(t, vocabulary)
 	k := newKit(t, guard, []httpwire.Endpoint{
 		endpoint(0, http.MethodGet, httpwire.Access{Class: httpwire.Session, Schemes: []string{accesswire.SchemeSession}}),
 		endpoint(1, http.MethodGet, httpwire.Access{Class: httpwire.Key, Schemes: []string{accesswire.SchemeKey}}),
 	})
 	kinds := map[httpwiretest.CredentialKind]int{}
 	users := map[string]map[httpwiretest.CredentialKind]bool{} // username to its sessions' kinds
-	held := map[string][]string{}                              // a key credential's name to the scopes its key holds
+	held := map[string][]string{}                              // a key credential's name to the user and the rights of its key
 	names := map[string]bool{}
 	for _, c := range creds {
 		kinds[c.Kind]++
@@ -315,16 +319,17 @@ func TestCredentials(t *testing.T) {
 				continue
 			}
 			u := k.ran.ap.User
-			if want := accounts[u.Username]; !strings.HasPrefix(c.Name, u.Username+" ") || u.Role != want.role || u.Owner != want.owner {
-				t.Errorf("%s: admitted as %s, role %s, owner %v; want the account it names, %+v", c.Name, u.Username, u.Role, u.Owner, want)
+			name := strings.TrimSuffix(u.Username, "@home")
+			if want := accounts[name]; !strings.HasPrefix(c.Name, name+" ") || u.May("read") != want.may || u.May("write") != want.may || u.Owner != want.owner {
+				t.Errorf("%s: admitted as %s, rights %v, owner %v; want the account it names, %+v", c.Name, u.Username, u.Rights, u.Owner, want)
 			}
-			if users[u.Username] == nil {
-				users[u.Username] = map[httpwiretest.CredentialKind]bool{}
+			if users[name] == nil {
+				users[name] = map[httpwiretest.CredentialKind]bool{}
 			}
-			users[u.Username][c.Kind] = true
-			want := []string{"read", "write"}
-			if u.Role != access.RoleAdmin {
-				want = nil
+			users[name][c.Kind] = true
+			var want []string
+			if accounts[name].may {
+				want = []string{"read", "write"}
 			}
 			if !slices.Equal(c.Scopes, want) || !slices.Equal(guard.Shape(k.ran.p).Scopes, want) {
 				t.Errorf("%s: Scopes %q and the Guard passes %q, want %q", c.Name, c.Scopes, guard.Shape(k.ran.p).Scopes, want)
@@ -336,13 +341,13 @@ func TestCredentials(t *testing.T) {
 				continue
 			}
 			var want []string
-			if c.Name == "key, every scope" {
+			if c.Name == "key, every right" {
 				want = []string{"read", "write"}
 			}
 			if !slices.Equal(c.Scopes, want) || !slices.Equal(guard.Shape(k.ran.p).Scopes, want) {
 				t.Errorf("%s: Scopes %q and the Guard passes %q, want %q", c.Name, c.Scopes, guard.Shape(k.ran.p).Scopes, want)
 			}
-			held[c.Name] = append([]string{string(k.ran.ap.User.Role)}, slices.Sorted(slices.Values(k.ran.ap.Scopes))...)
+			held[c.Name] = append([]string{k.ran.ap.User.Username}, slices.Sorted(slices.Values(k.ran.ap.Rights))...)
 		case httpwiretest.None, httpwiretest.KeyInvalid:
 		}
 	}
@@ -361,42 +366,18 @@ func TestCredentials(t *testing.T) {
 		t.Errorf("sessions of %d accounts %v, want an owner, an admin and a user", len(users), users)
 	}
 	wantHeld := map[string][]string{
-		"key, every scope": {"admin", "read", "write"}, "key, no scope": {"admin"}, "user's key, every scope": {"user", "read", "write"},
+		"key, every right": {"admin@home", "read", "write"}, "key, no right": {"admin@home"}, "user's key, every right": {"user@home", "read", "write"},
 	}
 	if !reflect.DeepEqual(held, wantHeld) {
-		t.Errorf("each key's role and scopes = %q, want %q", held, wantHeld)
+		t.Errorf("each key's user and rights = %q, want %q", held, wantHeld)
 	}
 }
 
-// TestKitRefusesVocabulary fails a test whose vocabulary accesswire.New would
-// refuse, at Guard and at Credentials alike.
-func TestKitRefusesVocabulary(t *testing.T) {
-	over := make([]string, 13)
-	for i := range over {
-		over[i] = "s" + strconv.Itoa(i)
-	}
-	for _, c := range []struct {
-		name   string
-		scopes []string
-	}{
-		{"over 12 scopes", over},
-		{"outside the grammar", []string{"read", "Write"}},
-		{"twice", []string{"read", "write", "read"}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			if !fails(t, func(tb testing.TB) { accesswiretest.Guard(tb, c.scopes...) }) {
-				t.Error("Guard passed")
-			}
-			if !fails(t, func(tb testing.TB) { accesswiretest.Credentials(tb, c.scopes...) }) {
-				t.Error("Credentials passed")
-			}
-		})
-	}
-	if fails(t, func(tb testing.TB) {
-		accesswiretest.Guard(tb, over[:12]...)
-		accesswiretest.Credentials(tb, over[:12]...)
-	}) {
-		t.Error("12 scopes failed")
+// TestKitRefusesAList: rights account.New refuses fail the test that asked.
+func TestKitRefusesAList(t *testing.T) {
+	bare := []account.Right{{Name: "read"}}
+	if !fails(t, func(tb testing.TB) { accesswiretest.Guard(tb, bare) }) {
+		t.Error("Guard took a right without a label")
 	}
 }
 
