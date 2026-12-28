@@ -189,9 +189,9 @@ func endpoint(d *accesshttp.Descriptor, prefix string) httpwire.Endpoint {
 }
 
 // secretMembers are the members of an answer that hold a secret nothing answers
-// again: a recovery code, an API key, an invite's token and an authenticator
-// app's address.
-var secretMembers = map[string]bool{"recovery_code": true, "key": true, "token": true, "uri": true}
+// again: a recovery code, an API key, an invite's token, an authenticator app's
+// address and a temporary password.
+var secretMembers = map[string]bool{"recovery_code": true, "key": true, "token": true, "uri": true, "temporary_password": true}
 
 // shownOnce reports whether an answer of type t can hold one of secretMembers
 // as a text.

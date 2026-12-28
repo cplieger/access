@@ -340,7 +340,7 @@ func TestRoutesStateWhatTheyAnswer(t *testing.T) {
 	}
 	for name, want := range map[string]bool{
 		"auth.apikeys.create": true, "auth.apikeys.rotate": true, "auth.invites.create": true, "auth.recovery_code": true,
-		"auth.totp.begin": true, "auth.pending.totp.begin": true, "auth.login.set_password": true,
+		"auth.totp.begin": true, "auth.pending.totp.begin": true, "auth.login.set_password": true, "auth.users.temporary_password": true,
 		"auth.me": false, "auth.apikeys": false, "auth.users": false, "auth.tokens": false, "auth.sessions": false, "auth.state": false,
 	} {
 		if rows[name] == nil || rows[name].ShownOnce != want {

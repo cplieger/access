@@ -57,7 +57,7 @@ A handler reads the access principal behind it with `accesswire.Principal(ctx)`,
 
 An admitted `Held` or `Stream` row runs under the request's own context, so it does not end when its credential is revoked. Until access/accesswire carries a hold's context, the row's handler calls [`Authenticator.Hold`](primitives.md#held-requests) with the principal `accesswire.Principal` answers and an `admit` that asks for the row's right again, such as `p.May("view")`, and serves on the context `Hold` returns. The stream then ends when the session or key does and when the right is taken away, as rule 2.10 of the [security standard](app-security-standard.md) says. `Authenticator.Recheck` alone answers no error for a right that is gone.
 
-`guard.Shape` gives a principal's kind and the rights that count for it, as the shape's `Scopes`. `guard.Shapes` lists the anonymous shape and, for each of a session and a key, one shape per subset of your rights.
+`guard.Shape` gives a principal's kind and the rights that count for it, as the shape's `Scopes`.
 
 ## Person-only actions
 

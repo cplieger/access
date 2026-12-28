@@ -13,7 +13,9 @@ A row's `Scope` is the name of one of your [rights](configuration.md#rights), an
 - A person without the right gets `auth_right_required` now, as a key does. It was `auth_forbidden`.
 - `accesswiretest.Guard` and `Credentials` take your list, `[]account.Right`, where they took the scopes. The user they store has no right.
 - The rows that can sign somebody in declare the header `X-Auth-Trusted-Device`, so generate your document and your client again.
-- It stands on httpwire v1.0.0-dev.109. [Its steps](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) are yours too: an address of your table has no version segment such as `v1`.
+- `Guard.Shapes` and `Guard.Admits` are gone, since httpwire asks for neither.
+- The row on which an admin gives a temporary password is new, and it is marked `ShownOnce`.
+- It stands on httpwire v1.0.0-dev.112. [Its steps](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) are yours too: an address of your table has no version segment such as `v1`, and each `DELETE` under `If-Match` names its `Gone`.
 
 ## Setup after a restored backup, and how far the log has come
 
