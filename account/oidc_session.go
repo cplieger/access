@@ -128,6 +128,7 @@ func (s *Service) proofSession(ctx context.Context, tx Tx, proof *sessionProof, 
 // address.
 func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) {
 	var l linked
+	limits := sessionCaps(ctx, begun, c, access.MethodOIDC)
 	err := s.changeFrom(ctx, from(c), func(tx Tx, j *journal) error {
 		r, err := s.admittedIn(begun.oidc.Binding, admitsClaims(proof.claims))
 		if err != nil {
@@ -141,7 +142,7 @@ func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash
 		if !sessionRecent(sess, r.RecentAuth, s.now()) {
 			return refuse(access.ErrRecentAuthRequired)
 		}
-		ls := linkSession{sess: sess, expect: hash, at: proof.at}
+		ls := linkSession{sess: sess, expect: hash, at: proof.at, caps: limits}
 		if err := s.linkIn(ctx, tx, sessionActor(u, sess), u, ls, proof.claims.Identity, &l); err != nil {
 			return err
 		}
@@ -167,6 +168,7 @@ func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, ha
 		user *access.User
 		rot  rotated
 	)
+	limits := sessionCaps(ctx, begun, c, access.MethodOIDC)
 	err := s.changeFrom(ctx, from(c), func(tx Tx, j *journal) error {
 		r, err := s.admittedIn(begun.oidc.Binding, admitsClaims(proof.claims))
 		if err != nil {
@@ -184,7 +186,7 @@ func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, ha
 			return syncErr
 		}
 		user = u
-		if rot, err = rotateSession(ctx, tx, sess, hash, access.MethodOIDC, proof.at); err != nil {
+		if rot, err = rotateSession(ctx, tx, limits.onto(sess, proof.at), hash, access.MethodOIDC, proof.at); err != nil {
 			return err
 		}
 		actor := EventActor{SessionID: rot.session.ID, UserID: u.ID}
