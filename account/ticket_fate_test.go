@@ -250,7 +250,7 @@ func TestTicketFate(t *testing.T) {
 				return stepped{err: err}
 			}
 			return stepped{secret: secretOf(t, account.TOTPEnrolment{Text: e.Text})}
-		}, is(nil), fate{ticket: "kept", ceremony: "kept", totp: "replaced"}},
+		}, is(nil), fate{ticket: "kept", ceremony: "kept", totp: "kept"}},
 		{"totp_removed_since_step_1", secondFactor, func(t *testing.T, w *fateWorld) stepped {
 			if err := w.f.mem.DeleteTOTP(t.Context(), w.alice.ID); err != nil {
 				t.Fatalf("DeleteTOTP: %v", err)

@@ -795,7 +795,7 @@ export interface OIDCStartResponse {
 }
 export const parseOIDCStartResponse: Validator<OIDCStartResponse> = object({ url: req(str) });
 
-/** A begun TOTP enrolment, shown once: keep it in memory until finishTOTP or discard. */
+/** A begun TOTP enrolment. A page that is loaded anew begins again and gets the same one. */
 export interface TOTPBeginResponse {
   /** The otpauth URI, for a QR code. */
   readonly uri: string;
@@ -810,7 +810,7 @@ export const parseTOTPBeginResponse: Validator<TOTPBeginResponse> = object({
   ticket: req(str),
 });
 
-/** A TOTP enrolment begun inside a pending sign-in, shown once; the ticket keeps the secret. */
+/** A TOTP enrolment begun inside a pending sign-in; the same ticket answers the same one. */
 export interface PendingTOTPBeginResponse {
   /** The otpauth URI, for a QR code. */
   readonly uri: string;

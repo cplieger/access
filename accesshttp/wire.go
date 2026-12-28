@@ -509,7 +509,8 @@ type CeremonyResponse struct {
 	PublicKey json.RawMessage `json:"public_key"`
 }
 
-// TOTPBeginResponse is a begun TOTP enrolment, shown once: the otpauth URI
+// TOTPBeginResponse is a begun TOTP enrolment, the same one while the session
+// that began it asks again within its ten minutes: the otpauth URI
 // for a QR code, the secret as text, and the ticket authTOTPFinish takes.
 type TOTPBeginResponse struct {
 	URI    string `json:"uri"`
@@ -518,7 +519,8 @@ type TOTPBeginResponse struct {
 }
 
 // PendingTOTPBeginResponse is a TOTP enrolment begun inside a pending
-// sign-in, shown once: the otpauth URI and the secret as text. The ticket
+// sign-in, the same one for the same ticket: the otpauth URI and the secret as
+// text. The ticket
 // keeps the secret for authPendingTOTPFinish.
 type PendingTOTPBeginResponse struct {
 	URI  string `json:"uri"`
