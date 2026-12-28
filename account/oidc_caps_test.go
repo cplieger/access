@@ -87,3 +87,25 @@ func movable(t *testing.T, u *access.User, age, own time.Duration) access.Sessio
 	s.CreatedAt, s.TrustedDevice, s.AbsoluteCap = time.Now().Add(-age), true, own
 	return s
 }
+
+// The fixed end of a link counts from the sign-in at the provider, not from
+// the moment the person said yes to it.
+func TestAPendingLinksEndCountsFromTheProvider(t *testing.T) {
+	t.Parallel()
+	created := time.Now().Truncate(time.Second)
+	sess := &access.Session{CreatedAt: created}
+	for name, tc := range map[string]struct {
+		proof     time.Time
+		own, want time.Duration
+	}{
+		"after_the_sign_in":  {proof: created.Add(10 * time.Minute), want: 24*time.Hour + 10*time.Minute},
+		"before_the_sign_in": {proof: created.Add(-10 * time.Minute), want: 24*time.Hour - 10*time.Minute},
+		"long_over":          {proof: created.Add(-25 * time.Hour), want: 1},
+		"an_end_of_its_own":  {proof: created, own: time.Hour, want: time.Hour},
+	} {
+		sess.AbsoluteCap = tc.own
+		if got := account.CapsOnto(sess, 24*time.Hour, tc.proof); got != tc.want {
+			t.Errorf("%s: the end is %v after the session began, want %v", name, got, tc.want)
+		}
+	}
+}
