@@ -226,14 +226,20 @@ func (c *pendingCache) put(purpose pendingPurpose, v pending, now time.Time) (st
 }
 
 // resume is put, but the live entry of purpose that v's owner began on v's
-// session stays and is the answer: a phone drops a page while its person is in
-// another app, and the page then begins again.
+// session is the answer, with a lifetime of its own from now: a phone drops a
+// page while its person is in another app, and the page then begins again. It is
+// not once the owner has another password: whoever was cut off by that change may
+// have begun it with a copy of the session's cookie, and would know the secret.
 func (c *pendingCache) resume(purpose pendingPurpose, v pending, now time.Time) (string, pending, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.pruneListLocked(purpose.list(), now)
+	l := purpose.list()
+	c.pruneListLocked(l, now)
 	o, _ := purpose.ownerOf(&v)
-	if e := c.byOwner[o]; e != nil && e.value.sessionID == v.sessionID {
+	if e := c.byOwner[o]; e != nil && e.value.sessionID == v.sessionID && e.value.user.PasswordHash.Equal(v.user.PasswordHash) {
+		c.unlinkLocked(e)
+		e.expires = now.Add(c.lists[l].lifetime)
+		c.linkLocked(e)
 		return e.id, e.value, nil
 	}
 	id, err := c.putLocked(purpose, v, now)

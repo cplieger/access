@@ -330,10 +330,42 @@ func TestBeginTOTPOwnEntry(t *testing.T) {
 		if err1 != nil || err2 != nil || !same(first, again) {
 			t.Fatalf("BeginTOTP = %v, %v; want the same secret and ticket", err1, err2)
 		}
-		over := t0.Add(10 * time.Minute)
-		f.at.Store(&over)
-		if e, err := begin(t, f, alice); err != nil || e.Text.Reveal() == first.Text.Reveal() {
-			t.Errorf("BeginTOTP once the ten minutes are over = %v, want a new secret", err)
+	})
+	t.Run("ten_minutes_after_the_page_last_asked_it_is_over", func(t *testing.T) {
+		t.Parallel()
+		c := account.NewPendingCache(10)
+		u := access.User{ID: 1}
+		id, err := c.Resume(account.PurposeEnrolTOTP, u, "s1", t0)
+		again, err2 := c.Resume(account.PurposeEnrolTOTP, u, "s1", t0.Add(9*time.Minute))
+		if err != nil || err2 != nil || again != id {
+			t.Fatalf("resume = %q, then %q (%v, %v), want the same entry", id, again, err, err2)
+		}
+		if last, _ := c.Resume(account.PurposeEnrolTOTP, u, "s1", t0.Add(18*time.Minute)); last != id {
+			t.Error("the entry ended within ten minutes of the last begin")
+		}
+		if next, _ := c.Resume(account.PurposeEnrolTOTP, u, "s1", t0.Add(28*time.Minute)); next == id {
+			t.Error("the entry lived on ten minutes after the last begin")
+		}
+	})
+	// Whoever holds a copy of the cookie can begin first and read the secret. A
+	// changed password cuts them off, and the owner must not bind that secret.
+	t.Run("a_changed_password_draws_a_new_secret", func(t *testing.T) {
+		t.Parallel()
+		f, alice, _ := world(t)
+		first, err := begin(t, f, alice)
+		if err != nil {
+			t.Fatalf("BeginTOTP = %v", err)
+		}
+		set, err := f.svc.SetPassword(t.Context(), clientAt(1), alice, access.NewSecret(goodPassword), access.NewSecret("another long good password"))
+		if err != nil {
+			t.Fatalf("SetPassword = %v", err)
+		}
+		if set.Issued.Session.ID != alice.SessionID {
+			t.Fatalf("the session after the change = %q, want %q to go on", set.Issued.Session.ID, alice.SessionID)
+		}
+		alice.User, _, _ = f.mem.UserByID(t.Context(), alice.User.ID)
+		if e, err := begin(t, f, alice); err != nil || e.Text.Reveal() == first.Text.Reveal() || e.Ticket.Reveal() == first.Ticket.Reveal() {
+			t.Errorf("BeginTOTP after it = %v, want a new secret and ticket", err)
 		}
 	})
 	t.Run("a_code_that_was_used_is_not_shown_again", func(t *testing.T) {

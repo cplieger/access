@@ -38,8 +38,8 @@ type Enrolled struct {
 // usable is ErrTOTPDisabled, a dormant user ErrSSOOnly and a user holding
 // no password ErrPasswordRequired, each before a secret is drawn. Asked again
 // from the same session while its ticket lives, it answers the same secret and
-// ticket, so a page that was loaded anew shows the QR code the person has
-// scanned. From another session the ticket replaces the user's earlier one;
+// ticket, for another ten minutes, so a page that was loaded anew shows the QR
+// code the person has scanned; a password changed since ends that. From another session the ticket replaces the user's earlier one;
 // while the enrolment list is full a newcomer is a *ratelimit.RefusedError.
 func (s *Service) BeginTOTP(ctx context.Context, p access.Principal) (TOTPEnrolment, error) {
 	r, _, err := s.beginRecentSession(p.Secure, p)

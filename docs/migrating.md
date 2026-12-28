@@ -8,7 +8,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 `BeginTOTP` and `PendingTOTPBegin` answer the same secret when the same session or the same ticket asks again. Before, each call drew a new one, so somebody whose phone had dropped the page while they scanned the code came back to another code.
 
-Let the page call the begin whenever it opens. A button for a new secret has no effect within the ten minutes.
+Let the page call `authTOTPBegin` whenever it opens. A button for a new secret has no effect while the enrolment lives, which is ten minutes from the last begin. A page that is loaded anew during a first sign-in has lost its ticket, so there the person still signs in again. The `resend` class of both routes is `converging` now.
 
 ## At home the first start needs no code
 

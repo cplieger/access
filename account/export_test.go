@@ -294,6 +294,12 @@ func (p PendingCache) PutToken(purpose PendingPurpose, token access.Hash, now ti
 	return p.c.put(purpose, v, now)
 }
 
+// Resume is what a begin of purpose for user on session answers.
+func (p PendingCache) Resume(purpose PendingPurpose, user access.User, session string, now time.Time) (string, error) {
+	id, _, err := p.c.resume(purpose, pending{user: user, sessionID: session}, now)
+	return id, err
+}
+
 // PutOnTicket stores a ceremony of purpose for user on ticketID's pending
 // sign-in.
 func (p PendingCache) PutOnTicket(ticketID string, purpose PendingPurpose, user access.User, now time.Time) (string, bool) {

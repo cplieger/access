@@ -26,7 +26,7 @@ The `totp` package does the arithmetic on Go's standard library. A code is six d
 
 The Account screen enrols an authenticator app in two calls, because the person scans a QR code between them.
 
-1. `BeginTOTP` (`authTOTPBegin`) draws a secret and answers it as an `otpauth://` URI for the QR code, as base32 text to type in, and a ticket. A phone often drops the page while the person is in the authenticator app. So `BeginTOTP` asked again from the same session answers the same secret and ticket, until the enrolment is finished or its ten minutes are over: let the page call it whenever it opens. A user holds one enrolment ticket at a time, so a begin from another session replaces it ([In-flight entries](configuration.md#in-flight-entries)).
+1. `BeginTOTP` (`authTOTPBegin`) draws a secret and answers it as an `otpauth://` URI for the QR code, as base32 text to type in, and a ticket. A phone often drops the page while the person is in the authenticator app. So `BeginTOTP` asked again from the same session answers the same secret and ticket, for ten more minutes, until the enrolment is finished or the password changes: let the page call it whenever it opens. A user holds one enrolment ticket at a time, so a begin from another session replaces it ([In-flight entries](configuration.md#in-flight-entries)).
 2. `FinishTOTP` (`authTOTPFinish`) takes the ticket and a code from the app, and stores the record.
 
 Inside a pending sign-in, `PendingTOTPBegin` (`authPendingTOTPBegin`) answers the same secret for the same ticket. The ticket stands in the page alone: a page that is loaded anew has lost it, and the person signs in again and gets a new secret.
