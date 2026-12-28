@@ -24,6 +24,11 @@ type Policy struct {
 // Package access sets it at init.
 var Install func(authn any, verify func(context.Context) Policy, applied func() Policy)
 
+// OldCookie makes authn, an *access.Authenticator, call ended for a session
+// whose replaced cookie comes back, before it refuses the request. Package
+// access sets it at init.
+var OldCookie func(authn any, ended func(ctx context.Context, id string, userID int64) error)
+
 // Configured answers the session timeouts authn, an *access.Authenticator,
 // is configured with now: Config.TimeoutSource over the static ones. Package
 // access sets it at init.

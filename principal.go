@@ -24,6 +24,9 @@ type Principal struct {
 	// store read.
 	IdleDeadline     time.Time
 	AbsoluteDeadline time.Time
+	// RenewAfter is when the browser is due another session cookie
+	// (account.Service.RenewSession); session principals only.
+	RenewAfter time.Time
 	// keyUsedAt, keyOverlapUntil and viaPrevious are what RecordUse needs of
 	// a built-in key principal's key as it was read: its LastUsedAt, its
 	// PreviousUntil while it holds a previous secret, and whether that
@@ -38,7 +41,9 @@ type Principal struct {
 	// credential is the looked-up session or key hash, for Recheck and
 	// rotation.
 	credential Hash
-	Method     Method
+	// previous is the session's PreviousHash; session principals only.
+	previous Hash
+	Method   Method
 	// SessionID names the session; session principals only.
 	SessionID string
 	// KeyLabel is the authenticating key's Label; built-in API-key
@@ -77,14 +82,22 @@ const (
 	sourceBypass
 )
 
-// SessionTokenHash returns the stored hash of the session that produced p,
-// or the zero Hash for any other principal.
+// SessionTokenHash returns the stored TokenHash of the session that produced
+// p, also when the request brought the cookie before it, or the zero Hash for
+// any other principal.
 func (p Principal) SessionTokenHash() Hash {
 	if p.source != sourceSession {
 		return Hash{}
 	}
 	return p.credential
 }
+
+// OverPrevious reports whether p's request brought the session's cookie from
+// before its last change.
+func (p Principal) OverPrevious() bool { return p.source == sourceSession && p.viaPrevious }
+
+// PreviousTokenHash returns that session's PreviousHash, zero for none.
+func (p Principal) PreviousTokenHash() Hash { return p.previous }
 
 // KeyHash returns the hash of the key secret that produced p, the previous
 // secret's for a principal verified during a rotation's overlap, or the zero

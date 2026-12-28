@@ -696,7 +696,7 @@ func (s *Service) linkPendingIn(ctx context.Context, tx Tx, j *journal, binding 
 		s.notAdmitted(j, u.ID, eventActor(As(p)))
 		return Me{}, false, nil
 	}
-	if linkErr := s.linkIn(ctx, tx, As(p), u, linkSession{sess: sess, expect: p.SessionTokenHash(), proven: link.authTime(), caps: limits}, link.identity(), l); linkErr != nil {
+	if linkErr := s.linkIn(ctx, tx, As(p), u, linkSession{sess: sess, proven: link.authTime(), caps: limits}, link.identity(), l); linkErr != nil {
 		return Me{}, false, linkErr
 	}
 	me, err := s.meIn(ctx, tx, rules, c, u, p)
@@ -759,10 +759,10 @@ func (s *Service) linkIn(ctx context.Context, tx Tx, actor Actor, u *access.User
 		return writeErr
 	}
 	if !mode.dormantFor(u) {
-		l.rot, err = rotateSession(ctx, tx, ls.sess, ls.expect, "", time.Time{})
+		l.rot, err = rotateSession(ctx, tx, ls.sess, "", time.Time{})
 		return err
 	}
-	if l.rot, err = rotateSession(ctx, tx, ls.caps.onto(ls.sess, ls.proven), ls.expect, access.MethodOIDC, ls.at); err != nil {
+	if l.rot, err = rotateSession(ctx, tx, ls.caps.onto(ls.sess, ls.proven), access.MethodOIDC, ls.at); err != nil {
 		return err
 	}
 	l.dormant = true

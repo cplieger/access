@@ -60,24 +60,25 @@ var _ account.Store = (*MemStore)(nil)
 func NewMemStore() *MemStore {
 	m := &MemStore{}
 	m.snap.Store(&state{
-		epoch:      rand.Text(),
-		history:    rand.Text(),
-		users:      map[int64]access.User{},
-		usernames:  map[string]int64{},
-		oidc:       map[access.OIDCIdentity]int64{},
-		handles:    map[string]int64{},
-		sessions:   map[access.HashKey]access.Session{},
-		sessionIDs: map[string]access.HashKey{},
-		passkeys:   map[int64]access.PasskeyCredential{},
-		credIDs:    map[string]int64{},
-		keys:       map[int64]access.Key{},
-		keyHashes:  map[access.HashKey]int64{},
-		tokens:     map[access.HashKey]access.OneTimeToken{},
-		totp:       map[int64]access.TOTP{},
-		recovery:   map[int64]access.RecoveryCode{},
-		temporary:  map[int64]access.TemporaryPassword{},
-		failures:   map[account.FailureRef]account.FailureCount{},
-		log:        map[account.LogClass]classLog{},
+		epoch:            rand.Text(),
+		history:          rand.Text(),
+		users:            map[int64]access.User{},
+		usernames:        map[string]int64{},
+		oidc:             map[access.OIDCIdentity]int64{},
+		handles:          map[string]int64{},
+		sessions:         map[access.HashKey]access.Session{},
+		sessionIDs:       map[string]access.HashKey{},
+		previousSessions: map[access.HashKey]access.HashKey{},
+		passkeys:         map[int64]access.PasskeyCredential{},
+		credIDs:          map[string]int64{},
+		keys:             map[int64]access.Key{},
+		keyHashes:        map[access.HashKey]int64{},
+		tokens:           map[access.HashKey]access.OneTimeToken{},
+		totp:             map[int64]access.TOTP{},
+		recovery:         map[int64]access.RecoveryCode{},
+		temporary:        map[int64]access.TemporaryPassword{},
+		failures:         map[account.FailureRef]account.FailureCount{},
+		log:              map[account.LogClass]classLog{},
 	})
 	return m
 }
@@ -86,27 +87,29 @@ func NewMemStore() *MemStore {
 // in place: a write replaces the whole value in a cloned map, so a reader
 // of an older snapshot never sees a write.
 type state struct {
-	users        map[int64]access.User
-	usernames    map[string]int64
-	oidc         map[access.OIDCIdentity]int64
-	handles      map[string]int64 // string(WebAuthnHandle)
-	sessions     map[access.HashKey]access.Session
-	sessionIDs   map[string]access.HashKey
-	passkeys     map[int64]access.PasskeyCredential
-	credIDs      map[string]int64 // string(CredentialID)
-	keys         map[int64]access.Key
-	keyHashes    map[access.HashKey]int64
-	tokens       map[access.HashKey]access.OneTimeToken
-	totp         map[int64]access.TOTP // by UserID, as are recovery and temporary
-	recovery     map[int64]access.RecoveryCode
-	temporary    map[int64]access.TemporaryPassword
-	failures     map[account.FailureRef]account.FailureCount
-	log          map[account.LogClass]classLog
-	attributions []access.KeyAttribution // ascending ID
-	policy       account.SessionPolicy
-	ssoMode      account.SSOMode
-	ssoSet       bool
-	policySet    bool
+	users      map[int64]access.User
+	usernames  map[string]int64
+	oidc       map[access.OIDCIdentity]int64
+	handles    map[string]int64 // string(WebAuthnHandle)
+	sessions   map[access.HashKey]access.Session
+	sessionIDs map[string]access.HashKey
+	// previousSessions is each PreviousHash's session, by its TokenHash.
+	previousSessions map[access.HashKey]access.HashKey
+	passkeys         map[int64]access.PasskeyCredential
+	credIDs          map[string]int64 // string(CredentialID)
+	keys             map[int64]access.Key
+	keyHashes        map[access.HashKey]int64
+	tokens           map[access.HashKey]access.OneTimeToken
+	totp             map[int64]access.TOTP // by UserID, as are recovery and temporary
+	recovery         map[int64]access.RecoveryCode
+	temporary        map[int64]access.TemporaryPassword
+	failures         map[account.FailureRef]account.FailureCount
+	log              map[account.LogClass]classLog
+	attributions     []access.KeyAttribution // ascending ID
+	policy           account.SessionPolicy
+	ssoMode          account.SSOMode
+	ssoSet           bool
+	policySet        bool
 	// The high-water marks of rules 17 and 22: a delete or a prune never
 	// lowers them, and a rolled-back Update discards its copy, so no ID or
 	// Seq is ever handed out twice.
@@ -129,6 +132,7 @@ func (s *state) clone() *state {
 	c.handles = maps.Clone(s.handles)
 	c.sessions = maps.Clone(s.sessions)
 	c.sessionIDs = maps.Clone(s.sessionIDs)
+	c.previousSessions = maps.Clone(s.previousSessions)
 	c.passkeys = maps.Clone(s.passkeys)
 	c.credIDs = maps.Clone(s.credIDs)
 	c.keys = maps.Clone(s.keys)
@@ -349,23 +353,56 @@ func (t *memTx) CreateSession(_ context.Context, sess *access.Session) error {
 		return errNoSessionID
 	}
 	key := sess.TokenHash.Key()
-	if _, ok := t.s.sessions[key]; ok {
+	if !t.sessionHashesFree(sess, key) {
 		return errHashTaken
 	}
 	if _, ok := t.s.sessionIDs[sess.ID]; ok {
 		return errSessionIDTaken
 	}
-	t.s.sessions[key] = *sess
-	t.s.sessionIDs[sess.ID] = key
+	t.putSession(sess)
 	return nil
 }
 
 func (t *memTx) SessionByHash(_ context.Context, tokenHash access.Hash) (*access.Session, bool, error) {
+	if tokenHash.IsZero() {
+		return nil, false, nil
+	}
 	s, ok := t.s.sessions[tokenHash.Key()]
+	if !ok {
+		s, ok = t.s.sessions[t.s.previousSessions[tokenHash.Key()]]
+	}
 	if !ok {
 		return nil, false, nil
 	}
 	return &s, true, nil
+}
+
+func (t *memTx) SessionByID(_ context.Context, ref access.SessionRef) (*access.Session, bool, error) {
+	key, ok := t.owned(ref)
+	if !ok {
+		return nil, false, nil
+	}
+	s := t.s.sessions[key]
+	return &s, true, nil
+}
+
+func (t *memTx) SettleSession(_ context.Context, ref access.SessionRef, tokenHash access.Hash, until time.Time) error {
+	if key, ok := t.owned(ref); ok && key == tokenHash.Key() {
+		if s := t.s.sessions[key]; !s.PreviousHash.IsZero() && s.PreviousUntil.IsZero() {
+			s.PreviousUntil = until
+			t.s.sessions[key] = s
+		}
+	}
+	return nil
+}
+
+// putSession stores s with the hashes it is found under.
+func (t *memTx) putSession(s *access.Session) {
+	key := s.TokenHash.Key()
+	t.s.sessions[key], t.s.sessionIDs[s.ID] = *s, key
+	if !s.PreviousHash.IsZero() {
+		t.s.previousSessions[s.PreviousHash.Key()] = key
+	}
 }
 
 func (t *memTx) SessionsByUserID(_ context.Context, userID int64) ([]access.Session, error) {
@@ -414,17 +451,33 @@ func (t *memTx) RotateSession(_ context.Context, rot account.Rotation) error {
 	case next.TokenHash.IsZero():
 		return errNoHash
 	}
-	nextKey := next.TokenHash.Key()
-	if _, taken := t.s.sessions[nextKey]; taken && nextKey != key {
+	if !t.sessionHashesFree(&next, key) {
 		return errHashTaken
 	}
 	if cur.LastActivity.After(next.LastActivity) {
 		next.LastActivity, next.LastIP = cur.LastActivity, cur.LastIP
 	}
-	delete(t.s.sessions, key)
-	t.s.sessions[nextKey] = next
-	t.s.sessionIDs[next.ID] = nextKey
+	t.deleteSession(key)
+	t.putSession(&next)
 	return nil
+}
+
+// sessionHashesFree reports whether no session but the one under self has a
+// hash of s.
+func (t *memTx) sessionHashesFree(s *access.Session, self access.HashKey) bool {
+	for _, h := range []access.Hash{s.TokenHash, s.PreviousHash} {
+		if h.IsZero() {
+			continue
+		}
+		at, taken := h.Key(), t.has(h.Key())
+		if !taken {
+			at, taken = t.s.previousSessions[h.Key()]
+		}
+		if taken && (at != self || t.has(self) && t.s.sessions[self].ID != s.ID) {
+			return false
+		}
+	}
+	return !s.TokenHash.Equal(s.PreviousHash)
 }
 
 func (t *memTx) UpdateSessionLabel(_ context.Context, ref access.SessionRef, label string) error {
@@ -444,7 +497,11 @@ func (t *memTx) has(key access.HashKey) bool {
 }
 
 func (t *memTx) deleteSession(key access.HashKey) {
-	delete(t.s.sessionIDs, t.s.sessions[key].ID)
+	s := t.s.sessions[key]
+	delete(t.s.sessionIDs, s.ID)
+	if !s.PreviousHash.IsZero() {
+		delete(t.s.previousSessions, s.PreviousHash.Key())
+	}
 	delete(t.s.sessions, key)
 }
 

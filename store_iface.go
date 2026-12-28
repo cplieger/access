@@ -12,9 +12,14 @@ import (
 // verification may be calling UpdateSessionActivity, so a store returning an
 // alias it mutates races.
 
-// SessionReader finds session data by token hash.
+// SessionReader finds session data.
 type SessionReader interface {
+	// SessionByHash finds the session whose TokenHash, or whose non-zero
+	// PreviousHash, equals tokenHash, as its current record; a zero hash
+	// finds nothing.
 	SessionByHash(ctx context.Context, tokenHash Hash) (sess *Session, found bool, err error)
+	// SessionByID finds the session ref names, by ID and user.
+	SessionByID(ctx context.Context, ref SessionRef) (sess *Session, found bool, err error)
 }
 
 // SessionActivityUpdater writes an active verified request's activity back
@@ -24,6 +29,11 @@ type SessionReader interface {
 // LastIP included, and returns nil.
 type SessionActivityUpdater interface {
 	UpdateSessionActivity(ctx context.Context, tokenHash Hash, act SessionActivity) error
+	// SettleSession sets PreviousUntil to until on the session ref names,
+	// while its TokenHash equals tokenHash, it has a PreviousHash and its
+	// PreviousUntil is zero, comparing and writing in one atomic step.
+	// Otherwise it writes nothing and returns nil.
+	SettleSession(ctx context.Context, ref SessionRef, tokenHash Hash, until time.Time) error
 }
 
 // --- User storage ---

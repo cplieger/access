@@ -31,7 +31,7 @@ func idOf(u *access.User, found bool) int64 {
 // can, has found none (rule 4).
 func sessionByHash(ctx context.Context, sessions SessionStore, hash access.Hash) (*access.Session, bool, error) {
 	sess, found, err := sessions.SessionByHash(ctx, hash)
-	if err != nil || !found || sess == nil || !sess.TokenHash.Equal(hash) {
+	if err != nil || !found || sess == nil || !sess.HeldUnder(hash) {
 		return nil, false, err
 	}
 	return sess, true, nil

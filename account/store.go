@@ -32,7 +32,12 @@ type UserStore interface {
 // SessionStore holds the session records.
 type SessionStore interface {
 	CreateSession(ctx context.Context, sess *access.Session) error
+	// SessionByHash finds the session whose TokenHash, or whose non-zero
+	// PreviousHash, equals tokenHash, as its current record; a zero hash
+	// finds nothing.
 	SessionByHash(ctx context.Context, tokenHash access.Hash) (sess *access.Session, found bool, err error)
+	// SessionByID finds the session ref names, by ID and user.
+	SessionByID(ctx context.Context, ref access.SessionRef) (sess *access.Session, found bool, err error)
 	SessionsByUserID(ctx context.Context, userID int64) ([]access.Session, error)
 	// UpdateSessionActivity changes an existing session only; for a hash
 	// no session has, it writes nothing and returns nil (rule 19). It
@@ -47,6 +52,11 @@ type SessionStore interface {
 	// of that user has that ID, or when ExpectHash is non-zero and not
 	// Equal to the session's TokenHash.
 	RotateSession(ctx context.Context, rot Rotation) error
+	// SettleSession sets PreviousUntil to until on the session ref names,
+	// while its TokenHash equals tokenHash, it has a PreviousHash and its
+	// PreviousUntil is zero, atomically; otherwise it writes nothing and
+	// returns nil (rule 19).
+	SettleSession(ctx context.Context, ref access.SessionRef, tokenHash access.Hash, until time.Time) error
 	UpdateSessionLabel(ctx context.Context, ref access.SessionRef, label string) error
 	DeleteSession(ctx context.Context, ref access.SessionRef) error
 	DeleteSessionByHash(ctx context.Context, tokenHash access.Hash) error // idempotent

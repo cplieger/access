@@ -137,6 +137,19 @@ type Session struct {
 	// MultiFactor is whether the sign-in that made the session proved two
 	// factors; a rotation keeps it.
 	MultiFactor bool
+	// RenewedAt is when the cookie changed for its age, zero for never. The
+	// one before, PreviousHash, works while PreviousUntil is zero, which is
+	// until the new one is used, and then until PreviousUntil. After that it
+	// is somebody else's copy, or this person's is. A rotation for any other
+	// reason clears all three.
+	RenewedAt     time.Time
+	PreviousHash  Hash `json:"-"`
+	PreviousUntil time.Time
+}
+
+// HeldUnder reports whether h is the hash of s's cookie or of the one before.
+func (s *Session) HeldUnder(h Hash) bool {
+	return s.TokenHash.Equal(h) || !s.PreviousHash.IsZero() && s.PreviousHash.Equal(h)
 }
 
 // LogValue emits the session's identity and times, never the hash.

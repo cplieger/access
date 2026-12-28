@@ -20,10 +20,12 @@ func sessionDigest(h access.Hash) []byte {
 }
 
 // ownsSession reports whether p is the session a flow began on: its user,
-// its ID and the token it was begun with.
+// its ID and the token it was begun with, or the one that took its place for
+// its age since.
 func ownsSession(p access.Principal, userID int64, sessionID string, digest []byte) bool {
 	return p.IsSession() && p.User != nil && p.User.ID == userID && p.SessionID == sessionID &&
-		subtle.ConstantTimeCompare(sessionDigest(p.SessionTokenHash()), digest) == 1
+		(subtle.ConstantTimeCompare(sessionDigest(p.SessionTokenHash()), digest) == 1 ||
+			subtle.ConstantTimeCompare(sessionDigest(p.PreviousTokenHash()), digest) == 1)
 }
 
 // sessionProof is a verified link or step-up waiting for its commit: the
@@ -142,7 +144,7 @@ func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash
 		if !sessionRecent(sess, r.RecentAuth, s.now()) {
 			return refuse(access.ErrRecentAuthRequired)
 		}
-		ls := linkSession{sess: sess, expect: hash, at: proof.at, proven: proof.at, caps: limits}
+		ls := linkSession{sess: sess, at: proof.at, proven: proof.at, caps: limits}
 		if err := s.linkIn(ctx, tx, sessionActor(u, sess), u, ls, proof.claims.Identity, &l); err != nil {
 			return err
 		}
@@ -186,7 +188,7 @@ func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, ha
 			return syncErr
 		}
 		user = u
-		if rot, err = rotateSession(ctx, tx, limits.onto(sess, proof.at), hash, access.MethodOIDC, proof.at); err != nil {
+		if rot, err = rotateSession(ctx, tx, limits.onto(sess, proof.at), access.MethodOIDC, proof.at); err != nil {
 			return err
 		}
 		actor := EventActor{SessionID: rot.session.ID, UserID: u.ID}
