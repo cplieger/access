@@ -47,3 +47,29 @@ func TestSplitTakesJoinApart(t *testing.T) {
 		}
 	}
 }
+
+func TestNext(t *testing.T) {
+	t.Parallel()
+	made := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	type additions = sessioncookie.Additions[hash]
+	const second, minute, hour = time.Second, time.Minute, time.Hour
+	for name, tc := range map[string]struct {
+		held  additions
+		state sessioncookie.State
+		at    time.Duration // since the sign-in
+		due   bool
+		wait  time.Duration
+	}{
+		"a new sign-in":                              {additions{}, sessioncookie.Current, minute, false, 59 * minute},
+		"an hour old":                                {additions{}, sessioncookie.Current, hour, true, 0},
+		"the answer may be on its way":               {additions{Renewed: made.Add(hour)}, sessioncookie.Previous, hour + second, false, 59 * second},
+		"the answer was lost":                        {additions{Renewed: made.Add(hour)}, sessioncookie.Previous, hour + minute, true, 0},
+		"the new one is in use":                      {additions{Renewed: made.Add(hour), PreviousUntil: made.Add(hour + minute)}, sessioncookie.Previous, hour + second, false, 59*minute + 59*second},
+		"a lost one used ten hours later":            {additions{Renewed: made.Add(hour), PreviousUntil: made.Add(11*hour + minute)}, sessioncookie.Current, 11 * hour, false, minute},
+		"a lost one, once the one before it is over": {additions{Renewed: made.Add(hour), PreviousUntil: made.Add(11*hour + minute)}, sessioncookie.Current, 11*hour + minute, true, 0},
+	} {
+		if due, wait := tc.held.Next(tc.state, made, made.Add(tc.at)); due != tc.due || wait != tc.wait {
+			t.Errorf("%s: %t in %v, want %t in %v", name, due, wait, tc.due, tc.wait)
+		}
+	}
+}

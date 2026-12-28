@@ -287,14 +287,15 @@ func serveKeyRights(h *Handler, c *call) error {
 // case: the session is the one it began on.
 func serveSessionRenew(h *Handler, c *call) error {
 	session := h.acct.Authenticator().Cookie()
-	is, err := h.acct.RenewSession(c.r.Context(), c.p, access.NewSecret(session.ReadCookie(c.r)))
+	got, err := h.acct.RenewSession(c.r.Context(), c.p, access.NewSecret(session.ReadCookie(c.r)))
 	if err != nil {
 		return err
 	}
-	if !is.Token.IsZero() {
-		h.setSessionCookie(c.w, is.Token, &is.Session)
+	renewed := !got.Issued.Token.IsZero()
+	if renewed {
+		h.setSessionCookie(c.w, got.Issued.Token, &got.Issued.Session)
 	}
-	c.done()
+	c.answer(SessionRenewedResponse{Renewed: renewed, NextMS: got.Next.Milliseconds()})
 	return nil
 }
 

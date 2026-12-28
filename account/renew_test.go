@@ -1,6 +1,7 @@
 package account_test
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"testing"
@@ -54,7 +55,7 @@ func (b *browser) renew(cookie access.Secret) (access.Secret, bool) {
 	if err != nil {
 		b.t.Fatalf("RenewSession = %v", err)
 	}
-	return is.Token, !is.Token.IsZero()
+	return is.Issued.Token, !is.Issued.Token.IsZero()
 }
 
 // due is renew an hour on, which has to give one.
@@ -88,7 +89,8 @@ func (b *browser) revoked() (out []account.LogEntry) {
 }
 
 // A cookie changes once an hour, and the person sees nothing of it: what they
-// proved, their session's ID and what is open stay.
+// proved and their session's ID stay. A stream ends with the cookie it came
+// with, with no refusal, so the page connects again with its new one.
 func TestASessionsCookieChangesOnceAnHour(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -97,9 +99,14 @@ func TestASessionsCookieChangesOnceAnHour(t *testing.T) {
 		if _, came := b.renew(b.cookie); came {
 			t.Error("a new sign-in got another cookie at once")
 		}
-		held := b.f.hold(t, before)
+		old := b.f.hold(t, before)
 		fresh := b.due(b.cookie)
+		time.Sleep(2 * time.Minute)
+		if err := old.Err(); err != nil {
+			t.Errorf("a stream ended before the new cookie was used: %v", context.Cause(old))
+		}
 		after := b.ask(fresh)
+		current := b.f.hold(t, after)
 		if after.SessionID != before.SessionID || !after.AuthTime.Equal(before.AuthTime) || !after.TrustedDevice || !after.SessionTokenHash().Equal(before.SessionTokenHash()) {
 			t.Errorf("the session afterwards = %+v, want %+v", after, before)
 		}
@@ -109,38 +116,68 @@ func TestASessionsCookieChangesOnceAnHour(t *testing.T) {
 		if err := b.f.svc.RenameSession(t.Context(), before, account.SessionLabel{ID: before.SessionID, Label: "desk"}); err != nil {
 			t.Errorf("a request let in before the change writes = %v", err)
 		}
+		time.Sleep(59 * time.Second)
+		synctest.Wait()
+		if old.Err() != nil {
+			t.Errorf("a stream of the cookie before ended within its minute: %v", context.Cause(old))
+		}
 		time.Sleep(2 * access.DefaultHoldRecheck)
 		synctest.Wait()
-		if err := held.Err(); err != nil {
-			t.Errorf("an open stream ended with the change: %v", err)
+		if cause := context.Cause(old); cause != access.ErrHoldEnded { //nolint:errorlint // the bare cause is the contract: nothing was refused
+			t.Errorf("a stream of the cookie before = %v, want it ended with ErrHoldEnded alone", cause)
+		}
+		if err := current.Err(); err != nil {
+			t.Errorf("a stream of the new cookie ended: %v", context.Cause(current))
 		}
 	})
 }
 
-// A lost answer signs nobody out, and one that comes late is the same cookie
-// the browser got meanwhile, so it takes no good one away.
-func TestACookieWhoseAnswerIsLostOrLate(t *testing.T) {
+// A lost answer signs nobody out, at night neither: the browser gets another
+// cookie, and the one before has its minute all the same.
+func TestACookieWhoseAnswerIsLost(t *testing.T) {
+	t.Parallel()
+	for _, away := range []time.Duration{20 * time.Minute, 10 * time.Hour} {
+		t.Run(away.String(), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				b := newBrowser(t)
+				lost := b.due(b.cookie)
+				if _, came := b.renew(b.cookie); came {
+					t.Error("another cookie came while the first may be on its way")
+				}
+				time.Sleep(away)
+				again, came := b.renew(b.cookie)
+				if !came || again.Reveal() == lost.Reveal() {
+					t.Fatalf("%v later a cookie came: %t, the lost one: %t; want another", away, came, again.Reveal() == lost.Reveal())
+				}
+				if _, came := b.renew(again); came {
+					t.Error("the new one was changed at its first use")
+				}
+				time.Sleep(59 * time.Second)
+				b.ask(b.cookie) // a request that was under way
+				b.ask(again)
+				b.refused("the lost one, if somebody has it", lost, failreason.OldCookie)
+			})
+		})
+	}
+}
+
+// Somebody has a copy and asks first each hour, and goes on with the cookie
+// before, so that the person comes second. They do not get the same one.
+func TestACopyThatAsksFirstIsNoticed(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		b := newBrowser(t)
-		late := b.due(b.cookie)
-		if _, came := b.renew(b.cookie); came {
-			t.Error("a second tab got a cookie at the same time")
+		thief := b.due(b.cookie)
+		b.ask(b.cookie)
+		time.Sleep(2 * time.Minute)
+		person, came := b.renew(b.cookie)
+		if !came {
+			t.Fatal("the person got no cookie")
 		}
-		if due := b.ask(b.cookie).RenewAfter; !due.Equal(time.Now().Add(time.Minute)) {
-			t.Errorf("a page that has the old cookie asks again at %v, want in a minute", due)
-		}
-		time.Sleep(20 * time.Minute)
-		again, came := b.renew(b.cookie)
-		if !came || again.Reveal() != late.Reveal() {
-			t.Fatalf("20 minutes later a cookie came: %t, and is the late one: %t; want both", came, again.Reveal() == late.Reveal())
-		}
-		b.ask(late)
-		if due := b.ask(b.cookie).RenewAfter; !due.Equal(time.Now().Add(40 * time.Minute)) {
-			t.Errorf("once the new one is used the next change is at %v, want an hour after the last", due)
-		}
-		time.Sleep(59 * time.Second)
-		b.ask(b.cookie) // a request that was under way
+		b.ask(person)
+		b.refused("the one the thief got", thief, failreason.OldCookie)
+		b.refused("the person's, so they hear of it", person, failreason.OldCookie)
 	})
 }
 

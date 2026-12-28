@@ -13,14 +13,14 @@ import (
 )
 
 const (
-	// renewAge is how old a cookie gets before the page may have another.
-	renewAge = time.Hour
+	// RenewAge is how old a cookie gets before the page may have another.
+	RenewAge = time.Hour
 	// Overlap is how long the cookie before works once the new one is in use:
 	// a request may be under way with it.
 	Overlap = time.Minute
-	// Pause is how long after a change another request for one gets nothing:
-	// a second tab asked at the same time, and its browser has the new cookie.
-	Pause = time.Minute
+	// pause is how long after a change nobody gets one more: the answer may be
+	// on its way still. The page gives a question up well before.
+	pause = time.Minute
 )
 
 // separator is in no token (hex) and no addition (base64url).
@@ -35,14 +35,6 @@ func Split(value string) (token, addition string) {
 
 // Join is the cookie of token with addition behind it.
 func Join(token, addition string) string { return token + separator + addition }
-
-// Due is when a session's cookie is old enough for another.
-func Due(created, renewed time.Time) time.Time {
-	if renewed.After(created) {
-		created = renewed
-	}
-	return created.Add(renewAge)
-}
 
 // State is what an addition is to its session.
 type State uint8
@@ -77,3 +69,26 @@ func (a Additions[H]) StateOf(h H, now time.Time) State {
 
 // Unused reports whether the newest addition was given and not used yet.
 func (a Additions[H]) Unused() bool { return !a.Renewed.IsZero() && a.PreviousUntil.IsZero() }
+
+// Next is what a request with an addition in state gets at now: another one, or
+// nothing and how long until it can.
+//
+// Whoever asks with the one before, while nobody used the newest, gets one that
+// was never given: the answer with the newest was lost, or somebody else has
+// it, and then its use gives them away.
+func (a Additions[H]) Next(state State, created, now time.Time) (due bool, wait time.Duration) {
+	at := created.Add(RenewAge)
+	if !a.Renewed.IsZero() {
+		at = a.Renewed.Add(RenewAge)
+	}
+	switch {
+	case state == Previous && a.Unused():
+		at = a.Renewed.Add(pause)
+	case at.Before(a.PreviousUntil): // the one before still works
+		at = a.PreviousUntil
+	}
+	if state == Previous && !a.Unused() || now.Before(at) {
+		return false, max(at.Sub(now), time.Second)
+	}
+	return true, 0
+}

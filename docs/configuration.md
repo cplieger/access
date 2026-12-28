@@ -46,12 +46,19 @@ This is not the browser that access remembers for 180 days to tell a known perso
 
 While somebody uses the page, their session gets another cookie about once an hour, and they see nothing of it. A copy of the cookie that somebody took is then noticed: one of the two comes with an old one, and the session ends for both.
 
-- **Mount `authSessionRenew`.** The browser client does the rest. After a `me()` it asks when the person presses a key or a button on the page and the cookie is due (`CurrentSessionView.renew_after`). A page nobody touches asks for nothing.
-- **The old cookie works until the new one was used, and one minute longer.** An answer that got lost signs nobody out, and one that comes late brings the same new cookie.
-- **An old cookie that comes back after that ends the session,** however often the cookie changed since. Both holders get 401 `auth_session_expired` with the reason `old_cookie`. Say on your sign-in page: "Your sign-in was used from two places, so it has ended. If that was not you, change your password." The security log has a `session_revoked` with the detail `old_cookie`. A browser profile that was copied, or set back to an older state, ends its session in the same way.
-- **What is open stays open.** A held request goes on, a recent sign-in stays recent, a single sign-on under way finishes, and the session keeps its ID. API keys are not touched.
+- **Mount `authSessionRenew`.** The browser client does the rest. After a `me()` it asks when the person presses a key or a button on the page, and the answer says when to ask next. A page nobody touches asks for nothing.
+- **The old cookie works until the new one was used, and one minute longer.** An answer that got lost signs nobody out: a minute later the page gets another one.
+- **An old cookie that comes back after that ends the session,** however often the cookie changed since. So does one that was given and never used. Both holders get 401 `auth_session_expired` with the reason `old_cookie`. The security log has a `session_revoked` with the detail `old_cookie`.
+- **A held request ends with the cookie it came with,** a minute after the new one is used, with the cause `ErrHoldEnded` and no refusal. The page connects again with its new cookie. A copy cannot: its next connection ends the session.
+- **What the person proved stays.** A recent sign-in stays recent, a single sign-on under way finishes, and the session keeps its ID. API keys are not touched.
 
-A page of yours that uses no browser client calls `POST {Prefix}/session/renew` itself, once `renew_after` has passed and somebody does something. After a 204 it calls it once more: that request brings the new cookie, and the old one ends a minute later. A page that never asks keeps its cookie for as long as the session lives.
+Say on your sign-in page: "Your sign-in was used from two places, so it has ended. That also happens once when you add this app to the Dock of a Mac. If it was neither, change your password." These end a session without a thief:
+
+- Safari on a Mac copies the cookies of a site into the web app somebody adds to the Dock.
+- A browser profile was copied, or set back to an older state.
+- The browser or the computer crashed within half a minute after a change, before the browser had written the new cookie to its disk.
+
+A page of yours that uses no browser client calls `POST {Prefix}/session/renew` itself when somebody does something and `next_ms` of the last answer has passed. It gives a question up after 30 seconds and asks in one tab at a time. After an answer with `renewed` it calls once more: that request brings the new cookie, and the old one ends a minute later. A page that never asks keeps its cookie for as long as the session lives.
 
 `account` stores the timeout in force when it creates a session as that session's own `IdleCap`, lowered by `Rules.SessionCaps`, so a timeout raised later reaches only the sessions created after it. Under an `account.Service`, a changed timeout applies in one store write that records it as the applied session policy (`account.SessionPolicyStore`): a lowered timeout lowers the `IdleCap` of every live session it covers and ends the sessions it expires in that write, and a raised one writes only the record. The first verification, sign-in or sweep that reads the change runs that write, and `account.New` runs it at start, so a restart or a release that changes a static timeout applies the same write. Until it commits every verification and `Authenticator.Timeouts` keep the applied timeouts. A failed write leaves the change waiting, with a warning at most once a minute, and the next verification tries again. `TimeoutSource` is read at every verification and must not block. An `Authenticator` with no `account.Service` applies a changed value at once.
 

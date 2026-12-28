@@ -9,8 +9,9 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 A copied session cookie is noticed: a session gets another cookie about once an hour while somebody uses the page, and an old one that comes back later ends the session ([The cookie changes once an hour](configuration.md#the-cookie-changes-once-an-hour)).
 
 1. **Mount `authSessionRenew`.** The browser client calls it by itself after a `me()`.
-2. **Add a sentence to your sign-in page** for a 401 with the reason `old_cookie`: "Your sign-in was used from two places, so it has ended. If that was not you, change your password."
-3. **A store of your own:** `access.Session.RenewedAt`, `PreviousUntil`, `Renewal` and `PreviousRenewal` are new, and so is `SettleSession` ([rule 29](storage.md#the-contract-rules)).
+2. **Add a sentence to your sign-in page** for a 401 with the reason `old_cookie`: "Your sign-in was used from two places, so it has ended. That also happens once when you add this app to the Dock of a Mac. If it was neither, change your password."
+3. **Let your streams connect again.** A held request now also ends about once an hour while somebody uses the page, with the cause `ErrHoldEnded` alone, as after a change of rights. An `EventSource` connects again by itself. Look at your WebSockets, and at a download that can take longer than an hour: hold it no longer than its first byte, or let it go on from where it was.
+4. **A store of your own:** `access.Session.RenewedAt`, `PreviousUntil`, `Renewal` and `PreviousRenewal` are new, and so is `SettleSession` ([rule 29](storage.md#the-contract-rules)).
 
 ## An API key can be changed, paused and resumed
 

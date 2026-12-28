@@ -13,6 +13,7 @@ import {
   parseKeyCreatedResponse,
   parseKeyView,
   parseMeResponse,
+  parseSessionRenewedResponse,
   parseOIDCStartResponse,
   parsePasskeyView,
   parsePendingLinkResponse,
@@ -48,6 +49,7 @@ import type {
   KeyView,
   LoginRequest,
   MeResponse,
+  SessionRenewedResponse,
   NameRequest,
   KeyRightsRequest,
   NewKeyRequest,
@@ -300,7 +302,7 @@ export interface AuthClient {
    * Gives this session another cookie once its own is an hour old, and does nothing before that.
    * After a me() the client asks by itself while somebody uses the page, so an app need not.
    */
-  renewSession(): Promise<Settled<void>>;
+  renewSession(): Promise<Settled<SessionRenewedResponse>>;
   revokeOtherSessions(): Promise<Settled<void>>;
   /** A session or a key with the right api_keys; renameKey and revokeKey admit the same, and a key may revoke itself. */
   keys(): Promise<Settled<readonly KeyView[]>>;
@@ -617,12 +619,15 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   }
   const p = (path: string): string => prefix + path;
   const o = (path: string): string => oidcPrefix + path;
-  const renewSession = (): Promise<Settled<void>> => empty("POST", p("/session/renew"));
+  const renewSession = (signal?: AbortSignal): Promise<Settled<SessionRenewedResponse>> =>
+    json("POST", p("/session/renew"), parseSessionRenewedResponse, {
+      ...(signal === undefined ? {} : { signal }),
+    });
   const renewal = createRenewal(renewSession);
   const signedInAs: Validator<MeResponse> = (body) => {
     const me = parseMeResponse(body);
     if (me !== undefined) {
-      renewal.start(me.session.renew_after);
+      renewal.start();
     }
     return me;
   };
@@ -756,7 +761,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     renameSession: (id, r) =>
       withSegment(id, (seg) => empty("POST", p(`/sessions/${seg}/rename`), r)),
     revokeSession: (id) => withSegment(id, (seg) => empty("DELETE", p(`/sessions/${seg}`))),
-    renewSession,
+    renewSession: () => renewSession(),
     revokeOtherSessions: () => empty("POST", p("/sessions/revoke-others")),
     keys: () => json("GET", p("/apikeys"), keyList),
     createKey: (r) => json("POST", p("/apikeys"), parseKeyCreatedResponse, { body: r }),

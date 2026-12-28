@@ -7731,7 +7731,7 @@
   },
   {
     "request": null,
-    "response": null,
+    "response": "SessionRenewedResponse",
     "query": null,
     "name": "authSessionRenew",
     "method": "POST",
@@ -7819,7 +7819,7 @@
     ],
     "request_headers": [],
     "response_headers": [],
-    "status": 204,
+    "status": 200,
     "array": false,
     "person_only": true,
     "plain_http": false,

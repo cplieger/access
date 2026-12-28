@@ -1,58 +1,68 @@
 import type { Settled } from "./client.js";
+import type { SessionRenewedResponse } from "./wire.js";
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
+/** Well below the minute in which the server gives no second cookie: a late one is never kept. */
+const GIVE_UP = 30_000;
 
 /** What a person does on a page. Moving the mouse over it is not using it. */
 const USE = ["pointerdown", "keydown"] as const;
 
+type Renew = (signal: AbortSignal) => Promise<Settled<SessionRenewedResponse>>;
+
 /** Asks for another session cookie while somebody uses the page. */
 export interface Renewal {
-  /** The session is another one or was read again: renewAfter is me's session.renew_after. */
-  readonly start: (renewAfter: string) => void;
-  /** Nobody is signed in any more. */
+  /** Somebody is signed in. */
+  readonly start: () => void;
+  /** Nobody is any more. */
   readonly stop: () => void;
 }
 
+/** Asks once, and once more with the cookie that came: from its first use on the old one ends. */
+async function ask(renew: Renew): Promise<Settled<SessionRenewedResponse>> {
+  const res = await renew(AbortSignal.timeout(GIVE_UP));
+  return res.ok && res.data.renewed ? renew(AbortSignal.timeout(GIVE_UP)) : res;
+}
+
+/** ask, in one tab at a time: a browser has one cookie for all. undefined while another asks. */
+function askAlone(renew: Renew): Promise<Settled<SessionRenewedResponse> | undefined> {
+  const { locks } = globalThis.navigator as { readonly locks?: LockManager };
+  return locks === undefined
+    ? ask(renew)
+    : locks.request("access session cookie", { ifAvailable: true }, (lock) =>
+        lock === null ? undefined : ask(renew),
+      );
+}
+
 /**
- * Calls renew when a person uses the page and the cookie is due, about once an hour, so that a copy
- * of it is noticed. A page nobody touches asks for nothing, so it keeps nobody signed in. A failure
- * is tried again after a minute of use, a 401 is the end. Outside a page it does nothing.
+ * Calls renew when a person uses the page and the cookie may be due, about once an hour, so that a
+ * copy of it is noticed. A page nobody touches asks for nothing, so it keeps nobody signed in.
+ * Outside a page it does nothing.
  */
-export function createRenewal(renew: () => Promise<Settled<void>>): Renewal {
-  let due = Number.POSITIVE_INFINITY;
+export function createRenewal(renew: Renew): Renewal {
+  let due = 0;
   let listening: AbortController | undefined;
-  let session = 0; // which start an answer belongs to: a late one says nothing about the next
-  const stop = (): void => {
-    listening?.abort();
-    listening = undefined;
-  };
   const used = (): void => {
     if (Date.now() < due) {
       return;
     }
-    due = Date.now() + HOUR; // before the answer: one question at a time
-    const asked = session;
-    void renew()
-      // The second one carries the new cookie, from whose first use on the old one ends.
-      .then((res) => (res.ok ? renew() : res))
-      .then((res) => {
-        if (!res.ok && asked === session) {
-          due = Date.now() + MINUTE;
-          if (res.status === 401) {
-            stop();
-          }
-        }
-      });
+    due = Date.now() + MINUTE; // before the answer: one question at a time
+    void askAlone(renew).then((res) => {
+      if (res?.ok === true) {
+        due = Date.now() + res.data.next_ms;
+      } else if (res?.status === 401) {
+        due = Date.now() + HOUR; // signed out, and the app hears it from its own calls
+      }
+    });
   };
   return {
-    start(renewAfter) {
-      due = Date.parse(renewAfter);
-      session++;
+    start() {
       const page = globalThis as { readonly document?: Document };
       if (listening !== undefined || page.document === undefined) {
         return;
       }
+      due = 0; // the server knows how old the cookie is
       listening = new AbortController();
       for (const event of USE) {
         page.document.addEventListener(event, used, {
@@ -62,6 +72,9 @@ export function createRenewal(renew: () => Promise<Settled<void>>): Renewal {
         });
       }
     },
-    stop,
+    stop() {
+      listening?.abort();
+      listening = undefined;
+    },
   };
 }

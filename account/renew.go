@@ -2,94 +2,73 @@ package account
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/binary"
+	"crypto/rand"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/sessioncookie"
 )
 
+// Renewal is what [Service.RenewSession] answers.
+type Renewal struct {
+	// Issued is the session with its new cookie, zero when none was due.
+	Issued Issued
+	// Next is how long until another question can bring one.
+	Next time.Duration
+}
+
 // RenewSession gives p's session another cookie once its own, cookie, is an
-// hour old (access.Principal.RenewAfter). It answers the zero Issued when none
-// is due, and the browser keeps what it has. While nobody has used the new one,
-// a request with the one before gets the same new one again after a minute: the
-// answer that brought it was lost, or comes late.
+// hour old. While nobody has used the new one, a request with the one before
+// gets yet another a minute later: the answer that brought the first was lost,
+// or somebody else has it.
 //
 // The cookie before works until the new one is used and a minute longer. After
-// that a request with it, or with any earlier one, ends the session, for
-// whoever holds the other copy as well, and both hear the reason old_cookie.
-// The session goes on as it is: its ID, its TokenHash, its confirmations, its
-// deadlines and its held requests. A p no longer live is ErrSessionGone, and a
-// cookie of another session than p's ErrSessionRequired.
-func (s *Service) RenewSession(ctx context.Context, p access.Principal, cookie access.Secret) (Issued, error) {
+// that a request with it, or with any earlier one or one that was never used,
+// ends the session, for whoever holds the other copy as well, and both hear the
+// reason old_cookie. A held request ends with the cookie it came with. The
+// session goes on as it is: its ID, its TokenHash, its confirmations and its
+// deadlines. A p no longer live is ErrSessionGone, and a cookie of another
+// session than p's ErrSessionRequired.
+func (s *Service) RenewSession(ctx context.Context, p access.Principal, cookie access.Secret) (Renewal, error) {
 	if _, err := s.beginOver(p.Secure); err != nil {
-		return Issued{}, err
+		return Renewal{}, err
 	}
 	if _, err := requireSession(p); err != nil {
-		return Issued{}, err
+		return Renewal{}, err
 	}
 	if !access.SessionHash(cookie.Reveal()).Equal(p.SessionTokenHash()) {
-		return Issued{}, ErrSessionRequired
+		return Renewal{}, ErrSessionRequired
 	}
-	token, had := sessioncookie.Split(cookie.Reveal())
-	var out Issued
+	token, addition := sessioncookie.Split(cookie.Reveal())
+	var out Renewal
 	err := s.update(ctx, func(tx Tx) error {
-		out = Issued{}
+		out = Renewal{}
 		_, sess, err := s.ownSessionIn(ctx, tx, p)
 		if err != nil {
 			return err
 		}
-		next, addition, err := s.renewed(sess, renewalHash(had))
-		if err != nil || addition == "" {
-			return err
+		now, held := s.now(), additionsOf(sess)
+		state := held.StateOf(renewalHash(addition), now)
+		if state == sessioncookie.Old {
+			return refuse(ErrSessionGone)
 		}
-		out = Issued{Token: access.NewSecret(sessioncookie.Join(token, addition)), Session: next}
-		if next.RenewedAt.Equal(sess.RenewedAt) { // the one that was lost
+		due, wait := held.Next(state, sess.CreatedAt, now)
+		if !due {
+			out.Next = wait
 			return nil
 		}
+		next, fresh := *sess, rand.Text()
+		next.Renewal = renewalHash(fresh)
+		if state == sessioncookie.Current { // else one more in place of the unused one: its time stays
+			next.RenewedAt, next.PreviousUntil, next.PreviousRenewal = now, time.Time{}, sess.Renewal
+		}
+		out = Renewal{Issued: Issued{Token: access.NewSecret(sessioncookie.Join(token, fresh)), Session: next}, Next: sessioncookie.RenewAge}
 		return tx.RotateSession(ctx, Rotation{ID: next.ID, UserID: next.UserID, ExpectHash: sess.TokenHash, Next: next})
 	})
 	if err != nil {
-		return Issued{}, err
+		return Renewal{}, err
 	}
 	return out, nil
-}
-
-// renewed is sess with the cookie a request with the one hashed to renewal
-// gets now and what that cookie has behind its token, "" for none.
-func (s *Service) renewed(sess *access.Session, renewal access.Hash) (access.Session, string, error) {
-	next, now, held := *sess, s.now(), additionsOf(sess)
-	switch held.StateOf(renewal, now) {
-	case sessioncookie.Current:
-		if now.Before(sessioncookie.Due(sess.CreatedAt, sess.RenewedAt)) {
-			return next, "", nil
-		}
-		next.PreviousRenewal = sess.Renewal
-	case sessioncookie.Previous:
-		if !held.Unused() || now.Sub(sess.RenewedAt) < sessioncookie.Pause {
-			return next, "", nil
-		}
-		if again := s.addition(sess.TokenHash, sess.RenewedAt); renewalHash(again).Equal(sess.Renewal) {
-			return next, again, nil
-		}
-	default:
-		return next, "", refuse(ErrSessionGone)
-	}
-	addition := s.addition(sess.TokenHash, now)
-	next.RenewedAt, next.PreviousUntil, next.Renewal = now, time.Time{}, renewalHash(addition)
-	return next, addition, nil
-}
-
-// addition is what the cookie of the session under tokenHash has behind its
-// token from the change at on: a MAC, so the same one can be given again and
-// nobody without the key can make the next. Its first byte sets it apart from
-// failureName's.
-func (s *Service) addition(tokenHash access.Hash, at time.Time) string {
-	mac := s.failureMAC()
-	mac.Write(binary.BigEndian.AppendUint64([]byte{'c'}, uint64(at.UnixMilli()))) //nolint:gosec // G115: the time's bits, not its value
-	mac.Write([]byte(tokenHash.Reveal()))
-	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
 func renewalHash(addition string) access.Hash {
@@ -105,9 +84,9 @@ func additionsOf(sess *access.Session) sessioncookie.Additions[access.Hash] {
 	}
 }
 
-// endOldCookie ends the session of cookie, one from before its last change, and
-// reports whether it did: a session that is gone, or was confirmed meanwhile
-// and has another token, is left alone.
+// endOldCookie ends the session of cookie, one that works no more, and reports
+// whether it did: a session that is gone, or was confirmed meanwhile and has
+// another token, is left alone.
 func (s *Service) endOldCookie(ctx context.Context, cookie string) (bool, error) {
 	_, addition := sessioncookie.Split(cookie)
 	var ended bool

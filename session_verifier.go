@@ -97,9 +97,8 @@ func (v *sessionVerifier) verify(ctx context.Context, r *http.Request, ca Client
 		}
 	}
 	p := sessionPrincipal(sess, user, hash, ts)
-	if _, addition := sessioncookie.Split(cookie); !renewalHash(addition).Equal(sess.Renewal) && sess.additions().Unused() {
-		p.RenewAfter = sess.RenewedAt.Add(sessioncookie.Pause) // the answer with the new one was lost
-	}
+	_, addition := sessioncookie.Split(cookie)
+	p.renewal = renewalHash(addition)
 	return p, true, nil
 }
 
@@ -185,7 +184,10 @@ func (v *sessionVerifier) recheck(ctx context.Context, p *Principal) (Principal,
 	if err != nil {
 		return Principal{}, err
 	}
-	return sessionPrincipal(sess, user, p.credential, ts), nil
+	q := sessionPrincipal(sess, user, p.credential, ts)
+	q.renewal = p.renewal
+	q.cookieOver = sess.additions().StateOf(p.renewal, v.now()) == sessioncookie.Old
+	return q, nil
 }
 
 // resolve reads the session stored under hash and its user, and refuses
@@ -279,7 +281,6 @@ func sessionPrincipal(sess *Session, user *User, hash Hash, ts SessionTimeouts) 
 		TrustedDevice:    sess.TrustedDevice,
 		IdleDeadline:     idle,
 		AbsoluteDeadline: absolute,
-		RenewAfter:       sessioncookie.Due(sess.CreatedAt, sess.RenewedAt),
 		credential:       hash,
 		source:           sourceSession,
 	}

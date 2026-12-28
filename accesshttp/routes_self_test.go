@@ -88,7 +88,7 @@ func TestRouteAuthMe(t *testing.T) {
 		cookie := e.aliceSession(t)
 		p := e.principal(t, cookie)
 		me := decoded[MeResponse](t, e, do(e.route(t, "authMe"), e.post(t, "authMe", "", cookie)), http.StatusOK)
-		want := CurrentSessionView{ID: p.SessionID, Method: access.MethodPassword, AuthTime: p.AuthTime, IdleDeadline: p.IdleDeadline, AbsoluteDeadline: p.AbsoluteDeadline, RenewAfter: p.RenewAfter}
+		want := CurrentSessionView{ID: p.SessionID, Method: access.MethodPassword, AuthTime: p.AuthTime, IdleDeadline: p.IdleDeadline, AbsoluteDeadline: p.AbsoluteDeadline}
 		if !sameSessionView(me.Session, want) || me.User.Username != "alice@home" || !me.Methods.Password || !me.Methods.PasswordLogin || me.CanLinkOIDC {
 			t.Errorf("me %+v, want alice's password session %+v", me, want)
 		}
@@ -97,7 +97,7 @@ func TestRouteAuthMe(t *testing.T) {
 
 func sameSessionView(a, b CurrentSessionView) bool {
 	return a.ID == b.ID && a.Method == b.Method && a.AuthTime.Equal(b.AuthTime) &&
-		a.IdleDeadline.Equal(b.IdleDeadline) && a.AbsoluteDeadline.Equal(b.AbsoluteDeadline) && a.RenewAfter.Equal(b.RenewAfter)
+		a.IdleDeadline.Equal(b.IdleDeadline) && a.AbsoluteDeadline.Equal(b.AbsoluteDeadline)
 }
 
 func TestRouteAuthProfile(t *testing.T) {

@@ -256,7 +256,6 @@ type TOTPState struct {
 // CurrentSession is the caller's own session.
 type CurrentSession struct {
 	AuthTime, StepUpTime, IdleDeadline, AbsoluteDeadline time.Time
-	RenewAfter                                           time.Time // access.Principal.RenewAfter
 	ID                                                   string
 	Method                                               access.Method
 	TrustedDevice                                        bool

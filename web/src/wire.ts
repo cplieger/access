@@ -934,8 +934,6 @@ export interface CurrentSessionView {
   readonly idle_deadline: string;
   /** Absent for a session with no fixed end. */
   readonly absolute_deadline?: string;
-  /** When the page asks for another cookie, once somebody uses it: the client does. */
-  readonly renew_after: string;
   readonly trusted_device: boolean;
 }
 export const parseCurrentSessionView: Validator<CurrentSessionView> = object({
@@ -945,7 +943,6 @@ export const parseCurrentSessionView: Validator<CurrentSessionView> = object({
   step_up_time: opt(time),
   idle_deadline: req(time),
   absolute_deadline: opt(time),
-  renew_after: req(time),
   trusted_device: req(bool),
 });
 
@@ -968,6 +965,18 @@ export const parseMeResponse: Validator<MeResponse> = object({
   owner: req(bool),
   single_user: req(bool),
   session: req(parseCurrentSessionView),
+});
+
+/** The cookie is HttpOnly, so this alone says what came. */
+export interface SessionRenewedResponse {
+  /** Another cookie came. The next request brings it, and the one before ends a minute later. */
+  readonly renewed: boolean;
+  /** How long until another question can bring one. */
+  readonly next_ms: number;
+}
+export const parseSessionRenewedResponse: Validator<SessionRenewedResponse> = object({
+  renewed: req(bool),
+  next_ms: req(int),
 });
 
 /** A passkey whose rp_id differs from the current RP's ID cannot sign in. */

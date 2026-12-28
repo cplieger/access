@@ -1,6 +1,7 @@
 package accesshttp
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
@@ -34,14 +35,18 @@ func TestRouteAuthSessionRenew(t *testing.T) {
 	ask := func(cookie *http.Cookie) *http.Cookie {
 		t.Helper()
 		w := do(e.route(t, "authSessionRenew"), e.post(t, "authSessionRenew", "", cookie))
-		if w.Code != http.StatusNoContent {
-			t.Fatalf("authSessionRenew = %d %s, want 204", w.Code, w.Body)
+		var got SessionRenewedResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &got); w.Code != http.StatusOK || err != nil || got.NextMS <= 0 || got.NextMS > time.Hour.Milliseconds() {
+			t.Fatalf("authSessionRenew = %d %s, want 200 with the time until the next", w.Code, w.Body)
 		}
 		set = w.Result().Cookies()
 		for _, c := range set {
-			if c.Name == cookie.Name {
+			if c.Name == cookie.Name && got.Renewed {
 				return c
 			}
+		}
+		if got.Renewed || len(set) != 0 {
+			t.Errorf("the answer says a cookie came: %t, and %v was set", got.Renewed, set)
 		}
 		return nil
 	}

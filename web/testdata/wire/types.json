@@ -328,9 +328,6 @@
           "optional": true
         },
         {
-          "name": "renew_after"
-        },
-        {
           "name": "id"
         },
         {
@@ -1282,6 +1279,14 @@
           "name": "evicted"
         }
       ]
+    }
+  ],
+  "SessionRenewedResponse": [
+    {
+      "name": "renewed"
+    },
+    {
+      "name": "next_ms"
     }
   ],
   "SessionView": [

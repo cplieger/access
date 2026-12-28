@@ -24,9 +24,6 @@ type Principal struct {
 	// store read.
 	IdleDeadline     time.Time
 	AbsoluteDeadline time.Time
-	// RenewAfter is when the page may ask for another session cookie
-	// (account.Service.RenewSession); session principals only.
-	RenewAfter time.Time
 	// keyUsedAt, keyOverlapUntil and viaPrevious are what RecordUse needs of
 	// a built-in key principal's key as it was read: its LastUsedAt, its
 	// PreviousUntil while it holds a previous secret, and whether that
@@ -62,6 +59,11 @@ type Principal struct {
 	// TrustedDevice is Session.TrustedDevice; session principals only.
 	TrustedDevice bool
 	viaPrevious   bool
+	// renewal is the hash of what a change added to the cookie p's request
+	// came with, and cookieOver, on a principal Recheck answers, whether that
+	// cookie works no more; session principals only.
+	renewal    Hash
+	cookieOver bool
 	// since is the hold registry's Now before Authenticate read anything,
 	// which Recheck keeps: the app may have read its own rule in between. It
 	// is 0 for a principal built elsewhere.
