@@ -52,8 +52,8 @@ func (s *Service) breakGlassIn(ctx context.Context, tx Tx, r opRules, u *access.
 // gone is gone (temporaryWalks), and whose set-credential step
 // offers a password at the break-glass address, where no passkey works.
 func (s *Service) temporaryPathIn(ctx context.Context, tx Tx, r opRules, u *access.User, gone []access.Method) (bool, error) {
-	temp, found, err := tx.TemporaryPasswordByUserID(ctx, u.ID)
-	if err != nil || !found || temp.Dormant || !temp.ExpiresAt.After(s.now()) {
+	temp, found, err := s.temporaryIn(ctx, tx, u)
+	if err != nil || !found || temp.Dormant {
 		return false, err
 	}
 	next, err := s.methodsWhere(ctx, tx, r, u, false, NextSetCredential)

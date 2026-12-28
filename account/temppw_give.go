@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"slices"
 
 	"github.com/cplieger/access"
 )
@@ -15,6 +16,10 @@ import (
 // helped by an owner alone (admin_target). So is somebody with a right the
 // actor has not (right_not_held): the actor sees the password first. A user linked to single sign-on is ErrSSOLinked, and one whose
 // password the stored mode keeps dormant ErrSSOOnly.
+//
+// It works only while p's user could still give it: everything above but the
+// recent sign-in is asked again when it is typed and when the new credential
+// is written (temporaryGivenIn). It never links an account to single sign-on.
 //
 // The issue is SetTemporaryPassword's: the second factor stays and is asked,
 // the sessions end, and so do the API keys unless keepKeys.
@@ -60,6 +65,8 @@ func (s *Service) giveTemporaryIn(ctx context.Context, tx Tx, j *journal, r opRu
 	switch {
 	case target.Owner:
 		return refuse(&PolicyError{Op: OpGiveTemporaryPassword, Reason: ReasonOutOfBandOnly})
+	case !target.Enabled:
+		return refuse(&PolicyError{Op: OpGiveTemporaryPassword, Reason: ReasonNotEnabledUser})
 	case !target.OIDC.IsZero():
 		return refuse(ErrSSOLinked)
 	case mode.dormantFor(asEnabled(target)):
@@ -71,4 +78,32 @@ func (s *Service) giveTemporaryIn(ctx context.Context, tx Tx, j *journal, r opRu
 		}
 	}
 	return s.issueWriteIn(ctx, tx, j, r, a, target, iss, mode)
+}
+
+// temporaryGivenIn reports whether giver, a TemporaryPassword.GivenBy, may
+// still have given u one: a person's right to help u, as it is now, whatever
+// has changed since for either of them. The server's always stands.
+func (s *Service) temporaryGivenIn(ctx context.Context, tx Tx, giver int64, u *access.User) (bool, error) {
+	if giver == 0 {
+		return true, nil
+	}
+	g, found, err := tx.UserByID(ctx, giver)
+	switch {
+	case err != nil:
+		return false, err
+	case !found || !g.Enabled || !s.manages(g) || u.Owner || !g.Owner && s.manages(u):
+		return false, nil
+	}
+	return !slices.ContainsFunc(s.counted(u).Rights, func(right string) bool { return !g.May(right) }), nil
+}
+
+// temporaryIn is u's temporary password while it can be used: live, and
+// temporaryGivenIn.
+func (s *Service) temporaryIn(ctx context.Context, tx Tx, u *access.User) (rec access.TemporaryPassword, found bool, err error) {
+	rec, found, err = tx.TemporaryPasswordByUserID(ctx, u.ID)
+	if err != nil || !found || !rec.ExpiresAt.After(s.now()) {
+		return access.TemporaryPassword{}, false, err
+	}
+	found, err = s.temporaryGivenIn(ctx, tx, rec.GivenBy, u)
+	return rec, found, err
 }

@@ -103,6 +103,12 @@ func TestGiveTemporaryPassword(t *testing.T) {
 			},
 			want: access.ErrRecentAuthRequired,
 		},
+		"somebody_disabled": {want: account.ErrPolicyRefused, reason: account.ReasonNotEnabledUser, adapt: func(t *testing.T, f *sfFixture, who people) {
+			who.alice.Enabled, who.alice.WaitingApproval = false, true
+			if err := f.mem.UpdateUser(t.Context(), who.alice); err != nil {
+				t.Fatalf("UpdateUser: %v", err)
+			}
+		}},
 		"somebody_of_single_sign_on": {want: account.ErrSSOLinked, adapt: func(t *testing.T, f *sfFixture, who people) {
 			linkIdentity(t, f.mem, who.alice, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice"})
 		}},
@@ -141,71 +147,111 @@ func TestGiveTemporaryPassword(t *testing.T) {
 	}
 }
 
-// Whoever gave a temporary password knows it, so it does not outlive the day
-// its holder begins to manage others.
-func TestATemporaryPasswordEndsWithAPromotion(t *testing.T) {
+// Whoever gave a temporary password knows it. So it works only while they
+// could still give it, whatever has changed since for either of them, and at
+// each of its two steps.
+func TestATemporaryPasswordWorksWhileItsGiverMayGiveIt(t *testing.T) {
 	t.Parallel()
-	for name, promote := range map[string]func(f *sfFixture, p access.Principal, id int64) error{
-		"the_right_users": func(f *sfFixture, p access.Principal, id int64) error {
-			_, err := f.svc.UpdateUser(t.Context(), p, id, account.UserChange{Rights: &adminRights})
+	type people struct{ owner, ann, otto, alice *access.User }
+	rights := func(names ...string) func(t *testing.T, f *sfFixture, by access.Principal, u *access.User) error {
+		return func(t *testing.T, f *sfFixture, by access.Principal, u *access.User) error {
+			_, err := f.svc.UpdateUser(t.Context(), by, u.ID, account.UserChange{Rights: &names})
 			return err
-		},
-		"another_right": func(f *sfFixture, p access.Principal, id int64) error {
-			_, err := f.svc.UpdateUser(t.Context(), p, id, account.UserChange{Rights: &userRights})
-			return err
-		},
-		"the_owner_flag": func(f *sfFixture, p access.Principal, id int64) error {
-			_, err := f.svc.SetOwner(t.Context(), account.As(p), id, true)
-			return err
-		},
+		}
+	}
+	disable := func(t *testing.T, f *sfFixture, by access.Principal, u *access.User) error {
+		_, err := f.svc.UpdateUser(t.Context(), by, u.ID, account.UserChange{Enabled: new(false)})
+		return err
+	}
+	remove := func(t *testing.T, f *sfFixture, by access.Principal, u *access.User) error {
+		return f.svc.DeleteUser(t.Context(), by, u.ID)
+	}
+	ann, alice, otto := func(p people) *access.User { return p.ann }, func(p people) *access.User { return p.alice }, func(p people) *access.User { return p.otto }
+	for name, tc := range map[string]struct {
+		whose  func(people) *access.User
+		change func(t *testing.T, f *sfFixture, by access.Principal, u *access.User) error
+		works  bool
+	}{
+		"nothing":                                   {works: true},
+		"the_holder_gets_a_right_the_giver_has":     {whose: alice, change: rights("read", "write"), works: true},
+		"the_holder_gets_a_right_the_giver_has_not": {whose: alice, change: rights("read", access.RightAPIKeys)},
+		"the_holder_manages_users":                  {whose: alice, change: rights("read", access.RightUsers)},
+		"the_giver_is_disabled":                     {whose: ann, change: disable},
+		"the_giver_is_deleted":                      {whose: ann, change: remove},
+		"the_giver_no_longer_manages_users":         {whose: ann, change: rights("read", "write")},
+		"the_giver_has_less_than_the_holder":        {whose: ann, change: rights(access.RightUsers)},
+		"another_admin_is_disabled":                 {whose: otto, change: disable, works: true},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			f := newSF(t, account.Rules{}, pwOptions{})
-			root := passwordOwner(t, f.pwFixture, "root@home")
-			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
-			owner := f.sessionPrincipal(t, root, time.Now())
-			if _, err := f.svc.UpdateUser(t.Context(), owner, alice.ID, account.UserChange{Rights: &plainRights}); err != nil {
-				t.Fatalf("UpdateUser: %v", err)
-			}
-			iss, err := f.svc.GiveTemporaryPassword(t.Context(), owner, alice.ID, false)
-			if err != nil {
-				t.Fatalf("GiveTemporaryPassword: %v", err)
-			}
-			err = promote(f, owner, alice.ID)
-			if name == "the_owner_flag" {
-				// Without it she has no way in an owner needs.
-				if reason(err) != account.ReasonOwnerNeedsBreakGlass {
-					t.Errorf("SetOwner of somebody with a temporary password alone = %v, want owner_needs_break_glass", err)
+		for _, begun := range []bool{false, true} {
+			t.Run(name+map[bool]string{false: "", true: "_after_the_first_step"}[begun], func(t *testing.T) {
+				t.Parallel()
+				f := newSF(t, account.Rules{}, pwOptions{})
+				user := func(name string, rights ...string) *access.User {
+					u := passwordUser(t, f.mem, f.hasher, name, goodPassword)
+					u.Rights = rights
+					if err := f.mem.UpdateUser(t.Context(), u); err != nil {
+						t.Fatalf("UpdateUser: %v", err)
+					}
+					return u
 				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("the promotion = %v", err)
-			}
-			if _, held, err := f.mem.TemporaryPasswordByUserID(t.Context(), alice.ID); err != nil || held {
-				t.Errorf("the temporary password after it: %t, %v; want it withdrawn", held, err)
-			}
-			if _, err := completed(f.step1(t.Context(), clientAt(1), "alice@home", iss.Password.Reveal())); err == nil {
-				t.Error("it still signs in")
-			}
-			if iss, err = f.svc.GiveTemporaryPassword(t.Context(), owner, alice.ID, false); err != nil {
-				t.Fatalf("another GiveTemporaryPassword: %v", err)
-			}
-			begun, err := f.step1(t.Context(), clientAt(1), "alice@home", iss.Password.Reveal())
-			ticket := pending(t, begun, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-			if _, err := f.svc.UpdateUser(t.Context(), owner, alice.ID, account.UserChange{Rights: &plainRights}); err != nil {
-				t.Fatalf("UpdateUser: %v", err)
-			}
-			if err := promote(f, owner, alice.ID); err != nil {
-				t.Fatalf("the promotion after the first step = %v", err)
-			}
-			if _, err := f.svc.SetCredentialPassword(t.Context(), clientAt(1), ticket, access.NewSecret(newPassword)); !errors.Is(err, access.ErrTokenInvalid) {
-				t.Errorf("a password set after the promotion = %v, want ErrTokenInvalid", err)
-			}
-			if evs := eventsOf(f.events, account.EventTemporaryPasswordWithdrawn); len(evs) != 1 || evs[0].UserID != alice.ID {
-				t.Errorf("withdrawn events = %+v, want one for alice", evs)
-			}
-		})
+				who := people{
+					owner: passwordOwner(t, f.pwFixture, "root@home"), ann: user("ann@home", "read", "write", access.RightUsers),
+					otto: user("otto@home", "read", access.RightUsers), alice: user("alice@home", "read"),
+				}
+				iss, err := f.svc.GiveTemporaryPassword(t.Context(), f.sessionPrincipal(t, who.ann, time.Now()), who.alice.ID, false)
+				if err != nil {
+					t.Fatalf("GiveTemporaryPassword: %v", err)
+				}
+				first := func() (string, error) {
+					out, err := f.step1(t.Context(), clientAt(1), "alice@home", iss.Password.Reveal())
+					if err != nil {
+						return "", err
+					}
+					return pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket.Reveal(), nil
+				}
+				var ticket string
+				if begun {
+					if ticket, err = first(); err != nil {
+						t.Fatalf("the first step: %v", err)
+					}
+				}
+				if tc.change != nil {
+					if err := tc.change(t, f, f.sessionPrincipal(t, who.owner, time.Now()), tc.whose(who)); err != nil {
+						t.Fatalf("the change: %v", err)
+					}
+				}
+				if !begun {
+					if ticket, err = first(); errors.Is(err, account.ErrInvalidCredentials) == tc.works {
+						t.Fatalf("the first step = %v, want it to work: %t", err, tc.works)
+					}
+					if !tc.works {
+						return
+					}
+				}
+				_, err = f.svc.SetCredentialPassword(t.Context(), clientAt(1), access.NewSecret(ticket), access.NewSecret(newPassword))
+				if (err == nil) != tc.works || err != nil && !errors.Is(err, access.ErrTokenInvalid) {
+					t.Errorf("a new password = %v, want it set: %t", err, tc.works)
+				}
+			})
+		}
+	}
+}
+
+// An owner is never helped by an admin's temporary password, so somebody whose
+// only way in it is cannot become one.
+func TestATemporaryPasswordOfAnAdminMakesNoOwner(t *testing.T) {
+	t.Parallel()
+	f := newSF(t, account.Rules{}, pwOptions{})
+	root := passwordOwner(t, f.pwFixture, "root@home")
+	otto := passwordUser(t, f.mem, f.hasher, "otto@home", goodPassword)
+	owner := f.sessionPrincipal(t, root, time.Now())
+	if _, err := f.svc.UpdateUser(t.Context(), owner, otto.ID, account.UserChange{Rights: &adminRights}); err != nil {
+		t.Fatalf("UpdateUser: %v", err)
+	}
+	if _, err := f.svc.GiveTemporaryPassword(t.Context(), owner, otto.ID, false); err != nil {
+		t.Fatalf("GiveTemporaryPassword: %v", err)
+	}
+	if _, err := f.svc.SetOwner(t.Context(), account.As(owner), otto.ID, true); reason(err) != account.ReasonOwnerNeedsBreakGlass {
+		t.Errorf("SetOwner = %v, want owner_needs_break_glass", err)
 	}
 }

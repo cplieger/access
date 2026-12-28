@@ -146,16 +146,14 @@ func (ua *userAdmin) reaches(ctx context.Context, tx Tx, tok *access.OneTimeToke
 	return nil
 }
 
-// withdrawGiven deletes, inside tx, what somebody who manages users may have
-// given out and can still use themselves: every live invite no key issued, and
-// every unused temporary password of somebody who manages nobody. It returns
-// one event by actor for each. A change that disables or
+// withdrawInvites deletes, inside tx, every live invite no key issued and
+// returns one EventInviteRevoked by actor for each. A change that disables or
 // deletes an account that managed users, or takes that from it, runs it, and
 // so does each that may take the account back from another holder
-// (endGivenIn). Neither names the account that issued it, so another
-// manager's go too. It deletes by hash, since a store may
+// (endInvitesIn). An invite does not name the account that issued it, so
+// another manager's go too. It deletes by hash, since a store may
 // hold an invite from before tokens had an ID.
-func (s *Service) withdrawGiven(ctx context.Context, tx Tx, actor EventActor) ([]Event, error) {
+func (s *Service) withdrawInvites(ctx context.Context, tx Tx, actor EventActor) ([]Event, error) {
 	now := s.now()
 	invites, err := tx.LiveOneTimeTokens(ctx, []access.TokenPurpose{access.PurposeInvite}, now)
 	if err != nil {
@@ -166,36 +164,22 @@ func (s *Service) withdrawGiven(ctx context.Context, tx Tx, actor EventActor) ([
 		if invites[i].IssuedByKey != 0 {
 			continue
 		}
-		if _, _, err = tx.ConsumeOneTimeToken(ctx, invites[i].Hash, now); err != nil {
+		if _, _, err := tx.ConsumeOneTimeToken(ctx, invites[i].Hash, now); err != nil {
 			return nil, err
 		}
 		withdrawn = append(withdrawn, Event{Kind: EventInviteRevoked, At: now, Removed: invites[i].Rights, Actor: actor})
 	}
-	users, err := tx.ListUsers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for i := range users {
-		if s.manages(&users[i]) { // only an owner or the server gave it
-			continue
-		}
-		ev, dropErr := s.dropTemporary(ctx, tx, users[i].ID, false, actor)
-		if dropErr != nil {
-			return nil, dropErr
-		}
-		withdrawn = append(withdrawn, ev...)
-	}
 	return withdrawn, nil
 }
 
-// endGivenIn is withdrawGiven, journalled, when u manages users: for an
+// endInvitesIn is withdrawInvites, journalled, when u manages users: for an
 // admin's or the host's end of every session of u, and the deletion of u's
 // keys at a new credential.
-func (s *Service) endGivenIn(ctx context.Context, tx Tx, j *journal, u *access.User, actor EventActor) error {
+func (s *Service) endInvitesIn(ctx context.Context, tx Tx, j *journal, u *access.User, actor EventActor) error {
 	if !s.manages(u) {
 		return nil
 	}
-	withdrawn, err := s.withdrawGiven(ctx, tx, actor)
+	withdrawn, err := s.withdrawInvites(ctx, tx, actor)
 	j.add(withdrawn...)
 	return err
 }

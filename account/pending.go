@@ -507,16 +507,6 @@ func (c *pendingCache) dropUser(userID int64) {
 	}
 }
 
-// dropTemporary removes userID's pending sign-in when a temporary password
-// opened it.
-func (c *pendingCache) dropTemporary(userID int64) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if e, ok := c.byOwner[owner{purpose: purposeSignIn, user: userID}]; ok && !e.value.ticket.temporary.IsZero() {
-		c.unlinkLocked(e)
-	}
-}
-
 // prune drops every entry expired at now.
 func (c *pendingCache) prune(now time.Time) {
 	c.mu.Lock()

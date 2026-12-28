@@ -9333,6 +9333,7 @@
         "reasons": [
           "admin_target",
           "no_usable_method",
+          "not_enabled_user",
           "out_of_band_only",
           "owner_target",
           "right_not_held"

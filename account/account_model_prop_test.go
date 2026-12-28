@@ -320,16 +320,6 @@ func (m *accountModel) spend(u *modelUser) {
 	u.temp, u.tempDormant = access.Secret{}, false
 }
 
-// spendGiven withdraws what somebody who managed users may have given: each
-// unused temporary password of a user who manages nobody.
-func (m *accountModel) spendGiven() {
-	for _, id := range slices.Sorted(maps.Keys(m.users)) {
-		if u := m.users[id]; !u.manages() && !u.temp.IsZero() && !u.tempDormant {
-			m.spend(u)
-		}
-	}
-}
-
 func requireErr(rt *rapid.T, what string, err, want error) {
 	if !errors.Is(err, want) {
 		rt.Fatalf("%s = %v, want %v", what, err, want)
@@ -413,9 +403,6 @@ func (m *accountModel) issueTemp(rt *rapid.T) {
 	m.endSessions(u.id, nil)
 	if !keep {
 		m.revokeKeys(u.id)
-		if u.manages() {
-			m.spendGiven()
-		}
 	}
 }
 
@@ -563,19 +550,10 @@ func (m *accountModel) updateUser(rt *rapid.T) {
 	case flipRights:
 		u.rights = rights
 		m.endSessions(u.id, nil)
-		switch {
-		case !u.manages():
-			m.spendGiven()
-		case !u.temp.IsZero() && !u.tempDormant:
-			m.spend(u)
-		}
 	case !enabled:
 		u.enabled = false
 		m.endSessions(u.id, nil)
 		m.revokeKeys(u.id)
-		if u.manages() {
-			m.spendGiven()
-		}
 	default:
 		u.enabled = true
 	}
@@ -601,9 +579,6 @@ func (m *accountModel) deleteUser(rt *rapid.T) {
 		m.gone = append(m.gone, credentialUse{secret: access.NewSecret(u.password), name: u.name})
 	}
 	delete(m.users, u.id)
-	if u.manages() {
-		m.spendGiven()
-	}
 }
 
 func drawRights(rt *rapid.T, label string) []string {

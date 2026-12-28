@@ -425,9 +425,9 @@ func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, 
 
 // An admin who loses the account, the rights or the owner flag keeps no way
 // back in, and neither does whoever held the account before a change gave it
-// back: each such change withdraws every open invite no key issued and every unused
-// temporary password of somebody who manages nobody, another admin's included
-// since neither names its issuer, and logs each withdrawal. A change that takes no admin's authority away, or keeps the
+// back: each such change withdraws every open invite no key issued, another
+// admin's included since an invite does not name its issuer, and logs each
+// withdrawal. A change that takes no admin's authority away, or keeps the
 // keys, withdraws none.
 func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 	t.Parallel()
@@ -435,9 +435,6 @@ func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			w, target, own, other, keyed := tc.invited(t)
-			helped := temporaryFor(t, w.f.mem, "helped@home", userRights, false)
-			dormant := temporaryFor(t, w.f.mem, "dormant@home", userRights, true)
-			manager := temporaryFor(t, w.f.mem, "manager@home", adminRights, false)
 			mark := logOf(t, w.f.mem)
 			by, err := tc.run(t, w, target)
 			if err != nil {
@@ -449,11 +446,6 @@ func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 			for whose, token := range map[string]access.Secret{"the target's": own, "another admin's": other} {
 				if _, err := w.f.accept(t, token); errors.Is(err, access.ErrTokenInvalid) != tc.withdrawn || (!tc.withdrawn && err != nil) {
 					t.Errorf("%s invite after %s = %v, want it withdrawn: %t", whose, name, err, tc.withdrawn)
-				}
-			}
-			for whose, id := range map[string]int64{"a user's": helped, "a user's dormant": dormant, "a manager's": manager} {
-				if _, there, err := w.f.mem.TemporaryPasswordByUserID(t.Context(), id); err != nil || there == (tc.withdrawn && id == helped) {
-					t.Errorf("%s temporary password after %s: there %t, %v", whose, name, there, err)
 				}
 			}
 			if _, err := w.f.accept(t, keyed); err != nil {
@@ -495,21 +487,6 @@ func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 			}
 		})
 	}
-}
-
-// temporaryFor stores a user with a temporary password and returns their number.
-func temporaryFor(t *testing.T, s account.Store, name string, rights []string, dormant bool) int64 {
-	t.Helper()
-	u := mustUser(t, s, name, rights)
-	err := s.Update(t.Context(), func(tx account.Tx) error {
-		return tx.SetTemporaryPassword(t.Context(), access.TemporaryPassword{
-			UserID: u.ID, Hash: someHash, Dormant: dormant, CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour),
-		})
-	})
-	if err != nil {
-		t.Fatalf("SetTemporaryPassword: %v", err)
-	}
-	return u.ID
 }
 
 // updateWith is root's UpdateUser with ch.

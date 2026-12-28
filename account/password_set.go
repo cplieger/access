@@ -322,7 +322,7 @@ func (s *Service) ownCheck(c Client, userID int64) (*ratelimit.Reservation, erro
 type credentialChange struct {
 	sessions []string // the other sessions revoked
 	keys     []int64  // the keys deleted under RevokeKeysOnCredentialChange
-	invites  []Event  // withdrawGiven' entries, with the keys
+	invites  []Event  // withdrawInvites' entries, with the keys
 	rot      rotated
 	user     *access.User // the user as written, for the browser's device cookie
 }
@@ -361,7 +361,7 @@ func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, p acce
 		return err
 	}
 	if s.manages(u) {
-		ch.invites, err = s.withdrawGiven(ctx, tx, eventActor(As(p)))
+		ch.invites, err = s.withdrawInvites(ctx, tx, eventActor(As(p)))
 	}
 	return err
 }

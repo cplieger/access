@@ -19,7 +19,7 @@ func (s *Service) lockAccount(ctx context.Context, name string) (unlock func(), 
 
 // liveTemporaryIn is the head of every write after a temporary password
 // verified, step 1's and the admin link's: it goes on only while userID is
-// stored and enabled and its record is live and holds the verified hash,
+// stored and enabled and its record may be used (temporaryIn) and holds the verified hash,
 // else it answers ErrInvalidCredentials and writes nothing. It returns the
 // user and the record as stored.
 func (s *Service) liveTemporaryIn(ctx context.Context, tx Tx, userID int64, verified access.Hash) (*access.User, access.TemporaryPassword, error) {
@@ -30,11 +30,11 @@ func (s *Service) liveTemporaryIn(ctx context.Context, tx Tx, userID int64, veri
 	case !found || !u.Enabled:
 		return nil, access.TemporaryPassword{}, refuse(ErrInvalidCredentials)
 	}
-	rec, held, err := tx.TemporaryPasswordByUserID(ctx, u.ID)
+	rec, held, err := s.temporaryIn(ctx, tx, u)
 	switch {
 	case err != nil:
 		return nil, access.TemporaryPassword{}, err
-	case !held || !rec.ExpiresAt.After(s.now()) || !rec.Hash.Equal(verified):
+	case !held || !rec.Hash.Equal(verified):
 		return nil, access.TemporaryPassword{}, refuse(ErrInvalidCredentials)
 	}
 	return u, rec, nil
@@ -79,7 +79,7 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	if err := s.useTemporaryIn(ctx, tx, j, u); err != nil {
 		return nil, nil, false, err
 	}
-	t := ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), temporary: rec.Hash, generation: u.RecoveryGeneration, binding: a.res.Binding(), page: page}
+	t := ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), temporary: rec.Hash, givenBy: rec.GivenBy, generation: u.RecoveryGeneration, binding: a.res.Binding(), page: page}
 	return &pending{user: *u, ticket: t}, nil, reenabled, nil
 }
 

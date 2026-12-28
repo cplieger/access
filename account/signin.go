@@ -55,6 +55,8 @@ type ticket struct {
 	// ticket or its predecessor, which SetCredentialPassword refuses as the
 	// new password; zero for a ticket a password minted.
 	temporary access.Hash
+	// givenBy is that password's TemporaryPassword.GivenBy.
+	givenBy int64
 	// staged is the password SetCredentialPassword hashed under
 	// Rules.RequireSecondFactor, which the enrolment finish writes.
 	staged access.Hash

@@ -145,11 +145,11 @@ func (s *Service) secondFactorRow(ctx context.Context, tx Tx, row *ListedUser) e
 	if _, row.TOTP, err = tx.TOTPByUserID(ctx, id); err != nil {
 		return err
 	}
-	temp, found, err := tx.TemporaryPasswordByUserID(ctx, id)
+	temp, found, err := s.temporaryIn(ctx, tx, &row.User)
 	if err != nil {
 		return err
 	}
-	if found && temp.ExpiresAt.After(s.now()) {
+	if found {
 		row.TemporaryPasswordExpiresAt = temp.ExpiresAt
 	}
 	return nil
@@ -210,16 +210,13 @@ func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int
 		if !res.usable {
 			return nil
 		}
-		return s.withdrawTemporary(ctx, tx, j, userID, true, eventActor(As(p)))
+		return s.withdrawDormant(ctx, tx, j, userID, eventActor(As(p)))
 	})
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case !res.user.Enabled:
+	if !res.user.Enabled {
 		s.pending.dropUser(userID)
-	case len(res.added) > 0:
-		s.pending.dropTemporary(userID)
 	}
 	return res.user, nil
 }
@@ -282,11 +279,6 @@ func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, 
 	}
 	if applyErr := s.applyUserChange(ctx, tx, r, &ua, target, ch, res); applyErr != nil {
 		return applyErr
-	}
-	if len(res.added) > 0 { // whoever gave the password may not have the new right
-		if drawErr := s.withdrawTemporary(ctx, tx, j, userID, false, eventActor(a)); drawErr != nil {
-			return drawErr
-		}
 	}
 	mode, err := storedMode(ctx, tx)
 	res.usable = err == nil && !mode.dormantFor(target)
@@ -457,7 +449,7 @@ func (s *Service) revokeForChange(ctx context.Context, tx Tx, a Actor, u *access
 		}
 	}
 	if res.managing {
-		res.invites, err = s.withdrawGiven(ctx, tx, eventActor(a))
+		res.invites, err = s.withdrawInvites(ctx, tx, eventActor(a))
 	}
 	return err
 }
@@ -494,12 +486,12 @@ func (s *Service) addUserUpdate(j *journal, userID int64, actor EventActor, res 
 // DeleteUser deletes a user (the Policy decides self-deletion) with every
 // session, passkey, key, attribution record and token of theirs, every token
 // their keys issued and, for somebody who managed users, every live invite no
-// key issued (withdrawGiven), in one Update, for a principal with
+// key issued (withdrawInvites), in one Update, for a principal with
 // access.RightUsers. The Policy (OpDeleteUser) answers before existence: a
 // refusal is ErrPolicyRefused whether or not userID exists, and an allowed
 // call on a missing user is ErrNotFound. Only an owner's session deletes
 // somebody who manages users (admin_target). EventUserDeleted names the deleted sessions; one
-// EventKeyRevoked per key and withdrawGiven' events follow.
+// EventKeyRevoked per key and withdrawInvites' events follow.
 func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int64) error {
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
@@ -533,7 +525,7 @@ func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int
 		if !s.manages(target) {
 			return nil
 		}
-		withdrawn, inviteErr := s.withdrawGiven(ctx, tx, actor)
+		withdrawn, inviteErr := s.withdrawInvites(ctx, tx, actor)
 		j.add(withdrawn...)
 		return inviteErr
 	})

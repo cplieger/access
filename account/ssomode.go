@@ -357,7 +357,7 @@ func (s *Service) applyModeIn(ctx context.Context, tx Tx, j *journal, a Actor, c
 			s.addRevoked(j, u.ID, ended, eventActor(a))
 			dormant = append(dormant, u.ID)
 		case was:
-			if err := s.withdrawTemporary(ctx, tx, j, u.ID, true, eventActor(a)); err != nil {
+			if err := s.withdrawDormant(ctx, tx, j, u.ID, eventActor(a)); err != nil {
 				return nil, err
 			}
 		}
@@ -389,28 +389,19 @@ func endForbiddenSessions(ctx context.Context, tx Tx, u *access.User) ([]string,
 	return ended, nil
 }
 
-// withdrawTemporary deletes, inside tx, userID's temporary password when its
-// Dormant is dormant, and journals EventTemporaryPasswordWithdrawn. A change
-// that makes the user's methods usable ends a dormant one. One that gives the
-// user a right or the owner flag ends the other kind: whoever issued it knows
-// it, and may not have as much.
-func (s *Service) withdrawTemporary(ctx context.Context, tx Tx, j *journal, userID int64, dormant bool, actor EventActor) error {
-	ev, err := s.dropTemporary(ctx, tx, userID, dormant, actor)
-	j.add(ev...)
-	return err
-}
-
-// dropTemporary is withdrawTemporary with the event for the caller to add, if
-// there was one to withdraw.
-func (s *Service) dropTemporary(ctx context.Context, tx Tx, userID int64, dormant bool, actor EventActor) ([]Event, error) {
+// withdrawDormant deletes, inside tx, userID's temporary password when it
+// is Dormant, for a change that makes the user's methods usable, and
+// journals EventTemporaryPasswordWithdrawn.
+func (s *Service) withdrawDormant(ctx context.Context, tx Tx, j *journal, userID int64, actor EventActor) error {
 	rec, found, err := tx.TemporaryPasswordByUserID(ctx, userID)
-	if err != nil || !found || rec.Dormant != dormant {
-		return nil, err
+	if err != nil || !found || !rec.Dormant {
+		return err
 	}
 	if err := tx.DeleteTemporaryPassword(ctx, userID); err != nil {
-		return nil, err
+		return err
 	}
-	return []Event{{Kind: EventTemporaryPasswordWithdrawn, At: s.now(), UserID: userID, Actor: actor}}, nil
+	j.add(Event{Kind: EventTemporaryPasswordWithdrawn, At: s.now(), UserID: userID, Actor: actor})
+	return nil
 }
 
 // changeReadinessIn is ApplySSO's read of ch by a on the rows tx reads and
