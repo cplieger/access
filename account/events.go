@@ -91,6 +91,9 @@ const (
 	// place of a newer one, which a store writes itself, about nobody.
 	// Whoever follows the log reads LogHead.History.
 	EventAccountsRestored EventKind = "accounts_restored"
+	// EventAccountsReset is a reset of the accounts on the server, the first
+	// entry of the new store ([Service.AccountsReset]).
+	EventAccountsReset EventKind = "accounts_reset"
 )
 
 // Audience is who reads an EventKind's log entries.
@@ -185,6 +188,7 @@ var eventKinds = [...]struct {
 	{EventUserApproved, LogClassChange, AudienceAccounts, holdsKept},
 	{EventRegistrationExpired, LogClassChange, AudienceAccounts, holdsOfUser},
 	{EventAccountsRestored, LogClassChange, AudienceAccounts, holdsKept},
+	{EventAccountsReset, LogClassChange, AudienceAccounts, holdsKept},
 }
 
 // EventKinds returns every EventKind, in declaration order.

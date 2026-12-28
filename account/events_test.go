@@ -243,6 +243,7 @@ func TestEventKindEndsStreams(t *testing.T) {
 		account.EventUserEnabled:           "kept",
 		account.EventUserApproved:          "kept",
 		account.EventAccountsRestored:      "kept", // no app runs while it is written
+		account.EventAccountsReset:         "kept", // nobody is there
 		account.EventUserCreated:           "kept",
 		account.EventInviteIssued:          "kept",
 		account.EventInviteRevoked:         "kept",

@@ -84,6 +84,12 @@ func TestRouteAuthState(t *testing.T) {
 			t.Errorf("state %+v after the first user, want setup_required false", got)
 		}
 	})
+	t.Run("setup_token", func(t *testing.T) {
+		e := newEnv(t, envOptions{rules: func(r *account.Rules) { r.SetupTokenRequired = nil }})
+		if got := read(t, e); !reflect.DeepEqual(got, secureState(StateResponse{SetupRequired: true, SetupTokenRequired: true, PasswordLogin: true})) {
+			t.Errorf("state %+v, want the setup token asked", got)
+		}
+	})
 	t.Run("configured", func(t *testing.T) {
 		e := newEnv(t, with(passkeys, envOptions{rules: func(r *account.Rules) { r.DisablePasswordLogin = true }}))
 		if got := read(t, e); !reflect.DeepEqual(got, secureState(StateResponse{SetupRequired: true, Passkeys: true})) {

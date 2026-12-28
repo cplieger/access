@@ -37,7 +37,7 @@ func TestLocalityLocal(t *testing.T) {
 		{"forwarder_gets_unmapped", account.Locality{Forwarder: isBridge}, direct("::ffff:172.17.0.1"), false},
 		{"forwarder_gets_no_zone", account.Locality{Forwarder: isULA}, access.ClientAddr{Peer: ula.WithZone("eth0"), Direct: true}, false},
 		{"nil_forwarder_loopback", account.Locality{}, direct("127.0.0.1"), false},
-		{"nil_forwarder_private", account.Locality{Hosts: []string{"nas.lan"}}, direct("192.168.1.5"), false},
+		{"nil_forwarder_private", account.Locality{}, direct("192.168.1.5"), false},
 		// No address rule sees these peers' remote clients; each is local
 		// by design, and docs/configuration.md names the limit.
 		{"limit_loopback_relay", account.Locality{Forwarder: noForwarder}, direct("127.0.0.1"), true},
@@ -115,7 +115,6 @@ func TestLocalityTokenRequired(t *testing.T) {
 	}{
 		{"zero_locality_bridge_peer", account.Locality{}, direct("172.17.0.1"), "172.17.0.1:8080", true},
 		{"zero_locality_loopback", account.Locality{}, direct("127.0.0.1"), "localhost", true},
-		{"nil_forwarder_listed_host", account.Locality{Hosts: []string{"nas.lan"}}, direct("192.168.1.5"), "nas.lan", true},
 		{"forwarder_peer", account.Locality{Forwarder: func(netip.Addr) bool { return true }}, direct("172.17.0.1"), "172.17.0.1:8080", true},
 		{"forwarded_private_client", account.Locality{Forwarder: noForwarder}, proxied, "localhost", true},
 		{"public_peer", account.Locality{Forwarder: noForwarder}, direct("203.0.113.9"), "203.0.113.9", true},
@@ -132,15 +131,11 @@ func TestLocalityTokenRequired(t *testing.T) {
 }
 
 // TestGuardLocalityHostRule holds the Host rule for a local client: only an
-// IP literal with no zone, "localhost" or a canonicalised Hosts entry skips
-// the token.
+// IP literal with no zone and "localhost" skip the token.
 func TestGuardLocalityHostRule(t *testing.T) {
 	t.Parallel()
 	loopback, loopback6, private := direct("127.0.0.1"), direct("::1"), direct("192.168.1.5")
 	l := account.Locality{Forwarder: noForwarder}
-	withHosts := func(hosts ...string) account.Locality {
-		return account.Locality{Forwarder: noForwarder, Hosts: hosts}
-	}
 	cases := []struct {
 		name string
 		l    account.Locality
@@ -157,24 +152,20 @@ func TestGuardLocalityHostRule(t *testing.T) {
 		{"private_literal", l, private, "192.168.1.5:8374", false},
 		{"rebound_host", l, loopback, "evil.example", true},
 		{"rebound_host_private", l, private, "evil.example", true},
-		{"unlisted_name", l, loopback, "nas.lan", true},
+		{"name_at_home", l, loopback, "nas.lan", true},
+		{"dot_alone", l, loopback, ".", true},
 		{"empty", l, loopback, "", true},
 		{"port_only", l, loopback, ":8080", true},
 		{"zoned_literal", l, loopback6, "fe80::1%eth0", true},
 		{"zoned_literal_port", l, loopback6, "[fe80::1%eth0]:80", true},
 		{"open_bracket", l, loopback6, "[::1", true},
 		{"close_bracket", l, loopback6, "::1]", true},
-		{"hosts_entry_canonical", withHosts("nas.lan"), loopback, "NAS.LAN.:8374", false},
-		{"hosts_entry_canonicalised", withHosts("NAS.lan."), loopback, "nas.lan", false},
-		{"hosts_entry_case", withHosts("az.lan"), loopback, "AZ.lan", false},
-		{"hosts_entry_suffix", withHosts("nas.lan"), loopback, "nas.lan.evil", true},
-		{"hosts_empty_entry", withHosts(""), loopback, ".", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			if got := tc.l.TokenRequired(t.Context(), account.Client{ClientAddr: tc.c, Host: tc.host}); got != tc.want {
-				t.Errorf("TokenRequired(hosts %q, %s, Host %q) = %t, want %t", tc.l.Hosts, tc.c.Peer, tc.host, got, tc.want)
+				t.Errorf("TokenRequired(%s, Host %q) = %t, want %t", tc.c.Peer, tc.host, got, tc.want)
 			}
 		})
 	}

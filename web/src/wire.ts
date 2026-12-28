@@ -411,6 +411,8 @@ export interface PasswordLengthView {
  */
 export interface StateResponse {
   readonly setup_required: boolean;
+  /** The setup form shows the field for the setup token: this visitor needs one. */
+  readonly setup_token_required: boolean;
   readonly password_login: boolean;
   readonly passkeys: boolean;
   /**
@@ -433,6 +435,7 @@ export interface StateResponse {
 }
 export const parseStateResponse: Validator<StateResponse> = object({
   setup_required: req(bool),
+  setup_token_required: req(bool),
   password_login: req(bool),
   passkeys: req(bool),
   oidc_provider: opt(nonEmpty),
@@ -1228,6 +1231,7 @@ export const EVENT_KINDS = [
   { kind: "user_approved", audience: "accounts" },
   { kind: "registration_expired", audience: "accounts" },
   { kind: "accounts_restored", audience: "accounts" },
+  { kind: "accounts_reset", audience: "accounts" },
 ] as const;
 
 /** Every library kind a security-log entry carries; an app's own kind has a dot and is outside the union. */
