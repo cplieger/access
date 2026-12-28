@@ -1,5 +1,5 @@
-github.com/cplieger/access v1.0.0-dev.62.0.20261228022603-66e573af7f3e h1:N3JGWUpbN8c4JnnMFty8GAPS7rJDBtcugU6xTJ/FAsU=
-github.com/cplieger/access v1.0.0-dev.62.0.20261228022603-66e573af7f3e/go.mod h1:8YSoBtWYKN+y+BRPMvTbA8skac9QoB7civlux0Mxhrs=
+github.com/cplieger/access v1.0.0-dev.62.0.20261228024256-4919fb6c6c36 h1:Th/1cEcR5e4J0p7/IvLZ+2MQIWb44JdkbkLjAcmqUOg=
+github.com/cplieger/access v1.0.0-dev.62.0.20261228024256-4919fb6c6c36/go.mod h1:8YSoBtWYKN+y+BRPMvTbA8skac9QoB7civlux0Mxhrs=
 github.com/cplieger/go/errcode v1.0.0-dev.7 h1:/nhIvtRO7/Zz/hk/9Gx6+gfNIBbUJWJAyIhVTZwxsCQ=
 github.com/cplieger/go/errcode v1.0.0-dev.7/go.mod h1:zFCfyGs+OPGcg8vbiRoETfrn1gdaMsbCm4krm9XC73A=
 github.com/cplieger/go/filesafe v1.3.0-dev.22 h1:tmn7aXwpjS2CTmUSpp8CAe5d/i0en3VPlkxJyQZJ044=
