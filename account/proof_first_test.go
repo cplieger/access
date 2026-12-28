@@ -130,7 +130,7 @@ func TestProofSettlesWhenHashBusy(t *testing.T) {
 		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr := f.sessionPrincipal(t, u, f.now())
 		old := sealTOTP(t, f.mem, f.sealer, u)
-		e, err := f.svc.BeginTOTP(t.Context(), pr)
+		e, err := f.svc.BeginTOTP(t.Context(), account.Client{}, pr)
 		if err != nil {
 			t.Fatalf("BeginTOTP = %v", err)
 		}
@@ -212,7 +212,7 @@ func proofSettles(t *testing.T, ended bool) {
 		f.at.Store(&at) // a step that ends while the test runs moves no expectation
 		old := sealTOTP(t, f.mem, f.sealer, u)
 		before := storedTOTP(t, f.mem, u)
-		e, err := f.svc.BeginTOTP(t.Context(), pr)
+		e, err := f.svc.BeginTOTP(t.Context(), account.Client{}, pr)
 		if err != nil {
 			t.Fatalf("BeginTOTP = %v", err)
 		}

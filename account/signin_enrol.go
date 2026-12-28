@@ -20,6 +20,8 @@ import (
 type PendingTOTP struct {
 	URI  access.Secret // the Key Uri Format's otpauth URI, for a QR code
 	Text access.Secret // the secret in base32, for typing in
+	// Setup is TOTPEnrolment.Setup's.
+	Setup access.Secret
 }
 
 // recoveryMatch is what a matched recovery code replaces its ticket with:
@@ -230,8 +232,8 @@ func (s *Service) beginUserWith(ctx context.Context, ticket access.Secret, entry
 	return u, err
 }
 
-// PendingTOTPBegin draws a TOTP secret for the NextEnrol ticket names and
-// keeps it on the ticket.
+// PendingTOTPBegin keeps a TOTP secret on the NextEnrol ticket ticket names:
+// the one c's browser was shown for this account, as BeginTOTP's, or a new one.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
 func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.Secret) (PendingTOTP, error) {
@@ -247,11 +249,11 @@ func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.
 	if err != nil {
 		return PendingTOTP{}, err
 	}
-	secret := totp.NewSecret()
+	secret, setup := s.shown.begin(enrolleeOf(&entry), c.TOTPSetup, s.now())
 	if !s.pending.setEnrolment(ticket.Reveal(), enrolment{secret: access.NewSecret(string(secret))}, s.now()) {
 		return PendingTOTP{}, access.ErrTokenInvalid
 	}
-	return PendingTOTP{URI: access.NewSecret(totp.URI(s.totp.Issuer, u.Username, secret)), Text: access.NewSecret(totp.Text(secret))}, nil
+	return PendingTOTP{URI: access.NewSecret(totp.URI(s.totp.Issuer, u.Username, secret)), Text: access.NewSecret(totp.Text(secret)), Setup: setup}, nil
 }
 
 // PendingTOTPFinish binds the secret PendingTOTPBegin drew once code matches
@@ -322,6 +324,9 @@ func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access
 		},
 		announce: entry.announcer(&acc),
 	})
+	if err == nil {
+		s.shown.forget(enrolleeOf(&entry))
+	}
 	return s.enrolAnswered(ticket, out, shown, acc.spent, err)
 }
 

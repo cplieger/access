@@ -32,7 +32,7 @@ func pageOrigin(r *http.Request, ca access.ClientAddr) access.Origin {
 	return o
 }
 
-// presented adds r's session and device cookies to c, once the
+// presented adds r's session, device and set-up cookies to c, once the
 // mixed-credential check, Admit and the class guard have admitted r. A
 // plain request's cookies are never read, so no route acts on a cookie
 // sent in clear.
@@ -46,6 +46,8 @@ func (h *Handler) presented(c *account.Client, r *http.Request) {
 	}
 	device := deviceCookie(session)
 	c.Device = access.NewSecret(device.ReadCookie(r))
+	setup := setupCookie(session)
+	c.TOTPSetup = access.NewSecret(setup.ReadCookie(r))
 }
 
 // wireTrue is how a header and a query say yes.

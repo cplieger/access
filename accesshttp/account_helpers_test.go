@@ -264,8 +264,8 @@ func (s stubAccount) StepUpCode(ctx context.Context, c account.Client, p access.
 	return stubbed(s, "StepUpCode", func() (account.Issued, error) { return s.accountAPI.StepUpCode(ctx, c, p, code) })
 }
 
-func (s stubAccount) BeginTOTP(ctx context.Context, p access.Principal) (account.TOTPEnrolment, error) {
-	return stubbed(s, "BeginTOTP", func() (account.TOTPEnrolment, error) { return s.accountAPI.BeginTOTP(ctx, p) })
+func (s stubAccount) BeginTOTP(ctx context.Context, c account.Client, p access.Principal) (account.TOTPEnrolment, error) {
+	return stubbed(s, "BeginTOTP", func() (account.TOTPEnrolment, error) { return s.accountAPI.BeginTOTP(ctx, c, p) })
 }
 
 func (s stubAccount) FinishTOTP(ctx context.Context, c account.Client, p access.Principal, in account.TOTPFinish) (account.Enrolled, error) {

@@ -16,6 +16,9 @@ type TOTPEnrolment struct {
 	URI    access.Secret // the Key Uri Format's otpauth URI, for a QR code
 	Text   access.Secret // the secret in base32, for typing in
 	Ticket access.Secret
+	// Setup is the set-up cookie's new value, zero when the browser keeps the
+	// one it has or nothing is remembered.
+	Setup access.Secret
 }
 
 // TOTPFinish is FinishTOTP's input: the enrolment's ticket, a code of the
@@ -36,10 +39,11 @@ type Enrolled struct {
 // BeginTOTP starts enrolling an authenticator app for p's own user, for a
 // full session within RecentAuth on a secure request. A TOTP that is not
 // usable is ErrTOTPDisabled, a dormant user ErrSSOOnly and a user holding
-// no password ErrPasswordRequired, each before a secret is drawn. The
-// ticket replaces the user's earlier one; while the enrolment list is full
+// no password ErrPasswordRequired, each before a secret is drawn. The secret is
+// the one c's browser was shown for this account within the last ten minutes, if
+// c.TOTPSetup says so, or a new one. The ticket replaces the user's earlier one; while the enrolment list is full
 // a newcomer is a *ratelimit.RefusedError.
-func (s *Service) BeginTOTP(ctx context.Context, p access.Principal) (TOTPEnrolment, error) {
+func (s *Service) BeginTOTP(ctx context.Context, c Client, p access.Principal) (TOTPEnrolment, error) {
 	r, _, err := s.beginRecentSession(p.Secure, p)
 	if err != nil {
 		return TOTPEnrolment{}, err
@@ -57,7 +61,7 @@ func (s *Service) BeginTOTP(ctx context.Context, p access.Principal) (TOTPEnrolm
 	if u.PasswordHash.IsZero() {
 		return TOTPEnrolment{}, ErrPasswordRequired
 	}
-	secret := totp.NewSecret()
+	secret, setup := s.shown.begin(enrollee{user: u.ID}, c.TOTPSetup, s.now())
 	id, err := s.pending.put(purposeEnrolTOTP, pending{user: *u, sessionID: p.SessionID, enrol: enrolment{issued: s.stamp(), secret: access.NewSecret(string(secret))}}, s.now())
 	if err != nil {
 		return TOTPEnrolment{}, err
@@ -66,6 +70,7 @@ func (s *Service) BeginTOTP(ctx context.Context, p access.Principal) (TOTPEnrolm
 		URI:    access.NewSecret(totp.URI(s.totp.Issuer, u.Username, secret)),
 		Text:   access.NewSecret(totp.Text(secret)),
 		Ticket: access.NewSecret(id),
+		Setup:  setup,
 	}, nil
 }
 
@@ -120,6 +125,7 @@ func (s *Service) FinishTOTP(ctx context.Context, c Client, p access.Principal, 
 		return Enrolled{}, err
 	}
 	s.pending.drop(in.Ticket.Reveal())
+	s.shown.forget(enrollee{user: u.ID})
 	return done, nil
 }
 

@@ -281,7 +281,7 @@ func proofCases() []proofCase {
 		{route: "authTOTPFinish", events: []account.EventKind{account.EventTOTPAdded, account.EventRecoveryCodeIssued}, arrange: func(t testing.TB, w *world) attempt {
 			c := sessionCred(w.session(t, "root@home", 0))
 			p := w.principal(t, c)
-			en, err := w.svc.BeginTOTP(t.Context(), p)
+			en, err := w.svc.BeginTOTP(t.Context(), account.Client{}, p)
 			if err != nil {
 				t.Fatalf("BeginTOTP: %v", err)
 			}

@@ -122,9 +122,9 @@ The cookie methods are `CookieName()`, `SetCookie(w, value, maxAge)`, `ReadCooki
 
 `Validate` refuses a `Name` that `http.Cookie.Valid` refuses or that is longer than 64 bytes, and a `SameSite` other than unset (which means Lax), Lax or Strict. It refuses a `Name` that starts with `__Secure-`, `__Host-` or `__Http-` in any letter case, because the prefix is added for you. Browsers also drop a cookie whose name and value together pass 4096 bytes; `Validate` never sees the value, so keep the name short.
 
-access sets the session cookie and three companion cookies derived from it: `__Host-<Name>_device` for the trusted device, and `__Host-<Name>_oidc` and `__Host-<Name>_oidc_pending` for a single sign-on flow and its pending identity. `Names()` returns all four exact names, the session cookie's first. A listener that must see none of them, such as a plain listener beside the app's HTTPS port, takes the cookie names it refuses from `Names()`, so a companion added in a later release is refused there with no change of yours.
+access sets the session cookie and four companion cookies derived from it: `__Host-<Name>_device` for the trusted device, `__Host-<Name>_oidc` and `__Host-<Name>_oidc_pending` for a single sign-on flow and its pending identity, and `__Host-<Name>_setup` for the authenticator app a browser is setting up ([Enrolling from a session](totp.md#enrolling-from-a-session)). `Names()` returns all five exact names, the session cookie's first. A listener that must see none of them, such as a plain listener beside the app's HTTPS port, takes the cookie names it refuses from `Names()`, so a companion added in a later release is refused there with no change of yours.
 
-`Derive(suffix, sameSite)` returns the configuration of the companion cookie named `<Name>_<suffix>`. The suffix must be one of the companions access sets, `device`, `oidc` or `oidc_pending`, and `sameSite` must be unset (Lax), Lax or Strict. Any other value panics.
+`Derive(suffix, sameSite)` returns the configuration of the companion cookie named `<Name>_<suffix>`. The suffix must be one of the companions access sets, `device`, `oidc`, `oidc_pending` or `setup`, and `sameSite` must be unset (Lax), Lax or Strict. Any other value panics.
 
 ## Password hasher
 
@@ -357,6 +357,7 @@ Begun ceremonies, pending sign-ins, enrolments and drafts live in memory, never 
 | Passkey add and step-up ceremonies (`PasskeyRegisterBegin`, `StepUpPasskeyBegin`) | a user, one of each kind per user | 5 minutes | `MaxPending` | refuses a newcomer |
 | Pending sign-ins of existing users | a user, one per user | 10 minutes | 10,000 | refuses a newcomer |
 | TOTP enrolments from a session (`BeginTOTP`) | a user, one per user | 10 minutes | 10,000 | refuses a newcomer |
+| Secrets a browser was shown (`BeginTOTP`, `PendingTOTPBegin`) | an account, an invitation or the first setup, one each | 10 minutes from the first begin | 10,000 | the begin works and is not remembered |
 | Setup and invite drafts | one per setup or invite token, or one for a setup that asks for none | 10 minutes | 1,000 | refuses a newcomer |
 | A pending sign-in's passkey ceremony (`SecondFactorPasskeyBegin`, `PendingPasskeyBegin`, `SetCredentialPasskeyBegin`) | the ticket, one per ticket | 5 minutes, ending with its ticket | the ticket tables | never full |
 

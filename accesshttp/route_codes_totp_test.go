@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -73,7 +74,7 @@ func (e *env) fillEnrolments(t testing.TB) {
 		if err != nil {
 			t.Fatalf("Authenticate %d: %v", i, err)
 		}
-		if _, err := e.svc.BeginTOTP(t.Context(), p); err != nil {
+		if _, err := e.svc.BeginTOTP(t.Context(), account.Client{}, p); err != nil {
 			t.Fatalf("BeginTOTP %d: %v", i, err)
 		}
 	}
@@ -407,7 +408,7 @@ func addTOTPEnrolScenarios(out map[scenarioKey]scenario) {
 		if old != nil {
 			prev = e.giveTOTP(t, "alice@home", old)
 		}
-		en, err := e.svc.BeginTOTP(t.Context(), e.principal(t, cookie))
+		en, err := e.svc.BeginTOTP(t.Context(), account.Client{}, e.principal(t, cookie))
 		if err != nil {
 			t.Fatalf("BeginTOTP: %v", err)
 		}
@@ -657,5 +658,41 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 				return r
 			}}
 		}
+	}
+}
+
+// TestSetupCookie: the begin gives the browser a cookie of its own, which no
+// script reads and no other site sends, and a page opened anew with it shows the
+// same code. A copy of the session's cookie alone does not.
+func TestSetupCookie(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, totpOn)
+	session := e.aliceSession(t)
+	begin := func(cookies ...*http.Cookie) (TOTPBeginResponse, []*http.Cookie) {
+		t.Helper()
+		w := do(e.route(t, "authTOTPBegin"), e.post(t, "authTOTPBegin", "", cookies...))
+		var got TOTPBeginResponse
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+			t.Fatalf("authTOTPBegin = %d %s", w.Code, w.Body)
+		}
+		return got, w.Result().Cookies()
+	}
+	first, set := begin(session)
+	base := e.authn.Cookie()
+	if len(set) != 1 {
+		t.Fatalf("the begin set %d cookies, want the set-up cookie alone: %v", len(set), set)
+	}
+	setup := set[0]
+	if setup.Name != base.CookieName()+"_setup" || !setup.HttpOnly || !setup.Secure || setup.SameSite != http.SameSiteStrictMode || setup.MaxAge != 600 || setup.Path != "/" || setup.Value == first.Ticket {
+		t.Errorf("the set-up cookie = %+v, want __Host-, HttpOnly, Secure, Strict, ten minutes, and not the ticket", setup)
+	}
+	if !slices.Contains(base.Names(), setup.Name) {
+		t.Errorf("Names() = %v, without %s", base.Names(), setup.Name)
+	}
+	if again, more := begin(session, &http.Cookie{Name: setup.Name, Value: setup.Value}); again.Text != first.Text || again.URI != first.URI || len(more) != 0 {
+		t.Errorf("a page opened anew shows the same code: %t, and sets %d cookies; want the same and none", again.Text == first.Text, len(more))
+	}
+	if other, _ := begin(session); other.Text == first.Text {
+		t.Error("the session's cookie alone is shown the code")
 	}
 }

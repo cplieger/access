@@ -63,7 +63,7 @@ type accountAPI interface {
 	AcceptInvitePassword(ctx context.Context, c account.Client, in account.AcceptInvite) (account.LoginResult, error)
 	StepUpPassword(ctx context.Context, c account.Client, p access.Principal, password access.Secret) (account.Issued, error)
 	StepUpCode(ctx context.Context, c account.Client, p access.Principal, code string) (account.Issued, error)
-	BeginTOTP(ctx context.Context, p access.Principal) (account.TOTPEnrolment, error)
+	BeginTOTP(ctx context.Context, c account.Client, p access.Principal) (account.TOTPEnrolment, error)
 	FinishTOTP(ctx context.Context, c account.Client, p access.Principal, in account.TOTPFinish) (account.Enrolled, error)
 	RemoveTOTP(ctx context.Context, c account.Client, p access.Principal, rm account.Removal) error
 	SetPassword(ctx context.Context, c account.Client, p access.Principal, current, password access.Secret) (account.PasswordSet, error)
