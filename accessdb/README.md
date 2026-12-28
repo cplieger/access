@@ -16,13 +16,16 @@ go get github.com/cplieger/access/accessdb@latest
 
 ## Usage
 
-Name `accessdb.Part()` before your app's own part, and give the store to access:
+Give the accounts a file of their own, so that each opens when the other cannot, and give the store to access:
 
 ```go
 cfg := sqlitestore.Config{
 	Dir:     "/config/db",
 	Version: version,
-	Files:   []sqlitestore.File{{Name: "app", Parts: []sqlitestore.Part{accessdb.Part(), notes.Part()}}},
+	Files: []sqlitestore.File{
+		{Name: "accounts", Parts: []sqlitestore.Part{accessdb.Part(), signin.Part()}}, // signin: your settings for it
+		{Name: "app", Parts: []sqlitestore.Part{notes.Part()}},
+	},
 }
 set, err := sqlitestore.Open(ctx, cfg)
 if errors.Is(err, sqlitestore.ErrMissing) && firstStart {
@@ -31,7 +34,7 @@ if errors.Is(err, sqlitestore.ErrMissing) && firstStart {
 if err != nil {
 	return err
 }
-db, err := set.DB("app")
+db, err := set.DB("accounts")
 if err != nil {
 	return err
 }
@@ -42,6 +45,8 @@ authn, err := access.New(account.AuthStore(store), access.Config{})
 Your app decides what a first start is: a missing file can also mean that a disk is not mounted. The store also goes into `account.Config.Store`.
 
 ## Your own rows beside the accounts
+
+Settings that access judges, such as the rules of the sign-in, belong into the file of the accounts, so that one save holds both. Rows of your app belong there only when they are a user's and have to go with them: then put both parts into one file, `accessdb.Part()` first. The two files never change together.
 
 **Rows that belong to a user.** Give your table a foreign key, and its rows go when the user is deleted, whoever deletes them:
 
