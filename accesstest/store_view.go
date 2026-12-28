@@ -15,10 +15,9 @@ type readTx struct{ account.Tx }
 
 var _ account.Tx = readTx{}
 
-func (readTx) CreateUser(context.Context, *access.User) error        { return errReadOnly }
-func (readTx) CreateInitialUser(context.Context, *access.User) error { return errReadOnly }
-func (readTx) UpdateUser(context.Context, *access.User) error        { return errReadOnly }
-func (readTx) DeleteUser(context.Context, int64) error               { return errReadOnly }
+func (readTx) CreateUser(context.Context, *access.User) error { return errReadOnly }
+func (readTx) UpdateUser(context.Context, *access.User) error { return errReadOnly }
+func (readTx) DeleteUser(context.Context, int64) error        { return errReadOnly }
 
 func (readTx) CreateSession(context.Context, *access.Session) error { return errReadOnly }
 func (readTx) UpdateSessionActivity(context.Context, access.Hash, access.SessionActivity) error {

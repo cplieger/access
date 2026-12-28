@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/cplieger/access"
@@ -59,11 +60,11 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 		return State{}, err
 	}
 	var (
-		n    int
+		open bool
 		mode SSOMode
 	)
 	if err := s.view(ctx, func(tx Tx) (err error) {
-		if n, err = tx.UserCount(ctx); err != nil {
+		if open, err = s.toSetUp(ctx, tx); err != nil {
 			return err
 		}
 		mode, err = storedMode(ctx, tx)
@@ -71,7 +72,7 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 	}); err != nil {
 		return State{}, err
 	}
-	st := State{SetupRequired: n == 0, Secure: c.Secure, SSO: mode, TOTP: s.totpOn(r), Registration: r.Registration}
+	st := State{SetupRequired: open, Secure: c.Secure, SSO: mode, TOTP: s.totpOn(r), Registration: r.Registration}
 	if mode == SSOOnly || st.SetupRequired || s.noneLeft(r.RegistrationRights) {
 		st.Registration = RegistrationOff
 	}
@@ -96,8 +97,8 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 }
 
 // IssueSetupToken mints the token for the first account. Only an
-// out-of-band actor may call it, and only while no user exists
-// (ErrSetupComplete). It asks no Policy: the token creates the account only
+// out-of-band actor may call it, and only while nobody has set the app up
+// (toSetUp, else ErrSetupComplete). It asks no Policy: the token creates the account only
 // through setup's own Policy call. It voids every earlier setup token. A
 // ttl of 0 means 24h; one above 7 × 24h is ErrTTLTooLong.
 func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duration) (access.Secret, error) {
@@ -113,12 +114,8 @@ func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duratio
 	}
 	plaintext, rec := access.NewOneTimeToken(access.PurposeSetup, ttl, s.now())
 	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
-		n, countErr := tx.UserCount(ctx)
-		switch {
-		case countErr != nil:
-			return countErr
-		case n != 0:
-			return refuse(ErrSetupComplete)
+		if openErr := s.requireToSetUp(ctx, tx); openErr != nil {
+			return openErr
 		}
 		if _, delErr := tx.DeleteOneTimeTokens(ctx, access.PurposeSetup); delErr != nil {
 			return delErr
@@ -219,21 +216,25 @@ func createdAt(u *access.User, sess *access.Session) time.Time {
 
 // setupChecks runs setup steps 1 to 3, the refusals that need neither a
 // hash nor a ceremony: the user count, the token when the rule asks for
-// one, then the username rule. It returns the hash of the token setup must
+// one or the store holds users of a backup, whose rows the owner may get, then
+// the username rule. It returns the hash of the token setup must
 // spend, zero when the rule asks for none, and the canonical username.
 func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token access.Secret, name string) (spend access.Hash, username string, err error) {
-	n, err := read(ctx, s, func(tx Tx) (int, error) { return tx.UserCount(ctx) })
-	if err != nil {
-		return access.Hash{}, "", err
+	restored := false
+	openErr := s.view(ctx, func(tx Tx) (err error) {
+		if err = s.requireToSetUp(ctx, tx); err == nil {
+			restored, err = holdsUsers(ctx, tx)
+		}
+		return err
+	})
+	if openErr != nil {
+		return access.Hash{}, "", openErr
 	}
-	if n != 0 {
-		return access.Hash{}, "", ErrSetupComplete
-	}
-	if tokenAsked(ctx, r, c) {
+	if restored || tokenAsked(ctx, r, c) {
 		tokErr := s.view(ctx, func(tx Tx) error {
-			// Counted again beside the token: a setup that finished since has spent it.
-			if again, countErr := tx.UserCount(ctx); countErr != nil || again != 0 {
-				return cmp.Or(countErr, refuse(ErrSetupComplete))
+			// Asked again beside the token: a setup that finished since has spent it.
+			if openErr := s.requireToSetUp(ctx, tx); openErr != nil {
+				return openErr
 			}
 			return peekSetupToken(ctx, tx, token, s.now())
 		})
@@ -285,8 +286,10 @@ func draftSetupHolds(ctx context.Context, r opRules, c Client, entry *pending) e
 
 // createFirstUser is setup step 7 inside tx, up to the session
 // createSession writes: spend the setup token whose hash is spend (none
-// when zero), ask the Policy (OpCreateUser, ViaSetup), then create user
-// through CreateInitialUser.
+// when zero), ask the Policy (OpCreateUser, ViaSetup), then create user while
+// nobody has set the app up (else ErrSetupComplete). A user of that name, whom
+// a backup brought back, is this person: user takes its number, so what the app
+// keeps for it stays theirs, and nothing else of it.
 func (s *Service) createFirstUser(ctx context.Context, tx Tx, spend access.Hash, user *access.User) error {
 	if !spend.IsZero() {
 		if err := spendSetupToken(ctx, tx, spend, s.now()); err != nil {
@@ -296,7 +299,111 @@ func (s *Service) createFirstUser(ctx context.Context, tx Tx, spend access.Hash,
 	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaSetup, Rights: s.everyRight()}); err != nil {
 		return refuse(err)
 	}
-	return refusedBy(tx.CreateInitialUser(ctx, user), ErrSetupComplete)
+	if err := s.requireToSetUp(ctx, tx); err != nil {
+		return err
+	}
+	if spend.IsZero() {
+		if restored, err := holdsUsers(ctx, tx); err != nil || restored {
+			return cmp.Or(err, refuse(ErrSetupTokenRequired))
+		}
+	}
+	was, err := s.restoredAs(ctx, tx, user.Username)
+	switch {
+	case err != nil:
+		return err
+	case was == nil:
+		return tx.CreateUser(ctx, user)
+	}
+	if err := s.clearRestored(ctx, tx, was); err != nil {
+		return err
+	}
+	user.ID, user.RecoveryGeneration, user.GrantGeneration = was.ID, was.RecoveryGeneration, was.GrantGeneration
+	endRecoveries(user)
+	return tx.UpdateUser(ctx, user)
+}
+
+// clearRestored deletes whatever a store still holds under was's number, which
+// was the old account's: what it signed in with, and the wrong passwords
+// typed for it, which would lock the new one.
+func (s *Service) clearRestored(ctx context.Context, tx Tx, was *access.User) error {
+	if _, err := tx.DeleteUserSessions(ctx, was.ID, ""); err != nil {
+		return err
+	}
+	if _, err := deleteUserKeys(ctx, tx, was.ID); err != nil {
+		return err
+	}
+	if _, err := tx.DeleteUserPasskeys(ctx, was.ID); err != nil {
+		return err
+	}
+	if err := s.deleteSecondFactorIn(ctx, tx, was); err != nil {
+		return err
+	}
+	if err := tx.DeleteTemporaryPassword(ctx, was.ID); err != nil {
+		return err
+	}
+	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), was.ID, was.Username), []access.Method{access.MethodPassword})
+}
+
+// holdsUsers reports whether tx holds a user, which in an app to set up is one
+// a backup brought.
+func holdsUsers(ctx context.Context, tx Tx) (bool, error) {
+	n, err := tx.UserCount(ctx)
+	return n > 0, err
+}
+
+// restoredAs is the user of a restored app whose number the owner username
+// gets: the one of that name or, in a single-user app, the only one. Nil for
+// none.
+func (s *Service) restoredAs(ctx context.Context, tx Tx, username string) (*access.User, error) {
+	users, err := tx.ListUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(users, func(u access.User) bool { return u.Username == username })
+	if i < 0 && s.singleUser && len(users) == 1 {
+		i = 0
+	}
+	if i < 0 {
+		return nil, nil
+	}
+	return &users[i], nil
+}
+
+// toSetUp reports whether nobody has set the app up: it has no user, or none
+// is enabled, as a backup brought into a new app leaves them. Setup makes an
+// owner, and account never lets the last enabled one go, so once one was
+// enabled only an emptied store is to set up again, and State, which anybody
+// may ask, lists the users no more.
+func (s *Service) toSetUp(ctx context.Context, tx Tx) (bool, error) {
+	n, err := tx.UserCount(ctx)
+	if err != nil || n == 0 {
+		return err == nil, err
+	}
+	if s.setUp.Load() {
+		return false, nil
+	}
+	users, err := tx.ListUsers(ctx)
+	if err != nil {
+		return false, err
+	}
+	if anyEnabled(users) {
+		s.setUp.Store(true)
+		return false, nil
+	}
+	return true, nil
+}
+
+func anyEnabled(users []access.User) bool {
+	return slices.ContainsFunc(users, func(u access.User) bool { return u.Enabled })
+}
+
+// requireToSetUp is a refused ErrSetupComplete unless toSetUp.
+func (s *Service) requireToSetUp(ctx context.Context, tx Tx) error {
+	open, err := s.toSetUp(ctx, tx)
+	if err == nil && !open {
+		err = refuse(ErrSetupComplete)
+	}
+	return err
 }
 
 // spendSetupToken consumes the setup token whose hash is spend inside the

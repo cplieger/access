@@ -86,6 +86,7 @@ type Service struct {
 	// applying serializes the applies of the session policy.
 	applying sync.Mutex
 	closed   atomic.Bool
+	setUp    atomic.Bool // a user was enabled once
 	// singleUser is Config.Policy.SingleUser() as New read it; no later
 	// answer of the Policy changes a rule.
 	singleUser bool

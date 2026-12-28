@@ -207,8 +207,10 @@ expectTypeOf<Surface>().toBeArray();
 
 const helpers = [
   "AUDIT_KINDS",
+  "CODES",
   "AUTH_LOST_CODES",
   "EVENT_KINDS",
+  "REASONS",
   "MAX_FIELDS",
   "authCode",
   "authReason",
