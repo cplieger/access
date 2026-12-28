@@ -49,8 +49,7 @@ func derivable(a httpwire.Access) bool {
 	switch {
 	case a.PersonOnly && a.Class != httpwire.Session,
 		a.Class == httpwire.Public && (a.RecentAuth != 0 || a.Passive || a.Scope != ""),
-		a.Class == httpwire.Scoped && a.Scope == "",
-		a.Class == httpwire.Session && !a.PersonOnly && a.Scope != "":
+		a.Class == httpwire.Scoped && a.Scope == "":
 		return false
 	}
 	return true

@@ -53,6 +53,7 @@ var tableWant = map[string][]errcode.Code{
 	"me.keyed":       {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, pr, mx, hr},
 	"security.get":   {ar, "", "", "", "", pr, pr, pr, ki, se, pr, mx, hr},
 	"roles.get":      {ar, "", "", sc, sc, pr, pr, pr, ki, se, pr, mx, hr},
+	"reports.get":    {ar, "", "", sc, sc, pr, pr, pr, ki, se, pr, mx, hr},
 	"feed.get":       {ar, kr, kr, kr, kr, "", "", "", ki, se, kr, mx, hr},
 	"feed.recent":    {ar, kr, kr, kr, kr, "", "", "", ki, se, kr, mx, hr},
 	"feed.cookie":    {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, pr, mx, hr},
@@ -142,7 +143,7 @@ func checkRan(t *testing.T, f *fixture, rw row, c credential, rec *httptest.Resp
 // auth_forbidden, but for a custom verifier's, which has no right,
 // auth_right_required.
 var bypassWant = map[string]errcode.Code{
-	"open.get": "", "me.get": pr, "me.recent": pr, "me.full": pr, "me.passive": pr, "me.keyed": pr, "security.get": pr, "roles.get": pr,
+	"open.get": "", "me.get": pr, "me.recent": pr, "me.full": pr, "me.passive": pr, "me.keyed": pr, "security.get": pr, "roles.get": pr, "reports.get": pr,
 	"feed.get": kr, "feed.recent": kr, "feed.cookie": pr, "exports.get": kr, "exports.cookie": pr,
 	"items.get": fb, "items.admin": fb, "keys.permit": fb, "jobs.get": kr, "drafts.get": pr,
 }
