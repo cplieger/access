@@ -12,6 +12,16 @@ A request is plain when the `ClientAddr.Secure` your resolver answers is false, 
 
 `accesshttp` and the gate translate `access.ErrHTTPSRequired` into the code and keep no table of their own. A plain request is never counted as a failed sign-in and sends no audit event, so a TLS proxy missing from your trusted proxies does not lock anyone out.
 
+## A page opened without encryption
+
+Wrap the handler of your app's pages in `Handler.SecurePages`. A browser that opens a page over plain HTTP then gets one sentence, "This app needs HTTPS", and a link to your app's address, in place of a page on which nobody can sign in:
+
+```go
+mux.Handle("/", auth.SecurePages(pages)) // auth is the *accesshttp.Handler
+```
+
+The link is `Rules.HTTPSOrigin`, or the first of `Rules.Origins` without it, and never anything from the request. With neither set, the page says that an admin sets the address in the settings of the app, so put that field there. A browser that already shows `https` gets the page too when your TLS proxy is missing from the trusted proxies: the page says so, and the log names the proxy's address in a WARN. An API call, a script and a write are no page: they reach your handler and get `auth_https_required` as before. An app without sign-in does not wrap its pages.
+
 ## Your app's own port
 
 Serve your app's own port over HTTPS too, with a self-signed certificate when it has no other. That is the admin's way in while the reverse proxy is down: `https://<address>:<port>`, past the browser's certificate warning, signs in as the proxy's address does. A client that reached the app over plain HTTP, a LAN script or a Prometheus scraper with an API key included, moves to an HTTPS address.
@@ -28,7 +38,7 @@ Set `Rules.HTTPSOrigin` to the address you want a plain visitor sent to, and lis
 - `https_required` lists what HTTPS would add, from `password`, `setup`, `passkeys` and `oidc` in that order: only a method the app offers, and `setup` only while setup is still required. It is `[]` on a secure request.
 - `https_origin` is `Rules.HTTPSOrigin` on a plain request when the app set one, so the screen can link to the HTTPS address. On the screen it is a link only ([Rules](configuration.md#rules)).
 
-A plain screen therefore shows no form: it says "This app needs HTTPS" and links to `https_origin` when present. The browser client [`@cplieger/access`](../web/README.md) sends no request from a page served over plain HTTP, `state()` included, since the app's transport may add a credential to it: there the screen shows the message without the link. `looksLikeTemporaryPassword` in [`@cplieger/access`](../web/README.md) lets a screen refuse to send a value it recognises as a temporary password ([Keeping it off plain HTTP](totp.md#keeping-it-off-plain-http)).
+Behind `SecurePages` no screen is ever served over plain HTTP. A plain screen of an app without it shows no form: it says "This app needs HTTPS" and links to `https_origin` when present. The browser client [`@cplieger/access`](../web/README.md) sends no request from a page served over plain HTTP, `state()` included, since the app's transport may add a credential to it: there the screen shows the message without the link. `looksLikeTemporaryPassword` in [`@cplieger/access`](../web/README.md) lets a screen refuse to send a value it recognises as a temporary password ([Keeping it off plain HTTP](totp.md#keeping-it-off-plain-http)).
 
 ## Recent auth and the fresh sign-in
 

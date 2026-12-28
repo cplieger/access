@@ -8,6 +8,10 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 `Service.BreakGlass`, `CheckRules` and every check before a sign-in method is removed count a password with its second factor only when one kind of browser gets through both. After too many wrong tries, a password can be locked for new browsers and a code for the known ones, and nobody gets in with that. Such an owner is now listed as in need of help, and a change that would leave them so is refused. You change nothing. The help is the same: a temporary password from the command on your server.
 
+## A page opened without encryption says where to go
+
+`accesshttp.Handler.SecurePages` is new. Wrap the handler of your pages in it, and a browser that opens one over plain HTTP gets a sentence and a link to `Rules.HTTPSOrigin` ([A page opened without encryption](plain-http.md#a-page-opened-without-encryption)). Your own screen for that case can go. API calls are answered as before.
+
 ## Each app names what people and keys may do
 
 Roles and scopes are gone. A user and an API key have rights: names from a list your app writes in `account.Config.Rights`. An owner has every right, and everybody else has what was ticked for them. [Rights](configuration.md#rights) has the rules and an example. An app that uses `access/accesswire` takes this version together with the next version of that module, since the two change at once.
