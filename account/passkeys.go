@@ -577,7 +577,7 @@ func (s *Service) removePasskeyIn(ctx context.Context, tx Tx, j *journal, r opRu
 	if endOthers {
 		return s.endOthersIn(ctx, tx, j, p, cur)
 	}
-	return s.endGrantsIn(ctx, tx, cur)
+	return endGrantsIn(ctx, tx, cur)
 }
 
 // removalGuards are a passkey removal's preconditions inside tx: the
@@ -803,7 +803,7 @@ func (s *Service) addPasskey(ctx context.Context, tx Tx, set *wiring.PasskeyOps,
 	if err := tx.CreatePasskey(ctx, &pk); err != nil {
 		return access.PasskeyCredential{}, refusedBy(err, refusals...)
 	}
-	return pk, s.endGrantsIn(ctx, tx, u)
+	return pk, endGrantsIn(ctx, tx, u)
 }
 
 // takeOwn takes the pending ceremony id of purpose p's session began, at
