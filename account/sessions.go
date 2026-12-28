@@ -78,13 +78,13 @@ func (s *Service) RevokeSession(ctx context.Context, p access.Principal, id stri
 		if id == p.SessionID { // as a sign-out: whoever leaves takes nothing back
 			return nil
 		}
-		return s.endOwnGrantsIn(ctx, tx, userID)
+		return endOwnGrantsIn(ctx, tx, userID)
 	})
 }
 
 // endOwnGrantsIn is endGrantsIn for the user as tx reads it: whoever ended a
 // session of theirs may have ended somebody else's.
-func (s *Service) endOwnGrantsIn(ctx context.Context, tx Tx, userID int64) error {
+func endOwnGrantsIn(ctx context.Context, tx Tx, userID int64) error {
 	u, found, err := tx.UserByID(ctx, userID)
 	if err != nil || !found {
 		return err
@@ -111,7 +111,7 @@ func (s *Service) RevokeOtherSessions(ctx context.Context, p access.Principal) e
 		if err := s.endOtherSessionsIn(ctx, tx, j, p); err != nil {
 			return err
 		}
-		return s.endOwnGrantsIn(ctx, tx, p.User.ID)
+		return endOwnGrantsIn(ctx, tx, p.User.ID)
 	})
 }
 
