@@ -745,11 +745,9 @@ func TestAWayIsOneBrowsersWay(t *testing.T) {
 					if ids := lacking(t, f); slices.Contains(ids, u.ID) == tc.walks {
 						t.Errorf("BreakGlass lists %v; want the owner listed %t", ids, !tc.walks)
 					}
-					if m == access.MethodTOTP { // the one count of ways in agrees
-						avail, err := f.svc.UsableMethods(t.Context(), f.mem, u.ID, account.MethodState{Rules: *f.rules.Load()})
-						if err != nil || avail.HasPassword != tc.walks {
-							t.Errorf("UsableMethods counts the password %t, %v; want %t", avail.HasPassword, err, tc.walks)
-						}
+					avail, err := f.svc.UsableMethods(t.Context(), f.mem, u.ID, account.MethodState{Rules: *f.rules.Load()})
+					if err != nil || avail.HasPassword != tc.walks {
+						t.Errorf("UsableMethods counts the password %t, %v; want %t", avail.HasPassword, err, tc.walks)
 					}
 				})
 			}

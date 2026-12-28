@@ -235,6 +235,12 @@ func TestTemporaryPasswordKeepsTOTPLock(t *testing.T) {
 		if rec, found, err := f.mem.TemporaryPasswordByUserID(t.Context(), alice.ID); err != nil || !found || rec.Hash.IsZero() {
 			t.Errorf("the temporary password after it: held %t, %v; want it kept", found, err)
 		}
+		known := clientAt(1)
+		known.Device = f.knownDevice("alice@home")
+		out, err = f.step1(t.Context(), known, "alice@home", temp)
+		if err != nil || out.Pending == nil || out.Pending.Next != account.NextSecondFactor {
+			t.Errorf("step 1 in a known browser, which the lock spares = %+v, %v; want the second factor", out, err)
+		}
 	})
 }
 
