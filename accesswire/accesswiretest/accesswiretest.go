@@ -124,7 +124,7 @@ func Credentials(t testing.TB, rights []account.Right) []httpwiretest.Credential
 		counting := every
 		switch {
 		case a.owner:
-			counting = append(slices.Clone(every), access.RightOwner)
+			counting = slices.Sorted(slices.Values(append(slices.Clone(every), access.RightOwner)))
 		case !a.every:
 			counting = nil
 		}
