@@ -148,12 +148,15 @@ func (s *Service) Logout(ctx context.Context, tokenHash access.Hash) error {
 	if tokenHash.IsZero() {
 		return nil
 	}
-	return s.changeFrom(ctx, source{}, func(tx Tx, j *journal) error {
+	var user int64
+	err := s.changeFrom(ctx, source{}, func(tx Tx, j *journal) error {
+		user = 0
 		sess, found, err := sessionByHash(ctx, tx, tokenHash)
 		if err != nil || !found {
 			return err
 		}
 		j.actorSession(sess)
+		user = sess.UserID
 		if err := tx.DeleteSession(ctx, access.SessionRef{ID: sess.ID, UserID: sess.UserID}); err != nil {
 			return err
 		}
@@ -163,6 +166,10 @@ func (s *Service) Logout(ctx context.Context, tokenHash access.Hash) error {
 		})
 		return nil
 	})
+	if user != 0 {
+		s.shown.forget(enrollee{user: user})
+	}
+	return err
 }
 
 // addRevoked adds a credential change's or a revocation's ended sessions,

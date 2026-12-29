@@ -225,7 +225,7 @@ func TestFinishTOTPClearsItsLocks(t *testing.T) {
 	lockMethod(t, f, "alice@home", access.MethodTOTP, false)
 	trusted := clientAt(1)
 	trusted.Device = f.knownDevice("alice@home")
-	e, err := f.svc.BeginTOTP(t.Context(), pr)
+	e, err := f.svc.BeginTOTP(t.Context(), account.Client{}, pr)
 	if err != nil {
 		t.Fatalf("BeginTOTP = %v", err)
 	}

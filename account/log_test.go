@@ -155,7 +155,7 @@ func stateVariants() []operation {
 		// A replacement journals totp_replaced.
 		{name: "FinishTOTP_replace", class: classRecentAuth, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			old := sealTOTP(t, w.mem, w.sealer, w.owner(t, p))
-			e, err := w.svc.BeginTOTP(t.Context(), p)
+			e, err := w.svc.BeginTOTP(t.Context(), account.Client{}, p)
 			if err != nil {
 				t.Fatalf("BeginTOTP = %v", err)
 			}
