@@ -15,9 +15,10 @@ import (
 // FirstOwner is a hook first setup runs inside the write that creates the first
 // owner, as its last step: what Save writes through tx, such as the app's
 // address, is there with the owner or not at all. A store may run a write again,
-// so Save changes nothing outside tx. Its error undoes the setup and is answered
-// as an *OwnerError; a refusal carries an *access.Error whose Code OwnerCodes
-// lists. OwnerCodes declares at least one.
+// so Save changes nothing outside tx. tx is the one store that holds the
+// accounts: what an app keeps in another cannot be saved with them. Its error
+// undoes the setup and is answered as an *OwnerError; a refusal carries an
+// *access.Error whose Code OwnerCodes lists. OwnerCodes declares at least one.
 type FirstOwner interface {
 	Save(ctx context.Context, tx Tx, first FirstSetup) error
 	OwnerCodes() []errcode.Code

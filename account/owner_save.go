@@ -1,0 +1,103 @@
+package account
+
+import (
+	"context"
+	"errors"
+
+	"github.com/cplieger/access"
+)
+
+// RequireOwnerIn asks again, inside the app's own write tx, what a row with
+// access.RightOwner asked before it: that p's session still stands, that its
+// full sign-in is within Rules.RecentAuth, and that its user is an owner. A save
+// that waited for the store then changes nothing for somebody who was signed out
+// or is an owner no more. Its refusals are a page's to act on:
+// access.ErrRecentAuthRequired with the reason full_sign_in while the session is
+// gone or its sign-in too old, and a *RightError for access.RightOwner. Any
+// principal but a session is ErrSessionRequired.
+func (s *Service) RequireOwnerIn(ctx context.Context, tx Tx, p access.Principal) error {
+	r, err := s.beginOver(p.Secure)
+	if err != nil {
+		return err
+	}
+	if _, sessErr := requireSession(p); sessErr != nil {
+		return sessErr
+	}
+	a, err := s.recentActorIn(ctx, tx, r, As(p), s.recentFullAuth)
+	if err = answer(err); errors.Is(err, ErrSessionGone) {
+		// The zero sign-in time, for the refusal a too old one gets.
+		return s.recentFullAuth(r, access.Principal{Secure: true})
+	}
+	if err != nil {
+		return err
+	}
+	if u, ok := a.user(); !ok || !isOwner(u) {
+		return &RightError{Right: access.RightOwner}
+	}
+	return nil
+}
+
+// RulesImpact is what a save of rules takes from people.
+type RulesImpact struct {
+	// Passkeys counts the passkeys that work now and stop working, since their
+	// relying party is another then.
+	Passkeys int
+	// LockedOut counts the enabled people who can sign in now and could not
+	// then, as UsableMethods counts their ways in.
+	LockedOut int
+}
+
+// RulesImpact counts what next would take from people, against the rules in
+// force, read through tx. It refuses nothing: a page shows the numbers before
+// the save, and CheckRules refuses what no save may do. Its errors are
+// CheckRules' for invalid rules, and the store's.
+func (s *Service) RulesImpact(ctx context.Context, tx Tx, next Rules) (RulesImpact, error) {
+	r, err := s.begin()
+	if err != nil {
+		return RulesImpact{}, err
+	}
+	if err = s.checkRules(next); err != nil {
+		return RulesImpact{}, err
+	}
+	users, err := tx.ListUsers(ctx)
+	if err != nil {
+		return RulesImpact{}, storeErr(err)
+	}
+	var out RulesImpact
+	now, then := stateOf(r), stateOf(operationRules(next.withDefaults()))
+	for i := range users {
+		if err := s.countImpact(ctx, tx, &out, &users[i], now, then); err != nil {
+			return RulesImpact{}, answer(err)
+		}
+	}
+	return out, nil
+}
+
+// countImpact adds what then takes from u, against now, to out.
+func (s *Service) countImpact(ctx context.Context, tx Tx, out *RulesImpact, u *access.User, now, then methodState) error {
+	if now.rpID != "" && now.rpID != then.rpID {
+		held, err := passkeysLeft(ctx, tx, u.ID, now.rpID, credential{})
+		if err != nil {
+			return err
+		}
+		out.Passkeys += held
+	}
+	if !u.Enabled {
+		return nil
+	}
+	was, err := s.signsIn(ctx, tx, now, u)
+	if err != nil || !was {
+		return err
+	}
+	is, err := s.signsIn(ctx, tx, then, u)
+	if err == nil && !is {
+		out.LockedOut++
+	}
+	return err
+}
+
+// signsIn reports whether u has a way in under st.
+func (s *Service) signsIn(ctx context.Context, tx Tx, st methodState, u *access.User) (bool, error) {
+	avail, err := s.signInAvailability(ctx, tx, st, u, credential{})
+	return access.CanDisableMethod("", avail), err
+}
