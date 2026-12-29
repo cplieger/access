@@ -59,23 +59,27 @@ func (s *Set) SetAddress(ctx context.Context, accounts *account.Service, to stri
 		return account.RulesImpact{}, err
 	}
 	var takes account.RulesImpact
-	err = db.Save(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error {
-		st, err := s.address.Change(ctx, tx, "server", func(v *Address) error { v.move(Origin(to)); return nil })
-		if err != nil {
-			return err
-		}
-		rules, err := s.rulesOf(st.Value)
-		if err != nil {
-			return err
-		}
-		if err := accounts.CheckRules(ctx, accessdb.In(tx), rules); err != nil {
-			return err
-		}
-		takes, err = accounts.RulesImpact(ctx, accessdb.In(tx), rules)
+	err = db.Save(ctx, func(ctx context.Context, tx *sqlitestore.Tx) (err error) {
+		takes, err = s.moveIn(ctx, tx, accounts, Origin(to))
 		return err
 	})
 	if err != nil {
 		return account.RulesImpact{}, err
 	}
 	return takes, nil
+}
+
+func (s *Set) moveIn(ctx context.Context, tx *sqlitestore.Tx, accounts *account.Service, to Origin) (account.RulesImpact, error) {
+	st, err := s.address.Change(ctx, tx, "server", func(v *Address) error { v.move(to); return nil })
+	if err != nil {
+		return account.RulesImpact{}, err
+	}
+	rules, err := s.rulesOf(st.Value)
+	if err != nil {
+		return account.RulesImpact{}, err
+	}
+	if err = accounts.CheckRules(ctx, accessdb.In(tx), rules); err != nil {
+		return account.RulesImpact{}, err
+	}
+	return accounts.RulesImpact(ctx, accessdb.In(tx), rules)
 }

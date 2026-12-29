@@ -125,7 +125,7 @@ func (w *world) setUpFrom(t *testing.T, from opened) {
 func (*world) client(from opened) account.Client {
 	host, _ := access.ParseOrigin("https://" + from.host)
 	page, _ := access.ParseOrigin(from.browser)
-	return account.Client{Host: from.host, Origin: host, OriginHeader: page, ClientAddr: access.ClientAddr{Secure: true}}
+	return account.Client{Host: from.host, Origin: host, OriginHeader: page, Secure: true}
 }
 
 // settle waits until what has been saved is what the app goes by.

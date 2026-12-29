@@ -136,7 +136,7 @@ func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 		return nil //nolint:nilerr // the section's own check has refused it at the field
 	}
 	in := accessdb.In(tx)
-	if err := c.accounts.CheckRules(ctx, in, rules); err != nil {
+	if err = c.accounts.CheckRules(ctx, in, rules); err != nil {
 		return err
 	}
 	takes, err := c.accounts.RulesImpact(ctx, in, rules)
@@ -182,7 +182,7 @@ func (calls) opened(ctx context.Context, f *settingsapi.Findings, old, now Addre
 type refusals struct{ *httpwire.Owner }
 
 func (o refusals) codes() []errcode.Code {
-	var out []errcode.Code
+	out := make([]errcode.Code, 0, len(o.Codes))
 	for _, c := range o.Codes {
 		out = append(out, c.Code)
 	}
