@@ -8,7 +8,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 A person changes what their API key may do without a new secret, and switches it off for a while ([Keys that manage people or keys](configuration.md#keys-that-manage-people-or-keys)).
 
-1. **Put it on the page of the keys.** `setKeyRights(id, {rights})`, `pauseKey(id)` and `resumeKey(id)` in the browser client, `authKeyRights`, `authKeyPause` and `authKeyResume` as routes. A `Policy` of your own decides a change of rights as `OpCreateOwnKey` and a resume as `OpRotateKey`. `KeyView.paused` says that a key was switched off, and `paused_above` that a key above it was.
+1. **Put it on the page of the keys.** `setKeyRights(id, {rights})`, `pauseKey(id)` and `resumeKey(id)` in the browser client, `authKeyRights`, `authKeyPause` and `authKeyResume` as routes. A `Policy` of your own decides a change of rights as `OpCreateOwnKey` and a resume as `OpRotateKey`. `KeyView.paused` says that a key was switched off, and `paused_above` that a key above it was. In `accesswire` the rows are `auth.apikeys.rights`, `auth.apikeys.pause` and `auth.apikeys.resume`: put each into `Mount` or `Skip`, or your app stops at the start.
 2. **Read `KeyStatePaused`** where your app asks `Service.KeyLive`. Keep what hangs on the key.
 3. **A store of your own:** `access.Key.Paused` and `PausedAbove` are new, `UpdateAPIKeyUse` writes both with the key's rights, and `TouchAPIKey` leaves a key alone that is off.
 
