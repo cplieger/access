@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/access/webauthn"
 	"github.com/cplieger/go/errcode"
 )
 
@@ -293,6 +294,42 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 		}
 	})}
 	out[scenarioKey{finishRoute, access.CodeAssertionFailed}] = scenario{opts: opts, arrange: finishWith(func([]byte) []byte { return []byte(`{}`) }, nil)}
+	// The relying party drops the page the sign-in began on and keeps its ID, so
+	// a passkey still proves the second step, and nothing can be enrolled there.
+	ruled := &atomic.Bool{}
+	passkeyOnly := flag(ruled, func(r *account.Rules) { r.RequireSecondFactor, r.HTTPSOrigin, r.DisableTOTP = true, testOrigin, true })
+	out[scenarioKey{finishRoute, access.CodeForbidden}] = scenario{opts: with(passkeys, passkeyOnly), arrange: func(t *testing.T, e *env) *http.Request {
+		const dropped = testOrigin + ":8443"
+		accepting := func(origins ...string) {
+			rp, err := webauthn.New(webauthn.RPConfig{ID: testRPID, DisplayName: "Example", Origins: origins})
+			if err != nil {
+				t.Fatalf("webauthn.New: %v", err)
+			}
+			e.rp.Store(rp)
+		}
+		accepting(testOrigin, dropped)
+		e.createUser(t, "alice@home", userRights)
+		dev := e.enrol(t, "alice@home")
+		ruled.Store(true)
+		temporary, err := e.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), e.user(t, "alice@home").ID, account.TemporaryPasswordOptions{})
+		if err != nil {
+			t.Fatalf("SetTemporaryPassword: %v", err)
+		}
+		page, err := access.ParseOrigin(dropped)
+		if err != nil {
+			t.Fatalf("ParseOrigin: %v", err)
+		}
+		begun, err := e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID + ":8443", Origin: page}, account.Credentials{Username: "alice@home", Password: temporary.Password})
+		if err != nil || begun.Pending == nil {
+			t.Fatalf("PasswordLogin with the temporary password = %+v, %v; want a second step", begun, err)
+		}
+		accepting(testOrigin)
+		pc, err := e.svc.SecondFactorPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, begun.Pending.Ticket)
+		if err != nil {
+			t.Fatalf("SecondFactorPasskeyBegin: %v", err)
+		}
+		return finish(e.route(t, finishRoute), pc.ID, dev.Assert(pc.Options))
+	}}
 }
 
 func addStepUpCodeScenarios(out map[scenarioKey]scenario) {

@@ -638,6 +638,13 @@
         "open": false
       },
       {
+        "code": "auth_forbidden",
+        "reasons": [
+          "no_usable_method"
+        ],
+        "open": false
+      },
+      {
         "code": "rate_limited",
         "reasons": [
           ""

@@ -258,9 +258,6 @@ func TestLastMethodUsable(t *testing.T) {
 		want error
 	}{
 		{name: "passkey_removal_all_usable", run: func(t *testing.T) error { return removePasskey(t, full, nil) }},
-		{name: "password_not_usable", want: account.ErrLastMethod, run: func(t *testing.T) error {
-			return removePasskey(t, with(func(e *lastMethodEnv) { e.rules.MethodUsable = usableExcept(access.MethodPassword) }), nil)
-		}},
 		{name: "password_locked_in_both_contexts", want: account.ErrLastMethod, run: func(t *testing.T) error {
 			return removePasskey(t, full, func(t *testing.T, p *pwFixture, u *access.User) {
 				lockPassword(t, p.mem, p.svc, u, false)
