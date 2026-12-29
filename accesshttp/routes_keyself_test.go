@@ -2,6 +2,7 @@ package accesshttp
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -26,8 +27,10 @@ func TestKeySelf(t *testing.T) {
 		one := e.mintKey(t, "root@home", account.NewKey{Label: "backup", Rights: []string{"read"}, ExpiresIn: 72 * time.Hour})
 		for _, k := range []account.CreatedKey{all, one} {
 			got := ask(t, e, k.Plaintext)
-			if got.ID != Number(k.Key.ID) || got.Label != k.Key.Label || len(got.Rights) != len(k.Key.Rights) || !got.ExpiresAt.Equal(k.Key.ExpiresAt) || got.ExpiresAt.IsZero() != (k.Key.ID == all.Key.ID) {
-				t.Errorf("%s gets %+v, want its own entry %+v", k.Key.Label, got, k.Key)
+			want := keyView(&k.Key, k.Key.Rights, "", time.Now())
+			want.LastUsedAt = got.LastUsedAt // this request's
+			if jsonBody(t, got) != jsonBody(t, want) || got.LastUsedAt.IsZero() {
+				t.Errorf("%s gets %+v, want its own entry %+v", k.Key.Label, got, want)
 			}
 		}
 	})
@@ -42,10 +45,9 @@ func TestKeySelf(t *testing.T) {
 		if err := e.mem.UpdateUser(t.Context(), u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
-		for _, r := range ask(t, e, k.Plaintext).Rights {
-			if r.Counts != (r.Name == "read") {
-				t.Errorf("right %s counts %t; its user has read alone", r.Name, r.Counts)
-			}
+		want := []RightView{{Name: "read", Counts: true}, {Name: access.RightUsers}}
+		if got := ask(t, e, k.Plaintext).Rights; !slices.Equal(got, want) {
+			t.Errorf("rights %+v, want %+v: its user has read alone", got, want)
 		}
 	})
 	t.Run("the_old_secret_after_a_rotation", func(t *testing.T) {
@@ -57,11 +59,11 @@ func TestKeySelf(t *testing.T) {
 		if err != nil {
 			t.Fatalf("RotateAPIKey: %v", err)
 		}
-		if got := ask(t, e, old.Plaintext); got.ID != Number(old.Key.ID) || got.PreviousUntil.IsZero() {
-			t.Errorf("the old secret gets %+v, want the end of its overlap", got)
+		if got := ask(t, e, old.Plaintext); got.ID != Number(old.Key.ID) || !got.PreviousUntil.Equal(rotated.Key.PreviousUntil) {
+			t.Errorf("the old secret gets %+v, want the end of its overlap, %v", got, rotated.Key.PreviousUntil)
 		}
-		if got := ask(t, e, rotated.Plaintext); got.ID != Number(old.Key.ID) {
-			t.Errorf("the new secret gets key %d, want %d", got.ID, old.Key.ID)
+		if got := ask(t, e, rotated.Plaintext); got.ID != Number(old.Key.ID) || !got.PreviousUntil.IsZero() {
+			t.Errorf("the new secret gets %+v, want key %d and no overlap left", got, old.Key.ID)
 		}
 		e.requireRefused(t, do(e.route(t, "authKeySelf"), withBearer(e.at(t, "authKeySelf", "", ""), old.Plaintext)), access.CodeKeyInvalid)
 	})
