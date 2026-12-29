@@ -284,22 +284,6 @@ func TestSetCredentialPassword(t *testing.T) {
 		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret("tree bird fish wolf"))
 		requireCredentialSet(t, f, out, err, alice.ID)
 	})
-	// A ticket whose Methods lack password
-	// answers ErrPasswordLoginDisabled, writes nothing and keeps the ticket.
-	t.Run("password_login_off", func(t *testing.T) {
-		t.Parallel()
-		f := newSF(t, account.Rules{DisablePasswordLogin: true}, pwOptions{})
-		alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPasskey)
-		if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword)); !errors.Is(err, account.ErrPasswordLoginDisabled) {
-			t.Fatalf("SetCredentialPassword = %v, want ErrPasswordLoginDisabled", err)
-		}
-		if u := storedUser(t, f.mem, alice.ID); !u.PasswordHash.IsZero() {
-			t.Error("a refused set-password wrote a password")
-		}
-		if _, ok := account.TicketOf(f.svc, ticket); !ok {
-			t.Error("the refusal dropped the ticket")
-		}
-	})
 	// A password-minted ticket is not a NextSetCredential one.
 	t.Run("other_ticket", func(t *testing.T) {
 		t.Parallel()
@@ -508,15 +492,11 @@ func TestSetCredentialPasskey(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		r    account.Rules
-	}{{"rule_off", account.Rules{}}, {"rule_on", account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}}, {"password_login_off", account.Rules{DisablePasswordLogin: true}}} {
+	}{{"rule_off", account.Rules{}}, {"rule_on", account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}}} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, tc.r, pwOptions{})
-			methods := []access.Method{access.MethodPassword, access.MethodPasskey}
-			if tc.r.DisablePasswordLogin {
-				methods = methods[1:]
-			}
-			alice, _, ticket := setCredentialTicket(t, f, localClient, methods...)
+			alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 			set, err := setPasskey(t, f, localClient, ticket, accesstest.NewPasskeyDevice(t))
 			if err != nil {
 				t.Fatalf("SetCredentialPasskeyFinish = %v", err)

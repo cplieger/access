@@ -26,7 +26,7 @@ func TestMeLocks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Me = %v", err)
 	}
-	want := account.Methods{HasPassword: true, PasswordLogin: true, StepUp: []access.Method{access.MethodPassword}, PasskeysAvailable: true}
+	want := account.Methods{HasPassword: true, StepUp: []access.Method{access.MethodPassword}, PasskeysAvailable: true}
 	if !methodsEqual(me.Methods, want) || me.CanLinkOIDC || me.User == nil || me.User.ID != u.ID {
 		t.Errorf("Me with no lock = %+v, want alice with a password, no passkey, no lock", me)
 	}
@@ -128,19 +128,6 @@ func TestMeMethods(t *testing.T) {
 			t.Errorf("Me from a page the relying party refuses = %+v, %v; want passkeys unavailable, as a passkey begin there is refused", m.Methods, err)
 		}
 	})
-}
-
-func TestMePasswordLoginDisabled(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, options{rules: func() account.Rules { return account.Rules{DisablePasswordLogin: true} }})
-	u := mustUser(t, f.mem, "alice@home", userRights)
-	me, err := f.svc.Me(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()))
-	if err != nil {
-		t.Fatalf("Me = %v", err)
-	}
-	if me.Methods.PasswordLogin || me.Methods.HasPassword {
-		t.Errorf("Me.Methods = %+v, want PasswordLogin false under DisablePasswordLogin and no password", me.Methods)
-	}
 }
 
 func TestMeRefuses(t *testing.T) {

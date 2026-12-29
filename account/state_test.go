@@ -14,11 +14,10 @@ import (
 
 // stateConfig is what a State fixture offers.
 type stateConfig struct {
-	noPassword bool // Rules.DisablePasswordLogin
-	passkeys   bool
-	oidc       bool
-	setupDone  bool // a user exists
-	rule       bool // Rules.RequireSecondFactor
+	passkeys  bool
+	oidc      bool
+	setupDone bool // a user exists
+	rule      bool // Rules.RequireSecondFactor
 	// rp is the relying party when passkeys is set; nil is newRP's.
 	rp *webauthn.RelyingParty
 }
@@ -26,7 +25,7 @@ type stateConfig struct {
 func stateFixture(t *testing.T, sc stateConfig) *fixture {
 	t.Helper()
 	o := options{rules: func() account.Rules {
-		return account.Rules{DisablePasswordLogin: sc.noPassword, HTTPSOrigin: testHTTPSOrigin, RequireSecondFactor: sc.rule}
+		return account.Rules{HTTPSOrigin: testHTTPSOrigin, RequireSecondFactor: sc.rule}
 	}}
 	rp := sc.rp
 	if rp == nil {
@@ -80,11 +79,11 @@ func TestStateTransport(t *testing.T) {
 	}{
 		"secure": {
 			config: everything, client: secure,
-			want: account.State{SetupRequired: true, SetupTokenRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true},
+			want: account.State{SetupRequired: true, SetupTokenRequired: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true},
 		},
 		"secure_rule": {
 			config: stateConfig{passkeys: true, rule: true}, client: secure,
-			want: account.State{SetupRequired: true, SetupTokenRequired: true, PasswordLogin: true, Passkeys: true, Secure: true},
+			want: account.State{SetupRequired: true, SetupTokenRequired: true, Passkeys: true, Secure: true},
 		},
 		"plain_setup_required": {
 			config: everything, client: plain,
@@ -96,14 +95,6 @@ func TestStateTransport(t *testing.T) {
 				HTTPSRequired: []account.HTTPSFeature{account.HTTPSPassword, account.HTTPSOIDC}, HTTPSOrigin: testHTTPSOrigin,
 				OIDCProvider: "Authelia",
 			},
-		},
-		"plain_password_off": {
-			config: stateConfig{setupDone: true, noPassword: true, passkeys: true}, client: plain,
-			want: account.State{HTTPSRequired: []account.HTTPSFeature{account.HTTPSPasskeys}, HTTPSOrigin: testHTTPSOrigin},
-		},
-		"plain_setup_password_off": {
-			config: stateConfig{noPassword: true}, client: plain,
-			want: account.State{SetupRequired: true, SetupTokenRequired: true, HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup}, HTTPSOrigin: testHTTPSOrigin},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

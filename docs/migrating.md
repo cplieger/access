@@ -4,6 +4,13 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The switch that turned passwords off is gone
+
+1. **Take `Rules.DisablePasswordLogin` out of your code and your settings.** `CheckRules` refused it already, since no owner could then get in while the login service is down. To send everybody but the owners through the login service, use the mode `SSOOnly`.
+2. **`password_login` is gone** from `authState` and `authMe`, with `account.State.PasswordLogin` and `Methods.PasswordLogin`. Over HTTPS a page always shows the password form. Over plain HTTP `https_required` lists `password`, as before.
+3. **`account.ErrPasswordLoginDisabled` and the code `auth_password_login_disabled` are gone.** An app whose own `Admit` answered that code declares one of its own in `AdmitCodes`.
+4. **A password manager finds your change-password page** (`/.well-known/change-password`) whenever `Pages.ChangePassword` is set.
+
 ## An API key can ask about itself
 
 1. **`GET {Prefix}/apikeys/self`** (`authKeySelf`, `account.Service.KeySelf`) answers an API key its own entry: what it may do and when it ends ([What a key can ask about itself](configuration.md#what-a-key-can-ask-about-itself)). Mount it, or leave it out with `Handler.Without("authKeySelf")`. In `accesswire` put its row, `auth.apikeys.self`, into `Mount` or `Skip`, or your app stops at the start.

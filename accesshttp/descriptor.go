@@ -297,7 +297,8 @@ const (
 	auditStepUp       = "stepup"
 	auditRegister     = "register"
 	routeOIDCCallback = "authOIDCCallback"
-	opWellKnown       = "WellKnown" // the two well-known routes' shared opAnswers key; no account operation
+	opWellKnown       = "WellKnown"      // the passkey document's opAnswers key; no account operation
+	opChangePassword  = "ChangePassword" // the change-password redirect's, which asks account nothing
 )
 
 func typeOf[T any]() reflect.Type { return reflect.TypeFor[T]() }
@@ -385,7 +386,7 @@ var specs = []routeSpec{
 	{name: "authAdminInviteRevoke", method: http.MethodDelete, path: "/invites/{id}", doc: "Withdraws one live invite, by its listed ID.", success: http.StatusNoContent, class: ClassRecentOrKeyRight, right: access.RightUsers, pathID: pathInvite, op: "RevokeInvite", serve: serveAdminInviteRevoke, resend: ResendConverging},
 	{name: "authAdminTokens", method: http.MethodGet, path: "/tokens", doc: "Lists the unspent one-time tokens, such as invites.", success: http.StatusOK, class: ClassKeyRight, right: access.RightUsers, response: typeOf[TokenView](), array: true, op: "Tokens", serve: serveAdminTokens},
 	{name: "authAdminSecurityLog", method: http.MethodGet, path: "/security-log", doc: "Answers a page of the security log.", success: http.StatusOK, class: ClassKeyRight, right: access.RightUsers, query: typeOf[AdminSecurityLogQuery](), response: typeOf[SecurityLogView](), op: "SecurityLog", serve: serveAdminSecurityLog},
-	{name: "authWellKnownChangePassword", method: http.MethodGet, path: "/.well-known/change-password", doc: "Redirects a password manager to the app's change-password page while password sign-in works.", success: http.StatusFound, wellKnown: true, class: ClassPublic, redirect: true, op: opWellKnown, serve: serveWellKnownChangePassword},
+	{name: "authWellKnownChangePassword", method: http.MethodGet, path: "/.well-known/change-password", doc: "Redirects a password manager to the app's change-password page.", success: http.StatusFound, wellKnown: true, class: ClassPublic, redirect: true, op: opChangePassword, serve: serveWellKnownChangePassword},
 	{name: "authWellKnownPasskeyEndpoints", method: http.MethodGet, path: "/.well-known/passkey-endpoints", doc: "Answers a credential manager the app's passkey pages and the algorithms a registration offers while passkeys work.", success: http.StatusOK, wellKnown: true, class: ClassPublic, response: typeOf[PasskeyEndpointsResponse](), op: opWellKnown, serve: serveWellKnownPasskeyEndpoints},
 }
 
@@ -431,8 +432,9 @@ var oidcOffReasons = []string{"", ReasonOIDCMultiFactorUnset}
 // the transport add theirs. An operation that rereads its caller's session
 // or user answers ErrSessionGone, which maps to CodeSessionExpired.
 var opAnswers = map[string]answers{
-	"State":     none(access.CodeAccountsUnavailable),
-	opWellKnown: none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound),
+	"State":          none(access.CodeAccountsUnavailable),
+	opWellKnown:      none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound),
+	opChangePassword: none(access.CodeHTTPSRequired, access.CodeNotFound),
 	"SetupWithPassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeBreachCheckUnavailable, access.CodeSetupComplete, access.CodeSetupTokenRequired, access.CodeTokenInvalid).
 		open(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodeUsernameInvalid, usernameReasons...).
@@ -442,13 +444,11 @@ var opAnswers = map[string]answers{
 		with(access.CodeUsernameInvalid, account.ReasonEmpty, account.ReasonDisallowedCharacter, account.ReasonTooLong).
 		with(access.CodeSecondFactorRequired, "", ReasonEnrolNeedsKnownDevice),
 	"SignInWithCode": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled).
-		with(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodeInvalidBody, "").
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked),
 	"SecondFactorPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable).
 		with(access.CodeOriginRefused, originReasons...),
-	"SecondFactorPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed).
-		with(access.CodeForbidden, ReasonNoUsableMethod),
+	"SecondFactorPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed),
 	"SignInWithRecoveryCode": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeTokenInvalid).
 		with(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodeInvalidBody, "").

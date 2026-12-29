@@ -3,9 +3,6 @@ package accesshttp
 import (
 	"errors"
 	"strings"
-
-	"github.com/cplieger/access"
-	"github.com/cplieger/access/account"
 )
 
 // errNoDocument answers a .well-known route with nothing to serve.
@@ -15,24 +12,11 @@ var errNoDocument = errors.New("accesshttp: no document at this well-known path"
 // 302 (W3C Change Password URL §3), never serving the page itself
 // (RFC 8615 §1.1).
 func serveWellKnownChangePassword(h *Handler, c *call) error {
-	states, err := h.acct.MethodReadiness(c.r.Context())
-	if err != nil {
-		return err
-	}
-	if h.pages.ChangePassword == "" || !ready(states, access.MethodPassword) {
+	if h.pages.ChangePassword == "" {
 		return errNoDocument
 	}
 	c.redirect(h.pages.ChangePassword)
 	return nil
-}
-
-func ready(states []account.MethodReady, m access.Method) bool {
-	for _, s := range states {
-		if s.Method == m {
-			return s.State == account.ReadyStateReady
-		}
-	}
-	return false
 }
 
 // serveWellKnownPasskeyEndpoints answers the document only at the relying

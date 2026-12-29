@@ -213,7 +213,6 @@ func publicScenarios() map[scenarioKey]scenario {
 	}
 	return map[scenarioKey]scenario{
 		{"authState", access.CodeAccountsUnavailable}:                     shut("authState", ""),
-		{"authWellKnownChangePassword", access.CodeAccountsUnavailable}:   shut("authWellKnownChangePassword", ""),
 		{"authWellKnownPasskeyEndpoints", access.CodeAccountsUnavailable}: shut("authWellKnownPasskeyEndpoints", ""),
 		{"authWellKnownChangePassword", access.CodeNotFound}: {arrange: func(t *testing.T, e *env) *http.Request {
 			return e.post(t, "authWellKnownChangePassword", "")

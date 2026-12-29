@@ -92,7 +92,7 @@ func goldenUser() UserView {
 func goldenMethods() MethodsView {
 	return MethodsView{
 		Locks:    []MethodLockView{{Method: access.MethodPassword, Untrusted: true, Trusted: true}},
-		Password: true, PasskeyCount: 1, OIDCLinked: true, OIDCAvailable: true, PasskeysAvailable: true, PasswordLogin: true,
+		Password: true, PasskeyCount: 1, OIDCLinked: true, OIDCAvailable: true, PasskeysAvailable: true,
 		SecondFactorHeld: true, RecoveryCode: true,
 		StepUp: []access.Method{access.MethodPassword, access.MethodPasskey, access.MethodOIDC, access.MethodTOTP},
 		TOTP:   TOTPView{Since: goldenTime, Enrolled: true, Usable: true, Removable: true},
@@ -168,7 +168,7 @@ func fixtures() []fixture {
 		{name: "InviteRequest", request: true, value: InviteRequest{Username: "carol@home", Rights: plainRights, Hours: 72}},
 
 		{name: "StateResponse", value: StateResponse{
-			SetupRequired: true, SetupTokenRequired: true, PasswordLogin: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true,
+			SetupRequired: true, SetupTokenRequired: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true,
 			HTTPSRequired: []account.HTTPSFeature{account.HTTPSPasskeys, account.HTTPSOIDC}, HTTPSOrigin: "https://app.example.com",
 			SSO: account.SSONameForLinked, TOTP: true, Registration: account.RegistrationNameApproval,
 			PasswordLength: PasswordLengthView{Min: 15, Max: 128},

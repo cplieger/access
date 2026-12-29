@@ -298,25 +298,6 @@ func TestStepUpLockedRefusedBeforeLimiter(t *testing.T) {
 	}
 }
 
-func TestStepUpPasswordLoginDisabled(t *testing.T) {
-	t.Parallel()
-	p := newPW(t, pwOptions{rules: func() account.Rules { return account.Rules{DisablePasswordLogin: true} }})
-	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
-	pr, token := p.signedInVia(t, u, access.MethodPasskey)
-	if _, err := p.stepUp(t.Context(), localClient, pr, goodPassword); !errors.Is(err, account.ErrPasswordLoginDisabled) {
-		t.Errorf("StepUpPassword with password sign-in disabled = %v, want ErrPasswordLoginDisabled", err)
-	}
-	if n := p.counted.reserved.Load(); n != 0 {
-		t.Errorf("the refused step-up reserved %d permits, want none", n)
-	}
-	if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
-		t.Error("the refused step-up wrote a failure record")
-	}
-	if again, err := p.authenticate(t.Context(), token); err != nil || again.Method != access.MethodPasskey {
-		t.Errorf("session after the refused step-up = %+v, %v; want it unchanged", again, err)
-	}
-}
-
 func TestStepUpCountsWhileAllowanceSpent(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{edit: noTick})

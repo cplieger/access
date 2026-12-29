@@ -61,7 +61,6 @@ var accountSentinels = []struct {
 	{name: "key_label_taken", err: account.ErrKeyLabelTaken, code: access.CodeKeyLabelTaken},
 	{name: "password_rejected", err: &access.PasswordError{Reason: access.PasswordCommon}, code: access.CodePasswordRejected},
 	{name: "breach_unavailable", err: account.ErrBreachCheckUnavailable, code: access.CodeBreachCheckUnavailable},
-	{name: "password_login_disabled", err: account.ErrPasswordLoginDisabled, code: access.CodePasswordLoginDisabled},
 	{name: "setup_complete", err: account.ErrSetupComplete, code: access.CodeSetupComplete},
 	{name: "setup_token_required", err: account.ErrSetupTokenRequired, code: access.CodeSetupTokenRequired},
 	{name: "token_invalid", err: access.ErrTokenInvalid, code: access.CodeTokenInvalid},
@@ -321,6 +320,13 @@ func (c *census) boundaryCases(t *testing.T, rt Route) []boundaryCase {
 		}
 	}
 	pass := c.passing(t, rt)
+	if rt.Class == ClassPublic && !s.plainOK { // any other class meets it as a census fault
+		add("plain", access.CodeHTTPSRequired, func() *http.Request {
+			r := as(pass, path, body)
+			r.TLS = nil
+			return r
+		})
+	}
 	add("wrong_method", access.CodeMethodNotAllowed, func() *http.Request {
 		r := as(pass, path, body)
 		r.Method = http.MethodPatch

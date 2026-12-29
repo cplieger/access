@@ -11,7 +11,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 // issueTemp issues u a temporary password as a and returns its shown form.
@@ -170,45 +169,6 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 		pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
 		if rec, found := record(t, f.mem, f.svc, "alice@home", false); found {
 			t.Errorf("the password record = %+v after a correct temporary password, want none", rec)
-		}
-	})
-	// Only a live temporary password is
-	// verified, and its NextSetCredential lists passkey only.
-	t.Run("password_login_off", func(t *testing.T) {
-		t.Parallel()
-		f, _, secret := setup(t, account.Rules{DisablePasswordLogin: true}, nil)
-		out, err := f.step1(t.Context(), localClient, "alice@home", secret)
-		pending(t, out, err, account.NextSetCredential, access.MethodPasskey)
-	})
-	// Under DisablePasswordLogin an old password typed on the form
-	// answers invalid credentials, never password_login_disabled.
-	t.Run("password_login_off_old_password", func(t *testing.T) {
-		t.Parallel()
-		f := newSF(t, account.Rules{DisablePasswordLogin: true}, pwOptions{})
-		passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
-		_, err := f.step1(t.Context(), localClient, "bob@home", goodPassword)
-		if !errors.Is(err, account.ErrInvalidCredentials) || errors.Is(err, account.ErrPasswordLoginDisabled) {
-			t.Errorf("a password under DisablePasswordLogin = %v, want ErrInvalidCredentials", err)
-		}
-		_, err = f.step1(t.Context(), localClient, "nobody", goodPassword)
-		if !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Errorf("an unknown name under DisablePasswordLogin = %v, want ErrInvalidCredentials", err)
-		}
-	})
-	// With no relying party published, a temporary password issued before
-	// DisablePasswordLogin came on answers no_usable_method with its record
-	// live.
-	t.Run("no_relying_party_password_login_off", func(t *testing.T) {
-		t.Parallel()
-		f, alice, secret := setup(t, account.Rules{}, func(c *account.Config) {
-			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return nil })
-		})
-		f.set(account.Rules{DisablePasswordLogin: true})
-		if _, err := f.step1(t.Context(), localClient, "alice@home", secret); !errors.Is(err, account.ErrNoUsableMethod) {
-			t.Errorf("step 1 = %v, want ErrNoUsableMethod", err)
-		}
-		if _, found := tempRecord(t, f.mem, alice.ID); !found {
-			t.Error("a secure no_usable_method deleted the record")
 		}
 	})
 	// Under the rule with DisableTOTP on and passkeys refused since the

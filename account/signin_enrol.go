@@ -491,7 +491,7 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 	if err != nil {
 		return EnrolmentResult{}, err // before the take: a plain retry keeps the ceremony for its secure one
 	}
-	cer, entry, found, release, err := s.ceremonyTicket(ctx, &r, ceremonyID, purposeEnrolPasskey)
+	cer, entry, found, release, err := s.ceremonyTicket(ctx, ceremonyID, purposeEnrolPasskey)
 	defer release()
 	switch {
 	case err != nil:

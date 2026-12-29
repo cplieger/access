@@ -45,7 +45,7 @@ func (s *Service) ticketUnder(ctx context.Context, ticket access.Secret) (entry 
 // A ceremony gone, expired or of another purpose at the peek, or gone at the
 // take after the wait, is access.ErrCeremonyInvalid; a ctx that ends while
 // it waits leaves the ceremony.
-func (s *Service) ceremonyTicket(ctx context.Context, r *opRules, ceremonyID string, purpose pendingPurpose) (cer, entry pending, found bool, release func(), err error) {
+func (s *Service) ceremonyTicket(ctx context.Context, ceremonyID string, purpose pendingPurpose) (cer, entry pending, found bool, release func(), err error) {
 	if cer, found = s.pending.peek(ceremonyID, purpose, s.now()); !found {
 		return pending{}, pending{}, false, func() {}, access.ErrCeremonyInvalid
 	}
@@ -347,7 +347,7 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 	if err != nil {
 		return LoginResult{}, err // before the take: a plain retry keeps the ceremony for its secure one
 	}
-	cer, entry, found, release, err := s.ceremonyTicket(ctx, &r, ceremonyID, purposeSecondFactor)
+	cer, entry, found, release, err := s.ceremonyTicket(ctx, ceremonyID, purposeSecondFactor)
 	defer release()
 	switch {
 	case err != nil:

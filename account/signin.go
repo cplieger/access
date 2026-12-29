@@ -198,10 +198,10 @@ func (s *Service) methodsWhere(ctx context.Context, tx Tx, r opRules, u *access.
 // whether a second factor may be enrolled and passkeys whether passkeys are
 // offered.
 func settable(r Rules, u *access.User, canEnrol, passkeys bool) []access.Method {
-	var set []access.Method
-	if !r.RequireSecondFactor || canEnrol {
-		set = append(set, access.MethodPassword)
+	if r.RequireSecondFactor && !canEnrol {
+		return nil
 	}
+	set := []access.Method{access.MethodPassword}
 	if passkeys && !isOwner(u) {
 		set = append(set, access.MethodPasskey)
 	}

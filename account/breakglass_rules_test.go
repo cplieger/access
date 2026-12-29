@@ -28,7 +28,6 @@ func ruled(edits ...func(*account.Rules)) account.Rules {
 	return r
 }
 
-func offPassword(r *account.Rules) { r.DisablePasswordLogin = true }
 func onRule(r *account.Rules)      { r.RequireSecondFactor = true }
 func offTOTP(r *account.Rules)     { r.DisableTOTP = true }
 func capSessions(r *account.Rules) { r.MaxSessionsPerUser = 3 }
@@ -39,10 +38,10 @@ var unwiredTOTP = pwOptions{edit: func(c *account.Config) { c.TOTP = account.TOT
 // TestCheckRulesRefusesRulesWithNoPath checks the standard's rule 1.4
 // ("every owner MUST keep an enabled local password with TOTP or a saved
 // recovery code"; "TOTP MUST be wired in every app") at a save: rules no
-// owner could hold the path under are refused, an owner or none, on
-// DisablePasswordLogin, or RequireSecondFactor with TOTP off (DisableTOTP)
-// or unwired (RequireSecondFactor); of two, the one the save turns on,
-// else DisablePasswordLogin, then DisableTOTP.
+// owner could hold the path under are refused, an owner or none:
+// RequireSecondFactor with TOTP off (DisableTOTP) or unwired
+// (RequireSecondFactor); of the two, the one the save turns on, else
+// DisableTOTP.
 func TestCheckRulesRefusesRulesWithNoPath(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -52,14 +51,11 @@ func TestCheckRulesRefusesRulesWithNoPath(t *testing.T) {
 		owner     bool // a passkey-only owner is stored
 		want      string
 	}{
-		{name: "password_off_saved_again", cur: ruled(offPassword), next: ruled(offPassword, capSessions), owner: true, want: "DisablePasswordLogin"},
-		{name: "password_off_no_owner", cur: ruled(), next: ruled(offPassword), want: "DisablePasswordLogin"},
 		{name: "totp_off_saved_again", cur: ruled(onRule, offTOTP), next: ruled(onRule, offTOTP, capSessions), owner: true, want: "DisableTOTP"},
 		{name: "totp_unwired_saved_again", cur: ruled(onRule), next: ruled(onRule, capSessions), o: unwiredTOTP, owner: true, want: "RequireSecondFactor"},
 		{name: "rule_and_totp_off_turned_on", cur: ruled(), next: ruled(onRule, offTOTP), want: "RequireSecondFactor"},
-		{name: "password_off_turned_on_under_totp_off", cur: ruled(onRule, offTOTP), next: ruled(onRule, offTOTP, offPassword), want: "DisablePasswordLogin"},
-		{name: "totp_off_turned_on_under_password_off", cur: ruled(onRule, offPassword), next: ruled(onRule, offPassword, offTOTP), want: "DisableTOTP"},
-		{name: "both_legs_saved_again", cur: ruled(onRule, offTOTP, offPassword), next: ruled(onRule, offTOTP, offPassword, capSessions), want: "DisablePasswordLogin"},
+		{name: "totp_off_turned_on", cur: ruled(onRule), next: ruled(onRule, offTOTP), want: "DisableTOTP"},
+		{name: "rule_turned_on_under_totp_off", cur: ruled(offTOTP), next: ruled(onRule, offTOTP), want: "RequireSecondFactor"},
 		{name: "rule_on_with_totp", cur: ruled(), next: ruled(onRule)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -111,7 +107,6 @@ func TestNewLogsRulesWithNoPath(t *testing.T) {
 		o    pwOptions
 		want []string
 	}{
-		{name: "password_off", r: ruled(offPassword), want: []string{"DisablePasswordLogin"}},
 		{name: "totp_off", r: ruled(onRule, offTOTP), want: []string{"DisableTOTP"}},
 		{name: "totp_unwired", r: ruled(onRule), o: unwiredTOTP, want: []string{"RequireSecondFactor"}},
 		{name: "a_path", r: ruled(onRule)},
@@ -138,14 +133,14 @@ func TestRemediationNamesTheRulesFix(t *testing.T) {
 		f := newSF(t, ruled(), pwOptions{edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
 		admin := storeHolding(t, f, "a", false, access.MethodPasskey).u
 		issues := remediationErrors(f.logs, admin.ID)
-		f.set(ruled(offPassword))
+		f.set(ruled(onRule, offTOTP))
 		if _, err := restart(t, f.fixture); err != nil {
 			t.Fatalf("New = %v", err)
 		}
 		if n := remediationErrors(f.logs, admin.ID) - issues; n != 0 {
 			t.Errorf("ERRORs naming a temporary password = %d, want 0", n)
 		}
-		if n := rulesFixErrors(f, "the owner lacks", admin.ID, "DisablePasswordLogin"); n != 1 {
+		if n := rulesFixErrors(f, "the owner lacks", admin.ID, "DisableTOTP"); n != 1 {
 			t.Errorf("ERRORs naming the rules fix = %d, want 1", n)
 		}
 	})
@@ -187,10 +182,8 @@ func rulesFixErrors(f *sfFixture, what string, userID int64, field string) int {
 
 // TestTemporaryPasswordLeadsSomewhere: an issue clears the account, so one
 // whose next step could offer no method is refused with nothing written: for
-// an owner while password sign-in is off, since a passkey never replaces an
-// owner's credential, and for anyone where passkeys are off too or the
-// second-factor rule leaves nothing to enrol. A disabled owner is judged as
-// the owner it is once enabled.
+// anyone where the second-factor rule leaves nothing to enrol. A disabled owner
+// is judged as the owner it is once enabled.
 func TestTemporaryPasswordLeadsSomewhere(t *testing.T) {
 	t.Parallel()
 	const kept = "$argon2id$kept"
@@ -202,11 +195,9 @@ func TestTemporaryPasswordLeadsSomewhere(t *testing.T) {
 		refused         bool
 	}{
 		{name: "owner@home", r: ruled(), owner: true},
-		{name: "owner_password_off", r: ruled(offPassword), owner: true, refused: true},
-		{name: "disabled_owner_password_off", r: ruled(offPassword), owner: true, disabled: true, refused: true},
+		{name: "owner_rule_on_nothing_to_enrol", r: ruled(onRule, offTOTP, noPasskeys), owner: true, refused: true},
+		{name: "disabled_owner_nothing_to_enrol", r: ruled(onRule, offTOTP, noPasskeys), owner: true, disabled: true, refused: true},
 		{name: "owner_rule_on", r: ruled(onRule), owner: true},
-		{name: "user_password_off", r: ruled(offPassword)},
-		{name: "user_password_and_passkeys_off", r: ruled(offPassword, noPasskeys), refused: true},
 		{name: "user_rule_on_nothing_to_enrol", r: ruled(onRule, offTOTP, noPasskeys), refused: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -269,7 +260,6 @@ func TestTemporaryPasswordAsThePath(t *testing.T) {
 	}{
 		{name: "live", r: ruled(), holds: true},
 		{name: "rule_on", r: ruled(onRule), holds: true},
-		{name: "password_off", r: ruled(offPassword)},
 		{name: "rule_on_totp_off", r: ruled(onRule, offTOTP)},
 		{name: "locked_in_one_context", r: ruled(), locked: []bool{false}, holds: true},
 		{name: "locked_in_both", r: ruled(), locked: []bool{false, true}},
@@ -368,7 +358,7 @@ func TestLinkedDisabledOwnerIsHelped(t *testing.T) {
 // nothing is refused, and the link stays.
 func TestRelinkThatLeadsNowhere(t *testing.T) {
 	t.Parallel()
-	f := newSF(t, ruled(offPassword), pwOptions{})
+	f := newSF(t, ruled(onRule, offTOTP, noPasskeys), pwOptions{})
 	mustOwner(t, f.mem, "root@home")
 	ann := mustOwner(t, f.mem, "ann@home")
 	id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "ann@home"}
@@ -382,11 +372,11 @@ func TestRelinkThatLeadsNowhere(t *testing.T) {
 }
 
 // TestIssueJudgesAfterItsRevocations: an app that offers a passkey only
-// beside one the user holds leaves nothing once the issue revoked the
-// passkeys, with password sign-in off.
+// beside one the user holds leaves nothing to enrol once the issue revoked the
+// passkeys, under the second-factor rule without authenticator apps.
 func TestIssueJudgesAfterItsRevocations(t *testing.T) {
 	t.Parallel()
-	r := ruled(offPassword, func(r *account.Rules) {
+	r := ruled(onRule, offTOTP, func(r *account.Rules) {
 		r.MethodUsable = func(ctx context.Context, tx account.Tx, u *access.User, m access.Method) bool {
 			held, err := tx.PasskeysByUserID(ctx, u.ID)
 			return m != access.MethodPasskey || err == nil && len(held) > 0

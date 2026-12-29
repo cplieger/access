@@ -258,7 +258,6 @@ func TestMethodsSecondFactorHeld(t *testing.T) {
 		{name: "totp_disabled", rules: account.Rules{DisableTOTP: true}, totp: true, passwordStep: true},
 		{name: "passkey_rule_off", passkey: true, passwordStep: true},
 		{name: "passkey_rule_on", rules: account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, passkey: true, held: true},
-		{name: "password_login_off", rules: account.Rules{DisablePasswordLogin: true}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
