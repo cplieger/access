@@ -160,7 +160,7 @@ func TestCookieNames(t *testing.T) {
 			if len(got) == 0 || got[0] != tc.base {
 				t.Fatalf("Names() = %q, want %q first", got, tc.base)
 			}
-			want := []string{tc.base, tc.base + "_device", tc.base + "_oidc", tc.base + "_oidc_pending"}
+			want := []string{tc.base, tc.base + "_device", tc.base + "_oidc", tc.base + "_oidc_pending", tc.base + "_setup"}
 			if !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))) {
 				t.Errorf("Names() = %q, want the set %q", got, want)
 			}

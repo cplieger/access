@@ -218,7 +218,7 @@ func TestOwnerLackingPathMayAddCredentials(t *testing.T) {
 			t.Fatalf("BreakGlass after the password = %v, want the owner, who has no second factor yet", got)
 		}
 		pr = f.sessionPrincipal(t, h.u, time.Now())
-		e, err := f.svc.BeginTOTP(t.Context(), pr)
+		e, err := f.svc.BeginTOTP(t.Context(), account.Client{}, pr)
 		if err != nil {
 			t.Fatalf("BeginTOTP = %v", err)
 		}

@@ -49,7 +49,7 @@ func secretOf(t testing.TB, text access.Secret) []byte {
 func (w *world) enrolTOTP(t testing.TB, name string) access.Secret {
 	t.Helper()
 	p := w.principal(t, sessionCred(w.session(t, name, 0)))
-	en, err := w.svc.BeginTOTP(t.Context(), p)
+	en, err := w.svc.BeginTOTP(t.Context(), account.Client{}, p)
 	if err != nil {
 		t.Fatalf("BeginTOTP: %v", err)
 	}

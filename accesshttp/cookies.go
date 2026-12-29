@@ -32,11 +32,14 @@ func (h *Handler) setSession(w http.ResponseWriter, token access.Secret, s *acce
 	h.acct.EndPendingOIDC(w)
 }
 
-// clearSession clears the session cookie and ends any pending single
-// sign-on.
+// clearSession clears the session cookie and the set-up cookie, and ends any
+// pending single sign-on. The set-up cookie goes too because a session that was
+// gone already named nobody whose shown secret account could forget.
 func (h *Handler) clearSession(w http.ResponseWriter) {
 	cfg := h.acct.Authenticator().Cookie()
 	cfg.ClearCookie(w)
+	setup := setupCookie(cfg)
+	setup.ClearCookie(w)
 	h.acct.EndPendingOIDC(w)
 }
 
@@ -47,6 +50,25 @@ func (h *Handler) setDevice(w http.ResponseWriter, device access.Secret) {
 	}
 	cfg := deviceCookie(h.acct.Authenticator().Cookie())
 	cfg.SetCookie(w, device.Reveal(), deviceCookieMaxAge)
+}
+
+// setupCookieMaxAge is ten minutes, as long as account remembers the secret the
+// set-up cookie names.
+const setupCookieMaxAge = int(10 * time.Minute / time.Second)
+
+func setupCookie(session access.CookieConfig) access.CookieConfig {
+	return session.Derive("setup", http.SameSiteStrictMode)
+}
+
+// setSetup sets the set-up cookie when account answered one. A finish does not
+// clear it: it names nothing then, and a clearing answer that comes late would
+// take the next one's.
+func (h *Handler) setSetup(w http.ResponseWriter, setup access.Secret) {
+	if setup.IsZero() {
+		return
+	}
+	cfg := setupCookie(h.acct.Authenticator().Cookie())
+	cfg.SetCookie(w, setup.Reveal(), setupCookieMaxAge)
 }
 
 // setIssued sets a rotated session's cookie and the device cookie it carries.

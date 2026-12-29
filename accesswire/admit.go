@@ -65,10 +65,10 @@ func (g *Guard) admit(ad *admission, holds bool) (out httpwire.Admission, ended 
 }
 
 // hold is the admission of a call the gate admitted that holds its
-// connection. The end of the request's context gives its place back.
+// connection. The place comes back when the call has ended.
 func (g *Guard) hold(ad *admission) (out httpwire.Admission, ended bool) {
 	x, _ := ad.admitted.Ext().(ext)
-	held, p, _, err := g.authn.Hold(ad.r.Context(), x.p, func(p access.Principal) error {
+	held, p, release, err := g.authn.Hold(ad.r.Context(), x.p, func(p access.Principal) error {
 		if right := ad.row.Gate.Right; right != "" && !p.May(right) {
 			return errRightGone
 		}
@@ -76,7 +76,7 @@ func (g *Guard) hold(ad *admission) (out httpwire.Admission, ended bool) {
 	})
 	if err == nil {
 		x.p = p
-		return httpwire.Admitted(held, kindOf(&p).principal(p.SessionID, p.KeyID, p.User.ID, x), ad.scheme), false
+		return httpwire.Admitted(held, kindOf(&p).principal(p.SessionID, p.KeyID, p.User.ID, x), ad.scheme).OnEnd(release), false
 	}
 	e, mapped := access.ErrorFor(err)
 	switch {
