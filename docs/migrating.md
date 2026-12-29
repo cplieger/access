@@ -4,6 +4,19 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The commands on the server come with the library
+
+The package `access/accessadmin` has the five commands for the day when nobody can sign in: `setup-token`, `temporary-password`, `reset-second-factor`, `relink-oidc` and `create-key` ([Commands on the server](server-commands.md)). If your app wrote its own, mount `accessadmin.Handler` on your admin socket, call `accessadmin.Run` in `main`, and delete yours. The names, the texts, the log line and the exit codes are then the same in every app.
+
+`Service.FindUser` is new: the user a command on the server names.
+
+## The shared helpers come from go/core
+
+The small modules `cplieger/go/errcode`, `keylock` and others are packages of one module now, `github.com/cplieger/go/core`.
+
+1. **Change the import path in the same step** where your app names one of them beside access: `github.com/cplieger/go/errcode` is `github.com/cplieger/go/core/errcode`. access's exported types carry its codes, so the old and the new one do not fit together.
+2. **Raise what exchanges such a type with access too:** `accessdb`, `accesswire`, and every other library of `cplieger/go`. Go builds one version of access for your whole app, so an adapter that still stands on the old path no longer compiles.
+
 ## An authenticator app keeps its code when the page is opened anew
 
 The begin of an enrolment answers the same secret when the same browser asks again for the same account within ten minutes ([A page that is opened anew](totp.md#enrolling-from-a-session)).
