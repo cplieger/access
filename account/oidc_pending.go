@@ -66,7 +66,7 @@ type pendingLink struct {
 	// but its name was taken.
 	Offer bool `json:"offer,omitempty"`
 	// Forced is set when the callback's flow made the provider sign the
-	// person in again (prompt=login, max_age=0): a confirm or a recovery.
+	// person in again (prompt=login): a confirm or a recovery.
 	Forced bool `json:"forced,omitempty"`
 	// TrustedDevice is Client.TrustedDevice where the flow began, for a
 	// session made from the link.
