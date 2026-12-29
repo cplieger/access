@@ -37,6 +37,14 @@ The package `access/accessadmin` has the five commands for the day when nobody c
 
 `Service.FindUser` is new: the user a command on the server names.
 
+## An authenticator app keeps its code when the page is opened anew
+
+The begin of an enrolment answers the same secret when the same browser asks again for the same account within ten minutes ([A page that is opened anew](totp.md#enrolling-from-a-session)).
+
+1. Let the settings page call `authTOTPBegin` whenever it shows the code, also after it was loaded anew. The sign-in page changes nothing.
+2. access sets one cookie more, `__Host-<Name>_setup`, and `CookieConfig.Names()` has it. An app that lists access's cookies by hand adds it.
+3. An app that calls `account` itself: `BeginTOTP` takes the `Client` before the principal. Read the cookie into `Client.TOTPSetup`, set it to `Setup` of the answer when that is not zero, and clear it at a sign-out.
+
 ## At home the first start needs no code
 
 Somebody who opens a fresh app directly from the home network, by its address in numbers or as `localhost`, sets it up without a setup token, once your app passes the rule. Everybody else needs one, as before ([Local clients](configuration.md#local-clients)).
@@ -51,7 +59,7 @@ Somebody who opens a fresh app directly from the home network, by its address in
 
 A `Held`, `Stream` or `Socket` row of an app's table now runs under a hold the guard makes, unless it is `Public`. Its context ends when the session or key ends, when the user is disabled, and when the rights change. A step-up and a new password end it too.
 
-1. Take `Authenticator.Hold` out of the handlers of such rows, and out of `httpwire.WithHold`. A call that is held twice takes two places. Keep `WithHold` for a `Public` `Held` or `Socket` row, which has nobody to count by.
+1. Take `Authenticator.Hold` out of the handlers of such rows, and out of `httpwire.WithHold`. A call that is held twice takes two places. Keep `WithHold` for a `Public` one, which has nobody to count by.
 2. Serve until the handler's context is done, look at it before each write, and let the client ask again. That answer says whether they are still signed in, not the cause the call ended with.
 3. Set `access.Config.MaxHolds` when one session or key may keep more than 16 calls open at once. The next one gets 429 `held_limit` with a `Retry-After`.
 
@@ -59,14 +67,14 @@ A `Held`, `Stream` or `Socket` row of an app's table now runs under a hold the g
 
 A row's `Scope` is the name of one of your [rights](configuration.md#rights), and the guard reads the list from your account service. Take this version together with [the rights in access](#each-app-names-what-people-and-keys-may-do).
 
-- Delete `Allow` and `Scopes` from `accesswire.Config`. A row for people alone names a right as `Scoped` with the session scheme, or as `Session` with `PersonOnly`. An owner has every right of your list.
-- Rename each row's `Scope` to a name of your list. One that is not in it stops `httpwire.New` with a panic that names it. Rename the `Scope` in each event's `Readers` as well, which nothing checks.
+- Delete `Allow` and `Scopes` from `accesswire.Config`. A row for people alone names its right as a `Session` row. An owner has every right of your list.
+- Rename each row's `Scope` to a name of your list. One that is not in it stops `httpwire.New` with a panic that names it. Rename the `Scope` in each event's `Readers` as well.
 - A person without the right gets `auth_right_required` now, as a key does. It was `auth_forbidden`.
 - `accesswiretest.Guard` and `Credentials` take your list, `[]account.Right`, where they took the scopes. The user they store has no right.
 - The rows that can sign somebody in declare the header `X-Auth-Trusted-Device`, so generate your document and your client again.
 - `Guard.Shapes` and `Guard.Admits` are gone, since httpwire asks for neither.
 - The rows `auth.rights` and `auth.users.temporary_password` are new. Put each into `Mount` or `Skip` of access's own routes, or your app stops at the start.
-- It stands on httpwire v1.0.0-dev.116. [Its steps](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) are yours too: an address of your table has no version segment such as `v1`, and each `DELETE` under `If-Match` names its `Gone`.
+- It stands on httpwire v1.0.0-dev.117. [Its steps](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) are yours too: an address of your table has no version segment such as `v1`, and each `DELETE` under `If-Match` names its `Gone`.
 
 ## An app's document and client can hold access's calls
 

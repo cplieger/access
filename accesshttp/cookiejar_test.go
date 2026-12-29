@@ -210,16 +210,17 @@ func TestCookieJarCoexistence(t *testing.T) {
 }
 
 // TestCookieNamesAreTheSetOnes: CookieConfig.Names is exactly the set of
-// cookies a password sign-in with its device cookie, a single sign-on flow
-// and a pending link set, the session cookie first, so a plain listener
+// cookies a password sign-in with its device cookie, a single sign-on flow, a
+// pending link and an authenticator app's enrolment set, the session cookie first, so a plain listener
 // that refuses those names refuses every cookie access sets.
 func TestCookieNamesAreTheSetOnes(t *testing.T) {
 	for name, o := range map[string]envOptions{"default": {}, "own_name": ownCookie} {
 		t.Run(name, func(t *testing.T) {
-			e := newEnv(t, o)
+			e := newEnv(t, with(totpOn, o))
 			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 			e.createUser(t, "alice@home", userRights)
 			set := e.cookieWalk(t, idp, testOrigin).set
+			maps.Copy(set, setCookies(t, do(e.route(t, "authTOTPBegin"), e.post(t, "authTOTPBegin", "", e.sessionCookie(t, "alice@home")))))
 			cfg := e.authn.Cookie()
 			names := cfg.Names()
 			if len(names) == 0 || names[0] != cfg.CookieName() {

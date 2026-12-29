@@ -80,7 +80,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
-		e, err := f.svc.BeginTOTP(t.Context(), pr)
+		e, err := f.svc.BeginTOTP(t.Context(), account.Client{}, pr)
 		if err != nil {
 			t.Fatalf("BeginTOTP = %v", err)
 		}
@@ -102,7 +102,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 		pr := f.sessionPrincipal(t, u, time.Now())
 		old := sealTOTP(t, f.mem, f.sealer, u)
 		storeRecoveryCode(t, f.mem, u)
-		e, err := f.svc.BeginTOTP(t.Context(), pr)
+		e, err := f.svc.BeginTOTP(t.Context(), account.Client{}, pr)
 		if err != nil {
 			t.Fatalf("BeginTOTP = %v", err)
 		}

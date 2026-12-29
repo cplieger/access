@@ -266,9 +266,9 @@ func (v vanishing) StepUpCode(ctx context.Context, c account.Client, p access.Pr
 	return v.accountAPI.StepUpCode(ctx, c, p, code)
 }
 
-func (v vanishing) BeginTOTP(ctx context.Context, p access.Principal) (account.TOTPEnrolment, error) {
+func (v vanishing) BeginTOTP(ctx context.Context, c account.Client, p access.Principal) (account.TOTPEnrolment, error) {
 	v.drop(ctx, p)
-	return v.accountAPI.BeginTOTP(ctx, p)
+	return v.accountAPI.BeginTOTP(ctx, c, p)
 }
 
 func (v vanishing) FinishTOTP(ctx context.Context, c account.Client, p access.Principal, in account.TOTPFinish) (account.Enrolled, error) {

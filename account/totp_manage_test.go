@@ -22,7 +22,7 @@ import (
 // secret's current code, and returns the secret.
 func enrolTOTP(t *testing.T, f *sfFixture, pr access.Principal) []byte {
 	t.Helper()
-	e, err := f.svc.BeginTOTP(t.Context(), pr)
+	e, err := f.svc.BeginTOTP(t.Context(), account.Client{}, pr)
 	if err != nil {
 		t.Fatalf("BeginTOTP = %v", err)
 	}
@@ -40,7 +40,7 @@ func TestBeginTOTP(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
-		e, err := f.svc.BeginTOTP(t.Context(), f.sessionPrincipal(t, u, time.Now()))
+		e, err := f.svc.BeginTOTP(t.Context(), account.Client{}, f.sessionPrincipal(t, u, time.Now()))
 		if err != nil {
 			t.Fatalf("BeginTOTP = %v", err)
 		}
@@ -100,7 +100,7 @@ func TestBeginTOTP(t *testing.T) {
 			f := newSF(t, tc.rules, pwOptions{})
 			pr := tc.user(t, f)
 			before := account.PendingOf(f.svc).Len()
-			if _, err := f.svc.BeginTOTP(t.Context(), pr); !errors.Is(err, tc.want) {
+			if _, err := f.svc.BeginTOTP(t.Context(), account.Client{}, pr); !errors.Is(err, tc.want) {
 				t.Fatalf("BeginTOTP = %v, want %v", err, tc.want)
 			}
 			if n := account.PendingOf(f.svc).Len(); n != before {
@@ -113,7 +113,7 @@ func TestBeginTOTP(t *testing.T) {
 		t.Parallel()
 		f := newPK(t, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
-		if _, err := f.svc.BeginTOTP(t.Context(), f.sessionPrincipal(t, u, time.Now())); !errors.Is(err, account.ErrTOTPDisabled) {
+		if _, err := f.svc.BeginTOTP(t.Context(), account.Client{}, f.sessionPrincipal(t, u, time.Now())); !errors.Is(err, account.ErrTOTPDisabled) {
 			t.Errorf("BeginTOTP with TOTP unwired = %v, want ErrTOTPDisabled", err)
 		}
 	})
@@ -124,7 +124,7 @@ func TestFinishTOTP(t *testing.T) {
 	t.Parallel()
 	begin := func(t *testing.T, f *sfFixture, pr access.Principal) (account.TOTPEnrolment, []byte) {
 		t.Helper()
-		e, err := f.svc.BeginTOTP(t.Context(), pr)
+		e, err := f.svc.BeginTOTP(t.Context(), account.Client{}, pr)
 		if err != nil {
 			t.Fatalf("BeginTOTP = %v", err)
 		}

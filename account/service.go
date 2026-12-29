@@ -44,6 +44,7 @@ type Service struct {
 	log           *slog.Logger
 	clock         func() time.Time
 	pending       *pendingCache
+	shown         *shownSecrets
 	logins        loginCeremonies
 	ready         *readiness // each sign-in method's last observed readiness
 	// names orders the verifiers of one account's temporary password: at
@@ -180,6 +181,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		maxPending = defaultMaxPending
 	}
 	s.pending = newPendingCache(maxPending)
+	s.shown = newShownSecrets()
 	rules := cfg.Rules()
 	if err := s.checkRules(rules); err != nil {
 		return nil, err

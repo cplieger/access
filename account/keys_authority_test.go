@@ -153,7 +153,7 @@ func TestManageUsersKeyRecovery(t *testing.T) {
 				return err
 			},
 			"BeginTOTP": func() error {
-				_, err := w.f.svc.BeginTOTP(ctx, p)
+				_, err := w.f.svc.BeginTOTP(ctx, account.Client{}, p)
 				return err
 			},
 			"RemoveTOTP": func() error {
