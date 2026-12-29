@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access/internal/failreason"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // ErrorWriter renders one refusal in the app's own envelope. The library
