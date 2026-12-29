@@ -164,6 +164,34 @@ func TestSSOModeUnderTheRulesOfItsWrite(t *testing.T) {
 	}
 }
 
+// A sign-in through a provider that a save has taken away meanwhile makes no
+// session.
+func TestSignInUnderTheRulesOfItsWrite(t *testing.T) {
+	t.Parallel()
+	var gone atomic.Bool
+	f, _ := modeFixture(t, pwOptions{edit: func(c *account.Config) {
+		inWrites(c, func(r *account.Rules) error {
+			if gone.Load() {
+				r.OIDC = account.OIDCMethod{}
+			}
+			return nil
+		})
+	}})
+	u := linkedUser(t, f.pwFixture, "linked@home", "subject-y")
+	cb := f.signInFlow(t)
+	gone.Store(true)
+	if _, err := f.complete(t, clientAt(1), cb); !errors.Is(err, account.ErrOIDCUnavailable) {
+		t.Errorf("a sign-in after the provider went = %v, want ErrOIDCUnavailable", err)
+	}
+	if all, err := f.mem.SessionsByUserID(t.Context(), u.ID); err != nil || len(all) != 0 {
+		t.Errorf("sessions = %d, %v; want none", len(all), err)
+	}
+	gone.Store(false)
+	if out, err := f.complete(t, clientAt(1), f.signInFlow(t)); err != nil || out.Kind != account.OutcomeSignedIn {
+		t.Errorf("a sign-in with the provider there = %+v, %v", out.Kind, err)
+	}
+}
+
 // The session policy that a write applies is the one of its own rules: a rule
 // that has been turned off since ends nobody's session.
 func TestSessionPolicyUnderTheRulesOfItsWrite(t *testing.T) {
@@ -178,7 +206,12 @@ func TestSessionPolicyUnderTheRulesOfItsWrite(t *testing.T) {
 		})
 	}})
 	storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP)
-	_, token := f.signedInVia(t, passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword), access.MethodPassword)
+	passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+	in, err := f.login(t.Context(), clientAt(1), "alice@home", goodPassword)
+	if err != nil {
+		t.Fatalf("PasswordLogin: %v", err)
+	}
+	token := in.Token
 	off.Store(true)
 	f.set(secondFactorRule(true))
 	if _, err := f.authenticate(t.Context(), token); err != nil {
