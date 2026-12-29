@@ -178,7 +178,12 @@ func TestSessionPolicyUnderTheRulesOfItsWrite(t *testing.T) {
 		})
 	}})
 	storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP)
-	_, token := f.signedInVia(t, passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword), access.MethodPassword)
+	passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+	in, err := f.login(t.Context(), clientAt(1), "alice@home", goodPassword)
+	if err != nil {
+		t.Fatalf("PasswordLogin: %v", err)
+	}
+	token := in.Token
 	off.Store(true)
 	f.set(secondFactorRule(true))
 	if _, err := f.authenticate(t.Context(), token); err != nil {

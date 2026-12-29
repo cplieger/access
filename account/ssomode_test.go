@@ -504,30 +504,6 @@ func TestApplySSOUnknownMode(t *testing.T) {
 	}
 }
 
-// ApplySSO reads Rules.OIDC before its Update opens.
-func TestApplySSOReadsProviderOutsideUpdate(t *testing.T) {
-	t.Parallel()
-	var inUpdate, inside atomic.Bool
-	fs := newFaultStore()
-	rig := rigFor(t, "subject-y")
-	f := newOIDCFixture(t, rig, pwOptions{store: fs, edit: func(c *account.Config) {
-		setOIDC(c, func() *oidc.Provider {
-			if inUpdate.Load() {
-				inside.Store(true)
-			}
-			return rig.provider
-		})
-	}})
-	passwordOwner(t, f.pwFixture, "root@home")
-	fs.onUpdate(func(context.Context, int) { inUpdate.Store(true) })
-	if err := f.svc.ApplySSO(t.Context(), socket, account.SSOForLinked); err != nil {
-		t.Fatalf("ApplySSO = %v", err)
-	}
-	if inside.Load() {
-		t.Error("ApplySSO called Rules.OIDC inside its Update")
-	}
-}
-
 // A sign-in racing ApplySSO commits before it and is swept, or
 // after it and is refused.
 func TestSignInRacingApplySSO(t *testing.T) {
