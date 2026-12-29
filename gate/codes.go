@@ -5,7 +5,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/admission"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // Codes is every code route r can answer, in access.Codes() order.

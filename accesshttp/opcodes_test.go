@@ -30,7 +30,7 @@ import (
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // TestOpCodesFromProducers holds opAnswers against each route's serve

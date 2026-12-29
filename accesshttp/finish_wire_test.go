@@ -8,7 +8,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // TestFinishWireRefusalKeepsCeremony_RFC8259: a passkey finish body that is
