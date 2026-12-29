@@ -6,7 +6,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## An API key can ask about itself
 
-1. **`GET {Prefix}/apikeys/self`** (`authKeySelf`, `account.Service.KeySelf`) answers an API key its own entry: what it may do and when it ends ([What a key can ask about itself](configuration.md#what-a-key-can-ask-about-itself)). Mount it, or leave it out with `Handler.Without("authKeySelf")`.
+1. **`GET {Prefix}/apikeys/self`** (`authKeySelf`, `account.Service.KeySelf`) answers an API key its own entry: what it may do and when it ends ([What a key can ask about itself](configuration.md#what-a-key-can-ask-about-itself)). Mount it, or leave it out with `Handler.Without("authKeySelf")`. In `accesswire` put its row, `auth.apikeys.self`, into `Mount` or `Skip`, or your app stops at the start.
 2. **A switch over `accesshttp.Class` gets one more case,** `ClassKey` (`"key"`): an API key alone, whatever it may do. In `accesswire` it is `httpwire.Key` without a scope.
 
 ## Who made or invited whom, and what a deletion takes with it

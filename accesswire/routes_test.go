@@ -248,9 +248,13 @@ func TestRoutesSpendTheKeysOneBudget(t *testing.T) {
 		t.Errorf("budgets %v, want one for the key", b.spent)
 	}
 	b.left = 10
-	if rec := f.do(t, "/auth/users", k); rec.Code != http.StatusOK {
-		t.Errorf("a key within its budget = %d %s, want 200", rec.Code, rec.Body)
+	for _, path := range []string{"/auth/users", "/auth/apikeys/self"} {
+		if rec := f.do(t, path, k); rec.Code != http.StatusOK {
+			t.Errorf("a key within its budget at %s = %d %s, want 200", path, rec.Code, rec.Body)
+		}
 	}
+	b.left = 0
+	wantCode(t, "a key over its budget asking about itself", f.do(t, "/auth/apikeys/self", k), http.StatusTooManyRequests, "rate_limited")
 }
 
 // TestRoutesRefusalsAreEnvelopes: access's refusals go out as the app's own,
