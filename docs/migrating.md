@@ -6,12 +6,12 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## The passkey button, and names in the log
 
-1. **An event for a refused sign-in no longer repeats a name that is nobody's.** `access.AuditEvent.Username` is an account's name or `""`, and `UserID` is now set beside it. The new `UnknownName` stands for any other typed name ([Audit](configuration.md#http-handlers)). Write both to your log.
-2. **`authState` says whether to show the passkey button.** `passkey_login` (`account.State.PasskeyLogin`) is true when a passkey works on this page and somebody in the app has one. `passkeys` stays what it was, whether one can be used or added here. A page that shows the button by `passkeys` changes to `passkey_login`.
+1. **An event for a refused sign-in no longer repeats a name that is nobody's.** `access.AuditEvent.Username` is an account's name or `""`, and `UserID` is now set beside it. The new `UnknownName` stands for any other typed name that has the form of one ([Audit](configuration.md#http-handlers)). Write both to your log.
+2. **`authState` says whether to show the passkey button.** `passkey_login` (`account.State.PasskeyLogin`) is true when a passkey works on this page and somebody who may sign in with one has one. `passkeys` stays what it was, whether one can be used or added here. A page that shows the button by `passkeys` changes to `passkey_login`.
 3. **A store of your own** gets one method, `AnyPasskey` ([rule 30](storage.md#the-contract-rules)). `accessdb` has it.
 4. **Two errors no longer repeat the value they refuse:** `webauthn.ValidateRPID`, and the `account.RulesError` for a right your app does not have. Name the value yourself where you show the error beside its field.
-5. **An app whose API keys make lasting things** refuses that while `Principal.PreviousSecret()` is true, the overlap after a rotation (rule 3.4 of the [security standard](app-security-standard.md)).
-6. **A folder that the operator names may be a symlink** now, by rule 7.11 of the security standard: resolve it once, judge the real folder, warn when others can change the link.
+5. **An app that lets an API key make credentials of its own** refuses to issue or renew one while `Principal.PreviousSecret()` is true, the overlap after a rotation (rule 3.4 of the [security standard](app-security-standard.md)).
+6. **A folder that the operator names may be a symlink** now, by rule 7.11 of the security standard: resolve it once, judge the real folder and work from its open handle (`os.Root`), and warn when others can change the link.
 
 ## Groups and names that a provider gives only when asked
 

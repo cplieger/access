@@ -74,11 +74,12 @@ type about struct {
 func (a *about) Error() string { return a.err.Error() }
 func (a *about) Unwrap() error { return a.err }
 
-// About returns err carrying the user a refused sign-in named, as Wrap carries
-// a reason: err itself when it is nil, or userID 0.
+// About returns err carrying the user a refused sign-in named, 0 for nobody, as
+// Wrap carries a reason, and nil for nil. The type is the same for both, so an
+// app that logs it tells nothing of who has an account.
 func About(err error, userID int64) error {
-	if err == nil || userID == 0 {
-		return err
+	if err == nil {
+		return nil
 	}
 	return &about{err: err, userID: userID}
 }

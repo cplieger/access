@@ -22,8 +22,10 @@ func checkRPID(t *testing.T, id string, valid bool) {
 	if !errors.Is(err, ErrIllegalRPID) {
 		t.Fatalf("ValidateRPID(%q) = %v, want an error matching ErrIllegalRPID", id, err)
 	}
-	if id != "" && strings.Contains(err.Error(), id) {
-		t.Errorf("ValidateRPID(%q) = %q, want it not to repeat the value", id, err)
+	for label := range strings.SplitSeq(strings.ToLower(id), ".") {
+		if len(label) > 4 && strings.Contains(strings.ToLower(err.Error()), label) {
+			t.Errorf("ValidateRPID(%q) = %q, want it to repeat no part of the value", id, err)
+		}
 	}
 }
 
@@ -120,25 +122,15 @@ func TestValidateRPID_WHATWG_URL_3_4(t *testing.T) {
 	}
 }
 
-// TestValidateRPID_lowercaseForm checks that a refusal for case alone names the
-// lowercase form (the lowercase rule keeps its own refusal), and
-// that no refusal offers a lowercase form the rule would still refuse.
+// TestValidateRPID_lowercaseForm checks that a refusal for case alone says so,
+// and that no other refusal does.
 func TestValidateRPID_lowercaseForm(t *testing.T) {
 	t.Parallel()
-	t.Run("case alone", func(t *testing.T) {
-		t.Parallel()
-		err := ValidateRPID("Sub.EXAMPLE.com")
-		if err == nil || !strings.Contains(err.Error(), `"sub.example.com"`) {
-			t.Errorf(`ValidateRPID("Sub.EXAMPLE.com") = %v, want it to name "sub.example.com"`, err)
+	for id, want := range map[string]bool{"Sub.EXAMPLE.com": true, "EXA_MPLE.COM": false} {
+		if err := ValidateRPID(id); err == nil || strings.Contains(err.Error(), "lowercase") != want {
+			t.Errorf("ValidateRPID(%q) = %v, want a refusal for its case: %t", id, err, want)
 		}
-	})
-	t.Run("case and an illegal character", func(t *testing.T) {
-		t.Parallel()
-		err := ValidateRPID("EXA_MPLE.COM")
-		if err == nil || strings.Contains(err.Error(), `"exa_mple.com"`) {
-			t.Errorf(`ValidateRPID("EXA_MPLE.COM") = %v, want a refusal that does not offer "exa_mple.com"`, err)
-		}
-	})
+	}
 }
 
 // TestValidateRPID_statesIPReason checks that an IP address is refused as one

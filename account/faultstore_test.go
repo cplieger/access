@@ -678,9 +678,9 @@ func (t *faultTx) CreatePasskey(ctx context.Context, cred *access.PasskeyCredent
 	return t.inner.CreatePasskey(ctx, cred)
 }
 
-func (t *faultTx) AnyPasskey(ctx context.Context, rpID string) (bool, error) {
+func (t *faultTx) AnyPasskey(ctx context.Context, rpID string, mode account.SSOMode) (bool, error) {
 	t.s.read(ctx, t.update, "AnyPasskey", "")
-	return t.inner.AnyPasskey(ctx, rpID)
+	return t.inner.AnyPasskey(ctx, rpID, mode)
 }
 
 func (t *faultTx) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {

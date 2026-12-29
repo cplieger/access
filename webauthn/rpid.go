@@ -33,7 +33,7 @@ func ValidateRPID(id string) error {
 	// Lowercase is access's own rule: rpIdHash is computed over the configured
 	// bytes, so whether a mixed-case ID verifies would depend on the client.
 	if reason == "" && id != lower {
-		reason = fmt.Sprintf("the value must be spelled in lowercase, as %q", lower)
+		reason = "the value must be spelled in lowercase"
 	}
 	if reason != "" {
 		return fmt.Errorf("%w of %d bytes: %s", ErrIllegalRPID, len(id), reason)

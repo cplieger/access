@@ -495,8 +495,8 @@ func TestPreviousSecretDeadline(t *testing.T) {
 		c := used(t, a, bearerRequest(current))
 		_, err := a.Recheck(t.Context(), p)
 		wantRetired(t, "Recheck(previous)", err, 9)
-		if q, err := a.Recheck(t.Context(), c); err != nil || q.KeyID != 9 {
-			t.Errorf("Recheck(current) = (%+v, %v), want key 9", q, err)
+		if q, err := a.Recheck(t.Context(), c); err != nil || q.KeyID != 9 || q.PreviousSecret() {
+			t.Errorf("Recheck(current) = (%+v, %v), want key 9 by its current secret", q, err)
 		}
 	})
 	t.Run("Recheck refuses at the bound", func(t *testing.T) {
@@ -504,6 +504,9 @@ func TestPreviousSecretDeadline(t *testing.T) {
 		a, store, clock, old := clockedKey(t, &Key{ID: 9}, Config{})
 		rotateKey(t, store, 9, old, until)
 		p := mustAuthenticate(t, a, bearerRequest(old))
+		if q, err := a.Recheck(t.Context(), p); err != nil || !q.PreviousSecret() {
+			t.Errorf("Recheck(previous) in the overlap = (%+v, %v), want key 9 by its previous secret", q, err)
+		}
 		clock.Set(until)
 		_, err := a.Recheck(t.Context(), p)
 		wantRetired(t, "Recheck(previous) at PreviousUntil", err, 9)

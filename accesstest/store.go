@@ -520,9 +520,10 @@ func (t *memTx) PasskeysByUserID(_ context.Context, userID int64) ([]access.Pass
 	return out, nil
 }
 
-func (t *memTx) AnyPasskey(_ context.Context, rpID string) (bool, error) {
+func (t *memTx) AnyPasskey(_ context.Context, rpID string, mode account.SSOMode) (bool, error) {
 	for _, p := range t.s.passkeys {
-		if u, ok := t.s.users[p.UserID]; ok && u.Enabled && p.RPID == rpID {
+		u, ok := t.s.users[p.UserID]
+		if ok && u.Enabled && p.RPID == rpID && (u.Owner || mode == account.SSOAlongside || mode == account.SSOForLinked && u.OIDC.IsZero()) {
 			return true, nil
 		}
 	}

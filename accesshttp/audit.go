@@ -94,6 +94,9 @@ func (h *Handler) auditFailure(c *call, err error, e access.Error) {
 }
 
 func (h *Handler) auditRefusal(c *call, kind string, err error, e access.Error) {
+	if h.audit == nil {
+		return
+	}
 	reason := failreason.Of(err)
 	if reason == "" {
 		reason = e.Reason

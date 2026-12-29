@@ -127,17 +127,20 @@ func TestStatePasskeyLogin(t *testing.T) {
 		config stateConfig
 		client account.Client
 		holds  string // the relying party of the one passkey somebody has
+		mode   account.SSOMode
 		want   bool
 	}{
 		"nobody_has_one":         {config: stateConfig{setupDone: true, passkeys: true}, client: localClient},
 		"somebody_has_one":       {config: stateConfig{setupDone: true, passkeys: true}, client: localClient, holds: rpID, want: true},
 		"for_an_earlier_address": {config: stateConfig{setupDone: true, passkeys: true}, client: localClient, holds: "old.example"},
+		"dormant_under_the_mode": {config: stateConfig{setupDone: true, passkeys: true}, client: localClient, holds: rpID, mode: account.SSOOnly},
 		"over_plain_http":        {config: stateConfig{setupDone: true, passkeys: true}, client: plain, holds: rpID},
 		"passkeys_not_wired":     {config: stateConfig{setupDone: true}, client: localClient, holds: rpID},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := stateFixture(t, tc.config)
+			storeMode(t, f.mem, tc.mode)
 			if tc.holds != "" {
 				addPasskey(t, f.mem, mustUser(t, f.mem, "alice@home", userRights), tc.holds)
 			}

@@ -158,8 +158,8 @@ func (d direct) CreatePasskey(ctx context.Context, cred *access.PasskeyCredentia
 	return d.s.Update(ctx, func(tx account.Tx) error { return tx.CreatePasskey(ctx, cred) })
 }
 
-func (d direct) AnyPasskey(ctx context.Context, rpID string) (bool, error) {
-	return call1(ctx, d.s.View, func(tx account.Tx) (bool, error) { return tx.AnyPasskey(ctx, rpID) })
+func (d direct) AnyPasskey(ctx context.Context, rpID string, mode account.SSOMode) (bool, error) {
+	return call1(ctx, d.s.View, func(tx account.Tx) (bool, error) { return tx.AnyPasskey(ctx, rpID, mode) })
 }
 
 func (d direct) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {

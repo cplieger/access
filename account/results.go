@@ -87,7 +87,8 @@ type State struct {
 	// origin the relying party accepts.
 	SetupRequired, PasswordLogin, Passkeys bool
 	// PasskeyLogin is whether the page has a use for a passkey sign-in button:
-	// Passkeys, and some enabled user holds one. It says nothing of any name.
+	// Passkeys, and somebody who may sign in with one holds one. It says nothing
+	// of any name, and does not ask Rules.MethodUsable.
 	PasskeyLogin bool
 	// SetupTokenRequired is whether a setup from this client needs a setup
 	// token, so its form shows the field; false once somebody has set the app

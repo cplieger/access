@@ -68,11 +68,11 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 	if err := s.view(ctx, func(tx Tx) error {
 		var needErr, keyErr, modeErr error
 		open, owed, needErr = s.setupNeeds(ctx, tx)
-		if offered {
-			passkey, keyErr = tx.AnyPasskey(ctx, r.rpID())
-		}
 		mode, modeErr = storedMode(ctx, tx)
-		return cmp.Or(needErr, keyErr, modeErr)
+		if offered && !open {
+			passkey, keyErr = tx.AnyPasskey(ctx, r.rpID(), mode)
+		}
+		return cmp.Or(needErr, modeErr, keyErr)
 	}); err != nil {
 		return State{}, err
 	}

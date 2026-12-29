@@ -495,7 +495,10 @@ func credentialCalls(tx account.Tx, sd *seeded) []namedCall {
 	return []namedCall{
 		{func(ctx context.Context) error { return tx.CreatePasskey(ctx, newPasskey(sd.user.ID)) }, "CreatePasskey"},
 		{func(ctx context.Context) error { _, err := tx.PasskeysByUserID(ctx, sd.user.ID); return err }, "PasskeysByUserID"},
-		{func(ctx context.Context) error { _, err := tx.AnyPasskey(ctx, "app.example"); return err }, "AnyPasskey"},
+		{func(ctx context.Context) error {
+			_, err := tx.AnyPasskey(ctx, "app.example", account.SSOAlongside)
+			return err
+		}, "AnyPasskey"},
 		{func(ctx context.Context) error {
 			return tx.UpdatePasskeyAfterLogin(ctx, sd.user.ID, sd.passkey.CredentialID, access.PasskeyLoginUpdate{At: epoch, RawFlags: 0x05})
 		}, "UpdatePasskeyAfterLogin"},

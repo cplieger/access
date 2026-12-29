@@ -51,9 +51,10 @@ func (t *tx) PasskeysByUserID(ctx context.Context, userID int64) ([]access.Passk
 		created_at, last_used_at from access_passkeys where user_id = ? order by id`, userID)
 }
 
-func (t *tx) AnyPasskey(ctx context.Context, rpID string) (bool, error) {
+func (t *tx) AnyPasskey(ctx context.Context, rpID string, mode account.SSOMode) (bool, error) {
 	return t.exists(ctx, `select p.id from access_passkeys p join access_users u on u.id = p.user_id
-		where p.rp_id = ? and u.enabled limit 1`, rpID)
+		where p.rp_id = ? and u.enabled and (u.owner or ? or (? and u.issuer is null)) limit 1`,
+		rpID, mode == account.SSOAlongside, mode == account.SSOForLinked)
 }
 
 func (t *tx) UpdatePasskeyAfterLogin(ctx context.Context, userID int64, credentialID []byte, u access.PasskeyLoginUpdate) error {

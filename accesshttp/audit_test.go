@@ -106,6 +106,9 @@ func TestAuditNamesOnlyAccounts(t *testing.T) {
 	if ev := login("bad\x00name"); ev.Username != "" || ev.UnknownName != "" {
 		t.Errorf("a name access refuses = %+v, want nothing of it", ev)
 	}
+	if ev := refused("authOIDCCreatePending", jsonBody(t, PendingCreateRequest{Username: typed, Attempt: "none"})); ev.Username != "" || ev.UnknownName != first.UnknownName {
+		t.Errorf("a refused new account from single sign-on = %+v, want the print alone", ev)
+	}
 	if ev := refused("authSetupPassword", jsonBody(t, SetupPasswordRequest{Username: typed, Password: "short"})); ev.Username != "" || ev.UnknownName != first.UnknownName {
 		t.Errorf("a refused setup = %+v, want the print alone", ev)
 	}

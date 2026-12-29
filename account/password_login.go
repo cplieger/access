@@ -175,9 +175,9 @@ const namePrintLength = 16
 
 // NamePrint stands for username in a log line where no account has it, or
 // nobody looked, since the name field is where people type their password by
-// mistake. It is keyed with Config.FailureKey, so it is the same for each try of
-// one name in this store and tells nothing about it, and "" for a name
-// access.NormalizeUsername refuses.
+// mistake. It is keyed with Config.FailureKey: the same for each try of one name
+// in this store, and nothing to guess the name by for whoever lacks the key. It
+// is "" for a name access.NormalizeUsername refuses.
 func (s *Service) NamePrint(username string) string {
 	canonical, err := access.NormalizeUsername(username)
 	if err != nil {
