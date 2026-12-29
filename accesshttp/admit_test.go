@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 func routeNames(rs []Route) []string {

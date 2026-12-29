@@ -1,6 +1,6 @@
 package access
 
-import "github.com/cplieger/go/errcode"
+import "github.com/cplieger/go/core/errcode"
 
 // MaxFields is the most refused fields one refusal carries.
 const MaxFields = 100

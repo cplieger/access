@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access/internal/failreason"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // stubVerifier answers every request with p, ok and err, and counts its

@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // wantClasses is each route's specified class, and the right a key needs on

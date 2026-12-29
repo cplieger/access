@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // afterCount is every code a counted attempt can answer once its count is

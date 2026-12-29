@@ -9,7 +9,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/ceremonyfail"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // ceremony is the code a WebAuthn finish route answers its refusal with.
