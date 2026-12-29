@@ -186,7 +186,7 @@ func (s *Service) liveTemporaryPassword(ctx context.Context, tx Tx, st MethodSta
 	}
 	passkeys := passkeysAllowed(ctx, tx, st.Rules, st.RPID, u)
 	canEnrol := passkeys || s.totpOn(opRules{Rules: st.Rules})
-	if len(settable(st.Rules, asEnabled(u), canEnrol, passkeys)) == 0 {
+	if len(settable(st.Rules, u, canEnrol, passkeys)) == 0 {
 		return false, nil
 	}
 	// A passkey that would pass it signs in by itself.
