@@ -59,6 +59,40 @@ func TestPasskeyAddAsksTheRule(t *testing.T) {
 		}
 		untouched(t, f, u, pr)
 	})
+	t.Run("a_refused_begin_spends_no_proof", func(t *testing.T) {
+		t.Parallel()
+		f, _, pr := world(t)
+		secret := enrolTOTP(t, f, pr)
+		proof := account.ProofCode(codeAt(secret, f.nextStep()))
+		f.set(shut)
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, proof); !errors.Is(err, account.ErrPasskeysUnavailable) {
+			t.Errorf("PasskeyRegisterBegin = %v, want ErrPasskeysUnavailable", err)
+		}
+		f.set(open)
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, proof); err != nil {
+			t.Errorf("PasskeyRegisterBegin with the same code once the rule allows it = %v, want begun", err)
+		}
+	})
+	// The mode keeps a linked user's local methods dormant, an owner's not.
+	t.Run("not_offered_to_whom_the_mode_sends_elsewhere", func(t *testing.T) {
+		t.Parallel()
+		f, alice, _ := world(t)
+		root := passwordUser(t, f.mem, f.hasher, "root@home", goodPassword)
+		root.Owner = true
+		linkIdentity(t, f.mem, alice, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice"})
+		linkIdentity(t, f.mem, root, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "root"})
+		storeMode(t, f.mem, account.SSOForLinked)
+		for u, want := range map[*access.User]bool{alice: false, root: true} {
+			pr := f.sessionPrincipal(t, storedUser(t, f.mem, u.ID), time.Now())
+			me, err := f.svc.Me(t.Context(), localClient, pr)
+			if err != nil || me.Methods.PasskeysAvailable != want {
+				t.Errorf("%s is offered a passkey: %t, %v; want %t", u.Username, me.Methods.PasskeysAvailable, err, want)
+			}
+			if _, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, account.SecondFactorProof{}); (err == nil) != want {
+				t.Errorf("PasskeyRegisterBegin of %s = %v, want begun: %t", u.Username, err, want)
+			}
+		}
+	})
 	t.Run("not_stored_when_the_rule_came_meanwhile", func(t *testing.T) {
 		t.Parallel()
 		f, u, pr := world(t)

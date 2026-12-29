@@ -44,12 +44,14 @@ func (s *Service) meIn(ctx context.Context, tx Tx, r opRules, c Client, u *acces
 	if err != nil {
 		return Me{}, err
 	}
+	dormant := mode.dormantFor(u)
+	m.PasskeysAvailable = m.PasskeysAvailable && !dormant
 	return Me{
 		User:        u,
 		Methods:     m,
 		CanLinkOIDC: m.OIDCAvailable && !m.OIDCLinked,
 		SingleUser:  s.singleUser,
-		SSOOnly:     mode.dormantFor(u),
+		SSOOnly:     dormant,
 		Current: CurrentSession{
 			ID: p.SessionID, Method: p.Method, AuthTime: p.AuthTime, StepUpTime: p.StepUpTime,
 			IdleDeadline: p.IdleDeadline, AbsoluteDeadline: p.AbsoluteDeadline, TrustedDevice: p.TrustedDevice,

@@ -237,7 +237,8 @@ type Methods struct {
 	OIDCAvailable bool
 	// PasskeysAvailable is passkeys on and the request's page origin one the
 	// relying party accepts, the check every passkey begin makes, as
-	// State.Passkeys, and Rules.MethodUsable allows the user one: a passkey
+	// State.Passkeys, Rules.MethodUsable allows the user one, and the stored
+	// SSO mode keeps none of their local methods dormant: a passkey
 	// registration begun from that page starts.
 	PasskeysAvailable bool
 	PasswordLogin     bool // !Rules.DisablePasswordLogin

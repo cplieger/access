@@ -546,7 +546,7 @@ func TestOIDCLinkIntent(t *testing.T) {
 		f, u := linkFixture(t, pwOptions{})
 		sess := liveSession(t, u)
 		p, _ := f.principalOf(t, &sess)
-		user, stored := storedUser(t, f.mem, u.ID), storedSession(t, f.mem, u.ID, sess.ID)
+		user, stored, log := storedUser(t, f.mem, u.ID), storedSession(t, f.mem, u.ID, sess.ID), logOf(t, f.mem)
 		cb := f.sessionFlow(t, startLink, p)
 		out, cookie, err := finishPending(t, f.svc, presenting(localClient, p), cb)
 		if err != nil || out.Kind != account.OutcomeLink || out.Redirect != "/settings" || !out.Issued.Token.IsZero() || cookie == nil {
@@ -558,8 +558,11 @@ func TestOIDCLinkIntent(t *testing.T) {
 		if got := sessionsOf(t, f.mem, u.ID); len(got) != 1 || !reflect.DeepEqual(got[0], stored) {
 			t.Errorf("the callback changed alice's sessions to %+v, from %+v", got, stored)
 		}
-		if evs := f.events.all(); len(evs) != 0 {
-			t.Errorf("the callback logged %+v, want nothing", evs)
+		if got := logOf(t, f.mem); len(f.events.all()) != 0 || !reflect.DeepEqual(got, log) {
+			t.Errorf("the callback logged %+v and told %+v, want nothing", got[len(log):], f.events.all())
+		}
+		if n, err := f.mem.UserCount(t.Context()); err != nil || n != 1 {
+			t.Errorf("users = %d, %v; want alice alone", n, err)
 		}
 		if v := pendingView(t, f.svc, presenting(localClient, p), cookie); !v.Fresh || v.CanCreate || v.Issuer != oidcIssuer {
 			t.Errorf("PendingOIDC = %+v, want an identity ready to link", v)

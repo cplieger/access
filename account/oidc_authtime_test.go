@@ -170,16 +170,19 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 		f, clock := clockedOIDC(t, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		storeMode(t, f.mem, account.SSOOnly)
-		s := sessionAt(t, u, clock.now())
+		s := sessionAt(t, u, clock.now().Add(-5*time.Minute))
 		p, _ := f.principalOf(t, &s)
 		signedIn := clock.now()
 		cb := f.sessionFlow(t, startLink, p)
 		clock.add(callbackDelay)
-		_, me, err := linkOver(t, f.svc, localClient, cb)
+		cookie := heldLink(t, f.svc, localClient, cb)
+		clock.add(callbackDelay)
+		_, me, err := f.svc.LinkPendingOIDC(t.Context(), presenting(localClient, p), p, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
 		if err != nil {
-			t.Fatalf("link = %v, want linked", err)
+			t.Fatalf("LinkPendingOIDC = %v, want linked", err)
 		}
 		got := storedSession(t, f.mem, u.ID, s.ID)
+		authTimeIn(t, "linked@home's step-up", got.StepUpTime, signedIn, signedIn, 0)
 		if cur := me.Current; cur.ID != got.ID || cur.Method != got.AuthMethod || !cur.AuthTime.Equal(got.AuthTime) || !cur.StepUpTime.Equal(got.StepUpTime) || cur.IdleDeadline.IsZero() {
 			t.Errorf("the link answers the session as %+v, want the one it stored: %+v", cur, got)
 		}

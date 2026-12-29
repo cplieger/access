@@ -75,7 +75,7 @@ The link is refused when more than `Rules.RecentAuth` has passed since the perso
 
 ### The name of a linked account
 
-`AccountView.oidc_name` says which account at the provider is linked, and `UserView.oidc_name` says it to whoever manages people. It is the verified email, or else the `preferred_username`, as `access.NormalizeDisplayName` allows it. access keeps it with the link, takes a newer one from each sign-in, and drops it when the link goes. It is absent when the provider gave no name a page can show.
+`AccountView.oidc_name` says which account at the provider is linked, and `UserView.oidc_name` says it to whoever manages people. It is the verified email, or else the `preferred_username`, as `access.NormalizeDisplayName` allows it. access keeps it with the link, takes a newer one from each sign-in, keeps the last when a sign-in brings none, and drops it when the link goes. It is absent when the provider gave no name a page can show.
 
 Use it for nothing but showing it. A person can often choose their `preferred_username`, so it may be the name another person has.
 

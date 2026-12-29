@@ -280,8 +280,8 @@ func TestInviteDraft(t *testing.T) {
 		if n, err := f.mem.UserCount(t.Context()); err != nil || n != 1 {
 			t.Errorf("users = %d, %v; want the owner alone", n, err)
 		}
-		if _, live, err := f.mem.OneTimeTokenByHash(t.Context(), access.NewHash(access.HexSHA256(inv.Plaintext.Reveal()))); err != nil || !live {
-			t.Errorf("the invitation is stored: %t, %v; want it unspent", live, err)
+		if !inviteUsable(t, f.mem, inv.Plaintext) {
+			t.Error("the refused finish spent the invitation, want it left for the login service")
 		}
 	})
 	t.Run("pends_and_spends_nothing", func(t *testing.T) {
