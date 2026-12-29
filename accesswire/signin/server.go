@@ -21,7 +21,7 @@ func (firstOwner) OwnerCodes() []errcode.Code { return nil }
 
 func (f firstOwner) Save(ctx context.Context, tx account.Tx, first account.FirstSetup) error { //nolint:gocritic // account's interface
 	at := first.Client.Origin
-	if !first.Client.Secure || at.Scheme() != "https" || at != first.Client.OriginHeader || !isName(at) {
+	if at.Scheme() != "https" || at != first.Client.OriginHeader || !isName(at) {
 		return nil
 	}
 	t, ok := accessdb.SQL(tx)

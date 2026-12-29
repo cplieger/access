@@ -42,10 +42,30 @@ func TestFirstSetupSavesItsName(t *testing.T) {
 			if err != nil || on != (tc.want != "") || on && rp.ID != "notes.example.org" {
 				t.Errorf("the relying party = %+v, %t, %v", rp, on, err)
 			}
+			// Another port of the same name is another origin.
+			if _, on, err := w.accounts.RelyingParty(t.Context(), w.client(at("https://notes.example.org:9443"))); err != nil || on {
+				t.Errorf("a passkey works on another port too: %t, %v", on, err)
+			}
 			if last := w.named[len(w.named)-1]; string(last.Address) != tc.want {
 				t.Errorf("the app was told %q", last.Address)
 			}
 		})
+	}
+}
+
+// An address that is there outlives the accounts: whoever sets them up again
+// under another name of the app moves nothing.
+func TestSetupKeepsAnAddress(t *testing.T) {
+	w := newWorld(t)
+	for _, to := range []string{moved, home} {
+		if _, err := w.set.SetAddress(t.Context(), w.accounts, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.settle(t)
+	w.setUpFrom(t, at(moved))
+	if got := w.stored(t); got != home {
+		t.Errorf("the address is %q, want it kept", got)
 	}
 }
 
@@ -326,12 +346,59 @@ func TestSetAddress(t *testing.T) {
 	if last := w.named[len(w.named)-1]; last.Address != moved || !slices.Equal(last.Aliases, signin.Origins{home}) {
 		t.Errorf("the names are %+v, want the old one kept", last)
 	}
+	if _, err := w.set.SetAddress(t.Context(), w.accounts, home); err != nil {
+		t.Errorf("back again = %v", err)
+	}
+	w.settle(t)
+	if last := w.named[len(w.named)-1]; last.Address != home || !slices.Equal(last.Aliases, signin.Origins{moved}) {
+		t.Errorf("the names are %+v, want each once", last)
+	}
 	if _, err := w.set.SetAddress(t.Context(), w.accounts, ""); err != nil {
 		t.Errorf("none = %v", err)
 	}
 	w.settle(t)
-	if last := w.named[len(w.named)-1]; last.Address != "" || !slices.Equal(last.Aliases, signin.Origins{home, moved}) {
+	if last := w.named[len(w.named)-1]; last.Address != "" || !slices.Equal(last.Aliases, signin.Origins{moved, home}) {
 		t.Errorf("the names are %+v, want both kept", last)
+	}
+}
+
+// Where account refuses the rules that would follow, nothing is saved: here a
+// stored mode that sends people through a login service the app does not have.
+func TestAnAddressThatAccountRefuses(t *testing.T) {
+	w := setUp(t, at(home))
+	w.update(t, func(ctx context.Context, tx account.Tx) error { return tx.SetSSOMode(ctx, account.SSOForLinked) })
+	if _, err := w.set.SetAddress(t.Context(), w.accounts, moved); !errors.Is(err, account.ErrRulesInvalid) || w.stored(t) != home {
+		t.Errorf("from the server = %v, stored %q", err, w.stored(t))
+	}
+	if got, _ := w.save(t, at("https://192.0.2.7"), "/address", names("", home)); got.code == http.StatusOK || w.stored(t) != home {
+		t.Errorf("from the page = %d %s, stored %q", got.code, got.says(), w.stored(t))
+	}
+}
+
+// A file of settings from another installation changes neither the address nor
+// the times: what it says is offered.
+func TestAFileOfAnotherInstallation(t *testing.T) {
+	other, w := setUp(t, at(moved)), setUp(t, at(home))
+	if got, _ := other.save(t, at(moved), "/stay", map[string]any{"trusted_days": 30, "other_minutes": 600}); got.code != http.StatusOK {
+		t.Fatalf("the save there = %d %v", got.code, got.body)
+	}
+	file := other.send(t, "admin", at(moved), http.MethodGet, "/export", "", nil)
+	if file.code != http.StatusOK {
+		t.Fatalf("the export = %d %v", file.code, file.body)
+	}
+	w.tag(t, "/stay")
+	if got := w.sendBody(t, "owner", at(home), http.MethodPost, "/import", "", file.raw); got.code != http.StatusOK {
+		t.Fatalf("the import = %d %v", got.code, got.body)
+	}
+	for section, is := range map[string]map[string]any{"/address": {"address": home}, "/stay": {"trusted_days": 7.0}} {
+		got := w.send(t, "admin", at(home), http.MethodGet, section, "", nil)
+		value, _ := got.body["value"].(map[string]any)
+		offered, _ := got.body["offered"].(map[string]any)
+		for k, v := range is {
+			if value[k] != v || offered == nil || offered[k] == v {
+				t.Errorf("%s: %v, offered %v; want its own kept and the file's offered", section, value, offered)
+			}
+		}
 	}
 }
 

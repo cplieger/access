@@ -95,6 +95,21 @@ func newWorld(t *testing.T) *world {
 func setUp(t *testing.T, from opened) *world {
 	t.Helper()
 	w := newWorld(t)
+	w.setUpFrom(t, from)
+	w.enter(t, "owner elsewhere", w.owner, time.Now())
+	w.enter(t, "owner, old sign-in", w.owner, time.Now().Add(-time.Hour))
+	w.enter(t, "admin", w.person(t, "admin@example.org", "settings", access.RightUsers), time.Now())
+	key := must(access.GenerateAPIKey("no_"))
+	w.update(t, func(ctx context.Context, tx account.Tx) error {
+		return tx.CreateAPIKey(ctx, &access.Key{UserID: w.owner.ID, Label: "k", Rights: []string{"settings"}, KeyHash: key.Hash, KeyPrefix: key.DisplayPrefix, KeySuffix: key.DisplaySuffix, CreatedAt: time.Now()})
+	})
+	w.tokens["key"] = key.Plaintext.Reveal()
+	return w
+}
+
+// setUpFrom is the first setup from the page from, which signs its owner in.
+func (w *world) setUpFrom(t *testing.T, from opened) {
+	t.Helper()
 	token, err := w.accounts.IssueSetupToken(t.Context(), account.OutOfBand("test"), 0)
 	if err != nil {
 		t.Fatal(err)
@@ -105,15 +120,6 @@ func setUp(t *testing.T, from opened) *world {
 	}
 	w.owner, w.tokens["owner"] = out.SignedIn.User, out.SignedIn.Token.Reveal()
 	w.settle(t)
-	w.enter(t, "owner elsewhere", w.owner, time.Now())
-	w.enter(t, "owner, old sign-in", w.owner, time.Now().Add(-time.Hour))
-	w.enter(t, "admin", w.person(t, "admin@example.org", "settings", access.RightUsers), time.Now())
-	key := must(access.GenerateAPIKey("no_"))
-	w.update(t, func(ctx context.Context, tx account.Tx) error {
-		return tx.CreateAPIKey(ctx, &access.Key{UserID: w.owner.ID, Label: "k", Rights: []string{"settings"}, KeyHash: key.Hash, KeyPrefix: key.DisplayPrefix, KeySuffix: key.DisplaySuffix, CreatedAt: time.Now()})
-	})
-	w.tokens["key"] = key.Plaintext.Reveal()
-	return w
 }
 
 func (*world) client(from opened) account.Client {
@@ -183,6 +189,7 @@ func (w *world) enter(t *testing.T, who string, u *access.User, at time.Time) {
 
 type reply struct {
 	body map[string]any
+	raw  string
 	code int
 }
 
@@ -213,6 +220,11 @@ func (w *world) send(t *testing.T, who string, from opened, method, path, tag st
 	if value != nil {
 		body = string(must(json.Marshal(map[string]any{"value": value})))
 	}
+	return w.sendBody(t, who, from, method, path, tag, body)
+}
+
+func (w *world) sendBody(t *testing.T, who string, from opened, method, path, tag, body string) reply {
+	t.Helper()
 	ctx := httpserver.WithTestAuthorityCovering(context.Background(), from.host, httpserver.CredentialNames{EveryWrite: true})
 	r := httptest.NewRequestWithContext(ctx, method, "https://"+from.host+"/api/signin"+path, strings.NewReader(body))
 	if body != "" {
@@ -236,7 +248,7 @@ func (w *world) send(t *testing.T, who string, from opened, method, path, tag st
 	if h := rec.Header().Get("Account-Hint"); h != "" {
 		w.hint[who] = h
 	}
-	out := reply{code: rec.Code}
+	out := reply{code: rec.Code, raw: rec.Body.String()}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out.body)
 	return out
 }

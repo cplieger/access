@@ -116,7 +116,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// The SHA-256 of the issuer, client ID and redirect URL above.
 			"oidc.Provider.binding",
 			"account.Rotation.ID", "account.OIDCOutcome.Redirect",
-			"account.Client.Host", "account.Client.Origin", "account.Client.UserAgent",
+			"account.Client.Host", "account.Client.Origin", "account.Client.OriginHeader", "account.Client.UserAgent",
 			"account.Credentials.Username", "account.SetupPassword.Username",
 			"account.ListedToken.IssuerLineage",
 			// An invite's ID names it; using it still needs its token.
