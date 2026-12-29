@@ -9,7 +9,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // RFC 6749 §10.12 binds the callback to the browser's flow state: a callback

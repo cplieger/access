@@ -21,7 +21,7 @@ import (
 	"github.com/cplieger/access/internal/warnlimit"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/go/keylock"
+	"github.com/cplieger/go/core/keylock"
 )
 
 // Service runs the account operations over one Store. Build it with New and

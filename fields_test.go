@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // TestFieldsOnTheWire: an error body's "fields" item is {path, code,
