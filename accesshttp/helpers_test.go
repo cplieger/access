@@ -213,7 +213,7 @@ func newEnv(t testing.TB, o envOptions) *env {
 		Authenticator: authn,
 		Hasher:        hasher,
 		Limiter:       limiter,
-		Rules: func() (account.Rules, error) {
+		Rules: func(context.Context, account.Tx) (account.Rules, error) {
 			r := account.Rules{
 				Passkeys: webauthn.Method(e.rp.Load()), OIDC: oidc.Method(e.provider.Load()),
 				SetupTokenRequired: func(context.Context, account.Client) bool { return false },
@@ -433,8 +433,8 @@ func specNamed(t testing.TB, name string) *routeSpec {
 // unwireOIDC makes c.Rules answer what it answered without single sign-on.
 func unwireOIDC(c *account.Config) {
 	was := c.Rules
-	c.Rules = func() (account.Rules, error) {
-		r, err := was()
+	c.Rules = func(ctx context.Context, tx account.Tx) (account.Rules, error) {
+		r, err := was(ctx, tx)
 		r.OIDC = account.OIDCMethod{}
 		return r, err
 	}

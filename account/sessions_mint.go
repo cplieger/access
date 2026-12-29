@@ -36,7 +36,11 @@ type draft struct {
 // values one Rules.SessionCaps call returns. It first applies a changed
 // session policy, waiting for one being applied, so the session that store
 // writes takes it.
-func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *sessionOp) draft {
+func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *sessionOp) (draft, error) {
+	p, err := s.applyPolicy(ctx, true)
+	if err != nil {
+		return draft{}, err
+	}
 	token, hash := access.GenerateSessionToken()
 	id := make([]byte, 16)
 	_, _ = rand.Read(id) // crypto/rand.Read never fails (Go 1.24+); it crashes the program instead
@@ -61,8 +65,8 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 		d.session.LastIP = ip.String()
 	}
 	d.caps = sessionCaps(ctx, &r, c, op.method)
-	d.limit(s.applyPolicyLogged(ctx, true).Timeouts)
-	return d
+	d.limit(p.Timeouts)
+	return d, nil
 }
 
 // proofTime is the AuthTime of a session a proof signs in or steps up: at,
@@ -294,7 +298,10 @@ func (s *Service) complete(ctx context.Context, r opRules, c Client, op *session
 		slot, full = op.reserve()
 	}
 	defer slot.release()
-	d := s.newDraft(ctx, r, c, op)
+	d, err := s.newDraft(ctx, r, c, op)
+	if err != nil {
+		return completion{}, err
+	}
 	user, entry, refused, err := s.writeAsOwner(ctx, r, c, op, &d, full)
 	switch {
 	case err != nil || user == nil && entry == nil && refused == nil:

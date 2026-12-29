@@ -115,7 +115,7 @@ func newWorld(t testing.TB, pol policy, o options) *world {
 	svc, err := account.New(t.Context(), account.Config{
 		Store: w.mem, Policy: pol.make, Authenticator: authn, Hasher: hasher, Limiter: limiter,
 		TOTP: account.TOTPConfig{Sealer: w.sealer, Issuer: "Example"},
-		Rules: func() (account.Rules, error) {
+		Rules: func(context.Context, account.Tx) (account.Rules, error) {
 			r := account.Rules{
 				Passkeys: webauthn.Method(rp), OIDC: oidc.Method(w.provider.Load()),
 				SetupTokenRequired: func(context.Context, account.Client) bool { return false },

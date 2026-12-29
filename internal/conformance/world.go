@@ -142,7 +142,7 @@ func newWorld(ctx context.Context, sp spec, o resetRequest) (*world, error) {
 	w.svc, err = account.New(ctx, account.Config{
 		Store: w.mem, Policy: pol, Authenticator: authn, Hasher: w.hasher, Limiter: w.limiter,
 		TOTP: account.TOTPConfig{Sealer: w.sealer, Issuer: "Conformance"},
-		Rules: func() (account.Rules, error) {
+		Rules: func(context.Context, account.Tx) (account.Rules, error) {
 			return account.Rules{
 				Passkeys:           webauthn.Method(rp),
 				SetupTokenRequired: func(context.Context, account.Client) bool { return false },

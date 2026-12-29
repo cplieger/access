@@ -8,11 +8,11 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 An operation read the rules, the relying party and the provider one after the other, so it could run on two sides of a save. They are one value now, and settings that cannot be read are an error.
 
-1. **`Config.Rules` answers `(account.Rules, error)`.** Set `Rules.Passkeys` and `Rules.OIDC` there; `Config.Passkeys` and `Config.OIDC` are gone. Answer an error only when your settings cannot be read. Each operation is then refused with 503 `accounts_unavailable`, and nobody is signed out.
+1. **`Config.Rules` takes `(ctx, tx)` and answers `(account.Rules, error)`.** Set `Rules.Passkeys` and `Rules.OIDC` there; `Config.Passkeys` and `Config.OIDC` are gone. `tx` is nil but inside a write that a save of your settings can race. If your settings lie in the store of the accounts, read them through `tx` there. If they lie anywhere else, ignore both. Answer an error only when your settings cannot be read. Each operation is then refused with 503 `accounts_unavailable`, and nobody is signed out.
 2. **`webauthn.Method` and `oidc.Method` take the thing itself** in place of a func: `webauthn.Method(rp)`, `oidc.Method(provider)`. A nil one is a method that is off now, and a field you leave unset is a method your app does not have.
 
 ```go
-Rules: func() (account.Rules, error) {
+Rules: func(context.Context, account.Tx) (account.Rules, error) {
 	now, err := settings.Now() // your own settings, one read
 	if err != nil {
 		return account.Rules{}, err
@@ -25,8 +25,9 @@ Rules: func() (account.Rules, error) {
 },
 ```
 
-3. **Give `Service.CheckRules` the whole rules you save,** the relying party and the provider with them. It refuses rules without a provider while the stored SSO mode sends people through it.
+3. **Give `Service.CheckRules` the whole rules you save,** the relying party and the provider with them. It refuses rules without a provider while the stored SSO mode sends people through it, and a provider beside a session cookie with `SameSite=Strict`, which the way back from the provider never carries.
 4. **`Service.UsableMethods` takes the rules** in place of `account.MethodState`, which is gone.
+5. **An owner can go back to `SSOAlongside` while the provider is down.** `ApplySSO` and `SSOReadiness` refused it with `ErrOIDCUnavailable` before. If your page closes that choice while the provider is off, open it.
 
 ## The switch that turned passwords off is gone
 
