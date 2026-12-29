@@ -407,11 +407,7 @@ describe("queries", () => {
       ).toContain(name);
     }
     const sentByClient = [...queries.keys()].filter((n) => jsonRoutes.some((r) => r.name === n));
-    expect(sentByClient.sort()).toEqual([
-      "authAdminSSOReadiness",
-      "authAdminSecurityLog",
-      "authAdminUsers",
-    ]);
+    expect(sentByClient.sort()).toEqual(["authAdminSSOReadiness", "authAdminSecurityLog"]);
   });
 
   it("adminSSOReadiness sends its mode as the route's one query key", async () => {

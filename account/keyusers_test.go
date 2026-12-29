@@ -20,14 +20,6 @@ func (w *adminWorld) key(t *testing.T, in account.NewKey) minted {
 	return m
 }
 
-func userIDs(rows []account.ListedUser) []int64 {
-	ids := make([]int64, 0, len(rows))
-	for _, r := range rows {
-		ids = append(ids, r.User.ID)
-	}
-	return ids
-}
-
 func TestKeyManagesUsers(t *testing.T) {
 	t.Parallel()
 	w := newAdminWorld(t, options{}, account.RightsPolicy{})

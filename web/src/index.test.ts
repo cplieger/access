@@ -225,6 +225,9 @@ const helpers = [
   "loginSecondPasskey",
   "loginSetPasskey",
   "looksLikeTemporaryPassword",
+  "belowKey",
+  "belowUser",
+  "treeUsers",
   "pendingPasskey",
   "passkeyProof",
   "passkeySupport",
@@ -284,6 +287,8 @@ const validators = [
   "parseUserMethodsView",
   "parseTemporaryPasswordResponse",
   "parseUserView",
+  "parseMakerView",
+  "parseDeletedResponse",
   "parseWebAuthnSignals",
 ];
 
