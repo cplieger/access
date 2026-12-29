@@ -39,7 +39,7 @@ func (e *env) confirmLanding(t *testing.T, b *browser, idp *accesstest.IdP) *htt
 }
 
 // TestOIDCConfirmRoute: OpenID Connect Core 1.0 §3.1.2.1 (prompt=login,
-// max_age=0) on the mounted handler. The confirm start renews a pending
+// max_age=600) on the mounted handler. The confirm start renews a pending
 // identity's proof through the callback, which lands on SignInPath with
 // oidc=confirmed and signs no one in; a link refuses a proof that is not
 // fresh with confirm_required, keeping the pending cookie.
@@ -77,8 +77,8 @@ func TestOIDCConfirmRoute(t *testing.T) {
 		if c := cookieNamed(w, sessionName); c != nil {
 			t.Errorf("confirm callback set the session cookie %v, want none", c)
 		}
-		if q := idp.Authorizations(); q[len(q)-1].Get("prompt") != "login" || q[len(q)-1].Get("max_age") != "0" {
-			t.Errorf("confirm authorize request %v, want prompt=login and max_age=0", q[len(q)-1])
+		if q := idp.Authorizations(); q[len(q)-1].Get("prompt") != "login" || q[len(q)-1].Get("max_age") != "600" {
+			t.Errorf("confirm authorize request %v, want prompt=login and max_age=600", q[len(q)-1])
 		}
 		if got := e.readPending(t, b); !got.Fresh || got.Attempt != shown.Attempt {
 			t.Fatalf("pending %+v after the confirm, want fresh true and the attempt %q kept", got, shown.Attempt)
