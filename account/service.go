@@ -35,7 +35,7 @@ type Service struct {
 	// pendingSealer is Config.PendingSealer, or the ephemeral sealer New
 	// made for a nil one.
 	pendingSealer *access.Sealer
-	rulesFn       func() (Rules, error)
+	rulesFn       func(context.Context, Tx) (Rules, error)
 	onEvent       func(Event)
 	breach        *http.Client
 	log           *slog.Logger
@@ -177,7 +177,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	}
 	s.pending = newPendingCache(maxPending)
 	s.shown = newShownSecrets()
-	rules, err := s.checkedRules()
+	rules, err := s.checkedRules(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -397,8 +397,11 @@ func (s *Service) begin() (opRules, error) {
 
 // loadRules reads Config.Rules and resolves the method sets once, as begin
 // does.
-func (s *Service) loadRules() (opRules, error) {
-	r, err := s.checkedRules()
+func (s *Service) loadRules() (opRules, error) { return s.loadRulesIn(context.Background(), nil) }
+
+// loadRulesIn is loadRules inside the write tx.
+func (s *Service) loadRulesIn(ctx context.Context, tx Tx) (opRules, error) {
+	r, err := s.checkedRules(ctx, tx)
 	if err != nil {
 		if errors.Is(err, ErrRulesInvalid) {
 			s.logger().Error("account: Config.Rules returned invalid rules; the operation is refused", "err", err)
@@ -409,8 +412,8 @@ func (s *Service) loadRules() (opRules, error) {
 }
 
 // checkedRules is readRules' answer once checkRules passes it.
-func (s *Service) checkedRules() (Rules, error) {
-	r, err := s.readRules()
+func (s *Service) checkedRules(ctx context.Context, tx Tx) (Rules, error) {
+	r, err := s.readRulesIn(ctx, tx)
 	if err != nil {
 		return Rules{}, err
 	}
@@ -423,8 +426,8 @@ func (s *Service) checkedRules() (Rules, error) {
 // ErrOIDCUnavailable) and a provider binding other than binding, the one
 // the operation began on (errPendingEnded), refuse. A Rules source outside
 // the store can still change between this read and the commit.
-func (s *Service) commitRules(binding []byte) (opRules, error) {
-	r, err := s.loadRules()
+func (s *Service) commitRules(ctx context.Context, tx Tx, binding []byte) (opRules, error) {
+	r, err := s.loadRulesIn(ctx, tx)
 	switch {
 	case err != nil:
 		return opRules{}, err
@@ -473,8 +476,11 @@ func (r *opRules) rpID() string { return r.passkeys.ID }
 
 // readRules is Config.Rules, its error an access.ErrAuthBackend logged by its
 // type.
-func (s *Service) readRules() (Rules, error) {
-	r, err := s.rulesFn()
+func (s *Service) readRules() (Rules, error) { return s.readRulesIn(context.Background(), nil) }
+
+// readRulesIn is readRules inside the write tx.
+func (s *Service) readRulesIn(ctx context.Context, tx Tx) (Rules, error) {
+	r, err := s.rulesFn(ctx, tx)
 	if err != nil {
 		if ok, n := s.rulesLog.Allow(); ok {
 			s.logger().Error("account: Config.Rules cannot be read; the operation is refused", "err_class", errclass.Of(err), "suppressed", n)

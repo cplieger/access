@@ -107,7 +107,11 @@ func TestFirstOwnerSavesWithTheOwner(t *testing.T) {
 		in := setupIn("owner@home")
 		in.Token, in.Choice = tok, choice
 		mark := len(f.events.all())
-		_, err := f.svc.SetupWithPassword(t.Context(), from, in)
+		logged, err := f.mem.LogHead(t.Context())
+		if err != nil {
+			t.Fatalf("LogHead: %v", err)
+		}
+		_, err = f.svc.SetupWithPassword(t.Context(), from, in)
 		var oe *account.OwnerError
 		if !errors.As(err, &oe) || !errors.Is(err, busy) || strings.Contains(err.Error(), "notes.example.com") {
 			t.Fatalf("SetupWithPassword = %v, want an *OwnerError carrying the hook's refusal and no choice", err)
@@ -115,6 +119,9 @@ func TestFirstOwnerSavesWithTheOwner(t *testing.T) {
 		requireNoUsers(t, f.mem)
 		if tokenLive(t, f.mem, o.wrote) || len(f.events.all()) != mark {
 			t.Error("a refused setup left what the hook wrote, or an event")
+		}
+		if now, err := f.mem.LogHead(t.Context()); err != nil || now != logged {
+			t.Errorf("a refused setup left the log at %+v, %v; want %+v", now, err, logged)
 		}
 		if !tokenLive(t, f.mem, access.NewHash(access.HexSHA256(tok.Reveal()))) {
 			t.Error("a refused hook spent the setup token")
@@ -176,7 +183,6 @@ func TestNewRefusesOwnerCodes(t *testing.T) {
 		name  string
 		codes []errcode.Code
 	}{
-		{name: "none"},
 		{name: "upper", codes: []errcode.Code{"Bad-Code"}},
 		{name: "repeat", codes: []errcode.Code{"setup_busy", "setup_busy"}},
 	} {

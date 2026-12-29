@@ -257,19 +257,24 @@ func previewOwner(a Actor, users []access.User) *access.User {
 // journals EventSSOModeChanged and, once committed, drops the dormant
 // users' pending sign-ins. The mode already set writes nothing.
 func (s *Service) ApplySSO(ctx context.Context, a Actor, mode SSOMode) error {
-	r, err := s.beginSSO(a, mode)
-	if err != nil {
+	if _, err := s.beginSSO(a, mode); err != nil {
 		return err
 	}
 	var dormant []int64
-	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
+	err := s.change(ctx, by(a), func(tx Tx, j *journal) error {
 		dormant = nil
 		cur, set, txErr := tx.SSOMode(ctx)
 		if txErr != nil {
 			return txErr
 		}
+		// Read again here: a save that takes the provider away while this write
+		// waits read the mode from before it.
+		now, txErr := s.loadRulesIn(ctx, tx)
+		if txErr != nil {
+			return refuse(txErr)
+		}
 		ch := ssoChange{from: cur, to: mode}
-		rd, txErr := s.changeReadinessIn(ctx, tx, r, a, ch)
+		rd, txErr := s.changeReadinessIn(ctx, tx, now, a, ch)
 		switch {
 		case txErr != nil:
 			return txErr
@@ -408,8 +413,8 @@ func (s *Service) withdrawDormant(ctx context.Context, tx Tx, j *journal, userID
 	return nil
 }
 
-// changeReadinessIn is ApplySSO's read of ch by a on the rows tx reads and
-// r's provider, read before tx opened: a principal actor's session must be
+// changeReadinessIn is ApplySSO's read of ch by a on the rows tx reads under
+// r: a principal actor's session must be
 // live and recent (recentActorIn) and its user an owner as stored (else a
 // *PolicyError with ReasonNotOwner, which is no state refusal), and the
 // state refusal is that owner's.
@@ -448,11 +453,14 @@ func (s *Service) readinessIn(ctx context.Context, tx Tx, r opRules, users []acc
 // stateRefusal is the change's refusal for a state its owner fixes
 // elsewhere, or nil. actor is the acting owner, nil for out of band, when
 // the one owner whose break-glass path SSOOnly needs may be any owner.
+// SSOAlongside is never refused: it is the way out while the provider is down.
 func (s *Service) stateRefusal(ctx context.Context, tx Tx, r opRules, actor *access.User, users []access.User, to SSOMode) (refused, err error) {
 	switch {
+	case to == SSOAlongside:
+		return nil, nil
 	case r.oidcOff != nil:
 		return r.oidcOff, nil
-	case s.singleUser && to != SSOAlongside:
+	case s.singleUser:
 		return &PolicyError{Op: OpApplySSO, Reason: ReasonSingleOwner}, nil
 	case to != SSOOnly:
 		return nil, nil

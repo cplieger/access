@@ -18,7 +18,8 @@ import (
 // so Save changes nothing outside tx. tx is the one store that holds the
 // accounts: what an app keeps in another cannot be saved with them. Its error
 // undoes the setup and is answered as an *OwnerError; a refusal carries an
-// *access.Error whose Code OwnerCodes lists. OwnerCodes declares at least one.
+// *access.Error whose Code OwnerCodes lists. With none listed the hook
+// refuses nothing by a code of its own, and setup takes no choice.
 type FirstOwner interface {
 	Save(ctx context.Context, tx Tx, first FirstSetup) error
 	OwnerCodes() []errcode.Code
@@ -70,8 +71,8 @@ func (s *Service) OwnerCodes() []errcode.Code {
 	return slices.Clone(s.firstOwner.OwnerCodes())
 }
 
-// checkFirstOwner refuses a typed nil hook, and one declaring no code, a
-// code outside errcode's grammar, or one twice; no hook passes.
+// checkFirstOwner refuses a typed nil hook, and one declaring a code outside
+// errcode's grammar, or one twice; no hook passes.
 func checkFirstOwner(h FirstOwner) error {
 	if h == nil {
 		return nil
@@ -80,9 +81,6 @@ func checkFirstOwner(h FirstOwner) error {
 		return errors.New("account: Config.FirstOwner is a nil value; leave it unset to run setup with no hook")
 	}
 	codes := h.OwnerCodes()
-	if len(codes) == 0 {
-		return errors.New("account: Config.FirstOwner.OwnerCodes declares no code")
-	}
 	for i, c := range codes {
 		switch {
 		case !c.Valid():

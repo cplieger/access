@@ -15,10 +15,11 @@ Accounts start empty with this release ([Who made or invited whom, and what a de
 
 ## A right for owners, and what a save of rules needs
 
-Nothing breaks here. Use it where your app has settings that only an owner changes.
+Use it where your app has settings that only an owner changes.
 
-1. **`access.RightOwner`** on a `Session` row admits an owner's own session and nobody else ([Rights](configuration.md#rights)). An app that checked `User.Owner` in a handler can ask for it in its table, in `accesswire` as the `Scope` of a `Session` row.
-2. **`Service.RequireOwnerIn` and `Service.RulesImpact`** belong to the save itself ([Saving rules from a settings page](configuration.md#saving-rules-from-a-settings-page)).
+1. **The name `owner` is taken.** `account.New` refuses a right of your own with that name in `Config.Rights`. If your app has one, give it another name there, in the `Scope` of its rows and in your page, and give the renamed right to the people and API keys that had it: the old name in the store gives nobody anything.
+2. **`access.RightOwner`** on a `Session` row admits an owner's own session and nobody else ([Rights](configuration.md#rights)). An app that checked `User.Owner` in a handler can ask for it in its table, in `accesswire` as the `Scope` of a `Session` row.
+3. **`Service.RequireOwnerIn` and `Service.RulesImpact`** belong to the save itself ([Saving rules from a settings page](configuration.md#saving-rules-from-a-settings-page)).
 
 ## The first setup's hook runs inside the write
 
@@ -28,11 +29,11 @@ Nothing breaks here. Use it where your app has settings that only an owner chang
 
 An operation read the rules, the relying party and the provider one after the other, so it could run on two sides of a save. They are one value now, and settings that cannot be read are an error.
 
-1. **`Config.Rules` answers `(account.Rules, error)`.** Set `Rules.Passkeys` and `Rules.OIDC` there; `Config.Passkeys` and `Config.OIDC` are gone. Answer an error only when your settings cannot be read. Each operation is then refused with 503 `accounts_unavailable`, and nobody is signed out.
+1. **`Config.Rules` takes `(ctx, tx)` and answers `(account.Rules, error)`.** Set `Rules.Passkeys` and `Rules.OIDC` there; `Config.Passkeys` and `Config.OIDC` are gone. `tx` is nil but inside a write that a save of your settings can race. If your settings lie in the store of the accounts, read them through `tx` there. If they lie anywhere else, ignore both. Answer an error only when your settings cannot be read. Each operation is then refused with 503 `accounts_unavailable`, and nobody is signed out.
 2. **`webauthn.Method` and `oidc.Method` take the thing itself** in place of a func: `webauthn.Method(rp)`, `oidc.Method(provider)`. A nil one is a method that is off now, and a field you leave unset is a method your app does not have.
 
 ```go
-Rules: func() (account.Rules, error) {
+Rules: func(context.Context, account.Tx) (account.Rules, error) {
 	now, err := settings.Now() // your own settings, one read
 	if err != nil {
 		return account.Rules{}, err
@@ -45,8 +46,9 @@ Rules: func() (account.Rules, error) {
 },
 ```
 
-3. **Give `Service.CheckRules` the whole rules you save,** the relying party and the provider with them. It refuses rules without a provider while the stored SSO mode sends people through it.
+3. **Give `Service.CheckRules` the whole rules you save,** the relying party and the provider with them. It refuses rules without a provider while the stored SSO mode sends people through it, and a provider beside a session cookie with `SameSite=Strict`, which the way back from the provider never carries.
 4. **`Service.UsableMethods` takes the rules** in place of `account.MethodState`, which is gone.
+5. **An owner can go back to `SSOAlongside` while the provider is down.** `ApplySSO` and `SSOReadiness` refused it with `ErrOIDCUnavailable` before. If your page closes that choice while the provider is off, open it.
 
 ## The switch that turned passwords off is gone
 

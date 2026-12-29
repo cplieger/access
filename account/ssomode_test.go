@@ -630,8 +630,18 @@ func TestNewStoredMode(t *testing.T) {
 				}
 			}
 			if tc.name == "off_now" {
-				if err := svc.ApplySSO(t.Context(), socket, account.SSOAlongside); !errors.Is(err, account.ErrOIDCUnavailable) {
-					t.Errorf("ApplySSO with the provider off = %v, want ErrOIDCUnavailable", err)
+				if err := svc.ApplySSO(t.Context(), socket, account.SSOForLinked); !errors.Is(err, account.ErrOIDCUnavailable) {
+					t.Errorf("ApplySSO(for_linked) with the provider off = %v, want ErrOIDCUnavailable", err)
+				}
+				// The way out of a mode whose provider is down.
+				if rd, err := svc.SSOReadiness(t.Context(), socket, account.SSOAlongside); err != nil || rd.Refusal != nil {
+					t.Errorf("SSOReadiness(alongside) with the provider off = %+v, %v", rd, err)
+				}
+				if err := svc.ApplySSO(t.Context(), socket, account.SSOAlongside); err != nil {
+					t.Errorf("ApplySSO(alongside) with the provider off = %v", err)
+				}
+				if mode, _ := modeOf(t, f.mem); mode != account.SSOAlongside {
+					t.Errorf("the stored mode is %v after it", mode)
 				}
 			}
 		})

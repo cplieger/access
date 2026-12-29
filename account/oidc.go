@@ -313,7 +313,7 @@ func (s *Service) oidcSignIn(ctx context.Context, r opRules, c Client, claims wi
 // single-user app ErrInvalidCredentials, else a provisioned user, else nil
 // with res.pending set from begun, the callback's Rules.
 func (s *Service) oidcUserIn(ctx context.Context, tx Tx, begun opRules, claims wiring.OIDCClaims, res *signInResult) (*access.User, error) {
-	r, err := s.admittedIn(begun.oidc.Binding, admitsClaims(&claims))
+	r, err := s.admittedIn(ctx, tx, begun.oidc.Binding, admitsClaims(&claims))
 	if err != nil {
 		return nil, err
 	}
@@ -584,7 +584,7 @@ func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.Respon
 // Provisioning, admission and the rights, then the gates and the creation,
 // answered with whether link's claims prove two factors under them.
 func (s *Service) createPendingIn(ctx context.Context, tx Tx, binding []byte, name string, link *pendingLink) (*access.User, bool, error) {
-	r, err := s.admittedIn(binding, link.admittedUnder)
+	r, err := s.admittedIn(ctx, tx, binding, link.admittedUnder)
 	switch {
 	case err != nil:
 		return nil, false, err
@@ -701,7 +701,7 @@ func (s *Service) LinkPendingOIDC(ctx context.Context, c Client, p access.Princi
 // and the view it answers; a refused identity is journalled instead and
 // admitted is false.
 func (s *Service) linkPendingIn(ctx context.Context, tx Tx, j *journal, binding []byte, c Client, p access.Principal, link *pendingLink, limits caps, l *linked) (_ Me, admitted bool, _ error) {
-	rules, err := s.commitRules(binding)
+	rules, err := s.commitRules(ctx, tx, binding)
 	if err != nil {
 		return Me{}, false, refuse(err)
 	}

@@ -132,10 +132,10 @@ func TestRulesImpact(t *testing.T) {
 		want account.RulesImpact
 	}{
 		"nothing_changes":  {next: in(rpID, usableIssuer)},
-		"another_address":  {next: in(elsewhere, usableIssuer), want: account.RulesImpact{Passkeys: 5, LockedOut: 1}},
-		"no_address":       {next: in("", usableIssuer), want: account.RulesImpact{Passkeys: 5, LockedOut: 2}},
+		"another_address":  {next: in(elsewhere, usableIssuer), want: account.RulesImpact{Passkeys: 4, LockedOut: 1}},
+		"no_address":       {next: in("", usableIssuer), want: account.RulesImpact{Passkeys: 4, LockedOut: 2}},
 		"another_provider": {next: in(rpID, foreignIssuer), want: account.RulesImpact{LockedOut: 1}},
-		"neither":          {next: in("", ""), want: account.RulesImpact{Passkeys: 5, LockedOut: 3}},
+		"neither":          {next: in("", ""), want: account.RulesImpact{Passkeys: 4, LockedOut: 3}},
 	} {
 		got, err := p.svc.RulesImpact(t.Context(), p.mem, tc.next)
 		if err != nil || got != tc.want {
