@@ -262,7 +262,7 @@ func TestPanicSettlesReservation(t *testing.T) {
 		}},
 		{name: "a_totp_replacement_after_its_proof", want: givenBack, arrange: func(t *testing.T, f *sfFixture, fs *faultStore, hk *panicHooks) (ratelimit.Attempt, func()) {
 			h, pr, code := holding(t, f)
-			e, err := f.svc.BeginTOTP(t.Context(), pr)
+			e, err := f.svc.BeginTOTP(t.Context(), account.Client{}, pr)
 			if err != nil {
 				t.Fatalf("BeginTOTP = %v", err)
 			}

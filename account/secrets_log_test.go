@@ -64,7 +64,7 @@ func TestNoSecretInLogs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Authenticate(setup) = %v", err)
 	}
-	e, err := f.svc.BeginTOTP(ctx, p)
+	e, err := f.svc.BeginTOTP(ctx, account.Client{}, p)
 	if err != nil {
 		t.Fatalf("BeginTOTP = %v", err)
 	}

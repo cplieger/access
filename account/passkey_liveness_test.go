@@ -422,7 +422,7 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		pr, _ := f.signedInVia(t, u, access.MethodPassword)
-		e, err := f.svc.BeginTOTP(t.Context(), pr)
+		e, err := f.svc.BeginTOTP(t.Context(), account.Client{}, pr)
 		if err != nil {
 			t.Fatalf("BeginTOTP: %v", err)
 		}

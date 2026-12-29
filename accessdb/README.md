@@ -4,7 +4,7 @@
 
 There is no stable release yet. The API can change between `-dev` releases.
 
-access/accessdb keeps the accounts of [access](https://github.com/cplieger/access) in an SQLite file: users, sessions, passkeys, API keys, second factors and the security log. Your app opens the file with [sqlitestore](https://github.com/cplieger/go/tree/main/sqlitestore), and your app's own tables can be in it too.
+access/accessdb keeps the accounts of [access](https://github.com/cplieger/access) in an SQLite file: users, sessions, passkeys, API keys, second factors and the security log. Your app opens the file with [sqlitestore](https://github.com/cplieger/go/tree/dev/sqlitestore), and your app's own tables can be in it too.
 
 It is its own Go module, so an app that stores accounts elsewhere does not download SQLite.
 
