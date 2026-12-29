@@ -185,10 +185,10 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err := s.drainLog(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.moveFailureKeys(ctx); err != nil {
+	if err := s.sweepFailures(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.sweepFailures(ctx); err != nil {
+	if err := s.checkOwner(ctx); err != nil {
 		return nil, err
 	}
 	if err := s.checkStoredMode(ctx, rules); err != nil {
@@ -203,9 +203,6 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	op := operationRules(rules.withDefaults())
 	s.logNoPath(op)
 	s.logRetiredRights(op)
-	if err := s.markOwners(ctx, op); err != nil {
-		return nil, err
-	}
 	if _, err := s.applyPolicy(ctx, true); err != nil {
 		return nil, err
 	}

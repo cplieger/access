@@ -28,9 +28,6 @@ const (
 	// Rules.RequireSecondFactor turned on ended because their sign-in
 	// proved no second factor.
 	LogDetailSecondFactorRule = "second_factor_rule"
-	// LogDetailOwnerNeedsBreakGlass is an owner New marked in a multi-user
-	// store that lacks the break-glass path (BreakGlass).
-	LogDetailOwnerNeedsBreakGlass = ReasonOwnerNeedsBreakGlass
 )
 
 // LogClasses returns every class, in this order.

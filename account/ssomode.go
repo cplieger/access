@@ -117,8 +117,8 @@ func (s *Service) localAllowed(ctx context.Context, u *access.User) error {
 	return s.view(ctx, func(tx Tx) error { return requireLocal(ctx, tx, u, ErrSSOOnly) })
 }
 
-// SSO returns the stored mode and whether any ApplySSO or MigrateSSO has
-// set it; a store never set answers SSOAlongside and false.
+// SSO returns the stored mode and whether any ApplySSO has set
+// it; a store never set answers SSOAlongside and false.
 func (s *Service) SSO(ctx context.Context) (mode SSOMode, set bool, err error) {
 	if s.closed.Load() {
 		return 0, false, ErrServiceClosed
@@ -257,46 +257,6 @@ func previewOwner(a Actor, users []access.User) *access.User {
 // journals EventSSOModeChanged and, once committed, drops the dormant
 // users' pending sign-ins. The mode already set writes nothing.
 func (s *Service) ApplySSO(ctx context.Context, a Actor, mode SSOMode) error {
-	return s.writeSSO(ctx, a, mode, false)
-}
-
-// MigrateSSO is ApplySSO by an out-of-band actor that writes nothing, and
-// returns nil, once any write has set the mode, read inside its Update, so
-// an app's old constant never overrides an owner's choice. A refusal leaves
-// the mode unset, so the next call retries.
-func (s *Service) MigrateSSO(ctx context.Context, mode SSOMode) error {
-	return s.writeSSO(ctx, OutOfBand(actorMigration), mode, true)
-}
-
-// beginSSO is the checks of every mode operation before any store read:
-// the Service and its Rules, single sign-on wired, a known mode, and the
-// actor.
-func (s *Service) beginSSO(a Actor, mode SSOMode) (opRules, error) {
-	r, err := s.begin()
-	switch {
-	case err != nil:
-		return opRules{}, err
-	case !wiring.OIDCWired(r.OIDC):
-		return opRules{}, ErrOIDCUnavailable
-	case !mode.valid():
-		return opRules{}, ErrUnknownSSOMode
-	case a.isOutOfBand():
-		return r, nil
-	}
-	p, _ := a.Principal()
-	if !p.Secure {
-		return opRules{}, access.ErrHTTPSRequired
-	}
-	if _, err := requireSession(p); err != nil {
-		return opRules{}, err
-	}
-	if err := s.recentFullAuth(r, p); err != nil {
-		return opRules{}, err
-	}
-	return r, nil
-}
-
-func (s *Service) writeSSO(ctx context.Context, a Actor, mode SSOMode, migrate bool) error {
 	r, err := s.beginSSO(a, mode)
 	if err != nil {
 		return err
@@ -305,7 +265,7 @@ func (s *Service) writeSSO(ctx context.Context, a Actor, mode SSOMode, migrate b
 	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
 		dormant = nil
 		cur, set, txErr := tx.SSOMode(ctx)
-		if txErr != nil || (migrate && set) {
+		if txErr != nil {
 			return txErr
 		}
 		ch := ssoChange{from: cur, to: mode}
@@ -334,6 +294,34 @@ func (s *Service) writeSSO(ctx context.Context, a Actor, mode SSOMode, migrate b
 		s.pending.dropUser(id)
 	}
 	return nil
+}
+
+// beginSSO is the checks of every mode operation before any store read:
+// the Service and its Rules, single sign-on wired, a known mode, and the
+// actor.
+func (s *Service) beginSSO(a Actor, mode SSOMode) (opRules, error) {
+	r, err := s.begin()
+	switch {
+	case err != nil:
+		return opRules{}, err
+	case !wiring.OIDCWired(r.OIDC):
+		return opRules{}, ErrOIDCUnavailable
+	case !mode.valid():
+		return opRules{}, ErrUnknownSSOMode
+	case a.isOutOfBand():
+		return r, nil
+	}
+	p, _ := a.Principal()
+	if !p.Secure {
+		return opRules{}, access.ErrHTTPSRequired
+	}
+	if _, err := requireSession(p); err != nil {
+		return opRules{}, err
+	}
+	if err := s.recentFullAuth(r, p); err != nil {
+		return opRules{}, err
+	}
+	return r, nil
 }
 
 // ssoChange is a change of the stored mode.
