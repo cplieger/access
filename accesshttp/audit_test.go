@@ -72,7 +72,7 @@ func TestAuditNoRawText(t *testing.T) {
 
 // TestAuditNamesOnlyAccounts: a refused sign-in names the account the typed name
 // belongs to. A name that is nobody's, such as a password typed into that field,
-// is only a print, the same for each try and another for each name.
+// leaves a mark alone, and nothing it could be guessed by.
 func TestAuditNamesOnlyAccounts(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	e.createUser(t, "alice@home", userRights)
@@ -89,28 +89,25 @@ func TestAuditNamesOnlyAccounts(t *testing.T) {
 		}
 		return events[0]
 	}
-	login := func(name string) access.AuditEvent {
-		return refused("authLoginPassword", jsonBody(t, LoginRequest{Username: name, Password: "not-the-password-1"}))
+	login := func(name string) string {
+		return jsonBody(t, LoginRequest{Username: name, Password: "not-the-password-1"})
 	}
-	if ev := login("Alice@Home"); ev.Username != "alice@home" || ev.UserID != alice || ev.UnknownName != "" {
+	if ev := refused("authLoginPassword", login("Alice@Home")); ev.Username != "alice@home" || ev.UserID != alice || ev.UnknownName {
 		t.Errorf("alice's wrong password = %+v, want her name and number", ev)
 	}
-	const typed = "hunter2-in-the-wrong-field"
-	first, again, other := login(typed), login(typed), login("nobody@home")
-	if first.Username != "" || first.UserID != 0 || len(first.UnknownName) != 16 || strings.Contains(fmt.Sprintf("%+v", first), typed) {
-		t.Errorf("a name that is nobody's = %+v, want a print of 16 digits alone", first)
+	const typed, other = "hunter2-in-the-wrong-field", "another-name-of-nobody"
+	for route, body := range map[string]func(name string) string{
+		"authLoginPassword":     login,
+		"authSetupPassword":     func(n string) string { return jsonBody(t, SetupPasswordRequest{Username: n, Password: "short"}) },
+		"authOIDCCreatePending": func(n string) string { return jsonBody(t, PendingCreateRequest{Username: n, Attempt: "none"}) },
+	} {
+		one, two := refused(route, body(typed)), refused(route, body(other))
+		if one != two || !one.UnknownName || one.Username != "" || one.UserID != 0 {
+			t.Errorf("%s with two names of nobody = %+v and %+v, want the same event, marked", route, one, two)
+		}
 	}
-	if first.UnknownName != again.UnknownName || first.UnknownName == other.UnknownName || first.UnknownName != e.svc.NamePrint(strings.ToUpper(typed)) {
-		t.Errorf("prints %q, %q and of another name %q; want the first two alike", first.UnknownName, again.UnknownName, other.UnknownName)
-	}
-	if ev := login("bad\x00name"); ev.Username != "" || ev.UnknownName != "" {
+	if ev := refused("authLoginPassword", login("bad\x00name")); ev.Username != "" || ev.UnknownName {
 		t.Errorf("a name access refuses = %+v, want nothing of it", ev)
-	}
-	if ev := refused("authOIDCCreatePending", jsonBody(t, PendingCreateRequest{Username: typed, Attempt: "none"})); ev.Username != "" || ev.UnknownName != first.UnknownName {
-		t.Errorf("a refused new account from single sign-on = %+v, want the print alone", ev)
-	}
-	if ev := refused("authSetupPassword", jsonBody(t, SetupPasswordRequest{Username: typed, Password: "short"})); ev.Username != "" || ev.UnknownName != first.UnknownName {
-		t.Errorf("a refused setup = %+v, want the print alone", ev)
 	}
 }
 

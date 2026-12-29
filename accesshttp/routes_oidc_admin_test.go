@@ -87,7 +87,7 @@ func TestRouteAuthOIDCLinkByAdmin(t *testing.T) {
 		if alice.OIDC != (access.OIDCIdentity{}) {
 			t.Errorf("alice linked to %+v, want no link", alice.OIDC)
 		}
-		if evs := e.audits.all(); evs[len(evs)-1].UserID != alice.ID || evs[len(evs)-1].Username != "alice@home" || evs[len(evs)-1].UnknownName != "" {
+		if evs := e.audits.all(); evs[len(evs)-1].UserID != alice.ID || evs[len(evs)-1].Username != "alice@home" || evs[len(evs)-1].UnknownName {
 			t.Errorf("the refusal's event = %+v, want it to name alice", evs[len(evs)-1])
 		}
 	})

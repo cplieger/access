@@ -105,7 +105,7 @@ func (h *Handler) pendingEvent(c *call) access.AuditEvent {
 	if c.spec.audit == auditLogin {
 		ev.Username = c.username
 	} else {
-		ev.UnknownName = h.acct.NamePrint(c.username)
+		ev.UnknownName = c.username != ""
 	}
 	return ev
 }

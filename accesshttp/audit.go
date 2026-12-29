@@ -112,7 +112,7 @@ func (h *Handler) auditRefusal(c *call, kind string, err error, e access.Error) 
 	if id := failreason.User(err); id != 0 {
 		ev.Username, ev.UserID = c.username, id
 	} else {
-		ev.UnknownName = h.acct.NamePrint(c.username)
+		ev.UnknownName = c.username != ""
 	}
 	h.emit(c, ev)
 }
