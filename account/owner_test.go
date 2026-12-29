@@ -90,16 +90,20 @@ func TestNewNeedsAnOwner(t *testing.T) {
 			for i := range tc.users {
 				storeUser(t, f.mem, tc.users[i])
 			}
+			// What the start's own sweep removes, when it starts.
+			if err := f.mem.PutAuthFailure(t.Context(), account.FailureCount{FailureRef: account.FailureRef{Name: "nobody@home", Method: access.MethodPassword}, Count: 1}); err != nil {
+				t.Fatalf("PutAuthFailure: %v", err)
+			}
 			owners, entries := ownerNames(t, f.mem), len(logOf(t, f.mem))
 			fs.resetRecord()
 			_, err := restart(t, f)
 			switch {
 			case tc.says == "" && err != nil:
 				t.Errorf("New = %v, want it to start", err)
-			case tc.says != "" && (!errors.Is(err, account.ErrNoOwner) || !strings.Contains(err.Error(), tc.says) || !strings.Contains(err.Error(), "repair the store while the app is stopped")):
+			case tc.says != "" && (!errors.Is(err, account.ErrNoOwner) || !strings.Contains(err.Error(), tc.says) || !strings.Contains(err.Error(), "while the app is stopped")):
 				t.Errorf("New = %v, want ErrNoOwner saying %q and the repair", err, tc.says)
 			}
-			if slices.Contains(writesOf(fs), "UpdateUser") || !slices.Equal(ownerNames(t, f.mem), owners) || len(logOf(t, f.mem)) != entries {
+			if tc.says != "" && len(writesOf(fs)) != 0 || slices.Contains(writesOf(fs), "UpdateUser") || !slices.Equal(ownerNames(t, f.mem), owners) || len(logOf(t, f.mem)) != entries {
 				t.Errorf("New wrote %v; want no change of a user and no entry", writesOf(fs))
 			}
 		})

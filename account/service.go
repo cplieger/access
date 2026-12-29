@@ -181,16 +181,14 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err != nil {
 		return nil, err
 	}
+	// A refused store stays as it is, so the checks come before every write.
+	if err := cmp.Or(s.checkOwner(ctx), s.checkStoredMode(ctx, rules)); err != nil {
+		return nil, err
+	}
 	if err := s.drainLog(ctx); err != nil {
 		return nil, err
 	}
 	if err := s.sweepFailures(ctx); err != nil {
-		return nil, err
-	}
-	if err := s.checkOwner(ctx); err != nil {
-		return nil, err
-	}
-	if err := s.checkStoredMode(ctx, rules); err != nil {
 		return nil, err
 	}
 	s.ready = &readiness{}

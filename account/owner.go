@@ -31,7 +31,7 @@ func soleOwner(users []access.User) (*access.User, error) {
 		return owner, nil
 	}
 	return nil, fmt.Errorf("%w: a single-user Policy needs exactly one enabled account, the only owner, and the store holds %d enabled accounts and %d owners; "+
-		"restore a single-user backup, or repair the store while the app is stopped", ErrNoOwner, enabled, flagged)
+		"while the app is stopped, leave one account enabled in the store and mark it alone as the owner", ErrNoOwner, enabled, flagged)
 }
 
 // checkOwner is New's refusal of a store that is set up and has no owner, or,
@@ -51,7 +51,7 @@ func (s *Service) checkOwner(ctx context.Context) error {
 				return refuse(fitErr)
 			}
 		case !slices.ContainsFunc(users, func(u access.User) bool { return isOwner(&u) }):
-			return refuse(fmt.Errorf("%w: the store holds users and no enabled one is an owner; restore a backup, or repair the store while the app is stopped", ErrNoOwner))
+			return refuse(fmt.Errorf("%w: the store holds users and no enabled one is an owner; while the app is stopped, mark an enabled account as an owner in the store", ErrNoOwner))
 		}
 		return nil
 	})

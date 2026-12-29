@@ -186,6 +186,12 @@ func wantNobodyIn(t *testing.T, s accesstest.DirectStore) {
 	if err != nil || len(users) != 2 {
 		t.Fatalf("users = (%d, %v), want the two of the backup", len(users), err)
 	}
+	if mode, set, err := s.SSOMode(ctx); err != nil || set {
+		t.Errorf("the mode of single sign-on came back as %v, %v; want none", mode, err)
+	}
+	if err := s.SetSSOMode(ctx, account.SSOAlongside); err != nil {
+		t.Errorf("SetSSOMode after it = %v", err)
+	}
 	for i := range users {
 		u := &users[i]
 		if u.WaitingApproval || u.Enabled || u.Owner || len(u.Rights) != 0 || !u.PasswordHash.IsZero() {

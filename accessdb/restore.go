@@ -32,7 +32,9 @@ var owned = []string{
 // or with one nobody has set up yet, nobody gets in by themselves: everybody is
 // off, and nobody has a right. Nobody waits for approval, or the sweep would
 // delete them with the app's rows. Each gets a new passkey handle, without which
-// no browser makes a passkey. The store has emptied what Part leaves out
+// no browser makes a passkey. The mode of single sign-on does not come along: it
+// would send everybody through a login service that this installation does not
+// have, and the app would not start. The store has emptied what Part leaves out
 // of a backup, whoever made the file.
 func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	if today != nil {
@@ -54,6 +56,9 @@ func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	_, err := tx.ExecContext(ctx, `update access_users set waiting = 0, enabled = 0, owner = 0, rights = '[]',
 		passkey_handle = randomblob(64), created_at = ?1, updated_at = ?1`, time.Now().UnixMilli())
 	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "delete from access_settings"); err != nil {
 		return err
 	}
 	return logRestored(ctx, tx)
