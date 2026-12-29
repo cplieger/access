@@ -407,7 +407,8 @@ type DeleteRequest struct {
 }
 
 // DeletedResponse is what an authAdminUsersDelete deleted: the users, and the
-// keys that were not one of theirs. What was gone before is not in it.
+// listed keys with those below them. What was gone before is not in it, and the
+// other keys of a user are not named.
 type DeletedResponse struct {
 	Users []Number `json:"users"`
 	Keys  []Number `json:"keys"`

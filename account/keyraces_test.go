@@ -233,7 +233,7 @@ var inviteWrite = keyWrite{
 	check: func(t *testing.T, e *raceEnv, change int) {
 		toks := e.kTokens(t)
 		switch change {
-		case 1, 2, 5, 6:
+		case 1, 2, 5, 6, 7:
 			if len(toks) != 0 {
 				t.Errorf("after change %d K's invite is still stored", change)
 			}
@@ -245,7 +245,7 @@ var inviteWrite = keyWrite{
 			if len(toks) != 1 || toks[0].ExpiresAt.After(e.t) {
 				t.Errorf("after the expiry K's tokens are %+v, want one expiring with K", toks)
 			}
-		case 4, 7:
+		case 4:
 			if len(toks) != 1 {
 				t.Errorf("after change %d K's tokens are %d, want the invite it issued, refused at redemption", change, len(toks))
 			}
@@ -514,7 +514,7 @@ var acceptWrite = keyWrite{
 		}
 		left := len(e.kTokens(t))
 		switch change {
-		case 1, 2, 5, 6:
+		case 1, 2, 5, 6, 7:
 			if left != 0 {
 				t.Errorf("after change %d K's spare invite is still stored", change)
 			}

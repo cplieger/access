@@ -143,7 +143,7 @@ Every account keeps the whole way it came: `User.MadeBy`, `made_by` in the user 
 When you delete somebody or a key, show who is below and let the person choose. access's browser client makes the tree from the two lists you show already:
 
 1. `belowUser(users, keys, id)` or `belowKey(users, keys, id)` answers the tree. Name somebody who is gone by their number. A user with `locked` cannot be ticked: `owner`, `manages_people` or `self`.
-2. **Only this one** sends `adminDeleteUsers({ users: [id] })`, or `{ keys: [id] }`.
+2. **Only this one** sends `adminDeleteUsers({ users: [id] })`, and for a key alone `adminRevokeKey(id)`.
 3. **This one and everybody below** sends the one, `treeUsers(...)` of the tree and `whole: true`. While somebody is below who is not on the list, because they accepted an invite meanwhile, the answer is 409 `auth_tree_changed` and nobody is deleted: read the lists again, show the new tree and ask again.
 4. **This one and the ones I tick** sends the one and the ticked. The others stay, and their way still names whoever is gone.
 

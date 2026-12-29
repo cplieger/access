@@ -134,10 +134,19 @@ func TestDeleteUsersTree(t *testing.T) {
 		"gone_already": {list: func(*treeWorld) account.Deletion {
 			return account.Deletion{Users: []int64{1 << 50}, Keys: []int64{1 << 51}}
 		}, want: account.ErrNotFound, left: everybody, keys: 1},
-		"with_oneself": {list: func(w *treeWorld) account.Deletion { return account.Deletion{Users: []int64{w.pat.ID, w.root.ID}} }, why: account.ReasonSelfDelete, left: everybody, keys: 1},
+		"with_oneself": {list: func(w *treeWorld) account.Deletion {
+			return account.Deletion{Users: []int64{w.pat.ID, w.root.ID}, Keys: []int64{w.key.key.ID}}
+		}, why: account.ReasonSelfDelete, left: everybody, keys: 1},
 		"by_no_owner": {list: func(w *treeWorld) account.Deletion { return account.Deletion{Users: []int64{w.lou.ID, w.kim.ID}} }, by: func(t *testing.T, w *treeWorld) access.Principal {
 			return w.f.sessionPrincipal(t, stored(t, w.f, w.sam.ID), time.Now())
 		}, why: account.ReasonAdminTarget, left: everybody, keys: 1},
+		"refused_before_joined": {
+			list: func(w *treeWorld) account.Deletion { return account.Deletion{Users: []int64{w.kim.ID}, Whole: true} },
+			by: func(t *testing.T, w *treeWorld) access.Principal {
+				return w.f.sessionPrincipal(t, stored(t, w.f, w.sam.ID), time.Now())
+			},
+			why: account.ReasonAdminTarget, left: everybody, keys: 1,
+		},
 		"an_owner_with_it": {list: func(w *treeWorld) account.Deletion { return account.Deletion{Users: []int64{w.lou.ID, w.kim.ID}} }, by: func(t *testing.T, w *treeWorld) access.Principal {
 			owner := stored(t, w.f, w.kim.ID)
 			owner.Owner = true
@@ -229,5 +238,67 @@ func TestDeleteUsersBesideAnAcceptance(t *testing.T) {
 		default:
 			t.Fatalf("the acceptance = %v, the deletion = %v, left %v; want one of the two", accept, delete, w.left(t))
 		}
+	}
+}
+
+// anybodyGoes refuses no deletion.
+type anybodyGoes struct{ account.RightsPolicy }
+
+func (p anybodyGoes) Authorize(ctx context.Context, d account.Decision) error {
+	if d.Op == account.OpDeleteUser {
+		return nil
+	}
+	return p.RightsPolicy.Authorize(ctx, d)
+}
+
+// TestDeleteUsersKeepsWhoAsks: under no Policy does a list go on in the name of
+// somebody it has just deleted.
+func TestDeleteUsersKeepsWhoAsks(t *testing.T) {
+	t.Parallel()
+	w := newTreeWorld(t, anybodyGoes{})
+	mustOwner(t, w.f.mem, "second@home") // so that root is not the last one
+	for name, tc := range map[string]struct {
+		who *access.User
+		why string
+	}{"an_owner": {w.root, account.ReasonOwnerAlone}, "a_manager": {w.sam, account.ReasonAdminTarget}} {
+		p := w.f.sessionPrincipal(t, stored(t, w.f, tc.who.ID), time.Now())
+		if _, err := w.f.svc.DeleteUsers(t.Context(), p, account.Deletion{Users: []int64{tc.who.ID, w.pat.ID}}); reason(err) != tc.why || len(w.left(t)) != 4 {
+			t.Errorf("%s deleting themselves and pat = %v, left %v; want %s and all four", name, err, w.left(t), tc.why)
+		}
+	}
+}
+
+// TestDeleteUsersFindsTheFirstOfALongWay: a way has no longest length.
+func TestDeleteUsersFindsTheFirstOfALongWay(t *testing.T) {
+	t.Parallel()
+	w := newTreeWorld(t, nil)
+	way := steps(w.pat.ID)
+	for i := range int64(150) {
+		way = append(way, access.Maker{UserID: 1<<40 + i})
+	}
+	if err := w.f.mem.CreateUser(t.Context(), &access.User{Username: "far@home", Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), MadeBy: way}); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	if _, err := w.f.svc.DeleteUsers(t.Context(), w.pr, account.Deletion{Users: []int64{w.pat.ID}, Whole: true}); !errors.Is(err, account.ErrTreeChanged) {
+		t.Errorf("deleting pat's whole tree = %v, want ErrTreeChanged for the one 150 steps below", err)
+	}
+}
+
+// TestInviteOfSomebodySwitchedOff: an invitation whose giver is off lets nobody
+// in, also where a store still has it.
+func TestInviteOfSomebodySwitchedOff(t *testing.T) {
+	t.Parallel()
+	w := newTreeWorld(t, nil)
+	sam := stored(t, w.f, w.sam.ID)
+	tok, err := w.f.svc.CreateInvite(t.Context(), w.f.sessionPrincipal(t, sam, time.Now()), account.NewUser{Username: "late@home", Rights: plainRights}, 0)
+	if err != nil {
+		t.Fatalf("CreateInvite = %v", err)
+	}
+	sam.Enabled = false
+	if err := w.f.mem.UpdateUser(t.Context(), sam); err != nil {
+		t.Fatalf("UpdateUser: %v", err)
+	}
+	if _, err := w.f.accept(t, tok.Plaintext); !errors.Is(err, access.ErrTokenInvalid) {
+		t.Errorf("the invite of somebody switched off = %v, want ErrTokenInvalid", err)
 	}
 }

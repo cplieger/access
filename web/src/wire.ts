@@ -527,7 +527,7 @@ export interface DeleteRequest {
   readonly whole?: boolean;
 }
 
-/** What was deleted: the users, and the keys that were not one of theirs. */
+/** What was deleted: the users, and the listed keys with those below them. */
 export interface DeletedResponse {
   readonly users: readonly number[];
   readonly keys: readonly number[];

@@ -391,9 +391,9 @@ func inviteCases() map[string]inviteCase {
 	}
 }
 
-// invited is a world with a target of c's rights, two invites the target issued
-// where it is an admin (root otherwise), one root issued, and one root's key
-// issued.
+// invited is a world with a target of c's rights, three invites the target
+// issued where it is an admin, the last by a key (root otherwise), one root
+// issued, and one root's key issued.
 func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, own []access.Secret, other, keyed access.Secret) {
 	t.Helper()
 	w = newAdminWorld(t, options{rules: func() account.Rules {
@@ -417,7 +417,13 @@ func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, 
 		}
 		return tok.Plaintext
 	}
+	issuerKey := key
+	if slices.Equal(c.rights, adminRights) {
+		// A mint rotates its session, so the target mints from another one too.
+		issuerKey = w.f.mint(t, account.As(w.f.sessionPrincipal(t, target, time.Now())), target.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
+	}
 	own = []access.Secret{invite(issuer, account.NewUser{Username: "own@home", Rights: userRights}), invite(issuer, account.NewUser{Username: "second@home", Rights: plainRights})}
+	own = append(own, invite(issuerKey.p, account.NewUser{Username: "third@home", Rights: plainRights}))
 	other = invite(w.pr, account.NewUser{Username: "other@home", Rights: plainRights})
 	keyed = invite(key.p, account.NewUser{Username: "keyed@home", Rights: plainRights})
 	return w, target, own, other, keyed
@@ -425,8 +431,8 @@ func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, 
 
 // An admin who loses the account, the rights or the owner flag keeps no way
 // back in, and neither does whoever held the account before a change gave it
-// back: each such change withdraws every open invite that admin issued without a
-// key, and nobody else's, and logs each withdrawal. A change that takes no
+// back: each such change withdraws every open invite that admin or one of their
+// keys issued, and nobody else's, and logs each withdrawal. A change that takes no
 // admin's authority away, or keeps the keys, withdraws none.
 func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 	t.Parallel()
@@ -460,8 +466,9 @@ func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 				}
 			}
 			slices.Sort(withdrawn)
+			withdrawn = slices.Compact(withdrawn) // a key's invite may go with the key
 			if want := slices.Sorted(slices.Values([]string{strings.Join(userRights, " "), strings.Join(plainRights, " ")})); tc.withdrawn && !slices.Equal(withdrawn, want) || !tc.withdrawn && withdrawn != nil {
-				t.Errorf("EventInviteRevoked for rights %q after %s, want one per invite withdrawn: %t", withdrawn, name, tc.withdrawn)
+				t.Errorf("EventInviteRevoked for rights %q after %s, want one for each kind of invite withdrawn: %t", withdrawn, name, tc.withdrawn)
 			}
 		})
 		if !tc.withdrawn {

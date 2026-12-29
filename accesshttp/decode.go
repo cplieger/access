@@ -23,9 +23,9 @@ import (
 // cap, access.MaxPasskeyResponseBytes).
 const maxBodyBytes = 4 << 10
 
-// maxDeletionBytes caps a DeleteRequest, which names a whole tree: some 50,000
+// maxDeletionBytes caps a DeleteRequest, which names a whole tree: some 3,500
 // numbers.
-const maxDeletionBytes = 1 << 20
+const maxDeletionBytes = 64 << 10
 
 // decodeJSON decodes r's body strictly into a T, wireStage's then
 // typedStage's, which refuses the members off names as unknown. Its errors

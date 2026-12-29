@@ -248,7 +248,7 @@ func TestKeyIssuedTokens(t *testing.T) {
 		if err != nil {
 			t.Fatalf("accept = %v", err)
 		}
-		if got := stored(t, ki.f, in.User.ID).MadeBy; len(got) == 0 || !slices.Equal(got[1:], steps(0, ki.k.key.LineageIDs...)[1:]) {
+		if got := stored(t, ki.f, in.User.ID).MadeBy; !slices.Equal(got, steps(ki.k.key.UserID, ki.k.key.LineageIDs...)) {
 			t.Errorf("the invitee came by %v, want K's user and path %v", got, ki.k.key.LineageIDs)
 		}
 		if evs := eventsOf(ki.f.events, account.EventUserCreated); len(evs) != 1 || evs[0].KeyID != ki.k.key.ID {

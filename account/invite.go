@@ -147,9 +147,8 @@ func (ua *userAdmin) reaches(ctx context.Context, tx Tx, tok *access.OneTimeToke
 	return nil
 }
 
-// withdrawInvites deletes, inside tx, every live invite userID issued without a
-// key and returns one EventInviteRevoked by actor for each; a key's go with the
-// key (deleteIssuedTokens). A change that disables or deletes an account, or
+// withdrawInvites deletes, inside tx, every live invite userID or one of their
+// keys issued and returns one EventInviteRevoked by actor for each. A change that disables or deletes an account, or
 // takes from it that it manages users, runs it, and so does each that may take
 // the account back from another holder (endInvitesIn). It deletes by hash, since
 // a store may hold an invite from before tokens had an ID.
@@ -161,7 +160,7 @@ func (s *Service) withdrawInvites(ctx context.Context, tx Tx, userID int64, acto
 	}
 	var withdrawn []Event
 	for i := range invites {
-		if invites[i].IssuedByKey != 0 || invites[i].IssuedByUser != userID {
+		if invites[i].IssuedByUser != userID {
 			continue
 		}
 		if _, _, err := tx.ConsumeOneTimeToken(ctx, invites[i].Hash, now); err != nil {
@@ -326,7 +325,7 @@ func (acc *accepted) announce(j *journal, u *access.User, sess *access.Session) 
 // create the user with the invite's name and role, made by its issuer. A Policy
 // refusal writes nothing, and a name a user took since liveInvite is
 // access.ErrTokenInvalid; an invite the store found expired or absent, or an
-// issuer refused or gone, sets acc.spent and commits the consumption alone.
+// issuer refused, gone or disabled, sets acc.spent and commits the consumption alone.
 func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *accepted) error {
 	tok, found, err := tx.ConsumeOneTimeToken(ctx, hash, s.now())
 	switch {
@@ -350,7 +349,7 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 		}
 	}
 	giver, found, err := tx.UserByID(ctx, tok.IssuedByUser)
-	if err != nil || !found {
+	if err != nil || !found || !giver.Enabled {
 		acc.spent = err == nil
 		return err
 	}

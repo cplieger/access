@@ -464,8 +464,8 @@ type Deletion struct {
 	Whole bool
 }
 
-// Deleted is what a DeleteUsers deleted, by ID: the users, and the keys that
-// were not one of theirs.
+// Deleted is what a DeleteUsers deleted, by ID: the users, and the keys it
+// listed with those below them. The other keys of a user go unnamed.
 type Deleted struct {
 	Users []int64
 	Keys  []int64
@@ -479,7 +479,8 @@ type Deleted struct {
 // left the store: the Policy (OpManageAllKeys, OpDeleteUser, which decides
 // self-deletion), and the rule that only an owner's session deletes somebody who
 // manages users (admin_target). An owner is deleted alone or not at all
-// (owner_alone). What is gone already is left out, and ErrNotFound means that
+// (owner_alone), so whoever asks is there until the end: somebody who manages
+// users and is no owner is not theirs to delete. What is gone already is left out, and ErrNotFound means that
 // nothing was there; an empty d is ErrNoChange. The Policy answers before
 // existence. EventKeyRevoked per key, and per user EventUserDeleted naming the
 // deleted sessions, their keys and the invites that ended.
@@ -509,8 +510,11 @@ func (s *Service) DeleteUsers(ctx context.Context, p access.Principal, d Deletio
 	return gone, nil
 }
 
-// eachOnce is ids in ascending order, each once.
-func eachOnce(ids []int64) []int64 { return slices.Compact(slices.Sorted(slices.Values(ids))) }
+// eachOnce is the numbers of ids that can be one, in ascending order, each once.
+func eachOnce(ids []int64) []int64 {
+	ids = slices.Compact(slices.Sorted(slices.Values(ids)))
+	return slices.DeleteFunc(ids, func(id int64) bool { return id <= 0 })
+}
 
 // deleteUsersIn is DeleteUsers' Update, writing what it deleted to gone.
 func (s *Service) deleteUsersIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, d *Deletion, gone *Deleted) error {
@@ -522,12 +526,10 @@ func (s *Service) deleteUsersIn(ctx context.Context, tx Tx, j *journal, r opRule
 	if err != nil {
 		return err
 	}
-	if d.Whole && grown(users, d) {
-		return refuse(ErrTreeChanged)
-	}
+	joined := d.Whole && grown(users, d)
 	for _, id := range d.Keys {
 		revoked, keyErr := s.revokeAnyIn(ctx, tx, j, ua.actor, eventActor(As(p)), id)
-		if keyErr != nil && !errors.Is(keyErr, ErrNotFound) {
+		if _, none := errors.AsType[*refusal](keyErr); keyErr != nil && (!none || !errors.Is(keyErr, ErrNotFound)) {
 			return keyErr
 		}
 		gone.Keys = append(gone.Keys, revoked...)
@@ -542,7 +544,10 @@ func (s *Service) deleteUsersIn(ctx context.Context, tx Tx, j *journal, r opRule
 			gone.Users, users = append(gone.Users, id), slices.Delete(users, at, at+1)
 		}
 	}
-	if len(gone.Users)+len(gone.Keys) == 0 {
+	switch {
+	case joined: // told only once every entry was allowed
+		return refuse(ErrTreeChanged)
+	case len(gone.Users)+len(gone.Keys) == 0:
 		return refuse(ErrNotFound)
 	}
 	return nil
