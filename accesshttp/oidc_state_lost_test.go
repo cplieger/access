@@ -76,7 +76,7 @@ func TestCallbackMarkersDeclared(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	d := e.route(t, routeOIDCCallback).Descriptor
 	want := map[string][]string{
-		markerOIDC:  {oidcConfirmed, oidcLinked, oidcNotLinked, oidcSteppedUp},
+		markerOIDC:  {oidcConfirmed, oidcLink, oidcNotLinked, oidcSteppedUp},
 		markerError: reasonStrings(d.Codes),
 	}
 	if len(d.Markers) != len(want) {

@@ -26,39 +26,71 @@ func ownsSession(p access.Principal, userID int64, sessionID string, digest []by
 		subtle.ConstantTimeCompare(sessionDigest(p.SessionTokenHash()), digest) == 1
 }
 
-// sessionProof is a verified link or step-up waiting for its commit: the
-// flow's intent, user and session, the verified claims and their sign-in
-// time (proofTime of the verified auth_time).
+// sessionProof is a verified step-up waiting for its commit: the flow's user
+// and session, the verified claims and their sign-in time (proofTime of the
+// verified auth_time).
 type sessionProof struct {
 	at        time.Time
 	claims    *wiring.OIDCClaims
 	sessionID string
-	intent    wiring.OIDCIntent
 	userID    int64
 }
 
-// sessionCallback answers a link or step-up callback for claims under r,
-// committing only under p, the flow's own session. A request with no
-// session cookie or another session is ErrSessionRequired, before
-// admission is read; then a token OIDCAdmission refuses is journalled and
+// sessionCallback answers a link or step-up callback for claims under r, only
+// under p, the flow's own session: a step-up commits (commitStepUp), a link
+// holds its identity (holdLink). A request with no session cookie or another
+// session is ErrSessionRequired, before admission is read; then a token
+// OIDCAdmission refuses, at the callback or at the commit, is journalled and
 // ErrNotAdmitted, and a session cookie that does not verify is
 // ErrSessionGone.
-func (s *Service) sessionCallback(ctx context.Context, r *opRules, c Client, p access.Principal, req *http.Request, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims, admitted bool) (OIDCOutcome, error) {
+func (s *Service) sessionCallback(ctx context.Context, r *opRules, c Client, p access.Principal, req *http.Request, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims, admitted bool) (oidcResult, error) {
 	own := ownsSession(p, flow.UserID, flow.SessionID, flow.SessionDigest)
 	session := s.authn.Cookie()
 	switch {
 	case !own && (p.IsSession() || session.ReadCookie(req) == ""):
-		return OIDCOutcome{}, ErrSessionRequired
+		return oidcResult{}, ErrSessionRequired
 	case !admitted:
-		return OIDCOutcome{}, s.refuseSessionFlow(ctx, c, flow)
+		return oidcResult{}, s.refuseSessionFlow(ctx, c, flow)
 	case !own:
-		return OIDCOutcome{}, ErrSessionGone
+		return oidcResult{}, ErrSessionGone
 	}
-	proof := sessionProof{
-		at: proofTime(claims.AuthTime, s.now()), claims: claims,
-		sessionID: flow.SessionID, intent: flow.Intent, userID: flow.UserID,
+	proof := sessionProof{at: proofTime(claims.AuthTime, s.now()), claims: claims, sessionID: flow.SessionID, userID: flow.UserID}
+	if flow.Intent == wiring.OIDCLink {
+		return s.holdLink(ctx, r, p.SessionTokenHash(), &proof)
 	}
-	return s.commitSessionProof(ctx, r, c, p.SessionTokenHash(), &proof)
+	out, err := s.commitStepUp(ctx, r, c, p.SessionTokenHash(), &proof)
+	if errors.Is(err, errDeniedAtCommit) {
+		return oidcResult{}, s.refuseSessionFlow(ctx, c, flow)
+	}
+	return oidcResult{out: out}, err
+}
+
+// holdLink is a link's callback under r, on the session stored under hash: it
+// writes nothing and holds proof's identity as the pending one, which
+// LinkPendingOIDC links once the person has seen whose it is. It answers now
+// what that link would refuse: a sign-in without the evidence of two factors
+// (Rules.assured), the session's end (ErrSessionGone), its sign-in past
+// RecentAuth (access.ErrRecentAuthRequired), and linkableIn's.
+func (s *Service) holdLink(ctx context.Context, r *opRules, hash access.Hash, proof *sessionProof) (oidcResult, error) {
+	if err := r.assured(*proof.claims); err != nil {
+		return oidcResult{}, err
+	}
+	err := s.view(ctx, func(tx Tx) error {
+		u, sess, err := s.proofSession(ctx, tx, proof, hash)
+		switch {
+		case err != nil:
+			return err
+		case !sessionRecent(sess, r.RecentAuth, s.now()):
+			return refuse(access.ErrRecentAuthRequired)
+		}
+		return linkableIn(ctx, tx, u, proof.claims.Identity)
+	})
+	if err != nil {
+		return oidcResult{}, err
+	}
+	link := pendingFor(*proof.claims, &r.Rules, s.now())
+	link.Forced = true
+	return oidcResult{out: OIDCOutcome{Kind: OutcomeLink}, pending: link}, nil
 }
 
 // refuseSessionFlow journals the refused token of flow, a link or step-up,
@@ -78,25 +110,6 @@ func (s *Service) refuseSessionFlow(ctx context.Context, c Client, flow *wiring.
 		return err
 	}
 	return ErrNotAdmitted
-}
-
-// commitSessionProof commits proof under r on the session stored under
-// hash. An identity the commit's Rules no longer admit is journalled as
-// refuseSessionFlow does and ErrNotAdmitted.
-func (s *Service) commitSessionProof(ctx context.Context, r *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) {
-	var (
-		out OIDCOutcome
-		err error
-	)
-	if proof.intent == wiring.OIDCStepUp {
-		out, err = s.commitStepUp(ctx, r, c, hash, proof)
-	} else {
-		out, err = s.commitLink(ctx, r, c, hash, proof)
-	}
-	if errors.Is(err, errDeniedAtCommit) {
-		return OIDCOutcome{}, s.refuseSessionFlow(ctx, c, &wiring.OIDCFlow{UserID: proof.userID, SessionID: proof.sessionID})
-	}
-	return out, err
 }
 
 // proofSession is proof's user, enabled, and its session as tx reads it
@@ -119,41 +132,6 @@ func (s *Service) proofSession(ctx context.Context, tx Tx, proof *sessionProof, 
 		return nil, nil, refuse(ErrSessionGone)
 	}
 	return u, sess, nil
-}
-
-// commitLink links proof's identity to its user in one Update under the
-// Rules read there (admittedIn): the session check, then the session's own
-// sign-in within RecentAuth (else access.ErrRecentAuthRequired), then
-// linkIn, rotating the session by hash to proof's sign-in time, from c's
-// address.
-func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) {
-	var l linked
-	limits := sessionCaps(ctx, begun, c, access.MethodOIDC)
-	err := s.changeFrom(ctx, from(c), func(tx Tx, j *journal) error {
-		r, err := s.admittedIn(begun.oidc.Binding, admitsClaims(proof.claims))
-		if err != nil {
-			return err
-		}
-		u, sess, err := s.proofSession(ctx, tx, proof, hash)
-		if err != nil {
-			return err
-		}
-		j.actorSession(sess)
-		if !sessionRecent(sess, r.RecentAuth, s.now()) {
-			return refuse(access.ErrRecentAuthRequired)
-		}
-		ls := linkSession{sess: sess, expect: hash, at: proof.at, proven: proof.at, caps: limits}
-		if err := s.linkIn(ctx, tx, sessionActor(u, sess), u, ls, proof.claims.Identity, &l); err != nil {
-			return err
-		}
-		s.addLinked(j, &l)
-		return nil
-	})
-	if err != nil {
-		return OIDCOutcome{}, err
-	}
-	s.dropDormant(&l)
-	return OIDCOutcome{Kind: OutcomeLinked, Issued: Issued{Token: l.rot.token, Session: l.rot.session}}, nil
 }
 
 // commitStepUp re-proves proof's user by its linked identity in one

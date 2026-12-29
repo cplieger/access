@@ -810,7 +810,7 @@ func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 	var markers []Marker
 	if s.redirect && !s.wellKnown {
 		markers = []Marker{
-			{Key: markerOIDC, Values: []string{oidcConfirmed, oidcLinked, oidcNotLinked, oidcSteppedUp}},
+			{Key: markerOIDC, Values: []string{oidcConfirmed, oidcLink, oidcNotLinked, oidcSteppedUp}},
 			{Key: markerError, Values: reasonStrings(codes)},
 		}
 	}

@@ -129,7 +129,8 @@ type PendingLinkView struct {
 	Attempt PendingAttempt
 	Issuer  string
 	// UsernameHint is the name the provider sent: its verified email, else
-	// its preferred_username. Display only: it may be taken or refused.
+	// its preferred_username; empty when it sent none a page can show.
+	// Display only: it may be taken or refused.
 	UsernameHint string
 	// SuggestedUsername is the default name for CreatePendingOIDC, set only
 	// when CanCreate; it may be taken too.
@@ -150,17 +151,18 @@ type OIDCOutcomeKind int
 const (
 	OutcomeSignedIn OIDCOutcomeKind = iota
 	OutcomeNotLinked
-	OutcomeLinked
+	OutcomeLink
 	OutcomeSteppedUp
 	OutcomeConfirmed
 )
 
-// OIDCOutcome is what an OIDC callback did. OutcomeNotLinked and
+// OIDCOutcome is what an OIDC callback did. OutcomeNotLinked, OutcomeLink and
 // OutcomeConfirmed carry no more than their kind and redirect: the pending
-// cookie holds the rest.
+// cookie holds the rest. OutcomeLink is a link that waits for the person to
+// say yes to the identity PendingOIDC shows, with LinkPendingOIDC.
 type OIDCOutcome struct {
 	Redirect string   // the sealed redirect, already validated
-	Issued   Issued   // OutcomeLinked, OutcomeSteppedUp: the rotated session
+	Issued   Issued   // OutcomeSteppedUp: the rotated session
 	SignedIn SignedIn // OutcomeSignedIn
 	Kind     OIDCOutcomeKind
 }
@@ -235,7 +237,8 @@ type Methods struct {
 	OIDCAvailable bool
 	// PasskeysAvailable is passkeys on and the request's page origin one the
 	// relying party accepts, the check every passkey begin makes, as
-	// State.Passkeys: a passkey registration begun from that page starts.
+	// State.Passkeys, and Rules.MethodUsable allows the user one: a passkey
+	// registration begun from that page starts.
 	PasskeysAvailable bool
 	PasswordLogin     bool // !Rules.DisablePasswordLogin
 	RecoveryCode      bool // a recovery code is stored

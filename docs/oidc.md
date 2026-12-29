@@ -61,7 +61,7 @@ When a link or step-up flow fails from step 2 on, `OIDCFinish` also answers the 
 
 ## Linking, step-up and invites
 
-A link adds a sign-in method to an account, a step-up proves the user again, an invite creates the account it names for the identity that signs in, a confirm renews the proof of a pending identity so it can be linked ([Confirming a pending identity](#confirming-a-pending-identity)), and a recovery holds the identity as the pending one for `LinkPendingOIDCByAdmin` without signing anyone in. Each needs proof that the person signed in at the provider during this attempt, rather than a silent single sign-on answer, so a shared browser's existing provider session cannot bind the wrong person. For every flow but a sign-in, the begin sends both `max_age=0` and `prompt=login`. The finish then requires an `auth_time` claim no earlier than the second the flow began, since `auth_time` counts whole seconds, and a missing or earlier one is `access.ErrOIDCStaleAuthentication`. OpenID Connect Core 1.0 section 2 makes `auth_time` required once `max_age` is sent, so a provider that omits it fails closed.
+A link holds an identity for the signed-in person to say yes to ([A link asks first](identity.md#a-link-asks-first)), a step-up proves the user again, an invite creates the account it names for the identity that signs in, a confirm renews the proof of a pending identity so it can be linked ([Confirming a pending identity](#confirming-a-pending-identity)), and a recovery holds the identity as the pending one for `LinkPendingOIDCByAdmin` without signing anyone in. Each needs proof that the person signed in at the provider during this attempt, rather than a silent single sign-on answer, so a shared browser's existing provider session cannot bind the wrong person. For every flow but a sign-in, the begin sends both `max_age=0` and `prompt=login`. The finish then requires an `auth_time` claim no earlier than the second the flow began, since `auth_time` counts whole seconds, and a missing or earlier one is `access.ErrOIDCStaleAuthentication`. OpenID Connect Core 1.0 section 2 makes `auth_time` required once `max_age` is sent, so a provider that omits it fails closed.
 
 The check trusts the provider's signed `auth_time`: access cannot see the sign-in itself, so a provider that states a time after the begin without asking the person again passes it. The provider's clock and your app's must agree. A provider whose clock runs behind yours by more than the time a person takes to sign in states a time before the begin, and every such flow fails with `access.ErrOIDCStaleAuthentication`; keep both on NTP.
 
@@ -69,7 +69,7 @@ An invite's flow seals the invite's stored hash in the flow cookie and never sen
 
 ### The session a link or step-up finishes on
 
-A link or step-up commits only under the session that began it: the same user, the same session and the token the session held at the begin, whose digest the flow seals. The callback decides by the session the browser sends with it.
+A link or step-up finishes only under the session that began it: the same user, the same session and the token the session held at the begin, whose digest the flow seals. The callback decides by the session the browser sends with it.
 
 - The flow's own session: the link or step-up commits at the callback, rotating that session's token by compare-and-swap on the token the request presented.
 - Another session (someone signed in on the browser in between): `account.ErrSessionRequired` (`person_required`, landing on the flow's redirect), with nothing linked, rotated or sealed. A session rotated since the begin, by a password step-up for example, counts as another.
@@ -92,8 +92,7 @@ Each path takes its session's sign-in time from one place:
 
 - A sign-in, an invite and a step-up: the `auth_time` of their own callback.
 - The pending screen's create and its admin link, which make a new session: the `auth_time` of the callback that last set the pending cookie, a confirm's or the sign-in's that found no linked account.
-- A link from a session (`OIDCStartLink`) whose link moves the session onto single sign-on: the link's callback's `auth_time`. A link that leaves the session's method as it was keeps its sign-in time.
-- A pending link by the signed-in account (`LinkPendingOIDC`) keeps the session's own sign-in time, which it requires within `Rules.RecentAuth` at the begin and again in the transaction that writes the link, also when it moves the session onto single sign-on.
+- A link by the signed-in account (`LinkPendingOIDC`) that moves the session onto single sign-on: the `auth_time` of the provider sign-in behind the link. A link that leaves the session's method as it was keeps its sign-in time. Either way the session's own sign-in has to lie within `Rules.RecentAuth`, when the link begins, at the callback and in the transaction that writes the link.
 
 ## Outbound calls
 
@@ -213,7 +212,7 @@ A provisioned account takes its name from the email when `email_verified` is tru
 
 ### The pending link
 
-The pending-link cookie holds the identity, the attempt each write names ([The attempt a write names](#the-attempt-a-write-names)), its display hints, the provider's `auth_time` and whether the flow made the provider sign the person in again, a provisioning offer, and the verified values of the claims `Rules.OIDCAdmission.Claim`, `Rules.OIDCMultiFactor.Claim` and `Rules.Provisioning.RightsClaim` named at the callback, a claim the token lacked recorded as absent. It holds no rights. `CreatePendingOIDC`, `LinkPendingOIDC` and `LinkPendingOIDCByAdmin` decide on the rules as they stand when their write commits: the transaction that writes the account or the link reads `Config.Rules` and the provider again and decides there, so a reload published while the write waited on its store decides it. A rules source outside the store can still change between that read and the commit. The same holds for a sign-in that provisions an account and an invite acceptance at the callback:
+The pending-link cookie holds the identity, the attempt each write names ([The attempt a write names](#the-attempt-a-write-names)), the name a page shows of it ([The name of a linked account](identity.md#the-name-of-a-linked-account)), the provider's `auth_time` and whether the flow made the provider sign the person in again, a provisioning offer, and the verified values of the claims `Rules.OIDCAdmission.Claim`, `Rules.OIDCMultiFactor.Claim` and `Rules.Provisioning.RightsClaim` named at the callback, a claim the token lacked recorded as absent. It holds no rights. `CreatePendingOIDC`, `LinkPendingOIDC` and `LinkPendingOIDCByAdmin` decide on the rules as they stand when their write commits: the transaction that writes the account or the link reads `Config.Rules` and the provider again and decides there, so a reload published while the write waited on its store decides it. A rules source outside the store can still change between that read and the commit. The same holds for a sign-in that provisions an account and an invite acceptance at the callback:
 
 - Provisioning turned off refuses a creation with `account.ErrProvisioningDisabled`, and a withdrawn invite with `access.ErrTokenInvalid`. Single sign-on turned off refuses with `account.ErrOIDCUnavailable`, and invalid rules with their `*account.RulesError`, each keeping the cookie.
 - Carried claims the admission rule no longer admits refuse with `account.ErrNotAdmitted`, logged as `oidc_not_admitted`.
@@ -241,7 +240,7 @@ A link is permanent, so `LinkPendingOIDC` and `LinkPendingOIDCByAdmin` take only
 
 `OIDCStartConfirm` (`authOIDCStartConfirm`, `POST {OIDCPrefix}/start/confirm`, body `PendingAttemptRequest`) begins a flow for the subject of the pending identity its attempt names, sealing that attempt, admitted as `OIDCStart` is. It answers `account.ErrNotFound` when no pending cookie opens or it holds another attempt, and clears one of another provider client or browser session. Its callback signs no one in:
 
-- The provider proves the pending identity: the pending cookie is sealed again for 10 minutes with the new proof, the display hints and the claims the rules name now, keeping its attempt, offer and suggested name, and `OIDCFinish` answers `account.OutcomeConfirmed`. `accesshttp` lands on `Config.SignInPath` with `oidc=confirmed`.
+- The provider proves the pending identity: the pending cookie is sealed again for 10 minutes with the new proof, the name and the claims the rules name now, keeping its attempt, offer and suggested name, and `OIDCFinish` answers `account.OutcomeConfirmed`. `accesshttp` lands on `Config.SignInPath` with `oidc=confirmed`.
 - A pending cookie of another attempt than the one the confirm began for (a later sign-in's, in another tab) is `account.ErrNotFound`, and the cookie is kept.
 - The provider proving another identity than the pending one is `account.ErrInvalidCredentials`, and the cookie is kept.
 - A pending cookie read beside another session cookie than its own, because the browser signed in or out after the start, is `account.ErrNotFound`, and it is cleared.

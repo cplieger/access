@@ -43,8 +43,8 @@ func TestRotationKeepsSession(t *testing.T) {
 			return out.Issued, err
 		}},
 		{name: "oidc_link", rotate: func(t *testing.T, p *pkFixture, rig *oidcRig, pr access.Principal) (account.Issued, error) {
-			out, err := complete(t, p.svc, localClient, rig.sessionFlow(t, p.svc, startLink, pr))
-			return out.Issued, err
+			is, _, err := linkOver(t, p.svc, localClient, rig.sessionFlow(t, p.svc, startLink, pr))
+			return is, err
 		}},
 		{name: "oidc_pending_link", rotate: func(t *testing.T, p *pkFixture, rig *oidcRig, pr access.Principal) (account.Issued, error) {
 			pending := linkCookie(t, p.svc, rig.identity(), pr)

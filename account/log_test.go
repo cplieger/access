@@ -558,9 +558,9 @@ func TestLogActorSnapshot(t *testing.T) {
 		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		p := labeledPrincipal(t, f.fixture, u, access.MethodPassword)
 		cb := f.sessionFlow(t, startLink, p)
-		entries := snapshotCall(t, f.mem, func() error { _, err := f.complete(t, localClient, cb); return err })
+		entries := snapshotCall(t, f.mem, func() error { _, _, err := linkOver(t, f.svc, localClient, cb); return err })
 		if got := shownOf(&entries[0]); entries[0].Event.Kind != account.EventOIDCLinked || got.label == "" {
-			t.Errorf("link entry %s snapshot = %+v, want oidc_linked with the sealed session's", entries[0].Event.Kind, got)
+			t.Errorf("link entry %s snapshot = %+v, want oidc_linked with the session's", entries[0].Event.Kind, got)
 		}
 	})
 	t.Run("oidc_step_up", func(t *testing.T) {

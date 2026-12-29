@@ -134,9 +134,8 @@ func TestTOTPStepUpIsNotFullSignIn(t *testing.T) {
 			ID: newSessionID(t), UserID: alice.ID, AuthMethod: access.MethodTOTP,
 			CreatedAt: time.Now(), LastActivity: time.Now(), AuthTime: time.Now().Add(-time.Hour), StepUpTime: time.Now(),
 		})
-		out, err := f.complete(t, clientAt(2), f.sessionFlow(t, startLink, stepped))
-		if err != nil || out.Kind != account.OutcomeLinked {
-			t.Fatalf("link from a session stepped up by code = %+v, %v; want linked", out, err)
+		if _, _, err := linkOver(t, f.svc, clientAt(2), f.sessionFlow(t, startLink, stepped)); err != nil {
+			t.Fatalf("link from a session stepped up by code = %v, want linked", err)
 		}
 	})
 }

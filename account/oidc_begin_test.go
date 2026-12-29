@@ -293,9 +293,9 @@ func TestOIDCStartBinding(t *testing.T) {
 		}
 		cb := f.rig.follow(t, rec, authURL)
 		cb.p = p
-		out, err := f.complete(t, clientAt(2), cb)
-		if err != nil || out.Kind != account.OutcomeLinked || out.Issued.Session.ID != p.SessionID || out.Redirect != "/elsewhere" {
-			t.Fatalf("callback = %+v, %v; want alice's session %s linked and rotated, back to /elsewhere", out, err, p.SessionID)
+		is, _, err := linkOver(t, f.svc, clientAt(2), cb)
+		if err != nil || is.Session.ID != p.SessionID {
+			t.Fatalf("link = %+v, %v; want alice's session %s linked and rotated", is, err, p.SessionID)
 		}
 		if got := storedUser(t, f.mem, alice.ID).OIDC; got != f.rig.identity() {
 			t.Errorf("alice's link = %+v, want %+v", got, f.rig.identity())

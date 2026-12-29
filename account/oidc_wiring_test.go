@@ -134,10 +134,11 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 	readCookie := pendingOf(t, p.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "read-subject"})
 	linker := p.sessionPrincipal(t, alice, time.Now())
 	linkPending := linkCookie(t, p.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "second-subject"}, linker)
+	ownLink := linkCookie(t, p.svc, rig.identity(), pr)
 	createPendingCookie := account.PendingCookie(t, p.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "third-subject"}, Offer: true})
 	// atCommit are the steps whose Update reads the Rules and the provider
 	// again.
-	atCommit := []string{"sign_in_finish", "link_finish", "step_up_finish", "link_pending", "create_pending"}
+	atCommit := []string{"sign_in_finish", "step_up_finish", "link_own", "link_pending", "create_pending"}
 	for _, step := range []struct {
 		run  func() error
 		name string
@@ -150,12 +151,13 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 				return p.svc.OIDCStartLink(startClient, pr, rec, startRequest(t), "/settings")
 			})
 		}},
-		{name: "link_finish", run: func() error {
-			out, err := finished(account.OutcomeLinked)
+		{name: "link_finish", run: func() error { _, err := finished(account.OutcomeLink); return err }},
+		{name: "link_own", run: func() error {
+			issued, _, err := p.svc.LinkPendingOIDC(ctx, localClient, pr, httptest.NewRecorder(), pendingRequest(ctx, ownLink), account.AttemptOf(p.svc, ownLink))
 			if err != nil {
 				return err
 			}
-			return signedIn(out.Issued.Token)
+			return signedIn(issued.Token)
 		}},
 		{name: "sign_in_begin", run: func() error {
 			return begun(func(rec *httptest.ResponseRecorder) (string, error) {

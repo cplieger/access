@@ -45,6 +45,10 @@ type User struct {
 	DisplayName  string       `json:"display_name,omitempty"`
 	PasswordHash Hash         `json:"-"`
 	OIDC         OIDCIdentity `json:"-"`
+	// OIDCName is what the provider called OIDC at the last sign-in or link:
+	// its verified email, else its preferred_username, empty when it gave none
+	// a page can show. It is for people to read and proves nothing.
+	OIDCName string `json:"-"`
 
 	// WebAuthnHandle is the account's WebAuthn user handle, which an
 	// authenticator returns during a discoverable login. Set it once with

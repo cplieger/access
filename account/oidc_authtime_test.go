@@ -175,10 +175,14 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 		signedIn := clock.now()
 		cb := f.sessionFlow(t, startLink, p)
 		clock.add(callbackDelay)
-		if out, err := f.complete(t, localClient, cb); err != nil || out.Kind != account.OutcomeLinked {
-			t.Fatalf("link = %+v, %v; want Linked", out, err)
+		_, me, err := linkOver(t, f.svc, localClient, cb)
+		if err != nil {
+			t.Fatalf("link = %v, want linked", err)
 		}
 		got := storedSession(t, f.mem, u.ID, s.ID)
+		if cur := me.Current; cur.ID != got.ID || cur.Method != got.AuthMethod || !cur.AuthTime.Equal(got.AuthTime) || !cur.StepUpTime.Equal(got.StepUpTime) || cur.IdleDeadline.IsZero() {
+			t.Errorf("the link answers the session as %+v, want the one it stored: %+v", cur, got)
+		}
 		if got.AuthMethod != access.MethodOIDC {
 			t.Fatalf("stored session by %s, want oidc: the link leaves the password dormant", got.AuthMethod)
 		}

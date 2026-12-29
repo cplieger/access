@@ -2948,7 +2948,7 @@
         "key": "oidc",
         "values": [
           "confirmed",
-          "linked",
+          "link",
           "not_linked",
           "stepped_up"
         ]

@@ -518,6 +518,11 @@ export interface UserView {
   readonly rights: readonly RightView[];
   readonly enabled: boolean;
   readonly oidc_linked: boolean;
+  /**
+   * What the login service called the linked account last; absent when it gave no name. Show it as
+   * plain text: a person can choose the name another has there.
+   */
+  readonly oidc_name?: string;
   readonly owner: boolean;
   /** The caller's own row. */
   readonly self?: boolean;
@@ -534,6 +539,7 @@ export const parseUserView: Validator<UserView> = object({
   rights: req(rightViews),
   enabled: req(bool),
   oidc_linked: req(bool),
+  oidc_name: opt(str),
   owner: req(bool),
   self: opt(bool),
   created_at: req(time),
@@ -550,6 +556,11 @@ export interface AccountView {
   readonly address_confirmed: boolean;
   readonly rights: readonly RightView[];
   readonly oidc_linked: boolean;
+  /**
+   * What the login service called the linked account last; absent when it gave no name. Show it as
+   * plain text: a person can choose the name another has there.
+   */
+  readonly oidc_name?: string;
   readonly owner: boolean;
   readonly created_at: string;
 }
@@ -560,6 +571,7 @@ export const parseAccountView: Validator<AccountView> = object({
   address_confirmed: req(bool),
   rights: req(rightViews),
   oidc_linked: req(bool),
+  oidc_name: opt(str),
   owner: req(bool),
   created_at: req(time),
 });

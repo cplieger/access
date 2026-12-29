@@ -182,9 +182,10 @@ func TestCookieJarCoexistence(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 		b := e.signedInBrowser(t, "alice@home")
-		if loc := location(t, e.sessionFlow(t, b, idp, "authOIDCStartLink", "/settings", nil)); loc != "/settings?oidc=linked" {
-			t.Fatalf("link landed on %q, want /settings?oidc=linked", loc)
+		if loc := location(t, e.sessionFlow(t, b, idp, "authOIDCStartLink", "/settings", nil)); loc != "/settings?oidc=link" {
+			t.Fatalf("link landed on %q, want /settings?oidc=link", loc)
 		}
+		e.linkHeld(t, b)
 		if me := e.meOf(t, b); !me.User.OIDCLinked {
 			t.Errorf("after the link the jar's session shows %+v, want alice linked", me.User)
 		}
@@ -291,10 +292,10 @@ func TestCookiesHTTPSOnly(t *testing.T) {
 
 // sessionCookieCases are the passthrough cases whose answer sets a session
 // cookie: all but the refused sign-in, the key-authenticated mint, which
-// has no session to rotate, and a temporary password's replacements, which
-// issue none.
+// has no session to rotate, a link's callback, which leaves the link to the
+// person's yes, and a temporary password's replacements, which issue none.
 func sessionCookieCases() []passthroughCase {
-	sessionless := []string{"key_mint_key", "set_credential_password", "set_credential_passkey"}
+	sessionless := []string{"key_mint_key", "oidc_link", "set_credential_password", "set_credential_passkey"}
 	return slices.DeleteFunc(passthroughCases(), func(c passthroughCase) bool { return c.want != "" || slices.Contains(sessionless, c.name) })
 }
 

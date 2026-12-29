@@ -349,6 +349,9 @@ type AccountView struct {
 	CreatedAt   time.Time `json:"created_at"`
 	Username    string    `json:"username"`
 	DisplayName string    `json:"display_name,omitempty"`
+	// OIDCName is what the login service called the linked account last, for
+	// people to read: it proves nothing, and is absent when it gave none.
+	OIDCName string `json:"oidc_name,omitempty"`
 	// Rights are what the user may do now: for an owner every right of the
 	// app.
 	Rights []RightView `json:"rights"`
@@ -368,6 +371,7 @@ type UserView struct {
 	Methods     *UserMethodsView `json:"methods,omitempty"`
 	Username    string           `json:"username"`
 	DisplayName string           `json:"display_name,omitempty"`
+	OIDCName    string           `json:"oidc_name,omitempty"` // AccountView.OIDCName's
 	// Rights are what the user may do now: for an owner every right of the
 	// app. A right the app has no more is there with Counts false.
 	Rights []RightView `json:"rights"`
@@ -889,6 +893,7 @@ func accountView(app []account.Right, u *access.User) AccountView {
 		DisplayName:      u.DisplayName,
 		Rights:           personRights(app, u),
 		OIDCLinked:       !u.OIDC.IsZero(),
+		OIDCName:         u.OIDCName,
 		Owner:            u.Owner,
 		CreatedAt:        u.CreatedAt,
 		AddressConfirmed: !u.ConfirmedAt.IsZero(),
@@ -903,6 +908,7 @@ func userView(app []account.Right, u *access.User) UserView {
 		Rights:           personRights(app, u),
 		Enabled:          u.Enabled,
 		OIDCLinked:       !u.OIDC.IsZero(),
+		OIDCName:         u.OIDCName,
 		Owner:            u.Owner,
 		CreatedAt:        u.CreatedAt,
 		UpdatedAt:        u.UpdatedAt,

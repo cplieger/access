@@ -164,14 +164,17 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 			alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 			sess := liveSession(t, alice)
 			p, _ := f.principalOf(t, &sess)
-			_, err := f.complete(t, localClient, f.sessionFlow(t, startLink, p))
-			linked := storedUser(t, f.mem, alice.ID).OIDC
+			cb := f.sessionFlow(t, startLink, p)
 			if name == "link" {
+				_, _, err := linkOver(t, f.svc, localClient, cb)
+				linked := storedUser(t, f.mem, alice.ID).OIDC
 				if err != nil || linked != f.rig.identity() {
 					t.Errorf("a link with amr %s = %v, link %+v; want linked", raw, err, linked)
 				}
 				return
 			}
+			_, err := f.complete(t, localClient, cb)
+			linked := storedUser(t, f.mem, alice.ID).OIDC
 			refusedAssurance(t, "a link with amr "+raw, err)
 			if !linked.IsZero() {
 				t.Errorf("alice linked to %+v", linked)

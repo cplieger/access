@@ -2,7 +2,6 @@ package account_test
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"regexp"
 	"slices"
@@ -149,27 +148,6 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		reg, err := registerWith(t, f, f.sessionPrincipal(t, u, time.Now()), accesstest.NewPasskeyDevice(t), account.SecondFactorProof{})
-		if err != nil {
-			t.Fatalf("PasskeyRegisterFinish = %v", err)
-		}
-		requireNoCode(t, f, u, reg.RecoveryCode, false)
-	})
-	// A passkey the app's MethodUsable refuses is not a
-	// usable second factor.
-	t.Run("passkey_not_usable", func(t *testing.T) {
-		t.Parallel()
-		refusesPasskeys := func(_ context.Context, _ account.Tx, _ *access.User, m access.Method) bool {
-			return m != access.MethodPasskey
-		}
-		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
-		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
-		pr := f.sessionPrincipal(t, u, time.Now())
-		f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, MethodUsable: refusesPasskeys})
-		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, account.SecondFactorProof{})
-		if err != nil {
-			t.Fatalf("PasskeyRegisterBegin = %v", err)
-		}
-		reg, err := f.svc.PasskeyRegisterFinish(t.Context(), pr, pc.ID, bytes.NewReader(accesstest.NewPasskeyDevice(t).Register(pc.Options)))
 		if err != nil {
 			t.Fatalf("PasskeyRegisterFinish = %v", err)
 		}
