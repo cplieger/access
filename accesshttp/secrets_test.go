@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesshttp"
@@ -132,6 +133,9 @@ type secretCase struct {
 func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler, *recordingAccount, map[string]secretCase) {
 	t.Helper()
 	svc, authn, mem := newService(t)
+	if ownerErr := mem.CreateUser(t.Context(), &access.User{Username: "root@home", Owner: true, Enabled: true, CreatedAt: time.Now()}); ownerErr != nil {
+		t.Fatal(ownerErr)
+	}
 	alice, err := svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "alice@home", Rights: []string{access.RightAPIKeys}})
 	if err != nil {
 		t.Fatal(err)

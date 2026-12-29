@@ -201,6 +201,7 @@ func TestFailureNames(t *testing.T) {
 	t.Run("creation_starts_fresh", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
+		mustOwner(t, p.mem, "root@home")
 		p.failN(t, localClient, "bob@home", 3)
 		if _, err := p.svc.CreateUser(t.Context(), account.OutOfBand("socket"), account.NewUser{Username: "bob@home", Rights: plainRights}); err != nil {
 			t.Fatalf("CreateUser: %v", err)
@@ -237,6 +238,7 @@ func TestSweepVersusCreate(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var hk armed
 				p := newPW(t, pwOptions{edit: withInterval, hooks: account.Hooks{FailureSweep: hk.hook}})
+				mustOwner(t, p.mem, "root@home")
 				p.failN(t, localClient, "xavier@home", 1)
 				entered, release := make(chan struct{}), make(chan struct{})
 				if order == "create_first" {

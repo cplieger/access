@@ -152,7 +152,8 @@ var (
 	ErrRegistrationFull = errors.New("account: registration is full")
 	// ErrNoOwner is New refusing a store that is set up and has no owner, or
 	// under a single-user Policy not exactly one enabled account, its owner,
-	// and Service.Owner on such a single-user store. Its text names the repair.
+	// Service.Owner on such a single-user store, and CreateUser before the first
+	// setup. Its text names the repair.
 	ErrNoOwner = errors.New("account: no owner")
 	// ErrNotSingleUser is Service.Owner under a multi-user Policy, and
 	// Service.FindUser without a name where there are several owners.

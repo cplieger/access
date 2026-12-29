@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 )
 
 // RequireOwnerIn asks again, inside the app's own write tx, what a row with
@@ -43,7 +44,8 @@ type RulesImpact struct {
 	// their relying party is another then.
 	Passkeys int
 	// LockedOut counts the enabled people who can sign in now and could not
-	// then, as UsableMethods counts their ways in. Whom the provider will still
+	// then, as UsableMethods counts their ways in. A provider that is only off
+	// counts as there, before and after alike. Whom the provider will still
 	// admit is not in it: a person's groups and second factor are known to the
 	// provider alone, so a changed OIDCAdmission or OIDCMultiFactor counts nobody.
 	LockedOut int
@@ -87,15 +89,24 @@ func (s *Service) countImpact(ctx context.Context, tx Tx, out *RulesImpact, u *a
 		}
 		out.Passkeys += held
 	}
-	was, err := s.signsIn(ctx, tx, now, u)
+	was, err := s.signsIn(ctx, tx, now.withProviderOf(u), u)
 	if err != nil || !was {
 		return err
 	}
-	is, err := s.signsIn(ctx, tx, then, u)
+	is, err := s.signsIn(ctx, tx, then.withProviderOf(u), u)
 	if err == nil && !is {
 		out.LockedOut++
 	}
 	return err
+}
+
+// withProviderOf is st with u's provider in place of one that is set up and off
+// now: it can come back, so a save that puts another in its place takes something.
+func (st methodState) withProviderOf(u *access.User) methodState { //nolint:gocritic // a copy is the point
+	if st.issuer == "" && wiring.OIDCWired(st.rules.OIDC) {
+		st.issuer = u.OIDC.Issuer
+	}
+	return st
 }
 
 // signsIn reports whether u has a way in under st.

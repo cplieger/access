@@ -46,6 +46,7 @@ func TestUsernameIsAnAddress(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, options{})
+			mustOwner(t, f.mem, "root@home")
 			u, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: tc.in, Rights: plainRights})
 			if tc.reason != "" {
 				if ue, ok := errors.AsType[*account.UsernameError](err); !ok || ue.Reason != tc.reason {

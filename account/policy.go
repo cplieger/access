@@ -202,7 +202,7 @@ func outOfBandOn(d Decision, eligible func(*access.User) bool) error {
 }
 
 // SingleOwnerPolicy is the one-user policy: its owner is the account that
-// carries access.User.Owner, which setup and New set, and nothing adds,
+// carries access.User.Owner, which setup sets, and nothing adds,
 // removes or changes a user.
 type SingleOwnerPolicy struct{}
 

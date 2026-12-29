@@ -17,7 +17,7 @@ Nothing breaks here. The new package `accesswire/signin` is a page "Sign-in" for
 Accounts start empty with this release ([Who made or invited whom, and what a deletion takes with it](#who-made-or-invited-whom-and-what-a-deletion-takes-with-it)), so what carried an older store over is gone.
 
 1. **`Service.MigrateSSO` is gone.** The mode is set once, by an owner on the settings page or by your server's command with `ApplySSO`.
-2. **`account.New` no longer makes somebody an owner.** A store that is set up and has no enabled owner is refused with `account.ErrNoOwner`. No operation leaves one. `account.LogDetailOwnerNeedsBreakGlass` and the actor `migration` are gone from the security log.
+2. **`account.New` no longer makes somebody an owner.** A store that is set up and has no enabled owner is refused with `account.ErrNoOwner`. No operation leaves one, so `Service.CreateUser` answers `ErrNoOwner` before the first setup too. A test or a command of yours that makes people in an empty store runs the setup first. `account.LogDetailOwnerNeedsBreakGlass` and the actor `migration` are gone from the security log.
 3. **Records of failed sign-ins from before v1.0.0-dev.33** are no longer moved to their new names.
 4. **A backup that `accessdb` restores into a new installation** no longer brings the mode of single sign-on along, since the new installation has no login service yet. Everybody is switched off there as before, and first setup follows.
 
@@ -38,7 +38,7 @@ Use it where your app has settings that only an owner changes.
 An operation read the rules, the relying party and the provider one after the other, so it could run on two sides of a save. They are one value now, and settings that cannot be read are an error.
 
 1. **`Config.Rules` takes `(ctx, tx)` and answers `(account.Rules, error)`.** Set `Rules.Passkeys` and `Rules.OIDC` there; `Config.Passkeys` and `Config.OIDC` are gone. `tx` is nil but inside a write that a save of your settings can race. If your settings lie in the store of the accounts, read them through `tx` there. If they lie anywhere else, ignore both. Answer an error only when your settings cannot be read. Each operation is then refused with 503 `accounts_unavailable`, and nobody is signed out.
-2. **`webauthn.Method` and `oidc.Method` take the thing itself** in place of a func: `webauthn.Method(rp)`, `oidc.Method(provider)`. A nil one is a method that is off now, and a field you leave unset is a method your app does not have.
+2. **`webauthn.Method` and `oidc.Method` take the thing itself** in place of a func: `webauthn.Method(rp)`, `oidc.Method(provider)`. A nil one is a method that is set up and off now, such as a provider that cannot be reached. Leave the field unset while your settings name no provider: only then does `CheckRules` see that a save takes it away.
 
 ```go
 Rules: func(context.Context, account.Tx) (account.Rules, error) {
@@ -46,11 +46,14 @@ Rules: func(context.Context, account.Tx) (account.Rules, error) {
 	if err != nil {
 		return account.Rules{}, err
 	}
-	return account.Rules{
-		HTTPSOrigin: now.Address,
-		Passkeys:    webauthn.Method(now.RelyingParty),
-		OIDC:        oidc.Method(now.Provider),
-	}, nil
+	r := account.Rules{HTTPSOrigin: now.Address}
+	if now.HasPasskeys {
+		r.Passkeys = webauthn.Method(now.RelyingParty)
+	}
+	if now.HasProvider { // the settings name one, whether or not it can be reached now
+		r.OIDC = oidc.Method(now.Provider)
+	}
+	return r, nil
 },
 ```
 

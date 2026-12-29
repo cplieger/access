@@ -1,11 +1,13 @@
 package account_test
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
 
 	"github.com/cplieger/access"
@@ -75,6 +77,28 @@ func TestEndPendingOIDCUnwired(t *testing.T) {
 	f.svc.EndPendingOIDC(rec)
 	if got := rec.Header().Values("Set-Cookie"); len(got) != 0 {
 		t.Errorf("EndPendingOIDC without single sign-on set %q, want nothing", got)
+	}
+}
+
+// TestEndPendingOIDCUnread: while the rules cannot be read, nobody knows that the
+// app has no single sign-on, so a sign-out clears both cookies.
+func TestEndPendingOIDCUnread(t *testing.T) {
+	t.Parallel()
+	var down atomic.Bool
+	f := newFixture(t, options{edit: func(c *account.Config) {
+		was := c.Rules
+		c.Rules = func(ctx context.Context, tx account.Tx) (account.Rules, error) {
+			if down.Load() {
+				return account.Rules{}, errors.New("disk I/O error")
+			}
+			return was(ctx, tx)
+		}
+	}})
+	down.Store(true)
+	rec := httptest.NewRecorder()
+	f.svc.EndPendingOIDC(rec)
+	if got := rec.Header().Values("Set-Cookie"); len(got) != 2 {
+		t.Errorf("EndPendingOIDC while the rules cannot be read set %q, want both cookies cleared", got)
 	}
 }
 
