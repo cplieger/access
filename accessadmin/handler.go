@@ -183,7 +183,7 @@ func (h *handler) move(ctx context.Context, to string) (done, error) {
 	if takes.LockedOut > 0 {
 		say += fmt.Sprintf(" People who have no way to sign in left: %d. Give each of them a temporary password.", takes.LockedOut)
 	}
-	return done{say: say + " An address it had before is still one of the names the app answers to."}, err
+	return done{say: say + " If it had another address before, the app still answers to that one."}, err
 }
 
 // issued says what to do with a temporary password.

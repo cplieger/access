@@ -3,6 +3,7 @@ package signin
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"reflect"
@@ -98,6 +99,11 @@ func (s *Set) Adapter(accounts *account.Service) (*httpwire.Adapter, error) {
 	if err != nil {
 		return nil, err
 	}
+	for i := range a.Endpoints {
+		if e := &a.Endpoints[i]; e.Method != http.MethodGet && (e.Access.Scope != access.RightOwner || e.Access.Class != httpwire.Session) {
+			return nil, fmt.Errorf("signin: %s asks for the right %q; an owner alone saves on this page, so leave SaveRight of the row empty", e.Name, e.Access.Scope)
+		}
+	}
 	specs := codeSpecs()
 	maps.Copy(specs, a.Specs)
 	a.Specs = specs
@@ -159,12 +165,16 @@ func (calls) opened(ctx context.Context, f *settingsapi.Findings, old, now Addre
 		f.Refuse("address", CodeAddressElsewhere)
 		return
 	}
+	// Two names for one page where a proxy hides the one in the browser: the app
+	// has to go on answering to both.
 	at, _ := access.ParseOrigin("https://" + r.Host)
+	sent := r.Header.Get("Origin")
+	page, _ := access.ParseOrigin(sent)
 	if now.Address != old.Address {
 		switch {
-		case now.Address == "" && !byItself(at.Host()):
+		case now.Address == "" && !(byItself(at.Host()) && byItself(page.Host())):
 			f.Refuse("address", CodeAddressByName, "address")
-		case now.Address != "" && r.Header.Get("Origin") != string(now.Address):
+		case now.Address != "" && sent != string(now.Address):
 			f.Refuse("address", CodeAddressElsewhere, "address")
 		case now.Address != "" && at.String() != string(now.Address):
 			f.Refuse("address", CodeAddressHidden, "address")
@@ -173,7 +183,8 @@ func (calls) opened(ctx context.Context, f *settingsapi.Findings, old, now Addre
 			f.Refuse("aliases", CodeAddressDropped, "address", "aliases")
 		}
 	}
-	if !byItself(at.Host()) && !slices.Contains(now.hosts(), at.Host()) {
+	names := now.hosts()
+	if slices.ContainsFunc([]string{at.Host(), page.Host()}, func(host string) bool { return !byItself(host) && !slices.Contains(names, host) }) {
 		f.Refuse("aliases", CodeAddressShuts, "address", "aliases")
 	}
 }

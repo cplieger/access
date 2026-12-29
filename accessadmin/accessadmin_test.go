@@ -309,8 +309,11 @@ func TestAnotherAddress(t *testing.T) {
 	h := newHost(t)
 	var saved []string
 	h.address = func(_ context.Context, to string) (account.RulesImpact, error) {
-		if to == "notes" {
+		switch to {
+		case "notes":
 			return account.RulesImpact{}, errcode.FieldErrors{{Path: "address", Code: errcode.FieldPattern}}
+		case "https://full.example.org":
+			return account.RulesImpact{}, errcode.FieldErrors{{Path: "aliases", Code: errcode.FieldRange}}
 		}
 		saved = append(saved, to)
 		return account.RulesImpact{Passkeys: 3, LockedOut: 1}, nil
@@ -323,6 +326,9 @@ func TestAnotherAddress(t *testing.T) {
 	}
 	if code, _, say := h.run(t, "set-address", "notes"); code != 1 || !strings.Contains(say, "(address_invalid)") {
 		t.Errorf("set-address notes = %d, %q", code, say)
+	}
+	if code, _, say := h.run(t, "set-address", "https://full.example.org"); code != 1 || !strings.Contains(say, "(too_many_names)") {
+		t.Errorf("set-address with a full list = %d, %q", code, say)
 	}
 	if want := []string{"https://notes.example.org", ""}; !slices.Equal(saved, want) {
 		t.Errorf("saved %q, want %q", saved, want)

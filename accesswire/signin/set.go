@@ -112,7 +112,11 @@ func (s *Set) Open(ctx context.Context, db *sqlitestore.DB) (stop func(), err er
 			s.follow(run, db)
 		}
 	})
-	stop = func() { cancel(); unhook() }
+	stop = func() {
+		cancel()
+		unhook() // returns once the last load has
+		s.db.CompareAndSwap(db, nil)
+	}
 	if err := s.load(ctx, db); err != nil {
 		stop()
 		return nil, err
@@ -150,6 +154,9 @@ func (s *Set) load(ctx context.Context, db *sqlitestore.DB) error {
 		next, err = s.read(ctx, tx)
 		return err
 	})
+	if err != nil && ctx.Err() != nil {
+		return err // stopped: it says nothing of the settings
+	}
 	if err != nil {
 		kept := state{}
 		if was != nil {

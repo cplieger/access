@@ -29,8 +29,11 @@ func (Origin) Bytes() (lo, hi int) { return 0, len("https://") + 253 + len(":655
 // Origins is a list of them.
 type Origins []Origin
 
+// maxAliases is how many further names an app has.
+const maxAliases = 32
+
 // Count is how many there may be.
-func (Origins) Count() (lo, hi int) { return 0, 32 }
+func (Origins) Count() (lo, hi int) { return 0, maxAliases }
 
 // Stay is the section "stay": how long somebody stays signed in without using
 // the app. A session in use has no fixed end.
@@ -71,6 +74,10 @@ func (v Stay) timeouts() access.SessionTimeouts {
 func checkAddress(f settings.Findings, v Address) {
 	if o, ok := v.Address.parse(); v.Address != "" && (!ok || !isName(o)) {
 		f.Refuse("address", errcode.FieldPattern, "address")
+	}
+	// Count binds the calls alone, and the command on the server adds one too.
+	if len(v.Aliases) > maxAliases {
+		f.RefuseRange("aliases", errcode.Range{Max: new(int64(maxAliases)), Of: errcode.RangeItems}, "aliases")
 	}
 	for i, a := range v.Aliases {
 		at := entry("aliases", i)

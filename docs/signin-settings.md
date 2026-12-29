@@ -38,7 +38,7 @@ adapter, err := set.Adapter(accounts) // for the Adapters of your table
 
 - **`Rules`** in the configuration is what your app decides by itself. Leave `HTTPSOrigin`, `Origins` and `Passkeys` empty: they follow from the address.
 - **`Named`** gets the names when the settings are read first and after each change of them, before anything goes by them. Give them to [`httpserver.NewAuthorities`](https://github.com/cplieger/go/tree/main/httpserver), the address as the public URL and the rest as aliases.
-- **`Sections` and `Rows`** take what else belongs onto that page and to this installation, such as your trusted proxies. An owner alone saves them too.
+- **`Sections` and `Rows`** take what else belongs onto that page and to this installation, such as your trusted proxies. An owner alone saves them too, so leave the `SaveRight` of a row empty: `Adapter` refuses any other.
 - **Mount the rows** of the adapter that your page uses. Their names begin with `signin.`.
 
 A file that you close and open again needs `stop` in between and `Open` afterwards.
@@ -92,7 +92,7 @@ accessadmin.Config{
 
 ## Backups
 
-Address and times belong to the installation. A backup that is restored, or a file that is imported, changes neither. What it says is in `offered` of the call that reads the section, and counts once an owner saves it.
+Address and times belong to the installation. A backup that is restored, or a file that is imported, changes neither. What it says is in `offered` of the call that reads the section, and counts once an owner saves it. One case is another: somebody goes back to the state before the last update on the same server, and the file of today cannot be read. Then the values of that earlier state count, since they are this installation's own.
 
 ## When the settings cannot be read
 

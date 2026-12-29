@@ -3,6 +3,7 @@ package accessadmin
 import (
 	"cmp"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/cplieger/access"
@@ -60,7 +61,10 @@ func (h *handler) words(req *request, u *access.User, err error) (code, say stri
 	if _, ok := errors.AsType[*account.UsernameError](err); ok {
 		return "username_invalid", "this is no user name"
 	}
-	if _, ok := errors.AsType[errcode.FieldErrors](err); ok {
+	if bad, ok := errors.AsType[errcode.FieldErrors](err); ok {
+		if slices.ContainsFunc(bad, func(f errcode.Field) bool { return f.Code == errcode.FieldRange }) {
+			return "too_many_names", "the app has as many further names as it can have, and the old address would be one more; open the app by its number and remove one on its page Sign-in"
+		}
 		return "address_invalid", "an address is https:// and a name, with its port if it has one, as in https://notes.example.org; a number or localhost is none"
 	}
 	if e, ok := errors.AsType[*account.PolicyError](err); ok {

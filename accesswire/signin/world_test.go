@@ -44,6 +44,22 @@ type world struct {
 	hint     map[string]string // the account header each page has seen
 	named    []signin.Address
 	owner    *access.User
+	admitted chan struct{} // gets a value for each request the guard has let in
+}
+
+// noticing is the guard, and says when it has decided.
+type noticing struct {
+	*accesswire.Guard
+	w *world
+}
+
+func (n noticing) Admit(r *http.Request, row string, a httpwire.Access, holds bool) httpwire.Admission {
+	out := n.Guard.Admit(r, row, a, holds)
+	select {
+	case n.w.admitted <- struct{}{}:
+	default:
+	}
+	return out
 }
 
 func must[T any](v T, err error) T {
@@ -63,14 +79,17 @@ func at(origin string) opened { return opened{origin, strings.TrimPrefix(origin,
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	ctx := t.Context()
-	w := &world{tokens: map[string]string{}, hint: map[string]string{}}
+	w := &world{tokens: map[string]string{}, hint: map[string]string{}, admitted: make(chan struct{}, 1)}
 	w.set = must(signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings", Named: func(a signin.Address) { w.named = append(w.named, a) }}))
 	files := must(sqlitestore.Create(ctx, sqlitestore.Config{Dir: t.TempDir(), Version: "1", Files: []sqlitestore.File{{Name: "app", Parts: []sqlitestore.Part{accessdb.Part(), w.set.Part()}}}}))
 	t.Cleanup(func() { _ = files.Close(context.Background()) })
 	w.db = must(files.DB("app"))
 	t.Cleanup(must(w.set.Open(ctx, w.db)))
 	store := accessdb.New(w.db)
-	w.authn = must(access.New(account.AuthStore(store), access.Config{Cookie: access.CookieConfig{Name: "notes"}, TimeoutSource: w.set.Timeouts}))
+	w.authn = must(access.New(account.AuthStore(store), access.Config{
+		Cookie: access.CookieConfig{Name: "notes"}, TimeoutSource: w.set.Timeouts,
+		ActivityThrottle: time.Minute, // or the guard would write at each request, and wait behind a held write
+	}))
 	limits := ratelimit.DefaultConfig()
 	limits.Devices = access.NewEphemeralSealer()
 	limiter := must(ratelimit.New(ctx, limits))
@@ -87,7 +106,7 @@ func newWorld(t *testing.T) *world {
 	}
 	w.api = must(httpwire.New(&httpwire.Table{
 		Prefix: "/api", Catalog: must(httpwire.NewCatalog(accesswire.Specs())), Schemes: guard.Schemes(), Adapters: []httpwire.AdapterUse{{Adapter: adapter, Mount: mount}},
-	}, nil, httpwire.WithGuard(guard), httpwire.WithSchema([]byte(`{"openapi":"3.1.0"}`)), httpwire.WithKeyRate(must(httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{}))),
+	}, nil, httpwire.WithGuard(noticing{guard, w}), httpwire.WithSchema([]byte(`{"openapi":"3.1.0"}`)), httpwire.WithKeyRate(must(httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{}))),
 		httpwire.WithSealer(sealed.New([32]byte{7})), httpwire.WithCursorOwner(func(p httpwire.Principal) string { return p.Credential() })))
 	return w
 }
@@ -121,6 +140,19 @@ func (w *world) setUpFrom(t *testing.T, from opened) {
 	}
 	w.owner, w.tokens["owner"] = out.SignedIn.User, out.SignedIn.Token.Reveal()
 	w.settle(t)
+}
+
+// principal is who a session signs in as.
+func (w *world) principal(t *testing.T, who string) access.Principal {
+	t.Helper()
+	c := w.authn.Cookie()
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, home, http.NoBody)
+	r.AddCookie(&http.Cookie{Name: c.CookieName(), Value: w.tokens[who]})
+	p, err := w.authn.Authenticate(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 func (*world) client(from opened) account.Client {
