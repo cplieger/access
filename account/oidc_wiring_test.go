@@ -138,7 +138,7 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 	createPendingCookie := account.PendingCookie(t, p.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "third-subject"}, Offer: true})
 	// atCommit are the steps whose Update reads the Rules and the provider
 	// again.
-	atCommit := []string{"sign_in_finish", "step_up_finish", "link_own", "link_pending", "create_pending"}
+	atCommit := []string{"sign_in_finish", "step_up_finish", "link_own", "link_pending", "create_pending", "apply_sso", "migrate_sso"}
 	// mints are the steps that make a session, which read the rules once more
 	// for the policy in force then.
 	mints := []string{"password_sign_in", "sign_in_finish", "step_up_finish", "link_own", "link_pending", "create_pending"}
