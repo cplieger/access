@@ -62,13 +62,13 @@ func PersonReader(principal func(context.Context) (access.Principal, bool)) func
 	}
 }
 
-// OwnerCodes is the codes Config.FirstOwner's OwnerCodes declared, none
-// without a hook.
+// OwnerCodes is the codes Config.FirstOwner's OwnerCodes declared: nil without
+// a hook, and an empty slice for a hook that declares none.
 func (s *Service) OwnerCodes() []errcode.Code {
 	if s.firstOwner == nil {
 		return nil
 	}
-	return slices.Clone(s.firstOwner.OwnerCodes())
+	return append([]errcode.Code{}, s.firstOwner.OwnerCodes()...)
 }
 
 // checkFirstOwner refuses a typed nil hook, and one declaring a code outside
@@ -99,7 +99,7 @@ func (s *Service) saveFirst(ctx context.Context, tx Tx, c Client, op *sessionOp,
 		return nil
 	}
 	if err := s.firstOwner.Save(ctx, tx, FirstSetup{Owner: *u.Clone(), Client: c, Choice: op.setup.choice}); err != nil {
-		return &OwnerError{Err: err}
+		return refuse(&OwnerError{Err: err})
 	}
 	return nil
 }

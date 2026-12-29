@@ -763,7 +763,8 @@ func tokenInQuery(s *routeSpec) []string {
 // DescriptorConfig is what a route's Path, access level and codes read:
 // Config's two prefixes, AdmitCodes and AdmitCallerCodes, and
 // account.Config's FirstOwner's OwnerCodes, which join the codes of the
-// routes that may create the first owner.
+// routes that may create the first owner: nil without a hook, empty for one that
+// declares none (account.Service.OwnerCodes).
 type DescriptorConfig struct {
 	Prefix           string
 	OIDCPrefix       string
@@ -916,12 +917,13 @@ func (s *routeSpec) wireRequest() reflect.Type {
 }
 
 // ownerAnswers is hookAnswers of codes on a route that may create the
-// first owner, none on any other.
+// first owner, none on any other. codes is nil without a hook; one that
+// declares no code can fail all the same, so it brings internal_error.
 func (s *routeSpec) ownerAnswers(codes []errcode.Code) answers {
-	if !s.firstOwner {
+	if !s.firstOwner || codes == nil {
 		return nil
 	}
-	return hookAnswers(codes)
+	return append(none(access.CodeInternalError), hookAnswers(codes)...)
 }
 
 // hookAnswers is what a hook declaring codes can answer: each of

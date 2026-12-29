@@ -7,6 +7,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/oidc"
 )
 
 // The standard's rule 1.4 "inside the change that commits it": a save that
@@ -140,6 +141,25 @@ func TestRulesImpact(t *testing.T) {
 		got, err := p.svc.RulesImpact(t.Context(), p.mem, tc.next)
 		if err != nil || got != tc.want {
 			t.Errorf("%s: RulesImpact = %+v, %v; want %+v", name, got, err, tc.want)
+		}
+	}
+	// A provider that is down now is one the linked have: another in its place
+	// takes their way in, and one more outage does not.
+	down := in(rpID, "")
+	down.OIDC = oidc.Method(nil)
+	q := newPW(t, pwOptions{rules: func() account.Rules { return down }})
+	linkUser(t, q.mem, passwordUser(t, q.mem, nil, "linked@home", goodPassword), usableIssuer)
+	for name, tc := range map[string]struct {
+		next account.Rules
+		want account.RulesImpact
+	}{
+		"it_stays_down":    {next: down},
+		"it_comes_back":    {next: in(rpID, usableIssuer)},
+		"another_provider": {next: in(rpID, foreignIssuer), want: account.RulesImpact{LockedOut: 1}},
+		"none":             {next: in(rpID, ""), want: account.RulesImpact{LockedOut: 1}},
+	} {
+		if got, err := q.svc.RulesImpact(t.Context(), q.mem, tc.next); err != nil || got != tc.want {
+			t.Errorf("while the provider is down, %s: RulesImpact = %+v, %v; want %+v", name, got, err, tc.want)
 		}
 	}
 	bad := in(rpID, usableIssuer)

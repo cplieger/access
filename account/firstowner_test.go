@@ -131,6 +131,18 @@ func TestFirstOwnerSavesWithTheOwner(t *testing.T) {
 			t.Errorf("the same setup once the hook agrees = %v", err)
 		}
 	})
+	// A store's own refusal inside the hook's is the hook's all the same, and no
+	// outage.
+	t.Run("refused_over_a_store_refusal", func(t *testing.T) {
+		t.Parallel()
+		o := &fakeOwner{codes: lifecycleCodes, refuse: fmt.Errorf("%w: %w", busy, account.ErrNotFound)}
+		f := ownerFixture(t, o, noSetupToken())
+		_, err := f.svc.SetupWithPassword(t.Context(), from, setupIn("owner@home"))
+		if _, ok := errors.AsType[*account.OwnerError](err); !ok || !errors.Is(err, busy) || errors.Is(err, access.ErrAuthBackend) {
+			t.Errorf("SetupWithPassword = %v, want the hook's refusal alone", err)
+		}
+		requireNoUsers(t, f.mem)
+	})
 	t.Run("draft", func(t *testing.T) {
 		t.Parallel()
 		o := &fakeOwner{codes: lifecycleCodes}
