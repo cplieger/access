@@ -221,6 +221,33 @@ func (c *contract) ownPasskey(t *testing.T) {
 	}
 }
 
+// anyPasskey: rule 30: a passkey counts for its own relying party and while its user is
+// enabled, whoever holds it.
+func (c *contract) anyPasskey(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	want := func(when, rpID string, want bool) {
+		t.Helper()
+		if got, err := s.AnyPasskey(ctx, rpID); err != nil || got != want {
+			t.Errorf("rule 30: AnyPasskey(%q) %s = %t, %v; want %t", rpID, when, got, err, want)
+		}
+	}
+	mustUser(t, s, "without")
+	u := mustUser(t, s, "holder")
+	p := newPasskey(u.ID)
+	p.RPID = "app.example"
+	want("before anybody has one", p.RPID, false)
+	mustPasskey(t, s, p)
+	want("once somebody has one", p.RPID, true)
+	want("for another relying party", "elsewhere."+p.RPID, false)
+	u.Enabled = false
+	check(t, "UpdateUser", s.UpdateUser(ctx, u))
+	want("while its user is disabled", p.RPID, false)
+	u.Enabled = true
+	check(t, "UpdateUser", s.UpdateUser(ctx, u))
+	check(t, "DeletePasskey", s.DeletePasskey(ctx, access.PasskeyRef{ID: p.ID, UserID: u.ID}))
+	want("once it is gone", p.RPID, false)
+}
+
 func (c *contract) ownSession(t *testing.T) {
 	s := c.store(t)
 	one := mustUser(t, s, fresh("one")).ID

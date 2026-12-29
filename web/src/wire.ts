@@ -415,6 +415,8 @@ export interface StateResponse {
   readonly setup_token_required: boolean;
   readonly password_login: boolean;
   readonly passkeys: boolean;
+  /** Show the passkey button: a passkey works on this page and somebody in the app has one. */
+  readonly passkey_login: boolean;
   /**
    * The single sign-on provider's display name, present whenever the app wires single sign-on
    * and its provider is built, on any transport. Its button shows only while https_required does
@@ -438,6 +440,7 @@ export const parseStateResponse: Validator<StateResponse> = object({
   setup_token_required: req(bool),
   password_login: req(bool),
   passkeys: req(bool),
+  passkey_login: req(bool),
   oidc_provider: opt(nonEmpty),
   secure: req(bool),
   https_required: req(list(oneOf(...HTTPS_FEATURES))),

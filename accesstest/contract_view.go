@@ -104,6 +104,7 @@ func dumpStore(t *testing.T, s DirectStore, sd *seeded) []any {
 			func() (any, error) { return tx.ListUsers(ctx) },
 			func() (any, error) { return tx.SessionsByUserID(ctx, id) },
 			func() (any, error) { return tx.PasskeysByUserID(ctx, id) },
+			func() (any, error) { return tx.AnyPasskey(ctx, "") },
 			func() (any, error) { return tx.ListAPIKeys(ctx) },
 			func() (any, error) { return tx.ListKeyAttributions(ctx) },
 			func() (any, error) { return tx.ListLog(ctx, account.LogRange{Limit: 100}) },
