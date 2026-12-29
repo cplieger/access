@@ -39,11 +39,13 @@ func (s *Service) RequireOwnerIn(ctx context.Context, tx Tx, p access.Principal)
 
 // RulesImpact is what a save of rules takes from people.
 type RulesImpact struct {
-	// Passkeys counts the passkeys that work now and stop working, since their
-	// relying party is another then.
+	// Passkeys counts the passkeys of enabled people that stop working, since
+	// their relying party is another then.
 	Passkeys int
 	// LockedOut counts the enabled people who can sign in now and could not
-	// then, as UsableMethods counts their ways in.
+	// then, as UsableMethods counts their ways in. Whom the provider will still
+	// admit is not in it: a person's groups and second factor are known to the
+	// provider alone, so a changed OIDCAdmission or OIDCMultiFactor counts nobody.
 	LockedOut int
 }
 
@@ -75,15 +77,15 @@ func (s *Service) RulesImpact(ctx context.Context, tx Tx, next Rules) (RulesImpa
 
 // countImpact adds what then takes from u, against now, to out.
 func (s *Service) countImpact(ctx context.Context, tx Tx, out *RulesImpact, u *access.User, now, then methodState) error {
-	if now.rpID != "" && now.rpID != then.rpID {
-		held, err := passkeysLeft(ctx, tx, u.ID, now.rpID, credential{})
+	if !u.Enabled {
+		return nil
+	}
+	if now.rpID != then.rpID {
+		held, err := usablePasskeys(ctx, tx, now.rules, now.rpID, u, credential{})
 		if err != nil {
 			return err
 		}
 		out.Passkeys += held
-	}
-	if !u.Enabled {
-		return nil
 	}
 	was, err := s.signsIn(ctx, tx, now, u)
 	if err != nil || !was {

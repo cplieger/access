@@ -38,8 +38,8 @@ type Config struct {
 	// New refuses a half-set value.
 	TOTP TOTPConfig
 	// FirstOwner, when set, runs inside the write that creates the first
-	// owner. New refuses one whose OwnerCodes is empty, holds a code outside
-	// errcode's grammar, or holds one twice.
+	// owner. New refuses one whose OwnerCodes holds a code outside errcode's
+	// grammar, or one twice.
 	FirstOwner FirstOwner
 	// OnEvent receives every Event after its commit, in Seq order,
 	// synchronously in the committing goroutine. It must not block. Delivery

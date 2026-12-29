@@ -6,10 +6,11 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## A right for owners, and what a save of rules needs
 
-Nothing breaks here. Use it where your app has settings that only an owner changes.
+Use it where your app has settings that only an owner changes.
 
-1. **`access.RightOwner`** on a `Session` row admits an owner's own session and nobody else ([Rights](configuration.md#rights)). An app that checked `User.Owner` in a handler can ask for it in its table, in `accesswire` as the `Scope` of a `Session` row.
-2. **`Service.RequireOwnerIn` and `Service.RulesImpact`** belong to the save itself ([Saving rules from a settings page](configuration.md#saving-rules-from-a-settings-page)).
+1. **The name `owner` is taken.** `account.New` refuses a right of your own with that name in `Config.Rights`. If your app has one, give it another name there, in the `Scope` of its rows and in your page, and give the renamed right to the people and API keys that had it: the old name in the store gives nobody anything.
+2. **`access.RightOwner`** on a `Session` row admits an owner's own session and nobody else ([Rights](configuration.md#rights)). An app that checked `User.Owner` in a handler can ask for it in its table, in `accesswire` as the `Scope` of a `Session` row.
+3. **`Service.RequireOwnerIn` and `Service.RulesImpact`** belong to the save itself ([Saving rules from a settings page](configuration.md#saving-rules-from-a-settings-page)).
 
 ## The first setup's hook runs inside the write
 
