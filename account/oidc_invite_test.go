@@ -105,7 +105,7 @@ func (p rolesSeen) seen() [][]string {
 func TestAcceptInviteOIDCBegin(t *testing.T) {
 	t.Parallel()
 	// OpenID Connect Core 1.0 §3.1.2.1: an acceptance asks the provider for
-	// a fresh sign-in (prompt=login, max_age=0), and its callback accepts
+	// a fresh sign-in (prompt=login, max_age=600), and its callback accepts
 	// the invite the begin sealed.
 	t.Run("begins_the_invite_intent", func(t *testing.T) {
 		t.Parallel()
@@ -117,8 +117,8 @@ func TestAcceptInviteOIDCBegin(t *testing.T) {
 			t.Fatalf("AcceptInviteOIDCBegin = %v", err)
 		}
 		u, err := url.Parse(authURL)
-		if err != nil || u.Query().Get("prompt") != "login" || u.Query().Get("max_age") != "0" {
-			t.Errorf("authorization URL %q (%v), want prompt=login and max_age=0", authURL, err)
+		if err != nil || u.Query().Get("prompt") != "login" || u.Query().Get("max_age") != "600" {
+			t.Errorf("authorization URL %q (%v), want prompt=login and max_age=600", authURL, err)
 		}
 		if !inviteUsable(t, f.mem, token) {
 			t.Error("the begin consumed the invite")

@@ -481,7 +481,7 @@ func TestIDToken_GoogleIssuer(t *testing.T) {
 }
 
 // OpenID Connect Core 1.0 §3.1.3.7 step 12: a link, step-up or invite asked
-// for max_age=0, so auth_time is required and must not be before the flow
+// for a max_age, so auth_time is required and must not be before the flow
 // began; a sign-in needs none.
 func TestIDToken_AuthTime(t *testing.T) {
 	t.Parallel()
