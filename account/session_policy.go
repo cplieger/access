@@ -12,12 +12,13 @@ import (
 // configuredPolicy is the policy the Service applies next: the
 // Authenticator's configured timeouts and Rules.RequireSecondFactor as
 // Config.Rules answers now. An invalid Rules value still answers its flag.
-func (s *Service) configuredPolicy() SessionPolicy {
+func (s *Service) configuredPolicy() (SessionPolicy, error) {
+	r, err := s.readRules()
 	idle, trusted := sessionrule.Configured(s.authn)
 	return SessionPolicy{
 		Timeouts:            access.SessionTimeouts{Idle: idle, TrustedIdle: trusted},
-		RequireSecondFactor: s.rulesFn().RequireSecondFactor,
-	}
+		RequireSecondFactor: r.RequireSecondFactor,
+	}, err
 }
 
 // appliedPolicy is the policy the last committed apply wrote or read.
@@ -27,9 +28,13 @@ func (s *Service) appliedPolicy() SessionPolicy { return *s.applied.Load() }
 // applied one, in one Update (applyPolicyIn), and answers the policy in
 // force. An apply already running makes it wait with wait set, else answer
 // the applied policy at once. The applied policy changes only once the
-// Update commits, so a failed one answers it unchanged with the error.
+// Update commits, so a failed one, and rules that cannot be read, answer it
+// unchanged with the error.
 func (s *Service) applyPolicy(ctx context.Context, wait bool) (SessionPolicy, error) {
-	next := s.configuredPolicy()
+	next, err := s.configuredPolicy()
+	if err != nil {
+		return s.keptPolicy(), err
+	}
 	if p, ok := s.settled(next); ok {
 		return p, nil
 	}
@@ -43,16 +48,13 @@ func (s *Service) applyPolicy(ctx context.Context, wait bool) (SessionPolicy, er
 		return p, nil
 	}
 	var out policyApply
-	err := s.changeFrom(ctx, source{}, func(tx Tx, j *journal) error {
+	err = s.changeFrom(ctx, source{}, func(tx Tx, j *journal) error {
 		var err error
 		out, err = s.applyPolicyIn(ctx, tx, j, next)
 		return err
 	})
 	if err != nil {
-		if p := s.applied.Load(); p != nil {
-			return *p, err
-		}
-		return SessionPolicy{}, err
+		return s.keptPolicy(), err
 	}
 	s.applied.Store(&out.policy)
 	if out.lacking != 0 {
@@ -62,6 +64,14 @@ func (s *Service) applyPolicy(ctx context.Context, wait bool) (SessionPolicy, er
 		s.held.Store(nil)
 	}
 	return out.policy, nil
+}
+
+// keptPolicy is the applied policy, zero before New applied one.
+func (s *Service) keptPolicy() SessionPolicy {
+	if p := s.applied.Load(); p != nil {
+		return *p
+	}
+	return SessionPolicy{}
 }
 
 // settled answers the applied policy when next needs no apply: next is
@@ -103,8 +113,9 @@ func (s *Service) logRuleHeld(userID int64) {
 	if n > 0 {
 		args = append(args, "suppressed", n)
 	}
-	r := s.operationRules(s.rulesFn().withDefaults())
-	if field := s.noPathField(r, r); field != "" {
+	rules, err := s.readRules()
+	r := operationRules(rules.withDefaults())
+	if field := s.noPathField(r, r); err == nil && field != "" {
 		s.logger().Error("account: the second-factor rule waits until every owner holds the break-glass path, a password with an authenticator app or a recovery code, and the rules leave no owner that path; change the rules", append(args, "field", field)...)
 		return
 	}
@@ -157,7 +168,11 @@ func (s *Service) applyPolicyIn(ctx context.Context, tx Tx, j *journal, next Ses
 // break-glass path under the configured Rules with RequireSecondFactor on,
 // 0 when none does.
 func (s *Service) ownerLacking(ctx context.Context, tx Tx) (int64, error) {
-	r := s.operationRules(s.rulesFn().withDefaults())
+	rules, err := s.readRules()
+	if err != nil {
+		return 0, err
+	}
+	r := operationRules(rules.withDefaults())
 	r.RequireSecondFactor = true
 	users, err := tx.ListUsers(ctx)
 	if err != nil {

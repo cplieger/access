@@ -42,10 +42,8 @@ func Serve(ctx context.Context, passkeys account.PasskeyMethod, sso account.OIDC
 		Authenticator: authn,
 		Hasher:        hasher,
 		Limiter:       limiter,
-		Passkeys:      passkeys,
-		OIDC:          sso,
 		TOTP:          totp,
-		Rules:         func() account.Rules { return account.Rules{} },
+		Rules:         func() (account.Rules, error) { return account.Rules{Passkeys: passkeys, OIDC: sso}, nil },
 		FailureKey:    failureKey,
 	})
 	if err != nil {

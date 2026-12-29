@@ -175,7 +175,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 		var current atomic.Pointer[oidc.Provider]
 		current.Store(rig.provider)
 		f := newOIDCFixture(t, rig, pwOptions{store: fs, rules: provisioningOn(), edit: func(c *account.Config) {
-			c.OIDC = oidc.Method(func() *oidc.Provider { return current.Load() })
+			setOIDC(c, func() *oidc.Provider { return current.Load() })
 		}})
 		mustOwner(t, f.mem, "root@home")
 		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPEmail, goodPassword)
@@ -193,7 +193,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 		var current atomic.Pointer[oidc.Provider]
 		current.Store(rig.provider)
 		f := newOIDCFixture(t, rig, pwOptions{store: fs, rules: provisioningOn(), edit: func(c *account.Config) {
-			c.OIDC = oidc.Method(func() *oidc.Provider { return current.Load() })
+			setOIDC(c, func() *oidc.Provider { return current.Load() })
 		}})
 		mustOwner(t, f.mem, "root@home")
 		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPEmail, goodPassword)

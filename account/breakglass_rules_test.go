@@ -64,7 +64,7 @@ func TestCheckRulesRefusesRulesWithNoPath(t *testing.T) {
 			if tc.owner {
 				storeHolding(t, f, "pk", true, access.MethodPasskey)
 			}
-			err := f.svc.CheckRules(t.Context(), f.mem, tc.next)
+			err := f.svc.CheckRules(t.Context(), f.mem, f.next(tc.next))
 			if tc.want == "" {
 				if err != nil {
 					t.Errorf("CheckRules = %v, want nil", err)

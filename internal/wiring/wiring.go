@@ -18,47 +18,44 @@ import (
 
 // Passkeys carries the passkey operation set. The zero value wires nothing.
 type Passkeys struct {
-	resolve func() (PasskeyOps, bool)
+	ops   *PasskeyOps
+	wired bool
 }
 
-// NewPasskeys answers the carrier over resolve, and the zero value for a nil
-// resolve.
-func NewPasskeys(resolve func() (PasskeyOps, bool)) Passkeys { return Passkeys{resolve: resolve} }
+// NewPasskeys answers the carrier of ops, wired and off for a nil ops.
+func NewPasskeys(ops *PasskeyOps) Passkeys { return Passkeys{ops: ops, wired: true} }
 
-// PasskeysWired reports whether p is non-zero, without resolving it, so a
-// relying party that is off now still reads as wired.
-func PasskeysWired(p Passkeys) bool { return p.resolve != nil }
+// PasskeysWired reports whether p is non-zero, a relying party that is off
+// included.
+func PasskeysWired(p Passkeys) bool { return p.wired }
 
-// ResolvePasskeys answers the operation set p's engine builds now, and false
-// when p is zero or the engine is off now.
+// ResolvePasskeys answers p's operation set, and false when p is zero or off.
 func ResolvePasskeys(p Passkeys) (PasskeyOps, bool) {
-	if p.resolve == nil {
+	if p.ops == nil {
 		return PasskeyOps{}, false
 	}
-	return p.resolve()
+	return *p.ops, true
 }
 
 // OIDC carries the single sign-on operation set. The zero value wires
 // nothing.
 type OIDC struct {
-	resolve func() (OIDCOps, bool)
+	ops   *OIDCOps
+	wired bool
 }
 
-// NewOIDC answers the carrier over resolve, and the zero value for a nil
-// resolve.
-func NewOIDC(resolve func() (OIDCOps, bool)) OIDC { return OIDC{resolve: resolve} }
+// NewOIDC answers the carrier of ops, wired and off for a nil ops.
+func NewOIDC(ops *OIDCOps) OIDC { return OIDC{ops: ops, wired: true} }
 
-// OIDCWired reports whether o is non-zero, without resolving it, so a
-// provider that is off now still reads as wired.
-func OIDCWired(o OIDC) bool { return o.resolve != nil }
+// OIDCWired reports whether o is non-zero, a provider that is off included.
+func OIDCWired(o OIDC) bool { return o.wired }
 
-// ResolveOIDC answers the operation set o's engine builds now, and false when
-// o is zero or the engine is off now.
+// ResolveOIDC answers o's operation set, and false when o is zero or off.
 func ResolveOIDC(o OIDC) (OIDCOps, bool) {
-	if o.resolve == nil {
+	if o.ops == nil {
 		return OIDCOps{}, false
 	}
-	return o.resolve()
+	return *o.ops, true
 }
 
 // Ceremony is a begun passkey ceremony, opaque outside the engine that sealed

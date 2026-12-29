@@ -86,7 +86,7 @@ func TestConfigName_enforcedForm(t *testing.T) {
 	cfg := configFor(idp)
 	cfg.Name = "  Authelia  "
 	p := mustProvider(t, cfg)
-	set, ok := wiring.ResolveOIDC(oidc.Method(func() *oidc.Provider { return p }))
+	set, ok := wiring.ResolveOIDC(oidc.Method(p))
 	if !ok || set.Name != "Authelia" {
 		t.Errorf("the set's Name = %+q, %t; want \"Authelia\", true", set.Name, ok)
 	}

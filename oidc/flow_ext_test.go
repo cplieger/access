@@ -70,7 +70,7 @@ func mustProvider(t *testing.T, cfg oidc.Config) *oidc.Provider {
 // opsOf is p's operation set, resolved as account resolves it.
 func opsOf(t testing.TB, p *oidc.Provider) wiring.OIDCOps {
 	t.Helper()
-	set, ok := wiring.ResolveOIDC(oidc.Method(func() *oidc.Provider { return p }))
+	set, ok := wiring.ResolveOIDC(oidc.Method(p))
 	if !ok {
 		t.Fatal("ResolveOIDC(Method(p)) = false, want the set")
 	}

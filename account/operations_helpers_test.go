@@ -67,6 +67,7 @@ type worldOptions struct {
 	limiter func(*ratelimit.Config) // edits the permissive limits
 	hooks   account.Hooks           // the Service's test hooks
 	now     func() time.Time        // the Service's clock; the real one when nil
+	edit    func(*account.Config)   // edits the Config last
 	empty   bool                    // no user stored
 }
 
@@ -90,6 +91,9 @@ func newOpWorld(t *testing.T, o worldOptions) *opWorld {
 		}
 		if o.now != nil {
 			c.Now = o.now
+		}
+		if o.edit != nil {
+			o.edit(c)
 		}
 	}}
 	w.oidcFixture = newOIDCFixture(t, rigFor(t, "op-subject"), pwOptions{options: opts, limiter: o.limiter})

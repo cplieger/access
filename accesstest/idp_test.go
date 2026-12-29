@@ -209,7 +209,7 @@ func signInAtProvider(t *testing.T, idp *accesstest.IdP) (claims wiring.OIDCClai
 	if err != nil {
 		t.Fatalf("NewProvider: %v", err)
 	}
-	set, ok := wiring.ResolveOIDC(oidc.Method(func() *oidc.Provider { return p }))
+	set, ok := wiring.ResolveOIDC(oidc.Method(p))
 	if !ok {
 		t.Fatal("ResolveOIDC(Method(p)) = false, want the set")
 	}

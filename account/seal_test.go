@@ -76,7 +76,7 @@ import (
 )
 
 func main() {
-	_ = account.Config{Passkeys: webauthn.Method(nil), OIDC: oidc.Method(nil)}
+	_ = account.Rules{Passkeys: webauthn.Method(nil), OIDC: oidc.Method(nil)}
 	_, _ = account.PasskeyMethod{}, account.OIDCMethod{}
 }
 `)
@@ -132,7 +132,7 @@ func TestSealRefusesEveryAttack(t *testing.T) {
 }
 
 // reflect, Value.CanSet and Value.Set: a field reached through an unexported
-// struct field is not settable, so a carrier's resolver cannot be forged at
+// struct field is not settable, so a carrier's set cannot be forged at
 // run time either; and neither carrier has a method an app could call.
 func TestSealHoldsAtRunTime(t *testing.T) {
 	t.Parallel()
@@ -146,13 +146,7 @@ func TestSealHoldsAtRunTime(t *testing.T) {
 				if f.CanSet() {
 					t.Errorf("%s.%s is settable", c.name, sf.Name)
 				}
-				forged := reflect.MakeFunc(f.Type(), func([]reflect.Value) []reflect.Value {
-					var out []reflect.Value
-					for typ := range f.Type().Outs() {
-						out = append(out, reflect.New(typ).Elem())
-					}
-					return out
-				})
+				forged := reflect.New(f.Type()).Elem()
 				panicked := func() (msg any) {
 					defer func() { msg = recover() }()
 					f.Set(forged)

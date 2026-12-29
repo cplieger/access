@@ -24,16 +24,16 @@ type Config struct {
 	Authenticator *access.Authenticator
 	Hasher        *access.Hasher
 	Limiter       *ratelimit.Limiter
-	Passkeys      PasskeyMethod // webauthn.Method; the zero value wires none
-	OIDC          OIDCMethod    // oidc.Method; the zero value wires none
 	// PendingSealer seals the pending cookie a not-linked single sign-on
 	// callback sets; nil is an ephemeral sealer, whose links a restart
 	// drops, and a non-nil Sealer must hold a key.
 	PendingSealer *access.Sealer
-	// Rules is read once per operation, again in a single sign-on write's
-	// Update, and at every session verification and sweep (hot reload), so
-	// it must not block.
-	Rules func() Rules
+	// Rules answers what the app's settings say now, all of one moment. It is
+	// read once per operation, again in a single sign-on write's Update, and at
+	// every session verification and sweep (hot reload), so it must not block.
+	// Its error, for settings that cannot be read, refuses the operation as
+	// access.ErrAuthBackend; no rule is taken as unset for it.
+	Rules func() (Rules, error)
 	// TOTP wires authenticator-app codes; the zero value wires none, and
 	// New refuses a half-set value.
 	TOTP TOTPConfig

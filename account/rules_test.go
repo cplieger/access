@@ -21,11 +21,11 @@ func TestRulesSecondFactorWithoutOrigin(t *testing.T) {
 		t.Errorf("Validate() of RequireSecondFactor with no HTTPSOrigin = %v, want nil", err)
 	}
 	f := newSF(t, account.Rules{}, pwOptions{})
-	if err := f.svc.CheckRules(t.Context(), f.mem, rule); err != nil {
+	if err := f.svc.CheckRules(t.Context(), f.mem, f.next(rule)); err != nil {
 		t.Errorf("CheckRules(RequireSecondFactor, no HTTPSOrigin) = %v, want nil", err)
 	}
 	cfg := ownAuthenticator(t, f.cfg)
-	cfg.Rules = func() account.Rules { return rule }
+	setRules(&cfg, func() account.Rules { return rule })
 	svc, err := account.New(t.Context(), cfg)
 	if err != nil {
 		t.Fatalf("New(RequireSecondFactor, no HTTPSOrigin) = %v, want a Service", err)
@@ -57,7 +57,7 @@ func TestOIDCMultiFactorRuleOnSave(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{edit: rig.withOIDC})
 		cfg := ownAuthenticator(t, f.cfg)
-		cfg.Rules = func() account.Rules { return on }
+		setRules(&cfg, func() account.Rules { return on })
 		svc, err := account.New(t.Context(), cfg)
 		if err != nil {
 			t.Fatalf("New(RequireSecondFactor, single sign-on wired, no claim) = %v, want a Service", err)
@@ -85,12 +85,12 @@ func TestOIDCMultiFactorRuleOnSave(t *testing.T) {
 			var o pwOptions
 			switch {
 			case tc.offNow:
-				o.edit = func(c *account.Config) { c.OIDC = oidc.Method(func() *oidc.Provider { return nil }) }
+				o.edit = func(c *account.Config) { setOIDC(c, func() *oidc.Provider { return nil }) }
 			case !tc.unwired:
 				o.edit = rig.withOIDC
 			}
 			f := newSF(t, tc.current, o)
-			err := f.svc.CheckRules(t.Context(), f.mem, tc.save)
+			err := f.svc.CheckRules(t.Context(), f.mem, f.next(tc.save))
 			var re *account.RulesError
 			switch {
 			case tc.ok && err != nil:

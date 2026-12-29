@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +33,7 @@ func newMethodRig(t *testing.T) *methodRig {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	set, ok := wiring.ResolvePasskeys(webauthn.Method(func() *webauthn.RelyingParty { return rp }))
+	set, ok := wiring.ResolvePasskeys(webauthn.Method(rp))
 	if !ok {
 		t.Fatal("ResolvePasskeys(Method(rp)) = false, want the set")
 	}
@@ -118,27 +117,11 @@ func heldBy(u *access.User, creds ...access.PasskeyCredential) wiring.PasskeyFin
 	}
 }
 
-// TestMethod_nilIsTheZeroValue checks that a nil func wires nothing: Method
-// answers the carrier's zero value (The Go Programming Language
-// Specification, The zero value), which reads unwired and resolves to no
-// set.
-func TestMethod_nilIsTheZeroValue(t *testing.T) {
-	t.Parallel()
-	m := webauthn.Method(nil)
-	if !reflect.DeepEqual(m, wiring.Passkeys{}) || wiring.PasskeysWired(m) {
-		t.Errorf("Method(nil) = %+v, wired %t; want the zero value, unwired", m, wiring.PasskeysWired(m))
-	}
-	if _, ok := wiring.ResolvePasskeys(m); ok {
-		t.Error("ResolvePasskeys(Method(nil)) = true, want false")
-	}
-}
-
-// TestMethod_resolvesCurrentOnce checks that each resolution calls current
-// once and builds the set over the relying party it answered, and that a nil
-// *RelyingParty is off now: wired, resolving to no set, never boxed into a
-// set that reads as on (Go FAQ, "Why is my nil error value not equal to
-// nil?").
-func TestMethod_resolvesCurrentOnce(t *testing.T) {
+// TestMethod_carriesTheRelyingParty checks that Method answers the operation set
+// of the relying party it is given, and that a nil *RelyingParty is wired and
+// off, never boxed into a set that reads as on (Go FAQ, "Why is my nil error
+// value not equal to nil?").
+func TestMethod_carriesTheRelyingParty(t *testing.T) {
 	t.Parallel()
 	first, err := webauthn.New(webauthn.RPConfig{ID: "example.com"})
 	if err != nil {
@@ -160,19 +143,10 @@ func TestMethod_resolvesCurrentOnce(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			calls := 0
-			m := webauthn.Method(func() *webauthn.RelyingParty {
-				calls++
-				return c.rp
-			})
-			if !wiring.PasskeysWired(m) || calls != 0 {
-				t.Fatalf("PasskeysWired = %t after %d calls, want wired without a call", wiring.PasskeysWired(m), calls)
-			}
-			for i := 1; i <= 2; i++ {
-				set, ok := wiring.ResolvePasskeys(m)
-				if ok != (c.rp != nil) || set.ID != c.wantID || calls != i {
-					t.Errorf("resolution %d = ID %q, %t after %d calls; want ID %q, %t after %d", i, set.ID, ok, calls, c.wantID, c.rp != nil, i)
-				}
+			m := webauthn.Method(c.rp)
+			set, ok := wiring.ResolvePasskeys(m)
+			if !wiring.PasskeysWired(m) || ok != (c.rp != nil) || set.ID != c.wantID {
+				t.Errorf("wired %t, ID %q, on %t; want wired, ID %q, on %t", wiring.PasskeysWired(m), set.ID, ok, c.wantID, c.rp != nil)
 			}
 		})
 	}

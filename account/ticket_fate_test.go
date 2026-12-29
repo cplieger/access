@@ -12,7 +12,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/webauthn"
 )
 
 // fate is what a step left of alice's ticket, of the ticket's passkey
@@ -38,7 +37,7 @@ type fateWorld struct {
 	control   access.Secret                 // bob's ticket; zero on a setup draft, beside which no account exists
 	token     access.Hash                   // a draft's setup token or invite
 	plaintext access.Secret                 // an invite draft's invite
-	rp        atomicRP                      // Config.Passkeys' relying party; nil turns passkeys off
+	rp        atomicRP                      // Rules.Passkeys' relying party; nil turns passkeys off
 	newer     atomic.Pointer[access.Secret] // alice's ticket of signInMeanwhile
 	counted   atomic.Pointer[func()]        // runs once, after the next code's count
 }
@@ -637,7 +636,7 @@ func newFateWorld(t *testing.T, r account.Rules, o pwOptions) *fateWorld {
 	w := &fateWorld{}
 	edit := o.edit
 	o.edit = func(c *account.Config) {
-		c.Passkeys = webauthn.Method(w.rp.get)
+		setPasskeys(c, w.rp.get)
 		if edit != nil {
 			edit(c)
 		}

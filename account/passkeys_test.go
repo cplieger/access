@@ -338,7 +338,7 @@ func TestCeremonyBeginRecordsItsUser(t *testing.T) {
 	}
 }
 
-// TestPasskeysUnavailable: unwired (Config.Passkeys zero) and wired to a
+// TestPasskeysUnavailable: unwired (Rules.Passkeys zero) and wired to a
 // relying party that is off now, every passkey operation answers
 // ErrPasskeysUnavailable without a panic.
 func TestPasskeysUnavailable(t *testing.T) {
@@ -414,7 +414,7 @@ func passkeysUnavailable(t *testing.T, wire func(*account.Config)) {
 	}
 }
 
-// TestPasskeysManagedWhileUnwired: with Config.Passkeys zero the stored
+// TestPasskeysManagedWhileUnwired: with Rules.Passkeys zero the stored
 // passkeys stay listable, renamable and removable, and deleting their user
 // deletes them.
 func TestPasskeysManagedWhileUnwired(t *testing.T) {

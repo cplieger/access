@@ -97,8 +97,8 @@ func (e lastMethodEnv) fixture(t *testing.T) *pwFixture {
 	return newPW(t, pwOptions{
 		rules: func() account.Rules { return e.rules },
 		edit: func(c *account.Config) {
-			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return e.rp })
-			c.OIDC = oidc.Method(func() *oidc.Provider { return e.provider })
+			setPasskeys(c, func() *webauthn.RelyingParty { return e.rp })
+			setOIDC(c, func() *oidc.Provider { return e.provider })
 		},
 	})
 }
@@ -179,7 +179,7 @@ func removalTxs(t *testing.T, rp *webauthn.RelyingParty, remove func(*pwFixture,
 		edit: func(c *account.Config) {
 			rec = &txRecorder{Store: c.Store}
 			c.Store = rec
-			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp })
+			setPasskeys(c, func() *webauthn.RelyingParty { return rp })
 		},
 	})
 	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
@@ -402,7 +402,7 @@ func TestLastMethodUsableSeesTheUpdate(t *testing.T) {
 				return true
 			}}
 		},
-		edit: func(c *account.Config) { c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp }) },
+		edit: func(c *account.Config) { setPasskeys(c, func() *webauthn.RelyingParty { return rp }) },
 	})
 	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	addPasskey(t, p.mem, u, rpID)
@@ -513,7 +513,7 @@ func TestLastMethodConcurrent(t *testing.T) {
 				f.p = newPW(t, pwOptions{
 					store: f.fs,
 					hooks: account.Hooks{AfterVerify: f.hk.hook},
-					edit:  func(c *account.Config) { c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp }) },
+					edit:  func(c *account.Config) { setPasskeys(c, func() *webauthn.RelyingParty { return rp }) },
 				})
 				f.u = passwordUser(t, f.p.mem, f.p.hasher, "alice@home", goodPassword)
 				f.usable = addPasskey(t, f.p.mem, f.u, rpID)

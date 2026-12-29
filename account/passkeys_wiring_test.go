@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -18,7 +19,7 @@ import (
 
 // passkeysOff wires passkeys to a relying party that is off now.
 func passkeysOff(c *account.Config) {
-	c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return nil })
+	setPasskeys(c, func() *webauthn.RelyingParty { return nil })
 }
 
 // countingRows counts every PasskeysByUserID read, through the store and
@@ -51,7 +52,7 @@ func (c countingRowsTx) PasskeysByUserID(ctx context.Context, userID int64) ([]a
 	return c.Tx.PasskeysByUserID(ctx, userID)
 }
 
-// TestPasskeyRowsReadOnlyWhenWired: with Config.Passkeys zero no passkey
+// TestPasskeyRowsReadOnlyWhenWired: with Rules.Passkeys zero no passkey
 // row is a method, so a password sign-in, the user's own view, the admin
 // list and the sign-in state read none, and count none; wired, the same
 // calls read them.
@@ -65,7 +66,7 @@ func TestPasskeyRowsReadOnlyWhenWired(t *testing.T) {
 		{name: "unwired"},
 		{name: "wired", reads: true, wire: func(c *account.Config) {
 			rp := newRP(t)
-			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp })
+			setPasskeys(c, func() *webauthn.RelyingParty { return rp })
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -120,7 +121,7 @@ func TestPasskeyRowsReadOnlyWhenWired(t *testing.T) {
 	}
 }
 
-// TestPasskeyResolvedOncePerOperation: every operation reads Config.Passkeys
+// TestPasskeyResolvedOncePerOperation: every operation reads Rules.Passkeys
 // once, so none mixes two relying parties, whatever guards and views it runs;
 // a pending sign-in's passkey finish reads it before its take and never
 // again.
@@ -136,7 +137,7 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 			return account.Rules{RequireSecondFactor: strict.Load(), HTTPSOrigin: testHTTPSOrigin}
 		},
 		edit: func(c *account.Config) {
-			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { calls.Add(1); return rp })
+			setPasskeys(c, func() *webauthn.RelyingParty { calls.Add(1); return rp })
 		},
 	})
 	alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
@@ -163,14 +164,24 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 		return err
 	}
 	var sf, enrol, set account.PendingCeremony
+	// mints are the steps that may make a session, which read the rules once
+	// more for the policy in force then.
+	mints := []string{
+		"password_sign_in", "second_factor_finish", "enrolling_sign_in", "pending_passkey_finish", "temporary_password_sign_in",
+		"set_credential_passkey_finish", "passkey_sign_in_finish", "step_up_finish",
+	}
 	once := func(t *testing.T, op string, run func() error) {
 		t.Helper()
 		calls.Store(0)
 		if err := run(); err != nil {
 			t.Fatalf("%s = %v", op, err)
 		}
-		if got := calls.Load(); got != 1 {
-			t.Errorf("%s resolved Config.Passkeys %d times, want once", op, got)
+		want := int64(1)
+		if slices.Contains(mints, op) {
+			want = 2
+		}
+		if got := calls.Load(); got != want {
+			t.Errorf("%s read the rules %d times, want %d", op, got, want)
 		}
 	}
 	var login, stepUp, proof, add account.PendingCeremony
@@ -255,7 +266,7 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 
 // TestPasskeyBinding_WebAuthn7: a ceremony is bound by the spec's values,
 // not by the relying party's pointer. A finish runs on the relying party
-// Config.Passkeys resolves to then: one rebuilt from the same RPConfig
+// Rules.Passkeys resolves to then: one rebuilt from the same RPConfig
 // finishes it; one with another RP ID fails the rpIdHash step, and one that
 // no longer expects the ceremony's origin fails the C.origin step
 // (WebAuthn L3 §7.1 and §7.2).
@@ -292,7 +303,7 @@ func TestPasskeyBinding_WebAuthn7(t *testing.T) {
 			t.Parallel()
 			var current atomic.Pointer[webauthn.RelyingParty]
 			current.Store(build(t, base))
-			p := newPW(t, pwOptions{edit: func(c *account.Config) { c.Passkeys = webauthn.Method(current.Load) }})
+			p := newPW(t, pwOptions{edit: func(c *account.Config) { setPasskeys(c, current.Load) }})
 			alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 			pr, _ := p.signedInVia(t, alice, access.MethodPassword)
 			check := func(t *testing.T, ceremony string, err error) {

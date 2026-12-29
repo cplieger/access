@@ -425,7 +425,7 @@ func TestSSOStateRefusals(t *testing.T) {
 	t.Parallel()
 	t.Run("provider_off_now", func(t *testing.T) {
 		t.Parallel()
-		f, _ := modeFixture(t, pwOptions{edit: func(c *account.Config) { c.OIDC = oidc.Method(func() *oidc.Provider { return nil }) }})
+		f, _ := modeFixture(t, pwOptions{edit: func(c *account.Config) { setOIDC(c, func() *oidc.Provider { return nil }) }})
 		checkStateRefusal(t, f, socket, account.SSOForLinked, account.ErrOIDCUnavailable, "")
 	})
 	t.Run("single_user", func(t *testing.T) {
@@ -475,7 +475,7 @@ func checkStateRefusal(t *testing.T, f *oidcFixture, a account.Actor, mode accou
 	}
 }
 
-// With Config.OIDC unset, every mode operation
+// With Rules.OIDC unset, every mode operation
 // answers ErrOIDCUnavailable.
 func TestSSOModeUnwired(t *testing.T) {
 	t.Parallel()
@@ -546,7 +546,7 @@ func TestMigrateSSO(t *testing.T) {
 		var on atomic.Bool
 		rig := rigFor(t, "subject-y")
 		f := newOIDCFixture(t, rig, pwOptions{edit: func(c *account.Config) {
-			c.OIDC = oidc.Method(func() *oidc.Provider {
+			setOIDC(c, func() *oidc.Provider {
 				if on.Load() {
 					return rig.provider
 				}
@@ -593,14 +593,14 @@ func TestMigrateSSO(t *testing.T) {
 	})
 }
 
-// ApplySSO reads Config.OIDC before its Update opens.
+// ApplySSO reads Rules.OIDC before its Update opens.
 func TestApplySSOReadsProviderOutsideUpdate(t *testing.T) {
 	t.Parallel()
 	var inUpdate, inside atomic.Bool
 	fs := newFaultStore()
 	rig := rigFor(t, "subject-y")
 	f := newOIDCFixture(t, rig, pwOptions{store: fs, edit: func(c *account.Config) {
-		c.OIDC = oidc.Method(func() *oidc.Provider {
+		setOIDC(c, func() *oidc.Provider {
 			if inUpdate.Load() {
 				inside.Store(true)
 			}
@@ -613,7 +613,7 @@ func TestApplySSOReadsProviderOutsideUpdate(t *testing.T) {
 		t.Fatalf("ApplySSO = %v", err)
 	}
 	if inside.Load() {
-		t.Error("ApplySSO called Config.OIDC inside its Update")
+		t.Error("ApplySSO called Rules.OIDC inside its Update")
 	}
 }
 
@@ -677,7 +677,7 @@ func TestRefusedApplySSOSurvivesRestart(t *testing.T) {
 
 // New refuses a stored mode no ApplySSO
 // could have written, or one single sign-on is not wired for; a
-// Config.OIDC wired to a provider that is off now starts.
+// Rules.OIDC wired to a provider that is off now starts.
 func TestNewStoredMode(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -689,15 +689,15 @@ func TestNewStoredMode(t *testing.T) {
 	}{
 		{name: "single_user", mode: account.SSOForLinked, edit: func(c *account.Config) {
 			c.Policy = account.SingleOwnerPolicy{}
-			c.OIDC = oidc.Method(func() *oidc.Provider { return nil })
+			setOIDC(c, func() *oidc.Provider { return nil })
 		}, says: []string{"for_linked", "single-user", "alongside with the app stopped"}},
-		{name: "unwired", mode: account.SSOOnly, edit: func(c *account.Config) { c.OIDC = account.OIDCMethod{} }, says: []string{"only", "Config.OIDC is unset", "alongside with the app stopped"}},
+		{name: "unwired", mode: account.SSOOnly, edit: func(c *account.Config) { unwireOIDC(c) }, says: []string{"only", "Rules.OIDC is unset", "alongside with the app stopped"}},
 		{name: "both", mode: account.SSOOnly, edit: func(c *account.Config) {
 			c.Policy = account.SingleOwnerPolicy{}
-			c.OIDC = account.OIDCMethod{}
-		}, says: []string{"single-user", "Config.OIDC is unset"}},
-		{name: "off_now", mode: account.SSOOnly, edit: func(c *account.Config) { c.OIDC = oidc.Method(func() *oidc.Provider { return nil }) }, starts: true},
-		{name: "unwired_alongside_set", mode: account.SSOAlongside, edit: func(c *account.Config) { c.OIDC = account.OIDCMethod{} }, starts: true},
+			unwireOIDC(c)
+		}, says: []string{"single-user", "Rules.OIDC is unset"}},
+		{name: "off_now", mode: account.SSOOnly, edit: func(c *account.Config) { setOIDC(c, func() *oidc.Provider { return nil }) }, starts: true},
+		{name: "unwired_alongside_set", mode: account.SSOAlongside, edit: func(c *account.Config) { unwireOIDC(c) }, starts: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -976,7 +976,7 @@ func TestLastMethodUnderMode(t *testing.T) {
 		f, _ := modeFixture(t, pwOptions{})
 		u := linkedUser(t, f.pwFixture, "alice@home", "alice@home")
 		storeMode(t, f.mem, account.SSOForLinked)
-		avail, err := f.svc.UsableMethods(t.Context(), f.mem, u.ID, account.MethodState{OIDCIssuer: oidcIssuer})
+		avail, err := f.svc.UsableMethods(t.Context(), f.mem, u.ID, countedUnder{OIDCIssuer: oidcIssuer}.rules())
 		if err != nil || avail.HasPassword || !avail.OIDCLinked {
 			t.Errorf("UsableMethods = %+v, %v; want the link and no dormant password", avail, err)
 		}
@@ -1082,17 +1082,17 @@ func TestStateSSO(t *testing.T) {
 func TestCheckRules(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{})
-	if err := p.svc.CheckRules(t.Context(), p.mem, account.Rules{}); err != nil {
+	if err := p.svc.CheckRules(t.Context(), p.mem, p.next(account.Rules{})); err != nil {
 		t.Errorf("CheckRules(zero) = %v", err)
 	}
 	var re *account.RulesError
-	if err := p.svc.CheckRules(t.Context(), p.mem, account.Rules{Breach: account.BreachFailClosed}); !errors.As(err, &re) || re.Field != "Breach" {
+	if err := p.svc.CheckRules(t.Context(), p.mem, p.next(account.Rules{Breach: account.BreachFailClosed})); !errors.As(err, &re) || re.Field != "Breach" {
 		t.Errorf("CheckRules(a breach mode with no Config.Breach) = %v, want the Breach RulesError", err)
 	}
 	if err := p.svc.Shutdown(t.Context()); err != nil {
 		t.Fatalf("Shutdown: %v", err)
 	}
-	if err := p.svc.CheckRules(t.Context(), p.mem, account.Rules{}); !errors.Is(err, account.ErrServiceClosed) {
+	if err := p.svc.CheckRules(t.Context(), p.mem, p.next(account.Rules{})); !errors.Is(err, account.ErrServiceClosed) {
 		t.Errorf("CheckRules after Shutdown = %v", err)
 	}
 }

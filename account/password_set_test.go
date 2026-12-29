@@ -410,7 +410,7 @@ func TestRemovePasswordCurrent(t *testing.T) {
 	setup := func(t *testing.T, o pwOptions, passkey bool) (*pwFixture, *access.User, access.Principal) {
 		edit := o.edit
 		o.edit = func(c *account.Config) {
-			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp })
+			setPasskeys(c, func() *webauthn.RelyingParty { return rp })
 			if edit != nil {
 				edit(c)
 			}
@@ -427,7 +427,7 @@ func TestRemovePasswordCurrent(t *testing.T) {
 		return p.svc.RemovePassword(t.Context(), localClient, pr, secretOrZero(current))
 	}
 	passkeyOnly := func(t *testing.T, o pwOptions) (*pwFixture, *access.User, access.Principal) {
-		o.edit = func(c *account.Config) { c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp }) }
+		o.edit = func(c *account.Config) { setPasskeys(c, func() *webauthn.RelyingParty { return rp }) }
 		p := newPW(t, o)
 		u := passwordUser(t, p.mem, nil, "alice@home", "")
 		addPasskey(t, p.mem, u, rpID)

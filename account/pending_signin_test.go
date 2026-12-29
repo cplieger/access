@@ -202,14 +202,11 @@ func TestStepOnePends(t *testing.T) {
 // allowOnly is a Config edit whose Rules.MethodUsable allows only methods.
 func allowOnly(methods ...access.Method) func(*account.Config) {
 	return func(c *account.Config) {
-		rules := c.Rules
-		c.Rules = func() account.Rules {
-			r := rules()
+		editRules(c, func(r *account.Rules) {
 			r.MethodUsable = func(_ context.Context, _ account.Tx, _ *access.User, m access.Method) bool {
 				return slices.Contains(methods, m)
 			}
-			return r
-		}
+		})
 	}
 }
 

@@ -13,22 +13,14 @@ import (
 	"github.com/cplieger/access/webauthn/internal/cose"
 )
 
-// Method answers the passkey method for account.Config.Passkeys, an
-// account.PasskeyMethod. account resolves it once per operation, running the
-// operation on the relying party current answers then, so a party rebuilt
-// from the same RPConfig finishes a ceremony its predecessor began; a nil
-// answer is passkeys off for that operation. A nil current wires nothing.
-func Method(current func() *RelyingParty) wiring.Passkeys {
-	if current == nil {
+// Method answers rp for account.Rules.Passkeys, an account.PasskeyMethod. A
+// nil rp is passkeys the app has and that are off now. A relying party rebuilt
+// from the same RPConfig finishes a ceremony its predecessor began.
+func Method(rp *RelyingParty) wiring.Passkeys {
+	if rp == nil {
 		return wiring.NewPasskeys(nil)
 	}
-	return wiring.NewPasskeys(func() (set wiring.PasskeyOps, on bool) {
-		rp := current()
-		if rp == nil {
-			return set, false
-		}
-		return rp.ops(), true
-	})
+	return wiring.NewPasskeys(new(rp.ops()))
 }
 
 // ops is rp's operation set. Every begin and finish takes the caller's now,

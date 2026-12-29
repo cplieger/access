@@ -537,7 +537,7 @@ func TestSetCredentialPasskey(t *testing.T) {
 	t.Run("no_relying_party", func(t *testing.T) {
 		t.Parallel()
 		var rp atomicRP
-		f := newSF(t, account.Rules{}, pwOptions{edit: func(c *account.Config) { c.Passkeys = webauthn.Method(rp.get) }})
+		f := newSF(t, account.Rules{}, pwOptions{edit: func(c *account.Config) { setPasskeys(c, rp.get) }})
 		rp.set(f.rp)
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		pc, err := f.svc.SetCredentialPasskeyBegin(t.Context(), localClient, ticket)
@@ -587,7 +587,7 @@ func TestSetCredentialPasskey(t *testing.T) {
 	})
 }
 
-// atomicRP is the relying party Config.Passkeys resolves to, which a test
+// atomicRP is the relying party Rules.Passkeys resolves to, which a test
 // turns off mid-ceremony.
 type atomicRP struct {
 	p atomic.Pointer[webauthn.RelyingParty]

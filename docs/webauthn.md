@@ -4,7 +4,7 @@ The `webauthn` package is a [WebAuthn Level 3](https://www.w3.org/TR/webauthn-3/
 
 ## The relying party
 
-`webauthn.New` takes an `RPConfig` with an `ID`, a `DisplayName`, and optionally `Origins` or `AllowSubdomains`, and returns a `*RelyingParty`. `ID()` reports the relying-party ID it was built with. `webauthn.Method(current)` wires it into `account.Config.Passkeys`, where `current` answers the relying party each operation runs on ([Configuration](configuration.md)).
+`webauthn.New` takes an `RPConfig` with an `ID`, a `DisplayName`, and optionally `Origins` or `AllowSubdomains`, and returns a `*RelyingParty`. `ID()` reports the relying-party ID it was built with. `webauthn.Method(rp)` puts it into `account.Rules.Passkeys`, which `Config.Rules` answers for each operation ([Configuration](configuration.md)).
 
 `ValidateRPID` decides whether a value can be a relying-party ID, a valid domain in the [WHATWG URL](https://url.spec.whatwg.org/#valid-domain) sense spelled in lowercase:
 

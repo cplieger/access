@@ -72,7 +72,7 @@ func (s *Service) currentOf(sess *access.Session) CurrentSession {
 // code, whether it holds a second factor, the methods c may step up with,
 // and the locks of its failure records. A read error is returned as it is.
 func (s *Service) methods(ctx context.Context, tx Tx, r opRules, c Client, u *access.User) (Methods, error) {
-	passkeys, err := s.passkeyRows(ctx, tx, u.ID)
+	passkeys, err := passkeyRows(ctx, tx, r.Rules, u.ID)
 	if err != nil {
 		return Methods{}, err
 	}

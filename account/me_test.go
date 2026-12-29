@@ -81,8 +81,8 @@ func TestMeMethods(t *testing.T) {
 	}
 	configured := func(provider *oidc.Provider) func(*account.Config) {
 		return func(c *account.Config) {
-			c.OIDC = oidc.Method(func() *oidc.Provider { return provider })
-			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp })
+			setOIDC(c, func() *oidc.Provider { return provider })
+			setPasskeys(c, func() *webauthn.RelyingParty { return rp })
 		}
 	}
 	me := func(t *testing.T, f *fixture, u *access.User) account.Me {
@@ -116,7 +116,7 @@ func TestMeMethods(t *testing.T) {
 		u := mustUser(t, f.mem, "alice@home", userRights)
 		m := me(t, f, u)
 		if m.Methods.OIDCAvailable || m.CanLinkOIDC || !m.Methods.PasskeysAvailable {
-			t.Errorf("Me with Config.OIDC resolving to nil = %+v, CanLinkOIDC %t; want OIDC unavailable, not linkable, passkeys on", m.Methods, m.CanLinkOIDC)
+			t.Errorf("Me with Rules.OIDC resolving to nil = %+v, CanLinkOIDC %t; want OIDC unavailable, not linkable, passkeys on", m.Methods, m.CanLinkOIDC)
 		}
 	})
 	t.Run("passkeys_refused_page", func(t *testing.T) {

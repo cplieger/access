@@ -607,7 +607,7 @@ func addLinkScenarios(out map[scenarioKey]scenario) {
 	}}
 }
 
-// TestOIDCRoutesUnwired: with Config.OIDC zero, every route that answers
+// TestOIDCRoutesUnwired: with Rules.OIDC zero, every route that answers
 // auth_oidc_unavailable for a provider that is off now still mounts and
 // answers it, through account.
 func TestOIDCRoutesUnwired(t *testing.T) {
@@ -623,7 +623,7 @@ func TestOIDCRoutesUnwired(t *testing.T) {
 			if edit != nil {
 				edit(c)
 			}
-			c.OIDC = account.OIDCMethod{}
+			unwireOIDC(c)
 		}
 		t.Run(k.route, func(t *testing.T) {
 			t.Parallel()

@@ -104,7 +104,7 @@ func newService(t *testing.T) (*account.Service, *access.Authenticator, accesste
 	t.Cleanup(func() { _ = limiter.Shutdown(context.Background()) })
 	svc, err := account.New(t.Context(), account.Config{
 		Store: mem, Policy: account.RightsPolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
-		Rules:      func() account.Rules { return account.Rules{} },
+		Rules:      func() (account.Rules, error) { return account.Rules{}, nil },
 		FailureKey: []byte("accesshttp-test-failure-key-32by"),
 		Rights:     []account.Right{{Name: access.RightAPIKeys}},
 	})

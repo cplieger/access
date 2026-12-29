@@ -631,11 +631,11 @@ func currentRP(passkeys []access.PasskeyCredential, rpID string) []access.Passke
 }
 
 // passkeyRows is userID's passkeys as the method counts read them through
-// tx: none, with no read, while Config.Passkeys is unwired, since no row is
-// then a method. Management (list, rename, remove, the delete cascade)
+// tx: none, with no read, while r.Passkeys is unwired, since no row is then a
+// method. Management (list, rename, remove, the delete cascade)
 // reads the rows whatever is wired.
-func (s *Service) passkeyRows(ctx context.Context, tx Tx, userID int64) ([]access.PasskeyCredential, error) {
-	if !wiring.PasskeysWired(s.passkeys) {
+func passkeyRows(ctx context.Context, tx Tx, r Rules, userID int64) ([]access.PasskeyCredential, error) {
+	if !wiring.PasskeysWired(r.Passkeys) {
 		return nil, nil
 	}
 	return tx.PasskeysByUserID(ctx, userID)

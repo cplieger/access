@@ -24,7 +24,7 @@ func (s *Service) breakGlassIn(ctx context.Context, tx Tx, r opRules, u *access.
 	if slices.Contains(gone, access.MethodPassword) {
 		without.method = access.MethodPassword
 	}
-	avail, err := s.availability(ctx, tx, MethodState{Rules: r.Rules}, u, without)
+	avail, err := s.availability(ctx, tx, methodState{rules: r.Rules}, u, without)
 	if err != nil || !avail.HasPassword {
 		return false, err
 	}

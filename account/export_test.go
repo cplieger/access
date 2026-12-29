@@ -110,7 +110,11 @@ func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
 		at := st.AuthTime.Unix()
 		p.AuthTime = &at
 	}
-	set, _ := wiring.ResolveOIDC(s.oidc)
+	r, err := s.readRules()
+	if err != nil {
+		t.Fatalf("readRules: %v", err)
+	}
+	set, _ := wiring.ResolveOIDC(r.OIDC)
 	rec := httptest.NewRecorder()
 	if err := s.issuePending(t.Context(), rec, set.Binding, st.Session, &p, &Rules{}); err != nil {
 		t.Fatalf("issuePending: %v", err)

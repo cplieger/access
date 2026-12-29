@@ -50,20 +50,20 @@ func requireHeld(ctx context.Context, tx Tx, u *access.User, c credential) error
 	return nil
 }
 
-// UsableMethods counts what userID can sign in with under st, read through
+// UsableMethods counts what userID can sign in with under r, read through
 // tx (the Store, or the app's own Update) as the last-method guard counts:
 // a password held, allowed, unlocked in a trust context and not behind a
 // code that can never match, or a live temporary password;
-// passkeys under st.RPID and an OIDC link of st.OIDCIssuer, each while
-// st.Rules.MethodUsable allows it. A dormant user's local methods and an
+// passkeys of r.Passkeys' relying party and a link to r.OIDC's provider, each
+// while r.MethodUsable allows it. A dormant user's local methods and an
 // owner's link never count. The app decides with access.CanDisableMethod.
-// ErrServiceClosed, ErrRulesInvalid for an invalid st.Rules, ErrNotFound for
+// ErrServiceClosed, ErrRulesInvalid for an invalid r, ErrNotFound for
 // an unknown user, or the store's error.
-func (s *Service) UsableMethods(ctx context.Context, tx Tx, userID int64, st MethodState) (access.MethodAvailability, error) {
+func (s *Service) UsableMethods(ctx context.Context, tx Tx, userID int64, r Rules) (access.MethodAvailability, error) {
 	if s.closed.Load() {
 		return access.MethodAvailability{}, ErrServiceClosed
 	}
-	if err := s.checkRules(st.Rules); err != nil {
+	if err := s.checkRules(r); err != nil {
 		return access.MethodAvailability{}, err
 	}
 	u, found, err := tx.UserByID(ctx, userID)
@@ -73,7 +73,23 @@ func (s *Service) UsableMethods(ctx context.Context, tx Tx, userID int64, st Met
 	case !found:
 		return access.MethodAvailability{}, ErrNotFound
 	}
-	return s.signInAvailability(ctx, tx, st, u, credential{})
+	return s.signInAvailability(ctx, tx, stateOf(operationRules(r.withDefaults())), u, credential{})
+}
+
+// methodState is what signInAvailability counts under: the rules, the relying
+// party a counted passkey is registered under and the issuer a counted link
+// carries, each empty while its method is off.
+type methodState struct {
+	rpID, issuer string
+	rules        Rules
+}
+
+func stateOf(r opRules) methodState {
+	st := methodState{rules: r.Rules, rpID: r.rpID()}
+	if set, err := r.oidcOps(); err == nil {
+		st.issuer = set.Issuer
+	}
+	return st
 }
 
 // guardLastMethod is the last-method guard of every removal, run on u as
@@ -82,11 +98,7 @@ func (s *Service) UsableMethods(ctx context.Context, tx Tx, userID int64, st Met
 // party and provider. No method left is a refused ErrLastMethod; a store
 // error is returned as it is.
 func (s *Service) guardLastMethod(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) error {
-	st := MethodState{Rules: r.Rules, RPID: r.rpID()}
-	if set, err := r.oidcOps(); err == nil {
-		st.OIDCIssuer = set.Issuer
-	}
-	avail, err := s.signInAvailability(ctx, tx, st, u, gone)
+	avail, err := s.signInAvailability(ctx, tx, stateOf(r), u, gone)
 	if err != nil {
 		return err
 	}
@@ -103,7 +115,7 @@ func (s *Service) guardLastMethod(ctx context.Context, tx Tx, r opRules, u *acce
 // a password behind a code no browser can answer with it (passwordWalks)
 // counts for nothing; a live temporary password whose sign-in can be finished is a
 // password.
-func (s *Service) signInAvailability(ctx context.Context, tx Tx, st MethodState, u *access.User, gone credential) (access.MethodAvailability, error) {
+func (s *Service) signInAvailability(ctx context.Context, tx Tx, st methodState, u *access.User, gone credential) (access.MethodAvailability, error) {
 	avail, err := s.availability(ctx, tx, st, u, gone)
 	if err != nil {
 		return access.MethodAvailability{}, err
@@ -120,7 +132,7 @@ func (s *Service) signInAvailability(ctx context.Context, tx Tx, st MethodState,
 		avail.HasPassword, avail.PasskeyCount = false, 0
 	}
 	if avail.HasPassword {
-		if avail.HasPassword, err = s.passwordWalks(ctx, tx, st.Rules, u, gone.method); err != nil {
+		if avail.HasPassword, err = s.passwordWalks(ctx, tx, st.rules, u, gone.method); err != nil {
 			return access.MethodAvailability{}, err
 		}
 	}
@@ -176,7 +188,7 @@ func (s *Service) passwordWalks(ctx context.Context, tx Tx, rules Rules, u *acce
 // password and any second factor it asks (temporaryWalks), and its
 // set-credential step must offer a method (settable); a
 // Dormant one is the admin link's.
-func (s *Service) liveTemporaryPassword(ctx context.Context, tx Tx, st MethodState, u *access.User, gone credential) (bool, error) {
+func (s *Service) liveTemporaryPassword(ctx context.Context, tx Tx, st methodState, u *access.User, gone credential) (bool, error) {
 	rec, found, err := s.temporaryIn(ctx, tx, u)
 	if err != nil || !found {
 		return false, err
@@ -184,20 +196,20 @@ func (s *Service) liveTemporaryPassword(ctx context.Context, tx Tx, st MethodSta
 	if rec.Dormant {
 		return true, nil
 	}
-	passkeys := passkeysAllowed(ctx, tx, st.Rules, st.RPID, u)
-	canEnrol := passkeys || s.totpOn(opRules{Rules: st.Rules})
-	if len(settable(st.Rules, asEnabled(u), canEnrol, passkeys)) == 0 {
+	passkeys := passkeysAllowed(ctx, tx, st.rules, st.rpID, u)
+	canEnrol := passkeys || s.totpOn(opRules{Rules: st.rules})
+	if len(settable(st.rules, asEnabled(u), canEnrol, passkeys)) == 0 {
 		return false, nil
 	}
 	// A passkey that would pass it signs in by itself.
-	return s.temporaryWalks(ctx, tx, opRules{Rules: st.Rules}, u, []access.Method{gone.method})
+	return s.temporaryWalks(ctx, tx, opRules{Rules: st.rules}, u, []access.Method{gone.method})
 }
 
 // availability is what u, as tx read it, holds and signs in with under st,
 // leaving out gone, with the SSO mode ignored, as an owner counts its
 // methods. A store error is returned as it is.
-func (s *Service) availability(ctx context.Context, tx Tx, st MethodState, u *access.User, gone credential) (access.MethodAvailability, error) {
-	usable := func(m access.Method) bool { return methodUsable(ctx, tx, st.Rules, u, m) }
+func (s *Service) availability(ctx context.Context, tx Tx, st methodState, u *access.User, gone credential) (access.MethodAvailability, error) {
+	usable := func(m access.Method) bool { return methodUsable(ctx, tx, st.rules, u, m) }
 	var (
 		avail access.MethodAvailability
 		err   error
@@ -209,12 +221,12 @@ func (s *Service) availability(ctx context.Context, tx Tx, st MethodState, u *ac
 		}
 		avail.HasPassword = in != 0
 	}
-	if avail.PasskeyCount, err = usablePasskeys(ctx, tx, st.Rules, st.RPID, u, gone); err != nil {
+	if avail.PasskeyCount, err = usablePasskeys(ctx, tx, st.rules, st.rpID, u, gone); err != nil {
 		return access.MethodAvailability{}, err
 	}
 	if gone.method != access.MethodOIDC && !u.OIDC.IsZero() && usable(access.MethodOIDC) {
 		avail.OIDCLinked = true
-		avail.OIDCEnabled = st.OIDCIssuer != "" && u.OIDC.Issuer == st.OIDCIssuer
+		avail.OIDCEnabled = st.issuer != "" && u.OIDC.Issuer == st.issuer
 	}
 	return avail, nil
 }

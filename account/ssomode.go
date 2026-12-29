@@ -154,7 +154,7 @@ type Readiness struct {
 // the request must be secure. Readiness.Refusal is the one ApplySSO would
 // give the reader: an owner session's own change, any other reader's
 // out-of-band one. Its errors: the admission's, ErrOIDCUnavailable while
-// Config.OIDC is unset, ErrUnknownSSOMode, and a store error.
+// Rules.OIDC is unset, ErrUnknownSSOMode, and a store error.
 func (s *Service) SSOReadiness(ctx context.Context, a Actor, mode SSOMode) (Readiness, error) {
 	r, err := s.admitReadiness(a, mode)
 	if err != nil {
@@ -191,7 +191,7 @@ func (s *Service) admitReadiness(a Actor, mode SSOMode) (opRules, error) {
 	switch {
 	case err != nil:
 		return opRules{}, err
-	case !wiring.OIDCWired(s.oidc):
+	case !wiring.OIDCWired(r.OIDC):
 		return opRules{}, ErrOIDCUnavailable
 	case !mode.valid():
 		return opRules{}, ErrUnknownSSOMode
@@ -249,7 +249,7 @@ func previewOwner(a Actor, users []access.User) *access.User {
 }
 
 // ApplySSO stores mode for a, an out-of-band actor or an owner's secure
-// session within a recent full sign-in (RequireRecentFullAuth), in one Update after reading Config.OIDC.
+// session within a recent full sign-in (RequireRecentFullAuth), in one Update after reading Rules.OIDC.
 // It refuses, writing nothing, a session that has ended (ErrSessionGone), a
 // principal that is no owner (ReasonNotOwner) and the state refusal
 // SSOReadiness reports to a; else it ends each non-owner session the mode
@@ -276,7 +276,7 @@ func (s *Service) beginSSO(a Actor, mode SSOMode) (opRules, error) {
 	switch {
 	case err != nil:
 		return opRules{}, err
-	case !wiring.OIDCWired(s.oidc):
+	case !wiring.OIDCWired(r.OIDC):
 		return opRules{}, ErrOIDCUnavailable
 	case !mode.valid():
 		return opRules{}, ErrUnknownSSOMode
@@ -450,7 +450,7 @@ func (s *Service) readinessIn(ctx context.Context, tx Tx, r opRules, users []acc
 		return Readiness{}, err
 	}
 	for i := range users {
-		if err := s.countChange(ctx, tx, &rd, &users[i], ch); err != nil {
+		if err := countChange(ctx, tx, r.Rules, &rd, &users[i], ch); err != nil {
 			return Readiness{}, err
 		}
 	}
@@ -485,7 +485,7 @@ func (s *Service) stateRefusal(ctx context.Context, tx Tx, r opRules, actor *acc
 }
 
 // countChange adds u to rd's counts for ch.
-func (s *Service) countChange(ctx context.Context, tx Tx, rd *Readiness, u *access.User, ch ssoChange) error {
+func countChange(ctx context.Context, tx Tx, r Rules, rd *Readiness, u *access.User, ch ssoChange) error {
 	was, is := ch.from.dormantFor(u), ch.to.dormantFor(u)
 	if was && !is {
 		rec, found, err := tx.TemporaryPasswordByUserID(ctx, u.ID)
@@ -502,7 +502,7 @@ func (s *Service) countChange(ctx context.Context, tx Tx, rd *Readiness, u *acce
 	if is && u.OIDC.IsZero() {
 		rd.LockedOut++
 	}
-	local, err := s.holdsLocal(ctx, tx, u)
+	local, err := holdsLocal(ctx, tx, r, u)
 	switch {
 	case err != nil || !local:
 		return err
@@ -516,20 +516,21 @@ func (s *Service) countChange(ctx context.Context, tx Tx, rd *Readiness, u *acce
 
 // holdsLocal reports whether u holds a password or any passkey row the
 // counts read (passkeyRows).
-func (s *Service) holdsLocal(ctx context.Context, tx Tx, u *access.User) (bool, error) {
+func holdsLocal(ctx context.Context, tx Tx, r Rules, u *access.User) (bool, error) {
 	if !u.PasswordHash.IsZero() {
 		return true, nil
 	}
-	passkeys, err := s.passkeyRows(ctx, tx, u.ID)
+	passkeys, err := passkeyRows(ctx, tx, r, u.ID)
 	return len(passkeys) > 0, err
 }
 
 // CheckRules reports whether r would pass every operation's Rules check,
 // reading stored state through tx, the Update that writes r, so a racing
 // write is refused in the save's own transaction. It also refuses, each a
-// *RulesError on its field: a right that Config.Rights lacks; a registration mode under the stored SSOOnly;
-// rules holding single sign-on, on now (Config.OIDC resolves a provider),
-// off for want of Rules.OIDCMultiFactor where the rules in force do not;
+// *RulesError on its field: a right that Config.Rights lacks; a registration
+// mode under the stored SSOOnly; no OIDC under a stored mode that needs it;
+// rules that hold their provider off for want of OIDCMultiFactor where the
+// rules in force do not;
 // rules leaving no owner the break-glass path (noPathField), taking it from
 // an enabled owner who holds it, or turning RequireSecondFactor on while one
 // lacks it. The no-path refusal comes before the wiring checks, since no
@@ -541,15 +542,18 @@ func (s *Service) CheckRules(ctx context.Context, tx Tx, r Rules) error {
 	if err := r.Validate(); err != nil {
 		return err
 	}
-	current := s.rulesFn()
-	cur, next := s.operationRules(current.withDefaults()), s.operationRules(r.withDefaults())
+	current, err := s.readRules()
+	if err != nil {
+		return err
+	}
+	cur, next := operationRules(current.withDefaults()), operationRules(r.withDefaults())
 	if field := s.noPathField(cur, next); field != "" {
 		return &RulesError{Field: field, Reason: noPathReason}
 	}
 	if err := cmp.Or(s.checkWiring(r), s.checkRuleNames(&r)); err != nil {
 		return err
 	}
-	if _, on := wiring.ResolveOIDC(s.oidc); on && r.multiFactorUnset() && !current.multiFactorUnset() {
+	if holdsSSOOff(r) && !holdsSSOOff(current) {
 		return &RulesError{Field: fieldOIDCMultiFactor, Reason: "RequireSecondFactor with single sign-on on needs the provider's multi-factor claim"}
 	}
 	if err := s.breakGlassRulesIn(ctx, tx, cur, next); err != nil {
@@ -558,25 +562,31 @@ func (s *Service) CheckRules(ctx context.Context, tx Tx, r Rules) error {
 		}
 		return storeErr(err)
 	}
-	if r.Registration == RegistrationOff {
-		return nil
-	}
 	mode, err := storedMode(ctx, tx)
 	switch {
 	case err != nil:
 		return storeErr(err)
-	case mode == SSOOnly:
+	case mode != SSOAlongside && !wiring.OIDCWired(r.OIDC):
+		return &RulesError{Field: fieldOIDC, Reason: "the stored SSO mode needs the provider; apply alongside first"}
+	case mode == SSOOnly && r.Registration != RegistrationOff:
 		return &RulesError{Field: fieldRegistration, Reason: "the stored SSO mode only admits no local registration; people join through the identity provider"}
 	}
 	return nil
 }
 
-// checkStoredMode is New's check of the stored mode: one other than
+// holdsSSOOff reports whether r has a provider and holds it off for want of
+// OIDCMultiFactor.
+func holdsSSOOff(r Rules) bool {
+	_, on := wiring.ResolveOIDC(r.OIDC)
+	return on && r.multiFactorUnset()
+}
+
+// checkStoredMode is New's check of the stored mode under r: one other than
 // SSOAlongside is refused under a single-user Policy, which no ApplySSO
-// could have written, and while Config.OIDC is unset, which an app that
+// could have written, and while r.OIDC is unset, which an app that
 // dropped its provider without applying SSOAlongside first leaves. One
 // error names each refusal that holds, with its repair.
-func (s *Service) checkStoredMode(ctx context.Context) error {
+func (s *Service) checkStoredMode(ctx context.Context, r Rules) error {
 	mode, err := read(ctx, s, func(tx Tx) (SSOMode, error) { return storedMode(ctx, tx) })
 	switch {
 	case err != nil:
@@ -588,8 +598,8 @@ func (s *Service) checkStoredMode(ctx context.Context) error {
 	if s.singleUser {
 		why = append(why, "a single-user Policy admits only alongside")
 	}
-	if !wiring.OIDCWired(s.oidc) {
-		why = append(why, "single sign-on is not wired (Config.OIDC is unset); wire the provider and apply alongside")
+	if !wiring.OIDCWired(r.OIDC) {
+		why = append(why, "single sign-on is not wired (Rules.OIDC is unset); wire the provider and apply alongside")
 	}
 	if len(why) == 0 {
 		return nil

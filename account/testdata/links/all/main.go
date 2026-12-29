@@ -31,7 +31,7 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Fatal(mount.Serve(ctx,
-		webauthn.Method(func() *webauthn.RelyingParty { return rp }),
-		oidc.Method(func() *oidc.Provider { return provider }),
+		webauthn.Method(rp),
+		oidc.Method(provider),
 		account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: "Example"}))
 }

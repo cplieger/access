@@ -37,8 +37,8 @@ type ReadyCause string
 
 // The causes MethodReadiness answers.
 const (
-	// CauseUnwired: the method's Config field is unset (Config.TOTP,
-	// Config.Passkeys, Config.OIDC).
+	// CauseUnwired: the method's field is unset (Config.TOTP, Rules.Passkeys,
+	// Rules.OIDC).
 	CauseUnwired ReadyCause = "unwired"
 	// CauseOff: the Rules turn it off (Rules.DisableTOTP).
 	CauseOff ReadyCause = "off"
@@ -123,13 +123,13 @@ func (s *Service) methodStates(r opRules) []MethodReady {
 		causes[1] = CauseOff
 	}
 	switch {
-	case !wiring.PasskeysWired(s.passkeys):
+	case !wiring.PasskeysWired(r.Passkeys):
 		causes[2] = CauseUnwired
 	case !r.passkeysOn:
 		causes[2] = CauseUnresolved
 	}
 	switch {
-	case !wiring.OIDCWired(s.oidc):
+	case !wiring.OIDCWired(r.OIDC):
 		causes[3] = CauseUnwired
 	case errors.Is(r.oidcOff, ErrOIDCMultiFactorUnset):
 		causes[3] = CauseMultiFactorUnset

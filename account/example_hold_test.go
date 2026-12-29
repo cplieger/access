@@ -44,7 +44,7 @@ func Example_heldStream() {
 		Authenticator: authn,
 		Hasher:        hasher,
 		Limiter:       limiter,
-		Rules:         func() account.Rules { return account.Rules{} },
+		Rules:         func() (account.Rules, error) { return account.Rules{}, nil },
 		Rights:        []account.Right{{Name: "read", Label: "Read", Allows: "Read everything."}},
 		FailureKey:    access.GenerateSealerKey(),
 		OnEvent: func(ev account.Event) {

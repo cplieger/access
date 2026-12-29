@@ -452,9 +452,9 @@ func clearOnce(w http.ResponseWriter, cfg access.CookieConfig) {
 // cookie of a flow begun and not finished. An app that writes the session
 // cookie itself calls it on every response that sets or clears that cookie,
 // as accesshttp does, so neither outlives a sign-in or a sign-out in its
-// browser.
+// browser. Rules that cannot be read count as wired.
 func (s *Service) EndPendingOIDC(w http.ResponseWriter) {
-	if wiring.OIDCWired(s.oidc) {
+	if r, err := s.readRules(); err != nil || wiring.OIDCWired(r.OIDC) {
 		s.clearPending(w)
 		clearOnce(w, s.authn.Cookie().Derive("oidc", http.SameSiteLaxMode))
 	}

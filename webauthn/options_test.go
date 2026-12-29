@@ -15,7 +15,7 @@ import (
 // testSet is rp's operation set, resolved as account resolves it.
 func testSet(t testing.TB, rp *RelyingParty) wiring.PasskeyOps {
 	t.Helper()
-	set, ok := wiring.ResolvePasskeys(Method(func() *RelyingParty { return rp }))
+	set, ok := wiring.ResolvePasskeys(Method(rp))
 	if !ok {
 		t.Fatal("ResolvePasskeys(Method(rp)) = false, want the set")
 	}

@@ -583,11 +583,11 @@ func TestRotateAPIKeyConcurrent(t *testing.T) {
 				t.Fatalf("Shutdown = %v", err)
 			}
 			cfg := ownAuthenticator(t, f.cfg)
-			cfg.Rules = func() account.Rules {
+			setRules(&cfg, func() account.Rules {
 				r := keyRules()
 				r.KeyRotationOverlap = 24 * time.Hour
 				return r
-			}
+			})
 			svc, err := account.New(t.Context(), cfg)
 			if err != nil {
 				t.Fatalf("New after the restart = %v", err)
