@@ -92,6 +92,12 @@ var userNames atomic.Int64
 // each, and returns their Seqs.
 func createUsers(t testing.TB, f *fixture, n int) []uint64 {
 	t.Helper()
+	if have, err := f.mem.UserCount(t.Context()); err != nil || have == 0 {
+		owner := access.User{Username: "root@home", Owner: true, Enabled: true, CreatedAt: time.Now()}
+		if err = errors.Join(err, f.mem.CreateUser(t.Context(), &owner)); err != nil {
+			t.Fatalf("the owner: %v", err)
+		}
+	}
 	before := len(f.events.all())
 	for range n {
 		name := fmt.Sprintf("logged%d@home", userNames.Add(1))

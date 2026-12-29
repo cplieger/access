@@ -9,7 +9,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 Accounts start empty with this release ([Who made or invited whom, and what a deletion takes with it](#who-made-or-invited-whom-and-what-a-deletion-takes-with-it)), so what carried an older store over is gone.
 
 1. **`Service.MigrateSSO` is gone.** The mode is set once, by an owner on the settings page or by your server's command with `ApplySSO`.
-2. **`account.New` no longer makes somebody an owner.** A store that is set up and has no enabled owner is refused with `account.ErrNoOwner`. No operation leaves one. `account.LogDetailOwnerNeedsBreakGlass` and the actor `migration` are gone from the security log.
+2. **`account.New` no longer makes somebody an owner.** A store that is set up and has no enabled owner is refused with `account.ErrNoOwner`. No operation leaves one, so `Service.CreateUser` answers `ErrNoOwner` before the first setup too. A test or a command of yours that makes people in an empty store runs the setup first. `account.LogDetailOwnerNeedsBreakGlass` and the actor `migration` are gone from the security log.
 3. **Records of failed sign-ins from before v1.0.0-dev.33** are no longer moved to their new names.
 4. **A backup that `accessdb` restores into a new installation** no longer brings the mode of single sign-on along, since the new installation has no login service yet. Everybody is switched off there as before, and first setup follows.
 

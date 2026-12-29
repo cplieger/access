@@ -721,6 +721,7 @@ func TestCountedMethods(t *testing.T) {
 		t.Errorf("countedMethods = %v, want %v", got, want)
 	}
 	f := newFixture(t, options{})
+	mustOwner(t, f.mem, "root@home")
 	name := account.FailureName(f.svc, "alice@home")
 	for _, m := range want {
 		if err := f.mem.PutAuthFailure(t.Context(), account.FailureCount{Name: name, Method: m, Count: 3}); err != nil {
