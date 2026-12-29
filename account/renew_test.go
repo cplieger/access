@@ -333,7 +333,13 @@ func TestManyRequestsAtOnce(t *testing.T) {
 	}
 	b.ask(came[0])
 	aged(0)
-	hundred(func() { b.refused("an old cookie", b.cookie, failreason.OldCookie) })
+	hundred(func() {
+		_, err := b.f.authenticate(t.Context(), b.cookie)
+		// Whoever comes after the end finds no session any more.
+		if why := failreason.Of(err); !errors.Is(err, access.ErrSessionNotFound) || why != failreason.OldCookie && why != failreason.SessionUnknown {
+			t.Errorf("an old cookie = %v (%s), want it refused", err, why)
+		}
+	})
 	if got := b.revoked(); len(got) != 1 {
 		t.Errorf("the session ended %d times, want once", len(got))
 	}
