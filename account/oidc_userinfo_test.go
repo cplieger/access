@@ -192,17 +192,46 @@ func TestGroupsNotKnownDecideNothing(t *testing.T) {
 			t.Errorf("the failed recovery holds %v, want nothing", left)
 		}
 	})
-	// Without a rule that reads them nobody waits for the groups.
-	t.Run("no_rule", func(t *testing.T) {
+	// Without a rule that reads them nobody waits for the groups. A mapping that
+	// neither a new account nor a sync uses is none.
+	atRest := func() account.Rules {
+		r := familyRules()
+		r.OIDCAdmission, r.Provisioning.Enabled, r.Provisioning.SyncRights = account.OIDCAdmission{}, false, false
+		return r
+	}
+	for name, rules := range map[string]func() account.Rules{"no_rule": nil, "a_mapping_at_rest": atRest} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, _, down := atUserInfo(t, rules)
+			u := linked(t, f)
+			if out, err := f.complete(t, localClient, f.signInFlow(t)); err != nil || storedUser(t, f.mem, u.ID).OIDCName != kim {
+				t.Fatalf("sign-in = %+v, %v; want kim signed in and named", out, err)
+			}
+			down.Store(true)
+			if out, err := f.complete(t, localClient, f.signInFlow(t)); err != nil || out.Kind != account.OutcomeSignedIn || storedUser(t, f.mem, u.ID).OIDCName != kim {
+				t.Errorf("sign-in without an answer = %+v, %v; want signed in and the name kept", out, err)
+			}
+		})
+	}
+	// Taken up while an identity waits, that mapping decides nobody by a claim
+	// nobody asked for.
+	t.Run("a_mapping_taken_up_later", func(t *testing.T) {
 		t.Parallel()
-		f, _, down := atUserInfo(t, nil)
-		u := linked(t, f)
-		if out, err := f.complete(t, localClient, f.signInFlow(t)); err != nil || storedUser(t, f.mem, u.ID).OIDCName != kim {
-			t.Fatalf("sign-in = %+v, %v; want kim signed in and named", out, err)
-		}
+		live := newLiveRules(atRest())
+		f, _, down := atUserInfo(t, live.get)
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+		storeMode(t, f.mem, account.SSOOnly)
+		issued := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{})
 		down.Store(true)
-		if out, err := f.complete(t, localClient, f.signInFlow(t)); err != nil || out.Kind != account.OutcomeSignedIn || storedUser(t, f.mem, u.ID).OIDCName != kim {
-			t.Errorf("sign-in without an answer = %+v, %v; want signed in and the name kept", out, err)
+		rec := httptest.NewRecorder()
+		authURL, err := f.svc.OIDCStartRecover(startClient, rec, startRequest(t))
+		if err != nil {
+			t.Fatalf("OIDCStartRecover = %v", err)
+		}
+		held := notLinked(t, f.svc, localClient, f.rig.follow(t, rec, authURL))
+		live.edit(func(r *account.Rules) { r.Provisioning.SyncRights = true })
+		if err := f.adminLink(t, localClient, held, "alice@home", issued.Password.Reveal()); !errors.Is(err, account.ErrConfirmRequired) {
+			t.Errorf("the admin link = %v, want ErrConfirmRequired: the groups are not known", err)
 		}
 	})
 }

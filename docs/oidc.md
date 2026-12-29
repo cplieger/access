@@ -10,7 +10,7 @@ Discovery reads the issuer with one trailing `/` removed, followed by `/.well-kn
 
 A failed `NewProvider` matches exactly one of two errors, and neither names a URL.
 
-`access.ErrOIDCDiscovery` means the provider could not be reached: the connection or TLS handshake failed, the client timed out, or the document or the key set redirected or answered with a status other than 200. A retry can succeed, so an app may retry on a short interval. The error is an `*access.OIDCDiscoveryError` whose `Status` is the HTTP status of that answer, a redirect's included, and 0 when no answer came. Its text is `access: OIDC provider discovery failed`, followed by `: HTTP <status>` when there is one, and never holds a URL, host, port or the transport's text, so an app can log it or show it as it is. `errors.Is` still reaches the transport's error, such as `context.DeadlineExceeded` for a timeout.
+`access.ErrOIDCDiscovery` means the provider could not be reached: the connection or TLS handshake failed, the client timed out, or the document or the key set redirected or answered with a status other than 200. A retry can succeed, so an app may retry on a short interval. A sign-in answers the same error when the UserInfo request for a claim that a rule reads fails ([What UserInfo adds](#what-userinfo-adds)). The error is an `*access.OIDCDiscoveryError` whose `Status` is the HTTP status of that answer, a redirect's included, and 0 when no answer came. Its text is `access: OIDC provider discovery failed`, followed by `: HTTP <status>` when there is one, and never holds a URL, host, port or the transport's text, so an app can log it or show it as it is. `errors.Is` still reaches the transport's error, such as `context.DeadlineExceeded` for a timeout.
 
 `access.ErrOIDCProviderInvalid` means the provider answered with something access will not use. Retrying soon cannot help: show the error on the issuer field, and retry when the settings are saved or on a long interval, since the provider's administrator can fix their side. It covers:
 
@@ -97,7 +97,7 @@ Each path takes its session's sign-in time from one place:
 
 ## Outbound calls
 
-Discovery, the key-set fetch and the token exchange all use `Config.HTTPClient`, or a default client when it is nil. The provider works on a copy, so your client is never changed. The copy differs from yours in two ways:
+Discovery, the key-set fetch, the token exchange and the UserInfo request all use `Config.HTTPClient`, or a default client when it is nil. The provider works on a copy, so your client is never changed. The copy differs from yours in two ways:
 
 - A zero `Timeout` becomes 10 seconds. A negative one is refused.
 - The transport is wrapped so that a response body past 1 MiB is refused, whether or not the response declares its length.

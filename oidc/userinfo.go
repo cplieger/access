@@ -29,10 +29,10 @@ var tokenOnly = []string{"iss", "sub", "aud", "azp", "exp", "iat", "nbf", "auth_
 var errUserInfo = errors.New("oidc: the UserInfo answer is not used")
 
 // complement adds to c, the claims of the verified ID token m, what m does not
-// state, or states as null, and the provider's UserInfo endpoint does: a claim of needed, which the
-// caller's rules read, or the person's name. It asks once, with token, the access
-// token of this sign-in, and only while one of them is missing. Without an
-// answer a rule could not be judged, so a missing claim of needed fails the
+// state, or states as null, and the provider's UserInfo endpoint does: a claim
+// of needed, which the caller's rules read, or the person's name. It asks once,
+// with token, the access token of this sign-in, and only while one of them is
+// missing. Without an answer a rule could not be judged, so a missing claim of needed fails the
 // flow as a provider that could not be reached; a missing name is logged.
 func (p *Provider) complement(ctx context.Context, token *oauth2.Token, m map[string]jsontext.Value, needed []string, c *wiring.OIDCClaims) error {
 	needed = unstated(m, needed)
@@ -80,8 +80,9 @@ func unstated(m map[string]jsontext.Value, needed []string) []string {
 // askUserInfo is the UserInfo endpoint's claims about subject (Core 1.0 §5.3):
 // one GET with token as a Bearer credential, following no redirect. An answer
 // other than a 200 of one application/json object whose sub is subject is
-// errUserInfo, with its status, 0 for a 200 that is not used. No error carries the token, the endpoint or
-// the transport's text.
+// errUserInfo, with its status, 0 for a 200 that is not used. No error carries
+// the token or the endpoint's query. A transport's own error is returned as it
+// is, so its text goes to no log.
 func (p *Provider) askUserInfo(ctx context.Context, token *oauth2.Token, subject string) (c wiring.OIDCClaims, status int, err error) {
 	if token.AccessToken == "" || !strings.EqualFold(token.Type(), "Bearer") {
 		return c, 0, fmt.Errorf("%w: the token response had no Bearer access token", errUserInfo)

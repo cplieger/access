@@ -9,7 +9,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 access now asks the provider's UserInfo endpoint for the groups a rule reads and for a name, when the ID token leaves them out ([What UserInfo adds](oidc.md#what-userinfo-adds)). Authelia works without a claims policy.
 
 1. **You change nothing.** Your app makes one more request to the provider at such a sign-in, through `oidc.Config.HTTPClient`. If that client allows only listed addresses, add the endpoint's.
-2. **A sign-in can end in `auth_oidc_unavailable`** where it ended in `auth_forbidden` before, while that endpoint does not answer.
+2. **A sign-in can end in `auth_oidc_unavailable`** while that endpoint does not answer. Before, it ended in `auth_forbidden`, or went through with the rights everybody gets. An answer that is signed (`application/jwt`) counts as none, so do not register your client for one.
 3. **`oidc.NewProvider` refuses a discovery document** whose `userinfo_endpoint` is no `https` address, and any endpoint of it with a fragment or without a host name. The error names the field. Correct it at the provider.
 4. **Tests with `accesstest.NewIdP`:** `IdPOptions.AtUserInfo` leaves claims out of the ID token, `UserInfoHandler` answers in the endpoint's place, and `UserInfoRequests` counts.
 

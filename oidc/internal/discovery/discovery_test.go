@@ -128,6 +128,18 @@ func TestParse_Endpoints(t *testing.T) {
 	}
 }
 
+// Discovery 1.0 §3 only recommends userinfo_endpoint, so a document may leave it
+// out, or answer null for it.
+func TestParse_NoUserInfoEndpoint(t *testing.T) {
+	t.Parallel()
+	const issuer = "https://idp.example"
+	for name, extra := range map[string]map[string]any{"left_out": nil, "null": {"userinfo_endpoint": nil}} {
+		if doc, err := discovery.Parse(issuer, docFor(t, issuer, extra)); err != nil || doc.UserInfoEndpoint != "" {
+			t.Errorf("%s: Parse = %q, %v; want a document that names none", name, doc.UserInfoEndpoint, err)
+		}
+	}
+}
+
 func endpoints(t *testing.T, field, secret string) {
 	refused := func(issuer string, v any) {
 		t.Helper()

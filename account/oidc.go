@@ -233,7 +233,7 @@ func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, p acces
 // decide who may sign in, or as what, and that the provider did not state.
 func (s *Service) warnMissingClaims(r *Rules, claims wiring.OIDCClaims) { //nolint:gocritic // hugeParam: as oidcComplete
 	var missing []string
-	for _, name := range []string{r.OIDCAdmission.Claim, r.Provisioning.RightsClaim} {
+	for _, name := range []string{r.OIDCAdmission.Claim, r.Provisioning.claim()} {
 		if _, sent := claims.Strings[name]; name != "" && !sent && !slices.Contains(missing, name) {
 			missing = append(missing, name)
 		}

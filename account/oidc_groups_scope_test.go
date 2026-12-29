@@ -57,7 +57,7 @@ func TestSignInAsksForTheScopeARuleNeeds(t *testing.T) {
 	t.Run("a rule for the rights", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, needScope), pwOptions{rules: rulesWith(func(r *account.Rules) {
-			r.Provisioning.RightsClaim, r.Provisioning.RightsByValue = "groups", map[string][]string{"staff": adminRights}
+			r.Provisioning.RightsClaim, r.Provisioning.RightsByValue, r.Provisioning.SyncRights = "groups", map[string][]string{"staff": adminRights}, true
 		})})
 		f.signInFlow(t)
 		if got := asked(f); got != withGroups {

@@ -99,8 +99,9 @@ func (e *OIDCExchangeError) Error() string {
 func (*OIDCExchangeError) Unwrap() error { return ErrOIDCExchange }
 
 // OIDCDiscoveryError is a fetch of a provider's discovery document or JWK
-// Set, or of a claim at its UserInfo endpoint that a rule needs, that failed. Its text is [ErrOIDCDiscovery]'s and the status alone,
-// never a URL, host or transport text; errors.Is and errors.As still reach
+// Set, or of a claim at its UserInfo endpoint that a rule needs, that failed.
+// Its text is [ErrOIDCDiscovery]'s and the status alone, never a URL, host or
+// transport text; errors.Is and errors.As still reach
 // the transport's error, such as context.DeadlineExceeded.
 type OIDCDiscoveryError struct {
 	cause error

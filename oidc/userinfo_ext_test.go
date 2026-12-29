@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -82,6 +83,10 @@ func TestUserInfoFillsTheGaps(t *testing.T) {
 		"no_word_for_the_tokens_address": {
 			o:    accesstest.IdPOptions{EmailVerified: false, AtUserInfo: []string{"preferred_username"}, UserInfoHandler: family(`,"email":"accesstest@example.com","email_verified":true,"preferred_username":"kim"`)},
 			want: "accesstest@example.com false kim []", requests: 1,
+		},
+		"nor_the_token_for_its": {
+			o:    accesstest.IdPOptions{EmailVerified: true, AtUserInfo: []string{"email", "preferred_username"}, UserInfoHandler: family(`,"email":"boss@example.com"`)},
+			want: "boss@example.com false  []", requests: 1,
 		},
 		"nor_for_a_rule_on_it": {
 			o:      accesstest.IdPOptions{Claims: map[string]any{"email_verified": nil}, UserInfoHandler: family(`,"email":"accesstest@example.com","email_verified":"true"`)},
@@ -179,7 +184,11 @@ func TestUserInfoWithoutAnAnswer(t *testing.T) {
 			if !down || de.Status != tc.status || !errors.Is(f.err, access.ErrOIDCDiscovery) || f.claims.Strings["groups"] != nil {
 				t.Errorf("a rule on groups: Finish = %+v, %v; want an OIDCDiscoveryError of status %d and no groups", f.claims, f.err, tc.status)
 			}
-			if token := *bearer.Load(); token == "" || strings.Contains(fmt.Sprintf("%v %+v %s", f.err, errors.Unwrap(f.err), logs), token) || strings.Contains(f.err.Error(), idp.Issuer()) {
+			said := logs + fmt.Sprintf("%+v", f.err)
+			if down {
+				said += fmt.Sprintf("%+v", de.Unwrap())
+			}
+			if token := *bearer.Load(); token == "" || strings.Contains(said, token) || strings.Contains(f.err.Error(), idp.Issuer()) {
 				t.Errorf("the error %v or the logs %q carry the access token or the endpoint", f.err, logs)
 			}
 			f, _, logs = runNeeding(t, accesstest.IdPOptions{AtUserInfo: asAuthelia, UserInfoHandler: says})
@@ -212,6 +221,9 @@ func TestUserInfoAtAnotherAddress(t *testing.T) {
 	f, _, _ := runNeeding(t, o, "groups")
 	if !errors.Is(f.err, access.ErrOIDCDiscovery) || strings.Contains(f.err.Error(), "canary-7") || strings.Contains(f.err.Error(), "people") {
 		t.Errorf("Finish with the address gone = %v, want ErrOIDCDiscovery without it", f.err)
+	}
+	if cause, kept := errors.AsType[*url.Error](f.err); kept {
+		t.Errorf("the cause is %v, want the transport's error without the address asked", cause)
 	}
 	if f, _, logs := runNeeding(t, o); f.err != nil || !strings.Contains(logs, "reason=") || strings.Contains(logs, "canary-7") || strings.Contains(logs, strings.TrimPrefix(srv.URL, "http://")) {
 		t.Errorf("without a rule: %v, logs %q; want a WARN without the address", f.err, logs)

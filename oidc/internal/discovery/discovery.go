@@ -79,7 +79,7 @@ func Parse(issuer string, data []byte) (Document, error) {
 		}
 		*e.dst = raw
 	}
-	if v, named := m["userinfo_endpoint"]; named {
+	if v, named := m["userinfo_endpoint"]; named && v.Kind() != 'n' {
 		raw, ok := jsonmember.String(v)
 		if !ok || !endpointAllowed(raw, loopbackIssuer) {
 			return Document{}, fmt.Errorf("%w: userinfo_endpoint must be an absolute https URL with a host and no userinfo", ErrDocument)

@@ -129,6 +129,15 @@ func (p Provisioning) named() []string {
 	return names
 }
 
+// claim is RightsClaim while a new account or a sync takes rights from it, ""
+// otherwise.
+func (p *Provisioning) claim() string {
+	if p.Enabled || p.SyncRights {
+		return p.RightsClaim
+	}
+	return ""
+}
+
 // mapped is what p gives for claims: Rights, and what RightsByValue adds for
 // each value of RightsClaim. A claim absent or of another shape asserts
 // nothing (OpenID Connect Core 1.0 section 5.1).
