@@ -44,6 +44,13 @@ func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
 			return takeOver(ctx, today, tx)
 		}
 	}
+	// A way that cannot be read would keep the app from reading anybody.
+	if _, err := tx.ExecContext(ctx, `update access_users set made_by = '[]' where case
+		when not json_valid(made_by) or json_type(made_by) <> 'array' then true
+		else exists(select 1 from json_each(made_by) where type <> 'object'
+			or coalesce(json_type(value, '$.user'), 'integer') <> 'integer' or coalesce(json_type(value, '$.key'), 'integer') <> 'integer') end`); err != nil {
+		return err
+	}
 	_, err := tx.ExecContext(ctx, `update access_users set waiting = 0, enabled = 0, owner = 0, rights = '[]',
 		passkey_handle = randomblob(64), created_at = ?1, updated_at = ?1`, time.Now().UnixMilli())
 	if err != nil {

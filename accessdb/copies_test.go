@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -155,13 +156,26 @@ func TestRestoreIntoANewApp(t *testing.T) {
 	person(t, old, "alice", nil, true)
 	person(t, old, "bob", []string{"write", "read"}, false)
 	d, _ := db(t, old)
+	// alice came by somebody, and bob's way cannot be read.
+	for name, way := range map[string]string{"alice": `[{"user":7},{"key":8}]`, "bob": `[{"user":"7"}]`} {
+		check(t, d.Save(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error {
+			_, err := tx.ExecContext(ctx, "update access_users set made_by = ? where username = ?", way, name)
+			return err
+		}))
+	}
 	file := filepath.Join(t.TempDir(), "backup.db")
 	check(t, d.Backup(ctx, file))
 	fresh := newStore(t)
 	_, p := db(t, fresh)
 	check(t, p.set.Close(ctx))
 	check(t, sqlitestore.Restore(ctx, p.cfg, sqlitestore.Restoring{File: "app", Backup: file}))
-	wantNobodyIn(t, accesstest.Direct(open(t, p.cfg, sqlitestore.Open)))
+	back := accesstest.Direct(open(t, p.cfg, sqlitestore.Open))
+	wantNobodyIn(t, back)
+	for name, want := range map[string][]access.Maker{"alice": {{UserID: 7}, {KeyID: 8}}, "bob": nil} {
+		if u, found, err := back.UserByUsername(ctx, name); err != nil || !found || !slices.Equal(u.MadeBy, want) {
+			t.Errorf("%s came back as %+v, %v; want them to have come by %v", name, u, err, want)
+		}
+	}
 }
 
 // wantNobodyIn checks that s holds alice and bob of a backup, both off.

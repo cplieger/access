@@ -386,9 +386,9 @@ func (s *Service) guardOwnerEnable(ctx context.Context, tx Tx, r opRules, target
 	return refuse(&PolicyError{Op: OpSetEnabled, Reason: ReasonOwnerNeedsBreakGlass})
 }
 
-// revokeForChange deletes u's sessions and the live invites u issued after a
-// change of access.RightUsers or a disable, and on a disable every key and the
-// tokens those keys issued.
+// revokeForChange deletes u's sessions and the live invites u or u's keys issued
+// after a change of access.RightUsers or a disable, and on a disable every key.
+// The invites go first, while the keys' are there to be logged.
 func (s *Service) revokeForChange(ctx context.Context, tx Tx, a Actor, u *access.User, res *userUpdate) error {
 	disabled := res.enabledMoved && !u.Enabled
 	if !res.managingMoved && !disabled {
@@ -399,6 +399,9 @@ func (s *Service) revokeForChange(ctx context.Context, tx Tx, a Actor, u *access
 		return err
 	}
 	slices.Sort(res.sessions)
+	if res.invites, err = s.withdrawInvites(ctx, tx, u.ID, eventActor(a)); err != nil {
+		return err
+	}
 	if disabled {
 		if res.keys, err = deleteUserKeys(ctx, tx, u.ID); err != nil {
 			return err
@@ -407,8 +410,7 @@ func (s *Service) revokeForChange(ctx context.Context, tx Tx, a Actor, u *access
 			return err
 		}
 	}
-	res.invites, err = s.withdrawInvites(ctx, tx, u.ID, eventActor(a))
-	return err
+	return nil
 }
 
 // dropGivenIn deletes, inside tx, userID's temporary password when an admin

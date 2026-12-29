@@ -466,9 +466,8 @@ func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 				}
 			}
 			slices.Sort(withdrawn)
-			withdrawn = slices.Compact(withdrawn) // a key's invite may go with the key
-			if want := slices.Sorted(slices.Values([]string{strings.Join(userRights, " "), strings.Join(plainRights, " ")})); tc.withdrawn && !slices.Equal(withdrawn, want) || !tc.withdrawn && withdrawn != nil {
-				t.Errorf("EventInviteRevoked for rights %q after %s, want one for each kind of invite withdrawn: %t", withdrawn, name, tc.withdrawn)
+			if want := slices.Sorted(slices.Values([]string{strings.Join(userRights, " "), strings.Join(plainRights, " "), strings.Join(plainRights, " ")})); tc.withdrawn && !slices.Equal(withdrawn, want) || !tc.withdrawn && withdrawn != nil {
+				t.Errorf("EventInviteRevoked for rights %q after %s, want one per invite withdrawn: %t", withdrawn, name, tc.withdrawn)
 			}
 		})
 		if !tc.withdrawn {

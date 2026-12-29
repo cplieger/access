@@ -113,6 +113,9 @@ func TestRegistrationModes(t *testing.T) {
 		if evs := eventsOf(f.events, account.EventUserCreated); len(evs) != 1 || slices.Contains(evs[0].Added, access.RightUsers) {
 			t.Errorf("user_created = %+v, want one of a regular user", evs)
 		}
+		if way := out.SignedIn.User.MadeBy; way != nil {
+			t.Errorf("somebody who signed up came by %v, want nobody", way)
+		}
 	})
 	t.Run("approval_rule_off_waits", func(t *testing.T) {
 		t.Parallel()

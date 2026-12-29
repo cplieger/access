@@ -41,7 +41,10 @@ export function belowKey(
   return below(users, keys, { key: id });
 }
 
-/** The IDs of the users in nodes and below them: what adminDeleteUsers lists for a whole tree. */
+/**
+ * The IDs of the users in nodes and below them: what adminDeleteUsers lists for a whole tree. With
+ * somebody locked among them the whole cannot be deleted.
+ */
 export function treeUsers(nodes: readonly TreeNode[]): readonly number[] {
   return nodes.flatMap((n) => [...(n.user ? [n.id] : []), ...treeUsers(n.below)]);
 }

@@ -199,7 +199,7 @@ func nameFreeIn(ctx context.Context, tx Tx, name string) error {
 // breach lookup run before the hash; a refusal or a backend error leaves the
 // invite usable. One Update consumes it and creates the user and session; a
 // key-issued invite's refused issuer deletes it and answers
-// access.ErrTokenInvalid, an accepted one appends a record.
+// access.ErrTokenInvalid.
 func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptInvite) (LoginResult, error) {
 	r, err := s.beginOver(c.Secure)
 	if err != nil {

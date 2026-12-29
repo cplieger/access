@@ -130,7 +130,10 @@ func TestDeleteUsersTree(t *testing.T) {
 			return account.Deletion{Users: []int64{w.sam.ID, w.kim.ID, w.pat.ID}, Whole: true}
 		}, want: account.ErrTreeChanged, left: everybody, keys: 1},
 		"joined_by_a_key": {list: func(w *treeWorld) account.Deletion { return account.Deletion{Keys: []int64{w.key.key.ID}, Whole: true} }, want: account.ErrTreeChanged, left: everybody, keys: 1},
-		"nobody":          {list: func(*treeWorld) account.Deletion { return account.Deletion{Whole: true} }, want: account.ErrNoChange, left: everybody, keys: 1},
+		"numbers_of_nobody": {list: func(w *treeWorld) account.Deletion {
+			return account.Deletion{Users: append(w.all(), 0, -1), Keys: []int64{0}, Whole: true}
+		}},
+		"nobody": {list: func(*treeWorld) account.Deletion { return account.Deletion{Whole: true} }, want: account.ErrNoChange, left: everybody, keys: 1},
 		"gone_already": {list: func(*treeWorld) account.Deletion {
 			return account.Deletion{Users: []int64{1 << 50}, Keys: []int64{1 << 51}}
 		}, want: account.ErrNotFound, left: everybody, keys: 1},
@@ -300,5 +303,32 @@ func TestInviteOfSomebodySwitchedOff(t *testing.T) {
 	}
 	if _, err := w.f.accept(t, tok.Plaintext); !errors.Is(err, access.ErrTokenInvalid) {
 		t.Errorf("the invite of somebody switched off = %v, want ErrTokenInvalid", err)
+	}
+}
+
+// TestDeleteUsersTwiceAtOnce: two lists with somebody in both delete everybody on
+// them once.
+func TestDeleteUsersTwiceAtOnce(t *testing.T) {
+	t.Parallel()
+	for range 10 {
+		w := newTreeWorld(t, nil)
+		mark := logOf(t, w.f.mem)
+		var (
+			wg   sync.WaitGroup
+			errs [2]error
+		)
+		for i, list := range [][]int64{{w.sam.ID, w.kim.ID}, {w.kim.ID, w.lou.ID}} {
+			wg.Go(func() { _, errs[i] = w.f.svc.DeleteUsers(t.Context(), w.pr, account.Deletion{Users: list}) })
+		}
+		wg.Wait()
+		deleted := map[int64]int{}
+		for _, e := range logSince(t, w.f.mem, mark) {
+			if e.Event.Kind == account.EventUserDeleted {
+				deleted[e.Event.UserID]++
+			}
+		}
+		if err := errors.Join(errs[:]...); err != nil || len(deleted) != 3 || deleted[w.kim.ID] != 1 || !slices.Equal(w.left(t), []string{"pat@home"}) {
+			t.Fatalf("two lists at once = %v, logged %v, left %v; want sam, kim and lou gone, each once", err, deleted, w.left(t))
+		}
 	}
 }
