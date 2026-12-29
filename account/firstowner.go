@@ -10,7 +10,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/nilcheck"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // FirstOwner is a hook first setup runs around the write that creates the

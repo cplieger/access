@@ -35,7 +35,7 @@ func TestImports(t *testing.T) {
 				t.Fatal(err)
 			}
 			stdlib := !strings.Contains(strings.Split(path, "/")[0], ".")
-			if !stdlib && path != "github.com/cplieger/access" && path != "github.com/cplieger/go/errcode" && !strings.HasPrefix(path, "github.com/cplieger/access/internal/") {
+			if !stdlib && path != "github.com/cplieger/access" && path != "github.com/cplieger/go/core/errcode" && !strings.HasPrefix(path, "github.com/cplieger/access/internal/") {
 				t.Errorf("%s imports %s", name, path)
 			}
 		}
