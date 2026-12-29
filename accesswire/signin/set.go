@@ -159,10 +159,12 @@ func (s *Set) load(ctx context.Context, db *sqlitestore.DB) error {
 		s.now.Store(&kept)
 		return err
 	}
-	s.now.Store(next)
+	// First the names, so that the app answers to an address before anything goes
+	// by it.
 	if s.cfg.Named != nil && (was == nil || !was.address.equal(next.address)) {
 		s.cfg.Named(next.address.clone())
 	}
+	s.now.Store(next)
 	return nil
 }
 

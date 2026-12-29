@@ -125,45 +125,30 @@ func (*world) client(from opened) account.Client {
 // settle waits until what has been saved is what the app goes by.
 func (w *world) settle(t *testing.T) {
 	t.Helper()
-	heard := make(chan struct{}, 1)
-	stop := w.db.OnSaved(func(all []sqlitestore.Change) {
-		for _, c := range all {
-			if c.Kind == "test.settled" {
-				heard <- struct{}{}
-			}
-		}
-	})
-	defer stop()
-	if err := w.db.Save(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
-		_, err := tx.Changed(ctx, "test.settled")
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	<-heard
-	want := w.stored(t)
+	want := w.saved(t)
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
 		r, err := w.set.Rules(t.Context(), nil)
-		if err == nil && r.HTTPSOrigin == want {
+		if err == nil && r.HTTPSOrigin == want.HTTPSOrigin && slices.Equal(r.Origins, want.Origins) {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the rules still say %q, %v; saved is %q", r.HTTPSOrigin, err, want)
+			t.Fatalf("the rules still say %q %v, %v; saved is %q %v", r.HTTPSOrigin, r.Origins, err, want.HTTPSOrigin, want.Origins)
 		}
 	}
 }
 
-// stored is the address in the file, read as a write reads it.
-func (w *world) stored(t *testing.T) string {
+// saved is the rules in the file, read as a write reads them, and stored their
+// address.
+func (w *world) saved(t *testing.T) (out account.Rules) {
 	t.Helper()
-	var out string
-	w.update(t, func(ctx context.Context, tx account.Tx) error {
-		r, err := w.set.Rules(ctx, tx)
-		out = r.HTTPSOrigin
+	w.update(t, func(ctx context.Context, tx account.Tx) (err error) {
+		out, err = w.set.Rules(ctx, tx)
 		return err
 	})
 	return out
 }
+
+func (w *world) stored(t *testing.T) string { t.Helper(); return w.saved(t).HTTPSOrigin }
 
 func (w *world) update(t *testing.T, do func(context.Context, account.Tx) error) {
 	t.Helper()
