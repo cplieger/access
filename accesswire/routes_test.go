@@ -360,7 +360,7 @@ func TestRoutesStateWhatTheyAnswer(t *testing.T) {
 	if d := rows["auth.oidc.callback"].Description; !strings.Contains(d, "`oidc`") || !strings.Contains(d, "`link`") || !strings.Contains(d, "`auth_error`") {
 		t.Errorf("the callback is described as %q, want its answers in the address", d)
 	}
-	for _, q := range []string{"limit=1&oldest_first=true", "limit=500&oldest_first=false", "kinds=signed_in&user=1&actor=1&after=1&before=9"} {
+	for _, q := range []string{"limit=1&sort=seq", "limit=500&sort=-seq", "kind=signed_in&user=1&actor=1&seq_from=1&seq_to=9"} {
 		if rec := f.do(t, "/auth/security-log?"+q, cookie("admin")); rec.Code != http.StatusOK {
 			t.Errorf("the security log with %s = %d %s, want 200", q, rec.Code, rec.Body)
 		}

@@ -103,7 +103,7 @@ func TestQueryDecode(t *testing.T) {
 		{"unknown_malformed", "authAdminSecurityLog", "other=%ZZ&user=7", "bad_query  other:malformed"},
 		{"unknown_outside_grammar", "authAdminSecurityLog", "1x=1", "bad_query "},
 		{"unknown_and_refused", "authAdminSecurityLog", "user=0&other=1", "bad_query  other:unknown user:malformed"},
-		{"log_unknown", "authAdminSecurityLog", "kind=signed_in", "bad_query  kind:unknown"},
+		{"log_unknown", "authAdminSecurityLog", "kinds=signed_in", "bad_query  kinds:unknown"},
 		{"readiness_unknown", "authAdminSSOReadiness", "mode=for_linked&x=1", "bad_query  x:unknown"},
 	}
 	for _, tc := range refused {

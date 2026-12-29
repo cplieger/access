@@ -213,19 +213,28 @@ func serveAdminTokens(h *Handler, c *call) error {
 	return nil
 }
 
-// serveAdminSecurityLog reads one security-log page; no kinds key is every
+// serveAdminSecurityLog reads one security-log page; no kind key is every
 // kind.
 func serveAdminSecurityLog(h *Handler, c *call) error {
 	q := queryOf[AdminSecurityLogQuery](c)
+	if q.Sort != "" && q.Sort != sortNewest && q.Sort != sortOldest {
+		return refused(access.CodeBadQuery, "", errcode.Field{Path: "sort", Code: errcode.FieldEnum})
+	}
 	f := account.LogFilter{
 		UserID: q.User, ActorUserID: q.Actor, ActorKeyID: q.ActorKey,
-		AfterSeq: uint64(q.After), BeforeSeq: uint64(q.Before), //nolint:gosec // G115: the query decode admits only positive int64s, which a uint64 holds
 		// Clamped before narrowing: on a 32-bit int an oversized limit would
 		// wrap into a valid one, and account refuses MaxLogPage+1 as it is.
 		Limit:       int(min(q.Limit, account.MaxLogPage+1)),
-		OldestFirst: q.OldestFirst,
+		OldestFirst: q.Sort == sortOldest,
 	}
-	for _, k := range q.Kinds {
+	// The query's bounds are in the page, the filter's beside it. Zero is none.
+	if q.SeqFrom > 0 {
+		f.AfterSeq = uint64(q.SeqFrom) - 1
+	}
+	if q.SeqTo > 0 {
+		f.BeforeSeq = uint64(q.SeqTo) + 1
+	}
+	for _, k := range q.Kind {
 		f.Kinds = append(f.Kinds, account.EventKind(k))
 	}
 	page, err := h.acct.SecurityLog(c.r.Context(), c.p, f)

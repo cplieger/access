@@ -161,7 +161,7 @@ To keep history past the caps, copy the entries to storage the process cannot re
 2. It then reads again with the same filter and `AfterSeq` set to the largest `Seq` it holds, and repeats until a page holds fewer than `Limit` entries, which happens only at the newest entry.
 3. Each later run starts at step 2 from the largest `Seq` the copy holds.
 
-Entries never change after they are written, so a copy never needs to read an entry twice. Over HTTP the same reads are `?oldest_first=true&limit=500`, then `?oldest_first=true&limit=500&after=<largest seq>`.
+Entries never change after they are written, so a copy never needs to read an entry twice. Over HTTP the same reads are `?sort=seq&limit=500`, then `?sort=seq&limit=500&seq_from=<largest seq + 1>`.
 
 ## The HTTP route
 
@@ -172,12 +172,12 @@ Entries never change after they are written, so a copy never needs to read an en
 | `user` | `UserID` |
 | `actor` | `ActorUserID` |
 | `actor_key` | `ActorKeyID` |
-| `after` | `AfterSeq` |
-| `before` | `BeforeSeq` |
+| `seq_from` | `AfterSeq`, one more: the first `Seq` that may come |
+| `seq_to` | `BeforeSeq`, one less: the last `Seq` that may come |
 | `limit` | `Limit` |
-| `kinds` | `Kinds`, one key per kind |
-| `oldest_first` | `OldestFirst`, `true` or `false` |
+| `kind` | `Kinds`, one key per kind |
+| `sort` | `OldestFirst`: `-seq`, the newest first, which is the order without it, or `seq` |
 
-Every key but `kinds` and `oldest_first` is a positive decimal. A zero, negative or malformed one is answered 400 `bad_query` with a `malformed` field at the key, and a repeated one with a `duplicate` field; a key the log does not take, such as `kind`, is refused with an `unknown` field at it. `oldest_first` takes only `true`, and `false` or any other value is refused the same way. `kinds` is the one key that repeats: `?kinds=signed_in&kinds=myapp.x` filters to both kinds, and no `kinds` key is every kind. A malformed `kinds` pair is refused with a `malformed` field at `kinds`, an empty value with a `malformed` field at its index (`kinds[1]` for the second), and a kind that is neither an `EventKinds()` value nor a well-formed app kind, such as `signed_in,myapp.x`, with reason `log_kind` and an `enum` field at its index. An invalid filter is answered 400 `bad_query` with the filter's reason, and a `limit` above 500 with a `range` field at `limit`.
+Every key but `kind` and `sort` is a positive decimal. A zero, negative or malformed one is answered 400 `bad_query` with a `malformed` field at the key, and a repeated one with a `duplicate` field. A key the log does not take, such as `kinds`, is refused with an `unknown` field at it, and another order with an `enum` field at `sort`. `kind` is the one key that repeats: `?kind=signed_in&kind=myapp.x` filters to both kinds, and no `kind` key is every kind. A malformed `kind` pair is refused with a `malformed` field at `kind`, an empty value with a `malformed` field at its index (`kind[1]` for the second), and a kind that is neither an `EventKinds()` value nor a well-formed app kind, such as `signed_in,myapp.x`, with reason `log_kind` and an `enum` field at its index. An invalid filter is answered 400 `bad_query` with the filter's reason, and a `limit` above 500 with a `range` field at `limit`.
 
-The response is a `SecurityLogView`. `entries` is always an array, `[]` for an empty page, and `classes` holds one object per class with `class`, `count` and `evicted`. Each entry has `seq`, `at`, `occurred_at` (`Event.At`), `class`, `kind`, `actor`, and when set `user_id`, `ip`, `session_ids`, `key_id`, `passkey_id`, `method`, `added`, `removed`, `trusted` and `detail`; an `sso_mode_changed` entry also has `sso_mode` and `previous_sso_mode`. The `actor` object has `user_id`, `session_id`, `key_id`, `out_of_band`, `label`, `user_agent` and `key_suffix`, each left out when empty. The browser client calls the route as `adminSecurityLog({ user, actor, actorKey, after, before, kinds, limit, oldestFirst })`, with `kinds` an array it sends as one `kinds` key per element; it sends `oldest_first` only when `oldestFirst` is `true`.
+The response is a `SecurityLogView`. `entries` is always an array, `[]` for an empty page, and `classes` holds one object per class with `class`, `count` and `evicted`. Each entry has `seq`, `at`, `occurred_at` (`Event.At`), `class`, `kind`, `actor`, and when set `user_id`, `ip`, `session_ids`, `key_id`, `passkey_id`, `method`, `added`, `removed`, `trusted` and `detail`; an `sso_mode_changed` entry also has `sso_mode` and `previous_sso_mode`. The `actor` object has `user_id`, `session_id`, `key_id`, `out_of_band`, `label`, `user_agent` and `key_suffix`, each left out when empty. The browser client calls the route as `adminSecurityLog({ user, actor, actorKey, seqFrom, seqTo, kind, limit, sort })`, with `kind` an array it sends as one `kind` key per element.

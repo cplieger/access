@@ -372,18 +372,18 @@ export interface AuthClient {
   adminKeys(): Promise<Settled<readonly KeyView[]>>;
   adminRevokeKey(id: number): Promise<Settled<void>>;
   /**
-   * Newest first, or oldest first when oldestFirst is true; after and before are bounds only.
-   * kinds empty or absent is every kind.
+   * Newest first, or oldest first with sort "seq"; seqFrom and seqTo are the first and the last
+   * entry that may come. kind empty or absent is every kind.
    */
   adminSecurityLog(q?: {
     readonly user?: number;
     readonly actor?: number;
     readonly actorKey?: number;
-    readonly after?: number;
-    readonly before?: number;
-    readonly kinds?: readonly string[];
+    readonly seqFrom?: number;
+    readonly seqTo?: number;
+    readonly kind?: readonly string[];
     readonly limit?: number;
-    readonly oldestFirst?: boolean;
+    readonly sort?: "seq" | "-seq";
   }): Promise<Settled<SecurityLogView>>;
 }
 
@@ -809,11 +809,11 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
             user: num(q?.user),
             actor: num(q?.actor),
             actor_key: num(q?.actorKey),
-            after: num(q?.after),
-            before: num(q?.before),
-            kinds: q?.kinds,
+            seq_from: num(q?.seqFrom),
+            seq_to: num(q?.seqTo),
+            kind: q?.kind,
             limit: num(q?.limit),
-            oldest_first: q?.oldestFirst === true ? "true" : undefined,
+            sort: q?.sort,
           })}`,
         ),
         parseSecurityLogView,

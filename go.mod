@@ -19,3 +19,6 @@ require (
 	github.com/cplieger/go/slogx v1.2.0-dev.7 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 )
+
+// Test versions of a rewrite that was taken back. Use v1.0.0-dev.45 or later.
+retract [v1.0.0-dev.40, v1.0.0-dev.44]
