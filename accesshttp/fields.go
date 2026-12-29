@@ -89,7 +89,7 @@ func domainField(err error, s *routeSpec) (string, errcode.Field) {
 		case account.ReasonLogLimit:
 			return "limit", rangeField(0, account.MaxLogPage, errcode.RangeValue)
 		case account.ReasonLogKind:
-			return "kinds", errcode.Field{Path: "kinds[" + strconv.Itoa(le.Index) + "]", Code: errcode.FieldEnum}
+			return "kind", errcode.Field{Path: "kind[" + strconv.Itoa(le.Index) + "]", Code: errcode.FieldEnum}
 		default:
 			return "", errcode.Field{}
 		}

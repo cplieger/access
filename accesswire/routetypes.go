@@ -36,6 +36,11 @@ type eventKind string
 
 func (eventKind) Bytes() (lo, hi int) { return 1, 128 }
 
+// logOrder is an order of the security log: the newest first, or the oldest.
+type logOrder string
+
+func (logOrder) Values() []string { return []string{"-seq", "seq"} }
+
 type eventKinds []eventKind
 
 func (eventKinds) Count() (lo, hi int) { return 0, 128 }
@@ -66,14 +71,14 @@ type (
 		Mode account.SSOModeName `json:"mode"`
 	}
 	securityLogQuery struct {
-		Kinds       eventKinds        `json:"kinds,omitempty"`
-		User        accesshttp.Number `json:"user,omitempty"`
-		Actor       accesshttp.Number `json:"actor,omitempty"`
-		ActorKey    accesshttp.Number `json:"actor_key,omitempty"`
-		After       accesshttp.Number `json:"after,omitempty"`
-		Before      accesshttp.Number `json:"before,omitempty"`
-		Limit       pageLimit         `json:"limit,omitempty"`
-		OldestFirst bool              `json:"oldest_first,omitempty"`
+		Kind     eventKinds        `json:"kind,omitempty"`
+		Sort     logOrder          `json:"sort,omitempty"`
+		User     accesshttp.Number `json:"user,omitempty"`
+		Actor    accesshttp.Number `json:"actor,omitempty"`
+		ActorKey accesshttp.Number `json:"actor_key,omitempty"`
+		SeqFrom  accesshttp.Number `json:"seq_from,omitempty"`
+		SeqTo    accesshttp.Number `json:"seq_to,omitempty"`
+		Limit    pageLimit         `json:"limit,omitempty"`
 	}
 )
 

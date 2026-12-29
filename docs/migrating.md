@@ -4,6 +4,11 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The security log is asked like every other list
+
+1. **`GET {Prefix}/security-log` has other names for its query.** `kinds` is `kind`, still one key per kind. `after` and `before` are `seq_from` and `seq_to`, and both are part of the page now, so take the number next to the one you sent. `oldest_first=true` is `sort=seq`, and without it, or with `sort=-seq`, the newest come first. The old names are refused as unknown.
+2. **`adminSecurityLog` in the browser client follows:** `kind`, `seqFrom`, `seqTo` and `sort`. `account.LogFilter` stays as it is.
+
 ## No code for old stores is left
 
 Accounts start empty with this release ([Who made or invited whom, and what a deletion takes with it](#who-made-or-invited-whom-and-what-a-deletion-takes-with-it)), so what carried an older store over is gone.

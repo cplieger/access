@@ -5,11 +5,11 @@
   "authAdminSecurityLog": [
     "actor",
     "actor_key",
-    "after",
-    "before",
-    "kinds",
+    "kind",
     "limit",
-    "oldest_first",
+    "seq_from",
+    "seq_to",
+    "sort",
     "user"
   ],
   "authOIDCCallback": [

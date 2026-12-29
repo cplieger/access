@@ -425,7 +425,7 @@ describe("queries", () => {
   });
 
   it("adminSecurityLog sends GET /security-log with no query, and no kinds for an empty list", async () => {
-    for (const q of [undefined, {}, { kinds: [] }, { oldestFirst: false }]) {
+    for (const q of [undefined, {}, { kind: [] }]) {
       const s = stub(200, fixture("SecurityLogView"));
       const result = await s.client.adminSecurityLog(q);
       expect(s.sent.map((r) => `${r.method} ${r.url.pathname}${r.url.search}`)).toEqual([
@@ -436,20 +436,20 @@ describe("queries", () => {
   });
 
   // WHATWG URL "application/x-www-form-urlencoded": a list is one name-value pair per element.
-  it("adminSecurityLog sends kinds as repeated keys", async () => {
+  it("adminSecurityLog sends kind as repeated keys", async () => {
     const s = stub(200, fixture("SecurityLogView"));
-    await s.client.adminSecurityLog({ user: 3, kinds: ["a.b", "signed_in"], limit: 20 });
-    expect(s.sent.map((r) => r.url.search)).toEqual(["?user=3&kinds=a.b&kinds=signed_in&limit=20"]);
-    expect(s.sent[0]?.url.searchParams.getAll("kinds")).toEqual(["a.b", "signed_in"]);
+    await s.client.adminSecurityLog({ user: 3, kind: ["a.b", "signed_in"], limit: 20 });
+    expect(s.sent.map((r) => r.url.search)).toEqual(["?user=3&kind=a.b&kind=signed_in&limit=20"]);
+    expect(s.sent[0]?.url.searchParams.getAll("kind")).toEqual(["a.b", "signed_in"]);
   });
 
-  it("adminSecurityLog sends oldest_first=true for oldestFirst, beside its bounds", async () => {
+  it("adminSecurityLog sends its order beside its bounds", async () => {
     const s = stub(200, fixture("SecurityLogView"));
-    await s.client.adminSecurityLog({ oldestFirst: true });
-    await s.client.adminSecurityLog({ after: 50, oldestFirst: true });
+    await s.client.adminSecurityLog({ sort: "seq" });
+    await s.client.adminSecurityLog({ seqFrom: 51, sort: "-seq" });
     expect(s.sent.map((r) => r.url.search)).toEqual([
-      "?oldest_first=true",
-      "?after=50&oldest_first=true",
+      "?sort=seq",
+      "?seq_from=51&sort=-seq",
     ]);
   });
 
@@ -459,28 +459,28 @@ describe("queries", () => {
       user: 1,
       actor: 2,
       actorKey: 3,
-      after: 4,
-      before: 5,
-      kinds: ["signed_in"],
+      seqFrom: 4,
+      seqTo: 5,
+      kind: ["signed_in"],
       limit: 6,
-      oldestFirst: true,
+      sort: "seq",
     });
     expect(Object.fromEntries(s.sent[0]?.url.searchParams ?? [])).toEqual({
       user: "1",
       actor: "2",
       actor_key: "3",
-      after: "4",
-      before: "5",
-      kinds: "signed_in",
+      seq_from: "4",
+      seq_to: "5",
+      kind: "signed_in",
       limit: "6",
-      oldest_first: "true",
+      sort: "seq",
     });
     expect(keys(s)).toEqual(queries.get("authAdminSecurityLog"));
   });
 
   it("adminSecurityLog gives a refused filter's log_kind reason as an AuthReason", async () => {
     const body = { code: "bad_query", error: "x", reason: "log_kind" };
-    const result = await stub(400, body).client.adminSecurityLog({ kinds: ["a.b", ""] });
+    const result = await stub(400, body).client.adminSecurityLog({ kind: ["a.b", ""] });
     expect(result.ok).toBe(false);
     if (!result.ok) {
       const reason = authReason(result);

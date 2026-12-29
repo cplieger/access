@@ -63,7 +63,7 @@ func adminScenarios() map[scenarioKey]scenario {
 	}
 
 	out[scenarioKey{"authAdminSecurityLog", access.CodeBadQuery}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		return e.securityLog(t, "kinds=a.b,", e.rootSession(t))
+		return e.securityLog(t, "kind=a.b,", e.rootSession(t))
 	}}
 
 	const create = "authAdminUserCreate"

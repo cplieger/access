@@ -618,9 +618,9 @@ func TestAdminSecurityLog(t *testing.T) {
 			t.Errorf("classes %+v, want %+v", page.Classes, want)
 		}
 
-		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "user=3&actor=4&actor_key=5&after=6&before=9&limit=7&kinds=a.b&kinds=signed_in", root)), http.StatusOK)
-		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "oldest_first=true", root)), http.StatusOK)
-		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "after=6&oldest_first=true", root)), http.StatusOK)
+		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "user=3&actor=4&actor_key=5&seq_from=7&seq_to=8&limit=7&kind=a.b&kind=signed_in", root)), http.StatusOK)
+		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "sort=seq", root)), http.StatusOK)
+		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "seq_from=7&sort=seq", root)), http.StatusOK)
 		got := spy.all()
 		wantFilters := []account.LogFilter{
 			{},
@@ -640,7 +640,7 @@ func TestAdminSecurityLog(t *testing.T) {
 	t.Run("empty", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		root := e.rootSession(t)
-		w := do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "kinds=app.none", root))
+		w := do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "kind=app.none", root))
 		page := decoded[SecurityLogView](t, e, w, http.StatusOK)
 		if len(page.Entries) != 0 || !strings.Contains(w.Body.String(), `"entries":[]`) {
 			t.Errorf("body %s, want an empty entries array", w.Body.String())
@@ -651,26 +651,31 @@ func TestAdminSecurityLog(t *testing.T) {
 		root := e.rootSession(t)
 		// Each refusal as "reason fields": a domain refusal keeps its reason.
 		refusals := map[string]string{
-			"kinds=a.b,":                 account.ReasonLogKind + " kinds[0]:enum",
-			"kinds=signed_in&kinds=a.b,": account.ReasonLogKind + " kinds[1]:enum",
-			"kinds=":                     " kinds[0]:malformed",
-			"kinds=signed_in&kinds=":     " kinds[1]:malformed",
-			"kinds=%ZZ":                  " kinds:malformed",
+			"kind=a.b,":                 account.ReasonLogKind + " kind[0]:enum",
+			"kind=signed_in&kind=a.b,": account.ReasonLogKind + " kind[1]:enum",
+			"kind=":                     " kind[0]:malformed",
+			"kind=signed_in&kind=":     " kind[1]:malformed",
+			"kind=%ZZ":                  " kind:malformed",
 			"limit=501":                  account.ReasonLogLimit + " limit:range",
 			// 2^32 and 2^32+50, which a 32-bit int would wrap to 0 and 50.
 			"limit=4294967296": account.ReasonLogLimit + " limit:range",
 			"limit=4294967346": account.ReasonLogLimit + " limit:range",
 		}
-		for _, key := range []string{"user", "actor", "actor_key", "after", "before", "limit"} {
+		for _, key := range []string{"user", "actor", "actor_key", "seq_from", "seq_to", "limit"} {
 			for _, raw := range []string{key + "=0", key + "=-1", key + "=x"} {
 				refusals[raw] = " " + key + ":malformed"
 			}
 			refusals[key+"=1&"+key+"=2"] = " " + key + ":duplicate"
 		}
-		for _, raw := range []string{"oldest_first=TRUE", "oldest_first=1", "oldest_first="} {
-			refusals[raw] = " oldest_first:malformed"
+		for _, raw := range []string{"sort=SEQ", "sort=at", "sort=-seq,seq"} {
+			refusals[raw] = " sort:enum"
 		}
-		refusals["oldest_first=true&oldest_first=true"] = " oldest_first:duplicate"
+		refusals["sort=seq&sort=seq"] = " sort:duplicate"
+		for _, gone := range []string{"kinds=signed_in", "after=1", "before=1", "oldest_first=true"} {
+			name, _, _ := strings.Cut(gone, "=")
+			refusals[gone] = " " + name + ":unknown"
+		}
+		refusals["seq_from=9&seq_to=8"] = account.ReasonLogRange + " "
 		for raw, want := range refusals {
 			if got := e.requireRefused(t, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, raw, root)), access.CodeBadQuery); got.Reason+" "+fieldsText(got) != want {
 				t.Errorf("%s: %q, want %q", raw, got.Reason+" "+fieldsText(got), want)
@@ -716,16 +721,16 @@ func TestSecurityLogKindsRepeated(t *testing.T) {
 	e.appendApp(t, account.As(rootP), account.AppEntry{Kind: "app.one"})
 	e.appendApp(t, account.As(rootP), account.AppEntry{Kind: "app.two"})
 	e.appendApp(t, account.As(rootP), account.AppEntry{Kind: "app.three"})
-	page := decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "kinds=app.one&kinds=app.three", root)), http.StatusOK)
+	page := decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "kind=app.one&kind=app.three", root)), http.StatusOK)
 	var kinds []string
 	for _, v := range page.Entries {
 		kinds = append(kinds, v.Kind)
 	}
 	if !slices.Equal(kinds, []string{"app.three", "app.one"}) {
-		t.Errorf("kinds=app.one&kinds=app.three answered %v, want [app.three app.one]", kinds)
+		t.Errorf("kind=app.one&kind=app.three answered %v, want [app.three app.one]", kinds)
 	}
 	for raw, want := range map[string]string{
-		"kinds=app.one,app.three": account.ReasonLogKind + " kinds[0]:enum",
+		"kind=app.one,app.three": account.ReasonLogKind + " kind[0]:enum",
 		"limit=1&limit=2":         " limit:duplicate",
 	} {
 		if got := e.requireRefused(t, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, raw, root)), access.CodeBadQuery); got.Reason+" "+fieldsText(got) != want {
