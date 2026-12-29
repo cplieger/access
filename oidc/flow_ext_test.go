@@ -623,8 +623,8 @@ func flowReauthentication(t *testing.T) {
 				}
 				wantFlow(t, f.flow, req)
 				q := idp.Authorizations()[0]
-				if q.Get("max_age") != "60" || q.Get("prompt") != "login" {
-					t.Errorf("authorize request %v, want max_age=60 and prompt=login", q)
+				if q.Get("max_age") != "600" || q.Get("prompt") != "login" {
+					t.Errorf("authorize request %v, want max_age=600 and prompt=login", q)
 				}
 			})
 			for name, opts := range map[string]accesstest.IdPOptions{
@@ -1843,8 +1843,8 @@ func TestBeginConfirm(t *testing.T) {
 			t.Errorf("claims %+v, want the subject %q with its auth_time", f.claims, confirm.Subject)
 		}
 		q := idp.Authorizations()[0]
-		if q.Get("max_age") != "60" || q.Get("prompt") != "login" {
-			t.Errorf("authorize request %v, want max_age=60 and prompt=login", q)
+		if q.Get("max_age") != "600" || q.Get("prompt") != "login" {
+			t.Errorf("authorize request %v, want max_age=600 and prompt=login", q)
 		}
 	})
 	t.Run("longest_subject", func(t *testing.T) {

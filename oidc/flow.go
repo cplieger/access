@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -103,15 +104,15 @@ const (
 	maxCookieBytes = 4096
 )
 
-// forcedMaxAge is the max_age, in seconds, of a flow that needs a new sign-in,
-// which prompt=login asks for. It makes auth_time required (OpenID Connect
-// Core 1.0 §2), and complete refuses one from before the flow. It is not 0:
-// Authelia 4.39 up to 4.39.28 takes 0 for a sign-in that is never new enough and
-// asks for the password for ever
-// (https://github.com/authelia/authelia/pull/13828). Nor is it a second or two:
-// authentik asks its question again on the way back from the login, and a slow
-// one would start over.
-const forcedMaxAge = "60"
+// forcedMaxAge is the max_age of a flow that needs a new sign-in, which
+// prompt=login asks for. It makes auth_time required (OpenID Connect Core 1.0
+// §2), and checkIDToken refuses one from before the second the flow began. It is
+// not 0: Authelia 4.39.0 to 4.39.28 finds no sign-in new enough for 0 and asks
+// for the password for ever
+// (https://github.com/authelia/authelia/pull/13828). It is as long as the flow
+// lives, since authentik compares it once more on the way back from its login,
+// and whoever comes back in time must not start over.
+var forcedMaxAge = strconv.Itoa(int(flowLifetime / time.Second))
 
 // begin seals req into the flow cookie, session.Derive("oidc", Lax) under its
 // secure name, and answers the authorization URL, with prompt=login and
