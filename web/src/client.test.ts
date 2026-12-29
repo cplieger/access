@@ -477,7 +477,7 @@ describe("queries", () => {
 
   it("adminSecurityLog gives a refused filter's log_kind reason as an AuthReason", async () => {
     const body = { code: "bad_query", error: "x", reason: "log_kind" };
-    const result = await stub(400, body).client.adminSecurityLog({ kind: ["a.b", ""] });
+    const result = await stub(400, body).client.adminSecurityLog({ kind: ["a.b,"] });
     expect(result.ok).toBe(false);
     if (!result.ok) {
       const reason = authReason(result);
