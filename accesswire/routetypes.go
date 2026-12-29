@@ -1,9 +1,7 @@
 package accesswire
 
 import (
-	"errors"
 	"reflect"
-	"slices"
 
 	"github.com/cplieger/access/accesshttp"
 	"github.com/cplieger/access/account"
@@ -38,20 +36,10 @@ type eventKind string
 
 func (eventKind) Bytes() (lo, hi int) { return 1, 128 }
 
-// logOrder is an order of the security log: the newest first, or the oldest.
+// logOrder is an order of the security log, "-seq" or "seq".
 type logOrder string
 
-func (logOrder) Values() []string { return []string{"-seq", "seq"} }
-
-// UnmarshalText takes what the document lists. accesshttp reads the query
-// itself.
-func (o *logOrder) UnmarshalText(b []byte) error {
-	if !slices.Contains(o.Values(), string(b)) {
-		return errors.New("accesswire: no order of the security log")
-	}
-	*o = logOrder(b)
-	return nil
-}
+func (logOrder) Bytes() (lo, hi int) { return 3, 4 }
 
 type eventKinds []eventKind
 
