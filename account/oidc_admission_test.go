@@ -327,7 +327,7 @@ func TestSingleUserOIDCIdentity(t *testing.T) {
 				cb := f.sessionFlow(t, startLink, p)
 				var err error
 				if allowed {
-					_, _, err = linkOver(t, f.svc, localClient, cb)
+					_, err = linkOver(t, f.svc, localClient, cb)
 				} else {
 					_, err = f.complete(t, localClient, cb)
 				}

@@ -646,7 +646,7 @@ func TestTicketsEnd(t *testing.T) {
 		t.Parallel()
 		f, rig, u, p := dormant(t, account.SSOForLinked, false)
 		pr, _ := f.signedInVia(t, u, access.MethodPassword)
-		if _, _, err := linkOver(t, f.svc, localClient, rig.sessionFlow(t, f.svc, startLink, pr)); err != nil {
+		if _, err := linkOver(t, f.svc, localClient, rig.sessionFlow(t, f.svc, startLink, pr)); err != nil {
 			t.Fatalf("link = %v, want linked", err)
 		}
 		gone(t, f, p)

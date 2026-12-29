@@ -197,10 +197,11 @@ func heldLink(t testing.TB, s *account.Service, c account.Client, cb callback) *
 
 // linkOver is a whole link on s from c: its callback cb, then the person's yes
 // to the identity it held.
-func linkOver(t testing.TB, s *account.Service, c account.Client, cb callback) (account.Issued, account.Me, error) {
+func linkOver(t testing.TB, s *account.Service, c account.Client, cb callback) (account.Issued, error) {
 	t.Helper()
 	cookie := heldLink(t, s, c, cb)
-	return s.LinkPendingOIDC(t.Context(), presenting(c, cb.p), cb.p, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(s, cookie))
+	is, _, err := s.LinkPendingOIDC(t.Context(), presenting(c, cb.p), cb.p, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(s, cookie))
+	return is, err
 }
 
 // notLinked is the pending cookie cb's callback on s from c set, failing

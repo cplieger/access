@@ -88,7 +88,7 @@ func TestCheckedLookupsEverywhere(t *testing.T) {
 		ls.answerLink(f.rig.identity(), bobIdentity)
 		sess := liveSession(t, alice)
 		p, _ := f.principalOf(t, &sess)
-		if _, _, err := linkOver(t, f.svc, localClient, f.sessionFlow(t, startLink, p)); err != nil {
+		if _, err := linkOver(t, f.svc, localClient, f.sessionFlow(t, startLink, p)); err != nil {
 			t.Errorf("a link of a free identity the store answers with bob's = %v, want it linked", err)
 		}
 		if got := storedUser(t, f.mem, alice.ID).OIDC; got != f.rig.identity() {

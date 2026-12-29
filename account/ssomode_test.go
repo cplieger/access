@@ -990,7 +990,7 @@ func TestLinkUnderMode(t *testing.T) {
 	paths := map[string]func(t *testing.T, f *oidcFixture, u *access.User, sess access.Session) error{
 		"intent_link": func(t *testing.T, f *oidcFixture, _ *access.User, sess access.Session) error {
 			pr, _ := f.principalOf(t, &sess)
-			_, _, err := linkOver(t, f.svc, localClient, f.sessionFlow(t, startLink, pr))
+			_, err := linkOver(t, f.svc, localClient, f.sessionFlow(t, startLink, pr))
 			return err
 		},
 		"pending_link": func(t *testing.T, f *oidcFixture, _ *access.User, sess access.Session) error {
