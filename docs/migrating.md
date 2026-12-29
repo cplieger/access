@@ -87,7 +87,7 @@ Linking an account to the provider no longer happens on the way back. The page s
 
 A copied session cookie is noticed: a session gets another cookie about once an hour while somebody uses the page, and an old one that comes back later ends the session ([The cookie changes once an hour](configuration.md#the-cookie-changes-once-an-hour)).
 
-1. **Mount `authSessionRenew`.** The browser client calls it by itself after a `me()`.
+1. **Mount `authSessionRenew`.** The browser client calls it by itself after a `me()`. In `accesswire` put its row, `auth.session.renew`, into `Mount`, or your app stops at the start.
 2. **Add a sentence to your sign-in page** for a 401 with the reason `old_cookie`: "Your sign-in was used from two places, so it has ended. That also happens once when you add this app to the Dock of a Mac. If it was neither, change your password."
 3. **Let your streams connect again.** A held request now also ends about once an hour while somebody uses the page, with the cause `ErrHoldEnded` alone, as after a change of rights. An `EventSource` connects again by itself. Look at your WebSockets, and at a download that can take longer than an hour: hold it no longer than its first byte, or let it go on from where it was.
 4. **A store of your own:** `access.Session.RenewedAt`, `PreviousUntil`, `Renewal` and `PreviousRenewal` are new, and so is `SettleSession` ([rule 29](storage.md#the-contract-rules)).
@@ -96,7 +96,7 @@ A copied session cookie is noticed: a session gets another cookie about once an 
 
 A person changes what their API key may do without a new secret, and switches it off for a while ([Keys that manage people or keys](configuration.md#keys-that-manage-people-or-keys)).
 
-1. **Put it on the page of the keys.** `setKeyRights(id, {rights})`, `pauseKey(id)` and `resumeKey(id)` in the browser client, `authKeyRights`, `authKeyPause` and `authKeyResume` as routes. A `Policy` of your own decides a change of rights as `OpCreateOwnKey` and a resume as `OpRotateKey`. `KeyView.paused` says that a key was switched off, and `paused_above` that a key above it was.
+1. **Put it on the page of the keys.** `setKeyRights(id, {rights})`, `pauseKey(id)` and `resumeKey(id)` in the browser client, `authKeyRights`, `authKeyPause` and `authKeyResume` as routes. A `Policy` of your own decides a change of rights as `OpCreateOwnKey` and a resume as `OpRotateKey`. `KeyView.paused` says that a key was switched off, and `paused_above` that a key above it was. In `accesswire` the rows are `auth.apikeys.rights`, `auth.apikeys.pause` and `auth.apikeys.resume`: put each into `Mount` or `Skip`, or your app stops at the start.
 2. **Read `KeyStatePaused`** where your app asks `Service.KeyLive`. Keep what hangs on the key.
 3. **A store of your own:** `access.Key.Paused` and `PausedAbove` are new, `UpdateAPIKeyUse` writes both with the key's rights, and `TouchAPIKey` leaves a key alone that is off.
 
