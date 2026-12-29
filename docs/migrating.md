@@ -4,6 +4,11 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Small repairs of the log and the errors
+
+1. **An event for a refused sign-in no longer repeats a name that is nobody's.** `access.AuditEvent.Username` is an account's name or `""`, and `UserID` is now set beside it. The new `UnknownName` stands for any other typed name ([Audit](configuration.md#http-handlers)). Write both to your log.
+2. **Two errors no longer repeat the value they refuse:** `webauthn.ValidateRPID`, and the `account.RulesError` for a right your app does not have. Name the value yourself where you show the error beside its field.
+
 ## Groups and names that a provider gives only when asked
 
 access now asks the provider's UserInfo endpoint for the groups a rule reads and for a name, when the ID token leaves them out ([What UserInfo adds](oidc.md#what-userinfo-adds)). Authelia works without a claims policy.

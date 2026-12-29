@@ -56,6 +56,7 @@ type accountAPI interface {
 	EndPendingOIDC(w http.ResponseWriter)
 	LinkPendingOIDC(ctx context.Context, c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, attempt account.PendingAttempt) (account.Issued, account.Me, error)
 	UnlinkOIDC(ctx context.Context, p access.Principal) error
+	NamePrint(username string) string
 	CreatePendingOIDC(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, attempt account.PendingAttempt, username string) (account.SignedIn, error)
 	LinkPendingOIDCByAdmin(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, attempt account.PendingAttempt, username string, secret access.Secret) (account.SignedIn, error)
 	AcceptInviteOIDCBegin(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, token access.Secret) (string, error)

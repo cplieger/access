@@ -25,7 +25,8 @@ var ErrIllegalRPID = errors.New("access/webauthn: illegal relying-party ID")
 // Its labels hold 1 to 63 letters, digits and hyphens, none at a label's ends
 // and none in both its third and fourth places unless it starts with "xn--"
 // (UTS #46 §4.1); the last label is not a number (WHATWG URL §3.5), and a
-// single label is legal only as localhost. A refusal matches [ErrIllegalRPID].
+// single label is legal only as localhost. A refusal matches [ErrIllegalRPID] and
+// never repeats id, which may be a whole address with a password in it.
 func ValidateRPID(id string) error {
 	lower := strings.ToLower(id)
 	reason := rpidReason(lower)
@@ -35,7 +36,7 @@ func ValidateRPID(id string) error {
 		reason = fmt.Sprintf("the value must be spelled in lowercase, as %q", lower)
 	}
 	if reason != "" {
-		return fmt.Errorf("%w %q: %s", ErrIllegalRPID, id, reason)
+		return fmt.Errorf("%w of %d bytes: %s", ErrIllegalRPID, len(id), reason)
 	}
 	return nil
 }
@@ -57,13 +58,13 @@ func rpidReason(id string) string {
 		return fmt.Sprintf("the value is longer than %d bytes", maxRPIDBytes)
 	}
 	labels := strings.Split(id, ".")
-	for _, label := range labels {
+	for i, label := range labels {
 		if reason := labelReason(label); reason != "" {
-			return reason
+			return fmt.Sprintf("label %d of the value %s", i+1, reason)
 		}
 	}
 	if last := labels[len(labels)-1]; isNumber(last) {
-		return fmt.Sprintf("the last label %q is a number, which a browser reads as an IPv4 address", last)
+		return "the last label is a number, so a browser reads the value as an IPv4 address"
 	}
 	if len(labels) == 1 && id != localhost {
 		return "a single label is a relying-party ID only as localhost"
@@ -71,21 +72,22 @@ func rpidReason(id string) string {
 	return ""
 }
 
-// labelReason returns why label is not an LDH label of a valid domain, or "".
+// labelReason returns why label is not an LDH label of a valid domain, as the
+// rest of a sentence about it, or "".
 func labelReason(label string) string {
 	switch {
 	case label == "":
-		return "the value has an empty label"
+		return "is empty"
 	case len(label) > maxLabelBytes:
-		return fmt.Sprintf("the label %q is longer than %d bytes", label, maxLabelBytes)
+		return fmt.Sprintf("is longer than %d bytes", maxLabelBytes)
 	case label[0] == '-' || label[len(label)-1] == '-':
-		return fmt.Sprintf("the label %q starts or ends with a hyphen", label)
+		return "starts or ends with a hyphen"
 	case len(label) >= 4 && label[2:4] == "--" && !strings.HasPrefix(label, "xn--"):
-		return fmt.Sprintf("the label %q has hyphens in its third and fourth places", label)
+		return "has hyphens in its third and fourth places"
 	}
 	for i := range len(label) {
 		if c := label[i]; (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
-			return fmt.Sprintf("the label %q holds %q, which is not a letter, digit or hyphen", label, label[i:i+1])
+			return "holds a character that is not a letter, digit or hyphen"
 		}
 	}
 	return ""

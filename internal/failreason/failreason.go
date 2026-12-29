@@ -65,3 +65,28 @@ func Of(err error) string {
 	}
 	return ""
 }
+
+type about struct {
+	err    error
+	userID int64
+}
+
+func (a *about) Error() string { return a.err.Error() }
+func (a *about) Unwrap() error { return a.err }
+
+// About returns err carrying the user a refused sign-in named, as Wrap carries
+// a reason: err itself when it is nil, or userID 0.
+func About(err error, userID int64) error {
+	if err == nil || userID == 0 {
+		return err
+	}
+	return &about{err: err, userID: userID}
+}
+
+// User returns the user err carries, or 0 for none.
+func User(err error) int64 {
+	if a, ok := errors.AsType[*about](err); ok {
+		return a.userID
+	}
+	return 0
+}

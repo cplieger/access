@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
 )
 
@@ -109,7 +110,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 			anonymous.Release()
 		}
 	}()
-	return s.signIn(ctx, r, c, &sessionOp{
+	res, err := s.signIn(ctx, r, c, &sessionOp{
 		method: access.MethodPassword,
 		gate: admission{
 			refusals: func() error {
@@ -165,4 +166,22 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 			j.addReenabled(reenabled, a.ref, at, actor)
 		},
 	})
+	return res, failreason.About(err, userID)
+}
+
+// namePrintLength is the hex digits of a NamePrint: enough to tell the names
+// tried in one log apart.
+const namePrintLength = 16
+
+// NamePrint stands for username in a log line where no account has it, or
+// nobody looked, since the name field is where people type their password by
+// mistake. It is keyed with Config.FailureKey, so it is the same for each try of
+// one name in this store and tells nothing about it, and "" for a name
+// access.NormalizeUsername refuses.
+func (s *Service) NamePrint(username string) string {
+	canonical, err := access.NormalizeUsername(username)
+	if err != nil {
+		return ""
+	}
+	return failureName(s.failureMAC(), 0, canonical)[:namePrintLength]
 }

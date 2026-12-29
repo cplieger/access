@@ -4,13 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"strconv"
 	"strings"
 	"testing"
 )
 
 // checkRPID asserts ValidateRPID's verdict on id, and that a refusal matches
-// ErrIllegalRPID and names the value.
+// ErrIllegalRPID and does not repeat the value, which may hold a password.
 func checkRPID(t *testing.T, id string, valid bool) {
 	t.Helper()
 	err := ValidateRPID(id)
@@ -23,8 +22,8 @@ func checkRPID(t *testing.T, id string, valid bool) {
 	if !errors.Is(err, ErrIllegalRPID) {
 		t.Fatalf("ValidateRPID(%q) = %v, want an error matching ErrIllegalRPID", id, err)
 	}
-	if !strings.Contains(err.Error(), strconv.Quote(id)) {
-		t.Errorf("ValidateRPID(%q) = %q, want it to name the value", id, err)
+	if id != "" && strings.Contains(err.Error(), id) {
+		t.Errorf("ValidateRPID(%q) = %q, want it not to repeat the value", id, err)
 	}
 }
 
@@ -111,6 +110,7 @@ func TestValidateRPID_WHATWG_URL_3_4(t *testing.T) {
 		{name: "a query", id: "example.com?q"},
 		{name: "a fragment", id: "example.com#f"},
 		{name: "user information", id: "user@example.com"},
+		{name: "an address with a password", id: "https://admin:hunter2@example.com/"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
