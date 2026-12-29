@@ -79,6 +79,9 @@ func TestEveryPresentedCredentialRefusalAudited(t *testing.T) {
 			continue
 		}
 		for _, cred := range presented {
+			if rt.Class == ClassKey && cred.name == "key_without_right" {
+				continue // any key passes there
+			}
 			t.Run(rt.Name+"/"+cred.name, func(t *testing.T) {
 				r := requestFor(rt, censusPathValue(t, rt), censusBody(t, rt))
 				cred.send(r)

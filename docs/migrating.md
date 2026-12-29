@@ -4,6 +4,11 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## An API key can ask about itself
+
+1. **`GET {Prefix}/apikeys/self`** (`authKeySelf`, `account.Service.KeySelf`) answers an API key its own entry: what it may do and when it ends ([What a key can ask about itself](configuration.md#what-a-key-can-ask-about-itself)). Mount it, or leave it out with `Handler.Without("authKeySelf")`.
+2. **A switch over `accesshttp.Class` gets one more case,** `ClassKey` (`"key"`): an API key alone, whatever it may do. In `accesswire` it is `httpwire.Key` without a scope.
+
 ## Who made or invited whom, and what a deletion takes with it
 
 Every account now keeps the whole way it came, so an admin can delete somebody together with whoever they invited ([Who made or invited whom](identity.md#who-made-or-invited-whom)).

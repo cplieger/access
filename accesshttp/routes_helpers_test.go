@@ -386,6 +386,11 @@ func (v vanishing) ResumeAPIKey(ctx context.Context, p access.Principal, id int6
 	return v.accountAPI.ResumeAPIKey(ctx, p, id)
 }
 
+func (v vanishing) KeySelf(ctx context.Context, p access.Principal) (access.Key, error) {
+	v.drop(ctx, p)
+	return v.accountAPI.KeySelf(ctx, p)
+}
+
 func (v vanishing) RevokeAPIKey(ctx context.Context, p access.Principal, id int64) error {
 	v.drop(ctx, p)
 	return v.accountAPI.RevokeAPIKey(ctx, p, id)

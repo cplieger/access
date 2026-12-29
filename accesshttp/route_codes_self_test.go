@@ -621,6 +621,16 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{"authKeys", access.CodeAccountsUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
 		return e.post(t, "authKeys", "", e.aliceSession(t))
 	})
+	self := func(t *testing.T, e *env) *http.Request {
+		e.rootSession(t)
+		k := e.mintKey(t, "root@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
+		return withBearer(e.at(t, "authKeySelf", "", ""), k.Plaintext)
+	}
+	out[scenarioKey{"authKeySelf", access.CodeAccountsUnavailable}] = closing(envOptions{}, self)
+	out[scenarioKey{"authKeySelf", access.CodeNotFound}] = scenario{opts: vanishes, arrange: self}
+	out[scenarioKey{"authKeySelf", access.CodeKeyRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		return e.post(t, "authKeySelf", "", e.aliceSession(t))
+	}}
 	// A key acting on its own keys meets the Policy's
 	// create_own_key, which a session never asks.
 	refused := envOptions{edit: refuse(account.OpCreateOwnKey)}

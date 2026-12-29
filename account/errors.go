@@ -32,6 +32,8 @@ var (
 	// ErrNoChange is an UpdateUser with no field set, or a DeleteUsers of
 	// nobody.
 	ErrNoChange = errors.New("account: no change requested")
+	// ErrKeyRequired is a KeySelf by anybody but an API key.
+	ErrKeyRequired = errors.New("account: this needs an API key")
 	// ErrTreeChanged is a DeleteUsers of a whole tree while somebody stands
 	// below it whom the call does not list. Nothing is deleted: read the users
 	// again and ask again.

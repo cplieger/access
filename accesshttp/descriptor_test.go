@@ -80,6 +80,7 @@ var wantClasses = map[string]struct {
 	"authSessionRenew":              {class: ClassSession},
 	"authSessionsRevokeOthers":      {class: ClassRecentAuth},
 	"authKeys":                      {class: ClassKeyRight, right: access.RightAPIKeys},
+	"authKeySelf":                   {class: ClassKey},
 	"authKeyCreate":                 {class: ClassRecentOrKeyRight, right: access.RightAPIKeys},
 	"authKeyRename":                 {class: ClassKeyRight, right: access.RightAPIKeys},
 	"authKeyRights":                 {class: ClassRecentAuth},
@@ -143,6 +144,7 @@ func TestCodesOrder(t *testing.T) {
 	refusals := map[Class][]errcode.Code{
 		ClassSession:          {access.CodePersonRequired},
 		ClassRecentAuth:       {access.CodePersonRequired, access.CodeRecentAuthRequired},
+		ClassKey:              {access.CodeKeyRequired},
 		ClassKeyRight:         {access.CodePersonRequired, access.CodeRightRequired},
 		ClassRecentOrKeyRight: {access.CodePersonRequired, access.CodeRecentAuthRequired, access.CodeRightRequired},
 	}

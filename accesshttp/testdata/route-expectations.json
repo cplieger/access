@@ -23,6 +23,7 @@
   {"name":"authKeyRevoke","class":"key_right","right":"api_keys","resend":"converging","person_only":false},
   {"name":"authKeyRights","class":"recent_auth","right":"","resend":"converging","person_only":true},
   {"name":"authKeyRotate","class":"recent_auth","right":"","resend":"replaces_secret","person_only":true},
+  {"name":"authKeySelf","class":"key","right":"","resend":"","person_only":false},
   {"name":"authKeys","class":"key_right","right":"api_keys","resend":"","person_only":false},
   {"name":"authLoginCode","class":"public","right":"","resend":"single_use","person_only":false},
   {"name":"authLoginPasskeyBegin","class":"public","right":"","resend":"converging","person_only":false},

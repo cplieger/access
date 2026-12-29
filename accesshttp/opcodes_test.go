@@ -549,6 +549,7 @@ var producerErrors = map[string]error{
 	modulePath + "/account.ErrOIDCIdentityTaken":         account.ErrOIDCIdentityTaken,
 	modulePath + "/account.ErrAlreadyLinked":             account.ErrAlreadyLinked,
 	modulePath + "/account.ErrTreeChanged":               account.ErrTreeChanged,
+	modulePath + "/account.ErrKeyRequired":               account.ErrKeyRequired,
 	modulePath + "/account.ErrDuplicateCredential":       account.ErrDuplicateCredential,
 	modulePath + "/account.ErrUnknownRight":              account.ErrUnknownRight,
 	modulePath + "/account.ErrPasskeysUnavailable":       account.ErrPasskeysUnavailable,

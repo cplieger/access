@@ -273,6 +273,7 @@ var routeFailureKinds = map[string]string{
 	"authSessionsRevokeOthers":     "authSessionsRevokeOthers.failure",
 	"authKeys":                     "authKeys.failure",
 	"authKeyCreate":                "authKeyCreate.failure",
+	"authKeySelf":                  "authKeySelf.failure",
 	"authKeyRename":                "authKeyRename.failure",
 	"authKeyRights":                "authKeyRights.failure",
 	"authKeyPause":                 "authKeyPause.failure",

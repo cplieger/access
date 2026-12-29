@@ -43,7 +43,7 @@ var (
 		"authKeyRevoke":         "revoking the caller's own key removes access",
 		"authKeyRename":         "a label is no authentication state",
 	}
-	keyReads = []string{"authKeys", "authAdminUsers", "authAdminSSOReadiness", "authAdminKeys", "authAdminTokens", "authAdminSecurityLog"}
+	keyReads = []string{"authKeys", "authKeySelf", "authAdminUsers", "authAdminSSOReadiness", "authAdminKeys", "authAdminTokens", "authAdminSecurityLog"}
 )
 
 // TestKeyRoutesClassified fails on a route a key can reach that the walk
@@ -53,7 +53,7 @@ func TestKeyRoutesClassified(t *testing.T) {
 	reachable := map[string]bool{}
 	for i := range specs {
 		s := &specs[i]
-		if s.right == "" {
+		if s.right == "" && s.class != ClassKey {
 			continue
 		}
 		reachable[s.name] = true

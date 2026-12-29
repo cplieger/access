@@ -229,6 +229,28 @@ func (s *Service) APIKeys(ctx context.Context, p access.Principal) ([]access.Key
 	return byID(keys), nil
 }
 
+// KeySelf is the stored key p was authenticated by, for a program that wants to
+// know what its key may do and when it ends; it needs no right. Any principal
+// but a built-in API key is ErrKeyRequired, and a key revoked since ErrNotFound.
+func (s *Service) KeySelf(ctx context.Context, p access.Principal) (access.Key, error) {
+	if _, err := s.beginOver(p.Secure); err != nil {
+		return access.Key{}, err
+	}
+	if !p.IsAPIKey() {
+		return access.Key{}, ErrKeyRequired
+	}
+	return read(ctx, s, func(tx Tx) (access.Key, error) {
+		key, found, err := tx.APIKeyByID(ctx, p.KeyID)
+		switch {
+		case err != nil:
+			return access.Key{}, err
+		case !found:
+			return access.Key{}, refuse(ErrNotFound)
+		}
+		return *key, nil
+	})
+}
+
 // admitOwnKeys admits p to its own user's keys: a full session, or a
 // built-in key with access.RightAPIKeys, else a *RightError.
 func (s *Service) admitOwnKeys(p access.Principal) error {

@@ -91,6 +91,7 @@ type accountAPI interface {
 	PauseAPIKey(ctx context.Context, p access.Principal, id int64) error
 	ResumeAPIKey(ctx context.Context, p access.Principal, id int64) error
 	RotateAPIKey(ctx context.Context, a account.Actor, id int64) (account.RotatedKey, error)
+	KeySelf(ctx context.Context, p access.Principal) (access.Key, error)
 	RevokeAPIKey(ctx context.Context, p access.Principal, id int64) error
 	Users(ctx context.Context, p access.Principal) ([]account.ListedUser, error)
 	CreateUser(ctx context.Context, a account.Actor, in account.NewUser) (*access.User, error)

@@ -40,10 +40,10 @@ func expectations(t testing.TB) map[string]expectation {
 }
 
 // admissionCodes are the answers of a route's admission: no credential, a
-// credential that is not a person's session, a key without the right, a
-// session past recent authentication.
+// credential that is not a person's session, one that is no API key, a key
+// without the right, a session past recent authentication.
 var admissionCodes = []errcode.Code{
-	access.CodeAuthRequired, access.CodePersonRequired, access.CodeRightRequired, access.CodeRecentAuthRequired,
+	access.CodeAuthRequired, access.CodePersonRequired, access.CodeKeyRequired, access.CodeRightRequired, access.CodeRecentAuthRequired,
 }
 
 // presented is one credential the matrix tries on every route.
@@ -65,13 +65,20 @@ func (p presented) String() string {
 // admitted, else the admission code the standard's rules 3.4 and 4.1 give
 // it. A person-only route admits only a person's session (rule 4.3): a
 // key, an owner's key with every right included, is refused, and the bypass,
-// which is nobody, on every route.
+// which is nobody, on every route. A route for API keys admits each of them,
+// whatever it may do, and nobody else.
 func admission(row expectation, p presented) errcode.Code {
 	if row.Class == string(accesshttp.ClassPublic) {
 		return ""
 	}
 	if p == anonymous {
 		return access.CodeAuthRequired
+	}
+	if row.Class == string(accesshttp.ClassKey) {
+		if p == everyRightKey || p == otherRightKey {
+			return ""
+		}
+		return access.CodeKeyRequired
 	}
 	if p == bypass {
 		return access.CodePersonRequired

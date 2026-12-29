@@ -342,6 +342,10 @@ func (s stubAccount) RotateAPIKey(ctx context.Context, a account.Actor, id int64
 	return stubbed(s, "RotateAPIKey", func() (account.RotatedKey, error) { return s.accountAPI.RotateAPIKey(ctx, a, id) })
 }
 
+func (s stubAccount) KeySelf(ctx context.Context, p access.Principal) (access.Key, error) {
+	return stubbed(s, "KeySelf", func() (access.Key, error) { return s.accountAPI.KeySelf(ctx, p) })
+}
+
 func (s stubAccount) RevokeAPIKey(ctx context.Context, p access.Principal, id int64) error {
 	return stubbedErr(s, "RevokeAPIKey", func() error { return s.accountAPI.RevokeAPIKey(ctx, p, id) })
 }

@@ -85,7 +85,7 @@ func (g *Guard) Routes(cfg RoutesConfig) (*httpwire.Adapter, error) {
 		ep := endpoint(d, cfg.Prefix)
 		if slices.Contains(rt.Codes, codeAccountMismatch) { // the caller is asked about
 			ep.Codes = append(ep.Codes, httpwire.CodeAccountMismatch)
-			if ep.Access.Class == httpwire.Scoped && !slices.Contains(ep.Codes, httpwire.CodeRateLimited) {
+			if slices.Contains(ep.Access.Schemes, SchemeKey) && !slices.Contains(ep.Codes, httpwire.CodeRateLimited) {
 				ep.Codes = append(ep.Codes, httpwire.CodeRateLimited)
 			}
 		}
@@ -244,6 +244,8 @@ func rowAccess(d *accesshttp.Descriptor) httpwire.Access {
 		return httpwire.Access{Class: httpwire.Public}
 	case accesshttp.ClassRecentAuth:
 		a.RecentAuth = httpwire.RecentStepUp
+	case accesshttp.ClassKey:
+		a.Class, a.Schemes = httpwire.Key, []string{SchemeKey}
 	case accesshttp.ClassRecentOrKeyRight:
 		a.RecentAuth = httpwire.RecentStepUp
 		fallthrough

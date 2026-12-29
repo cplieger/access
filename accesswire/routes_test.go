@@ -158,6 +158,7 @@ func TestRoutesAreRows(t *testing.T) {
 				"DELETE /api/auth/oidc/link":                 "auth.oidc.link.delete",
 				"POST /api/auth/apikeys":                     "auth.apikeys.create",
 				"POST /api/auth/apikeys/{id}/rotate":         "auth.apikeys.rotate",
+				"GET /api/auth/apikeys/self":                 "auth.apikeys.self",
 				"DELETE /api/auth/sessions/{id}":             "auth.sessions.delete",
 				"GET /.well-known/change-password":           "auth.well_known.change_password",
 				"POST /api/auth/oidc/pending/create-account": "auth.oidc.pending.create_account",
@@ -347,7 +348,7 @@ func TestRoutesStateWhatTheyAnswer(t *testing.T) {
 			t.Errorf("%s: ShownOnce is not %t", name, want)
 		}
 	}
-	for name, want := range map[string]bool{"auth.me": false, "auth.logout": false, "auth.users": true, "auth.login.password": true} {
+	for name, want := range map[string]bool{"auth.me": false, "auth.logout": false, "auth.users": true, "auth.apikeys.self": true, "auth.login.password": true} {
 		if got := slices.Contains(rows[name].Codes, httpwire.CodeRateLimited); got != want {
 			t.Errorf("%s lists rate_limited: %t, want %t", name, got, want)
 		}
@@ -470,9 +471,12 @@ func TestRoutesTryEveryVisitor(t *testing.T) {
 			continue
 		}
 		want := map[string]string{"none": "auth_required", "key invalid": "auth_key_invalid", "session gone": "auth_session_expired", "mixed": "auth_mixed_credentials", "plain": "auth_https_required"}
-		if ep.Access.Class == httpwire.Scoped {
+		switch ep.Access.Class {
+		case httpwire.Scoped:
 			want["key none"] = "auth_right_required"
-		} else {
+		case httpwire.Key:
+			want["admin older"] = "auth_key_required"
+		default:
 			want["key all"] = "person_required"
 		}
 		if ep.Access.RecentAuth != 0 {

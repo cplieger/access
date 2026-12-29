@@ -501,6 +501,10 @@ access names six rights that mean the same in every app and brings their labels,
 
 Give a right of its own to what is gone for good, and to what costs money or shows private things. Keep the rest together: a list of five to ten lines is one a person reads.
 
+### What a key can ask about itself
+
+A program asks `GET {Prefix}/apikeys/self` (`authKeySelf`, `Service.KeySelf`) what its API key may do and when it ends, so it can say so before a call fails. Any API key may ask, whatever it may do, and it reads its own entry only: the same `KeyView` the lists show, never a secret. `rights` names each of its rights, with `counts` false while its user does not have that right. `expires_at` says when it ends, and `previous_until` how long the old secret still works after a rotation. A signed-in person gets 403 `auth_key_required`, and lists their keys with `authKeys`. A paused, expired or revoked key gets 401 `auth_key_invalid`, as everywhere. The browser client has no method for this route, since a page signs in with a session.
+
 ### Keys that manage people or keys
 
 A key does only what was ticked for it when it was made, and only while its user has the same right. `users` and `api_keys` on a key let a program manage people or keys:
