@@ -184,15 +184,18 @@ func TestSetupChoiceMember(t *testing.T) {
 }
 
 // TestOwnerCodesOnDescriptors: the routes that may create the first owner
-// list the hook's codes and internal_error, and no other route does.
+// list the hook's codes and internal_error, that one for a hook without codes
+// too, and no other route does.
 func TestOwnerCodesOnDescriptors(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, withOwner(&testOwner{codes: ownerCodes}))
-	for _, rt := range e.h.Routes() {
-		owner := slices.Contains([]string{"authSetupPassword", "authPendingTOTPFinish", "authPendingPasskeyFinish"}, rt.Name)
-		for _, c := range []errcode.Code{"setup_busy", "setup_choice_invalid", access.CodeInternalError} {
-			if slices.Contains(rt.Codes, c) != owner {
-				t.Errorf("%s lists %s: %t, want %t", rt.Name, c, !owner, owner)
+	for _, codes := range [][]errcode.Code{ownerCodes, nil} {
+		e := newEnv(t, withOwner(&testOwner{codes: codes}))
+		for _, rt := range e.h.Routes() {
+			owner := slices.Contains([]string{"authSetupPassword", "authPendingTOTPFinish", "authPendingPasskeyFinish"}, rt.Name)
+			for _, c := range append([]errcode.Code{access.CodeInternalError}, codes...) {
+				if slices.Contains(rt.Codes, c) != owner {
+					t.Errorf("%s lists %s: %t, want %t", rt.Name, c, !owner, owner)
+				}
 			}
 		}
 	}
