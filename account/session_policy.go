@@ -131,7 +131,7 @@ type policyApply struct {
 
 // applyPolicyIn records the configured policy inside tx, read there: the owner
 // check, the policy and what is logged of them are of one save. A timeout lower
-// than the stored one deletes every session it expires and lowers every other
+// than the stored one, or the first policy, deletes every session it expires and lowers every other
 // one's idle cap above it, so no later raise lengthens a live session. Turning
 // RequireSecondFactor on also deletes every one-factor session, unless an
 // enabled owner lacks the break-glass path: then the rule stays as stored.
@@ -157,7 +157,7 @@ func (s *Service) applyPolicyIn(ctx context.Context, tx Tx, j *journal) (policyA
 	if set && prev == out.policy {
 		return out, nil
 	}
-	if turnsOn || out.policy.Timeouts.Idle < prev.Timeouts.Idle || out.policy.Timeouts.TrustedIdle < prev.Timeouts.TrustedIdle {
+	if turnsOn || !set || out.policy.Timeouts.Idle < prev.Timeouts.Idle || out.policy.Timeouts.TrustedIdle < prev.Timeouts.TrustedIdle {
 		expired, err := s.capSessions(ctx, tx, j, out.policy.Timeouts, turnsOn)
 		if err != nil {
 			return policyApply{}, err
