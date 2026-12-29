@@ -31,6 +31,7 @@ func TestFirstSetupSavesItsName(t *testing.T) {
 		"a_proxy_hides_the_name":   {opened{home, "app:8080"}, ""},
 		"a_proxy_hides_the_port":   {opened{home + ":8443", "notes.example.org"}, ""},
 		"the_browser_says_nothing": {opened{"", "notes.example.org"}, ""},
+		"not_over_https":           {opened{"http://notes.example.org", "notes.example.org"}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := setUp(t, tc.from)

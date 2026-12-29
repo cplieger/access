@@ -2,6 +2,7 @@ package signin_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -123,7 +124,8 @@ func (w *world) setUpFrom(t *testing.T, from opened) {
 }
 
 func (*world) client(from opened) account.Client {
-	host, _ := access.ParseOrigin("https://" + from.host)
+	scheme, _, _ := strings.Cut(cmp.Or(from.browser, home), "://")
+	host, _ := access.ParseOrigin(scheme + "://" + from.host)
 	page, _ := access.ParseOrigin(from.browser)
 	return account.Client{Host: from.host, Origin: host, OriginHeader: page, Secure: true}
 }
