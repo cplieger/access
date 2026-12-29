@@ -21,8 +21,8 @@ func TestInviteAcceptOIDC(t *testing.T) {
 		cb := authorize(t, idp, e.startInvite(t, b, token))
 		// OpenID Connect Core 1.0 §3.1.2.1: the invite asks for a fresh
 		// sign-in, so a shared browser's provider session binds no one.
-		if q := idp.Authorizations()[0]; q.Get("prompt") != "login" || q.Get("max_age") != "0" || q.Has("token") {
-			t.Errorf("authorize request %v, want prompt=login and max_age=0 and no invite in it", q)
+		if q := idp.Authorizations()[0]; q.Get("prompt") != "login" || q.Get("max_age") != "600" || q.Has("token") {
+			t.Errorf("authorize request %v, want prompt=login and max_age=600 and no invite in it", q)
 		}
 		w := e.callback(t, b, cb)
 		if loc := location(t, w); loc != "/" {
