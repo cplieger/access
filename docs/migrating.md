@@ -4,6 +4,14 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Settings for the address and for how long somebody stays signed in
+
+Nothing breaks here. The new package `accesswire/signin` is a page "Sign-in" for your settings: it keeps the app's address and the times of a stay, answers the page's calls for an owner alone, and gives `account` and `access` what follows. [The settings of the sign-in](signin-settings.md) shows how to add it.
+
+1. **Take your own settings for these things out** when you add it: the public address, the origins of passkeys, the list of hosts, and the times of a session. They are not carried over. The first setup saves the name it was opened by, and an owner saves it later from a page that was opened by it.
+2. **`account.Client.OriginHeader`** is new: the request's own `Origin` header. `accesshttp` sets it. An app that builds an `account.Client` itself sets it too, or its first setup saves no address.
+3. **`accessadmin` has a sixth command,** `set-address`. Set `accessadmin.Config.SetAddress` for it. Without that it answers `no_address_setting`.
+
 ## No code for old stores is left
 
 Accounts start empty with this release ([Who made or invited whom, and what a deletion takes with it](#who-made-or-invited-whom-and-what-a-deletion-takes-with-it)), so what carried an older store over is gone.

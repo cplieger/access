@@ -23,6 +23,11 @@ type Config struct {
 	// Accounts answers the account service, or nil while the accounts are not
 	// open. It is asked at each command.
 	Accounts func() *account.Service
+	// SetAddress saves the address people open the app by, empty for none, and
+	// answers what that takes from them: accesswire/signin's Set.SetAddress. A
+	// text that is no address is an errcode.FieldErrors. Nil is an app whose
+	// address is no setting of its own.
+	SetAddress func(ctx context.Context, address string) (account.RulesImpact, error)
 	// Logger receives one line per command; nil is slog.Default().
 	Logger *slog.Logger
 	// Program is the program's name in the texts, as [Command.Program].
@@ -119,6 +124,7 @@ func write(w http.ResponseWriter, status int, a *answer) {
 var (
 	errNotOpen    = errors.New("accessadmin: the accounts are not open")
 	errSetUpFirst = errors.New("accessadmin: nobody has set the app up")
+	errNoAddress  = errors.New("accessadmin: Config.SetAddress is nil")
 )
 
 func (h *handler) run(ctx context.Context, req *request) (done, error) {
@@ -130,6 +136,9 @@ func (h *handler) run(ctx context.Context, req *request) (done, error) {
 	if req.Verb == setupToken {
 		token, err := s.IssueSetupToken(ctx, host, 0)
 		return done{secret: token, say: "Type this code on the first page of the app. It works for one day, and every earlier code has ended."}, err
+	}
+	if req.Verb == setAddress {
+		return h.move(ctx, req.Address)
 	}
 	u, err := s.FindUser(ctx, host, req.User)
 	if err != nil {
@@ -156,6 +165,25 @@ func (h *handler) run(ctx context.Context, req *request) (done, error) {
 	}
 	d.secret, d.say = iss.Password, issued(u, &iss, req)
 	return d, err
+}
+
+// move saves the app's address and says what it took from people.
+func (h *handler) move(ctx context.Context, to string) (done, error) {
+	if h.cfg.SetAddress == nil {
+		return done{}, errNoAddress
+	}
+	say := "The app's address is " + to + " now. Open it there."
+	if to == noAddress {
+		to, say = "", "The app has no address now. Open it by its number in your network."
+	}
+	takes, err := h.cfg.SetAddress(ctx, to)
+	if takes.Passkeys > 0 {
+		say += fmt.Sprintf(" Passkeys that belong to the old address and do not work any more: %d.", takes.Passkeys)
+	}
+	if takes.LockedOut > 0 {
+		say += fmt.Sprintf(" People who have no way to sign in left: %d. Give each of them a temporary password.", takes.LockedOut)
+	}
+	return done{say: say + " An address it had before is still one of the names the app answers to."}, err
 }
 
 // issued says what to do with a temporary password.

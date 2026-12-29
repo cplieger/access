@@ -1,0 +1,99 @@
+# The settings of the sign-in
+
+The package `accesswire/signin` gives your app a page "Sign-in" in its settings: the address people open the app by, and how long somebody stays signed in. It keeps the values, answers the calls of the page, and tells `account` and `access` what follows from them. It is for an app that keeps its accounts with [`accessdb`](storage.md) and serves an [httpwire](accesswire.md) table.
+
+## What a person does
+
+Somebody sets your app up at `https://notes.example.org`. That name is saved as the app's address together with their account, and they type nothing. Passkeys belong to it from then on.
+
+Months later the app moves to `https://pages.example.net`. An owner adds the new name to the other names the app answers to, opens the app there, and presses "Make this the app's address". The page says first how many passkeys stop. The old name still works, until an owner removes it.
+
+An app that was set up at home by a number has no address. It works with a password and an authenticator app, and has no passkeys until it gets one.
+
+## Add it to your app
+
+```go
+set, err := signin.New(signin.Config{
+	App: "notes", Title: "Notes", ReadRight: "settings",
+	Rules: account.Rules{KeyPrefix: "notes_"}, // what your app decides by itself
+	Named: func(a signin.Address) { /* the names for your certificate and your list of hosts */ },
+})
+// The settings lie in the file of the accounts: one save writes both.
+file := sqlitestore.File{Name: "app", Parts: []sqlitestore.Part{accessdb.Part(), set.Part()}}
+
+// Once the file is open, and before account.New:
+stop, err := set.Open(ctx, db)
+defer stop()
+
+authn, err := access.New(account.AuthStore(store), access.Config{TimeoutSource: set.Timeouts})
+accounts, err := account.New(ctx, account.Config{
+	Store: store, Authenticator: authn,
+	Rules:      set.Rules,
+	FirstOwner: set.FirstOwner(), // saves the address with the first owner
+	// ...
+})
+
+adapter, err := set.Adapter(accounts) // for the Adapters of your table
+```
+
+- **`Rules`** in the configuration is what your app decides by itself. Leave `HTTPSOrigin`, `Origins` and `Passkeys` empty: they follow from the address.
+- **`Named`** gets the names when the settings are read first and after each change of them, before anything goes by them. Give them to [`httpserver.NewAuthorities`](https://github.com/cplieger/go/tree/main/httpserver), the address as the public URL and the rest as aliases.
+- **`Sections` and `Rows`** take what else belongs onto that page and to this installation, such as your trusted proxies. An owner alone saves them too.
+- **Mount the rows** of the adapter that your page uses. Their names begin with `signin.`.
+
+A file that you close and open again needs `stop` in between and `Open` afterwards.
+
+## The calls
+
+| Call | Address | What it does |
+| --- | --- | --- |
+| `signin.address.get`, `signin.stay.get` | `GET /signin/address`, `GET /signin/stay` | The values, and the tag for the next save. For sessions and API keys with `ReadRight` |
+| `signin.address.save`, `signin.stay.save` | `PUT /signin/address`, `PUT /signin/stay` | Saves them. For an owner's session after a recent full sign-in |
+| `signin.address.save.check`, `signin.stay.save.check` | `POST /signin/address/check`, `POST /signin/stay/check` | What a save would refuse, and what it warns of |
+
+The other calls of a set, such as its history, are those of [`settingsapi`](https://github.com/cplieger/go/tree/main/storewire).
+
+```json
+{ "value": { "address": "https://notes.example.org", "aliases": ["https://notes.home.example"] } }
+```
+
+```json
+{ "value": { "trusted_days": 7, "other_minutes": 30 } }
+```
+
+`address` is empty or an `https` origin as a browser writes it, with a name that has a dot. A number, `localhost` and a single word are no address. `aliases` are up to 32 other names. `trusted_days` counts for a device that somebody called trusted at the sign-in, and `other_minutes` for any other, both since the last use.
+
+## What a save of the address refuses
+
+An address is saved only from the page it names. The browser of an owner has just opened the app by it, so it is reached, it is this app, and it has no typing mistake.
+
+| Code at the field | When | What helps |
+| --- | --- | --- |
+| `address_opened_elsewhere` | The page was opened by another name | Open the app by the new one and save there |
+| `address_hidden_by_proxy` | The browser has the name, and the app was called by another | The proxy has to pass on the `Host` header, with its port. nginx does not do that by itself |
+| `address_needs_number` | The address is taken away on a page that was opened by a name | Open the app by its number at home |
+| `address_old_name_missing` | The old address is not among the other names | Keep it there, and remove it with a later save |
+| `address_shuts_this_page` | The app would no longer answer to the name this page was opened by | Keep that name, or remove it from another one |
+
+A save warns with `address_passkeys_stop` when passkeys stop working, and with `address_people_locked_out` when somebody has no other way in.
+
+## From the server
+
+A home whose router cannot reach its own public name never opens the app by its address. The command `set-address` saves it there ([Commands on the server](server-commands.md)):
+
+```go
+accessadmin.Config{
+	SetAddress: func(ctx context.Context, address string) (account.RulesImpact, error) {
+		return set.SetAddress(ctx, accounts, address)
+	},
+	// ...
+}
+```
+
+## Backups
+
+Address and times belong to the installation. A backup that is restored, or a file that is imported, changes neither. What it says is in `offered` of the call that reads the section, and counts once an owner saves it.
+
+## When the settings cannot be read
+
+Nobody can sign in then, and nobody is signed out: the times that were read last stay in force. The set reads again every second and logs each attempt that fails, with the kind of error alone.

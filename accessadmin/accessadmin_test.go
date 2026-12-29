@@ -22,6 +22,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/ownersock"
 )
 
@@ -34,6 +35,7 @@ type host struct {
 	authn    *access.Authenticator
 	socket   string
 	logs     *logs
+	address  func(ctx context.Context, to string) (account.RulesImpact, error)
 	open     bool // the accounts are open
 }
 
@@ -74,7 +76,7 @@ func newHost(t *testing.T) *host {
 			return h.accounts
 		}
 		return nil
-	}}))
+	}, SetAddress: func(ctx context.Context, to string) (account.RulesImpact, error) { return h.address(ctx, to) }}))
 	h.socket = filepath.Join(t.TempDir(), "admin", "s")
 	ln, err := ownersock.Listen(ownersock.Config{Path: h.socket, Logger: logger})
 	if err != nil {
@@ -301,6 +303,32 @@ func TestSomebodySwitchedOff(t *testing.T) {
 	}
 }
 
+// TestAnotherAddress says what stopped, and what an address is.
+func TestAnotherAddress(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	var saved []string
+	h.address = func(_ context.Context, to string) (account.RulesImpact, error) {
+		if to == "notes" {
+			return account.RulesImpact{}, errcode.FieldErrors{{Path: "address", Code: errcode.FieldPattern}}
+		}
+		saved = append(saved, to)
+		return account.RulesImpact{Passkeys: 3, LockedOut: 1}, nil
+	}
+	if code, out, say := h.run(t, "set-address", "https://notes.example.org"); code != 0 || out != "" || !strings.Contains(say, "https://notes.example.org now") || !strings.Contains(say, "any more: 3.") || !strings.Contains(say, "left: 1.") {
+		t.Errorf("set-address = %d, %q, %q", code, out, say)
+	}
+	if code, _, say := h.run(t, "set-address", "none"); code != 0 || !strings.Contains(say, "no address now") {
+		t.Errorf("set-address none = %d, %q", code, say)
+	}
+	if code, _, say := h.run(t, "set-address", "notes"); code != 1 || !strings.Contains(say, "(address_invalid)") {
+		t.Errorf("set-address notes = %d, %q", code, say)
+	}
+	if want := []string{"https://notes.example.org", ""}; !slices.Equal(saved, want) {
+		t.Errorf("saved %q, want %q", saved, want)
+	}
+}
+
 type fullDisk struct{}
 
 func (fullDisk) Write([]byte) (int, error) { return 0, errors.New("no space left on device") }
@@ -326,6 +354,7 @@ func TestCommandLine(t *testing.T) {
 		"none": nil, "an_unknown_one": {"make-tea"}, "no_user": {"temporary-password"}, "two_users": {"temporary-password", "a", "b"},
 		"a_user_too_many": {"setup-token", "a"}, "a_flag_of_another": {"reset-second-factor", "a", "--keep-keys"},
 		"a_flag_without_value": {"create-key", "--label"}, "a_secret_in_a_flag": {"temporary-password", "a", "--password=hunter2"},
+		"no_address": {"set-address"}, "two_addresses": {"set-address", "https://a.example", "https://b.example"},
 		"nobody_behind_the_mark": {"temporary-password", "--"}, "an_unknown_flag": {"create-key", "--rights", "view"},
 	} {
 		var stdout, stderr bytes.Buffer
