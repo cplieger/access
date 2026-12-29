@@ -257,7 +257,7 @@ func previewOwner(a Actor, users []access.User) *access.User {
 // journals EventSSOModeChanged and, once committed, drops the dormant
 // users' pending sign-ins. The mode already set writes nothing.
 func (s *Service) ApplySSO(ctx context.Context, a Actor, mode SSOMode) error {
-	if _, err := s.beginSSO(a, mode); err != nil {
+	if err := s.beginSSO(a, mode); err != nil {
 		return err
 	}
 	var dormant []int64
@@ -304,29 +304,26 @@ func (s *Service) ApplySSO(ctx context.Context, a Actor, mode SSOMode) error {
 // beginSSO is the checks of every mode operation before any store read:
 // the Service and its Rules, single sign-on wired, a known mode, and the
 // actor.
-func (s *Service) beginSSO(a Actor, mode SSOMode) (opRules, error) {
+func (s *Service) beginSSO(a Actor, mode SSOMode) error {
 	r, err := s.begin()
 	switch {
 	case err != nil:
-		return opRules{}, err
+		return err
 	case !wiring.OIDCWired(r.OIDC):
-		return opRules{}, ErrOIDCUnavailable
+		return ErrOIDCUnavailable
 	case !mode.valid():
-		return opRules{}, ErrUnknownSSOMode
+		return ErrUnknownSSOMode
 	case a.isOutOfBand():
-		return r, nil
+		return nil
 	}
 	p, _ := a.Principal()
 	if !p.Secure {
-		return opRules{}, access.ErrHTTPSRequired
+		return access.ErrHTTPSRequired
 	}
 	if _, err := requireSession(p); err != nil {
-		return opRules{}, err
+		return err
 	}
-	if err := s.recentFullAuth(r, p); err != nil {
-		return opRules{}, err
-	}
-	return r, nil
+	return s.recentFullAuth(r, p)
 }
 
 // ssoChange is a change of the stored mode.
