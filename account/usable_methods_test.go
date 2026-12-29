@@ -23,7 +23,7 @@ var usableSealer = access.NewEphemeralSealer()
 
 // usableFixture is a Service whose published state counts nothing: no
 // relying party, no provider, and Rules that refuse every method. Every method UsableMethods counts therefore comes
-// from the MethodState it is given.
+// from the rules it is given.
 func usableFixture(t *testing.T) *pwFixture {
 	t.Helper()
 	return newPW(t, pwOptions{

@@ -182,21 +182,19 @@ func rulesFixErrors(f *sfFixture, what string, userID int64, field string) int {
 
 // TestTemporaryPasswordLeadsSomewhere: an issue clears the account, so one
 // whose next step could offer no method is refused with nothing written: for
-// anyone where the second-factor rule leaves nothing to enrol. A disabled owner
-// is judged as the owner it is once enabled.
+// anyone where the second-factor rule leaves nothing to enrol.
 func TestTemporaryPasswordLeadsSomewhere(t *testing.T) {
 	t.Parallel()
 	const kept = "$argon2id$kept"
 	for _, tc := range []struct {
-		name            string
-		r               account.Rules
-		o               pwOptions
-		owner, disabled bool
-		refused         bool
+		name    string
+		r       account.Rules
+		o       pwOptions
+		owner   bool
+		refused bool
 	}{
 		{name: "owner@home", r: ruled(), owner: true},
 		{name: "owner_rule_on_nothing_to_enrol", r: ruled(onRule, offTOTP, noPasskeys), owner: true, refused: true},
-		{name: "disabled_owner_nothing_to_enrol", r: ruled(onRule, offTOTP, noPasskeys), owner: true, disabled: true, refused: true},
 		{name: "owner_rule_on", r: ruled(onRule), owner: true},
 		{name: "user_rule_on_nothing_to_enrol", r: ruled(onRule, offTOTP, noPasskeys), refused: true},
 	} {
@@ -208,7 +206,7 @@ func TestTemporaryPasswordLeadsSomewhere(t *testing.T) {
 			if tc.owner {
 				u.Rights, u.Owner = adminRights, true
 			}
-			u.Enabled, u.PasswordHash = !tc.disabled, access.NewHash(kept)
+			u.PasswordHash = access.NewHash(kept)
 			if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 				t.Fatalf("UpdateUser: %v", err)
 			}

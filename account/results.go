@@ -230,7 +230,7 @@ type Methods struct {
 	Locks []MethodLock // locked methods only
 	// StepUp is every method the user can step a session up with now, by
 	// each step-up operation's own checks, in this order: the password
-	// (held, no second factor held, password sign-in on), a passkey under
+	// (held, no second factor held), a passkey under
 	// the relying party's current ID from a page origin it accepts, a linked
 	// identity while single sign-on is on, and a usable code; all but single
 	// sign-on only while the SSO mode leaves local methods live. Never nil.

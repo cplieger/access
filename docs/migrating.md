@@ -30,9 +30,9 @@ Rules: func() (account.Rules, error) {
 
 ## The switch that turned passwords off is gone
 
-1. **Take `Rules.DisablePasswordLogin` out of your code and your settings.** `CheckRules` refused it already, since no owner could then get in while the login service is down. To send everybody but the owners through the login service, use the mode `SSOOnly`.
-2. **`password_login` is gone** from `authState` and `authMe`, with `account.State.PasswordLogin` and `Methods.PasswordLogin`. Over HTTPS a page always shows the password form. Over plain HTTP `https_required` lists `password`, as before.
-3. **`account.ErrPasswordLoginDisabled` and the code `auth_password_login_disabled` are gone.** An app whose own `Admit` answered that code declares one of its own in `AdmitCodes`.
+1. **Take `Rules.DisablePasswordLogin` out of your code and your settings.** `CheckRules` refused it already, since no owner could then get in while the login service is down. To send everybody but the owners through the login service, use the mode `SSOOnly`: link them to the provider, set `Rules.Registration` to `RegistrationOff`, and call `ApplySSO` as an owner who holds the [break-glass path](identity.md#break-glass-sign-in). Older steps on this page that name the switch no longer apply. If a stored setting of yours still has the switch on, passwords work again from the first start of this version, so apply `SSOOnly` with the `account.OutOfBand` actor before you serve.
+2. **`password_login` is gone** from `authState` and `authMe`, with `account.State.PasswordLogin` and `Methods.PasswordLogin`. Over HTTPS the sign-in page always shows the password form, and the account page goes by `sso_only`. Over plain HTTP `https_required` lists `password`, as before.
+3. **`account.ErrPasswordLoginDisabled` and the code `auth_password_login_disabled` (`access.CodePasswordLoginDisabled`) are gone.** An app whose own `Admit` answered that code takes one of its own: declare it in `AdmitCodes`, give the `access.Error` its `Status` and `Detail`, which access filled in for its own code, and word it in your page.
 4. **A password manager finds your change-password page** (`/.well-known/change-password`) whenever `Pages.ChangePassword` is set.
 
 ## An API key can ask about itself

@@ -178,11 +178,8 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	}
 	s.pending = newPendingCache(maxPending)
 	s.shown = newShownSecrets()
-	rules, err := s.readRules()
+	rules, err := s.checkedRules()
 	if err != nil {
-		return nil, err
-	}
-	if err := s.checkRules(rules); err != nil {
 		return nil, err
 	}
 	if err := s.drainLog(ctx); err != nil {
@@ -407,15 +404,23 @@ func (s *Service) begin() (opRules, error) {
 // loadRules reads Config.Rules and resolves the method sets once, as begin
 // does.
 func (s *Service) loadRules() (opRules, error) {
-	r, err := s.readRules()
+	r, err := s.checkedRules()
 	if err != nil {
-		return opRules{}, err
-	}
-	if err := s.checkRules(r); err != nil {
-		s.logger().Error("account: Config.Rules returned invalid rules; the operation is refused", "err", err)
+		if errors.Is(err, ErrRulesInvalid) {
+			s.logger().Error("account: Config.Rules returned invalid rules; the operation is refused", "err", err)
+		}
 		return opRules{}, err
 	}
 	return operationRules(r.withDefaults()), nil
+}
+
+// checkedRules is readRules' answer once checkRules passes it.
+func (s *Service) checkedRules() (Rules, error) {
+	r, err := s.readRules()
+	if err != nil {
+		return Rules{}, err
+	}
+	return r, s.checkRules(r)
 }
 
 // commitRules is what a single sign-on write decides on, read again inside

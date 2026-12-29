@@ -550,13 +550,13 @@ func (s *Service) CheckRules(ctx context.Context, tx Tx, r Rules) error {
 	if field := s.noPathField(cur, next); field != "" {
 		return &RulesError{Field: field, Reason: noPathReason}
 	}
-	if err := cmp.Or(s.checkWiring(r), s.checkRuleNames(&r)); err != nil {
+	if err = cmp.Or(s.checkWiring(r), s.checkRuleNames(&r)); err != nil {
 		return err
 	}
 	if holdsSSOOff(r) && !holdsSSOOff(current) {
 		return &RulesError{Field: fieldOIDCMultiFactor, Reason: "RequireSecondFactor with single sign-on on needs the provider's multi-factor claim"}
 	}
-	if err := s.breakGlassRulesIn(ctx, tx, cur, next); err != nil {
+	if err = s.breakGlassRulesIn(ctx, tx, cur, next); err != nil {
 		if _, rulesErr := errors.AsType[*RulesError](err); rulesErr {
 			return err
 		}

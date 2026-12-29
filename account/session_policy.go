@@ -49,9 +49,9 @@ func (s *Service) applyPolicy(ctx context.Context, wait bool) (SessionPolicy, er
 	}
 	var out policyApply
 	err = s.changeFrom(ctx, source{}, func(tx Tx, j *journal) error {
-		var err error
-		out, err = s.applyPolicyIn(ctx, tx, j, next)
-		return err
+		var applyErr error
+		out, applyErr = s.applyPolicyIn(ctx, tx, j, next)
+		return applyErr
 	})
 	if err != nil {
 		return s.keptPolicy(), err
