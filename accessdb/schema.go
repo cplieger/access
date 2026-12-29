@@ -14,6 +14,7 @@ create table access_users(
 	rights              text not null,
 	issuer              text,
 	subject             text,
+	oidc_name           text not null,
 	password            text,
 	passkey_handle      blob unique,
 	recovery_generation integer,
