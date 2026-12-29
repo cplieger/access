@@ -394,30 +394,8 @@ func TestTicketFate(t *testing.T) {
 			_, err := w.f.svc.PendingPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
 			return stepped{err: err}
 		}, is(account.ErrDuplicateCredential), fate{ticket: "kept", ceremony: "spent", totp: "kept"}},
-		{"hook_refuses_before_its_commit", func(t *testing.T) *fateWorld {
+		{"hook_refuses", func(t *testing.T) *fateWorld {
 			return ownerDraft(t, &fakeOwner{codes: lifecycleCodes, refuse: busy})
-		}, func(t *testing.T, w *fateWorld) stepped {
-			s := w.totpFinish(t, localClient, w.secret)
-			requireUsers(t, w, 0)
-			return s
-		}, ownerError, keep},
-		{"hook_errs_after_its_commit", func(t *testing.T) *fateWorld {
-			return ownerDraft(t, &fakeOwner{codes: lifecycleCodes, after: busy})
-		}, func(t *testing.T, w *fateWorld) stepped {
-			s := w.totpFinish(t, localClient, w.secret)
-			requireUsers(t, w, 1)
-			return s
-		}, ownerError, end},
-		{"hook_commits_twice", func(t *testing.T) *fateWorld {
-			return drafting(t, &swallowingOwner{}, nil)
-		}, func(t *testing.T, w *fateWorld) stepped {
-			s := w.totpFinish(t, localClient, w.secret)
-			requireUsers(t, w, 1)
-			return s
-		}, ownerError, end},
-		{"hook_commits_again_after_a_failed_commit", func(t *testing.T) *fateWorld {
-			fs := newFaultStore()
-			return drafting(t, &failedTwiceOwner{arm: func() { fs.failWrite(1) }}, fs)
 		}, func(t *testing.T, w *fateWorld) stepped {
 			s := w.totpFinish(t, localClient, w.secret)
 			requireUsers(t, w, 0)
@@ -737,11 +715,11 @@ func settingCredential(t *testing.T) *fateWorld {
 	return w
 }
 
-// drafting is setup's draft of an owner under ruleOn, with a passkey
-// ceremony begun and a TOTP secret drawn; hook runs at the first finish
-// and a plain commit at every later one, so a kept draft's retry finishes.
-func drafting(t *testing.T, hook account.FirstOwner, fs *faultStore) *fateWorld {
-	o := pwOptions{store: fs, edit: func(c *account.Config) { c.FirstOwner = &firstOnly{FirstOwner: hook} }}
+// ownerDraft is setup's draft of an owner under ruleOn, with a passkey
+// ceremony begun and a TOTP secret drawn; hook joins the first finish alone, so
+// a kept draft's retry finishes.
+func ownerDraft(t *testing.T, hook *fakeOwner) *fateWorld {
+	o := pwOptions{edit: func(c *account.Config) { c.FirstOwner = &firstOnly{FirstOwner: hook} }}
 	w := newFateWorld(t, ruleOn, o)
 	w.c = localClient
 	w.ticket = setupDraft(t, w.f, w.c, setupIn("owner@home"), access.MethodTOTP, access.MethodPasskey)
@@ -784,26 +762,17 @@ func tokenDrafting(t *testing.T) *fateWorld {
 	return w
 }
 
-// ownerDraft is drafting with o, which reads the world's store.
-func ownerDraft(t *testing.T, o *fakeOwner) *fateWorld {
-	w := drafting(t, o, nil)
-	o.store = w.f.mem
-	return w
-}
-
-// firstOnly runs its hook at the first Owner call and commits plainly at
-// every later one.
+// firstOnly runs its hook at the first Save and agrees at every later one.
 type firstOnly struct {
 	account.FirstOwner
 	ran atomic.Bool
 }
 
-func (o *firstOnly) Owner(ctx context.Context, choice []byte, commit func(context.Context) (string, error)) error {
+func (o *firstOnly) Save(ctx context.Context, tx account.Tx, first account.FirstSetup) error {
 	if o.ran.CompareAndSwap(false, true) {
-		return o.FirstOwner.Owner(ctx, choice, commit)
+		return o.FirstOwner.Save(ctx, tx, first)
 	}
-	_, err := commit(ctx)
-	return err
+	return nil
 }
 
 // beginPasskey begins w's ticket's passkey ceremony of purpose, which a

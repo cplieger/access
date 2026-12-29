@@ -4,6 +4,10 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The first setup's hook runs inside the write
+
+`account.FirstOwner` has `Save(ctx, tx, first)` in place of `Owner(ctx, choice, commit)`. It runs as the last step of the write that creates the first owner, so what you save there, such as your app's address, is never missing beside an owner. There is no `commit` to call: write through `tx`, and answer an error to undo the setup ([First setup's hook](configuration.md#first-setups-hook)).
+
 ## The rules carry the relying party and the provider
 
 An operation read the rules, the relying party and the provider one after the other, so it could run on two sides of a save. They are one value now, and settings that cannot be read are an error.

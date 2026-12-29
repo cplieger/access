@@ -229,8 +229,8 @@ type sessionOp struct {
 	// between EventSessionRevoked and EventSignedIn, in the same run; sess
 	// is nil when pend held the sign-in back.
 	announce func(j *journal, u *access.User, sess *access.Session)
-	// setup is the first owner's creation the operation's Update makes,
-	// which runs under Config.FirstOwner with its choice; nil otherwise.
+	// setup is the first owner's creation the operation's Update makes, which
+	// Config.FirstOwner joins with its choice; nil otherwise.
 	setup *draftOf
 	// authTime is a MethodOIDC operation's verified auth_time, zero when
 	// the provider stated none; newDraft reads it for that method only.
@@ -295,7 +295,7 @@ func (s *Service) complete(ctx context.Context, r opRules, c Client, op *session
 	}
 	defer slot.release()
 	d := s.newDraft(ctx, r, c, op)
-	user, entry, refused, err := s.writeAsOwner(ctx, r, c, op, &d, full)
+	user, entry, refused, err := s.writeSession(ctx, r, c, op, &d, full)
 	switch {
 	case err != nil || user == nil && entry == nil && refused == nil:
 		settleFailed(res, err)
@@ -312,26 +312,6 @@ func (s *Service) complete(ctx context.Context, r opRules, c Client, op *session
 		res.Succeed()
 	}
 	return completion{SignedIn: SignedIn{User: user.Clone(), Session: d.session, Token: d.token, DeviceCookie: s.deviceCookie(user, c)}}, nil
-}
-
-// writeAsOwner is writeSession, run as Config.FirstOwner's commit when op
-// creates the first owner.
-func (s *Service) writeAsOwner(ctx context.Context, r opRules, c Client, op *sessionOp, d *draft, full error) (user *access.User, entry *pending, refused, err error) {
-	write := func(ctx context.Context) (writeErr error) {
-		user, entry, refused, writeErr = s.writeSession(ctx, r, c, op, d, full)
-		return writeErr
-	}
-	if op.setup == nil || s.firstOwner == nil {
-		err = write(ctx)
-		return user, entry, refused, err
-	}
-	err = s.owned(ctx, op.setup.choice, write, func() (string, error) {
-		if refused != nil {
-			return "", refused
-		}
-		return PersonID(user.ID), nil
-	})
-	return user, entry, refused, err
 }
 
 func (op *sessionOp) prepared(res *ratelimit.Reservation) error {
@@ -414,6 +394,9 @@ func (s *Service) writeSession(ctx context.Context, r opRules, c Client, op *ses
 		}
 		if completeErr := s.completeIn(ctx, tx, j, r, op, d, u); completeErr != nil {
 			return completeErr
+		}
+		if saveErr := s.saveFirst(ctx, tx, c, op, u); saveErr != nil {
+			return saveErr
 		}
 		user = u
 		return nil

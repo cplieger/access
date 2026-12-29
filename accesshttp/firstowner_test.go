@@ -17,8 +17,8 @@ import (
 	"github.com/cplieger/go/errcode"
 )
 
-// testOwner is a FirstOwner answering refuse in place of commit, recording
-// the choices it saw and commit's answers.
+// testOwner is a FirstOwner answering refuse, recording the choices it saw and
+// whom each setup created.
 type testOwner struct {
 	refuse  atomic.Pointer[error]
 	codes   []errcode.Code
@@ -29,18 +29,14 @@ type testOwner struct {
 
 func (o *testOwner) OwnerCodes() []errcode.Code { return o.codes }
 
-func (o *testOwner) Owner(ctx context.Context, choice []byte, commit func(context.Context) (string, error)) error {
+func (o *testOwner) Save(_ context.Context, _ account.Tx, first account.FirstSetup) error {
 	o.mu.Lock()
-	o.choices = append(o.choices, string(choice))
-	o.mu.Unlock()
+	defer o.mu.Unlock()
+	o.choices, o.persons = append(o.choices, string(first.Choice)), append(o.persons, account.PersonID(first.Owner.ID))
 	if p := o.refuse.Load(); p != nil {
 		return *p
 	}
-	person, err := commit(ctx)
-	o.mu.Lock()
-	o.persons = append(o.persons, person)
-	o.mu.Unlock()
-	return err
+	return nil
 }
 
 func (o *testOwner) refuseWith(err error) { o.refuse.Store(&err) }
@@ -61,8 +57,7 @@ func setupBody(choice string) string {
 	return b + "}"
 }
 
-// TestFirstOwnerStandalone drives bolttable lifecycle's FirstOwner seam
-// through the mounted setup route: a refusal carrying a declared code is
+// TestFirstOwnerStandalone drives a FirstOwner through the mounted setup route: a refusal carrying a declared code is
 // that code's answer and creates no one, any other answers internal_error,
 // and the hook sees the request's setup_choice bytes.
 func TestFirstOwnerStandalone(t *testing.T) {
@@ -113,7 +108,7 @@ func TestFirstOwnerStandalone(t *testing.T) {
 			t.Fatalf("owner = %v, %t", err, found)
 		}
 		if !slices.Equal(o.choices, []string{testChoice}) || !slices.Equal(o.persons, []string{account.PersonID(u.ID)}) {
-			t.Errorf("hook saw choices %q and commit answered %q, want the request's bytes and %q", o.choices, o.persons, account.PersonID(u.ID))
+			t.Errorf("hook saw choices %q and the owners %q, want the request's bytes and %q", o.choices, o.persons, account.PersonID(u.ID))
 		}
 		for _, r := range e.logs.Records("") {
 			var b strings.Builder

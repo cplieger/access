@@ -6,67 +6,44 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"sync"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/nilcheck"
 	"github.com/cplieger/go/errcode"
 )
 
-// FirstOwner is a hook first setup runs around the write that creates the
-// first owner, once every check of the setup has passed and its IP attempt
-// is reserved. Owner receives the request's setup_choice bytes, nil when it
-// has none, and commit, which runs that write at most once, before Owner
-// returns, and answers the new owner's PersonID. Owner answering nil or
-// commit's error itself, unwrapped and unjoined, answers commit's outcome;
-// any other error, or a second commit, is an *OwnerError. A refusal carries an *access.Error
-// whose Code OwnerCodes lists; OwnerCodes declares at least one.
+// FirstOwner is a hook first setup runs inside the write that creates the first
+// owner, as its last step: what Save writes through tx, such as the app's
+// address, is there with the owner or not at all. A store may run a write again,
+// so Save changes nothing outside tx. Its error undoes the setup and is answered
+// as an *OwnerError; a refusal carries an *access.Error whose Code OwnerCodes
+// lists. OwnerCodes declares at least one.
 type FirstOwner interface {
-	Owner(ctx context.Context, choice []byte, commit func(context.Context) (string, error)) error
+	Save(ctx context.Context, tx Tx, first FirstSetup) error
 	OwnerCodes() []errcode.Code
 }
 
-// OwnerError is a setup's answer when Config.FirstOwner's Owner refused,
-// Err being Owner's error, or broke its contract: answered nil without
-// running commit, or ran it twice. The owner exists whenever a commit
-// succeeded, also when Owner then refused or ran it again. Its text names
-// a broken contract and is otherwise fixed, since Owner's error may quote
-// the request's setup_choice.
-type OwnerError struct {
-	Err error
-	// committed is a commit that succeeded before Owner answered: the owner
-	// exists.
-	committed bool
+// FirstSetup is the setup that creates the first owner.
+type FirstSetup struct {
+	Owner access.User // as stored, its ID set
+	// Client is the client of the request that creates the owner: the setup's,
+	// or under Rules.RequireSecondFactor the enrolment's that finishes it.
+	Client Client
+	// Choice is the setup request's setup_choice bytes, nil when it had none.
+	Choice []byte
 }
 
-func (e *OwnerError) Error() string {
-	for _, broke := range []error{errOwnerSkipped, errCommitTwice, errCommitLate} {
-		if errors.Is(e.Err, broke) {
-			return broke.Error()
-		}
-	}
-	return "account: FirstOwner.Owner refused the setup"
-}
+// OwnerError is a setup's answer when Config.FirstOwner refused it, Err being
+// Save's error. No owner exists. Its text is fixed, since Save's error may quote
+// the request's setup_choice.
+type OwnerError struct{ Err error }
+
+func (*OwnerError) Error() string { return "account: Config.FirstOwner refused the setup" }
 
 func (e *OwnerError) Unwrap() error { return e.Err }
 
-var (
-	errOwnerSkipped = errors.New("account: FirstOwner.Owner answered nil without running commit")
-	errCommitTwice  = errors.New("account: FirstOwner.Owner ran commit twice")
-	errCommitLate   = errors.New("account: FirstOwner.Owner's commit ran after Owner returned")
-)
-
-// commitError is commit's error as Owner receives it. owned compares
-// Owner's answer with it by identity, so an error that wraps or joins it is
-// Owner's own (an *OwnerError) and never loses what Owner added.
-type commitError struct{ err error }
-
-func (e *commitError) Error() string { return e.err.Error() }
-
-func (e *commitError) Unwrap() error { return e.err }
-
 // PersonID is the person ID of the user whose ID is userID: its decimal
-// form, the one FirstOwner's commit answers.
+// form.
 func PersonID(userID int64) string { return strconv.FormatInt(userID, 10) }
 
 // PersonReader answers, from the app's principal source, the PersonID of
@@ -116,64 +93,16 @@ func checkFirstOwner(h FirstOwner) error {
 	return nil
 }
 
-// owned runs write, the Update that creates the first owner, as the
-// commit Config.FirstOwner's Owner calls with choice, committed answering
-// the person ID once write succeeded. A second commit is an *OwnerError
-// whatever Owner answers. Otherwise its error is write's, also when Owner
-// answers commit's own error unchanged with no declared code on it, or else
-// an *OwnerError when Owner refused or skipped commit.
-func (s *Service) owned(ctx context.Context, choice []byte, write func(context.Context) error, committed func() (string, error)) error {
-	var (
-		mu            sync.Mutex // held across write, so a concurrent commit waits for its answer
-		ran, returned bool
-		twice         bool // commit ran again, refused errCommitTwice
-		writeErr      error
-		failed        *commitError // nil while commit succeeded or has not run
-	)
-	hookErr := s.firstOwner.Owner(ctx, choice, func(ctx context.Context) (string, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		switch {
-		case returned:
-			return "", errCommitLate
-		case ran:
-			twice = true
-			return "", errCommitTwice
-		}
-		ran = true
-		var person string
-		err := write(ctx)
-		if writeErr = err; err == nil {
-			person, err = committed()
-		}
-		if err != nil {
-			failed = &commitError{err: err}
-			return "", failed
-		}
-		return person, nil
-	})
-	mu.Lock()
-	defer mu.Unlock()
-	returned = true
-	wrote := ran && failed == nil
-	switch {
-	case twice:
-		return &OwnerError{Err: errCommitTwice, committed: wrote}
-	case failed != nil && hookErr == error(failed) && !s.declared(hookErr):
-		return writeErr
-	case hookErr != nil:
-		return &OwnerError{Err: hookErr, committed: wrote}
-	case !ran:
-		return &OwnerError{Err: errOwnerSkipped}
+// saveFirst runs Config.FirstOwner inside tx for op's setup of u from c, its
+// error an *OwnerError; nothing for any other operation, and with no hook.
+func (s *Service) saveFirst(ctx context.Context, tx Tx, c Client, op *sessionOp, u *access.User) error {
+	if op.setup == nil || s.firstOwner == nil {
+		return nil
 	}
-	return writeErr
-}
-
-// declared reports an *access.Error on err's chain whose Code
-// Config.FirstOwner's OwnerCodes lists.
-func (s *Service) declared(err error) bool {
-	ae, ok := errors.AsType[*access.Error](err)
-	return ok && slices.Contains(s.firstOwner.OwnerCodes(), ae.Code)
+	if err := s.firstOwner.Save(ctx, tx, FirstSetup{Owner: *u.Clone(), Client: c, Choice: op.setup.choice}); err != nil {
+		return &OwnerError{Err: err}
+	}
+	return nil
 }
 
 // CheckSetupToken reports whether token is the live setup token, spending
