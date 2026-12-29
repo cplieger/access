@@ -112,6 +112,7 @@ func TestAddress(t *testing.T) {
 		"a_proxy_hides_the_name":         {from: hidden, to: names(moved, home, "https://app"), want: "value.address=address_hidden_by_proxy"},
 		"taken_away_behind_a_number":     {from: opened{home, "192.0.2.7"}, to: names("", home), want: "value.address=address_needs_number"},
 		"left_out_behind_a_number":       {has: signin.Address{Address: home, Aliases: signin.Origins{moved}}, from: opened{moved, "192.0.2.7"}, to: names(home), want: "value.aliases=address_shuts_this_page"},
+		"the_proxys_own_name_left_out":   {has: signin.Address{Address: home, Aliases: signin.Origins{"https://app"}}, from: opened{home, "app"}, to: names(home), want: "value.aliases=address_shuts_this_page"},
 		"taken_away_by_a_name":           {from: at(home), to: names("", home), want: "value.address=address_needs_number"},
 		"taken_away_by_a_number":         {from: at(number), to: names("", home)},
 		"the_name_of_this_page_left_out": {has: signin.Address{Address: home, Aliases: signin.Origins{moved}}, from: at(moved), to: names(home), want: "value.aliases=address_shuts_this_page"},
