@@ -1,0 +1,117 @@
+package signin
+
+import (
+	"net/netip"
+	"slices"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/webauthn"
+	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/sqlitestore/settings"
+)
+
+// Address is the section "address".
+type Address struct {
+	// Address is where people open the app, "https://notes.example.org", or empty
+	// while it has none: no passkeys, no single sign-on and no links then.
+	Address Origin `json:"address"`
+	// Aliases are the other names the app answers to.
+	Aliases Origins `json:"aliases"`
+}
+
+// Origin is an https address as a browser writes it, without a path.
+type Origin string
+
+// Bytes is the length of an https origin with the longest host and port.
+func (Origin) Bytes() (lo, hi int) { return 0, len("https://") + 253 + len(":65535") }
+
+// Origins is a list of them.
+type Origins []Origin
+
+// Count is how many there may be.
+func (Origins) Count() (lo, hi int) { return 0, 32 }
+
+// Stay is the section "stay": how long somebody stays signed in without using
+// the app. A session in use has no fixed end.
+type Stay struct {
+	// TrustedDays is for a device that somebody called trusted at the sign-in.
+	TrustedDays Days `json:"trusted_days"`
+	// OtherMinutes is for any other.
+	OtherMinutes Minutes `json:"other_minutes"`
+}
+
+// Days is a number of days.
+type Days int64
+
+// Range is a day to a hundred years. The upper end keeps the arithmetic right.
+func (Days) Range() (lo, hi int64) { return 1, 36_500 }
+
+// Minutes is a number of minutes.
+type Minutes int64
+
+// Range is a minute to a hundred years. The upper end keeps the arithmetic
+// right.
+func (Minutes) Range() (lo, hi int64) { return 1, 36_500 * 24 * 60 }
+
+func defaultAddress() Address { return Address{Aliases: Origins{}} }
+
+func defaultStay() Stay {
+	return Stay{
+		TrustedDays:  Days(access.DefaultTrustedIdleTimeout / (24 * time.Hour)),
+		OtherMinutes: Minutes(access.DefaultIdleTimeout / time.Minute),
+	}
+}
+
+func (v Stay) timeouts() access.SessionTimeouts {
+	return access.SessionTimeouts{Idle: time.Duration(v.OtherMinutes) * time.Minute, TrustedIdle: time.Duration(v.TrustedDays) * 24 * time.Hour}
+}
+
+// checkAddress is the section's own check.
+func checkAddress(f settings.Findings, v Address) {
+	if o, ok := v.Address.parse(); v.Address != "" && (!ok || !isName(o)) {
+		f.Refuse("address", errcode.FieldPattern, "address")
+	}
+	for i, a := range v.Aliases {
+		at := entry("aliases", i)
+		switch _, ok := a.parse(); {
+		case !ok:
+			f.Refuse(at, errcode.FieldPattern, at)
+		case a == v.Address || slices.Contains(v.Aliases[:i], a):
+			f.Refuse(at, errcode.FieldDuplicate, at)
+		}
+	}
+}
+
+// parse is v as an origin; false unless v is https and written as a browser
+// writes it.
+func (v Origin) parse() (access.Origin, bool) {
+	o, err := access.ParseOrigin(string(v))
+	return o, err == nil && o.Scheme() == "https" && o.String() == string(v)
+}
+
+// isName reports whether o can be an app's address: a name that a browser makes
+// a passkey for, and neither a number nor the machine itself.
+func isName(o access.Origin) bool {
+	return o.Host() != localhost && webauthn.ValidateRPID(o.Host()) == nil
+}
+
+const localhost = "localhost"
+
+// byItself reports whether an app answers to host without a list: to a number
+// and to the machine itself.
+func byItself(host string) bool {
+	_, err := netip.ParseAddr(host)
+	return err == nil || host == localhost
+}
+
+// hosts are the names in v, without their ports.
+func (v Address) hosts() []string {
+	var out []string
+	for _, a := range append(Origins{v.Address}, v.Aliases...) {
+		if o, ok := a.parse(); ok {
+			out = append(out, o.Host())
+		}
+	}
+	return out
+}

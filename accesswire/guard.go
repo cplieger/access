@@ -104,6 +104,9 @@ type ext struct {
 	p     access.Principal
 }
 
+// Admitted is the request behind the principal, for internal/caller.
+func (x ext) Admitted() *http.Request { return x.gate }
+
 func clonePrincipal(p *access.Principal) access.Principal {
 	q := *p
 	q.User, q.Rights = p.User.Clone(), slices.Clone(p.Rights)

@@ -14,9 +14,13 @@ type Client struct {
 	// browser names it in a ceremony: a passkey is offered only where the
 	// relying party accepts it, the check every ceremony start makes. The
 	// zero Origin offers none.
-	Origin    access.Origin
-	UserAgent string        // sanitised and capped before storage
-	Device    access.Secret // the device cookie as presented; zero when absent
+	Origin access.Origin
+	// OriginHeader is what the browser itself says in the request's Origin
+	// header, zero when it says nothing or no origin. Where it is another than
+	// Origin, a proxy hides the name or the port that the page was opened by.
+	OriginHeader access.Origin
+	UserAgent    string        // sanitised and capped before storage
+	Device       access.Secret // the device cookie as presented; zero when absent
 	// TOTPSetup is the set-up cookie as presented, zero when absent: it names
 	// the authenticator app secret this browser was shown.
 	TOTPSetup access.Secret

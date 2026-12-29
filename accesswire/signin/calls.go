@@ -1,0 +1,213 @@
+package signin
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"net/http"
+	"reflect"
+	"slices"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/accessdb"
+	"github.com/cplieger/access/accesswire"
+	"github.com/cplieger/access/accesswire/internal/caller"
+	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/go/sqlitestore"
+	"github.com/cplieger/go/sqlitestore/settings"
+	"github.com/cplieger/go/storewire/settingsapi"
+)
+
+// What a save of the address answers at a field, and what it warns of.
+const (
+	// CodeAddressElsewhere: the page was opened by another name than the one it
+	// saves.
+	CodeAddressElsewhere errcode.Code = "address_opened_elsewhere"
+	// CodeAddressHidden: the browser has the name, and the app was called by
+	// another: a proxy between them does not pass it on.
+	CodeAddressHidden errcode.Code = "address_hidden_by_proxy"
+	// CodeAddressByName: the address is taken away by somebody who came by a name.
+	CodeAddressByName errcode.Code = "address_needs_number"
+	// CodeAddressDropped: the old address is missing among the other names.
+	CodeAddressDropped errcode.Code = "address_old_name_missing"
+	// CodeAddressShuts: the app would not answer any more to the name that the page
+	// was opened by.
+	CodeAddressShuts errcode.Code = "address_shuts_this_page"
+	// CodeAddressLocksOwner: no owner could sign in afterwards.
+	CodeAddressLocksOwner errcode.Code = "address_locks_owner"
+	// CodePasskeysStop warns that passkeys belong to the old address.
+	CodePasskeysStop errcode.Code = "address_passkeys_stop"
+	// CodePeopleLockedOut warns that somebody loses their only way in.
+	CodePeopleLockedOut errcode.Code = "address_people_locked_out"
+)
+
+func codeSpecs() map[errcode.Code]httpwire.Spec {
+	out := map[errcode.Code]httpwire.Spec{}
+	for code, say := range map[errcode.Code]string{
+		CodeAddressElsewhere:  "Open the app under the new address, and save it there.",
+		CodeAddressHidden:     "The proxy in front of the app hides the name it is opened by. Let it pass on the Host header, with its port, and save again.",
+		CodeAddressByName:     "Open the app by its number in your network, and take the address away there.",
+		CodeAddressDropped:    "Keep the old address among the other names. Remove it once nobody opens the app by it.",
+		CodeAddressShuts:      "Keep the name you opened this page by, or open the app by another one and remove it there.",
+		CodeAddressLocksOwner: "Give an owner a way to sign in that does not need the address, such as a password with an authenticator app.",
+		CodePasskeysStop:      "Passkeys belong to the address they were made for. Tell people to make new ones after the change.",
+		CodePeopleLockedOut:   "Give those people a password before the change, or a temporary one after it.",
+	} {
+		out[code] = httpwire.Spec{Status: http.StatusUnprocessableEntity, NoEffect: true, Remediation: say}
+	}
+	return out
+}
+
+// Adapter answers the calls, for the Adapters of the app's table: signin.address
+// and signin.stay, each to read, to save and to check a save before it. An owner
+// saves, in a session of their own, after a recent full sign-in.
+func (s *Set) Adapter(accounts *account.Service) (*httpwire.Adapter, error) {
+	both := []string{accesswire.SchemeSession, accesswire.SchemeKey}
+	c := calls{s, accounts}
+	a, err := settingsapi.Adapter(settingsapi.Set{
+		Name: name, Settings: s.all, File: s.file,
+		Read: httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: s.cfg.ReadRight},
+		Save: httpwire.Access{Class: httpwire.Session, Schemes: both[:1], Scope: access.RightOwner, PersonOnly: true, RecentAuth: httpwire.RecentFullSignIn},
+		Who: func(ctx context.Context) string {
+			p, _ := accesswire.Principal(ctx)
+			if p.User == nil {
+				return ""
+			}
+			return p.User.Username
+		},
+		May: func(ctx context.Context, right string) bool {
+			p, ok := accesswire.Principal(ctx)
+			return ok && p.May(right)
+		},
+		Rows: append([]settingsapi.Row{
+			&settingsapi.Section[Address, settingsapi.NoSecrets]{
+				Section: s.address, Title: "Address", Rule: c.address,
+				Saved: func(ctx context.Context, tx *sqlitestore.Tx, _ settings.Stored[Address]) error { return c.owner(ctx, tx) },
+				Codes: append(owner.codes(), errcode.FieldPattern, errcode.FieldDuplicate, CodeAddressElsewhere, CodeAddressHidden, CodeAddressByName, CodeAddressDropped, CodeAddressShuts, CodeAddressLocksOwner),
+				Warns: []errcode.Code{CodePasskeysStop, CodePeopleLockedOut}, Owners: []*httpwire.Owner{owner.Owner},
+			},
+			&settingsapi.Section[Stay, settingsapi.NoSecrets]{
+				Section: s.stay, Title: "How long somebody stays signed in",
+				Saved: func(ctx context.Context, tx *sqlitestore.Tx, _ settings.Stored[Stay]) error { return c.owner(ctx, tx) },
+				Codes: owner.codes(), Owners: []*httpwire.Owner{owner.Owner},
+			},
+		}, s.cfg.Rows...),
+	})
+	if err != nil {
+		return nil, err
+	}
+	specs := codeSpecs()
+	maps.Copy(specs, a.Specs)
+	a.Specs = specs
+	return a, nil
+}
+
+// calls is a Set with the accounts it asks.
+type calls struct {
+	set      *Set
+	accounts *account.Service
+}
+
+// owner asks again, inside the save, who saves.
+func (c calls) owner(ctx context.Context, tx *sqlitestore.Tx) error {
+	p, _ := accesswire.Principal(ctx)
+	return c.accounts.RequireOwnerIn(ctx, accessdb.In(tx), p)
+}
+
+// address judges a save of the address by the request that brings it, and by
+// what it takes from people.
+func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings, was *Address, now Address) error {
+	old := defaultAddress()
+	if was != nil {
+		old = *was
+	}
+	c.opened(ctx, f, old, now)
+	if now.Address == old.Address {
+		return nil // nobody's way in changes with a further name
+	}
+	tx, ok := q.(*sqlitestore.Tx)
+	if !ok {
+		return errStore
+	}
+	rules, err := c.set.rulesOf(now)
+	if err != nil {
+		return nil //nolint:nilerr // the section's own check has refused it at the field
+	}
+	in := accessdb.In(tx)
+	if err := c.accounts.CheckRules(ctx, in, rules); err != nil {
+		if _, is := errors.AsType[*account.RulesError](err); is {
+			f.Refuse("address", CodeAddressLocksOwner, "address")
+			return nil
+		}
+		return err
+	}
+	takes, err := c.accounts.RulesImpact(ctx, in, rules)
+	if err != nil {
+		return err
+	}
+	if takes.Passkeys > 0 {
+		f.Warn(CodePasskeysStop)
+	}
+	if takes.LockedOut > 0 {
+		f.Warn(CodePeopleLockedOut)
+	}
+	return nil
+}
+
+// opened judges now by the name its page was opened by.
+func (calls) opened(ctx context.Context, f *settingsapi.Findings, old, now Address) {
+	r, ok := caller.Of(ctx)
+	if !ok {
+		f.Refuse("address", CodeAddressElsewhere)
+		return
+	}
+	at, _ := access.ParseOrigin("https://" + r.Host)
+	if now.Address != old.Address {
+		switch {
+		case now.Address == "" && !byItself(at.Host()):
+			f.Refuse("address", CodeAddressByName, "address")
+		case now.Address != "" && r.Header.Get("Origin") != string(now.Address):
+			f.Refuse("address", CodeAddressElsewhere, "address")
+		case now.Address != "" && at.String() != string(now.Address):
+			f.Refuse("address", CodeAddressHidden, "address")
+		}
+		if old.Address != "" && !slices.Contains(now.Aliases, old.Address) {
+			f.Refuse("aliases", CodeAddressDropped, "address", "aliases")
+		}
+	}
+	if !byItself(at.Host()) && !slices.Contains(now.hosts(), at.Host()) {
+		f.Refuse("aliases", CodeAddressShuts, "address", "aliases")
+	}
+}
+
+// refusals is the errors of [calls.owner] with their codes.
+type refusals struct{ *httpwire.Owner }
+
+func (o refusals) codes() []errcode.Code {
+	var out []errcode.Code
+	for _, c := range o.Codes {
+		out = append(out, c.Code)
+	}
+	return out
+}
+
+var owner = refusals{&httpwire.Owner{Name: "access", Codes: []httpwire.OwnerCode{
+	{Err: access.ErrRecentAuthRequired, Code: access.CodeRecentAuthRequired, Answer: answer},
+	{Type: reflect.TypeFor[*account.RightError](), Code: access.CodeRightRequired, Answer: answer},
+	{Err: access.ErrAuthBackend, Code: access.CodeAccountsUnavailable, Answer: answer},
+}}}
+
+// answer is access's own answer to err.
+func answer(err error, _ time.Time) *httpwire.Error {
+	e, ok := access.ErrorFor(err)
+	if re, is := errors.AsType[*account.RightError](err); is {
+		e, ok = access.RightRequired(re.Right, err), true
+	}
+	if !ok {
+		return nil
+	}
+	return &httpwire.Error{Code: e.Code, Message: e.Detail, Reason: e.Reason, RetryAfter: e.RetryAfter}
+}
