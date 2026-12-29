@@ -136,8 +136,8 @@ func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 		return nil //nolint:nilerr // the section's own check has refused it at the field
 	}
 	in := accessdb.In(tx)
-	if err = c.accounts.CheckRules(ctx, in, rules); err != nil {
-		return err
+	if refused := c.accounts.CheckRules(ctx, in, rules); refused != nil {
+		return refused
 	}
 	takes, err := c.accounts.RulesImpact(ctx, in, rules)
 	if err != nil {

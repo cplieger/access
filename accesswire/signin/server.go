@@ -78,8 +78,8 @@ func (s *Set) moveIn(ctx context.Context, tx *sqlitestore.Tx, accounts *account.
 	if err != nil {
 		return account.RulesImpact{}, err
 	}
-	if err = accounts.CheckRules(ctx, accessdb.In(tx), rules); err != nil {
-		return account.RulesImpact{}, err
+	if refused := accounts.CheckRules(ctx, accessdb.In(tx), rules); refused != nil {
+		return account.RulesImpact{}, refused
 	}
 	return accounts.RulesImpact(ctx, accessdb.In(tx), rules)
 }
