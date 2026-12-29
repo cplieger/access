@@ -35,12 +35,7 @@ var errUserInfo = errors.New("oidc: the UserInfo answer is not used")
 // answer a rule could not be judged, so a missing claim of needed fails the
 // flow as a provider that could not be reached; a missing name is logged.
 func (p *Provider) complement(ctx context.Context, token *oauth2.Token, m map[string]jsontext.Value, needed []string, c *wiring.OIDCClaims) error {
-	_, address := nonNull(m, "email")
-	needed = slices.DeleteFunc(slices.Clone(needed), func(name string) bool {
-		_, stated := nonNull(m, name)
-		// UserInfo's word on an address is about its own, not the token's.
-		return stated || slices.Contains(tokenOnly, name) || name == "email_verified" && address
-	})
+	needed = unstated(m, needed)
 	named := c.Email != "" && c.EmailVerified || c.PreferredUsername != ""
 	if p.userInfo == "" || named && len(needed) == 0 {
 		return nil
@@ -58,7 +53,7 @@ func (p *Provider) complement(ctx context.Context, token *oauth2.Token, m map[st
 		p.log().WarnContext(ctx, "oidc: the provider's UserInfo endpoint gave no usable answer, so this sign-in has no name from it", "status", status, "reason", reason)
 		return nil
 	}
-	if !address {
+	if _, stated := nonNull(m, "email"); !stated {
 		c.Email, c.EmailVerified = u.Email, u.EmailVerified
 	}
 	if _, stated := nonNull(m, "preferred_username"); !stated {
@@ -70,6 +65,16 @@ func (p *Provider) complement(ctx context.Context, token *oauth2.Token, m map[st
 		}
 	}
 	return nil
+}
+
+// unstated are the claims of needed that UserInfo may state in the place of m.
+// Its word on an address is about its own, not the token's.
+func unstated(m map[string]jsontext.Value, needed []string) []string {
+	_, address := nonNull(m, "email")
+	return slices.DeleteFunc(slices.Clone(needed), func(name string) bool {
+		_, stated := nonNull(m, name)
+		return stated || slices.Contains(tokenOnly, name) || name == "email_verified" && address
+	})
 }
 
 // askUserInfo is the UserInfo endpoint's claims about subject (Core 1.0 §5.3):
