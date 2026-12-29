@@ -4,7 +4,7 @@ access stores nothing itself. [`access/accessdb`](../accessdb/README.md) is a re
 
 ## The interfaces
 
-A store implements `account.Store`: `Store.Update` and `Store.View`, which hand their callback an `account.Tx`, plus the three `Sweeper` cleanups the background sweep calls. `Tx` groups the roles `UserStore`, `SessionStore`, `PasskeyStore`, `KeyStore`, `TokenStore`, `SecondFactorStore`, `TemporaryPasswordStore`, `SSOModeStore`, `SessionPolicyStore`, `AttributionStore`, `FailureStore` and `LogStore`. The store itself has no role method: every record is read and written inside a transaction.
+A store implements `account.Store`: `Store.Update` and `Store.View`, which hand their callback an `account.Tx`, plus the three `Sweeper` cleanups the background sweep calls. `Tx` groups the roles `UserStore`, `SessionStore`, `PasskeyStore`, `KeyStore`, `TokenStore`, `SecondFactorStore`, `TemporaryPasswordStore`, `SSOModeStore`, `SessionPolicyStore`, `FailureStore` and `LogStore`. The store itself has no role method: every record is read and written inside a transaction.
 
 `access.New` takes an `AuthenticatorStore`, the read side it needs: session lookup and activity updates, user lookup by ID, API-key lookup by hash, and `TouchAPIKey`, which records the last use of a key's current secret. Pass `account.AuthStore(store)`, which runs each of those reads in its own `View` and each write in its own `Update`. `account.New` keys its one-live-Service rule on the `Store` value you pass, so that value must be comparable: pass a pointer to your store, not a struct that holds a slice, map or func. `account` records a passkey sign-in's custody itself, in one `Update` that keeps the larger sign count and either clone warning, so a store written for `account` needs nothing more.
 
@@ -131,11 +131,11 @@ A key rotation replaces a key's secret and keeps its ID, label, rights, expiry, 
 
 ## IDs and key lineage
 
-A store assigns `User.ID`, `Key.ID`, `PasskeyCredential.ID` and `KeyAttribution.ID` as positive integers no larger than 2^53 − 1, so every ID survives a JSON number in a browser.
+A store assigns `User.ID`, `Key.ID` and `PasskeyCredential.ID` as positive integers no larger than 2^53 − 1, so every ID survives a JSON number in a browser.
 
-A user or key ID, once assigned, is never assigned again for the life of the store, after its row's deletion and across restarts included. Key lineage paths, attribution records and an invite's `IssuedByKey` outlive the keys and users they name, so a reused ID would let a later key or user stand in for a revoked one. Draw user and key IDs at random from 1 to 2^53 − 1, which also keeps an ID of an older copy from naming somebody new, or keep a counter that commits with the row and that a delete never lowers, such as SQLite's `autoincrement`. An allocator that takes the highest live ID plus one, or the lowest free ID, fails the contract: delete the newest key, and its ID goes to the next one.
+A user or key ID, once assigned, is never assigned again for the life of the store, after its row's deletion and across restarts included. Key lineage paths, `User.MadeBy` and an invite's `IssuedByKey` and `IssuedByUser` outlive the keys and users they name, so a reused ID would let a later key or user stand in for a revoked one. Draw user and key IDs at random from 1 to 2^53 − 1, which also keeps an ID of an older copy from naming somebody new, or keep a counter that commits with the row and that a delete never lowers, such as SQLite's `autoincrement`. An allocator that takes the highest live ID plus one, or the lowest free ID, fails the contract: delete the newest key, and its ID goes to the next one.
 
-`CreateAPIKey` appends the ID it assigns to the `Key.LineageIDs` it was given, so a stored key's path ends with its own ID. Key attributions are append-only: each new `KeyAttribution.ID` is larger than every one before it, so ascending ID is append order whatever the clock says. A store never updates an attribution and deletes one only in `DeleteUser`'s cascade. An attribution path names a key that may since have been deleted, for the life of the store, which is what lets `Service.Users` with `UserFilter.AttributedToKey` (accesshttp's `GET /users?key=`) find the accounts a revoked key created.
+`CreateAPIKey` appends the ID it assigns to the `Key.LineageIDs` it was given, so a stored key's path ends with its own ID. `User.MadeBy` is written with the user, and `account` never changes it: an ordered list of steps, each a user or a key, kept as given.
 
 ## Write cost
 

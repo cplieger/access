@@ -421,14 +421,10 @@ describe("queries", () => {
     expect(s.sent[0]?.url.searchParams.get("mode")).toBe("only");
   });
 
-  it("adminUsers sends /users with no query, and /users?key=12 with a key", async () => {
+  it("adminUsers sends /users with no query", async () => {
     const all = stub(200, [fixture("UserView")]);
     await all.client.adminUsers();
     expect(all.sent.map((r) => r.url.pathname + r.url.search)).toEqual([`${PREFIX}/users`]);
-    const one = stub(200, [fixture("UserView")]);
-    await one.client.adminUsers({ key: 12 });
-    expect(one.sent.map((r) => r.url.pathname + r.url.search)).toEqual([`${PREFIX}/users?key=12`]);
-    expect(keys(one)).toEqual(queries.get("authAdminUsers"));
   });
 
   it("adminSecurityLog sends GET /security-log with no query, and no kinds for an empty list", async () => {

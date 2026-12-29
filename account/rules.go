@@ -189,7 +189,7 @@ type Rules struct {
 	RequireSecondFactor bool
 	// RevokeKeysOnCredentialChange deletes the user's API keys and their
 	// tokens when SetPassword sets or changes the password, and withdraws
-	// the open invites no key issued when that user is an admin. Disable
+	// the open invites that user issued. Disable
 	// and delete always do both, whatever this says.
 	RevokeKeysOnCredentialChange bool
 }

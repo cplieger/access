@@ -19,6 +19,8 @@ export type { OIDCReturn } from "./oidc.js";
 export { storePasswordCredential } from "./password-credential.js";
 export { withStepUp } from "./stepup.js";
 export { looksLikeTemporaryPassword } from "./temporary-password.js";
+export { belowKey, belowUser, treeUsers } from "./tree.js";
+export type { TreeLock, TreeNode } from "./tree.js";
 export type {
   StepUpClient,
   StepUpMethod,
@@ -106,6 +108,8 @@ export {
   parseUserMethodsView,
   parseRight,
   parseTemporaryPasswordResponse,
+  parseMakerView,
+  parseDeletedResponse,
   parseUserView,
   parseWebAuthnSignals,
 } from "./wire.js";
@@ -200,6 +204,9 @@ export type {
   UserUpdateRequest,
   Right,
   RightView,
+  DeleteRequest,
+  DeletedResponse,
+  MakerView,
   UserView,
   Validator,
   WebAuthnSignals,

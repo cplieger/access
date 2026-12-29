@@ -509,8 +509,36 @@ export const parseUserMethodsView: Validator<UserMethodsView> = object({
   waiting_approval: req(bool),
 });
 
+/** One step of made_by, by its number: a user, or a key of the user in the step before it. */
+export interface MakerView {
+  readonly user?: number;
+  readonly key?: number;
+}
+export const parseMakerView: Validator<MakerView> = object({ user: opt(id), key: opt(id) });
+
+/** What to delete, all of it or nothing: users, and keys with every key below them. */
+export interface DeleteRequest {
+  readonly users?: readonly number[];
+  readonly keys?: readonly number[];
+  /**
+   * Everybody below them is listed too. While somebody is not, who joined since you looked, the
+   * answer is auth_tree_changed and nothing is deleted: read the lists again and ask again.
+   */
+  readonly whole?: boolean;
+}
+
+/** What was deleted: the users, and the keys that were not one of theirs. */
+export interface DeletedResponse {
+  readonly users: readonly number[];
+  readonly keys: readonly number[];
+}
+export const parseDeletedResponse: Validator<DeletedResponse> = object({
+  users: req(ids),
+  keys: req(ids),
+});
+
 /**
- * key_lineage, methods and self are set on the admin list only. address_confirmed is
+ * made_by, methods and self are set on the admin list only. address_confirmed is
  * true once the user proved that mail to their username reaches them.
  */
 export interface UserView {
@@ -531,7 +559,8 @@ export interface UserView {
   readonly self?: boolean;
   readonly created_at: string;
   readonly updated_at: string;
-  readonly key_lineage?: readonly number[];
+  /** The way the user came: from the first to the one who made or invited them (belowUser). */
+  readonly made_by?: readonly MakerView[];
   readonly methods?: UserMethodsView;
 }
 export const parseUserView: Validator<UserView> = object({
@@ -547,7 +576,7 @@ export const parseUserView: Validator<UserView> = object({
   self: opt(bool),
   created_at: req(time),
   updated_at: req(time),
-  key_lineage: opt(ids),
+  made_by: opt(list(parseMakerView)),
   methods: opt(parseUserMethodsView),
 });
 
@@ -1175,6 +1204,8 @@ export interface TokenView {
   readonly created_at: string;
   readonly expires_at: string;
   readonly issued_by_key?: number;
+  /** The user who issued it, or whose key did. */
+  readonly issued_by_user?: number;
   readonly issuer_lineage?: readonly number[];
 }
 export const parseTokenView: Validator<TokenView> = object({
@@ -1185,6 +1216,7 @@ export const parseTokenView: Validator<TokenView> = object({
   created_at: req(time),
   expires_at: req(time),
   issued_by_key: opt(id),
+  issued_by_user: opt(id),
   issuer_lineage: opt(ids),
 });
 
@@ -1356,7 +1388,7 @@ export const AUDIT_KINDS = [
   "authAdminTemporaryPassword.failure",
   "authAdminSSOReadiness.failure",
   "authAdminSSOApply.failure",
-  "authAdminUserDelete.failure",
+  "authAdminUsersDelete.failure",
   "authAdminOIDCUnlink.failure",
   "authAdminInvite.failure",
   "authAdminKeys.failure",
@@ -1520,6 +1552,7 @@ export const CODES = [
   "auth_token_invalid",
   "auth_last_method",
   "auth_identity_taken",
+  "auth_tree_changed",
   "auth_already_linked",
   "auth_cross_origin",
   "auth_duplicate_credential",
@@ -1609,6 +1642,7 @@ export const REASONS = [
   "owner_target",
   "owner_rights",
   "last_owner",
+  "owner_alone",
   "owner_needs_break_glass",
   "registration_enabled",
   "code_invalid",
