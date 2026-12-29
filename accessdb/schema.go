@@ -210,9 +210,9 @@ create table access_log_classes(
 // Part is the tables of access, to be named before the app's own part.
 //
 // A backup holds who there is: number, address, display name, rights, switched on or
-// off, and the number at the login service, and which accounts they are
-// ([account.LogHead]). It holds no password, second
-// factor, passkey, key, sign-in or log entry.
+// off, the number and the name at the login service, and which accounts they
+// are ([account.LogHead]). It holds no password, second factor, passkey, key,
+// sign-in or log entry.
 func Part() sqlitestore.Part {
 	return sqlitestore.Part{
 		Name:  "access",

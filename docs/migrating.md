@@ -8,7 +8,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 Linking an account to the provider no longer happens on the way back. The page shows which account it is, and the person says yes ([A link asks first](identity.md#a-link-asks-first)).
 
-1. **Your Account screen comes back with `oidc=link`** in place of `oidc=linked`. `readOIDCReturn` answers `{ kind: "link" }`. Read `pendingLink`, show its `username_hint`, and call `completePendingLink` on the yes. A screen from `@cplieger/ui` does it. If you mount access's routes one by one, `authOIDCPending` and `authOIDCLinkPending` belong to a link now.
+1. **Your Account screen comes back with `oidc=link`** in place of `oidc=linked`. `readOIDCReturn` answers `{ kind: "link" }`. Read `pendingLink`, show its `username_hint`, which can be absent, and call `completePendingLink` on the yes. A screen from `@cplieger/ui` does it. If you mount access's routes one by one, `authOIDCPending` and `authOIDCLinkPending` belong to a link now.
 2. **Show which account is linked.** `oidc_name` is new in `AccountView` and `UserView`, and `access.User.OIDCName` in Go ([The name of a linked account](identity.md#the-name-of-a-linked-account)).
 3. **An app that calls `account` itself:** `OutcomeLinked` is gone. `OIDCFinish` answers `OutcomeLink`, writes nothing and sets no session. Give it and `PendingOIDC` the session cookie's hash in `Client.Presented`, since the identity waits for that session alone. `LinkPendingOIDC` links, and its session takes the provider's sign-in time when the link moves it onto single sign-on.
 4. **`Rules.MethodUsable` is asked before a person adds a passkey.** Where it refuses, `passkeys_available` is false and the two registration routes answer `auth_passkeys_unavailable`.

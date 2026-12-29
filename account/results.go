@@ -120,8 +120,8 @@ type PendingCeremony struct {
 }
 
 // PendingLinkView is what PendingOIDC shows of the single sign-on identity
-// a not-linked callback left in the pending cookie; it never holds the
-// identity's subject.
+// a not-linked callback, or a link's, left in the pending cookie; it never
+// holds the identity's subject.
 type PendingLinkView struct {
 	// Attempt names this identity; CreatePendingOIDC, LinkPendingOIDC,
 	// LinkPendingOIDCByAdmin and OIDCStartConfirm act only on the attempt
