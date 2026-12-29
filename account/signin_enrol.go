@@ -249,7 +249,7 @@ func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.
 	if err != nil {
 		return PendingTOTP{}, err
 	}
-	secret, setup := s.shown.begin(enrolleeOf(&entry), c.TOTPSetup, s.now())
+	secret, setup := s.shown.begin(enrolleeOf(&entry), u.RecoveryGeneration, c.TOTPSetup, s.now())
 	if !s.pending.setEnrolment(ticket.Reveal(), enrolment{secret: access.NewSecret(string(secret))}, s.now()) {
 		return PendingTOTP{}, access.ErrTokenInvalid
 	}

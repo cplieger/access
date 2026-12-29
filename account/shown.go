@@ -29,6 +29,9 @@ type shownSecret struct {
 	until  time.Time // ticketLifetime from the first begin, however often it is shown again
 	secret access.Secret
 	owner  enrollee
+	// generation is the user's RecoveryGeneration then: a password changed or an
+	// account recovered since cuts off whoever saw the secret before.
+	generation uint64
 }
 
 // enrollee is whom a TOTP secret is for: an account, or one that does not exist
@@ -57,13 +60,13 @@ func newShownSecrets() *shownSecrets {
 	return &shownSecrets{byName: map[string]shownSecret{}, byOwner: map[enrollee]string{}}
 }
 
-// begin is the secret an enrolment of who starts with: the one named shows
-// live for who, or a new one. named is then the name to give the browser, zero
+// begin is the secret an enrolment of who, at their RecoveryGeneration, starts
+// with: the one named shows live for both, or a new one. named is then the name to give the browser, zero
 // where it has it or nothing is remembered.
-func (t *shownSecrets) begin(who enrollee, named access.Secret, now time.Time) (secret []byte, name access.Secret) {
+func (t *shownSecrets) begin(who enrollee, generation uint64, named access.Secret, now time.Time) (secret []byte, name access.Secret) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if e, ok := t.byName[named.Reveal()]; ok && who != (enrollee{}) && e.owner == who && now.Before(e.until) {
+	if e, ok := t.byName[named.Reveal()]; ok && who != (enrollee{}) && e.owner == who && e.generation == generation && now.Before(e.until) {
 		return []byte(e.secret.Reveal()), access.Secret{}
 	}
 	secret = totp.NewSecret()
@@ -72,7 +75,7 @@ func (t *shownSecrets) begin(who enrollee, named access.Secret, now time.Time) (
 		return secret, access.Secret{}
 	}
 	id := newPendingID()
-	t.byName[id] = shownSecret{secret: access.NewSecret(string(secret)), owner: who, until: now.Add(ticketLifetime)}
+	t.byName[id] = shownSecret{secret: access.NewSecret(string(secret)), owner: who, generation: generation, until: now.Add(ticketLifetime)}
 	t.byOwner[who] = id
 	return secret, access.NewSecret(id)
 }

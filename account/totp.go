@@ -61,7 +61,7 @@ func (s *Service) BeginTOTP(ctx context.Context, c Client, p access.Principal) (
 	if u.PasswordHash.IsZero() {
 		return TOTPEnrolment{}, ErrPasswordRequired
 	}
-	secret, setup := s.shown.begin(enrollee{user: u.ID}, c.TOTPSetup, s.now())
+	secret, setup := s.shown.begin(enrollee{user: u.ID}, u.RecoveryGeneration, c.TOTPSetup, s.now())
 	id, err := s.pending.put(purposeEnrolTOTP, pending{user: *u, sessionID: p.SessionID, enrol: enrolment{issued: s.stamp(), secret: access.NewSecret(string(secret))}}, s.now())
 	if err != nil {
 		return TOTPEnrolment{}, err

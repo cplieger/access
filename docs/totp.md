@@ -33,7 +33,7 @@ The Account screen enrols an authenticator app in two calls, because the person 
 
 - Another account in that browser gets a secret of its own, and so does another browser, whoever holds a copy of the session's cookie included.
 - An account that does not exist yet is known by its invitation, or in the app's first setup by its address. An open sign-up is not remembered.
-- The finish and a sign-out end it. An app that calls `account` itself passes the cookie as `Client.TOTPSetup` and sends `Setup` of the answer when it is set.
+- The finish, a sign-out, a changed password and a recovery end it. An app that calls `account` itself does the same at both begins. It reads the cookie of `CookieConfig.Derive("setup", http.SameSiteStrictMode)` into `Client.TOTPSetup`. When `Setup` of the answer is not zero, the app sets that cookie to it for 600 seconds.
 
 Enrolling needs a full session signed in within `Rules.RecentAuth`, a secure request and a password on the account. A user with no password gets `ErrPasswordRequired`, answered 403 `auth_forbidden` with reason `totp_needs_password`, because the code is the second factor of a password sign-in. Replacing an existing authenticator app also needs a current code of the old one, sent as `current_code`.
 

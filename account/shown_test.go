@@ -108,6 +108,19 @@ func TestSettingsShowTheSameCode(t *testing.T) {
 			t.Error("a sign-out left the code to be shown again")
 		}
 	})
+	// A changed password cuts off whoever was in this browser before, and they
+	// may have seen the secret.
+	t.Run("after_a_changed_password", func(t *testing.T) {
+		t.Parallel()
+		f, alice, p, b := world(t)
+		first, _ := b.begin(t, f, p)
+		if _, err := f.svc.SetPassword(t.Context(), clientAt(1), p, access.NewSecret(goodPassword), access.NewSecret("another long good password")); err != nil {
+			t.Fatalf("SetPassword = %v", err)
+		}
+		if again, _ := b.begin(t, f, f.sessionPrincipal(t, alice, t0)); again == first {
+			t.Error("a secret from before the change is shown again")
+		}
+	})
 	t.Run("ten_minutes_from_the_first_time", func(t *testing.T) {
 		t.Parallel()
 		f, alice, p, b := world(t)
