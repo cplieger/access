@@ -57,7 +57,7 @@ func requireStale(t *testing.T, f *oidcFixture, p access.Principal, cookie *http
 }
 
 // TestOIDCConfirm: OpenID Connect Core 1.0 §2 (auth_time) and §3.1.2.1
-// (prompt=login, max_age=0). A permanent link takes a proof the provider
+// (prompt=login, max_age=60). A permanent link takes a proof the provider
 // made by signing the person in again within RecentAuth; a sign-in's answer,
 // which a provider may give from a session it opened days ago, never is one.
 func TestOIDCConfirm(t *testing.T) {

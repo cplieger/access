@@ -607,7 +607,7 @@ func flowProviderErrors(t *testing.T) {
 }
 
 // flowReauthentication is every intent but sign-in:
-// OpenID Connect Core 1.0 §3.1.2.1 max_age=0 and prompt=login on the
+// OpenID Connect Core 1.0 §3.1.2.1 max_age and prompt=login on the
 // authorize request, and Core 1.0 §2's auth_time, required once max_age is
 // sent, no earlier than the second the flow began.
 func flowReauthentication(t *testing.T) {
@@ -623,8 +623,8 @@ func flowReauthentication(t *testing.T) {
 				}
 				wantFlow(t, f.flow, req)
 				q := idp.Authorizations()[0]
-				if q.Get("max_age") != "0" || q.Get("prompt") != "login" {
-					t.Errorf("authorize request %v, want max_age=0 and prompt=login", q)
+				if q.Get("max_age") != "60" || q.Get("prompt") != "login" {
+					t.Errorf("authorize request %v, want max_age=60 and prompt=login", q)
 				}
 			})
 			for name, opts := range map[string]accesstest.IdPOptions{
@@ -1843,8 +1843,8 @@ func TestBeginConfirm(t *testing.T) {
 			t.Errorf("claims %+v, want the subject %q with its auth_time", f.claims, confirm.Subject)
 		}
 		q := idp.Authorizations()[0]
-		if q.Get("max_age") != "0" || q.Get("prompt") != "login" {
-			t.Errorf("authorize request %v, want max_age=0 and prompt=login", q)
+		if q.Get("max_age") != "60" || q.Get("prompt") != "login" {
+			t.Errorf("authorize request %v, want max_age=60 and prompt=login", q)
 		}
 	})
 	t.Run("longest_subject", func(t *testing.T) {

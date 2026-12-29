@@ -103,9 +103,19 @@ const (
 	maxCookieBytes = 4096
 )
 
+// forcedMaxAge is the max_age, in seconds, of a flow that needs a new sign-in,
+// which prompt=login asks for. It makes auth_time required (OpenID Connect
+// Core 1.0 §2), and complete refuses one from before the flow. It is not 0:
+// Authelia 4.39 up to 4.39.28 takes 0 for a sign-in that is never new enough and
+// asks for the password for ever
+// (https://github.com/authelia/authelia/pull/13828). Nor is it a second or two:
+// authentik asks its question again on the way back from the login, and a slow
+// one would start over.
+const forcedMaxAge = "60"
+
 // begin seals req into the flow cookie, session.Derive("oidc", Lax) under its
-// secure name, and answers the authorization URL, with max_age=0 and
-// prompt=login for every intent but sign-in. Before any Set-Cookie it refuses
+// secure name, and answers the authorization URL, with prompt=login and
+// max_age=forcedMaxAge for every intent but sign-in. Before any Set-Cookie it refuses
 // a Redirect over access.MaxOIDCRedirectBytes with access.ErrOIDCRedirectTooLong,
 // first; with access.ErrOIDCFlowInvalid, a req checkBegin refuses, and a
 // request whose Sec-Fetch-Site is present and not same-origin.
@@ -148,7 +158,7 @@ func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.
 	cookie := session.Derive(flowCookieSuffix, http.SameSiteLaxMode)
 	opts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(st.verifier), oauth2.SetAuthURLParam("nonce", st.nonce)}
 	if req.Intent != wiring.OIDCSignIn {
-		opts = append(opts, oauth2.SetAuthURLParam("max_age", "0"), oauth2.SetAuthURLParam("prompt", "login"))
+		opts = append(opts, oauth2.SetAuthURLParam("max_age", forcedMaxAge), oauth2.SetAuthURLParam("prompt", "login"))
 	}
 	cfg := p.oauth2Config()
 	cfg.Scopes = p.scopesFor(req.Claims)
