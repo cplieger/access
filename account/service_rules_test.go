@@ -19,9 +19,9 @@ func TestNewReadsRulesOnce(t *testing.T) {
 	off := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true}
 	for name, tc := range map[string]struct {
 		first, later account.Rules
-		wantDetail   string
+		says         int // the ERRORs of New about rules that leave no owner a way in
 	}{
-		"first_leaves_no_path": {first: off, wantDetail: account.LogDetailOwnerNeedsBreakGlass},
+		"first_leaves_no_path": {first: off, says: 1},
 		"later_leaves_no_path": {later: off},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -34,13 +34,12 @@ func TestNewReadsRulesOnce(t *testing.T) {
 				return tc.later
 			}
 			store := newFaultStore()
-			storeUser(t, store.mem, access.User{Username: "admin@home", Rights: adminRights, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
+			storeUser(t, store.mem, access.User{Username: "admin@home", Owner: true, Rights: adminRights, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
 			f := newFixture(t, options{store: store, rules: rules, edit: func(c *account.Config) {
 				c.TOTP = account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: testIssuer}
 			}})
-			entries := ownerEntries(t, f.mem)
-			if len(entries) != 1 || entries[0].Event.Kind != account.EventOwnerSet || entries[0].Detail != tc.wantDetail {
-				t.Errorf("owner entries = %+v, want one owner_set with detail %q", entries, tc.wantDetail)
+			if n := f.logs.CountMsg("the rules leave no owner the break-glass path"); n != tc.says {
+				t.Errorf("New logged %d ERRORs about the rules, want %d", n, tc.says)
 			}
 			st, err := f.svc.State(t.Context(), plainHere)
 			if err != nil || st.HTTPSOrigin != tc.later.HTTPSOrigin {

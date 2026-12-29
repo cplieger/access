@@ -429,20 +429,6 @@ func LockName(ctx context.Context, s *Service, username string) (unlock func(), 
 	return s.names.Lock(ctx, FailureName(s, canonical))
 }
 
-// FailureKeysMoved is the marker record of the one-time move to user-ID
-// failure names.
-var FailureKeysMoved = failureKeysMoved
-
-// ErrFailureMoveUnconfirmed is New's refusal when the store does not
-// confirm the move.
-var ErrFailureMoveUnconfirmed = errFailureMoveUnconfirmed
-
-// LegacyFailureName is the failure-record name a release before user-ID
-// names gave canonical, under s's key.
-func LegacyFailureName(s *Service, canonical string) string {
-	return legacyFailureName(s.failureMAC(), canonical)
-}
-
 // CapsOnto is the fixed end of sess once it goes on under a method whose
 // sessions end absolute after their proof, at.
 func CapsOnto(sess *access.Session, absolute time.Duration, at time.Time) time.Duration {

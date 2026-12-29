@@ -3,8 +3,6 @@ package account_test
 import (
 	"context"
 	"errors"
-	"fmt"
-	"log/slog"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -13,7 +11,6 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/internal/capture"
 )
 
 // singleAllowAll declares one account and allows every decision, so only
@@ -81,166 +78,6 @@ func TestSingleUserDeclarationReadOnce(t *testing.T) {
 	}
 }
 
-// TestNewSingleUserStore: a single-user
-// store with an enabled user fits only with exactly one, an admin;
-// otherwise New refuses with one error naming what it found and one
-// repair, matching ErrNoOwner when no enabled account is an admin. A
-// fitting store leaves one owner flag, journalled by "migration".
-func TestNewSingleUserStore(t *testing.T) {
-	t.Parallel()
-	admin := func(name string, enabled bool) access.User {
-		return access.User{Username: name, Rights: adminRights, Enabled: enabled, CreatedAt: t0}
-	}
-	user := func(name string, enabled bool) access.User {
-		return access.User{Username: name, Rights: userRights, Enabled: enabled, PasswordHash: someHash, CreatedAt: t0}
-	}
-	for _, tc := range []struct {
-		name    string
-		users   []access.User
-		found   string // what the error names; empty: New starts
-		noOwner bool
-	}{
-		{name: "two_enabled_admins", users: []access.User{admin("a", true), admin("b", true)}, found: "2 enabled accounts, 2 of them admins"},
-		{name: "admin_and_user", users: []access.User{admin("a", true), user("u", true)}, found: "2 enabled accounts, one of them an admin"},
-		{name: "two_enabled_users", users: []access.User{user("u", true), user("v", true)}, found: "2 enabled accounts, none of them an admin", noOwner: true},
-		{name: "one_enabled_user", users: []access.User{user("u", true), admin("a", false)}, found: "1 enabled account, none of them an admin", noOwner: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			f := newFixture(t, options{edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
-			for i := range tc.users {
-				storeUser(t, f.mem, tc.users[i])
-			}
-			_, err := restart(t, f)
-			if err == nil || !strings.Contains(err.Error(), tc.found) || !strings.Contains(err.Error(), "keep one account") || errors.Is(err, account.ErrNoOwner) != tc.noOwner {
-				t.Errorf("New = %v, want one error naming %q and the repair, ErrNoOwner %t", err, tc.found, tc.noOwner)
-			}
-			if got := ownerNames(t, f.mem); len(got) != 0 || len(ownerEntries(t, f.mem)) != 0 {
-				t.Errorf("a refused New marked %v", got)
-			}
-		})
-	}
-	for _, tc := range []struct {
-		name   string
-		detail string
-		owner  access.User
-	}{
-		{name: "oidc_only_admin", detail: account.LogDetailOwnerNeedsBreakGlass, owner: access.User{Username: "a@home", Rights: adminRights, Enabled: true, CreatedAt: t0, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "s"}}},
-		{name: "password_admin", owner: access.User{Username: "a@home", Rights: adminRights, Enabled: true, PasswordHash: someHash, CreatedAt: t0}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			f := newFixture(t, options{edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
-			storeUser(t, f.mem, tc.owner)
-			if _, err := restart(t, f); err != nil {
-				t.Fatalf("New = %v", err)
-			}
-			entries := ownerEntries(t, f.mem)
-			if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"a@home"}) || len(entries) != 1 || entries[0].Detail != tc.detail {
-				t.Errorf("owners %v, entries %+v; want a marked with one owner_set of detail %q", got, entries, tc.detail)
-			}
-		})
-	}
-	t.Run("disabled_owner_flag", func(t *testing.T) {
-		t.Parallel()
-		fs := newFaultStore()
-		f := newFixture(t, options{store: fs, edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
-		old := storeUser(t, f.mem, access.User{Username: "old@home", Rights: adminRights, Owner: true, PasswordHash: someHash, CreatedAt: t0})
-		now := storeUser(t, f.mem, access.User{Username: "now@home", Rights: adminRights, Enabled: true, PasswordHash: someHash, CreatedAt: t0.Add(time.Hour)})
-		svc, err := restart(t, f)
-		if err != nil {
-			t.Fatalf("New = %v", err)
-		}
-		if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"now@home"}) {
-			t.Errorf("owners = %v, want the enabled admin alone", got)
-		}
-		var got []string
-		for _, e := range ownerEntries(t, f.mem) {
-			if e.Event.Actor.OutOfBand == "migration" {
-				got = append(got, string(e.Event.Kind)+":"+map[int64]string{old.ID: "old", now.ID: "now"}[e.Event.UserID])
-			}
-		}
-		slices.Sort(got)
-		if !slices.Equal(got, []string{"owner_removed:old", "owner_set:now"}) {
-			t.Errorf("migration entries = %v, want owner_removed for old and owner_set for now", got)
-		}
-		if u, err := svc.Owner(t.Context()); err != nil || u.ID != now.ID {
-			t.Errorf("Owner = %v, %v; want now", u, err)
-		}
-		fs.resetRecord()
-		before := len(logOf(t, f.mem))
-		if _, err := restart(t, f); err != nil {
-			t.Fatalf("second New = %v", err)
-		}
-		// New's failure-record sweep writes on every start; no user row may.
-		if ws := writesOf(fs); slices.Contains(ws, "UpdateUser") || len(logOf(t, f.mem)) != before {
-			t.Errorf("a second start wrote %v and journalled %d entries, want no user write and no entry", ws, len(logOf(t, f.mem))-before)
-		}
-	})
-}
-
-// TestSingleUserMigrationJournalsThePath checks the standard's rule 1.4
-// "at a migration": in a single-user app, New marks the one admin as owner,
-// journals whether it holds the break-glass path (a password, with an
-// authenticator app or a recovery code under the second-factor rule; a
-// passkey never, WebAuthn Level 3, RP ID), logs one ERROR naming the host
-// remediation when it does not, and BreakGlass reports it.
-func TestSingleUserMigrationJournalsThePath(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name    string
-		holds   []access.Method
-		rule    bool
-		lacking bool
-	}{
-		{name: "passkey_only", holds: []access.Method{access.MethodPasskey}, lacking: true},
-		{name: "password_rule_off", holds: []access.Method{access.MethodPassword}},
-		{name: "password_rule_on", holds: []access.Method{access.MethodPassword}, rule: true, lacking: true},
-		{name: "password_and_totp_rule_on", holds: []access.Method{access.MethodPassword, access.MethodTOTP}, rule: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			f := newSF(t, secondFactorRule(tc.rule), pwOptions{edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
-			admin := storeHolding(t, f, "a", false, tc.holds...).u
-			errs := remediationErrors(f.logs, admin.ID)
-			svc, err := restart(t, f.fixture)
-			if err != nil {
-				t.Fatalf("New = %v", err)
-			}
-			want := ""
-			if tc.lacking {
-				want = account.LogDetailOwnerNeedsBreakGlass
-			}
-			entries := ownerEntries(t, f.mem)
-			if len(entries) != 1 || entries[0].Event.Kind != account.EventOwnerSet || entries[0].Event.UserID != admin.ID || entries[0].Detail != want {
-				t.Errorf("owner entries = %+v, want one owner_set of the admin with detail %q", entries, want)
-			}
-			if got, want := remediationErrors(f.logs, admin.ID)-errs, map[bool]int{true: 1}[tc.lacking]; got != want {
-				t.Errorf("ERROR records naming the remediation = %d, want %d", got, want)
-			}
-			wantLacking := []int64(nil)
-			if tc.lacking {
-				wantLacking = []int64{admin.ID}
-			}
-			if got, err := svc.BreakGlass(t.Context(), f.mem); err != nil || !slices.Equal(got, wantLacking) {
-				t.Errorf("BreakGlass = %v, %v; want %v", got, err, wantLacking)
-			}
-		})
-	}
-}
-
-// remediationErrors counts the ERROR records naming userID and the admin
-// socket's temporary password.
-func remediationErrors(rec *capture.Recorder, userID int64) int {
-	n := 0
-	for _, r := range rec.Records("") {
-		if text := recordText(r); r.Level == slog.LevelError && strings.Contains(text, "temporary password at the admin socket") && strings.Contains(text, fmt.Sprintf("user_id=%d", userID)) {
-			n++
-		}
-	}
-	return n
-}
-
 // TestServiceOwner: Owner answers the one enabled
 // admin when it alone carries the flag, ErrNotFound before setup, New's
 // error or the restart error on a store changed under it, and
@@ -283,7 +120,7 @@ func TestServiceOwner(t *testing.T) {
 		f, _ := setUp(t)
 		storeUser(t, f.mem, access.User{Username: "second@home", Rights: userRights, Enabled: true, CreatedAt: t0})
 		u, err := f.svc.Owner(t.Context())
-		if u != nil || err == nil || !strings.Contains(err.Error(), "2 enabled accounts") || errors.Is(err, account.ErrNoOwner) {
+		if u != nil || !errors.Is(err, account.ErrNoOwner) || !strings.Contains(err.Error(), "2 enabled accounts") {
 			t.Errorf("Owner = %v, %v; want New's error naming two enabled accounts", u, err)
 		}
 	})
@@ -294,20 +131,13 @@ func TestServiceOwner(t *testing.T) {
 		if err := f.mem.UpdateUser(t.Context(), first); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
-		second := storeUser(t, f.mem, access.User{Username: "second@home", Rights: adminRights, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
+		storeUser(t, f.mem, access.User{Username: "second@home", Rights: adminRights, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
 		u, err := f.svc.Owner(t.Context())
-		if u != nil || !errors.Is(err, account.ErrNoOwner) || !strings.Contains(err.Error(), "restart") {
-			t.Errorf("Owner = %v, %v; want the restart error matching ErrNoOwner", u, err)
+		if u != nil || !errors.Is(err, account.ErrNoOwner) {
+			t.Errorf("Owner = %v, %v; want ErrNoOwner", u, err)
 		}
 		if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"owner@home"}) {
 			t.Errorf("Owner wrote: owners are %v", got)
-		}
-		svc, err := restart(t, f)
-		if err != nil {
-			t.Fatalf("New = %v", err)
-		}
-		if u, err := svc.Owner(t.Context()); err != nil || u.ID != second.ID {
-			t.Errorf("Owner after a restart = %v, %v; want the second admin", u, err)
 		}
 	})
 	t.Run("multi_user", func(t *testing.T) {
@@ -404,7 +234,6 @@ var declarationRows = []struct {
 	{name: "creating_accounts", run: rowCreatingAccounts},
 	{name: "setup", run: rowSetup},
 	{name: "reading_the_owner", run: rowReadingTheOwner},
-	{name: "owner_marking", run: rowOwnerMarking},
 	{name: "unknown_identity", run: rowUnknownIdentity},
 	{name: "provisioning", run: rowProvisioning},
 	{name: "registration", run: rowRegistration},
@@ -519,22 +348,6 @@ func rowReadingTheOwner(t *testing.T, ap appPolicy) {
 		t.Errorf("Owner = %v, %v; want root", u, err)
 	case !ap.single && (u != nil || !errors.Is(err, account.ErrNotSingleUser)):
 		t.Errorf("Owner = %v, %v; want ErrNotSingleUser and no user", u, err)
-	}
-}
-
-// rowOwnerMarking: over two enabled admins and no flag, New refuses a
-// single-user store and marks a multi-user store's earliest admin.
-func rowOwnerMarking(t *testing.T, ap appPolicy) {
-	f := newFixture(t, options{edit: func(c *account.Config) { c.Policy = ap.policy }})
-	storeUser(t, f.mem, access.User{Username: "a@home", Rights: adminRights, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
-	storeUser(t, f.mem, access.User{Username: "b@home", Rights: adminRights, Enabled: true, PasswordHash: someHash, CreatedAt: t0.Add(time.Hour)})
-	_, err := restart(t, f)
-	owners := ownerNames(t, f.mem)
-	switch {
-	case ap.single && (err == nil || !strings.Contains(err.Error(), "2 enabled accounts") || len(owners) != 0):
-		t.Errorf("New = %v, owners %v; want the store refused and nobody marked", err, owners)
-	case !ap.single && (err != nil || !slices.Equal(owners, []string{"a@home"})):
-		t.Errorf("New = %v, owners %v; want a marked", err, owners)
 	}
 }
 

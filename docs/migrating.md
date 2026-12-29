@@ -4,6 +4,14 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## No code for old stores is left
+
+Accounts start empty with this release ([Who made or invited whom, and what a deletion takes with it](#who-made-or-invited-whom-and-what-a-deletion-takes-with-it)), so what carried an older store over is gone.
+
+1. **`Service.MigrateSSO` is gone.** The mode is set once, by an owner on the settings page or by your server's command with `ApplySSO`.
+2. **`account.New` no longer makes somebody an owner.** A store that is set up and has no enabled owner is refused with `account.ErrNoOwner`. No operation leaves one. `account.LogDetailOwnerNeedsBreakGlass` and the actor `migration` are gone from the security log.
+3. **Records of failed sign-ins from before v1.0.0-dev.33** are no longer moved to their new names.
+
 ## A right for owners, and what a save of rules needs
 
 Nothing breaks here. Use it where your app has settings that only an owner changes.

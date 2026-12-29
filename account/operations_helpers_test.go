@@ -1142,12 +1142,7 @@ func adminOperations() []operation {
 				),
 			}
 		}},
-		{name: "MigrateSSO", class: classPublic, transport: plainAllowed, prep: func(_ *testing.T, w *opWorld, _ access.Principal) opCall {
-			return opCall{
-				run:  func(ctx context.Context) error { return w.svc.MigrateSSO(ctx, account.SSOForLinked) },
-				want: events(account.Event{Kind: account.EventSSOModeChanged, SSOMode: account.SSOForLinked, Actor: account.EventActor{OutOfBand: "migration"}}),
-			}
-		}},
+
 		{name: "SetOwner", class: classRecentAuth, transport: plainRefused, ownerOnly: true, asks: []account.Operation{account.OpSetOwner}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			target := w.user(t)
 			target.Rights = adminRights

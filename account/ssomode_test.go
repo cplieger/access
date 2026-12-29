@@ -487,9 +487,6 @@ func TestSSOModeUnwired(t *testing.T) {
 	if err := p.svc.ApplySSO(t.Context(), socket, account.SSOAlongside); !errors.Is(err, account.ErrOIDCUnavailable) {
 		t.Errorf("ApplySSO = %v", err)
 	}
-	if err := p.svc.MigrateSSO(t.Context(), account.SSOForLinked); !errors.Is(err, account.ErrOIDCUnavailable) {
-		t.Errorf("MigrateSSO = %v", err)
-	}
 	if _, set := modeOf(t, p.mem); set {
 		t.Error("an unwired mode operation set the mode")
 	}
@@ -505,92 +502,6 @@ func TestApplySSOUnknownMode(t *testing.T) {
 	if _, set := modeOf(t, f.mem); set {
 		t.Error("an unknown mode set the stored one")
 	}
-}
-
-// MigrateSSO: its condition is inside its write; a refusal leaves
-// the mode unset for the next call.
-func TestMigrateSSO(t *testing.T) {
-	t.Parallel()
-	t.Run("unset", func(t *testing.T) {
-		t.Parallel()
-		f, _ := modeFixture(t, pwOptions{})
-		if err := f.svc.MigrateSSO(t.Context(), account.SSOForLinked); err != nil {
-			t.Fatalf("MigrateSSO = %v", err)
-		}
-		if mode, set := modeOf(t, f.mem); mode != account.SSOForLinked || !set {
-			t.Errorf("mode = %v, set %t", mode, set)
-		}
-		if ev := eventsOf(f.events, account.EventSSOModeChanged); len(ev) != 1 || ev[0].Actor.OutOfBand != "migration" {
-			t.Errorf("sso_mode_changed = %+v, want one by the migration", ev)
-		}
-	})
-	t.Run("owner_chose_alongside", func(t *testing.T) {
-		t.Parallel()
-		f, root := modeFixture(t, pwOptions{})
-		pr, _ := f.signedInVia(t, root, access.MethodPassword)
-		if err := f.svc.ApplySSO(t.Context(), account.As(pr), account.SSOAlongside); err != nil {
-			t.Fatalf("ApplySSO = %v", err)
-		}
-		if err := f.svc.MigrateSSO(t.Context(), account.SSOForLinked); err != nil {
-			t.Fatalf("MigrateSSO = %v", err)
-		}
-		if mode, set := modeOf(t, f.mem); mode != account.SSOAlongside || !set {
-			t.Errorf("mode = %v, set %t; want the owner's alongside", mode, set)
-		}
-		if n := len(eventsOf(f.events, account.EventSSOModeChanged)); n != 1 {
-			t.Errorf("%d sso_mode_changed, want the owner's one", n)
-		}
-	})
-	t.Run("retries_after_refusal", func(t *testing.T) {
-		t.Parallel()
-		var on atomic.Bool
-		rig := rigFor(t, "subject-y")
-		f := newOIDCFixture(t, rig, pwOptions{edit: func(c *account.Config) {
-			setOIDC(c, func() *oidc.Provider {
-				if on.Load() {
-					return rig.provider
-				}
-				return nil
-			})
-		}})
-		passwordOwner(t, f.pwFixture, "root@home")
-		if err := f.svc.MigrateSSO(t.Context(), account.SSOForLinked); !errors.Is(err, account.ErrOIDCUnavailable) {
-			t.Fatalf("MigrateSSO with the provider off = %v", err)
-		}
-		if _, set := modeOf(t, f.mem); set {
-			t.Fatal("a refused migration set the mode")
-		}
-		on.Store(true)
-		if err := f.svc.MigrateSSO(t.Context(), account.SSOForLinked); err != nil {
-			t.Fatalf("MigrateSSO once configured = %v", err)
-		}
-		if mode, _ := modeOf(t, f.mem); mode != account.SSOForLinked {
-			t.Errorf("mode = %v", mode)
-		}
-	})
-	t.Run("owner_commits_while_migration_waits", func(t *testing.T) {
-		t.Parallel()
-		fs := newFaultStore()
-		f := newOIDCFixture(t, rigFor(t, "subject-y"), pwOptions{store: fs})
-		root := passwordOwner(t, f.pwFixture, "root@home")
-		pr, _ := f.signedInVia(t, root, access.MethodPassword)
-		entered, release := fs.holdUpdate()
-		done := make(chan error, 1)
-		go func() { done <- f.svc.MigrateSSO(context.Background(), account.SSOForLinked) }()
-		<-entered
-		applied := make(chan error, 1)
-		go func() { applied <- f.svc.ApplySSO(context.Background(), account.As(pr), account.SSOAlongside) }()
-		if err := <-applied; err != nil {
-			t.Fatalf("ApplySSO = %v", err)
-		}
-		release()
-		if err := <-done; err != nil {
-			t.Fatalf("MigrateSSO = %v", err)
-		}
-		if mode, set := modeOf(t, fs.mem); mode != account.SSOAlongside || !set {
-			t.Errorf("mode = %v, set %t; want the owner's alongside", mode, set)
-		}
-	})
 }
 
 // ApplySSO reads Rules.OIDC before its Update opens.

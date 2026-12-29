@@ -118,12 +118,11 @@ type testHooks struct {
 
 // New refuses a nil collaborator, a FailureKey that is not 32 bytes, a
 // half-set TOTP, a keyless PendingSealer, a list
-// of rights completeRights refuses, a SameSite=Strict session cookie
-// beside a wired OIDC, a negative CleanupInterval, MaxPending or Log* field
-// and a Rules() value checkRules refuses, each naming its field. It trims
-// the security log, moves the failure records to their user-ID names once
-// (moveFailureKeys), sweeps the failure records and applies the session
-// policy, returning any one's error, then sweeps until Shutdown.
+// of rights completeRights refuses, a negative CleanupInterval, MaxPending or
+// Log* field, a Rules value checkRules refuses, each naming its field, and a
+// store that is set up and has no owner (ErrNoOwner). It trims the security log,
+// sweeps the failure records and applies the session policy, returning any one's
+// error, then sweeps until Shutdown.
 func New(ctx context.Context, cfg Config) (*Service, error) {
 	return newService(ctx, cfg, testHooks{})
 }

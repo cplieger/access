@@ -622,14 +622,6 @@ func TestTicketsEnd(t *testing.T) {
 		}
 		gone(t, f, p)
 	})
-	t.Run("migrate_sso_only", func(t *testing.T) {
-		t.Parallel()
-		f, _, _, p := dormant(t, account.SSOAlongside, false)
-		if err := f.svc.MigrateSSO(t.Context(), account.SSOOnly); err != nil {
-			t.Fatalf("MigrateSSO: %v", err)
-		}
-		gone(t, f, p)
-	})
 	t.Run("set_owner_false_under_sso_only", func(t *testing.T) {
 		t.Parallel()
 		f, _, u, p := dormant(t, account.SSOOnly, true)

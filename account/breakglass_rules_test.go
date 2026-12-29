@@ -128,22 +128,6 @@ func TestNewLogsRulesWithNoPath(t *testing.T) {
 // the path.
 func TestRemediationNamesTheRulesFix(t *testing.T) {
 	t.Parallel()
-	t.Run("owner_marking", func(t *testing.T) {
-		t.Parallel()
-		f := newSF(t, ruled(), pwOptions{edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
-		admin := storeHolding(t, f, "a", false, access.MethodPasskey).u
-		issues := remediationErrors(f.logs, admin.ID)
-		f.set(ruled(onRule, offTOTP))
-		if _, err := restart(t, f.fixture); err != nil {
-			t.Fatalf("New = %v", err)
-		}
-		if n := remediationErrors(f.logs, admin.ID) - issues; n != 0 {
-			t.Errorf("ERRORs naming a temporary password = %d, want 0", n)
-		}
-		if n := rulesFixErrors(f, "the owner lacks", admin.ID, "DisableTOTP"); n != 1 {
-			t.Errorf("ERRORs naming the rules fix = %d, want 1", n)
-		}
-	})
 	t.Run("rule_held", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, ruled(), pwOptions{})
