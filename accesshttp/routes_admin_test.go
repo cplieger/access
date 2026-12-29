@@ -651,12 +651,12 @@ func TestAdminSecurityLog(t *testing.T) {
 		root := e.rootSession(t)
 		// Each refusal as "reason fields": a domain refusal keeps its reason.
 		refusals := map[string]string{
-			"kind=a.b,":                 account.ReasonLogKind + " kind[0]:enum",
+			"kind=a.b,":                account.ReasonLogKind + " kind[0]:enum",
 			"kind=signed_in&kind=a.b,": account.ReasonLogKind + " kind[1]:enum",
-			"kind=":                     " kind[0]:malformed",
+			"kind=":                    " kind[0]:malformed",
 			"kind=signed_in&kind=":     " kind[1]:malformed",
-			"kind=%ZZ":                  " kind:malformed",
-			"limit=501":                  account.ReasonLogLimit + " limit:range",
+			"kind=%ZZ":                 " kind:malformed",
+			"limit=501":                account.ReasonLogLimit + " limit:range",
 			// 2^32 and 2^32+50, which a 32-bit int would wrap to 0 and 50.
 			"limit=4294967296": account.ReasonLogLimit + " limit:range",
 			"limit=4294967346": account.ReasonLogLimit + " limit:range",
@@ -731,7 +731,7 @@ func TestSecurityLogKindsRepeated(t *testing.T) {
 	}
 	for raw, want := range map[string]string{
 		"kind=app.one,app.three": account.ReasonLogKind + " kind[0]:enum",
-		"limit=1&limit=2":         " limit:duplicate",
+		"limit=1&limit=2":        " limit:duplicate",
 	} {
 		if got := e.requireRefused(t, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, raw, root)), access.CodeBadQuery); got.Reason+" "+fieldsText(got) != want {
 			t.Errorf("%s: %q, want %q", raw, got.Reason+" "+fieldsText(got), want)

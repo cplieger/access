@@ -447,10 +447,7 @@ describe("queries", () => {
     const s = stub(200, fixture("SecurityLogView"));
     await s.client.adminSecurityLog({ sort: "seq" });
     await s.client.adminSecurityLog({ seqFrom: 51, sort: "-seq" });
-    expect(s.sent.map((r) => r.url.search)).toEqual([
-      "?sort=seq",
-      "?seq_from=51&sort=-seq",
-    ]);
+    expect(s.sent.map((r) => r.url.search)).toEqual(["?sort=seq", "?seq_from=51&sort=-seq"]);
   });
 
   it("adminSecurityLog can send exactly its route's keys", async () => {
