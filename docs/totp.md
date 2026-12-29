@@ -26,14 +26,15 @@ The `totp` package does the arithmetic on Go's standard library. A code is six d
 
 The Account screen enrols an authenticator app in two calls, because the person scans a QR code between them.
 
-1. `BeginTOTP` (`authTOTPBegin`) draws a secret and answers it as an `otpauth://` URI for the QR code, as base32 text to type in, and a ticket. A user holds one enrolment ticket at a time, so a new `BeginTOTP` replaces the earlier one ([In-flight entries](configuration.md#in-flight-entries)). The secret stays the same when the same browser begins again for the same account within ten minutes, so let the page call it whenever it opens.
+1. `BeginTOTP` (`authTOTPBegin`) draws a secret and answers it as an `otpauth://` URI for the QR code, as base32 text to type in, and a ticket. A user holds one enrolment ticket at a time, so a new `BeginTOTP` replaces the earlier one ([In-flight entries](configuration.md#in-flight-entries)). The secret stays the same when the same browser begins again for the same account within ten minutes, so call it whenever the page shows the code.
 2. `FinishTOTP` (`authTOTPFinish`) takes the ticket and a code from the app, and stores the record.
 
 **A page that is opened anew.** A phone often drops the page, or ends your app, while the person is in the authenticator app. So access remembers for ten minutes which secret it has shown to which browser, and for whom. A cookie names that memory, `__Host-<Name>_setup`: `HttpOnly`, `SameSite=Strict`, and it opens nothing by itself. Each begin asks what it asks without it. In a first sign-in the person gives the password again and is then shown the code they have scanned.
 
 - Another account in that browser gets a secret of its own, and so does another browser, whoever holds a copy of the session's cookie included.
 - An account that does not exist yet is known by its invitation, or in the app's first setup by its address. An open sign-up is not remembered.
-- The finish, a sign-out, a changed password and a recovery end it. An app that calls `account` itself does the same at both begins. It reads the cookie of `CookieConfig.Derive("setup", http.SameSiteStrictMode)` into `Client.TOTPSetup`. When `Setup` of the answer is not zero, the app sets that cookie to it for 600 seconds.
+- The finish, a sign-out, a changed password and a recovery end it.
+- An app that calls `account` itself does the same at both begins. It reads the cookie of `CookieConfig.Derive("setup", http.SameSiteStrictMode)` into `Client.TOTPSetup`. When `Setup` of the answer is not zero, the app sets that cookie to it for 600 seconds. It clears the cookie at a sign-out.
 
 Enrolling needs a full session signed in within `Rules.RecentAuth`, a secure request and a password on the account. A user with no password gets `ErrPasswordRequired`, answered 403 `auth_forbidden` with reason `totp_needs_password`, because the code is the second factor of a password sign-in. Replacing an existing authenticator app also needs a current code of the old one, sent as `current_code`.
 

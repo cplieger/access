@@ -29,8 +29,8 @@ type shownSecret struct {
 	until  time.Time // ticketLifetime from the first begin, however often it is shown again
 	secret access.Secret
 	owner  enrollee
-	// generation is the user's RecoveryGeneration then: a password changed or an
-	// account recovered since cuts off whoever saw the secret before.
+	// generation is the user's RecoveryGeneration then: a password set or a
+	// second factor reset since cuts off whoever saw the secret before.
 	generation uint64
 }
 
@@ -61,8 +61,8 @@ func newShownSecrets() *shownSecrets {
 }
 
 // begin is the secret an enrolment of who, at their RecoveryGeneration, starts
-// with: the one named shows live for both, or a new one. named is then the name to give the browser, zero
-// where it has it or nothing is remembered.
+// with: the one named shows live for both, or a new one. name is the one to give
+// the browser, zero where it has it or nothing is remembered.
 func (t *shownSecrets) begin(who enrollee, generation uint64, named access.Secret, now time.Time) (secret []byte, name access.Secret) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -80,7 +80,7 @@ func (t *shownSecrets) begin(who enrollee, generation uint64, named access.Secre
 	return secret, access.NewSecret(id)
 }
 
-// forget ends who's entry: they have finished, or signed out.
+// forget ends who's entry: they have bound a factor, or signed out.
 func (t *shownSecrets) forget(who enrollee) {
 	t.mu.Lock()
 	defer t.mu.Unlock()

@@ -9,8 +9,8 @@ import (
 	"github.com/cplieger/access/totp"
 )
 
-// TOTPEnrolment is a begun TOTP enrolment. URI and Text carry the new
-// secret, shown only in this answer; Ticket is what FinishTOTP takes, for
+// TOTPEnrolment is a begun TOTP enrolment. URI and Text carry the
+// secret, which only a begin answers; Ticket is what FinishTOTP takes, for
 // ten minutes, from the session that began it.
 type TOTPEnrolment struct {
 	URI    access.Secret // the Key Uri Format's otpauth URI, for a QR code

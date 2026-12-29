@@ -15,7 +15,7 @@ import (
 )
 
 // PendingTOTP is a TOTP enrolment begun inside a pending sign-in. URI and
-// Text carry the new secret, shown only in this answer; the ticket keeps it
+// Text carry the secret, which only a begin answers; the ticket keeps it
 // for PendingTOTPFinish.
 type PendingTOTP struct {
 	URI  access.Secret // the Key Uri Format's otpauth URI, for a QR code
@@ -557,5 +557,8 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 		},
 		announce: entry.announcer(&acc),
 	})
+	if err == nil {
+		s.shown.forget(enrolleeOf(&entry))
+	}
 	return s.enrolAnswered(ticket, out, shown, acc.spent, err)
 }

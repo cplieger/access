@@ -8,9 +8,9 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 The begin of an enrolment answers the same secret when the same browser asks again for the same account within ten minutes ([A page that is opened anew](totp.md#enrolling-from-a-session)).
 
-1. Let the settings page call `authTOTPBegin` whenever it opens. The sign-in page changes nothing.
+1. Let the settings page call `authTOTPBegin` whenever it shows the code, also after it was loaded anew. The sign-in page changes nothing.
 2. access sets one cookie more, `__Host-<Name>_setup`, and `CookieConfig.Names()` has it. An app that lists access's cookies by hand adds it.
-3. An app that calls `account` itself: `BeginTOTP` takes the `Client` before the principal. Read the cookie into `Client.TOTPSetup`, and set it to `Setup` of the answer when that is not zero.
+3. An app that calls `account` itself: `BeginTOTP` takes the `Client` before the principal. Read the cookie into `Client.TOTPSetup`, set it to `Setup` of the answer when that is not zero, and clear it at a sign-out.
 
 ## At home the first start needs no code
 

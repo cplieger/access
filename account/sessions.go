@@ -166,7 +166,7 @@ func (s *Service) Logout(ctx context.Context, tokenHash access.Hash) error {
 		})
 		return nil
 	})
-	if err == nil && user != 0 {
+	if user != 0 {
 		s.shown.forget(enrollee{user: user})
 	}
 	return err

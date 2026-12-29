@@ -695,4 +695,17 @@ func TestSetupCookie(t *testing.T) {
 	if other, _ := begin(session); other.Text == first.Text {
 		t.Error("the session's cookie alone is shown the code")
 	}
+	for name, cookie := range map[string]*http.Cookie{
+		"authPendingTOTPBegin": cookieNamed(do(e.route(t, "authPendingTOTPBegin"), e.post(t, "authPendingTOTPBegin", jsonBody(t, TicketRequest{Ticket: e.recoveredTicket(t, "bob@home")}))), setup.Name),
+		"authTOTPBegin":        cookieNamed(do(e.route(t, "authTOTPBegin"), e.post(t, "authTOTPBegin", "", session)), setup.Name),
+	} {
+		if cookie == nil || cookie.Value == "" || cookie.MaxAge != 600 {
+			t.Errorf("%s sets %v, want the set-up cookie for ten minutes", name, cookie)
+		}
+	}
+	// Without a session, as after one that ended before: account has nobody to
+	// forget for, and the browser drops the name itself.
+	if gone := cookieNamed(do(e.route(t, "authLogout"), e.post(t, "authLogout", "")), setup.Name); gone == nil || gone.MaxAge >= 0 || gone.Value != "" {
+		t.Errorf("a sign-out sets %v, want the set-up cookie cleared", gone)
+	}
 }

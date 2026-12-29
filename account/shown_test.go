@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -37,6 +38,13 @@ func (b *browser) beginPending(t *testing.T, f *sfFixture, ticket access.Secret)
 	}
 	b.keep(e.Setup)
 	return e.Text.Reveal()
+}
+
+// signIn is the ticket alice's password is answered with, to enrol.
+func (b *browser) signIn(t *testing.T, f *sfFixture, password string) access.Secret {
+	t.Helper()
+	out, err := f.step1(t.Context(), b.c, "alice@home", password)
+	return pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
 }
 
 // TestSettingsShowTheSameCode: the browser that was shown a secret is shown it
@@ -84,8 +92,8 @@ func TestSettingsShowTheSameCode(t *testing.T) {
 		if stolen == first {
 			t.Fatal("another browser is shown the secret of the first")
 		}
-		if again, _ := b.begin(t, f, p); again == stolen {
-			t.Error("the owner is shown the secret another browser was shown")
+		if again, _ := b.begin(t, f, p); again == stolen || again == first {
+			t.Error("the owner is shown the secret another browser was shown, or one that ended with that browser's begin")
 		}
 	})
 	t.Run("another_account_in_the_same_browser", func(t *testing.T) {
@@ -142,23 +150,52 @@ func TestSettingsShowTheSameCode(t *testing.T) {
 // the person gives the password again and is then shown the code they scanned.
 func TestFirstSignInShowsTheSameCode(t *testing.T) {
 	t.Parallel()
-	t.Run("an_account", func(t *testing.T) {
-		t.Parallel()
+	accountWorld := func(t *testing.T) (*sfFixture, *access.User, *browser) {
 		f := newSF(t, ruleOn, pwOptions{})
 		b := &browser{c: clientAt(1)}
-		passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+		alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		b.c.Device = f.knownDevice("alice@home")
-		signIn := func() access.Secret {
-			out, err := f.step1(t.Context(), b.c, "alice@home", goodPassword)
-			return pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
-		}
-		first := b.beginPending(t, f, signIn())
-		ticket := signIn()
+		return f, alice, b
+	}
+	t.Run("an_account", func(t *testing.T) {
+		t.Parallel()
+		f, alice, b := accountWorld(t)
+		first := b.beginPending(t, f, b.signIn(t, f, goodPassword))
+		ticket := b.signIn(t, f, goodPassword)
 		if again := b.beginPending(t, f, ticket); again != first {
 			t.Fatal("the second sign-in shows another code")
 		}
 		if _, err := f.svc.PendingTOTPFinish(t.Context(), b.c, ticket, codeNow(secretOf(t, account.TOTPEnrolment{Text: access.NewSecret(first)}))); err != nil {
 			t.Errorf("PendingTOTPFinish with the code scanned before = %v, want enrolled", err)
+		}
+		if after, _ := b.begin(t, f, f.sessionPrincipal(t, alice, time.Now())); after == first {
+			t.Error("a secret that was enrolled is shown again")
+		}
+	})
+	t.Run("an_account_whose_password_changed", func(t *testing.T) {
+		t.Parallel()
+		f, alice, b := accountWorld(t)
+		const newPassword = "another long good password"
+		first := b.beginPending(t, f, b.signIn(t, f, goodPassword))
+		if _, err := f.svc.SetPassword(t.Context(), b.c, f.sessionPrincipal(t, alice, time.Now()), access.NewSecret(goodPassword), access.NewSecret(newPassword)); err != nil {
+			t.Fatalf("SetPassword = %v", err)
+		}
+		b.c.Device = f.knownDevice("alice@home")
+		if again := b.beginPending(t, f, b.signIn(t, f, newPassword)); again == first {
+			t.Error("a secret from before the change is shown again")
+		}
+	})
+	// A recovery that ends with a passkey binds no code, and the secret may be
+	// one that somebody else was shown.
+	t.Run("an_account_that_took_a_passkey", func(t *testing.T) {
+		t.Parallel()
+		f, alice, b := accountWorld(t)
+		first := b.beginPending(t, f, b.signIn(t, f, goodPassword))
+		if _, err := pendingEnrolPasskey(t, f, b.c, b.signIn(t, f, goodPassword), accesstest.NewPasskeyDevice(t)); err != nil {
+			t.Fatalf("PendingPasskeyFinish = %v", err)
+		}
+		if again, _ := b.begin(t, f, f.sessionPrincipal(t, alice, time.Now())); again == first {
+			t.Error("the secret is shown again after a passkey ended the enrolment")
 		}
 	})
 	t.Run("an_invitation", func(t *testing.T) {
@@ -169,6 +206,9 @@ func TestFirstSignInShowsTheSameCode(t *testing.T) {
 		first := b.beginPending(t, f, inviteDraft(t, f, inv))
 		if again := b.beginPending(t, f, inviteDraft(t, f, inv)); again != first {
 			t.Error("the same invitation shows another code")
+		}
+		if other := b.beginPending(t, f, inviteDraft(t, f, f.invite(t, p, userRights))); other == first {
+			t.Error("another invitation is shown the first one's code")
 		}
 	})
 	t.Run("the_first_setup", func(t *testing.T) {
