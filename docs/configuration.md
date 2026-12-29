@@ -470,6 +470,14 @@ A dormant method is kept, never deleted, and a looser mode brings it back. A loc
 
 An app may refuse a sign-in method in its own gate before `account` sees the attempt. `Rules` has no sign-in hook for that, and `MethodUsable` keeps the last-method guard from counting a method the app refuses.
 
+### Saving rules from a settings page
+
+The address, the times, the second factor and the login service are for an owner alone ([security standard](app-security-standard.md), rules 1.4 and 2.4). Put `access.RightOwner` and a recent full sign-in on the row that saves them, and make three calls around the save:
+
+1. **`Service.RulesImpact(ctx, tx, next)` counts what the save takes from people,** for the page to show before it: `Passkeys` that stop working because the address is another then, and `LockedOut`, the enabled people who can sign in now and could not afterwards. It refuses nothing.
+2. **`Service.RequireOwnerIn(ctx, tx, p)` inside your write asks again who saves.** The write may have waited while the owner was signed out or stopped being one. It refuses with `access.ErrRecentAuthRequired`, reason `full_sign_in`, when the session is gone or its sign-in too old, and with a `*RightError` for `owner`. Both answer 403, so a page opens its dialog to sign in again.
+3. **`Service.CheckRules(ctx, tx, next)` inside the same write** refuses rules under which nobody could help the app any more.
+
 ### Rights
 
 `Config.Rights` is the list of what a person or an API key may do in your app, in the order your form shows it. Each `account.Right` has a `Name`, which is stored with every user and key that has it and so never changes, a `Label`, one sentence in `Allows`, and `Warning` for a right that is as good as the whole machine. `GET {Prefix}/rights` (`authRights`) answers the list, so a form and an agent read the same words.
@@ -491,6 +499,7 @@ access names six rights that mean the same in every app and brings their labels,
 - Nobody gives a right they do not have (`right_not_held`). Only an owner's session gives or takes `users`, and only an owner's session changes somebody who has it. In these pages an admin is a user with `users`.
 - A right you take out of the list counts for nobody from the next start on. It stays stored with a person until their rights are next changed, by hand or by `SyncRights`. A right you add is given to nobody but owners.
 - The first owner is stored with every right of your list, so whoever gives the owner flag away stays an admin. Giving or taking the flag ends the person's sessions when it gives them `users` or takes it.
+- **`access.RightOwner` (`owner`) is what only an owner has,** in a session of their own. Nobody is given it: it stands in no list (`account.New` refuses one that names it), no form shows it, and no API key has it, an owner's included. Ask for it on a `Session` row for a change that only an owner makes, such as your app's address or its mail server.
 - `Principal.May(right)` is the one question to ask, in a handler too. `gate` asks it for a row with a `Right`. A refusal is `auth_right_required`, and it names the right that is missing.
 
 Give a right of its own to what is gone for good, and to what costs money or shows private things. Keep the rest together: a list of five to ten lines is one a person reads.

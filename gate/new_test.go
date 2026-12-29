@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/gate"
 	"github.com/cplieger/access/internal/rightlist"
 )
@@ -124,6 +125,22 @@ func TestNewAccepts(t *testing.T) {
 	}
 	if _, err := gate.New(gate.Config{Authenticator: f.authn, Errors: writeError}, routes, handlersFor(&served{}, routes)); err != nil {
 		t.Errorf("New: %v", err)
+	}
+}
+
+// Only an owner's session has access.RightOwner, which is in no app's list, so a
+// row a key may call cannot ask for it.
+func TestNewTakesTheOwnersRightOnASessionRow(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	rightlist.Set(f.authn, []string{"read"})
+	for class, ok := range map[gate.Class]bool{gate.Session: true, gate.Key: false, gate.Either: false} {
+		_, err := gate.New(gate.Config{Authenticator: f.authn, Errors: writeError}, []gate.Route{
+			{Name: "x", Method: http.MethodGet, Path: "/x", Class: class, Right: access.RightOwner},
+		}, map[string]http.Handler{"x": http.NotFoundHandler()})
+		if (err == nil) != ok {
+			t.Errorf("a %v row with the owner's right = %v, want it taken %t", class, err, ok)
+		}
 	}
 }
 

@@ -358,6 +358,7 @@ var rows = []row{
 	{"security.get", "/security", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, PersonOnly: true}},
 	{"roles.get", "/roles", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, PersonOnly: true, Scope: rightAdmin}},
 	{"reports.get", "/reports", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, Scope: rightAdmin}},
+	{"address.get", "/address", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, PersonOnly: true, RecentAuth: httpwire.RecentFullSignIn, Scope: access.RightOwner}},
 	{"feed.get", "/feed", httpwire.Access{Class: httpwire.Key, Schemes: keyOnly}},
 	{"feed.recent", "/feed/recent", httpwire.Access{Class: httpwire.Key, Schemes: keyOnly, RecentAuth: httpwire.RecentStepUp}},
 	{"feed.cookie", "/feed/cookie", httpwire.Access{Class: httpwire.Key, Schemes: sessionOnly}},

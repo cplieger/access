@@ -4,6 +4,13 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## A right for owners, and what a save of rules needs
+
+Nothing breaks here. Use it where your app has settings that only an owner changes.
+
+1. **`access.RightOwner`** on a `Session` row admits an owner's own session and nobody else ([Rights](configuration.md#rights)). An app that checked `User.Owner` in a handler can ask for it in its table.
+2. **`Service.RequireOwnerIn` and `Service.RulesImpact`** belong to the save itself ([Saving rules from a settings page](configuration.md#saving-rules-from-a-settings-page)).
+
 ## The first setup's hook runs inside the write
 
 `account.FirstOwner` has `Save(ctx, tx, first)` in place of `Owner(ctx, choice, commit)`. It runs as the last step of the write that creates the first owner, so what you save there, such as your app's address, is never missing beside an owner. There is no `commit` to call: write through `tx`, and answer an error to undo the setup ([First setup's hook](configuration.md#first-setups-hook)).

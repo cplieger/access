@@ -92,6 +92,7 @@ func TestNewRefuses(t *testing.T) {
 		// Config.Rights: a name is stored for good and quoted bare in a
 		// WWW-Authenticate right attribute (RFC 6750 §3), and a form shows
 		// each label once.
+		{name: "right_owner", field: "Rights", edit: withRights(account.Right{Name: access.RightOwner, Label: "Owner", Allows: "Everything."})},
 		{name: "right_name_empty", field: "Rights", edit: withRights(account.Right{Label: "L", Allows: "A."})},
 		{name: "right_name_space", field: "Rights", edit: withRights(account.Right{Name: "delete all", Label: "L", Allows: "A."})},
 		{name: "right_name_capital", field: "Rights", edit: withRights(account.Right{Name: "Delete", Label: "L", Allows: "A."})},
