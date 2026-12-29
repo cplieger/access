@@ -81,11 +81,11 @@ type State struct {
 	// Registration is Rules.Registration, and RegistrationOff before owner
 	// setup and under the stored mode SSOOnly, which refuse every
 	// registration.
-	Registration RegistrationMode
-	// PasswordLogin and Passkeys are each offered and admitted over the
-	// request's transport; Passkeys also only when the request's page is an
-	// origin the relying party accepts.
-	SetupRequired, PasswordLogin, Passkeys bool
+	Registration  RegistrationMode
+	SetupRequired bool
+	// Passkeys is whether they are offered and admitted over the request's
+	// transport, from a page the relying party accepts.
+	Passkeys bool
 	// PasskeyLogin is whether the page has a use for a passkey sign-in button:
 	// Passkeys, and somebody who may sign in with one holds one. It says nothing
 	// of any name, and does not ask Rules.MethodUsable.
@@ -245,7 +245,6 @@ type Methods struct {
 	// SSO mode keeps none of their local methods dormant: a passkey
 	// registration begun from that page starts.
 	PasskeysAvailable bool
-	PasswordLogin     bool // !Rules.DisablePasswordLogin
 	RecoveryCode      bool // a recovery code is stored
 	// SecondFactorHeld is secondFactorHeld: adding or removing a passkey
 	// needs a current second factor while it is true.

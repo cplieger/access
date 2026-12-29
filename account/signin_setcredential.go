@@ -37,8 +37,8 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 	if err != nil {
 		return LoginResult{}, err
 	}
-	if r.DisablePasswordLogin || !slices.Contains(entry.ticket.methods, access.MethodPassword) {
-		return LoginResult{}, ErrPasswordLoginDisabled
+	if !slices.Contains(entry.ticket.methods, access.MethodPassword) {
+		return LoginResult{}, access.ErrTokenInvalid
 	}
 	password = access.NewSecret(norm.NFC.String(password.Reveal()))
 	var (

@@ -87,7 +87,7 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 		}
 		return offered
 	}
-	st.PasswordLogin = admit(!r.DisablePasswordLogin, HTTPSPassword)
+	admit(true, HTTPSPassword)
 	admit(st.SetupRequired, HTTPSSetup)
 	admit(r.passkeysOn, HTTPSPasskeys)
 	st.Passkeys, st.PasskeyLogin = offered, passkey
