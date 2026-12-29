@@ -563,7 +563,7 @@ func TestTicketsEnd(t *testing.T) {
 	t.Run("delete", func(t *testing.T) {
 		t.Parallel()
 		f, u, p := setup(t)
-		if err := f.svc.DeleteUser(t.Context(), f.sessionPrincipal(t, storedByName(t, f.mem, "root@home"), time.Now()), u.ID); err != nil {
+		if err := deleteUser(t.Context(), f.svc, f.sessionPrincipal(t, storedByName(t, f.mem, "root@home"), time.Now()), u.ID); err != nil {
 			t.Fatalf("DeleteUser: %v", err)
 		}
 		gone(t, f, p)

@@ -222,7 +222,7 @@ func (s *Service) revokeForIssueIn(ctx context.Context, tx Tx, j *journal, u *ac
 			return err
 		}
 		s.addKeysRevoked(j, u.ID, keys, actor)
-		if err := s.endInvitesIn(ctx, tx, j, u, actor); err != nil {
+		if err := s.endInvitesIn(ctx, tx, j, u.ID, actor); err != nil {
 			return err
 		}
 	}

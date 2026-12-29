@@ -3,6 +3,7 @@ package account
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -19,14 +20,6 @@ type UserChange struct {
 	// Username is the new name, under the creation paths' username rule; a
 	// name another user holds is ErrUsernameTaken.
 	Username *string
-}
-
-// UserFilter narrows Users; the zero value lists every user.
-type UserFilter struct {
-	// AttributedToKey, when non-zero, keeps only the users with a
-	// KeyAttribution whose KeyLineage contains it, for a live, expired,
-	// revoked or deleted key alike.
-	AttributedToKey int64
 }
 
 // userAdmin is who performs a user-management write, as its Update decided
@@ -67,9 +60,12 @@ func (s *Service) userAdminIn(ctx context.Context, tx Tx, j *journal, r opRules,
 	return userAdmin{actor: actor, key: key}, nil
 }
 
-// issue marks a token a key actor mints: IssuedByKey, and an expiry no
-// later than the key's.
+// issue marks a token with who mints it, and gives a key's an expiry no later
+// than the key's.
 func (ua *userAdmin) issue(tok *access.OneTimeToken) {
+	if u, ok := ua.actor.user(); ok {
+		tok.IssuedByUser = u.ID
+	}
 	if ua.key == nil {
 		return
 	}
@@ -81,11 +77,8 @@ func (ua *userAdmin) issue(tok *access.OneTimeToken) {
 
 // Users lists every user by ID with its passkey count, for a principal
 // RequireKeyRight admits under access.RightUsers and Policy allows OpListUsers.
-// With f.AttributedToKey set it keeps the users holding a KeyAttribution whose
-// KeyLineage contains that key, whether the key is live or gone. Each row
-// carries the KeyLineage of the user's most recent record the filter
-// matched. It writes nothing.
-func (s *Service) Users(ctx context.Context, p access.Principal, f UserFilter) ([]ListedUser, error) {
+// It writes nothing.
+func (s *Service) Users(ctx context.Context, p access.Principal) ([]ListedUser, error) {
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return nil, err
@@ -96,16 +89,12 @@ func (s *Service) Users(ctx context.Context, p access.Principal, f UserFilter) (
 	if polErr := s.authorize(ctx, Decision{Op: OpListUsers, Actor: As(p)}); polErr != nil {
 		return nil, polErr
 	}
-	return read(ctx, s, func(tx Tx) ([]ListedUser, error) { return s.usersIn(ctx, tx, r, f) })
+	return read(ctx, s, func(tx Tx) ([]ListedUser, error) { return s.usersIn(ctx, tx, r) })
 }
 
 // usersIn is Users' read of every row through tx.
-func (s *Service) usersIn(ctx context.Context, tx Tx, r opRules, f UserFilter) ([]ListedUser, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) usersIn(ctx context.Context, tx Tx, r opRules) ([]ListedUser, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	users, err := tx.ListUsers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	records, err := tx.ListKeyAttributions(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -113,18 +102,10 @@ func (s *Service) usersIn(ctx context.Context, tx Tx, r opRules, f UserFilter) (
 	if err != nil {
 		return nil, err
 	}
-	lineage := lineageByUser(records, f)
 	slices.SortFunc(users, func(a, b access.User) int { return cmp.Compare(a.ID, b.ID) })
 	listed := make([]ListedUser, 0, len(users))
 	for i := range users {
-		path, attributed := lineage[users[i].ID]
-		if f.AttributedToKey != 0 && !attributed {
-			continue
-		}
-		row := ListedUser{
-			User: users[i], KeyLineage: slices.Clone(path),
-			LocalMethodsDormant: mode.dormantFor(&users[i]), RightsFromProvider: r.Provisioning.syncs(&users[i]),
-		}
+		row := ListedUser{User: users[i], LocalMethodsDormant: mode.dormantFor(&users[i]), RightsFromProvider: r.Provisioning.syncs(&users[i])}
 		if err := s.secondFactorRow(ctx, tx, &row); err != nil {
 			return nil, err
 		}
@@ -155,19 +136,6 @@ func (s *Service) secondFactorRow(ctx context.Context, tx Tx, row *ListedUser) e
 	return nil
 }
 
-// lineageByUser is each user's KeyLineage of its most recent record f
-// matches. records ascend by ID, so the last one kept per user is its most
-// recent.
-func lineageByUser(records []access.KeyAttribution, f UserFilter) map[int64][]int64 {
-	lineage := make(map[int64][]int64)
-	for i := range records {
-		if f.AttributedToKey == 0 || slices.Contains(records[i].KeyLineage, f.AttributedToKey) {
-			lineage[records[i].UserID] = records[i].KeyLineage
-		}
-	}
-	return lineage
-}
-
 // UpdateUser sets any of ch's fields (none is ErrNoChange) for a principal
 // with access.RightUsers and returns the committed user. Policy asks
 // OpSetRights, OpSetEnabled, then OpRename, before ErrNotFound; a bad
@@ -179,8 +147,7 @@ func lineageByUser(records []access.KeyAttribution, f UserFilter) map[int64][]in
 // (key_retiring); enabling an owner needs its break-glass path. Rights count
 // from the next request on. Giving or taking access.RightUsers also ends the
 // sessions, a disable the sessions, the keys and their tokens, and either one
-// on somebody who managed users every live invite no key issued; a rename
-// keeps every credential. A user left usable loses any Dormant temporary
+// the live invites of the user; a rename keeps every credential. A user left usable loses any Dormant temporary
 // password.
 func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int64, ch UserChange) (*access.User, error) {
 	r, err := s.beginOver(p.Secure)
@@ -251,7 +218,6 @@ type userUpdate struct {
 	keys           []int64
 	invites        []Event  // the EventInviteRevoked of each invite withdrawn
 	added, removed []string // rights
-	managing       bool     // the user managed others before
 	managingMoved  bool     // added or removed holds access.RightUsers
 	enabledMoved   bool
 	renamed        bool
@@ -342,12 +308,11 @@ func (s *Service) authorizeOwned(ctx context.Context, d *Decision) error {
 }
 
 // applyUserChange writes the fields that differ from target's stored
-// values, with their revocations and a key's attribution, inside tx. An
+// values, with their revocations, inside tx. An
 // enable grants an owner its authority again, so an owner lacking the
 // break-glass path is refused as a promotion is.
 func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *userAdmin, target *access.User, ch UserChange, res *userUpdate) error {
 	res.user = target.Clone()
-	res.managing = s.manages(target)
 	if changed, err := setChanged(target, ch, res); err != nil || !changed {
 		return err
 	}
@@ -362,17 +327,7 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *use
 		return err
 	}
 	res.user = target.Clone()
-	if err := s.revokeForChange(ctx, tx, ua.actor, target, res); err != nil {
-		return err
-	}
-	if !res.enabledMoved || ua.key == nil {
-		return nil
-	}
-	action := access.AttributionEnabled
-	if !target.Enabled {
-		action = access.AttributionDisabled
-	}
-	return s.attribute(ctx, tx, target.ID, action, ua.key)
+	return s.revokeForChange(ctx, tx, ua.actor, target, res)
 }
 
 // changedRights is what to has beyond from, and from beyond to.
@@ -431,9 +386,9 @@ func (s *Service) guardOwnerEnable(ctx context.Context, tx Tx, r opRules, target
 	return refuse(&PolicyError{Op: OpSetEnabled, Reason: ReasonOwnerNeedsBreakGlass})
 }
 
-// revokeForChange deletes u's sessions after a change of access.RightUsers or
-// a disable, on a disable every key and the tokens those keys issued, and on
-// either, where u managed users, every live invite no key issued.
+// revokeForChange deletes u's sessions and the live invites u issued after a
+// change of access.RightUsers or a disable, and on a disable every key and the
+// tokens those keys issued.
 func (s *Service) revokeForChange(ctx context.Context, tx Tx, a Actor, u *access.User, res *userUpdate) error {
 	disabled := res.enabledMoved && !u.Enabled
 	if !res.managingMoved && !disabled {
@@ -452,9 +407,7 @@ func (s *Service) revokeForChange(ctx context.Context, tx Tx, a Actor, u *access
 			return err
 		}
 	}
-	if res.managing {
-		res.invites, err = s.withdrawInvites(ctx, tx, eventActor(a))
-	}
+	res.invites, err = s.withdrawInvites(ctx, tx, u.ID, eventActor(a))
 	return err
 }
 
@@ -501,56 +454,138 @@ func (s *Service) addUserUpdate(j *journal, userID int64, actor EventActor, res 
 	j.add(res.invites...)
 }
 
-// DeleteUser deletes a user (the Policy decides self-deletion) with every
-// session, passkey, key, attribution record and token of theirs, every token
-// their keys issued and, for somebody who managed users, every live invite no
-// key issued (withdrawInvites), in one Update, for a principal with
-// access.RightUsers. The Policy (OpDeleteUser) answers before existence: a
-// refusal is ErrPolicyRefused whether or not userID exists, and an allowed
-// call on a missing user is ErrNotFound. Only an owner's session deletes
-// somebody who manages users (admin_target). EventUserDeleted names the deleted sessions; one
-// EventKeyRevoked per key and withdrawInvites' events follow.
-func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int64) error {
+// Deletion is what DeleteUsers deletes: users, and API keys with every key
+// below them.
+type Deletion struct {
+	Users []int64
+	Keys  []int64
+	// Whole says that everybody below them is on the list too: when somebody
+	// is not, who joined since the caller looked, the call is ErrTreeChanged.
+	Whole bool
+}
+
+// Deleted is what a DeleteUsers deleted, by ID: the users, and the keys that
+// were not one of theirs.
+type Deleted struct {
+	Users []int64
+	Keys  []int64
+}
+
+// DeleteUsers deletes the users and keys of d in one Update, all of them or
+// none, for a principal with access.RightUsers. A user goes with every session,
+// passkey, key and token, every token their keys issued and every live invite
+// they issued; a key with its subtree and their tokens, as RevokeAnyAPIKey
+// deletes it. Each is asked about as if it were alone and as the ones before it
+// left the store: the Policy (OpManageAllKeys, OpDeleteUser, which decides
+// self-deletion), and the rule that only an owner's session deletes somebody who
+// manages users (admin_target). An owner is deleted alone or not at all
+// (owner_alone). What is gone already is left out, and ErrNotFound means that
+// nothing was there; an empty d is ErrNoChange. The Policy answers before
+// existence. EventKeyRevoked per key, and per user EventUserDeleted naming the
+// deleted sessions, their keys and the invites that ended.
+func (s *Service) DeleteUsers(ctx context.Context, p access.Principal, d Deletion) (Deleted, error) {
 	r, err := s.beginOver(p.Secure)
+	if err != nil {
+		return Deleted{}, err
+	}
+	if admitErr := s.admitUserAdmin(r, As(p)); admitErr != nil {
+		return Deleted{}, admitErr
+	}
+	d.Users, d.Keys = eachOnce(d.Users), eachOnce(d.Keys)
+	if len(d.Users)+len(d.Keys) == 0 {
+		return Deleted{}, ErrNoChange
+	}
+	var gone Deleted
+	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
+		gone = Deleted{}
+		return s.deleteUsersIn(ctx, tx, j, r, p, &d, &gone)
+	})
+	if err != nil {
+		return Deleted{}, err
+	}
+	for _, id := range gone.Users {
+		s.pending.dropUser(id)
+	}
+	return gone, nil
+}
+
+// eachOnce is ids in ascending order, each once.
+func eachOnce(ids []int64) []int64 { return slices.Compact(slices.Sorted(slices.Values(ids))) }
+
+// deleteUsersIn is DeleteUsers' Update, writing what it deleted to gone.
+func (s *Service) deleteUsersIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, d *Deletion, gone *Deleted) error {
+	ua, err := s.userAdminIn(ctx, tx, j, r, OpDeleteUser, As(p))
 	if err != nil {
 		return err
 	}
-	if admitErr := s.admitUserAdmin(r, As(p)); admitErr != nil {
-		return admitErr
+	users, err := tx.ListUsers(ctx)
+	if err != nil {
+		return err
 	}
-	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
-		ua, uaErr := s.userAdminIn(ctx, tx, j, r, OpDeleteUser, As(p))
-		if uaErr != nil {
-			return uaErr
+	if d.Whole && grown(users, d) {
+		return refuse(ErrTreeChanged)
+	}
+	for _, id := range d.Keys {
+		revoked, keyErr := s.revokeAnyIn(ctx, tx, j, ua.actor, eventActor(As(p)), id)
+		if keyErr != nil && !errors.Is(keyErr, ErrNotFound) {
+			return keyErr
 		}
-		target, found, users, readErr := targetIn(ctx, tx, userID)
-		if readErr != nil {
-			return readErr
+		gone.Keys = append(gone.Keys, revoked...)
+	}
+	alone := len(d.Users)+len(d.Keys) == 1
+	for _, id := range d.Users {
+		at := slices.IndexFunc(users, func(u access.User) bool { return u.ID == id })
+		if delErr := s.deleteUserIn(ctx, tx, j, &ua, eventActor(As(p)), users, at, alone); delErr != nil {
+			return delErr
 		}
-		if polErr := s.authorizeOwned(ctx, &Decision{Op: OpDeleteUser, Actor: ua.actor, Target: target, Users: users}); polErr != nil {
-			return refuse(polErr)
+		if at >= 0 {
+			gone.Users, users = append(gone.Users, id), slices.Delete(users, at, at+1)
 		}
-		if !found {
-			return refuse(ErrNotFound)
-		}
-		sessions, keys, cascadeErr := deleteUserCascade(ctx, tx, userID)
-		if cascadeErr != nil {
-			return cascadeErr
-		}
-		actor := eventActor(As(p))
-		j.add(Event{Kind: EventUserDeleted, At: s.now(), UserID: userID, SessionIDs: sessions, Actor: actor})
-		s.addKeysRevoked(j, userID, keys, actor)
-		if !s.manages(target) {
-			return nil
-		}
-		withdrawn, inviteErr := s.withdrawInvites(ctx, tx, actor)
-		j.add(withdrawn...)
-		return inviteErr
+	}
+	if len(gone.Users)+len(gone.Keys) == 0 {
+		return refuse(ErrNotFound)
+	}
+	return nil
+}
+
+// grown reports whether one of users came by a user or a key d lists and is not
+// on the list.
+func grown(users []access.User, d *Deletion) bool {
+	listed := func(ids []int64, id int64) bool { _, ok := slices.BinarySearch(ids, id); return ok }
+	return slices.ContainsFunc(users, func(u access.User) bool {
+		return !listed(d.Users, u.ID) && slices.ContainsFunc(u.MadeBy, func(m access.Maker) bool { return listed(d.Users, m.UserID) || listed(d.Keys, m.KeyID) })
 	})
-	if err == nil {
-		s.pending.dropUser(userID)
+}
+
+// deleteUserIn asks the Policy about the user at at in users, which are those
+// left, -1 for one that is not there, and deletes them with everything of
+// theirs; alone is whether the call deletes nothing else.
+func (s *Service) deleteUserIn(ctx context.Context, tx Tx, j *journal, ua *userAdmin, actor EventActor, users []access.User, at int, alone bool) error {
+	var target *access.User
+	if at >= 0 {
+		target = users[at].Clone()
 	}
-	return err
+	if polErr := s.authorizeOwned(ctx, &Decision{Op: OpDeleteUser, Actor: ua.actor, Target: target, Users: users}); polErr != nil {
+		return refuse(polErr)
+	}
+	switch {
+	case target == nil:
+		return nil
+	case target.Owner && !alone:
+		return refuse(&PolicyError{Op: OpDeleteUser, Reason: ReasonOwnerAlone})
+	}
+	withdrawn, err := s.withdrawInvites(ctx, tx, target.ID, actor)
+	if err != nil {
+		return err
+	}
+	sessions, keys, err := deleteUserCascade(ctx, tx, target.ID)
+	if err != nil {
+		return err
+	}
+	j.add(Event{Kind: EventUserDeleted, At: s.now(), UserID: target.ID, SessionIDs: sessions, Actor: actor})
+	s.addKeysRevoked(j, target.ID, keys, actor)
+	j.add(withdrawn...)
+	return nil
 }
 
 // deleteUserCascade reads userID's session and key IDs for the events,

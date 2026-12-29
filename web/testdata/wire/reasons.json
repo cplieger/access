@@ -63,6 +63,7 @@
   "owner_target",
   "owner_rights",
   "last_owner",
+  "owner_alone",
   "owner_needs_break_glass",
   "registration_enabled",
   "code_invalid",

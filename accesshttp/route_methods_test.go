@@ -91,7 +91,7 @@ func TestRoutesMoved(t *testing.T) {
 }
 
 // TestCreatesNameTheirItem: a create's 201 carries a Location naming the
-// item it made (RFC 9110 section 15.3.2), the URI whose DELETE removes it.
+// item it made (RFC 9110 section 15.3.2), the URI its other routes stand at.
 func TestCreatesNameTheirItem(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	cookie := e.rootSession(t)
@@ -126,7 +126,10 @@ func TestCreatesNameTheirItem(t *testing.T) {
 		if want := "/api/auth/users/" + strconv.FormatInt(int64(got.ID), 10); loc != want {
 			t.Fatalf("Location %q, want %q", loc, want)
 		}
-		removes(t, loc)
+		rename := e.route(t, "authAdminUserUpdate")
+		r := request(rename, `{"enabled":false}`, cookie)
+		r.URL.Path = loc + "/update"
+		e.requireStatus(t, serveOn(mux, r), http.StatusOK)
 	})
 	t.Run("authAdminInvite", func(t *testing.T) {
 		loc, _ := create(t, "authAdminInvite", `{"username":"invitee@home","rights":["read"]}`)

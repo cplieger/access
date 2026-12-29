@@ -206,9 +206,9 @@ func (v vanishing) UpdateUser(ctx context.Context, p access.Principal, userID in
 	return v.accountAPI.UpdateUser(ctx, p, userID, ch)
 }
 
-func (v vanishing) DeleteUser(ctx context.Context, p access.Principal, userID int64) error {
+func (v vanishing) DeleteUsers(ctx context.Context, p access.Principal, d account.Deletion) (account.Deleted, error) {
 	v.drop(ctx, p)
-	return v.accountAPI.DeleteUser(ctx, p, userID)
+	return v.accountAPI.DeleteUsers(ctx, p, d)
 }
 
 func (v vanishing) AdminUnlinkOIDC(ctx context.Context, a account.Actor, userID int64) error {

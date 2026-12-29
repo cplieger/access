@@ -3,7 +3,7 @@
   "detail": "A query parameter is not valid.",
   "fields": [
     {
-      "path": "key",
+      "path": "user",
       "code": "duplicate",
       "message": "This value is given more than once."
     }

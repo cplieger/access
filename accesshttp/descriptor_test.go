@@ -90,7 +90,7 @@ var wantClasses = map[string]struct {
 	"authAdminUsers":                {class: ClassKeyRight, right: access.RightUsers},
 	"authAdminUserCreate":           {class: ClassRecentOrKeyRight, right: access.RightUsers},
 	"authAdminUserUpdate":           {class: ClassRecentOrKeyRight, right: access.RightUsers},
-	"authAdminUserDelete":           {class: ClassRecentOrKeyRight, right: access.RightUsers},
+	"authAdminUsersDelete":          {class: ClassRecentOrKeyRight, right: access.RightUsers},
 	"authAdminOIDCUnlink":           {class: ClassRecentOrKeyRight, right: access.RightUsers},
 	"authAdminOwner":                {class: ClassRecentAuth},
 	"authAdminTemporaryPassword":    {class: ClassRecentAuth},
@@ -122,7 +122,6 @@ func TestDescriptorClasses(t *testing.T) {
 func TestDescriptorQueryTable(t *testing.T) {
 	want := map[string]reflect.Type{
 		"authOIDCCallback":      reflect.TypeFor[OIDCCallbackQuery](),
-		"authAdminUsers":        reflect.TypeFor[AdminUsersQuery](),
 		"authAdminSecurityLog":  reflect.TypeFor[AdminSecurityLogQuery](),
 		"authAdminSSOReadiness": reflect.TypeFor[SSOReadinessQuery](),
 	}
@@ -189,7 +188,7 @@ func TestCodesOrder(t *testing.T) {
 			}
 		}
 	}
-	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authKeyRevoke", "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authAdminInviteRevoke", "authOIDCCallback"}
+	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authKeyRevoke", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authAdminInviteRevoke", "authOIDCCallback"}
 	for _, name := range noBody {
 		d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"})
 		if slices.Contains(d.Codes, access.CodeBodyTooLarge) {

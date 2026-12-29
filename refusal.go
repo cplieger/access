@@ -77,24 +77,27 @@ const (
 	CodeTokenInvalid            errcode.Code = "auth_token_invalid" //nolint:gosec // G101: an error code, not a credential
 	CodeLastMethod              errcode.Code = "auth_last_method"
 	CodeIdentityTaken           errcode.Code = "auth_identity_taken"
-	CodeAlreadyLinked           errcode.Code = "auth_already_linked"
-	CodeCrossOrigin             errcode.Code = "auth_cross_origin"
-	CodeDuplicateCredential     errcode.Code = "auth_duplicate_credential" //nolint:gosec // G101: an error code, not a credential
-	CodeUnknownRight            errcode.Code = "auth_unknown_right"
-	CodePasskeysUnavailable     errcode.Code = "auth_passkeys_unavailable" //nolint:gosec // G101: an error code, not a credential
-	CodeOriginRefused           errcode.Code = "auth_origin_refused"
-	CodeCeremonyInvalid         errcode.Code = "auth_ceremony_invalid"
-	CodeNotDiscoverable         errcode.Code = "auth_not_discoverable"
-	CodeUnknownCredential       errcode.Code = "auth_unknown_credential" //nolint:gosec // G101: an error code, not a credential
-	CodeAssertionFailed         errcode.Code = "auth_assertion_failed"
-	CodeRegistrationFailed      errcode.Code = "auth_registration_failed"
-	CodeOIDCUnavailable         errcode.Code = "auth_oidc_unavailable"
-	CodeOIDCFailed              errcode.Code = "auth_oidc_failed"
-	CodeOIDCStateLost           errcode.Code = "auth_oidc_state_lost"
-	CodeSSOOnly                 errcode.Code = "auth_sso_only"
-	CodeNotFound                errcode.Code = "not_found"
-	CodeMethodNotAllowed        errcode.Code = "method_not_allowed"
-	CodeInternalError           errcode.Code = "internal_error"
+	// CodeTreeChanged is a deletion of a whole tree that has grown since the
+	// caller looked at it.
+	CodeTreeChanged         errcode.Code = "auth_tree_changed"
+	CodeAlreadyLinked       errcode.Code = "auth_already_linked"
+	CodeCrossOrigin         errcode.Code = "auth_cross_origin"
+	CodeDuplicateCredential errcode.Code = "auth_duplicate_credential" //nolint:gosec // G101: an error code, not a credential
+	CodeUnknownRight        errcode.Code = "auth_unknown_right"
+	CodePasskeysUnavailable errcode.Code = "auth_passkeys_unavailable" //nolint:gosec // G101: an error code, not a credential
+	CodeOriginRefused       errcode.Code = "auth_origin_refused"
+	CodeCeremonyInvalid     errcode.Code = "auth_ceremony_invalid"
+	CodeNotDiscoverable     errcode.Code = "auth_not_discoverable"
+	CodeUnknownCredential   errcode.Code = "auth_unknown_credential" //nolint:gosec // G101: an error code, not a credential
+	CodeAssertionFailed     errcode.Code = "auth_assertion_failed"
+	CodeRegistrationFailed  errcode.Code = "auth_registration_failed"
+	CodeOIDCUnavailable     errcode.Code = "auth_oidc_unavailable"
+	CodeOIDCFailed          errcode.Code = "auth_oidc_failed"
+	CodeOIDCStateLost       errcode.Code = "auth_oidc_state_lost"
+	CodeSSOOnly             errcode.Code = "auth_sso_only"
+	CodeNotFound            errcode.Code = "not_found"
+	CodeMethodNotAllowed    errcode.Code = "method_not_allowed"
+	CodeInternalError       errcode.Code = "internal_error"
 )
 
 type codeRow struct {
@@ -145,6 +148,7 @@ var codeTable = [...]codeRow{
 	{CodeTokenInvalid, "The link is not valid or has expired.", http.StatusUnauthorized, true},
 	{CodeLastMethod, "The last sign-in method cannot be removed.", http.StatusConflict, true},
 	{CodeIdentityTaken, "That identity is linked to another account.", http.StatusConflict, false},
+	{CodeTreeChanged, "Somebody joined since you looked. Look again before you delete.", http.StatusConflict, false},
 	{CodeAlreadyLinked, "An identity is already linked. Unlink it first.", http.StatusConflict, false},
 	{CodeCrossOrigin, "Cross-origin requests are refused.", http.StatusForbidden, false},
 	{CodeDuplicateCredential, "That passkey is already registered.", http.StatusConflict, false},

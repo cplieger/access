@@ -562,7 +562,7 @@ func (m *accountModel) updateUser(rt *rapid.T) {
 func (m *accountModel) deleteUser(rt *rapid.T) {
 	by := m.pickSession(rt, "by", adminSession)
 	u := m.pickTarget(rt)
-	err := m.f.svc.DeleteUser(m.t.Context(), m.principal(rt, by), u.id)
+	err := deleteUser(m.t.Context(), m.f.svc, m.principal(rt, by), u.id)
 	if u.owner || u.id == by.userID || !m.users[by.userID].owner && u.manages() {
 		requireErr(rt, "DeleteUser of the owner, the actor itself or another manager", err, account.ErrPolicyRefused)
 		return

@@ -2,6 +2,8 @@
   "AuthenticationResponseJSON",
   "CeremonyResponse",
   "CodeRequest",
+  "DeleteRequest",
+  "DeletedResponse",
   "EnrolmentOutcome",
   "FactorRemovalRequest",
   "InviteAcceptRequest",

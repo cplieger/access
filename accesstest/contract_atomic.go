@@ -116,9 +116,6 @@ func (c *contract) deleteUserCascade(t *testing.T) {
 		mustSession(t, s, newSession(holder.ID, epoch))
 		mustPasskey(t, s, newPasskey(holder.ID))
 		mustKey(t, s, newKey(holder.ID))
-		if err := s.CreateKeyAttribution(ctx, &access.KeyAttribution{At: epoch, Action: access.AttributionCreated, KeyLineage: []int64{1}, UserID: holder.ID}); err != nil {
-			t.Fatalf("CreateKeyAttribution: %v", err)
-		}
 		check(t, "SetTOTP", s.SetTOTP(ctx, newTOTP(holder.ID, 1)))
 		check(t, "SetRecoveryCode", s.SetRecoveryCode(ctx, newRecoveryCode(holder.ID, 1)))
 		check(t, "SetTemporaryPassword", s.SetTemporaryPassword(ctx, newTemporaryPassword(holder.ID, 1)))
@@ -126,35 +123,33 @@ func (c *contract) deleteUserCascade(t *testing.T) {
 	if err := s.DeleteUser(ctx, u.ID); err != nil {
 		t.Fatalf("DeleteUser: %v", err)
 	}
-	if got := userRows(t, s, u.ID); got != [7]int{} {
-		t.Errorf("after DeleteUser, sessions, passkeys, keys, attributions, TOTP, recovery code, temporary password = %v, want none", got)
+	if got := userRows(t, s, u.ID); got != [6]int{} {
+		t.Errorf("after DeleteUser, sessions, passkeys, keys, TOTP, recovery code, temporary password = %v, want none", got)
 	}
-	if got := userRows(t, s, other.ID); got != [7]int{1, 1, 1, 1, 1, 1, 1} {
+	if got := userRows(t, s, other.ID); got != [6]int{1, 1, 1, 1, 1, 1} {
 		t.Errorf("another user's rows = %v, want one of each untouched", got)
 	}
 }
 
-// userRows counts id's sessions, passkeys, keys, key attributions, TOTP
-// record, recovery code and temporary password.
-func userRows(t *testing.T, s DirectStore, id int64) [7]int {
+// userRows counts id's sessions, passkeys, keys, TOTP record, recovery code and
+// temporary password.
+func userRows(t *testing.T, s DirectStore, id int64) [6]int {
 	t.Helper()
 	ctx := t.Context()
 	sessions, err1 := s.SessionsByUserID(ctx, id)
 	passkeys, err2 := s.PasskeysByUserID(ctx, id)
 	keys, err3 := s.ListAPIKeysByUserID(ctx, id)
-	attributions, err4 := s.ListKeyAttributions(ctx)
-	_, totp, err5 := s.TOTPByUserID(ctx, id)
-	_, code, err6 := s.RecoveryCodeByUserID(ctx, id)
-	_, temp, err7 := s.TemporaryPasswordByUserID(ctx, id)
-	check(t, "reading the user's rows", errors.Join(err1, err2, err3, err4, err5, err6, err7))
+	_, totp, err4 := s.TOTPByUserID(ctx, id)
+	_, code, err5 := s.RecoveryCodeByUserID(ctx, id)
+	_, temp, err6 := s.TemporaryPasswordByUserID(ctx, id)
+	check(t, "reading the user's rows", errors.Join(err1, err2, err3, err4, err5, err6))
 	held := func(found bool) int {
 		if found {
 			return 1
 		}
 		return 0
 	}
-	attributed := countIf(attributions, func(a *access.KeyAttribution) bool { return a.UserID == id })
-	return [7]int{len(sessions), len(passkeys), len(keys), attributed, held(totp), held(code), held(temp)}
+	return [6]int{len(sessions), len(passkeys), len(keys), held(totp), held(code), held(temp)}
 }
 
 func countIf[T any](xs []T, match func(*T) bool) int {

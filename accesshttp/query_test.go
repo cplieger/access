@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -61,47 +62,47 @@ func TestQueryDecode(t *testing.T) {
 		name, route, query string
 		want               any
 	}{
-		{"key", "authAdminUsers", "key=42", AdminUsersQuery{Key: 42}},
-		{"key_absent", "authAdminUsers", "", AdminUsersQuery{}},
+		{"key", "authAdminSecurityLog", "user=42", AdminSecurityLogQuery{User: 42}},
+		{"key_absent", "authAdminSecurityLog", "", AdminSecurityLogQuery{}},
 		{"callback_once_each", "authOIDCCallback", "state=s&code=c&iss=https%3A%2F%2Fidp&session_state=a&session_state=b&x=%ZZ", OIDCCallbackQuery{State: "s", Code: "c"}},
 		{"callback_repeat_voids", "authOIDCCallback", "state=s1&state=s2&code=c", OIDCCallbackQuery{}},
 		{"callback_repeated_iss_keeps_state", "authOIDCCallback", "state=s&code=c&iss=a&iss=a", OIDCCallbackQuery{State: "s"}},
 		{"callback_malformed_code_keeps_state", "authOIDCCallback", "state=s&code=%ZZ", OIDCCallbackQuery{State: "s"}},
 		{"callback_malformed_voids", "authOIDCCallback", "state=%ZZ&code=c", OIDCCallbackQuery{}},
 		{"callback_semicolon_keeps_state", "authOIDCCallback", "state=s&code=c;x", OIDCCallbackQuery{State: "s"}},
-		{"escaped_key", "authAdminUsers", "%6Bey=7", AdminUsersQuery{Key: 7}},
-		{"empty_pairs_skipped", "authAdminUsers", "&&key=7", AdminUsersQuery{Key: 7}},
+		{"escaped_key", "authAdminSecurityLog", "%75ser=7", AdminSecurityLogQuery{User: 7}},
+		{"empty_pairs_skipped", "authAdminSecurityLog", "&&user=7", AdminSecurityLogQuery{User: 7}},
 	}
 	for _, tc := range ok {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := decodeOn(t, tc.route, tc.query)
-			if err != nil || got != tc.want {
+			if err != nil || !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("decode %q = %+v, %v; want %+v", tc.query, got, err, tc.want)
 			}
 		})
 	}
-	const malformed, duplicate = "bad_query  key:malformed", "bad_query  key:duplicate"
+	const malformed, duplicate = "bad_query  user:malformed", "bad_query  user:duplicate"
 	refused := []struct {
 		name, route, query, want string
 	}{
-		{"key_zero", "authAdminUsers", "key=0", malformed},
-		{"key_negative", "authAdminUsers", "key=-1", malformed},
-		{"key_text", "authAdminUsers", "key=x", malformed},
-		{"key_leading_zero", "authAdminUsers", "key=01", malformed},
-		{"key_plus", "authAdminUsers", "key=%2B1", malformed},
-		{"key_overflow", "authAdminUsers", "key=9223372036854775808", malformed},
-		{"key_repeated", "authAdminUsers", "key=1&key=2", duplicate},
-		{"key_malformed_escape", "authAdminUsers", "key=%ZZ", malformed},
-		{"key_semicolon_pair", "authAdminUsers", "key=1;key=2", malformed},
-		{"key_after_semicolon", "authAdminUsers", "x=1;key=2", malformed},
-		{"key_escaped_and_plain", "authAdminUsers", "%6Bey=1&key=2", duplicate},
-		{"key_escaped_malformed", "authAdminUsers", "%6Bey=%ZZ", malformed},
-		{"unknown_key", "authAdminUsers", "other=1", "bad_query  other:unknown"},
-		{"unknown_beside_key", "authAdminUsers", "key=7&other=1", "bad_query  other:unknown"},
-		{"unknown_repeated_once", "authAdminUsers", "other=1&other=2", "bad_query  other:unknown"},
-		{"unknown_malformed", "authAdminUsers", "other=%ZZ&key=7", "bad_query  other:malformed"},
-		{"unknown_outside_grammar", "authAdminUsers", "1x=1", "bad_query "},
-		{"unknown_and_refused", "authAdminUsers", "key=0&other=1", "bad_query  other:unknown key:malformed"},
+		{"key_zero", "authAdminSecurityLog", "user=0", malformed},
+		{"key_negative", "authAdminSecurityLog", "user=-1", malformed},
+		{"key_text", "authAdminSecurityLog", "user=x", malformed},
+		{"key_leading_zero", "authAdminSecurityLog", "user=01", malformed},
+		{"key_plus", "authAdminSecurityLog", "user=%2B1", malformed},
+		{"key_overflow", "authAdminSecurityLog", "user=9223372036854775808", malformed},
+		{"key_repeated", "authAdminSecurityLog", "user=1&user=2", duplicate},
+		{"key_malformed_escape", "authAdminSecurityLog", "user=%ZZ", malformed},
+		{"key_semicolon_pair", "authAdminSecurityLog", "user=1;user=2", malformed},
+		{"key_after_semicolon", "authAdminSecurityLog", "x=1;user=2", malformed},
+		{"key_escaped_and_plain", "authAdminSecurityLog", "%75ser=1&user=2", duplicate},
+		{"key_escaped_malformed", "authAdminSecurityLog", "%75ser=%ZZ", malformed},
+		{"unknown_key", "authAdminSecurityLog", "other=1", "bad_query  other:unknown"},
+		{"unknown_beside_key", "authAdminSecurityLog", "user=7&other=1", "bad_query  other:unknown"},
+		{"unknown_repeated_once", "authAdminSecurityLog", "other=1&other=2", "bad_query  other:unknown"},
+		{"unknown_malformed", "authAdminSecurityLog", "other=%ZZ&user=7", "bad_query  other:malformed"},
+		{"unknown_outside_grammar", "authAdminSecurityLog", "1x=1", "bad_query "},
+		{"unknown_and_refused", "authAdminSecurityLog", "user=0&other=1", "bad_query  other:unknown user:malformed"},
 		{"log_unknown", "authAdminSecurityLog", "kind=signed_in", "bad_query  kind:unknown"},
 		{"readiness_unknown", "authAdminSSOReadiness", "mode=for_linked&x=1", "bad_query  x:unknown"},
 	}

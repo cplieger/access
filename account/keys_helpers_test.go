@@ -86,7 +86,7 @@ func seedToken(t testing.TB, s account.Store, purpose access.TokenPurpose, keyID
 	_, rec := access.NewOneTimeToken(purpose, ttl, time.Now())
 	rec.IssuedByKey = keyID
 	if purpose == access.PurposeInvite {
-		rec.Rights = userRights
+		rec.Rights, rec.IssuedByUser = userRights, giverOf(t, s, keyID)
 	}
 	if err := accesstest.Direct(s).CreateOneTimeToken(t.Context(), rec); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)

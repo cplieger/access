@@ -395,12 +395,11 @@ func TestUpdatePanicRollsBack(t *testing.T) {
 	}
 }
 
-func TestMemStoreLineageAndAttributions(t *testing.T) {
+func TestMemStoreLineage(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	store := accesstest.Direct(accesstest.NewMemStore())
 	alice := mustCreateUser(t, store, &access.User{Username: "alice"})
-	bob := mustCreateUser(t, store, &access.User{Username: "bob"})
 
 	key := &access.Key{KeyHash: access.NewHash("key"), UserID: alice.ID, LineageIDs: []int64{4, 6}}
 	if err := store.CreateAPIKey(ctx, key); err != nil {
@@ -412,47 +411,6 @@ func TestMemStoreLineageAndAttributions(t *testing.T) {
 	}
 	if want := []int64{4, 6, key.ID}; !slices.Equal(stored.LineageIDs, want) || !slices.Equal(key.LineageIDs, want) {
 		t.Errorf("CreateAPIKey(lineage [4 6]) stored %v and wrote back %v, want %v", stored.LineageIDs, key.LineageIDs, want)
-	}
-
-	written := []access.KeyAttribution{
-		{UserID: alice.ID, Action: access.AttributionCreated, KeyLineage: []int64{key.ID}, At: t0},
-		{UserID: bob.ID, Action: access.AttributionDisabled, KeyLineage: []int64{4, key.ID}, At: t0.Add(-time.Hour)},
-		{UserID: alice.ID, Action: access.AttributionEnabled, KeyLineage: []int64{6}, At: t0.Add(time.Minute)},
-	}
-	for i := range written {
-		if err := store.CreateKeyAttribution(ctx, &written[i]); err != nil {
-			t.Fatalf("CreateKeyAttribution: %v", err)
-		}
-	}
-	list := func() []access.KeyAttribution {
-		t.Helper()
-		got, err := store.ListKeyAttributions(ctx)
-		if err != nil {
-			t.Fatalf("ListKeyAttributions: %v", err)
-		}
-		return got
-	}
-	same := func(got, want []access.KeyAttribution) bool {
-		return slices.EqualFunc(got, want, func(a, b access.KeyAttribution) bool {
-			return a.ID == b.ID && a.UserID == b.UserID && a.Action == b.Action && a.At.Equal(b.At) && slices.Equal(a.KeyLineage, b.KeyLineage)
-		})
-	}
-	if got := list(); !same(got, written) {
-		t.Errorf("ListKeyAttributions = %+v, want the three in append order %+v", got, written)
-	}
-
-	if err := store.DeleteAPIKey(ctx, access.KeyRef{ID: key.ID, UserID: alice.ID}); err != nil {
-		t.Fatalf("DeleteAPIKey: %v", err)
-	}
-	if got := list(); !same(got, written) {
-		t.Errorf("after deleting the key the records name, ListKeyAttributions = %+v, want all three", got)
-	}
-
-	if err := store.DeleteUser(ctx, bob.ID); err != nil {
-		t.Fatalf("DeleteUser: %v", err)
-	}
-	if got, want := list(), []access.KeyAttribution{written[0], written[2]}; !same(got, want) {
-		t.Errorf("after deleting bob, ListKeyAttributions = %+v, want alice's two %+v", got, want)
 	}
 }
 

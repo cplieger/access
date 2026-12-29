@@ -81,6 +81,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "last_method", err: account.ErrLastMethod, code: "auth_last_method"},
 		{name: "identity_taken", err: account.ErrOIDCIdentityTaken, code: "auth_identity_taken"},
 		{name: "already_linked", err: account.ErrAlreadyLinked, code: "auth_already_linked"},
+		{name: "tree_changed", err: account.ErrTreeChanged, code: "auth_tree_changed"},
 		{name: "cross_origin", err: errCrossOrigin, code: "auth_cross_origin"},
 		{name: "duplicate_credential", err: account.ErrDuplicateCredential, code: "auth_duplicate_credential"},
 		{name: "unknown_right", err: account.ErrUnknownRight, code: "auth_unknown_right"},

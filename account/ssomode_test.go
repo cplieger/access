@@ -266,6 +266,7 @@ func TestSSOOnlyRefusesPasswordInvite(t *testing.T) {
 	t.Parallel()
 	f, _ := modeFixture(t, pwOptions{})
 	token, rec := access.NewOneTimeToken(access.PurposeInvite, time.Hour, time.Now())
+	rec.IssuedByUser = giverOf(t, f.mem, 0)
 	rec.Rights, rec.Username = userRights, "carol@home"
 	if err := f.mem.CreateOneTimeToken(t.Context(), rec); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
@@ -1114,7 +1115,7 @@ func TestUsersLocalMethodsDormant(t *testing.T) {
 		{account.SSOOnly, map[int64]bool{root.ID: false, linked.ID: true, plain.ID: true}},
 	} {
 		storeMode(t, f.mem, tc.mode)
-		rows, err := f.svc.Users(t.Context(), pr, account.UserFilter{})
+		rows, err := f.svc.Users(t.Context(), pr)
 		if err != nil {
 			t.Fatalf("Users = %v", err)
 		}

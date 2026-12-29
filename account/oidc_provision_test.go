@@ -241,7 +241,7 @@ func TestUsersRightsFromProvider(t *testing.T) {
 			linked := passwordUser(t, f.mem, f.hasher, "linked@home", goodPassword)
 			linkIdentity(t, f.mem, linked, f.rig.identity())
 			passwordUser(t, f.mem, f.hasher, "local", goodPassword)
-			listed, err := f.svc.Users(t.Context(), f.sessionPrincipal(t, owner, time.Now()), account.UserFilter{})
+			listed, err := f.svc.Users(t.Context(), f.sessionPrincipal(t, owner, time.Now()))
 			if err != nil {
 				t.Fatalf("Users = %v", err)
 			}

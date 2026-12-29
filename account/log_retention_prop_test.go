@@ -95,7 +95,7 @@ func TestLogBoundAtAnyTime(t *testing.T) {
 				step(rt)
 				i := rapid.IntRange(0, len(live)-1).Draw(rt, "deleted")
 				p := f.sessionPrincipalAt(t, root, clock.now(), clock.now())
-				if err := f.svc.DeleteUser(t.Context(), p, live[i]); err != nil {
+				if err := deleteUser(t.Context(), f.svc, p, live[i]); err != nil {
 					rt.Fatalf("DeleteUser: %v", err)
 				}
 				live = slices.Delete(live, i, i+1)

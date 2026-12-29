@@ -12,22 +12,6 @@ import (
 	"github.com/cplieger/go/sqlitestore"
 )
 
-func (t *tx) CreateKeyAttribution(ctx context.Context, a *access.KeyAttribution) error {
-	id, _, err := sqlitestore.One(ctx, t, scanInt, "insert into access_attributions(user_id, action, lineage, at) values(?, ?, ?, ?) returning id",
-		a.UserID, a.Action, asJSON(a.KeyLineage), ms(a.At))
-	if err == nil {
-		a.ID = id
-	}
-	return err
-}
-
-func (t *tx) ListKeyAttributions(ctx context.Context) ([]access.KeyAttribution, error) {
-	return list(ctx, t, func(r *sql.Rows) (a access.KeyAttribution, err error) {
-		err = r.Scan(&a.ID, &a.UserID, &a.Action, listOf{&a.KeyLineage}, timeOf{&a.At})
-		return a, err
-	}, "select id, user_id, action, lineage, at from access_attributions order by id")
-}
-
 func scanFailure(r *sql.Rows) (f account.FailureCount, err error) {
 	var revision int64
 	err = r.Scan(&f.Name, &f.Method, &f.Trusted, &f.Count, &revision, &f.Locked, &f.Unreported, timeOf{&f.LockedAt})

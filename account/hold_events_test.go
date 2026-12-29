@@ -148,7 +148,7 @@ func TestHoldEndsOnEachEvent(t *testing.T) {
 			_, err := w.f.svc.UpdateUser(context.Background(), w.pr, w.alice.ID, account.UserChange{Enabled: new(false)})
 			return err
 		}},
-		{"user_deleted", func(w *adminWorld) error { return w.f.svc.DeleteUser(context.Background(), w.pr, w.alice.ID) }},
+		{"user_deleted", func(w *adminWorld) error { return deleteUser(context.Background(), w.f.svc, w.pr, w.alice.ID) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

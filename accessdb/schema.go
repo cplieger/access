@@ -12,6 +12,7 @@ create table access_users(
 	confirmed_at        integer,
 	display_name        text not null,
 	rights              text not null,
+	made_by             text not null,
 	issuer              text,
 	subject             text,
 	oidc_name           text not null,
@@ -106,6 +107,7 @@ create table access_tokens(
 	rights        text not null,
 	username      text not null,
 	issued_by_key integer not null,
+	issued_by_user integer not null,
 	created_at    integer,
 	expires_at    integer
 ) strict, without rowid;
@@ -155,15 +157,6 @@ create table access_failures(
 	primary key(name, method, trusted)
 ) strict, without rowid;
 create index access_failures_unreported on access_failures(name) where unreported;
-
-create table access_attributions(
-	id      integer primary key autoincrement,
-	user_id integer not null references access_users(id) on delete cascade,
-	action  text not null,
-	lineage text not null,
-	at      integer
-) strict;
-create index access_attributions_user on access_attributions(user_id);
 
 create table access_log(
 	seq               integer primary key,
@@ -220,7 +213,7 @@ func Part() sqlitestore.Part {
 		NoBackup: []string{
 			"access_sessions", "access_passkeys", "access_keys", "access_key_secrets", "access_tokens",
 			"access_totp", "access_recovery_codes", "access_temporary_passwords", "access_failures",
-			"access_attributions", "access_log", "access_log_classes",
+			"access_log", "access_log_classes",
 		},
 		Secret: []string{
 			"access_users.password", "access_users.passkey_handle", "access_users.recovery_generation", "access_users.grant_generation",

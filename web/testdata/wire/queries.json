@@ -12,9 +12,6 @@
     "oldest_first",
     "user"
   ],
-  "authAdminUsers": [
-    "key"
-  ],
   "authOIDCCallback": [
     "code",
     "error",

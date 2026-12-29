@@ -384,14 +384,17 @@ func TestCensusUserNamingAdminRoutes(t *testing.T) {
 	root := c.user(t, "root@home")
 	rootID := c.userID(t, "root@home")
 	unchanged := jsonBody(t, UserUpdateRequest{Rights: &root.Rights, Enabled: &root.Enabled})
-	bodies := map[string]string{"authAdminUserUpdate": unchanged, "authAdminUserDelete": ""}
+	bodies := map[string]func(id string) string{
+		"authAdminUserUpdate":  func(string) string { return unchanged },
+		"authAdminUsersDelete": func(id string) string { return `{"users":[` + id + `]}` },
+	}
 	userSession := &c.principals[slices.IndexFunc(c.principals, func(p censusPrincipal) bool { return p.name == "user_recent_session" })]
 	usersKey := &c.principals[slices.IndexFunc(c.principals, func(p censusPrincipal) bool { return p.name == "admin_key_users" })]
 	for name, body := range bodies {
 		t.Run(name, func(t *testing.T) {
 			rt := c.route(t, name)
 			send := func(p *censusPrincipal, id string) (*httptest.ResponseRecorder, access.Error) {
-				r := requestFor(rt, id, body)
+				r := requestFor(rt, id, body(id))
 				p.send(r)
 				before := len(c.errs.all())
 				w := do(rt, r)

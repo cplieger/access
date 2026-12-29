@@ -377,10 +377,11 @@ type UserView struct {
 	// Rights are what the user may do now: for an owner every right of the
 	// app. A right the app has no more is there with Counts false.
 	Rights []RightView `json:"rights"`
-	// KeyLineage is account.ListedUser.KeyLineage; set on the admin list only.
-	KeyLineage []Number `json:"key_lineage,omitempty"`
-	ID         Number   `json:"id"`
-	Enabled    bool     `json:"enabled"`
+	// MadeBy is access.User.MadeBy: from the first to the one who made or invited
+	// this user, each by number, also once it is gone; set on the admin list only.
+	MadeBy  []MakerView `json:"made_by,omitempty"`
+	ID      Number      `json:"id"`
+	Enabled bool        `json:"enabled"`
 	// AddressConfirmed is set once the user proved that mail to their
 	// username reaches them.
 	AddressConfirmed bool `json:"address_confirmed"`
@@ -388,6 +389,28 @@ type UserView struct {
 	Owner            bool `json:"owner"`
 	// Self marks the caller's own row; set on the admin list only.
 	Self bool `json:"self,omitempty"`
+}
+
+// MakerView is one step of UserView.MadeBy: a user, or a key of the user in the
+// step before it.
+type MakerView struct {
+	User Number `json:"user,omitempty"`
+	Key  Number `json:"key,omitempty"`
+}
+
+// DeleteRequest is what authAdminUsersDelete deletes: at least one user or key.
+type DeleteRequest struct {
+	Users []Number `json:"users,omitempty"`
+	Keys  []Number `json:"keys,omitempty"` // each with every key below it
+	// Whole is account.Deletion.Whole: everybody below them is listed too.
+	Whole bool `json:"whole,omitempty"`
+}
+
+// DeletedResponse is what an authAdminUsersDelete deleted: the users, and the
+// keys that were not one of theirs. What was gone before is not in it.
+type DeletedResponse struct {
+	Users []Number `json:"users"`
+	Keys  []Number `json:"keys"`
 }
 
 // RightView is a right a user or a key was given, and whether it counts now: a
@@ -773,6 +796,7 @@ type TokenView struct {
 	// a token no key issued.
 	IssuerLineage []Number `json:"issuer_lineage,omitempty"`
 	IssuedByKey   Number   `json:"issued_by_key,omitempty"`
+	IssuedByUser  Number   `json:"issued_by_user,omitempty"` // the user who issued it, or whose key did
 }
 
 // SecurityLogView is one authAdminSecurityLog page.
@@ -834,11 +858,6 @@ type OIDCCallbackQuery struct {
 	State string `json:"state"`
 	Code  string `json:"code,omitempty"`
 	Error string `json:"error,omitempty"`
-}
-
-// AdminUsersQuery is authAdminUsers' query.
-type AdminUsersQuery struct {
-	Key int64 `json:"key,omitempty"` // a positive decimal key ID, or absent
 }
 
 // AdminSecurityLogQuery is authAdminSecurityLog's query. Kinds is one
@@ -918,12 +937,14 @@ func userView(app []account.Right, u *access.User) UserView {
 	}
 }
 
-// listedUserView is an admin-list row: the user with its key lineage and
-// sign-in methods, which no other UserView carries.
+// listedUserView is an admin-list row: the user with the way they came and
+// their sign-in methods, which no other UserView carries.
 func listedUserView(app []account.Right, l *account.ListedUser, self int64) UserView {
 	v := userView(app, &l.User)
 	v.Self = l.User.ID == self
-	v.KeyLineage = numbers(l.KeyLineage)
+	for _, m := range l.User.MadeBy {
+		v.MadeBy = append(v.MadeBy, MakerView{User: Number(m.UserID), Key: Number(m.KeyID)})
+	}
 	v.Methods = &UserMethodsView{
 		Password: !l.User.PasswordHash.IsZero(), PasskeyCount: Count(l.PasskeyCount), TOTP: l.TOTP,
 		LocalMethodsDormant: l.LocalMethodsDormant, RightsFromProvider: l.RightsFromProvider, WaitingApproval: l.User.WaitingApproval,
@@ -984,7 +1005,7 @@ func keyView(k *access.Key, counting []string, username string, now time.Time) K
 func tokenView(l *account.ListedToken) TokenView {
 	t := &l.Token
 	return TokenView{
-		ID: t.ID, Purpose: t.Purpose, Rights: t.Rights, Username: t.Username, IssuedByKey: Number(t.IssuedByKey),
+		ID: t.ID, Purpose: t.Purpose, Rights: t.Rights, Username: t.Username, IssuedByKey: Number(t.IssuedByKey), IssuedByUser: Number(t.IssuedByUser),
 		IssuerLineage: numbers(l.IssuerLineage), CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt,
 	}
 }

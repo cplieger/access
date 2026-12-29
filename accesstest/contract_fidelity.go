@@ -149,17 +149,16 @@ func filled[T any](f *filler) *T {
 // fidelityRecords holds one written record of each type, as read back must
 // show it.
 type fidelityRecords struct {
-	user        *access.User
-	session     *access.Session
-	passkey     *access.PasskeyCredential
-	key         *access.Key
-	token       *access.OneTimeToken
-	attribution *access.KeyAttribution
-	failure     *account.FailureCount
-	log         *account.LogEntry
-	totp        *access.TOTP
-	recovery    *access.RecoveryCode
-	temporary   *access.TemporaryPassword
+	user      *access.User
+	session   *access.Session
+	passkey   *access.PasskeyCredential
+	key       *access.Key
+	token     *access.OneTimeToken
+	failure   *account.FailureCount
+	log       *account.LogEntry
+	totp      *access.TOTP
+	recovery  *access.RecoveryCode
+	temporary *access.TemporaryPassword
 }
 
 // writeFilled writes one filled record of each type through its SPI write
@@ -187,9 +186,6 @@ func writeFilled(t *testing.T, s DirectStore) *fidelityRecords {
 	r.token = filled[access.OneTimeToken](f)
 	r.token.IssuedByKey = r.key.ID
 	check(t, "CreateOneTimeToken", s.CreateOneTimeToken(ctx, *r.token))
-	r.attribution = filled[access.KeyAttribution](f)
-	r.attribution.UserID, r.attribution.KeyLineage = r.user.ID, slices.Clone(r.key.LineageIDs)
-	check(t, "CreateKeyAttribution", s.CreateKeyAttribution(ctx, r.attribution))
 	r.failure = filled[account.FailureCount](f)
 	check(t, "PutAuthFailure", s.PutAuthFailure(ctx, *r.failure))
 	r.log = filled[account.LogEntry](f)
@@ -232,8 +228,6 @@ func checkFidelity(t *testing.T, w *fidelityRecords, s DirectStore) {
 	check(t, "AuthFailure", err)
 	passkeys, err := s.PasskeysByUserID(ctx, w.user.ID)
 	check(t, "PasskeysByUserID", err)
-	attributions, err := s.ListKeyAttributions(ctx)
-	check(t, "ListKeyAttributions", err)
 	entries, err := s.ListLog(ctx, account.LogRange{Limit: logPage})
 	check(t, "ListLog", err)
 	totp, _, err := s.TOTPByUserID(ctx, w.user.ID)
@@ -251,7 +245,6 @@ func checkFidelity(t *testing.T, w *fidelityRecords, s DirectStore) {
 		{w.token, &token},
 		{w.failure, &failure},
 		{w.passkey, byID(passkeys, w.passkey.ID, func(p access.PasskeyCredential) int64 { return p.ID })},
-		{w.attribution, byID(attributions, w.attribution.ID, func(a access.KeyAttribution) int64 { return a.ID })},
 		{w.log, byID(entries, int64(w.log.Event.Seq), func(e account.LogEntry) int64 { return int64(e.Event.Seq) })}, //nolint:gosec // G115: rule 22 bounds Seq to 2^53 − 1
 		{w.totp, &totp},
 		{w.recovery, &recovery},

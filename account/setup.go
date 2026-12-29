@@ -352,7 +352,7 @@ func draftSetupHolds(ctx context.Context, r opRules, c Client, entry *pending) e
 // when zero), ask the Policy (OpCreateUser, ViaSetup), then create user while
 // nobody has set the app up (else ErrSetupComplete). A user of that name, whom
 // a backup brought back, is this person: user takes its number, so what the app
-// keeps for it stays theirs, and nothing else of it.
+// keeps for it stays theirs, and the way it came, and nothing else of it.
 func (s *Service) createFirstUser(ctx context.Context, tx Tx, spend access.Hash, user *access.User) error {
 	if !spend.IsZero() {
 		if err := spendSetupToken(ctx, tx, spend, s.now()); err != nil {
@@ -380,7 +380,7 @@ func (s *Service) createFirstUser(ctx context.Context, tx Tx, spend access.Hash,
 	if err := s.clearRestored(ctx, tx, was); err != nil {
 		return err
 	}
-	user.ID, user.RecoveryGeneration, user.GrantGeneration = was.ID, was.RecoveryGeneration, was.GrantGeneration
+	user.ID, user.MadeBy, user.RecoveryGeneration, user.GrantGeneration = was.ID, was.MadeBy, was.RecoveryGeneration, was.GrantGeneration
 	endRecoveries(user)
 	return tx.UpdateUser(ctx, user)
 }

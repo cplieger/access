@@ -123,7 +123,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 	// unsetByDesign is the admin list's extras, and the KeyView fields one key
 	// state cannot both set: a used or a paused key has no live previous secret.
 	unsetByDesign := []string{
-		"UserView.Methods", "UserView.KeyLineage", "UserView.Self",
+		"UserView.Methods", "UserView.MadeBy", "UserView.Self",
 		"KeyView.PreviousUntil", "RotatedKeyView.LastUsedAt", "RotatedKeyView.Paused", "RotatedKeyView.PausedAbove",
 	}
 	methods := account.Methods{
@@ -155,13 +155,14 @@ func TestViewsCarryEveryField(t *testing.T) {
 	}
 	wantSignedIn := SignedInResponse{User: wantAccount, SessionID: "sess"}
 	wantPasskeySignedIn := PasskeySignedInResponse{User: wantAccount, SessionID: "sess", CloneWarning: true}
-	listed := account.ListedUser{User: *user, KeyLineage: []int64{3, 5}, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, TemporaryPasswordExpiresAt: at(4)}
+	listed := account.ListedUser{User: *user, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, TemporaryPasswordExpiresAt: at(4)}
 	listed.User.PasswordHash = access.NewHash("$argon2id$stored")
 	listed.User.WaitingApproval = true
+	listed.User.MadeBy = []access.Maker{{UserID: 3}, {KeyID: 5}}
 	wantListed := wantUser
 	wantListed.Methods = &UserMethodsView{Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, TemporaryPassword: &TemporaryPasswordView{ExpiresAt: at(4)}, WaitingApproval: true}
 	wantListed.Self = true
-	wantListed.KeyLineage = []Number{3, 5}
+	wantListed.MadeBy = []MakerView{{User: 3}, {Key: 5}}
 	passkey := account.Passkey{Credential: access.PasskeyCredential{
 		ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: at(1), LastUsedAt: at(2),
 		BackupEligible: true, BackupState: true, CloneWarning: true, Transport: "usb,nfc", Attachment: access.AttachmentCrossPlatform,
@@ -207,10 +208,10 @@ func TestViewsCarryEveryField(t *testing.T) {
 	wantRotated.LastUsedAt, wantRotated.PreviousUntil = time.Time{}, at(5)
 	wantRotated.Paused, wantRotated.PausedAbove = false, false
 	token := account.ListedToken{IssuerLineage: []int64{3, 5}, Token: access.OneTimeToken{
-		ID: "0123456789abcdef0123456789abcdef", Purpose: access.PurposeInvite, Rights: userRights, Username: "carol@home", IssuedByKey: 5, CreatedAt: at(1), ExpiresAt: at(5),
+		ID: "0123456789abcdef0123456789abcdef", Purpose: access.PurposeInvite, Rights: userRights, Username: "carol@home", IssuedByKey: 5, IssuedByUser: 3, CreatedAt: at(1), ExpiresAt: at(5),
 	}}
 	wantToken := TokenView{
-		ID: "0123456789abcdef0123456789abcdef", Purpose: access.PurposeInvite, Rights: userRights, Username: "carol@home", IssuedByKey: 5, IssuerLineage: []Number{3, 5},
+		ID: "0123456789abcdef0123456789abcdef", Purpose: access.PurposeInvite, Rights: userRights, Username: "carol@home", IssuedByKey: 5, IssuedByUser: 3, IssuerLineage: []Number{3, 5},
 		CreatedAt: at(1), ExpiresAt: at(5),
 	}
 	logPage := account.LogPage{
@@ -327,8 +328,8 @@ func TestViewsCarryEveryField(t *testing.T) {
 	})
 	t.Run("listed_user_without_password", func(t *testing.T) {
 		got := listedUserView(appRights, &account.ListedUser{User: *user}, 1)
-		if got.Methods == nil || *got.Methods != (UserMethodsView{}) || got.KeyLineage != nil {
-			t.Errorf("view %+v, methods %+v; want no password, no passkey and no lineage", got, got.Methods)
+		if got.Methods == nil || *got.Methods != (UserMethodsView{}) || got.MadeBy != nil {
+			t.Errorf("view %+v, methods %+v; want no password, no passkey and nobody who made them", got, got.Methods)
 		}
 	})
 	t.Run("key_rights_owned_and_never_null", func(t *testing.T) {

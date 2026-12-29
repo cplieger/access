@@ -68,6 +68,7 @@ var accountSentinels = []struct {
 	{name: "last_method", err: account.ErrLastMethod, code: access.CodeLastMethod},
 	{name: "identity_taken", err: account.ErrOIDCIdentityTaken, code: access.CodeIdentityTaken},
 	{name: "already_linked", err: account.ErrAlreadyLinked, code: access.CodeAlreadyLinked},
+	{name: "tree_changed", err: account.ErrTreeChanged, code: access.CodeTreeChanged},
 	{name: "duplicate_credential", err: account.ErrDuplicateCredential, code: access.CodeDuplicateCredential},
 	{name: "unknown_right", err: account.ErrUnknownRight, code: access.CodeUnknownRight},
 	{name: "passkeys_unavailable", err: account.ErrPasskeysUnavailable, code: access.CodePasskeysUnavailable},
@@ -397,6 +398,8 @@ func bodyLimit(s *routeSpec) int {
 	switch {
 	case s.cer != ceremonyNone:
 		return access.MaxPasskeyResponseBytes
+	case s.name == "authAdminUsersDelete":
+		return maxDeletionBytes
 	case s.request != nil:
 		return maxBodyBytes
 	default:

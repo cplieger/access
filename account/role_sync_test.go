@@ -92,7 +92,7 @@ func TestRoleSyncOnEveryPath(t *testing.T) {
 			t.Run(pathName+"/"+tc.name, func(t *testing.T) {
 				t.Parallel()
 				f, alice, phone, signed := path(t, tc.raw)
-				invite := storeInvite(t, f.mem, adminRights, nil)
+				invite := storeInvite(t, f.mem, adminRights, func(tok *access.OneTimeToken) { tok.IssuedByUser = alice.ID })
 				mark, generation := len(f.events.all()), storedUser(t, f.mem, alice.ID).RecoveryGeneration
 				sess := signed()
 				if got := storedUser(t, f.mem, alice.ID).Rights; !slices.Equal(got, tc.want) {

@@ -455,7 +455,7 @@ func TestUsersSecondFactorRows(t *testing.T) {
 	if err := f.mem.SetTemporaryPassword(t.Context(), access.TemporaryPassword{UserID: bob.ID, Hash: access.NewHash("old"), CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: now.Add(-time.Hour)}); err != nil {
 		t.Fatalf("SetTemporaryPassword: %v", err)
 	}
-	users, err := f.svc.Users(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.UserFilter{})
+	users, err := f.svc.Users(t.Context(), f.sessionPrincipal(t, root, time.Now()))
 	if err != nil {
 		t.Fatalf("Users = %v", err)
 	}

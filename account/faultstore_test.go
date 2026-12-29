@@ -948,18 +948,6 @@ func (t *faultTx) SetSessionPolicy(ctx context.Context, p account.SessionPolicy)
 	return t.inner.SetSessionPolicy(ctx, p)
 }
 
-func (t *faultTx) CreateKeyAttribution(ctx context.Context, a *access.KeyAttribution) error {
-	if err := t.s.write(ctx, t.update, "CreateKeyAttribution", ""); err != nil {
-		return err
-	}
-	return t.inner.CreateKeyAttribution(ctx, a)
-}
-
-func (t *faultTx) ListKeyAttributions(ctx context.Context) ([]access.KeyAttribution, error) {
-	t.s.read(ctx, t.update, "ListKeyAttributions", "")
-	return t.inner.ListKeyAttributions(ctx)
-}
-
 func (t *faultTx) AuthFailure(ctx context.Context, ref account.FailureRef) (account.FailureCount, bool, error) {
 	t.s.readCall(storeCall{ctx: ctx, name: "AuthFailure", arg: ref.Name, ref: ref, update: t.update})
 	rec, found, err := t.inner.AuthFailure(ctx, ref)

@@ -312,14 +312,6 @@ func (d direct) SetSessionPolicy(ctx context.Context, p account.SessionPolicy) e
 	return d.s.Update(ctx, func(tx account.Tx) error { return tx.SetSessionPolicy(ctx, p) })
 }
 
-func (d direct) CreateKeyAttribution(ctx context.Context, a *access.KeyAttribution) error {
-	return d.s.Update(ctx, func(tx account.Tx) error { return tx.CreateKeyAttribution(ctx, a) })
-}
-
-func (d direct) ListKeyAttributions(ctx context.Context) ([]access.KeyAttribution, error) {
-	return call1(ctx, d.s.View, func(tx account.Tx) ([]access.KeyAttribution, error) { return tx.ListKeyAttributions(ctx) })
-}
-
 func (d direct) AuthFailure(ctx context.Context, ref account.FailureRef) (account.FailureCount, bool, error) {
 	return call2(ctx, d.s.View, func(tx account.Tx) (account.FailureCount, bool, error) { return tx.AuthFailure(ctx, ref) })
 }

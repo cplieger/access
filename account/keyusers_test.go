@@ -3,7 +3,6 @@ package account_test
 import (
 	"context"
 	"errors"
-	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -11,16 +10,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 )
-
-// attributionsOf is userID's stored records, oldest first.
-func attributionsOf(t testing.TB, f *fixture, userID int64) []access.KeyAttribution {
-	t.Helper()
-	all, err := f.mem.ListKeyAttributions(t.Context())
-	if err != nil {
-		t.Fatalf("ListKeyAttributions: %v", err)
-	}
-	return slices.DeleteFunc(all, func(a access.KeyAttribution) bool { return a.UserID != userID })
-}
 
 // key mints a root key of root's from its session with rights, then
 // replaces pr with a fresh session, since the mint rotated it.
@@ -62,7 +51,7 @@ func TestKeyManagesUsers(t *testing.T) {
 	if got, err := w.f.svc.UpdateUser(ctx, k.p, u1.ID, account.UserChange{Enabled: new(false)}); err != nil || got.Enabled {
 		t.Errorf("UpdateUser from the key = %+v, %v; want una disabled", got, err)
 	}
-	if err := w.f.svc.DeleteUser(ctx, k.p, u2.ID); err != nil {
+	if err := deleteUser(ctx, w.f.svc, k.p, u2.ID); err != nil {
 		t.Errorf("DeleteUser from the key = %v", err)
 	}
 	if _, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0); err != nil {
@@ -71,13 +60,8 @@ func TestKeyManagesUsers(t *testing.T) {
 	if err := w.f.svc.RevokeAPIKey(ctx, w.pr, k.key.ID); err != nil {
 		t.Fatalf("RevokeAPIKey = %v", err)
 	}
-	recs := attributionsOf(t, w.f, u1.ID)
-	if len(recs) != 2 || recs[0].Action != access.AttributionCreated || !slices.Equal(recs[0].KeyLineage, []int64{k.key.ID}) {
-		t.Errorf("una's records after the revocation = %+v, want created then disabled, with the key's path", recs)
-	}
-	rows, err := w.f.svc.Users(ctx, w.pr, account.UserFilter{AttributedToKey: k.key.ID})
-	if err != nil || !slices.Equal(userIDs(rows), []int64{u1.ID}) {
-		t.Errorf("Users attributed to the key = %v, %v; want una alone (victor is deleted)", userIDs(rows), err)
+	if got := stored(t, w.f, u1.ID).MadeBy; !slices.Equal(got, steps(w.root.ID, k.key.ID)) {
+		t.Errorf("una came by %v after the revocation, want root and the key", got)
 	}
 	t.Run("single_owner", func(t *testing.T) {
 		g := newAdminWorld(t, options{}, account.SingleOwnerPolicy{})
@@ -147,7 +131,7 @@ func TestKeyNoAdminTarget(t *testing.T) {
 					_, err := w.f.svc.UpdateUser(ctx, k.p, off.ID, account.UserChange{Enabled: new(true)})
 					return err
 				},
-				"DeleteUser": func() error { return w.f.svc.DeleteUser(ctx, k.p, high.ID) },
+				"DeleteUsers": func() error { return deleteUser(ctx, w.f.svc, k.p, high.ID) },
 				"CreateInvite": func() error {
 					_, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "invitee@home", Rights: tc.rights}, 0)
 					return err
@@ -156,7 +140,7 @@ func TestKeyNoAdminTarget(t *testing.T) {
 			wantOp := map[string]account.Operation{
 				"CreateUser": account.OpCreateUser, "UpdateUser_promote": account.OpSetRights, "UpdateUser_demote": account.OpSetRights,
 				"UpdateUser_disable": account.OpSetEnabled, "UpdateUser_enable": account.OpSetEnabled,
-				"DeleteUser": account.OpDeleteUser, "CreateInvite": account.OpInvite,
+				"DeleteUsers": account.OpDeleteUser, "CreateInvite": account.OpInvite,
 			}
 			for name, op := range ops {
 				w.fs.resetRecord()
@@ -195,9 +179,9 @@ func TestKeyNoAdminTarget(t *testing.T) {
 					_, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 					return err
 				},
-				"DeleteUser": func() error { return w.f.svc.DeleteUser(ctx, k.p, w.alice.ID) },
+				"DeleteUsers": func() error { return deleteUser(ctx, w.f.svc, k.p, w.alice.ID) },
 			}
-			for _, name := range []string{"CreateUser", "UpdateUser", "CreateInvite", "DeleteUser"} {
+			for _, name := range []string{"CreateUser", "UpdateUser", "CreateInvite", "DeleteUsers"} {
 				if err := ok[name](); err != nil {
 					t.Errorf("%s on a user without users = %v, want nil", name, err)
 				}
@@ -229,7 +213,7 @@ func TestKeyNoAdminTarget(t *testing.T) {
 					_, err := svc.UpdateUser(t.Context(), k.p, id, account.UserChange{Enabled: new(false)})
 					return err
 				},
-				"DeleteUser": func(id int64) error { return svc.DeleteUser(t.Context(), k.p, id) },
+				"DeleteUsers": func(id int64) error { return deleteUser(t.Context(), svc, k.p, id) },
 			} {
 				existing, gone := op(high.ID), op(9999)
 				if reason(existing) != tc.existing || reason(gone) != tc.gone {
@@ -290,7 +274,7 @@ func TestKeyChainStaysUser(t *testing.T) {
 			t.Fatalf("Authenticate(K2) = %v", err)
 		}
 		refusals := map[string]error{}
-		_, refusals["Users"] = w.f.svc.Users(t.Context(), k2, account.UserFilter{})
+		_, refusals["Users"] = w.f.svc.Users(t.Context(), k2)
 		_, refusals["CreateUser"] = w.f.svc.CreateUser(t.Context(), account.As(k2), account.NewUser{Username: "more@home", Rights: plainRights})
 		_, refusals["UpdateUser"] = w.f.svc.UpdateUser(t.Context(), k2, w.alice.ID, account.UserChange{Enabled: new(false)})
 		refusals["RevokeAnyAPIKey"] = w.f.svc.RevokeAnyAPIKey(t.Context(), account.As(k2), k.key.ID)
@@ -306,279 +290,8 @@ func TestKeyChainStaysUser(t *testing.T) {
 		if keys := keysOf(t, w.f.mem, u.ID); len(keys) != 0 {
 			t.Errorf("disabling uma left her keys %v", keyIDs(keys))
 		}
-		recs := attributionsOf(t, w.f, u.ID)
-		if len(recs) != 1 || recs[0].Action != access.AttributionCreated || !slices.Equal(recs[0].KeyLineage, k.key.LineageIDs) {
-			t.Errorf("uma's records = %+v, want one created with the creating key's path", recs)
-		}
-	}
-}
-
-func TestKeyAttributionWrites(t *testing.T) {
-	t.Parallel()
-	clock := laterClock()
-	w := newAdminWorld(t, options{edit: func(c *account.Config) { c.Now = clock.now }}, nil)
-	root := w.key(t, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
-	k := w.f.mint(t, account.As(root.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
-	ctx := t.Context()
-	want := func(userID int64, action access.AttributionAction) access.KeyAttribution {
-		return access.KeyAttribution{UserID: userID, Action: action, KeyLineage: k.key.LineageIDs, At: clock.now()}
-	}
-	same := func(got []access.KeyAttribution, exp ...access.KeyAttribution) bool {
-		if len(got) != len(exp) {
-			return false
-		}
-		for i := range got {
-			if got[i].UserID != exp[i].UserID || got[i].Action != exp[i].Action || !slices.Equal(got[i].KeyLineage, exp[i].KeyLineage) || !got[i].At.Equal(exp[i].At) {
-				return false
-			}
-		}
-		return true
-	}
-	u, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "made@home", Rights: plainRights})
-	if err != nil {
-		t.Fatalf("CreateUser from K = %v", err)
-	}
-	if got := attributionsOf(t, w.f, u.ID); !same(got, want(u.ID, access.AttributionCreated)) {
-		t.Errorf("after CreateUser: %+v, want one created", got)
-	}
-	inv, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
-	if err != nil {
-		t.Fatalf("CreateInvite from K = %v", err)
-	}
-	in, err := w.f.accept(t, inv.Plaintext)
-	if err != nil {
-		t.Fatalf("accept K's invite = %v", err)
-	}
-	if got := attributionsOf(t, w.f, in.User.ID); !same(got, want(in.User.ID, access.AttributionInviteAccepted)) {
-		t.Errorf("after the acceptance: %+v, want one invite_accepted", got)
-	}
-	clock.add(time.Second)
-	if _, err := w.f.svc.UpdateUser(ctx, k.p, u.ID, account.UserChange{Enabled: new(false)}); err != nil {
-		t.Fatalf("disable from K = %v", err)
-	}
-	disabled := want(u.ID, access.AttributionDisabled)
-	clock.add(time.Second)
-	if _, err := w.f.svc.UpdateUser(ctx, k.p, u.ID, account.UserChange{Enabled: new(true)}); err != nil {
-		t.Fatalf("enable from K = %v", err)
-	}
-	enabled := want(u.ID, access.AttributionEnabled)
-	created := want(u.ID, access.AttributionCreated)
-	created.At = clock.now().Add(-2 * time.Second)
-	if got := attributionsOf(t, w.f, u.ID); !same(got, created, disabled, enabled) {
-		t.Errorf("after disable and enable: %+v, want created, disabled, enabled", got)
-	}
-	snapshot, err := w.f.mem.ListKeyAttributions(ctx)
-	if err != nil {
-		t.Fatalf("ListKeyAttributions: %v", err)
-	}
-	w.fs.resetRecord()
-	none := map[string]func() error{
-		"UpdateUser_same_rights_from_K": func() error {
-			_, err := w.f.svc.UpdateUser(ctx, k.p, u.ID, account.UserChange{Rights: new(plainRights)})
-			return err
-		},
-		"UpdateUser_from_session": func() error {
-			if _, err := w.f.svc.UpdateUser(ctx, w.pr, u.ID, account.UserChange{Enabled: new(false)}); err != nil {
-				return err
-			}
-			_, err := w.f.svc.UpdateUser(ctx, w.pr, u.ID, account.UserChange{Enabled: new(true)})
-			return err
-		},
-		"CreateUser_from_session": func() error {
-			_, err := w.f.svc.CreateUser(ctx, account.As(w.pr), account.NewUser{Username: "bysession@home", Rights: plainRights})
-			return err
-		},
-		"CreateUser_out_of_band": func() error {
-			_, err := w.f.svc.CreateUser(ctx, account.OutOfBand("socket"), account.NewUser{Username: "byband@home", Rights: plainRights})
-			return err
-		},
-		"CreateInvite_from_K": func() error {
-			_, err := w.f.svc.CreateInvite(ctx, k.p, account.NewUser{Username: "unaccepted@home", Rights: plainRights}, 0)
-			return err
-		},
-		"CreateAPIKey_from_root": func() error {
-			_, err := w.f.svc.CreateAPIKey(ctx, account.As(root.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
-			return err
-		},
-	}
-	for name, op := range none {
-		if err := op(); err != nil {
-			t.Fatalf("%s = %v", name, err)
-		}
-		if after, _ := w.f.mem.ListKeyAttributions(ctx); !reflect.DeepEqual(after, snapshot) {
-			t.Errorf("%s changed the records: %+v, want %+v", name, after, snapshot)
-		}
-	}
-	for _, c := range w.fs.recorded() {
-		if c.name == "CreateKeyAttribution" {
-			t.Errorf("an unattributed operation wrote a record (Update %d)", c.update)
-		}
-	}
-	t.Run("rollback", func(t *testing.T) {
-		for _, op := range []struct {
-			run  func() error
-			name string
-		}{
-			{name: "CreateUser", run: func() error {
-				_, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "rolled@home", Rights: plainRights})
-				return err
-			}},
-			{name: "UpdateUser_disable", run: func() error {
-				_, err := w.f.svc.UpdateUser(ctx, k.p, u.ID, account.UserChange{Enabled: new(false)})
-				return err
-			}},
-		} {
-			check := func(how string, n int) {
-				if after, _ := w.f.mem.ListKeyAttributions(ctx); !reflect.DeepEqual(after, snapshot) {
-					t.Errorf("%s %s at write %d left a record", op.name, how, n)
-				}
-				if _, found, _ := w.f.mem.UserByUsername(ctx, "rolled"); found {
-					t.Errorf("%s %s at write %d left the user", op.name, how, n)
-				}
-				if got := stored(t, w.f, u.ID); !got.Enabled {
-					t.Errorf("%s %s at write %d left the disable", op.name, how, n)
-				}
-			}
-			n := 1
-			for ; ; n++ {
-				w.fs.failWrite(n)
-				err := op.run()
-				w.fs.failWrite(0)
-				if err == nil {
-					break
-				}
-				if !errors.Is(err, access.ErrAuthBackend) {
-					t.Fatalf("%s failing write %d = %v, want ErrAuthBackend", op.name, n, err)
-				}
-				check("failing", n)
-				w.fs.panicWrite(n)
-				panicked := crash(func() { _ = op.run() })
-				w.fs.panicWrite(0)
-				if !panicked {
-					t.Fatalf("%s did not panic at write %d", op.name, n)
-				}
-				check("panicking", n)
-			}
-			if n < 3 {
-				t.Errorf("%s committed at write %d, want its user write, attribution and more each failed first", op.name, n)
-			}
-			snapshot, _ = w.f.mem.ListKeyAttributions(ctx)
-			if op.name == "CreateUser" {
-				if u2, found, _ := w.f.mem.UserByUsername(ctx, "rolled"); found {
-					if err := w.f.mem.DeleteUser(ctx, u2.ID); err != nil {
-						t.Fatalf("DeleteUser: %v", err)
-					}
-				}
-				snapshot, _ = w.f.mem.ListKeyAttributions(ctx)
-			}
-		}
-	})
-}
-
-func TestUsersAttributedToKey(t *testing.T) {
-	t.Parallel()
-	w := newAdminWorld(t, options{}, nil)
-	boss := mustOwner(t, w.f.mem, "boss@home")
-	bp := w.f.sessionPrincipal(t, boss, time.Now())
-	k := w.key(t, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
-	k2 := w.f.mint(t, account.As(k.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
-	k3 := w.f.mint(t, account.As(k2.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
-	other := w.key(t, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
-	ctx := t.Context()
-	u1, err := w.f.svc.CreateUser(ctx, account.As(k3.p), account.NewUser{Username: "u1@home", Rights: plainRights})
-	if err != nil {
-		t.Fatalf("CreateUser from K3 = %v", err)
-	}
-	inv, err := w.f.svc.CreateInvite(ctx, k3.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
-	if err != nil {
-		t.Fatalf("CreateInvite from K3 = %v", err)
-	}
-	in, err := w.f.accept(t, inv.Plaintext)
-	if err != nil {
-		t.Fatalf("accept = %v", err)
-	}
-	u2 := in.User
-	if err := w.f.svc.RevokeAPIKey(ctx, w.pr, k.key.ID); err != nil {
-		t.Fatalf("RevokeAPIKey(K) = %v", err)
-	}
-	path := []int64{k.key.ID, k2.key.ID, k3.key.ID}
-	filters := func(when string) {
-		t.Helper()
-		for _, id := range path {
-			rows, err := w.f.svc.Users(ctx, bp, account.UserFilter{AttributedToKey: id})
-			if err != nil || !slices.Equal(userIDs(rows), []int64{u1.ID, u2.ID}) {
-				t.Errorf("%s: Users attributed to %d = %v, %v; want u1 and u2", when, id, userIDs(rows), err)
-				continue
-			}
-			for _, r := range rows {
-				if !slices.Equal(r.KeyLineage, path) {
-					t.Errorf("%s: %s lists lineage %v, want %v", when, r.User.Username, r.KeyLineage, path)
-				}
-			}
-		}
-		for _, id := range []int64{other.key.ID, 99999} {
-			if rows, err := w.f.svc.Users(ctx, bp, account.UserFilter{AttributedToKey: id}); err != nil || len(rows) != 0 {
-				t.Errorf("%s: Users attributed to %d = %v, %v; want none", when, id, userIDs(rows), err)
-			}
-		}
-	}
-	filters("after the revocation")
-	all, err := w.f.svc.Users(ctx, bp, account.UserFilter{})
-	if err != nil {
-		t.Fatalf("Users = %v", err)
-	}
-	for _, r := range all {
-		attributed := r.User.ID == u1.ID || r.User.ID == u2.ID
-		if attributed != (r.KeyLineage != nil) || (attributed && !slices.Equal(r.KeyLineage, path)) {
-			t.Errorf("unfiltered, %s lists lineage %v", r.User.Username, r.KeyLineage)
-		}
-	}
-	if len(all) != 5 {
-		t.Errorf("unfiltered Users = %d rows, want every user", len(all))
-	}
-	if err := w.f.svc.DeleteUser(ctx, bp, w.root.ID); err != nil {
-		t.Fatalf("DeleteUser(K's user) = %v", err)
-	}
-	if _, err := w.f.svc.UpdateUser(ctx, bp, u1.ID, account.UserChange{Enabled: new(false)}); err != nil {
-		t.Fatalf("disable u1 = %v", err)
-	}
-	filters("after K's user's deletion and u1's disable")
-	before := len(attributionsOf(t, w.f, u1.ID))
-	if err := w.f.svc.DeleteUser(ctx, bp, u2.ID); err != nil {
-		t.Fatalf("DeleteUser(u2) = %v", err)
-	}
-	if n := len(attributionsOf(t, w.f, u2.ID)); n != 0 {
-		t.Errorf("u2's %d records survive u2", n)
-	}
-	if n := len(attributionsOf(t, w.f, u1.ID)); n != before {
-		t.Errorf("deleting u2 changed u1's records: %d, want %d", n, before)
-	}
-	k4 := w.f.mint(t, account.As(bp), boss.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
-	if _, err := w.f.svc.UpdateUser(ctx, k4.p, u1.ID, account.UserChange{Enabled: new(true)}); err != nil {
-		t.Fatalf("re-enable u1 from K4 = %v", err)
-	}
-	lineageOf := func(f account.UserFilter) map[int64][]int64 {
-		t.Helper()
-		rows, err := w.f.svc.Users(ctx, bp, f)
-		if err != nil {
-			t.Fatalf("Users(%+v) = %v", f, err)
-		}
-		m := make(map[int64][]int64, len(rows))
-		for _, r := range rows {
-			m[r.User.ID] = r.KeyLineage
-		}
-		return m
-	}
-	k4Path := []int64{k4.key.ID}
-	if got := lineageOf(account.UserFilter{})[u1.ID]; !slices.Equal(got, k4Path) {
-		t.Errorf("unfiltered, u1 lists lineage %v, want K4's %v, its most recent record", got, k4Path)
-	}
-	if got := lineageOf(account.UserFilter{AttributedToKey: k4.key.ID}); len(got) != 1 || !slices.Equal(got[u1.ID], k4Path) {
-		t.Errorf("Users attributed to K4 = %v, want only u1 with %v", got, k4Path)
-	}
-	for _, id := range path {
-		if got := lineageOf(account.UserFilter{AttributedToKey: id}); len(got) != 1 || !slices.Equal(got[u1.ID], path) {
-			t.Errorf("Users attributed to %d after K4's write = %v, want only u1 with %v", id, got, path)
+		if got := stored(t, w.f, u.ID).MadeBy; !slices.Equal(got, steps(w.root.ID, k.key.LineageIDs...)) {
+			t.Errorf("uma came by %v, want root and the creating key's path", got)
 		}
 	}
 }
