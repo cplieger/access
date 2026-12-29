@@ -181,12 +181,12 @@ func TestViewsCarryEveryField(t *testing.T) {
 		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4), IdleDeadline: at(6), AbsoluteDeadline: at(11), Current: true, TrustedDevice: true,
 	}
 	state := account.State{
-		SetupRequired: true, SetupTokenRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
+		SetupRequired: true, SetupTokenRequired: true, PasswordLogin: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
 		HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSOIDC}, SSO: account.SSOOnly, TOTP: true,
 		Registration: account.RegistrationApproval,
 	}
 	wantState := StateResponse{
-		SetupRequired: true, SetupTokenRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
+		SetupRequired: true, SetupTokenRequired: true, PasswordLogin: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
 		HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSOIDC}, SSO: account.SSONameOnly, TOTP: true,
 		Registration: account.RegistrationNameApproval, PasswordLength: passwordBounds,
 	}

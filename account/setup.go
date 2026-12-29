@@ -65,17 +65,14 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 		mode                SSOMode
 	)
 	offered := c.Secure && r.passkeyOffered(pageOrigin(c))
-	if err := s.view(ctx, func(tx Tx) (err error) {
-		if open, owed, err = s.setupNeeds(ctx, tx); err != nil {
-			return err
-		}
+	if err := s.view(ctx, func(tx Tx) error {
+		var needErr, keyErr, modeErr error
+		open, owed, needErr = s.setupNeeds(ctx, tx)
 		if offered {
-			if passkey, err = tx.AnyPasskey(ctx, r.rpID()); err != nil {
-				return err
-			}
+			passkey, keyErr = tx.AnyPasskey(ctx, r.rpID())
 		}
-		mode, err = storedMode(ctx, tx)
-		return err
+		mode, modeErr = storedMode(ctx, tx)
+		return cmp.Or(needErr, keyErr, modeErr)
 	}); err != nil {
 		return State{}, err
 	}
