@@ -196,6 +196,8 @@ func (s *Service) liveTemporaryPassword(ctx context.Context, tx Tx, st methodSta
 	if rec.Dormant {
 		return true, nil
 	}
+	passkeys := passkeysAllowed(ctx, tx, st.rules, st.rpID, u)
+	canEnrol := passkeys || s.totpOn(opRules{Rules: st.rules})
 	if len(settable(st.rules, u, canEnrol, passkeys)) == 0 {
 		return false, nil
 	}
