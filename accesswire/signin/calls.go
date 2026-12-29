@@ -36,8 +36,6 @@ const (
 	// CodeAddressShuts: the app would not answer any more to the name that the page
 	// was opened by.
 	CodeAddressShuts errcode.Code = "address_shuts_this_page"
-	// CodeAddressLocksOwner: no owner could sign in afterwards.
-	CodeAddressLocksOwner errcode.Code = "address_locks_owner"
 	// CodePasskeysStop warns that passkeys belong to the old address.
 	CodePasskeysStop errcode.Code = "address_passkeys_stop"
 	// CodePeopleLockedOut warns that somebody loses their only way in.
@@ -47,14 +45,13 @@ const (
 func codeSpecs() map[errcode.Code]httpwire.Spec {
 	out := map[errcode.Code]httpwire.Spec{}
 	for code, say := range map[errcode.Code]string{
-		CodeAddressElsewhere:  "Open the app under the new address, and save it there.",
-		CodeAddressHidden:     "The proxy in front of the app hides the name it is opened by. Let it pass on the Host header, with its port, and save again.",
-		CodeAddressByName:     "Open the app by its number in your network, and take the address away there.",
-		CodeAddressDropped:    "Keep the old address among the other names. Remove it once nobody opens the app by it.",
-		CodeAddressShuts:      "Keep the name you opened this page by, or open the app by another one and remove it there.",
-		CodeAddressLocksOwner: "Give an owner a way to sign in that does not need the address, such as a password with an authenticator app.",
-		CodePasskeysStop:      "Passkeys belong to the address they were made for. Tell people to make new ones after the change.",
-		CodePeopleLockedOut:   "Give those people a password before the change, or a temporary one after it.",
+		CodeAddressElsewhere: "Open the app under the new address, and save it there.",
+		CodeAddressHidden:    "The proxy in front of the app hides the name it is opened by. Let it pass on the Host header, with its port, and save again.",
+		CodeAddressByName:    "Open the app by its number in your network, and take the address away there.",
+		CodeAddressDropped:   "Keep the old address among the other names. Remove it once nobody opens the app by it.",
+		CodeAddressShuts:     "Keep the name you opened this page by, or open the app by another one and remove it there.",
+		CodePasskeysStop:     "Passkeys belong to the address they were made for. Tell people to make new ones after the change.",
+		CodePeopleLockedOut:  "Give those people a password before the change, or a temporary one after it.",
 	} {
 		out[code] = httpwire.Spec{Status: http.StatusUnprocessableEntity, NoEffect: true, Remediation: say}
 	}
@@ -85,8 +82,10 @@ func (s *Set) Adapter(accounts *account.Service) (*httpwire.Adapter, error) {
 		Rows: append([]settingsapi.Row{
 			&settingsapi.Section[Address, settingsapi.NoSecrets]{
 				Section: s.address, Title: "Address", Rule: c.address,
-				Saved: func(ctx context.Context, tx *sqlitestore.Tx, _ settings.Stored[Address]) error { return c.owner(ctx, tx) },
-				Codes: append(owner.codes(), errcode.FieldPattern, errcode.FieldDuplicate, CodeAddressElsewhere, CodeAddressHidden, CodeAddressByName, CodeAddressDropped, CodeAddressShuts, CodeAddressLocksOwner),
+				Saved: func(ctx context.Context, tx *sqlitestore.Tx, _ settings.Stored[Address]) error {
+					return c.owner(ctx, tx)
+				},
+				Codes: append(owner.codes(), CodeAddressElsewhere, CodeAddressHidden, CodeAddressByName, CodeAddressDropped, CodeAddressShuts),
 				Warns: []errcode.Code{CodePasskeysStop, CodePeopleLockedOut}, Owners: []*httpwire.Owner{owner.Owner},
 			},
 			&settingsapi.Section[Stay, settingsapi.NoSecrets]{
@@ -138,10 +137,6 @@ func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	}
 	in := accessdb.In(tx)
 	if err := c.accounts.CheckRules(ctx, in, rules); err != nil {
-		if _, is := errors.AsType[*account.RulesError](err); is {
-			f.Refuse("address", CodeAddressLocksOwner, "address")
-			return nil
-		}
 		return err
 	}
 	takes, err := c.accounts.RulesImpact(ctx, in, rules)
@@ -194,11 +189,15 @@ func (o refusals) codes() []errcode.Code {
 	return out
 }
 
-var owner = refusals{&httpwire.Owner{Name: "access", Codes: []httpwire.OwnerCode{
-	{Err: access.ErrRecentAuthRequired, Code: access.CodeRecentAuthRequired, Answer: answer},
-	{Type: reflect.TypeFor[*account.RightError](), Code: access.CodeRightRequired, Answer: answer},
-	{Err: access.ErrAuthBackend, Code: access.CodeAccountsUnavailable, Answer: answer},
-}}}
+var owner = refusals{&httpwire.Owner{
+	Name:      "access",
+	Sentinels: map[string]error{"ErrRecentAuthRequired": access.ErrRecentAuthRequired},
+	Types:     map[string]reflect.Type{"RightError": reflect.TypeFor[*account.RightError]()},
+	Codes: []httpwire.OwnerCode{
+		{Err: access.ErrRecentAuthRequired, Code: access.CodeRecentAuthRequired, Answer: answer},
+		{Type: reflect.TypeFor[*account.RightError](), Code: access.CodeRightRequired, Answer: answer},
+	},
+}}
 
 // answer is access's own answer to err.
 func answer(err error, _ time.Time) *httpwire.Error {

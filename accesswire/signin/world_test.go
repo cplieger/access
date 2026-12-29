@@ -1,0 +1,324 @@
+package signin_test
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/accessdb"
+	"github.com/cplieger/access/accesswire"
+	"github.com/cplieger/access/accesswire/signin"
+	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/go/sealed/v2"
+	"github.com/cplieger/go/sqlitestore"
+)
+
+const (
+	home  = "https://notes.example.org"
+	moved = "https://pages.example.net"
+	pass  = "a long and good password"
+)
+
+// world is an app with its accounts and the settings of its sign-in in one file,
+// behind the real guard.
+type world struct {
+	db       *sqlitestore.DB
+	set      *signin.Set
+	accounts *account.Service
+	authn    *access.Authenticator
+	api      *httpwire.API
+	tokens   map[string]string
+	hint     map[string]string // the account header each page has seen
+	named    []signin.Address
+	owner    *access.User
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+// opened is where a request comes from: the name in the browser and the Host the
+// app gets, which are one but behind a proxy that hides the name.
+type opened struct{ browser, host string }
+
+func at(origin string) opened { return opened{origin, strings.TrimPrefix(origin, "https://")} }
+
+// newWorld is an app that nobody has set up.
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	ctx := t.Context()
+	w := &world{tokens: map[string]string{}, hint: map[string]string{}}
+	w.set = must(signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings", Named: func(a signin.Address) { w.named = append(w.named, a) }}))
+	files := must(sqlitestore.Create(ctx, sqlitestore.Config{Dir: t.TempDir(), Version: "1", Files: []sqlitestore.File{{Name: "app", Parts: []sqlitestore.Part{accessdb.Part(), w.set.Part()}}}}))
+	t.Cleanup(func() { _ = files.Close(context.Background()) })
+	w.db = must(files.DB("app"))
+	t.Cleanup(must(w.set.Open(ctx, w.db)))
+	store := accessdb.New(w.db)
+	w.authn = must(access.New(account.AuthStore(store), access.Config{Cookie: access.CookieConfig{Name: "notes"}, TimeoutSource: w.set.Timeouts}))
+	limits := ratelimit.DefaultConfig()
+	limits.Devices = access.NewEphemeralSealer()
+	limiter := must(ratelimit.New(ctx, limits))
+	w.accounts = must(account.New(ctx, account.Config{
+		Store: store, Policy: account.RightsPolicy{}, Authenticator: w.authn, Hasher: must(access.NewHasher(access.HasherConfig{})), Limiter: limiter,
+		Rights: []account.Right{{Name: "settings"}}, Rules: w.set.Rules, FirstOwner: w.set.FirstOwner(), FailureKey: []byte("signin-failure-key-of-32-bytes-!"),
+	}))
+	t.Cleanup(func() { _ = w.accounts.Shutdown(context.Background()); _ = limiter.Shutdown(context.Background()) })
+	guard := must(accesswire.New(accesswire.Config{Accounts: w.accounts}))
+	adapter := must(w.set.Adapter(w.accounts))
+	var mount []string
+	for i := range adapter.Endpoints {
+		mount = append(mount, adapter.Endpoints[i].Name)
+	}
+	w.api = must(httpwire.New(&httpwire.Table{
+		Prefix: "/api", Catalog: must(httpwire.NewCatalog(accesswire.Specs())), Schemes: guard.Schemes(), Adapters: []httpwire.AdapterUse{{Adapter: adapter, Mount: mount}},
+	}, nil, httpwire.WithGuard(guard), httpwire.WithSchema([]byte(`{"openapi":"3.1.0"}`)), httpwire.WithKeyRate(must(httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{}))),
+		httpwire.WithSealer(sealed.New([32]byte{7})), httpwire.WithCursorOwner(func(p httpwire.Principal) string { return p.Credential() })))
+	return w
+}
+
+// setUp is newWorld after a first setup from the page at.
+func setUp(t *testing.T, from opened) *world {
+	t.Helper()
+	w := newWorld(t)
+	token, err := w.accounts.IssueSetupToken(t.Context(), account.OutOfBand("test"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := w.accounts.SetupWithPassword(t.Context(), w.client(from), account.SetupPassword{Username: "owner@example.org", Password: access.NewSecret(pass), Token: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.owner, w.tokens["owner"] = out.SignedIn.User, out.SignedIn.Token.Reveal()
+	w.settle(t)
+	w.enter(t, "owner elsewhere", w.owner, time.Now())
+	w.enter(t, "owner, old sign-in", w.owner, time.Now().Add(-time.Hour))
+	w.enter(t, "admin", w.person(t, "admin@example.org", "settings", access.RightUsers), time.Now())
+	key := must(access.GenerateAPIKey("no_"))
+	w.update(t, func(ctx context.Context, tx account.Tx) error {
+		return tx.CreateAPIKey(ctx, &access.Key{UserID: w.owner.ID, Label: "k", Rights: []string{"settings"}, KeyHash: key.Hash, KeyPrefix: key.DisplayPrefix, KeySuffix: key.DisplaySuffix, CreatedAt: time.Now()})
+	})
+	w.tokens["key"] = key.Plaintext.Reveal()
+	return w
+}
+
+func (*world) client(from opened) account.Client {
+	host, _ := access.ParseOrigin("https://" + from.host)
+	page, _ := access.ParseOrigin(from.browser)
+	return account.Client{Host: from.host, Origin: host, OriginHeader: page, ClientAddr: access.ClientAddr{Secure: true}}
+}
+
+// settle waits until what has been saved is what the app goes by.
+func (w *world) settle(t *testing.T) {
+	t.Helper()
+	heard := make(chan struct{}, 1)
+	stop := w.db.OnSaved(func(all []sqlitestore.Change) {
+		for _, c := range all {
+			if c.Kind == "test.settled" {
+				heard <- struct{}{}
+			}
+		}
+	})
+	defer stop()
+	if err := w.db.Save(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+		_, err := tx.Changed(ctx, "test.settled")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	<-heard
+	want := w.stored(t)
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
+		r, err := w.set.Rules(t.Context(), nil)
+		if err == nil && r.HTTPSOrigin == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the rules still say %q, %v; saved is %q", r.HTTPSOrigin, err, want)
+		}
+	}
+}
+
+// stored is the address in the file, read as a write reads it.
+func (w *world) stored(t *testing.T) string {
+	t.Helper()
+	var out string
+	w.update(t, func(ctx context.Context, tx account.Tx) error {
+		r, err := w.set.Rules(ctx, tx)
+		out = r.HTTPSOrigin
+		return err
+	})
+	return out
+}
+
+func (w *world) update(t *testing.T, do func(context.Context, account.Tx) error) {
+	t.Helper()
+	if err := w.db.Save(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error { return do(ctx, accessdb.In(tx)) }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w *world) person(t *testing.T, name string, rights ...string) *access.User {
+	t.Helper()
+	u := &access.User{Username: name, Rights: rights, Enabled: true, CreatedAt: time.Now()}
+	w.update(t, func(ctx context.Context, tx account.Tx) error { return tx.CreateUser(ctx, u) })
+	return u
+}
+
+func (w *world) passkey(t *testing.T, u *access.User, rp string) {
+	t.Helper()
+	w.update(t, func(ctx context.Context, tx account.Tx) error {
+		return tx.CreatePasskey(ctx, &access.PasskeyCredential{UserID: u.ID, CredentialID: fmt.Appendf(nil, "%s at %s", u.Username, rp), PublicKey: []byte{1}, RPID: rp, CreatedAt: time.Now()})
+	})
+}
+
+// enter signs u in as who, with a full sign-in at.
+func (w *world) enter(t *testing.T, who string, u *access.User, at time.Time) {
+	t.Helper()
+	token, hash := access.GenerateSessionToken()
+	w.tokens[who] = token.Reveal()
+	w.update(t, func(ctx context.Context, tx account.Tx) error {
+		return tx.CreateSession(ctx, &access.Session{ID: fmt.Sprintf("%032x", len(w.tokens)), UserID: u.ID, TokenHash: hash, AuthMethod: access.MethodPassword, CreatedAt: at, LastActivity: time.Now(), AuthTime: at})
+	})
+}
+
+type reply struct {
+	body map[string]any
+	code int
+}
+
+// says is what an answer refuses at its fields, or the answer's own code.
+func (r reply) says() string {
+	var out []string
+	switch fields := r.body["fields"].(type) {
+	case map[string]any:
+		for at, f := range fields {
+			out = append(out, fmt.Sprintf("%s=%v", at, f.(map[string]any)["code"]))
+		}
+	case []any:
+		for _, f := range fields {
+			m := f.(map[string]any)
+			out = append(out, fmt.Sprintf("%v=%v", m["path"], m["code"]))
+		}
+	}
+	if len(out) == 0 {
+		return fmt.Sprint(r.body["code"])
+	}
+	slices.Sort(out)
+	return strings.Join(out, " ")
+}
+
+func (w *world) send(t *testing.T, who string, from opened, method, path, tag string, value any) reply {
+	t.Helper()
+	body := ""
+	if value != nil {
+		body = string(must(json.Marshal(map[string]any{"value": value})))
+	}
+	ctx := httpserver.WithTestAuthorityCovering(context.Background(), from.host, httpserver.CredentialNames{EveryWrite: true})
+	r := httptest.NewRequestWithContext(ctx, method, "https://"+from.host+"/api/signin"+path, strings.NewReader(body))
+	if body != "" {
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", from.browser)
+	}
+	if tag != "" {
+		r.Header.Set("If-Match", `"`+tag+`"`)
+	}
+	if who == "key" {
+		r.Header.Set("Authorization", "Bearer "+w.tokens[who])
+	} else if who != "" {
+		c := w.authn.Cookie()
+		r.AddCookie(&http.Cookie{Name: c.CookieName(), Value: w.tokens[who]})
+	}
+	if h := w.hint[who]; h != "" && method != http.MethodGet {
+		r.Header.Set("Account-Expect", h)
+	}
+	rec := httptest.NewRecorder()
+	w.api.ServeHTTP(rec, r)
+	if h := rec.Header().Get("Account-Hint"); h != "" {
+		w.hint[who] = h
+	}
+	out := reply{code: rec.Code}
+	_ = json.Unmarshal(rec.Body.Bytes(), &out.body)
+	return out
+}
+
+// tag opens the section in every page and answers its tag.
+func (w *world) tag(t *testing.T, section string) string {
+	t.Helper()
+	got := w.send(t, "admin", at(home), http.MethodGet, section, "", nil)
+	if got.code != http.StatusOK {
+		t.Fatalf("GET %s = %d %v", section, got.code, got.body)
+	}
+	for _, who := range []string{"owner", "owner elsewhere", "owner, old sign-in"} {
+		w.send(t, who, at(home), http.MethodGet, section, "", nil)
+	}
+	return got.body["tag"].(string)
+}
+
+// save saves as the owner from a page, and answers the check before it too.
+func (w *world) save(t *testing.T, from opened, section string, value any) (saved, check reply) {
+	t.Helper()
+	tag := w.tag(t, section)
+	check = w.send(t, "owner", from, http.MethodPost, section+"/check", "", value)
+	saved = w.send(t, "owner", from, http.MethodPut, section, tag, value)
+	w.settle(t)
+	return saved, check
+}
+
+func names(address string, aliases ...string) map[string]any {
+	return map[string]any{"address": address, "aliases": append([]string{}, aliases...)}
+}
+
+// dump is every row of the file, but for what each request may touch.
+func (w *world) dump(t *testing.T) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := w.db.Read(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+		tables, err := sqlitestore.All(ctx, tx, func(r *sql.Rows) (s string, err error) { err = r.Scan(&s); return s, err }, "select name from sqlite_schema where type = 'table' and (name like 'access_%' or name like 'settings_%') order by name")
+		if err != nil {
+			return err
+		}
+		for _, n := range tables {
+			if err := sqlitestore.Each(ctx, tx, func(r *sql.Rows) error {
+				cols, err := r.Columns()
+				if err != nil {
+					return err
+				}
+				row, into := make([]any, len(cols)), make([]any, len(cols))
+				for i := range row {
+					into[i] = &row[i]
+				}
+				if err := r.Scan(into...); err != nil {
+					return err
+				}
+				for i, c := range cols {
+					if c != "last_activity" && c != "last_ip" {
+						fmt.Fprintf(&b, "%s.%s=%v ", n, c, row[i])
+					}
+				}
+				b.WriteByte('\n')
+				return nil
+			}, "select * from "+n); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}

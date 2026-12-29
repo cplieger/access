@@ -1,0 +1,358 @@
+package signin_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/accessdb"
+	"github.com/cplieger/access/accesswire/signin"
+	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/sqlitestore"
+)
+
+// The first setup saves the name it was opened by with the owner, and none
+// where there is none, or where the browser and the app have two.
+func TestFirstSetupSavesItsName(t *testing.T) {
+	for name, tc := range map[string]struct {
+		from opened
+		want string
+	}{
+		"by_a_name":                {at(home), home},
+		"by_a_name_and_a_port":     {at(home + ":8443"), home + ":8443"},
+		"by_a_number":              {at("https://192.0.2.7:8443"), ""},
+		"on_the_machine":           {at("https://localhost:8443"), ""},
+		"by_a_word":                {at("https://nas"), ""},
+		"a_proxy_hides_the_name":   {opened{home, "app:8080"}, ""},
+		"a_proxy_hides_the_port":   {opened{home + ":8443", "notes.example.org"}, ""},
+		"the_browser_says_nothing": {opened{"", "notes.example.org"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := setUp(t, tc.from)
+			r, err := w.set.Rules(t.Context(), nil)
+			if err != nil || r.HTTPSOrigin != tc.want {
+				t.Fatalf("the address is %q, %v; want %q", r.HTTPSOrigin, err, tc.want)
+			}
+			rp, on, err := w.accounts.RelyingParty(t.Context(), w.client(tc.from))
+			if err != nil || on != (tc.want != "") || on && rp.ID != "notes.example.org" {
+				t.Errorf("the relying party = %+v, %t, %v", rp, on, err)
+			}
+			if last := w.named[len(w.named)-1]; string(last.Address) != tc.want {
+				t.Errorf("the app was told %q", last.Address)
+			}
+		})
+	}
+}
+
+// An owner saves, in their own session and after a recent full sign-in.
+// Everybody else changes nothing.
+func TestWhoMaySave(t *testing.T) {
+	for who, want := range map[string]string{
+		"owner": "", "owner, old sign-in": "auth_recent_auth_required", "admin": "auth_right_required", "key": "person_required", "": "auth_required",
+	} {
+		for section, value := range map[string]any{"/address": names(home, moved), "/stay": map[string]any{"trusted_days": 14, "other_minutes": 60}} {
+			w := setUp(t, at(home))
+			tag, before := w.tag(t, section), w.dump(t)
+			got := w.send(t, who, at(home), http.MethodPut, section, tag, value)
+			switch {
+			case want == "" && got.code != http.StatusOK:
+				t.Errorf("%q saves %s: %d %v", who, section, got.code, got.body)
+			case want != "" && (got.says() != want || w.dump(t) != before):
+				t.Errorf("%q saves %s: %d %s, want %s and nothing changed", who, section, got.code, got.says(), want)
+			}
+		}
+	}
+}
+
+// An address is saved only from the page it names, and no save shuts the door it
+// came through.
+func TestAddress(t *testing.T) {
+	const number = "https://192.0.2.7"
+	hidden := opened{moved, "app:8080"}
+	for name, tc := range map[string]struct {
+		has  signin.Address // empty: the address of the setup alone
+		from opened
+		to   map[string]any
+		want string // what the save answers, empty for saved
+	}{
+		"another_name_beside_it":         {from: at(home), to: names(home, moved)},
+		"moved_from_the_new_name":        {has: signin.Address{Address: home, Aliases: signin.Origins{moved}}, from: at(moved), to: names(moved, home)},
+		"typed_at_the_old_name":          {from: at(home), to: names(moved, home), want: "value.address=address_opened_elsewhere"},
+		"by_a_number":                    {from: at(number), to: names(moved, home), want: "value.address=address_opened_elsewhere"},
+		"the_old_name_left_out":          {has: signin.Address{Address: home, Aliases: signin.Origins{moved}}, from: at(moved), to: names(moved), want: "value.aliases=address_old_name_missing"},
+		"a_proxy_hides_the_name":         {from: hidden, to: names(moved, home, "https://app"), want: "value.address=address_hidden_by_proxy"},
+		"taken_away_by_a_name":           {from: at(home), to: names("", home), want: "value.address=address_needs_number"},
+		"taken_away_by_a_number":         {from: at(number), to: names("", home)},
+		"the_name_of_this_page_left_out": {has: signin.Address{Address: home, Aliases: signin.Origins{moved}}, from: at(moved), to: names(home), want: "value.aliases=address_shuts_this_page"},
+		"a_name_left_out_from_another":   {has: signin.Address{Address: home, Aliases: signin.Origins{moved}}, from: at(home), to: names(home)},
+		"no_https":                       {from: at(home), to: names(home, "http://notes.example.org"), want: "value.aliases[0]=pattern"},
+		"not_as_a_browser_writes_it":     {from: at(home), to: names(home, "https://Pages.example.net/"), want: "value.aliases[0]=pattern"},
+		"a_number_as_the_address":        {from: at(number), to: names(number, home), want: "value.address=pattern"},
+		"the_machine_as_the_address":     {from: at("https://localhost"), to: names("https://localhost", home), want: "value.address=pattern"},
+		"twice":                          {from: at(home), to: names(home, moved, moved), want: "value.aliases[1]=duplicate"},
+		"the_address_twice":              {from: at(home), to: names(home, home), want: "value.aliases[0]=duplicate"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := setUp(t, at(home))
+			if tc.has.Address != "" {
+				if got, _ := w.save(t, at(home), "/address", tc.has); got.code != http.StatusOK {
+					t.Fatalf("the save before = %d %v", got.code, got.body)
+				}
+			}
+			before := w.stored(t)
+			got, check := w.save(t, tc.from, "/address", tc.to)
+			if tc.want != "" {
+				if got.code != http.StatusBadRequest || got.says() != tc.want || w.stored(t) != before {
+					t.Errorf("the save = %d %s, want 400 %s", got.code, got.says(), tc.want)
+				}
+				if check.code != http.StatusOK || check.says() != tc.want {
+					t.Errorf("the check before it = %d %v, want the same refusal", check.code, check.body)
+				}
+				return
+			}
+			if got.code != http.StatusOK || w.stored(t) != tc.to["address"] {
+				t.Fatalf("the save = %d %v", got.code, got.body)
+			}
+			r, err := w.set.Rules(t.Context(), nil)
+			if err != nil || len(r.Origins) != len(tc.to["aliases"].([]string)) {
+				t.Errorf("the rules have %v beside it, %v", r.Origins, err)
+			}
+			if last := w.named[len(w.named)-1]; string(last.Address) != tc.to["address"] || len(last.Aliases) != len(r.Origins) {
+				t.Errorf("the app was told %+v", last)
+			}
+		})
+	}
+}
+
+// A move warns of the passkeys that stop and of whoever has no other way in.
+func TestMovingWarns(t *testing.T) {
+	w := setUp(t, at(home))
+	if got, _ := w.save(t, at(home), "/address", names(home, moved)); got.code != http.StatusOK {
+		t.Fatalf("the save before = %d %v", got.code, got.body)
+	}
+	warns := func() []string {
+		t.Helper()
+		got := w.send(t, "owner", at(moved), http.MethodPost, "/address/check", "", names(moved, home))
+		var out []string
+		all, _ := got.body["warnings"].([]any)
+		for _, x := range all {
+			if m, ok := x.(map[string]any); ok {
+				out = append(out, m["code"].(string))
+			}
+		}
+		if got.code != http.StatusOK {
+			t.Errorf("the check = %d %v", got.code, got.body)
+		}
+		return out
+	}
+	w.tag(t, "/address")
+	if got := warns(); len(got) != 0 {
+		t.Errorf("with no passkeys: %v", got)
+	}
+	w.passkey(t, w.owner, "notes.example.org")
+	if got := warns(); !slices.Equal(got, []string{"address_passkeys_stop"}) {
+		t.Errorf("with the owner's passkey: %v", got)
+	}
+	w.passkey(t, w.person(t, "kim@example.org"), "notes.example.org")
+	if got := warns(); !slices.Equal(got, []string{"address_passkeys_stop", "address_people_locked_out"}) {
+		t.Errorf("with somebody who has a passkey alone: %v", got)
+	}
+}
+
+// A session that ends while its save waits for the file saves nothing.
+func TestASessionEndsWhileItsSaveWaits(t *testing.T) {
+	for name, end := range map[string]func(ctx context.Context, tx account.Tx, owner *access.User) error{
+		"signed_out": func(ctx context.Context, tx account.Tx, owner *access.User) error {
+			_, err := tx.DeleteUserSessions(ctx, owner.ID, "")
+			return err
+		},
+		"owner_no_more": func(ctx context.Context, tx account.Tx, owner *access.User) error {
+			u, _, err := tx.UserByID(ctx, owner.ID)
+			if err != nil {
+				return err
+			}
+			u.Owner = false
+			return tx.UpdateUser(ctx, u)
+		},
+		"left_alone": func(context.Context, account.Tx, *access.User) error { return nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := setUp(t, at(home))
+			tag := w.tag(t, "/stay")
+			held, let, done := make(chan struct{}), make(chan struct{}), make(chan reply)
+			go func() {
+				_ = w.db.Save(context.Background(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+					close(held)
+					<-let
+					return end(ctx, accessdb.In(tx), w.owner)
+				})
+			}()
+			<-held
+			go func() {
+				done <- w.send(t, "owner", at(home), http.MethodPut, "/stay", tag, map[string]any{"trusted_days": 14, "other_minutes": 60})
+			}()
+			time.Sleep(200 * time.Millisecond) // the save has passed the guard; where it has not, the guard refuses it
+			close(let)
+			got := <-done
+			now := w.send(t, "admin", at(home), http.MethodGet, "/stay", "", nil)
+			saved := now.body["value"].(map[string]any)["trusted_days"] == 14.0
+			if want := name == "left_alone"; saved != want || (got.code == http.StatusOK) != want {
+				t.Errorf("the save = %d %s, saved %t; want %t", got.code, got.says(), saved, want)
+			}
+		})
+	}
+}
+
+// A save whose answer was lost is sent once more: the same session gets it
+// again and changes nothing, another one is told that the page is old.
+func TestALostAnswer(t *testing.T) {
+	w := setUp(t, at(home))
+	tag := w.tag(t, "/address")
+	if got := w.send(t, "owner", at(home), http.MethodPut, "/address", tag, names(home, moved)); got.code != http.StatusOK {
+		t.Fatalf("the save = %d %v", got.code, got.body)
+	}
+	saved := w.dump(t)
+	if got := w.send(t, "owner", at(home), http.MethodPut, "/address", tag, names(home, moved)); got.code != http.StatusOK || w.dump(t) != saved {
+		t.Errorf("once more = %d %s", got.code, got.says())
+	}
+	if got := w.send(t, "owner elsewhere", at(home), http.MethodPut, "/address", tag, names(home, moved)); got.says() != "stale_version" || w.dump(t) != saved {
+		t.Errorf("from another session = %d %s", got.code, got.says())
+	}
+}
+
+// The times of a stay reach the sessions, and a number that is no time is
+// refused.
+func TestStay(t *testing.T) {
+	w := setUp(t, at(home))
+	if got := w.set.Timeouts(); got != (access.SessionTimeouts{Idle: access.DefaultIdleTimeout, TrustedIdle: access.DefaultTrustedIdleTimeout}) {
+		t.Errorf("at first %+v, want access's own", got)
+	}
+	for _, v := range []map[string]any{{"trusted_days": 0, "other_minutes": 30}, {"trusted_days": 7, "other_minutes": 0}, {"trusted_days": 36_501, "other_minutes": 30}} {
+		if got, _ := w.save(t, at(home), "/stay", v); got.code != http.StatusBadRequest {
+			t.Errorf("%v = %d %s", v, got.code, got.says())
+		}
+	}
+	if got, _ := w.save(t, at(home), "/stay", map[string]any{"trusted_days": 14, "other_minutes": 60}); got.code != http.StatusOK {
+		t.Fatalf("the save = %d %v", got.code, got.body)
+	}
+	want := access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 14 * 24 * time.Hour}
+	for deadline := time.Now().Add(20 * time.Second); w.set.Timeouts() != want; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the times are %+v, want %+v", w.set.Timeouts(), want)
+		}
+	}
+}
+
+// A write reads what is saved when it runs, whether or not the app goes by it
+// yet, and a read outside of one what the app goes by.
+func TestRulesInAWrite(t *testing.T) {
+	w := setUp(t, at(home))
+	undo := errors.New("the test's end")
+	err := w.db.Save(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+		if _, err := tx.ExecContext(ctx, "delete from settings_sections where name = 'address'"); err != nil {
+			return err
+		}
+		in, err := w.set.Rules(ctx, accessdb.In(tx))
+		if err != nil || in.HTTPSOrigin != "" {
+			t.Errorf("in the write %q, %v; want none", in.HTTPSOrigin, err)
+		}
+		if out, err := w.set.Rules(ctx, nil); err != nil || out.HTTPSOrigin != home {
+			t.Errorf("outside of it %q, %v", out.HTTPSOrigin, err)
+		}
+		return undo
+	})
+	if !errors.Is(err, undo) {
+		t.Fatal(err)
+	}
+}
+
+// Settings that cannot be read stop every sign-in and end no session, and they
+// are read again until they can be.
+func TestSettingsThatCannotBeRead(t *testing.T) {
+	w := setUp(t, at(home))
+	stay := w.set.Timeouts()
+	rename := func(from, to string) {
+		t.Helper()
+		if err := w.db.Save(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+			if _, err := tx.ExecContext(ctx, "alter table "+from+" rename to "+to); err != nil {
+				return err
+			}
+			_, err := tx.Changed(ctx, "settings.address")
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wait := func(broken bool) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
+			if _, err := w.set.Rules(t.Context(), nil); (err != nil) == broken {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("waited in vain for broken = %t", broken)
+			}
+		}
+	}
+	rename("settings_sections", "settings_away")
+	wait(true)
+	if _, err := w.accounts.PasswordLogin(t.Context(), w.client(at(home)), account.Credentials{Username: "owner@example.org", Password: access.NewSecret(pass)}); !errors.Is(err, access.ErrAuthBackend) {
+		t.Errorf("a sign-in = %v, want ErrAuthBackend", err)
+	}
+	if w.set.Timeouts() != stay {
+		t.Errorf("the times are %+v, want them kept", w.set.Timeouts())
+	}
+	rename("settings_away", "settings_sections")
+	wait(false)
+}
+
+// The way back from the server.
+func TestSetAddress(t *testing.T) {
+	w := setUp(t, at(home))
+	w.passkey(t, w.person(t, "kim@example.org"), "notes.example.org")
+	if _, err := w.set.SetAddress(t.Context(), w.accounts, "https://192.0.2.7"); !isField(err) || w.stored(t) != home {
+		t.Errorf("a number = %v", err)
+	}
+	takes, err := w.set.SetAddress(t.Context(), w.accounts, moved)
+	if err != nil || takes != (account.RulesImpact{Passkeys: 1, LockedOut: 1}) {
+		t.Errorf("another name = %+v, %v", takes, err)
+	}
+	w.settle(t)
+	if last := w.named[len(w.named)-1]; last.Address != moved || !slices.Equal(last.Aliases, signin.Origins{home}) {
+		t.Errorf("the names are %+v, want the old one kept", last)
+	}
+	if _, err := w.set.SetAddress(t.Context(), w.accounts, ""); err != nil {
+		t.Errorf("none = %v", err)
+	}
+	w.settle(t)
+	if last := w.named[len(w.named)-1]; last.Address != "" || !slices.Equal(last.Aliases, signin.Origins{home, moved}) {
+		t.Errorf("the names are %+v, want both kept", last)
+	}
+}
+
+func isField(err error) bool {
+	_, is := errors.AsType[errcode.FieldErrors](err)
+	return is
+}
+
+// A set is read before it answers, and an app cannot set by itself what follows
+// from the address.
+func TestNew(t *testing.T) {
+	set := must(signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings"}))
+	if _, err := set.Rules(t.Context(), nil); err == nil {
+		t.Error("a set that is not open answers rules")
+	}
+	for name, cfg := range map[string]signin.Config{
+		"no_app": {Title: "Notes", ReadRight: "settings"}, "no_title": {App: "notes", ReadRight: "settings"}, "no_right": {App: "notes", Title: "Notes"},
+		"an_address": {App: "notes", Title: "Notes", ReadRight: "settings", Rules: account.Rules{HTTPSOrigin: home}},
+	} {
+		if _, err := signin.New(cfg); err == nil {
+			t.Errorf("%s: New = nil, want a refusal", name)
+		}
+	}
+}
