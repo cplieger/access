@@ -101,6 +101,13 @@ func (p Principal) KeyHash() Hash {
 	return p.credential
 }
 
+// PreviousSecret reports that the request carried a key's old secret, in the
+// overlap after its rotation. An app refuses to make or renew anything lasting
+// then, since whoever kept the old secret would outlive it.
+func (p Principal) PreviousSecret() bool {
+	return p.source == sourceAPIKey && p.viaPrevious
+}
+
 // IsSession reports a principal the built-in session verifier produced.
 // Keys, custom verifiers and the bypass never pass it.
 func (p Principal) IsSession() bool {

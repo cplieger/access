@@ -446,8 +446,11 @@ func TestPreviousSecret(t *testing.T) {
 		if k := store.apiKey(9); !k.LastUsedAt.IsZero() || !k.KeyHash.Equal(APIKeyHash(current)) {
 			t.Fatalf("after the late touch: LastUsedAt %v, want zero on the rotated key", k.LastUsedAt)
 		}
-		if p, err := a.Authenticate(bearerRequest(old)); err != nil || p.KeyID != 9 {
-			t.Errorf("Authenticate(previous) after the late touch = (%+v, %v), want key 9: its overlap is still open", p, err)
+		if p, err := a.Authenticate(bearerRequest(old)); err != nil || p.KeyID != 9 || !p.PreviousSecret() {
+			t.Errorf("Authenticate(previous) after the late touch = (%+v, %v), want key 9 by its previous secret: its overlap is still open", p, err)
+		}
+		if p, err := a.Authenticate(bearerRequest(current)); err != nil || p.KeyID != 9 || p.PreviousSecret() {
+			t.Errorf("Authenticate(current) = (%+v, %v), want key 9 by its current secret", p, err)
 		}
 	})
 }

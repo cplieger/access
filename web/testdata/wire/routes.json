@@ -507,7 +507,7 @@
     "class": "public",
     "right": "",
     "resend": "replaces_secret",
-    "doc": "Starts the passkey assertion that completes a pending sign-in.",
+    "doc": "Starts the passkey assertion that completes a pending sign-in, unless the request's Origin header names another page.",
     "params": [],
     "markers": [],
     "codes": [
@@ -1055,7 +1055,7 @@
     "class": "public",
     "right": "",
     "resend": "replaces_secret",
-    "doc": "Starts the passkey registration that replaces a temporary password.",
+    "doc": "Starts the passkey registration that replaces a temporary password, unless the request's Origin header names another page.",
     "params": [],
     "markers": [],
     "codes": [
@@ -1611,7 +1611,7 @@
     "class": "public",
     "right": "",
     "resend": "replaces_secret",
-    "doc": "Starts the passkey registration a pending sign-in enrols.",
+    "doc": "Starts the passkey registration a pending sign-in enrols, unless the request's Origin header names another page.",
     "params": [],
     "markers": [],
     "codes": [
@@ -1930,7 +1930,7 @@
     "class": "public",
     "right": "",
     "resend": "converging",
-    "doc": "Starts a passkey sign-in.",
+    "doc": "Starts a passkey sign-in, unless the request's Origin header names another page.",
     "params": [],
     "markers": [],
     "codes": [
@@ -4174,7 +4174,7 @@
     "class": "public",
     "right": "",
     "resend": "converging",
-    "doc": "Starts the passkey registration that creates an account where sign-ups are open.",
+    "doc": "Starts the passkey registration that creates an account where sign-ups are open, unless the request's Origin header names another page.",
     "params": [],
     "markers": [],
     "codes": [
@@ -4863,7 +4863,7 @@
     "class": "session",
     "right": "",
     "resend": "converging",
-    "doc": "Starts the passkey assertion that steps up the current session.",
+    "doc": "Starts the passkey assertion that steps up the current session, unless the request's Origin header names another page.",
     "params": [],
     "markers": [],
     "codes": [
@@ -6529,7 +6529,7 @@
     "class": "recent_auth",
     "right": "",
     "resend": "converging",
-    "doc": "Starts registering a new passkey on the account.",
+    "doc": "Starts registering a new passkey on the account, unless the request's Origin header names another page.",
     "params": [],
     "markers": [],
     "codes": [

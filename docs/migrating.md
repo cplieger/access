@@ -10,6 +10,8 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 2. **`authState` says whether to show the passkey button.** `passkey_login` (`account.State.PasskeyLogin`) is true when a passkey works on this page and somebody in the app has one. `passkeys` stays what it was, whether one can be used or added here. A page that shows the button by `passkeys` changes to `passkey_login`.
 3. **A store of your own** gets one method, `AnyPasskey` ([rule 30](storage.md#the-contract-rules)). `accessdb` has it.
 4. **Two errors no longer repeat the value they refuse:** `webauthn.ValidateRPID`, and the `account.RulesError` for a right your app does not have. Name the value yourself where you show the error beside its field.
+5. **An app whose API keys make lasting things** refuses that while `Principal.PreviousSecret()` is true, the overlap after a rotation (rule 3.4 of the [security standard](app-security-standard.md)).
+6. **A folder that the operator names may be a symlink** now, by rule 7.11 of the security standard: resolve it once, judge the real folder, warn when others can change the link.
 
 ## Groups and names that a provider gives only when asked
 
