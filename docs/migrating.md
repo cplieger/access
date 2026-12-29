@@ -6,8 +6,8 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## The security log is asked like every other list
 
-1. **`GET {Prefix}/security-log` has other names for its query.** `kinds` is `kind`, still one key per kind. `after` and `before` are `seq_from` and `seq_to`, and both are part of the page now, so take the number next to the one you sent. `oldest_first=true` is `sort=seq`, and without it, or with `sort=-seq`, the newest come first. The old names are refused as unknown.
-2. **`adminSecurityLog` in the browser client follows:** `kind`, `seqFrom`, `seqTo` and `sort`. `account.LogFilter` stays as it is.
+1. **`GET {Prefix}/security-log` has other names for its query.** `kinds` is `kind`, still one key per kind. `after=8` is `seq_from=9`, and `before=8` is `seq_to=7`: both numbers are part of the page now. A page that goes back stops at the entry 1, since `seq_to=0` is refused. `oldest_first=true` is `sort=seq`, and without it, or with `sort=-seq`, the newest come first. The old names are refused as unknown, and a refused kind is named `kind[0]`.
+2. **`adminSecurityLog` in the browser client follows:** `kind`, `seqFrom`, `seqTo` and `sort`. `accesshttp.AdminSecurityLogQuery` has the fields `Kind`, `SeqFrom`, `SeqTo` and `Sort`. `account.LogFilter` stays as it is.
 
 ## No code for old stores is left
 

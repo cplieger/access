@@ -671,17 +671,64 @@ func TestAdminSecurityLog(t *testing.T) {
 			refusals[raw] = " sort:enum"
 		}
 		refusals["sort=seq&sort=seq"] = " sort:duplicate"
+		refusals["sort="], refusals["sort"] = " sort:malformed", " sort:malformed"
 		for _, gone := range []string{"kinds=signed_in", "after=1", "before=1", "oldest_first=true"} {
 			name, _, _ := strings.Cut(gone, "=")
 			refusals[gone] = " " + name + ":unknown"
 		}
-		refusals["seq_from=9&seq_to=8"] = account.ReasonLogRange + " "
+		for _, raw := range []string{"seq_from=9&seq_to=8", "seq_from=9007199254740992", "seq_to=9007199254740992"} {
+			refusals[raw] = account.ReasonLogRange + " "
+		}
 		for raw, want := range refusals {
 			if got := e.requireRefused(t, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, raw, root)), access.CodeBadQuery); got.Reason+" "+fieldsText(got) != want {
 				t.Errorf("%s: %q, want %q", raw, got.Reason+" "+fieldsText(got), want)
 			}
 		}
 		e.requireRefused(t, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "", e.sessionCookie(t, "alice@home"))), access.CodeRightRequired)
+	})
+	t.Run("bounds_and_orders", func(t *testing.T) {
+		e := newEnv(t, envOptions{edit: func(c *account.Config) { c.LogMaxChanges = 5 }})
+		root := e.rootSession(t)
+		for range 8 {
+			e.appendApp(t, account.OutOfBand("test"), account.AppEntry{Kind: "app.tick"})
+		}
+		ask := func(raw string) (seqs []int64) {
+			page := decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "kind=app.tick&"+raw, root)), http.StatusOK)
+			for i := range page.Entries {
+				seqs = append(seqs, int64(page.Entries[i].Seq))
+			}
+			return seqs
+		}
+		up := ask("sort=seq")
+		if len(up) != 5 || !slices.IsSorted(up) {
+			t.Fatalf("the oldest first = %v, want the five that are left", up)
+		}
+		down := slices.Clone(up)
+		slices.Reverse(down)
+		n := strconv.FormatInt
+		for raw, want := range map[string][]int64{
+			"": down, "sort=-seq": down, "seq_from=1": down, "seq_to=9007199254740991": down,
+			"seq_from=" + n(up[1], 10) + "&seq_to=" + n(up[3], 10): {up[3], up[2], up[1]},
+			"seq_from=" + n(up[2], 10) + "&seq_to=" + n(up[2], 10): {up[2]},
+			"seq_from=1&seq_to=" + n(up[0]-1, 10):                  nil, // gone by the cap
+			"seq_from=9007199254740991":                            nil,
+		} {
+			if got := ask(raw); !slices.Equal(got, want) {
+				t.Errorf("%q = %v, want %v", raw, got, want)
+			}
+		}
+		// The copy that docs/security-log.md describes.
+		var copied []int64
+		for next := ""; ; next = "&seq_from=" + n(copied[len(copied)-1]+1, 10) {
+			page := ask("sort=seq&limit=2" + next)
+			copied = append(copied, page...)
+			if len(page) < 2 {
+				break
+			}
+		}
+		if !slices.Equal(copied, up) {
+			t.Errorf("a copy in pages of two = %v, want %v", copied, up)
+		}
 	})
 	t.Run("evicted", func(t *testing.T) {
 		e := newEnv(t, envOptions{edit: func(c *account.Config) { c.LogMaxChanges = 2 }})
