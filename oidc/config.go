@@ -36,7 +36,8 @@ type Config struct {
 	// Now is the clock for the flow cookie, the ID token's time claims, and
 	// the key set's age and refetch gate; nil means time.Now.
 	Now func() time.Time
-	// Logger receives the key set's WARNs; nil means slog.Default() at
+	// Logger receives the WARNs of the key set and of a UserInfo endpoint that
+	// does not answer; nil means slog.Default() at
 	// each call.
 	Logger       *slog.Logger
 	ClientSecret access.Secret
@@ -154,6 +155,7 @@ func checkSettingURL(field, raw string, issuer bool) error {
 type Provider struct {
 	keys     *discovery.KeySet
 	endpoint oauth2.Endpoint
+	userInfo string // the UserInfo endpoint, empty when the provider names none
 	algs     []jwk.Alg
 	binding  []byte
 	// claimScopes are the scopes a claim of that name may add to a request;
@@ -192,6 +194,7 @@ func NewProvider(ctx context.Context, cfg Config) (*Provider, error) {
 		keys:        keys,
 		algs:        doc.Algs,
 		endpoint:    oauth2.Endpoint{AuthURL: doc.AuthorizationEndpoint, TokenURL: doc.TokenEndpoint},
+		userInfo:    doc.UserInfoEndpoint,
 		binding:     bindingOf(&cfg),
 		claimScopes: doc.Scopes,
 		cfg:         cfg,

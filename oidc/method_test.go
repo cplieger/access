@@ -104,7 +104,7 @@ func TestMethod_OIDCCore3_1_intents(t *testing.T) {
 			for _, c := range b.jar.Cookies(b.app) {
 				back.AddCookie(c)
 			}
-			flow, claims, err := set.Finish(httptest.NewRecorder(), back, b.session, cb)
+			flow, claims, err := set.Finish(httptest.NewRecorder(), back, b.session, cb, nil)
 			if err != nil {
 				t.Fatalf("Finish: %v", err)
 			}

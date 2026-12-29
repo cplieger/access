@@ -4,6 +4,14 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Groups and names that a provider gives only when asked
+
+access now asks the provider's UserInfo endpoint for the groups a rule reads and for a name, when the ID token leaves them out ([What UserInfo adds](oidc.md#what-userinfo-adds)). Authelia works without a claims policy.
+
+1. **You change nothing.** Your app makes one more request to the provider at such a sign-in, through `oidc.Config.HTTPClient`. If that client allows only listed addresses, add the endpoint's.
+2. **A sign-in can end in `auth_oidc_unavailable`** where it ended in `auth_forbidden` before, while that endpoint does not answer.
+3. **Tests with `accesstest.NewIdP`:** `IdPOptions.AtUserInfo` leaves claims out of the ID token, `UserInfoHandler` answers in the endpoint's place, and `UserInfoRequests` counts.
+
 ## A link to the login service asks first
 
 Linking an account to the provider no longer happens on the way back. The page shows which account it is, and the person says yes ([A link asks first](identity.md#a-link-asks-first)).

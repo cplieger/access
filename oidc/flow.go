@@ -171,14 +171,15 @@ func (p *Provider) scopesFor(claims []string) []string {
 }
 
 // finish reads the flow cookie derived from session, under its secure name,
-// checks cb.State, exchanges cb.Code and verifies the ID token, reading the
+// checks cb.State, exchanges cb.Code, verifies the ID token and asks UserInfo
+// for a claim of needed or a name the token lacks (complement), reading the
 // request only for the cookie and its context. It clears the cookie on every
 // outcome but a state that is not the cookie's: that callback belongs to an
 // earlier flow, and the flow the browser began last must still finish
 // (RFC 6749 section 10.12). An error after the cookie opened comes with the
 // opened flow, so the caller can return the browser to the page the flow
 // began on; before that, the flow is zero.
-func (p *Provider) finish(w http.ResponseWriter, r *http.Request, session access.CookieConfig, cb access.OIDCCallback) (wiring.OIDCFlow, wiring.OIDCClaims, error) {
+func (p *Provider) finish(w http.ResponseWriter, r *http.Request, session access.CookieConfig, cb access.OIDCCallback, needed []string) (wiring.OIDCFlow, wiring.OIDCClaims, error) {
 	cookie := session.Derive(flowCookieSuffix, http.SameSiteLaxMode)
 	st, err := p.openFlow(cookie.ReadCookie(r))
 	if err != nil {
@@ -189,7 +190,7 @@ func (p *Provider) finish(w http.ResponseWriter, r *http.Request, session access
 		return st.flow, wiring.OIDCClaims{}, fmt.Errorf("%w: state mismatch", access.ErrOIDCFlowInvalid)
 	}
 	cookie.ClearCookie(w)
-	claims, err := p.complete(r.Context(), &st, cb)
+	claims, err := p.complete(r.Context(), &st, cb, needed)
 	if err != nil {
 		return st.flow, wiring.OIDCClaims{}, err
 	}
@@ -223,8 +224,8 @@ func (p *Provider) openFlow(sealed string) (flowState, error) {
 // error (RFC 6749 §4.1.2 and §4.1.2.1 send one or the other), the provider's
 // error, the code exchange, the token checks and, for every intent but
 // sign-in, the auth_time freshness (OpenID Connect Core 1.0 §2: max_age
-// makes auth_time required).
-func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCallback) (wiring.OIDCClaims, error) {
+// makes auth_time required), then what UserInfo adds (complement).
+func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCallback, needed []string) (wiring.OIDCClaims, error) {
 	if cb.Malformed {
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: a parameter repeated or malformed", access.ErrOIDCFlowInvalid)
 	}
@@ -251,30 +252,47 @@ func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCa
 		}
 		return wiring.OIDCClaims{}, exchangeError(err)
 	}
+	payload, err := p.verifiedPayload(ctx, tok)
+	if err != nil {
+		return wiring.OIDCClaims{}, err
+	}
+	claims, m, err := checkIDToken(payload, &claimRules{now: p.cfg.Now(), issuer: p.cfg.IssuerURL, clientID: p.cfg.ClientID, nonce: st.nonce, flow: st.flow})
+	if err != nil {
+		return wiring.OIDCClaims{}, err
+	}
+	if err := p.complement(ctx, tok, m, needed, &claims); err != nil {
+		return wiring.OIDCClaims{}, err
+	}
+	return claims, nil
+}
+
+// verifiedPayload is the payload of tok's ID token once its signature holds
+// under the provider's keys.
+func (p *Provider) verifiedPayload(ctx context.Context, tok *oauth2.Token) ([]byte, error) {
 	rawIDToken, ok := tok.Extra("id_token").(string)
 	if !ok || rawIDToken == "" {
-		return wiring.OIDCClaims{}, fmt.Errorf("%w: no id_token in the token response", access.ErrOIDCTokenInvalid)
+		return nil, fmt.Errorf("%w: no id_token in the token response", access.ErrOIDCTokenInvalid)
 	}
 	idt, err := jws.Parse(rawIDToken, p.algs)
 	if err != nil {
-		return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", access.ErrOIDCTokenInvalid, err)
+		return nil, fmt.Errorf("%w: %w", access.ErrOIDCTokenInvalid, err)
 	}
 	payload, err := p.keys.Verify(ctx, idt)
 	// A key set the token needed and could not refetch: the callback answers
 	// the provider as down, never the token as forged. The rebuilt error
 	// keeps err, the fetch's own, as its cause.
 	if de, ok := errors.AsType[*access.OIDCDiscoveryError](err); ok {
-		return wiring.OIDCClaims{}, oidcfail.Discovery(de.Status, err)
+		return nil, oidcfail.Discovery(de.Status, err)
 	}
 	switch {
 	case errors.Is(err, discovery.ErrKeysStale):
-		return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", access.ErrOIDCKeysStale, err)
+		return nil, fmt.Errorf("%w: %w", access.ErrOIDCKeysStale, err)
 	case errors.Is(err, discovery.ErrKeys):
-		return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", access.ErrOIDCProviderInvalid, err)
+		return nil, fmt.Errorf("%w: %w", access.ErrOIDCProviderInvalid, err)
 	case err != nil:
-		return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", access.ErrOIDCTokenInvalid, err)
+		return nil, fmt.Errorf("%w: %w", access.ErrOIDCTokenInvalid, err)
 	}
-	return checkIDToken(payload, &claimRules{now: p.cfg.Now(), issuer: p.cfg.IssuerURL, clientID: p.cfg.ClientID, nonce: st.nonce, flow: st.flow})
+	return payload, nil
 }
 
 // tokenErrorCodes are RFC 6749 §5.2's error codes.

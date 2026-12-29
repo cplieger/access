@@ -52,33 +52,33 @@ type idClaims struct {
 // access.ErrOIDCTokenInvalid, a nonce that is a string other than the sealed one
 // access.ErrOIDCNonceMismatch, and any intent but sign-in whose auth_time is
 // absent or before the whole second the flow began
-// access.ErrOIDCStaleAuthentication.
-func checkIDToken(payload []byte, r *claimRules) (wiring.OIDCClaims, error) {
+// access.ErrOIDCStaleAuthentication. It answers the token's members too.
+func checkIDToken(payload []byte, r *claimRules) (wiring.OIDCClaims, map[string]jsontext.Value, error) {
 	m, err := jsonmember.Object(payload)
 	if err != nil {
-		return wiring.OIDCClaims{}, fmt.Errorf("%w: payload: %w", access.ErrOIDCTokenInvalid, err)
+		return wiring.OIDCClaims{}, nil, fmt.Errorf("%w: payload: %w", access.ErrOIDCTokenInvalid, err)
 	}
 	ic, err := readIDClaims(m)
 	if err != nil {
-		return wiring.OIDCClaims{}, err
+		return wiring.OIDCClaims{}, nil, err
 	}
 	c, err := decodeClaims(m)
 	if err != nil {
-		return wiring.OIDCClaims{}, err
+		return wiring.OIDCClaims{}, nil, err
 	}
 	if err := r.compare(&ic); err != nil {
-		return wiring.OIDCClaims{}, err
+		return wiring.OIDCClaims{}, nil, err
 	}
 	if c.AuthTime.After(r.now.Add(tokenSkew)) {
-		return wiring.OIDCClaims{}, fmt.Errorf("%w: auth_time is ahead", access.ErrOIDCTokenInvalid)
+		return wiring.OIDCClaims{}, nil, fmt.Errorf("%w: auth_time is ahead", access.ErrOIDCTokenInvalid)
 	}
 	// Every intent but sign-in sent prompt=login, so only a sign-in during
 	// this attempt answers it (Core 1.0 §3.1.2.1); auth_time is whole seconds.
 	if r.flow.Intent != wiring.OIDCSignIn && (!c.HasAuthTime || c.AuthTime.Before(time.Unix(r.flow.BeganAt.Unix(), 0))) {
-		return wiring.OIDCClaims{}, access.ErrOIDCStaleAuthentication
+		return wiring.OIDCClaims{}, nil, access.ErrOIDCStaleAuthentication
 	}
 	c.Identity = access.OIDCIdentity{Issuer: r.issuer, Subject: ic.sub}
-	return c, nil
+	return c, m, nil
 }
 
 // readIDClaims reads, by kind, the claims Core 1.0 §2 and §3.1.3.7 require or

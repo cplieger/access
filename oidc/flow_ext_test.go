@@ -84,6 +84,7 @@ type browser struct {
 	jar     *cookiejar.Jar
 	app     *url.URL
 	session access.CookieConfig
+	needed  []string // the claims the caller's rules read, for Finish
 }
 
 func newBrowser(t *testing.T) *browser {
@@ -151,7 +152,7 @@ func (b *browser) finish(p *oidc.Provider, cb access.OIDCCallback, target string
 
 func (b *browser) finishRequest(p *oidc.Provider, cb access.OIDCCallback, r *http.Request) finished {
 	rec := httptest.NewRecorder()
-	flow, claims, err := opsOf(b.t, p).Finish(rec, r, b.session, cb)
+	flow, claims, err := opsOf(b.t, p).Finish(rec, r, b.session, cb, b.needed)
 	resp := rec.Result()
 	b.jar.SetCookies(b.app, resp.Cookies())
 	return finished{resp: resp, flow: flow, claims: claims, err: err}
@@ -165,6 +166,7 @@ func (b *browser) run(idp *accesstest.IdP, p *oidc.Provider, req wiring.OIDCBegi
 		b.t.Fatalf("Begin: %v", err)
 	}
 	cb, loc := b.authorize(idp, authURL)
+	b.needed = req.Claims
 	return b.finish(p, cb, loc.String())
 }
 
@@ -1351,7 +1353,7 @@ func TestProviderPrinting(t *testing.T) {
 				// The caller's own transport and jar, the SSRF guard among them.
 				"http.Client.Transport", "http.Client.Jar",
 				// The discovered public endpoint URLs, algorithm rows and scope names.
-				"oidc.Provider.endpoint", "oidc.Provider.algs", "oidc.Provider.claimScopes",
+				"oidc.Provider.endpoint", "oidc.Provider.userInfo", "oidc.Provider.algs", "oidc.Provider.claimScopes",
 				// The discovered jwks_uri and the public keys fetched from it.
 				"oidc.Provider.keys",
 				// The SHA-256 of the issuer, client ID and redirect URL above.

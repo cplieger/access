@@ -22,7 +22,8 @@ var (
 	// ErrOIDCDiscovery reports a provider that could not be reached: a
 	// connection or TLS failure, a timeout, a redirect or an answer other
 	// than 200. A retry can succeed. A failed fetch of the discovery
-	// document or the JWK Set is an [*OIDCDiscoveryError] that matches it.
+	// document or the JWK Set, and a UserInfo endpoint without a usable answer
+	// where a rule needs one, is an [*OIDCDiscoveryError] that matches it.
 	ErrOIDCDiscovery = errors.New("access: OIDC provider discovery failed")
 	// ErrOIDCProviderInvalid reports a provider that answered with a
 	// discovery document or JWK Set access will not use. Only the provider's
@@ -98,14 +99,14 @@ func (e *OIDCExchangeError) Error() string {
 func (*OIDCExchangeError) Unwrap() error { return ErrOIDCExchange }
 
 // OIDCDiscoveryError is a fetch of a provider's discovery document or JWK
-// Set that failed. Its text is [ErrOIDCDiscovery]'s and the status alone,
+// Set, or of a claim at its UserInfo endpoint that a rule needs, that failed. Its text is [ErrOIDCDiscovery]'s and the status alone,
 // never a URL, host or transport text; errors.Is and errors.As still reach
 // the transport's error, such as context.DeadlineExceeded.
 type OIDCDiscoveryError struct {
 	cause error
 	// Status is the HTTP status of an answer other than 200, a redirect's
 	// included, and 0 when no answer came or a 200 answer's body could not
-	// be read.
+	// be read or used.
 	Status int
 }
 

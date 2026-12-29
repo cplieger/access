@@ -27,6 +27,9 @@ type Document struct {
 	AuthorizationEndpoint string
 	TokenEndpoint         string
 	JWKSURI               string
+	// UserInfoEndpoint is empty when the document names none: the member only
+	// recommends (Discovery 1.0 §3).
+	UserInfoEndpoint string
 	// Algs is the provider's set of accepted rows, distinct and never empty.
 	Algs []jwk.Alg
 	// Scopes is scopes_supported, nil when it is absent or no list of
@@ -75,6 +78,13 @@ func Parse(issuer string, data []byte) (Document, error) {
 			return Document{}, fmt.Errorf("%w: %s must be an absolute https URL with a host and no userinfo", ErrDocument, e.name)
 		}
 		*e.dst = raw
+	}
+	if v, named := m["userinfo_endpoint"]; named {
+		raw, ok := jsonmember.String(v)
+		if !ok || !endpointAllowed(raw, loopbackIssuer) {
+			return Document{}, fmt.Errorf("%w: userinfo_endpoint must be an absolute https URL with a host and no userinfo", ErrDocument)
+		}
+		d.UserInfoEndpoint = raw
 	}
 	if err = checkAuthorizationQuery(d.AuthorizationEndpoint); err != nil {
 		return Document{}, fmt.Errorf("%w: %w", ErrDocument, err)

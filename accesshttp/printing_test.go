@@ -112,7 +112,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"oidc.Config.IssuerURL", "oidc.Config.ClientID", "oidc.Config.RedirectURL", "oidc.Config.Name", "oidc.Config.Scopes",
 			// The discovered public endpoints and algorithm rows, and the key
 			// set: the jwks_uri and the public keys fetched from it.
-			"oidc.Provider.endpoint", "oidc.Provider.algs", "oidc.Provider.claimScopes", "oidc.Provider.keys",
+			"oidc.Provider.endpoint", "oidc.Provider.userInfo", "oidc.Provider.algs", "oidc.Provider.claimScopes", "oidc.Provider.keys",
 			// The SHA-256 of the issuer, client ID and redirect URL above.
 			"oidc.Provider.binding",
 			"account.Rotation.ID", "account.OIDCOutcome.Redirect",
