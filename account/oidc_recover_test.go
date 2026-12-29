@@ -149,15 +149,15 @@ func TestRecoverChecksAdmission(t *testing.T) {
 
 // TestRecoverGrantsNothing: a recovery asks the provider to sign the person
 // in again (OpenID Connect Core 1.0 sec. 3.1.2.1, prompt=login and
-// max_age=0), so its pending identity is fresh for the admin link, and its
+// max_age=600), so its pending identity is fresh for the admin link, and its
 // callback creates no session.
 func TestRecoverGrantsNothing(t *testing.T) {
 	t.Parallel()
 	f, _ := recoverFixture(t, "dave-sub", accesstest.IdPOptions{}, func(r *account.Rules) { r.Provisioning.Enabled = false })
 	mark := len(f.events.all())
 	cb, authURL := f.recoverFlow(t)
-	if q := authURL.Query(); q.Get("prompt") != "login" || q.Get("max_age") != "0" {
-		t.Errorf("the authorization request asks prompt %q, max_age %q; want login and 0", q.Get("prompt"), q.Get("max_age"))
+	if q := authURL.Query(); q.Get("prompt") != "login" || q.Get("max_age") != "600" {
+		t.Errorf("the authorization request asks prompt %q, max_age %q; want login and 600", q.Get("prompt"), q.Get("max_age"))
 	}
 	out, cookie, err := finishPending(t, f.svc, localClient, cb)
 	if err != nil || out.Kind != account.OutcomeNotLinked || out.SignedIn.User != nil || cookie == nil {
