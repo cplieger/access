@@ -13,14 +13,14 @@ import (
 	"github.com/cplieger/access/internal/failreason"
 )
 
-// browser is a signed-in person's browser: one cookie for all its tabs.
-type browser struct {
+// renewing is a signed-in person's browser: one cookie for all its tabs.
+type renewing struct {
 	t      *testing.T
 	f      *fixture
 	cookie access.Secret
 }
 
-func newBrowser(t *testing.T) *browser {
+func newBrowser(t *testing.T) *renewing {
 	t.Helper()
 	f := newFixture(t, options{})
 	b, _ := f.browserOf(t, mustUser(t, f.mem, "alice@home", []string{"read"}))
@@ -29,17 +29,17 @@ func newBrowser(t *testing.T) *browser {
 
 // browserOf signs u in, on a device they trust, and answers what the sign-in
 // was granted too.
-func (f *fixture) browserOf(t *testing.T, u *access.User) (*browser, access.Principal) {
+func (f *fixture) browserOf(t *testing.T, u *access.User) (*renewing, access.Principal) {
 	t.Helper()
 	now := time.Now()
 	p, token := f.principalOf(t, &access.Session{
 		ID: newSessionID(t), UserID: u.ID, AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: now, TrustedDevice: true,
 	})
-	return &browser{t: t, f: f, cookie: token}, p
+	return &renewing{t: t, f: f, cookie: token}, p
 }
 
 // ask is a request with cookie, which has to be let in.
-func (b *browser) ask(cookie access.Secret) access.Principal {
+func (b *renewing) ask(cookie access.Secret) access.Principal {
 	b.t.Helper()
 	p, err := b.f.authenticate(b.t.Context(), cookie)
 	if err != nil {
@@ -49,7 +49,7 @@ func (b *browser) ask(cookie access.Secret) access.Principal {
 }
 
 // renew asks for another cookie with cookie, and reports whether one came.
-func (b *browser) renew(cookie access.Secret) (access.Secret, bool) {
+func (b *renewing) renew(cookie access.Secret) (access.Secret, bool) {
 	b.t.Helper()
 	is, err := b.f.svc.RenewSession(b.t.Context(), b.ask(cookie), cookie)
 	if err != nil {
@@ -59,7 +59,7 @@ func (b *browser) renew(cookie access.Secret) (access.Secret, bool) {
 }
 
 // due is renew an hour on, which has to give one.
-func (b *browser) due(cookie access.Secret) access.Secret {
+func (b *renewing) due(cookie access.Secret) access.Secret {
 	b.t.Helper()
 	time.Sleep(time.Hour)
 	next, came := b.renew(cookie)
@@ -70,7 +70,7 @@ func (b *browser) due(cookie access.Secret) access.Secret {
 }
 
 // refused is a request with cookie, which has to be refused for reason.
-func (b *browser) refused(what string, cookie access.Secret, reason string) {
+func (b *renewing) refused(what string, cookie access.Secret, reason string) {
 	b.t.Helper()
 	if _, err := b.f.authenticate(b.t.Context(), cookie); !errors.Is(err, access.ErrSessionNotFound) || failreason.Of(err) != reason {
 		b.t.Errorf("%s = %v (%s), want it refused for %s", what, err, failreason.Of(err), reason)
@@ -78,7 +78,7 @@ func (b *browser) refused(what string, cookie access.Secret, reason string) {
 }
 
 // revoked is the log's session_revoked entries.
-func (b *browser) revoked() (out []account.LogEntry) {
+func (b *renewing) revoked() (out []account.LogEntry) {
 	b.t.Helper()
 	for _, e := range logOf(b.t, b.f.mem) {
 		if e.Event.Kind == account.EventSessionRevoked {
