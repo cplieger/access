@@ -84,8 +84,8 @@ func TestLoginOutcome(t *testing.T) {
 		if out := decoded[SignInOutcome](t, e, w, http.StatusOK); out.Pending == nil {
 			t.Fatalf("setup = %s, want it pending", w.Body.Bytes())
 		}
-		if evs := e.audits.all(); len(evs) != 1 || evs[0].Kind != "setup.pending" || evs[0].Username != "" || evs[0].UnknownName != e.svc.NamePrint("owner@home") {
-			t.Errorf("audit = %+v, want one setup.pending with a print of the name", evs)
+		if evs := e.audits.all(); len(evs) != 1 || evs[0].Kind != "setup.pending" || evs[0].Username != "" || !evs[0].UnknownName {
+			t.Errorf("audit = %+v, want one setup.pending marked as naming nobody", evs)
 		}
 	})
 	t.Run("enrol_needs_known_device", func(t *testing.T) {

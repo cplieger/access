@@ -42,8 +42,8 @@ func ValidateRPID(id string) error {
 }
 
 // rpidReason returns why the lowercased id is not a relying-party ID, or ""
-// when it is one. Lowercase is checked by the caller, so that a refusal for
-// case alone names a lowercase form that is itself legal.
+// when it is one. Its caller checks the case, so that a refusal for case alone
+// is one the lowercase form would pass.
 func rpidReason(id string) string {
 	if id == "" {
 		return "the value is empty"

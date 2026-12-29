@@ -13,7 +13,6 @@ import (
 // and its behaviour tested on its own.
 var notOperations = map[string]string{
 	"Authenticator":           "accessor of Config.Authenticator",
-	"NamePrint":               "a print of a typed name for an audit event; reads no store (TestAuditNamesOnlyAccounts in accesshttp)",
 	"Origins":                 "a read of the Rules' origins for the cross-origin check; reads no store and asks no Policy (TestServiceOrigins)",
 	"RequireKeyRight":         "principal guard for accesshttp's key_right class; reads no store",
 	"RequireRecentOrKeyRight": "principal guard for accesshttp's recent_or_key_right class; reads no store",

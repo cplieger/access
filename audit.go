@@ -11,14 +11,14 @@ type AuditEvent struct {
 	Method   Method
 	// Reason is a code-like class: "invalid_credentials", "method_locked",
 	// "provider_error:access_denied", "exchange_failed".
-	Reason string
-	// UnknownName stands for the name typed at a refused sign-in or
-	// registration where no account has it, or access refused before it looked:
-	// account.Service.NamePrint. The name itself may be a password somebody typed
-	// into the wrong field.
-	UnknownName string
-	SessionID   string
-	UserID      int64
-	KeyID       int64
-	Success     bool
+	Reason    string
+	SessionID string
+	UserID    int64
+	KeyID     int64
+	Success   bool
+	// UnknownName marks a refused or pending sign-in, setup or registration that
+	// typed a name no account had, or that access refused before it looked. The
+	// name stands nowhere, and nothing made from it either: it may be a password
+	// somebody typed into the wrong field.
+	UnknownName bool
 }

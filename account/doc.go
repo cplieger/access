@@ -330,4 +330,8 @@
 //     zero time, one for a session whose cookie never changed and one for a
 //     hash no session has write nothing and return nil. It decides and writes
 //     in one atomic step, so of two calls at once the first one's time stays.
+//  30. Any passkey. AnyPasskey reports whether somebody can sign in with a
+//     passkey for a relying party ID under an SSO mode: an enabled user who
+//     holds one for it, and who is an owner, or has no OIDC link under
+//     SSOForLinked, or anybody under SSOAlongside.
 package account

@@ -591,7 +591,7 @@ func TestVerifyScheduleAcrossProfiles(t *testing.T) {
 	costlier := Argon2Params{Memory: 47104, Iterations: 1, Parallelism: 1, SaltLength: 32, KeyLength: 64}
 	unlisted := Argon2Params{Memory: 9216, Iterations: 4, Parallelism: 1, SaltLength: 16, KeyLength: 32}
 	schedule := []Argon2Params{DefaultArgon2Params(), older, costlier}
-	budget := mustBudget(t, 4*HashCost(costlier))
+	budget := mustBudget(t, 8*HashCost(costlier)) // all eight run at once, and none may wait
 	at := func(p Argon2Params) Hash {
 		return mustHash(t, mustHasher(t, HasherConfig{Params: p}), "right password")
 	}
