@@ -8,7 +8,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 Nothing breaks here. Use it where your app has settings that only an owner changes.
 
-1. **`access.RightOwner`** on a `Session` row admits an owner's own session and nobody else ([Rights](configuration.md#rights)). An app that checked `User.Owner` in a handler can ask for it in its table.
+1. **`access.RightOwner`** on a `Session` row admits an owner's own session and nobody else ([Rights](configuration.md#rights)). An app that checked `User.Owner` in a handler can ask for it in its table, in `accesswire` as the `Scope` of a `Session` row.
 2. **`Service.RequireOwnerIn` and `Service.RulesImpact`** belong to the save itself ([Saving rules from a settings page](configuration.md#saving-rules-from-a-settings-page)).
 
 ## The first setup's hook runs inside the write

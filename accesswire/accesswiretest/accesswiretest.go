@@ -114,15 +114,18 @@ func names(rights []account.Right) []string {
 // stepped up by a code since and SessionRecent signed in in full within
 // it; the admin's Key with every right and the one with none; the user's
 // Key; and the expired key, KeyInvalid. Its Scopes are the rights that count
-// for the credential: every one for the owner's and the admin's sessions, none
-// for the user's session and key.
+// for the credential: every one for the owner's and the admin's sessions, with
+// access.RightOwner for the owner's, and none for the user's session and key.
 func Credentials(t testing.TB, rights []account.Right) []httpwiretest.Credential {
 	t.Helper()
 	every := names(rights)
 	out := []httpwiretest.Credential{{Name: "no credential", Kind: httpwiretest.None, Apply: present(nil)}}
 	for _, a := range fixtureAccounts {
 		counting := every
-		if !a.every {
+		switch {
+		case a.owner:
+			counting = append(slices.Clone(every), access.RightOwner)
+		case !a.every:
 			counting = nil
 		}
 		out = append(out,

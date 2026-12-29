@@ -54,6 +54,7 @@ var tableWant = map[string][]errcode.Code{
 	"security.get":   {ar, "", "", "", "", pr, pr, pr, ki, se, pr, mx, hr},
 	"roles.get":      {ar, "", "", sc, sc, pr, pr, pr, ki, se, pr, mx, hr},
 	"reports.get":    {ar, "", "", sc, sc, pr, pr, pr, ki, se, pr, mx, hr},
+	"address.get":    {ar, "", ra, sc, sc, pr, pr, pr, ki, se, pr, mx, hr},
 	"feed.get":       {ar, kr, kr, kr, kr, "", "", "", ki, se, kr, mx, hr},
 	"feed.recent":    {ar, kr, kr, kr, kr, "", "", "", ki, se, kr, mx, hr},
 	"feed.cookie":    {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, pr, mx, hr},
@@ -143,7 +144,8 @@ func checkRan(t *testing.T, f *fixture, rw row, c credential, rec *httptest.Resp
 // auth_forbidden, but for a custom verifier's, which has no right,
 // auth_right_required.
 var bypassWant = map[string]errcode.Code{
-	"open.get": "", "me.get": pr, "me.recent": pr, "me.full": pr, "me.passive": pr, "me.keyed": pr, "security.get": pr, "roles.get": pr, "reports.get": pr,
+	"address.get": pr,
+	"open.get":    "", "me.get": pr, "me.recent": pr, "me.full": pr, "me.passive": pr, "me.keyed": pr, "security.get": pr, "roles.get": pr, "reports.get": pr,
 	"feed.get": kr, "feed.recent": kr, "feed.cookie": pr, "exports.get": kr, "exports.cookie": pr,
 	"items.get": fb, "items.admin": fb, "keys.permit": fb, "jobs.get": kr, "drafts.get": pr,
 }
@@ -787,6 +789,22 @@ func TestCodesPanicsOnAnUnlistedRight(t *testing.T) {
 	_, err = httpwire.New(table, []httpwire.Binding{httpwire.Bind("items.get", f.handler("items.get"))},
 		httpwire.WithGuard(f.guard), httpwire.WithSchema([]byte(`{"openapi":"3.1.0"}`)))
 	t.Errorf("httpwire.New took a right outside the list: %v", err)
+}
+
+// TestCodesPanicsOnAnOwnersKeyRow: a row a key may call never asks for an owner,
+// since no key has that right.
+func TestCodesPanicsOnAnOwnersKeyRow(t *testing.T) {
+	f := newFixture(t, setup{})
+	for class, schemes := range map[httpwire.Class][]string{httpwire.Key: keyOnly, httpwire.Scoped: both} {
+		func() {
+			defer func() {
+				if v, _ := recover().(string); !strings.Contains(v, `"owner"`) {
+					t.Errorf("Codes of a class %d row panicked with %q, want the owner's right named", class, v)
+				}
+			}()
+			f.guard.Codes(httpwire.Access{Class: class, Schemes: schemes, Scope: access.RightOwner})
+		}()
+	}
 }
 
 // TestSchemes holds Schemes to the session cookie the Authenticator reads

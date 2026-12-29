@@ -56,8 +56,8 @@ func (s *Service) RulesImpact(ctx context.Context, tx Tx, next Rules) (RulesImpa
 	if err != nil {
 		return RulesImpact{}, err
 	}
-	if err = s.checkRules(next); err != nil {
-		return RulesImpact{}, err
+	if rulesErr := s.checkRules(next); rulesErr != nil {
+		return RulesImpact{}, rulesErr
 	}
 	users, err := tx.ListUsers(ctx)
 	if err != nil {
@@ -66,8 +66,8 @@ func (s *Service) RulesImpact(ctx context.Context, tx Tx, next Rules) (RulesImpa
 	var out RulesImpact
 	now, then := stateOf(r), stateOf(operationRules(next.withDefaults()))
 	for i := range users {
-		if err := s.countImpact(ctx, tx, &out, &users[i], now, then); err != nil {
-			return RulesImpact{}, answer(err)
+		if countErr := s.countImpact(ctx, tx, &out, &users[i], now, then); countErr != nil {
+			return RulesImpact{}, answer(countErr)
 		}
 	}
 	return out, nil

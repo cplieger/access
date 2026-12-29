@@ -12,7 +12,7 @@ This page explains how the `access/accesswire` module admits each row of an [htt
 | `Audit` | _(unset)_ | Receives the gate's audit event for each refusal the guard records, with the request the guard was given. See [The audit](#the-audit) |
 | `Logger` | `slog.Default()` at each call | Receives the gate's log lines and the guard's |
 
-`New` refuses a nil `Accounts`. A row's `Scope` is the name of one of your rights. httpwire asks the guard for each row's codes as it builds the API, and there the guard panics on a `Scope` your list does not have, so a misspelt right stops the start. That holds for the `Scope` in an event's `Readers` too. The rows of [access's own routes](#accesss-own-routes) are not asked about: access decides those itself, by its own names.
+`New` refuses a nil `Accounts`. A row's `Scope` is the name of one of your rights. httpwire asks the guard for each row's codes as it builds the API, and there the guard panics on a `Scope` your list does not have, so a misspelt right stops the start. For a change that only an owner makes, a `Session` row names `access.RightOwner`, which stands in no list. That holds for the `Scope` in an event's `Readers` too. The rows of [access's own routes](#accesss-own-routes) are not asked about: access decides those itself, by its own names.
 
 Give the table `guard.Schemes()` as `Table.Schemes`. It names two schemes: `accesswire.SchemeSession`, the `Authenticator`'s session cookie, and `accesswire.SchemeKey`, an `Authorization: Bearer` API key. A table where no row lists one of them leaves that one out, because httpwire refuses a scheme no row accepts.
 
@@ -57,7 +57,7 @@ A handler reads the access principal behind it with `accesswire.Principal(ctx)`,
 
 An admitted `Held`, `Stream` or `Socket` row runs, unless it is `Public`, under a [hold](primitives.md#held-requests) that the guard makes, so your handler calls no `Authenticator.Hold`. Its context ends when the session or key ends or is revoked, when the user is disabled, and when the user's or the key's rights change, as rule 2.10 of the [security standard](app-security-standard.md) says. So a right the handler reads at the start holds until the end. A step-up and a new password end it too, because the session goes on under a new cookie. `context.Cause(ctx)` says why it ended, for your log: let the client ask again, and go by that answer. It can end at any moment, so look at it before each write. The place is given back when the handler returns. One session or key has `access.Config.MaxHolds` places, 16 unless you set it, and the next call gets 429 `held_limit` with the time after which to try again. So these rows need no `httpwire.WithHold`. A `Public` one still does, since nobody is there to count by, and so does a cap on what all callers hold together.
 
-`guard.Shape` gives a principal's kind and the rights that count for it, as the shape's `Scopes`.
+`guard.Shape` gives a principal's kind and the rights that count for it, as the shape's `Scopes`, with `access.RightOwner` for an owner's session.
 
 ## Person-only actions
 
