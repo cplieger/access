@@ -290,13 +290,7 @@ func (s *Service) complete(ctx context.Context, r opRules, c Client, op *session
 	if prepErr := op.prepared(res); prepErr != nil {
 		return completion{}, prepErr
 	}
-	var (
-		slot *pendingSlot
-		full error
-	)
-	if op.reserve != nil {
-		slot, full = op.reserve()
-	}
+	slot, full := op.reserved()
 	defer slot.release()
 	d, err := s.newDraft(ctx, r, c, op)
 	if err != nil {
@@ -339,6 +333,15 @@ func (s *Service) writeAsOwner(ctx context.Context, r opRules, c Client, op *ses
 		return PersonID(user.ID), nil
 	})
 	return user, entry, refused, err
+}
+
+// reserved is op.reserve's slot, or why there is none; nil for an op that holds
+// nobody back.
+func (op *sessionOp) reserved() (*pendingSlot, error) {
+	if op.reserve == nil {
+		return nil, nil
+	}
+	return op.reserve()
 }
 
 func (op *sessionOp) prepared(res *ratelimit.Reservation) error {
