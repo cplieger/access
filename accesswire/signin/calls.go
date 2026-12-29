@@ -172,7 +172,7 @@ func (calls) opened(ctx context.Context, f *settingsapi.Findings, old, now Addre
 	page, _ := access.ParseOrigin(sent)
 	if now.Address != old.Address {
 		switch {
-		case now.Address == "" && !(byItself(at.Host()) && byItself(page.Host())):
+		case now.Address == "" && (!byItself(at.Host()) || !byItself(page.Host())):
 			f.Refuse("address", CodeAddressByName, "address")
 		case now.Address != "" && sent != string(now.Address):
 			f.Refuse("address", CodeAddressElsewhere, "address")
