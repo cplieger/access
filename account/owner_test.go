@@ -91,7 +91,7 @@ func TestNewNeedsAnOwner(t *testing.T) {
 				storeUser(t, f.mem, tc.users[i])
 			}
 			// What the start's own sweep removes, when it starts.
-			if err := f.mem.PutAuthFailure(t.Context(), account.FailureCount{FailureRef: account.FailureRef{Name: "nobody@home", Method: access.MethodPassword}, Count: 1}); err != nil {
+			if err := f.mem.PutAuthFailure(t.Context(), account.FailureCount{Name: "nobody@home", Method: access.MethodPassword, Count: 1}); err != nil {
 				t.Fatalf("PutAuthFailure: %v", err)
 			}
 			owners, entries := ownerNames(t, f.mem), len(logOf(t, f.mem))
