@@ -290,10 +290,7 @@ func (s *Service) beginSSO(a Actor, mode SSOMode) error {
 	if _, err := requireSession(p); err != nil {
 		return err
 	}
-	if err := s.recentFullAuth(r, p); err != nil {
-		return err
-	}
-	return nil
+	return s.recentFullAuth(r, p)
 }
 
 func (s *Service) writeSSO(ctx context.Context, a Actor, mode SSOMode, migrate bool) error {
