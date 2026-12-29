@@ -18,11 +18,14 @@ import (
 // a principal that is neither, and auth_recent_auth_required on a RecentAuth
 // row that takes a session.
 //
-// It panics on a Scope that account.Config.Rights does not list: httpwire.New
-// asks for each row's codes, so a misspelt right stops the start and never
-// refuses a caller later.
+// It panics on a Scope that account.Config.Rights does not list, but for
+// access.RightOwner on a Session row: httpwire.New asks for each row's codes, so
+// a misspelt right stops the start and never refuses a caller later.
 func (g *Guard) Codes(a httpwire.Access) []errcode.Code {
-	if a.Scope != "" && !slices.Contains(g.rights, a.Scope) {
+	switch {
+	case a.Scope == access.RightOwner && a.Class != httpwire.Session:
+		panic("accesswire: a row's Scope is " + strconv.Quote(a.Scope) + ", which only an owner's session has, and its Class is not Session")
+	case a.Scope != "" && !slices.Contains(g.rights, a.Scope):
 		panic("accesswire: a row's Scope " + strconv.Quote(a.Scope) + " is not in account.Config.Rights")
 	}
 	return codes(a)
