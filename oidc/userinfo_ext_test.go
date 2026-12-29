@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -82,6 +83,10 @@ func TestUserInfoFillsTheGaps(t *testing.T) {
 			o:    accesstest.IdPOptions{EmailVerified: false, AtUserInfo: []string{"preferred_username"}, UserInfoHandler: family(`,"email":"accesstest@example.com","email_verified":true,"preferred_username":"kim"`)},
 			want: "accesstest@example.com false kim []", requests: 1,
 		},
+		"nor_for_a_rule_on_it": {
+			o:      accesstest.IdPOptions{Claims: map[string]any{"email_verified": nil}, UserInfoHandler: family(`,"email":"accesstest@example.com","email_verified":"true"`)},
+			needed: []string{"email_verified"}, want: "accesstest@example.com false accesstest []",
+		},
 		"what_no_rule_reads_stays_out": {
 			o:    accesstest.IdPOptions{AtUserInfo: asAuthelia, UserInfoHandler: family(`,"preferred_username":"kim","groups":["family"]`)},
 			want: " false kim []", requests: 1,
@@ -120,6 +125,10 @@ func TestUserInfoSaysNothingOfTheSignIn(t *testing.T) {
 	f, idp, _ = runNeeding(t, accesstest.IdPOptions{UserInfoHandler: says}, "amr", "acr", "groups")
 	if f.err != nil || idp.UserInfoRequests() != 1 {
 		t.Fatalf("a rule on groups: %v after %d UserInfo requests, want one", f.err, idp.UserInfoRequests())
+	}
+	bad, _, _ := runNeeding(t, accesstest.IdPOptions{OmitAuthTime: true, UserInfoHandler: family(`,"auth_time":"yesterday","amr":7,"groups":["family"]`)}, "groups")
+	if bad.err != nil || bad.claims.HasAuthTime || !slices.Equal(bad.claims.Strings["groups"], []string{"family"}) {
+		t.Errorf("a token without auth_time and an answer that states one = %+v, %v; want the groups and no time", bad.claims, bad.err)
 	}
 	c := f.claims
 	if c.Strings["amr"] != nil || c.Strings["acr"] != nil || c.AuthTime.Unix() == 1 || c.Identity.Issuer != idp.Issuer() || !slices.Equal(c.Strings["groups"], []string{"family"}) {
@@ -184,12 +193,37 @@ func TestUserInfoWithoutAnAnswer(t *testing.T) {
 	}
 }
 
+// TestUserInfoAtAnotherAddress: the provider's document says where UserInfo is
+// (Discovery 1.0 §3), query included, and what a transport says of a failure
+// there reaches no log and no error text.
+func TestUserInfoAtAnotherAddress(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/people/me" || r.URL.RawQuery != "tenant=canary-7" || r.Header.Get("Authorization") == "" {
+			t.Errorf("UserInfo asked at %s", r.URL)
+		}
+		family(`,"preferred_username":"kim","groups":["family"]`)(w, r)
+	}))
+	o := accesstest.IdPOptions{AtUserInfo: asAuthelia, UserInfoEndpoint: srv.URL + "/people/me?tenant=canary-7"}
+	if f, _, _ := runNeeding(t, o, "groups"); f.err != nil || !slices.Equal(f.claims.Strings["groups"], []string{"family"}) {
+		t.Fatalf("Finish = %+v, %v; want the groups of the other address", f.claims, f.err)
+	}
+	srv.Close()
+	f, _, _ := runNeeding(t, o, "groups")
+	if !errors.Is(f.err, access.ErrOIDCDiscovery) || strings.Contains(f.err.Error(), "canary-7") || strings.Contains(f.err.Error(), "people") {
+		t.Errorf("Finish with the address gone = %v, want ErrOIDCDiscovery without it", f.err)
+	}
+	if f, _, logs := runNeeding(t, o); f.err != nil || !strings.Contains(logs, "reason=") || strings.Contains(logs, "canary-7") || strings.Contains(logs, strings.TrimPrefix(srv.URL, "http://")) {
+		t.Errorf("without a rule: %v, logs %q; want a WARN without the address", f.err, logs)
+	}
+}
+
 // TestUserInfoEndpointFromTheDocument: OpenID Connect Discovery 1.0 §3
 // recommends the member, so a provider may name none, and nothing is asked then.
 // One outside the https rule refuses the document.
 func TestUserInfoEndpointFromTheDocument(t *testing.T) {
 	t.Parallel()
-	for name, endpoint := range map[string]string{"plain_http": "http://idp.example/userinfo", "relative": "/userinfo", "with_a_password": "https://u:p@idp.example/userinfo"} {
+	for name, endpoint := range map[string]string{"plain_http": "http://idp.example/userinfo", "relative": "/userinfo", "with_a_password": "https://u:p@idp.example/userinfo", "a_port_alone": "https://:443/userinfo", "a_fragment": "https://idp.example/userinfo#me"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			idp := accesstest.NewIdP(t, accesstest.IdPOptions{UserInfoEndpoint: endpoint, TLS: true})

@@ -10,7 +10,8 @@ access now asks the provider's UserInfo endpoint for the groups a rule reads and
 
 1. **You change nothing.** Your app makes one more request to the provider at such a sign-in, through `oidc.Config.HTTPClient`. If that client allows only listed addresses, add the endpoint's.
 2. **A sign-in can end in `auth_oidc_unavailable`** where it ended in `auth_forbidden` before, while that endpoint does not answer.
-3. **Tests with `accesstest.NewIdP`:** `IdPOptions.AtUserInfo` leaves claims out of the ID token, `UserInfoHandler` answers in the endpoint's place, and `UserInfoRequests` counts.
+3. **`oidc.NewProvider` refuses a discovery document** whose `userinfo_endpoint` is no `https` address, and any endpoint of it with a fragment or without a host name. The error names the field. Correct it at the provider.
+4. **Tests with `accesstest.NewIdP`:** `IdPOptions.AtUserInfo` leaves claims out of the ID token, `UserInfoHandler` answers in the endpoint's place, and `UserInfoRequests` counts.
 
 ## A link to the login service asks first
 

@@ -23,7 +23,7 @@ import (
 // tokenOnly are the claims the ID token alone states: who signed in where,
 // when, and how strongly (OpenID Connect Core 1.0 §2). UserInfo is about the
 // person, not about this sign-in, so there they count for nothing.
-var tokenOnly = []string{"iss", "sub", "aud", "azp", "exp", "iat", "nbf", "auth_time", "nonce", "acr", "amr"}
+var tokenOnly = []string{"iss", "sub", "aud", "azp", "exp", "iat", "nbf", "auth_time", "nonce", "acr", "amr", "at_hash", "c_hash", "sid"}
 
 // errUserInfo is an answer of the UserInfo endpoint that is not used.
 var errUserInfo = errors.New("oidc: the UserInfo answer is not used")
@@ -35,9 +35,11 @@ var errUserInfo = errors.New("oidc: the UserInfo answer is not used")
 // answer a rule could not be judged, so a missing claim of needed fails the
 // flow as a provider that could not be reached; a missing name is logged.
 func (p *Provider) complement(ctx context.Context, token *oauth2.Token, m map[string]jsontext.Value, needed []string, c *wiring.OIDCClaims) error {
+	_, address := nonNull(m, "email")
 	needed = slices.DeleteFunc(slices.Clone(needed), func(name string) bool {
 		_, stated := nonNull(m, name)
-		return stated || slices.Contains(tokenOnly, name)
+		// UserInfo's word on an address is about its own, not the token's.
+		return stated || slices.Contains(tokenOnly, name) || name == "email_verified" && address
 	})
 	named := c.Email != "" && c.EmailVerified || c.PreferredUsername != ""
 	if p.userInfo == "" || named && len(needed) == 0 {
@@ -48,10 +50,15 @@ func (p *Provider) complement(ctx context.Context, token *oauth2.Token, m map[st
 	case err != nil && len(needed) > 0:
 		return oidcfail.Discovery(status, err)
 	case err != nil:
-		p.log().WarnContext(ctx, "oidc: the provider's UserInfo endpoint gave no usable answer, so this sign-in has no name from it", "status", status, "error", err)
+		// A transport's own text can hold the endpoint, whose query can be a secret.
+		reason := fmt.Sprintf("%T", err)
+		if errors.Is(err, errUserInfo) {
+			reason = err.Error()
+		}
+		p.log().WarnContext(ctx, "oidc: the provider's UserInfo endpoint gave no usable answer, so this sign-in has no name from it", "status", status, "reason", reason)
 		return nil
 	}
-	if _, stated := nonNull(m, "email"); !stated {
+	if !address {
 		c.Email, c.EmailVerified = u.Email, u.EmailVerified
 	}
 	if _, stated := nonNull(m, "preferred_username"); !stated {
@@ -104,6 +111,9 @@ func (p *Provider) askUserInfo(ctx context.Context, token *oauth2.Token, subject
 	}
 	if sub, ok := jsonmember.String(u["sub"]); !ok || sub != subject {
 		return c, 0, fmt.Errorf("%w: its sub is not the ID token's", errUserInfo)
+	}
+	for _, name := range tokenOnly {
+		delete(u, name)
 	}
 	c, err = decodeClaims(u)
 	if err != nil {

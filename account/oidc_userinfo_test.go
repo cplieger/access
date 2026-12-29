@@ -79,6 +79,23 @@ func TestGroupsAtUserInfoDecide(t *testing.T) {
 	}
 }
 
+// TestRightsAtUserInfoReachAHeldIdentity: a rule that reads groups for the
+// rights alone asks for them too, and an identity whose name is taken keeps them
+// until the person has picked another.
+func TestRightsAtUserInfoReachAHeldIdentity(t *testing.T) {
+	t.Parallel()
+	f, _, _ := atUserInfo(t, func() account.Rules {
+		r := familyRules()
+		r.OIDCAdmission = account.OIDCAdmission{}
+		return r
+	})
+	passwordUser(t, f.mem, f.hasher, "kim@example.org", goodPassword)
+	in, _, err := createPending(t, f.svc, localClient, notLinked(t, f.svc, localClient, f.signInFlow(t)), "picked@home")
+	if err != nil || !slices.Contains(storedUser(t, f.mem, in.User.ID).Rights, "write") {
+		t.Errorf("CreatePendingOIDC = %+v, %v; want an account with write", in.User, err)
+	}
+}
+
 // TestGroupsNotKnownDecideNothing: while the provider's UserInfo endpoint does
 // not answer, a rule on groups can be judged neither way. Every flow fails as a
 // provider that is down, nobody is refused, and nothing is taken or spent.

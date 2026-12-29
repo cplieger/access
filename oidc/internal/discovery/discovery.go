@@ -148,12 +148,13 @@ func algs(m map[string]jsontext.Value) ([]jwk.Alg, error) {
 }
 
 // endpointAllowed is the https rule. url.Parse reports "https:///token"
-// and the opaque "https:idp.example/token" as https URLs with no host,
-// hence the Host check; userinfo is refused before the loopback rule
-// (Authlib CVE-2026-114614).
+// and the opaque "https:idp.example/token" as https URLs with no host, and
+// "https://:443/token" as one with a port alone, hence the Hostname check;
+// userinfo is refused before the loopback rule (Authlib CVE-2026-114614), and
+// so is a fragment, which no request carries (RFC 6749 §3.1, §3.2).
 func endpointAllowed(raw string, loopbackIssuer bool) bool {
 	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.User != nil {
+	if err != nil || u.Hostname() == "" || u.User != nil || strings.Contains(raw, "#") {
 		return false
 	}
 	return u.Scheme == "https" || u.Scheme == "http" && loopbackIssuer && LoopbackHost(u.Hostname())
