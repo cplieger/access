@@ -27,7 +27,7 @@ Every account now keeps the whole way it came, so an admin can delete somebody t
 3. **A store of your own** gets one method, `AnyPasskey` ([rule 30](storage.md#the-contract-rules)). `accessdb` has it.
 4. **Two errors no longer repeat the value they refuse:** `webauthn.ValidateRPID`, and the `account.RulesError` for a right your app does not have. Name the value yourself where you show the error beside its field.
 5. **An app that lets an API key make credentials of its own** refuses to issue or renew one while `Principal.PreviousSecret()` is true, the overlap after a rotation (rule 3.4 of the [security standard](app-security-standard.md)).
-6. **A folder that the operator names may be a symlink** now, by rule 7.11 of the security standard: resolve it once, judge the real folder and work from its open handle (`os.Root`), and warn when others can change the link.
+6. **A folder that the operator names may be a symlink** now, by rule 7.11 of the security standard: judge the folder it leads to, let nothing below lead out of it (`os.Root`), and warn when others can change where it leads.
 
 ## Groups and names that a provider gives only when asked
 
