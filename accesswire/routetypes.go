@@ -62,9 +62,6 @@ type (
 		Code  providerText `json:"code,omitempty"`
 		Error providerText `json:"error,omitempty"`
 	}
-	usersQuery struct {
-		Key accesshttp.Number `json:"key,omitempty"`
-	}
 	readinessQuery struct {
 		Mode account.SSOModeName `json:"mode"`
 	}
@@ -83,7 +80,6 @@ type (
 // queries is the description of each query accesshttp declares.
 var queries = map[reflect.Type]reflect.Type{
 	reflect.TypeFor[accesshttp.OIDCCallbackQuery]():     reflect.TypeFor[callbackQuery](),
-	reflect.TypeFor[accesshttp.AdminUsersQuery]():       reflect.TypeFor[usersQuery](),
 	reflect.TypeFor[accesshttp.SSOReadinessQuery]():     reflect.TypeFor[readinessQuery](),
 	reflect.TypeFor[accesshttp.AdminSecurityLogQuery](): reflect.TypeFor[securityLogQuery](),
 }

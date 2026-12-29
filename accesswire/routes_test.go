@@ -352,7 +352,7 @@ func TestRoutesStateWhatTheyAnswer(t *testing.T) {
 			t.Errorf("%s lists rate_limited: %t, want %t", name, got, want)
 		}
 	}
-	if d := rows["auth.oidc.callback"].Description; !strings.Contains(d, "`oidc`") || !strings.Contains(d, "`linked`") || !strings.Contains(d, "`auth_error`") {
+	if d := rows["auth.oidc.callback"].Description; !strings.Contains(d, "`oidc`") || !strings.Contains(d, "`link`") || !strings.Contains(d, "`auth_error`") {
 		t.Errorf("the callback is described as %q, want its answers in the address", d)
 	}
 	for _, q := range []string{"limit=1&oldest_first=true", "limit=500&oldest_first=false", "kinds=signed_in&user=1&actor=1&after=1&before=9"} {
@@ -425,8 +425,8 @@ func TestRouteQueriesAreDescribed(t *testing.T) {
 			}
 		}
 	}
-	if seen != 4 {
-		t.Errorf("%d queries, want 4", seen)
+	if seen != 3 {
+		t.Errorf("%d queries, want 3", seen)
 	}
 }
 
