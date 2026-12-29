@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // This file holds accesshttp's only reads of a request's query: a handler

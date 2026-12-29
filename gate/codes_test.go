@@ -7,7 +7,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/gate"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // authenticating is what every authenticating row answers, a fixed list in

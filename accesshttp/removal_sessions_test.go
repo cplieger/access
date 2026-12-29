@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // ASVS 5.0 7.4.3 and the standard's rule 2.8: a factor removal's

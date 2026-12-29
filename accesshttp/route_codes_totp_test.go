@@ -19,7 +19,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/totp"
 	"github.com/cplieger/access/webauthn"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // giveTOTP stores a TOTP record for name, its secret sealed under sealer

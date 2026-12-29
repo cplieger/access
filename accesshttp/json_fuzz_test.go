@@ -13,7 +13,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // fuzzCodeHeader carries the refusal code the fuzz ErrorWriter answers, so

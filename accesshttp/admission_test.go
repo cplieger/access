@@ -14,7 +14,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/gate"
 	"github.com/cplieger/access/internal/capture"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // twinHeader drives twinVerifier: "bad" refuses the credential, "down" is

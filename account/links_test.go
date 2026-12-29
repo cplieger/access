@@ -13,7 +13,7 @@ const (
 	webauthnPath   = accessModule + "/webauthn"
 	oidcPath       = accessModule + "/oidc"
 	accesshttpPath = accessModule + "/accesshttp"
-	keylockModule  = "github.com/cplieger/go/keylock"
+	keylockModule  = "github.com/cplieger/go/core"
 	oauth2Module   = "golang.org/x/oauth2"
 )
 

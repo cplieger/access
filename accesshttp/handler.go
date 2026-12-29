@@ -14,7 +14,7 @@ import (
 	"github.com/cplieger/access/internal/crossorigin"
 	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/internal/refusal"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // The transport's own refusals.

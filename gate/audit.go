@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // The audit kinds Config.Audit receives.
