@@ -56,7 +56,7 @@ func TestOIDCGoogleIssuerForms(t *testing.T) {
 			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 
 			p, _ := f.signedInVia(t, u, access.MethodPassword)
-			if _, _, err := linkOver(t, f.svc, localClient, linkRig.sessionFlow(t, f.svc, startLink, p)); err != nil {
+			if _, err := linkOver(t, f.svc, localClient, linkRig.sessionFlow(t, f.svc, startLink, p)); err != nil {
 				t.Fatalf("link under iss %q = %v, want linked", forms[0], err)
 			}
 			if got := storedUser(t, f.mem, u.ID).OIDC; got != want {

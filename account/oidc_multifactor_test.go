@@ -166,7 +166,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 			p, _ := f.principalOf(t, &sess)
 			cb := f.sessionFlow(t, startLink, p)
 			if name == "link" {
-				_, _, err := linkOver(t, f.svc, localClient, cb)
+				_, err := linkOver(t, f.svc, localClient, cb)
 				linked := storedUser(t, f.mem, alice.ID).OIDC
 				if err != nil || linked != f.rig.identity() {
 					t.Errorf("a link with amr %s = %v, link %+v; want linked", raw, err, linked)

@@ -293,7 +293,7 @@ func TestOIDCStartBinding(t *testing.T) {
 		}
 		cb := f.rig.follow(t, rec, authURL)
 		cb.p = p
-		is, _, err := linkOver(t, f.svc, clientAt(2), cb)
+		is, err := linkOver(t, f.svc, clientAt(2), cb)
 		if err != nil || is.Session.ID != p.SessionID {
 			t.Fatalf("link = %+v, %v; want alice's session %s linked and rotated", is, err, p.SessionID)
 		}

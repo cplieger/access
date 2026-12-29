@@ -591,7 +591,7 @@ func TestOIDCLinkIntent(t *testing.T) {
 		sess := liveSession(t, u)
 		sess.AuthTime = time.Now().Add(-20 * time.Minute)
 		p, _ := f.principalOf(t, &sess)
-		if _, _, err := linkOver(t, f.svc, localClient, f.sessionFlow(t, startLink, p)); err != nil {
+		if _, err := linkOver(t, f.svc, localClient, f.sessionFlow(t, startLink, p)); err != nil {
 			t.Errorf("a link of a session signed in 20m ago under RecentAuth 30m = %v, want linked", err)
 		}
 	})

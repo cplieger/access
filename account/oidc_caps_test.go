@@ -32,7 +32,7 @@ func TestASessionThatMovesOntoSingleSignOnGetsItsEnd(t *testing.T) {
 			}
 			sess := movable(t, u, age, own)
 			p, _ := f.principalOf(t, &sess)
-			if _, _, err := linkOver(t, f.svc, localClient, f.sessionFlow(t, startLink, p)); err != nil {
+			if _, err := linkOver(t, f.svc, localClient, f.sessionFlow(t, startLink, p)); err != nil {
 				t.Fatalf("link = %v", err)
 			}
 			s := storedSession(t, f.mem, u.ID, sess.ID)
