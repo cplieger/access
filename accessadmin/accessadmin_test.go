@@ -58,7 +58,9 @@ func newHost(t *testing.T) *host {
 	t.Cleanup(func() { _ = limiter.Shutdown(context.Background()) })
 	h.accounts, err = account.New(t.Context(), account.Config{
 		Store: h.store, Policy: account.RightsPolicy{}, Authenticator: h.authn, Hasher: hasher, Limiter: limiter, Logger: logger,
-		Rules:      func() (account.Rules, error) { return account.Rules{HTTPSOrigin: "https://app.example"}, nil },
+		Rules: func(context.Context, account.Tx) (account.Rules, error) {
+			return account.Rules{HTTPSOrigin: "https://app.example"}, nil
+		},
 		FailureKey: []byte("admin-test-failure-key-32-bytes!"),
 		Rights:     []account.Right{{Name: access.RightView}, {Name: access.RightCommands}, {Name: access.RightUsers}, {Name: access.RightAPIKeys}},
 	})

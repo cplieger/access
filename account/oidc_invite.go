@@ -100,8 +100,8 @@ func admitsClaims(claims *wiring.OIDCClaims) func(*Rules) (bool, error) {
 // admittedIn is the Rules a write about binding's identity commits under
 // (commitRules), refused as errDeniedAtCommit when admits refuses the
 // identity under them.
-func (s *Service) admittedIn(binding []byte, admits func(*Rules) (bool, error)) (opRules, error) {
-	r, err := s.commitRules(binding)
+func (s *Service) admittedIn(ctx context.Context, tx Tx, binding []byte, admits func(*Rules) (bool, error)) (opRules, error) {
+	r, err := s.commitRules(ctx, tx, binding)
 	if err != nil {
 		return opRules{}, refuse(err)
 	}
@@ -143,7 +143,7 @@ func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, in *oidcA
 		authTime: in.authTime,
 		in: func(tx Tx) (*access.User, error) {
 			acc = accepted{user: *s.newOIDCUser("", nil, in.id, in.name)}
-			commit, admitErr := s.admittedIn(r.oidc.Binding, in.admits)
+			commit, admitErr := s.admittedIn(ctx, tx, r.oidc.Binding, in.admits)
 			if admitErr != nil {
 				return nil, admitErr
 			}

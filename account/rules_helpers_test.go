@@ -1,6 +1,8 @@
 package account_test
 
 import (
+	"context"
+
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/oidc"
@@ -8,16 +10,16 @@ import (
 )
 
 // answering is rules as a Config.Rules that can always be read.
-func answering(rules func() account.Rules) func() (account.Rules, error) {
-	return func() (account.Rules, error) { return rules(), nil }
+func answering(rules func() account.Rules) func(context.Context, account.Tx) (account.Rules, error) {
+	return func(context.Context, account.Tx) (account.Rules, error) { return rules(), nil }
 }
 
 // editRules makes c.Rules answer what it answered with edit applied, at each
 // call.
 func editRules(c *account.Config, edit func(*account.Rules)) {
 	was := c.Rules
-	c.Rules = func() (account.Rules, error) {
-		r, err := was()
+	c.Rules = func(ctx context.Context, tx account.Tx) (account.Rules, error) {
+		r, err := was(ctx, tx)
 		edit(&r)
 		return r, err
 	}
@@ -49,7 +51,7 @@ func wiredAs(now, r account.Rules) account.Rules {
 
 // next is r as f's app would save it: its relying party and provider stay.
 func (f *fixture) next(r account.Rules) account.Rules {
-	now, _ := f.cfg.Rules()
+	now, _ := f.cfg.Rules(context.Background(), nil)
 	return wiredAs(now, r)
 }
 

@@ -172,7 +172,7 @@ func newService(t *testing.T, store accesstest.DirectStore, authn *access.Authen
 	}
 	cfg := account.Config{
 		Store: store, Policy: account.RightsPolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
-		Rules: func() (account.Rules, error) { return rules(), nil }, Logger: logger, Rights: fixtureRights, FailureKey: []byte("wire-test-failure-key-32-bytes!!"),
+		Rules: func(context.Context, account.Tx) (account.Rules, error) { return rules(), nil }, Logger: logger, Rights: fixtureRights, FailureKey: []byte("wire-test-failure-key-32-bytes!!"),
 	}
 	if edit != nil {
 		edit(&cfg)

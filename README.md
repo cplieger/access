@@ -108,7 +108,7 @@ func main() {
 		Authenticator: authn,
 		Hasher:        hasher,
 		Limiter:       limiter,
-		Rules:         func() (account.Rules, error) { return account.Rules{}, nil },
+		Rules:         func(context.Context, account.Tx) (account.Rules, error) { return account.Rules{}, nil },
 		FailureKey:    loadKey("failure.key"),
 	})
 	if err != nil {

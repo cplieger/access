@@ -148,7 +148,7 @@ func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, ha
 	)
 	limits := sessionCaps(ctx, begun, c, access.MethodOIDC)
 	err := s.changeFrom(ctx, from(c), func(tx Tx, j *journal) error {
-		r, err := s.admittedIn(begun.oidc.Binding, admitsClaims(proof.claims))
+		r, err := s.admittedIn(ctx, tx, begun.oidc.Binding, admitsClaims(proof.claims))
 		if err != nil {
 			return err
 		}
