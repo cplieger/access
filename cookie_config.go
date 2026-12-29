@@ -83,10 +83,11 @@ func (c *CookieConfig) ReadCookie(r *http.Request) string {
 }
 
 // companions are the suffixes of the cookies access derives from the
-// session cookie (the device cookie, and the single sign-on flow and
-// pending-identity cookies), the only ones Derive accepts, so Names lists
+// session cookie (the device cookie, the single sign-on flow and
+// pending-identity cookies, and the one that names the authenticator app secret
+// a browser was shown), the only ones Derive accepts, so Names lists
 // every cookie access sets.
-var companions = []string{"device", "oidc", "oidc_pending"}
+var companions = []string{"device", "oidc", "oidc_pending", "setup"}
 
 // Names returns the name of every cookie access sets under c, the session
 // cookie's first, then each companion's, as CookieName gives them: the
@@ -105,7 +106,7 @@ func (c CookieConfig) Names() []string {
 // Derive returns the config for a companion cookie: the name
 // <base>_<suffix> and the given SameSite. The derived name always
 // differs from the base name. Derive panics unless suffix is one of the
-// companions access sets (device, oidc, oidc_pending) and sameSite is one
+// companions access sets (device, oidc, oidc_pending, setup) and sameSite is one
 // Validate accepts (unset, Lax or Strict), because both are fixed by the
 // calling code.
 func (c CookieConfig) Derive(suffix string, sameSite http.SameSite) CookieConfig {

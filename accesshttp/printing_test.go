@@ -150,6 +150,9 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// A ceremony ID names a pending entry; finishing it still needs
 			// the authenticator's signature.
 			"account.pendingEntry.id", "account.pendingCache.byID",
+			// What names a secret a browser was shown gives it to nobody who may
+			// not begin that account's enrolment, and the secret itself is masked.
+			"account.shownSecrets.byName", "account.shownSecrets.byOwner",
 			// The SHA-256 of a used sign-in ceremony's public state; a
 			// sign-in still needs the authenticator's signature.
 			"account.loginKey.used",

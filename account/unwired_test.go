@@ -72,7 +72,7 @@ func TestTOTPUnwired(t *testing.T) {
 		}},
 		{"BeginTOTP", func(t *testing.T, w *unwiredWorld) error {
 			before := account.PendingOf(w.svc).Len()
-			_, err := w.svc.BeginTOTP(t.Context(), w.pr)
+			_, err := w.svc.BeginTOTP(t.Context(), account.Client{}, w.pr)
 			if n := account.PendingOf(w.svc).Len(); n != before {
 				t.Errorf("pending entries %d to %d: a refused begin drew a secret", before, n)
 			}

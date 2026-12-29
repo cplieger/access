@@ -936,12 +936,12 @@ func recentOperations() []operation {
 			}
 		}},
 		{name: "BeginTOTP", class: classRecentAuth, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
-			return opCall{run: func(ctx context.Context) error { _, err := w.svc.BeginTOTP(ctx, p); return err }, want: none}
+			return opCall{run: func(ctx context.Context) error { _, err := w.svc.BeginTOTP(ctx, account.Client{}, p); return err }, want: none}
 		}},
 		{name: "FinishTOTP", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
-			e, err := w.svc.BeginTOTP(t.Context(), p)
+			e, err := w.svc.BeginTOTP(t.Context(), account.Client{}, p)
 			if err != nil {
-				if e, err = w.svc.BeginTOTP(t.Context(), w.actorFor(t, classRecentAuth)); err != nil {
+				if e, err = w.svc.BeginTOTP(t.Context(), account.Client{}, w.actorFor(t, classRecentAuth)); err != nil {
 					t.Fatalf("BeginTOTP with the default principal = %v", err)
 				}
 			}

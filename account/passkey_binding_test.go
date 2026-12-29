@@ -137,7 +137,7 @@ func TestGuardTOTPEnrolmentBoundToSession(t *testing.T) {
 	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	a, _ := f.signedInVia(t, u, access.MethodPassword)
 	b, _ := f.signedInVia(t, u, access.MethodPassword)
-	e, err := f.svc.BeginTOTP(t.Context(), a)
+	e, err := f.svc.BeginTOTP(t.Context(), account.Client{}, a)
 	if err != nil {
 		t.Fatalf("BeginTOTP on A = %v", err)
 	}

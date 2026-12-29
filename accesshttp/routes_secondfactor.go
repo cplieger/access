@@ -117,6 +117,7 @@ func servePendingTOTPBegin(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
+	h.setSetup(c.w, e.Setup)
 	c.answer(PendingTOTPBeginResponse{URI: e.URI.Reveal(), Text: e.Text.Reveal()})
 	return nil
 }
@@ -182,10 +183,11 @@ func (h *Handler) enrolled(c *call, out account.EnrolmentResult) {
 }
 
 func serveTOTPBegin(h *Handler, c *call) error {
-	e, err := h.acct.BeginTOTP(c.r.Context(), c.p)
+	e, err := h.acct.BeginTOTP(c.r.Context(), c.client, c.p)
 	if err != nil {
 		return err
 	}
+	h.setSetup(c.w, e.Setup)
 	c.answer(TOTPBeginResponse{URI: e.URI.Reveal(), Text: e.Text.Reveal(), Ticket: e.Ticket.Reveal()})
 	return nil
 }
