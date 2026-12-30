@@ -236,7 +236,7 @@ func (s *Service) askAbout(ctx context.Context, userID int64) (asked, error) {
 		}
 	}
 	var next time.Time
-	err = s.saveAgain(ctx, func(ctx context.Context) (err error) {
+	err = saveAgain(ctx, func(ctx context.Context) (err error) {
 		next, err = s.applyHeard(ctx, userID, &q, &heard)
 		return err
 	})
@@ -284,7 +284,7 @@ func (s *Service) hearAbout(ctx context.Context, userID int64, q *question) (wir
 // keepKey stores k, which the provider gave in place of q's, unless a sign-in
 // came meanwhile.
 func (s *Service) keepKey(ctx context.Context, userID int64, q *question, k wiring.OIDCKey) error {
-	err := s.saveAgain(ctx, func(ctx context.Context) error {
+	err := saveAgain(ctx, func(ctx context.Context) error {
 		return s.update(ctx, func(tx Tx) error {
 			rec, _, err := tx.ProviderCheckByUserID(ctx, userID)
 			if err != nil {
@@ -311,7 +311,7 @@ func (q *question) about(rec *ProviderCheck) bool {
 
 // saveAgain runs save, and again after an error of the store: the key has been used,
 // so what came of it is written also at a shutdown, and asked for no second time.
-func (s *Service) saveAgain(ctx context.Context, save func(context.Context) error) error {
+func saveAgain(ctx context.Context, save func(context.Context) error) error {
 	saving, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveFor)
 	defer cancel()
 	for try := 1; ; try++ {

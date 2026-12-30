@@ -22,7 +22,7 @@ func (p *Provider) ops() wiring.OIDCOps {
 	if p.cfg.LastingKeys != nil {
 		ops.Ask = p.ask
 		if p.cfg.IssuerURL == googleIssuer {
-			ops.WantKey = p.wantKey
+			ops.WantKey = wantKey
 		}
 	}
 	return ops

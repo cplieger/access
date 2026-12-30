@@ -109,7 +109,7 @@ func hintCookie(session *access.CookieConfig) access.CookieConfig {
 }
 
 // wantKey is wiring.OIDCOps.WantKey.
-func (p *Provider) wantKey(w http.ResponseWriter, session access.CookieConfig) {
+func wantKey(w http.ResponseWriter, session access.CookieConfig) {
 	hint := hintCookie(&session)
 	hint.SetCookie(w, hintConsent, int(hintFor/time.Second))
 }
