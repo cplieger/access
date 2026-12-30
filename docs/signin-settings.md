@@ -37,8 +37,9 @@ adapter, err := set.Adapter(accounts) // for the Adapters of your table
 ```
 
 - **`Rules`** in the configuration is what your app decides by itself. Leave `HTTPSOrigin`, `Origins` and `Passkeys` empty: they follow from the address.
-- **`Named`** gets the names when the settings are read first and after each change of them, before anything goes by them. Give them to [`httpserver.NewAuthorities`](https://github.com/cplieger/go/tree/main/httpserver), the address as the public URL and the rest as aliases.
-- **`Sections` and `Rows`** take what else belongs onto that page and to this installation, such as your trusted proxies. An owner alone saves them too, so leave the `SaveRight` of a row empty: `Adapter` refuses any other.
+- **`Named`** gets the names when the settings are read first and after each change of them, before anything goes by them. It returns at once, since the answer to a save waits for it: order a certificate in the background. Give the names to [`httpserver.NewAuthorities`](https://github.com/cplieger/go/tree/main/httpserver), the address as the public URL and the rest as aliases.
+- **`Sections` and `Rows`** take what else belongs onto that page and to this installation, such as your trusted proxies. An owner alone saves them too, so leave the `SaveRight` of a row empty: `Adapter` refuses any other. A row that you save by calls of your own (`OwnCalls`) asks `accounts.RequireOwnerIn` itself, inside its write.
+- **`Landed`** makes your app go by what those sections hold, before the save is answered. Without it they take effect a moment later, by the store's `OnSaved`.
 - **Mount the rows** of the adapter that your page uses. Their names begin with `signin.`.
 
 A file that you close and open again needs `stop` in between and `Open` afterwards.
@@ -50,6 +51,8 @@ A file that you close and open again needs `stop` in between and `Open` afterwar
 | `signin.address.get`, `signin.stay.get` | `GET /signin/address`, `GET /signin/stay` | The values, and the tag for the next save. For sessions and API keys with `ReadRight` |
 | `signin.address.save`, `signin.stay.save` | `PUT /signin/address`, `PUT /signin/stay` | Saves them. For an owner's session after a recent full sign-in |
 | `signin.address.save.check`, `signin.stay.save.check` | `POST /signin/address/check`, `POST /signin/stay/check` | What a save would refuse, and what it warns of |
+
+**A save is in force when it is answered.** When the answer is `internal_error`, the values are saved and the app could not go by them yet: send the same save once more. After the first setup the address follows a moment later, so read the sign-in's state again before you offer a passkey.
 
 The other calls of a set, such as its history, are those of [`settingsapi`](https://github.com/cplieger/go/tree/main/storewire).
 
@@ -75,7 +78,7 @@ An address is saved only from the page it names. The browser of an owner has jus
 | `address_old_name_missing` | The old address is not among the other names | Keep it there, and remove it with a later save |
 | `address_shuts_this_page` | The app would no longer answer to the name this page was opened by | Keep that name, or remove it from another one |
 
-A save warns with `address_passkeys_stop` when passkeys stop working, and with `address_people_locked_out` when somebody has no other way in.
+A save warns with `address_passkeys_stop` when passkeys stop working, and with `address_people_locked_out` when somebody has no other way in. The `count` of each says how many.
 
 ## From the server
 

@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -44,8 +43,14 @@ type Config struct {
 	Rows     []settingsapi.Row
 	// Named is told the names when they are read first and after each change of
 	// them, one call at a time, for the app's certificate and its list of hosts.
-	// It saves no settings.
+	// It saves no settings and returns at once: the answer to a save waits for it,
+	// so whatever takes time, such as a certificate, is ordered in the background.
 	Named func(Address)
+	// Landed makes the app go by what Sections and Rows hold. It runs after each
+	// save and each file, once the address and the times are in force and before
+	// the answer goes out, as storewire's settingsapi.Set.Landed says. Nil where
+	// they may take effect a moment later, by the store's OnSaved.
+	Landed func(context.Context) error
 	// Logger is slog.Default() while nil.
 	Logger *slog.Logger
 }
@@ -58,8 +63,8 @@ type Set struct {
 	all     *settings.Settings
 	now     atomic.Pointer[state]
 	db      atomic.Pointer[sqlitestore.DB]
+	turn    chan struct{} // one load at a time, so that no older one lands last
 	cfg     Config
-	mu      sync.Mutex // one load at a time, so that no older one lands last
 }
 
 // state is what the settings say at one moment. A state is never changed.
@@ -86,6 +91,7 @@ func New(cfg Config) (*Set, error) {
 	}
 	s := &Set{
 		cfg:     cfg,
+		turn:    make(chan struct{}, 1),
 		address: &settings.Section[Address]{Name: "address", Local: true, Default: defaultAddress, Check: checkAddress},
 		stay:    &settings.Section[Stay]{Name: "stay", Local: true, Default: defaultStay},
 	}
@@ -114,14 +120,14 @@ func (s *Set) Open(ctx context.Context, db *sqlitestore.DB) (stop func(), err er
 	})
 	stop = func() {
 		cancel()
-		unhook() // returns once the last load has
+		unhook() // returns once the last follow has
 		s.db.CompareAndSwap(db, nil)
 	}
+	s.db.Store(db)
 	if err := s.load(ctx, db); err != nil {
 		stop()
 		return nil, err
 	}
-	s.db.Store(db)
 	return stop, nil
 }
 
@@ -132,17 +138,29 @@ func (s *Set) landed(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return s.load(ctx, db)
+	if err := s.load(ctx, db); err != nil || s.cfg.Landed == nil {
+		return err
+	}
+	return s.cfg.Landed(ctx)
 }
 
-// follow loads until it could.
+// follow loads until it could. It alone says that the settings cannot be read,
+// since it alone reads again: one failed read of a call that waits for its
+// answer would keep everybody out until the next change.
 func (s *Set) follow(ctx context.Context, db *sqlitestore.DB) {
 	for {
+		was := s.now.Load()
 		err := s.load(ctx, db)
 		if err == nil {
 			return
 		}
 		if ctx.Err() == nil {
+			kept := state{}
+			if was != nil {
+				kept = *was
+			}
+			kept.err = err
+			s.now.CompareAndSwap(was, &kept) // unless another load could, meanwhile
 			s.log().Error("signin: the settings cannot be read; nobody can sign in until they are", "err_class", fmt.Sprintf("%T", err))
 		}
 		select {
@@ -155,25 +173,24 @@ func (s *Set) follow(ctx context.Context, db *sqlitestore.DB) {
 	}
 }
 
+// load makes the app go by what db holds, or changes nothing.
 func (s *Set) load(ctx context.Context, db *sqlitestore.DB) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	select {
+	case s.turn <- struct{}{}:
+		defer func() { <-s.turn }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if s.db.Load() != db {
+		return errNotOpen // closed while this waited, and another may be open by now
+	}
 	was := s.now.Load()
 	var next *state
 	err := db.Read(ctx, func(ctx context.Context, tx *sqlitestore.Tx) (err error) {
 		next, err = s.read(ctx, tx)
 		return err
 	})
-	if err != nil && ctx.Err() != nil {
-		return err // stopped: it says nothing of the settings
-	}
 	if err != nil {
-		kept := state{}
-		if was != nil {
-			kept = *was
-		}
-		kept.err = err
-		s.now.Store(&kept)
 		return err
 	}
 	// First the names, so that the app answers to an address before anything goes
