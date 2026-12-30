@@ -19,7 +19,7 @@ access writes the lines about sign-ins, changes of accounts and refusals itself 
 
 1. **Take out your own lines about them,** the ones you write from `account.Config.OnEvent` and from `Audit`, or each stands there twice. Keep both hooks for whatever else you do there. A visitor who goes away before the answer is no refusal any more, and `Audit` does not hear of it.
 2. **Give each `Config` your `Logger`,** or leave it nil for `slog.Default()`. An app that logs from the level WARN on does not see the lines at INFO.
-3. **The older lines have names in place of sentences.** An alert or a test that reads one takes the new name. The sentence stands in the field `detail`, `err_class` is called `error_type`, `err` is `error` or `error_type`, and `key_id` is `api_key_id`, also in the log value of an `access.Principal`.
+3. **The older lines have names in place of sentences.** An alert, a dashboard, a test, or a program such as fail2ban or CrowdSec that locks an address out takes the new name, also in place of the lines of your own that you take out. Say so in your release notes. The sentence stands in the field `detail`, `err_class` is called `error_type`, `err` is `error` or `error_type`, and `key_id` is `api_key_id`, also in the log value of an `access.Principal`.
 
 | Before | Now |
 | --- | --- |
