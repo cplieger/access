@@ -8,10 +8,12 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 No code changes. [Section 8](app-security-standard.md#backup-and-restore) of the security standard now describes backups that hold no secret, as `accessdb` and `sqlitestore` make them.
 
-1. **An app that still writes exports with its secrets in them stops doing so.** A backup holds no password, API key or other secret (rule 8.2), and a restore leaves today's people and their access alone (rule 8.7).
-2. **A backup may come back from inside the app,** for an admin within a recent full sign-in (rule 8.4), and at the first setup for whoever has the setup code.
-3. **A restore in a running app leaves the machines it has admitted alone** (rule 3.13). Only an empty app admits them again.
-4. **Say in your documentation what a backup leaves out,** and what a person gives again in a new installation (rule 8.9).
+1. **An app that still writes exports with its secrets in them stops doing so** (rule 8.2). Delete the exports made so far, the copies elsewhere too, or keep them encrypted: they hold every password hash and every key. Where one has leaked, replace each key in it.
+2. **A restore leaves today's people and their access alone,** and the settings of the installation too (rule 8.7).
+3. **A backup may come back from inside the app,** for an admin within a recent full sign-in, after the page has said what will be gone (rule 8.4), and at the first setup for whoever has the setup code.
+4. **No warning about the folder's rights any more,** and no question: the page of the backups says in one line when others can read or change them (rule 8.10).
+5. **A restore in a running app leaves the machines it has admitted alone** (rule 3.13). A new app admits them again. After a return to an older state of the accounts, replace the trust root.
+6. **Say in your documentation what a backup leaves out,** and what a person gives again in a new installation (rule 8.9).
 
 ## A call of your own can belong to the first setup
 
