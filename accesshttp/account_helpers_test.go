@@ -244,6 +244,18 @@ func (s stubAccount) RegisterPassword(ctx context.Context, c account.Client, in 
 	return stubbed(s, "RegisterPassword", func() (account.RegistrationResult, error) { return s.accountAPI.RegisterPassword(ctx, c, in) })
 }
 
+func (s stubAccount) AcceptInvitePasskeyBegin(ctx context.Context, c account.Client, token access.Secret) (account.PendingCeremony, error) {
+	return stubbed(s, "AcceptInvitePasskeyBegin", func() (account.PendingCeremony, error) {
+		return s.accountAPI.AcceptInvitePasskeyBegin(ctx, c, token)
+	})
+}
+
+func (s stubAccount) AcceptInvitePasskeyFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.SignedIn, error) {
+	return stubbed(s, "AcceptInvitePasskeyFinish", func() (account.SignedIn, error) {
+		return s.accountAPI.AcceptInvitePasskeyFinish(ctx, c, ceremonyID, body)
+	})
+}
+
 func (s stubAccount) RegisterPasskeyBegin(ctx context.Context, c account.Client, in account.RegistrationPasskey) (account.PendingCeremony, error) {
 	return stubbed(s, "RegisterPasskeyBegin", func() (account.PendingCeremony, error) { return s.accountAPI.RegisterPasskeyBegin(ctx, c, in) })
 }

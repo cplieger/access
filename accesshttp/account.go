@@ -61,6 +61,8 @@ type accountAPI interface {
 	AcceptInviteOIDCBegin(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, token access.Secret) (string, error)
 	Logout(ctx context.Context, tokenHash access.Hash) error
 	AcceptInvitePassword(ctx context.Context, c account.Client, in account.AcceptInvite) (account.LoginResult, error)
+	AcceptInvitePasskeyBegin(ctx context.Context, c account.Client, token access.Secret) (account.PendingCeremony, error)
+	AcceptInvitePasskeyFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.SignedIn, error)
 	StepUpPassword(ctx context.Context, c account.Client, p access.Principal, password access.Secret) (account.Issued, error)
 	StepUpCode(ctx context.Context, c account.Client, p access.Principal, code string) (account.Issued, error)
 	BeginTOTP(ctx context.Context, c account.Client, p access.Principal) (account.TOTPEnrolment, error)

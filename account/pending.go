@@ -52,6 +52,8 @@ const (
 	// purposeRegistrationDraft is a pending sign-in of an account a
 	// registration creates at its finish.
 	purposeRegistrationDraft
+	// purposeInvitePasskey is the passkey ceremony that accepts an invite.
+	purposeInvitePasskey
 )
 
 // pendingList is one of the cache's lists. Each has one lifetime, so its
@@ -75,7 +77,7 @@ const (
 
 func (p pendingPurpose) list() pendingList {
 	switch p {
-	case purposeAddPasskey, purposeStepUp:
+	case purposeAddPasskey, purposeStepUp, purposeInvitePasskey:
 		return listOwnedCeremony
 	case purposeSignIn:
 		return listSignIn
@@ -90,8 +92,8 @@ func (p pendingPurpose) list() pendingList {
 	}
 }
 
-// owner is whom an owned list's entry belongs to: its user, or for a draft
-// the token it spends, zero for a setup that asked for none, of which only
+// owner is whom an owned list's entry belongs to: its user, or for a draft or
+// an invite's passkey the token it spends, zero for a setup that asked for none, of which only
 // one is in flight at a time.
 type owner struct {
 	token   access.HashKey
@@ -104,7 +106,7 @@ func (p pendingPurpose) ownerOf(v *pending) (owner, bool) {
 	switch p {
 	case purposeSignIn, purposeEnrolTOTP, purposeAddPasskey, purposeStepUp:
 		return owner{purpose: p, user: v.user.ID}, true
-	case purposeDraft:
+	case purposeDraft, purposeInvitePasskey:
 		return owner{purpose: p, token: v.ticket.draft.token.Key()}, true
 	default:
 		return owner{}, false

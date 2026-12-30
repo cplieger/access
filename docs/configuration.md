@@ -373,7 +373,7 @@ Begun ceremonies, pending sign-ins, enrolments and drafts live in memory, never 
 | Passkey registration ceremonies (`RegisterPasskeyBegin`) | anyone | 5 minutes | `MaxPending` | refuses a newcomer |
 | Used passkey sign-in ceremonies (`PasskeyLoginFinish`) | a verified assertion | 10 minutes from the start of the key that sealed the ceremony, which is never before the ceremony expires | 100 for one user | refuses that user's next use |
 | Registration drafts | anyone | 10 minutes | 1,000 | refuses a newcomer |
-| Passkey add and step-up ceremonies (`PasskeyRegisterBegin`, `StepUpPasskeyBegin`) | a user, one of each kind per user | 5 minutes | `MaxPending` | refuses a newcomer |
+| Passkey add, step-up and invite ceremonies (`PasskeyRegisterBegin`, `StepUpPasskeyBegin`, `AcceptInvitePasskeyBegin`) | a user, one of each kind per user, or an invite, one each | 5 minutes | `MaxPending` | refuses a newcomer |
 | Pending sign-ins of existing users | a user, one per user | 10 minutes | 10,000 | refuses a newcomer |
 | TOTP enrolments from a session (`BeginTOTP`) | a user, one per user | 10 minutes | 10,000 | refuses a newcomer |
 | Secrets a browser was shown (`BeginTOTP`, `PendingTOTPBegin`) | an account, an invitation or an address in the first setup, one each | 10 minutes from the first begin | 10,000 | the begin works and is not remembered |

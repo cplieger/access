@@ -9,9 +9,11 @@ import type {
   PasskeyView,
   RegisterPasskeyBeginRequest,
   SecondFactorProof,
+  SignedInResponse,
   SignInOutcome,
   PasskeySignedInResponse,
   PasskeyStepOutcome,
+  TokenRequest,
 } from "./wire.js";
 
 /** A DOMException's name from the authenticator call, or "" for a throw that is not a DOMException. */
@@ -60,6 +62,11 @@ export type SetPasskeyOutcome =
  */
 export type PasskeyEnrolmentOutcome =
   | { readonly kind: "answered"; readonly result: EnrolmentOutcome }
+  | Exclude<RegisterOutcome, { kind: "registered" }>;
+
+/** An invite accepted with a passkey: the new account's session, or why no passkey was registered. */
+export type AcceptInviteOutcome =
+  | { readonly kind: "signed-in"; readonly result: SignedInResponse }
   | Exclude<RegisterOutcome, { kind: "registered" }>;
 
 /** A passkey proof for a change that needs a current second factor, or why none was made. */
@@ -575,6 +582,27 @@ export async function signUpWithPasskey(
   }
   const { res } = made;
   return res.ok ? { kind: "answered", result: res.data } : registrationRefused(res);
+}
+
+/**
+ * Creates the account the invite names with a passkey and no password, while state().passkeys.
+ * Say first that such an account has no recovery code: who loses the passkey asks an admin.
+ */
+export async function acceptInviteWithPasskey(
+  c: AuthClient,
+  r: TokenRequest,
+  o?: PromptOptions,
+): Promise<AcceptInviteOutcome> {
+  const made = await create(
+    () => c.inviteAcceptPasskeyBegin(r),
+    (id, json) => c.inviteAcceptPasskeyFinish(id, json),
+    o,
+  );
+  if (made.kind !== "sent") {
+    return made;
+  }
+  const { res } = made;
+  return res.ok ? { kind: "signed-in", result: res.data } : registrationRefused(res);
 }
 
 /** Re-authenticates the signed-in user with a passkey for a recent-sign-in check. */

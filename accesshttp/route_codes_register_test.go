@@ -64,6 +64,7 @@ func registerScenarios() map[scenarioKey]scenario {
 	out := map[scenarioKey]scenario{}
 	addRegisterPasswordScenarios(out)
 	addRegisterPasskeyScenarios(out)
+	addInvitePasskeyScenarios(out)
 	addRegistrationDraftScenarios(out)
 	return out
 }

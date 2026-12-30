@@ -60,6 +60,11 @@ func (a *recordingAccount) AcceptInvitePassword(_ context.Context, _ account.Cli
 	return account.LoginResult{SignedIn: signedIn}, nil
 }
 
+func (a *recordingAccount) AcceptInvitePasskeyBegin(_ context.Context, _ account.Client, token access.Secret) (account.PendingCeremony, error) {
+	a.record("authInviteAcceptPasskeyBegin", token)
+	return account.PendingCeremony{ID: "c", Options: []byte(`{}`)}, nil
+}
+
 func (a *recordingAccount) RegisterPassword(_ context.Context, _ account.Client, in account.Registration) (account.RegistrationResult, error) {
 	a.record("authRegisterPassword", in.Password)
 	return account.RegistrationResult{SignedIn: signedIn}, nil
@@ -172,15 +177,16 @@ func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler,
 	// whether setup needs one), an absent current password is account's to
 	// refuse.
 	cases := map[string]secretCase{
-		"authSetupPassword":        {body: map[string]string{"token": "tok-setup", "username": "bob@home", "password": "pw-setup"}, want: []string{"tok-setup", "pw-setup"}, required: []string{"password"}},
-		"authLoginPassword":        {body: map[string]string{"username": "bob@home", "password": "pw-login"}, want: []string{"pw-login"}, required: []string{"password"}},
-		"authLoginSetPassword":     {body: map[string]string{"ticket": "tk-set", "password": "pw-set"}, want: []string{"tk-set", "pw-set"}, required: []string{"ticket", "password"}},
-		"authInviteAcceptPassword": {body: map[string]string{"token": "tok-invite", "password": "pw-invite"}, want: []string{"tok-invite", "pw-invite"}, required: []string{"token", "password"}},
-		"authInviteAcceptOIDC":     {body: map[string]string{"token": "tok-invite-oidc"}, want: []string{"tok-invite-oidc"}, required: []string{"token"}},
-		"authRegisterPassword":     {body: map[string]string{"username": "carol@home", "password": "pw-register"}, want: []string{"pw-register"}, required: []string{"password"}},
-		"authStepUpPassword":       {cookie: session, body: map[string]string{"password": "pw-stepup"}, want: []string{"pw-stepup"}, required: []string{"password"}},
-		"authPasswordSet":          {cookie: session, body: map[string]string{"current_password": "pw-current", "password": "pw-next"}, want: []string{"pw-current", "pw-next"}, required: []string{"password"}},
-		"authPasswordRemove":       {cookie: session, body: map[string]string{"current_password": "pw-removed"}, want: []string{"pw-removed"}},
+		"authSetupPassword":            {body: map[string]string{"token": "tok-setup", "username": "bob@home", "password": "pw-setup"}, want: []string{"tok-setup", "pw-setup"}, required: []string{"password"}},
+		"authLoginPassword":            {body: map[string]string{"username": "bob@home", "password": "pw-login"}, want: []string{"pw-login"}, required: []string{"password"}},
+		"authLoginSetPassword":         {body: map[string]string{"ticket": "tk-set", "password": "pw-set"}, want: []string{"tk-set", "pw-set"}, required: []string{"ticket", "password"}},
+		"authInviteAcceptPassword":     {body: map[string]string{"token": "tok-invite", "password": "pw-invite"}, want: []string{"tok-invite", "pw-invite"}, required: []string{"token", "password"}},
+		"authInviteAcceptPasskeyBegin": {body: map[string]string{"token": "tok-invite-passkey"}, want: []string{"tok-invite-passkey"}, required: []string{"token"}},
+		"authInviteAcceptOIDC":         {body: map[string]string{"token": "tok-invite-oidc"}, want: []string{"tok-invite-oidc"}, required: []string{"token"}},
+		"authRegisterPassword":         {body: map[string]string{"username": "carol@home", "password": "pw-register"}, want: []string{"pw-register"}, required: []string{"password"}},
+		"authStepUpPassword":           {cookie: session, body: map[string]string{"password": "pw-stepup"}, want: []string{"pw-stepup"}, required: []string{"password"}},
+		"authPasswordSet":              {cookie: session, body: map[string]string{"current_password": "pw-current", "password": "pw-next"}, want: []string{"pw-current", "pw-next"}, required: []string{"password"}},
+		"authPasswordRemove":           {cookie: session, body: map[string]string{"current_password": "pw-removed"}, want: []string{"pw-removed"}},
 	}
 	for _, rt := range h.Routes() {
 		if rt.Request == nil {
