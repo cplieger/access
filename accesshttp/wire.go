@@ -137,7 +137,7 @@ type AuthenticatorAttestationResponseJSON struct {
 	PublicKeyAlgorithm int32    `json:"publicKeyAlgorithm,omitempty"`
 }
 
-// ForeignNames: see [RegistrationResponseJSON.ForeignNames].
+// ForeignNames is as [RegistrationResponseJSON.ForeignNames].
 func (AuthenticatorAttestationResponseJSON) ForeignNames() string {
 	return "WebAuthn Level 3, section 5.1.8"
 }
@@ -154,7 +154,7 @@ type AuthenticationResponseJSON struct {
 	ClientExtensionResults  json.RawMessage                    `json:"clientExtensionResults"`
 }
 
-// ForeignNames: see [RegistrationResponseJSON.ForeignNames].
+// ForeignNames is as [RegistrationResponseJSON.ForeignNames].
 func (AuthenticationResponseJSON) ForeignNames() string { return "WebAuthn Level 3, section 5.1.9" }
 
 // AuthenticatorAssertionResponseJSON is AuthenticationResponseJSON's
@@ -166,7 +166,7 @@ type AuthenticatorAssertionResponseJSON struct {
 	UserHandle        string `json:"userHandle,omitempty"`
 }
 
-// ForeignNames: see [RegistrationResponseJSON.ForeignNames].
+// ForeignNames is as [RegistrationResponseJSON.ForeignNames].
 func (AuthenticatorAssertionResponseJSON) ForeignNames() string {
 	return "WebAuthn Level 3, section 5.1.9"
 }
@@ -738,7 +738,7 @@ type PasskeyCapabilities struct {
 	PubKeyCredParams []CredentialParameter `json:"pubKeyCredParams"`
 }
 
-// ForeignNames: see [RegistrationResponseJSON.ForeignNames].
+// ForeignNames is as [RegistrationResponseJSON.ForeignNames].
 func (PasskeyCapabilities) ForeignNames() string { return "WebAuthn Level 3, section 5.4" }
 
 // CredentialParameter is WebAuthn L3 §5.3's PublicKeyCredentialParameters.
