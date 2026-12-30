@@ -134,6 +134,14 @@ type IdPOptions struct {
 	// GroupsNeedScope sends the groups claim only to a request for the scope
 	// groups, which discovery then lists, as Authelia does.
 	GroupsNeedScope bool
+	// UserInfoHandler, when non-nil, answers the UserInfo endpoint in place of
+	// the IdP, which still counts the request (IdP.UserInfoRequests).
+	UserInfoHandler http.HandlerFunc
+	// AtUserInfo names the claims the ID token leaves out, so that only the
+	// UserInfo endpoint answers them, as Authelia does with email,
+	// email_verified, preferred_username and groups. That endpoint answers every
+	// claim about the person either way (OpenID Connect Core 1.0 section 5.3.2).
+	AtUserInfo []string
 	// Claims, when non-nil, are further ID-token claims, each written as
 	// given in place of any claim of its name the options above set; iss,
 	// iat, exp and auth_time stay the IdP's. NewIdP fails the test when one
@@ -164,11 +172,13 @@ type IdPOptions struct {
 	// ClientSecret authenticates ClientID at /token; empty is
 	// DefaultIdPClientSecret.
 	ClientSecret string
-	// AuthorizationEndpoint, TokenEndpoint and JWKSURI, when non-empty, are
-	// advertised by discovery as given instead of the IdP's own endpoints.
+	// AuthorizationEndpoint, TokenEndpoint, JWKSURI and UserInfoEndpoint, when
+	// non-empty, are advertised by discovery as given instead of the IdP's own
+	// endpoints.
 	AuthorizationEndpoint string
 	TokenEndpoint         string
 	JWKSURI               string
+	UserInfoEndpoint      string
 	// Audience, when non-nil, is the aud claim: one entry is written as a
 	// string, any other count as an array. Nil is ClientID as a string.
 	Audience []string
@@ -201,11 +211,13 @@ type IdPOptions struct {
 //
 //nolint:revive // IdP is the usual spelling of identity provider, as in OpenID Connect Core 1.0 section 1.2.
 type IdP struct {
-	t      testing.TB
-	srv    *httptest.Server
-	done   chan struct{}
-	cfg    *idpConfig
-	codes  map[string]idpGrant
+	t     testing.TB
+	srv   *httptest.Server
+	done  chan struct{}
+	cfg   *idpConfig
+	codes map[string]idpGrant
+	// tokens are the access tokens issued and what each was granted.
+	tokens map[string]idpGrant
 	client *http.Client
 	ca     *x509.Certificate
 	login  time.Time
@@ -216,6 +228,7 @@ type IdP struct {
 	// key of its algorithm.
 	keys     []idpKey
 	rotation int
+	asked    int // UserInfo requests
 	mu       sync.Mutex
 }
 
@@ -225,6 +238,8 @@ type IdP struct {
 type idpConfig struct {
 	now                   func() time.Time
 	claims                map[string]json.RawMessage
+	userInfoHandler       http.HandlerFunc
+	atUserInfo            []string
 	url                   string
 	urlHost               string
 	issuerClaim           string
@@ -236,6 +251,7 @@ type idpConfig struct {
 	authorizationEndpoint string
 	tokenEndpoint         string
 	jwksURI               string
+	userInfoEndpoint      string
 	discovery             IdPEndpoint
 	jwks                  IdPEndpoint
 	token                 IdPEndpoint
@@ -301,12 +317,13 @@ func NewIdP(t testing.TB, opts IdPOptions) *IdP {
 	if err != nil {
 		t.Fatalf("accesstest: IdP keys: %v", err)
 	}
-	p := &IdP{t: t, cfg: cfg, keys: slices.Clone(keys), done: make(chan struct{}), codes: map[string]idpGrant{}, login: cfg.now()}
+	p := &IdP{t: t, cfg: cfg, keys: slices.Clone(keys), done: make(chan struct{}), codes: map[string]idpGrant{}, tokens: map[string]idpGrant{}, login: cfg.now()}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", p.endpoint(cfg.discovery, p.discovery))
 	mux.HandleFunc("GET /jwks", p.endpoint(cfg.jwks, p.jwks))
 	mux.HandleFunc("GET /authorize", p.authorize)
 	mux.HandleFunc("POST /token", p.endpoint(cfg.token, p.token))
+	mux.HandleFunc("GET /userinfo", p.userInfo)
 	p.srv = httptest.NewUnstartedServer(http.StripPrefix(cfg.pathPrefix, mux))
 	secure := opts.TLS || cfg.url != ""
 	scheme := "http"
@@ -431,6 +448,9 @@ func freezeOptions(o *IdPOptions) (*idpConfig, error) {
 		authorizationEndpoint: o.AuthorizationEndpoint,
 		tokenEndpoint:         o.TokenEndpoint,
 		jwksURI:               o.JWKSURI,
+		userInfoEndpoint:      o.UserInfoEndpoint,
+		userInfoHandler:       o.UserInfoHandler,
+		atUserInfo:            slices.Clone(o.AtUserInfo),
 		discovery:             o.Discovery,
 		jwks:                  o.JWKS,
 		token:                 o.Token,
@@ -710,6 +730,7 @@ func (p *IdP) discovery(*http.Request) (status int, body any) {
 		"authorization_endpoint":                         cmp.Or(p.cfg.authorizationEndpoint, base+"/authorize"),
 		"token_endpoint":                                 cmp.Or(p.cfg.tokenEndpoint, base+"/token"),
 		"jwks_uri":                                       cmp.Or(p.cfg.jwksURI, base+"/jwks"),
+		"userinfo_endpoint":                              cmp.Or(p.cfg.userInfoEndpoint, base+"/userinfo"),
 		"response_types_supported":                       []string{"code"},
 		"subject_types_supported":                        []string{"public"},
 		"id_token_signing_alg_values_supported":          []string{AlgRS256, AlgES256},
@@ -924,12 +945,51 @@ func (p *IdP) token(r *http.Request) (status int, body any) {
 	if err != nil {
 		return http.StatusInternalServerError, oauthError("server_error")
 	}
+	access := rand.Text()
+	p.mu.Lock()
+	p.tokens[access] = g
+	p.mu.Unlock()
 	return http.StatusOK, map[string]any{
-		"access_token": rand.Text(),
+		"access_token": access,
 		"token_type":   "Bearer",
 		"expires_in":   int(defaultIDTokenLifetime / time.Second),
 		"id_token":     idToken,
 	}
+}
+
+// userInfo answers every claim about the person to the bearer of an access
+// token the IdP issued (OpenID Connect Core 1.0 section 5.3), and another
+// request with 401 (RFC 6750 section 3.1).
+func (p *IdP) userInfo(w http.ResponseWriter, r *http.Request) {
+	bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	p.mu.Lock()
+	p.asked++
+	g, issued := p.tokens[bearer]
+	p.mu.Unlock()
+	switch {
+	case !ok || !issued:
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+		http.Error(w, "invalid_token", http.StatusUnauthorized)
+		return
+	case p.cfg.userInfoHandler != nil:
+		p.cfg.userInfoHandler(w, r)
+		return
+	}
+	claims := maps.Clone(p.cfg.claims)
+	for _, aboutTheToken := range []string{"aud", "azp", "nonce", "amr", "acr"} {
+		delete(claims, aboutTheToken)
+	}
+	if g.noGroups {
+		delete(claims, claimGroups)
+	}
+	p.endpoint(IdPEndpoint{}, func(*http.Request) (int, any) { return http.StatusOK, claims })(w, r)
+}
+
+// UserInfoRequests is how many requests the UserInfo endpoint has had.
+func (p *IdP) UserInfoRequests() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.asked
 }
 
 func oauthError(code string) map[string]string {
@@ -1007,6 +1067,9 @@ func (p *IdP) idToken(g *idpGrant) (string, error) {
 	}
 	if g.noGroups {
 		delete(claims, claimGroups)
+	}
+	for _, name := range p.cfg.atUserInfo {
+		delete(claims, name)
 	}
 	claims["iss"] = cmp.Or(p.cfg.issuerClaim, p.issuer)
 	claims["iat"] = now.Unix()

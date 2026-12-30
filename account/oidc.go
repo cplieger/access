@@ -163,7 +163,7 @@ func (s *Service) OIDCFinish(ctx context.Context, c Client, p access.Principal, 
 	if err != nil {
 		return OIDCOutcome{}, "", err
 	}
-	flow, claims, err := set.Finish(w, r, s.authn.Cookie(), cb)
+	flow, claims, err := set.Finish(w, r, s.authn.Cookie(), cb, pendingClaimNames(&rules.Rules))
 	c.TrustedDevice = flow.TrustedDevice // the callback is a link the provider sends, with no word of the page's
 	var done oidcResult
 	if err == nil {
@@ -230,16 +230,16 @@ func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, p acces
 }
 
 // warnMissingClaims logs, at most once a warnlimit.Interval, the claims that
-// decide who may sign in, or as what, and that this token lacks.
+// decide who may sign in, or as what, and that the provider did not state.
 func (s *Service) warnMissingClaims(r *Rules, claims wiring.OIDCClaims) { //nolint:gocritic // hugeParam: as oidcComplete
 	var missing []string
-	for _, name := range []string{r.OIDCAdmission.Claim, r.Provisioning.RightsClaim} {
+	for _, name := range []string{r.OIDCAdmission.Claim, r.Provisioning.claim()} {
 		if _, sent := claims.Strings[name]; name != "" && !sent && !slices.Contains(missing, name) {
 			missing = append(missing, name)
 		}
 	}
 	if len(missing) > 0 {
-		s.claimWarn.Log(s.logger(), "access: a single sign-on token lacks a claim that a rule reads; if it is missing for everybody, check that the app asks for its scope and that the provider allows it to this client", "claims", missing)
+		s.claimWarn.Log(s.logger(), "access: the single sign-on provider states no claim that a rule reads; if it is missing for everybody, check that the app asks for its scope and that the provider allows it to this client", "claims", missing)
 	}
 }
 

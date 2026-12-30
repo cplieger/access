@@ -64,7 +64,7 @@ func raw(s string) json.RawMessage { return json.RawMessage(s) }
 
 func mustAccept(t *testing.T, payload []byte, r *claimRules) wiring.OIDCClaims {
 	t.Helper()
-	c, err := checkIDToken(payload, r)
+	c, _, err := checkIDToken(payload, r)
 	if err != nil {
 		t.Fatalf("checkIDToken(%.200s) = %v, want nil", payload, err)
 	}
@@ -73,7 +73,7 @@ func mustAccept(t *testing.T, payload []byte, r *claimRules) wiring.OIDCClaims {
 
 func wantRefused(t *testing.T, payload []byte, r *claimRules, want error) {
 	t.Helper()
-	c, err := checkIDToken(payload, r)
+	c, _, err := checkIDToken(payload, r)
 	if !errors.Is(err, want) {
 		t.Errorf("checkIDToken(%.200s) = %v, want %v", payload, err, want)
 	}

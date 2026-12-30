@@ -33,7 +33,7 @@ const (
 type pendingLink struct {
 	// Claims are the verified values, at the callback, of the claims the
 	// Rules then named (OIDCAdmission.Claim, OIDCMultiFactor.Claim,
-	// Provisioning.RightsClaim); a nil value records a claim absent or of
+	// Provisioning.claim); a nil value records a claim absent or of
 	// another shape. They never reach a log line, an error or an event.
 	Claims map[string][]string `json:"claims,omitempty"`
 	// Narrowed is set when Claims keep only the values the callback's Rules
@@ -128,7 +128,7 @@ func (p *pendingLink) fresh(now time.Time, recentAuth time.Duration) bool {
 // Provisioning read, each once.
 func pendingClaimNames(r *Rules) []string {
 	var names []string
-	for _, name := range []string{r.OIDCAdmission.Claim, r.OIDCMultiFactor.Claim, r.Provisioning.RightsClaim} {
+	for _, name := range []string{r.OIDCAdmission.Claim, r.OIDCMultiFactor.Claim, r.Provisioning.claim()} {
 		if name != "" && !slices.Contains(names, name) {
 			names = append(names, name)
 		}

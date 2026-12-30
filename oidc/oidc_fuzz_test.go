@@ -26,7 +26,7 @@ func FuzzClaimsStrings(f *testing.F) {
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		base := fuzzToken(t)
 		payload := []byte(`{"g":` + string(raw) + "," + string(base[1:]))
-		c, err := checkIDToken(payload, rulesFor(wiring.OIDCSignIn))
+		c, _, err := checkIDToken(payload, rulesFor(wiring.OIDCSignIn))
 		var doc map[string]jsontext.Value
 		if json2.Unmarshal(payload, &doc) != nil {
 			if err == nil {
@@ -73,7 +73,7 @@ func FuzzEmailVerified(f *testing.F) {
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		base := fuzzToken(t)
 		payload := []byte(`{"email_verified":` + string(raw) + "," + string(base[1:]))
-		got, err := checkIDToken(payload, rulesFor(wiring.OIDCSignIn))
+		got, _, err := checkIDToken(payload, rulesFor(wiring.OIDCSignIn))
 		var v any
 		valid := json2.Unmarshal(payload, &v) == nil
 		var verified any
@@ -119,7 +119,7 @@ func FuzzIDTokenClaims(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, payload []byte) {
 		r := rulesFor(wiring.OIDCSignIn)
-		c, err := checkIDToken(payload, r)
+		c, _, err := checkIDToken(payload, r)
 		if err != nil {
 			return
 		}

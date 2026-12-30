@@ -165,8 +165,9 @@ type OIDCOps struct {
 	Begin func(w http.ResponseWriter, r *http.Request, session access.CookieConfig, req OIDCBegin) (authURL string, err error)
 	// Finish verifies cb against the flow cookie derived from session, a
 	// cookie config the caller validated, and answers the flow and the ID
-	// token's claims.
-	Finish func(w http.ResponseWriter, r *http.Request, session access.CookieConfig, cb access.OIDCCallback) (OIDCFlow, OIDCClaims, error)
+	// token's claims, with those of needed, which the caller's rules read, and
+	// the names the provider states at its UserInfo endpoint alone.
+	Finish func(w http.ResponseWriter, r *http.Request, session access.CookieConfig, cb access.OIDCCallback, needed []string) (OIDCFlow, OIDCClaims, error)
 	// Issuer is the provider's issuer identifier.
 	Issuer string
 	// Name is the provider's display name in its RFC 8266 enforced form.
@@ -225,7 +226,8 @@ type OIDCFlow struct {
 	TrustedDevice bool
 }
 
-// OIDCClaims are what account reads from a verified ID token. Strings holds
+// OIDCClaims are what account reads from a verified ID token, and of the names
+// and the claims a rule reads what UserInfo adds. Strings holds
 // every claim whose value is a string, as one element, or an array of
 // strings (OpenID Connect Core 1.0 §5.1), but an amr only as an array and
 // an acr only as a string (OpenID Connect Core 1.0 §2).

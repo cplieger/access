@@ -9,7 +9,6 @@ These features are left out of access on purpose, and they are not planned. This
 | OIDC token refresh | The library handles sign-in, not long-lived API access. Use an `oauth2.TokenSource` from `golang.org/x/oauth2` |
 | A registry of several OIDC providers | `account.Config.OIDC` wires one `oidc.Provider`, so `account` and `accesshttp` sign in through one identity provider. To offer several, put one identity provider in front that brokers the others |
 | OIDC back-channel logout | An enterprise single sign-on feature, outside the scope of a library of building blocks |
-| The OIDC userinfo endpoint | The ID token's claims are enough to sign a user in |
 | WebAuthn metadata-service verification | `webauthn.New` owns the relying-party configuration. See the note below |
 | WebAuthn attestation conveyance | The default `none` is correct for most relying parties, per FIDO Alliance guidance |
 | Filtering authenticators by AAGUID | `webauthn.New` owns the relying-party configuration. See the note below |
