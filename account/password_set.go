@@ -223,7 +223,7 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 	var rot rotated
 	err = s.change(ctx, byClient(As(p), c).within(s.recentAuth, r), func(tx Tx, j *journal) error {
 		var removeErr error
-		rot, removeErr = s.removePasswordIn(ctx, tx, j, r, c, a, p)
+		rot, removeErr = s.removePasswordIn(ctx, tx, j, c, a, p)
 		return removeErr
 	})
 	if err != nil {
@@ -238,7 +238,11 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 // removePasswordIn is RemovePassword's change: the verified hash still
 // stored and both guards re-run in tx, then the removal, the rotation and
 // the entries.
-func (s *Service) removePasswordIn(ctx context.Context, tx Tx, j *journal, r opRules, c Client, a *passwordAttempt, p access.Principal) (rotated, error) {
+func (s *Service) removePasswordIn(ctx context.Context, tx Tx, j *journal, c Client, a *passwordAttempt, p access.Principal) (rotated, error) {
+	r, err := s.rulesNowIn(ctx, tx)
+	if err != nil {
+		return rotated{}, err
+	}
 	stored, cleared, err := commitVerified(ctx, tx, a)
 	if err != nil {
 		return rotated{}, err

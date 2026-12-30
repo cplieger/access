@@ -115,7 +115,7 @@ The account's own password never works here, only a live temporary password. Eve
 
 ### The provider's second factor
 
-The app asks nobody who comes through single sign-on for a second factor of its own, and checks nothing about the one they have. The provider manages these people, their second factor and their recovery, and how strong that is, is set there. A single sign-on therefore meets `Rules.RequireSecondFactor` as it is, for owners too: every session it makes has `access.Session.MultiFactor`, and turning the rule on ends none of them.
+The app asks nobody who comes through single sign-on for a second factor of its own, and checks nothing about the one they have. The provider manages these people, their second factor and their recovery, and how strong that is, is set there. A single sign-on therefore meets `Rules.RequireSecondFactor` as it is, for owners too: every session it makes has `access.Session.MultiFactor`, and turning the rule on ends none of them. A step-up through the provider makes no new session and leaves this mark as it was.
 
 ### Provisioning and rights from the provider
 

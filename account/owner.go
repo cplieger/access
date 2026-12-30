@@ -131,22 +131,14 @@ func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner boo
 		dormant bool
 	)
 	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
-		// Read again here: a save that turns the second factor on while this write
-		// waits saw no owner in the user, whose password alone would do by the old
-		// rules.
-		now, setErr := s.loadRulesIn(ctx, tx)
-		if setErr != nil {
-			return refuse(setErr)
-		}
-		if out, dormant, setErr = s.setOwnerIn(ctx, tx, j, now, a, userID, owner); setErr == nil {
-			dormant = dormant || now.passwordRests(out)
-		}
+		var setErr error
+		out, dormant, setErr = s.setOwnerIn(ctx, tx, j, r, a, userID, owner)
 		return setErr
 	})
 	if err != nil {
 		return nil, err
 	}
-	if dormant {
+	if dormant || r.passwordRests(out) {
 		s.pending.dropUser(userID)
 	}
 	return out, nil
@@ -188,7 +180,7 @@ func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 	}
 	if owner {
 		// Judged on the row as written, since Rules.MethodUsable may read it.
-		if path, pathErr := s.ownerPathIn(ctx, tx, r, target); pathErr != nil || !path {
+		if path, pathErr := s.ownerPathIn(ctx, tx, target); pathErr != nil || !path {
 			return nil, false, cmp.Or(pathErr, needsPath)
 		}
 	}
