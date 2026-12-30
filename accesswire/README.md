@@ -6,7 +6,7 @@ There is no stable release yet. The API can change between `-dev` releases.
 
 access/accesswire guards a Go app's [httpwire](https://github.com/cplieger/go/tree/dev/httpwire) API table with access. A `Public` row runs anonymously and reads no credential. Every other row admits the sessions and API keys that access's gate admits for it, and refuses any other principal, a custom verifier's or access's development bypass. A write's origin is checked by httpserver's gate, which checks each write carrying a cookie its credential names list, the session cookie among them, and every write when they set `EveryWrite`. So an API key write gets no origin check unless they set it ([Cross-origin writes](https://github.com/cplieger/access/blob/dev/docs/accesswire.md#cross-origin-writes)).
 
-It is its own Go module inside the access repository, so an app that uses access without httpwire does not download httpwire. It depends on [access](https://github.com/cplieger/access), httpwire and [errcode](https://github.com/cplieger/go/tree/dev/errcode), and on their own dependencies as `go.mod` lists them. It is licensed under Apache-2.0.
+It is its own Go module inside the access repository, so an app that uses access without httpwire does not download httpwire. It depends on [access](https://github.com/cplieger/access), httpwire and [errcode](https://github.com/cplieger/go/tree/dev/core/errcode), and on their own dependencies as `go.mod` lists them. It is licensed under Apache-2.0.
 
 ## Why use it
 
@@ -58,7 +58,7 @@ httpwiretest.AccessMatrix(t, table, accesswiretest.Guard(t, rights), accesswiret
 
 ## API
 
-- `New` builds a `Guard` from a `Config`. A `Guard` is an `httpwire.Guard`, `ShapeGuard`, `PersonGuard` and `RefusalAuditor`, and `Schemes` answers the table schemes `SchemeSession` and `SchemeKey`.
+- `New` builds a `Guard` from a `Config`. A `Guard` is an `httpwire.Guard`, `ShapeGuard`, `PersonGuard` and `RefusalAuditor`, `MayRead` and `PersonOf` say what a page that stays open may hear of, and `Schemes` answers the table schemes `SchemeSession` and `SchemeKey`.
 - `Guard.Routes` answers access's own routes as an adapter of your table, and `RouteSpecs` the catalog entries of their codes ([access's own routes](../docs/accesswire.md#accesss-own-routes)).
 - `Specs` is the catalog entry of every code a `Guard` answers, and `Principal` reads the access principal of an admitted request.
 - `accesswiretest` holds `Guard`, `Credentials` and `Expect`.
