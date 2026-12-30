@@ -59,6 +59,11 @@ type Principal struct {
 	// TrustedDevice is Session.TrustedDevice; session principals only.
 	TrustedDevice bool
 	viaPrevious   bool
+	// renewal is the hash of what a change added to the cookie p's request
+	// came with, and cookieOver, on a principal Recheck answers, whether that
+	// cookie works no more; session principals only.
+	renewal    Hash
+	cookieOver bool
 	// since is the hold registry's Now before Authenticate read anything,
 	// which Recheck keeps: the app may have read its own rule in between. It
 	// is 0 for a principal built elsewhere.

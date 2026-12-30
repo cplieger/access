@@ -495,6 +495,9 @@ func addSessionScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{"authSessions", access.CodeAccountsUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
 		return e.post(t, "authSessions", "", e.aliceSession(t))
 	})
+	renew := func(t *testing.T, e *env) *http.Request { return e.post(t, "authSessionRenew", "", e.aliceSession(t)) }
+	out[scenarioKey{"authSessionRenew", access.CodeAccountsUnavailable}] = closing(envOptions{}, renew)
+	out[scenarioKey{"authSessionRenew", access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: renew}
 	revokeOthers := func(t *testing.T, e *env) *http.Request {
 		return e.post(t, "authSessionsRevokeOthers", "", e.aliceSession(t))
 	}

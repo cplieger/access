@@ -222,7 +222,7 @@ func numbers(ns []int64) []Number {
 	return out
 }
 
-// Count is how many there are of something.
+// Count is how many there are of something, such as passkeys or milliseconds.
 type Count int64
 
 // Range is what a browser reads exactly.
@@ -634,6 +634,16 @@ type MeResponse struct {
 	SSOOnly    bool `json:"sso_only"`
 	Owner      bool `json:"owner"`
 	SingleUser bool `json:"single_user"`
+}
+
+// SessionRenewedResponse is authSessionRenew's answer. The cookie itself is
+// HttpOnly, so the page learns from it alone what came.
+type SessionRenewedResponse struct {
+	// Renewed is whether another cookie came. The page then asks once more:
+	// that request brings the new one, and the one before ends a minute later.
+	Renewed bool `json:"renewed"`
+	// NextMS is how long until another question can bring one.
+	NextMS Count `json:"next_ms"`
 }
 
 // PasskeyView is one passkey.

@@ -24,6 +24,8 @@ func (store) UpdateSessionActivity(context.Context, access.Hash, access.SessionA
 	return nil
 }
 
+func (store) SettleSession(context.Context, access.Hash, access.Hash, time.Time) error { return nil }
+
 func (store) UserByID(context.Context, int64) (*access.User, bool, error) { return nil, false, nil }
 
 func (store) APIKeyByHash(context.Context, access.Hash) (*access.Key, bool, error) {

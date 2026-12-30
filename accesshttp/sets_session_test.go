@@ -45,7 +45,7 @@ func TestSetsSession(t *testing.T) {
 			})
 		}
 	}
-	reaches := map[string]bool{"setSession": true, "clearSession": true}
+	reaches := map[string]bool{"setSessionCookie": true, "clearSession": true}
 	for grew := true; grew; {
 		grew = false
 		for fn, called := range calls {

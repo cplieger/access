@@ -327,6 +327,14 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &unorderedSweepStore{m} }),
 		fails: []string{"rule_05_update/sweep_beside_update"},
 	},
+	"settles-again": {
+		make:  brokenTx(func(v vtx) account.Tx { return settlesAgainStore{v} }),
+		fails: []string{"rule_29_settle/once"},
+	},
+	"settles-any-renewal": {
+		make:  brokenTx(func(v vtx) account.Tx { return settlesAnyStore{v} }),
+		fails: []string{"rule_29_settle/nothing_to_settle"},
+	},
 	"rotation-refuses-stored-hash": {
 		make:  brokenTx(func(v vtx) account.Tx { return storedHashRotationStore{v} }),
 		fails: []string{"rule_21_activity/rotation_in_place"}, only: true,
@@ -917,6 +925,28 @@ func (s unconditionalTouchStore) TouchAPIKey(_ context.Context, id int64, _ acce
 		}
 		return ok, nil
 	})
+}
+
+// settlesAgainStore moves PreviousUntil at every call.
+type settlesAgainStore struct{ vtx }
+
+func (s settlesAgainStore) SettleSession(_ context.Context, h, renewal access.Hash, until time.Time) error {
+	return inTx(s.m, func(tx *memTx) (bool, error) {
+		sess, ok := tx.s.sessions[h.Key()]
+		if !ok || !sess.Renewal.Equal(renewal) || sess.RenewedAt.IsZero() {
+			return false, nil
+		}
+		sess.PreviousUntil = until
+		tx.s.sessions[h.Key()] = sess
+		return true, nil
+	})
+}
+
+// settlesAnyStore settles whatever cookie the call names.
+type settlesAnyStore struct{ vtx }
+
+func (s settlesAnyStore) SettleSession(ctx context.Context, h, _ access.Hash, until time.Time) error {
+	return s.Tx.SettleSession(ctx, h, s.m.s.sessions[h.Key()].Renewal, until)
 }
 
 // rotationOverwritesStore writes Next's activity as given.

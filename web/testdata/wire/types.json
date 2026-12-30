@@ -1281,6 +1281,14 @@
       ]
     }
   ],
+  "SessionRenewedResponse": [
+    {
+      "name": "renewed"
+    },
+    {
+      "name": "next_ms"
+    }
+  ],
   "SessionView": [
     {
       "name": "created_at"

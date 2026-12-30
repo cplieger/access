@@ -26,6 +26,15 @@ type SessionActivityUpdater interface {
 	UpdateSessionActivity(ctx context.Context, tokenHash Hash, act SessionActivity) error
 }
 
+// SessionSettler records the first use of a session's newest cookie.
+type SessionSettler interface {
+	// SettleSession sets PreviousUntil to until on the session stored under
+	// tokenHash while its Renewal equals renewal, its RenewedAt is set and its
+	// PreviousUntil is not, comparing and writing in one atomic step. In any
+	// other case it writes nothing and returns nil.
+	SettleSession(ctx context.Context, tokenHash, renewal Hash, until time.Time) error
+}
+
 // --- User storage ---
 
 // UserReader retrieves user records for authentication.

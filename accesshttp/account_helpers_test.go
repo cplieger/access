@@ -306,6 +306,10 @@ func (s stubAccount) RevokeSession(ctx context.Context, p access.Principal, id s
 	return stubbedErr(s, "RevokeSession", func() error { return s.accountAPI.RevokeSession(ctx, p, id) })
 }
 
+func (s stubAccount) RenewSession(ctx context.Context, p access.Principal, cookie access.Secret) (account.Renewal, error) {
+	return stubbed(s, "RenewSession", func() (account.Renewal, error) { return s.accountAPI.RenewSession(ctx, p, cookie) })
+}
+
 func (s stubAccount) RevokeOtherSessions(ctx context.Context, p access.Principal) error {
 	return stubbedErr(s, "RevokeOtherSessions", func() error { return s.accountAPI.RevokeOtherSessions(ctx, p) })
 }

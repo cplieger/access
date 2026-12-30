@@ -42,6 +42,7 @@
   "SSORequest",
   "SecondFactorProof",
   "SecurityLogView",
+  "SessionRenewedResponse",
   "SessionView",
   "SetPasswordRequest",
   "SetupPasswordRequest",

@@ -970,6 +970,18 @@ export const parseMeResponse: Validator<MeResponse> = object({
   session: req(parseCurrentSessionView),
 });
 
+/** The cookie is HttpOnly, so this alone says what came. */
+export interface SessionRenewedResponse {
+  /** Another cookie came. The next request brings it, and the one before ends a minute later. */
+  readonly renewed: boolean;
+  /** How long until another question can bring one. */
+  readonly next_ms: number;
+}
+export const parseSessionRenewedResponse: Validator<SessionRenewedResponse> = object({
+  renewed: req(bool),
+  next_ms: req(int),
+});
+
 /** A passkey whose rp_id differs from the current RP's ID cannot sign in. */
 export interface PasskeyView {
   readonly id: number;
@@ -1311,6 +1323,7 @@ export const AUDIT_KINDS = [
   "authSessions.failure",
   "authSessionRename.failure",
   "authSessionRevoke.failure",
+  "authSessionRenew.failure",
   "authSessionsRevokeOthers.failure",
   "authKeys.failure",
   "authKeyCreate.failure",
@@ -1549,6 +1562,7 @@ export const REASONS = [
   "totp_needs_password",
   "enable_without_second_factor",
   "full_sign_in",
+  "old_cookie",
   "oidc_assurance",
   "oidc_multi_factor_unset",
   "too_short",

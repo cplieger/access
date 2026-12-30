@@ -19,7 +19,9 @@ import (
 // [Config.HoldRecheck], writing nothing; serve it as q, what the first
 // check answered. held, ctx's child, ends with a cause matching
 // [ErrHoldEnded], wrapping the refusal, or alone once a recheck answers
-// another role, owner flag or scope set; a registration a change ends is
+// another role, owner flag or scope set, or the session's cookie changed since
+// and the one of this request is over, so the page connects again with its new
+// one; a registration a change ends is
 // retried once, unless its check cannot see that change: then the request
 // has to authenticate again. release, safe to repeat, frees its [Config.MaxHolds] place.
 func (a *Authenticator) Hold(ctx context.Context, p Principal, admit func(Principal) error) (held context.Context, q Principal, release func(), err error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
@@ -148,6 +150,9 @@ type hold struct {
 // admits is the refusal of q, checked and about to be held for h's user and,
 // when done is not nil, for the lifetime it ends.
 func (h *hold) admits(q *Principal, done <-chan struct{}) error {
+	if q.cookieOver { // since the request was let in
+		return ErrHoldEnded
+	}
 	if err := lapse(q, h.a.sessions.now(), true); err != nil {
 		return err
 	}
@@ -249,9 +254,10 @@ func (h *hold) fire() {
 }
 
 // sameView reports whether granted q is granted p's user, with p's owner flag
-// and rights, the inputs of what a held request may show its reader.
+// and rights, the inputs of what a held request may show its reader, over a
+// cookie that still works: a copy of an old one keeps no stream.
 func sameView(p, q *Principal) bool {
-	return p.User.ID == q.User.ID && p.User.Owner == q.User.Owner && sameRights(p.User.Rights, q.User.Rights) && sameRights(p.Rights, q.Rights)
+	return !q.cookieOver && p.User.ID == q.User.ID && p.User.Owner == q.User.Owner && sameRights(p.User.Rights, q.User.Rights) && sameRights(p.Rights, q.Rights)
 }
 
 // arm sets the timer for the earliest of the next recheck and h.p's

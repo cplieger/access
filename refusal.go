@@ -240,8 +240,9 @@ func NewError(code errcode.Code, reason string, err error) Error {
 
 // ErrorFor maps an error [Authenticator.Authenticate], [Authenticator.Hold],
 // [RequireRecentAuth] or [RequireRecentFullAuth] returned to its refusal. Its Reason is empty,
-// so the answer names no stored state, except for [ErrRecentAuthRequired]
-// the reason the refusal carries. It reports false for any other error.
+// so the answer names no stored state, except for [ErrRecentAuthRequired] the
+// reason the refusal carries, and old_cookie for a session that ended because
+// a cookie it had before came back: the person is to hear of that. It reports false for any other error.
 func ErrorFor(err error) (Error, bool) {
 	code, ok := authenticationCode(err)
 	if !ok {
@@ -251,6 +252,10 @@ func ErrorFor(err error) (Error, bool) {
 	switch code {
 	case CodeRecentAuthRequired:
 		reason = failreason.Of(err)
+	case CodeSessionExpired:
+		if failreason.Of(err) == failreason.OldCookie {
+			reason = failreason.OldCookie
+		}
 	default:
 	}
 	return NewError(code, reason, err), true

@@ -172,6 +172,7 @@ export const bindings: Readonly<Record<string, Binding>> = {
   authWebAuthnSignals: { method: "webauthnSignals", call: (c) => c.webauthnSignals() },
   authSessions: { method: "sessions", call: (c) => c.sessions() },
   authSessionRename: { method: "renameSession", call: (c, b) => c.renameSession("7", b) },
+  authSessionRenew: { method: "renewSession", call: (c) => c.renewSession() },
   authSessionRevoke: { method: "revokeSession", call: (c) => c.revokeSession("7") },
   authSessionsRevokeOthers: {
     method: "revokeOtherSessions",

@@ -40,6 +40,11 @@ type SessionStore interface {
 	// stored LastActivity, atomically; an older or equal At writes nothing,
 	// LastIP included, and returns nil (rule 21).
 	UpdateSessionActivity(ctx context.Context, tokenHash access.Hash, act access.SessionActivity) error
+	// SettleSession sets PreviousUntil to until on the session stored under
+	// tokenHash while its Renewal equals renewal, its RenewedAt is set and
+	// its PreviousUntil is not, atomically; in any other case it writes
+	// nothing and returns nil (rule 29).
+	SettleSession(ctx context.Context, tokenHash, renewal access.Hash, until time.Time) error
 	// RotateSession writes rot.Next over the session (rot.UserID, rot.ID),
 	// atomically; Next keeps that ID and user and may keep its TokenHash,
 	// and the stored LastActivity and LastIP stay when the stored

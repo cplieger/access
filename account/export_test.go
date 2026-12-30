@@ -449,3 +449,8 @@ func LegacyFailureName(s *Service, canonical string) string {
 func CapsOnto(sess *access.Session, absolute time.Duration, at time.Time) time.Duration {
 	return caps{absolute: absolute}.onto(sess, at).AbsoluteCap
 }
+
+// EndOldCookie is endOldCookie, which the Authenticator calls.
+func EndOldCookie(ctx context.Context, s *Service, cookie string) (bool, error) {
+	return s.endOldCookie(ctx, cookie)
+}

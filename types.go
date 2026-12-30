@@ -138,6 +138,16 @@ type Session struct {
 	// MultiFactor is whether the sign-in that made the session proved two
 	// factors; a rotation keeps it.
 	MultiFactor bool
+	// RenewedAt is when the cookie last changed for its age, zero for never
+	// (account.Service.RenewSession). A changed cookie has an addition behind
+	// the token: Renewal is its hash, and PreviousRenewal that of the cookie
+	// before, zero for the first one, which had none. That one works until the
+	// new one is used, and then until PreviousUntil. TokenHash stays; a
+	// rotation that changes it clears all four.
+	RenewedAt       time.Time
+	PreviousUntil   time.Time
+	Renewal         Hash `json:"-"`
+	PreviousRenewal Hash `json:"-"`
 }
 
 // LogValue emits the session's identity and times, never the hash.

@@ -214,6 +214,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		return nil, err
 	}
 	sessionrule.Install(s.authn, s.verifyPolicy, s.appliedRule)
+	sessionrule.OldCookie(s.authn, s.endOldCookie)
 	rightlist.Set(s.authn, s.everyRight())
 	sweepCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.cancel = cancel

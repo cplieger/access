@@ -112,6 +112,7 @@ Set `Config.Audit` to receive one `access.AuditEvent` for each refusal of a pres
 | `account_disabled` | a key or session whose user is missing or disabled |
 | `session_expired` | a session cookie past its limit |
 | `session_unknown` | a session cookie no stored session has |
+| `old_cookie` | a session cookie from before the last change, after the new one was in use: the session ended ([The cookie changes once an hour](configuration.md#the-cookie-changes-once-an-hour)) |
 | `credential_invalid` | a credential your custom verifier refused |
 
 `key_retired` lasts until the store clears the previous secret, which the account sweep does once it can no longer verify, or until the key is rotated again. After that the old secret is `key_unknown`. `key_expired` is also the reason `account` refuses to rotate an expired key with, since both name the same fact.

@@ -111,6 +111,7 @@ func (c *contract) rules(t *testing.T) {
 		{c.ssoMode, "rule_26_sso_mode"},
 		{c.sessionPolicy, "rule_27_session_policy"},
 		{c.view, "rule_28_view"},
+		{c.settle, "rule_29_settle"},
 	} {
 		t.Run(r.name, r.run)
 	}

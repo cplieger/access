@@ -82,6 +82,7 @@ type accountAPI interface {
 	Sessions(ctx context.Context, p access.Principal) ([]access.Session, error)
 	RenameSession(ctx context.Context, p access.Principal, in account.SessionLabel) error
 	RevokeSession(ctx context.Context, p access.Principal, id string) error
+	RenewSession(ctx context.Context, p access.Principal, cookie access.Secret) (account.Renewal, error)
 	RevokeOtherSessions(ctx context.Context, p access.Principal) error
 	APIKeys(ctx context.Context, p access.Principal) ([]access.Key, error)
 	CreateAPIKey(ctx context.Context, a account.Actor, userID int64, in account.NewKey) (account.CreatedKey, error)

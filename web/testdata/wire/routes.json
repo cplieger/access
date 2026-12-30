@@ -2339,7 +2339,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "old_cookie"
         ],
         "open": false
       },
@@ -2485,6 +2486,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -3557,6 +3559,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -3744,6 +3747,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -4483,6 +4487,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -4574,6 +4579,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -4706,6 +4712,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -4871,6 +4878,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -5008,6 +5016,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -5173,6 +5182,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -5340,6 +5350,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -5519,6 +5530,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -5685,6 +5697,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -5818,6 +5831,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -6015,6 +6029,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -6232,6 +6247,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -6436,6 +6452,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -6527,6 +6544,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -6741,6 +6759,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -6933,6 +6952,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -7077,6 +7097,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -7288,6 +7309,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -7385,7 +7407,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "old_cookie"
         ],
         "open": false
       },
@@ -7481,6 +7504,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -7625,6 +7649,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -7706,6 +7731,105 @@
   },
   {
     "request": null,
+    "response": "SessionRenewedResponse",
+    "query": null,
+    "name": "authSessionRenew",
+    "method": "POST",
+    "path": "{prefix}/session/renew",
+    "kind": "json",
+    "class": "session",
+    "right": "",
+    "resend": "rotates_session",
+    "doc": "Gives the current session another cookie once its own is an hour old, when the page of somebody using it asks.",
+    "params": [],
+    "markers": [],
+    "codes": [
+      {
+        "code": "auth_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_session_expired",
+        "reasons": [
+          "",
+          "old_cookie",
+          "session_gone"
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_invalid_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_key_invalid",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "person_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_https_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "accounts_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_cross_origin",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "method_not_allowed",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      }
+    ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
+    "array": false,
+    "person_only": true,
+    "plain_http": false,
+    "full_sign_in": false,
+    "trusts_device": false,
+    "passive": false,
+    "well_known": false
+  },
+  {
+    "request": null,
     "response": null,
     "query": null,
     "name": "authSessionsRevokeOthers",
@@ -7730,6 +7854,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -7834,7 +7959,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "old_cookie"
         ],
         "open": false
       },
@@ -7939,6 +8065,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -8122,6 +8249,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -8288,6 +8416,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -8459,6 +8588,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -8569,6 +8699,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -8698,6 +8829,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -8829,6 +8961,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -8947,7 +9080,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "old_cookie"
         ],
         "open": false
       },
@@ -9037,7 +9171,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "old_cookie"
         ],
         "open": false
       },
@@ -9147,6 +9282,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -9334,6 +9470,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -9532,6 +9669,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -9692,6 +9830,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -9868,7 +10007,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "old_cookie"
         ],
         "open": false
       },
@@ -9987,6 +10127,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -10147,6 +10288,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -10281,6 +10423,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -10417,6 +10560,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -10600,7 +10744,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "old_cookie"
         ],
         "open": false
       },
@@ -10710,6 +10855,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -10835,6 +10981,7 @@
         "code": "auth_session_expired",
         "reasons": [
           "",
+          "old_cookie",
           "session_gone"
         ],
         "open": false
@@ -10961,7 +11108,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "old_cookie"
         ],
         "open": false
       },
@@ -11063,7 +11211,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "old_cookie"
         ],
         "open": false
       },
