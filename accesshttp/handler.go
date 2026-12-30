@@ -234,17 +234,7 @@ func (h *Handler) fail(c *call, err error) {
 // is logged at ERROR, audited, and answered accounts_unavailable.
 func (h *Handler) refusal(c *call, err error) access.Error {
 	if he, ok := errors.AsType[*hookError](err); ok {
-		if h.requestEnded(c, he.err) {
-			if he.known {
-				h.abandoned(c, he.err)
-			}
-			return access.NewError(access.CodeAccountsUnavailable, "", he)
-		}
-		e := h.hookRefusal(c, he.err, he.codes)
-		if he.known {
-			h.auditHook(c, e)
-		}
-		return e
+		return h.refusedByHook(c, he)
 	}
 	if oe, ok := errors.AsType[*account.OwnerError](err); ok {
 		return h.hookRefusal(c, oe.Err, h.acct.OwnerCodes())
@@ -256,6 +246,26 @@ func (h *Handler) refusal(c *call, err error) access.Error {
 		}
 		return rf.Error
 	}
+	return h.refusedByRoute(c, err)
+}
+
+// refusedByHook is refusal for the app's own hook.
+func (h *Handler) refusedByHook(c *call, he *hookError) access.Error {
+	if h.requestEnded(c, he.err) {
+		if he.known {
+			h.abandoned(c, he.err)
+		}
+		return access.NewError(access.CodeAccountsUnavailable, "", he)
+	}
+	e := h.hookRefusal(c, he.err, he.codes)
+	if he.known {
+		h.auditHook(c, e)
+	}
+	return e
+}
+
+// refusedByRoute is refusal for what the route itself answered.
+func (h *Handler) refusedByRoute(c *call, err error) access.Error {
 	e, broken := routeError(err, c.spec.cer, c.desc.Codes)
 	outage := !broken && e.Code == access.CodeAccountsUnavailable
 	gone := h.requestEnded(c, err)
