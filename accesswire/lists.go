@@ -17,6 +17,10 @@ import (
 // know of. It reads the session or key once for all of reads, and writes,
 // counts and holds nothing.
 //
+// It asks for the session and not for its cookie: when another cookie takes the
+// place of the one the page came with, the same person still reads, and Hold
+// ends the call so that the page comes back with the new one.
+//
 // A principal that has ended may read a Public row alone, as may Anonymous and
 // one another guard built. An error means that the accounts or the rules could
 // not be read, so nothing is known of any row.

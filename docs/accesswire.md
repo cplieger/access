@@ -65,7 +65,7 @@ On a person-only row, httpwire asks the guard's `Person` about each action the r
 
 ## What a page that stays open may hear of
 
-A page that stays open is told when one of its lists has changed, and only of lists its reader could load at that moment. `Guard.MayRead` answers that for each row's `Access` at once: the kind of caller, the right and the recent sign-in, by what the accounts and the rules say now. It reads the session or key once, writes no activity and counts nothing. When the accounts cannot be read it answers an error, and the page is told nothing.
+A page that stays open is told when one of its lists has changed, and only of lists its reader could load at that moment. `Guard.MayRead` answers that for each row's `Access` at once: the kind of caller, the right and the recent sign-in, by what the accounts and the rules say now. It reads the session or key once, writes no activity and counts nothing. A session or key that has ended is a no for every row but a `Public` one, and not an error. When the accounts cannot be read, or the rules that a recent sign-in needs, the whole call is an error, and the page is told nothing of any list.
 
 `Guard.PersonOf` names the person a call acts for, a session's or an API key's user, as `account.PersonID` does. An app uses the same name when it says whose list has changed.
 
