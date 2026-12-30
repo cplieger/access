@@ -15,7 +15,7 @@ const now = (): number => performance.now();
 type Renew = (signal: AbortSignal) => Promise<Settled<SessionRenewedResponse>>;
 
 /** Asks for another session cookie while somebody uses the page. */
-export interface Renewal {
+interface Renewal {
   /** Somebody is signed in. */
   readonly start: () => void;
   /** Nobody is any more. */
