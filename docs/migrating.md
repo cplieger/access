@@ -22,6 +22,10 @@ Nothing breaks. `restored` of `state()` is true while the accounts come from a b
 2. **In the list of people offer the temporary password for a linked person too,** except where `local_methods_dormant` is true. It is refused there alone now. For somebody who is managed at the provider it opens a local sign-in: say beside the button that the admin could use it themselves where the person has no second factor in the app, and that switching the person off at the provider no longer keeps them out.
 3. **An account that had a password or a passkey before the link changes nothing.**
 
+## The check before a second factor for everybody runs inside your save
+
+`Service.CheckSecondFactorReady` takes the `Tx` of the write and no `Client`: `CheckSecondFactorReady(ctx, tx, p)`. Call it beside `CheckRules`, in the write that saves `RequireSecondFactor` on. Before, somebody could take their factor away between the check and the save.
+
 ## A setting that leaves passwords to the owner
 
 1. **Offer the setting "Only the owner may use a password",** off at first: `Rules.OwnerPasswordsOnly` ([Passwords for the owners alone](identity.md#passwords-for-the-owners-alone)). Before you save it, say how many people have no other way in: `LockedOut` of `Service.RulesImpact`.
