@@ -45,6 +45,10 @@ func (c *contract) absence(t *testing.T) {
 			v, f, err := s.AuthFailure(ctx, account.FailureRef{Name: "absent", Method: access.MethodPassword})
 			return v.Name == "", f, err
 		},
+		"BrowserByID": func() (bool, bool, error) {
+			v, f, err := s.BrowserByID(ctx, access.BrowserRef{ID: "absent", UserID: 1})
+			return reflect.ValueOf(v).IsZero(), f, err
+		},
 		"BrowserByHash": func() (bool, bool, error) {
 			v, f, err := s.BrowserByHash(ctx, h)
 			return reflect.ValueOf(v).IsZero(), f, err

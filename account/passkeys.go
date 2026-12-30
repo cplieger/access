@@ -366,8 +366,8 @@ func (s *Service) StepUpPasskeyBegin(ctx context.Context, c Client, p access.Pri
 
 // StepUpPasskeyFinish completes the step-up ceremonyID began, against the
 // passkeys p's user holds now, and rotates p's session to MethodPasskey and
-// AuthTime the challenge's issuance, with a device cookie keeping c.Device's
-// ID when valid for the user. A plain c or p is access.ErrHTTPSRequired, a
+// AuthTime the challenge's issuance, with the browser's cookie in Issued. A
+// plain c or p is access.ErrHTTPSRequired, a
 // ceremony another session began or freshCeremony refuses
 // access.ErrCeremonyInvalid, a dormant user ErrSSOOnly, a passkey removed
 // since its assertion verified access.ErrUnknownCredential, and a session
@@ -406,7 +406,7 @@ func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Pr
 			return heldErr
 		}
 		var rotErr error
-		if rot, rotErr = s.rotateAt(ctx, tx, p, u.ID, access.MethodPasskey, proofTime(entry.ceremony.Issued(), s.now())); rotErr != nil {
+		if rot, rotErr = s.rotateOnAt(ctx, tx, c, p, u, access.MethodPasskey, proofTime(entry.ceremony.Issued(), s.now())); rotErr != nil {
 			return rotErr
 		}
 		j.add(Event{Kind: EventSteppedUp, At: s.now(), UserID: u.ID, Method: access.MethodPasskey, SessionIDs: []string{rot.session.ID}, Actor: eventActor(As(p))})
@@ -415,8 +415,7 @@ func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Pr
 	if err != nil {
 		return Issued{}, err
 	}
-	device := s.deviceCookie(u, c)
-	return Issued{Token: rot.token, DeviceCookie: device, Session: rot.session}, nil
+	return rot.issued(), nil
 }
 
 // passkeyStepUp is the passkey's step-up admission of u at page under r,

@@ -188,11 +188,15 @@ func (s *Service) recoveryGoesOnIn(ctx context.Context, tx Tx, t *ticket, u *acc
 }
 
 // stepAttempt is a second step's limiter key: the request's IP, the
-// ticket's user (accountKey) and the request's device cookie under the
-// ticket's binding, so only a cookie of step 1's device is trusted.
-func (s *Service) stepAttempt(c Client, entry *pending) func() (*ratelimit.Reservation, error) {
+// ticket's user (accountKey) and the browser it comes from under the ticket's
+// binding, so only step 1's own counts as a known one.
+func (s *Service) stepAttempt(ctx context.Context, c Client, entry *pending) func() (*ratelimit.Reservation, error) {
 	return func() (*ratelimit.Reservation, error) {
-		return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: accountKey(&entry.user), Device: c.Device, Binding: entry.ticket.binding})
+		browser, err := s.knownTo(ctx, c, entry.user.ID)
+		if err != nil {
+			return nil, err
+		}
+		return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: accountKey(&entry.user), Browser: browser, Binding: entry.ticket.binding})
 	}
 }
 
@@ -220,7 +224,7 @@ func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Se
 	out, err := s.signIn(ctx, r, c, &sessionOp{
 		method:      access.MethodPassword,
 		multiFactor: true,
-		gate:        admission{limit: s.stepAttempt(c, &entry)},
+		gate:        admission{limit: s.stepAttempt(ctx, c, &entry)},
 		replaces:    ticket,
 		prepare: func(res *ratelimit.Reservation) error {
 			ch = s.newCodeCheck(&entry.user, code)
@@ -364,7 +368,7 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 	out, err := s.signIn(ctx, r, c, &sessionOp{
 		method:      access.MethodPassword,
 		multiFactor: true,
-		gate:        admission{limit: s.stepAttempt(c, &entry)},
+		gate:        admission{limit: s.stepAttempt(ctx, c, &entry)},
 		replaces:    ticket,
 		prepare: func(res *ratelimit.Reservation) error {
 			var verifyErr error

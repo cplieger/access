@@ -424,6 +424,10 @@ func credentialCalls(tx account.Tx, sd *seeded) []namedCall {
 	return []namedCall{
 		{func(ctx context.Context) error { return tx.CreateBrowser(ctx, newBrowser(sd.user.ID, epoch)) }, "CreateBrowser"},
 		{func(ctx context.Context) error { _, _, err := tx.BrowserByHash(ctx, sd.browser.TokenHash); return err }, "BrowserByHash"},
+		{func(ctx context.Context) error {
+			_, _, err := tx.BrowserByID(ctx, access.BrowserRef{ID: sd.browser.ID, UserID: sd.user.ID})
+			return err
+		}, "BrowserByID"},
 		{func(ctx context.Context) error { _, err := tx.BrowsersByUserID(ctx, sd.user.ID); return err }, "BrowsersByUserID"},
 		{func(ctx context.Context) error { _, err := tx.EndedBrowsers(ctx, epoch, 10); return err }, "EndedBrowsers"},
 		{func(ctx context.Context) error {

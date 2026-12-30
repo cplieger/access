@@ -38,6 +38,10 @@ func (t *tx) BrowserByHash(ctx context.Context, h access.Hash) (access.Browser, 
 	return sqlitestore.One(ctx, t, scanBrowser, "select "+browserColumns+" from access_browsers where hash = ?", hash(h))
 }
 
+func (t *tx) BrowserByID(ctx context.Context, ref access.BrowserRef) (access.Browser, bool, error) {
+	return sqlitestore.One(ctx, t, scanBrowser, "select "+browserColumns+" from access_browsers where id = ? and user_id = ?", ref.ID, ref.UserID)
+}
+
 func (t *tx) BrowsersByUserID(ctx context.Context, userID int64) ([]access.Browser, error) {
 	return list(ctx, t, scanBrowser, "select "+browserColumns+" from access_browsers where user_id = ? order by id", userID)
 }

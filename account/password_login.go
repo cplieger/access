@@ -11,20 +11,20 @@ import (
 // nameAttempt is a password sign-in's admission on canonical, in the order
 // docs/configuration.md "Rate limiter" gives: a known browser (knownBrowser)
 // is keyed on its user without reading the typed name; any other request
-// goes on as a new device, its cookie set aside, through the IP check, the
+// goes on as a new one, its cookie set aside, through the IP check, the
 // anonymous hash permit and the name's one user read. A full account window
 // is masked (rule 1.7). It answers the user's ID, 0 for none, the known
 // browser that backs a protected compare (backing nothing for a new
-// device), and a new device's anonymous permit, which the caller releases.
-func (s *Service) nameAttempt(ctx context.Context, ip ratelimit.IP, device access.Secret, canonical string) (res *ratelimit.Reservation, userID int64, known backing, anonymous hashPermit, err error) {
-	browser, err := s.knownBrowser(ctx, device, canonical)
+// one), and a new one's anonymous permit, which the caller releases.
+func (s *Service) nameAttempt(ctx context.Context, c Client, canonical string) (res *ratelimit.Reservation, userID int64, known backing, anonymous hashPermit, err error) {
+	ip := ratelimit.IPKey(c.IP())
+	browser, err := s.knownBrowser(ctx, c, canonical)
 	if err != nil {
 		return nil, 0, nil, nil, err
 	}
 	u := browser.user
 	var held hashPermit
 	if u == nil {
-		device = access.Secret{}
 		if ipErr := s.limiter.CheckIP(ip); ipErr != nil {
 			return nil, 0, nil, nil, ipErr
 		}
@@ -44,35 +44,45 @@ func (s *Service) nameAttempt(ctx context.Context, ip ratelimit.IP, device acces
 	if u != nil {
 		key, userID = ratelimit.UserKey(u.ID), u.ID
 	}
-	if res, err = s.limiter.Attempt(ratelimit.Attempt{IP: ip, Account: key, Device: device, MaskAccountLimit: true}); err != nil {
+	if res, err = s.limiter.Attempt(ratelimit.Attempt{IP: ip, Account: key, Browser: browser.id, MaskAccountLimit: true}); err != nil {
 		return res, userID, nil, nil, err
 	}
 	return res, userID, browser, held, nil
 }
 
-// knownDevice is knownBrowser's answer: the user a known browser's cookie
-// was sealed for, nil for none.
-type knownDevice struct{ user *access.User }
+// signedInOn is knownBrowser's answer: the user whose browser the request
+// comes from, nil for none, and the browser's ID.
+type signedInOn struct {
+	user *access.User
+	id   string
+}
 
-func (k knownDevice) backs() bool { return k.user != nil }
+func (k signedInOn) backs() bool { return k.user != nil }
 
-// knownBrowser is the user device was sealed for when KnownBrowser admits it
-// and that user, read by ID, holds canonical and is enabled, else none, with
-// no store read when KnownBrowser does not admit it. It never reads the
-// typed name.
-func (s *Service) knownBrowser(ctx context.Context, device access.Secret, canonical string) (knownDevice, error) {
-	id, ok := s.limiter.KnownBrowser(device)
-	if !ok {
-		return knownDevice{}, nil
+// knownBrowser is the user of the known browser c comes from, when that user
+// holds canonical and is enabled and Limiter.Known has room for them, else
+// none. It never reads the typed name, and a value that is no browser's token
+// costs no store read.
+func (s *Service) knownBrowser(ctx context.Context, c Client, canonical string) (signedInOn, error) {
+	hash := presentedBrowser(c)
+	if hash.IsZero() {
+		return signedInOn{}, nil
 	}
-	u, found, err := lookup(ctx, s, func(tx Tx) (*access.User, bool, error) { return tx.UserByID(ctx, id) })
-	switch {
-	case err != nil:
-		return knownDevice{}, err
-	case !found || u == nil || u.ID != id || u.Username != canonical || !u.Enabled:
-		return knownDevice{}, nil
+	on, err := read(ctx, s, func(tx Tx) (signedInOn, error) {
+		b, known, err := s.browserByHash(ctx, tx, hash)
+		if err != nil || !known {
+			return signedInOn{}, err
+		}
+		u, found, err := tx.UserByID(ctx, b.UserID)
+		if err != nil || !found || u == nil || u.ID != b.UserID || u.Username != canonical || !u.Enabled {
+			return signedInOn{}, err
+		}
+		return signedInOn{user: u, id: b.ID}, nil
+	})
+	if err != nil || on.user == nil || !s.limiter.Known(on.user.ID) {
+		return signedInOn{}, err
 	}
-	return knownDevice{user: u}, nil
+	return on, nil
 }
 
 // Credentials is the input of PasswordLogin.
@@ -119,7 +129,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 				return nameErr
 			},
 			limit: func() (res *ratelimit.Reservation, err error) {
-				res, userID, known, anonymous, err = s.nameAttempt(ctx, ratelimit.IPKey(c.IP()), c.Device, canonical)
+				res, userID, known, anonymous, err = s.nameAttempt(ctx, c, canonical)
 				return res, err
 			},
 		},
@@ -131,7 +141,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 				return busy(lockErr)
 			}
 			a.signIn = true
-			return s.verifyCounted(ctx, a, in.Password, !a.res.Trusted())
+			return s.verifyCounted(ctx, a, in.Password, !a.res.Known())
 		},
 		reserve: func() (*pendingSlot, error) {
 			if !a.viaTemporary {

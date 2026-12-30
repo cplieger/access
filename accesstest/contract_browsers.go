@@ -79,8 +79,14 @@ func (c *contract) browserScoping(t *testing.T) {
 		if err := s.DeleteBrowser(ctx, access.BrowserRef{ID: a.ID, UserID: user}); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("rule 31: DeleteBrowser as %s = %v, want ErrNotFound", name, err)
 		}
+		if _, found, err := s.BrowserByID(ctx, access.BrowserRef{ID: a.ID, UserID: user}); err != nil || found {
+			t.Errorf("rule 31: BrowserByID as %s = %t, %v, want nothing", name, found, err)
+		}
 	}
 	browserIs(t, s, "after refused changes", a.TokenHash, &a)
+	if got, found, err := s.BrowserByID(ctx, access.BrowserRef{ID: a.ID, UserID: one.ID}); err != nil || !found || !got.TokenHash.Equal(a.TokenHash) {
+		t.Errorf("rule 31: BrowserByID as its user = %+v, %t, %v", got, found, err)
+	}
 	ids := func(user int64) []string {
 		t.Helper()
 		list, err := s.BrowsersByUserID(ctx, user)

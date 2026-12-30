@@ -42,9 +42,13 @@ const (
 	EventInviteRevoked       EventKind = "invite_revoked"
 	EventMethodLocked        EventKind = "method_locked"    // a failure counter reached the cap; reported by the sweep, or by the Update that clears an unreported lock
 	EventMethodReenabled     EventKind = "method_reenabled" // a binding of the method ended a lock, or a correct secret its own reported one, after its commit
-	EventOwnerSet            EventKind = "owner_set"
-	EventOwnerRemoved        EventKind = "owner_removed"
-	EventSSOModeChanged      EventKind = "sso_mode_changed"
+	// EventBrowserForgotten is a browser an account no longer knows: its person
+	// forgot it, which ended the sessions in SessionIDs, or ten failed tries in
+	// a row did (LogDetailBrowserFailures), which ended none.
+	EventBrowserForgotten EventKind = "browser_forgotten"
+	EventOwnerSet         EventKind = "owner_set"
+	EventOwnerRemoved     EventKind = "owner_removed"
+	EventSSOModeChanged   EventKind = "sso_mode_changed"
 	// EventTemporaryPasswordWithdrawn is a temporary password a change
 	// deleted: a dormant one as the user's methods came back, or one an admin
 	// gave as the user was disabled.
@@ -168,6 +172,7 @@ var eventKinds = [...]struct {
 	{EventInviteIssued, LogClassChange, AudienceAccounts, holdsKept},
 	{EventInviteRevoked, LogClassChange, AudienceAccounts, holdsKept},
 	{EventMethodLocked, LogClassChange, AudienceAccounts, holdsKept},
+	{EventBrowserForgotten, LogClassSession, AudienceOwn, holdsOfSessions},
 	{EventMethodReenabled, LogClassChange, AudienceAccounts, holdsKept},
 	{EventOwnerSet, LogClassChange, AudienceAccounts, holdsOfUser},
 	{EventOwnerRemoved, LogClassChange, AudienceAccounts, holdsOfUser},
@@ -251,8 +256,7 @@ type Event struct {
 	SSOMode, PreviousSSOMode SSOMode
 	// Seq is the Seq of the log entry this event's commit appended; 0 for
 	// EventSessionsExpired, which the log does not hold.
-	Seq     uint64
-	Trusted bool // EventMethodLocked: which context locked
+	Seq uint64
 }
 
 // EventActor is who caused an Event; the zero value is no actor (the

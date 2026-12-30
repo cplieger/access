@@ -380,7 +380,7 @@ func TestABackupSomebodyMadeBringsNoKey(t *testing.T) {
 		"insert into access_keys(id, user_id, label, prefix, suffix, rights, paused, paused_above, lineage) select 1, id, '', '', '', '[]', 0, 0, '[1]' from access_users where username = 'alice'",
 		"insert into access_key_secrets(hash, key_id, previous) values('planted', 1, 0)",
 		"update access_log_head set seq = 9223372036854775807",
-		"insert into access_log(class, ip, actor_label, actor_user_agent, actor_key_suffix, detail, kind, method, added, removed, session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id, passkey_id, sso_mode, previous_sso_mode, trusted) values('change', '', '', '', '', '', 'user_created', '', '[]', '[]', '[]', 0, '', 0, '', 0, 0, 0, 0, 0, 0)",
+		"insert into access_log(class, ip, actor_label, actor_user_agent, actor_key_suffix, detail, kind, method, added, removed, session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id, passkey_id, sso_mode, previous_sso_mode) values('change', '', '', '', '', '', 'user_created', '', '[]', '[]', '[]', 0, '', 0, '', 0, 0, 0, 0, 0)",
 	} {
 		_, err = made.ExecContext(ctx, q)
 		check(t, err)
@@ -602,7 +602,7 @@ func TestEachRequestFindsItsRowByAnIndex(t *testing.T) {
 		"access_browsers":    "select id from access_browsers where hash = ?",
 		"access_users":       "select id from access_users where id = ?",
 		"access_key_secrets": "select key_id from access_key_secrets where hash = ?",
-		"access_failures":    "select count from access_failures where name = ? and method = ? and trusted = ?",
+		"access_failures":    "select count from access_failures where name = ? and method = ?",
 		"access_log":         "select seq from access_log where seq > ? and seq < ? order by seq desc limit ?",
 	} {
 		args := map[string][]any{"access_log": {0, 10, 1}}[table]

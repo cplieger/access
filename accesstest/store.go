@@ -530,6 +530,13 @@ func (t *memTx) BrowserByHash(_ context.Context, tokenHash access.Hash) (access.
 	return access.Browser{}, false, nil
 }
 
+func (t *memTx) BrowserByID(_ context.Context, ref access.BrowserRef) (access.Browser, bool, error) {
+	if !t.ownedBrowser(ref) {
+		return access.Browser{}, false, nil
+	}
+	return t.s.browsers[ref.ID], true, nil
+}
+
 func (t *memTx) browsersWhere(match func(b *access.Browser) bool) []access.Browser {
 	out := []access.Browser{}
 	for _, id := range slices.Sorted(maps.Keys(t.s.browsers)) {
@@ -1052,9 +1059,7 @@ func (t *memTx) DeleteAuthFailure(_ context.Context, ref account.FailureRef) err
 
 func (t *memTx) DeleteAuthFailures(_ context.Context, name string, methods []access.Method) error {
 	for _, m := range methods {
-		for _, trusted := range []bool{false, true} {
-			delete(t.s.failures, account.FailureRef{Name: name, Method: m, Trusted: trusted})
-		}
+		delete(t.s.failures, account.FailureRef{Name: name, Method: m})
 	}
 	return nil
 }

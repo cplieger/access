@@ -355,7 +355,7 @@ func (c *contract) updateFailureWriteBack(t *testing.T) {
 // record at writtenCount when put is set, else deletes it, in its own Update.
 func (c *contract) failureWriteBack(t *testing.T, name string, put bool) {
 	s, ctx := c.store(t), t.Context()
-	ref := failureRef("rebound", access.MethodPassword, false)
+	ref := failureRef("rebound", access.MethodPassword)
 	if err := s.PutAuthFailure(ctx, account.FailureCount{FailureRef: ref, Count: account.FailureCap, Locked: true, LockedAt: epoch}); err != nil {
 		t.Fatalf("PutAuthFailure: %v", err)
 	}
@@ -530,7 +530,7 @@ func (c *contract) groupedCommit(t *testing.T) {
 		defer close(done)
 		raceN(writers, func(i int) {
 			if err := s.Update(ctx, func(tx account.Tx) error {
-				return tx.PutAuthFailure(ctx, account.FailureCount{FailureRef: failureRef(fmt.Sprintf("grouped-%d", i), access.MethodPassword, false), Count: 1})
+				return tx.PutAuthFailure(ctx, account.FailureCount{FailureRef: failureRef(fmt.Sprintf("grouped-%d", i), access.MethodPassword), Count: 1})
 			}); err != nil {
 				t.Errorf("Update: %v", err)
 			}
@@ -541,7 +541,7 @@ func (c *contract) groupedCommit(t *testing.T) {
 	}
 	<-done
 	for i := range writers {
-		if _, found, err := s.AuthFailure(ctx, failureRef(fmt.Sprintf("grouped-%d", i), access.MethodPassword, false)); err != nil || !found {
+		if _, found, err := s.AuthFailure(ctx, failureRef(fmt.Sprintf("grouped-%d", i), access.MethodPassword)); err != nil || !found {
 			t.Errorf("record %d after its Update = (%t, %v), want found", i, found, err)
 		}
 	}

@@ -296,17 +296,17 @@ func (c *contract) failureRecords(t *testing.T) {
 	t.Run("unreported_locks", c.failureUnreported)
 }
 
-func failureRef(name string, m access.Method, trusted bool) account.FailureRef {
-	return account.FailureRef{Name: name, Method: m, Trusted: trusted}
+func failureRef(name string, m access.Method) account.FailureRef {
+	return account.FailureRef{Name: name, Method: m}
 }
 
 func (c *contract) failurePutGetDelete(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
 	records := []account.FailureCount{
-		{FailureRef: failureRef("n1", access.MethodPassword, false), Count: 1},
-		{FailureRef: failureRef("n1", access.MethodPassword, true), Count: 2},
-		{FailureRef: failureRef("n1", access.MethodPasskey, false), Count: 3},
-		{FailureRef: failureRef("n2", access.MethodPassword, false), Count: 4, Locked: true, LockedAt: epoch},
+		{FailureRef: failureRef("n1", access.MethodPassword), Count: 1},
+		{FailureRef: failureRef("n1", access.MethodRecoveryCode), Count: 2},
+		{FailureRef: failureRef("n1", access.MethodPasskey), Count: 3},
+		{FailureRef: failureRef("n2", access.MethodPassword), Count: 4, Locked: true, LockedAt: epoch},
 	}
 	for _, f := range records {
 		if err := s.PutAuthFailure(ctx, f); err != nil {
@@ -317,7 +317,7 @@ func (c *contract) failurePutGetDelete(t *testing.T) {
 	if got := present(); !slices.Equal(got, []int{1, 2, 3, 4}) {
 		t.Errorf("records read back %v, want all four", got)
 	}
-	if _, found, err := s.AuthFailure(ctx, failureRef("absent", access.MethodPassword, false)); found || err != nil {
+	if _, found, err := s.AuthFailure(ctx, failureRef("absent", access.MethodPassword)); found || err != nil {
 		t.Errorf("AuthFailure(absent) = (%t, %v), want (false, nil)", found, err)
 	}
 	if err := s.Update(ctx, func(tx account.Tx) error {
@@ -331,25 +331,25 @@ func (c *contract) failurePutGetDelete(t *testing.T) {
 	if got := present(); !slices.Equal(got, []int{1, 2, 3, 4}) {
 		t.Errorf("a rolled-back DeleteAuthFailures left %v, want all four", got)
 	}
-	if err := s.DeleteAuthFailures(ctx, "n1", []access.Method{access.MethodPassword, access.MethodOIDC}); err != nil {
+	if err := s.DeleteAuthFailures(ctx, "n1", []access.Method{access.MethodPassword, access.MethodRecoveryCode, access.MethodOIDC}); err != nil {
 		t.Fatalf("DeleteAuthFailures: %v", err)
 	}
 	if got := present(); !slices.Equal(got, []int{3, 4}) {
-		t.Errorf("after DeleteAuthFailures(n1, [password oidc]) records left %v, want [3 4]", got)
+		t.Errorf("after DeleteAuthFailures(n1, [password recovery_code oidc]) records left %v, want [3 4]", got)
 	}
 }
 
 // failureDeleteOne: DeleteAuthFailure removes exactly the record its ref
-// names, the same name and method in the other trust context kept, and
-// skips an absent one.
+// names, the same name's other methods and the same method of another name
+// kept, and skips an absent one.
 func (c *contract) failureDeleteOne(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
 	records := []account.FailureCount{
-		{FailureRef: failureRef("n1", access.MethodPassword, false), Count: 1},
-		{FailureRef: failureRef("n1", access.MethodPassword, true), Count: 2, Locked: true, LockedAt: epoch},
-		{FailureRef: failureRef("n1", access.MethodTOTP, false), Count: 3},
-		{FailureRef: failureRef("n2", access.MethodPassword, false), Count: 4},
-		{FailureRef: failureRef("n2", access.MethodPassword, true), Count: 5},
+		{FailureRef: failureRef("n1", access.MethodPassword), Count: 1},
+		{FailureRef: failureRef("n1", access.MethodRecoveryCode), Count: 2, Locked: true, LockedAt: epoch},
+		{FailureRef: failureRef("n1", access.MethodTOTP), Count: 3},
+		{FailureRef: failureRef("n2", access.MethodPassword), Count: 4},
+		{FailureRef: failureRef("n2", access.MethodTOTP), Count: 5},
 	}
 	for _, f := range records {
 		if err := s.PutAuthFailure(ctx, f); err != nil {
@@ -357,12 +357,12 @@ func (c *contract) failureDeleteOne(t *testing.T) {
 		}
 	}
 	present := func() []int { return presentFailures(t, s, records) }
-	absent := failureRef("absent", access.MethodPassword, true)
+	absent := failureRef("absent", access.MethodPassword)
 	if err := deleteFailures(ctx, s.DeleteAuthFailure, records[0].FailureRef, records[0].FailureRef, absent); err != nil {
 		t.Fatalf("%v; want nil, an absent record skipped", err)
 	}
 	if got := present(); !slices.Equal(got, []int{2, 3, 4, 5}) {
-		t.Errorf("after DeleteAuthFailure(n1, password, untrusted) records left %v, want [2 3 4 5]", got)
+		t.Errorf("after DeleteAuthFailure(n1, password) records left %v, want [2 3 4 5]", got)
 	}
 	if err := s.Update(ctx, func(tx account.Tx) error {
 		if err := deleteFailures(ctx, tx.DeleteAuthFailure, records[3].FailureRef); err != nil {
@@ -379,7 +379,7 @@ func (c *contract) failureDeleteOne(t *testing.T) {
 		t.Fatalf("%v; want nil", err)
 	}
 	if got := present(); !slices.Equal(got, []int{3, 5}) {
-		t.Errorf("after DeleteAuthFailure of (n1, password, trusted) and (n2, password, untrusted) records left %v, want [3 5]", got)
+		t.Errorf("after DeleteAuthFailure of (n1, recovery_code) and (n2, password) records left %v, want [3 5]", got)
 	}
 }
 
@@ -419,7 +419,7 @@ func (c *contract) failurePrune(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
 	if err := s.Update(ctx, func(tx account.Tx) error {
 		for i := range names {
-			if err := tx.PutAuthFailure(ctx, account.FailureCount{FailureRef: failureRef(fmt.Sprintf("name-%d", i), access.MethodPassword, false), Count: 1}); err != nil {
+			if err := tx.PutAuthFailure(ctx, account.FailureCount{FailureRef: failureRef(fmt.Sprintf("name-%d", i), access.MethodPassword), Count: 1}); err != nil {
 				return err
 			}
 		}
@@ -436,7 +436,7 @@ func (c *contract) failurePrune(t *testing.T) {
 	}
 	for i := range names {
 		name := fmt.Sprintf("name-%d", i)
-		_, found, err := s.AuthFailure(ctx, failureRef(name, access.MethodPassword, false))
+		_, found, err := s.AuthFailure(ctx, failureRef(name, access.MethodPassword))
 		if err != nil || found != slices.Contains(keep, name) {
 			t.Fatalf("after the prune, %s found = (%t, %v), want %t", name, found, err, slices.Contains(keep, name))
 		}
@@ -446,10 +446,10 @@ func (c *contract) failurePrune(t *testing.T) {
 func (c *contract) failureUnreported(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
 	locked := []account.FailureCount{
-		{FailureRef: failureRef("l1", access.MethodPassword, false), Count: 5, Locked: true, LockedAt: epoch, Unreported: true},
-		{FailureRef: failureRef("l2", access.MethodPassword, true), Count: 5, Locked: true, LockedAt: epoch, Unreported: true},
+		{FailureRef: failureRef("l1", access.MethodPassword), Count: 5, Locked: true, LockedAt: epoch, Unreported: true},
+		{FailureRef: failureRef("l2", access.MethodPassword), Count: 5, Locked: true, LockedAt: epoch, Unreported: true},
 	}
-	for _, f := range append(slices.Clone(locked), account.FailureCount{FailureRef: failureRef("quiet", access.MethodPassword, false), Count: 1}) {
+	for _, f := range append(slices.Clone(locked), account.FailureCount{FailureRef: failureRef("quiet", access.MethodPassword), Count: 1}) {
 		if err := s.PutAuthFailure(ctx, f); err != nil {
 			t.Fatalf("PutAuthFailure: %v", err)
 		}

@@ -162,6 +162,10 @@ func (d direct) BrowserByHash(ctx context.Context, tokenHash access.Hash) (acces
 	return call2(ctx, d.s.View, func(tx account.Tx) (access.Browser, bool, error) { return tx.BrowserByHash(ctx, tokenHash) })
 }
 
+func (d direct) BrowserByID(ctx context.Context, ref access.BrowserRef) (access.Browser, bool, error) {
+	return call2(ctx, d.s.View, func(tx account.Tx) (access.Browser, bool, error) { return tx.BrowserByID(ctx, ref) })
+}
+
 func (d direct) BrowsersByUserID(ctx context.Context, userID int64) ([]access.Browser, error) {
 	return call1(ctx, d.s.View, func(tx account.Tx) ([]access.Browser, error) { return tx.BrowsersByUserID(ctx, userID) })
 }

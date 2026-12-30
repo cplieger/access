@@ -75,6 +75,7 @@ type BrowserStore interface {
 	// error.
 	CreateBrowser(ctx context.Context, b access.Browser) error
 	BrowserByHash(ctx context.Context, tokenHash access.Hash) (b access.Browser, found bool, err error)
+	BrowserByID(ctx context.Context, ref access.BrowserRef) (b access.Browser, found bool, err error)
 	BrowsersByUserID(ctx context.Context, userID int64) ([]access.Browser, error)
 	// UpdateBrowser writes b over the browser of b.UserID whose ID is b.ID.
 	// ErrNotFound when there is none.
@@ -211,18 +212,18 @@ type SessionPolicyStore interface {
 	SetSessionPolicy(ctx context.Context, p SessionPolicy) error
 }
 
-// FailureRef names one failure record.
+// FailureRef names one failure record. The tries of a known browser are not in
+// it ([access.Browser.Failures]).
 type FailureRef struct {
 	// Name is the hex HMAC-SHA256, under the service's failure key, of the
 	// ID of the user the attempts were on, or of the canonical typed
 	// username when no user has it. No name or ID is stored in the clear.
-	Name    string
-	Method  access.Method
-	Trusted bool // the attempts carried a valid device cookie for that account
+	Name   string
+	Method access.Method
 }
 
 // FailureCount is one record: consecutive failed attempts, counted before
-// verification, for one (name, method, trust context).
+// verification, for one name and method.
 type FailureCount struct {
 	LockedAt time.Time // set with Locked; the time the lock was reached
 	FailureRef
@@ -245,8 +246,8 @@ type FailureStore interface {
 	UnreportedLocks(ctx context.Context) ([]FailureCount, error)
 	// DeleteAuthFailure removes ref's one record; an absent one is skipped.
 	DeleteAuthFailure(ctx context.Context, ref FailureRef) error
-	// DeleteAuthFailures removes name's records for each listed method, in
-	// both trust contexts; an absent record is skipped.
+	// DeleteAuthFailures removes name's records for each listed method; an
+	// absent record is skipped.
 	DeleteAuthFailures(ctx context.Context, name string, methods []access.Method) error
 	// PruneAuthFailures removes every record whose Name is not in keep and
 	// returns how many it removed.

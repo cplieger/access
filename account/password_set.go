@@ -74,7 +74,7 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 			return refuse(ErrCurrentPasswordRequired)
 		}
 		u.PasswordHash = hash
-		if chErr := s.changeCredential(ctx, tx, r, p, u, &ch); chErr != nil {
+		if chErr := s.changeCredential(ctx, tx, r, c, p, u, &ch, false); chErr != nil { // no password was verified to make a browser known
 			return chErr
 		}
 		if rebindErr := s.rebindIn(ctx, tx, j, u, access.MethodPassword, eventActor(As(p))); rebindErr != nil {
@@ -89,11 +89,7 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 		return PasswordSet{}, err
 	}
 	s.pending.dropUser(p.User.ID)
-	is := Issued{Token: ch.rot.token, Session: ch.rot.session}
-	if s.limiter.Trusted(ratelimit.UserKey(p.User.ID), c.Device) {
-		is.DeviceCookie = s.deviceCookie(ch.user, c) // a known browser stays one; no password was verified to make one
-	}
-	return PasswordSet{Issued: is, RecoveryCode: shown}, nil
+	return PasswordSet{Issued: ch.rot.issued(), RecoveryCode: shown}, nil
 }
 
 // changePassword looks password up and derives it only once current
@@ -101,7 +97,7 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 // nor a derivation; a refused or failed lookup or a busy hasher then
 // answers with that check settled (settleVerified).
 func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p access.Principal, sess liveSession, current, password access.Secret) (Issued, error) {
-	res, err := s.ownCheck(c, p.User.ID)
+	res, err := s.ownCheck(ctx, c, p.User.ID)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -126,7 +122,7 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 			return commitErr
 		}
 		u.PasswordHash = next
-		if chErr := s.changeCredential(ctx, tx, r, p, u, &ch); chErr != nil {
+		if chErr := s.changeCredential(ctx, tx, r, c, p, u, &ch, true); chErr != nil {
 			return chErr
 		}
 		j.addReenabled(cleared, a.ref, s.now(), eventActor(As(p)))
@@ -142,7 +138,7 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 	}
 	a.res.Succeed()
 	s.pending.dropUser(p.User.ID)
-	return Issued{Token: ch.rot.token, DeviceCookie: s.deviceCookie(ch.user, c), Session: ch.rot.session}, nil
+	return ch.rot.issued(), nil
 }
 
 // settleVerified settles a, p's current password verified for a change,
@@ -205,7 +201,7 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 	}); guardErr != nil {
 		return Issued{}, guardErr
 	}
-	res, err := s.ownCheck(c, p.User.ID)
+	res, err := s.ownCheck(ctx, c, p.User.ID)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -218,7 +214,7 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 	var rot rotated
 	err = s.change(ctx, byClient(As(p), c).within(s.recentAuth, r), func(tx Tx, j *journal) error {
 		var removeErr error
-		rot, removeErr = s.removePasswordIn(ctx, tx, j, r, a, p)
+		rot, removeErr = s.removePasswordIn(ctx, tx, j, r, c, a, p)
 		return removeErr
 	})
 	if err != nil {
@@ -227,13 +223,13 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 	}
 	a.res.Succeed()
 	s.pending.dropUser(p.User.ID)
-	return Issued{Token: rot.token, DeviceCookie: s.deviceCookie(p.User, c), Session: rot.session}, nil
+	return rot.issued(), nil
 }
 
 // removePasswordIn is RemovePassword's change: the verified hash still
 // stored and both guards re-run in tx, then the removal, the rotation and
 // the entries.
-func (s *Service) removePasswordIn(ctx context.Context, tx Tx, j *journal, r opRules, a *passwordAttempt, p access.Principal) (rotated, error) {
+func (s *Service) removePasswordIn(ctx context.Context, tx Tx, j *journal, r opRules, c Client, a *passwordAttempt, p access.Principal) (rotated, error) {
 	stored, cleared, err := commitVerified(ctx, tx, a)
 	if err != nil {
 		return rotated{}, err
@@ -249,7 +245,7 @@ func (s *Service) removePasswordIn(ctx context.Context, tx Tx, j *journal, r opR
 	if writeErr := tx.UpdateUser(ctx, stored); writeErr != nil {
 		return rotated{}, writeErr
 	}
-	rot, err := s.rotate(ctx, tx, p, stored.ID, "")
+	rot, err := s.rotateOn(ctx, tx, c, p, stored, "")
 	if err != nil {
 		return rotated{}, err
 	}
@@ -312,11 +308,15 @@ func (s *Service) ownUser(ctx context.Context, p access.Principal) (*access.User
 	return u, nil
 }
 
-// ownCheck reserves a check of userID's own secret from c on the limiter's
-// account and device dimensions only: the caller holds a full session for
-// that account, which backs the compare.
-func (s *Service) ownCheck(c Client, userID int64) (*ratelimit.Reservation, error) {
-	return s.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(userID), Device: c.Device})
+// ownCheck reserves a check of userID's own secret from c without the
+// limiter's IP dimension: the caller holds a full session for that account,
+// which backs the compare.
+func (s *Service) ownCheck(ctx context.Context, c Client, userID int64) (*ratelimit.Reservation, error) {
+	browser, err := s.knownTo(ctx, c, userID)
+	if err != nil {
+		return nil, err
+	}
+	return s.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(userID), Browser: browser})
 }
 
 // credentialChange is what a password set or change wrote besides the hash.
@@ -334,7 +334,7 @@ type credentialChange struct {
 // Rules.RevokeKeysOnCredentialChange, deletes the user's keys and their
 // tokens and withdraws an admin's invites, all in the caller's Update. A u, as tx read it, that is a dormant
 // user is ErrSSOOnly.
-func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, p access.Principal, u *access.User, ch *credentialChange) error {
+func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, c Client, p access.Principal, u *access.User, ch *credentialChange, proved bool) error {
 	*ch = credentialChange{}
 	if err := requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
 		return err
@@ -349,7 +349,16 @@ func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, p acce
 		return err
 	}
 	var err error
-	if ch.rot, err = s.rotate(ctx, tx, p, u.ID, ""); err != nil {
+	_, known, err := s.knownIn(ctx, tx, c, u.ID)
+	if err != nil {
+		return err
+	}
+	if proved || known {
+		ch.rot, err = s.rotateOn(ctx, tx, c, p, u, "")
+	} else {
+		ch.rot, err = s.rotate(ctx, tx, p, u.ID, "")
+	}
+	if err != nil {
 		return err
 	}
 	if ch.sessions, err = tx.DeleteUserSessions(ctx, u.ID, ch.rot.session.ID); err != nil {

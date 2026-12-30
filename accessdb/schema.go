@@ -161,13 +161,12 @@ insert into access_settings(id) values(1);
 create table access_failures(
 	name       text not null,
 	method     text not null,
-	trusted    integer not null,
 	count      integer not null,
 	revision   integer not null,
 	locked     integer not null,
 	unreported integer not null,
 	locked_at  integer,
-	primary key(name, method, trusted)
+	primary key(name, method)
 ) strict, without rowid;
 create index access_failures_unreported on access_failures(name) where unreported;
 
@@ -194,8 +193,7 @@ create table access_log(
 	key_id            integer not null,
 	passkey_id        integer not null,
 	sso_mode          integer not null,
-	previous_sso_mode integer not null,
-	trusted           integer not null
+	previous_sso_mode integer not null
 ) strict;
 create index access_log_class on access_log(class, seq);
 
