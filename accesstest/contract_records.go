@@ -221,6 +221,45 @@ func (c *contract) ownPasskey(t *testing.T) {
 	}
 }
 
+// anyPasskey: rule 30: a passkey counts for its own relying party, while its
+// user is enabled and the mode leaves that user's own methods working.
+func (c *contract) anyPasskey(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	const rpID = "app.example"
+	want := func(when, rpID string, modes ...account.SSOMode) {
+		t.Helper()
+		for _, mode := range []account.SSOMode{account.SSOAlongside, account.SSOForLinked, account.SSOOnly} {
+			if got, err := s.AnyPasskey(ctx, rpID, mode); err != nil || got != slices.Contains(modes, mode) {
+				t.Errorf("rule 30: AnyPasskey(%q, %s) %s = %t, %v; want %t", rpID, mode.Name(), when, got, err, !got)
+			}
+		}
+	}
+	mustUser(t, s, "without")
+	u := mustUser(t, s, "holder")
+	p := newPasskey(u.ID)
+	p.RPID = rpID
+	want("before anybody has one", rpID)
+	mustPasskey(t, s, p)
+	want("of somebody without a link", rpID, account.SSOAlongside, account.SSOForLinked)
+	want("for another relying party", "elsewhere."+rpID)
+	change := func(edit func(*access.User)) {
+		t.Helper()
+		edit(u)
+		check(t, "UpdateUser", s.UpdateUser(ctx, u))
+	}
+	change(func(u *access.User) {
+		u.OIDC = access.OIDCIdentity{Issuer: "https://idp.example", Subject: fresh("subject")}
+	})
+	want("of somebody linked", rpID, account.SSOAlongside)
+	change(func(u *access.User) { u.Owner = true })
+	want("of an owner", rpID, account.SSOAlongside, account.SSOForLinked, account.SSOOnly)
+	change(func(u *access.User) { u.Enabled = false })
+	want("while its user is disabled", rpID)
+	change(func(u *access.User) { u.Enabled = true })
+	check(t, "DeletePasskey", s.DeletePasskey(ctx, access.PasskeyRef{ID: p.ID, UserID: u.ID}))
+	want("once it is gone", rpID)
+}
+
 func (c *contract) ownSession(t *testing.T) {
 	s := c.store(t)
 	one := mustUser(t, s, fresh("one")).ID

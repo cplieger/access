@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -153,6 +154,19 @@ func TestAnAdminGivesOnlyTheirOwnRights(t *testing.T) {
 	users, err := f.mem.ListUsers(t.Context())
 	if err != nil || len(users) != 3 {
 		t.Errorf("%d users after the refusals (%v), want 3", len(users), err)
+	}
+}
+
+// A right the app does not have is refused without its name, which may be
+// anything somebody typed into the form.
+func TestUnknownRightIsNotRepeated(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, options{})
+	mustOwner(t, f.mem, "root@home")
+	r := account.Rules{Registration: account.RegistrationOpen, RegistrationRights: []string{"hunter2"}}
+	err := f.svc.CheckRules(t.Context(), f.mem, r)
+	if re, ok := errors.AsType[*account.RulesError](err); !ok || re.Field != "RegistrationRights" || strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("CheckRules = %v, want a RulesError on RegistrationRights without the name", err)
 	}
 }
 

@@ -61,15 +61,18 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 		return State{}, err
 	}
 	var (
-		open, owed bool
-		mode       SSOMode
+		open, owed, passkey bool
+		mode                SSOMode
 	)
-	if err := s.view(ctx, func(tx Tx) (err error) {
-		if open, owed, err = s.setupNeeds(ctx, tx); err != nil {
-			return err
+	offered := c.Secure && r.passkeyOffered(pageOrigin(c))
+	if err := s.view(ctx, func(tx Tx) error {
+		var needErr, keyErr, modeErr error
+		open, owed, needErr = s.setupNeeds(ctx, tx)
+		mode, modeErr = storedMode(ctx, tx)
+		if offered && !open {
+			passkey, keyErr = tx.AnyPasskey(ctx, r.rpID(), mode)
 		}
-		mode, err = storedMode(ctx, tx)
-		return err
+		return cmp.Or(needErr, modeErr, keyErr)
 	}); err != nil {
 		return State{}, err
 	}
@@ -86,7 +89,8 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 	}
 	st.PasswordLogin = admit(!r.DisablePasswordLogin, HTTPSPassword)
 	admit(st.SetupRequired, HTTPSSetup)
-	st.Passkeys = admit(r.passkeysOn, HTTPSPasskeys) && r.passkeyOffered(pageOrigin(c))
+	admit(r.passkeysOn, HTTPSPasskeys)
+	st.Passkeys, st.PasskeyLogin = offered, passkey
 	if set, err := r.oidcOps(); err == nil {
 		st.OIDCProvider = set.Name // named on every transport; admit decides the offer
 	}

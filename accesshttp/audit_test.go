@@ -70,6 +70,47 @@ func TestAuditNoRawText(t *testing.T) {
 	}
 }
 
+// TestAuditNamesOnlyAccounts: a refused sign-in names the account the typed name
+// belongs to. A name that is nobody's, such as a password typed into that field,
+// leaves a mark alone, and nothing it could be guessed by.
+func TestAuditNamesOnlyAccounts(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	e.createUser(t, "alice@home", userRights)
+	alice := e.user(t, "alice@home").ID
+	refused := func(route, body string) access.AuditEvent {
+		t.Helper()
+		before := len(e.audits.all())
+		if w := do(e.route(t, route), e.post(t, route, body)); w.Code < 400 {
+			t.Fatalf("%s = %d, want a refusal", route, w.Code)
+		}
+		events := e.audits.all()[before:]
+		if len(events) != 1 {
+			t.Fatalf("%s sent %+v, want one event", route, events)
+		}
+		return events[0]
+	}
+	login := func(name string) string {
+		return jsonBody(t, LoginRequest{Username: name, Password: "not-the-password-1"})
+	}
+	if ev := refused("authLoginPassword", login("Alice@Home")); ev.Username != "alice@home" || ev.UserID != alice || ev.UnknownName {
+		t.Errorf("alice's wrong password = %+v, want her name and number", ev)
+	}
+	const typed, other = "hunter2-in-the-wrong-field", "another-name-of-nobody"
+	for route, body := range map[string]func(name string) string{
+		"authLoginPassword":     login,
+		"authSetupPassword":     func(n string) string { return jsonBody(t, SetupPasswordRequest{Username: n, Password: "short"}) },
+		"authOIDCCreatePending": func(n string) string { return jsonBody(t, PendingCreateRequest{Username: n, Attempt: "none"}) },
+	} {
+		one, two := refused(route, body(typed)), refused(route, body(other))
+		if one != two || !one.UnknownName || one.Username != "" || one.UserID != 0 {
+			t.Errorf("%s with two names of nobody = %+v and %+v, want the same event, marked", route, one, two)
+		}
+	}
+	if ev := refused("authLoginPassword", login("bad\x00name")); ev.Username != "" || ev.UnknownName {
+		t.Errorf("a name access refuses = %+v, want nothing of it", ev)
+	}
+}
+
 // Standard rule 10.5: a refusal on a signed-in session names that session
 // beside its user, so the record ties the attempt to one sign-in.
 func TestAuditRefusalNamesSession(t *testing.T) {

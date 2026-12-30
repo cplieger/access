@@ -75,6 +75,19 @@ func TestLoginOutcome(t *testing.T) {
 			t.Errorf("audit = %+v, want one login.pending for alice", audits)
 		}
 	})
+	// A setup that still has to enrol a second factor has made no account, so the
+	// name it was given is nobody's.
+	t.Run("pending_setup", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, requireRule)
+		w := do(e.route(t, "authSetupPassword"), e.post(t, "authSetupPassword", setupPasswordBody(t, e.setupToken(t))))
+		if out := decoded[SignInOutcome](t, e, w, http.StatusOK); out.Pending == nil {
+			t.Fatalf("setup = %s, want it pending", w.Body.Bytes())
+		}
+		if evs := e.audits.all(); len(evs) != 1 || evs[0].Kind != "setup.pending" || evs[0].Username != "" || !evs[0].UnknownName {
+			t.Errorf("audit = %+v, want one setup.pending marked as naming nobody", evs)
+		}
+	})
 	t.Run("enrol_needs_known_device", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, requireRule)

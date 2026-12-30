@@ -101,6 +101,16 @@ func (p Principal) KeyHash() Hash {
 	return p.credential
 }
 
+// PreviousSecret reports that p was authenticated by a key's old secret, in the
+// overlap after its rotation. An app that lets a key make credentials of its own
+// refuses to issue or renew one then, since whoever kept the old secret would
+// outlive it. A held request keeps the answer of its first check, so there ask
+// [Authenticator.Recheck] first. It is false for a custom verifier's principal,
+// whatever that verifier saw.
+func (p Principal) PreviousSecret() bool {
+	return p.source == sourceAPIKey && p.viaPrevious
+}
+
 // IsSession reports a principal the built-in session verifier produced.
 // Keys, custom verifiers and the bypass never pass it.
 func (p Principal) IsSession() bool {

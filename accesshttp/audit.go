@@ -94,6 +94,9 @@ func (h *Handler) auditFailure(c *call, err error, e access.Error) {
 }
 
 func (h *Handler) auditRefusal(c *call, kind string, err error, e access.Error) {
+	if h.audit == nil {
+		return
+	}
 	reason := failreason.Of(err)
 	if reason == "" {
 		reason = e.Reason
@@ -105,7 +108,13 @@ func (h *Handler) auditRefusal(c *call, kind string, err error, e access.Error) 
 	if ice, ok := errors.AsType[*access.InvalidCredentialError](err); ok && method == "" {
 		method, keyID = ice.Method, ice.KeyID
 	}
-	h.emit(c, access.AuditEvent{Kind: kind, Username: c.username, Method: method, Reason: reason, UserID: principalUser(c.p), SessionID: c.p.SessionID, KeyID: keyID})
+	ev := access.AuditEvent{Kind: kind, Method: method, Reason: reason, UserID: principalUser(c.p), SessionID: c.p.SessionID, KeyID: keyID}
+	if id := failreason.User(err); id != 0 {
+		ev.Username, ev.UserID = c.username, id
+	} else {
+		ev.UnknownName = c.username != ""
+	}
+	h.emit(c, ev)
 }
 
 // auditSuccess emits a sign-in or a step-up that account committed; u,

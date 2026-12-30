@@ -76,6 +76,10 @@ type PasskeyStore interface {
 	// to any user with ErrDuplicateCredential (WebAuthn L3 §7.1 step 26).
 	CreatePasskey(ctx context.Context, cred *access.PasskeyCredential) error
 	PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error)
+	// AnyPasskey reports whether an enabled user whose own methods mode leaves
+	// working holds a passkey for the relying party rpID (rule 30). State asks
+	// it for every page before a sign-in.
+	AnyPasskey(ctx context.Context, rpID string, mode SSOMode) (bool, error)
 	UpdatePasskeyAfterLogin(ctx context.Context, userID int64, credID []byte, upd access.PasskeyLoginUpdate) error
 	RenamePasskey(ctx context.Context, ref access.PasskeyRef, name string) error
 	DeletePasskey(ctx context.Context, ref access.PasskeyRef) error

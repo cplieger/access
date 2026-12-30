@@ -4,6 +4,15 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The passkey button, and names in the log
+
+1. **An event for a refused sign-in no longer repeats a name that is nobody's.** `access.AuditEvent.Username` is an account's name or `""`, and `UserID` is now set beside it. The new `UnknownName` is true when a name was typed that no account has ([Audit](configuration.md#http-handlers)). Write both to your log.
+2. **`authState` says whether to show the passkey button.** `passkey_login` (`account.State.PasskeyLogin`) is true when a passkey works on this page and somebody who may sign in with one has one. `passkeys` stays what it was, whether one can be used or added here. A page that shows the button by `passkeys` changes to `passkey_login`.
+3. **A store of your own** gets one method, `AnyPasskey` ([rule 30](storage.md#the-contract-rules)). `accessdb` has it.
+4. **Two errors no longer repeat the value they refuse:** `webauthn.ValidateRPID`, and the `account.RulesError` for a right your app does not have. Name the value yourself where you show the error beside its field.
+5. **An app that lets an API key make credentials of its own** refuses to issue or renew one while `Principal.PreviousSecret()` is true, the overlap after a rotation (rule 3.4 of the [security standard](app-security-standard.md)).
+6. **A folder that the operator names may be a symlink** now, by rule 7.11 of the security standard: judge the folder it leads to, let nothing below lead out of it (`os.Root`), and warn when others can change where it leads.
+
 ## Groups and names that a provider gives only when asked
 
 access now asks the provider's UserInfo endpoint for the groups a rule reads and for a name, when the ID token leaves them out ([What UserInfo adds](oidc.md#what-userinfo-adds)). Authelia works without a claims policy.

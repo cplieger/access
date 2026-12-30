@@ -117,6 +117,40 @@ func TestStateTransport(t *testing.T) {
 	}
 }
 
+// TestStatePasskeyLogin: the passkey button is for a page where a passkey works,
+// once somebody in the app has one for this app's address.
+func TestStatePasskeyLogin(t *testing.T) {
+	t.Parallel()
+	plain := localClient
+	plain.Secure = false
+	for name, tc := range map[string]struct {
+		config stateConfig
+		client account.Client
+		holds  string // the relying party of the one passkey somebody has
+		mode   account.SSOMode
+		want   bool
+	}{
+		"nobody_has_one":         {config: stateConfig{setupDone: true, passkeys: true}, client: localClient},
+		"somebody_has_one":       {config: stateConfig{setupDone: true, passkeys: true}, client: localClient, holds: rpID, want: true},
+		"for_an_earlier_address": {config: stateConfig{setupDone: true, passkeys: true}, client: localClient, holds: "old.example"},
+		"dormant_under_the_mode": {config: stateConfig{setupDone: true, passkeys: true}, client: localClient, holds: rpID, mode: account.SSOOnly},
+		"over_plain_http":        {config: stateConfig{setupDone: true, passkeys: true}, client: plain, holds: rpID},
+		"passkeys_not_wired":     {config: stateConfig{setupDone: true}, client: localClient, holds: rpID},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := stateFixture(t, tc.config)
+			storeMode(t, f.mem, tc.mode)
+			if tc.holds != "" {
+				addPasskey(t, f.mem, mustUser(t, f.mem, "alice@home", userRights), tc.holds)
+			}
+			if st, err := f.svc.State(t.Context(), tc.client); err != nil || st.PasskeyLogin != tc.want {
+				t.Errorf("State = %+v, %v; want PasskeyLogin %t", st, err, tc.want)
+			}
+		})
+	}
+}
+
 // TestStateOIDCProvider_RFC8266_2_3: State names the provider by its
 // enforced oidc.Config.Name whenever single sign-on is wired and the
 // provider is built, on either transport. A plain request lists it in

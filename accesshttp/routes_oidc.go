@@ -168,6 +168,7 @@ func serveOIDCCreatePending(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
+	c.username = canonical(req.Username)
 	out, err := h.acct.CreatePendingOIDC(c.r.Context(), c.client, c.w, c.r, account.PendingAttempt(req.Attempt), req.Username)
 	if err != nil {
 		return err
