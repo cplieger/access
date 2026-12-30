@@ -26,3 +26,13 @@ func Delivering(s *Sender, deliver func(context.Context, *Server, *Message) erro
 
 // Words is l as s writes it.
 func Words(s *Sender, l *account.Letter) Message { return s.message(l) }
+
+// AboutRecipient is e as an answer to RCPT.
+func AboutRecipient(e *Error) *Error { e.recipient = true; return e }
+
+// ShortGoodbye lets a test wait less for a server that has taken a mail.
+func ShortGoodbye(d time.Duration) (restore func()) {
+	was := goodbyeWait
+	goodbyeWait = d
+	return func() { goodbyeWait = was }
+}

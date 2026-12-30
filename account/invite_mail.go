@@ -68,12 +68,17 @@ func (s *Service) SendInvite(ctx context.Context, p access.Principal, id string)
 	})
 }
 
-// mailInvite stores what give makes of a new invite and mails it. One that finds no
-// room in the Mailer is taken back.
+// mailInvite stores what give makes of a new invite and mails it, once the Mailer has
+// room for it.
 func (s *Service) mailInvite(ctx context.Context, r opRules, p access.Principal, give func(tx Tx, j *journal, rec *access.OneTimeToken) error) (IssuedToken, error) {
 	if !mailOn(&r.Rules) {
 		return IssuedToken{}, ErrMailOff
 	}
+	send, err := s.holdMail(LetterInvitation)
+	if err != nil {
+		return IssuedToken{}, err
+	}
+	defer send(nil)
 	now, giver := s.now(), p.User.ID
 	if again := s.inviteMails.share.take(giver, now); again.After(now) {
 		return IssuedToken{}, &ratelimit.RefusedError{Dimension: "invite_mail", RetryAfter: again.Sub(now)}
@@ -88,35 +93,16 @@ func (s *Service) mailInvite(ctx context.Context, r opRules, p access.Principal,
 		s.inviteMails.share.giveBack(giver, now)
 		return IssuedToken{}, err
 	}
-	s.inviteMails.set(rec.ID, InviteMailWaiting, rec.ExpiresAt)
-	err := s.mailer.Send(Letter{
+	send(&Letter{
 		Kind: LetterInvitation, To: rec.Username, Origin: r.HTTPSOrigin, Secret: plaintext, Until: rec.ExpiresAt,
-		Done: func(err error) {
-			s.inviteMails.set(rec.ID, mailStateOf(err), rec.ExpiresAt)
-		},
+		Done: s.inviteMails.begin(rec.ID, rec.ExpiresAt),
 	})
-	if err == nil {
-		return IssuedToken{ExpiresAt: rec.ExpiresAt, ID: rec.ID}, nil
-	}
-	s.inviteMails.share.giveBack(giver, now)
-	refusal := ErrMailBusy
-	if errors.Is(err, ErrMailOff) {
-		refusal = ErrMailOff
-	}
-	return IssuedToken{}, errors.Join(fmt.Errorf("%w: %w", refusal, err), s.RevokeInvite(ctx, p, rec.ID))
-}
-
-// mailStateOf is what a Letter's Done says of its mail.
-func mailStateOf(err error) InviteMail {
-	if err != nil {
-		return InviteMailFailed
-	}
-	return InviteMailSent
+	return IssuedToken{ExpiresAt: rec.ExpiresAt, ID: rec.ID}, nil
 }
 
 // inviteMails keeps, in memory, how the mail of each invite is doing.
 type inviteMails struct {
-	of    map[string]inviteMail
+	of    map[string]*inviteMail
 	share mailShare
 	mu    sync.Mutex
 }
@@ -126,13 +112,24 @@ type inviteMail struct {
 	state InviteMail
 }
 
-func (m *inviteMails) set(id string, state InviteMail, until time.Time) {
+// begin keeps that the mail of id waits, until until, and answers that mail's Done. What
+// becomes of one from before is nobody's news then.
+func (m *inviteMails) begin(id string, until time.Time) func(error) {
+	mail := &inviteMail{until, InviteMailWaiting}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.of == nil {
-		m.of = map[string]inviteMail{}
+		m.of = map[string]*inviteMail{}
 	}
-	m.of[id] = inviteMail{until, state}
+	m.of[id] = mail
+	return func(err error) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		mail.state = InviteMailSent
+		if err != nil {
+			mail.state = InviteMailFailed
+		}
+	}
 }
 
 // about is how the mail of tok is doing, empty for one that went by no mail.
@@ -155,6 +152,6 @@ func (m *inviteMails) state(id string) InviteMail {
 func (m *inviteMails) prune(now time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	maps.DeleteFunc(m.of, func(_ string, i inviteMail) bool { return !now.Before(i.until) })
+	maps.DeleteFunc(m.of, func(_ string, i *inviteMail) bool { return !now.Before(i.until) })
 	m.share.prune(now)
 }

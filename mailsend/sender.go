@@ -12,7 +12,7 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// Send's refusals of a letter.
+// Hold's refusals of a letter.
 var (
 	// ErrBusy is for want of room.
 	ErrBusy = errors.New("mailsend: too many mails wait already")
@@ -61,7 +61,7 @@ type Failure struct {
 	Since  time.Time
 	Reason Reason
 	// Off is whether nothing is sent any more until the server, the name or the
-	// password is another one, or [Sender.Retry].
+	// password is another one, or [Sender.Passed].
 	Off bool
 }
 
@@ -75,23 +75,27 @@ type Sender struct {
 	done    chan struct{}
 	stop    context.CancelFunc
 	failing Failure
-	refused Server    // the one that refused the app's sign-in
-	pause   time.Time // until when nothing goes out for that
+	against Server    // which one failing is about
+	pause   time.Time // until when nothing goes out, since it refused the app's sign-in
 	waiting []waiting
-	knocked int // how often in a row
-	mu      sync.Mutex
-	closed  bool
+	knocked int // how often in a row it did
+	// in is how many letters s has or keeps room for, the one on its way included, and
+	// asked how many of them are askedFor.
+	in, asked int
+	mu        sync.Mutex
+	closed    bool
 }
 
 // waiting is a letter that has not gone out yet.
 type waiting struct {
 	next   time.Time
+	kind   account.LetterKind // it was held for
 	letter account.Letter
 	tries  int
 }
 
-// New returns a Sender, which works until ctx ends or [Sender.Shutdown].
-func New(ctx context.Context, cfg Config) (*Sender, error) {
+// New returns a Sender, which works until [Sender.Shutdown].
+func New(cfg Config) (*Sender, error) {
 	switch {
 	case cfg.Server == nil:
 		return nil, errors.New("mailsend: nil Config.Server")
@@ -102,7 +106,7 @@ func New(ctx context.Context, cfg Config) (*Sender, error) {
 	case !validPage(cfg.Pages.Invitation) && cfg.Pages.Invitation != "":
 		return nil, errors.New("mailsend: Config.Pages.Invitation is no path with a fragment, such as /signin#invite=")
 	}
-	ctx, stop := context.WithCancel(ctx)
+	ctx, stop := context.WithCancel(context.Background())
 	s := &Sender{cfg: cfg, deliver: Deliver, wake: make(chan struct{}, 1), done: make(chan struct{}), stop: stop}
 	go s.run(ctx)
 	return s, nil
@@ -115,26 +119,54 @@ func (s *Sender) log() *slog.Logger {
 	return slog.Default()
 }
 
-// Send takes l and returns before it has gone out. It refuses it with [ErrBusy] while
-// too many wait.
-func (s *Sender) Send(l account.Letter) error {
-	if l.Kind == account.LetterInvitation && s.cfg.Pages.Invitation == "" {
-		return account.ErrNoPage
+// Hold is account.Mailer's. It refuses with [ErrBusy] while too many wait, and with
+// [ErrOff].
+func (s *Sender) Hold(k account.LetterKind) (send func(*account.Letter), err error) {
+	if k == account.LetterInvitation && s.cfg.Pages.Invitation == "" {
+		return nil, account.ErrNoPage
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	asked := func(w waiting) bool { return askedFor(w.letter.Kind) }
 	switch {
 	case s.closed:
-		return errors.New("mailsend: the sender is shut down")
-	case s.offFor(s.cfg.Server):
-		return ErrOff
-	case len(s.waiting) >= maxWaiting, askedFor(l.Kind) && count(s.waiting, asked) >= maxAsked:
-		return ErrBusy
+		return nil, errClosed
+	case s.offLocked():
+		return nil, ErrOff
+	case s.in >= maxWaiting, askedFor(k) && s.asked >= maxAsked:
+		return nil, ErrBusy
 	}
-	s.waiting = append(s.waiting, waiting{letter: l, next: s.pause})
-	s.look()
-	return nil
+	s.countLocked(k, 1)
+	var once sync.Once
+	return func(l *account.Letter) { once.Do(func() { s.take(k, l) }) }, nil
+}
+
+// take takes l into the room held for k; nil gives that back.
+func (s *Sender) take(k account.LetterKind, l *account.Letter) {
+	if l == nil {
+		s.mu.Lock()
+		s.countLocked(k, -1)
+		s.mu.Unlock()
+		return
+	}
+	w := waiting{kind: k, letter: *l}
+	s.mu.Lock()
+	closed := s.closed
+	if !closed {
+		w.next = s.pause
+		s.waiting = append(s.waiting, w)
+		s.look()
+	}
+	s.mu.Unlock()
+	if closed {
+		s.end(&w, errClosed)
+	}
+}
+
+func (s *Sender) countLocked(k account.LetterKind, n int) {
+	s.in += n
+	if askedFor(k) {
+		s.asked += n
+	}
 }
 
 // look makes run look at what waits.
@@ -149,21 +181,19 @@ func askedFor(k account.LetterKind) bool {
 	return k == account.LetterPasswordLink || k == account.LetterNoPassword || k == account.LetterInvitation
 }
 
-func count[T any](in []T, is func(T) bool) (n int) {
-	for i := range in {
-		if is(in[i]) {
-			n++
-		}
-	}
-	return n
-}
-
-// Failing answers since when the server has taken no mail and why, false while it
-// takes them. A refused recipient is no fault of the server.
+// Failing answers since when the server has taken no mail and why. It is false once the
+// server took one, while mail is off, and for another server than the one that failed. A
+// refused recipient is no fault of the server.
 func (s *Sender) Failing() (Failure, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.failing, !s.failing.Since.IsZero()
+	f := s.failing
+	now, on := s.cfg.Server()
+	f.Off = on && s.offLocked()
+	if !on || f.Since.IsZero() || !f.Off && !now.same(&s.against) {
+		return Failure{}, false
+	}
+	return f, true
 }
 
 // Off reports whether nothing is sent, since the server has refused the app's sign-in
@@ -171,41 +201,49 @@ func (s *Sender) Failing() (Failure, bool) {
 func (s *Sender) Off() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.offFor(s.cfg.Server)
+	return s.offLocked()
 }
 
-// Retry lets mails go out again, such as after a test that passed.
-func (s *Sender) Retry() {
+// Passed tells s that a test of server went out. Where that is the server in use, nothing
+// is wrong with it any more, and what waits goes out.
+func (s *Sender) Passed(server *Server) {
 	s.mu.Lock()
-	s.forget()
-	s.mu.Unlock()
-	s.look()
+	defer s.mu.Unlock()
+	if now, on := s.cfg.Server(); on && now.same(server) {
+		s.failing = Failure{}
+		s.forgetLocked()
+	}
 }
 
-// offFor is Off, and forgets the refusals once the server is another one. s.mu is held.
-func (s *Sender) offFor(server func() (Server, bool)) bool {
+// offLocked is Off, and forgets the refusals once the server is another one.
+func (s *Sender) offLocked() bool {
 	if s.knocked == 0 {
 		return false
 	}
-	if now, on := server(); on && !now.signsInAs(&s.refused) {
-		s.forget()
+	if now, on := s.cfg.Server(); on && !now.signsInAs(&s.against) {
+		s.forgetLocked()
 	}
 	return s.knocked > len(knocks)
 }
 
-func (s *Sender) forget() {
-	s.knocked, s.pause, s.refused = 0, time.Time{}, Server{}
-	s.failing.Off = false
+func (s *Sender) forgetLocked() {
+	s.knocked, s.pause = 0, time.Time{}
 	for i := range s.waiting { // those that waited for the pause alone
 		if s.waiting[i].tries == 0 {
 			s.waiting[i].next = time.Time{}
 		}
 	}
+	s.look()
 }
 
 // signsInAs reports whether s is the same account at the same server as o.
 func (s *Server) signsInAs(o *Server) bool {
 	return s.Host == o.Host && s.Port == o.Port && s.Encryption == o.Encryption && s.Username == o.Username && s.Password.Reveal() == o.Password.Reveal()
+}
+
+// same reports whether a mail through s goes as one through o does.
+func (s *Server) same(o *Server) bool {
+	return s.signsInAs(o) && s.From == o.From && s.Authority == o.Authority
 }
 
 // Shutdown ends the mail that is on its way, drops those that wait, and returns when
@@ -225,10 +263,10 @@ func (s *Sender) Shutdown(ctx context.Context) error {
 
 func (s *Sender) run(ctx context.Context) {
 	defer close(s.done)
-	for {
+	for ctx.Err() == nil {
 		w, wait, some := s.due()
 		if some && wait <= 0 {
-			s.try(ctx, w)
+			s.try(ctx, &w)
 			continue
 		}
 		var again <-chan time.Time
@@ -245,9 +283,13 @@ func (s *Sender) run(ctx context.Context) {
 		if t != nil {
 			t.Stop()
 		}
-		if ctx.Err() != nil {
-			return
-		}
+	}
+	s.mu.Lock()
+	rest := s.waiting
+	s.waiting = nil
+	s.mu.Unlock()
+	for i := range rest {
+		s.end(&rest[i], errClosed)
 	}
 }
 
@@ -273,34 +315,39 @@ func (s *Sender) due() (w waiting, wait time.Duration, some bool) {
 }
 
 var (
-	errOff  = errors.New("mailsend: mail is switched off")
-	errLate = errors.New("mailsend: what the mail holds has ended")
+	errOff    = errors.New("mailsend: mail is switched off")
+	errLate   = errors.New("mailsend: what the mail holds has ended")
+	errClosed = errors.New("mailsend: the sender is shut down")
 )
 
 // try sends w's letter, or lets it wait for another try where that can help.
-func (s *Sender) try(ctx context.Context, w waiting) {
+func (s *Sender) try(ctx context.Context, w *waiting) {
 	l := &w.letter
 	server, on := s.cfg.Server()
 	switch {
 	case !on:
-		s.end(l, errOff)
+		s.end(w, errOff)
 		return
 	case !l.Until.IsZero() && !time.Now().Before(l.Until):
-		s.end(l, errLate)
+		s.end(w, errLate)
 		return
 	}
 	m := s.message(l)
 	tryCtx, cancel := context.WithTimeout(ctx, tryTime)
 	err := s.deliver(tryCtx, &server, &m)
 	cancel()
-	if ctx.Err() != nil {
-		return // shut down: a restart forgets what waits
-	}
-	failed, _ := errors.AsType[*Error](err)
-	if err == nil || failed == nil {
-		s.mark(err)
-		s.end(l, err)
+	if err == nil {
+		s.took()
+		s.end(w, nil)
 		return
+	}
+	if ctx.Err() != nil {
+		s.end(w, errClosed)
+		return
+	}
+	failed, is := errors.AsType[*Error](err)
+	if !is {
+		failed = &Error{Reason: ReasonFailed, Err: err}
 	}
 	if failed.Reason == ReasonSignInRefused {
 		s.knock(ctx, w, &server, failed)
@@ -314,47 +361,44 @@ func (s *Sender) try(ctx context.Context, w waiting) {
 	s.log().WarnContext(ctx, "access.mail.failed", "kind", l.Kind, "reason", failed.Reason, "reply", failed.Reply, "tries", w.tries+1, "again", again)
 	if again {
 		s.mu.Lock()
-		s.waiting = append(s.waiting, waiting{letter: *l, tries: w.tries + 1, next: next})
+		s.waiting = append(s.waiting, waiting{kind: w.kind, letter: *l, tries: w.tries + 1, next: next})
 		s.mu.Unlock()
 		return
 	}
-	if failed.Reason != ReasonRecipientRefused {
-		s.mark(err)
+	if !failed.ofRecipient() {
+		s.fail(&server, failed.Reason)
 	}
-	s.end(l, err)
+	s.end(w, failed)
 }
 
-// mark keeps whether the server takes mails: err is nil once it took one.
-func (s *Sender) mark(err error) {
+// took keeps that the server takes mails.
+func (s *Sender) took() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err == nil {
-		s.failing = Failure{}
-		s.forget()
-		return
-	}
-	reason := ReasonFailed
-	if e, ok := errors.AsType[*Error](err); ok {
-		reason = e.Reason
-	}
-	if s.failing.Since.IsZero() {
+	s.failing = Failure{}
+	s.forgetLocked()
+}
+
+// fail keeps that server takes no mail, for reason.
+func (s *Sender) fail(server *Server, reason Reason) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.failing.Since.IsZero() || !server.same(&s.against) {
 		s.failing.Since = time.Now()
 	}
-	s.failing.Reason = reason
+	s.failing.Reason, s.against = reason, *server
 }
 
 // knock makes every mail wait once server has refused the app's sign-in, and ends them
 // all the third time.
-func (s *Sender) knock(ctx context.Context, w waiting, server *Server, failed *Error) {
-	s.mark(failed)
+func (s *Sender) knock(ctx context.Context, w *waiting, server *Server, failed *Error) {
+	s.fail(server, failed.Reason)
 	s.mu.Lock()
 	s.knocked++
-	s.refused = *server
-	s.waiting = append(s.waiting, w)
+	s.waiting = append(s.waiting, *w)
 	off := s.knocked > len(knocks)
 	var ends []waiting
 	if off {
-		s.failing.Off = true
 		ends, s.waiting = s.waiting, nil
 	} else {
 		s.pause = time.Now().Add(knocks[s.knocked-1])
@@ -371,17 +415,21 @@ func (s *Sender) knock(ctx context.Context, w waiting, server *Server, failed *E
 	}
 	s.log().ErrorContext(ctx, "access.mail.sign_in_refused", "reply", failed.Reply, "off", off, "detail", detail)
 	for i := range ends {
-		s.end(&ends[i].letter, failed)
+		s.end(&ends[i], failed)
 	}
 }
 
-// end tells whoever sent l how it went.
-func (s *Sender) end(l *account.Letter, err error) {
-	switch {
+// end gives w's room back and tells whoever sent it how it went.
+func (s *Sender) end(w *waiting, err error) {
+	s.mu.Lock()
+	s.countLocked(w.kind, -1)
+	s.mu.Unlock()
+	l := &w.letter
+	switch why := dropped(err); {
 	case err == nil:
 		s.log().Info("access.mail.sent", "kind", l.Kind)
-	case errors.Is(err, errOff), errors.Is(err, errLate):
-		s.log().Warn("access.mail.dropped", "kind", l.Kind, "detail", dropped(err))
+	case why != "":
+		s.log().Warn("access.mail.dropped", "kind", l.Kind, "detail", why)
 	}
 	if l.Done == nil {
 		return
@@ -394,9 +442,15 @@ func (s *Sender) end(l *account.Letter, err error) {
 	l.Done(err)
 }
 
+// dropped says why a mail ended without a server's word on it, empty for any other.
 func dropped(err error) string {
-	if errors.Is(err, errOff) {
+	switch {
+	case errors.Is(err, errOff):
 		return "mail was switched off before it went out"
+	case errors.Is(err, errLate):
+		return "what it holds had ended before a server took it"
+	case errors.Is(err, errClosed):
+		return "the app stopped before it went out"
 	}
-	return "what it holds had ended before a server took it"
+	return ""
 }

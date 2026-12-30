@@ -1,13 +1,16 @@
 package signin
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/url"
 	"reflect"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accessdb"
@@ -42,7 +45,19 @@ type Mail struct {
 
 // MailSecrets are the secrets of the section "mail".
 type MailSecrets struct {
-	Password httpwire.Secret `json:"password"`
+	Password MailPassword `json:"password"`
+}
+
+// MailPassword is the password of a mail server: one line, since a line break ends a
+// command there.
+type MailPassword struct{ httpwire.Secret }
+
+// UnmarshalText reads the text of a request.
+func (p *MailPassword) UnmarshalText(b []byte) error {
+	if bytes.ContainsFunc(b, unicode.IsControl) {
+		return errors.New("signin: a control character in the mail password")
+	}
+	return p.Secret.UnmarshalText(b)
 }
 
 // MailHost is the name or the number of a mail server.
@@ -162,6 +177,7 @@ func (calls) mailRule(_ context.Context, _ sqlitestore.Queryer, f *settingsapi.F
 
 // mailer is what the section "mail" makes of an app: its Sender and its tests.
 type mailer struct {
+	given   atomic.Bool // the app has asked for the Sender
 	sender  *mailsend.Sender
 	section *settings.Section[Mail]
 	tests   []time.Time // of the last hour
@@ -174,6 +190,7 @@ func (s *Set) Mailer() account.Mailer {
 	if s.mail == nil {
 		return nil
 	}
+	s.mail.given.Store(true)
 	return s.mail.sender
 }
 
@@ -289,6 +306,8 @@ func mailHelp(r mailsend.Reason) string {
 		return "The server offers no way to sign in that the app knows. Leave the name empty if it asks for none."
 	case mailsend.ReasonSignInRefused:
 		return "The server refuses this name and password. Many providers ask for an app password."
+	case mailsend.ReasonRelayRefused:
+		return "The server sends no mail for this app. Type the name and the password it gave you, or let it know the app's address in the network."
 	case mailsend.ReasonSenderRefused:
 		return "The server does not let the app send from this address. It usually has to be the one the app signs in with."
 	case mailsend.ReasonRecipientRefused:
@@ -334,7 +353,7 @@ func (c calls) test(ctx context.Context, in *MailTest) (MailTested, error) {
 		}
 		v := in.Value
 		v.Enabled = true // what a test needs is what mail needs
-		change := map[string]settings.SecretChange{secretPassword: settings.Replace(in.Secrets.Password.Secret)}
+		change := map[string]settings.SecretChange{secretPassword: settings.Replace(in.Secrets.Password.Secret.Secret)}
 		_, secrets, tryErr := m.section.Try(ctx, tx, settings.Input[Mail]{Value: v, Secrets: change})
 		if tryErr != nil {
 			return tryErr
@@ -366,7 +385,7 @@ func (c calls) test(ctx context.Context, in *MailTest) (MailTested, error) {
 	out := tested(mailsend.Try(ctx, &server, c.set.cfg.Title, string(in.To)))
 	c.set.log().InfoContext(ctx, "access.mail.tested", "host", server.Host, "port", server.Port, "outcome", out.Outcome, "reply", out.Reply)
 	if out.Outcome == mailSent {
-		m.sender.Retry()
+		m.sender.Passed(&server)
 	}
 	return out, nil
 }

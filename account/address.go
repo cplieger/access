@@ -88,12 +88,18 @@ func (s *Service) BeginAddress(ctx context.Context, c Client, p access.Principal
 
 // sendDigits sends new digits for p's user, who has the address from, to address.
 func (s *Service) sendDigits(r *Rules, p access.Principal, from, address string) (*AddressWaiting, error) {
+	send, err := s.holdMail(LetterAddressCode)
+	if err != nil { // the digits from before still work
+		return nil, err
+	}
+	defer send(nil)
 	now, userID := s.now(), p.User.ID
 	if again := s.digits.share.take(userID, now); again.After(now) {
 		return nil, &ratelimit.RefusedError{Dimension: "address_mail", RetryAfter: again.Sub(now)}
 	}
 	d := &digitsFor{code: newDigits(), session: p.SessionID, from: from, view: AddressWaiting{Address: address, EndsAt: now.Add(digitsLive), AgainAt: s.digits.share.next(userID, now), TriesLeft: digitsTries}}
-	err := s.mailer.Send(Letter{
+	s.digits.put(userID, d)
+	send(&Letter{
 		Kind: LetterAddressCode, To: address, Origin: r.HTTPSOrigin, Secret: d.code, Until: d.view.EndsAt,
 		Done: func(err error) {
 			if err != nil {
@@ -102,11 +108,6 @@ func (s *Service) sendDigits(r *Rules, p access.Principal, from, address string)
 			}
 		},
 	})
-	if err != nil { // the digits from before still work
-		s.digits.share.giveBack(userID, now)
-		return nil, fmt.Errorf("%w: %w", ErrMailBusy, err)
-	}
-	s.digits.put(userID, d)
 	return s.digits.waiting(userID, p.SessionID, now), nil
 }
 
@@ -172,6 +173,7 @@ func (s *Service) setAddressIn(ctx context.Context, tx Tx, j *journal, u *access
 	}
 	if former != address {
 		j.renames(u)
+		u.RecoveryGeneration++ // no link to an address from before works again
 	}
 	now := s.now()
 	u.Username, u.ConfirmedAt, u.UpdatedAt = address, confirmed, now

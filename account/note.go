@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/errclass"
 )
 
 // notesAnHour is how many notes one person gets, and one more that says so.
@@ -109,8 +110,8 @@ func (j *journal) renames(u *access.User) {
 	}
 }
 
-// sendNotes hands over the notes of a change that is stored, while mail is on. The Mailer
-// says in the log what becomes of them.
+// sendNotes hands over the notes of a change that is stored, while mail is on. The log
+// says what becomes of them, here or in the Mailer.
 func (s *Service) sendNotes(notes []note) {
 	if len(notes) == 0 {
 		return
@@ -121,14 +122,20 @@ func (s *Service) sendNotes(notes []note) {
 	}
 	now := s.now()
 	for i := range notes {
-		id, l := notes[i].userID, notes[i].letter
+		id, l := notes[i].userID, &notes[i].letter
+		send, err := s.holdMail(l.Kind)
+		if err != nil {
+			s.askWarn.On(s.logger()).Warn("access.mail.note_refused", "user_id", id, "kind", l.Change, "error_type", errclass.Of(err))
+			continue
+		}
 		if s.notes.take(id, now).After(now) {
+			send(nil)
 			continue
 		}
 		if s.notes.next(id, now).After(now) { // that was the last one
 			l.Kind, l.Change, l.By, l.Browser = LetterMore, "", "", ""
 		}
 		l.Origin = r.HTTPSOrigin
-		_ = s.mailer.Send(l)
+		send(l)
 	}
 }

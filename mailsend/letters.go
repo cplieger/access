@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/core/textsafe"
 )
 
 // validPage reports whether p is a local path with a fragment that a secret follows.
@@ -28,6 +29,15 @@ func (s *Sender) message(l *account.Letter) Message {
 	switch l.Kind {
 	case account.LetterPasswordLink:
 		m.Subject = "A new password for " + app
+		if l.By == account.ByAdmin {
+			m.Text = lines(
+				"An admin opened a new way into your account at "+at+". Open this link and press Continue, and choose a new password or passkey:",
+				l.Origin+s.cfg.Pages.Password+l.Secret.Reveal(),
+				"The link works once, until "+until+".",
+				"Your old password works no more, and every sign-in has ended. If you did not ask for this, ask whoever runs "+app+".",
+			)
+			break
+		}
 		m.Text = lines(
 			"Somebody asked for a new password for your account at "+at+". If that was you, open this link and press Continue:",
 			l.Origin+s.cfg.Pages.Password+l.Secret.Reveal(),
@@ -90,7 +100,7 @@ func by(l *account.Letter) string {
 	if l.Browser == "" {
 		return ""
 	}
-	return ", from a browser that calls itself " + oneShortLine(l.Browser)
+	return ", from a browser that calls itself " + textsafe.SanitizeSingleLineBounded(l.Browser, maxSaid)
 }
 
 // changes says what happened, for each kind of docs/totp.md "Notifications".

@@ -101,6 +101,58 @@ func TestALostPhone(t *testing.T) {
 	}
 }
 
+// TestALostPhoneWithARecoveryCodeLeft: the admin took the authenticator app alone, so the
+// way back asks for the code, by mail and by a temporary password, also while nobody has
+// to have a second factor. Whoever has only the mailbox gets no further.
+func TestALostPhoneWithARecoveryCodeLeft(t *testing.T) {
+	t.Parallel()
+	for name, r := range map[string]account.Rules{"by_mail": linkRules(), "by_a_temporary_password": {HTTPSOrigin: testHTTPSOrigin}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newLinkWorld(t, r)
+			sealTOTP(t, w.mem, w.sealer, w.alice)
+			storeKnownRecoveryCode(t, w.sfFixture, w.alice)
+			back, err := w.lose(t, account.Lost{TOTP: true})
+			if err != nil {
+				t.Fatalf("RemoveFactors = %v", err)
+			}
+			var p *account.Pending
+			if back.Mail != "" {
+				p = w.open(t, w.linkIn(t), account.NextSecondFactor, access.MethodRecoveryCode)
+			} else {
+				out, err := w.step1(t.Context(), localClient, "alice@home", back.Temporary.Password.Reveal())
+				p = pending(t, out, err, account.NextSecondFactor, access.MethodRecoveryCode)
+			}
+			out, err := w.svc.SignInWithRecoveryCode(t.Context(), localClient, p.Ticket, knownRecoveryCode)
+			pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
+		})
+	}
+}
+
+// TestTheWayBackNeedsRoom: where the mail that opens the way back finds no room, nothing
+// is taken away, and the admin tries again. Mail that an owner switched off a moment ago
+// is no way back: then it is a temporary password.
+func TestTheWayBackNeedsRoom(t *testing.T) {
+	t.Parallel()
+	w := newLinkWorld(t, linkRules())
+	sealTOTP(t, w.mem, w.sealer, w.alice)
+	w.post.refuse = errors.New("full")
+	if back, err := w.lose(t, account.Lost{TOTP: true}); !errors.Is(err, account.ErrMailBusy) {
+		t.Fatalf("with no room = %+v, %v; want ErrMailBusy", back, err)
+	}
+	if _, found := totpRecord(t, w.mem, w.alice.ID); !found {
+		t.Error("the authenticator app is gone, and nothing opens the way back")
+	}
+	if _, err := w.step1(t.Context(), clientAt(70), "alice@home", goodPassword); err != nil {
+		t.Errorf("her password = %v, want it untouched", err)
+	}
+	w.post.refuse = nil
+	w.post.onHold = func() { w.set(account.Rules{HTTPSOrigin: testHTTPSOrigin}) }
+	if back, err := w.lose(t, account.Lost{TOTP: true}); err != nil || back.Mail != "" || back.Temporary.Password.IsZero() {
+		t.Errorf("with mail switched off meanwhile = %+v, %v; want a temporary password", back, err)
+	}
+}
+
 // TestALostPasskey: whoever had a passkey alone gets a link and never a temporary
 // password, and the list says who has no way in until they have used it.
 func TestALostPasskey(t *testing.T) {
@@ -139,7 +191,8 @@ func TestALostPasskey(t *testing.T) {
 	if back, err = w.lose(t, account.Lost{Passkeys: []int64{keys[1].ID}}); err != nil || back.Mail == "" {
 		t.Fatalf("the last one = %+v, %v; want a mail", back, err)
 	}
-	first := w.linkIn(t)
+	dead := w.linkLetter(t)
+	first := dead.Secret
 	row := func() account.ListedUser {
 		t.Helper()
 		all, err := w.svc.Users(t.Context(), w.giver(t))
@@ -161,6 +214,10 @@ func TestALostPasskey(t *testing.T) {
 	if back, err = w.lose(t, account.Lost{}); err != nil || back.Mail == "" {
 		t.Fatalf("once more = %+v, %v; want a mail", back, err)
 	}
+	dead.Done(errors.New("never came"))
+	if got := row(); got.LinkMail != account.InviteMailWaiting {
+		t.Errorf("once the mail from before failed the list says %q, want how the one that counts is doing", got.LinkMail)
+	}
 	second := w.linkIn(t)
 	w.requireOver(t, "after another one", first)
 	ticket := w.open(t, second, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
@@ -172,17 +229,19 @@ func TestALostPasskey(t *testing.T) {
 	}
 }
 
-// linkIn is the link among the letters since the last look.
-func (w *linkWorld) linkIn(t *testing.T) access.Secret {
+// linkLetter is the letter with a link among those since the last look.
+func (w *linkWorld) linkLetter(t *testing.T) account.Letter {
 	t.Helper()
 	for _, l := range w.notes(t) {
 		if l.Kind == account.LetterPasswordLink {
-			return l.Secret
+			return l
 		}
 	}
 	t.Fatal("no link was sent")
-	return access.Secret{}
+	return account.Letter{}
 }
+
+func (w *linkWorld) linkIn(t *testing.T) access.Secret { return w.linkLetter(t).Secret }
 
 // TestWhoTakesFactorsAway: the refusals of a temporary password, since either lets the
 // admin into the account.

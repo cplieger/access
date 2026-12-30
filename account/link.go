@@ -78,13 +78,28 @@ func (s *Service) sendLink(ctx context.Context, canonical string) {
 		}
 	}()
 	now := s.now()
+	// A stranger can ask for many names, and most requests end here, without a write.
+	userID, err := read(ctx, s, func(tx Tx) (int64, error) { return s.linkWorthIn(ctx, tx, canonical, now) })
+	if err != nil {
+		s.askWarn.On(s.logger()).WarnContext(ctx, "access.mail.link_failed", "error_type", errclass.Of(err))
+		return
+	}
+	if userID == 0 {
+		return
+	}
+	send, err := s.holdMail(LetterPasswordLink)
+	if err != nil {
+		s.askWarn.On(s.logger()).WarnContext(ctx, "access.mail.link_refused", "user_id", userID, "error_type", errclass.Of(err))
+		return
+	}
+	defer send(nil)
 	letter, userID, err := s.linkLetter(ctx, canonical, now)
-	switch {
-	case err != nil:
+	if err != nil {
 		s.links.giveBack(userID, now)
 		s.askWarn.On(s.logger()).WarnContext(ctx, "access.mail.link_failed", "error_type", errclass.Of(err))
 		return
-	case letter == nil:
+	}
+	if letter == nil {
 		return
 	}
 	letter.Done = func(err error) {
@@ -92,10 +107,7 @@ func (s *Service) sendLink(ctx context.Context, canonical string) {
 			s.links.giveBack(userID, now) // a mail that never came does not count
 		}
 	}
-	if err := s.mailer.Send(*letter); err != nil {
-		s.links.giveBack(userID, now)
-		s.askWarn.On(s.logger()).WarnContext(ctx, "access.mail.link_refused", "user_id", userID, "error_type", errclass.Of(err))
-	}
+	send(letter)
 }
 
 // linkLetter is the letter for canonical and whose share it is taken from; nil for a
@@ -124,6 +136,22 @@ func (s *Service) linkLetter(ctx context.Context, canonical string, now time.Tim
 		return err
 	})
 	return letter, userID, err
+}
+
+// linkWorthIn answers who canonical is, where they get a mail at now, else 0.
+func (s *Service) linkWorthIn(ctx context.Context, tx Tx, canonical string, now time.Time) (int64, error) {
+	r, err := s.loadRulesIn(ctx, tx)
+	if err != nil {
+		return 0, err
+	}
+	u, found, err := userByName(ctx, tx, canonical)
+	if err != nil || !found || s.links.next(u.ID, now).After(now) {
+		return 0, err
+	}
+	if helps, err := linkHelps(ctx, tx, &r.Rules, u); err != nil || !helps {
+		return 0, err
+	}
+	return u.ID, nil
 }
 
 // linkFor is the letter for u, who asks for a new password, with its link to origin

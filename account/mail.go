@@ -1,15 +1,20 @@
 package account
 
 import (
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/cplieger/access"
 )
 
-// Mailer sends the mails of the sign-in; package mailsend has one. Send returns at
-// once, before the mail has gone out, and refuses only for want of room.
+// Mailer sends the mails of the sign-in; package mailsend has one.
 type Mailer interface {
-	Send(l Letter) error
+	// Hold keeps room for one letter of the kind k, or refuses, so that nothing is
+	// stored that depends on a mail nobody takes. send hands the letter over and returns
+	// at once, before it has gone out; with nil it gives the room back. Its first call
+	// counts alone. A Mailer that has no page for the letter's link answers [ErrNoPage].
+	Hold(k LetterKind) (send func(*Letter), err error)
 }
 
 // LetterKind is what a Letter is for.
@@ -38,12 +43,24 @@ type Letter struct {
 	Origin string
 	// Secret is what a link carries, or the digits of a LetterAddressCode.
 	Secret access.Secret
-	// Change is what a LetterChange is about, Browser what the browser it was made in
-	// says of itself, and By who made it, as Activity says it.
+	// Change is what a LetterChange is about, and Browser what the browser it was made
+	// in says of itself.
 	Change  EventKind
 	Browser string
-	By      ActivityBy
+	// By is who made the change, as Activity says it. In a LetterPasswordLink it is
+	// ByAdmin where an admin opened the way back and the old password is gone, and empty
+	// where somebody asked for the link.
+	By ActivityBy
 	// Done, when set, is called once: with nil when a server took the mail, else with
 	// why it never will. It must not block.
 	Done func(error)
+}
+
+// holdMail is Hold of the app's Mailer, refused as ErrMailOff or ErrMailBusy.
+func (s *Service) holdMail(k LetterKind) (send func(*Letter), err error) {
+	send, err = s.mailer.Hold(k)
+	if err != nil && !errors.Is(err, ErrMailOff) {
+		err = fmt.Errorf("%w: %w", ErrMailBusy, err)
+	}
+	return send, err
 }

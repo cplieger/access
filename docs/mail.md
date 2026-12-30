@@ -6,7 +6,7 @@ access sends only what signing in needs. Mails about your app's own work are not
 
 ## Set it up
 
-An app with [the settings of the sign-in](signin-settings.md) names its page for the link in `signin.Config.Pages`, and has the rest from there: an owner sets the server up on the page ([The mail server](signin-settings.md#the-mail-server)).
+An app with [the settings of the sign-in](signin-settings.md) names its page for the link in `signin.Config.Pages`, gives `set.Mailer()` to `account.Config.Mailer`, and calls `set.Shutdown` when it stops. An owner sets the server up on the page then ([The mail server](signin-settings.md#the-mail-server)).
 
 An app without them does it by hand:
 
@@ -17,7 +17,9 @@ An app without them does it by hand:
 
 `Rules.Mail` without a `Mailer` is an invalid `Rules` value.
 
-A mail that a server does not take is tried again after 1, 5 and 15 minutes. After a refused sign-in at the mail server the next try is after 5 minutes, then after 30, and then sending is off until somebody changes the server's settings or `Sender.Retry` is called. `Sender.Failing` says since when nothing went out and why, for a warning to an admin.
+A mail is tried again after 1, 5 and 15 minutes where that can help: nobody answers, or the server asks to come back later. What it refuses for good, such as an address it does not have, ends at once. After a refused sign-in at the mail server the next try is after 5 minutes, then after 30, and then sending is off until somebody changes the server's settings, or a test of them passes and you call `Sender.Passed`. `Sender.Failing` says since when nothing went out and why, for a warning to an admin.
+
+A sender of your own implements `account.Mailer`. `Hold` keeps room for one letter before anything is stored, so nobody loses their way in to a mail that never goes out.
 
 ## The address
 
@@ -39,7 +41,7 @@ An admin can still correct a name with `authAdminUserUpdate`. The person confirm
 
 `state().password_link` says when the sign-in page can offer it.
 
-1. The person types their address, and the page calls `passwordForgot` (`authPasswordForgot`). The answer is `202` for every address, before anything is looked up. Say that a link is on its way if this account can get mail.
+1. The person types their address, and the page calls `passwordForgot` (`authPasswordForgot`). The answer is `202` for every mail address, before anything is looked up. Say that a link is on its way if this account can get mail. A browser that asks again and again gets `429`, which says nothing about an account either.
 2. The mail brings a link to your page, with the secret behind the `#`. Take it out of the address bar, and load nothing from elsewhere on that page. Call `loginLink` (`authLoginLink`) only when the person presses a button, since mail scanners open links.
 3. The answer is a pending sign-in with `by_link`. Whoever has a second factor passes it first, by the calls of every other sign-in.
 4. The step `set_credential` takes the new password (`loginSetPassword`) or a passkey (`loginSetPasskeyBegin` and `loginSetPasskeyFinish`). `by_link.username` belongs beside the field, so that a password manager saves the right name.
@@ -67,9 +69,9 @@ A link is good for 24 hours and gives one new password. Until then the person ma
 - an account that is switched off, or that the identity provider takes over
 - mail that is switched off
 
-The last step asks all of it again in its own write.
+The last step asks all of it again in its own write. A link opened shortly before its 24 hours are over leaves the usual ten minutes for each step.
 
-The admin's [button for a lost phone](totp.md#a-lost-phone) sends the same link.
+The admin's [button for a lost phone](totp.md#a-lost-phone) sends such a link too. That mail says that an admin opened the way back, and that the old password is gone.
 
 ## An invitation
 
@@ -77,7 +79,7 @@ With `deliver: "mail"`, `adminInvite` (`authAdminInvite`) sends the invitation t
 
 The app needs a page for the link, in `Pages.Invitation` of the `mailsend.Sender`. It takes the secret from behind the `#` like the page for a new password. Without that page an invitation by mail is refused with `mail_off`.
 
-In the list (`adminTokens`), `mail` says how the mail is doing: `waiting`, `sent`, `failed`, or `unknown` for one from before the app was last started. `adminSendInvite` (`authAdminInviteSend`) sends it once more. A new invitation takes the place of the old one then, for as long as that one was given, and the link from before ends.
+In the list (`adminTokens`), `mail` says how the mail is doing: `waiting`, `sent`, `failed`, or `unknown` for one from before the app was last started. `adminSendInvite` (`authAdminInviteSend`) sends it once more. A new invitation takes the place of the old one then, for as long as that one was given, and the link from before ends. When the app has no room for the mail (`mail_busy`), the old invitation stays as it is.
 
 Somebody gives at most 50 invitations by mail an hour, those of their API keys included.
 

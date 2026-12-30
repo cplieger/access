@@ -2,6 +2,7 @@ package signin_test
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/cplieger/access/accesswire/signin"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/mailsend"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // relay is a mail server at home, which takes mail in clear and asks for no name.
@@ -183,6 +186,7 @@ func TestTheMailServerIsRefused(t *testing.T) {
 		"a_password_in_clear":     {change: map[string]any{"encryption": "none"}, password: "secret-1", want: "value.encryption:" + string(signin.CodeMailInClear)},
 		"no_certificate":          {change: map[string]any{"certificate": "hello"}, password: "secret-1", want: "value.certificate:pattern"},
 		"a_name_with_no_password": {want: "secrets.password:" + string(signin.CodeMailNoPassword)},
+		"a_password_of_two_lines": {password: "secret-1\n", want: "secrets.password:malformed"},
 		"another_encryption":      {change: map[string]any{"encryption": "ssl"}, password: "secret-1", want: "value.encryption:enum"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -269,6 +273,10 @@ func TestATestMail(t *testing.T) {
 			t.Errorf("a fault at %s = %d %s, want it named", field, got.code, got.raw)
 		}
 	}
+	two := w.sendBody(t, "owner", at(home), http.MethodPost, "/mail/test", "", asJSON(t, map[string]any{"value": with(atHome(r.port()), map[string]any{"encryption": "tls", "username": "notes"}), "to": "owner@example.org", "secrets": map[string]any{"password": "secret-1\n"}}))
+	if two.code != http.StatusBadRequest || !strings.Contains(two.raw, "secrets.password") || strings.Contains(two.raw, "secret-1") {
+		t.Errorf("a password of two lines = %d %s, want it refused at its field", two.code, two.raw)
+	}
 	for range 7 {
 		outcome(w.testMail(t, "owner", atHome(gone), "owner@example.org"))
 	}
@@ -300,6 +308,21 @@ func TestAMailServerThatFails(t *testing.T) {
 	c := w.set.Conditions()[0]
 	if why, _ := c.Facts.Text("reason"); c.Code != "mail_failing" || why != "encryption_mismatch" {
 		t.Errorf("the condition = %+v for %q, want mail_failing for encryption_mismatch", c, why)
+	}
+}
+
+// TestAnAppThatForgetsTheMailer does not start: an owner who switched mail on would leave
+// rules that nobody can sign in under.
+func TestAnAppThatForgetsTheMailer(t *testing.T) {
+	w := newWorld(t)
+	set := must(signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings", Sealer: sealed.New([32]byte{9}), Pages: mailsend.Pages{Password: "/signin#link="}}))
+	t.Cleanup(func() { _ = set.Shutdown(context.Background()) })
+	if _, err := set.Adapter(w.accounts); err == nil || !strings.Contains(err.Error(), "Mailer") {
+		t.Errorf("Adapter = %v, want it to name what is missing", err)
+	}
+	_ = set.Mailer()
+	if _, err := set.Adapter(w.accounts); err != nil {
+		t.Errorf("with it Adapter = %v", err)
 	}
 }
 

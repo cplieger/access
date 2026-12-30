@@ -21,24 +21,26 @@ import (
 type office struct {
 	*mailsend.Sender
 	logs     *capture.Recorder
+	use      func() (mailsend.Server, bool) // Config.Server
 	answer   func(to string, try int) error
 	tries    map[string]int
 	sent     []string
 	mu       sync.Mutex
 	off      bool
 	password string
+	from     string
 }
 
 func open(t *testing.T) *office {
 	t.Helper()
 	logger, logs := capture.New()
 	o := &office{logs: logs, tries: map[string]int{}}
-	server := func() (mailsend.Server, bool) {
+	o.use = func() (mailsend.Server, bool) {
 		o.mu.Lock()
 		defer o.mu.Unlock()
-		return mailsend.Server{Host: "mail.example.org", Username: "notes", Password: access.NewSecret(o.password)}, !o.off
+		return mailsend.Server{Host: "mail.example.org", Username: "notes", Password: access.NewSecret(o.password), From: o.from}, !o.off
 	}
-	s, err := mailsend.New(t.Context(), mailsend.Config{Server: server, App: "Notes", Pages: mailsend.Pages{Password: "/signin#link=", Invitation: "/signin#invite="}, Logger: logger})
+	s, err := mailsend.New(mailsend.Config{Server: o.use, App: "Notes", Pages: mailsend.Pages{Password: "/signin#link=", Invitation: "/signin#invite="}, Logger: logger})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,6 +63,18 @@ func open(t *testing.T) *office {
 		}
 	})
 	return o
+}
+
+// server is the one in use.
+func (o *office) server() *mailsend.Server { s, _ := o.use(); return &s }
+
+// send hands l over as account does.
+func (o *office) send(l account.Letter) error {
+	send, err := o.Hold(l.Kind)
+	if err == nil {
+		send(&l)
+	}
+	return err
 }
 
 func (o *office) went() []string { o.mu.Lock(); defer o.mu.Unlock(); return slices.Clone(o.sent) }
@@ -92,7 +106,7 @@ func TestAMailIsTriedAgain(t *testing.T) {
 			if until != 0 {
 				l.Until = time.Now().Add(until)
 			}
-			if err := o.Send(l); err != nil {
+			if err := o.send(l); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -140,23 +154,50 @@ func TestFailing(t *testing.T) {
 		o.answer = func(string, int) error { return next }
 		one := func() {
 			t.Helper()
-			if err := o.Send(account.Letter{Kind: account.LetterChange, To: "ben@example.org"}); err != nil {
+			if err := o.send(account.Letter{Kind: account.LetterChange, To: "ben@example.org"}); err != nil {
 				t.Fatal(err)
 			}
+			time.Sleep(time.Hour) // and every other try
 			synctest.Wait()
 		}
 		one()
 		if _, failing := o.Failing(); failing {
 			t.Error("a refused recipient counts against the server")
 		}
+		o.locked(func() { next = mailsend.AboutRecipient(&mailsend.Error{Reason: mailsend.ReasonTryLater}) })
+		one()
+		if _, failing := o.Failing(); failing {
+			t.Error("a recipient refused for now, again and again, counts against the server")
+		}
 		o.locked(func() { next = why(mailsend.ReasonSenderRefused) })
 		began := time.Now()
 		one()
-		time.Sleep(time.Hour)
 		one()
 		if f, failing := o.Failing(); !failing || f.Reason != mailsend.ReasonSenderRefused || !f.Since.Equal(began) || f.Off {
 			t.Errorf("Failing = %+v, %t; want the refused sender since the first", f, failing)
 		}
+		for what, tc := range map[string]struct{ edit, back func() }{
+			"mail that is switched off": {func() { o.off = true }, func() { o.off = false }},
+			"another server":            {func() { o.from = "other@example.org" }, func() { o.from = "" }},
+		} {
+			o.locked(tc.edit)
+			if _, failing := o.Failing(); failing {
+				t.Errorf("%s fails", what)
+			}
+			o.locked(tc.back)
+			if _, failing := o.Failing(); !failing {
+				t.Errorf("after %s the old server is well, and nobody tried it", what)
+			}
+		}
+		o.Passed(&mailsend.Server{Host: "other.example.org"})
+		if _, failing := o.Failing(); !failing {
+			t.Error("a test of another server says that this one is well")
+		}
+		o.Passed(o.server())
+		if _, failing := o.Failing(); failing {
+			t.Error("the server fails still after a test of it passed")
+		}
+		one()
 		o.locked(func() { next = nil })
 		one()
 		if _, failing := o.Failing(); failing {
@@ -173,17 +214,39 @@ func TestRoomForWhatMatters(t *testing.T) {
 		took := map[account.LetterKind]int{}
 		for _, k := range []account.LetterKind{account.LetterPasswordLink, account.LetterInvitation, account.LetterAddressCode} {
 			for range 300 {
-				err := o.Send(account.Letter{Kind: k, To: "ben@example.org"})
+				err := o.send(account.Letter{Kind: k, To: "ben@example.org", Until: time.Now().Add(24 * time.Hour)})
 				if err == nil {
 					took[k]++
 				} else if !errors.Is(err, mailsend.ErrBusy) {
 					t.Fatal(err)
 				}
+				synctest.Wait() // it is on its way, or waits for its next try
 			}
-			synctest.Wait()
 		}
-		if took[account.LetterPasswordLink] < 100 || took[account.LetterPasswordLink] > 101 || took[account.LetterInvitation] != 0 || took[account.LetterAddressCode] < 99 {
+		if took[account.LetterPasswordLink] != 100 || took[account.LetterInvitation] != 0 || took[account.LetterAddressCode] != 100 {
 			t.Errorf("taken %v, want half the room for links, no invitation after them, and the other half for codes", took)
+		}
+		time.Sleep(time.Hour) // every one has ended
+		synctest.Wait()
+		// Room that is held counts, and comes back once, whatever is done with it.
+		var sends []func(*account.Letter)
+		for range 100 {
+			send, err := o.Hold(account.LetterPasswordLink)
+			if err != nil {
+				t.Fatalf("after %d: %v, want the room of those that ended", len(sends), err)
+			}
+			sends = append(sends, send)
+		}
+		if _, err := o.Hold(account.LetterInvitation); !errors.Is(err, mailsend.ErrBusy) {
+			t.Errorf("with a hundred held = %v, want ErrBusy", err)
+		}
+		sends[0](nil)
+		sends[0](nil)
+		if _, err := o.Hold(account.LetterInvitation); err != nil {
+			t.Errorf("after one is given back = %v, want its room", err)
+		}
+		if _, err := o.Hold(account.LetterInvitation); !errors.Is(err, mailsend.ErrBusy) {
+			t.Errorf("given back twice it is room for two: %v", err)
 		}
 	})
 }
@@ -201,7 +264,7 @@ func TestWhatIsDropped(t *testing.T) {
 				}
 				panic("the app's own")
 			}
-			if err := o.Send(l); err != nil {
+			if err := o.send(l); err != nil {
 				t.Fatal(err)
 			}
 			synctest.Wait()
@@ -226,7 +289,8 @@ func TestWhatIsDropped(t *testing.T) {
 	})
 }
 
-// TestShutdown: a mail on its way does not hold the app up.
+// TestShutdown: a mail on its way does not hold the app up, and whoever sent one hears
+// once that it is lost.
 func TestShutdown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		o := open(t)
@@ -234,7 +298,10 @@ func TestShutdown(t *testing.T) {
 			<-ctx.Done()
 			return why(mailsend.ReasonUnreachable)
 		})
-		if err := o.Send(account.Letter{Kind: account.LetterChange, To: "ben@example.org"}); err != nil {
+		lost := make(chan error, 9)
+		l := account.Letter{Kind: account.LetterChange, To: "ben@example.org", Done: func(err error) { lost <- err }}
+		late, err := o.Hold(l.Kind)
+		if err := errors.Join(err, o.send(l), o.send(l)); err != nil { // one on its way, one that waits
 			t.Fatal(err)
 		}
 		synctest.Wait()
@@ -242,8 +309,19 @@ func TestShutdown(t *testing.T) {
 		if err := o.Shutdown(t.Context()); err != nil || time.Since(began) != 0 {
 			t.Errorf("Shutdown = %v after %s, want at once", err, time.Since(began))
 		}
-		if err := o.Send(account.Letter{Kind: account.LetterChange}); err == nil {
+		if _, err := o.Hold(l.Kind); err == nil {
 			t.Error("a sender that is shut down takes a mail")
+		}
+		late(&l)
+		close(lost)
+		n := 0
+		for err := range lost {
+			if n++; err == nil {
+				t.Error("a mail that never went out is told as sent")
+			}
+		}
+		if n != 3 {
+			t.Errorf("%d were told, want three", n)
 		}
 	})
 }
@@ -266,6 +344,11 @@ func TestWords(t *testing.T) {
 			if strings.Count(m.Text, secret) != 1 || !strings.Contains(m.Text, want) || !strings.Contains(m.Text, "until 31 December 2026, 22:00 UTC") || !strings.Contains(m.Subject, "Notes") || strings.Contains(m.Subject, secret) {
 				t.Errorf("%s reads %q\n%s", k, m.Subject, m.Text)
 			}
+		}
+		helped := base
+		helped.Kind, helped.By = account.LetterPasswordLink, account.ByAdmin
+		if m := mailsend.Words(o.Sender, &helped); strings.Count(m.Text, secret) != 1 || strings.Contains(m.Text, "Somebody asked") || strings.Contains(m.Text, "stays as it is") || !strings.Contains(m.Text, "Your old password works no more") {
+			t.Errorf("a link from an admin reads\n%s", m.Text)
 		}
 		for _, k := range []account.LetterKind{account.LetterNoPassword, account.LetterChange} {
 			l := base
@@ -305,7 +388,7 @@ func TestNewRefuses(t *testing.T) {
 	} {
 		c := good
 		edit(&c)
-		if _, err := mailsend.New(t.Context(), c); err == nil {
+		if _, err := mailsend.New(c); err == nil {
 			t.Errorf("%s: New takes it", name)
 		}
 	}
@@ -319,7 +402,7 @@ func TestNoLineNamesAnybody(t *testing.T) {
 		o.answer = func(string, int) error {
 			return &mailsend.Error{Reason: mailsend.ReasonRecipientRefused, Reply: 550, Said: "<ben@example.org>: unknown"}
 		}
-		if err := o.Send(account.Letter{Kind: account.LetterPasswordLink, To: "ben@example.org", Secret: access.NewSecret("0123456789abcdef"), Until: time.Now().Add(time.Hour)}); err != nil {
+		if err := o.send(account.Letter{Kind: account.LetterPasswordLink, To: "ben@example.org", Secret: access.NewSecret("0123456789abcdef"), Until: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
@@ -353,7 +436,7 @@ func TestARefusedPasswordIsNotTriedOverAndOver(t *testing.T) {
 		}
 		ends := 0
 		send := func() error {
-			return o.Send(account.Letter{Kind: account.LetterPasswordLink, To: "ben@example.org", Until: time.Now().Add(24 * time.Hour), Done: func(err error) {
+			return o.send(account.Letter{Kind: account.LetterPasswordLink, To: "ben@example.org", Until: time.Now().Add(24 * time.Hour), Done: func(err error) {
 				if err != nil {
 					o.locked(func() { ends++ })
 				}
@@ -405,9 +488,13 @@ func TestARefusedPasswordIsNotTriedOverAndOver(t *testing.T) {
 			t.Fatal("three refusals leave it on")
 		}
 		o.locked(func() { right = "right" })
-		o.Retry()
+		o.Passed(&mailsend.Server{Host: "other.example.org"})
+		if !o.Off() {
+			t.Error("a test of another server lets this one go on")
+		}
+		o.Passed(o.server())
 		if err := send(); err != nil || o.Off() {
-			t.Errorf("after Retry: %v, off %t", err, o.Off())
+			t.Errorf("after a test that passed: %v, off %t", err, o.Off())
 		}
 		synctest.Wait()
 		if n := len(o.went()); n != 2 {

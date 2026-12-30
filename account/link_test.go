@@ -21,16 +21,42 @@ func linkRules() account.Rules { return account.Rules{Mail: true, HTTPSOrigin: t
 type post struct {
 	refuse  error
 	letters []account.Letter
+	held    int
+	onHold  func() // runs as room is asked for
 	mu      sync.Mutex
 }
 
-func (p *post) Send(l account.Letter) error {
+func (p *post) Hold(account.LetterKind) (func(*account.Letter), error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.refuse == nil {
-		p.letters = append(p.letters, l)
+	if p.refuse != nil {
+		return nil, p.refuse
 	}
-	return p.refuse
+	if p.onHold != nil {
+		p.onHold()
+	}
+	p.held++
+	var once sync.Once
+	return func(l *account.Letter) {
+		once.Do(func() {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			p.held--
+			if l != nil {
+				p.letters = append(p.letters, *l)
+			}
+		})
+	}, nil
+}
+
+// free fails t while room is held for a letter that never comes.
+func (p *post) free(t *testing.T) {
+	t.Helper()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.held != 0 {
+		t.Errorf("room for %d letters is still held", p.held)
+	}
 }
 
 // linkWorld is an app that sends mail, with alice, whose address is confirmed and who
@@ -46,6 +72,7 @@ func newLinkWorld(t *testing.T, r account.Rules) *linkWorld {
 	t.Helper()
 	w := &linkWorld{post: &post{}}
 	w.sfFixture = newSF(t, r, pwOptions{edit: func(c *account.Config) { c.Mailer = w.post }})
+	t.Cleanup(func() { w.post.free(t) })
 	at := time.Now().Add(time.Second) // after what the helpers date by the real clock
 	w.at.Store(&at)
 	mustOwner(t, w.mem, "root@home")
@@ -98,6 +125,19 @@ func (w *linkWorld) link(t *testing.T) access.Secret {
 		t.Fatalf("alice asked and got %+v, want one link", got)
 	}
 	return got[0].Secret
+}
+
+// digits are those of the newest letter that has some.
+func (w *linkWorld) digits(t *testing.T) access.Secret {
+	t.Helper()
+	letters := w.notes(t)
+	for i := range slices.Backward(letters) {
+		if letters[i].Kind == account.LetterAddressCode {
+			return letters[i].Secret
+		}
+	}
+	t.Fatalf("no digits among %+v", letters)
+	return access.Secret{}
 }
 
 func (w *linkWorld) open(t *testing.T, secret access.Secret, next account.Next, methods ...access.Method) *account.Pending {
@@ -404,6 +444,26 @@ func TestALinkEnds(t *testing.T) {
 		"another_address": func(t *testing.T, w *linkWorld) {
 			w.change(t, w.alice, func(u *access.User) { u.Username = "alice@work" })
 		},
+		"another_address_and_back": func(t *testing.T, w *linkWorld) {
+			for _, name := range []string{"alice@work", "alice@home"} {
+				w.pass(2 * time.Minute)
+				p := w.sessionPrincipal(t, w.alice, w.now())
+				if _, err := w.svc.BeginAddress(t.Context(), localClient, p, name); err != nil {
+					t.Fatalf("BeginAddress: %v", err)
+				}
+				if _, err := w.svc.FinishAddress(t.Context(), localClient, p, w.digits(t).Reveal()); err != nil {
+					t.Fatalf("FinishAddress: %v", err)
+				}
+			}
+		},
+		"corrected_by_an_admin_and_back": func(t *testing.T, w *linkWorld) {
+			for _, name := range []string{"alice@work", "alice@home"} {
+				if _, err := w.svc.UpdateUser(t.Context(), w.giver(t), w.alice.ID, account.UserChange{Username: &name}); err != nil {
+					t.Fatalf("UpdateUser: %v", err)
+				}
+			}
+			w.confirm(t, w.alice)
+		},
 		"address_not_confirmed_now": func(t *testing.T, w *linkWorld) {
 			w.change(t, w.alice, func(u *access.User) { u.ConfirmedAt = time.Time{} })
 		},
@@ -466,6 +526,61 @@ func TestASecondFactorSinceTheLink(t *testing.T) {
 		t.Errorf("the step from before the second factor = %v, want ErrTokenInvalid", err)
 	}
 	w.open(t, secret, account.NextSecondFactor, access.MethodTOTP)
+}
+
+// TestASecondFactorSinceTheNewPassword: under the rule the last step sets a second factor
+// up, and it does not take the place of one that its person set up meanwhile.
+func TestASecondFactorSinceTheNewPassword(t *testing.T) {
+	t.Parallel()
+	r := linkRules()
+	r.RequireSecondFactor = true
+	w := newLinkWorld(t, r)
+	ticket := w.open(t, w.link(t), account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
+	out, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword), false)
+	enrol := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
+	e, err := w.svc.PendingTOTPBegin(t.Context(), localClient, enrol)
+	if err != nil {
+		t.Fatalf("PendingTOTPBegin = %v", err)
+	}
+	hers := sealTOTP(t, w.mem, w.sealer, w.alice)
+	theirs := secretOf(t, account.TOTPEnrolment{URI: e.URI, Text: e.Text})
+	if got, err := w.svc.PendingTOTPFinish(t.Context(), localClient, enrol, codeAt(theirs, w.now())); !errors.Is(err, access.ErrTokenInvalid) {
+		t.Errorf("the last step = %+v, %v; want ErrTokenInvalid", got, err)
+	}
+	out, err = w.step1(t.Context(), clientAt(70), "alice@home", goodPassword)
+	p := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP)
+	out, err = w.svc.SignInWithCode(t.Context(), clientAt(70), p.Ticket, codeAt(hers, w.now()))
+	requireSignedIn(t, out, err, w.alice.ID)
+}
+
+// TestALinkAfterTheSecondFactorWasTurnedOff: whoever turned their second factor off keeps
+// no recovery code that a link would ask for. Under the rule that everybody has one, the
+// code stays, since the sign-in asks for it.
+func TestALinkAfterTheSecondFactorWasTurnedOff(t *testing.T) {
+	t.Parallel()
+	w := newLinkWorld(t, linkRules())
+	secret := sealTOTP(t, w.mem, w.sealer, w.alice)
+	storeKnownRecoveryCode(t, w.sfFixture, w.alice)
+	if err := w.svc.RemoveTOTP(t.Context(), localClient, w.sessionPrincipal(t, w.alice, w.now()), account.Removal{Proof: account.ProofCode(codeAt(secret, w.now()))}); err != nil {
+		t.Fatalf("RemoveTOTP = %v", err)
+	}
+	if _, found, err := w.mem.RecoveryCodeByUserID(t.Context(), w.alice.ID); err != nil || found {
+		t.Errorf("the recovery code is still there (%t, %v)", found, err)
+	}
+	w.open(t, w.link(t), account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
+
+	strict := linkRules()
+	strict.RequireSecondFactor = true
+	w = newLinkWorld(t, strict)
+	w.enrol(t, w.alice, accesstest.NewPasskeyDevice(t))
+	secret = sealTOTP(t, w.mem, w.sealer, w.alice)
+	storeKnownRecoveryCode(t, w.sfFixture, w.alice)
+	if err := w.svc.RemoveTOTP(t.Context(), localClient, w.sessionPrincipal(t, w.alice, w.now()), account.Removal{Proof: account.ProofCode(codeAt(secret, w.now()))}); err != nil {
+		t.Fatalf("under the rule RemoveTOTP = %v", err)
+	}
+	if _, found, err := w.mem.RecoveryCodeByUserID(t.Context(), w.alice.ID); err != nil || !found {
+		t.Errorf("under the rule the recovery code is gone (%t, %v)", found, err)
+	}
 }
 
 // TestHowManyLinks holds the limits of one account: one mail in five minutes and five a

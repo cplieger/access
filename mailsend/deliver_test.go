@@ -3,7 +3,9 @@ package mailsend_test
 import (
 	"cmp"
 	"context"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"mime/quotedprintable"
@@ -147,7 +149,10 @@ func TestWhyAMailDoesNotGo(t *testing.T) {
 		{name: "only ways we do not know", e: mailsend.STARTTLS, f: &fakeServer{starts: true, ways: "XOAUTH2"}, want: mailsend.ReasonSignInNotOffered, lasting: true, edit: signingIn("notes", "right")},
 		{name: "a wrong password", e: mailsend.STARTTLS, f: &fakeServer{starts: true, ways: "PLAIN", username: "notes", password: "right"}, want: mailsend.ReasonSignInRefused, reply: 535, lasting: true, edit: signingIn("notes", "wrong")},
 		{name: "a wrong password by LOGIN", e: mailsend.STARTTLS, f: &fakeServer{starts: true, ways: "LOGIN", username: "notes", password: "right"}, want: mailsend.ReasonSignInRefused, reply: 535, lasting: true, edit: signingIn("notes", "wrong")},
-		{name: "a name is asked for", e: mailsend.None, f: &fakeServer{replies: map[string]string{"MAIL": "530 5.7.0 Authentication required"}}, want: mailsend.ReasonSignInRefused, reply: 530, lasting: true},
+		{name: "a name is asked for", e: mailsend.None, f: &fakeServer{replies: map[string]string{"MAIL": "530 5.7.0 Authentication required"}}, want: mailsend.ReasonRelayRefused, reply: 530, lasting: true},
+		{name: "STARTTLS is asked for", e: mailsend.None, f: &fakeServer{replies: map[string]string{"MAIL": "530 5.7.0 Must issue a STARTTLS command first"}}, want: mailsend.ReasonEncryptionMismatch, reply: 530, lasting: true},
+		{name: "the app may not send out", e: mailsend.None, f: &fakeServer{replies: map[string]string{"RCPT": "554 5.7.1 <ben@example.org>: Relay access denied"}}, want: mailsend.ReasonRelayRefused, reply: 554, lasting: true},
+		{name: "a server that starts anew", e: mailsend.TLS, f: &fakeServer{hangsUp: true}, want: mailsend.ReasonUnreachable},
 		{name: "the sender", e: mailsend.None, f: &fakeServer{replies: map[string]string{"MAIL": "553 5.7.1 not yours"}}, want: mailsend.ReasonSenderRefused, reply: 553, lasting: true},
 		{name: "the sender, said at the recipient", e: mailsend.None, f: &fakeServer{replies: map[string]string{"RCPT": "553 5.7.1 <notes@example.org>: Sender address rejected: not owned by user notes"}}, want: mailsend.ReasonSenderRefused, reply: 553, lasting: true},
 		{name: "the recipient", e: mailsend.None, f: &fakeServer{replies: map[string]string{"RCPT": "550 5.1.1 <ben@example.org>: Recipient address rejected: User unknown"}}, want: mailsend.ReasonRecipientRefused, reply: 550, lasting: true},
@@ -212,13 +217,48 @@ func TestASilentServer(t *testing.T) {
 	defer mailsend.ShortGreeting(50 * time.Millisecond)()
 	f := &fakeServer{silent: true}
 	f.start(t)
-	if e := reasonOf(t, deliver(t, f.as(mailsend.None, ""), letter())); e.Reason != mailsend.ReasonEncryptionMismatch {
-		t.Errorf("reason %s, want %s", e.Reason, mailsend.ReasonEncryptionMismatch)
+	if e := reasonOf(t, deliver(t, f.as(mailsend.None, ""), letter())); e.Reason != mailsend.ReasonEncryptionMismatch || e.Lasting() {
+		t.Errorf("reason %s, lasting %t; want %s, and another try, since it may only be slow", e.Reason, e.Lasting(), mailsend.ReasonEncryptionMismatch)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if e := reasonOf(t, mailsend.Deliver(ctx, f.as(mailsend.None, ""), letter())); e.Reason != mailsend.ReasonUnreachable || !errors.Is(e, context.Canceled) {
 		t.Errorf("after its end: %s, %v", e.Reason, e.Err)
+	}
+}
+
+// TestThePasswordIsNotRepeated: what a server says goes to the page of an owner, and the
+// stored password is never shown again, also in a form it crossed the network in.
+func TestThePasswordIsNotRepeated(t *testing.T) {
+	t.Parallel()
+	const password = "sentinel-relay-password"
+	conf, authority := certificate(t, "127.0.0.1")
+	plain := base64.StdEncoding.EncodeToString([]byte("\x00notes\x00" + password))
+	f := &fakeServer{tls: conf, implicit: true, ways: "PLAIN", username: "notes", password: password, replies: map[string]string{"MAIL": "550 5.5.1 heard " + password + " and " + plain}}
+	f.start(t)
+	s := f.as(mailsend.TLS, authority)
+	signingIn("notes", password)(t, s)
+	err := deliver(t, s, letter())
+	e := reasonOf(t, err)
+	for _, secret := range []string{password, plain} {
+		if strings.Contains(e.Said, secret) || strings.Contains(fmt.Sprintf("%v %v", err, errors.Unwrap(err)), secret) {
+			t.Errorf("the answer still has the password: %q", e.Said)
+		}
+	}
+	if !strings.Contains(e.Said, "5.5.1 heard") {
+		t.Errorf("said = %q, want the rest of the server's words", e.Said)
+	}
+}
+
+// TestAServerThatNeverSaysGoodbye: a mail that was taken is out, and the next one does not
+// wait for the last word of the server for long.
+func TestAServerThatNeverSaysGoodbye(t *testing.T) {
+	defer mailsend.ShortGoodbye(50 * time.Millisecond)()
+	f := &fakeServer{replies: map[string]string{"QUIT": ""}}
+	f.start(t)
+	began := time.Now()
+	if err := deliver(t, f.as(mailsend.None, ""), letter()); err != nil || time.Since(began) > 5*time.Second {
+		t.Errorf("Deliver = %v after %s, want it done", err, time.Since(began))
 	}
 }
 

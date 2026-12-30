@@ -4,15 +4,20 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/smtp"
 	"net/textproto"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
+
+	"github.com/cplieger/go/core/textsafe"
 )
 
 // Reason is why a mail did not go out, one word a page can explain.
@@ -26,6 +31,7 @@ const (
 	ReasonCertificate        Reason = "certificate"         // not for this name, run out, or signed by nobody trusted
 	ReasonSignInNotOffered   Reason = "sign_in_not_offered" // no way to sign in that the app knows
 	ReasonSignInRefused      Reason = "sign_in_refused"
+	ReasonRelayRefused       Reason = "relay_refused" // it sends for nobody who has not signed in, or whom it does not know
 	ReasonSenderRefused      Reason = "sender_refused"
 	ReasonRecipientRefused   Reason = "recipient_refused"
 	ReasonTryLater           Reason = "try_later" // refused for now, such as by greylisting (RFC 6647)
@@ -36,7 +42,7 @@ const (
 func Reasons() []Reason {
 	return []Reason{
 		ReasonHostUnknown, ReasonUnreachable, ReasonEncryptionMismatch, ReasonCertificate, ReasonSignInNotOffered,
-		ReasonSignInRefused, ReasonSenderRefused, ReasonRecipientRefused, ReasonTryLater, ReasonFailed,
+		ReasonSignInRefused, ReasonRelayRefused, ReasonSenderRefused, ReasonRecipientRefused, ReasonTryLater, ReasonFailed,
 	}
 }
 
@@ -45,10 +51,14 @@ type Error struct {
 	Err    error
 	Reason Reason
 	// Said is what the server answered, for the owner who tries it: one line, cut
-	// short. It often repeats an address, so it belongs into no log.
+	// short, without the password. It often repeats an address, so it belongs into no log.
 	Said string
 	// Reply is the number the server answered (RFC 5321 §4.2), 0 where it did not.
 	Reply int
+	// recipient marks a refusal, for now or for good, that is about the recipient.
+	recipient bool
+	// silent marks a server that said nothing, which may only be slow.
+	silent bool
 }
 
 func (e *Error) Error() string {
@@ -66,13 +76,19 @@ func (e *Error) Lasting() bool {
 	case ReasonTryLater, ReasonUnreachable, ReasonHostUnknown:
 		return false
 	default:
-		return true
+		return !e.silent
 	}
 }
+
+// ofRecipient reports whether e says nothing about the server: a mistyped address.
+func (e *Error) ofRecipient() bool { return e.recipient || e.Reason == ReasonRecipientRefused }
 
 // greetingWait is how long a server has for its first word. One that waits for TLS
 // says nothing at all.
 var greetingWait = 15 * time.Second
+
+// goodbyeWait is how long a server that has taken a mail has for its last word.
+var goodbyeWait = 5 * time.Second
 
 // Deliver hands m to s and returns once the server has taken it, or an [Error]. It
 // ends with ctx, which should have an end of its own: a server may take minutes.
@@ -95,13 +111,31 @@ func Deliver(ctx context.Context, s *Server, m *Message) error {
 	defer context.AfterFunc(ctx, func() { _ = conn.Close() })() // whatever the exchange waits for
 	c, err := s.open(ctx, conn, conf)
 	if err != nil {
-		return ended(ctx, err)
+		return ended(ctx, s.told(err))
 	}
 	if err := s.exchange(c, m); err != nil {
-		return ended(ctx, err)
+		return ended(ctx, s.told(err))
 	}
-	_ = c.Quit() // the mail is taken, whatever the server answers now
+	// The mail is taken, whatever the server answers now.
+	if conn.SetDeadline(time.Now().Add(goodbyeWait)) == nil {
+		_ = c.Quit()
+	}
 	return nil
+}
+
+// told is err with what the server said as one short line, without the password in any
+// form it crossed the network in.
+func (s *Server) told(err error) error {
+	e, is := errors.AsType[*Error](err)
+	if !is || e.Said == "" {
+		return err
+	}
+	var secrets []string
+	if password := s.Password.Reveal(); password != "" {
+		secrets = []string{password, base64.StdEncoding.EncodeToString([]byte(password)), base64.StdEncoding.EncodeToString([]byte("\x00" + s.Username + "\x00" + password))}
+	}
+	e.Said = textsafe.SanitizeSingleLineBounded(e.Said, maxSaid, secrets...)
+	return err
 }
 
 var errNotSendable = errors.New("mailsend: not one bare address in ASCII")
@@ -143,7 +177,7 @@ func (s *Server) open(ctx context.Context, conn net.Conn, conf *tls.Config) (*sm
 	c, err := smtp.NewClient(conn, s.Host)
 	if err != nil {
 		if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() {
-			return nil, &Error{Reason: ReasonEncryptionMismatch, Err: err}
+			return nil, &Error{Reason: ReasonEncryptionMismatch, Err: err, silent: true}
 		}
 		return nil, replyError(err, ReasonFailed)
 	}
@@ -182,10 +216,7 @@ func (s *Server) exchange(c *smtp.Client, m *Message) error {
 		return replyError(err, ReasonSenderRefused)
 	}
 	if err := c.Rcpt(m.To); err != nil {
-		if blamesSender(err) {
-			return replyError(err, ReasonSenderRefused)
-		}
-		return replyError(err, ReasonRecipientRefused)
+		return recipientError(err)
 	}
 	w, err := c.Data()
 	if err != nil {
@@ -267,57 +298,56 @@ func tlsError(err error) error {
 	if _, ok := errors.AsType[*textproto.Error](err); ok { // STARTTLS itself was refused
 		return replyError(err, ReasonEncryptionMismatch)
 	}
-	if t, ok := errors.AsType[net.Error](err); ok && t.Timeout() {
+	if t, ok := errors.AsType[net.Error](err); ok && t.Timeout() || broken(err) {
 		return &Error{Reason: ReasonUnreachable, Err: err}
 	}
 	return &Error{Reason: ReasonEncryptionMismatch, Err: err}
 }
 
+// broken reports whether the other side closed the connection, as one that starts anew.
+func broken(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)
+}
+
 // replyError is err with what the server answered: refused where it is a refusal for
 // good (RFC 5321 §4.2.1), try_later for one of now, and unreachable where the
 // connection broke.
-func replyError(err error, refused Reason) error {
+func replyError(err error, refused Reason) *Error {
 	said, ok := errors.AsType[*textproto.Error](err)
 	if !ok {
 		return &Error{Reason: ReasonUnreachable, Err: err}
 	}
-	e := &Error{Reason: refused, Err: err, Reply: said.Code, Said: oneShortLine(said.Msg)}
+	e := &Error{Reason: refused, Reply: said.Code, Said: said.Msg}
+	text := strings.ToLower(said.Msg)
 	switch {
+	case said.Code == 530 && strings.Contains(text, "starttls"): // RFC 3207 §4
+		e.Reason = ReasonEncryptionMismatch
 	case said.Code == 530: // authentication required (RFC 4954 §6)
-		e.Reason = ReasonSignInRefused
+		e.Reason = ReasonRelayRefused
 	case said.Code >= 400 && said.Code < 500:
 		e.Reason = ReasonTryLater
 	}
 	return e
 }
 
-// blamesSender reports whether a refusal at RCPT is about the sender: Postfix and
-// others wait with it until then. The enhanced codes are RFC 3463's for a bad sender.
-func blamesSender(err error) bool {
-	said, ok := errors.AsType[*textproto.Error](err)
-	if !ok {
-		return false
+// recipientError is err, an answer to RCPT, where a server also says what it has against
+// the app or the sender: Postfix and others wait with that until then.
+func recipientError(err error) *Error {
+	e := replyError(err, ReasonRecipientRefused)
+	text := strings.ToLower(e.Said)
+	switch {
+	case e.Reason == ReasonTryLater:
+		e.recipient = true
+	case e.Reason != ReasonRecipientRefused:
+	case strings.Contains(text, "relay"): // "Relay access denied", "Unable to relay"
+		e.Reason = ReasonRelayRefused
+	case strings.HasPrefix(text, "5.1.7"), strings.HasPrefix(text, "5.1.8"), strings.Contains(text, "sender"): // RFC 3463's codes for a bad sender
+		e.Reason = ReasonSenderRefused
 	}
-	text := strings.ToLower(said.Msg)
-	return strings.HasPrefix(text, "5.1.7") || strings.HasPrefix(text, "5.1.8") || strings.Contains(text, "sender")
+	return e
 }
 
 const maxSaid = 300
-
-// oneShortLine is what a server said without control characters and line breaks, cut.
-func oneShortLine(s string) string {
-	line := strings.Map(func(c rune) rune {
-		if c < ' ' || c == 0x7f || c > 0xffff {
-			return ' '
-		}
-		return c
-	}, strings.ToValidUTF8(s, "?"))
-	line = strings.Join(strings.Fields(line), " ")
-	if r := []rune(line); len(r) > maxSaid {
-		line = string(r[:maxSaid]) + "..."
-	}
-	return line
-}
 
 // oneLine refuses a text with a line break or another control character, which could
 // end a command or a header and begin one of its own.

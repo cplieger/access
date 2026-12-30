@@ -146,6 +146,21 @@ func TestAnInviteThatCannotGo(t *testing.T) {
 		none(w)
 	}
 	w.post.refuse = nil
+	if _, err := w.invite(t, "carol@home", account.DeliverMail); err != nil {
+		t.Fatal(err)
+	}
+	before := w.listed(t).Token
+	w.post.refuse = errors.New("full")
+	if _, err := w.svc.SendInvite(t.Context(), w.giver(t), before.ID); !errors.Is(err, account.ErrMailBusy) {
+		t.Errorf("sending it again with a full queue = %v, want ErrMailBusy", err)
+	}
+	if now := w.listed(t); now.Token.ID != before.ID || now.Mail != account.InviteMailWaiting {
+		t.Errorf("after that the list has %+v, want the invitation from before, which still works", now)
+	}
+	w.post.refuse = nil
+	if err := w.svc.RevokeInvite(t.Context(), w.giver(t), before.ID); err != nil {
+		t.Fatal(err)
+	}
 	w.pass(time.Hour)
 	for i := range 50 {
 		if _, err := w.invite(t, "carol@home", account.DeliverMail); err != nil {

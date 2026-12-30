@@ -15,13 +15,18 @@ import (
 // mailbox is a Mailer that hands on each letter, and has no room once it is full.
 type mailbox chan account.Letter
 
-func (b mailbox) Send(l account.Letter) error {
-	select {
-	case b <- l:
-		return nil
-	default:
-		return errors.New("the mailbox is full")
+func (b mailbox) Hold(account.LetterKind) (func(*account.Letter), error) {
+	if len(b) == cap(b) {
+		return nil, errors.New("the mailbox is full")
 	}
+	return func(l *account.Letter) {
+		if l != nil {
+			select {
+			case b <- *l:
+			default:
+			}
+		}
+	}, nil
 }
 
 // next waits for a letter of kind k, past the notes about other changes, and answers

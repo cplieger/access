@@ -38,6 +38,7 @@ type fakeServer struct {
 	implicit bool // TLS from the first byte
 	starts   bool // STARTTLS is offered
 	silent   bool // no greeting
+	hangsUp  bool // the connection is closed at once
 	overTLS  bool // the last mail came over TLS
 }
 
@@ -63,6 +64,9 @@ func (f *fakeServer) start(t *testing.T) {
 
 func (f *fakeServer) serve(conn net.Conn) {
 	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
+	if f.hangsUp {
+		return
+	}
 	secure := f.implicit
 	if f.implicit {
 		conn = tls.Server(conn, f.tls)
@@ -127,8 +131,10 @@ func (f *fakeServer) serve(conn net.Conn) {
 			f.mu.Unlock()
 			say(f.answer("mail", "250 2.0.0 queued"))
 		case "QUIT":
-			say("221 bye")
-			return
+			if a := f.answer(verb, "221 bye"); a != "" {
+				say(a)
+				return
+			}
 		default:
 			say(f.answer(verb, "250 ok"))
 		}

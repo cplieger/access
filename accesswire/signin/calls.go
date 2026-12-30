@@ -95,6 +95,9 @@ func (s *Set) Adapter(accounts *account.Service) (*httpwire.Adapter, error) {
 		&settingsapi.Section[Stay, settingsapi.NoSecrets]{Section: s.stay, Title: "How long somebody stays signed in"},
 	}
 	if s.mail != nil {
+		if !s.mail.given.Load() { // an owner who switches mail on would shut everybody out
+			return nil, errors.New("signin: account.Config.Mailer needs Set.Mailer")
+		}
 		rows = append(rows, &settingsapi.Section[Mail, MailSecrets]{
 			Section: s.mail.section, Title: "Mail", Rule: c.mailRule, Codes: []errcode.Code{CodeMailInClear, CodeMailNoPassword},
 		})

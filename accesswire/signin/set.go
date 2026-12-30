@@ -117,7 +117,7 @@ func New(cfg Config) (*Set, error) {
 		return nil, fmt.Errorf("signin: %w", err)
 	}
 	if s.mail != nil {
-		s.mail.sender, err = mailsend.New(context.Background(), mailsend.Config{Server: s.mailServer, Pages: cfg.Pages, App: cfg.Title, Logger: cfg.Logger})
+		s.mail.sender, err = mailsend.New(mailsend.Config{Server: s.mailServer, Pages: cfg.Pages, App: cfg.Title, Logger: cfg.Logger})
 		if err != nil {
 			return nil, fmt.Errorf("signin: %w", err)
 		}

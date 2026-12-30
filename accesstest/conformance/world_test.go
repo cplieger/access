@@ -89,9 +89,12 @@ type options struct {
 // letters is a Mailer that keeps them for the test.
 type letters chan account.Letter
 
-func (p letters) Send(l account.Letter) error {
-	p <- l
-	return nil
+func (p letters) Hold(account.LetterKind) (func(*account.Letter), error) {
+	return func(l *account.Letter) {
+		if l != nil {
+			p <- *l
+		}
+	}, nil
 }
 
 func newWorld(t testing.TB, pol policy, o options) *world {

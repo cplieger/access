@@ -229,7 +229,8 @@ func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r opRul
 // full session (none held: ErrNotFound); an owner it would leave without the
 // break-glass path is ErrOwnerNeedsBreakGlass. While TOTP is usable it takes
 // rm.Proof (verifyProof's answers), and under Rules.RequireSecondFactor it is
-// ErrLastSecondFactor for a user it would leave holding none. A record TOTP
+// ErrLastSecondFactor for a user it would leave holding none. While the rule is off the
+// recovery code goes with it, since no sign-in asks for that alone. A record TOTP
 // no longer reads is removed with no proof, but only within RecentAuth. With
 // rm.EndOtherSessions the same write ends the user's other sessions. It
 // commits only on p's live session (ErrSessionGone otherwise).
@@ -302,13 +303,26 @@ func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, p access.
 			return commitErr
 		}
 	}
-	if err := s.deleteTOTPIn(ctx, tx, j, cur, eventActor(As(p))); err != nil {
-		return err
+	if delErr := s.deleteTOTPIn(ctx, tx, j, cur, eventActor(As(p))); delErr != nil {
+		return delErr
+	}
+	if delErr := dropIdleCodeIn(ctx, tx, r, cur); delErr != nil {
+		return delErr
 	}
 	if endOthers {
 		return s.endOthersIn(ctx, tx, j, p, cur)
 	}
 	return endGrantsIn(ctx, tx, cur)
+}
+
+// dropIdleCodeIn deletes the recovery code of u, who has no authenticator app any more,
+// while no sign-in asks for it alone: a way back would.
+func dropIdleCodeIn(ctx context.Context, tx Tx, r opRules, u *access.User) error {
+	rule, err := breakGlassRuleIn(ctx, tx, r)
+	if err != nil || rule.RequireSecondFactor {
+		return err
+	}
+	return tx.DeleteRecoveryCode(ctx, u.ID)
 }
 
 // totpRemovalProof is RemoveTOTP's admission of u's removal: while TOTP is

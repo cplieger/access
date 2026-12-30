@@ -79,6 +79,7 @@ A passkey-only user gets no recovery code, since no step accepts one without a p
 - Before your settings screen saves the rule on, call `Service.CheckSecondFactorReady` inside that write, with its `Tx`. It refuses with `auth_recent_auth_required`, reason `full_sign_in`, unless the admin's last full sign-in is within `Rules.RecentAuth`, and then with reason `enable_without_second_factor` unless the admin making the change holds a usable second factor.
 - The first session verification, sign-in or sweep after `Config.Rules` answers the rule on applies it in one store write that records it, and that write deletes every session whose sign-in proved no second factor: a password sign-in with no second step (`access.Session.MultiFactor` false). Each user's ended sessions get one `user_sessions_revoked` entry whose `Detail` is `second_factor_rule`, and turning the rule off again restores none. While an enabled owner lacks the break-glass path, that write keeps the rule off and logs an ERROR naming the owner, and the next sweep retries ([Break-glass sign-in](identity.md#break-glass-sign-in)). A passkey sign-in, a password sign-in finished by a code, a passkey or an enrolment, and a single sign-on keep their sessions. A sign-in begun before the change meets the rule in force when it finishes, and one that proved a single factor stores no session once the rule is applied and is refused `auth_second_factor_required`; a step-up keeps its session's record.
 - With the rule off, a password sign-in still asks for a usable TOTP the user holds, offering a passkey or recovery code it holds beside it.
+- With the rule off, whoever removes their authenticator app loses the recovery code with it, since no sign-in asks for that alone. A new app brings a new code.
 
 ## The admin's reset
 
@@ -119,7 +120,7 @@ The secret is 16 characters of Crockford's base32, shown as `XXXX-XXXX-XXXX-XXXX
 
 The page of a person in your list of people shows `adminUserFactors(id)` (`authAdminUserFactors`): the authenticator app, whether there is a recovery code, and each passkey with its name and last use. The admin ticks what is lost and presses one button, `adminRemoveFactors` (`authAdminFactorsRemove`).
 
-- **What it takes** is what the admin ticked. What the person still has stays, and is asked for on the way back.
+- **What it takes** is what the admin ticked. What the person still has stays, and is asked for on the way back, a recovery code too. So tick the code as well when it is lost.
 - **What ends** is every sign-in, every known browser and the password, so whoever has the phone has nothing. API keys and open invitations end too, unless `keep_keys` keeps them.
 - **The way back** is a link by [mail](mail.md) to the confirmed address, good for 24 hours. The answer says `mail` then, and there is nothing to hand over. Without mail, for an address nobody confirmed, or for somebody who is linked to a provider too, the answer has a temporary password.
 - **When the mail never comes,** the list of people says `no_way_in` beside the person, and `link_mail` how the mail is doing. The same button with nothing ticked opens the way once more, and the link from before ends.

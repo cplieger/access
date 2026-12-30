@@ -376,6 +376,7 @@ func setChanged(target *access.User, ch UserChange, res *userUpdate) (bool, erro
 		}
 		res.formerName = target.Username
 		target.Username, target.ConfirmedAt = *ch.Username, time.Time{}
+		target.RecoveryGeneration++ // as setAddressIn does
 	}
 	if reranked {
 		target.Rights = *ch.Rights

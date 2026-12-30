@@ -82,26 +82,31 @@ func (s *Service) RemoveFactors(ctx context.Context, p access.Principal, userID 
 	if err != nil {
 		return WayBack{}, err
 	}
+	// Room comes first, since what it takes away and the way back are one.
+	send, busy := s.holdBack()
+	defer send(nil)
 	var link *Letter
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
 		link = nil
-		a, target, mode, helpErr := s.helpedIn(ctx, tx, r, p, userID)
-		if helpErr != nil {
-			return helpErr
+		now, inErr := s.rulesNowIn(ctx, tx) // an owner may have switched mail off since
+		if inErr != nil {
+			return inErr
 		}
-		actor := eventActor(a)
-		if takeErr := s.takeLostIn(ctx, tx, j, target, &lost, actor); takeErr != nil {
+		a, target, mode, inErr := s.helpedIn(ctx, tx, now, p, userID)
+		if inErr != nil {
+			return inErr
+		}
+		if takeErr := s.takeLostIn(ctx, tx, j, target, &lost, eventActor(a)); takeErr != nil {
 			return takeErr
 		}
-		if dropErr := dropBrowsersIn(ctx, tx, target.ID); dropErr != nil {
-			return dropErr
+		if !reachable(&now.Rules, target) {
+			return s.issueWriteIn(ctx, tx, j, now, a, target, iss, mode)
 		}
-		if !reachable(&r.Rules, target) {
-			return s.issueWriteIn(ctx, tx, j, r, a, target, iss, mode)
+		if busy != nil {
+			return refuse(busy)
 		}
-		var linkErr error
-		link, linkErr = s.linkBackIn(ctx, tx, j, r, target, iss, actor)
-		return linkErr
+		link, inErr = s.linkBackIn(ctx, tx, j, now, target, iss, eventActor(a))
+		return inErr
 	})
 	if err != nil {
 		return WayBack{}, err
@@ -110,7 +115,23 @@ func (s *Service) RemoveFactors(ctx context.Context, p access.Principal, userID 
 		return WayBack{Temporary: s.issuedTo(&r.Rules, userID, iss)}, nil
 	}
 	s.pending.dropUser(userID)
-	return WayBack{Mail: s.sendLinkBack(userID, *link)}, nil
+	link.Done = s.linkMails.begin(strconv.FormatInt(userID, 10), link.Until)
+	send(link)
+	return WayBack{Mail: InviteMailWaiting}, nil
+}
+
+// holdBack is holdMail for the link of a way back. In an app that sends no mail send does
+// nothing.
+func (s *Service) holdBack() (send func(*Letter), busy error) {
+	send = func(*Letter) {}
+	if s.mailer == nil {
+		return send, nil
+	}
+	held, err := s.holdMail(LetterPasswordLink)
+	if err == nil {
+		send = held
+	}
+	return send, err
 }
 
 // reachable reports whether a link for a new password reaches u by mail: a confirmed
@@ -132,7 +153,7 @@ func (l *Lost) fits(u *access.User, has *Factors) error {
 	return refuse(ErrNoChange)
 }
 
-// takeLostIn deletes lost from u's account.
+// takeLostIn deletes lost from u's account, and every browser it knows.
 func (s *Service) takeLostIn(ctx context.Context, tx Tx, j *journal, u *access.User, lost *Lost, actor EventActor) error {
 	has, err := factorsIn(ctx, tx, u.ID)
 	if err != nil {
@@ -155,7 +176,7 @@ func (s *Service) takeLostIn(ctx context.Context, tx Tx, j *journal, u *access.U
 		}
 		j.add(Event{Kind: EventPasskeyRemoved, At: s.now(), UserID: u.ID, PasskeyID: id, Actor: actor})
 	}
-	return nil
+	return dropBrowsersIn(ctx, tx, u.ID)
 }
 
 // takeCodesIn deletes the authenticator app and the recovery code that lost names, each
@@ -216,17 +237,5 @@ func (s *Service) linkBackIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 	if err := s.revokeForIssueIn(ctx, tx, j, u, iss, actor); err != nil {
 		return nil, err
 	}
-	return &Letter{Kind: LetterPasswordLink, To: u.Username, Origin: r.HTTPSOrigin, Secret: secret, Until: rec.ExpiresAt}, s.openAgainIn(ctx, tx, r, u)
-}
-
-// sendLinkBack mails l, and answers how the mail is doing.
-func (s *Service) sendLinkBack(userID int64, l Letter) InviteMail {
-	key := strconv.FormatInt(userID, 10)
-	s.linkMails.set(key, InviteMailWaiting, l.Until)
-	l.Done = func(err error) { s.linkMails.set(key, mailStateOf(err), l.Until) }
-	if err := s.mailer.Send(l); err != nil {
-		s.linkMails.set(key, InviteMailFailed, l.Until)
-		return InviteMailFailed
-	}
-	return InviteMailWaiting
+	return &Letter{Kind: LetterPasswordLink, By: ByAdmin, To: u.Username, Origin: r.HTTPSOrigin, Secret: secret, Until: rec.ExpiresAt}, s.openAgainIn(ctx, tx, r, u)
 }

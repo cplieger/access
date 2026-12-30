@@ -101,10 +101,10 @@ func (s *Service) leadsNowhereIn(ctx context.Context, tx Tx, r opRules, u *acces
 	return in&b == 0, err
 }
 
-// temporaryNext is the step u's temporary password opens at page: the second
-// factor a password sign-in of u would ask, on any device, while u holds one,
-// else NextSetCredential. A held passkey is asked whatever
-// Rules.RequireSecondFactor says, since whoever issued the password knows it
+// temporaryNext is the step u's temporary password, or a link by mail, opens at page:
+// the second factor a password sign-in of u would ask, on any device, while u holds one,
+// else NextSetCredential. A held passkey and a recovery code are asked whatever
+// Rules.RequireSecondFactor says, since somebody else has the password, or the mailbox,
 // too, and a passkey not offered at page is asked as well, which ticketMethods refuses, so no other address opens the
 // account without it.
 func (s *Service) temporaryNext(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin) (Next, error) {
@@ -113,6 +113,11 @@ func (s *Service) temporaryNext(ctx context.Context, tx Tx, r opRules, u *access
 		var n int
 		n, err = usablePasskeys(ctx, tx, r.Rules, r.rpID(), u, credential{})
 		asks = n > 0
+	}
+	if err == nil && !asks {
+		var codes []access.Method
+		codes, err = s.appMethods(ctx, tx, r, u, page, NextSecondFactor)
+		asks = len(codes) > 0 // what is left is a recovery code
 	}
 	if err != nil {
 		return "", err
@@ -160,7 +165,7 @@ func (s *Service) temporaryFactorIn(ctx context.Context, tx Tx, r opRules, u *ac
 		}
 		asked = held
 	}
-	if !asked && r.RequireSecondFactor && !slices.Contains(gone, access.MethodRecoveryCode) {
+	if !asked && !slices.Contains(gone, access.MethodRecoveryCode) {
 		_, held, err := tx.RecoveryCodeByUserID(ctx, u.ID)
 		if err != nil {
 			return 0, err

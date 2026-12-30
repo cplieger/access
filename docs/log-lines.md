@@ -204,6 +204,7 @@ It reads a log that your app writes as JSON. For a log as text, take `logfmt` in
 | `access.mail.hook_panicked` | ERROR | Code of the app that was told about a mail panicked |
 | `access.mail.link_failed` | WARN | Somebody asked for a new password, and the accounts could not be read |
 | `access.mail.link_refused` | WARN | Too many mails wait, so a link did not go out |
+| `access.mail.note_refused` | WARN | The same for a note about a change. `kind` says which, and the security log has it |
 | `access.mail.link_panicked` | ERROR | A request for a new password was ended by a panic |
 
 ## Commands on the server

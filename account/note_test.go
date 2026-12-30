@@ -1,7 +1,10 @@
 package account_test
 
 import (
+	"errors"
+	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -146,6 +149,27 @@ func TestManyNotes(t *testing.T) {
 	if got[10].Kind != account.LetterMore {
 		t.Errorf("the last = %+v, want one that says there were more", got[10])
 	}
+}
+
+// TestANoteWithNoRoom: the log says that a note did not go out, about what, and to nobody's
+// address; the change stands.
+func TestANoteWithNoRoom(t *testing.T) {
+	t.Parallel()
+	w, p := newNoteWorld(t)
+	w.post.refuse = errors.New("full")
+	if _, err := w.svc.CreateAPIKey(t.Context(), account.As(p), w.alice.ID, account.NewKey{Label: uniqueLabel(), Rights: userRights}); err != nil {
+		t.Fatalf("CreateAPIKey: %v", err)
+	}
+	lines := w.logs.Records("access.mail.note_refused")
+	if len(lines) != 1 {
+		t.Fatalf("access.mail.note_refused is there %d times, want once", len(lines))
+	}
+	lines[0].Attrs(func(a slog.Attr) bool {
+		if strings.Contains(a.Value.String(), "alice") {
+			t.Errorf("%s = %s", a.Key, a.Value)
+		}
+		return true
+	})
 }
 
 // TestNotedKinds are kinds there are, each once.
