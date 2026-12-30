@@ -6,11 +6,12 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## Whoever changes their password decides about their API keys
 
-`Rules.RevokeKeysOnCredentialChange` is gone. The person decides at each change, and without a word from them the keys end. A password is often changed because somebody else may know it, and whoever did could have made a key.
+`Rules.RevokeKeysOnCredentialChange` is gone. The person decides each time they set or change it, and without a word from them the keys end, and the open invitations they gave. A password is often changed because somebody else may know it, and whoever did could have made a key.
 
-1. **Take `RevokeKeysOnCredentialChange` out of your `Rules`.** With it off until now, a change of the password ends the person's API keys and the open invitations they gave from this version on, unless the call keeps them.
-2. **Add a tick to the form for the password, "End my API keys too",** ticked at first, and show it only to somebody who has keys. Without the tick send `keep_keys: true` with `authPasswordSet`. The pages of `@cplieger/ui` have it.
-3. **`Service.SetPassword` takes an `account.PasswordChange`** in place of the two secrets: `Current`, `Password` and `KeepKeys`.
+1. **Take `RevokeKeysOnCredentialChange` out of your `Rules`.** With it off until now, a set or changed password ends the person's API keys and the open invitations they gave from this version on, unless the call keeps them.
+2. **Add a tick to the form for the password, "End my API keys and open invitations too",** ticked at first. Show it to whoever has API keys or may invite people, also when they set their first password. Leave the invitations out of its words where they may not invite. Without the tick send `keep_keys: true` with `authPasswordSet`. The pages of `@cplieger/ui` have it.
+3. **A password in place of a temporary one asks nothing.** Whoever gave the temporary password has decided about the keys (`KeepKeys`).
+4. **`Service.SetPassword` takes an `account.PasswordChange`** in place of the two secrets: `Current`, `Password` and `KeepKeys`.
 
 ## Every line in the log has a name
 
