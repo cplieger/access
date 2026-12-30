@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/totp"
 )
 
 // ownerOnly leaves passwords to the owners, in an app that lets people sign up.
@@ -205,5 +206,49 @@ func TestOwnerPasswordsOnlyImpact(t *testing.T) {
 	}
 	if err := f.svc.CheckRules(t.Context(), f.mem, next); err != nil {
 		t.Errorf("CheckRules = %v, want the save to stand: the owner keeps the way in", err)
+	}
+}
+
+// TestOwnerPasswordsOnlyAfterTheFlagWent: a sign-in with a password that is under
+// way when its holder stops being an owner ends there.
+func TestOwnerPasswordsOnlyAfterTheFlagWent(t *testing.T) {
+	t.Parallel()
+	f, root, alice := ownerOnlyWorld(t, ownerOnly)
+	if _, err := f.svc.SetOwner(t.Context(), account.As(f.sessionPrincipal(t, root, time.Now())), alice.ID, true); err != nil {
+		t.Fatalf("SetOwner(alice, true) = %v", err)
+	}
+	secret := enrolTOTP(t, f, f.sessionPrincipal(t, storedUser(t, f.mem, alice.ID), time.Now()))
+	code := totp.Code(secret, totp.Step(f.nextStep()))
+	out, err := f.step1(t.Context(), localClient, "alice@home", goodPassword)
+	ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP, access.MethodRecoveryCode).Ticket
+	// The store alone: the flag goes under a step that has read its ticket.
+	alice = storedUser(t, f.mem, alice.ID)
+	alice.Owner = false
+	if err := accesstest.Direct(f.mem).UpdateUser(t.Context(), alice); err != nil {
+		t.Fatalf("UpdateUser: %v", err)
+	}
+	if _, err := f.svc.SignInWithCode(t.Context(), localClient, ticket, code); !errors.Is(err, access.ErrTokenInvalid) {
+		t.Errorf("the second step of an owner who is none any more = %v, want access.ErrTokenInvalid", err)
+	}
+	if _, err := f.step1(t.Context(), localClient, "alice@home", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Errorf("their password afterwards = %v, want ErrInvalidCredentials", err)
+	}
+}
+
+// TestATemporaryPasswordWaitsForAPageWithPasskeys: at an address where no passkey
+// works there is nothing to set under the rule, so the temporary password stays.
+func TestATemporaryPasswordWaitsForAPageWithPasskeys(t *testing.T) {
+	t.Parallel()
+	f, _, alice := ownerOnlyWorld(t, ownerOnly)
+	storeTOTP(t, f.mem, alice)
+	storeRecoveryCode(t, f.mem, alice)
+	secret := issueTemp(t, f, account.OutOfBand("cli"), alice)
+	at := localClient
+	at.Host, at.Origin = "192.168.1.5", originOf("https://192.168.1.5")
+	if _, err := f.step1(t.Context(), at, "alice@home", secret); !errors.Is(err, account.ErrNoUsableMethod) {
+		t.Errorf("the temporary password at an address in numbers = %v, want ErrNoUsableMethod", err)
+	}
+	if _, held, err := f.mem.TemporaryPasswordByUserID(t.Context(), alice.ID); err != nil || !held {
+		t.Errorf("the temporary password is there: %t, %v; want it kept for the app's own address", held, err)
 	}
 }

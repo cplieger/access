@@ -99,7 +99,7 @@ func (s *Service) replaceIn(ctx context.Context, tx Tx, j *journal, r opRules, e
 // no second factor ends, as access.ErrTokenInvalid, once the rules or the
 // user's credentials would ask for one, since the ticket is older than that.
 func (s *Service) setterIn(ctx context.Context, tx Tx, r opRules, entry *pending) (*access.User, error) {
-	u, err := s.ticketUserIn(ctx, tx, entry)
+	u, err := s.ticketUserIn(ctx, tx, &r.Rules, entry)
 	if err != nil || entry.ticket.proved || entry.ticket.recovered != (access.HashKey{}) {
 		return u, err
 	}

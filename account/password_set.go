@@ -341,11 +341,14 @@ type credentialChange struct {
 // session, revokes every other session of the user and, under
 // Rules.RevokeKeysOnCredentialChange, deletes the user's keys and their
 // tokens and withdraws an admin's invites, all in the caller's Update. A u, as tx read it, that is a dormant
-// user is ErrSSOOnly.
+// user is ErrSSOOnly, and one whose password rests ErrPasswordOwnerOnly.
 func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, c Client, p access.Principal, u *access.User, ch *credentialChange, proved bool) error {
 	*ch = credentialChange{}
 	if err := requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
 		return err
+	}
+	if r.passwordRests(u) {
+		return refuse(ErrPasswordOwnerOnly)
 	}
 	u.UpdatedAt = s.now()
 	endRecoveries(u)
