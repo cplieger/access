@@ -197,6 +197,7 @@ create table access_log(
 	previous_sso_mode integer not null
 ) strict;
 create index access_log_class on access_log(class, seq);
+create index access_log_user on access_log(user_id, seq);
 
 create table access_log_head(
 	id      integer primary key check(id = 1),

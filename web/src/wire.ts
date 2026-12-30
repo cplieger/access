@@ -1390,6 +1390,7 @@ export const AUDIT_KINDS = [
   "authBrowsers.failure",
   "authBrowserForget.failure",
   "authBrowsersForgetOthers.failure",
+  "authActivity.failure",
   "authKeys.failure",
   "authKeyCreate.failure",
   "authKeySelf.failure",
@@ -1500,6 +1501,79 @@ export interface SecurityLogView {
 export const parseSecurityLogView: Validator<SecurityLogView> = object({
   entries: req(list(parseLogEntryView)),
   classes: req(list(parseLogClassView)),
+});
+
+export const ACTIVITY_BYS = ["self", "key", "admin", "server"] as const;
+/**
+ * Who made an entry of the person's own log: "self", "key" (an API key of theirs), "admin"
+ * (somebody else) or "server" (a command on the server). Absent where nobody was signed in yet, and
+ * for what the app did by itself.
+ */
+export type ActivityBy = (typeof ACTIVITY_BYS)[number];
+const activityBy = oneOf(...ACTIVITY_BYS);
+
+/**
+ * One entry about the caller's own account. ip, label, user_agent, key_suffix and detail are of
+ * whoever acted, and absent for "admin" and "server".
+ */
+export interface ActivityEntryView {
+  readonly seq: number;
+  readonly at: string;
+  readonly occurred_at: string;
+  readonly kind: string;
+  readonly by?: ActivityBy;
+  readonly ip?: string;
+  readonly label?: string;
+  readonly user_agent?: string;
+  readonly key_suffix?: string;
+  readonly detail?: string;
+  readonly method?: Method;
+  /** The rights the change gave and took. */
+  readonly added?: readonly string[];
+  readonly removed?: readonly string[];
+  readonly session_ids?: readonly string[];
+  readonly key_id?: number;
+  readonly passkey_id?: number;
+}
+export const parseActivityEntryView: Validator<ActivityEntryView> = object({
+  seq: req(id),
+  at: req(time),
+  occurred_at: req(time),
+  kind: req(nonEmpty),
+  by: opt(activityBy),
+  ip: opt(str),
+  label: opt(str),
+  user_agent: opt(str),
+  key_suffix: opt(str),
+  detail: opt(str),
+  method: opt(method),
+  added: opt(strings),
+  removed: opt(strings),
+  session_ids: opt(strings),
+  key_id: opt(id),
+  passkey_id: opt(id),
+});
+
+/** Tries with one method that failed in a row, from browsers the account does not know. */
+export interface FailedTriesView {
+  readonly method: Method;
+  readonly count: number;
+  readonly locked: boolean;
+}
+export const parseFailedTriesView: Validator<FailedTriesView> = object({
+  method: req(method),
+  count: req(count),
+  locked: req(bool),
+});
+
+/** A page of what happened on the account. No entry holds a wrong password: failed_tries counts. */
+export interface ActivityView {
+  readonly entries: readonly ActivityEntryView[];
+  readonly failed_tries: readonly FailedTriesView[];
+}
+export const parseActivityView: Validator<ActivityView> = object({
+  entries: req(list(parseActivityEntryView)),
+  failed_tries: req(list(parseFailedTriesView)),
 });
 
 /** The arguments of PublicKeyCredential's two signal methods, in their own shape. */

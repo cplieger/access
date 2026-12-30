@@ -710,6 +710,39 @@ func TestRouteAuthBrowsersForgetOthers(t *testing.T) {
 	}
 }
 
+// The standard's rule 4.7 over HTTP: alice reads what happened on her account,
+// and of the admin who did it no more than that it was one.
+func TestRouteAuthActivity(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	root := e.rootSession(t)
+	login := e.route(t, "authLoginPassword")
+	in := e.post(t, "authLoginPassword", signInBody(t, "alice@home"))
+	in.Header.Set("User-Agent", "Firefox")
+	signedIn := do(login, in)
+	e.requireStatus(t, signedIn, http.StatusOK)
+	sessionName, _ := e.names()
+	alice := cookieNamed(signedIn, sessionName)
+	id := e.user(t, "alice@home").ID
+	w := do(e.route(t, "authAdminUserUpdate"), e.at(t, "authAdminUserUpdate", strconv.FormatInt(id, 10), jsonBody(t, UserUpdateRequest{Rights: &[]string{"read"}}), root))
+	if w.Code >= http.StatusBadRequest {
+		t.Fatalf("the admin's change answered %d, errors %+v", w.Code, e.errs.all())
+	}
+	view := decoded[ActivityView](t, e, do(e.route(t, "authActivity"), e.post(t, "authActivity", "", alice)), http.StatusOK)
+	kinds := map[string]ActivityEntryView{}
+	for _, v := range view.Entries {
+		kinds[v.Kind] = v
+	}
+	if v := kinds["signed_in"]; v.By != "" || v.IP == "" || v.UserAgent != "Firefox" {
+		t.Errorf("her sign-in = %+v, want it with its address and browser, by nobody signed in yet", v)
+	}
+	if v := kinds["rights_changed"]; v.By != account.ByAdmin || v.IP != "" || v.UserAgent != "" || v.Label != "" {
+		t.Errorf("the admin's change = %+v, want it by an admin and nothing more of them", v)
+	}
+	if view.FailedTries == nil || len(view.FailedTries) != 0 {
+		t.Errorf("failed_tries = %#v, want []", view.FailedTries)
+	}
+}
+
 // mintKey mints a key for name out of band.
 func (e *env) mintKey(t testing.TB, name string, in account.NewKey) account.CreatedKey {
 	t.Helper()

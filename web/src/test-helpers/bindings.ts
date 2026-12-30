@@ -184,6 +184,7 @@ export const bindings: Readonly<Record<string, Binding>> = {
     method: "forgetOtherBrowsers",
     call: (c) => c.forgetOtherBrowsers(),
   },
+  authActivity: { method: "activity", call: (c) => c.activity() },
   authKeys: { method: "keys", call: (c) => c.keys() },
   authKeyCreate: { method: "createKey", call: (c, b) => c.createKey(b) },
   authKeyRename: { method: "renameKey", call: (c, b) => c.renameKey(7, b) },

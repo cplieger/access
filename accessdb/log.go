@@ -112,10 +112,14 @@ func (t *tx) ListLog(ctx context.Context, r account.LogRange) ([]account.LogEntr
 	if before == 0 {
 		before = 1<<63 - 1
 	}
-	if r.Descending {
-		return list(ctx, t, scanLog, "select "+logColumns+" from access_log where seq > ? and seq < ? order by seq desc limit ?", after, before, r.Limit)
+	about, order, args := "", "seq", []any{after, before}
+	if r.UserID != 0 {
+		about, args = " and user_id = ?", append(args, r.UserID)
 	}
-	return list(ctx, t, scanLog, "select "+logColumns+" from access_log where seq > ? and seq < ? order by seq limit ?", after, before, r.Limit)
+	if r.Descending {
+		order = "seq desc"
+	}
+	return list(ctx, t, scanLog, "select "+logColumns+" from access_log where seq > ? and seq < ?"+about+" order by "+order+" limit ?", append(args, r.Limit)...)
 }
 
 // bounded is n as SQLite holds it. A larger one is beyond every entry.

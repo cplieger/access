@@ -154,6 +154,15 @@ An invalid filter is refused before any store read with `account.ErrLogFilterInv
 
 Its other errors are those of the admin lists: `account.ErrRulesInvalid`, `ErrSessionRequired`, `ErrRightRequired`, `ErrPolicyRefused`, `ErrServiceClosed`, and a store error matching `access.ErrAuthBackend`.
 
+### A person's own log
+
+`Service.Activity(ctx, p, account.ActivityFilter{...})` returns the entries about `p`'s own account to their full session, whatever rights they have, in the same order and page sizes. Over HTTP it is `authActivity`, `GET {Prefix}/activity`. Show it below the list of [known browsers](configuration.md#known-browsers).
+
+- `By` says who made an entry: `self`, `key` for an API key of theirs, `admin` for another user or a key of one, `server` for a command on the server. It is empty where nobody was signed in yet, as at a sign-in, and for what access did by itself.
+- An entry by `admin` or `server` says what changed and when, and nothing more of who did it: its address, browser, label, key and `Detail` are left out ([rule 4.7](app-security-standard.md)).
+- What the person did to others is not in it. An admin finds that in `SecurityLog`.
+- `FailedTries` counts, for each method, the tries that failed in a row from browsers the account does not know. No entry holds them ([Failed sign-ins and locks](#failed-sign-ins-and-locks)), so this is how you say "14 wrong passwords in a row".
+
 ### Copying the log
 
 To keep history past the caps, copy the entries to storage the process cannot rewrite:

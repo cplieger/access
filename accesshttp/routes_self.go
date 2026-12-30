@@ -262,6 +262,20 @@ func serveBrowsersForgetOthers(h *Handler, c *call) error {
 	return nil
 }
 
+func serveActivity(h *Handler, c *call) error {
+	q := queryOf[ActivityQuery](c)
+	f, err := logFilter(q.Kind, q.Sort, q.SeqFrom, q.SeqTo, q.Limit)
+	if err != nil {
+		return err
+	}
+	page, err := h.acct.Activity(c.r.Context(), c.p, account.ActivityFilter{Kinds: f.Kinds, AfterSeq: f.AfterSeq, BeforeSeq: f.BeforeSeq, Limit: f.Limit, OldestFirst: f.OldestFirst})
+	if err != nil {
+		return err
+	}
+	c.answer(activityView(&page))
+	return nil
+}
+
 func serveKeys(h *Handler, c *call) error {
 	keys, err := h.acct.APIKeys(c.r.Context(), c.p)
 	if err != nil {

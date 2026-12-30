@@ -8,6 +8,7 @@ import type {
 } from "./transport.js";
 import {
   list,
+  parseActivityView,
   parseBrowserView,
   parseCreationCeremonyResponse,
   parseRequestCeremonyResponse,
@@ -42,6 +43,7 @@ import {
   parseWebAuthnSignals,
 } from "./wire.js";
 import type {
+  ActivityView,
   AssertionJSON,
   AttestationJSON,
   BrowserView,
@@ -315,6 +317,14 @@ export interface AuthClient {
   forgetBrowser(id: string): Promise<Settled<void>>;
   /** revokeOtherSessions() that also forgets every browser but this one. */
   forgetOtherBrowsers(): Promise<Settled<void>>;
+  /** What happened on the account, with adminSecurityLog()'s order, bounds and page sizes. */
+  activity(q?: {
+    readonly seqFrom?: number;
+    readonly seqTo?: number;
+    readonly kind?: readonly string[];
+    readonly limit?: number;
+    readonly sort?: "seq" | "-seq";
+  }): Promise<Settled<ActivityView>>;
   /** A session or a key with the right api_keys; renameKey and revokeKey admit the same, and a key may revoke itself. */
   keys(): Promise<Settled<readonly KeyView[]>>;
   /**
@@ -781,6 +791,20 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     browsers: () => json("GET", p("/browsers"), browserList),
     forgetBrowser: (id) => withSegment(id, (seg) => empty("DELETE", p(`/browsers/${seg}`))),
     forgetOtherBrowsers: () => empty("POST", p("/browsers/forget-others")),
+    activity: (q) =>
+      json(
+        "GET",
+        p(
+          `/activity${query({
+            seq_from: num(q?.seqFrom),
+            seq_to: num(q?.seqTo),
+            kind: q?.kind,
+            limit: num(q?.limit),
+            sort: q?.sort,
+          })}`,
+        ),
+        parseActivityView,
+      ),
     keys: () => json("GET", p("/apikeys"), keyList),
     createKey: (r) => json("POST", p("/apikeys"), parseKeyCreatedResponse, { body: r }),
     renameKey: (id, r) => empty("POST", p(`/apikeys/${String(id)}/rename`), r),

@@ -38,6 +38,7 @@ func (c *contract) logClauses() []logClause {
 		{c.seqRolledBack, "seq_rolled_back", "an appended entry rolls back with its Update; gaps are allowed"},
 		{c.seqReRun, "seq_re_run", "a re-run callback leaves only its last run's entries"},
 		{c.listRange, "list_range", "ListLog returns exactly the committed entries in its open range, in the asked order, at most Limit"},
+		{c.listOwn, "list_own", "ListLog with a UserID returns the entries about that user alone"},
 		{c.listCopies, "list_copies", "an entry reads back as written, and reads return deep copies (rules 2 and 20)"},
 		{c.pruneClass, "prune_class", "PruneLog never removes an entry of another class"},
 		{c.pruneKeep, "prune_keep", "a Keep prune removes each entry beyond the newest Keep of the class, lowest Seq first"},
@@ -391,6 +392,40 @@ func (c *contract) listRange(t *testing.T) {
 		if got := seqsOf(listLog(t, s, tc.r)); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: ListLog(%+v) = %v, want %v", tc.name, tc.r, got, tc.want)
 		}
+	}
+}
+
+// listOwn: a range with a UserID holds that user's entries, of both classes, and
+// counts its Limit over them alone.
+func (c *contract) listOwn(t *testing.T) {
+	s := c.store(t)
+	want := map[int64][]uint64{}
+	for i, class := range []account.LogClass{account.LogClassChange, account.LogClassSession, account.LogClassChange, account.LogClassSession, account.LogClassChange} {
+		for user := range int64(3) { // 0: an entry about nobody
+			e := logEntry(class, epoch.Add(time.Duration(i)*time.Second))
+			e.Event.UserID, e.Event.Actor.UserID = user, 2-user
+			check(t, "AppendLog", s.AppendLog(t.Context(), e))
+			all := wholeLog(t, s)
+			want[user] = append(want[user], all[len(all)-1].Event.Seq)
+		}
+	}
+	for user := int64(1); user < 3; user++ {
+		own := want[user]
+		for name, tc := range map[string]struct {
+			r    account.LogRange
+			want []uint64
+		}{
+			"all":        {account.LogRange{UserID: user, Limit: logPage}, own},
+			"newest_two": {account.LogRange{UserID: user, Limit: 2, Descending: true}, []uint64{own[4], own[3]}},
+			"between":    {account.LogRange{UserID: user, AfterSeq: own[0], BeforeSeq: own[4], Limit: logPage}, own[1:4]},
+		} {
+			if got := seqsOf(listLog(t, s, tc.r)); !slices.Equal(got, tc.want) {
+				t.Errorf("%s: ListLog(%+v) = %v, want %v", name, tc.r, got, tc.want)
+			}
+		}
+	}
+	if got := listLog(t, s, account.LogRange{UserID: 9, Limit: logPage}); len(got) != 0 {
+		t.Errorf("ListLog of a user with no entry = %d entries, want none", len(got))
 	}
 }
 

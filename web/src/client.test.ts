@@ -194,8 +194,8 @@ describe("the route table", () => {
     const methods = Object.keys(client).filter(
       (k) => k !== "request" && typeof client[k as keyof AuthClient] === "function",
     );
-    expect(methods).toHaveLength(82);
-    expect(jsonRoutes).toHaveLength(82);
+    expect(methods).toHaveLength(83);
+    expect(jsonRoutes).toHaveLength(83);
     expect(Object.keys(bindings).sort()).toEqual(jsonRoutes.map((r) => r.name).sort());
     expect(
       Object.values(bindings)
@@ -408,7 +408,11 @@ describe("queries", () => {
       ).toContain(name);
     }
     const sentByClient = [...queries.keys()].filter((n) => jsonRoutes.some((r) => r.name === n));
-    expect(sentByClient.sort()).toEqual(["authAdminSSOReadiness", "authAdminSecurityLog"]);
+    expect(sentByClient.sort()).toEqual([
+      "authActivity",
+      "authAdminSSOReadiness",
+      "authAdminSecurityLog",
+    ]);
   });
 
   it("adminSSOReadiness sends its mode as the route's one query key", async () => {
@@ -416,6 +420,19 @@ describe("queries", () => {
     await s.client.adminSSOReadiness("only");
     expect(keys(s)).toEqual(queries.get("authAdminSSOReadiness"));
     expect(s.sent[0]?.url.searchParams.get("mode")).toBe("only");
+  });
+
+  it("activity can send exactly its route's keys", async () => {
+    const s = stub(200, fixture("ActivityView"));
+    await s.client.activity({ seqFrom: 4, seqTo: 5, kind: ["signed_in"], limit: 6, sort: "seq" });
+    expect(Object.fromEntries(s.sent[0]?.url.searchParams ?? [])).toEqual({
+      seq_from: "4",
+      seq_to: "5",
+      kind: "signed_in",
+      limit: "6",
+      sort: "seq",
+    });
+    expect(keys(s)).toEqual(queries.get("authActivity"));
   });
 
   it("adminUsers sends /users with no query", async () => {

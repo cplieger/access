@@ -82,6 +82,7 @@ var wantClasses = map[string]struct {
 	"authBrowsers":                  {class: ClassSession},
 	"authBrowserForget":             {class: ClassSession},
 	"authBrowsersForgetOthers":      {class: ClassRecentAuth},
+	"authActivity":                  {class: ClassSession},
 	"authKeys":                      {class: ClassKeyRight, right: access.RightAPIKeys},
 	"authKeySelf":                   {class: ClassKey},
 	"authKeyCreate":                 {class: ClassRecentOrKeyRight, right: access.RightAPIKeys},
@@ -127,6 +128,7 @@ func TestDescriptorQueryTable(t *testing.T) {
 	want := map[string]reflect.Type{
 		"authOIDCCallback":      reflect.TypeFor[OIDCCallbackQuery](),
 		"authAdminSecurityLog":  reflect.TypeFor[AdminSecurityLogQuery](),
+		"authActivity":          reflect.TypeFor[ActivityQuery](),
 		"authAdminSSOReadiness": reflect.TypeFor[SSOReadinessQuery](),
 	}
 	for i := range specs {
