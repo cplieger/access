@@ -169,18 +169,24 @@ func Expect(ep *httpwire.Endpoint, c httpwiretest.Credential) errcode.Code {
 			return access.CodeRightRequired
 		}
 	case httpwiretest.Session, httpwiretest.SessionStepUp, httpwiretest.SessionRecent:
-		switch {
-		case row.Gate.Class == gate.Key:
-			return access.CodeKeyRequired
-		case lacks:
-			return access.CodeRightRequired
-		case !row.Sessions:
-			return access.CodeKeyRequired
-		case !passes(c.Kind, a.RecentAuth) || a.PersonOnly && slices.ContainsFunc(ep.PersonActions, func(action string) bool {
-			return !passes(c.Kind, personRecency(action))
-		}):
-			return access.CodeRecentAuthRequired
-		}
+		return expectSession(ep, c, &row, lacks)
+	}
+	return ""
+}
+
+func expectSession(ep *httpwire.Endpoint, c httpwiretest.Credential, row *policy.Row, lacks bool) errcode.Code {
+	a := ep.Access
+	switch {
+	case row.Gate.Class == gate.Key:
+		return access.CodeKeyRequired
+	case lacks:
+		return access.CodeRightRequired
+	case !row.Sessions:
+		return access.CodeKeyRequired
+	case !passes(c.Kind, a.RecentAuth) || a.PersonOnly && slices.ContainsFunc(ep.PersonActions, func(action string) bool {
+		return !passes(c.Kind, personRecency(action))
+	}):
+		return access.CodeRecentAuthRequired
 	}
 	return ""
 }

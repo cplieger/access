@@ -28,7 +28,7 @@ type setupApp struct {
 	ran      int
 }
 
-func newSetupApp(t *testing.T, rules account.Rules) *setupApp {
+func newSetupApp(t *testing.T, rules account.Rules, edits ...func(*httpwire.Endpoint)) *setupApp {
 	t.Helper()
 	a := &setupApp{store: accesstest.Direct(accesstest.NewMemStore())}
 	authn, err := access.New(a.store, access.Config{Logger: slog.New(slog.DiscardHandler), Cookie: access.CookieConfig{Name: "setup_session"}})
@@ -61,6 +61,9 @@ func newSetupApp(t *testing.T, rules account.Rules) *setupApp {
 		Name: "backups.runs", Method: http.MethodGet, Path: "/backups/runs", Summary: "Read the backups", Description: "Reads the backups, in the first setup.",
 		Access: accesswire.SetupAccess(),
 	}}}
+	for _, edit := range edits {
+		edit(&table.Endpoints[0])
+	}
 	table.Areas = areas(table.Endpoints)
 	keyRate, err := httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{})
 	if err != nil {
@@ -127,7 +130,7 @@ func TestSetupRow(t *testing.T) {
 			if a.ran != 2 {
 				t.Errorf("the call ran %d times, want 2", a.ran)
 			}
-			client := account.Client{ClientAddr: access.ClientAddr{Secure: true}}
+			client := account.Client{Secure: true}
 			if _, err := a.accounts.SetupWithPassword(t.Context(), client, account.SetupPassword{Token: access.NewSecret(a.code), Username: "owner@example.org", Password: access.NewSecret("a-long-owner-password-9")}); err != nil {
 				t.Fatalf("the setup with the same code = %v", err)
 			}
@@ -168,6 +171,14 @@ func TestSetupRowCountsWrongCodes(t *testing.T) {
 	}
 	if status, code, _ := a.ask(t, "https", a.code); status != http.StatusServiceUnavailable || code != access.CodeAccountsUnavailable {
 		t.Errorf("after Shutdown = %d %s, want 503 %s", status, code, access.CodeAccountsUnavailable)
+	}
+}
+
+// A call that holds its connection would outlive the setup.
+func TestSetupRowHoldsNoConnection(t *testing.T) {
+	a := newSetupApp(t, account.Rules{}, func(ep *httpwire.Endpoint) { ep.Held = true })
+	if _, code, reason := a.ask(t, "https", a.code); code != accesswire.CodeSetupRefused || reason != accesswire.ReasonSetupHolds || a.ran != 0 {
+		t.Errorf("a row that holds = %s %s, ran %d times; want %s and no run", code, reason, a.ran, accesswire.ReasonSetupHolds)
 	}
 }
 

@@ -31,7 +31,7 @@ func Specs() map[errcode.Code]httpwire.Spec {
 	}
 	out[CodeSetupRefused] = httpwire.Spec{
 		Status: http.StatusForbidden, NoEffect: true, PreLookup: true,
-		Remediation: "Look up the setup code in the server's log and send it again. After the setup, sign in instead.",
+		Remediation: "Send the setup code from the server's log. If it is older than a day, start the app again for a new one. After the setup, sign in instead.",
 	}
 	return out
 }

@@ -17,7 +17,7 @@ import (
 )
 
 // SetupTokenHeader is the request header of [SetupScheme].
-const SetupTokenHeader = "X-Auth-Setup-Token"
+const SetupTokenHeader = "X-Auth-Setup-Token" //nolint:gosec // G101: a header's name, not a credential
 
 // CodeSetupRefused refuses a call on a [SetupAccess] row, with one of the
 // reasons below.
@@ -26,10 +26,11 @@ const CodeSetupRefused errcode.Code = "auth_setup_refused"
 // The reasons of CodeSetupRefused.
 const (
 	ReasonSetupComplete      = "setup_complete"       // the app is set up, and such a call is over
-	ReasonSetupTokenRequired = "setup_token_required" // the header is missing or empty
+	ReasonSetupTokenRequired = "setup_token_required" //nolint:gosec // G101: a reason, not a credential: the header is missing or empty
 	ReasonSetupTokenInvalid  = "setup_token_invalid"  // it has another code than the live one
 	ReasonSetupTooManyTries  = "too_many_tries"       // wrong codes from this address: wait RetryAfter
 	ReasonSetupNeedsHTTPS    = "https_required"       // the code came in clear
+	ReasonSetupHolds         = "holds_connection"     // the row holds its connection, which would outlive the setup
 )
 
 // SetupScheme is the table scheme of the rows with [SetupAccess]: the setup code
@@ -45,13 +46,21 @@ func SetupScheme() httpwire.Scheme {
 // or choosing where the backups lie. The Guard admits it while nobody has set
 // the app up, for the live setup code alone, which stays good for the setup
 // itself, and asks for the code in every app and from everywhere
-// ([account.Service.AdmitSetup]). [Principal] answers false in its handler.
+// ([account.Service.AdmitSetup]). [Principal] answers false in its handler. The
+// row does not hold its connection.
+//
+// An app whose setup needs no code at home sets [account.Locality.Copy], so that
+// it needs one once there is a backup: whoever sets the app up reads the backups
+// as its owner.
 func SetupAccess() httpwire.Access {
 	return httpwire.Access{Class: httpwire.Key, Schemes: []string{policy.SchemeSetup}}
 }
 
 // admitSetup is Admit on a SetupAccess row.
-func (g *Guard) admitSetup(r *http.Request) httpwire.Admission {
+func (g *Guard) admitSetup(r *http.Request, holds bool) httpwire.Admission {
+	if holds {
+		return httpwire.Refuse(httpwire.Principal{}, &httpwire.Error{Code: CodeSetupRefused, Reason: ReasonSetupHolds, Message: "A call of the setup holds no connection."}, "")
+	}
 	ctx := r.Context()
 	c := account.Client{Host: r.Host, UserAgent: r.UserAgent(), ClientAddr: g.authn.ClientAddr(r)}
 	err := g.cfg.Accounts.AdmitSetup(ctx, c, access.NewSecret(r.Header.Get(SetupTokenHeader)))
