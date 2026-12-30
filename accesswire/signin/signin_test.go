@@ -345,8 +345,12 @@ func TestFactors(t *testing.T) {
 	if got.code != http.StatusOK || !slices.Equal(warned(check), []string{"factors_sign_in_again <nil>"}) {
 		t.Errorf("a second factor for everybody = %d %v, warned %v; want it saved, and said that people sign in again", got.code, got.body, warned(check))
 	}
-	if r := must(w.set.Rules(t.Context(), nil)); !r.RequireSecondFactor {
+	r := must(w.set.Rules(t.Context(), nil))
+	if !r.RequireSecondFactor {
 		t.Errorf("the app goes by %+v, want a second factor for everybody", r)
+	}
+	if !slices.Contains(r.ForbiddenWords, "notes") || !slices.Contains(r.ForbiddenWords, "Notes") {
+		t.Errorf("a password is held against %q, want the app's name and title among them", r.ForbiddenWords)
 	}
 }
 

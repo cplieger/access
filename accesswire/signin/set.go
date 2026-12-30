@@ -26,10 +26,10 @@ const name = "signin"
 
 // Config configures a [Set].
 type Config struct {
-	// App is the app's name, "notes", which a file of its settings has.
-	App string
-	// Title is the name a person sees in the window for a passkey, "Notes".
-	Title string
+	// App is the app's name, "notes", which a file of its settings has, and Title
+	// the name a person sees in the window for a passkey, "Notes". No password
+	// may be made of either.
+	App, Title string
 	// ReadRight is the app's right for reading its settings. An owner alone saves.
 	ReadRight string
 	// Rules is what the app decides by itself, such as KeyPrefix. What follows
@@ -259,6 +259,7 @@ func (s *Set) rulesOf(v Address, w Factors) (account.Rules, error) {
 	r := s.cfg.Rules
 	r.RequireSecondFactor, r.OwnerPasswordsOnly = w.SecondFactor, w.OwnerPasswordsOnly
 	r.HTTPSOrigin = string(v.Address)
+	r.ForbiddenWords = slices.Concat(r.ForbiddenWords, []string{s.cfg.App, s.cfg.Title})
 	for _, a := range v.Aliases {
 		r.Origins = append(r.Origins, string(a))
 	}

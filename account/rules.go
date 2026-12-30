@@ -81,6 +81,10 @@ func ParseRegistrationMode(name RegistrationModeName) (RegistrationMode, bool) {
 
 func (m RegistrationMode) valid() bool { return m >= RegistrationOff && m <= RegistrationApproval }
 
+// DefaultMaxSessionsPerUser is how many sessions somebody has at most where the
+// rules name no number (the standard's rule 2.6).
+const DefaultMaxSessionsPerUser = 50
+
 // Rules is the app's policy as data, the relying party and the provider with
 // it, so no operation runs on two sides of a save. Config.Rules is read once
 // per operation, so a reloaded value applies from the next operation on.
@@ -164,7 +168,8 @@ type Rules struct {
 	// Zero means DefaultMaxWaitingRegistrations; negative is invalid.
 	MaxWaitingRegistrations int
 	// MaxSessionsPerUser bounds each user's sessions; creating one past it
-	// ends the user's least recently active. Zero is unlimited.
+	// ends the user's least recently active. Zero means
+	// DefaultMaxSessionsPerUser; negative is invalid.
 	MaxSessionsPerUser int
 	// OwnerPasswordsOnly leaves passwords to the owners. A password of anybody
 	// else rests: it signs nobody in, answering as a wrong one, steps nobody up,
@@ -333,6 +338,9 @@ func (r Rules) withDefaults() Rules {
 	}
 	if r.MaxWaitingRegistrations == 0 {
 		r.MaxWaitingRegistrations = DefaultMaxWaitingRegistrations
+	}
+	if r.MaxSessionsPerUser == 0 {
+		r.MaxSessionsPerUser = DefaultMaxSessionsPerUser
 	}
 	return r
 }

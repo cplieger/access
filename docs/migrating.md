@@ -4,6 +4,11 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Nobody has more than 50 sessions
+
+1. **Leave `Rules.MaxSessionsPerUser` out,** or name a lower number. Zero is 50 now, and was no limit until now. A sign-in past it ends the session that was used longest ago.
+2. **`accesswire/signin` refuses your app's name in a password.** Take it out of your `Rules.ForbiddenWords`.
+
 ## Whoever changes their password decides about their API keys
 
 `Rules.RevokeKeysOnCredentialChange` is gone. The person decides at each change, and without a word from them the keys end. A password is often changed because somebody else may know it, and whoever did could have made a key.
