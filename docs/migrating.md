@@ -12,7 +12,7 @@ Nothing breaks here. The new package `accesswire/signin` is a page "Sign-in" for
 2. **Set `account.Config.TOTP`.** A second factor is asked of everybody until an owner turns it off, so the first setup asks for an authenticator app, and without `TOTP` an app that has no address does not start.
 3. **An app that has accounts already and asked for no second factor** asks for one from its first start with this package:
    - Let each owner set up an authenticator app before the update. While one has none, the app logs an error that names them and goes on without asking anybody.
-   - Everybody who signed in with a password alone signs in once more, and sets up an authenticator app or a passkey then. That works in a browser they have used with the app before. Somebody in a new browser needs a temporary password.
+   - Everybody who signed in with a password alone signs in once more, and sets up an authenticator app or a passkey then. That works in a browser the app still knows from an earlier sign-in. In any other they need a temporary password.
    - An owner turns it off on the page, if your home wants none.
 4. **An app that set `RequireSecondFactor` or `OwnerPasswordsOnly` itself** takes both out: `signin.New` refuses them. An owner saves `owner_passwords_only` on the page right after the update, since passwords work for everybody until then.
 5. **`account.Client.OriginHeader`** is new: the request's own `Origin` header. `accesshttp` sets it. An app that builds an `account.Client` itself sets it too, or its first setup saves no address.

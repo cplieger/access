@@ -350,6 +350,31 @@ func TestFactors(t *testing.T) {
 	}
 }
 
+// A save is judged by what the one before it left, also in the moment when the app
+// does not go by that yet.
+func TestASaveIsJudgedByWhatIsStored(t *testing.T) {
+	move := func(w *world) func() {
+		return func() { must(w.set.SetAddress(t.Context(), w.accounts, moved)) }
+	}
+	t.Run("on_the_page", func(t *testing.T) {
+		w := setUp(t, at(home))
+		w.passkey(t, w.owner, "notes.example.org") // of the old address, so it is no second factor any more
+		w.set.Lag(w.stop, w.db, move(w))
+		got := w.send(t, "owner", at(moved), http.MethodPut, "/factors", w.tag(t, "/factors"), map[string]any{"second_factor": true, "owner_passwords_only": false})
+		if got.code != http.StatusBadRequest || !strings.Contains(got.raw, "factors_yours_first") {
+			t.Errorf("a second factor for everybody = %d %s, want factors_yours_first", got.code, got.raw)
+		}
+	})
+	t.Run("on_the_server", func(t *testing.T) {
+		w := setUp(t, at(home))
+		w.passkey(t, w.person(t, "lou@example.org"), strings.TrimPrefix(moved, "https://"))
+		w.set.Lag(w.stop, w.db, move(w))
+		if takes := must(w.set.SetAddress(t.Context(), w.accounts, "https://third.example.net")); takes.Passkeys != 1 {
+			t.Errorf("the next address takes %d passkeys, want the one of the address before", takes.Passkeys)
+		}
+	})
+}
+
 // The first setup of an app as it is at first: a second factor belongs to it, and
 // the name it was opened by becomes the address.
 func TestTheFirstSetup(t *testing.T) {

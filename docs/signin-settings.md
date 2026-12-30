@@ -94,7 +94,7 @@ A save warns with `address_passkeys_stop` when passkeys stop working, and with `
 | `factors_yours_first` | Refused at the field | The owner who turns the second factor on has none | Set up your own authenticator app first |
 | `factors_owner_needs_one` | Refused at the field | An owner could not sign in by a number any more, which is their way in when the proxy or the provider is down. A passkey does not work there | Each owner sets up an authenticator app first |
 | `factors_sign_in_again` | Warning | The second factor is turned on | Whoever signed in with a password alone signs in once more |
-| `factors_people_locked_out` | Warning, with a `count` | Somebody has nothing but a password, and either passwords are left to the owners, or a second factor is asked of everybody and they have not signed in on any browser yet | A passkey before the change, or a temporary password after it. Both need the app to have an address |
+| `factors_people_locked_out` | Warning, with a `count` | Somebody has nothing but a password, and either passwords are left to the owners, or a second factor is asked of everybody and the app knows none of their browsers | A passkey before the change, or a temporary password after it. A passkey needs the app to have an address |
 
 While `second_factor` is off, show every admin that the app belongs into the home network alone.
 

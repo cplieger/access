@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -37,6 +38,7 @@ const (
 // world is an app with its accounts and the settings of its sign-in in one file,
 // behind the real guard.
 type world struct {
+	stop     func() // ends that the app follows its settings
 	db       *sqlitestore.DB
 	set      *signin.Set
 	accounts *account.Service
@@ -97,7 +99,8 @@ func buildWorld(t *testing.T, saved *signin.Factors) *world {
 			t.Fatal(err)
 		}
 	}
-	t.Cleanup(must(w.set.Open(ctx, w.db)))
+	w.stop = sync.OnceFunc(must(w.set.Open(ctx, w.db)))
+	t.Cleanup(w.stop)
 	store := accessdb.New(w.db)
 	w.authn = must(access.New(account.AuthStore(store), access.Config{
 		Cookie: access.CookieConfig{Name: "notes"}, TimeoutSource: w.set.Timeouts,

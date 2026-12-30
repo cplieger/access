@@ -61,11 +61,11 @@ func codeSpecs() map[errcode.Code]httpwire.Spec {
 		CodeAddressDropped:   "Keep the old address among the other names. Remove it once nobody opens the app by it.",
 		CodeAddressShuts:     "Keep the name you opened this page by, or open the app by another one and remove it there.",
 		CodePasskeysStop:     "Passkeys belong to the address they were made for. Tell people to make new ones after the change.",
-		CodePeopleLockedOut:  "Give those people a temporary password after the change: it leads to a new passkey. An app without an address has no passkeys, so give them a password before, and let everybody use one.",
+		CodePeopleLockedOut:  "Give those people a temporary password after the change. It leads to a new passkey, or to a password where everybody may use one. An app without an address has no passkeys, so let everybody use a password first.",
 		CodeOwnerNeedsFactor: "Let each owner set up an authenticator app first. A passkey does not work when the app is opened by a number.",
 		CodeYoursFirst:       "Set up your own authenticator app first, then ask everybody for a second factor.",
 		CodeSignInAgain:      "Whoever signed in with a password alone signs in once more, with the second factor.",
-		CodeNoOtherWayIn:     "Let those people make a passkey before the change, or give them a temporary password after it. Both need the app to have an address.",
+		CodeNoOtherWayIn:     "Let those people make a passkey before the change, or give them a temporary password after it. A passkey needs the app to have an address.",
 	} {
 		out[code] = httpwire.Spec{Status: http.StatusUnprocessableEntity, NoEffect: true, Remediation: say}
 	}
