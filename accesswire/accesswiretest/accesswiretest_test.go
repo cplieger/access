@@ -54,7 +54,9 @@ func newKit(t *testing.T, guard *accesswire.Guard, rows []httpwire.Endpoint) *ki
 	t.Helper()
 	k := &kit{guard: guard, rows: rows}
 	schemes := guard.Schemes()
-	if slices.ContainsFunc(rows, func(ep httpwire.Endpoint) bool { return slices.Contains(ep.Access.Schemes, accesswire.SetupScheme().Name) }) {
+	if slices.ContainsFunc(rows, func(ep httpwire.Endpoint) bool {
+		return slices.Contains(ep.Access.Schemes, accesswire.SetupScheme().Name)
+	}) {
 		schemes = append(schemes, accesswire.SetupScheme())
 	}
 	table := &httpwire.Table{Catalog: catalog(t), Prefix: "/api", Schemes: schemes, Areas: rowsArea, Endpoints: rows}
