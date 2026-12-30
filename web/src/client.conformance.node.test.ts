@@ -20,8 +20,8 @@ import { fixture, routes } from "./test-helpers/wire.js";
 const PASSWORD = "correct-horse-battery-staple-9"; // gitleaks:allow (test fixture password)
 
 // The routes the client calls: every JSON route but the well-known ones, which password and
-// credential managers read.
-const clientRoutes = routes.filter((r) => r.kind === "json" && !r.well_known);
+// credential managers read, and those of an API key, which no page holds.
+const clientRoutes = routes.filter((r) => r.kind === "json" && !r.well_known && r.class !== "key");
 
 function codeOf(r: AuthResult<unknown>): string {
   return r.ok ? "" : (r.code ?? "");
@@ -105,7 +105,9 @@ describe("peer objects through the client", () => {
       ? "session"
       : route.startsWith("authPasskey")
         ? "passkey"
-        : "key";
+        : route.startsWith("authBrowser")
+          ? "browser"
+          : "key";
 
   it("has a client call for every peer case", () => {
     expect(cases.peers.map((c) => c.route).sort()).toEqual(Object.keys(calls).sort());
