@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/httpwire"
 )
@@ -185,6 +186,15 @@ func TestMayReadOfNobody(t *testing.T) {
 		if got := f.guard.PersonOf(p); got != "" {
 			t.Errorf("%s: PersonOf = %q", name, got)
 		}
+	}
+	// A second guard over the same accounts could look the session up.
+	second, err := accesswire.New(accesswire.Config{Accounts: f.accounts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := admittedAs(t, f, credentialNamed("admin"))
+	if got, err := second.MayRead(t.Context(), p, rowsAccess()); err != nil || !slices.Equal(got, publicAlone()) || second.PersonOf(p) != "" {
+		t.Errorf("a second guard: MayRead = %t, %v, PersonOf = %q", got, err, second.PersonOf(p))
 	}
 }
 
