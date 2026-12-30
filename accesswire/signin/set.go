@@ -16,7 +16,7 @@ import (
 	"github.com/cplieger/access/accessdb"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/webauthn"
-	"github.com/cplieger/go/sealed/v2"
+	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/go/storewire/settingsapi"
