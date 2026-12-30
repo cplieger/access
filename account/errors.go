@@ -150,9 +150,10 @@ var (
 	// ErrRegistrationFull is a registration while the waiting accounts are
 	// at Rules.MaxWaitingRegistrations.
 	ErrRegistrationFull = errors.New("account: registration is full")
-	// ErrNoOwner is New refusing a store that holds users and no enabled
-	// admin, and Service.Owner on a single-user store whose owner flag is
-	// not on its one enabled admin alone. Its text names the repair.
+	// ErrNoOwner is New refusing a store that is set up and has no owner, or
+	// under a single-user Policy not exactly one enabled account, its owner,
+	// Service.Owner on such a single-user store, and CreateUser before the first
+	// setup. Its text names the repair.
 	ErrNoOwner = errors.New("account: no owner")
 	// ErrNotSingleUser is Service.Owner under a multi-user Policy, and
 	// Service.FindUser without a name where there are several owners.

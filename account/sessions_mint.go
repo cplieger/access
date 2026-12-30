@@ -36,7 +36,11 @@ type draft struct {
 // values one Rules.SessionCaps call returns. It first applies a changed
 // session policy, waiting for one being applied, so the session that store
 // writes takes it.
-func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *sessionOp) draft {
+func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *sessionOp) (draft, error) {
+	p, err := s.applyPolicy(ctx, true)
+	if err != nil {
+		return draft{}, err
+	}
 	token, hash := access.GenerateSessionToken()
 	id := make([]byte, 16)
 	_, _ = rand.Read(id) // crypto/rand.Read never fails (Go 1.24+); it crashes the program instead
@@ -61,8 +65,8 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 		d.session.LastIP = ip.String()
 	}
 	d.caps = sessionCaps(ctx, &r, c, op.method)
-	d.limit(s.applyPolicyLogged(ctx, true).Timeouts)
-	return d
+	d.limit(p.Timeouts)
+	return d, nil
 }
 
 // proofTime is the AuthTime of a session a proof signs in or steps up: at,
@@ -229,8 +233,8 @@ type sessionOp struct {
 	// between EventSessionRevoked and EventSignedIn, in the same run; sess
 	// is nil when pend held the sign-in back.
 	announce func(j *journal, u *access.User, sess *access.Session)
-	// setup is the first owner's creation the operation's Update makes,
-	// which runs under Config.FirstOwner with its choice; nil otherwise.
+	// setup is the first owner's creation the operation's Update makes, which
+	// Config.FirstOwner joins with its choice; nil otherwise.
 	setup *draftOf
 	// authTime is a MethodOIDC operation's verified auth_time, zero when
 	// the provider stated none; newDraft reads it for that method only.
@@ -286,16 +290,13 @@ func (s *Service) complete(ctx context.Context, r opRules, c Client, op *session
 	if prepErr := op.prepared(res); prepErr != nil {
 		return completion{}, prepErr
 	}
-	var (
-		slot *pendingSlot
-		full error
-	)
-	if op.reserve != nil {
-		slot, full = op.reserve()
-	}
+	slot, full := op.reserved()
 	defer slot.release()
-	d := s.newDraft(ctx, r, c, op)
-	user, entry, refused, err := s.writeAsOwner(ctx, r, c, op, &d, full)
+	d, err := s.newDraft(ctx, r, c, op)
+	if err != nil {
+		return completion{}, err
+	}
+	user, entry, refused, err := s.writeSession(ctx, r, c, op, &d, full)
 	switch {
 	case err != nil || user == nil && entry == nil && refused == nil:
 		settleFailed(res, err)
@@ -314,24 +315,13 @@ func (s *Service) complete(ctx context.Context, r opRules, c Client, op *session
 	return completion{SignedIn: SignedIn{User: user.Clone(), Session: d.session, Token: d.token, DeviceCookie: s.deviceCookie(user, c)}}, nil
 }
 
-// writeAsOwner is writeSession, run as Config.FirstOwner's commit when op
-// creates the first owner.
-func (s *Service) writeAsOwner(ctx context.Context, r opRules, c Client, op *sessionOp, d *draft, full error) (user *access.User, entry *pending, refused, err error) {
-	write := func(ctx context.Context) (writeErr error) {
-		user, entry, refused, writeErr = s.writeSession(ctx, r, c, op, d, full)
-		return writeErr
+// reserved is op.reserve's slot, or why there is none; nil for an op that holds
+// nobody back.
+func (op *sessionOp) reserved() (*pendingSlot, error) {
+	if op.reserve == nil {
+		return nil, nil
 	}
-	if op.setup == nil || s.firstOwner == nil {
-		err = write(ctx)
-		return user, entry, refused, err
-	}
-	err = s.owned(ctx, op.setup.choice, write, func() (string, error) {
-		if refused != nil {
-			return "", refused
-		}
-		return PersonID(user.ID), nil
-	})
-	return user, entry, refused, err
+	return op.reserve()
 }
 
 func (op *sessionOp) prepared(res *ratelimit.Reservation) error {
@@ -414,6 +404,9 @@ func (s *Service) writeSession(ctx context.Context, r opRules, c Client, op *ses
 		}
 		if completeErr := s.completeIn(ctx, tx, j, r, op, d, u); completeErr != nil {
 			return completeErr
+		}
+		if saveErr := s.saveFirst(ctx, tx, c, op, u); saveErr != nil {
+			return saveErr
 		}
 		user = u
 		return nil

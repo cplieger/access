@@ -69,7 +69,7 @@ type world struct {
 	client *http.Client
 	sealer *access.Sealer
 	hasher *access.Hasher
-	// provider is what Config.OIDC resolves to; nil is single sign-on off.
+	// provider is what Rules.OIDC resolves to; nil is single sign-on off.
 	provider atomic.Pointer[oidc.Provider]
 	idp      *accesstest.IdP
 	// later edits the Rules from the moment turnOn stores it.
@@ -114,11 +114,10 @@ func newWorld(t testing.TB, pol policy, o options) *world {
 	}
 	svc, err := account.New(t.Context(), account.Config{
 		Store: w.mem, Policy: pol.make, Authenticator: authn, Hasher: hasher, Limiter: limiter,
-		Passkeys: webauthn.Method(func() *webauthn.RelyingParty { return rp }),
-		TOTP:     account.TOTPConfig{Sealer: w.sealer, Issuer: "Example"},
-		OIDC:     oidc.Method(w.provider.Load),
-		Rules: func() account.Rules {
+		TOTP: account.TOTPConfig{Sealer: w.sealer, Issuer: "Example"},
+		Rules: func(context.Context, account.Tx) (account.Rules, error) {
 			r := account.Rules{
+				Passkeys: webauthn.Method(rp), OIDC: oidc.Method(w.provider.Load()),
 				SetupTokenRequired: func(context.Context, account.Client) bool { return false },
 			}
 			if o.rules != nil {
@@ -127,7 +126,7 @@ func newWorld(t testing.TB, pol policy, o options) *world {
 			if f := w.later.Load(); f != nil {
 				(*f)(&r)
 			}
-			return r
+			return r, nil
 		},
 		Rights: []account.Right{
 			{Name: "read", Label: "Read", Allows: "Read everything."},

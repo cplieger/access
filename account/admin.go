@@ -106,7 +106,7 @@ func (s *Service) usersIn(ctx context.Context, tx Tx, r opRules) ([]ListedUser, 
 	listed := make([]ListedUser, 0, len(users))
 	for i := range users {
 		row := ListedUser{User: users[i], LocalMethodsDormant: mode.dormantFor(&users[i]), RightsFromProvider: r.Provisioning.syncs(&users[i])}
-		if err := s.secondFactorRow(ctx, tx, &row); err != nil {
+		if err := s.secondFactorRow(ctx, tx, r.Rules, &row); err != nil {
 			return nil, err
 		}
 		listed = append(listed, row)
@@ -116,9 +116,9 @@ func (s *Service) usersIn(ctx context.Context, tx Tx, r opRules) ([]ListedUser, 
 
 // secondFactorRow reads row.User's passkey count, TOTP record and live
 // temporary password into row.
-func (s *Service) secondFactorRow(ctx context.Context, tx Tx, row *ListedUser) error {
+func (s *Service) secondFactorRow(ctx context.Context, tx Tx, r Rules, row *ListedUser) error {
 	id := row.User.ID
-	passkeys, err := s.passkeyRows(ctx, tx, id)
+	passkeys, err := passkeyRows(ctx, tx, r, id)
 	if err != nil {
 		return err
 	}

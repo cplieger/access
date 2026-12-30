@@ -4,6 +4,55 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## No code for old stores is left
+
+Accounts start empty with this release ([Who made or invited whom, and what a deletion takes with it](#who-made-or-invited-whom-and-what-a-deletion-takes-with-it)), so what carried an older store over is gone.
+
+1. **`Service.MigrateSSO` is gone.** The mode is set once, by an owner on the settings page or by your server's command with `ApplySSO`.
+2. **`account.New` no longer makes somebody an owner.** A store that is set up and has no enabled owner is refused with `account.ErrNoOwner`. No operation leaves one, so `Service.CreateUser` answers `ErrNoOwner` before the first setup too. A test or a command of yours that makes people in an empty store runs the setup first. `account.LogDetailOwnerNeedsBreakGlass` and the actor `migration` are gone from the security log.
+3. **Records of failed sign-ins from before v1.0.0-dev.33** are no longer moved to their new names.
+4. **A backup that `accessdb` restores into a new installation** no longer brings the mode of single sign-on along, since the new installation has no login service yet. Everybody is switched off there as before, and first setup follows.
+
+## A right for owners, and what a save of rules needs
+
+Use it where your app has settings that only an owner changes.
+
+1. **The name `owner` is taken.** `account.New` refuses a right of your own with that name in `Config.Rights`. If your app has one, give it another name there, in the `Scope` of its rows and in your page, and give the renamed right to the people and API keys that had it: the old name in the store gives nobody anything.
+2. **`access.RightOwner`** on a `Session` row admits an owner's own session and nobody else ([Rights](configuration.md#rights)). An app that checked `User.Owner` in a handler can ask for it in its table, in `accesswire` as the `Scope` of a `Session` row.
+3. **`Service.RequireOwnerIn` and `Service.RulesImpact`** belong to the save itself ([Saving rules from a settings page](configuration.md#saving-rules-from-a-settings-page)).
+
+## The first setup's hook runs inside the write
+
+`account.FirstOwner` has `Save(ctx, tx, first)` in place of `Owner(ctx, choice, commit)`. It runs as the last step of the write that creates the first owner, so what you save there, such as your app's address, is never missing beside an owner. There is no `commit` to call: write through `tx`, and answer an error to undo the setup ([First setup's hook](configuration.md#first-setups-hook)).
+
+## The rules carry the relying party and the provider
+
+An operation read the rules, the relying party and the provider one after the other, so it could run on two sides of a save. They are one value now, and settings that cannot be read are an error.
+
+1. **`Config.Rules` takes `(ctx, tx)` and answers `(account.Rules, error)`.** Set `Rules.Passkeys` and `Rules.OIDC` there; `Config.Passkeys` and `Config.OIDC` are gone. `tx` is nil but inside a write that a save of your settings can race. If your settings lie in the store of the accounts, read them through `tx` there. If they lie anywhere else, ignore both. Answer an error only when your settings cannot be read. Each operation is then refused with 503 `accounts_unavailable`, and nobody is signed out.
+2. **`webauthn.Method` and `oidc.Method` take the thing itself** in place of a func: `webauthn.Method(rp)`, `oidc.Method(provider)`. A nil one is a method that is set up and off now, such as a provider that cannot be reached. Leave the field unset while your settings name no provider: only then does `CheckRules` see that a save takes it away.
+
+   ```go
+   Rules: func(context.Context, account.Tx) (account.Rules, error) {
+   	now, err := settings.Now() // your own settings, one read
+   	if err != nil {
+   		return account.Rules{}, err
+   	}
+   	r := account.Rules{HTTPSOrigin: now.Address}
+   	if now.HasPasskeys {
+   		r.Passkeys = webauthn.Method(now.RelyingParty)
+   	}
+   	if now.HasProvider { // the settings name one, whether or not it can be reached now
+   		r.OIDC = oidc.Method(now.Provider)
+   	}
+   	return r, nil
+   },
+   ```
+
+3. **Give `Service.CheckRules` the whole rules you save,** the relying party and the provider with them. It refuses rules without a provider while the stored SSO mode sends people through it, and a provider beside a session cookie with `SameSite=Strict`, which the way back from the provider never carries.
+4. **`Service.UsableMethods` takes the rules** in place of `account.MethodState`, which is gone.
+5. **An owner can go back to `SSOAlongside` while the provider is down.** `ApplySSO` and `SSOReadiness` refused it with `ErrOIDCUnavailable` before. If your page closes that choice while the provider is off, open it.
+
 ## The switch that turned passwords off is gone
 
 1. **Take `Rules.DisablePasswordLogin` out of your code and your settings.** `CheckRules` refused it already, since no owner could then get in while the login service is down. To send everybody but the owners through the login service, use the mode `SSOOnly`: link them to the provider, set `Rules.Registration` to `RegistrationOff`, and call `ApplySSO` as an owner who holds the [break-glass path](identity.md#break-glass-sign-in). Older steps on this page that name the switch no longer apply. If a stored setting of yours still has the switch on, passwords work again from the first start of this version, so apply `SSOOnly` with the `account.OutOfBand` actor before you serve.

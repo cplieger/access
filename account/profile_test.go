@@ -19,7 +19,7 @@ func TestUpdateProfileViewReadRollsBack(t *testing.T) {
 	var armed atomic.Bool
 	rp := newRP(t)
 	f := newFixture(t, options{edit: func(c *account.Config) {
-		c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp })
+		setPasskeys(c, func() *webauthn.RelyingParty { return rp })
 		c.Store = passkeyReadsFail{c.Store, &armed}
 	}})
 	u := mustUser(t, f.mem, "alice@home", userRights)

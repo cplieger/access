@@ -236,6 +236,7 @@ func TestRestartAppliesTheStoredTransition(t *testing.T) {
 		t.Parallel()
 		src := newTimeoutSource(time.Hour, 24*time.Hour)
 		a, u := policyFixture(t, src, nil)
+		mustOwner(t, a.mem, "root@home")
 		token := agedSession(t, a, u, 40*time.Minute, 40*time.Minute)
 		if err := a.svc.Shutdown(t.Context()); err != nil {
 			t.Fatalf("Shutdown: %v", err)
@@ -257,6 +258,7 @@ func TestRestartAppliesTheStoredTransition(t *testing.T) {
 		t.Parallel()
 		src := newTimeoutSource(30*time.Minute, 24*time.Hour)
 		a, u := policyFixture(t, src, nil)
+		mustOwner(t, a.mem, "root@home")
 		token := cappedSession(t, a, u, &access.Session{CreatedAt: time.Now().Add(-40 * time.Minute), LastActivity: time.Now().Add(-20 * time.Minute), IdleCap: 30 * time.Minute})
 		if err := a.svc.Shutdown(t.Context()); err != nil {
 			t.Fatalf("Shutdown: %v", err)
@@ -280,7 +282,7 @@ func TestFirstStartCapsStoredSessions(t *testing.T) {
 	t.Parallel()
 	fs := newFaultStore()
 	seed := &fixture{mem: fs.mem}
-	u := mustUser(t, fs.mem, "alice@home", adminRights)
+	u := mustOwner(t, fs.mem, "alice@home")
 	live := cappedSession(t, seed, u, &access.Session{CreatedAt: time.Now().Add(-10 * time.Minute), LastActivity: time.Now().Add(-10 * time.Minute)})
 	trusted := cappedSession(t, seed, u, &access.Session{CreatedAt: time.Now().Add(-90 * time.Hour), LastActivity: time.Now().Add(-10 * time.Hour), TrustedDevice: true})
 	expired := cappedSession(t, seed, u, &access.Session{CreatedAt: time.Now().Add(-2 * time.Hour), LastActivity: time.Now().Add(-2 * time.Hour)})

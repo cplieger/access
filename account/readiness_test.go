@@ -38,12 +38,12 @@ func readyAt(t *testing.T, svc *account.Service) map[access.Method]account.Metho
 
 // unresolvedPasskeys wires a passkey engine that resolves no relying party.
 func unresolvedPasskeys(c *account.Config) {
-	c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return nil })
+	setPasskeys(c, func() *webauthn.RelyingParty { return nil })
 }
 
 // unresolvedOIDC wires a provider func that answers none now.
 func unresolvedOIDC(c *account.Config) {
-	c.OIDC = oidc.Method(func() *oidc.Provider { return nil })
+	setOIDC(c, func() *oidc.Provider { return nil })
 }
 
 // TestReadinessCauses checks the standard's rule 12.5: a method that is
@@ -151,14 +151,14 @@ func TestReadinessRaceKeepsTheLaterRead(t *testing.T) {
 	)
 	rules.Store(&account.Rules{})
 	f := newSF(t, account.Rules{}, pwOptions{edit: func(c *account.Config) {
-		c.Rules = func() account.Rules {
+		setRules(c, func() account.Rules {
 			r := *rules.Load()
 			if armed.CompareAndSwap(true, false) {
 				close(entered)
 				<-release
 			}
 			return r
-		}
+		})
 	}})
 	f.nextStep()
 	armed.Store(true)
@@ -281,12 +281,12 @@ func TestCheckRulesInCallersTx(t *testing.T) {
 			if err := tx.DeleteTOTP(t.Context(), root.u.ID); err != nil {
 				return err
 			}
-			return f.svc.CheckRules(t.Context(), tx, secondFactorRule(true))
+			return f.svc.CheckRules(t.Context(), tx, f.next(secondFactorRule(true)))
 		})
 		if !refusedOn(err, "RequireSecondFactor") {
 			t.Errorf("a save after its own write removed the owner's TOTP = %v, want a RulesError on RequireSecondFactor", err)
 		}
-		if err := f.svc.CheckRules(t.Context(), f.mem, secondFactorRule(true)); err != nil {
+		if err := f.svc.CheckRules(t.Context(), f.mem, f.next(secondFactorRule(true))); err != nil {
 			t.Errorf("the rolled-back write left the owner without TOTP: CheckRules = %v", err)
 		}
 	})
@@ -298,7 +298,7 @@ func TestCheckRulesInCallersTx(t *testing.T) {
 		fs.resetRecord()
 		save := secondFactorRule(true)
 		save.Registration, save.RegistrationRights = account.RegistrationOpen, plainRights
-		err := fs.Update(t.Context(), func(tx account.Tx) error { return f.svc.CheckRules(t.Context(), tx, save) })
+		err := fs.Update(t.Context(), func(tx account.Tx) error { return f.svc.CheckRules(t.Context(), tx, f.next(save)) })
 		if err != nil {
 			t.Fatalf("CheckRules = %v", err)
 		}

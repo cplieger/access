@@ -58,6 +58,7 @@ const (
 	claimAMR             = "amr"
 	claimACR             = "acr"
 	fieldOIDCMultiFactor = "OIDCMultiFactor"
+	fieldOIDC            = "OIDC"
 )
 
 // multiFactorUnset reports whether r holds single sign-on off: the second

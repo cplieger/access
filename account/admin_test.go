@@ -598,7 +598,7 @@ func TestSingleOwnerRefusesAdminOps(t *testing.T) {
 func TestUsersMethods(t *testing.T) {
 	t.Parallel()
 	rp := newRP(t)
-	w := newAdminWorld(t, options{edit: func(c *account.Config) { c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp }) }}, nil)
+	w := newAdminWorld(t, options{edit: func(c *account.Config) { setPasskeys(c, func() *webauthn.RelyingParty { return rp }) }}, nil)
 	pw := passwordUser(t, w.f.mem, fastHasher(t), "pat", goodPassword)
 	addPasskey(t, w.f.mem, pw, "example.com")
 	addPasskey(t, w.f.mem, pw, "example.com")

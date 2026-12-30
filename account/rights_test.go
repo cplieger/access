@@ -164,7 +164,7 @@ func TestUnknownRightIsNotRepeated(t *testing.T) {
 	f := newFixture(t, options{})
 	mustOwner(t, f.mem, "root@home")
 	r := account.Rules{Registration: account.RegistrationOpen, RegistrationRights: []string{"hunter2"}}
-	err := f.svc.CheckRules(t.Context(), f.mem, r)
+	err := f.svc.CheckRules(t.Context(), f.mem, f.next(r))
 	if re, ok := errors.AsType[*account.RulesError](err); !ok || re.Field != "RegistrationRights" || strings.Contains(err.Error(), "hunter2") {
 		t.Errorf("CheckRules = %v, want a RulesError on RegistrationRights without the name", err)
 	}

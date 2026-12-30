@@ -67,6 +67,8 @@ func completeRights(list []Right) ([]Right, error) {
 		switch {
 		case !validRightName(r.Name):
 			return nil, refuse("is not a lowercase letter and at most 31 lowercase letters, digits and underscores")
+		case r.Name == access.RightOwner:
+			return nil, refuse("is what only an owner has, and nobody is given it; ask for it in a row and leave it out of the list")
 		case c >= 0 && r.Label != "":
 			return nil, refuse("has a label of its own; it means the same in every app, so leave Label empty")
 		case c >= 0:

@@ -11,13 +11,15 @@ import (
 
 // configuredPolicy is the policy the Service applies next: the
 // Authenticator's configured timeouts and Rules.RequireSecondFactor as
-// Config.Rules answers now. An invalid Rules value still answers its flag.
-func (s *Service) configuredPolicy() SessionPolicy {
+// Config.Rules answers now, in tx or with none, and those rules. An invalid
+// Rules value still answers its flag.
+func (s *Service) configuredPolicy(ctx context.Context, tx Tx) (SessionPolicy, Rules, error) {
+	r, err := s.readRulesIn(ctx, tx)
 	idle, trusted := sessionrule.Configured(s.authn)
 	return SessionPolicy{
 		Timeouts:            access.SessionTimeouts{Idle: idle, TrustedIdle: trusted},
-		RequireSecondFactor: s.rulesFn().RequireSecondFactor,
-	}
+		RequireSecondFactor: r.RequireSecondFactor,
+	}, r, err
 }
 
 // appliedPolicy is the policy the last committed apply wrote or read.
@@ -27,9 +29,13 @@ func (s *Service) appliedPolicy() SessionPolicy { return *s.applied.Load() }
 // applied one, in one Update (applyPolicyIn), and answers the policy in
 // force. An apply already running makes it wait with wait set, else answer
 // the applied policy at once. The applied policy changes only once the
-// Update commits, so a failed one answers it unchanged with the error.
+// Update commits, so a failed one, and rules that cannot be read, answer it
+// unchanged with the error.
 func (s *Service) applyPolicy(ctx context.Context, wait bool) (SessionPolicy, error) {
-	next := s.configuredPolicy()
+	next, _, err := s.configuredPolicy(ctx, nil)
+	if err != nil {
+		return s.keptPolicy(), err
+	}
 	if p, ok := s.settled(next); ok {
 		return p, nil
 	}
@@ -43,25 +49,30 @@ func (s *Service) applyPolicy(ctx context.Context, wait bool) (SessionPolicy, er
 		return p, nil
 	}
 	var out policyApply
-	err := s.changeFrom(ctx, source{}, func(tx Tx, j *journal) error {
-		var err error
-		out, err = s.applyPolicyIn(ctx, tx, j, next)
-		return err
+	err = s.changeFrom(ctx, source{}, func(tx Tx, j *journal) error {
+		var applyErr error
+		out, applyErr = s.applyPolicyIn(ctx, tx, j)
+		return applyErr
 	})
 	if err != nil {
-		if p := s.applied.Load(); p != nil {
-			return *p, err
-		}
-		return SessionPolicy{}, err
+		return s.keptPolicy(), err
 	}
 	s.applied.Store(&out.policy)
 	if out.lacking != 0 {
-		s.held.Store(&next)
-		s.logRuleHeld(out.lacking)
+		s.held.Store(&out.asked)
+		s.logRuleHeld(out.rules, out.lacking)
 	} else {
 		s.held.Store(nil)
 	}
 	return out.policy, nil
+}
+
+// keptPolicy is the applied policy, zero before New applied one.
+func (s *Service) keptPolicy() SessionPolicy {
+	if p := s.applied.Load(); p != nil {
+		return *p
+	}
+	return SessionPolicy{}
 }
 
 // settled answers the applied policy when next needs no apply: next is
@@ -91,10 +102,10 @@ func (s *Service) applyPolicyLogged(ctx context.Context, wait bool) SessionPolic
 }
 
 // logRuleHeld logs, at most once a warnlimit.Interval, the ERROR naming
-// the owner whose missing break-glass path holds the second-factor rule
+// the owner whose missing break-glass path holds r's second-factor rule
 // off, and its remediation: a temporary password, or the rules to change
 // while they leave no owner the path.
-func (s *Service) logRuleHeld(userID int64) {
+func (s *Service) logRuleHeld(r opRules, userID int64) {
 	ok, n := s.heldLog.Allow()
 	if !ok {
 		return
@@ -103,7 +114,6 @@ func (s *Service) logRuleHeld(userID int64) {
 	if n > 0 {
 		args = append(args, "suppressed", n)
 	}
-	r := s.operationRules(s.rulesFn().withDefaults())
 	if field := s.noPathField(r, r); field != "" {
 		s.logger().Error("account: the second-factor rule waits until every owner holds the break-glass path, a password with an authenticator app or a recovery code, and the rules leave no owner that path; change the rules", append(args, "field", field)...)
 		return
@@ -113,27 +123,31 @@ func (s *Service) logRuleHeld(userID int64) {
 
 // policyApply is what applyPolicyIn wrote.
 type policyApply struct {
+	rules   opRules       // what the policy was read from
 	policy  SessionPolicy // the policy recorded
+	asked   SessionPolicy // the one configured
 	lacking int64         // the owner holding the rule off; 0 for none
 }
 
-// applyPolicyIn records next inside tx. Against a stored policy with a
-// higher timeout, or none (an earlier release's sessions may hold no caps),
-// it deletes every session next's timeouts expire and lowers every other
-// one's idle cap above them, so no later raise lengthens a live session.
-// Turning RequireSecondFactor on also deletes every one-factor session,
-// unless an enabled owner lacks the break-glass path: then the rule stays as
-// stored. Against no stored policy no owner is checked, so an upgraded store
-// with a bare owner still starts.
-func (s *Service) applyPolicyIn(ctx context.Context, tx Tx, j *journal, next SessionPolicy) (policyApply, error) {
+// applyPolicyIn records the configured policy inside tx, read there: the owner
+// check, the policy and what is logged of them are of one save. A timeout lower
+// than the stored one, or the first policy, deletes every session it expires and lowers every other
+// one's idle cap above it, so no later raise lengthens a live session. Turning
+// RequireSecondFactor on also deletes every one-factor session, unless an
+// enabled owner lacks the break-glass path: then the rule stays as stored.
+func (s *Service) applyPolicyIn(ctx context.Context, tx Tx, j *journal) (policyApply, error) {
+	next, rules, err := s.configuredPolicy(ctx, tx)
+	if err != nil {
+		return policyApply{}, err
+	}
 	prev, set, err := tx.SessionPolicy(ctx)
 	if err != nil {
 		return policyApply{}, err
 	}
-	out := policyApply{policy: next}
-	turnsOn := next.RequireSecondFactor && (!set || !prev.RequireSecondFactor)
-	if turnsOn && set {
-		if out.lacking, err = s.ownerLacking(ctx, tx); err != nil {
+	out := policyApply{rules: operationRules(rules.withDefaults()), policy: next, asked: next}
+	turnsOn := next.RequireSecondFactor && !prev.RequireSecondFactor
+	if turnsOn {
+		if out.lacking, err = s.ownerLacking(ctx, tx, out.rules); err != nil {
 			return policyApply{}, err
 		}
 		if out.lacking != 0 {
@@ -154,11 +168,9 @@ func (s *Service) applyPolicyIn(ctx context.Context, tx Tx, j *journal, next Ses
 }
 
 // ownerLacking is the first enabled owner tx reads that lacks the
-// break-glass path under the configured Rules with RequireSecondFactor on,
-// 0 when none does.
-func (s *Service) ownerLacking(ctx context.Context, tx Tx) (int64, error) {
-	r := s.operationRules(s.rulesFn().withDefaults())
-	r.RequireSecondFactor = true
+// break-glass path under r, which has RequireSecondFactor on, 0 when none
+// does.
+func (s *Service) ownerLacking(ctx context.Context, tx Tx, r opRules) (int64, error) {
 	users, err := tx.ListUsers(ctx)
 	if err != nil {
 		return 0, err

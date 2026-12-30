@@ -204,7 +204,7 @@ func (s *Service) adminLinkUserIn(ctx context.Context, tx Tx, v *adminLinkVerify
 // ErrOIDCIdentityTaken. It sets v.multiFactor and v.syncTo under those
 // Rules.
 func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *access.User, v *adminLinkVerify, link *pendingLink, binding []byte) (entry *pending, refused, err error) {
-	rules, err := s.commitRules(binding)
+	rules, err := s.commitRules(ctx, tx, binding)
 	if err != nil {
 		return nil, err, nil
 	}

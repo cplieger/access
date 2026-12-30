@@ -110,7 +110,11 @@ func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
 		at := st.AuthTime.Unix()
 		p.AuthTime = &at
 	}
-	set, _ := wiring.ResolveOIDC(s.oidc)
+	r, err := s.readRules()
+	if err != nil {
+		t.Fatalf("readRules: %v", err)
+	}
+	set, _ := wiring.ResolveOIDC(r.OIDC)
 	rec := httptest.NewRecorder()
 	if err := s.issuePending(t.Context(), rec, set.Binding, st.Session, &p, &Rules{}); err != nil {
 		t.Fatalf("issuePending: %v", err)
@@ -423,20 +427,6 @@ func LockName(ctx context.Context, s *Service, username string) (unlock func(), 
 		return nil, err
 	}
 	return s.names.Lock(ctx, FailureName(s, canonical))
-}
-
-// FailureKeysMoved is the marker record of the one-time move to user-ID
-// failure names.
-var FailureKeysMoved = failureKeysMoved
-
-// ErrFailureMoveUnconfirmed is New's refusal when the store does not
-// confirm the move.
-var ErrFailureMoveUnconfirmed = errFailureMoveUnconfirmed
-
-// LegacyFailureName is the failure-record name a release before user-ID
-// names gave canonical, under s's key.
-func LegacyFailureName(s *Service, canonical string) string {
-	return legacyFailureName(s.failureMAC(), canonical)
 }
 
 // CapsOnto is the fixed end of sess once it goes on under a method whose

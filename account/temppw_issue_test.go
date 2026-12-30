@@ -425,7 +425,7 @@ func TestTemporaryPasswordIsAWayIn(t *testing.T) {
 				t.Fatalf("SetTemporaryPassword: %v", err)
 			}
 			r := tc.rules
-			avail, err := f.svc.UsableMethods(t.Context(), f.mem, u.ID, account.MethodState{Rules: r, RPID: f.rp.ID()})
+			avail, err := f.svc.UsableMethods(t.Context(), f.mem, u.ID, countedUnder{Rules: r, RPID: f.rp.ID()}.rules())
 			if err != nil {
 				t.Fatalf("UsableMethods = %v", err)
 			}

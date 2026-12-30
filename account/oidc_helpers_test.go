@@ -67,7 +67,7 @@ func (g *oidcRig) identity() access.OIDCIdentity {
 // withOIDC is a Config edit resolving g's Provider; a test that copies
 // another rig over g switches the Service to that rig's Provider.
 func (g *oidcRig) withOIDC(c *account.Config) {
-	c.OIDC = oidc.Method(func() *oidc.Provider { return g.provider })
+	setOIDC(c, func() *oidc.Provider { return g.provider })
 }
 
 // startClient is the Client every rig flow begins from, an address no
@@ -355,7 +355,7 @@ func admitFixture(t *testing.T, provider *oidc.Provider) (*fixture, *ratelimit.L
 	t.Cleanup(func() { _ = limiter.Shutdown(context.Background()) })
 	f := newFixture(t, options{edit: func(c *account.Config) {
 		c.Limiter = limiter
-		c.OIDC = oidc.Method(func() *oidc.Provider { return provider })
+		setOIDC(c, func() *oidc.Provider { return provider })
 	}})
 	return f, limiter
 }

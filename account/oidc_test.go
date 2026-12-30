@@ -939,7 +939,7 @@ func TestUnlinkLastUsable(t *testing.T) {
 			o.edit = func(c *account.Config) {
 				c.TOTP = account.TOTPConfig{Sealer: sealer, Issuer: testIssuer}
 				if tc.noOIDC {
-					c.OIDC = account.OIDCMethod{}
+					unwireOIDC(c)
 				}
 			}
 			f, u := setup(t, o, tc.password)

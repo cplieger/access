@@ -49,7 +49,7 @@ func TestNewSessionCookieWithSingleSignOn(t *testing.T) {
 			}
 			cfg.Authenticator = authn
 			if tc.oidc {
-				cfg.OIDC = oidc.Method(func() *oidc.Provider { return nil })
+				setOIDC(&cfg, func() *oidc.Provider { return nil })
 			}
 			svc, err := account.New(t.Context(), cfg)
 			if err == nil {
@@ -92,6 +92,7 @@ func TestNewRefuses(t *testing.T) {
 		// Config.Rights: a name is stored for good and quoted bare in a
 		// WWW-Authenticate right attribute (RFC 6750 §3), and a form shows
 		// each label once.
+		{name: "right_owner", field: "Rights", edit: withRights(account.Right{Name: access.RightOwner, Label: "Owner", Allows: "Everything."})},
 		{name: "right_name_empty", field: "Rights", edit: withRights(account.Right{Label: "L", Allows: "A."})},
 		{name: "right_name_space", field: "Rights", edit: withRights(account.Right{Name: "delete all", Label: "L", Allows: "A."})},
 		{name: "right_name_capital", field: "Rights", edit: withRights(account.Right{Name: "Delete", Label: "L", Allows: "A."})},
@@ -106,13 +107,13 @@ func TestNewRefuses(t *testing.T) {
 		{name: "negative_interval", field: "CleanupInterval", edit: func(c *account.Config) { c.CleanupInterval = -time.Second }},
 		{name: "negative_max_pending", field: "MaxPending", edit: func(c *account.Config) { c.MaxPending = -1 }},
 		{name: "invalid_rules", field: "RecentAuth", edit: func(c *account.Config) {
-			c.Rules = func() account.Rules { return account.Rules{RecentAuth: 30 * time.Second} }
+			setRules(c, func() account.Rules { return account.Rules{RecentAuth: 30 * time.Second} })
 		}},
 		{name: "breach_fail_open_without_client", field: "Breach", edit: func(c *account.Config) {
-			c.Rules = func() account.Rules { return account.Rules{Breach: account.BreachFailOpen} }
+			setRules(c, func() account.Rules { return account.Rules{Breach: account.BreachFailOpen} })
 		}},
 		{name: "breach_fail_closed_without_client", field: "Breach", edit: func(c *account.Config) {
-			c.Rules = func() account.Rules { return account.Rules{Breach: account.BreachFailClosed} }
+			setRules(c, func() account.Rules { return account.Rules{Breach: account.BreachFailClosed} })
 		}},
 		// Config.TOTP is optional, and a half-set value is refused.
 		{name: "totp_sealer_without_issuer", field: "TOTP.Issuer", edit: func(c *account.Config) {
@@ -130,7 +131,7 @@ func TestNewRefuses(t *testing.T) {
 		}},
 		// RequireSecondFactor with no wired second factor.
 		{name: "require_second_factor_unwired", field: "RequireSecondFactor", edit: func(c *account.Config) {
-			c.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} }
+			setRules(c, func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} })
 		}},
 	}
 	for _, tc := range cases {
@@ -158,7 +159,7 @@ func TestNewRefuses(t *testing.T) {
 	t.Run("breach_mode_with_client", func(t *testing.T) {
 		t.Parallel()
 		cfg := otherProcess(t, base)
-		cfg.Rules = func() account.Rules { return account.Rules{Breach: account.BreachFailOpen} }
+		setRules(&cfg, func() account.Rules { return account.Rules{Breach: account.BreachFailOpen} })
 		cfg.Breach = &http.Client{}
 		svc, err := account.New(t.Context(), cfg)
 		if err != nil {
@@ -172,10 +173,10 @@ func TestNewRefuses(t *testing.T) {
 			"totp": func(c *account.Config) {
 				c.TOTP = account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: "Example"}
 			},
-			"passkeys": func(c *account.Config) { c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return nil }) },
+			"passkeys": func(c *account.Config) { setPasskeys(c, func() *webauthn.RelyingParty { return nil }) },
 		} {
 			cfg := otherProcess(t, base)
-			cfg.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} }
+			setRules(&cfg, func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} })
 			edit(&cfg)
 			svc, err := account.New(t.Context(), cfg)
 			if err != nil {
@@ -188,7 +189,7 @@ func TestNewRefuses(t *testing.T) {
 	t.Run("require_second_factor_error_matches", func(t *testing.T) {
 		t.Parallel()
 		cfg := base
-		cfg.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} }
+		setRules(&cfg, func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} })
 		_, err := account.New(t.Context(), cfg)
 		var re *account.RulesError
 		if !errors.Is(err, account.ErrRulesInvalid) || !errors.As(err, &re) || re.Field != "RequireSecondFactor" || !strings.Contains(re.Reason, "no second factor is wired") {
@@ -198,7 +199,7 @@ func TestNewRefuses(t *testing.T) {
 	t.Run("rules_error_matches", func(t *testing.T) {
 		t.Parallel()
 		cfg := base
-		cfg.Rules = func() account.Rules { return account.Rules{Breach: account.BreachFailOpen} }
+		setRules(&cfg, func() account.Rules { return account.Rules{Breach: account.BreachFailOpen} })
 		_, err := account.New(t.Context(), cfg)
 		var re *account.RulesError
 		if !errors.Is(err, account.ErrRulesInvalid) || !errors.As(err, &re) || re.Field != "Breach" {
@@ -240,7 +241,7 @@ func TestServicePrinting(t *testing.T) {
 	t.Parallel()
 	// accesshttp's TestPrintingInventory walks the Service's type graph.
 	f := newFixture(t, options{edit: func(c *account.Config) {
-		c.OIDC = oidc.Method(func() *oidc.Provider { return nil })
+		setOIDC(c, func() *oidc.Provider { return nil })
 	}})
 	if got := account.FailureName(f.svc, "alice@home"); len(got) != 64 {
 		t.Fatalf("FailureName = %q, want 64 hex characters", got)
@@ -429,7 +430,7 @@ func TestAccessors(t *testing.T) {
 	var current atomic.Pointer[oidc.Provider]
 	current.Store(first.provider)
 	f := newFixture(t, options{edit: func(c *account.Config) {
-		c.OIDC = oidc.Method(current.Load)
+		setOIDC(c, current.Load)
 	}})
 	if f.svc.Authenticator() != f.authn {
 		t.Error("Authenticator() is not Config.Authenticator")
@@ -452,7 +453,7 @@ func TestAccessors(t *testing.T) {
 		return u.Query().Get("client_id")
 	}
 	if got := begunWith(t, f); got != "first-client" {
-		t.Errorf("a sign-in began with client %q, want Config.OIDC's first-client", got)
+		t.Errorf("a sign-in began with client %q, want Rules.OIDC's first-client", got)
 	}
 	current.Store(second.provider)
 	if got := begunWith(t, f); got != "second-client" {
@@ -464,6 +465,6 @@ func TestAccessors(t *testing.T) {
 	}
 	none := newFixture(t, options{})
 	if got := begunWith(t, none); got != "" {
-		t.Errorf("with a nil Config.OIDC, a sign-in began with client %q, want none", got)
+		t.Errorf("with a nil Rules.OIDC, a sign-in began with client %q, want none", got)
 	}
 }

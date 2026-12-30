@@ -37,10 +37,10 @@ func stateFixture(t *testing.T, sc stateConfig) *fixture {
 	}
 	o.edit = func(c *account.Config) {
 		if sc.passkeys {
-			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp })
+			setPasskeys(c, func() *webauthn.RelyingParty { return rp })
 		}
 		if sc.oidc {
-			c.OIDC = oidc.Method(func() *oidc.Provider { return provider })
+			setOIDC(c, func() *oidc.Provider { return provider })
 		}
 	}
 	f := newFixture(t, o)
@@ -153,7 +153,7 @@ func TestStateOIDCProvider_RFC8266_2_3(t *testing.T) {
 	authelia := newOIDCRig(t, accesstest.IdPOptions{}).provider
 	padded := newNamedRig(t, accesstest.IdPOptions{}, "  Authelia  ").provider
 	wire := func(p *oidc.Provider) func(*account.Config) {
-		return func(c *account.Config) { c.OIDC = oidc.Method(func() *oidc.Provider { return p }) }
+		return func(c *account.Config) { setOIDC(c, func() *oidc.Provider { return p }) }
 	}
 	for name, tc := range map[string]struct {
 		edit     func(*account.Config)

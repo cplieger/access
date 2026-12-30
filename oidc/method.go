@@ -6,23 +6,15 @@ import (
 	"github.com/cplieger/access/internal/wiring"
 )
 
-// Method answers the single sign-on method for account.Config.OIDC, an
-// account.OIDCMethod. account resolves it once per operation, and again when
-// a single sign-on write commits, on the provider current answers then, so
-// one rebuilt with the same IssuerURL, ClientID, RedirectURL and FlowSealer
-// finishes a flow its predecessor began; a nil answer is single sign-on off
-// for that operation. A nil current wires nothing.
-func Method(current func() *Provider) wiring.OIDC {
-	if current == nil {
+// Method answers p for account.Rules.OIDC, an account.OIDCMethod. A nil p is
+// single sign-on the app has and that is off now. A provider rebuilt with the
+// same IssuerURL, ClientID, RedirectURL and FlowSealer finishes a flow its
+// predecessor began.
+func Method(p *Provider) wiring.OIDC {
+	if p == nil {
 		return wiring.NewOIDC(nil)
 	}
-	return wiring.NewOIDC(func() (set wiring.OIDCOps, on bool) {
-		p := current()
-		if p == nil {
-			return set, false
-		}
-		return p.ops(), true
-	})
+	return wiring.NewOIDC(new(p.ops()))
 }
 
 func (p *Provider) ops() wiring.OIDCOps {

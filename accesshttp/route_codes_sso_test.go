@@ -18,7 +18,7 @@ func ssoScenarios() map[scenarioKey]scenario {
 	byRoot := func(name, body string) func(t *testing.T, e *env) *http.Request {
 		return func(t *testing.T, e *env) *http.Request { return e.at(t, name, "", body, e.rootSession(t)) }
 	}
-	unwired := envOptions{edit: func(c *account.Config) { c.OIDC = account.OIDCMethod{} }}
+	unwired := envOptions{edit: unwireOIDC}
 	byAlice := func(name, body string) func(t *testing.T, e *env) *http.Request {
 		return func(t *testing.T, e *env) *http.Request {
 			e.rootSession(t)

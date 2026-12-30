@@ -32,11 +32,11 @@ func TestSyncRightsNeedsAnUnprivilegedBase(t *testing.T) {
 		t.Errorf("Validate(SyncRights, Role admin) = %v, want a *RulesError on Provisioning", err)
 	}
 	f := newSF(t, account.Rules{}, pwOptions{})
-	if err := f.svc.CheckRules(t.Context(), f.mem, admin); !onProvisioning(err) {
+	if err := f.svc.CheckRules(t.Context(), f.mem, f.next(admin)); !onProvisioning(err) {
 		t.Errorf("CheckRules(SyncRights, Role admin) = %v, want a *RulesError on Provisioning", err)
 	}
 	cfg := ownAuthenticator(t, f.cfg)
-	cfg.Rules = func() account.Rules { return admin }
+	setRules(&cfg, func() account.Rules { return admin })
 	if svc, err := account.New(t.Context(), cfg); !onProvisioning(err) {
 		if svc != nil {
 			_ = svc.Shutdown(t.Context())
@@ -48,7 +48,7 @@ func TestSyncRightsNeedsAnUnprivilegedBase(t *testing.T) {
 		if err := r.Validate(); err != nil {
 			t.Errorf("Validate(SyncRights, Role %q) = %v, want nil", rights, err)
 		}
-		if err := f.svc.CheckRules(t.Context(), f.mem, r); err != nil {
+		if err := f.svc.CheckRules(t.Context(), f.mem, f.next(r)); err != nil {
 			t.Errorf("CheckRules(SyncRights, Role %q) = %v, want nil", rights, err)
 		}
 	}

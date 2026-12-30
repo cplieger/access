@@ -67,6 +67,7 @@ type worldOptions struct {
 	limiter func(*ratelimit.Config) // edits the permissive limits
 	hooks   account.Hooks           // the Service's test hooks
 	now     func() time.Time        // the Service's clock; the real one when nil
+	edit    func(*account.Config)   // edits the Config last
 	empty   bool                    // no user stored
 }
 
@@ -90,6 +91,9 @@ func newOpWorld(t *testing.T, o worldOptions) *opWorld {
 		}
 		if o.now != nil {
 			c.Now = o.now
+		}
+		if o.edit != nil {
+			o.edit(c)
 		}
 	}}
 	w.oidcFixture = newOIDCFixture(t, rigFor(t, "op-subject"), pwOptions{options: opts, limiter: o.limiter})
@@ -1138,12 +1142,7 @@ func adminOperations() []operation {
 				),
 			}
 		}},
-		{name: "MigrateSSO", class: classPublic, transport: plainAllowed, prep: func(_ *testing.T, w *opWorld, _ access.Principal) opCall {
-			return opCall{
-				run:  func(ctx context.Context) error { return w.svc.MigrateSSO(ctx, account.SSOForLinked) },
-				want: events(account.Event{Kind: account.EventSSOModeChanged, SSOMode: account.SSOForLinked, Actor: account.EventActor{OutOfBand: "migration"}}),
-			}
-		}},
+
 		{name: "SetOwner", class: classRecentAuth, transport: plainRefused, ownerOnly: true, asks: []account.Operation{account.OpSetOwner}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			target := w.user(t)
 			target.Rights = adminRights

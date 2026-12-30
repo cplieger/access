@@ -202,14 +202,11 @@ func TestStepOnePends(t *testing.T) {
 // allowOnly is a Config edit whose Rules.MethodUsable allows only methods.
 func allowOnly(methods ...access.Method) func(*account.Config) {
 	return func(c *account.Config) {
-		rules := c.Rules
-		c.Rules = func() account.Rules {
-			r := rules()
+		editRules(c, func(r *account.Rules) {
 			r.MethodUsable = func(_ context.Context, _ account.Tx, _ *access.User, m access.Method) bool {
 				return slices.Contains(methods, m)
 			}
-			return r
-		}
+		})
 	}
 }
 
@@ -625,14 +622,6 @@ func TestTicketsEnd(t *testing.T) {
 		}
 		gone(t, f, p)
 	})
-	t.Run("migrate_sso_only", func(t *testing.T) {
-		t.Parallel()
-		f, _, _, p := dormant(t, account.SSOAlongside, false)
-		if err := f.svc.MigrateSSO(t.Context(), account.SSOOnly); err != nil {
-			t.Fatalf("MigrateSSO: %v", err)
-		}
-		gone(t, f, p)
-	})
 	t.Run("set_owner_false_under_sso_only", func(t *testing.T) {
 		t.Parallel()
 		f, _, u, p := dormant(t, account.SSOOnly, true)
@@ -732,6 +721,7 @@ func TestCountedMethods(t *testing.T) {
 		t.Errorf("countedMethods = %v, want %v", got, want)
 	}
 	f := newFixture(t, options{})
+	mustOwner(t, f.mem, "root@home")
 	name := account.FailureName(f.svc, "alice@home")
 	for _, m := range want {
 		if err := f.mem.PutAuthFailure(t.Context(), account.FailureCount{Name: name, Method: m, Count: 3}); err != nil {

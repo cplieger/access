@@ -89,7 +89,7 @@ func newFixture(t testing.TB, o options) *fixture {
 		Authenticator: authn,
 		Hasher:        hasher,
 		Limiter:       limiter,
-		Rules:         rules,
+		Rules:         answering(rules),
 		OnEvent:       f.events.record,
 		Logger:        logger,
 		FailureKey:    slices.Clone(testFailureKey),

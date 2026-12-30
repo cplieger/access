@@ -484,6 +484,7 @@ func TestUsernameRuleEveryCreationPath(t *testing.T) {
 			return got.User, err
 		}},
 		{name: "admin_create", create: func(t *testing.T, f *fixture, _ *oidcRig, name string) (*access.User, error) {
+			mustOwner(t, f.mem, "owner@home")
 			return f.svc.CreateUser(t.Context(), account.OutOfBand("socket"), account.NewUser{Username: name, Rights: plainRights})
 		}},
 		{name: "invite", create: func(t *testing.T, f *fixture, _ *oidcRig, name string) (*access.User, error) {
@@ -739,6 +740,11 @@ func TestCreateUserOutOfBand(t *testing.T) {
 	ctx := t.Context()
 	f := newFixture(t, options{})
 	oob := account.OutOfBand("admin-socket")
+	// Before the first setup: an account that is no owner would shut it for good.
+	if u, err := f.svc.CreateUser(ctx, oob, account.NewUser{Username: "alice@home", Rights: adminRights}); !errors.Is(err, account.ErrNoOwner) || userCount(t, f) != 0 {
+		t.Fatalf("CreateUser in an app that nobody has set up = %+v, %v; want ErrNoOwner and nobody", u, err)
+	}
+	mustOwner(t, f.mem, "root@home")
 	u, err := f.svc.CreateUser(ctx, oob, account.NewUser{Username: "Alice@home", Rights: adminRights})
 	if err != nil {
 		t.Fatalf("CreateUser(OutOfBand) = %v", err)
