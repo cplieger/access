@@ -88,15 +88,15 @@ func TestALineNamesPeopleByTheirIDs(t *testing.T) {
 func TestALineNamesWhoDidIt(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{})
-	passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
-	if err := p.svc.ResetSecondFactor(t.Context(), socket, 1); err != nil {
+	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
+	if err := p.svc.ResetSecondFactor(t.Context(), socket, u.ID); err != nil {
 		t.Fatalf("ResetSecondFactor: %v", err)
 	}
 	lines := p.logs.Records("auth.second_factor.reset")
 	if len(lines) != 1 {
 		t.Fatalf("%d lines for one reset, want one", len(lines))
 	}
-	if got := attrsOf(&lines[0]); got["channel"].String() == "" || got["user_id"].Int64() != 1 {
-		t.Errorf("channel = %v and user_id = %v, want the command's channel and 1", got["channel"], got["user_id"])
+	if got := attrsOf(&lines[0]); got["channel"].String() == "" || got["user_id"].Int64() != u.ID {
+		t.Errorf("channel = %v and user_id = %v, want the command's channel and %d", got["channel"], got["user_id"], u.ID)
 	}
 }
