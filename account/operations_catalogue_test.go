@@ -27,7 +27,7 @@ var notOperations = map[string]string{
 	"MethodReadiness":         "answers each sign-in method's readiness from the Rules and wiring alone; reads no store and asks no Policy (TestReadinessCauses)",
 	"RelyingParty":            "answers the passkey relying party from the Rules and wiring alone; reads no store and asks no Policy (TestRelyingPartyRead)",
 	"ResealTOTP":              "a key-rotation walk taking no Actor and asking no Policy (TestResealTOTP)",
-	"CheckSecondFactorReady":  "a read of the principal's own factors asking no Policy, whose every refusal but a plain request's is ErrEnableWithoutSecondFactor (TestCheckSecondFactorReady)",
+	"CheckSecondFactorReady":  "a read of the principal's own factors through the caller's Tx, asking no Policy, whose every refusal but a plain request's is ErrEnableWithoutSecondFactor (TestCheckSecondFactorReady)",
 	"UsableMethods":           "reads through the caller's Tx inside the app's own transaction, whose store errors are the app's (TestUsableMethodsRefusals)",
 	"RequireOwnerIn":          "asks again who saves, through the caller's Tx inside the app's own transaction, asking no Policy (TestRequireOwnerIn)",
 	"RulesImpact":             "counts through the caller's Tx what a save of rules takes, asking no Policy (TestRulesImpact)",

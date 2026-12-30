@@ -77,7 +77,7 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 	}); err != nil {
 		return State{}, err
 	}
-	st := State{SetupRequired: open, SetupTokenRequired: open && (past.owed || tokenAsked(ctx, r, c)), Restored: open && past.restored, Secure: c.Secure, SSO: mode, TOTP: s.totpOn(r), Registration: r.Registration, OwnerPasswordsOnly: r.OwnerPasswordsOnly}
+	st := State{SetupRequired: open, SetupTokenRequired: open && (past.owed || tokenAsked(ctx, r, c)), Restored: past.restored, Secure: c.Secure, SSO: mode, TOTP: s.totpOn(r), Registration: r.Registration, OwnerPasswordsOnly: r.OwnerPasswordsOnly}
 	if mode == SSOOnly || st.SetupRequired || s.noneLeft(r.RegistrationRights) {
 		st.Registration = RegistrationOff
 	}
@@ -286,7 +286,7 @@ func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token ac
 	return spend, username, nil
 }
 
-// setupNeeds reports whether the app waits to be set up, and then what its store
+// setupNeeds reports whether the app waits to be set up, and only then what its store
 // was before.
 func (s *Service) setupNeeds(ctx context.Context, tx Tx) (open bool, past setupPast, err error) {
 	if open, err = s.toSetUp(ctx, tx); err == nil && open {

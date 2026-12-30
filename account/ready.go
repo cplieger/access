@@ -6,15 +6,15 @@ import (
 	"github.com/cplieger/access"
 )
 
-// CheckSecondFactorReady is the check an app runs before it saves
-// Rules.RequireSecondFactor on: a plain c or p is access.ErrHTTPSRequired,
-// and a full session p without a recent full sign-in gets
-// RequireRecentFullAuth's refusal. It answers nil only for a full session p
+// CheckSecondFactorReady is the check an app runs, inside its own write tx,
+// before it saves Rules.RequireSecondFactor on. A plain p is
+// access.ErrHTTPSRequired, and a full session p without a recent full sign-in
+// gets RequireRecentFullAuth's refusal. It answers nil only for a full session p
 // whose user holds a usable TOTP or a usable passkey by the current Rules,
 // and ErrEnableWithoutSecondFactor for any other p, a dormant factor
 // counting for nothing. It writes nothing.
-func (s *Service) CheckSecondFactorReady(ctx context.Context, c Client, p access.Principal) error {
-	r, err := s.beginOver(c.Secure && p.Secure)
+func (s *Service) CheckSecondFactorReady(ctx context.Context, tx Tx, p access.Principal) error {
+	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return err
 	}
@@ -24,13 +24,11 @@ func (s *Service) CheckSecondFactorReady(ctx context.Context, c Client, p access
 	if authErr := s.recentFullAuth(r, p); authErr != nil {
 		return authErr
 	}
-	ready, err := read(ctx, s, func(tx Tx) (bool, error) {
-		u, readErr := ownUserIn(ctx, tx, p)
-		if readErr != nil {
-			return false, readErr
-		}
-		return s.usableFactorHeld(ctx, tx, r, u)
-	})
+	u, err := ownUserIn(ctx, tx, p)
+	if err != nil {
+		return answer(err)
+	}
+	ready, err := s.usableFactorHeld(ctx, tx, r, u)
 	switch {
 	case err != nil:
 		return err

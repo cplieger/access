@@ -404,7 +404,7 @@ func TestCheckSecondFactorReady(t *testing.T) {
 		if err := f.svc.Shutdown(t.Context()); err != nil {
 			t.Fatalf("Shutdown: %v", err)
 		}
-		if err := f.svc.CheckSecondFactorReady(t.Context(), localClient, p); !errors.Is(err, account.ErrServiceClosed) {
+		if err := f.svc.CheckSecondFactorReady(t.Context(), f.mem, p); !errors.Is(err, account.ErrServiceClosed) {
 			t.Fatalf("CheckSecondFactorReady after Shutdown = %v, want ErrServiceClosed", err)
 		}
 	})
@@ -436,9 +436,8 @@ func TestCheckSecondFactorReady(t *testing.T) {
 			if tc.key {
 				p = f.keyPrincipal(t, admin, access.RightUsers)
 			}
-			c := localClient
-			c.Secure = !tc.plain
-			err := f.svc.CheckSecondFactorReady(t.Context(), c, p)
+			p.Secure = !tc.plain
+			err := f.svc.CheckSecondFactorReady(t.Context(), f.mem, p)
 			switch {
 			case tc.plain && !errors.Is(err, access.ErrHTTPSRequired):
 				t.Fatalf("CheckSecondFactorReady over plain HTTP = %v, want access.ErrHTTPSRequired", err)
