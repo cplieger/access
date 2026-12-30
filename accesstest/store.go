@@ -1105,7 +1105,7 @@ func (t *memTx) ListLog(_ context.Context, r account.LogRange) ([]account.LogEnt
 	for _, class := range account.LogClasses() {
 		for i := range t.s.log[class].entries {
 			e := &t.s.log[class].entries[i]
-			if seq := e.Event.Seq; seq > r.AfterSeq && (r.BeforeSeq == 0 || seq < r.BeforeSeq) && (r.UserID == 0 || e.Event.UserID == r.UserID) && (!r.Named || e.FormerName != "") {
+			if seq := e.Event.Seq; seq > r.AfterSeq && (r.BeforeSeq == 0 || seq < r.BeforeSeq) && (r.UserID == 0 || e.Event.UserID == r.UserID) {
 				out = append(out, cloneEntry(e))
 			}
 		}

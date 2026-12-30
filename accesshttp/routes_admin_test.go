@@ -557,9 +557,8 @@ func (s filterSpy) SecurityLog(ctx context.Context, p access.Principal, f accoun
 	return s.accountAPI.SecurityLog(ctx, p, f)
 }
 
-// requireEntryView checks that v carries every field of the stored e, and what
-// names calls its people.
-func requireEntryView(t *testing.T, v LogEntryView, e *account.LogEntry, names map[int64]string) {
+// requireEntryView checks that v carries every field of the stored e.
+func requireEntryView(t *testing.T, v LogEntryView, e *account.LogEntry) {
 	t.Helper()
 	ev := &e.Event
 	ip := ""
@@ -568,12 +567,12 @@ func requireEntryView(t *testing.T, v LogEntryView, e *account.LogEntry, names m
 	}
 	want := LogActorView{
 		UserID: Number(ev.Actor.UserID), SessionID: ev.Actor.SessionID, KeyID: Number(ev.Actor.KeyID), OutOfBand: ev.Actor.OutOfBand,
-		Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix, Username: names[ev.Actor.UserID],
+		Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix, Username: e.ActorUsername,
 	}
 	if v.Seq != Number(int64(ev.Seq)) || !v.At.Equal(e.At) || !v.OccurredAt.Equal(ev.At) || v.Class != e.Class || v.Kind != string(ev.Kind) ||
 		v.UserID != Number(ev.UserID) || v.IP != ip || !slices.Equal(v.SessionIDs, ev.SessionIDs) || v.KeyID != Number(ev.KeyID) ||
 		v.PasskeyID != Number(ev.PasskeyID) || v.Method != ev.Method || !slices.Equal(v.Added, ev.Added) || !slices.Equal(v.Removed, ev.Removed) ||
-		v.Detail != e.Detail || v.FormerName != e.FormerName || v.Username != names[ev.UserID] || v.Actor != want {
+		v.Detail != e.Detail || v.FormerName != e.FormerName || v.Username != e.Username || v.Actor != want {
 		t.Errorf("view %+v, want the entry %+v", v, *e)
 	}
 }
@@ -608,16 +607,8 @@ func TestAdminSecurityLog(t *testing.T) {
 		if len(page.Entries) != len(stored) {
 			t.Fatalf("%d entries, want the %d stored", len(page.Entries), len(stored))
 		}
-		users, err := e.mem.ListUsers(t.Context())
-		if err != nil {
-			t.Fatalf("ListUsers: %v", err)
-		}
-		names := map[int64]string{}
-		for i := range users {
-			names[users[i].ID] = users[i].Username
-		}
 		for i := range stored {
-			requireEntryView(t, page.Entries[i], &stored[i], names)
+			requireEntryView(t, page.Entries[i], &stored[i])
 		}
 		want := []LogClassView{{Class: account.LogClassChange}, {Class: account.LogClassSession}}
 		for _, st := range stored {

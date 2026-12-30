@@ -434,7 +434,8 @@ func (s *Service) addUserUpdate(j *journal, userID int64, actor EventActor, res 
 	at := s.now()
 	disabled := res.enabledMoved && !res.user.Enabled
 	if res.renamed {
-		j.addNamed(Event{Kind: EventUserRenamed, At: at, UserID: userID, Actor: actor}, res.formerName)
+		j.add(Event{Kind: EventUserRenamed, At: at, UserID: userID, Actor: actor})
+		j.entries[len(j.entries)-1].FormerName = res.formerName
 	}
 	if len(res.added)+len(res.removed) != 0 {
 		ev := Event{Kind: EventRightsChanged, At: at, UserID: userID, Added: res.added, Removed: res.removed, Actor: actor}
@@ -591,7 +592,8 @@ func (s *Service) deleteUserIn(ctx context.Context, tx Tx, j *journal, ua *userA
 	if err != nil {
 		return err
 	}
-	j.addNamed(Event{Kind: EventUserDeleted, At: s.now(), UserID: target.ID, SessionIDs: sessions, Actor: actor}, target.Username)
+	j.names[target.ID] = target.Username
+	j.add(Event{Kind: EventUserDeleted, At: s.now(), UserID: target.ID, SessionIDs: sessions, Actor: actor})
 	s.addKeysRevoked(j, target.ID, keys, actor)
 	j.add(withdrawn...)
 	return nil

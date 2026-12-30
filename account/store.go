@@ -299,9 +299,6 @@ type LogRange struct {
 	AfterSeq, BeforeSeq uint64
 	Limit               int
 	Descending          bool
-	// Named leaves only the entries with a FormerName. There are few, so keep an
-	// index of them.
-	Named bool
 }
 
 // LogPrune is one [LogStore.PruneLog] call, with exactly one of Keep (a

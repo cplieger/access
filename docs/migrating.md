@@ -6,10 +6,11 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## The security log says who it was
 
-1. **Show the names in your security log.** `username` stands in each entry and in its `actor`, also for somebody who was renamed or deleted since ([Reading the log](security-log.md#reading-the-log)). In Go it is `LogPage.Username`. If your page looks the numbers up in the list of users, drop that.
-2. **Your own log keeps the numbers.** No event of `OnEvent` carries a name.
-3. **A store of your own** keeps `LogEntry.FormerName`, and obeys `LogRange.Named` in `ListLog`: the entries with one alone.
-4. **The tables of `accessdb` changed,** so the accounts start empty with this version, as the sections below say.
+1. **Show the names in your security log.** `username` in each entry and in its `actor` is what they were called when the change was made, also for somebody who was renamed or deleted since ([Reading the log](security-log.md#reading-the-log)). In Go they are `LogEntry.Username` and `LogEntry.ActorUsername`. If your page looks the numbers up in the list of users, drop that. An entry about nobody has no name.
+2. **Say what a renamed account was called before.** At `user_renamed` there is `former_name`, in the security log and in a person's own log.
+3. **Your own log keeps the numbers.** No event of `OnEvent` carries a name.
+4. **A store of your own** keeps the three new fields of `LogEntry`: `Username`, `ActorUsername` and `FormerName`. Entries it holds from before have none, so show the number there.
+5. **The tables of `accessdb` changed,** so the accounts start empty with this version, as the sections below say.
 
 ## A person reads what happened on their account
 

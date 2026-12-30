@@ -1427,7 +1427,7 @@ export interface LogActorView {
   readonly label?: string;
   readonly user_agent?: string;
   readonly key_suffix?: string;
-  /** What this user was called at the entry. */
+  /** What this user was called when the change was made. */
   readonly username?: string;
 }
 export const parseLogActorView: Validator<LogActorView> = object({
@@ -1450,9 +1450,9 @@ export interface LogEntryView {
   /** A library kind, or an app entry's own "<app>.<name>". */
   readonly kind: EventKind | (string & {});
   readonly user_id?: number;
-  /** What the user was called at this entry; absent once the log no longer holds it. */
+  /** What the user was called when the change was made. */
   readonly username?: string;
-  /** The name this entry ended: of a renamed, a deleted or an expired account. */
+  /** At `user_renamed`, the name until then. */
   readonly former_name?: string;
   readonly actor: LogActorView;
   readonly ip?: string;
@@ -1536,7 +1536,7 @@ export interface ActivityEntryView {
   readonly user_agent?: string;
   readonly key_suffix?: string;
   readonly detail?: string;
-  /** The name this entry ended. */
+  /** At `user_renamed`, the name until then. */
   readonly former_name?: string;
   readonly method?: Method;
   /** The rights the change gave and took. */

@@ -53,10 +53,6 @@ var logVariants = map[string]variant{
 		make:  brokenTx(func(v vtx) account.Tx { return everybodysListStore{v} }),
 		fails: []string{"rule_22_log/list_own"},
 	},
-	"log-list-ignores-named": {
-		make:  brokenTx(func(v vtx) account.Tx { return namelessListStore{v} }),
-		fails: []string{"rule_22_log/list_own"},
-	},
 	"log-list-includes-after": {
 		make:  brokenTx(func(v vtx) account.Tx { return inclusiveAfterStore{v} }),
 		fails: []string{"rule_22_log/list_range"},
@@ -145,7 +141,7 @@ var logClauseVariants = map[string][]string{
 	"seq_rolled_back":         {"log-append-survives-rollback"},
 	"seq_re_run":              {"log-re-run-keeps-earlier-appends"},
 	"list_range":              {"log-list-includes-after", "log-list-always-descending"},
-	"list_own":                {"log-list-ignores-user", "log-list-ignores-named"},
+	"list_own":                {"log-list-ignores-user"},
 	"list_copies":             {"log-aliases-session-ids", "log-drops-method"},
 	"prune_class":             {"log-prune-ignores-class"},
 	"prune_keep":              {"log-keep-removes-newest"},
@@ -345,14 +341,6 @@ type everybodysListStore struct{ vtx }
 
 func (s everybodysListStore) ListLog(ctx context.Context, r account.LogRange) ([]account.LogEntry, error) {
 	r.UserID = 0
-	return s.Tx.ListLog(ctx, r)
-}
-
-// namelessListStore lists every entry where those with a FormerName are asked for.
-type namelessListStore struct{ vtx }
-
-func (s namelessListStore) ListLog(ctx context.Context, r account.LogRange) ([]account.LogEntry, error) {
-	r.Named = false
 	return s.Tx.ListLog(ctx, r)
 }
 

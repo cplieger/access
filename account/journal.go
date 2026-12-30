@@ -64,8 +64,9 @@ type journal struct {
 	s        *Service
 	sessions map[string]shown
 	keys     map[int64]shown
-	made     *shown // the session the run created; nil for none
-	ua       string // the source's userAgent
+	names    map[int64]string // usernames by user ID; whoever deletes a user puts theirs here
+	made     *shown           // the session the run created; nil for none
+	ua       string           // the source's userAgent
 	entries  []LogEntry
 	unlogged []Event  // events the log does not hold, delivered after entries'
 	lowered  []string // the sessions whose caps the run lowered, with no event
@@ -118,7 +119,7 @@ func (s *Service) changeFrom(ctx context.Context, src source, fn func(tx Tx, j *
 }
 
 func (j *journal) reset(ip netip.Addr) {
-	j.sessions, j.keys = map[string]shown{}, map[int64]shown{}
+	j.sessions, j.keys, j.names = map[string]shown{}, map[int64]shown{}, map[int64]string{}
 	j.made, j.entries, j.ip = nil, nil, ip
 	j.unlogged, j.lowered = nil, nil
 }
@@ -176,12 +177,6 @@ func (j *journal) addDetail(ev Event, detail string) {
 	j.record(ev, classOf(ev.Kind), detail, j.s.stamp())
 }
 
-// addNamed is add for an entry that ends the username name.
-func (j *journal) addNamed(ev Event, name string) {
-	j.add(ev)
-	j.entries[len(j.entries)-1].FormerName = name
-}
-
 // record is add with the class, detail and stamp the caller supplies.
 func (j *journal) record(ev Event, class LogClass, detail string, at time.Time) {
 	j.entries = append(j.entries, LogEntry{At: at, IP: j.ip, Class: class, Detail: detail, Event: ev})
@@ -216,6 +211,13 @@ func (j *journal) append(ctx context.Context, tx Tx) error {
 			return fmt.Errorf("%w: %s", errUnlogged, e.Event.Kind)
 		}
 		e.ActorLabel, e.ActorUserAgent, e.ActorKeySuffix = sh.label, sh.userAgent, sh.keySuffix
+		var err error
+		if e.Username, err = j.username(ctx, tx, e.Event.UserID); err != nil {
+			return err
+		}
+		if e.ActorUsername, err = j.username(ctx, tx, e.Event.Actor.UserID); err != nil {
+			return err
+		}
 	}
 	for i := range j.entries {
 		if err := tx.AppendLog(ctx, &j.entries[i]); err != nil {
@@ -223,6 +225,24 @@ func (j *journal) append(ctx context.Context, tx Tx) error {
 		}
 	}
 	return j.s.trimLog(ctx, tx, j.entries)
+}
+
+// username is what the user whose ID is userID is called now, or was when the
+// run deleted them.
+func (j *journal) username(ctx context.Context, tx Tx, userID int64) (string, error) {
+	name, known := j.names[userID]
+	if known || userID == 0 {
+		return name, nil
+	}
+	u, found, err := tx.UserByID(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	if found {
+		name = u.Username
+	}
+	j.names[userID] = name
+	return name, nil
 }
 
 // trimLog removes, from each class entries were just appended to, its

@@ -257,8 +257,8 @@
 //     run's entries. A stored entry reads back with every field as written
 //     (rule 20), Event.SessionIDs and IP included, and reads return deep
 //     copies (rule 2). ListLog returns exactly the committed entries in its
-//     open range, with a UserID those whose Event.UserID it is, with Named those with a
-//     FormerName, in the asked order, at most Limit (a Limit below 1 may be refused). PruneLog removes exactly what its comment says, never an
+//     open range, with a UserID those whose Event.UserID it is, in the asked
+//     order, at most Limit (a Limit below 1 may be refused). PruneLog removes exactly what its comment says, never an
 //     entry of another class and never more than Limit (a Limit below 1 may
 //     be refused), refuses a LogPrune with both Keep and Before set or
 //     neither, and returns the count. A Keep prune adds the count to its

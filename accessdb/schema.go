@@ -179,8 +179,10 @@ create table access_log(
 	actor_label       text not null,
 	actor_user_agent  text not null,
 	actor_key_suffix  text not null,
-	detail            text not null,
+	actor_username    text not null,
+	username          text not null,
 	former_name       text not null,
+	detail            text not null,
 	kind              text not null,
 	event_at          integer,
 	method            text not null,
@@ -199,7 +201,6 @@ create table access_log(
 ) strict;
 create index access_log_class on access_log(class, seq);
 create index access_log_user on access_log(user_id, seq);
-create index access_log_names on access_log(user_id, seq) where former_name <> '';
 
 create table access_log_head(
 	id      integer primary key check(id = 1),

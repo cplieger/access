@@ -154,7 +154,8 @@ func (s *Service) expireRegistration(ctx context.Context, userID int64, cutoff t
 		if _, _, err := deleteUserCascade(ctx, tx, userID); err != nil {
 			return err
 		}
-		j.addNamed(Event{Kind: EventRegistrationExpired, At: s.now(), UserID: userID}, u.Username)
+		j.names[userID] = u.Username
+		j.add(Event{Kind: EventRegistrationExpired, At: s.now(), UserID: userID})
 		gone = true
 		return nil
 	})

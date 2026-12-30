@@ -7,6 +7,25 @@ import (
 	"github.com/cplieger/access/account"
 )
 
+// logRow is who an entry says it is about and by.
+type logRow struct {
+	kind              account.EventKind
+	about, by, former string
+}
+
+func requireLogRows(t *testing.T, entries []account.LogEntry, want ...logRow) {
+	t.Helper()
+	if len(entries) != len(want) {
+		t.Fatalf("%d entries, want %d: %+v", len(entries), len(want), entries)
+	}
+	for i := range entries {
+		e := &entries[i]
+		if got := (logRow{e.Event.Kind, e.Username, e.ActorUsername, e.FormerName}); got != want[i] {
+			t.Errorf("entry %d = %+v, want %+v", i, got, want[i])
+		}
+	}
+}
+
 // The security log says who it was: each entry by the name its people had at
 // that moment, also once somebody is renamed or deleted.
 func TestSecurityLogNamesPeople(t *testing.T) {
@@ -16,32 +35,6 @@ func TestSecurityLogNamesPeople(t *testing.T) {
 	alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	right := alice.Rights[0]
 	admin := f.sessionPrincipal(t, root, time.Now())
-	page := func() account.LogPage {
-		t.Helper()
-		p, err := f.svc.SecurityLog(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.LogFilter{OldestFirst: true})
-		if err != nil {
-			t.Fatalf("SecurityLog = %v", err)
-		}
-		return p
-	}
-	type row struct {
-		kind             account.EventKind
-		about, by, ended string
-	}
-	requireRows := func(when string, want ...row) {
-		t.Helper()
-		p := page()
-		if len(p.Entries) != len(want) {
-			t.Fatalf("%s: %d entries, want %d: %+v", when, len(p.Entries), len(want), p.Entries)
-		}
-		for i := range p.Entries {
-			ev := &p.Entries[i].Event
-			got := row{ev.Kind, p.Username(ev.UserID, ev.Seq), p.Username(ev.Actor.UserID, ev.Seq), p.Entries[i].FormerName}
-			if got != want[i] {
-				t.Errorf("%s: entry %d = %+v, want %+v", when, i, got, want[i])
-			}
-		}
-	}
 	signIn := func(name string) {
 		t.Helper()
 		if _, err := f.login(t.Context(), clientAt(1), name, goodPassword); err != nil {
@@ -50,20 +43,11 @@ func TestSecurityLogNamesPeople(t *testing.T) {
 	}
 
 	signIn("alice@home")
-	requireRows("signed in", row{account.EventSignedIn, "alice@home", "", ""})
-
 	name := "alice@work"
 	if _, err := f.svc.UpdateUser(t.Context(), admin, alice.ID, account.UserChange{Username: &name}); err != nil {
 		t.Fatalf("UpdateUser = %v", err)
 	}
 	signIn("alice@work")
-	renamed := []row{
-		{account.EventSignedIn, "alice@home", "", ""},
-		{account.EventUserRenamed, "alice@home", "root@home", "alice@home"},
-		{account.EventSignedIn, "alice@work", "", ""},
-	}
-	requireRows("renamed", renamed...)
-
 	if _, err := f.svc.CreateAPIKey(t.Context(), account.OutOfBand("cli"), alice.ID, account.NewKey{Label: "ci", Rights: []string{right}}); err != nil {
 		t.Fatalf("CreateAPIKey = %v", err)
 	}
@@ -72,11 +56,41 @@ func TestSecurityLogNamesPeople(t *testing.T) {
 	}
 	// Somebody new by the old name is somebody else.
 	passwordUser(t, f.mem, f.hasher, "alice@work", goodPassword)
-	requireRows("deleted", append(renamed,
-		row{account.EventKeyMinted, "alice@work", "", ""},
-		row{account.EventUserDeleted, "alice@work", "root@home", "alice@work"},
-		row{account.EventKeyRevoked, "alice@work", "root@home", ""},
-	)...)
+
+	page, err := f.svc.SecurityLog(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.LogFilter{OldestFirst: true})
+	if err != nil {
+		t.Fatalf("SecurityLog = %v", err)
+	}
+	requireLogRows(t, page.Entries,
+		logRow{account.EventSignedIn, "alice@home", "", ""},
+		logRow{account.EventUserRenamed, "alice@work", "root@home", "alice@home"},
+		logRow{account.EventSignedIn, "alice@work", "", ""},
+		logRow{account.EventKeyMinted, "alice@work", "", ""},
+		logRow{account.EventUserDeleted, "alice@work", "root@home", ""},
+		logRow{account.EventKeyRevoked, "alice@work", "root@home", ""},
+	)
+}
+
+// The log's size takes the entry of a rename before the sign-ins under it. They
+// keep the name of their time all the same.
+func TestASignInKeepsItsNameWithoutTheRename(t *testing.T) {
+	t.Parallel()
+	f := newPW(t, pwOptions{edit: func(c *account.Config) { c.LogMaxChanges = 1 }})
+	root := mustOwner(t, f.mem, "root@home")
+	alice := passwordUser(t, f.mem, f.hasher, "first@home", goodPassword)
+	admin := f.sessionPrincipal(t, root, time.Now())
+	if _, err := f.login(t.Context(), clientAt(1), "first@home", goodPassword); err != nil {
+		t.Fatalf("sign-in = %v", err)
+	}
+	for _, name := range []string{"second@home", "third@home"} {
+		if _, err := f.svc.UpdateUser(t.Context(), admin, alice.ID, account.UserChange{Username: &name}); err != nil {
+			t.Fatalf("UpdateUser = %v", err)
+		}
+	}
+	requireLogRows(t, logOf(t, f.mem),
+		logRow{account.EventSignedIn, "first@home", "", ""},
+		logRow{account.EventUserRenamed, "third@home", "root@home", "second@home"},
+	)
 }
 
 // A registration nobody approved ends with its name.
@@ -91,22 +105,5 @@ func TestAnExpiredRegistrationKeepsItsName(t *testing.T) {
 	if n := account.SweepRegistrations(t.Context(), p.svc); n != 1 {
 		t.Fatalf("SweepRegistrations = %d, want 1", n)
 	}
-	if entries := logOf(t, p.mem); len(entries) != 1 || entries[0].FormerName != "waiting@home" {
-		t.Errorf("log = %+v, want one entry with the name", entries)
-	}
-}
-
-// Whoever follows the app's own log reads numbers: no event carries a name.
-func TestUsernameOfNobody(t *testing.T) {
-	t.Parallel()
-	p := account.LogPage{Names: []account.LogName{{UserID: 1, Name: "old", Until: 5}, {UserID: 1, Name: "new"}, {UserID: 2, Name: "two"}}}
-	for _, tc := range []struct {
-		want string
-		id   int64
-		seq  uint64
-	}{{"old", 1, 5}, {"new", 1, 6}, {"two", 2, 1}, {"", 0, 1}, {"", 3, 1}} {
-		if got := p.Username(tc.id, tc.seq); got != tc.want {
-			t.Errorf("Username(%d, %d) = %q, want %q", tc.id, tc.seq, got, tc.want)
-		}
-	}
+	requireLogRows(t, logOf(t, p.mem), logRow{account.EventRegistrationExpired, "waiting@home", "", ""})
 }
