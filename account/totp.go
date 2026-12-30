@@ -291,6 +291,9 @@ func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, p access.
 	if guardErr := s.guardBreakGlass(ctx, tx, r, cur, gone.method); guardErr != nil {
 		return guardErr
 	}
+	if !usable && s.totpOn(r) {
+		return refuse(ErrSecondFactorProofRequired) // usable since the pre-check, which took no proof
+	}
 	if usable {
 		if guardErr := s.guardSecondFactor(ctx, tx, r, cur, gone); guardErr != nil {
 			return guardErr
