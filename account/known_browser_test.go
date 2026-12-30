@@ -551,61 +551,33 @@ func TestAnEndedBrowserBindsNoFirstFactor(t *testing.T) {
 	}
 }
 
-// A copy of a browser's cookie is worth nothing once its person has signed in
-// there, also for a try the copy had begun before that.
-func TestATryUnderWayEndsWithItsToken(t *testing.T) {
+// A second click on "Sign in" is a second right password with the same cookie,
+// which the first one's sign-in replaces meanwhile: both are signed in, and
+// nothing counts as failed.
+func TestASecondClickSignsInToo(t *testing.T) {
 	t.Parallel()
-	for name, password := range map[string]string{"wrong": wrongPassword, "right": goodPassword} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			var hk armed
-			p := newPW(t, pwOptions{edit: noTick, hooks: account.Hooks{Admitted: hk.hook}})
-			u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
-			c := clientAt(1)
-			c.Device = knownCookie(t, p.mem, u)
-			var next access.Secret
-			hk.arm(func(context.Context) {
-				hk.disarm()
-				next = nextCookie(t, p.mem, c.Device)
-			})
-			if in, err := p.login(t.Context(), c, "alice@home", password); !errors.Is(err, account.ErrInvalidCredentials) {
-				t.Errorf("a try whose token ended before it was counted = %+v, %v; want ErrInvalidCredentials", in.User, err)
-			}
-			if next.IsZero() {
-				t.Fatal("fixture: the hook never ran")
-			}
-			if got := triesOn(t, p.mem, next); got != 0 {
-				t.Errorf("tries on the browser with its next token = %d, want none", got)
-			}
-		})
-	}
-}
-
-// A right try takes back only its own count: once another sign-in there has
-// started the count anew, it leaves that alone.
-func TestARightTryTakesNothingBackFromTheNextToken(t *testing.T) {
-	t.Parallel()
-	fs := newFaultStore()
-	p := newPW(t, pwOptions{store: fs, edit: noTick})
+	var hk armed
+	p := newPW(t, pwOptions{edit: noTick, hooks: account.Hooks{Admitted: hk.hook}})
 	u := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	c := clientAt(1)
 	c.Device = knownCookie(t, p.mem, u)
 	var next access.Secret
-	updates := 0
-	fs.beforeUpdate = func(context.Context, int) {
-		if updates++; updates == 2 { // the first counted the try, this one takes it back
-			next = nextCookie(t, p.mem, c.Device)
-			setTries(t, p.mem, next, 1)
-		}
-	}
-	if _, err := p.login(t.Context(), c, "alice@home", goodPassword); err != nil {
-		t.Fatalf("the right password = %v, want a sign-in", err)
+	hk.arm(func(context.Context) {
+		hk.disarm()
+		next = nextCookie(t, p.mem, c.Device)
+	})
+	in, err := p.login(t.Context(), c, "alice@home", goodPassword)
+	if err != nil || in.User == nil {
+		t.Fatalf("the second click = %+v, %v; want a sign-in", in.User, err)
 	}
 	if next.IsZero() {
-		t.Fatal("fixture: the sign-in made no second Update")
+		t.Fatal("fixture: the hook never ran")
 	}
-	if got := triesOn(t, p.mem, next); got != 1 {
-		t.Errorf("tries on the browser with its next token = %d, want the 1 counted there", got)
+	if got := triesOn(t, p.mem, next); got != 0 {
+		t.Errorf("tries on the browser = %d, want none", got)
+	}
+	if rec, found := record(t, p.mem, p.svc, "alice@home"); found {
+		t.Errorf("the new browsers' record = %+v, want none", rec)
 	}
 }
 

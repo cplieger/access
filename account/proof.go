@@ -112,7 +112,7 @@ func (s *Service) verifyCode(ctx context.Context, c Client, u *access.User, raw,
 	if err != nil {
 		return proven{}, err
 	}
-	m, err := s.countCode(ctx, res, c, &ch)
+	m, err := s.countCode(ctx, res, &ch)
 	if err != nil {
 		return proven{}, err
 	}

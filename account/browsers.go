@@ -197,19 +197,14 @@ func newID() string {
 type tally struct {
 	ref     FailureRef
 	browser access.BrowserRef
-	// tokens are the request's. One of them is still the browser's when the try
-	// is counted (tryIn), and token is its hash.
-	tokens []access.Secret
-	token  access.Hash
 }
 
 // tallyOf is m's tally for res's attempt on the user whose ID is userID, or for
 // userID 0 on canonical, a name nobody has.
-func (s *Service) tallyOf(res *ratelimit.Reservation, c Client, userID int64, canonical string, m access.Method) tally {
+func (s *Service) tallyOf(res *ratelimit.Reservation, userID int64, canonical string, m access.Method) tally {
 	return tally{
 		ref:     FailureRef{Name: failureName(s.failureMAC(), userID, canonical), Method: m},
 		browser: access.BrowserRef{ID: res.Binding().Browser(), UserID: userID},
-		tokens:  tokensOf(c),
 	}
 }
 
@@ -217,17 +212,15 @@ func (t *tally) known() bool { return t.browser.ID != "" }
 
 // tryIn counts one try on t's known browser inside tx, before its secret is
 // compared. False, counting nothing, says that another try has just ended the
-// browser, or a completed sign-in there its token: this one is then no better
-// than a new browser's, and the next one is counted as such. So nothing that a
-// copy of the cookie began goes on after the owner's sign-in.
+// browser: this one is then no better than a new browser's, and the next one is
+// counted as such. A sign-in completed meanwhile, which gave the browser another
+// token, ends no try under way: a second click on "Sign in" is one.
 func (s *Service) tryIn(ctx context.Context, tx Tx, t *tally) (bool, error) {
 	b, found, err := tx.BrowserByID(ctx, t.browser)
-	presents := func(token access.Secret) bool { return browserHash(token).Equal(b.TokenHash) }
-	if err != nil || !found || !b.Known(s.now()) || !slices.ContainsFunc(t.tokens, presents) {
+	if err != nil || !found || !b.Known(s.now()) {
 		return false, err
 	}
 	b.Failures++
-	t.token = b.TokenHash
 	return true, tx.UpdateBrowser(ctx, b)
 }
 
@@ -236,7 +229,7 @@ func (s *Service) tryIn(ctx context.Context, tx Tx, t *tally) (bool, error) {
 // password followed by a wrong code is still a failed try.
 func takeBackIn(ctx context.Context, tx Tx, t *tally) error {
 	b, found, err := tx.BrowserByID(ctx, t.browser)
-	if err != nil || !found || b.Failures == 0 || !b.TokenHash.Equal(t.token) {
+	if err != nil || !found || b.Failures == 0 {
 		return err
 	}
 	b.Failures--

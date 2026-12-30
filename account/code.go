@@ -54,7 +54,7 @@ func (s *Service) newCodeCheck(u *access.User, raw string) codeCheck {
 // Otherwise it adds one, locking at FailureCap. It counts where res's
 // attempt does (tally) and settles res on every refusal; a panic fails res
 // only while the store may hold an unmatched count, else cancels it.
-func (s *Service) countCode(ctx context.Context, res *ratelimit.Reservation, c Client, ch *codeCheck) (codeMatch, error) {
+func (s *Service) countCode(ctx context.Context, res *ratelimit.Reservation, ch *codeCheck) (codeMatch, error) {
 	var stored, matched, handed bool
 	defer func() {
 		switch {
@@ -65,7 +65,7 @@ func (s *Service) countCode(ctx context.Context, res *ratelimit.Reservation, c C
 			res.Cancel()
 		}
 	}()
-	ch.browser, ch.tokens = access.BrowserRef{ID: res.Binding().Browser(), UserID: ch.userID}, tokensOf(c)
+	ch.browser = access.BrowserRef{ID: res.Binding().Browser(), UserID: ch.userID}
 	var got counted
 	unconfirmed, err := s.countUpdate(ctx, &stored, func(tx Tx) error {
 		var countErr error

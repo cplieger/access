@@ -82,9 +82,13 @@ func (s *Service) ForgetBrowser(ctx context.Context, p access.Principal, id stri
 		if forgetErr != nil {
 			return forgetErr
 		}
-		j.add(Event{Kind: EventBrowserForgotten, At: s.now(), UserID: ref.UserID, SessionIDs: ended, Actor: eventActor(As(p))})
-		own = slices.Contains(ended, p.SessionID)
-		if len(ended) == 0 || own && len(ended) == 1 { // as a sign-out: whoever leaves takes nothing back
+		ids := make([]string, len(ended))
+		for i := range ended {
+			ids[i] = ended[i].ID
+		}
+		j.add(Event{Kind: EventBrowserForgotten, At: s.now(), UserID: ref.UserID, SessionIDs: ids, Actor: eventActor(As(p))})
+		own = slices.Contains(ids, p.SessionID)
+		if others := len(s.live(ended)); others == 0 || own && others == 1 { // as a sign-out: whoever leaves takes nothing back
 			return nil
 		}
 		return endOwnGrantsIn(ctx, tx, ref.UserID)
@@ -92,9 +96,9 @@ func (s *Service) ForgetBrowser(ctx context.Context, p access.Principal, id stri
 	return own && err == nil, err
 }
 
-// forgetIn deletes ref's browser and the sessions signed in on it, whose IDs it
+// forgetIn deletes ref's browser and the sessions signed in on it, which it
 // returns; with neither it is a refused ErrNotFound.
-func forgetIn(ctx context.Context, tx Tx, ref access.BrowserRef) ([]string, error) {
+func forgetIn(ctx context.Context, tx Tx, ref access.BrowserRef) ([]access.Session, error) {
 	_, found, err := tx.BrowserByID(ctx, ref)
 	if err == nil && found {
 		err = tx.DeleteBrowser(ctx, ref)
@@ -110,23 +114,19 @@ func forgetIn(ctx context.Context, tx Tx, ref access.BrowserRef) ([]string, erro
 }
 
 // endSessionsOn deletes the sessions signed in on ref's browser and returns
-// their IDs.
-func endSessionsOn(ctx context.Context, tx Tx, ref access.BrowserRef) ([]string, error) {
+// them.
+func endSessionsOn(ctx context.Context, tx Tx, ref access.BrowserRef) ([]access.Session, error) {
 	list, err := tx.SessionsByUserID(ctx, ref.UserID)
 	if err != nil {
 		return nil, err
 	}
-	var ended []string
+	list = slices.DeleteFunc(list, func(sess access.Session) bool { return sess.BrowserID != ref.ID })
 	for i := range list {
-		if list[i].BrowserID != ref.ID {
-			continue
-		}
 		if err := tx.DeleteSession(ctx, access.SessionRef{ID: list[i].ID, UserID: ref.UserID}); err != nil {
 			return nil, err
 		}
-		ended = append(ended, list[i].ID)
 	}
-	return ended, nil
+	return list, nil
 }
 
 // ForgetOtherBrowsers is RevokeOtherSessions that also ends every browser p's

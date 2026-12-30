@@ -238,7 +238,7 @@ func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Se
 				return userErr
 			}
 			var countErr error
-			m, countErr = s.countCode(ctx, res, c, &ch)
+			m, countErr = s.countCode(ctx, res, &ch)
 			return countErr
 		},
 		in: func(tx Tx) (*access.User, error) {

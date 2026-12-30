@@ -147,7 +147,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 			},
 		},
 		prepare: func(res *ratelimit.Reservation) error {
-			a = s.newAttempt(res, c, userID, canonical)
+			a = s.newAttempt(res, userID, canonical)
 			a.by, a.anonymous = known, anonymous
 			var lockErr error
 			if unlock, lockErr = s.lockAccount(ctx, a.ref.Name); lockErr != nil {

@@ -155,8 +155,8 @@ type passwordAttempt struct {
 // newAttempt names res's record for the user whose ID is userID, as
 // canonical resolved before the limiter, or for canonical when userID is 0:
 // the password's tally.
-func (s *Service) newAttempt(res *ratelimit.Reservation, c Client, userID int64, canonical string) *passwordAttempt {
-	return &passwordAttempt{res: res, userID: userID, name: canonical, tally: s.tallyOf(res, c, userID, canonical, access.MethodPassword)}
+func (s *Service) newAttempt(res *ratelimit.Reservation, userID int64, canonical string) *passwordAttempt {
+	return &passwordAttempt{res: res, userID: userID, name: canonical, tally: s.tallyOf(res, userID, canonical, access.MethodPassword)}
 }
 
 // verifyCounted admits, counts and compares a's attempt, with an allowance

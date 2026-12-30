@@ -14,6 +14,7 @@ import (
 // browsersWorld is alice with three browsers, two of them signed in, and bob
 // with one.
 type browsersWorld struct {
+	t     *testing.T
 	f     *fixture
 	alice *access.User
 	bob   *access.User
@@ -26,7 +27,7 @@ type browsersWorld struct {
 
 func newBrowsersWorld(t *testing.T) *browsersWorld {
 	t.Helper()
-	w := &browsersWorld{f: newFixture(t, options{})}
+	w := &browsersWorld{t: t, f: newFixture(t, options{})}
 	w.alice, w.bob = mustUser(t, w.f.mem, "alice@home", userRights), mustUser(t, w.f.mem, "bob@home", userRights)
 	id := func(u *access.User, age time.Duration) string {
 		b := browserOf(t, w.f.mem, knownCookie(t, w.f.mem, u))
@@ -242,7 +243,11 @@ func TestForgettingEndsGrantsOnlyWithASession(t *testing.T) {
 	}{
 		"a_browser_signed_in":  {func(w *browsersWorld) string { return w.phone }, true},
 		"a_browser_signed_out": {func(w *browsersWorld) string { return w.old }, false},
-		"ones_own":             {func(w *browsersWorld) string { return w.laptop }, false},
+		"a_browser_whose_sign_in_ran_out": {func(w *browsersWorld) string {
+			endSession(w.t, w.f.mem, w.alice.ID, w.phoneSession)
+			return w.phone
+		}, false},
+		"ones_own": {func(w *browsersWorld) string { return w.laptop }, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
