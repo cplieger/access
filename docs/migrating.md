@@ -4,6 +4,15 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The session cookie changes once an hour
+
+A copied session cookie is noticed: a session gets another cookie about once an hour while somebody uses the page, and an old one that comes back later ends the session ([The cookie changes once an hour](configuration.md#the-cookie-changes-once-an-hour)).
+
+1. **Mount `authSessionRenew`.** The browser client calls it by itself after a `me()`. In `accesswire` put its row, `auth.session.renew`, into `Mount`, or your app stops at the start.
+2. **Add a sentence to your sign-in page** for a 401 with the reason `old_cookie`: "Your sign-in was used from two places, so it has ended. That also happens once when you add this app to the Dock of a Mac. If it was neither, change your password."
+3. **Let your streams connect again.** A held request now also ends about once an hour while somebody uses the page, with the cause `ErrHoldEnded` alone, as after a change of rights. An `EventSource` connects again by itself. Look at your WebSockets, and at a download that can take longer than an hour: hold it no longer than its first byte, or let it go on from where it was.
+4. **A store of your own:** `access.Session.RenewedAt`, `PreviousUntil`, `Renewal` and `PreviousRenewal` are new, and so is `SettleSession` ([rule 29](storage.md#the-contract-rules)).
+
 ## An API key can be changed, paused and resumed
 
 A person changes what their API key may do without a new secret, and switches it off for a while ([Keys that manage people or keys](configuration.md#keys-that-manage-people-or-keys)).

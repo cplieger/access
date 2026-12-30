@@ -83,6 +83,7 @@
   "authSessions.failure",
   "authSessionRename.failure",
   "authSessionRevoke.failure",
+  "authSessionRenew.failure",
   "authSessionsRevokeOthers.failure",
   "authKeys.failure",
   "authKeyCreate.failure",

@@ -258,12 +258,24 @@ func (f *fixture) sessionPrincipalAt(t testing.TB, u *access.User, now, authTime
 	return p
 }
 
+// cookies is the cookie of each session a fixture stored, by the hash it is
+// stored under.
+var cookies sync.Map // access.HashKey to access.Secret
+
+// cookieOf is the cookie p's session was stored with, zero for no session.
+func cookieOf(p *access.Principal) access.Secret {
+	cookie, _ := cookies.Load(p.SessionTokenHash().Key())
+	token, _ := cookie.(access.Secret)
+	return token
+}
+
 // principalOf stores sess under a fresh token, as a sign-in that met the
 // second-factor rule wrote it, and returns the principal the Authenticator
 // grants for it, and the token.
 func (f *fixture) principalOf(t testing.TB, sess *access.Session) (access.Principal, access.Secret) {
 	t.Helper()
 	token, hash := access.GenerateSessionToken()
+	cookies.Store(hash.Key(), token)
 	sess.TokenHash, sess.MultiFactor = hash, true
 	if err := f.mem.CreateSession(t.Context(), sess); err != nil {
 		t.Fatalf("CreateSession: %v", err)
@@ -290,6 +302,7 @@ func (f *fixture) authenticate(ctx context.Context, token access.Secret) (access
 func (f *fixture) plainPrincipalOf(t testing.TB, sess *access.Session) access.Principal {
 	t.Helper()
 	token, hash := access.GenerateSessionToken()
+	cookies.Store(hash.Key(), token)
 	sess.TokenHash = hash
 	if err := f.mem.CreateSession(t.Context(), sess); err != nil {
 		t.Fatalf("CreateSession: %v", err)

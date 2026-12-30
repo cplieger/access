@@ -211,6 +211,7 @@ func fixtures() []fixture {
 			User: goldenAccount(), Methods: goldenMethods(), CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true,
 			Session: CurrentSessionView{ID: "s1", Method: access.MethodPasskey, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenTime, AbsoluteDeadline: goldenLater, TrustedDevice: true},
 		}},
+		{name: "SessionRenewedResponse", value: SessionRenewedResponse{Renewed: true, NextMS: 3_600_000}},
 		{name: "PasskeyView", value: PasskeyView{
 			ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: goldenTime, LastUsedAt: goldenLater,
 			BackupEligible: true, BackedUp: true, CloneWarning: true, Removable: true,

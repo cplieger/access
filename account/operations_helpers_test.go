@@ -843,6 +843,21 @@ func sessionOperations() []operation {
 				return w.svc.RenameSession(ctx, p, account.SessionLabel{ID: p.SessionID, Label: "laptop"})
 			}, want: none}
 		}},
+		{name: "RenewSession", class: classSession, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			return opCall{
+				run: func(ctx context.Context) error {
+					if old, found, err := w.mem.SessionByHash(t.Context(), p.SessionTokenHash()); err == nil && found { // no key has one
+						old.CreatedAt = old.CreatedAt.Add(-2 * time.Hour)
+						if err := w.mem.RotateSession(t.Context(), account.Rotation{ID: old.ID, UserID: old.UserID, Next: *old}); err != nil {
+							t.Fatalf("RotateSession: %v", err)
+						}
+					}
+					_, err := w.svc.RenewSession(ctx, p, cookieOf(&p))
+					return err
+				},
+				want: none,
+			}
+		}},
 		{name: "RevokeSession", class: classSession, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
 			target := putSession(t, w.mem, liveSession(t, u))

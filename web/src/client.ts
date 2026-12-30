@@ -1,3 +1,4 @@
+import { createRenewal } from "./renew.js";
 import type {
   AuthErr,
   AuthMethod,
@@ -12,6 +13,7 @@ import {
   parseKeyCreatedResponse,
   parseKeyView,
   parseMeResponse,
+  parseSessionRenewedResponse,
   parseOIDCStartResponse,
   parsePasskeyView,
   parsePendingLinkResponse,
@@ -47,6 +49,7 @@ import type {
   KeyView,
   LoginRequest,
   MeResponse,
+  SessionRenewedResponse,
   NameRequest,
   KeyRightsRequest,
   NewKeyRequest,
@@ -295,6 +298,11 @@ export interface AuthClient {
   sessions(): Promise<Settled<readonly SessionView[]>>;
   renameSession(id: string, r: NameRequest): Promise<Settled<void>>;
   revokeSession(id: string): Promise<Settled<void>>;
+  /**
+   * Gives this session another cookie once its own is an hour old, and does nothing before that.
+   * After a me() the client asks by itself while somebody uses the page, so an app need not.
+   */
+  renewSession(): Promise<Settled<SessionRenewedResponse>>;
   revokeOtherSessions(): Promise<Settled<void>>;
   /** A session or a key with the right api_keys; renameKey and revokeKey admit the same, and a key may revoke itself. */
   keys(): Promise<Settled<readonly KeyView[]>>;
@@ -611,6 +619,18 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   }
   const p = (path: string): string => prefix + path;
   const o = (path: string): string => oidcPrefix + path;
+  const renewSession = (signal?: AbortSignal): Promise<Settled<SessionRenewedResponse>> =>
+    json("POST", p("/session/renew"), parseSessionRenewedResponse, {
+      ...(signal === undefined ? {} : { signal }),
+    });
+  const renewal = createRenewal(renewSession);
+  const signedInAs: Validator<MeResponse> = (body) => {
+    const me = parseMeResponse(body);
+    if (me !== undefined) {
+      renewal.start();
+    }
+    return me;
+  };
   const passkeyList = list(parsePasskeyView);
   const sessionList = list(parseSessionView);
   const keyList = list(parseKeyView);
@@ -658,7 +678,13 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     loginPasskeyBegin: () => json("POST", p("/login/passkey/begin"), parseRequestCeremonyResponse),
     loginPasskeyFinish: (c, cred) =>
       signIn(p("/login/passkey/finish"), parsePasskeySignedInResponse, finish(c, cred)),
-    logout: () => empty("POST", p("/logout")),
+    logout: async () => {
+      const res = await empty("POST", p("/logout"));
+      if (res.ok) {
+        renewal.stop();
+      }
+      return res;
+    },
     oidcStartSignIn: (r) => signIn(o("/start/signin"), parseOIDCStartResponse, { body: r }),
     oidcStartLink: (r) => json("POST", o("/start/link"), parseOIDCStartResponse, { body: r }),
     oidcStartStepUp: (r) => json("POST", o("/start/stepup"), parseOIDCStartResponse, { body: r }),
@@ -677,7 +703,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       signIn(p("/oidc/pending/link-by-admin"), parseSignedInResponse, {
         body: r,
       }),
-    oidcLinkPending: (r) => json("POST", p("/oidc/link"), parseMeResponse, { body: r }),
+    oidcLinkPending: (r) => json("POST", p("/oidc/link"), signedInAs, { body: r }),
     oidcUnlink: () => empty("DELETE", p("/oidc/link")),
     inviteAcceptPassword: (r) =>
       signIn(p("/invite/password"), parseSignInOutcome, {
@@ -691,9 +717,8 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       json("POST", p("/register/passkey/begin"), parseCreationCeremonyResponse, { body: r }),
     registerPasskeyFinish: (c, cred) =>
       signIn(p("/register/passkey/finish"), parseEnrolmentOutcome, finish(c, cred)),
-    me: () => json("GET", p("/me"), parseMeResponse),
-    updateProfile: (r) =>
-      json("POST", p("/profile/set-display-name"), parseMeResponse, { body: r }),
+    me: () => json("GET", p("/me"), signedInAs),
+    updateProfile: (r) => json("POST", p("/profile/set-display-name"), signedInAs, { body: r }),
     stepUpPassword: (r) => empty("POST", p("/stepup/password"), r),
     stepUpCode: (code) => empty("POST", p("/stepup/code"), { code }),
     beginTOTP: () => json("POST", p("/totp/begin"), parseTOTPBeginResponse),
@@ -736,6 +761,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     renameSession: (id, r) =>
       withSegment(id, (seg) => empty("POST", p(`/sessions/${seg}/rename`), r)),
     revokeSession: (id) => withSegment(id, (seg) => empty("DELETE", p(`/sessions/${seg}`))),
+    renewSession: () => renewSession(),
     revokeOtherSessions: () => empty("POST", p("/sessions/revoke-others")),
     keys: () => json("GET", p("/apikeys"), keyList),
     createKey: (r) => json("POST", p("/apikeys"), parseKeyCreatedResponse, { body: r }),

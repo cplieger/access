@@ -65,6 +65,8 @@ Every call returns an `AuthResult`: `ok` with the decoded `data` and the answer'
 
 The client reads each option by name, so one held on a prototype, such as a class's `decoder`, is kept. The client hands `body` to your transport as it is; `@cplieger/reactive`'s transport sends it as `JSON.stringify` writes it, own fields only. An `AuthClient` you implement yourself answers plain JSON values, as the wire carries them.
 
+The client changes the session's cookie about once an hour while somebody uses the page, so that a copied cookie is noticed. It starts with an answer of `me()` and stops with a `logout()`. You call nothing for it, and `renewSession()` is there for a page that decides the moment itself. Your own streams end about once an hour with it, and connect again with the new cookie.
+
 `withStepUp` runs an action that needs a recent sign-in. On an `auth_recent_auth_required` refusal with no reason, it asks your `prompt` which of the offered methods to use: those `methods.step_up` lists, which the server decides for this page by each step-up start's own admission, so `withStepUp` reads nothing else. It then re-authenticates with it and retries the action once.
 
 The action may be your app's own call through `request`, as in `() => auth.request("PATCH", "/api/items/7", { body })`: `withStepUp` takes only a `Settled` result and reads it as it is. Its first argument is a `StepUpClient`, the six calls it makes, which an `AuthClient` is. The reason `full_sign_in` means the action needs a recent full sign-in, which a code alone is not, so it offers the same methods without the code. A refusal with any other reason is returned as it is:

@@ -39,6 +39,15 @@ func (f *fakeSessionStore) SessionByHash(_ context.Context, tokenHash Hash) (*Se
 	return new(*s), true, nil
 }
 
+func (f *fakeSessionStore) SettleSession(_ context.Context, tokenHash, renewal Hash, until time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if s, ok := f.sessions[tokenHash.Key()]; ok && s.Renewal.Equal(renewal) && !s.RenewedAt.IsZero() && s.PreviousUntil.IsZero() {
+		s.PreviousUntil = until
+	}
+	return nil
+}
+
 func (f *fakeSessionStore) UserByID(_ context.Context, id int64) (*User, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

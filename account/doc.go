@@ -326,4 +326,10 @@
 //     an Update (rule 16). Every write through its tx returns an error and
 //     changes nothing, also when the callback then returns nil. View
 //     returns the callback's error so errors.Is and errors.As match it.
+//  29. The first use of a new cookie. SettleSession writes PreviousUntil once:
+//     while the stored Renewal equals the one it is given, RenewedAt is set
+//     and PreviousUntil is not. A second call, one with another Renewal or a
+//     zero time, one for a session whose cookie never changed and one for a
+//     hash no session has write nothing and return nil. It decides and writes
+//     in one atomic step, so of two calls at once the first one's time stays.
 package account

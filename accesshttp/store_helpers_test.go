@@ -379,6 +379,11 @@ func (s *countingStore) UpdateAPIKeySecret(ctx context.Context, a1 access.KeyRef
 	return s.next.UpdateAPIKeySecret(ctx, a1, a2)
 }
 
+func (s *countingStore) SettleSession(ctx context.Context, a1, a2 access.Hash, a3 time.Time) error {
+	s.count(ctx, "SettleSession")
+	return s.next.SettleSession(ctx, a1, a2, a3)
+}
+
 func (s *countingStore) UpdateSessionLabel(ctx context.Context, a1 access.SessionRef, a2 string) error {
 	s.count(ctx, "UpdateSessionLabel")
 	return s.next.UpdateSessionLabel(ctx, a1, a2)

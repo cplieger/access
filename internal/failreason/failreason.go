@@ -33,6 +33,10 @@ const (
 	AccountDisabled = "account_disabled"
 	// SessionExpired is a session cookie past its idle or absolute limit.
 	SessionExpired = "session_expired"
+	// OldCookie is a session cookie that was replaced, presented after the new
+	// one was in use: two hold copies of it. It is also the refusal's public
+	// Reason.
+	OldCookie = "old_cookie"
 	// SessionUnknown is a session cookie no stored session has.
 	SessionUnknown = "session_unknown"
 	// SecondFactorRule is a session whose sign-in proved no second factor

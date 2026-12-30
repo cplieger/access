@@ -46,6 +46,10 @@ const (
 	// ReasonFullSignIn is auth_recent_auth_required: the action needs a
 	// recent full sign-in, which an authenticator-app code alone is not.
 	ReasonFullSignIn = failreason.FullSignIn
+	// ReasonOldCookie is auth_session_expired: the session ended because a
+	// cookie it had before its last change came back after the new one was in
+	// use, so two hold copies of it. Say so on the sign-in page.
+	ReasonOldCookie = failreason.OldCookie
 	// ReasonOIDCAssurance is auth_second_factor_required: the identity
 	// provider's token carries no multi-factor evidence.
 	ReasonOIDCAssurance = "oidc_assurance"
@@ -63,7 +67,7 @@ var ownReasons = []string{
 	ReasonTrailingData, ReasonMalformedJSON, ReasonContentType, ReasonBody,
 	ReasonUnknownField, ReasonTokenInQuery, ReasonRegistrationFull, ReasonEnrolNeedsKnownDevice, ReasonNoUsableMethod,
 	ReasonSecondFactorProofRequired, ReasonLastSecondFactor, ReasonSecondFactorHeld, ReasonTOTPNeedsPassword,
-	ReasonEnableWithoutSecondFactor, ReasonFullSignIn,
+	ReasonEnableWithoutSecondFactor, ReasonFullSignIn, ReasonOldCookie,
 	ReasonOIDCAssurance, ReasonOIDCMultiFactorUnset,
 }
 

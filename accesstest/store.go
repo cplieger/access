@@ -398,6 +398,15 @@ func (t *memTx) owned(ref access.SessionRef) (access.HashKey, bool) {
 	return key, true
 }
 
+func (t *memTx) SettleSession(_ context.Context, tokenHash, renewal access.Hash, until time.Time) error {
+	key := tokenHash.Key()
+	if s, ok := t.s.sessions[key]; ok && s.Renewal.Equal(renewal) && !s.RenewedAt.IsZero() && s.PreviousUntil.IsZero() {
+		s.PreviousUntil = until
+		t.s.sessions[key] = s
+	}
+	return nil
+}
+
 func (t *memTx) RotateSession(_ context.Context, rot account.Rotation) error {
 	key, ok := t.owned(access.SessionRef{ID: rot.ID, UserID: rot.UserID})
 	if !ok {
