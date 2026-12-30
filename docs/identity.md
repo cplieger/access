@@ -68,7 +68,7 @@ The person's browser may still be signed in to another account at the provider, 
 
 1. The Account screen calls `authOIDCStartLink` with its own address as `redirect`, and goes to the answered URL.
 2. The callback checks everything a link needs. A refusal comes back to that address with `auth_error`. Otherwise it holds the identity as the pending one and comes back with `oidc=link`.
-3. The screen reads the name with `authOIDCPending` and asks, for example "Link this account to kim@example.org at Google?". Show the name as plain text. When the provider gives no name a page can show, neither a verified email nor a `preferred_username`, `username_hint` is absent: say so, for example "Google gave no name for the account you just signed in to. Link it?"
+3. The screen reads the name with `authOIDCPending` and asks, for example "Link this account to `kim@example.org` at Google?". Show the name as plain text. When the provider gives no name a page can show, neither a verified email nor a `preferred_username`, `username_hint` is absent: say so, for example "Google gave no name for the account you just signed in to. Link it?"
 4. On "Link", it calls `authOIDCLinkPending` with the `attempt` it read. On "Not now", it calls nothing: the pending identity ends after ten minutes, and with any sign-in or sign-out in that browser.
 
 The link is refused when more than `Rules.RecentAuth` has passed since the person signed in to your app (`auth_recent_auth_required`) or at the provider (`auth_oidc_failed`, reason `confirm_required`), and when the pending identity has ended (`not_found`). In each case let the person confirm who they are where your app asks for it, and begin again at step 1. A confirmation renews the session, which ends the pending identity too.

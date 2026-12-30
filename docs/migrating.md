@@ -45,22 +45,22 @@ An operation read the rules, the relying party and the provider one after the ot
 1. **`Config.Rules` takes `(ctx, tx)` and answers `(account.Rules, error)`.** Set `Rules.Passkeys` and `Rules.OIDC` there; `Config.Passkeys` and `Config.OIDC` are gone. `tx` is nil but inside a write that a save of your settings can race. If your settings lie in the store of the accounts, read them through `tx` there. If they lie anywhere else, ignore both. Answer an error only when your settings cannot be read. Each operation is then refused with 503 `accounts_unavailable`, and nobody is signed out.
 2. **`webauthn.Method` and `oidc.Method` take the thing itself** in place of a func: `webauthn.Method(rp)`, `oidc.Method(provider)`. A nil one is a method that is set up and off now, such as a provider that cannot be reached. Leave the field unset while your settings name no provider: only then does `CheckRules` see that a save takes it away.
 
-```go
-Rules: func(context.Context, account.Tx) (account.Rules, error) {
-	now, err := settings.Now() // your own settings, one read
-	if err != nil {
-		return account.Rules{}, err
-	}
-	r := account.Rules{HTTPSOrigin: now.Address}
-	if now.HasPasskeys {
-		r.Passkeys = webauthn.Method(now.RelyingParty)
-	}
-	if now.HasProvider { // the settings name one, whether or not it can be reached now
-		r.OIDC = oidc.Method(now.Provider)
-	}
-	return r, nil
-},
-```
+   ```go
+   Rules: func(context.Context, account.Tx) (account.Rules, error) {
+   	now, err := settings.Now() // your own settings, one read
+   	if err != nil {
+   		return account.Rules{}, err
+   	}
+   	r := account.Rules{HTTPSOrigin: now.Address}
+   	if now.HasPasskeys {
+   		r.Passkeys = webauthn.Method(now.RelyingParty)
+   	}
+   	if now.HasProvider { // the settings name one, whether or not it can be reached now
+   		r.OIDC = oidc.Method(now.Provider)
+   	}
+   	return r, nil
+   },
+   ```
 
 3. **Give `Service.CheckRules` the whole rules you save,** the relying party and the provider with them. It refuses rules without a provider while the stored SSO mode sends people through it, and a provider beside a session cookie with `SameSite=Strict`, which the way back from the provider never carries.
 4. **`Service.UsableMethods` takes the rules** in place of `account.MethodState`, which is gone.
