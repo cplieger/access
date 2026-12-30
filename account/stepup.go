@@ -88,12 +88,15 @@ func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access
 
 // passwordStepUp is the password's step-up admission of u from c under r,
 // read through tx, which StepUpPassword and Methods.StepUp both ask: u local
-// (ErrSSOOnly), holding no second factor (ErrSecondFactorHeld) and a password
-// not locked for c's browser (ErrInvalidCredentials). It
+// (ErrSSOOnly), a password that does not rest (ErrPasswordOwnerOnly), no second
+// factor held (ErrSecondFactorHeld) and a password not locked for c's browser (ErrInvalidCredentials). It
 // answers a refusal or a store error.
 func (s *Service) passwordStepUp(ctx context.Context, tx Tx, r opRules, c Client, u *access.User) error {
 	if err := requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
 		return err
+	}
+	if r.passwordRests(u) {
+		return refuse(ErrPasswordOwnerOnly)
 	}
 	if err := s.refuseHeld(ctx, tx, r, u); err != nil {
 		return err

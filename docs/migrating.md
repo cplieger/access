@@ -4,6 +4,13 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## A setting that leaves passwords to the owner
+
+1. **Offer the setting "Only the owner may use a password",** off at first: `Rules.OwnerPasswordsOnly` ([Passwords for the owners alone](identity.md#passwords-for-the-owners-alone)). Before you save it, say how many people have no other way in: `LockedOut` of `Service.RulesImpact`.
+2. **Your sign-in page** reads `owner_passwords_only` of `state()`: the passkey and the provider first, and the password form behind a link for the owner. The pages of a sign-up and an invitation leave the password out then.
+3. **Word one more code,** `auth_password_owner_only`. It answers a password set, confirmed or chosen by somebody who is no owner.
+4. **An app that leaves the setting out changes nothing.**
+
 ## A person keeps by name who invited them, and the log says which browser
 
 1. **Show who invited somebody by name.** Each step of `made_by` has `name`: what the user or the API key was called when the account was made. Take the current name from the list of people where the step is still in it, and `name` where it is gone. In the browser client `TreeNode.name` has it. In Go it is `access.Maker.Name`.

@@ -144,9 +144,10 @@ type passwordAttempt struct {
 	// replaces is set when the success Update replaces or removes the hash,
 	// so a rehash of the verified password would be derived for nothing.
 	replaces bool
-	// dormant is the stored SSO mode keeping user's local methods dormant
-	// at the count, which refuses the success Update and so its rehash.
-	dormant bool
+	// dormant is the stored SSO mode keeping user's local methods dormant, or a
+	// password that rests under ownerOnly (Rules.OwnerPasswordsOnly), at the
+	// count, which refuses the success Update and so its rehash.
+	dormant, ownerOnly bool
 	// signIn marks a password sign-in's step 1, which compares a live
 	// temporary password before PasswordHash; no other check reads the record.
 	signIn, liveTemp, viaTemporary bool
@@ -407,7 +408,7 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, counted *bool) 
 			s.addTo(a, &rec)
 		}
 		if found {
-			a.user, a.dormant = u, mode.dormantFor(u)
+			a.user, a.dormant = u, a.rests(u, mode)
 		}
 		return tx.PutAuthFailure(ctx, rec)
 	})
@@ -429,9 +430,14 @@ func (s *Service) countOnBrowser(ctx context.Context, tx Tx, a *passwordAttempt,
 	if u == nil || u.ID != a.userID {
 		return false, nil
 	}
-	a.user, a.dormant = u, mode.dormantFor(u)
+	a.user, a.dormant = u, a.rests(u, mode)
 	stands, err := s.tryIn(ctx, tx, &a.tally)
 	return !stands, err
+}
+
+// rests is a.dormant for u under the stored mode.
+func (a *passwordAttempt) rests(u *access.User, mode SSOMode) bool {
+	return mode.dormantFor(u) || a.ownerOnly && !isOwner(u)
 }
 
 // userIn is the count's read of a's user inside tx: a sign-in's by the name

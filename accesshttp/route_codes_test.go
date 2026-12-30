@@ -353,6 +353,9 @@ func publicScenarios() map[scenarioKey]scenario {
 		{"authInviteAcceptPassword", access.CodeForbidden}: {opts: envOptions{edit: refuse(account.OpCreateUser)}, arrange: func(t *testing.T, e *env) *http.Request {
 			return e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), testPassword))
 		}},
+		{"authInviteAcceptPassword", access.CodePasswordOwnerOnly}: {opts: ownerPasswords, arrange: func(t *testing.T, e *env) *http.Request {
+			return e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), testPassword))
+		}},
 		{"authInviteAcceptPassword", access.CodeSSOOnly}: {arrange: func(t *testing.T, e *env) *http.Request {
 			body := inviteBody(t, e.invite(t), testPassword)
 			if err := e.mem.SetSSOMode(t.Context(), account.SSOOnly); err != nil {

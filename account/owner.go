@@ -136,7 +136,7 @@ func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner boo
 	if err != nil {
 		return nil, err
 	}
-	if dormant {
+	if dormant || r.passwordRests(out) {
 		s.pending.dropUser(userID)
 	}
 	return out, nil

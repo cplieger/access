@@ -29,6 +29,9 @@ func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal,
 	if modeErr := s.localAllowed(ctx, u); modeErr != nil {
 		return PasswordSet{}, modeErr
 	}
+	if r.passwordRests(u) {
+		return PasswordSet{}, ErrPasswordOwnerOnly
+	}
 	held := !u.PasswordHash.IsZero()
 	switch {
 	case held && current.IsZero():

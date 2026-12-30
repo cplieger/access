@@ -108,8 +108,8 @@ type Credentials struct {
 // bad name before any store call, then admits the attempt as nameAttempt
 // says. It compares one counted hash, the live temporary password, else
 // PasswordHash, locking at FailureCap;
-// every other arm, a full account window included, is ErrInvalidCredentials
-// after the same work.
+// every other arm, a full account window and a password that rests under
+// Rules.OwnerPasswordsOnly included, is ErrInvalidCredentials after the same work.
 func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (LoginResult, error) {
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
@@ -153,7 +153,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 			if unlock, lockErr = s.lockAccount(ctx, a.ref.Name); lockErr != nil {
 				return busy(lockErr)
 			}
-			a.signIn = true
+			a.signIn, a.ownerOnly = true, r.OwnerPasswordsOnly
 			return s.verifyCounted(ctx, a, in.Password, !a.res.Known())
 		},
 		reserve: func() (*pendingSlot, error) {
@@ -174,6 +174,9 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 				return nil, err
 			}
 			reenabled = cleared
+			if r.passwordRests(u) {
+				return nil, refuse(ErrInvalidCredentials)
+			}
 			return u, requireLocal(ctx, tx, u, ErrInvalidCredentials)
 		},
 		pend: func(tx Tx, j *journal, u *access.User, full error) (*pending, error, error) {

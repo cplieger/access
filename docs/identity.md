@@ -31,6 +31,19 @@ access checks the path inside the write that commits each change:
 
 An owner that already lacks the path, such as one from a restored backup or after a change of the rules, may still add a password and then a second factor one change at a time; a removal from it is decided by the last-method guard alone. `Service.BreakGlass(ctx, tx)` returns the IDs of the enabled owners lacking the path, read through your Store or your own transaction. While it answers any, show the host remediation, a temporary password issued at the admin socket, or the rules to change where `CheckRules` refuses them for the path, and do not report the app ready for break-glass sign-in. A restore hook calls it inside the install.
 
+## Passwords for the owners alone
+
+`Rules.OwnerPasswordsOnly` leaves passwords to the owners. Everybody else signs in with a passkey or single sign-on, which a false page cannot steal. The owners keep theirs, so they still get in while the provider or the reverse proxy is down. Offer it as a setting that is off at first.
+
+- **A password of anybody else rests.** It is kept and works again once the rule is off, or once its holder is an owner. Until then it signs nobody in and answers as a wrong one, after the same work. It confirms nothing in a session, and it is no way in: somebody cannot remove their last passkey because of it.
+- **Nobody else gets a new one.** A sign-up, an invitation and a changed password are refused with `ErrPasswordOwnerOnly` (`auth_password_owner_only`), and the invitation stays good. Offer the passkey there.
+- **A temporary password still works,** and its next step offers a passkey alone. So an admin can help somebody who has lost theirs.
+- **Say before the save who would be left without a way in.** `Service.RulesImpact` counts them as `LockedOut`: everybody who has a password alone. Sessions and API keys they have stay.
+- **On the sign-in page,** `owner_passwords_only` of `state()` says to put the passkey and the provider first, and the password form behind a link such as "Sign in as the owner".
+- **Somebody without a password cannot become an owner** ([Break-glass sign-in](#break-glass-sign-in)). Switch the rule off until they have set one.
+
+A passkey needs the app's own https address, so nobody but an owner signs in at an address in numbers.
+
 ## The SSO mode
 
 The store holds one SSO mode for every account but the owners, so no reload of your settings can change it. `Service.ApplySSO` (`authAdminSSOApply`) changes it, for an owner's secure session whose last full sign-in is within `Rules.RecentAuth` (a step-up by an authenticator-app code alone is not one) or an out-of-band caller. [The SSO mode](configuration.md#the-sso-mode) lists the operations.
