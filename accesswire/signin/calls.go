@@ -169,10 +169,9 @@ func (calls) opened(ctx context.Context, f *settingsapi.Findings, old, now Addre
 	// has to go on answering to both.
 	at, _ := access.ParseOrigin("https://" + r.Host)
 	sent := r.Header.Get("Origin")
-	page, _ := access.ParseOrigin(sent)
 	if now.Address != old.Address {
 		switch {
-		case now.Address == "" && (!byItself(at.Host()) || !byItself(page.Host())):
+		case now.Address == "" && !(Address{}).admits(r):
 			f.Refuse("address", CodeAddressByName, "address")
 		case now.Address != "" && sent != string(now.Address):
 			f.Refuse("address", CodeAddressElsewhere, "address")
@@ -183,8 +182,7 @@ func (calls) opened(ctx context.Context, f *settingsapi.Findings, old, now Addre
 			f.Refuse("aliases", CodeAddressDropped, "address", "aliases")
 		}
 	}
-	names := now.hosts()
-	if slices.ContainsFunc([]string{at.Host(), page.Host()}, func(host string) bool { return !byItself(host) && !slices.Contains(names, host) }) {
+	if !now.admits(r) {
 		f.Refuse("aliases", CodeAddressShuts, "address", "aliases")
 	}
 }

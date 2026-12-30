@@ -1,13 +1,14 @@
 package signin
 
 import (
-	"net/netip"
+	"net/http"
 	"slices"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/webauthn"
 	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/sqlitestore/settings"
 )
 
@@ -105,20 +106,13 @@ func isName(o access.Origin) bool {
 
 const localhost = "localhost"
 
-// byItself reports whether an app answers to host without a list: to a number
-// and to the machine itself.
-func byItself(host string) bool {
-	_, err := netip.ParseAddr(host)
-	return err == nil || host == localhost
-}
-
-// hosts are the names in v, without their ports.
-func (v Address) hosts() []string {
-	var out []string
-	for _, a := range append(Origins{v.Address}, v.Aliases...) {
-		if o, ok := a.parse(); ok {
-			out = append(out, o.Host())
-		}
+// admits reports whether an app reached by v's names still answers the request
+// that saves it: a number and the machine itself always, a name when v has it.
+func (v Address) admits(r *http.Request) bool {
+	aliases := make([]string, len(v.Aliases))
+	for i, a := range v.Aliases {
+		aliases[i] = string(a)
 	}
-	return out
+	list, _ := httpserver.NewAuthorities([]string{string(v.Address)}, aliases)
+	return list.Admits(r)
 }
