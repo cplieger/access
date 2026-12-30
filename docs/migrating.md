@@ -6,8 +6,9 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## An invited person may choose a passkey alone
 
-1. **Offer it on the page of an invitation:** a password, or a passkey alone where `state().passkeys` is true. `acceptInviteWithPasskey(client, { token })` runs it and answers the session ([Invites](identity.md#invites)). Say before the choice that there is no recovery code, and that an admin helps somebody who loses the passkey.
-2. **Two routes more:** `authInviteAcceptPasskeyBegin` and `authInviteAcceptPasskeyFinish`. Leave them out with `Handler.Without` if your app wants a password from everybody. In `accesswire` put them into `Mount` or `Skip`, or your app stops at the start.
+1. **Offer it on the page of an invitation:** a password, or a passkey alone where `state().passkeys` is true. `acceptInviteWithPasskey(client, { token })` runs it and answers the session ([Invites](identity.md#invites)). Say before the choice that there is no recovery code, and advise a second passkey. Whoever loses the only one is helped on the server, by a temporary password that also resets the second factor.
+2. **Two routes more:** `authInviteAcceptPasskeyBegin` and `authInviteAcceptPasskeyFinish`. If your app does not want this way, leave both out with `Handler.Without` and do not offer the choice. In `accesswire` put them into `Mount` or `Skip`, or your app stops at the start.
+3. **`Rules.MethodUsable` is asked about the new account,** at an invitation's passkey and now at a sign-up with a passkey too. Where it refuses, both answer `auth_passkeys_unavailable` and create nobody.
 
 ## A used temporary password ends the sessions since its issue
 

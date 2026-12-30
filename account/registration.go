@@ -97,17 +97,7 @@ func (s *Service) RegisterPasskeyBegin(ctx context.Context, c Client, in Registr
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	user := s.newAccount(username, s.orderRights(r.RegistrationRights))
-	now := s.now()
-	options, ceremony, err := set.BeginRegistration(&user, nil, pageOrigin(c), now)
-	if err != nil {
-		return PendingCeremony{}, err
-	}
-	id, err := s.pending.put(purposeRegistration, pending{user: user, ceremony: ceremony}, now)
-	if err != nil {
-		return PendingCeremony{}, err
-	}
-	return PendingCeremony{ID: id, Options: options}, nil
+	return s.beginNewcomersPasskey(ctx, r, &set, c, purposeRegistration, pending{user: s.newAccount(username, s.orderRights(r.RegistrationRights))})
 }
 
 // RegisterPasskeyFinish verifies the attestation of the registration ceremonyID
@@ -138,7 +128,7 @@ func (s *Service) RegisterPasskeyFinish(ctx context.Context, c Client, ceremonyI
 			now := s.now()
 			user := entry.user
 			user.CreatedAt, user.UpdatedAt = now, now
-			if admitErr := s.admitRegistrantIn(ctx, tx, r, &user); admitErr != nil {
+			if _, admitErr := passkeyHolderIn(ctx, tx, r.Rules, set.ID, &user, s.admitRegistrantIn(ctx, tx, r, &user)); admitErr != nil {
 				return nil, admitErr
 			}
 			if _, addErr := s.addPasskey(ctx, tx, &set, &user, &cred); addErr != nil {
@@ -156,6 +146,25 @@ func (s *Service) RegisterPasskeyFinish(ctx context.Context, c Client, ceremonyI
 		return EnrolmentResult{Waiting: &Waiting{User: out.waiting}}, nil
 	}
 	return EnrolmentResult{SignedIn: out.SignedIn}, nil
+}
+
+// beginNewcomersPasskey starts the passkey ceremony of purpose at c's page origin
+// for v's user, an account its finish creates, and keeps v with it.
+func (s *Service) beginNewcomersPasskey(ctx context.Context, r opRules, set *wiring.PasskeyOps, c Client, purpose pendingPurpose, v pending) (PendingCeremony, error) {
+	if _, err := read(ctx, s, func(tx Tx) (*access.User, error) { return passkeyHolderIn(ctx, tx, r.Rules, set.ID, &v.user, nil) }); err != nil {
+		return PendingCeremony{}, err
+	}
+	now := s.now()
+	options, ceremony, err := set.BeginRegistration(&v.user, nil, pageOrigin(c), now)
+	if err != nil {
+		return PendingCeremony{}, err
+	}
+	v.ceremony = ceremony
+	id, err := s.pending.put(purpose, v, now)
+	if err != nil {
+		return PendingCeremony{}, err
+	}
+	return PendingCeremony{ID: id, Options: options}, nil
 }
 
 // newcomersPasskey takes the ceremonyID of purpose, begun for an account its

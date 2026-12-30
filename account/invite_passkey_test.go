@@ -2,7 +2,9 @@ package account_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -168,5 +170,68 @@ func TestAcceptInviteByPasskeyIsNoRegistration(t *testing.T) {
 	}
 	if usernameTakenIn(t, f.mem, "newcomer@home") {
 		t.Error("the refused finish created the account")
+	}
+	reg := newRegSF(t, regRules(account.RegistrationOpen, true), pwOptions{})
+	pc, err = reg.svc.RegisterPasskeyBegin(t.Context(), localClient, account.RegistrationPasskey{Username: "other@home"})
+	if err != nil {
+		t.Fatalf("RegisterPasskeyBegin = %v", err)
+	}
+	if _, err := reg.svc.AcceptInvitePasskeyFinish(t.Context(), localClient, pc.ID, bytes.NewReader(dev.Register(pc.Options))); !errors.Is(err, access.ErrCeremonyInvalid) {
+		t.Errorf("AcceptInvitePasskeyFinish with a registration's ceremony = %v, want access.ErrCeremonyInvalid", err)
+	}
+}
+
+// An app's own rule about passkeys holds for an account that is made with one:
+// asked at the begin, and again in the write that creates it.
+func TestANewAccountsPasskeyAsksTheAppsRule(t *testing.T) {
+	t.Parallel()
+	for name, begin := range map[string]func(t *testing.T, f *sfFixture, p access.Principal) (begin func() (account.PendingCeremony, error), finish func(id string, body []byte) error){
+		"invite": func(t *testing.T, f *sfFixture, p access.Principal) (func() (account.PendingCeremony, error), func(string, []byte) error) {
+			inv := f.invite(t, p, userRights)
+			t.Cleanup(func() {
+				if !tokenLive(t, f.mem, hashOf(inv)) {
+					t.Error("the refusal spent the invite")
+				}
+			})
+			return func() (account.PendingCeremony, error) {
+					return f.svc.AcceptInvitePasskeyBegin(context.Background(), localClient, inv.Plaintext)
+				}, func(id string, body []byte) error {
+					_, err := f.svc.AcceptInvitePasskeyFinish(context.Background(), localClient, id, bytes.NewReader(body))
+					return err
+				}
+		},
+		"sign_up": func(_ *testing.T, f *sfFixture, _ access.Principal) (func() (account.PendingCeremony, error), func(string, []byte) error) {
+			return func() (account.PendingCeremony, error) {
+					return f.svc.RegisterPasskeyBegin(context.Background(), localClient, account.RegistrationPasskey{Username: "newcomer@home"})
+				}, func(id string, body []byte) error {
+					_, err := f.svc.RegisterPasskeyFinish(context.Background(), localClient, id, bytes.NewReader(body))
+					return err
+				}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var refuse atomic.Bool
+			rules := regRules(account.RegistrationOpen, true)
+			rules.MethodUsable = func(_ context.Context, _ account.Tx, u *access.User, m access.Method) bool {
+				return m != access.MethodPasskey || u.Username != "newcomer@home" || !refuse.Load()
+			}
+			f, p := inviteWorld(t, rules)
+			start, finish := begin(t, f, p)
+			pc, err := start()
+			if err != nil {
+				t.Fatalf("the begin = %v", err)
+			}
+			refuse.Store(true)
+			if err := finish(pc.ID, accesstest.NewPasskeyDevice(t).Register(pc.Options)); !errors.Is(err, account.ErrPasskeysUnavailable) {
+				t.Errorf("the finish = %v, want ErrPasskeysUnavailable", err)
+			}
+			if _, err := start(); !errors.Is(err, account.ErrPasskeysUnavailable) {
+				t.Errorf("the next begin = %v, want ErrPasskeysUnavailable", err)
+			}
+			if usernameTakenIn(t, f.mem, "newcomer@home") {
+				t.Error("the refusal created the account")
+			}
+		})
 	}
 }

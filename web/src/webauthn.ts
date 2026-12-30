@@ -586,7 +586,8 @@ export async function signUpWithPasskey(
 
 /**
  * Creates the account the invite names with a passkey and no password, while state().passkeys.
- * Say first that such an account has no recovery code: who loses the passkey asks an admin.
+ * Say first that such an account has no recovery code: who loses the only passkey is helped on
+ * the server, by a temporary password that also resets the second factor.
  */
 export async function acceptInviteWithPasskey(
   c: AuthClient,

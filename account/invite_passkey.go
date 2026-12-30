@@ -11,11 +11,13 @@ import (
 
 // AcceptInvitePasskeyBegin starts registering the passkey that accepts the
 // invite of token at c's page origin, in place of a password. Such an account
-// has no recovery code: whoever loses the passkey needs an admin's temporary
-// password. An invite has one ceremony at a time, so a new begin ends the
-// earlier one, and nothing is written. Refusals, in order:
-// access.ErrHTTPSRequired; ErrPasskeysUnavailable; c's IP request limit;
-// AcceptInvitePassword's but the password rules; a full table
+// has no recovery code: whoever loses the passkey needs
+// [Service.SetTemporaryPassword] with ResetSecondFactor, since a sign-in with
+// any other temporary password asks for it. An invite has one ceremony at a
+// time, so a new begin ends the earlier one, and nothing is written. Refusals,
+// in order: access.ErrHTTPSRequired; ErrPasskeysUnavailable; c's IP request
+// limit; AcceptInvitePassword's but the password rules; ErrPasskeysUnavailable
+// where Rules.MethodUsable refuses the new account one; a full table
 // *ratelimit.RefusedError.
 func (s *Service) AcceptInvitePasskeyBegin(ctx context.Context, c Client, token access.Secret) (PendingCeremony, error) {
 	r, err := s.beginOver(c.Secure)
@@ -37,17 +39,7 @@ func (s *Service) AcceptInvitePasskeyBegin(ctx context.Context, c Client, token 
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	user := s.newAccount(invite.Username, invite.Rights)
-	now := s.now()
-	options, ceremony, err := set.BeginRegistration(&user, nil, pageOrigin(c), now)
-	if err != nil {
-		return PendingCeremony{}, err
-	}
-	id, err := s.pending.put(purposeInvitePasskey, pending{user: user, ceremony: ceremony, ticket: ticket{draft: &d}}, now)
-	if err != nil {
-		return PendingCeremony{}, err
-	}
-	return PendingCeremony{ID: id, Options: options}, nil
+	return s.beginNewcomersPasskey(ctx, r, &set, c, purposeInvitePasskey, pending{user: s.newAccount(invite.Username, invite.Rights), ticket: ticket{draft: &d}})
 }
 
 // AcceptInvitePasskeyFinish verifies the attestation of the registration
@@ -56,7 +48,8 @@ func (s *Service) AcceptInvitePasskeyBegin(ctx context.Context, c Client, token 
 // in by it, AuthTime the challenge's issuance. A passkey meets
 // Rules.RequireSecondFactor, so nothing pends. A refusal or a backend error
 // leaves the invite usable; one spent, expired or withdrawn since the begin is
-// access.ErrTokenInvalid.
+// access.ErrTokenInvalid, and so is one whose giver or issuing key is refused
+// by now, which spends it unless the key is only paused.
 func (s *Service) AcceptInvitePasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (SignedIn, error) {
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
@@ -82,7 +75,7 @@ func (s *Service) AcceptInvitePasskeyFinish(ctx context.Context, c Client, cerem
 			acc = accepted{user: entry.user}
 			acc.user.CreatedAt, acc.user.UpdatedAt = now, now
 			u, inErr := s.inviteeIn(ctx, tx, entry.ticket.draft.token, &acc)
-			if inErr != nil || u == nil {
+			if u, inErr = passkeyHolderIn(ctx, tx, r.Rules, set.ID, u, inErr); inErr != nil || u == nil {
 				return nil, inErr
 			}
 			if _, addErr := s.addPasskey(ctx, tx, &set, u, &cred); addErr != nil {

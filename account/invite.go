@@ -259,8 +259,8 @@ func (s *Service) inviteChecks(ctx context.Context, r opRules, in AcceptInvite) 
 	if err != nil {
 		return access.OneTimeToken{}, draftOf{}, err
 	}
-	if err = checkPassword(r, invite.Username, in.Password); err != nil {
-		return access.OneTimeToken{}, draftOf{}, err
+	if pwErr := checkPassword(r, invite.Username, in.Password); pwErr != nil {
+		return access.OneTimeToken{}, draftOf{}, pwErr
 	}
 	d, err := s.inviteAdmits(ctx, &invite)
 	return invite, d, err
