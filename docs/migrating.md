@@ -11,7 +11,7 @@ Nothing breaks. `restored` of `state()` is true while the accounts come from a b
 ## Whoever came through the provider is managed there
 
 1. **On the account page leave out the password, the passkeys and the authenticator app where `sso_only` of `me()` is true.** It is true now for an account too that is linked and has no password and no passkey of the app. Adding one is refused with `auth_sso_only` ([Accounts managed at the provider](identity.md#accounts-managed-at-the-provider)). Before, such a person could make a password for themselves, and it went on working after you had switched them off at the provider.
-2. **In the list of people offer the temporary password for a linked person too,** except where `local_methods_dormant` is true. It is refused there alone now. For somebody who is managed at the provider it opens a local sign-in: say beside the button that the admin could use it themselves where the person has no second factor in the app, and that switching the person off at the provider no longer keeps them out.
+2. **In the list of people offer the temporary password for a linked person too who has a password or a passkey of the app.** For anybody else who is linked it is refused with `auth_sso_only`, as before, while the app has a provider. The command `temporary-password` on the server opens such an account.
 3. **An account that had a password or a passkey before the link changes nothing.**
 
 ## The app asks for no second factor of people who come through single sign-on
