@@ -133,7 +133,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err := validateConfig(cfg); err != nil {
 		return nil, err
 	}
-	rights, err := completeRights(cfg.Rights)
+	rights, err := completeRights(cfg.Rights, cfg.Policy.SingleUser())
 	if err != nil {
 		return nil, err
 	}

@@ -14,7 +14,7 @@ import (
 // LineageIDs from a second read; an issuer gone by then leaves it nil. It
 // writes nothing.
 func (s *Service) Tokens(ctx context.Context, p access.Principal) ([]ListedToken, error) {
-	if err := s.admitReader(p); err != nil {
+	if err := s.admitReader(p, access.RightUsers); err != nil {
 		return nil, err
 	}
 	if err := s.authorize(ctx, Decision{Op: OpListUsers, Actor: As(p)}); err != nil {

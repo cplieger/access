@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
@@ -202,17 +201,6 @@ func TestRouteAuthInviteAcceptPassword(t *testing.T) {
 		e.requireLoggedIn(t, do(e.route(t, "authInviteAcceptPassword"), e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), testPassword))), "invitee@home")
 		if u := e.user(t, "invitee@home"); u.May(access.RightUsers) {
 			t.Errorf("rights %s, want the invite's user", u.Rights)
-		}
-	})
-	t.Run("single_owner", func(t *testing.T) {
-		e := newEnv(t, envOptions{edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
-		token, hash := access.GenerateOpaqueToken()
-		if err := e.mem.CreateOneTimeToken(t.Context(), access.OneTimeToken{ID: "1a0e0000000000000000000000000001", Hash: hash, Purpose: access.PurposeInvite, Rights: userRights, Username: "invitee@home", CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
-			t.Fatalf("CreateOneTimeToken: %v", err)
-		}
-		w := do(e.route(t, "authInviteAcceptPassword"), e.post(t, "authInviteAcceptPassword", inviteBody(t, token, testPassword)))
-		if errs := e.errs.all(); w.Code != http.StatusForbidden || len(errs) != 1 || errs[0].Code != access.CodeForbidden {
-			t.Errorf("status %d errors %+v, want 403 auth_forbidden", w.Code, errs)
 		}
 	})
 }

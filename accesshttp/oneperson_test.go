@@ -1,0 +1,84 @@
+package accesshttp
+
+import (
+	"net/http"
+	"slices"
+	"testing"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/account"
+)
+
+func onePerson(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }
+
+// TestAnAppOfOnePersonHasNoRoutesAboutOthers: docs/configuration.md, "One person or
+// several". Every other route is there in both.
+func TestAnAppOfOnePersonHasNoRoutesAboutOthers(t *testing.T) {
+	left := []string{
+		"authAdminInvite", "authAdminInviteRevoke", "authAdminKeyRevoke", "authAdminKeys", "authAdminOIDCUnlink", "authAdminOwner", "authAdminTemporaryPassword",
+		"authAdminTokens", "authAdminUserCreate", "authAdminUserUpdate", "authAdminUsers", "authAdminUsersDelete",
+		"authInviteAcceptOIDC", "authInviteAcceptPasskeyBegin", "authInviteAcceptPasskeyFinish", "authInviteAcceptPassword",
+		"authOIDCCreatePending", "authOIDCLinkByAdmin", "authRegisterPasskeyBegin", "authRegisterPasskeyFinish", "authRegisterPassword",
+	}
+	names := func(e *env) (out []string) {
+		for _, rt := range e.h.Routes() {
+			out = append(out, rt.Name)
+		}
+		return out
+	}
+	one, several := names(newEnv(t, envOptions{edit: onePerson})), names(newEnv(t, envOptions{}))
+	var gone []string
+	for _, n := range several {
+		if !slices.Contains(one, n) {
+			gone = append(gone, n)
+		}
+	}
+	slices.Sort(gone)
+	if !slices.Equal(gone, left) || len(one)+len(gone) != len(several) {
+		t.Errorf("an app of one person lacks %q, want %q", gone, left)
+	}
+	var described []string
+	for _, d := range Descriptors(DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o", OnePerson: true}) {
+		described = append(described, d.Name)
+	}
+	if !slices.Equal(described, one) {
+		t.Errorf("Descriptors names %q, want the routes %q", described, one)
+	}
+}
+
+// TestWhoReadsTheLogOfOnePerson: nobody has the right for people there, so the one
+// for API keys reads the log, and its sentence says so. Among several people it
+// does not.
+func TestWhoReadsTheLogOfOnePerson(t *testing.T) {
+	for name, tc := range map[string]struct {
+		edit  func(*account.Config)
+		right string
+		want  int
+	}{
+		"one_person":           {edit: onePerson, right: access.RightAPIKeys, want: http.StatusOK},
+		"one_person_no_right":  {edit: onePerson, right: "read", want: http.StatusForbidden},
+		"several_people":       {right: access.RightAPIKeys, want: http.StatusForbidden},
+		"several_people_users": {right: access.RightUsers, want: http.StatusOK},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, envOptions{edit: tc.edit})
+			e.createUser(t, "root@home", adminRights)
+			key, err := e.svc.CreateAPIKey(t.Context(), account.OutOfBand("test"), e.user(t, "root@home").ID, account.NewKey{Label: "reader", Rights: []string{tc.right}})
+			if err != nil {
+				t.Fatalf("CreateAPIKey: %v", err)
+			}
+			rt := e.route(t, "authAdminSecurityLog")
+			r := request(rt, "")
+			r.Header.Set("Authorization", "Bearer "+key.Plaintext.Reveal())
+			if w := do(rt, r); w.Code != tc.want {
+				t.Errorf("the log for a key with %q = %d, want %d", tc.right, w.Code, tc.want)
+			}
+		})
+	}
+	const says = "Create API keys with at most the same permissions, and read the security log."
+	for _, r := range newEnv(t, envOptions{edit: onePerson}).svc.Rights() {
+		if r.Name == access.RightAPIKeys && r.Allows != says {
+			t.Errorf("the tick says %q, want %q", r.Allows, says)
+		}
+	}
+}

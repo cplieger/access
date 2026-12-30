@@ -40,6 +40,10 @@ var commonRights = []Right{
 	{Name: access.RightAPIKeys, Label: "Make API keys", Allows: "Create API keys with at most the same permissions."},
 }
 
+// keysAlone is what access.RightAPIKeys allows in an app of one person, where
+// nobody has access.RightUsers (AdmitsSecurityLog).
+const keysAlone = "Create API keys with at most the same permissions, and read the security log."
+
 const maxRightName = 32
 
 func validRightName(name string) bool {
@@ -58,7 +62,7 @@ func validRightName(name string) bool {
 // a name outside the grammar or listed twice, a common right with a label of
 // its own, and an app's own right without a label or a sentence, or with a
 // label the list has already, are refused.
-func completeRights(list []Right) ([]Right, error) {
+func completeRights(list []Right, onePerson bool) ([]Right, error) {
 	out := slices.Clone(list)
 	for i := range out {
 		r := &out[i]
@@ -73,6 +77,9 @@ func completeRights(list []Right) ([]Right, error) {
 			return nil, refuse("has a label of its own; it means the same in every app, so leave Label empty")
 		case c >= 0:
 			common := commonRights[c]
+			if onePerson && r.Name == access.RightAPIKeys {
+				common.Allows = keysAlone
+			}
 			r.Label, r.Allows, r.Warning = common.Label, cmp.Or(r.Allows, common.Allows), r.Warning || common.Warning
 		case r.Label == "" || r.Allows == "":
 			return nil, refuse("needs a Label and an Allows sentence")
@@ -85,6 +92,10 @@ func completeRights(list []Right) ([]Right, error) {
 	}
 	return out, nil
 }
+
+// OnePerson reports whether the app's Policy admits one account. Such an app has no
+// route about other people, and access.RightAPIKeys reads its security log.
+func (s *Service) OnePerson() bool { return s.singleUser }
 
 // Rights returns Config.Rights with every label and sentence, in its order.
 func (s *Service) Rights() []Right { return slices.Clone(s.rights) }

@@ -402,7 +402,13 @@ The relying party and the provider come with the rules, so an operation never ru
 
 `RightsPolicy` asks for `users` to manage people, and for `api_keys` to make or rotate a key of one's own, to change what it may do and to resume a paused one. A person lists, renames, pauses and revokes their own keys from their session without a right, and an API key does so only with `api_keys`. An out-of-band actor may rotate the key of any enabled user. `SingleOwnerPolicy` keeps one user, the owner, and refuses every change to the user set; the owner and an out-of-band actor may rotate the owner's keys.
 
+### One person or several
+
 A Policy declares through `SingleUser()` whether it admits one account. `account.New` reads the answer once and keeps it, so a Policy must give the same answer for its whole life. Under a single-user Policy, account itself refuses every user creation but first setup, every invite, every invite acceptance and every enable of a disabled account (`single_owner`), whatever `Authorize` would answer, and `Service.Owner` returns the one account.
+
+An app of one person has no routes about other people: none for the list of users and what is done to one of them, for invitations and accepting one, for sign-ups, for creating an account from single sign-on, and for other people's API keys and tokens. Its description of the API does not name them either. `Service.OnePerson()` says which kind of app it is, and `single_user` of `authMe` tells the page.
+
+Its security log is there for its person, and for an API key with `api_keys`. Among several people the log asks for `users`, which nobody has in an app of one.
 
 ### First setup's hook
 

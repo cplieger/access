@@ -20,6 +20,7 @@ type accountAPI interface {
 	Rights() []account.Right
 	CountingRights(k *access.Key, u *access.User) []string
 	OwnerCodes() []errcode.Code
+	OnePerson() bool
 	RequireRecentAuth(p access.Principal) error
 	RequireRecentFullAuth(p access.Principal) error
 	RequireKeyRight(p access.Principal, right string) error

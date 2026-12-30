@@ -119,7 +119,7 @@ table.Adapters = []httpwire.AdapterUse{{Adapter: routes, Mount: mounted, Skip: s
 - **A page made for one account never acts for another.** Once access knows whose session a request carries, it compares `Account-Expect` with it, and answers 409 `account_mismatch` where they differ. A sign-out is compared too. A sign-in, a first setup and an accepted invite are not, since the person proves who they are in that request.
 - **`Account-Hint` names the person** whose session a request carries, also on a refusal, the new person after a sign-in, and nobody after a sign-out. An answer to a request with no live session has none.
 - **Paths outside your prefix.** Route `/.well-known/` on your root mux to the API, or put those two rows into `Skip`. Your identity provider sends people back to `/auth/oidc/callback` below the prefix, so register that address there.
-- **`Mount` and `Skip` name every row.** A route that a later version adds stops your app at the start until you put it into one of them.
+- **`Mount` and `Skip` name every row.** A route that a later version adds stops your app at the start until you put it into one of them. An app of one person has no rows about other people ([One person or several](configuration.md#one-person-or-several)).
 
 The handlers use `Config.Accounts`, `Config.Audit` and `Config.Logger` of the guard. Do not register `accesshttp`'s handlers beside these rows, or each route has a second way in.
 
