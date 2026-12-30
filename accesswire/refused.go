@@ -28,9 +28,6 @@ func (g *Guard) Refused(r *http.Request, _ string, e *httpwire.Error) {
 		refuseAdmitted(x, access.Error{Code: e.Code})
 		return
 	}
-	if g.cfg.Audit == nil {
-		return
-	}
 	if admitted, ok := r.Context().Value(publicKey{}).(*http.Request); ok {
 		r = admitted
 	}
@@ -38,5 +35,8 @@ func (g *Guard) Refused(r *http.Request, _ string, e *httpwire.Error) {
 	if ip := g.authn.ClientAddr(r).IP(); ip.IsValid() {
 		ev.IP = ip.String()
 	}
-	g.cfg.Audit(r, ev)
+	g.log().InfoContext(r.Context(), "auth.request.forbidden", "reason", ev.Reason, "client_ip", ev.IP)
+	if g.cfg.Audit != nil {
+		g.cfg.Audit(r, ev)
+	}
 }

@@ -42,16 +42,17 @@ func (l *Limiter) Allow() (ok bool, suppressed int) {
 	return true, suppressed
 }
 
-// Log writes msg with args at WARN unless Allow refuses, adding the
-// suppressed count when it is not zero. It logs after releasing the lock,
-// so a slow handler never holds up another caller of Allow.
-func (l *Limiter) Log(logger *slog.Logger, msg string, args ...any) {
-	ok, n := l.Allow()
-	if !ok {
-		return
+// On is logger while Allow admits an occurrence, with the suppressed count when it
+// is not zero, and else a logger that writes nothing. Nobody holds the lock while
+// the caller logs, so a slow handler never holds up another caller of Allow.
+func (l *Limiter) On(logger *slog.Logger) *slog.Logger {
+	switch ok, n := l.Allow(); {
+	case !ok:
+		return silent
+	case n > 0:
+		return logger.With("suppressed", n)
 	}
-	if n > 0 {
-		args = append(args, "suppressed", n)
-	}
-	logger.Warn(msg, args...)
+	return logger
 }
+
+var silent = slog.New(slog.DiscardHandler)

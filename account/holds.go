@@ -15,17 +15,18 @@ var (
 )
 
 // committed ends the holds each of a commit's events ends, and those of the
-// sessions whose caps it lowered, then delivers the events in order. Every
+// sessions whose caps it lowered, then logs and delivers the events in order. Every
 // end runs before the first delivery, so no OnEvent publish reaches a
 // stream the commit ended.
-func (s *Service) committed(events []Event, lowered []string) {
+func (s *Service) committed(entries []LogEntry, lowered []string) {
 	reg := heldreqs.Of(s.authn)
-	for i := range events {
-		endHolds(reg, &events[i])
+	for i := range entries {
+		endHolds(reg, &entries[i].Event)
 	}
 	reg.EndSessions(lowered, fmt.Errorf("%w: session timeouts lowered", access.ErrHoldEnded))
-	for i := range events {
-		s.deliver(events[i])
+	for i := range entries {
+		s.logEvent(&entries[i])
+		s.deliver(entries[i].Event)
 	}
 }
 

@@ -72,7 +72,7 @@ func TestPrincipalLogValue(t *testing.T) {
 	}
 	want := map[string]any{
 		"method": "password", "user_id": int64(5), "session_id": "sid",
-		"key_id": int64(3), "rights": []string{"read"},
+		"api_key_id": int64(3), "rights": []string{"read"},
 	}
 	if got := logAttrs(t, p); !reflect.DeepEqual(got, want) {
 		t.Errorf("LogValue() = %v, want %v", got, want)

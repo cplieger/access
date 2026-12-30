@@ -233,7 +233,7 @@ func (s *Service) noPathField(cur, next opRules) string {
 // path, naming the field to change.
 func (s *Service) logNoPath(r opRules) {
 	if field := s.noPathField(r, r); field != "" {
-		s.logger().Error("account: the rules leave no owner the break-glass path, a password that signs in, with an authenticator app or a recovery code under RequireSecondFactor; change the rules", "field", field)
+		s.logger().Error("access.rules.owner_shut_out", "field", field, "detail", "no owner has a password that signs in, with an authenticator app or a recovery code where a second factor is asked for; change the rules")
 	}
 }
 
@@ -241,7 +241,7 @@ func (s *Service) logNoPath(r opRules) {
 // longer has, which then counts for nothing.
 func (s *Service) logRetiredRights(r opRules) {
 	if err := s.checkRuleNames(&r.Rules); err != nil {
-		s.logger().Warn("account: the rules give a right that Config.Rights does not list, so nobody gets it; change the rules", "error", err)
+		s.logger().Warn("access.rules.right_unknown", "error", err, "detail", "nobody gets a right that Config.Rights does not list; change the rules")
 	}
 }
 

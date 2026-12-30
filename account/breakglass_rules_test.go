@@ -83,7 +83,7 @@ func TestCheckRulesRefusesRulesWithNoPath(t *testing.T) {
 func noPathFields(f *sfFixture) []string {
 	var fields []string
 	for _, r := range f.logs.Records("") {
-		if r.Level != slog.LevelError || !strings.Contains(r.Message, "the rules leave no owner the break-glass path") {
+		if r.Level != slog.LevelError || !strings.Contains(r.Message, "access.rules.owner_shut_out") {
 			continue
 		}
 		r.Attrs(func(a slog.Attr) bool {
@@ -144,7 +144,7 @@ func TestRemediationNamesTheRulesFix(t *testing.T) {
 		if n := ruleHeldErrors(f, root.u.ID); n != 1 {
 			t.Errorf("ERRORs naming root = %d, want 1", n)
 		}
-		if n := rulesFixErrors(f, "second-factor rule waits", root.u.ID, "DisableTOTP"); n != 1 {
+		if n := rulesFixErrors(f, "access.second_factor.waits", root.u.ID, "DisableTOTP"); n != 1 {
 			t.Errorf("ERRORs naming the rules fix = %d, want 1", n)
 		}
 	})

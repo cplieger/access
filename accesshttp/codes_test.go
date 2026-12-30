@@ -246,10 +246,10 @@ func (e *env) answer(t *testing.T, rt Route, r *http.Request) (code errcode.Code
 // the ErrorWriter sees: a redirect carries the code alone.
 func (e *env) refusalOf(t *testing.T, rt Route, r *http.Request) (got access.Error, redirected bool, breaks int) {
 	t.Helper()
-	errsBefore, breaksBefore := len(e.errs.all()), e.logs.CountMsg("contract break")
+	errsBefore, breaksBefore := len(e.errs.all()), e.logs.CountMsg("access.request.error_unknown")
 	w := do(rt, r)
 	errs := e.errs.all()[errsBefore:]
-	breaks = e.logs.CountMsg("contract break") - breaksBefore
+	breaks = e.logs.CountMsg("access.request.error_unknown") - breaksBefore
 	switch {
 	case len(errs) == 1:
 		return errs[0], false, breaks
@@ -586,7 +586,7 @@ func runScenario(t *testing.T, route string, code errcode.Code, sc scenario) {
 	t.Helper()
 	e := newEnv(t, sc.opts)
 	r := sc.arrange(t, e)
-	errsBefore, breaksBefore := len(e.errs.all()), e.logs.CountMsg("contract break")
+	errsBefore, breaksBefore := len(e.errs.all()), e.logs.CountMsg("access.request.error_unknown")
 	w := do(e.route(t, route), r)
 	errs := e.errs.all()[errsBefore:]
 	if w.Code == http.StatusFound {
@@ -599,7 +599,7 @@ func runScenario(t *testing.T, route string, code errcode.Code, sc scenario) {
 		rt := e.route(t, route)
 		checkReason(t, &rt, errs[0])
 	}
-	if n := e.logs.CountMsg("contract break") - breaksBefore; n != 0 {
+	if n := e.logs.CountMsg("access.request.error_unknown") - breaksBefore; n != 0 {
 		t.Errorf("%d contract-break logs, want none", n)
 	}
 }

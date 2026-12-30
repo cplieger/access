@@ -290,7 +290,7 @@ func (s *Service) issuePending(ctx context.Context, w http.ResponseWriter, bindi
 	}
 	switch {
 	case errors.Is(err, ErrPendingTooLarge):
-		s.logger().WarnContext(ctx, "account: the OIDC pending link does not fit its cookie; none set", "payload_bytes", size)
+		s.logger().WarnContext(ctx, "access.oidc.pending_too_long", "payload_bytes", size, "detail", "the waiting link does not fit its cookie, so none was set")
 		return err
 	case err != nil:
 		return err

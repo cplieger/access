@@ -501,7 +501,7 @@ func TestKeySet_FailedRefetchKeepsSet(t *testing.T) {
 // "Data to exclude": no key-set WARN holds a URL from the provider's
 // document, whose path or query may carry a tenant secret, or a kid, the
 // provider's own text (RFC 7517 section 4.5). Each names the configured
-// issuer, a refetch's failure by err_class and status, and a shared kid by
+// issuer, a refetch's failure by error_type and status, and a shared kid by
 // its length.
 func TestKeySetWarningsNameNoURL(t *testing.T) {
 	t.Parallel()
@@ -539,13 +539,13 @@ func TestKeySetWarningsNameNoURL(t *testing.T) {
 				}
 			}
 			switch {
-			case strings.Contains(attrs["msg"], "share a kid"):
+			case strings.Contains(attrs["msg"], "access.oidc.keys_ambiguous"):
 				if attrs["kid_length"] != fmt.Sprint(len(secretKID)) {
 					t.Errorf("shared-kid WARN %v, want kid_length %d", attrs, len(secretKID))
 				}
-			case strings.Contains(attrs["msg"], "refetch failed"):
-				if attrs["status"] != "503" || attrs["err_class"] == "" {
-					t.Errorf("refetch WARN %v, want status 503 and an err_class", attrs)
+			case strings.Contains(attrs["msg"], "access.oidc.keys_fetch_failed"):
+				if attrs["status"] != "503" || attrs["error_type"] == "" {
+					t.Errorf("refetch WARN %v, want status 503 and an error_type", attrs)
 				}
 			}
 		}
@@ -651,7 +651,7 @@ func TestKeySet_RetiredKey(t *testing.T) {
 			f.verifies(t, a)
 			synctest.Wait()
 			f.wantRequests(t, 2)
-			if got := f.log.warns(); len(got) != 2 || !strings.Contains(got[0], "refetch failed") || !strings.Contains(got[1], "24 hours") {
+			if got := f.log.warns(); len(got) != 2 || !strings.Contains(got[0], "access.oidc.keys_fetch_failed") || !strings.Contains(got[1], "access.oidc.keys_old") {
 				t.Errorf("WARNs = %q, want the failed refetch's and the aged set's", got)
 			}
 		})
@@ -705,7 +705,7 @@ func TestKeySetStaleRefusesAfterSevenDays(t *testing.T) {
 	}
 	aged := func(f *fixture) (n int) {
 		for _, w := range f.log.warns() {
-			if strings.Contains(w, "24 hours") {
+			if strings.Contains(w, "access.oidc.keys_old") {
 				n++
 			}
 		}
@@ -808,7 +808,7 @@ func TestKeySetWarnPastMaxStale(t *testing.T) {
 		synctest.Wait()
 		f.wantRequests(t, 2)
 		warns := f.log.warns()
-		if len(warns) != 1 || !strings.Contains(warns[0], "refused until a fetch succeeds") || strings.Contains(warns[0], "stays in use") || strings.Contains(warns[0], "verifying from") {
+		if len(warns) != 1 || !strings.Contains(warns[0], "access.oidc.keys_expired") {
 			t.Errorf("WARNs = %q, want one saying sign-ins through the provider are refused until a fetch succeeds", warns)
 		}
 	})
@@ -836,8 +836,8 @@ func TestKeySet_RefetchWarnOmitsErrorText(t *testing.T) {
 					f.refetchFails(t, b, access.ErrOIDCDiscovery)
 				}
 				warns := f.log.warns()
-				if len(warns) != 1 || strings.Contains(warns[0], "hunter2") || !strings.Contains(warns[0], "err_class=*errors.errorString") {
-					t.Errorf("WARNs = %q, want one naming err_class and no transport text", warns)
+				if len(warns) != 1 || strings.Contains(warns[0], "hunter2") || !strings.Contains(warns[0], "error_type=*errors.errorString") {
+					t.Errorf("WARNs = %q, want one naming error_type and no transport text", warns)
 				}
 			})
 		})

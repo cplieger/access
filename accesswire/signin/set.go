@@ -165,7 +165,7 @@ func (s *Set) follow(ctx context.Context, db *sqlitestore.DB) {
 			}
 			kept.err = err
 			s.now.CompareAndSwap(was, &kept) // unless another load could, meanwhile
-			s.log().Error("signin: the settings cannot be read; nobody can sign in until they are", "err_class", fmt.Sprintf("%T", err))
+			s.log().Error("access.settings.unreadable", "error_type", fmt.Sprintf("%T", err), "detail", "nobody can sign in until the settings of the sign-in can be read")
 		}
 		select {
 		case <-ctx.Done():

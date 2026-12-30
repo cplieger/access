@@ -250,7 +250,7 @@ func (s *Service) sweepBrowsers(ctx context.Context, now time.Time) int {
 			return err
 		})
 		if err != nil {
-			s.logger().Warn("account: known-browser sweep failed; retrying next tick", "err_class", errclass.Of(err))
+			s.logger().Warn("access.sweep.browsers_failed", "error_type", errclass.Of(err), "detail", "the next pass tries again")
 			return deleted
 		}
 		deleted += n

@@ -450,7 +450,7 @@ func TestOwnerTOTPRemovableReadsBreakGlass(t *testing.T) {
 func ruleHeldErrors(f *sfFixture, userID int64) int {
 	n := 0
 	for _, r := range f.logs.Records("") {
-		if text := recordText(r); r.Level == slog.LevelError && strings.Contains(text, "second-factor rule waits") && strings.Contains(text, fmt.Sprintf("user_id=%d", userID)) {
+		if text := recordText(r); r.Level == slog.LevelError && strings.Contains(text, "access.second_factor.waits") && strings.Contains(text, fmt.Sprintf("user_id=%d", userID)) {
 			n++
 		}
 	}

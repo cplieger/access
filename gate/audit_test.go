@@ -100,7 +100,8 @@ func TestAudit(t *testing.T) {
 			if tc.bypass {
 				authn = f.bypass
 			}
-			g := mustGate(t, gate.Config{Authenticator: authn, Audit: log.record}, classRoutes, &served{})
+			logs := &syncBuffer{}
+			g := mustGate(t, gate.Config{Authenticator: authn, Audit: log.record, Logger: slog.New(slog.NewTextHandler(logs, nil))}, classRoutes, &served{})
 			method := cmp.Or(tc.method, http.MethodGet)
 			a := do(t, f, g, method, tc.path, tc.creds...)
 			got := log.all()
@@ -108,10 +109,18 @@ func TestAudit(t *testing.T) {
 				if len(got) != 0 {
 					t.Errorf("%s %s = %d %q, audit %+v, want no event", method, tc.path, a.status, a.code, got)
 				}
+				if out := logs.String(); strings.Contains(out, "msg=auth.") {
+					t.Errorf("the log says %q, want no line where Audit gets no event", out)
+				}
 				return
 			}
 			if len(got) != 1 || got[0] != *tc.want {
 				t.Errorf("%s %s = %d %q, audit %+v, want [%+v]", method, tc.path, a.status, a.code, got, *tc.want)
+			}
+			name := map[string]string{"gate.failure": "auth.credential.refused", "gate.forbidden": "auth.request.forbidden"}[tc.want.Kind]
+			want := fmt.Sprintf("level=INFO msg=%s reason=%s ", name, tc.want.Reason)
+			if out := logs.String(); strings.Count(out, "msg=auth.") != 1 || !strings.Contains(out, want) || !strings.Contains(out, " client_ip="+testIP) || !strings.Contains(out, " route=") {
+				t.Errorf("the log says %q, want one line with %q, the address and the route", out, want)
 			}
 		})
 	}
@@ -302,9 +311,9 @@ func TestGateLogsNoErrorText(t *testing.T) {
 		agent, level, class string
 		ended               bool
 	}{
-		{agent: "boom", level: "level=ERROR", class: "err_class=gate_test.driverError"},
-		{agent: "down", level: "level=WARN", class: "err_class=gate_test.driverError"},
-		{agent: "ctx", level: "level=DEBUG", class: "err_class=context_canceled", ended: true},
+		{agent: "boom", level: "level=ERROR", class: "error_type=gate_test.driverError"},
+		{agent: "down", level: "level=WARN", class: "error_type=gate_test.driverError"},
+		{agent: "ctx", level: "level=DEBUG", class: "error_type=context_canceled", ended: true},
 	} {
 		t.Run(tc.agent, func(t *testing.T) {
 			logs := &syncBuffer{}

@@ -246,7 +246,7 @@ func (h *Handler) refusal(c *call, err error) access.Error {
 	if ae, ok := errors.AsType[*authnError](err); ok {
 		rf := admission.Answer(c.r, h.log(), "accesshttp", c.desc.Name, ae.err)
 		if rf.Audit {
-			h.emit(c, access.AuditEvent{Kind: AuditFailure, Method: rf.Method, Reason: rf.Reason, KeyID: rf.KeyID})
+			h.emitCredential(c, access.AuditEvent{Kind: AuditFailure, Method: rf.Method, Reason: rf.Reason, KeyID: rf.KeyID})
 		}
 		return rf.Error
 	}
@@ -324,7 +324,7 @@ func (h *Handler) hookRefusal(c *call, err error, declared []errcode.Code) acces
 	case ae.Status >= 400 && ae.Status <= 599:
 		return access.Error{Status: ae.Status, Code: ae.Code, Detail: ae.Detail, Reason: ae.Reason, RetryAfter: ae.RetryAfter, Fields: ae.Fields, Err: cause}
 	}
-	h.log().ErrorContext(c.r.Context(), "accesshttp: hook refusal outside its codes", "route", c.desc.Name, "err_class", errclass.Of(err))
+	h.log().ErrorContext(c.r.Context(), "access.hook.code_unknown", "route", c.desc.Name, "error_type", errclass.Of(err), "detail", "the app's hook refused with a code it did not declare, so the answer is internal_error")
 	return access.NewError(access.CodeInternalError, "", cause)
 }
 
@@ -342,10 +342,10 @@ func malformed(err error) bool {
 func (h *Handler) logBreak(c *call, err error, code errcode.Code) {
 	ctx := c.r.Context()
 	if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
-		h.log().DebugContext(ctx, "accesshttp: request ended", "route", c.desc.Name, "err_class", errclass.Of(err))
+		h.log().DebugContext(ctx, "access.request.ended", "route", c.desc.Name, "error_type", errclass.Of(err))
 		return
 	}
-	h.log().ErrorContext(ctx, "accesshttp: contract break", "route", c.desc.Name, "code", string(code), "err_class", errclass.Of(err))
+	h.log().ErrorContext(ctx, "access.request.error_unknown", "route", c.desc.Name, "code", string(code), "error_type", errclass.Of(err), "detail", "an error that this route does not know; report it")
 }
 
 // answer writes v as the route's success body, or only its headers to a

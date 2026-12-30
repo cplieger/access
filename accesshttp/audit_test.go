@@ -3,6 +3,7 @@ package accesshttp
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -399,6 +400,62 @@ func TestRefusalBeforeCredentialNotAudited(t *testing.T) {
 						t.Errorf("events %+v, want none: the request log records this refusal", events)
 					}
 				})
+			}
+		})
+	}
+}
+
+// TestARefusalHasItsLine: docs/log-lines.md. One line for each refusal, the same in
+// every app, also where the app has no Audit. It names an account by its ID, and
+// nothing of what somebody typed.
+func TestARefusalHasItsLine(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	e.createUser(t, "alice@home", userRights)
+	alice := e.user(t, "alice@home").ID
+	const typed = "hunter2-in-the-wrong-field"
+	for _, tc := range []struct {
+		name, route, body, line, reason string
+		cookie                          *http.Cookie
+		user                            int64
+		unknown                         bool
+	}{
+		{name: "a wrong password", route: "authLoginPassword", body: jsonBody(t, LoginRequest{Username: "alice@home", Password: typed}), line: "auth.sign_in.refused", reason: "invalid_credentials", user: alice},
+		{name: "a name of nobody", route: "authLoginPassword", body: jsonBody(t, LoginRequest{Username: typed, Password: typed}), line: "auth.sign_in.refused", reason: "invalid_credentials", unknown: true},
+		{name: "a confirmation", route: "authStepUpPassword", body: jsonBody(t, PasswordRequest{Password: typed}), cookie: e.sessionCookie(t, "alice@home"), line: "auth.step_up.refused", reason: "invalid_credentials", user: alice},
+		{name: "a session of nobody", route: "authStepUpPassword", body: jsonBody(t, PasswordRequest{Password: typed}), cookie: &http.Cookie{Name: e.sessionCookie(t, "alice@home").Name, Value: strings.Repeat("0", 64)}, line: "auth.credential.refused", reason: "session_unknown"},
+		{name: "another call", route: "authOIDCCreatePending", body: jsonBody(t, PendingCreateRequest{Username: typed, Attempt: "none"}), line: "auth.request.refused", unknown: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := len(e.logs.Records("auth."))
+			rt := e.route(t, tc.route)
+			var cookies []*http.Cookie
+			if tc.cookie != nil {
+				cookies = append(cookies, tc.cookie)
+			}
+			if w := do(rt, request(rt, tc.body, cookies...)); w.Code < 400 {
+				t.Fatalf("%s = %d, want a refusal", tc.route, w.Code)
+			}
+			lines := e.logs.Records("auth.")[before:]
+			if len(lines) != 1 || lines[0].Message != tc.line {
+				t.Fatalf("lines = %v, want one %s", lines, tc.line)
+			}
+			got := map[string]slog.Value{}
+			lines[0].Attrs(func(a slog.Attr) bool {
+				if strings.Contains(a.Value.String(), typed) {
+					t.Errorf("%s = %q repeats what was typed", a.Key, a.Value)
+				}
+				got[a.Key] = a.Value
+				return true
+			})
+			if tc.reason != "" && got["reason"].String() != tc.reason || got["route"].String() != tc.route || got["client_ip"].String() == "" {
+				t.Errorf("reason = %v, route = %v, client_ip = %v; want %q, %q and the address", got["reason"], got["route"], got["client_ip"], tc.reason, tc.route)
+			}
+			id, named := got["user_id"]
+			if named != (tc.user != 0) || named && id.Int64() != tc.user {
+				t.Errorf("user_id = %v, want %d", id, tc.user)
+			}
+			if _, marked := got["name_unknown"]; marked != tc.unknown {
+				t.Errorf("name_unknown is there = %t, want %t", marked, tc.unknown)
 			}
 		})
 	}

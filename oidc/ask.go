@@ -125,7 +125,7 @@ func (p *Provider) refusedScope(code string) bool {
 	if p.cfg.LastingKeys == nil || !p.offline || code != codeInvalidScope && code != codeNotAllowed || slices.Contains(p.cfg.Scopes, scopeOffline) {
 		return false
 	}
-	p.scopeWarn.Log(p.log(), "oidc: the provider refused a sign-in that asked for offline_access; that browser's next one goes without it, so nobody is asked about later. Allow the scope for this app at the provider, or switch the question off", "issuer", p.cfg.IssuerURL)
+	p.scopeWarn.On(p.log()).Warn("access.oidc.scope_refused", "issuer", p.cfg.IssuerURL, "detail", "the provider refused offline_access, so that browser's next sign-in goes without it and nobody is asked about later; allow the scope for this app at the provider, or switch the question off")
 	return true
 }
 
@@ -155,7 +155,7 @@ func (p *Provider) sealKey(k *lastingKey, left time.Duration) wiring.OIDCKey {
 	}
 	sealed, err := p.cfg.LastingKeys.SealAtRest(p.keyPurpose(), plain)
 	if err != nil {
-		p.log().Warn("oidc: the provider's lasting key is too long to keep, so nobody is asked about with it", "issuer", p.cfg.IssuerURL)
+		p.log().Warn("access.oidc.key_too_long", "issuer", p.cfg.IssuerURL, "detail", "nobody is asked about with a key that is too long to keep")
 		return wiring.OIDCKey{}
 	}
 	out := wiring.OIDCKey{Sealed: sealed}

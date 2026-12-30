@@ -37,7 +37,7 @@ func (v *apiKeyVerifier) Verify(ctx context.Context, r *http.Request) (Principal
 		return Principal{}, false, nil
 	}
 	if !parseAPIKey(key) {
-		v.cfg.log().Debug("access: Bearer value is not an API key")
+		v.cfg.log().Debug("access.api_key.malformed")
 		return Principal{}, false, failreason.Wrap(&InvalidCredentialError{Err: ErrInvalidAPIKey, Method: MethodAPIKey}, failreason.KeyUnknown)
 	}
 	hash := APIKeyHash(key)
@@ -77,7 +77,7 @@ func (a *Authenticator) RecordUse(ctx context.Context, p Principal) error {
 	case endsOverlap:
 		return fmt.Errorf("%w: %w", ErrAuthBackend, err)
 	default:
-		v.warn.Log(v.cfg.log(), "access: API key touch failed", "key_id", p.KeyID, "err_class", errclass.Of(err))
+		v.warn.On(v.cfg.log()).Warn("access.api_key.touch_failed", "api_key_id", p.KeyID, "error_type", errclass.Of(err))
 		return nil
 	}
 }
@@ -99,22 +99,22 @@ func (v *apiKeyVerifier) recheck(ctx context.Context, p *Principal) (Principal, 
 func (v *apiKeyVerifier) resolve(ctx context.Context, hash Hash, now time.Time) (key *Key, user *User, previous bool, err error) {
 	key, previous, err = findAPIKey(ctx, v.store, hash)
 	if errors.Is(err, ErrInvalidAPIKey) {
-		v.cfg.log().Debug("access: API key not found")
+		v.cfg.log().Debug("access.api_key.unknown")
 		return nil, nil, false, failreason.Wrap(&InvalidCredentialError{Err: ErrInvalidAPIKey, Method: MethodAPIKey}, failreason.KeyUnknown)
 	}
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("%w: %w", ErrAuthBackend, err)
 	}
 	if keyExpired(key, now) {
-		v.cfg.log().Debug("access: API key expired", "key_id", key.ID)
+		v.cfg.log().Debug("access.api_key.expired", "api_key_id", key.ID)
 		return nil, nil, false, keyRefusal(key.ID, ErrInvalidAPIKey, failreason.KeyExpired)
 	}
 	if key.Off() {
-		v.cfg.log().Debug("access: API key paused", "key_id", key.ID)
+		v.cfg.log().Debug("access.api_key.paused", "api_key_id", key.ID)
 		return nil, nil, false, keyRefusal(key.ID, ErrInvalidAPIKey, failreason.KeyPaused)
 	}
 	if previous && !key.PreviousSecretUsable(now) {
-		v.cfg.log().Debug("access: API key previous secret retired", "key_id", key.ID)
+		v.cfg.log().Debug("access.api_key.secret_retired", "api_key_id", key.ID)
 		return nil, nil, false, keyRefusal(key.ID, ErrInvalidAPIKey, failreason.KeyRetired)
 	}
 	user, found, err := v.store.UserByID(ctx, key.UserID)
@@ -122,7 +122,7 @@ func (v *apiKeyVerifier) resolve(ctx context.Context, hash Hash, now time.Time) 
 		return nil, nil, false, fmt.Errorf("%w: %w", ErrAuthBackend, err)
 	}
 	if !found || user == nil || !user.Enabled {
-		v.cfg.log().Debug("access: API key resolved to missing or disabled user", "key_id", key.ID, "user_id", key.UserID)
+		v.cfg.log().Debug("access.api_key.user_gone", "api_key_id", key.ID, "user_id", key.UserID)
 		return nil, nil, false, keyRefusal(key.ID, ErrAccountDisabled, failreason.AccountDisabled)
 	}
 	return key, user, previous, nil

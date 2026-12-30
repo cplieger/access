@@ -72,11 +72,12 @@ func (g *Guard) admitSetup(r *http.Request, holds bool) httpwire.Admission {
 		g.unread(ctx, err)
 		return httpwire.Unknown()
 	}
+	ev := access.AuditEvent{Kind: gate.KindForbidden, Reason: strings.TrimPrefix(string(CodeSetupRefused), "auth_")}
+	if ip := c.IP(); ip.IsValid() {
+		ev.IP = ip.String()
+	}
+	g.log().InfoContext(ctx, "auth.setup.refused", "reason", ev.Reason, "client_ip", ev.IP)
 	if g.cfg.Audit != nil {
-		ev := access.AuditEvent{Kind: gate.KindForbidden, Reason: strings.TrimPrefix(string(CodeSetupRefused), "auth_")}
-		if ip := c.IP(); ip.IsValid() {
-			ev.IP = ip.String()
-		}
 		g.cfg.Audit(r, ev)
 	}
 	return httpwire.Refuse(httpwire.Principal{}, refused, "")
@@ -85,7 +86,7 @@ func (g *Guard) admitSetup(r *http.Request, holds bool) httpwire.Admission {
 // unread logs err, which says nothing of the setup code.
 func (g *Guard) unread(ctx context.Context, err error) {
 	if ctx.Err() == nil {
-		g.log().WarnContext(ctx, "accesswire: the setup code cannot be checked", "err_class", fmt.Sprintf("%T", err))
+		g.log().WarnContext(ctx, "access.setup_token.unavailable", "error_type", fmt.Sprintf("%T", err))
 	}
 }
 

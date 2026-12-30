@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/ratelimit"
 )
 
@@ -111,7 +112,7 @@ func (s *Service) checkBreach(ctx context.Context, r opRules, pw access.Secret, 
 	case err == nil:
 		return nil
 	case r.Breach == BreachFailOpen:
-		s.logger().Warn("account: breached-password check unavailable; the password is accepted", "err", err)
+		s.logger().Warn("access.password.breach_unchecked", "error_type", errclass.Of(err), "detail", "the service for stolen passwords gave no answer, so the password was taken")
 		return nil
 	default:
 		return err

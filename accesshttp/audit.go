@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/authline"
 	"github.com/cplieger/access/internal/failreason"
 )
 
@@ -67,18 +68,33 @@ func (s *routeSpec) auditSuffixes() []string {
 	return out
 }
 
-// emit prefixes the event's kind with the route's audit prefix, or its
-// name where it has none, fills its address from the request's Client and
-// hands it to Config.Audit.
+// emit logs e and hands it to Config.Audit.
 func (h *Handler) emit(c *call, e access.AuditEvent) {
-	if h.audit == nil {
-		return
+	fill(c, &e)
+	authline.Report(c.r.Context(), h.log(), c.desc.Name, &e)
+	h.tell(c, e)
+}
+
+// emitCredential is emit for a session or an API key that is no good.
+func (h *Handler) emitCredential(c *call, e access.AuditEvent) {
+	fill(c, &e)
+	authline.Credential(c.r.Context(), h.log(), c.desc.Name, &e)
+	h.tell(c, e)
+}
+
+func (h *Handler) tell(c *call, e access.AuditEvent) {
+	if h.audit != nil {
+		h.audit(c.r, e)
 	}
+}
+
+// fill prefixes e's kind with the route's audit prefix, or its name where it has
+// none, and takes its address from the request's Client.
+func fill(c *call, e *access.AuditEvent) {
 	e.Kind = cmp.Or(c.spec.audit, c.spec.name) + "." + e.Kind
 	if ip := c.client.IP(); ip.IsValid() {
 		e.IP = ip.String()
 	}
-	h.audit(c.r, e)
 }
 
 // auditFailure emits a refusal: Reason is the internal failure reason when
@@ -94,9 +110,6 @@ func (h *Handler) auditFailure(c *call, err error, e access.Error) {
 }
 
 func (h *Handler) auditRefusal(c *call, kind string, err error, e access.Error) {
-	if h.audit == nil {
-		return
-	}
 	reason := failreason.Of(err)
 	if reason == "" {
 		reason = e.Reason

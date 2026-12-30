@@ -542,7 +542,7 @@ func TestSweepSessionsExpiredBounded(t *testing.T) {
 				}
 			}
 			var reported []int64
-			for _, rec := range f.logs.Records("account: sweep finished") {
+			for _, rec := range f.logs.Records("access.sweep.finished") {
 				rec.Attrs(func(a slog.Attr) bool {
 					if a.Key == "sessions" {
 						reported = append(reported, a.Value.Int64())
@@ -724,7 +724,7 @@ func TestSweepTokenLegRetries(t *testing.T) {
 			c.Store = ts
 		}})
 		tick()
-		if n, w := ts.calls.Load(), warnings(f.logs); n != 1 || w != 1 || f.logs.CountMsg("expired-token sweep failed") != 1 {
+		if n, w := ts.calls.Load(), warnings(f.logs); n != 1 || w != 1 || f.logs.CountMsg("access.sweep.tokens_failed") != 1 {
 			t.Errorf("after one tick: %d token cleanups and %d WARN lines, want 1 and the token leg's one WARN", n, w)
 		}
 		tick()
@@ -858,7 +858,7 @@ func TestSweepClearsRetiredKeySecrets(t *testing.T) {
 				t.Error("the sweep cleared a previous secret still in its overlap")
 			}
 			var reported []int64
-			for _, rec := range f.logs.Records("account: sweep finished") {
+			for _, rec := range f.logs.Records("access.sweep.finished") {
 				rec.Attrs(func(a slog.Attr) bool {
 					if a.Key == "keys" {
 						reported = append(reported, a.Value.Int64())
@@ -882,7 +882,7 @@ func TestSweepClearsRetiredKeySecrets(t *testing.T) {
 			if calls := ks.recorded(); len(calls) != 1 || !calls[0].failed {
 				t.Fatalf("calls in the failing tick = %+v, want one failed call", calls)
 			}
-			if n := f.logs.CountMsg("retired key-secret sweep failed"); n != 1 || warnings(f.logs) != 1 {
+			if n := f.logs.CountMsg("access.sweep.key_secrets_failed"); n != 1 || warnings(f.logs) != 1 {
 				t.Errorf("the failed call logged %d matching lines and %d WARN lines, want one WARN", n, warnings(f.logs))
 			}
 			failNext.Store(false)
@@ -1028,7 +1028,7 @@ func panicLogged(t *testing.T, rec *capture.Recorder, frame string) {
 // the sweep goroutine recovers one from the app's store, ends that pass and
 // runs every leg on the next.
 func TestSweepSurvivesStorePanic(t *testing.T) {
-	const finished = "account: sweep finished"
+	const finished = "access.sweep.finished"
 	for _, tc := range []struct {
 		name  string
 		arm   func(*panicStore)
@@ -1084,7 +1084,7 @@ func TestSweepSurvivesStorePanic(t *testing.T) {
 			c.Store = ps
 		}})
 		ps.updatePanics.Store(1)
-		const refilled = "account: failure-record sweep finished; untrusted allowance refilled"
+		const refilled = "access.sweep.failures_finished"
 		wake := func(name string) {
 			t.Helper()
 			account.LeaveAllowance(p.svc, 1)

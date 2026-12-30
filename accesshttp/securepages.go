@@ -39,7 +39,7 @@ func (h *Handler) SecurePages(next http.Handler) http.Handler {
 			return
 		}
 		if err := plainPage.Execute(w, address); err != nil {
-			h.log().DebugContext(r.Context(), "accesshttp: the page for plain HTTP was not sent whole")
+			h.log().DebugContext(r.Context(), "access.request.page_cut_off")
 		}
 	})
 }

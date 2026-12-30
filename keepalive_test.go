@@ -30,7 +30,7 @@ func TestKeepAlive(t *testing.T) {
 	if !q.IdleDeadline.Equal(sessionT0.Add(film+DefaultIdleTimeout)) || !q.AuthTime.Equal(p.AuthTime) || !q.StepUpTime.IsZero() {
 		t.Errorf("after the film: idle deadline %v, AuthTime %v, StepUpTime %v; want %v and the sign-in times unchanged", q.IdleDeadline, q.AuthTime, q.StepUpTime, sessionT0.Add(film+DefaultIdleTimeout))
 	}
-	if n := len(logs.Records("keeps a session alive")); n != int(film/time.Minute) {
+	if n := len(logs.Records("access.session.kept_alive")); n != int(film/time.Minute) {
 		t.Errorf("%d debug lines, want one for each write", n)
 	}
 	clock.Set(sessionT0.Add(film + DefaultIdleTimeout + time.Nanosecond))

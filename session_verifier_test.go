@@ -194,7 +194,7 @@ func TestSessionActivityFailureWarns(t *testing.T) {
 	if err != nil || !p.IsSession() {
 		t.Fatalf("Authenticate = (%+v, %v), want the session principal despite the failed write", p, err)
 	}
-	if n := h.CountMsg("session activity update failed"); n != 1 {
+	if n := h.CountMsg("access.session.touch_failed"); n != 1 {
 		t.Errorf("logged %d activity-update warnings, want 1", n)
 	}
 }

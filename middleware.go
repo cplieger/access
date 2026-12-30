@@ -97,10 +97,10 @@ func New(store AuthenticatorStore, cfg Config) (*Authenticator, error) {
 	a.chain = append(a.chain, addrless(a.keys))
 	if cfg.Cookie.baseName() == defaultCookieName {
 		// RFC 6265 §8.5: browsers send a host's cookies to every port on it.
-		a.cfg.log().Warn("access: the session cookie keeps the default name; give it a name of this app's own, or two apps on one host overwrite each other's session", "cookie", defaultCookieName)
+		a.cfg.log().Warn("access.cookie.default_name", "cookie", defaultCookieName, "detail", "give the cookie a name of this app's own, or two apps on one host overwrite each other's session")
 	}
 	if cfg.Bypass != nil {
-		a.cfg.log().Info("access: authentication bypass hook installed; requests are bypassed only while it reports true")
+		a.cfg.log().Info("access.bypass.installed", "detail", "requests go around the sign-in only while the hook reports true")
 	}
 	return a, nil
 }
@@ -314,7 +314,7 @@ func (a *Authenticator) warnUnlistedProxy(r *http.Request, ca ClientAddr) {
 	if !strings.EqualFold(strings.TrimSpace(first), "https") {
 		return
 	}
-	a.proxyWarn.Log(a.cfg.log(), "access: a request claims HTTPS but is not secure; if its peer is your TLS proxy, add it to the trusted proxies", "peer", ca.Peer)
+	a.proxyWarn.On(a.cfg.log()).Warn("access.proxy.untrusted", "peer", ca.Peer, "detail", "a request says that it came over HTTPS; if its peer is your TLS proxy, add it to the trusted proxies")
 }
 
 // grant refuses p if no request may act as it, and otherwise returns it
@@ -349,7 +349,7 @@ func (a *Authenticator) bypassed() bool {
 	}
 	if a.cfg.Bypass() {
 		if !a.bypassOn.Swap(true) {
-			a.cfg.log().Warn("access: authentication bypass is active; matching requests are granted synthetic admin access and must never be enabled in production")
+			a.cfg.log().Warn("access.bypass.active", "detail", "matching requests act as an admin without a sign-in; never do this where others can reach the app")
 		}
 		return true
 	}
