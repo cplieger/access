@@ -84,6 +84,12 @@ func newWorld(t *testing.T) *world {
 	files := must(sqlitestore.Create(ctx, sqlitestore.Config{Dir: t.TempDir(), Version: "1", Files: []sqlitestore.File{{Name: "app", Parts: []sqlitestore.Part{accessdb.Part(), w.set.Part()}}}}))
 	t.Cleanup(func() { _ = files.Close(context.Background()) })
 	w.db = must(files.DB("app"))
+	// A second factor for everybody is on at first, which TestFactors looks at.
+	if err := w.db.Save(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error {
+		return w.set.SaveFactors(ctx, tx, signin.Factors{})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(must(w.set.Open(ctx, w.db)))
 	store := accessdb.New(w.db)
 	w.authn = must(access.New(account.AuthStore(store), access.Config{
@@ -93,7 +99,7 @@ func newWorld(t *testing.T) *world {
 	limiter := must(ratelimit.New(ctx, ratelimit.DefaultConfig()))
 	w.accounts = must(account.New(ctx, account.Config{
 		Store: store, Policy: account.RightsPolicy{}, Authenticator: w.authn, Hasher: must(access.NewHasher(access.HasherConfig{})), Limiter: limiter,
-		Rights: []account.Right{{Name: "settings"}}, Rules: w.set.Rules, FirstOwner: w.set.FirstOwner(), FailureKey: []byte("signin-failure-key-of-32-bytes-!"),
+		Rights: []account.Right{{Name: "settings"}}, Rules: w.set.Rules, FirstOwner: w.set.FirstOwner(), TOTP: account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: "Notes"}, FailureKey: []byte("signin-failure-key-of-32-bytes-!"),
 	}))
 	t.Cleanup(func() { _ = w.accounts.Shutdown(context.Background()); _ = limiter.Shutdown(context.Background()) })
 	guard := must(accesswire.New(accesswire.Config{Accounts: w.accounts}))
@@ -165,7 +171,7 @@ func (w *world) follows(t *testing.T) bool {
 	t.Helper()
 	want := w.saved(t)
 	r, err := w.set.Rules(t.Context(), nil)
-	return err == nil && r.HTTPSOrigin == want.HTTPSOrigin && slices.Equal(r.Origins, want.Origins)
+	return err == nil && r.HTTPSOrigin == want.HTTPSOrigin && slices.Equal(r.Origins, want.Origins) && r.RequireSecondFactor == want.RequireSecondFactor && r.OwnerPasswordsOnly == want.OwnerPasswordsOnly
 }
 
 // settle waits for it, after the first setup, which nothing waits for.

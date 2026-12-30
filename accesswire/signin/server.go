@@ -78,7 +78,11 @@ func (s *Set) moveIn(ctx context.Context, tx *sqlitestore.Tx, accounts *account.
 	if err != nil {
 		return account.RulesImpact{}, err
 	}
-	rules, err := s.rulesOf(st.Value)
+	factors, err := s.factors.Get(ctx, tx)
+	if err != nil {
+		return account.RulesImpact{}, err
+	}
+	rules, err := s.rulesOf(st.Value, factors.Value)
 	if err != nil {
 		return account.RulesImpact{}, err
 	}

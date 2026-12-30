@@ -45,6 +45,16 @@ type Stay struct {
 	OtherMinutes Minutes `json:"other_minutes"`
 }
 
+// Factors is the section "factors": what people need to sign in.
+type Factors struct {
+	// SecondFactor asks everybody for a second factor: an authenticator app beside
+	// a password, or a passkey, which is two by itself.
+	SecondFactor bool `json:"second_factor"`
+	// OwnerPasswordsOnly leaves passwords to the owners. Everybody else signs in
+	// with a passkey or single sign-on.
+	OwnerPasswordsOnly bool `json:"owner_passwords_only"`
+}
+
 // Days is a number of days.
 type Days int64
 
@@ -66,6 +76,8 @@ func defaultStay() Stay {
 		OtherMinutes: Minutes(access.DefaultIdleTimeout / time.Minute),
 	}
 }
+
+func defaultFactors() Factors { return Factors{SecondFactor: true} }
 
 func (v Stay) timeouts() access.SessionTimeouts {
 	return access.SessionTimeouts{Idle: time.Duration(v.OtherMinutes) * time.Minute, TrustedIdle: time.Duration(v.TrustedDays) * 24 * time.Hour}

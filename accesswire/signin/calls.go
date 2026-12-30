@@ -40,6 +40,14 @@ const (
 	CodePasskeysStop errcode.Code = "address_passkeys_stop"
 	// CodePeopleLockedOut warns that somebody loses their only way in.
 	CodePeopleLockedOut errcode.Code = "address_people_locked_out"
+	// CodeOwnerNeedsFactor: an owner could not sign in any more under the second
+	// factor for everybody.
+	CodeOwnerNeedsFactor errcode.Code = "factors_owner_needs_one"
+	// CodeSignInAgain warns that whoever signed in with a password alone is signed
+	// out.
+	CodeSignInAgain errcode.Code = "factors_sign_in_again"
+	// CodeNoOtherWayIn warns that somebody has nothing but what the save takes.
+	CodeNoOtherWayIn errcode.Code = "factors_people_locked_out"
 )
 
 func codeSpecs() map[errcode.Code]httpwire.Spec {
@@ -52,15 +60,19 @@ func codeSpecs() map[errcode.Code]httpwire.Spec {
 		CodeAddressShuts:     "Keep the name you opened this page by, or open the app by another one and remove it there.",
 		CodePasskeysStop:     "Passkeys belong to the address they were made for. Tell people to make new ones after the change.",
 		CodePeopleLockedOut:  "Give those people a password before the change, or a temporary one after it.",
+		CodeOwnerNeedsFactor: "Let each owner set up an authenticator app or keep a recovery code first.",
+		CodeSignInAgain:      "Whoever signed in with a password alone signs in once more, with the second factor.",
+		CodeNoOtherWayIn:     "Let those people make a passkey before the change, or give them a temporary password after it.",
 	} {
 		out[code] = httpwire.Spec{Status: http.StatusUnprocessableEntity, NoEffect: true, Remediation: say}
 	}
 	return out
 }
 
-// Adapter answers the calls, for the Adapters of the app's table: signin.address
-// and signin.stay, each to read, to save and to check a save before it. An owner
-// saves, in a session of their own, after a recent full sign-in.
+// Adapter answers the calls, for the Adapters of the app's table: signin.address,
+// signin.factors and signin.stay, each to read, to save and to check a save
+// before it. An owner saves, in a session of their own, after a recent full
+// sign-in.
 func (s *Set) Adapter(accounts *account.Service) (*httpwire.Adapter, error) {
 	both := []string{accesswire.SchemeSession, accesswire.SchemeKey}
 	c := calls{s, accounts}
@@ -85,6 +97,10 @@ func (s *Set) Adapter(accounts *account.Service) (*httpwire.Adapter, error) {
 				Section: s.address, Title: "Address", Rule: c.address,
 				Codes: []errcode.Code{CodeAddressElsewhere, CodeAddressHidden, CodeAddressByName, CodeAddressDropped, CodeAddressShuts},
 				Warns: []errcode.Code{CodePasskeysStop, CodePeopleLockedOut}, Owners: []*httpwire.Owner{owner.Owner},
+			},
+			&settingsapi.Section[Factors, settingsapi.NoSecrets]{
+				Section: s.factors, Title: "How people sign in", Rule: c.factors,
+				Codes: []errcode.Code{CodeOwnerNeedsFactor}, Warns: []errcode.Code{CodeSignInAgain, CodeNoOtherWayIn}, Owners: []*httpwire.Owner{owner.Owner},
 			},
 			&settingsapi.Section[Stay, settingsapi.NoSecrets]{Section: s.stay, Title: "How long somebody stays signed in"},
 		}, s.cfg.Rows...),
@@ -130,7 +146,11 @@ func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	if !ok {
 		return errStore
 	}
-	rules, err := c.set.rulesOf(now)
+	factors, err := c.set.factors.Get(ctx, tx)
+	if err != nil {
+		return err
+	}
+	rules, err := c.set.rulesOf(now, factors.Value)
 	if err != nil {
 		return nil //nolint:nilerr // the section's own check has refused it at the field
 	}
@@ -144,6 +164,47 @@ func (c calls) address(ctx context.Context, q sqlitestore.Queryer, f *settingsap
 	}
 	f.WarnCount(CodePasskeysStop, takes.Passkeys)
 	f.WarnCount(CodePeopleLockedOut, takes.LockedOut)
+	return nil
+}
+
+// factors judges a save of what people need to sign in by who could sign in
+// after it.
+func (c calls) factors(ctx context.Context, q sqlitestore.Queryer, f *settingsapi.Findings, was *Factors, now Factors) error {
+	old := defaultFactors()
+	if was != nil {
+		old = *was
+	}
+	if now == old {
+		return nil
+	}
+	tx, ok := q.(*sqlitestore.Tx)
+	if !ok {
+		return errStore
+	}
+	address, err := c.set.Address(ctx, tx)
+	if err != nil {
+		return err
+	}
+	rules, err := c.set.rulesOf(address, now)
+	if err != nil {
+		return err
+	}
+	in := accessdb.In(tx)
+	if refused := c.accounts.CheckRules(ctx, in, rules); refused != nil {
+		if e, is := errors.AsType[*account.RulesError](refused); !is || !now.SecondFactor || old.SecondFactor || e.Field != "RequireSecondFactor" {
+			return refused
+		}
+		f.Refuse("second_factor", CodeOwnerNeedsFactor, "second_factor")
+		return nil
+	}
+	takes, err := c.accounts.RulesImpact(ctx, in, rules)
+	if err != nil {
+		return err
+	}
+	if now.SecondFactor && !old.SecondFactor {
+		f.Warn(CodeSignInAgain)
+	}
+	f.WarnCount(CodeNoOtherWayIn, takes.LockedOut)
 	return nil
 }
 

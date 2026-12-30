@@ -33,7 +33,8 @@ type Config struct {
 	// ReadRight is the app's right for reading its settings. An owner alone saves.
 	ReadRight string
 	// Rules is what the app decides by itself, such as KeyPrefix. What follows
-	// from the settings has to be left empty: HTTPSOrigin, Origins and Passkeys.
+	// from the settings has to be left empty: HTTPSOrigin, Origins, Passkeys,
+	// RequireSecondFactor and OwnerPasswordsOnly.
 	Rules account.Rules
 	// Sealer seals the secrets of the sections.
 	Sealer *sealed.Sealer
@@ -60,6 +61,7 @@ type Config struct {
 type Set struct {
 	address *settings.Section[Address]
 	stay    *settings.Section[Stay]
+	factors *settings.Section[Factors]
 	all     *settings.Settings
 	now     atomic.Pointer[state]
 	db      atomic.Pointer[sqlitestore.DB]
@@ -73,7 +75,7 @@ type state struct {
 	address Address
 	rules   account.Rules
 	stay    Stay
-	tags    [2]string
+	tags    [3]string
 }
 
 var (
@@ -86,17 +88,18 @@ func New(cfg Config) (*Set, error) {
 	if cfg.App == "" || cfg.Title == "" || cfg.ReadRight == "" {
 		return nil, errors.New("signin: Config needs App, Title and ReadRight")
 	}
-	if r := cfg.Rules; r.HTTPSOrigin != "" || len(r.Origins) != 0 || !reflect.ValueOf(r.Passkeys).IsZero() {
-		return nil, errors.New("signin: Config.Rules has HTTPSOrigin, Origins or Passkeys, which follow from the address")
+	if r := cfg.Rules; r.HTTPSOrigin != "" || len(r.Origins) != 0 || !reflect.ValueOf(r.Passkeys).IsZero() || r.RequireSecondFactor || r.OwnerPasswordsOnly {
+		return nil, errors.New("signin: Config.Rules has HTTPSOrigin, Origins, Passkeys, RequireSecondFactor or OwnerPasswordsOnly, which follow from the settings")
 	}
 	s := &Set{
 		cfg:     cfg,
 		turn:    make(chan struct{}, 1),
 		address: &settings.Section[Address]{Name: "address", Local: true, Default: defaultAddress, Check: checkAddress},
 		stay:    &settings.Section[Stay]{Name: "stay", Local: true, Default: defaultStay},
+		factors: &settings.Section[Factors]{Name: "factors", Local: true, Default: defaultFactors},
 	}
 	var err error
-	if s.all, err = settings.New(cfg.App, cfg.Sealer, append([]settings.Definition{s.address, s.stay}, cfg.Sections...)...); err != nil {
+	if s.all, err = settings.New(cfg.App, cfg.Sealer, append([]settings.Definition{s.address, s.stay, s.factors}, cfg.Sections...)...); err != nil {
 		return nil, fmt.Errorf("signin: %w", err)
 	}
 	return s, nil
@@ -113,7 +116,7 @@ func (s *Set) Open(ctx context.Context, db *sqlitestore.DB) (stop func(), err er
 	// Before the first read, so that no save falls between the two.
 	unhook := db.OnSaved(func(all []sqlitestore.Change) {
 		if slices.ContainsFunc(all, func(c sqlitestore.Change) bool {
-			return c.Kind == "settings."+s.address.Name || c.Kind == "settings."+s.stay.Name
+			return slices.Contains([]string{"settings." + s.address.Name, "settings." + s.stay.Name, "settings." + s.factors.Name}, c.Kind)
 		}) {
 			s.follow(run, db)
 		}
@@ -212,20 +215,25 @@ func (s *Set) read(ctx context.Context, q sqlitestore.Queryer) (*state, error) {
 	if err != nil {
 		return nil, err
 	}
-	tags := [2]string{address.Tag, stay.Tag}
+	factors, err := s.factors.Get(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	tags := [3]string{address.Tag, stay.Tag, factors.Tag}
 	if now := s.now.Load(); now != nil && now.err == nil && now.tags == tags {
 		return now, nil
 	}
-	rules, err := s.rulesOf(address.Value)
+	rules, err := s.rulesOf(address.Value, factors.Value)
 	if err != nil {
 		return nil, err
 	}
 	return &state{address: address.Value, stay: stay.Value, rules: rules, tags: tags}, nil
 }
 
-// rulesOf is the app's rules with what follows from v.
-func (s *Set) rulesOf(v Address) (account.Rules, error) {
+// rulesOf is the app's rules with what follows from v and w.
+func (s *Set) rulesOf(v Address, w Factors) (account.Rules, error) {
 	r := s.cfg.Rules
+	r.RequireSecondFactor, r.OwnerPasswordsOnly = w.SecondFactor, w.OwnerPasswordsOnly
 	r.HTTPSOrigin = string(v.Address)
 	for _, a := range v.Aliases {
 		r.Origins = append(r.Origins, string(a))
@@ -239,6 +247,13 @@ func (s *Set) rulesOf(v Address) (account.Rules, error) {
 		r.Passkeys = webauthn.Method(rp)
 	}
 	return r, nil
+}
+
+// Address is the address and the further names that q has, inside a save of
+// another section too, for what goes by both.
+func (s *Set) Address(ctx context.Context, q sqlitestore.Queryer) (Address, error) {
+	v, err := s.address.Get(ctx, q)
+	return v.Value, err
 }
 
 // Rules is account.Config.Rules.

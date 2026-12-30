@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -291,6 +292,66 @@ func TestStay(t *testing.T) {
 	}
 }
 
+// warned is the warnings of a check, each with its count.
+func warned(r reply) (out []string) {
+	all, _ := r.body["warnings"].([]any)
+	for _, x := range all {
+		if m, ok := x.(map[string]any); ok {
+			out = append(out, fmt.Sprintf("%v %v", m["code"], m["count"]))
+		}
+	}
+	return out
+}
+
+// What people need to sign in is an owner's to set: a save warns of whom it leaves
+// out, and refuses what would leave out an owner.
+func TestFactors(t *testing.T) {
+	w := setUp(t, at(home))
+	hash := w.owner.PasswordHash
+	person := func(name string) *access.User {
+		u := &access.User{Username: name, Enabled: true, PasswordHash: hash, CreatedAt: time.Now()}
+		w.update(t, func(ctx context.Context, tx account.Tx) error { return tx.CreateUser(ctx, u) })
+		return u
+	}
+	person("kim@example.org")
+	w.passkey(t, person("lou@example.org"), "notes.example.org")
+
+	alone := map[string]any{"second_factor": false, "owner_passwords_only": true}
+	got, check := w.save(t, at(home), "/factors", alone)
+	if got.code != http.StatusOK || !slices.Equal(warned(check), []string{"factors_people_locked_out 1"}) {
+		t.Errorf("passwords for the owner alone = %d %v, warned %v; want it saved, and kim counted who has nothing else", got.code, got.body, warned(check))
+	}
+	if r := must(w.set.Rules(t.Context(), nil)); !r.OwnerPasswordsOnly || r.RequireSecondFactor {
+		t.Errorf("the app goes by %+v, want passwords for the owner alone", r)
+	}
+
+	both := map[string]any{"second_factor": true, "owner_passwords_only": true}
+	if got, _ := w.save(t, at(home), "/factors", both); got.code != http.StatusBadRequest || !strings.Contains(got.raw, `{"path":"value.second_factor","code":"factors_owner_needs_one"`) {
+		t.Errorf("a second factor for everybody while the owner has none = %d %s, want factors_owner_needs_one", got.code, got.raw)
+	}
+	w.update(t, func(ctx context.Context, tx account.Tx) error {
+		return tx.SetRecoveryCode(ctx, access.RecoveryCode{UserID: w.owner.ID, Hash: access.NewHash("code"), CreatedAt: time.Now()})
+	})
+	got, check = w.save(t, at(home), "/factors", both)
+	if got.code != http.StatusOK || !slices.Equal(warned(check), []string{"factors_sign_in_again <nil>"}) {
+		t.Errorf("a second factor for everybody = %d %v, warned %v; want it saved, and said that people sign in again", got.code, got.body, warned(check))
+	}
+	if r := must(w.set.Rules(t.Context(), nil)); !r.RequireSecondFactor {
+		t.Errorf("the app goes by %+v, want a second factor for everybody", r)
+	}
+}
+
+// An app asks everybody for a second factor until its owner says otherwise.
+func TestASecondFactorIsOnAtFirst(t *testing.T) {
+	set := must(signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings"}))
+	files := must(sqlitestore.Create(t.Context(), sqlitestore.Config{Dir: t.TempDir(), Version: "1", Files: []sqlitestore.File{{Name: "app", Parts: []sqlitestore.Part{accessdb.Part(), set.Part()}}}}))
+	t.Cleanup(func() { _ = files.Close(context.Background()) })
+	t.Cleanup(must(set.Open(t.Context(), must(files.DB("app")))))
+	if r := must(set.Rules(t.Context(), nil)); !r.RequireSecondFactor || r.OwnerPasswordsOnly {
+		t.Errorf("a new app goes by %+v, want a second factor for everybody and passwords for everybody", r)
+	}
+}
+
 // A write reads what is saved when it runs, whether or not the app goes by it
 // yet, and a read outside of one what the app goes by.
 func TestRulesInAWrite(t *testing.T) {
@@ -481,6 +542,7 @@ func TestNew(t *testing.T) {
 	for name, cfg := range map[string]signin.Config{
 		"no_app": {Title: "Notes", ReadRight: "settings"}, "no_title": {App: "notes", ReadRight: "settings"}, "no_right": {App: "notes", Title: "Notes"},
 		"an_address": {App: "notes", Title: "Notes", ReadRight: "settings", Rules: account.Rules{HTTPSOrigin: home}},
+		"a_factor":   {App: "notes", Title: "Notes", ReadRight: "settings", Rules: account.Rules{RequireSecondFactor: true}},
 	} {
 		if _, err := signin.New(cfg); err == nil {
 			t.Errorf("%s: New = nil, want a refusal", name)
