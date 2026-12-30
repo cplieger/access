@@ -85,6 +85,7 @@ type accountAPI interface {
 	RenameSession(ctx context.Context, p access.Principal, in account.SessionLabel) error
 	RevokeSession(ctx context.Context, p access.Principal, id string) error
 	RenewSession(ctx context.Context, p access.Principal, cookie access.Secret) (account.Renewal, error)
+	PagePresent(ctx context.Context, p access.Principal) error
 	RevokeOtherSessions(ctx context.Context, p access.Principal) error
 	Browsers(ctx context.Context, p access.Principal) ([]account.ListedBrowser, error)
 	ForgetBrowser(ctx context.Context, p access.Principal, id string) (own bool, err error)

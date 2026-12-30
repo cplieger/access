@@ -38,7 +38,7 @@ adapter, err := set.Adapter(accounts) // for the Adapters of your table
 ```
 
 - **`Rules`** in the configuration is what your app decides by itself. Leave `HTTPSOrigin`, `Origins` and `Passkeys` empty, which follow from the address, and `RequireSecondFactor` and `OwnerPasswordsOnly`, which an owner sets on the page.
-- **`Named`** gets the names when the settings are read first and after each change of them, before anything goes by them. It returns at once, since the answer to a save waits for it: order a certificate in the background. Give the names to [`httpserver.NewAuthorities`](https://github.com/cplieger/go/tree/main/httpserver), the address as the public URL and the rest as aliases.
+- **`Named`** gets the names when the settings are read first and after each change of them, before anything goes by them. It may run inside a save. So it writes nothing into the file of these settings, waits for nothing that does, and returns at once: order a certificate in the background. Give the names to [`httpserver.NewAuthorities`](https://github.com/cplieger/go/tree/main/httpserver), the address as the public URL and the rest as aliases.
 - **`Sections` and `Rows`** take what else belongs onto that page and to this installation, such as your trusted proxies. An owner alone saves them too, so leave the `SaveRight` of a row empty: `Adapter` refuses any other. A row that you save by calls of your own (`OwnCalls`) asks `accounts.RequireOwnerIn` itself, inside its write.
 - **`Landed`** makes your app go by what those sections hold, before the save is answered. Without it they take effect a moment later, by the store's `OnSaved`.
 - **Mount the rows** of the adapter that your page uses. Their names begin with `signin.`.

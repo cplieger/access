@@ -90,26 +90,57 @@ func TestAPasskeyBegunBeforeTheAccountWasManaged(t *testing.T) {
 	}
 }
 
-// TestATemporaryPasswordMakesAManagedAccountLocal: an admin opens the account,
-// for the day the provider goes.
-func TestATemporaryPasswordMakesAManagedAccountLocal(t *testing.T) {
+// TestAManagedAccountIsOpenedOnTheServer: the admin's button gives no password to
+// whoever is managed at the provider; the command on the server does, and an
+// admin once the app has no provider any more.
+func TestAManagedAccountIsOpenedOnTheServer(t *testing.T) {
 	t.Parallel()
-	f, root, kim := managedWorld(t)
-	issued, err := f.svc.GiveTemporaryPassword(t.Context(), root, kim.ID, false)
-	if err != nil {
-		t.Fatalf("GiveTemporaryPassword(kim) = %v", err)
+	opened := func(t *testing.T, f *oidcFixture, issued account.IssuedTemporaryPassword) {
+		t.Helper()
+		out, err := f.step1(t.Context(), localClient, "kim@home", issued.Password.Reveal())
+		ticket := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
+		if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword)); err != nil {
+			t.Fatalf("SetCredentialPassword = %v", err)
+		}
+		if in, err := f.login(t.Context(), localClient, "kim@home", chosenPassword); err != nil || in.User.OIDC.IsZero() {
+			t.Errorf("kim's sign-in with her password = %+v, %v; want it, and the link kept", in.User, err)
+		}
 	}
-	out, err := f.step1(t.Context(), localClient, "kim@home", issued.Password.Reveal())
-	ticket := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-	if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword)); err != nil {
-		t.Fatalf("SetCredentialPassword = %v", err)
-	}
-	if in, err := f.login(t.Context(), localClient, "kim@home", chosenPassword); err != nil || in.User.OIDC.IsZero() {
-		t.Errorf("kim's sign-in with her password = %+v, %v; want it, and the link kept", in.User, err)
-	}
-	if _, passkey, only := adds(t, f, kim); passkey != nil || only {
-		t.Errorf("kim adding a passkey = %v, single sign-on alone %t; want it begun", passkey, only)
-	}
+	t.Run("by_the_command", func(t *testing.T) {
+		t.Parallel()
+		f, root, kim := managedWorld(t)
+		if _, err := f.svc.GiveTemporaryPassword(t.Context(), root, kim.ID, false); !errors.Is(err, account.ErrSSOLinked) {
+			t.Errorf("GiveTemporaryPassword(kim) = %v, want ErrSSOLinked", err)
+		}
+		issued, err := f.svc.SetTemporaryPassword(t.Context(), socket, kim.ID, account.TemporaryPasswordOptions{})
+		if err != nil {
+			t.Fatalf("SetTemporaryPassword(kim) = %v", err)
+		}
+		opened(t, f, issued)
+		if _, passkey, only := adds(t, f, kim); passkey != nil || only {
+			t.Errorf("kim adding a passkey = %v, single sign-on alone %t; want it begun", passkey, only)
+		}
+	})
+	t.Run("without_a_provider", func(t *testing.T) {
+		t.Parallel()
+		live := newLiveRules(account.Rules{})
+		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: func(c *account.Config) {
+			editRules(c, func(r *account.Rules) {
+				if live.get().DisableTOTP { // stands for the day the provider went
+					r.OIDC = account.Rules{}.OIDC
+				}
+			})
+		}})
+		owner := mustOwner(t, f.mem, "root@home")
+		kim := passwordUser(t, f.mem, nil, "kim@home", "")
+		linkIdentity(t, f.mem, kim, f.rig.identity())
+		live.set(account.Rules{DisableTOTP: true})
+		issued, err := f.svc.GiveTemporaryPassword(t.Context(), f.sessionPrincipal(t, owner, time.Now()), kim.ID, false)
+		if err != nil {
+			t.Fatalf("GiveTemporaryPassword(kim) without a provider = %v", err)
+		}
+		opened(t, f, issued)
+	})
 }
 
 // TestATemporaryPasswordUnderTheMode: a mode that keeps linked people at the

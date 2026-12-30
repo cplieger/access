@@ -318,6 +318,11 @@ func (s stubAccount) RevokeSession(ctx context.Context, p access.Principal, id s
 	return stubbedErr(s, "RevokeSession", func() error { return s.accountAPI.RevokeSession(ctx, p, id) })
 }
 
+func (s stubAccount) PagePresent(ctx context.Context, p access.Principal) error {
+	_, err := stubbed(s, "PagePresent", func() (struct{}, error) { return struct{}{}, s.accountAPI.PagePresent(ctx, p) })
+	return err
+}
+
 func (s stubAccount) RenewSession(ctx context.Context, p access.Principal, cookie access.Secret) (account.Renewal, error) {
 	return stubbed(s, "RenewSession", func() (account.Renewal, error) { return s.accountAPI.RenewSession(ctx, p, cookie) })
 }

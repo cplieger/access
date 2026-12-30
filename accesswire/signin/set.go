@@ -44,8 +44,9 @@ type Config struct {
 	Rows     []settingsapi.Row
 	// Named is told the names when they are read first and after each change of
 	// them, one call at a time, for the app's certificate and its list of hosts.
-	// It saves no settings and returns at once: the answer to a save waits for it,
-	// so whatever takes time, such as a certificate, is ordered in the background.
+	// It may run inside a save: so it writes nothing into the file of these
+	// settings, waits for nothing that does, and returns at once. Whatever takes
+	// time, such as a certificate, is ordered in the background.
 	Named func(Address)
 	// Landed makes the app go by what Sections and Rows hold. It runs after each
 	// save and each file, once the address and the times are in force and before

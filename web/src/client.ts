@@ -1,3 +1,4 @@
+import { createPresence } from "./presence.js";
 import { createRenewal } from "./renew.js";
 import type {
   AuthErr,
@@ -318,6 +319,11 @@ export interface AuthClient {
    * After a me() the client asks by itself while somebody uses the page, so an app need not.
    */
   renewSession(): Promise<Settled<SessionRenewedResponse>>;
+  /**
+   * Reports that the page is open in front of the person, which counts as a use. After a me() the
+   * client does so by itself while the page can be seen, so an app need not.
+   */
+  reportPresence(): Promise<Settled<void>>;
   revokeOtherSessions(): Promise<Settled<void>>;
   /** The browsers the account knows; with sessions() by browser_id, one list of both. */
   browsers(): Promise<Settled<readonly BrowserView[]>>;
@@ -631,10 +637,16 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     const trust = opts.trustedDevice?.() === true ? { "X-Auth-Trusted-Device": "true" } : {};
     return json("POST", path, validate, { ...o, headers: { ...o.headers, ...trust } });
   }
-  function empty(method: AuthMethod, path: string, body?: unknown): Promise<Settled<void>> {
+  function empty(
+    method: AuthMethod,
+    path: string,
+    body?: unknown,
+    signal?: AbortSignal,
+  ): Promise<Settled<void>> {
     return send<undefined>(method, path, {
       ignoreBody: true,
       ...(body === undefined ? {} : { body }),
+      ...(signal === undefined ? {} : { signal }),
     });
   }
   function removal(
@@ -656,10 +668,14 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       ...(signal === undefined ? {} : { signal }),
     });
   const renewal = createRenewal(renewSession);
+  const reportPresence = (signal?: AbortSignal): Promise<Settled<void>> =>
+    empty("POST", p("/session/present"), undefined, signal);
+  const presence = createPresence(reportPresence);
   const signedInAs: Validator<MeResponse> = (body) => {
     const me = parseMeResponse(body);
     if (me !== undefined) {
       renewal.start();
+      presence.start();
     }
     return me;
   };
@@ -715,6 +731,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       const res = await empty("POST", p("/logout"));
       if (res.ok) {
         renewal.stop();
+        presence.stop();
       }
       return res;
     },
@@ -799,6 +816,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       withSegment(id, (seg) => empty("POST", p(`/sessions/${seg}/rename`), r)),
     revokeSession: (id) => withSegment(id, (seg) => empty("DELETE", p(`/sessions/${seg}`))),
     renewSession: () => renewSession(),
+    reportPresence: () => reportPresence(),
     revokeOtherSessions: () => empty("POST", p("/sessions/revoke-others")),
     browsers: () => json("GET", p("/browsers"), browserList),
     forgetBrowser: (id) => withSegment(id, (seg) => empty("DELETE", p(`/browsers/${seg}`))),
