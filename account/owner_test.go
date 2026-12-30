@@ -130,7 +130,7 @@ func TestSetupMarksOwner(t *testing.T) {
 func TestSetOwnerWhileTheSecondFactorIsTurnedOn(t *testing.T) {
 	t.Parallel()
 	fs := newFaultStore()
-	f := newSF(t, secondFactorRule(false), pwOptions{options: options{store: fs}})
+	f := newSF(t, secondFactorRule(false), pwOptions{store: fs})
 	storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP)
 	kim := storeHolding(t, f, "kim@home", false, access.MethodPassword)
 	err := heldWrite(t, fs, func(ctx context.Context) error {
