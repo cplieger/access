@@ -37,7 +37,7 @@ var personWant = []struct {
 // a context no Guard admitted gets person_required.
 func TestPerson(t *testing.T) {
 	f := newFixture(t, setup{})
-	full := []string{"sign_in_methods", "trusted_proxies", "secret_retarget", "key_rotate"}
+	full := []string{"sign_in_methods", "trusted_proxies", "secret_retarget", "key_rotate", "keep_fewer_backups"}
 	f.askPerson = append([]string{"admin_account"}, full...)
 	for _, c := range personWant {
 		t.Run(c.cred, func(t *testing.T) {
