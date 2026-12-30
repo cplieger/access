@@ -1,6 +1,7 @@
 package account
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/crockford"
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
 )
 
@@ -243,7 +245,7 @@ func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *acces
 // stay as the mode keeps them, dormant.
 func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.User, link *pendingLink, v *adminLinkVerify) error {
 	s.setLink(u, link.identity(), link.UsernameHint)
-	if err := tx.UpdateUser(ctx, u); err != nil {
+	if err := cmp.Or(tx.UpdateUser(ctx, u), s.seenIn(ctx, tx, u, wiring.OIDCKey{})); err != nil {
 		return err
 	}
 	if err := tx.DeleteTemporaryPassword(ctx, u.ID); err != nil {

@@ -42,6 +42,11 @@ const (
 	googleIssuerNoScheme = "accounts.google.com"
 )
 
+const (
+	claimACR = "acr"
+	claimAMR = "amr"
+)
+
 // idClaims are the claims checkIDToken compares, each read by its kind.
 type idClaims struct {
 	exp, iat, nbf   time.Time
@@ -225,11 +230,11 @@ func decodeClaims(m map[string]jsontext.Value) (c wiring.OIDCClaims, _ error) {
 func stringClaims(m map[string]jsontext.Value) map[string][]string {
 	out := make(map[string][]string, len(m))
 	for claim, v := range m {
-		if one, isString := jsonmember.String(v); isString && claim != "amr" {
+		if one, isString := jsonmember.String(v); isString && claim != claimAMR {
 			out[claim] = []string{one}
-		} else if many, isStrings := jsonmember.Strings(v); isStrings && claim != "acr" {
+		} else if many, isStrings := jsonmember.Strings(v); isStrings && claim != claimACR {
 			out[claim] = many
-		} else if names, is := rolesOf(v); is && claim != "amr" && claim != "acr" {
+		} else if names, is := rolesOf(v); is && claim != claimAMR && claim != claimACR {
 			out[claim] = names
 		}
 	}

@@ -23,7 +23,7 @@ import (
 // tokenOnly are the claims the ID token alone states: who signed in where,
 // when, and how strongly (OpenID Connect Core 1.0 §2). UserInfo is about the
 // person, not about this sign-in, so there they count for nothing.
-var tokenOnly = []string{"iss", "sub", "aud", "azp", "exp", "iat", "nbf", "auth_time", "nonce", "acr", "amr", "at_hash", "c_hash", "sid"}
+var tokenOnly = []string{"iss", "sub", "aud", "azp", "exp", "iat", "nbf", "auth_time", "nonce", claimACR, claimAMR, "at_hash", "c_hash", "sid"}
 
 // errUserInfo is an answer of the UserInfo endpoint that is not used.
 var errUserInfo = errors.New("oidc: the UserInfo answer is not used")

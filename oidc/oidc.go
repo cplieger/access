@@ -18,15 +18,24 @@ import (
 // ErrConfigInvalid is every Config refusal of Validate and NewProvider.
 var ErrConfigInvalid = errors.New("oidc: invalid configuration")
 
+// Error codes of RFC 6749 that more than one of its lists has, and ours for one that
+// none has.
+const (
+	codeInvalidRequest     = "invalid_request"
+	codeInvalidScope       = "invalid_scope"
+	codeUnauthorizedClient = "unauthorized_client"
+	codeOther              = "other"
+)
+
 // providerErrorCodes are RFC 6749 section 4.1.2.1's error codes.
 var providerErrorCodes = []string{
-	"invalid_request", "unauthorized_client", "access_denied", "unsupported_response_type",
-	"invalid_scope", "server_error", "temporarily_unavailable",
+	codeInvalidRequest, codeUnauthorizedClient, "access_denied", "unsupported_response_type",
+	codeInvalidScope, "server_error", "temporarily_unavailable",
 }
 
 func providerError(code string) *access.OIDCProviderError {
 	if !slices.Contains(providerErrorCodes, code) {
-		code = "other"
+		code = codeOther
 	}
 	return &access.OIDCProviderError{Code: code}
 }

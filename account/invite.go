@@ -364,8 +364,8 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 			return err
 		}
 	}
-	giver, found, err := tx.UserByID(ctx, tok.IssuedByUser)
-	if err != nil || !found || !giver.Enabled {
+	giver, err := s.giverIn(ctx, tx, tok.IssuedByUser)
+	if err != nil || giver == nil {
 		acc.spent = err == nil
 		return err
 	}
@@ -380,6 +380,25 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 		return createErr
 	}
 	return nil
+}
+
+// giverIn is the user who gave an invitation, nil once they are gone or switched
+// off. That of a giver whose own rest is access.ErrTokenInvalid and spends nothing,
+// since they may come back.
+func (s *Service) giverIn(ctx context.Context, tx Tx, userID int64) (*access.User, error) {
+	giver, found, err := tx.UserByID(ctx, userID)
+	if err != nil || !found || !giver.Enabled {
+		return nil, err
+	}
+	r, err := s.loadRulesIn(ctx, tx)
+	if err != nil {
+		return nil, refuse(err)
+	}
+	rests, err := restsIn(ctx, tx, &r, giver)
+	if err == nil && rests {
+		err = refuse(access.ErrTokenInvalid)
+	}
+	return giver, err
 }
 
 // tokenIssuer re-checks the issuer keyID of a key-issued token inside the

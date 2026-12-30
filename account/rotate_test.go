@@ -94,6 +94,10 @@ func TestRotationKeepsSession(t *testing.T) {
 					t.Errorf("AuthMethod %q, AuthTime %v, StepUpTime %v; want %q and both one time from the step-up on", after.AuthMethod, after.AuthTime, after.StepUpTime, tc.stepUp)
 				}
 				kept.AuthTime, kept.StepUpTime, kept.AuthMethod = before.AuthTime, before.StepUpTime, before.AuthMethod
+				if after.ViaProvider != (tc.stepUp == access.MethodOIDC) {
+					t.Errorf("ViaProvider = %t after a step-up by %s", after.ViaProvider, tc.stepUp)
+				}
+				kept.ViaProvider = before.ViaProvider
 			}
 			// Whoever has just proved the account's own secret makes this
 			// browser a known one; the others leave that as it was.

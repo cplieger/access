@@ -56,6 +56,7 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 		LastActivity: now,
 		AuthTime:     authTime,
 		MultiFactor:  op.multiFactor || op.method == access.MethodOIDC,
+		ViaProvider:  op.method == access.MethodOIDC,
 
 		TrustedDevice: c.TrustedDevice,
 	}}

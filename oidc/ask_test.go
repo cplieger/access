@@ -140,7 +140,7 @@ func TestAskIsRefused(t *testing.T) {
 		"a_token_about_another":      {answers(200, `{"access_token":"x","token_type":"Bearer","id_token":"e30.e30.x"}`), wiring.OIDCNoAnswer, ""},
 		"a_redirect_to_somebody_else": {func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
 			w.Header().Set("Location", "/elsewhere")
-			w.WriteHeader(307)
+			w.WriteHeader(http.StatusTemporaryRedirect)
 		}, wiring.OIDCNoAnswer, ""},
 	} {
 		t.Run(name, func(t *testing.T) {

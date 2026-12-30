@@ -99,7 +99,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 		Fields: []string{
 			"access.User.Username", "access.User.DisplayName", "access.User.OIDCName", "access.User.Rights",
 			// The user handle a passkey ceremony sends to every authenticator.
-			"access.User.WebAuthnHandle",
+			"access.User.WebAuthnHandle", "access.User.Away",
 			"access.Session.ID", "access.Session.AuthMethod", "access.Session.Label",
 			"access.Session.LastIP", "access.Session.BrowserID", "access.Browser.ID", "access.Browser.UserAgent", "access.Browser.LastIP", "access.Session.UserAgent",
 			"access.Key.KeyPrefix", "access.Key.KeySuffix", "access.Key.Label", "access.Key.LineageIDs", "access.Key.Rights",

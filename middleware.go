@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -16,6 +17,7 @@ import (
 	"github.com/cplieger/access/internal/holds"
 	"github.com/cplieger/access/internal/nilcheck"
 	"github.com/cplieger/access/internal/rightlist"
+	"github.com/cplieger/access/internal/sessionrule"
 	"github.com/cplieger/access/internal/warnlimit"
 )
 
@@ -48,6 +50,9 @@ type Authenticator struct {
 	bypassOn atomic.Bool
 	// rights is the names of the app's list (rightlist.Set); nil until then.
 	rights atomic.Pointer[[]string]
+	// still asks whether a user's login service still lets them in, installed
+	// through sessionrule.Still; nil until then.
+	still atomic.Pointer[func(ctx context.Context, userID int64, away bool) (again bool, err error)]
 }
 
 func init() {
@@ -112,6 +117,41 @@ func addrless(v CredentialVerifier) verifyStep {
 	}
 }
 
+// there is p, read anew when an answer of the login service about its user came
+// meanwhile, or the refusal of a user it lets in no more. It looks again after
+// that, since the answer may have been a no.
+func (a *Authenticator) there(ctx context.Context, p Principal) (Principal, error) {
+	still := a.still.Load()
+	for range 2 {
+		if still == nil || p.source != sourceSession && p.source != sourceAPIKey || p.User.Owner || p.User.OIDC.IsZero() {
+			return p, nil
+		}
+		again, err := (*still)(ctx, p.User.ID, p.User.Away != "")
+		switch {
+		case errors.Is(err, sessionrule.ErrAway) && p.source == sourceAPIKey:
+			return Principal{}, keyRefusal(p.KeyID, ErrAccountDisabled, failreason.ProviderWithdrew)
+		case errors.Is(err, sessionrule.ErrAway):
+			return Principal{}, failreason.Wrap(errSessionGone, failreason.ProviderWithdrew)
+		case err != nil:
+			return Principal{}, fmt.Errorf("%w: %w", ErrAuthBackend, err)
+		case !again:
+			return p, nil
+		}
+		if p, err = a.reread(ctx, &p); err != nil {
+			return Principal{}, err
+		}
+	}
+	return p, nil
+}
+
+// reread is the principal of p's session or API key as the store has it now.
+func (a *Authenticator) reread(ctx context.Context, p *Principal) (Principal, error) {
+	if p.source == sourceAPIKey {
+		return a.keys.recheck(ctx, p)
+	}
+	return a.sessions.recheck(ctx, p)
+}
+
 // external is addrless for the app's own verifier. What it grants is its own
 // principal, also where it hands back one a built-in verifier made earlier:
 // that one's rights are of then, and its session or key may be gone.
@@ -171,6 +211,9 @@ func (a *Authenticator) authenticate(r *http.Request) (Principal, error) {
 	var unusable error
 	for _, verify := range a.chain {
 		p, ok, err := verify(ctx, r, ca)
+		if err == nil && ok {
+			p, err = a.there(ctx, p)
+		}
 		switch {
 		case err == nil:
 		case errors.Is(err, ErrInvalidCredential), errors.Is(err, ErrAuthBackend):
@@ -214,10 +257,10 @@ func (a *Authenticator) Recheck(ctx context.Context, p Principal) (Principal, er
 		err error
 	)
 	switch p.source {
-	case sourceSession:
-		q, err = a.sessions.recheck(ctx, &p)
-	case sourceAPIKey:
-		q, err = a.keys.recheck(ctx, &p)
+	case sourceSession, sourceAPIKey:
+		if q, err = a.reread(ctx, &p); err == nil {
+			q, err = a.there(ctx, q)
+		}
 	case sourceBypass:
 		if !a.bypassed() {
 			return Principal{}, ErrUnauthenticated
@@ -253,7 +296,11 @@ func (a *Authenticator) KeepAlive(ctx context.Context, p Principal, reason strin
 	if p.source != sourceSession {
 		return nil
 	}
-	return a.sessions.keepAlive(ctx, &p, reason)
+	if err := a.sessions.keepAlive(ctx, &p, reason); err != nil {
+		return err
+	}
+	_, err := a.there(ctx, p)
+	return err
 }
 
 // warnUnlistedProxy logs when ca is not Secure but r's first

@@ -308,6 +308,10 @@ type ListedUser struct {
 	RightsFromProvider bool
 	// TOTP is whether the user holds a TOTP record.
 	TOTP bool
+	// Away is why the user's API keys and invitations rest now, empty while they
+	// do not: User.Away, but for a user with a way in of the app's own by now, and in
+	// an app without its provider.
+	Away access.Away
 }
 
 // ListedKey is one row of the admin key list.

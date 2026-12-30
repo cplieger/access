@@ -79,6 +79,7 @@ func NewMemStore() *MemStore {
 		totp:       map[int64]access.TOTP{},
 		recovery:   map[int64]access.RecoveryCode{},
 		temporary:  map[int64]access.TemporaryPassword{},
+		checks:     map[int64]account.ProviderCheck{},
 		failures:   map[account.FailureRef]account.FailureCount{},
 		log:        map[account.LogClass]classLog{},
 	})
@@ -101,9 +102,10 @@ type state struct {
 	keys       map[int64]access.Key
 	keyHashes  map[access.HashKey]int64
 	tokens     map[access.HashKey]access.OneTimeToken
-	totp       map[int64]access.TOTP // by UserID, as are recovery and temporary
+	totp       map[int64]access.TOTP // by UserID, as are recovery, temporary and checks
 	recovery   map[int64]access.RecoveryCode
 	temporary  map[int64]access.TemporaryPassword
+	checks     map[int64]account.ProviderCheck
 	failures   map[account.FailureRef]account.FailureCount
 	log        map[account.LogClass]classLog
 	policy     account.SessionPolicy
@@ -141,6 +143,7 @@ func (s *state) clone() *state {
 	c.totp = maps.Clone(s.totp)
 	c.recovery = maps.Clone(s.recovery)
 	c.temporary = maps.Clone(s.temporary)
+	c.checks = maps.Clone(s.checks)
 	c.failures = maps.Clone(s.failures)
 	c.log = make(map[account.LogClass]classLog, len(s.log))
 	for class, l := range s.log {
@@ -317,6 +320,7 @@ func (t *memTx) DeleteUser(_ context.Context, id int64) error {
 	delete(t.s.totp, id)
 	delete(t.s.recovery, id)
 	delete(t.s.temporary, id)
+	delete(t.s.checks, id)
 	return nil
 }
 
@@ -1000,6 +1004,33 @@ func (t *memTx) SetTemporaryPassword(_ context.Context, rec access.TemporaryPass
 
 func (t *memTx) DeleteTemporaryPassword(_ context.Context, userID int64) error {
 	delete(t.s.temporary, userID)
+	return nil
+}
+
+func (t *memTx) ProviderCheckByUserID(_ context.Context, userID int64) (account.ProviderCheck, bool, error) {
+	rec, ok := t.s.checks[userID]
+	return rec, ok, nil
+}
+
+func (t *memTx) SetProviderCheck(_ context.Context, rec account.ProviderCheck) error {
+	t.s.checks[rec.UserID] = rec
+	return nil
+}
+
+func (t *memTx) SilentProviderChecks(_ context.Context, before time.Time) (people int, since time.Time, err error) {
+	for _, rec := range t.s.checks {
+		if rec.SilentSince.IsZero() || rec.SilentSince.After(before) {
+			continue
+		}
+		if people++; since.IsZero() || rec.SilentSince.Before(since) {
+			since = rec.SilentSince
+		}
+	}
+	return people, since, nil
+}
+
+func (t *memTx) DeleteProviderCheck(_ context.Context, userID int64) error {
+	delete(t.s.checks, userID)
 	return nil
 }
 

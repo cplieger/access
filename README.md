@@ -208,7 +208,7 @@ These are left out on purpose. [Non-goals](docs/non-goals.md) gives the reason f
 - Several processes over one store. Every read-check-write decision runs inside one store transaction, but the rate limiter's windows, the pending passkey ceremonies and the pending sign-ins and enrolments live in the process, so run one process per store.
 - Page rendering. The browser client renders nothing.
 - A CSRF token, because every unsafe route refuses a request that does not prove it came from your app's own origin, without needing one.
-- OIDC token refresh, a registry of several providers and back-channel logout.
+- The provider's tokens for your app's own calls, a registry of several providers and back-channel logout.
 - WebAuthn metadata-service verification, attestation conveyance and filtering authenticators by AAGUID.
 - Roles, groups of rights and rights on single objects. A user and a key have a flat list of rights your app names, and `Principal.May` answers for one of them.
 - Encrypting or signing the session cookie, because it holds only a random token.

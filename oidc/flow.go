@@ -314,7 +314,7 @@ func (p *Provider) verifiedPayload(ctx context.Context, tok *oauth2.Token) ([]by
 }
 
 // tokenErrorCodes are RFC 6749 §5.2's error codes.
-var tokenErrorCodes = []string{"invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope"}
+var tokenErrorCodes = []string{codeInvalidRequest, "invalid_client", "invalid_grant", codeUnauthorizedClient, "unsupported_grant_type", codeInvalidScope}
 
 // exchangeError is err, x/oauth2's exchange error, as the status and code
 // access.OIDCExchangeError keeps. err itself is dropped: a RetrieveError
@@ -332,7 +332,7 @@ func exchangeError(err error) *access.OIDCExchangeError {
 	case slices.Contains(tokenErrorCodes, re.ErrorCode):
 		e.Code = re.ErrorCode
 	case re.ErrorCode != "":
-		e.Code = "other"
+		e.Code = codeOther
 	}
 	return e
 }

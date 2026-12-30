@@ -84,7 +84,7 @@ const plainFor = time.Hour
 // have caused: RFC 6749's invalid_scope, or Keycloak's not_allowed. The next one
 // goes without it. A provider can list the scope and not give it to this client.
 func (p *Provider) refusedScope(code string) {
-	if p.cfg.LastingKeys == nil || !p.offline || code != "invalid_scope" && code != "not_allowed" || slices.Contains(p.cfg.Scopes, scopeOffline) {
+	if p.cfg.LastingKeys == nil || !p.offline || code != codeInvalidScope && code != "not_allowed" || slices.Contains(p.cfg.Scopes, scopeOffline) {
 		return
 	}
 	if p.plainUntil.Swap(p.cfg.Now().Add(plainFor).Unix()) == 0 {
@@ -187,52 +187,66 @@ func (p *Provider) ask(ctx context.Context, sealed string, needed []string, keep
 
 // claimsNow reads who the person is now. UserInfo wins, since some providers
 // repeat old groups in the ID token; a claim it does not state is the ID token's,
-// since others state groups there alone. A claim that neither states is an empty
-// one only when the place that stated it at the sign-in has answered.
+// since others state groups there alone.
 func (p *Provider) claimsNow(ctx context.Context, tok *oauth2.Token, k *lastingKey, needed []string) (wiring.OIDCClaims, wiring.OIDCOutcome) {
+	c, m, ok := p.tokenNow(ctx, tok, k)
+	if !ok {
+		return c, wiring.OIDCNoAnswer
+	}
+	var u map[string]jsontext.Value
+	if p.userInfo != "" {
+		if said, members, _, err := p.askUserInfo(ctx, tok, k.Subject); err == nil {
+			u = members
+			c = fromUserInfo(c, &said, u, needed)
+		}
+	}
+	return c, k.judge(&c, m, u, needed)
+}
+
+// tokenNow is what the ID token of tok states, and its members, nil without one,
+// or false for one that is not of k's person.
+func (p *Provider) tokenNow(ctx context.Context, tok *oauth2.Token, k *lastingKey) (c wiring.OIDCClaims, m map[string]jsontext.Value, ok bool) {
 	id := access.OIDCIdentity{Issuer: p.cfg.IssuerURL, Subject: k.Subject}
-	var c wiring.OIDCClaims
-	var m map[string]jsontext.Value
 	if raw, _ := tok.Extra("id_token").(string); raw != "" {
 		payload, err := p.verifiedPayload(ctx, tok)
 		if err != nil {
-			return c, wiring.OIDCNoAnswer
+			return c, nil, false
 		}
 		c, m, err = checkIDToken(payload, &claimRules{now: p.cfg.Now(), issuer: p.cfg.IssuerURL, clientID: p.cfg.ClientID, nonce: k.Nonce, refreshed: true, flow: wiring.OIDCFlow{Intent: wiring.OIDCSignIn}})
 		if err != nil || c.Identity != id {
-			return c, wiring.OIDCNoAnswer
+			return c, nil, false
 		}
 	}
 	c.Identity = id
 	if c.Strings == nil {
 		c.Strings = map[string][]string{}
 	}
-	var u map[string]jsontext.Value
-	if p.userInfo != "" {
-		said, members, _, err := p.askUserInfo(ctx, tok, k.Subject)
-		if err == nil {
-			u = members
-			c = fromUserInfo(c, &said, u, needed)
-		}
-	}
+	return c, m, true
+}
+
+// judge is what c says of k's person, read from the ID token m and UserInfo u, nil
+// for one that did not answer. A claim that neither states is an empty one only
+// when the place that stated it at the sign-in has answered.
+func (k *lastingKey) judge(c *wiring.OIDCClaims, m, u map[string]jsontext.Value, needed []string) wiring.OIDCOutcome {
 	if m == nil && u == nil {
-		return c, wiring.OIDCNoAnswer
+		return wiring.OIDCNoAnswer
 	}
-	silent := func(name string) bool { // the place that stated name at the sign-in said nothing now
+	silent := func(name string) bool {
 		return k.From[name] == inIDToken && m == nil || k.From[name] == atUserInfo && u == nil
 	}
 	for _, name := range needed {
 		if _, has := c.Strings[name]; !has && (silent(name) || elsewhere(m, name)) {
-			return c, wiring.OIDCNoAnswer
+			return wiring.OIDCNoAnswer
 		}
 	}
-	if k.From[theName] != "" && c.Name() == "" {
-		if silent(theName) {
-			return c, wiring.OIDCNoAnswer
-		}
-		return c, wiring.OIDCGone
+	switch {
+	case k.From[theName] == "", c.Name() != "":
+		return wiring.OIDCGood
+	case silent(theName):
+		return wiring.OIDCNoAnswer
+	default:
+		return wiring.OIDCGone
 	}
-	return c, wiring.OIDCGood
 }
 
 // fromUserInfo is c with what UserInfo, said with its members u, states of the
@@ -273,7 +287,7 @@ var refusals = []string{"invalid_grant", "access_denied", "interaction_required"
 var zitadelRefusals = []string{"Errors.User.NotActive", "Errors.OIDCSession.RefreshTokenInvalid"}
 
 // notSetUp are RFC 6749 §5.2's codes for an app that may not ask at all.
-var notSetUp = []string{"invalid_client", "unauthorized_client", "unsupported_grant_type", "invalid_scope"}
+var notSetUp = []string{"invalid_client", codeUnauthorizedClient, "unsupported_grant_type", codeInvalidScope}
 
 // refresh sends k once, with the way to name the client that worked at the
 // sign-in. x/oauth2's own refresh tries two ways, and the first may have used the
@@ -342,13 +356,13 @@ func refusalOf(status int, m map[string]jsontext.Value) (outcome wiring.OIDCOutc
 	described, _ := jsonmember.String(m["error_description"])
 	switch {
 	case status < 400 || status >= 500 || status == http.StatusTooManyRequests:
-	case slices.Contains(refusals, code), code == "invalid_request" && slices.Contains(zitadelRefusals, described):
+	case slices.Contains(refusals, code), code == codeInvalidRequest && slices.Contains(zitadelRefusals, described):
 		outcome = wiring.OIDCRefused
 	case slices.Contains(notSetUp, code):
 		outcome = wiring.OIDCNotSetUp
 	}
 	if code != "" && !slices.Contains(tokenErrorCodes, code) && !slices.Contains(refusals, code) {
-		code = "other"
+		code = codeOther
 	}
 	return outcome, code
 }

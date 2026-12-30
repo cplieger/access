@@ -88,6 +88,28 @@ type User struct {
 	// WaitingApproval marks a registration an admin has not approved yet;
 	// such an account is also not Enabled.
 	WaitingApproval bool `json:"-"`
+	// Away is why the login service no longer lets in a user whom it manages
+	// alone. Their API keys and invitations rest until it does again.
+	Away Away `json:"-"`
+}
+
+// Away is a reason of [User.Away], empty for none.
+type Away string
+
+const (
+	// AwayRefused is a user the login service refuses, or does not know any more.
+	AwayRefused Away = "refused"
+	// AwayNotAdmitted is one the app's own rule on who may come in refuses by
+	// what the login service says of them now, as after they left a group.
+	AwayNotAdmitted Away = "not_admitted"
+	// AwayUnreachable is one of whom the login service has said nothing for a week.
+	AwayUnreachable Away = "unreachable"
+)
+
+// Values returns the reasons in declaration order, the members a wire document
+// lists for an Away. Each call returns a fresh slice.
+func (Away) Values() []string {
+	return []string{string(AwayRefused), string(AwayNotAdmitted), string(AwayUnreachable)}
 }
 
 // Clone returns a deep copy, or nil for a nil u.
@@ -162,6 +184,10 @@ type Session struct {
 	// factors, or came through single sign-on, whose second factor is the
 	// provider's; a rotation keeps it.
 	MultiFactor bool
+	// ViaProvider is whether single sign-on made the session or confirmed it
+	// since, so that it ends when the provider lets its user in no more; a
+	// rotation keeps it, whatever AuthMethod says then.
+	ViaProvider bool
 	// RenewedAt is when the cookie last changed for its age, zero for never
 	// (account.Service.RenewSession). A changed cookie has an addition behind
 	// the token: Renewal is its hash, and PreviousRenewal that of the cookie

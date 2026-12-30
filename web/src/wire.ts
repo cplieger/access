@@ -508,7 +508,16 @@ export interface UserMethodsView {
   readonly rights_from_provider: boolean;
   /** A registration no admin has approved: "Approve" enables the user, "Delete" deletes it. */
   readonly waiting_approval: boolean;
+  /**
+   * Why the login service lets the user in no more: it refused them, the app's rule on who may
+   * come in does, or it has not answered for a week. Their API keys and invitations rest until they
+   * sign in through it again. Absent while they do not rest.
+   */
+  readonly away?: Away;
 }
+/** The reasons of UserMethodsView.away. */
+export const AWAY = ["refused", "not_admitted", "unreachable"] as const;
+export type Away = (typeof AWAY)[number];
 export const parseUserMethodsView: Validator<UserMethodsView> = object({
   password: req(bool),
   passkey_count: req(count),
@@ -517,6 +526,7 @@ export const parseUserMethodsView: Validator<UserMethodsView> = object({
   local_methods_dormant: req(bool),
   rights_from_provider: req(bool),
   waiting_approval: req(bool),
+  away: opt(oneOf(...AWAY)),
 });
 
 /**
@@ -1297,6 +1307,7 @@ export const EVENT_KINDS = [
   { kind: "method_locked", audience: "accounts" },
   { kind: "method_reenabled", audience: "accounts" },
   { kind: "browser_forgotten", audience: "own" },
+  { kind: "provider_withdrew", audience: "own" },
   { kind: "owner_set", audience: "accounts" },
   { kind: "owner_removed", audience: "accounts" },
   { kind: "sso_mode_changed", audience: "accounts" },

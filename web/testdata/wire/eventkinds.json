@@ -120,6 +120,10 @@
     "kind": "browser_forgotten"
   },
   {
+    "audience": "own",
+    "kind": "provider_withdrew"
+  },
+  {
     "audience": "accounts",
     "kind": "owner_set"
   },

@@ -132,12 +132,29 @@ An invite accepted by SSO creates the account the invite names, with the invite'
 
 An account that came through the provider, by provisioning or by an invite accepted there, has no password and no passkey of the app. It is managed at the provider alone:
 
-- **Its person adds neither.** `SetPassword` and `PasskeyRegisterBegin` answer `ErrSSOOnly` (`auth_sso_only`), an authenticator app needs a password first, and `sso_only` of `authMe` is true. So leave these parts out of the account page then. Once they are switched off at the provider, no password and no passkey of the app goes on working. Their sessions and API keys do: disable the account too ([Offboarding](#offboarding-and-deletion)).
+- **Its person adds neither.** `SetPassword` and `PasskeyRegisterBegin` answer `ErrSSOOnly` (`auth_sso_only`), an authenticator app needs a password first, and `sso_only` of `authMe` is true. So leave these parts out of the account page then. Once they are switched off at the provider, no password and no passkey of the app goes on working, and their sessions and API keys stop within an hour of use ([Is somebody still there](#is-somebody-still-there)).
 - **An account that had a password or a passkey before it was linked stays a local one** beside the link, and its person goes on managing both. When they remove the last of them, it is managed at the provider from then on.
 - **An admin's button gives them no password** while the app has a provider: `GiveTemporaryPassword` answers `ErrSSOLinked` (`auth_sso_only`). Whoever has forgotten something gets help at the provider. The command `temporary-password` on the server opens such an account ([Commands on the server](server-commands.md)). The person then sets a password or a passkey and keeps the link, and switching them off at the provider no longer keeps them out.
 - **When the provider goes,** nobody who was managed there has a way in. Once it is out of your app, an admin gives each of them a temporary password. `LockedOut` of `Service.RulesImpact` counts them before.
 
 An owner is never managed: they keep a password ([Break-glass sign-in](#break-glass-sign-in)). To make somebody an owner who is, give them a temporary password on the server first.
+
+### Is somebody still there
+
+With `oidc.Config.LastingKeys` set, access asks the provider whether a person is still there, as soon as they use the app and the last answer is an hour old. A request, an API key, an open stream and a reported use (`KeepAlive`) count as use. No clock runs for people who are away. The first request waits for the answer, five seconds at most, and everybody else goes on.
+
+- **The provider lets them in no more.** They were switched off or deleted there, or `Rules.OIDCAdmission` no longer admits them, for example because they left a group. Every sign-in that came through the provider ends. An account that is [managed there](#accounts-managed-at-the-provider) loses all its sign-ins, and its API keys and open invitations rest. They work again after the next sign-in through the provider, and nothing has to be made anew. An account with a password or a passkey of the app keeps the sign-ins, the API keys and the invitations of its own.
+- **The provider gives no answer.** Nobody notices at first, and it is asked again after five minutes. After a week without an answer the same happens as after a no, until they sign in again.
+- **The provider cannot be asked about somebody.** It gave no lasting key, the key ran out, or the app does not set `LastingKeys`. Then a sign-in through the provider ends after 24 hours, and the next one usually takes one click. The API keys of a managed account go on for a week, or on and on in an app without `LastingKeys`.
+- **Your rules name no claim that admits people.** Many providers say yes about somebody from whom only this app was taken. So a sign-in ends after 24 hours in that case too. Name a claim in `Rules.OIDCAdmission` to spare people that.
+
+An owner is never asked about. Each answer also gives the rights of `Rules.Provisioning.SyncRights` again.
+
+For your pages:
+
+- `away` of a listed user (`UserMethodsView`, `account.ListedUser.Away`) is why their API keys rest: `refused`, `not_admitted` or `unreachable`.
+- The [security log](security-log.md#what-is-logged) has a `provider_withdrew` entry, with the same three words as its `Detail`. The audit reason of a refused API key is `provider_withdrew`.
+- `accesswire.Conditions` answers two conditions for the status an admin sees. `login_service_silent` begins after three days without an answer and says when the first people are signed out. `login_service_not_asked` means that the provider does not let the app ask ([What the provider needs](oidc.md#what-the-provider-needs-to-be-asked)). Outside httpwire, `Service.ProviderSilence` has the same facts.
 
 ## Invites
 
