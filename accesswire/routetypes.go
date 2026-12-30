@@ -111,6 +111,10 @@ type PasskeySignals struct {
 	AllAcceptedCredentials PasskeySignalAccepted `json:"allAcceptedCredentials"`
 }
 
+// ForeignNames names the standard whose names the members have, for the
+// generator of an app, which refuses every other name that is not ours.
+func (PasskeySignals) ForeignNames() string { return "WebAuthn Level 3, section 5.1.10" }
+
 // PasskeySignalUser are the names a passkey shows.
 type PasskeySignalUser struct {
 	RPID        string `json:"rpId"`
@@ -119,12 +123,18 @@ type PasskeySignalUser struct {
 	DisplayName string `json:"displayName"`
 }
 
+// ForeignNames: see [PasskeySignals.ForeignNames].
+func (PasskeySignalUser) ForeignNames() string { return "WebAuthn Level 3, section 5.1.10" }
+
 // PasskeySignalAccepted are the passkeys the app still takes.
 type PasskeySignalAccepted struct {
 	RPID                     string   `json:"rpId"`
 	UserID                   string   `json:"userId"`
 	AllAcceptedCredentialIDs []string `json:"allAcceptedCredentialIds"`
 }
+
+// ForeignNames: see [PasskeySignals.ForeignNames].
+func (PasskeySignalAccepted) ForeignNames() string { return "WebAuthn Level 3, section 5.1.10" }
 
 // responses is the description of each answer whose Go type says nothing of
 // its members.
