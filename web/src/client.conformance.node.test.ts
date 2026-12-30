@@ -105,7 +105,9 @@ describe("peer objects through the client", () => {
       ? "session"
       : route.startsWith("authPasskey")
         ? "passkey"
-        : "key";
+        : route.startsWith("authBrowser")
+          ? "browser"
+          : "key";
 
   it("has a client call for every peer case", () => {
     expect(cases.peers.map((c) => c.route).sort()).toEqual(Object.keys(calls).sort());
