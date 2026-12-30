@@ -4,6 +4,10 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## The first setup can say that a backup is back
+
+Nothing breaks. `restored` of `state()` is true while the accounts come from a backup and nobody has set the app up since. Say on the setup page that the backup is back, and ask for the address the person had ([Local clients](configuration.md#local-clients)).
+
 ## Whoever came through the provider is managed there
 
 1. **On the account page leave out the password, the passkeys and the authenticator app where `sso_only` of `me()` is true.** It is true now for an account too that is linked and has no password and no passkey of the app. Adding one is refused with `auth_sso_only` ([Accounts managed at the provider](identity.md#accounts-managed-at-the-provider)). Before, such a person could make a password for themselves, and it went on working after you had switched them off at the provider.

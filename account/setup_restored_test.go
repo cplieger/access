@@ -54,8 +54,8 @@ func TestSetupOfARestoredApp(t *testing.T) {
 				r.Registration, r.RegistrationRights = account.RegistrationOpen, []string{"read"}
 			})})
 			st, err := f.svc.State(t.Context(), localClient)
-			if err != nil || !st.SetupRequired {
-				t.Fatalf("State of a restored app = %+v, %v; want setup required", st, err)
+			if err != nil || !st.SetupRequired || !st.Restored {
+				t.Fatalf("State of a restored app = %+v, %v; want setup required and the backup said", st, err)
 			}
 			if _, err := f.svc.RegisterPassword(t.Context(), localClient, account.Registration{Username: "eve@home", Password: access.NewSecret(goodPassword)}); !errors.Is(err, account.ErrRegistrationClosed) {
 				t.Errorf("a sign-up before the owner = %v, want ErrRegistrationClosed", err)
@@ -73,6 +73,9 @@ func TestSetupOfARestoredApp(t *testing.T) {
 			in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, set))
 			if err != nil {
 				t.Fatalf("SetupWithPassword: %v", err)
+			}
+			if st, stErr := f.svc.State(t.Context(), localClient); stErr != nil || st.Restored {
+				t.Errorf("State after the setup = %+v, %v; want nothing said of the backup any more", st, stErr)
 			}
 			owner := storedUser(t, mem, in.User.ID)
 			if !owner.Owner || !owner.Enabled || owner.WaitingApproval || !owner.OIDC.IsZero() || owner.DisplayName != "" {
@@ -120,8 +123,8 @@ func TestSetupOfARestoredAppWithNobody(t *testing.T) {
 	fs := newFaultStore()
 	fs.mem = mem
 	f := newFixture(t, options{store: fs, rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = tokenless })})
-	if st, err := f.svc.State(t.Context(), localClient); err != nil || !st.SetupRequired || !st.SetupTokenRequired {
-		t.Errorf("State = %+v, %v; want a setup that needs the token", st, err)
+	if st, err := f.svc.State(t.Context(), localClient); err != nil || !st.SetupRequired || !st.SetupTokenRequired || !st.Restored {
+		t.Errorf("State = %+v, %v; want a setup that needs the token and says that a backup is back", st, err)
 	}
 	if _, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "eve@home", Password: access.NewSecret(goodPassword)}); !errors.Is(err, account.ErrSetupTokenRequired) {
 		t.Errorf("setup with no token = %v, want ErrSetupTokenRequired", err)
