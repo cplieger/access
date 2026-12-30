@@ -36,7 +36,7 @@ func (w *ownLogWorld) entry(u *access.User, kind account.EventKind, actor accoun
 	w.t.Helper()
 	e := account.LogEntry{
 		At: time.Now(), IP: netip.MustParseAddr("192.0.2.77"), Class: account.LogClassChange,
-		ActorLabel: "the actor's laptop", ActorUserAgent: "the actor's browser", ActorKeySuffix: "wxyz", Detail: "the actor's words",
+		ActorLabel: "the actor's laptop", ActorUserAgent: "the actor's browser", ActorKeySuffix: "wxyz", ActorUsername: "the actor's name", Detail: "the actor's words",
 		Event: account.Event{At: time.Now(), Kind: kind, UserID: u.ID, Actor: actor, Added: []string{"read"}, KeyID: 9},
 	}
 	if err := accesstest.Direct(w.p.mem).AppendLog(w.t.Context(), &e); err != nil {
@@ -76,7 +76,7 @@ func TestActivityTellsOnesOwnAndNoMore(t *testing.T) {
 	for name, tc := range map[string]struct {
 		actor func(w *ownLogWorld) account.EventActor
 		by    account.ActivityBy
-		told  bool // the actor's address, label, agent, key and words
+		told  bool // the actor's address, name, label, agent, key and words
 	}{
 		"oneself":                {func(w *ownLogWorld) account.EventActor { return account.EventActor{UserID: w.alice.ID, SessionID: "s"} }, account.BySelf, true},
 		"a_key_of_ones_own":      {func(w *ownLogWorld) account.EventActor { return account.EventActor{UserID: w.alice.ID, KeyID: 4} }, account.ByKey, true},
@@ -100,7 +100,7 @@ func TestActivityTellsOnesOwnAndNoMore(t *testing.T) {
 				t.Errorf("the change reads %+v, want what it was", e.Event)
 			}
 			for what, there := range map[string]bool{
-				"address": e.IP.IsValid(), "label": e.ActorLabel != "", "user agent": e.ActorUserAgent != "", "key": e.ActorKeySuffix != "", "words": e.Detail != "",
+				"address": e.IP.IsValid(), "name": e.ActorUsername != "", "label": e.ActorLabel != "", "user agent": e.ActorUserAgent != "", "key": e.ActorKeySuffix != "", "words": e.Detail != "",
 			} {
 				if there != tc.told {
 					t.Errorf("the actor's %s is told: %t, want %t", what, there, tc.told)
