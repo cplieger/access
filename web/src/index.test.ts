@@ -13,6 +13,7 @@ import type {
   AuthCode,
   AuthReason,
   CeremonyOptions,
+  BrowserView,
   CeremonyResponse,
   CurrentSessionView,
   DOMExceptionName,
@@ -116,6 +117,7 @@ type Surface = [
   AuthCode,
   AuthReason,
   CeremonyOptions,
+  BrowserView,
   CeremonyResponse,
   CurrentSessionView,
   DOMExceptionName,
@@ -246,6 +248,7 @@ const helpers = [
 // One validator per response type; request types are checked by the tests alone.
 const validators = [
   "parseAccountView",
+  "parseBrowserView",
   "parseCeremonyResponse",
   "parseCreationCeremonyResponse",
   "parseCredentialSetResponse",

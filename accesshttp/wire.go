@@ -742,6 +742,20 @@ type SessionView struct {
 	Method           access.Method `json:"method"`
 	Current          bool          `json:"current"`
 	TrustedDevice    bool          `json:"trusted_device"`
+	// BrowserID is the browser it was signed in on, absent for none. No
+	// BrowserView has it once the account knows that browser no more.
+	BrowserID string `json:"browser_id,omitempty"`
+}
+
+// BrowserView is one browser the account knows, never its cookie's hash.
+type BrowserView struct {
+	FirstUsed time.Time `json:"first_used"`
+	// LastUsed is the last completed sign-in or step-up on it.
+	LastUsed  time.Time `json:"last_used"`
+	ID        string    `json:"id"`
+	UserAgent string    `json:"user_agent,omitempty"`
+	SignedIn  bool      `json:"signed_in"`
+	Current   bool      `json:"current"`
 }
 
 // KeyView is one API key, never its secret or hash.
@@ -984,7 +998,12 @@ func sessionView(s *access.Session, t access.SessionTimeouts, current string) Se
 		ID: s.ID, Label: s.Label, UserAgent: s.UserAgent, LastIP: s.LastIP, Method: s.AuthMethod,
 		CreatedAt: s.CreatedAt, LastActivity: s.LastActivity, AuthTime: s.AuthTime, StepUpTime: s.StepUpTime,
 		IdleDeadline: idle, AbsoluteDeadline: absolute, Current: s.ID == current, TrustedDevice: s.TrustedDevice,
+		BrowserID: s.BrowserID,
 	}
+}
+
+func browserView(b *account.ListedBrowser) BrowserView {
+	return BrowserView{ID: b.ID, UserAgent: b.UserAgent, FirstUsed: b.FirstUsed, LastUsed: b.LastUsed, SignedIn: b.SignedIn, Current: b.Current}
 }
 
 // keyView is k at now without its hashes, counting its rights that count;

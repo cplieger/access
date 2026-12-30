@@ -314,6 +314,18 @@ func (s stubAccount) RevokeOtherSessions(ctx context.Context, p access.Principal
 	return stubbedErr(s, "RevokeOtherSessions", func() error { return s.accountAPI.RevokeOtherSessions(ctx, p) })
 }
 
+func (s stubAccount) Browsers(ctx context.Context, p access.Principal) ([]account.ListedBrowser, error) {
+	return stubbed(s, "Browsers", func() ([]account.ListedBrowser, error) { return s.accountAPI.Browsers(ctx, p) })
+}
+
+func (s stubAccount) ForgetBrowser(ctx context.Context, p access.Principal, id string) (bool, error) {
+	return stubbed(s, "ForgetBrowser", func() (bool, error) { return s.accountAPI.ForgetBrowser(ctx, p, id) })
+}
+
+func (s stubAccount) ForgetOtherBrowsers(ctx context.Context, p access.Principal) error {
+	return stubbedErr(s, "ForgetOtherBrowsers", func() error { return s.accountAPI.ForgetOtherBrowsers(ctx, p) })
+}
+
 func (s stubAccount) APIKeys(ctx context.Context, p access.Principal) ([]access.Key, error) {
 	return stubbed(s, "APIKeys", func() ([]access.Key, error) { return s.accountAPI.APIKeys(ctx, p) })
 }

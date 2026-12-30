@@ -79,6 +79,9 @@ var wantClasses = map[string]struct {
 	"authSessionRevoke":             {class: ClassSession},
 	"authSessionRenew":              {class: ClassSession},
 	"authSessionsRevokeOthers":      {class: ClassRecentAuth},
+	"authBrowsers":                  {class: ClassSession},
+	"authBrowserForget":             {class: ClassSession},
+	"authBrowsersForgetOthers":      {class: ClassRecentAuth},
 	"authKeys":                      {class: ClassKeyRight, right: access.RightAPIKeys},
 	"authKeySelf":                   {class: ClassKey},
 	"authKeyCreate":                 {class: ClassRecentOrKeyRight, right: access.RightAPIKeys},
@@ -190,7 +193,7 @@ func TestCodesOrder(t *testing.T) {
 			}
 		}
 	}
-	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authKeyRevoke", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authAdminInviteRevoke", "authOIDCCallback"}
+	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authBrowserForget", "authKeyRevoke", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authAdminInviteRevoke", "authOIDCCallback"}
 	for _, name := range noBody {
 		d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"})
 		if slices.Contains(d.Codes, access.CodeBodyTooLarge) {
@@ -349,7 +352,7 @@ func TestRoutePathParams(t *testing.T) {
 	}
 	byCollection := map[string]reflect.Type{
 		"users": idType(UserView{}), "passkeys": idType(PasskeyView{}), "apikeys": idType(KeyView{}),
-		"sessions": idType(SessionView{}), "invites": idType(TokenView{}),
+		"sessions": idType(SessionView{}), "browsers": idType(BrowserView{}), "invites": idType(TokenView{}),
 	}
 	for i := range specs {
 		s := &specs[i]

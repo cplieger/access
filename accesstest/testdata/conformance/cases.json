@@ -1682,6 +1682,96 @@
     },
     {
       "policy": "single_owner",
+      "route": "authBrowsers",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authBrowsers",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authBrowsers",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authBrowsers",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authBrowsers",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authBrowserForget",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authBrowserForget",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authBrowserForget",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authBrowserForget",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authBrowserForget",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authBrowsersForgetOthers",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authBrowsersForgetOthers",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authBrowsersForgetOthers",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authBrowsersForgetOthers",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authBrowsersForgetOthers",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
       "route": "authKeys",
       "presented": "anonymous",
       "code": "auth_required"
@@ -4167,6 +4257,96 @@
     {
       "policy": "multi_user",
       "route": "authSessionsRevokeOthers",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authBrowsers",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authBrowsers",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authBrowsers",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authBrowsers",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authBrowsers",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authBrowserForget",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authBrowserForget",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authBrowserForget",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authBrowserForget",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authBrowserForget",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authBrowsersForgetOthers",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authBrowsersForgetOthers",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authBrowsersForgetOthers",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authBrowsersForgetOthers",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authBrowsersForgetOthers",
       "presented": "bypass",
       "code": "person_required"
     },
@@ -4990,6 +5170,11 @@
     {
       "policy": "multi_user",
       "route": "authSessionRevoke",
+      "code": "not_found"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authBrowserForget",
       "code": "not_found"
     },
     {

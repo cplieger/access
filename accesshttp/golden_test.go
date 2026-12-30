@@ -229,8 +229,9 @@ func fixtures() []fixture {
 		}}},
 		{name: "SessionView", value: SessionView{
 			ID: "s1", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", Method: access.MethodPassword, Current: true,
-			CreatedAt: goldenTime, LastActivity: goldenTime, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenLater, AbsoluteDeadline: goldenLater, TrustedDevice: true,
+			CreatedAt: goldenTime, LastActivity: goldenTime, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenLater, AbsoluteDeadline: goldenLater, TrustedDevice: true, BrowserID: "b1",
 		}},
+		{name: "BrowserView", value: BrowserView{ID: "b1", UserAgent: "Firefox", FirstUsed: goldenTime, LastUsed: goldenLater, SignedIn: true, Current: true}},
 		{name: "KeyView", value: goldenKey()},
 		{name: "KeyCreatedResponse", value: KeyCreatedResponse{Key: "fixture-api-key", Details: goldenKey()}},
 		{name: "Right", value: account.Right{Name: "commands", Label: "Run commands", Allows: "Run commands on this computer.", Warning: true}},

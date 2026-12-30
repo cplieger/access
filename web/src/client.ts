@@ -8,6 +8,7 @@ import type {
 } from "./transport.js";
 import {
   list,
+  parseBrowserView,
   parseCreationCeremonyResponse,
   parseRequestCeremonyResponse,
   parseKeyCreatedResponse,
@@ -43,6 +44,7 @@ import {
 import type {
   AssertionJSON,
   AttestationJSON,
+  BrowserView,
   CeremonyResponse,
   InviteAcceptRequest,
   InviteRequest,
@@ -307,6 +309,12 @@ export interface AuthClient {
    */
   renewSession(): Promise<Settled<SessionRenewedResponse>>;
   revokeOtherSessions(): Promise<Settled<void>>;
+  /** The browsers the account knows; with sessions() by browser_id, one list of both. */
+  browsers(): Promise<Settled<readonly BrowserView[]>>;
+  /** Also ends the sessions on it, this one included. */
+  forgetBrowser(id: string): Promise<Settled<void>>;
+  /** revokeOtherSessions() that also forgets every browser but this one. */
+  forgetOtherBrowsers(): Promise<Settled<void>>;
   /** A session or a key with the right api_keys; renameKey and revokeKey admit the same, and a key may revoke itself. */
   keys(): Promise<Settled<readonly KeyView[]>>;
   /**
@@ -639,6 +647,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   };
   const passkeyList = list(parsePasskeyView);
   const sessionList = list(parseSessionView);
+  const browserList = list(parseBrowserView);
   const keyList = list(parseKeyView);
   const rightList = list(parseRight);
   const userList = list(parseUserView);
@@ -769,6 +778,9 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     revokeSession: (id) => withSegment(id, (seg) => empty("DELETE", p(`/sessions/${seg}`))),
     renewSession: () => renewSession(),
     revokeOtherSessions: () => empty("POST", p("/sessions/revoke-others")),
+    browsers: () => json("GET", p("/browsers"), browserList),
+    forgetBrowser: (id) => withSegment(id, (seg) => empty("DELETE", p(`/browsers/${seg}`))),
+    forgetOtherBrowsers: () => empty("POST", p("/browsers/forget-others")),
     keys: () => json("GET", p("/apikeys"), keyList),
     createKey: (r) => json("POST", p("/apikeys"), parseKeyCreatedResponse, { body: r }),
     renameKey: (id, r) => empty("POST", p(`/apikeys/${String(id)}/rename`), r),

@@ -168,13 +168,15 @@ func TestViewsCarryEveryField(t *testing.T) {
 	}
 	session := access.Session{
 		ID: "sess", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", AuthMethod: access.MethodPasskey,
-		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4), AbsoluteCap: 10 * time.Hour, TrustedDevice: true,
+		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4), AbsoluteCap: 10 * time.Hour, TrustedDevice: true, BrowserID: "b1",
 	}
 	timeouts := access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 4 * time.Hour}
 	wantSession := SessionView{
 		ID: "sess", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", Method: access.MethodPasskey,
-		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4), IdleDeadline: at(6), AbsoluteDeadline: at(11), Current: true, TrustedDevice: true,
+		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4), IdleDeadline: at(6), AbsoluteDeadline: at(11), Current: true, TrustedDevice: true, BrowserID: "b1",
 	}
+	browser := account.ListedBrowser{Browser: access.Browser{ID: "b1", UserID: 7, UserAgent: "Firefox", FirstUsed: at(1), LastUsed: at(2)}, SignedIn: true, Current: true}
+	wantBrowser := BrowserView{ID: "b1", UserAgent: "Firefox", FirstUsed: at(1), LastUsed: at(2), SignedIn: true, Current: true}
 	state := account.State{
 		SetupRequired: true, SetupTokenRequired: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
 		HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSOIDC}, SSO: account.SSOOnly, TOTP: true,
@@ -245,6 +247,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 		{name: "ListedUserView", got: listedUserView(appRights, &listed, 7), want: wantListed},
 		{name: "PasskeyView", got: passkeyView(&passkey), want: wantPasskey},
 		{name: "SessionView", got: sessionView(&session, timeouts, "sess"), want: wantSession},
+		{name: "BrowserView", got: browserView(&browser), want: wantBrowser},
 		{name: "KeyView", got: keyView(&key, []string{"read"}, "alice@home", at(3)), want: wantKey},
 		{name: "RotatedKeyView", got: keyView(&rotated, []string{"read"}, "alice@home", at(3)), want: wantRotated},
 		{name: "TokenView", got: tokenView(&token), want: wantToken},

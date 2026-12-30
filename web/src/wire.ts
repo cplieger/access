@@ -1071,6 +1071,11 @@ export interface SessionView {
   readonly current: boolean;
   /** The person ticked "This is a trusted device" at the sign-in. */
   readonly trusted_device: boolean;
+  /**
+   * The browser it was signed in on. browsers() has none with this id once the account knows that
+   * browser no more.
+   */
+  readonly browser_id?: string;
 }
 export const parseSessionView: Validator<SessionView> = object({
   id: req(str),
@@ -1086,6 +1091,26 @@ export const parseSessionView: Validator<SessionView> = object({
   absolute_deadline: opt(time),
   current: req(bool),
   trusted_device: req(bool),
+  browser_id: opt(str),
+});
+
+/** A browser the account knows, since its person has signed in on it. */
+export interface BrowserView {
+  readonly id: string;
+  readonly user_agent?: string;
+  readonly first_used: string;
+  /** The last completed sign-in or step-up on it. */
+  readonly last_used: string;
+  readonly signed_in: boolean;
+  readonly current: boolean;
+}
+export const parseBrowserView: Validator<BrowserView> = object({
+  id: req(str),
+  user_agent: opt(str),
+  first_used: req(time),
+  last_used: req(time),
+  signed_in: req(bool),
+  current: req(bool),
 });
 
 /**
@@ -1359,6 +1384,9 @@ export const AUDIT_KINDS = [
   "authSessionRevoke.failure",
   "authSessionRenew.failure",
   "authSessionsRevokeOthers.failure",
+  "authBrowsers.failure",
+  "authBrowserForget.failure",
+  "authBrowsersForgetOthers.failure",
   "authKeys.failure",
   "authKeyCreate.failure",
   "authKeySelf.failure",

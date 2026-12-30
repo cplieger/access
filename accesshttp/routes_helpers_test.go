@@ -366,6 +366,16 @@ func (v vanishing) RevokeOtherSessions(ctx context.Context, p access.Principal) 
 	return v.accountAPI.RevokeOtherSessions(ctx, p)
 }
 
+func (v vanishing) ForgetBrowser(ctx context.Context, p access.Principal, id string) (bool, error) {
+	v.drop(ctx, p)
+	return v.accountAPI.ForgetBrowser(ctx, p, id)
+}
+
+func (v vanishing) ForgetOtherBrowsers(ctx context.Context, p access.Principal) error {
+	v.drop(ctx, p)
+	return v.accountAPI.ForgetOtherBrowsers(ctx, p)
+}
+
 func (v vanishing) RenameAPIKey(ctx context.Context, p access.Principal, id int64, label string) error {
 	v.drop(ctx, p)
 	return v.accountAPI.RenameAPIKey(ctx, p, id, label)

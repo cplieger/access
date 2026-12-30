@@ -77,6 +77,7 @@ type ParamType string
 const (
 	ParamInteger   ParamType = "integer"    // a decimal int64
 	ParamSessionID ParamType = "session_id" // a session's 32 lowercase hex characters
+	ParamBrowserID ParamType = "browser_id" // a browser's 32 lowercase hex characters
 	ParamInviteID  ParamType = "invite_id"  // an invite's 32 lowercase hex characters
 )
 
@@ -175,6 +176,7 @@ const (
 	pathNone pathID = iota
 	pathInt
 	pathSession
+	pathBrowser
 	pathInvite
 )
 
@@ -183,6 +185,8 @@ func (p pathID) paramType() ParamType {
 	switch p {
 	case pathSession:
 		return ParamSessionID
+	case pathBrowser:
+		return ParamBrowserID
 	case pathInvite:
 		return ParamInviteID
 	default:
@@ -361,6 +365,9 @@ var specs = []routeSpec{
 	{name: "authSessionRevoke", method: http.MethodDelete, path: "/sessions/{id}", doc: "Ends one of the account's sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathSession, setsSession: true, op: "RevokeSession", serve: serveSessionRevoke, resend: ResendConverging},
 	{name: "authSessionRenew", method: http.MethodPost, path: "/session/renew", doc: "Gives the current session another cookie once its own is an hour old, when the page of somebody using it asks.", success: http.StatusOK, class: ClassSession, response: typeOf[SessionRenewedResponse](), setsSession: true, op: "RenewSession", serve: serveSessionRenew, resend: ResendRotatesSession},
 	{name: "authSessionsRevokeOthers", method: http.MethodPost, path: "/sessions/revoke-others", doc: "Ends every session of the account but the current one.", success: http.StatusNoContent, class: ClassRecentAuth, op: "RevokeOtherSessions", serve: serveSessionsRevokeOthers, resend: ResendConverging},
+	{name: "authBrowsers", method: http.MethodGet, path: "/browsers", doc: "Lists the browsers the account knows, since the person has signed in on them.", success: http.StatusOK, class: ClassSession, response: typeOf[BrowserView](), array: true, op: "Browsers", serve: serveBrowsers},
+	{name: "authBrowserForget", method: http.MethodDelete, path: "/browsers/{id}", doc: "Forgets one of the account's browsers and ends its sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathBrowser, setsSession: true, op: "ForgetBrowser", serve: serveBrowserForget, resend: ResendConverging},
+	{name: "authBrowsersForgetOthers", method: http.MethodPost, path: "/browsers/forget-others", doc: "Ends every session of the account but the current one, and forgets every browser but its own.", success: http.StatusNoContent, class: ClassRecentAuth, op: "ForgetOtherBrowsers", serve: serveBrowsersForgetOthers, resend: ResendConverging},
 	{name: "authKeys", method: http.MethodGet, path: "/apikeys", doc: "Lists the account's API keys, which a person needs no permission for and an API key needs api_keys for.", success: http.StatusOK, class: ClassKeyRight, right: access.RightAPIKeys, response: typeOf[KeyView](), array: true, op: "APIKeys", serve: serveKeys},
 	{name: "authKeyCreate", method: http.MethodPost, path: "/apikeys", doc: "Creates an API key and answers its secret once.", success: http.StatusCreated, class: ClassRecentOrKeyRight, right: access.RightAPIKeys, request: typeOf[NewKeyRequest](), response: typeOf[KeyCreatedResponse](), setsSession: true, op: "CreateAPIKey", fullSignIn: true, serve: serveKeyCreate, resend: ResendConverging},
 	{name: "authKeySelf", method: http.MethodGet, path: "/apikeys/self", doc: "Answers the API key the request came with: what it may do and when it ends.", success: http.StatusOK, class: ClassKey, response: typeOf[KeyView](), op: "KeySelf", serve: serveKeySelf},
@@ -602,6 +609,11 @@ var opAnswers = map[string]answers{
 	"RenewSession": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone),
 	"RevokeOtherSessions": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
+		with(access.CodeSessionExpired, ReasonSessionGone),
+	"Browsers": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable),
+	"ForgetBrowser": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
+		with(access.CodeSessionExpired, ReasonSessionGone),
+	"ForgetOtherBrowsers": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone),
 	"APIKeys": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),

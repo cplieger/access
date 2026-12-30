@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -638,6 +639,79 @@ func TestRouteAuthSessionsRevokeOthers(t *testing.T) {
 			t.Error("want the other session ended and the caller's kept")
 		}
 	})
+}
+
+// browserIDOf is the browser the session of cookie was signed in on.
+func (e *env) browserIDOf(t testing.TB, cookie *http.Cookie) string {
+	t.Helper()
+	sess, found, err := e.mem.SessionByHash(t.Context(), access.SessionHash(cookie.Value))
+	if err != nil || !found || sess.BrowserID == "" {
+		t.Fatalf("SessionByHash = %+v, %t, %v; want a session of a browser", sess, found, err)
+	}
+	return sess.BrowserID
+}
+
+func TestRouteAuthBrowsers(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	cookie := e.aliceSession(t)
+	other := e.sessionCookie(t, "alice@home")
+	here, there := e.browserIDOf(t, cookie), e.browserIDOf(t, other)
+	views := decoded[[]BrowserView](t, e, do(e.route(t, "authBrowsers"), e.post(t, "authBrowsers", "", cookie)), http.StatusOK)
+	got := map[string]bool{}
+	for _, v := range views {
+		if !v.SignedIn || v.FirstUsed.IsZero() || v.LastUsed.IsZero() {
+			t.Errorf("browser %+v, want it signed in, with both times", v)
+		}
+		got[v.ID] = v.Current
+	}
+	if want := map[string]bool{here: true, there: false}; !maps.Equal(got, want) {
+		t.Errorf("browsers and which is the current one = %v, want %v", got, want)
+	}
+	for _, v := range decoded[[]SessionView](t, e, do(e.route(t, "authSessions"), e.post(t, "authSessions", "", cookie)), http.StatusOK) {
+		if v.Current != (v.BrowserID == here) || !v.Current && v.BrowserID != there {
+			t.Errorf("session %+v, want the ID of the browser it is on", v)
+		}
+	}
+}
+
+func TestRouteAuthBrowserForget(t *testing.T) {
+	t.Run("other@home", func(t *testing.T) {
+		e := newEnv(t, envOptions{})
+		cookie := e.aliceSession(t)
+		other := e.sessionCookie(t, "alice@home")
+		w := do(e.route(t, "authBrowserForget"), e.at(t, "authBrowserForget", e.browserIDOf(t, other), "", cookie))
+		e.requireStatus(t, w, http.StatusNoContent)
+		if len(w.Result().Cookies()) != 0 || e.authenticates(t, other) || !e.authenticates(t, cookie) {
+			t.Errorf("cookies %v; want none set, the other browser signed out and the caller's kept", w.Result().Cookies())
+		}
+	})
+	t.Run("own@home", func(t *testing.T) {
+		e := newEnv(t, envOptions{})
+		cookie := e.aliceSession(t)
+		w := do(e.route(t, "authBrowserForget"), e.at(t, "authBrowserForget", e.browserIDOf(t, cookie), "", cookie))
+		e.requireStatus(t, w, http.StatusNoContent)
+		_, deviceName := e.names()
+		if c := cookieNamed(w, deviceName); c == nil || c.Value != "" || c.MaxAge >= 0 {
+			t.Errorf("device cookie %+v, want it cleared", c)
+		}
+		e.requireCleared(t, w)
+		if e.authenticates(t, cookie) {
+			t.Error("the forgotten browser's session still authenticates")
+		}
+	})
+}
+
+func TestRouteAuthBrowsersForgetOthers(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	cookie := e.aliceSession(t)
+	other := e.sessionCookie(t, "alice@home")
+	e.requireStatus(t, do(e.route(t, "authBrowsersForgetOthers"), e.post(t, "authBrowsersForgetOthers", "", cookie)), http.StatusNoContent)
+	if e.authenticates(t, other) || !e.authenticates(t, cookie) {
+		t.Error("want the other session ended and the caller's kept")
+	}
+	if views := decoded[[]BrowserView](t, e, do(e.route(t, "authBrowsers"), e.post(t, "authBrowsers", "", cookie)), http.StatusOK); len(views) != 1 || !views[0].Current {
+		t.Errorf("browsers %+v, want the caller's alone", views)
+	}
 }
 
 // mintKey mints a key for name out of band.

@@ -1,0 +1,154 @@
+package account
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/cplieger/access"
+)
+
+// ListedBrowser is a browser its user's account knows.
+type ListedBrowser struct {
+	access.Browser
+	// SignedIn reports a live session on it, and Current that the asking one
+	// is among them.
+	SignedIn, Current bool
+}
+
+// Browsers returns the browsers p's account knows, the one signed in on last
+// first. p must be a full session (ErrSessionRequired). A session whose
+// BrowserID is none of theirs is signed in on a browser the account knows no
+// more.
+func (s *Service) Browsers(ctx context.Context, p access.Principal) ([]ListedBrowser, error) {
+	if _, err := s.beginOver(p.Secure); err != nil {
+		return nil, err
+	}
+	if _, err := requireSession(p); err != nil {
+		return nil, err
+	}
+	type own struct {
+		browsers []access.Browser
+		sessions []access.Session
+	}
+	all, err := read(ctx, s, func(tx Tx) (o own, err error) {
+		if o.browsers, err = tx.BrowsersByUserID(ctx, p.User.ID); err == nil {
+			o.sessions, err = tx.SessionsByUserID(ctx, p.User.ID)
+		}
+		return o, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	list, sessions := make([]ListedBrowser, 0, len(all.browsers)), s.live(all.sessions)
+	for i := range all.browsers {
+		b := ListedBrowser{Browser: all.browsers[i]}
+		if !b.Known(s.now()) {
+			continue
+		}
+		for j := range sessions {
+			if sessions[j].BrowserID == b.ID {
+				b.SignedIn, b.Current = true, b.Current || sessions[j].ID == p.SessionID
+			}
+		}
+		list = append(list, b)
+	}
+	slices.SortFunc(list, func(a, b ListedBrowser) int {
+		return cmp.Or(b.LastUsed.Compare(a.LastUsed), strings.Compare(a.ID, b.ID))
+	})
+	return list, nil
+}
+
+// ForgetBrowser ends the browser whose ID is id for p's account, and every
+// session signed in on it, p's own included, which own reports. The next
+// sign-in there is a new browser's. One the account knows no more still ends
+// its sessions. Its EventBrowserForgotten names those. A browser of another
+// user, or none, is ErrNotFound, and a p no longer live ErrSessionGone.
+func (s *Service) ForgetBrowser(ctx context.Context, p access.Principal, id string) (own bool, err error) {
+	if _, err := s.beginOver(p.Secure); err != nil {
+		return false, err
+	}
+	if _, err := requireSession(p); err != nil {
+		return false, err
+	}
+	if id == "" { // a session of no browser has none
+		return false, ErrNotFound
+	}
+	ref := access.BrowserRef{ID: id, UserID: p.User.ID}
+	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
+		own = false
+		_, found, err := tx.BrowserByID(ctx, ref)
+		if err != nil {
+			return err
+		}
+		if found {
+			if err := tx.DeleteBrowser(ctx, ref); err != nil {
+				return err
+			}
+		}
+		ended, err := endSessionsOn(ctx, tx, ref)
+		if err != nil {
+			return err
+		}
+		if !found && len(ended) == 0 {
+			return refuse(ErrNotFound)
+		}
+		j.add(Event{Kind: EventBrowserForgotten, At: s.now(), UserID: ref.UserID, SessionIDs: ended, Actor: eventActor(As(p))})
+		if own = slices.Contains(ended, p.SessionID); own { // as a sign-out: whoever leaves takes nothing back
+			return nil
+		}
+		return endOwnGrantsIn(ctx, tx, ref.UserID)
+	})
+	return own && err == nil, err
+}
+
+// endSessionsOn deletes the sessions signed in on ref's browser and returns
+// their IDs.
+func endSessionsOn(ctx context.Context, tx Tx, ref access.BrowserRef) ([]string, error) {
+	list, err := tx.SessionsByUserID(ctx, ref.UserID)
+	if err != nil {
+		return nil, err
+	}
+	var ended []string
+	for i := range list {
+		if list[i].BrowserID != ref.ID {
+			continue
+		}
+		if err := tx.DeleteSession(ctx, access.SessionRef{ID: list[i].ID, UserID: ref.UserID}); err != nil {
+			return nil, err
+		}
+		ended = append(ended, list[i].ID)
+	}
+	return ended, nil
+}
+
+// ForgetOtherBrowsers is RevokeOtherSessions that also ends every browser p's
+// account knows but the one p is signed in on, with one EventBrowserForgotten
+// for all of them.
+func (s *Service) ForgetOtherBrowsers(ctx context.Context, p access.Principal) error {
+	return s.endOthers(ctx, p, true)
+}
+
+// forgetOthersIn deletes every browser of p's user but the one p is signed in
+// on.
+func (s *Service) forgetOthersIn(ctx context.Context, tx Tx, j *journal, p access.Principal) error {
+	_, sess, err := s.ownSessionIn(ctx, tx, p)
+	if err != nil {
+		return err
+	}
+	list, err := tx.BrowsersByUserID(ctx, p.User.ID)
+	if err != nil {
+		return err
+	}
+	list = slices.DeleteFunc(list, func(b access.Browser) bool { return b.ID == sess.BrowserID })
+	for i := range list {
+		if err := tx.DeleteBrowser(ctx, access.BrowserRef{ID: list[i].ID, UserID: p.User.ID}); err != nil {
+			return err
+		}
+	}
+	if len(list) > 0 {
+		j.add(Event{Kind: EventBrowserForgotten, At: s.now(), UserID: p.User.ID, Actor: eventActor(As(p))})
+	}
+	return nil
+}

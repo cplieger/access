@@ -35,6 +35,27 @@
       "name": "clientExtensionResults"
     }
   ],
+  "BrowserView": [
+    {
+      "name": "first_used"
+    },
+    {
+      "name": "last_used"
+    },
+    {
+      "name": "id"
+    },
+    {
+      "name": "user_agent",
+      "optional": true
+    },
+    {
+      "name": "signed_in"
+    },
+    {
+      "name": "current"
+    }
+  ],
   "CeremonyResponse": [
     {
       "name": "ceremony"
@@ -1368,6 +1389,10 @@
     },
     {
       "name": "trusted_device"
+    },
+    {
+      "name": "browser_id",
+      "optional": true
     }
   ],
   "SetPasswordRequest": [
