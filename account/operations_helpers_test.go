@@ -312,7 +312,7 @@ type operation struct {
 	class     opClass
 	transport opTransport
 	empty     bool // the call needs a store with no user
-	readOnly  bool // the call writes nothing
+	readOnly  bool // the call writes nothing, or only that a session was used
 	ownerOnly bool // only an owner principal passes the Policy
 	manages   bool // only one with access.RightUsers does
 	step      bool // the call reads a pending sign-in's ticket
@@ -881,7 +881,7 @@ func sessionOperations() []operation {
 				return w.svc.RenameSession(ctx, p, account.SessionLabel{ID: p.SessionID, Label: "laptop"})
 			}, want: none}
 		}},
-		{name: "PagePresent", class: classSession, transport: plainRefused, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "PagePresent", class: classSession, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { return w.svc.PagePresent(ctx, p) }, want: none}
 		}},
 		{name: "RenewSession", class: classSession, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
