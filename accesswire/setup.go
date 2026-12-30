@@ -34,7 +34,7 @@ const (
 )
 
 // SetupScheme is the table scheme of the rows with [SetupAccess]: the setup code
-// from the server's log, in the header [SetupTokenHeader]. A table with such a
+// that a command on the server prints, in the header [SetupTokenHeader]. A table with such a
 // row lists it beside [Guard.Schemes], and no other table does, since httpwire
 // refuses a scheme no row takes.
 func SetupScheme() httpwire.Scheme {
