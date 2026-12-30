@@ -121,6 +121,10 @@ type RegistrationResponseJSON struct {
 	Response                AuthenticatorAttestationResponseJSON `json:"response"`
 }
 
+// ForeignNames names the standard whose names the members have, for the
+// generator of an app, which refuses every other name that is not ours.
+func (RegistrationResponseJSON) ForeignNames() string { return "WebAuthn Level 3, section 5.1.8" }
+
 // AuthenticatorAttestationResponseJSON is RegistrationResponseJSON's
 // response (WebAuthn Level 3 §5.1.8); access reads the attestation object,
 // the client data and the transports.
@@ -131,6 +135,11 @@ type AuthenticatorAttestationResponseJSON struct {
 	AttestationObject  string   `json:"attestationObject"`
 	Transports         []string `json:"transports,omitempty"`
 	PublicKeyAlgorithm int32    `json:"publicKeyAlgorithm,omitempty"`
+}
+
+// ForeignNames: see [RegistrationResponseJSON.ForeignNames].
+func (AuthenticatorAttestationResponseJSON) ForeignNames() string {
+	return "WebAuthn Level 3, section 5.1.8"
 }
 
 // AuthenticationResponseJSON is a passkey assertion finish's body, the
@@ -145,6 +154,9 @@ type AuthenticationResponseJSON struct {
 	ClientExtensionResults  json.RawMessage                    `json:"clientExtensionResults"`
 }
 
+// ForeignNames: see [RegistrationResponseJSON.ForeignNames].
+func (AuthenticationResponseJSON) ForeignNames() string { return "WebAuthn Level 3, section 5.1.9" }
+
 // AuthenticatorAssertionResponseJSON is AuthenticationResponseJSON's
 // response (WebAuthn Level 3 §5.1.9).
 type AuthenticatorAssertionResponseJSON struct {
@@ -152,6 +164,11 @@ type AuthenticatorAssertionResponseJSON struct {
 	AuthenticatorData string `json:"authenticatorData"`
 	Signature         string `json:"signature"`
 	UserHandle        string `json:"userHandle,omitempty"`
+}
+
+// ForeignNames: see [RegistrationResponseJSON.ForeignNames].
+func (AuthenticatorAssertionResponseJSON) ForeignNames() string {
+	return "WebAuthn Level 3, section 5.1.9"
 }
 
 // LoginRequest is authLoginPassword's body.
@@ -720,6 +737,9 @@ type PasskeyCapabilities struct {
 	// order (WebAuthn L3 §5.4 pubKeyCredParams).
 	PubKeyCredParams []CredentialParameter `json:"pubKeyCredParams"`
 }
+
+// ForeignNames: see [RegistrationResponseJSON.ForeignNames].
+func (PasskeyCapabilities) ForeignNames() string { return "WebAuthn Level 3, section 5.4" }
 
 // CredentialParameter is WebAuthn L3 §5.3's PublicKeyCredentialParameters.
 type CredentialParameter struct {
