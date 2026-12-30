@@ -183,7 +183,7 @@ func TestWireGolden(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	set, ok := wiring.ResolvePasskeys(webauthn.Method(func() *webauthn.RelyingParty { return rp }))
+	set, ok := wiring.ResolvePasskeys(webauthn.Method(rp))
 	if !ok {
 		t.Fatal("ResolvePasskeys(Method(rp)) = false, want the set")
 	}

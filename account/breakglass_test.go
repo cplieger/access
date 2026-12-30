@@ -353,27 +353,27 @@ func TestCheckRulesKeepsBreakGlass(t *testing.T) {
 		}
 		return ""
 	}
-	if err := f.svc.CheckRules(t.Context(), f.mem, secondFactorRule(true)); field(err) != "RequireSecondFactor" {
+	if err := f.svc.CheckRules(t.Context(), f.mem, f.next(secondFactorRule(true))); field(err) != "RequireSecondFactor" {
 		t.Errorf("turning the rule on while the owner holds no second factor usable at an IP address = %v, want a RulesError on RequireSecondFactor", err)
 	}
 	sealTOTP(t, f.mem, f.sealer, root.u)
-	if err := f.svc.CheckRules(t.Context(), f.mem, secondFactorRule(true)); err != nil {
+	if err := f.svc.CheckRules(t.Context(), f.mem, f.next(secondFactorRule(true))); err != nil {
 		t.Errorf("turning the rule on once the owner holds TOTP = %v, want nil", err)
 	}
 	f.set(secondFactorRule(true))
 	noTOTP := secondFactorRule(true)
 	noTOTP.DisableTOTP = true
-	if err := f.svc.CheckRules(t.Context(), f.mem, noTOTP); field(err) != "DisableTOTP" {
+	if err := f.svc.CheckRules(t.Context(), f.mem, f.next(noTOTP)); field(err) != "DisableTOTP" {
 		t.Errorf("turning TOTP off under the rule = %v, want a RulesError on DisableTOTP", err)
 	}
 	storeHolding(t, f, "pk", true, access.MethodPasskey)
 	other := secondFactorRule(true)
 	other.MaxSessionsPerUser = 3
-	if err := f.svc.CheckRules(t.Context(), f.mem, other); err != nil {
+	if err := f.svc.CheckRules(t.Context(), f.mem, f.next(other)); err != nil {
 		t.Errorf("an unrelated save while an owner already lacks the path = %v, want nil", err)
 	}
 	f.set(secondFactorRule(false))
-	if err := f.svc.CheckRules(t.Context(), f.mem, secondFactorRule(true)); field(err) != "RequireSecondFactor" {
+	if err := f.svc.CheckRules(t.Context(), f.mem, f.next(secondFactorRule(true))); field(err) != "RequireSecondFactor" {
 		t.Errorf("turning the rule on while another owner is passkey-only = %v, want a RulesError on RequireSecondFactor", err)
 	}
 }
@@ -740,7 +740,7 @@ func TestAWayIsOneBrowsersWay(t *testing.T) {
 					if ids := lacking(t, f); slices.Contains(ids, u.ID) == tc.walks {
 						t.Errorf("BreakGlass lists %v; want the owner listed %t", ids, !tc.walks)
 					}
-					avail, err := f.svc.UsableMethods(t.Context(), f.mem, u.ID, account.MethodState{Rules: *f.rules.Load()})
+					avail, err := f.svc.UsableMethods(t.Context(), f.mem, u.ID, *f.rules.Load())
 					if err != nil || avail.HasPassword != tc.walks {
 						t.Errorf("UsableMethods counts the password %t, %v; want %t", avail.HasPassword, err, tc.walks)
 					}
@@ -763,7 +763,7 @@ func TestAPasswordThatMustEnrolNeedsAKnownBrowser(t *testing.T) {
 		if tc.locked {
 			lockMethod(t, f, u.Username, access.MethodPassword, true)
 		}
-		avail, err := f.svc.UsableMethods(t.Context(), f.mem, u.ID, account.MethodState{Rules: *f.rules.Load()})
+		avail, err := f.svc.UsableMethods(t.Context(), f.mem, u.ID, *f.rules.Load())
 		if err != nil || avail.HasPassword != tc.counts {
 			t.Errorf("%s: the password counts %t, %v; want %t", name, avail.HasPassword, err, tc.counts)
 		}

@@ -90,6 +90,8 @@ func checkRoute(authn *access.Authenticator, rt *Route) []error {
 	case rt.Right == "":
 	case !scopetoken.Valid(rt.Right):
 		bad("right %q is not one RFC 6750 scope-token", rt.Right)
+	case rt.Right == access.RightOwner && rt.Class != Session:
+		bad("right %q on a row that is not Session: only an owner's session has it", rt.Right)
 	case authn != nil && !rightlist.Known(authn, rt.Right):
 		bad("right %q is not in account.Config.Rights", rt.Right)
 	}

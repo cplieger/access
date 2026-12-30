@@ -235,7 +235,7 @@ type Methods struct {
 	// identity while single sign-on is on, and a usable code; all but single
 	// sign-on only while the SSO mode leaves local methods live. Never nil.
 	StepUp        []access.Method
-	PasskeyCount  int // the passkeys held; 0 while Config.Passkeys is unwired
+	PasskeyCount  int // the passkeys held; 0 while Rules.Passkeys is unset
 	HasPassword   bool
 	OIDCLinked    bool
 	OIDCAvailable bool
@@ -293,7 +293,7 @@ type ListedUser struct {
 	TemporaryPasswordExpiresAt time.Time
 	User                       access.User
 	// PasskeyCount is how many passkeys the user holds, read with the list,
-	// 0 while Config.Passkeys is unwired; with User.PasswordHash and
+	// 0 while Rules.Passkeys is unset; with User.PasswordHash and
 	// User.OIDC it is the user's sign-in methods on the admin list.
 	PasskeyCount int
 	// LocalMethodsDormant is the stored SSO mode, read once for the list,

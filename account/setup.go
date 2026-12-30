@@ -26,7 +26,7 @@ type SetupPassword struct {
 	Password access.Secret
 	Username string
 	// Choice is the request's setup_choice, passed unchanged to
-	// Config.FirstOwner's Owner; nil when the request has none.
+	// Config.FirstOwner's Save; nil when the request has none.
 	Choice []byte
 }
 

@@ -16,6 +16,6 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	passkeys := webauthn.Method(func() *webauthn.RelyingParty { return rp })
+	passkeys := webauthn.Method(rp)
 	log.Fatal(mount.Serve(context.Background(), passkeys, account.OIDCMethod{}, account.TOTPConfig{}))
 }

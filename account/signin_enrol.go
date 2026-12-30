@@ -418,16 +418,15 @@ func boundBy(u *access.User, sess *access.Session) EventActor {
 // enrolAnswered settles a pending enrolment finish's answer in the cache: a
 // registration that waits drops its draft's ticket, a sign-in or a written
 // replacement drops the ticket and the user's others, and each carries
-// shown; a draft whose invite was spent is access.ErrTokenInvalid. An
-// *OwnerError drops the ticket only once its commit created the owner,
-// whatever it wraps. access.ErrTokenInvalid, ErrSetupComplete,
-// ErrUsernameTaken and ErrRegistrationClosed drop it, and every other
-// refusal keeps it for a retry, which checks again.
+// shown; a draft whose invite was spent is access.ErrTokenInvalid.
+// access.ErrTokenInvalid, ErrSetupComplete, ErrUsernameTaken and
+// ErrRegistrationClosed drop the ticket, and every other refusal keeps it for a
+// retry, which checks again, an *OwnerError whatever it wraps.
 func (s *Service) enrolAnswered(ticket access.Secret, out completion, shown access.Secret, spent bool, err error) (EnrolmentResult, error) {
 	if err == nil && spent {
 		err = access.ErrTokenInvalid
 	}
-	oe, hooked := errors.AsType[*OwnerError](err)
+	_, hooked := errors.AsType[*OwnerError](err)
 	switch {
 	case err == nil && out.waiting != nil:
 		s.pending.drop(ticket.Reveal())
@@ -443,9 +442,6 @@ func (s *Service) enrolAnswered(ticket access.Secret, out completion, shown acce
 		out.SignedIn.RecoveryCode = shown
 		return EnrolmentResult{SignedIn: out.SignedIn}, nil
 	case hooked:
-		if oe.committed {
-			s.pending.drop(ticket.Reveal())
-		}
 	case errors.Is(err, access.ErrTokenInvalid), errors.Is(err, ErrSetupComplete), errors.Is(err, ErrUsernameTaken), errors.Is(err, ErrRegistrationClosed):
 		s.pending.drop(ticket.Reveal())
 	}

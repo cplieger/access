@@ -15,7 +15,7 @@ import (
 	"github.com/cplieger/access/oidc"
 )
 
-// TestOIDCUnavailable: with Config.OIDC zero, and with it wired to a
+// TestOIDCUnavailable: with Rules.OIDC zero, and with it wired to a
 // provider that is off now, every single sign-on operation answers
 // ErrOIDCUnavailable without a panic, and no view offers single sign-on.
 func TestOIDCUnavailable(t *testing.T) {
@@ -24,8 +24,8 @@ func TestOIDCUnavailable(t *testing.T) {
 		edit func(*account.Config)
 		name string
 	}{
-		{name: "unwired", edit: func(c *account.Config) { c.OIDC = account.OIDCMethod{} }},
-		{name: "off_now", edit: func(c *account.Config) { c.OIDC = oidc.Method(func() *oidc.Provider { return nil }) }},
+		{name: "unwired", edit: func(c *account.Config) { unwireOIDC(c) }},
+		{name: "off_now", edit: func(c *account.Config) { setOIDC(c, func() *oidc.Provider { return nil }) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -63,7 +63,6 @@ func TestOIDCUnavailable(t *testing.T) {
 					return rd.Refusal
 				}},
 				{name: "ApplySSO", call: func() error { return p.svc.ApplySSO(ctx, socket, account.SSOForLinked) }},
-				{name: "MigrateSSO", call: func() error { return p.svc.MigrateSSO(ctx, account.SSOForLinked) }},
 			} {
 				unavailable(t, op.name, op.call)
 			}
@@ -91,7 +90,7 @@ func TestOIDCUnavailable(t *testing.T) {
 	}
 }
 
-// TestOIDCResolvedOncePerOperation: every operation reads Config.OIDC once,
+// TestOIDCResolvedOncePerOperation: every operation reads Rules.OIDC once,
 // so none mixes two providers, whatever guards and views it runs; a write
 // that decides on the Rules at its commit reads it once more there, and
 // commits only on the provider it began on.
@@ -100,7 +99,7 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 	rig := newOIDCRig(t, accesstest.IdPOptions{})
 	var calls atomic.Int64
 	p := newPW(t, pwOptions{rules: provisioningOn(), edit: func(c *account.Config) {
-		c.OIDC = oidc.Method(func() *oidc.Provider { calls.Add(1); return rig.provider })
+		setOIDC(c, func() *oidc.Provider { calls.Add(1); return rig.provider })
 	}})
 	alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	pr := p.sessionPrincipal(t, alice, time.Now())
@@ -138,7 +137,10 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 	createPendingCookie := account.PendingCookie(t, p.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "third-subject"}, Offer: true})
 	// atCommit are the steps whose Update reads the Rules and the provider
 	// again.
-	atCommit := []string{"sign_in_finish", "step_up_finish", "link_own", "link_pending", "create_pending"}
+	atCommit := []string{"sign_in_finish", "step_up_finish", "link_own", "link_pending", "create_pending", "apply_sso"}
+	// mints are the steps that make a session, which read the rules once more
+	// for the policy in force then.
+	mints := []string{"password_sign_in", "sign_in_finish", "step_up_finish", "link_own", "link_pending", "create_pending"}
 	for _, step := range []struct {
 		run  func() error
 		name string
@@ -199,7 +201,6 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 		}},
 		{name: "sso_readiness", run: func() error { _, err := p.svc.SSOReadiness(ctx, socket, account.SSOForLinked); return err }},
 		{name: "apply_sso", run: func() error { return p.svc.ApplySSO(ctx, socket, account.SSOAlongside) }},
-		{name: "migrate_sso", run: func() error { return p.svc.MigrateSSO(ctx, account.SSOAlongside) }},
 	} {
 		calls.Store(0)
 		if err := step.run(); err != nil {
@@ -207,17 +208,20 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 		}
 		want := int64(1)
 		if slices.Contains(atCommit, step.name) {
-			want = 2
+			want++
+		}
+		if slices.Contains(mints, step.name) {
+			want++
 		}
 		if got := calls.Load(); got != want {
-			t.Errorf("%s resolved Config.OIDC %d times, want %d", step.name, got, want)
+			t.Errorf("%s resolved Rules.OIDC %d times, want %d", step.name, got, want)
 		}
 	}
 }
 
 // TestOIDCBinding_OIDCCore3_1_2_1: a flow is bound by the values its
 // authentication request named, not by the provider's pointer. A callback
-// finishes on the provider Config.OIDC resolves to then: one rebuilt with the
+// finishes on the provider Rules.OIDC resolves to then: one rebuilt with the
 // same issuer, client ID, redirect URI and flow sealer, under a rotated client
 // secret, finishes it; one with another issuer (RFC 9207 §2.4), client ID or
 // redirect URI (RFC 6749 §4.1.3) answers access.ErrOIDCFlowInvalid.
@@ -258,7 +262,7 @@ func TestOIDCBinding_OIDCCore3_1_2_1(t *testing.T) {
 			t.Parallel()
 			var current atomic.Pointer[oidc.Provider]
 			current.Store(build(t, idp, rotatedOut))
-			p := newPW(t, pwOptions{edit: func(c *account.Config) { c.OIDC = oidc.Method(current.Load) }})
+			p := newPW(t, pwOptions{edit: func(c *account.Config) { setOIDC(c, current.Load) }})
 			alice := passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 			linkIdentity(t, p.mem, alice, access.OIDCIdentity{Issuer: oidcIssuer, Subject: accesstest.DefaultIdPSubject})
 			rec := httptest.NewRecorder()

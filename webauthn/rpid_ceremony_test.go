@@ -25,7 +25,7 @@ func switchedParties(t *testing.T) (before, after wiring.PasskeyOps, origin acce
 		if err != nil {
 			t.Fatalf("New(%+v): %v", cfg, err)
 		}
-		set, ok := wiring.ResolvePasskeys(webauthn.Method(func() *webauthn.RelyingParty { return rp }))
+		set, ok := wiring.ResolvePasskeys(webauthn.Method(rp))
 		if !ok {
 			t.Fatal("ResolvePasskeys = false")
 		}

@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -24,22 +25,26 @@ type Config struct {
 	Authenticator *access.Authenticator
 	Hasher        *access.Hasher
 	Limiter       *ratelimit.Limiter
-	Passkeys      PasskeyMethod // webauthn.Method; the zero value wires none
-	OIDC          OIDCMethod    // oidc.Method; the zero value wires none
 	// PendingSealer seals the pending cookie a not-linked single sign-on
 	// callback sets; nil is an ephemeral sealer, whose links a restart
 	// drops, and a non-nil Sealer must hold a key.
 	PendingSealer *access.Sealer
-	// Rules is read once per operation, again in a single sign-on write's
-	// Update, and at every session verification and sweep (hot reload), so
-	// it must not block.
-	Rules func() Rules
+	// Rules answers what the app's settings say now, all of one moment. It is
+	// read once per operation and at every session verification and sweep (hot
+	// reload), with a nil tx, so it must not block. A write whose outcome a save
+	// of the settings can race (a single sign-on one, the single sign-on mode,
+	// the session policy) reads it again inside its Update and hands over ctx
+	// and tx: an app that keeps its settings in the store of the accounts reads
+	// them through tx there, and one that keeps them elsewhere ignores it.
+	// Its error, for settings that cannot be read, refuses the operation as
+	// access.ErrAuthBackend; no rule is taken as unset for it.
+	Rules func(ctx context.Context, tx Tx) (Rules, error)
 	// TOTP wires authenticator-app codes; the zero value wires none, and
 	// New refuses a half-set value.
 	TOTP TOTPConfig
-	// FirstOwner, when set, runs around the write that creates the first
-	// owner. New refuses one whose OwnerCodes is empty, holds a code outside
-	// errcode's grammar, or holds one twice.
+	// FirstOwner, when set, runs inside the write that creates the first
+	// owner. New refuses one whose OwnerCodes holds a code outside errcode's
+	// grammar, or one twice.
 	FirstOwner FirstOwner
 	// OnEvent receives every Event after its commit, in Seq order,
 	// synchronously in the committing goroutine. It must not block. Delivery

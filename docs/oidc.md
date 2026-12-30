@@ -24,7 +24,7 @@ A failed `NewProvider` matches exactly one of two errors, and neither names a UR
 
 `Config.Logger` receives the key set's warnings, described in "The key cache". When it is nil, each warning goes to `slog.Default()` as it is at that moment.
 
-`oidc.Method(current)` wires the provider into `account.Config.OIDC`, where `current` answers the provider each operation runs on, and a nil answer is single sign-on off for that operation ([Account service](configuration.md#account-service)). An app that leaves `Config.OIDC` unset links none of this package. A `Provider` does not change after `NewProvider` returns. When the settings change, build a new one and swap the pointer `current` reads.
+`oidc.Method(provider)` puts the provider into `account.Rules.OIDC`, which `Config.Rules` answers for each operation. A nil provider is single sign-on that is off now ([Account service](configuration.md#account-service)). An app that leaves the field unset links none of this package. A `Provider` does not change after `NewProvider` returns. When the settings change, build a new one and answer it from then on.
 
 ## The flow cookie
 
@@ -75,7 +75,7 @@ A link or step-up finishes only under the session that began it: the same user, 
 - The flow's own session: a step-up commits at the callback, rotating that session's token by compare-and-swap on the token the request presented. A link writes nothing there: it holds the identity for that session, and `LinkPendingOIDC` commits it later, with the same rotation.
 - Another session (someone signed in on the browser in between): `account.ErrSessionRequired` (`person_required`, landing on the flow's redirect), with nothing linked, rotated or sealed. A session rotated since the begin, by a password step-up for example, counts as another.
 - A session cookie that does not verify: `account.ErrSessionGone`, with nothing written.
-- No session cookie: `account.ErrSessionRequired` the same way. The provider's return is a cross-site top-level navigation, which carries a `SameSite=Lax` cookie and never a `SameSite=Strict` one ([RFC 6265bis section 5.2](https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis#section-5.2)), so `account.New` refuses a Strict session cookie while `Config.OIDC` is wired.
+- No session cookie: `account.ErrSessionRequired` the same way. The provider's return is a cross-site top-level navigation, which carries a `SameSite=Lax` cookie and never a `SameSite=Strict` one ([RFC 6265bis section 5.2](https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis#section-5.2)), so `account.New` refuses a Strict session cookie while `Rules.OIDC` is wired.
 
 A token the admission rule refuses is journalled against the flow's session and refused with `account.ErrNotAdmitted` at the callback. The commit reads `Config.Rules` and the provider again inside its transaction and decides admission there too, so a rule withdrawn while the write waited refuses it the same way. A link checks, at the callback and again when it commits, that the session's own sign-in time lies within `Rules.RecentAuth` before now (`access.ErrRecentAuthRequired` otherwise), so a session whose sign-in left the window between the begin and the commit links nothing.
 

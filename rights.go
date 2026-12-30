@@ -14,17 +14,34 @@ const (
 	RightAPIKeys     = "api_keys"    // make API keys with at most one's own rights
 )
 
+// RightOwner is what only an owner has, in a session of their own. It is no
+// right anybody is given: no list of an app names it, no form shows it, and no
+// API key has it. A row asks for it for a change that only an owner makes, such
+// as the app's address.
+const RightOwner = "owner"
+
 // May reports whether u has right: an owner has every one, anybody else those
-// in Rights. A nil user has none, and nobody has the empty right.
+// in Rights but never [RightOwner]. A nil user has none, and nobody has the
+// empty right.
 func (u *User) May(right string) bool {
-	return u != nil && right != "" && (u.Owner || slices.Contains(u.Rights, right))
+	switch {
+	case u == nil || right == "":
+		return false
+	case u.Owner:
+		return true
+	}
+	return right != RightOwner && slices.Contains(u.Rights, right)
 }
 
 // May reports whether p may do what right names, by p as Authenticate read it
 // for this request: a session as its user does, and an API key when both the
 // key and its user have the right. A bypassed request has every right
-// (Config.Bypass), and a custom verifier's principal none.
+// (Config.Bypass), and a custom verifier's principal none. Only a session has
+// [RightOwner].
 func (p Principal) May(right string) bool {
+	if right == RightOwner && p.source != sourceSession {
+		return false
+	}
 	switch p.source {
 	case sourceSession, sourceBypass:
 		return p.User.May(right)

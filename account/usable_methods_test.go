@@ -23,7 +23,7 @@ var usableSealer = access.NewEphemeralSealer()
 
 // usableFixture is a Service whose published state counts nothing: no
 // relying party, no provider, and Rules that refuse every method. Every method UsableMethods counts therefore comes
-// from the MethodState it is given.
+// from the rules it is given.
 func usableFixture(t *testing.T) *pwFixture {
 	t.Helper()
 	return newPW(t, pwOptions{
@@ -33,8 +33,8 @@ func usableFixture(t *testing.T) *pwFixture {
 			}
 		},
 		edit: func(c *account.Config) {
-			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return nil })
-			c.OIDC = oidc.Method(func() *oidc.Provider { return nil })
+			setPasskeys(c, func() *webauthn.RelyingParty { return nil })
+			setOIDC(c, func() *oidc.Provider { return nil })
 			c.TOTP = account.TOTPConfig{Sealer: usableSealer, Issuer: testIssuer}
 		},
 	})
@@ -66,7 +66,7 @@ func (h heldMethods) user(t *testing.T, p *pwFixture) *access.User {
 func TestUsableMethods(t *testing.T) {
 	t.Parallel()
 	full := heldMethods{password: true, passkeys: []string{rpID, rpID, foreignRP}, issuer: usableIssuer}
-	state := account.MethodState{RPID: rpID, OIDCIssuer: usableIssuer}
+	state := countedUnder{RPID: rpID, OIDCIssuer: usableIssuer}
 	all := access.MethodAvailability{PasskeyCount: 2, HasPassword: true, OIDCEnabled: true, OIDCLinked: true}
 	locked := func(contexts ...bool) func(*testing.T, *pwFixture, *access.User) {
 		return func(t *testing.T, p *pwFixture, u *access.User) {
@@ -88,7 +88,7 @@ func TestUsableMethods(t *testing.T) {
 	unopenable := access.NewEphemeralSealer()
 	cases := []struct {
 		seed  func(*testing.T, *pwFixture, *access.User)
-		edit  func(*account.MethodState)
+		edit  func(*countedUnder)
 		held  func(*heldMethods)
 		name  string
 		avail access.MethodAvailability
@@ -105,7 +105,7 @@ func TestUsableMethods(t *testing.T) {
 		{name: "password_locked_untrusted_only", seed: locked(false), avail: all},
 		{name: "password_locked_trusted_only", seed: locked(true), avail: all},
 		{
-			name: "password_not_usable", edit: func(s *account.MethodState) { s.Rules.MethodUsable = usableExcept(access.MethodPassword) },
+			name: "password_not_usable", edit: func(s *countedUnder) { s.Rules.MethodUsable = usableExcept(access.MethodPassword) },
 			avail: access.MethodAvailability{PasskeyCount: 2, OIDCEnabled: true, OIDCLinked: true},
 		},
 		{name: "totp_beside_the_password", seed: totpUnder(usableSealer), avail: all},
@@ -119,7 +119,7 @@ func TestUsableMethods(t *testing.T) {
 			avail: access.MethodAvailability{PasskeyCount: 2, OIDCEnabled: true, OIDCLinked: true},
 		},
 		{
-			name: "totp_no_key_opens_turned_off", edit: func(s *account.MethodState) { s.Rules.DisableTOTP = true },
+			name: "totp_no_key_opens_turned_off", edit: func(s *countedUnder) { s.Rules.DisableTOTP = true },
 			seed: totpUnder(unopenable), avail: all,
 		},
 		{
@@ -140,24 +140,24 @@ func TestUsableMethods(t *testing.T) {
 			avail: access.MethodAvailability{HasPassword: true, OIDCEnabled: true, OIDCLinked: true},
 		},
 		{
-			name: "passkeys_not_usable", edit: func(s *account.MethodState) { s.Rules.MethodUsable = usableExcept(access.MethodPasskey) },
+			name: "passkeys_not_usable", edit: func(s *countedUnder) { s.Rules.MethodUsable = usableExcept(access.MethodPasskey) },
 			avail: access.MethodAvailability{HasPassword: true, OIDCEnabled: true, OIDCLinked: true},
 		},
 		{
-			name: "no_relying_party", edit: func(s *account.MethodState) { s.RPID = "" },
+			name: "no_relying_party", edit: func(s *countedUnder) { s.RPID = "" },
 			avail: access.MethodAvailability{HasPassword: true, OIDCEnabled: true, OIDCLinked: true},
 		},
 		{
 			name: "no_relying_party_passkey_without_rp_id", held: func(h *heldMethods) { h.passkeys = []string{""} },
-			edit:  func(s *account.MethodState) { s.RPID = "" },
+			edit:  func(s *countedUnder) { s.RPID = "" },
 			avail: access.MethodAvailability{HasPassword: true, OIDCEnabled: true, OIDCLinked: true},
 		},
 		{
-			name: "relying_party_of_the_other_passkey", edit: func(s *account.MethodState) { s.RPID = foreignRP },
+			name: "relying_party_of_the_other_passkey", edit: func(s *countedUnder) { s.RPID = foreignRP },
 			avail: access.MethodAvailability{PasskeyCount: 1, HasPassword: true, OIDCEnabled: true, OIDCLinked: true},
 		},
 		{
-			name: "relying_party_of_no_passkey", edit: func(s *account.MethodState) { s.RPID = thirdRP },
+			name: "relying_party_of_no_passkey", edit: func(s *countedUnder) { s.RPID = thirdRP },
 			avail: access.MethodAvailability{HasPassword: true, OIDCEnabled: true, OIDCLinked: true},
 		},
 		{
@@ -165,19 +165,19 @@ func TestUsableMethods(t *testing.T) {
 			avail: access.MethodAvailability{PasskeyCount: 2, HasPassword: true},
 		},
 		{
-			name: "oidc_not_usable", edit: func(s *account.MethodState) { s.Rules.MethodUsable = usableExcept(access.MethodOIDC) },
+			name: "oidc_not_usable", edit: func(s *countedUnder) { s.Rules.MethodUsable = usableExcept(access.MethodOIDC) },
 			avail: access.MethodAvailability{PasskeyCount: 2, HasPassword: true},
 		},
 		{
-			name: "no_oidc_issuer", edit: func(s *account.MethodState) { s.OIDCIssuer = "" },
+			name: "no_oidc_issuer", edit: func(s *countedUnder) { s.OIDCIssuer = "" },
 			avail: access.MethodAvailability{PasskeyCount: 2, HasPassword: true, OIDCLinked: true},
 		},
 		{
-			name: "oidc_issuer_of_another_provider", edit: func(s *account.MethodState) { s.OIDCIssuer = foreignIssuer },
+			name: "oidc_issuer_of_another_provider", edit: func(s *countedUnder) { s.OIDCIssuer = foreignIssuer },
 			avail: access.MethodAvailability{PasskeyCount: 2, HasPassword: true, OIDCLinked: true},
 		},
 		{
-			name: "no_oidc_issuer_identity_without_issuer", edit: func(s *account.MethodState) { s.OIDCIssuer = "" },
+			name: "no_oidc_issuer_identity_without_issuer", edit: func(s *countedUnder) { s.OIDCIssuer = "" },
 			seed: func(t *testing.T, p *pwFixture, u *access.User) {
 				u.OIDC = access.OIDCIdentity{Subject: "sub-without-issuer"}
 				if err := p.mem.UpdateUser(t.Context(), u); err != nil {
@@ -203,7 +203,7 @@ func TestUsableMethods(t *testing.T) {
 			if tc.edit != nil {
 				tc.edit(&st)
 			}
-			got, err := p.svc.UsableMethods(t.Context(), p.mem, u.ID, st)
+			got, err := p.svc.UsableMethods(t.Context(), p.mem, u.ID, st.rules())
 			if err != nil {
 				t.Fatalf("UsableMethods = %v", err)
 			}
@@ -225,7 +225,7 @@ func TestUsableMethodsReadsThroughTx(t *testing.T) {
 		mu    sync.Mutex
 		calls []call
 	)
-	st := account.MethodState{
+	st := countedUnder{
 		RPID: rpID, OIDCIssuer: usableIssuer,
 		Rules: account.Rules{MethodUsable: func(ctx context.Context, tx account.Tx, u *access.User, _ access.Method) bool {
 			mu.Lock()
@@ -266,7 +266,7 @@ func TestUsableMethodsReadsThroughTx(t *testing.T) {
 			}
 		}
 		var usableErr error
-		got, usableErr = p.svc.UsableMethods(ctx, tx, u.ID, st)
+		got, usableErr = p.svc.UsableMethods(ctx, tx, u.ID, st.rules())
 		if usableErr != nil {
 			return usableErr
 		}
@@ -334,33 +334,33 @@ func (f failingTx) AuthFailure(ctx context.Context, ref account.FailureRef) (acc
 
 func TestUsableMethodsRefusals(t *testing.T) {
 	t.Parallel()
-	state := account.MethodState{RPID: rpID, OIDCIssuer: usableIssuer}
+	state := countedUnder{RPID: rpID, OIDCIssuer: usableIssuer}
 	cases := []struct {
 		call func(*testing.T, *pwFixture, *access.User) error
 		want error
 		name string
 	}{
 		{name: "unknown_user", want: account.ErrNotFound, call: func(t *testing.T, p *pwFixture, u *access.User) error {
-			_, err := p.svc.UsableMethods(t.Context(), p.mem, u.ID+1, state)
+			_, err := p.svc.UsableMethods(t.Context(), p.mem, u.ID+1, state.rules())
 			return err
 		}},
 		{name: "rules_out_of_bounds", want: account.ErrRulesInvalid, call: func(t *testing.T, p *pwFixture, u *access.User) error {
 			st := state
 			st.Rules.RecentAuth = time.Second
-			_, err := p.svc.UsableMethods(t.Context(), p.mem, u.ID, st)
+			_, err := p.svc.UsableMethods(t.Context(), p.mem, u.ID, st.rules())
 			return err
 		}},
 		{name: "breach_mode_without_a_checker", want: account.ErrRulesInvalid, call: func(t *testing.T, p *pwFixture, u *access.User) error {
 			st := state
 			st.Rules.Breach = account.BreachFailClosed
-			_, err := p.svc.UsableMethods(t.Context(), p.mem, u.ID, st)
+			_, err := p.svc.UsableMethods(t.Context(), p.mem, u.ID, st.rules())
 			return err
 		}},
 		{name: "service_closed", want: account.ErrServiceClosed, call: func(t *testing.T, p *pwFixture, u *access.User) error {
 			if err := p.svc.Shutdown(t.Context()); err != nil {
 				t.Fatalf("Shutdown: %v", err)
 			}
-			_, err := p.svc.UsableMethods(t.Context(), p.mem, u.ID, state)
+			_, err := p.svc.UsableMethods(t.Context(), p.mem, u.ID, state.rules())
 			return err
 		}},
 	}
@@ -370,7 +370,7 @@ func TestUsableMethodsRefusals(t *testing.T) {
 			want error
 			name string
 		}{name: "store_error_" + read, want: errRead, call: func(t *testing.T, p *pwFixture, u *access.User) error {
-			_, err := p.svc.UsableMethods(t.Context(), failingTx{Tx: p.mem, fail: read}, u.ID, state)
+			_, err := p.svc.UsableMethods(t.Context(), failingTx{Tx: p.mem, fail: read}, u.ID, state.rules())
 			if errors.Is(err, access.ErrAuthBackend) {
 				t.Errorf("UsableMethods = %v, want the store's error as it is, not wrapped as ErrAuthBackend", err)
 			}

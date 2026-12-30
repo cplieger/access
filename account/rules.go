@@ -81,8 +81,9 @@ func ParseRegistrationMode(name RegistrationModeName) (RegistrationMode, bool) {
 
 func (m RegistrationMode) valid() bool { return m >= RegistrationOff && m <= RegistrationApproval }
 
-// Rules is the app's policy as data. Config.Rules is read once per
-// operation, so a reloaded value applies from the next operation on.
+// Rules is the app's policy as data, the relying party and the provider with
+// it, so no operation runs on two sides of a save. Config.Rules is read once
+// per operation, so a reloaded value applies from the next operation on.
 //
 // An app may refuse a sign-in method in its own gate before account sees
 // the attempt; Rules has no sign-in hook for it, and MethodUsable keeps the
@@ -95,8 +96,13 @@ type Rules struct {
 	// says. Nil means always; [Locality.TokenRequired] is the
 	// library's rule for a local client.
 	SetupTokenRequired func(ctx context.Context, c Client) bool
+	// Passkeys is the relying party passkeys run under (webauthn.Method), and
+	// OIDC the provider of single sign-on (oidc.Method). The zero value is an
+	// app without them.
+	Passkeys PasskeyMethod
+	OIDC     OIDCMethod
 	// MethodUsable reports whether m can sign u in now under the app's own
-	// rules (Config.Passkeys and Config.OIDC read as published); nil allows
+	// rules (Passkeys and OIDC read as published); nil allows
 	// every held method. The last-method guard and UsableMethods AND it into
 	// the methods they count, a live temporary password aside. A ticket asks
 	// it for passkeys at its offer, each passkey begin (tx a View) and
@@ -176,7 +182,7 @@ type Rules struct {
 	// OIDC one on OIDCMultiFactor's evidence. Turning it on ends every
 	// session whose sign-in did not (access.Session.MultiFactor) in the
 	// store write that applies it, and while it is applied no such session
-	// authenticates or is created. It needs Config.TOTP or Config.Passkeys
+	// authenticates or is created. It needs Config.TOTP or Passkeys
 	// set. The zero value is off.
 	RequireSecondFactor bool
 	// RevokeKeysOnCredentialChange deletes the user's API keys and their
@@ -184,19 +190,6 @@ type Rules struct {
 	// the open invites that user issued. Disable
 	// and delete always do both, whatever this says.
 	RevokeKeysOnCredentialChange bool
-}
-
-// MethodState is the configuration UsableMethods counts under, in place of
-// the published Config.Rules(), Config.Passkeys and Config.OIDC, so an app
-// can check values before it publishes them.
-type MethodState struct {
-	// RPID is the relying party ID a counted passkey is registered under;
-	// empty means passkeys are off.
-	RPID string
-	// OIDCIssuer is the issuer a counted OIDC link carries; empty means
-	// OIDC is off.
-	OIDCIssuer string
-	Rules      Rules
 }
 
 const (

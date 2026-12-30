@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/internal/nilcheck"
 	"github.com/cplieger/access/internal/rightlist"
 	"github.com/cplieger/access/internal/sessionrule"
@@ -31,14 +32,10 @@ type Service struct {
 	authn   *access.Authenticator
 	hashes  hashShares
 	limiter *ratelimit.Limiter
-	// passkeys and oidc are Config.Passkeys and Config.OIDC, each resolved
-	// once per operation; commitRules resolves oidc again inside a write.
-	passkeys wiring.Passkeys
-	oidc     wiring.OIDC
 	// pendingSealer is Config.PendingSealer, or the ephemeral sealer New
 	// made for a nil one.
 	pendingSealer *access.Sealer
-	rulesFn       func() Rules
+	rulesFn       func(context.Context, Tx) (Rules, error)
 	onEvent       func(Event)
 	breach        *http.Client
 	log           *slog.Logger
@@ -78,6 +75,7 @@ type Service struct {
 	// apply held off for an owner's missing break-glass path.
 	held        atomic.Pointer[SessionPolicy]
 	policyWarn  warnlimit.Limiter
+	rulesLog    warnlimit.Limiter
 	heldLog     warnlimit.Limiter
 	claimWarn   warnlimit.Limiter
 	interval    time.Duration
@@ -120,12 +118,11 @@ type testHooks struct {
 
 // New refuses a nil collaborator, a FailureKey that is not 32 bytes, a
 // half-set TOTP, a keyless PendingSealer, a list
-// of rights completeRights refuses, a SameSite=Strict session cookie
-// beside a wired OIDC, a negative CleanupInterval, MaxPending or Log* field
-// and a Rules() value checkRules refuses, each naming its field. It trims
-// the security log, moves the failure records to their user-ID names once
-// (moveFailureKeys), sweeps the failure records and applies the session
-// policy, returning any one's error, then sweeps until Shutdown.
+// of rights completeRights refuses, a negative CleanupInterval, MaxPending or
+// Log* field, a Rules value checkRules refuses, each naming its field, and a
+// store that is set up and has no owner (ErrNoOwner). It trims the security log,
+// sweeps the failure records and applies the session policy, returning any one's
+// error, then sweeps until Shutdown.
 func New(ctx context.Context, cfg Config) (*Service, error) {
 	return newService(ctx, cfg, testHooks{})
 }
@@ -144,8 +141,6 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		authn:         cfg.Authenticator,
 		hashes:        hashShares{hasherOf{cfg.Hasher}},
 		limiter:       cfg.Limiter,
-		passkeys:      cfg.Passkeys,
-		oidc:          cfg.OIDC,
 		pendingSealer: cfg.PendingSealer,
 		rulesFn:       cfg.Rules,
 		onEvent:       cfg.OnEvent,
@@ -182,34 +177,29 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	}
 	s.pending = newPendingCache(maxPending)
 	s.shown = newShownSecrets()
-	rules := cfg.Rules()
-	if err := s.checkRules(rules); err != nil {
+	rules, err := s.checkedRules(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	// A refused store stays as it is, so the checks come before every write.
+	if err := cmp.Or(s.checkOwner(ctx), s.checkStoredMode(ctx, rules)); err != nil {
 		return nil, err
 	}
 	if err := s.drainLog(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.moveFailureKeys(ctx); err != nil {
-		return nil, err
-	}
 	if err := s.sweepFailures(ctx); err != nil {
-		return nil, err
-	}
-	if err := s.checkStoredMode(ctx); err != nil {
 		return nil, err
 	}
 	s.ready = &readiness{}
 	if _, err := s.ready.observe(s.now, func() ([]MethodReady, error) {
-		return s.methodStates(s.operationRules(rules.withDefaults())), nil
+		return s.methodStates(operationRules(rules.withDefaults())), nil
 	}); err != nil {
 		return nil, err
 	}
-	op := s.operationRules(rules.withDefaults())
+	op := operationRules(rules.withDefaults())
 	s.logNoPath(op)
 	s.logRetiredRights(op)
-	if err := s.markOwners(ctx, op); err != nil {
-		return nil, err
-	}
 	if _, err := s.applyPolicy(ctx, true); err != nil {
 		return nil, err
 	}
@@ -220,17 +210,6 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	s.cancel = cancel
 	go s.run(sweepCtx)
 	return s, nil
-}
-
-// checkSessionCookie refuses a SameSite=Strict session cookie while
-// cfg.OIDC is wired. RFC 6265bis section 5.2: the provider's return is a
-// cross-site navigation, which carries no Strict cookie, so a link or
-// step-up callback would never see the session that began it.
-func checkSessionCookie(cfg *Config) error {
-	if wiring.OIDCWired(cfg.OIDC) && cfg.Authenticator.Cookie().SameSite == http.SameSiteStrictMode {
-		return errors.New("account: Config.Authenticator's session cookie is SameSite=Strict, which a single sign-on callback never receives; set SameSite to Lax while Config.OIDC is wired")
-	}
-	return nil
 }
 
 func validateConfig(cfg Config) error {
@@ -251,9 +230,6 @@ func validateConfig(cfg Config) error {
 	}
 	if len(cfg.FailureKey) != failureKeySize {
 		return fmt.Errorf("account: Config.FailureKey is %d bytes, want %d", len(cfg.FailureKey), failureKeySize)
-	}
-	if err := checkSessionCookie(&cfg); err != nil {
-		return err
 	}
 	if err := cmp.Or(cfg.TOTP.validate(), checkFirstOwner(cfg.FirstOwner)); err != nil {
 		return err
@@ -421,13 +397,27 @@ func (s *Service) begin() (opRules, error) {
 
 // loadRules reads Config.Rules and resolves the method sets once, as begin
 // does.
-func (s *Service) loadRules() (opRules, error) {
-	r := s.rulesFn()
-	if err := s.checkRules(r); err != nil {
-		s.logger().Error("account: Config.Rules returned invalid rules; the operation is refused", "err", err)
+func (s *Service) loadRules() (opRules, error) { return s.loadRulesIn(context.Background(), nil) }
+
+// loadRulesIn is loadRules inside the write tx.
+func (s *Service) loadRulesIn(ctx context.Context, tx Tx) (opRules, error) {
+	r, err := s.checkedRules(ctx, tx)
+	if err != nil {
+		if errors.Is(err, ErrRulesInvalid) {
+			s.logger().Error("account: Config.Rules returned invalid rules; the operation is refused", "err", err)
+		}
 		return opRules{}, err
 	}
-	return s.operationRules(r.withDefaults()), nil
+	return operationRules(r.withDefaults()), nil
+}
+
+// checkedRules is readRules' answer once checkRules passes it.
+func (s *Service) checkedRules(ctx context.Context, tx Tx) (Rules, error) {
+	r, err := s.readRulesIn(ctx, tx)
+	if err != nil {
+		return Rules{}, err
+	}
+	return r, s.checkRules(r)
 }
 
 // commitRules is what a single sign-on write decides on, read again inside
@@ -436,8 +426,8 @@ func (s *Service) loadRules() (opRules, error) {
 // ErrOIDCUnavailable) and a provider binding other than binding, the one
 // the operation began on (errPendingEnded), refuse. A Rules source outside
 // the store can still change between this read and the commit.
-func (s *Service) commitRules(binding []byte) (opRules, error) {
-	r, err := s.loadRules()
+func (s *Service) commitRules(ctx context.Context, tx Tx, binding []byte) (opRules, error) {
+	r, err := s.loadRulesIn(ctx, tx)
 	switch {
 	case err != nil:
 		return opRules{}, err
@@ -450,9 +440,8 @@ func (s *Service) commitRules(binding []byte) (opRules, error) {
 }
 
 // opRules is what one operation runs under, read once at its begin: the
-// Rules with their defaults, and the sets Config.Passkeys and Config.OIDC
-// resolved to, so one operation never mixes two relying parties or two
-// providers. oidcOff is why single sign-on is off, nil while it is on.
+// Rules with their defaults, and the sets Rules.Passkeys and Rules.OIDC
+// resolve to. oidcOff is why single sign-on is off, nil while it is on.
 type opRules struct {
 	oidcOff  error
 	passkeys wiring.PasskeyOps
@@ -461,15 +450,14 @@ type opRules struct {
 	passkeysOn bool
 }
 
-// operationRules resolves Config.Passkeys and Config.OIDC once for an
-// operation under r. Wired single sign-on is off, unresolved, while r
-// holds it off (ErrOIDCMultiFactorUnset).
-func (s *Service) operationRules(r Rules) opRules {
-	keys, keysOn := wiring.ResolvePasskeys(s.passkeys)
+// operationRules is what an operation runs under with r. Single sign-on is off
+// while r holds it off (ErrOIDCMultiFactorUnset).
+func operationRules(r Rules) opRules {
+	keys, keysOn := wiring.ResolvePasskeys(r.Passkeys)
 	out := opRules{Rules: r, passkeys: keys, passkeysOn: keysOn, oidcOff: ErrOIDCUnavailable}
-	if wiring.OIDCWired(s.oidc) && r.multiFactorUnset() {
+	if wiring.OIDCWired(r.OIDC) && r.multiFactorUnset() {
 		out.oidcOff = ErrOIDCMultiFactorUnset
-	} else if sso, on := wiring.ResolveOIDC(s.oidc); on {
+	} else if sso, on := wiring.ResolveOIDC(r.OIDC); on {
 		out.oidc, out.oidcOff = sso, nil
 	}
 	return out
@@ -486,6 +474,22 @@ func (r *opRules) oidcOps() (wiring.OIDCOps, error) { return r.oidc, r.oidcOff }
 // rpID is the operation's relying party ID, empty while passkeys are off.
 func (r *opRules) rpID() string { return r.passkeys.ID }
 
+// readRules is Config.Rules, its error an access.ErrAuthBackend logged by its
+// type.
+func (s *Service) readRules() (Rules, error) { return s.readRulesIn(context.Background(), nil) }
+
+// readRulesIn is readRules inside the write tx.
+func (s *Service) readRulesIn(ctx context.Context, tx Tx) (Rules, error) {
+	r, err := s.rulesFn(ctx, tx)
+	if err != nil {
+		if ok, n := s.rulesLog.Allow(); ok {
+			s.logger().Error("account: Config.Rules cannot be read; the operation is refused", "err_class", errclass.Of(err), "suppressed", n)
+		}
+		return Rules{}, fmt.Errorf("account: Config.Rules: %w: %w", access.ErrAuthBackend, err)
+	}
+	return r, nil
+}
+
 // checkRules is Rules.Validate plus checkWiring.
 func (s *Service) checkRules(r Rules) error {
 	if err := r.Validate(); err != nil {
@@ -496,14 +500,19 @@ func (s *Service) checkRules(r Rules) error {
 
 // checkWiring is the rules Validate cannot see: a breach mode needs
 // Config.Breach, RequireSecondFactor a wired second factor (Config.TOTP or
-// Config.Passkeys set), the rights it gives (checkRuleRights), and the kept single-user declaration refuses
-// provisioning and registration.
+// Rules.Passkeys set), single sign-on a session cookie its callback receives,
+// the rights it gives (checkRuleRights), and the kept single-user declaration
+// refuses provisioning and registration. RFC 6265bis section 5.2: the
+// provider's return is a cross-site navigation, which carries no Strict cookie,
+// so a link or step-up callback would never see the session that began it.
 func (s *Service) checkWiring(r Rules) error {
 	switch {
 	case r.Breach != BreachOff && s.breach == nil:
 		return &RulesError{Field: "Breach", Reason: "a breach mode needs Config.Breach"}
-	case r.RequireSecondFactor && s.totp.Sealer == nil && !wiring.PasskeysWired(s.passkeys):
-		return &RulesError{Field: fieldRequireSecondFactor, Reason: "no second factor is wired: set Config.TOTP or Config.Passkeys"}
+	case r.RequireSecondFactor && s.totp.Sealer == nil && !wiring.PasskeysWired(r.Passkeys):
+		return &RulesError{Field: fieldRequireSecondFactor, Reason: "no second factor is wired: set Config.TOTP or Rules.Passkeys"}
+	case wiring.OIDCWired(r.OIDC) && s.authn.Cookie().SameSite == http.SameSiteStrictMode:
+		return &RulesError{Field: fieldOIDC, Reason: "Config.Authenticator's session cookie is SameSite=Strict, which a single sign-on callback never receives; set SameSite to Lax"}
 	case r.Provisioning.Enabled && s.singleUser:
 		return &RulesError{Field: fieldProvisioning, Reason: "a single-user Policy admits no provisioned account"}
 	case r.Registration != RegistrationOff && s.singleUser:

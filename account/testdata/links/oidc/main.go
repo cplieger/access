@@ -25,6 +25,6 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	sso := oidc.Method(func() *oidc.Provider { return provider })
+	sso := oidc.Method(provider)
 	log.Fatal(mount.Serve(ctx, account.PasskeyMethod{}, sso, account.TOTPConfig{}))
 }

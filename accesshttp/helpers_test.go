@@ -41,9 +41,9 @@ type env struct {
 	logs    *capture.Recorder
 	errs    *recorded[access.Error]
 	audits  *recorded[access.AuditEvent]
-	// rp is what Config.Passkeys resolves to; nil turns passkeys off mid-test.
+	// rp is what Rules.Passkeys resolves to; nil turns passkeys off mid-test.
 	rp atomic.Pointer[webauthn.RelyingParty]
-	// provider is what Config.OIDC resolves to; nil is OIDC off.
+	// provider is what Rules.OIDC resolves to; nil is OIDC off.
 	provider atomic.Pointer[oidc.Provider]
 	// idp is the IdP useIdP last started, which notLinkedCookie signs in at.
 	idp *accesstest.IdP
@@ -213,14 +213,15 @@ func newEnv(t testing.TB, o envOptions) *env {
 		Authenticator: authn,
 		Hasher:        hasher,
 		Limiter:       limiter,
-		Passkeys:      webauthn.Method(e.rp.Load),
-		OIDC:          oidc.Method(e.provider.Load),
-		Rules: func() account.Rules {
-			r := account.Rules{SetupTokenRequired: func(context.Context, account.Client) bool { return false }}
+		Rules: func(context.Context, account.Tx) (account.Rules, error) {
+			r := account.Rules{
+				Passkeys: webauthn.Method(e.rp.Load()), OIDC: oidc.Method(e.provider.Load()),
+				SetupTokenRequired: func(context.Context, account.Client) bool { return false },
+			}
 			if o.rules != nil {
 				o.rules(&r)
 			}
-			return r
+			return r, nil
 		},
 		Logger:     logger,
 		FailureKey: []byte("accesshttp-test-failure-key-32by"),
@@ -427,4 +428,14 @@ func specNamed(t testing.TB, name string) *routeSpec {
 	}
 	t.Fatalf("no spec %s", name)
 	return nil
+}
+
+// unwireOIDC makes c.Rules answer what it answered without single sign-on.
+func unwireOIDC(c *account.Config) {
+	was := c.Rules
+	c.Rules = func(ctx context.Context, tx account.Tx) (account.Rules, error) {
+		r, err := was(ctx, tx)
+		r.OIDC = account.OIDCMethod{}
+		return r, err
+	}
 }

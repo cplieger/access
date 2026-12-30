@@ -17,7 +17,7 @@ import (
 	"github.com/cplieger/access/oidc"
 )
 
-// useIdP starts an identity provider and makes it the one Config.OIDC
+// useIdP starts an identity provider and makes it the one Rules.OIDC
 // resolves to.
 func (w *world) useIdP(t testing.TB) *accesstest.IdP {
 	t.Helper()

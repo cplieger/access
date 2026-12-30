@@ -106,7 +106,7 @@ func TestPasskeyOffRPOrigin_WebAuthnL3RPID(t *testing.T) {
 	t.Parallel()
 	for _, cfg := range rpConfigs(t) {
 		withRP := func(c *account.Config) {
-			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return cfg.rp })
+			setPasskeys(c, func() *webauthn.RelyingParty { return cfg.rp })
 		}
 		for _, h := range rpHosts {
 			on := cfg.on(h.exact, h.subdomains)

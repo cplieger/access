@@ -93,7 +93,7 @@ func TestSetupOfARestoredApp(t *testing.T) {
 			if err := errors.Join(keyErr, appErr, tempErr); err != nil || (key || app || temp) == tc.again {
 				t.Errorf("alice's old key, app and temporary password are there: %t, %t, %t, %v; want them gone with her number taken", key, app, temp, err)
 			}
-			if n, err := mem.PruneAuthFailures(t.Context(), nil); err != nil || (n == 1) != tc.again { // one is the store's own mark
+			if n, err := mem.PruneAuthFailures(t.Context(), nil); err != nil || (n == 0) != tc.again {
 				t.Errorf("failure records of before the setup: %d, %v; want alice's gone with her number taken", n, err)
 			}
 			for _, name := range []string{"bob@home", "off@home"} {

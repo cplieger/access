@@ -1,93 +1,40 @@
 package wiring_test
 
 import (
-	"reflect"
 	"testing"
 	"time"
 
 	"github.com/cplieger/access/internal/wiring"
 )
 
-// Go spec, Comparison operators: a struct holding a func is not comparable,
-// so the zero value is checked with reflect.DeepEqual, under which two nil
-// funcs are equal and a non-nil func equals nothing.
-func TestNilResolveIsTheZeroValue(t *testing.T) {
+// The zero carrier is an app without the method. One over no operation set is a
+// method that is off now: wired, and resolving to nothing.
+func TestCarriers(t *testing.T) {
 	t.Parallel()
-	if p := wiring.NewPasskeys(nil); !reflect.DeepEqual(p, wiring.Passkeys{}) || wiring.PasskeysWired(p) {
-		t.Errorf("NewPasskeys(nil) = %+v, wired %t; want the zero value, unwired", p, wiring.PasskeysWired(p))
-	}
-	if o := wiring.NewOIDC(nil); !reflect.DeepEqual(o, wiring.OIDC{}) || wiring.OIDCWired(o) {
-		t.Errorf("NewOIDC(nil) = %+v, wired %t; want the zero value, unwired", o, wiring.OIDCWired(o))
-	}
-	if wiring.PasskeysWired(wiring.Passkeys{}) || wiring.OIDCWired(wiring.OIDC{}) {
-		t.Error("a zero carrier reads as wired")
-	}
-}
-
-// Go spec, Function types: a non-nil resolve wires the method, and reading
-// that never calls it, so a method that is off now still reads as wired.
-func TestWiredDoesNotResolve(t *testing.T) {
-	t.Parallel()
-	p := wiring.NewPasskeys(func() (wiring.PasskeyOps, bool) {
-		t.Error("PasskeysWired called resolve")
-		return wiring.PasskeyOps{}, false
-	})
-	if !wiring.PasskeysWired(p) || reflect.DeepEqual(p, wiring.Passkeys{}) {
-		t.Error("NewPasskeys over a resolve reads unwired or zero")
-	}
-	o := wiring.NewOIDC(func() (wiring.OIDCOps, bool) {
-		t.Error("OIDCWired called resolve")
-		return wiring.OIDCOps{}, false
-	})
-	if !wiring.OIDCWired(o) || reflect.DeepEqual(o, wiring.OIDC{}) {
-		t.Error("NewOIDC over a resolve reads unwired or zero")
-	}
-}
-
-// Go spec, Function types: Resolve answers what the engine's resolve answers
-// now, calling it once, and false for the zero carrier.
-func TestResolve(t *testing.T) {
-	t.Parallel()
-	t.Run("passkeys", func(t *testing.T) {
-		t.Parallel()
-		if _, ok := wiring.ResolvePasskeys(wiring.Passkeys{}); ok {
-			t.Error("ResolvePasskeys(zero) = true")
+	for name, tc := range map[string]struct {
+		p         wiring.Passkeys
+		o         wiring.OIDC
+		wired, on bool
+	}{
+		"zero":    {},
+		"off_now": {p: wiring.NewPasskeys(nil), o: wiring.NewOIDC(nil), wired: true},
+		"on": {
+			p: wiring.NewPasskeys(&wiring.PasskeyOps{ID: "example.com"}), o: wiring.NewOIDC(&wiring.OIDCOps{Issuer: "https://idp.example", Name: "Authelia"}),
+			wired: true, on: true,
+		},
+	} {
+		if wiring.PasskeysWired(tc.p) != tc.wired || wiring.OIDCWired(tc.o) != tc.wired {
+			t.Errorf("%s: wired %t and %t, want %t", name, wiring.PasskeysWired(tc.p), wiring.OIDCWired(tc.o), tc.wired)
 		}
-		for _, on := range []bool{false, true} {
-			calls := 0
-			p := wiring.NewPasskeys(func() (wiring.PasskeyOps, bool) {
-				calls++
-				if !on {
-					return wiring.PasskeyOps{}, false
-				}
-				return wiring.PasskeyOps{ID: "example.com"}, true
-			})
-			ops, ok := wiring.ResolvePasskeys(p)
-			if ok != on || (on && ops.ID != "example.com") || calls != 1 {
-				t.Errorf("on %t: ResolvePasskeys = ID %q, %t after %d calls; want %t after 1", on, ops.ID, ok, calls, on)
-			}
+		keys, keysOn := wiring.ResolvePasskeys(tc.p)
+		sso, ssoOn := wiring.ResolveOIDC(tc.o)
+		if keysOn != tc.on || ssoOn != tc.on {
+			t.Errorf("%s: resolve to %t and %t, want %t", name, keysOn, ssoOn, tc.on)
 		}
-	})
-	t.Run("oidc", func(t *testing.T) {
-		t.Parallel()
-		if _, ok := wiring.ResolveOIDC(wiring.OIDC{}); ok {
-			t.Error("ResolveOIDC(zero) = true")
+		if tc.on && (keys.ID != "example.com" || sso.Issuer != "https://idp.example" || sso.Name != "Authelia") {
+			t.Errorf("%s: resolve to %q and %q %q", name, keys.ID, sso.Issuer, sso.Name)
 		}
-		for _, on := range []bool{false, true} {
-			calls := 0
-			o := wiring.NewOIDC(func() (wiring.OIDCOps, bool) {
-				calls++
-				if !on {
-					return wiring.OIDCOps{}, false
-				}
-				return wiring.OIDCOps{Issuer: "https://idp.example", Name: "Authelia"}, true
-			})
-			ops, ok := wiring.ResolveOIDC(o)
-			if ok != on || (on && (ops.Issuer != "https://idp.example" || ops.Name != "Authelia")) || calls != 1 {
-				t.Errorf("on %t: ResolveOIDC = %q %q, %t after %d calls; want %t after 1", on, ops.Issuer, ops.Name, ok, calls, on)
-			}
-		}
-	})
+	}
 }
 
 type engineState struct{ n int }

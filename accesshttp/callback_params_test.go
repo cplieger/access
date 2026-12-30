@@ -14,7 +14,7 @@ import (
 )
 
 // useIdPThrough starts an IdP presenting testIssuer, its clock now (nil:
-// time.Now), and makes the Provider Config.OIDC resolves to, its outbound
+// time.Now), and makes the Provider Rules.OIDC resolves to, its outbound
 // calls carried by wrap of the IdP's transport and its clock now too.
 func (e *env) useIdPThrough(t testing.TB, now func() time.Time, wrap func(next http.RoundTripper) http.RoundTripper) *accesstest.IdP {
 	t.Helper()

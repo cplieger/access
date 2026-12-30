@@ -51,7 +51,7 @@ func TestOIDCGoogleIssuerForms(t *testing.T) {
 			var cur atomic.Pointer[oidcRig]
 			cur.Store(linkRig)
 			f := newOIDCFixture(t, linkRig, pwOptions{rules: provisioningOn(), edit: func(c *account.Config) {
-				c.OIDC = oidc.Method(func() *oidc.Provider { return cur.Load().provider })
+				setOIDC(c, func() *oidc.Provider { return cur.Load().provider })
 			}})
 			u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 

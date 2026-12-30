@@ -1,6 +1,6 @@
 // Package webauthn is a WebAuthn Level 3 relying party on Go's standard
 // library. An app configures one with [New] and wires it into
-// account.Config.Passkeys with [Method]; its registration, discoverable
+// account.Rules.Passkeys with [Method]; its registration, discoverable
 // sign-in and step-up ceremonies run only through account's operations. It
 // imports the root access package and never the reverse.
 package webauthn

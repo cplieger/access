@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesshttp"
@@ -104,7 +105,7 @@ func newService(t *testing.T) (*account.Service, *access.Authenticator, accesste
 	t.Cleanup(func() { _ = limiter.Shutdown(context.Background()) })
 	svc, err := account.New(t.Context(), account.Config{
 		Store: mem, Policy: account.RightsPolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
-		Rules:      func() account.Rules { return account.Rules{} },
+		Rules:      func(context.Context, account.Tx) (account.Rules, error) { return account.Rules{}, nil },
 		FailureKey: []byte("accesshttp-test-failure-key-32by"),
 		Rights:     []account.Right{{Name: access.RightAPIKeys}},
 	})
@@ -132,6 +133,9 @@ type secretCase struct {
 func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler, *recordingAccount, map[string]secretCase) {
 	t.Helper()
 	svc, authn, mem := newService(t)
+	if ownerErr := mem.CreateUser(t.Context(), &access.User{Username: "root@home", Owner: true, Enabled: true, CreatedAt: time.Now()}); ownerErr != nil {
+		t.Fatal(ownerErr)
+	}
 	alice, err := svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "alice@home", Rights: []string{access.RightAPIKeys}})
 	if err != nil {
 		t.Fatal(err)

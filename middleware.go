@@ -62,7 +62,7 @@ func init() {
 
 func (a *Authenticator) knowsRight(right string) bool {
 	known := a.rights.Load()
-	return known == nil || slices.Contains(*known, right)
+	return known == nil || right == RightOwner || slices.Contains(*known, right)
 }
 
 // New builds the one session configuration (cookie, timeouts, throttle) and

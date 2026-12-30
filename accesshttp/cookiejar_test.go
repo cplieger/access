@@ -243,7 +243,7 @@ var strictCookie = envOptions{
 	authn: func(_ *env, c *access.Config) {
 		c.Cookie = access.CookieConfig{Name: "app_session", SameSite: http.SameSiteStrictMode}
 	},
-	edit: func(c *account.Config) { c.OIDC = account.OIDCMethod{} },
+	edit: unwireOIDC,
 }
 
 // ownCookie is a session cookie of the app's own name, Lax.

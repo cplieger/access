@@ -3,185 +3,63 @@ package account
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/cplieger/access"
 )
-
-// actorMigration is the out-of-band channel New's owner marking journals.
-const actorMigration = "migration"
 
 // isOwner is the owner every rule counts: the stored flag on an enabled
 // account.
 func isOwner(u *access.User) bool { return u.Owner && u.Enabled }
 
-// errNoEnabledAdmin is New's refusal of a multi-user store with users and no
-// enabled account that manages them.
-var errNoEnabledAdmin = fmt.Errorf("%w: the store holds users and no enabled account that is an owner or may manage users; while the app is stopped, enable one or mark an enabled account as an owner in the store, or restore a backup", ErrNoOwner)
-
-// errOwnerFlag is Service.Owner on a single-user store that fits but whose
-// owner flag is not on its one enabled admin alone.
-var errOwnerFlag = fmt.Errorf("%w: the owner flag is not on the one enabled admin alone; restart the app, and account.New marks it again", ErrNoOwner)
-
-// singleUserFit is the one enabled admin of a single-user store with users,
-// or the one error naming what the store holds and its one repair. The
-// error matches ErrNoOwner when no enabled account is an admin.
-func singleUserFit(users []access.User) (*access.User, error) {
-	var enabled, admins []*access.User
+// soleOwner is the owner of a single-user store, its one enabled account, which
+// alone has the flag; or the one error that names what the store holds and the
+// repair.
+func soleOwner(users []access.User) (*access.User, error) {
+	var owner *access.User
+	enabled, flagged := 0, 0
 	for i := range users {
 		if users[i].Enabled {
-			enabled = append(enabled, &users[i])
-			if manages(&users[i]) {
-				admins = append(admins, &users[i])
-			}
+			enabled++
+		}
+		if users[i].Owner {
+			flagged, owner = flagged+1, &users[i]
 		}
 	}
-	if len(enabled) == 1 && len(admins) == 1 {
-		return admins[0], nil
+	if enabled == 1 && flagged == 1 && owner.Enabled {
+		return owner, nil
 	}
-	held := fmt.Sprintf("%d enabled accounts", len(enabled))
-	if len(enabled) == 1 {
-		held = "1 enabled account"
-	}
-	found := "none of them an admin"
-	switch {
-	case len(admins) == 1:
-		found = "one of them an admin"
-	case len(admins) > 1:
-		found = fmt.Sprintf("%d of them admins", len(admins))
-	}
-	msg := fmt.Sprintf("a single-user Policy needs exactly one enabled account, an admin, and the store holds %s, %s; "+
-		"while the app is stopped, keep one account, enable it if it is disabled, delete or disable the others and make it an admin, "+
-		"in the store, or restore a single-user backup", held, found)
-	if len(admins) == 0 {
-		return nil, fmt.Errorf("%w: %s", ErrNoOwner, msg)
-	}
-	return nil, errors.New("account: " + msg)
+	return nil, fmt.Errorf("%w: a single-user Policy needs exactly one enabled account, the only owner, and the store holds %d enabled accounts and %d owners; "+
+		"while the app is stopped, leave one account enabled in the store and mark it alone as the owner", ErrNoOwner, enabled, flagged)
 }
 
-// markOwners is New's owner marking. A single-user store must fit
-// (singleUserFit), and its one enabled admin alone keeps the flag. A
-// multi-user store that is set up and has no owner marks its earliest enabled admin,
-// preferring one holding the break-glass path. An owner it marks without
-// the path is journalled so and logged as an ERROR naming the host
-// remediation, or the rules to change while they leave no owner the path;
-// New starts either way. Each flag written is journalled by
-// actorMigration, and a flag that already holds is not written.
-func (s *Service) markOwners(ctx context.Context, r opRules) error {
-	var bare *access.User
-	err := s.change(ctx, by(OutOfBand(actorMigration)), func(tx Tx, j *journal) error {
-		var err error
-		bare, err = s.markOwnersIn(ctx, tx, j, r)
-		return err
-	})
-	if err != nil || bare == nil {
-		return err
-	}
-	if field := s.noPathField(r, r); field != "" {
-		s.logger().Error("account: the owner lacks the break-glass path, a password with an authenticator app or a recovery code, and the rules leave no owner that path; change the rules",
-			"user_id", bare.ID, "field", field)
+// checkOwner is New's refusal of a store that is set up and has no owner, or,
+// under a single-user Policy, not soleOwner's one. No operation leaves such a
+// store: setup makes an owner, and every change keeps the last one.
+func (s *Service) checkOwner(ctx context.Context) error {
+	return s.view(ctx, func(tx Tx) error {
+		if open, err := s.toSetUp(ctx, tx); err != nil || open {
+			return err
+		}
+		users, err := tx.ListUsers(ctx)
+		switch {
+		case err != nil:
+			return err
+		case s.singleUser:
+			if _, fitErr := soleOwner(users); fitErr != nil {
+				return refuse(fitErr)
+			}
+		case !slices.ContainsFunc(users, func(u access.User) bool { return isOwner(&u) }):
+			return refuse(fmt.Errorf("%w: the store holds users and no enabled one is an owner; while the app is stopped, mark an enabled account as an owner in the store", ErrNoOwner))
+		}
 		return nil
-	}
-	s.logger().Error("account: the owner lacks the break-glass path, a password with an authenticator app or a recovery code; issue it a temporary password at the admin socket",
-		"user_id", bare.ID)
-	return nil
-}
-
-// markOwnersIn is markOwners inside tx. bare is the owner it marked when
-// that owner lacks the break-glass path.
-func (s *Service) markOwnersIn(ctx context.Context, tx Tx, j *journal, r opRules) (bare *access.User, err error) {
-	if open, openErr := s.toSetUp(ctx, tx); openErr != nil || open {
-		return nil, openErr // setup makes the owner
-	}
-	users, err := tx.ListUsers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if s.singleUser {
-		owner, fitErr := singleUserFit(users)
-		if fitErr != nil {
-			return nil, refuse(fitErr)
-		}
-		return s.leaveOneFlag(ctx, tx, j, r, users, owner.ID)
-	}
-	if slices.ContainsFunc(users, func(u access.User) bool { return isOwner(&u) }) {
-		return nil, nil
-	}
-	pick, path, err := s.pickOwner(ctx, tx, r, users)
-	if err != nil {
-		return nil, err
-	}
-	if !path {
-		bare = pick
-	}
-	return bare, s.writeOwner(ctx, tx, j, pick, true, OutOfBand(actorMigration), path)
-}
-
-// leaveOneFlag sets the owner flag on ownerID and clears it on every other
-// user, writing only the flags that differ. bare is the owner it flagged
-// when that owner lacks the break-glass path under r.
-func (s *Service) leaveOneFlag(ctx context.Context, tx Tx, j *journal, r opRules, users []access.User, ownerID int64) (bare *access.User, err error) {
-	for i := range users {
-		want := users[i].ID == ownerID
-		if users[i].Owner == want {
-			continue
-		}
-		path := true
-		if want {
-			if path, err = s.pathAsOwner(ctx, tx, r, &users[i]); err != nil {
-				return nil, err
-			}
-		}
-		if err := s.writeOwner(ctx, tx, j, &users[i], want, OutOfBand(actorMigration), path); err != nil {
-			return nil, err
-		}
-		if !path {
-			bare = &users[i]
-		}
-	}
-	return bare, nil
-}
-
-// pickOwner is the enabled account that manages users with the earliest CreatedAt, ties by
-// username, preferring one that holds the break-glass path; path reports
-// whether the pick holds it. IDs are never read: a store may reuse them.
-func (s *Service) pickOwner(ctx context.Context, tx Tx, r opRules, users []access.User) (pick *access.User, path bool, err error) {
-	var admins []*access.User
-	for i := range users {
-		if users[i].Enabled && manages(&users[i]) {
-			admins = append(admins, &users[i])
-		}
-	}
-	if len(admins) == 0 {
-		return nil, false, refuse(errNoEnabledAdmin)
-	}
-	slices.SortFunc(admins, func(a, b *access.User) int {
-		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.Username, b.Username))
 	})
-	for _, u := range admins {
-		ok, err := s.pathAsOwner(ctx, tx, r, u)
-		if err != nil || ok {
-			return u, ok, err
-		}
-	}
-	return admins[0], false, nil
-}
-
-// pathAsOwner is breakGlassIn for u as the owner it is about to be, since
-// Rules.MethodUsable may allow an owner a method it refuses u.
-func (s *Service) pathAsOwner(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) {
-	owner := u.Clone()
-	owner.Owner = true
-	return s.breakGlassIn(ctx, tx, r, owner)
 }
 
 // writeOwner stores u with its owner flag set to owner and journals
-// owner_set or owner_removed by a. Removing it withdraws the invites u issued. An owner_set whose owner lacks the
-// break-glass path (path false) carries LogDetailOwnerNeedsBreakGlass.
-func (s *Service) writeOwner(ctx context.Context, tx Tx, j *journal, u *access.User, owner bool, a Actor, path bool) error {
+// owner_set or owner_removed by a. Removing it withdraws the invites u issued.
+func (s *Service) writeOwner(ctx context.Context, tx Tx, j *journal, u *access.User, owner bool, a Actor) error {
 	u.Owner = owner
 	u.UpdatedAt = s.now()
 	endRecoveries(u)
@@ -194,21 +72,15 @@ func (s *Service) writeOwner(ctx context.Context, tx Tx, j *journal, u *access.U
 		return s.endInvitesIn(ctx, tx, j, u.ID, ev.Actor) // u may manage nobody without the flag
 	}
 	ev.Kind = EventOwnerSet
-	if !path {
-		j.addDetail(ev, LogDetailOwnerNeedsBreakGlass)
-		return nil
-	}
 	j.add(ev)
 	return nil
 }
 
-// Owner returns the owner of a single-user app: the one enabled admin when
-// it alone carries access.User.Owner. A store with nobody enabled is
-// ErrNotFound and a nil user, since setup has not run. A store changed under the running
-// Service answers no user: one that no longer fits answers the error New
-// would refuse it with, and one whose flag is not on its one enabled admin
-// alone an error matching ErrNoOwner whose repair is a restart. Under a
-// multi-user Policy it is ErrNotSingleUser whatever the store holds.
+// Owner returns the owner of a single-user app, its one enabled account. A store
+// with nobody enabled is ErrNotFound and a nil user, since setup has not run. A
+// store changed under the running Service that no longer fits answers the
+// ErrNoOwner New would refuse it with. Under a multi-user Policy it is
+// ErrNotSingleUser whatever the store holds.
 func (s *Service) Owner(ctx context.Context) (*access.User, error) {
 	if s.closed.Load() {
 		return nil, ErrServiceClosed
@@ -223,14 +95,9 @@ func (s *Service) Owner(ctx context.Context) (*access.User, error) {
 	case !anyEnabled(users):
 		return nil, ErrNotFound
 	}
-	owner, err := singleUserFit(users)
+	owner, err := soleOwner(users)
 	if err != nil {
 		return nil, err
-	}
-	for i := range users {
-		if users[i].Owner != (users[i].ID == owner.ID) {
-			return nil, errOwnerFlag
-		}
 	}
 	return owner.Clone(), nil
 }
@@ -303,7 +170,7 @@ func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 		return nil, false, needsPath
 	}
 	managed := s.manages(target)
-	if writeErr := s.writeOwner(ctx, tx, j, target, owner, a, true); writeErr != nil {
+	if writeErr := s.writeOwner(ctx, tx, j, target, owner, a); writeErr != nil {
 		return nil, false, writeErr
 	}
 	if endErr := s.endFlagSessions(ctx, tx, j, target, managed, eventActor(a)); endErr != nil {

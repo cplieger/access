@@ -11,7 +11,7 @@ var (
 
 // TestMay is the one question every guard asks: a session has what its user
 // has, a key what both have, a bypassed request everything, and a principal of
-// another source nothing.
+// another source nothing. Being an owner is a session's alone.
 func TestMay(t *testing.T) {
 	t.Parallel()
 	owner, user := &User{Owner: true}, &User{Rights: []string{"read"}}
@@ -29,6 +29,10 @@ func TestMay(t *testing.T) {
 		"key_lacks":               {p: Principal{source: sourceAPIKey, User: owner, Rights: []string{"read"}}, right: "write"},
 		"key_outlives_its_user's": {p: Principal{source: sourceAPIKey, User: user, Rights: []string{"write"}}, right: "write"},
 		"bypass":                  {p: Principal{source: sourceBypass, User: syntheticAdminUser.Clone()}, right: "write", want: true},
+		"owner_is_one":            {p: Principal{source: sourceSession, User: owner}, right: RightOwner, want: true},
+		"owner_right_stored":      {p: Principal{source: sourceSession, User: &User{Rights: []string{RightOwner}}}, right: RightOwner},
+		"owner's_key":             {p: Principal{source: sourceAPIKey, User: owner, Rights: []string{RightOwner}}, right: RightOwner},
+		"bypass_is_no_owner":      {p: Principal{source: sourceBypass, User: syntheticAdminUser.Clone()}, right: RightOwner},
 		"custom_posing":           {p: Principal{Method: MethodAPIKey, KeyID: 1, User: owner, Rights: []string{"read"}}, right: "read"},
 	} {
 		if got := tc.p.May(tc.right); got != tc.want {

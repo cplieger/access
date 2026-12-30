@@ -17,8 +17,8 @@ import (
 	"github.com/cplieger/go/core/errcode"
 )
 
-// testOwner is a FirstOwner answering refuse in place of commit, recording
-// the choices it saw and commit's answers.
+// testOwner is a FirstOwner answering refuse, recording the choices it saw and
+// whom each setup created.
 type testOwner struct {
 	refuse  atomic.Pointer[error]
 	codes   []errcode.Code
@@ -29,18 +29,14 @@ type testOwner struct {
 
 func (o *testOwner) OwnerCodes() []errcode.Code { return o.codes }
 
-func (o *testOwner) Owner(ctx context.Context, choice []byte, commit func(context.Context) (string, error)) error {
+func (o *testOwner) Save(_ context.Context, _ account.Tx, first account.FirstSetup) error {
 	o.mu.Lock()
-	o.choices = append(o.choices, string(choice))
-	o.mu.Unlock()
+	defer o.mu.Unlock()
+	o.choices, o.persons = append(o.choices, string(first.Choice)), append(o.persons, account.PersonID(first.Owner.ID))
 	if p := o.refuse.Load(); p != nil {
 		return *p
 	}
-	person, err := commit(ctx)
-	o.mu.Lock()
-	o.persons = append(o.persons, person)
-	o.mu.Unlock()
-	return err
+	return nil
 }
 
 func (o *testOwner) refuseWith(err error) { o.refuse.Store(&err) }
@@ -61,8 +57,7 @@ func setupBody(choice string) string {
 	return b + "}"
 }
 
-// TestFirstOwnerStandalone drives bolttable lifecycle's FirstOwner seam
-// through the mounted setup route: a refusal carrying a declared code is
+// TestFirstOwnerStandalone drives a FirstOwner through the mounted setup route: a refusal carrying a declared code is
 // that code's answer and creates no one, any other answers internal_error,
 // and the hook sees the request's setup_choice bytes.
 func TestFirstOwnerStandalone(t *testing.T) {
@@ -113,7 +108,7 @@ func TestFirstOwnerStandalone(t *testing.T) {
 			t.Fatalf("owner = %v, %t", err, found)
 		}
 		if !slices.Equal(o.choices, []string{testChoice}) || !slices.Equal(o.persons, []string{account.PersonID(u.ID)}) {
-			t.Errorf("hook saw choices %q and commit answered %q, want the request's bytes and %q", o.choices, o.persons, account.PersonID(u.ID))
+			t.Errorf("hook saw choices %q and the owners %q, want the request's bytes and %q", o.choices, o.persons, account.PersonID(u.ID))
 		}
 		for _, r := range e.logs.Records("") {
 			var b strings.Builder
@@ -189,15 +184,18 @@ func TestSetupChoiceMember(t *testing.T) {
 }
 
 // TestOwnerCodesOnDescriptors: the routes that may create the first owner
-// list the hook's codes and internal_error, and no other route does.
+// list the hook's codes and internal_error, that one for a hook without codes
+// too, and no other route does.
 func TestOwnerCodesOnDescriptors(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, withOwner(&testOwner{codes: ownerCodes}))
-	for _, rt := range e.h.Routes() {
-		owner := slices.Contains([]string{"authSetupPassword", "authPendingTOTPFinish", "authPendingPasskeyFinish"}, rt.Name)
-		for _, c := range []errcode.Code{"setup_busy", "setup_choice_invalid", access.CodeInternalError} {
-			if slices.Contains(rt.Codes, c) != owner {
-				t.Errorf("%s lists %s: %t, want %t", rt.Name, c, !owner, owner)
+	for _, codes := range [][]errcode.Code{ownerCodes, nil} {
+		e := newEnv(t, withOwner(&testOwner{codes: codes}))
+		for _, rt := range e.h.Routes() {
+			owner := slices.Contains([]string{"authSetupPassword", "authPendingTOTPFinish", "authPendingPasskeyFinish"}, rt.Name)
+			for _, c := range append([]errcode.Code{access.CodeInternalError}, codes...) {
+				if slices.Contains(rt.Codes, c) != owner {
+					t.Errorf("%s lists %s: %t, want %t", rt.Name, c, !owner, owner)
+				}
 			}
 		}
 	}
