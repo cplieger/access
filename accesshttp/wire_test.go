@@ -213,7 +213,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 	logPage := account.LogPage{
 		Entries: []account.LogEntry{{
 			At: at(2), IP: netip.MustParseAddr("192.0.2.9"), Class: account.LogClassChange,
-			ActorLabel: "laptop", ActorUserAgent: "Firefox", ActorKeySuffix: "wxyz", Detail: "d",
+			ActorLabel: "laptop", ActorUserAgent: "Firefox", ActorKeySuffix: "wxyz", Detail: "d", FormerName: "old@home",
 			Event: account.Event{
 				At: at(1), Kind: account.EventSSOModeChanged, Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"},
 				SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Seq: 11,
@@ -222,6 +222,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			},
 		}},
 		Classes: []account.LogClassStats{{Class: account.LogClassChange, Count: 6, Evicted: 8}},
+		Names:   []account.LogName{{UserID: 7, Name: "old@home", Until: 11}, {UserID: 7, Name: "new@home"}, {UserID: 3, Name: "root@home"}},
 	}
 	activity := account.ActivityPage{
 		Entries:     []account.Activity{{LogEntry: logPage.Entries[0], By: account.ByKey}},
@@ -230,7 +231,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 	wantActivity := ActivityView{
 		Entries: []ActivityEntryView{{
 			Seq: 11, At: at(2), OccurredAt: at(1), Kind: "sso_mode_changed", By: account.ByKey, IP: "192.0.2.9", Method: access.MethodPasskey,
-			Added: []string{"read"}, Removed: []string{"write"}, Detail: "d", SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2,
+			Added: []string{"read"}, Removed: []string{"write"}, Detail: "d", FormerName: "old@home", SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2,
 			Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz",
 		}},
 		FailedTries: []FailedTriesView{{Method: access.MethodTOTP, Count: 3, Locked: true}},
@@ -239,9 +240,9 @@ func TestViewsCarryEveryField(t *testing.T) {
 		Entries: []LogEntryView{{
 			Seq: 11, At: at(2), OccurredAt: at(1), Class: account.LogClassChange, Kind: "sso_mode_changed",
 			SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameForLinked,
-			IP: "192.0.2.9", Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"}, Detail: "d",
+			IP: "192.0.2.9", Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"}, Detail: "d", FormerName: "old@home", Username: "old@home",
 			SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2,
-			Actor: LogActorView{SessionID: "sess", OutOfBand: "cli", Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz", UserID: 3, KeyID: 4},
+			Actor: LogActorView{SessionID: "sess", OutOfBand: "cli", Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz", Username: "root@home", UserID: 3, KeyID: 4},
 		}},
 		Classes: []LogClassView{{Class: account.LogClassChange, Count: 6, Evicted: 8}},
 	}

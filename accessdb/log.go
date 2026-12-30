@@ -54,13 +54,13 @@ func (t *tx) PruneAuthFailures(ctx context.Context, keep []string) (int64, error
 	return t.write(ctx, "delete from access_failures where name not in (select value from json_each(?))", asJSON(keep))
 }
 
-const logColumns = `seq, class, at, ip, actor_label, actor_user_agent, actor_key_suffix, detail, kind, event_at, method, added, removed,
+const logColumns = `seq, class, at, ip, actor_label, actor_user_agent, actor_key_suffix, detail, former_name, kind, event_at, method, added, removed,
 	session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id, passkey_id, sso_mode, previous_sso_mode`
 
 func scanLog(r *sql.Rows) (e account.LogEntry, err error) {
 	var ip string
 	v := &e.Event
-	err = r.Scan(&v.Seq, &e.Class, timeOf{&e.At}, &ip, &e.ActorLabel, &e.ActorUserAgent, &e.ActorKeySuffix, &e.Detail, &v.Kind,
+	err = r.Scan(&v.Seq, &e.Class, timeOf{&e.At}, &ip, &e.ActorLabel, &e.ActorUserAgent, &e.ActorKeySuffix, &e.Detail, &e.FormerName, &v.Kind,
 		timeOf{&v.At}, &v.Method, listOf{&v.Added}, listOf{&v.Removed}, listOf{&v.SessionIDs}, &v.Actor.UserID, &v.Actor.SessionID, &v.Actor.KeyID, &v.Actor.OutOfBand,
 		&v.UserID, &v.KeyID, &v.PasskeyID, &v.SSOMode, &v.PreviousSSOMode)
 	if err != nil {
@@ -92,10 +92,10 @@ func (t *tx) AppendLog(ctx context.Context, e *account.LogEntry) error {
 		return err
 	}
 	_, err = t.write(ctx, `insert into access_log(seq, class, at, ip, actor_label, actor_user_agent, actor_key_suffix,
-		detail, kind, event_at, method, added, removed, session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id,
+		detail, former_name, kind, event_at, method, added, removed, session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id,
 		passkey_id, sso_mode, previous_sso_mode)
-		values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		seq, e.Class, ms(e.At), ip, e.ActorLabel, e.ActorUserAgent, e.ActorKeySuffix, e.Detail, v.Kind, ms(v.At), v.Method, asJSON(v.Added), asJSON(v.Removed),
+		values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		seq, e.Class, ms(e.At), ip, e.ActorLabel, e.ActorUserAgent, e.ActorKeySuffix, e.Detail, e.FormerName, v.Kind, ms(v.At), v.Method, asJSON(v.Added), asJSON(v.Removed),
 		asJSON(v.SessionIDs), v.Actor.UserID, v.Actor.SessionID, v.Actor.KeyID, v.Actor.OutOfBand, v.UserID, v.KeyID, v.PasskeyID,
 		int64(v.SSOMode), int64(v.PreviousSSOMode))
 	if err == nil {
@@ -115,6 +115,9 @@ func (t *tx) ListLog(ctx context.Context, r account.LogRange) ([]account.LogEntr
 	about, order, args := "", "seq", []any{after, before}
 	if r.UserID != 0 {
 		about, args = " and user_id = ?", append(args, r.UserID)
+	}
+	if r.Named {
+		about += " and former_name <> ''"
 	}
 	if r.Descending {
 		order = "seq desc"

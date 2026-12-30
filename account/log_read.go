@@ -30,10 +30,11 @@ type LogFilter struct {
 	OldestFirst         bool        // ascending Seq; false is newest first
 }
 
-// LogPage is one SecurityLog answer: the matching entries, and every
+// LogPage is one SecurityLog answer: the matching entries, the names of their people, and every
 // class's count and cap evictions, read from the same store as the page.
 type LogPage struct {
 	Entries []LogEntry
+	Names   []LogName       // of everybody the entries name by number (Username)
 	Classes []LogClassStats // one per LogClasses() value; a class never written has zero counts
 }
 
@@ -56,8 +57,12 @@ func (s *Service) SecurityLog(ctx context.Context, p access.Principal, f LogFilt
 		if err != nil {
 			return err
 		}
+		names, err := logNamesIn(ctx, tx, entries)
+		if err != nil {
+			return err
+		}
 		stats, err := tx.LogStats(ctx)
-		page = LogPage{Entries: entries, Classes: everyClass(stats)}
+		page = LogPage{Entries: entries, Names: names, Classes: everyClass(stats)}
 		return err
 	}); err != nil {
 		return LogPage{}, err

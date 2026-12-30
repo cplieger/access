@@ -1427,6 +1427,8 @@ export interface LogActorView {
   readonly label?: string;
   readonly user_agent?: string;
   readonly key_suffix?: string;
+  /** What this user was called at the entry. */
+  readonly username?: string;
 }
 export const parseLogActorView: Validator<LogActorView> = object({
   user_id: opt(id),
@@ -1436,6 +1438,7 @@ export const parseLogActorView: Validator<LogActorView> = object({
   label: opt(str),
   user_agent: opt(str),
   key_suffix: opt(str),
+  username: opt(str),
 });
 
 /** at is when the entry was appended; occurred_at is the change's own time. */
@@ -1447,6 +1450,10 @@ export interface LogEntryView {
   /** A library kind, or an app entry's own "<app>.<name>". */
   readonly kind: EventKind | (string & {});
   readonly user_id?: number;
+  /** What the user was called at this entry; absent once the log no longer holds it. */
+  readonly username?: string;
+  /** The name this entry ended: of a renamed, a deleted or an expired account. */
+  readonly former_name?: string;
   readonly actor: LogActorView;
   readonly ip?: string;
   readonly session_ids?: readonly string[];
@@ -1468,6 +1475,8 @@ export const parseLogEntryView: Validator<LogEntryView> = object({
   class: req(logClass),
   kind: req(nonEmpty),
   user_id: opt(id),
+  username: opt(str),
+  former_name: opt(str),
   actor: req(parseLogActorView),
   ip: opt(str),
   session_ids: opt(strings),
@@ -1527,6 +1536,8 @@ export interface ActivityEntryView {
   readonly user_agent?: string;
   readonly key_suffix?: string;
   readonly detail?: string;
+  /** The name this entry ended. */
+  readonly former_name?: string;
   readonly method?: Method;
   /** The rights the change gave and took. */
   readonly added?: readonly string[];
@@ -1546,6 +1557,7 @@ export const parseActivityEntryView: Validator<ActivityEntryView> = object({
   user_agent: opt(str),
   key_suffix: opt(str),
   detail: opt(str),
+  former_name: opt(str),
   method: opt(method),
   added: opt(strings),
   removed: opt(strings),

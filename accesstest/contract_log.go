@@ -396,7 +396,8 @@ func (c *contract) listRange(t *testing.T) {
 }
 
 // listOwn: a range with a UserID holds that user's entries, of both classes, and
-// counts its Limit over them alone.
+// counts its Limit over them alone; one with Named holds those with a
+// FormerName.
 func (c *contract) listOwn(t *testing.T) {
 	s := c.store(t)
 	want := map[int64][]uint64{}
@@ -404,6 +405,9 @@ func (c *contract) listOwn(t *testing.T) {
 		for user := range int64(3) { // 0: an entry about nobody
 			e := logEntry(class, epoch.Add(time.Duration(i)*time.Second))
 			e.Event.UserID, e.Event.Actor.UserID = user, 2-user
+			if i%2 == 1 {
+				e.FormerName = "former"
+			}
 			check(t, "AppendLog", s.AppendLog(t.Context(), e))
 			all := wholeLog(t, s)
 			want[user] = append(want[user], all[len(all)-1].Event.Seq)
@@ -418,11 +422,15 @@ func (c *contract) listOwn(t *testing.T) {
 			"all":        {account.LogRange{UserID: user, Limit: logPage}, own},
 			"newest_two": {account.LogRange{UserID: user, Limit: 2, Descending: true}, []uint64{own[4], own[3]}},
 			"between":    {account.LogRange{UserID: user, AfterSeq: own[0], BeforeSeq: own[4], Limit: logPage}, own[1:4]},
+			"named":      {account.LogRange{UserID: user, Named: true, Limit: logPage}, []uint64{own[1], own[3]}},
 		} {
 			if got := seqsOf(listLog(t, s, tc.r)); !slices.Equal(got, tc.want) {
 				t.Errorf("%s: ListLog(%+v) = %v, want %v", name, tc.r, got, tc.want)
 			}
 		}
+	}
+	if got := listLog(t, s, account.LogRange{Named: true, Limit: logPage}); len(got) != 6 {
+		t.Errorf("ListLog of every entry with a former name = %d entries, want 6", len(got))
 	}
 	if got := listLog(t, s, account.LogRange{UserID: 9, Limit: logPage}); len(got) != 0 {
 		t.Errorf("ListLog of a user with no entry = %d entries, want none", len(got))

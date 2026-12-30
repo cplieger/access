@@ -841,10 +841,14 @@ type LogEntryView struct {
 	PreviousSSOMode account.SSOModeName `json:"previous_sso_mode,omitempty"`
 	SessionIDs      []string            `json:"session_ids,omitempty"`
 	Actor           LogActorView        `json:"actor"`
-	Seq             Number              `json:"seq"`
-	UserID          Number              `json:"user_id,omitempty"`
-	KeyID           Number              `json:"key_id,omitempty"`
-	PasskeyID       Number              `json:"passkey_id,omitempty"`
+	// Username is what the user was called at this entry, absent once the log no
+	// longer holds a deleted user's name. FormerName is the name the entry ended.
+	Username   string `json:"username,omitempty"`
+	FormerName string `json:"former_name,omitempty"`
+	Seq        Number `json:"seq"`
+	UserID     Number `json:"user_id,omitempty"`
+	KeyID      Number `json:"key_id,omitempty"`
+	PasskeyID  Number `json:"passkey_id,omitempty"`
 }
 
 // LogActorView is who made a logged change, with the display data the
@@ -855,6 +859,7 @@ type LogActorView struct {
 	Label     string `json:"label,omitempty"`
 	UserAgent string `json:"user_agent,omitempty"`
 	KeySuffix string `json:"key_suffix,omitempty"`
+	Username  string `json:"username,omitempty"` // as LogEntryView.Username
 	UserID    Number `json:"user_id,omitempty"`
 	KeyID     Number `json:"key_id,omitempty"`
 }
@@ -922,6 +927,7 @@ type ActivityEntryView struct {
 	UserAgent  string             `json:"user_agent,omitempty"`
 	KeySuffix  string             `json:"key_suffix,omitempty"`
 	Detail     string             `json:"detail,omitempty"`
+	FormerName string             `json:"former_name,omitempty"` // the name the entry ended
 	Method     access.Method      `json:"method,omitempty"`
 	Added      []string           `json:"added,omitempty"`
 	Removed    []string           `json:"removed,omitempty"`
@@ -1082,7 +1088,10 @@ func tokenView(l *account.ListedToken) TokenView {
 func securityLogView(p *account.LogPage) SecurityLogView {
 	entries := make([]LogEntryView, 0, len(p.Entries))
 	for i := range p.Entries {
-		entries = append(entries, logEntryView(&p.Entries[i]))
+		e := &p.Entries[i]
+		v := logEntryView(e)
+		v.Username, v.Actor.Username = p.Username(e.Event.UserID, e.Event.Seq), p.Username(e.Event.Actor.UserID, e.Event.Seq)
+		entries = append(entries, v)
 	}
 	classes := make([]LogClassView, 0, len(p.Classes))
 	for _, c := range p.Classes {
@@ -1096,7 +1105,7 @@ func logEntryView(e *account.LogEntry) LogEntryView {
 	v := LogEntryView{
 		Seq: Number(ev.Seq), At: e.At, OccurredAt: ev.At, Class: e.Class, Kind: string(ev.Kind), //nolint:gosec // G115: rule 22 bounds Seq at 2^53 - 1
 		UserID: Number(ev.UserID), SessionIDs: ev.SessionIDs, KeyID: Number(ev.KeyID), PasskeyID: Number(ev.PasskeyID),
-		Method: ev.Method, Added: ev.Added, Removed: ev.Removed, Detail: e.Detail,
+		Method: ev.Method, Added: ev.Added, Removed: ev.Removed, Detail: e.Detail, FormerName: e.FormerName,
 		Actor: LogActorView{
 			UserID: Number(ev.Actor.UserID), SessionID: ev.Actor.SessionID, KeyID: Number(ev.Actor.KeyID), OutOfBand: ev.Actor.OutOfBand,
 			Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix,
@@ -1126,7 +1135,7 @@ func activityEntryView(e *account.Activity) ActivityEntryView {
 	ev := &e.Event
 	v := ActivityEntryView{
 		Seq: Number(ev.Seq), At: e.At, OccurredAt: ev.At, Kind: string(ev.Kind), By: e.By, //nolint:gosec // G115: rule 22 bounds Seq at 2^53 - 1
-		Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix, Detail: e.Detail,
+		Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix, Detail: e.Detail, FormerName: e.FormerName,
 		Method: ev.Method, Added: ev.Added, Removed: ev.Removed, SessionIDs: ev.SessionIDs, KeyID: Number(ev.KeyID), PasskeyID: Number(ev.PasskeyID),
 	}
 	if e.IP.IsValid() {

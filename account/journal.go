@@ -176,6 +176,12 @@ func (j *journal) addDetail(ev Event, detail string) {
 	j.record(ev, classOf(ev.Kind), detail, j.s.stamp())
 }
 
+// addNamed is add for an entry that ends the username name.
+func (j *journal) addNamed(ev Event, name string) {
+	j.add(ev)
+	j.entries[len(j.entries)-1].FormerName = name
+}
+
 // record is add with the class, detail and stamp the caller supplies.
 func (j *journal) record(ev Event, class LogClass, detail string, at time.Time) {
 	j.entries = append(j.entries, LogEntry{At: at, IP: j.ip, Class: class, Detail: detail, Event: ev})

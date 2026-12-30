@@ -52,5 +52,8 @@ type LogEntry struct {
 	// Detail is an app entry's own detail, or one of the library's LogDetail
 	// values; empty on every other library entry.
 	Detail string
-	Event  Event // Kind, the subject, the actor's IDs, the kind's fields, and Seq
+	// FormerName is the username the entry ended, at EventUserRenamed,
+	// EventUserDeleted and EventRegistrationExpired; empty on every other one.
+	FormerName string
+	Event      Event // Kind, the subject, the actor's IDs, the kind's fields, and Seq
 }
