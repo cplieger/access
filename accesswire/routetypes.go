@@ -103,6 +103,9 @@ var queries = map[reflect.Type]reflect.Type{
 	reflect.TypeFor[accesshttp.ActivityQuery]():         reflect.TypeFor[activityQuery](),
 }
 
+// signalNames is the standard that names the members of the signals.
+const signalNames = "WebAuthn Level 3, section 5.1.10"
+
 // PasskeySignals is what the browser's Signal API is told about a person's
 // passkeys (WebAuthn L3 §5.1.10). It describes accesshttp.Signals, which
 // crosses as access wrote it.
@@ -113,7 +116,7 @@ type PasskeySignals struct {
 
 // ForeignNames names the standard whose names the members have, for the
 // generator of an app, which refuses every other name that is not ours.
-func (PasskeySignals) ForeignNames() string { return "WebAuthn Level 3, section 5.1.10" }
+func (PasskeySignals) ForeignNames() string { return signalNames }
 
 // PasskeySignalUser are the names a passkey shows.
 type PasskeySignalUser struct {
@@ -123,8 +126,8 @@ type PasskeySignalUser struct {
 	DisplayName string `json:"displayName"`
 }
 
-// ForeignNames: see [PasskeySignals.ForeignNames].
-func (PasskeySignalUser) ForeignNames() string { return "WebAuthn Level 3, section 5.1.10" }
+// ForeignNames is as [PasskeySignals.ForeignNames].
+func (PasskeySignalUser) ForeignNames() string { return signalNames }
 
 // PasskeySignalAccepted are the passkeys the app still takes.
 type PasskeySignalAccepted struct {
@@ -133,8 +136,8 @@ type PasskeySignalAccepted struct {
 	AllAcceptedCredentialIDs []string `json:"allAcceptedCredentialIds"`
 }
 
-// ForeignNames: see [PasskeySignals.ForeignNames].
-func (PasskeySignalAccepted) ForeignNames() string { return "WebAuthn Level 3, section 5.1.10" }
+// ForeignNames is as [PasskeySignals.ForeignNames].
+func (PasskeySignalAccepted) ForeignNames() string { return signalNames }
 
 // responses is the description of each answer whose Go type says nothing of
 // its members.
