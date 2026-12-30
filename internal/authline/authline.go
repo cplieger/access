@@ -6,9 +6,11 @@ package authline
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/failreason"
 )
 
 // Report writes the line of e, which the route named route sends to an app's Audit.
@@ -18,19 +20,29 @@ func Report(ctx context.Context, l *slog.Logger, route string, e *access.AuditEv
 	if i := strings.LastIndexByte(e.Kind, '.'); i >= 0 {
 		area, end = e.Kind[:i], e.Kind[i+1:]
 	}
+	known := e.UserID != 0 || e.KeyID != 0 || e.SessionID != "" || e.Method != ""
 	switch end {
 	case "pending":
-		l.InfoContext(ctx, "auth.sign_in.pending", attrs(route, e)...)
-	case "forbidden":
-		l.InfoContext(ctx, "auth.request.forbidden", attrs(route, e)...)
-	case "failure", "rate_limited":
-		refused(ctx, l, area, attrs(route, e))
+		l.InfoContext(ctx, "auth.sign_in.pending", attrs(route, e, false)...)
+	case "failure", "rate_limited", "forbidden":
+		switch {
+		case known && (end == "forbidden" || slices.Contains(forbidden, e.Reason)):
+			l.InfoContext(ctx, "auth.request.forbidden", attrs(route, e, true)...)
+		case end == "forbidden": // a handler on a route that asks nobody who they are
+			refused(ctx, l, "", attrs(route, e, false))
+		default:
+			refused(ctx, l, area, attrs(route, e, area == "gate"))
+		}
 	}
 }
 
+// forbidden are the reasons that refuse somebody known what they asked for, and not
+// who they are.
+var forbidden = []string{"right_required", "person_required", "key_required", "forbidden", "recent_auth_required", failreason.FullSignIn}
+
 func refused(ctx context.Context, l *slog.Logger, area string, attrs []any) {
 	switch area {
-	case "login":
+	case "login", "oidc.callback", "oidc.create", "oidc.admin_link":
 		l.InfoContext(ctx, "auth.sign_in.refused", attrs...)
 	case "setup":
 		l.InfoContext(ctx, "auth.setup.refused", attrs...)
@@ -45,22 +57,35 @@ func refused(ctx context.Context, l *slog.Logger, area string, attrs []any) {
 
 // Credential writes the line of e, a session or an API key that is no good.
 func Credential(ctx context.Context, l *slog.Logger, route string, e *access.AuditEvent) {
-	refused(ctx, l, "gate", attrs(route, e))
+	refused(ctx, l, "gate", attrs(route, e, true))
 }
 
-// attrs names people and API keys by their IDs alone.
-func attrs(route string, e *access.AuditEvent) (out []any) {
+// attrs names people and API keys by their IDs alone. The method stands there only
+// where it is that of the credential: a refused sign-in is told by its route, and the
+// session it came with may have been made another way.
+func attrs(route string, e *access.AuditEvent, method bool) (out []any) {
 	add := func(key string, value any, known bool) {
 		if known {
 			out = append(out, key, value)
 		}
 	}
-	add("reason", e.Reason, e.Reason != "")
+	add("reason", word(e.Reason), e.Reason != "")
 	add("user_id", e.UserID, e.UserID != 0)
-	add("name_unknown", true, e.UnknownName)
+	add("name_unknown", true, e.UnknownName && e.Reason == "invalid_credentials") // no other reason has looked it up
 	add("api_key_id", e.KeyID, e.KeyID != 0)
 	add("client_ip", e.IP, e.IP != "")
-	add("method", e.Method, e.Method != "")
+	add("method", e.Method, method && e.Method != "")
 	add("route", route, route != "")
 	return out
+}
+
+// word is reason where it is one, and else "other": an app's hook hands over what it
+// likes, and that can be a sentence with somebody's words in it.
+func word(reason string) string {
+	if len(reason) > 64 || strings.ContainsFunc(reason, func(c rune) bool {
+		return (c < 'a' || c > 'z') && (c < '0' || c > '9') && !strings.ContainsRune("_.:-", c)
+	}) {
+		return "other"
+	}
+	return reason
 }

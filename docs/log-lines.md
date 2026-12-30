@@ -13,9 +13,9 @@ You wire nothing. The lines go to the `Logger` of each `Config`, or to `slog.Def
 | `channel` | The way a command on the server came in |
 | `api_key_id`, `session_id` | The API key or the session the line is about |
 | `client_ip` | The visitor's address, as your `ClientAddr` answers it |
-| `method` | How somebody signed in: `password`, `passkey`, `oidc`, `totp`, `recovery_code` or `api_key` |
-| `reason` | Why, as a fixed word |
-| `name_unknown` | True where somebody typed a name that no account has |
+| `method` | How somebody signed in (`password`, `passkey`, `oidc`, `totp` or `recovery_code`), or `api_key` for an API key |
+| `reason` | Why, as a fixed word. `other` where a hook of your app gave a sentence |
+| `name_unknown` | True where a sign-in was refused and no account has the name that was typed |
 | `log_seq` | The number of the entry in the security log |
 | `route` | The name of the call |
 | `error_type` | The Go type of an error, never its text |
@@ -30,14 +30,14 @@ No line holds a password, a token, a name or what a browser says of itself. A na
 | --- | --- | --- |
 | `auth.sign_in.succeeded` | INFO | Somebody is signed in. `new_browser` is true where the account did not know the browser |
 | `auth.sign_in.pending` | INFO | The password was right, and the second factor comes next |
-| `auth.sign_in.refused` | INFO | A sign-in was refused, by whatever way |
+| `auth.sign_in.refused` | INFO | A sign-in was refused, with a password, a passkey, a second factor or the login service. `route` says which |
 | `auth.second_factor.failed` | INFO | The first wrong second factor after a right password. Somebody else may know the password |
 | `auth.step_up.succeeded` | INFO | Somebody confirmed that it is them |
 | `auth.step_up.refused` | INFO | A confirmation was refused |
 | `auth.setup.refused` | INFO | The first setup was refused, such as for a wrong setup token |
 | `auth.credential.refused` | INFO | A session or an API key that is no good any more, or never was |
-| `auth.request.forbidden` | INFO | Somebody known may not do this |
-| `auth.request.refused` | INFO | Another call of the account was refused |
+| `auth.request.forbidden` | INFO | Somebody known may not do this, or has to confirm first that it is them |
+| `auth.request.refused` | INFO | Another call was refused, such as an invitation, a sign-up, or a call that no sign-in is needed for |
 | `auth.method.locked` | WARN | Too many wrong tries locked one way in of an account |
 | `auth.method.unlocked` | INFO | It works again |
 
@@ -45,7 +45,7 @@ A request with no credential at all writes none of these. Your request log has i
 
 ## Changes of an account
 
-All at INFO, once the change is saved.
+All at INFO, once the change is saved. When the store reports an error after it saved, or your app stops in that moment, the security log has the entry and this log no line.
 
 | Line | When |
 | --- | --- |
@@ -97,13 +97,13 @@ All at INFO, once the change is saved.
 
 ## Somebody is trying passwords
 
-This rule for Loki tells you when one address fails more than 20 times in 10 minutes. Replace `myapp` with the name your collector gives the app.
+This rule for Loki tells you when one address sends more than 20 wrong passwords in 10 minutes. Replace `myapp` with the name your collector gives the app.
 
 ```yaml
 - alert: MyAppPasswordGuessing
   expr: |
     sum by (client_ip) (
-      count_over_time({service_name="myapp"} | json | msg="auth.sign_in.refused" [10m])
+      count_over_time({service_name="myapp"} | json | msg="auth.sign_in.refused" | route="authLoginPassword" [10m])
     ) > 20
   annotations:
     summary: "{{ $labels.client_ip }} is trying passwords"
@@ -152,6 +152,7 @@ It reads a log that your app writes as JSON. For a log as text, take `logfmt` in
 | `access.setup_token.unavailable` | WARN | A setup token cannot be checked, since the store fails |
 | `access.hold.unavailable` | WARN | An open stream was refused, since the store fails |
 | `access.request.ended` | DEBUG | The visitor went away before the answer |
+| `access.request.unavailable` | WARN | A call could not be answered, since the store or the login service fails |
 | `access.request.page_cut_off` | DEBUG | The page for plain HTTP was not sent whole |
 | `access.request.error_unknown` | ERROR | A call failed in a way it does not know. Please report it |
 | `access.hook.code_unknown` | ERROR | A hook of your app refused with a code it did not declare |

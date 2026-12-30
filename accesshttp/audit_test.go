@@ -423,7 +423,7 @@ func TestARefusalHasItsLine(t *testing.T) {
 		{name: "a name of nobody", route: "authLoginPassword", body: jsonBody(t, LoginRequest{Username: typed, Password: typed}), line: "auth.sign_in.refused", reason: "invalid_credentials", unknown: true},
 		{name: "a confirmation", route: "authStepUpPassword", body: jsonBody(t, PasswordRequest{Password: typed}), cookie: e.sessionCookie(t, "alice@home"), line: "auth.step_up.refused", reason: "invalid_credentials", user: alice},
 		{name: "a session of nobody", route: "authStepUpPassword", body: jsonBody(t, PasswordRequest{Password: typed}), cookie: &http.Cookie{Name: e.sessionCookie(t, "alice@home").Name, Value: strings.Repeat("0", 64)}, line: "auth.credential.refused", reason: "session_unknown"},
-		{name: "another call", route: "authOIDCCreatePending", body: jsonBody(t, PendingCreateRequest{Username: typed, Attempt: "none"}), line: "auth.request.refused", unknown: true},
+		{name: "another call", route: "authInviteAcceptPassword", body: jsonBody(t, InviteAcceptRequest{Token: typed, Password: typed}), line: "auth.request.refused"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := len(e.logs.Records("auth."))
