@@ -366,6 +366,21 @@ func (v vanishing) RenameAPIKey(ctx context.Context, p access.Principal, id int6
 	return v.accountAPI.RenameAPIKey(ctx, p, id, label)
 }
 
+func (v vanishing) SetAPIKeyRights(ctx context.Context, p access.Principal, id int64, rights []string) error {
+	v.drop(ctx, p)
+	return v.accountAPI.SetAPIKeyRights(ctx, p, id, rights)
+}
+
+func (v vanishing) PauseAPIKey(ctx context.Context, p access.Principal, id int64) error {
+	v.drop(ctx, p)
+	return v.accountAPI.PauseAPIKey(ctx, p, id)
+}
+
+func (v vanishing) ResumeAPIKey(ctx context.Context, p access.Principal, id int64) error {
+	v.drop(ctx, p)
+	return v.accountAPI.ResumeAPIKey(ctx, p, id)
+}
+
 func (v vanishing) RevokeAPIKey(ctx context.Context, p access.Principal, id int64) error {
 	v.drop(ctx, p)
 	return v.accountAPI.RevokeAPIKey(ctx, p, id)

@@ -95,7 +95,7 @@
 //     there is no ownership oracle. The operations: DeletePasskey,
 //     RenamePasskey, UpdatePasskeyAfterLogin, DeleteSession,
 //     UpdateSessionLabel, DeleteAPIKey, UpdateAPIKeySecret,
-//     UpdateAPIKeyLabel and RotateSession. A zero or partial
+//     UpdateAPIKeyLabel, UpdateAPIKeyUse and RotateSession. A zero or partial
 //     ref ([access.PasskeyRef], [access.KeyRef], [access.SessionRef]) matches
 //     nothing. DeleteOneTimeTokensIssuedBy removes exactly the tokens whose
 //     IssuedByKey it lists, and an empty list or a 0 matches nothing.

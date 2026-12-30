@@ -506,6 +506,9 @@ func credentialCalls(tx account.Tx, sd *seeded) []namedCall {
 		}, "TouchAPIKey"},
 		{func(ctx context.Context) error { return tx.UpdateAPIKeyLabel(ctx, kref, "ctx") }, "UpdateAPIKeyLabel"},
 		{func(ctx context.Context) error {
+			return tx.UpdateAPIKeyUse(ctx, kref, access.KeyUse{Rights: []string{"ctx"}})
+		}, "UpdateAPIKeyUse"},
+		{func(ctx context.Context) error {
 			return tx.UpdateAPIKeySecret(ctx, kref, access.KeySecret{KeyHash: access.NewHash(fresh("ctx-key")), PreviousHash: sd.key.KeyHash, PreviousUntil: epoch.Add(time.Hour)})
 		}, "UpdateAPIKeySecret"},
 	}

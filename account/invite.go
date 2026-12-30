@@ -1,6 +1,7 @@
 package account
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -374,6 +375,9 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 // because the issuer is not the change's actor. current is false on any
 // refusal; err is the store's.
 func (s *Service) tokenIssuer(ctx context.Context, tx Tx, keyID int64, d Decision) (key *access.Key, current bool, err error) {
+	if issuer, found, readErr := tx.APIKeyByID(ctx, keyID); readErr != nil || found && issuer.Off() {
+		return nil, false, cmp.Or(readErr, refuse(access.ErrTokenInvalid)) // spends nothing: the key may be resumed
+	}
 	actor, key, err := s.keyAuthority(ctx, tx, d.Op, access.KeyRef{ID: keyID}, access.RightUsers)
 	if _, refused := errors.AsType[*refusal](err); refused {
 		return nil, false, nil

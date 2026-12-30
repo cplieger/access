@@ -188,9 +188,9 @@ func TestKeyLivenessCarriesNoSecret(t *testing.T) {
 func TestKeyStateString(t *testing.T) {
 	t.Parallel()
 	for s, want := range map[account.KeyState]string{
-		account.KeyStateLive: "live", account.KeyStateMissing: "missing", account.KeyStateExpired: "expired",
+		account.KeyStateLive: "live", account.KeyStateMissing: "missing", account.KeyStateExpired: "expired", account.KeyStatePaused: "paused",
 		account.KeyStateOwnerMissing: "owner_missing", account.KeyStateOwnerDisabled: "owner_disabled",
-		0: "KeyState(0)", account.KeyStateOwnerDisabled + 1: "KeyState(6)",
+		0: "KeyState(0)", account.KeyStateOwnerDisabled + 1: "KeyState(7)",
 	} {
 		if got := s.String(); got != want {
 			t.Errorf("KeyState(%d).String() = %q, want %q", int(s), got, want)

@@ -99,7 +99,8 @@ func validKeyPrefix(prefix string) bool {
 // matching record. It returns ErrInvalidAPIKey when the store finds no key,
 // answers found with a nil key, or holds a key with neither the computed
 // hash as its KeyHash nor as its PreviousHash; for a key whose ExpiresAt is
-// set and not after now, as the [Authenticator] does; and for a previous
+// set and not after now, as the [Authenticator] does; for a paused one
+// ([Key.Off]); and for a previous
 // secret unless [Key.PreviousSecretUsable]. It never touches, so a previous
 // secret lasts until PreviousUntil. A store error is returned as is.
 func VerifyAPIKey(ctx context.Context, store APIKeyReader, key string) (*Key, error) {
@@ -108,7 +109,7 @@ func VerifyAPIKey(ctx context.Context, store APIKeyReader, key string) (*Key, er
 		return nil, err
 	}
 	now := time.Now()
-	if keyExpired(k, now) || (previous && !k.PreviousSecretUsable(now)) {
+	if keyExpired(k, now) || k.Off() || (previous && !k.PreviousSecretUsable(now)) {
 		return nil, ErrInvalidAPIKey
 	}
 	return k, nil

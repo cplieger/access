@@ -24,6 +24,8 @@ const (
 	KeyUnknown = "key_unknown"
 	// KeyExpired is a key at or past its ExpiresAt.
 	KeyExpired = "key_expired"
+	// KeyPaused is a key its user switched off for a while.
+	KeyPaused = "key_paused"
 	// KeyRetired is a rotated key's previous secret once it no longer
 	// verifies.
 	KeyRetired = "key_retired"

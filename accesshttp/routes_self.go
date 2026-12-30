@@ -270,6 +270,34 @@ func serveKeyRename(h *Handler, c *call) error {
 	return nil
 }
 
+func serveKeyRights(h *Handler, c *call) error {
+	req, err := decodeJSON[KeyRightsRequest](c.w, c.r)
+	if err != nil {
+		return err
+	}
+	if err := h.acct.SetAPIKeyRights(c.r.Context(), c.p, c.id, req.Rights); err != nil {
+		return err
+	}
+	c.done()
+	return nil
+}
+
+func serveKeyPause(h *Handler, c *call) error {
+	if err := h.acct.PauseAPIKey(c.r.Context(), c.p, c.id); err != nil {
+		return err
+	}
+	c.done()
+	return nil
+}
+
+func serveKeyResume(h *Handler, c *call) error {
+	if err := h.acct.ResumeAPIKey(c.r.Context(), c.p, c.id); err != nil {
+		return err
+	}
+	c.done()
+	return nil
+}
+
 // serveKeyRotate gives one of the session's keys a new secret; the
 // rotated session comes back in Issued, as on serveKeyCreate.
 func serveKeyRotate(h *Handler, c *call) error {

@@ -51,6 +51,7 @@ import type {
   InviteRequest,
   LoginRequest,
   NameRequest,
+  KeyRightsRequest,
   NewKeyRequest,
   NewUserRequest,
   OwnerRequest,
@@ -123,6 +124,8 @@ const parsePasswordRemoveRequest: Validator<PasswordRemoveRequest> = object({
 });
 
 const parseNameRequest: Validator<NameRequest> = object({ name: req(str) });
+
+const parseKeyRightsRequest: Validator<KeyRightsRequest> = object({ rights: req(stringList) });
 
 const parseNewKeyRequest: Validator<NewKeyRequest> = object({
   label: req(str),
@@ -278,6 +281,7 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   LoginRequest: parseLoginRequest,
   MeResponse: parseMeResponse,
   NameRequest: parseNameRequest,
+  KeyRightsRequest: parseKeyRightsRequest,
   NewKeyRequest: parseNewKeyRequest,
   NewUserRequest: parseNewUserRequest,
   OIDCStartResponse: parseOIDCStartResponse,

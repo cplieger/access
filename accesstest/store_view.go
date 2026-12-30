@@ -53,6 +53,9 @@ func (readTx) UpdateAPIKeySecret(context.Context, access.KeyRef, access.KeySecre
 	return errReadOnly
 }
 func (readTx) UpdateAPIKeyLabel(context.Context, access.KeyRef, string) error { return errReadOnly }
+func (readTx) UpdateAPIKeyUse(context.Context, access.KeyRef, access.KeyUse) error {
+	return errReadOnly
+}
 
 func (readTx) CreateOneTimeToken(context.Context, access.OneTimeToken) error { return errReadOnly }
 func (readTx) ConsumeOneTimeToken(context.Context, access.Hash, time.Time) (access.OneTimeToken, bool, error) {

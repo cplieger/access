@@ -43,6 +43,8 @@ func TestFullSignInRowsAskForAFullSignIn(t *testing.T) {
 	}{
 		{name: "create_unscoped", route: "authKeyCreate", body: `{"label":"new","rights":["read"]}`},
 		{name: "create_scoped", route: "authKeyCreate", body: `{"label":"new","rights":["read"]}`, opts: envOptions{}},
+		{name: "rights", route: "authKeyRights", body: `{"rights":["read"]}`},
+		{name: "resume", route: "authKeyResume"},
 		{name: "rotate", route: "authKeyRotate"},
 		{name: "sso_apply", route: "authAdminSSOApply", body: `{"mode":"alongside"}`},
 	} {
@@ -89,7 +91,7 @@ func TestFullSignInRowsAskForAFullSignIn(t *testing.T) {
 	})
 	t.Run("descriptor_marks_exactly_these", func(t *testing.T) {
 		t.Parallel()
-		want := map[string]bool{"authKeyCreate": true, "authKeyRotate": true, "authAdminSSOApply": true, "authAdminTemporaryPassword": true}
+		want := map[string]bool{"authKeyCreate": true, "authKeyRights": true, "authKeyResume": true, "authKeyRotate": true, "authAdminSSOApply": true, "authAdminTemporaryPassword": true}
 		for _, rt := range newEnv(t, envOptions{}).h.Routes() {
 			if rt.FullSignIn != want[rt.Name] {
 				t.Errorf("%s FullSignIn = %t, want %t", rt.Name, rt.FullSignIn, want[rt.Name])

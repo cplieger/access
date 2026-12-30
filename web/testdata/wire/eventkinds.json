@@ -61,6 +61,18 @@
   },
   {
     "audience": "own",
+    "kind": "key_rights_changed"
+  },
+  {
+    "audience": "own",
+    "kind": "key_paused"
+  },
+  {
+    "audience": "own",
+    "kind": "key_resumed"
+  },
+  {
+    "audience": "own",
     "kind": "stepped_up"
   },
   {

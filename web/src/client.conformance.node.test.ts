@@ -93,6 +93,9 @@ describe("peer objects through the client", () => {
     authPasskeyRename: (c, id) => c.renamePasskey(Number(id), name),
     authPasskeyRemove: (c, id) => c.removePasskey(Number(id)),
     authKeyRename: (c, id) => c.renameKey(Number(id), name),
+    authKeyRights: (c, id) => c.setKeyRights(Number(id), { rights: ["read"] }),
+    authKeyPause: (c, id) => c.pauseKey(Number(id)),
+    authKeyResume: (c, id) => c.resumeKey(Number(id)),
     authKeyRotate: (c, id) => c.rotateKey(Number(id)),
     authKeyRevoke: (c, id) => c.revokeKey(Number(id)),
   };

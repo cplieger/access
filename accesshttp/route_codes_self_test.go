@@ -574,6 +574,41 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{rotate, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.at(t, rotate, "1", "", e.aliceSession(t))
 	}}
+	const rights, pause, resume = "authKeyRights", "authKeyPause", "authKeyResume"
+	useOwn := func(route, body string) func(t *testing.T, e *env) *http.Request {
+		return func(t *testing.T, e *env) *http.Request {
+			cookie := e.aliceSession(t)
+			k := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
+			return e.at(t, route, strconv.FormatInt(k.Key.ID, 10), body, cookie)
+		}
+	}
+	for route, body := range map[string]string{rights: `{"rights":["read"]}`, pause: "", resume: ""} {
+		out[scenarioKey{route, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: useOwn(route, body)}
+		out[scenarioKey{route, access.CodeAccountsUnavailable}] = closing(envOptions{}, useOwn(route, body))
+		out[scenarioKey{route, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+			return e.at(t, route, "1", body, e.aliceSession(t))
+		}}
+		if route == pause {
+			continue
+		}
+		op := account.OpRotateKey
+		if route == "authKeyRights" { // rights are given as to a new key
+			op = account.OpCreateOwnKey
+		}
+		out[scenarioKey{route, access.CodeForbidden}] = scenario{opts: envOptions{edit: refuse(op)}, arrange: useOwn(route, body)}
+		out[scenarioKey{route, access.CodeRightRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+			cookie := bob(t, e)
+			k := e.mintKey(t, "bob@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
+			return e.at(t, route, strconv.FormatInt(k.Key.ID, 10), body, cookie)
+		}}
+		out[scenarioKey{route, access.CodeRecentAuthRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+			e.aliceSession(t)
+			k := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
+			return e.at(t, route, strconv.FormatInt(k.Key.ID, 10), body, e.codeSteppedUp(t, "alice@home"))
+		}}
+	}
+	out[scenarioKey{rights, access.CodeInvalidBody}] = scenario{arrange: useOwn(rights, `{"rights":[]}`)}
+	out[scenarioKey{rights, access.CodeUnknownRight}] = scenario{arrange: useOwn(rights, `{"rights":["unlisted"]}`)}
 	revokeNone := func(t *testing.T, e *env) *http.Request {
 		return e.at(t, revoke, "1", "", e.aliceSession(t))
 	}

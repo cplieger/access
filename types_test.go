@@ -345,7 +345,7 @@ func TestRecordLogValue(t *testing.T) {
 			name: "Key",
 			v:    Key{ID: 3, UserID: 5, KeyPrefix: "pfx", KeySuffix: "sfx", Rights: []string{"read", "write"}, KeyHash: NewHash("h")},
 			want: map[string]any{
-				"id": int64(3), "user_id": int64(5), "prefix": "pfx", "suffix": "sfx", "rights": []string{"read", "write"},
+				"paused": false, "id": int64(3), "user_id": int64(5), "prefix": "pfx", "suffix": "sfx", "rights": []string{"read", "write"},
 			},
 		},
 		{

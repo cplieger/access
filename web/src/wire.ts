@@ -227,6 +227,11 @@ export interface NewKeyRequest {
   readonly expires_in_days?: number;
 }
 
+/** The whole new set, at least one and only what its user and the key it was made by may do. */
+export interface KeyRightsRequest {
+  readonly rights: readonly string[];
+}
+
 /** The account is created with no sign-in method; the admin socket issues its temporary password. */
 export interface NewUserRequest {
   readonly username: string;
@@ -1060,6 +1065,10 @@ export interface KeyView {
   readonly last_used_at?: string;
   readonly previous_until?: string;
   readonly parent_key_id?: number;
+  /** Switched off by itself, until resumeKey. */
+  readonly paused: boolean;
+  /** Off because a key above it is: resume that one. */
+  readonly paused_above: boolean;
 }
 export const parseKeyView: Validator<KeyView> = object({
   id: req(id),
@@ -1075,6 +1084,8 @@ export const parseKeyView: Validator<KeyView> = object({
   last_used_at: opt(time),
   previous_until: opt(time),
   parent_key_id: opt(id),
+  paused: req(bool),
+  paused_above: req(bool),
 });
 
 /** key is the plaintext, shown once. */
@@ -1175,6 +1186,9 @@ export const EVENT_KINDS = [
   { kind: "key_minted", audience: "own" },
   { kind: "key_revoked", audience: "own" },
   { kind: "key_rotated", audience: "own" },
+  { kind: "key_rights_changed", audience: "own" },
+  { kind: "key_paused", audience: "own" },
+  { kind: "key_resumed", audience: "own" },
   { kind: "stepped_up", audience: "own" },
   { kind: "user_disabled", audience: "accounts" },
   { kind: "user_enabled", audience: "accounts" },
@@ -1301,6 +1315,9 @@ export const AUDIT_KINDS = [
   "authKeys.failure",
   "authKeyCreate.failure",
   "authKeyRename.failure",
+  "authKeyRights.failure",
+  "authKeyPause.failure",
+  "authKeyResume.failure",
   "authKeyRotate.failure",
   "authKeyRevoke.failure",
   "authRights.failure",

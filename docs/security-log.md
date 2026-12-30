@@ -41,6 +41,8 @@ Each operation appends its entries in the order it reports its events to `OnEven
 | `rights_synced` | change | an OIDC sign-in, admin link's sign-in or step-up under `Rules.Provisioning.SyncRights` that changed the user's rights, with what it `Added` and `Removed`, and the user's other sessions when that is `users`; a claim that is absent or unreadable gives `Provisioning.Rights` alone |
 | `key_minted` | change | `CreateAPIKey` |
 | `key_rotated` | change | `RotateAPIKey`, naming the key and its user. The end of the overlap appends nothing: it happens when a route admits a request carrying the new secret, and the key list shows it |
+| `key_rights_changed` | change | `SetAPIKeyRights`, one per key whose rights changed, with what it `Added` and `Removed`: the key itself, and each key below it that lost what it lost |
+| `key_paused`, `key_resumed` | change | `PauseAPIKey` and `ResumeAPIKey`, one per key that changed: the key itself and each key below it |
 | `key_revoked` | change | one per key: `RevokeAPIKey` and `RevokeAnyAPIKey`, with the keys minted below the revoked key. A `RevokeAnyAPIKey` by `account.OutOfBand(channel)` names that channel in `Event.Actor.OutOfBand`; a disable through `UpdateUser`; `DeleteUser`; `GiveTemporaryPassword`, `SetTemporaryPassword` and `AdminRelinkOIDC` unless their keys are kept; and, only when `Rules.RevokeKeysOnCredentialChange` is set, `SetPassword`. Removing a password and adding or removing a passkey revoke no key |
 | `rights_changed`, `user_disabled`, `user_enabled` | change | `UpdateUser` |
 | `user_renamed` | change | `UpdateUser` changing the username. The entry names the account by its ID and holds neither name |
@@ -75,7 +77,7 @@ These are left out, each for its reason:
 - The log's own pruning, which is counted instead ([Retention](#retention)).
 - Changes to your `Rules` or `Policy`. `Rules` is a function and `Policy` is your code, so the library sees no change to either. Log such a change yourself with `AppendLog`, in the write that makes it.
 
-`EventKind.EndsStreams` reports whether a committed event of a kind ends the [held requests](primitives.md#held-requests) of the sessions, key or user it is about. Every kind does but `signed_in`, `setup_token_issued`, `user_enabled`, `user_approved`, `user_created`, `user_renamed`, `invite_issued`, `invite_revoked`, `method_locked`, `method_reenabled`, `sso_mode_changed`, `temporary_password_used`, `oidc_not_admitted`, `second_factor_failed`, `accounts_restored` and `accounts_reset`, which change no session, key, right or deadline a request was held on. A mode change ends the sessions it forbids through their own `user_sessions_revoked`. A kind `account` does not declare, such as one of your app's own, counts as ending them.
+`EventKind.EndsStreams` reports whether a committed event of a kind ends the [held requests](primitives.md#held-requests) of the sessions, key or user it is about. Every kind does but `signed_in`, `setup_token_issued`, `key_resumed`, `user_enabled`, `user_approved`, `user_created`, `user_renamed`, `invite_issued`, `invite_revoked`, `method_locked`, `method_reenabled`, `sso_mode_changed`, `temporary_password_used`, `oidc_not_admitted`, `second_factor_failed`, `accounts_restored` and `accounts_reset`, which change no session, key, right or deadline a request was held on. A mode change ends the sessions it forbids through their own `user_sessions_revoked`. A kind `account` does not declare, such as one of your app's own, counts as ending them.
 
 ## Failed sign-ins and locks
 
