@@ -131,8 +131,16 @@ func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner boo
 		dormant bool
 	)
 	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
-		var setErr error
-		out, dormant, setErr = s.setOwnerIn(ctx, tx, j, a, userID, owner)
+		// Read again here: a save that turns the second factor on while this write
+		// waits saw no owner in the user, whose password alone would do by the old
+		// rules.
+		now, setErr := s.loadRulesIn(ctx, tx)
+		if setErr != nil {
+			return refuse(setErr)
+		}
+		if out, dormant, setErr = s.setOwnerIn(ctx, tx, j, now, a, userID, owner); setErr == nil {
+			dormant = dormant || now.passwordRests(out)
+		}
 		return setErr
 	})
 	if err != nil {
@@ -147,15 +155,9 @@ func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner boo
 // setOwnerIn is SetOwner's Update: a's authority (recentActorIn), the Policy
 // and the owner protections on the rows read in tx, then the flag when it
 // differs, and a new owner's break-glass path on the row as written. dormant
-// reports an ex-owner whose password, or every local method, rests from now on.
-func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, a Actor, userID int64, owner bool) (_ *access.User, dormant bool, _ error) {
-	// Read here: a save that turns the second factor on while this write waits
-	// saw no owner in the user, whose password alone would do by the old rules.
-	r, err := s.loadRulesIn(ctx, tx)
-	if err != nil {
-		return nil, false, refuse(err)
-	}
-	a, err = s.recentActorIn(ctx, tx, r, a, s.recentAuth)
+// reports an ex-owner whose local methods the stored mode now keeps dormant.
+func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64, owner bool) (_ *access.User, dormant bool, _ error) {
+	a, err := s.recentActorIn(ctx, tx, r, a, s.recentAuth)
 	if err != nil {
 		return nil, false, err
 	}
@@ -194,7 +196,7 @@ func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, a Actor, us
 	if err != nil {
 		return nil, false, err
 	}
-	return target.Clone(), dormant || r.passwordRests(target), nil
+	return target.Clone(), dormant, nil
 }
 
 // endFlagSessions ends every session of u, whose owner flag changed, when that
