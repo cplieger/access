@@ -77,7 +77,7 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) {
 	}); err != nil {
 		return State{}, err
 	}
-	st := State{SetupRequired: open, SetupTokenRequired: open && (past.owed || tokenAsked(ctx, r, c)), Restored: past.restored, Secure: c.Secure, SSO: mode, TOTP: s.totpOn(r), Registration: r.Registration, OwnerPasswordsOnly: r.OwnerPasswordsOnly}
+	st := State{SetupRequired: open, SetupTokenRequired: open && (past.owed || tokenAsked(ctx, r, c)), Restored: past.restored, Secure: c.Secure, SSO: mode, TOTP: s.totpOn(r), Registration: r.Registration, OwnerPasswordsOnly: r.OwnerPasswordsOnly, PasswordLink: offersLink(&r.Rules, mode, open)}
 	if mode == SSOOnly || st.SetupRequired || s.noneLeft(r.RegistrationRights) {
 		st.Registration = RegistrationOff
 	}

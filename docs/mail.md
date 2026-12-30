@@ -1,0 +1,54 @@
+# Mail
+
+With a mail server, people who forgot their password get back in by themselves: they ask for a link, and the link gives them a new password. Without one, an admin gives a [temporary password](totp.md#using-it).
+
+access sends only what signing in needs. Mails about your app's own work are not for it.
+
+## Set it up
+
+1. Make a `mailsend.Sender` with `mailsend.New`. `Config.Server` answers the mail server as your app has it now, and whether mail is on. `Config.Pages` names the page of yours that a link opens, and `Config.App` your app's name.
+2. Give it to `account.Config.Mailer`.
+3. Set `Rules.Mail` while mail is on. The link begins with `Rules.HTTPSOrigin`, so without an address of the app no link goes out.
+4. Stop it with `Sender.Shutdown` when your app stops. Mails that still wait are lost, and whoever waits for one asks again.
+
+`Rules.Mail` without a `Mailer` is an invalid `Rules` value.
+
+A mail that a server does not take is tried again after 1, 5 and 15 minutes. After a refused sign-in at the mail server the next try is after 5 minutes, then after 30, and then sending is off until somebody changes the server's settings or `Sender.Retry` is called. `Sender.Failing` says since when nothing went out and why, for a warning to an admin.
+
+## A link for a new password
+
+`state().password_link` says when the sign-in page can offer it.
+
+1. The person types their address, and the page calls `passwordForgot` (`authPasswordForgot`). The answer is `202` for every address, before anything is looked up. Say that a link is on its way if this account can get mail.
+2. The mail brings a link to your page, with the secret behind the `#`. Take it out of the address bar, and load nothing from elsewhere on that page. Call `loginLink` (`authLoginLink`) only when the person presses a button, since mail scanners open links.
+3. The answer is a pending sign-in with `by_link`. Whoever has a second factor passes it first, by the calls of every other sign-in.
+4. The step `set_credential` takes the new password (`loginSetPassword`) or a passkey (`loginSetPasskeyBegin` and `loginSetPasskeyFinish`). `by_link.username` belongs beside the field, so that a password manager saves the right name.
+5. The last answer is `credential_set`. It signs nobody in, and the person signs in with the new password next.
+
+At step 4 every sign-in, every known browser and the old password end. API keys and open invitations end too, unless the person keeps them: `by_link.api_keys` and `by_link.invites` say how many there are, and `keep_keys` keeps them.
+
+**A mailbox alone opens an account without a second factor.** With one, it changes nothing.
+
+### Who gets a mail
+
+- A link goes to the confirmed address of an enabled account that has a password here.
+- Somebody who has only a passkey gets a mail that says so, without a link.
+- Nobody else gets anything: an address no account has, one that is not confirmed, an account that waits for approval, and people whose sign-in is [at the identity provider](identity.md#accounts-managed-at-the-provider).
+
+An account gets one mail in five minutes and five a day. A request over that is answered like every other.
+
+### What ends a link
+
+A link is good for 24 hours and gives one new password. Until then the person may open it again, on another device too, so a closed tab or a restart costs nothing. Each of these ends it before that, and the step it opened:
+
+- a new password or a temporary password, by whatever way
+- another link that was used
+- another address, or one that is not confirmed any more
+- an account that is switched off, or that the identity provider takes over
+- mail that is switched off
+
+The last step asks all of it again in its own write.
+
+## In the log
+
+`password_link_sent` and `password_link_used` stand in the [security log](security-log.md). The lines about mail in your app's log are in [the list](log-lines.md#mail). None of them has an address or a link.

@@ -123,7 +123,9 @@ func fixtures() []fixture {
 		{name: "SetupPasswordRequest.noToken", absent: "token", request: true, value: SetupPasswordRequest{Username: "owner@home", Password: "fixture-password"}},
 		{name: "CodeRequest", request: true, value: CodeRequest{Ticket: "fixture-ticket", Code: "123456"}},
 		{name: "TicketRequest", request: true, value: TicketRequest{Ticket: "fixture-ticket"}},
-		{name: "SetPasswordRequest", request: true, value: SetPasswordRequest{Ticket: "fixture-ticket", Password: "fixture-password"}},
+		{name: "PasswordForgotRequest", request: true, value: PasswordForgotRequest{Username: "alice@home"}},
+		{name: "SetPasswordRequest", request: true, value: SetPasswordRequest{Ticket: "fixture-ticket", Password: "fixture-password", KeepKeys: true}},
+		{name: "SetPasskeyBeginRequest", request: true, value: SetPasskeyBeginRequest{Ticket: "fixture-ticket", KeepKeys: true}},
 		{name: "PendingLinkByAdminRequest", request: true, value: PendingLinkByAdminRequest{Attempt: goldenAttempt, Username: "alice@home", TemporaryPassword: "fixture-temporary-password"}},
 		{name: "PendingAttemptRequest", request: true, value: PendingAttemptRequest{Attempt: goldenAttempt}},
 		{name: "StepUpCodeRequest", request: true, value: StepUpCodeRequest{Code: "123456"}},
@@ -168,7 +170,7 @@ func fixtures() []fixture {
 		{name: "InviteRequest", request: true, value: InviteRequest{Username: "carol@home", Rights: plainRights, Hours: 72}},
 
 		{name: "StateResponse", value: StateResponse{
-			SetupRequired: true, SetupTokenRequired: true, Restored: true, OwnerPasswordsOnly: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true,
+			SetupRequired: true, SetupTokenRequired: true, Restored: true, OwnerPasswordsOnly: true, PasswordLink: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true,
 			HTTPSRequired: []account.HTTPSFeature{account.HTTPSPasskeys, account.HTTPSOIDC}, HTTPSOrigin: "https://app.example.com",
 			SSO: account.SSONameForLinked, TOTP: true, Registration: account.RegistrationNameApproval,
 			PasswordLength: PasswordLengthView{Min: 15, Max: 128},
@@ -183,10 +185,12 @@ func fixtures() []fixture {
 		{name: "PasskeyStepOutcome", value: PasskeyStepOutcome{SignedIn: &PasskeySignedInResponse{SessionID: "s1", User: goldenAccount(), CloneWarning: true}}},
 		{name: "PasskeyStepOutcome.pending", value: PasskeyStepOutcome{Pending: &Pending{
 			Ticket: "fixture-ticket", Next: account.NextSetCredential, Methods: []PendingMethod{PendingPassword}, Recovered: true,
+			ByLink: &PendingByLink{Username: "alice@home", APIKeys: 6, Invites: 1},
 		}}},
 		{name: "SignInOutcome", value: SignInOutcome{SignedIn: &SignedInResponse{SessionID: "s1", User: goldenAccount()}}},
 		{name: "SignInOutcome.pending", value: SignInOutcome{Pending: &Pending{
 			Ticket: "fixture-ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP, PendingPasskey, PendingRecoveryCode, PendingPassword}, Recovered: true,
+			ByLink: &PendingByLink{Username: "alice@home", APIKeys: 6, Invites: 1},
 		}}},
 		{name: "SignInOutcome.credentialSet", value: SignInOutcome{CredentialSet: &CredentialSetResponse{RecoveryCode: "ABCD-EFGH-JKMN-PQRS"}}},
 		{name: "EnrolmentOutcome", value: EnrolmentOutcome{SignedIn: &EnrolledResponse{SessionID: "s1", User: goldenAccount(), RecoveryCode: "ABCD-EFGH-JKMN-PQRS"}}},
@@ -195,6 +199,7 @@ func fixtures() []fixture {
 		{name: "RegistrationOutcome", value: RegistrationOutcome{SignedIn: &SignedInResponse{SessionID: "s1", User: goldenAccount()}}},
 		{name: "RegistrationOutcome.pending", value: RegistrationOutcome{Pending: &Pending{
 			Ticket: "fixture-ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP, PendingPasskey, PendingRecoveryCode, PendingPassword}, Recovered: true,
+			ByLink: &PendingByLink{Username: "alice@home", APIKeys: 6, Invites: 1},
 		}}},
 		{name: "RegistrationOutcome.waiting", value: RegistrationOutcome{WaitingApproval: true}},
 		{name: "RegisterPasswordRequest", value: RegisterPasswordRequest{Username: "alice@home", Password: "correct horse battery"}},

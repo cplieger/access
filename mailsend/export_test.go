@@ -26,6 +26,3 @@ func Delivering(s *Sender, deliver func(context.Context, *Server, *Message) erro
 
 // Words is l as s writes it.
 func Words(s *Sender, l *account.Letter) Message { return s.message(l) }
-
-// HasWords reports whether a note about k says what happened.
-func HasWords(k account.EventKind) bool { _, ok := changes[k]; return ok }

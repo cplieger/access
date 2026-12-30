@@ -50,7 +50,12 @@ func (a *recordingAccount) PasswordLogin(_ context.Context, _ account.Client, in
 	return account.LoginResult{SignedIn: signedIn}, nil
 }
 
-func (a *recordingAccount) SetCredentialPassword(_ context.Context, _ account.Client, ticket, password access.Secret) (account.LoginResult, error) {
+func (a *recordingAccount) OpenLink(_ context.Context, _ account.Client, secret access.Secret) (account.LoginResult, error) {
+	a.record("authLoginLink", secret)
+	return account.LoginResult{SignedIn: signedIn}, nil
+}
+
+func (a *recordingAccount) SetCredentialPassword(_ context.Context, _ account.Client, ticket, password access.Secret, _ bool) (account.LoginResult, error) {
 	a.record("authLoginSetPassword", ticket, password)
 	return account.LoginResult{SignedIn: signedIn}, nil
 }
@@ -180,6 +185,7 @@ func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler,
 		"authSetupPassword":            {body: map[string]string{"token": "tok-setup", "username": "bob@home", "password": "pw-setup"}, want: []string{"tok-setup", "pw-setup"}, required: []string{"password"}},
 		"authLoginPassword":            {body: map[string]string{"username": "bob@home", "password": "pw-login"}, want: []string{"pw-login"}, required: []string{"password"}},
 		"authLoginSetPassword":         {body: map[string]string{"ticket": "tk-set", "password": "pw-set"}, want: []string{"tk-set", "pw-set"}, required: []string{"ticket", "password"}},
+		"authLoginLink":                {body: map[string]string{"token": "tok-link"}, want: []string{"tok-link"}, required: []string{"token"}},
 		"authInviteAcceptPassword":     {body: map[string]string{"token": "tok-invite", "password": "pw-invite"}, want: []string{"tok-invite", "pw-invite"}, required: []string{"token", "password"}},
 		"authInviteAcceptPasskeyBegin": {body: map[string]string{"token": "tok-invite-passkey"}, want: []string{"tok-invite-passkey"}, required: []string{"token"}},
 		"authInviteAcceptOIDC":         {body: map[string]string{"token": "tok-invite-oidc"}, want: []string{"tok-invite-oidc"}, required: []string{"token"}},

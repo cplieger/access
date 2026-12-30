@@ -180,11 +180,11 @@ func (s *Service) temporaryFactorIn(ctx context.Context, tx Tx, r opRules, u *ac
 	return s.factorIn(ctx, tx, r, u, gone)
 }
 
-// afterFactorIn is a temporary password's ticket after its second factor
+// afterFactorIn is a recovery's ticket after its second factor
 // passed, inside that step's change: a proved NextSetCredential in its place,
 // or its refusal; nothing for a password's ticket, whose step signs in.
 func (s *Service) afterFactorIn(ctx context.Context, tx Tx, r opRules, entry *pending, u *access.User) (*pending, error, error) {
-	if entry.ticket.temporary.IsZero() {
+	if !entry.ticket.recovers() {
 		return nil, nil, nil
 	}
 	methods, refused, err := s.ticketMethods(ctx, tx, r, u, entry.ticket.page, NextSetCredential, false)
@@ -194,7 +194,8 @@ func (s *Service) afterFactorIn(ctx context.Context, tx Tx, r opRules, entry *pe
 	next := *entry
 	next.user = *u
 	next.ticket.next, next.ticket.methods, next.ticket.proved, next.ticket.failed = NextSetCredential, methods, true, false
-	return &next, nil, nil
+	next.ticket.stakes, err = s.stakesIn(ctx, tx, &entry.ticket, NextSetCredential, u)
+	return &next, nil, err
 }
 
 // refusedDormant reports whether step 1 refuses u's temporary password rec as

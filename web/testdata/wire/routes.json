@@ -369,7 +369,7 @@
     "class": "public",
     "right": "",
     "resend": "single_use",
-    "doc": "Completes a pending sign-in with an authenticator app code or, after a temporary password, answers the step that sets a new credential.",
+    "doc": "Completes a pending sign-in with an authenticator app code or, after a temporary password or a link by mail, answers the step that sets a new credential.",
     "params": [],
     "markers": [],
     "codes": [
@@ -626,7 +626,7 @@
     "class": "public",
     "right": "",
     "resend": "single_use",
-    "doc": "Finishes the passkey assertion that completes a pending sign-in or, after a temporary password, answers the step that sets a new credential.",
+    "doc": "Finishes the passkey assertion that completes a pending sign-in or, after a temporary password or a link by mail, answers the step that sets a new credential.",
     "params": [],
     "markers": [],
     "codes": [
@@ -769,7 +769,7 @@
     "class": "public",
     "right": "",
     "resend": "single_use",
-    "doc": "Checks a recovery code on a pending sign-in and answers the next step: enrolling a new second factor or, after a temporary password, setting a new credential.",
+    "doc": "Checks a recovery code on a pending sign-in and answers the next step: enrolling a new second factor or, after a temporary password or a link by mail, setting a new credential.",
     "params": [],
     "markers": [],
     "codes": [
@@ -889,6 +889,229 @@
     "well_known": false
   },
   {
+    "request": "PasswordForgotRequest",
+    "response": null,
+    "query": null,
+    "name": "authPasswordForgot",
+    "method": "POST",
+    "path": "{prefix}/password/forgot",
+    "kind": "json",
+    "class": "public",
+    "right": "",
+    "resend": "converging",
+    "doc": "Sends a link for a new password by mail to the address, when an account has it that may use one; the answer is the same for every address.",
+    "params": [],
+    "markers": [],
+    "codes": [
+      {
+        "code": "auth_https_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "rate_limited",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "accounts_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "bad_body",
+        "reasons": [
+          "body",
+          "malformed_json",
+          "trailing_data"
+        ],
+        "open": false
+      },
+      {
+        "code": "invalid_body",
+        "reasons": [
+          "",
+          "body",
+          "unknown_field"
+        ],
+        "open": false
+      },
+      {
+        "code": "unsupported_media_type",
+        "reasons": [
+          "content_type"
+        ],
+        "open": false
+      },
+      {
+        "code": "body_too_large",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_cross_origin",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "method_not_allowed",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      }
+    ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 202,
+    "array": false,
+    "person_only": false,
+    "plain_http": false,
+    "full_sign_in": false,
+    "trusts_device": false,
+    "passive": false,
+    "well_known": false
+  },
+  {
+    "request": "TokenRequest",
+    "response": "SignInOutcome",
+    "query": null,
+    "name": "authLoginLink",
+    "method": "POST",
+    "path": "{prefix}/login/link",
+    "kind": "json",
+    "class": "public",
+    "right": "",
+    "resend": "replaces_secret",
+    "doc": "Opens a link for a new password and answers the step that asks for the second factor or for the new password; the old one stays in force until the last step.",
+    "params": [],
+    "markers": [],
+    "codes": [
+      {
+        "code": "auth_https_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_forbidden",
+        "reasons": [
+          "no_usable_method"
+        ],
+        "open": false
+      },
+      {
+        "code": "rate_limited",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "accounts_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "bad_body",
+        "reasons": [
+          "body",
+          "malformed_json",
+          "trailing_data"
+        ],
+        "open": false
+      },
+      {
+        "code": "invalid_body",
+        "reasons": [
+          "",
+          "body",
+          "unknown_field"
+        ],
+        "open": false
+      },
+      {
+        "code": "bad_query",
+        "reasons": [
+          "token_in_query"
+        ],
+        "open": false
+      },
+      {
+        "code": "unsupported_media_type",
+        "reasons": [
+          "content_type"
+        ],
+        "open": false
+      },
+      {
+        "code": "body_too_large",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_token_invalid",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_cross_origin",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "method_not_allowed",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      }
+    ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
+    "array": false,
+    "person_only": false,
+    "plain_http": false,
+    "full_sign_in": false,
+    "trusts_device": false,
+    "passive": false,
+    "well_known": false
+  },
+  {
     "request": "SetPasswordRequest",
     "response": "SignInOutcome",
     "query": null,
@@ -899,7 +1122,7 @@
     "class": "public",
     "right": "",
     "resend": "single_use",
-    "doc": "Sets the password chosen after a temporary password and answers the credential set, with no session, or a pending sign-in.",
+    "doc": "Sets the password chosen after a temporary password or a link by mail and answers the credential set, with no session, or a pending sign-in.",
     "params": [],
     "markers": [],
     "codes": [
@@ -1038,7 +1261,7 @@
     "well_known": false
   },
   {
-    "request": "TicketRequest",
+    "request": "SetPasskeyBeginRequest",
     "response": "CeremonyResponse",
     "query": null,
     "name": "authLoginSetPasskeyBegin",
@@ -1048,7 +1271,7 @@
     "class": "public",
     "right": "",
     "resend": "replaces_secret",
-    "doc": "Starts the passkey registration that replaces a temporary password, unless the request's Origin header names another page.",
+    "doc": "Starts the passkey registration that replaces a temporary password, or the password a link by mail is for, unless the request's Origin header names another page.",
     "params": [],
     "markers": [],
     "codes": [
@@ -1174,7 +1397,7 @@
     "class": "public",
     "right": "",
     "resend": "single_use",
-    "doc": "Finishes the passkey registration that replaces a temporary password and answers the credential set, with no session.",
+    "doc": "Finishes the passkey registration that replaces a temporary password, or the password a link by mail is for, and answers the credential set, with no session.",
     "params": [],
     "markers": [],
     "codes": [

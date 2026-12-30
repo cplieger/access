@@ -171,6 +171,10 @@ type Rules struct {
 	// ends the user's least recently active. Zero means
 	// DefaultMaxSessionsPerUser; negative is invalid.
 	MaxSessionsPerUser int
+	// Mail is whether the app can send mail now (Config.Mailer): people ask for a
+	// link for a new password themselves then. It needs HTTPSOrigin, which the link
+	// begins with.
+	Mail bool
 	// OwnerPasswordsOnly leaves passwords to the owners. A password of anybody
 	// else rests: it signs nobody in, answering as a wrong one, steps nobody up,
 	// counts as no way in, and works again once this is off. Nobody else gets a

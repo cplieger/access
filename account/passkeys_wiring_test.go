@@ -217,7 +217,7 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 			return ticketOf(&setTicket, out, err)
 		}},
 		{name: "set_credential_passkey_begin", run: func() (err error) {
-			set, err = p.svc.SetCredentialPasskeyBegin(t.Context(), localClient, setTicket)
+			set, err = p.svc.SetCredentialPasskeyBegin(t.Context(), localClient, setTicket, false)
 			return err
 		}},
 		{name: "set_credential_passkey_finish", run: func() error {

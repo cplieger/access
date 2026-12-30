@@ -35,6 +35,16 @@ func AsksAbout(s *Service, userID int64) bool {
 	return s.asks.running[userID] != nil
 }
 
+// WaitForLinks waits until every name asked for so far is looked up and its letter sent.
+func WaitForLinks(s *Service) {
+	for range cap(s.asked) {
+		s.asked <- struct{}{}
+	}
+	for range cap(s.asked) {
+		<-s.asked
+	}
+}
+
 // Hashing is the hasher boundary WrapHasher wraps.
 type Hashing = hashing
 

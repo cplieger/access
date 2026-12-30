@@ -64,6 +64,11 @@ const (
 	// EventTemporaryPasswordUsed is a temporary password a password sign-in
 	// matched and deleted, spent into a pending sign-in.
 	EventTemporaryPasswordUsed EventKind = "temporary_password_used"
+	// EventPasswordLinkSent is a link for a new password on its way to the user's
+	// address, for whoever asked: nobody knows who.
+	EventPasswordLinkSent EventKind = "password_link_sent"
+	// EventPasswordLinkUsed is such a link that ended in a new password or passkey.
+	EventPasswordLinkUsed EventKind = "password_link_used"
 	// EventOIDCNotAdmitted is a token, or a pending link's carried claims,
 	// Rules.OIDCAdmission refused; its UserID is zero at an invite
 	// acceptance, a pending creation or admin link, and for an identity no
@@ -189,6 +194,8 @@ var eventKinds = [...]struct {
 	{EventTemporaryPasswordWithdrawn, LogClassChange, AudienceAccounts, holdsOfUser, told("auth.temporary_password.withdrawn")},
 	{EventTemporaryPasswordSet, LogClassChange, AudienceAccounts, holdsOfUser, told("auth.temporary_password.issued")},
 	{EventTemporaryPasswordUsed, LogClassSession, AudienceOwn, holdsKept, told("auth.temporary_password.used")},
+	{EventPasswordLinkSent, LogClassSession, AudienceOwn, holdsKept, told("auth.password_link.sent")},
+	{EventPasswordLinkUsed, LogClassChange, AudienceOwn, holdsOfUser, told("auth.password_link.used")},
 	{EventOIDCNotAdmitted, LogClassSession, AudienceAccounts, holdsKept, told("auth.oidc.not_admitted")},
 	{EventRightsSynced, LogClassChange, AudienceAccounts, holdsOfUser, told("auth.user.rights_synced")},
 	{EventTOTPAdded, LogClassChange, AudienceOwn, holdsOfUser, told("auth.totp.added")},

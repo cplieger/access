@@ -65,6 +65,32 @@ func serveLoginRecoveryCode(h *Handler, c *call) error {
 	return nil
 }
 
+func servePasswordForgot(h *Handler, c *call) error {
+	req, err := decodeJSON[PasswordForgotRequest](c.w, c.r)
+	if err != nil {
+		return err
+	}
+	if err := h.acct.ForgotPassword(c.r.Context(), c.client, req.Username); err != nil {
+		return err
+	}
+	c.done()
+	return nil
+}
+
+func serveLoginLink(h *Handler, c *call) error {
+	req, err := decodeJSON[TokenRequest](c.w, c.r)
+	if err != nil {
+		return err
+	}
+	token := access.NewSecret(req.Token)
+	out, err := h.acct.OpenLink(c.r.Context(), c.client, token)
+	if err != nil {
+		return err
+	}
+	h.loginOutcome(c, out)
+	return nil
+}
+
 func serveLoginSetPassword(h *Handler, c *call) error {
 	req, err := decodeJSON[SetPasswordRequest](c.w, c.r)
 	if err != nil {
@@ -72,7 +98,7 @@ func serveLoginSetPassword(h *Handler, c *call) error {
 	}
 	ticket := access.NewSecret(req.Ticket)
 	password := access.NewSecret(req.Password)
-	out, err := h.acct.SetCredentialPassword(c.r.Context(), c.client, ticket, password)
+	out, err := h.acct.SetCredentialPassword(c.r.Context(), c.client, ticket, password, req.KeepKeys)
 	if err != nil {
 		return err
 	}
@@ -81,12 +107,12 @@ func serveLoginSetPassword(h *Handler, c *call) error {
 }
 
 func serveLoginSetPasskeyBegin(h *Handler, c *call) error {
-	req, err := decodeJSON[TicketRequest](c.w, c.r)
+	req, err := decodeJSON[SetPasskeyBeginRequest](c.w, c.r)
 	if err != nil {
 		return err
 	}
 	ticket := access.NewSecret(req.Ticket)
-	pc, err := h.acct.SetCredentialPasskeyBegin(c.r.Context(), c.client, ticket)
+	pc, err := h.acct.SetCredentialPasskeyBegin(c.r.Context(), c.client, ticket, req.KeepKeys)
 	if err != nil {
 		return err
 	}

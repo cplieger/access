@@ -73,6 +73,8 @@ import type {
   RegisterPasswordRequest,
   SSORequest,
   SecondFactorProof,
+  PasswordForgotRequest,
+  SetPasskeyBeginRequest,
   SetPasswordRequest,
   SetupPasswordRequest,
   StepUpCodeRequest,
@@ -169,9 +171,19 @@ const parseCodeRequest: Validator<CodeRequest> = object({
 
 const parseTicketRequest: Validator<TicketRequest> = object({ ticket: req(str) });
 
+const parsePasswordForgotRequest: Validator<PasswordForgotRequest> = object({
+  username: req(str),
+});
+
 const parseSetPasswordRequest: Validator<SetPasswordRequest> = object({
   ticket: req(str),
   password: req(str),
+  keep_keys: opt(bool),
+});
+
+const parseSetPasskeyBeginRequest: Validator<SetPasskeyBeginRequest> = object({
+  ticket: req(str),
+  keep_keys: opt(bool),
 });
 
 const parseStepUpCodeRequest: Validator<StepUpCodeRequest> = object({ code: req(str) });
@@ -324,6 +336,8 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   ActivityView: parseActivityView,
   BrowserView: parseBrowserView,
   SessionView: parseSessionView,
+  PasswordForgotRequest: parsePasswordForgotRequest,
+  SetPasskeyBeginRequest: parseSetPasskeyBeginRequest,
   SetPasswordRequest: parseSetPasswordRequest,
   SetupPasswordRequest: parseSetupPasswordRequest,
   Signals: parseWebAuthnSignals,

@@ -148,6 +148,14 @@
     "kind": "temporary_password_used"
   },
   {
+    "audience": "own",
+    "kind": "password_link_sent"
+  },
+  {
+    "audience": "own",
+    "kind": "password_link_used"
+  },
+  {
     "audience": "accounts",
     "kind": "oidc_not_admitted"
   },

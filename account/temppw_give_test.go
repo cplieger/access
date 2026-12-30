@@ -285,7 +285,7 @@ func TestATemporaryPasswordWorksWhileItsGiverMayGiveIt(t *testing.T) {
 						return
 					}
 				}
-				_, err = f.svc.SetCredentialPassword(t.Context(), clientAt(1), access.NewSecret(ticket), access.NewSecret(newPassword))
+				_, err = f.svc.SetCredentialPassword(t.Context(), clientAt(1), access.NewSecret(ticket), access.NewSecret(newPassword), false)
 				if (err == nil) != tc.works || err != nil && !errors.Is(err, access.ErrTokenInvalid) {
 					t.Errorf("a new password = %v, want it set: %t", err, tc.works)
 				}

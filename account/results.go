@@ -93,6 +93,9 @@ type State struct {
 	// OwnerPasswordsOnly is Rules.OwnerPasswordsOnly: the page puts the passkey
 	// and single sign-on first and keeps the password form for the owner.
 	OwnerPasswordsOnly bool
+	// PasswordLink is whether ForgotPassword sends a link now: the sign-in page
+	// offers "Forgot your password?".
+	PasswordLink bool
 	// PasskeyLogin is whether the page has a use for a passkey sign-in button:
 	// Passkeys, and somebody who may sign in with one holds one. It says nothing
 	// of any name, and does not ask Rules.MethodUsable.

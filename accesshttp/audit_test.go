@@ -222,6 +222,8 @@ var routeFailureKinds = map[string]string{
 	"authLoginSecondPasskeyBegin":   "authLoginSecondPasskeyBegin.failure",
 	"authLoginSecondPasskeyFinish":  "login.failure",
 	"authLoginRecoveryCode":         "login.failure",
+	"authPasswordForgot":            "authPasswordForgot.failure",
+	"authLoginLink":                 "login.failure",
 	"authLoginSetPassword":          "login.failure",
 	"authLoginSetPasskeyBegin":      "authLoginSetPasskeyBegin.failure",
 	"authLoginSetPasskeyFinish":     "login.failure",

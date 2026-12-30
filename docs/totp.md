@@ -164,6 +164,7 @@ NIST SP 800-63B-4 section 4.6 requires telling the account's holder when an auth
 - `recovery_code_issued`, `recovery_code_used`, `recovery_code_replaced`
 - `second_factor_reset`
 - `temporary_password_set`, `temporary_password_used`, `temporary_password_withdrawn`
+- `password_link_used`
 - `oidc_linked`, `oidc_unlinked`
 - `key_minted`, `key_rotated`
 - `user_sessions_revoked`, `session_revoked`, `user_disabled`, `rights_changed` and `user_renamed` when someone other than the person caused them: the entry's `Actor.UserID` is another user's, or `Actor.OutOfBand` names the admin channel, or the entry is the `user_sessions_revoked` whose `Detail` is `second_factor_rule`, which an owner's change of the rule caused. A change that gives or takes `users` ends every session of the person and names them in its own entry, with no `user_sessions_revoked` beside it. Compare the actor with the entry's `UserID`: an entry whose actor is the person needs no notice, and neither does one with no actor that the person's own sign-in journals, such as the end of a session past `Rules.MaxSessionsPerUser`, or `rights_synced`, whose sessions the person's own single sign-on sign-in ends.

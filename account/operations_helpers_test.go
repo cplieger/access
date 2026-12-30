@@ -542,7 +542,7 @@ func publicOperations() []operation {
 			ticket := w.setCredentialTicket(t, w.client)
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.SetCredentialPassword(ctx, w.client, ticket, access.NewSecret("a-password-of-alices-own-9"))
+					_, err := w.svc.SetCredentialPassword(ctx, w.client, ticket, access.NewSecret("a-password-of-alices-own-9"), false)
 					return err
 				},
 				want: func() []account.Event {
@@ -553,12 +553,12 @@ func publicOperations() []operation {
 		{name: "SetCredentialPasskeyBegin", step: true, class: classPublic, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			ticket := w.setCredentialTicket(t, w.client)
 			return opCall{run: func(ctx context.Context) error {
-				_, err := w.svc.SetCredentialPasskeyBegin(ctx, w.client, ticket)
+				_, err := w.svc.SetCredentialPasskeyBegin(ctx, w.client, ticket, false)
 				return err
 			}, want: none}
 		}},
 		{name: "SetCredentialPasskeyFinish", step: true, class: classPublic, transport: plainRefused, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), localClient, w.setCredentialTicket(t, localClient))
+			pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), localClient, w.setCredentialTicket(t, localClient), false)
 			if err != nil {
 				t.Fatalf("SetCredentialPasskeyBegin = %v", err)
 			}

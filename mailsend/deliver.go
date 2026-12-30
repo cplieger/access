@@ -228,7 +228,7 @@ type loginAuth struct {
 	asked              int
 }
 
-func (a *loginAuth) Start(server *smtp.ServerInfo) (proto string, toServer []byte, err error) {
+func (*loginAuth) Start(server *smtp.ServerInfo) (proto string, toServer []byte, err error) {
 	if !server.TLS {
 		return "", nil, errors.New("mailsend: LOGIN over a connection in clear")
 	}

@@ -165,9 +165,9 @@ func TestProvenLookupFollowsTheAccount(t *testing.T) {
 		t.Parallel()
 		f, h := chargeFixture(t, account.BreachFailClosed, false, 1)
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
-		_, err := f.svc.SetCredentialPassword(t.Context(), clientAt(1), ticket, access.NewSecret(breachedPassword))
+		_, err := f.svc.SetCredentialPassword(t.Context(), clientAt(1), ticket, access.NewSecret(breachedPassword), false)
 		requirePasswordError(t, err, access.PasswordBreached)
-		_, err = f.svc.SetCredentialPassword(t.Context(), clientAt(2), ticket, access.NewSecret(breachedPassword))
+		_, err = f.svc.SetCredentialPassword(t.Context(), clientAt(2), ticket, access.NewSecret(breachedPassword), false)
 		requireRefusedOn(t, err, "lookup")
 		if n := h.requests.Load(); n != 1 {
 			t.Errorf("breach lookups = %d, want 1 from two IP keys", n)

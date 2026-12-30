@@ -116,9 +116,9 @@ func (v *pending) restsUnder(r *Rules, u *access.User) bool {
 }
 
 // byPassword reports whether v is an existing user's ticket a password
-// minted: neither a draft's nor a temporary password's.
+// minted: neither a draft's nor a recovery's.
 func (v *pending) byPassword() bool {
-	return v.ticket.draft == nil && v.ticket.temporary.IsZero()
+	return v.ticket.draft == nil && !v.ticket.recovers()
 }
 
 // endRecoveries raises u's RecoveryGeneration, which ends every
@@ -144,14 +144,20 @@ func endGrantsIn(ctx context.Context, tx Tx, u *access.User) error {
 	return tx.UpdateUser(ctx, u)
 }
 
-// spendTicketIn is a temporary-password ticket's finish, inside the Update
+// spendTicketIn is a recovery's finish, inside the Update
 // that writes u's new credential: it stores u with its RecoveryGeneration
-// raised, so no copy of the ticket finishes again, and ends every session u
-// has. The issue ended those before it; a passkey or single sign-on may have
-// made one since. Nothing for any other ticket.
+// raised, so no copy of the ticket and no link finishes again, and ends every session u
+// has. A temporary password's issue ended those before it; a passkey or single sign-on
+// may have made one since. A link ends here what an issue ends (endByLinkIn). Nothing
+// for any other ticket.
 func (s *Service) spendTicketIn(ctx context.Context, tx Tx, j *journal, entry *pending, u *access.User, actor EventActor) error {
-	if entry.ticket.temporary.IsZero() {
+	if !entry.ticket.recovers() {
 		return nil
+	}
+	if entry.ticket.sentTo != "" {
+		if err := s.endByLinkIn(ctx, tx, j, entry, u, actor); err != nil {
+			return err
+		}
 	}
 	endRecoveries(u)
 	u.UpdatedAt = s.now()
@@ -191,22 +197,28 @@ func (s *Service) ticketUserIn(ctx context.Context, tx Tx, r *Rules, entry *pend
 		return nil, err
 	case !found || !u.Enabled || u.PasswordHash.Key() != entry.ticket.digest || entry.restsUnder(r, u):
 		return nil, refuse(access.ErrTokenInvalid)
-	case entry.ticket.next == NextEnrol && entry.ticket.temporary.IsZero() && entry.ticket.recovered == (access.HashKey{}):
+	case entry.ticket.next == NextEnrol && !entry.ticket.recovers() && entry.ticket.recovered == (access.HashKey{}):
 		if enrolling, err := s.enrolsIn(ctx, tx, entry.ticket.binding.Browser(), u); err != nil || !enrolling {
 			return nil, cmp.Or(err, refuse(access.ErrTokenInvalid)) // forgotten, ended or before a reset since step 1
 		}
 	}
-	if !entry.ticket.temporary.IsZero() {
-		if err := s.recoveryGoesOnIn(ctx, tx, &entry.ticket, u); err != nil {
+	if entry.ticket.recovers() {
+		if err := s.recoveryGoesOnIn(ctx, tx, r, &entry.ticket, u); err != nil {
 			return nil, err
 		}
 	}
 	return u, requireLocal(ctx, tx, u, access.ErrTokenInvalid)
 }
 
-// recoveryGoesOnIn is ticketUserIn's check of t, a ticket of
-// temporary-password origin.
-func (s *Service) recoveryGoesOnIn(ctx context.Context, tx Tx, t *ticket, u *access.User) error {
+// recoveryGoesOnIn is ticketUserIn's check of t, a ticket that recovers. One of a link
+// goes on while the link would be good (linkStands), whatever password is stored.
+func (s *Service) recoveryGoesOnIn(ctx context.Context, tx Tx, r *Rules, t *ticket, u *access.User) error {
+	if t.sentTo != "" {
+		if !linkStands(r, u, t.sentTo, t.generation) {
+			return refuse(access.ErrTokenInvalid)
+		}
+		return nil
+	}
 	rec, held, err := tx.TemporaryPasswordByUserID(ctx, u.ID)
 	switch {
 	case err != nil:

@@ -262,10 +262,25 @@ export interface TicketRequest {
   readonly ticket: string;
 }
 
-/** A set_credential ticket and the password its holder chose. */
+/** The address, which is the name, of whoever asks for a new password. */
+export interface PasswordForgotRequest {
+  readonly username: string;
+}
+
+/**
+ * A set_credential ticket and the password its holder chose. keep_keys keeps the API keys and
+ * the invites that otherwise end with the old password after a link by mail (Pending.by_link).
+ */
 export interface SetPasswordRequest {
   readonly ticket: string;
   readonly password: string;
+  readonly keep_keys?: boolean;
+}
+
+/** A set_credential ticket; keep_keys is SetPasswordRequest's. */
+export interface SetPasskeyBeginRequest {
+  readonly ticket: string;
+  readonly keep_keys?: boolean;
 }
 
 export interface StepUpCodeRequest {
@@ -425,6 +440,8 @@ export interface StateResponse {
    * password out of a sign-up and an invitation.
    */
   readonly owner_passwords_only: boolean;
+  /** Offer "Forgot your password?" (passwordForgot): the app sends a link by mail now. */
+  readonly password_link: boolean;
   readonly passkeys: boolean;
   /** Show the passkey button: a passkey works on this page and somebody in the app has one. */
   readonly passkey_login: boolean;
@@ -451,6 +468,7 @@ export const parseStateResponse: Validator<StateResponse> = object({
   setup_token_required: req(bool),
   restored: req(bool),
   owner_passwords_only: req(bool),
+  password_link: req(bool),
   passkeys: req(bool),
   passkey_login: req(bool),
   oidc_provider: opt(nonEmpty),
@@ -689,12 +707,28 @@ export interface Pending {
   readonly methods: readonly PendingMethod[];
   /** Set after a recovery code: the enrolment that follows completes the recovery. */
   readonly recovered?: boolean;
+  /** Set while a link by mail is what goes on (loginLink). */
+  readonly by_link?: PendingByLink;
+}
+
+/**
+ * Whose new password the page asks for, which a password manager needs beside the field, and how
+ * many API keys and invites end with the old one unless the person keeps them (keep_keys). Both
+ * are counted at set_credential, once the second factor is passed, and 0 before it.
+ */
+export interface PendingByLink {
+  readonly username: string;
+  readonly api_keys: number;
+  readonly invites: number;
 }
 export const parsePending: Validator<Pending> = object({
   ticket: req(str),
   next: req(oneOf(...NEXT_STEPS)),
   methods: req(list(oneOf(...PENDING_METHODS))),
   recovered: opt(bool),
+  by_link: opt(
+    object<PendingByLink>({ username: req(str), api_keys: req(count), invites: req(count) }),
+  ),
 });
 
 /**
@@ -1316,6 +1350,8 @@ export const EVENT_KINDS = [
   { kind: "temporary_password_withdrawn", audience: "accounts" },
   { kind: "temporary_password_set", audience: "accounts" },
   { kind: "temporary_password_used", audience: "own" },
+  { kind: "password_link_sent", audience: "own" },
+  { kind: "password_link_used", audience: "own" },
   { kind: "oidc_not_admitted", audience: "accounts" },
   { kind: "rights_synced", audience: "accounts" },
   { kind: "totp_added", audience: "own" },

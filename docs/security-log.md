@@ -66,6 +66,8 @@ Each operation appends its entries in the order it reports its events to `OnEven
 | `temporary_password_set` | change | `GiveTemporaryPassword`, `SetTemporaryPassword` and `AdminRelinkOIDC`, before the `passkey_removed`, `key_revoked`, `invite_revoked` and `user_sessions_revoked` entries of what the issue deleted and ended |
 | `temporary_password_used` | session | `PasswordLogin` matching a live temporary password and deleting it, spent into a pending sign-in. `LinkPendingOIDCByAdmin` spending one appends `oidc_linked` instead |
 | `temporary_password_withdrawn` | change | `ApplySSO` bringing an account's local methods back, `SetOwner` making an owner, and `UpdateUser` re-enabling an owner, each deleting the account's dormant temporary password; and `UpdateUser` disabling an account, deleting one that an admin gave |
+| `password_link_sent` | session | `ForgotPassword` making a link for an account. Whoever asked is not known, so there is no actor |
+| `password_link_used` | change | The last step after `OpenLink` writing the new credential, before the `key_revoked`, `invite_revoked`, `user_sessions_revoked` and `password_set` or `password_removed` entries of the same write |
 | your app's kinds | change | `Service.AppendLog` ([App entries](#app-entries)) |
 
 These are left out, each for its reason:
@@ -80,7 +82,7 @@ These are left out, each for its reason:
 - The log's own pruning, which is counted instead ([Retention](#retention)).
 - Changes to your `Rules` or `Policy`. `Rules` is a function and `Policy` is your code, so the library sees no change to either. Log such a change yourself with `AppendLog`, in the write that makes it.
 
-`EventKind.EndsStreams` reports whether a committed event of a kind ends the [held requests](primitives.md#held-requests) of the sessions, key or user it is about. Every kind does but `signed_in`, `setup_token_issued`, `key_resumed`, `user_enabled`, `user_approved`, `user_created`, `user_renamed`, `invite_issued`, `invite_revoked`, `method_locked`, `method_reenabled`, `sso_mode_changed`, `temporary_password_used`, `oidc_not_admitted`, `second_factor_failed`, `accounts_restored` and `accounts_reset`, which change no session, key, right or deadline a request was held on. A mode change ends the sessions it forbids through their own `user_sessions_revoked`. A kind `account` does not declare, such as one of your app's own, counts as ending them.
+`EventKind.EndsStreams` reports whether a committed event of a kind ends the [held requests](primitives.md#held-requests) of the sessions, key or user it is about. Every kind does but `signed_in`, `setup_token_issued`, `key_resumed`, `user_enabled`, `user_approved`, `user_created`, `user_renamed`, `invite_issued`, `invite_revoked`, `method_locked`, `method_reenabled`, `sso_mode_changed`, `temporary_password_used`, `password_link_sent`, `oidc_not_admitted`, `second_factor_failed`, `accounts_restored` and `accounts_reset`, which change no session, key, right or deadline a request was held on. A mode change ends the sessions it forbids through their own `user_sessions_revoked`. A kind `account` does not declare, such as one of your app's own, counts as ending them.
 
 ## Failed sign-ins and locks
 
@@ -111,7 +113,7 @@ A refused entry is an `*account.AppEntryError` whose `Reason` is `app_kind`, `ap
 
 The log has two classes, counted separately so that sign-in churn never removes an account change:
 
-- `session`: `signed_in`, `stepped_up`, `session_revoked`, `oidc_not_admitted`, `second_factor_failed` and `temporary_password_used`;
+- `session`: `signed_in`, `stepped_up`, `session_revoked`, `oidc_not_admitted`, `second_factor_failed`, `temporary_password_used` and `password_link_sent`;
 - `change`: every other kind, your app's included.
 
 | `account.Config` field | What it sets | Default |

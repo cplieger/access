@@ -202,15 +202,25 @@ func (s stubAccount) SignInWithRecoveryCode(ctx context.Context, c account.Clien
 	})
 }
 
-func (s stubAccount) SetCredentialPassword(ctx context.Context, c account.Client, ticket, password access.Secret) (account.LoginResult, error) {
-	return stubbed(s, "SetCredentialPassword", func() (account.LoginResult, error) {
-		return s.accountAPI.SetCredentialPassword(ctx, c, ticket, password)
+func (s stubAccount) ForgotPassword(ctx context.Context, c account.Client, name string) error {
+	return stubbedErr(s, "ForgotPassword", func() error { return s.accountAPI.ForgotPassword(ctx, c, name) })
+}
+
+func (s stubAccount) OpenLink(ctx context.Context, c account.Client, secret access.Secret) (account.LoginResult, error) {
+	return stubbed(s, "OpenLink", func() (account.LoginResult, error) {
+		return s.accountAPI.OpenLink(ctx, c, secret)
 	})
 }
 
-func (s stubAccount) SetCredentialPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret) (account.PendingCeremony, error) {
+func (s stubAccount) SetCredentialPassword(ctx context.Context, c account.Client, ticket, password access.Secret, keepKeys bool) (account.LoginResult, error) {
+	return stubbed(s, "SetCredentialPassword", func() (account.LoginResult, error) {
+		return s.accountAPI.SetCredentialPassword(ctx, c, ticket, password, keepKeys)
+	})
+}
+
+func (s stubAccount) SetCredentialPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret, keepKeys bool) (account.PendingCeremony, error) {
 	return stubbed(s, "SetCredentialPasskeyBegin", func() (account.PendingCeremony, error) {
-		return s.accountAPI.SetCredentialPasskeyBegin(ctx, c, ticket)
+		return s.accountAPI.SetCredentialPasskeyBegin(ctx, c, ticket, keepKeys)
 	})
 }
 

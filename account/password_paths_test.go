@@ -56,7 +56,7 @@ var passwordPaths = []passwordPath{
 	{name: "SetCredentialPassword", arrange: func(t *testing.T, f *sfFixture) func(string) error {
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		return func(pw string) error {
-			_, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(pw))
+			_, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(pw), false)
 			return err
 		}
 	}},

@@ -63,9 +63,12 @@ export const bindings: Readonly<Record<string, Binding>> = {
     method: "loginRecoveryCode",
     call: (c, b: CodeRequest) => c.loginRecoveryCode(b.ticket, b.code),
   },
+  authPasswordForgot: { method: "passwordForgot", call: (c, b) => c.passwordForgot(b) },
+  authLoginLink: { method: "loginLink", call: (c, b) => c.loginLink(b) },
   authLoginSetPassword: {
     method: "loginSetPassword",
-    call: (c, b: SetPasswordRequest) => c.loginSetPassword(b.ticket, b.password),
+    call: (c, b: SetPasswordRequest) =>
+      c.loginSetPassword(b.ticket, b.password, { keepKeys: b.keep_keys === true }),
   },
   authLoginSetPasskeyBegin: {
     method: "loginSetPasskeyBegin",

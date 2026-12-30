@@ -28,8 +28,8 @@ type SetupPasswordRequest struct {
 	SetupChoice json.RawMessage `json:"setup_choice,omitempty" wire:"choice"`
 }
 
-// TokenRequest is authInviteAcceptOIDC's and authInviteAcceptPasskeyBegin's
-// body.
+// TokenRequest is authInviteAcceptOIDC's, authInviteAcceptPasskeyBegin's and
+// authLoginLink's body.
 type TokenRequest struct {
 	Token string `json:"token" wire:"nonempty"`
 }
@@ -67,11 +67,26 @@ type TicketRequest struct {
 	Ticket string `json:"ticket" wire:"nonempty"`
 }
 
+// PasswordForgotRequest is authPasswordForgot's body: the address, which is the name.
+type PasswordForgotRequest struct {
+	Username string `json:"username"`
+}
+
 // SetPasswordRequest is authLoginSetPassword's body: a set_credential
 // ticket and the password its holder chose.
 type SetPasswordRequest struct {
 	Ticket   string `json:"ticket" wire:"nonempty"`
 	Password string `json:"password" wire:"nonempty"`
+	// KeepKeys keeps the API keys and the invites that end with the old password
+	// after a link by mail (Pending.ByLink).
+	KeepKeys bool `json:"keep_keys,omitempty"`
+}
+
+// SetPasskeyBeginRequest is authLoginSetPasskeyBegin's body.
+type SetPasskeyBeginRequest struct {
+	Ticket string `json:"ticket" wire:"nonempty"`
+	// KeepKeys is SetPasswordRequest's.
+	KeepKeys bool `json:"keep_keys,omitempty"`
 }
 
 // StepUpCodeRequest is authStepUpCode's body.
@@ -356,7 +371,10 @@ type StateResponse struct {
 	Restored bool `json:"restored"`
 	// OwnerPasswordsOnly is account.State's: keep the password form for the owner.
 	OwnerPasswordsOnly bool `json:"owner_passwords_only"`
-	Passkeys           bool `json:"passkeys"`
+	// PasswordLink is account.State's: the page offers a link by mail for a new
+	// password.
+	PasswordLink bool `json:"password_link"`
+	Passkeys     bool `json:"passkeys"`
 	// PasskeyLogin is account.State's: the page shows the passkey button.
 	PasskeyLogin bool `json:"passkey_login"`
 	Secure       bool `json:"secure"`
@@ -495,6 +513,16 @@ type Pending struct {
 	Next      account.Next    `json:"next"`
 	Methods   []PendingMethod `json:"methods"`             // what Next accepts on this transport
 	Recovered bool            `json:"recovered,omitempty"` // the enrolment's finish completes a recovery
+	ByLink    *PendingByLink  `json:"by_link,omitempty"`   // a link by mail opened it
+}
+
+// PendingByLink is account.ByLink: whose new password the page asks for, and how many
+// API keys and invites end with the old one unless keep_keys keeps them, both counted
+// at set_credential and 0 before it.
+type PendingByLink struct {
+	Username string `json:"username"`
+	APIKeys  Count  `json:"api_keys"`
+	Invites  Count  `json:"invites"`
 }
 
 // PendingMethod is an access.Method a pending sign-in's step accepts; no
@@ -1079,7 +1107,7 @@ func passkeyView(pk *account.Passkey) PasskeyView {
 // stateResponse is st on the wire; HTTPSRequired encodes as [] when empty.
 func stateResponse(st *account.State) StateResponse {
 	return StateResponse{
-		SetupRequired: st.SetupRequired, SetupTokenRequired: st.SetupTokenRequired, Restored: st.Restored, OwnerPasswordsOnly: st.OwnerPasswordsOnly, Passkeys: st.Passkeys, PasskeyLogin: st.PasskeyLogin, Secure: st.Secure,
+		SetupRequired: st.SetupRequired, SetupTokenRequired: st.SetupTokenRequired, Restored: st.Restored, OwnerPasswordsOnly: st.OwnerPasswordsOnly, PasswordLink: st.PasswordLink, Passkeys: st.Passkeys, PasskeyLogin: st.PasskeyLogin, Secure: st.Secure,
 		HTTPSRequired: append([]account.HTTPSFeature{}, st.HTTPSRequired...), HTTPSOrigin: st.HTTPSOrigin, OIDCProvider: st.OIDCProvider, SSO: st.SSO.Name(),
 		TOTP: st.TOTP, Registration: st.Registration.Name(),
 		PasswordLength: PasswordLengthView{Min: access.PasswordMinLength, Max: access.PasswordMaxLength},
@@ -1221,7 +1249,11 @@ func pendingView(p *account.Pending) *Pending {
 	for _, m := range p.Methods {
 		methods = append(methods, PendingMethod(m))
 	}
-	return &Pending{Ticket: p.Ticket.Reveal(), Next: p.Next, Methods: methods, Recovered: p.Recovered}
+	out := &Pending{Ticket: p.Ticket.Reveal(), Next: p.Next, Methods: methods, Recovered: p.Recovered}
+	if l := p.ByLink; l != nil {
+		out.ByLink = &PendingByLink{Username: l.Username, APIKeys: Count(l.APIKeys), Invites: Count(l.Invites)}
+	}
+	return out
 }
 
 func signedInResponse(app []account.Right, s account.SignedIn) SignedInResponse {

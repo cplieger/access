@@ -95,6 +95,8 @@ import type {
   RecoveryCodeIssuedResponse,
   RecoveryCodeResponse,
   PasskeyRegisteredResponse,
+  PasswordForgotRequest,
+  SetPasskeyBeginRequest,
   TicketRequest,
   TokenRequest,
   TokenResponse,
@@ -201,11 +203,30 @@ export interface AuthClient {
   ): Promise<Settled<PasskeyStepOutcome>>;
   /** A pending sign-in's recovery-code step: a pending enrolment marked recovered, never a session. */
   loginRecoveryCode(ticket: string, code: string): Promise<Settled<SignInOutcome>>;
-  /** A set_credential step's password: credential_set, or pending enrol under "Require a second factor". */
-  loginSetPassword(ticket: string, password: string): Promise<Settled<SignInOutcome>>;
+  /**
+   * Asks for a link for a new password, while state().password_link. The answer is the same for
+   * every address: say that a link is on its way if this account can get mail.
+   */
+  passwordForgot(r: PasswordForgotRequest): Promise<Settled<void>>;
+  /**
+   * Opens the link a mail brought: a pending sign-in with by_link, whose steps end in
+   * credential_set and never in a session. Call it when the person presses a button, never as the
+   * page loads, since mail scanners open links. It may be opened again until the new password is
+   * set; auth_token_invalid then.
+   */
+  loginLink(r: TokenRequest): Promise<Settled<SignInOutcome>>;
+  /**
+   * A set_credential step's password: credential_set, or pending enrol under "Require a second
+   * factor". o.keepKeys is the person's choice after a link (Pending.by_link).
+   */
+  loginSetPassword(
+    ticket: string,
+    password: string,
+    o?: { readonly keepKeys?: boolean },
+  ): Promise<Settled<SignInOutcome>>;
   /** loginSetPasskey's begin: a registration for the ticket's user. */
   loginSetPasskeyBegin(
-    r: TicketRequest,
+    r: SetPasskeyBeginRequest,
   ): Promise<Settled<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
   loginSetPasskeyFinish(
     ceremony: string,
@@ -706,9 +727,11 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       json("POST", p("/login/recovery-code"), parseSignInOutcome, {
         body: { ticket, code },
       }),
-    loginSetPassword: (ticket, password) =>
+    passwordForgot: (r) => empty("POST", p("/password/forgot"), r),
+    loginLink: (r) => json("POST", p("/login/link"), parseSignInOutcome, { body: r }),
+    loginSetPassword: (ticket, password, choice) =>
       json("POST", p("/login/set-password"), parseSignInOutcome, {
-        body: { ticket, password },
+        body: { ticket, password, ...(choice?.keepKeys === true ? { keep_keys: true } : {}) },
       }),
     loginSetPasskeyBegin: (r) =>
       json("POST", p("/login/set-passkey/begin"), parseCreationCeremonyResponse, { body: r }),

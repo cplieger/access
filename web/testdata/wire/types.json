@@ -891,6 +891,21 @@
         {
           "name": "recovered",
           "optional": true
+        },
+        {
+          "name": "by_link",
+          "fields": [
+            {
+              "name": "username"
+            },
+            {
+              "name": "api_keys"
+            },
+            {
+              "name": "invites"
+            }
+          ],
+          "optional": true
         }
       ],
       "optional": true,
@@ -951,6 +966,11 @@
     {
       "name": "keep_keys",
       "optional": true
+    }
+  ],
+  "PasswordForgotRequest": [
+    {
+      "name": "username"
     }
   ],
   "PasswordRemoveRequest": [
@@ -1214,6 +1234,21 @@
         },
         {
           "name": "recovered",
+          "optional": true
+        },
+        {
+          "name": "by_link",
+          "fields": [
+            {
+              "name": "username"
+            },
+            {
+              "name": "api_keys"
+            },
+            {
+              "name": "invites"
+            }
+          ],
           "optional": true
         }
       ],
@@ -1543,12 +1578,25 @@
       "optional": true
     }
   ],
+  "SetPasskeyBeginRequest": [
+    {
+      "name": "ticket"
+    },
+    {
+      "name": "keep_keys",
+      "optional": true
+    }
+  ],
   "SetPasswordRequest": [
     {
       "name": "ticket"
     },
     {
       "name": "password"
+    },
+    {
+      "name": "keep_keys",
+      "optional": true
     }
   ],
   "SetupPasswordRequest": [
@@ -1645,6 +1693,21 @@
         },
         {
           "name": "recovered",
+          "optional": true
+        },
+        {
+          "name": "by_link",
+          "fields": [
+            {
+              "name": "username"
+            },
+            {
+              "name": "api_keys"
+            },
+            {
+              "name": "invites"
+            }
+          ],
           "optional": true
         }
       ],
@@ -1768,6 +1831,9 @@
       "name": "owner_passwords_only"
     },
     {
+      "name": "password_link"
+    },
+    {
       "name": "passkeys"
     },
     {
@@ -1854,7 +1920,8 @@
       "name": "purpose",
       "values": [
         "setup",
-        "invite"
+        "invite",
+        "password_link"
       ],
       "open": true
     },

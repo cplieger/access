@@ -128,7 +128,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// A pending sign-in's step and methods are its public answer;
 			// the digest and the matched recovery code's key are HashKeys,
 			// which show no more than the Hash.
-			"account.ticket.next", "account.ticket.methods", "account.ticket.digest", "account.ticket.recovered",
+			"account.ticket.next", "account.ticket.methods", "account.ticket.sentTo", "account.ByLink.Username", "account.ticket.digest", "account.ticket.recovered",
 			// Step 1's page: a scheme, a host and an optional port.
 			"account.ticket.page",
 			// A passkey add's held proof keeps the asserted passkey's
@@ -147,7 +147,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"account.Pending.Next", "account.Pending.Methods",
 			// The app's store, policy, Argon2 hasher and first-owner hook behind their interfaces,
 			// and the app's rights as a form shows them.
-			"account.Service.store", "account.Service.policy", "account.hashShares.h", "account.Service.firstOwner",
+			"account.Service.store", "account.Service.policy", "account.Service.mailer", "account.hashShares.h", "account.Service.firstOwner",
 			"account.Right.Name", "account.Right.Label", "account.Right.Allows",
 			// A ceremony ID names a pending entry; finishing it still needs
 			// the authenticator's signature.

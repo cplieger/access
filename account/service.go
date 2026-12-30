@@ -76,6 +76,9 @@ type Service struct {
 	// apply held off for an owner's missing break-glass path.
 	held        atomic.Pointer[SessionPolicy]
 	policyWarn  warnlimit.Limiter
+	links       linkShare
+	mailer      Mailer        // Config.Mailer; nil sends nothing
+	asked       chan struct{} // a place for each name ForgotPassword looks up
 	rulesLog    warnlimit.Limiter
 	heldLog     warnlimit.Limiter
 	claimWarn   warnlimit.Limiter
@@ -146,6 +149,8 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		pendingSealer: cfg.PendingSealer,
 		rulesFn:       cfg.Rules,
 		onEvent:       cfg.OnEvent,
+		mailer:        cfg.Mailer,
+		asked:         make(chan struct{}, askedAtOnce),
 		breach:        cfg.Breach,
 		log:           cfg.Logger,
 		clock:         cfg.Now,
@@ -526,6 +531,8 @@ func (s *Service) checkRules(r Rules) error {
 // so a link or step-up callback would never see the session that began it.
 func (s *Service) checkWiring(r Rules) error {
 	switch {
+	case r.Mail && s.mailer == nil:
+		return &RulesError{Field: "Mail", Reason: "it needs Config.Mailer"}
 	case r.Breach != BreachOff && s.breach == nil:
 		return &RulesError{Field: "Breach", Reason: "a breach mode needs Config.Breach"}
 	case r.RequireSecondFactor && s.totp.Sealer == nil && !wiring.PasskeysWired(r.Passkeys):

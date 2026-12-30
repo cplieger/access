@@ -11,6 +11,8 @@
   "login.credential_set",
   "authLoginSecondPasskeyBegin.failure",
   "authLoginSecondPasskeyBegin.rate_limited",
+  "authPasswordForgot.failure",
+  "authPasswordForgot.rate_limited",
   "authLoginSetPasskeyBegin.failure",
   "authLoginSetPasskeyBegin.rate_limited",
   "authPendingTOTPBegin.failure",
