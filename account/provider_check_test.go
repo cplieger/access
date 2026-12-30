@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -24,6 +25,9 @@ type stay struct {
 	*oidcFixture
 	ahead *atomic.Int64 // nanoseconds the clock is ahead
 	asked *atomic.Int64 // refreshes the service was sent
+	// owners leaves passwords to the owners.
+	owners atomic.Bool
+	root   *access.User
 }
 
 func newStay(t *testing.T, edit func(*account.Rules)) *stay {
@@ -38,12 +42,13 @@ func newStay(t *testing.T, edit func(*account.Rules)) *stay {
 		editRules(c, func(r *account.Rules) {
 			r.OIDCAdmission = account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"family"}}
 			r.Provisioning = account.Provisioning{Enabled: true, Rights: userRights}
+			r.OwnerPasswordsOnly = s.owners.Load()
 			if edit != nil {
 				edit(r)
 			}
 		})
 	}})
-	mustOwner(t, s.mem, "root@home") // the app is set up
+	s.root = mustOwner(t, s.mem, "root@home") // the app is set up
 	return s
 }
 
@@ -169,8 +174,17 @@ func TestLinkedToTheProviderToo(t *testing.T) {
 	if _, err := s.authn.Recheck(t.Context(), key.p); err != nil {
 		t.Errorf("their API key = %v, want it to go on", err)
 	}
-	if got := storedUser(t, s.mem, u.ID).Away; got != "" {
-		t.Errorf("Away = %q, want none", got)
+	owner := s.sessionPrincipal(t, s.root, time.Now())
+	away := func() access.Away {
+		t.Helper()
+		users, err := s.svc.Users(t.Context(), owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return users[slices.IndexFunc(users, func(l account.ListedUser) bool { return l.User.ID == u.ID })].Away
+	}
+	if got := away(); got != "" {
+		t.Errorf("the list of people says that they are away (%s), want that they are not", got)
 	}
 	if log := s.withdrawals(t); len(log) != 1 || len(log[0].Event.SessionIDs) != 1 {
 		t.Errorf("the log says %+v, want the one session", log)
@@ -179,6 +193,10 @@ func TestLinkedToTheProviderToo(t *testing.T) {
 	s.wait(time.Hour)
 	if _, err := s.authenticate(t.Context(), password); err != nil || s.asked.Load() != asked {
 		t.Errorf("without a session from the service, a request = %v after %d questions, want none", err, s.asked.Load()-asked)
+	}
+	s.owners.Store(true) // passwords are the owners' alone from now on, so the service was their only way in
+	if _, err := s.authn.Recheck(t.Context(), key.p); failreason.Of(err) != failreason.ProviderWithdrew || away() != access.AwayRefused {
+		t.Errorf("their API key = %v, away %q; want it to rest, since the service has refused them", err, away())
 	}
 }
 
@@ -737,11 +755,12 @@ func TestWhatRestsAndWhatDoesNot(t *testing.T) {
 		edit  func(t *testing.T, a *scripted, u *access.User)
 		rests bool
 	}{
-		"managed":                          {edit: func(*testing.T, *scripted, *access.User) {}, rests: true},
-		"a_password":                       {edit: func(t *testing.T, a *scripted, u *access.User) { u.PasswordHash = seedHash(t, a.hasher, goodPassword) }},
-		"an_owner":                         {edit: func(_ *testing.T, _ *scripted, u *access.User) { u.Owner = true }},
-		"no_service":                       {edit: func(_ *testing.T, a *scripted, _ *access.User) { a.off.Store(true) }},
-		"a_service_not_there_at_the_start": {edit: func(_ *testing.T, a *scripted, _ *access.User) { a.missing.Store(true) }, rests: true},
+		"managed":                             {edit: func(*testing.T, *scripted, *access.User) {}, rests: true},
+		"a_password":                          {edit: func(t *testing.T, a *scripted, u *access.User) { u.PasswordHash = seedHash(t, a.hasher, goodPassword) }},
+		"an_owner":                            {edit: func(_ *testing.T, _ *scripted, u *access.User) { u.Owner = true }},
+		"no_service":                          {edit: func(_ *testing.T, a *scripted, _ *access.User) { a.off.Store(true) }},
+		"a_service_not_there_and_no_key_left": {edit: func(_ *testing.T, a *scripted, u *access.User) { a.missing.Store(true) }, rests: true},
+		"a_service_not_there_at_the_start":    {edit: func(_ *testing.T, a *scripted, _ *access.User) { a.missing.Store(true) }, rests: true},
 		"a_password_asleep_by_the_mode": {edit: func(t *testing.T, a *scripted, u *access.User) {
 			u.PasswordHash = seedHash(t, a.hasher, goodPassword)
 			if err := a.mem.SetSSOMode(t.Context(), account.SSOForLinked); err != nil {

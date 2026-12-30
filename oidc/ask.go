@@ -3,6 +3,7 @@ package oidc
 import (
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
@@ -84,11 +85,11 @@ func inToken(m map[string]jsontext.Value, needed []string, c *wiring.OIDCClaims)
 func (p *Provider) lasting(cfg *oauth2.Config, hint string) []oauth2.AuthCodeOption {
 	switch {
 	case p.cfg.LastingKeys == nil:
-	case p.cfg.IssuerURL == googleIssuer && hint == hintConsent:
+	case p.cfg.IssuerURL == googleIssuer && hint == p.hint(hintConsent):
 		return []oauth2.AuthCodeOption{oauth2.AccessTypeOffline, oauth2.ApprovalForce}
 	case p.cfg.IssuerURL == googleIssuer:
 		return []oauth2.AuthCodeOption{oauth2.AccessTypeOffline}
-	case p.offline && hint != hintPlain && !slices.Contains(cfg.Scopes, scopeOffline):
+	case p.offline && hint != p.hint(hintPlain) && !slices.Contains(cfg.Scopes, scopeOffline):
 		cfg.Scopes = append(cfg.Scopes, scopeOffline)
 	}
 	return nil
@@ -99,7 +100,7 @@ func (p *Provider) lasting(cfg *oauth2.Config, hint string) []oauth2.AuthCodeOpt
 const (
 	hintPlain   = "plain"
 	hintConsent = "consent"
-	hintFor     = 30 * 24 * time.Hour
+	hintFor     = 7 * 24 * time.Hour
 )
 
 // hintCookie remembers it in the browser it happened in. Whoever writes the cookie
@@ -108,10 +109,13 @@ func hintCookie(session *access.CookieConfig) access.CookieConfig {
 	return session.Derive("oidc_hint", http.SameSiteLaxMode)
 }
 
+// hint is what as the cookie says it, for this provider and client alone.
+func (p *Provider) hint(what string) string { return what + "-" + hex.EncodeToString(p.binding[:8]) }
+
 // wantKey is wiring.OIDCOps.WantKey.
-func wantKey(w http.ResponseWriter, session access.CookieConfig) {
+func (p *Provider) wantKey(w http.ResponseWriter, session access.CookieConfig) {
 	hint := hintCookie(&session)
-	hint.SetCookie(w, hintConsent, int(hintFor/time.Second))
+	hint.SetCookie(w, p.hint(hintConsent), int(hintFor/time.Second))
 }
 
 // refusedScope reports whether code refuses a sign-in that the scope offline_access

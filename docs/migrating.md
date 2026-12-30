@@ -6,14 +6,14 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## The provider is asked once an hour whether somebody is still there
 
-Somebody who is switched off at the single sign-on provider is out of the app within an hour of use, their API keys included ([Is somebody still there](identity.md#is-somebody-still-there)).
+Somebody who is switched off at the single sign-on provider is out of the app within an hour of use, their API keys included. At Authelia it takes two hours, and a few providers cannot say it ([Is somebody still there](identity.md#is-somebody-still-there)).
 
 1. **Set `oidc.Config.LastingKeys`** to a sealer whose key outlives a restart, such as the one of `Config.TOTP`. Offer a switch for it in your settings, "Ask whether people are still there", on at first.
 2. **Allow the app to ask at the provider.** The table under [What the provider needs](oidc.md#what-the-provider-needs-to-be-asked) says what to tick at each. Repeat it in your own guide.
 3. **Take `access.MethodOIDC` out of your `Rules.SessionCaps`** if you gave it 24 hours. access ends such a sign-in itself where the provider cannot be asked, and an absolute limit of yours would end the others too.
 4. **An app that sets no `LastingKeys` signs people out who came through the provider 24 hours after their last sign-in there.** Until now that was up to your rules.
 5. **Show why somebody is away.** A listed user has `away`, and the security log the kind `provider_withdrew`. Append `accesswire.ConditionCodes()` to your list of conditions and `accesswire.Conditions` to your status.
-6. **A store of your own** implements `account.ProviderCheckStore` and keeps `access.User.Away` and `access.Session.ViaProvider`. Set `ViaProvider` on the stored sessions whose `AuthMethod` is `oidc`, or delete them. The time of somebody without a record begins at their first request. `accesstest.StoreContract` checks all of it.
+6. **A store of your own** implements `account.ProviderCheckStore` and keeps `access.User.Away` and `access.Session.ViaProvider`. Delete the stored sessions of everybody who is linked, since nobody can tell which of them came through the provider. The time of somebody without a record begins at their first request. `accesstest.StoreContract` checks all of it.
 7. **`accessdb` has the three in its first step,** so a file from before does not open. Begin with a new one, as with every change of these tables before 1.0.
 8. **A claim that is an object of objects now counts as the list of its names,** as Zitadel states roles. Until now such a claim counted as absent.
 

@@ -44,6 +44,7 @@ type askers struct {
 type asking struct {
 	done    chan struct{}
 	changed bool // set before done closes: something about the person may be another now
+	old     bool // the person has signed in since, so the next request asks again
 }
 
 // heldKey is the key of a sign-in that waits for its person's yes, such as to a
@@ -84,6 +85,9 @@ func (a *askers) again(userID int64) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	delete(a.due, userID)
+	if q := a.running[userID]; q != nil {
+		q.old = true
+	}
 }
 
 // slot waits for the turn of a question, or answers false at once while the
@@ -128,9 +132,10 @@ func (a *askers) end(userID int64, out asked, now time.Time) {
 	if out.asked {
 		a.hear(userID, out.outcome, now)
 	}
-	a.due[userID] = out.next
 	q := a.running[userID]
-	q.changed = out.changed
+	if q.changed = out.changed; !q.old {
+		a.due[userID] = out.next
+	}
 	close(q.done)
 	delete(a.running, userID)
 }
@@ -276,11 +281,11 @@ func (s *Service) runQuestions(ctx context.Context) {
 func (s *Service) runQuestion(ctx context.Context, userID int64) {
 	var out asked
 	var now time.Time
+	defer func() { s.asks.end(userID, out, now) }()
 	defer func() {
 		if v := recover(); v != nil { // from the app's store, Rules or clock
 			s.logger().ErrorContext(ctx, "account: a question to the single sign-on provider panicked and was ended; it is asked again at the next use", panicAttrs(v)...)
 		}
-		s.asks.end(userID, out, now)
 	}()
 	now = s.now()
 	out.next = now.Add(askAgain)

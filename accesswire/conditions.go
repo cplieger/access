@@ -29,7 +29,7 @@ func ConditionCodes() health.Codes {
 			Name: conditionSilent, Level: health.LevelWarning,
 			Facts: []health.FactSpec{
 				{Name: factPeople, Kind: health.FactNumber, Meaning: "How many people it has said nothing about for three days or longer."},
-				{Name: factEnds, Kind: health.FactInstant, Meaning: "When the first of them is signed out and their API keys rest."},
+				{Name: factEnds, Kind: health.FactInstant, Meaning: "When the last sign-in of the first of them ends and their API keys rest."},
 			},
 			Meaning: "The login service has not said for three days whether people are still there. After a week they are signed out, until they sign in again.",
 		},

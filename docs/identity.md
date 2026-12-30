@@ -148,6 +148,8 @@ With `oidc.Config.LastingKeys` set, access asks the provider whether a person is
 - **The provider cannot be asked about somebody.** It gave no lasting key, the key ran out while they were away, or your rules read a claim now that they did not read at the sign-in. Then a sign-in through the provider ends after 24 hours, and the next one usually takes one click. The API keys of a managed account go on for a week. In an app that sets no `LastingKeys` the sign-ins end the same way, and API keys go on.
 - **Your rules name no claim that admits people.** Many providers say yes about somebody from whom only this app was taken. So a sign-in ends after 24 hours in that case too. Name a claim in `Rules.OIDCAdmission` to spare people that.
 
+Not every provider can say all of it. [What each tells your app](oidc.md#what-the-provider-needs-to-be-asked) stands with what to set there: Authelia needs two hours in place of one, Ory Hydra says yes about everybody, and many do not notice that only your app was taken from somebody. Where a provider says yes about somebody who has gone, disable the account in the app too.
+
 An owner is never asked about. Each answer also gives the rights of `Rules.Provisioning.SyncRights` again.
 
 For your pages:

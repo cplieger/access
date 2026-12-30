@@ -201,7 +201,7 @@ Google and Microsoft Entra answer no groups there. Entra sends them in the ID to
 
 A question is one refresh (RFC 6749 section 6), then UserInfo where the provider has it. The key is sent once per question, with the way of naming the client that worked at the sign-in. A new key is stored before the rest of the answer is read, since many providers take a second use of the old one for a theft. The new ID token has to be of the same issuer, client and person (OpenID Connect Core 1.0 section 12.2). A claim counts from UserInfo first, then from the ID token. While UserInfo cannot be reached the whole answer counts as none, since some ID tokens repeat what was true at the sign-in.
 
-Where a provider refuses a sign-in because of the scope, the person sees once that it did not work. That browser's sign-ins go without the scope for 30 days (the cookie `__Host-<Name>_oidc_hint`), and the log has a warning. Kanidm and Casdoor show such a refusal on a page of their own: allow the scope there before you set `LastingKeys`.
+Where a provider refuses a sign-in because of the scope, the person sees once that it did not work. That browser's sign-ins go without the scope for a week (the cookie `__Host-<Name>_oidc_hint`), and the log has a warning. Kanidm and Casdoor show such a refusal on a page of their own: allow the scope there before you set `LastingKeys`.
 
 ### What the provider needs to be asked
 

@@ -207,17 +207,17 @@ func (p *Provider) finish(w http.ResponseWriter, r *http.Request, session access
 	if err != nil {
 		if p.refusedScope(cb.Error) || errors.Is(err, errScope) && p.refusedScope(codeInvalidScope) {
 			hint := hintCookie(&session)
-			hint.SetCookie(w, hintPlain, int(hintFor/time.Second))
+			hint.SetCookie(w, p.hint(hintPlain), int(hintFor/time.Second))
 		}
 		return st.flow, wiring.OIDCClaims{}, err
 	}
 	switch hint := hintCookie(&session); {
 	case claims.Key.Sealed == "":
-	case p.offline && hint.ReadCookie(r) == hintPlain:
+	case p.offline && p.hint(hintPlain) == hint.ReadCookie(r):
 		// Asked for without the scope, it ends with the person's stay at the
 		// provider: after 30 minutes at Keycloak, which would look like a no.
 		claims.Key = wiring.OIDCKey{}
-	case hint.ReadCookie(r) == hintConsent:
+	case p.hint(hintConsent) == hint.ReadCookie(r):
 		hint.ClearCookie(w)
 	}
 	return st.flow, claims, nil
@@ -314,7 +314,7 @@ func (p *Provider) exchange(ctx context.Context, st *flowState, code string) (to
 			return nil, false, fmt.Errorf("%w: %w", exchangeError(err), bodycap.ErrTooLarge)
 		case answered && (re.ErrorCode == codeInvalidScope || re.ErrorCode == codeNotAllowed):
 			return nil, false, fmt.Errorf("%w: %w", exchangeError(err), errScope)
-		case !answered, slices.Contains(codeSpent, re.ErrorCode):
+		case !answered, slices.Contains(codeSpent, re.ErrorCode), re.Response != nil && re.Response.StatusCode >= http.StatusInternalServerError:
 			return nil, false, exchangeError(err)
 		}
 	}

@@ -88,8 +88,9 @@ type User struct {
 	// WaitingApproval marks a registration an admin has not approved yet;
 	// such an account is also not Enabled.
 	WaitingApproval bool `json:"-"`
-	// Away is why the login service no longer lets in a user whom it manages
-	// alone. Their API keys and invitations rest until it does again.
+	// Away is why the login service no longer lets the user in, until it does
+	// again. While it is the only way in they have, their API keys and invitations
+	// rest.
 	Away Away `json:"-"`
 }
 

@@ -112,14 +112,14 @@ func earlierOf(a, b time.Time) time.Time {
 // it gave one before, as Google does. A link that waited for its person's yes has
 // its key in hold. What rested while u was away works again.
 func (s *Service) seenIn(ctx context.Context, tx Tx, u *access.User, key wiring.OIDCKey) error {
-	if key.Sealed == "" {
-		key = s.asks.heldOf(u.OIDC, s.now())
-	}
 	rec, _, err := tx.ProviderCheckByUserID(ctx, u.ID)
 	if err != nil {
 		return err
 	}
 	now := s.now()
+	if key.Sealed == "" && rec.Key == "" {
+		key = s.asks.heldOf(u.OIDC, now)
+	}
 	rec.UserID, rec.SignedInAt, rec.GoodAt = u.ID, now, now
 	rec.AskedAt, rec.SilentSince, rec.NamelessSince = time.Time{}, time.Time{}, time.Time{}
 	if key.Sealed != "" {
@@ -134,10 +134,11 @@ func (s *Service) seenIn(ctx context.Context, tx Tx, u *access.User, key wiring.
 
 // asksWith reports whether the app asks its provider about people, one of whom has
 // rec. A provider that could not be reached at the app's start (oidc.Method(nil))
-// tells nothing of that, and a key says that it did.
+// tells nothing of that, and a key, or a question that was answered once, says that
+// it did.
 func (r *opRules) asksWith(rec *ProviderCheck) bool {
 	if r.oidcOff != nil {
-		return wiring.OIDCWired(r.OIDC) && rec.Key != ""
+		return wiring.OIDCWired(r.OIDC) && (rec.Key != "" || rec.Tried)
 	}
 	return r.oidc.Ask != nil
 }
@@ -275,7 +276,7 @@ func (s *Service) hearAbout(ctx context.Context, userID int64, q *question) (wir
 		q.rec.AskedAt, q.rec.Sent = s.now(), true
 		return tx.SetProviderCheck(ctx, q.rec)
 	})
-	if err != nil || !q.ask {
+	if err != nil || !q.ask || q.ops.Ask == nil {
 		return wiring.OIDCAnswer{}, err
 	}
 	return q.ops.Ask(ctx, q.key, q.claims, func(k wiring.OIDCKey) error { return s.keepKey(ctx, userID, q, k) }), nil
@@ -449,14 +450,11 @@ func (s *Service) endStandingIn(ctx context.Context, tx Tx, j *journal, r *opRul
 		return tx.SetProviderCheck(ctx, *rec)
 	}
 	j.addDetail(Event{Kind: EventProviderWithdrew, At: s.now(), UserID: u.ID, Method: access.MethodOIDC, SessionIDs: ended}, string(st.why))
-	if alone {
-		u.Away, u.UpdatedAt = st.why, s.now()
-		if err := tx.UpdateUser(ctx, u); err != nil {
-			return err
-		}
+	// Of an account with a way in of its own too, which looks at it once that goes.
+	u.Away, u.UpdatedAt = st.why, s.now()
+	if err := tx.UpdateUser(ctx, u); err != nil {
+		return err
 	}
-	// The rest stays: an account whose own ways in go later is one of the
-	// provider's then, and this is the last that was heard of it.
 	rec.Key, rec.KeyFrom, rec.KeyUntil = "", time.Time{}, time.Time{}
 	rec.SilentSince, rec.NamelessSince = time.Time{}, time.Time{}
 	return tx.SetProviderCheck(ctx, *rec)
