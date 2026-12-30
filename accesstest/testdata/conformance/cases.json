@@ -1712,6 +1712,36 @@
     },
     {
       "policy": "single_owner",
+      "route": "authSessionPresent",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessionPresent",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessionPresent",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessionPresent",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessionPresent",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
       "route": "authSessionsRevokeOthers",
       "presented": "anonymous",
       "code": "auth_required"
@@ -4377,6 +4407,36 @@
     {
       "policy": "multi_user",
       "route": "authSessionRenew",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionPresent",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionPresent",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionPresent",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionPresent",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionPresent",
       "presented": "bypass",
       "code": "person_required"
     },

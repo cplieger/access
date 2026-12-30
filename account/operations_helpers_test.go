@@ -881,6 +881,9 @@ func sessionOperations() []operation {
 				return w.svc.RenameSession(ctx, p, account.SessionLabel{ID: p.SessionID, Label: "laptop"})
 			}, want: none}
 		}},
+		{name: "PagePresent", class: classSession, transport: plainRefused, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+			return opCall{run: func(ctx context.Context) error { return w.svc.PagePresent(ctx, p) }, want: none}
+		}},
 		{name: "RenewSession", class: classSession, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{
 				run: func(ctx context.Context) error {

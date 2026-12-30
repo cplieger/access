@@ -342,6 +342,14 @@ func serveKeyRights(h *Handler, c *call) error {
 	return nil
 }
 
+func serveSessionPresent(h *Handler, c *call) error {
+	if err := h.acct.PagePresent(c.r.Context(), c.p); err != nil {
+		return err
+	}
+	c.done()
+	return nil
+}
+
 // serveSessionRenew sets the new cookie when the session got one. The browser
 // keeps the one it has otherwise, and a single sign-on under way in either
 // case: the session is the one it began on.
