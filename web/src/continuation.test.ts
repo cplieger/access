@@ -48,7 +48,7 @@ describe("continuation", () => {
   });
 
   const refused: readonly (readonly [string, (n: string) => string])[] = [
-    ["oidc=linked", (n) => `?continue=${n}&oidc=linked`],
+    ["oidc=link", (n) => `?continue=${n}&oidc=link`],
     ["an auth_error", (n) => `?continue=${n}&auth_error=auth_oidc_failed`],
     ["an auth_error beside stepped_up", (n) => `${back(n)}&auth_error=auth_oidc_failed`],
     ["no marker", (n) => `?continue=${n}`],

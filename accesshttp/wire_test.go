@@ -111,14 +111,14 @@ func TestViewsCarryEveryField(t *testing.T) {
 	created := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	user := &access.User{
 		ID: 7, Username: "alice@home", DisplayName: "Alice", Rights: adminRights, Enabled: true, Owner: true,
-		OIDC: access.OIDCIdentity{Issuer: testIssuer, Subject: "s"}, CreatedAt: created, UpdatedAt: created.Add(time.Minute), ConfirmedAt: created,
+		OIDC: access.OIDCIdentity{Issuer: testIssuer, Subject: "s"}, OIDCName: "alice@idp", CreatedAt: created, UpdatedAt: created.Add(time.Minute), ConfirmedAt: created,
 	}
 	wantUser := UserView{
-		ID: 7, Username: "alice@home", DisplayName: "Alice", AddressConfirmed: true, Rights: []RightView{{Name: access.RightView, Counts: true}, {Name: "read", Counts: true}, {Name: access.RightUsers, Counts: true}, {Name: access.RightAPIKeys, Counts: true}}, Enabled: true, OIDCLinked: true, Owner: true,
+		ID: 7, Username: "alice@home", DisplayName: "Alice", AddressConfirmed: true, Rights: []RightView{{Name: access.RightView, Counts: true}, {Name: "read", Counts: true}, {Name: access.RightUsers, Counts: true}, {Name: access.RightAPIKeys, Counts: true}}, Enabled: true, OIDCLinked: true, OIDCName: "alice@idp", Owner: true,
 		CreatedAt: created, UpdatedAt: created.Add(time.Minute),
 	}
 	wantAccount := AccountView{
-		ID: 7, Username: "alice@home", DisplayName: "Alice", AddressConfirmed: true, Rights: wantUser.Rights, OIDCLinked: true, Owner: true, CreatedAt: created,
+		ID: 7, Username: "alice@home", DisplayName: "Alice", AddressConfirmed: true, Rights: wantUser.Rights, OIDCLinked: true, OIDCName: "alice@idp", Owner: true, CreatedAt: created,
 	}
 	// unsetByDesign is the admin list's extras, and the KeyView fields one key
 	// state cannot both set: a used or a paused key has no live previous secret.

@@ -275,22 +275,6 @@ func TestDecisionsAtCommit(t *testing.T) {
 			t.Errorf("stored oidc_not_admitted %+v, want one naming no account", evs)
 		}
 	})
-	t.Run("callback_link_admission_withdrawn", func(t *testing.T) {
-		t.Parallel()
-		subject := "subject-y"
-		w := newCommitWorld(t, account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}},
-			accesstest.IdPOptions{Subject: &subject, Groups: []string{"staff"}}, nil)
-		alice := passwordUser(t, w.mem, w.hasher, "alice@home", goodPassword)
-		p, _ := w.signedInVia(t, alice, access.MethodPassword)
-		_, err := w.finishHeld(t, w.sessionFlow(t, startLink, p), func() { w.live.edit(withdraw) })
-		if !errors.Is(err, account.ErrNotAdmitted) {
-			t.Errorf("the link callback = %v, want ErrNotAdmitted", err)
-		}
-		requireUnlinked(t, w.oidcFixture, alice)
-		if evs := notAdmittedStored(t, w.mem); len(evs) != 1 || evs[0].UserID != alice.ID {
-			t.Errorf("stored oidc_not_admitted %+v, want one naming alice", evs)
-		}
-	})
 	t.Run("callback_step_up_admission_withdrawn", func(t *testing.T) {
 		t.Parallel()
 		w := newCommitWorld(t, account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}}, staffIdP, nil)

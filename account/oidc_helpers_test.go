@@ -184,6 +184,26 @@ func finishPending(t testing.TB, s *account.Service, c account.Client, cb callba
 	return out, pendingCookieOf(s, rec), err
 }
 
+// heldLink is the pending cookie cb, a link's callback on s from c's browser,
+// set, failing unless it held the identity for the person's yes.
+func heldLink(t testing.TB, s *account.Service, c account.Client, cb callback) *http.Cookie {
+	t.Helper()
+	out, cookie, err := finishPending(t, s, presenting(c, cb.p), cb)
+	if err != nil || out.Kind != account.OutcomeLink || cookie == nil || !out.Issued.Token.IsZero() {
+		t.Fatalf("OIDCFinish of a link = %+v, %v, pending cookie %v; want Link with the cookie and no session", out, err, cookie)
+	}
+	return cookie
+}
+
+// linkOver is a whole link on s from c: its callback cb, then the person's yes
+// to the identity it held.
+func linkOver(t testing.TB, s *account.Service, c account.Client, cb callback) (account.Issued, error) {
+	t.Helper()
+	cookie := heldLink(t, s, c, cb)
+	is, _, err := s.LinkPendingOIDC(t.Context(), presenting(c, cb.p), cb.p, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(s, cookie))
+	return is, err
+}
+
 // notLinked is the pending cookie cb's callback on s from c set, failing
 // unless it answered OutcomeNotLinked with one.
 func notLinked(t testing.TB, s *account.Service, c account.Client, cb callback) *http.Cookie {

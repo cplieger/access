@@ -199,6 +199,22 @@ func (e *env) sessionFlow(t testing.TB, b *browser, idp *accesstest.IdP, route, 
 	return e.callback(t, b, cb)
 }
 
+// linkHeld is the page's yes in b to the identity its link's callback held: it
+// reads the identity, then links it.
+func (e *env) linkHeld(t testing.TB, b *browser) *httptest.ResponseRecorder {
+	t.Helper()
+	read, link := e.route(t, "authOIDCPending"), e.route(t, "authOIDCLinkPending")
+	var held PendingLinkResponse
+	if w := b.send(read, b.request(read, "")); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &held) != nil || !held.Fresh || held.CanCreate {
+		t.Fatalf("authOIDCPending = %d %s, want an identity ready to link", w.Code, w.Body)
+	}
+	w := b.send(link, b.request(link, jsonBody(t, PendingAttemptRequest{Attempt: held.Attempt})))
+	if w.Code != http.StatusOK {
+		t.Fatalf("authOIDCLinkPending = %d %s, want 200", w.Code, w.Body)
+	}
+	return w
+}
+
 // The addresses a test's own pending flow begins and returns from: neither
 // is testClientIP, and each takes one request, so the flow charges none of
 // a scenario's limits.

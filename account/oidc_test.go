@@ -546,14 +546,35 @@ func TestOIDCLinkIntent(t *testing.T) {
 		f, u := linkFixture(t, pwOptions{})
 		sess := liveSession(t, u)
 		p, _ := f.principalOf(t, &sess)
-		out, err := f.complete(t, localClient, f.sessionFlow(t, startLink, p))
+		user, stored, log := storedUser(t, f.mem, u.ID), storedSession(t, f.mem, u.ID, sess.ID), logOf(t, f.mem)
+		cb := f.sessionFlow(t, startLink, p)
+		out, cookie, err := finishPending(t, f.svc, presenting(localClient, p), cb)
+		if err != nil || out.Kind != account.OutcomeLink || out.Redirect != "/settings" || !out.Issued.Token.IsZero() || cookie == nil {
+			t.Fatalf("OIDCFinish = %+v, %v, pending cookie %v; want Link back to /settings with the cookie", out, err, cookie)
+		}
+		if got := storedUser(t, f.mem, u.ID); !reflect.DeepEqual(got, user) {
+			t.Errorf("the callback changed alice to %+v, from %+v", got, user)
+		}
+		if got := sessionsOf(t, f.mem, u.ID); len(got) != 1 || !reflect.DeepEqual(got[0], stored) {
+			t.Errorf("the callback changed alice's sessions to %+v, from %+v", got, stored)
+		}
+		if got := logOf(t, f.mem); len(f.events.all()) != 0 || !reflect.DeepEqual(got, log) {
+			t.Errorf("the callback logged %+v and told %+v, want nothing", got[len(log):], f.events.all())
+		}
+		if n, err := f.mem.UserCount(t.Context()); err != nil || n != 1 {
+			t.Errorf("users = %d, %v; want alice alone", n, err)
+		}
+		if v := pendingView(t, f.svc, presenting(localClient, p), cookie); !v.Fresh || v.CanCreate || v.Issuer != oidcIssuer {
+			t.Errorf("PendingOIDC = %+v, want an identity ready to link", v)
+		}
+		is, _, err := f.svc.LinkPendingOIDC(t.Context(), presenting(localClient, p), p, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
 		if err != nil {
-			t.Fatalf("OIDCFinish = %v", err)
+			t.Fatalf("LinkPendingOIDC = %v", err)
 		}
-		if out.Kind != account.OutcomeLinked || out.Redirect != "/settings" || out.Issued.Session.ID != sess.ID {
-			t.Fatalf("outcome = %+v, want Linked with sess rotated and Redirect /settings", out)
+		if is.Session.ID != sess.ID {
+			t.Errorf("issued session %s, want sess rotated", is.Session.ID)
 		}
-		if got := storedSession(t, f.mem, u.ID, sess.ID); !got.TokenHash.Equal(access.SessionHash(out.Issued.Token.Reveal())) || got.TokenHash.Equal(sess.TokenHash) {
+		if got := storedSession(t, f.mem, u.ID, sess.ID); !got.TokenHash.Equal(access.SessionHash(is.Token.Reveal())) || got.TokenHash.Equal(sess.TokenHash) {
 			t.Error("the stored session does not hold the issued token")
 		}
 		if got := storedUser(t, f.mem, u.ID).OIDC; got != f.rig.identity() {
@@ -570,8 +591,8 @@ func TestOIDCLinkIntent(t *testing.T) {
 		sess := liveSession(t, u)
 		sess.AuthTime = time.Now().Add(-20 * time.Minute)
 		p, _ := f.principalOf(t, &sess)
-		if out, err := f.complete(t, localClient, f.sessionFlow(t, startLink, p)); err != nil || out.Kind != account.OutcomeLinked {
-			t.Errorf("a session signed in 20m ago under RecentAuth 30m = %+v, %v; want Linked", out, err)
+		if _, err := linkOver(t, f.svc, localClient, f.sessionFlow(t, startLink, p)); err != nil {
+			t.Errorf("a link of a session signed in 20m ago under RecentAuth 30m = %v, want linked", err)
 		}
 	})
 	identityX := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "subject-x"}

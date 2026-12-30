@@ -56,7 +56,7 @@ describe("readOIDCReturn", () => {
     ["", { kind: "none" }],
     ["?tab=security", { kind: "none" }],
     ["?oidc=not_linked", { kind: "not_linked" }],
-    ["?a=1&oidc=linked", { kind: "linked" }],
+    ["?a=1&oidc=link", { kind: "link" }],
     ["?oidc=stepped_up&continue=n", { kind: "stepped_up" }],
     ["?oidc=confirmed", { kind: "confirmed" }],
     [
@@ -65,7 +65,7 @@ describe("readOIDCReturn", () => {
     ],
     ["oidc=stepped_up", { kind: "stepped_up" }],
     ["?oidc=signed_in", { kind: "none" }],
-    ["?oidc=linked&oidc=stepped_up", { kind: "none" }],
+    ["?oidc=link&oidc=stepped_up", { kind: "none" }],
     ["?auth_error=auth_oidc_failed", { kind: "error", code: "auth_oidc_failed" }],
     ["?auth_error=auth_oidc_state_lost", { kind: "error", code: "auth_oidc_state_lost" }],
     ["?auth_error=auth_from_the_future", { kind: "error", code: undefined }],

@@ -146,8 +146,8 @@ func (s *Service) passkeyLogin(ctx context.Context, set *wiring.PasskeyOps, c Cl
 
 // PasskeyRegisterBegin starts enrolling a passkey for p's own user at c's
 // page origin, for a full session within RecentAuth: a plain c or p is
-// access.ErrHTTPSRequired, passkeys off ErrPasskeysUnavailable, a dormant
-// user ErrSSOOnly. A user holding a second factor gives proof, spent last
+// access.ErrHTTPSRequired, passkeys off, here or by Rules.MethodUsable,
+// ErrPasskeysUnavailable, a dormant user ErrSSOOnly. A user holding a second factor gives proof, spent last
 // (verifyProof): a full list's *ratelimit.RefusedError and the origin's
 // *access.OriginError answer first and spend nothing, and a passkey proof's
 // ceremony is used once, verified or not. The new ceremony replaces the
@@ -167,6 +167,9 @@ func (s *Service) PasskeyRegisterBegin(ctx context.Context, c Client, p access.P
 	}
 	if modeErr := s.localAllowed(ctx, u); modeErr != nil {
 		return PendingCeremony{}, modeErr
+	}
+	if u, err = read(ctx, s, func(tx Tx) (*access.User, error) { return passkeyHolderIn(ctx, tx, r.Rules, set.ID, u, nil) }); err != nil {
+		return PendingCeremony{}, err
 	}
 	now := s.now()
 	slot, err := s.pending.reserve(purposeAddPasskey, u.ID, now)
@@ -245,7 +248,7 @@ func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal,
 	)
 	err = s.issuingChange(ctx, by(As(p)).within(s.recentAuth, r), sess, false, func(tx Tx, j *journal, code *issuable) error {
 		u, userErr := s.addAuthorityIn(ctx, tx, r, p, entry.proof)
-		if userErr != nil {
+		if u, userErr = passkeyHolderIn(ctx, tx, r.Rules, set.ID, u, userErr); userErr != nil {
 			return userErr
 		}
 		var addErr error

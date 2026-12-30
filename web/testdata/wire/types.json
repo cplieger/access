@@ -72,6 +72,10 @@
               "optional": true
             },
             {
+              "name": "oidc_name",
+              "optional": true
+            },
+            {
               "name": "rights",
               "fields": [
                 {
@@ -446,6 +450,10 @@
           "optional": true
         },
         {
+          "name": "oidc_name",
+          "optional": true
+        },
+        {
           "name": "rights",
           "fields": [
             {
@@ -615,6 +623,10 @@
           "optional": true
         },
         {
+          "name": "oidc_name",
+          "optional": true
+        },
+        {
           "name": "rights",
           "fields": [
             {
@@ -662,6 +674,10 @@
             },
             {
               "name": "display_name",
+              "optional": true
+            },
+            {
+              "name": "oidc_name",
               "optional": true
             },
             {
@@ -981,6 +997,10 @@
             },
             {
               "name": "display_name",
+              "optional": true
+            },
+            {
+              "name": "oidc_name",
               "optional": true
             },
             {
@@ -1391,6 +1411,10 @@
               "optional": true
             },
             {
+              "name": "oidc_name",
+              "optional": true
+            },
+            {
               "name": "rights",
               "fields": [
                 {
@@ -1477,6 +1501,10 @@
         },
         {
           "name": "display_name",
+          "optional": true
+        },
+        {
+          "name": "oidc_name",
           "optional": true
         },
         {
@@ -1723,6 +1751,10 @@
     },
     {
       "name": "display_name",
+      "optional": true
+    },
+    {
+      "name": "oidc_name",
       "optional": true
     },
     {

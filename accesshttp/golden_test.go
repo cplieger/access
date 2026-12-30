@@ -74,14 +74,14 @@ var (
 func goldenAccount() AccountView {
 	u := goldenUser()
 	return AccountView{
-		ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Rights: u.Rights, OIDCLinked: true, Owner: true,
+		ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Rights: u.Rights, OIDCLinked: true, OIDCName: u.OIDCName, Owner: true,
 		CreatedAt: u.CreatedAt, AddressConfirmed: true,
 	}
 }
 
 func goldenUser() UserView {
 	return UserView{
-		ID: 7, Username: "alice@example.com", DisplayName: "Alice", Rights: []RightView{{Name: "read", Counts: true}, {Name: "gone"}}, Self: true, Enabled: true, OIDCLinked: true, Owner: true,
+		ID: 7, Username: "alice@example.com", DisplayName: "Alice", Rights: []RightView{{Name: "read", Counts: true}, {Name: "gone"}}, Self: true, Enabled: true, OIDCLinked: true, OIDCName: "alice@login.example.com", Owner: true,
 		CreatedAt: goldenTime, UpdatedAt: goldenLater, AddressConfirmed: true, KeyLineage: []Number{3, 5}, Methods: &UserMethodsView{
 			Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, WaitingApproval: true,
 			TemporaryPassword: &TemporaryPasswordView{ExpiresAt: goldenLater},

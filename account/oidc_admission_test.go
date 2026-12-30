@@ -325,7 +325,12 @@ func TestSingleUserOIDCIdentity(t *testing.T) {
 				newcomer := other(t, group)
 				*f.rig = *newcomer
 				cb := f.sessionFlow(t, startLink, p)
-				_, err := f.complete(t, localClient, cb)
+				var err error
+				if allowed {
+					_, err = linkOver(t, f.svc, localClient, cb)
+				} else {
+					_, err = f.complete(t, localClient, cb)
+				}
 				got := storedUser(t, f.mem, owner.ID).OIDC
 				switch {
 				case allowed && (err != nil || got != newcomer.identity()):
