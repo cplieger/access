@@ -28,6 +28,7 @@ const ADMISSION_CODES = [
   "person_required",
   "auth_right_required",
   "auth_recent_auth_required",
+  "auth_key_required",
 ];
 // The refusals a stage before a route's handler, or an outage, answers: none proves admission.
 const BEFORE_HANDLER = [
