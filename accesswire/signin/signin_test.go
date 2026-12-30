@@ -357,7 +357,6 @@ func TestFactors(t *testing.T) {
 	if !slices.Contains(r.ForbiddenWords, "notes") || !slices.Contains(r.ForbiddenWords, "Notes") {
 		t.Errorf("a password is held against %q, want the app's name and title among them", r.ForbiddenWords)
 	}
-
 }
 
 // A save is judged by what the one before it left, also in the moment when the app
