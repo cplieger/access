@@ -1374,6 +1374,7 @@ export const AUDIT_KINDS = [
   "authSessionsRevokeOthers.failure",
   "authKeys.failure",
   "authKeyCreate.failure",
+  "authKeySelf.failure",
   "authKeyRename.failure",
   "authKeyRights.failure",
   "authKeyPause.failure",

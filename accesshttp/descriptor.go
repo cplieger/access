@@ -19,6 +19,8 @@ const (
 	ClassPublic     Class = "public"
 	ClassSession    Class = "session"
 	ClassRecentAuth Class = "recent_auth"
+	// ClassKey: an API key alone, whatever it may do.
+	ClassKey Class = "key"
 	// ClassKeyRight: a session, or a key with Right on itself and its user
 	// (account.Service.RequireKeyRight).
 	ClassKeyRight Class = "key_right"
@@ -360,6 +362,7 @@ var specs = []routeSpec{
 	{name: "authSessionsRevokeOthers", method: http.MethodPost, path: "/sessions/revoke-others", doc: "Ends every session of the account but the current one.", success: http.StatusNoContent, class: ClassRecentAuth, op: "RevokeOtherSessions", serve: serveSessionsRevokeOthers, resend: ResendConverging},
 	{name: "authKeys", method: http.MethodGet, path: "/apikeys", doc: "Lists the account's API keys, which a person needs no permission for and an API key needs api_keys for.", success: http.StatusOK, class: ClassKeyRight, right: access.RightAPIKeys, response: typeOf[KeyView](), array: true, op: "APIKeys", serve: serveKeys},
 	{name: "authKeyCreate", method: http.MethodPost, path: "/apikeys", doc: "Creates an API key and answers its secret once.", success: http.StatusCreated, class: ClassRecentOrKeyRight, right: access.RightAPIKeys, request: typeOf[NewKeyRequest](), response: typeOf[KeyCreatedResponse](), setsSession: true, op: "CreateAPIKey", fullSignIn: true, serve: serveKeyCreate, resend: ResendConverging},
+	{name: "authKeySelf", method: http.MethodGet, path: "/apikeys/self", doc: "Answers the API key the request came with: what it may do and when it ends.", success: http.StatusOK, class: ClassKey, response: typeOf[KeyView](), op: "KeySelf", serve: serveKeySelf},
 	{name: "authKeyRename", method: http.MethodPost, path: "/apikeys/{id}/rename", doc: "Renames one of the account's API keys, which a person needs no permission for and an API key needs api_keys for.", success: http.StatusNoContent, class: ClassKeyRight, right: access.RightAPIKeys, pathID: pathInt, request: typeOf[NameRequest](), op: "RenameAPIKey", serve: serveKeyRename, resend: ResendConverging},
 	{name: "authKeyRights", method: http.MethodPost, path: "/apikeys/{id}/rights", doc: "Changes what one of the account's API keys may do, without a new secret.", success: http.StatusNoContent, class: ClassRecentAuth, fullSignIn: true, pathID: pathInt, request: typeOf[KeyRightsRequest](), op: "SetAPIKeyRights", serve: serveKeyRights, resend: ResendConverging},
 	{name: "authKeyPause", method: http.MethodPost, path: "/apikeys/{id}/pause", doc: "Switches one of the account's API keys off, with every key below it, until it is resumed.", success: http.StatusNoContent, class: ClassSession, pathID: pathInt, op: "PauseAPIKey", serve: serveKeyPause, resend: ResendConverging},
@@ -625,6 +628,7 @@ var opAnswers = map[string]answers{
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
 		open(access.CodeForbidden, account.ReasonKeyExpired),
+	"KeySelf": none(access.CodeHTTPSRequired, access.CodeKeyRequired, access.CodeAccountsUnavailable, access.CodeNotFound),
 	"RevokeAPIKey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
@@ -702,6 +706,8 @@ func guardAnswers(c Class, fullSignIn bool) answers {
 		as = append(as, none(access.CodePersonRequired)...)
 	case ClassRecentAuth:
 		as = slices.Concat(as, none(access.CodePersonRequired), recent)
+	case ClassKey:
+		as = append(as, none(access.CodeKeyRequired)...)
 	case ClassKeyRight:
 		as = append(as, none(access.CodePersonRequired, access.CodeRightRequired)...)
 	case ClassRecentOrKeyRight:

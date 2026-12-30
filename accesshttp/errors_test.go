@@ -82,6 +82,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "identity_taken", err: account.ErrOIDCIdentityTaken, code: "auth_identity_taken"},
 		{name: "already_linked", err: account.ErrAlreadyLinked, code: "auth_already_linked"},
 		{name: "tree_changed", err: account.ErrTreeChanged, code: "auth_tree_changed"},
+		{name: "key_required", err: account.ErrKeyRequired, code: "auth_key_required"},
 		{name: "cross_origin", err: errCrossOrigin, code: "auth_cross_origin"},
 		{name: "duplicate_credential", err: account.ErrDuplicateCredential, code: "auth_duplicate_credential"},
 		{name: "unknown_right", err: account.ErrUnknownRight, code: "auth_unknown_right"},
@@ -131,11 +132,10 @@ func TestErrorCodeTable(t *testing.T) {
 			}
 		})
 	}
-	// auth_key_required is the gate's Key class refusal; no auth route is
-	// key-only, so no error classify sees answers it. internal_error answers
-	// an app hook's refusal, which never reaches classify.
+	// internal_error answers an app hook's refusal, which never reaches
+	// classify.
 	for _, c := range access.Codes() {
-		if !reached[c] && c != access.CodeKeyRequired && c != access.CodeInternalError {
+		if !reached[c] && c != access.CodeInternalError {
 			t.Errorf("no row maps to %s", c)
 		}
 	}

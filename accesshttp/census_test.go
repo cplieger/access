@@ -60,6 +60,12 @@ func (p *censusPrincipal) guardAnswer(d *Descriptor) errcode.Code {
 	if p.fault != "" {
 		return p.fault
 	}
+	if d.Class == ClassKey && p.kind == credKey {
+		return ""
+	}
+	if d.Class == ClassKey && p.kind != credNone && p.kind != credStale {
+		return access.CodeKeyRequired
+	}
 	keyClass := d.Class == ClassKeyRight || d.Class == ClassRecentOrKeyRight
 	switch p.kind {
 	case credNone:
@@ -309,7 +315,7 @@ func TestCensusMatrix(t *testing.T) {
 			t.Errorf("%d routes, %d specs", len(routes), len(specs))
 		}
 		for _, rt := range routes {
-			if rt.Handler == nil || !slices.Contains([]Class{ClassPublic, ClassSession, ClassRecentAuth, ClassKeyRight, ClassRecentOrKeyRight}, rt.Class) {
+			if rt.Handler == nil || !slices.Contains([]Class{ClassPublic, ClassSession, ClassRecentAuth, ClassKey, ClassKeyRight, ClassRecentOrKeyRight}, rt.Class) {
 				t.Errorf("%s: handler %v, class %q", rt.Name, rt.Handler != nil, rt.Class)
 			}
 			for _, typ := range []string{typeName(rt.Request), typeName(rt.Response)} {

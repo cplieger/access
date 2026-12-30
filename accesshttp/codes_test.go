@@ -69,6 +69,7 @@ var accountSentinels = []struct {
 	{name: "identity_taken", err: account.ErrOIDCIdentityTaken, code: access.CodeIdentityTaken},
 	{name: "already_linked", err: account.ErrAlreadyLinked, code: access.CodeAlreadyLinked},
 	{name: "tree_changed", err: account.ErrTreeChanged, code: access.CodeTreeChanged},
+	{name: "key_required", err: account.ErrKeyRequired, code: access.CodeKeyRequired},
 	{name: "duplicate_credential", err: account.ErrDuplicateCredential, code: access.CodeDuplicateCredential},
 	{name: "unknown_right", err: account.ErrUnknownRight, code: access.CodeUnknownRight},
 	{name: "passkeys_unavailable", err: account.ErrPasskeysUnavailable, code: access.CodePasskeysUnavailable},
@@ -411,6 +412,9 @@ func bodyLimit(s *routeSpec) int {
 func (c *census) passing(t *testing.T, rt Route) *censusPrincipal {
 	t.Helper()
 	name := "recent_session"
+	if rt.Class == ClassKey {
+		name = "admin_key_read"
+	}
 	p := c.principal(t, name)
 	if want := p.guardAnswer(&rt.Descriptor); want != "" {
 		t.Fatalf("%s's guard refuses %s with %s", rt.Name, name, want)

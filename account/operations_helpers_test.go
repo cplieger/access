@@ -25,6 +25,7 @@ const (
 	classPublic opClass = iota // takes no principal
 	classSession
 	classRecentAuth
+	classKey         // an API key alone, whatever it may do
 	classAdminScope  // key_scope with the right users
 	classOwnKeys     // key_scope with the right api_keys
 	classManageUsers // key_permission with the right users
@@ -135,6 +136,8 @@ func (w *opWorld) actorFor(t *testing.T, class opClass) access.Principal {
 	switch class {
 	case classPublic, classOutOfBand:
 		return access.Principal{}
+	case classKey:
+		return w.keyPrincipal(t, w.root, "read")
 	default:
 		return w.recent(t, w.root)
 	}
@@ -868,6 +871,9 @@ func sessionOperations() []operation {
 		}},
 		{name: "APIKeys", class: classOwnKeys, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.APIKeys(ctx, p); return err }, want: none}
+		}},
+		{name: "KeySelf", class: classKey, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+			return opCall{run: func(ctx context.Context) error { _, err := w.svc.KeySelf(ctx, p); return err }, want: none}
 		}},
 		{name: "RenameAPIKey", class: classOwnKeys, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			k, label := w.storedKey(t, w.owner(t, p), "read"), w.name("renamed ")
