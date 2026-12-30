@@ -12,6 +12,10 @@ Nothing breaks here. The new package `accesswire/signin` is a page "Sign-in" for
 2. **`account.Client.OriginHeader`** is new: the request's own `Origin` header. `accesshttp` sets it. An app that builds an `account.Client` itself sets it too, or its first setup saves no address.
 3. **`accessadmin` has a sixth command,** `set-address`. Set `accessadmin.Config.SetAddress` for it. Without that it answers `no_address_setting`.
 
+## A call of your own can belong to the first setup
+
+Nothing breaks. A row of your httpwire table with `accesswire.SetupAccess()` runs before there is an owner, for whoever has the setup code from the server's log, such as bringing a backup into a new app ([A call of the first setup](accesswire.md#a-call-of-the-first-setup)). Without `accesswire` ask `account.Service.AdmitSetup`.
+
 ## An invited person may choose a passkey alone
 
 1. **Offer it on the page of an invitation:** a password, or a passkey alone where `state().passkeys` is true. `acceptInviteWithPasskey(client, { token })` runs it and answers the session ([Invites](identity.md#invites)). Say before the choice that there is no recovery code, and advise a second passkey. Whoever loses the only one is helped on the server, by a temporary password that also resets the second factor.

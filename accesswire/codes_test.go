@@ -150,7 +150,7 @@ func TestSpecsCoverEveryCode(t *testing.T) {
 	}
 	g := newFixture(t, setup{}).guard
 	every := map[errcode.Code]bool{}
-	for _, a := range everyAccess() {
+	for _, a := range append(everyAccess(), accesswire.SetupAccess()) {
 		for _, c := range g.Codes(a) {
 			every[c] = true
 			if _, ok := specs[c]; !ok {
@@ -166,6 +166,9 @@ func TestSpecsCoverEveryCode(t *testing.T) {
 	}
 	for code, s := range specs {
 		want := access.CodeSpecs()[code]
+		if code == accesswire.CodeSetupRefused { // accesswire's own
+			want.Status, want.NoEffect, want.Remediation = http.StatusForbidden, true, s.Remediation
+		}
 		switch {
 		case s.Status != want.Status || s.Remediation != want.Remediation || s.NoEffect != want.NoEffect && !builtIn[code]:
 			t.Errorf("%s: %+v, want access's %+v", code, s, want)

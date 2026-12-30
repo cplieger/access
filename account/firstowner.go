@@ -110,6 +110,36 @@ func (s *Service) CheckSetupToken(ctx context.Context, c Client, token access.Se
 	return s.checkSetupToken(ctx, c, token, func(peek func(tx Tx) error) error { return s.view(ctx, peek) })
 }
 
+// AdmitSetup admits a call of the app's own that belongs to the first setup,
+// such as bringing a backup in: nil while nobody has set the app up and token is
+// the live setup token, which it does not spend. It asks for the token whatever
+// Rules.SetupTokenRequired says, since such a call may show or replace what
+// others left. Refusals, in order: access.ErrHTTPSRequired; ErrSetupComplete;
+// ErrSetupTokenRequired for none; c's IP attempt limit
+// (*ratelimit.RefusedError), which a wrong token counts against;
+// access.ErrTokenInvalid.
+func (s *Service) AdmitSetup(ctx context.Context, c Client, token access.Secret) error {
+	if _, err := s.beginOver(c.Secure); err != nil {
+		return err
+	}
+	var live bool
+	err := s.view(ctx, func(tx Tx) error {
+		if err := s.requireToSetUp(ctx, tx); err != nil {
+			return err
+		}
+		if token.IsZero() {
+			return refuse(ErrSetupTokenRequired)
+		}
+		var err error
+		live, err = s.CheckSetupTokenTx(ctx, tx, c, token)
+		return err
+	})
+	if err == nil && !live {
+		err = access.ErrTokenInvalid
+	}
+	return err
+}
+
 // CheckSetupTokenTx reports whether token is the live setup token, read in
 // tx (a View, or the caller's own Update), spending nothing. A wrong,
 // expired or empty token answers false and charges c one IP attempt, as

@@ -60,6 +60,7 @@ httpwiretest.AccessMatrix(t, table, accesswiretest.Guard(t, rights), accesswiret
 ## API
 
 - `New` builds a `Guard` from a `Config`. A `Guard` is an `httpwire.Guard`, `ShapeGuard`, `PersonGuard` and `RefusalAuditor`, `MayRead` and `PersonOf` say what a page that stays open may hear of, and `Schemes` answers the table schemes `SchemeSession` and `SchemeKey`.
+- `SetupAccess` and `SetupScheme` make a row that runs in the first setup, for the setup code alone.
 - `Guard.Routes` answers access's own routes as an adapter of your table, and `RouteSpecs` the catalog entries of their codes ([access's own routes](../docs/accesswire.md#accesss-own-routes)).
 - `Specs` is the catalog entry of every code a `Guard` answers, and `Principal` reads the access principal of an admitted request.
 - `accesswiretest` holds `Guard`, `Credentials` and `Expect`.

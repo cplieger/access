@@ -148,6 +148,9 @@ func Credentials(t testing.TB, rights []account.Right) []httpwiretest.Credential
 // decides.
 func Expect(ep *httpwire.Endpoint, c httpwiretest.Credential) errcode.Code {
 	a := ep.Access
+	if policy.IsSetup(a) {
+		return accesswire.CodeSetupRefused // the kit's app is set up
+	}
 	row, ok := policy.RowOf(a)
 	if !ok {
 		return ""
