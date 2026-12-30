@@ -43,6 +43,8 @@ type IssuedTemporaryPassword struct {
 	Dormant bool
 	// PasswordKept is a Dormant issue that kept a password the user holds.
 	PasswordKept bool
+	// KeysEnded is how many API keys of the user it ended.
+	KeysEnded int
 }
 
 // SetTemporaryPassword issues userID a temporary password, returned to show
@@ -164,7 +166,7 @@ func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, r opRules
 	if err := s.clearLocalIn(ctx, tx, target, dormant, iss.opts.ResetSecondFactor); err != nil {
 		return err
 	}
-	if err := s.revokeForIssueIn(ctx, tx, j, target, iss.opts, actor); err != nil || dormant {
+	if err := s.revokeForIssueIn(ctx, tx, j, target, iss, actor); err != nil || dormant {
 		return err
 	}
 	// Judged once everything is cleared, since Rules.MethodUsable may read it.
@@ -205,8 +207,8 @@ func (s *Service) clearLocalIn(ctx context.Context, tx Tx, u *access.User, dorma
 // revokeForIssueIn is an issue's revocations inside tx: the passkeys under
 // ResetSecondFactor, unless KeepKeys the keys and the invites the user or a key
 // issued, then every session, each journalled.
-func (s *Service) revokeForIssueIn(ctx context.Context, tx Tx, j *journal, u *access.User, in TemporaryPasswordOptions, actor EventActor) error {
-	if in.ResetSecondFactor {
+func (s *Service) revokeForIssueIn(ctx context.Context, tx Tx, j *journal, u *access.User, iss *tempIssue, actor EventActor) error {
+	if iss.opts.ResetSecondFactor {
 		ids, err := tx.DeleteUserPasskeys(ctx, u.ID)
 		if err != nil {
 			return err
@@ -216,7 +218,7 @@ func (s *Service) revokeForIssueIn(ctx context.Context, tx Tx, j *journal, u *ac
 			j.add(Event{Kind: EventPasskeyRemoved, At: s.now(), UserID: u.ID, PasskeyID: id, Actor: actor})
 		}
 	}
-	if !in.KeepKeys {
+	if !iss.opts.KeepKeys {
 		withdrawn, err := s.withdrawInvites(ctx, tx, u.ID, actor) // first, while the keys' are there
 		if err != nil {
 			return err
@@ -225,6 +227,7 @@ func (s *Service) revokeForIssueIn(ctx context.Context, tx Tx, j *journal, u *ac
 		if err != nil {
 			return err
 		}
+		iss.out.KeysEnded = len(keys)
 		s.addKeysRevoked(j, u.ID, keys, actor)
 		j.add(withdrawn...)
 	}

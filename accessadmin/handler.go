@@ -174,6 +174,12 @@ func issued(u *access.User, iss *account.IssuedTemporaryPassword, req *request) 
 	default:
 		b.WriteString(" They then choose how they sign in from then on. A second factor they have is asked too: if it is lost, run the command again with --reset-second-factor.")
 	}
+	switch n := iss.KeysEnded; {
+	case n == 1:
+		b.WriteString(" Their API key has ended: the program that used it needs a new one. With --keep-keys it would have stayed.")
+	case n > 1:
+		fmt.Fprintf(&b, " Their %d API keys have ended: the programs that used them need new ones. With --keep-keys they would have stayed.", n)
+	}
 	if !u.Enabled {
 		b.WriteString(" The account is switched off: the password works once somebody who manages users has switched it on.")
 	}
