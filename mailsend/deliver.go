@@ -80,8 +80,9 @@ func (e *Error) Lasting() bool {
 	}
 }
 
-// ofRecipient reports whether e says nothing about the server: a mistyped address.
-func (e *Error) ofRecipient() bool { return e.recipient || e.Reason == ReasonRecipientRefused }
+// OfRecipient reports whether e is about the recipient alone, such as a mistyped address,
+// and says nothing about the server.
+func (e *Error) OfRecipient() bool { return e.recipient || e.Reason == ReasonRecipientRefused }
 
 // greetingWait is how long a server has for its first word. One that waits for TLS
 // says nothing at all.
@@ -335,15 +336,17 @@ func replyError(err error, refused Reason) *Error {
 func recipientError(err error) *Error {
 	e := replyError(err, ReasonRecipientRefused)
 	text := strings.ToLower(e.Said)
+	about := ReasonRecipientRefused
 	switch {
-	case e.Reason == ReasonTryLater:
-		e.recipient = true
-	case e.Reason != ReasonRecipientRefused:
 	case strings.Contains(text, "relay"): // "Relay access denied", "Unable to relay"
-		e.Reason = ReasonRelayRefused
-	case strings.HasPrefix(text, "5.1.7"), strings.HasPrefix(text, "5.1.8"), strings.Contains(text, "sender"): // RFC 3463's codes for a bad sender
-		e.Reason = ReasonSenderRefused
+		about = ReasonRelayRefused
+	case strings.Contains(text, ".1.7 "), strings.Contains(text, ".1.8 "), strings.Contains(text, "sender"): // RFC 3463's codes for a bad sender
+		about = ReasonSenderRefused
 	}
+	if e.Reason == ReasonRecipientRefused {
+		e.Reason = about
+	}
+	e.recipient = about == ReasonRecipientRefused && (e.Reason == about || e.Reason == ReasonTryLater)
 	return e
 }
 

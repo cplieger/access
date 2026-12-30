@@ -123,7 +123,7 @@ The page of a person in your list of people shows `adminUserFactors(id)` (`authA
 - **What it takes** is what the admin ticked. What the person still has stays, and is asked for on the way back, a recovery code too. So tick the code as well when it is lost.
 - **What ends** is every sign-in, every known browser and the password, so whoever has the phone has nothing. API keys and open invitations end too, unless `keep_keys` keeps them.
 - **The way back** is a link by [mail](mail.md) to the confirmed address, good for 24 hours. The answer says `mail` then, and there is nothing to hand over. Without mail, for an address nobody confirmed, or for somebody who is linked to a provider too, the answer has a temporary password.
-- **When the mail never comes,** the list of people says `no_way_in` beside the person, and `link_mail` how the mail is doing. The same button with nothing ticked opens the way once more, and the link from before ends.
+- **When the mail never comes,** the list of people says `no_way_in` beside the person, and `link_mail` how the mail is doing. The same button with nothing ticked opens the way once more, and the link from before ends. When too many mails wait already, the button answers `mail_busy` and takes nothing away.
 
 It takes a recent full sign-in, and refuses whom `GiveTemporaryPassword` refuses. Whoever presses it can get into the account, so say that beside the button. The person hears of it by mail, and the security log has `second_factor_reset` and `passkey_removed` with the admin's name.
 

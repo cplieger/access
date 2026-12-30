@@ -214,7 +214,7 @@ func (s *Service) ticketUserIn(ctx context.Context, tx Tx, r *Rules, entry *pend
 // goes on while the link would be good (linkStands), whatever password is stored.
 func (s *Service) recoveryGoesOnIn(ctx context.Context, tx Tx, r *Rules, t *ticket, u *access.User) error {
 	if t.sentTo != "" {
-		if !linkStands(r, u, t.sentTo, t.generation) {
+		if !linkStands(r, u, t.sentTo, t.sentAt, t.generation) {
 			return refuse(access.ErrTokenInvalid)
 		}
 		return nil

@@ -173,7 +173,6 @@ func (s *Service) setAddressIn(ctx context.Context, tx Tx, j *journal, u *access
 	}
 	if former != address {
 		j.renames(u)
-		u.RecoveryGeneration++ // no link to an address from before works again
 	}
 	now := s.now()
 	u.Username, u.ConfirmedAt, u.UpdatedAt = address, confirmed, now

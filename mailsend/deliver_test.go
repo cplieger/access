@@ -157,6 +157,7 @@ func TestWhyAMailDoesNotGo(t *testing.T) {
 		{name: "the sender, said at the recipient", e: mailsend.None, f: &fakeServer{replies: map[string]string{"RCPT": "553 5.7.1 <notes@example.org>: Sender address rejected: not owned by user notes"}}, want: mailsend.ReasonSenderRefused, reply: 553, lasting: true},
 		{name: "the recipient", e: mailsend.None, f: &fakeServer{replies: map[string]string{"RCPT": "550 5.1.1 <ben@example.org>: Recipient address rejected: User unknown"}}, want: mailsend.ReasonRecipientRefused, reply: 550, lasting: true},
 		{name: "a grey list", e: mailsend.None, f: &fakeServer{replies: map[string]string{"RCPT": "450 4.2.0 Greylisted, try again in 5 minutes"}}, want: mailsend.ReasonTryLater, reply: 450},
+		{name: "a sender nobody knows for now", e: mailsend.None, f: &fakeServer{replies: map[string]string{"RCPT": "450 4.1.8 <notes@example.org>: Sender address rejected: Domain not found"}}, want: mailsend.ReasonTryLater, reply: 450},
 		{name: "a server that closes", e: mailsend.None, f: &fakeServer{replies: map[string]string{"greeting": "421 4.3.2 shutting down"}}, want: mailsend.ReasonTryLater, reply: 421},
 		{name: "the mail itself", e: mailsend.None, f: &fakeServer{replies: map[string]string{"mail": "554 5.7.1 looks like spam"}}, want: mailsend.ReasonFailed, reply: 554, lasting: true},
 	} {
@@ -175,6 +176,9 @@ func TestWhyAMailDoesNotGo(t *testing.T) {
 			e := reasonOf(t, deliver(t, s, letter()))
 			if e.Reason != tc.want || e.Reply != tc.reply || e.Lasting() != tc.lasting {
 				t.Errorf("reason %s, reply %d, lasting %t; want %s, %d, %t (%v)", e.Reason, e.Reply, e.Lasting(), tc.want, tc.reply, tc.lasting, e.Err)
+			}
+			if of := tc.name == "the recipient" || tc.name == "a grey list"; e.OfRecipient() != of {
+				t.Errorf("it is about the recipient alone = %t, want %t", e.OfRecipient(), of)
 			}
 			if tc.reply != 0 && e.Said == "" {
 				t.Error("the server's words are missing")

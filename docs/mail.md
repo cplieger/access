@@ -67,7 +67,7 @@ A link is good for 24 hours and gives one new password. Until then the person ma
 - another link that was used
 - another address, or one that is not confirmed any more
 - an account that is switched off, or that the identity provider takes over
-- mail that is switched off
+- mail that is switched off, for as long as it is
 
 The last step asks all of it again in its own write. A link opened shortly before its 24 hours are over leaves the usual ten minutes for each step.
 

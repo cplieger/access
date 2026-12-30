@@ -462,6 +462,7 @@ func TestALinkEnds(t *testing.T) {
 					t.Fatalf("UpdateUser: %v", err)
 				}
 			}
+			w.pass(time.Minute)
 			w.confirm(t, w.alice)
 		},
 		"address_not_confirmed_now": func(t *testing.T, w *linkWorld) {

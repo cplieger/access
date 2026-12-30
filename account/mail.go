@@ -13,7 +13,9 @@ type Mailer interface {
 	// Hold keeps room for one letter of the kind k, or refuses, so that nothing is
 	// stored that depends on a mail nobody takes. send hands the letter over and returns
 	// at once, before it has gone out; with nil it gives the room back. Its first call
-	// counts alone. A Mailer that has no page for the letter's link answers [ErrNoPage].
+	// counts alone. The letter may be a LetterNoPassword where k is LetterPasswordLink, and
+	// a LetterMore where it is LetterChange. A Mailer that has no page for the letter's link
+	// answers [ErrNoPage].
 	Hold(k LetterKind) (send func(*Letter), err error)
 }
 

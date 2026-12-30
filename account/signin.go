@@ -3,6 +3,7 @@ package account
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
@@ -71,8 +72,9 @@ type ticket struct {
 	given given
 	// sentTo is the address of the link by mail that opened the ticket, empty for
 	// every other: the old password stays in force until the ticket's end, and
-	// the link is asked again there (recoveryGoesOnIn).
+	// the link is asked again there (recoveryGoesOnIn), with sentAt, when it was made.
 	sentTo string
+	sentAt time.Time
 	// staged is the password SetCredentialPassword hashed under
 	// Rules.RequireSecondFactor, which the enrolment finish writes.
 	staged access.Hash

@@ -149,16 +149,20 @@ func (s *Sender) take(k account.LetterKind, l *account.Letter) {
 		return
 	}
 	w := waiting{kind: k, letter: *l}
+	var late error // since Hold
 	s.mu.Lock()
-	closed := s.closed
-	if !closed {
-		w.next = s.pause
+	switch {
+	case s.closed:
+		late = errClosed
+	case s.offLocked():
+		late = ErrOff
+	default:
 		s.waiting = append(s.waiting, w)
 		s.look()
 	}
 	s.mu.Unlock()
-	if closed {
-		s.end(&w, errClosed)
+	if late != nil {
+		s.end(&w, late)
 	}
 }
 
@@ -228,11 +232,6 @@ func (s *Sender) offLocked() bool {
 
 func (s *Sender) forgetLocked() {
 	s.knocked, s.pause = 0, time.Time{}
-	for i := range s.waiting { // those that waited for the pause alone
-		if s.waiting[i].tries == 0 {
-			s.waiting[i].next = time.Time{}
-		}
-	}
 	s.look()
 }
 
@@ -306,7 +305,7 @@ func (s *Sender) due() (w waiting, wait time.Duration, some bool) {
 			first = i
 		}
 	}
-	if wait = time.Until(s.waiting[first].next); wait > 0 {
+	if wait = max(time.Until(s.waiting[first].next), time.Until(s.pause)); wait > 0 {
 		return waiting{}, wait, true
 	}
 	w = s.waiting[first]
@@ -365,8 +364,10 @@ func (s *Sender) try(ctx context.Context, w *waiting) {
 		s.mu.Unlock()
 		return
 	}
-	if !failed.ofRecipient() {
-		s.fail(&server, failed.Reason)
+	if !failed.OfRecipient() {
+		s.mu.Lock()
+		s.failLocked(&server, failed.Reason)
+		s.mu.Unlock()
 	}
 	s.end(w, failed)
 }
@@ -379,10 +380,12 @@ func (s *Sender) took() {
 	s.forgetLocked()
 }
 
-// fail keeps that server takes no mail, for reason.
-func (s *Sender) fail(server *Server, reason Reason) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// failLocked keeps that server takes no mail, for reason. What another server refused
+// counts no more.
+func (s *Sender) failLocked(server *Server, reason Reason) {
+	if !server.signsInAs(&s.against) {
+		s.knocked, s.pause = 0, time.Time{}
+	}
 	if s.failing.Since.IsZero() || !server.same(&s.against) {
 		s.failing.Since = time.Now()
 	}
@@ -392,8 +395,8 @@ func (s *Sender) fail(server *Server, reason Reason) {
 // knock makes every mail wait once server has refused the app's sign-in, and ends them
 // all the third time.
 func (s *Sender) knock(ctx context.Context, w *waiting, server *Server, failed *Error) {
-	s.fail(server, failed.Reason)
 	s.mu.Lock()
+	s.failLocked(server, failed.Reason)
 	s.knocked++
 	s.waiting = append(s.waiting, *w)
 	off := s.knocked > len(knocks)
@@ -402,11 +405,6 @@ func (s *Sender) knock(ctx context.Context, w *waiting, server *Server, failed *
 		ends, s.waiting = s.waiting, nil
 	} else {
 		s.pause = time.Now().Add(knocks[s.knocked-1])
-		for i := range s.waiting {
-			if s.waiting[i].next.Before(s.pause) {
-				s.waiting[i].next = s.pause
-			}
-		}
 	}
 	s.mu.Unlock()
 	detail := "nothing goes out for a while"
@@ -451,6 +449,8 @@ func dropped(err error) string {
 		return "what it holds had ended before a server took it"
 	case errors.Is(err, errClosed):
 		return "the app stopped before it went out"
+	case errors.Is(err, ErrOff):
+		return "the mail server refused the app's sign-in too often"
 	}
 	return ""
 }

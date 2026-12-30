@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 
@@ -120,18 +121,18 @@ func (s *Service) RemoveFactors(ctx context.Context, p access.Principal, userID 
 	return WayBack{Mail: InviteMailWaiting}, nil
 }
 
-// holdBack is holdMail for the link of a way back. In an app that sends no mail send does
-// nothing.
+// holdBack keeps room for the link of a way back, or answers ErrMailBusy. In an app that
+// sends no mail, and without room, send does nothing.
 func (s *Service) holdBack() (send func(*Letter), busy error) {
 	send = func(*Letter) {}
 	if s.mailer == nil {
 		return send, nil
 	}
-	held, err := s.holdMail(LetterPasswordLink)
-	if err == nil {
-		send = held
+	held, err := s.mailer.Hold(LetterPasswordLink)
+	if err != nil {
+		return send, fmt.Errorf("%w: %w", ErrMailBusy, err)
 	}
-	return send, err
+	return held, nil
 }
 
 // reachable reports whether a link for a new password reaches u by mail: a confirmed

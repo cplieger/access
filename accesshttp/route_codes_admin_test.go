@@ -157,6 +157,16 @@ func adminScenarios() map[scenarioKey]scenario {
 		return e.userID(t, "alice@home")
 	}, `{}`)}
 
+	out[scenarioKey{remove, access.CodeMailBusy}] = scenario{opts: mailing(nil), arrange: byRoot(remove, func(t *testing.T, e *env) string {
+		id := bare(t, e)
+		alice := e.user(t, "alice@home")
+		alice.ConfirmedAt = time.Now()
+		if err := e.mem.UpdateUser(t.Context(), alice); err != nil {
+			t.Fatalf("UpdateUser(alice): %v", err)
+		}
+		return id
+	}, `{}`)}
+
 	const unlinkOIDC = "authAdminOIDCUnlink"
 	out[scenarioKey{unlinkOIDC, access.CodeForbidden}] = policy(account.OpUnlinkOIDC, byRoot(unlinkOIDC, aliceID, ""))
 	out[scenarioKey{unlinkOIDC, access.CodeRightRequired}] = byAlice(unlinkOIDC, "")
@@ -216,7 +226,7 @@ func adminScenarios() map[scenarioKey]scenario {
 		}
 		return tok.ID
 	}
-	mails := mailing(make(mailbox, 100))
+	mails := mailing(make(mailbox, 1000))
 	byMail := `{"username":"invitee@home","rights":["read"],"deliver":"mail"}`
 	// fifty is do after root has sent as many invites as one hour allows.
 	fifty := func(then func(t *testing.T, e *env) *http.Request) func(t *testing.T, e *env) *http.Request {

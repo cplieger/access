@@ -693,7 +693,7 @@ var opAnswers = map[string]answers{
 	"GiveTemporaryPassword": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeSSOOnly, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonLinkOnly, account.ReasonNotEnabledUser, account.ReasonOutOfBandOnly, account.ReasonOwnerTarget, account.ReasonRightNotHeld, ReasonNoUsableMethod),
-	"RemoveFactors": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeSSOOnly, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeNotFound).
+	"RemoveFactors": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeSSOOnly, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeNotFound, access.CodeMailBusy).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeInvalidBody, ReasonNoChange).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonNotEnabledUser, account.ReasonOutOfBandOnly, account.ReasonOwnerTarget, account.ReasonRightNotHeld, ReasonNoUsableMethod),

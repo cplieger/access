@@ -502,3 +502,69 @@ func TestARefusedPasswordIsNotTriedOverAndOver(t *testing.T) {
 		}
 	})
 }
+
+// TestAnotherServerBeginsAnew: what one server refused does not count against the next,
+// and a test that passed lets a mail out that had been tried before.
+func TestAnotherServerBeginsAnew(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		o := open(t)
+		o.password = "old"
+		next := why(mailsend.ReasonSignInRefused)
+		o.answer = func(string, int) error { return next }
+		send := func(to string) {
+			t.Helper()
+			if err := o.send(account.Letter{Kind: account.LetterAddressCode, To: to, Until: time.Now().Add(24 * time.Hour)}); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+		}
+		send("ben@example.org")
+		time.Sleep(6 * time.Minute) // the second refusal, and thirty minutes of rest
+		synctest.Wait()
+		o.locked(func() { o.password = "new" })
+		time.Sleep(30 * time.Minute) // the first of the new password
+		synctest.Wait()
+		if n := o.tried("ben@example.org"); n != 3 || o.Off() {
+			t.Fatalf("%d tries, off %t; want three and on, since the last was the first of another password", n, o.Off())
+		}
+		o.locked(func() { next = why(mailsend.ReasonUnreachable) })
+		time.Sleep(4*time.Minute + 30*time.Second) // a try of its own, and a minute to wait
+		synctest.Wait()
+		o.locked(func() { next = why(mailsend.ReasonSignInRefused) })
+		time.Sleep(time.Minute) // refused again: thirty minutes
+		synctest.Wait()
+		o.locked(func() { next = nil })
+		time.Sleep(time.Minute)
+		o.Passed(o.server())
+		synctest.Wait()
+		if got := o.went(); len(got) != 1 {
+			t.Errorf("after a test that passed %q went out, want the one that waited", got)
+		}
+	})
+}
+
+// TestALetterHeldAsSendingStops goes nowhere, and whoever sent it hears so.
+func TestALetterHeldAsSendingStops(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		o := open(t)
+		o.answer = func(string, int) error { return why(mailsend.ReasonSignInRefused) }
+		late, err := o.Hold(account.LetterChange)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := o.send(account.Letter{Kind: account.LetterChange, To: "ben@example.org"}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if !o.Off() {
+			t.Fatal("three refusals leave it on")
+		}
+		var end error
+		late(&account.Letter{Kind: account.LetterChange, To: "carol@example.org", Done: func(err error) { end = err }})
+		synctest.Wait()
+		if !errors.Is(end, mailsend.ErrOff) || o.tried("carol@example.org") != 0 {
+			t.Errorf("it ended with %v after %d tries, want ErrOff and none", end, o.tried("carol@example.org"))
+		}
+	})
+}

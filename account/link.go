@@ -180,7 +180,7 @@ func storeLinkIn(ctx context.Context, tx Tx, u *access.User, now time.Time) (acc
 // linkHelps reports whether u, read through tx, gets a mail about their password: a
 // confirmed address, and a sign-in of their own here with something in it.
 func linkHelps(ctx context.Context, tx Tx, r *Rules, u *access.User) (bool, error) {
-	if !linkStands(r, u, u.Username, u.RecoveryGeneration) {
+	if !linkStands(r, u, u.Username, u.ConfirmedAt, u.RecoveryGeneration) {
 		return false, nil
 	}
 	if own, err := signsInHere(ctx, tx, u); err != nil || !own || !u.PasswordHash.IsZero() {
@@ -201,10 +201,11 @@ func signsInHere(ctx context.Context, tx Tx, u *access.User) (bool, error) {
 	return !managed, err
 }
 
-// linkStands reports whether a link for u that went to sentTo under generation is good
-// now, by the rules and the account of this moment.
-func linkStands(r *Rules, u *access.User, sentTo string, generation uint64) bool {
-	return mailOn(r) && u.Enabled && !u.WaitingApproval && !u.ConfirmedAt.IsZero() && u.Username == sentTo && u.RecoveryGeneration == generation
+// linkStands reports whether a link for u that went to sentTo at sentAt under generation
+// is good now, by the rules and the account of this moment. An address confirmed since,
+// also the same one after another, ends it.
+func linkStands(r *Rules, u *access.User, sentTo string, sentAt time.Time, generation uint64) bool {
+	return mailOn(r) && u.Enabled && !u.WaitingApproval && !u.ConfirmedAt.IsZero() && !sentAt.Before(u.ConfirmedAt) && u.Username == sentTo && u.RecoveryGeneration == generation
 }
 
 // OpenLink is the first step of a new password by link, with secret from the mail: a
@@ -218,15 +219,21 @@ func (s *Service) OpenLink(ctx context.Context, c Client, secret access.Secret) 
 		return LoginResult{}, err
 	}
 	hash := access.NewHash(access.HexSHA256(secret.Reveal()))
-	var binding ratelimit.Binding
+	var (
+		binding ratelimit.Binding
+		sentAt  time.Time
+	)
 	return s.signIn(ctx, r, c, &sessionOp{
 		method:         access.MethodPassword,
 		credentialOnly: true,
 		gate:           admission{limit: func() (*ratelimit.Reservation, error) { return s.linkAttempt(ctx, c, hash) }},
 		prepare:        func(res *ratelimit.Reservation) error { binding = res.Binding(); return nil },
-		in:             func(tx Tx) (*access.User, error) { return s.linkedUserIn(ctx, tx, &r.Rules, hash) },
+		in: func(tx Tx) (u *access.User, err error) {
+			u, sentAt, err = s.linkedUserIn(ctx, tx, &r.Rules, hash)
+			return u, err
+		},
 		pend: func(tx Tx, _ *journal, u *access.User, _ error) (*pending, error, error) {
-			return s.pendLink(ctx, tx, r, pageOrigin(c), binding, u)
+			return s.pendLink(ctx, tx, r, pageOrigin(c), binding, u, sentAt)
 		},
 	})
 }
@@ -253,31 +260,33 @@ func (s *Service) linkAttempt(ctx context.Context, c Client, hash access.Hash) (
 	return s.limiter.Attempt(a)
 }
 
-// linkedUserIn is the account of the link stored under hash, while it is good.
-func (s *Service) linkedUserIn(ctx context.Context, tx Tx, r *Rules, hash access.Hash) (*access.User, error) {
+// linkedUserIn is the account of the link stored under hash, while it is good, and when
+// it was made.
+func (s *Service) linkedUserIn(ctx context.Context, tx Tx, r *Rules, hash access.Hash) (u *access.User, sentAt time.Time, err error) {
 	rec, found, err := tx.OneTimeTokenByHash(ctx, hash)
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
 	}
 	if !found || rec.Purpose != access.PurposePasswordLink || !rec.ExpiresAt.After(s.now()) {
-		return nil, refuse(access.ErrTokenInvalid)
+		return nil, time.Time{}, refuse(access.ErrTokenInvalid)
 	}
-	u, found, err := tx.UserByID(ctx, rec.UserID)
+	u, found, err = tx.UserByID(ctx, rec.UserID)
 	switch {
 	case err != nil:
-		return nil, err
-	case !found || !linkStands(r, u, rec.Username, rec.Generation):
-		return nil, refuse(access.ErrTokenInvalid)
+		return nil, time.Time{}, err
+	case !found || !linkStands(r, u, rec.Username, rec.CreatedAt, rec.Generation):
+		return nil, time.Time{}, refuse(access.ErrTokenInvalid)
 	}
 	own, err := signsInHere(ctx, tx, u)
 	if err == nil && !own {
 		err = refuse(access.ErrTokenInvalid)
 	}
-	return u, err
+	return u, rec.CreatedAt, err
 }
 
-// pendLink is the step u's link opens at page, or why it cannot go on in this browser.
-func (s *Service) pendLink(ctx context.Context, tx Tx, r opRules, page access.Origin, b ratelimit.Binding, u *access.User) (entry *pending, refused, err error) {
+// pendLink is the step u's link, made at sentAt, opens at page, or why it cannot go on in
+// this browser.
+func (s *Service) pendLink(ctx context.Context, tx Tx, r opRules, page access.Origin, b ratelimit.Binding, u *access.User, sentAt time.Time) (entry *pending, refused, err error) {
 	next, err := s.temporaryNext(ctx, tx, r, u, page)
 	if err != nil {
 		return nil, nil, err
@@ -292,7 +301,7 @@ func (s *Service) pendLink(ctx context.Context, tx Tx, r opRules, page access.Or
 			return nil, ErrNoUsableMethod, endErr
 		}
 	}
-	t := ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), sentTo: u.Username, generation: u.RecoveryGeneration, binding: b, page: page}
+	t := ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), sentTo: u.Username, sentAt: sentAt, generation: u.RecoveryGeneration, binding: b, page: page}
 	if t.stakes, err = s.stakesIn(ctx, tx, &t, next, u); err != nil {
 		return nil, nil, err
 	}
