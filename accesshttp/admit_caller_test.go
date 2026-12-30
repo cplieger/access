@@ -2,6 +2,7 @@ package accesshttp
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -336,5 +337,40 @@ func TestAnsweringNamesTheAccount(t *testing.T) {
 		if got := w.Result().Header.Get("Account-Hint"); got != last {
 			t.Errorf("%s: the answer's header names %q, want %q", tc.name, got, last)
 		}
+	}
+}
+
+// TestAHooksWordsStayOutOfTheLog: a hook may put anything into its reason. The app's
+// Audit hears it, and the log has the code of the refusal. A hook that ends with the
+// request refuses nobody.
+func TestAHooksWordsStayOutOfTheLog(t *testing.T) {
+	const said = "hunter2"
+	var next error
+	hook := &callerHook{refuse: func(string, access.Principal) error { return next }}
+	e := newEnv(t, envOptions{handler: func(c *Config) {
+		c.AdmitCaller, c.AdmitCallerCodes = hook.admit, []errcode.Code{codeMismatch}
+	}})
+	e.createUser(t, "alice@home", userRights)
+	rt := e.route(t, "authMe")
+	next = &access.Error{Code: codeMismatch, Status: http.StatusConflict, Reason: said}
+	if w := do(rt, request(rt, "", e.sessionCookie(t, "alice@home"))); w.Code != http.StatusConflict {
+		t.Fatalf("status %d, want the hook's 409", w.Code)
+	}
+	lines, events := e.logs.Records("auth.request."), e.audits.all()
+	if len(lines) != 1 || len(events) != 1 || events[0].Reason != said {
+		t.Fatalf("lines %v and events %+v, want one of each, the event with the hook's reason", lines, events)
+	}
+	lines[0].Attrs(func(a slog.Attr) bool {
+		if a.Key == "reason" && a.Value.String() != string(codeMismatch) || strings.Contains(a.Value.String(), said) {
+			t.Errorf("%s = %q, want the code and not the hook's words", a.Key, a.Value)
+		}
+		return true
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	next = ctx.Err()
+	do(rt, request(rt, "", e.sessionCookie(t, "alice@home")).WithContext(ctx))
+	if broken, gone := e.logs.CountMsg("access.hook.code_unknown"), len(e.audits.all()); broken != 0 || gone != 1 {
+		t.Errorf("%d errors of the hook and %d events in all, want none and the one from before", broken, gone)
 	}
 }
