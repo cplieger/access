@@ -127,15 +127,26 @@ func endGrantsIn(ctx context.Context, tx Tx, u *access.User) error {
 }
 
 // spendTicketIn is a temporary-password ticket's finish, inside the Update
-// that signs u in: it stores u with its RecoveryGeneration raised, so no
-// copy of the ticket finishes again. Nothing for any other ticket.
-func (s *Service) spendTicketIn(ctx context.Context, tx Tx, entry *pending, u *access.User) error {
+// that writes u's new credential: it stores u with its RecoveryGeneration
+// raised, so no copy of the ticket finishes again, and ends every session u
+// has. The issue ended those before it; a passkey or single sign-on may have
+// made one since. Nothing for any other ticket.
+func (s *Service) spendTicketIn(ctx context.Context, tx Tx, j *journal, entry *pending, u *access.User, actor EventActor) error {
 	if entry.ticket.temporary.IsZero() {
 		return nil
 	}
 	endRecoveries(u)
 	u.UpdatedAt = s.now()
-	return tx.UpdateUser(ctx, u)
+	if err := tx.UpdateUser(ctx, u); err != nil {
+		return err
+	}
+	ended, err := tx.DeleteUserSessions(ctx, u.ID, "")
+	if err != nil {
+		return err
+	}
+	slices.Sort(ended)
+	s.addRevoked(j, u.ID, ended, actor)
+	return nil
 }
 
 // awaits reports whether entry is a live ticket whose next step is next,

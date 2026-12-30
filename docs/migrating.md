@@ -4,6 +4,10 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## A used temporary password ends the sessions since its issue
+
+Setting the new credential with a temporary password now ends every session of the account. The issue already ended those before it, and a passkey or single sign-on can have made one since. Your app changes nothing. The security log has a `user_sessions_revoked` for them, by the person, before the entry of the new credential.
+
 ## The security log says who it was
 
 1. **Show the names in your security log.** `username` in each entry and in its `actor` is what they were called when the change was made, also for somebody who was renamed or deleted since ([Reading the log](security-log.md#reading-the-log)). In Go they are `LogEntry.Username` and `LogEntry.ActorUsername`. If your page looks the numbers up in the list of users, drop that. An entry about nobody has no name.
