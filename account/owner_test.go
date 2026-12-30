@@ -124,6 +124,24 @@ func TestSetupMarksOwner(t *testing.T) {
 	}
 }
 
+// The standard's rule 1.4: an owner is made under the rules of that moment. While
+// the write waits, a save turns the second factor on, and that save saw no owner
+// in somebody whose password is all they have.
+func TestSetOwnerWhileTheSecondFactorIsTurnedOn(t *testing.T) {
+	t.Parallel()
+	fs := newFaultStore()
+	f := newSF(t, secondFactorRule(false), pwOptions{options: options{store: fs}})
+	storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP)
+	kim := storeHolding(t, f, "kim@home", false, access.MethodPassword)
+	err := heldWrite(t, fs, func(ctx context.Context) error {
+		_, err := f.svc.SetOwner(ctx, account.OutOfBand("socket"), kim.u.ID, true)
+		return err
+	}, func() { f.set(secondFactorRule(true)) })
+	if reason(err) != account.ReasonOwnerNeedsBreakGlass || stored(t, f.fixture, kim.u.ID).Owner {
+		t.Errorf("SetOwner with the second factor turned on while it waited = %v, want owner_needs_break_glass and no owner", err)
+	}
+}
+
 // TestSetOwner: SetOwner under OpSetOwner for an owner
 // principal or OutOfBand; an owner needs an enabled admin holding the
 // break-glass path, a passkey not counting; the last enabled owner stays

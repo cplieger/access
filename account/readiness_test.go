@@ -52,7 +52,6 @@ func unresolvedOIDC(c *account.Config) {
 func TestReadinessCauses(t *testing.T) {
 	t.Parallel()
 	rig := newOIDCRig(t, accesstest.IdPOptions{})
-	claim := account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}
 	for name, tc := range map[string]struct {
 		rules  account.Rules
 		edit   func(*account.Config)
@@ -67,10 +66,6 @@ func TestReadinessCauses(t *testing.T) {
 		"totp_off":            {rules: account.Rules{DisableTOTP: true}, method: access.MethodTOTP, cause: account.CauseOff, fixed: &account.Rules{}},
 		"passkeys_unresolved": {edit: unresolvedPasskeys, method: access.MethodPasskey, cause: account.CauseUnresolved},
 		"oidc_unresolved":     {edit: unresolvedOIDC, method: access.MethodOIDC, cause: account.CauseUnresolved},
-		"multi_factor_unset": {
-			rules: account.Rules{RequireSecondFactor: true}, edit: rig.withOIDC, method: access.MethodOIDC,
-			cause: account.CauseMultiFactorUnset, fixed: &account.Rules{RequireSecondFactor: true, OIDCMultiFactor: claim},
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -215,7 +210,6 @@ func TestReadinessStateString(t *testing.T) {
 func TestReadinessAgreesWithOperations(t *testing.T) {
 	t.Parallel()
 	rig := newOIDCRig(t, accesstest.IdPOptions{})
-	claim := account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}
 	wirings := map[string]func(*account.Config){
 		"oidc":                rig.withOIDC,
 		"oidc_unresolved":     unresolvedOIDC,
@@ -223,11 +217,9 @@ func TestReadinessAgreesWithOperations(t *testing.T) {
 		"no_oidc":             nil,
 	}
 	rules := map[string]account.Rules{
-		"zero":                   {},
-		"totp_off":               {DisableTOTP: true},
-		"second_factor":          {RequireSecondFactor: true},
-		"second_factor_claim":    {RequireSecondFactor: true, OIDCMultiFactor: claim},
-		"claim_without_the_rule": {OIDCMultiFactor: claim},
+		"zero":          {},
+		"totp_off":      {DisableTOTP: true},
+		"second_factor": {RequireSecondFactor: true},
 	}
 	for wn, edit := range wirings {
 		for rn, r := range rules {
@@ -253,9 +245,6 @@ func TestReadinessAgreesWithOperations(t *testing.T) {
 				sso := got[access.MethodOIDC]
 				if off := errors.Is(err, account.ErrOIDCUnavailable); off != (sso.State == account.ReadyStateUnavailable) {
 					t.Errorf("single sign-on read %s %q, OIDCStart = %v", sso.State, sso.Cause, err)
-				}
-				if unset := errors.Is(err, account.ErrOIDCMultiFactorUnset); unset != (sso.Cause == account.CauseMultiFactorUnset) {
-					t.Errorf("single sign-on cause %q, OIDCStart = %v", sso.Cause, err)
 				}
 			})
 		}

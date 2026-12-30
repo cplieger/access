@@ -1,6 +1,7 @@
 package account_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -432,4 +433,28 @@ func providerError(code string) func(error) bool {
 // tokenHashOf is the hash a one-time token's plaintext is stored under.
 func tokenHashOf(token access.Secret) access.Hash {
 	return access.NewHash(access.HexSHA256(token.Reveal()))
+}
+
+// claimIdP is an IdP whose tokens carry claim written as raw JSON, none
+// when raw is empty.
+func claimIdP(claim, raw string) accesstest.IdPOptions {
+	if raw == "" {
+		return accesstest.IdPOptions{}
+	}
+	return accesstest.IdPOptions{Claims: map[string]any{claim: json.RawMessage(raw)}}
+}
+
+// rigWith is a rig for o whose IdP signs in subject.
+func rigWith(t testing.TB, subject string, o accesstest.IdPOptions) *oidcRig {
+	t.Helper()
+	o.Subject = &subject
+	return newOIDCRig(t, o)
+}
+
+// pendingWith is the fresh pending cookie s sets for id carrying claims,
+// from a browser holding presented's session (zero: none), offering a
+// creation.
+func pendingWith(t testing.TB, s *account.Service, id access.OIDCIdentity, claims map[string][]string, presented access.Principal) *http.Cookie {
+	t.Helper()
+	return account.PendingCookie(t, s, account.PendingState{Identity: id, Fresh: true, Offer: true, Claims: claims, Session: presented.SessionTokenHash()})
 }
