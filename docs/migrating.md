@@ -14,6 +14,12 @@ Nothing breaks. `restored` of `state()` is true while the accounts come from a b
 2. **In the list of people offer the temporary password for a linked person too,** except where `local_methods_dormant` is true. It is refused there alone now. For somebody who is managed at the provider it opens a local sign-in: say beside the button that the admin could use it themselves where the person has no second factor in the app, and that switching the person off at the provider no longer keeps them out.
 3. **An account that had a password or a passkey before the link changes nothing.**
 
+## A page that can be seen keeps its person signed in
+
+1. **Mount `authSessionPresent`** (`auth.session.present` in an httpwire table, where it has to stand in `Mount` or `Skip`). The browser client reports a visible page from its next `me()` on ([A page in front keeps its person signed in](configuration.md#a-page-in-front-keeps-its-person-signed-in)).
+2. **Take out your own timer** that reported an open page with `KeepAlive`. Keep the calls for a film or a task.
+3. **Say beside the tick "This is a trusted device"** that a page left open in front stays signed in on any device.
+
 ## The app asks for no second factor of people who come through single sign-on
 
 The provider takes the place of the app's own sign-in, its second factor included. The app no longer asks for proof of it ([The provider's second factor](identity.md#the-providers-second-factor)). Until now single sign-on stayed off under `Rules.RequireSecondFactor` until you named a claim for that proof.
