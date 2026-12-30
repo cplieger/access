@@ -12,6 +12,7 @@ import (
 // by itself.
 type ActivityBy string
 
+// The answers to who made an entry.
 const (
 	BySelf   ActivityBy = "self"
 	ByKey    ActivityBy = "key"    // an API key of theirs
@@ -28,8 +29,10 @@ type Activity struct {
 }
 
 // FailedTries is how many tries with one method failed in a row from browsers
-// the account does not know. No entry of the log holds them, and a completed
-// sign-in from such a browser ends the count.
+// the account does not know, at least: a try that the rate limit answered in the
+// password's place is not counted. No entry of the log holds them. A right
+// secret of that method from such a browser ends the count, also when its
+// sign-in goes no further. A locked method can stand at 0.
 type FailedTries struct {
 	Method access.Method
 	Count  int
@@ -53,7 +56,8 @@ type ActivityFilter struct {
 // Activity returns the entries of the security log about p's own account that
 // match f, in SecurityLog's order and page sizes, and the tries that failed. p
 // must be a full session (ErrSessionRequired); it needs no right. What p did to
-// others is not in it. An invalid f is a *LogFilterError.
+// others is not in it, and neither is an entry of the app's (AppendLog), which is
+// about nobody's account. An invalid f is a *LogFilterError.
 func (s *Service) Activity(ctx context.Context, p access.Principal, f ActivityFilter) (ActivityPage, error) {
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return ActivityPage{}, err
@@ -79,7 +83,9 @@ func (s *Service) Activity(ctx context.Context, p access.Principal, f ActivityFi
 	})
 }
 
-// activityOf is e as the user whose ID is userID may read it.
+// activityOf is e as the user whose ID is userID may read it. An actor with
+// their ID and neither session nor key is whoever showed a password or a
+// temporary password of theirs, so it is not said to be them.
 func activityOf(e *LogEntry, userID int64) Activity {
 	a := Activity{LogEntry: *e}
 	switch actor := e.Event.Actor; {
@@ -87,10 +93,18 @@ func activityOf(e *LogEntry, userID int64) Activity {
 		a.By = ByServer
 	case actor.UserID == userID && actor.KeyID != 0:
 		a.By = ByKey
-	case actor.UserID == userID:
+	case actor.UserID == userID && actor.SessionID != "":
 		a.By = BySelf
-	case actor != (EventActor{}):
+	case actor != (EventActor{}) && actor.UserID != userID:
 		a.By = ByAdmin
+	}
+	if e.Event.Kind == EventUserCreated {
+		a.Event.KeyID = 0 // the key that issued the invite, which is somebody else's
+	}
+	if e.Event.Kind == EventSessionRevoked && e.Detail == LogDetailSignedInAgain {
+		// Whoever signed in on that browser next, perhaps somebody else. Their own
+		// signed_in entry says from where.
+		a.IP, a.ActorLabel, a.ActorUserAgent = netip.Addr{}, "", ""
 	}
 	if a.By == ByAdmin || a.By == ByServer {
 		a.Event.Actor, a.IP, a.Detail = EventActor{}, netip.Addr{}, ""

@@ -100,7 +100,9 @@ const (
 	EventAccountsReset EventKind = "accounts_reset"
 )
 
-// Audience is who reads an EventKind's log entries.
+// Audience is who a live event of an EventKind may be sent to. In the log an
+// admin reads every entry (SecurityLog), and a person every entry about their own
+// account (Activity).
 type Audience string
 
 // The audiences.
@@ -109,7 +111,7 @@ const (
 	AudienceOwn      Audience = "own"
 )
 
-// EventAudience is who reads k's log entries: AudienceAccounts for a change
+// EventAudience is who k's events may be sent to: AudienceAccounts for a change
 // an admin or the host made to an account, a mode or a token, a lock and a
 // refused step included; AudienceOwn for the subject's own sign-ins,
 // step-ups and credential, key and session changes, which that user reads

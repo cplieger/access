@@ -78,13 +78,14 @@ func TestActivityTellsOnesOwnAndNoMore(t *testing.T) {
 		by    account.ActivityBy
 		told  bool // the actor's address, label, agent, key and words
 	}{
-		"oneself":            {func(w *ownLogWorld) account.EventActor { return account.EventActor{UserID: w.alice.ID, SessionID: "s"} }, account.BySelf, true},
-		"a_key_of_ones_own":  {func(w *ownLogWorld) account.EventActor { return account.EventActor{UserID: w.alice.ID, KeyID: 4} }, account.ByKey, true},
-		"nobody_signed_in":   {func(*ownLogWorld) account.EventActor { return account.EventActor{} }, "", true},
-		"an_admin":           {func(w *ownLogWorld) account.EventActor { return account.EventActor{UserID: w.root.ID, SessionID: "s"} }, account.ByAdmin, false},
-		"somebody_elses_key": {func(w *ownLogWorld) account.EventActor { return account.EventActor{UserID: w.root.ID, KeyID: 4} }, account.ByAdmin, false},
-		"a_key_of_nobody":    {func(*ownLogWorld) account.EventActor { return account.EventActor{KeyID: 4} }, account.ByAdmin, false},
-		"the_server":         {func(*ownLogWorld) account.EventActor { return account.EventActor{OutOfBand: "cli"} }, account.ByServer, false},
+		"oneself":                {func(w *ownLogWorld) account.EventActor { return account.EventActor{UserID: w.alice.ID, SessionID: "s"} }, account.BySelf, true},
+		"a_key_of_ones_own":      {func(w *ownLogWorld) account.EventActor { return account.EventActor{UserID: w.alice.ID, KeyID: 4} }, account.ByKey, true},
+		"a_password_of_ones_own": {func(w *ownLogWorld) account.EventActor { return account.EventActor{UserID: w.alice.ID} }, "", true},
+		"nobody_signed_in":       {func(*ownLogWorld) account.EventActor { return account.EventActor{} }, "", true},
+		"an_admin":               {func(w *ownLogWorld) account.EventActor { return account.EventActor{UserID: w.root.ID, SessionID: "s"} }, account.ByAdmin, false},
+		"somebody_elses_key":     {func(w *ownLogWorld) account.EventActor { return account.EventActor{UserID: w.root.ID, KeyID: 4} }, account.ByAdmin, false},
+		"a_key_of_nobody":        {func(*ownLogWorld) account.EventActor { return account.EventActor{KeyID: 4} }, account.ByAdmin, false},
+		"the_server":             {func(*ownLogWorld) account.EventActor { return account.EventActor{OutOfBand: "cli"} }, account.ByServer, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -112,12 +113,78 @@ func TestActivityTellsOnesOwnAndNoMore(t *testing.T) {
 	}
 }
 
+// A temporary password that somebody else read first: what they made of it stands
+// there without saying that it was the person.
+func TestActivityOfAStolenTemporaryPassword(t *testing.T) {
+	t.Parallel()
+	f := newSF(t, account.Rules{}, pwOptions{})
+	mustOwner(t, f.mem, "root@home")
+	alice := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
+	temporary := issueTemp(t, f, account.OutOfBand("cli"), alice)
+	thief := clientAt(66)
+	out, err := f.step1(t.Context(), thief, "alice@home", temporary)
+	ticket := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
+	if _, err := f.svc.SetCredentialPassword(t.Context(), thief, ticket, access.NewSecret(chosenPassword)); err != nil {
+		t.Fatalf("SetCredentialPassword = %v", err)
+	}
+	page, err := f.svc.Activity(t.Context(), f.sessionPrincipal(t, storedUser(t, f.mem, alice.ID), time.Now()), account.ActivityFilter{})
+	if err != nil {
+		t.Fatalf("Activity = %v", err)
+	}
+	by := map[account.EventKind]account.Activity{}
+	for i := range page.Entries {
+		by[page.Entries[i].Event.Kind] = page.Entries[i]
+	}
+	if e, ok := by[account.EventTemporaryPasswordSet]; !ok || e.By != account.ByServer {
+		t.Errorf("temporary_password_set = %+v, %t; want it by the server", e, ok)
+	}
+	for _, kind := range []account.EventKind{account.EventTemporaryPasswordUsed, account.EventPasswordSet} {
+		if e, ok := by[kind]; !ok || e.By != "" || e.IP != thief.IP() {
+			t.Errorf("%s = %+v, %t; want it by nobody signed in, with the address it came from", kind, e, ok)
+		}
+	}
+}
+
+// Somebody else signs in on the browser alice was signed in on: she reads that
+// her sign-in ended there, and nothing of them.
+func TestActivityWhenSomebodyElseSignsInHere(t *testing.T) {
+	t.Parallel()
+	w := newOwnLogWorld(t)
+	passwordUser(t, w.p.mem, w.p.hasher, "carol@home", goodPassword)
+	in, err := w.p.login(t.Context(), clientAt(1), "alice@home", goodPassword)
+	if err != nil {
+		t.Fatalf("alice's sign-in = %v", err)
+	}
+	c := clientAt(2)
+	c.UserAgent, c.Presented = "carol's browser", in.Session.TokenHash
+	if _, err := w.p.login(t.Context(), c, "carol@home", goodPassword); err != nil {
+		t.Fatalf("carol's sign-in = %v", err)
+	}
+	page := w.read(account.ActivityFilter{Kinds: []account.EventKind{account.EventSessionRevoked}})
+	if len(page.Entries) != 1 {
+		t.Fatalf("session_revoked = %+v, want one", page.Entries)
+	}
+	if e := page.Entries[0]; e.By != "" || e.Detail != account.LogDetailSignedInAgain || e.IP.IsValid() || e.ActorUserAgent != "" {
+		t.Errorf("the entry = %+v, want no address and no browser of carol's", e)
+	}
+}
+
+// Somebody who came by an invite that a key issued is not told which key.
+func TestActivityHidesTheInvitingKey(t *testing.T) {
+	t.Parallel()
+	w := newOwnLogWorld(t)
+	w.entry(w.alice, account.EventUserCreated, account.EventActor{})
+	if e := w.read(account.ActivityFilter{}).Entries[0]; e.Event.KeyID != 0 {
+		t.Errorf("KeyID = %d, want none", e.Event.KeyID)
+	}
+}
+
 func TestActivityPagesThroughOnesOwn(t *testing.T) {
 	t.Parallel()
 	w := newOwnLogWorld(t)
 	var own []uint64
 	for range 6 { // each beside an entry about bob, and one that alice made about him
-		own = append(own, w.entry(w.alice, account.EventPasswordChanged, account.EventActor{UserID: w.alice.ID}))
+		own = append(own, w.entry(w.alice, account.EventPasswordChanged, account.EventActor{UserID: w.alice.ID, SessionID: "s"}))
 		w.entry(w.bob, account.EventPasswordChanged, account.EventActor{UserID: w.bob.ID})
 		w.entry(w.bob, account.EventRightsChanged, account.EventActor{UserID: w.alice.ID})
 	}

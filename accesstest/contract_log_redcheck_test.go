@@ -141,6 +141,7 @@ var logClauseVariants = map[string][]string{
 	"seq_rolled_back":         {"log-append-survives-rollback"},
 	"seq_re_run":              {"log-re-run-keeps-earlier-appends"},
 	"list_range":              {"log-list-includes-after", "log-list-always-descending"},
+	"list_own":                {"log-list-ignores-user"},
 	"list_copies":             {"log-aliases-session-ids", "log-drops-method"},
 	"prune_class":             {"log-prune-ignores-class"},
 	"prune_keep":              {"log-keep-removes-newest"},

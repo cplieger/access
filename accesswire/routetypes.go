@@ -70,6 +70,13 @@ type (
 	readinessQuery struct {
 		Mode account.SSOModeName `json:"mode"`
 	}
+	activityQuery struct {
+		Kind    eventKinds        `json:"kind,omitempty"`
+		Sort    logOrder          `json:"sort,omitempty"`
+		SeqFrom accesshttp.Number `json:"seq_from,omitempty"`
+		SeqTo   accesshttp.Number `json:"seq_to,omitempty"`
+		Limit   pageLimit         `json:"limit,omitempty"`
+	}
 	securityLogQuery struct {
 		Kind     eventKinds        `json:"kind,omitempty"`
 		Sort     logOrder          `json:"sort,omitempty"`
@@ -87,6 +94,7 @@ var queries = map[reflect.Type]reflect.Type{
 	reflect.TypeFor[accesshttp.OIDCCallbackQuery]():     reflect.TypeFor[callbackQuery](),
 	reflect.TypeFor[accesshttp.SSOReadinessQuery]():     reflect.TypeFor[readinessQuery](),
 	reflect.TypeFor[accesshttp.AdminSecurityLogQuery](): reflect.TypeFor[securityLogQuery](),
+	reflect.TypeFor[accesshttp.ActivityQuery]():         reflect.TypeFor[activityQuery](),
 }
 
 // PasskeySignals is what the browser's Signal API is told about a person's

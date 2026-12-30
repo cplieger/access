@@ -156,12 +156,12 @@ Its other errors are those of the admin lists: `account.ErrRulesInvalid`, `ErrSe
 
 ### A person's own log
 
-`Service.Activity(ctx, p, account.ActivityFilter{...})` returns the entries about `p`'s own account to their full session, whatever rights they have, in the same order and page sizes. Over HTTP it is `authActivity`, `GET {Prefix}/activity`. Show it below the list of [known browsers](configuration.md#known-browsers).
+`Service.Activity(ctx, p, account.ActivityFilter{...})` returns the entries about `p`'s own account to their full session, whatever rights they have, in the same order and page sizes. Over HTTP it is `authActivity`, `GET {Prefix}/activity`, with the query keys `kind`, `sort`, `seq_from`, `seq_to` and `limit` of the admin's route ([The HTTP route](#the-http-route)) and none that names a person. It answers `entries`, each with `by`, and `failed_tries`. Show it below the list of [known browsers](configuration.md#known-browsers).
 
-- `By` says who made an entry: `self`, `key` for an API key of theirs, `admin` for another user or a key of one, `server` for a command on the server. It is empty where nobody was signed in yet, as at a sign-in, and for what access did by itself.
+- `By` says who made an entry: `self`, `key` for an API key of theirs, `admin` for another user or a key of one, `server` for a command on the server. It is empty where nobody was signed in yet, as at a sign-in or when somebody chose a password with a temporary one, and for what access did by itself. Never word an empty one as "you": it can be somebody who had the password.
 - An entry by `admin` or `server` says what changed and when, and nothing more of who did it: its address, browser, label, key and `Detail` are left out ([rule 4.7](app-security-standard.md)).
-- What the person did to others is not in it. An admin finds that in `SecurityLog`.
-- `FailedTries` counts, for each method, the tries that failed in a row from browsers the account does not know. No entry holds them ([Failed sign-ins and locks](#failed-sign-ins-and-locks)), so this is how you say "14 wrong passwords in a row".
+- What the person did to others is not in it, and neither are your app's own entries ([App entries](#app-entries)), which are about no account. An admin finds both in `SecurityLog`.
+- `FailedTries` counts, for each method, the tries that failed in a row from browsers the account does not know. No entry holds them ([Failed sign-ins and locks](#failed-sign-ins-and-locks)), so this is how you say "at least 14 wrong passwords in a row". It is at least that many, since a try that the [rate limit](configuration.md#rate-limiter) answered is not counted. A right password from such a browser ends the count, also when the sign-in stops at the second factor. A locked method can stand at 0: show the lock then, and no number.
 
 ### Copying the log
 

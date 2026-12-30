@@ -7,7 +7,8 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 ## A person reads what happened on their account
 
 1. **Add it to your account page,** below the browsers: `activity()` in the browser client, `Service.Activity` in Go ([A person's own log](security-log.md#a-persons-own-log)). If your app serves a person's entries itself, drop that. Mount `authActivity`, or leave it out with `Handler.Without`. In `accesswire` put its row, `auth.activity`, into `Mount` or `Skip`, or your app stops at the start.
-2. **A store of your own** obeys the new `LogRange.UserID` in `ListLog`: the entries about that user alone.
+2. **A store of your own** obeys the new `LogRange.UserID` in `ListLog`: the entries about that user alone. Give it an index on the user and the `Seq`.
+3. **The tables of `accessdb` changed,** so the accounts start empty with this version, as the next section says.
 
 ## The account knows its browsers, and a person can forget one
 
