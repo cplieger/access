@@ -1,0 +1,354 @@
+package oidc
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json/jsontext"
+	json "encoding/json/v2"
+	"io"
+	"net/http"
+	"net/http/httptrace"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
+	"github.com/cplieger/access/oidc/internal/discovery"
+	"github.com/cplieger/access/oidc/internal/jsonmember"
+	"golang.org/x/oauth2"
+)
+
+// lastingKey is what an OIDCKey seals.
+type lastingKey struct {
+	// Token is the provider's refresh token (RFC 6749 §1.5).
+	Token string `json:"t"`
+	// Subject is the person it is about, and Nonce the one of their sign-in, which
+	// an ID token of a later answer repeats where it has one (OpenID Connect Core
+	// 1.0 §12.2).
+	Subject string `json:"s"`
+	Nonce   string `json:"n"`
+	From    stated `json:"f"`
+	// InBody reports that the provider takes the client's name in the body and not
+	// in the header.
+	InBody bool `json:"b,omitempty"`
+}
+
+// stated is where the provider stated a claim, or the person's name under
+// theName, when they signed in: inIDToken or atUserInfo. A claim it did not state
+// is missing.
+type stated map[string]string
+
+const (
+	inIDToken  = "t"
+	atUserInfo = "u"
+	// theName is no claim's name, since a claim of that name could be needed.
+	theName = "\x00name"
+)
+
+// inToken is where the ID token m stated what c has of needed, and the name.
+func inToken(m map[string]jsontext.Value, needed []string, c *wiring.OIDCClaims) stated {
+	from := stated{}
+	for _, name := range needed {
+		if _, is := nonNull(m, name); is {
+			from[name] = inIDToken
+		}
+	}
+	if c.Name() != "" {
+		from[theName] = inIDToken
+	}
+	return from
+}
+
+// lasting asks cfg for a lasting key, unless the app asks nothing or the provider
+// has just refused to give one. Google has a parameter for it in place of the
+// scope: https://developers.google.com/identity/protocols/oauth2/web-server#offline
+func (p *Provider) lasting(cfg *oauth2.Config, now time.Time) []oauth2.AuthCodeOption {
+	switch {
+	case p.cfg.LastingKeys == nil:
+	case p.cfg.IssuerURL == googleIssuer:
+		return []oauth2.AuthCodeOption{oauth2.AccessTypeOffline}
+	case p.offline && now.Unix() >= p.plainUntil.Load() && !slices.Contains(cfg.Scopes, scopeOffline):
+		cfg.Scopes = append(cfg.Scopes, scopeOffline)
+	}
+	return nil
+}
+
+// plainFor is how long sign-ins go without the scope after a refusal of it. A
+// visitor can bring one about, and then the sign-ins of that time ask nothing
+// later and live as long as they would without LastingKeys.
+const plainFor = time.Hour
+
+// refusedScope notes a refusal of a sign-in that the scope offline_access may
+// have caused: RFC 6749's invalid_scope, or Keycloak's not_allowed. The next one
+// goes without it. A provider can list the scope and not give it to this client.
+func (p *Provider) refusedScope(code string) {
+	if p.cfg.LastingKeys == nil || !p.offline || code != "invalid_scope" && code != "not_allowed" || slices.Contains(p.cfg.Scopes, scopeOffline) {
+		return
+	}
+	if p.plainUntil.Swap(p.cfg.Now().Add(plainFor).Unix()) == 0 {
+		p.log().Warn("oidc: the provider refused a sign-in that asked for offline_access; for an hour sign-ins go without it, so nobody is asked about later. Allow the scope for this app at the provider, or switch the question off", "issuer", p.cfg.IssuerURL)
+	}
+}
+
+// keyPurpose binds a sealed key to the issuer and the client it was given to.
+func (p *Provider) keyPurpose() string {
+	return "oidc-lasting-key\x00" + string(appendString(appendString(nil, p.cfg.IssuerURL), p.cfg.ClientID))
+}
+
+// firstKey is the key of a sign-in that tok answers, none where the provider gave
+// none, or gave one for the stay at the provider alone, as after a person took
+// the scope away on its page (RFC 6749 §5.1: the answer names the scopes that
+// were given where they are others than the ones asked for).
+func (p *Provider) firstKey(tok *oauth2.Token, k *lastingKey) wiring.OIDCKey {
+	if p.cfg.LastingKeys == nil || tok.RefreshToken == "" {
+		return wiring.OIDCKey{}
+	}
+	if given, _ := tok.Extra("scope").(string); p.offline {
+		if scopes := strings.Fields(given); slices.Contains(scopes, scopeOpenID) && !slices.Contains(scopes, scopeOffline) {
+			return wiring.OIDCKey{}
+		}
+	}
+	k.Token = tok.RefreshToken
+	left, _ := tok.Extra("refresh_token_expires_in").(float64)
+	return p.sealKey(k, time.Duration(left)*time.Second)
+}
+
+// sealKey is k for the store, with the times its token states, or the provider
+// states of it: left, zero for none.
+func (p *Provider) sealKey(k *lastingKey, left time.Duration) wiring.OIDCKey {
+	plain, err := json.Marshal(k)
+	if err != nil {
+		return wiring.OIDCKey{}
+	}
+	sealed, err := p.cfg.LastingKeys.SealAtRest(p.keyPurpose(), plain)
+	if err != nil {
+		p.log().Warn("oidc: the provider's lasting key is too long to keep, so nobody is asked about with it", "issuer", p.cfg.IssuerURL)
+		return wiring.OIDCKey{}
+	}
+	out := wiring.OIDCKey{Sealed: sealed}
+	out.From, out.Until = timesOf(k.Token)
+	if left > 0 {
+		out.Until = p.cfg.Now().Add(left)
+	}
+	return out
+}
+
+// timesOf is when a token that is a readable JWT is taken (RFC 7519 §4.1.4,
+// §4.1.5). A refresh token is the provider's own affair, and most cannot be read.
+// Rauthy destroys one that comes before its nbf, together with the person's stay.
+func timesOf(token string) (from, until time.Time) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return from, until
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return from, until
+	}
+	m, err := jsonmember.Object(payload)
+	if err != nil {
+		return from, until
+	}
+	from, _ = jsonmember.NumericDate(m["nbf"])
+	if at, ok := jsonmember.NumericDate(m["exp"]); ok && at.Unix() > 0 { // 0 is Keycloak's word for no end
+		until = at
+	}
+	return from, until
+}
+
+// ask is wiring.OIDCOps.Ask: a refresh (RFC 6749 §6), then the checks of OpenID
+// Connect Core 1.0 §12.2 on an ID token, where the answer has one, and what
+// UserInfo states now.
+func (p *Provider) ask(ctx context.Context, sealed string, needed []string, keep func(wiring.OIDCKey) error) wiring.OIDCAnswer {
+	plain, _, err := p.cfg.LastingKeys.OpenAtRest(p.keyPurpose(), sealed)
+	var k lastingKey
+	if err != nil || json.Unmarshal(plain, &k) != nil {
+		return wiring.OIDCAnswer{Outcome: wiring.OIDCUnusable}
+	}
+	out, tok := p.refresh(ctx, &k)
+	if tok == nil {
+		return out
+	}
+	out.Outcome = wiring.OIDCNoAnswer // until all of it has been read
+	if tok.RefreshToken != "" && tok.RefreshToken != k.Token {
+		k.Token = tok.RefreshToken
+		left, _ := tok.Extra("refresh_token_expires_in").(float64)
+		if next := p.sealKey(&k, time.Duration(left)*time.Second); next.Sealed == "" || keep(next) != nil {
+			return out
+		}
+	}
+	if claims, outcome := p.claimsNow(ctx, tok, &k, needed); outcome != wiring.OIDCNoAnswer {
+		out.Claims, out.Outcome = claims, outcome
+	}
+	return out
+}
+
+// claimsNow reads who the person is now. UserInfo wins, since some providers
+// repeat old groups in the ID token; a claim it does not state is the ID token's,
+// since others state groups there alone. A claim that neither states is an empty
+// one only when the place that stated it at the sign-in has answered.
+func (p *Provider) claimsNow(ctx context.Context, tok *oauth2.Token, k *lastingKey, needed []string) (wiring.OIDCClaims, wiring.OIDCOutcome) {
+	id := access.OIDCIdentity{Issuer: p.cfg.IssuerURL, Subject: k.Subject}
+	var c wiring.OIDCClaims
+	var m map[string]jsontext.Value
+	if raw, _ := tok.Extra("id_token").(string); raw != "" {
+		payload, err := p.verifiedPayload(ctx, tok)
+		if err != nil {
+			return c, wiring.OIDCNoAnswer
+		}
+		c, m, err = checkIDToken(payload, &claimRules{now: p.cfg.Now(), issuer: p.cfg.IssuerURL, clientID: p.cfg.ClientID, nonce: k.Nonce, refreshed: true, flow: wiring.OIDCFlow{Intent: wiring.OIDCSignIn}})
+		if err != nil || c.Identity != id {
+			return c, wiring.OIDCNoAnswer
+		}
+	}
+	c.Identity = id
+	if c.Strings == nil {
+		c.Strings = map[string][]string{}
+	}
+	var u map[string]jsontext.Value
+	if p.userInfo != "" {
+		said, members, _, err := p.askUserInfo(ctx, tok, k.Subject)
+		if err == nil {
+			u = members
+			c = fromUserInfo(c, &said, u, needed)
+		}
+	}
+	if m == nil && u == nil {
+		return c, wiring.OIDCNoAnswer
+	}
+	silent := func(name string) bool { // the place that stated name at the sign-in said nothing now
+		return k.From[name] == inIDToken && m == nil || k.From[name] == atUserInfo && u == nil
+	}
+	for _, name := range needed {
+		if _, has := c.Strings[name]; !has && (silent(name) || elsewhere(m, name)) {
+			return c, wiring.OIDCNoAnswer
+		}
+	}
+	if k.From[theName] != "" && c.Name() == "" {
+		if silent(theName) {
+			return c, wiring.OIDCNoAnswer
+		}
+		return c, wiring.OIDCGone
+	}
+	return c, wiring.OIDCGood
+}
+
+// fromUserInfo is c with what UserInfo, said with its members u, states of the
+// name and of needed.
+func fromUserInfo(c wiring.OIDCClaims, said *wiring.OIDCClaims, u map[string]jsontext.Value, needed []string) wiring.OIDCClaims {
+	if _, is := nonNull(u, "email"); is {
+		c.Email, c.EmailVerified = said.Email, said.EmailVerified
+	}
+	if _, is := nonNull(u, "preferred_username"); is {
+		c.PreferredUsername = said.PreferredUsername
+	}
+	for _, name := range needed {
+		if _, is := nonNull(u, name); is && !slices.Contains(tokenOnly, name) {
+			c.Strings[name] = said.Strings[name]
+		}
+	}
+	return c
+}
+
+// elsewhere reports that m names another place for claim, as Entra ID does for
+// somebody in more than 200 groups (OpenID Connect Core 1.0 §5.6.2).
+func elsewhere(m map[string]jsontext.Value, claim string) bool {
+	names, err := jsonmember.Object(m["_claim_names"])
+	_, there := names[claim]
+	return err == nil && there
+}
+
+// refusals are the codes that refuse the person or the key: RFC 6749 §5.2's
+// invalid_grant, access_denied, which Pocket ID and Ory Hydra send for somebody
+// who may not use the app any more, and the three by which a provider asks for the
+// person themselves (OpenID Connect Core 1.0 §3.1.2.6), as Entra ID does.
+var refusals = []string{"invalid_grant", "access_denied", "interaction_required", "login_required", "consent_required"}
+
+// zitadelRefusals are what Zitadel describes a 400 invalid_request with when it
+// refuses: it never sends invalid_grant there
+// (https://github.com/zitadel/zitadel/blob/v4.23.2/internal/api/oidc/error.go#L43).
+// At others that code says that the request could not be read.
+var zitadelRefusals = []string{"Errors.User.NotActive", "Errors.OIDCSession.RefreshTokenInvalid"}
+
+// notSetUp are RFC 6749 §5.2's codes for an app that may not ask at all.
+var notSetUp = []string{"invalid_client", "unauthorized_client", "unsupported_grant_type", "invalid_scope"}
+
+// refresh sends k once, with the way to name the client that worked at the
+// sign-in. x/oauth2's own refresh tries two ways, and the first may have used the
+// key up. It answers a token, or what the answer says without one.
+func (p *Provider) refresh(ctx context.Context, k *lastingKey) (wiring.OIDCAnswer, *oauth2.Token) {
+	var out wiring.OIDCAnswer
+	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {k.Token}}
+	id, secret := p.cfg.ClientID, p.cfg.ClientSecret.Reveal()
+	if k.InBody {
+		form.Set("client_id", id)
+		if secret != "" {
+			form.Set("client_secret", secret)
+		}
+	}
+	trace := &httptrace.ClientTrace{WroteHeaders: func() { out.Sent = true }}
+	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodPost, p.endpoint.TokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return out, nil
+	}
+	req.GetBody = nil // never sent a second time by the transport itself
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+	if !k.InBody {
+		req.SetBasicAuth(url.QueryEscape(id), url.QueryEscape(secret)) // RFC 6749 §2.3.1
+	}
+	resp, err := discovery.NoRedirect(p.cfg.HTTPClient).Do(req)
+	if err != nil {
+		return out, nil
+	}
+	defer resp.Body.Close()
+	out.Status = resp.StatusCode
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return out, nil
+	}
+	m, err := jsonmember.Object(body)
+	if err != nil {
+		return out, nil
+	}
+	if resp.StatusCode == http.StatusOK {
+		return out, tokenOf(m)
+	}
+	out.Outcome, out.Code = refusalOf(resp.StatusCode, m)
+	return out, nil
+}
+
+// tokenOf is the token answer m (RFC 6749 §5.1), nil without an access token.
+func tokenOf(m map[string]jsontext.Value) *oauth2.Token {
+	member := func(name string) string { s, _ := jsonmember.String(m[name]); return s }
+	tok := &oauth2.Token{AccessToken: member("access_token"), TokenType: member("token_type"), RefreshToken: member("refresh_token")}
+	if tok.AccessToken == "" {
+		return nil
+	}
+	extra := map[string]any{"id_token": member("id_token")}
+	var left float64
+	if json.Unmarshal(m["refresh_token_expires_in"], &left) == nil {
+		extra["refresh_token_expires_in"] = left
+	}
+	return tok.WithExtra(extra)
+}
+
+// refusalOf is what the error answer m says. A failure of the server itself says
+// nothing, whatever its code: Dex answers 500 for a source that is down.
+func refusalOf(status int, m map[string]jsontext.Value) (outcome wiring.OIDCOutcome, code string) {
+	code, _ = jsonmember.String(m["error"])
+	described, _ := jsonmember.String(m["error_description"])
+	switch {
+	case status < 400 || status >= 500 || status == http.StatusTooManyRequests:
+	case slices.Contains(refusals, code), code == "invalid_request" && slices.Contains(zitadelRefusals, described):
+		outcome = wiring.OIDCRefused
+	case slices.Contains(notSetUp, code):
+		outcome = wiring.OIDCNotSetUp
+	}
+	if code != "" && !slices.Contains(tokenErrorCodes, code) && !slices.Contains(refusals, code) {
+		code = "other"
+	}
+	return outcome, code
+}

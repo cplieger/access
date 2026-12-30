@@ -81,6 +81,12 @@ const (
 // claimGroups is the groups claim, and the scope GroupsNeedScope ties it to.
 const claimGroups = "groups"
 
+// What a lasting key is asked for and given by.
+const (
+	scopeOffline = "offline_access" // OpenID Connect Core 1.0 section 11
+	grantRefresh = "refresh_token"  // RFC 6749 section 6
+)
+
 // IdPEndpoint shapes the responses of one IdP endpoint, for tests of a
 // relying party's outbound-HTTP bounds.
 //
@@ -134,6 +140,12 @@ type IdPOptions struct {
 	// GroupsNeedScope sends the groups claim only to a request for the scope
 	// groups, which discovery then lists, as Authelia does.
 	GroupsNeedScope bool
+	// LastingKeys lists the scope offline_access and gives whoever asks for it a
+	// refresh token, another one at each use (RFC 6749 section 6). A used and an
+	// unknown one are invalid_grant.
+	LastingKeys bool
+	// Refresh, when non-nil, answers each refresh; own is the IdP's own answer.
+	Refresh func(w http.ResponseWriter, r *http.Request, own http.Handler)
 	// UserInfoHandler, when non-nil, answers the UserInfo endpoint in place of
 	// the IdP, which still counts the request (IdP.UserInfoRequests).
 	UserInfoHandler http.HandlerFunc
@@ -216,14 +228,16 @@ type IdP struct {
 	done  chan struct{}
 	cfg   *idpConfig
 	codes map[string]idpGrant
-	// tokens are the access tokens issued and what each was granted.
-	tokens map[string]idpGrant
-	client *http.Client
-	ca     *x509.Certificate
-	login  time.Time
-	issuer string
-	addr   netip.AddrPort
-	auth   []url.Values
+	// tokens are the access tokens issued and what each was granted, and lasting
+	// the refresh tokens that were not used yet.
+	tokens, lasting map[string]idpGrant
+	changed         map[string]json.RawMessage // what Change says of the person now
+	client          *http.Client
+	ca              *x509.Certificate
+	login           time.Time
+	issuer          string
+	addr            netip.AddrPort
+	auth            []url.Values
 	// keys is the JWKS in order of creation; the IdP signs with the newest
 	// key of its algorithm.
 	keys     []idpKey
@@ -238,6 +252,7 @@ type IdP struct {
 type idpConfig struct {
 	now                   func() time.Time
 	claims                map[string]json.RawMessage
+	refresh               func(http.ResponseWriter, *http.Request, http.Handler)
 	userInfoHandler       http.HandlerFunc
 	atUserInfo            []string
 	url                   string
@@ -259,6 +274,7 @@ type idpConfig struct {
 	authTimeOffset        time.Duration
 	omitAuthTime          bool
 	groupsNeedScope       bool
+	lastingKeys           bool
 }
 
 type idpGrant struct {
@@ -267,6 +283,7 @@ type idpGrant struct {
 	nonce       string
 	challenge   string
 	noGroups    bool
+	lasting     bool
 }
 
 // idpKey is one JWKS key: rsa for AlgRS256, ec for AlgES256.
@@ -317,12 +334,19 @@ func NewIdP(t testing.TB, opts IdPOptions) *IdP {
 	if err != nil {
 		t.Fatalf("accesstest: IdP keys: %v", err)
 	}
-	p := &IdP{t: t, cfg: cfg, keys: slices.Clone(keys), done: make(chan struct{}), codes: map[string]idpGrant{}, tokens: map[string]idpGrant{}, login: cfg.now()}
+	p := &IdP{t: t, cfg: cfg, keys: slices.Clone(keys), done: make(chan struct{}), codes: map[string]idpGrant{}, tokens: map[string]idpGrant{}, lasting: map[string]idpGrant{}, login: cfg.now()}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", p.endpoint(cfg.discovery, p.discovery))
 	mux.HandleFunc("GET /jwks", p.endpoint(cfg.jwks, p.jwks))
 	mux.HandleFunc("GET /authorize", p.authorize)
-	mux.HandleFunc("POST /token", p.endpoint(cfg.token, p.token))
+	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
+		own := p.endpoint(cfg.token, p.token)
+		if cfg.refresh != nil && r.PostFormValue("grant_type") == grantRefresh {
+			cfg.refresh(w, r, own)
+			return
+		}
+		own(w, r)
+	})
 	mux.HandleFunc("GET /userinfo", p.userInfo)
 	p.srv = httptest.NewUnstartedServer(http.StripPrefix(cfg.pathPrefix, mux))
 	secure := opts.TLS || cfg.url != ""
@@ -449,6 +473,8 @@ func freezeOptions(o *IdPOptions) (*idpConfig, error) {
 		tokenEndpoint:         o.TokenEndpoint,
 		jwksURI:               o.JWKSURI,
 		userInfoEndpoint:      o.UserInfoEndpoint,
+		refresh:               o.Refresh,
+		lastingKeys:           o.LastingKeys,
 		userInfoHandler:       o.UserInfoHandler,
 		atUserInfo:            slices.Clone(o.AtUserInfo),
 		discovery:             o.Discovery,
@@ -746,7 +772,54 @@ func (p *IdP) scopes() []string {
 	if p.cfg.groupsNeedScope {
 		scopes = append(scopes, claimGroups)
 	}
+	if p.cfg.lastingKeys {
+		scopes = append(scopes, scopeOffline)
+	}
 	return scopes
+}
+
+// Change makes every later answer about the person state claims in place of
+// what it stated of them so far, and no more of a claim whose value is nil.
+func (p *IdP) Change(claims map[string]any) {
+	p.t.Helper()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.changed == nil {
+		p.changed = map[string]json.RawMessage{}
+	}
+	for name, v := range claims {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			p.t.Fatalf("accesstest: Change: %v", err)
+		}
+		if v == nil {
+			raw = nil
+		}
+		p.changed[name] = raw
+	}
+}
+
+// Forget ends every refresh token, as when the person was switched off.
+func (p *IdP) Forget() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	clear(p.lasting)
+}
+
+// claimsOf are the claims about the person now.
+func (p *IdP) claimsOf(g *idpGrant) map[string]json.RawMessage {
+	claims := maps.Clone(p.cfg.claims)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for name, v := range p.changed {
+		if claims[name] = v; v == nil {
+			delete(claims, name)
+		}
+	}
+	if g.noGroups {
+		delete(claims, claimGroups)
+	}
+	return claims
 }
 
 func (p *IdP) jwks(*http.Request) (status int, body any) {
@@ -920,6 +993,7 @@ func (p *IdP) grant(req *authRequest) (code, errCode string) {
 		nonce:       req.nonce,
 		challenge:   req.challenge,
 		noGroups:    p.cfg.groupsNeedScope && !slices.Contains(req.scopes, claimGroups),
+		lasting:     p.cfg.lastingKeys && slices.Contains(req.scopes, scopeOffline),
 	}
 	return code, ""
 }
@@ -934,11 +1008,18 @@ func (p *IdP) token(r *http.Request) (status int, body any) {
 	if refused, code := p.authenticateClient(r); code != "" {
 		return refused, oauthError(code)
 	}
-	if r.PostForm.Get("grant_type") != "authorization_code" {
+	var g idpGrant
+	var ok bool
+	switch grant := r.PostForm.Get("grant_type"); {
+	case grant == "authorization_code":
+		g, ok = p.redeem(p.codes, r.PostForm.Get("code"))
+		ok = ok && g.redirectURI == r.PostForm.Get("redirect_uri") && g.verifierMatches(r.PostForm.Get("code_verifier"))
+	case grant == grantRefresh && p.cfg.lastingKeys:
+		g, ok = p.redeem(p.lasting, r.PostForm.Get(grantRefresh))
+	default:
 		return http.StatusBadRequest, oauthError(errUnsupportedGrantType)
 	}
-	g, ok := p.redeem(r.PostForm.Get("code"))
-	if !ok || g.redirectURI != r.PostForm.Get("redirect_uri") || !g.verifierMatches(r.PostForm.Get("code_verifier")) {
+	if !ok {
 		return http.StatusBadRequest, oauthError(errInvalidGrant)
 	}
 	idToken, err := p.idToken(&g)
@@ -946,15 +1027,21 @@ func (p *IdP) token(r *http.Request) (status int, body any) {
 		return http.StatusInternalServerError, oauthError("server_error")
 	}
 	access := rand.Text()
-	p.mu.Lock()
-	p.tokens[access] = g
-	p.mu.Unlock()
-	return http.StatusOK, map[string]any{
+	answer := map[string]any{
 		"access_token": access,
 		"token_type":   "Bearer",
 		"expires_in":   int(defaultIDTokenLifetime / time.Second),
 		"id_token":     idToken,
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.tokens[access] = g
+	if g.lasting {
+		next := rand.Text()
+		p.lasting[next] = g
+		answer[grantRefresh] = next
+	}
+	return http.StatusOK, answer
 }
 
 // userInfo answers every claim about the person to the bearer of an access
@@ -975,12 +1062,9 @@ func (p *IdP) userInfo(w http.ResponseWriter, r *http.Request) {
 		p.cfg.userInfoHandler(w, r)
 		return
 	}
-	claims := maps.Clone(p.cfg.claims)
+	claims := p.claimsOf(&g)
 	for _, aboutTheToken := range []string{"aud", "azp", "nonce", "amr", "acr"} {
 		delete(claims, aboutTheToken)
-	}
-	if g.noGroups {
-		delete(claims, claimGroups)
 	}
 	p.endpoint(IdPEndpoint{}, func(*http.Request) (int, any) { return http.StatusOK, claims })(w, r)
 }
@@ -1020,11 +1104,11 @@ func (p *IdP) authenticateClient(r *http.Request) (status int, code string) {
 	return http.StatusOK, ""
 }
 
-func (p *IdP) redeem(code string) (idpGrant, bool) {
+func (p *IdP) redeem(from map[string]idpGrant, code string) (idpGrant, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	g, ok := p.codes[code]
-	delete(p.codes, code)
+	g, ok := from[code]
+	delete(from, code)
 	return g, ok
 }
 
@@ -1061,12 +1145,9 @@ func unreserved(c byte) bool {
 
 func (p *IdP) idToken(g *idpGrant) (string, error) {
 	now := p.cfg.now()
-	claims := make(map[string]any, len(p.cfg.claims)+5)
-	for name, v := range p.cfg.claims {
+	claims := map[string]any{}
+	for name, v := range p.claimsOf(g) {
 		claims[name] = v
-	}
-	if g.noGroups {
-		delete(claims, claimGroups)
 	}
 	for _, name := range p.cfg.atUserInfo {
 		delete(claims, name)

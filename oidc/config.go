@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/access"
@@ -33,6 +34,11 @@ type Config struct {
 	// under a rebuilt one; an app that rebuilds providers passes one sealer
 	// that outlives them.
 	FlowSealer *access.Sealer
+	// LastingKeys seals the key by which access asks the provider about once an
+	// hour whether a person is still there, for the store. nil asks nothing. Its
+	// keys have to outlive a restart, as TOTPConfig.Sealer's do: a key that no
+	// longer opens asks nothing until the person signs in again.
+	LastingKeys *access.Sealer
 	// Now is the clock for the flow cookie, the ID token's time claims, and
 	// the key set's age and refetch gate; nil means time.Now.
 	Now func() time.Time
@@ -64,6 +70,10 @@ const (
 // Connect Core 1.0 §3.1.2.1).
 const scopeOpenID = "openid"
 
+// scopeOffline asks for a key that outlives the person's stay at the provider
+// (OpenID Connect Core 1.0 §11).
+const scopeOffline = "offline_access"
+
 var defaultScopes = []string{scopeOpenID, "profile", "email"}
 
 // maxNameRunes bounds Config.Name's enforced form, in code points.
@@ -73,8 +83,8 @@ const maxNameRunes = 64
 // loopback host, each absolute with a host and no userinfo or fragment,
 // and the issuer with no query (OpenID Connect Discovery 1.0 section 3); a
 // client ID; a Name; a Scopes list that includes "openid" when one is given;
-// a non-negative HTTPClient.Timeout; a FlowSealer, when one is given, that
-// holds a key; and a largest flow that seals and fits its cookie. It makes
+// a non-negative HTTPClient.Timeout; a FlowSealer and a LastingKeys, when one is
+// given, that hold a key; and a largest flow that seals and fits its cookie. It makes
 // no request. Every refusal matches ErrConfigInvalid, and NewProvider
 // refuses no other config with it.
 func (c Config) Validate() error {
@@ -107,6 +117,9 @@ func (c Config) checked() (Config, error) {
 	}
 	if c.FlowSealer != nil && c.FlowSealer.IsZero() {
 		return Config{}, fmt.Errorf("%w: FlowSealer holds no key", ErrConfigInvalid)
+	}
+	if c.LastingKeys != nil && c.LastingKeys.IsZero() {
+		return Config{}, fmt.Errorf("%w: LastingKeys holds no key", ErrConfigInvalid)
 	}
 	c = c.withDefaults()
 	if err := checkFlowFits(&c); err != nil {
@@ -161,7 +174,12 @@ type Provider struct {
 	// claimScopes are the scopes a claim of that name may add to a request;
 	// none when the app names its own.
 	claimScopes []string
-	cfg         Config
+	// offline reports that the provider lists the scope offline_access.
+	offline bool
+	// plainUntil is until when, in Unix seconds, no sign-in asks for that scope,
+	// since the provider refused one that did.
+	plainUntil *atomic.Int64
+	cfg        Config
 }
 
 // NewProvider refuses a cfg that fails Validate, then fetches discovery and the
@@ -187,10 +205,13 @@ func NewProvider(ctx context.Context, cfg Config) (*Provider, error) {
 	if err != nil {
 		return nil, providerFailure(err)
 	}
+	offline := slices.Contains(doc.Scopes, scopeOffline)
 	if ownScopes {
 		doc.Scopes = nil
 	}
 	return &Provider{
+		offline:     offline,
+		plainUntil:  new(atomic.Int64),
 		keys:        keys,
 		algs:        doc.Algs,
 		endpoint:    oauth2.Endpoint{AuthURL: doc.AuthorizationEndpoint, TokenURL: doc.TokenEndpoint},

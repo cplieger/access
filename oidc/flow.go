@@ -163,6 +163,7 @@ func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.
 	}
 	cfg := p.oauth2Config()
 	cfg.Scopes = p.scopesFor(req.Claims)
+	opts = append(opts, p.lasting(&cfg, now)...)
 	authURL = cfg.AuthCodeURL(st.state, opts...)
 	cookie.SetCookie(w, sealed, int(flowLifetime/time.Second))
 	return authURL, nil
@@ -244,6 +245,7 @@ func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCa
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: a code beside an error", access.ErrOIDCFlowInvalid)
 	}
 	if cb.Error != "" {
+		p.refusedScope(cb.Error)
 		return wiring.OIDCClaims{}, providerError(cb.Error)
 	}
 	if cb.Code == "" {
@@ -261,6 +263,9 @@ func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCa
 		if watch.exceeded.Load() {
 			return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", exchangeError(err), bodycap.ErrTooLarge)
 		}
+		if re, ok := errors.AsType[*oauth2.RetrieveError](err); ok {
+			p.refusedScope(re.ErrorCode)
+		}
 		return wiring.OIDCClaims{}, exchangeError(err)
 	}
 	payload, err := p.verifiedPayload(ctx, tok)
@@ -271,9 +276,11 @@ func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCa
 	if err != nil {
 		return wiring.OIDCClaims{}, err
 	}
-	if err := p.complement(ctx, tok, m, needed, &claims); err != nil {
+	from, err := p.complement(ctx, tok, m, needed, &claims)
+	if err != nil {
 		return wiring.OIDCClaims{}, err
 	}
+	claims.Key = p.firstKey(tok, &lastingKey{Subject: claims.Identity.Subject, Nonce: st.nonce, From: from, InBody: watch.inBody.Load()})
 	return claims, nil
 }
 
@@ -333,12 +340,18 @@ func exchangeError(err error) *access.OIDCExchangeError {
 // capWatch records a response body that ended at bodycap's cap, which
 // x/oauth2 reports with %v, out of errors.Is's reach:
 // https://github.com/golang/oauth2/blob/v0.38.0/internal/token.go#L266.
+//
+// It records too whether the last request named the client in its body: x/oauth2
+// tries the header first, and a later question to the same endpoint has only one
+// try.
 type capWatch struct {
 	next     http.RoundTripper
 	exceeded atomic.Bool
+	inBody   atomic.Bool
 }
 
 func (w *capWatch) RoundTrip(r *http.Request) (*http.Response, error) {
+	w.inBody.Store(r.Header.Get("Authorization") == "")
 	resp, err := w.next.RoundTrip(r)
 	if err == nil {
 		resp.Body = watchedBody{ReadCloser: resp.Body, w: w}
