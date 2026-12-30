@@ -1427,7 +1427,7 @@ export interface LogActorView {
   readonly label?: string;
   readonly user_agent?: string;
   readonly key_suffix?: string;
-  /** What this user was called when the change was made. */
+  /** What this user was called when the entry was written. */
   readonly username?: string;
 }
 export const parseLogActorView: Validator<LogActorView> = object({
@@ -1450,7 +1450,7 @@ export interface LogEntryView {
   /** A library kind, or an app entry's own "<app>.<name>". */
   readonly kind: EventKind | (string & {});
   readonly user_id?: number;
-  /** What the user was called when the change was made. */
+  /** What the user was called at `at`; absent for an entry about nobody. */
   readonly username?: string;
   /** At `user_renamed`, the name until then. */
   readonly former_name?: string;
