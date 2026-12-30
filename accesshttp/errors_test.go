@@ -314,8 +314,11 @@ func TestClientGoneIsNotContractBreak(t *testing.T) {
 			if n := e.logs.CountMsg("access.request.error_unknown"); n != tc.breaks {
 				t.Errorf("%d contract-break logs, want %d", n, tc.breaks)
 			}
-			if lines, events := e.logs.CountMsg("auth."), len(e.audits.all()); lines != tc.breaks || events != tc.breaks {
+			if lines, events := e.logs.CountMsg("auth.request.refused"), len(e.audits.all()); lines != tc.breaks || events != tc.breaks {
 				t.Errorf("%d lines and %d events of a refusal, want %d: who has gone is refused nothing", lines, events, tc.breaks)
+			}
+			if n := e.logs.CountMsg("auth.request.abandoned"); n != 1-tc.breaks {
+				t.Errorf("%d lines of a visitor who has gone, want %d: the try may count, so its address is kept", n, 1-tc.breaks)
 			}
 		})
 	}

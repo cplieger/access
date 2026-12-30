@@ -404,9 +404,10 @@ func TestRefuseAuditsAndAnswers(t *testing.T) {
 				seq []string
 				got []access.AuditEvent
 			)
+			logs := &syncBuffer{}
 			cfg := gate.Config{
 				Authenticator: f.authn,
-				Logger:        slog.New(slog.DiscardHandler),
+				Logger:        slog.New(slog.NewTextHandler(logs, nil)),
 				Audit: func(_ *http.Request, e access.AuditEvent) {
 					mu.Lock()
 					defer mu.Unlock()
@@ -438,6 +439,10 @@ func TestRefuseAuditsAndAnswers(t *testing.T) {
 			}
 			if want := refusals[strings.TrimPrefix(tc.path, "/")].Reason; !strings.Contains(a.body, `"reason":"`+want+`"`) {
 				t.Errorf("body %q, want the handler's reason %q", a.body, want)
+			}
+			said, code := refusals[strings.TrimPrefix(tc.path, "/")].Reason, strings.TrimPrefix(string(tc.code), "auth_")
+			if out := logs.String(); !strings.Contains(out, " reason="+code+" ") || said != "" && said != code && strings.Contains(out, said) {
+				t.Errorf("the log says %q, want the code %s as the reason and not the handler's words %q", out, code, said)
 			}
 			mu.Lock()
 			defer mu.Unlock()

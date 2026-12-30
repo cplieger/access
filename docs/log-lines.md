@@ -14,7 +14,7 @@ You wire nothing. The lines go to the `Logger` of each `Config`, or to `slog.Def
 | `api_key_id`, `session_id` | The API key or the session the line is about |
 | `client_ip` | The visitor's address, as your `ClientAddr` answers it |
 | `method` | How somebody signed in (`password`, `passkey`, `oidc`, `totp` or `recovery_code`), or `api_key` for an API key |
-| `reason` | Why, as a fixed word. `other` where a hook of your app gave a sentence |
+| `reason` | Why, as a fixed word. Where a hook or a handler of your app refused, it is the code of the refusal |
 | `name_unknown` | True where a sign-in was refused and no account has the name that was typed |
 | `log_seq` | The number of the entry in the security log |
 | `route` | The name of the call |
@@ -38,6 +38,7 @@ No line holds a password, a token, a name or what a browser says of itself. A na
 | `auth.credential.refused` | INFO | A session or an API key that is no good any more, or never was |
 | `auth.request.forbidden` | INFO | Somebody known may not do this, or has to confirm first that it is them |
 | `auth.request.refused` | INFO | Another call was refused, such as an invitation, a sign-up, or a call that no sign-in is needed for |
+| `auth.request.abandoned` | INFO | The visitor went away before the answer. The try may count against an account all the same |
 | `auth.method.locked` | WARN | Too many wrong tries locked one way in of an account |
 | `auth.method.unlocked` | INFO | It works again |
 
@@ -97,7 +98,7 @@ All at INFO, once the change is saved. When the store reports an error after it 
 
 ## Somebody is trying passwords
 
-This rule for Loki tells you when one address sends more than 20 wrong passwords in 10 minutes. Replace `myapp` with the name your collector gives the app.
+This rule for Loki tells you when more than 20 sign-ins with a password from one address are refused in 10 minutes. Replace `myapp` with the name your collector gives the app.
 
 ```yaml
 - alert: MyAppPasswordGuessing

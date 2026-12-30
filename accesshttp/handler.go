@@ -234,9 +234,15 @@ func (h *Handler) fail(c *call, err error) {
 // is logged at ERROR, audited, and answered accounts_unavailable.
 func (h *Handler) refusal(c *call, err error) access.Error {
 	if he, ok := errors.AsType[*hookError](err); ok {
+		if h.requestEnded(c, he.err) {
+			if he.known {
+				h.abandoned(c, he.err)
+			}
+			return access.NewError(access.CodeAccountsUnavailable, "", he)
+		}
 		e := h.hookRefusal(c, he.err, he.codes)
 		if he.known {
-			h.auditRefusal(c, AuditFailure, e.Err, e)
+			h.auditHook(c, e)
 		}
 		return e
 	}
@@ -265,7 +271,11 @@ func (h *Handler) refusal(c *call, err error) access.Error {
 	if !broken {
 		e.Fields = fieldsOf(err, c.spec)
 	}
-	if !gone && !outage && !beforeCredential(c, err, e.Code) {
+	switch {
+	case beforeCredential(c, err, e.Code):
+	case gone:
+		h.abandoned(c, err)
+	case !outage:
 		h.auditFailure(c, err, e)
 	}
 	return e

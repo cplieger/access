@@ -6,7 +6,6 @@
 package gate
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -220,7 +219,7 @@ func (rw *row) admit(w http.ResponseWriter, r *http.Request) {
 		if code == access.CodeRightRequired {
 			e = access.RightRequired(rt.Right, errClass)
 		}
-		g.auditForbidden(r, rt.Name, reasonOf(code), &p)
+		g.auditForbidden(r, rt.Name, code, "", &p)
 		g.refuse(w, r, e)
 		return
 	}
@@ -249,7 +248,7 @@ func decide(rt *Route, p access.Principal) errcode.Code {
 func (g *Gate) unauthenticated(w http.ResponseWriter, r *http.Request, rt *Route, err error) {
 	rf := admission.Answer(r, g.log(), "gate", rt.Name, err)
 	if rf.Audit {
-		g.audit(r, rt.Name, &access.AuditEvent{Kind: KindFailure, Reason: rf.Reason, Method: rf.Method, KeyID: rf.KeyID})
+		g.audit(r, rt.Name, &access.AuditEvent{Kind: KindFailure, Reason: rf.Reason, Method: rf.Method, KeyID: rf.KeyID}, rf.Reason)
 	}
 	g.refuse(w, r, rf.Error)
 }
@@ -304,6 +303,6 @@ func Refuse(w http.ResponseWriter, r *http.Request, e access.Error) {
 	if !ok {
 		panic("gate: Refuse: the request was not served by a gate row")
 	}
-	a.g.auditForbidden(r, a.route, cmp.Or(e.Reason, reasonOf(e.Code)), &a.p)
+	a.g.auditForbidden(r, a.route, e.Code, e.Reason, &a.p)
 	a.g.refuse(w, r, e)
 }
