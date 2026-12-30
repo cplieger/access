@@ -229,9 +229,9 @@ func (h *Handler) fail(c *call, err error) {
 // hookRefusal against the codes that hook declared, and an admission error by
 // admission.Answer, as the gate does. Any other err maps for c's route
 // through routeError and is audited unless it came before any credential
-// was read or is an outage, which the standard's rule 12.2 counts as no
-// failed sign-in; a contract break is logged at ERROR, audited, and
-// answered accounts_unavailable.
+// was read, the client has gone, or it is an outage, which the standard's rule
+// 12.2 counts as no failed sign-in and which is logged at WARN; a contract break
+// is logged at ERROR, audited, and answered accounts_unavailable.
 func (h *Handler) refusal(c *call, err error) access.Error {
 	if he, ok := errors.AsType[*hookError](err); ok {
 		e := h.hookRefusal(c, he.err, he.codes)
@@ -252,13 +252,20 @@ func (h *Handler) refusal(c *call, err error) access.Error {
 	}
 	e, broken := routeError(err, c.spec.cer, c.desc.Codes)
 	outage := !broken && e.Code == access.CodeAccountsUnavailable
-	if broken {
-		h.logBreak(c, err, e.Code)
+	gone := h.requestEnded(c, err)
+	switch {
+	case broken:
+		if !gone {
+			h.log().ErrorContext(c.r.Context(), "access.request.error_unknown", "route", c.desc.Name, "code", string(e.Code), "error_type", errclass.Of(err), "detail", "an error that this route does not know; report it")
+		}
 		e = access.NewError(access.CodeAccountsUnavailable, "", err)
-	} else {
+	case outage && !gone:
+		h.log().WarnContext(c.r.Context(), "access.request.unavailable", "route", c.desc.Name, "error_type", errclass.Of(err))
+	}
+	if !broken {
 		e.Fields = fieldsOf(err, c.spec)
 	}
-	if !outage && !beforeCredential(c, err, e.Code) {
+	if !gone && !outage && !beforeCredential(c, err, e.Code) {
 		h.auditFailure(c, err, e)
 	}
 	return e
@@ -336,16 +343,17 @@ func malformed(err error) bool {
 	return refused || tooLarge || errors.Is(err, access.ErrPasskeyResponseTooLarge)
 }
 
-// logBreak logs an unmapped or unlisted err. An error carrying the
-// request's own ended context is the client walking away, not a break:
-// only r.Context().Err() tells it from account's own timeout.
-func (h *Handler) logBreak(c *call, err error, code errcode.Code) {
+// requestEnded reports, and logs, an error that carries the request's own ended
+// context: the client has walked away, which refuses nobody and breaks nothing.
+// Only r.Context().Err() tells it from account's own timeout.
+func (h *Handler) requestEnded(c *call, err error) bool {
 	ctx := c.r.Context()
-	if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
-		h.log().DebugContext(ctx, "access.request.ended", "route", c.desc.Name, "error_type", errclass.Of(err))
-		return
+	ctxErr := ctx.Err()
+	if ctxErr == nil || !errors.Is(err, ctxErr) {
+		return false
 	}
-	h.log().ErrorContext(ctx, "access.request.error_unknown", "route", c.desc.Name, "code", string(code), "error_type", errclass.Of(err), "detail", "an error that this route does not know; report it")
+	h.log().DebugContext(ctx, "access.request.ended", "route", c.desc.Name, "error_type", errclass.Of(err))
+	return true
 }
 
 // answer writes v as the route's success body, or only its headers to a
