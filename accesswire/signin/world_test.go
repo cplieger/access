@@ -90,9 +90,7 @@ func newWorld(t *testing.T) *world {
 		Cookie: access.CookieConfig{Name: "notes"}, TimeoutSource: w.set.Timeouts,
 		ActivityThrottle: time.Minute, // or the guard would write at each request, and wait behind a held write
 	}))
-	limits := ratelimit.DefaultConfig()
-	limits.Devices = access.NewEphemeralSealer()
-	limiter := must(ratelimit.New(ctx, limits))
+	limiter := must(ratelimit.New(ctx, ratelimit.DefaultConfig()))
 	w.accounts = must(account.New(ctx, account.Config{
 		Store: store, Policy: account.RightsPolicy{}, Authenticator: w.authn, Hasher: must(access.NewHasher(access.HasherConfig{})), Limiter: limiter,
 		Rights: []account.Right{{Name: "settings"}}, Rules: w.set.Rules, FirstOwner: w.set.FirstOwner(), FailureKey: []byte("signin-failure-key-of-32-bytes-!"),
