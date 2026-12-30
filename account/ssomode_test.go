@@ -984,13 +984,13 @@ func TestLastMethodUnderMode(t *testing.T) {
 
 // Both links from a session, under a mode that then keeps the
 // user dormant, move the current session onto MethodOIDC and end the other
-// local sessions; only the link intent's callback moves AuthTime.
+// local sessions, the current one signed in when the provider signed the person in.
 func TestLinkUnderMode(t *testing.T) {
 	t.Parallel()
 	paths := map[string]func(t *testing.T, f *oidcFixture, u *access.User, sess access.Session) error{
 		"intent_link": func(t *testing.T, f *oidcFixture, _ *access.User, sess access.Session) error {
 			pr, _ := f.principalOf(t, &sess)
-			_, err := f.complete(t, localClient, f.sessionFlow(t, startLink, pr))
+			_, err := linkOver(t, f.svc, localClient, f.sessionFlow(t, startLink, pr))
 			return err
 		},
 		"pending_link": func(t *testing.T, f *oidcFixture, _ *access.User, sess access.Session) error {
@@ -1048,8 +1048,8 @@ func TestLinkUnderMode(t *testing.T) {
 				}
 				// The provider's auth_time is whole seconds (a NumericDate).
 				stamped := !got.AuthTime.Before(before.Truncate(time.Second))
-				if want := dormant && path == "intent_link"; stamped != want {
-					t.Errorf("current session's AuthTime %v moved %t, want %t", got.AuthTime, stamped, want)
+				if stamped != dormant {
+					t.Errorf("current session's AuthTime %v moved %t, want %t", got.AuthTime, stamped, dormant)
 				}
 				want := []account.EventKind{account.EventOIDCLinked}
 				if dormant {

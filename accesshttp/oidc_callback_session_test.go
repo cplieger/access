@@ -123,10 +123,10 @@ func TestOIDCCallbackInitiatingSession(t *testing.T) {
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 		b := e.signedInBrowser(t, "alice@home")
 		w := e.sessionFlow(t, b, idp, "authOIDCStartLink", "/settings", nil)
-		if loc := location(t, w); loc != "/settings?oidc=linked" {
-			t.Errorf("callback Location %q, want /settings?oidc=linked", loc)
+		if loc := location(t, w); loc != "/settings?oidc=link" {
+			t.Errorf("callback Location %q, want /settings?oidc=link", loc)
 		}
-		e.requireLinkRotated(t, w, "alice@home")
+		e.requireLinkRotated(t, e.linkHeld(t, b), "alice@home")
 	})
 	t.Run("direct_link_rechecks_the_sessions_sign_in", func(t *testing.T) {
 		e := newEnv(t, envOptions{})

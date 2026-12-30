@@ -46,7 +46,7 @@ type pendingLink struct {
 	AuthTime     *int64 `json:"auth_time,omitempty"`
 	Issuer       string `json:"iss"`
 	Subject      string `json:"sub"`
-	UsernameHint string `json:"hint,omitempty"` // usernameCandidate as sent, display only
+	UsernameHint string `json:"hint,omitempty"` // linkName, display only
 	// Suggested is the default name for CreatePendingOIDC, set only when it
 	// may create one; it may be taken too.
 	Suggested string `json:"suggested,omitempty"`
@@ -66,7 +66,7 @@ type pendingLink struct {
 	// but its name was taken.
 	Offer bool `json:"offer,omitempty"`
 	// Forced is set when the callback's flow made the provider sign the
-	// person in again (prompt=login): a confirm or a recovery.
+	// person in again (prompt=login): a link, a confirm or a recovery.
 	Forced bool `json:"forced,omitempty"`
 	// TrustedDevice is Client.TrustedDevice where the flow began, for a
 	// session made from the link.

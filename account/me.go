@@ -44,17 +44,28 @@ func (s *Service) meIn(ctx context.Context, tx Tx, r opRules, c Client, u *acces
 	if err != nil {
 		return Me{}, err
 	}
+	dormant := mode.dormantFor(u)
+	m.PasskeysAvailable = m.PasskeysAvailable && !dormant
 	return Me{
 		User:        u,
 		Methods:     m,
 		CanLinkOIDC: m.OIDCAvailable && !m.OIDCLinked,
 		SingleUser:  s.singleUser,
-		SSOOnly:     mode.dormantFor(u),
+		SSOOnly:     dormant,
 		Current: CurrentSession{
 			ID: p.SessionID, Method: p.Method, AuthTime: p.AuthTime, StepUpTime: p.StepUpTime,
 			IdleDeadline: p.IdleDeadline, AbsoluteDeadline: p.AbsoluteDeadline, TrustedDevice: p.TrustedDevice,
 		},
 	}, nil
+}
+
+// currentOf is sess, just written, as its own user sees it.
+func (s *Service) currentOf(sess *access.Session) CurrentSession {
+	idle, absolute := access.SessionDeadlines(sess, s.authn.Timeouts())
+	return CurrentSession{
+		ID: sess.ID, Method: sess.AuthMethod, AuthTime: sess.AuthTime, StepUpTime: sess.StepUpTime,
+		IdleDeadline: idle, AbsoluteDeadline: absolute, TrustedDevice: sess.TrustedDevice,
+	}
 }
 
 // methods is what u can sign in with under r, read from tx: its passkey count, its TOTP record and recovery
@@ -87,7 +98,7 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, c Client, u *ac
 		HasPassword:       !u.PasswordHash.IsZero(),
 		OIDCLinked:        !u.OIDC.IsZero(),
 		OIDCAvailable:     r.oidcOff == nil,
-		PasskeysAvailable: r.passkeyOffered(pageOrigin(c)),
+		PasskeysAvailable: r.passkeyOffered(pageOrigin(c)) && methodUsable(ctx, tx, r.Rules, u, access.MethodPasskey),
 		PasswordLogin:     !r.DisablePasswordLogin,
 		RecoveryCode:      recoveryCode,
 		SecondFactorHeld:  held,

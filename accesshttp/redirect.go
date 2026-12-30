@@ -15,7 +15,7 @@ const (
 
 // markerOIDC's values, one per callback outcome that redirects with one.
 const (
-	oidcLinked    = "linked"
+	oidcLink      = "link"
 	oidcSteppedUp = "stepped_up"
 	oidcNotLinked = "not_linked"
 	oidcConfirmed = "confirmed"

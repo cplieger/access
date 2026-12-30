@@ -125,9 +125,8 @@ func (h *Handler) land(c *call, out *account.OIDCOutcome) error {
 		h.setSignedIn(c, out.SignedIn)
 		h.auditSuccess(c, out.SignedIn.User, out.SignedIn.Session)
 		c.redirect(out.Redirect)
-	case account.OutcomeLinked:
-		h.setIssued(c.w, out.Issued)
-		c.redirect(withMarker(out.Redirect, markerOIDC, oidcLinked))
+	case account.OutcomeLink:
+		c.redirect(withMarker(out.Redirect, markerOIDC, oidcLink))
 	case account.OutcomeSteppedUp:
 		h.setIssued(c.w, out.Issued)
 		h.auditSuccess(c, nil, out.Issued.Session)

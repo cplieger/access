@@ -261,6 +261,29 @@ func inviteDraft(t *testing.T, f *sfFixture, inv account.IssuedToken) access.Sec
 // with the re-admission at the finish and the sign-in union's answer.
 func TestInviteDraft(t *testing.T) {
 	t.Parallel()
+	// A password typed before the mode "only" counts for nothing after it, and
+	// the invitation waits for the login service.
+	t.Run("the_mode_only_came_meanwhile", func(t *testing.T) {
+		t.Parallel()
+		f, p := inviteWorld(t, ruleOn)
+		inv := f.invite(t, p, userRights)
+		ticket := inviteDraft(t, f, inv)
+		e, err := f.svc.PendingTOTPBegin(t.Context(), localClient, ticket)
+		if err != nil {
+			t.Fatalf("PendingTOTPBegin = %v", err)
+		}
+		storeMode(t, f.mem, account.SSOOnly)
+		out, err := f.svc.PendingTOTPFinish(t.Context(), localClient, ticket, codeNow(secretOf(t, account.TOTPEnrolment{Text: e.Text})))
+		if !errors.Is(err, account.ErrSSOOnly) || out.SignedIn.User != nil {
+			t.Errorf("PendingTOTPFinish under the mode only = %+v, %v; want ErrSSOOnly and nobody signed in", out, err)
+		}
+		if n, err := f.mem.UserCount(t.Context()); err != nil || n != 1 {
+			t.Errorf("users = %d, %v; want the owner alone", n, err)
+		}
+		if !inviteUsable(t, f.mem, inv.Plaintext) {
+			t.Error("the refused finish spent the invitation, want it left for the login service")
+		}
+	})
 	t.Run("pends_and_spends_nothing", func(t *testing.T) {
 		t.Parallel()
 		f, p := inviteWorld(t, ruleOn)

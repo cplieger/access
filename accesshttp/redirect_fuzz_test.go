@@ -50,7 +50,7 @@ func FuzzCallbackLocation(f *testing.F) {
 		sealed := access.ValidateRedirectURI(s)
 		for _, target := range []string{
 			sealed,
-			withMarker(sealed, markerOIDC, "linked"),
+			withMarker(sealed, markerOIDC, "link"),
 			withMarker(sealed, markerOIDC, "stepped_up"),
 			withMarker(sealed, markerError, "x"),
 		} {

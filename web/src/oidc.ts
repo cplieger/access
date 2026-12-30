@@ -26,7 +26,7 @@ export function startOIDC(
 export type OIDCReturn =
   | { readonly kind: "none" }
   | { readonly kind: "not_linked" }
-  | { readonly kind: "linked" }
+  | { readonly kind: "link" }
   | { readonly kind: "stepped_up" }
   | { readonly kind: "confirmed" }
   | { readonly kind: "error"; readonly code: AuthCode | undefined };
@@ -36,7 +36,8 @@ export type OIDCReturn =
  * AuthCode union gives code undefined, and an auth_error beside an oidc marker is the error.
  * A marker is a hint any link can carry: the page never dispatches on it without the user's
  * click, and a lasting continuation is bound to same-origin state, continuation.put's nonce,
- * never to URL arguments alone.
+ * never to URL arguments alone. "link" is a link that waits: nothing is linked until the page has
+ * shown pendingLink's name and the person said yes, with completePendingLink.
  */
 export function readOIDCReturn(search: string): OIDCReturn {
   const q = new URLSearchParams(search);
@@ -52,8 +53,8 @@ export function readOIDCReturn(search: string): OIDCReturn {
   switch (markers[0]) {
     case "not_linked":
       return { kind: "not_linked" };
-    case "linked":
-      return { kind: "linked" };
+    case "link":
+      return { kind: "link" };
     case "stepped_up":
       return { kind: "stepped_up" };
     case "confirmed":
@@ -64,7 +65,8 @@ export function readOIDCReturn(search: string): OIDCReturn {
 }
 
 /**
- * The IdP identity a not-linked OIDC sign-in left in its pending-link cookie. The read is
+ * The IdP identity a not-linked OIDC sign-in, or a link that waits for the person's yes, left in
+ * its pending-link cookie. The read is
  * admitted like the sign-in start: `auth_https_required` over plain HTTP,
  * `auth_oidc_unavailable` with OIDC off, and `rate_limited` past the per-IP request limit.
  */

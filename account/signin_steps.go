@@ -89,8 +89,8 @@ func (s *Service) passkeyBegin(ctx context.Context, r *opRules, c Client, ticket
 	return set, u, creds, nil
 }
 
-// passkeyHolderIn is u, the account a pending passkey finish's deciding
-// Update read or created, once the rules allow it passkeys through tx;
+// passkeyHolderIn is u, the account a passkey is for, as a begin read it or a
+// finish's deciding Update read or created it, once the rules allow it passkeys through tx;
 // otherwise ErrPasskeysUnavailable, refused so the Update writes nothing.
 // err, or the nil u of a spent invite, which creates no account, comes back
 // as it is.

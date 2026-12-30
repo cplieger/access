@@ -1057,7 +1057,7 @@ describe("routes.json", () => {
     );
     expect(cb?.markers.find((m) => m.key === "oidc")?.values).toEqual([
       "confirmed",
-      "linked",
+      "link",
       "not_linked",
       "stepped_up",
     ]);

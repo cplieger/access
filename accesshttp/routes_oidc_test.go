@@ -142,13 +142,25 @@ func TestCallbackRedirects(t *testing.T) {
 		}
 		e.requireTrustedDevice(t, "alice@home", cookieNamed(w, device))
 	})
-	t.Run("linked", func(t *testing.T) {
-		e, w := session(t, accesstest.IdPOptions{}, "authOIDCStartLink", "/settings", false)
-		if loc := location(t, w); loc != "/settings?oidc=linked" {
-			t.Errorf("Location %q, want /settings?oidc=linked", loc)
+	t.Run("link", func(t *testing.T) {
+		e := newEnv(t, trustLimits)
+		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		b := e.signedInBrowser(t, "alice@home")
+		w := e.sessionFlow(t, b, idp, "authOIDCStartLink", "/settings", nil)
+		if loc := location(t, w); loc != "/settings?oidc=link" {
+			t.Errorf("Location %q, want /settings?oidc=link", loc)
 		}
-		if got := e.user(t, "alice@home").OIDC; got != idpIdentity(testIssuer) {
-			t.Errorf("alice linked to %+v, want the IdP's identity", got)
+		name, device := e.names()
+		if cookieNamed(w, name) != nil || cookieNamed(w, device) != nil || !e.user(t, "alice@home").OIDC.IsZero() {
+			t.Fatalf("the callback set %v and linked %+v, want no session and no link yet", w.Result().Cookies(), e.user(t, "alice@home").OIDC)
+		}
+		w = e.linkHeld(t, b)
+		if got := e.user(t, "alice@home"); got.OIDC != idpIdentity(testIssuer) || got.OIDCName != accesstest.DefaultIdPEmail {
+			t.Errorf("alice linked to %+v called %q, want the IdP's identity and email", got.OIDC, got.OIDCName)
+		}
+		var me MeResponse
+		if json.Unmarshal(w.Body.Bytes(), &me) != nil || me.User.OIDCName != accesstest.DefaultIdPEmail || !me.User.OIDCLinked {
+			t.Errorf("the answer %s, want the link and its name", w.Body)
 		}
 		e.requireLinkRotated(t, w, "alice@home")
 	})
@@ -159,15 +171,15 @@ func TestCallbackRedirects(t *testing.T) {
 	}{
 		{"stale_link", "authOIDCStartLink", "/settings", "/settings?auth_error=auth_oidc_failed", stale, false},
 		{"stale_step_up", "authOIDCStartStepUp", "/settings", "/settings?auth_error=auth_oidc_failed", stale, true},
-		{"one_oidc_marker", "authOIDCStartLink", "/settings?oidc=x", "/settings?oidc=linked", accesstest.IdPOptions{}, false},
+		{"one_oidc_marker", "authOIDCStartLink", "/settings?oidc=x", "/settings?oidc=link", accesstest.IdPOptions{}, false},
 		{"success_drops_auth_error", "authOIDCStartStepUp", "/p?auth_error=x", "/p?oidc=stepped_up", accesstest.IdPOptions{}, true},
 		{"failure_drops_oidc", "authOIDCStartLink", "/p?oidc=stepped_up", "/p?auth_error=auth_oidc_failed", stale, false},
-		{"other_pairs_survive", "authOIDCStartLink", "/x?a=%zz&b=1", "/x?a=%zz&b=1&oidc=linked", accesstest.IdPOptions{}, false},
-		{"fragment_kept", "authOIDCStartLink", "/a#x?y", "/a?oidc=linked#x?y", accesstest.IdPOptions{}, false},
-		{"fragment_dot_segments_kept", "authOIDCStartLink", "/settings#/../../admin", "/settings?oidc=linked#/../../admin", accesstest.IdPOptions{}, false},
-		{"non_ascii_escaped", "authOIDCStartLink", "/caf\u00e9#\u00e9", "/caf%C3%A9?oidc=linked#%C3%A9", accesstest.IdPOptions{}, false},
-		{"redirect_512_bytes", "authOIDCStartLink", "/" + strings.Repeat("a", 511), "/" + strings.Repeat("a", 511) + "?oidc=linked", accesstest.IdPOptions{}, false},
-		{"escaped_path_link", "authOIDCStartLink", "/A%2Fb?x=1", "/A%2Fb?x=1&oidc=linked", accesstest.IdPOptions{}, false},
+		{"other_pairs_survive", "authOIDCStartLink", "/x?a=%zz&b=1", "/x?a=%zz&b=1&oidc=link", accesstest.IdPOptions{}, false},
+		{"fragment_kept", "authOIDCStartLink", "/a#x?y", "/a?oidc=link#x?y", accesstest.IdPOptions{}, false},
+		{"fragment_dot_segments_kept", "authOIDCStartLink", "/settings#/../../admin", "/settings?oidc=link#/../../admin", accesstest.IdPOptions{}, false},
+		{"non_ascii_escaped", "authOIDCStartLink", "/caf\u00e9#\u00e9", "/caf%C3%A9?oidc=link#%C3%A9", accesstest.IdPOptions{}, false},
+		{"redirect_512_bytes", "authOIDCStartLink", "/" + strings.Repeat("a", 511), "/" + strings.Repeat("a", 511) + "?oidc=link", accesstest.IdPOptions{}, false},
+		{"escaped_path_link", "authOIDCStartLink", "/A%2Fb?x=1", "/A%2Fb?x=1&oidc=link", accesstest.IdPOptions{}, false},
 		{"escaped_path_step_up", "authOIDCStartStepUp", "/A%2Fb?x=1", "/A%2Fb?x=1&oidc=stepped_up", accesstest.IdPOptions{}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -186,7 +198,7 @@ func TestCallbackRedirects(t *testing.T) {
 			sealed := access.ValidateRedirectURI(seed)
 			for _, target := range []string{
 				sealed,
-				withMarker(sealed, markerOIDC, "linked"),
+				withMarker(sealed, markerOIDC, "link"),
 				withMarker(sealed, markerOIDC, "stepped_up"),
 				withMarker(sealed, markerError, "x"),
 			} {
@@ -613,16 +625,19 @@ func TestCallbackPassesDecodedQuery(t *testing.T) {
 	}
 }
 
-// TestPendingTooLarge oversizes the IdP's preferred_username, which the
-// pending link carries as its username hint with no bound of its own: the
-// callback answers auth_oidc_failed with pending_too_large and sets no
-// pending cookie, whether or not the hint names a user.
+// TestPendingTooLarge oversizes the one group the admission rule lists, which
+// the pending link carries whole: the callback answers auth_oidc_failed with
+// pending_too_large and sets no pending cookie, whether or not the token's
+// email names a user.
 func TestPendingTooLarge(t *testing.T) {
-	hint := strings.Repeat("u", 4<<10)
+	group := strings.Repeat("u", 4<<10)
+	lists := func(r *account.Rules) {
+		r.OIDCAdmission = account.OIDCAdmission{Claim: "groups", AllowedValues: []string{group}}
+	}
 	for _, exists := range []bool{true, false} {
 		t.Run("local_user_"+map[bool]string{true: "yes", false: "no"}[exists], func(t *testing.T) {
-			e := newEnv(t, envOptions{})
-			idp := e.useIdP(t, accesstest.IdPOptions{PreferredUsername: &hint, EmailVerified: false}, nil)
+			e := newEnv(t, envOptions{rules: lists})
+			idp := e.useIdP(t, accesstest.IdPOptions{Groups: []string{group}}, nil)
 			if exists {
 				e.createUser(t, accesstest.DefaultIdPEmail, userRights)
 			}

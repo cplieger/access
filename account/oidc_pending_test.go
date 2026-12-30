@@ -99,8 +99,7 @@ func TestPendingSealer(t *testing.T) {
 // its name and value over 4096 octets (RFC 6265bis §5.6), or that Seal
 // refuses sets no cookie, and the callback answers ErrPendingTooLarge with
 // no failure redirect and one WARN naming the payload's size. The size
-// moves with preferred_username, which the pending link carries as its
-// hint with no bound of its own.
+// moves with the one group the admission rule lists, which no narrowing drops.
 func TestPendingTooLarge(t *testing.T) {
 	t.Parallel()
 	type answer struct {
@@ -114,9 +113,11 @@ func TestPendingTooLarge(t *testing.T) {
 	// cookie's name leaves value lengths of 4096 and 4097 octets in total
 	// that a sealed payload reaches: an unpadded base64url length is never
 	// 1 mod 4 (RFC 4648 §5).
-	callback := func(t *testing.T, hint string) answer {
+	callback := func(t *testing.T, group string) answer {
 		t.Helper()
-		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{EmailVerified: false, PreferredUsername: &hint}), pwOptions{cookie: "ab"})
+		f := newOIDCFixture(t, newOIDCRig(t, claimIdP("groups", `["`+group+`"]`)), pwOptions{cookie: "ab", rules: rulesWith(func(r *account.Rules) {
+			r.OIDCAdmission = account.OIDCAdmission{Claim: "groups", AllowedValues: []string{group}}
+		})})
 		cb := f.signInFlow(t)
 		rec := httptest.NewRecorder()
 		_, target, err := f.svc.OIDCFinish(t.Context(), localClient, cb.p, rec, cb.r, cb.query)
@@ -141,45 +142,43 @@ func TestPendingTooLarge(t *testing.T) {
 			t.Errorf("callback = %v, redirect %q, pending cookie %v, WARN payload %d; want ErrPendingTooLarge, none, none and one WARN", a.err, a.target, a.cookie, a.payload)
 		}
 	}
-	const sealRefused = 4 << 10
-	over := callback(t, strings.Repeat("u", sealRefused))
-	if over.payload <= access.MaxSealPayload {
-		t.Fatalf("a %d-byte hint gave a %d-byte payload, want one past MaxSealPayload", sealRefused, over.payload)
-	}
-	overhead := over.payload - sealRefused
 	// The value is the unpadded base64url of the nonce, the expiry frame,
 	// the payload and the tag, 40 octets besides the payload.
 	sealed := func(payload int) int { return ((payload+40)*8 + 5) / 6 }
-	// hintFor is the hint whose cookie's name and value are total octets.
-	hintFor := func(t *testing.T, total int) string {
+	small := callback(t, "u")
+	if small.err != nil || small.cookie == nil {
+		t.Fatalf("callback with a short group = %v, pending cookie %v; want the cookie set", small.err, small.cookie)
+	}
+	overhead := len(small.cookie.Value)*6/8 - 40 - 1
+	// groupFor is the group whose cookie's name and value are total octets.
+	groupFor := func(t *testing.T, total int) string {
 		t.Helper()
 		for p := overhead; p <= access.MaxSealPayload; p++ {
-			if len(over.name)+sealed(p) == total {
+			if len(small.name)+sealed(p) == total {
 				return strings.Repeat("u", p-overhead)
 			}
 		}
-		t.Fatalf("no payload gives a %d-octet cookie named %q", total, over.name)
+		t.Fatalf("no payload gives a %d-octet cookie named %q", total, small.name)
 		return ""
 	}
-	t.Run("seal_refuses", func(t *testing.T) { refused(t, over) })
-	t.Run("cookie_over_4096", func(t *testing.T) {
+	t.Run("seal_refuses", func(t *testing.T) {
 		t.Parallel()
-		a := callback(t, strings.Repeat("u", access.MaxSealPayload-overhead))
+		a := callback(t, strings.Repeat("u", access.MaxSealPayload))
 		refused(t, a)
-		if a.payload != access.MaxSealPayload {
-			t.Errorf("payload %d, want MaxSealPayload, which Seal accepts", a.payload)
+		if a.payload <= access.MaxSealPayload {
+			t.Errorf("payload %d, want one past MaxSealPayload", a.payload)
 		}
 	})
 	t.Run("fits_at_4096", func(t *testing.T) {
 		t.Parallel()
-		a := callback(t, hintFor(t, 4096))
+		a := callback(t, groupFor(t, 4096))
 		if a.err != nil || a.cookie == nil || len(a.cookie.Name)+len(a.cookie.Value) != 4096 {
 			t.Errorf("callback = %v, pending cookie %v; want the cookie set, its name and value 4096 octets", a.err, a.cookie)
 		}
 	})
 	t.Run("4097", func(t *testing.T) {
 		t.Parallel()
-		refused(t, callback(t, hintFor(t, 4097)))
+		refused(t, callback(t, groupFor(t, 4097)))
 	})
 }
 

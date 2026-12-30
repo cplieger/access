@@ -247,7 +247,7 @@ func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *acces
 // synced to v.syncTo when v.sync is set. The account's other local methods
 // stay as the mode keeps them, dormant.
 func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.User, link *pendingLink, v *adminLinkVerify) error {
-	u.OIDC, u.UpdatedAt = link.identity(), s.now()
+	s.setLink(u, link.identity(), link.UsernameHint)
 	if err := tx.UpdateUser(ctx, u); err != nil {
 		return err
 	}
