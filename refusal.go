@@ -126,7 +126,7 @@ var codeTable = [...]codeRow{
 	{CodeRateLimited, "Too many attempts. Try again later.", http.StatusTooManyRequests, false},
 	{CodeHeldLimit, "Wait for an open request or stream to end, then retry.", http.StatusTooManyRequests, false},
 	{CodeBusy, "The server is busy. Try again shortly.", http.StatusServiceUnavailable, true},
-	{CodeMailBusy, "Too many mails wait to be sent. Try again in a few minutes.", http.StatusServiceUnavailable, true},
+	{CodeMailBusy, "Too many mails wait to be sent. Try again in a few minutes.", http.StatusServiceUnavailable, false},
 	{CodeAccountsUnavailable, "The service is unavailable. Try again shortly.", http.StatusServiceUnavailable, true},
 	{CodeMixedCredentials, "Send one credential, a session cookie or an API key, not both.", http.StatusBadRequest, false},
 	{CodeBadBody, "The request body is not valid JSON.", http.StatusBadRequest, false},

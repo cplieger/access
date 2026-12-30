@@ -6,19 +6,14 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/account"
 )
 
 // digits asks for digits to username in the session of cookie and answers them.
 func (e *env) digits(t *testing.T, box mailbox, username string, cookie *http.Cookie) string {
 	t.Helper()
 	e.requireStatus(t, do(e.route(t, "authAddressBegin"), e.post(t, "authAddressBegin", jsonBody(t, AddressRequest{Username: username}), cookie)), http.StatusOK)
-	select {
-	case l := <-box:
-		return l.Secret.Reveal()
-	case <-time.After(10 * time.Second):
-		t.Fatal("no letter with digits")
-		return ""
-	}
+	return box.next(t, account.LetterAddressCode)
 }
 
 func addAddressScenarios(out map[scenarioKey]scenario) {
@@ -41,7 +36,7 @@ func addAddressScenarios(out map[scenarioKey]scenario) {
 		e.createUser(t, "bob@home", userRights)
 		return ask("bob@home")(t, e)
 	}}
-	out[scenarioKey{begin, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: ask("alice@work.example")}
+	out[scenarioKey{begin, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: ask("gone@home")}
 	out[scenarioKey{begin, access.CodeSSOOnly}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		r := ask("alice@work.example")(t, e)
 		e.keepDormant(t, "alice@home")

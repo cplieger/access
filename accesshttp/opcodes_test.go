@@ -529,6 +529,7 @@ var producerErrors = map[string]error{
 	modulePath + ".ErrTokenInvalid":                      access.ErrTokenInvalid,
 	modulePath + ".PasswordError":                        &access.PasswordError{Reason: access.PasswordCommon},
 	modulePath + "/account.ErrSessionRequired":           account.ErrSessionRequired,
+	modulePath + "/account.ErrMailBusy":                  account.ErrMailBusy,
 	modulePath + "/account.OwnerError":                   &account.OwnerError{Err: errors.New("hook refused")},
 	modulePath + "/account.ErrRightRequired":             account.ErrRightRequired,
 	modulePath + "/account.ErrPasswordOwnerOnly":         account.ErrPasswordOwnerOnly,

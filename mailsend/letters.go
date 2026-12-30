@@ -20,7 +20,10 @@ const when = "2 January 2006, 15:04 MST"
 func (s *Sender) message(l *account.Letter) Message {
 	app := s.cfg.App
 	m := Message{Date: time.Now(), App: app, To: l.To}
-	at := app + " (" + l.Origin + ")"
+	at, where := app, ""
+	if l.Origin != "" { // an app at home may have no address yet
+		at, where = app+" ("+l.Origin+")", " at "+l.Origin
+	}
 	until := l.Until.Format(when)
 	switch l.Kind {
 	case account.LetterPasswordLink:
@@ -54,12 +57,19 @@ func (s *Sender) message(l *account.Letter) Message {
 			"The link works once, until "+until+".",
 			"If you do not know what this is about, do nothing.",
 		)
+	case account.LetterMore:
+		m.Subject = "More changes: " + app
+		m.Text = lines(
+			"More was changed about your account at "+at+" within the last hour than "+app+" sends mails about.",
+			"If that was you, you have nothing to do.",
+			"If you do not know about it, sign in"+where+", change your password and end the other sign-ins. The list of what happened stands in your account. If you cannot sign in, ask whoever runs "+app+".",
+		)
 	default:
 		m.Subject = changed(l.Change) + ": " + app
 		m.Text = lines(
 			"Your account at "+at+": "+strings.ToLower(changed(l.Change)[:1])+changed(l.Change)[1:]+", on "+l.At.Format(when)+by(l)+".",
 			"If that is right, you have nothing to do.",
-			"If you do not know about it, sign in at "+l.Origin+", change your password and end the other sign-ins. If you cannot sign in, ask whoever runs "+app+".",
+			"If you do not know about it, sign in"+where+", change your password and end the other sign-ins. If you cannot sign in, ask whoever runs "+app+".",
 		)
 	}
 	return m
@@ -109,6 +119,7 @@ var changes = map[account.EventKind]string{
 	account.EventUserDisabled:               "The account was turned off",
 	account.EventRightsChanged:              "What the account may do was changed",
 	account.EventUserRenamed:                "The address of the account was changed",
+	account.EventPasswordLinkUsed:           "A link from a mail gave a new password or passkey",
 }
 
 func changed(k account.EventKind) string {

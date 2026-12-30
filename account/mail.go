@@ -22,6 +22,7 @@ const (
 	LetterAddressCode  LetterKind = "address_code"  // the digits that confirm an address
 	LetterInvitation   LetterKind = "invitation"
 	LetterChange       LetterKind = "change" // a note after a change of the person's sign-in
+	LetterMore         LetterKind = "more"   // the last note of an hour: more happened
 )
 
 // Letter is one mail to one person, before it has words.

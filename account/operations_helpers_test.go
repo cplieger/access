@@ -3,6 +3,7 @@ package account_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"slices"
@@ -55,6 +56,7 @@ type opWorld struct {
 	// records from localClient.
 	client account.Client
 	sealer *access.Sealer // Config.TOTP.Sealer
+	post   post           // Config.Mailer
 	// census makes an out-of-band operation's Actor As(p) for every p,
 	// the zero principal included.
 	census bool
@@ -79,13 +81,14 @@ func newOpWorld(t *testing.T, o worldOptions) *opWorld {
 		r.SetupTokenRequired = tokenless
 		r.Provisioning = account.Provisioning{Enabled: true, Rights: userRights}
 		r.Registration, r.RegistrationRights = account.RegistrationOpen, plainRights
+		r.Mail, r.HTTPSOrigin = true, testHTTPSOrigin
 		if o.rules != nil {
 			o.rules(&r)
 		}
 		return r
 	}
 	opts := options{store: w.fs, rules: rules, hooks: o.hooks, edit: func(c *account.Config) {
-		c.TOTP = account.TOTPConfig{Sealer: w.sealer, Issuer: testIssuer}
+		c.TOTP, c.Mailer = account.TOTPConfig{Sealer: w.sealer, Issuer: testIssuer}, &w.post
 		if o.policy != nil {
 			c.Policy = o.policy
 		}
@@ -538,6 +541,18 @@ func publicOperations() []operation {
 				},
 			}
 		}},
+		{name: "OpenLink", class: classPublic, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+			w.alice.ConfirmedAt = time.Now()
+			secret, rec := access.NewOneTimeToken(access.PurposePasswordLink, time.Hour, time.Now())
+			rec.Username, rec.UserID, rec.Generation = w.alice.Username, w.alice.ID, w.alice.RecoveryGeneration
+			if err := errors.Join(w.mem.UpdateUser(t.Context(), w.alice), w.mem.CreateOneTimeToken(t.Context(), rec)); err != nil {
+				t.Fatal(err)
+			}
+			return opCall{run: func(ctx context.Context) error {
+				_, err := w.svc.OpenLink(ctx, w.client, secret)
+				return err
+			}, want: none}
+		}},
 		{name: "SetCredentialPassword", step: true, class: classPublic, transport: plainRefused, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			ticket := w.setCredentialTicket(t, w.client)
 			return opCall{
@@ -979,6 +994,26 @@ func recentOperations() []operation {
 				actor: actorOf(p), target: u.ID,
 				run:  func(ctx context.Context) error { return w.svc.ResumeAPIKey(ctx, p, k.ID) },
 				want: events(account.Event{Kind: account.EventKeyResumed, UserID: u.ID, KeyID: k.ID, Actor: actorOf(p)}),
+			}
+		}},
+		{name: "BeginAddress", class: classRecentAuth, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+			return opCall{run: func(ctx context.Context) error {
+				_, err := w.svc.BeginAddress(ctx, w.client, p, w.name("another"))
+				return err
+			}, want: none}
+		}},
+		{name: "FinishAddress", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			u, digits := w.owner(t, p), "123456"
+			// Whoever is refused here is refused below, before the digits count.
+			if _, err := w.svc.BeginAddress(t.Context(), localClient, p, w.name("another")); err == nil {
+				digits = w.post.letters[len(w.post.letters)-1].Secret.Reveal()
+			}
+			return opCall{
+				run: func(ctx context.Context) error { _, err := w.svc.FinishAddress(ctx, w.client, p, digits); return err },
+				want: events(
+					account.Event{Kind: account.EventUserRenamed, UserID: u.ID, Actor: actorOf(p)},
+					account.Event{Kind: account.EventAddressConfirmed, UserID: u.ID, Actor: actorOf(p)},
+				),
 			}
 		}},
 		{name: "SetPassword", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {

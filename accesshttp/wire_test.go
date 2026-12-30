@@ -142,10 +142,14 @@ func TestViewsCarryEveryField(t *testing.T) {
 	me := account.Me{
 		User: user, Methods: methods, CanLinkOIDC: true, SSOOnly: true, SingleUser: true,
 		Current: account.CurrentSession{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), StepUpTime: at(4), IdleDeadline: at(2), AbsoluteDeadline: at(3), TrustedDevice: true},
+
+		AddressWaiting: &account.AddressWaiting{Address: "alice@work.example", EndsAt: at(3), AgainAt: at(2), TriesLeft: 4, Failed: true},
 	}
 	wantMe := MeResponse{
 		User: wantAccount, Methods: wantMethods, CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true,
 		Session: CurrentSessionView{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), StepUpTime: at(4), IdleDeadline: at(2), AbsoluteDeadline: at(3), TrustedDevice: true},
+
+		AddressWaiting: &AddressWaitingView{Username: "alice@work.example", EndsAt: at(3), AgainAt: at(2), TriesLeft: 4, Failed: true},
 	}
 	wantSignedIn := SignedInResponse{User: wantAccount, SessionID: "sess"}
 	wantPasskeySignedIn := PasskeySignedInResponse{User: wantAccount, SessionID: "sess", CloneWarning: true}

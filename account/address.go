@@ -59,7 +59,7 @@ func (s *Service) BeginAddress(ctx context.Context, c Client, p access.Principal
 	}
 	var me Me
 	if !r.Mail {
-		err = s.change(ctx, byClient(As(p), c).within(s.recentAuth, r), func(tx Tx, j *journal) error {
+		err = s.change(ctx, by(As(p)).within(s.recentAuth, r), func(tx Tx, j *journal) error {
 			u, inErr := s.addresseeIn(ctx, tx, p)
 			if inErr != nil {
 				return inErr
@@ -127,7 +127,7 @@ func (s *Service) FinishAddress(ctx context.Context, c Client, p access.Principa
 		return Me{}, err
 	}
 	var me Me
-	err = s.change(ctx, byClient(As(p), c).within(s.recentAuth, r), func(tx Tx, j *journal) error {
+	err = s.change(ctx, by(As(p)).within(s.recentAuth, r), func(tx Tx, j *journal) error {
 		u, inErr := s.addresseeIn(ctx, tx, p)
 		if inErr != nil {
 			return inErr
@@ -141,11 +141,10 @@ func (s *Service) FinishAddress(ctx context.Context, c Client, p access.Principa
 		me, inErr = s.meIn(ctx, tx, r, c, u, p)
 		return inErr
 	})
-	if err == nil || errors.Is(err, ErrUsernameTaken) || errors.Is(err, ErrCodeInvalid) {
-		s.digits.end(p.User.ID, d)
-		me.AddressWaiting = nil
-	}
 	if err != nil {
+		if !errors.Is(err, ErrUsernameTaken) && !errors.Is(err, ErrCodeInvalid) { // such as the store's: they work again
+			s.digits.back(p.User.ID, d)
+		}
 		return Me{}, err
 	}
 	return me, nil
@@ -170,6 +169,9 @@ func (s *Service) setAddressIn(ctx context.Context, tx Tx, j *journal, u *access
 	former := u.Username
 	if former == address && confirmed.IsZero() {
 		return nil
+	}
+	if former != address {
+		j.renames(u)
 	}
 	now := s.now()
 	u.Username, u.ConfirmedAt, u.UpdatedAt = address, confirmed, now
@@ -224,12 +226,12 @@ func (d *digitsOnTheWay) put(userID int64, w *digitsFor) {
 	d.of[userID] = w
 }
 
-// end takes w away, unless newer digits have taken its place.
-func (d *digitsOnTheWay) end(userID int64, w *digitsFor) {
+// back puts w back after try has taken it, unless newer digits are there.
+func (d *digitsOnTheWay) back(userID int64, w *digitsFor) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.of[userID] == w {
-		delete(d.of, userID)
+	if d.of[userID] == nil {
+		d.of[userID] = w
 	}
 }
 
@@ -259,8 +261,8 @@ func (d *digitsOnTheWay) liveLocked(userID int64, session string, now time.Time)
 	return w
 }
 
-// try answers what userID's session waits for when code is right, and counts it when it
-// is wrong: the last wrong one ends the digits.
+// try takes what userID's session waits for when code is right, so that it works once,
+// and counts it when it is wrong: the last wrong one ends the digits.
 func (d *digitsOnTheWay) try(userID int64, session, code string, now time.Time) (*digitsFor, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -269,6 +271,7 @@ func (d *digitsOnTheWay) try(userID int64, session, code string, now time.Time) 
 		return nil, &CodeError{Reason: ReasonCodeExpired}
 	}
 	if subtle.ConstantTimeCompare([]byte(code), []byte(w.code.Reveal())) == 1 {
+		delete(d.of, userID)
 		return w, nil
 	}
 	w.view.TriesLeft--

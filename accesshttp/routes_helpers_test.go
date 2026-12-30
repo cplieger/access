@@ -196,6 +196,18 @@ func (v vanishing) dropActor(ctx context.Context, a account.Actor) {
 	}
 }
 
+func (v vanishing) BeginAddress(ctx context.Context, c account.Client, p access.Principal, name string) (account.Me, error) {
+	if name == "gone@home" {
+		v.drop(ctx, p)
+	}
+	return v.accountAPI.BeginAddress(ctx, c, p, name)
+}
+
+func (v vanishing) FinishAddress(ctx context.Context, c account.Client, p access.Principal, code string) (account.Me, error) {
+	v.drop(ctx, p)
+	return v.accountAPI.FinishAddress(ctx, c, p, code)
+}
+
 func (v vanishing) CreateUser(ctx context.Context, a account.Actor, in account.NewUser) (*access.User, error) {
 	v.dropActor(ctx, a)
 	return v.accountAPI.CreateUser(ctx, a, in)

@@ -279,6 +279,16 @@ func TestWords(t *testing.T) {
 		if m := mailsend.Words(o.Sender, &l); !strings.Contains(m.Text, "the address of the account was changed, on 30 December 2026, 21:05 UTC, by an admin.") {
 			t.Errorf("a note reads\n%s", m.Text)
 		}
+		for _, k := range account.NotedKinds() {
+			l.Change = k
+			if m := mailsend.Words(o.Sender, &l); strings.HasPrefix(m.Subject, "Something") {
+				t.Errorf("a note about %s says nothing: %s", k, m.Subject)
+			}
+		}
+		l.Kind, l.Origin = account.LetterMore, ""
+		if m := mailsend.Words(o.Sender, &l); !strings.Contains(m.Text, "sign in, change your password") || strings.Contains(m.Text, "()") {
+			t.Errorf("from an app with no address the last note reads\n%s", m.Text)
+		}
 	})
 }
 

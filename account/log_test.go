@@ -60,7 +60,7 @@ var kindClasses = func() map[account.EventKind]account.LogClass {
 	m := map[account.EventKind]account.LogClass{account.EventSessionsExpired: ""}
 	for _, k := range []account.EventKind{
 		account.EventSignedIn, account.EventSteppedUp, account.EventSessionRevoked, account.EventBrowserForgotten,
-		account.EventOIDCNotAdmitted, account.EventSecondFactorFailed, account.EventTemporaryPasswordUsed,
+		account.EventOIDCNotAdmitted, account.EventSecondFactorFailed, account.EventTemporaryPasswordUsed, account.EventPasswordLinkSent,
 	} {
 		m[k] = account.LogClassSession
 	}
@@ -70,6 +70,7 @@ var kindClasses = func() map[account.EventKind]account.LogClass {
 		account.EventSetupTokenIssued, account.EventKeyMinted, account.EventKeyRevoked, account.EventKeyRotated,
 		account.EventKeyRightsChanged, account.EventKeyPaused, account.EventKeyResumed,
 		account.EventUserDisabled, account.EventUserEnabled, account.EventUserDeleted, account.EventRightsChanged, account.EventUserRenamed,
+		account.EventAddressConfirmed, account.EventPasswordLinkUsed,
 		account.EventUserCreated, account.EventInviteIssued, account.EventInviteRevoked, account.EventMethodLocked, account.EventMethodReenabled,
 		account.EventOwnerSet, account.EventOwnerRemoved, account.EventSSOModeChanged, account.EventRightsSynced, account.EventProviderWithdrew,
 		account.EventTemporaryPasswordSet, account.EventTemporaryPasswordWithdrawn,
@@ -1009,6 +1010,15 @@ func TestEveryLoggedKindHasAProducer(t *testing.T) {
 			_, session, _ := a.managed(t, account.ProviderCheck{Key: "sealed", SignedInAt: at, GoodAt: at, AskedAt: at, Tried: true})
 			_, _ = a.authenticate(t.Context(), session)
 			note(logOf(t, a.mem))
+		})
+		t.Run("link", func(t *testing.T) {
+			t.Parallel()
+			w := newLinkWorld(t, linkRules())
+			ticket := w.open(t, w.link(t), account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
+			if _, err := w.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword), false); err != nil {
+				t.Fatalf("SetCredentialPassword = %v", err)
+			}
+			note(logOf(t, w.mem))
 		})
 		t.Run("browser_sweep", func(t *testing.T) {
 			t.Parallel()

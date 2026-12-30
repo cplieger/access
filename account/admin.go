@@ -227,7 +227,8 @@ type userUpdate struct {
 	added, removed []string // rights
 	managingMoved  bool     // added or removed holds access.RightUsers
 	enabledMoved   bool
-	formerName     string // with renamed
+	formerName     string       // with renamed
+	former         *access.User // before the change
 	renamed        bool
 	approved       bool // the enable approved a waiting registration
 	temporary      bool // the disable deleted a temporary password an admin gave
@@ -320,7 +321,7 @@ func (s *Service) authorizeOwned(ctx context.Context, d *Decision) error {
 // enable grants an owner its authority again, so an owner lacking the
 // break-glass path is refused as a promotion is.
 func (s *Service) applyUserChange(ctx context.Context, tx Tx, ua *userAdmin, target *access.User, ch UserChange, res *userUpdate) error {
-	res.user = target.Clone()
+	res.user, res.former = target.Clone(), target.Clone()
 	if changed, err := setChanged(target, ch, res); err != nil || !changed {
 		return err
 	}
@@ -441,6 +442,7 @@ func (s *Service) addUserUpdate(j *journal, userID int64, actor EventActor, res 
 	at := s.now()
 	disabled := res.enabledMoved && !res.user.Enabled
 	if res.renamed {
+		j.renames(res.former)
 		j.add(Event{Kind: EventUserRenamed, At: at, UserID: userID, Actor: actor})
 		j.entries[len(j.entries)-1].FormerName = res.formerName
 	}

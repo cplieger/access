@@ -371,6 +371,7 @@ var storeRefusals = map[string]map[string]error{
 	"AcceptInvitePasskeyFinish":  {"CreateUser": account.ErrUsernameTaken},
 	"CreateUser":                 {"CreateUser": account.ErrUsernameTaken},
 	"UpdateUser":                 {"UpdateUser": account.ErrUsernameTaken},
+	"FinishAddress":              {"UpdateUser": account.ErrUsernameTaken},
 	"CreatePendingOIDC":          {"CreateUser": account.ErrUsernameTaken},
 	"RenamePasskey":              {"RenamePasskey": account.ErrNotFound},
 	"RenameSession":              {"UpdateSessionLabel": account.ErrNotFound},

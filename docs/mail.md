@@ -69,6 +69,15 @@ A link is good for 24 hours and gives one new password. Until then the person ma
 
 The last step asks all of it again in its own write.
 
+## A note after a change
+
+Whoever changes something about how a person signs in causes a short mail to that person: what changed, when, who did it, and what to do if it was not them. `account.NotedKinds` lists the changes, such as a new password, a passkey, an API key, or an admin who switched the account off. One act sends one mail, also where it writes several entries into the security log.
+
+- It goes to the confirmed address the person had before the change, so a new address is told to the old one.
+- A person gets ten such mails an hour, then one that says there were more.
+- What somebody does to their own sign-ins, such as ending one, is no news to them and sends nothing.
+- Mails that wait when your app stops are lost. The entry in the security log stays, and `Service.Activity` shows it to the person.
+
 ## In the log
 
 `address_confirmed`, `password_link_sent` and `password_link_used` stand in the [security log](security-log.md). The lines about mail in your app's log are in [the list](log-lines.md#mail). None of them has an address or a link.

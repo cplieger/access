@@ -1,6 +1,7 @@
 package accesshttp
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -11,12 +12,32 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// mailbox is a Mailer that hands on each letter.
+// mailbox is a Mailer that hands on each letter, and has no room once it is full.
 type mailbox chan account.Letter
 
 func (b mailbox) Send(l account.Letter) error {
-	b <- l
-	return nil
+	select {
+	case b <- l:
+		return nil
+	default:
+		return errors.New("the mailbox is full")
+	}
+}
+
+// next waits for a letter of kind k, past the notes about other changes, and answers
+// what it carries.
+func (b mailbox) next(t *testing.T, k account.LetterKind) string {
+	t.Helper()
+	for {
+		select {
+		case l := <-b:
+			if l.Kind == k {
+				return l.Secret.Reveal()
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("no letter of kind %s", k)
+		}
+	}
 }
 
 // mailing is an app at testOrigin that sends its mail into box.
@@ -42,13 +63,7 @@ func (e *env) confirmedUser(t testing.TB, name string) {
 func (e *env) link(t *testing.T, box mailbox) string {
 	t.Helper()
 	e.requireStatus(t, e.forgot(t, "alice@home"), http.StatusAccepted)
-	select {
-	case l := <-box:
-		return l.Secret.Reveal()
-	case <-time.After(10 * time.Second):
-		t.Fatal("no letter for alice")
-		return ""
-	}
+	return box.next(t, account.LetterPasswordLink)
 }
 
 func (e *env) forgot(t *testing.T, name string) *httptest.ResponseRecorder {
@@ -95,7 +110,7 @@ func TestForgottenPassword(t *testing.T) {
 		for _, keep := range []bool{false, true} {
 			t.Run(map[bool]string{false: "password", true: "passkey"}[passkey]+map[bool]string{false: "", true: "_keeping"}[keep], func(t *testing.T) {
 				t.Parallel()
-				box := make(mailbox, 1)
+				box := make(mailbox, 4)
 				e := newEnv(t, with(passkeys, mailing(box)))
 				e.confirmedUser(t, "alice@home")
 				alice := e.user(t, "alice@home")
@@ -108,7 +123,7 @@ func TestForgottenPassword(t *testing.T) {
 						t.Errorf("%s's address: %d %q, want 202 with nothing in it", who, w.Code, w.Body)
 					}
 				}
-				token := (<-box).Secret.Reveal()
+				token := box.next(t, account.LetterPasswordLink)
 				out := signInOutcome(t, e, do(e.route(t, "authLoginLink"), e.post(t, "authLoginLink", jsonBody(t, TokenRequest{Token: token}))))
 				if out.Pending == nil || out.Pending.Next != account.NextSetCredential || out.Pending.ByLink == nil || *out.Pending.ByLink != (PendingByLink{Username: "alice@home", APIKeys: 1}) {
 					t.Fatalf("the link answers %+v, want the step for alice's new password with her one API key", out.Pending)

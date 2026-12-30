@@ -65,11 +65,13 @@ type journal struct {
 	sessions map[string]shown
 	keys     map[int64]shown
 	names    map[int64]string // usernames by user ID; whoever deletes a user puts theirs here
+	former   map[int64]string // see renames
 	made     *shown           // the session the run created; nil for none
 	ua       string           // the source's userAgent
 	entries  []LogEntry
 	unlogged []Event  // events the log does not hold, delivered after entries'
 	lowered  []string // the sessions whose caps the run lowered, with no event
+	notes    []note
 }
 
 // change is changeFrom for a change o's actor makes. Each run first reads a
@@ -111,12 +113,14 @@ func (s *Service) changeFrom(ctx context.Context, src source, fn func(tx Tx, j *
 	}
 	slices.SortFunc(j.entries, func(a, b LogEntry) int { return cmp.Compare(a.Event.Seq, b.Event.Seq) })
 	s.committed(append(j.entries, unloggedEntries(j.unlogged, j.ip)...), j.lowered)
+	s.sendNotes(j.notes)
 	return nil
 }
 
 func (j *journal) reset(ip netip.Addr) {
 	j.sessions, j.keys, j.names = map[string]shown{}, map[int64]shown{}, map[int64]string{}
 	j.made, j.entries, j.ip = nil, nil, ip
+	j.former, j.notes = map[int64]string{}, nil
 	j.unlogged, j.lowered = nil, nil
 }
 
@@ -219,6 +223,10 @@ func (j *journal) append(ctx context.Context, tx Tx) error {
 		if err := tx.AppendLog(ctx, &j.entries[i]); err != nil {
 			return err
 		}
+	}
+	var err error
+	if j.notes, err = j.notesIn(ctx, tx); err != nil {
+		return err
 	}
 	return j.s.trimLog(ctx, tx, j.entries)
 }

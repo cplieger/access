@@ -233,6 +233,24 @@ func proofCases() []proofCase {
 				return err
 			})
 		}},
+		{route: "authAddressFinish", events: []account.EventKind{account.EventAddressConfirmed}, arrange: func(t testing.TB, w *world) attempt {
+			c := sessionCred(w.session(t, "root@home", 0))
+			p := w.principal(t, c)
+			w.turnOn(func(r *account.Rules) { r.Mail = true })
+			if _, err := w.svc.BeginAddress(t.Context(), client(), p, "root@home"); err != nil {
+				t.Fatalf("BeginAddress: %v", err)
+			}
+			digits := (<-w.letters).Secret.Reveal()
+			return attempt{
+				req: func() *http.Request {
+					return w.post(t, "authAddressFinish", "", jsonOf(t, accesshttp.AddressCodeRequest{Code: digits}), c)
+				},
+				call: func(ctx context.Context) error {
+					_, err := w.svc.FinishAddress(ctx, client(), p, digits)
+					return err
+				},
+			}
+		}},
 		{route: "authStepUpPasskeyFinish", events: []account.EventKind{account.EventSteppedUp}, arrange: func(t testing.TB, w *world) attempt {
 			dev := w.enrolPasskey(t, "root@home")
 			c := sessionCred(w.session(t, "root@home", 0))
