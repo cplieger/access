@@ -826,7 +826,7 @@ func (s *Service) UnlinkOIDC(ctx context.Context, p access.Principal) error {
 		if heldErr := requireHeld(ctx, tx, u, gone); heldErr != nil {
 			return heldErr
 		}
-		if guardErr := s.guardLastMethod(ctx, tx, r, u, gone); guardErr != nil {
+		if guardErr := s.guardUnlinkIn(ctx, tx, u); guardErr != nil {
 			return guardErr
 		}
 		s.setLink(u, access.OIDCIdentity{}, "")
@@ -862,7 +862,7 @@ func (s *Service) AdminUnlinkOIDC(ctx context.Context, a Actor, userID int64) er
 		if targetErr != nil {
 			return targetErr
 		}
-		if guardErr := s.guardLastMethod(ctx, tx, r, target, credential{method: access.MethodOIDC}); guardErr != nil {
+		if guardErr := s.guardUnlinkIn(ctx, tx, target); guardErr != nil {
 			return guardErr
 		}
 		if writeErr := s.unlinkWriteIn(ctx, tx, j, a, target); writeErr != nil {
@@ -874,6 +874,15 @@ func (s *Service) AdminUnlinkOIDC(ctx context.Context, a Actor, userID int64) er
 		s.pending.dropUser(userID)
 	}
 	return err
+}
+
+// guardUnlinkIn is guardLastMethod for u's link, inside the unlink's Update.
+func (s *Service) guardUnlinkIn(ctx context.Context, tx Tx, u *access.User) error {
+	r, err := s.rulesNowIn(ctx, tx)
+	if err != nil {
+		return err
+	}
+	return s.guardLastMethod(ctx, tx, r, u, credential{method: access.MethodOIDC})
 }
 
 // unlinkWriteIn removes target's link and ends every session of it, each

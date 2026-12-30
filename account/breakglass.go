@@ -93,10 +93,13 @@ func breakGlassRuleIn(ctx context.Context, tx Tx, r opRules) (opRules, error) {
 }
 
 // ownerPathIn is breakGlassIn under breakGlassRuleIn, for a grant of owner
-// authority to u.
-func (s *Service) ownerPathIn(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) {
-	r, err := breakGlassRuleIn(ctx, tx, r)
+// authority to u in tx.
+func (s *Service) ownerPathIn(ctx context.Context, tx Tx, u *access.User) (bool, error) {
+	r, err := s.rulesNowIn(ctx, tx)
 	if err != nil {
+		return false, err
+	}
+	if r, err = breakGlassRuleIn(ctx, tx, r); err != nil {
 		return false, err
 	}
 	return s.breakGlassIn(ctx, tx, r, u)

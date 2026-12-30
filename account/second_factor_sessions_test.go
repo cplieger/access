@@ -309,9 +309,20 @@ func TestRuleOnLeavesSingleSignOn(t *testing.T) {
 	if err != nil || before.Kind != account.OutcomeSignedIn {
 		t.Fatalf("callback = %+v, %v; want signed in", before, err)
 	}
+	passwordUser(t, f.mem, f.hasher, "bob@home", goodPassword)
+	weak, err := f.login(t.Context(), localClient, "bob@home", goodPassword)
+	if err != nil {
+		t.Fatalf("PasswordLogin = %v", err)
+	}
 	live.edit(func(r *account.Rules) { *r = secondFactorOn(*r) })
 	if _, err := f.authenticate(t.Context(), before.SignedIn.Token); err != nil {
 		t.Errorf("Authenticate of a single sign-on session once the rule is on = %v, want it", err)
+	}
+	if p, set := storedPolicy(t, f.fixture); !set || !p.RequireSecondFactor {
+		t.Fatalf("the stored policy = %+v (set %t), want the rule applied", p, set)
+	}
+	if _, err := f.authenticate(t.Context(), weak.Token); err == nil {
+		t.Error("the session of a password alone outlived the rule")
 	}
 	if after, err := f.complete(t, localClient, f.signInFlow(t)); err != nil || after.Kind != account.OutcomeSignedIn {
 		t.Errorf("a single sign-on under the rule = %+v, %v; want signed in", after, err)

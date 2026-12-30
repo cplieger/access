@@ -33,7 +33,8 @@ type Config struct {
 	// read once per operation and at every session verification and sweep (hot
 	// reload), with a nil tx, so it must not block. A write whose outcome a save
 	// of the settings can race (a single sign-on one, the single sign-on mode,
-	// the session policy) reads it again inside its Update and hands over ctx
+	// the session policy, a new owner, a way to sign in that is taken) reads it
+	// again inside its Update and hands over ctx
 	// and tx: an app that keeps its settings in the store of the accounts reads
 	// them through tx there, and one that keeps them elsewhere ignores it.
 	// Its error, for settings that cannot be read, refuses the operation as

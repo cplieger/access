@@ -245,7 +245,7 @@ func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, 
 	if keyErr := currentToGive(ua.key, a, target, ch); keyErr != nil {
 		return keyErr
 	}
-	if applyErr := s.applyUserChange(ctx, tx, r, &ua, target, ch, res); applyErr != nil {
+	if applyErr := s.applyUserChange(ctx, tx, &ua, target, ch, res); applyErr != nil {
 		return applyErr
 	}
 	mode, err := storedMode(ctx, tx)
@@ -312,7 +312,7 @@ func (s *Service) authorizeOwned(ctx context.Context, d *Decision) error {
 // values, with their revocations, inside tx. An
 // enable grants an owner its authority again, so an owner lacking the
 // break-glass path is refused as a promotion is.
-func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *userAdmin, target *access.User, ch UserChange, res *userUpdate) error {
+func (s *Service) applyUserChange(ctx context.Context, tx Tx, ua *userAdmin, target *access.User, ch UserChange, res *userUpdate) error {
 	res.user = target.Clone()
 	if changed, err := setChanged(target, ch, res); err != nil || !changed {
 		return err
@@ -324,7 +324,7 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *use
 	if err := tx.UpdateUser(ctx, target); err != nil {
 		return refusedBy(err, ErrUsernameTaken)
 	}
-	if err := s.guardOwnerEnable(ctx, tx, r, target, res.enabledMoved); err != nil {
+	if err := s.guardOwnerEnable(ctx, tx, target, res.enabledMoved); err != nil {
 		return err
 	}
 	res.user = target.Clone()
@@ -377,11 +377,11 @@ func setChanged(target *access.User, ch UserChange, res *userUpdate) (bool, erro
 // enabled while it lacks the break-glass path, judged in tx on the row the
 // change wrote, since Rules.MethodUsable may read it. A refusal rolls the
 // write back.
-func (s *Service) guardOwnerEnable(ctx context.Context, tx Tx, r opRules, target *access.User, moved bool) error {
+func (s *Service) guardOwnerEnable(ctx context.Context, tx Tx, target *access.User, moved bool) error {
 	if !moved || !isOwner(target) {
 		return nil
 	}
-	path, err := s.ownerPathIn(ctx, tx, r, target)
+	path, err := s.ownerPathIn(ctx, tx, target)
 	if err != nil || path {
 		return err
 	}
