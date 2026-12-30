@@ -38,6 +38,9 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 		if modeErr := requireLocal(ctx, tx, u, ErrSSOOnly); modeErr != nil {
 			return modeErr
 		}
+		if r.passwordRests(u) {
+			return refuse(ErrPasswordOwnerOnly)
+		}
 		if heldErr := s.refuseHeld(ctx, tx, r, u); heldErr != nil {
 			return heldErr
 		}

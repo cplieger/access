@@ -235,7 +235,8 @@ func (a *passwordAttempt) wrongPassword(lockedBefore bool) error {
 // verifies: a live temporary password's, against password in its normalised
 // form; else PasswordHash, password as typed; else the
 // zero hash, which fails after the same derivations. A masked attempt
-// compares the zero hash, so it never signs in.
+// compares the zero hash, so it never signs in, and so does a sign-in with a
+// dormant password, or a right one would take longer to be refused than a wrong one.
 func (a *passwordAttempt) compared(lockedBefore bool, password access.Secret) (hash access.Hash, text string, viaTemporary bool) {
 	text = password.Reveal()
 	u := a.user
@@ -244,6 +245,8 @@ func (a *passwordAttempt) compared(lockedBefore bool, password access.Secret) (h
 		return access.Hash{}, text, false
 	case a.liveTemp:
 		return a.temporary.Hash, crockford.Normalize(text), true
+	case a.signIn && a.dormant:
+		return access.Hash{}, text, false
 	}
 	return u.PasswordHash, text, false
 }

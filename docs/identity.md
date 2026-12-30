@@ -37,8 +37,8 @@ An owner that already lacks the path, such as one from a restored backup or afte
 
 - **A password of anybody else rests.** It is kept and works again once the rule is off, or once its holder is an owner. Until then it signs nobody in and answers as a wrong one, after the same work. It confirms nothing in a session, and it is no way in: somebody cannot remove their last passkey because of it.
 - **Nobody else gets a new one.** A sign-up, an invitation and a changed password are refused with `ErrPasswordOwnerOnly` (`auth_password_owner_only`), and the invitation stays good. Offer the passkey there.
-- **A temporary password still works,** and its next step offers a passkey alone. So an admin can help somebody who has lost theirs.
-- **Say before the save who would be left without a way in.** `Service.RulesImpact` counts them as `LockedOut`: everybody who has a password alone. Sessions and API keys they have stay.
+- **A temporary password still works,** and its next step offers a passkey alone, so its holder needs the app's https address for it. An admin helps somebody who has no way in with it. Whoever has lost their only passkey needs the command on the server, `temporary-password` with `--reset-second-factor` ([Commands on the server](server-commands.md)), since the button leaves the passkey and asks for it.
+- **Say before the save who would be left without a way in.** `Service.RulesImpact` counts them as `LockedOut`: everybody who has a password alone, except those who are switched off now. Sessions and API keys they have stay. Look at the same when you switch somebody on or take the owner flag from them: with a password alone they are out until an admin gives them a temporary password.
 - **On the sign-in page,** `owner_passwords_only` of `state()` says to put the passkey and the provider first, and the password form behind a link such as "Sign in as the owner".
 - **Somebody without a password cannot become an owner** ([Break-glass sign-in](#break-glass-sign-in)). Switch the rule off until they have set one.
 

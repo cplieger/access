@@ -91,7 +91,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 	t := s.tallyOf(res, entry.user.ID, entry.user.Username, access.MethodRecoveryCode)
 	unconfirmed, err := s.countUpdate(ctx, &permit.counted, func(tx Tx) error {
 		var countErr error
-		m, countErr = s.countRecoveryIn(ctx, tx, entry, &t)
+		m, countErr = s.countRecoveryIn(ctx, tx, &r.Rules, entry, &t)
 		return countErr
 	})
 	if s.hooks.codeCounted != nil {
@@ -140,7 +140,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 // NextSetCredential, and its methods for the user this write read at step 1's page;
 // refused is an empty set's answer, which still commits the reset.
 func (s *Service) clearRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRules, entry *pending, m *recoveryMatch, t *tally) (refused, err error) {
-	u, err := s.ticketUserIn(ctx, tx, entry)
+	u, err := s.ticketUserIn(ctx, tx, &r.Rules, entry)
 	if err != nil {
 		return nil, err
 	}
@@ -167,8 +167,8 @@ func (s *Service) clearRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRu
 
 // countRecoveryIn is matchRecoveryCode's Update: the ticket's re-check, the
 // stored code (none ends the ticket) and one count on t.
-func (s *Service) countRecoveryIn(ctx context.Context, tx Tx, entry *pending, t *tally) (m recoveryMatch, err error) {
-	u, err := s.ticketUserIn(ctx, tx, entry)
+func (s *Service) countRecoveryIn(ctx context.Context, tx Tx, r *Rules, entry *pending, t *tally) (m recoveryMatch, err error) {
+	u, err := s.ticketUserIn(ctx, tx, r, entry)
 	if err != nil {
 		return recoveryMatch{}, err
 	}
@@ -204,20 +204,20 @@ func (s *Service) totpEnrolTicket(ctx context.Context, ticket access.Secret, c C
 
 // beginUser is a pending step begin's user: a draft's would-be account, or
 // the ticket's user re-checked, dropping a ticket that ends.
-func (s *Service) beginUser(ctx context.Context, ticket access.Secret, entry *pending) (*access.User, error) {
+func (s *Service) beginUser(ctx context.Context, r *Rules, ticket access.Secret, entry *pending) (*access.User, error) {
 	if entry.ticket.draft != nil { // held by the ticket, not by the store
 		return entry.user.Clone(), nil
 	}
-	return s.beginUserWith(ctx, ticket, entry, func(Tx, *access.User) error { return nil })
+	return s.beginUserWith(ctx, r, ticket, entry, func(Tx, *access.User) error { return nil })
 }
 
 // beginUserWith is beginUser, with more read of the user in the same View.
-func (s *Service) beginUserWith(ctx context.Context, ticket access.Secret, entry *pending, more func(tx Tx, u *access.User) error) (*access.User, error) {
+func (s *Service) beginUserWith(ctx context.Context, r *Rules, ticket access.Secret, entry *pending, more func(tx Tx, u *access.User) error) (*access.User, error) {
 	u, err := read(ctx, s, func(tx Tx) (*access.User, error) {
 		u := entry.user.Clone()
 		if entry.ticket.draft == nil {
 			var err error
-			if u, err = s.ticketUserIn(ctx, tx, entry); err != nil {
+			if u, err = s.ticketUserIn(ctx, tx, r, entry); err != nil {
 				return nil, err
 			}
 		}
@@ -234,7 +234,7 @@ func (s *Service) beginUserWith(ctx context.Context, ticket access.Secret, entry
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
 func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.Secret) (PendingTOTP, error) {
-	_, entry, release, err := s.totpEnrolTicket(ctx, ticket, c)
+	r, entry, release, err := s.totpEnrolTicket(ctx, ticket, c)
 	defer release()
 	if err != nil {
 		return PendingTOTP{}, err
@@ -242,7 +242,7 @@ func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.
 	if _, limitErr := s.requestLimit(c)(); limitErr != nil {
 		return PendingTOTP{}, limitErr
 	}
-	u, err := s.beginUser(ctx, ticket, &entry)
+	u, err := s.beginUser(ctx, &r.Rules, ticket, &entry)
 	if err != nil {
 		return PendingTOTP{}, err
 	}
