@@ -4622,6 +4622,66 @@
     },
     {
       "policy": "multi_user",
+      "route": "authAdminUserFactors",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserFactors",
+      "presented": "every_right_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserFactors",
+      "presented": "other_right_key",
+      "code": "auth_right_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserFactors",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserFactors",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminFactorsRemove",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminFactorsRemove",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminFactorsRemove",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminFactorsRemove",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminFactorsRemove",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
       "route": "authAdminSSOReadiness",
       "presented": "anonymous",
       "code": "auth_required"

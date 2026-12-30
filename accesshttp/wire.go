@@ -325,6 +325,41 @@ type TemporaryPasswordResponse struct {
 	TemporaryPassword string    `json:"temporary_password"`
 }
 
+// FactorsView is account.Factors: what an account has beside a password, for the admin
+// who helps somebody after a loss.
+type FactorsView struct {
+	Passkeys     []HeldPasskeyView `json:"passkeys"` // never null
+	TOTP         bool              `json:"totp"`
+	RecoveryCode bool              `json:"recovery_code"`
+}
+
+// HeldPasskeyView is one passkey of somebody else, by which they can say which one is lost.
+type HeldPasskeyView struct {
+	CreatedAt  time.Time `json:"created_at"`
+	LastUsedAt time.Time `json:"last_used_at,omitzero"`
+	Name       string    `json:"name"`
+	ID         Number    `json:"id"`
+}
+
+// LostRequest is authAdminFactorsRemove's body: what the person has lost. With nothing in
+// it the way back is opened once more, for somebody who has none.
+type LostRequest struct {
+	Passkeys     []Number `json:"passkeys,omitempty"` // IDs of FactorsView
+	TOTP         bool     `json:"totp,omitempty"`
+	RecoveryCode bool     `json:"recovery_code,omitempty"`
+	// KeepKeys keeps the person's API keys and the invites they gave, which end
+	// otherwise.
+	KeepKeys bool `json:"keep_keys,omitempty"`
+}
+
+// WayBackResponse is account.WayBack: how the person gets in again, by a mail or, where
+// none can reach them, by a temporary password.
+type WayBackResponse struct {
+	// Mail is how the mail with a link to their address is doing.
+	Mail              account.InviteMail         `json:"mail,omitempty"`
+	TemporaryPassword *TemporaryPasswordResponse `json:"temporary_password,omitempty"` // to hand over
+}
+
 // SSORequest is authAdminSSOApply's body.
 type SSORequest struct {
 	Mode account.SSOModeName `json:"mode"`
@@ -497,6 +532,10 @@ type UserMethodsView struct {
 	// Away is why the user's API keys and invitations rest until the login
 	// service lets them in again; absent while they do not.
 	Away access.Away `json:"away,omitempty"`
+	// NoWayIn marks somebody who has nothing to sign in with, and LinkMail how the
+	// mail with their link is doing; absent when none went since the app was started.
+	NoWayIn  bool               `json:"no_way_in"`
+	LinkMail account.InviteMail `json:"link_mail,omitempty"`
 }
 
 // TemporaryPasswordView is a listed user's live temporary password.
@@ -1117,7 +1156,7 @@ func listedUserView(app []account.Right, l *account.ListedUser, self int64) User
 	}
 	v.Methods = &UserMethodsView{
 		Password: !l.User.PasswordHash.IsZero(), PasskeyCount: Count(l.PasskeyCount), TOTP: l.TOTP,
-		LocalMethodsDormant: l.LocalMethodsDormant, RightsFromProvider: l.RightsFromProvider, WaitingApproval: l.User.WaitingApproval, Away: l.Away,
+		LocalMethodsDormant: l.LocalMethodsDormant, RightsFromProvider: l.RightsFromProvider, WaitingApproval: l.User.WaitingApproval, Away: l.Away, NoWayIn: l.NoWayIn, LinkMail: l.LinkMail,
 	}
 	if !l.TemporaryPasswordExpiresAt.IsZero() {
 		v.Methods.TemporaryPassword = &TemporaryPasswordView{ExpiresAt: l.TemporaryPasswordExpiresAt}

@@ -83,7 +83,7 @@ func goldenUser() UserView {
 	return UserView{
 		ID: 7, Username: "alice@example.com", DisplayName: "Alice", Rights: []RightView{{Name: "read", Counts: true}, {Name: "gone"}}, Self: true, Enabled: true, OIDCLinked: true, OIDCName: "alice@login.example.com", Owner: true,
 		CreatedAt: goldenTime, UpdatedAt: goldenLater, AddressConfirmed: true, MadeBy: []MakerView{{User: 3, Name: "sam@home"}, {Key: 5, Name: "backup script"}}, Methods: &UserMethodsView{
-			Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, WaitingApproval: true, Away: access.AwayRefused,
+			Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, WaitingApproval: true, Away: access.AwayRefused, NoWayIn: true, LinkMail: account.InviteMailSent,
 			TemporaryPassword: &TemporaryPasswordView{ExpiresAt: goldenLater},
 		},
 	}
@@ -161,6 +161,9 @@ func fixtures() []fixture {
 		{name: "NewKeyRequest", request: true, value: NewKeyRequest{Label: "ci", Rights: []string{"read"}, ExpiresInDays: 30}},
 		{name: "NewUserRequest", request: true, value: NewUserRequest{Username: "bob@home", Rights: plainRights}},
 		{name: "UserUpdateRequest", request: true, value: UserUpdateRequest{Rights: &goldenRights, Enabled: &goldenTrue, Username: &goldenName}},
+		{name: "FactorsView", value: FactorsView{TOTP: true, RecoveryCode: true, Passkeys: []HeldPasskeyView{{ID: 3, Name: "phone", CreatedAt: goldenTime, LastUsedAt: goldenLater}}}},
+		{name: "LostRequest", request: true, value: LostRequest{Passkeys: []Number{3}, TOTP: true, RecoveryCode: true, KeepKeys: true}},
+		{name: "WayBackResponse", value: WayBackResponse{Mail: account.InviteMailWaiting, TemporaryPassword: &TemporaryPasswordResponse{ExpiresAt: goldenLater, TemporaryPassword: "fixture-temporary-password"}}},
 		{name: "TemporaryPasswordRequest", value: TemporaryPasswordRequest{KeepKeys: true}},
 		{name: "TemporaryPasswordResponse", value: TemporaryPasswordResponse{TemporaryPassword: "ABCD-EFGH-JKMN-PQRS", ExpiresAt: goldenLater}},
 		{name: "DeleteRequest", request: true, value: DeleteRequest{Users: []Number{7, 9}, Keys: []Number{5}, Whole: true}},

@@ -127,6 +127,36 @@ func adminScenarios() map[scenarioKey]scenario {
 		return e.userID(t, "alice@home")
 	}, `{}`)}
 
+	const factors, remove = "authAdminUserFactors", "authAdminFactorsRemove"
+	out[scenarioKey{factors, access.CodeForbidden}] = policy(account.OpListUsers, byRoot(factors, aliceID, ""))
+	out[scenarioKey{factors, access.CodeRightRequired}] = byAlice(factors, "")
+	out[scenarioKey{factors, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(factors, aliceID, ""))
+	out[scenarioKey{factors, access.CodeNotFound}] = scenario{arrange: byRoot(factors, missing, "")}
+	// bare is alice with nothing to sign in with, for whom the way back is opened again.
+	bare := func(t *testing.T, e *env) string {
+		alice := e.user(t, "alice@home")
+		alice.PasswordHash = access.Hash{}
+		if err := e.mem.UpdateUser(t.Context(), alice); err != nil {
+			t.Fatalf("UpdateUser(alice): %v", err)
+		}
+		return e.userID(t, "alice@home")
+	}
+	out[scenarioKey{remove, access.CodeForbidden}] = policy(account.OpGiveTemporaryPassword, byRoot(remove, bare, `{}`))
+	out[scenarioKey{remove, access.CodeRightRequired}] = byAlice(remove, `{}`)
+	out[scenarioKey{remove, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(remove, bare, `{}`))
+	out[scenarioKey{remove, access.CodeNotFound}] = scenario{arrange: byRoot(remove, aliceID, `{"totp":true}`)}
+	out[scenarioKey{remove, access.CodeInvalidBody}] = scenario{arrange: byRoot(remove, aliceID, `{}`)}
+	out[scenarioKey{remove, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: byRoot(remove, bare, `{}`)}
+	out[scenarioKey{remove, access.CodeBusy}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		r := byRoot(remove, bare, `{}`)(t, e)
+		e.holdBudget(t)
+		return r
+	}}
+	out[scenarioKey{remove, access.CodeSSOOnly}] = scenario{arrange: byRoot(remove, func(t *testing.T, e *env) string {
+		e.keepDormant(t, "alice@home")
+		return e.userID(t, "alice@home")
+	}, `{}`)}
+
 	const unlinkOIDC = "authAdminOIDCUnlink"
 	out[scenarioKey{unlinkOIDC, access.CodeForbidden}] = policy(account.OpUnlinkOIDC, byRoot(unlinkOIDC, aliceID, ""))
 	out[scenarioKey{unlinkOIDC, access.CodeRightRequired}] = byAlice(unlinkOIDC, "")

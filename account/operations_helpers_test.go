@@ -1271,6 +1271,25 @@ func adminOperations() []operation {
 				want: events(account.Event{Kind: account.EventTemporaryPasswordSet, UserID: target.ID, Actor: actorOf(p)}),
 			}
 		}},
+		{name: "Factors", class: classAdminScope, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpListUsers}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			target := w.user(t)
+			return opCall{actor: actorOf(p), run: func(ctx context.Context) error { _, err := w.svc.Factors(ctx, p, target.ID); return err }, want: none}
+		}},
+		{name: "RemoveFactors", class: classRecentAuth, transport: plainRefused, manages: true, asks: []account.Operation{account.OpGiveTemporaryPassword}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			target := w.user(t)
+			storeTOTP(t, w.mem, target)
+			return opCall{
+				actor: actorOf(p), target: target.ID,
+				run: func(ctx context.Context) error {
+					_, err := w.svc.RemoveFactors(ctx, p, target.ID, account.Lost{TOTP: true})
+					return err
+				},
+				want: events(
+					account.Event{Kind: account.EventSecondFactorReset, UserID: target.ID, Actor: actorOf(p)},
+					account.Event{Kind: account.EventTemporaryPasswordSet, UserID: target.ID, Actor: actorOf(p)},
+				),
+			}
+		}},
 		{name: "DeleteUsers", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpDeleteUser}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			target := w.user(t)
 			return opCall{

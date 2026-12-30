@@ -327,6 +327,32 @@
       "optional": true
     }
   ],
+  "FactorsView": [
+    {
+      "name": "passkeys",
+      "fields": [
+        {
+          "name": "created_at"
+        },
+        {
+          "name": "last_used_at",
+          "optional": true
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "id"
+        }
+      ]
+    },
+    {
+      "name": "totp"
+    },
+    {
+      "name": "recovery_code"
+    }
+  ],
   "InviteAcceptRequest": [
     {
       "name": "token"
@@ -494,6 +520,24 @@
     },
     {
       "name": "password"
+    }
+  ],
+  "LostRequest": [
+    {
+      "name": "passkeys",
+      "optional": true
+    },
+    {
+      "name": "totp",
+      "optional": true
+    },
+    {
+      "name": "recovery_code",
+      "optional": true
+    },
+    {
+      "name": "keep_keys",
+      "optional": true
     }
   ],
   "MeResponse": [
@@ -2059,6 +2103,19 @@
             "unreachable"
           ],
           "optional": true
+        },
+        {
+          "name": "no_way_in"
+        },
+        {
+          "name": "link_mail",
+          "values": [
+            "waiting",
+            "sent",
+            "failed",
+            "unknown"
+          ],
+          "optional": true
         }
       ],
       "optional": true
@@ -2120,6 +2177,30 @@
     },
     {
       "name": "self",
+      "optional": true
+    }
+  ],
+  "WayBackResponse": [
+    {
+      "name": "mail",
+      "values": [
+        "waiting",
+        "sent",
+        "failed",
+        "unknown"
+      ],
+      "optional": true
+    },
+    {
+      "name": "temporary_password",
+      "fields": [
+        {
+          "name": "expires_at"
+        },
+        {
+          "name": "temporary_password"
+        }
+      ],
       "optional": true
     }
   ]

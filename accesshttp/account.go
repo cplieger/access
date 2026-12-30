@@ -109,6 +109,8 @@ type accountAPI interface {
 	CreateUser(ctx context.Context, a account.Actor, in account.NewUser) (*access.User, error)
 	UpdateUser(ctx context.Context, p access.Principal, userID int64, ch account.UserChange) (*access.User, error)
 	DeleteUsers(ctx context.Context, p access.Principal, d account.Deletion) (account.Deleted, error)
+	Factors(ctx context.Context, p access.Principal, userID int64) (account.Factors, error)
+	RemoveFactors(ctx context.Context, p access.Principal, userID int64, lost account.Lost) (account.WayBack, error)
 	GiveTemporaryPassword(ctx context.Context, p access.Principal, userID int64, keepKeys bool) (account.IssuedTemporaryPassword, error)
 	SetOwner(ctx context.Context, a account.Actor, userID int64, owner bool) (*access.User, error)
 	AdminUnlinkOIDC(ctx context.Context, a account.Actor, userID int64) error

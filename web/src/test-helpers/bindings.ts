@@ -217,6 +217,11 @@ export const bindings: Readonly<Record<string, Binding>> = {
     method: "adminTemporaryPassword",
     call: (c, b) => c.adminTemporaryPassword(7, b),
   },
+  authAdminUserFactors: { method: "adminUserFactors", call: (c) => c.adminUserFactors(7) },
+  authAdminFactorsRemove: {
+    method: "adminRemoveFactors",
+    call: (c, b) => c.adminRemoveFactors(7, b),
+  },
   authAdminOwner: { method: "adminSetOwner", call: (c, b) => c.adminSetOwner(7, b) },
   authAdminOIDCUnlink: { method: "adminUnlinkOIDC", call: (c) => c.adminUnlinkOIDC(7) },
   authAdminSSOReadiness: {

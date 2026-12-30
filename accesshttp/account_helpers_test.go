@@ -441,6 +441,14 @@ func (s stubAccount) CreateInvite(ctx context.Context, p access.Principal, in ac
 	})
 }
 
+func (s stubAccount) Factors(ctx context.Context, p access.Principal, userID int64) (account.Factors, error) {
+	return stubbed(s, "Factors", func() (account.Factors, error) { return s.accountAPI.Factors(ctx, p, userID) })
+}
+
+func (s stubAccount) RemoveFactors(ctx context.Context, p access.Principal, userID int64, lost account.Lost) (account.WayBack, error) {
+	return stubbed(s, "RemoveFactors", func() (account.WayBack, error) { return s.accountAPI.RemoveFactors(ctx, p, userID, lost) })
+}
+
 func (s stubAccount) SendInvite(ctx context.Context, p access.Principal, id string) (account.IssuedToken, error) {
 	return stubbed(s, "SendInvite", func() (account.IssuedToken, error) { return s.accountAPI.SendInvite(ctx, p, id) })
 }

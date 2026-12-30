@@ -184,6 +184,7 @@ const (
 	ReasonTargetNotEligible = "target_not_eligible"
 	ReasonUnknownOperation  = "unknown_operation"
 	ReasonNotEnabledUser    = "not_enabled_user"
+	ReasonLinkOnly          = "link_only" // a link by mail helps them, and no temporary password
 	ReasonSelfDelete        = "self_delete"
 	ReasonSingleOwner       = "single_owner"
 	ReasonNotOwner          = "not_owner"
@@ -218,6 +219,7 @@ func PolicyReasons() []string {
 		ReasonTargetNotEligible,
 		ReasonUnknownOperation,
 		ReasonNotEnabledUser,
+		ReasonLinkOnly,
 		ReasonSelfDelete,
 		ReasonSingleOwner,
 		ReasonNotOwner,

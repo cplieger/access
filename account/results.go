@@ -317,6 +317,12 @@ type ListedUser struct {
 	RightsFromProvider bool
 	// TOTP is whether the user holds a TOTP record.
 	TOTP bool
+	// NoWayIn is whether the user has nothing to sign in with: no password, no passkey,
+	// no link to a provider and no live temporary password.
+	NoWayIn bool
+	// LinkMail is how the mail with the link that RemoveFactors sent is doing, while
+	// NoWayIn is set; empty for none since the app was started.
+	LinkMail InviteMail
 	// Away is why the user's API keys and invitations rest now, empty while they
 	// do not: User.Away, but for a user with a way in of the app's own by now, and in
 	// an app without its provider.

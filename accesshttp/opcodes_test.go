@@ -398,7 +398,7 @@ var refutedReasons = func() []refutedReason {
 	add(access.CodeForbidden, "single_owner", singleOwnerRefuted,
 		"authSetupPassword", "authRegisterPassword", "authRegisterPasskeyBegin", "authRegisterPasskeyFinish",
 		"authKeys", "authKeyCreate", "authKeyRename", "authKeyRights", "authKeyResume", "authKeyRotate", "authKeyRevoke", "authAdminKeys", "authAdminKeyRevoke",
-		"authAdminUsers", "authAdminUsersDelete", "authAdminOwner", "authAdminSSOReadiness", "authAdminOIDCUnlink", "authAdminTemporaryPassword",
+		"authAdminUsers", "authAdminUserFactors", "authAdminUsersDelete", "authAdminOwner", "authAdminSSOReadiness", "authAdminOIDCUnlink", "authAdminTemporaryPassword", "authAdminFactorsRemove",
 		"authAdminTokens", "authAdminSecurityLog")
 	for _, reason := range []string{"owner_target", "admin_target", "owner_rights", "last_owner"} {
 		add(access.CodeForbidden, reason, noTargetRefuted, "authAdminUserCreate", "authAdminInvite", "authAdminInviteSend")
@@ -406,13 +406,13 @@ var refutedReasons = func() []refutedReason {
 	for _, reason := range []string{"right_not_held", "not_owner"} {
 		add(access.CodeForbidden, reason, givesNoneRefuted, "authAdminUsersDelete", "authAdminOIDCUnlink")
 	}
-	add(access.CodeForbidden, "not_owner", givesNoneRefuted, "authAdminTemporaryPassword")
+	add(access.CodeForbidden, "not_owner", givesNoneRefuted, "authAdminTemporaryPassword", "authAdminFactorsRemove")
 	add(access.CodeForbidden, "right_not_held", givesNoneRefuted, "authAdminOwner")
 	add(access.CodeBadQuery, account.ReasonLogID, "the one ID in the filter is the caller's own", "authActivity")
 	add(access.CodeForbidden, "owner_rights", ownerRightsRefuted,
-		"authAdminUsersDelete", "authAdminOwner", "authAdminOIDCUnlink", "authAdminTemporaryPassword")
+		"authAdminUsersDelete", "authAdminOwner", "authAdminOIDCUnlink", "authAdminTemporaryPassword", "authAdminFactorsRemove")
 	add(access.CodeForbidden, "last_owner", lastOwnerRefuted,
-		"authAdminOIDCUnlink", "authAdminTemporaryPassword")
+		"authAdminOIDCUnlink", "authAdminTemporaryPassword", "authAdminFactorsRemove")
 	add(access.CodeInvalidBody, "redirect_too_long", "AcceptInviteOIDCBegin begins with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
 		"authInviteAcceptOIDC")
 	add(access.CodeInvalidBody, "redirect_too_long", "OIDCStartConfirm begins the confirm intent with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",

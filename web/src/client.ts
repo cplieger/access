@@ -39,6 +39,8 @@ import {
   parseTokenView,
   parseRight,
   parseTemporaryPasswordResponse,
+  parseFactorsView,
+  parseWayBackResponse,
   parseDeletedResponse,
   parseUserView,
   parseWebAuthnSignals,
@@ -72,6 +74,9 @@ import type {
   PendingCreateRequest,
   PendingLinkByAdminRequest,
   PendingLinkResponse,
+  FactorsView,
+  LostRequest,
+  WayBackResponse,
   AddressCodeRequest,
   AddressRequest,
   ProfileRequest,
@@ -419,6 +424,15 @@ export interface AuthClient {
     id: number,
     r?: TemporaryPasswordRequest,
   ): Promise<Settled<TemporaryPasswordResponse>>;
+  /** What somebody has beside a password: ask them which of it is lost. */
+  adminUserFactors(id: number): Promise<Settled<FactorsView>>;
+  /**
+   * Takes from somebody what they have lost and opens the way back: a link goes to their confirmed
+   * address, or the answer has a temporary password to hand over. Every sign-in and the password
+   * end. It needs a recent full sign-in, and whoever does it can get into the account. For somebody
+   * with a passkey alone it takes the place of adminTemporaryPassword, which answers link_only.
+   */
+  adminRemoveFactors(id: number, r: LostRequest): Promise<Settled<WayBackResponse>>;
   /** A session or a key with the right users, with no step-up. A refusal is the body's: an owner sees its own change's. */
   adminSSOReadiness(mode: SSOMode): Promise<Settled<Readiness>>;
   /** Owners only, under recent auth: answers exactly the refusal adminSSOReadiness showed. */
@@ -897,6 +911,9 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       json("POST", p(`/users/${String(id)}/temporary-password`), parseTemporaryPasswordResponse, {
         body: r,
       }),
+    adminUserFactors: (id) => json("GET", p(`/users/${String(id)}/factors`), parseFactorsView),
+    adminRemoveFactors: (id, r) =>
+      json("POST", p(`/users/${String(id)}/factors/remove`), parseWayBackResponse, { body: r }),
     adminSetOwner: (id, r) =>
       json("POST", p(`/users/${String(id)}/set-owner`), parseUserView, {
         body: r,

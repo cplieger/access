@@ -366,9 +366,9 @@ func (c *census) cell(t *testing.T, rt Route, p *censusPrincipal) {
 		if len(errs) != 1 || errs[0].Code != access.CodeRightRequired {
 			t.Errorf("status %d, errors %+v, want auth_right_required from the policy", w.Code, errs)
 		}
-	case viaPolicy && rt.Method == http.MethodDelete:
+	case viaPolicy && (rt.Method == http.MethodDelete || rt.Name == "authAdminUserFactors"):
 		if len(errs) != 1 || errs[0].Code != access.CodeNotFound {
-			t.Errorf("status %d, errors %+v, want an admin's not_found for a missing key", w.Code, errs)
+			t.Errorf("status %d, errors %+v, want an admin's not_found for what is missing", w.Code, errs)
 		}
 	case viaPolicy:
 		if w.Code != http.StatusOK || len(errs) != 0 {

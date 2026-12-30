@@ -30,6 +30,8 @@ import {
   parseTokenView,
   parseRight,
   parseTemporaryPasswordResponse,
+  parseFactorsView,
+  parseWayBackResponse,
   parseDeletedResponse,
   parseUserView,
   parseWebAuthnSignals,
@@ -70,6 +72,7 @@ import type {
   PendingLinkByAdminRequest,
   AddressCodeRequest,
   AddressRequest,
+  LostRequest,
   ProfileRequest,
   RedirectRequest,
   RegisterPasskeyBeginRequest,
@@ -120,6 +123,17 @@ const parseInviteAcceptRequest: Validator<InviteAcceptRequest> = object({
   password: req(str),
 });
 
+const numberList: Validator<readonly number[]> = (v) =>
+  Array.isArray(v) && v.every((n) => Number.isSafeInteger(n) && (n as number) > 0)
+    ? [...(v as number[])]
+    : undefined;
+const parseLostRequest: Validator<LostRequest> = object({
+  totp: opt(bool),
+  recovery_code: opt(bool),
+  passkeys: opt(numberList),
+  keep_keys: opt(bool),
+});
+
 const parseAddressRequest: Validator<AddressRequest> = object({ username: req(str) });
 
 const parseAddressCodeRequest: Validator<AddressCodeRequest> = object({ code: req(str) });
@@ -159,10 +173,6 @@ const parseUserUpdateRequest: Validator<UserUpdateRequest> = object({
   username: opt(str),
 });
 
-const numberList: Validator<readonly number[]> = (v) =>
-  Array.isArray(v) && v.every((n) => Number.isSafeInteger(n) && (n as number) > 0)
-    ? [...(v as number[])]
-    : undefined;
 const parseDeleteRequest: Validator<DeleteRequest> = object({
   users: opt(numberList),
   keys: opt(numberList),
@@ -337,6 +347,9 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   PasswordRequest: parsePasswordRequest,
   PendingLinkResponse: parsePendingLinkResponse,
   AddressRequest: parseAddressRequest,
+  LostRequest: parseLostRequest,
+  FactorsView: parseFactorsView,
+  WayBackResponse: parseWayBackResponse,
   AddressCodeRequest: parseAddressCodeRequest,
   ProfileRequest: parseProfileRequest,
   RedirectRequest: parseRedirectRequest,

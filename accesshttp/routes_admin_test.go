@@ -92,7 +92,7 @@ func TestAdminUsersCarryMethods(t *testing.T) {
 		t.Fatalf("CreateUser: %v", err)
 	}
 	views := decoded[[]UserView](t, e, do(e.route(t, "authAdminUsers"), e.post(t, "authAdminUsers", "", root)), http.StatusOK)
-	want := map[string]UserMethodsView{"root@home": {Password: true}, "alice@home": {Password: true, PasskeyCount: 2}, "bob@home": {}}
+	want := map[string]UserMethodsView{"root@home": {Password: true}, "alice@home": {Password: true, PasskeyCount: 2}, "bob@home": {NoWayIn: true}}
 	for _, v := range views {
 		if w, ok := want[v.Username]; !ok || v.Methods == nil || *v.Methods != w {
 			t.Errorf("%s methods %+v, want %+v", v.Username, v.Methods, w)

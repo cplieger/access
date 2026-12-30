@@ -69,6 +69,8 @@ A link is good for 24 hours and gives one new password. Until then the person ma
 
 The last step asks all of it again in its own write.
 
+The admin's [button for a lost phone](totp.md#a-lost-phone) sends the same link.
+
 ## An invitation
 
 With `deliver: "mail"`, `adminInvite` (`authAdminInvite`) sends the invitation to the address, and the answer's `token` is empty: nobody but its person sees the link. Whoever accepts it has that mailbox, so their address is confirmed from the start. Offer it, and choose it at first, while `me().mail` is true. Without `deliver` everything is as before: the answer has the link, whoever gives it hands it over, and the address is not confirmed by it.

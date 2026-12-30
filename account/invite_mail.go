@@ -92,11 +92,7 @@ func (s *Service) mailInvite(ctx context.Context, r opRules, p access.Principal,
 	err := s.mailer.Send(Letter{
 		Kind: LetterInvitation, To: rec.Username, Origin: r.HTTPSOrigin, Secret: plaintext, Until: rec.ExpiresAt,
 		Done: func(err error) {
-			state := InviteMailSent
-			if err != nil {
-				state = InviteMailFailed
-			}
-			s.inviteMails.set(rec.ID, state, rec.ExpiresAt)
+			s.inviteMails.set(rec.ID, mailStateOf(err), rec.ExpiresAt)
 		},
 	})
 	if err == nil {
@@ -108,6 +104,14 @@ func (s *Service) mailInvite(ctx context.Context, r opRules, p access.Principal,
 		refusal = ErrMailOff
 	}
 	return IssuedToken{}, errors.Join(fmt.Errorf("%w: %w", refusal, err), s.RevokeInvite(ctx, p, rec.ID))
+}
+
+// mailStateOf is what a Letter's Done says of its mail.
+func mailStateOf(err error) InviteMail {
+	if err != nil {
+		return InviteMailFailed
+	}
+	return InviteMailSent
 }
 
 // inviteMails keeps, in memory, how the mail of each invite is doing.
@@ -136,9 +140,13 @@ func (m *inviteMails) about(tok *access.OneTimeToken) InviteMail {
 	if !tok.Mailed {
 		return ""
 	}
+	return m.state(tok.ID)
+}
+
+func (m *inviteMails) state(id string) InviteMail {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if now, known := m.of[tok.ID]; known {
+	if now, known := m.of[id]; known {
 		return now.state
 	}
 	return InviteMailUnknown

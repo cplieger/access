@@ -233,6 +233,11 @@ func (v vanishing) CreateInvite(ctx context.Context, p access.Principal, in acco
 	return v.accountAPI.CreateInvite(ctx, p, in, ttl, how)
 }
 
+func (v vanishing) RemoveFactors(ctx context.Context, p access.Principal, userID int64, lost account.Lost) (account.WayBack, error) {
+	v.drop(ctx, p)
+	return v.accountAPI.RemoveFactors(ctx, p, userID, lost)
+}
+
 func (v vanishing) SendInvite(ctx context.Context, p access.Principal, id string) (account.IssuedToken, error) {
 	v.drop(ctx, p)
 	return v.accountAPI.SendInvite(ctx, p, id)

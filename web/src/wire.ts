@@ -391,6 +391,69 @@ export const parseTemporaryPasswordResponse: Validator<TemporaryPasswordResponse
   expires_at: req(time),
 });
 
+/** @internal Go's account.InviteMail constants. */
+export const INVITE_MAILS = ["waiting", "sent", "failed", "unknown"] as const;
+/**
+ * How the mail of an invite is doing: "unknown" is one from before the app was started, which may
+ * never have gone out. Offer adminSendInvite for "failed" and "unknown".
+ */
+export type InviteMail = (typeof INVITE_MAILS)[number];
+
+/** A passkey of somebody else, by which they can say which one is lost. */
+export interface HeldPasskeyView {
+  readonly id: number;
+  readonly name: string;
+  readonly created_at: string;
+  readonly last_used_at?: string;
+}
+
+/** What somebody has beside a password, for the admin who helps them after a loss. */
+export interface FactorsView {
+  readonly totp: boolean;
+  readonly recovery_code: boolean;
+  readonly passkeys: readonly HeldPasskeyView[];
+}
+export const parseFactorsView: Validator<FactorsView> = object({
+  totp: req(bool),
+  recovery_code: req(bool),
+  passkeys: req(
+    list(
+      object<HeldPasskeyView>({
+        id: req(id),
+        name: req(str),
+        created_at: req(time),
+        last_used_at: opt(time),
+      }),
+    ),
+  ),
+});
+
+/**
+ * What the person has lost. With nothing in it the way back is opened once more for somebody with
+ * no_way_in, such as when a mail never came.
+ */
+export interface LostRequest {
+  readonly totp?: boolean;
+  readonly recovery_code?: boolean;
+  /** IDs of FactorsView. */
+  readonly passkeys?: readonly number[];
+  /** Keep the person's API keys and the invites they gave, which end otherwise. */
+  readonly keep_keys?: boolean;
+}
+
+/**
+ * How the person gets in again. With mail a link is on its way to their address ("failed" when it
+ * found no room), and there is nothing to hand over. Without it, show temporary_password once.
+ */
+export interface WayBackResponse {
+  readonly mail?: InviteMail;
+  readonly temporary_password?: TemporaryPasswordResponse;
+}
+export const parseWayBackResponse: Validator<WayBackResponse> = object({
+  mail: opt(oneOf(...INVITE_MAILS)),
+  temporary_password: opt(parseTemporaryPasswordResponse),
+});
+
 export interface OwnerRequest {
   readonly owner: boolean;
 }
@@ -414,14 +477,6 @@ export interface SSORequest {
 export const INVITE_DELIVERIES = ["link", "mail"] as const;
 /** How an invite gets to its person. */
 export type InviteDelivery = (typeof INVITE_DELIVERIES)[number];
-
-/** @internal Go's account.InviteMail constants. */
-export const INVITE_MAILS = ["waiting", "sent", "failed", "unknown"] as const;
-/**
- * How the mail of an invite is doing: "unknown" is one from before the app was started, which may
- * never have gone out. Offer adminSendInvite for "failed" and "unknown".
- */
-export type InviteMail = (typeof INVITE_MAILS)[number];
 
 /** The account the invite names: acceptance takes no username. */
 export interface InviteRequest {
@@ -552,6 +607,12 @@ export interface UserMethodsView {
   readonly temporary_password?: TemporaryPasswordView;
   /** The SSO mode keeps this user's password and passkeys dormant. */
   readonly local_methods_dormant: boolean;
+  /**
+   * Nothing to sign in with: say so, and offer adminRemoveFactors with nothing lost, which opens the
+   * way back once more. link_mail is how the mail with the link of the last time is doing.
+   */
+  readonly no_way_in: boolean;
+  readonly link_mail?: InviteMail;
   /** The rights come from the identity provider: an in-app change lasts until the next sign-in. */
   readonly rights_from_provider: boolean;
   /** A registration no admin has approved: "Approve" enables the user, "Delete" deletes it. */
@@ -572,6 +633,8 @@ export const parseUserMethodsView: Validator<UserMethodsView> = object({
   totp: req(bool),
   temporary_password: opt(parseTemporaryPasswordView),
   local_methods_dormant: req(bool),
+  no_way_in: req(bool),
+  link_mail: opt(oneOf(...INVITE_MAILS)),
   rights_from_provider: req(bool),
   waiting_approval: req(bool),
   away: opt(oneOf(...AWAY)),
@@ -1542,6 +1605,8 @@ export const AUDIT_KINDS = [
   "authAdminUserUpdate.failure",
   "authAdminOwner.failure",
   "authAdminTemporaryPassword.failure",
+  "authAdminUserFactors.failure",
+  "authAdminFactorsRemove.failure",
   "authAdminSSOReadiness.failure",
   "authAdminSSOApply.failure",
   "authAdminUsersDelete.failure",
@@ -1889,6 +1954,7 @@ export const REASONS = [
   "target_not_eligible",
   "unknown_operation",
   "not_enabled_user",
+  "link_only",
   "self_delete",
   "single_owner",
   "not_owner",

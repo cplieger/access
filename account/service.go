@@ -80,6 +80,7 @@ type Service struct {
 	digits      digitsOnTheWay
 	notes       mailShare
 	inviteMails inviteMails
+	linkMails   inviteMails   // by user, of a link an admin caused
 	mailer      Mailer        // Config.Mailer; nil sends nothing
 	asked       chan struct{} // a place for each name ForgotPassword looks up
 	rulesLog    warnlimit.Limiter

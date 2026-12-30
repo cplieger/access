@@ -10,12 +10,14 @@
   "DeletedResponse",
   "EnrolmentOutcome",
   "FactorRemovalRequest",
+  "FactorsView",
   "InviteAcceptRequest",
   "InviteRequest",
   "KeyCreatedResponse",
   "KeyRightsRequest",
   "KeyView",
   "LoginRequest",
+  "LostRequest",
   "MeResponse",
   "NameRequest",
   "NewKeyRequest",
@@ -68,5 +70,6 @@
   "TokenResponse",
   "TokenView",
   "UserUpdateRequest",
-  "UserView"
+  "UserView",
+  "WayBackResponse"
 ]

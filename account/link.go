@@ -133,14 +133,20 @@ func linkFor(ctx context.Context, tx Tx, j *journal, origin string, u *access.Us
 	if u.PasswordHash.IsZero() { // a link would be a weaker way in beside their passkey
 		return &l, nil
 	}
-	secret, rec := access.NewOneTimeToken(access.PurposePasswordLink, linkLives, now)
-	rec.Username, rec.UserID, rec.Generation = u.Username, u.ID, u.RecoveryGeneration
-	if err := tx.CreateOneTimeToken(ctx, rec); err != nil {
+	secret, rec, err := storeLinkIn(ctx, tx, u, now)
+	if err != nil {
 		return nil, err
 	}
 	l.Kind, l.Secret, l.Until = LetterPasswordLink, secret, rec.ExpiresAt
 	j.add(Event{Kind: EventPasswordLinkSent, At: now, UserID: u.ID})
 	return &l, nil
+}
+
+// storeLinkIn stores a new link for u.
+func storeLinkIn(ctx context.Context, tx Tx, u *access.User, now time.Time) (access.Secret, access.OneTimeToken, error) {
+	secret, rec := access.NewOneTimeToken(access.PurposePasswordLink, linkLives, now)
+	rec.Username, rec.UserID, rec.Generation = u.Username, u.ID, u.RecoveryGeneration
+	return secret, rec, tx.CreateOneTimeToken(ctx, rec)
 }
 
 // linkHelps reports whether u, read through tx, gets a mail about their password: a
@@ -300,14 +306,8 @@ func (s *Service) endByLinkIn(ctx context.Context, tx Tx, j *journal, entry *pen
 	if err := tx.DeleteTemporaryPassword(ctx, u.ID); err != nil {
 		return err
 	}
-	browsers, err := tx.BrowsersByUserID(ctx, u.ID)
-	if err != nil {
+	if err := dropBrowsersIn(ctx, tx, u.ID); err != nil {
 		return err
-	}
-	for i := range browsers {
-		if delErr := tx.DeleteBrowser(ctx, access.BrowserRef{ID: browsers[i].ID, UserID: u.ID}); delErr != nil {
-			return delErr
-		}
 	}
 	j.add(Event{Kind: EventPasswordLinkUsed, At: s.now(), UserID: u.ID, Actor: actor})
 	if entry.ticket.keepKeys {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/cplieger/access"
@@ -139,6 +140,12 @@ func (s *Service) secondFactorRow(ctx context.Context, tx Tx, r Rules, row *List
 	}
 	if found {
 		row.TemporaryPasswordExpiresAt = temp.ExpiresAt
+	}
+	if u := &row.User; u.PasswordHash.IsZero() && u.OIDC.IsZero() && row.PasskeyCount == 0 && !found {
+		row.NoWayIn = true
+		if now := s.linkMails.state(strconv.FormatInt(id, 10)); now != InviteMailUnknown {
+			row.LinkMail = now
+		}
 	}
 	return nil
 }

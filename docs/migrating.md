@@ -6,13 +6,14 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## People get a new password by mail
 
-An app that sends no mail changes only what steps 3 to 5 name.
+An app that sends no mail changes only what steps 2 and 4 to 6 name.
 
 1. **Set the mail up** ([Mail](mail.md#set-it-up)): a `mailsend.Sender` in `account.Config.Mailer`, and `Rules.Mail` while mail is on.
-2. **Mount the calls:** `authAddressBegin` and `authAddressFinish` on the page of one's account, `authPasswordForgot` on the sign-in page, and `authLoginLink` on a page for the link. An app for several people also mounts `authAdminInviteSend`, and offers an invitation by mail.
-3. **`Service.SetCredentialPassword` and `Service.SetCredentialPasskeyBegin` take one more value,** `keepKeys`. Pass `false` where no link is used. `loginSetPassword` and `loginSetPasskeyBegin` of the web client take `keepKeys` and `keep_keys`, and work without them.
-4. **`Service.CreateInvite` takes one more value,** how the invitation goes out. Pass `account.DeliverLink` for what it did until now.
-5. **A store of your own** keeps three more fields of `access.OneTimeToken`: `UserID`, `Generation` and `Mailed`.
+2. **Offer the button for a lost phone** in your list of people, for an app with several: `authAdminUserFactors` and `authAdminFactorsRemove` ([A lost phone](totp.md#a-lost-phone)). It works without mail too. With mail, `authAdminTemporaryPassword` refuses somebody who has a passkey alone (`link_only`), and this button sends them a link.
+3. **Mount the calls:** `authAddressBegin` and `authAddressFinish` on the page of one's account, `authPasswordForgot` on the sign-in page, and `authLoginLink` on a page for the link. An app for several people also mounts `authAdminInviteSend`, and offers an invitation by mail.
+4. **`Service.SetCredentialPassword` and `Service.SetCredentialPasskeyBegin` take one more value,** `keepKeys`. Pass `false` where no link is used. `loginSetPassword` and `loginSetPasskeyBegin` of the web client take `keepKeys` and `keep_keys`, and work without them.
+5. **`Service.CreateInvite` takes one more value,** how the invitation goes out. Pass `account.DeliverLink` for what it did until now.
+6. **A store of your own** keeps three more fields of `access.OneTimeToken`: `UserID`, `Generation` and `Mailed`.
 
 `address_confirmed`, `password_link_sent` and `password_link_used` are new in the security log, and so are the codes `mail_busy` and `mail_off` and the reason `code_expired`.
 
