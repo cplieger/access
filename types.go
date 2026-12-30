@@ -106,12 +106,6 @@ const (
 	AwayUnreachable Away = "unreachable"
 )
 
-// Values returns the reasons in declaration order, the members a wire document
-// lists for an Away. Each call returns a fresh slice.
-func (Away) Values() []string {
-	return []string{string(AwayRefused), string(AwayNotAdmitted), string(AwayUnreachable)}
-}
-
 // Clone returns a deep copy, or nil for a nil u.
 func (u *User) Clone() *User {
 	if u == nil {

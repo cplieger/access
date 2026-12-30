@@ -85,7 +85,7 @@ func TestConditions(t *testing.T) {
 func signInThrough(t *testing.T, svc *account.Service, idp *accesstest.IdP) {
 	t.Helper()
 	ctx := context.Background()
-	client := account.Client{ClientAddr: access.ClientAddr{Peer: netip.MustParseAddr("192.0.2.1"), Direct: true, Secure: true}}
+	client := account.Client{Peer: netip.MustParseAddr("192.0.2.1"), Direct: true, Secure: true}
 	rec := httptest.NewRecorder()
 	authURL, err := svc.OIDCStart(client, rec, httptest.NewRequestWithContext(ctx, http.MethodPost, "https://app.example/start", http.NoBody), "/")
 	if err != nil {

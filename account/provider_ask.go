@@ -93,7 +93,9 @@ func (a *askers) afterSignIn(userID int64) bool {
 
 // asked is what came of a question.
 type asked struct {
-	next    time.Time          // when to look again
+	next    time.Time // when to look again
+	code    string    // the provider's error code, for the log, as status is
+	status  int
 	outcome wiring.OIDCOutcome // of the provider, where it was asked
 	asked   bool
 	changed bool // it wrote something
@@ -227,9 +229,9 @@ func (s *Service) runQuestion(ctx context.Context, userID int64) {
 	switch {
 	case !out.asked:
 	case out.outcome == wiring.OIDCNoAnswer:
-		s.askWarn.Log(s.logger(), "account: the single sign-on provider gave no answer about somebody, who stays signed in; it is asked again in five minutes, for a week", "user_id", userID)
+		s.askWarn.Log(s.logger(), "account: the single sign-on provider gave no answer about somebody, who stays signed in; it is asked again in five minutes, for a week", "user_id", userID, "status", out.status, "code", out.code)
 	case out.outcome == wiring.OIDCNotSetUp:
-		s.askWarn.Log(s.logger(), "account: the single sign-on provider does not let this app ask whether people are still there, so they sign in through it every day; allow the app's entry there the grant refresh_token and the scope offline_access")
+		s.askWarn.Log(s.logger(), "account: the single sign-on provider does not let this app ask whether people are still there, so they sign in through it every day; allow the app's entry there the grant refresh_token and the scope offline_access", "status", out.status, "code", out.code)
 	}
 }
 

@@ -204,7 +204,7 @@ func (s *Service) askAbout(ctx context.Context, userID int64) (asked, error) {
 	saving, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveFor)
 	defer cancel()
 	next, err := s.applyHeard(saving, userID, &q, &heard)
-	return asked{next: next, changed: true, asked: q.ask, outcome: heard.Outcome}, err
+	return asked{next: next, changed: true, asked: q.ask, outcome: heard.Outcome, code: heard.Code, status: heard.Status}, err
 }
 
 // askedNow writes, before the key leaves, that it does.

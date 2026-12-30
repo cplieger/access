@@ -1022,7 +1022,8 @@ func (t *memTx) SilentProviderChecks(_ context.Context, before time.Time) (peopl
 		if rec.SilentSince.IsZero() || rec.SilentSince.After(before) {
 			continue
 		}
-		if people++; since.IsZero() || rec.SilentSince.Before(since) {
+		people++
+		if since.IsZero() || rec.SilentSince.Before(since) {
 			since = rec.SilentSince
 		}
 	}

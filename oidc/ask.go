@@ -200,7 +200,8 @@ func (p *Provider) claimsNow(ctx context.Context, tok *oauth2.Token, k *lastingK
 			c = fromUserInfo(c, &said, u, needed)
 		}
 	}
-	return c, k.judge(&c, m, u, needed)
+	outcome := k.judge(&c, m, u, needed)
+	return c, outcome
 }
 
 // tokenNow is what the ID token of tok states, and its members, nil without one,
