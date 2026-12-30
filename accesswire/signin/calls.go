@@ -18,7 +18,6 @@ import (
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sqlitestore"
-	"github.com/cplieger/go/sqlitestore/settings"
 	"github.com/cplieger/go/storewire/settingsapi"
 )
 
@@ -66,7 +65,8 @@ func (s *Set) Adapter(accounts *account.Service) (*httpwire.Adapter, error) {
 	both := []string{accesswire.SchemeSession, accesswire.SchemeKey}
 	c := calls{s, accounts}
 	a, err := settingsapi.Adapter(settingsapi.Set{
-		Name: name, Settings: s.all, File: s.file,
+		Name: name, Settings: s.all, File: s.file, Saving: c.owner, Landed: s.landed,
+		Codes: owner.codes(), Owners: []*httpwire.Owner{owner.Owner},
 		Read: httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: s.cfg.ReadRight},
 		Save: httpwire.Access{Class: httpwire.Session, Schemes: both[:1], Scope: access.RightOwner, PersonOnly: true, RecentAuth: httpwire.RecentFullSignIn},
 		Who: func(ctx context.Context) string {
@@ -83,17 +83,10 @@ func (s *Set) Adapter(accounts *account.Service) (*httpwire.Adapter, error) {
 		Rows: append([]settingsapi.Row{
 			&settingsapi.Section[Address, settingsapi.NoSecrets]{
 				Section: s.address, Title: "Address", Rule: c.address,
-				Saved: func(ctx context.Context, tx *sqlitestore.Tx, _ settings.Stored[Address]) error {
-					return c.owner(ctx, tx)
-				},
-				Codes: append(owner.codes(), CodeAddressElsewhere, CodeAddressHidden, CodeAddressByName, CodeAddressDropped, CodeAddressShuts),
+				Codes: []errcode.Code{CodeAddressElsewhere, CodeAddressHidden, CodeAddressByName, CodeAddressDropped, CodeAddressShuts},
 				Warns: []errcode.Code{CodePasskeysStop, CodePeopleLockedOut}, Owners: []*httpwire.Owner{owner.Owner},
 			},
-			&settingsapi.Section[Stay, settingsapi.NoSecrets]{
-				Section: s.stay, Title: "How long somebody stays signed in",
-				Saved: func(ctx context.Context, tx *sqlitestore.Tx, _ settings.Stored[Stay]) error { return c.owner(ctx, tx) },
-				Codes: owner.codes(), Owners: []*httpwire.Owner{owner.Owner},
-			},
+			&settingsapi.Section[Stay, settingsapi.NoSecrets]{Section: s.stay, Title: "How long somebody stays signed in"},
 		}, s.cfg.Rows...),
 	})
 	if err != nil {

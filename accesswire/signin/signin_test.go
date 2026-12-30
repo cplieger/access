@@ -66,7 +66,6 @@ func TestSetupKeepsAnAddress(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	w.settle(t)
 	w.setUpFrom(t, at(moved))
 	if got := w.stored(t); got != home {
 		t.Errorf("the address is %q, want it kept", got)
@@ -283,10 +282,8 @@ func TestStay(t *testing.T) {
 		t.Fatalf("the save = %d %v", got.code, got.body)
 	}
 	want := access.SessionTimeouts{Idle: time.Hour, TrustedIdle: 14 * 24 * time.Hour}
-	for deadline := time.Now().Add(20 * time.Second); w.set.Timeouts() != want; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("the times are %+v, want %+v", w.set.Timeouts(), want)
-		}
+	if got := w.set.Timeouts(); got != want {
+		t.Fatalf("the times are %+v, want %+v as soon as the save is answered", got, want)
 	}
 	w.tag(t, "/stay") // a request is what puts another time into force
 	if got := w.authn.Timeouts(); got != want {
@@ -371,21 +368,18 @@ func TestSetAddress(t *testing.T) {
 	if err != nil || takes != (account.RulesImpact{Passkeys: 1, LockedOut: 1}) {
 		t.Errorf("another name = %+v, %v", takes, err)
 	}
-	w.settle(t)
 	if last := w.named[len(w.named)-1]; last.Address != moved || !slices.Equal(last.Aliases, signin.Origins{home}) {
 		t.Errorf("the names are %+v, want the old one kept", last)
 	}
 	if _, err := w.set.SetAddress(t.Context(), w.accounts, home); err != nil {
 		t.Errorf("back again = %v", err)
 	}
-	w.settle(t)
 	if last := w.named[len(w.named)-1]; last.Address != home || !slices.Equal(last.Aliases, signin.Origins{moved}) {
 		t.Errorf("the names are %+v, want each once", last)
 	}
 	if _, err := w.set.SetAddress(t.Context(), w.accounts, ""); err != nil {
 		t.Errorf("none = %v", err)
 	}
-	w.settle(t)
 	if last := w.named[len(w.named)-1]; last.Address != "" || !slices.Equal(last.Aliases, signin.Origins{moved, home}) {
 		t.Errorf("the names are %+v, want both kept", last)
 	}

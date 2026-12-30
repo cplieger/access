@@ -162,17 +162,20 @@ func (*world) client(from opened) account.Client {
 	return account.Client{Host: from.host, Origin: host, OriginHeader: page, Secure: true}
 }
 
-// settle waits until what has been saved is what the app goes by.
-func (w *world) settle(t *testing.T) {
+// follows reports whether the app goes by what has been saved.
+func (w *world) follows(t *testing.T) bool {
 	t.Helper()
 	want := w.saved(t)
-	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
-		r, err := w.set.Rules(t.Context(), nil)
-		if err == nil && r.HTTPSOrigin == want.HTTPSOrigin && slices.Equal(r.Origins, want.Origins) {
-			return
-		}
+	r, err := w.set.Rules(t.Context(), nil)
+	return err == nil && r.HTTPSOrigin == want.HTTPSOrigin && slices.Equal(r.Origins, want.Origins)
+}
+
+// settle waits for it, after the first setup, which nothing waits for.
+func (w *world) settle(t *testing.T) {
+	t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); !w.follows(t); time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("the rules still say %q %v, %v; saved is %q %v", r.HTTPSOrigin, r.Origins, err, want.HTTPSOrigin, want.Origins)
+			t.Fatal("the app does not go by what has been saved")
 		}
 	}
 }
@@ -306,7 +309,9 @@ func (w *world) save(t *testing.T, from opened, section string, value any) (save
 	tag := w.tag(t, section)
 	check = w.send(t, "owner", from, http.MethodPost, section+"/check", "", value)
 	saved = w.send(t, "owner", from, http.MethodPut, section, tag, value)
-	w.settle(t)
+	if !w.follows(t) {
+		t.Errorf("the save was answered %d before the app went by it", saved.code)
+	}
 	return saved, check
 }
 

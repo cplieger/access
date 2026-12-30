@@ -125,6 +125,16 @@ func (s *Set) Open(ctx context.Context, db *sqlitestore.DB) (stop func(), err er
 	return stop, nil
 }
 
+// landed takes a save over before it is answered, so that the app goes by it
+// when the page hears that it is saved.
+func (s *Set) landed(ctx context.Context) error {
+	db, err := s.file()
+	if err != nil {
+		return err
+	}
+	return s.load(ctx, db)
+}
+
 // follow loads until it could.
 func (s *Set) follow(ctx context.Context, db *sqlitestore.DB) {
 	for {

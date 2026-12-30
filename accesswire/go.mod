@@ -9,7 +9,7 @@ require (
 	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.90
 	github.com/cplieger/go/httpwire v1.0.0-dev.120
 	github.com/cplieger/go/sqlitestore v1.0.0-dev.14
-	github.com/cplieger/go/storewire v1.0.0-dev.8
+	github.com/cplieger/go/storewire v1.0.0-dev.9
 	github.com/cplieger/go/wiregen/v3 v3.0.0-dev.104
 )
 

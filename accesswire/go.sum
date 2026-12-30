@@ -18,8 +18,8 @@ github.com/cplieger/go/sse/v3 v3.0.0-dev.52 h1:BfVcUo2Ih1uaQ3OMtLr2OIpjK/NT1MR1U
 github.com/cplieger/go/sse/v3 v3.0.0-dev.52/go.mod h1:N633lTbttI4MfrmKc5k866abLOAvtGAGaYQK9iBt/pc=
 github.com/cplieger/go/ssrf/v2 v2.0.0-dev.27 h1:JMM3l102ckVKrdcvwaVDwbkWU7xaEV+6eN9wMbXMrlo=
 github.com/cplieger/go/ssrf/v2 v2.0.0-dev.27/go.mod h1:T2Sf1vrn1ttglJlZRi2WBLJ2gEYXGFAg55kZeEmo2Rw=
-github.com/cplieger/go/storewire v1.0.0-dev.8 h1:F3AOoJBKanZqjN9hO46PzIp0/nFnSo/NxJYzChJauMM=
-github.com/cplieger/go/storewire v1.0.0-dev.8/go.mod h1:pZ8Nqjxd56YigPF/HSHvS4WCz+aMdRxgjkE0G9LKLNo=
+github.com/cplieger/go/storewire v1.0.0-dev.9 h1:Zf+e5VfUDhH/S6nb3fjTBmindq+koa5uourhPlSS6OI=
+github.com/cplieger/go/storewire v1.0.0-dev.9/go.mod h1:pZ8Nqjxd56YigPF/HSHvS4WCz+aMdRxgjkE0G9LKLNo=
 github.com/cplieger/go/wiregen/v3 v3.0.0-dev.104 h1:hxA6jc2vaQLoMThMFYaLq9uxKAlEP8Fq0qcLrHxXYcA=
 github.com/cplieger/go/wiregen/v3 v3.0.0-dev.104/go.mod h1:1XEiEtU4QFYod/YD9tVFN65mIegVhP/RP/At4EJ5aJ8=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
