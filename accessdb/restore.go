@@ -37,14 +37,10 @@ var owned = []string{
 // have, and the app would not start. The store has emptied what Part leaves out
 // of a backup, whoever made the file.
 func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
-	if today != nil {
-		_, setUp, err := sqlitestore.One(ctx, today, scanInt, "select id from access_users where enabled limit 1")
-		if err != nil {
-			return err
-		}
-		if setUp {
-			return takeOver(ctx, today, tx)
-		}
+	if setUp, err := isSetUp(ctx, today); err != nil {
+		return err
+	} else if setUp {
+		return takeOver(ctx, today, tx)
 	}
 	// A way that cannot be read would keep the app from reading anybody.
 	if _, err := tx.ExecContext(ctx, `update access_users set made_by = '[]' where case
@@ -62,6 +58,16 @@ func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
 		return err
 	}
 	return logRestored(ctx, tx)
+}
+
+// isSetUp reports whether today is a file whose accounts somebody uses. One that was
+// just made has nobody, and taking that over would delete everybody.
+func isSetUp(ctx context.Context, today *sqlitestore.Tx) (bool, error) {
+	if today == nil {
+		return false, nil
+	}
+	_, is, err := sqlitestore.One(ctx, today, scanInt, "select id from access_users where enabled limit 1")
+	return is, err
 }
 
 // completed gives tx the rows of which there is one each, where a damaged or a
@@ -97,11 +103,14 @@ func logRestored(ctx context.Context, t *sqlitestore.Tx) error {
 	}})
 }
 
-// wentBack keeps the accounts of today as well. After an update of access's
-// own tables, or where the file of today is damaged, it cannot read them, and whatever signs in without a
-// password, a passkey or a key ends.
+// wentBack keeps the accounts of today as well. After an update of access's own
+// tables, or where the file of today is damaged, it cannot read them, and after a
+// reset there are none. Whatever signs in without a password, a passkey or a key
+// ends then.
 func wentBack(ctx context.Context, today, tx *sqlitestore.Tx) error {
-	if today != nil {
+	if setUp, err := isSetUp(ctx, today); err != nil {
+		return err
+	} else if setUp {
 		return takeOver(ctx, today, tx)
 	}
 	for _, q := range []string{"delete from access_sessions", "delete from access_browsers", "delete from access_tokens", "delete from access_temporary_passwords"} {
