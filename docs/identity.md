@@ -137,6 +137,17 @@ Use a claim the provider asserts, such as a group, never a profile field the use
 
 An invite accepted by SSO creates the account the invite names, with the invite's rights, and needs no provisioning, since the invite is the admin's consent. Under `SyncRights` those rights hold until the first sync.
 
+### Accounts managed at the provider
+
+An account that came through the provider, by provisioning or by an invite accepted there, has no password and no passkey of the app. It is managed at the provider alone:
+
+- **Its person adds neither.** `SetPassword` and `PasskeyRegisterBegin` answer `ErrSSOOnly` (`auth_sso_only`), an authenticator app needs a password first, and `sso_only` of `authMe` is true. So leave these parts out of the account page then. Somebody you switch off at the provider has no second way in that you would have to remember.
+- **An account that had a password or a passkey before it was linked stays a local one** beside the link, and its person goes on managing both. When they remove the last of them, it is managed at the provider from then on.
+- **An admin opens a managed account with a temporary password** ([The temporary password](totp.md#the-temporary-password)), for example before the app gives up the provider. The person then sets a password or a passkey and keeps the link.
+- **Without a provider in `Rules.OIDC` nobody is managed.** Whoever still has a session then can set a password.
+
+An owner is never managed: they keep a password ([Break-glass sign-in](#break-glass-sign-in)). To make somebody an owner who is, give them a temporary password first.
+
 ## Invites
 
 An invite names the account it creates. `Service.CreateInvite(ctx, p, account.NewUser{Username, Rights}, ttl)` (`authAdminInvite`, body `{"username", "rights", "hours"?}`) applies the username rule every creation path applies, then refuses a name an account holds with `account.ErrUsernameTaken` (409 `auth_username_taken`), inside the write that stores the invite: the admin can list the accounts anyway. The stored token keeps the name (`access.OneTimeToken.Username`), and the admin token list shows it (`TokenView.username`).

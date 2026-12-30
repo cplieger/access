@@ -122,7 +122,7 @@ func adminScenarios() map[scenarioKey]scenario {
 		return r
 	}}
 	out[scenarioKey{temporary, access.CodeSSOOnly}] = scenario{arrange: byRoot(temporary, func(t *testing.T, e *env) string {
-		e.linkUser(t, "alice@home", idpIdentity(testIssuer))
+		e.keepDormant(t, "alice@home")
 		return e.userID(t, "alice@home")
 	}, `{}`)}
 

@@ -32,6 +32,9 @@ func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal,
 	if r.passwordRests(u) {
 		return PasswordSet{}, ErrPasswordOwnerOnly
 	}
+	if ownErr := s.view(ctx, func(tx Tx) error { return requireOwnMethods(ctx, tx, &r.Rules, u) }); ownErr != nil {
+		return PasswordSet{}, ownErr
+	}
 	held := !u.PasswordHash.IsZero()
 	switch {
 	case held && current.IsZero():
@@ -75,6 +78,9 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 			return refuse(ErrSessionGone)
 		case !u.PasswordHash.IsZero():
 			return refuse(ErrCurrentPasswordRequired)
+		}
+		if ownErr := requireOwnMethods(ctx, tx, &r.Rules, u); ownErr != nil {
+			return ownErr
 		}
 		u.PasswordHash = hash
 		if chErr := s.changeCredential(ctx, tx, r, c, p, u, &ch, false); chErr != nil { // no password was verified to make a browser known

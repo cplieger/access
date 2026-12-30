@@ -279,9 +279,10 @@ type Me struct {
 	CanLinkOIDC bool // OIDCAvailable and not OIDCLinked
 	// SingleUser is the Policy's declaration as New kept it.
 	SingleUser bool
-	// SSOOnly is the stored SSO mode keeping the user's local methods
-	// dormant: adding a password or passkey answers ErrSSOOnly, as does a
-	// step-up by either.
+	// SSOOnly is whether the user signs in by single sign-on alone: the stored
+	// SSO mode keeps their local methods dormant, or the account is managed at the
+	// provider, linked and with no password and no passkey of its own. Adding one
+	// answers ErrSSOOnly, as does a step-up by either.
 	SSOOnly bool
 }
 
