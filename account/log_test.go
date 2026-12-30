@@ -58,7 +58,7 @@ func logSince(t testing.TB, s account.Store, before []account.LogEntry) []accoun
 var kindClasses = func() map[account.EventKind]account.LogClass {
 	m := map[account.EventKind]account.LogClass{account.EventSessionsExpired: ""}
 	for _, k := range []account.EventKind{
-		account.EventSignedIn, account.EventSteppedUp, account.EventSessionRevoked,
+		account.EventSignedIn, account.EventSteppedUp, account.EventSessionRevoked, account.EventBrowserForgotten,
 		account.EventOIDCNotAdmitted, account.EventSecondFactorFailed, account.EventTemporaryPasswordUsed,
 	} {
 		m[k] = account.LogClassSession
@@ -750,7 +750,7 @@ func TestLockEntryWrittenBySweep(t *testing.T) {
 		if got := logOf(t, p.mem); len(got) != 0 {
 			t.Fatalf("log after %d failures = %+v, want empty", account.FailureCap, got)
 		}
-		rec, _ := record(t, p.mem, p.svc, "alice@home", false)
+		rec, _ := record(t, p.mem, p.svc, "alice@home")
 		start := time.Now().Truncate(time.Millisecond)
 		sweepFailures(t, p.svc)
 		entries := logOf(t, p.mem)
@@ -776,7 +776,7 @@ func TestLockEntryWrittenBySweep(t *testing.T) {
 		if err := account.SweepFailures(t.Context(), p.svc); err == nil {
 			t.Fatal("SweepFailures with a failing AppendLog = nil, want its error")
 		}
-		if rec, _ := record(t, p.mem, p.svc, "alice@home", false); !rec.Unreported {
+		if rec, _ := record(t, p.mem, p.svc, "alice@home"); !rec.Unreported {
 			t.Errorf("record after the failed report = %+v, want still Unreported", rec)
 		}
 		if got := logOf(t, p.mem); len(got) != 0 {
@@ -997,6 +997,13 @@ func TestEveryLoggedKindHasAProducer(t *testing.T) {
 			if _, err := p.setPassword(t.Context(), pr, "", newPassword); err != nil {
 				t.Fatalf("a first SetPassword = %v", err)
 			}
+			note(logOf(t, p.mem))
+		})
+		t.Run("browser_sweep", func(t *testing.T) {
+			t.Parallel()
+			p := newPW(t, pwOptions{})
+			setTries(t, p.mem, knownCookie(t, p.mem, mustUser(t, p.mem, "alice@home", userRights)), access.BrowserFailures)
+			account.SweepBrowsers(t.Context(), p.svc)
 			note(logOf(t, p.mem))
 		})
 		t.Run("registration_sweep", func(t *testing.T) {

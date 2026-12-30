@@ -73,7 +73,7 @@ func TestSignInWithCode(t *testing.T) {
 		if rec, _ := totpRecord(t, f.mem, u.ID); rec.LastStep != minted {
 			t.Errorf("LastStep = %d, want the matched step %d (RFC 6238 §5.2: accepted once)", rec.LastStep, minted)
 		}
-		if _, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
+		if _, found := totpFailures(t, f.mem, f.svc, "alice@home"); found {
 			t.Error("a matched code left its failure record")
 		}
 		if n := len(eventsOf(f.events, account.EventSignedIn)); n != 1 {
@@ -118,13 +118,13 @@ func TestSignInWithCode(t *testing.T) {
 		if !live(f, ticket) {
 			t.Fatal("a wrong code ended the ticket (a wrong code leaves it usable)")
 		}
-		if rec, _ := totpFailures(t, f.mem, f.svc, "alice@home", false); rec.Count != 1 {
+		if rec, _ := totpFailures(t, f.mem, f.svc, "alice@home"); rec.Count != 1 {
 			t.Errorf("TOTP failure count = %d, want 1", rec.Count)
 		}
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); err != nil {
 			t.Fatalf("the right code after a wrong one = %v", err)
 		}
-		if _, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
+		if _, found := totpFailures(t, f.mem, f.svc, "alice@home"); found {
 			t.Error("the success left the failure record")
 		}
 	})
@@ -165,7 +165,7 @@ func TestSignInWithCode(t *testing.T) {
 			if live(f, ticket) {
 				t.Error("the stale ticket outlived its refused step")
 			}
-			if rec, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
+			if rec, found := totpFailures(t, f.mem, f.svc, "alice@home"); found {
 				t.Errorf("the stale ticket's wrong code wrote a failure record %+v", rec)
 			}
 		})
@@ -208,7 +208,7 @@ func TestSignInWithCode(t *testing.T) {
 				t.Errorf("SignInWithCode(%q) = %v, want a MalformedError for code", raw, err)
 			}
 		}
-		if _, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
+		if _, found := totpFailures(t, f.mem, f.svc, "alice@home"); found {
 			t.Error("a malformed code was counted")
 		}
 		if !live(f, ticket) {
@@ -320,7 +320,7 @@ func TestSignInWithCode(t *testing.T) {
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, account.ErrSecondFactorUnavailable) {
 			t.Fatalf("SignInWithCode on an unopenable record = %v, want ErrSecondFactorUnavailable", err)
 		}
-		if _, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
+		if _, found := totpFailures(t, f.mem, f.svc, "alice@home"); found {
 			t.Error("an unopenable record counted the code")
 		}
 		if !live(f, ticket) {
@@ -383,7 +383,7 @@ func TestSignInWithCode(t *testing.T) {
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, wrong); codeReason(err) != account.ReasonCodeInvalid {
 			t.Fatalf("the hundredth wrong code = %v", err)
 		}
-		if rec, _ := totpFailures(t, f.mem, f.svc, "alice@home", false); !rec.Locked || !rec.Unreported {
+		if rec, _ := totpFailures(t, f.mem, f.svc, "alice@home"); !rec.Locked || !rec.Unreported {
 			t.Fatalf("record after the hundredth wrong code = %+v, want an unreported lock", rec)
 		}
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); codeReason(err) != account.ReasonMethodLocked {
@@ -416,7 +416,7 @@ func TestSignInWithCode(t *testing.T) {
 			}
 			ticket = again(t, f, clientAt(1))
 		}
-		if rec, found := totpFailures(t, f.mem, f.svc, "alice@home", false); !found || rec.Count != 2 {
+		if rec, found := totpFailures(t, f.mem, f.svc, "alice@home"); !found || rec.Count != 2 {
 			t.Errorf("the code step's record after two wrong codes, each followed by a new step 1 = %+v, want a count of 2", rec)
 		}
 	})
@@ -487,7 +487,7 @@ func TestSignInWithCode(t *testing.T) {
 			}
 			step(0, first)
 			step(1, again(t, f, clientAt(1)))
-			if rec, found := totpFailures(t, f.mem, f.svc, "alice@home", false); !found || rec.Count != 2 {
+			if rec, found := totpFailures(t, f.mem, f.svc, "alice@home"); !found || rec.Count != 2 {
 				t.Errorf("TOTP failure count with both steps counted = %d, %t; want 2 committed", rec.Count, found)
 			}
 			if rec, found, err := f.mem.TOTPByUserID(t.Context(), u.ID); err != nil || !found || rec.LastStep != before.LastStep {
@@ -519,7 +519,7 @@ func TestSignInWithCode(t *testing.T) {
 		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, access.ErrAuthBackend) {
 			t.Fatalf("SignInWithCode with a failing session write = %v, want access.ErrAuthBackend", err)
 		}
-		if rec, _ := totpFailures(t, f.mem, f.svc, "alice@home", false); rec.Count != 1 {
+		if rec, _ := totpFailures(t, f.mem, f.svc, "alice@home"); rec.Count != 1 {
 			t.Errorf("TOTP failure count after the rolled-back success = %d, want the committed 1", rec.Count)
 		}
 	})
@@ -557,7 +557,7 @@ func TestCodeStepNeverLocksGoodSignIns(t *testing.T) {
 				t.Fatalf("good two-step sign-in %d = %v", i+1, err)
 			}
 		}
-		if rec, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
+		if rec, found := totpFailures(t, f.mem, f.svc, "alice@home"); found {
 			t.Errorf("TOTP record after 101 good sign-ins = %+v, want none", rec)
 		}
 	})
@@ -581,7 +581,7 @@ func TestCodeStepNeverLocksGoodSignIns(t *testing.T) {
 				t.Fatalf("a typo = %v, want code_invalid", err)
 			}
 		}
-		if rec, _ := totpFailures(t, f.mem, f.svc, "alice@home", false); rec.Locked || rec.Count != 99 {
+		if rec, _ := totpFailures(t, f.mem, f.svc, "alice@home"); rec.Locked || rec.Count != 99 {
 			t.Errorf("record = %+v, want 99 and no lock", rec)
 		}
 	})

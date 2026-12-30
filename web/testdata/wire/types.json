@@ -35,6 +35,31 @@
       "name": "clientExtensionResults"
     }
   ],
+  "BrowserView": [
+    {
+      "name": "first_used"
+    },
+    {
+      "name": "last_used"
+    },
+    {
+      "name": "id"
+    },
+    {
+      "name": "user_agent",
+      "optional": true
+    },
+    {
+      "name": "last_ip",
+      "optional": true
+    },
+    {
+      "name": "signed_in"
+    },
+    {
+      "name": "current"
+    }
+  ],
   "CeremonyResponse": [
     {
       "name": "ceremony"
@@ -397,27 +422,16 @@
         },
         {
           "name": "locks",
-          "fields": [
-            {
-              "name": "method",
-              "values": [
-                "password",
-                "passkey",
-                "oidc",
-                "totp",
-                "recovery_code",
-                "api_key",
-                "bypass"
-              ],
-              "open": true
-            },
-            {
-              "name": "untrusted"
-            },
-            {
-              "name": "trusted"
-            }
-          ]
+          "values": [
+            "password",
+            "passkey",
+            "oidc",
+            "totp",
+            "recovery_code",
+            "api_key",
+            "bypass"
+          ],
+          "open": true
         },
         {
           "name": "step_up",
@@ -1294,10 +1308,6 @@
         {
           "name": "passkey_id",
           "optional": true
-        },
-        {
-          "name": "trusted",
-          "optional": true
         }
       ]
     },
@@ -1383,6 +1393,10 @@
     },
     {
       "name": "trusted_device"
+    },
+    {
+      "name": "browser_id",
+      "optional": true
     }
   ],
   "SetPasswordRequest": [

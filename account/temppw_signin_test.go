@@ -167,7 +167,7 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 		f.failN(t, localClient, "alice@home", 3)
 		out, err := f.step1(t.Context(), localClient, "alice@home", secret)
 		pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
-		if rec, found := record(t, f.mem, f.svc, "alice@home", false); found {
+		if rec, found := record(t, f.mem, f.svc, "alice@home"); found {
 			t.Errorf("the password record = %+v after a correct temporary password, want none", rec)
 		}
 	})
@@ -185,7 +185,7 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 		if _, found := tempRecord(t, f.mem, alice.ID); !found {
 			t.Error("a secure no_usable_method deleted the record")
 		}
-		if rec, found := record(t, f.mem, f.svc, "alice@home", false); found {
+		if rec, found := record(t, f.mem, f.svc, "alice@home"); found {
 			t.Errorf("the password record = %+v, want the refusal to reset it", rec)
 		}
 	})

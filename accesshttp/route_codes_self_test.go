@@ -58,7 +58,7 @@ func (e *env) sessionIDOf(t testing.TB, cookie *http.Cookie) string {
 	return e.principal(t, cookie).SessionID
 }
 
-// spendAccount fails one untrusted attempt on name's user, the whole
+// spendAccount fails one new browser's attempt on name's user, the whole
 // budget under trustLimits.
 func (e *env) spendAccount(t testing.TB, name string) {
 	t.Helper()
@@ -489,6 +489,24 @@ func addSessionScenarios(out map[scenarioKey]scenario) {
 	renew := func(t *testing.T, e *env) *http.Request { return e.post(t, "authSessionRenew", "", e.aliceSession(t)) }
 	out[scenarioKey{"authSessionRenew", access.CodeAccountsUnavailable}] = closing(envOptions{}, renew)
 	out[scenarioKey{"authSessionRenew", access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: renew}
+	const forget = "authBrowserForget"
+	forgetOwn := func(t *testing.T, e *env) *http.Request {
+		cookie := e.aliceSession(t)
+		return e.at(t, forget, e.browserIDOf(t, cookie), "", cookie)
+	}
+	out[scenarioKey{forget, access.CodeAccountsUnavailable}] = closing(envOptions{}, forgetOwn)
+	out[scenarioKey{forget, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: forgetOwn}
+	out[scenarioKey{forget, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		return e.at(t, forget, otherSessionID, "", e.aliceSession(t))
+	}}
+	out[scenarioKey{"authBrowsers", access.CodeAccountsUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
+		return e.post(t, "authBrowsers", "", e.aliceSession(t))
+	})
+	forgetOthers := func(t *testing.T, e *env) *http.Request {
+		return e.post(t, "authBrowsersForgetOthers", "", e.aliceSession(t))
+	}
+	out[scenarioKey{"authBrowsersForgetOthers", access.CodeAccountsUnavailable}] = closing(envOptions{}, forgetOthers)
+	out[scenarioKey{"authBrowsersForgetOthers", access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: forgetOthers}
 	revokeOthers := func(t *testing.T, e *env) *http.Request {
 		return e.post(t, "authSessionsRevokeOthers", "", e.aliceSession(t))
 	}

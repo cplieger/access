@@ -57,7 +57,7 @@ func (s *Service) RotateAPIKey(ctx context.Context, a Actor, id int64) (RotatedK
 			return nil
 		}
 		var rotErr error
-		rot, rotErr = s.rotate(ctx, tx, session, session.User.ID, "")
+		rot, rotErr = s.rotate(ctx, tx, session, session.User.ID)
 		return rotErr
 	})
 	if err != nil {

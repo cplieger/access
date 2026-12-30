@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -182,32 +184,27 @@ func TestMethodReenableNotMounted(t *testing.T) {
 }
 
 // TestRebindEndsLockMounted: NIST SP 800-63B-4 sec. 3.2.2. authMe lists a
-// lock until the method is bound again: a password change from a browser
-// where the password is not locked ends the other context's lock.
+// lock until the method is bound again: a password change on a browser signed in
+// already, which the lock does not reach, ends it.
 func TestRebindEndsLockMounted(t *testing.T) {
 	spy := &failureNames{}
 	e := newEnv(t, envOptions{edit: func(c *account.Config) { spy.Store = c.Store; c.Store = spy }})
-	cookie := e.aliceSession(t)
-	me := func(c *http.Cookie) MeResponse {
-		return decoded[MeResponse](t, e, do(e.route(t, "authMe"), e.post(t, "authMe", "", c)), http.StatusOK)
-	}
-	me(cookie)
+	e.createUser(t, "alice@home", userRights)
+	b, login := newBrowser(t), e.route(t, "authLoginPassword")
+	e.requireStatus(t, b.send(login, b.request(login, signInBody(t, "alice@home"))), http.StatusOK)
+	e.meOf(t, b)
 	lock := account.FailureCount{Count: account.FailureCap, Locked: true, LockedAt: time.Now().Add(-time.Hour)}
-	lock.Name, lock.Method, lock.Trusted = spy.last(), access.MethodPassword, true
+	lock.Name, lock.Method = spy.last(), access.MethodPassword
 	if err := e.mem.PutAuthFailure(t.Context(), lock); err != nil {
 		t.Fatalf("PutAuthFailure: %v", err)
 	}
-	if got := me(cookie).Methods.Locks; len(got) != 1 || got[0] != (MethodLockView{Method: access.MethodPassword, Trusted: true}) {
-		t.Fatalf("locks %+v before the change, want the seeded trusted password lock", got)
+	if got := e.meOf(t, b).Methods.Locks; !slices.Equal(got, []access.Method{access.MethodPassword}) {
+		t.Fatalf("locks %v before the change, want the seeded password lock", got)
 	}
-	w := do(e.route(t, "authPasswordSet"), e.post(t, "authPasswordSet", passwordSetBody(t, testPassword, newPassword), cookie))
-	e.requireStatus(t, w, http.StatusOK)
-	next := cookieNamed(w, cookie.Name)
-	if next == nil {
-		t.Fatal("the change set no session cookie")
-	}
-	if got := me(next).Methods.Locks; len(got) != 0 {
-		t.Errorf("locks %+v after the change, want none", got)
+	set := e.route(t, "authPasswordSet")
+	e.requireStatus(t, b.send(set, b.request(set, passwordSetBody(t, testPassword, newPassword))), http.StatusOK)
+	if got := e.meOf(t, b).Methods.Locks; len(got) != 0 {
+		t.Errorf("locks %v after the change, want none", got)
 	}
 }
 
@@ -642,6 +639,75 @@ func TestRouteAuthSessionsRevokeOthers(t *testing.T) {
 			t.Error("want the other session ended and the caller's kept")
 		}
 	})
+}
+
+// browserIDOf is the browser the session of cookie was signed in on.
+func (e *env) browserIDOf(t testing.TB, cookie *http.Cookie) string {
+	t.Helper()
+	sess, found, err := e.mem.SessionByHash(t.Context(), access.SessionHash(cookie.Value))
+	if err != nil || !found || sess.BrowserID == "" {
+		t.Fatalf("SessionByHash = %+v, %t, %v; want a session of a browser", sess, found, err)
+	}
+	return sess.BrowserID
+}
+
+func TestRouteAuthBrowsers(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	cookie := e.aliceSession(t)
+	other := e.sessionCookie(t, "alice@home")
+	here, there := e.browserIDOf(t, cookie), e.browserIDOf(t, other)
+	views := decoded[[]BrowserView](t, e, do(e.route(t, "authBrowsers"), e.post(t, "authBrowsers", "", cookie)), http.StatusOK)
+	got := map[string]bool{}
+	for _, v := range views {
+		if !v.SignedIn || v.FirstUsed.IsZero() || v.LastUsed.IsZero() {
+			t.Errorf("browser %+v, want it signed in, with both times", v)
+		}
+		got[v.ID] = v.Current
+	}
+	if want := map[string]bool{here: true, there: false}; !maps.Equal(got, want) {
+		t.Errorf("browsers and which is the current one = %v, want %v", got, want)
+	}
+	for _, v := range decoded[[]SessionView](t, e, do(e.route(t, "authSessions"), e.post(t, "authSessions", "", cookie)), http.StatusOK) {
+		if v.Current != (v.BrowserID == here) || !v.Current && v.BrowserID != there {
+			t.Errorf("session %+v, want the ID of the browser it is on", v)
+		}
+	}
+}
+
+func TestRouteAuthBrowserForget(t *testing.T) {
+	t.Run("other@home", func(t *testing.T) {
+		e := newEnv(t, envOptions{})
+		cookie := e.aliceSession(t)
+		other := e.sessionCookie(t, "alice@home")
+		w := do(e.route(t, "authBrowserForget"), e.at(t, "authBrowserForget", e.browserIDOf(t, other), "", cookie))
+		e.requireStatus(t, w, http.StatusNoContent)
+		if len(w.Result().Cookies()) != 0 || e.authenticates(t, other) || !e.authenticates(t, cookie) {
+			t.Errorf("cookies %v; want none set, the other browser signed out and the caller's kept", w.Result().Cookies())
+		}
+	})
+	t.Run("own@home", func(t *testing.T) {
+		e := newEnv(t, envOptions{})
+		cookie := e.aliceSession(t)
+		w := do(e.route(t, "authBrowserForget"), e.at(t, "authBrowserForget", e.browserIDOf(t, cookie), "", cookie))
+		e.requireStatus(t, w, http.StatusNoContent)
+		e.requireCleared(t, w)
+		if e.authenticates(t, cookie) {
+			t.Error("the forgotten browser's session still authenticates")
+		}
+	})
+}
+
+func TestRouteAuthBrowsersForgetOthers(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	cookie := e.aliceSession(t)
+	other := e.sessionCookie(t, "alice@home")
+	e.requireStatus(t, do(e.route(t, "authBrowsersForgetOthers"), e.post(t, "authBrowsersForgetOthers", "", cookie)), http.StatusNoContent)
+	if e.authenticates(t, other) || !e.authenticates(t, cookie) {
+		t.Error("want the other session ended and the caller's kept")
+	}
+	if views := decoded[[]BrowserView](t, e, do(e.route(t, "authBrowsers"), e.post(t, "authBrowsers", "", cookie)), http.StatusOK); len(views) != 1 || !views[0].Current {
+		t.Errorf("browsers %+v, want the caller's alone", views)
+	}
 }
 
 // mintKey mints a key for name out of band.

@@ -48,7 +48,7 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 		credentialOnly: true,
 		gate: admission{
 			refusals: func() error { return checkPassword(r, entry.user.Username, password) },
-			limit:    s.stepAttempt(c, &entry),
+			limit:    s.stepAttempt(ctx, c, &entry),
 		},
 		replaces: ticket,
 		prepare: func(*ratelimit.Reservation) error {
@@ -255,7 +255,7 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 	out, signErr := s.signIn(ctx, r, c, &sessionOp{
 		method:         access.MethodPassword,
 		credentialOnly: true,
-		gate:           admission{limit: s.stepAttempt(c, &entry)},
+		gate:           admission{limit: s.stepAttempt(ctx, c, &entry)},
 		prepare: func(*ratelimit.Reservation) error {
 			var regErr error
 			cred, regErr = set.FinishRegistration(&cer.user, cer.ceremony, body, s.now())

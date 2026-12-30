@@ -10,28 +10,54 @@ import (
 // rotated is a session as one rotation wrote it, with its new token.
 type rotated struct {
 	token   access.Secret
+	browser access.Secret // its cookie; zero where the change made no browser known
 	session access.Session
+}
+
+func (r *rotated) issued() Issued {
+	return Issued{Token: r.token, DeviceCookie: r.browser, Session: r.session}
 }
 
 // rotate gives p's session a new token inside tx, with p's token hash as
 // the compare-and-swap, so a session rotated, ended or expired since p was
 // verified, or one of another user than userID, is ErrSessionGone.
-func (s *Service) rotate(ctx context.Context, tx Tx, p access.Principal, userID int64, stepUp access.Method) (rotated, error) {
-	var at time.Time
-	if stepUp != "" {
-		at = s.now()
-	}
-	return s.rotateAt(ctx, tx, p, userID, stepUp, at)
-}
-
-// rotateAt is rotate with the proof time at for a non-empty stepUp: when
-// its proof verified the user.
-func (s *Service) rotateAt(ctx context.Context, tx Tx, p access.Principal, userID int64, stepUp access.Method, at time.Time) (rotated, error) {
+func (s *Service) rotate(ctx context.Context, tx Tx, p access.Principal, userID int64) (rotated, error) {
 	sess, err := s.principalSession(ctx, tx, p, userID)
 	if err != nil {
 		return rotated{}, err
 	}
-	return rotateSession(ctx, tx, sess, p.SessionTokenHash(), stepUp, at)
+	return rotateSession(ctx, tx, sess, p.SessionTokenHash(), "", time.Time{})
+}
+
+// rotateOn is rotate for a change that proved who sits at c's browser: the
+// browser becomes one u's account knows (rememberIn), and the session's.
+func (s *Service) rotateOn(ctx context.Context, tx Tx, c Client, p access.Principal, u *access.User, stepUp access.Method) (rotated, error) {
+	var at time.Time
+	if stepUp != "" {
+		at = s.now()
+	}
+	return s.rotateOnAt(ctx, tx, c, p, u, stepUp, at)
+}
+
+// rotateOnAt is rotateOn with the time at which its proof verified the user.
+func (s *Service) rotateOnAt(ctx context.Context, tx Tx, c Client, p access.Principal, u *access.User, stepUp access.Method, at time.Time) (rotated, error) {
+	sess, err := s.principalSession(ctx, tx, p, u.ID)
+	if err != nil {
+		return rotated{}, err
+	}
+	return s.rotateKnown(ctx, tx, c, u, sess, p.SessionTokenHash(), stepUp, at)
+}
+
+// rotateKnown is rotateSession for sess of u, on c's browser as rotateOn says.
+func (s *Service) rotateKnown(ctx context.Context, tx Tx, c Client, u *access.User, sess *access.Session, expect access.Hash, stepUp access.Method, at time.Time) (rotated, error) {
+	browser, err := s.rememberIn(ctx, tx, c, u)
+	if err != nil {
+		return rotated{}, err
+	}
+	sess.BrowserID = browser.id
+	rot, err := rotateSession(ctx, tx, sess, expect, stepUp, at)
+	rot.browser = browser.cookie
+	return rot, err
 }
 
 // principalSession reads p's session inside tx; one rotated, ended or

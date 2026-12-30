@@ -44,10 +44,8 @@ func (w *unwiredWorld) untouched(t *testing.T) {
 	if rec, found := totpRecord(t, w.mem, w.alice.ID); !found || rec != w.stored {
 		t.Errorf("TOTP record = %+v, %t; want it as stored, %+v", rec, found, w.stored)
 	}
-	for _, trusted := range []bool{false, true} {
-		if n, found := totpFailures(t, w.mem, w.svc, "alice@home", trusted); found {
-			t.Errorf("a TOTP failure was counted (trusted %t): %+v", trusted, n)
-		}
+	if n, found := totpFailures(t, w.mem, w.svc, "alice@home"); found {
+		t.Errorf("a TOTP failure was counted: %+v", n)
 	}
 }
 

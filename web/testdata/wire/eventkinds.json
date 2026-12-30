@@ -116,6 +116,10 @@
     "kind": "method_reenabled"
   },
   {
+    "audience": "own",
+    "kind": "browser_forgotten"
+  },
+  {
     "audience": "accounts",
     "kind": "owner_set"
   },

@@ -58,8 +58,7 @@ func TestTemporaryPasswordEndsPasswordLock(t *testing.T) {
 	eachRule(t, func(t *testing.T, r account.Rules) {
 		f, alice, secret := keepFixture(t, r)
 		storeKnownRecoveryCode(t, f, alice)
-		lockPassword(t, f.mem, f.svc, alice, false)
-		lockPassword(t, f.mem, f.svc, alice, true)
+		lockPassword(t, f.mem, f.svc, alice)
 		if _, err := f.login(t.Context(), clientAt(1), "alice@home", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("the locked password = %v, want ErrInvalidCredentials", err)
 		}
@@ -71,10 +70,8 @@ func TestTemporaryPasswordEndsPasswordLock(t *testing.T) {
 		if u := storedUser(t, f.mem, alice.ID); !u.PasswordHash.IsZero() {
 			t.Error("the issue kept the locked password")
 		}
-		for _, trusted := range []bool{false, true} {
-			if rec, found := record(t, f.mem, f.svc, "alice@home", trusted); found {
-				t.Errorf("the password record (trusted %t) = %+v, want the issue to delete it", trusted, rec)
-			}
+		if rec, found := record(t, f.mem, f.svc, "alice@home"); found {
+			t.Errorf("the password record = %+v, want the issue to delete it", rec)
 		}
 		if _, found := totpRecord(t, f.mem, alice.ID); !found {
 			t.Error("the issue deleted the authenticator app")
@@ -224,8 +221,10 @@ func TestTemporaryPasswordKeepsTOTPLock(t *testing.T) {
 	eachRule(t, func(t *testing.T, r account.Rules) {
 		f, alice, _ := keepFixture(t, r)
 		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap, Locked: true, LockedAt: time.Now().Truncate(time.Millisecond)}, "alice@home")
+		known := clientAt(1)
+		known.Device = f.knownDevice("alice@home") // without one the issue is refused: nobody could finish it
 		temp := unlock(t, f, alice)
-		if rec, found := totpFailures(t, f.mem, f.svc, "alice@home", false); !found || !rec.Locked {
+		if rec, found := totpFailures(t, f.mem, f.svc, "alice@home"); !found || !rec.Locked {
 			t.Fatalf("the TOTP record after the issue = %+v, %t; want it locked", rec, found)
 		}
 		out, err := f.step1(t.Context(), clientAt(1), "alice@home", temp)
@@ -235,8 +234,6 @@ func TestTemporaryPasswordKeepsTOTPLock(t *testing.T) {
 		if rec, found, err := f.mem.TemporaryPasswordByUserID(t.Context(), alice.ID); err != nil || !found || rec.Hash.IsZero() {
 			t.Errorf("the temporary password after it: held %t, %v; want it kept", found, err)
 		}
-		known := clientAt(1)
-		known.Device = f.knownDevice("alice@home")
 		out, err = f.step1(t.Context(), known, "alice@home", temp)
 		if err != nil || out.Pending == nil || out.Pending.Next != account.NextSecondFactor {
 			t.Errorf("step 1 in a known browser, which the lock spares = %+v, %v; want the second factor", out, err)
@@ -376,9 +373,7 @@ func TestTemporaryPasswordRefusesAStuckFactor(t *testing.T) {
 	t.Parallel()
 	eachRule(t, func(t *testing.T, r account.Rules) {
 		f, alice, _ := keepFixture(t, r)
-		for _, trusted := range []bool{false, true} {
-			storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Trusted: trusted, Count: account.FailureCap, Locked: true, LockedAt: time.Now().Truncate(time.Millisecond)}, "alice@home")
-		}
+		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap, Locked: true, LockedAt: time.Now().Truncate(time.Millisecond)}, "alice@home")
 		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, keepOpts); !errors.Is(err, account.ErrSecondFactorUnusable) {
 			t.Fatalf("SetTemporaryPassword over a locked app = %v, want ErrSecondFactorUnusable", err)
 		}

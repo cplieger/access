@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -20,6 +21,7 @@ import (
 type storeState struct {
 	users    []access.User
 	sessions []access.Session
+	browsers []access.Browser
 	passkeys []access.PasskeyCredential
 	totps    []access.TOTP
 	keys     []access.Key
@@ -57,6 +59,16 @@ func snapshot(t *testing.T, w *opWorld, names []string) storeState {
 			s.TokenHash = access.Hash{}
 			st.sessions = append(st.sessions, s)
 		}
+		bs, err := accesstest.Direct(w.mem).BrowsersByUserID(ctx, u.ID)
+		if err != nil {
+			t.Fatalf("BrowsersByUserID: %v", err)
+		}
+		slices.SortFunc(bs, func(a, b access.Browser) int { return cmp.Compare(a.ID, b.ID) })
+		for _, b := range bs {
+			st.hashes = append(st.hashes, revealed(b.TokenHash))
+			b.TokenHash = access.Hash{}
+			st.browsers = append(st.browsers, b)
+		}
 		st.passkeys = append(st.passkeys, passkeysOf(t, w.mem, u.ID)...)
 		if rec, found := totpRecord(t, w.mem, u.ID); found {
 			st.totps = append(st.totps, rec)
@@ -89,14 +101,12 @@ func snapshot(t *testing.T, w *opWorld, names []string) storeState {
 	st.log = logOf(t, w.mem)
 	for _, name := range names {
 		for _, m := range []access.Method{access.MethodPassword, access.MethodPasskey} {
-			for _, trusted := range []bool{false, true} {
-				rec, found, err := w.mem.AuthFailure(ctx, account.FailureRef{Name: account.FailureName(w.svc, name), Method: m, Trusted: trusted})
-				if err != nil {
-					t.Fatalf("AuthFailure: %v", err)
-				}
-				if found {
-					st.failures = append(st.failures, rec)
-				}
+			rec, found, err := w.mem.AuthFailure(ctx, account.FailureRef{Name: account.FailureName(w.svc, name), Method: m})
+			if err != nil {
+				t.Fatalf("AuthFailure: %v", err)
+			}
+			if found {
+				st.failures = append(st.failures, rec)
 			}
 		}
 	}
@@ -122,6 +132,7 @@ func stateDiff(a, b storeState) []string {
 	}
 	add("users", a.users, b.users)
 	add("sessions", a.sessions, b.sessions)
+	add("browsers", a.browsers, b.browsers)
 	add("passkeys", a.passkeys, b.passkeys)
 	add("totps", a.totps, b.totps)
 	add("keys", a.keys, b.keys)
@@ -144,29 +155,16 @@ type txScenario struct {
 	counted string
 }
 
-// lockBoth stores a locked password record of u in both trust contexts.
-func lockBoth(t *testing.T, w *opWorld, u *access.User) {
-	t.Helper()
-	for _, trusted := range []bool{false, true} {
-		f := account.FailureCount{
-			Name: account.FailureName(w.svc, u.Username), Method: access.MethodPassword, Trusted: trusted,
-			Count: account.FailureCap, Locked: true, LockedAt: time.Now().Truncate(time.Millisecond),
-		}
-		if err := w.mem.PutAuthFailure(t.Context(), f); err != nil {
-			t.Fatalf("PutAuthFailure: %v", err)
-		}
-	}
-}
-
-// burden gives u two more sessions, a key that issued an invite and both
-// password locks, so a deletion has every kind of record to remove.
+// burden gives u two more sessions, a key that issued an invite, a locked
+// password and a known browser, so a deletion has every kind of record to remove.
 func burden(t *testing.T, w *opWorld, u *access.User) {
 	t.Helper()
 	putSession(t, w.mem, liveSession(t, u))
 	putSession(t, w.mem, liveSession(t, u))
 	k := w.storedKey(t, u, "read")
 	seedToken(t, w.mem, access.PurposeInvite, k.ID, time.Hour)
-	lockBoth(t, w, u)
+	lockPassword(t, w.mem, w.svc, u)
+	knownCookie(t, w.mem, u)
 }
 
 // usersKey is a key of root's carrying both permission rights, minted

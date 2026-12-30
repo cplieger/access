@@ -126,7 +126,6 @@ func newWorld(ctx context.Context, sp spec, o resetRequest) (*world, error) {
 		return nil, err
 	}
 	lcfg := ratelimit.DefaultConfig()
-	lcfg.Devices = access.NewEphemeralSealer()
 	if w.limiter, err = ratelimit.New(ctx, lcfg); err != nil {
 		return nil, err
 	}

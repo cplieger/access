@@ -194,7 +194,7 @@ func TestSetPasswordCurrent(t *testing.T) {
 		if is.DeviceCookie.IsZero() {
 			t.Error("Issued.DeviceCookie is zero, want the verified password's device cookie")
 		}
-		if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
+		if _, found := record(t, p.mem, p.svc, "alice@home"); found {
 			t.Error("the untrusted record survived the verified change")
 		}
 		if !p.verifies(t, u, newPassword) {
@@ -214,7 +214,7 @@ func TestSetPasswordCurrent(t *testing.T) {
 		if n := updates(fs); n != 0 {
 			t.Errorf("Updates = %d, want none", n)
 		}
-		if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
+		if _, found := record(t, p.mem, p.svc, "alice@home"); found {
 			t.Error("a failure record exists, want no count")
 		}
 		if _, err := p.setPassword(t.Context(), pr, goodPassword, newPassword); err != nil {
@@ -239,7 +239,7 @@ func TestSetPasswordCurrent(t *testing.T) {
 		if n := updates(fs); n != 0 {
 			t.Errorf("Updates = %d, want none", n)
 		}
-		if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
+		if _, found := record(t, p.mem, p.svc, "alice@home"); found {
 			t.Error("a failure record exists, want no count")
 		}
 		if _, err := p.setPassword(t.Context(), pr, kelvin, newPassword); err != nil {
@@ -255,7 +255,7 @@ func TestSetPasswordCurrent(t *testing.T) {
 		if _, err := p.setPassword(t.Context(), pr, wrongPassword, newPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("SetPassword with a wrong current = %v, want ErrInvalidCredentials", err)
 		}
-		if rec, _ := record(t, p.mem, p.svc, "alice@home", false); rec.Count != 1 {
+		if rec, _ := record(t, p.mem, p.svc, "alice@home"); rec.Count != 1 {
 			t.Errorf("untrusted record = %+v, want count 1", rec)
 		}
 		if !p.verifies(t, u, goodPassword) {
@@ -275,7 +275,7 @@ func TestSetPasswordCurrent(t *testing.T) {
 				t.Fatalf("wrong change = %v, want ErrInvalidCredentials", err)
 			}
 		}
-		if rec, _ := record(t, p.mem, p.svc, "alice@home", false); !rec.Locked {
+		if rec, _ := record(t, p.mem, p.svc, "alice@home"); !rec.Locked {
 			t.Fatalf("untrusted record after %d wrong changes = %+v, want locked", account.FailureCap, rec)
 		}
 		if _, err := p.setPassword(t.Context(), pr, goodPassword, newPassword); !errors.Is(err, account.ErrInvalidCredentials) {
@@ -308,7 +308,7 @@ func TestSetPasswordCurrent(t *testing.T) {
 		if _, err := p.setPassword(t.Context(), pr, goodPassword, newPassword); !errors.Is(err, access.ErrHashBusy) {
 			t.Fatalf("SetPassword under a held budget = %v, want ErrHashBusy", err)
 		}
-		if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
+		if _, found := record(t, p.mem, p.svc, "alice@home"); found {
 			t.Error("a failure record exists, want nothing counted")
 		}
 	})
@@ -447,7 +447,7 @@ func TestRemovePasswordCurrent(t *testing.T) {
 		if n := updates(fs); n != 0 {
 			t.Errorf("Updates = %d, want none", n)
 		}
-		if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
+		if _, found := record(t, p.mem, p.svc, "alice@home"); found {
 			t.Error("a failure record exists, want nothing counted")
 		}
 		if n := len(p.events.all()); n != 0 {
@@ -475,7 +475,7 @@ func TestRemovePasswordCurrent(t *testing.T) {
 		if _, err := remove(t, p, pr, ""); !errors.Is(err, account.ErrCurrentPasswordRequired) {
 			t.Fatalf("RemovePassword with no current = %v, want ErrCurrentPasswordRequired", err)
 		}
-		if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
+		if _, found := record(t, p.mem, p.svc, "alice@home"); found {
 			t.Error("a failure record exists, want no count")
 		}
 		if storedUser(t, p.mem, u.ID).PasswordHash.IsZero() {
@@ -491,7 +491,7 @@ func TestRemovePasswordCurrent(t *testing.T) {
 		if _, err := remove(t, p, pr, wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("RemovePassword with a wrong current = %v, want ErrInvalidCredentials", err)
 		}
-		if rec, _ := record(t, p.mem, p.svc, "alice@home", false); rec.Count != 1 {
+		if rec, _ := record(t, p.mem, p.svc, "alice@home"); rec.Count != 1 {
 			t.Errorf("untrusted record = %+v, want count 1", rec)
 		}
 		if storedUser(t, p.mem, u.ID).PasswordHash.IsZero() {
@@ -509,7 +509,7 @@ func TestRemovePasswordCurrent(t *testing.T) {
 		if !storedUser(t, p.mem, u.ID).PasswordHash.IsZero() {
 			t.Error("the password is still stored")
 		}
-		if _, found := record(t, p.mem, p.svc, "alice@home", false); found {
+		if _, found := record(t, p.mem, p.svc, "alice@home"); found {
 			t.Error("the untrusted record survived the verified removal")
 		}
 		if is.DeviceCookie.IsZero() || is.Token.IsZero() || is.Session.ID != pr.SessionID {

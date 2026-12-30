@@ -113,7 +113,7 @@ func TestUntrustedAllowanceBound(t *testing.T) {
 		stored := func() int {
 			n := 0
 			for i := range total {
-				if _, found := record(t, p.mem, p.svc, fmt.Sprintf("u%d", i), false); found {
+				if _, found := record(t, p.mem, p.svc, fmt.Sprintf("u%d", i)); found {
 					n++
 				}
 			}
@@ -126,8 +126,8 @@ func TestUntrustedAllowanceBound(t *testing.T) {
 		if _, err := p.login(t.Context(), trusted, "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("trusted attempt while the allowance is spent = %v, want ErrInvalidCredentials", err)
 		}
-		if rec, _ := record(t, p.mem, p.svc, "alice@home", true); rec.Count != 1 || len(p.counted.verified()) != before+1 {
-			t.Errorf("trusted attempt: count %d, compared %d; want it counted and compared", rec.Count, len(p.counted.verified())-before)
+		if n := triesOn(t, p.mem, trusted.Device); n != 1 || len(p.counted.verified()) != before+1 {
+			t.Errorf("a known browser's attempt: count %d, compared %d; want it counted and compared", n, len(p.counted.verified())-before)
 		}
 		unhold()
 		deadline := time.Now().Add(time.Minute)
@@ -152,7 +152,7 @@ func TestUntrustedAllowanceBound(t *testing.T) {
 		if _, err := p.login(t.Context(), clientAt(total), "after", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("untrusted attempt after the prune = %v, want ErrInvalidCredentials", err)
 		}
-		if rec, _ := record(t, p.mem, p.svc, "after", false); rec.Count != 1 {
+		if rec, _ := record(t, p.mem, p.svc, "after"); rec.Count != 1 {
 			t.Errorf("record after the prune = %d, want 1", rec.Count)
 		}
 	})
@@ -180,7 +180,7 @@ func TestUntrustedAllowanceBound(t *testing.T) {
 		if got := account.AllowanceUsed(p.svc); got != 1 {
 			t.Errorf("slots taken in the new interval = %d, want 1: the old interval's return changed it", got)
 		}
-		if _, found := record(t, p.mem, p.svc, "late@home", false); found {
+		if _, found := record(t, p.mem, p.svc, "late@home"); found {
 			t.Error("the attempt refused at admission wrote a record")
 		}
 	})
@@ -223,7 +223,7 @@ func TestUncountedRecoveryCodeSpendsNoAllowance(t *testing.T) {
 	if got := account.AllowanceUsed(f.svc); got != before {
 		t.Errorf("untrusted slots taken = %d, want %d: an uncounted recovery code spends none", got, before)
 	}
-	lockMethod(t, f, "alice@home", access.MethodRecoveryCode, false)
+	lockMethod(t, f, "alice@home", access.MethodRecoveryCode)
 	if _, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown); !errors.Is(err, account.ErrCodeInvalid) {
 		t.Fatalf("recovery code whose record is locked = %v, want ErrCodeInvalid", err)
 	}

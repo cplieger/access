@@ -571,7 +571,7 @@ func requireEntryView(t *testing.T, v LogEntryView, e *account.LogEntry) {
 	}
 	if v.Seq != Number(int64(ev.Seq)) || !v.At.Equal(e.At) || !v.OccurredAt.Equal(ev.At) || v.Class != e.Class || v.Kind != string(ev.Kind) ||
 		v.UserID != Number(ev.UserID) || v.IP != ip || !slices.Equal(v.SessionIDs, ev.SessionIDs) || v.KeyID != Number(ev.KeyID) ||
-		v.PasskeyID != Number(ev.PasskeyID) || v.Method != ev.Method || !slices.Equal(v.Added, ev.Added) || !slices.Equal(v.Removed, ev.Removed) || v.Trusted != ev.Trusted ||
+		v.PasskeyID != Number(ev.PasskeyID) || v.Method != ev.Method || !slices.Equal(v.Added, ev.Added) || !slices.Equal(v.Removed, ev.Removed) ||
 		v.Detail != e.Detail || v.Actor != want {
 		t.Errorf("view %+v, want the entry %+v", v, *e)
 	}

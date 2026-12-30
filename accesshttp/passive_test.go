@@ -46,6 +46,7 @@ func TestPassiveRoutes(t *testing.T) {
 		{name: "authOIDCPending"},
 		{name: "authMe"},
 		{name: "authSessions", writes: 1},
+		{name: "authBrowsers", writes: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var writes atomic.Int64

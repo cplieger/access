@@ -89,7 +89,7 @@ func (s *Service) CreateAPIKey(ctx context.Context, a Actor, userID int64, in Ne
 			return nil
 		}
 		var rotErr error
-		rot, rotErr = s.rotate(ctx, tx, session, userID, "")
+		rot, rotErr = s.rotate(ctx, tx, session, userID)
 		return rotErr
 	})
 	if err != nil {

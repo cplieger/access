@@ -103,6 +103,7 @@ func dumpStore(t *testing.T, s DirectStore, sd *seeded) []any {
 		reads := []func() (any, error){
 			func() (any, error) { return tx.ListUsers(ctx) },
 			func() (any, error) { return tx.SessionsByUserID(ctx, id) },
+			func() (any, error) { return tx.BrowsersByUserID(ctx, id) },
 			func() (any, error) { return tx.PasskeysByUserID(ctx, id) },
 			func() (any, error) { return tx.AnyPasskey(ctx, "", account.SSOAlongside) },
 			func() (any, error) { return tx.ListAPIKeys(ctx) },

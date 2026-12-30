@@ -14,7 +14,6 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/wiring"
-	"github.com/cplieger/access/ratelimit"
 )
 
 // oidcFixture is a pkFixture whose OIDC() is rig's Provider.
@@ -788,33 +787,14 @@ func TestOIDCStepUp(t *testing.T) {
 
 func TestOIDCDeviceCookie(t *testing.T) {
 	t.Parallel()
-	// One failure fills a device's bucket, so a cookie whose device ID is
-	// kept is refused at once and a fresh device is admitted.
-	oneFailure := func(c *ratelimit.Config) { c.Device = ratelimit.Rate{Limit: 1, Window: time.Hour} }
 	setup := func(t *testing.T) (*oidcFixture, *access.User, access.Secret) {
 		t.Helper()
-		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{limiter: oneFailure})
+		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 		linkIdentity(t, f.mem, u, f.rig.identity())
-		spent := f.deviceCookie(t, localClient, "alice@home", goodPassword)
-		c := localClient
-		c.Device = spent
-		if _, err := f.login(t.Context(), c, "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Fatalf("wrong password on the device = %v", err)
-		}
-		return f, u, spent
-	}
-	// keeps reports whether cookie names the spent device: a password
-	// attempt carrying it is refused by that device's bucket.
-	keeps := func(t *testing.T, f *oidcFixture, cookie access.Secret) bool {
-		t.Helper()
-		if cookie.IsZero() {
-			t.Fatal("no device cookie was returned")
-		}
-		c := localClient
-		c.Device = cookie
-		_, err := f.login(t.Context(), c, "alice@home", goodPassword)
-		return errors.Is(err, ratelimit.ErrRefused)
+		known := knownCookie(t, f.mem, u)
+		setTries(t, f.mem, known, 3)
+		return f, u, known
 	}
 	for name, outcomeCookie := range map[string]func(t *testing.T, f *oidcFixture, u *access.User, c account.Client) access.Secret{
 		"sign_in": func(t *testing.T, f *oidcFixture, _ *access.User, c account.Client) access.Secret {
@@ -834,21 +814,17 @@ func TestOIDCDeviceCookie(t *testing.T) {
 			return out.Issued.DeviceCookie
 		},
 	} {
-		t.Run(name+"_keeps_device", func(t *testing.T) {
+		t.Run(name+"_keeps_the_browser", func(t *testing.T) {
 			t.Parallel()
-			f, u, spent := setup(t)
-			c := localClient
-			c.Device = spent
-			if !keeps(t, f, outcomeCookie(t, f, u, c)) {
-				t.Error("the device cookie names a new device, want the presented one kept")
-			}
+			f, u, known := setup(t)
+			c, was := localClient, browserOf(t, f.mem, known)
+			c.Device = known
+			requireSameBrowser(t, f.mem, was, known, outcomeCookie(t, f, u, c))
 		})
-		t.Run(name+"_new_device", func(t *testing.T) {
+		t.Run(name+"_makes_a_new_one_known", func(t *testing.T) {
 			t.Parallel()
-			f, u, _ := setup(t)
-			if keeps(t, f, outcomeCookie(t, f, u, localClient)) {
-				t.Error("with no device presented, the cookie names the spent device")
-			}
+			f, u, known := setup(t)
+			requireOtherBrowser(t, f.mem, known, outcomeCookie(t, f, u, localClient))
 		})
 	}
 }
@@ -905,12 +881,12 @@ func TestUnlinkLastUsable(t *testing.T) {
 	}{
 		{name: "password_held", password: true},
 		{name: "password_not_usable", password: true, want: account.ErrLastMethod, rules: func(r *account.Rules) { r.MethodUsable = usableExcept(access.MethodPassword) }},
-		{name: "password_locked_in_both", password: true, want: account.ErrLastMethod, arrange: func(t *testing.T, f *oidcFixture, u *access.User) {
-			lockPassword(t, f.mem, f.svc, u, false)
-			lockPassword(t, f.mem, f.svc, u, true)
+		{name: "password_locked_with_no_known_browser", password: true, want: account.ErrLastMethod, arrange: func(t *testing.T, f *oidcFixture, u *access.User) {
+			lockPassword(t, f.mem, f.svc, u)
 		}},
-		{name: "password_locked_untrusted", password: true, arrange: func(t *testing.T, f *oidcFixture, u *access.User) {
-			lockPassword(t, f.mem, f.svc, u, false)
+		{name: "password_locked_beside_a_known_browser", password: true, arrange: func(t *testing.T, f *oidcFixture, u *access.User) {
+			lockPassword(t, f.mem, f.svc, u)
+			knownCookie(t, f.mem, u)
 		}},
 		{name: "password_and_totp", password: true, arrange: func(t *testing.T, f *oidcFixture, u *access.User) {
 			sealTOTP(t, f.mem, sealer, u)
@@ -919,11 +895,9 @@ func TestUnlinkLastUsable(t *testing.T) {
 		{name: "password_and_unopenable_totp", password: true, want: account.ErrLastMethod, arrange: func(t *testing.T, f *oidcFixture, u *access.User) {
 			sealTOTP(t, f.mem, access.NewEphemeralSealer(), u)
 		}},
-		{name: "password_and_totp_locked_in_both", password: true, want: account.ErrLastMethod, arrange: func(t *testing.T, f *oidcFixture, u *access.User) {
+		{name: "password_and_totp_locked_with_no_known_browser", password: true, want: account.ErrLastMethod, arrange: func(t *testing.T, f *oidcFixture, u *access.User) {
 			sealTOTP(t, f.mem, sealer, u)
-			for _, trusted := range []bool{false, true} {
-				storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Trusted: trusted, Count: account.FailureCap, Locked: true, LockedAt: time.Now()}, "alice@home")
-			}
+			storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap, Locked: true, LockedAt: time.Now()}, "alice@home")
 		}},
 		{name: "no_provider", password: true, noOIDC: true},
 		{name: "not_linked", password: true, want: account.ErrNotFound, arrange: func(t *testing.T, f *oidcFixture, u *access.User) {

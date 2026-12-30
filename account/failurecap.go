@@ -132,7 +132,7 @@ type passwordAttempt struct {
 	// lockedAt is the LockedAt this attempt's own count set; zero when its
 	// count set no lock.
 	lockedAt time.Time
-	ref      FailureRef
+	tally
 	// name is the canonical name a sign-in's count reads its user by.
 	name string
 	// temporary is user's live temporary password as the count read it, and
@@ -154,11 +154,9 @@ type passwordAttempt struct {
 
 // newAttempt names res's record for the user whose ID is userID, as
 // canonical resolved before the limiter, or for canonical when userID is 0:
-// the password's record in res's trust context.
+// the password's tally.
 func (s *Service) newAttempt(res *ratelimit.Reservation, userID int64, canonical string) *passwordAttempt {
-	return &passwordAttempt{res: res, userID: userID, name: canonical, ref: FailureRef{
-		Name: failureName(s.failureMAC(), userID, canonical), Method: access.MethodPassword, Trusted: res.Trusted(),
-	}}
+	return &passwordAttempt{res: res, userID: userID, name: canonical, tally: s.tallyOf(res, userID, canonical, access.MethodPassword)}
 }
 
 // verifyCounted admits, counts and compares a's attempt, with an allowance
@@ -380,7 +378,8 @@ func busy(ctxErr error) error { return fmt.Errorf("%w: %w", access.ErrHashBusy, 
 // a write no store can skip as unchanged. Only an unmasked attempt
 // on the user a was keyed on adds one, locking at FailureCap; a sign-in
 // whose name now resolves to another user, a rename meanwhile, keeps no user and
-// so compares as none. It reports whether the record was already locked;
+// so compares as none. A known browser's adds one on the browser instead. It
+// reports whether the record was already locked, or the browser ended;
 // *counted is countUpdate's.
 func (s *Service) count(ctx context.Context, a *passwordAttempt, counted *bool) (lockedBefore, unconfirmed bool, err error) {
 	unconfirmed, err = s.countUpdate(ctx, counted, func(tx Tx) error {
@@ -394,6 +393,10 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, counted *bool) 
 		if readErr != nil {
 			return readErr
 		}
+		if a.known() {
+			lockedBefore, readErr = s.countOnBrowser(ctx, tx, a, u, mode)
+			return readErr
+		}
 		rec.FailureRef = a.ref
 		rec.Revision++
 		if idOf(u, found) != a.userID {
@@ -401,11 +404,7 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, counted *bool) 
 		}
 		lockedBefore = rec.Locked
 		if !a.res.Masked() {
-			rec.Count++
-			if rec.Count >= FailureCap && !rec.Locked {
-				rec.Locked, rec.LockedAt, rec.Unreported = true, s.stamp(), true
-				a.lockedAt = rec.LockedAt
-			}
+			s.addTo(a, &rec)
 		}
 		if found {
 			a.user, a.dormant = u, mode.dormantFor(u)
@@ -413,6 +412,26 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, counted *bool) 
 		return tx.PutAuthFailure(ctx, rec)
 	})
 	return lockedBefore, unconfirmed, err
+}
+
+// addTo adds a's one failure to rec, locking it at FailureCap.
+func (s *Service) addTo(a *passwordAttempt, rec *FailureCount) {
+	rec.Count++
+	if rec.Count >= FailureCap && !rec.Locked {
+		rec.Locked, rec.LockedAt, rec.Unreported = true, s.stamp(), true
+		a.lockedAt = rec.LockedAt
+	}
+}
+
+// countOnBrowser is count's one try on a's known browser, on u unless a's user
+// goes by another name now. It reports whether the browser has just ended.
+func (s *Service) countOnBrowser(ctx context.Context, tx Tx, a *passwordAttempt, u *access.User, mode SSOMode) (ended bool, err error) {
+	if u == nil || u.ID != a.userID {
+		return false, nil
+	}
+	a.user, a.dormant = u, mode.dormantFor(u)
+	stands, err := s.tryIn(ctx, tx, &a.tally)
+	return !stands, err
 }
 
 // userIn is the count's read of a's user inside tx: a sign-in's by the name
@@ -484,13 +503,17 @@ func (s *Service) readTemporary(ctx context.Context, tx Tx, a *passwordAttempt, 
 }
 
 // resetFailures is every counted method's reset, inside a correct secret's
-// success Update. It touches ref's record alone, so a success never resets
-// the other trust context's count (OWASP, "Slow Down Online Guessing
-// Attacks with Device Cookies"). The record goes when unlocked or locked at
+// success Update. A known browser's takes back its own try alone (takeBackIn),
+// and never the count new browsers share (OWASP, "Slow Down Online Guessing
+// Attacks with Device Cookies"). That record goes when unlocked or locked at
 // lockedAt, the LockedAt the step's own count stamped; another attempt's
 // lock stays, at Count 0. It reports an own lock the sweep had reported,
 // which the caller journals through addReenabled.
-func resetFailures(ctx context.Context, tx Tx, ref FailureRef, lockedAt time.Time) (reenabled bool, err error) {
+func resetFailures(ctx context.Context, tx Tx, t *tally, lockedAt time.Time) (reenabled bool, err error) {
+	if t.known() {
+		return false, takeBackIn(ctx, tx, t)
+	}
+	ref := t.ref
 	rec, found, err := tx.AuthFailure(ctx, ref)
 	switch {
 	case err != nil || !found:
@@ -506,7 +529,7 @@ func resetFailures(ctx context.Context, tx Tx, ref FailureRef, lockedAt time.Tim
 // reported lock resetFailures cleared from ref, by actor at at.
 func (j *journal) addReenabled(reenabled bool, ref FailureRef, at time.Time, actor EventActor) {
 	if reenabled {
-		j.add(Event{Kind: EventMethodReenabled, At: at, UserID: actor.UserID, Method: ref.Method, Trusted: ref.Trusted, Actor: actor})
+		j.add(Event{Kind: EventMethodReenabled, At: at, UserID: actor.UserID, Method: ref.Method, Actor: actor})
 	}
 }
 
@@ -538,7 +561,7 @@ func commitVerified(ctx context.Context, tx Tx, a *passwordAttempt) (*access.Use
 			return nil, false, updateErr
 		}
 	}
-	reenabled, err := resetFailures(ctx, tx, a.ref, a.lockedAt)
+	reenabled, err := resetFailures(ctx, tx, &a.tally, a.lockedAt)
 	if err != nil {
 		return nil, false, err
 	}

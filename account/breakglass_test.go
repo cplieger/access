@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -252,7 +253,7 @@ func TestOwnerLackingPathMayAddCredentials(t *testing.T) {
 // 1.4 "MUST show the host remediation": BreakGlass names each enabled
 // owner without a password that signs in plus, while a second factor is
 // required or an authenticator app is on record, an app its sealer opens or
-// a recovery code, unlocked in a trust context; a live temporary password
+// a recovery code, unlocked or with a browser the owner knows; a live temporary password
 // counts while its sign-in can be finished there, and a passkey, an
 // admin who is no owner and a disabled owner never count. It reads
 // through the Store or the caller's own Update alike.
@@ -275,11 +276,11 @@ func TestBreakGlassReportsOwners(t *testing.T) {
 	if err := f.mem.UpdateUser(t.Context(), off.u); err != nil {
 		t.Fatalf("UpdateUser: %v", err)
 	}
-	for _, trusted := range []bool{false, true} {
-		lockMethod(t, f, locked.u.Username, access.MethodTOTP, trusted)
-		lockPassword(t, f.mem, f.svc, lockedPW.u, trusted)
-	}
-	lockMethod(t, f, root.u.Username, access.MethodTOTP, false)
+	lockMethod(t, f, locked.u.Username, access.MethodTOTP)
+	lockPassword(t, f.mem, f.svc, lockedPW.u)
+	// A lock is the new browsers' alone: root still gets in on one it knows.
+	lockMethod(t, f, root.u.Username, access.MethodTOTP)
+	knownCookie(t, f.mem, root.u)
 	if _, err := f.svc.SetTemporaryPassword(t.Context(), socket, temp.u.ID, account.TemporaryPasswordOptions{ResetSecondFactor: true}); err != nil {
 		t.Fatalf("SetTemporaryPassword = %v", err)
 	}
@@ -703,24 +704,23 @@ func TestResetAndRuleOnConcurrent(t *testing.T) {
 	}
 }
 
-// A lock holds for the browsers an account knows or for the others, and a
-// sign-in stays in one of them: a password open to the one kind and a code open
-// to the other are no way in, for an owner or anybody.
-func TestAWayIsOneBrowsersWay(t *testing.T) {
+// A lock is for new browsers, which share one count of tries; a browser the
+// account knows has its own. So a locked method is a way in while the account
+// knows a browser, for an owner or anybody.
+func TestALockLeavesTheKnownBrowsersTheirWay(t *testing.T) {
 	t.Parallel()
-	const known, unknown = true, false
 	for name, tc := range map[string]struct {
-		password, code []bool // the browsers each is locked in
-		walks          bool
+		password, code, known bool // what is locked, and whether the account knows a browser
+		walks                 bool
 	}{
-		"nothing_locked":                {walks: true},
-		"both_open_to_known_browsers":   {password: []bool{unknown}, code: []bool{unknown}, walks: true},
-		"both_open_to_new_browsers":     {password: []bool{known}, code: []bool{known}, walks: true},
-		"password_known_code_new":       {password: []bool{unknown}, code: []bool{known}},
-		"password_new_code_known":       {password: []bool{known}, code: []bool{unknown}},
-		"password_locked_everywhere":    {password: []bool{known, unknown}},
-		"code_locked_everywhere":        {code: []bool{known, unknown}},
-		"password_known_code_untouched": {password: []bool{unknown}, walks: true},
+		"nothing_locked":                  {walks: true},
+		"password_locked":                 {password: true},
+		"code_locked":                     {code: true},
+		"both_locked":                     {password: true, code: true},
+		"password_locked_a_known_browser": {password: true, known: true, walks: true},
+		"code_locked_a_known_browser":     {code: true, known: true, walks: true},
+		"both_locked_a_known_browser":     {password: true, code: true, known: true, walks: true},
+		"nothing_locked_and_a_known_ones": {known: true, walks: true},
 	} {
 		for _, required := range []bool{false, true} {
 			for _, m := range []access.Method{access.MethodTOTP, access.MethodRecoveryCode} {
@@ -731,11 +731,14 @@ func TestAWayIsOneBrowsersWay(t *testing.T) {
 					t.Parallel()
 					f := newSF(t, secondFactorRule(required), pwOptions{})
 					u := storeHolding(t, f, "root@home", true, access.MethodPassword, m).u
-					for _, trusted := range tc.password {
-						lockMethod(t, f, u.Username, access.MethodPassword, trusted)
+					if tc.password {
+						lockMethod(t, f, u.Username, access.MethodPassword)
 					}
-					for _, trusted := range tc.code {
-						lockMethod(t, f, u.Username, m, trusted)
+					if tc.code {
+						lockMethod(t, f, u.Username, m)
+					}
+					if tc.known {
+						knownCookie(t, f.mem, u)
 					}
 					if ids := lacking(t, f); slices.Contains(ids, u.ID) == tc.walks {
 						t.Errorf("BreakGlass lists %v; want the owner listed %t", ids, !tc.walks)
@@ -750,22 +753,71 @@ func TestAWayIsOneBrowsersWay(t *testing.T) {
 	}
 }
 
+// A browser that ended by failed tries, or by time, is no way past a lock.
+func TestAnEndedBrowserIsNoWayPastALock(t *testing.T) {
+	t.Parallel()
+	for name, end := range map[string]func(*access.Browser){
+		"failed_tries": func(b *access.Browser) { b.Failures = access.BrowserFailures },
+		"unused":       func(b *access.Browser) { b.LastUsed = b.LastUsed.Add(-access.BrowserLifetime) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, account.Rules{}, pwOptions{})
+			u := storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP).u
+			lockMethod(t, f, u.Username, access.MethodPassword)
+			b := browserOf(t, f.mem, knownCookie(t, f.mem, u))
+			if ids := lacking(t, f); slices.Contains(ids, u.ID) {
+				t.Fatalf("BreakGlass lists %v with a known browser, want the owner off it", ids)
+			}
+			end(b)
+			if err := accesstest.Direct(f.mem).UpdateBrowser(t.Context(), *b); err != nil {
+				t.Fatalf("UpdateBrowser: %v", err)
+			}
+			if ids := lacking(t, f); !slices.Contains(ids, u.ID) {
+				t.Errorf("BreakGlass lists %v, want the owner whose browser ended", ids)
+			}
+		})
+	}
+}
+
 // Under the rule somebody without a second factor enrols one at their next
-// password sign-in, which only a browser the account knows may open: a password
-// locked for those is no way in.
+// password sign-in, which only a browser they signed in on since their last
+// reset may do: without one their password is no way in.
 func TestAPasswordThatMustEnrolNeedsAKnownBrowser(t *testing.T) {
 	t.Parallel()
+	const none, current, older = "none", "current", "older"
 	for name, tc := range map[string]struct {
+		browser                  string
 		required, locked, counts bool
-	}{"rule_on": {required: true, counts: true}, "rule_on_locked_for_known": {required: true, locked: true}, "rule_off_locked_for_known": {locked: true, counts: true}} {
-		f := newSF(t, secondFactorRule(tc.required), pwOptions{})
-		u := storeHolding(t, f, "alice@home", false, access.MethodPassword).u
-		if tc.locked {
-			lockMethod(t, f, u.Username, access.MethodPassword, true)
-		}
-		avail, err := f.svc.UsableMethods(t.Context(), f.mem, u.ID, *f.rules.Load())
-		if err != nil || avail.HasPassword != tc.counts {
-			t.Errorf("%s: the password counts %t, %v; want %t", name, avail.HasPassword, err, tc.counts)
-		}
+	}{
+		"rule_on_no_browser":               {browser: none, required: true},
+		"rule_on_a_known_browser":          {browser: current, required: true, counts: true},
+		"rule_on_locked_a_known_browser":   {browser: current, required: true, locked: true, counts: true},
+		"rule_on_a_browser_before_a_reset": {browser: older, required: true},
+		"rule_off_no_browser":              {browser: none, counts: true},
+		"rule_off_locked_no_browser":       {browser: none, locked: true},
+		"rule_off_locked_an_older_browser": {browser: older, locked: true, counts: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, secondFactorRule(tc.required), pwOptions{})
+			u := storeHolding(t, f, "alice@home", false, access.MethodPassword).u
+			if tc.locked {
+				lockMethod(t, f, u.Username, access.MethodPassword)
+			}
+			if tc.browser != none {
+				knownCookie(t, f.mem, u)
+			}
+			if tc.browser == older {
+				u.RecoveryGeneration++
+				if err := f.mem.UpdateUser(t.Context(), u); err != nil {
+					t.Fatalf("UpdateUser: %v", err)
+				}
+			}
+			avail, err := f.svc.UsableMethods(t.Context(), f.mem, u.ID, *f.rules.Load())
+			if err != nil || avail.HasPassword != tc.counts {
+				t.Errorf("the password counts %t, %v; want %t", avail.HasPassword, err, tc.counts)
+			}
+		})
 	}
 }

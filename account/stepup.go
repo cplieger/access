@@ -5,11 +5,10 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/failreason"
-	"github.com/cplieger/access/ratelimit"
 )
 
 // StepUpPassword re-proves p's user with password and rotates p's session to
-// AuthTime now and AuthMethod MethodPassword, with the device cookie in Issued.
+// AuthTime now and AuthMethod MethodPassword, with the browser's cookie in Issued.
 // Before the limiter: a plain c or p is access.ErrHTTPSRequired, any but a full
 // session ErrSessionRequired, then passwordStepUp's refusals. The attempt is
 // limited on the account and device and counted like PasswordLogin's without
@@ -20,7 +19,7 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 	if err != nil {
 		return Issued{}, err
 	}
-	res, err := s.ownCheck(c, p.User.ID)
+	res, err := s.ownCheck(ctx, c, p.User.ID)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -43,7 +42,7 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 			return heldErr
 		}
 		var rotErr error
-		if rot, rotErr = s.rotate(ctx, tx, p, u.ID, access.MethodPassword); rotErr != nil {
+		if rot, rotErr = s.rotateOn(ctx, tx, c, p, u, access.MethodPassword); rotErr != nil {
 			return rotErr
 		}
 		actor := EventActor{SessionID: rot.session.ID, UserID: rot.session.UserID}
@@ -57,8 +56,7 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 		return Issued{}, err
 	}
 	a.res.Succeed()
-	device := s.deviceCookie(p.User, c)
-	return Issued{Token: rot.token, DeviceCookie: device, Session: rot.session}, nil
+	return rot.issued(), nil
 }
 
 // passwordStepUpAdmitted is StepUpPassword's refusals before any limiter
@@ -88,7 +86,7 @@ func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access
 // passwordStepUp is the password's step-up admission of u from c under r,
 // read through tx, which StepUpPassword and Methods.StepUp both ask: u local
 // (ErrSSOOnly), holding no second factor (ErrSecondFactorHeld) and a password
-// whose record is unlocked in c's trust context (ErrInvalidCredentials). It
+// not locked for c's browser (ErrInvalidCredentials). It
 // answers a refusal or a store error.
 func (s *Service) passwordStepUp(ctx context.Context, tx Tx, r opRules, c Client, u *access.User) error {
 	if err := requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
@@ -103,12 +101,13 @@ func (s *Service) passwordStepUp(ctx context.Context, tx Tx, r opRules, c Client
 	return s.refuseLocked(ctx, tx, c, u, access.MethodPassword, failreason.Wrap(ErrInvalidCredentials, failreason.MethodLocked))
 }
 
-// refuseLocked is refusal, refused, while u's record of m is locked in the
-// trust context the next counted attempt from c gets (Limiter.Trusted on
-// c's device cookie), read through tx.
+// refuseLocked is refusal, refused, while u's m is locked for new browsers and
+// c comes from one, read through tx.
 func (s *Service) refuseLocked(ctx context.Context, tx Tx, c Client, u *access.User, m access.Method, refusal error) error {
-	trusted := s.limiter.Trusted(ratelimit.UserKey(u.ID), c.Device)
-	rec, found, err := tx.AuthFailure(ctx, FailureRef{Name: failureName(s.failureMAC(), u.ID, u.Username), Method: m, Trusted: trusted})
+	if _, known, err := s.knownIn(ctx, tx, c, u.ID); err != nil || known {
+		return err
+	}
+	rec, found, err := tx.AuthFailure(ctx, FailureRef{Name: failureName(s.failureMAC(), u.ID, u.Username), Method: m})
 	switch {
 	case err != nil:
 		return err

@@ -28,9 +28,9 @@ type codeCheck struct {
 	// there writes no failure record: the code step's ticket re-check.
 	recheck func(tx Tx) error
 	raw     string
-	field   string     // the input's name, for a MalformedError
-	invalid string     // the CodeError Reason of a code that matches no step
-	ref     FailureRef // the TOTP record, in the trust context countCode binds
+	field   string // the input's name, for a MalformedError
+	invalid string // the CodeError Reason of a code that matches no step
+	tally          // the TOTP code's, of the browser countCode names
 	userID  int64
 }
 
@@ -51,8 +51,8 @@ func (s *Service) newCodeCheck(u *access.User, raw string) codeCheck {
 // GHSA-fgfv-pv97-6cmj). A refused recheck, a record no key opens
 // (ErrSecondFactorUnavailable) and a malformed code write nothing; a locked
 // record is method_locked whatever the code.
-// Otherwise it adds one, locking at FailureCap. It names ch's record in
-// res's trust context and settles res on every refusal; a panic fails res
+// Otherwise it adds one, locking at FailureCap. It counts where res's
+// attempt does (tally) and settles res on every refusal; a panic fails res
 // only while the store may hold an unmatched count, else cancels it.
 func (s *Service) countCode(ctx context.Context, res *ratelimit.Reservation, ch *codeCheck) (codeMatch, error) {
 	var stored, matched, handed bool
@@ -65,7 +65,7 @@ func (s *Service) countCode(ctx context.Context, res *ratelimit.Reservation, ch 
 			res.Cancel()
 		}
 	}()
-	ch.ref.Trusted = res.Trusted()
+	ch.browser = access.BrowserRef{ID: res.Binding().Browser(), UserID: ch.userID}
 	var got counted
 	unconfirmed, err := s.countUpdate(ctx, &stored, func(tx Tx) error {
 		var countErr error
@@ -132,14 +132,23 @@ func (s *Service) countIn(ctx context.Context, tx Tx, ch *codeCheck) (counted, e
 	if got.step, got.result = totp.Match(secret, ch.raw, s.now(), rec.LastStep); got.result == totp.Malformed {
 		return counted{}, refuse(&MalformedError{Field: ch.field})
 	}
-	got.lockedAt, err = s.addFailure(ctx, tx, ch.ref)
+	got.lockedAt, err = s.addFailure(ctx, tx, &ch.tally)
 	return got, err
 }
 
-// addFailure counts one attempt on ref's record inside tx, locking it at
+// addFailure counts one attempt on t inside tx, locking a record at
 // FailureCap, and returns the LockedAt it stamped (zero for none); a record
-// already locked is method_locked, writing nothing.
-func (s *Service) addFailure(ctx context.Context, tx Tx, ref FailureRef) (lockedAt time.Time, err error) {
+// already locked is method_locked, and a browser that has just ended
+// code_invalid, writing nothing.
+func (s *Service) addFailure(ctx context.Context, tx Tx, t *tally) (lockedAt time.Time, err error) {
+	if t.known() {
+		stands, tryErr := s.tryIn(ctx, tx, t)
+		if tryErr == nil && !stands {
+			tryErr = refuse(&CodeError{Reason: ReasonCodeInvalid})
+		}
+		return time.Time{}, tryErr
+	}
+	ref := t.ref
 	f, err := failureIn(ctx, tx, ref)
 	switch {
 	case err != nil:
@@ -201,7 +210,7 @@ func (s *Service) commitCode(ctx context.Context, tx Tx, ch *codeCheck, m codeMa
 	if err := tx.SetTOTP(ctx, rec); err != nil {
 		return false, err
 	}
-	return resetFailures(ctx, tx, ch.ref, m.lockedAt)
+	return resetFailures(ctx, tx, &ch.tally, m.lockedAt)
 }
 
 // totpPurpose is the at-rest purpose of userID's TOTP secret, so a record

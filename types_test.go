@@ -250,7 +250,7 @@ func TestRecordPrinting(t *testing.T) {
 var recordFields = []string{
 	"access.User.Username", "access.User.DisplayName", "access.User.OIDCName", "access.User.Rights",
 	"access.User.WebAuthnHandle", "access.OIDCIdentity.Issuer", "access.OIDCIdentity.Subject",
-	"access.Session.ID", "access.Session.AuthMethod", "access.Session.UserAgent",
+	"access.Session.ID", "access.Session.AuthMethod", "access.Session.BrowserID", "access.Session.UserAgent",
 	"access.Session.Label", "access.Session.LastIP",
 	"access.Key.KeyPrefix", "access.Key.KeySuffix", "access.Key.Label", "access.Key.Rights", "access.Key.LineageIDs",
 	"access.OneTimeToken.ID", "access.OneTimeToken.Purpose", "access.OneTimeToken.Rights", "access.OneTimeToken.Username", "access.TOTP.Sealed",
