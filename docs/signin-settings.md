@@ -1,6 +1,6 @@
 # The settings of the sign-in
 
-The package `accesswire/signin` gives your app a page "Sign-in" in its settings: the address people open the app by, what they need to sign in, and how long somebody stays signed in. It keeps the values, answers the calls of the page, and tells `account` and `access` what follows from them. It is for an app that keeps its accounts with [`accessdb`](storage.md) and serves an [httpwire](accesswire.md) table.
+The package `accesswire/signin` gives your app a page "Sign-in" in its settings: the address people open the app by, what they need to sign in, how long somebody stays signed in, and the mail server that links for a new password go through. It keeps the values, answers the calls of the page, and tells `account` and `access` what follows from them. It is for an app that keeps its accounts with [`accessdb`](storage.md) and serves an [httpwire](accesswire.md) table.
 
 ## What a person does
 
@@ -24,6 +24,7 @@ set, err := signin.New(signin.Config{
 	App: "notes", Title: "Notes", ReadRight: "settings",
 	Rules: account.Rules{KeyPrefix: "notes_", SetupTokenRequired: locality.TokenRequired}, // what your app decides by itself
 	Named: func(a signin.Address) { /* the names for your certificate and your list of hosts */ },
+	Pages: mailsend.Pages{Password: "/signin#link="}, // your page behind a link in a mail
 })
 // The settings lie in the file of the accounts: one save writes both.
 file := sqlitestore.File{Name: "app", Parts: []sqlitestore.Part{accessdb.Part(), set.Part()}}
@@ -37,6 +38,7 @@ accounts, err := account.New(ctx, account.Config{
 	Store: store, Authenticator: authn,
 	Rules:      set.Rules,
 	FirstOwner: set.FirstOwner(), // saves the address with the first owner
+	Mailer:     set.Mailer(),
 	TOTP:       account.TOTPConfig{Sealer: sealer, Issuer: "Notes"}, // the first setup asks for an authenticator app
 	// ...
 })
@@ -44,8 +46,9 @@ accounts, err := account.New(ctx, account.Config{
 adapter, err := set.Adapter(accounts) // for the Adapters of your table
 ```
 
-- **`Rules`** in the configuration is what your app decides by itself. Without `SetupTokenRequired`, a setup at home asks for the setup token too ([Local clients](configuration.md#local-clients)). Leave `HTTPSOrigin`, `Origins` and `Passkeys` empty, which follow from the address, and `RequireSecondFactor` and `OwnerPasswordsOnly`, which an owner sets on the page. `App` and `Title` are refused as a password by themselves.
+- **`Rules`** in the configuration is what your app decides by itself. Without `SetupTokenRequired`, a setup at home asks for the setup token too ([Local clients](configuration.md#local-clients)). Leave `HTTPSOrigin`, `Origins` and `Passkeys` empty, which follow from the address, and `RequireSecondFactor`, `OwnerPasswordsOnly` and `Mail`, which an owner sets on the page. `App` and `Title` are refused as a password by themselves.
 - **`Named`** gets the names when the settings are read first and after each change of them, before anything goes by them. It may run inside a save. So it writes nothing into the file of these settings, waits for nothing that does, and returns at once: order a certificate in the background. Give the names to [`httpserver.NewAuthorities`](https://github.com/cplieger/go/tree/main/httpserver), the address as the public URL and the rest as aliases.
+- **`Pages`** names your page for the link in a mail: a path, and what stands before the secret behind the `#`. Without it there is no section for a mail server, so nobody switches on what cannot work. Call `set.Shutdown` when your app stops, and append `set.Conditions()` to your conditions. `set.Secrets()` has the password of the mail server for what filters your log.
 - **`Sections` and `Rows`** take what else belongs onto that page and to this installation, such as your trusted proxies. An owner alone saves them too, so leave the `SaveRight` of a row empty: `Adapter` refuses any other. A row that you save by calls of your own (`OwnCalls`) asks `accounts.RequireOwnerIn` itself, inside its write.
 - **`Landed`** makes your app go by what those sections hold, before the save is answered. Without it they take effect a moment later, by the store's `OnSaved`.
 - **Mount the rows** of the adapter that your page uses. Their names begin with `signin.`.
@@ -58,6 +61,7 @@ A file that you close and open again needs `stop` in between and `Open` afterwar
 | --- | --- | --- |
 | `signin.address.get`, `signin.factors.get`, `signin.stay.get` | `GET /signin/address`, `GET /signin/factors`, `GET /signin/stay` | The values, and the tag for the next save. For sessions and API keys with `ReadRight` |
 | `signin.address.save`, `signin.factors.save`, `signin.stay.save` | `PUT /signin/address`, `PUT /signin/factors`, `PUT /signin/stay` | Saves them. For an owner's session after a recent full sign-in |
+| `signin.mail.get`, `signin.mail.save`, `signin.mail.save.check`, `signin.mail.test` | `/signin/mail`, `/signin/mail/check`, `POST /signin/mail/test` | The same for [the mail server](#the-mail-server), for an app with `Pages`, and a test mail |
 | `signin.address.save.check`, `signin.factors.save.check`, `signin.stay.save.check` | `POST /signin/address/check`, `POST /signin/factors/check`, `POST /signin/stay/check` | What a save would refuse, and what it warns of |
 
 **A save is in force when it is answered.** When the answer is `internal_error`, the values may be saved without the app going by them yet: read the section again, and send the same save once more. After the first setup the address follows a moment later, so read the sign-in's state again before you offer a passkey.
@@ -104,6 +108,33 @@ A save warns with `address_passkeys_stop` when passkeys stop working, and with `
 | `factors_people_locked_out` | Warning, with a `count` | Somebody has nothing but a password, and either passwords are left to the owners, or a second factor is asked of everybody and the app knows none of their browsers | A passkey before the change, or a temporary password after it. A passkey needs the app to have an address |
 
 While `second_factor` is off, show every admin that the app belongs into the home network alone.
+
+## The mail server
+
+`mail` is there for an app that names `Pages`. An owner names a server, sends a test, and saves. From then on people confirm their address and ask for a new password themselves ([Mail](mail.md)).
+
+```json
+{ "value": { "enabled": true, "host": "smtp.example.org", "port": 587, "encryption": "starttls", "from": "notes@example.org", "username": "notes", "certificate": "" }, "secrets": { "password": "..." } }
+```
+
+- **`encryption`** is `tls`, usually at port 465, `starttls`, usually at 587, or `none`. A server that does not offer STARTTLS gets nothing. `none` is for a relay at home and takes no name. The links cross the network in clear then, which the page should say.
+- **`certificate`** is the certificate of your own authority, for a server at home. No setting leaves the check out.
+- **The password** is sealed in the file and never read back. `secrets.password` of the read says `usable`, `not_set` or `again`, where it has to be typed once more.
+
+| Code | When | What helps |
+| --- | --- | --- |
+| `mail_password_needs_encryption` | A name and `none` | Another encryption, or no name |
+| `mail_password_missing` | A name and no password | Type it |
+
+`signin.mail.test` (`POST /signin/mail/test`) takes `value` and `secrets` like a save, and `to`, the address the test goes to. It saves nothing and answers within half a minute:
+
+```json
+{ "outcome": "recipient_refused", "reply": 550, "said": "5.1.1 no such person here", "help": "The server does not take mail for the address the test went to." }
+```
+
+`outcome` is `sent`, or `host_unknown`, `unreachable`, `encryption_mismatch`, `certificate`, `sign_in_not_offered`, `sign_in_refused`, `sender_refused`, `recipient_refused`, `try_later` or `failed`. Show `help`, and `said` beside it. One test runs at a time, and ten an hour.
+
+While the server takes nothing, `set.Conditions()` has `mail_failing` with the same word in `reason`. After three refused sign-ins the app sends nothing more until an owner saves another server, name or password, or a test passes. "Forgot your password?" is gone from the sign-in page until then.
 
 ## From the server
 

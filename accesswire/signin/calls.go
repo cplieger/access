@@ -65,6 +65,8 @@ func codeSpecs() map[errcode.Code]httpwire.Spec {
 		CodeOwnerNeedsFactor: "Let each owner set up an authenticator app first. A passkey does not work when the app is opened by a number.",
 		CodeYoursFirst:       "Set up your own authenticator app first, then ask everybody for a second factor.",
 		CodeSignInAgain:      "Whoever signed in with a password alone signs in once more, with the second factor.",
+		CodeMailInClear:      "Choose an encryption, or leave the name empty for a server that asks for none.",
+		CodeMailNoPassword:   "Type the password that belongs to this name.",
 		CodeNoOtherWayIn:     "Let those people make a passkey before the change, or give them a temporary password after it. A passkey needs the app to have an address.",
 	} {
 		out[code] = httpwire.Spec{Status: http.StatusUnprocessableEntity, NoEffect: true, Remediation: say}
@@ -73,17 +75,35 @@ func codeSpecs() map[errcode.Code]httpwire.Spec {
 }
 
 // Adapter answers the calls, for the Adapters of the app's table: signin.address,
-// signin.factors and signin.stay, each to read, to save and to check a save
-// before it. An owner saves, in a session of their own, after a recent full
+// signin.factors, signin.stay and, with [Config.Pages], signin.mail, each to read, to
+// save and to check a save before it, and signin.mail.test. An owner saves, in a session of their own, after a recent full
 // sign-in.
 func (s *Set) Adapter(accounts *account.Service) (*httpwire.Adapter, error) {
 	both := []string{accesswire.SchemeSession, accesswire.SchemeKey}
 	c := calls{s, accounts}
+	save := httpwire.Access{Class: httpwire.Session, Schemes: both[:1], Scope: access.RightOwner, PersonOnly: true, RecentAuth: httpwire.RecentFullSignIn}
+	rows := []settingsapi.Row{
+		&settingsapi.Section[Address, settingsapi.NoSecrets]{
+			Section: s.address, Title: "Address", Rule: c.address,
+			Codes: []errcode.Code{CodeAddressElsewhere, CodeAddressHidden, CodeAddressByName, CodeAddressDropped, CodeAddressShuts},
+			Warns: []errcode.Code{CodePasskeysStop, CodePeopleLockedOut}, Owners: []*httpwire.Owner{owner.Owner},
+		},
+		&settingsapi.Section[Factors, settingsapi.NoSecrets]{
+			Section: s.factors, Title: "How people sign in", Rule: c.factors,
+			Codes: []errcode.Code{CodeOwnerNeedsFactor, CodeYoursFirst}, Warns: []errcode.Code{CodeSignInAgain, CodeNoOtherWayIn}, Owners: []*httpwire.Owner{owner.Owner},
+		},
+		&settingsapi.Section[Stay, settingsapi.NoSecrets]{Section: s.stay, Title: "How long somebody stays signed in"},
+	}
+	if s.mail != nil {
+		rows = append(rows, &settingsapi.Section[Mail, MailSecrets]{
+			Section: s.mail.section, Title: "Mail", Rule: c.mailRule, Codes: []errcode.Code{CodeMailInClear, CodeMailNoPassword},
+		})
+	}
 	a, err := settingsapi.Adapter(settingsapi.Set{
 		Name: name, Settings: s.all, File: s.file, Saving: c.owner, Landed: s.landed,
 		Codes: owner.codes(), Owners: []*httpwire.Owner{owner.Owner},
 		Read: httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: s.cfg.ReadRight},
-		Save: httpwire.Access{Class: httpwire.Session, Schemes: both[:1], Scope: access.RightOwner, PersonOnly: true, RecentAuth: httpwire.RecentFullSignIn},
+		Save: save,
 		Who: func(ctx context.Context) string {
 			p, _ := accesswire.Principal(ctx)
 			if p.User == nil {
@@ -95,21 +115,13 @@ func (s *Set) Adapter(accounts *account.Service) (*httpwire.Adapter, error) {
 			p, ok := accesswire.Principal(ctx)
 			return ok && p.May(right)
 		},
-		Rows: append([]settingsapi.Row{
-			&settingsapi.Section[Address, settingsapi.NoSecrets]{
-				Section: s.address, Title: "Address", Rule: c.address,
-				Codes: []errcode.Code{CodeAddressElsewhere, CodeAddressHidden, CodeAddressByName, CodeAddressDropped, CodeAddressShuts},
-				Warns: []errcode.Code{CodePasskeysStop, CodePeopleLockedOut}, Owners: []*httpwire.Owner{owner.Owner},
-			},
-			&settingsapi.Section[Factors, settingsapi.NoSecrets]{
-				Section: s.factors, Title: "How people sign in", Rule: c.factors,
-				Codes: []errcode.Code{CodeOwnerNeedsFactor, CodeYoursFirst}, Warns: []errcode.Code{CodeSignInAgain, CodeNoOtherWayIn}, Owners: []*httpwire.Owner{owner.Owner},
-			},
-			&settingsapi.Section[Stay, settingsapi.NoSecrets]{Section: s.stay, Title: "How long somebody stays signed in"},
-		}, s.cfg.Rows...),
+		Rows: append(rows, s.cfg.Rows...),
 	})
 	if err != nil {
 		return nil, err
+	}
+	if s.mail != nil {
+		c.testRow(a, save)
 	}
 	for i := range a.Endpoints {
 		if e := &a.Endpoints[i]; e.Method != http.MethodGet && (e.Access.Scope != access.RightOwner || e.Access.Class != httpwire.Session) {

@@ -6,6 +6,10 @@ access sends only what signing in needs. Mails about your app's own work are not
 
 ## Set it up
 
+An app with [the settings of the sign-in](signin-settings.md) names its page for the link in `signin.Config.Pages`, and has the rest from there: an owner sets the server up on the page ([The mail server](signin-settings.md#the-mail-server)).
+
+An app without them does it by hand:
+
 1. Make a `mailsend.Sender` with `mailsend.New`. `Config.Server` answers the mail server as your app has it now, and whether mail is on. `Config.Pages` names the page of yours that a link opens, and `Config.App` your app's name.
 2. Give it to `account.Config.Mailer`.
 3. Set `Rules.Mail` while mail is on. The link begins with `Rules.HTTPSOrigin`, so without an address of the app no link goes out.

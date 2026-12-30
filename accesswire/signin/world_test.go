@@ -21,6 +21,7 @@ import (
 	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/accesswire/signin"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/mailsend"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/totp"
 	"github.com/cplieger/go/core/sealed"
@@ -90,7 +91,7 @@ func buildWorld(t *testing.T, saved *signin.Factors) *world {
 	t.Helper()
 	ctx := t.Context()
 	w := &world{tokens: map[string]string{}, hint: map[string]string{}, admitted: make(chan struct{}, 1)}
-	w.set = must(signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings", Named: func(a signin.Address) { w.named = append(w.named, a) }}))
+	w.set = must(signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings", Pages: mailsend.Pages{Password: "/signin#link="}, Sealer: sealed.New([32]byte{9}), Named: func(a signin.Address) { w.named = append(w.named, a) }}))
 	files := must(sqlitestore.Create(ctx, sqlitestore.Config{Dir: t.TempDir(), Version: "1", Files: []sqlitestore.File{{Name: "app", Parts: []sqlitestore.Part{accessdb.Part(), w.set.Part()}}}}))
 	t.Cleanup(func() { _ = files.Close(context.Background()) })
 	w.db = must(files.DB("app"))
@@ -101,6 +102,7 @@ func buildWorld(t *testing.T, saved *signin.Factors) *world {
 	}
 	w.stop = sync.OnceFunc(must(w.set.Open(ctx, w.db)))
 	t.Cleanup(w.stop)
+	t.Cleanup(func() { _ = w.set.Shutdown(context.Background()) })
 	store := accessdb.New(w.db)
 	w.authn = must(access.New(account.AuthStore(store), access.Config{
 		Cookie: access.CookieConfig{Name: "notes"}, TimeoutSource: w.set.Timeouts,
@@ -109,7 +111,7 @@ func buildWorld(t *testing.T, saved *signin.Factors) *world {
 	limiter := must(ratelimit.New(ctx, ratelimit.DefaultConfig()))
 	w.accounts = must(account.New(ctx, account.Config{
 		Store: store, Policy: account.RightsPolicy{}, Authenticator: w.authn, Hasher: must(access.NewHasher(access.HasherConfig{})), Limiter: limiter,
-		Rights: []account.Right{{Name: "settings"}}, Rules: w.set.Rules, FirstOwner: w.set.FirstOwner(), TOTP: account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: "Notes"}, FailureKey: []byte("signin-failure-key-of-32-bytes-!"),
+		Rights: []account.Right{{Name: "settings"}}, Rules: w.set.Rules, Mailer: w.set.Mailer(), FirstOwner: w.set.FirstOwner(), TOTP: account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: "Notes"}, FailureKey: []byte("signin-failure-key-of-32-bytes-!"),
 	}))
 	t.Cleanup(func() { _ = w.accounts.Shutdown(context.Background()); _ = limiter.Shutdown(context.Background()) })
 	guard := must(accesswire.New(accesswire.Config{Accounts: w.accounts}))
@@ -229,6 +231,31 @@ func (w *world) person(t *testing.T, name string, rights ...string) *access.User
 	u := &access.User{Username: name, Rights: rights, Enabled: true, CreatedAt: time.Now()}
 	w.update(t, func(ctx context.Context, tx account.Tx) error { return tx.CreateUser(ctx, u) })
 	return u
+}
+
+// confirm makes u's address a confirmed one, and gives u a password.
+func (w *world) confirm(t *testing.T, u *access.User) {
+	t.Helper()
+	u.ConfirmedAt = time.Now()
+	if u.PasswordHash.IsZero() {
+		u.PasswordHash = access.NewHash("a hash nobody has the password of")
+	}
+	w.update(t, func(ctx context.Context, tx account.Tx) error { return tx.UpdateUser(ctx, u) })
+}
+
+// forgetMail takes the section "mail" back to what it was before anybody saved it.
+func (w *world) forgetMail(t *testing.T) {
+	t.Helper()
+	if err := w.db.Save(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+		for _, table := range []string{"settings_sections where name", "settings_secrets where section"} {
+			if _, err := tx.ExecContext(ctx, "delete from "+table+" = 'mail'"); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (w *world) passkey(t *testing.T, u *access.User, rp string) {

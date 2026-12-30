@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accessdb"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/mailsend"
 	"github.com/cplieger/access/webauthn"
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/sqlitestore"
@@ -34,8 +35,12 @@ type Config struct {
 	ReadRight string
 	// Rules is what the app decides by itself, such as KeyPrefix. What follows
 	// from the settings has to be left empty: HTTPSOrigin, Origins, Passkeys,
-	// RequireSecondFactor and OwnerPasswordsOnly.
+	// RequireSecondFactor, OwnerPasswordsOnly and Mail.
 	Rules account.Rules
+	// Pages are the pages of the app that the links in its mails open. With them the
+	// settings have the section "mail", and the app sends the mails of the sign-in
+	// once an owner has named a server. Without them there is no section.
+	Pages mailsend.Pages
 	// Sealer seals the secrets of the sections.
 	Sealer *sealed.Sealer
 	// Sections and Rows are what else belongs onto the page and to this
@@ -63,6 +68,7 @@ type Set struct {
 	address *settings.Section[Address]
 	stay    *settings.Section[Stay]
 	factors *settings.Section[Factors]
+	mail    *mailer // nil without Config.Pages
 	all     *settings.Settings
 	now     atomic.Pointer[state]
 	db      atomic.Pointer[sqlitestore.DB]
@@ -76,7 +82,9 @@ type state struct {
 	address Address
 	rules   account.Rules
 	stay    Stay
-	tags    [3]string
+	mail    mailsend.Server
+	mailOn  bool
+	tags    [4]string
 }
 
 var (
@@ -89,8 +97,8 @@ func New(cfg Config) (*Set, error) {
 	if cfg.App == "" || cfg.Title == "" || cfg.ReadRight == "" {
 		return nil, errors.New("signin: Config needs App, Title and ReadRight")
 	}
-	if r := cfg.Rules; r.HTTPSOrigin != "" || len(r.Origins) != 0 || !reflect.ValueOf(r.Passkeys).IsZero() || r.RequireSecondFactor || r.OwnerPasswordsOnly {
-		return nil, errors.New("signin: Config.Rules has HTTPSOrigin, Origins, Passkeys, RequireSecondFactor or OwnerPasswordsOnly, which follow from the settings")
+	if r := cfg.Rules; r.HTTPSOrigin != "" || len(r.Origins) != 0 || !reflect.ValueOf(r.Passkeys).IsZero() || r.RequireSecondFactor || r.OwnerPasswordsOnly || r.Mail {
+		return nil, errors.New("signin: Config.Rules has HTTPSOrigin, Origins, Passkeys, RequireSecondFactor, OwnerPasswordsOnly or Mail, which follow from the settings")
 	}
 	s := &Set{
 		cfg:     cfg,
@@ -99,9 +107,20 @@ func New(cfg Config) (*Set, error) {
 		stay:    &settings.Section[Stay]{Name: "stay", Local: true, Default: defaultStay},
 		factors: &settings.Section[Factors]{Name: "factors", Local: true, Default: defaultFactors},
 	}
+	all := []settings.Definition{s.address, s.stay, s.factors}
+	if cfg.Pages != (mailsend.Pages{}) {
+		s.mail = &mailer{section: &settings.Section[Mail]{Name: "mail", Local: true, Default: defaultMail, Check: checkMail, Secrets: []settings.Secret{{Name: secretPassword, For: []string{"host", "port", "encryption", "username"}}}}}
+		all = append(all, s.mail.section)
+	}
 	var err error
-	if s.all, err = settings.New(cfg.App, cfg.Sealer, append([]settings.Definition{s.address, s.stay, s.factors}, cfg.Sections...)...); err != nil {
+	if s.all, err = settings.New(cfg.App, cfg.Sealer, append(all, cfg.Sections...)...); err != nil {
 		return nil, fmt.Errorf("signin: %w", err)
+	}
+	if s.mail != nil {
+		s.mail.sender, err = mailsend.New(context.Background(), mailsend.Config{Server: s.mailServer, Pages: cfg.Pages, App: cfg.Title, Logger: cfg.Logger})
+		if err != nil {
+			return nil, fmt.Errorf("signin: %w", err)
+		}
 	}
 	return s, nil
 }
@@ -117,7 +136,7 @@ func (s *Set) Open(ctx context.Context, db *sqlitestore.DB) (stop func(), err er
 	// Before the first read, so that no save falls between the two.
 	unhook := db.OnSaved(func(all []sqlitestore.Change) {
 		if slices.ContainsFunc(all, func(c sqlitestore.Change) bool {
-			return slices.Contains([]string{"settings." + s.address.Name, "settings." + s.stay.Name, "settings." + s.factors.Name}, c.Kind)
+			return slices.Contains([]string{"settings." + s.address.Name, "settings." + s.stay.Name, "settings." + s.factors.Name, "settings.mail"}, c.Kind)
 		}) {
 			s.follow(run, db)
 		}
@@ -243,15 +262,18 @@ func (s *Set) read(ctx context.Context, q sqlitestore.Queryer) (*state, error) {
 	if err != nil {
 		return nil, err
 	}
-	tags := [3]string{address.Tag, stay.Tag, factors.Tag}
-	if now := s.now.Load(); now != nil && now.err == nil && now.tags == tags {
+	next := &state{address: address.Value, stay: stay.Value, tags: [4]string{address.Tag, stay.Tag, factors.Tag}}
+	if mailErr := s.readMail(ctx, q, next); mailErr != nil {
+		return nil, mailErr
+	}
+	if now := s.now.Load(); now != nil && now.err == nil && now.tags == next.tags {
 		return now, nil
 	}
-	rules, err := s.rulesOf(address.Value, factors.Value)
+	next.rules, err = s.rulesOf(address.Value, factors.Value)
 	if err != nil {
 		return nil, err
 	}
-	return &state{address: address.Value, stay: stay.Value, rules: rules, tags: tags}, nil
+	return next, nil
 }
 
 // rulesOf is the app's rules with what follows from v and w.
@@ -288,7 +310,7 @@ func (s *Set) Rules(ctx context.Context, tx account.Tx) (account.Rules, error) {
 		if now == nil {
 			return account.Rules{}, errNotOpen
 		}
-		return now.rules, now.err
+		return s.rulesNow(now), now.err
 	}
 	t, ok := accessdb.SQL(tx)
 	if !ok {
@@ -298,7 +320,15 @@ func (s *Set) Rules(ctx context.Context, tx account.Tx) (account.Rules, error) {
 	if err != nil {
 		return account.Rules{}, err
 	}
-	return now.rules, nil
+	return s.rulesNow(now), nil
+}
+
+// rulesNow are now's rules, with whether mail goes out at this moment: a server that
+// refuses the app's sign-in again and again gets none.
+func (s *Set) rulesNow(now *state) account.Rules {
+	r := now.rules
+	r.Mail = now.mailOn && !s.mail.sender.Off()
+	return r
 }
 
 // Timeouts is access.Config.TimeoutSource. While the settings cannot be read it

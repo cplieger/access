@@ -196,6 +196,7 @@ It reads a log that your app writes as JSON. For a log as text, take `logfmt` in
 
 | Line | Level | When |
 | --- | --- | --- |
+| `access.mail.tested` | INFO | An owner tried a mail server. `outcome` and `reply` say how it went |
 | `access.mail.sent` | INFO | The mail server took a mail. `kind` says what for |
 | `access.mail.failed` | WARN | It did not. `reason` and `reply` say why, and `again` whether there is another try |
 | `access.mail.sign_in_refused` | ERROR | It refused the name or the password. `off` says whether sending stops |
