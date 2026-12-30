@@ -23,6 +23,14 @@ Nothing breaks. `restored` of `state()` is true while the accounts come from a b
 2. **In the list of people offer the temporary password for a linked person too,** except where `local_methods_dormant` is true. It is refused there alone now. For somebody who is managed at the provider it opens a local sign-in: say beside the button that the admin could use it themselves where the person has no second factor in the app, and that switching the person off at the provider no longer keeps them out.
 3. **An account that had a password or a passkey before the link changes nothing.**
 
+## The security log is sorted as every list of httpwire is
+
+For an app that mounts access's routes with `accesswire`. Calls and answers are the same as before.
+
+1. **Take httpwire v1.0.0-dev.129 or later** with this version of `accesswire`. httpwire refuses the older versions of `accesswire` since its v1.0.0-dev.128.
+2. **Register `accesswire.LogOrder` in your generator:** `Enums: []wiregen.EnumRef{wiregen.StringEnum[accesswire.LogOrder]()}` beside your own. It stops with an error that names this step while it is missing.
+3. **`accessdb` needs sqlitestore v1.0.0-dev.23.** Going back to the state before an update that changed the tables of the accounts now asks first, since today's accounts are lost by it. `sqlitestore.Back` answers `ErrToday`, and goes on once it is given the name of your file.
+
 ## The check before a second factor for everybody runs inside your save
 
 `Service.CheckSecondFactorReady` takes the `Tx` of the write and no `Client`: `CheckSecondFactorReady(ctx, tx, p)`. Call it beside `CheckRules`, in the write that saves `RequireSecondFactor` on. Before, somebody could take their factor away between the check and the save.

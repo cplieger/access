@@ -3,8 +3,8 @@ module github.com/cplieger/access/accessdb
 go 1.27.5
 
 require (
-	github.com/cplieger/access v1.0.0-dev.78
-	github.com/cplieger/go/sqlitestore v1.0.0-dev.18
+	github.com/cplieger/access v1.0.0-dev.77
+	github.com/cplieger/go/sqlitestore v1.0.0-dev.23
 )
 
 require (

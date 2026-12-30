@@ -3,14 +3,14 @@ module github.com/cplieger/access/accesswire
 go 1.27.5
 
 require (
-	github.com/cplieger/access v1.0.0-dev.78
+	github.com/cplieger/access v1.0.0-dev.77
 	github.com/cplieger/access/accessdb v1.0.0-dev.1
-	github.com/cplieger/go/core v1.0.0-dev.4
-	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.90
-	github.com/cplieger/go/httpwire v1.0.0-dev.123
-	github.com/cplieger/go/sqlitestore v1.0.0-dev.18
-	github.com/cplieger/go/storewire v1.0.0-dev.11
-	github.com/cplieger/go/wiregen/v3 v3.0.0-dev.105
+	github.com/cplieger/go/core v1.0.0-dev.9
+	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.92
+	github.com/cplieger/go/httpwire v1.0.0-dev.129
+	github.com/cplieger/go/sqlitestore v1.0.0-dev.23
+	github.com/cplieger/go/storewire v1.0.0-dev.14
+	github.com/cplieger/go/wiregen/v3 v3.0.0-dev.107
 )
 
 require (
@@ -18,6 +18,7 @@ require (
 	github.com/cplieger/go/proxyrule v1.0.0-dev.4 // indirect
 	github.com/cplieger/go/sse/v3 v3.0.0-dev.52 // indirect
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.27 // indirect
+	github.com/cplieger/go/textfold v1.0.0-dev.1 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
