@@ -64,6 +64,12 @@ func Credential(ctx context.Context, l *slog.Logger, route string, e *access.Aud
 	refused(ctx, l, "gate", attrs(route, e, true))
 }
 
+// Abandoned writes the line of e, a call whose visitor went away before its end. It is
+// no refusal, but the try may count against an account, so its address stands there.
+func Abandoned(ctx context.Context, l *slog.Logger, route string, e *access.AuditEvent) {
+	l.InfoContext(ctx, "auth.request.abandoned", attrs(route, e, false)...)
+}
+
 // attrs names people and API keys by their IDs alone. The method stands there only
 // where it is that of the credential: a refused sign-in is told by its route, and the
 // session it came with may have been made another way.
@@ -83,8 +89,9 @@ func attrs(route string, e *access.AuditEvent, method bool) (out []any) {
 	return out
 }
 
-// word is reason where it is one, and else "other": an app's hook hands over what it
-// likes, and that can be a sentence with somebody's words in it.
+// word is reason where it is one, and else "other": the last guard against outside
+// text, such as an error code of a provider. What an app's own hook gives as its reason
+// never comes here: the caller puts the code of the refusal in its place.
 func word(reason string) string {
 	if len(reason) > 64 || strings.ContainsFunc(reason, func(c rune) bool {
 		return (c < 'a' || c > 'z') && (c < '0' || c > '9') && !strings.ContainsRune("_.:-", c)

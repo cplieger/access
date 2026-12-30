@@ -24,15 +24,16 @@ Nothing changes for an app of several people.
 `Rules.RevokeKeysOnCredentialChange` is gone. The person decides each time they set or change it, and without a word from them the keys end, and the open invitations they gave. A password is often changed because somebody else may know it, and whoever did could have made a key.
 
 1. **Take `RevokeKeysOnCredentialChange` out of your `Rules`.** With it off until now, a set or changed password ends the person's API keys and the open invitations they gave from this version on, unless the call keeps them.
-2. **Add a tick to the form for the password, "End my API keys and open invitations too",** ticked at first. Show it to whoever has API keys or may invite people, also when they set their first password. Leave the invitations out of its words where they may not invite. Without the tick send `keep_keys: true` with `authPasswordSet`. The pages of `@cplieger/ui` have it.
-3. **A password in place of a temporary one asks nothing.** Whoever gave the temporary password has decided about the keys (`KeepKeys`).
-4. **`Service.SetPassword` takes an `account.PasswordChange`** in place of the two secrets: `Current`, `Password` and `KeepKeys`.
+2. **Add a tick to the form for the password, "End my API keys and open invitations too",** ticked at first. Show it to whoever has API keys or may invite people, also when they set their first password. Leave the invitations out of its words where they may not invite. Send `keep_keys: true` with `authPasswordSet` only when the person took the tick out, and leave it out otherwise, also where the page shows no tick. The pages of `@cplieger/ui` have it.
+3. **What is held open ends all the same,** a stream or a WebSocket of an API key that was kept too, and connects again. A program that cannot do that has to be started again.
+4. **A password in place of a temporary one asks nothing.** Whoever gave the temporary password has decided about the keys (`KeepKeys`).
+5. **`Service.SetPassword` takes an `account.PasswordChange`** in place of the two secrets: `Current`, `Password` and `KeepKeys`.
 
 ## Every line in the log has a name
 
 access writes the lines about sign-ins, changes of accounts and refusals itself now, the same in every app ([The lines in your app's log](log-lines.md)).
 
-1. **Take out your own lines about them,** the ones you write from `account.Config.OnEvent` and from `Audit`, or each stands there twice. Keep both hooks for whatever else you do there. A visitor who goes away before the answer is no refusal any more, and `Audit` does not hear of it.
+1. **Take out your own lines about them,** the ones you write from `account.Config.OnEvent` and from `Audit`, or each stands there twice. Keep both hooks for whatever else you do there. A visitor who goes away before the answer is no refusal any more: `Audit` does not hear of it, and the log has `auth.request.abandoned`.
 2. **Give each `Config` your `Logger`,** or leave it nil for `slog.Default()`. An app that logs from the level WARN on does not see the lines at INFO.
 3. **The older lines have names in place of sentences.** An alert, a dashboard, a test, or a program such as fail2ban or CrowdSec that locks an address out takes the new name, also in place of the lines of your own that you take out. Say so in your release notes. The sentence stands in the field `detail`, `err_class` is called `error_type`, `err` is `error` or `error_type`, and `key_id` is `api_key_id`, also in the log value of an `access.Principal`.
 
@@ -110,7 +111,7 @@ access writes the lines about sign-ins, changes of accounts and refusals itself 
 
 The [security standard](app-security-standard.md) changed in three rules.
 
-1. **Backups (rule 8.4).** Let an API key with the right for your settings choose the folder, the hour and the time zone, and raise how many backups stay. A save that keeps fewer, none, or a kind again that was off asks for a person who has just signed in in full. storewire's `backupapi` names it `keep_fewer_backups`, and the guard of `accesswire` asks for the full sign-in from this version on. Look through the keys you have: one with that right could not do this before.
+1. **Backups (rule 8.4).** Let an API key with the right for your settings choose the folder, the hour and the time zone, and raise how many backups stay. A save that keeps fewer, none, or a kind again that was off asks for an admin who has just signed in in full. storewire's `backupapi` names it `keep_fewer_backups`, and the guard of `accesswire` asks for the full sign-in from this version on. Look through the keys you have: one with that right could not do this before.
 2. **Machines (rule 3.13).** A join token may come from an owner's API key with a right of its own for it. Nobody has that right until a person ticks it.
 3. **The admin socket (rule 9.1)** lies at `admin/admin.sock` below your data folder, `/data/admin/admin.sock` in most containers. Change the path where your app listens and where its commands ask.
 

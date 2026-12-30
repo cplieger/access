@@ -9,6 +9,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/authline"
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/go/core/errcode"
 )
 
 // The suffixes of an access.AuditEvent kind, after the route's audit name.
@@ -69,10 +70,23 @@ func (s *routeSpec) auditSuffixes() []string {
 }
 
 // emit logs e and hands it to Config.Audit.
-func (h *Handler) emit(c *call, e access.AuditEvent) {
+func (h *Handler) emit(c *call, e access.AuditEvent) { h.emitSaid(c, e, e.Reason) }
+
+// emitSaid is emit with another reason in the log than in the event: the words of an
+// app's hook are the app's to hear, and may be anything.
+func (h *Handler) emitSaid(c *call, e access.AuditEvent, logged string) {
 	fill(c, &e)
-	authline.Report(c.r.Context(), h.log(), c.desc.Name, &e)
+	line := e
+	line.Reason = logged
+	authline.Report(c.r.Context(), h.log(), c.desc.Name, &line)
 	h.tell(c, e)
+}
+
+// abandoned logs a call whose visitor has gone once a credential may have been read.
+func (h *Handler) abandoned(c *call, err error) {
+	e := access.AuditEvent{UserID: cmp.Or(failreason.User(err), principalUser(c.p)), KeyID: c.p.KeyID}
+	fill(c, &e)
+	authline.Abandoned(c.r.Context(), h.log(), c.desc.Name, &e)
 }
 
 // emitCredential is emit for a session or an API key that is no good.
@@ -110,12 +124,24 @@ func (h *Handler) auditFailure(c *call, err error, e access.Error) {
 }
 
 func (h *Handler) auditRefusal(c *call, kind string, err error, e access.Error) {
+	ev := refusalEvent(c, kind, err, e)
+	h.emit(c, ev)
+}
+
+// auditHook is auditRefusal for a refusal of the app's own hook.
+func (h *Handler) auditHook(c *call, e access.Error) {
+	h.emitSaid(c, refusalEvent(c, AuditFailure, e.Err, e), codeReason(e.Code))
+}
+
+func codeReason(c errcode.Code) string { return strings.TrimPrefix(string(c), "auth_") }
+
+func refusalEvent(c *call, kind string, err error, e access.Error) access.AuditEvent {
 	reason := failreason.Of(err)
 	if reason == "" {
 		reason = e.Reason
 	}
 	if reason == "" {
-		reason = strings.TrimPrefix(string(e.Code), "auth_")
+		reason = codeReason(e.Code)
 	}
 	method, keyID := c.p.Method, c.p.KeyID
 	if ice, ok := errors.AsType[*access.InvalidCredentialError](err); ok && method == "" {
@@ -127,7 +153,7 @@ func (h *Handler) auditRefusal(c *call, kind string, err error, e access.Error) 
 	} else {
 		ev.UnknownName = c.username != ""
 	}
-	h.emit(c, ev)
+	return ev
 }
 
 // auditSuccess emits a sign-in or a step-up that account committed; u,

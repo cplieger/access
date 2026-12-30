@@ -27,9 +27,9 @@ import (
 // access.Authenticator.Hold: its context ends with the session or key, and
 // when the user's or the key's rights change, with the cause Hold gives. Past
 // access.Config.MaxHolds it is held_limit.
-func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, holds bool) httpwire.Admission {
+func (g *Guard) Admit(r *http.Request, name string, a httpwire.Access, holds bool) httpwire.Admission {
 	if policy.IsSetup(a) {
-		return g.admitSetup(r, holds)
+		return g.admitSetup(r, name, holds)
 	}
 	row, ok := policy.RowOf(a)
 	if !ok {

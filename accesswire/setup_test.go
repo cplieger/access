@@ -129,7 +129,7 @@ func TestSetupRow(t *testing.T) {
 					t.Errorf("call %d = %d %s %s, want %d %s %s", i, status, code, reason, tc.status, tc.want, tc.reason)
 				}
 			}
-			if n := strings.Count(a.logs.String(), "msg=auth.setup.refused reason="); n != 3 {
+			if n := strings.Count(a.logs.String(), "msg=auth.setup.refused reason=setup_refused client_ip=192.0.2.1 route=backups.runs"); n != 3 {
 				t.Errorf("%d lines for three refused calls:\n%s", n, a.logs.String())
 			}
 			if a.ran != 2 {

@@ -57,7 +57,7 @@ func SetupAccess() httpwire.Access {
 }
 
 // admitSetup is Admit on a SetupAccess row.
-func (g *Guard) admitSetup(r *http.Request, holds bool) httpwire.Admission {
+func (g *Guard) admitSetup(r *http.Request, row string, holds bool) httpwire.Admission {
 	if holds {
 		return httpwire.Refuse(httpwire.Principal{}, &httpwire.Error{Code: CodeSetupRefused, Reason: ReasonSetupHolds, Message: "A call of the setup holds no connection."}, "")
 	}
@@ -76,7 +76,7 @@ func (g *Guard) admitSetup(r *http.Request, holds bool) httpwire.Admission {
 	if ip := c.IP(); ip.IsValid() {
 		ev.IP = ip.String()
 	}
-	g.log().InfoContext(ctx, "auth.setup.refused", refusalAttrs(&ev)...)
+	g.log().InfoContext(ctx, "auth.setup.refused", refusalAttrs(&ev, "route", row)...)
 	if g.cfg.Audit != nil {
 		g.cfg.Audit(r, ev)
 	}
