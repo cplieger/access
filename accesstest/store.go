@@ -576,8 +576,9 @@ func (t *memTx) DeleteBrowser(_ context.Context, ref access.BrowserRef) error {
 }
 
 func (t *memTx) deleteUserBrowsers(userID int64) []string {
-	ids := []string{}
-	for _, b := range t.browsersWhere(func(b *access.Browser) bool { return b.UserID == userID }) {
+	theirs := t.browsersWhere(func(b *access.Browser) bool { return b.UserID == userID })
+	ids := make([]string, 0, len(theirs))
+	for _, b := range theirs {
 		ids = append(ids, b.ID)
 		delete(t.s.browsers, b.ID)
 	}

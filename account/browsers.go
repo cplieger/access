@@ -212,21 +212,9 @@ func (s *Service) sweepBrowsers(ctx context.Context, now time.Time) int {
 	deleted := 0
 	for {
 		n := 0
-		err := s.changeFrom(ctx, source{}, func(tx Tx, j *journal) error {
-			ended, err := tx.EndedBrowsers(ctx, now, MaxSweepBatch)
-			if err != nil {
-				return err
-			}
-			n = len(ended)
-			for i := range ended {
-				if err := tx.DeleteBrowser(ctx, access.BrowserRef{ID: ended[i].ID, UserID: ended[i].UserID}); err != nil {
-					return err
-				}
-				if ended[i].Failures >= access.BrowserFailures {
-					j.addDetail(Event{Kind: EventBrowserForgotten, At: s.now(), UserID: ended[i].UserID}, LogDetailBrowserFailures)
-				}
-			}
-			return nil
+		err := s.changeFrom(ctx, source{}, func(tx Tx, j *journal) (err error) {
+			n, err = s.sweepBrowsersIn(ctx, tx, j, now)
+			return err
 		})
 		if err != nil {
 			s.logger().Warn("account: known-browser sweep failed; retrying next tick", "err_class", errclass.Of(err))
@@ -237,4 +225,20 @@ func (s *Service) sweepBrowsers(ctx context.Context, now time.Time) int {
 			return deleted
 		}
 	}
+}
+
+func (s *Service) sweepBrowsersIn(ctx context.Context, tx Tx, j *journal, now time.Time) (int, error) {
+	ended, err := tx.EndedBrowsers(ctx, now, MaxSweepBatch)
+	if err != nil {
+		return 0, err
+	}
+	for i := range ended {
+		if err := tx.DeleteBrowser(ctx, access.BrowserRef{ID: ended[i].ID, UserID: ended[i].UserID}); err != nil {
+			return 0, err
+		}
+		if ended[i].Failures >= access.BrowserFailures {
+			j.addDetail(Event{Kind: EventBrowserForgotten, At: s.now(), UserID: ended[i].UserID}, LogDetailBrowserFailures)
+		}
+	}
+	return len(ended), nil
 }

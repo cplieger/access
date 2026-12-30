@@ -46,7 +46,7 @@ func (c *contract) absence(t *testing.T) {
 			return v.Name == "", f, err
 		},
 		"BrowserByID": func() (bool, bool, error) {
-			v, f, err := s.BrowserByID(ctx, access.BrowserRef{ID: "absent", UserID: 1})
+			v, f, err := s.BrowserByID(ctx, access.BrowserRef{ID: fresh("browser"), UserID: 1})
 			return reflect.ValueOf(v).IsZero(), f, err
 		},
 		"BrowserByHash": func() (bool, bool, error) {

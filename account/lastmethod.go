@@ -175,8 +175,8 @@ func (s *Service) passwordWalks(ctx context.Context, tx Tx, rules Rules, u *acce
 		}
 	}
 	if !code {
-		_, enrolling, err := s.anyKnownIn(ctx, tx, u)
-		return enrolling, err
+		_, enrolling, knownErr := s.anyKnownIn(ctx, tx, u)
+		return enrolling, knownErr
 	}
 	in, err := s.unlockedIn(ctx, tx, u, access.MethodRecoveryCode)
 	return password&in != 0, err

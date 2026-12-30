@@ -175,7 +175,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 		ID: "sess", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", Method: access.MethodPasskey,
 		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4), IdleDeadline: at(6), AbsoluteDeadline: at(11), Current: true, TrustedDevice: true, BrowserID: "b1",
 	}
-	browser := account.ListedBrowser{Browser: access.Browser{ID: "b1", UserID: 7, UserAgent: "Firefox", FirstUsed: at(1), LastUsed: at(2)}, SignedIn: true, Current: true}
+	browser := account.ListedBrowser{ID: "b1", UserID: 7, UserAgent: "Firefox", FirstUsed: at(1), LastUsed: at(2), SignedIn: true, Current: true}
 	wantBrowser := BrowserView{ID: "b1", UserAgent: "Firefox", FirstUsed: at(1), LastUsed: at(2), SignedIn: true, Current: true}
 	state := account.State{
 		SetupRequired: true, SetupTokenRequired: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",

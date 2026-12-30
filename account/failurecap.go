@@ -394,13 +394,8 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, counted *bool) 
 			return readErr
 		}
 		if a.known() {
-			if idOf(u, found) != a.userID {
-				return nil
-			}
-			a.user, a.dormant = u, mode.dormantFor(u)
-			stands, tryErr := s.tryIn(ctx, tx, &a.tally)
-			lockedBefore = !stands
-			return tryErr
+			lockedBefore, readErr = s.countOnBrowser(ctx, tx, a, u, mode)
+			return readErr
 		}
 		rec.FailureRef = a.ref
 		rec.Revision++
@@ -409,11 +404,7 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, counted *bool) 
 		}
 		lockedBefore = rec.Locked
 		if !a.res.Masked() {
-			rec.Count++
-			if rec.Count >= FailureCap && !rec.Locked {
-				rec.Locked, rec.LockedAt, rec.Unreported = true, s.stamp(), true
-				a.lockedAt = rec.LockedAt
-			}
+			s.addTo(a, &rec)
 		}
 		if found {
 			a.user, a.dormant = u, mode.dormantFor(u)
@@ -421,6 +412,26 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, counted *bool) 
 		return tx.PutAuthFailure(ctx, rec)
 	})
 	return lockedBefore, unconfirmed, err
+}
+
+// addTo adds a's one failure to rec, locking it at FailureCap.
+func (s *Service) addTo(a *passwordAttempt, rec *FailureCount) {
+	rec.Count++
+	if rec.Count >= FailureCap && !rec.Locked {
+		rec.Locked, rec.LockedAt, rec.Unreported = true, s.stamp(), true
+		a.lockedAt = rec.LockedAt
+	}
+}
+
+// countOnBrowser is count's one try on a's known browser, on u unless a's user
+// goes by another name now. It reports whether the browser has just ended.
+func (s *Service) countOnBrowser(ctx context.Context, tx Tx, a *passwordAttempt, u *access.User, mode SSOMode) (ended bool, err error) {
+	if u == nil || u.ID != a.userID {
+		return false, nil
+	}
+	a.user, a.dormant = u, mode.dormantFor(u)
+	stands, err := s.tryIn(ctx, tx, &a.tally)
+	return !stands, err
 }
 
 // userIn is the count's read of a's user inside tx: a sign-in's by the name

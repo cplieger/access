@@ -259,7 +259,7 @@ func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal,
 			return addErr
 		}
 		var rotErr error
-		if rot, rotErr = s.rotate(ctx, tx, p, u.ID, ""); rotErr != nil {
+		if rot, rotErr = s.rotate(ctx, tx, p, u.ID); rotErr != nil {
 			return rotErr
 		}
 		j.add(Event{Kind: EventPasskeyAdded, At: pk.Credential.CreatedAt, UserID: u.ID, PasskeyID: pk.Credential.ID, Actor: eventActor(As(p))})

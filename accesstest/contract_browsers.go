@@ -91,7 +91,7 @@ func (c *contract) browserScoping(t *testing.T) {
 		t.Helper()
 		list, err := s.BrowsersByUserID(ctx, user)
 		check(t, "BrowsersByUserID", err)
-		var out []string
+		out := make([]string, 0, len(list))
 		for i := range list {
 			out = append(out, list[i].ID)
 		}
@@ -139,7 +139,7 @@ func (c *contract) browserEnded(t *testing.T) {
 	}
 	got, err := s.EndedBrowsers(ctx, now, 10)
 	check(t, "EndedBrowsers", err)
-	var ids []string
+	ids := make([]string, 0, len(got))
 	for i := range got {
 		ids = append(ids, got[i].ID)
 	}

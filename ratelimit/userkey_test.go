@@ -4,7 +4,6 @@ import (
 	"errors"
 	"testing"
 	"time"
-
 )
 
 // TestCheckIPReservesNothing: CheckIP refuses an IP whose failure window

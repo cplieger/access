@@ -325,7 +325,6 @@ type credentialChange struct {
 	keys     []int64  // the keys deleted under RevokeKeysOnCredentialChange
 	invites  []Event  // withdrawInvites' entries, with the keys
 	rot      rotated
-	user     *access.User // the user as written, for the browser's device cookie
 }
 
 // changeCredential writes u's new credential inside tx, deletes a live
@@ -344,7 +343,6 @@ func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, c Clie
 	if err := tx.UpdateUser(ctx, u); err != nil {
 		return err
 	}
-	ch.user = u.Clone()
 	if err := tx.DeleteTemporaryPassword(ctx, u.ID); err != nil {
 		return err
 	}
@@ -356,7 +354,7 @@ func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, c Clie
 	if proved || known {
 		ch.rot, err = s.rotateOn(ctx, tx, c, p, u, "")
 	} else {
-		ch.rot, err = s.rotate(ctx, tx, p, u.ID, "")
+		ch.rot, err = s.rotate(ctx, tx, p, u.ID)
 	}
 	if err != nil {
 		return err

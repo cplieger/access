@@ -388,7 +388,7 @@ func (p pathID) typ() reflect.Type {
 	switch p {
 	case pathInt:
 		return reflect.TypeFor[Number]()
-	case pathSession, pathInvite:
+	case pathSession, pathBrowser, pathInvite:
 		return reflect.TypeFor[string]()
 	default:
 		return nil

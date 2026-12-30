@@ -66,10 +66,10 @@ func (s *Service) Browsers(ctx context.Context, p access.Principal) ([]ListedBro
 // its sessions. Its EventBrowserForgotten names those. A browser of another
 // user, or none, is ErrNotFound, and a p no longer live ErrSessionGone.
 func (s *Service) ForgetBrowser(ctx context.Context, p access.Principal, id string) (own bool, err error) {
-	if _, err := s.beginOver(p.Secure); err != nil {
+	if _, err = s.beginOver(p.Secure); err != nil {
 		return false, err
 	}
-	if _, err := requireSession(p); err != nil {
+	if _, err = requireSession(p); err != nil {
 		return false, err
 	}
 	if id == "" { // a session of no browser has none
@@ -78,21 +78,9 @@ func (s *Service) ForgetBrowser(ctx context.Context, p access.Principal, id stri
 	ref := access.BrowserRef{ID: id, UserID: p.User.ID}
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
 		own = false
-		_, found, err := tx.BrowserByID(ctx, ref)
-		if err != nil {
-			return err
-		}
-		if found {
-			if err := tx.DeleteBrowser(ctx, ref); err != nil {
-				return err
-			}
-		}
-		ended, err := endSessionsOn(ctx, tx, ref)
-		if err != nil {
-			return err
-		}
-		if !found && len(ended) == 0 {
-			return refuse(ErrNotFound)
+		ended, forgetErr := forgetIn(ctx, tx, ref)
+		if forgetErr != nil {
+			return forgetErr
 		}
 		j.add(Event{Kind: EventBrowserForgotten, At: s.now(), UserID: ref.UserID, SessionIDs: ended, Actor: eventActor(As(p))})
 		if own = slices.Contains(ended, p.SessionID); own { // as a sign-out: whoever leaves takes nothing back
@@ -101,6 +89,23 @@ func (s *Service) ForgetBrowser(ctx context.Context, p access.Principal, id stri
 		return endOwnGrantsIn(ctx, tx, ref.UserID)
 	})
 	return own && err == nil, err
+}
+
+// forgetIn deletes ref's browser and the sessions signed in on it, whose IDs it
+// returns; with neither it is a refused ErrNotFound.
+func forgetIn(ctx context.Context, tx Tx, ref access.BrowserRef) ([]string, error) {
+	_, found, err := tx.BrowserByID(ctx, ref)
+	if err == nil && found {
+		err = tx.DeleteBrowser(ctx, ref)
+	}
+	if err != nil {
+		return nil, err
+	}
+	ended, err := endSessionsOn(ctx, tx, ref)
+	if err == nil && !found && len(ended) == 0 {
+		err = refuse(ErrNotFound)
+	}
+	return ended, err
 }
 
 // endSessionsOn deletes the sessions signed in on ref's browser and returns
