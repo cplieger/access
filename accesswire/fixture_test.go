@@ -161,7 +161,6 @@ func newService(t *testing.T, store accesstest.DirectStore, authn *access.Authen
 		t.Fatal(err)
 	}
 	lcfg := ratelimit.DefaultConfig()
-	lcfg.Devices = access.NewEphemeralSealer()
 	limiter, err := ratelimit.New(t.Context(), lcfg)
 	if err != nil {
 		t.Fatal(err)

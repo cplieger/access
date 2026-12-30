@@ -110,12 +110,11 @@ func newPW(t testing.TB, o pwOptions) *pwFixture {
 	return p
 }
 
-// permissiveLimits admits every attempt a test makes; Devices is set.
+// permissiveLimits admits every attempt a test makes.
 func permissiveLimits() ratelimit.Config {
 	lc := ratelimit.DefaultConfig()
 	wide := ratelimit.Rate{Limit: 1 << 30, Window: time.Hour}
-	lc.IP, lc.Account, lc.Device, lc.Trusted, lc.Request, lc.Lookup = wide, wide, wide, wide, wide, wide
-	lc.Devices = access.NewEphemeralSealer()
+	lc.IP, lc.Account, lc.Known, lc.Request, lc.Lookup = wide, wide, wide, wide, wide
 	return lc
 }
 
@@ -315,11 +314,11 @@ func (p *pwFixture) failN(t testing.TB, c account.Client, name string, n int) {
 	}
 }
 
-// record reads name's password record in one trust context, as svc names it.
-func record(t testing.TB, s account.Store, svc *account.Service, name string, trusted bool) (account.FailureCount, bool) {
+// record reads name's password record, as svc names it.
+func record(t testing.TB, s account.Store, svc *account.Service, name string) (account.FailureCount, bool) {
 	t.Helper()
 	rec, found, err := accesstest.Direct(s).AuthFailure(t.Context(), account.FailureRef{
-		Name: account.FailureName(svc, name), Method: access.MethodPassword, Trusted: trusted,
+		Name: account.FailureName(svc, name), Method: access.MethodPassword,
 	})
 	if err != nil {
 		t.Fatalf("AuthFailure(%s): %v", name, err)

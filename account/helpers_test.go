@@ -71,7 +71,6 @@ func newFixture(t testing.TB, o options) *fixture {
 		t.Fatalf("access.NewHasher: %v", err)
 	}
 	lcfg := ratelimit.DefaultConfig()
-	lcfg.Devices = access.NewEphemeralSealer()
 	limiter, err := ratelimit.New(t.Context(), lcfg)
 	if err != nil {
 		t.Fatalf("ratelimit.New: %v", err)

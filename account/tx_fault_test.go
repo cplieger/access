@@ -89,14 +89,12 @@ func snapshot(t *testing.T, w *opWorld, names []string) storeState {
 	st.log = logOf(t, w.mem)
 	for _, name := range names {
 		for _, m := range []access.Method{access.MethodPassword, access.MethodPasskey} {
-			for _, trusted := range []bool{false, true} {
-				rec, found, err := w.mem.AuthFailure(ctx, account.FailureRef{Name: account.FailureName(w.svc, name), Method: m, Trusted: trusted})
-				if err != nil {
-					t.Fatalf("AuthFailure: %v", err)
-				}
-				if found {
-					st.failures = append(st.failures, rec)
-				}
+			rec, found, err := w.mem.AuthFailure(ctx, account.FailureRef{Name: account.FailureName(w.svc, name), Method: m})
+			if err != nil {
+				t.Fatalf("AuthFailure: %v", err)
+			}
+			if found {
+				st.failures = append(st.failures, rec)
 			}
 		}
 	}
@@ -144,29 +142,16 @@ type txScenario struct {
 	counted string
 }
 
-// lockBoth stores a locked password record of u in both trust contexts.
-func lockBoth(t *testing.T, w *opWorld, u *access.User) {
-	t.Helper()
-	for _, trusted := range []bool{false, true} {
-		f := account.FailureCount{
-			Name: account.FailureName(w.svc, u.Username), Method: access.MethodPassword, Trusted: trusted,
-			Count: account.FailureCap, Locked: true, LockedAt: time.Now().Truncate(time.Millisecond),
-		}
-		if err := w.mem.PutAuthFailure(t.Context(), f); err != nil {
-			t.Fatalf("PutAuthFailure: %v", err)
-		}
-	}
-}
-
-// burden gives u two more sessions, a key that issued an invite and both
-// password locks, so a deletion has every kind of record to remove.
+// burden gives u two more sessions, a key that issued an invite, a locked
+// password and a known browser, so a deletion has every kind of record to remove.
 func burden(t *testing.T, w *opWorld, u *access.User) {
 	t.Helper()
 	putSession(t, w.mem, liveSession(t, u))
 	putSession(t, w.mem, liveSession(t, u))
 	k := w.storedKey(t, u, "read")
 	seedToken(t, w.mem, access.PurposeInvite, k.ID, time.Hour)
-	lockBoth(t, w, u)
+	lockPassword(t, w.mem, w.svc, u)
+	knownCookie(t, w.mem, u)
 }
 
 // usersKey is a key of root's carrying both permission rights, minted

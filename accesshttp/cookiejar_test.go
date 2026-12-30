@@ -1,7 +1,6 @@
 package accesshttp
 
 import (
-	"bytes"
 	"fmt"
 	"maps"
 	"net/http"
@@ -345,11 +344,11 @@ func TestSessionCookieLifetimeHTTP(t *testing.T) {
 	})
 }
 
-// requireFailureTrusted checks that a password failure presenting device
-// counts as trusted: under trustLimits an untrusted failure spends name's
-// whole untrusted budget, so the untrusted sign-in after it is admitted
-// only when the failure counted against the device.
-func (e *env) requireFailureTrusted(t *testing.T, name string, device *http.Cookie) {
+// requireFailureOnBrowser checks that a password failure presenting device
+// counts on that browser: under trustLimits a failure of a new one spends
+// name's whole budget of those, so the new browser's sign-in after it is
+// admitted only when the failure counted on the known one.
+func (e *env) requireFailureOnBrowser(t *testing.T, name string, device *http.Cookie) {
 	t.Helper()
 	if device == nil || device.Value == "" {
 		t.Fatal("no device cookie set")
@@ -360,20 +359,20 @@ func (e *env) requireFailureTrusted(t *testing.T, name string, device *http.Cook
 		t.Fatalf("a wrong password presenting the device cookie answered %d, want 401", w.Code)
 	}
 	if w := do(rt, e.post(t, "authLoginPassword", signInBody(t, name))); w.Code != http.StatusOK {
-		t.Errorf("an untrusted sign-in after that failure answered %d, errors %+v; want 200, the failure counted as trusted", w.Code, e.errs.all())
+		t.Errorf("a new browser's sign-in after that failure answered %d, errors %+v; want 200, the failure counted on the known one", w.Code, e.errs.all())
 	}
 }
 
-// lockable lets one window of untrusted failures reach FailureCap, which
+// lockable lets one window of new browsers' failures reach FailureCap, which
 // the default account rate, below it, masks first.
 func lockable(c *ratelimit.Config) {
 	c.Account = ratelimit.Rate{Limit: account.FailureCap, Window: time.Hour}
 }
 
-// lockUntrusted signs alice in from a new browser, which keeps its device
-// cookie, then fails FailureCap untrusted password attempts from as many
-// addresses, which locks alice's untrusted context under lockable.
-func (e *env) lockUntrusted(t *testing.T) *browser {
+// lockNewBrowsers signs alice in from a browser, which keeps its device cookie,
+// then fails FailureCap password attempts without one from as many addresses,
+// which locks alice's password for new browsers under lockable.
+func (e *env) lockNewBrowsers(t *testing.T) *browser {
 	t.Helper()
 	b := newBrowser(t)
 	login := e.route(t, "authLoginPassword")
@@ -385,18 +384,18 @@ func (e *env) lockUntrusted(t *testing.T) *browser {
 		r := e.post(t, "authLoginPassword", wrong)
 		r.RemoteAddr = fmt.Sprintf("198.18.%d.%d:4000", i/200, i%200+1)
 		if w := do(login, r); w.Code != http.StatusUnauthorized {
-			t.Fatalf("untrusted failure %d: status %d, errors %+v, want 401", i, w.Code, e.errs.all())
+			t.Fatalf("a new browser's failure %d: status %d, errors %+v, want 401", i, w.Code, e.errs.all())
 		}
 	}
 	return b
 }
 
-// requireUntrustedLocked checks that alice's untrusted password context is
-// locked, by the limiter's full window when limiter is set (a 401 whose
+// requireNewBrowsersLocked checks that alice's password is locked for new
+// browsers, by the limiter's full window when limiter is set (a 401 whose
 // audit names account_limited), else by the persisted failure cap alone,
 // that /me shows the lock, and that b, presenting its device cookie, still
 // signs in.
-func (e *env) requireUntrustedLocked(t *testing.T, b *browser, limiter bool) {
+func (e *env) requireNewBrowsersLocked(t *testing.T, b *browser, limiter bool) {
 	t.Helper()
 	login := e.route(t, "authLoginPassword")
 	r := e.post(t, "authLoginPassword", signInBody(t, "alice@home"))
@@ -404,22 +403,22 @@ func (e *env) requireUntrustedLocked(t *testing.T, b *browser, limiter bool) {
 	w := do(login, r)
 	errs, audits := e.errs.all(), e.audits.all()
 	if len(errs) == 0 || len(audits) == 0 {
-		t.Fatalf("an untrusted sign-in answered %d with no refusal recorded", w.Code)
+		t.Fatalf("a new browser's sign-in answered %d with no refusal recorded", w.Code)
 	}
 	last, audit := errs[len(errs)-1], audits[len(audits)-1]
 	switch {
 	case limiter:
 		if w.Code != http.StatusUnauthorized || last.Code != access.CodeInvalidCredentials || audit.Reason != "account_limited" {
-			t.Errorf("an untrusted sign-in answered %d %+v, audit %+v; want 401 from the limiter's full window (account_limited)", w.Code, last, audit)
+			t.Errorf("a new browser's sign-in answered %d %+v, audit %+v; want 401 from the limiter's full window (account_limited)", w.Code, last, audit)
 		}
 	case w.Code != http.StatusUnauthorized || last.Code != access.CodeInvalidCredentials || audit.Reason != "method_locked":
-		t.Errorf("an untrusted sign-in answered %d %+v, audit %+v; want 401 from the persisted lock (method_locked)", w.Code, last, audit)
+		t.Errorf("a new browser's sign-in answered %d %+v, audit %+v; want 401 from the persisted lock (method_locked)", w.Code, last, audit)
 	}
-	if locks := e.meOf(t, b).Methods.Locks; !slices.Equal(locks, []MethodLockView{{Method: access.MethodPassword, Untrusted: true}}) {
-		t.Errorf("locks %+v, want the untrusted password lock alone", locks)
+	if locks := e.meOf(t, b).Methods.Locks; !slices.Equal(locks, []access.Method{access.MethodPassword}) {
+		t.Errorf("locks %v, want the password alone", locks)
 	}
 	if w := b.send(login, b.request(login, signInBody(t, "alice@home"))); w.Code != http.StatusOK {
-		t.Errorf("the trusted browser's sign-in answered %d, errors %+v; want 200", w.Code, e.errs.all())
+		t.Errorf("the known browser's sign-in answered %d, errors %+v; want 200", w.Code, e.errs.all())
 	}
 }
 
@@ -467,70 +466,51 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 				}
 				_, deviceName := e.names()
 				device := cookieNamed(w, deviceName)
-				e.requireFailureTrusted(t, "alice@home", device)
-				e.requireTrustedDevice(t, "alice@home", device)
+				e.requireFailureOnBrowser(t, "alice@home", device)
+				e.requireKnownBrowser(t, "alice@home", device)
 			})
 		}
 	})
-	t.Run("oidc_sign_in_keeps_device_id", func(t *testing.T) {
-		sealer := access.NewEphemeralSealer()
-		e := newEnv(t, envOptions{limits: func(c *ratelimit.Config) { c.Devices = sealer }})
+	t.Run("one_browser_over_two_methods", func(t *testing.T) {
+		e := newEnv(t, envOptions{})
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 		e.createUser(t, "alice@home", userRights)
 		e.linkUser(t, "alice@home", idpIdentity(testIssuer))
-		_, deviceName := e.names()
-		// The payload is the account's digest and the device ID, so
-		// for one account equal payloads are equal device IDs.
-		payload := func(w *httptest.ResponseRecorder) []byte {
+		stored := func(want int) access.Browser {
 			t.Helper()
-			c := cookieNamed(w, deviceName)
-			if c == nil {
-				t.Fatalf("Set-Cookie %v, want a device cookie", w.Result().Cookies())
+			u, found, err := e.mem.UserByUsername(t.Context(), "alice@home")
+			if err != nil || !found {
+				t.Fatalf("UserByUsername = %t, %v", found, err)
 			}
-			p, err := sealer.Open("ratelimit-device", c.Value, time.Now())
-			if err != nil {
-				t.Fatalf("Open device cookie: %v", err)
+			list, err := accesstest.Direct(e.mem).BrowsersByUserID(t.Context(), u.ID)
+			if err != nil || len(list) != want {
+				t.Fatalf("alice's browsers = %+v, %v, want %d", list, err, want)
 			}
-			return p
+			return list[0]
 		}
 		b := newBrowser(t)
 		login := e.route(t, "authLoginPassword")
-		first := payload(b.send(login, b.request(login, signInBody(t, "alice@home"))))
-		if again := payload(e.signInFlow(t, b, idp, "")); !bytes.Equal(again, first) {
-			t.Errorf("an OIDC sign-in from a browser holding a device cookie issued another device ID")
+		b.send(login, b.request(login, signInBody(t, "alice@home")))
+		first := stored(1)
+		e.signInFlow(t, b, idp, "")
+		if again := stored(1); again.ID != first.ID || again.TokenHash.Equal(first.TokenHash) {
+			t.Errorf("after an OIDC sign-in the browser is %+v, want %s with another cookie", again, first.ID)
 		}
-		if fresh := payload(e.signInFlow(t, newBrowser(t), idp, "")); bytes.Equal(fresh, first) {
-			t.Errorf("fixture: a new browser's OIDC sign-in kept the first browser's device ID")
-		}
+		e.signInFlow(t, newBrowser(t), idp, "")
+		stored(2)
 	})
-	t.Run("no_device_protocol_off", func(t *testing.T) {
-		t.Run("ephemeral", func(t *testing.T) {
-			e := newEnv(t, envOptions{limits: lockable})
-			e.createUser(t, "alice@home", userRights)
-			e.requireUntrustedLocked(t, e.lockUntrusted(t), true)
-		})
-		t.Run("persisted_ring", func(t *testing.T) {
-			current, previous := access.GenerateSealerKey(), access.GenerateSealerKey()
-			ring := func() envOptions {
-				sealer, err := access.NewSealer(current, previous)
-				if err != nil {
-					t.Fatalf("NewSealer: %v", err)
-				}
-				return envOptions{limits: func(c *ratelimit.Config) {
-					c.Devices = sealer
-					lockable(c)
-				}}
-			}
-			first := newEnv(t, ring())
-			first.createUser(t, "root@home", adminRights)
-			first.createUser(t, "alice@home", userRights)
-			b := first.lockUntrusted(t)
-			first.requireUntrustedLocked(t, b, true)
-			if err := first.svc.Shutdown(t.Context()); err != nil {
-				t.Fatalf("Shutdown = %v", err)
-			}
-			rebuilt := newEnv(t, with(ring(), envOptions{mem: first.mem}))
-			rebuilt.requireUntrustedLocked(t, b, false)
-		})
+	// A known browser is a row of the store, so it outlives the program and
+	// every key it holds.
+	t.Run("new_browsers_locked", func(t *testing.T) {
+		first := newEnv(t, envOptions{limits: lockable})
+		first.createUser(t, "root@home", adminRights)
+		first.createUser(t, "alice@home", userRights)
+		b := first.lockNewBrowsers(t)
+		first.requireNewBrowsersLocked(t, b, true)
+		if err := first.svc.Shutdown(t.Context()); err != nil {
+			t.Fatalf("Shutdown = %v", err)
+		}
+		rebuilt := newEnv(t, envOptions{limits: lockable, mem: first.mem})
+		rebuilt.requireNewBrowsersLocked(t, b, false)
 	})
 }

@@ -110,7 +110,7 @@ func TestOneAccountCannotDrainProtectedShare(t *testing.T) {
 	t.Parallel()
 	const cookies, trusted = 24, 3
 	p := newPW(t, pwOptions{limiter: func(c *ratelimit.Config) {
-		c.Trusted = ratelimit.Rate{Limit: trusted, Window: time.Hour}
+		c.Known = ratelimit.Rate{Limit: trusted, Window: time.Hour}
 	}})
 	passwordUser(t, p.mem, p.hasher, "alice@home", goodPassword)
 	passwordUser(t, p.mem, p.hasher, "bob@home", goodPassword)

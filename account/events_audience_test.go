@@ -23,7 +23,7 @@ var eventAudiences = map[account.EventKind]account.Audience{
 	account.EventUserDisabled: account.AudienceAccounts, account.EventUserEnabled: account.AudienceAccounts,
 	account.EventUserDeleted: account.AudienceAccounts, account.EventRightsChanged: account.AudienceAccounts, account.EventUserRenamed: account.AudienceAccounts,
 	account.EventUserCreated: account.AudienceAccounts, account.EventInviteIssued: account.AudienceAccounts, account.EventInviteRevoked: account.AudienceAccounts,
-	account.EventMethodLocked: account.AudienceAccounts, account.EventMethodReenabled: account.AudienceAccounts,
+	account.EventBrowserForgotten: account.AudienceOwn, account.EventMethodLocked: account.AudienceAccounts, account.EventMethodReenabled: account.AudienceAccounts,
 	account.EventOwnerSet: account.AudienceAccounts, account.EventOwnerRemoved: account.AudienceAccounts,
 	account.EventSSOModeChanged: account.AudienceAccounts, account.EventTemporaryPasswordWithdrawn: account.AudienceAccounts,
 	account.EventTemporaryPasswordSet: account.AudienceAccounts, account.EventTemporaryPasswordUsed: account.AudienceOwn,

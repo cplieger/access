@@ -18,6 +18,7 @@ import (
 var writeCalls = []string{
 	"CreateUser", "UpdateUser", "DeleteUser", "CreateSession", "UpdateSessionActivity",
 	"RotateSession", "UpdateSessionLabel", "DeleteSession", "DeleteSessionByHash", "DeleteUserSessions",
+	"CreateBrowser", "UpdateBrowser", "DeleteBrowser", "DeleteUserBrowsers",
 	"CreatePasskey", "UpdatePasskeyAfterLogin", "RenamePasskey", "DeletePasskey", "DeleteUserPasskeys",
 	"CreateAPIKey", "DeleteAPIKey", "DeleteUserAPIKeys", "TouchAPIKey", "UpdateAPIKeySecret", "UpdateAPIKeyLabel",
 	"CreateOneTimeToken",

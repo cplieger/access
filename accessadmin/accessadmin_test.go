@@ -50,7 +50,6 @@ func newHost(t *testing.T) *host {
 		t.Fatal(err)
 	}
 	limits := ratelimit.DefaultConfig()
-	limits.Devices = access.NewEphemeralSealer()
 	limiter, err := ratelimit.New(t.Context(), limits)
 	if err != nil {
 		t.Fatal(err)

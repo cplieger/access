@@ -101,7 +101,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// The user handle a passkey ceremony sends to every authenticator.
 			"access.User.WebAuthnHandle",
 			"access.Session.ID", "access.Session.AuthMethod", "access.Session.Label",
-			"access.Session.LastIP", "access.Session.UserAgent",
+			"access.Session.LastIP", "access.Session.BrowserID", "access.Browser.ID", "access.Browser.UserAgent", "access.Session.UserAgent",
 			"access.Key.KeyPrefix", "access.Key.KeySuffix", "access.Key.Label", "access.Key.LineageIDs", "access.Key.Rights",
 			"access.GeneratedKey.DisplayPrefix", "access.GeneratedKey.DisplaySuffix",
 			"access.OneTimeToken.Purpose", "access.OneTimeToken.Rights", "access.OneTimeToken.Username", "access.OneTimeToken.ID",
@@ -162,9 +162,9 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// The SHA-256 of a user ID or a typed username, the limiter's
 			// account key.
 			"ratelimit.Account.digest",
-			// A sign-in's binding names the device its first step trusted;
-			// trusting it again still needs a cookie the limiter sealed.
-			"ratelimit.Binding.device",
+			// The ID of a known browser's row, which its owner sees in their
+			// list; to count as that browser still needs its cookie.
+			"ratelimit.Binding.browser", "ratelimit.Attempt.Browser",
 			// The account lock's keys: failure-record names, each kept
 			// only while its verifier runs.
 			"keylock.Set[string].m",
@@ -248,8 +248,11 @@ func inventory(t *testing.T) []inventoryRow {
 	outcome := account.OIDCOutcome{Issued: issued, SignedIn: signed, Kind: account.OutcomeSignedIn}
 	client := account.Client{Secure: true, Host: "app.example.com", Origin: testOriginOf(t), UserAgent: "test", Device: signed.DeviceCookie}
 	pw, tok := access.NewSecret(printingPassword), access.NewSecret(printingToken)
-	attempt := ratelimit.Attempt{IP: ratelimit.IPKey(netip.MustParseAddr("192.0.2.1")), Device: signed.DeviceCookie, Account: ratelimit.UserKey(alice.ID)}
-	deviceCookie := e.limiter.DeviceCookie(ratelimit.UserKey(alice.ID), 0, access.Secret{})
+	attempt := ratelimit.Attempt{IP: ratelimit.IPKey(netip.MustParseAddr("192.0.2.1")), Browser: signed.Session.BrowserID, Account: ratelimit.UserKey(alice.ID)}
+	browsers, err := accesstest.Direct(e.mem).BrowsersByUserID(t.Context(), alice.ID)
+	if err != nil || len(browsers) == 0 {
+		t.Fatalf("BrowsersByUserID = %+v, %v, want the signed-in browser", browsers, err)
+	}
 	pendingLogin := account.LoginResult{Pending: &account.Pending{Ticket: access.NewSecret(printingToken), Next: account.NextSecondFactor, Methods: []access.Method{access.MethodTOTP}}}
 
 	return []inventoryRow{
@@ -285,7 +288,7 @@ func inventory(t *testing.T) []inventoryRow {
 		row("CreateInvite", &invite, invite.Plaintext.Reveal()),
 		row("NewOneTimeToken plaintext", &otPlain, otPlain.Reveal()),
 		row("ratelimit.Attempt", &attempt, signed.DeviceCookie.Reveal()),
-		row("Limiter.DeviceCookie", &deviceCookie, deviceCookie.Reveal()),
+		row("access.Browser", &browsers[0], signed.DeviceCookie.Reveal(), browsers[0].TokenHash.Reveal()),
 		row("account.LoginResult", &pendingLogin, pendingLogin.Pending.Ticket.Reveal()),
 		row("account.ListedToken", &listed[0], listed[0].Token.Hash.Reveal(), invite.Plaintext.Reveal()),
 		row("TokenView", &view, listed[0].Token.Hash.Reveal(), invite.Plaintext.Reveal()),

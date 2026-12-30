@@ -203,6 +203,7 @@ func TestEventKindEndsStreams(t *testing.T) {
 		account.EventUserSessionsRevoked: "sessions",
 		account.EventSessionsExpired:     "sessions",
 		account.EventSteppedUp:           "sessions",
+		account.EventBrowserForgotten:    "sessions",
 		// One event per deleted key.
 		account.EventKeyRevoked: "key",
 		// The account itself is gone, disabled, or its rights changed.

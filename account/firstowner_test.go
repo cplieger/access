@@ -226,7 +226,6 @@ func TestCheckSetupTokenSpendsNothing(t *testing.T) {
 	t.Parallel()
 	limited := func(c *account.Config) {
 		lc := ratelimit.DefaultConfig()
-		lc.Devices = access.NewEphemeralSealer()
 		lc.IP = ratelimit.Rate{Limit: 2, Window: time.Hour}
 		l, err := ratelimit.New(t.Context(), lc)
 		if err != nil {

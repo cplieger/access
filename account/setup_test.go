@@ -171,7 +171,6 @@ func TestSetupOrderNoHashBeforeChecks(t *testing.T) {
 		f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = tokenless }), edit: func(c *account.Config) {
 			withBusyHasher(t)(c)
 			lc := ratelimit.DefaultConfig()
-			lc.Devices = access.NewEphemeralSealer()
 			lc.IP = ratelimit.Rate{Limit: 1, Window: time.Hour}
 			l, err := ratelimit.New(t.Context(), lc)
 			if err != nil {
@@ -536,7 +535,6 @@ func TestUsernameRuleEveryCreationPath(t *testing.T) {
 					rig.withOIDC(c)
 					withBusyHasher(t)(c)
 					lc := ratelimit.DefaultConfig()
-					lc.Devices = access.NewEphemeralSealer()
 					lc.IP = ratelimit.Rate{Limit: 1, Window: time.Hour}
 					l, err := ratelimit.New(t.Context(), lc)
 					if err != nil {

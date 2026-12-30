@@ -1,7 +1,6 @@
 package ratelimit
 
 import (
-	"context"
 	"encoding/binary"
 	"net/netip"
 	"strings"
@@ -60,37 +59,6 @@ func FuzzAccountKey(f *testing.F) {
 			if c, err := access.NormalizeUsername(v); err == nil && c == canonical && NameKey(v) != k {
 				t.Errorf("%q and %q normalise equal but key apart", s, v)
 			}
-		}
-	})
-}
-
-// FuzzDeviceCookie checks that no forged cookie is trusted, and
-// that the cookie DeviceCookie mints in its place is valid for the account.
-func FuzzDeviceCookie(f *testing.F) {
-	for _, s := range []string{"", "x", strings.Repeat("A", 118), strings.Repeat("_", 5000), "a.b\r\n"} {
-		f.Add(s)
-	}
-	l, err := New(f.Context(), testConfig())
-	if err != nil {
-		f.Fatal(err)
-	}
-	f.Cleanup(func() {
-		if err := l.Shutdown(context.Background()); err != nil {
-			f.Error(err)
-		}
-	})
-	alice := UserKey(1)
-	f.Fuzz(func(t *testing.T, s string) {
-		presented := access.NewSecret(s)
-		r, err := l.Attempt(Attempt{IP: ipOf("192.0.2.1"), Account: alice, Device: presented})
-		if err == nil {
-			if r.Trusted() {
-				t.Fatalf("forged cookie %q trusted", s)
-			}
-			r.Cancel()
-		}
-		if _, _, ok := l.openDevice(alice, l.DeviceCookie(alice, 0, presented), l.now()); !ok {
-			t.Fatal("DeviceCookie minted a cookie invalid for its account")
 		}
 	})
 }

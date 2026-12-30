@@ -88,9 +88,9 @@ func totpRecord(t testing.TB, s account.Store, userID int64) (access.TOTP, bool)
 }
 
 // totpFailures is u's TOTP failure record in one trust context.
-func totpFailures(t testing.TB, s account.Store, svc *account.Service, name string, trusted bool) (account.FailureCount, bool) {
+func totpFailures(t testing.TB, s account.Store, svc *account.Service, name string) (account.FailureCount, bool) {
 	t.Helper()
-	rec, found, err := accesstest.Direct(s).AuthFailure(t.Context(), account.FailureRef{Name: account.FailureName(svc, name), Method: access.MethodTOTP, Trusted: trusted})
+	rec, found, err := accesstest.Direct(s).AuthFailure(t.Context(), account.FailureRef{Name: account.FailureName(svc, name), Method: access.MethodTOTP})
 	if err != nil {
 		t.Fatalf("AuthFailure: %v", err)
 	}

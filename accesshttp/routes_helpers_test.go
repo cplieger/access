@@ -547,26 +547,26 @@ func (e *env) checkSignedIn(t testing.TB, w *httptest.ResponseRecorder, resp *Si
 }
 
 // trustLimits lets one failure from an untrusted client spend an account's
-// whole untrusted budget, so requireTrustedDevice can tell a device cookie
+// whole untrusted budget, so requireKnownBrowser can tell a device cookie
 // the limiter trusts from any other value.
 var trustLimits = envOptions{limits: func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour} }}
 
-// requireTrustedDevice checks that device is a device cookie the limiter
-// trusts for name: once a failure without it spends name's untrusted
-// budget, a password sign-in without it is refused as a wrong password,
+// requireKnownBrowser checks that device is the cookie of a browser name's
+// account knows: once a failure without it spends name's budget of new
+// browsers, a password sign-in without it is refused as a wrong password,
 // its audit naming account_limited, and one presenting it is admitted. e
 // is built with trustLimits.
-func (e *env) requireTrustedDevice(t *testing.T, name string, device *http.Cookie) {
+func (e *env) requireKnownBrowser(t *testing.T, name string, device *http.Cookie) {
 	t.Helper()
 	rt := e.route(t, "authLoginPassword")
 	do(rt, e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: name, Password: "not-" + testPassword})))
 	w := do(rt, e.post(t, "authLoginPassword", signInBody(t, name)))
 	if audits := e.audits.all(); w.Code != http.StatusUnauthorized || len(audits) == 0 || audits[len(audits)-1].Reason != "account_limited" {
-		t.Fatalf("fixture: an untrusted sign-in after the failure answered %d, audits %+v; want 401 from the full window (account_limited)", w.Code, audits)
+		t.Fatalf("fixture: a new browser's sign-in after the failure answered %d, audits %+v; want 401 from the full window (account_limited)", w.Code, audits)
 	}
-	trusted := do(rt, e.post(t, "authLoginPassword", signInBody(t, name), &http.Cookie{Name: device.Name, Value: device.Value}))
-	if trusted.Code != http.StatusOK {
-		t.Errorf("a sign-in presenting the device cookie answered %d, errors %+v; want it trusted", trusted.Code, e.errs.all())
+	known := do(rt, e.post(t, "authLoginPassword", signInBody(t, name), &http.Cookie{Name: device.Name, Value: device.Value}))
+	if known.Code != http.StatusOK {
+		t.Errorf("a sign-in presenting the device cookie answered %d, errors %+v; want 200", known.Code, e.errs.all())
 	}
 }
 

@@ -218,7 +218,7 @@ func TestFinishTOTP(t *testing.T) {
 		}() {
 			t.Errorf("a malformed current code = %v, want a MalformedError for current_code", err)
 		}
-		if rec, _ := totpFailures(t, f.mem, f.svc, "alice@home", false); rec.Count != 1 {
+		if rec, _ := totpFailures(t, f.mem, f.svc, "alice@home"); rec.Count != 1 {
 			t.Errorf("TOTP failures = %d, want the one wrong current code", rec.Count)
 		}
 		f.nextStep()
@@ -230,7 +230,7 @@ func TestFinishTOTP(t *testing.T) {
 		if evs := eventsOf(f.events, account.EventTOTPReplaced); len(evs) != 1 {
 			t.Errorf("totp_replaced events = %d, want 1", len(evs))
 		}
-		if _, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
+		if _, found := totpFailures(t, f.mem, f.svc, "alice@home"); found {
 			t.Error("the replacement left the old secret's failures")
 		}
 		f.nextStep()
@@ -326,7 +326,7 @@ func TestRemoveTOTP(t *testing.T) {
 		if _, found := totpRecord(t, f.mem, u.ID); !found {
 			t.Error("the refused removal deleted the record")
 		}
-		if _, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
+		if _, found := totpFailures(t, f.mem, f.svc, "alice@home"); found {
 			t.Error("a missing proof was counted (decided before any count)")
 		}
 	})
@@ -397,7 +397,7 @@ func TestRemoveTOTP(t *testing.T) {
 		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{Proof: account.ProofCode(codeNow(secret))}); !errors.Is(err, account.ErrLastSecondFactor) || !errors.Is(err, account.ErrLastMethod) {
 			t.Fatalf("RemoveTOTP of the last usable factor = %v, want ErrLastSecondFactor", err)
 		}
-		if _, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
+		if _, found := totpFailures(t, f.mem, f.svc, "alice@home"); found {
 			t.Error("the guard's refusal counted the code")
 		}
 		me, err := f.svc.Me(t.Context(), localClient, pr)
@@ -489,7 +489,7 @@ func TestStepUpCode(t *testing.T) {
 			}
 			pr = f.principal(t, is.Token)
 		}
-		if rec, found := totpFailures(t, f.mem, f.svc, "alice@home", false); found {
+		if rec, found := totpFailures(t, f.mem, f.svc, "alice@home"); found {
 			t.Errorf("record after 101 step-ups = %+v, want none", rec)
 		}
 	})
@@ -566,7 +566,7 @@ func TestStepUpPasswordWhileHeld(t *testing.T) {
 	if n := f.counted.reserved.Load() - reserved; n != 0 {
 		t.Errorf("hash permits reserved = %d, want none", n)
 	}
-	if _, found := record(t, f.mem, f.svc, "alice@home", false); found {
+	if _, found := record(t, f.mem, f.svc, "alice@home"); found {
 		t.Error("the refusal wrote a password failure record")
 	}
 	res, err := f.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(u.ID)})

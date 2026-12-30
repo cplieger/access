@@ -127,19 +127,13 @@ func TestViewsCarryEveryField(t *testing.T) {
 		"KeyView.PreviousUntil", "RotatedKeyView.LastUsedAt", "RotatedKeyView.Paused", "RotatedKeyView.PausedAbove",
 	}
 	methods := account.Methods{
-		Locks: []account.MethodLock{
-			{Method: access.MethodPassword, Untrusted: true},
-			{Method: access.MethodPasskey, Trusted: true},
-		},
+		Locks:        []access.Method{access.MethodPassword, access.MethodTOTP},
 		PasskeyCount: 2, HasPassword: true, OIDCLinked: true, OIDCAvailable: true, PasskeysAvailable: true,
 		SecondFactorHeld: true, RecoveryCode: true, StepUp: []access.Method{access.MethodPassword},
 		TOTP: account.TOTPState{Since: created, Enrolled: true, Usable: true, Removable: true},
 	}
 	wantMethods := MethodsView{
-		Locks: []MethodLockView{
-			{Method: access.MethodPassword, Untrusted: true},
-			{Method: access.MethodPasskey, Trusted: true},
-		},
+		Locks:        []access.Method{access.MethodPassword, access.MethodTOTP},
 		PasskeyCount: 2, Password: true, OIDCLinked: true, OIDCAvailable: true, PasskeysAvailable: true,
 		SecondFactorHeld: true, RecoveryCode: true, StepUp: []access.Method{access.MethodPassword},
 		TOTP: TOTPView{Since: created, Enrolled: true, Usable: true, Removable: true},
@@ -220,7 +214,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			ActorLabel: "laptop", ActorUserAgent: "Firefox", ActorKeySuffix: "wxyz", Detail: "d",
 			Event: account.Event{
 				At: at(1), Kind: account.EventSSOModeChanged, Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"},
-				SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Seq: 11, Trusted: true,
+				SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Seq: 11,
 				SSOMode: account.SSOOnly, PreviousSSOMode: account.SSOForLinked,
 				Actor: account.EventActor{SessionID: "sess", OutOfBand: "cli", UserID: 3, KeyID: 4},
 			},
@@ -232,7 +226,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			Seq: 11, At: at(2), OccurredAt: at(1), Class: account.LogClassChange, Kind: "sso_mode_changed",
 			SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameForLinked,
 			IP: "192.0.2.9", Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"}, Detail: "d",
-			SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Trusted: true,
+			SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2,
 			Actor: LogActorView{SessionID: "sess", OutOfBand: "cli", Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz", UserID: 3, KeyID: 4},
 		}},
 		Classes: []LogClassView{{Class: account.LogClassChange, Count: 6, Evicted: 8}},
@@ -283,7 +277,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			{account.Methods{TOTP: account.TOTPState{Usable: true}}, MethodsView{TOTP: TOTPView{Usable: true}}, "totp_usable"},
 			{account.Methods{TOTP: account.TOTPState{Removable: true}}, MethodsView{TOTP: TOTPView{Removable: true}}, "totp_removable"},
 		} {
-			tc.want.Locks = []MethodLockView{}
+			tc.want.Locks = []access.Method{}
 			if tc.want.StepUp == nil {
 				tc.want.StepUp = []access.Method{}
 			}
@@ -356,10 +350,9 @@ func TestViewsCarryEveryField(t *testing.T) {
 		}
 	})
 	t.Run("fixture_check_reports_an_unset_field", func(t *testing.T) {
-		v := wantMethods
-		v.Locks = []MethodLockView{{Method: access.MethodPassword, Untrusted: true}}
-		if got := unsetFields(reflect.ValueOf(v), "MethodsView", nil); !slices.Equal(got, []string{"MethodsView.Locks[].Trusted"}) {
-			t.Errorf("unsetFields = %v, want [MethodsView.Locks[].Trusted]", got)
+		v := SecurityLogView{Entries: wantLogPage.Entries, Classes: []LogClassView{{Class: account.LogClassChange, Count: 6}}}
+		if got := unsetFields(reflect.ValueOf(v), "SecurityLogView", nil); !slices.Equal(got, []string{"SecurityLogView.Classes[].Evicted"}) {
+			t.Errorf("unsetFields = %v, want [SecurityLogView.Classes[].Evicted]", got)
 		}
 	})
 }

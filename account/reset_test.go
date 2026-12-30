@@ -71,7 +71,7 @@ func TestResetSecondFactor(t *testing.T) {
 		if u := storedUser(t, f.mem, l.user.ID); u.PasswordHash.IsZero() {
 			t.Error("the reset cleared the password")
 		}
-		if _, locked := record(t, f.mem, f.svc, "alice@home", false); !locked {
+		if _, locked := record(t, f.mem, f.svc, "alice@home"); !locked {
 			t.Error("the reset cleared the password's lock, which 4.10 does not name")
 		}
 		if pks, _ := f.mem.PasskeysByUserID(t.Context(), l.user.ID); len(pks) != 1 {

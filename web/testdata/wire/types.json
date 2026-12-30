@@ -397,27 +397,16 @@
         },
         {
           "name": "locks",
-          "fields": [
-            {
-              "name": "method",
-              "values": [
-                "password",
-                "passkey",
-                "oidc",
-                "totp",
-                "recovery_code",
-                "api_key",
-                "bypass"
-              ],
-              "open": true
-            },
-            {
-              "name": "untrusted"
-            },
-            {
-              "name": "trusted"
-            }
-          ]
+          "values": [
+            "password",
+            "passkey",
+            "oidc",
+            "totp",
+            "recovery_code",
+            "api_key",
+            "bypass"
+          ],
+          "open": true
         },
         {
           "name": "step_up",
@@ -1293,10 +1282,6 @@
         },
         {
           "name": "passkey_id",
-          "optional": true
-        },
-        {
-          "name": "trusted",
           "optional": true
         }
       ]

@@ -91,7 +91,7 @@ func goldenUser() UserView {
 
 func goldenMethods() MethodsView {
 	return MethodsView{
-		Locks:    []MethodLockView{{Method: access.MethodPassword, Untrusted: true, Trusted: true}},
+		Locks:    []access.Method{access.MethodPassword},
 		Password: true, PasskeyCount: 1, OIDCLinked: true, OIDCAvailable: true, PasskeysAvailable: true,
 		SecondFactorHeld: true, RecoveryCode: true,
 		StepUp: []access.Method{access.MethodPassword, access.MethodPasskey, access.MethodOIDC, access.MethodTOTP},
@@ -249,7 +249,7 @@ func fixtures() []fixture {
 			Entries: []LogEntryView{{
 				Seq: 42, At: goldenLater, OccurredAt: goldenTime, Class: account.LogClassChange, Kind: string(account.EventPasskeyAdded),
 				UserID: 7, IP: "192.0.2.1", SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2,
-				Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"}, Trusted: true, Detail: "fixture-detail",
+				Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"}, Detail: "fixture-detail",
 				SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameAlongside,
 				Actor: LogActorView{
 					UserID: 7, SessionID: "s1", KeyID: 5, OutOfBand: "cli",

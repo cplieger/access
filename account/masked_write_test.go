@@ -59,7 +59,7 @@ func TestMaskedWriteAndAllowance(t *testing.T) {
 		if _, err := p.login(ctx, clientAt(50+i), tc.name, goodPassword); failreason.Of(err) != failreason.AccountLimited {
 			t.Fatalf("%s past the full window = %v, want a masked attempt", tc.name, err)
 		}
-		if got, found := failureOf(t, p.mem, p.svc, tc.name, access.MethodPassword, false); !found || !sameFailure(got, want) {
+		if got, found := failureOf(t, p.mem, p.svc, tc.name, access.MethodPassword); !found || !sameFailure(got, want) {
 			t.Errorf("%s's record after a masked attempt = (%+v, %t), want %+v: a masked write keeps the record as read and never locks", tc.name, got, found, want)
 		}
 		if got := account.AllowanceUsed(p.svc); got != used+1 {
@@ -86,7 +86,7 @@ func TestRebindDuringMaskedFloodStaysRebound(t *testing.T) {
 	if _, err := p.login(ctx, clientAt(10), "alice@home", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Fatalf("the failure that fills the window = %v, want ErrInvalidCredentials", err)
 	}
-	lockPassword(t, p.mem, p.svc, u, false)
+	lockPassword(t, p.mem, p.svc, u)
 	if _, err := p.login(ctx, clientAt(11), "alice@home", wrongPassword); failreason.Of(err) != failreason.AccountLimited {
 		t.Fatalf("an attempt past the full window = %v, want a masked one", err)
 	}
@@ -116,7 +116,7 @@ func TestRebindDuringMaskedFloodStaysRebound(t *testing.T) {
 	if setErr != nil {
 		t.Fatalf("SetPassword during the flood = %v", setErr)
 	}
-	if rec, found := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword, false); found && (rec.Locked || rec.Count != 0) {
+	if rec, found := failureOf(t, p.mem, p.svc, "alice@home", access.MethodPassword); found && (rec.Locked || rec.Count != 0) {
 		t.Errorf("alice's untrusted record after the flood and the new password = %+v, want none or a zero count: a write-back undid the new password", rec)
 	}
 }

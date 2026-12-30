@@ -417,7 +417,7 @@ func TestFailureMissReadsAsZero(t *testing.T) {
 	t.Parallel()
 	unlocked := func(t *testing.T, s account.Store, svc *account.Service, m access.Method, count int) {
 		t.Helper()
-		if rec, found := failureOf(t, s, svc, "alice@home", m, false); !found || rec.Count != count || rec.Locked || rec.Unreported {
+		if rec, found := failureOf(t, s, svc, "alice@home", m); !found || rec.Count != count || rec.Locked || rec.Unreported {
 			t.Errorf("alice's %s record after an attempt on a miss = (%+v, %t), want count %d, unlocked", m, rec, found, count)
 		}
 	}

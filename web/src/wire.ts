@@ -912,17 +912,6 @@ export const parsePendingLinkResponse: Validator<PendingLinkResponse> = object({
   fresh: req(bool),
 });
 
-export interface MethodLockView {
-  readonly method: Method;
-  readonly untrusted: boolean;
-  readonly trusted: boolean;
-}
-export const parseMethodLockView: Validator<MethodLockView> = object({
-  method: req(method),
-  untrusted: req(bool),
-  trusted: req(bool),
-});
-
 /** The user's authenticator app. */
 export interface TOTPView {
   readonly enrolled: boolean;
@@ -952,7 +941,8 @@ export interface MethodsView {
   /** What step-up may offer: each method the account can step up with now. */
   readonly step_up: readonly Method[];
   readonly totp: TOTPView;
-  readonly locks: readonly MethodLockView[];
+  /** The methods locked for browsers the account does not know. */
+  readonly locks: readonly Method[];
 }
 export const parseMethodsView: Validator<MethodsView> = object({
   password: req(bool),
@@ -964,7 +954,7 @@ export const parseMethodsView: Validator<MethodsView> = object({
   second_factor_held: req(bool),
   step_up: req(list(method)),
   totp: req(parseTOTPView),
-  locks: req(list(parseMethodLockView)),
+  locks: req(list(method)),
 });
 
 export interface CurrentSessionView {
@@ -1255,6 +1245,7 @@ export const EVENT_KINDS = [
   { kind: "invite_revoked", audience: "accounts" },
   { kind: "method_locked", audience: "accounts" },
   { kind: "method_reenabled", audience: "accounts" },
+  { kind: "browser_forgotten", audience: "own" },
   { kind: "owner_set", audience: "accounts" },
   { kind: "owner_removed", audience: "accounts" },
   { kind: "sso_mode_changed", audience: "accounts" },
@@ -1436,7 +1427,6 @@ export interface LogEntryView {
   /** The rights the change gave and took. */
   readonly added?: readonly string[];
   readonly removed?: readonly string[];
-  readonly trusted?: boolean;
   readonly detail?: string;
 }
 export const parseLogEntryView: Validator<LogEntryView> = object({
@@ -1456,7 +1446,6 @@ export const parseLogEntryView: Validator<LogEntryView> = object({
   method: opt(method),
   added: opt(strings),
   removed: opt(strings),
-  trusted: opt(bool),
   detail: opt(str),
 });
 

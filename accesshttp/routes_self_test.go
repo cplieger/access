@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -182,32 +183,27 @@ func TestMethodReenableNotMounted(t *testing.T) {
 }
 
 // TestRebindEndsLockMounted: NIST SP 800-63B-4 sec. 3.2.2. authMe lists a
-// lock until the method is bound again: a password change from a browser
-// where the password is not locked ends the other context's lock.
+// lock until the method is bound again: a password change on a browser signed in
+// already, which the lock does not reach, ends it.
 func TestRebindEndsLockMounted(t *testing.T) {
 	spy := &failureNames{}
 	e := newEnv(t, envOptions{edit: func(c *account.Config) { spy.Store = c.Store; c.Store = spy }})
-	cookie := e.aliceSession(t)
-	me := func(c *http.Cookie) MeResponse {
-		return decoded[MeResponse](t, e, do(e.route(t, "authMe"), e.post(t, "authMe", "", c)), http.StatusOK)
-	}
-	me(cookie)
+	e.createUser(t, "alice@home", userRights)
+	b, login := newBrowser(t), e.route(t, "authLoginPassword")
+	e.requireStatus(t, b.send(login, b.request(login, signInBody(t, "alice@home"))), http.StatusOK)
+	e.meOf(t, b)
 	lock := account.FailureCount{Count: account.FailureCap, Locked: true, LockedAt: time.Now().Add(-time.Hour)}
-	lock.Name, lock.Method, lock.Trusted = spy.last(), access.MethodPassword, true
+	lock.Name, lock.Method = spy.last(), access.MethodPassword
 	if err := e.mem.PutAuthFailure(t.Context(), lock); err != nil {
 		t.Fatalf("PutAuthFailure: %v", err)
 	}
-	if got := me(cookie).Methods.Locks; len(got) != 1 || got[0] != (MethodLockView{Method: access.MethodPassword, Trusted: true}) {
-		t.Fatalf("locks %+v before the change, want the seeded trusted password lock", got)
+	if got := e.meOf(t, b).Methods.Locks; !slices.Equal(got, []access.Method{access.MethodPassword}) {
+		t.Fatalf("locks %v before the change, want the seeded password lock", got)
 	}
-	w := do(e.route(t, "authPasswordSet"), e.post(t, "authPasswordSet", passwordSetBody(t, testPassword, newPassword), cookie))
-	e.requireStatus(t, w, http.StatusOK)
-	next := cookieNamed(w, cookie.Name)
-	if next == nil {
-		t.Fatal("the change set no session cookie")
-	}
-	if got := me(next).Methods.Locks; len(got) != 0 {
-		t.Errorf("locks %+v after the change, want none", got)
+	set := e.route(t, "authPasswordSet")
+	e.requireStatus(t, b.send(set, b.request(set, passwordSetBody(t, testPassword, newPassword))), http.StatusOK)
+	if got := e.meOf(t, b).Methods.Locks; len(got) != 0 {
+		t.Errorf("locks %v after the change, want none", got)
 	}
 }
 

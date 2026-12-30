@@ -678,6 +678,54 @@ func (t *faultTx) CreatePasskey(ctx context.Context, cred *access.PasskeyCredent
 	return t.inner.CreatePasskey(ctx, cred)
 }
 
+func (t *faultTx) CreateBrowser(ctx context.Context, b access.Browser) error {
+	if err := t.s.write(ctx, t.update, "CreateBrowser", ""); err != nil {
+		return err
+	}
+	return t.inner.CreateBrowser(ctx, b)
+}
+
+func (t *faultTx) BrowserByHash(ctx context.Context, tokenHash access.Hash) (access.Browser, bool, error) {
+	t.s.read(ctx, t.update, "BrowserByHash", "")
+	return t.inner.BrowserByHash(ctx, tokenHash)
+}
+
+func (t *faultTx) BrowserByID(ctx context.Context, ref access.BrowserRef) (access.Browser, bool, error) {
+	t.s.read(ctx, t.update, "BrowserByID", "")
+	return t.inner.BrowserByID(ctx, ref)
+}
+
+func (t *faultTx) BrowsersByUserID(ctx context.Context, userID int64) ([]access.Browser, error) {
+	t.s.read(ctx, t.update, "BrowsersByUserID", "")
+	return t.inner.BrowsersByUserID(ctx, userID)
+}
+
+func (t *faultTx) UpdateBrowser(ctx context.Context, b access.Browser) error {
+	if err := t.s.write(ctx, t.update, "UpdateBrowser", ""); err != nil {
+		return err
+	}
+	return t.inner.UpdateBrowser(ctx, b)
+}
+
+func (t *faultTx) DeleteBrowser(ctx context.Context, ref access.BrowserRef) error {
+	if err := t.s.write(ctx, t.update, "DeleteBrowser", ""); err != nil {
+		return err
+	}
+	return t.inner.DeleteBrowser(ctx, ref)
+}
+
+func (t *faultTx) DeleteUserBrowsers(ctx context.Context, userID int64) ([]string, error) {
+	if err := t.s.write(ctx, t.update, "DeleteUserBrowsers", ""); err != nil {
+		return nil, err
+	}
+	return t.inner.DeleteUserBrowsers(ctx, userID)
+}
+
+func (t *faultTx) EndedBrowsers(ctx context.Context, now time.Time, limit int) ([]access.Browser, error) {
+	t.s.read(ctx, t.update, "EndedBrowsers", "")
+	return t.inner.EndedBrowsers(ctx, now, limit)
+}
+
 func (t *faultTx) AnyPasskey(ctx context.Context, rpID string, mode account.SSOMode) (bool, error) {
 	t.s.read(ctx, t.update, "AnyPasskey", "")
 	return t.inner.AnyPasskey(ctx, rpID, mode)

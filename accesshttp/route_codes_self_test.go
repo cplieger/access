@@ -58,7 +58,7 @@ func (e *env) sessionIDOf(t testing.TB, cookie *http.Cookie) string {
 	return e.principal(t, cookie).SessionID
 }
 
-// spendAccount fails one untrusted attempt on name's user, the whole
+// spendAccount fails one new browser's attempt on name's user, the whole
 // budget under trustLimits.
 func (e *env) spendAccount(t testing.TB, name string) {
 	t.Helper()
