@@ -65,17 +65,16 @@ On a person-only row, httpwire asks the guard's `Person` about each action the r
 
 ## A call of the first setup
 
-Before the first owner exists nobody can sign in, and your app may still need a call of its own: the list of the backups, or bringing one back. Make its row `Public` and ask `Guard.AdmitSetup(ctx)` first in the handler:
+Before the first owner exists nobody can sign in, and your app may still need a call of its own: the list of the backups, or bringing one back. Give its row `accesswire.SetupAccess()` as its `Access`, and put `accesswire.SetupScheme()` beside `guard.Schemes()` in the table:
 
 ```go
-if err := guard.AdmitSetup(ctx); err != nil {
-	return Runs{}, err
-}
+table.Schemes = append(guard.Schemes(), accesswire.SetupScheme())
 ```
 
-- It admits a request that carries the live setup code in the header `X-Auth-Setup-Token` (`accesswire.SetupTokenHeader`), as long as nobody has set the app up. The code stays good for the setup itself.
+- The guard admits a request that carries the live setup code in the header `X-Auth-Setup-Token`, as long as nobody has set the app up. The code stays good for the setup itself.
 - It asks for the code at home too, also in an app whose setup needs none there. A backup holds people and what they own.
-- The refusal is `auth_setup_refused`, a 403, with one of the reasons `setup_complete`, `setup_token_required`, `setup_token_invalid`, `too_many_tries` and `https_required`. While the accounts cannot be read it is `store_unavailable`. Put `accesswire.SetupCodes()` into the row's `Codes`, and `accesswire.SetupSpecs()` into your catalog.
+- The refusal is `auth_setup_refused`, a 403, with one of the reasons `setup_complete`, `setup_token_required`, `setup_token_invalid`, `too_many_tries` and `https_required`. Wrong codes count against the address, together with those of the setup itself.
+- Nobody is signed in on such a row: `accesswire.Principal` answers false in its handler. A row takes the setup code alone. With another scheme, a `Scope` or a `RecentAuth` beside it the app stops at its start.
 - **A restored backup replaces the store, and the code in it.** After the restart the app writes a new code into its log, so say that on the page before the person presses the button. Everybody in the backup is switched off then, and whoever sets the app up with an address from it gets that person's data.
 
 ## What a page that stays open may hear of

@@ -24,6 +24,7 @@ type setupApp struct {
 	guard    *accesswire.Guard
 	api      *httpwire.API
 	code     string
+	heard    []access.AuditEvent
 	ran      int
 }
 
@@ -49,16 +50,16 @@ func newSetupApp(t *testing.T, rules account.Rules) *setupApp {
 		t.Fatal(err)
 	}
 	a.code = code.Reveal()
-	if a.guard, err = accesswire.New(accesswire.Config{Accounts: a.accounts}); err != nil {
+	if a.guard, err = accesswire.New(accesswire.Config{Accounts: a.accounts, Logger: slog.New(slog.DiscardHandler), Audit: func(_ *http.Request, e access.AuditEvent) { a.heard = append(a.heard, e) }}); err != nil {
 		t.Fatal(err)
 	}
-	catalog, err := httpwire.NewCatalog(accesswire.Specs(), accesswire.RouteSpecs(), accesswire.SetupSpecs())
+	catalog, err := httpwire.NewCatalog(accesswire.Specs())
 	if err != nil {
 		t.Fatal(err)
 	}
-	table := &httpwire.Table{Catalog: catalog, Prefix: "/api", Endpoints: []httpwire.Endpoint{{
+	table := &httpwire.Table{Catalog: catalog, Prefix: "/api", Schemes: []httpwire.Scheme{accesswire.SetupScheme()}, Endpoints: []httpwire.Endpoint{{
 		Name: "backups.runs", Method: http.MethodGet, Path: "/backups/runs", Summary: "Read the backups", Description: "Reads the backups, in the first setup.",
-		Access: httpwire.Access{Class: httpwire.Public}, Codes: accesswire.SetupCodes(),
+		Access: accesswire.SetupAccess(),
 	}}}
 	table.Areas = areas(table.Endpoints)
 	keyRate, err := httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{})
@@ -66,8 +67,8 @@ func newSetupApp(t *testing.T, rules account.Rules) *setupApp {
 		t.Fatal(err)
 	}
 	list := func(ctx context.Context, _ call) (httpwire.None, error) {
-		if err := a.guard.AdmitSetup(ctx); err != nil {
-			return httpwire.None{}, err
+		if _, ok := accesswire.Principal(ctx); ok {
+			t.Error("the call has a person or a key, want nobody")
 		}
 		a.ran++
 		return httpwire.None{}, nil
@@ -100,7 +101,7 @@ func (a *setupApp) ask(t *testing.T, scheme, code string) (status int, refused e
 
 // A call of the first setup runs for whoever has the code, which it does not
 // spend, and for nobody else, in an app that asks no code for the setup too.
-func TestAdmitSetup(t *testing.T) {
+func TestSetupRow(t *testing.T) {
 	for name, rules := range map[string]account.Rules{
 		"asks_a_code_always": {},
 		"asks_none_at_home":  {SetupTokenRequired: func(context.Context, account.Client) bool { return false }},
@@ -140,7 +141,7 @@ func TestAdmitSetup(t *testing.T) {
 }
 
 // Wrong codes count against the address, and the right one waits too then.
-func TestAdmitSetupCountsWrongCodes(t *testing.T) {
+func TestSetupRowCountsWrongCodes(t *testing.T) {
 	a := newSetupApp(t, account.Rules{})
 	for range 3 {
 		if _, code, reason := a.ask(t, "https", "not-the-code"); code != accesswire.CodeSetupRefused || reason != accesswire.ReasonSetupTokenInvalid {
@@ -159,18 +160,37 @@ func TestAdmitSetupCountsWrongCodes(t *testing.T) {
 			t.Errorf("after three wrong ones = %s %s, want %s", got, reason, accesswire.ReasonSetupTooManyTries)
 		}
 	}
+	if len(a.heard) != 5 || a.heard[0].Reason != "setup_refused" || a.heard[0].IP != "192.0.2.1" || a.heard[0].UserID != 0 {
+		t.Errorf("the audit heard %+v, want each refusal with its address and nobody's number", a.heard)
+	}
 	if err := a.accounts.Shutdown(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if status, code, _ := a.ask(t, "https", a.code); status != http.StatusServiceUnavailable || code != httpwire.CodeStoreUnavailable {
-		t.Errorf("after Shutdown = %d %s, want 503 %s", status, code, httpwire.CodeStoreUnavailable)
+	if status, code, _ := a.ask(t, "https", a.code); status != http.StatusServiceUnavailable || code != access.CodeAccountsUnavailable {
+		t.Errorf("after Shutdown = %d %s, want 503 %s", status, code, access.CodeAccountsUnavailable)
 	}
 }
 
-// Outside of a Public row of this Guard nobody is admitted.
-func TestAdmitSetupNeedsItsRow(t *testing.T) {
+// The setup code stands on a row alone, or the app stops at its start.
+func TestSetupAccessStandsAlone(t *testing.T) {
 	a := newSetupApp(t, account.Rules{})
-	if err := a.guard.AdmitSetup(t.Context()); err == nil {
-		t.Error("AdmitSetup with a context of no call = nil, want an error")
+	for name, edit := range map[string]func(*httpwire.Access){
+		"with_a_session": func(x *httpwire.Access) {
+			x.Class, x.Schemes = httpwire.Scoped, append(x.Schemes, accesswire.SchemeSession)
+		},
+		"with_a_key":   func(x *httpwire.Access) { x.Schemes = append(x.Schemes, accesswire.SchemeKey) },
+		"with_a_right": func(x *httpwire.Access) { x.Scope = rightRead },
+		"as_a_session": func(x *httpwire.Access) { x.Class = httpwire.Session },
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := accesswire.SetupAccess()
+			edit(&x)
+			defer func() {
+				if recover() == nil {
+					t.Errorf("Codes(%+v) answered, want a panic", x)
+				}
+			}()
+			a.guard.Codes(x)
+		})
 	}
 }

@@ -6,7 +6,7 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## A call of your own can belong to the first setup
 
-Nothing breaks. `accesswire`'s `Guard.AdmitSetup` admits a call of yours before there is an owner, by the setup code from the server's log, such as bringing a backup into a new app ([A call of the first setup](accesswire.md#a-call-of-the-first-setup)). Without `accesswire` it is `account.Service.AdmitSetup`.
+Nothing breaks. A row of your httpwire table with `accesswire.SetupAccess()` runs before there is an owner, for whoever has the setup code from the server's log, such as bringing a backup into a new app ([A call of the first setup](accesswire.md#a-call-of-the-first-setup)). Without `accesswire` ask `account.Service.AdmitSetup`.
 
 ## An invited person may choose a passkey alone
 

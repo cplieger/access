@@ -3,22 +3,24 @@ package accesswire
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesswire/internal/policy"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/gate"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpwire"
 )
 
-// SetupTokenHeader is the request header that carries the setup code from the
-// server's log to a call [Guard.AdmitSetup] admits.
+// SetupTokenHeader is the request header of [SetupScheme].
 const SetupTokenHeader = "X-Auth-Setup-Token"
 
-// CodeSetupRefused refuses a call of the first setup, with one of the reasons
-// below. It is a 403: in httpwire a call's own refusal is never a 401, as the
-// setup's own routes answer.
+// CodeSetupRefused refuses a call on a [SetupAccess] row, with one of the
+// reasons below.
 const CodeSetupRefused errcode.Code = "auth_setup_refused"
 
 // The reasons of CodeSetupRefused.
@@ -30,41 +32,60 @@ const (
 	ReasonSetupNeedsHTTPS    = "https_required"       // the code came in clear
 )
 
-// SetupSpecs is the catalog entry of CodeSetupRefused, a set for
-// httpwire.NewCatalog or an adapter's Specs. Each call answers a new map.
-func SetupSpecs() map[errcode.Code]httpwire.Spec {
-	return map[errcode.Code]httpwire.Spec{CodeSetupRefused: {
-		Status: http.StatusForbidden, NoEffect: true,
-		Remediation: "Look up the setup code in the server's log and send it again. After the setup, sign in instead.",
-	}}
+// SetupScheme is the table scheme of the rows with [SetupAccess]: the setup code
+// from the server's log, in the header [SetupTokenHeader]. A table with such a
+// row lists it beside [Guard.Schemes], and no other table does, since httpwire
+// refuses a scheme no row takes.
+func SetupScheme() httpwire.Scheme {
+	return httpwire.Scheme{Name: policy.SchemeSetup, Kind: httpwire.SchemeAPIKeyHeader, Param: SetupTokenHeader}
 }
 
-// SetupCodes are the codes [Guard.AdmitSetup] refuses with, for the Codes of
-// each row whose call asks it: CodeSetupRefused, and httpwire's
-// store_unavailable while the accounts cannot be read.
-func SetupCodes() []errcode.Code {
-	return []errcode.Code{CodeSetupRefused, httpwire.CodeStoreUnavailable}
+// SetupAccess is the Access of a call of the app's own that belongs to the
+// first setup, before there is a person who could sign in: bringing a backup in,
+// or choosing where the backups lie. The Guard admits it while nobody has set
+// the app up, for the live setup code alone, which stays good for the setup
+// itself, and asks for the code in every app and from everywhere
+// ([account.Service.AdmitSetup]). [Principal] answers false in its handler.
+func SetupAccess() httpwire.Access {
+	return httpwire.Access{Class: httpwire.Key, Schemes: []string{policy.SchemeSetup}}
 }
 
-// AdmitSetup admits a call of the app's own that belongs to the first setup, on
-// a Public row, before there is a person who could sign in: bringing a backup
-// in, or choosing where the backups lie. It answers nil while nobody has set
-// the app up and the request has the live setup code in [SetupTokenHeader],
-// which stays good for the setup itself. It asks for the code in every app and
-// from everywhere ([account.Service.AdmitSetup]). ctx is the call's, as this
-// Guard's Admit gave it. A refusal is an *httpwire.Error to return as it is.
-func (g *Guard) AdmitSetup(ctx context.Context) error {
-	r, ok := ctx.Value(publicKey{}).(*http.Request)
-	if !ok {
-		return errNotPublic
-	}
+// admitSetup is Admit on a SetupAccess row.
+func (g *Guard) admitSetup(r *http.Request) httpwire.Admission {
+	ctx := r.Context()
 	c := account.Client{Host: r.Host, UserAgent: r.UserAgent(), ClientAddr: g.authn.ClientAddr(r)}
 	err := g.cfg.Accounts.AdmitSetup(ctx, c, access.NewSecret(r.Header.Get(SetupTokenHeader)))
+	if err == nil {
+		return httpwire.Admitted(ctx, httpwire.KeyPrincipal(policy.SchemeSetup, nil), policy.SchemeSetup)
+	}
+	refused, known := setupRefusal(err)
+	if !known {
+		g.unread(ctx, err)
+		return httpwire.Unknown()
+	}
+	if g.cfg.Audit != nil {
+		ev := access.AuditEvent{Kind: gate.KindForbidden, Reason: strings.TrimPrefix(string(CodeSetupRefused), "auth_")}
+		if ip := c.IP(); ip.IsValid() {
+			ev.IP = ip.String()
+		}
+		g.cfg.Audit(r, ev)
+	}
+	return httpwire.Refuse(httpwire.Principal{}, refused, "")
+}
+
+// unread logs err, which says nothing of the setup code.
+func (g *Guard) unread(ctx context.Context, err error) {
+	if ctx.Err() == nil {
+		g.log().WarnContext(ctx, "accesswire: the setup code cannot be checked", "err_class", fmt.Sprintf("%T", err))
+	}
+}
+
+// setupRefusal is what err, an error of account.Service.AdmitSetup, refuses
+// with; not known where it is no refusal.
+func setupRefusal(err error) (refused *httpwire.Error, known bool) {
+	refused = &httpwire.Error{Code: CodeSetupRefused}
 	limited, isLimited := errors.AsType[*ratelimit.RefusedError](err)
-	refused := &httpwire.Error{Code: CodeSetupRefused}
 	switch {
-	case err == nil:
-		return nil
 	case errors.Is(err, account.ErrSetupComplete):
 		refused.Reason, refused.Message = ReasonSetupComplete, "The app is set up already."
 	case errors.Is(err, account.ErrSetupTokenRequired):
@@ -75,12 +96,8 @@ func (g *Guard) AdmitSetup(ctx context.Context) error {
 		refused.Reason, refused.Message, refused.RetryAfter = ReasonSetupTooManyTries, "Too many wrong codes. Try again later.", limited.RetryAfter
 	case errors.Is(err, access.ErrHTTPSRequired):
 		refused.Reason, refused.Message = ReasonSetupNeedsHTTPS, "The setup needs HTTPS."
-	case errors.Is(err, access.ErrAuthBackend), errors.Is(err, account.ErrServiceClosed), errors.Is(err, account.ErrRulesInvalid):
-		return &httpwire.Error{Code: httpwire.CodeStoreUnavailable}
 	default:
-		return err
+		return nil, false
 	}
-	return refused
+	return refused, true
 }
-
-var errNotPublic = errors.New("accesswire: AdmitSetup: the call is on no Public row this Guard admitted")

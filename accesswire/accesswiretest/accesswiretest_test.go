@@ -53,7 +53,7 @@ type kit struct {
 func newKit(t *testing.T, guard *accesswire.Guard, rows []httpwire.Endpoint) *kit {
 	t.Helper()
 	k := &kit{guard: guard, rows: rows}
-	table := &httpwire.Table{Catalog: catalog(t), Prefix: "/api", Schemes: guard.Schemes(), Areas: rowsArea, Endpoints: rows}
+	table := &httpwire.Table{Catalog: catalog(t), Prefix: "/api", Schemes: append(guard.Schemes(), accesswire.SetupScheme()), Areas: rowsArea, Endpoints: rows}
 	bs := make([]httpwire.Binding, 0, len(rows))
 	for _, ep := range rows {
 		bs = append(bs, httpwire.Bind(ep.Name, func(ctx context.Context, _ call) (httpwire.None, error) {
@@ -144,7 +144,7 @@ func derivable(t *testing.T, g *accesswire.Guard) []httpwire.Access {
 	return out
 }
 
-// kitRows is a GET row of every derivable Access, then four writes: a
+// kitRows is a GET row of every derivable Access and of a setup's call, then four writes: a
 // PersonOnly one listing key_rotate with RecentAuth and one without, a
 // PersonOnly one listing admin_account, which a step-up by a code passes,
 // and a Session one listing key_rotate, whose handler would decide the
@@ -153,10 +153,11 @@ func kitRows(t *testing.T, g *accesswire.Guard) []httpwire.Endpoint {
 	t.Helper()
 	accesses := derivable(t, g)
 	checkCoverage(t, accesses)
-	rows := make([]httpwire.Endpoint, 0, len(accesses)+4)
+	rows := make([]httpwire.Endpoint, 0, len(accesses)+5)
 	for i, a := range accesses {
 		rows = append(rows, endpoint(i, http.MethodGet, a))
 	}
+	rows = append(rows, endpoint(len(rows), http.MethodGet, accesswire.SetupAccess()))
 	session := []string{accesswire.SchemeSession}
 	for _, w := range []struct {
 		action string
@@ -214,7 +215,7 @@ func TestExpect(t *testing.T) {
 // kit's Guard, Credentials and Expect, as an app's test does.
 func TestAccessMatrix(t *testing.T) {
 	guard := accesswiretest.Guard(t, vocabulary)
-	table := &httpwire.Table{Catalog: catalog(t), Prefix: "/api", Schemes: guard.Schemes(), Areas: rowsArea, Endpoints: kitRows(t, guard)}
+	table := &httpwire.Table{Catalog: catalog(t), Prefix: "/api", Schemes: append(guard.Schemes(), accesswire.SetupScheme()), Areas: rowsArea, Endpoints: kitRows(t, guard)}
 	httpwiretest.AccessMatrix(t, table, guard, accesswiretest.Credentials(t, vocabulary), accesswiretest.Expect, options(t)...)
 }
 
