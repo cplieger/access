@@ -24,11 +24,11 @@ func Report(ctx context.Context, l *slog.Logger, route string, e *access.AuditEv
 	switch end {
 	case "pending":
 		l.InfoContext(ctx, "auth.sign_in.pending", attrs(route, e, false)...)
-	case "failure", "rate_limited", "forbidden":
+	case "failure", "rate_limited", endForbidden:
 		switch {
-		case known && (end == "forbidden" || slices.Contains(forbidden, e.Reason)):
+		case known && (end == endForbidden || slices.Contains(forbidden, e.Reason)):
 			l.InfoContext(ctx, "auth.request.forbidden", attrs(route, e, true)...)
-		case end == "forbidden": // a handler on a route that asks nobody who they are
+		case end == endForbidden: // a handler on a route that asks nobody who they are
 			refused(ctx, l, "", attrs(route, e, false))
 		default:
 			refused(ctx, l, area, attrs(route, e, area == "gate"))
@@ -36,9 +36,13 @@ func Report(ctx context.Context, l *slog.Logger, route string, e *access.AuditEv
 	}
 }
 
+// endForbidden ends the kind of a gate's refusal of a principal, and is the reason of a
+// policy's.
+const endForbidden = "forbidden"
+
 // forbidden are the reasons that refuse somebody known what they asked for, and not
 // who they are.
-var forbidden = []string{"right_required", "person_required", "key_required", "forbidden", "recent_auth_required", failreason.FullSignIn}
+var forbidden = []string{"right_required", "person_required", "key_required", endForbidden, "recent_auth_required", failreason.FullSignIn}
 
 func refused(ctx context.Context, l *slog.Logger, area string, attrs []any) {
 	switch area {
