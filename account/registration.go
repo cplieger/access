@@ -39,6 +39,9 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 		if username, checkErr = s.registrationChecks(ctx, r, in.Username); checkErr != nil {
 			return checkErr
 		}
+		if r.OwnerPasswordsOnly {
+			return ErrPasswordOwnerOnly
+		}
 		return checkPassword(r, username, in.Password)
 	}
 	if r.RequireSecondFactor {

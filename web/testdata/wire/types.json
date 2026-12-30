@@ -73,6 +73,10 @@
           "optional": true
         },
         {
+          "name": "browser_id",
+          "optional": true
+        },
+        {
           "name": "seq"
         },
         {
@@ -81,6 +85,10 @@
         },
         {
           "name": "passkey_id",
+          "optional": true
+        },
+        {
+          "name": "new_browser",
           "optional": true
         }
       ]
@@ -1042,6 +1050,7 @@
             "auth_key_label_taken",
             "auth_password_rejected",
             "auth_breach_check_unavailable",
+            "auth_password_owner_only",
             "auth_code_invalid",
             "auth_second_factor_required",
             "auth_second_factor_unavailable",
@@ -1373,6 +1382,10 @@
           "optional": true
         },
         {
+          "name": "browser_id",
+          "optional": true
+        },
+        {
           "name": "actor",
           "fields": [
             {
@@ -1430,6 +1443,10 @@
         },
         {
           "name": "passkey_id",
+          "optional": true
+        },
+        {
+          "name": "new_browser",
           "optional": true
         }
       ]
@@ -1741,6 +1758,12 @@
       "name": "setup_token_required"
     },
     {
+      "name": "restored"
+    },
+    {
+      "name": "owner_passwords_only"
+    },
+    {
       "name": "passkeys"
     },
     {
@@ -1931,6 +1954,10 @@
     {
       "name": "made_by",
       "fields": [
+        {
+          "name": "name",
+          "optional": true
+        },
         {
           "name": "user",
           "optional": true

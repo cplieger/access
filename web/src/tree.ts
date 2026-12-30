@@ -10,15 +10,17 @@ export type TreeLock = "owner" | "manages_people" | "self";
 export interface TreeNode {
   readonly kind: "user" | "key";
   readonly id: number;
-  /** Absent for a key, and for a user who is deleted: name them by their number. */
+  /** Absent for a key, and for a user who is deleted: name them by `name`. */
   readonly user?: UserView;
   /** Absent for a user, and for a key that is revoked. A key goes with its user and is never ticked. */
   readonly key?: KeyView;
+  /** What it was called when it made or invited somebody below: a username or a key's label. */
+  readonly name?: string;
   readonly locked?: TreeLock;
   readonly below: readonly TreeNode[];
 }
 
-type Draft = TreeNode & { readonly below: Draft[] };
+type Draft = TreeNode & { readonly below: Draft[]; name?: string };
 
 /**
  * Everybody and every key that came by the user id, from the lists of adminUsers and adminKeys. The
@@ -59,18 +61,17 @@ function below(
   const owner = users.some((u) => u.self === true && u.owner);
   const drafts = new Map<string, Draft>();
   const at = (m: MakerView): Draft => {
-    const name = nameOf(m);
-    const had = drafts.get(name);
-    if (had) {
-      return had;
+    const step = stepOf(m);
+    const node = drafts.get(step) ?? draft(m, people, secrets, owner);
+    drafts.set(step, node);
+    if (m.name !== undefined) {
+      node.name ??= m.name;
     }
-    const made = draft(m, people, secrets, owner);
-    drafts.set(name, made);
-    return made;
+    return node;
   };
   // A step has the same steps before it in every way, so each node hangs in one place.
   const hang = (way: readonly MakerView[]): void => {
-    const from = way.findIndex((m) => nameOf(m) === nameOf(root));
+    const from = way.findIndex((m) => stepOf(m) === stepOf(root));
     if (from < 0) {
       return;
     }
@@ -93,7 +94,7 @@ function below(
   return at(root).below;
 }
 
-function nameOf(m: MakerView): string {
+function stepOf(m: MakerView): string {
   return m.user === undefined ? `key ${String(m.key)}` : `user ${String(m.user)}`;
 }
 

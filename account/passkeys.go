@@ -168,7 +168,12 @@ func (s *Service) PasskeyRegisterBegin(ctx context.Context, c Client, p access.P
 	if modeErr := s.localAllowed(ctx, u); modeErr != nil {
 		return PendingCeremony{}, modeErr
 	}
-	if u, err = read(ctx, s, func(tx Tx) (*access.User, error) { return passkeyHolderIn(ctx, tx, r.Rules, set.ID, u, nil) }); err != nil {
+	if u, err = read(ctx, s, func(tx Tx) (*access.User, error) {
+		if ownErr := requireOwnMethods(ctx, tx, u); ownErr != nil {
+			return nil, ownErr
+		}
+		return passkeyHolderIn(ctx, tx, r.Rules, set.ID, u, nil)
+	}); err != nil {
 		return PendingCeremony{}, err
 	}
 	now := s.now()
@@ -274,8 +279,8 @@ func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal,
 }
 
 // addAuthorityIn is p's user as tx reads it when a passkey add may commit:
-// p's session live (ownSessionIn), local methods allowed, and, while a
-// second factor is held, the begin's proof still standing (proofStandsIn).
+// p's session live (ownSessionIn), local methods allowed, the account not
+// managed at the provider (requireOwnMethods), and, while a second factor is held, the begin's proof still standing (proofStandsIn).
 func (s *Service) addAuthorityIn(ctx context.Context, tx Tx, r opRules, p access.Principal, proof *heldProof) (*access.User, error) {
 	u, _, err := s.ownSessionIn(ctx, tx, p)
 	if err != nil {
@@ -283,6 +288,9 @@ func (s *Service) addAuthorityIn(ctx context.Context, tx Tx, r opRules, p access
 	}
 	if modeErr := requireLocal(ctx, tx, u, ErrSSOOnly); modeErr != nil {
 		return nil, modeErr
+	}
+	if ownErr := requireOwnMethods(ctx, tx, u); ownErr != nil {
+		return nil, ownErr
 	}
 	heldNow, err := s.secondFactorHeld(ctx, tx, r, u)
 	if err != nil || !heldNow {
@@ -409,7 +417,10 @@ func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Pr
 		if rot, rotErr = s.rotateOnAt(ctx, tx, c, p, u, access.MethodPasskey, proofTime(entry.ceremony.Issued(), s.now())); rotErr != nil {
 			return rotErr
 		}
-		j.add(Event{Kind: EventSteppedUp, At: s.now(), UserID: u.ID, Method: access.MethodPasskey, SessionIDs: []string{rot.session.ID}, Actor: eventActor(As(p))})
+		j.add(Event{
+			Kind: EventSteppedUp, At: s.now(), UserID: u.ID, Method: access.MethodPasskey, SessionIDs: []string{rot.session.ID}, Actor: eventActor(As(p)),
+			BrowserID: rot.browser.id, NewBrowser: rot.browser.first,
+		})
 		return nil
 	})
 	if err != nil {

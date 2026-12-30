@@ -69,13 +69,14 @@ func (w *treeWorld) left(t *testing.T) (names []string) {
 	return names
 }
 
-// TestWayOfAnAccount: every account keeps the whole way it came, also once
-// somebody or a key in the middle of it is gone; one that came by itself or by a
-// command on the server has none.
+// TestWayOfAnAccount: every account keeps the whole way it came, each step by what
+// it was called then, also once somebody or a key in the middle of it is renamed
+// or gone; one that came by itself or by a command on the server has none.
 func TestWayOfAnAccount(t *testing.T) {
 	t.Parallel()
 	w := newTreeWorld(t, nil)
-	root, sam, kim, key := access.Maker{UserID: w.root.ID}, access.Maker{UserID: w.sam.ID}, access.Maker{UserID: w.kim.ID}, access.Maker{KeyID: w.key.key.ID}
+	root, sam := access.Maker{UserID: w.root.ID, Name: "root@home"}, access.Maker{UserID: w.sam.ID, Name: "sam@home"}
+	kim, key := access.Maker{UserID: w.kim.ID, Name: "kim@home"}, access.Maker{KeyID: w.key.key.ID, Name: w.key.key.Label}
 	want := map[int64][]access.Maker{w.root.ID: nil, w.sam.ID: {root}, w.pat.ID: {root, sam}, w.kim.ID: {root, sam, key}, w.lou.ID: {root, sam, key, kim}}
 	check := func(when string, who ...int64) {
 		t.Helper()
@@ -99,6 +100,9 @@ func TestWayOfAnAccount(t *testing.T) {
 	check("with sam and the key gone", w.pat.ID, w.kim.ID, w.lou.ID)
 	if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, w.lou.ID, account.UserChange{Rights: new(userRights), Username: new("louise@home")}); err != nil {
 		t.Fatalf("UpdateUser(lou) = %v", err)
+	}
+	if _, err := w.f.svc.UpdateUser(t.Context(), w.pr, w.kim.ID, account.UserChange{Username: new("kimberly@home")}); err != nil {
+		t.Fatalf("UpdateUser(kim) = %v", err)
 	}
 	check("renamed and with other rights", w.lou.ID)
 }

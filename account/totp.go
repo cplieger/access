@@ -366,7 +366,10 @@ func (s *Service) StepUpCode(ctx context.Context, c Client, p access.Principal, 
 		actor := eventActor(As(p))
 		at := s.now()
 		j.addReenabled(reenabled, pr.check.ref, at, actor)
-		j.add(Event{Kind: EventSteppedUp, At: at, UserID: cur.ID, Method: access.MethodTOTP, SessionIDs: []string{rot.session.ID}, Actor: actor})
+		j.add(Event{
+			Kind: EventSteppedUp, At: at, UserID: cur.ID, Method: access.MethodTOTP, SessionIDs: []string{rot.session.ID}, Actor: actor,
+			BrowserID: rot.browser.id, NewBrowser: rot.browser.first,
+		})
 		return nil
 	})
 	pr.settle(err)

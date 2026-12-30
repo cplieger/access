@@ -77,6 +77,7 @@ func addRegisterPasswordScenarios(out map[scenarioKey]scenario) {
 	}
 	out[scenarioKey{route, access.CodeRegistrationClosed}] = scenario{arrange: post}
 	out[scenarioKey{route, access.CodeForbidden}] = scenario{opts: with(open, envOptions{edit: refuse(account.OpCreateUser)}), arrange: post}
+	out[scenarioKey{route, access.CodePasswordOwnerOnly}] = scenario{opts: with(open, ownerPasswords), arrange: post}
 	out[scenarioKey{route, access.CodeSSOOnly}] = scenario{opts: open, arrange: func(t *testing.T, e *env) *http.Request {
 		if err := e.mem.SetSSOMode(t.Context(), account.SSOOnly); err != nil {
 			t.Fatalf("SetSSOMode: %v", err)

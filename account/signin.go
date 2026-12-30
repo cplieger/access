@@ -201,7 +201,10 @@ func settable(r Rules, u *access.User, canEnrol, passkeys bool) []access.Method 
 	if r.RequireSecondFactor && !canEnrol {
 		return nil
 	}
-	set := []access.Method{access.MethodPassword}
+	var set []access.Method
+	if !r.passwordRests(u) {
+		set = append(set, access.MethodPassword)
+	}
 	if passkeys && !isOwner(u) {
 		set = append(set, access.MethodPasskey)
 	}

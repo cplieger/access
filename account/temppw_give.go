@@ -14,8 +14,11 @@ import (
 // owner is refused, as out_of_band_only to another owner, since only the
 // server's own command recovers one, and somebody with access.RightUsers is
 // helped by an owner alone (admin_target). So is somebody with a right the
-// actor has not (right_not_held): the actor sees the password first. A user linked to single sign-on is ErrSSOLinked, and one whose
-// password the stored mode keeps dormant ErrSSOOnly.
+// actor has not (right_not_held): the actor sees the password first. A user whose
+// password the stored mode keeps dormant is ErrSSOOnly, a linked one
+// ErrSSOLinked. Any other linked user may get one: it turns an account that is
+// managed at the provider into one with a local sign-in beside the link, which
+// goes on working once the provider switches its person off.
 //
 // It works only while p's user could still give it: who may help whom is asked
 // again when it is typed and when the new credential is written
@@ -73,7 +76,7 @@ func (s *Service) giveTemporaryIn(ctx context.Context, tx Tx, j *journal, r opRu
 		return refuse(&PolicyError{Op: OpGiveTemporaryPassword, Reason: ReasonOutOfBandOnly})
 	case !target.Enabled:
 		return refuse(&PolicyError{Op: OpGiveTemporaryPassword, Reason: ReasonNotEnabledUser})
-	case !target.OIDC.IsZero():
+	case mode.dormantFor(asEnabled(target)) && !target.OIDC.IsZero():
 		return refuse(ErrSSOLinked)
 	case mode.dormantFor(asEnabled(target)):
 		return refuse(ErrSSOOnly)

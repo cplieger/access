@@ -413,6 +413,16 @@ export interface StateResponse {
   readonly setup_required: boolean;
   /** The setup form shows the field for the setup token: this visitor needs one. */
   readonly setup_token_required: boolean;
+  /**
+   * The accounts came from a backup and nobody has set the app up since: say so, and ask for the
+   * address the person had, since whoever sets it up under that one gets what was theirs.
+   */
+  readonly restored: boolean;
+  /**
+   * Only an owner may use a password: put the passkey and single sign-on first, and leave the
+   * password out of a sign-up and an invitation.
+   */
+  readonly owner_passwords_only: boolean;
   readonly passkeys: boolean;
   /** Show the passkey button: a passkey works on this page and somebody in the app has one. */
   readonly passkey_login: boolean;
@@ -437,6 +447,8 @@ export interface StateResponse {
 export const parseStateResponse: Validator<StateResponse> = object({
   setup_required: req(bool),
   setup_token_required: req(bool),
+  restored: req(bool),
+  owner_passwords_only: req(bool),
   passkeys: req(bool),
   passkey_login: req(bool),
   oidc_provider: opt(nonEmpty),
@@ -507,12 +519,20 @@ export const parseUserMethodsView: Validator<UserMethodsView> = object({
   waiting_approval: req(bool),
 });
 
-/** One step of made_by, by its number: a user, or a key of the user in the step before it. */
+/**
+ * One step of made_by, by its number: a user, or a key of the user in the step before it. name is
+ * the username or the key's label when the account was made, for a step that is gone since.
+ */
 export interface MakerView {
   readonly user?: number;
   readonly key?: number;
+  readonly name?: string;
 }
-export const parseMakerView: Validator<MakerView> = object({ user: opt(id), key: opt(id) });
+export const parseMakerView: Validator<MakerView> = object({
+  user: opt(id),
+  key: opt(id),
+  name: opt(str),
+});
 
 /** What to delete, all of it or nothing: users, and keys with every key below them. */
 export interface DeleteRequest {
@@ -983,7 +1003,10 @@ export interface MeResponse {
   readonly user: AccountView;
   readonly methods: MethodsView;
   readonly can_link_oidc: boolean;
-  /** The SSO mode keeps this user's local methods dormant: hide their forms. */
+  /**
+   * Single sign-on is this user's only way in, by the SSO mode or because the account is managed at
+   * the provider: leave out the password, the passkeys and the authenticator app.
+   */
   readonly sso_only: boolean;
   readonly owner: boolean;
   /** The Policy admits one account: hide what cannot apply. */
@@ -1457,6 +1480,12 @@ export interface LogEntryView {
   readonly actor: LogActorView;
   readonly ip?: string;
   readonly session_ids?: readonly string[];
+  /**
+   * The browser of a signed_in, stepped_up or browser_forgotten entry, as in BrowserView. new_browser
+   * is true where the account did not know it before.
+   */
+  readonly browser_id?: string;
+  readonly new_browser?: boolean;
   readonly key_id?: number;
   readonly passkey_id?: number;
   /** An sso_mode_changed entry's new and old mode. */
@@ -1480,6 +1509,8 @@ export const parseLogEntryView: Validator<LogEntryView> = object({
   actor: req(parseLogActorView),
   ip: opt(str),
   session_ids: opt(strings),
+  browser_id: opt(str),
+  new_browser: opt(bool),
   key_id: opt(id),
   passkey_id: opt(id),
   sso_mode: opt(ssoMode),
@@ -1543,6 +1574,9 @@ export interface ActivityEntryView {
   readonly added?: readonly string[];
   readonly removed?: readonly string[];
   readonly session_ids?: readonly string[];
+  /** As in LogEntryView. */
+  readonly browser_id?: string;
+  readonly new_browser?: boolean;
   readonly key_id?: number;
   readonly passkey_id?: number;
 }
@@ -1562,6 +1596,8 @@ export const parseActivityEntryView: Validator<ActivityEntryView> = object({
   added: opt(strings),
   removed: opt(strings),
   session_ids: opt(strings),
+  browser_id: opt(str),
+  new_browser: opt(bool),
   key_id: opt(id),
   passkey_id: opt(id),
 });
@@ -1644,6 +1680,7 @@ export const CODES = [
   "auth_key_label_taken",
   "auth_password_rejected",
   "auth_breach_check_unavailable",
+  "auth_password_owner_only",
   "auth_code_invalid",
   "auth_second_factor_required",
   "auth_second_factor_unavailable",

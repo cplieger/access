@@ -484,7 +484,10 @@ func (s *Service) storeSession(ctx context.Context, tx Tx, j *journal, r opRules
 	if op.announce != nil {
 		op.announce(j, u, &d.session)
 	}
-	j.add(Event{Kind: EventSignedIn, At: d.session.CreatedAt, UserID: u.ID, Method: op.method, SessionIDs: []string{d.session.ID}})
+	j.add(Event{
+		Kind: EventSignedIn, At: d.session.CreatedAt, UserID: u.ID, Method: op.method, SessionIDs: []string{d.session.ID},
+		BrowserID: browser.id, NewBrowser: browser.first,
+	})
 	return nil
 }
 

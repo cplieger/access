@@ -197,7 +197,9 @@ create table access_log(
 	key_id            integer not null,
 	passkey_id        integer not null,
 	sso_mode          integer not null,
-	previous_sso_mode integer not null
+	previous_sso_mode integer not null,
+	browser_id        text not null,
+	new_browser       integer not null
 ) strict;
 create index access_log_class on access_log(class, seq);
 create index access_log_user on access_log(user_id, seq);

@@ -173,6 +173,14 @@ type Rules struct {
 	// MaxSessionsPerUser bounds each user's sessions; creating one past it
 	// ends the user's least recently active. Zero is unlimited.
 	MaxSessionsPerUser int
+	// OwnerPasswordsOnly leaves passwords to the owners. A password of anybody
+	// else rests: it signs nobody in, answering as a wrong one, steps nobody up,
+	// counts as no way in, and works again once this is off. Nobody else gets a
+	// new one either (ErrPasswordOwnerOnly): a sign-up and an invitation take a
+	// passkey or single sign-on, and a temporary password, which still signs in,
+	// leads to a passkey. Service.RulesImpact counts who has no other way in. The
+	// zero value allows everybody a password.
+	OwnerPasswordsOnly bool
 	// DisableTOTP turns TOTP enrolment and the code step off; a stored
 	// record is kept, reads as absent, and works again once this is off.
 	// The zero value offers TOTP where Config.TOTP wires it.
@@ -236,6 +244,10 @@ const (
 	minKeyRotationOverlap     = time.Minute
 	maxKeyRotationOverlap     = 24 * time.Hour
 )
+
+// passwordRests reports whether u's password counts for nothing now: under
+// OwnerPasswordsOnly, everybody's who is no owner.
+func (r *Rules) passwordRests(u *access.User) bool { return r.OwnerPasswordsOnly && !isOwner(u) }
 
 // Validate checks every bounded field, KeyPrefix, OIDCAdmission,
 // OIDCMultiFactor, Provisioning, Registration, and HTTPSOrigin's and

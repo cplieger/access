@@ -55,14 +55,14 @@ func (t *tx) PruneAuthFailures(ctx context.Context, keep []string) (int64, error
 }
 
 const logColumns = `seq, class, at, ip, actor_label, actor_user_agent, actor_key_suffix, actor_username, username, former_name, detail, kind, event_at, method, added, removed,
-	session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id, passkey_id, sso_mode, previous_sso_mode`
+	session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id, passkey_id, sso_mode, previous_sso_mode, browser_id, new_browser`
 
 func scanLog(r *sql.Rows) (e account.LogEntry, err error) {
 	var ip string
 	v := &e.Event
 	err = r.Scan(&v.Seq, &e.Class, timeOf{&e.At}, &ip, &e.ActorLabel, &e.ActorUserAgent, &e.ActorKeySuffix, &e.ActorUsername, &e.Username, &e.FormerName, &e.Detail, &v.Kind,
 		timeOf{&v.At}, &v.Method, listOf{&v.Added}, listOf{&v.Removed}, listOf{&v.SessionIDs}, &v.Actor.UserID, &v.Actor.SessionID, &v.Actor.KeyID, &v.Actor.OutOfBand,
-		&v.UserID, &v.KeyID, &v.PasskeyID, &v.SSOMode, &v.PreviousSSOMode)
+		&v.UserID, &v.KeyID, &v.PasskeyID, &v.SSOMode, &v.PreviousSSOMode, &v.BrowserID, &v.NewBrowser)
 	if err != nil {
 		return e, err
 	}
@@ -93,11 +93,11 @@ func (t *tx) AppendLog(ctx context.Context, e *account.LogEntry) error {
 	}
 	_, err = t.write(ctx, `insert into access_log(seq, class, at, ip, actor_label, actor_user_agent, actor_key_suffix,
 		actor_username, username, former_name, detail, kind, event_at, method, added, removed, session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id,
-		passkey_id, sso_mode, previous_sso_mode)
-		values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		passkey_id, sso_mode, previous_sso_mode, browser_id, new_browser)
+		values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		seq, e.Class, ms(e.At), ip, e.ActorLabel, e.ActorUserAgent, e.ActorKeySuffix, e.ActorUsername, e.Username, e.FormerName, e.Detail, v.Kind, ms(v.At), v.Method, asJSON(v.Added), asJSON(v.Removed),
 		asJSON(v.SessionIDs), v.Actor.UserID, v.Actor.SessionID, v.Actor.KeyID, v.Actor.OutOfBand, v.UserID, v.KeyID, v.PasskeyID,
-		int64(v.SSOMode), int64(v.PreviousSSOMode))
+		int64(v.SSOMode), int64(v.PreviousSSOMode), v.BrowserID, v.NewBrowser)
 	if err == nil {
 		v.Seq = uint64(seq) //nolint:gosec // G115: SQLite counts from 1
 	}

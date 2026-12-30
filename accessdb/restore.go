@@ -46,7 +46,8 @@ func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	if _, err := tx.ExecContext(ctx, `update access_users set made_by = '[]' where case
 		when not json_valid(made_by) or json_type(made_by) <> 'array' then true
 		else exists(select 1 from json_each(made_by) where type <> 'object'
-			or coalesce(json_type(value, '$.user'), 'integer') <> 'integer' or coalesce(json_type(value, '$.key'), 'integer') <> 'integer') end`); err != nil {
+			or coalesce(json_type(value, '$.user'), 'integer') <> 'integer' or coalesce(json_type(value, '$.key'), 'integer') <> 'integer'
+			or coalesce(json_type(value, '$.name'), 'text') <> 'text') end`); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `update access_users set waiting = 0, enabled = 0, owner = 0, rights = '[]',

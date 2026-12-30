@@ -190,6 +190,12 @@ func addAccountScenarios(out map[scenarioKey]scenario) {
 		e.holdBudget(t)
 		return r
 	}}
+	rests := &atomic.Bool{}
+	out[scenarioKey{stepUp, access.CodePasswordOwnerOnly}] = scenario{opts: flag(rests, ownerPasswords.rules), arrange: func(t *testing.T, e *env) *http.Request {
+		r := e.post(t, stepUp, stepUpBody(t, testPassword), e.aliceSession(t))
+		rests.Store(true)
+		return r
+	}}
 	out[scenarioKey{stepUp, access.CodeSSOOnly}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		r := e.post(t, stepUp, stepUpBody(t, testPassword), e.aliceSession(t))
 		e.keepDormant(t, "alice@home")
@@ -213,6 +219,9 @@ func passwordRemoveBody(t testing.TB, current string) string {
 	return jsonBody(t, PasswordRemoveRequest{CurrentPassword: current})
 }
 
+// ownerPasswords leaves passwords to the owners.
+var ownerPasswords = envOptions{rules: func(r *account.Rules) { r.OwnerPasswordsOnly = true }}
+
 func addPasswordScenarios(out map[scenarioKey]scenario) {
 	const set = "authPasswordSet"
 	change := func(t *testing.T, e *env) *http.Request {
@@ -220,6 +229,12 @@ func addPasswordScenarios(out map[scenarioKey]scenario) {
 	}
 	out[scenarioKey{set, access.CodeInvalidCredentials}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, set, passwordSetBody(t, "not-"+testPassword, newPassword), e.aliceSession(t))
+	}}
+	rests := &atomic.Bool{}
+	out[scenarioKey{set, access.CodePasswordOwnerOnly}] = scenario{opts: flag(rests, ownerPasswords.rules), arrange: func(t *testing.T, e *env) *http.Request {
+		r := change(t, e)
+		rests.Store(true)
+		return r
 	}}
 	out[scenarioKey{set, access.CodeSSOOnly}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		r := change(t, e)

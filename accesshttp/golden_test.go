@@ -82,7 +82,7 @@ func goldenAccount() AccountView {
 func goldenUser() UserView {
 	return UserView{
 		ID: 7, Username: "alice@example.com", DisplayName: "Alice", Rights: []RightView{{Name: "read", Counts: true}, {Name: "gone"}}, Self: true, Enabled: true, OIDCLinked: true, OIDCName: "alice@login.example.com", Owner: true,
-		CreatedAt: goldenTime, UpdatedAt: goldenLater, AddressConfirmed: true, MadeBy: []MakerView{{User: 3}, {Key: 5}}, Methods: &UserMethodsView{
+		CreatedAt: goldenTime, UpdatedAt: goldenLater, AddressConfirmed: true, MadeBy: []MakerView{{User: 3, Name: "sam@home"}, {Key: 5, Name: "backup script"}}, Methods: &UserMethodsView{
 			Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, WaitingApproval: true,
 			TemporaryPassword: &TemporaryPasswordView{ExpiresAt: goldenLater},
 		},
@@ -168,7 +168,7 @@ func fixtures() []fixture {
 		{name: "InviteRequest", request: true, value: InviteRequest{Username: "carol@home", Rights: plainRights, Hours: 72}},
 
 		{name: "StateResponse", value: StateResponse{
-			SetupRequired: true, SetupTokenRequired: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true,
+			SetupRequired: true, SetupTokenRequired: true, Restored: true, OwnerPasswordsOnly: true, Passkeys: true, PasskeyLogin: true, OIDCProvider: "Authelia", Secure: true,
 			HTTPSRequired: []account.HTTPSFeature{account.HTTPSPasskeys, account.HTTPSOIDC}, HTTPSOrigin: "https://app.example.com",
 			SSO: account.SSONameForLinked, TOTP: true, Registration: account.RegistrationNameApproval,
 			PasswordLength: PasswordLengthView{Min: 15, Max: 128},
@@ -237,6 +237,7 @@ func fixtures() []fixture {
 				Seq: 42, At: goldenLater, OccurredAt: goldenTime, Kind: string(account.EventPasskeyAdded), By: account.BySelf, IP: "192.0.2.1",
 				Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz", Detail: "fixture-detail", FormerName: "old@example.com", Method: access.MethodPasskey,
 				Added: []string{"read"}, Removed: []string{"write"}, SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2,
+				BrowserID: "b1", NewBrowser: true,
 			}},
 			FailedTries: []FailedTriesView{{Method: access.MethodPassword, Count: 14, Locked: true}},
 		}},
@@ -257,7 +258,7 @@ func fixtures() []fixture {
 		{name: "SecurityLogView", value: SecurityLogView{
 			Entries: []LogEntryView{{
 				Seq: 42, At: goldenLater, OccurredAt: goldenTime, Class: account.LogClassChange, Kind: string(account.EventPasskeyAdded),
-				UserID: 7, IP: "192.0.2.1", SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2,
+				UserID: 7, IP: "192.0.2.1", SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2, BrowserID: "b1", NewBrowser: true,
 				Method: access.MethodPasskey, Added: []string{"read"}, Removed: []string{"write"}, Detail: "fixture-detail", FormerName: "old@example.com", Username: "bob@example.com",
 				SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameAlongside,
 				Actor: LogActorView{

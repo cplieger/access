@@ -29,6 +29,12 @@ func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal,
 	if modeErr := s.localAllowed(ctx, u); modeErr != nil {
 		return PasswordSet{}, modeErr
 	}
+	if r.passwordRests(u) {
+		return PasswordSet{}, ErrPasswordOwnerOnly
+	}
+	if ownErr := s.view(ctx, func(tx Tx) error { return requireOwnMethods(ctx, tx, u) }); ownErr != nil {
+		return PasswordSet{}, ownErr
+	}
 	held := !u.PasswordHash.IsZero()
 	switch {
 	case held && current.IsZero():
@@ -72,6 +78,9 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 			return refuse(ErrSessionGone)
 		case !u.PasswordHash.IsZero():
 			return refuse(ErrCurrentPasswordRequired)
+		}
+		if ownErr := requireOwnMethods(ctx, tx, u); ownErr != nil {
+			return ownErr
 		}
 		u.PasswordHash = hash
 		if chErr := s.changeCredential(ctx, tx, r, c, p, u, &ch, false); chErr != nil { // no password was verified to make a browser known
@@ -332,11 +341,14 @@ type credentialChange struct {
 // session, revokes every other session of the user and, under
 // Rules.RevokeKeysOnCredentialChange, deletes the user's keys and their
 // tokens and withdraws an admin's invites, all in the caller's Update. A u, as tx read it, that is a dormant
-// user is ErrSSOOnly.
+// user is ErrSSOOnly, and one whose password rests ErrPasswordOwnerOnly.
 func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, c Client, p access.Principal, u *access.User, ch *credentialChange, proved bool) error {
 	*ch = credentialChange{}
 	if err := requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
 		return err
+	}
+	if r.passwordRests(u) {
+		return refuse(ErrPasswordOwnerOnly)
 	}
 	u.UpdatedAt = s.now()
 	endRecoveries(u)

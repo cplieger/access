@@ -12,6 +12,45 @@ Nothing breaks here. The new package `accesswire/signin` is a page "Sign-in" for
 2. **`account.Client.OriginHeader`** is new: the request's own `Origin` header. `accesshttp` sets it. An app that builds an `account.Client` itself sets it too, or its first setup saves no address.
 3. **`accessadmin` has a sixth command,** `set-address`. Set `accessadmin.Config.SetAddress` for it. Without that it answers `no_address_setting`.
 
+## The first setup can say that a backup is back
+
+Nothing breaks. `restored` of `state()` is true while the accounts come from a backup and nobody has set the app up since. Say on the setup page that the backup is back, and ask for the address the person had ([Local clients](configuration.md#local-clients)).
+
+## Whoever came through the provider is managed there
+
+1. **On the account page leave out the password, the passkeys and the authenticator app where `sso_only` of `me()` is true.** It is true now for an account too that is linked and has no password and no passkey of the app. Adding one is refused with `auth_sso_only` ([Accounts managed at the provider](identity.md#accounts-managed-at-the-provider)). Before, such a person could make a password for themselves, and it went on working after you had switched them off at the provider.
+2. **In the list of people offer the temporary password for a linked person too,** except where `local_methods_dormant` is true. It is refused there alone now. For somebody who is managed at the provider it opens a local sign-in: say beside the button that the admin could use it themselves where the person has no second factor in the app, and that switching the person off at the provider no longer keeps them out.
+3. **An account that had a password or a passkey before the link changes nothing.**
+
+## A setting that leaves passwords to the owner
+
+1. **Offer the setting "Only the owner may use a password",** off at first: `Rules.OwnerPasswordsOnly` ([Passwords for the owners alone](identity.md#passwords-for-the-owners-alone)). Before you save it, say how many people have no other way in: `LockedOut` of `Service.RulesImpact`.
+2. **Your sign-in page** reads `owner_passwords_only` of `state()`: the passkey and the provider first, and the password form behind a link for the owner. The pages of a sign-up and an invitation leave the password out then.
+3. **Word one more code,** `auth_password_owner_only`. It answers a password set, confirmed or chosen by somebody who is no owner.
+4. **An app that leaves the setting out changes nothing.**
+
+## A person keeps by name who invited them, and the log says which browser
+
+1. **Show who invited somebody by name.** Each step of `made_by` has `name`: what the user or the API key was called when the account was made. Take the current name from the list of people where the step is still in it, and `name` where it is gone. In the browser client `TreeNode.name` has it. In Go it is `access.Maker.Name`.
+2. **Say at a sign-in in the log whether the browser was known.** A `signed_in` and a `stepped_up` have `browser_id`, and `new_browser` where the account did not know that browser before. `browser_id` is the one of the list of browsers, so a page can say since when the person has used it. A `browser_forgotten` about one browser has it too. In Go they are `Event.BrowserID` and `Event.NewBrowser`.
+3. **A store of your own** keeps the two new fields of `Event`, and `Name` in each step of `User.MadeBy`. What it holds from before has none.
+4. **The tables of `accessdb` changed,** so the accounts start empty with this version, as the sections below say.
+
+## The security standard's rules on backups are new
+
+No code changes. [Section 8](app-security-standard.md#backup-and-restore) of the security standard now describes backups that hold no secret, as `accessdb` and `sqlitestore` make them.
+
+1. **An app that still writes exports with its secrets in them stops doing so** (rule 8.2). Delete the exports made so far, the copies elsewhere too, or keep them encrypted: they hold every password hash and every key. Where one has leaked, replace each key in it.
+2. **A restore leaves today's people and their access alone,** and the settings of the installation too (rule 8.7).
+3. **A backup may come back from inside the app,** for an admin within a recent full sign-in, after the page has said what will be gone (rule 8.4), and at the first setup for whoever has the setup code.
+4. **No warning about the folder's rights any more,** and no question: the page of the backups says in one line when others can read or change them (rule 8.10).
+5. **A restore in a running app leaves the machines it has admitted alone** (rule 3.13). A new app admits them again. After a return to an older state of the accounts, replace the trust root.
+6. **Say in your documentation what a backup leaves out,** and what a person gives again in a new installation (rule 8.9).
+
+## No setting comes from the environment
+
+No code changes. Rules 4.5 and 7.7 of the security standard no longer let a variable or a file fill in a setting at the first start, the trusted proxies and the host allowlist among them. An app that did so takes it out and says in its release note what a person enters instead. A new app is opened by its IP address, and its first owner saves its name and its proxy there.
+
 ## A call of your own can belong to the first setup
 
 Nothing breaks. A row of your httpwire table with `accesswire.SetupAccess()` runs before there is an owner, for whoever has the setup code that a command on the server prints, such as bringing a backup into a new app ([A call of the first setup](accesswire.md#a-call-of-the-first-setup)). Without `accesswire` ask `account.Service.AdmitSetup`.

@@ -31,6 +31,19 @@ access checks the path inside the write that commits each change:
 
 An owner that already lacks the path, such as one from a restored backup or after a change of the rules, may still add a password and then a second factor one change at a time; a removal from it is decided by the last-method guard alone. `Service.BreakGlass(ctx, tx)` returns the IDs of the enabled owners lacking the path, read through your Store or your own transaction. While it answers any, show the host remediation, a temporary password issued at the admin socket, or the rules to change where `CheckRules` refuses them for the path, and do not report the app ready for break-glass sign-in. A restore hook calls it inside the install.
 
+## Passwords for the owners alone
+
+`Rules.OwnerPasswordsOnly` leaves passwords to the owners. Everybody else signs in with a passkey or single sign-on, which a false page cannot steal. The owners keep theirs, so they still get in while the provider or the reverse proxy is down. Offer it as a setting that is off at first.
+
+- **A password of anybody else rests.** It is kept and works again once the rule is off, or once its holder is an owner. Until then it signs nobody in and answers as a wrong one, after the same work. It confirms nothing in a session, and it is no way in: somebody cannot remove their last passkey because of it.
+- **Nobody else gets a new one.** A sign-up, an invitation and a changed password are refused with `ErrPasswordOwnerOnly` (`auth_password_owner_only`), and the invitation stays good. Offer the passkey there.
+- **A temporary password still works,** and its next step offers a passkey alone, so its holder needs the app's https address for it. An admin helps somebody who has no way in with it. Whoever has lost their only passkey needs the command on the server, `temporary-password` with `--reset-second-factor` ([Commands on the server](server-commands.md)), since the button leaves the passkey and asks for it.
+- **Say before the save who would be left without a way in.** `Service.RulesImpact` counts them as `LockedOut`: everybody who has a password alone, except those who are switched off now. Sessions and API keys they have stay. Look at the same when you switch somebody on or take the owner flag from them: with a password alone they are out until an admin gives them a temporary password.
+- **On the sign-in page,** `owner_passwords_only` of `state()` says to put the passkey and the provider first, and the password form behind a link such as "Sign in as the owner".
+- **Somebody without a password cannot become an owner** ([Break-glass sign-in](#break-glass-sign-in)). Switch the rule off until they have set one.
+
+A passkey needs the app's own https address, so nobody but an owner signs in at an address in numbers.
+
 ## The SSO mode
 
 The store holds one SSO mode for every account but the owners, so no reload of your settings can change it. `Service.ApplySSO` (`authAdminSSOApply`) changes it, for an owner's secure session whose last full sign-in is within `Rules.RecentAuth` (a step-up by an authenticator-app code alone is not one) or an out-of-band caller. [The SSO mode](configuration.md#the-sso-mode) lists the operations.
@@ -124,6 +137,17 @@ Use a claim the provider asserts, such as a group, never a profile field the use
 
 An invite accepted by SSO creates the account the invite names, with the invite's rights, and needs no provisioning, since the invite is the admin's consent. Under `SyncRights` those rights hold until the first sync.
 
+### Accounts managed at the provider
+
+An account that came through the provider, by provisioning or by an invite accepted there, has no password and no passkey of the app. It is managed at the provider alone:
+
+- **Its person adds neither.** `SetPassword` and `PasskeyRegisterBegin` answer `ErrSSOOnly` (`auth_sso_only`), an authenticator app needs a password first, and `sso_only` of `authMe` is true. So leave these parts out of the account page then. Once they are switched off at the provider, no password and no passkey of the app goes on working. Their sessions and API keys do: disable the account too ([Offboarding](#offboarding-and-deletion)).
+- **An account that had a password or a passkey before it was linked stays a local one** beside the link, and its person goes on managing both. When they remove the last of them, it is managed at the provider from then on.
+- **An admin opens a managed account with a temporary password** ([The temporary password](totp.md#the-temporary-password)), for example before the app gives up the provider. The person then sets a password or a passkey and keeps the link. Say two things beside the button. Whoever gives it can use it themselves where the person has no second factor in the app, and the log names them. And from then on the account has a sign-in of its own, so switching the person off at the provider no longer keeps them out.
+- **It stays so when the provider goes.** Before you remove the provider or replace it by another one, give everybody who is managed there a temporary password. `LockedOut` of `Service.RulesImpact` counts them.
+
+An owner is never managed: they keep a password ([Break-glass sign-in](#break-glass-sign-in)). To make somebody an owner who is, give them a temporary password first.
+
 ## Invites
 
 An invite names the account it creates. `Service.CreateInvite(ctx, p, account.NewUser{Username, Rights}, ttl)` (`authAdminInvite`, body `{"username", "rights", "hours"?}`) applies the username rule every creation path applies, then refuses a name an account holds with `account.ErrUsernameTaken` (409 `auth_username_taken`), inside the write that stores the invite: the admin can list the accounts anyway. The stored token keeps the name (`access.OneTimeToken.Username`), and the admin token list shows it (`TokenView.username`).
@@ -144,11 +168,11 @@ Disabling is the revocation. Delete an account only when the person must lose it
 
 ### Who made or invited whom
 
-Every account keeps the whole way it came: `User.MadeBy`, `made_by` in the user list, lists the users and keys from the first to the one who made or invited it. It is written with the account and never changed, and it names each step by its number, which no other user or key ever gets. An account that came by itself, by the first setup, a sign-up, the provider or a command on the server, has none. Whoever has a user or a key in their way is below it, also once somebody in between is gone.
+Every account keeps the whole way it came: `User.MadeBy`, `made_by` in the user list, lists the users and keys from the first to the one who made or invited it. It is written with the account and never changed, and it names each step by its number, which no other user or key ever gets, and by its `name` of then: the username, or the label of the key. So it still says who invited somebody after that account is gone. A backup holds it too. An account that came by itself, by the first setup, a sign-up, the provider or a command on the server, has none. Whoever has a user or a key in their way is below it, also once somebody in between is gone.
 
 When you delete somebody or a key, show who is below and let the person choose. access's browser client makes the tree from the two lists you show already:
 
-1. `belowUser(users, keys, id)` or `belowKey(users, keys, id)` answers the tree. Name somebody who is gone by their number. A user with `locked` cannot be ticked: `owner`, `manages_people` or `self`.
+1. `belowUser(users, keys, id)` or `belowKey(users, keys, id)` answers the tree. Name somebody who is gone by the `name` of their node. A user with `locked` cannot be ticked: `owner`, `manages_people` or `self`.
 2. **Only this one** sends `adminDeleteUsers({ users: [id] })`, and for a key alone `adminRevokeKey(id)`.
 3. **This one and everybody below** sends the one, `treeUsers(...)` of the tree and `whole: true`. Offer it only while nobody in the tree has `locked` and the one is no owner. Otherwise the person ticks, and an owner is deleted alone afterwards. While somebody is below who is not on the list, because they accepted an invite meanwhile, the answer is 409 `auth_tree_changed` and nobody is deleted: read the lists again, show the new tree and ask again.
 4. **This one and the ones I tick** sends the one and the ticked. The others stay, and their way still names whoever is gone.
@@ -161,4 +185,4 @@ Owners sign in locally while the provider is down, and `Service.MethodReadiness`
 
 ## Turning single sign-on off
 
-Before you remove the provider from your app, apply `SSOAlongside` as an owner. `Service.CheckRules` refuses rules without a provider otherwise, and `account.New` refuses to start on a stored mode other than `SSOAlongside` while `Rules.OIDC` is unset. Its error names the repair: wire the provider again and apply `SSOAlongside`, or set the stored mode to `SSOAlongside` with the app stopped.
+Before you remove the provider from your app, give everybody who is [managed there](#accounts-managed-at-the-provider) a temporary password, or nobody but an admin gets them back in. Then apply `SSOAlongside` as an owner. `Service.CheckRules` refuses rules without a provider otherwise, and `account.New` refuses to start on a stored mode other than `SSOAlongside` while `Rules.OIDC` is unset. Its error names the repair: wire the provider again and apply `SSOAlongside`, or set the stored mode to `SSOAlongside` with the app stopped.

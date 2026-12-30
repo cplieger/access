@@ -252,12 +252,15 @@ func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptI
 }
 
 // inviteChecks is the acceptance's refusals before the limiter: liveInvite,
-// the password rules, the Policy (OpCreateUser, ViaInvite), the stored SSO
+// Rules.OwnerPasswordsOnly, the password rules, the Policy (OpCreateUser, ViaInvite), the stored SSO
 // mode. It returns the live invite and the draftOf that creates its account.
 func (s *Service) inviteChecks(ctx context.Context, r opRules, in AcceptInvite) (access.OneTimeToken, draftOf, error) {
 	invite, err := s.liveInvite(ctx, tokenHash(in.Token))
 	if err != nil {
 		return access.OneTimeToken{}, draftOf{}, err
+	}
+	if r.OwnerPasswordsOnly {
+		return access.OneTimeToken{}, draftOf{}, ErrPasswordOwnerOnly
 	}
 	if pwErr := checkPassword(r, invite.Username, in.Password); pwErr != nil {
 		return access.OneTimeToken{}, draftOf{}, pwErr
@@ -366,7 +369,10 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 		acc.spent = err == nil
 		return err
 	}
-	acc.user.Username, acc.user.Rights, acc.user.MadeBy = tok.Username, tok.Rights, wayOf(giver, acc.issuer)
+	acc.user.Username, acc.user.Rights = tok.Username, tok.Rights
+	if acc.user.MadeBy, err = wayOf(ctx, tx, giver, acc.issuer); err != nil {
+		return err
+	}
 	if createErr := refusedBy(tx.CreateUser(ctx, &acc.user), ErrUsernameTaken); createErr != nil {
 		if _, taken := errors.AsType[*refusal](createErr); taken {
 			return refuse(access.ErrTokenInvalid)

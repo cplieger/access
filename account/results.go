@@ -83,9 +83,16 @@ type State struct {
 	// registration.
 	Registration  RegistrationMode
 	SetupRequired bool
+	// Restored is, while SetupRequired, whether the accounts came from a backup:
+	// everybody in it is off, and whoever sets the app up under an address of it
+	// gets what belongs to that person.
+	Restored bool
 	// Passkeys is whether they are offered and admitted over the request's
 	// transport, from a page the relying party accepts.
 	Passkeys bool
+	// OwnerPasswordsOnly is Rules.OwnerPasswordsOnly: the page puts the passkey
+	// and single sign-on first and keeps the password form for the owner.
+	OwnerPasswordsOnly bool
 	// PasskeyLogin is whether the page has a use for a passkey sign-in button:
 	// Passkeys, and somebody who may sign in with one holds one. It says nothing
 	// of any name, and does not ask Rules.MethodUsable.
@@ -276,9 +283,10 @@ type Me struct {
 	CanLinkOIDC bool // OIDCAvailable and not OIDCLinked
 	// SingleUser is the Policy's declaration as New kept it.
 	SingleUser bool
-	// SSOOnly is the stored SSO mode keeping the user's local methods
-	// dormant: adding a password or passkey answers ErrSSOOnly, as does a
-	// step-up by either.
+	// SSOOnly is whether the user signs in by single sign-on alone: the stored
+	// SSO mode keeps their local methods dormant, or the account is managed at the
+	// provider, linked and with no password and no passkey of its own. Adding one
+	// answers ErrSSOOnly, as does a step-up by either.
 	SSOOnly bool
 }
 

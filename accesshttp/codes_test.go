@@ -109,6 +109,7 @@ var accountSentinels = []struct {
 	{name: "totp_disabled", err: account.ErrTOTPDisabled, code: access.CodeTOTPDisabled},
 	{name: "registration_closed", err: account.ErrRegistrationClosed, code: access.CodeRegistrationClosed},
 	{name: "registration_full", err: account.ErrRegistrationFull, code: access.CodeRegistrationClosed},
+	{name: "password_owner_only", err: account.ErrPasswordOwnerOnly, code: access.CodePasswordOwnerOnly},
 	{name: "sso_only", err: account.ErrSSOOnly, code: access.CodeSSOOnly},
 	{name: "sso_linked", err: account.ErrSSOLinked, code: access.CodeSSOOnly},
 	{name: "unknown_sso_mode", err: account.ErrUnknownSSOMode, code: access.CodeInvalidBody},

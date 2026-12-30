@@ -38,6 +38,9 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 		if modeErr := requireLocal(ctx, tx, u, ErrSSOOnly); modeErr != nil {
 			return modeErr
 		}
+		if r.passwordRests(u) {
+			return refuse(ErrPasswordOwnerOnly)
+		}
 		if heldErr := s.refuseHeld(ctx, tx, r, u); heldErr != nil {
 			return heldErr
 		}
@@ -48,7 +51,10 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 		actor := EventActor{SessionID: rot.session.ID, UserID: rot.session.UserID}
 		at := s.now()
 		j.addReenabled(cleared, a.ref, at, actor)
-		j.add(Event{Kind: EventSteppedUp, At: at, UserID: actor.UserID, Method: access.MethodPassword, SessionIDs: []string{rot.session.ID}, Actor: actor})
+		j.add(Event{
+			Kind: EventSteppedUp, At: at, UserID: actor.UserID, Method: access.MethodPassword, SessionIDs: []string{rot.session.ID}, Actor: actor,
+			BrowserID: rot.browser.id, NewBrowser: rot.browser.first,
+		})
 		return nil
 	})
 	if err != nil {
@@ -85,12 +91,15 @@ func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access
 
 // passwordStepUp is the password's step-up admission of u from c under r,
 // read through tx, which StepUpPassword and Methods.StepUp both ask: u local
-// (ErrSSOOnly), holding no second factor (ErrSecondFactorHeld) and a password
-// not locked for c's browser (ErrInvalidCredentials). It
+// (ErrSSOOnly), a password that does not rest (ErrPasswordOwnerOnly), no second
+// factor held (ErrSecondFactorHeld) and a password not locked for c's browser (ErrInvalidCredentials). It
 // answers a refusal or a store error.
 func (s *Service) passwordStepUp(ctx context.Context, tx Tx, r opRules, c Client, u *access.User) error {
 	if err := requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
 		return err
+	}
+	if r.passwordRests(u) {
+		return refuse(ErrPasswordOwnerOnly)
 	}
 	if err := s.refuseHeld(ctx, tx, r, u); err != nil {
 		return err

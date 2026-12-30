@@ -66,6 +66,7 @@ const (
 	CodeKeyLabelTaken           errcode.Code = "auth_key_label_taken"
 	CodePasswordRejected        errcode.Code = "auth_password_rejected"
 	CodeBreachCheckUnavailable  errcode.Code = "auth_breach_check_unavailable"
+	CodePasswordOwnerOnly       errcode.Code = "auth_password_owner_only"
 	CodeCodeInvalid             errcode.Code = "auth_code_invalid"
 	CodeSecondFactorRequired    errcode.Code = "auth_second_factor_required"
 	CodeSecondFactorUnavailable errcode.Code = "auth_second_factor_unavailable"
@@ -136,6 +137,7 @@ var codeTable = [...]codeRow{
 	{CodeKeyLabelTaken, "A key with this label already exists.", http.StatusConflict, false},
 	{CodePasswordRejected, "The password is not allowed.", http.StatusBadRequest, false},
 	{CodeBreachCheckUnavailable, "The password check is unavailable. Try again shortly.", http.StatusServiceUnavailable, false},
+	{CodePasswordOwnerOnly, "Only the owner may use a password here.", http.StatusForbidden, false},
 	{CodeCodeInvalid, "That code is not right.", http.StatusUnauthorized, true},
 	{CodeSecondFactorRequired, "A second factor is required.", http.StatusForbidden, true},
 	{CodeSecondFactorUnavailable, "The second factor cannot be checked right now. Try again later.", http.StatusServiceUnavailable, true},

@@ -161,7 +161,7 @@ func TestRestoreIntoANewApp(t *testing.T) {
 	person(t, old, "bob", []string{"write", "read"}, false)
 	d, _ := db(t, old)
 	// alice came by somebody, and bob's way cannot be read.
-	for name, way := range map[string]string{"alice": `[{"user":7},{"key":8}]`, "bob": `[{"user":"7"}]`} {
+	for name, way := range map[string]string{"alice": `[{"user":7,"name":"root@home"},{"key":8}]`, "bob": `[{"user":7,"name":5}]`} {
 		check(t, d.Save(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error {
 			_, err := tx.ExecContext(ctx, "update access_users set made_by = ? where username = ?", way, name)
 			return err
@@ -175,7 +175,7 @@ func TestRestoreIntoANewApp(t *testing.T) {
 	check(t, sqlitestore.Restore(ctx, p.cfg, sqlitestore.Restoring{File: "app", Backup: file}))
 	back := accesstest.Direct(open(t, p.cfg, sqlitestore.Open))
 	wantNobodyIn(t, back)
-	for name, want := range map[string][]access.Maker{"alice": {{UserID: 7}, {KeyID: 8}}, "bob": nil} {
+	for name, want := range map[string][]access.Maker{"alice": {{UserID: 7, Name: "root@home"}, {KeyID: 8}}, "bob": nil} {
 		if u, found, err := back.UserByUsername(ctx, name); err != nil || !found || !slices.Equal(u.MadeBy, want) {
 			t.Errorf("%s came back as %+v, %v; want them to have come by %v", name, u, err, want)
 		}
@@ -422,7 +422,7 @@ func TestABackupSomebodyMadeBringsNoKey(t *testing.T) {
 		"insert into access_keys(id, user_id, label, prefix, suffix, rights, paused, paused_above, lineage) select 1, id, '', '', '', '[]', 0, 0, '[1]' from access_users where username = 'alice'",
 		"insert into access_key_secrets(hash, key_id, previous) values('planted', 1, 0)",
 		"update access_log_head set seq = 9223372036854775807",
-		"insert into access_log(class, ip, actor_label, actor_user_agent, actor_key_suffix, actor_username, username, former_name, detail, kind, method, added, removed, session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id, passkey_id, sso_mode, previous_sso_mode) values('change', '', '', '', '', '', '', '', 'planted', 'user_created', '', '[]', '[]', '[]', 0, '', 0, '', 0, 0, 0, 0, 0)",
+		"insert into access_log(class, ip, actor_label, actor_user_agent, actor_key_suffix, actor_username, username, former_name, detail, kind, method, added, removed, session_ids, actor_user, actor_session, actor_key, actor_out_of_band, user_id, key_id, passkey_id, sso_mode, previous_sso_mode, browser_id, new_browser) values('change', '', '', '', '', '', '', '', 'planted', 'user_created', '', '[]', '[]', '[]', 0, '', 0, '', 0, 0, 0, 0, 0, '', 0)",
 	} {
 		_, err = made.ExecContext(ctx, q)
 		check(t, err)
