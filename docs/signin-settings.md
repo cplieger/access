@@ -30,6 +30,7 @@ accounts, err := account.New(ctx, account.Config{
 	Store: store, Authenticator: authn,
 	Rules:      set.Rules,
 	FirstOwner: set.FirstOwner(), // saves the address with the first owner
+	TOTP:       account.TOTPConfig{Sealer: sealer, Issuer: "Notes"}, // the first setup asks for an authenticator app
 	// ...
 })
 
@@ -52,7 +53,7 @@ A file that you close and open again needs `stop` in between and `Open` afterwar
 | `signin.address.save`, `signin.factors.save`, `signin.stay.save` | `PUT /signin/address`, `PUT /signin/factors`, `PUT /signin/stay` | Saves them. For an owner's session after a recent full sign-in |
 | `signin.address.save.check`, `signin.factors.save.check`, `signin.stay.save.check` | `POST /signin/address/check`, `POST /signin/factors/check`, `POST /signin/stay/check` | What a save would refuse, and what it warns of |
 
-**A save is in force when it is answered.** When the answer is `internal_error`, the values are saved and the app could not go by them yet: send the same save once more. After the first setup the address follows a moment later, so read the sign-in's state again before you offer a passkey.
+**A save is in force when it is answered.** When the answer is `internal_error`, the values may be saved without the app going by them yet: read the section again, and send the same save once more. After the first setup the address follows a moment later, so read the sign-in's state again before you offer a passkey.
 
 The other calls of a set, such as its history, are those of [`settingsapi`](https://github.com/cplieger/go/tree/main/storewire).
 
@@ -86,14 +87,14 @@ A save warns with `address_passkeys_stop` when passkeys stop working, and with `
 
 ## What people need to sign in
 
-`second_factor` asks everybody for a second factor, and `owner_passwords_only` leaves passwords to the owners ([Passwords for the owners alone](identity.md#passwords-for-the-owners-alone)). The first is on in a new app and the second is off, so the first setup asks the owner for an authenticator app.
+`second_factor` asks everybody for a second factor, and `owner_passwords_only` leaves passwords to the owners ([Passwords for the owners alone](identity.md#passwords-for-the-owners-alone)). The first is on and the second is off until an owner saves something else, so the first setup asks the owner for an authenticator app. Whoever comes through single sign-on is asked for neither ([The provider's second factor](identity.md#the-providers-second-factor)).
 
 | Code | Kind | When | What helps |
 | --- | --- | --- | --- |
-| `factors_yours_first` | Refused at the field | The owner who turns the second factor on has none | Set up your own authenticator app or passkey first |
-| `factors_owner_needs_one` | Refused at the field | An owner has neither an authenticator app nor a recovery code. A passkey does not work at a number, which is the owners' way in when the proxy or the provider is down | Each owner sets one up first |
+| `factors_yours_first` | Refused at the field | The owner who turns the second factor on has none | Set up your own authenticator app first |
+| `factors_owner_needs_one` | Refused at the field | An owner could not sign in by a number any more, which is their way in when the proxy or the provider is down. A passkey does not work there | Each owner sets up an authenticator app first |
 | `factors_sign_in_again` | Warning | The second factor is turned on | Whoever signed in with a password alone signs in once more |
-| `factors_people_locked_out` | Warning, with a `count` | Somebody has nothing but a password, and passwords are left to the owners | A passkey before the change, or a temporary password after it, which leads to one |
+| `factors_people_locked_out` | Warning, with a `count` | Somebody has nothing but a password, and either passwords are left to the owners, or a second factor is asked of everybody and they have not signed in on any browser yet | A passkey before the change, or a temporary password after it. Both need the app to have an address |
 
 While `second_factor` is off, show every admin that the app belongs into the home network alone.
 

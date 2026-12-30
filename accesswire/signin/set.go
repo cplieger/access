@@ -196,12 +196,35 @@ func (s *Set) load(ctx context.Context, db *sqlitestore.DB) error {
 	if err != nil {
 		return err
 	}
-	// First the names, so that the app answers to an address before anything goes
-	// by it.
+	s.goBy(was, next)
+	return nil
+}
+
+// goBy makes the app go by next in place of was: first the names, so that it
+// answers to an address before anything goes by it. The caller has the turn.
+func (s *Set) goBy(was, next *state) {
 	if s.cfg.Named != nil && (was == nil || !was.address.equal(next.address)) {
 		s.cfg.Named(next.address.clone())
 	}
 	s.now.Store(next)
+}
+
+// catchUp makes the app go by what tx found, before the save changes it. A save is
+// judged against the rules in force, and the one before it may have landed a
+// moment ago without the app going by it yet.
+func (s *Set) catchUp(ctx context.Context, tx *sqlitestore.Tx) error {
+	select {
+	case s.turn <- struct{}{}:
+		defer func() { <-s.turn }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	was := s.now.Load()
+	next, err := s.read(ctx, tx)
+	if err != nil {
+		return err
+	}
+	s.goBy(was, next)
 	return nil
 }
 

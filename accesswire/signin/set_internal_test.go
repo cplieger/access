@@ -79,3 +79,28 @@ func TestTheAppsOwnLanding(t *testing.T) {
 		t.Errorf("landed = %v, the app's own ran %d times; want once", err, ran)
 	}
 }
+
+// A save is judged by what the one before it left, also when the app does not go
+// by that yet.
+func TestASaveCatchesUp(t *testing.T) {
+	var named []Address
+	s, db := openSet(t, Config{Named: func(a Address) { named = append(named, a) }})
+	s.turn <- struct{}{} // so that nothing follows the save by itself
+	change := func(ctx context.Context, tx *sqlitestore.Tx) error {
+		_, err := s.address.Change(ctx, tx, "test", func(v *Address) error { v.move("https://notes.example.org"); return nil })
+		return err
+	}
+	if err := db.Save(t.Context(), change); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.now.Load().address.Address; got != "" {
+		t.Fatalf("the app goes by %q already", got)
+	}
+	<-s.turn
+	if err := db.Save(t.Context(), s.catchUp); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.now.Load().address.Address; got != "https://notes.example.org" || len(named) == 0 || named[len(named)-1].Address != got {
+		t.Errorf("the next save is judged by the address %q, and the app was named %v; want the saved one", got, named)
+	}
+}

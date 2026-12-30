@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/base32"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"github.com/cplieger/access/accesswire/signin"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/access/totp"
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
@@ -76,7 +78,13 @@ type opened struct{ browser, host string }
 func at(origin string) opened { return opened{origin, strings.TrimPrefix(origin, "https://")} }
 
 // newWorld is an app that nobody has set up.
-func newWorld(t *testing.T) *world {
+// newWorld is an app whose owner has turned the second factor for everybody off,
+// and newApp one as it is at first.
+func newWorld(t *testing.T) *world { return buildWorld(t, &signin.Factors{}) }
+
+func newApp(t *testing.T) *world { return buildWorld(t, nil) }
+
+func buildWorld(t *testing.T, saved *signin.Factors) *world {
 	t.Helper()
 	ctx := t.Context()
 	w := &world{tokens: map[string]string{}, hint: map[string]string{}, admitted: make(chan struct{}, 1)}
@@ -84,11 +92,10 @@ func newWorld(t *testing.T) *world {
 	files := must(sqlitestore.Create(ctx, sqlitestore.Config{Dir: t.TempDir(), Version: "1", Files: []sqlitestore.File{{Name: "app", Parts: []sqlitestore.Part{accessdb.Part(), w.set.Part()}}}}))
 	t.Cleanup(func() { _ = files.Close(context.Background()) })
 	w.db = must(files.DB("app"))
-	// A second factor for everybody is on at first, which TestFactors looks at.
-	if err := w.db.Save(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error {
-		return w.set.SaveFactors(ctx, tx, signin.Factors{})
-	}); err != nil {
-		t.Fatal(err)
+	if saved != nil {
+		if err := w.db.Save(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error { return w.set.SaveFactors(ctx, tx, *saved) }); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Cleanup(must(w.set.Open(ctx, w.db)))
 	store := accessdb.New(w.db)
@@ -144,6 +151,16 @@ func (w *world) setUpFrom(t *testing.T, from opened) {
 	}
 	w.owner, w.tokens["owner"] = out.SignedIn.User, out.SignedIn.Token.Reveal()
 	w.settle(t)
+}
+
+// codeFor is the code of now of the secret an app showed as text.
+func codeFor(t *testing.T, text access.Secret) string {
+	t.Helper()
+	secret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(text.Reveal())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return totp.Code(secret, totp.Step(time.Now()))
 }
 
 // principal is who a session signs in as.

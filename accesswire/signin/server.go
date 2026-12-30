@@ -74,6 +74,9 @@ func (s *Set) SetAddress(ctx context.Context, accounts *account.Service, to stri
 }
 
 func (s *Set) moveIn(ctx context.Context, tx *sqlitestore.Tx, accounts *account.Service, to Origin) (account.RulesImpact, error) {
+	if err := s.catchUp(ctx, tx); err != nil {
+		return account.RulesImpact{}, err
+	}
 	st, err := s.address.Change(ctx, tx, "server", func(v *Address) error { v.move(to); return nil })
 	if err != nil {
 		return account.RulesImpact{}, err

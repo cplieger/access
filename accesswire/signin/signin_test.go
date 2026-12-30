@@ -79,7 +79,7 @@ func TestWhoMaySave(t *testing.T) {
 	for who, want := range map[string]string{
 		"owner": "", "owner, old sign-in": "auth_recent_auth_required", "admin": "auth_right_required", "key": "person_required", "": "auth_required",
 	} {
-		for section, value := range map[string]any{"/address": names(home, moved), "/stay": map[string]any{"trusted_days": 14, "other_minutes": 60}} {
+		for section, value := range map[string]any{"/address": names(home, moved), "/stay": map[string]any{"trusted_days": 14, "other_minutes": 60}, "/factors": map[string]any{"second_factor": false, "owner_passwords_only": true}} {
 			w := setUp(t, at(home))
 			tag, before := w.tag(t, section), w.dump(t)
 			got := w.send(t, who, at(home), http.MethodPut, section, tag, value)
@@ -328,16 +328,19 @@ func TestFactors(t *testing.T) {
 	both := map[string]any{"second_factor": true, "owner_passwords_only": true}
 	refused := func(why, code string) {
 		t.Helper()
-		if got, _ := w.save(t, at(home), "/factors", both); got.code != http.StatusBadRequest || !strings.Contains(got.raw, `{"path":"value.second_factor","code":"`+code+`"`) {
-			t.Errorf("a second factor for everybody while %s = %d %s, want %s", why, got.code, got.raw, code)
+		before := w.dump(t)
+		got, check := w.save(t, at(home), "/factors", both)
+		if field := `{"path":"value.second_factor","code":"` + code + `"`; got.code != http.StatusBadRequest || !strings.Contains(got.raw, field) || !strings.Contains(check.raw, code) || w.dump(t) != before {
+			t.Errorf("a second factor for everybody while %s = %d %s, checked %s; want %s from both and nothing changed", why, got.code, got.raw, check.raw, code)
 		}
 	}
 	refused("the owner has none", "factors_yours_first")
 	w.passkey(t, w.owner, "notes.example.org")
 	refused("the owner has none that works by a number", "factors_owner_needs_one")
-	w.update(t, func(ctx context.Context, tx account.Tx) error {
-		return tx.SetRecoveryCode(ctx, access.RecoveryCode{UserID: w.owner.ID, Hash: access.NewHash("code"), CreatedAt: time.Now()})
-	})
+	begun := must(w.accounts.BeginTOTP(t.Context(), w.client(at(home)), w.principal(t, "owner")))
+	if _, err := w.accounts.FinishTOTP(t.Context(), w.client(at(home)), w.principal(t, "owner"), account.TOTPFinish{Ticket: begun.Ticket, Code: codeFor(t, begun.Text)}); err != nil {
+		t.Fatal(err)
+	}
 	got, check = w.save(t, at(home), "/factors", both)
 	if got.code != http.StatusOK || !slices.Equal(warned(check), []string{"factors_sign_in_again <nil>"}) {
 		t.Errorf("a second factor for everybody = %d %v, warned %v; want it saved, and said that people sign in again", got.code, got.body, warned(check))
@@ -347,14 +350,31 @@ func TestFactors(t *testing.T) {
 	}
 }
 
-// An app asks everybody for a second factor until its owner says otherwise.
-func TestASecondFactorIsOnAtFirst(t *testing.T) {
-	set := must(signin.New(signin.Config{App: "notes", Title: "Notes", ReadRight: "settings"}))
-	files := must(sqlitestore.Create(t.Context(), sqlitestore.Config{Dir: t.TempDir(), Version: "1", Files: []sqlitestore.File{{Name: "app", Parts: []sqlitestore.Part{accessdb.Part(), set.Part()}}}}))
-	t.Cleanup(func() { _ = files.Close(context.Background()) })
-	t.Cleanup(must(set.Open(t.Context(), must(files.DB("app")))))
-	if r := must(set.Rules(t.Context(), nil)); !r.RequireSecondFactor || r.OwnerPasswordsOnly {
-		t.Errorf("a new app goes by %+v, want a second factor for everybody and passwords for everybody", r)
+// The first setup of an app as it is at first: a second factor belongs to it, and
+// the name it was opened by becomes the address.
+func TestTheFirstSetup(t *testing.T) {
+	for name, tc := range map[string]struct {
+		from opened
+		want string
+	}{"by_a_name": {at(home), home}, "by_a_number": {at("https://192.0.2.7"), ""}} {
+		t.Run(name, func(t *testing.T) {
+			w := newApp(t)
+			c := w.client(tc.from)
+			token := must(w.accounts.IssueSetupToken(t.Context(), account.OutOfBand("test"), 0))
+			out := must(w.accounts.SetupWithPassword(t.Context(), c, account.SetupPassword{Username: "owner@example.org", Password: access.NewSecret(pass), Token: token}))
+			if out.Pending == nil || out.Pending.Next != account.NextEnrol {
+				t.Fatalf("the setup = %+v, want it to ask for a second factor", out)
+			}
+			shown := must(w.accounts.PendingTOTPBegin(t.Context(), c, out.Pending.Ticket))
+			done := must(w.accounts.PendingTOTPFinish(t.Context(), c, out.Pending.Ticket, codeFor(t, shown.Text)))
+			if done.SignedIn.User == nil || !done.SignedIn.User.Owner {
+				t.Fatalf("the end of the setup = %+v, want the owner signed in", done)
+			}
+			w.settle(t)
+			if r := w.saved(t); r.HTTPSOrigin != tc.want || !r.RequireSecondFactor || r.OwnerPasswordsOnly {
+				t.Errorf("after it the app goes by %q, second factor %t, passwords for owners alone %t; want %q, true, false", r.HTTPSOrigin, r.RequireSecondFactor, r.OwnerPasswordsOnly, tc.want)
+			}
+		})
 	}
 }
 
@@ -472,6 +492,9 @@ func TestAFileOfAnotherInstallation(t *testing.T) {
 	if got, _ := other.save(t, at(moved), "/stay", map[string]any{"trusted_days": 30, "other_minutes": 600}); got.code != http.StatusOK {
 		t.Fatalf("the save there = %d %v", got.code, got.body)
 	}
+	if got, _ := other.save(t, at(moved), "/factors", map[string]any{"second_factor": false, "owner_passwords_only": true}); got.code != http.StatusOK {
+		t.Fatalf("the save there = %d %v", got.code, got.body)
+	}
 	file := other.send(t, "admin", at(moved), http.MethodGet, "/export", "", nil)
 	if file.code != http.StatusOK {
 		t.Fatalf("the export = %d %v", file.code, file.body)
@@ -480,7 +503,7 @@ func TestAFileOfAnotherInstallation(t *testing.T) {
 	if got := w.sendBody(t, "owner", at(home), http.MethodPost, "/import", "", file.raw); got.code != http.StatusOK {
 		t.Fatalf("the import = %d %v", got.code, got.body)
 	}
-	for section, is := range map[string]map[string][2]any{"/address": {"address": {home, moved}}, "/stay": {"trusted_days": {7.0, 30.0}, "other_minutes": {30.0, 600.0}}} {
+	for section, is := range map[string]map[string][2]any{"/address": {"address": {home, moved}}, "/stay": {"trusted_days": {7.0, 30.0}, "other_minutes": {30.0, 600.0}}, "/factors": {"owner_passwords_only": {false, true}}} {
 		got := w.send(t, "admin", at(home), http.MethodGet, section, "", nil)
 		value, _ := got.body["value"].(map[string]any)
 		offered, _ := got.body["offered"].(map[string]any)
