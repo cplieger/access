@@ -71,6 +71,7 @@ type holdings struct {
 	sessions []access.Session
 	passkeys []access.PasskeyCredential
 	keys     []access.Key
+	browsers []access.Browser
 }
 
 // controls answers each /__control/ request, by method and path.
@@ -218,6 +219,9 @@ func (w *world) object(ctx context.Context, in objectRequest) (object, error) {
 	case "session":
 		_, s, err := w.session(ctx, in.User, 0)
 		return object{ID: s.ID}, err
+	case "browser":
+		b := access.Browser{ID: randomHex(), TokenHash: access.NewHash(randomHex()), UserID: u.ID, FirstUsed: time.Now(), LastUsed: time.Now()}
+		return object{ID: b.ID}, w.mem.CreateBrowser(ctx, b)
 	case "key":
 		k, err := w.key(ctx, in.User, userRights)
 		return object{ID: strconv.FormatInt(k.Key.ID, 10)}, err
@@ -247,7 +251,8 @@ func (w *world) holdings(ctx context.Context, name string) (holdings, error) {
 	s, err1 := w.mem.SessionsByUserID(ctx, u.ID)
 	p, err2 := w.mem.PasskeysByUserID(ctx, u.ID)
 	k, err3 := w.mem.ListAPIKeysByUserID(ctx, u.ID)
-	return holdings{sessions: s, passkeys: p, keys: k}, errors.Join(err1, err2, err3)
+	b, err4 := w.mem.BrowsersByUserID(ctx, u.ID)
+	return holdings{sessions: s, passkeys: p, keys: k, browsers: b}, errors.Join(err1, err2, err3, err4)
 }
 
 func (w *world) logKinds(ctx context.Context) ([]account.EventKind, error) {
