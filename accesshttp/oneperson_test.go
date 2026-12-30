@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -98,5 +99,36 @@ func TestWhoReadsTheLogOfOnePerson(t *testing.T) {
 	}
 	if got := newEnv(t, envOptions{edit: own}).svc.Rights()[0].Allows; got != "Make keys for scripts. Read the security log." {
 		t.Errorf("beside an app's own sentence the tick says %q, want the log named too", got)
+	}
+}
+
+// TestTheOneOwnerGetsBackThroughANewIdentity: docs/identity.md, "Recovering an
+// account". Their identity at the provider is another one now. The command on the
+// server takes the old link away and gives a temporary password; with it they sign in
+// as always, and link the new identity from their own account.
+func TestTheOneOwnerGetsBackThroughANewIdentity(t *testing.T) {
+	e := newEnv(t, envOptions{edit: onePerson})
+	idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+	e.createUser(t, "root@home", adminRights)
+	e.linkUser(t, "root@home", access.OIDCIdentity{Issuer: idp.Issuer(), Subject: "the-old-one"})
+	issued, err := e.svc.AdminRelinkOIDC(t.Context(), account.OutOfBand("cli"), e.user(t, "root@home").ID, account.TemporaryPasswordOptions{})
+	if err != nil {
+		t.Fatalf("AdminRelinkOIDC: %v", err)
+	}
+	b := newBrowser(t)
+	login, choose := e.route(t, "authLoginPassword"), e.route(t, "authLoginSetPassword")
+	in := decoded[SignInOutcome](t, e, b.send(login, b.request(login, jsonBody(t, LoginRequest{Username: "root@home", Password: issued.Password.Reveal()}))), http.StatusOK)
+	if in.Pending == nil {
+		t.Fatalf("the temporary password answers %+v, want the step for a new password", in)
+	}
+	const chosen = "an-own-long-password-again"
+	decoded[SignInOutcome](t, e, b.send(choose, b.request(choose, jsonBody(t, SetPasswordRequest{Ticket: in.Pending.Ticket, Password: chosen}))), http.StatusOK)
+	if out := decoded[SignInOutcome](t, e, b.send(login, b.request(login, jsonBody(t, LoginRequest{Username: "root@home", Password: chosen}))), http.StatusOK); out.SignedIn == nil {
+		t.Fatalf("the new password answers %+v, want a session", out)
+	}
+	e.sessionFlow(t, b, idp, "authOIDCStartLink", "/account", nil)
+	e.linkHeld(t, b)
+	if root := e.user(t, "root@home"); root.OIDC.Subject != accesstest.DefaultIdPSubject {
+		t.Errorf("the stored link is %+v, want the new identity", root.OIDC)
 	}
 }

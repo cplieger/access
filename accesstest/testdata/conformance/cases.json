@@ -632,36 +632,6 @@
     },
     {
       "policy": "single_owner",
-      "route": "authOIDCStartRecover",
-      "presented": "anonymous",
-      "code": ""
-    },
-    {
-      "policy": "single_owner",
-      "route": "authOIDCStartRecover",
-      "presented": "every_right_key",
-      "code": ""
-    },
-    {
-      "policy": "single_owner",
-      "route": "authOIDCStartRecover",
-      "presented": "other_right_key",
-      "code": ""
-    },
-    {
-      "policy": "single_owner",
-      "route": "authOIDCStartRecover",
-      "presented": "stale_session",
-      "code": ""
-    },
-    {
-      "policy": "single_owner",
-      "route": "authOIDCStartRecover",
-      "presented": "bypass",
-      "code": ""
-    },
-    {
-      "policy": "single_owner",
       "route": "authOIDCCallback",
       "presented": "anonymous",
       "code": ""
@@ -717,36 +687,6 @@
     {
       "policy": "single_owner",
       "route": "authOIDCPending",
-      "presented": "bypass",
-      "code": ""
-    },
-    {
-      "policy": "single_owner",
-      "route": "authOIDCLinkByAdmin",
-      "presented": "anonymous",
-      "code": ""
-    },
-    {
-      "policy": "single_owner",
-      "route": "authOIDCLinkByAdmin",
-      "presented": "every_right_key",
-      "code": ""
-    },
-    {
-      "policy": "single_owner",
-      "route": "authOIDCLinkByAdmin",
-      "presented": "other_right_key",
-      "code": ""
-    },
-    {
-      "policy": "single_owner",
-      "route": "authOIDCLinkByAdmin",
-      "presented": "stale_session",
-      "code": ""
-    },
-    {
-      "policy": "single_owner",
-      "route": "authOIDCLinkByAdmin",
       "presented": "bypass",
       "code": ""
     },
