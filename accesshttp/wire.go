@@ -357,6 +357,9 @@ type InviteRequest struct {
 	Username string   `json:"username"`
 	Rights   []string `json:"rights"`
 	Hours    Count    `json:"hours,omitempty"`
+	// Deliver is "link", as without it, for whoever gives the invite to hand over, or
+	// "mail": it goes to the address, and the answer has no token.
+	Deliver account.Delivery `json:"deliver,omitempty"`
 }
 
 // StateResponse is authState's answer: account.State on the wire, and the
@@ -726,6 +729,8 @@ type MeResponse struct {
 	SSOOnly    bool `json:"sso_only"`
 	Owner      bool `json:"owner"`
 	SingleUser bool `json:"single_user"`
+	// Mail is account.Me.Mail: an invite can go by mail.
+	Mail bool `json:"mail"`
 	// AddressWaiting is account.Me.AddressWaiting: the page shows the field for the
 	// digits, also after a reload.
 	AddressWaiting *AddressWaitingView `json:"address_waiting,omitempty"`
@@ -877,7 +882,7 @@ type KeyCreatedResponse struct {
 // TokenResponse is a minted invite token.
 type TokenResponse struct {
 	ExpiresAt time.Time `json:"expires_at"`
-	Token     string    `json:"token"` // the plaintext, shown once
+	Token     string    `json:"token"` // the plaintext, shown once; empty for an invite that went by mail
 }
 
 // TokenView is one live invite token on authAdminTokens. It
@@ -894,6 +899,8 @@ type TokenView struct {
 	IssuerLineage []Number `json:"issuer_lineage,omitempty"`
 	IssuedByKey   Number   `json:"issued_by_key,omitempty"`
 	IssuedByUser  Number   `json:"issued_by_user,omitempty"` // the user who issued it, or whose key did
+	// Mail is how the mail of an invite is doing; absent for one by link.
+	Mail account.InviteMail `json:"mail,omitempty"`
 }
 
 // SecurityLogView is one authAdminSecurityLog page.
@@ -1174,7 +1181,7 @@ func tokenView(l *account.ListedToken) TokenView {
 	t := &l.Token
 	return TokenView{
 		ID: t.ID, Purpose: t.Purpose, Rights: t.Rights, Username: t.Username, IssuedByKey: Number(t.IssuedByKey), IssuedByUser: Number(t.IssuedByUser),
-		IssuerLineage: numbers(l.IssuerLineage), CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt,
+		IssuerLineage: numbers(l.IssuerLineage), CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt, Mail: l.Mail,
 	}
 }
 
@@ -1270,6 +1277,7 @@ func meResponse(app []account.Right, m *account.Me) MeResponse {
 		SSOOnly:     m.SSOOnly,
 		Owner:       m.User.Owner,
 		SingleUser:  m.SingleUser,
+		Mail:        m.Mail,
 
 		AddressWaiting: waiting,
 	}

@@ -173,6 +173,8 @@ export type {
   PendingLinkByAdminRequest,
   PendingLinkResponse,
   PendingMethod,
+  InviteDelivery,
+  InviteMail,
   AddressCodeRequest,
   AddressRequest,
   AddressWaitingView,

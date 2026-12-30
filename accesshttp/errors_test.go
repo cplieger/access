@@ -47,6 +47,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "too_many_holds", err: access.ErrTooManyHolds, code: "held_limit"},
 		{name: "hash_busy", err: access.ErrHashBusy, code: "auth_busy"},
 		{name: "mail_busy", err: fmt.Errorf("%w: %w", account.ErrMailBusy, errors.New("full")), code: "mail_busy"},
+		{name: "mail_off", err: account.ErrMailOff, code: "mail_off"},
 		{name: "backend", err: fmt.Errorf("%w: %w", access.ErrAuthBackend, errors.New("disk")), code: "accounts_unavailable"},
 		{name: "service_closed", err: account.ErrServiceClosed, code: "accounts_unavailable"},
 		{name: "rules_invalid", err: &account.RulesError{Field: "Breach", Reason: "no client"}, code: "accounts_unavailable"},

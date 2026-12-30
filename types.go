@@ -527,6 +527,9 @@ type OneTimeToken struct {
 	// one is stored. 0 for every other purpose.
 	UserID     int64
 	Generation uint64
+	// Mailed is whether a PurposeInvite token went to Username by mail and to nobody
+	// else, so whoever has it has that mailbox.
+	Mailed bool
 }
 
 // Clone returns a deep copy.

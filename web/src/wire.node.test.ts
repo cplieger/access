@@ -31,6 +31,8 @@ import {
   SSO_MODES,
   REGISTRATION_MODES,
   TOKEN_PURPOSES,
+  INVITE_DELIVERIES,
+  INVITE_MAILS,
   MAX_FIELDS,
   authCode,
   authReason,
@@ -417,6 +419,8 @@ describe("value sets", () => {
   const known: readonly (readonly string[])[] = [
     METHODS,
     TOKEN_PURPOSES,
+    INVITE_DELIVERIES,
+    INVITE_MAILS,
     ATTACHMENTS,
     ACTIVITY_BYS,
     LOG_CLASSES,

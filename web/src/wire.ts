@@ -410,12 +410,30 @@ export interface SSORequest {
   readonly mode: SSOMode;
 }
 
+/** @internal Go's account.Delivery constants. */
+export const INVITE_DELIVERIES = ["link", "mail"] as const;
+/** How an invite gets to its person. */
+export type InviteDelivery = (typeof INVITE_DELIVERIES)[number];
+
+/** @internal Go's account.InviteMail constants. */
+export const INVITE_MAILS = ["waiting", "sent", "failed", "unknown"] as const;
+/**
+ * How the mail of an invite is doing: "unknown" is one from before the app was started, which may
+ * never have gone out. Offer adminSendInvite for "failed" and "unknown".
+ */
+export type InviteMail = (typeof INVITE_MAILS)[number];
+
 /** The account the invite names: acceptance takes no username. */
 export interface InviteRequest {
   readonly username: string;
   /** What that account may do, at least one: names of Right. */
   readonly rights: readonly string[];
   readonly hours?: number;
+  /**
+   * "link", as without it: the answer has the token, and whoever gives the invite hands it over.
+   * "mail", while me().mail: it goes to the address and the answer's token is empty.
+   */
+  readonly deliver?: InviteDelivery;
 }
 
 // Responses.
@@ -1067,6 +1085,8 @@ export interface MeResponse {
   readonly owner: boolean;
   /** The Policy admits one account: hide what cannot apply. */
   readonly single_user: boolean;
+  /** The app sends mail with links into it now: an invite can go by mail. */
+  readonly mail: boolean;
   readonly session: CurrentSessionView;
   /** Digits are on their way to an address (addressBegin): show the field for them. */
   readonly address_waiting?: AddressWaitingView;
@@ -1090,6 +1110,7 @@ export const parseMeResponse: Validator<MeResponse> = object({
   sso_only: req(bool),
   owner: req(bool),
   single_user: req(bool),
+  mail: req(bool),
   session: req(parseCurrentSessionView),
   address_waiting: opt(
     object<AddressWaitingView>({
@@ -1298,7 +1319,7 @@ export const parsePasskeyEndpointsResponse: Validator<PasskeyEndpointsResponse> 
   ),
 });
 
-/** token is the plaintext, shown once. */
+/** token is the plaintext, shown once, and empty for an invite that went by mail. */
 export interface TokenResponse {
   readonly token: string;
   readonly expires_at: string;
@@ -1323,6 +1344,8 @@ export interface TokenView {
   /** The user who issued it, or whose key did. */
   readonly issued_by_user?: number;
   readonly issuer_lineage?: readonly number[];
+  /** An invite's that went by mail. */
+  readonly mail?: InviteMail;
 }
 export const parseTokenView: Validator<TokenView> = object({
   id: req(str),
@@ -1334,6 +1357,7 @@ export const parseTokenView: Validator<TokenView> = object({
   issued_by_key: opt(id),
   issued_by_user: opt(id),
   issuer_lineage: opt(ids),
+  mail: opt(oneOf(...INVITE_MAILS)),
 });
 
 /** @internal Go's account.LogClasses(), in its order. */
@@ -1523,9 +1547,12 @@ export const AUDIT_KINDS = [
   "authAdminUsersDelete.failure",
   "authAdminOIDCUnlink.failure",
   "authAdminInvite.failure",
+  "authAdminInvite.rate_limited",
   "authAdminKeys.failure",
   "authAdminKeyRevoke.failure",
   "authAdminInviteRevoke.failure",
+  "authAdminInviteSend.failure",
+  "authAdminInviteSend.rate_limited",
   "authAdminTokens.failure",
   "authAdminSecurityLog.failure",
 ] as const;
@@ -1758,6 +1785,7 @@ export const CODES = [
   "held_limit",
   "auth_busy",
   "mail_busy",
+  "mail_off",
   "accounts_unavailable",
   "auth_mixed_credentials",
   "bad_body",

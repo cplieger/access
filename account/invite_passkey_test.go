@@ -128,7 +128,7 @@ func TestAcceptInviteByPasskeyKeepsOneCeremony(t *testing.T) {
 	t.Parallel()
 	f, p := inviteWorld(t, ruleOn)
 	inv := f.invite(t, p, userRights)
-	other, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "other@home", Rights: userRights}, 0)
+	other, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "other@home", Rights: userRights}, 0, account.DeliverLink)
 	if err != nil {
 		t.Fatalf("CreateInvite = %v", err)
 	}

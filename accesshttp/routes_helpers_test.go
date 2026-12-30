@@ -169,7 +169,7 @@ func (e *env) cookie(token access.Secret) *http.Cookie {
 func (e *env) invite(t testing.TB) access.Secret {
 	t.Helper()
 	e.createUser(t, "root@home", adminRights)
-	issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root@home")), account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+	issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root@home")), account.NewUser{Username: "invitee@home", Rights: userRights}, 0, account.DeliverLink)
 	if err != nil {
 		t.Fatalf("CreateInvite: %v", err)
 	}
@@ -228,9 +228,14 @@ func (v vanishing) AdminUnlinkOIDC(ctx context.Context, a account.Actor, userID 
 	return v.accountAPI.AdminUnlinkOIDC(ctx, a, userID)
 }
 
-func (v vanishing) CreateInvite(ctx context.Context, p access.Principal, in account.NewUser, ttl time.Duration) (account.IssuedToken, error) {
+func (v vanishing) CreateInvite(ctx context.Context, p access.Principal, in account.NewUser, ttl time.Duration, how account.Delivery) (account.IssuedToken, error) {
 	v.drop(ctx, p)
-	return v.accountAPI.CreateInvite(ctx, p, in, ttl)
+	return v.accountAPI.CreateInvite(ctx, p, in, ttl, how)
+}
+
+func (v vanishing) SendInvite(ctx context.Context, p access.Principal, id string) (account.IssuedToken, error) {
+	v.drop(ctx, p)
+	return v.accountAPI.SendInvite(ctx, p, id)
 }
 
 func (v vanishing) RevokeInvite(ctx context.Context, p access.Principal, id string) error {

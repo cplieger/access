@@ -24,7 +24,7 @@ set, err := signin.New(signin.Config{
 	App: "notes", Title: "Notes", ReadRight: "settings",
 	Rules: account.Rules{KeyPrefix: "notes_", SetupTokenRequired: locality.TokenRequired}, // what your app decides by itself
 	Named: func(a signin.Address) { /* the names for your certificate and your list of hosts */ },
-	Pages: mailsend.Pages{Password: "/signin#link="}, // your page behind a link in a mail
+	Pages: mailsend.Pages{Password: "/signin#link=", Invitation: "/signin#invite="}, // your pages behind the links in a mail
 })
 // The settings lie in the file of the accounts: one save writes both.
 file := sqlitestore.File{Name: "app", Parts: []sqlitestore.Part{accessdb.Part(), set.Part()}}
@@ -48,7 +48,7 @@ adapter, err := set.Adapter(accounts) // for the Adapters of your table
 
 - **`Rules`** in the configuration is what your app decides by itself. Without `SetupTokenRequired`, a setup at home asks for the setup token too ([Local clients](configuration.md#local-clients)). Leave `HTTPSOrigin`, `Origins` and `Passkeys` empty, which follow from the address, and `RequireSecondFactor`, `OwnerPasswordsOnly` and `Mail`, which an owner sets on the page. `App` and `Title` are refused as a password by themselves.
 - **`Named`** gets the names when the settings are read first and after each change of them, before anything goes by them. It may run inside a save. So it writes nothing into the file of these settings, waits for nothing that does, and returns at once: order a certificate in the background. Give the names to [`httpserver.NewAuthorities`](https://github.com/cplieger/go/tree/main/httpserver), the address as the public URL and the rest as aliases.
-- **`Pages`** names your page for the link in a mail: a path, and what stands before the secret behind the `#`. Without it there is no section for a mail server, so nobody switches on what cannot work. Call `set.Shutdown` when your app stops, and append `set.Conditions()` to your conditions. `set.Secrets()` has the password of the mail server for what filters your log.
+- **`Pages`** names your pages for the links in a mail, one for a new password and one for an invitation: a path, and what stands before the secret behind the `#`. An app for one person leaves `Invitation` empty. Without it there is no section for a mail server, so nobody switches on what cannot work. Call `set.Shutdown` when your app stops, and append `set.Conditions()` to your conditions. `set.Secrets()` has the password of the mail server for what filters your log.
 - **`Sections` and `Rows`** take what else belongs onto that page and to this installation, such as your trusted proxies. An owner alone saves them too, so leave the `SaveRight` of a row empty: `Adapter` refuses any other. A row that you save by calls of your own (`OwnCalls`) asks `accounts.RequireOwnerIn` itself, inside its write.
 - **`Landed`** makes your app go by what those sections hold, before the save is answered. Without it they take effect a moment later, by the store's `OnSaved`.
 - **Mount the rows** of the adapter that your page uses. Their names begin with `signin.`.

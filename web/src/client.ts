@@ -435,6 +435,11 @@ export interface AuthClient {
   adminTokens(): Promise<Settled<readonly TokenView[]>>;
   /** Withdraws one live invite by its TokenView id; a withdrawn, spent or expired one is `not_found`. */
   adminRevokeInvite(id: string): Promise<Settled<void>>;
+  /**
+   * Sends a live invite to its address by mail, while me().mail. A new one takes its place, so read
+   * the list again: the link from before ends.
+   */
+  adminSendInvite(id: string): Promise<Settled<TokenResponse>>;
   adminKeys(): Promise<Settled<readonly KeyView[]>>;
   adminRevokeKey(id: number): Promise<Settled<void>>;
   /**
@@ -903,6 +908,8 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     adminInvite: (r) => json("POST", p("/invites"), parseTokenResponse, { body: r }),
     adminTokens: () => json("GET", p("/tokens"), tokenList),
     adminRevokeInvite: (id) => withSegment(id, (seg) => empty("DELETE", p(`/invites/${seg}`))),
+    adminSendInvite: (id) =>
+      withSegment(id, (seg) => json("POST", p(`/invites/${seg}/send`), parseTokenResponse)),
     adminKeys: () => json("GET", p("/admin/apikeys"), keyList),
     adminRevokeKey: (id) => empty("DELETE", p(`/admin/apikeys/${String(id)}`)),
     adminSecurityLog: (q) =>

@@ -147,7 +147,7 @@ func TestProvenLookupFollowsTheAccount(t *testing.T) {
 		t.Parallel()
 		f, h := chargeFixture(t, account.BreachFailClosed, false, 1)
 		root := mustOwner(t, f.mem, "root@home")
-		inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.NewUser{Username: "alice@home", Rights: plainRights}, 0)
+		inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.NewUser{Username: "alice@home", Rights: plainRights}, 0, account.DeliverLink)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}

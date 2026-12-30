@@ -114,7 +114,8 @@ type accountAPI interface {
 	AdminUnlinkOIDC(ctx context.Context, a account.Actor, userID int64) error
 	SSOReadiness(ctx context.Context, a account.Actor, mode account.SSOMode) (account.Readiness, error)
 	ApplySSO(ctx context.Context, a account.Actor, mode account.SSOMode) error
-	CreateInvite(ctx context.Context, p access.Principal, in account.NewUser, ttl time.Duration) (account.IssuedToken, error)
+	CreateInvite(ctx context.Context, p access.Principal, in account.NewUser, ttl time.Duration, how account.Delivery) (account.IssuedToken, error)
+	SendInvite(ctx context.Context, p access.Principal, id string) (account.IssuedToken, error)
 	RevokeInvite(ctx context.Context, p access.Principal, id string) error
 	AllAPIKeys(ctx context.Context, a account.Actor) ([]account.ListedKey, error)
 	RevokeAnyAPIKey(ctx context.Context, a account.Actor, id int64) error

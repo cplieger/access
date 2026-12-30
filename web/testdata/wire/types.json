@@ -345,6 +345,14 @@
     {
       "name": "hours",
       "optional": true
+    },
+    {
+      "name": "deliver",
+      "values": [
+        "link",
+        "mail"
+      ],
+      "optional": true
     }
   ],
   "KeyCreatedResponse": [
@@ -651,6 +659,9 @@
     },
     {
       "name": "single_user"
+    },
+    {
+      "name": "mail"
     },
     {
       "name": "address_waiting",
@@ -1094,6 +1105,7 @@
             "held_limit",
             "auth_busy",
             "mail_busy",
+            "mail_off",
             "accounts_unavailable",
             "auth_mixed_credentials",
             "bad_body",
@@ -1975,6 +1987,16 @@
     },
     {
       "name": "issued_by_user",
+      "optional": true
+    },
+    {
+      "name": "mail",
+      "values": [
+        "waiting",
+        "sent",
+        "failed",
+        "unknown"
+      ],
       "optional": true
     }
   ],

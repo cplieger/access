@@ -180,7 +180,7 @@ func proofCases() []proofCase {
 			})
 		}},
 		{route: "authInviteAcceptPassword", multiUser: true, spent: access.PurposeInvite, events: []account.EventKind{account.EventUserCreated, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
-			inv, err := w.svc.CreateInvite(t.Context(), w.principal(t, sessionCred(w.session(t, "root@home", 0))), account.NewUser{Username: "alice@home", Rights: userRights}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.principal(t, sessionCred(w.session(t, "root@home", 0))), account.NewUser{Username: "alice@home", Rights: userRights}, 0, account.DeliverLink)
 			if err != nil {
 				t.Fatalf("CreateInvite: %v", err)
 			}
@@ -195,7 +195,7 @@ func proofCases() []proofCase {
 			}
 		}},
 		{route: "authInviteAcceptPasskeyFinish", multiUser: true, spent: access.PurposeInvite, events: []account.EventKind{account.EventUserCreated, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
-			inv, err := w.svc.CreateInvite(t.Context(), w.principal(t, sessionCred(w.session(t, "root@home", 0))), account.NewUser{Username: "alice@home", Rights: userRights}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.principal(t, sessionCred(w.session(t, "root@home", 0))), account.NewUser{Username: "alice@home", Rights: userRights}, 0, account.DeliverLink)
 			if err != nil {
 				t.Fatalf("CreateInvite: %v", err)
 			}

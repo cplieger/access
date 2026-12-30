@@ -223,9 +223,9 @@ type RotatedKey struct {
 
 // IssuedToken is a minted invite token; Plaintext is shown once.
 type IssuedToken struct {
-	ExpiresAt time.Time // the stored expiry, capped at an issuing key's
-	Plaintext access.Secret
-	ID        string // the token's ID, which RevokeInvite takes
+	ExpiresAt time.Time     // the stored expiry, capped at an issuing key's
+	Plaintext access.Secret // zero for an invite that went by mail
+	ID        string        // the token's ID, which RevokeInvite and SendInvite take
 }
 
 // Methods is what a user can sign in with.
@@ -291,6 +291,9 @@ type Me struct {
 	// provider, linked and with no password and no passkey of its own. Adding one
 	// answers ErrSSOOnly, as does a step-up by either.
 	SSOOnly bool
+	// Mail is whether the app sends mail with links into it now, so that an invite can
+	// go by mail.
+	Mail bool
 	// AddressWaiting is an address of theirs that digits are on their way to
 	// (BeginAddress), asked for in this session; nil for none.
 	AddressWaiting *AddressWaiting
@@ -333,5 +336,7 @@ type ListedToken struct {
 	// IssuerLineage is the LineageIDs of the key named by Token.IssuedByKey,
 	// read with the list; nil for a token no key issued.
 	IssuerLineage []int64
-	Token         access.OneTimeToken
+	// Mail is how the mail of an invite is doing, empty for one by link.
+	Mail  InviteMail
+	Token access.OneTimeToken
 }

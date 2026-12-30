@@ -1,6 +1,7 @@
 package accesshttp
 
 import (
+	"cmp"
 	"strconv"
 	"time"
 
@@ -162,11 +163,24 @@ func serveAdminInvite(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	it, err := h.acct.CreateInvite(c.r.Context(), c.p, account.NewUser{Username: req.Username, Rights: req.Rights}, units(req.Hours, time.Hour))
+	how := cmp.Or(req.Deliver, account.DeliverLink)
+	if how != account.DeliverLink && how != account.DeliverMail {
+		return refusedField(access.CodeInvalidBody, "deliver", errcode.FieldEnum)
+	}
+	it, err := h.acct.CreateInvite(c.r.Context(), c.p, account.NewUser{Username: req.Username, Rights: req.Rights}, units(req.Hours, time.Hour), how)
 	if err != nil {
 		return err
 	}
 	c.created(it.ID)
+	writeToken(c, it)
+	return nil
+}
+
+func serveAdminInviteSend(h *Handler, c *call) error {
+	it, err := h.acct.SendInvite(c.r.Context(), c.p, c.hexID)
+	if err != nil {
+		return err
+	}
 	writeToken(c, it)
 	return nil
 }

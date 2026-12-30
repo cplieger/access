@@ -79,6 +79,7 @@ type Service struct {
 	links       mailShare
 	digits      digitsOnTheWay
 	notes       mailShare
+	inviteMails inviteMails
 	mailer      Mailer        // Config.Mailer; nil sends nothing
 	asked       chan struct{} // a place for each name ForgotPassword looks up
 	rulesLog    warnlimit.Limiter
@@ -156,6 +157,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		links:         mailShare{pause: linkPause, window: 24 * time.Hour, most: linksADay},
 		digits:        digitsOnTheWay{share: mailShare{pause: digitsPause, window: 24 * time.Hour, most: digitsADay}},
 		notes:         mailShare{window: time.Hour, most: notesAnHour + 1},
+		inviteMails:   inviteMails{share: mailShare{window: time.Hour, most: invitesAnHour}},
 		breach:        cfg.Breach,
 		log:           cfg.Logger,
 		clock:         cfg.Now,

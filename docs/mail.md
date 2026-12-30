@@ -1,6 +1,6 @@
 # Mail
 
-With a mail server, people confirm their address, and get back in by themselves when they forgot their password: they ask for a link, and the link gives them a new password. Without one, an admin gives a [temporary password](totp.md#using-it).
+With a mail server, people get their invitation by mail, confirm their address, and get back in by themselves when they forgot their password: they ask for a link, and the link gives them a new password. Without one, an admin gives a [temporary password](totp.md#using-it).
 
 access sends only what signing in needs. Mails about your app's own work are not for it.
 
@@ -68,6 +68,16 @@ A link is good for 24 hours and gives one new password. Until then the person ma
 - mail that is switched off
 
 The last step asks all of it again in its own write.
+
+## An invitation
+
+With `deliver: "mail"`, `adminInvite` (`authAdminInvite`) sends the invitation to the address, and the answer's `token` is empty: nobody but its person sees the link. Whoever accepts it has that mailbox, so their address is confirmed from the start. Offer it, and choose it at first, while `me().mail` is true. Without `deliver` everything is as before: the answer has the link, whoever gives it hands it over, and the address is not confirmed by it.
+
+The app needs a page for the link, in `Pages.Invitation` of the `mailsend.Sender`. It takes the secret from behind the `#` like the page for a new password. Without that page an invitation by mail is refused with `mail_off`.
+
+In the list (`adminTokens`), `mail` says how the mail is doing: `waiting`, `sent`, `failed`, or `unknown` for one from before the app was last started. `adminSendInvite` (`authAdminInviteSend`) sends it once more. A new invitation takes the place of the old one then, for as long as that one was given, and the link from before ends.
+
+Somebody gives at most 50 invitations by mail an hour, those of their API keys included.
 
 ## A note after a change
 

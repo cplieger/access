@@ -64,7 +64,7 @@ func storedLink(t *testing.T, kr *issuerWorld, tok account.IssuedToken) *access.
 func keyIssuedPaths() []keyIssuedPath {
 	return []keyIssuedPath{
 		{name: "AcceptInvitePassword", arrange: func(t *testing.T, kr *issuerWorld) issuedLink {
-			inv, err := kr.svc.CreateInvite(t.Context(), kr.k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			inv, err := kr.svc.CreateInvite(t.Context(), kr.k.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 			if err != nil {
 				t.Fatalf("CreateInvite from K = %v", err)
 			}

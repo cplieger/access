@@ -128,7 +128,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// A pending sign-in's step and methods are its public answer;
 			// the digest and the matched recovery code's key are HashKeys,
 			// which show no more than the Hash.
-			"account.ticket.next", "account.ticket.methods", "account.ticket.sentTo", "account.ByLink.Username", "account.AddressWaiting.Address", "account.digitsFor.from", "account.digitsFor.session", "account.ticket.digest", "account.ticket.recovered",
+			"account.ticket.next", "account.ticket.methods", "accesshttp.TokenView.Mail", "account.ListedToken.Mail", "account.inviteMails.of", "account.ticket.sentTo", "account.ByLink.Username", "account.AddressWaiting.Address", "account.digitsFor.from", "account.digitsFor.session", "account.ticket.digest", "account.ticket.recovered",
 			// Step 1's page: a scheme, a host and an optional port.
 			"account.ticket.page",
 			// A passkey add's held proof keeps the asserted passkey's
@@ -221,7 +221,7 @@ func inventory(t *testing.T) []inventoryRow {
 	}
 	created := e.mintKey(t, "alice@home", account.NewKey{Label: "ci", Rights: []string{"read"}})
 	keyPrincipal := e.keyPrincipal(t, created.Plaintext)
-	invite, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root@home")), account.NewUser{Username: "invitee@home", Rights: userRights}, 0)
+	invite, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root@home")), account.NewUser{Username: "invitee@home", Rights: userRights}, 0, account.DeliverLink)
 	if err != nil {
 		t.Fatalf("CreateInvite: %v", err)
 	}

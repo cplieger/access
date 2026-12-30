@@ -401,7 +401,7 @@ var refutedReasons = func() []refutedReason {
 		"authAdminUsers", "authAdminUsersDelete", "authAdminOwner", "authAdminSSOReadiness", "authAdminOIDCUnlink", "authAdminTemporaryPassword",
 		"authAdminTokens", "authAdminSecurityLog")
 	for _, reason := range []string{"owner_target", "admin_target", "owner_rights", "last_owner"} {
-		add(access.CodeForbidden, reason, noTargetRefuted, "authAdminUserCreate", "authAdminInvite")
+		add(access.CodeForbidden, reason, noTargetRefuted, "authAdminUserCreate", "authAdminInvite", "authAdminInviteSend")
 	}
 	for _, reason := range []string{"right_not_held", "not_owner"} {
 		add(access.CodeForbidden, reason, givesNoneRefuted, "authAdminUsersDelete", "authAdminOIDCUnlink")
@@ -530,6 +530,7 @@ var producerErrors = map[string]error{
 	modulePath + ".PasswordError":                        &access.PasswordError{Reason: access.PasswordCommon},
 	modulePath + "/account.ErrSessionRequired":           account.ErrSessionRequired,
 	modulePath + "/account.ErrMailBusy":                  account.ErrMailBusy,
+	modulePath + "/account.ErrMailOff":                   account.ErrMailOff,
 	modulePath + "/account.OwnerError":                   &account.OwnerError{Err: errors.New("hook refused")},
 	modulePath + "/account.ErrRightRequired":             account.ErrRightRequired,
 	modulePath + "/account.ErrPasswordOwnerOnly":         account.ErrPasswordOwnerOnly,

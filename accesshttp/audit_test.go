@@ -303,6 +303,7 @@ var routeFailureKinds = map[string]string{
 	"authAdminOIDCUnlink":           "authAdminOIDCUnlink.failure",
 	"authAdminInvite":               "authAdminInvite.failure",
 	"authAdminInviteRevoke":         "authAdminInviteRevoke.failure",
+	"authAdminInviteSend":           "authAdminInviteSend.failure",
 	"authAdminKeys":                 "authAdminKeys.failure",
 	"authAdminKeyRevoke":            "authAdminKeyRevoke.failure",
 	"authAdminTokens":               "authAdminTokens.failure",

@@ -435,8 +435,14 @@ func (s stubAccount) ApplySSO(ctx context.Context, a account.Actor, mode account
 	return stubbedErr(s, "ApplySSO", func() error { return s.accountAPI.ApplySSO(ctx, a, mode) })
 }
 
-func (s stubAccount) CreateInvite(ctx context.Context, p access.Principal, in account.NewUser, ttl time.Duration) (account.IssuedToken, error) {
-	return stubbed(s, "CreateInvite", func() (account.IssuedToken, error) { return s.accountAPI.CreateInvite(ctx, p, in, ttl) })
+func (s stubAccount) CreateInvite(ctx context.Context, p access.Principal, in account.NewUser, ttl time.Duration, how account.Delivery) (account.IssuedToken, error) {
+	return stubbed(s, "CreateInvite", func() (account.IssuedToken, error) {
+		return s.accountAPI.CreateInvite(ctx, p, in, ttl, how)
+	})
+}
+
+func (s stubAccount) SendInvite(ctx context.Context, p access.Principal, id string) (account.IssuedToken, error) {
+	return stubbed(s, "SendInvite", func() (account.IssuedToken, error) { return s.accountAPI.SendInvite(ctx, p, id) })
 }
 
 func (s stubAccount) RevokeInvite(ctx context.Context, p access.Principal, id string) error {

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
@@ -175,6 +176,52 @@ func adminScenarios() map[scenarioKey]scenario {
 	}}
 	out[scenarioKey{withdraw, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(withdraw, noInvite, ""))
 	out[scenarioKey{withdraw, access.CodeNotFound}] = scenario{arrange: byRoot(withdraw, noInvite, "")}
+
+	const send = "authAdminInviteSend"
+	stored := func(t *testing.T, e *env) string {
+		_, tok := access.NewOneTimeToken(access.PurposeInvite, time.Hour, time.Now())
+		tok.Rights, tok.Username, tok.IssuedByUser = []string{"read"}, "invitee@home", e.user(t, "root@home").ID
+		if err := e.mem.CreateOneTimeToken(t.Context(), tok); err != nil {
+			t.Fatalf("CreateOneTimeToken: %v", err)
+		}
+		return tok.ID
+	}
+	mails := mailing(make(mailbox, 100))
+	byMail := `{"username":"invitee@home","rights":["read"],"deliver":"mail"}`
+	// fifty is do after root has sent as many invites as one hour allows.
+	fifty := func(then func(t *testing.T, e *env) *http.Request) func(t *testing.T, e *env) *http.Request {
+		return func(t *testing.T, e *env) *http.Request {
+			r := then(t, e)
+			root := e.sessionCookie(t, "root@home")
+			for range 50 {
+				if w := do(e.route(t, invite), e.post(t, invite, byMail, root)); w.Code != http.StatusCreated {
+					t.Fatalf("an invite by mail = %d", w.Code)
+				}
+			}
+			return r
+		}
+	}
+	for route, id := range map[string]func(*testing.T, *env) string{invite: missing, send: stored} {
+		body := map[string]string{invite: byMail}[route]
+		out[scenarioKey{route, access.CodeMailOff}] = scenario{arrange: byRoot(route, id, body)}
+		out[scenarioKey{route, access.CodeMailBusy}] = scenario{opts: mailing(nil), arrange: byRoot(route, id, body)}
+		out[scenarioKey{route, access.CodeRateLimited}] = scenario{opts: mails, arrange: fifty(byRoot(route, id, body))}
+	}
+	refusedSend := policy(account.OpInvite, byRoot(send, stored, ""))
+	refusedSend.opts = with(refusedSend.opts, mails)
+	out[scenarioKey{send, access.CodeForbidden}] = refusedSend
+	out[scenarioKey{send, access.CodeRightRequired}] = scenario{opts: mails, arrange: func(t *testing.T, e *env) *http.Request {
+		e.rootSession(t)
+		return e.at(t, send, stored(t, e), "", e.sessionCookie(t, "alice@home"))
+	}}
+	out[scenarioKey{send, access.CodeAccountsUnavailable}] = closing(mails, byRoot(send, stored, ""))
+	out[scenarioKey{send, access.CodeNotFound}] = scenario{opts: mails, arrange: byRoot(send, noInvite, "")}
+	out[scenarioKey{send, access.CodeUsernameTaken}] = scenario{opts: mails, arrange: func(t *testing.T, e *env) *http.Request {
+		r := byRoot(send, stored, "")(t, e)
+		e.createUser(t, "invitee@home", userRights)
+		return r
+	}}
+	out[scenarioKey{send, access.CodeSessionExpired}] = scenario{opts: with(mails, vanishes), arrange: byRoot(send, stored, "")}
 
 	// root's account goes after its request authenticated, as a disable or
 	// a demotion that commits first ends its session.

@@ -658,7 +658,7 @@ func publicOperations() []operation {
 		// The invite's rights is asked before the limiter, then the consumed
 		// invite's inside the Update.
 		{name: "AcceptInvitePassword", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser, account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -674,7 +674,7 @@ func publicOperations() []operation {
 			}
 		}},
 		{name: "AcceptInvitePasskeyBegin", class: classPublic, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -684,7 +684,7 @@ func publicOperations() []operation {
 			}, want: none}
 		}},
 		{name: "AcceptInvitePasskeyFinish", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser, account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -705,7 +705,7 @@ func publicOperations() []operation {
 			}
 		}},
 		{name: "AcceptInviteOIDCBegin", class: classPublic, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -1329,7 +1329,7 @@ func adminOperations() []operation {
 		{name: "CreateInvite", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpInvite}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+					_, err := w.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 					return err
 				},
 				want:  events(account.Event{Kind: account.EventInviteIssued, Added: plainRights, Actor: actorOf(p)}),
@@ -1345,6 +1345,21 @@ func adminOperations() []operation {
 			return opCall{
 				run:   func(ctx context.Context) error { return w.svc.RevokeInvite(ctx, p, tok.ID) },
 				want:  events(account.Event{Kind: account.EventInviteRevoked, Removed: plainRights, Actor: actorOf(p)}),
+				actor: actorOf(p),
+			}
+		}},
+		{name: "SendInvite", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpInvite, account.OpInvite}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			_, tok := access.NewOneTimeToken(access.PurposeInvite, 24*time.Hour, time.Now())
+			tok.Rights, tok.Username, tok.IssuedByKey = plainRights, w.name("invitee"), p.KeyID
+			if err := w.mem.CreateOneTimeToken(t.Context(), tok); err != nil {
+				t.Fatalf("CreateOneTimeToken = %v", err)
+			}
+			return opCall{
+				run: func(ctx context.Context) error { _, err := w.svc.SendInvite(ctx, p, tok.ID); return err },
+				want: events(
+					account.Event{Kind: account.EventInviteRevoked, Removed: plainRights, Actor: actorOf(p)},
+					account.Event{Kind: account.EventInviteIssued, Added: plainRights, Actor: actorOf(p)},
+				),
 				actor: actorOf(p),
 			}
 		}},

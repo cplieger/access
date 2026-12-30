@@ -118,6 +118,9 @@ func (s *Sender) log() *slog.Logger {
 // Send takes l and returns before it has gone out. It refuses it with [ErrBusy] while
 // too many wait.
 func (s *Sender) Send(l account.Letter) error {
+	if l.Kind == account.LetterInvitation && s.cfg.Pages.Invitation == "" {
+		return account.ErrNoPage
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	asked := func(w waiting) bool { return askedFor(w.letter.Kind) }

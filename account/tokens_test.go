@@ -17,15 +17,15 @@ func TestTokensListsLiveTokens(t *testing.T) {
 	root := w.key(t, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
 	child := w.f.mint(t, account.As(root.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
 	grand := w.f.mint(t, account.As(child.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
-	invite, err := w.f.svc.CreateInvite(ctx, w.pr, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+	invite, err := w.f.svc.CreateInvite(ctx, w.pr, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 	if err != nil {
 		t.Fatalf("CreateInvite = %v", err)
 	}
-	admin, err := w.f.svc.CreateInvite(ctx, w.pr, account.NewUser{Username: "invitee@home", Rights: adminRights}, 12*time.Hour)
+	admin, err := w.f.svc.CreateInvite(ctx, w.pr, account.NewUser{Username: "invitee@home", Rights: adminRights}, 12*time.Hour, account.DeliverLink)
 	if err != nil {
 		t.Fatalf("CreateInvite(admin) = %v", err)
 	}
-	byGrand, err := w.f.svc.CreateInvite(ctx, grand.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, time.Hour)
+	byGrand, err := w.f.svc.CreateInvite(ctx, grand.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, time.Hour, account.DeliverLink)
 	if err != nil {
 		t.Fatalf("CreateInvite from the grandchild = %v", err)
 	}

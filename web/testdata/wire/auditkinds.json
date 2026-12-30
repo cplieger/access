@@ -115,9 +115,12 @@
   "authAdminUsersDelete.failure",
   "authAdminOIDCUnlink.failure",
   "authAdminInvite.failure",
+  "authAdminInvite.rate_limited",
   "authAdminKeys.failure",
   "authAdminKeyRevoke.failure",
   "authAdminInviteRevoke.failure",
+  "authAdminInviteSend.failure",
+  "authAdminInviteSend.rate_limited",
   "authAdminTokens.failure",
   "authAdminSecurityLog.failure"
 ]

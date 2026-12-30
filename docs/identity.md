@@ -160,7 +160,7 @@ For your pages:
 
 ## Invites
 
-An invite names the account it creates. `Service.CreateInvite(ctx, p, account.NewUser{Username, Rights}, ttl)` (`authAdminInvite`, body `{"username", "rights", "hours"?}`) applies the username rule every creation path applies, then refuses a name an account holds with `account.ErrUsernameTaken` (409 `auth_username_taken`), inside the write that stores the invite: the admin can list the accounts anyway. The stored token keeps the name (`access.OneTimeToken.Username`), and the admin token list shows it (`TokenView.username`).
+An invite names the account it creates. It goes to its person by mail, or by a link that whoever gives it hands over ([An invitation](mail.md#an-invitation)). `Service.CreateInvite(ctx, p, account.NewUser{Username, Rights}, ttl, how)` (`authAdminInvite`, body `{"username", "rights", "hours"?, "deliver"?}`) applies the username rule every creation path applies, then refuses a name an account holds with `account.ErrUsernameTaken` (409 `auth_username_taken`), inside the write that stores the invite: the admin can list the accounts anyway. The stored token keeps the name (`access.OneTimeToken.Username`), and the admin token list shows it (`TokenView.username`).
 
 Acceptance takes no name. The account gets the invite's name and rights, and the person chooses how they sign in:
 

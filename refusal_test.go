@@ -38,6 +38,7 @@ var specCodes = []struct {
 	{"held_limit", "Wait for an open request or stream to end, then retry.", 429},
 	{"auth_busy", "The server is busy. Try again shortly.", 503},
 	{"mail_busy", "Too many mails wait to be sent. Try again in a few minutes.", 503},
+	{"mail_off", "This app sends no mail now. Hand over the link yourself.", 409},
 	{"accounts_unavailable", "The service is unavailable. Try again shortly.", 503},
 	{"auth_mixed_credentials", "Send one credential, a session cookie or an API key, not both.", 400},
 	{"bad_body", "The request body is not valid JSON.", 400},

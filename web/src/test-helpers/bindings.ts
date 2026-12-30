@@ -234,6 +234,7 @@ export const bindings: Readonly<Record<string, Binding>> = {
     method: "adminRevokeInvite",
     call: (c) => c.adminRevokeInvite("7"),
   },
+  authAdminInviteSend: { method: "adminSendInvite", call: (c) => c.adminSendInvite("7") },
   authAdminSecurityLog: { method: "adminSecurityLog", call: (c) => c.adminSecurityLog() },
 };
 

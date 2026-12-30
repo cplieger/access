@@ -110,6 +110,7 @@ var wantClasses = map[string]struct {
 	"authAdminSSOApply":             {class: ClassRecentAuth},
 	"authAdminInvite":               {class: ClassRecentOrKeyRight, right: access.RightUsers},
 	"authAdminInviteRevoke":         {class: ClassRecentOrKeyRight, right: access.RightUsers},
+	"authAdminInviteSend":           {class: ClassRecentOrKeyRight, right: access.RightUsers},
 	"authAdminKeys":                 {class: ClassKeyRight, right: access.RightUsers},
 	"authAdminKeyRevoke":            {class: ClassKeyRight, right: access.RightUsers},
 	"authAdminTokens":               {class: ClassKeyRight, right: access.RightUsers},
@@ -202,7 +203,7 @@ func TestCodesOrder(t *testing.T) {
 			}
 		}
 	}
-	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authBrowserForget", "authKeyRevoke", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authAdminInviteRevoke", "authOIDCCallback"}
+	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authBrowserForget", "authKeyRevoke", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authAdminInviteRevoke", "authAdminInviteSend", "authOIDCCallback"}
 	for _, name := range noBody {
 		d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"})
 		if slices.Contains(d.Codes, access.CodeBodyTooLarge) {

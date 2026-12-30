@@ -238,7 +238,7 @@ func inviteWorld(t *testing.T, r account.Rules) (*sfFixture, access.Principal) {
 
 func (f *sfFixture) invite(t *testing.T, p access.Principal, rights []string) account.IssuedToken {
 	t.Helper()
-	inv, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "newcomer@home", Rights: rights}, 0)
+	inv, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "newcomer@home", Rights: rights}, 0, account.DeliverLink)
 	if err != nil {
 		t.Fatalf("CreateInvite: %v", err)
 	}

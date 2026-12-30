@@ -107,7 +107,7 @@ func issuingOperations() []issuing {
 			return err
 		}},
 		{name: "CreateInvite", op: account.OpInvite, run: func(ctx context.Context, w retireWorld, p access.Principal) error {
-			_, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			_, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 			return err
 		}},
 		{name: "UpdateUser_gives_a_right", op: account.OpSetRights, run: update(account.UserChange{Rights: &rights})},

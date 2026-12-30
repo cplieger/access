@@ -55,6 +55,7 @@ const (
 	CodeHeldLimit               errcode.Code = "held_limit"
 	CodeBusy                    errcode.Code = "auth_busy"
 	CodeMailBusy                errcode.Code = "mail_busy" // too many mails wait to be sent already
+	CodeMailOff                 errcode.Code = "mail_off"  // the app sends no mail now
 	CodeAccountsUnavailable     errcode.Code = "accounts_unavailable"
 	CodeMixedCredentials        errcode.Code = "auth_mixed_credentials" //nolint:gosec // G101: an error code, not a credential
 	CodeBadBody                 errcode.Code = "bad_body"               // not one JSON value: unreadable, malformed or trailing data
@@ -127,6 +128,7 @@ var codeTable = [...]codeRow{
 	{CodeHeldLimit, "Wait for an open request or stream to end, then retry.", http.StatusTooManyRequests, false},
 	{CodeBusy, "The server is busy. Try again shortly.", http.StatusServiceUnavailable, true},
 	{CodeMailBusy, "Too many mails wait to be sent. Try again in a few minutes.", http.StatusServiceUnavailable, false},
+	{CodeMailOff, "This app sends no mail now. Hand over the link yourself.", http.StatusConflict, false},
 	{CodeAccountsUnavailable, "The service is unavailable. Try again shortly.", http.StatusServiceUnavailable, true},
 	{CodeMixedCredentials, "Send one credential, a session cookie or an API key, not both.", http.StatusBadRequest, false},
 	{CodeBadBody, "The request body is not valid JSON.", http.StatusBadRequest, false},

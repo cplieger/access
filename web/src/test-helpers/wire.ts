@@ -36,6 +36,7 @@ import {
 } from "../wire.js";
 import type { Validator } from "../wire.js";
 import {
+  INVITE_DELIVERIES,
   object,
   req,
   opt,
@@ -299,6 +300,7 @@ const parseInviteRequest: Validator<InviteRequest> = object({
   username: req(str),
   rights: req(stringList),
   hours: opt(int),
+  deliver: opt((v) => INVITE_DELIVERIES.find((d) => d === v)),
 });
 
 // Keyed by the Go type name the fixtures use; wire.node.test.ts pins the keys against index.json

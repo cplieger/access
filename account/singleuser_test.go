@@ -287,7 +287,7 @@ func rowCreatingAccounts(t *testing.T, ap appPolicy) {
 			return err
 		}},
 		{name: "invite", run: func() error {
-			_, err := w.svc.CreateInvite(t.Context(), w.ownerP, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
+			_, err := w.svc.CreateInvite(t.Context(), w.ownerP, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0, account.DeliverLink)
 			return err
 		}},
 		{name: "accept_a_stored_invite", run: func() error {

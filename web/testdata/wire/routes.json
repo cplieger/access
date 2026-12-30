@@ -11998,7 +11998,7 @@
     "class": "recent_or_key_right",
     "right": "users",
     "resend": "creates_revocable",
-    "doc": "Creates an invite for a named account and answers its token once.",
+    "doc": "Creates an invite for a named account and answers its token once, or sends it to the address by mail.",
     "params": [],
     "markers": [],
     "codes": [
@@ -12070,6 +12070,27 @@
           "single_owner"
         ],
         "open": true
+      },
+      {
+        "code": "rate_limited",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "mail_busy",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "mail_off",
+        "reasons": [
+          ""
+        ],
+        "open": false
       },
       {
         "code": "accounts_unavailable",
@@ -12528,6 +12549,170 @@
     "request_headers": [],
     "response_headers": [],
     "status": 204,
+    "array": false,
+    "person_only": false,
+    "plain_http": false,
+    "full_sign_in": false,
+    "trusts_device": false,
+    "passive": false,
+    "well_known": false
+  },
+  {
+    "request": null,
+    "response": "TokenResponse",
+    "query": null,
+    "name": "authAdminInviteSend",
+    "method": "POST",
+    "path": "{prefix}/invites/{id}/send",
+    "kind": "json",
+    "class": "recent_or_key_right",
+    "right": "users",
+    "resend": "converging",
+    "doc": "Sends a live invite to its address by mail: a new one takes its place, and the link from before ends.",
+    "params": [
+      {
+        "name": "id",
+        "type": "invite_id"
+      }
+    ],
+    "markers": [],
+    "codes": [
+      {
+        "code": "auth_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_session_expired",
+        "reasons": [
+          "",
+          "old_cookie",
+          "session_gone"
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_invalid_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_key_invalid",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_recent_auth_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "person_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_right_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_https_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_forbidden",
+        "reasons": [
+          "key_not_current",
+          "key_retiring",
+          "not_owner",
+          "right_not_held",
+          "single_owner"
+        ],
+        "open": true
+      },
+      {
+        "code": "rate_limited",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "mail_busy",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "mail_off",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "accounts_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_username_taken",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_cross_origin",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "not_found",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "method_not_allowed",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      }
+    ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
