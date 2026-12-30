@@ -245,6 +245,16 @@ func (j *journal) username(ctx context.Context, tx Tx, userID int64) (string, er
 	return name, nil
 }
 
+// lastNamed keeps the name u was read with for the run's entries, should
+// somebody have deleted u since.
+func (j *journal) lastNamed(ctx context.Context, tx Tx, u *access.User) error {
+	name, err := j.username(ctx, tx, u.ID)
+	if err == nil && name == "" {
+		j.names[u.ID] = u.Username
+	}
+	return err
+}
+
 // trimLog removes, from each class entries were just appended to, its
 // oldest entries beyond the class's cap. Limit is what the class gained:
 // New's drain left every class at or under its cap, so that is the most a

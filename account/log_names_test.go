@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -106,4 +107,40 @@ func TestAnExpiredRegistrationKeepsItsName(t *testing.T) {
 		t.Fatalf("SweepRegistrations = %d, want 1", n)
 	}
 	requireLogRows(t, logOf(t, p.mem), logRow{account.EventRegistrationExpired, "waiting@home", "", ""})
+}
+
+// An app's own work may end after its person was deleted: its entry still says
+// who that was, by the name the request came with.
+func TestAnAppsEntryNamesAnActorDeletedSince(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, options{})
+	alice := mustUser(t, f.mem, "alice@home", userRights)
+	p := f.sessionPrincipal(t, alice, time.Now())
+	if err := accesstest.Direct(f.mem).DeleteUser(t.Context(), alice.ID); err != nil {
+		t.Fatalf("DeleteUser: %v", err)
+	}
+	e, err := appendApp(t.Context(), f.svc, f.mem, account.AppEntry{Kind: "app.x", Actor: account.As(p)})
+	if err != nil {
+		t.Fatalf("AppendLog = %v", err)
+	}
+	if e.ActorUsername != "alice@home" || e.Event.Actor.UserID != alice.ID {
+		t.Errorf("the entry is by %q, user %d; want alice@home, user %d", e.ActorUsername, e.Event.Actor.UserID, alice.ID)
+	}
+}
+
+// A rename since the request came counts: the entry has the name of its time.
+func TestAnAppsEntryNamesAnActorRenamedSince(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, options{})
+	alice := mustUser(t, f.mem, "alice@home", userRights)
+	p := f.sessionPrincipal(t, alice, time.Now())
+	renamed := storedUser(t, f.mem, alice.ID)
+	renamed.Username = "alice@work"
+	if err := f.mem.UpdateUser(t.Context(), renamed); err != nil {
+		t.Fatalf("UpdateUser: %v", err)
+	}
+	e, err := appendApp(t.Context(), f.svc, f.mem, account.AppEntry{Kind: "app.x", Actor: account.As(p)})
+	if err != nil || e.ActorUsername != "alice@work" {
+		t.Errorf("AppendLog = %q, %v; want alice@work", e.ActorUsername, err)
+	}
 }

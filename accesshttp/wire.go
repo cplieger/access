@@ -841,8 +841,8 @@ type LogEntryView struct {
 	PreviousSSOMode account.SSOModeName `json:"previous_sso_mode,omitempty"`
 	SessionIDs      []string            `json:"session_ids,omitempty"`
 	Actor           LogActorView        `json:"actor"`
-	// Username is what the user was called when the change was made, absent for
-	// an entry about nobody. FormerName is, at user_renamed, the name until then.
+	// Username is what the user was called at At, absent for an entry about
+	// nobody. FormerName is, at user_renamed, the name until then.
 	Username   string `json:"username,omitempty"`
 	FormerName string `json:"former_name,omitempty"`
 	Seq        Number `json:"seq"`
