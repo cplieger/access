@@ -114,6 +114,7 @@ table.Adapters = []httpwire.AdapterUse{{Adapter: routes, Mount: mounted, Skip: s
 | `Admit`, `AdmitCodes`, `SignInPath`, `Pages` | _(unset)_ | As in [`accesshttp.Config`](configuration.md#http-handlers) |
 
 - **Paths and names are the same in every app.** The routes lie below the prefix and `/auth`, single sign-on's below `/auth/oidc`, and the two `.well-known` routes at the root. A row is named `auth`, then the words of its path, such as `auth.login.password` for `/auth/login/password`. A row that deletes ends in `delete`, and one that answers 201 in `create`.
+- **Register `accesswire.LogOrder` with `wiregen.StringEnum`** in your generator, so that your document names the two orders of the security log. The generator refuses to run without it.
 - **`Admits: true` says that access decides who may call these rows.** Your guard is not asked. access reads the credential once, and the handler acts for the person it found, never for another one.
 - **A page made for one account never acts for another.** Once access knows whose session a request carries, it compares `Account-Expect` with it, and answers 409 `account_mismatch` where they differ. A sign-out is compared too. A sign-in, a first setup and an accepted invite are not, since the person proves who they are in that request.
 - **`Account-Hint` names the person** whose session a request carries, also on a refusal, the new person after a sign-in, and nobody after a sign-out. An answer to a request with no live session has none.

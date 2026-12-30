@@ -2,8 +2,8 @@ github.com/cplieger/access v1.0.0-dev.77 h1:hgcY73Fs/UTeZCHErLsMrcyjALwXKpTkG3Fp
 github.com/cplieger/access v1.0.0-dev.77/go.mod h1:0sT0Ub42ExbcLpbovB7J/jDJ93KDY8u0HwIcyGCqKrQ=
 github.com/cplieger/go/core v1.0.0-dev.4 h1:bSLaeljRZmOgeYPta8bbSnHhf7yT5mnARlAHPYlVjwo=
 github.com/cplieger/go/core v1.0.0-dev.4/go.mod h1:FnD53nYilmQUwmG0mqWiQi0Fbo7jGRWtFO6noBApFlQ=
-github.com/cplieger/go/sqlitestore v1.0.0-dev.14 h1:Pzcyka5rswpt65dffCLFSFK01+qz/UtorXITYf47QIY=
-github.com/cplieger/go/sqlitestore v1.0.0-dev.14/go.mod h1:/nklmPxTxwS9rG1Q2FEgNsAQCTHh1Okg4crDHsYpuu8=
+github.com/cplieger/go/sqlitestore v1.0.0-dev.23 h1:sB2w5KeDvwTjzhYs677oneEQzBjUVU3vROeDn6e6SXM=
+github.com/cplieger/go/sqlitestore v1.0.0-dev.23/go.mod h1:/nklmPxTxwS9rG1Q2FEgNsAQCTHh1Okg4crDHsYpuu8=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
 github.com/google/pprof v0.0.0-20261016150608-1facf8f91b50 h1:PlNWJRxu5APSV0pWqfIsZ0qt9OOGHSWfZQ4zvx+WgWs=

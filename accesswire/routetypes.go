@@ -5,6 +5,7 @@ import (
 
 	"github.com/cplieger/access/accesshttp"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/httpwire"
 )
 
 // The types below describe the paths, queries and headers of access's routes
@@ -36,10 +37,15 @@ type eventKind string
 
 func (eventKind) Bytes() (lo, hi int) { return 1, 128 }
 
-// logOrder is an order of the security log, "-seq" or "seq".
-type logOrder string
+// LogOrder is an order of the security log: "-seq", the newest first, or "seq".
+// An app registers it with wiregen.StringEnum, so that its document names both.
+type LogOrder string
 
-func (logOrder) Bytes() (lo, hi int) { return 3, 4 }
+// Bytes is how long an order is.
+func (LogOrder) Bytes() (lo, hi int) { return 3, 4 }
+
+// Values are both orders.
+func (LogOrder) Values() []string { return httpwire.Orders("-seq") }
 
 type eventKinds []eventKind
 
@@ -72,14 +78,14 @@ type (
 	}
 	activityQuery struct {
 		Kind    eventKinds        `json:"kind,omitempty"`
-		Sort    logOrder          `json:"sort,omitempty"`
+		Sort    LogOrder          `json:"sort,omitempty"`
 		SeqFrom accesshttp.Number `json:"seq_from,omitempty"`
 		SeqTo   accesshttp.Number `json:"seq_to,omitempty"`
 		Limit   pageLimit         `json:"limit,omitempty"`
 	}
 	securityLogQuery struct {
 		Kind     eventKinds        `json:"kind,omitempty"`
-		Sort     logOrder          `json:"sort,omitempty"`
+		Sort     LogOrder          `json:"sort,omitempty"`
 		User     accesshttp.Number `json:"user,omitempty"`
 		Actor    accesshttp.Number `json:"actor,omitempty"`
 		ActorKey accesshttp.Number `json:"actor_key,omitempty"`
