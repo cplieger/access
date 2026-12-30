@@ -284,6 +284,41 @@ func TestBackFromAnUpdateOfTheAccountsEndsSignIns(t *testing.T) {
 	}
 }
 
+// TestBackFromAResetBringsTheAccounts: an owner who has emptied the accounts by
+// mistake goes back to them, with what the app keeps for each user.
+func TestBackFromAResetBringsTheAccounts(t *testing.T) {
+	s, cfg := withNotes(t)
+	ctx := t.Context()
+	alice := person(t, s, "alice", nil, true)
+	note(t, s, alice.ID)
+	_, p := db(t, s)
+	check(t, p.set.Close(ctx))
+	check(t, sqlitestore.Reset(ctx, cfg, "app"))
+	empty := open(t, cfg, sqlitestore.Open)
+	if n, err := accesstest.Direct(empty).UserCount(ctx); err != nil || n != 0 {
+		t.Fatalf("users after the reset = (%d, %v), want none", n, err)
+	}
+	_, p = db(t, empty)
+	check(t, p.set.Close(ctx))
+
+	check(t, sqlitestore.Back(ctx, cfg, ""))
+	back := open(t, cfg, sqlitestore.Open)
+	d := accesstest.Direct(back)
+	if u, found, err := d.UserByID(ctx, alice.ID); err != nil || !found || !u.Enabled || !u.Owner || u.PasswordHash.IsZero() {
+		t.Errorf("alice after going back = (%+v, %t, %v), want her as before the reset", u, found, err)
+	}
+	if n := notesOf(t, back, alice.ID); n != 1 {
+		t.Errorf("notes of alice = %d, want the one from before", n)
+	}
+	if rows, err := d.SessionsByUserID(ctx, alice.ID); err != nil || len(rows) != 0 {
+		t.Errorf("sessions = (%d, %v), want none", len(rows), err)
+	}
+	last, err := d.ListLog(ctx, account.LogRange{Limit: 1, Descending: true})
+	if err != nil || len(last) != 1 || last[0].Event.Kind != account.EventAccountsRestored {
+		t.Errorf("the newest entry = (%+v, %v), want the one of the older accounts", last, err)
+	}
+}
+
 const notesTable = "create table notes(id integer primary key, user_id integer not null references access_users(id) on delete cascade, text text not null) strict"
 
 // withNotes is a store beside a table of the app whose rows belong to a user.
