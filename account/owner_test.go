@@ -252,11 +252,6 @@ func TestDecidedByTheRulesOfTheWrite(t *testing.T) {
 	}
 }
 
-// refusedAs reports whether an error is want.
-func refusedAs(want error) func(error) bool {
-	return func(err error) bool { return errors.Is(err, want) }
-}
-
 // TestSetOwner: SetOwner under OpSetOwner for an owner
 // principal or OutOfBand; an owner needs an enabled admin holding the
 // break-glass path, a passkey not counting; the last enabled owner stays
