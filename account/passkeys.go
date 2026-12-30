@@ -169,7 +169,7 @@ func (s *Service) PasskeyRegisterBegin(ctx context.Context, c Client, p access.P
 		return PendingCeremony{}, modeErr
 	}
 	if u, err = read(ctx, s, func(tx Tx) (*access.User, error) {
-		if ownErr := requireOwnMethods(ctx, tx, &r.Rules, u); ownErr != nil {
+		if ownErr := requireOwnMethods(ctx, tx, u); ownErr != nil {
 			return nil, ownErr
 		}
 		return passkeyHolderIn(ctx, tx, r.Rules, set.ID, u, nil)
@@ -289,7 +289,7 @@ func (s *Service) addAuthorityIn(ctx context.Context, tx Tx, r opRules, p access
 	if modeErr := requireLocal(ctx, tx, u, ErrSSOOnly); modeErr != nil {
 		return nil, modeErr
 	}
-	if ownErr := requireOwnMethods(ctx, tx, &r.Rules, u); ownErr != nil {
+	if ownErr := requireOwnMethods(ctx, tx, u); ownErr != nil {
 		return nil, ownErr
 	}
 	heldNow, err := s.secondFactorHeld(ctx, tx, r, u)

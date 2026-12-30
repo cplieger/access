@@ -17,7 +17,8 @@ import (
 // actor has not (right_not_held): the actor sees the password first. A user whose
 // password the stored mode keeps dormant is ErrSSOOnly, a linked one
 // ErrSSOLinked. Any other linked user may get one: it turns an account that is
-// managed at the provider into one with a local sign-in beside the link.
+// managed at the provider into one with a local sign-in beside the link, which
+// goes on working once the provider switches its person off.
 //
 // It works only while p's user could still give it: who may help whom is asked
 // again when it is typed and when the new credential is written

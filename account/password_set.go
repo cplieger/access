@@ -32,7 +32,7 @@ func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal,
 	if r.passwordRests(u) {
 		return PasswordSet{}, ErrPasswordOwnerOnly
 	}
-	if ownErr := s.view(ctx, func(tx Tx) error { return requireOwnMethods(ctx, tx, &r.Rules, u) }); ownErr != nil {
+	if ownErr := s.view(ctx, func(tx Tx) error { return requireOwnMethods(ctx, tx, u) }); ownErr != nil {
 		return PasswordSet{}, ownErr
 	}
 	held := !u.PasswordHash.IsZero()
@@ -79,7 +79,7 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 		case !u.PasswordHash.IsZero():
 			return refuse(ErrCurrentPasswordRequired)
 		}
-		if ownErr := requireOwnMethods(ctx, tx, &r.Rules, u); ownErr != nil {
+		if ownErr := requireOwnMethods(ctx, tx, u); ownErr != nil {
 			return ownErr
 		}
 		u.PasswordHash = hash

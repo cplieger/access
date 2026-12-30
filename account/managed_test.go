@@ -125,15 +125,18 @@ func TestATemporaryPasswordUnderTheMode(t *testing.T) {
 	}
 }
 
-// TestNobodyIsManagedWithoutAProvider: an app that has taken single sign-on out
-// lets the people it left make a sign-in of their own.
-func TestNobodyIsManagedWithoutAProvider(t *testing.T) {
+// TestManagedStaysManagedWithoutTheProvider: an app that takes single sign-on out
+// opens no account by it.
+func TestManagedStaysManagedWithoutTheProvider(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, account.Rules{}, pwOptions{})
 	mustOwner(t, f.mem, "root@home")
 	kim := passwordUser(t, f.mem, nil, "kim@home", "")
 	linkIdentity(t, f.mem, kim, access.OIDCIdentity{Issuer: "https://gone.example", Subject: "kim"})
-	if _, err := f.svc.SetPassword(t.Context(), localClient, f.sessionPrincipal(t, kim, time.Now()), access.Secret{}, access.NewSecret(goodPassword)); err != nil {
-		t.Errorf("kim's first password in an app without a provider = %v", err)
+	if _, err := f.svc.SetPassword(t.Context(), localClient, f.sessionPrincipal(t, kim, time.Now()), access.Secret{}, access.NewSecret(goodPassword)); !errors.Is(err, account.ErrSSOOnly) {
+		t.Errorf("kim's first password in an app without a provider = %v, want ErrSSOOnly", err)
+	}
+	if impact, err := f.svc.UsableMethods(t.Context(), f.mem, kim.ID, f.next(account.Rules{})); err != nil || access.CanDisableMethod("", impact) {
+		t.Errorf("kim's ways in = %+v, %v; want none, so that a save that takes the provider out counts her", impact, err)
 	}
 }

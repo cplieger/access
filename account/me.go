@@ -44,7 +44,7 @@ func (s *Service) meIn(ctx context.Context, tx Tx, r opRules, c Client, u *acces
 	if err != nil {
 		return Me{}, err
 	}
-	managed, err := managedIn(ctx, tx, &r.Rules, u)
+	managed, err := managedIn(ctx, tx, u)
 	if err != nil {
 		return Me{}, err
 	}
