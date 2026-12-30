@@ -60,6 +60,7 @@ var specCodes = []struct {
 	{"auth_token_invalid", "The link is not valid or has expired.", 401},
 	{"auth_last_method", "The last sign-in method cannot be removed.", 409},
 	{"auth_identity_taken", "That identity is linked to another account.", 409},
+	{"auth_tree_changed", "Somebody joined since you looked. Look again before you delete.", 409},
 	{"auth_already_linked", "An identity is already linked. Unlink it first.", 409},
 	{"auth_cross_origin", "Cross-origin requests are refused.", 403},
 	{"auth_duplicate_credential", "That passkey is already registered.", 409},

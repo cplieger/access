@@ -147,14 +147,12 @@ func (ua *userAdmin) reaches(ctx context.Context, tx Tx, tok *access.OneTimeToke
 	return nil
 }
 
-// withdrawInvites deletes, inside tx, every live invite no key issued and
-// returns one EventInviteRevoked by actor for each. A change that disables or
-// deletes an account that managed users, or takes that from it, runs it, and
-// so does each that may take the account back from another holder
-// (endInvitesIn). An invite does not name the account that issued it, so
-// another manager's go too. It deletes by hash, since a store may
-// hold an invite from before tokens had an ID.
-func (s *Service) withdrawInvites(ctx context.Context, tx Tx, actor EventActor) ([]Event, error) {
+// withdrawInvites deletes, inside tx, every live invite userID or one of their
+// keys issued and returns one EventInviteRevoked by actor for each. A change that disables or deletes an account, or
+// takes from it that it manages users, runs it, and so does each that may take
+// the account back from another holder (endInvitesIn). It deletes by hash, since
+// a store may hold an invite from before tokens had an ID.
+func (s *Service) withdrawInvites(ctx context.Context, tx Tx, userID int64, actor EventActor) ([]Event, error) {
 	now := s.now()
 	invites, err := tx.LiveOneTimeTokens(ctx, []access.TokenPurpose{access.PurposeInvite}, now)
 	if err != nil {
@@ -162,7 +160,7 @@ func (s *Service) withdrawInvites(ctx context.Context, tx Tx, actor EventActor) 
 	}
 	var withdrawn []Event
 	for i := range invites {
-		if invites[i].IssuedByKey != 0 {
+		if invites[i].IssuedByUser != userID {
 			continue
 		}
 		if _, _, err := tx.ConsumeOneTimeToken(ctx, invites[i].Hash, now); err != nil {
@@ -173,14 +171,10 @@ func (s *Service) withdrawInvites(ctx context.Context, tx Tx, actor EventActor) 
 	return withdrawn, nil
 }
 
-// endInvitesIn is withdrawInvites, journalled, when u manages users: for an
-// admin's or the host's end of every session of u, and the deletion of u's
-// keys at a new credential.
-func (s *Service) endInvitesIn(ctx context.Context, tx Tx, j *journal, u *access.User, actor EventActor) error {
-	if !s.manages(u) {
-		return nil
-	}
-	withdrawn, err := s.withdrawInvites(ctx, tx, actor)
+// endInvitesIn is withdrawInvites, journalled: for an admin's or the host's end
+// of every session of userID, and the deletion of its keys at a new credential.
+func (s *Service) endInvitesIn(ctx context.Context, tx Tx, j *journal, userID int64, actor EventActor) error {
+	withdrawn, err := s.withdrawInvites(ctx, tx, userID, actor)
 	j.add(withdrawn...)
 	return err
 }
@@ -205,7 +199,7 @@ func nameFreeIn(ctx context.Context, tx Tx, name string) error {
 // breach lookup run before the hash; a refusal or a backend error leaves the
 // invite usable. One Update consumes it and creates the user and session; a
 // key-issued invite's refused issuer deletes it and answers
-// access.ErrTokenInvalid, an accepted one appends a record.
+// access.ErrTokenInvalid.
 func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptInvite) (LoginResult, error) {
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
@@ -328,11 +322,10 @@ func (acc *accepted) announce(j *journal, u *access.User, sess *access.Session) 
 // acceptIn is the acceptance's part of the Update, before its session:
 // consume the invite stored under hash, ask the Policy (OpCreateUser,
 // ViaInvite) for the role it holds, re-check a key-issued one's issuer,
-// create the user with the invite's name and role, and append a key-issued
-// invite's attribution. A Policy refusal writes nothing, and a name a user
-// took since liveInvite is access.ErrTokenInvalid; an invite the store found
-// expired or absent, or a refused issuer, sets acc.spent and commits the
-// consumption alone.
+// create the user with the invite's name and role, made by its issuer. A Policy
+// refusal writes nothing, and a name a user took since liveInvite is
+// access.ErrTokenInvalid; an invite the store found expired or absent, or an
+// issuer refused, gone or disabled, sets acc.spent and commits the consumption alone.
 func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *accepted) error {
 	tok, found, err := tx.ConsumeOneTimeToken(ctx, hash, s.now())
 	switch {
@@ -355,17 +348,19 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 			return err
 		}
 	}
-	acc.user.Username, acc.user.Rights = tok.Username, tok.Rights
+	giver, found, err := tx.UserByID(ctx, tok.IssuedByUser)
+	if err != nil || !found || !giver.Enabled {
+		acc.spent = err == nil
+		return err
+	}
+	acc.user.Username, acc.user.Rights, acc.user.MadeBy = tok.Username, tok.Rights, wayOf(giver, acc.issuer)
 	if createErr := refusedBy(tx.CreateUser(ctx, &acc.user), ErrUsernameTaken); createErr != nil {
 		if _, taken := errors.AsType[*refusal](createErr); taken {
 			return refuse(access.ErrTokenInvalid)
 		}
 		return createErr
 	}
-	if acc.issuer == nil {
-		return nil
-	}
-	return s.attribute(ctx, tx, acc.user.ID, access.AttributionInviteAccepted, acc.issuer)
+	return nil
 }
 
 // tokenIssuer re-checks the issuer keyID of a key-issued token inside the

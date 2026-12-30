@@ -412,20 +412,27 @@ func (s *Service) RevokeAnyAPIKey(ctx context.Context, a Actor, id int64) error 
 				return keyErr
 			}
 		}
-		if polErr := s.authorize(ctx, Decision{Op: OpManageAllKeys, Actor: actor}); polErr != nil {
-			return refuse(polErr)
-		}
-		holder, err := keyHolderIn(ctx, tx, actor, id)
-		if err != nil {
-			return err
-		}
-		revoked, err := revokeSubtree(ctx, tx, holder, id)
-		if err != nil {
-			return err
-		}
-		s.addKeysRevoked(j, holder, revoked, eventActor(a))
-		return nil
+		_, err := s.revokeAnyIn(ctx, tx, j, actor, eventActor(a), id)
+		return err
 	})
+}
+
+// revokeAnyIn is RevokeAnyAPIKey of key id for actor, whose authority the
+// caller's Update has read, and answers the keys it deleted.
+func (s *Service) revokeAnyIn(ctx context.Context, tx Tx, j *journal, actor Actor, named EventActor, id int64) ([]int64, error) {
+	if polErr := s.authorize(ctx, Decision{Op: OpManageAllKeys, Actor: actor}); polErr != nil {
+		return nil, refuse(polErr)
+	}
+	holder, err := keyHolderIn(ctx, tx, actor, id)
+	if err != nil {
+		return nil, err
+	}
+	revoked, err := revokeSubtree(ctx, tx, holder, id)
+	if err != nil {
+		return nil, err
+	}
+	s.addKeysRevoked(j, holder, revoked, named)
+	return revoked, nil
 }
 
 // keyHolderIn is the user holding key id, read from tx: the keys of somebody

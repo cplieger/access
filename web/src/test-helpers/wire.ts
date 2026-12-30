@@ -28,6 +28,7 @@ import {
   parseTokenView,
   parseRight,
   parseTemporaryPasswordResponse,
+  parseDeletedResponse,
   parseUserView,
   parseWebAuthnSignals,
 } from "../wire.js";
@@ -55,6 +56,7 @@ import type {
   KeyRightsRequest,
   NewKeyRequest,
   NewUserRequest,
+  DeleteRequest,
   OwnerRequest,
   TemporaryPasswordRequest,
   PasswordChangeRequest,
@@ -143,6 +145,16 @@ const parseUserUpdateRequest: Validator<UserUpdateRequest> = object({
   rights: opt(stringList),
   enabled: opt(bool),
   username: opt(str),
+});
+
+const numberList: Validator<readonly number[]> = (v) =>
+  Array.isArray(v) && v.every((n) => Number.isSafeInteger(n) && (n as number) > 0)
+    ? [...(v as number[])]
+    : undefined;
+const parseDeleteRequest: Validator<DeleteRequest> = object({
+  users: opt(numberList),
+  keys: opt(numberList),
+  whole: opt(bool),
 });
 
 const parseTokenRequest: Validator<TokenRequest> = object({ token: req(str) });
@@ -287,6 +299,8 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   NewKeyRequest: parseNewKeyRequest,
   NewUserRequest: parseNewUserRequest,
   OIDCStartResponse: parseOIDCStartResponse,
+  DeleteRequest: parseDeleteRequest,
+  DeletedResponse: parseDeletedResponse,
   OwnerRequest: parseOwnerRequest,
   TemporaryPasswordRequest: parseTemporaryPasswordRequest,
   PendingAttemptRequest: parsePendingAttemptRequest,

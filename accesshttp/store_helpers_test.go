@@ -89,11 +89,6 @@ func (s *countingStore) CreateAPIKey(ctx context.Context, a1 *access.Key) error 
 	return s.next.CreateAPIKey(ctx, a1)
 }
 
-func (s *countingStore) CreateKeyAttribution(ctx context.Context, a1 *access.KeyAttribution) error {
-	s.count(ctx, "CreateKeyAttribution")
-	return s.next.CreateKeyAttribution(ctx, a1)
-}
-
 func (s *countingStore) CreateOneTimeToken(ctx context.Context, a1 access.OneTimeToken) error {
 	s.count(ctx, "CreateOneTimeToken")
 	return s.next.CreateOneTimeToken(ctx, a1)
@@ -207,11 +202,6 @@ func (s *countingStore) APIKeyByID(ctx context.Context, a1 int64) (*access.Key, 
 func (s *countingStore) ListAPIKeysByUserID(ctx context.Context, a1 int64) ([]access.Key, error) {
 	s.count(ctx, "ListAPIKeysByUserID")
 	return s.next.ListAPIKeysByUserID(ctx, a1)
-}
-
-func (s *countingStore) ListKeyAttributions(ctx context.Context) ([]access.KeyAttribution, error) {
-	s.count(ctx, "ListKeyAttributions")
-	return s.next.ListKeyAttributions(ctx)
 }
 
 func (s *countingStore) ListTOTP(ctx context.Context, a1 int64, a2 int) ([]access.TOTP, error) {

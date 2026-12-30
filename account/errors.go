@@ -29,8 +29,13 @@ var (
 	// principal, and RequireKeyRight or RequireRecentOrKeyRight refusing a
 	// custom verifier's or a bypass principal.
 	ErrSessionRequired = errors.New("account: a signed-in session is required")
-	// ErrNoChange is an UpdateUser with no field set.
+	// ErrNoChange is an UpdateUser with no field set, or a DeleteUsers of
+	// nobody.
 	ErrNoChange = errors.New("account: no change requested")
+	// ErrTreeChanged is a DeleteUsers of a whole tree while somebody stands
+	// below it whom the call does not list. Nothing is deleted: read the users
+	// again and ask again.
+	ErrTreeChanged = errors.New("account: somebody joined below what is to be deleted")
 	// ErrCurrentPasswordRequired is a SetPassword with a zero current for a
 	// user who holds a password, or a RemovePassword with a zero current.
 	ErrCurrentPasswordRequired = errors.New("account: the current password is required")
@@ -192,6 +197,7 @@ const (
 	ReasonOwnerTarget          = "owner_target"            // a principal that is no owner acting on an owner
 	ReasonOwnerRights          = "owner_rights"            // a change of an owner's rights
 	ReasonLastOwner            = "last_owner"              // a change that leaves no enabled owner
+	ReasonOwnerAlone           = "owner_alone"             // an owner deleted together with others
 	ReasonOwnerNeedsBreakGlass = "owner_needs_break_glass" // an owner must be enabled and hold the break-glass path (BreakGlass)
 	// ReasonRegistrationEnabled is SSOOnly refused while Rules.Registration
 	// is on: under it, people join only through the identity provider.
@@ -223,6 +229,7 @@ func PolicyReasons() []string {
 		ReasonOwnerTarget,
 		ReasonOwnerRights,
 		ReasonLastOwner,
+		ReasonOwnerAlone,
 		ReasonOwnerNeedsBreakGlass,
 		ReasonRegistrationEnabled,
 	}

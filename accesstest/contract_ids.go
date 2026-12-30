@@ -48,7 +48,6 @@ func (c *contract) idsAndLineage(t *testing.T) {
 		})
 	})
 	t.Run("lineage", c.lineage)
-	t.Run("attributions", c.attributions)
 }
 
 func (c *contract) idsDistinct(t *testing.T) {
@@ -60,12 +59,11 @@ func (c *contract) idsDistinct(t *testing.T) {
 		clear(ids)
 		for i := range n {
 			u, k, p := newUser(fmt.Sprintf("bulk-%d", i)), newKey(holder.ID), newPasskey(holder.ID)
-			a := &access.KeyAttribution{At: epoch, Action: access.AttributionCreated, KeyLineage: []int64{1}, UserID: holder.ID}
-			if err := errors.Join(tx.CreateUser(ctx, u), tx.CreateAPIKey(ctx, k), tx.CreatePasskey(ctx, p), tx.CreateKeyAttribution(ctx, a)); err != nil {
+			if err := errors.Join(tx.CreateUser(ctx, u), tx.CreateAPIKey(ctx, k), tx.CreatePasskey(ctx, p)); err != nil {
 				return err
 			}
 			ids["user"], ids["key"] = append(ids["user"], u.ID), append(ids["key"], k.ID)
-			ids["passkey"], ids["attribution"] = append(ids["passkey"], p.ID), append(ids["attribution"], a.ID)
+			ids["passkey"] = append(ids["passkey"], p.ID)
 		}
 		return nil
 	})
@@ -156,78 +154,6 @@ func (c *contract) lineage(t *testing.T) {
 			if k := &list[i]; !slices.Equal(k.LineageIDs, want[k.ID]) {
 				t.Errorf("%s key %d LineageIDs = %v, want %v", name, k.ID, k.LineageIDs, want[k.ID])
 			}
-		}
-	}
-}
-
-func (c *contract) attributions(t *testing.T) {
-	s, ctx := c.store(t), t.Context()
-	u1, u2 := mustUser(t, s, "first"), mustUser(t, s, "second")
-	k1, k2, k3 := newKey(u1.ID), newKey(u1.ID), newKey(u2.ID)
-	for _, k := range []*access.Key{k1, k2, k3} {
-		mustKey(t, s, k)
-	}
-	appendOne := func(u *access.User, k *access.Key, action access.AttributionAction, i int) access.KeyAttribution {
-		a := &access.KeyAttribution{At: epoch.Add(time.Duration(i) * time.Minute), Action: action, KeyLineage: k.LineageIDs, UserID: u.ID}
-		if err := s.CreateKeyAttribution(ctx, a); err != nil {
-			t.Fatalf("CreateKeyAttribution: %v", err)
-		}
-		return *a.Clone()
-	}
-	written := []access.KeyAttribution{
-		appendOne(u1, k1, access.AttributionCreated, 1),
-		appendOne(u1, k2, access.AttributionDisabled, 2),
-		appendOne(u2, k3, access.AttributionInviteAccepted, 3),
-	}
-	expectList(t, s, "after three appends", written)
-	if err := s.DeleteAPIKey(ctx, access.KeyRef{ID: k1.ID, UserID: u1.ID}); err != nil {
-		t.Fatalf("DeleteAPIKey: %v", err)
-	}
-	for _, u := range []*access.User{u1, u2} {
-		if _, err := s.DeleteUserAPIKeys(ctx, u.ID); err != nil {
-			t.Fatalf("DeleteUserAPIKeys: %v", err)
-		}
-		u.Enabled = false
-		if err := s.UpdateUser(ctx, u); err != nil {
-			t.Fatalf("UpdateUser: %v", err)
-		}
-	}
-	expectList(t, s, "after deleting every named key and disabling both users", written)
-	if err := s.DeleteUser(ctx, u2.ID); err != nil {
-		t.Fatalf("DeleteUser: %v", err)
-	}
-	expectList(t, s, "after deleting the user holding the highest ID", written[:2])
-	next := appendOne(u1, k1, access.AttributionEnabled, 4)
-	if next.ID <= written[2].ID {
-		t.Errorf("the append after a delete got ID %d, want above %d", next.ID, written[2].ID)
-	}
-	written = append(written[:2:2], next)
-	if err := s.Update(ctx, func(tx account.Tx) error {
-		if err := tx.CreateKeyAttribution(ctx, &access.KeyAttribution{At: epoch, Action: access.AttributionCreated, KeyLineage: []int64{1}, UserID: u1.ID}); err != nil {
-			return err
-		}
-		return errContract
-	}); !errors.Is(err, errContract) {
-		t.Fatalf("Update = %v, want the callback's error", err)
-	}
-	expectList(t, s, "after a rolled-back append", written)
-}
-
-// expectList fails unless ListKeyAttributions returns exactly want, in
-// order, with ascending IDs.
-func expectList(t *testing.T, s DirectStore, when string, want []access.KeyAttribution) {
-	t.Helper()
-	got, err := s.ListKeyAttributions(t.Context())
-	if err != nil || len(got) != len(want) {
-		t.Fatalf("%s: ListKeyAttributions = (%d records, %v), want %d", when, len(got), err, len(want))
-	}
-	for i := range want {
-		g, w := got[i], want[i]
-		if g.ID != w.ID || g.UserID != w.UserID || g.Action != w.Action || !g.At.Equal(w.At) || !slices.Equal(g.KeyLineage, w.KeyLineage) {
-			t.Errorf("%s: record %d = %+v, want %+v", when, i, g, w)
-		}
-		if i > 0 && g.ID <= got[i-1].ID {
-			t.Errorf("%s: IDs %d then %d are not ascending", when, got[i-1].ID, g.ID)
 		}
 	}
 }
@@ -533,10 +459,6 @@ func recordCalls(tx account.Tx, sd *seeded) []namedCall {
 		}, "CreateOneTimeToken"},
 		{func(ctx context.Context) error { _, _, err := tx.OneTimeTokenByHash(ctx, sd.token.Hash); return err }, "OneTimeTokenByHash"},
 		{func(ctx context.Context) error { _, err := tx.LiveOneTimeTokens(ctx, purposes, epoch); return err }, "LiveOneTimeTokens"},
-		{func(ctx context.Context) error {
-			return tx.CreateKeyAttribution(ctx, &access.KeyAttribution{At: epoch, Action: access.AttributionCreated, KeyLineage: []int64{1}, UserID: sd.user.ID})
-		}, "CreateKeyAttribution"},
-		{func(ctx context.Context) error { _, err := tx.ListKeyAttributions(ctx); return err }, "ListKeyAttributions"},
 		{func(ctx context.Context) error {
 			return tx.PutAuthFailure(ctx, account.FailureCount{FailureRef: ref, Count: 1})
 		}, "PutAuthFailure"},

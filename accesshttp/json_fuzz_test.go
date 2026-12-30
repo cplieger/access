@@ -23,6 +23,9 @@ const fuzzCodeHeader = "X-Test-Code"
 // specBodyCap is the JSON body cap, the oracle maxBodyBytes must meet.
 const specBodyCap = 4 << 10
 
+// specDeletionCap is the cap of a body that lists a whole tree of users.
+const specDeletionCap = 64 << 10
+
 // proofBodyCap is the cap of a body that may carry a WebAuthn assertion, a
 // SecondFactorProof or a FactorRemovalRequest: access.MaxPasskeyResponseBytes.
 const proofBodyCap = 64 << 10
@@ -65,6 +68,9 @@ func newJSONFuzz(tb testing.TB) *jsonFuzz {
 			z.routes = append(z.routes, rt)
 			z.fixtures[rt.Name] = censusBody(tb, rt)
 			z.caps[rt.Name] = specBodyCap
+			if rt.Name == "authAdminUsersDelete" {
+				z.caps[rt.Name] = specDeletionCap
+			}
 			if rt.Request == reflect.TypeFor[SecondFactorProof]() || rt.Request == reflect.TypeFor[FactorRemovalRequest]() {
 				z.caps[rt.Name] = proofBodyCap
 			}
@@ -136,7 +142,7 @@ func withMember(obj, name string, value []byte) []byte {
 
 // FuzzAccesshttpJSON holds one property over every route decodeJSON reads:
 // any body either reaches the route's operation or is refused with
-// bad_body, invalid_body or, sent empty, unsupported_media_type, a body past its cap (4 KiB, or a proof's 64 KiB) is
+// bad_body, invalid_body or, sent empty, unsupported_media_type, a body past its cap (4 KiB, a proof's 64 KiB, a deletion's 64 KiB) is
 // refused with 413
 // body_too_large, and the route's own fixture with an unknown member
 // or trailing data is refused with 400, each before the operation runs and

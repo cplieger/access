@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
-	"strconv"
 	"testing"
 	"time"
 
@@ -119,11 +118,11 @@ func TestViewsWhole(t *testing.T) {
 		if !slices.Equal(childView.LineageIDs, numbers(want)) || childView.ParentKeyID != Number(parent.Key.ID) {
 			t.Errorf("the child's lineage_ids %v, parent %d; want %v and %d", childView.LineageIDs, childView.ParentKeyID, want, parent.Key.ID)
 		}
-		users := e.post(t, "authAdminUsers", "", root)
-		users.URL.RawQuery = "key=" + strconv.FormatInt(child.Key.ID, 10)
-		attributed := decoded[[]UserView](t, e, do(e.route(t, "authAdminUsers"), users), http.StatusOK)
-		if len(attributed) != 1 || !slices.Equal(attributed[0].KeyLineage, childView.LineageIDs) {
-			t.Errorf("users the child created %+v, want carol with key_lineage %v", attributed, childView.LineageIDs)
+		way := []MakerView{{User: Number(e.user(t, "root@home").ID)}, {Key: Number(parent.Key.ID)}, {Key: Number(child.Key.ID)}}
+		for _, u := range decoded[[]UserView](t, e, do(e.route(t, "authAdminUsers"), e.post(t, "authAdminUsers", "", root)), http.StatusOK) {
+			if carol := u.Username == "carol@home"; carol && !slices.Equal(u.MadeBy, way) || !carol && u.MadeBy != nil {
+				t.Errorf("%s has made_by %v, want carol alone to have %v", u.Username, u.MadeBy, way)
+			}
 		}
 	})
 }

@@ -82,7 +82,7 @@ func goldenAccount() AccountView {
 func goldenUser() UserView {
 	return UserView{
 		ID: 7, Username: "alice@example.com", DisplayName: "Alice", Rights: []RightView{{Name: "read", Counts: true}, {Name: "gone"}}, Self: true, Enabled: true, OIDCLinked: true, OIDCName: "alice@login.example.com", Owner: true,
-		CreatedAt: goldenTime, UpdatedAt: goldenLater, AddressConfirmed: true, KeyLineage: []Number{3, 5}, Methods: &UserMethodsView{
+		CreatedAt: goldenTime, UpdatedAt: goldenLater, AddressConfirmed: true, MadeBy: []MakerView{{User: 3}, {Key: 5}}, Methods: &UserMethodsView{
 			Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RightsFromProvider: true, TOTP: true, WaitingApproval: true,
 			TemporaryPassword: &TemporaryPasswordView{ExpiresAt: goldenLater},
 		},
@@ -159,6 +159,8 @@ func fixtures() []fixture {
 		{name: "UserUpdateRequest", request: true, value: UserUpdateRequest{Rights: &goldenRights, Enabled: &goldenTrue, Username: &goldenName}},
 		{name: "TemporaryPasswordRequest", value: TemporaryPasswordRequest{KeepKeys: true}},
 		{name: "TemporaryPasswordResponse", value: TemporaryPasswordResponse{TemporaryPassword: "ABCD-EFGH-JKMN-PQRS", ExpiresAt: goldenLater}},
+		{name: "DeleteRequest", request: true, value: DeleteRequest{Users: []Number{7, 9}, Keys: []Number{5}, Whole: true}},
+		{name: "DeletedResponse", value: DeletedResponse{Users: []Number{7, 9}, Keys: []Number{5}}},
 		{name: "OwnerRequest", request: true, value: OwnerRequest{Owner: true}},
 		{name: "PendingCreateRequest", request: true, value: PendingCreateRequest{Attempt: goldenAttempt, Username: "alice_2@home"}},
 		{name: "TokenRequest", request: true, value: TokenRequest{Token: "fixture-invite-token"}},
@@ -236,7 +238,7 @@ func fixtures() []fixture {
 		{name: "TokenResponse", value: TokenResponse{ExpiresAt: goldenLater, Token: "fixture-token"}},
 		{name: "TokenView", value: TokenView{
 			ID: "0123456789abcdef0123456789abcdef", CreatedAt: goldenTime, ExpiresAt: goldenLater, Purpose: access.PurposeInvite, Rights: userRights, Username: "carol@home",
-			IssuerLineage: []Number{3, 5}, IssuedByKey: 5,
+			IssuerLineage: []Number{3, 5}, IssuedByKey: 5, IssuedByUser: 3,
 		}},
 		{name: "PasskeyEndpointsResponse", value: PasskeyEndpointsResponse{
 			Enroll: "https://app.example.com/account/passkeys/new", Manage: "https://app.example.com/account/passkeys",
@@ -672,13 +674,13 @@ func errorEnvelopes(t *testing.T) map[string]errorEnvelope {
 	}
 	_, badBody := decodeBody[LoginRequest](t, "application/json", `{"username":"a","username":"b","password":"p"}`)
 	_, invalid := decodeBody[LoginRequest](t, "application/json", `{"username":7,"admin":true}`)
-	query := httptest.NewRequest(http.MethodGet, "/?key=1&key=2", http.NoBody)
-	_, badQuery := decodeQuery(spec("authAdminUsers"), query)
+	query := httptest.NewRequest(http.MethodGet, "/?user=1&user=2", http.NoBody)
+	_, badQuery := decodeQuery(spec("authAdminSecurityLog"), query)
 	return map[string]errorEnvelope{
 		"ErrorEnvelope.json":         envelope("authLoginPassword", badBody),
 		"ErrorEnvelope.invalid.json": envelope("authLoginPassword", invalid),
 		"ErrorEnvelope.range.json":   envelope("authKeyCreate", &account.TextError{Field: account.TextFieldLabel, Reason: account.ReasonTooLong, MaxRunes: 128}),
-		"ErrorEnvelope.query.json":   envelope("authAdminUsers", badQuery),
+		"ErrorEnvelope.query.json":   envelope("authAdminSecurityLog", badQuery),
 	}
 }
 

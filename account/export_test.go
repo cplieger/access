@@ -204,11 +204,6 @@ func CurrentKeyActor(ctx context.Context, s *Service, tx Tx, op Operation, ref a
 	return s.currentKeyActor(ctx, tx, j, op, ref, right)
 }
 
-// Attribute appends one attribution record inside tx.
-func Attribute(ctx context.Context, s *Service, tx Tx, userID int64, action access.AttributionAction, key *access.Key) error {
-	return s.attribute(ctx, tx, userID, action, key)
-}
-
 // RequireHeld runs the credential precondition for method (and the passkey
 // passkeyID names) on userID as the store holds it.
 func RequireHeld(ctx context.Context, s *Service, userID int64, method access.Method, passkeyID int64) error {

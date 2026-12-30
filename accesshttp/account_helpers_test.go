@@ -346,8 +346,8 @@ func (s stubAccount) RevokeAPIKey(ctx context.Context, p access.Principal, id in
 	return stubbedErr(s, "RevokeAPIKey", func() error { return s.accountAPI.RevokeAPIKey(ctx, p, id) })
 }
 
-func (s stubAccount) Users(ctx context.Context, p access.Principal, f account.UserFilter) ([]account.ListedUser, error) {
-	return stubbed(s, "Users", func() ([]account.ListedUser, error) { return s.accountAPI.Users(ctx, p, f) })
+func (s stubAccount) Users(ctx context.Context, p access.Principal) ([]account.ListedUser, error) {
+	return stubbed(s, "Users", func() ([]account.ListedUser, error) { return s.accountAPI.Users(ctx, p) })
 }
 
 func (s stubAccount) CreateUser(ctx context.Context, a account.Actor, in account.NewUser) (*access.User, error) {
@@ -358,8 +358,8 @@ func (s stubAccount) UpdateUser(ctx context.Context, p access.Principal, userID 
 	return stubbed(s, "UpdateUser", func() (*access.User, error) { return s.accountAPI.UpdateUser(ctx, p, userID, ch) })
 }
 
-func (s stubAccount) DeleteUser(ctx context.Context, p access.Principal, userID int64) error {
-	return stubbedErr(s, "DeleteUser", func() error { return s.accountAPI.DeleteUser(ctx, p, userID) })
+func (s stubAccount) DeleteUsers(ctx context.Context, p access.Principal, d account.Deletion) (account.Deleted, error) {
+	return stubbed(s, "DeleteUsers", func() (account.Deleted, error) { return s.accountAPI.DeleteUsers(ctx, p, d) })
 }
 
 func (s stubAccount) GiveTemporaryPassword(ctx context.Context, p access.Principal, userID int64, keepKeys bool) (account.IssuedTemporaryPassword, error) {

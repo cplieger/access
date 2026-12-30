@@ -36,6 +36,7 @@ import {
   parseTokenView,
   parseRight,
   parseTemporaryPasswordResponse,
+  parseDeletedResponse,
   parseUserView,
   parseWebAuthnSignals,
 } from "./wire.js";
@@ -95,6 +96,8 @@ import type {
   TokenView,
   UserUpdateRequest,
   Right,
+  DeleteRequest,
+  DeletedResponse,
   UserView,
   Validator,
   WebAuthnSignals,
@@ -337,8 +340,7 @@ export interface AuthClient {
   revokeKey(id: number): Promise<Settled<void>>;
   /** What people and API keys may do in this app, in the order a form shows it. */
   rights(): Promise<Settled<readonly Right[]>>;
-  /** key lists the users any key in that key's lineage acted on (GET /users?key=). */
-  adminUsers(o?: { readonly key?: number }): Promise<Settled<readonly UserView[]>>;
+  adminUsers(): Promise<Settled<readonly UserView[]>>;
   adminCreateUser(r: NewUserRequest): Promise<Settled<UserView>>;
   adminUpdateUser(id: number, r: UserUpdateRequest): Promise<Settled<UserView>>;
   /** Owners only, under recent auth; an owner needs a password or a passkey. */
@@ -355,7 +357,11 @@ export interface AuthClient {
   adminSSOReadiness(mode: SSOMode): Promise<Settled<Readiness>>;
   /** Owners only, under recent auth: answers exactly the refusal adminSSOReadiness showed. */
   adminApplySSO(mode: SSOMode): Promise<Settled<void>>;
-  adminDeleteUser(id: number): Promise<Settled<void>>;
+  /**
+   * Deletes the listed users and keys, all of them or none. belowUser and belowKey show what stands
+   * below one, and treeUsers lists it.
+   */
+  adminDeleteUsers(r: DeleteRequest): Promise<Settled<DeletedResponse>>;
   /** Removes the user's identity-provider link and ends all their sessions; refused as auth_last_method when the link is the only way in. */
   adminUnlinkOIDC(id: number): Promise<Settled<void>>;
   /** Names the account the invite creates; a name an account holds is `auth_username_taken`. */
@@ -772,7 +778,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     rotateKey: (id) => json("POST", p(`/apikeys/${String(id)}/rotate`), parseKeyCreatedResponse),
     revokeKey: (id) => empty("DELETE", p(`/apikeys/${String(id)}`)),
     rights: () => json("GET", p("/rights"), rightList),
-    adminUsers: (q) => json("GET", p(`/users${query({ key: num(q?.key) })}`), userList),
+    adminUsers: () => json("GET", p("/users"), userList),
     adminCreateUser: (r) => json("POST", p("/users"), parseUserView, { body: r }),
     adminUpdateUser: (id, r) =>
       json("POST", p(`/users/${String(id)}/update`), parseUserView, {
@@ -788,7 +794,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       }),
     adminSSOReadiness: (mode) => json("GET", p(`/sso/readiness${query({ mode })}`), parseReadiness),
     adminApplySSO: (mode) => empty("POST", p("/sso/apply"), { mode }),
-    adminDeleteUser: (id) => empty("DELETE", p(`/users/${String(id)}`)),
+    adminDeleteUsers: (r) => json("POST", p("/users/delete"), parseDeletedResponse, { body: r }),
     adminUnlinkOIDC: (id) => empty("DELETE", p(`/users/${String(id)}/oidc`)),
     adminInvite: (r) => json("POST", p("/invites"), parseTokenResponse, { body: r }),
     adminTokens: () => json("GET", p("/tokens"), tokenList),

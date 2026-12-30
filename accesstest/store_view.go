@@ -89,12 +89,8 @@ func (readTx) DeleteTemporaryPassword(context.Context, int64) error { return err
 
 func (readTx) SetSSOMode(context.Context, account.SSOMode) error             { return errReadOnly }
 func (readTx) SetSessionPolicy(context.Context, account.SessionPolicy) error { return errReadOnly }
-func (readTx) CreateKeyAttribution(context.Context, *access.KeyAttribution) error {
-	return errReadOnly
-}
-
-func (readTx) PutAuthFailure(context.Context, account.FailureCount) error  { return errReadOnly }
-func (readTx) DeleteAuthFailure(context.Context, account.FailureRef) error { return errReadOnly }
+func (readTx) PutAuthFailure(context.Context, account.FailureCount) error    { return errReadOnly }
+func (readTx) DeleteAuthFailure(context.Context, account.FailureRef) error   { return errReadOnly }
 func (readTx) DeleteAuthFailures(context.Context, string, []access.Method) error {
 	return errReadOnly
 }

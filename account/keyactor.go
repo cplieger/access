@@ -25,8 +25,7 @@ func (s *Service) currentKeyActor(ctx context.Context, tx Tx, j *journal, op Ope
 // must exist, be unexpired at Config.Now, not be paused and have right, and its user must
 // exist, be enabled and have right too; any failure is a refused
 // key_not_current, and a store error is returned as it is, for the caller's
-// Update. The Actor is rebuilt with the user as stored, and the key's
-// LineageIDs is the path the write attributes.
+// Update. The Actor is rebuilt with the user as stored.
 func (s *Service) keyAuthority(ctx context.Context, tx Tx, op Operation, ref access.KeyRef, right string) (Actor, *access.Key, error) {
 	notCurrent := refuse(&PolicyError{Op: op, Reason: ReasonKeyNotCurrent})
 	if ref.ID == 0 {
@@ -70,14 +69,14 @@ func requireCurrentSecret(op Operation, key *access.Key, p access.Principal) err
 	return refuse(&PolicyError{Op: op, Reason: ReasonKeyRetiring})
 }
 
-// attribute appends the one KeyAttribution of a key's act on userID, with a
-// copy of the key's LineageIDs as keyAuthority re-read it. It is the only
-// writer of attribution records.
-func (s *Service) attribute(ctx context.Context, tx Tx, userID int64, action access.AttributionAction, key *access.Key) error {
-	return tx.CreateKeyAttribution(ctx, &access.KeyAttribution{
-		UserID:     userID,
-		KeyLineage: slices.Clone(key.LineageIDs),
-		Action:     action,
-		At:         s.now(),
-	})
+// wayOf is the User.MadeBy of somebody u makes or invites, by key when it is
+// not nil: u's own way, u, and the key's LineageIDs.
+func wayOf(u *access.User, key *access.Key) []access.Maker {
+	way := append(slices.Clone(u.MadeBy), access.Maker{UserID: u.ID})
+	if key != nil {
+		for _, id := range key.LineageIDs {
+			way = append(way, access.Maker{KeyID: id})
+		}
+	}
+	return way
 }

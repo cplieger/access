@@ -91,7 +91,7 @@ var keyChanges = []keyChange{
 		return err
 	}},
 	{n: 6, name: "delete_user", run: func(t *testing.T, e *raceEnv) error {
-		return e.f.svc.DeleteUser(t.Context(), e.bp, e.admin.ID)
+		return deleteUser(t.Context(), e.f.svc, e.bp, e.admin.ID)
 	}},
 	{n: 7, name: "demote_user", run: func(t *testing.T, e *raceEnv) error {
 		_, err := e.f.svc.UpdateUser(t.Context(), e.bp, e.admin.ID, account.UserChange{Rights: new(plainRights)})
@@ -185,14 +185,6 @@ func (e *raceEnv) promoted(t *testing.T) {
 	}
 }
 
-// attributed reports whether userID holds a record of action with K's path.
-func (e *raceEnv) attributed(t *testing.T, userID int64, action access.AttributionAction) bool {
-	t.Helper()
-	return slices.ContainsFunc(attributionsOf(t, e.f, userID), func(a access.KeyAttribution) bool {
-		return a.Action == action && slices.Equal(a.KeyLineage, e.k.key.LineageIDs)
-	})
-}
-
 // mintOf is the CreateAPIKey row, minting a child of K with rights.
 func mintOf(rights ...string) keyWrite {
 	return keyWrite{
@@ -241,7 +233,7 @@ var inviteWrite = keyWrite{
 	check: func(t *testing.T, e *raceEnv, change int) {
 		toks := e.kTokens(t)
 		switch change {
-		case 1, 2, 5, 6:
+		case 1, 2, 5, 6, 7:
 			if len(toks) != 0 {
 				t.Errorf("after change %d K's invite is still stored", change)
 			}
@@ -253,7 +245,7 @@ var inviteWrite = keyWrite{
 			if len(toks) != 1 || toks[0].ExpiresAt.After(e.t) {
 				t.Errorf("after the expiry K's tokens are %+v, want one expiring with K", toks)
 			}
-		case 4, 7:
+		case 4:
 			if len(toks) != 1 {
 				t.Errorf("after change %d K's tokens are %d, want the invite it issued, refused at redemption", change, len(toks))
 			}
@@ -299,8 +291,8 @@ var (
 			if err != nil || !found {
 				t.Fatalf("after change %d the created user is gone: %v", change, err)
 			}
-			if !e.attributed(t, u.ID, access.AttributionCreated) {
-				t.Errorf("after change %d the created user lacks its created record with K's path %v", change, e.k.key.LineageIDs)
+			if n := len(e.k.key.LineageIDs); len(u.MadeBy) <= n || !slices.Equal(u.MadeBy[len(u.MadeBy)-n:], steps(0, e.k.key.LineageIDs...)[1:]) {
+				t.Errorf("after change %d the created user came by %v, want K's path %v", change, u.MadeBy, e.k.key.LineageIDs)
 			}
 		},
 	}
@@ -312,14 +304,11 @@ var (
 		},
 		produced: func(t *testing.T, e *raceEnv) int {
 			u := stored(t, e.f, e.alice.ID)
-			return b2i(u == nil || !u.Enabled) + countEvents(e.f.events, account.EventUserDisabled, e.aboutAlice) + len(attributionsOf(t, e.f, e.alice.ID))
+			return b2i(u == nil || !u.Enabled) + countEvents(e.f.events, account.EventUserDisabled, e.aboutAlice)
 		},
 		check: func(t *testing.T, e *raceEnv, change int) {
 			if u := stored(t, e.f, e.alice.ID); u == nil || u.Enabled {
 				t.Errorf("after change %d alice is %+v, want her stored and disabled", change, u)
-			}
-			if !e.attributed(t, e.alice.ID, access.AttributionDisabled) {
-				t.Errorf("after change %d alice lacks the disabled record with K's path", change)
 			}
 			e.emittedByK(t, account.EventUserDisabled)
 			if change == 8 {
@@ -330,7 +319,7 @@ var (
 	deleteUserWrite = keyWrite{
 		name: "DeleteUser", right: access.RightUsers,
 		run: func(t *testing.T, e *raceEnv) error {
-			return e.f.svc.DeleteUser(t.Context(), e.k.p, e.alice.ID)
+			return deleteUser(t.Context(), e.f.svc, e.k.p, e.alice.ID)
 		},
 		produced: func(t *testing.T, e *raceEnv) int {
 			return b2i(stored(t, e.f, e.alice.ID) == nil) + countEvents(e.f.events, account.EventUserDeleted, e.aboutAlice)
@@ -517,17 +506,15 @@ var acceptWrite = keyWrite{
 		if err != nil || !found {
 			t.Fatalf("after change %d the invited user is gone: %v", change, err)
 		}
-		if !slices.ContainsFunc(attributionsOf(t, e.f, u.ID), func(a access.KeyAttribution) bool {
-			return a.Action == access.AttributionInviteAccepted && a.KeyLineage[len(a.KeyLineage)-1] == e.k.key.ID
-		}) {
-			t.Errorf("after change %d the invited user lacks its invite_accepted record ending with K", change)
+		if n := len(u.MadeBy); n == 0 || u.MadeBy[n-1] != (access.Maker{KeyID: e.k.key.ID}) {
+			t.Errorf("after change %d the invited user came by %v, want K last", change, u.MadeBy)
 		}
 		if countEvents(e.f.events, account.EventUserCreated, func(ev account.Event) bool { return ev.UserID == u.ID && ev.KeyID == e.k.key.ID }) != 1 {
 			t.Errorf("EventUserCreated for the invited user does not name K")
 		}
 		left := len(e.kTokens(t))
 		switch change {
-		case 1, 2, 5, 6:
+		case 1, 2, 5, 6, 7:
 			if left != 0 {
 				t.Errorf("after change %d K's spare invite is still stored", change)
 			}

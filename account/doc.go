@@ -61,8 +61,8 @@
 //     an error. A list is a search: an empty slice with a nil error is its
 //     correct empty answer.
 //  2. Ownership. A lookup returns values the caller owns: deep copies of
-//     User.WebAuthnHandle, User.Rights, Key.Rights, Key.LineageIDs,
-//     OneTimeToken.Rights, KeyAttribution.KeyLineage, an Event's SessionIDs,
+//     User.WebAuthnHandle, User.Rights, User.MadeBy, Key.Rights, Key.LineageIDs,
+//     OneTimeToken.Rights, an Event's SessionIDs,
 //     Added and Removed, PasskeyCredential's byte slices, and every other
 //     reference field. A list of rights keeps its order. A write never retains a pointer or slice it was
 //     given.
@@ -79,7 +79,7 @@
 //     are each linearisable: concurrent calls on the same key give exactly
 //     one success. CreatePasskey's uniqueness holds under concurrent
 //     inserts. DeleteUser's cascade (sessions, passkeys, keys, the user's
-//     key attributions, TOTP, recovery code and temporary password) is one
+//     TOTP, recovery code and temporary password) is one
 //     transaction. A failed Sweeper write leaves no partial state. In
 //     Update, a callback returning an error, or panicking, leaves no write
 //     visible; a nil return only stages its writes, and Update's nil return
@@ -175,18 +175,16 @@
 //     through an atomic pointer and holds its writer mutex only among
 //     writers. Without the rule a cheap read stalls during a commit, and
 //     whatever triggers a commit becomes observable.
-//  17. IDs and lineage. A store assigns User.ID, Key.ID,
-//     PasskeyCredential.ID and KeyAttribution.ID as positive integers no
+//  17. IDs and lineage. A store assigns User.ID, Key.ID and
+//     PasskeyCredential.ID as positive integers no
 //     larger than 2^53 − 1, so every ID survives a JSON number in the
 //     browser. A User.ID or Key.ID the store has assigned is never assigned
 //     again, to a user or a key respectively, for the life of the store,
-//     after that row's deletion and across restarts included. Each
-//     KeyAttribution.ID is larger than every one assigned before it, so
-//     ascending ID is append order whatever the clock says. CreateAPIKey
+//     after that row's deletion and across restarts included. CreateAPIKey
 //     appends the ID it assigns to the LineageIDs it was given, so a stored
-//     key's path ends with its own ID. Key.LineageIDs,
-//     KeyAttribution.KeyLineage and OneTimeToken.IssuedByKey outlive the
-//     keys they name, and account refuses an issuer it cannot find, so a
+//     key's path ends with its own ID. User.MadeBy, Key.LineageIDs and
+//     OneTimeToken's issuers outlive the users and keys they name, and account
+//     refuses an issuer it cannot find, so a
 //     reused ID would let a later key stand in for a revoked one. An
 //     allocator that takes the highest live ID plus one, or the lowest free
 //     one, breaks the rule. A User.ID or Key.ID drawn at random from the
@@ -211,10 +209,10 @@
 //     verification that read a session just before it was revoked or
 //     rotated can therefore never bring it back.
 //  20. Fidelity. Every exported field of every record a store keeps
-//     (User, Session, PasskeyCredential, Key, OneTimeToken, KeyAttribution,
+//     (User, Session, PasskeyCredential, Key, OneTimeToken,
 //     TOTP, RecoveryCode, TemporaryPassword, [FailureCount], [LogEntry],
 //     and the structs they embed or hold,
-//     OIDCIdentity, [FailureRef], [Event] and [EventActor]) reads back as it
+//     [access.Maker], OIDCIdentity, [FailureRef], [Event] and [EventActor]) reads back as it
 //     was written, by a create, an update or a rotation, apart from what the store
 //     assigns (IDs, the LineageIDs
 //     append of rule 17, Event.Seq of rule 22). The record fields

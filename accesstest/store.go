@@ -86,33 +86,32 @@ func NewMemStore() *MemStore {
 // in place: a write replaces the whole value in a cloned map, so a reader
 // of an older snapshot never sees a write.
 type state struct {
-	users        map[int64]access.User
-	usernames    map[string]int64
-	oidc         map[access.OIDCIdentity]int64
-	handles      map[string]int64 // string(WebAuthnHandle)
-	sessions     map[access.HashKey]access.Session
-	sessionIDs   map[string]access.HashKey
-	passkeys     map[int64]access.PasskeyCredential
-	credIDs      map[string]int64 // string(CredentialID)
-	keys         map[int64]access.Key
-	keyHashes    map[access.HashKey]int64
-	tokens       map[access.HashKey]access.OneTimeToken
-	totp         map[int64]access.TOTP // by UserID, as are recovery and temporary
-	recovery     map[int64]access.RecoveryCode
-	temporary    map[int64]access.TemporaryPassword
-	failures     map[account.FailureRef]account.FailureCount
-	log          map[account.LogClass]classLog
-	attributions []access.KeyAttribution // ascending ID
-	policy       account.SessionPolicy
-	ssoMode      account.SSOMode
-	ssoSet       bool
-	policySet    bool
+	users      map[int64]access.User
+	usernames  map[string]int64
+	oidc       map[access.OIDCIdentity]int64
+	handles    map[string]int64 // string(WebAuthnHandle)
+	sessions   map[access.HashKey]access.Session
+	sessionIDs map[string]access.HashKey
+	passkeys   map[int64]access.PasskeyCredential
+	credIDs    map[string]int64 // string(CredentialID)
+	keys       map[int64]access.Key
+	keyHashes  map[access.HashKey]int64
+	tokens     map[access.HashKey]access.OneTimeToken
+	totp       map[int64]access.TOTP // by UserID, as are recovery and temporary
+	recovery   map[int64]access.RecoveryCode
+	temporary  map[int64]access.TemporaryPassword
+	failures   map[account.FailureRef]account.FailureCount
+	log        map[account.LogClass]classLog
+	policy     account.SessionPolicy
+	ssoMode    account.SSOMode
+	ssoSet     bool
+	policySet  bool
 	// The high-water marks of rules 17 and 22: a delete or a prune never
 	// lowers them, and a rolled-back Update discards its copy, so no ID or
 	// Seq is ever handed out twice.
-	lastUser, lastPasskey, lastKey, lastAttribution int64
-	lastLog                                         uint64
-	epoch, history                                  string // LogHead's
+	lastUser, lastPasskey, lastKey int64
+	lastLog                        uint64
+	epoch, history                 string // LogHead's
 }
 
 // classLog is one class's entries in ascending Seq and its Keep evictions.
@@ -138,7 +137,6 @@ func (s *state) clone() *state {
 	c.recovery = maps.Clone(s.recovery)
 	c.temporary = maps.Clone(s.temporary)
 	c.failures = maps.Clone(s.failures)
-	c.attributions = slices.Clone(s.attributions)
 	c.log = make(map[account.LogClass]classLog, len(s.log))
 	for class, l := range s.log {
 		c.log[class] = classLog{entries: slices.Clone(l.entries), evicted: l.evicted}
@@ -310,7 +308,6 @@ func (t *memTx) DeleteUser(_ context.Context, id int64) error {
 	t.deleteUserSessions(id, "")
 	t.deleteUserPasskeys(id)
 	t.deleteUserKeys(id)
-	t.s.attributions = slices.DeleteFunc(t.s.attributions, func(a access.KeyAttribution) bool { return a.UserID == id })
 	delete(t.s.totp, id)
 	delete(t.s.recovery, id)
 	delete(t.s.temporary, id)
@@ -921,28 +918,6 @@ func (t *memTx) SessionPolicy(context.Context) (account.SessionPolicy, bool, err
 func (t *memTx) SetSessionPolicy(_ context.Context, p account.SessionPolicy) error {
 	t.s.policy, t.s.policySet = p, true
 	return nil
-}
-
-// --- Key attributions ---
-
-func (t *memTx) CreateKeyAttribution(_ context.Context, a *access.KeyAttribution) error {
-	id, err := nextID(&t.s.lastAttribution)
-	if err != nil {
-		return err
-	}
-	cp := a.Clone()
-	cp.ID = id
-	t.s.attributions = append(t.s.attributions, *cp)
-	a.ID = id
-	return nil
-}
-
-func (t *memTx) ListKeyAttributions(context.Context) ([]access.KeyAttribution, error) {
-	out := make([]access.KeyAttribution, 0, len(t.s.attributions))
-	for i := range t.s.attributions {
-		out = append(out, *t.s.attributions[i].Clone())
-	}
-	return out, nil
 }
 
 // --- Failure records ---

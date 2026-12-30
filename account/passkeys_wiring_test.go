@@ -94,7 +94,7 @@ func TestPasskeyRowsReadOnlyWhenWired(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Me = %v", err)
 			}
-			listed, err := p.svc.Users(t.Context(), adminPr, account.UserFilter{})
+			listed, err := p.svc.Users(t.Context(), adminPr)
 			if err != nil {
 				t.Fatalf("Users = %v", err)
 			}

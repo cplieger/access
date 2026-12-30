@@ -51,6 +51,28 @@
       "name": "code"
     }
   ],
+  "DeleteRequest": [
+    {
+      "name": "users",
+      "optional": true
+    },
+    {
+      "name": "keys",
+      "optional": true
+    },
+    {
+      "name": "whole",
+      "optional": true
+    }
+  ],
+  "DeletedResponse": [
+    {
+      "name": "users"
+    },
+    {
+      "name": "keys"
+    }
+  ],
   "EnrolmentOutcome": [
     {
       "name": "signed_in",
@@ -909,6 +931,7 @@
             "auth_token_invalid",
             "auth_last_method",
             "auth_identity_taken",
+            "auth_tree_changed",
             "auth_already_linked",
             "auth_cross_origin",
             "auth_duplicate_credential",
@@ -1693,6 +1716,10 @@
     {
       "name": "issued_by_key",
       "optional": true
+    },
+    {
+      "name": "issued_by_user",
+      "optional": true
     }
   ],
   "UserUpdateRequest": [
@@ -1772,7 +1799,17 @@
       ]
     },
     {
-      "name": "key_lineage",
+      "name": "made_by",
+      "fields": [
+        {
+          "name": "user",
+          "optional": true
+        },
+        {
+          "name": "key",
+          "optional": true
+        }
+      ],
       "optional": true
     },
     {

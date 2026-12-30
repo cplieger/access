@@ -342,7 +342,7 @@ func TestOwnerProtections(t *testing.T) {
 			_, err := f.svc.UpdateUser(t.Context(), byAdmin, owner.ID, account.UserChange{Enabled: new(false)})
 			return err
 		}},
-		{name: "delete", reason: account.ReasonOwnerTarget, run: func() error { return f.svc.DeleteUser(t.Context(), byAdmin, owner.ID) }},
+		{name: "delete", reason: account.ReasonOwnerTarget, run: func() error { return deleteUser(t.Context(), f.svc, byAdmin, owner.ID) }},
 		{name: "unowner", reason: account.ReasonNotOwner, run: func() error {
 			_, err := f.svc.SetOwner(t.Context(), account.As(byAdmin), owner.ID, false)
 			return err
@@ -387,7 +387,7 @@ func TestOwnerWritesRereadTheSession(t *testing.T) {
 	} {
 		for ended, end := range map[string]func(t *testing.T, f *oidcFixture, root, gone *access.User, p access.Principal) error{
 			"deleted": func(t *testing.T, f *oidcFixture, root, gone *access.User, _ access.Principal) error {
-				return f.svc.DeleteUser(t.Context(), f.sessionPrincipal(t, root, time.Now()), gone.ID)
+				return deleteUser(t.Context(), f.svc, f.sessionPrincipal(t, root, time.Now()), gone.ID)
 			},
 			"session_revoked": func(t *testing.T, f *oidcFixture, _, gone *access.User, p access.Principal) error {
 				return f.svc.RevokeSession(t.Context(), f.sessionPrincipal(t, gone, time.Now()), p.SessionID)
@@ -453,7 +453,7 @@ func TestRecreatedAccountIsNoOwner(t *testing.T) {
 	owner := mustOwner(t, f.mem, "owner@home")
 	gone := mustOwner(t, f.mem, "gone@home")
 	pr := f.sessionPrincipal(t, owner, time.Now())
-	if err := f.svc.DeleteUser(t.Context(), pr, gone.ID); err != nil {
+	if err := deleteUser(t.Context(), f.svc, pr, gone.ID); err != nil {
 		t.Fatalf("DeleteUser = %v", err)
 	}
 	again, err := f.svc.CreateUser(t.Context(), account.As(pr), account.NewUser{Username: "gone@home", Rights: adminRights})

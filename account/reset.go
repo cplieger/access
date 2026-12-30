@@ -73,7 +73,7 @@ func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, r opRules, a A
 	actor := eventActor(a)
 	j.add(Event{Kind: EventSecondFactorReset, At: s.now(), UserID: userID, Actor: actor})
 	s.addRevoked(j, userID, sessions, actor)
-	return s.endInvitesIn(ctx, tx, j, target, actor)
+	return s.endInvitesIn(ctx, tx, j, target.ID, actor)
 }
 
 // enrolmentLeftIn refuses, as ErrResetLeavesEnrolment, a u with a password

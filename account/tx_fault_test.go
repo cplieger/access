@@ -18,16 +18,15 @@ import (
 // storeState is every record a MemStore holds, each hash replaced by its
 // revealed form in hashes, so two reads of one state compare equal.
 type storeState struct {
-	users        []access.User
-	sessions     []access.Session
-	passkeys     []access.PasskeyCredential
-	totps        []access.TOTP
-	keys         []access.Key
-	tokens       []access.OneTimeToken
-	attributions []access.KeyAttribution
-	failures     []account.FailureCount
-	log          []account.LogEntry
-	hashes       []string
+	users    []access.User
+	sessions []access.Session
+	passkeys []access.PasskeyCredential
+	totps    []access.TOTP
+	keys     []access.Key
+	tokens   []access.OneTimeToken
+	failures []account.FailureCount
+	log      []account.LogEntry
+	hashes   []string
 }
 
 func revealed(h access.Hash) string {
@@ -87,9 +86,6 @@ func snapshot(t *testing.T, w *opWorld, names []string) storeState {
 		tok.Hash = access.Hash{}
 		st.tokens = append(st.tokens, tok)
 	}
-	if st.attributions, err = w.mem.ListKeyAttributions(ctx); err != nil {
-		t.Fatalf("ListKeyAttributions: %v", err)
-	}
 	st.log = logOf(t, w.mem)
 	for _, name := range names {
 		for _, m := range []access.Method{access.MethodPassword, access.MethodPasskey} {
@@ -130,7 +126,6 @@ func stateDiff(a, b storeState) []string {
 	add("totps", a.totps, b.totps)
 	add("keys", a.keys, b.keys)
 	add("tokens", a.tokens, b.tokens)
-	add("attributions", a.attributions, b.attributions)
 	add("failures", a.failures, b.failures)
 	add("log", a.log, b.log)
 	add("hashes", a.hashes, b.hashes)
@@ -181,21 +176,6 @@ func (w *opWorld) usersKey(t *testing.T) minted {
 	return w.mint(t, account.OutOfBand("socket"), w.root.ID, account.NewKey{Label: uniqueLabel(), Rights: adminRights})
 }
 
-func (w *opWorld) attributionsOf(t *testing.T, userID int64) []access.AttributionAction {
-	t.Helper()
-	all, err := w.mem.ListKeyAttributions(t.Context())
-	if err != nil {
-		t.Fatalf("ListKeyAttributions: %v", err)
-	}
-	var out []access.AttributionAction
-	for _, a := range all {
-		if a.UserID == userID {
-			out = append(out, a.Action)
-		}
-	}
-	return out
-}
-
 // tokensGone fails for every live invite gone matches.
 func tokensGone(t *testing.T, w *opWorld, gone func(access.OneTimeToken) bool) {
 	t.Helper()
@@ -211,18 +191,6 @@ func tokensGone(t *testing.T, w *opWorld, gone func(access.OneTimeToken) bool) {
 }
 
 func txScenarios() []txScenario {
-	keyAttributed := func(action access.AttributionAction, check func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T))) func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
-		return func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
-			call, done := check(t, w)
-			before := len(w.attributionsOf(t, w.alice.ID))
-			return call, func(t *testing.T) {
-				done(t)
-				if got := w.attributionsOf(t, w.alice.ID); len(got) != before+1 || got[len(got)-1] != action {
-					t.Errorf("alice's attributions = %v, want one more, %s", got, action)
-				}
-			}
-		}
-	}
 	scoped := worldOptions{}
 	revokingKeys := worldOptions{rules: func(r *account.Rules) { r.RevokeKeysOnCredentialChange = true }}
 	return []txScenario{
@@ -293,7 +261,7 @@ func txScenarios() []txScenario {
 		{name: "delete_user", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			p := w.recent(t, w.root)
 			burden(t, w, w.alice)
-			return func(ctx context.Context) error { return w.svc.DeleteUser(ctx, p, w.alice.ID) },
+			return func(ctx context.Context) error { return deleteUser(ctx, w.svc, p, w.alice.ID) },
 				func(t *testing.T) {
 					if stored(t, w.fixture, w.alice.ID) != nil || len(sessionsOf(t, w.mem, w.alice.ID)) != 0 || len(keysOf(t, w.mem, w.alice.ID)) != 0 {
 						t.Error("alice, a session or a key of hers remains")
@@ -341,8 +309,8 @@ func txScenarios() []txScenario {
 			return acceptCall(w, inv), func(t *testing.T) {
 				done(t)
 				u, _, _ := w.mem.UserByUsername(t.Context(), "invitee@home")
-				if got := w.attributionsOf(t, u.ID); !slices.Equal(got, []access.AttributionAction{access.AttributionInviteAccepted}) {
-					t.Errorf("invitee's attributions = %v, want invite_accepted", got)
+				if len(u.MadeBy) != 2 || u.MadeBy[0].UserID != w.root.ID || u.MadeBy[1].KeyID == 0 {
+					t.Errorf("the invitee came by %v, want root and the key", u.MadeBy)
 				}
 			}
 		}},
@@ -353,12 +321,12 @@ func txScenarios() []txScenario {
 					return err
 				}, func(t *testing.T) {
 					u, found, _ := w.mem.UserByUsername(t.Context(), "made@home")
-					if !found || !slices.Equal(w.attributionsOf(t, u.ID), []access.AttributionAction{access.AttributionCreated}) {
-						t.Error("want the user made, with one created attribution")
+					if !found || !slices.Equal(u.MadeBy, steps(w.root.ID, k.key.ID)) {
+						t.Error("want the user made, by root and the key")
 					}
 				}
 		}},
-		{name: "key_disable_user", world: scoped, prep: keyAttributed(access.AttributionDisabled, func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
+		{name: "key_disable_user", world: scoped, prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			k := w.usersKey(t)
 			putSession(t, w.mem, liveSession(t, w.alice))
 			return func(ctx context.Context) error {
@@ -369,7 +337,7 @@ func txScenarios() []txScenario {
 						t.Error("want alice disabled with no session")
 					}
 				}
-		})},
+		}},
 	}
 }
 

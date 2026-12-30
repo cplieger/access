@@ -202,7 +202,7 @@ export const bindings: Readonly<Record<string, Binding>> = {
     search: "?mode=for_linked",
   },
   authAdminSSOApply: { method: "adminApplySSO", call: (c) => c.adminApplySSO("for_linked") },
-  authAdminUserDelete: { method: "adminDeleteUser", call: (c) => c.adminDeleteUser(7) },
+  authAdminUsersDelete: { method: "adminDeleteUsers", call: (c, b) => c.adminDeleteUsers(b) },
   authAdminInvite: { method: "adminInvite", call: (c, b) => c.adminInvite(b) },
   authAdminKeys: { method: "adminKeys", call: (c) => c.adminKeys() },
   authAdminKeyRevoke: { method: "adminRevokeKey", call: (c) => c.adminRevokeKey(7) },
