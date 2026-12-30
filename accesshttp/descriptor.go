@@ -431,12 +431,8 @@ func reasonStrings[R ~string](rs []R) []string {
 // oidcSessionStartAnswers are the link and step-up starts' shared answers:
 // the begin's redirect refusal, and no limiter charge.
 var oidcSessionStartAnswers = none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
-	with(access.CodeOIDCUnavailable, oidcOffReasons...).
+	with(access.CodeOIDCUnavailable, "").
 	with(access.CodeInvalidBody, ReasonRedirectTooLong)
-
-// oidcOffReasons are auth_oidc_unavailable's reasons on every single
-// sign-on operation: none, or the multi-factor claim unset.
-var oidcOffReasons = []string{"", ReasonOIDCMultiFactorUnset}
 
 // opAnswers is the codes each account operation's errors map to, with
 // their reasons, the third part of a route's answers; the class guard and
@@ -530,40 +526,36 @@ var opAnswers = map[string]answers{
 	"AcceptInvitePasskeyFinish": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed, access.CodeTokenInvalid, access.CodeSSOOnly).
 		open(access.CodeForbidden, account.ReasonSingleOwner),
 	"OIDCStart": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable).
-		with(access.CodeOIDCUnavailable, oidcOffReasons...).
+		with(access.CodeOIDCUnavailable, "").
 		with(access.CodeInvalidBody, ReasonRedirectTooLong),
 	"AcceptInviteOIDCBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid).
-		with(access.CodeOIDCUnavailable, oidcOffReasons...).
+		with(access.CodeOIDCUnavailable, "").
 		open(access.CodeForbidden, account.ReasonSingleOwner),
 	"OIDCStartLink":   oidcSessionStartAnswers,
 	"OIDCStartStepUp": oidcSessionStartAnswers.with(access.CodeNotFound, "").with(access.CodeSessionExpired, ReasonSessionGone),
 	"OIDCStartConfirm": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeNotFound).
-		with(access.CodeOIDCUnavailable, oidcOffReasons...),
+		with(access.CodeOIDCUnavailable, ""),
 	"OIDCStartRecover": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable).
-		with(access.CodeOIDCUnavailable, oidcOffReasons...),
+		with(access.CodeOIDCUnavailable, ""),
 	"OIDCFinish": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRecentAuthRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeNotFound, access.CodePersonRequired).
-		with(access.CodeOIDCUnavailable, oidcOffReasons...).
-		with(access.CodeSecondFactorRequired, "", ReasonOIDCAssurance).
+		with(access.CodeOIDCUnavailable, "").
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, ReasonNotAdmitted, account.ReasonSingleOwner).
 		open(access.CodeOIDCFailed, ReasonExchangeFailed, ReasonFlowInvalid, ReasonNonceMismatch, ReasonPendingTooLarge, ReasonStaleAuthentication, ReasonTokenInvalid).
 		with(access.CodeOIDCStateLost, ""),
 	"CreatePendingOIDC": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeUsernameTaken, access.CodeIdentityTaken, access.CodeNotFound).
-		with(access.CodeOIDCUnavailable, oidcOffReasons...).
-		with(access.CodeSecondFactorRequired, "", ReasonOIDCAssurance).
+		with(access.CodeOIDCUnavailable, "").
 		open(access.CodeForbidden, ReasonProvisioningDisabled, ReasonNotAdmitted, account.ReasonSingleOwner).
 		with(access.CodeOIDCFailed, ReasonConfirmRequired).
 		with(access.CodeUsernameInvalid, usernameReasons...),
 	"LinkPendingOIDCByAdmin": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeNotFound).
-		with(access.CodeOIDCUnavailable, oidcOffReasons...).
-		with(access.CodeSecondFactorRequired, "", ReasonOIDCAssurance).
+		with(access.CodeOIDCUnavailable, "").
 		with(access.CodeForbidden, ReasonNotAdmitted).
 		with(access.CodeOIDCFailed, ReasonConfirmRequired),
 	"PendingOIDC": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeNotFound).
-		with(access.CodeOIDCUnavailable, oidcOffReasons...),
+		with(access.CodeOIDCUnavailable, ""),
 	"LinkPendingOIDC": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeNotFound).
-		with(access.CodeOIDCUnavailable, oidcOffReasons...).
-		with(access.CodeSecondFactorRequired, ReasonOIDCAssurance).
+		with(access.CodeOIDCUnavailable, "").
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeForbidden, ReasonNotAdmitted).
 		with(access.CodeOIDCFailed, ReasonConfirmRequired),
@@ -687,7 +679,7 @@ var opAnswers = map[string]answers{
 		with(access.CodeBadQuery, ""),
 	"ApplySSO": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone).
-		with(access.CodeOIDCUnavailable, oidcOffReasons...).
+		with(access.CodeOIDCUnavailable, "").
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
 		with(access.CodeForbidden, account.ReasonNotOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonRegistrationEnabled, account.ReasonSingleOwner).
 		with(access.CodeInvalidBody, ""),

@@ -159,7 +159,8 @@ type Session struct {
 	// one (ratelimit), which keeps nobody signed in.
 	TrustedDevice bool
 	// MultiFactor is whether the sign-in that made the session proved two
-	// factors; a rotation keeps it.
+	// factors, or came through single sign-on, whose second factor is the
+	// provider's; a rotation keeps it.
 	MultiFactor bool
 	// RenewedAt is when the cookie last changed for its age, zero for never
 	// (account.Service.RenewSession). A changed cookie has an addition behind

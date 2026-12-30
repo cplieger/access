@@ -721,15 +721,14 @@ func TestSecondFactorPasskey(t *testing.T) {
 }
 
 // TestOIDCSignInNeverAskedForTheCode is Vikunja GHSA-8jvc-mcx6-r4cg's
-// regression by decision: an SSO sign-in of a TOTP user that carries the
-// provider's multi-factor evidence signs in, the provider owning its
-// factors.
+// regression by decision: an SSO sign-in of a TOTP user signs in, the provider
+// owning its factors.
 func TestOIDCSignInNeverAskedForTheCode(t *testing.T) {
 	t.Parallel()
 	sealer := access.NewEphemeralSealer()
-	f := newOIDCFixture(t, newOIDCRig(t, claimIdP("amr", `["pwd","mfa"]`)), pwOptions{
+	f := newOIDCFixture(t, newOIDCRig(t, claimIdP("amr", `["pwd"]`)), pwOptions{
 		edit:  func(c *account.Config) { c.TOTP = account.TOTPConfig{Sealer: sealer, Issuer: testIssuer} },
-		rules: mfaRules("amr", "mfa"),
+		rules: rulesWith(func(r *account.Rules) { *r = secondFactorOn(*r) }),
 	})
 	u := passwordUser(t, f.mem, f.hasher, "alice@home", goodPassword)
 	sealTOTP(t, f.mem, sealer, u)

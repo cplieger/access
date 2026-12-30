@@ -50,12 +50,6 @@ const (
 	// cookie it had before its last change came back after the new one was in
 	// use, so two hold copies of it. Say so on the sign-in page.
 	ReasonOldCookie = failreason.OldCookie
-	// ReasonOIDCAssurance is auth_second_factor_required: the identity
-	// provider's token carries no multi-factor evidence.
-	ReasonOIDCAssurance = "oidc_assurance"
-	// ReasonOIDCMultiFactorUnset is auth_oidc_unavailable: the second factor
-	// is required and no multi-factor claim is configured.
-	ReasonOIDCMultiFactorUnset = "oidc_multi_factor_unset"
 )
 
 // ownReasons is accesshttp's part of Reasons.
@@ -68,7 +62,6 @@ var ownReasons = []string{
 	ReasonUnknownField, ReasonTokenInQuery, ReasonRegistrationFull, ReasonEnrolNeedsKnownDevice, ReasonNoUsableMethod,
 	ReasonSecondFactorProofRequired, ReasonLastSecondFactor, ReasonSecondFactorHeld, ReasonTOTPNeedsPassword,
 	ReasonEnableWithoutSecondFactor, ReasonFullSignIn, ReasonOldCookie,
-	ReasonOIDCAssurance, ReasonOIDCMultiFactorUnset,
 }
 
 // providerErrorPrefix starts the Reason of an IdP's own error answer, which

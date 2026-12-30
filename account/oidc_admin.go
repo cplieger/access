@@ -76,7 +76,6 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
 			return s.adminLinkIn(ctx, tx, j, u, &link, &v)
 		},
-		fill: func(sess *access.Session) { sess.MultiFactor = v.multiFactor },
 	})
 	if err != nil {
 		return SignedIn{}, failreason.About(s.endedPending(w, err), named)
@@ -94,9 +93,6 @@ type adminLinkVerify struct {
 	syncTo []string
 	sync   bool
 	userID int64
-	// multiFactor is Rules.proves on the link's claims under the Rules
-	// adminLinkPend read.
-	multiFactor bool
 }
 
 // verifyAdminLink compares secret in its normalised form with adminLinkHash's
@@ -201,7 +197,7 @@ func (s *Service) adminLinkUserIn(ctx context.Context, tx Tx, v *adminLinkVerify
 // (ErrConfirmRequired), its claims admitted (refuseIdentityIn,
 // ErrNotAdmitted), then ErrAlreadyLinked, the rights under SyncRights
 // (ErrConfirmRequired when the claims cannot decide it) and
-// ErrOIDCIdentityTaken. It sets v.multiFactor and v.syncTo under those
+// ErrOIDCIdentityTaken. It sets v.sync and v.syncTo under those
 // Rules.
 func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *access.User, v *adminLinkVerify, link *pendingLink, binding []byte) (entry *pending, refused, err error) {
 	rules, err := s.commitRules(ctx, tx, binding)
@@ -223,7 +219,7 @@ func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *acces
 	case !u.OIDC.IsZero():
 		return nil, ErrAlreadyLinked, nil
 	}
-	v.multiFactor, v.sync = link.provesUnder(&rules.Rules), rules.Provisioning.SyncRights
+	v.sync = rules.Provisioning.SyncRights
 	if v.sync {
 		rights, rightsErr := link.rightsUnder(&rules.Rules)
 		if rightsErr != nil {

@@ -268,10 +268,9 @@ func (s *Service) notAdmitted(j *journal, userID int64, actor EventActor) {
 // signInResult is what one run of a sign-in's Update decided besides the
 // user it signs in.
 type signInResult struct {
-	sync        []Event // syncRightsTo's
-	pending     pendingLink
-	created     bool
-	multiFactor bool // Rules.proves under the Rules of the Update
+	sync    []Event // syncRightsTo's
+	pending pendingLink
+	created bool
 }
 
 // oidcSignIn signs in the user linked to claims.Identity, or provisions one,
@@ -290,7 +289,6 @@ func (s *Service) oidcSignIn(ctx context.Context, r opRules, c Client, claims wi
 			res = signInResult{}
 			return s.oidcUserIn(ctx, tx, r, claims, &res)
 		},
-		fill: func(sess *access.Session) { sess.MultiFactor = res.multiFactor },
 		announce: func(j *journal, u *access.User, sess *access.Session) {
 			if res.created {
 				announceCreated(j, u, sess)
@@ -317,7 +315,6 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, begun opRules, claims w
 	if err != nil {
 		return nil, err
 	}
-	res.multiFactor = r.proves(claims)
 	u, found, err := userByOIDC(ctx, tx, claims.Identity)
 	switch {
 	case err != nil:
@@ -560,16 +557,12 @@ func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.Respon
 		return SignedIn{}, err
 	}
 	c = link.keepTrust(c)
-	var multiFactor bool
 	in, err := s.createSession(ctx, rules, c, &sessionOp{
 		method:   access.MethodOIDC,
 		authTime: link.authTime(),
 		in: func(tx Tx) (*access.User, error) {
-			u, proven, inErr := s.createPendingIn(ctx, tx, rules.oidc.Binding, name, &link)
-			multiFactor = proven
-			return u, inErr
+			return s.createPendingIn(ctx, tx, rules.oidc.Binding, name, &link)
 		},
-		fill:     func(sess *access.Session) { sess.MultiFactor = multiFactor },
 		announce: announceCreated,
 	})
 	if err = s.deniedAtCommit(ctx, c, link.identity(), err); err != nil {
@@ -581,43 +574,42 @@ func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.Respon
 
 // createPendingIn is CreatePendingOIDC's offer inside tx: link's cookie
 // unlapsed, the Rules at binding read there (admittedIn) deciding
-// Provisioning, admission and the rights, then the gates and the creation,
-// answered with whether link's claims prove two factors under them.
-func (s *Service) createPendingIn(ctx context.Context, tx Tx, binding []byte, name string, link *pendingLink) (*access.User, bool, error) {
+// Provisioning, admission and the rights, then the gates and the creation.
+func (s *Service) createPendingIn(ctx context.Context, tx Tx, binding []byte, name string, link *pendingLink) (*access.User, error) {
 	r, err := s.admittedIn(ctx, tx, binding, link.admittedUnder)
 	switch {
 	case err != nil:
-		return nil, false, err
+		return nil, err
 	case !r.Provisioning.Enabled:
-		return nil, false, refuse(ErrProvisioningDisabled)
+		return nil, refuse(ErrProvisioningDisabled)
 	}
 	mapped, err := link.rightsUnder(&r.Rules)
 	if err != nil {
-		return nil, false, refuse(err)
+		return nil, refuse(err)
 	}
 	rights := s.orderRights(mapped)
 	if liveErr := s.pendingLiveIn(link); liveErr != nil {
-		return nil, false, refuse(liveErr)
+		return nil, refuse(liveErr)
 	}
 	id := link.identity()
 	refusal, err := s.provisionGate(ctx, tx, mapped)
 	switch {
 	case err != nil:
-		return nil, false, err
+		return nil, err
 	case refusal != nil:
-		return nil, false, refuse(refusal)
+		return nil, refuse(refusal)
 	}
 	if linkErr := identityFreeIn(ctx, tx, id); linkErr != nil {
-		return nil, false, linkErr
+		return nil, linkErr
 	}
 	if nameErr := nameFreeIn(ctx, tx, name); nameErr != nil {
-		return nil, false, nameErr
+		return nil, nameErr
 	}
 	fresh := s.newOIDCUser(name, rights, id, link.UsernameHint)
 	if err := refusedBy(tx.CreateUser(ctx, fresh), ErrUsernameTaken); err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	return fresh, link.provesUnder(&r.Rules), nil
+	return fresh, nil
 }
 
 // flowSession is the session a refused link or step-up token is journalled
