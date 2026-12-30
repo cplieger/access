@@ -35,6 +35,7 @@
   "auth_token_invalid",
   "auth_last_method",
   "auth_identity_taken",
+  "auth_tree_changed",
   "auth_already_linked",
   "auth_cross_origin",
   "auth_duplicate_credential",

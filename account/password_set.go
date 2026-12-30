@@ -358,12 +358,10 @@ func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, p acce
 	if !r.RevokeKeysOnCredentialChange {
 		return nil
 	}
-	if ch.keys, err = deleteUserKeys(ctx, tx, u.ID); err != nil {
+	if ch.invites, err = s.withdrawInvites(ctx, tx, u.ID, eventActor(As(p))); err != nil { // first, while the keys' are there
 		return err
 	}
-	if s.manages(u) {
-		ch.invites, err = s.withdrawInvites(ctx, tx, eventActor(As(p)))
-	}
+	ch.keys, err = deleteUserKeys(ctx, tx, u.ID)
 	return err
 }
 

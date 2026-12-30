@@ -61,7 +61,7 @@ func TestGroupsAtUserInfoDecide(t *testing.T) {
 		t.Fatalf("the first sign-in = %+v, %v; want signed in", out, err)
 	}
 	u := storedUser(t, f.mem, out.SignedIn.User.ID)
-	if u.Username != "kim@example.org" || u.OIDCName != "kim@example.org" || !slices.Contains(u.Rights, "write") {
+	if u.Username != "kim@example.org" || u.MadeBy != nil || u.OIDCName != "kim@example.org" || !slices.Contains(u.Rights, "write") {
 		t.Errorf("the account = %+v, want kim@example.org with write", u)
 	}
 	guests := `["guests"]`

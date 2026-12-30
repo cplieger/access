@@ -92,10 +92,10 @@ type accountAPI interface {
 	ResumeAPIKey(ctx context.Context, p access.Principal, id int64) error
 	RotateAPIKey(ctx context.Context, a account.Actor, id int64) (account.RotatedKey, error)
 	RevokeAPIKey(ctx context.Context, p access.Principal, id int64) error
-	Users(ctx context.Context, p access.Principal, f account.UserFilter) ([]account.ListedUser, error)
+	Users(ctx context.Context, p access.Principal) ([]account.ListedUser, error)
 	CreateUser(ctx context.Context, a account.Actor, in account.NewUser) (*access.User, error)
 	UpdateUser(ctx context.Context, p access.Principal, userID int64, ch account.UserChange) (*access.User, error)
-	DeleteUser(ctx context.Context, p access.Principal, userID int64) error
+	DeleteUsers(ctx context.Context, p access.Principal, d account.Deletion) (account.Deleted, error)
 	GiveTemporaryPassword(ctx context.Context, p access.Principal, userID int64, keepKeys bool) (account.IssuedTemporaryPassword, error)
 	SetOwner(ctx context.Context, a account.Actor, userID int64, owner bool) (*access.User, error)
 	AdminUnlinkOIDC(ctx context.Context, a account.Actor, userID int64) error

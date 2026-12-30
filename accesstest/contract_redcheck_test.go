@@ -151,14 +151,7 @@ var variants = map[string]variant{
 		make:  brokenTx(func(v vtx) account.Tx { return unappendedLineageStore{v} }),
 		fails: []string{"rule_17_ids_and_lineage/lineage"},
 	},
-	"key-delete-drops-attributions": {
-		make:  brokenTx(func(v vtx) account.Tx { return keyDropsAttributionsStore{v} }),
-		fails: []string{"rule_17_ids_and_lineage/attributions"},
-	},
-	"user-delete-keeps-attributions": {
-		make:  brokenTx(func(v vtx) account.Tx { return userKeepsAttributionsStore{v} }),
-		fails: []string{"rule_05_atomicity/delete_user_cascade", "rule_17_ids_and_lineage/attributions"},
-	},
+
 	"view-writes-through": {
 		make:  memVariant(func(m *MemStore) account.Store { return &writableViewStore{m} }),
 		fails: []string{"rule_28_view/writes_refused"}, only: true,
@@ -580,39 +573,6 @@ func (s unappendedLineageStore) CreateAPIKey(ctx context.Context, k *access.Key)
 			stored.LineageIDs = given
 			tx.s.keys[k.ID] = stored
 		}
-		return true, err
-	})
-}
-
-// keyDropsAttributionsStore deletes the attributions naming a deleted key.
-type keyDropsAttributionsStore struct{ vtx }
-
-func (s keyDropsAttributionsStore) dropNaming(ids []int64) error {
-	return inTx(s.m, func(tx *memTx) (bool, error) {
-		tx.s.attributions = slices.DeleteFunc(tx.s.attributions, func(a access.KeyAttribution) bool {
-			return slices.ContainsFunc(ids, a.Contains)
-		})
-		return true, nil
-	})
-}
-
-func (s keyDropsAttributionsStore) DeleteAPIKey(ctx context.Context, ref access.KeyRef) error {
-	return errors.Join(s.Tx.DeleteAPIKey(ctx, ref), s.dropNaming([]int64{ref.ID}))
-}
-
-func (s keyDropsAttributionsStore) DeleteUserAPIKeys(ctx context.Context, userID int64) ([]int64, error) {
-	ids, err := s.Tx.DeleteUserAPIKeys(ctx, userID)
-	return ids, errors.Join(err, s.dropNaming(ids))
-}
-
-// userKeepsAttributionsStore leaves a deleted user's attributions.
-type userKeepsAttributionsStore struct{ vtx }
-
-func (s userKeepsAttributionsStore) DeleteUser(ctx context.Context, id int64) error {
-	return inTx(s.m, func(tx *memTx) (bool, error) {
-		kept := slices.Clone(tx.s.attributions)
-		err := tx.DeleteUser(ctx, id)
-		tx.s.attributions = kept
 		return true, err
 	})
 }

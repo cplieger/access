@@ -31,8 +31,7 @@ type OIDCIdentity struct {
 // IsZero reports whether i links no identity.
 func (i OIDCIdentity) IsZero() bool { return i == OIDCIdentity{} }
 
-// User represents an authenticated user account. It carries no key
-// attribution: what a key did to a user is a [KeyAttribution] record.
+// User represents an authenticated user account.
 type User struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -60,6 +59,11 @@ type User struct {
 	// Rights are the names of what the user may do, in the order of the app's
 	// list ([User.May]). An owner's count for nothing while Owner is set.
 	Rights []string `json:"rights,omitempty"`
+
+	// MadeBy is the way the account came: from the first to the one who made or
+	// invited it, each named by its number also once it is gone; nil for one
+	// that came by itself. It is written with the account and never changed.
+	MadeBy []Maker `json:"-"`
 
 	ID int64 `json:"id"`
 	// RecoveryGeneration is raised by every change that ends the user's
@@ -92,7 +96,15 @@ func (u *User) Clone() *User {
 	c := *u
 	c.WebAuthnHandle = slices.Clone(u.WebAuthnHandle)
 	c.Rights = slices.Clone(u.Rights)
+	c.MadeBy = slices.Clone(u.MadeBy)
 	return &c
+}
+
+// Maker is one step of [User.MadeBy]: a user, or an API key of the user in the
+// step before it. One of the two is set.
+type Maker struct {
+	UserID int64 `json:"user,omitempty"`
+	KeyID  int64 `json:"key,omitempty"`
 }
 
 // LogValue emits the id, username, rights, owner and waiting flags, and
@@ -339,9 +351,9 @@ type Key struct {
 	// LineageIDs is the key's ancestor path, fixed at mint: root first, the
 	// key's own ID last. A key minted by a key has its parent's path plus its
 	// own ID; a key a session or an out-of-band actor minted has its own ID
-	// alone. Revoking a key revokes every key whose path contains it, and
-	// every KeyAttribution records the acting key's path. Store key IDs are
-	// never reused, so a path names its keys for the life of the store.
+	// alone. Revoking a key revokes every key whose path contains it, and a
+	// user it makes keeps the path in [User.MadeBy]. Store key IDs are never
+	// reused, so a path names its keys for the life of the store.
 	LineageIDs []int64 `json:"lineage_ids"`
 	ID         int64   `json:"id"`
 	UserID     int64   `json:"user_id"`
@@ -438,6 +450,8 @@ type OneTimeToken struct {
 	// expires no later than that key, dies with it, and is re-checked
 	// against it when used.
 	IssuedByKey int64
+	// IssuedByUser is the user who issued this invite, or whose key did.
+	IssuedByUser int64
 }
 
 // Clone returns a deep copy.
@@ -452,6 +466,7 @@ func (t OneTimeToken) LogValue() slog.Value {
 		slog.String("id", t.ID),
 		slog.String("purpose", string(t.Purpose)),
 		slog.Int64("issued_by_key", t.IssuedByKey),
+		slog.Int64("issued_by_user", t.IssuedByUser),
 		slog.Time("expires_at", t.ExpiresAt),
 	)
 }
@@ -468,46 +483,6 @@ func NewOneTimeToken(purpose TokenPurpose, ttl time.Duration, now time.Time) (pl
 		Hash:      hash,
 		Purpose:   purpose,
 	}
-}
-
-// AttributionAction names what a key did to a user.
-type AttributionAction string
-
-// Attribution actions.
-const (
-	AttributionCreated        AttributionAction = "created"         // CreateUser by a key
-	AttributionInviteAccepted AttributionAction = "invite_accepted" // a key-issued invite created the user
-	AttributionEnabled        AttributionAction = "enabled"         // UpdateUser by a key re-enabled the user
-	AttributionDisabled       AttributionAction = "disabled"        // UpdateUser by a key disabled the user
-)
-
-// KeyAttribution is one append-only record that a key acted on a user. It
-// is written in the same store update as the act, never updated, and
-// deleted only with its user; revoking or deleting the key, or disabling
-// the user, leaves it.
-type KeyAttribution struct {
-	At     time.Time         `json:"at"`
-	Action AttributionAction `json:"action"`
-	// KeyLineage is the acting or issuing key's LineageIDs as read inside
-	// the writing update: root first, that key last.
-	KeyLineage []int64 `json:"key_lineage"`
-	ID         int64   `json:"id"` // assigned by the store, increasing in append order
-	UserID     int64   `json:"user_id"`
-}
-
-// Clone returns a deep copy, or nil for a nil a.
-func (a *KeyAttribution) Clone() *KeyAttribution {
-	if a == nil {
-		return nil
-	}
-	c := *a
-	c.KeyLineage = slices.Clone(a.KeyLineage)
-	return &c
-}
-
-// Contains reports whether keyID is in KeyLineage.
-func (a KeyAttribution) Contains(keyID int64) bool {
-	return slices.Contains(a.KeyLineage, keyID)
 }
 
 // TOTP is a user's authenticator-app record, one per user. Sealed is the

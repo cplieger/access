@@ -73,10 +73,9 @@ func (c *contract) absence(t *testing.T) {
 			v, err := s.LiveOneTimeTokens(ctx, []access.TokenPurpose{access.PurposeInvite}, epoch)
 			return len(v), err
 		},
-		"ListKeyAttributions": func() (int, error) { v, err := s.ListKeyAttributions(ctx); return len(v), err },
-		"UnreportedLocks":     func() (int, error) { v, err := s.UnreportedLocks(ctx); return len(v), err },
-		"ListTOTP":            func() (int, error) { v, err := s.ListTOTP(ctx, 0, 10); return len(v), err },
-		"UsersWaiting":        func() (int, error) { v, err := s.UsersWaiting(ctx, 10); return len(v), err },
+		"UnreportedLocks": func() (int, error) { v, err := s.UnreportedLocks(ctx); return len(v), err },
+		"ListTOTP":        func() (int, error) { v, err := s.ListTOTP(ctx, 0, 10); return len(v), err },
+		"UsersWaiting":    func() (int, error) { v, err := s.UsersWaiting(ctx, 10); return len(v), err },
 	}
 	for name, list := range lists {
 		if n, err := list(); n != 0 || err != nil {
@@ -97,7 +96,6 @@ func flip(b []byte) {
 func (c *contract) ownership(t *testing.T) {
 	t.Run("user", c.ownUser)
 	t.Run("key", c.ownKey)
-	t.Run("attribution", c.ownAttribution)
 	t.Run("passkey", c.ownPasskey)
 	t.Run("session", c.ownSession)
 }
@@ -164,26 +162,6 @@ func (c *contract) ownKey(t *testing.T) {
 	}
 	mutate(&list[0])
 	check("after mutating a listed key")
-}
-
-func (c *contract) ownAttribution(t *testing.T) {
-	s, ctx := c.store(t), t.Context()
-	u := mustUser(t, s, "holder")
-	a := &access.KeyAttribution{At: epoch, Action: access.AttributionCreated, KeyLineage: []int64{1, 2}, UserID: u.ID}
-	if err := s.CreateKeyAttribution(ctx, a); err != nil {
-		t.Fatalf("CreateKeyAttribution: %v", err)
-	}
-	a.KeyLineage[0] = 99
-	for _, when := range []string{"after mutating the written record", "after mutating a returned record"} {
-		got, err := s.ListKeyAttributions(ctx)
-		if err != nil || len(got) != 1 {
-			t.Fatalf("ListKeyAttributions = (%d, %v), want 1", len(got), err)
-		}
-		if !slices.Equal(got[0].KeyLineage, []int64{1, 2}) {
-			t.Fatalf("%s: KeyLineage = %v, want [1 2]", when, got[0].KeyLineage)
-		}
-		got[0].KeyLineage[0] = 99
-	}
 }
 
 // passkeyBytes is every reference field of a credential.
@@ -572,9 +550,6 @@ func timeRoundTripRest(t *testing.T, s DirectStore, userID int64, at time.Time, 
 	gotTok = mustFind(t, "OneTimeTokenByHash", gotTok, found, err)
 	same("OneTimeToken.CreatedAt", gotTok.CreatedAt)
 	same("OneTimeToken.ExpiresAt", gotTok.ExpiresAt)
-	check(t, "CreateKeyAttribution", s.CreateKeyAttribution(ctx, &access.KeyAttribution{At: at, Action: access.AttributionCreated, KeyLineage: []int64{1}, UserID: userID}))
-	attributions, err := s.ListKeyAttributions(ctx)
-	same("KeyAttribution.At", mustFind(t, "ListKeyAttributions", attributions, len(attributions) == 1, err)[0].At)
 	ref := account.FailureRef{Name: "time", Method: access.MethodPassword}
 	check(t, "PutAuthFailure", s.PutAuthFailure(ctx, account.FailureCount{FailureRef: ref, Count: 1, Locked: true, LockedAt: at}))
 	failure, found, err := s.AuthFailure(ctx, ref)

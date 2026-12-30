@@ -26,7 +26,7 @@ const invitedName = "invited"
 func storeInvite(t *testing.T, s account.Store, role []string, edit func(*access.OneTimeToken)) access.Secret {
 	t.Helper()
 	plaintext, rec := access.NewOneTimeToken(access.PurposeInvite, time.Hour, time.Now())
-	rec.Rights, rec.Username = role, invitedName
+	rec.Rights, rec.Username, rec.IssuedByUser = role, invitedName, giverOf(t, s, 0)
 	if edit != nil {
 		edit(&rec)
 	}

@@ -166,7 +166,7 @@ func TestATemporaryPasswordWorksWhileItsGiverMayGiveIt(t *testing.T) {
 		return err
 	}
 	remove := func(t *testing.T, f *sfFixture, by access.Principal, u *access.User) error {
-		return f.svc.DeleteUser(t.Context(), by, u.ID)
+		return deleteUser(t.Context(), f.svc, by, u.ID)
 	}
 	ann, alice, otto := func(p people) *access.User { return p.ann }, func(p people) *access.User { return p.alice }, func(p people) *access.User { return p.otto }
 	for name, tc := range map[string]struct {

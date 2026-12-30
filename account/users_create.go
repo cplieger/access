@@ -18,8 +18,9 @@ type NewUser struct {
 // on names and rights and Policy (OpCreateUser, ViaActor) on the user set read
 // inside the creating Update apply to all three. A session is re-read inside
 // the Update (ErrSessionGone). A key is re-read there too (key_not_current),
-// needs its current secret (key_retiring), and appends a created attribution
-// with its LineageIDs. The rights are bounded as UpdateUser bounds them.
+// and needs its current secret (key_retiring). The user's MadeBy names the
+// actor's user and key, nobody for an out-of-band actor. The rights are bounded
+// as UpdateUser bounds them.
 func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.User, error) {
 	r, err := s.beginOver(a.secure())
 	if err != nil {
@@ -57,8 +58,7 @@ func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.
 }
 
 // createUserIn is CreateUser's Update: a's authority, the Policy on the
-// user set read in tx, the user, and a key's
-// created attribution.
+// user set read in tx, and the user.
 func (s *Service) createUserIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, user *access.User) error {
 	ua, err := s.userAdminIn(ctx, tx, j, r, OpCreateUser, a)
 	if err != nil {
@@ -75,11 +75,8 @@ func (s *Service) createUserIn(ctx context.Context, tx Tx, j *journal, r opRules
 	if polErr := s.authorizeOwned(ctx, &Decision{Op: OpCreateUser, Via: ViaActor, Actor: ua.actor, Rights: user.Rights, Users: users}); polErr != nil {
 		return refuse(polErr)
 	}
-	if err := refusedBy(tx.CreateUser(ctx, user), ErrUsernameTaken); err != nil {
-		return err
+	if maker, person := ua.actor.user(); person {
+		user.MadeBy = wayOf(maker, ua.key)
 	}
-	if ua.key == nil {
-		return nil
-	}
-	return s.attribute(ctx, tx, user.ID, access.AttributionCreated, ua.key)
+	return refusedBy(tx.CreateUser(ctx, user), ErrUsernameTaken)
 }

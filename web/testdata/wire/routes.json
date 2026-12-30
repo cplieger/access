@@ -9149,7 +9149,7 @@
   {
     "request": null,
     "response": "UserView",
-    "query": "AdminUsersQuery",
+    "query": null,
     "name": "authAdminUsers",
     "method": "GET",
     "path": "{prefix}/users",
@@ -9225,13 +9225,6 @@
       },
       {
         "code": "auth_mixed_credentials",
-        "reasons": [
-          ""
-        ],
-        "open": false
-      },
-      {
-        "code": "bad_query",
         "reasons": [
           ""
         ],
@@ -10258,23 +10251,18 @@
     "well_known": false
   },
   {
-    "request": null,
-    "response": null,
+    "request": "DeleteRequest",
+    "response": "DeletedResponse",
     "query": null,
-    "name": "authAdminUserDelete",
-    "method": "DELETE",
-    "path": "{prefix}/users/{id}",
+    "name": "authAdminUsersDelete",
+    "method": "POST",
+    "path": "{prefix}/users/delete",
     "kind": "json",
     "class": "recent_or_key_right",
     "right": "users",
     "resend": "converging",
-    "doc": "Deletes an account.",
-    "params": [
-      {
-        "name": "id",
-        "type": "integer"
-      }
-    ],
+    "doc": "Deletes the listed accounts and API keys, all of them or none.",
+    "params": [],
     "markers": [],
     "codes": [
       {
@@ -10341,6 +10329,7 @@
           "admin_target",
           "key_not_current",
           "last_owner",
+          "owner_alone",
           "owner_target"
         ],
         "open": true
@@ -10354,6 +10343,46 @@
       },
       {
         "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "bad_body",
+        "reasons": [
+          "body",
+          "malformed_json",
+          "trailing_data"
+        ],
+        "open": false
+      },
+      {
+        "code": "invalid_body",
+        "reasons": [
+          "",
+          "body",
+          "no_change",
+          "unknown_field"
+        ],
+        "open": false
+      },
+      {
+        "code": "unsupported_media_type",
+        "reasons": [
+          "content_type"
+        ],
+        "open": false
+      },
+      {
+        "code": "body_too_large",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_tree_changed",
         "reasons": [
           ""
         ],
@@ -10383,7 +10412,7 @@
     ],
     "request_headers": [],
     "response_headers": [],
-    "status": 204,
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,

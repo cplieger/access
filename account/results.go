@@ -292,11 +292,7 @@ type ListedUser struct {
 	// TemporaryPasswordExpiresAt is the expiry of the user's live temporary
 	// password; zero when they hold none or it has expired.
 	TemporaryPasswordExpiresAt time.Time
-	// KeyLineage is the KeyLineage of the user's most recent KeyAttribution
-	// that the filter matched (of its most recent one, unfiltered), derived
-	// at read; nil when no key has acted on the user.
-	KeyLineage []int64
-	User       access.User
+	User                       access.User
 	// PasskeyCount is how many passkeys the user holds, read with the list,
 	// 0 while Config.Passkeys is unwired; with User.PasswordHash and
 	// User.OIDC it is the user's sign-in methods on the admin list.

@@ -476,8 +476,8 @@ describe("field narrowing", () => {
   });
 
   it("narrows every array element", () => {
-    expect(parseUserView({ ...user, key_lineage: [3, "5"] })).toBeUndefined();
-    expect(parseUserView({ ...user, key_lineage: {} })).toBeUndefined();
+    expect(parseUserView({ ...user, made_by: [{ user: 3 }, { key: "5" }] })).toBeUndefined();
+    expect(parseUserView({ ...user, made_by: {} })).toBeUndefined();
     const key = fixture("KeyView") as Record<string, unknown>;
     expect(parseKeyView({ ...key, rights: [{ name: "read", counts: 1 }] })).toBeUndefined();
   });

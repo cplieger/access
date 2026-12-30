@@ -19,9 +19,8 @@ type UserStore interface {
 	// UpdateUser errors: ErrNotFound, ErrUsernameTaken, ErrOIDCIdentityTaken.
 	UpdateUser(ctx context.Context, user *access.User) error
 	// DeleteUser removes the user and, in the same transaction, every
-	// session, passkey and key of the user, every KeyAttribution whose
-	// UserID is the user, and the user's TOTP, RecoveryCode and
-	// TemporaryPassword. ErrNotFound when no user has id.
+	// session, passkey and key of the user, and the user's TOTP, RecoveryCode
+	// and TemporaryPassword. ErrNotFound when no user has id.
 	DeleteUser(ctx context.Context, id int64) error
 	UserCount(ctx context.Context) (int, error)
 	// UsersWaiting returns at most limit users whose WaitingApproval is
@@ -194,17 +193,6 @@ type SessionPolicyStore interface {
 	SetSessionPolicy(ctx context.Context, p SessionPolicy) error
 }
 
-// AttributionStore holds the append-only key attribution records. It has
-// no update and no delete: a record goes only with its user, in
-// [UserStore.DeleteUser]'s cascade.
-type AttributionStore interface {
-	// CreateKeyAttribution assigns a.ID, larger than every ID it assigned
-	// before (rule 17), and stores a copy.
-	CreateKeyAttribution(ctx context.Context, a *access.KeyAttribution) error
-	// ListKeyAttributions returns every record, in ascending ID order.
-	ListKeyAttributions(ctx context.Context) ([]access.KeyAttribution, error)
-}
-
 // FailureRef names one failure record.
 type FailureRef struct {
 	// Name is the hex HMAC-SHA256, under the service's failure key, of the
@@ -315,7 +303,6 @@ type Tx interface {
 	TemporaryPasswordStore
 	SSOModeStore
 	SessionPolicyStore
-	AttributionStore
 	FailureStore
 	LogStore
 }

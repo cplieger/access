@@ -51,6 +51,8 @@ func setNonZero(t *testing.T, v reflect.Value) {
 		v.SetString("x")
 	case reflect.Bool:
 		v.SetBool(true)
+	case reflect.Struct:
+		setNonZero(t, v.Field(0))
 	default:
 		t.Fatalf("setNonZero: unhandled kind %s", v.Kind())
 	}
@@ -86,15 +88,11 @@ func TestCloneIsDeep(t *testing.T) {
 	t.Parallel()
 	t.Run("User", func(t *testing.T) {
 		t.Parallel()
-		checkDeepClone(t, (*User).Clone, []string{"WebAuthnHandle", "Rights"})
+		checkDeepClone(t, (*User).Clone, []string{"WebAuthnHandle", "Rights", "MadeBy"})
 	})
 	t.Run("Key", func(t *testing.T) {
 		t.Parallel()
 		checkDeepClone(t, (*Key).Clone, []string{"Rights", "LineageIDs"})
-	})
-	t.Run("KeyAttribution", func(t *testing.T) {
-		t.Parallel()
-		checkDeepClone(t, (*KeyAttribution).Clone, []string{"KeyLineage"})
 	})
 	t.Run("PasskeyCredential", func(t *testing.T) {
 		t.Parallel()
@@ -149,20 +147,6 @@ func TestKeyLineage(t *testing.T) {
 			}
 		})
 	}
-	t.Run("contains", func(t *testing.T) {
-		t.Parallel()
-		a := KeyAttribution{KeyLineage: []int64{3, 7, 9}}
-		for _, id := range []int64{3, 7, 9} {
-			if !a.Contains(id) {
-				t.Errorf("Contains(%d) = false for lineage %v, want true", id, a.KeyLineage)
-			}
-		}
-		for _, id := range []int64{4, 0} {
-			if a.Contains(id) {
-				t.Errorf("Contains(%d) = true for lineage %v, want false", id, a.KeyLineage)
-			}
-		}
-	})
 }
 
 // TestDecodePasskeyFlags checks every octet, so all 16 combinations of the
@@ -350,9 +334,9 @@ func TestRecordLogValue(t *testing.T) {
 		},
 		{
 			name: "OneTimeToken",
-			v:    OneTimeToken{ID: "tok-7", Purpose: PurposeInvite, Rights: userRights, IssuedByKey: 3, ExpiresAt: at, Hash: NewHash("h")},
+			v:    OneTimeToken{ID: "tok-7", Purpose: PurposeInvite, Rights: userRights, IssuedByKey: 3, IssuedByUser: 8, ExpiresAt: at, Hash: NewHash("h")},
 			want: map[string]any{
-				"id": "tok-7", "purpose": "invite", "issued_by_key": int64(3), "expires_at": at,
+				"id": "tok-7", "purpose": "invite", "issued_by_key": int64(3), "issued_by_user": int64(8), "expires_at": at,
 			},
 		},
 		{

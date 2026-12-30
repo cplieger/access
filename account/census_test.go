@@ -147,8 +147,8 @@ func censusUserNaming(t *testing.T) {
 			_, err = w.svc.UpdateUser(t.Context(), p, id, change)
 			return err
 		}},
-		{name: "DeleteUser", call: func(t *testing.T, w *opWorld, p access.Principal, id int64) error {
-			return w.svc.DeleteUser(t.Context(), p, id)
+		{name: "DeleteUsers", call: func(t *testing.T, w *opWorld, p access.Principal, id int64) error {
+			return deleteUser(t.Context(), w.svc, p, id)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -181,7 +181,7 @@ func censusUserNaming(t *testing.T) {
 
 func TestKeyAuthorityEveryWrite(t *testing.T) {
 	t.Parallel()
-	want := []string{"AdminUnlinkOIDC", "CreateAPIKey", "CreateInvite", "CreateUser", "DeleteUser", "RenameAPIKey", "RevokeAPIKey", "RevokeAnyAPIKey", "RevokeInvite", "UpdateUser"}
+	want := []string{"AdminUnlinkOIDC", "CreateAPIKey", "CreateInvite", "CreateUser", "DeleteUsers", "RenameAPIKey", "RevokeAPIKey", "RevokeAnyAPIKey", "RevokeInvite", "UpdateUser"}
 	var (
 		mu      sync.Mutex
 		reached []string

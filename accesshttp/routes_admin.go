@@ -29,11 +29,10 @@ func serveRights(h *Handler, c *call) error {
 	return nil
 }
 
-// serveAdminUsers lists the users with their key lineage and methods,
+// serveAdminUsers lists the users with the way they came and their methods,
 // which only this list carries.
 func serveAdminUsers(h *Handler, c *call) error {
-	q := queryOf[AdminUsersQuery](c)
-	users, err := h.acct.Users(c.r.Context(), c.p, account.UserFilter{AttributedToKey: q.Key})
+	users, err := h.acct.Users(c.r.Context(), c.p)
 	if err != nil {
 		return err
 	}
@@ -128,12 +127,25 @@ func serveAdminSSOApply(h *Handler, c *call) error {
 	return nil
 }
 
-func serveAdminUserDelete(h *Handler, c *call) error {
-	if err := h.acct.DeleteUser(c.r.Context(), c.p, c.id); err != nil {
+func serveAdminUsersDelete(h *Handler, c *call) error {
+	req, err := decodeJSONUpTo[DeleteRequest](c.w, c.r, maxDeletionBytes)
+	if err != nil {
 		return err
 	}
-	c.done()
+	gone, err := h.acct.DeleteUsers(c.r.Context(), c.p, account.Deletion{Users: ids(req.Users), Keys: ids(req.Keys), Whole: req.Whole})
+	if err != nil {
+		return err
+	}
+	c.answer(DeletedResponse{Users: append([]Number{}, numbers(gone.Users)...), Keys: append([]Number{}, numbers(gone.Keys)...)})
 	return nil
+}
+
+func ids(ns []Number) []int64 {
+	out := make([]int64, len(ns))
+	for i, n := range ns {
+		out[i] = int64(n)
+	}
+	return out
 }
 
 // serveAdminOIDCUnlink removes a user's identity-provider link.

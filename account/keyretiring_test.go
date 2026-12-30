@@ -188,7 +188,7 @@ func TestGuardRetiringKeyDisableAllowed(t *testing.T) {
 func TestGuardRetiringKeyDeleteAllowed(t *testing.T) {
 	t.Parallel()
 	w := newRetireWorld(t)
-	if err := w.f.svc.DeleteUser(t.Context(), w.retiring(t), w.alice.ID); err != nil {
+	if err := deleteUser(t.Context(), w.f.svc, w.retiring(t), w.alice.ID); err != nil {
 		t.Fatalf("DeleteUser = %v, want nil", err)
 	}
 	if _, found, err := w.f.mem.UserByID(t.Context(), w.alice.ID); err != nil || found {

@@ -2162,31 +2162,31 @@
     },
     {
       "policy": "single_owner",
-      "route": "authAdminUserDelete",
+      "route": "authAdminUsersDelete",
       "presented": "anonymous",
       "code": "auth_required"
     },
     {
       "policy": "single_owner",
-      "route": "authAdminUserDelete",
+      "route": "authAdminUsersDelete",
       "presented": "every_right_key",
       "code": ""
     },
     {
       "policy": "single_owner",
-      "route": "authAdminUserDelete",
+      "route": "authAdminUsersDelete",
       "presented": "other_right_key",
       "code": "auth_right_required"
     },
     {
       "policy": "single_owner",
-      "route": "authAdminUserDelete",
+      "route": "authAdminUsersDelete",
       "presented": "stale_session",
       "code": "auth_recent_auth_required"
     },
     {
       "policy": "single_owner",
-      "route": "authAdminUserDelete",
+      "route": "authAdminUsersDelete",
       "presented": "bypass",
       "code": "person_required"
     },
@@ -4622,31 +4622,31 @@
     },
     {
       "policy": "multi_user",
-      "route": "authAdminUserDelete",
+      "route": "authAdminUsersDelete",
       "presented": "anonymous",
       "code": "auth_required"
     },
     {
       "policy": "multi_user",
-      "route": "authAdminUserDelete",
+      "route": "authAdminUsersDelete",
       "presented": "every_right_key",
       "code": ""
     },
     {
       "policy": "multi_user",
-      "route": "authAdminUserDelete",
+      "route": "authAdminUsersDelete",
       "presented": "other_right_key",
       "code": "auth_right_required"
     },
     {
       "policy": "multi_user",
-      "route": "authAdminUserDelete",
+      "route": "authAdminUsersDelete",
       "presented": "stale_session",
       "code": "auth_recent_auth_required"
     },
     {
       "policy": "multi_user",
-      "route": "authAdminUserDelete",
+      "route": "authAdminUsersDelete",
       "presented": "bypass",
       "code": "person_required"
     },

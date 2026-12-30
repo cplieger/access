@@ -168,16 +168,31 @@ func TestRouteAuthAdminUserUpdate(t *testing.T) {
 	})
 }
 
-func TestRouteAuthAdminUserDelete(t *testing.T) {
-	t.Run("success", func(t *testing.T) {
-		e := newEnv(t, envOptions{})
-		cookie := e.rootSession(t)
-		id := e.user(t, "alice@home").ID
-		e.requireStatus(t, do(e.route(t, "authAdminUserDelete"), e.at(t, "authAdminUserDelete", strconv.FormatInt(id, 10), "", cookie)), http.StatusNoContent)
-		if _, found, err := e.mem.UserByID(t.Context(), id); err != nil || found {
-			t.Errorf("alice still stored (%v, %v)", found, err)
-		}
-	})
+// TestRouteAuthAdminUsersDelete: one call deletes the users and keys it lists,
+// a key with the keys below it, and names what it deleted.
+func TestRouteAuthAdminUsersDelete(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	root := e.rootSession(t)
+	alice := e.user(t, "alice@home").ID
+	parent := e.mintKey(t, "root@home", account.NewKey{Label: "parent", Rights: adminRights})
+	child, err := e.svc.CreateAPIKey(t.Context(), account.As(e.keyPrincipal(t, parent.Plaintext)), e.user(t, "root@home").ID, account.NewKey{Label: "child", Rights: plainRights})
+	if err != nil {
+		t.Fatalf("CreateAPIKey(child) = %v", err)
+	}
+	body := jsonBody(t, DeleteRequest{Users: []Number{Number(alice), 1 << 50}, Keys: []Number{Number(parent.Key.ID)}, Whole: true})
+	got := decoded[DeletedResponse](t, e, do(e.route(t, "authAdminUsersDelete"), e.post(t, "authAdminUsersDelete", body, root)), http.StatusOK)
+	keys := numbers([]int64{parent.Key.ID, child.Key.ID})
+	slices.Sort(keys)
+	slices.Sort(got.Keys)
+	if !slices.Equal(got.Users, []Number{Number(alice)}) || !slices.Equal(got.Keys, keys) {
+		t.Errorf("deleted %+v, want alice alone and both keys %v", got, keys)
+	}
+	if _, found, err := e.mem.UserByID(t.Context(), alice); err != nil || found {
+		t.Errorf("alice still stored (%v, %v)", found, err)
+	}
+	if left, err := e.mem.ListAPIKeys(t.Context()); err != nil || len(left) != 0 {
+		t.Errorf("keys left: %d, %v", len(left), err)
+	}
 }
 
 func TestRouteAuthAdminInvite(t *testing.T) {

@@ -440,6 +440,7 @@ func TestSingleAndMultiUser(t *testing.T) {
 func rowCreatingAccounts(t *testing.T, ap appPolicy) {
 	w := newAppWorld(t, ap.policy)
 	plaintext, invite := access.NewOneTimeToken(access.PurposeInvite, time.Hour, time.Now())
+	invite.IssuedByUser = giverOf(t, w.mem, 0)
 	invite.Rights, invite.Username = userRights, "newbie"
 	if err := w.mem.CreateOneTimeToken(t.Context(), invite); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
@@ -729,7 +730,7 @@ func TestPolicyRowsSingleAndMulti(t *testing.T) {
 		t.Parallel()
 		admin := adminRights
 		s := newAppWorld(t, account.SingleOwnerPolicy{})
-		refusedFor(t, "single: deleting an account", s.svc.DeleteUser(t.Context(), s.ownerP, s.extra.ID), account.ReasonSingleOwner)
+		refusedFor(t, "single: deleting an account", deleteUser(t.Context(), s.svc, s.ownerP, s.extra.ID), account.ReasonSingleOwner)
 		_, err := s.svc.UpdateUser(t.Context(), s.ownerP, s.extra.ID, account.UserChange{Rights: &admin})
 		refusedFor(t, "single: a rights change", err, account.ReasonSingleOwner)
 		m, bob, carol := multiWorld(t)
@@ -737,8 +738,8 @@ func TestPolicyRowsSingleAndMulti(t *testing.T) {
 		allowed(t, "multi: the owner promoting bob", err)
 		_, err = m.svc.UpdateUser(t.Context(), carol, m.owner.ID, account.UserChange{Enabled: new(false)})
 		refusedFor(t, "multi: disabling the owner by an admin who is no owner", err, account.ReasonOwnerTarget)
-		refusedFor(t, "multi: deleting the owner by an admin who is no owner", m.svc.DeleteUser(t.Context(), carol, m.owner.ID), account.ReasonOwnerTarget)
-		allowed(t, "multi: the owner deleting an account", m.svc.DeleteUser(t.Context(), m.ownerP, m.extra.ID))
+		refusedFor(t, "multi: deleting the owner by an admin who is no owner", deleteUser(t.Context(), m.svc, carol, m.owner.ID), account.ReasonOwnerTarget)
+		allowed(t, "multi: the owner deleting an account", deleteUser(t.Context(), m.svc, m.ownerP, m.extra.ID))
 	})
 	t.Run("every_users_keys", func(t *testing.T) {
 		t.Parallel()

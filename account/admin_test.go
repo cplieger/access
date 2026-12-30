@@ -21,7 +21,7 @@ var writeCalls = []string{
 	"CreatePasskey", "UpdatePasskeyAfterLogin", "RenamePasskey", "DeletePasskey", "DeleteUserPasskeys",
 	"CreateAPIKey", "DeleteAPIKey", "DeleteUserAPIKeys", "TouchAPIKey", "UpdateAPIKeySecret", "UpdateAPIKeyLabel",
 	"CreateOneTimeToken",
-	"ConsumeOneTimeToken", "DeleteOneTimeToken", "DeleteOneTimeTokens", "DeleteOneTimeTokensIssuedBy", "CreateKeyAttribution",
+	"ConsumeOneTimeToken", "DeleteOneTimeToken", "DeleteOneTimeTokens", "DeleteOneTimeTokensIssuedBy",
 	"PutAuthFailure", "DeleteAuthFailures", "PruneAuthFailures", "Descope",
 }
 
@@ -143,7 +143,7 @@ func TestUpdateUser(t *testing.T) {
 		if err != nil {
 			t.Fatalf("UpdateUser = %v", err)
 		}
-		rows, err := w.f.svc.Users(t.Context(), w.pr, account.UserFilter{})
+		rows, err := w.f.svc.Users(t.Context(), w.pr)
 		if err != nil {
 			t.Fatalf("Users = %v", err)
 		}
@@ -260,7 +260,7 @@ func TestPolicyBeforeExistence(t *testing.T) {
 			u, err := w.f.svc.UpdateUser(t.Context(), up, id, account.UserChange{Enabled: new(true)})
 			return u, err
 		},
-		"DeleteUser": func(id int64) (any, error) { return nil, w.f.svc.DeleteUser(t.Context(), up, id) },
+		"DeleteUsers": func(id int64) (any, error) { return nil, deleteUser(t.Context(), w.f.svc, up, id) },
 	}
 	for name, op := range ops {
 		w.fs.resetRecord()
@@ -314,8 +314,8 @@ func TestDisableDeletesKeysAndSessions(t *testing.T) {
 	}
 }
 
-// inviteCase is a change to a user that may end the open invites no key
-// issued. run makes it and answers who made it.
+// inviteCase is a change to a user that may end the open invites they issued
+// without a key. run makes it and answers who made it.
 type inviteCase struct {
 	run       func(t *testing.T, w *adminWorld, target *access.User) (account.EventActor, error)
 	rights    []string
@@ -352,7 +352,7 @@ func inviteCases() map[string]inviteCase {
 			return err
 		}
 	}
-	deleteUser := func(ctx context.Context, w *adminWorld, id int64) error { return w.f.svc.DeleteUser(ctx, w.pr, id) }
+	deleteUser := func(ctx context.Context, w *adminWorld, id int64) error { return deleteUser(ctx, w.f.svc, w.pr, id) }
 	keep := account.TemporaryPasswordOptions{KeepKeys: true}
 	return map[string]inviteCase{
 		"disable_admin": {rights: adminRights, withdrawn: true, run: byRoot(updateWith(account.UserChange{Enabled: new(false)}))},
@@ -391,10 +391,10 @@ func inviteCases() map[string]inviteCase {
 	}
 }
 
-// invited is a world with a target of c's rights, one invite the target issued
-// where it is an admin (root otherwise), one root issued, and one root's key
-// issued.
-func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, own, other, keyed access.Secret) {
+// invited is a world with a target of c's rights, three invites the target
+// issued where it is an admin, the last by a key (root otherwise), one root
+// issued, and one root's key issued.
+func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, own []access.Secret, other, keyed access.Secret) {
 	t.Helper()
 	w = newAdminWorld(t, options{rules: func() account.Rules {
 		r := keyRules()
@@ -417,7 +417,13 @@ func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, 
 		}
 		return tok.Plaintext
 	}
-	own = invite(issuer, account.NewUser{Username: "own@home", Rights: userRights})
+	issuerKey := key
+	if slices.Equal(c.rights, adminRights) {
+		// A mint rotates its session, so the target mints from another one too.
+		issuerKey = w.f.mint(t, account.As(w.f.sessionPrincipal(t, target, time.Now())), target.ID, account.NewKey{Label: uniqueLabel(), Rights: usersKey})
+	}
+	own = []access.Secret{invite(issuer, account.NewUser{Username: "own@home", Rights: userRights}), invite(issuer, account.NewUser{Username: "second@home", Rights: plainRights})}
+	own = append(own, invite(issuerKey.p, account.NewUser{Username: "third@home", Rights: plainRights}))
 	other = invite(w.pr, account.NewUser{Username: "other@home", Rights: plainRights})
 	keyed = invite(key.p, account.NewUser{Username: "keyed@home", Rights: plainRights})
 	return w, target, own, other, keyed
@@ -425,10 +431,9 @@ func (c *inviteCase) invited(t *testing.T) (w *adminWorld, target *access.User, 
 
 // An admin who loses the account, the rights or the owner flag keeps no way
 // back in, and neither does whoever held the account before a change gave it
-// back: each such change withdraws every open invite no key issued, another
-// admin's included since an invite does not name its issuer, and logs each
-// withdrawal. A change that takes no admin's authority away, or keeps the
-// keys, withdraws none.
+// back: each such change withdraws every open invite that admin or one of their
+// keys issued, and nobody else's, and logs each withdrawal. A change that takes no
+// admin's authority away, or keeps the keys, withdraws none.
 func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 	t.Parallel()
 	for name, tc := range inviteCases() {
@@ -443,13 +448,15 @@ func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 			if entries := logSince(t, w.f.mem, mark); len(entries) == 0 || entries[0].Event.Kind == account.EventInviteRevoked {
 				t.Errorf("the log after %s = %+v, want the change itself before any invite_revoked", name, entries)
 			}
-			for whose, token := range map[string]access.Secret{"the target's": own, "another admin's": other} {
+			for _, token := range own {
 				if _, err := w.f.accept(t, token); errors.Is(err, access.ErrTokenInvalid) != tc.withdrawn || (!tc.withdrawn && err != nil) {
-					t.Errorf("%s invite after %s = %v, want it withdrawn: %t", whose, name, err, tc.withdrawn)
+					t.Errorf("the target's invite after %s = %v, want it withdrawn: %t", name, err, tc.withdrawn)
 				}
 			}
-			if _, err := w.f.accept(t, keyed); err != nil {
-				t.Errorf("another admin's key-issued invite after %s = %v, want it accepted", name, err)
+			for whose, token := range map[string]access.Secret{"another admin's": other, "another admin's key-issued": keyed} {
+				if _, err := w.f.accept(t, token); err != nil {
+					t.Errorf("%s invite after %s = %v, want it accepted", whose, name, err)
+				}
 			}
 			var withdrawn []string
 			for _, ev := range eventsOf(w.f.events, account.EventInviteRevoked) {
@@ -459,7 +466,7 @@ func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 				}
 			}
 			slices.Sort(withdrawn)
-			if want := slices.Sorted(slices.Values([]string{strings.Join(userRights, " "), strings.Join(plainRights, " ")})); tc.withdrawn && !slices.Equal(withdrawn, want) || !tc.withdrawn && withdrawn != nil {
+			if want := slices.Sorted(slices.Values([]string{strings.Join(userRights, " "), strings.Join(plainRights, " "), strings.Join(plainRights, " ")})); tc.withdrawn && !slices.Equal(withdrawn, want) || !tc.withdrawn && withdrawn != nil {
 				t.Errorf("EventInviteRevoked for rights %q after %s, want one per invite withdrawn: %t", withdrawn, name, tc.withdrawn)
 			}
 		})
@@ -480,9 +487,9 @@ func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
 			if entries := logSince(t, w.f.mem, mark); len(entries) != 0 {
 				t.Errorf("the log after the failed %s = %+v, want nothing new", name, entries)
 			}
-			for whose, token := range map[string]access.Secret{"the target's": own, "another admin's": other} {
+			for _, token := range append(own, other) {
 				if _, err := w.f.accept(t, token); err != nil {
-					t.Errorf("%s invite after the failed %s = %v, want it accepted", whose, name, err)
+					t.Errorf("an invite after the failed %s = %v, want it accepted", name, err)
 				}
 			}
 		})
@@ -514,13 +521,15 @@ func TestDisableUserRevokesMintedKeys(t *testing.T) {
 			if _, err := w.f.svc.CreateInvite(t.Context(), root.p, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0); err != nil {
 				t.Fatalf("CreateInvite from the root = %v", err)
 			}
-			seedToken(t, w.f.mem, access.PurposeInvite, 0, time.Hour)
+			if _, err := w.f.svc.CreateInvite(t.Context(), w.f.sessionPrincipal(t, holder, time.Now()), account.NewUser{Username: "third@home", Rights: plainRights}, 0); err != nil {
+				t.Fatalf("CreateInvite from the holder's session = %v", err)
+			}
 			w.fs.resetRecord()
 			switch op {
 			case "disable":
 				_, err = w.f.svc.UpdateUser(t.Context(), w.pr, holder.ID, account.UserChange{Enabled: new(false)})
 			default:
-				err = w.f.svc.DeleteUser(t.Context(), w.pr, holder.ID)
+				err = deleteUser(t.Context(), w.f.svc, w.pr, holder.ID)
 			}
 			if err != nil {
 				t.Fatalf("%s the holder = %v", op, err)
@@ -563,7 +572,7 @@ func TestSingleOwnerRefusesAdminOps(t *testing.T) {
 			_, err := w.f.svc.UpdateUser(t.Context(), w.pr, w.alice.ID, account.UserChange{Enabled: new(false)})
 			return err
 		},
-		"DeleteUser": func() error { return w.f.svc.DeleteUser(t.Context(), w.pr, w.alice.ID) },
+		"DeleteUsers": func() error { return deleteUser(t.Context(), w.f.svc, w.pr, w.alice.ID) },
 		"CreateInvite": func() error {
 			_, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "invitee@home", Rights: plainRights}, 0)
 			return err
@@ -581,7 +590,7 @@ func TestSingleOwnerRefusesAdminOps(t *testing.T) {
 	if u := stored(t, w.f, w.alice.ID); u == nil || !u.Enabled {
 		t.Error("alice changed under SingleOwnerPolicy")
 	}
-	if _, err := w.f.svc.Users(t.Context(), w.pr, account.UserFilter{}); err != nil {
+	if _, err := w.f.svc.Users(t.Context(), w.pr); err != nil {
 		t.Errorf("Users from the owner = %v, want nil", err)
 	}
 }
@@ -593,7 +602,7 @@ func TestUsersMethods(t *testing.T) {
 	pw := passwordUser(t, w.f.mem, fastHasher(t), "pat", goodPassword)
 	addPasskey(t, w.f.mem, pw, "example.com")
 	addPasskey(t, w.f.mem, pw, "example.com")
-	rows, err := w.f.svc.Users(t.Context(), w.pr, account.UserFilter{})
+	rows, err := w.f.svc.Users(t.Context(), w.pr)
 	if err != nil {
 		t.Fatalf("Users = %v", err)
 	}
@@ -607,8 +616,8 @@ func TestUsersMethods(t *testing.T) {
 				t.Errorf("pat lists %d passkeys and password %t, want 2 and a password", r.PasskeyCount, !r.User.PasswordHash.IsZero())
 			}
 		case w.alice.ID:
-			if r.PasskeyCount != 0 || !r.User.PasswordHash.IsZero() || r.KeyLineage != nil {
-				t.Errorf("alice lists %+v, want no method and no lineage", r)
+			if r.PasskeyCount != 0 || !r.User.PasswordHash.IsZero() || r.User.MadeBy != nil {
+				t.Errorf("alice lists %+v, want no method and no maker", r)
 			}
 		}
 	}
@@ -639,8 +648,8 @@ func TestUserAdminRereadsTheSession(t *testing.T) {
 			_, err := w.f.svc.UpdateUser(t.Context(), p, w.alice.ID, account.UserChange{Rights: new(adminRights)})
 			return err
 		},
-		"DeleteUser": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
-			return w.f.svc.DeleteUser(t.Context(), p, w.alice.ID)
+		"DeleteUsers": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
+			return deleteUser(t.Context(), w.f.svc, p, w.alice.ID)
 		},
 		"AdminUnlinkOIDC": func(t *testing.T, w *adminWorld, p access.Principal, _ string) error {
 			return w.f.svc.AdminUnlinkOIDC(t.Context(), account.As(p), w.alice.ID)

@@ -414,7 +414,7 @@ func (s *Service) syncRightsTo(ctx context.Context, tx Tx, u *access.User, right
 	if !managed {
 		return []Event{synced}, nil
 	}
-	withdrawn, err := s.withdrawInvites(ctx, tx, EventActor{})
+	withdrawn, err := s.withdrawInvites(ctx, tx, u.ID, EventActor{})
 	return append([]Event{synced}, withdrawn...), err
 }
 
@@ -850,8 +850,8 @@ func (s *Service) UnlinkOIDC(ctx context.Context, p access.Principal) error {
 // AdminUnlinkOIDC removes userID's OIDC link for an admin principal, a
 // key with access.RightUsers presenting its current secret (key_retiring) or an
 // out-of-band actor, under Policy (OpUnlinkOIDC) and the owner protections,
-// in one Update that also ends every session of the user and withdraws an
-// admin's invites (endInvitesIn). A key unlinks
+// in one Update that also ends every session of the user and the invites they
+// issued (endInvitesIn). A key unlinks
 // somebody who manages users is an owner's session's to unlink (admin_target).
 // A refusal answers before existence;
 // a missing or unlinked user is ErrNotFound, and an unlink that leaves the
@@ -876,7 +876,7 @@ func (s *Service) AdminUnlinkOIDC(ctx context.Context, a Actor, userID int64) er
 		if writeErr := s.unlinkWriteIn(ctx, tx, j, a, target); writeErr != nil {
 			return writeErr
 		}
-		return s.endInvitesIn(ctx, tx, j, target, eventActor(a))
+		return s.endInvitesIn(ctx, tx, j, target.ID, eventActor(a))
 	})
 	if err == nil {
 		s.pending.dropUser(userID)

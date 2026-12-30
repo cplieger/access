@@ -4,6 +4,17 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Who made or invited whom, and what a deletion takes with it
+
+Every account now keeps the whole way it came, so an admin can delete somebody together with whoever they invited ([Who made or invited whom](identity.md#who-made-or-invited-whom)).
+
+1. **Start with an empty accounts store.** The tables of `accessdb` changed, and nothing is carried over before 1.0.
+2. **Delete with `adminDeleteUsers`** (`Service.DeleteUsers`, `POST {Prefix}/users/delete`) in place of `adminDeleteUser` (`Service.DeleteUser`, `DELETE {Prefix}/users/{id}`). It answers 200 with what it deleted. Before you ask "Delete?", show who is below with `belowUser` or `belowKey`.
+3. **Word two refusals:** 409 `auth_tree_changed`, somebody joined since the page looked, and reason `owner_alone`, an owner in a list with others.
+4. **`GET /users?key=` and `key_lineage` in a user's view are gone,** with `account.UserFilter`: `Service.Users(ctx, p)`. The user list has `made_by` instead. What a key switched on or off stands in the security log (`actor_key`).
+5. **A change that ends somebody's invites ends theirs alone.** Before, disabling one admin withdrew every admin's.
+6. **A store of your own** keeps `User.MadeBy` and `OneTimeToken.IssuedByUser`, and loses `CreateKeyAttribution` and `ListKeyAttributions`. `access.KeyAttribution` is gone.
+
 ## The passkey button, and names in the log
 
 1. **An event for a refused sign-in no longer repeats a name that is nobody's.** `access.AuditEvent.Username` is an account's name or `""`, and `UserID` is now set beside it. The new `UnknownName` is true when a name was typed that no account has ([Audit](configuration.md#http-handlers)). Write both to your log.

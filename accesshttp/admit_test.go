@@ -101,7 +101,7 @@ func TestRoutesAreCopies(t *testing.T) {
 		}
 	}
 	edit(e.h.Routes())
-	selected, _ := e.h.Select("authAdminUserDelete", routeOIDCCallback)
+	selected, _ := e.h.Select("authAdminUsersDelete", routeOIDCCallback)
 	edit(selected)
 	without, _ := e.h.Without()
 	edit(without)

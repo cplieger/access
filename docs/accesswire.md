@@ -63,14 +63,6 @@ An admitted `Held`, `Stream` or `Socket` row runs, unless it is `Public`, under 
 
 On a person-only row, httpwire asks the guard's `Person` about each action the row lists in `PersonActions`, before the handler runs. A session passes when it signed in or stepped up within the recent sign-in window. Four actions ask for a recent full sign-in, which a step-up by an authenticator-app code does not give: `sign_in_methods`, `trusted_proxies`, `secret_retarget` and `key_rotate`. A session refused there gets `auth_recent_auth_required`, with the reason `full_sign_in` for those four. Any other caller gets `person_required`.
 
-## What a page that stays open may hear of
-
-A page that stays open is told when one of its lists has changed, and only of lists its reader could load at that moment. `Guard.MayRead` answers that for each row's `Access` at once: the kind of caller, the right and the recent sign-in, by what the accounts and the rules say now. It reads the session or key once, writes no activity and counts nothing. A session or key that has ended is a no for every row but a `Public` one, and not an error. When the accounts cannot be read, or the rules that a recent sign-in needs, the whole call is an error, and the page is told nothing of any list.
-
-`Guard.PersonOf` names the person a call acts for, a session's or an API key's user, as `account.PersonID` does. It is the same for all of that person's sessions and API keys, and empty for a caller who is nobody. An app uses the same name when it says whose list has changed.
-
-Give the row that the page listens on an `Access` that takes the same callers as the lists. On a `Public` row everybody is anonymous, so a signed-in person would hear of `Public` lists alone.
-
 ## The audit
 
 The guard records its refusals the way access's gate records its own, through `Config.Audit`, with the request the guard was given. That covers `Admit`, which decides a row, `Person`, and the refusals httpwire hands the guard after admission (below). The events are the ones the gate's [audit](gate.md#the-audit) lists:

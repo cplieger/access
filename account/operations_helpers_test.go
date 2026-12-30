@@ -1059,7 +1059,7 @@ func recentOperations() []operation {
 func adminOperations() []operation {
 	return []operation{
 		{name: "Users", class: classAdminScope, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpListUsers}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
-			return opCall{run: func(ctx context.Context) error { _, err := w.svc.Users(ctx, p, account.UserFilter{}); return err }, want: none, actor: actorOf(p)}
+			return opCall{run: func(ctx context.Context) error { _, err := w.svc.Users(ctx, p); return err }, want: none, actor: actorOf(p)}
 		}},
 		{name: "AllAPIKeys", class: classAdminScope, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpManageAllKeys}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.AllAPIKeys(ctx, account.As(p)); return err }, want: none, actor: actorOf(p)}
@@ -1164,11 +1164,11 @@ func adminOperations() []operation {
 				want: events(account.Event{Kind: account.EventTemporaryPasswordSet, UserID: target.ID, Actor: actorOf(p)}),
 			}
 		}},
-		{name: "DeleteUser", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpDeleteUser}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "DeleteUsers", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpDeleteUser}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			target := w.user(t)
 			return opCall{
 				actor: actorOf(p), target: target.ID,
-				run:  func(ctx context.Context) error { return w.svc.DeleteUser(ctx, p, target.ID) },
+				run:  func(ctx context.Context) error { return deleteUser(ctx, w.svc, p, target.ID) },
 				want: events(account.Event{Kind: account.EventUserDeleted, UserID: target.ID, Actor: actorOf(p)}),
 			}
 		}},

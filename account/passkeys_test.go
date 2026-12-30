@@ -452,7 +452,7 @@ func TestPasskeysManagedWhileUnwired(t *testing.T) {
 		addPasskey(t, p.mem, carol, rpID)
 		admin := mustUser(t, p.mem, "root@home", adminRights)
 		adminPr, _ := p.signedInVia(t, admin, access.MethodPassword)
-		if err := p.svc.DeleteUser(t.Context(), adminPr, carol.ID); err != nil {
+		if err := deleteUser(t.Context(), p.svc, adminPr, carol.ID); err != nil {
 			t.Fatalf("DeleteUser = %v", err)
 		}
 		if got := passkeysOf(t, p.mem, carol.ID); len(got) != 0 {
