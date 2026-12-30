@@ -8223,6 +8223,107 @@
   },
   {
     "request": null,
+    "response": "ActivityView",
+    "query": "ActivityQuery",
+    "name": "authActivity",
+    "method": "GET",
+    "path": "{prefix}/activity",
+    "kind": "json",
+    "class": "session",
+    "right": "",
+    "resend": "",
+    "doc": "Answers a page of what happened on the account, and the tries to sign in that failed.",
+    "params": [],
+    "markers": [],
+    "codes": [
+      {
+        "code": "auth_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_session_expired",
+        "reasons": [
+          "",
+          "old_cookie"
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_invalid_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_key_invalid",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "person_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_https_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "accounts_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_mixed_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "bad_query",
+        "reasons": [
+          "",
+          "log_kind",
+          "log_limit",
+          "log_range"
+        ],
+        "open": false
+      },
+      {
+        "code": "method_not_allowed",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      }
+    ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
+    "array": false,
+    "person_only": true,
+    "plain_http": false,
+    "full_sign_in": false,
+    "trusts_device": false,
+    "passive": false,
+    "well_known": false
+  },
+  {
+    "request": null,
     "response": "KeyView",
     "query": null,
     "name": "authKeys",

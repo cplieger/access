@@ -1772,6 +1772,36 @@
     },
     {
       "policy": "single_owner",
+      "route": "authActivity",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authActivity",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authActivity",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authActivity",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authActivity",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
       "route": "authKeys",
       "presented": "anonymous",
       "code": "auth_required"
@@ -4347,6 +4377,36 @@
     {
       "policy": "multi_user",
       "route": "authBrowsersForgetOthers",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authActivity",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authActivity",
+      "presented": "every_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authActivity",
+      "presented": "other_right_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authActivity",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authActivity",
       "presented": "bypass",
       "code": "person_required"
     },

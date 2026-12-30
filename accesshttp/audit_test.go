@@ -274,6 +274,7 @@ var routeFailureKinds = map[string]string{
 	"authBrowsers":                 "authBrowsers.failure",
 	"authBrowserForget":            "authBrowserForget.failure",
 	"authBrowsersForgetOthers":     "authBrowsersForgetOthers.failure",
+	"authActivity":                 "authActivity.failure",
 	"authKeys":                     "authKeys.failure",
 	"authKeyCreate":                "authKeyCreate.failure",
 	"authKeySelf":                  "authKeySelf.failure",

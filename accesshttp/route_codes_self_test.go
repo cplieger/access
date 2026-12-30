@@ -489,6 +489,14 @@ func addSessionScenarios(out map[scenarioKey]scenario) {
 	renew := func(t *testing.T, e *env) *http.Request { return e.post(t, "authSessionRenew", "", e.aliceSession(t)) }
 	out[scenarioKey{"authSessionRenew", access.CodeAccountsUnavailable}] = closing(envOptions{}, renew)
 	out[scenarioKey{"authSessionRenew", access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: renew}
+	out[scenarioKey{"authActivity", access.CodeAccountsUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
+		return e.post(t, "authActivity", "", e.aliceSession(t))
+	})
+	out[scenarioKey{"authActivity", access.CodeBadQuery}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		r := e.post(t, "authActivity", "", e.aliceSession(t))
+		r.URL.RawQuery = "limit=501"
+		return r
+	}}
 	const forget = "authBrowserForget"
 	forgetOwn := func(t *testing.T, e *env) *http.Request {
 		cookie := e.aliceSession(t)

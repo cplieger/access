@@ -326,6 +326,10 @@ func (s stubAccount) ForgetOtherBrowsers(ctx context.Context, p access.Principal
 	return stubbedErr(s, "ForgetOtherBrowsers", func() error { return s.accountAPI.ForgetOtherBrowsers(ctx, p) })
 }
 
+func (s stubAccount) Activity(ctx context.Context, p access.Principal, f account.ActivityFilter) (account.ActivityPage, error) {
+	return stubbed(s, "Activity", func() (account.ActivityPage, error) { return s.accountAPI.Activity(ctx, p, f) })
+}
+
 func (s stubAccount) APIKeys(ctx context.Context, p access.Principal) ([]access.Key, error) {
 	return stubbed(s, "APIKeys", func() ([]access.Key, error) { return s.accountAPI.APIKeys(ctx, p) })
 }

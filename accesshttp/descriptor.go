@@ -368,6 +368,7 @@ var specs = []routeSpec{
 	{name: "authBrowsers", method: http.MethodGet, path: "/browsers", doc: "Lists the browsers the account knows, since the person has signed in on them.", success: http.StatusOK, class: ClassSession, response: typeOf[BrowserView](), array: true, op: "Browsers", serve: serveBrowsers},
 	{name: "authBrowserForget", method: http.MethodDelete, path: "/browsers/{id}", doc: "Forgets one of the account's browsers and ends its sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathBrowser, setsSession: true, op: "ForgetBrowser", serve: serveBrowserForget, resend: ResendConverging},
 	{name: "authBrowsersForgetOthers", method: http.MethodPost, path: "/browsers/forget-others", doc: "Ends every session of the account but the current one, and forgets every browser but its own.", success: http.StatusNoContent, class: ClassRecentAuth, op: "ForgetOtherBrowsers", serve: serveBrowsersForgetOthers, resend: ResendConverging},
+	{name: "authActivity", method: http.MethodGet, path: "/activity", doc: "Answers a page of what happened on the account, and the tries to sign in that failed.", success: http.StatusOK, class: ClassSession, query: typeOf[ActivityQuery](), response: typeOf[ActivityView](), op: "Activity", serve: serveActivity},
 	{name: "authKeys", method: http.MethodGet, path: "/apikeys", doc: "Lists the account's API keys, which a person needs no permission for and an API key needs api_keys for.", success: http.StatusOK, class: ClassKeyRight, right: access.RightAPIKeys, response: typeOf[KeyView](), array: true, op: "APIKeys", serve: serveKeys},
 	{name: "authKeyCreate", method: http.MethodPost, path: "/apikeys", doc: "Creates an API key and answers its secret once.", success: http.StatusCreated, class: ClassRecentOrKeyRight, right: access.RightAPIKeys, request: typeOf[NewKeyRequest](), response: typeOf[KeyCreatedResponse](), setsSession: true, op: "CreateAPIKey", fullSignIn: true, serve: serveKeyCreate, resend: ResendConverging},
 	{name: "authKeySelf", method: http.MethodGet, path: "/apikeys/self", doc: "Answers the API key the request came with: what it may do and when it ends.", success: http.StatusOK, class: ClassKey, response: typeOf[KeyView](), op: "KeySelf", serve: serveKeySelf},
@@ -615,6 +616,8 @@ var opAnswers = map[string]answers{
 		with(access.CodeSessionExpired, ReasonSessionGone),
 	"ForgetOtherBrowsers": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone),
+	"Activity": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
+		with(access.CodeBadQuery, account.ReasonLogKind, account.ReasonLogLimit, account.ReasonLogRange),
 	"APIKeys": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
 	"CreateAPIKey": none(access.CodeHTTPSRequired, access.CodeRightRequired, access.CodeAccountsUnavailable, access.CodeUnknownRight, access.CodeKeyLabelTaken).

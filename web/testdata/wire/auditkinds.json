@@ -88,6 +88,7 @@
   "authBrowsers.failure",
   "authBrowserForget.failure",
   "authBrowsersForgetOthers.failure",
+  "authActivity.failure",
   "authKeys.failure",
   "authKeyCreate.failure",
   "authKeySelf.failure",

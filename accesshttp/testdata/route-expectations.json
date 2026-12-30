@@ -1,4 +1,5 @@
 [
+  {"name":"authActivity","class":"session","right":"","resend":"","person_only":true},
   {"name":"authAdminInvite","class":"recent_or_key_right","right":"users","resend":"creates_revocable","person_only":false},
   {"name":"authAdminInviteRevoke","class":"recent_or_key_right","right":"users","resend":"converging","person_only":false},
   {"name":"authAdminKeyRevoke","class":"key_right","right":"users","resend":"converging","person_only":false},

@@ -87,6 +87,7 @@ type accountAPI interface {
 	Browsers(ctx context.Context, p access.Principal) ([]account.ListedBrowser, error)
 	ForgetBrowser(ctx context.Context, p access.Principal, id string) (own bool, err error)
 	ForgetOtherBrowsers(ctx context.Context, p access.Principal) error
+	Activity(ctx context.Context, p access.Principal, f account.ActivityFilter) (account.ActivityPage, error)
 	APIKeys(ctx context.Context, p access.Principal) ([]access.Key, error)
 	CreateAPIKey(ctx context.Context, a account.Actor, userID int64, in account.NewKey) (account.CreatedKey, error)
 	RenameAPIKey(ctx context.Context, p access.Principal, id int64, label string) error

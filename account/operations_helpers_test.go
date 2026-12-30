@@ -876,6 +876,12 @@ func sessionOperations() []operation {
 		{name: "Browsers", class: classSession, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.Browsers(ctx, p); return err }, want: none}
 		}},
+		{name: "Activity", class: classSession, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+			return opCall{run: func(ctx context.Context) error {
+				_, err := w.svc.Activity(ctx, p, account.ActivityFilter{})
+				return err
+			}, want: none}
+		}},
 		{name: "ForgetBrowser", class: classSession, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
 			b := browserOf(t, w.mem, knownCookie(t, w.mem, u))
