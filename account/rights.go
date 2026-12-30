@@ -79,6 +79,9 @@ func completeRights(list []Right, onePerson bool) ([]Right, error) {
 			common := commonRights[c]
 			if onePerson && r.Name == access.RightAPIKeys {
 				common.Allows = keysAlone
+				if r.Allows != "" {
+					r.Allows += " Read the security log."
+				}
 			}
 			r.Label, r.Allows, r.Warning = common.Label, cmp.Or(r.Allows, common.Allows), r.Warning || common.Warning
 		case r.Label == "" || r.Allows == "":

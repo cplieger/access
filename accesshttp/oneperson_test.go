@@ -1,7 +1,9 @@
 package accesshttp
 
 import (
+	"encoding/json"
 	"net/http"
+	"os"
 	"slices"
 	"testing"
 
@@ -14,12 +16,21 @@ func onePerson(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }
 // TestAnAppOfOnePersonHasNoRoutesAboutOthers: docs/configuration.md, "One person or
 // several". Every other route is there in both.
 func TestAnAppOfOnePersonHasNoRoutesAboutOthers(t *testing.T) {
-	left := []string{
-		"authAdminInvite", "authAdminInviteRevoke", "authAdminKeyRevoke", "authAdminKeys", "authAdminOIDCUnlink", "authAdminOwner", "authAdminTemporaryPassword",
-		"authAdminTokens", "authAdminUserCreate", "authAdminUserUpdate", "authAdminUsers", "authAdminUsersDelete",
-		"authInviteAcceptOIDC", "authInviteAcceptPasskeyBegin", "authInviteAcceptPasskeyFinish", "authInviteAcceptPassword",
-		"authOIDCCreatePending", "authOIDCLinkByAdmin", "authRegisterPasskeyBegin", "authRegisterPasskeyFinish", "authRegisterPassword",
+	b, err := os.ReadFile("testdata/route-expectations.json")
+	if err != nil {
+		t.Fatal(err)
 	}
+	var rows []routeExpectation
+	if err := json.Unmarshal(b, &rows); err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for _, r := range rows {
+		if r.Others {
+			left = append(left, r.Name)
+		}
+	}
+	slices.Sort(left)
 	names := func(e *env) (out []string) {
 		for _, rt := range e.h.Routes() {
 			out = append(out, rt.Name)
@@ -80,5 +91,12 @@ func TestWhoReadsTheLogOfOnePerson(t *testing.T) {
 		if r.Name == access.RightAPIKeys && r.Allows != says {
 			t.Errorf("the tick says %q, want %q", r.Allows, says)
 		}
+	}
+	own := func(c *account.Config) {
+		onePerson(c)
+		c.Rights = []account.Right{{Name: access.RightAPIKeys, Allows: "Make keys for scripts."}}
+	}
+	if got := newEnv(t, envOptions{edit: own}).svc.Rights()[0].Allows; got != "Make keys for scripts. Read the security log." {
+		t.Errorf("beside an app's own sentence the tick says %q, want the log named too", got)
 	}
 }

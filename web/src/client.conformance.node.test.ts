@@ -203,6 +203,8 @@ describe("the plain-HTTP pin", () => {
     async (policy) => {
       const plain = world("plain");
       await reset(plain, { policy });
+      // An app of one person has no routes about others, and the client does not know which app it is on.
+      const served = new Set(cases.admission.filter((c) => c.policy === policy).map((c) => c.route));
       const refusedByServer = new Set<string>();
       for (const r of routes) {
         if ((await serverCode(plain, r.method, pathOf(r.path))) === "auth_https_required") {
@@ -219,7 +221,7 @@ describe("the plain-HTTP pin", () => {
           refusedLocally.add(r.name);
         }
       }
-      expect([...refusedLocally].sort()).toEqual(
+      expect([...refusedLocally].filter((n) => served.has(n)).sort()).toEqual(
         clientRoutes
           .map((r) => r.name)
           .filter((n) => refusedByServer.has(n) || n === "authState")

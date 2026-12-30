@@ -8,8 +8,8 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 For an app whose `Policy` is `account.SingleOwnerPolicy{}`, or one of its own that admits one account.
 
-1. **21 calls are gone there:** those about users, invitations, sign-ups, other people's API keys and tokens ([One person or several](configuration.md#one-person-or-several)). They always refused. Take their names out of `Mount`, `Skip`, `Select` and `Without`, which refuse a name they do not know.
-2. **An API key reads the security log with `api_keys`,** in place of `users`, which nobody has there. The sentence beside the tick says so.
+1. **20 calls are gone there:** those about users, invitations, sign-ups, other people's API keys and tokens ([One person or several](configuration.md#one-person-or-several)). What changes something always refused. The lists answered with the one person, their own API keys and nothing else: read `authMe` and `authKeys` in their place. Take the names out of `Mount`, `Skip`, `Select` and `Without`, which refuse a name they do not know.
+2. **An API key reads the security log with `api_keys`,** in place of `users`, which nobody has there. The sentence beside the tick says so, also behind a sentence of your own. Look through the keys that have it. Leave `users` out of your list of rights, since it opens nothing there.
 3. **A test of yours over `accesshttp.Descriptors`** sets `DescriptorConfig.OnePerson`.
 
 Nothing changes for an app of several people.

@@ -41,11 +41,14 @@ type cases struct {
 // the peer rows the Go suites run.
 func caseTable(t testing.TB) cases {
 	t.Helper()
-	rows := expectations(t)
 	var out cases
 	w := newWorld(t, policies[1], options{owner: true})
 	for _, pol := range policies {
+		rows := expectations(t, pol)
 		for _, rt := range w.h.Routes() {
+			if _, there := rows[rt.Name]; !there {
+				continue
+			}
 			for p := range bypass + 1 {
 				out.Admission = append(out.Admission, admissionCase{Policy: pol.name, Route: rt.Name, Presented: p.String(), Code: admission(rows[rt.Name], p)})
 			}
