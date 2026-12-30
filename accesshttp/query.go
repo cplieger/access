@@ -195,6 +195,9 @@ func setStrict(raw string, field reflect.Value) bool {
 		}
 		field.SetInt(n)
 	case reflect.String:
+		if raw == "" {
+			return false
+		}
 		field.SetString(raw)
 	default:
 		return false

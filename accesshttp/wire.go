@@ -859,19 +859,26 @@ type OIDCCallbackQuery struct {
 	Error string `json:"error,omitempty"`
 }
 
-// AdminSecurityLogQuery is authAdminSecurityLog's query. Kinds is one
-// repeated key per kind (kinds=a&kinds=b), OldestFirst is "true" or "false",
-// and every other key is a positive decimal that appears at most once.
+// AdminSecurityLogQuery is authAdminSecurityLog's query. Kind is one repeated
+// key per kind (kind=a&kind=b), Sort is "-seq", the newest first and the order
+// without it, or "seq", and every other key is a positive decimal that appears
+// at most once.
 type AdminSecurityLogQuery struct {
-	Kinds       []string `json:"kinds,omitempty"`        // LogFilter.Kinds
-	User        int64    `json:"user,omitempty"`         // LogFilter.UserID
-	Actor       int64    `json:"actor,omitempty"`        // LogFilter.ActorUserID
-	ActorKey    int64    `json:"actor_key,omitempty"`    // LogFilter.ActorKeyID
-	After       int64    `json:"after,omitempty"`        // LogFilter.AfterSeq
-	Before      int64    `json:"before,omitempty"`       // LogFilter.BeforeSeq
-	Limit       int64    `json:"limit,omitempty"`        // LogFilter.Limit
-	OldestFirst bool     `json:"oldest_first,omitempty"` // LogFilter.OldestFirst
+	Kind     []string `json:"kind,omitempty"`      // LogFilter.Kinds
+	Sort     string   `json:"sort,omitempty"`      // LogFilter.OldestFirst
+	User     int64    `json:"user,omitempty"`      // LogFilter.UserID
+	Actor    int64    `json:"actor,omitempty"`     // LogFilter.ActorUserID
+	ActorKey int64    `json:"actor_key,omitempty"` // LogFilter.ActorKeyID
+	SeqFrom  int64    `json:"seq_from,omitempty"`  // the first Seq, one above LogFilter.AfterSeq
+	SeqTo    int64    `json:"seq_to,omitempty"`    // the last Seq, one below LogFilter.BeforeSeq
+	Limit    int64    `json:"limit,omitempty"`     // LogFilter.Limit
 }
+
+// The values of AdminSecurityLogQuery.Sort.
+const (
+	sortNewest = "-seq"
+	sortOldest = "seq"
+)
 
 // writeJSON encodes a success body. The status line is already sent when
 // encoding fails, so the error has no one to reach.
