@@ -1,0 +1,88 @@
+# Commands on the server
+
+One day nobody can sign in: the owner lost their password, or the login service is gone. Whoever runs the server then types one command, and it says what to do next. The package `access/accessadmin` brings five such commands to your app, over a Unix socket that only your app's own user can reach.
+
+```
+$ docker exec app app admin temporary-password alice@home
+Give this password to alice@home, in person or by phone. It works once, until 29 December 2026, 10:12 CET, at https://app.example. They then choose a password of their own. A second factor they have is asked too: if it is lost, run the command again with --reset-second-factor.
+K7QF-3M9X-22TA-W8ZC
+```
+
+The secret alone goes to the standard output, and every other word to the error output. So a script can write `key=$(app admin create-key ...)`.
+
+## The commands
+
+| Command | Use it when |
+| --- | --- |
+| `setup-token` | The app is new and asks for its code, or a backup was restored into a new app. Every earlier code ends. The code works for one day. |
+| `temporary-password <user>` | Somebody cannot sign in, an owner included. It works once within a day. Their sign-ins and API keys end. |
+| `reset-second-factor <user>` | Somebody lost their authenticator app or their recovery code, and still has their password. |
+| `relink-oidc <user>` | The account at the login service is lost or belongs to somebody else now. The link goes, and the person gets a temporary password. |
+| `create-key [<user>] --label <text> --right <name>...` | A server without a browser needs an API key. |
+
+`temporary-password` and `relink-oidc` take two flags. `--keep-keys` leaves the person's API keys, and `--reset-second-factor` deletes their authenticator app, recovery code and passkeys too.
+
+`create-key` makes a key for an owner. Name the owner when there are several. The key has only the rights you name, and never `users` or `api_keys`. The security log says that the server made it.
+
+A name that begins with `-` stands behind `--`, as in `temporary-password -- -alex`.
+
+A refusal says why, with a code in brackets, and changes nothing. The exit code is 1 for a refusal or a server that does not answer, and 2 for a command line that is none.
+
+When the whole login service is gone, do not use `relink-oidc`: it would remove a link that works again once the service is back. Give an owner a temporary password. They sign in with it and change how people sign in.
+
+Offer a way to switch the password sign-in on again if your app has a setting that switches it off. None of these commands changes a setting.
+
+## Add them to your app
+
+On the server, mount the handler on your admin socket. The socket comes from [`ownersock`](https://github.com/cplieger/go/tree/main/ownersock), which asks the kernel who is on the other side of each connection. Give it a folder of its own inside a folder that your app's user can write, such as `/data/admin/admin.sock`. `ownersock` creates that folder, for your app's user alone.
+
+```go
+ln, err := ownersock.Listen(ownersock.Config{Path: socket, Logger: logger})
+if err != nil {
+	return err
+}
+mux := http.NewServeMux()
+mux.Handle(accessadmin.Path, accessadmin.Handler(accessadmin.Config{
+	Program:  "app",
+	Accounts: func() *account.Service { return accounts },
+	Logger:   logger,
+}))
+srv := &http.Server{Handler: mux, ConnContext: ownersock.ConnContext, ReadHeaderTimeout: 10 * time.Second}
+defer srv.Close()
+go func() {
+	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		logger.Error("the admin socket ended", "error", err)
+	}
+}()
+```
+
+`Accounts` may answer nil while your accounts are not open. The commands then say so. The handler refuses every request that did not come over a checked connection, so it does nothing on a TCP port.
+
+In `main`, everything behind `app admin` is a command. `Run` takes it with its verb, and answers a wrong one with the list of commands and exit code 2:
+
+```go
+if len(os.Args) > 1 && os.Args[1] == "admin" {
+	// Your own admin commands come first, such as one for your certificate.
+	os.Exit(accessadmin.Run(ctx, accessadmin.Command{Program: "app", Socket: socket, Args: os.Args[2:]}))
+}
+```
+
+The command has to run as your app's own system user. Where a container starts as root and the app does not, that is `docker exec --user <uid> app app admin ...`. A command of another user is refused and says so.
+
+`accessadmin.Verbs` gives each command with its arguments and one sentence, for your own help text.
+
+## What is logged
+
+One line per command, through `Config.Logger`: `access.admin.done`, `access.admin.refused` or `access.admin.failed`. It names the command, the user ID of the process that asked, the person's number, and the key's number or the code of the refusal. It never holds a name somebody typed, a password, a code or a key. What a command changed also stands in the [security log](security-log.md), with `admin-socket` as who did it.
+
+## When a disk was set back
+
+A disk or a folder that is set back to an older state brings the accounts back as they were then. The app cannot notice it, because every mark inside went back too. People you removed, keys you revoked and old passwords are valid again. Before you open the app to others:
+
+1. **People:** remove or disable those you removed or disabled since, and take back the rights you took.
+2. **Sign-ins:** disable and enable each person whose old sign-ins should end. This deletes their API keys and a temporary password an admin gave them. The only owner cannot be disabled: they end all other sessions on their account page.
+3. **Temporary passwords:** one that was given shortly before the older state works again, for a day after it was given. The list of people shows who has one. Give each of them a new one, which ends the old.
+4. **API keys:** revoke those you revoked. Rotate again those you rotated, since the old secret is the valid one again.
+5. **Passkeys and links to the login service:** remove those that were removed, such as the passkey of a lost laptop.
+6. **Passwords, authenticator apps and recovery codes:** the old ones are valid. Each person sets those they changed anew. If somebody else knows an old password, give its holder a temporary one.
+7. **Invites:** withdraw every open one. An invite that was used since can be used again.

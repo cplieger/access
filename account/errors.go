@@ -148,7 +148,8 @@ var (
 	// admin, and Service.Owner on a single-user store whose owner flag is
 	// not on its one enabled admin alone. Its text names the repair.
 	ErrNoOwner = errors.New("account: no owner")
-	// ErrNotSingleUser is Service.Owner under a multi-user Policy.
+	// ErrNotSingleUser is Service.Owner under a multi-user Policy, and
+	// Service.FindUser without a name where there are several owners.
 	ErrNotSingleUser = errors.New("account: the policy admits more than one account")
 	// ErrUnknownSSOMode is a mode outside the SSOMode constants.
 	ErrUnknownSSOMode = errors.New("account: unknown SSO mode")
