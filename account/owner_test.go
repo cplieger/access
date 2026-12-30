@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/oidc"
 )
 
 // restart is a second New over f's store and Policy, as an app restart is.
@@ -139,6 +140,72 @@ func TestSetOwnerWhileTheSecondFactorIsTurnedOn(t *testing.T) {
 	}, func() { f.set(secondFactorRule(true)) })
 	if reason(err) != account.ReasonOwnerNeedsBreakGlass || stored(t, f.fixture, kim.u.ID).Owner {
 		t.Errorf("SetOwner with the second factor turned on while it waited = %v, want owner_needs_break_glass and no owner", err)
+	}
+}
+
+// The standard's rule 1.15: a removal is decided inside its own write. While it
+// waits, a save of the rules counts on the way in that the removal takes.
+func TestRemovalWhileTheRulesChange(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		holds []access.Method
+		turn  func(*account.Rules)
+		take  func(ctx context.Context, f *sfFixture, h heldAccount, p access.Principal) error
+		want  error
+	}{
+		"unlink_passwords_for_owners": {
+			holds: []access.Method{access.MethodPassword, access.MethodOIDC}, turn: func(r *account.Rules) { r.OwnerPasswordsOnly = true }, want: account.ErrLastMethod,
+			take: func(ctx context.Context, f *sfFixture, h heldAccount, p access.Principal) error {
+				return f.svc.AdminUnlinkOIDC(ctx, socket, h.u.ID)
+			},
+		},
+		"own_unlink_passwords_for_owners": {
+			holds: []access.Method{access.MethodPassword, access.MethodOIDC}, turn: func(r *account.Rules) { r.OwnerPasswordsOnly = true }, want: account.ErrLastMethod,
+			take: func(ctx context.Context, f *sfFixture, h heldAccount, p access.Principal) error {
+				return f.svc.UnlinkOIDC(ctx, p)
+			},
+		},
+		"passkey_passwords_for_owners": {
+			holds: []access.Method{access.MethodPassword, access.MethodPasskey}, turn: func(r *account.Rules) { r.OwnerPasswordsOnly = true }, want: account.ErrLastMethod,
+			take: func(ctx context.Context, f *sfFixture, h heldAccount, p access.Principal) error {
+				return f.svc.RemovePasskey(ctx, clientAt(1), p, h.passkey, account.Removal{})
+			},
+		},
+		"totp_second_factor_on": {
+			holds: []access.Method{access.MethodPassword, access.MethodTOTP}, turn: func(r *account.Rules) { r.RequireSecondFactor = true }, want: account.ErrLastSecondFactor,
+			take: func(ctx context.Context, f *sfFixture, h heldAccount, p access.Principal) error {
+				return f.svc.RemoveTOTP(ctx, clientAt(1), p, account.Removal{Proof: account.ProofCode(codeNow(h.secret))})
+			},
+		},
+		"password_provider_gone": {
+			holds: []access.Method{access.MethodPassword, access.MethodOIDC}, turn: func(r *account.Rules) { r.OIDC = oidc.Method(nil) }, want: account.ErrLastMethod,
+			take: func(ctx context.Context, f *sfFixture, h heldAccount, p access.Principal) error {
+				_, err := f.svc.RemovePassword(ctx, localClient, p, access.NewSecret(goodPassword))
+				return err
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fs, rig := newFaultStore(), newOIDCRig(t, accesstest.IdPOptions{})
+			rules := secondFactorRule(false)
+			rules.OIDC = oidc.Method(rig.provider)
+			f := newSF(t, rules, pwOptions{store: fs})
+			storeHolding(t, f, "root@home", true, access.MethodPassword, access.MethodTOTP)
+			kim := storeHolding(t, f, "kim@home", false, tc.holds...)
+			if slices.Contains(tc.holds, access.MethodOIDC) {
+				linkIdentity(t, f.mem, kim.u, rig.identity())
+			}
+			pr := f.sessionPrincipal(t, kim.u, time.Now())
+			err := heldWrite(t, fs, func(ctx context.Context) error { return tc.take(ctx, f, kim, pr) }, func() {
+				next := *f.rules.Load()
+				tc.turn(&next)
+				f.set(next)
+			})
+			if !errors.Is(err, tc.want) {
+				t.Errorf("the removal with the rules changed while it waited = %v, want %v", err, tc.want)
+			}
+		})
 	}
 }
 

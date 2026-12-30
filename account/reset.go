@@ -19,14 +19,14 @@ import (
 // recovers either), each
 // writing nothing.
 func (s *Service) ResetSecondFactor(ctx context.Context, a Actor, userID int64) error {
-	r, err := s.begin()
+	_, err := s.begin()
 	if err != nil {
 		return err
 	}
 	if _, oobErr := outOfBandOnly(OpResetSecondFactor, a); oobErr != nil {
 		return oobErr
 	}
-	err = s.change(ctx, by(a), func(tx Tx, j *journal) error { return s.resetIn(ctx, tx, j, r, a, userID) })
+	err = s.change(ctx, by(a), func(tx Tx, j *journal) error { return s.resetIn(ctx, tx, j, a, userID) })
 	if err == nil {
 		s.pending.dropUser(userID)
 	}
@@ -39,7 +39,11 @@ func (s *Service) ResetSecondFactor(ctx context.Context, a Actor, userID int64) 
 // the next enrolment (enrols).
 // A record kept dormant, by TOTP unwired or off or by the SSO mode, is
 // deleted like a usable one.
-func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64) error {
+func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, a Actor, userID int64) error {
+	r, err := s.rulesNowIn(ctx, tx)
+	if err != nil {
+		return err
+	}
 	target, err := s.adminTargetIn(ctx, tx, OpResetSecondFactor, a, userID)
 	if err != nil {
 		return err

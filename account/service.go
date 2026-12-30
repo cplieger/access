@@ -411,6 +411,17 @@ func (s *Service) loadRulesIn(ctx context.Context, tx Tx) (opRules, error) {
 	return operationRules(r.withDefaults()), nil
 }
 
+// rulesNowIn is what a write that makes an owner or takes a way to sign in
+// decides under, read inside it: a save of the rules that went first has counted
+// on what this write takes.
+func (s *Service) rulesNowIn(ctx context.Context, tx Tx) (opRules, error) {
+	r, err := s.loadRulesIn(ctx, tx)
+	if err != nil {
+		return opRules{}, refuse(err)
+	}
+	return r, nil
+}
+
 // checkedRules is readRules' answer once checkRules passes it.
 func (s *Service) checkedRules(ctx context.Context, tx Tx) (Rules, error) {
 	r, err := s.readRulesIn(ctx, tx)
