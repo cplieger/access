@@ -16,7 +16,7 @@ import (
 	"github.com/cplieger/access/accesswire"
 	"github.com/cplieger/access/accesswire/accesswiretest"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/httpwire/httpwiretest"

@@ -22,7 +22,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/gate"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/core/errcode"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/httpwire/httpwiretest"
 )
