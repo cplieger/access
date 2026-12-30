@@ -1,0 +1,329 @@
+package mailsend
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"net"
+	"net/smtp"
+	"net/textproto"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Reason is why a mail did not go out, one word a page can explain.
+type Reason string
+
+// The reasons.
+const (
+	ReasonHostUnknown        Reason = "host_unknown"
+	ReasonUnreachable        Reason = "unreachable"
+	ReasonEncryptionMismatch Reason = "encryption_mismatch" // the port speaks the other encryption, or none
+	ReasonCertificate        Reason = "certificate"         // not for this name, run out, or signed by nobody trusted
+	ReasonSignInNotOffered   Reason = "sign_in_not_offered" // no way to sign in that the app knows
+	ReasonSignInRefused      Reason = "sign_in_refused"
+	ReasonSenderRefused      Reason = "sender_refused"
+	ReasonRecipientRefused   Reason = "recipient_refused"
+	ReasonTryLater           Reason = "try_later" // refused for now, such as by greylisting (RFC 6647)
+	ReasonFailed             Reason = "failed"    // anything else; Said has the server's words
+)
+
+// Reasons returns every Reason.
+func Reasons() []Reason {
+	return []Reason{
+		ReasonHostUnknown, ReasonUnreachable, ReasonEncryptionMismatch, ReasonCertificate, ReasonSignInNotOffered,
+		ReasonSignInRefused, ReasonSenderRefused, ReasonRecipientRefused, ReasonTryLater, ReasonFailed,
+	}
+}
+
+// Error is a mail that did not go out.
+type Error struct {
+	Err    error
+	Reason Reason
+	// Said is what the server answered, for the owner who tries it: one line, cut
+	// short. It often repeats an address, so it belongs into no log.
+	Said string
+	// Reply is the number the server answered (RFC 5321 §4.2), 0 where it did not.
+	Reply int
+}
+
+func (e *Error) Error() string {
+	if e.Reply != 0 {
+		return "mailsend: " + string(e.Reason) + ": reply " + strconv.Itoa(e.Reply)
+	}
+	return "mailsend: " + string(e.Reason)
+}
+
+func (e *Error) Unwrap() error { return e.Err }
+
+// Lasting reports whether another try can only fail again.
+func (e *Error) Lasting() bool {
+	switch e.Reason {
+	case ReasonTryLater, ReasonUnreachable, ReasonHostUnknown:
+		return false
+	default:
+		return true
+	}
+}
+
+// greetingWait is how long a server has for its first word. One that waits for TLS
+// says nothing at all.
+var greetingWait = 15 * time.Second
+
+// Deliver hands m to s and returns once the server has taken it, or an [Error]. It
+// ends with ctx, which should have an end of its own: a server may take minutes.
+func Deliver(ctx context.Context, s *Server, m *Message) error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	if !Sendable(m.To) {
+		return &Error{Reason: ReasonRecipientRefused, Err: errNotSendable}
+	}
+	conf, err := s.tlsConfig()
+	if err != nil {
+		return err
+	}
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(s.Host, strconv.Itoa(s.Port)))
+	if err != nil {
+		return dialError(err)
+	}
+	defer func() { _ = conn.Close() }()
+	defer context.AfterFunc(ctx, func() { _ = conn.Close() })() // whatever the exchange waits for
+	c, err := s.open(ctx, conn, conf)
+	if err != nil {
+		return ended(ctx, err)
+	}
+	if err := s.exchange(c, m); err != nil {
+		return ended(ctx, err)
+	}
+	_ = c.Quit() // the mail is taken, whatever the server answers now
+	return nil
+}
+
+var errNotSendable = errors.New("mailsend: not one bare address in ASCII")
+
+// ended is err, or unreachable once ctx has ended, which closed the connection under
+// the exchange.
+func ended(ctx context.Context, err error) error {
+	if ctx.Err() == nil {
+		return err
+	}
+	return &Error{Reason: ReasonUnreachable, Err: ctx.Err()}
+}
+
+func (s *Server) tlsConfig() (*tls.Config, error) {
+	conf := &tls.Config{ServerName: s.Host, MinVersion: tls.VersionTLS12}
+	if s.Authority == "" {
+		return conf, nil
+	}
+	conf.RootCAs = x509.NewCertPool()
+	if !conf.RootCAs.AppendCertsFromPEM([]byte(s.Authority)) {
+		return nil, &ServerError{Field: FieldAuthority}
+	}
+	return conf, nil
+}
+
+// open greets the server over conn and answers a client whose connection is
+// encrypted as s asks for.
+func (s *Server) open(ctx context.Context, conn net.Conn, conf *tls.Config) (*smtp.Client, error) {
+	if s.Encryption == TLS {
+		secure := tls.Client(conn, conf)
+		if err := secure.HandshakeContext(ctx); err != nil {
+			return nil, tlsError(err)
+		}
+		conn = secure
+	}
+	if err := conn.SetReadDeadline(time.Now().Add(greetingWait)); err != nil {
+		return nil, &Error{Reason: ReasonUnreachable, Err: err}
+	}
+	c, err := smtp.NewClient(conn, s.Host)
+	if err != nil {
+		if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() {
+			return nil, &Error{Reason: ReasonEncryptionMismatch, Err: err}
+		}
+		return nil, replyError(err, ReasonFailed)
+	}
+	if err := conn.SetReadDeadline(time.Time{}); err != nil {
+		return nil, &Error{Reason: ReasonUnreachable, Err: err}
+	}
+	name := s.Greeting
+	if name == "" || !validHost(name) {
+		name = "localhost"
+	}
+	if err := c.Hello(name); err != nil {
+		return nil, replyError(err, ReasonFailed)
+	}
+	if s.Encryption != STARTTLS {
+		return c, nil
+	}
+	if offered, _ := c.Extension("STARTTLS"); !offered {
+		return nil, &Error{Reason: ReasonEncryptionMismatch, Err: errNotOffered}
+	}
+	if err := c.StartTLS(conf); err != nil {
+		return nil, tlsError(err)
+	}
+	return c, nil
+}
+
+var errNotOffered = errors.New("mailsend: the server does not offer it")
+
+// exchange signs in where s has a name, and hands m over.
+func (s *Server) exchange(c *smtp.Client, m *Message) error {
+	if s.Username != "" {
+		if err := s.signIn(c); err != nil {
+			return err
+		}
+	}
+	if err := c.Mail(s.From); err != nil {
+		return replyError(err, ReasonSenderRefused)
+	}
+	if err := c.Rcpt(m.To); err != nil {
+		if blamesSender(err) {
+			return replyError(err, ReasonSenderRefused)
+		}
+		return replyError(err, ReasonRecipientRefused)
+	}
+	w, err := c.Data()
+	if err != nil {
+		return replyError(err, ReasonFailed)
+	}
+	if _, err := w.Write(m.encode(s.From)); err != nil {
+		return replyError(err, ReasonFailed)
+	}
+	if err := w.Close(); err != nil { // the server's word on the mail
+		return replyError(err, ReasonFailed)
+	}
+	return nil
+}
+
+func (s *Server) signIn(c *smtp.Client) error {
+	_, offered := c.Extension("AUTH")
+	ways := strings.Fields(strings.ToUpper(offered))
+	secret := s.Password.Reveal()
+	var auth smtp.Auth
+	switch {
+	case slices.Contains(ways, "PLAIN"):
+		auth = smtp.PlainAuth("", s.Username, secret, s.Host)
+	case slices.Contains(ways, "LOGIN"):
+		auth = &loginAuth{username: s.Username, password: secret}
+	case slices.Contains(ways, "CRAM-MD5"):
+		auth = smtp.CRAMMD5Auth(s.Username, secret)
+	default:
+		return &Error{Reason: ReasonSignInNotOffered, Err: errNotOffered}
+	}
+	if err := c.Auth(auth); err != nil {
+		return replyError(err, ReasonSignInRefused)
+	}
+	return nil
+}
+
+// loginAuth is the LOGIN mechanism, which many servers offer beside or in place of
+// PLAIN (draft-murchison-sasl-login-00) and net/smtp has not.
+type loginAuth struct {
+	username, password string
+	asked              int
+}
+
+func (a *loginAuth) Start(server *smtp.ServerInfo) (proto string, toServer []byte, err error) {
+	if !server.TLS {
+		return "", nil, errors.New("mailsend: LOGIN over a connection in clear")
+	}
+	return "LOGIN", nil, nil
+}
+
+// Next answers the server's two questions in their order, since servers word them
+// differently.
+func (a *loginAuth) Next(_ []byte, more bool) ([]byte, error) {
+	if !more {
+		return nil, nil
+	}
+	a.asked++
+	switch a.asked {
+	case 1:
+		return []byte(a.username), nil
+	case 2:
+		return []byte(a.password), nil
+	default:
+		return nil, errors.New("mailsend: a third question of LOGIN")
+	}
+}
+
+func dialError(err error) error {
+	if d, ok := errors.AsType[*net.DNSError](err); ok && d.IsNotFound {
+		return &Error{Reason: ReasonHostUnknown, Err: err}
+	}
+	return &Error{Reason: ReasonUnreachable, Err: err}
+}
+
+// tlsError tells a certificate nobody trusts from a server that does not speak TLS.
+func tlsError(err error) error {
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
+		return &Error{Reason: ReasonCertificate, Err: err}
+	}
+	if _, ok := errors.AsType[*textproto.Error](err); ok { // STARTTLS itself was refused
+		return replyError(err, ReasonEncryptionMismatch)
+	}
+	if t, ok := errors.AsType[net.Error](err); ok && t.Timeout() {
+		return &Error{Reason: ReasonUnreachable, Err: err}
+	}
+	return &Error{Reason: ReasonEncryptionMismatch, Err: err}
+}
+
+// replyError is err with what the server answered: refused where it is a refusal for
+// good (RFC 5321 §4.2.1), try_later for one of now, and unreachable where the
+// connection broke.
+func replyError(err error, refused Reason) error {
+	said, ok := errors.AsType[*textproto.Error](err)
+	if !ok {
+		return &Error{Reason: ReasonUnreachable, Err: err}
+	}
+	e := &Error{Reason: refused, Err: err, Reply: said.Code, Said: oneShortLine(said.Msg)}
+	switch {
+	case said.Code == 530: // authentication required (RFC 4954 §6)
+		e.Reason = ReasonSignInRefused
+	case said.Code >= 400 && said.Code < 500:
+		e.Reason = ReasonTryLater
+	}
+	return e
+}
+
+// blamesSender reports whether a refusal at RCPT is about the sender: Postfix and
+// others wait with it until then. The enhanced codes are RFC 3463's for a bad sender.
+func blamesSender(err error) bool {
+	said, ok := errors.AsType[*textproto.Error](err)
+	if !ok {
+		return false
+	}
+	text := strings.ToLower(said.Msg)
+	return strings.HasPrefix(text, "5.1.7") || strings.HasPrefix(text, "5.1.8") || strings.Contains(text, "sender")
+}
+
+const maxSaid = 300
+
+// oneShortLine is what a server said without control characters and line breaks, cut.
+func oneShortLine(s string) string {
+	line := strings.Map(func(c rune) rune {
+		if c < ' ' || c == 0x7f || c > 0xffff {
+			return ' '
+		}
+		return c
+	}, strings.ToValidUTF8(s, "?"))
+	line = strings.Join(strings.Fields(line), " ")
+	if r := []rune(line); len(r) > maxSaid {
+		line = string(r[:maxSaid]) + "..."
+	}
+	return line
+}
+
+// oneLine refuses a text with a line break or another control character, which could
+// end a command or a header and begin one of its own.
+func oneLine(s string) error {
+	if strings.ContainsFunc(s, func(c rune) bool { return c < ' ' || c == 0x7f }) {
+		return fmt.Errorf("mailsend: a control character in %d bytes", len(s))
+	}
+	return nil
+}
